@@ -1,17 +1,21 @@
-const isMac = navigator.platform.startsWith('Mac')
+import Canvas from './editor/canvas';
+
+const isMac = navigator.platform.startsWith('Mac');
 
 function App() {
   return (
-    <div className="flex flex-col h-screen">
+    <div className='flex flex-col h-screen'>
       {isMac && (
         <div
-          className="h-8 w-full shrink-0"
+          className='h-8 w-full shrink-0'
           style={{ WebkitAppRegion: 'drag' } as React.CSSProperties}
         />
       )}
-      <p className="text-blue-500">Hello World</p>
+      <main className='flex w-full h-full'>
+        <Canvas />
+      </main>
     </div>
-  )
+  );
 }
 
-export default App
+export default App;

@@ -8,6 +8,11 @@ export default defineConfig({
   preload: {},
   renderer: {
     root: resolve(__dirname, '../web'),
+    resolve: {
+      alias: {
+        '@': resolve(__dirname, '../web/src')
+      }
+    },
     build: {
       rollupOptions: {
         input: resolve(__dirname, '../web/index.html')
