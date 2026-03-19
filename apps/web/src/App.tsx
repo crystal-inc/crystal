@@ -1,4 +1,5 @@
 import Canvas from './editor/canvas';
+import Toolbar from './editor/toolbar';
 
 const isMac = navigator.platform.startsWith('Mac');
 
@@ -14,6 +15,7 @@ function App() {
       <main className='flex w-full h-full'>
         <Canvas />
       </main>
+      <Toolbar />
     </div>
   );
 }

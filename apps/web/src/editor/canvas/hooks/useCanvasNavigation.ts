@@ -1,7 +1,13 @@
 import { useEffect, useRef } from 'react';
 import Konva from 'konva';
 import { useViewportStore } from '@/store/viewport';
+import { useToolStore } from '@/store/tools';
 import { MIN_SCALE, MAX_SCALE, ZOOM_SENSITIVITY } from '@/constants/canvas';
+
+function isHandTool() {
+  const { activeTool, activeSubTools } = useToolStore.getState();
+  return activeTool === 'move' && activeSubTools.move === 'hand';
+}
 
 export function useCanvasNavigation(
   stageRef: React.RefObject<Konva.Stage | null>,
@@ -10,11 +16,28 @@ export function useCanvasNavigation(
   const isPanning = useRef(false);
   const lastPointer = useRef({ x: 0, y: 0 });
 
+  // Sync cursor when tool changes to/from hand
+  useEffect(() => {
+    const stage = stageRef.current;
+    if (!stage) return;
+    const container = stage.container();
+
+    const unsub = useToolStore.subscribe(() => {
+      if (!isPanning.current) {
+        container.style.cursor = isHandTool() ? 'grab' : 'default';
+      }
+    });
+
+    return unsub;
+  }, [stageRef]);
+
   useEffect(() => {
     const stage = stageRef.current;
     if (!stage) return;
 
     const container = stage.container();
+
+    const shouldPan = () => spaceHeld.current || isHandTool();
 
     const onWheel = (e: WheelEvent) => {
       e.preventDefault();
@@ -23,7 +46,6 @@ export function useCanvasNavigation(
       const isZoom = e.ctrlKey || e.metaKey;
 
       if (isZoom) {
-        // Pinch-to-zoom on trackpad sends ctrl+wheel with fractional deltaY
         const direction = e.deltaY > 0 ? -1 : 1;
         const factor =
           ZOOM_SENSITIVITY ** (direction * Math.abs(e.deltaY) * 0.1);
@@ -32,7 +54,6 @@ export function useCanvasNavigation(
           Math.max(MIN_SCALE, scale * factor),
         );
 
-        // Zoom toward cursor position
         const pointer = { x: e.offsetX, y: e.offsetY };
         const mousePointTo = {
           x: (pointer.x - x) / scale,
@@ -45,7 +66,6 @@ export function useCanvasNavigation(
           y: pointer.y - mousePointTo.y * newScale,
         });
       } else {
-        // Plain two-finger scroll = pan
         useViewportStore.getState().setViewport({
           x: x - e.deltaX,
           y: y - e.deltaY,
@@ -54,8 +74,8 @@ export function useCanvasNavigation(
     };
 
     const onMouseDown = (e: MouseEvent) => {
-      // Middle mouse button (button 1) or space+LMB (button 0)
-      if (e.button === 1 || (e.button === 0 && spaceHeld.current)) {
+      // Middle mouse button, space+LMB, or hand tool+LMB
+      if (e.button === 1 || (e.button === 0 && shouldPan())) {
         isPanning.current = true;
         lastPointer.current = { x: e.clientX, y: e.clientY };
         container.style.cursor = 'grabbing';
@@ -80,7 +100,7 @@ export function useCanvasNavigation(
     const onMouseUp = () => {
       if (isPanning.current) {
         isPanning.current = false;
-        container.style.cursor = spaceHeld.current ? 'grab' : 'default';
+        container.style.cursor = shouldPan() ? 'grab' : 'default';
       }
     };
 
@@ -96,7 +116,7 @@ export function useCanvasNavigation(
       if (e.code === 'Space') {
         spaceHeld.current = false;
         if (!isPanning.current) {
-          container.style.cursor = 'default';
+          container.style.cursor = isHandTool() ? 'grab' : 'default';
         }
       }
     };
@@ -108,9 +128,11 @@ export function useCanvasNavigation(
     window.addEventListener('keydown', onKeyDown);
     window.addEventListener('keyup', onKeyUp);
 
-    // Make container focusable for keyboard events
     container.tabIndex = 0;
     container.style.outline = 'none';
+
+    // Set initial cursor
+    container.style.cursor = isHandTool() ? 'grab' : 'default';
 
     return () => {
       container.removeEventListener('wheel', onWheel);
