@@ -62,7 +62,7 @@
 
   /* Canvas */
   --canvas-bg: #e8e9ee;
-  --canvas-dot: rgba(0, 0, 0, 0.10);
+  --canvas-dot: rgba(0, 0, 0, 0.18);
 }
 
 .dark {
@@ -97,5 +97,5 @@
 
   /* Canvas */
   --canvas-bg: #0f0f14;
-  --canvas-dot: rgba(255, 255, 255, 0.15);
+  --canvas-dot: rgba(255, 255, 255, 0.22);
 }
