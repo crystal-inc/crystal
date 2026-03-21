@@ -9,7 +9,7 @@ function App() {
     <div className='flex flex-col h-screen'>
       {isMac && (
         <div
-          className='h-8 w-full shrink-0'
+          className='absolute top-0 h-8 w-full shrink-0'
           style={{ WebkitAppRegion: 'drag' } as React.CSSProperties}
         />
       )}
