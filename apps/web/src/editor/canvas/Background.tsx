@@ -1,3 +1,4 @@
+import { useRef, useEffect } from 'react';
 import { Layer, Shape } from 'react-konva';
 import type Konva from 'konva';
 import { useViewportStore } from '@/store/viewport';
@@ -15,8 +16,15 @@ function getCanvasColors() {
 const Background = () => {
   const { x, y, scale } = useViewportStore();
   const { pattern, color } = useThemeStore((s) => s.background);
+  const theme = useThemeStore((s) => s.theme);
+  const layerRef = useRef<Konva.Layer>(null);
 
-  useThemeStore((s) => s.theme);
+  // Re-draw after theme change so CSS variables are up-to-date
+  useEffect(() => {
+    requestAnimationFrame(() => {
+      layerRef.current?.batchDraw();
+    });
+  }, [theme]);
 
   const sceneFunc = (ctx: Konva.Context, shape: Konva.Shape) => {
     const stage = shape.getStage();
@@ -49,7 +57,7 @@ const Background = () => {
   };
 
   return (
-    <Layer listening={false}>
+    <Layer ref={layerRef} listening={false}>
       <Shape sceneFunc={sceneFunc} />
     </Layer>
   );
