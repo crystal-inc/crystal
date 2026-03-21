@@ -3,6 +3,7 @@ import { useSelectionStore } from '@/store/selection';
 import EllipseRenderer from './EllipseRenderer';
 import FrameRenderer from './FrameRenderer';
 import RectRenderer from './RectRenderer';
+import TextRenderer from './TextRenderer';
 
 interface NodeRendererProps {
   nodeId: string;
@@ -29,6 +30,8 @@ const NodeRenderer = ({ nodeId }: NodeRendererProps) => {
       return <RectRenderer node={node} />;
     case 'ellipse':
       return <EllipseRenderer node={node} />;
+    case 'text':
+      return <TextRenderer node={node} />;
     default:
       return null;
   }
