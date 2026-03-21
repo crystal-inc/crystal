@@ -28,13 +28,17 @@ export function SubToolDropdown({
               onClose();
             }}
             className={`
-              flex items-center gap-3 px-4 py-1.5 rounded-full w-full transition-colors cursor-pointer
+              flex items-center gap-3 px-4 py-1.5 rounded-full w-full transition-all duration-200 cursor-pointer
               ${
                 activeSubTools[toolId] === sub.id
-                  ? 'bg-primary text-primary-foreground'
+                  ? 'text-primary-foreground'
                   : 'text-foreground-secondary hover:bg-surface-hover hover:text-foreground'
               }
             `}
+            style={activeSubTools[toolId] === sub.id ? {
+              background: 'var(--primary-gradient)',
+              boxShadow: 'var(--primary-shadow)',
+            } : undefined}
           >
             <sub.icon size={16} />
             <span className='text-sm whitespace-nowrap'>{sub.label}</span>
