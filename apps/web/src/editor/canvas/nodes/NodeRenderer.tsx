@@ -1,7 +1,9 @@
 import { useSceneStore } from '@/store/scene';
 import { useSelectionStore } from '@/store/selection';
+import ArrowRenderer from './ArrowRenderer';
 import EllipseRenderer from './EllipseRenderer';
 import FrameRenderer from './FrameRenderer';
+import LineRenderer from './LineRenderer';
 import RectRenderer from './RectRenderer';
 import TextRenderer from './TextRenderer';
 
@@ -32,6 +34,10 @@ const NodeRenderer = ({ nodeId }: NodeRendererProps) => {
       return <EllipseRenderer node={node} />;
     case 'text':
       return <TextRenderer node={node} />;
+    case 'line':
+      return <LineRenderer node={node} />;
+    case 'arrow':
+      return <ArrowRenderer node={node} />;
     default:
       return null;
   }
