@@ -46,8 +46,20 @@ export function ToolGroup({ tools, onSubToolToggle }: ToolGroupProps) {
     [setTool],
   );
 
+  const isSingleTool = tools.length === 1;
+  const singleToolActive = isSingleTool && activeTool === tools[0].id;
+
   return (
-    <Pill>
+    <Pill
+      className={singleToolActive ? 'border-transparent!' : ''}
+      style={singleToolActive ? {
+        background: 'var(--primary-gradient)',
+        boxShadow: 'var(--primary-shadow)',
+        backdropFilter: 'none',
+        WebkitBackdropFilter: 'none',
+        border: 'none',
+      } : undefined}
+    >
       {tools.map((tool) => {
         const isActive = activeTool === tool.id;
         const hasSubTools = tool.subTools && tool.subTools.length > 0;
@@ -57,8 +69,17 @@ export function ToolGroup({ tools, onSubToolToggle }: ToolGroupProps) {
           : null;
         const displayIcon = activeSubTool?.icon ?? tool.icon;
 
+        const showActiveOnItem = isActive && !singleToolActive;
+
         return (
-          <div key={tool.id} className='relative flex items-center'>
+          <div
+            key={tool.id}
+            className='relative flex items-center rounded-full transition-all duration-200'
+            style={showActiveOnItem ? {
+              background: 'var(--primary-gradient)',
+              boxShadow: 'var(--primary-shadow)',
+            } : undefined}
+          >
             <IconButton
               icon={displayIcon}
               active={isActive}
@@ -71,7 +92,9 @@ export function ToolGroup({ tools, onSubToolToggle }: ToolGroupProps) {
               <button
                 type='button'
                 onClick={(e) => onSubToolToggle(tool.id, e)}
-                className='flex items-center justify-center w-4 h-8 ml-1 text-foreground-muted hover:text-foreground cursor-pointer'
+                className={`flex items-center justify-center w-4 h-8 -ml-1 mr-1 cursor-pointer transition-colors ${
+                  isActive ? 'text-primary-foreground/60' : 'text-foreground-muted hover:text-foreground'
+                }`}
               >
                 <ChevronDown size={10} />
               </button>

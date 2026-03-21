@@ -5,11 +5,12 @@ import { Container } from './Container';
 interface PillProps {
   children: React.ReactNode;
   className?: string;
+  style?: React.CSSProperties;
 }
 
-export function Pill({ children, className }: PillProps): JSX.Element {
+export function Pill({ children, className, style }: PillProps): JSX.Element {
   return (
-    <Container className={cn('flex items-center rounded-full p-1', className)}>
+    <Container className={cn('flex items-center rounded-full p-1', className)} style={style}>
       {children}
     </Container>
   );
