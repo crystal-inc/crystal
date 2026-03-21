@@ -1,5 +1,4 @@
 import { useSceneStore } from '@/store/scene';
-import { useSelectionStore } from '@/store/selection';
 import ArrowRenderer from './ArrowRenderer';
 import EllipseRenderer from './EllipseRenderer';
 import FrameRenderer from './FrameRenderer';
@@ -13,7 +12,6 @@ interface NodeRendererProps {
 
 const NodeRenderer = ({ nodeId }: NodeRendererProps) => {
   const node = useSceneStore((state) => state.nodes.get(nodeId));
-  const isSelected = useSelectionStore((state) => state.selectedIds.has(nodeId));
 
   if (!node || !node.visible) return null;
 
@@ -24,7 +22,7 @@ const NodeRenderer = ({ nodeId }: NodeRendererProps) => {
   switch (node.type) {
     case 'frame':
       return (
-        <FrameRenderer node={node} isSelected={isSelected}>
+        <FrameRenderer node={node} nodeId={nodeId}>
           {childElements}
         </FrameRenderer>
       );
