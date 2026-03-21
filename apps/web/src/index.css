@@ -34,6 +34,7 @@
   --color-white: var(--white);
 
   --color-shadow-glow: var(--shadow-glow);
+  --shadow-shadow-elevated: var(--shadow-elevated);
 }
 
 :root {

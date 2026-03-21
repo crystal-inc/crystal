@@ -10,6 +10,7 @@
     "./containers/Popover": "./src/containers/Popover.tsx",
     "./buttons/IconButton": "./src/buttons/IconButton.tsx",
     "./layout/Row": "./src/layout/Row.tsx",
+    "./layout/Section": "./src/layout/Section.tsx",
     "./inputs/ColorPicker": "./src/inputs/ColorPicker.tsx"
   },
   "scripts": {
@@ -27,6 +28,7 @@
   },
   "dependencies": {
     "clsx": "^2.1.1",
+    "lucide-react": "^0.511.0",
     "react": "^19.2.0",
     "react-dom": "^19.2.0"
   }

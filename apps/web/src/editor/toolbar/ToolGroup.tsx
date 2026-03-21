@@ -51,7 +51,6 @@ export function ToolGroup({ tools, onSubToolToggle }: ToolGroupProps) {
 
   return (
     <Pill
-      className={singleToolActive ? 'border-transparent!' : ''}
       style={singleToolActive ? {
         background: 'var(--primary-gradient)',
         boxShadow: 'var(--primary-shadow)',
@@ -83,6 +82,7 @@ export function ToolGroup({ tools, onSubToolToggle }: ToolGroupProps) {
             <IconButton
               icon={displayIcon}
               active={isActive}
+              className={isActive ? 'text-primary-foreground!' : ''}
               onClick={() => handleClick(tool)}
               onMouseDown={(e) => handleMouseDown(tool, e)}
               onMouseUp={handleMouseUp}

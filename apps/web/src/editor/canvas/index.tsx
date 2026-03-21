@@ -57,7 +57,7 @@ const Canvas = () => {
   const previewColor = themeColor('--primary');
 
   return (
-    <div ref={containerRef} className='w-full h-full'>
+    <div ref={containerRef} className='min-w-0 flex-1 h-full'>
       <Stage
         ref={stageRef}
         width={size.width}

@@ -32,7 +32,7 @@ export function IconButton({
       className={cn(
         'flex items-center justify-center w-8 h-8 rounded-full transition-colors cursor-pointer',
         active
-          ? 'text-primary-foreground'
+          ? 'text-primary'
           : 'text-foreground-secondary hover:bg-surface-hover hover:text-foreground',
         className,
       )}
