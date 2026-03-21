@@ -3,7 +3,8 @@ import { Settings } from 'lucide-react';
 import { IconButton } from '@repo/ui-kit/buttons/IconButton';
 import { Container } from '@repo/ui-kit/containers/Container';
 import { useClickOutside } from '@/hooks/useClickOutside';
-import AppearanceSection from './sections/AppearanceSection';
+import { PANEL_WIDTH } from '@/constants/canvas';
+import ThemeSection from './sections/AppearanceSection';
 
 export default function SettingsPanel() {
   const [open, setOpen] = useState(false);
@@ -25,16 +26,19 @@ export default function SettingsPanel() {
   }, [open, close]);
 
   return (
-    <div ref={panelRef} className="fixed top-4 right-4 z-50 flex flex-col items-end gap-2">
+    <div
+      ref={panelRef}
+      className='fixed top-12 left-6 z-50 flex flex-col items-end gap-2'
+    >
       <IconButton
         icon={Settings}
         active={open}
         onClick={() => setOpen((prev) => !prev)}
-        title="Settings"
+        title='Settings'
       />
       {open && (
-        <Container className="rounded-2xl p-3 w-64">
-          <AppearanceSection />
+        <Container className='rounded-2xl p-3 w-64'>
+          <ThemeSection />
         </Container>
       )}
     </div>

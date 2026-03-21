@@ -1,6 +1,7 @@
 import Canvas from './editor/canvas';
 import Toolbar from './editor/toolbar';
 import SettingsPanel from './editor/settings';
+import PropertiesPanel from './editor/properties';
 
 const isMac = navigator.platform.startsWith('Mac');
 
@@ -13,8 +14,9 @@ function App() {
           style={{ WebkitAppRegion: 'drag' } as React.CSSProperties}
         />
       )}
-      <main className='flex w-full h-full'>
+      <main className='flex w-full h-full overflow-hidden'>
         <Canvas />
+        <PropertiesPanel />
         <SettingsPanel />
       </main>
       <Toolbar />
