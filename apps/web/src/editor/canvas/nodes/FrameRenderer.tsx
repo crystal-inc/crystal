@@ -1,14 +1,16 @@
 import { Group, Rect, Text as KonvaText } from 'react-konva';
 import type { FrameNode } from '@/types/nodes';
+import { useSelectionStore } from '@/store/selection';
 import { useThemeColor } from '@/hooks/useThemeColor';
 
 interface FrameRendererProps {
   node: FrameNode;
-  isSelected: boolean;
+  nodeId: string;
   children?: React.ReactNode;
 }
 
-const FrameRenderer = ({ node, isSelected, children }: FrameRendererProps) => {
+const FrameRenderer = ({ node, nodeId, children }: FrameRendererProps) => {
+  const isSelected = useSelectionStore((state) => state.selectedIds.has(nodeId));
   const { styles, properties } = node;
   const activeFill = styles.fills.find((f) => f.visible);
   const activeStroke = styles.strokes.find((s) => s.visible);

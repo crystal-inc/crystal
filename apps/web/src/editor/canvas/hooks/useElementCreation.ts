@@ -14,7 +14,9 @@ import {
   DEFAULT_TEXT_STYLES,
   DEFAULT_TEXT_PROPERTIES,
   DEFAULT_LINE_STYLES,
+  DEFAULT_LINE_PROPERTIES,
   DEFAULT_ARROW_STYLES,
+  DEFAULT_ARROW_PROPERTIES,
 } from '@/constants/elementDefaults';
 import type { SceneNode, NodeType } from '@/types/nodes';
 import { getCanvasPoint } from '../utils/getCanvasPoint';
@@ -137,7 +139,7 @@ function getElementConfig(): ElementConfig | null {
             visible: true,
             locked: false,
             styles: structuredClone(DEFAULT_LINE_STYLES),
-            properties: { points: [[0, 0], [dx, dy]] },
+            properties: { ...DEFAULT_LINE_PROPERTIES, points: [[0, 0], [dx, dy]] },
           };
         },
       };
@@ -166,11 +168,7 @@ function getElementConfig(): ElementConfig | null {
             visible: true,
             locked: false,
             styles: structuredClone(DEFAULT_ARROW_STYLES),
-            properties: {
-              points: [[0, 0], [dx, dy]],
-              startArrowhead: 'none',
-              endArrowhead: 'arrow',
-            },
+            properties: { ...DEFAULT_ARROW_PROPERTIES, points: [[0, 0], [dx, dy]] },
           };
         },
       };
