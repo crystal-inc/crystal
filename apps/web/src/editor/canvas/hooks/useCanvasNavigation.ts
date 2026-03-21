@@ -1,13 +1,8 @@
 import { useEffect, useRef } from 'react';
 import Konva from 'konva';
 import { useViewportStore } from '@/store/viewport';
-import { useToolStore } from '@/store/tools';
 import { MIN_SCALE, MAX_SCALE, ZOOM_SENSITIVITY } from '@/constants/canvas';
-
-function isHandTool() {
-  const { activeTool, activeSubTools } = useToolStore.getState();
-  return activeTool === 'move' && activeSubTools.move === 'hand';
-}
+import { getDefaultCursor } from './useCursorManager';
 
 export function useCanvasNavigation(
   stageRef: React.RefObject<Konva.Stage | null>,
@@ -16,28 +11,13 @@ export function useCanvasNavigation(
   const isPanning = useRef(false);
   const lastPointer = useRef({ x: 0, y: 0 });
 
-  // Sync cursor when tool changes to/from hand
-  useEffect(() => {
-    const stage = stageRef.current;
-    if (!stage) return;
-    const container = stage.container();
-
-    const unsub = useToolStore.subscribe(() => {
-      if (!isPanning.current) {
-        container.style.cursor = isHandTool() ? 'grab' : 'default';
-      }
-    });
-
-    return unsub;
-  }, [stageRef]);
-
   useEffect(() => {
     const stage = stageRef.current;
     if (!stage) return;
 
     const container = stage.container();
 
-    const shouldPan = () => spaceHeld.current || isHandTool();
+    const shouldPan = () => spaceHeld.current || getDefaultCursor() === 'grab';
 
     const onWheel = (e: WheelEvent) => {
       e.preventDefault();
@@ -100,7 +80,7 @@ export function useCanvasNavigation(
     const onMouseUp = () => {
       if (isPanning.current) {
         isPanning.current = false;
-        container.style.cursor = shouldPan() ? 'grab' : 'default';
+        container.style.cursor = getDefaultCursor();
       }
     };
 
@@ -116,7 +96,7 @@ export function useCanvasNavigation(
       if (e.code === 'Space') {
         spaceHeld.current = false;
         if (!isPanning.current) {
-          container.style.cursor = isHandTool() ? 'grab' : 'default';
+          container.style.cursor = getDefaultCursor();
         }
       }
     };
@@ -130,9 +110,6 @@ export function useCanvasNavigation(
 
     container.tabIndex = 0;
     container.style.outline = 'none';
-
-    // Set initial cursor
-    container.style.cursor = isHandTool() ? 'grab' : 'default';
 
     return () => {
       container.removeEventListener('wheel', onWheel);
