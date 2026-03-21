@@ -1,6 +1,8 @@
 import { useSceneStore } from '@/store/scene';
 import { useSelectionStore } from '@/store/selection';
+import EllipseRenderer from './EllipseRenderer';
 import FrameRenderer from './FrameRenderer';
+import RectRenderer from './RectRenderer';
 
 interface NodeRendererProps {
   nodeId: string;
@@ -23,7 +25,10 @@ const NodeRenderer = ({ nodeId }: NodeRendererProps) => {
           {childElements}
         </FrameRenderer>
       );
-    // Future: case 'rect', case 'ellipse', case 'text', etc.
+    case 'rect':
+      return <RectRenderer node={node} />;
+    case 'ellipse':
+      return <EllipseRenderer node={node} />;
     default:
       return null;
   }
