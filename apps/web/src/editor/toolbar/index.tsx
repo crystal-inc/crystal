@@ -2,6 +2,7 @@ import { useState, useEffect, useCallback, useRef } from 'react';
 import { TOOL_GROUPS } from '@/constants/tools';
 import { SHORTCUTS } from '@/constants/shortcuts';
 import { useToolStore } from '@/store/tools';
+import { useClickOutside } from '@/hooks/useClickOutside';
 import { ToolGroup } from './ToolGroup';
 import { SubToolDropdown } from './SubToolDropdown';
 import type { ToolDefinition } from '@/types/tools';
@@ -51,19 +52,8 @@ export default function Toolbar() {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [setTool, setSubTool]);
 
-  // Click outside to close dropdown
-  useEffect(() => {
-    if (!openDropdown) return;
-
-    const onClick = (e: MouseEvent) => {
-      if (toolbarRef.current && !toolbarRef.current.contains(e.target as Node)) {
-        setOpenDropdown(null);
-      }
-    };
-
-    window.addEventListener('mousedown', onClick);
-    return () => window.removeEventListener('mousedown', onClick);
-  }, [openDropdown]);
+  const closeDropdown = useCallback(() => setOpenDropdown(null), []);
+  useClickOutside(toolbarRef, closeDropdown, !!openDropdown);
 
   const openTool = openDropdown ? findToolById(openDropdown) : null;
 
