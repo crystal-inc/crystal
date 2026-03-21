@@ -8,7 +8,9 @@
     "./containers/Pill": "./src/containers/Pill.tsx",
     "./containers/Container": "./src/containers/Container.tsx",
     "./containers/Popover": "./src/containers/Popover.tsx",
-    "./buttons/IconButton": "./src/buttons/IconButton.tsx"
+    "./buttons/IconButton": "./src/buttons/IconButton.tsx",
+    "./layout/Row": "./src/layout/Row.tsx",
+    "./inputs/ColorPicker": "./src/inputs/ColorPicker.tsx"
   },
   "scripts": {
     "lint": "eslint . --max-warnings 0",
