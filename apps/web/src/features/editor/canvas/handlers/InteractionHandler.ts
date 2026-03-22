@@ -3,11 +3,11 @@ import { useSceneStore } from '@/store/scene';
 import { useSelectionStore } from '@/store/selection';
 import { useToolStore } from '@/store/tools';
 import { useViewportStore } from '@/store/viewport';
-import { useEscapeLockStore, tryReleaseEscapeLock } from '@/features/editor/locks';
+import { useEscapeLockStore, tryReleaseEscapeLock, clearEscapeLockForNode } from '@/features/editor/locks';
 import { getWorldTransform } from '@/utils/worldTransform';
-import { getIntersectionArea, getNodeWorldBounds, getParentWorldOffset } from '@/utils/bounds';
+import { getIntersectionArea, getNodeWorldBounds, getParentWorldOffset, overlapsFrame } from '@/utils/bounds';
 import { hitTestTree } from '@/utils/hitTest';
-import { MIN_DRAG_THRESHOLD, DROP_OVERLAP_THRESHOLD } from '@/constants/canvas';
+import { MIN_DRAG_THRESHOLD } from '@/constants/canvas';
 import type { DirtyTracker } from '../systems/DirtyTracker';
 import type { NodeRegistry } from '../renderers/NodeRegistry';
 import type { Bounds } from '@/types/geometry';
@@ -54,6 +54,7 @@ export class InteractionHandler {
         if (selectedIds.size > 0) {
           for (const id of selectedIds) {
             useSceneStore.getState().removeNode(id);
+            clearEscapeLockForNode(id);
           }
           useSelectionStore.getState().clearSelection();
         }
@@ -119,17 +120,8 @@ export class InteractionHandler {
 
       if (node.type !== 'frame') return null;
 
-      const overlapX =
-        Math.min(draggedBounds.x + draggedBounds.width, nodeWorldX + node.width) -
-        Math.max(draggedBounds.x, nodeWorldX);
-      const overlapY =
-        Math.min(draggedBounds.y + draggedBounds.height, nodeWorldY + node.height) -
-        Math.max(draggedBounds.y, nodeWorldY);
-
-      const meetsX = overlapX / draggedBounds.width >= DROP_OVERLAP_THRESHOLD;
-      const meetsY = overlapY / draggedBounds.height >= DROP_OVERLAP_THRESHOLD;
-
-      return meetsX && meetsY ? id : null;
+      const frameBounds = { x: nodeWorldX, y: nodeWorldY, width: node.width, height: node.height };
+      return overlapsFrame(draggedBounds, frameBounds) ? id : null;
     };
 
     for (const rootId of [...rootIds].reverse()) {
