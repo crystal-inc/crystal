@@ -1,4 +1,4 @@
-import Canvas from './editor/canvas';
+import { Canvas } from './editor/canvas';
 import Toolbar from './editor/toolbar';
 import PropertiesPanel from './editor/properties';
 import LayersPanel from './editor/layers';
