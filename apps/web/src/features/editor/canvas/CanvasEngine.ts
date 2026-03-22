@@ -7,6 +7,7 @@ import { EventRouter } from './systems/EventRouter';
 import { NavigationHandler } from './handlers/NavigationHandler';
 import { InteractionHandler } from './handlers/InteractionHandler';
 import { CreationHandler } from './handlers/CreationHandler';
+import { TransformHandler } from './handlers/TransformHandler';
 import { NodeRegistry } from './renderers/NodeRegistry';
 import { NodeSync } from './renderers/NodeSync';
 import { BackgroundRenderer } from './renderers/BackgroundRenderer';
@@ -23,6 +24,7 @@ export class CanvasEngine {
   navigationHandler: NavigationHandler | null = null;
   interactionHandler: InteractionHandler | null = null;
   creationHandler: CreationHandler | null = null;
+  transformHandler: TransformHandler | null = null;
   nodeRegistry: NodeRegistry;
   nodeSync: NodeSync | null = null;
   backgroundRenderer: BackgroundRenderer | null = null;
@@ -98,6 +100,10 @@ export class CanvasEngine {
       this.dirtyTracker,
     );
     this.creationHandler = new CreationHandler();
+    this.transformHandler = new TransformHandler(
+      this.selectionRenderer!,
+      this.dirtyTracker,
+    );
 
     // Event router
     this.eventRouter = new EventRouter(
@@ -105,6 +111,7 @@ export class CanvasEngine {
       this.navigationHandler,
       this.interactionHandler,
       this.creationHandler,
+      this.transformHandler,
       this.dirtyTracker,
     );
 
@@ -144,6 +151,7 @@ export class CanvasEngine {
     this.navigationHandler?.destroy();
     this.interactionHandler?.destroy();
     this.creationHandler?.destroy();
+    this.transformHandler?.destroy();
     this.nodeSync?.destroy();
     this.backgroundRenderer?.destroy();
     this.selectionRenderer?.destroy();
