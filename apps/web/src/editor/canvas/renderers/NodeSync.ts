@@ -10,10 +10,13 @@ import { createArrow, updateArrow } from './shapes/ArrowShape';
 import { createFrame, updateFrame } from './shapes/FrameShape';
 
 export class NodeSync {
-  constructor(
-    private registry: NodeRegistry,
-    private contentLayer: Container,
-  ) {}
+  registry: NodeRegistry;
+  contentLayer: Container;
+
+  constructor(registry: NodeRegistry, contentLayer: Container) {
+    this.registry = registry;
+    this.contentLayer = contentLayer;
+  }
 
   syncNode(id: string): void {
     const sceneNode = useSceneStore.getState().nodes.get(id) as SceneNode | undefined;
