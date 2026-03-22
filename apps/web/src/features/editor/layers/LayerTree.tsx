@@ -7,6 +7,7 @@ import { getWorldTransform } from '@/utils/worldTransform';
 import { getParentWorldOffset } from '@/utils/bounds';
 import type { SceneNode } from '@/types/nodes';
 import SortableLayerRow from './SortableLayerRow';
+import { RestrictToVerticalAxis } from './modifiers/RestrictToVerticalAxis';
 
 // dnd-kit blocks drag when pointer is over an interactive element (button, a, input…).
 // LayerRow is a <button>, so we override this behaviour.
@@ -179,7 +180,7 @@ export default function LayerTree() {
   }
 
   return (
-    <DragDropProvider sensors={sensors} onDragStart={handleDragStart} onDragEnd={handleDragEnd}>
+    <DragDropProvider sensors={sensors} modifiers={[RestrictToVerticalAxis]} onDragStart={handleDragStart} onDragEnd={handleDragEnd}>
       <div className="flex flex-col gap-px">
         {flatItems.map(({ id, depth }, index) => {
           const node = nodes.get(id);
