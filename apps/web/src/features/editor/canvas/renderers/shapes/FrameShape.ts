@@ -1,27 +1,36 @@
 import { Container, Graphics, Text } from 'pixi.js';
 import type { FrameNode } from '@/types/nodes/node';
 import type { DisplayObjectEntry } from '../NodeRegistry';
+import { applyEffects } from '../applyEffects';
+import { drawFills, drawStrokes, drawRoundedRect, insetRadii, setupContainer, updateContainer } from './drawStyles';
+import { FRAME_LABEL_OFFSET_Y, FRAME_LABEL_FONT_SIZE, FRAME_LABEL_COLOR, MASK_FILL_COLOR } from '@/constants/canvas';
 
-const LABEL_OFFSET_Y = -20;
-const LABEL_FONT_SIZE = 12;
+function drawFrameBackground(graphics: Graphics, node: FrameNode): void {
+  graphics.clear();
+  const cr = node.styles.cornerRadius;
+
+  drawFills(graphics, node.styles.fills, (g) => {
+    drawRoundedRect(g, 0, 0, node.width, node.height, cr);
+  });
+
+  drawStrokes(graphics, node.styles.strokes, (g, inset) => {
+    drawRoundedRect(g, inset, inset, node.width - inset * 2, node.height - inset * 2, insetRadii(cr, inset));
+  });
+}
 
 export function createFrame(node: FrameNode): DisplayObjectEntry {
   const container = new Container();
-  container.label = node.id;
-  container.position.set(node.x, node.y);
-  container.rotation = (node.rotation * Math.PI) / 180;
-  container.alpha = node.opacity;
-  container.visible = node.visible;
+  setupContainer(container, node);
 
   const label = new Text({
     text: node.name,
     style: {
-      fontSize: LABEL_FONT_SIZE,
-      fill: '#999999',
+      fontSize: FRAME_LABEL_FONT_SIZE,
+      fill: FRAME_LABEL_COLOR,
       fontFamily: 'Inter, sans-serif',
     },
   });
-  label.y = LABEL_OFFSET_Y;
+  label.y = FRAME_LABEL_OFFSET_Y;
   container.addChild(label);
 
   const background = new Graphics();
@@ -35,10 +44,12 @@ export function createFrame(node: FrameNode): DisplayObjectEntry {
   if (node.properties.clipContent) {
     mask = new Graphics();
     mask.rect(0, 0, node.width, node.height);
-    mask.fill({ color: 0xffffff });
+    mask.fill({ color: MASK_FILL_COLOR });
     childContainer.addChild(mask);
     childContainer.mask = mask;
   }
+
+  applyEffects(container, node.styles.effects, node);
 
   return {
     displayObject: container,
@@ -51,27 +62,8 @@ export function createFrame(node: FrameNode): DisplayObjectEntry {
   };
 }
 
-function drawFrameBackground(graphics: Graphics, node: FrameNode): void {
-  graphics.clear();
-  const fill = node.styles.fills.find((f) => f.visible);
-  const stroke = node.styles.strokes.find((s) => s.visible);
-
-  if (fill) {
-    graphics.rect(0, 0, node.width, node.height);
-    graphics.fill({ color: fill.color, alpha: fill.opacity });
-  }
-
-  if (stroke) {
-    graphics.rect(0, 0, node.width, node.height);
-    graphics.stroke({ color: stroke.color, width: stroke.width, alpha: stroke.opacity });
-  }
-}
-
 export function updateFrame(entry: DisplayObjectEntry, node: FrameNode): void {
-  entry.displayObject.position.set(node.x, node.y);
-  entry.displayObject.rotation = (node.rotation * Math.PI) / 180;
-  entry.displayObject.alpha = node.opacity;
-  entry.displayObject.visible = node.visible;
+  updateContainer(entry.displayObject, node);
 
   if (entry.label) {
     entry.label.text = node.name;
@@ -85,7 +77,7 @@ export function updateFrame(entry: DisplayObjectEntry, node: FrameNode): void {
     if (node.properties.clipContent && !entry.mask) {
       const mask = new Graphics();
       mask.rect(0, 0, node.width, node.height);
-      mask.fill({ color: 0xffffff });
+      mask.fill({ color: MASK_FILL_COLOR });
       entry.childContainer.addChild(mask);
       entry.childContainer.mask = mask;
       entry.mask = mask;
@@ -96,7 +88,8 @@ export function updateFrame(entry: DisplayObjectEntry, node: FrameNode): void {
     } else if (entry.mask) {
       entry.mask.clear();
       entry.mask.rect(0, 0, node.width, node.height);
-      entry.mask.fill({ color: 0xffffff });
+      entry.mask.fill({ color: MASK_FILL_COLOR });
     }
   }
+  applyEffects(entry.displayObject, node.styles.effects, node);
 }
