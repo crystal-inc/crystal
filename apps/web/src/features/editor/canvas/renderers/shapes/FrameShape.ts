@@ -1,5 +1,5 @@
 import { Container, Graphics, Text } from 'pixi.js';
-import type { FrameNode } from '../../../../types/nodes/node';
+import type { FrameNode } from '@/types/nodes/node';
 import type { DisplayObjectEntry } from '../NodeRegistry';
 
 const LABEL_OFFSET_Y = -20;

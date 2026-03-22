@@ -1,8 +1,8 @@
 import { Container } from 'pixi.js';
-import { useSceneStore } from '../../../store/scene';
-import { useSelectionStore } from '../../../store/selection';
-import { useToolStore } from '../../../store/tools';
-import { useViewportStore } from '../../../store/viewport';
+import { useSceneStore } from '@/store/scene';
+import { useSelectionStore } from '@/store/selection';
+import { useToolStore } from '@/store/tools';
+import { useViewportStore } from '@/store/viewport';
 import type { DirtyTracker } from '../systems/DirtyTracker';
 import type { NodeRegistry } from '../renderers/NodeRegistry';
 

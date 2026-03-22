@@ -1,4 +1,4 @@
-import { useToolStore } from '../../../store/tools';
+import { useToolStore } from '@/store/tools';
 
 const CREATION_TOOLS = new Set(['frame', 'shapes', 'pen', 'text']);
 

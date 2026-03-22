@@ -1,5 +1,5 @@
 import { Container } from 'pixi.js';
-import { useViewportStore } from '../../../store/viewport';
+import { useViewportStore } from '@/store/viewport';
 
 export class ViewportManager {
   contentLayer: Container;

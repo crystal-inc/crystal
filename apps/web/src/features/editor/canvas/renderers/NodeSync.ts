@@ -1,6 +1,6 @@
 import { Container } from 'pixi.js';
-import { useSceneStore } from '../../../store/scene';
-import type { SceneNode } from '../../../types/nodes/node';
+import { useSceneStore } from '@/store/scene';
+import type { SceneNode } from '@/types/nodes/node';
 import type { NodeRegistry, DisplayObjectEntry } from './NodeRegistry';
 import { createRect, updateRect } from './shapes/RectShape';
 import { createEllipse, updateEllipse } from './shapes/EllipseShape';
