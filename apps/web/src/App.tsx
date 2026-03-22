@@ -1,7 +1,7 @@
-import { Canvas } from './editor/canvas';
-import Toolbar from './editor/toolbar';
-import PropertiesPanel from './editor/properties';
-import LayersPanel from './editor/layers';
+import { Canvas } from '@/features/editor/canvas';
+import Toolbar from '@/features/editor/toolbar';
+import PropertiesPanel from '@/features/editor/properties';
+import LayersPanel from '@/features/editor/layers';
 
 const isMac = navigator.platform.startsWith('Mac');
 

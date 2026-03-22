@@ -1,7 +1,7 @@
-import { useSceneStore } from '../../../store/scene';
-import { useViewportStore } from '../../../store/viewport';
-import { useSelectionStore } from '../../../store/selection';
-import { useToolStore } from '../../../store/tools';
+import { useSceneStore } from '@/store/scene';
+import { useViewportStore } from '@/store/viewport';
+import { useSelectionStore } from '@/store/selection';
+import { useToolStore } from '@/store/tools';
 
 export class DirtyTracker {
   dirtyNodes = new Set<string>();

@@ -1,5 +1,5 @@
 import { Container, Graphics } from 'pixi.js';
-import type { EllipseNode } from '../../../../types/nodes/node';
+import type { EllipseNode } from '@/types/nodes/node';
 import type { DisplayObjectEntry } from '../NodeRegistry';
 
 function drawEllipse(graphics: Graphics, node: EllipseNode): void {

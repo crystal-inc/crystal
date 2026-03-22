@@ -7,7 +7,7 @@ import type { SelectionRenderer } from '../renderers/SelectionRenderer';
 import type { CreationPreviewRenderer } from '../renderers/CreationPreview';
 import type { CreationHandler } from '../handlers/CreationHandler';
 import type { InteractionHandler } from '../handlers/InteractionHandler';
-import { useViewportStore } from '../../../store/viewport';
+import { useViewportStore } from '@/store/viewport';
 import { Graphics, type Renderer, type Container } from 'pixi.js';
 
 export class RenderLoop {
