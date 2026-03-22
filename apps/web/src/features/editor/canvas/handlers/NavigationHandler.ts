@@ -14,6 +14,7 @@ export class NavigationHandler {
   handleKeyDown: (e: KeyboardEvent) => void;
   handleKeyUp: (e: KeyboardEvent) => void;
   handleWheel: (e: WheelEvent) => void;
+  handleBlur: () => void;
 
   constructor(canvas: HTMLCanvasElement, cursorManager: CursorManager) {
     this.canvas = canvas;
@@ -33,6 +34,14 @@ export class NavigationHandler {
           this.cursorManager.resetTemporary();
         }
       }
+    };
+
+    // If the window loses focus while Space is held (e.g. Alt+Tab), the keyup
+    // for Space will never fire and spaceDown stays true permanently — every
+    // subsequent click would trigger panning instead of selection. Reset on blur.
+    this.handleBlur = () => {
+      this.spaceDown = false;
+      if (!this.isPanning) this.cursorManager.resetTemporary();
     };
 
     this.handleWheel = (e: WheelEvent) => {
@@ -58,6 +67,7 @@ export class NavigationHandler {
 
     window.addEventListener('keydown', this.handleKeyDown);
     window.addEventListener('keyup', this.handleKeyUp);
+    window.addEventListener('blur', this.handleBlur);
     this.canvas.addEventListener('wheel', this.handleWheel, { passive: false });
   }
 
@@ -99,6 +109,7 @@ export class NavigationHandler {
   destroy(): void {
     window.removeEventListener('keydown', this.handleKeyDown);
     window.removeEventListener('keyup', this.handleKeyUp);
+    window.removeEventListener('blur', this.handleBlur);
     this.canvas.removeEventListener('wheel', this.handleWheel);
   }
 }
