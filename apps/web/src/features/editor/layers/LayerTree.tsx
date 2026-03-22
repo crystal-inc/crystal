@@ -2,7 +2,7 @@ import { useState, useMemo, useCallback, useRef } from 'react';
 import { DragDropProvider, PointerSensor } from '@dnd-kit/react';
 import { isSortable } from '@dnd-kit/react/sortable';
 import { useSceneStore } from '@/store/scene';
-import { useEscapeLockStore } from '@/store/escapeLock';
+import { useEscapeLockStore, trySetEscapeLock } from '@/features/editor/locks';
 import { getWorldTransform } from '@/utils/worldTransform';
 import { getParentWorldOffset } from '@/utils/bounds';
 import type { SceneNode } from '@/types/nodes';
@@ -160,12 +160,13 @@ export default function LayerTree() {
       y: worldPos.y - newParentOffset.y,
     });
 
-    // If the node just left a frame, lock it out of that frame so canvas drag can't
+    // If the node just left a frame, try to lock it out of that frame so canvas drag can't
     // pull it back in while the user hasn't explicitly moved it away yet.
-    // The lock is specific to this one frame — other frames are unaffected.
+    // trySetEscapeLock only locks if the node still geometrically overlaps the frame —
+    // if it's already outside, no lock is needed. The lock is specific to this one frame.
     const oldParentId = sourceNode.parentId;
     if (oldParentId && state.nodes.get(oldParentId)?.type === 'frame' && newParentId !== oldParentId) {
-      lockStore.setLock(sourceId, oldParentId);
+      trySetEscapeLock(sourceId, oldParentId);
     }
   }, []);
 
