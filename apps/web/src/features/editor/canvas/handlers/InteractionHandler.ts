@@ -3,6 +3,7 @@ import { useSceneStore } from '@/store/scene';
 import { useSelectionStore } from '@/store/selection';
 import { useToolStore } from '@/store/tools';
 import { useViewportStore } from '@/store/viewport';
+import { useEscapeLockStore } from '@/store/escapeLock';
 import { getWorldTransform } from '@/utils/worldTransform';
 import { getIntersectionArea, getNodeWorldBounds, getParentWorldOffset } from '@/utils/bounds';
 import { hitTestTree } from '@/utils/hitTest';
@@ -96,9 +97,17 @@ export class InteractionHandler {
     const draggedArea = draggedBounds.width * draggedBounds.height;
     if (draggedArea <= 0) return null;
 
+    // Escape lock: a node that was dragged out of a frame via the layers panel gets a lock
+    // on that frame. While the lock is active, we treat the frame as a non-target so the
+    // node can't accidentally re-enter the frame just by moving near it on the canvas.
+    // The lock is released in onPointerUp once the node is far enough outside the frame.
+    const nodeId = this.moveState?.nodeId;
+    const lockStore = useEscapeLockStore.getState();
+
     const search = (id: string, parentWorldX: number, parentWorldY: number): string | null => {
       const node = nodes.get(id);
       if (!node || !node.visible || excludeIds.has(id)) return null;
+      if (nodeId && lockStore.isBlocked(nodeId, id)) return null; // skip the locked frame
 
       const nodeWorldX = parentWorldX + node.x;
       const nodeWorldY = parentWorldY + node.y;
@@ -203,6 +212,27 @@ export class InteractionHandler {
   }
 
   onPointerUp(): void {
+    if (this.moveState) {
+      const { nodeId } = this.moveState;
+      const lockStore = useEscapeLockStore.getState();
+      const blockedFrameId = lockStore.locks.get(nodeId);
+
+      // Escape lock release: after each canvas drag we check whether the node has moved
+      // far enough outside the locked frame. "Far enough" means overlap drops below the
+      // same DROP_OVERLAP_THRESHOLD (55%) used for entering frames. Once it does, the lock
+      // is cleared and the frame can absorb the node again via normal canvas drag behaviour.
+      if (blockedFrameId) {
+        const store = useSceneStore.getState();
+        const itemBounds = getNodeWorldBounds(store.nodes, nodeId);
+        const frameBounds = getNodeWorldBounds(store.nodes, blockedFrameId);
+        const overlapArea = getIntersectionArea(itemBounds, frameBounds);
+        const itemArea = itemBounds.width * itemBounds.height;
+        const isStillInside = itemArea > 0 && overlapArea / itemArea >= DROP_OVERLAP_THRESHOLD;
+
+        if (!isStillInside) lockStore.clearLock(nodeId);
+      }
+    }
+
     this.moveState = null;
     this.marquee = null;
     this.dirtyTracker.dirtySelection = true;
