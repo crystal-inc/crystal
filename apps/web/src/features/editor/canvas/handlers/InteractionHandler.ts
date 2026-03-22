@@ -195,7 +195,8 @@ export class InteractionHandler {
       const targetWorldY = nodeStartWorldY + (worldPoint.y - cursorStartWorldY);
 
       const store = useSceneStore.getState();
-      const node = store.nodes.get(nodeId)!;
+      const node = store.nodes.get(nodeId);
+      if (!node) return;
 
       const draggedBounds: Bounds = { x: targetWorldX, y: targetWorldY, width: node.width, height: node.height };
       const candidateParentId = this.findDropTargetFrame(draggedBounds, excludeIds);
@@ -269,6 +270,7 @@ export class InteractionHandler {
   // --- Lifecycle ---
 
   destroy(): void {
+    this.dwell.cancel();
     window.removeEventListener('keydown', this.handleKeyDown);
   }
 }

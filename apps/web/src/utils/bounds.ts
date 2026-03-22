@@ -15,6 +15,10 @@ import type { SceneNode } from '@/types/nodes';
  * Keeping the same check in both places ensures consistent behaviour.
  */
 export function overlapsFrame(item: Bounds, frame: Bounds): boolean {
+  const denomX = Math.min(item.width, frame.width);
+  const denomY = Math.min(item.height, frame.height);
+  if (denomX <= 0 || denomY <= 0) return false;
+
   const overlapX = Math.min(item.x + item.width, frame.x + frame.width) - Math.max(item.x, frame.x);
   const overlapY = Math.min(item.y + item.height, frame.y + frame.height) - Math.max(item.y, frame.y);
   // We divide by the smaller of the two dimensions so that items larger than
@@ -23,10 +27,7 @@ export function overlapsFrame(item: Bounds, frame: Bounds): boolean {
   // capped by frame.width). Using min() means: when item < frame we check that
   // ≥55% of the item is covered (original behaviour); when item > frame we
   // check that ≥55% of the frame is covered by the item instead.
-  return (
-    overlapX / Math.min(item.width, frame.width) >= DROP_OVERLAP_THRESHOLD &&
-    overlapY / Math.min(item.height, frame.height) >= DROP_OVERLAP_THRESHOLD
-  );
+  return overlapX / denomX >= DROP_OVERLAP_THRESHOLD && overlapY / denomY >= DROP_OVERLAP_THRESHOLD;
 }
 
 export function getIntersectionArea(a: Bounds, b: Bounds): number {
