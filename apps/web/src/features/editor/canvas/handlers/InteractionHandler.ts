@@ -7,7 +7,8 @@ import { useEscapeLockStore, tryReleaseEscapeLock, clearEscapeLockForNode } from
 import { getWorldTransform } from '@/utils/worldTransform';
 import { getIntersectionArea, getNodeWorldBounds, getParentWorldOffset, overlapsFrame } from '@/utils/bounds';
 import { hitTestTree } from '@/utils/hitTest';
-import { MIN_DRAG_THRESHOLD } from '@/constants/canvas';
+import { MIN_DRAG_THRESHOLD, FRAME_ENTER_DELAY } from '@/constants/canvas';
+import { FrameEnterDwell } from './helpers/FrameEnterDwell';
 import type { DirtyTracker } from '../systems/DirtyTracker';
 import type { NodeRegistry } from '../renderers/NodeRegistry';
 import type { Bounds } from '@/types/geometry';
@@ -42,6 +43,15 @@ export class InteractionHandler {
   moveState: MoveState | null = null;
   marquee: MarqueeState | null = null;
   handleKeyDown: (e: KeyboardEvent) => void;
+
+  /**
+   * Manages the 300 ms dwell before a dragged node is absorbed into a frame.
+   * Entering is deferred; leaving is always immediate.
+   */
+  private readonly dwell = new FrameEnterDwell(
+    FRAME_ENTER_DELAY,
+    (bounds, excludeIds) => this.findDropTargetFrame(bounds, excludeIds),
+  );
 
   constructor(contentLayer: Container, registry: NodeRegistry, dirtyTracker: DirtyTracker) {
     this.contentLayer = contentLayer;
@@ -188,11 +198,25 @@ export class InteractionHandler {
       const node = store.nodes.get(nodeId)!;
 
       const draggedBounds: Bounds = { x: targetWorldX, y: targetWorldY, width: node.width, height: node.height };
-      const targetParentId = this.findDropTargetFrame(draggedBounds, excludeIds);
-      const parentOffset = getParentWorldOffset(store.nodes, targetParentId);
+      const candidateParentId = this.findDropTargetFrame(draggedBounds, excludeIds);
+      const currentParentId = node.parentId;
 
-      store.updateNode(nodeId, { x: targetWorldX - parentOffset.x, y: targetWorldY - parentOffset.y });
-      if (targetParentId !== node.parentId) store.moveNode(nodeId, targetParentId);
+      if (candidateParentId !== null && candidateParentId !== currentParentId) {
+        // Hovering over a new frame — reset the dwell timer on every move so only
+        // genuine stillness (no onPointerMove calls for FRAME_ENTER_DELAY ms) commits.
+        this.dwell.schedule(candidateParentId, { nodeId, excludeIds });
+
+        // Stay in current parent while waiting.
+        const parentOffset = getParentWorldOffset(store.nodes, currentParentId);
+        store.updateNode(nodeId, { x: targetWorldX - parentOffset.x, y: targetWorldY - parentOffset.y });
+      } else {
+        // Leaving a frame or moving within the same parent — immediate, no dwell.
+        this.dwell.cancel();
+
+        const parentOffset = getParentWorldOffset(store.nodes, candidateParentId);
+        store.updateNode(nodeId, { x: targetWorldX - parentOffset.x, y: targetWorldY - parentOffset.y });
+        if (candidateParentId !== currentParentId) store.moveNode(nodeId, candidateParentId);
+      }
     }
 
     if (this.marquee) {
@@ -205,6 +229,8 @@ export class InteractionHandler {
 
   onPointerUp(): void {
     if (this.moveState) {
+      // Flush any pending frame entry so releasing the mouse still enters the frame.
+      this.dwell.flush();
       // Attempt to release the escape lock after each canvas drag.
       // All overlap math lives in tryReleaseEscapeLock — see store/escapeLock.ts.
       tryReleaseEscapeLock(this.moveState.nodeId);
