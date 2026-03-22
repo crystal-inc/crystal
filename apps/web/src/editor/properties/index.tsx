@@ -9,83 +9,80 @@ import { FRAME_PRESETS } from '@/constants/framePresets';
 import { PANEL_WIDTH } from '@/constants/canvas';
 import { createFrameFromPreset } from './utils/createFrameFromPreset';
 
+const panelStyle: React.CSSProperties = {
+  width: PANEL_WIDTH,
+  background: 'var(--panel-bg)',
+  backdropFilter: 'blur(40px) saturate(180%)',
+  WebkitBackdropFilter: 'blur(40px) saturate(180%)',
+  borderLeft: '0.5px solid var(--panel-border)',
+};
+
 export default function PropertiesPanel() {
   const selectedIds = useSelectionStore((s) => s.selectedIds);
   const nodeId = selectedIds.size === 1 ? Array.from(selectedIds)[0] : null;
   const node = useSceneStore((s) => (nodeId ? s.nodes.get(nodeId) : undefined));
   const activeTool = useToolStore((s) => s.activeTool);
 
-  if (selectedIds.size === 0) {
-    return (
-      <aside
-        className='shrink-0 h-full overflow-y-auto border-l border-border bg-bg pt-8'
-        style={{ width: PANEL_WIDTH }}
-      >
-        <Section label='Canvas'>
-          <BackgroundSection />
-        </Section>
-
-        {activeTool === 'frame' && (
-          <Section label='Create Frame'>
-            <div className='grid grid-cols-2 gap-1'>
-              {FRAME_PRESETS.map((preset) => (
-                <button
-                  key={preset.name}
-                  type='button'
-                  onClick={() =>
-                    createFrameFromPreset(preset.width, preset.height)
-                  }
-                  className='text-left px-2 py-1.5 rounded-md text-[10px] transition-colors cursor-pointer hover:bg-surface-hover'
-                >
-                  <div className='font-medium text-foreground-secondary'>
-                    {preset.name}
-                  </div>
-                  <div className='text-[9px] text-foreground-muted'>
-                    {preset.width} × {preset.height}
-                  </div>
-                </button>
-              ))}
-            </div>
+  const content = (() => {
+    if (selectedIds.size === 0) {
+      return (
+        <>
+          <Section label='Canvas'>
+            <BackgroundSection />
           </Section>
-        )}
-      </aside>
-    );
-  }
 
-  if (selectedIds.size > 1) {
-    return (
-      <aside
-        className='shrink-0 h-full overflow-y-auto border-l border-border bg-bg pt-3'
-        style={{ width: PANEL_WIDTH }}
-      >
+          {activeTool === 'frame' && (
+            <Section label='Create Frame'>
+              <div className='grid grid-cols-2 gap-1'>
+                {FRAME_PRESETS.map((preset) => (
+                  <button
+                    key={preset.name}
+                    type='button'
+                    onClick={() =>
+                      createFrameFromPreset(preset.width, preset.height)
+                    }
+                    className='text-left px-2 py-1.5 rounded-md text-[10px] transition-colors cursor-pointer hover:bg-surface-hover'
+                  >
+                    <div className='font-medium text-foreground-secondary'>
+                      {preset.name}
+                    </div>
+                    <div className='text-[9px] text-foreground-muted'>
+                      {preset.width} × {preset.height}
+                    </div>
+                  </button>
+                ))}
+              </div>
+            </Section>
+          )}
+        </>
+      );
+    }
+
+    if (selectedIds.size > 1) {
+      return (
         <div className='px-4 py-3'>
           <span className='text-xs text-foreground-muted'>
-            Multiple selection
+            {selectedIds.size} elements selected
           </span>
         </div>
-      </aside>
-    );
-  }
+      );
+    }
 
-  if (!node) {
-    return (
-      <aside
-        className='shrink-0 h-full overflow-y-auto border-l border-border bg-bg pt-3'
-        style={{ width: PANEL_WIDTH }}
-      />
+    if (!node) return null;
+
+    return node.type === 'frame' ? (
+      <FrameSection node={node} />
+    ) : (
+      <ElementSection node={node} />
     );
-  }
+  })();
 
   return (
     <aside
-      className='shrink-0 h-full overflow-y-auto border-l border-border bg-bg pt-3'
-      style={{ width: PANEL_WIDTH }}
+      className='fixed top-0 right-0 h-full overflow-y-auto pt-8 z-40'
+      style={panelStyle}
     >
-      {node.type === 'frame' ? (
-        <FrameSection node={node} />
-      ) : (
-        <ElementSection node={node} />
-      )}
+      {content}
     </aside>
   );
 }

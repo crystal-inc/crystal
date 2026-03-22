@@ -1,24 +1,22 @@
 import Canvas from './editor/canvas';
 import Toolbar from './editor/toolbar';
-import SettingsPanel from './editor/settings';
 import PropertiesPanel from './editor/properties';
+import LayersPanel from './editor/layers';
 
 const isMac = navigator.platform.startsWith('Mac');
 
 function App() {
   return (
-    <div className='flex flex-col h-screen'>
+    <div className='relative h-screen overflow-hidden'>
       {isMac && (
         <div
-          className='absolute top-0 h-8 w-full shrink-0'
+          className='absolute top-0 h-8 w-full shrink-0 z-10'
           style={{ WebkitAppRegion: 'drag' } as React.CSSProperties}
         />
       )}
-      <main className='flex w-full h-full overflow-hidden'>
-        <Canvas />
-        <PropertiesPanel />
-        <SettingsPanel />
-      </main>
+      <Canvas />
+      <LayersPanel />
+      <PropertiesPanel />
       <Toolbar />
     </div>
   );

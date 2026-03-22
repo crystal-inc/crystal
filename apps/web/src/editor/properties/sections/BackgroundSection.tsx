@@ -1,5 +1,4 @@
 import { Grid3X3, Square } from 'lucide-react';
-import { Pill } from '@repo/ui-kit/containers/Pill';
 import { IconButton } from '@repo/ui-kit/buttons/IconButton';
 import { Row } from '@repo/ui-kit/layout/Row';
 import { ColorPicker } from '@repo/ui-kit/inputs/ColorPicker';
@@ -20,7 +19,10 @@ export default function BackgroundSection() {
   return (
     <div className='flex flex-col gap-5 pt-4'>
       <Row label='Pattern'>
-        <Pill>
+        <div
+          className='flex rounded-full p-0.5 gap-0.5'
+          style={{ background: 'var(--panel-input-bg)' }}
+        >
           <IconButton
             icon={Grid3X3}
             active={background.pattern === 'dotted'}
@@ -35,7 +37,7 @@ export default function BackgroundSection() {
             title='Plain'
             size={14}
           />
-        </Pill>
+        </div>
       </Row>
 
       <Row label='Color'>
