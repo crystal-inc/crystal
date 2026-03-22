@@ -1,4 +1,4 @@
-import { Stage, Layer } from 'react-konva';
+import { Stage, Layer, Rect } from 'react-konva';
 import { useRef, useState, useEffect } from 'react';
 import Konva from 'konva';
 import Background from './Background';
@@ -11,6 +11,7 @@ import { useNodeInteraction } from './hooks/useNodeInteraction';
 import { useCursorManager } from './hooks/useCursorManager';
 import { useViewportStore } from '@/store/viewport';
 import { useSceneStore } from '@/store/scene';
+import { useThemeColor } from '@/hooks/useThemeColor';
 
 const Canvas = () => {
   const containerRef = useRef<HTMLDivElement>(null);
@@ -23,6 +24,8 @@ const Canvas = () => {
   useCanvasNavigation(stageRef);
   const { handleMouseDown: creationMouseDown, handleMouseMove: creationMouseMove, handleMouseUp: creationMouseUp, preview } = useElementCreation(stageRef);
   const nodeInteraction = useNodeInteraction(stageRef);
+  const themeColor = useThemeColor();
+  const primaryColor = themeColor('--primary');
 
   useEffect(() => {
     const container = containerRef.current;
@@ -72,6 +75,18 @@ const Canvas = () => {
         <Layer x={x} y={y} scaleX={scale} scaleY={scale}>
           <SelectionOverlay />
           {preview && <CreationPreview preview={preview} />}
+          {nodeInteraction.marquee && (
+            <Rect
+              x={nodeInteraction.marquee.x}
+              y={nodeInteraction.marquee.y}
+              width={nodeInteraction.marquee.width}
+              height={nodeInteraction.marquee.height}
+              stroke={primaryColor}
+              strokeWidth={1}
+              fill={`${primaryColor}10`}
+              listening={false}
+            />
+          )}
         </Layer>
       </Stage>
     </div>

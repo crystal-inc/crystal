@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type Konva from 'konva';
 import { useSceneStore } from '@/store/scene';
 import { useSelectionStore } from '@/store/selection';
@@ -13,11 +13,24 @@ interface MoveState {
   nodeStartY: number;
 }
 
-export function useNodeInteraction(stageRef: React.RefObject<Konva.Stage | null>) {
+interface MarqueeState {
+  startX: number;
+  startY: number;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+export function useNodeInteraction(
+  stageRef: React.RefObject<Konva.Stage | null>,
+) {
   const moveState = useRef<MoveState | null>(null);
+  const marqueeStart = useRef<{ x: number; y: number } | null>(null);
+  const [marquee, setMarquee] = useState<MarqueeState | null>(null);
+  const shiftOnMarquee = useRef(false);
 
   const findNodeId = useCallback((target: Konva.Node): string | null => {
-    // Walk up Konva tree to find a Group with a node ID in its name
     let current: Konva.Node | null = target;
     while (current && current !== current.getStage()) {
       const name = current.name();
@@ -38,22 +51,27 @@ export function useNodeInteraction(stageRef: React.RefObject<Konva.Stage | null>
       const nodeId = findNodeId(e.target);
 
       if (!nodeId) {
-        // Clicked on empty canvas — clear selection
-        useSelectionStore.getState().clearSelection();
+        // Start marquee selection on empty canvas
+        const point = getCanvasPoint(stageRef.current);
+        if (!point) return;
+
+        if (!e.evt.shiftKey) {
+          useSelectionStore.getState().clearSelection();
+        }
+        shiftOnMarquee.current = e.evt.shiftKey;
+        marqueeStart.current = { x: point.x, y: point.y };
         return;
       }
 
       const node = useSceneStore.getState().getNode(nodeId);
       if (!node || node.locked) return;
 
-      // Select the node
       if (e.evt.shiftKey) {
         useSelectionStore.getState().toggleSelect(nodeId);
       } else {
         useSelectionStore.getState().select(nodeId);
       }
 
-      // Start moving
       const point = getCanvasPoint(stageRef.current);
       if (!point) return;
 
@@ -70,12 +88,29 @@ export function useNodeInteraction(stageRef: React.RefObject<Konva.Stage | null>
 
   const handleMouseMove = useCallback(
     (_e: Konva.KonvaEventObject<MouseEvent>) => {
+      if (marqueeStart.current) {
+        const point = getCanvasPoint(stageRef.current);
+        if (!point) return;
+
+        const { x: sx, y: sy } = marqueeStart.current;
+        setMarquee({
+          startX: sx,
+          startY: sy,
+          x: Math.min(sx, point.x),
+          y: Math.min(sy, point.y),
+          width: Math.abs(point.x - sx),
+          height: Math.abs(point.y - sy),
+        });
+        return;
+      }
+
       if (!moveState.current) return;
 
       const point = getCanvasPoint(stageRef.current);
       if (!point) return;
 
-      const { nodeId, startX, startY, nodeStartX, nodeStartY } = moveState.current;
+      const { nodeId, startX, startY, nodeStartX, nodeStartY } =
+        moveState.current;
       const dx = point.x - startX;
       const dy = point.y - startY;
 
@@ -88,15 +123,54 @@ export function useNodeInteraction(stageRef: React.RefObject<Konva.Stage | null>
   );
 
   const handleMouseUp = useCallback(() => {
-    moveState.current = null;
-  }, []);
+    if (marqueeStart.current && marquee) {
+      const { x: mx, y: my, width: mw, height: mh } = marquee;
 
-  // Delete selected nodes on Delete/Backspace
+      if (mw > 2 || mh > 2) {
+        const { nodes, rootIds } = useSceneStore.getState();
+        const ids: string[] = [];
+
+        for (const rootId of rootIds) {
+          const node = nodes.get(rootId);
+          if (!node || node.locked) continue;
+
+          // Intersection check (any overlap)
+          if (
+            node.x + node.width > mx &&
+            node.x < mx + mw &&
+            node.y + node.height > my &&
+            node.y < my + mh
+          ) {
+            ids.push(node.id);
+          }
+        }
+
+        if (ids.length > 0) {
+          if (shiftOnMarquee.current) {
+            useSelectionStore.getState().selectMultiple(ids);
+          } else {
+            useSelectionStore.getState().selectMultiple(ids);
+          }
+        }
+      }
+
+      marqueeStart.current = null;
+      shiftOnMarquee.current = false;
+      setMarquee(null);
+      return;
+    }
+
+    moveState.current = null;
+  }, [marquee]);
+
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Delete' || e.key === 'Backspace') {
-        // Don't delete if user is typing in an input or contenteditable
-        if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
+        if (
+          e.target instanceof HTMLInputElement ||
+          e.target instanceof HTMLTextAreaElement
+        )
+          return;
         if ((e.target as HTMLElement).isContentEditable) return;
 
         const { selectedIds } = useSelectionStore.getState();
@@ -117,5 +191,6 @@ export function useNodeInteraction(stageRef: React.RefObject<Konva.Stage | null>
     handleMouseDown,
     handleMouseMove,
     handleMouseUp,
+    marquee,
   };
 }

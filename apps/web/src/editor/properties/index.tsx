@@ -18,7 +18,7 @@ export default function PropertiesPanel() {
   if (selectedIds.size === 0) {
     return (
       <aside
-        className='shrink-0 h-full overflow-y-auto border-l border-border bg-bg-secondary/50 pt-8'
+        className='shrink-0 h-full overflow-y-auto border-l border-border bg-bg pt-8'
         style={{ width: PANEL_WIDTH }}
       >
         <Section label='Canvas'>
@@ -55,7 +55,7 @@ export default function PropertiesPanel() {
   if (selectedIds.size > 1) {
     return (
       <aside
-        className='shrink-0 h-full overflow-y-auto border-l border-border bg-bg-secondary/50 pt-3'
+        className='shrink-0 h-full overflow-y-auto border-l border-border bg-bg pt-3'
         style={{ width: PANEL_WIDTH }}
       >
         <div className='px-4 py-3'>
@@ -70,7 +70,7 @@ export default function PropertiesPanel() {
   if (!node) {
     return (
       <aside
-        className='shrink-0 h-full overflow-y-auto border-l border-border bg-bg-secondary/50 pt-3'
+        className='shrink-0 h-full overflow-y-auto border-l border-border bg-bg pt-3'
         style={{ width: PANEL_WIDTH }}
       />
     );
@@ -78,7 +78,7 @@ export default function PropertiesPanel() {
 
   return (
     <aside
-      className='shrink-0 h-full overflow-y-auto border-l border-border bg-bg-secondary/50 pt-3'
+      className='shrink-0 h-full overflow-y-auto border-l border-border bg-bg pt-3'
       style={{ width: PANEL_WIDTH }}
     >
       {node.type === 'frame' ? (
