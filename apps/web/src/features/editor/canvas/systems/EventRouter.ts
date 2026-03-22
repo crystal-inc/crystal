@@ -1,6 +1,7 @@
 import type { NavigationHandler } from '../handlers/NavigationHandler';
 import type { InteractionHandler } from '../handlers/InteractionHandler';
 import type { CreationHandler } from '../handlers/CreationHandler';
+import type { TransformHandler } from '../handlers/TransformHandler';
 import type { DirtyTracker } from './DirtyTracker';
 
 export class EventRouter {
@@ -8,6 +9,7 @@ export class EventRouter {
   navigationHandler: NavigationHandler;
   interactionHandler: InteractionHandler;
   creationHandler: CreationHandler;
+  transformHandler: TransformHandler;
   dirtyTracker: DirtyTracker;
   canvasRect: DOMRect;
 
@@ -16,12 +18,14 @@ export class EventRouter {
     navigationHandler: NavigationHandler,
     interactionHandler: InteractionHandler,
     creationHandler: CreationHandler,
+    transformHandler: TransformHandler,
     dirtyTracker: DirtyTracker,
   ) {
     this.canvas = canvas;
     this.navigationHandler = navigationHandler;
     this.interactionHandler = interactionHandler;
     this.creationHandler = creationHandler;
+    this.transformHandler = transformHandler;
     this.dirtyTracker = dirtyTracker;
     this.canvasRect = canvas.getBoundingClientRect();
 
@@ -43,6 +47,9 @@ export class EventRouter {
     if (this.creationHandler.shouldHandle()) {
       this.creationHandler.onPointerDown(e, this.canvasRect);
       this.dirtyTracker.dirtySelection = true;
+    } else if (this.transformHandler.shouldHandle(e.clientX, e.clientY, this.canvasRect)) {
+      this.transformHandler.onPointerDown(e, this.canvasRect);
+      this.dirtyTracker.dirtySelection = true;
     } else {
       this.interactionHandler.onPointerDown(e, this.canvasRect);
     }
@@ -51,6 +58,11 @@ export class EventRouter {
   onPointerMove = (e: PointerEvent): void => {
     if (this.navigationHandler.isActive) {
       this.navigationHandler.onPointerMove(e);
+      return;
+    }
+
+    if (this.transformHandler.isActive) {
+      this.transformHandler.onPointerMove(e, this.canvasRect);
       return;
     }
 
@@ -64,6 +76,12 @@ export class EventRouter {
   onPointerUp = (e: PointerEvent): void => {
     if (this.navigationHandler.isActive) {
       this.navigationHandler.onPointerUp();
+      return;
+    }
+
+    if (this.transformHandler.isActive) {
+      this.transformHandler.onPointerUp();
+      this.dirtyTracker.dirtySelection = true;
       return;
     }
 
