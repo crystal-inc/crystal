@@ -25,8 +25,7 @@
 
 import { useEscapeLockStore } from '@/store/escapeLock';
 import { useSceneStore } from '@/store/scene';
-import { getIntersectionArea, getNodeWorldBounds } from '@/utils/bounds';
-import { DROP_OVERLAP_THRESHOLD } from '@/constants/canvas';
+import { getNodeWorldBounds, overlapsFrame } from '@/utils/bounds';
 
 export { useEscapeLockStore };
 
@@ -42,10 +41,8 @@ export function trySetEscapeLock(sourceId: string, frameId: string): void {
   const nodes = useSceneStore.getState().nodes;
   const itemBounds = getNodeWorldBounds(nodes, sourceId);
   const frameBounds = getNodeWorldBounds(nodes, frameId);
-  const overlapArea = getIntersectionArea(itemBounds, frameBounds);
-  const itemArea = itemBounds.width * itemBounds.height;
 
-  if (itemArea > 0 && overlapArea / itemArea >= DROP_OVERLAP_THRESHOLD) {
+  if (overlapsFrame(itemBounds, frameBounds)) {
     useEscapeLockStore.getState().setLock(sourceId, frameId);
   }
 }
@@ -63,11 +60,24 @@ export function tryReleaseEscapeLock(nodeId: string): void {
   if (!frameId) return;
 
   const nodes = useSceneStore.getState().nodes;
+
+  // If the locked frame was deleted, the lock is meaningless — clear it.
+  if (!nodes.has(frameId) || !nodes.has(nodeId)) {
+    lockStore.clearLock(nodeId);
+    return;
+  }
+
   const itemBounds = getNodeWorldBounds(nodes, nodeId);
   const frameBounds = getNodeWorldBounds(nodes, frameId);
-  const overlapArea = getIntersectionArea(itemBounds, frameBounds);
-  const itemArea = itemBounds.width * itemBounds.height;
-  const isStillInside = itemArea > 0 && overlapArea / itemArea >= DROP_OVERLAP_THRESHOLD;
 
-  if (!isStillInside) lockStore.clearLock(nodeId);
+  if (!overlapsFrame(itemBounds, frameBounds)) lockStore.clearLock(nodeId);
+}
+
+/**
+ * Clears any escape lock associated with the given node.
+ * Call this when a node is permanently removed from the scene so the lock
+ * doesn't linger in memory.
+ */
+export function clearEscapeLockForNode(nodeId: string): void {
+  useEscapeLockStore.getState().clearLock(nodeId);
 }

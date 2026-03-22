@@ -1,6 +1,27 @@
 import { getWorldTransform } from './worldTransform';
+import { DROP_OVERLAP_THRESHOLD } from '@/constants/canvas';
 import type { Bounds } from '@/types/geometry';
 import type { SceneNode } from '@/types/nodes';
+
+/**
+ * Returns true if `item` overlaps `frame` enough to be considered "inside" it.
+ * Checks each axis independently: both item width and item height must overlap
+ * the frame by at least DROP_OVERLAP_THRESHOLD (55%).
+ *
+ * This is the single source of truth for frame containment detection —
+ * used both when deciding whether to reparent a node into a frame on canvas drag
+ * (InteractionHandler.findDropTargetFrame) and when deciding whether to release
+ * an escape lock (tryReleaseEscapeLock in features/editor/locks).
+ * Keeping the same check in both places ensures consistent behaviour.
+ */
+export function overlapsFrame(item: Bounds, frame: Bounds): boolean {
+  const overlapX = Math.min(item.x + item.width, frame.x + frame.width) - Math.max(item.x, frame.x);
+  const overlapY = Math.min(item.y + item.height, frame.y + frame.height) - Math.max(item.y, frame.y);
+  return (
+    overlapX / item.width >= DROP_OVERLAP_THRESHOLD &&
+    overlapY / item.height >= DROP_OVERLAP_THRESHOLD
+  );
+}
 
 export function getIntersectionArea(a: Bounds, b: Bounds): number {
   const x = Math.max(a.x, b.x);
