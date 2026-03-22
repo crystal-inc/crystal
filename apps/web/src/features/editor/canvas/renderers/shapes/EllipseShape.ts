@@ -1,48 +1,40 @@
 import { Container, Graphics } from 'pixi.js';
 import type { EllipseNode } from '@/types/nodes/node';
 import type { DisplayObjectEntry } from '../NodeRegistry';
+import { applyEffects } from '../applyEffects';
+import { drawFills, drawStrokes, setupContainer, updateContainer } from './drawStyles';
 
 function drawEllipse(graphics: Graphics, node: EllipseNode): void {
   graphics.clear();
-
-  const fill = node.styles.fills.find((f) => f.visible);
-  const stroke = node.styles.strokes.find((s) => s.visible);
   const rx = node.width / 2;
   const ry = node.height / 2;
 
-  if (fill) {
-    graphics.ellipse(rx, ry, rx, ry);
-    graphics.fill({ color: fill.color, alpha: fill.opacity });
-  }
+  drawFills(graphics, node.styles.fills, (g) => {
+    g.ellipse(rx, ry, rx, ry);
+  });
 
-  if (stroke) {
-    graphics.ellipse(rx, ry, rx, ry);
-    graphics.stroke({ color: stroke.color, width: stroke.width, alpha: stroke.opacity });
-  }
+  drawStrokes(graphics, node.styles.strokes, (g, inset) => {
+    g.ellipse(rx, ry, rx - inset, ry - inset);
+  });
 }
 
 export function createEllipse(node: EllipseNode): DisplayObjectEntry {
   const container = new Container();
-  container.label = node.id;
-  container.position.set(node.x, node.y);
-  container.rotation = (node.rotation * Math.PI) / 180;
-  container.alpha = node.opacity;
-  container.visible = node.visible;
+  setupContainer(container, node);
 
   const graphics = new Graphics();
   drawEllipse(graphics, node);
   container.addChild(graphics);
+  applyEffects(container, node.styles.effects, node);
 
   return { displayObject: container, type: 'ellipse', parentId: node.parentId, graphics };
 }
 
 export function updateEllipse(entry: DisplayObjectEntry, node: EllipseNode): void {
-  entry.displayObject.position.set(node.x, node.y);
-  entry.displayObject.rotation = (node.rotation * Math.PI) / 180;
-  entry.displayObject.alpha = node.opacity;
-  entry.displayObject.visible = node.visible;
+  updateContainer(entry.displayObject, node);
 
   if (entry.graphics) {
     drawEllipse(entry.graphics, node);
   }
+  applyEffects(entry.displayObject, node.styles.effects, node);
 }

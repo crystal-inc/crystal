@@ -12,8 +12,7 @@ import { FrameEnterDwell } from './helpers/FrameEnterDwell';
 import type { DirtyTracker } from '../systems/DirtyTracker';
 import type { NodeRegistry } from '../renderers/NodeRegistry';
 import type { Bounds } from '@/types/geometry';
-
-// --- Types ---
+import { getWorldPoint } from '@/utils/coordinateTransform';
 
 interface MoveState {
   nodeId: string;
@@ -59,6 +58,9 @@ export class InteractionHandler {
     this.dirtyTracker = dirtyTracker;
 
     this.handleKeyDown = (e: KeyboardEvent) => {
+      const tag = (e.target as HTMLElement)?.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+
       if (e.key === 'Delete' || e.key === 'Backspace') {
         const selectedIds = useSelectionStore.getState().selectedIds;
         if (selectedIds.size > 0) {
@@ -77,11 +79,7 @@ export class InteractionHandler {
   // --- Coordinate helpers ---
 
   getWorldPoint(clientX: number, clientY: number, canvasRect: DOMRect): { x: number; y: number } {
-    const viewport = useViewportStore.getState();
-    return {
-      x: (clientX - canvasRect.left - viewport.x) / viewport.scale,
-      y: (clientY - canvasRect.top - viewport.y) / viewport.scale,
-    };
+    return getWorldPoint(clientX, clientY, canvasRect);
   }
 
   // --- Hit testing ---

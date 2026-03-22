@@ -10,6 +10,7 @@ interface IconButtonProps {
   title?: string;
   className?: string;
   size?: number;
+  variant?: 'default' | 'compact';
 }
 
 export function IconButton({
@@ -20,8 +21,12 @@ export function IconButton({
   onMouseUp,
   title,
   className,
-  size = 18,
+  size,
+  variant = 'default',
 }: IconButtonProps): JSX.Element {
+  const isCompact = variant === 'compact';
+  const iconSize = size ?? (isCompact ? 11 : 18);
+
   return (
     <button
       type="button"
@@ -30,14 +35,19 @@ export function IconButton({
       onMouseUp={onMouseUp}
       title={title}
       className={cn(
-        'flex items-center justify-center w-8 h-8 rounded-full transition-colors cursor-pointer',
-        active
-          ? 'text-primary'
-          : 'text-foreground-secondary hover:bg-surface-hover hover:text-foreground',
+        'flex items-center justify-center transition-colors cursor-pointer shrink-0',
+        isCompact
+          ? 'text-foreground-muted hover:text-foreground'
+          : cn(
+              'w-8 h-8 rounded-full',
+              active
+                ? 'text-primary'
+                : 'text-foreground-secondary hover:bg-surface-hover hover:text-foreground',
+            ),
         className,
       )}
     >
-      <Icon size={size} />
+      <Icon size={iconSize} />
     </button>
   );
 }
