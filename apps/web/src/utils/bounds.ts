@@ -17,9 +17,15 @@ import type { SceneNode } from '@/types/nodes';
 export function overlapsFrame(item: Bounds, frame: Bounds): boolean {
   const overlapX = Math.min(item.x + item.width, frame.x + frame.width) - Math.max(item.x, frame.x);
   const overlapY = Math.min(item.y + item.height, frame.y + frame.height) - Math.max(item.y, frame.y);
+  // We divide by the smaller of the two dimensions so that items larger than
+  // the frame can still be dropped into it. If we divided by item.width alone,
+  // overlapX could never reach 55% of a very wide item (since overlapX is
+  // capped by frame.width). Using min() means: when item < frame we check that
+  // ≥55% of the item is covered (original behaviour); when item > frame we
+  // check that ≥55% of the frame is covered by the item instead.
   return (
-    overlapX / item.width >= DROP_OVERLAP_THRESHOLD &&
-    overlapY / item.height >= DROP_OVERLAP_THRESHOLD
+    overlapX / Math.min(item.width, frame.width) >= DROP_OVERLAP_THRESHOLD &&
+    overlapY / Math.min(item.height, frame.height) >= DROP_OVERLAP_THRESHOLD
   );
 }
 
