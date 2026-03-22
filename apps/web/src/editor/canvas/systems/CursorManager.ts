@@ -17,7 +17,7 @@ export class CursorManager {
     }
 
     const tool = useToolStore.getState().activeTool;
-    if (tool === 'move' || tool === 'hand') {
+    if (tool === 'move') {
       this.canvas.style.cursor = 'grab';
     } else if (CREATION_TOOLS.has(tool)) {
       this.canvas.style.cursor = 'crosshair';

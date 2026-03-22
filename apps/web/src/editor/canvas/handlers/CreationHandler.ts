@@ -102,7 +102,7 @@ export class CreationHandler {
 
   shouldHandle(): boolean {
     const tool = useToolStore.getState().activeTool;
-    return tool !== 'move' && tool !== 'hand';
+    return tool !== 'move';
   }
 
   onPointerDown(e: PointerEvent, canvasRect: DOMRect): void {
