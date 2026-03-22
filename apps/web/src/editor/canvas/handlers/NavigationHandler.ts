@@ -1,4 +1,5 @@
 import { useViewportStore } from '../../../store/viewport';
+import { useToolStore } from '../../../store/tools';
 import { MIN_SCALE, MAX_SCALE, ZOOM_SENSITIVITY } from '../../../constants/canvas';
 import type { CursorManager } from '../systems/CursorManager';
 
@@ -61,7 +62,9 @@ export class NavigationHandler {
   }
 
   shouldHandlePointerDown(e: PointerEvent): boolean {
-    return e.button === 1 || (e.button === 0 && this.spaceDown);
+    const { activeTool, activeSubTools } = useToolStore.getState();
+    const isHand = activeTool === 'move' && activeSubTools.move === 'hand';
+    return e.button === 1 || (e.button === 0 && (this.spaceDown || isHand));
   }
 
   onPointerDown(e: PointerEvent): void {

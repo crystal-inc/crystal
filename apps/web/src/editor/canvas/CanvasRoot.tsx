@@ -13,18 +13,30 @@ export function CanvasRoot() {
     const container = containerRef.current;
     if (!container) return;
 
+    let cancelled = false;
     const engine = new CanvasEngine();
-    engineRef.current = engine;
 
     engine.init(
       container,
       () => getColor('--canvas-dot'),
       () => getColor('--canvas-bg'),
-    );
+    ).then(() => {
+      if (cancelled) {
+        // React strict mode unmounted before init finished — clean up
+        engine.destroy();
+        return;
+      }
+      engineRef.current = engine;
+    }).catch((err) => {
+      console.error('CanvasEngine init failed:', err);
+    });
 
     return () => {
-      engine.destroy();
-      engineRef.current = null;
+      cancelled = true;
+      if (engineRef.current) {
+        engineRef.current.destroy();
+        engineRef.current = null;
+      }
     };
   }, []);
 

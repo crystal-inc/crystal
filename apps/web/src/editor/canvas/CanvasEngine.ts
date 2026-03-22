@@ -25,9 +25,9 @@ export class CanvasEngine {
   creationHandler: CreationHandler | null = null;
   nodeRegistry: NodeRegistry;
   nodeSync: NodeSync | null = null;
-  backgroundRenderer: BackgroundRenderer;
-  selectionRenderer: SelectionRenderer;
-  creationPreview: CreationPreviewRenderer;
+  backgroundRenderer: BackgroundRenderer | null = null;
+  selectionRenderer: SelectionRenderer | null = null;
+  creationPreview: CreationPreviewRenderer | null = null;
 
   backgroundLayer: Container | null = null;
   contentLayer: Container | null = null;
@@ -36,9 +36,6 @@ export class CanvasEngine {
   constructor() {
     this.dirtyTracker = new DirtyTracker();
     this.nodeRegistry = new NodeRegistry();
-    this.backgroundRenderer = new BackgroundRenderer();
-    this.selectionRenderer = new SelectionRenderer();
-    this.creationPreview = new CreationPreviewRenderer();
   }
 
   async init(
@@ -62,6 +59,11 @@ export class CanvasEngine {
     this.app.ticker.autoStart = false;
     this.app.ticker.stop();
 
+    // Create renderers AFTER app.init() so Graphics have a valid context
+    this.backgroundRenderer = new BackgroundRenderer();
+    this.selectionRenderer = new SelectionRenderer();
+    this.creationPreview = new CreationPreviewRenderer();
+
     // Create layers
     this.backgroundLayer = new Container();
     this.contentLayer = new Container();
@@ -72,11 +74,11 @@ export class CanvasEngine {
     this.app.stage.addChild(this.uiLayer);
 
     // Background
-    this.backgroundLayer.addChild(this.backgroundRenderer.graphics);
+    this.backgroundLayer.addChild(this.backgroundRenderer!.graphics);
 
     // UI layer elements
-    this.uiLayer.addChild(this.selectionRenderer.container);
-    this.uiLayer.addChild(this.creationPreview.graphics);
+    this.uiLayer.addChild(this.selectionRenderer!.container);
+    this.uiLayer.addChild(this.creationPreview!.graphics);
 
     // Systems
     this.viewportManager = new ViewportManager(this.contentLayer);
@@ -112,9 +114,9 @@ export class CanvasEngine {
       this.viewportManager,
       this.cursorManager,
       this.nodeSync,
-      this.backgroundRenderer,
-      this.selectionRenderer,
-      this.creationPreview,
+      this.backgroundRenderer!,
+      this.selectionRenderer!,
+      this.creationPreview!,
       this.creationHandler,
       this.interactionHandler,
       () => ({
@@ -143,9 +145,9 @@ export class CanvasEngine {
     this.interactionHandler?.destroy();
     this.creationHandler?.destroy();
     this.nodeSync?.destroy();
-    this.backgroundRenderer.destroy();
-    this.selectionRenderer.destroy();
-    this.creationPreview.destroy();
+    this.backgroundRenderer?.destroy();
+    this.selectionRenderer?.destroy();
+    this.creationPreview?.destroy();
     this.dirtyTracker.destroy();
     this.app?.destroy(true, { children: true });
   }
