@@ -9,3 +9,7 @@ export const DOT_RADIUS = 1;
 
 // Layout
 export const PANEL_WIDTH = 300;
+
+// Interaction
+export const MIN_DRAG_THRESHOLD = 2;
+export const DROP_OVERLAP_THRESHOLD = 0.55;
