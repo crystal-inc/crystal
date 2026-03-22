@@ -104,9 +104,8 @@ export class RenderLoop {
       for (const id of this.dirtyTracker.dirtyNodes) {
         this.nodeSync.syncNode(id);
       }
-    }
-
-    if (this.dirtyTracker.dirtySelection) {
+      this.selectionRenderer.update();
+    } else if (this.dirtyTracker.dirtySelection) {
       this.selectionRenderer.update();
     }
 
