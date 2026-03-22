@@ -1,10 +1,10 @@
+// apps/web/src/features/editor/properties/index.tsx
 import { Section } from '@repo/ui-kit/layout/Section';
 import { useSelectionStore } from '@/store/selection';
 import { useSceneStore } from '@/store/scene';
 import { useToolStore } from '@/store/tools';
 import BackgroundSection from './sections/BackgroundSection';
-import FrameSection from './sections/FrameSection';
-import ElementSection from './sections/ElementSection';
+import NodeProperties from './sections/NodeProperties';
 import { FRAME_PRESETS } from '@/constants/framePresets';
 import { PANEL_WIDTH } from '@/constants/canvas';
 import { createFrameFromPreset } from './utils/createFrameFromPreset';
@@ -22,6 +22,7 @@ export default function PropertiesPanel() {
   const nodeId = selectedIds.size === 1 ? Array.from(selectedIds)[0] : null;
   const node = useSceneStore((s) => (nodeId ? s.nodes.get(nodeId) : undefined));
   const activeTool = useToolStore((s) => s.activeTool);
+  const updateNode = useSceneStore((s) => s.updateNode);
 
   const content = (() => {
     if (selectedIds.size === 0) {
@@ -47,7 +48,7 @@ export default function PropertiesPanel() {
                       {preset.name}
                     </div>
                     <div className='text-[9px] text-foreground-muted'>
-                      {preset.width} × {preset.height}
+                      {preset.width} x {preset.height}
                     </div>
                   </button>
                 ))}
@@ -70,10 +71,22 @@ export default function PropertiesPanel() {
 
     if (!node) return null;
 
-    return node.type === 'frame' ? (
-      <FrameSection node={node} />
-    ) : (
-      <ElementSection node={node} />
+    return (
+      <>
+        <div
+          className='px-3 pt-3 pb-2'
+          style={{ borderBottom: '0.5px solid var(--panel-separator)' }}
+        >
+          <input
+            type='text'
+            value={node.name}
+            onChange={(e) => updateNode(node.id, { name: e.target.value })}
+            className='w-full h-8 text-[13px] font-medium text-foreground rounded px-3 border-none focus:outline-none focus:ring-1 focus:ring-primary'
+            style={{ background: 'var(--panel-input-bg)' }}
+          />
+        </div>
+        <NodeProperties key={node.id} node={node} />
+      </>
     );
   })();
 

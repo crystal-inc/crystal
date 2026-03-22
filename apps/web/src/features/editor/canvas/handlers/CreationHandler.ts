@@ -2,7 +2,7 @@ import { nanoid } from 'nanoid';
 import { useSceneStore } from '@/store/scene';
 import { useSelectionStore } from '@/store/selection';
 import { useToolStore } from '@/store/tools';
-import { useViewportStore } from '@/store/viewport';
+import { getWorldPoint } from '@/utils/coordinateTransform';
 import {
   DEFAULT_FRAME_STYLES,
   DEFAULT_FRAME_PROPERTIES,
@@ -93,11 +93,7 @@ export class CreationHandler {
   isCreating = false;
 
   getWorldPoint(clientX: number, clientY: number, canvasRect: DOMRect): { x: number; y: number } {
-    const viewport = useViewportStore.getState();
-    return {
-      x: (clientX - canvasRect.left - viewport.x) / viewport.scale,
-      y: (clientY - canvasRect.top - viewport.y) / viewport.scale,
-    };
+    return getWorldPoint(clientX, clientY, canvasRect);
   }
 
   shouldHandle(): boolean {
