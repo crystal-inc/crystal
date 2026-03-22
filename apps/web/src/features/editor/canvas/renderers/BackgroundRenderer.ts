@@ -1,5 +1,5 @@
 import { Graphics } from 'pixi.js';
-import { DOT_SPACING, DOT_RADIUS } from '../../../constants/canvas';
+import { DOT_SPACING, DOT_RADIUS } from '@/constants/canvas';
 
 export class BackgroundRenderer {
   readonly graphics = new Graphics();

@@ -1,5 +1,5 @@
 import { Container, Graphics } from 'pixi.js';
-import type { ArrowNode } from '../../../../types/nodes/node';
+import type { ArrowNode } from '@/types/nodes/node';
 import type { DisplayObjectEntry } from '../NodeRegistry';
 
 const POINTER_LENGTH = 10;

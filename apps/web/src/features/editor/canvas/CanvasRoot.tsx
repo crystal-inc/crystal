@@ -1,6 +1,6 @@
 import { useEffect, useRef } from 'react';
 import { CanvasEngine } from './CanvasEngine';
-import { useThemeColor } from '../../hooks/useThemeColor';
+import { useThemeColor } from '@/hooks/useThemeColor';
 
 export function CanvasRoot() {
   const containerRef = useRef<HTMLDivElement>(null);

@@ -1,5 +1,5 @@
 import { Container, Graphics } from 'pixi.js';
-import type { LineNode } from '../../../../types/nodes/node';
+import type { LineNode } from '@/types/nodes/node';
 import type { DisplayObjectEntry } from '../NodeRegistry';
 
 function drawLine(graphics: Graphics, node: LineNode): void {

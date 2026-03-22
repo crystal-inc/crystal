@@ -1,5 +1,5 @@
 import { Container, Graphics, Text } from 'pixi.js';
-import type { NodeType } from '../../../types/nodes/node';
+import type { NodeType } from '@/types/nodes/node';
 
 export interface DisplayObjectEntry {
   displayObject: Container;
