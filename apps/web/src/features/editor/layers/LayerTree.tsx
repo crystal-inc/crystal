@@ -1,22 +1,141 @@
-import { useState, useCallback } from 'react';
+import { useState, useMemo, useCallback, useRef } from 'react';
+import { DragDropProvider, PointerSensor } from '@dnd-kit/react';
+import { isSortable } from '@dnd-kit/react/sortable';
 import { useSceneStore } from '@/store/scene';
-import LayerRow from './LayerRow';
+import type { SceneNode } from '@/types/nodes';
+import SortableLayerRow from './SortableLayerRow';
+
+// dnd-kit blocks drag when pointer is over an interactive element (button, a, input…).
+// LayerRow is a <button>, so we override this behaviour.
+const sensors = [PointerSensor.configure({ preventActivation: () => false })];
+
+// --- flat list ---
+
+type FlatItem = { id: string; depth: number };
+
+function buildFlatItems(
+  rootIds: string[],
+  nodes: Map<string, SceneNode>,
+  collapsed: Set<string>,
+  excludedIds: Set<string>,
+): FlatItem[] {
+  const items: FlatItem[] = [];
+
+  const dfs = (ids: string[], depth: number) => {
+    for (const id of [...ids].reverse()) {
+      if (excludedIds.has(id)) continue;
+      items.push({ id, depth });
+      const node = nodes.get(id);
+      if (node && !collapsed.has(id) && node.childrenIds.length > 0) {
+        dfs(node.childrenIds, depth + 1);
+      }
+    }
+  };
+
+  dfs(rootIds, 0);
+  return items;
+}
+
+// --- LayerTree ---
 
 export default function LayerTree() {
   const rootIds = useSceneStore((s) => s.rootIds);
   const nodes = useSceneStore((s) => s.nodes);
   const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
+  const [draggingId, setDraggingId] = useState<string | null>(null);
+
+  // The flat order dnd-kit sees during drag — descendants of the dragged node
+  // are excluded, so the parent drags as one unit. Used in onDragEnd to
+  // resolve which node was displaced (source.index → targetId).
+  const dragFlatOrder = useRef<string[]>([]);
+
+  const flatItems = useMemo(() => {
+    const excludedIds = draggingId
+      ? new Set(useSceneStore.getState().getDescendants(draggingId).map((d) => d.id))
+      : new Set<string>();
+    return buildFlatItems(rootIds, nodes, collapsed, excludedIds);
+  }, [rootIds, nodes, collapsed, draggingId]);
 
   const toggleCollapse = useCallback((id: string) => {
     setCollapsed((prev) => {
       const next = new Set(prev);
-      if (next.has(id)) {
-        next.delete(id);
-      } else {
-        next.add(id);
-      }
+      next.has(id) ? next.delete(id) : next.add(id);
       return next;
     });
+  }, []);
+
+  const handleDragStart = useCallback(
+    (_event: unknown) => {
+      const event = _event as { operation: { source: { id: unknown } } };
+      const sourceId = String(event.operation.source.id);
+
+      // Pre-compute the flat order without source's descendants.
+      // This matches what dnd-kit will see after setDraggingId triggers a re-render.
+      // Must be done before setDraggingId so we still have the full flatItems here.
+      const excludedIds = new Set(
+        useSceneStore.getState().getDescendants(sourceId).map((d) => d.id),
+      );
+      dragFlatOrder.current = flatItems
+        .filter((item) => !excludedIds.has(item.id))
+        .map((item) => item.id);
+
+      setDraggingId(sourceId);
+    },
+    [flatItems],
+  );
+
+  const handleDragEnd = useCallback((_event: unknown) => {
+    setDraggingId(null);
+
+    const event = _event as { operation: { source: unknown; canceled: boolean } };
+    const { source } = event.operation;
+
+    if (!isSortable(source)) return;
+    if (event.operation.canceled) return;
+
+    const sourceId = String(source.id);
+    const finalIndex = source.index;
+    const initialIndex = source.initialIndex;
+
+    if (finalIndex === initialIndex) return;
+
+    // source.index is a position in dragFlatOrder (descendants excluded).
+    // The node at that position is the one the source displaced.
+    const targetId = dragFlatOrder.current[finalIndex];
+    if (!targetId) return;
+
+    const state = useSceneStore.getState();
+    const sourceNode = state.nodes.get(sourceId);
+    const targetNode = state.nodes.get(targetId);
+    if (!sourceNode || !targetNode) return;
+
+    // Prevent dropping a frame onto its own descendant (e.g. frame → child)
+    const descendants = new Set(state.getDescendants(sourceId).map((d) => d.id));
+    if (descendants.has(targetId)) return;
+
+    // targetNode.parentId determines the new parent (null = root level).
+    // This is how a child escapes a frame: if target is a root node, newParentId = null.
+    const newParentId = targetNode.parentId;
+    const siblings = newParentId
+      ? (state.nodes.get(newParentId)?.childrenIds ?? [])
+      : state.rootIds;
+
+    const targetStoreIndex = siblings.indexOf(targetId);
+    if (targetStoreIndex === -1) return;
+
+    // Store arrays are reversed relative to display order,
+    // so drag direction determines which side of the target we insert on.
+    const draggingDown = finalIndex > initialIndex;
+    let insertStoreIndex = draggingDown ? targetStoreIndex : targetStoreIndex + 1;
+
+    // Same-parent reorder: compensate for the source being removed before insertion.
+    if (sourceNode.parentId === newParentId) {
+      const sourceStoreIndex = siblings.indexOf(sourceId);
+      if (sourceStoreIndex < insertStoreIndex) insertStoreIndex--;
+      if (insertStoreIndex === sourceStoreIndex) return;
+    }
+
+    state.moveNode(sourceId, newParentId, insertStoreIndex);
   }, []);
 
   if (rootIds.length === 0) {
@@ -27,32 +146,24 @@ export default function LayerTree() {
     );
   }
 
-  const renderNode = (nodeId: string, depth: number) => {
-    const node = nodes.get(nodeId);
-    if (!node) return null;
-
-    const isCollapsed = collapsed.has(nodeId);
-
-    return (
-      <div key={nodeId}>
-        <LayerRow
-          node={node}
-          depth={depth}
-          isCollapsed={isCollapsed}
-          onToggleCollapse={toggleCollapse}
-        />
-        {!isCollapsed && node.childrenIds.length > 0 && (
-          <div>
-            {node.childrenIds.toReversed().map((childId) => renderNode(childId, depth + 1))}
-          </div>
-        )}
-      </div>
-    );
-  };
-
   return (
-    <div className="flex flex-col gap-px">
-      {rootIds.toReversed().map((id) => renderNode(id, 0))}
-    </div>
+    <DragDropProvider sensors={sensors} onDragStart={handleDragStart} onDragEnd={handleDragEnd}>
+      <div className="flex flex-col gap-px">
+        {flatItems.map(({ id, depth }, index) => {
+          const node = nodes.get(id);
+          if (!node) return null;
+          return (
+            <SortableLayerRow
+              key={id}
+              node={node}
+              index={index}
+              depth={depth}
+              isCollapsed={collapsed.has(id)}
+              onToggleCollapse={toggleCollapse}
+            />
+          );
+        })}
+      </div>
+    </DragDropProvider>
   );
 }
