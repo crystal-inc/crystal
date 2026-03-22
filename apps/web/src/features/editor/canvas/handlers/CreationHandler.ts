@@ -1,8 +1,8 @@
 import { nanoid } from 'nanoid';
-import { useSceneStore } from '../../../store/scene';
-import { useSelectionStore } from '../../../store/selection';
-import { useToolStore } from '../../../store/tools';
-import { useViewportStore } from '../../../store/viewport';
+import { useSceneStore } from '@/store/scene';
+import { useSelectionStore } from '@/store/selection';
+import { useToolStore } from '@/store/tools';
+import { useViewportStore } from '@/store/viewport';
 import {
   DEFAULT_FRAME_STYLES,
   DEFAULT_FRAME_PROPERTIES,
@@ -16,9 +16,9 @@ import {
   DEFAULT_LINE_PROPERTIES,
   DEFAULT_ARROW_STYLES,
   DEFAULT_ARROW_PROPERTIES,
-} from '../../../constants/elementDefaults';
+} from '@/constants/elementDefaults';
 import type { PreviewState } from '../renderers/CreationPreview';
-import type { NodeType, SceneNode } from '../../../types/nodes/node';
+import type { NodeType, SceneNode } from '@/types/nodes/node';
 
 const MIN_SIZE = 2;
 

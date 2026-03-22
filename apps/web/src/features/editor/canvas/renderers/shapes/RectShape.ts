@@ -1,5 +1,5 @@
 import { Container, Graphics } from 'pixi.js';
-import type { RectNode } from '../../../../types/nodes/node';
+import type { RectNode } from '@/types/nodes/node';
 import type { DisplayObjectEntry } from '../NodeRegistry';
 
 function getFirstVisibleFill(node: RectNode): { color: string; opacity: number } | null {

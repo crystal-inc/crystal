@@ -1,8 +1,8 @@
 import { Container, Graphics } from 'pixi.js';
-import { useSelectionStore } from '../../../store/selection';
-import { useSceneStore } from '../../../store/scene';
-import { useViewportStore } from '../../../store/viewport';
-import { getWorldTransform } from '../../../utils/worldTransform';
+import { useSelectionStore } from '@/store/selection';
+import { useSceneStore } from '@/store/scene';
+import { useViewportStore } from '@/store/viewport';
+import { getWorldTransform } from '@/utils/worldTransform';
 
 const HANDLE_SIZE = 8;
 const STROKE_COLOR = '#2196F3';

@@ -1,6 +1,6 @@
-import { useViewportStore } from '../../../store/viewport';
-import { useToolStore } from '../../../store/tools';
-import { MIN_SCALE, MAX_SCALE, ZOOM_SENSITIVITY } from '../../../constants/canvas';
+import { useViewportStore } from '@/store/viewport';
+import { useToolStore } from '@/store/tools';
+import { MIN_SCALE, MAX_SCALE, ZOOM_SENSITIVITY } from '@/constants/canvas';
 import type { CursorManager } from '../systems/CursorManager';
 
 export class NavigationHandler {

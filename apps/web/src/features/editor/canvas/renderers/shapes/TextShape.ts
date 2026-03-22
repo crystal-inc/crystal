@@ -1,5 +1,5 @@
 import { Container, Text, TextStyle } from 'pixi.js';
-import type { TextNode } from '../../../../types/nodes/node';
+import type { TextNode } from '@/types/nodes/node';
 import type { DisplayObjectEntry } from '../NodeRegistry';
 
 function buildTextStyle(node: TextNode): Partial<TextStyle> {
