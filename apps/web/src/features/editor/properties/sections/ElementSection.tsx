@@ -20,6 +20,46 @@ export default function ElementSection({ node }: ElementSectionProps) {
         />
       </div>
 
+      <Section label="Layout">
+        <div className="grid grid-cols-2 gap-x-3 gap-y-1.5">
+          {(['x', 'y', 'width', 'height'] as const).map((field) => (
+            <label key={field} className="flex flex-col gap-0.5">
+              <span className="text-[9px] text-foreground-muted/60">
+                {field === 'width' ? 'W' : field === 'height' ? 'H' : field.toUpperCase()}
+              </span>
+              <input
+                type="number"
+                value={Math.round(node[field])}
+                onChange={(e) => {
+                  const val = parseFloat(e.target.value);
+                  if (isNaN(val)) return;
+                  if ((field === 'width' || field === 'height') && val < 1) return;
+                  updateNode(node.id, { [field]: val });
+                }}
+                className="w-full text-[11px] text-foreground-secondary px-1.5 py-1 rounded border-none"
+                style={{ background: 'var(--panel-input-bg)' }}
+              />
+            </label>
+          ))}
+        </div>
+        <div className="mt-1.5">
+          <label className="flex flex-col gap-0.5">
+            <span className="text-[9px] text-foreground-muted/60">R</span>
+            <input
+              type="number"
+              value={Math.round(node.rotation)}
+              onChange={(e) => {
+                const val = parseFloat(e.target.value);
+                if (isNaN(val)) return;
+                updateNode(node.id, { rotation: ((val % 360) + 360) % 360 });
+              }}
+              className="w-full text-[11px] text-foreground-secondary px-1.5 py-1 rounded border-none"
+              style={{ background: 'var(--panel-input-bg)' }}
+            />
+          </label>
+        </div>
+      </Section>
+
       <Section label="Styles">
         <pre className="text-[10px] leading-relaxed text-foreground-muted overflow-auto max-h-64">
           {JSON.stringify(node.styles, null, 2)}
