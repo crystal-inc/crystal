@@ -2,6 +2,11 @@ import { useToolStore } from '../../../store/tools';
 
 const CREATION_TOOLS = new Set(['frame', 'shapes', 'pen', 'text']);
 
+function isHandTool(): boolean {
+  const { activeTool, activeSubTools } = useToolStore.getState();
+  return activeTool === 'move' && activeSubTools.move === 'hand';
+}
+
 export class CursorManager {
   canvas: HTMLCanvasElement;
   temporaryCursor: string | null = null;
@@ -17,8 +22,10 @@ export class CursorManager {
     }
 
     const tool = useToolStore.getState().activeTool;
-    if (tool === 'move') {
+    if (isHandTool()) {
       this.canvas.style.cursor = 'grab';
+    } else if (tool === 'move') {
+      this.canvas.style.cursor = 'default';
     } else if (CREATION_TOOLS.has(tool)) {
       this.canvas.style.cursor = 'crosshair';
     } else {
