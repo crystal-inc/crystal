@@ -51,6 +51,7 @@ export default function LayerRow({ node, depth, isCollapsed, onToggleCollapse }:
       {hasChildren ? (
         <span
           className="flex items-center justify-center w-3.5 h-3.5 shrink-0"
+          onPointerDown={(e) => e.stopPropagation()}
           onClick={(e) => { e.stopPropagation(); onToggleCollapse(node.id); }}
         >
           <ChevronDown
