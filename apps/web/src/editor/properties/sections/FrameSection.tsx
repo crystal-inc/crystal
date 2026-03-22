@@ -12,7 +12,7 @@ export default function FrameSection({ node }: FrameSectionProps) {
 
   return (
     <>
-      <div className="px-4 pt-3 pb-2 border-b border-border">
+      <div className="px-4 pt-3 pb-2" style={{ borderBottom: '0.5px solid var(--panel-separator)' }}>
         <input
           type="text"
           value={node.name}
@@ -29,8 +29,8 @@ export default function FrameSection({ node }: FrameSectionProps) {
               <input
                 readOnly
                 value={Math.round(node[field])}
-                className="w-full text-[11px] text-foreground-secondary bg-surface/50 px-1.5 py-1 rounded border-none"
-                style={{ boxShadow: 'inset 0 0 0 0.5px var(--border)' }}
+                className="w-full text-[11px] text-foreground-secondary px-1.5 py-1 rounded border-none"
+                style={{ background: 'var(--panel-input-bg)' }}
               />
             </label>
           ))}

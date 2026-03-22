@@ -11,7 +11,7 @@ export default function ElementSection({ node }: ElementSectionProps) {
 
   return (
     <>
-      <div className="px-4 pt-3 pb-2 border-b border-border">
+      <div className="px-4 pt-3 pb-2" style={{ borderBottom: '0.5px solid var(--panel-separator)' }}>
         <input
           type="text"
           value={node.name}

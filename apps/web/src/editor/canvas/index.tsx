@@ -57,7 +57,7 @@ const Canvas = () => {
   };
 
   return (
-    <div ref={containerRef} className='min-w-0 flex-1 h-full'>
+    <div ref={containerRef} className='absolute inset-0'>
       <Stage
         ref={stageRef}
         width={size.width}

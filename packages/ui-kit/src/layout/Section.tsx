@@ -15,7 +15,7 @@ export function Section({
   const [open, setOpen] = useState(defaultOpen);
 
   return (
-    <div className='border-b border-border last:border-b-0'>
+    <div className='last:border-b-0' style={{ borderBottom: '0.5px solid var(--panel-separator)' }}>
       <button
         type='button'
         onClick={() => setOpen((prev) => !prev)}
