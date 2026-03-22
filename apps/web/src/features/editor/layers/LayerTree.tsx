@@ -2,6 +2,9 @@ import { useState, useMemo, useCallback, useRef } from 'react';
 import { DragDropProvider, PointerSensor } from '@dnd-kit/react';
 import { isSortable } from '@dnd-kit/react/sortable';
 import { useSceneStore } from '@/store/scene';
+import { useEscapeLockStore } from '@/store/escapeLock';
+import { getWorldTransform } from '@/utils/worldTransform';
+import { getParentWorldOffset } from '@/utils/bounds';
 import type { SceneNode } from '@/types/nodes';
 import SortableLayerRow from './SortableLayerRow';
 
@@ -135,7 +138,35 @@ export default function LayerTree() {
       if (insertStoreIndex === sourceStoreIndex) return;
     }
 
+    const lockStore = useEscapeLockStore.getState();
+
+    // Escape lock: if the user tries to drag the node back into the frame it just escaped from
+    // via the layers panel, silently ignore the drop. The lock exists so that the canvas drag
+    // system can't immediately re-absorb the node back into the frame it was removed from.
+    // The lock is cleared once the node is moved far enough away on the canvas (see InteractionHandler.onPointerUp).
+    if (newParentId && lockStore.isBlocked(sourceId, newParentId)) return;
+
+    // Capture world-space position before reparenting so we can restore it afterwards.
+    // Reparenting changes the local coordinate origin; without this correction the node
+    // would jump on the canvas even though its logical position in the tree changed.
+    const worldPos = getWorldTransform(state.nodes, sourceId);
+
     state.moveNode(sourceId, newParentId, insertStoreIndex);
+
+    // Re-express the same world position in the new parent's local coordinate space.
+    const newParentOffset = getParentWorldOffset(state.nodes, newParentId);
+    state.updateNode(sourceId, {
+      x: worldPos.x - newParentOffset.x,
+      y: worldPos.y - newParentOffset.y,
+    });
+
+    // If the node just left a frame, lock it out of that frame so canvas drag can't
+    // pull it back in while the user hasn't explicitly moved it away yet.
+    // The lock is specific to this one frame — other frames are unaffected.
+    const oldParentId = sourceNode.parentId;
+    if (oldParentId && state.nodes.get(oldParentId)?.type === 'frame' && newParentId !== oldParentId) {
+      lockStore.setLock(sourceId, oldParentId);
+    }
   }, []);
 
   if (rootIds.length === 0) {
