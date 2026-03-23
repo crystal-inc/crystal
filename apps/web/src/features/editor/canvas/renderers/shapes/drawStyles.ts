@@ -124,3 +124,20 @@ export function updateContainer(container: Container, node: SceneNode): void {
   container.visible = node.visible;
   applyBlendMode(container, node.styles);
 }
+
+/**
+ * Draw fills and strokes for a rectangular shape (rect, image, etc.).
+ * Respects cornerRadius from styles.
+ */
+export function drawRectFillsAndStrokes(graphics: Graphics, node: SceneNode): void {
+  graphics.clear();
+  const cr = node.styles.cornerRadius;
+
+  drawFills(graphics, node.styles.fills, (g) => {
+    drawRoundedRect(g, 0, 0, node.width, node.height, cr);
+  });
+
+  drawStrokes(graphics, node.styles.strokes, (g, inset) => {
+    drawRoundedRect(g, inset, inset, node.width - inset * 2, node.height - inset * 2, insetRadii(cr, inset));
+  });
+}

@@ -1,8 +1,9 @@
-import { useState, useEffect, useCallback, useRef } from 'react';
+import { useState, useCallback, useRef } from 'react';
 import { TOOL_GROUPS } from '@/constants/tools';
-import { SHORTCUTS } from '@/constants/shortcuts';
+import { SHORTCUTS, matchesShortcut } from '@/constants/shortcuts';
 import { useToolStore } from '@/store/tools';
 import { useClickOutside } from '@/hooks/useClickOutside';
+import { useKeyDown } from '@/hooks/useKeyDown';
 import { ToolGroup } from './ToolGroup';
 import { SubToolDropdown } from './SubToolDropdown';
 import type { ToolDefinition } from '@/types/tools';
@@ -26,31 +27,26 @@ export default function Toolbar() {
     setOpenDropdown((prev) => (prev === toolId ? null : toolId));
   }, []);
 
-  // Keyboard shortcuts
-  useEffect(() => {
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
+  useKeyDown(useCallback((e: KeyboardEvent) => {
+    if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
 
-      if (e.key === 'Escape') {
-        setTool('move');
-        setOpenDropdown(null);
-        return;
+    if (e.key === 'Escape') {
+      setTool('move');
+      setOpenDropdown(null);
+      return;
+    }
+
+    const match = SHORTCUTS.find((s) => matchesShortcut(e, s));
+    if (match) {
+      e.preventDefault();
+      match.onSelect?.();
+      if (!match.action) {
+        if (match.subTool) setSubTool(match.tool, match.subTool);
+        else setTool(match.tool);
       }
-
-      const mapping = SHORTCUTS[e.key.toLowerCase()];
-      if (mapping) {
-        if (mapping.subTool) {
-          setSubTool(mapping.tool, mapping.subTool);
-        } else {
-          setTool(mapping.tool);
-        }
-        setOpenDropdown(null);
-      }
-    };
-
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [setTool, setSubTool]);
+      setOpenDropdown(null);
+    }
+  }, [setTool, setSubTool]));
 
   const closeDropdown = useCallback(() => setOpenDropdown(null), []);
   useClickOutside(toolbarRef, closeDropdown, !!openDropdown);

@@ -9,9 +9,11 @@ import {
   ArrowUpRight,
   Pen,
   Type,
+  ImageIcon,
   MessageCircle,
   LayoutGrid,
 } from 'lucide-react';
+import { openImagePicker } from '@/utils/imagePicker';
 import type { ToolGroup } from '@/types/tools';
 
 export const TOOL_GROUPS: ToolGroup[] = [
@@ -23,8 +25,8 @@ export const TOOL_GROUPS: ToolGroup[] = [
         icon: MousePointer2,
         shortcut: 'V',
         subTools: [
-          { id: 'move', label: 'Move', icon: MousePointer2, shortcut: 'V' },
-          { id: 'hand', label: 'Hand', icon: Hand, shortcut: 'H' },
+          { id: 'move', label: 'Move', icon: MousePointer2, shortcut: ['V'] },
+          { id: 'hand', label: 'Hand', icon: Hand, shortcut: ['H'] },
         ],
       },
     ],
@@ -47,10 +49,11 @@ export const TOOL_GROUPS: ToolGroup[] = [
         icon: Square,
         shortcut: 'R',
         subTools: [
-          { id: 'rectangle', label: 'Rectangle', icon: Square, shortcut: 'R' },
-          { id: 'ellipse', label: 'Ellipse', icon: Circle, shortcut: 'O' },
-          { id: 'line', label: 'Line', icon: Minus, shortcut: 'L' },
+          { id: 'rectangle', label: 'Rectangle', icon: Square, shortcut: ['R'] },
+          { id: 'ellipse', label: 'Ellipse', icon: Circle, shortcut: ['O'] },
+          { id: 'line', label: 'Line', icon: Minus, shortcut: ['L'] },
           { id: 'arrow', label: 'Arrow', icon: ArrowUpRight },
+          { id: 'image', label: 'Image', icon: ImageIcon, shortcut: ['ctrl', 'shift', 'K'], onSelect: openImagePicker, action: true },
         ],
       },
       { id: 'pen', label: 'Pen', icon: Pen, shortcut: 'P' },

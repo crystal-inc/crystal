@@ -9,7 +9,8 @@ export type SectionType =
   | 'effects'
   | 'appearance'
   | 'text'
-  | 'arrowheads';
+  | 'arrowheads'
+  | 'image';
 
 export interface SectionConfig {
   type: SectionType;
@@ -56,6 +57,11 @@ export const ELEMENT_SECTIONS: Record<NodeType, SectionConfig[]> = {
     { type: 'transform' },
     { type: 'stroke' },
     { type: 'arrowheads' },
+    { type: 'appearance' },
+  ],
+  image: [
+    { type: 'transform' },
+    { type: 'image' },
     { type: 'appearance' },
   ],
 };
