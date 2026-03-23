@@ -24,6 +24,8 @@ export interface MarqueeState {
 
 export class MarqueeInteraction implements CanvasInteraction {
   private state: MarqueeState | null = null;
+  /** Selection snapshot from before the marquee started (for shift-drag union). */
+  private previousSelection: Set<string> = new Set();
 
   getState(): MarqueeState | null {
     return this.state;
@@ -35,7 +37,10 @@ export class MarqueeInteraction implements CanvasInteraction {
   onPointerDown(e: PointerEvent, worldPoint: Point, _canvasRect: DOMRect): boolean {
     if (useToolStore.getState().activeTool !== 'move') return false;
 
-    if (!e.shiftKey) {
+    if (e.shiftKey) {
+      this.previousSelection = new Set(useSelectionStore.getState().selectedIds);
+    } else {
+      this.previousSelection = new Set();
       useSelectionStore.getState().clearSelection();
     }
 
@@ -86,6 +91,8 @@ export class MarqueeInteraction implements CanvasInteraction {
       }
     }
 
-    useSelectionStore.getState().selectMultiple(intersecting);
+    const merged = new Set(this.previousSelection);
+    for (const id of intersecting) merged.add(id);
+    useSelectionStore.getState().setSelection(merged);
   }
 }
