@@ -12,11 +12,11 @@ interface Props {
   insertLineAfter: boolean;
 }
 
-function DropLine({ depth }: { depth: number }) {
+function DropLine({ depth, position }: { depth: number; position: 'top' | 'bottom' }) {
   const left = depth * 16 + 8;
   return (
     <div
-      className="relative h-0.5 pointer-events-none"
+      className={`absolute left-0 right-0 h-0.5 pointer-events-none ${position === 'top' ? '-top-px' : '-bottom-px'}`}
       style={{ marginLeft: left, marginRight: '8px' }}
     >
       <div className="absolute inset-0 bg-primary rounded-full" />
@@ -40,9 +40,9 @@ export default function DraggableLayerRow({
     <div
       ref={ref}
       data-layer-id={node.id}
-      className={isDragging || isGroupMember ? 'opacity-40' : ''}
+      className={`relative ${isDragging || isGroupMember ? 'opacity-40' : ''}`}
     >
-      {insertLineBefore && <DropLine depth={depth} />}
+      {insertLineBefore && <DropLine depth={depth} position="top" />}
       <LayerRow
         node={node}
         depth={depth}
@@ -50,7 +50,7 @@ export default function DraggableLayerRow({
         onToggleCollapse={onToggleCollapse}
         isDropTarget={isDropTarget}
       />
-      {insertLineAfter && <DropLine depth={depth} />}
+      {insertLineAfter && <DropLine depth={depth} position="bottom" />}
     </div>
   );
 }

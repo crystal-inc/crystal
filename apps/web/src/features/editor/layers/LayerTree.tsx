@@ -179,7 +179,7 @@ export default function LayerTree() {
       onDragStart={({ sourceId }) => setDraggingId(sourceId)}
       onDragEnd={handleDragEnd}
     >
-      <div className="flex flex-col gap-px">
+      <div className="flex flex-col gap-0.5">
         {flatItems.map(({ id, depth }, index) => {
           const node = nodes.get(id);
           if (!node) return null;
