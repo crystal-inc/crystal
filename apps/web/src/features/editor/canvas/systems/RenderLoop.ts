@@ -4,6 +4,8 @@ import type { CursorManager } from './CursorManager';
 import type { NodeSync } from '../renderers/NodeSync';
 import type { BackgroundRenderer } from '../renderers/BackgroundRenderer';
 import type { SelectionRenderer } from '../renderers/SelectionRenderer';
+import type { CornerRadiusRenderer } from '../renderers/CornerRadiusRenderer';
+import type { TransformHandler } from '../handlers/TransformHandler';
 import type { CreationPreviewRenderer } from '../renderers/CreationPreview';
 import type { CreationHandler } from '../handlers/CreationHandler';
 import type { InteractionHandler } from '../handlers/InteractionHandler';
@@ -17,6 +19,8 @@ export class RenderLoop {
   nodeSync: NodeSync;
   backgroundRenderer: BackgroundRenderer;
   selectionRenderer: SelectionRenderer;
+  cornerRadiusRenderer: CornerRadiusRenderer;
+  transformHandler: TransformHandler;
   creationPreview: CreationPreviewRenderer;
   creationHandler: CreationHandler;
   interactionHandler: InteractionHandler;
@@ -34,6 +38,8 @@ export class RenderLoop {
     nodeSync: NodeSync,
     backgroundRenderer: BackgroundRenderer,
     selectionRenderer: SelectionRenderer,
+    cornerRadiusRenderer: CornerRadiusRenderer,
+    transformHandler: TransformHandler,
     creationPreview: CreationPreviewRenderer,
     creationHandler: CreationHandler,
     interactionHandler: InteractionHandler,
@@ -48,6 +54,8 @@ export class RenderLoop {
     this.nodeSync = nodeSync;
     this.backgroundRenderer = backgroundRenderer;
     this.selectionRenderer = selectionRenderer;
+    this.cornerRadiusRenderer = cornerRadiusRenderer;
+    this.transformHandler = transformHandler;
     this.creationPreview = creationPreview;
     this.creationHandler = creationHandler;
     this.interactionHandler = interactionHandler;
@@ -108,6 +116,7 @@ export class RenderLoop {
 
     if (this.dirtyTracker.dirtyNodes.size > 0 || this.dirtyTracker.dirtySelection || this.dirtyTracker.dirtyViewport) {
       this.selectionRenderer.update();
+      this.cornerRadiusRenderer.update(this.transformHandler.isActive);
     }
 
     if (this.dirtyTracker.dirtyCursor) {
