@@ -1,22 +1,13 @@
-import { useState, useMemo, useCallback, useRef } from 'react';
-import { DragDropProvider, PointerSensor } from '@dnd-kit/react';
-import { isSortable } from '@dnd-kit/react/sortable';
+import { useState, useMemo, useCallback, useEffect } from 'react';
+import { DragProvider } from '@repo/drag';
+import type { DragEndEvent } from '@repo/drag';
 import { useSceneStore } from '@/store/scene';
-import { useEscapeLockStore, trySetEscapeLock } from '@/features/editor/locks';
+import { useFrameLockStore, trySetEscapeLock, trySetEnterLock } from '@/features/editor/locks';
 import { moveNodePreservingWorldPosition } from '@/features/editor/hierarchy/moveNode';
 import type { SceneNode } from '@/types/nodes';
-import SortableLayerRow from './SortableLayerRow';
-import { RestrictToElement } from '@dnd-kit/dom/modifiers';
-
-// dnd-kit blocks drag when pointer is over an interactive element (button, a, input…).
-// LayerRow is a <button>, so we override this behaviour.
-const sensors = [PointerSensor.configure({ preventActivation: () => false })];
-
-const modifiers = [
-  RestrictToElement.configure({
-    element: (op) => op.source?.element?.parentElement ?? null,
-  }),
-];
+import DraggableLayerRow from './DraggableLayerRow';
+import { LayerDragController } from './LayerDragController';
+import type { DropIntent } from './LayerDragController';
 
 // --- flat list ---
 
@@ -26,13 +17,11 @@ function buildFlatItems(
   rootIds: string[],
   nodes: Map<string, SceneNode>,
   collapsed: Set<string>,
-  excludedIds: Set<string>,
 ): FlatItem[] {
   const items: FlatItem[] = [];
 
   const dfs = (ids: string[], depth: number) => {
     for (const id of [...ids].reverse()) {
-      if (excludedIds.has(id)) continue;
       items.push({ id, depth });
       const node = nodes.get(id);
       if (node && !collapsed.has(id) && node.childrenIds.length > 0) {
@@ -45,6 +34,72 @@ function buildFlatItems(
   return items;
 }
 
+// --- applyIntent ---
+
+function applyIntent(
+  sourceId: string,
+  intent: NonNullable<DropIntent>,
+  setCollapsed: (fn: (prev: Set<string>) => Set<string>) => void,
+): void {
+  const state = useSceneStore.getState();
+  const oldParentId = state.nodes.get(sourceId)?.parentId ?? null;
+
+  switch (intent.type) {
+    case 'into': {
+      const frame = state.nodes.get(intent.frameId);
+      if (!frame) return;
+      moveNodePreservingWorldPosition(sourceId, intent.frameId, frame.childrenIds.length);
+      setCollapsed((prev) => {
+        const n = new Set(prev);
+        n.delete(intent.frameId);
+        return n;
+      });
+      break;
+    }
+    case 'before':
+    case 'after': {
+      const siblings = intent.newParentId
+        ? (state.nodes.get(intent.newParentId)?.childrenIds ?? [])
+        : state.rootIds;
+      const targetIdx = siblings.indexOf(intent.targetId);
+      if (targetIdx === -1) return;
+
+      // Store arrays are reversed relative to display order:
+      // 'before' in display = higher z-order = higher index in store
+      // 'after'  in display = lower z-order  = lower index in store
+      let insertIdx = intent.type === 'before' ? targetIdx + 1 : targetIdx;
+
+      // Compensate for same-parent removal before insertion
+      const srcIdx = siblings.indexOf(sourceId);
+      if (srcIdx !== -1 && srcIdx < insertIdx) insertIdx--;
+      if (insertIdx === srcIdx) return;
+
+      moveNodePreservingWorldPosition(sourceId, intent.newParentId, insertIdx);
+      break;
+    }
+  }
+
+  const newParentId = intent.type === 'into' ? intent.frameId : intent.newParentId;
+
+  // Node left a frame → escape lock prevents canvas drag re-absorbing it
+  if (
+    oldParentId &&
+    state.nodes.get(oldParentId)?.type === 'frame' &&
+    newParentId !== oldParentId
+  ) {
+    trySetEscapeLock(sourceId, oldParentId);
+  }
+
+  // Node entered a frame → enter lock prevents canvas drag pulling it back out
+  if (
+    newParentId &&
+    useSceneStore.getState().nodes.get(newParentId)?.type === 'frame' &&
+    newParentId !== oldParentId
+  ) {
+    trySetEnterLock(sourceId, newParentId);
+  }
+}
+
 // --- LayerTree ---
 
 export default function LayerTree() {
@@ -52,18 +107,12 @@ export default function LayerTree() {
   const nodes = useSceneStore((s) => s.nodes);
   const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
   const [draggingId, setDraggingId] = useState<string | null>(null);
+  const [intent, setIntent] = useState<DropIntent>(null);
 
-  // The flat order dnd-kit sees during drag — descendants of the dragged node
-  // are excluded, so the parent drags as one unit. Used in onDragEnd to
-  // resolve which node was displaced (source.index → targetId).
-  const dragFlatOrder = useRef<string[]>([]);
-
-  const flatItems = useMemo(() => {
-    const excludedIds = draggingId
-      ? new Set(useSceneStore.getState().getDescendants(draggingId).map((d) => d.id))
-      : new Set<string>();
-    return buildFlatItems(rootIds, nodes, collapsed, excludedIds);
-  }, [rootIds, nodes, collapsed, draggingId]);
+  const flatItems = useMemo(
+    () => buildFlatItems(rootIds, nodes, collapsed),
+    [rootIds, nodes, collapsed],
+  );
 
   const toggleCollapse = useCallback((id: string) => {
     setCollapsed((prev) => {
@@ -73,96 +122,45 @@ export default function LayerTree() {
     });
   }, []);
 
-  const handleDragStart = useCallback(
-    (_event: unknown) => {
-      const event = _event as { operation: { source: { id: unknown } } };
-      const sourceId = String(event.operation.source.id);
-
-      // Pre-compute the flat order without source's descendants.
-      // This matches what dnd-kit will see after setDraggingId triggers a re-render.
-      // Must be done before setDraggingId so we still have the full flatItems here.
-      const excludedIds = new Set(
-        useSceneStore.getState().getDescendants(sourceId).map((d) => d.id),
-      );
-      dragFlatOrder.current = flatItems
-        .filter((item) => !excludedIds.has(item.id))
-        .map((item) => item.id);
-
-      setDraggingId(sourceId);
-    },
-    [flatItems],
+  const controller = useMemo(
+    () =>
+      new LayerDragController({
+        getNodeType: (id) => useSceneStore.getState().nodes.get(id)?.type,
+        getNodeParentId: (id) => useSceneStore.getState().nodes.get(id)?.parentId ?? null,
+        getDescendantIds: (id) =>
+          useSceneStore.getState().getDescendants(id).map((d) => d.id),
+        isEscapeLocked: (src, tgt) => useFrameLockStore.getState().isEscapeLocked(src, tgt),
+        rowAttribute: 'data-layer-id',
+        onIntentChange: setIntent,
+      }),
+    [],
   );
 
-  const handleDragEnd = useCallback((_event: unknown) => {
-    setDraggingId(null);
+  useEffect(() => {
+    if (!draggingId) return;
+    controller.start(draggingId);
+    const onMove = (e: PointerEvent) => controller.move(e.clientX, e.clientY);
+    window.addEventListener('pointermove', onMove);
+    return () => {
+      window.removeEventListener('pointermove', onMove);
+      controller.cancel();
+    };
+  }, [draggingId, controller]);
 
-    const event = _event as { operation: { source: unknown; canceled: boolean } };
-    const { source } = event.operation;
+  const handleDragEnd = useCallback(
+    (event: DragEndEvent) => {
+      setDraggingId(null);
 
-    if (!isSortable(source)) return;
-    if (event.operation.canceled) return;
+      if (event.canceled) {
+        controller.cancel();
+        return;
+      }
 
-    const sourceId = String(source.id);
-    const finalIndex = source.index;
-    const initialIndex = source.initialIndex;
-
-    if (finalIndex === initialIndex) return;
-
-    // source.index is a position in dragFlatOrder (descendants excluded).
-    // The node at that position is the one the source displaced.
-    const targetId = dragFlatOrder.current[finalIndex];
-    if (!targetId) return;
-
-    const state = useSceneStore.getState();
-    const sourceNode = state.nodes.get(sourceId);
-    const targetNode = state.nodes.get(targetId);
-    if (!sourceNode || !targetNode) return;
-
-    // Prevent dropping a frame onto its own descendant (e.g. frame → child)
-    const descendants = new Set(state.getDescendants(sourceId).map((d) => d.id));
-    if (descendants.has(targetId)) return;
-
-    // targetNode.parentId determines the new parent (null = root level).
-    // This is how a child escapes a frame: if target is a root node, newParentId = null.
-    const newParentId = targetNode.parentId;
-    const siblings = newParentId
-      ? (state.nodes.get(newParentId)?.childrenIds ?? [])
-      : state.rootIds;
-
-    const targetStoreIndex = siblings.indexOf(targetId);
-    if (targetStoreIndex === -1) return;
-
-    // Store arrays are reversed relative to display order,
-    // so drag direction determines which side of the target we insert on.
-    const draggingDown = finalIndex > initialIndex;
-    let insertStoreIndex = draggingDown ? targetStoreIndex : targetStoreIndex + 1;
-
-    // Same-parent reorder: compensate for the source being removed before insertion.
-    if (sourceNode.parentId === newParentId) {
-      const sourceStoreIndex = siblings.indexOf(sourceId);
-      if (sourceStoreIndex < insertStoreIndex) insertStoreIndex--;
-      if (insertStoreIndex === sourceStoreIndex) return;
-    }
-
-    const lockStore = useEscapeLockStore.getState();
-
-    // Escape lock: if the user tries to drag the node back into the frame it just escaped from
-    // via the layers panel, silently ignore the drop. The lock exists so that the canvas drag
-    // system can't immediately re-absorb the node back into the frame it was removed from.
-    // The lock is cleared once the node is moved far enough away on the canvas (see InteractionHandler.onPointerUp).
-    if (newParentId && lockStore.isBlocked(sourceId, newParentId)) return;
-
-    moveNodePreservingWorldPosition(sourceId, newParentId, insertStoreIndex);
-
-    // If the node just left a frame, try to lock it out of that frame so canvas drag can't
-    // pull it back in while the user hasn't explicitly moved it away yet.
-    // trySetEscapeLock only locks if the node still geometrically overlaps the frame —
-    // if it's already outside, no lock is needed. The lock is specific to this one frame.
-    const oldParentId = sourceNode.parentId;
-    if (oldParentId && state.nodes.get(oldParentId)?.type === 'frame' && newParentId !== oldParentId) {
-      trySetEscapeLock(sourceId, oldParentId);
-    }
-  }, []);
+      const committed = controller.end();
+      if (committed) applyIntent(event.sourceId, committed, setCollapsed);
+    },
+    [controller],
+  );
 
   if (rootIds.length === 0) {
     return (
@@ -173,28 +171,44 @@ export default function LayerTree() {
   }
 
   return (
-    <DragDropProvider
-      sensors={sensors}
-      modifiers={modifiers}
-      onDragStart={handleDragStart}
+    <DragProvider
+      getDragGroup={(sourceId) => {
+        const state = useSceneStore.getState();
+        return state.getDescendants(sourceId).map((d) => d.id);
+      }}
+      onDragStart={({ sourceId }) => setDraggingId(sourceId)}
       onDragEnd={handleDragEnd}
     >
       <div className="flex flex-col gap-px">
         {flatItems.map(({ id, depth }, index) => {
           const node = nodes.get(id);
           if (!node) return null;
+
+          const isIntoFrame = intent?.type === 'into' && intent.frameId === id;
+          const insertLineBefore = intent?.type === 'before' && intent.targetId === id;
+          const insertLineAfter = intent?.type === 'after' && intent.targetId === id;
+
+          // For into expanded frame: also show line before the first child
+          const prevId = flatItems[index - 1]?.id;
+          const isFirstChildOfTargetFrame =
+            intent?.type === 'into' &&
+            node.parentId === intent.frameId &&
+            prevId === intent.frameId;
+
           return (
-            <SortableLayerRow
+            <DraggableLayerRow
               key={id}
               node={node}
-              index={index}
               depth={depth}
               isCollapsed={collapsed.has(id)}
               onToggleCollapse={toggleCollapse}
+              isDropTarget={isIntoFrame}
+              insertLineBefore={insertLineBefore || isFirstChildOfTargetFrame}
+              insertLineAfter={insertLineAfter}
             />
           );
         })}
       </div>
-    </DragDropProvider>
+    </DragProvider>
   );
 }
