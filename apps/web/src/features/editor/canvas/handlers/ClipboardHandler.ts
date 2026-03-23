@@ -1,7 +1,7 @@
-import { useSceneStore } from '@/store/scene';
 import { useSelectionStore } from '@/store/selection';
 import { readFileAsDataURL, getImageDimensions } from '@/utils/image';
 import { toWorldPoint, buildImageNode } from '../utils/imageNode';
+import { insertNode } from '@/features/editor/hierarchy/insertNode';
 
 function getImageFile(items: DataTransferItemList): File | null {
   const item = Array.from(items).find((i) => i.type.startsWith('image/'));
@@ -14,7 +14,7 @@ async function placeImageFile(file: File, worldX: number, worldY: number): Promi
     getImageDimensions(file),
   ]);
   const node = buildImageNode(src, naturalWidth, naturalHeight, worldX, worldY);
-  useSceneStore.getState().addNode(node);
+  insertNode(node, worldX, worldY);
   useSelectionStore.getState().select(node.id);
 }
 

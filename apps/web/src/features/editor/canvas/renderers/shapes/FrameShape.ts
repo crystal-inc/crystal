@@ -2,21 +2,8 @@ import { Container, Graphics, Text } from 'pixi.js';
 import type { FrameNode } from '@/types/nodes/node';
 import type { DisplayObjectEntry } from '../NodeRegistry';
 import { applyEffects } from '../applyEffects';
-import { drawFills, drawStrokes, drawRoundedRect, insetRadii, setupContainer, updateContainer } from './drawStyles';
+import { drawRectFillsAndStrokes, setupContainer, updateContainer } from './drawStyles';
 import { FRAME_LABEL_OFFSET_Y, FRAME_LABEL_FONT_SIZE, FRAME_LABEL_COLOR, MASK_FILL_COLOR } from '@/constants/canvas';
-
-function drawFrameBackground(graphics: Graphics, node: FrameNode): void {
-  graphics.clear();
-  const cr = node.styles.cornerRadius;
-
-  drawFills(graphics, node.styles.fills, (g) => {
-    drawRoundedRect(g, 0, 0, node.width, node.height, cr);
-  });
-
-  drawStrokes(graphics, node.styles.strokes, (g, inset) => {
-    drawRoundedRect(g, inset, inset, node.width - inset * 2, node.height - inset * 2, insetRadii(cr, inset));
-  });
-}
 
 export function createFrame(node: FrameNode): DisplayObjectEntry {
   const container = new Container();
@@ -34,7 +21,7 @@ export function createFrame(node: FrameNode): DisplayObjectEntry {
   container.addChild(label);
 
   const background = new Graphics();
-  drawFrameBackground(background, node);
+  drawRectFillsAndStrokes(background, node);
   container.addChild(background);
 
   const childContainer = new Container();
@@ -70,7 +57,7 @@ export function updateFrame(entry: DisplayObjectEntry, node: FrameNode): void {
   }
 
   if (entry.background) {
-    drawFrameBackground(entry.background, node);
+    drawRectFillsAndStrokes(entry.background, node);
   }
 
   if (entry.childContainer) {

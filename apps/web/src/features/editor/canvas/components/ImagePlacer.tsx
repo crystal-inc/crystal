@@ -1,9 +1,9 @@
 import { useToolStore } from '@/store/tools';
-import { useSceneStore } from '@/store/scene';
 import { useSelectionStore } from '@/store/selection';
 import { registerImagePickerInput } from '@/utils/imagePicker';
 import { readFileAsDataURL, getImageDimensions } from '@/utils/image';
 import { toWorldPoint, buildImageNode } from '../utils/imageNode';
+import { insertNode } from '@/features/editor/hierarchy/insertNode';
 
 export function ImagePlacer() {
   const activeTool = useToolStore((s) => s.activeTool);
@@ -42,7 +42,7 @@ export function ImagePlacer() {
     if (!pendingImage) return;
     const { x, y } = toWorldPoint(clientX, clientY);
     const node = buildImageNode(pendingImage.src, pendingImage.naturalWidth, pendingImage.naturalHeight, x, y);
-    useSceneStore.getState().addNode(node);
+    insertNode(node, x, y);
     useSelectionStore.getState().select(node.id);
     deactivate();
   }
