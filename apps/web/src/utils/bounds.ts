@@ -11,7 +11,7 @@ import type { SceneNode } from '@/types/nodes';
  * This is the single source of truth for frame containment detection —
  * used both when deciding whether to reparent a node into a frame on canvas drag
  * (InteractionHandler.findDropTargetFrame) and when deciding whether to release
- * an escape lock (tryReleaseEscapeLock in features/editor/locks).
+ * a frame lock (tryReleaseFrameLock in features/editor/locks).
  * Keeping the same check in both places ensures consistent behaviour.
  */
 export function overlapsFrame(item: Bounds, frame: Bounds): boolean {

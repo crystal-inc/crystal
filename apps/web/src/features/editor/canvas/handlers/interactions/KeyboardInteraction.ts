@@ -12,7 +12,7 @@
  */
 import { useSceneStore } from '@/store/scene';
 import { useSelectionStore } from '@/store/selection';
-import { clearEscapeLockForNode } from '@/features/editor/locks';
+import { clearFrameLockForNode } from '@/features/editor/locks';
 
 /**
  * Handles global keyboard shortcuts on the canvas.
@@ -31,7 +31,7 @@ export class KeyboardInteraction {
         if (selectedIds.size > 0) {
           for (const id of selectedIds) {
             useSceneStore.getState().removeNode(id);
-            clearEscapeLockForNode(id);
+            clearFrameLockForNode(id);
           }
           useSelectionStore.getState().clearSelection();
         }
