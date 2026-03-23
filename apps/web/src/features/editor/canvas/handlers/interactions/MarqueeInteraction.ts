@@ -1,3 +1,12 @@
+/**
+ * Handles marquee (rubber-band) selection on the canvas.
+ *
+ * Claimed when the user clicks on empty space with the move tool active.
+ * Tracks the drag rectangle in world space and selects every node whose
+ * world bounds intersect it. Shift-click preserves the existing selection.
+ * The rectangle itself is rendered by RenderLoop via the `marquee` getter
+ * on InteractionHandler.
+ */
 import { useSceneStore } from '@/store/scene';
 import { useSelectionStore } from '@/store/selection';
 import { useToolStore } from '@/store/tools';
@@ -6,7 +15,7 @@ import { MIN_DRAG_THRESHOLD } from '@/constants/canvas';
 import type { CanvasInteraction, HandlerContext } from './CanvasInteraction';
 import type { Bounds, Point } from '@/types/geometry';
 
-interface MarqueeState {
+export interface MarqueeState {
   startX: number;
   startY: number;
   currentX: number;
@@ -15,6 +24,10 @@ interface MarqueeState {
 
 export class MarqueeInteraction implements CanvasInteraction {
   private state: MarqueeState | null = null;
+
+  getState(): MarqueeState | null {
+    return this.state;
+  }
 
   constructor(private readonly ctx: HandlerContext) {}
 
