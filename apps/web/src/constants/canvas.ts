@@ -26,6 +26,11 @@ export const SIZE_LABEL_BG_PADDING_X = 6;
 export const SIZE_LABEL_BG_PADDING_Y = 2;
 export const SIZE_LABEL_BG_RADIUS = 3;
 
+// Corner radius handles
+export const CORNER_RADIUS_HANDLE_RADIUS = 3.5;
+export const CORNER_RADIUS_HANDLE_HIT = 6;
+export const CORNER_RADIUS_MIN_SIZE = 40;
+
 // Frame labels
 export const FRAME_LABEL_OFFSET_Y = -20;
 export const FRAME_LABEL_FONT_SIZE = 12;
