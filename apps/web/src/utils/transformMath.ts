@@ -109,22 +109,16 @@ export function computeResize(
       x -= dx / 2;
       width = newWidth;
     } else {
-      const candidateH = width / aspectRatio;
-      const candidateW = height * aspectRatio;
-      if (Math.abs(cursorDelta.x) > Math.abs(cursorDelta.y)) {
-        const oldHeight = height;
-        height = candidateH;
-        if (moveTop) y += oldHeight - height;
-      } else {
-        const oldWidth = width;
-        width = candidateW;
-        if (moveLeft) x += oldWidth - width;
-      }
+      // Corner handle: use diagonal — width drives, height follows
+      const oldHeight = height;
+      height = width / aspectRatio;
+      if (moveTop) y += oldHeight - height;
     }
   }
 
-  if (width < 1) { if (moveLeft) x += width - 1; width = 1; }
-  if (height < 1) { if (moveTop) y += height - 1; height = 1; }
+  // Flip when dragged past opposite edge (like Figma)
+  if (width < 0) { x += width; width = -width; }
+  if (height < 0) { y += height; height = -height; }
 
   const result = new Map<string, Partial<TransformSnapshot>>();
   const sx = startBounds.width > 0 ? width / startBounds.width : 1;
@@ -134,8 +128,8 @@ export function computeResize(
     result.set(id, {
       x: x + (snap.x - startBounds.x) * sx,
       y: y + (snap.y - startBounds.y) * sy,
-      width: Math.max(1, snap.width * sx),
-      height: Math.max(1, snap.height * sy),
+      width: Math.max(1, snap.width * Math.abs(sx)),
+      height: Math.max(1, snap.height * Math.abs(sy)),
     });
   }
 
@@ -248,17 +242,20 @@ export function computeRotate(
   const sin = Math.sin(deltaAngle);
 
   for (const [id, snap] of startNodes) {
-    const dx = snap.x - center.x;
-    const dy = snap.y - center.y;
-    const newX = center.x + dx * cos - dy * sin;
-    const newY = center.y + dx * sin + dy * cos;
+    // Rotate node's CENTER around the selection center, then derive new top-left
+    const nodeCenterX = snap.x + snap.width / 2;
+    const nodeCenterY = snap.y + snap.height / 2;
+    const dx = nodeCenterX - center.x;
+    const dy = nodeCenterY - center.y;
+    const newCenterX = center.x + dx * cos - dy * sin;
+    const newCenterY = center.y + dx * sin + dy * cos;
 
     const deltaAngleDeg = (deltaAngle * 180) / Math.PI;
     const newRotation = snap.rotation + deltaAngleDeg;
 
     result.set(id, {
-      x: newX,
-      y: newY,
+      x: newCenterX - snap.width / 2,
+      y: newCenterY - snap.height / 2,
       rotation: newRotation,
     });
   }

@@ -13,3 +13,21 @@ export const PANEL_WIDTH = 300;
 // Interaction
 export const MIN_DRAG_THRESHOLD = 2;
 export const DROP_OVERLAP_THRESHOLD = 0.55;
+
+// Selection
+export const SELECTION_STROKE_COLOR = '#2196F3';
+export const SELECTION_HANDLE_SIZE = 8;
+export const SELECTION_ROTATE_ZONE = 20;
+
+// Size label
+export const SIZE_LABEL_OFFSET_Y = 8;
+export const SIZE_LABEL_FONT_SIZE = 10;
+export const SIZE_LABEL_BG_PADDING_X = 6;
+export const SIZE_LABEL_BG_PADDING_Y = 2;
+export const SIZE_LABEL_BG_RADIUS = 3;
+
+// Frame labels
+export const FRAME_LABEL_OFFSET_Y = -20;
+export const FRAME_LABEL_FONT_SIZE = 12;
+export const FRAME_LABEL_COLOR = '#999999';
+export const MASK_FILL_COLOR = 0xffffff;

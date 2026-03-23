@@ -1,5 +1,6 @@
 import type { SelectionRenderer } from '../renderers/SelectionRenderer';
 import type { DirtyTracker } from '../systems/DirtyTracker';
+import type { CursorManager } from '../systems/CursorManager';
 import { useSceneStore } from '@/store/scene';
 import { useSelectionStore } from '@/store/selection';
 import { useViewportStore } from '@/store/viewport';
@@ -29,16 +30,30 @@ interface TransformState {
   startAngle: number;
 }
 
+const HANDLE_CURSORS: Record<HandlePosition, string> = {
+  nw: 'nwse-resize',
+  n: 'ns-resize',
+  ne: 'nesw-resize',
+  e: 'ew-resize',
+  se: 'nwse-resize',
+  s: 'ns-resize',
+  sw: 'nesw-resize',
+  w: 'ew-resize',
+};
+
 export class TransformHandler {
   private selectionRenderer: SelectionRenderer;
   private dirtyTracker: DirtyTracker;
+  private cursorManager: CursorManager;
   private state: TransformState | null = null;
+  private cursorSet = false;
 
   isActive = false;
 
-  constructor(selectionRenderer: SelectionRenderer, dirtyTracker: DirtyTracker) {
+  constructor(selectionRenderer: SelectionRenderer, dirtyTracker: DirtyTracker, cursorManager: CursorManager) {
     this.selectionRenderer = selectionRenderer;
     this.dirtyTracker = dirtyTracker;
+    this.cursorManager = cursorManager;
   }
 
   shouldHandle(clientX: number, clientY: number, canvasRect: DOMRect): boolean {
@@ -48,6 +63,30 @@ export class TransformHandler {
     const screenX = clientX - canvasRect.left;
     const screenY = clientY - canvasRect.top;
     return this.selectionRenderer.hitTestHandles(screenX, screenY) !== null;
+  }
+
+  /** Update cursor based on what's under the pointer. Called from EventRouter on hover. */
+  updateCursor(clientX: number, clientY: number, canvasRect: DOMRect): void {
+    const selectedIds = useSelectionStore.getState().selectedIds;
+    if (selectedIds.size === 0) {
+      if (this.cursorSet) { this.cursorManager.resetTemporary(); this.cursorSet = false; }
+      return;
+    }
+
+    const screenX = clientX - canvasRect.left;
+    const screenY = clientY - canvasRect.top;
+    const hit = this.selectionRenderer.hitTestHandles(screenX, screenY);
+
+    if (hit?.type === 'handle') {
+      this.cursorManager.setTemporary(HANDLE_CURSORS[hit.position]);
+      this.cursorSet = true;
+    } else if (hit?.type === 'rotate') {
+      this.cursorManager.setTemporary('alias');
+      this.cursorSet = true;
+    } else if (this.cursorSet) {
+      this.cursorManager.resetTemporary();
+      this.cursorSet = false;
+    }
   }
 
   onPointerDown(e: PointerEvent, canvasRect: DOMRect): void {
@@ -171,12 +210,15 @@ export class TransformHandler {
 
       store.updateNode(id, localPartial);
     }
+
   }
 
   onPointerUp(): void {
     this.state = null;
     this.isActive = false;
     this.dirtyTracker.dirtySelection = true;
+    this.cursorManager.resetTemporary();
+    this.cursorSet = false;
   }
 
   destroy(): void {

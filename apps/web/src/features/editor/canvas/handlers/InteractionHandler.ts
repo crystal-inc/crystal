@@ -48,6 +48,9 @@ export class InteractionHandler {
     this.dirtyTracker = dirtyTracker;
 
     this.handleKeyDown = (e: KeyboardEvent) => {
+      const tag = (e.target as HTMLElement)?.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+
       if (e.key === 'Delete' || e.key === 'Backspace') {
         const selectedIds = useSelectionStore.getState().selectedIds;
         if (selectedIds.size > 0) {
