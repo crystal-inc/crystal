@@ -84,18 +84,20 @@ export class DragManager {
   private _onPointerUp(_e: PointerEvent | null, canceled: boolean): void {
     this._cleanupWindowListeners();
 
-    if (this.activated && this.activeId) {
-      const event: DragEndEvent = {
-        sourceId: this.activeId,
-        groupIds: [...this.activeGroupIds],
-        canceled,
-      };
-      this.options.onDragEnd?.(event);
+    try {
+      if (this.activated && this.activeId) {
+        const event: DragEndEvent = {
+          sourceId: this.activeId,
+          groupIds: [...this.activeGroupIds],
+          canceled,
+        };
+        this.options.onDragEnd?.(event);
+      }
+    } finally {
+      this.activeId = null;
+      this.activeGroupIds = new Set();
+      this.activated = false;
     }
-
-    this.activeId = null;
-    this.activeGroupIds = new Set();
-    this.activated = false;
   }
 
   private _resolveGroup(sourceId: string): Set<string> {
