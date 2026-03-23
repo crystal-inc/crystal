@@ -1,14 +1,19 @@
-import { useContext, useCallback } from 'react';
+import { useContext, useCallback, useRef } from 'react';
 import { DragManagerContext, DragStateContext } from './context';
 
 export function useDraggable(id: string) {
   const manager = useContext(DragManagerContext);
   const { draggingId, draggingGroupIds } = useContext(DragStateContext);
+  const cleanupRef = useRef<(() => void) | null>(null);
 
   const ref = useCallback(
     (el: HTMLElement | null) => {
+      if (cleanupRef.current) {
+        cleanupRef.current();
+        cleanupRef.current = null;
+      }
       if (!manager || !el) return;
-      return manager.register(id, el);
+      cleanupRef.current = manager.register(id, el);
     },
     [manager, id],
   );
