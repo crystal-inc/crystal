@@ -29,7 +29,8 @@ export class MarqueeInteraction implements CanvasInteraction {
     return this.state;
   }
 
-  constructor(private readonly ctx: HandlerContext) {}
+  private readonly ctx: HandlerContext;
+  constructor(ctx: HandlerContext) { this.ctx = ctx; }
 
   onPointerDown(e: PointerEvent, worldPoint: Point, _canvasRect: DOMRect): boolean {
     if (useToolStore.getState().activeTool !== 'move') return false;
