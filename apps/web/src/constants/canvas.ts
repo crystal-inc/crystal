@@ -14,7 +14,7 @@ export const PANEL_WIDTH = 300;
 export const MIN_DRAG_THRESHOLD = 2;
 export const DROP_OVERLAP_THRESHOLD = 0.55;
 /** How long (ms) the dragged item must hover still over a frame before being absorbed into it. */
-export const FRAME_ENTER_DELAY = 150;
+export const FRAME_ENTER_DELAY = 40;
 
 // Frame labels
 export const FRAME_LABEL_OFFSET_Y = -20;
