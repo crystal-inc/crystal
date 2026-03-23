@@ -1,11 +1,10 @@
-import type { CornerRadiusRenderer, CornerIndex } from '../renderers/CornerRadiusRenderer';
-import type { DirtyTracker } from '../systems/DirtyTracker';
-import type { CursorManager } from '../systems/CursorManager';
+import type { CornerIndex } from '../../renderers/CornerRadiusRenderer';
 import { useSceneStore } from '@/store/scene';
 import { useSelectionStore } from '@/store/selection';
 import { useViewportStore } from '@/store/viewport';
 import { getWorldTransform } from '@/utils/worldTransform';
 import type { Point } from '@/types/geometry';
+import type { CanvasInteraction, HandlerContext } from './CanvasInteraction';
 
 interface CornerRadiusState {
   nodeId: string;
@@ -24,52 +23,25 @@ const CORNER_FRACS: [Point, Point, Point, Point] = [
   { x: 0, y: 1 },
 ];
 
-export class CornerRadiusHandler {
-  private renderer: CornerRadiusRenderer;
-  private dirtyTracker: DirtyTracker;
-  private cursorManager: CursorManager;
+export class CornerRadiusInteraction implements CanvasInteraction {
   private state: CornerRadiusState | null = null;
   private cursorSet = false;
-
   isActive = false;
 
-  constructor(renderer: CornerRadiusRenderer, dirtyTracker: DirtyTracker, cursorManager: CursorManager) {
-    this.renderer = renderer;
-    this.dirtyTracker = dirtyTracker;
-    this.cursorManager = cursorManager;
-  }
+  private readonly ctx: HandlerContext;
+  constructor(ctx: HandlerContext) { this.ctx = ctx; }
 
-  shouldHandle(clientX: number, clientY: number, canvasRect: DOMRect): boolean {
-    const screenX = clientX - canvasRect.left;
-    const screenY = clientY - canvasRect.top;
-    return this.renderer.hitTest(screenX, screenY) !== null;
-  }
-
-  updateCursor(clientX: number, clientY: number, canvasRect: DOMRect): void {
-    const screenX = clientX - canvasRect.left;
-    const screenY = clientY - canvasRect.top;
-    const hit = this.renderer.hitTest(screenX, screenY);
-
-    if (hit) {
-      this.cursorManager.setTemporary('default');
-      this.cursorSet = true;
-    } else if (this.cursorSet) {
-      this.cursorManager.resetTemporary();
-      this.cursorSet = false;
-    }
-  }
-
-  onPointerDown(e: PointerEvent, canvasRect: DOMRect): void {
+  onPointerDown(e: PointerEvent, _worldPoint: Point, canvasRect: DOMRect): boolean {
     const screenX = e.clientX - canvasRect.left;
     const screenY = e.clientY - canvasRect.top;
-    const hit = this.renderer.hitTest(screenX, screenY);
-    if (!hit) return;
+    const hit = this.ctx.cornerRadiusRenderer.hitTest(screenX, screenY);
+    if (!hit) return false;
 
     const selectedIds = useSelectionStore.getState().selectedIds;
     const nodeId = selectedIds.values().next().value!;
     const nodes = useSceneStore.getState().nodes;
     const node = nodes.get(nodeId);
-    if (!node) return;
+    if (!node) return false;
 
     const viewport = useViewportStore.getState();
     const world = getWorldTransform(nodes, nodeId);
@@ -86,13 +58,9 @@ export class CornerRadiusHandler {
     const cornerScreenX = cx + (localX * cos - localY * sin) * viewport.scale;
     const cornerScreenY = cy + (localX * sin + localY * cos) * viewport.scale;
 
-    // Compute center screen position
-    const centerScreenX = cx;
-    const centerScreenY = cy;
-
     // Diagonal direction (corner → center), normalized
-    const dx = centerScreenX - cornerScreenX;
-    const dy = centerScreenY - cornerScreenY;
+    const dx = cx - cornerScreenX;
+    const dy = cy - cornerScreenY;
     const len = Math.sqrt(dx * dx + dy * dy) || 1;
 
     const perCorner = e.altKey || Array.isArray(node.styles.cornerRadius);
@@ -106,9 +74,11 @@ export class CornerRadiusHandler {
       perCorner,
     };
     this.isActive = true;
+    this.ctx.dirtyTracker.dirtySelection = true;
+    return true;
   }
 
-  onPointerMove(e: PointerEvent, canvasRect: DOMRect): void {
+  onPointerMove(e: PointerEvent, _worldPoint: Point, canvasRect: DOMRect): void {
     if (!this.state) return;
 
     const screenX = e.clientX - canvasRect.left;
@@ -127,9 +97,6 @@ export class CornerRadiusHandler {
     if (!node) return;
 
     const maxRadius = Math.min(node.width, node.height) / 2;
-    // projected is screen-space distance along diagonal.
-    // In local space, handle offset along each axis = r, so diagonal distance = r * sqrt(2).
-    // In screen: r * sqrt(2) * viewport.scale. So: r = projected / (sqrt(2) * viewport.scale)
     const worldRadius = Math.max(0, Math.min(projected / (Math.SQRT2 * viewport.scale), maxRadius));
     const rounded = Math.round(worldRadius);
 
@@ -148,7 +115,21 @@ export class CornerRadiusHandler {
   onPointerUp(): void {
     this.state = null;
     this.isActive = false;
-    this.dirtyTracker.dirtySelection = true;
+    this.ctx.dirtyTracker.dirtySelection = true;
+  }
+
+  onHover(e: PointerEvent, canvasRect: DOMRect): void {
+    const screenX = e.clientX - canvasRect.left;
+    const screenY = e.clientY - canvasRect.top;
+    const hit = this.ctx.cornerRadiusRenderer.hitTest(screenX, screenY);
+
+    if (hit) {
+      this.ctx.cursorManager.setTemporary('default');
+      this.cursorSet = true;
+    } else if (this.cursorSet) {
+      this.ctx.cursorManager.resetTemporary();
+      this.cursorSet = false;
+    }
   }
 
   destroy(): void {

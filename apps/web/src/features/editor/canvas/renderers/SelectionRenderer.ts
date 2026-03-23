@@ -3,6 +3,7 @@ import { useSelectionStore } from '@/store/selection';
 import { useSceneStore } from '@/store/scene';
 import { useViewportStore } from '@/store/viewport';
 import { getWorldTransform } from '@/utils/worldTransform';
+import { useThemeColor } from '@/hooks/useThemeColor';
 import { computeCombinedBounds, type HandlePosition } from '@/utils/transformMath';
 import { SELECTION_HANDLE_SIZE, SELECTION_ROTATE_ZONE, SELECTION_STROKE_COLOR } from '@/constants/canvas';
 import { SizeLabelRenderer } from './SizeLabelRenderer';
@@ -52,17 +53,37 @@ export class SelectionRenderer {
     this.handles = [];
     this.corners = [];
 
-    const selectedIds = useSelectionStore.getState().selectedIds;
-    if (selectedIds.size === 0) return;
-
+    const { selectedIds, dropTargetFrameId } = useSelectionStore.getState();
     const nodes = useSceneStore.getState().nodes;
     const viewport = useViewportStore.getState();
 
+    if (dropTargetFrameId) {
+      this.drawDropTarget(dropTargetFrameId, nodes, viewport);
+    }
+
     if (selectedIds.size === 1) {
       this.drawSingleSelection(selectedIds, nodes, viewport);
-    } else {
+    } else if (selectedIds.size > 1) {
       this.drawMultiSelection(selectedIds, nodes, viewport);
     }
+  }
+
+  private drawDropTarget(
+    frameId: string,
+    nodes: ReturnType<typeof useSceneStore.getState>['nodes'],
+    viewport: ReturnType<typeof useViewportStore.getState>,
+  ): void {
+    const node = nodes.get(frameId);
+    if (!node) return;
+
+    const world = getWorldTransform(nodes, frameId);
+    const sx = world.x * viewport.scale + viewport.x;
+    const sy = world.y * viewport.scale + viewport.y;
+    const sw = node.width * viewport.scale;
+    const sh = node.height * viewport.scale;
+
+    this.boundaryGraphics.rect(sx, sy, sw, sh);
+    this.boundaryGraphics.stroke({ color: useThemeColor.getCssVar('--primary'), width: 2 });
   }
 
   private drawSingleSelection(

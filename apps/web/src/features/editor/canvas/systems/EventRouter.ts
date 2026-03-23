@@ -1,35 +1,34 @@
 import type { NavigationHandler } from '../handlers/NavigationHandler';
 import type { InteractionHandler } from '../handlers/InteractionHandler';
 import type { CreationHandler } from '../handlers/CreationHandler';
-import type { TransformHandler } from '../handlers/TransformHandler';
-import type { CornerRadiusHandler } from '../handlers/CornerRadiusHandler';
 import type { DirtyTracker } from './DirtyTracker';
+
+type DownHandler = 'navigation' | 'creation' | 'interaction' | null;
 
 export class EventRouter {
   canvas: HTMLCanvasElement;
   navigationHandler: NavigationHandler;
   interactionHandler: InteractionHandler;
   creationHandler: CreationHandler;
-  transformHandler: TransformHandler;
-  cornerRadiusHandler: CornerRadiusHandler;
   dirtyTracker: DirtyTracker;
   canvasRect: DOMRect;
+  // Tracks which handler received pointerdown so that pointerup always goes
+  // to the same handler — even if the active tool changes mid-drag.
+  // Without this, switching tools while holding the mouse leaves moveState
+  // or isCreating non-null, causing ghost drags on the next pointer move.
+  private downHandler: DownHandler = null;
 
   constructor(
     canvas: HTMLCanvasElement,
     navigationHandler: NavigationHandler,
     interactionHandler: InteractionHandler,
     creationHandler: CreationHandler,
-    transformHandler: TransformHandler,
-    cornerRadiusHandler: CornerRadiusHandler,
     dirtyTracker: DirtyTracker,
   ) {
     this.canvas = canvas;
     this.navigationHandler = navigationHandler;
     this.interactionHandler = interactionHandler;
     this.creationHandler = creationHandler;
-    this.transformHandler = transformHandler;
-    this.cornerRadiusHandler = cornerRadiusHandler;
     this.dirtyTracker = dirtyTracker;
     this.canvasRect = canvas.getBoundingClientRect();
 
@@ -42,6 +41,7 @@ export class EventRouter {
     this.canvasRect = this.canvas.getBoundingClientRect();
 
     if (this.navigationHandler.shouldHandlePointerDown(e)) {
+      this.downHandler = 'navigation';
       this.navigationHandler.onPointerDown(e);
       return;
     }
@@ -49,15 +49,11 @@ export class EventRouter {
     if (e.button !== 0) return;
 
     if (this.creationHandler.shouldHandle()) {
+      this.downHandler = 'creation';
       this.creationHandler.onPointerDown(e, this.canvasRect);
       this.dirtyTracker.dirtySelection = true;
-    } else if (this.cornerRadiusHandler.shouldHandle(e.clientX, e.clientY, this.canvasRect)) {
-      this.cornerRadiusHandler.onPointerDown(e, this.canvasRect);
-      this.dirtyTracker.dirtySelection = true;
-    } else if (this.transformHandler.shouldHandle(e.clientX, e.clientY, this.canvasRect)) {
-      this.transformHandler.onPointerDown(e, this.canvasRect);
-      this.dirtyTracker.dirtySelection = true;
     } else {
+      this.downHandler = 'interaction';
       this.interactionHandler.onPointerDown(e, this.canvasRect);
     }
   };
@@ -70,20 +66,6 @@ export class EventRouter {
       return;
     }
 
-    if (this.cornerRadiusHandler.isActive) {
-      this.cornerRadiusHandler.onPointerMove(e, this.canvasRect);
-      return;
-    }
-
-    if (this.transformHandler.isActive) {
-      this.transformHandler.onPointerMove(e, this.canvasRect);
-      return;
-    }
-
-    // Update cursor on hover over handles/rotate zones
-    this.cornerRadiusHandler.updateCursor(e.clientX, e.clientY, this.canvasRect);
-    this.transformHandler.updateCursor(e.clientX, e.clientY, this.canvasRect);
-
     if (this.creationHandler.shouldHandle()) {
       this.creationHandler.onPointerMove(e, this.canvasRect);
     } else {
@@ -92,28 +74,21 @@ export class EventRouter {
   };
 
   onPointerUp = (e: PointerEvent): void => {
-    if (this.navigationHandler.isActive) {
-      this.navigationHandler.onPointerUp();
-      return;
-    }
+    const handler = this.downHandler;
+    this.downHandler = null;
 
-    if (this.cornerRadiusHandler.isActive) {
-      this.cornerRadiusHandler.onPointerUp();
-      this.dirtyTracker.dirtySelection = true;
-      return;
-    }
-
-    if (this.transformHandler.isActive) {
-      this.transformHandler.onPointerUp();
-      this.dirtyTracker.dirtySelection = true;
-      return;
-    }
-
-    if (this.creationHandler.shouldHandle()) {
-      this.creationHandler.onPointerUp(e, this.canvasRect);
-      this.dirtyTracker.dirtySelection = true;
-    } else {
-      this.interactionHandler.onPointerUp();
+    switch (handler) {
+      case 'navigation':
+        this.navigationHandler.onPointerUp();
+        break;
+      case 'creation':
+        this.creationHandler.onPointerUp(e, this.canvasRect);
+        this.dirtyTracker.dirtySelection = true;
+        break;
+      case 'interaction':
+        this.interactionHandler.onPointerUp(e);
+        break;
+      // null: pointerdown was outside the canvas — nothing to clean up
     }
   };
 

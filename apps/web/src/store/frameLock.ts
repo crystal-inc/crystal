@@ -1,0 +1,56 @@
+import { create } from 'zustand';
+
+/**
+ * Frame Lock — generic store for node-frame locking.
+ *
+ * One lock per node at a time (most recent operation wins).
+ *
+ * kind='escape' — node was dragged OUT of a frame via the layers panel.
+ *   Canvas drag must not pull it back in until it moves far enough away.
+ *   Checked by findDropTargetFrame via isEscapeBlocked().
+ *
+ * kind='enter'  — node was dragged INTO a frame via the layers panel.
+ *   Canvas drag must not pull it back out until it moves far enough inside.
+ *   Checked by NodeDragInteraction via isEnterBlocked().
+ */
+
+export type LockKind = 'escape' | 'enter';
+
+interface FrameLockEntry {
+  frameId: string;
+  kind: LockKind;
+}
+
+interface FrameLockState {
+  locks: Map<string, FrameLockEntry>;
+  setLock: (nodeId: string, frameId: string, kind: LockKind) => void;
+  clearLock: (nodeId: string) => void;
+  /** Generic check — true when node has a lock of the given kind for frameId */
+  isLocked: (nodeId: string, frameId: string, kind: LockKind) => boolean;
+  /** Node has escaped frameId and is locked out of re-entering (used by findDropTargetFrame) */
+  isEscapeLocked: (nodeId: string, frameId: string) => boolean;
+  /** Node has entered frameId and is locked inside (used by NodeDragInteraction) */
+  isEnterLocked: (nodeId: string, frameId: string) => boolean;
+}
+
+export const useFrameLockStore = create<FrameLockState>((set, get) => ({
+  locks: new Map(),
+
+  setLock: (nodeId, frameId, kind) =>
+    set((s) => ({ locks: new Map(s.locks).set(nodeId, { frameId, kind }) })),
+
+  clearLock: (nodeId) =>
+    set((s) => {
+      const next = new Map(s.locks);
+      next.delete(nodeId);
+      return { locks: next };
+    }),
+
+  isLocked: (nodeId, frameId, kind) => {
+    const lock = get().locks.get(nodeId);
+    return lock?.kind === kind && lock.frameId === frameId;
+  },
+
+  isEscapeLocked: (nodeId, frameId) => get().isLocked(nodeId, frameId, 'escape'),
+  isEnterLocked:  (nodeId, frameId) => get().isLocked(nodeId, frameId, 'enter'),
+}));

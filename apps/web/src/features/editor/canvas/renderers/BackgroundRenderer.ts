@@ -1,4 +1,5 @@
 import { Graphics } from 'pixi.js';
+import { useThemeColor } from '@/hooks/useThemeColor';
 import { DOT_SPACING, DOT_RADIUS } from '@/constants/canvas';
 
 export class BackgroundRenderer {
@@ -10,7 +11,6 @@ export class BackgroundRenderer {
     scale: number,
     screenWidth: number,
     screenHeight: number,
-    dotColor: string,
   ): void {
     this.graphics.clear();
 
@@ -26,7 +26,7 @@ export class BackgroundRenderer {
       }
     }
 
-    this.graphics.fill({ color: dotColor, alpha: 1 });
+    this.graphics.fill({ color: useThemeColor.getCssVar('--canvas-dot'), alpha: 1 });
   }
 
   destroy(): void {

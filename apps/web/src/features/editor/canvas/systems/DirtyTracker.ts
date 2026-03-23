@@ -2,6 +2,7 @@ import { useSceneStore } from '@/store/scene';
 import { useViewportStore } from '@/store/viewport';
 import { useSelectionStore } from '@/store/selection';
 import { useToolStore } from '@/store/tools';
+import { useThemeStore } from '@/store/theme';
 
 export class DirtyTracker {
   dirtyNodes = new Set<string>();
@@ -48,6 +49,11 @@ export class DirtyTracker {
 
       useToolStore.subscribe(() => {
         this.dirtyCursor = true;
+      }),
+
+      useThemeStore.subscribe(() => {
+        this.dirtyBackground = true;
+        this.dirtySelection = true;
       }),
     );
 

@@ -1,6 +1,34 @@
 import { getWorldTransform } from './worldTransform';
+import { DROP_OVERLAP_THRESHOLD } from '@/constants/canvas';
 import type { Bounds } from '@/types/geometry';
 import type { SceneNode } from '@/types/nodes';
+
+/**
+ * Returns true if `item` overlaps `frame` enough to be considered "inside" it.
+ * Checks each axis independently: both item width and item height must overlap
+ * the frame by at least DROP_OVERLAP_THRESHOLD (55%).
+ *
+ * This is the single source of truth for frame containment detection —
+ * used both when deciding whether to reparent a node into a frame on canvas drag
+ * (InteractionHandler.findDropTargetFrame) and when deciding whether to release
+ * a frame lock (tryReleaseFrameLock in features/editor/locks).
+ * Keeping the same check in both places ensures consistent behaviour.
+ */
+export function overlapsFrame(item: Bounds, frame: Bounds): boolean {
+  const denomX = Math.min(item.width, frame.width);
+  const denomY = Math.min(item.height, frame.height);
+  if (denomX <= 0 || denomY <= 0) return false;
+
+  const overlapX = Math.min(item.x + item.width, frame.x + frame.width) - Math.max(item.x, frame.x);
+  const overlapY = Math.min(item.y + item.height, frame.y + frame.height) - Math.max(item.y, frame.y);
+  // We divide by the smaller of the two dimensions so that items larger than
+  // the frame can still be dropped into it. If we divided by item.width alone,
+  // overlapX could never reach 55% of a very wide item (since overlapX is
+  // capped by frame.width). Using min() means: when item < frame we check that
+  // ≥55% of the item is covered (original behaviour); when item > frame we
+  // check that ≥55% of the frame is covered by the item instead.
+  return overlapX / denomX >= DROP_OVERLAP_THRESHOLD && overlapY / denomY >= DROP_OVERLAP_THRESHOLD;
+}
 
 export function getIntersectionArea(a: Bounds, b: Bounds): number {
   const x = Math.max(a.x, b.x);

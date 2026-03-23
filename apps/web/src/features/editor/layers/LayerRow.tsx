@@ -16,9 +16,10 @@ interface LayerRowProps {
   depth: number;
   isCollapsed: boolean;
   onToggleCollapse: (id: string) => void;
+  isDropTarget?: boolean;
 }
 
-export default function LayerRow({ node, depth, isCollapsed, onToggleCollapse }: LayerRowProps) {
+export default function LayerRow({ node, depth, isCollapsed, onToggleCollapse, isDropTarget }: LayerRowProps) {
   const selectedIds = useSelectionStore((s) => s.selectedIds);
   const select = useSelectionStore((s) => s.select);
   const toggleSelect = useSelectionStore((s) => s.toggleSelect);
@@ -42,15 +43,18 @@ export default function LayerRow({ node, depth, isCollapsed, onToggleCollapse }:
       onMouseEnter={() => setHovered(node.id)}
       onMouseLeave={() => setHovered(null)}
       className={`flex items-center gap-1.5 w-full text-left py-1 px-2 rounded-md cursor-pointer transition-colors text-[11px] ${
-        isSelected
-          ? 'bg-primary/8 text-primary'
-          : 'text-foreground-secondary hover:bg-surface-hover'
+        isDropTarget
+          ? 'ring-1 ring-inset ring-primary bg-primary/10 text-primary'
+          : isSelected
+            ? 'bg-primary/8 text-primary'
+            : 'text-foreground-secondary hover:bg-surface-hover'
       } ${!node.visible ? 'opacity-50' : ''}`}
       style={{ paddingLeft: `${depth * 16 + 8}px` }}
     >
       {hasChildren ? (
         <span
           className="flex items-center justify-center w-3.5 h-3.5 shrink-0"
+          onPointerDown={(e) => e.stopPropagation()}
           onClick={(e) => { e.stopPropagation(); onToggleCollapse(node.id); }}
         >
           <ChevronDown
