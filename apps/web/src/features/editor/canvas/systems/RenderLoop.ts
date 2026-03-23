@@ -1,64 +1,62 @@
+import type { Renderer, Container } from 'pixi.js';
 import type { DirtyTracker } from './DirtyTracker';
 import type { ViewportManager } from './ViewportManager';
 import type { CursorManager } from './CursorManager';
 import type { NodeSync } from '../renderers/NodeSync';
 import type { BackgroundRenderer } from '../renderers/BackgroundRenderer';
 import type { SelectionRenderer } from '../renderers/SelectionRenderer';
+import type { MarqueeRenderer } from '../renderers/MarqueeRenderer';
 import type { CreationPreviewRenderer } from '../renderers/CreationPreview';
 import type { CreationHandler } from '../handlers/CreationHandler';
 import type { InteractionHandler } from '../handlers/InteractionHandler';
 import { useViewportStore } from '@/store/viewport';
-import { Graphics, type Renderer, type Container } from 'pixi.js';
 
-export class RenderLoop {
+export interface RenderLoopDeps {
   dirtyTracker: DirtyTracker;
   viewportManager: ViewportManager;
   cursorManager: CursorManager;
   nodeSync: NodeSync;
   backgroundRenderer: BackgroundRenderer;
   selectionRenderer: SelectionRenderer;
+  marqueeRenderer: MarqueeRenderer;
   creationPreview: CreationPreviewRenderer;
   creationHandler: CreationHandler;
   interactionHandler: InteractionHandler;
   getScreenSize: () => { width: number; height: number };
-  getDotColor: () => string;
   renderer: Renderer;
   stage: Container;
-  animationFrameId: number | null = null;
-  marqueeGraphics = new Graphics();
+}
 
-  constructor(
-    dirtyTracker: DirtyTracker,
-    viewportManager: ViewportManager,
-    cursorManager: CursorManager,
-    nodeSync: NodeSync,
-    backgroundRenderer: BackgroundRenderer,
-    selectionRenderer: SelectionRenderer,
-    creationPreview: CreationPreviewRenderer,
-    creationHandler: CreationHandler,
-    interactionHandler: InteractionHandler,
-    getScreenSize: () => { width: number; height: number },
-    getDotColor: () => string,
-    renderer: Renderer,
-    stage: Container,
-  ) {
-    this.dirtyTracker = dirtyTracker;
-    this.viewportManager = viewportManager;
-    this.cursorManager = cursorManager;
-    this.nodeSync = nodeSync;
-    this.backgroundRenderer = backgroundRenderer;
-    this.selectionRenderer = selectionRenderer;
-    this.creationPreview = creationPreview;
-    this.creationHandler = creationHandler;
-    this.interactionHandler = interactionHandler;
-    this.getScreenSize = getScreenSize;
-    this.getDotColor = getDotColor;
-    this.renderer = renderer;
-    this.stage = stage;
-  }
+export class RenderLoop {
+  private readonly dirtyTracker: DirtyTracker;
+  private readonly viewportManager: ViewportManager;
+  private readonly cursorManager: CursorManager;
+  private readonly nodeSync: NodeSync;
+  private readonly backgroundRenderer: BackgroundRenderer;
+  private readonly selectionRenderer: SelectionRenderer;
+  private readonly marqueeRenderer: MarqueeRenderer;
+  private readonly creationPreview: CreationPreviewRenderer;
+  private readonly creationHandler: CreationHandler;
+  private readonly interactionHandler: InteractionHandler;
+  private readonly getScreenSize: () => { width: number; height: number };
+  private readonly renderer: Renderer;
+  private readonly stage: Container;
+  private animationFrameId: number | null = null;
 
-  getMarqueeGraphics(): Graphics {
-    return this.marqueeGraphics;
+  constructor(deps: RenderLoopDeps) {
+    this.dirtyTracker = deps.dirtyTracker;
+    this.viewportManager = deps.viewportManager;
+    this.cursorManager = deps.cursorManager;
+    this.nodeSync = deps.nodeSync;
+    this.backgroundRenderer = deps.backgroundRenderer;
+    this.selectionRenderer = deps.selectionRenderer;
+    this.marqueeRenderer = deps.marqueeRenderer;
+    this.creationPreview = deps.creationPreview;
+    this.creationHandler = deps.creationHandler;
+    this.interactionHandler = deps.interactionHandler;
+    this.getScreenSize = deps.getScreenSize;
+    this.renderer = deps.renderer;
+    this.stage = deps.stage;
   }
 
   start(): void {
@@ -70,34 +68,24 @@ export class RenderLoop {
     this.animationFrameId = requestAnimationFrame(this.tick);
 
     const viewport = useViewportStore.getState();
-    this.creationPreview.update(
-      this.creationHandler.preview,
-      viewport.x,
-      viewport.y,
-      viewport.scale,
-    );
-    this.updateMarqueeGraphics(viewport);
+    this.creationPreview.update(this.creationHandler.preview, viewport.x, viewport.y, viewport.scale);
+    this.marqueeRenderer.update(this.interactionHandler.marquee);
 
-    if (!this.dirtyTracker.isDirty()) {
-      // Still need to render for preview/marquee updates
-      this.renderer.render(this.stage);
-      return;
+    if (this.dirtyTracker.isDirty()) {
+      this.processDirtyFrame(viewport);
     }
 
+    this.renderer.render(this.stage);
+  };
+
+  private processDirtyFrame(viewport: ReturnType<typeof useViewportStore.getState>): void {
     if (this.dirtyTracker.dirtyViewport) {
       this.viewportManager.update();
     }
 
     if (this.dirtyTracker.dirtyBackground) {
       const { width, height } = this.getScreenSize();
-      this.backgroundRenderer.draw(
-        viewport.x,
-        viewport.y,
-        viewport.scale,
-        width,
-        height,
-        this.getDotColor(),
-      );
+      this.backgroundRenderer.draw(viewport.x, viewport.y, viewport.scale, width, height);
     }
 
     if (this.dirtyTracker.dirtyNodes.size > 0) {
@@ -115,26 +103,6 @@ export class RenderLoop {
     }
 
     this.dirtyTracker.clear();
-    this.renderer.render(this.stage);
-  };
-
-  updateMarqueeGraphics(viewport: {
-    x: number;
-    y: number;
-    scale: number;
-  }): void {
-    this.marqueeGraphics.clear();
-    const marquee = this.interactionHandler.marquee;
-    if (!marquee) return;
-
-    const sx = marquee.startX * viewport.scale + viewport.x;
-    const sy = marquee.startY * viewport.scale + viewport.y;
-    const sw = (marquee.currentX - marquee.startX) * viewport.scale;
-    const sh = (marquee.currentY - marquee.startY) * viewport.scale;
-
-    this.marqueeGraphics.rect(sx, sy, sw, sh);
-    this.marqueeGraphics.fill({ color: '#2196F3', alpha: 0.1 });
-    this.marqueeGraphics.stroke({ color: '#2196F3', width: 1 });
   }
 
   stop(): void {
@@ -146,6 +114,5 @@ export class RenderLoop {
 
   destroy(): void {
     this.stop();
-    this.marqueeGraphics.destroy();
   }
 }
