@@ -9,6 +9,7 @@ import { NavigationHandler } from './handlers/NavigationHandler';
 import { InteractionHandler } from './handlers/InteractionHandler';
 import { CreationHandler } from './handlers/CreationHandler';
 import { CornerRadiusRenderer } from './renderers/CornerRadiusRenderer';
+import { ClipboardHandler } from './handlers/ClipboardHandler';
 import { NodeRegistry } from './renderers/NodeRegistry';
 import { NodeSync } from './renderers/NodeSync';
 import { BackgroundRenderer } from './renderers/BackgroundRenderer';
@@ -26,6 +27,7 @@ export class CanvasEngine {
   navigationHandler: NavigationHandler | null = null;
   interactionHandler: InteractionHandler | null = null;
   creationHandler: CreationHandler | null = null;
+  clipboardHandler: ClipboardHandler | null = null;
   nodeRegistry: NodeRegistry;
   nodeSync: NodeSync | null = null;
   backgroundRenderer: BackgroundRenderer | null = null;
@@ -112,6 +114,7 @@ export class CanvasEngine {
       this.cursorManager,
     );
     this.creationHandler = new CreationHandler();
+    this.clipboardHandler = new ClipboardHandler(this.app!.canvas as HTMLCanvasElement);
 
     this.eventRouter = new EventRouter(
       canvas,
@@ -145,6 +148,7 @@ export class CanvasEngine {
     this.navigationHandler?.destroy();
     this.interactionHandler?.destroy();
     this.creationHandler?.destroy();
+    this.clipboardHandler?.destroy();
     this.cornerRadiusRenderer?.destroy();
     this.nodeSync?.destroy();
     this.backgroundRenderer?.destroy();

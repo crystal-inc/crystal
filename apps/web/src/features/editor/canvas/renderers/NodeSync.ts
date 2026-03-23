@@ -8,6 +8,7 @@ import { createText, updateText } from './shapes/TextShape';
 import { createLine, updateLine } from './shapes/LineShape';
 import { createArrow, updateArrow } from './shapes/ArrowShape';
 import { createFrame, updateFrame } from './shapes/FrameShape';
+import { createImage, updateImage, destroyImage } from './shapes/ImageShape';
 
 export class NodeSync {
   private readonly registry: NodeRegistry;
@@ -84,6 +85,9 @@ export class NodeSync {
       case 'frame':
         entry = createFrame(node);
         break;
+      case 'image':
+        entry = createImage(node);
+        break;
       default:
         return;
     }
@@ -123,10 +127,14 @@ export class NodeSync {
       case 'frame':
         updateFrame(entry, node);
         break;
+      case 'image':
+        updateImage(entry, node);
+        break;
     }
   }
 
   private removeNode(id: string, entry: DisplayObjectEntry): void {
+    if (entry.type === 'image') destroyImage(entry);
     entry.displayObject.destroy({ children: true });
     this.registry.delete(id);
   }

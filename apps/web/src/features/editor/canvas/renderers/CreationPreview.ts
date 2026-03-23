@@ -4,7 +4,7 @@ import { useThemeColor } from '@/hooks/useThemeColor';
 const PREVIEW_OPACITY = 0.5;
 
 export interface PreviewState {
-  type: 'rect' | 'ellipse' | 'frame' | 'line' | 'arrow' | 'text';
+  type: 'rect' | 'ellipse' | 'frame' | 'line' | 'arrow' | 'text' | 'image';
   x: number;
   y: number;
   width: number;
@@ -55,6 +55,10 @@ export class CreationPreviewRenderer {
       case 'text':
         this.graphics.rect(sx, sy, Math.max(sw, 100 * scale), Math.max(sh, 20 * scale));
         this.graphics.stroke({ color: useThemeColor.getCssVar('--selection'), width: 1 });
+        break;
+      case 'image':
+        this.graphics.rect(sx, sy, sw, sh);
+        this.graphics.stroke({ color: '#2196F3', width: 1 });
         break;
     }
   }
