@@ -3,17 +3,18 @@ import { useSelectionStore } from '@/store/selection';
 import { useSceneStore } from '@/store/scene';
 import { useViewportStore } from '@/store/viewport';
 import { getWorldTransform } from '@/utils/worldTransform';
-import { getCssVar } from '@/utils/theme';
 
 const HANDLE_SIZE = 8;
 const STROKE_COLOR = '#2196F3';
 
 export class SelectionRenderer {
   readonly container = new Container();
-  boundaryGraphics: Graphics;
-  handleGraphics: Graphics;
+  private readonly boundaryGraphics: Graphics;
+  private readonly handleGraphics: Graphics;
+  private readonly getColor: (varName: string) => string;
 
-  constructor() {
+  constructor(getColor: (varName: string) => string) {
+    this.getColor = getColor;
     this.boundaryGraphics = new Graphics();
     this.handleGraphics = new Graphics();
     this.container.addChild(this.boundaryGraphics);
@@ -38,7 +39,7 @@ export class SelectionRenderer {
         const screenW = node.width * viewport.scale;
         const screenH = node.height * viewport.scale;
         this.boundaryGraphics.rect(screenX, screenY, screenW, screenH);
-        this.boundaryGraphics.stroke({ color: getCssVar('--primary'), width: 2 });
+        this.boundaryGraphics.stroke({ color: this.getColor('--primary'), width: 2 });
       }
     }
 

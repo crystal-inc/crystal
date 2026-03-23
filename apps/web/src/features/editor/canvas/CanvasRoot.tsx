@@ -18,6 +18,7 @@ export function CanvasRoot() {
 
     engine.init(
       container,
+      getColor,
       () => getColor('--canvas-dot'),
       () => getColor('--canvas-bg'),
     ).then(() => {
