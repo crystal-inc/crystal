@@ -102,9 +102,6 @@ importers:
 
   apps/web:
     dependencies:
-      '@repo/drag':
-        specifier: workspace:*
-        version: link:../../packages/drag
       '@repo/ui-kit':
         specifier: workspace:*
         version: link:../../packages/ui-kit
@@ -187,31 +184,6 @@ importers:
       vite:
         specifier: ^8.0.0
         version: 8.0.0(@types/node@24.12.0)(esbuild@0.27.4)(jiti@2.6.1)
-
-  packages/drag:
-    dependencies:
-      react:
-        specifier: ^19.2.0
-        version: 19.2.4
-    devDependencies:
-      '@repo/eslint-config':
-        specifier: workspace:*
-        version: link:../eslint-config
-      '@repo/typescript-config':
-        specifier: workspace:*
-        version: link:../typescript-config
-      '@types/node':
-        specifier: ^22.15.3
-        version: 22.19.15
-      '@types/react':
-        specifier: 19.2.2
-        version: 19.2.2
-      eslint:
-        specifier: ^9.39.1
-        version: 9.39.4(jiti@2.6.1)
-      typescript:
-        specifier: 5.9.2
-        version: 5.9.2
 
   packages/eslint-config:
     devDependencies:

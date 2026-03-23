@@ -1,4 +1,4 @@
-import { useDraggable } from '@repo/drag';
+import { useDraggable } from '@repo/ui-kit/list/drag';
 import LayerRow from './LayerRow';
 import type { SceneNode } from '@/types/nodes';
 
