@@ -1,244 +1,92 @@
 import { Container } from 'pixi.js';
-import { useSceneStore } from '@/store/scene';
-import { useSelectionStore } from '@/store/selection';
-import { useToolStore } from '@/store/tools';
-import { useViewportStore } from '@/store/viewport';
-import { getWorldTransform } from '@/utils/worldTransform';
-import { getIntersectionArea, getNodeWorldBounds, getParentWorldOffset } from '@/utils/bounds';
-import { hitTestTree } from '@/utils/hitTest';
-import { MIN_DRAG_THRESHOLD, DROP_OVERLAP_THRESHOLD } from '@/constants/canvas';
+import { getWorldPoint } from '@/utils/coordinateTransform';
 import type { DirtyTracker } from '../systems/DirtyTracker';
+import type { CursorManager } from '../systems/CursorManager';
 import type { NodeRegistry } from '../renderers/NodeRegistry';
-import type { Bounds } from '@/types/geometry';
-
-// --- Types ---
-
-interface MoveState {
-  nodeId: string;
-  /** World-space cursor position at drag start */
-  cursorStartWorldX: number;
-  cursorStartWorldY: number;
-  /** World-space node position at drag start — remains stable across reparents */
-  nodeStartWorldX: number;
-  nodeStartWorldY: number;
-  /** Cached at drag start — descendants can't become parents of themselves */
-  excludeIds: Set<string>;
-}
-
-interface MarqueeState {
-  startX: number;
-  startY: number;
-  currentX: number;
-  currentY: number;
-}
-
-// --- Handler ---
+import type { SelectionRenderer } from '../renderers/SelectionRenderer';
+import type { CornerRadiusRenderer } from '../renderers/CornerRadiusRenderer';
+import type { CanvasInteraction, HandlerContext } from './interactions/CanvasInteraction';
+import { CornerRadiusInteraction } from './interactions/CornerRadiusInteraction';
+import { TransformInteraction } from './interactions/TransformInteraction';
+import { NodeDragInteraction } from './interactions/NodeDragInteraction';
+import { MarqueeInteraction } from './interactions/MarqueeInteraction';
+import type { MarqueeState } from './interactions/MarqueeInteraction';
+import { KeyboardInteraction } from './interactions/KeyboardInteraction';
 
 export class InteractionHandler {
-  contentLayer: Container;
-  registry: NodeRegistry;
-  dirtyTracker: DirtyTracker;
-  moveState: MoveState | null = null;
-  marquee: MarqueeState | null = null;
-  handleKeyDown: (e: KeyboardEvent) => void;
+  private readonly interactions: CanvasInteraction[];
+  private readonly keyboard: KeyboardInteraction;
+  private readonly marqueeInteraction: MarqueeInteraction;
+  private readonly transformInteraction: TransformInteraction;
+  private active: CanvasInteraction | null = null;
 
-  constructor(contentLayer: Container, registry: NodeRegistry, dirtyTracker: DirtyTracker) {
-    this.contentLayer = contentLayer;
-    this.registry = registry;
-    this.dirtyTracker = dirtyTracker;
-
-    this.handleKeyDown = (e: KeyboardEvent) => {
-      const tag = (e.target as HTMLElement)?.tagName;
-      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
-
-      if (e.key === 'Delete' || e.key === 'Backspace') {
-        const selectedIds = useSelectionStore.getState().selectedIds;
-        if (selectedIds.size > 0) {
-          for (const id of selectedIds) {
-            useSceneStore.getState().removeNode(id);
-          }
-          useSelectionStore.getState().clearSelection();
-        }
-      }
+  constructor(
+    contentLayer: Container,
+    registry: NodeRegistry,
+    dirtyTracker: DirtyTracker,
+    selectionRenderer: SelectionRenderer,
+    cornerRadiusRenderer: CornerRadiusRenderer,
+    cursorManager: CursorManager,
+  ) {
+    const ctx: HandlerContext = {
+      dirtyTracker,
+      registry,
+      contentLayer,
+      selectionRenderer,
+      cornerRadiusRenderer,
+      cursorManager,
     };
-
-    window.addEventListener('keydown', this.handleKeyDown);
+    this.marqueeInteraction = new MarqueeInteraction(ctx);
+    this.transformInteraction = new TransformInteraction(ctx);
+    // Order matters: CornerRadius → Transform → NodeDrag → Marquee (fallback).
+    this.interactions = [
+      new CornerRadiusInteraction(ctx),
+      this.transformInteraction,
+      new NodeDragInteraction(ctx),
+      this.marqueeInteraction,
+    ];
+    this.keyboard = new KeyboardInteraction();
   }
 
-  // --- Coordinate helpers ---
-
-  getWorldPoint(clientX: number, clientY: number, canvasRect: DOMRect): { x: number; y: number } {
-    const viewport = useViewportStore.getState();
-    return {
-      x: (clientX - canvasRect.left - viewport.x) / viewport.scale,
-      y: (clientY - canvasRect.top - viewport.y) / viewport.scale,
-    };
+  get marquee(): MarqueeState | null {
+    return this.marqueeInteraction.getState();
   }
 
-  // --- Hit testing ---
-
-  findNodeAtPoint(clientX: number, clientY: number, canvasRect: DOMRect): string | null {
-    const { x, y } = this.getWorldPoint(clientX, clientY, canvasRect);
-    const { nodes, rootIds } = useSceneStore.getState();
-
-    for (const rootId of [...rootIds].reverse()) {
-      const hit = hitTestTree(rootId, x, y, nodes);
-      if (hit) return hit;
-    }
-    return null;
+  /** True when a transform (resize/scale/rotate) interaction is active. */
+  get isTransforming(): boolean {
+    return this.transformInteraction.isActive;
   }
-
-  // --- Drop target resolution ---
-
-  /**
-   * Returns the deepest frame that overlaps the dragged bounds by >= DROP_OVERLAP_THRESHOLD.
-   * Only frames are valid drop targets — regular shapes never become parents.
-   */
-  findDropTargetFrame(draggedBounds: Bounds, excludeIds: Set<string>): string | null {
-    const { nodes, rootIds } = useSceneStore.getState();
-    const draggedArea = draggedBounds.width * draggedBounds.height;
-    if (draggedArea <= 0) return null;
-
-    const search = (id: string, parentWorldX: number, parentWorldY: number): string | null => {
-      const node = nodes.get(id);
-      if (!node || !node.visible || excludeIds.has(id)) return null;
-
-      const nodeWorldX = parentWorldX + node.x;
-      const nodeWorldY = parentWorldY + node.y;
-
-      for (const childId of [...node.childrenIds].reverse()) {
-        const result = search(childId, nodeWorldX, nodeWorldY);
-        if (result) return result;
-      }
-
-      if (node.type !== 'frame') return null;
-
-      const overlapX =
-        Math.min(draggedBounds.x + draggedBounds.width, nodeWorldX + node.width) -
-        Math.max(draggedBounds.x, nodeWorldX);
-      const overlapY =
-        Math.min(draggedBounds.y + draggedBounds.height, nodeWorldY + node.height) -
-        Math.max(draggedBounds.y, nodeWorldY);
-
-      const meetsX = overlapX / draggedBounds.width >= DROP_OVERLAP_THRESHOLD;
-      const meetsY = overlapY / draggedBounds.height >= DROP_OVERLAP_THRESHOLD;
-
-      return meetsX && meetsY ? id : null;
-    };
-
-    for (const rootId of [...rootIds].reverse()) {
-      const result = search(rootId, 0, 0);
-      if (result) return result;
-    }
-    return null;
-  }
-
-  // --- Pointer events ---
 
   onPointerDown(e: PointerEvent, canvasRect: DOMRect): void {
-    const tool = useToolStore.getState().activeTool;
-    if (tool !== 'move') return;
-
-    const worldPoint = this.getWorldPoint(e.clientX, e.clientY, canvasRect);
-    const nodeId = this.findNodeAtPoint(e.clientX, e.clientY, canvasRect);
-
-    if (nodeId) {
-      if (e.shiftKey) {
-        useSelectionStore.getState().toggleSelect(nodeId);
-      } else if (!useSelectionStore.getState().selectedIds.has(nodeId)) {
-        useSelectionStore.getState().select(nodeId);
+    const worldPoint = getWorldPoint(e.clientX, e.clientY, canvasRect);
+    for (const interaction of this.interactions) {
+      if (interaction.onPointerDown(e, worldPoint, canvasRect)) {
+        this.active = interaction;
+        return;
       }
-
-      const store = useSceneStore.getState();
-      const node = store.nodes.get(nodeId);
-      if (node) {
-        const worldPos = getWorldTransform(store.nodes, nodeId);
-        const excludeIds = new Set([nodeId, ...store.getDescendants(nodeId).map((d) => d.id)]);
-        this.moveState = {
-          nodeId,
-          cursorStartWorldX: worldPoint.x,
-          cursorStartWorldY: worldPoint.y,
-          nodeStartWorldX: worldPos.x,
-          nodeStartWorldY: worldPos.y,
-          excludeIds,
-        };
-      }
-    } else {
-      if (!e.shiftKey) {
-        useSelectionStore.getState().clearSelection();
-      }
-      this.marquee = {
-        startX: worldPoint.x,
-        startY: worldPoint.y,
-        currentX: worldPoint.x,
-        currentY: worldPoint.y,
-      };
     }
   }
 
   onPointerMove(e: PointerEvent, canvasRect: DOMRect): void {
-    const worldPoint = this.getWorldPoint(e.clientX, e.clientY, canvasRect);
-
-    if (this.moveState) {
-      const { nodeId, cursorStartWorldX, cursorStartWorldY, nodeStartWorldX, nodeStartWorldY, excludeIds } =
-        this.moveState;
-
-      const targetWorldX = nodeStartWorldX + (worldPoint.x - cursorStartWorldX);
-      const targetWorldY = nodeStartWorldY + (worldPoint.y - cursorStartWorldY);
-
-      const store = useSceneStore.getState();
-      const node = store.nodes.get(nodeId)!;
-
-      const draggedBounds: Bounds = { x: targetWorldX, y: targetWorldY, width: node.width, height: node.height };
-      const targetParentId = this.findDropTargetFrame(draggedBounds, excludeIds);
-      const parentOffset = getParentWorldOffset(store.nodes, targetParentId);
-
-      store.updateNode(nodeId, { x: targetWorldX - parentOffset.x, y: targetWorldY - parentOffset.y });
-      if (targetParentId !== node.parentId) store.moveNode(nodeId, targetParentId);
+    if (this.active) {
+      const worldPoint = getWorldPoint(e.clientX, e.clientY, canvasRect);
+      this.active.onPointerMove(e, worldPoint, canvasRect);
+      return;
     }
-
-    if (this.marquee) {
-      this.marquee.currentX = worldPoint.x;
-      this.marquee.currentY = worldPoint.y;
-      this.updateMarqueeSelection();
-      this.dirtyTracker.dirtySelection = true;
+    // No active interaction — update hover cursors
+    for (const interaction of this.interactions) {
+      interaction.onHover?.(e, canvasRect);
     }
   }
 
-  onPointerUp(): void {
-    this.moveState = null;
-    this.marquee = null;
-    this.dirtyTracker.dirtySelection = true;
+  onPointerUp(e: PointerEvent): void {
+    this.active?.onPointerUp(e);
+    this.active = null;
   }
-
-  // --- Marquee selection ---
-
-  updateMarqueeSelection(): void {
-    if (!this.marquee) return;
-
-    const mx = Math.min(this.marquee.startX, this.marquee.currentX);
-    const my = Math.min(this.marquee.startY, this.marquee.currentY);
-    const mw = Math.abs(this.marquee.currentX - this.marquee.startX);
-    const mh = Math.abs(this.marquee.currentY - this.marquee.startY);
-
-    if (mw < MIN_DRAG_THRESHOLD && mh < MIN_DRAG_THRESHOLD) return;
-
-    const { nodes } = useSceneStore.getState();
-    const marqueeBounds: Bounds = { x: mx, y: my, width: mw, height: mh };
-    const intersecting: string[] = [];
-
-    for (const [id] of nodes) {
-      if (getIntersectionArea(getNodeWorldBounds(nodes, id), marqueeBounds) > 0) {
-        intersecting.push(id);
-      }
-    }
-
-    useSelectionStore.getState().selectMultiple(intersecting);
-  }
-
-  // --- Lifecycle ---
 
   destroy(): void {
-    window.removeEventListener('keydown', this.handleKeyDown);
+    this.interactions.forEach((i) => i.destroy());
+    this.keyboard.destroy();
+    this.active = null;
   }
 }

@@ -1,9 +1,5 @@
-import type { SelectionRenderer } from '../renderers/SelectionRenderer';
-import type { DirtyTracker } from '../systems/DirtyTracker';
-import type { CursorManager } from '../systems/CursorManager';
 import { useSceneStore } from '@/store/scene';
 import { useSelectionStore } from '@/store/selection';
-import { useViewportStore } from '@/store/viewport';
 import { getWorldTransform } from '@/utils/worldTransform';
 import { getParentWorldOffset } from '@/utils/bounds';
 import {
@@ -16,6 +12,7 @@ import {
   type TransformSnapshot,
 } from '@/utils/transformMath';
 import type { Point } from '@/types/geometry';
+import type { CanvasInteraction, HandlerContext } from './CanvasInteraction';
 
 type TransformMode = 'resize' | 'scale' | 'rotate';
 
@@ -41,67 +38,29 @@ const HANDLE_CURSORS: Record<HandlePosition, string> = {
   w: 'ew-resize',
 };
 
-export class TransformHandler {
-  private selectionRenderer: SelectionRenderer;
-  private dirtyTracker: DirtyTracker;
-  private cursorManager: CursorManager;
+export class TransformInteraction implements CanvasInteraction {
   private state: TransformState | null = null;
   private cursorSet = false;
-
+  private lastWorldPoint: Point = { x: 0, y: 0 };
   isActive = false;
 
-  constructor(selectionRenderer: SelectionRenderer, dirtyTracker: DirtyTracker, cursorManager: CursorManager) {
-    this.selectionRenderer = selectionRenderer;
-    this.dirtyTracker = dirtyTracker;
-    this.cursorManager = cursorManager;
-  }
+  private readonly onKeyChange = (e: KeyboardEvent) => {
+    if (e.key !== 'Shift' && e.key !== 'Alt') return;
+    this.applyTransform(e);
+  };
 
-  shouldHandle(clientX: number, clientY: number, canvasRect: DOMRect): boolean {
+  private readonly ctx: HandlerContext;
+  constructor(ctx: HandlerContext) { this.ctx = ctx; }
+
+  onPointerDown(e: PointerEvent, worldPoint: Point, canvasRect: DOMRect): boolean {
     const selectedIds = useSelectionStore.getState().selectedIds;
     if (selectedIds.size === 0) return false;
 
-    const screenX = clientX - canvasRect.left;
-    const screenY = clientY - canvasRect.top;
-    return this.selectionRenderer.hitTestHandles(screenX, screenY) !== null;
-  }
-
-  /** Update cursor based on what's under the pointer. Called from EventRouter on hover. */
-  updateCursor(clientX: number, clientY: number, canvasRect: DOMRect): void {
-    const selectedIds = useSelectionStore.getState().selectedIds;
-    if (selectedIds.size === 0) {
-      if (this.cursorSet) { this.cursorManager.resetTemporary(); this.cursorSet = false; }
-      return;
-    }
-
-    const screenX = clientX - canvasRect.left;
-    const screenY = clientY - canvasRect.top;
-    const hit = this.selectionRenderer.hitTestHandles(screenX, screenY);
-
-    if (hit?.type === 'handle') {
-      this.cursorManager.setTemporary(HANDLE_CURSORS[hit.position]);
-      this.cursorSet = true;
-    } else if (hit?.type === 'rotate') {
-      this.cursorManager.setTemporary('alias');
-      this.cursorSet = true;
-    } else if (this.cursorSet) {
-      this.cursorManager.resetTemporary();
-      this.cursorSet = false;
-    }
-  }
-
-  onPointerDown(e: PointerEvent, canvasRect: DOMRect): void {
     const screenX = e.clientX - canvasRect.left;
     const screenY = e.clientY - canvasRect.top;
-    const hit = this.selectionRenderer.hitTestHandles(screenX, screenY);
-    if (!hit) return;
+    const hit = this.ctx.selectionRenderer.hitTestHandles(screenX, screenY);
+    if (!hit) return false;
 
-    const viewport = useViewportStore.getState();
-    const worldCursor: Point = {
-      x: (e.clientX - canvasRect.left - viewport.x) / viewport.scale,
-      y: (e.clientY - canvasRect.top - viewport.y) / viewport.scale,
-    };
-
-    const selectedIds = useSelectionStore.getState().selectedIds;
     const sceneNodes = useSceneStore.getState().nodes;
 
     const startNodes = new Map<string, TransformSnapshot>();
@@ -133,8 +92,8 @@ export class TransformHandler {
     if (hit.type === 'rotate') {
       mode = 'rotate';
       startAngle = Math.atan2(
-        worldCursor.y - startCenter.y,
-        worldCursor.x - startCenter.x,
+        worldPoint.y - startCenter.y,
+        worldPoint.x - startCenter.x,
       );
     } else {
       mode = e.metaKey || e.ctrlKey ? 'scale' : 'resize';
@@ -144,46 +103,51 @@ export class TransformHandler {
     this.state = {
       mode,
       handle,
-      startWorldCursor: worldCursor,
+      startWorldCursor: worldPoint,
       startNodes,
       startDescendants,
       startBounds,
       startCenter,
       startAngle,
     };
+    this.lastWorldPoint = worldPoint;
     this.isActive = true;
+    this.ctx.dirtyTracker.dirtySelection = true;
+    window.addEventListener('keydown', this.onKeyChange);
+    window.addEventListener('keyup', this.onKeyChange);
+    return true;
   }
 
-  onPointerMove(e: PointerEvent, canvasRect: DOMRect): void {
+  onPointerMove(e: PointerEvent, worldPoint: Point, _canvasRect: DOMRect): void {
+    if (!this.state) return;
+    this.lastWorldPoint = worldPoint;
+    this.applyTransform(e);
+  }
+
+  private applyTransform(e: { shiftKey: boolean; altKey: boolean }): void {
     if (!this.state) return;
 
-    const viewport = useViewportStore.getState();
-    const worldCursor: Point = {
-      x: (e.clientX - canvasRect.left - viewport.x) / viewport.scale,
-      y: (e.clientY - canvasRect.top - viewport.y) / viewport.scale,
-    };
-
     const { mode, handle, startWorldCursor, startNodes, startDescendants, startBounds, startCenter, startAngle } = this.state;
+    const worldPoint = this.lastWorldPoint;
+    const shift = e.shiftKey;
+    const alt = e.altKey;
 
     let updates: Map<string, Partial<TransformSnapshot>>;
 
     if (mode === 'resize' && handle) {
       const delta: Point = {
-        x: worldCursor.x - startWorldCursor.x,
-        y: worldCursor.y - startWorldCursor.y,
+        x: worldPoint.x - startWorldCursor.x,
+        y: worldPoint.y - startWorldCursor.y,
       };
-      updates = computeResize(startNodes, startBounds, handle, delta, {
-        shift: e.shiftKey,
-        alt: e.altKey,
-      });
+      updates = computeResize(startNodes, startBounds, handle, delta, { shift, alt });
     } else if (mode === 'scale' && handle) {
       const delta: Point = {
-        x: worldCursor.x - startWorldCursor.x,
-        y: worldCursor.y - startWorldCursor.y,
+        x: worldPoint.x - startWorldCursor.x,
+        y: worldPoint.y - startWorldCursor.y,
       };
       updates = computeScale(startNodes, startCenter, handle, delta, startBounds, startDescendants);
     } else if (mode === 'rotate') {
-      updates = computeRotate(startNodes, startCenter, startAngle, worldCursor, e.shiftKey);
+      updates = computeRotate(startNodes, startCenter, startAngle, worldPoint, shift);
     } else {
       return;
     }
@@ -210,19 +174,48 @@ export class TransformHandler {
 
       store.updateNode(id, localPartial);
     }
-
   }
 
   onPointerUp(): void {
+    this.removeKeyListeners();
     this.state = null;
     this.isActive = false;
-    this.dirtyTracker.dirtySelection = true;
-    this.cursorManager.resetTemporary();
+    this.ctx.dirtyTracker.dirtySelection = true;
+    this.ctx.cursorManager.resetTemporary();
     this.cursorSet = false;
   }
 
+  onHover(e: PointerEvent, canvasRect: DOMRect): void {
+    const selectedIds = useSelectionStore.getState().selectedIds;
+    if (selectedIds.size === 0) {
+      if (this.cursorSet) { this.ctx.cursorManager.resetTemporary(); this.cursorSet = false; }
+      return;
+    }
+
+    const screenX = e.clientX - canvasRect.left;
+    const screenY = e.clientY - canvasRect.top;
+    const hit = this.ctx.selectionRenderer.hitTestHandles(screenX, screenY);
+
+    if (hit?.type === 'handle') {
+      this.ctx.cursorManager.setTemporary(HANDLE_CURSORS[hit.position]);
+      this.cursorSet = true;
+    } else if (hit?.type === 'rotate') {
+      this.ctx.cursorManager.setTemporary('alias');
+      this.cursorSet = true;
+    } else if (this.cursorSet) {
+      this.ctx.cursorManager.resetTemporary();
+      this.cursorSet = false;
+    }
+  }
+
   destroy(): void {
+    this.removeKeyListeners();
     this.state = null;
     this.isActive = false;
+  }
+
+  private removeKeyListeners(): void {
+    window.removeEventListener('keydown', this.onKeyChange);
+    window.removeEventListener('keyup', this.onKeyChange);
   }
 }

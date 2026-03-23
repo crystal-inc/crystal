@@ -10,8 +10,8 @@ import { createArrow, updateArrow } from './shapes/ArrowShape';
 import { createFrame, updateFrame } from './shapes/FrameShape';
 
 export class NodeSync {
-  registry: NodeRegistry;
-  contentLayer: Container;
+  private readonly registry: NodeRegistry;
+  private readonly contentLayer: Container;
 
   constructor(registry: NodeRegistry, contentLayer: Container) {
     this.registry = registry;

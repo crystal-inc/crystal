@@ -1,13 +1,9 @@
 import { useEffect, useRef } from 'react';
 import { CanvasEngine } from './CanvasEngine';
-import { useThemeColor } from '@/hooks/useThemeColor';
 
 export function CanvasRoot() {
   const containerRef = useRef<HTMLDivElement>(null);
   const engineRef = useRef<CanvasEngine | null>(null);
-
-  // useThemeColor() returns a getter function, not a value
-  const getColor = useThemeColor();
 
   useEffect(() => {
     const container = containerRef.current;
@@ -16,11 +12,7 @@ export function CanvasRoot() {
     let cancelled = false;
     const engine = new CanvasEngine();
 
-    engine.init(
-      container,
-      () => getColor('--canvas-dot'),
-      () => getColor('--canvas-bg'),
-    ).then(() => {
+    engine.init(container).then(() => {
       if (cancelled) {
         // React strict mode unmounted before init finished — clean up
         engine.destroy();
