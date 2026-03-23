@@ -2,12 +2,11 @@ import { Container } from 'pixi.js';
 import { useSceneStore } from '@/store/scene';
 import { useSelectionStore } from '@/store/selection';
 import { useToolStore } from '@/store/tools';
-import { useViewportStore } from '@/store/viewport';
 import { useEscapeLockStore, tryReleaseEscapeLock, clearEscapeLockForNode } from '@/features/editor/locks';
 import { getWorldTransform } from '@/utils/worldTransform';
 import { getIntersectionArea, getNodeWorldBounds, getParentWorldOffset, overlapsFrame } from '@/utils/bounds';
 import { hitTestTree } from '@/utils/hitTest';
-import { MIN_DRAG_THRESHOLD, FRAME_ENTER_DELAY } from '@/constants/canvas';
+import { FRAME_ENTER_DELAY, MIN_DRAG_THRESHOLD } from '@/constants/canvas';
 import { FrameEnterDwell } from './helpers/FrameEnterDwell';
 import type { DirtyTracker } from '../systems/DirtyTracker';
 import type { NodeRegistry } from '../renderers/NodeRegistry';
@@ -51,6 +50,8 @@ export class InteractionHandler {
     FRAME_ENTER_DELAY,
     (bounds, excludeIds) => this.findDropTargetFrame(bounds, excludeIds),
   );
+
+  private unsubscribeScene: (() => void) | null = null;
 
   constructor(contentLayer: Container, registry: NodeRegistry, dirtyTracker: DirtyTracker) {
     this.contentLayer = contentLayer;
@@ -168,6 +169,17 @@ export class InteractionHandler {
           nodeStartWorldY: worldPos.y,
           excludeIds,
         };
+
+        this.unsubscribeScene?.();
+        this.unsubscribeScene = useSceneStore.subscribe((state, prevState) => {
+          const curr = state.nodes.get(nodeId);
+          const prev = prevState.nodes.get(nodeId);
+          if (!curr || curr.parentId === prev?.parentId) return;
+          const parentNode = curr.parentId ? state.nodes.get(curr.parentId) : null;
+          useSelectionStore.getState().setDropTargetFrame(
+            parentNode?.type === 'frame' ? curr.parentId : null,
+          );
+        });
       }
     } else {
       if (!e.shiftKey) {
@@ -235,6 +247,9 @@ export class InteractionHandler {
       tryReleaseEscapeLock(this.moveState.nodeId);
     }
 
+    this.unsubscribeScene?.();
+    this.unsubscribeScene = null;
+    useSelectionStore.getState().setDropTargetFrame(null);
     this.moveState = null;
     this.marquee = null;
     this.dirtyTracker.dirtySelection = true;
@@ -269,6 +284,8 @@ export class InteractionHandler {
 
   destroy(): void {
     this.dwell.cancel();
+    this.unsubscribeScene?.();
+    useSelectionStore.getState().setDropTargetFrame(null);
     window.removeEventListener('keydown', this.handleKeyDown);
   }
 }

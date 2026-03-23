@@ -3,6 +3,7 @@ import { useSelectionStore } from '@/store/selection';
 import { useSceneStore } from '@/store/scene';
 import { useViewportStore } from '@/store/viewport';
 import { getWorldTransform } from '@/utils/worldTransform';
+import { getCssVar } from '@/utils/theme';
 
 const HANDLE_SIZE = 8;
 const STROKE_COLOR = '#2196F3';
@@ -24,11 +25,24 @@ export class SelectionRenderer {
     this.boundaryGraphics.clear();
     this.handleGraphics.clear();
 
-    const selectedIds = useSelectionStore.getState().selectedIds;
-    if (selectedIds.size === 0) return;
-
+    const { selectedIds, dropTargetFrameId } = useSelectionStore.getState();
     const nodes = useSceneStore.getState().nodes;
     const viewport = useViewportStore.getState();
+
+    if (dropTargetFrameId) {
+      const node = nodes.get(dropTargetFrameId);
+      if (node) {
+        const world = getWorldTransform(nodes, dropTargetFrameId);
+        const screenX = world.x * viewport.scale + viewport.x;
+        const screenY = world.y * viewport.scale + viewport.y;
+        const screenW = node.width * viewport.scale;
+        const screenH = node.height * viewport.scale;
+        this.boundaryGraphics.rect(screenX, screenY, screenW, screenH);
+        this.boundaryGraphics.stroke({ color: getCssVar('--primary'), width: 2 });
+      }
+    }
+
+    if (selectedIds.size === 0) return;
 
     for (const id of selectedIds) {
       const node = nodes.get(id);
