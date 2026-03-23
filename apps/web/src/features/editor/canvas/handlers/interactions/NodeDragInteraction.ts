@@ -14,7 +14,7 @@
 import { useSceneStore } from '@/store/scene';
 import { useSelectionStore } from '@/store/selection';
 import { useToolStore } from '@/store/tools';
-import { tryReleaseEscapeLock } from '@/features/editor/locks';
+import { tryReleaseFrameLock, useFrameLockStore } from '@/features/editor/locks';
 import { getWorldTransform } from '@/utils/worldTransform';
 import { getParentWorldOffset } from '@/utils/bounds';
 import { hitTestTree } from '@/utils/hitTest';
@@ -115,9 +115,20 @@ export class NodeDragInteraction implements CanvasInteraction {
       // Leaving a frame or moving within the same parent — immediate, no dwell.
       this.dwell.cancel();
 
-      const parentOffset = getParentWorldOffset(store.nodes, candidateParentId);
+      const enterLocked =
+        candidateParentId !== currentParentId &&
+        currentParentId !== null &&
+        useFrameLockStore.getState().isEnterLocked(nodeId, currentParentId);
+
+      // When enter-locked the node stays in currentParentId, so its local position
+      // must be computed relative to that frame — not to candidateParentId.
+      const effectiveParentId = enterLocked ? currentParentId : candidateParentId;
+      const parentOffset = getParentWorldOffset(store.nodes, effectiveParentId);
       store.updateNode(nodeId, { x: targetWorldX - parentOffset.x, y: targetWorldY - parentOffset.y });
-      if (candidateParentId !== currentParentId) store.moveNode(nodeId, candidateParentId);
+
+      if (candidateParentId !== currentParentId && !enterLocked) {
+        store.moveNode(nodeId, candidateParentId);
+      }
     }
   }
 
@@ -126,7 +137,7 @@ export class NodeDragInteraction implements CanvasInteraction {
       // Flush any pending frame entry so releasing the mouse still enters the frame.
       this.dwell.flush();
       // Attempt to release the escape lock after each canvas drag.
-      tryReleaseEscapeLock(this.moveState.nodeId);
+      tryReleaseFrameLock(this.moveState.nodeId);
     }
     this.cleanup();
     this.ctx.dirtyTracker.dirtySelection = true;

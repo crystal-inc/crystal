@@ -1,5 +1,5 @@
 import { useSceneStore } from '@/store/scene';
-import { useEscapeLockStore } from '@/features/editor/locks';
+import { useFrameLockStore } from '@/features/editor/locks';
 import { overlapsFrame } from '@/utils/bounds';
 import type { Bounds } from '@/types/geometry';
 
@@ -17,12 +17,12 @@ export function findDropTargetFrame(
   const { nodes, rootIds } = useSceneStore.getState();
   if (draggedBounds.width * draggedBounds.height <= 0) return null;
 
-  const lockStore = lockedNodeId ? useEscapeLockStore.getState() : null;
+  const lockStore = lockedNodeId ? useFrameLockStore.getState() : null;
 
   const search = (id: string, parentWorldX: number, parentWorldY: number): string | null => {
     const node = nodes.get(id);
     if (!node || !node.visible || excludeIds.has(id)) return null;
-    if (lockedNodeId && lockStore?.isBlocked(lockedNodeId, id)) return null;
+    if (lockedNodeId && lockStore?.isEscapeLocked(lockedNodeId, id)) return null;
 
     const worldX = parentWorldX + node.x;
     const worldY = parentWorldY + node.y;

@@ -1,41 +1,37 @@
 /**
  * Editor Locks
  *
- * Centralises all interaction-blocking logic for the editor. Currently the only
- * lock is the "escape lock" — a mechanism that prevents a node from being
- * re-absorbed into a frame it was intentionally dragged out of via the layers panel.
+ * Centralises all interaction-blocking logic for the editor.
+ * One generic store (useFrameLockStore) handles both lock directions:
  *
- * How the escape lock works:
- *   1. When a node leaves a frame through the layers panel, trySetEscapeLock() is called.
- *      If the node still overlaps the frame geometrically (≥ DROP_OVERLAP_THRESHOLD),
- *      a lock is recorded: "node X must not become a child of frame Y".
- *      If the node is already outside the frame's bounds, no lock is needed.
+ * --- Escape Lock (kind='escape') ---
+ * Node dragged OUT of a frame via layers panel → canvas drag must not re-absorb it.
+ *   Set:     trySetEscapeLock(sourceId, frameId) — if node still overlaps frame
+ *   Check:   findDropTargetFrame skips frames where isBlocked() is true
+ *   Release: tryReleaseFrameLock(nodeId) on pointer-up — clears when node no longer overlaps
  *
- *   2. InteractionHandler.findDropTargetFrame() skips any frame that is locked for the
- *      dragged node, so canvas drag cannot pull the node back in.
- *      The node itself is free to move — only re-parenting into that frame is blocked.
+ * --- Enter Lock (kind='enter') ---
+ * Node dragged INTO a frame via layers panel → canvas drag must not pull it back out.
+ *   Set:     trySetEnterLock(sourceId, frameId) — if node does not yet overlap frame
+ *   Check:   NodeDragInteraction skips moveNode when isEnterLocked() is true
+ *   Release: tryReleaseFrameLock(nodeId) on pointer-up — clears when node now overlaps
  *
- *   3. On every canvas pointer-up, tryReleaseEscapeLock() is called. Once the node's
- *      overlap with the locked frame falls below the threshold the lock is cleared and
- *      the frame can absorb the node again via normal canvas drag behaviour.
- *
- * Adding new locks:
- *   Follow the same pattern — keep the Zustand state in store/, put the logic here.
+ * Adding new locks: extend LockKind in store/frameLock.ts, add check sites as needed.
  */
 
-import { useEscapeLockStore } from '@/store/escapeLock';
+import { useFrameLockStore } from '@/store/frameLock';
 import { useSceneStore } from '@/store/scene';
 import { getNodeWorldBounds, overlapsFrame } from '@/utils/bounds';
 
-export { useEscapeLockStore };
+export { useFrameLockStore };
+
+// ─── Escape Lock ──────────────────────────────────────────────────────────────
 
 /**
- * Sets an escape lock for sourceId on frameId — but only if the node currently overlaps
- * the frame enough that the lock is actually needed. If the node is already outside the
- * frame's bounds the lock is skipped (nothing to guard against).
+ * Sets an escape lock — only if the node currently overlaps the frame
+ * (otherwise there's nothing for canvas drag to re-absorb it into).
  *
- * Call this after a node is reparented away from a frame via the layers panel,
- * after any position corrections have been applied.
+ * Call after reparenting a node away from a frame via the layers panel.
  */
 export function trySetEscapeLock(sourceId: string, frameId: string): void {
   const nodes = useSceneStore.getState().nodes;
@@ -43,41 +39,60 @@ export function trySetEscapeLock(sourceId: string, frameId: string): void {
   const frameBounds = getNodeWorldBounds(nodes, frameId);
 
   if (overlapsFrame(itemBounds, frameBounds)) {
-    useEscapeLockStore.getState().setLock(sourceId, frameId);
+    useFrameLockStore.getState().setLock(sourceId, frameId, 'escape');
   }
 }
 
+// ─── Enter Lock ───────────────────────────────────────────────────────────────
+
 /**
- * Clears the escape lock for nodeId if the node has moved far enough outside the locked
- * frame (overlap drops below DROP_OVERLAP_THRESHOLD). No-op if the node has no active lock.
+ * Sets an enter lock — only if the node does NOT yet overlap the frame
+ * (if it already overlaps, canvas drag won't pull it out anyway).
  *
- * Call this on every canvas pointer-up so the lock is released as soon as the user
- * has genuinely moved the node away from the frame.
+ * Call after reparenting a node into a frame via the layers panel.
  */
-export function tryReleaseEscapeLock(nodeId: string): void {
-  const lockStore = useEscapeLockStore.getState();
-  const frameId = lockStore.locks.get(nodeId);
-  if (!frameId) return;
+export function trySetEnterLock(sourceId: string, frameId: string): void {
+  const nodes = useSceneStore.getState().nodes;
+  const itemBounds = getNodeWorldBounds(nodes, sourceId);
+  const frameBounds = getNodeWorldBounds(nodes, frameId);
+
+  if (!overlapsFrame(itemBounds, frameBounds)) {
+    useFrameLockStore.getState().setLock(sourceId, frameId, 'enter');
+  }
+}
+
+// ─── Release (shared) ─────────────────────────────────────────────────────────
+
+/**
+ * Releases any active lock for nodeId based on its kind:
+ *   escape → clears when node no longer overlaps the locked frame
+ *   enter  → clears when node now overlaps the locked frame
+ *
+ * Call on every canvas pointer-up.
+ */
+export function tryReleaseFrameLock(nodeId: string): void {
+  const lockStore = useFrameLockStore.getState();
+  const lock = lockStore.locks.get(nodeId);
+  if (!lock) return;
 
   const nodes = useSceneStore.getState().nodes;
-
-  // If the locked frame was deleted, the lock is meaningless — clear it.
-  if (!nodes.has(frameId) || !nodes.has(nodeId)) {
+  if (!nodes.has(lock.frameId) || !nodes.has(nodeId)) {
     lockStore.clearLock(nodeId);
     return;
   }
 
-  const itemBounds = getNodeWorldBounds(nodes, nodeId);
-  const frameBounds = getNodeWorldBounds(nodes, frameId);
+  const overlaps = overlapsFrame(
+    getNodeWorldBounds(nodes, nodeId),
+    getNodeWorldBounds(nodes, lock.frameId),
+  );
 
-  if (!overlapsFrame(itemBounds, frameBounds)) lockStore.clearLock(nodeId);
+  const shouldRelease = lock.kind === 'escape' ? !overlaps : overlaps;
+  if (shouldRelease) lockStore.clearLock(nodeId);
 }
 
-/**
- * Clears any escape lock associated with the given node.
- * Call this when a node is permanently removed from the scene so the lock
- * doesn't linger in memory.
- */
-export function clearEscapeLockForNode(nodeId: string): void {
-  useEscapeLockStore.getState().clearLock(nodeId);
+// ─── Cleanup ──────────────────────────────────────────────────────────────────
+
+/** Clears any lock for nodeId — call when the node is removed from the scene. */
+export function clearFrameLockForNode(nodeId: string): void {
+  useFrameLockStore.getState().clearLock(nodeId);
 }
