@@ -2,7 +2,7 @@ export function DropOverlay() {
   return (
     <div
       className="absolute inset-0 z-50 pointer-events-none flex items-center justify-center"
-      style={{ background: 'color-mix(in srgb, var(--primary) 8%, transparent)', border: '2px dashed var(--primary)' }}
+      style={{ background: 'color-mix(in srgb, var(--primary) 8%, transparent)' }}
     >
       <div
         className="flex flex-col items-center gap-2 px-6 py-4 rounded-xl"
