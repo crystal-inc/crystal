@@ -27,10 +27,16 @@ export interface ArrowProperties {
   endArrowhead: 'none' | 'arrow' | 'circle';
 }
 
+export interface ImageProperties {
+  src: string;
+  fit: 'fill' | 'contain' | 'cover';
+}
+
 export type NodeProperties =
   | FrameProperties
   | RectProperties
   | EllipseProperties
   | TextProperties
   | LineProperties
-  | ArrowProperties;
+  | ArrowProperties
+  | ImageProperties;

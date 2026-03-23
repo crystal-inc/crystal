@@ -6,10 +6,11 @@ import type {
   TextProperties,
   LineProperties,
   ArrowProperties,
+  ImageProperties,
   NodeProperties,
 } from './properties';
 
-export type NodeType = 'frame' | 'rect' | 'ellipse' | 'text' | 'line' | 'arrow';
+export type NodeType = 'frame' | 'rect' | 'ellipse' | 'text' | 'line' | 'arrow' | 'image';
 
 export interface BaseNode {
   id: string;
@@ -39,5 +40,6 @@ export type EllipseNode = BaseNode & { type: 'ellipse'; properties: EllipsePrope
 export type TextNode = BaseNode & { type: 'text'; properties: TextProperties };
 export type LineNode = BaseNode & { type: 'line'; properties: LineProperties };
 export type ArrowNode = BaseNode & { type: 'arrow'; properties: ArrowProperties };
+export type ImageNode = BaseNode & { type: 'image'; properties: ImageProperties };
 
-export type SceneNode = FrameNode | RectNode | EllipseNode | TextNode | LineNode | ArrowNode;
+export type SceneNode = FrameNode | RectNode | EllipseNode | TextNode | LineNode | ArrowNode | ImageNode;

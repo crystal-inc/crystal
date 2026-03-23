@@ -1,6 +1,7 @@
 import { Popover } from '@repo/ui-kit/containers/Popover';
 import { useToolStore } from '@/store/tools';
 import type { ToolId, SubToolDefinition } from '@/types/tools';
+import { ShortcutBadge } from './ShortcutBadge';
 
 interface SubToolDropdownProps {
   toolId: ToolId;
@@ -24,6 +25,7 @@ export function SubToolDropdown({
             key={sub.id}
             type='button'
             onClick={() => {
+              sub.onSelect?.();
               setSubTool(toolId, sub.id);
               onClose();
             }}
@@ -43,11 +45,10 @@ export function SubToolDropdown({
             <sub.icon size={16} />
             <span className='text-sm whitespace-nowrap'>{sub.label}</span>
             {sub.shortcut && (
-              <span
-                className={`text-xs ml-auto ${activeSubTools[toolId] === sub.id ? 'opacity-60' : 'text-foreground-muted'}`}
-              >
-                {sub.shortcut}
-              </span>
+              <ShortcutBadge
+                keys={sub.shortcut}
+                active={activeSubTools[toolId] === sub.id}
+              />
             )}
           </button>
         ))}

@@ -5,6 +5,7 @@ import type {
   TextProperties,
   LineProperties,
   ArrowProperties,
+  ImageProperties,
 } from '@/types/nodes/properties';
 
 // Re-export existing frame defaults
@@ -72,4 +73,17 @@ export const DEFAULT_ARROW_PROPERTIES: ArrowProperties = {
   points: [[0, 0], [100, 0]],
   startArrowhead: 'none',
   endArrowhead: 'arrow',
+};
+
+export const DEFAULT_IMAGE_STYLES: NodeStyles = {
+  fills: [],
+  strokes: [],
+  cornerRadius: 0,
+  blendMode: 'normal',
+  effects: [],
+};
+
+export const DEFAULT_IMAGE_PROPERTIES: ImageProperties = {
+  src: '',
+  fit: 'fill',
 };

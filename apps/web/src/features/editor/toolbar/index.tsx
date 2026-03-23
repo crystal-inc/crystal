@@ -1,6 +1,6 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { TOOL_GROUPS } from '@/constants/tools';
-import { SHORTCUTS } from '@/constants/shortcuts';
+import { SHORTCUTS, matchesShortcut } from '@/constants/shortcuts';
 import { useToolStore } from '@/store/tools';
 import { useClickOutside } from '@/hooks/useClickOutside';
 import { ToolGroup } from './ToolGroup';
@@ -37,13 +37,12 @@ export default function Toolbar() {
         return;
       }
 
-      const mapping = SHORTCUTS[e.key.toLowerCase()];
-      if (mapping) {
-        if (mapping.subTool) {
-          setSubTool(mapping.tool, mapping.subTool);
-        } else {
-          setTool(mapping.tool);
-        }
+      const match = SHORTCUTS.find((s) => matchesShortcut(e, s));
+      if (match) {
+        e.preventDefault();
+        match.onSelect?.();
+        if (match.subTool) setSubTool(match.tool, match.subTool);
+        else setTool(match.tool);
         setOpenDropdown(null);
       }
     };

@@ -1,4 +1,4 @@
-import { Container, Graphics, Text } from 'pixi.js';
+import { Container, Graphics, Sprite, Text } from 'pixi.js';
 import type { NodeType } from '@/types/nodes/node';
 
 export interface DisplayObjectEntry {
@@ -11,6 +11,9 @@ export interface DisplayObjectEntry {
   background?: Graphics;
   mask?: Graphics;
   childContainer?: Container;
+  sprite?: Sprite;
+  loadingState?: 'loading' | 'loaded' | 'error';
+  loadedSrc?: string;
 }
 
 export class NodeRegistry {
