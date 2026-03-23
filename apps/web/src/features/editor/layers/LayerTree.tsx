@@ -13,6 +13,12 @@ import { RestrictToElement } from '@dnd-kit/dom/modifiers';
 // LayerRow is a <button>, so we override this behaviour.
 const sensors = [PointerSensor.configure({ preventActivation: () => false })];
 
+const modifiers = [
+  RestrictToElement.configure({
+    element: (op) => op.source?.element?.parentElement ?? null,
+  }),
+];
+
 // --- flat list ---
 
 type FlatItem = { id: string; depth: number };
@@ -182,13 +188,7 @@ export default function LayerTree() {
   return (
     <DragDropProvider
       sensors={sensors}
-      modifiers={[
-        RestrictToElement.configure({
-          element: (op) =>
-            (op.source as unknown as { element?: Element | null } | null)?.element?.parentElement ??
-            null,
-        }),
-      ]}
+      modifiers={modifiers}
       onDragStart={handleDragStart}
       onDragEnd={handleDragEnd}
     >
