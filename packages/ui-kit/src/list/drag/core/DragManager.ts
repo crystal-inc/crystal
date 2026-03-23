@@ -26,7 +26,11 @@ export class DragManager {
   }
 
   destroy(): void {
-    this._cleanupWindowListeners();
+    if (this.activated) {
+      this._onPointerUp(null, true);
+    } else {
+      this._cleanupWindowListeners();
+    }
     this.items.clear();
   }
 

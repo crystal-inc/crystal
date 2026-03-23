@@ -2,7 +2,7 @@ import { useState, useMemo, useCallback, useEffect } from 'react';
 import { DragProvider } from '@repo/ui-kit/list/drag';
 import type { DragEndEvent } from '@repo/ui-kit/list/drag';
 import { useSceneStore } from '@/store/scene';
-import { useFrameLockStore, trySetEscapeLock, trySetEnterLock } from '@/features/editor/locks';
+import { trySetEscapeLock, trySetEnterLock } from '@/features/editor/locks';
 import { moveNodePreservingWorldPosition } from '@/features/editor/hierarchy/moveNode';
 import type { SceneNode } from '@/types/nodes';
 import DraggableLayerRow from './DraggableLayerRow';
@@ -129,7 +129,6 @@ export default function LayerTree() {
         getNodeParentId: (id) => useSceneStore.getState().nodes.get(id)?.parentId ?? null,
         getDescendantIds: (id) =>
           useSceneStore.getState().getDescendants(id).map((d) => d.id),
-        isEscapeLocked: (src, tgt) => useFrameLockStore.getState().isEscapeLocked(src, tgt),
         rowAttribute: 'data-layer-id',
         onIntentChange: setIntent,
       }),
@@ -179,7 +178,7 @@ export default function LayerTree() {
       onDragStart={({ sourceId }) => setDraggingId(sourceId)}
       onDragEnd={handleDragEnd}
     >
-      <div className="flex flex-col gap-px">
+      <div className="flex flex-col gap-0.5">
         {flatItems.map(({ id, depth }, index) => {
           const node = nodes.get(id);
           if (!node) return null;
