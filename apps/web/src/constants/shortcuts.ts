@@ -9,6 +9,7 @@ export interface Shortcut {
   tool: ToolId;
   subTool?: string;
   onSelect?: () => void;
+  action?: boolean;
 }
 
 export const SHORTCUTS: Shortcut[] = [
@@ -21,7 +22,7 @@ export const SHORTCUTS: Shortcut[] = [
   { key: 't', tool: 'text' },
   { key: 'p', tool: 'pen' },
   { key: 'c', tool: 'comment' },
-  { key: 'k', modifiers: ['ctrl', 'shift'], tool: 'shapes', subTool: 'image', onSelect: openImagePicker },
+  { key: 'k', modifiers: ['ctrl', 'shift'], tool: 'shapes', subTool: 'image', onSelect: openImagePicker, action: true },
 ];
 
 /** `ctrl` always means Cmd on Mac and Ctrl on Windows/Linux. */

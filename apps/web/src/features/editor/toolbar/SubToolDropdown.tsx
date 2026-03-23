@@ -26,7 +26,7 @@ export function SubToolDropdown({
             type='button'
             onClick={() => {
               sub.onSelect?.();
-              setSubTool(toolId, sub.id);
+              if (!sub.action) setSubTool(toolId, sub.id);
               onClose();
             }}
             className={`

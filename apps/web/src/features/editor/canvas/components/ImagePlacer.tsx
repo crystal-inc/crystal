@@ -1,26 +1,19 @@
+import { useCallback } from 'react';
 import { useToolStore } from '@/store/tools';
 import { useSelectionStore } from '@/store/selection';
 import { registerImagePickerInput } from '@/utils/imagePicker';
 import { readFileAsDataURL, getImageDimensions } from '@/utils/image';
 import { toWorldPoint, buildImageNode } from '../utils/imageNode';
 import { insertNode } from '@/features/editor/hierarchy/insertNode';
+import { useKeyDown } from '@/hooks/useKeyDown';
 
 export function ImagePlacer() {
-  const activeTool = useToolStore((s) => s.activeTool);
-  const activeSubTools = useToolStore((s) => s.activeSubTools);
   const pendingImage = useToolStore((s) => s.pendingImage);
   const setPendingImage = useToolStore((s) => s.setPendingImage);
-  const setSubTool = useToolStore((s) => s.setSubTool);
-  const setTool = useToolStore((s) => s.setTool);
-
-  const isActive = activeTool === 'shapes' && activeSubTools['shapes'] === 'image';
 
   async function onFileChange(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
-    if (!file) {
-      deactivate();
-      return;
-    }
+    if (!file) return;
     try {
       const [src, { width: naturalWidth, height: naturalHeight }] = await Promise.all([
         readFileAsDataURL(file),
@@ -28,14 +21,9 @@ export function ImagePlacer() {
       ]);
       setPendingImage({ src, naturalWidth, naturalHeight });
     } catch {
-      deactivate();
+      // silently ignore – no tool change needed
     }
     e.target.value = '';
-  }
-
-  function deactivate() {
-    setSubTool('shapes', 'rectangle');
-    setTool('move');
   }
 
   function placeNode(clientX: number, clientY: number) {
@@ -44,8 +32,14 @@ export function ImagePlacer() {
     const node = buildImageNode(pendingImage.src, pendingImage.naturalWidth, pendingImage.naturalHeight, x, y);
     insertNode(node, x, y);
     useSelectionStore.getState().select(node.id);
-    deactivate();
+    setPendingImage(null);
   }
+
+  useKeyDown(useCallback((e: KeyboardEvent) => {
+    if (e.key !== 'Escape') return;
+    e.stopPropagation();
+    setPendingImage(null);
+  }, [setPendingImage]), !!pendingImage, true);
 
   return (
     <>
@@ -57,7 +51,7 @@ export function ImagePlacer() {
         onChange={onFileChange}
       />
 
-      {isActive && pendingImage && (
+      {pendingImage && (
         <>
           <div
             className="absolute inset-0 z-40"
