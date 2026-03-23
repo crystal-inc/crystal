@@ -5,8 +5,9 @@
  * - Hit-tests the scene on pointer down to claim the gesture when a node is clicked.
  * - Tracks the node's world-space position relative to the initial cursor offset so the
  *   node follows the cursor precisely even after reparenting.
- * - Detects overlapping frames and schedules absorption via FrameEnterDwell (300 ms dwell).
- *   Leaving a frame is always immediate; entering requires deliberate stillness.
+ * - Detects overlapping frames and schedules absorption via FrameEnterDwell, using the
+ *   configured dwell delay (FRAME_ENTER_DELAY). Leaving a frame is always immediate;
+ *   entering requires deliberate stillness.
  * - Highlights the candidate frame via DropHighlight while the node is hovering over it.
  * - On pointer up, flushes any pending frame entry and releases the escape lock.
  */
