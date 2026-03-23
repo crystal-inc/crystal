@@ -1,6 +1,6 @@
 import { useState, useMemo, useCallback, useEffect } from 'react';
-import { DragProvider } from '@repo/drag';
-import type { DragEndEvent } from '@repo/drag';
+import { DragProvider } from '@repo/ui-kit/list/drag';
+import type { DragEndEvent } from '@repo/ui-kit/list/drag';
 import { useSceneStore } from '@/store/scene';
 import { useFrameLockStore, trySetEscapeLock, trySetEnterLock } from '@/features/editor/locks';
 import { moveNodePreservingWorldPosition } from '@/features/editor/hierarchy/moveNode';
