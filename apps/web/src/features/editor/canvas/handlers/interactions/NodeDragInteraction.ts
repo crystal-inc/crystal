@@ -1,3 +1,15 @@
+/**
+ * Handles dragging a node across the canvas.
+ *
+ * Responsibilities:
+ * - Hit-tests the scene on pointer down to claim the gesture when a node is clicked.
+ * - Tracks the node's world-space position relative to the initial cursor offset so the
+ *   node follows the cursor precisely even after reparenting.
+ * - Detects overlapping frames and schedules absorption via FrameEnterDwell (300 ms dwell).
+ *   Leaving a frame is always immediate; entering requires deliberate stillness.
+ * - Highlights the candidate frame via DropHighlight while the node is hovering over it.
+ * - On pointer up, flushes any pending frame entry and releases the escape lock.
+ */
 import { useSceneStore } from '@/store/scene';
 import { useSelectionStore } from '@/store/selection';
 import { useToolStore } from '@/store/tools';
@@ -37,10 +49,10 @@ export class NodeDragInteraction implements CanvasInteraction {
   onPointerDown(e: PointerEvent, worldPoint: Point): boolean {
     if (useToolStore.getState().activeTool !== 'move') return false;
 
-    const { nodes, rootIds } = useSceneStore.getState();
+    const store = useSceneStore.getState();
     let nodeId: string | null = null;
-    for (const rootId of [...rootIds].reverse()) {
-      const hit = hitTestTree(rootId, worldPoint.x, worldPoint.y, nodes);
+    for (const rootId of [...store.rootIds].reverse()) {
+      const hit = hitTestTree(rootId, worldPoint.x, worldPoint.y, store.nodes);
       if (hit) {
         nodeId = hit;
         break;
@@ -54,7 +66,6 @@ export class NodeDragInteraction implements CanvasInteraction {
       useSelectionStore.getState().select(nodeId);
     }
 
-    const store = useSceneStore.getState();
     const node = store.nodes.get(nodeId);
     if (!node) return false;
 
