@@ -25,11 +25,14 @@ export const SHORTCUTS: Shortcut[] = [
   { key: 'k', modifiers: ['ctrl', 'shift'], tool: 'shapes', subTool: 'image', onSelect: openImagePicker, action: true },
 ];
 
-/** `ctrl` always means Cmd on Mac and Ctrl on Windows/Linux. */
+const isMac = navigator.platform.startsWith('Mac');
+
+/** `ctrl` means Cmd on Mac and Ctrl on Windows/Linux. */
 export function matchesShortcut(e: KeyboardEvent, shortcut: Shortcut): boolean {
   if (e.key.toLowerCase() !== shortcut.key) return false;
   const modifiers = shortcut.modifiers ?? [];
-  if ((e.metaKey || e.ctrlKey) !== modifiers.includes('ctrl')) return false;
+  const ctrlPressed = isMac ? e.metaKey : e.ctrlKey;
+  if (ctrlPressed !== modifiers.includes('ctrl')) return false;
   if (e.shiftKey !== modifiers.includes('shift')) return false;
   if (e.altKey !== modifiers.includes('alt')) return false;
   return true;
