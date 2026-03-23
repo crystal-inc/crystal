@@ -84,7 +84,7 @@ export class EventRouter {
         this.dirtyTracker.dirtySelection = true;
         break;
       case 'interaction':
-        this.interactionHandler.onPointerUp();
+        this.interactionHandler.onPointerUp(e);
         break;
       // null: pointerdown was outside the canvas — nothing to clean up
     }
