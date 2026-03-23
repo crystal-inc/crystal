@@ -10,7 +10,8 @@ export class DragManager {
   private startY = 0;
   private activated = false;
 
-  constructor(private readonly options: DragManagerOptions) {}
+  private readonly options: DragManagerOptions;
+  constructor(options: DragManagerOptions) { this.options = options; }
 
   register(id: string, element: HTMLElement): () => void {
     this.items.set(id, element);

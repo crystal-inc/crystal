@@ -45,7 +45,8 @@ export class NodeDragInteraction implements CanvasInteraction {
     (bounds, excludeIds) => findDropTargetFrame(bounds, excludeIds, this.moveState?.nodeId),
   );
 
-  constructor(private readonly ctx: HandlerContext) {}
+  private readonly ctx: HandlerContext;
+  constructor(ctx: HandlerContext) { this.ctx = ctx; }
 
   onPointerDown(e: PointerEvent, worldPoint: Point, _canvasRect: DOMRect): boolean {
     if (useToolStore.getState().activeTool !== 'move') return false;

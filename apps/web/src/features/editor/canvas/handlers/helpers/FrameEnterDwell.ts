@@ -21,11 +21,17 @@ export class FrameEnterDwell {
   private context: DragContext | null = null;
   private timer: ReturnType<typeof setTimeout> | null = null;
 
+  private readonly delay: number;
+  private readonly findDropTarget: (draggedBounds: Bounds, excludeIds: Set<string>) => string | null;
+
   constructor(
-    private readonly delay: number,
+    delay: number,
     /** Should return the frame id if draggedBounds overlaps it enough, otherwise null. */
-    private readonly findDropTarget: (draggedBounds: Bounds, excludeIds: Set<string>) => string | null,
-  ) {}
+    findDropTarget: (draggedBounds: Bounds, excludeIds: Set<string>) => string | null,
+  ) {
+    this.delay = delay;
+    this.findDropTarget = findDropTarget;
+  }
 
   /** Start (or restart) the dwell timer for the given frame. */
   schedule(frameId: string, context: DragContext): void {

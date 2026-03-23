@@ -21,7 +21,9 @@ export class LayerDragController {
   // Precomputed dataset key from rowAttribute (e.g. 'data-layer-id' → 'layerId')
   private readonly datasetKey: string;
 
-  constructor(private readonly options: LayerDragControllerOptions) {
+  private readonly options: LayerDragControllerOptions;
+  constructor(options: LayerDragControllerOptions) {
+    this.options = options;
     this.datasetKey = options.rowAttribute
       .replace(/^data-/, '')
       .replace(/-(\w)/g, (_, c: string) => (c as string).toUpperCase());

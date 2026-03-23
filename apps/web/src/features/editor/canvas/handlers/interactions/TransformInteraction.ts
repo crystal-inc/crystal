@@ -49,7 +49,8 @@ export class TransformInteraction implements CanvasInteraction {
     this.applyTransform(e);
   };
 
-  constructor(private readonly ctx: HandlerContext) {}
+  private readonly ctx: HandlerContext;
+  constructor(ctx: HandlerContext) { this.ctx = ctx; }
 
   onPointerDown(e: PointerEvent, worldPoint: Point, canvasRect: DOMRect): boolean {
     const selectedIds = useSelectionStore.getState().selectedIds;

@@ -28,7 +28,8 @@ export class CornerRadiusInteraction implements CanvasInteraction {
   private cursorSet = false;
   isActive = false;
 
-  constructor(private readonly ctx: HandlerContext) {}
+  private readonly ctx: HandlerContext;
+  constructor(ctx: HandlerContext) { this.ctx = ctx; }
 
   onPointerDown(e: PointerEvent, _worldPoint: Point, canvasRect: DOMRect): boolean {
     const screenX = e.clientX - canvasRect.left;
