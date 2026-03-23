@@ -105,7 +105,8 @@ export function applyBlendMode(
  */
 export function setupContainer(container: Container, node: SceneNode): void {
   container.label = node.id;
-  container.position.set(node.x, node.y);
+  container.pivot.set(node.width / 2, node.height / 2);
+  container.position.set(node.x + node.width / 2, node.y + node.height / 2);
   container.rotation = (node.rotation * Math.PI) / 180;
   container.alpha = node.opacity;
   container.visible = node.visible;
@@ -116,7 +117,8 @@ export function setupContainer(container: Container, node: SceneNode): void {
  * Update a shape container's common properties from a node.
  */
 export function updateContainer(container: Container, node: SceneNode): void {
-  container.position.set(node.x, node.y);
+  container.pivot.set(node.width / 2, node.height / 2);
+  container.position.set(node.x + node.width / 2, node.y + node.height / 2);
   container.rotation = (node.rotation * Math.PI) / 180;
   container.alpha = node.opacity;
   container.visible = node.visible;

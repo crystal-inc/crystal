@@ -47,7 +47,7 @@ export class NodeDragInteraction implements CanvasInteraction {
 
   constructor(private readonly ctx: HandlerContext) {}
 
-  onPointerDown(e: PointerEvent, worldPoint: Point): boolean {
+  onPointerDown(e: PointerEvent, worldPoint: Point, _canvasRect: DOMRect): boolean {
     if (useToolStore.getState().activeTool !== 'move') return false;
 
     const store = useSceneStore.getState();
@@ -86,7 +86,7 @@ export class NodeDragInteraction implements CanvasInteraction {
     return true;
   }
 
-  onPointerMove(_e: PointerEvent, worldPoint: Point): void {
+  onPointerMove(_e: PointerEvent, worldPoint: Point, _canvasRect: DOMRect): void {
     if (!this.moveState) return;
 
     const { nodeId, cursorStartWorldX, cursorStartWorldY, nodeStartWorldX, nodeStartWorldY, excludeIds } =

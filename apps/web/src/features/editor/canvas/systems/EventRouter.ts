@@ -59,6 +59,8 @@ export class EventRouter {
   };
 
   onPointerMove = (e: PointerEvent): void => {
+    this.canvasRect = this.canvas.getBoundingClientRect();
+
     if (this.navigationHandler.isActive) {
       this.navigationHandler.onPointerMove(e);
       return;
