@@ -53,7 +53,7 @@ export const TOOL_GROUPS: ToolGroup[] = [
           { id: 'ellipse', label: 'Ellipse', icon: Circle, shortcut: ['O'] },
           { id: 'line', label: 'Line', icon: Minus, shortcut: ['L'] },
           { id: 'arrow', label: 'Arrow', icon: ArrowUpRight },
-          { id: 'image', label: 'Image', icon: ImageIcon, shortcut: ['ctrl', 'shift', 'K'], onSelect: openImagePicker },
+          { id: 'image', label: 'Image', icon: ImageIcon, shortcut: ['ctrl', 'shift', 'K'], onSelect: openImagePicker, action: true },
         ],
       },
       { id: 'pen', label: 'Pen', icon: Pen, shortcut: 'P' },

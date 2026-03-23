@@ -11,6 +11,7 @@ export interface SubToolDefinition {
   icon: ElementType;
   shortcut?: ShortcutKeys;
   onSelect?: () => void;
+  action?: boolean;
 }
 
 export interface ToolDefinition {
