@@ -2,16 +2,27 @@ import { Container } from 'pixi.js';
 import { useSceneStore } from '@/store/scene';
 import { useSelectionStore } from '@/store/selection';
 import { useToolStore } from '@/store/tools';
+import { useViewportStore } from '@/store/viewport';
+import { getWorldTransform } from '@/utils/worldTransform';
+import { getIntersectionArea, getNodeWorldBounds, getParentWorldOffset } from '@/utils/bounds';
+import { hitTestTree } from '@/utils/hitTest';
+import { MIN_DRAG_THRESHOLD, DROP_OVERLAP_THRESHOLD } from '@/constants/canvas';
 import type { DirtyTracker } from '../systems/DirtyTracker';
 import type { NodeRegistry } from '../renderers/NodeRegistry';
-import { getWorldPoint } from '@/utils/coordinateTransform';
+import type { Bounds } from '@/types/geometry';
+
+// --- Types ---
 
 interface MoveState {
   nodeId: string;
-  startX: number;
-  startY: number;
-  nodeStartX: number;
-  nodeStartY: number;
+  /** World-space cursor position at drag start */
+  cursorStartWorldX: number;
+  cursorStartWorldY: number;
+  /** World-space node position at drag start — remains stable across reparents */
+  nodeStartWorldX: number;
+  nodeStartWorldY: number;
+  /** Cached at drag start — descendants can't become parents of themselves */
+  excludeIds: Set<string>;
 }
 
 interface MarqueeState {
@@ -21,7 +32,7 @@ interface MarqueeState {
   currentY: number;
 }
 
-const MIN_DRAG_THRESHOLD = 2;
+// --- Handler ---
 
 export class InteractionHandler {
   contentLayer: Container;
@@ -54,47 +65,75 @@ export class InteractionHandler {
     window.addEventListener('keydown', this.handleKeyDown);
   }
 
+  // --- Coordinate helpers ---
+
   getWorldPoint(clientX: number, clientY: number, canvasRect: DOMRect): { x: number; y: number } {
-    return getWorldPoint(clientX, clientY, canvasRect);
+    const viewport = useViewportStore.getState();
+    return {
+      x: (clientX - canvasRect.left - viewport.x) / viewport.scale,
+      y: (clientY - canvasRect.top - viewport.y) / viewport.scale,
+    };
   }
 
-  hitTestTree(
-    id: string,
-    worldX: number,
-    worldY: number,
-    nodes: Map<string, any>,
-  ): string | null {
-    const node = nodes.get(id);
-    if (!node || !node.visible) return null;
-
-    const children = [...node.childrenIds].reverse();
-    for (const childId of children) {
-      const result = this.hitTestTree(childId, worldX, worldY, nodes);
-      if (result) return result;
-    }
-
-    if (
-      worldX >= node.x &&
-      worldX <= node.x + node.width &&
-      worldY >= node.y &&
-      worldY <= node.y + node.height
-    ) {
-      return id;
-    }
-    return null;
-  }
+  // --- Hit testing ---
 
   findNodeAtPoint(clientX: number, clientY: number, canvasRect: DOMRect): string | null {
-    const worldPoint = this.getWorldPoint(clientX, clientY, canvasRect);
-    const nodes = useSceneStore.getState().nodes;
+    const { x, y } = this.getWorldPoint(clientX, clientY, canvasRect);
+    const { nodes, rootIds } = useSceneStore.getState();
 
-    const rootIds = [...useSceneStore.getState().rootIds].reverse();
-    for (const rootId of rootIds) {
-      const result = this.hitTestTree(rootId, worldPoint.x, worldPoint.y, nodes);
+    for (const rootId of [...rootIds].reverse()) {
+      const hit = hitTestTree(rootId, x, y, nodes);
+      if (hit) return hit;
+    }
+    return null;
+  }
+
+  // --- Drop target resolution ---
+
+  /**
+   * Returns the deepest frame that overlaps the dragged bounds by >= DROP_OVERLAP_THRESHOLD.
+   * Only frames are valid drop targets — regular shapes never become parents.
+   */
+  findDropTargetFrame(draggedBounds: Bounds, excludeIds: Set<string>): string | null {
+    const { nodes, rootIds } = useSceneStore.getState();
+    const draggedArea = draggedBounds.width * draggedBounds.height;
+    if (draggedArea <= 0) return null;
+
+    const search = (id: string, parentWorldX: number, parentWorldY: number): string | null => {
+      const node = nodes.get(id);
+      if (!node || !node.visible || excludeIds.has(id)) return null;
+
+      const nodeWorldX = parentWorldX + node.x;
+      const nodeWorldY = parentWorldY + node.y;
+
+      for (const childId of [...node.childrenIds].reverse()) {
+        const result = search(childId, nodeWorldX, nodeWorldY);
+        if (result) return result;
+      }
+
+      if (node.type !== 'frame') return null;
+
+      const overlapX =
+        Math.min(draggedBounds.x + draggedBounds.width, nodeWorldX + node.width) -
+        Math.max(draggedBounds.x, nodeWorldX);
+      const overlapY =
+        Math.min(draggedBounds.y + draggedBounds.height, nodeWorldY + node.height) -
+        Math.max(draggedBounds.y, nodeWorldY);
+
+      const meetsX = overlapX / draggedBounds.width >= DROP_OVERLAP_THRESHOLD;
+      const meetsY = overlapY / draggedBounds.height >= DROP_OVERLAP_THRESHOLD;
+
+      return meetsX && meetsY ? id : null;
+    };
+
+    for (const rootId of [...rootIds].reverse()) {
+      const result = search(rootId, 0, 0);
       if (result) return result;
     }
     return null;
   }
+
+  // --- Pointer events ---
 
   onPointerDown(e: PointerEvent, canvasRect: DOMRect): void {
     const tool = useToolStore.getState().activeTool;
@@ -110,14 +149,18 @@ export class InteractionHandler {
         useSelectionStore.getState().select(nodeId);
       }
 
-      const node = useSceneStore.getState().nodes.get(nodeId);
+      const store = useSceneStore.getState();
+      const node = store.nodes.get(nodeId);
       if (node) {
+        const worldPos = getWorldTransform(store.nodes, nodeId);
+        const excludeIds = new Set([nodeId, ...store.getDescendants(nodeId).map((d) => d.id)]);
         this.moveState = {
           nodeId,
-          startX: worldPoint.x,
-          startY: worldPoint.y,
-          nodeStartX: node.x,
-          nodeStartY: node.y,
+          cursorStartWorldX: worldPoint.x,
+          cursorStartWorldY: worldPoint.y,
+          nodeStartWorldX: worldPos.x,
+          nodeStartWorldY: worldPos.y,
+          excludeIds,
         };
       }
     } else {
@@ -137,12 +180,21 @@ export class InteractionHandler {
     const worldPoint = this.getWorldPoint(e.clientX, e.clientY, canvasRect);
 
     if (this.moveState) {
-      const dx = worldPoint.x - this.moveState.startX;
-      const dy = worldPoint.y - this.moveState.startY;
-      useSceneStore.getState().updateNode(this.moveState.nodeId, {
-        x: this.moveState.nodeStartX + dx,
-        y: this.moveState.nodeStartY + dy,
-      });
+      const { nodeId, cursorStartWorldX, cursorStartWorldY, nodeStartWorldX, nodeStartWorldY, excludeIds } =
+        this.moveState;
+
+      const targetWorldX = nodeStartWorldX + (worldPoint.x - cursorStartWorldX);
+      const targetWorldY = nodeStartWorldY + (worldPoint.y - cursorStartWorldY);
+
+      const store = useSceneStore.getState();
+      const node = store.nodes.get(nodeId)!;
+
+      const draggedBounds: Bounds = { x: targetWorldX, y: targetWorldY, width: node.width, height: node.height };
+      const targetParentId = this.findDropTargetFrame(draggedBounds, excludeIds);
+      const parentOffset = getParentWorldOffset(store.nodes, targetParentId);
+
+      store.updateNode(nodeId, { x: targetWorldX - parentOffset.x, y: targetWorldY - parentOffset.y });
+      if (targetParentId !== node.parentId) store.moveNode(nodeId, targetParentId);
     }
 
     if (this.marquee) {
@@ -159,6 +211,8 @@ export class InteractionHandler {
     this.dirtyTracker.dirtySelection = true;
   }
 
+  // --- Marquee selection ---
+
   updateMarqueeSelection(): void {
     if (!this.marquee) return;
 
@@ -169,22 +223,20 @@ export class InteractionHandler {
 
     if (mw < MIN_DRAG_THRESHOLD && mh < MIN_DRAG_THRESHOLD) return;
 
-    const nodes = useSceneStore.getState().nodes;
+    const { nodes } = useSceneStore.getState();
+    const marqueeBounds: Bounds = { x: mx, y: my, width: mw, height: mh };
     const intersecting: string[] = [];
 
-    for (const [id, node] of nodes) {
-      if (
-        node.x < mx + mw &&
-        node.x + node.width > mx &&
-        node.y < my + mh &&
-        node.y + node.height > my
-      ) {
+    for (const [id] of nodes) {
+      if (getIntersectionArea(getNodeWorldBounds(nodes, id), marqueeBounds) > 0) {
         intersecting.push(id);
       }
     }
 
     useSelectionStore.getState().selectMultiple(intersecting);
   }
+
+  // --- Lifecycle ---
 
   destroy(): void {
     window.removeEventListener('keydown', this.handleKeyDown);

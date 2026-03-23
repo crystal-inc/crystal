@@ -7,6 +7,9 @@ import { EventRouter } from './systems/EventRouter';
 import { NavigationHandler } from './handlers/NavigationHandler';
 import { InteractionHandler } from './handlers/InteractionHandler';
 import { CreationHandler } from './handlers/CreationHandler';
+import { TransformHandler } from './handlers/TransformHandler';
+import { CornerRadiusHandler } from './handlers/CornerRadiusHandler';
+import { CornerRadiusRenderer } from './renderers/CornerRadiusRenderer';
 import { NodeRegistry } from './renderers/NodeRegistry';
 import { NodeSync } from './renderers/NodeSync';
 import { BackgroundRenderer } from './renderers/BackgroundRenderer';
@@ -23,6 +26,9 @@ export class CanvasEngine {
   navigationHandler: NavigationHandler | null = null;
   interactionHandler: InteractionHandler | null = null;
   creationHandler: CreationHandler | null = null;
+  transformHandler: TransformHandler | null = null;
+  cornerRadiusHandler: CornerRadiusHandler | null = null;
+  cornerRadiusRenderer: CornerRadiusRenderer | null = null;
   nodeRegistry: NodeRegistry;
   nodeSync: NodeSync | null = null;
   backgroundRenderer: BackgroundRenderer | null = null;
@@ -62,6 +68,7 @@ export class CanvasEngine {
     // Create renderers AFTER app.init() so Graphics have a valid context
     this.backgroundRenderer = new BackgroundRenderer();
     this.selectionRenderer = new SelectionRenderer();
+    this.cornerRadiusRenderer = new CornerRadiusRenderer();
     this.creationPreview = new CreationPreviewRenderer();
 
     // Create layers
@@ -78,6 +85,7 @@ export class CanvasEngine {
 
     // UI layer elements
     this.uiLayer.addChild(this.selectionRenderer!.container);
+    this.uiLayer.addChild(this.cornerRadiusRenderer!.container);
     this.uiLayer.addChild(this.creationPreview!.graphics);
 
     // Systems
@@ -98,6 +106,16 @@ export class CanvasEngine {
       this.dirtyTracker,
     );
     this.creationHandler = new CreationHandler();
+    this.transformHandler = new TransformHandler(
+      this.selectionRenderer!,
+      this.dirtyTracker,
+      this.cursorManager,
+    );
+    this.cornerRadiusHandler = new CornerRadiusHandler(
+      this.cornerRadiusRenderer!,
+      this.dirtyTracker,
+      this.cursorManager,
+    );
 
     // Event router
     this.eventRouter = new EventRouter(
@@ -105,6 +123,8 @@ export class CanvasEngine {
       this.navigationHandler,
       this.interactionHandler,
       this.creationHandler,
+      this.transformHandler,
+      this.cornerRadiusHandler,
       this.dirtyTracker,
     );
 
@@ -116,6 +136,8 @@ export class CanvasEngine {
       this.nodeSync,
       this.backgroundRenderer!,
       this.selectionRenderer!,
+      this.cornerRadiusRenderer!,
+      this.transformHandler,
       this.creationPreview!,
       this.creationHandler,
       this.interactionHandler,
@@ -144,6 +166,9 @@ export class CanvasEngine {
     this.navigationHandler?.destroy();
     this.interactionHandler?.destroy();
     this.creationHandler?.destroy();
+    this.transformHandler?.destroy();
+    this.cornerRadiusHandler?.destroy();
+    this.cornerRadiusRenderer?.destroy();
     this.nodeSync?.destroy();
     this.backgroundRenderer?.destroy();
     this.selectionRenderer?.destroy();
