@@ -41,7 +41,13 @@ const HANDLE_CURSORS: Record<HandlePosition, string> = {
 export class TransformInteraction implements CanvasInteraction {
   private state: TransformState | null = null;
   private cursorSet = false;
+  private lastWorldPoint: Point = { x: 0, y: 0 };
   isActive = false;
+
+  private readonly onKeyChange = (e: KeyboardEvent) => {
+    if (e.key !== 'Shift' && e.key !== 'Alt') return;
+    this.applyTransform(e);
+  };
 
   constructor(private readonly ctx: HandlerContext) {}
 
@@ -103,15 +109,27 @@ export class TransformInteraction implements CanvasInteraction {
       startCenter,
       startAngle,
     };
+    this.lastWorldPoint = worldPoint;
     this.isActive = true;
     this.ctx.dirtyTracker.dirtySelection = true;
+    window.addEventListener('keydown', this.onKeyChange);
+    window.addEventListener('keyup', this.onKeyChange);
     return true;
   }
 
-  onPointerMove(_e: PointerEvent, worldPoint: Point, _canvasRect: DOMRect): void {
+  onPointerMove(e: PointerEvent, worldPoint: Point, _canvasRect: DOMRect): void {
+    if (!this.state) return;
+    this.lastWorldPoint = worldPoint;
+    this.applyTransform(e);
+  }
+
+  private applyTransform(e: { shiftKey: boolean; altKey: boolean }): void {
     if (!this.state) return;
 
     const { mode, handle, startWorldCursor, startNodes, startDescendants, startBounds, startCenter, startAngle } = this.state;
+    const worldPoint = this.lastWorldPoint;
+    const shift = e.shiftKey;
+    const alt = e.altKey;
 
     let updates: Map<string, Partial<TransformSnapshot>>;
 
@@ -120,10 +138,7 @@ export class TransformInteraction implements CanvasInteraction {
         x: worldPoint.x - startWorldCursor.x,
         y: worldPoint.y - startWorldCursor.y,
       };
-      updates = computeResize(startNodes, startBounds, handle, delta, {
-        shift: _e.shiftKey,
-        alt: _e.altKey,
-      });
+      updates = computeResize(startNodes, startBounds, handle, delta, { shift, alt });
     } else if (mode === 'scale' && handle) {
       const delta: Point = {
         x: worldPoint.x - startWorldCursor.x,
@@ -131,7 +146,7 @@ export class TransformInteraction implements CanvasInteraction {
       };
       updates = computeScale(startNodes, startCenter, handle, delta, startBounds, startDescendants);
     } else if (mode === 'rotate') {
-      updates = computeRotate(startNodes, startCenter, startAngle, worldPoint, _e.shiftKey);
+      updates = computeRotate(startNodes, startCenter, startAngle, worldPoint, shift);
     } else {
       return;
     }
@@ -161,6 +176,7 @@ export class TransformInteraction implements CanvasInteraction {
   }
 
   onPointerUp(): void {
+    this.removeKeyListeners();
     this.state = null;
     this.isActive = false;
     this.ctx.dirtyTracker.dirtySelection = true;
@@ -192,7 +208,13 @@ export class TransformInteraction implements CanvasInteraction {
   }
 
   destroy(): void {
+    this.removeKeyListeners();
     this.state = null;
     this.isActive = false;
+  }
+
+  private removeKeyListeners(): void {
+    window.removeEventListener('keydown', this.onKeyChange);
+    window.removeEventListener('keyup', this.onKeyChange);
   }
 }
