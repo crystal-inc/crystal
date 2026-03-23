@@ -1,7 +1,7 @@
 import { nanoid } from 'nanoid';
-import { useSceneStore } from '@/store/scene';
 import { useSelectionStore } from '@/store/selection';
 import { useToolStore } from '@/store/tools';
+import { insertNode } from '@/features/editor/hierarchy/insertNode';
 import { getWorldPoint } from '@/utils/coordinateTransform';
 import {
   DEFAULT_FRAME_STYLES,
@@ -221,7 +221,7 @@ export class CreationHandler {
       properties,
     } as SceneNode;
 
-    useSceneStore.getState().addNode(node);
+    insertNode(node, this.startX, this.startY);
     useSelectionStore.getState().select(id);
     useToolStore.getState().setTool('move');
   }
