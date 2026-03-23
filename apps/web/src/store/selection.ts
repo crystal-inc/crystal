@@ -3,6 +3,7 @@ import { create } from 'zustand';
 interface SelectionState {
   selectedIds: Set<string>;
   hoveredId: string | null;
+  dropTargetFrameId: string | null;
 
   select: (id: string) => void;
   selectMultiple: (ids: string[]) => void;
@@ -10,11 +11,13 @@ interface SelectionState {
   clearSelection: () => void;
   toggleSelect: (id: string) => void;
   setHovered: (id: string | null) => void;
+  setDropTargetFrame: (id: string | null) => void;
 }
 
 export const useSelectionStore = create<SelectionState>((set) => ({
   selectedIds: new Set(),
   hoveredId: null,
+  dropTargetFrameId: null,
 
   select: (id) => set({ selectedIds: new Set([id]) }),
 
@@ -46,4 +49,5 @@ export const useSelectionStore = create<SelectionState>((set) => ({
     }),
 
   setHovered: (id) => set({ hoveredId: id }),
+  setDropTargetFrame: (id) => set({ dropTargetFrameId: id }),
 }));
