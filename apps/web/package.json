@@ -11,6 +11,7 @@
   },
   "dependencies": {
     "@dnd-kit/abstract": "^0.3.2",
+    "@dnd-kit/dom": "^0.3.2",
     "@dnd-kit/react": "^0.3.2",
     "@repo/ui-kit": "workspace:*",
     "lucide-react": "^0.577.0",
