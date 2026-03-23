@@ -30,8 +30,12 @@ export class KeyboardInteraction {
         const selectedIds = useSelectionStore.getState().selectedIds;
         if (selectedIds.size > 0) {
           for (const id of selectedIds) {
-            useSceneStore.getState().removeNode(id);
+            const state = useSceneStore.getState();
+            for (const desc of state.getDescendants(id)) {
+              clearFrameLockForNode(desc.id);
+            }
             clearFrameLockForNode(id);
+            state.removeNode(id);
           }
           useSelectionStore.getState().clearSelection();
         }
