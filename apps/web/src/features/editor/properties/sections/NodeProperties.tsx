@@ -9,6 +9,7 @@ import EffectsSection from './EffectsSection';
 import AppearanceSection from './AppearanceSection';
 import TextSection from './TextSection';
 import ArrowheadsSection from './ArrowheadsSection';
+import ImageSection from './ImageSection';
 
 export interface SectionProps {
   node: SceneNode;
@@ -23,6 +24,7 @@ const SECTION_RENDERERS: Record<SectionType, React.FC<SectionProps>> = {
   appearance: AppearanceSection,
   text: TextSection,
   arrowheads: ArrowheadsSection,
+  image: ImageSection,
 };
 
 export default memo(function NodeProperties({ node }: SectionProps) {
