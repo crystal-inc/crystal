@@ -8,7 +8,6 @@ export interface LayerDragControllerOptions {
   getNodeType(id: string): string | undefined;
   getNodeParentId(id: string): string | null | undefined;
   getDescendantIds(id: string): string[];
-  isEscapeLocked(sourceId: string, targetId: string): boolean;
   /** e.g. 'data-layer-id' */
   rowAttribute: string;
   onIntentChange(intent: DropIntent): void;
@@ -84,17 +83,13 @@ export class LayerDragController {
 
     if (nodeType === 'frame') {
       if (zone < 0.25) {
-        if (parentId && this.options.isEscapeLocked(this.sourceId, parentId)) return null;
         return { type: 'before', targetId, newParentId: parentId };
       } else if (zone > 0.75) {
-        if (parentId && this.options.isEscapeLocked(this.sourceId, parentId)) return null;
         return { type: 'after', targetId, newParentId: parentId };
       } else {
-        if (this.options.isEscapeLocked(this.sourceId, targetId)) return null;
         return { type: 'into', frameId: targetId };
       }
     } else {
-      if (parentId && this.options.isEscapeLocked(this.sourceId, parentId)) return null;
       if (zone < 0.5) {
         return { type: 'before', targetId, newParentId: parentId };
       } else {
