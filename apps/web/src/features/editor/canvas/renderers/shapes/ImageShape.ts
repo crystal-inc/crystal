@@ -2,7 +2,7 @@ import { Assets, Container, Graphics, Sprite, Texture } from 'pixi.js';
 import type { ImageNode } from '@/types/nodes/node';
 import type { DisplayObjectEntry } from '../NodeRegistry';
 import { applyEffects } from '../applyEffects';
-import { drawRoundedRect, setupContainer, updateContainer } from './drawStyles';
+import { drawRoundedRect, drawRectFillsAndStrokes, setupContainer, updateContainer } from './drawStyles';
 
 function drawPlaceholder(graphics: Graphics, node: ImageNode): void {
   graphics.clear();
@@ -54,6 +54,33 @@ function fitSprite(sprite: Sprite, node: ImageNode): void {
   }
 }
 
+function needsMask(node: ImageNode): boolean {
+  const cr = node.styles.cornerRadius;
+  const hasRadius = Array.isArray(cr) ? cr.some((r) => r > 0) : cr > 0;
+  return hasRadius || node.properties.fit === 'cover';
+}
+
+function updateMask(entry: DisplayObjectEntry, node: ImageNode): void {
+  if (!needsMask(node)) {
+    if (entry.mask) {
+      entry.displayObject.mask = null;
+      entry.mask.destroy();
+      entry.mask = undefined;
+    }
+    return;
+  }
+
+  if (!entry.mask) {
+    entry.mask = new Graphics();
+    entry.displayObject.addChild(entry.mask);
+  }
+
+  entry.mask.clear();
+  drawRoundedRect(entry.mask, 0, 0, node.width, node.height, node.styles.cornerRadius);
+  entry.mask.fill({ color: 0xffffff });
+  entry.displayObject.mask = entry.mask;
+}
+
 function loadTexture(entry: DisplayObjectEntry, node: ImageNode, src: string): void {
   const { displayObject, graphics } = entry;
 
@@ -77,8 +104,6 @@ function loadTexture(entry: DisplayObjectEntry, node: ImageNode, src: string): v
 
       entry.loadingState = 'loaded';
 
-      if (graphics) graphics.visible = false;
-
       if (entry.sprite) {
         entry.sprite.destroy();
       }
@@ -87,6 +112,12 @@ function loadTexture(entry: DisplayObjectEntry, node: ImageNode, src: string): v
       fitSprite(sprite, node);
       displayObject.addChild(sprite);
       entry.sprite = sprite;
+
+      if (graphics) {
+        drawRectFillsAndStrokes(graphics, node);
+      }
+
+      updateMask(entry, node);
     })
     .catch(() => {
       if (entry.loadedSrc !== src) return;
@@ -179,6 +210,8 @@ export function updateImage(entry: DisplayObjectEntry, node: ImageNode): void {
     }
   } else if (entry.loadingState === 'loaded' && entry.sprite) {
     fitSprite(entry.sprite, node);
+    if (graphics) drawRectFillsAndStrokes(graphics, node);
+    updateMask(entry, node);
   } else if (entry.loadingState !== 'loading' && graphics) {
     drawPlaceholder(graphics, node);
   }
