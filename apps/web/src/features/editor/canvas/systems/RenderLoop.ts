@@ -6,6 +6,7 @@ import type { NodeSync } from '../renderers/NodeSync';
 import type { BackgroundRenderer } from '../renderers/BackgroundRenderer';
 import type { SelectionRenderer } from '../renderers/SelectionRenderer';
 import type { MarqueeRenderer } from '../renderers/MarqueeRenderer';
+import type { CornerRadiusRenderer } from '../renderers/CornerRadiusRenderer';
 import type { CreationPreviewRenderer } from '../renderers/CreationPreview';
 import type { CreationHandler } from '../handlers/CreationHandler';
 import type { InteractionHandler } from '../handlers/InteractionHandler';
@@ -19,6 +20,7 @@ export interface RenderLoopDeps {
   backgroundRenderer: BackgroundRenderer;
   selectionRenderer: SelectionRenderer;
   marqueeRenderer: MarqueeRenderer;
+  cornerRadiusRenderer: CornerRadiusRenderer;
   creationPreview: CreationPreviewRenderer;
   creationHandler: CreationHandler;
   interactionHandler: InteractionHandler;
@@ -35,6 +37,7 @@ export class RenderLoop {
   private readonly backgroundRenderer: BackgroundRenderer;
   private readonly selectionRenderer: SelectionRenderer;
   private readonly marqueeRenderer: MarqueeRenderer;
+  private readonly cornerRadiusRenderer: CornerRadiusRenderer;
   private readonly creationPreview: CreationPreviewRenderer;
   private readonly creationHandler: CreationHandler;
   private readonly interactionHandler: InteractionHandler;
@@ -51,6 +54,7 @@ export class RenderLoop {
     this.backgroundRenderer = deps.backgroundRenderer;
     this.selectionRenderer = deps.selectionRenderer;
     this.marqueeRenderer = deps.marqueeRenderer;
+    this.cornerRadiusRenderer = deps.cornerRadiusRenderer;
     this.creationPreview = deps.creationPreview;
     this.creationHandler = deps.creationHandler;
     this.interactionHandler = deps.interactionHandler;
@@ -96,6 +100,7 @@ export class RenderLoop {
 
     if (this.dirtyTracker.dirtyNodes.size > 0 || this.dirtyTracker.dirtySelection || this.dirtyTracker.dirtyViewport) {
       this.selectionRenderer.update();
+      this.cornerRadiusRenderer.update(this.interactionHandler.isTransforming);
     }
 
     if (this.dirtyTracker.dirtyCursor) {

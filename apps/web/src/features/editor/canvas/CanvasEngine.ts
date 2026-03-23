@@ -8,6 +8,7 @@ import { EventRouter } from './systems/EventRouter';
 import { NavigationHandler } from './handlers/NavigationHandler';
 import { InteractionHandler } from './handlers/InteractionHandler';
 import { CreationHandler } from './handlers/CreationHandler';
+import { CornerRadiusRenderer } from './renderers/CornerRadiusRenderer';
 import { NodeRegistry } from './renderers/NodeRegistry';
 import { NodeSync } from './renderers/NodeSync';
 import { BackgroundRenderer } from './renderers/BackgroundRenderer';
@@ -29,6 +30,7 @@ export class CanvasEngine {
   nodeSync: NodeSync | null = null;
   backgroundRenderer: BackgroundRenderer | null = null;
   selectionRenderer: SelectionRenderer | null = null;
+  cornerRadiusRenderer: CornerRadiusRenderer | null = null;
   marqueeRenderer: MarqueeRenderer | null = null;
   creationPreview: CreationPreviewRenderer | null = null;
 
@@ -82,11 +84,13 @@ export class CanvasEngine {
   private createRenderers(): void {
     this.backgroundRenderer = new BackgroundRenderer();
     this.selectionRenderer = new SelectionRenderer();
+    this.cornerRadiusRenderer = new CornerRadiusRenderer();
     this.marqueeRenderer = new MarqueeRenderer();
     this.creationPreview = new CreationPreviewRenderer();
 
     this.backgroundLayer!.addChild(this.backgroundRenderer.graphics);
     this.uiLayer!.addChild(this.selectionRenderer.container);
+    this.uiLayer!.addChild(this.cornerRadiusRenderer.container);
     this.uiLayer!.addChild(this.marqueeRenderer.graphics);
     this.uiLayer!.addChild(this.creationPreview.graphics);
   }
@@ -103,6 +107,9 @@ export class CanvasEngine {
       this.contentLayer!,
       this.nodeRegistry,
       this.dirtyTracker,
+      this.selectionRenderer!,
+      this.cornerRadiusRenderer!,
+      this.cursorManager,
     );
     this.creationHandler = new CreationHandler();
 
@@ -122,6 +129,7 @@ export class CanvasEngine {
       backgroundRenderer: this.backgroundRenderer!,
       selectionRenderer: this.selectionRenderer!,
       marqueeRenderer: this.marqueeRenderer!,
+      cornerRadiusRenderer: this.cornerRadiusRenderer!,
       creationPreview: this.creationPreview!,
       creationHandler: this.creationHandler,
       interactionHandler: this.interactionHandler,
@@ -137,6 +145,7 @@ export class CanvasEngine {
     this.navigationHandler?.destroy();
     this.interactionHandler?.destroy();
     this.creationHandler?.destroy();
+    this.cornerRadiusRenderer?.destroy();
     this.nodeSync?.destroy();
     this.backgroundRenderer?.destroy();
     this.selectionRenderer?.destroy();

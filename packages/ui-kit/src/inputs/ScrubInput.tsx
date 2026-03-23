@@ -56,6 +56,15 @@ export function ScrubInput({
     requestAnimationFrame(() => inputRef.current?.select());
   };
 
+  const editValueRef = useRef(editValue);
+  editValueRef.current = editValue;
+
+  const onChangeRef = useRef(onChange);
+  onChangeRef.current = onChange;
+
+  const clampRef = useRef(clamp);
+  clampRef.current = clamp;
+
   const commitEdit = () => {
     setEditing(false);
     const parsed = parseFloat(editValue);
@@ -67,6 +76,17 @@ export function ScrubInput({
   const cancelEdit = () => {
     setEditing(false);
   };
+
+  // Commit on unmount if still editing (e.g. selection cleared while typing)
+  useEffect(() => {
+    if (!editing) return;
+    return () => {
+      const parsed = parseFloat(editValueRef.current);
+      if (!isNaN(parsed)) {
+        onChangeRef.current(clampRef.current(parsed));
+      }
+    };
+  }, [editing]);
 
   // --- Scrubbing ---
   const handleLabelPointerDown = (e: React.PointerEvent) => {

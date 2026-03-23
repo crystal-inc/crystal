@@ -31,7 +31,7 @@ export class MarqueeInteraction implements CanvasInteraction {
 
   constructor(private readonly ctx: HandlerContext) {}
 
-  onPointerDown(e: PointerEvent, worldPoint: Point): boolean {
+  onPointerDown(e: PointerEvent, worldPoint: Point, _canvasRect: DOMRect): boolean {
     if (useToolStore.getState().activeTool !== 'move') return false;
 
     if (!e.shiftKey) {
@@ -48,7 +48,7 @@ export class MarqueeInteraction implements CanvasInteraction {
     return true;
   }
 
-  onPointerMove(_e: PointerEvent, worldPoint: Point): void {
+  onPointerMove(_e: PointerEvent, worldPoint: Point, _canvasRect: DOMRect): void {
     if (!this.state) return;
     this.state.currentX = worldPoint.x;
     this.state.currentY = worldPoint.y;
