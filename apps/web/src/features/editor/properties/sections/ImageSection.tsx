@@ -14,7 +14,10 @@ export default function ImageSection({ node }: SectionProps) {
   function handleFileChange(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
     if (!file) return;
-    readFileAsDataURL(file).then((src) => updateProperties(node.id, { src }));
+    readFileAsDataURL(file)
+      .then((src) => updateProperties(node.id, { src }))
+      .catch(() => {});
+    e.target.value = '';
   }
 
   return (
