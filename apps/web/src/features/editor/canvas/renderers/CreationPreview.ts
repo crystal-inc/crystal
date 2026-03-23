@@ -1,4 +1,5 @@
 import { Graphics } from 'pixi.js';
+import { useThemeColor } from '@/hooks/useThemeColor';
 
 const PREVIEW_OPACITY = 0.5;
 
@@ -31,7 +32,7 @@ export class CreationPreviewRenderer {
     switch (preview.type) {
       case 'frame':
         this.graphics.rect(sx, sy, sw, sh);
-        this.graphics.stroke({ color: '#2196F3', width: 1 });
+        this.graphics.stroke({ color: useThemeColor.getCssVar('--selection'), width: 1 });
         break;
       case 'rect':
         this.graphics.rect(sx, sy, sw, sh);
@@ -53,7 +54,7 @@ export class CreationPreviewRenderer {
         break;
       case 'text':
         this.graphics.rect(sx, sy, Math.max(sw, 100 * scale), Math.max(sh, 20 * scale));
-        this.graphics.stroke({ color: '#2196F3', width: 1 });
+        this.graphics.stroke({ color: useThemeColor.getCssVar('--selection'), width: 1 });
         break;
     }
   }
