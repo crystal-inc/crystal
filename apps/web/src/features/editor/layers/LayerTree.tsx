@@ -3,8 +3,7 @@ import { DragDropProvider, PointerSensor } from '@dnd-kit/react';
 import { isSortable } from '@dnd-kit/react/sortable';
 import { useSceneStore } from '@/store/scene';
 import { useEscapeLockStore, trySetEscapeLock } from '@/features/editor/locks';
-import { getWorldTransform } from '@/utils/worldTransform';
-import { getParentWorldOffset } from '@/utils/bounds';
+import { moveNodePreservingWorldPosition } from '@/features/editor/hierarchy/moveNode';
 import type { SceneNode } from '@/types/nodes';
 import SortableLayerRow from './SortableLayerRow';
 import { RestrictToElement } from '@dnd-kit/dom/modifiers';
@@ -153,19 +152,7 @@ export default function LayerTree() {
     // The lock is cleared once the node is moved far enough away on the canvas (see InteractionHandler.onPointerUp).
     if (newParentId && lockStore.isBlocked(sourceId, newParentId)) return;
 
-    // Capture world-space position before reparenting so we can restore it afterwards.
-    // Reparenting changes the local coordinate origin; without this correction the node
-    // would jump on the canvas even though its logical position in the tree changed.
-    const worldPos = getWorldTransform(state.nodes, sourceId);
-
-    state.moveNode(sourceId, newParentId, insertStoreIndex);
-
-    // Re-express the same world position in the new parent's local coordinate space.
-    const newParentOffset = getParentWorldOffset(state.nodes, newParentId);
-    state.updateNode(sourceId, {
-      x: worldPos.x - newParentOffset.x,
-      y: worldPos.y - newParentOffset.y,
-    });
+    moveNodePreservingWorldPosition(sourceId, newParentId, insertStoreIndex);
 
     // If the node just left a frame, try to lock it out of that frame so canvas drag can't
     // pull it back in while the user hasn't explicitly moved it away yet.

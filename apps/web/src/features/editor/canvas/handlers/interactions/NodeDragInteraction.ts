@@ -20,7 +20,7 @@ import { hitTestTree } from '@/utils/hitTest';
 import { FRAME_ENTER_DELAY } from '@/constants/canvas';
 import { FrameEnterDwell } from '../helpers/FrameEnterDwell';
 import { DropHighlight } from '../helpers/DropHighlight';
-import { findDropTargetFrame } from '../helpers/findDropTargetFrame';
+import { findDropTargetFrame } from '@/features/editor/hierarchy/findDropTargetFrame';
 import type { CanvasInteraction, HandlerContext } from './CanvasInteraction';
 import type { Bounds, Point } from '@/types/geometry';
 
