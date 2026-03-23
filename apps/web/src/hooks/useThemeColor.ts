@@ -1,16 +1,16 @@
 import { useThemeStore } from '@/store/theme';
 
-function readCssVar(name: string): string {
+function _getCssVar(name: string): string {
   return getComputedStyle(document.documentElement).getPropertyValue(name).trim();
 }
 
-function useThemeColor() {
+export function useThemeColor() {
   // Subscribe to theme changes to trigger re-renders
   useThemeStore((s) => s.theme);
 
-  return readCssVar;
+  return _getCssVar;
 }
 
-useThemeColor.getCssVar = readCssVar;
-
-export { useThemeColor };
+export namespace useThemeColor {
+  export const getCssVar = _getCssVar;
+}
