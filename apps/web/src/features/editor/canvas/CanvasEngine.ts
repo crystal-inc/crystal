@@ -103,6 +103,7 @@ export class CanvasEngine {
     this.transformHandler = new TransformHandler(
       this.selectionRenderer!,
       this.dirtyTracker,
+      this.cursorManager,
     );
 
     // Event router

@@ -4,11 +4,9 @@ import { useSceneStore } from '@/store/scene';
 import { useViewportStore } from '@/store/viewport';
 import { getWorldTransform } from '@/utils/worldTransform';
 import { computeCombinedBounds, type HandlePosition } from '@/utils/transformMath';
+import { SELECTION_HANDLE_SIZE, SELECTION_ROTATE_ZONE, SELECTION_STROKE_COLOR } from '@/constants/canvas';
+import { SizeLabelRenderer } from './SizeLabelRenderer';
 import type { Point } from '@/types/geometry';
-
-const HANDLE_SIZE = 8;
-const ROTATE_ZONE = 10;
-const STROKE_COLOR = '#2196F3';
 
 export interface HandleHit {
   type: 'handle';
@@ -31,22 +29,28 @@ export class SelectionRenderer {
   readonly container = new Container();
   private boundaryGraphics: Graphics;
   private handleGraphics: Graphics;
+  private sizeLabel: SizeLabelRenderer;
   private handles: HandleInfo[] = [];
-  private cornerPositions: Point[] = [];
+  /** Each corner with its outward direction (away from bounding box center) */
+  private corners: { pos: Point; outX: number; outY: number }[] = [];
 
   constructor() {
     this.boundaryGraphics = new Graphics();
     this.handleGraphics = new Graphics();
+    this.sizeLabel = new SizeLabelRenderer();
     this.container.addChild(this.boundaryGraphics);
     this.container.addChild(this.handleGraphics);
+    this.container.addChild(this.sizeLabel.graphics);
+    this.container.addChild(this.sizeLabel.text);
     this.container.interactive = false;
   }
 
   update(): void {
     this.boundaryGraphics.clear();
     this.handleGraphics.clear();
+    this.sizeLabel.hide();
     this.handles = [];
-    this.cornerPositions = [];
+    this.corners = [];
 
     const selectedIds = useSelectionStore.getState().selectedIds;
     if (selectedIds.size === 0) return;
@@ -84,7 +88,7 @@ export class SelectionRenderer {
       this.boundaryGraphics.lineTo(corners[i].x, corners[i].y);
     }
     this.boundaryGraphics.closePath();
-    this.boundaryGraphics.stroke({ color: STROKE_COLOR, width: 1 });
+    this.boundaryGraphics.stroke({ color: SELECTION_STROKE_COLOR, width: 1 });
 
     const midpoints: Point[] = [];
     for (let i = 0; i < 4; i++) {
@@ -102,7 +106,18 @@ export class SelectionRenderer {
     ];
 
     this.drawHandles(handlePositions);
-    this.cornerPositions = [...corners];
+
+    // Store corners with outward directions (nw=-1,-1  ne=+1,-1  se=+1,+1  sw=-1,+1)
+    // For rotated objects, compute outward from center
+    this.corners = corners.map((c) => {
+      const dx = c.x - cx;
+      const dy = c.y - cy;
+      const len = Math.sqrt(dx * dx + dy * dy) || 1;
+      return { pos: c, outX: dx / len, outY: dy / len };
+    });
+
+    const bottomMid = midpoints[2];
+    this.sizeLabel.update(bottomMid.x, bottomMid.y, node.width, node.height);
   }
 
   private drawMultiSelection(
@@ -127,7 +142,7 @@ export class SelectionRenderer {
         this.boundaryGraphics.lineTo(corners[i].x, corners[i].y);
       }
       this.boundaryGraphics.closePath();
-      this.boundaryGraphics.stroke({ color: STROKE_COLOR, width: 1 });
+      this.boundaryGraphics.stroke({ color: SELECTION_STROKE_COLOR, width: 1 });
     }
 
     const bounds = computeCombinedBounds(nodes, selectedIds);
@@ -137,7 +152,7 @@ export class SelectionRenderer {
     const sh = bounds.height * viewport.scale;
 
     this.boundaryGraphics.rect(sx, sy, sw, sh);
-    this.boundaryGraphics.stroke({ color: STROKE_COLOR, width: 1, alpha: 0.5 });
+    this.boundaryGraphics.stroke({ color: SELECTION_STROKE_COLOR, width: 1, alpha: 0.5 });
 
     const corners: Point[] = [
       { x: sx, y: sy },
@@ -161,7 +176,17 @@ export class SelectionRenderer {
     ];
 
     this.drawHandles(handlePositions);
-    this.cornerPositions = [...corners];
+
+    const centerX = sx + sw / 2;
+    const centerY = sy + sh / 2;
+    this.corners = corners.map((c) => {
+      const dx = c.x - centerX;
+      const dy = c.y - centerY;
+      const len = Math.sqrt(dx * dx + dy * dy) || 1;
+      return { pos: c, outX: dx / len, outY: dy / len };
+    });
+
+    this.sizeLabel.update(sx + sw / 2, sy + sh, bounds.width, bounds.height);
   }
 
   private getRotatedCorners(
@@ -183,18 +208,18 @@ export class SelectionRenderer {
   }
 
   private drawHandles(handlePositions: [HandlePosition, Point][]): void {
-    const half = HANDLE_SIZE / 2;
+    const half = SELECTION_HANDLE_SIZE / 2;
     for (const [position, point] of handlePositions) {
-      this.handleGraphics.rect(point.x - half, point.y - half, HANDLE_SIZE, HANDLE_SIZE);
+      this.handleGraphics.rect(point.x - half, point.y - half, SELECTION_HANDLE_SIZE, SELECTION_HANDLE_SIZE);
       this.handleGraphics.fill({ color: '#ffffff' });
-      this.handleGraphics.stroke({ color: STROKE_COLOR, width: 1 });
+      this.handleGraphics.stroke({ color: SELECTION_STROKE_COLOR, width: 1 });
 
       this.handles.push({ position, screenX: point.x, screenY: point.y });
     }
   }
 
   hitTestHandles(screenX: number, screenY: number): SelectionHit {
-    const hitRadius = HANDLE_SIZE / 2 + 2;
+    const hitRadius = SELECTION_HANDLE_SIZE / 2 + 2;
 
     for (const handle of this.handles) {
       const dx = screenX - handle.screenX;
@@ -204,13 +229,18 @@ export class SelectionRenderer {
       }
     }
 
-    const rotateRadius = HANDLE_SIZE / 2 + ROTATE_ZONE;
-    for (const corner of this.cornerPositions) {
-      const dx = screenX - corner.x;
-      const dy = screenY - corner.y;
+    const rotateRadius = SELECTION_HANDLE_SIZE / 2 + SELECTION_ROTATE_ZONE;
+    for (const corner of this.corners) {
+      const dx = screenX - corner.pos.x;
+      const dy = screenY - corner.pos.y;
       const dist = dx * dx + dy * dy;
       if (dist > hitRadius * hitRadius && dist <= rotateRadius * rotateRadius) {
-        return { type: 'rotate' };
+        // Only trigger if cursor is in the outward direction from the corner
+        const len = Math.sqrt(dist);
+        const dotProduct = (dx / len) * corner.outX + (dy / len) * corner.outY;
+        if (dotProduct > 0.3) {
+          return { type: 'rotate' };
+        }
       }
     }
 
@@ -218,6 +248,7 @@ export class SelectionRenderer {
   }
 
   destroy(): void {
+    this.sizeLabel.destroy();
     this.container.destroy({ children: true });
   }
 }

@@ -56,6 +56,8 @@ export class EventRouter {
   };
 
   onPointerMove = (e: PointerEvent): void => {
+    this.canvasRect = this.canvas.getBoundingClientRect();
+
     if (this.navigationHandler.isActive) {
       this.navigationHandler.onPointerMove(e);
       return;
@@ -65,6 +67,9 @@ export class EventRouter {
       this.transformHandler.onPointerMove(e, this.canvasRect);
       return;
     }
+
+    // Update cursor on hover over handles/rotate zones
+    this.transformHandler.updateCursor(e.clientX, e.clientY, this.canvasRect);
 
     if (this.creationHandler.shouldHandle()) {
       this.creationHandler.onPointerMove(e, this.canvasRect);
