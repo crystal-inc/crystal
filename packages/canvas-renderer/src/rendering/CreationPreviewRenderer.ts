@@ -17,7 +17,7 @@ export interface PreviewState {
 
 export class CreationPreviewRenderer extends BaseRenderer {
   readonly name = 'creationPreview';
-  private graphics!: Graphics;
+  private graphics: Graphics | null = null;
   private preview: PreviewState | null = null;
 
   init(context: EngineContext): void {
@@ -43,6 +43,7 @@ export class CreationPreviewRenderer extends BaseRenderer {
   }
 
   private draw(): void {
+    if (!this.graphics) return;
     this.graphics.clear();
     if (!this.preview) return;
 
@@ -92,6 +93,6 @@ export class CreationPreviewRenderer extends BaseRenderer {
   }
 
   destroy(): void {
-    this.graphics.destroy();
+    this.graphics?.destroy();
   }
 }

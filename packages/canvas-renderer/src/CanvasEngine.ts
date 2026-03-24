@@ -93,8 +93,12 @@ export class CanvasEngine {
     if (!dirty.isEmpty) {
       this.systems.update();
       this.rendering.render(dirty);
-      this.app!.renderer.render(this.app!.stage);
     }
+
+    // Always re-render the Pixi stage — on-demand renderers (marquee,
+    // creation preview) draw directly to Graphics objects outside the
+    // dirty-flag cycle, so the stage must be flushed every frame.
+    this.app!.renderer.render(this.app!.stage);
   };
 
   destroy(): void {
@@ -110,10 +114,12 @@ export class CanvasEngine {
       canvas.removeEventListener('pointerup', this.onPointer);
     }
 
-    // Only destroy layers if init() completed (plugins received their init call)
+    // Only destroy layers if init() completed (plugins received their init call).
+    // Order matters: interactions may reference renderers during cleanup,
+    // so destroy interactions first, then renderers, then systems.
     if (this.context) {
-      this.rendering.destroy();
       this.interactions.destroy();
+      this.rendering.destroy();
       this.systems.destroy();
       this.renderers.clear();
       this.context.keyboard.destroy();
