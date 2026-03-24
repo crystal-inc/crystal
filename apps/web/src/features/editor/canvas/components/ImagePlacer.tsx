@@ -1,8 +1,8 @@
 import { useCallback } from 'react';
-import { useToolStore } from '@/store/tools';
+import { useToolStore } from '@/features/editor/shared/stores/tools';
 import { useSelectionStore } from '@/store/selection';
-import { registerImagePickerInput } from '@/utils/imagePicker';
-import { readFileAsDataURL, getImageDimensions } from '@/utils/image';
+import { registerImagePickerInput } from '@/features/editor/shared/utils/imagePicker';
+import { readFileAsDataURL, getImageDimensions } from '@/features/editor/shared/utils/image';
 import { toWorldPoint, buildImageNode } from '../utils/imageNode';
 import { insertNode } from '@/features/editor/hierarchy/insertNode';
 import { useKeyDown } from '@/shared/hooks/useKeyDown';

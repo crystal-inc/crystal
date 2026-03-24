@@ -2,7 +2,7 @@
 import { Section } from '@repo/ui-kit/layout/Section';
 import { useSelectionStore } from '@/store/selection';
 import { useSceneStore } from '@/store/scene';
-import { useToolStore } from '@/store/tools';
+import { useToolStore } from '@/features/editor/shared/stores/tools';
 import BackgroundSection from './sections/BackgroundSection';
 import NodeProperties from './sections/NodeProperties';
 import { FRAME_PRESETS } from '@repo/engine/nodes';

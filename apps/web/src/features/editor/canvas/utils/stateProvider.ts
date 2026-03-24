@@ -1,8 +1,8 @@
 import type { CanvasStateProvider } from '@repo/canvas-renderer';
 import { useSceneStore } from '@/store/scene';
 import { useSelectionStore } from '@/store/selection';
-import { useViewportStore } from '@/store/viewport';
-import { useToolStore } from '@/store/tools';
+import { useViewportStore } from '@/features/editor/shared/stores/viewport';
+import { useToolStore } from '@/features/editor/shared/stores/tools';
 import { useThemeStore } from '@/shared/stores/theme';
 import { useFrameLockStore } from '@/store/frameLock';
 

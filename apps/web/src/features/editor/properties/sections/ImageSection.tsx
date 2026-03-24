@@ -1,7 +1,7 @@
 import { useRef } from 'react';
 import { useSceneStore } from '@/store/scene';
 import { Section } from '@repo/ui-kit/layout/Section';
-import { readFileAsDataURL } from '@/utils/image';
+import { readFileAsDataURL } from '@/features/editor/shared/utils/image';
 import type { SectionProps } from './NodeProperties';
 
 export default function ImageSection({ node }: SectionProps) {

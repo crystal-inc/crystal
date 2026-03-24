@@ -1,4 +1,4 @@
-import { useViewportStore } from '@/store/viewport';
+import { useViewportStore } from '@/features/editor/shared/stores/viewport';
 import { screenToWorld } from '@repo/engine/geometry';
 import type { Point } from '@repo/engine/geometry';
 

@@ -1,6 +1,6 @@
 import { useSceneStore } from '@/store/scene';
 import { useSelectionStore } from '@/store/selection';
-import { useViewportStore } from '@/store/viewport';
+import { useViewportStore } from '@/features/editor/shared/stores/viewport';
 import { createNode } from '@repo/engine/nodes';
 import type { FramePreset } from '@repo/engine/nodes';
 

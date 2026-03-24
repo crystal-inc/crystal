@@ -1,12 +1,12 @@
 import { useState, useCallback, useRef } from 'react';
 import { TOOL_GROUPS } from '@/constants/tools';
 import { SHORTCUTS, matchesShortcut } from '@/constants/shortcuts';
-import { useToolStore } from '@/store/tools';
+import { useToolStore } from '@/features/editor/shared/stores/tools';
 import { useClickOutside } from '@/shared/hooks/useClickOutside';
 import { useKeyDown } from '@/shared/hooks/useKeyDown';
 import { ToolGroup } from './ToolGroup';
 import { SubToolDropdown } from './SubToolDropdown';
-import type { ToolDefinition } from '@/types/tools';
+import type { ToolDefinition } from '@/features/editor/shared/types/tools';
 
 function findToolById(id: string): ToolDefinition | undefined {
   for (const group of TOOL_GROUPS) {
