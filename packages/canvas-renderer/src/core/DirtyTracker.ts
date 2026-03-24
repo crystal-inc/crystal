@@ -28,7 +28,7 @@ export class DirtyTracker {
   private lastTool = '';
   private lastSubTool = '';
   private lastTheme = '';
-  private lastDotColor = '';
+  private lastDotColor = 0;
   private lastBackground = 0;
 
   constructor(private readonly state: CanvasStateProvider) {
