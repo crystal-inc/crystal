@@ -67,10 +67,10 @@ export class SelectionRenderer extends BaseRenderer {
     const { selectedIds, dropTargetFrameId } = this.context.state.getSelection();
     const graph = this.context.state.getGraph();
     const viewport = this.context.state.getViewport();
-    const { selectionColor } = this.context.state.getTheme();
+    const { selectionColor, primaryColor } = this.context.state.getTheme();
 
     if (dropTargetFrameId) {
-      this.drawDropTarget(dropTargetFrameId, graph, viewport, selectionColor);
+      this.drawDropTarget(dropTargetFrameId, graph, viewport, primaryColor);
     }
 
     if (selectedIds.size === 1) {

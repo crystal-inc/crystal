@@ -29,9 +29,9 @@ export interface CanvasStateProvider {
   getActiveTool(): { activeTool: string; activeSubTool: string; pendingImage: PendingImage | null };
   getTheme(): {
     theme: 'light' | 'dark';
-    dotColor: string;
+    dotColor: number;
     background: number;
-    primaryColor: string;
+    primaryColor: number;
     selectionColor: number;
   };
   getLocks(): {
