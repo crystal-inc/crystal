@@ -40,6 +40,8 @@ export class TransformInteraction implements CanvasInteraction {
   private state: TransformState | null = null;
   private cursorSet = false;
   private lastWorldPoint: Point = { x: 0, y: 0 };
+  private unsubKeyDown?: () => void;
+  private unsubKeyUp?: () => void;
   isActive = false;
 
   private readonly onKeyChange = (e: KeyboardEvent) => {
@@ -119,8 +121,8 @@ export class TransformInteraction implements CanvasInteraction {
     };
     this.lastWorldPoint = worldPoint;
     this.isActive = true;
-    window.addEventListener('keydown', this.onKeyChange);
-    window.addEventListener('keyup', this.onKeyChange);
+    this.unsubKeyDown = this.context.keyboard.onKeydown(this.onKeyChange);
+    this.unsubKeyUp = this.context.keyboard.onKeyup(this.onKeyChange);
     return true;
   }
 
@@ -225,7 +227,9 @@ export class TransformInteraction implements CanvasInteraction {
   }
 
   private removeKeyListeners(): void {
-    window.removeEventListener('keydown', this.onKeyChange);
-    window.removeEventListener('keyup', this.onKeyChange);
+    this.unsubKeyDown?.();
+    this.unsubKeyUp?.();
+    this.unsubKeyDown = undefined;
+    this.unsubKeyUp = undefined;
   }
 }
