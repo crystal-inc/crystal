@@ -1,6 +1,6 @@
 import { useState, useCallback, useRef } from 'react';
-import { TOOL_GROUPS } from '@/constants/tools';
-import { SHORTCUTS, matchesShortcut } from '@/constants/shortcuts';
+import { TOOL_GROUPS } from '../constants/tools';
+import { SHORTCUTS, matchesShortcut } from '../constants/shortcuts';
 import { useToolStore } from '@/features/editor/shared/stores/tools';
 import { useClickOutside } from '@/shared/hooks/useClickOutside';
 import { useKeyDown } from '@/shared/hooks/useKeyDown';
