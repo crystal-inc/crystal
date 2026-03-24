@@ -33,7 +33,11 @@ export class ClipRegion {
   }
 
   destroy(): void {
-    if (this.mask) { this.mask.destroy(); }
+    if (this.mask) {
+      this.childContainer.mask = null;
+      this.mask.destroy();
+      this.mask = null;
+    }
     this.childContainer.destroy({ children: true });
   }
 }
