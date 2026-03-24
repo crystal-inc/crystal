@@ -1,24 +1,10 @@
-import { nanoid } from 'nanoid';
 import { useSelectionStore } from '@/store/selection';
 import { useToolStore } from '@/store/tools';
 import { insertNode } from '@/features/editor/hierarchy/insertNode';
 import { getWorldPoint } from '@/utils/coordinateTransform';
-import {
-  DEFAULT_FRAME_STYLES,
-  DEFAULT_FRAME_PROPERTIES,
-  DEFAULT_RECT_STYLES,
-  DEFAULT_RECT_PROPERTIES,
-  DEFAULT_ELLIPSE_STYLES,
-  DEFAULT_ELLIPSE_PROPERTIES,
-  DEFAULT_TEXT_STYLES,
-  DEFAULT_TEXT_PROPERTIES,
-  DEFAULT_LINE_STYLES,
-  DEFAULT_LINE_PROPERTIES,
-  DEFAULT_ARROW_STYLES,
-  DEFAULT_ARROW_PROPERTIES,
-} from '@/constants/elementDefaults';
+import { createNode as engineCreateNode } from '@repo/engine/nodes';
 import type { PreviewState } from '../renderers/CreationPreview';
-import type { NodeType, SceneNode } from '@/types/nodes/node';
+import type { NodeType } from '@repo/engine/nodes';
 
 const MIN_SIZE = 2;
 
@@ -27,59 +13,27 @@ type CreationMode = 'drag' | 'point-to-point' | 'click';
 interface ElementConfig {
   type: NodeType;
   mode: CreationMode;
-  styles: any;
-  properties: any;
 }
 
 function getElementConfig(tool: string, subTool?: string): ElementConfig | null {
   switch (tool) {
     case 'frame':
-      return {
-        type: 'frame',
-        mode: 'drag',
-        styles: DEFAULT_FRAME_STYLES,
-        properties: DEFAULT_FRAME_PROPERTIES,
-      };
+      return { type: 'frame', mode: 'drag' };
     case 'shapes':
       switch (subTool) {
         case 'rectangle':
-          return {
-            type: 'rect',
-            mode: 'drag',
-            styles: DEFAULT_RECT_STYLES,
-            properties: DEFAULT_RECT_PROPERTIES,
-          };
+          return { type: 'rect', mode: 'drag' };
         case 'ellipse':
-          return {
-            type: 'ellipse',
-            mode: 'drag',
-            styles: DEFAULT_ELLIPSE_STYLES,
-            properties: DEFAULT_ELLIPSE_PROPERTIES,
-          };
+          return { type: 'ellipse', mode: 'drag' };
         case 'line':
-          return {
-            type: 'line',
-            mode: 'point-to-point',
-            styles: DEFAULT_LINE_STYLES,
-            properties: DEFAULT_LINE_PROPERTIES,
-          };
+          return { type: 'line', mode: 'point-to-point' };
         case 'arrow':
-          return {
-            type: 'arrow',
-            mode: 'point-to-point',
-            styles: DEFAULT_ARROW_STYLES,
-            properties: DEFAULT_ARROW_PROPERTIES,
-          };
+          return { type: 'arrow', mode: 'point-to-point' };
         default:
           return null;
       }
     case 'text':
-      return {
-        type: 'text',
-        mode: 'click',
-        styles: DEFAULT_TEXT_STYLES,
-        properties: DEFAULT_TEXT_PROPERTIES,
-      };
+      return { type: 'text', mode: 'click' };
     default:
       return null;
   }
@@ -197,32 +151,32 @@ export class CreationHandler {
   ): void {
     if (!this.config) return;
 
-    const id = nanoid();
-    const properties = { ...this.config.properties };
-    if (points && (this.config.type === 'line' || this.config.type === 'arrow')) {
-      properties.points = points;
+    let node;
+
+    if (this.config.type === 'line' || this.config.type === 'arrow') {
+      const startX = this.startX;
+      const startY = this.startY;
+      node = engineCreateNode(this.config.type, { x: 0, y: 0, width: 0, height: 0 }, {
+        points: { points: points ?? [[startX, startY], [startX, startY]] },
+      });
+    } else if (this.config.type === 'text') {
+      node = engineCreateNode('text', { x, y, width, height }, {
+        text: {
+          content: '',
+          fontSize: 16,
+          fontFamily: 'Inter',
+          fontWeight: 400,
+          lineHeight: 'auto',
+          textAlign: 'left',
+          verticalAlign: 'top',
+        },
+      });
+    } else {
+      node = engineCreateNode(this.config.type, { x, y, width, height });
     }
 
-    const node = {
-      id,
-      type: this.config.type,
-      name: this.config.type,
-      parentId: null,
-      childrenIds: [],
-      x,
-      y,
-      width,
-      height,
-      rotation: 0,
-      opacity: 1,
-      visible: true,
-      locked: false,
-      styles: structuredClone(this.config.styles),
-      properties,
-    } as SceneNode;
-
     insertNode(node, this.startX, this.startY);
-    useSelectionStore.getState().select(id);
+    useSelectionStore.getState().select(node.id);
     useToolStore.getState().setTool('move');
   }
 
