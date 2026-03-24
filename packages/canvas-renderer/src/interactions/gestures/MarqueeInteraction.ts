@@ -31,7 +31,7 @@ export class MarqueeInteraction implements CanvasInteraction {
   constructor(context: EngineContext) { this.context = context; }
 
   private get renderer(): MarqueeRenderer | undefined {
-    this._renderer ??= this.context.getRenderer<MarqueeRenderer>('marquee');
+    this._renderer ??= this.context.getPlugin<MarqueeRenderer>('marquee');
     return this._renderer;
   }
 

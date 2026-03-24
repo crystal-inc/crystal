@@ -53,11 +53,11 @@ export class TransformInteraction implements CanvasInteraction {
   constructor(context: EngineContext) { this.context = context; }
 
   private getSelectionRenderer() {
-    return this.context.getRenderer<{ hitTestHandles(x: number, y: number): SelectionHit }>('selectionRenderer');
+    return this.context.getPlugin<{ hitTestHandles(x: number, y: number): SelectionHit }>('selection');
   }
 
   private getCursorManager() {
-    return this.context.getRenderer<{ setTemporary(cursor: string): void; resetTemporary(): void }>('cursorManager');
+    return this.context.getPlugin<{ setTemporary(cursor: string): void; resetTemporary(): void }>('cursorManager');
   }
 
   onPointerDown(e: PointerEvent, worldPoint: Point, canvasRect: DOMRect): boolean {

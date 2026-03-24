@@ -6,14 +6,14 @@ import { KeyboardEmitter } from './core/KeyboardEmitter';
 import { SystemLayer } from './systems/SystemLayer';
 import { InteractionLayer } from './interactions/InteractionLayer';
 import { RenderingLayer } from './rendering/RenderingLayer';
-import type { BaseRenderer } from './rendering/RenderingLayer';
+import type { EnginePlugin } from './core/EnginePlugin';
 
 export class CanvasEngine {
   private app: Application | null = null;
   private context: EngineContext | null = null;
   private rafId: number | null = null;
   private dirtyTracker: DirtyTracker | null = null;
-  private renderers = new Map<string, BaseRenderer>();
+  private plugins = new Map<string, EnginePlugin>();
 
   readonly systems = new SystemLayer();
   readonly interactions = new InteractionLayer();
@@ -53,17 +53,18 @@ export class CanvasEngine {
       state: stateProvider,
       keyboard,
       dirtyTracker: this.dirtyTracker,
-      getRenderer: <T>(name: string) => this.renderers.get(name) as T | undefined,
+      getPlugin: <T>(name: string) => this.plugins.get(name) as T | undefined,
     };
 
     this.systems.initAll(this.context);
     this.interactions.initAll(this.context);
     this.rendering.initAll(this.context);
 
-    // Collect named renderers for getRenderer lookup
-    for (const plugin of (this.rendering as any).plugins) {
-      const renderer = plugin as BaseRenderer;
-      this.renderers.set(renderer.name, renderer);
+    // Collect named plugins for getPlugin lookup
+    for (const layer of [this.systems, this.interactions, this.rendering]) {
+      for (const plugin of (layer as any).plugins) {
+        this.plugins.set(plugin.name, plugin);
+      }
     }
 
     // Wire pointer events
@@ -121,7 +122,7 @@ export class CanvasEngine {
       this.interactions.destroy();
       this.rendering.destroy();
       this.systems.destroy();
-      this.renderers.clear();
+      this.plugins.clear();
       this.context.keyboard.destroy();
     }
 
