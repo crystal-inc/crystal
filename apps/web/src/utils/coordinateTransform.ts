@@ -1,17 +1,8 @@
 import { useViewportStore } from '@/store/viewport';
+import { screenToWorld } from '@repo/engine/geometry';
+import type { Point } from '@repo/engine/geometry';
 
-/**
- * Convert screen (client) coordinates to world coordinates,
- * accounting for viewport pan and zoom.
- */
-export function getWorldPoint(
-  clientX: number,
-  clientY: number,
-  canvasRect: DOMRect,
-): { x: number; y: number } {
-  const viewport = useViewportStore.getState();
-  return {
-    x: (clientX - canvasRect.left - viewport.x) / viewport.scale,
-    y: (clientY - canvasRect.top - viewport.y) / viewport.scale,
-  };
+export function getWorldPoint(clientX: number, clientY: number, canvasRect: DOMRect): Point {
+  const { x, y, scale } = useViewportStore.getState();
+  return screenToWorld(clientX - canvasRect.left, clientY - canvasRect.top, { x, y, scale });
 }
