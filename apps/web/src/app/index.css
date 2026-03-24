@@ -1,5 +1,5 @@
 @import "tailwindcss";
-@source "../../../packages/ui-kit/src";
+@source "../../../../packages/ui-kit/src";
 
 @custom-variant dark (&:where(.dark, .dark *));
 
