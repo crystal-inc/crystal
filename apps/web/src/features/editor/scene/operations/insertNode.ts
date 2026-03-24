@@ -1,4 +1,4 @@
-import { useSceneStore } from '@/store/scene';
+import { useSceneStore } from '@/features/editor/scene/stores/scene';
 import { findFrameAtPoint } from '@repo/engine/scene';
 import { getParentWorldOffset } from '@repo/engine/geometry';
 import type { BaseNode } from '@repo/engine/nodes';

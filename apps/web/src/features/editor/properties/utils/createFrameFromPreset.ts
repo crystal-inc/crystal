@@ -1,5 +1,5 @@
-import { useSceneStore } from '@/store/scene';
-import { useSelectionStore } from '@/store/selection';
+import { useSceneStore } from '@/features/editor/scene/stores/scene';
+import { useSelectionStore } from '@/features/editor/scene/stores/selection';
 import { useViewportStore } from '@/features/editor/shared/stores/viewport';
 import { createNode } from '@repo/engine/nodes';
 import type { FramePreset } from '@repo/engine/nodes';

@@ -1,10 +1,10 @@
 import type { CanvasStateProvider } from '@repo/canvas-renderer';
-import { useSceneStore } from '@/store/scene';
-import { useSelectionStore } from '@/store/selection';
+import { useSceneStore } from '@/features/editor/scene/stores/scene';
+import { useSelectionStore } from '@/features/editor/scene/stores/selection';
 import { useViewportStore } from '@/features/editor/shared/stores/viewport';
 import { useToolStore } from '@/features/editor/shared/stores/tools';
 import { useThemeStore } from '@/shared/stores/theme';
-import { useFrameLockStore } from '@/store/frameLock';
+import { useFrameLockStore } from '@/features/editor/scene/stores/frameLock';
 
 export function createStateProvider(): CanvasStateProvider {
   return {

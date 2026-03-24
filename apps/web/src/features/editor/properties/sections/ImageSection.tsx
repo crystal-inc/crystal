@@ -1,5 +1,5 @@
 import { useRef } from 'react';
-import { useSceneStore } from '@/store/scene';
+import { useSceneStore } from '@/features/editor/scene/stores/scene';
 import { Section } from '@repo/ui-kit/layout/Section';
 import { readFileAsDataURL } from '@/features/editor/shared/utils/image';
 import type { SectionProps } from './NodeProperties';

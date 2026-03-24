@@ -1,9 +1,9 @@
 import { useState, useMemo, useCallback, useEffect } from 'react';
 import { DragProvider } from '@repo/ui-kit/list/drag';
 import type { DragEndEvent } from '@repo/ui-kit/list/drag';
-import { useSceneStore } from '@/store/scene';
-import { trySetEscapeLock, trySetEnterLock } from '@/features/editor/locks';
-import { moveNodePreservingWorldPosition } from '@/features/editor/hierarchy/moveNode';
+import { useSceneStore } from '@/features/editor/scene/stores/scene';
+import { trySetEscapeLock, trySetEnterLock } from '@/features/editor/scene/operations/locks';
+import { moveNodePreservingWorldPosition } from '@/features/editor/scene/operations/moveNode';
 import type { BaseNode } from '@repo/engine/nodes';
 import DraggableLayerRow from './DraggableLayerRow';
 import { LayerDragController } from './LayerDragController';

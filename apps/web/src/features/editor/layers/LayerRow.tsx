@@ -1,5 +1,5 @@
 import { ChevronDown } from 'lucide-react';
-import { useSelectionStore } from '@/store/selection';
+import { useSelectionStore } from '@/features/editor/scene/stores/selection';
 import type { BaseNode } from '@repo/engine/nodes';
 
 const TYPE_ICONS: Record<string, string> = {
