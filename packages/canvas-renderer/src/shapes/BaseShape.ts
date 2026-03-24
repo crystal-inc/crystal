@@ -1,0 +1,65 @@
+import { Container, Graphics } from 'pixi.js';
+import type { BaseNode } from '@repo/engine/nodes';
+import type { EngineContext } from '../core/EnginePlugin';
+import { applyTransform, drawFills, drawStrokes } from './helpers';
+import { applyEffects } from './applyEffects';
+
+export abstract class BaseShape {
+  readonly container: Container;
+  protected graphics: Graphics;
+  protected node: BaseNode;
+  protected context: EngineContext;
+
+  constructor(node: BaseNode, context: EngineContext) {
+    this.node = node;
+    this.context = context;
+    this.container = new Container();
+    this.graphics = new Graphics();
+    this.container.addChild(this.graphics);
+  }
+
+  init(): void {
+    applyTransform(this.container, this.node);
+    this.onCreate();
+    this.applyNodeEffects();
+  }
+
+  update(node: BaseNode): void {
+    this.node = node;
+    applyTransform(this.container, this.node);
+    this.onUpdate();
+    this.applyNodeEffects();
+  }
+
+  destroy(): void {
+    this.onDestroy();
+    this.container.destroy({ children: true });
+  }
+
+  protected onCreate(): void { this.redraw(); }
+  protected onUpdate(): void { this.redraw(); }
+  protected onDestroy(): void {}
+
+  protected redraw(): void {
+    this.graphics.clear();
+    this.drawFills();
+    this.drawStrokes();
+  }
+
+  protected drawFills(): void {
+    const fills = this.node.components.fills?.fills ?? [];
+    drawFills(this.graphics, fills, (g) => this.drawShape(g));
+  }
+
+  protected drawStrokes(): void {
+    const strokes = this.node.components.strokes?.strokes ?? [];
+    drawStrokes(this.graphics, strokes, (g, inset) => this.drawShape(g, inset));
+  }
+
+  protected abstract drawShape(g: Graphics, inset?: number): void;
+
+  private applyNodeEffects(): void {
+    const effects = this.node.components.effects?.effects ?? [];
+    applyEffects(this.container, effects, this.node);
+  }
+}
