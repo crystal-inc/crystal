@@ -1,15 +1,15 @@
 import { memo } from 'react';
 import type { BaseNode } from '@repo/engine/nodes';
-import { ELEMENT_SECTIONS, type SectionType } from './config';
-import TransformSection from './TransformSection';
-import FillSection from './FillSection';
-import StrokeSection from './StrokeSection';
-import CornerRadiusSection from './CornerRadiusSection';
-import EffectsSection from './EffectsSection';
-import AppearanceSection from './AppearanceSection';
-import TextSection from './TextSection';
-import ArrowheadsSection from './ArrowheadsSection';
-import ImageSection from './ImageSection';
+import { ELEMENT_SECTIONS, type SectionType } from '../sections/config';
+import TransformSection from '../sections/TransformSection';
+import FillSection from '../sections/FillSection';
+import StrokeSection from '../sections/StrokeSection';
+import CornerRadiusSection from '../sections/CornerRadiusSection';
+import EffectsSection from '../sections/EffectsSection';
+import AppearanceSection from '../sections/AppearanceSection';
+import TextSection from '../sections/TextSection';
+import ArrowheadsSection from '../sections/ArrowheadsSection';
+import ImageSection from '../sections/ImageSection';
 
 export interface SectionProps {
   node: BaseNode;
