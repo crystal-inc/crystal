@@ -1,6 +1,6 @@
 import { BlurFilter, Container, Graphics, type Filter } from 'pixi.js';
 import type { Effect } from '@/types/nodes/styles';
-import type { SceneNode } from '@/types/nodes';
+import type { SceneNode } from '@repo/engine/nodes';
 import { drawRoundedRect } from './shapes/drawStyles';
 
 const res = window.devicePixelRatio ?? 1;

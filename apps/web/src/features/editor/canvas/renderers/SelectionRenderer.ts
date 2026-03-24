@@ -7,7 +7,7 @@ import { useThemeColor } from '@/hooks/useThemeColor';
 import { computeCombinedBounds, type HandlePosition } from '@/utils/transformMath';
 import { SELECTION_HANDLE_SIZE, SELECTION_ROTATE_ZONE, SELECTION_STROKE_COLOR } from '@/constants/canvas';
 import { SizeLabelRenderer } from './SizeLabelRenderer';
-import type { Point } from '@/types/geometry';
+import type { Point } from '@repo/engine/geometry';
 
 export interface HandleHit {
   type: 'handle';

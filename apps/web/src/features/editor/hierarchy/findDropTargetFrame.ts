@@ -1,7 +1,7 @@
 import { useSceneStore } from '@/store/scene';
 import { useFrameLockStore } from '@/features/editor/locks';
 import { overlapsFrame } from '@/utils/bounds';
-import type { Bounds } from '@/types/geometry';
+import type { Bounds } from '@repo/engine/geometry';
 
 /**
  * Returns the deepest frame in the scene that the dragged bounds overlap.

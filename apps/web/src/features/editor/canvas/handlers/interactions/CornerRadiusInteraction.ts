@@ -3,7 +3,7 @@ import { useSceneStore } from '@/store/scene';
 import { useSelectionStore } from '@/store/selection';
 import { useViewportStore } from '@/store/viewport';
 import { getWorldTransform } from '@/utils/worldTransform';
-import type { Point } from '@/types/geometry';
+import type { Point } from '@repo/engine/geometry';
 import type { CanvasInteraction, HandlerContext } from './CanvasInteraction';
 
 interface CornerRadiusState {

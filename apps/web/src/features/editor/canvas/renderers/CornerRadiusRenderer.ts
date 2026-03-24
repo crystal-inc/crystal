@@ -9,7 +9,7 @@ import {
   CORNER_RADIUS_HANDLE_HIT,
   CORNER_RADIUS_MIN_SIZE,
 } from '@/constants/canvas';
-import type { Point } from '@/types/geometry';
+import type { Point } from '@repo/engine/geometry';
 
 export type CornerIndex = 0 | 1 | 2 | 3;
 

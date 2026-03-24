@@ -13,7 +13,7 @@ import { useToolStore } from '@/store/tools';
 import { getIntersectionArea, getNodeWorldBounds } from '@/utils/bounds';
 import { MIN_DRAG_THRESHOLD } from '@/constants/canvas';
 import type { CanvasInteraction, HandlerContext } from './CanvasInteraction';
-import type { Bounds, Point } from '@/types/geometry';
+import type { Bounds, Point } from '@repo/engine/geometry';
 
 export interface MarqueeState {
   startX: number;

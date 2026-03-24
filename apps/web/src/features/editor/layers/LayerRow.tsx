@@ -1,6 +1,6 @@
 import { ChevronDown } from 'lucide-react';
 import { useSelectionStore } from '@/store/selection';
-import type { SceneNode } from '@/types/nodes';
+import type { SceneNode } from '@repo/engine/nodes';
 
 const TYPE_ICONS: Record<string, string> = {
   frame: '⊞',
