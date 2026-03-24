@@ -48,15 +48,12 @@ export class CreationPreviewRenderer extends BaseRenderer {
     if (!this.preview) return;
 
     const { x: viewportX, y: viewportY, scale } = this.context.state.getViewport();
-    const { theme } = this.context.state.getTheme();
+    const { selectionColor } = this.context.state.getTheme();
 
     const sx = this.preview.x * scale + viewportX;
     const sy = this.preview.y * scale + viewportY;
     const sw = this.preview.width * scale;
     const sh = this.preview.height * scale;
-
-    // Use a theme-appropriate selection color
-    const selectionColor = theme === 'dark' ? 0x4dabf7 : 0x2196f3;
 
     switch (this.preview.type) {
       case 'frame':

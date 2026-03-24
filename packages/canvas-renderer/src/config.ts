@@ -5,7 +5,6 @@ export const DOT_SPACING = 48;
 export const DOT_RADIUS = 1;
 
 // Selection
-export const SELECTION_STROKE_COLOR = 0x2196f3;
 export const SELECTION_HANDLE_SIZE = 8;
 export const SELECTION_ROTATE_ZONE = 20;
 

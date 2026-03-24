@@ -10,7 +10,7 @@ function mockProvider(overrides: Partial<CanvasStateProvider> = {}): CanvasState
     getSelection: () => ({ selectedIds: new Set(), hoveredId: null, dropTargetFrameId: null }),
     getViewport: () => ({ x: 0, y: 0, scale: 1 }),
     getActiveTool: () => ({ activeTool: 'move', activeSubTool: 'move', pendingImage: null }),
-    getTheme: () => ({ theme: 'light' as const, dotColor: '#ccc', background: 0xf5f5f5 }),
+    getTheme: () => ({ theme: 'light' as const, dotColor: '#ccc', background: 0xf5f5f5, primaryColor: '#4f6ef7', selectionColor: 0x2196f3 }),
     getLocks: () => ({ isEscapeLocked: () => false, isEnterLocked: () => false }),
     subscribe: () => () => {},
     addNode: vi.fn(), removeNode: vi.fn(), moveNode: vi.fn(),

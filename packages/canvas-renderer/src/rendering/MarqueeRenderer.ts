@@ -47,10 +47,10 @@ export class MarqueeRenderer extends BaseRenderer {
     const sw = Math.abs(this.marquee.currentX - this.marquee.startX) * scale;
     const sh = Math.abs(this.marquee.currentY - this.marquee.startY) * scale;
 
-    const color = 0x2196f3;
+    const { primaryColor } = this.context.state.getTheme();
     this.graphics.rect(sx, sy, sw, sh);
-    this.graphics.fill({ color, alpha: 0.1 });
-    this.graphics.stroke({ color, width: 1 });
+    this.graphics.fill({ color: primaryColor, alpha: 0.1 });
+    this.graphics.stroke({ color: primaryColor, width: 1 });
   }
 
   destroy(): void {
