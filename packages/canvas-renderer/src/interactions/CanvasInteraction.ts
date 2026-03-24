@@ -1,4 +1,3 @@
-import type { EngineContext } from '../core/EnginePlugin';
 import type { Point } from '@repo/engine/geometry';
 
 export interface CanvasInteraction {
