@@ -9,9 +9,8 @@ import type { SceneGraph } from '@repo/engine/scene';
 import {
   SELECTION_HANDLE_SIZE,
   SELECTION_ROTATE_ZONE,
-  SELECTION_STROKE_COLOR,
 } from '../config';
-import { SizeLabelRenderer } from './SizeLabelRenderer';
+import { SizeLabel } from './helpers/SizeLabel';
 
 export interface HandleHit {
   type: 'handle';
@@ -35,7 +34,7 @@ export class SelectionRenderer extends BaseRenderer {
   readonly container = new Container();
   private boundaryGraphics!: Graphics;
   private handleGraphics!: Graphics;
-  private sizeLabel!: SizeLabelRenderer;
+  private sizeLabel!: SizeLabel;
   private handles: HandleInfo[] = [];
   /** Each corner with its outward direction (away from bounding box center) */
   private corners: { pos: Point; outX: number; outY: number }[] = [];
@@ -44,7 +43,8 @@ export class SelectionRenderer extends BaseRenderer {
     super.init(context);
     this.boundaryGraphics = new Graphics();
     this.handleGraphics = new Graphics();
-    this.sizeLabel = new SizeLabelRenderer();
+    this.sizeLabel = new SizeLabel();
+    this.sizeLabel.init(context);
     this.container.addChild(this.boundaryGraphics);
     this.container.addChild(this.handleGraphics);
     this.container.addChild(this.sizeLabel.graphics);
@@ -67,15 +67,16 @@ export class SelectionRenderer extends BaseRenderer {
     const { selectedIds, dropTargetFrameId } = this.context.state.getSelection();
     const graph = this.context.state.getGraph();
     const viewport = this.context.state.getViewport();
+    const { selectionColor } = this.context.state.getTheme();
 
     if (dropTargetFrameId) {
-      this.drawDropTarget(dropTargetFrameId, graph, viewport);
+      this.drawDropTarget(dropTargetFrameId, graph, viewport, selectionColor);
     }
 
     if (selectedIds.size === 1) {
-      this.drawSingleSelection(selectedIds, graph, viewport);
+      this.drawSingleSelection(selectedIds, graph, viewport, selectionColor);
     } else if (selectedIds.size > 1) {
-      this.drawMultiSelection(selectedIds, graph, viewport);
+      this.drawMultiSelection(selectedIds, graph, viewport, selectionColor);
     }
   }
 
@@ -83,6 +84,7 @@ export class SelectionRenderer extends BaseRenderer {
     frameId: string,
     graph: SceneGraph,
     viewport: { x: number; y: number; scale: number },
+    selectionColor: number,
   ): void {
     const node = graph.getNode(frameId);
     if (!node) return;
@@ -94,13 +96,14 @@ export class SelectionRenderer extends BaseRenderer {
     const sh = node.components.transform.height * viewport.scale;
 
     this.boundaryGraphics.rect(sx, sy, sw, sh);
-    this.boundaryGraphics.stroke({ color: 0x2196f3, width: 2 });
+    this.boundaryGraphics.stroke({ color: selectionColor, width: 2 });
   }
 
   private drawSingleSelection(
     selectedIds: Set<string>,
     graph: SceneGraph,
     viewport: { x: number; y: number; scale: number },
+    selectionColor: number,
   ): void {
     const id = selectedIds.values().next().value!;
     const node = graph.getNode(id);
@@ -121,7 +124,7 @@ export class SelectionRenderer extends BaseRenderer {
       this.boundaryGraphics.lineTo(corners[i]!.x, corners[i]!.y);
     }
     this.boundaryGraphics.closePath();
-    this.boundaryGraphics.stroke({ color: SELECTION_STROKE_COLOR, width: 1 });
+    this.boundaryGraphics.stroke({ color: selectionColor, width: 1 });
 
     const midpoints: [Point, Point, Point, Point] = [
       {
@@ -149,7 +152,7 @@ export class SelectionRenderer extends BaseRenderer {
       ['w', midpoints[3]],
     ];
 
-    this.drawHandles(handlePositions);
+    this.drawHandles(handlePositions, selectionColor);
 
     this.corners = corners.map((c) => {
       const dx = c.x - cx;
@@ -166,6 +169,7 @@ export class SelectionRenderer extends BaseRenderer {
     selectedIds: Set<string>,
     graph: SceneGraph,
     viewport: { x: number; y: number; scale: number },
+    selectionColor: number,
   ): void {
     for (const id of selectedIds) {
       const node = graph.getNode(id);
@@ -185,7 +189,7 @@ export class SelectionRenderer extends BaseRenderer {
         this.boundaryGraphics.lineTo(corners[i]!.x, corners[i]!.y);
       }
       this.boundaryGraphics.closePath();
-      this.boundaryGraphics.stroke({ color: SELECTION_STROKE_COLOR, width: 1 });
+      this.boundaryGraphics.stroke({ color: selectionColor, width: 1 });
     }
 
     const bounds = computeCombinedBounds(graph, selectedIds);
@@ -195,7 +199,7 @@ export class SelectionRenderer extends BaseRenderer {
     const sh = bounds.height * viewport.scale;
 
     this.boundaryGraphics.rect(sx, sy, sw, sh);
-    this.boundaryGraphics.stroke({ color: SELECTION_STROKE_COLOR, width: 1, alpha: 0.5 });
+    this.boundaryGraphics.stroke({ color: selectionColor, width: 1, alpha: 0.5 });
 
     const corners: [Point, Point, Point, Point] = [
       { x: sx, y: sy },
@@ -218,7 +222,7 @@ export class SelectionRenderer extends BaseRenderer {
       ['w', midpoints[3]],
     ];
 
-    this.drawHandles(handlePositions);
+    this.drawHandles(handlePositions, selectionColor);
 
     const centerX = sx + sw / 2;
     const centerY = sy + sh / 2;
@@ -250,12 +254,12 @@ export class SelectionRenderer extends BaseRenderer {
     ];
   }
 
-  private drawHandles(handlePositions: [HandlePosition, Point][]): void {
+  private drawHandles(handlePositions: [HandlePosition, Point][], selectionColor: number): void {
     const half = SELECTION_HANDLE_SIZE / 2;
     for (const [position, point] of handlePositions) {
       this.handleGraphics.rect(point.x - half, point.y - half, SELECTION_HANDLE_SIZE, SELECTION_HANDLE_SIZE);
       this.handleGraphics.fill({ color: '#ffffff' });
-      this.handleGraphics.stroke({ color: SELECTION_STROKE_COLOR, width: 1 });
+      this.handleGraphics.stroke({ color: selectionColor, width: 1 });
 
       this.handles.push({ position, screenX: point.x, screenY: point.y });
     }
