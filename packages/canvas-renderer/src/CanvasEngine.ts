@@ -74,6 +74,7 @@ export class CanvasEngine {
     canvas.addEventListener('pointerdown', this.onPointerDown);
     canvas.addEventListener('pointermove', this.onPointer);
     canvas.addEventListener('pointerup', this.onPointerUp);
+    canvas.addEventListener('pointercancel', this.onPointerUp);
 
     // Initial full render
     this.dirtyTracker.markAll();
@@ -123,6 +124,7 @@ export class CanvasEngine {
       canvas.removeEventListener('pointerdown', this.onPointerDown);
       canvas.removeEventListener('pointermove', this.onPointer);
       canvas.removeEventListener('pointerup', this.onPointerUp);
+      canvas.removeEventListener('pointercancel', this.onPointerUp);
     }
 
     // Only destroy layers if init() completed (plugins received their init call).
