@@ -21,7 +21,8 @@
 
 import { useFrameLockStore } from '@/store/frameLock';
 import { useSceneStore } from '@/store/scene';
-import { getNodeWorldBounds, overlapsFrame } from '@/utils/bounds';
+import { getNodeWorldBounds, overlapsFrame } from '@repo/engine/geometry';
+import { DROP_OVERLAP_THRESHOLD } from '@/constants/canvas';
 
 export { useFrameLockStore };
 
@@ -34,11 +35,11 @@ export { useFrameLockStore };
  * Call after reparenting a node away from a frame via the layers panel.
  */
 export function trySetEscapeLock(sourceId: string, frameId: string): void {
-  const nodes = useSceneStore.getState().nodes;
-  const itemBounds = getNodeWorldBounds(nodes, sourceId);
-  const frameBounds = getNodeWorldBounds(nodes, frameId);
+  const graph = useSceneStore.getState().graph;
+  const itemBounds = getNodeWorldBounds(graph, sourceId);
+  const frameBounds = getNodeWorldBounds(graph, frameId);
 
-  if (overlapsFrame(itemBounds, frameBounds)) {
+  if (overlapsFrame(itemBounds, frameBounds, DROP_OVERLAP_THRESHOLD)) {
     useFrameLockStore.getState().setLock(sourceId, frameId, 'escape');
   }
 }
@@ -52,11 +53,11 @@ export function trySetEscapeLock(sourceId: string, frameId: string): void {
  * Call after reparenting a node into a frame via the layers panel.
  */
 export function trySetEnterLock(sourceId: string, frameId: string): void {
-  const nodes = useSceneStore.getState().nodes;
-  const itemBounds = getNodeWorldBounds(nodes, sourceId);
-  const frameBounds = getNodeWorldBounds(nodes, frameId);
+  const graph = useSceneStore.getState().graph;
+  const itemBounds = getNodeWorldBounds(graph, sourceId);
+  const frameBounds = getNodeWorldBounds(graph, frameId);
 
-  if (!overlapsFrame(itemBounds, frameBounds)) {
+  if (!overlapsFrame(itemBounds, frameBounds, DROP_OVERLAP_THRESHOLD)) {
     useFrameLockStore.getState().setLock(sourceId, frameId, 'enter');
   }
 }
@@ -75,15 +76,16 @@ export function tryReleaseFrameLock(nodeId: string): void {
   const lock = lockStore.locks.get(nodeId);
   if (!lock) return;
 
-  const nodes = useSceneStore.getState().nodes;
-  if (!nodes.has(lock.frameId) || !nodes.has(nodeId)) {
+  const graph = useSceneStore.getState().graph;
+  if (!graph.getNode(lock.frameId) || !graph.getNode(nodeId)) {
     lockStore.clearLock(nodeId);
     return;
   }
 
   const overlaps = overlapsFrame(
-    getNodeWorldBounds(nodes, nodeId),
-    getNodeWorldBounds(nodes, lock.frameId),
+    getNodeWorldBounds(graph, nodeId),
+    getNodeWorldBounds(graph, lock.frameId),
+    DROP_OVERLAP_THRESHOLD,
   );
 
   const shouldRelease = lock.kind === 'escape' ? !overlaps : overlaps;

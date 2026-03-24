@@ -1,17 +1,15 @@
 import { useSceneStore } from '@/store/scene';
 import { useSelectionStore } from '@/store/selection';
-import { getWorldTransform } from '@/utils/worldTransform';
-import { getParentWorldOffset } from '@/utils/bounds';
 import {
+  getWorldTransform,
+  getParentWorldOffset,
   computeCombinedBounds,
   computeResize,
   computeScale,
   computeRotate,
   collectDescendantSnapshots,
-  type HandlePosition,
-  type TransformSnapshot,
-} from '@/utils/transformMath';
-import type { Point } from '@repo/engine/geometry';
+} from '@repo/engine/geometry';
+import type { Point, HandlePosition, TransformSnapshot } from '@repo/engine/geometry';
 import type { CanvasInteraction, HandlerContext } from './CanvasInteraction';
 
 type TransformMode = 'resize' | 'scale' | 'rotate';
@@ -61,25 +59,25 @@ export class TransformInteraction implements CanvasInteraction {
     const hit = this.ctx.selectionRenderer.hitTestHandles(screenX, screenY);
     if (!hit) return false;
 
-    const sceneNodes = useSceneStore.getState().nodes;
+    const graph = useSceneStore.getState().graph;
 
     const startNodes = new Map<string, TransformSnapshot>();
     for (const id of selectedIds) {
-      const node = sceneNodes.get(id);
+      const node = graph.getNode(id);
       if (!node) continue;
-      const world = getWorldTransform(sceneNodes, id);
+      const world = getWorldTransform(graph, id);
       startNodes.set(id, {
         x: world.x,
         y: world.y,
-        width: node.width,
-        height: node.height,
-        rotation: node.rotation,
+        width: node.components.transform.width,
+        height: node.components.transform.height,
+        rotation: node.components.transform.rotation,
       });
     }
 
-    const startDescendants = collectDescendantSnapshots(selectedIds, sceneNodes);
+    const startDescendants = collectDescendantSnapshots(graph, selectedIds);
 
-    const startBounds = computeCombinedBounds(sceneNodes, selectedIds);
+    const startBounds = computeCombinedBounds(graph, selectedIds);
     const startCenter: Point = {
       x: startBounds.x + startBounds.width / 2,
       y: startBounds.y + startBounds.height / 2,
@@ -153,15 +151,16 @@ export class TransformInteraction implements CanvasInteraction {
     }
 
     const store = useSceneStore.getState();
+    const graph = store.graph;
     for (const [id, partial] of updates) {
-      const node = store.nodes.get(id);
+      const node = graph.getNode(id);
       if (!node) continue;
 
       const isTopLevelSelected = startNodes.has(id);
       const localPartial: Record<string, number> = {};
 
       if (isTopLevelSelected) {
-        const parentOffset = getParentWorldOffset(store.nodes, node.parentId);
+        const parentOffset = getParentWorldOffset(graph, node.parentId);
         if (partial.x !== undefined) localPartial.x = partial.x - parentOffset.x;
         if (partial.y !== undefined) localPartial.y = partial.y - parentOffset.y;
       } else {
@@ -172,7 +171,7 @@ export class TransformInteraction implements CanvasInteraction {
       if (partial.height !== undefined) localPartial.height = partial.height;
       if (partial.rotation !== undefined) localPartial.rotation = partial.rotation;
 
-      store.updateNode(id, localPartial);
+      store.updateComponent(id, 'transform', localPartial);
     }
   }
 

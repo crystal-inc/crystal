@@ -2,7 +2,7 @@ import type { CornerIndex } from '../../renderers/CornerRadiusRenderer';
 import { useSceneStore } from '@/store/scene';
 import { useSelectionStore } from '@/store/selection';
 import { useViewportStore } from '@/store/viewport';
-import { getWorldTransform } from '@/utils/worldTransform';
+import { getWorldTransform } from '@repo/engine/geometry';
 import type { Point } from '@repo/engine/geometry';
 import type { CanvasInteraction, HandlerContext } from './CanvasInteraction';
 
@@ -39,22 +39,23 @@ export class CornerRadiusInteraction implements CanvasInteraction {
 
     const selectedIds = useSelectionStore.getState().selectedIds;
     const nodeId = selectedIds.values().next().value!;
-    const nodes = useSceneStore.getState().nodes;
-    const node = nodes.get(nodeId);
+    const graph = useSceneStore.getState().graph;
+    const node = graph.getNode(nodeId);
     if (!node) return false;
 
     const viewport = useViewportStore.getState();
-    const world = getWorldTransform(nodes, nodeId);
+    const world = getWorldTransform(graph, nodeId);
     const rad = (world.rotation * Math.PI) / 180;
     const cos = Math.cos(rad);
     const sin = Math.sin(rad);
 
+    const t = node.components.transform;
     // Compute corner screen position
-    const cx = (world.x + node.width / 2) * viewport.scale + viewport.x;
-    const cy = (world.y + node.height / 2) * viewport.scale + viewport.y;
+    const cx = (world.x + t.width / 2) * viewport.scale + viewport.x;
+    const cy = (world.y + t.height / 2) * viewport.scale + viewport.y;
     const frac = CORNER_FRACS[hit.cornerIndex];
-    const localX = (frac.x - 0.5) * node.width;
-    const localY = (frac.y - 0.5) * node.height;
+    const localX = (frac.x - 0.5) * t.width;
+    const localY = (frac.y - 0.5) * t.height;
     const cornerScreenX = cx + (localX * cos - localY * sin) * viewport.scale;
     const cornerScreenY = cy + (localX * sin + localY * cos) * viewport.scale;
 
@@ -63,12 +64,13 @@ export class CornerRadiusInteraction implements CanvasInteraction {
     const dy = cy - cornerScreenY;
     const len = Math.sqrt(dx * dx + dy * dy) || 1;
 
-    const perCorner = e.altKey || Array.isArray(node.styles.cornerRadius);
+    const currentRadius = node.components.cornerRadius?.cornerRadius ?? 0;
+    const perCorner = e.altKey || Array.isArray(currentRadius);
 
     this.state = {
       nodeId,
       cornerIndex: hit.cornerIndex,
-      startRadius: node.styles.cornerRadius,
+      startRadius: currentRadius,
       cornerScreen: { x: cornerScreenX, y: cornerScreenY },
       diagNorm: { x: dx / len, y: dy / len },
       perCorner,
@@ -92,23 +94,24 @@ export class CornerRadiusInteraction implements CanvasInteraction {
     const projected = cursorDx * diagNorm.x + cursorDy * diagNorm.y;
 
     const viewport = useViewportStore.getState();
-    const nodes = useSceneStore.getState().nodes;
-    const node = nodes.get(nodeId);
+    const graph = useSceneStore.getState().graph;
+    const node = graph.getNode(nodeId);
     if (!node) return;
 
-    const maxRadius = Math.min(node.width, node.height) / 2;
+    const t = node.components.transform;
+    const maxRadius = Math.min(t.width, t.height) / 2;
     const worldRadius = Math.max(0, Math.min(projected / (Math.SQRT2 * viewport.scale), maxRadius));
     const rounded = Math.round(worldRadius);
 
     if (perCorner) {
-      const current = node.styles.cornerRadius;
+      const current = node.components.cornerRadius?.cornerRadius ?? 0;
       const arr: [number, number, number, number] = Array.isArray(current)
         ? [...current]
         : [current, current, current, current];
       arr[cornerIndex] = rounded;
-      useSceneStore.getState().updateStyles(nodeId, { cornerRadius: arr });
+      useSceneStore.getState().updateComponent(nodeId, 'cornerRadius', { cornerRadius: arr });
     } else {
-      useSceneStore.getState().updateStyles(nodeId, { cornerRadius: rounded });
+      useSceneStore.getState().updateComponent(nodeId, 'cornerRadius', { cornerRadius: rounded });
     }
   }
 
