@@ -10,11 +10,16 @@ export class DropHighlight {
 
   start(nodeId: string): void {
     this.stop();
-    this.unsubscribe = useSceneStore.subscribe((state, prevState) => {
-      const curr = state.nodes.get(nodeId);
-      const prev = prevState.nodes.get(nodeId);
-      if (!curr || curr.parentId === prev?.parentId) return;
-      const parentNode = curr.parentId ? state.nodes.get(curr.parentId) : null;
+    let prevParentId: string | null | undefined;
+    const graph = useSceneStore.getState().graph;
+    const initNode = graph.getNode(nodeId);
+    prevParentId = initNode?.parentId;
+
+    this.unsubscribe = useSceneStore.subscribe((state) => {
+      const curr = state.graph.getNode(nodeId);
+      if (!curr || curr.parentId === prevParentId) return;
+      prevParentId = curr.parentId;
+      const parentNode = curr.parentId ? state.graph.getNode(curr.parentId) : null;
       useSelectionStore.getState().setDropTargetFrame(
         parentNode?.type === 'frame' ? curr.parentId : null,
       );

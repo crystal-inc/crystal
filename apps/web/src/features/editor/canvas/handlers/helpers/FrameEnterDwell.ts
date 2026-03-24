@@ -1,6 +1,5 @@
 import { useSceneStore } from '@/store/scene';
-import { getWorldTransform } from '@/utils/worldTransform';
-import { getParentWorldOffset } from '@/utils/bounds';
+import { getWorldTransform, getParentWorldOffset } from '@repo/engine/geometry';
 import type { Bounds } from '@repo/engine/geometry';
 
 interface DragContext {
@@ -70,16 +69,18 @@ export class FrameEnterDwell {
 
   private enterFrame(frameId: string, { nodeId, excludeIds }: DragContext): void {
     const store = useSceneStore.getState();
-    const node = store.nodes.get(nodeId);
+    const graph = store.graph;
+    const node = graph.getNode(nodeId);
     if (!node) return;
 
     // Re-verify overlap in case state changed between scheduling and committing.
-    const worldPos = getWorldTransform(store.nodes, nodeId);
-    const draggedBounds: Bounds = { x: worldPos.x, y: worldPos.y, width: node.width, height: node.height };
+    const worldPos = getWorldTransform(graph, nodeId);
+    const t = node.components.transform;
+    const draggedBounds: Bounds = { x: worldPos.x, y: worldPos.y, width: t.width, height: t.height };
     if (this.findDropTarget(draggedBounds, excludeIds) !== frameId) return;
 
-    const parentOffset = getParentWorldOffset(store.nodes, frameId);
-    store.updateNode(nodeId, { x: worldPos.x - parentOffset.x, y: worldPos.y - parentOffset.y });
+    const parentOffset = getParentWorldOffset(graph, frameId);
+    store.updateComponent(nodeId, 'transform', { x: worldPos.x - parentOffset.x, y: worldPos.y - parentOffset.y });
     store.moveNode(nodeId, frameId);
   }
 }

@@ -15,9 +15,8 @@ import { useSceneStore } from '@/store/scene';
 import { useSelectionStore } from '@/store/selection';
 import { useToolStore } from '@/store/tools';
 import { tryReleaseFrameLock, useFrameLockStore } from '@/features/editor/locks';
-import { getWorldTransform } from '@/utils/worldTransform';
-import { getParentWorldOffset } from '@/utils/bounds';
-import { hitTestTree } from '@/utils/hitTest';
+import { getWorldTransform, getParentWorldOffset, getNodeWorldBounds } from '@repo/engine/geometry';
+import { hitTest } from '@repo/engine/scene';
 import { FRAME_ENTER_DELAY } from '@/constants/canvas';
 import { FrameEnterDwell } from '../helpers/FrameEnterDwell';
 import { DropHighlight } from '../helpers/DropHighlight';
@@ -51,15 +50,8 @@ export class NodeDragInteraction implements CanvasInteraction {
   onPointerDown(e: PointerEvent, worldPoint: Point, _canvasRect: DOMRect): boolean {
     if (useToolStore.getState().activeTool !== 'move') return false;
 
-    const store = useSceneStore.getState();
-    let nodeId: string | null = null;
-    for (const rootId of [...store.rootIds].reverse()) {
-      const hit = hitTestTree(rootId, worldPoint.x, worldPoint.y, store.nodes);
-      if (hit) {
-        nodeId = hit;
-        break;
-      }
-    }
+    const graph = useSceneStore.getState().graph;
+    const nodeId = hitTest(graph, worldPoint, (id) => getNodeWorldBounds(graph, id));
     if (!nodeId) return false;
 
     if (e.shiftKey) {
@@ -68,10 +60,11 @@ export class NodeDragInteraction implements CanvasInteraction {
       useSelectionStore.getState().select(nodeId);
     }
 
-    const node = store.nodes.get(nodeId);
+    const node = graph.getNode(nodeId);
     if (!node) return false;
 
-    const worldPos = getWorldTransform(store.nodes, nodeId);
+    const store = useSceneStore.getState();
+    const worldPos = getWorldTransform(graph, nodeId);
     const excludeIds = new Set([nodeId, ...store.getDescendants(nodeId).map((d) => d.id)]);
 
     this.moveState = {
@@ -97,10 +90,12 @@ export class NodeDragInteraction implements CanvasInteraction {
     const targetWorldY = nodeStartWorldY + (worldPoint.y - cursorStartWorldY);
 
     const store = useSceneStore.getState();
-    const node = store.nodes.get(nodeId);
+    const graph = store.graph;
+    const node = graph.getNode(nodeId);
     if (!node) return;
 
-    const draggedBounds: Bounds = { x: targetWorldX, y: targetWorldY, width: node.width, height: node.height };
+    const t = node.components.transform;
+    const draggedBounds: Bounds = { x: targetWorldX, y: targetWorldY, width: t.width, height: t.height };
     const candidateParentId = findDropTargetFrame(draggedBounds, excludeIds, nodeId);
     const currentParentId = node.parentId;
 
@@ -110,8 +105,8 @@ export class NodeDragInteraction implements CanvasInteraction {
       this.dwell.schedule(candidateParentId, { nodeId, excludeIds });
 
       // Stay in current parent while waiting.
-      const parentOffset = getParentWorldOffset(store.nodes, currentParentId);
-      store.updateNode(nodeId, { x: targetWorldX - parentOffset.x, y: targetWorldY - parentOffset.y });
+      const parentOffset = getParentWorldOffset(graph, currentParentId);
+      store.updateComponent(nodeId, 'transform', { x: targetWorldX - parentOffset.x, y: targetWorldY - parentOffset.y });
     } else {
       // Leaving a frame or moving within the same parent — immediate, no dwell.
       this.dwell.cancel();
@@ -124,8 +119,8 @@ export class NodeDragInteraction implements CanvasInteraction {
       // When enter-locked the node stays in currentParentId, so its local position
       // must be computed relative to that frame — not to candidateParentId.
       const effectiveParentId = enterLocked ? currentParentId : candidateParentId;
-      const parentOffset = getParentWorldOffset(store.nodes, effectiveParentId);
-      store.updateNode(nodeId, { x: targetWorldX - parentOffset.x, y: targetWorldY - parentOffset.y });
+      const parentOffset = getParentWorldOffset(graph, effectiveParentId);
+      store.updateComponent(nodeId, 'transform', { x: targetWorldX - parentOffset.x, y: targetWorldY - parentOffset.y });
 
       if (candidateParentId !== currentParentId && !enterLocked) {
         store.moveNode(nodeId, candidateParentId);

@@ -10,7 +10,7 @@
 import { useSceneStore } from '@/store/scene';
 import { useSelectionStore } from '@/store/selection';
 import { useToolStore } from '@/store/tools';
-import { getIntersectionArea, getNodeWorldBounds } from '@/utils/bounds';
+import { getIntersectionArea, getNodeWorldBounds } from '@repo/engine/geometry';
 import { MIN_DRAG_THRESHOLD } from '@/constants/canvas';
 import type { CanvasInteraction, HandlerContext } from './CanvasInteraction';
 import type { Bounds, Point } from '@repo/engine/geometry';
@@ -81,12 +81,13 @@ export class MarqueeInteraction implements CanvasInteraction {
 
     if (mw < MIN_DRAG_THRESHOLD && mh < MIN_DRAG_THRESHOLD) return;
 
-    const { nodes } = useSceneStore.getState();
+    const graph = useSceneStore.getState().graph;
+    const allNodes = graph.getAllNodes();
     const marqueeBounds: Bounds = { x: mx, y: my, width: mw, height: mh };
     const intersecting: string[] = [];
 
-    for (const [id] of nodes) {
-      if (getIntersectionArea(getNodeWorldBounds(nodes, id), marqueeBounds) > 0) {
+    for (const [id] of allNodes) {
+      if (getIntersectionArea(getNodeWorldBounds(graph, id), marqueeBounds) > 0) {
         intersecting.push(id);
       }
     }
