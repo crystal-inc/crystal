@@ -1,6 +1,6 @@
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
-import type { Theme, BackgroundOptions } from '@/types/theme';
+import type { Theme, BackgroundOptions } from '@/shared/types/theme';
 
 interface ThemeState {
   theme: Theme;

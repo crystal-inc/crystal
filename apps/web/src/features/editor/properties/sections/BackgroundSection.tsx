@@ -2,7 +2,7 @@ import { Grid3X3, Square } from 'lucide-react';
 import { IconButton } from '@repo/ui-kit/buttons/IconButton';
 import { Row } from '@repo/ui-kit/layout/Row';
 import { ColorPicker } from '@repo/ui-kit/inputs/ColorPicker';
-import { useThemeStore } from '@/store/theme';
+import { useThemeStore } from '@/shared/stores/theme';
 
 // TODO: Move to CSS variables (--canvas-bg-1 through --canvas-bg-5) to follow theme token convention
 const LIGHT_COLORS = ['#ffffff', '#f8f9fb', '#f0f1f5', '#e8e9ee', '#dfe0e6'];

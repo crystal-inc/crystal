@@ -3,7 +3,7 @@ import { useSceneStore } from '@/store/scene';
 import { useSelectionStore } from '@/store/selection';
 import { useViewportStore } from '@/store/viewport';
 import { useToolStore } from '@/store/tools';
-import { useThemeStore } from '@/store/theme';
+import { useThemeStore } from '@/shared/stores/theme';
 import { useFrameLockStore } from '@/store/frameLock';
 
 export function createStateProvider(): CanvasStateProvider {

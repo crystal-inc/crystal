@@ -5,7 +5,7 @@ import { registerImagePickerInput } from '@/utils/imagePicker';
 import { readFileAsDataURL, getImageDimensions } from '@/utils/image';
 import { toWorldPoint, buildImageNode } from '../utils/imageNode';
 import { insertNode } from '@/features/editor/hierarchy/insertNode';
-import { useKeyDown } from '@/hooks/useKeyDown';
+import { useKeyDown } from '@/shared/hooks/useKeyDown';
 
 export function ImagePlacer() {
   const pendingImage = useToolStore((s) => s.pendingImage);
