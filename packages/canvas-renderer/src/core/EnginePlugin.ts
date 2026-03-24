@@ -1,6 +1,7 @@
 // packages/canvas-renderer/src/core/EnginePlugin.ts
 import type { Application, Container } from 'pixi.js';
 import type { CanvasStateProvider, DirtyFlags } from '../types';
+import type { KeyboardEmitter } from './KeyboardEmitter';
 
 export interface Disposable {
   destroy(): void;
@@ -20,6 +21,7 @@ export interface EngineContext {
     ui: Container;
   };
   state: CanvasStateProvider;
+  keyboard: KeyboardEmitter;
   dirtyTracker: { flush(): DirtyFlags; markAll(): void; markNode(id: string): void };
   getRenderer<T>(name: string): T | undefined;
 }

@@ -2,6 +2,7 @@ import { Application, Container } from 'pixi.js';
 import type { CanvasStateProvider } from './types';
 import type { EngineContext } from './core/EnginePlugin';
 import { DirtyTracker } from './core/DirtyTracker';
+import { KeyboardEmitter } from './core/KeyboardEmitter';
 import { SystemLayer } from './systems/SystemLayer';
 import { InteractionLayer } from './interactions/InteractionLayer';
 import { RenderingLayer } from './rendering/RenderingLayer';
@@ -42,11 +43,15 @@ export class CanvasEngine {
 
     this.dirtyTracker = new DirtyTracker(stateProvider);
 
+    const keyboard = new KeyboardEmitter();
+    keyboard.start();
+
     this.context = {
       app,
       canvas: app.canvas,
       layers: { background: backgroundLayer, content: contentLayer, ui: uiLayer },
       state: stateProvider,
+      keyboard,
       dirtyTracker: this.dirtyTracker,
       getRenderer: <T>(name: string) => this.renderers.get(name) as T | undefined,
     };
@@ -111,6 +116,7 @@ export class CanvasEngine {
       this.interactions.destroy();
       this.systems.destroy();
       this.renderers.clear();
+      this.context.keyboard.destroy();
     }
 
     this.app?.destroy(true);

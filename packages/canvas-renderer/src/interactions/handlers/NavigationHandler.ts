@@ -12,8 +12,8 @@ export class NavigationHandler extends BaseInputHandler {
   private lastPointerY = 0;
   private spaceDown = false;
 
-  private handleKeyDown!: (e: KeyboardEvent) => void;
-  private handleKeyUp!: (e: KeyboardEvent) => void;
+  private unsubKeyDown?: () => void;
+  private unsubKeyUp?: () => void;
   private handleBlur!: () => void;
   private handleWheel!: (e: WheelEvent) => void;
 
@@ -25,21 +25,21 @@ export class NavigationHandler extends BaseInputHandler {
   init(context: EngineContext): void {
     super.init(context);
 
-    this.handleKeyDown = (e: KeyboardEvent) => {
+    this.unsubKeyDown = context.keyboard.onKeydown((e: KeyboardEvent) => {
       if (e.code === 'Space' && !e.repeat) {
         this.spaceDown = true;
         context.state.setCursor('grab');
       }
-    };
+    });
 
-    this.handleKeyUp = (e: KeyboardEvent) => {
+    this.unsubKeyUp = context.keyboard.onKeyup((e: KeyboardEvent) => {
       if (e.code === 'Space') {
         this.spaceDown = false;
         if (!this.isPanning) {
           context.state.setCursor(null);
         }
       }
-    };
+    });
 
     // If the window loses focus while Space is held (e.g. Alt+Tab), the keyup
     // for Space will never fire and spaceDown stays true permanently — every
@@ -70,8 +70,6 @@ export class NavigationHandler extends BaseInputHandler {
       }
     };
 
-    window.addEventListener('keydown', this.handleKeyDown);
-    window.addEventListener('keyup', this.handleKeyUp);
     window.addEventListener('blur', this.handleBlur);
     context.canvas.addEventListener('wheel', this.handleWheel, { passive: false });
   }
@@ -112,8 +110,8 @@ export class NavigationHandler extends BaseInputHandler {
   }
 
   destroy(): void {
-    window.removeEventListener('keydown', this.handleKeyDown);
-    window.removeEventListener('keyup', this.handleKeyUp);
+    this.unsubKeyDown?.();
+    this.unsubKeyUp?.();
     window.removeEventListener('blur', this.handleBlur);
     this.context.canvas.removeEventListener('wheel', this.handleWheel);
   }

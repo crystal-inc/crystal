@@ -15,7 +15,7 @@ export class KeyboardHandler extends BaseInputHandler {
   readonly name = 'keyboard';
   readonly priority = 0;
 
-  private handleKeyDown!: (e: KeyboardEvent) => void;
+  private unsubscribe?: () => void;
 
   isActiveInMode(_mode: InteractionMode): boolean { return true; }
   canHandle(_event: PointerEvent, _canvas: HTMLCanvasElement): boolean { return false; }
@@ -26,7 +26,7 @@ export class KeyboardHandler extends BaseInputHandler {
   init(context: EngineContext): void {
     super.init(context);
 
-    this.handleKeyDown = (e: KeyboardEvent) => {
+    this.unsubscribe = context.keyboard.onKeydown((e: KeyboardEvent) => {
       const tag = (e.target as HTMLElement)?.tagName;
       if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
 
@@ -45,12 +45,10 @@ export class KeyboardHandler extends BaseInputHandler {
           context.state.clearSelection();
         }
       }
-    };
-
-    window.addEventListener('keydown', this.handleKeyDown);
+    });
   }
 
   destroy(): void {
-    window.removeEventListener('keydown', this.handleKeyDown);
+    this.unsubscribe?.();
   }
 }
