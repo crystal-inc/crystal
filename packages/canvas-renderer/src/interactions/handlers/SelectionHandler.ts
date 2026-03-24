@@ -1,13 +1,13 @@
 import { screenToWorld } from '@repo/engine/geometry';
-import type { EngineContext } from '../core/EnginePlugin';
-import type { InteractionMode } from '../types';
-import { BaseInputHandler } from './InteractionLayer';
-import type { CanvasInteraction } from './CanvasInteraction';
-import { CornerRadiusInteraction } from './CornerRadiusInteraction';
-import { TransformInteraction } from './TransformInteraction';
-import { NodeDragInteraction } from './NodeDragInteraction';
-import { MarqueeInteraction } from './MarqueeInteraction';
-import type { MarqueeState } from './MarqueeInteraction';
+import type { EngineContext } from '../../core/EnginePlugin';
+import type { InteractionMode } from '../../types';
+import { BaseInputHandler } from '../InteractionLayer';
+import type { CanvasInteraction } from '../CanvasInteraction';
+import { CornerRadiusInteraction } from '../gestures/CornerRadiusInteraction';
+import { TransformInteraction } from '../gestures/TransformInteraction';
+import { NodeDragInteraction } from '../gestures/NodeDragInteraction';
+import { MarqueeInteraction } from '../gestures/MarqueeInteraction';
+import type { MarqueeState } from '../gestures/MarqueeInteraction';
 
 export class SelectionHandler extends BaseInputHandler {
   readonly name = 'selection';

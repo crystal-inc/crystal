@@ -7,9 +7,9 @@
  * Input fields (input, textarea, select) are ignored so typing doesn't
  * accidentally delete nodes.
  */
-import type { EngineContext } from '../core/EnginePlugin';
-import type { InteractionMode } from '../types';
-import { BaseInputHandler } from './InteractionLayer';
+import type { EngineContext } from '../../core/EnginePlugin';
+import type { InteractionMode } from '../../types';
+import { BaseInputHandler } from '../InteractionLayer';
 
 export class KeyboardHandler extends BaseInputHandler {
   readonly name = 'keyboard';

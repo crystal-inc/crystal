@@ -1,9 +1,9 @@
 import { screenToWorld, getParentWorldOffset } from '@repo/engine/geometry';
 import { findFrameAtPoint } from '@repo/engine/scene';
 import { createImageNode } from '@repo/engine/nodes';
-import type { EngineContext } from '../core/EnginePlugin';
-import type { InteractionMode } from '../types';
-import { BaseInputHandler } from './InteractionLayer';
+import type { EngineContext } from '../../core/EnginePlugin';
+import type { InteractionMode } from '../../types';
+import { BaseInputHandler } from '../InteractionLayer';
 
 const DEFAULT_IMAGE_SIZE_PX = 400;
 
