@@ -3,6 +3,14 @@ import type { CanvasStateProvider, DirtyFlags } from '../types';
 
 const ALL_SENTINEL = '__all__';
 
+function setsEqual<T>(a: Set<T>, b: Set<T>): boolean {
+  if (a.size !== b.size) return false;
+  for (const item of a) {
+    if (!b.has(item)) return false;
+  }
+  return true;
+}
+
 export class DirtyTracker {
   private _nodes = new Set<string>();
   private _viewport = false;
@@ -14,11 +22,14 @@ export class DirtyTracker {
   private lastViewportX = 0;
   private lastViewportY = 0;
   private lastViewportScale = 1;
-  private lastSelectedCount = 0;
+  private lastSelectedIds: Set<string> = new Set();
   private lastHoveredId: string | null = null;
   private lastDropTargetId: string | null = null;
   private lastTool = '';
+  private lastSubTool = '';
   private lastTheme = '';
+  private lastDotColor = '';
+  private lastBackground = 0;
 
   constructor(private readonly state: CanvasStateProvider) {
     this.snapshot();
@@ -41,25 +52,30 @@ export class DirtyTracker {
     }
 
     const sel = this.state.getSelection();
-    if (sel.selectedIds.size !== this.lastSelectedCount ||
+    if (!setsEqual(sel.selectedIds, this.lastSelectedIds) ||
         sel.hoveredId !== this.lastHoveredId ||
         sel.dropTargetFrameId !== this.lastDropTargetId) {
       this._selection = true;
-      this.lastSelectedCount = sel.selectedIds.size;
+      this.lastSelectedIds = new Set(sel.selectedIds);
       this.lastHoveredId = sel.hoveredId;
       this.lastDropTargetId = sel.dropTargetFrameId;
     }
 
     const theme = this.state.getTheme();
-    if (theme.theme !== this.lastTheme) {
+    if (theme.theme !== this.lastTheme ||
+        theme.dotColor !== this.lastDotColor ||
+        theme.background !== this.lastBackground) {
       this._background = true;
       this.lastTheme = theme.theme;
+      this.lastDotColor = theme.dotColor;
+      this.lastBackground = theme.background;
     }
 
     const tool = this.state.getActiveTool();
-    if (tool.activeTool !== this.lastTool) {
+    if (tool.activeTool !== this.lastTool || tool.activeSubTool !== this.lastSubTool) {
       this._cursor = true;
       this.lastTool = tool.activeTool;
+      this.lastSubTool = tool.activeSubTool;
     }
   }
 
@@ -101,10 +117,15 @@ export class DirtyTracker {
     this.lastViewportY = vp.y;
     this.lastViewportScale = vp.scale;
     const sel = this.state.getSelection();
-    this.lastSelectedCount = sel.selectedIds.size;
+    this.lastSelectedIds = new Set(sel.selectedIds);
     this.lastHoveredId = sel.hoveredId;
     this.lastDropTargetId = sel.dropTargetFrameId;
-    this.lastTheme = this.state.getTheme().theme;
-    this.lastTool = this.state.getActiveTool().activeTool;
+    const theme = this.state.getTheme();
+    this.lastTheme = theme.theme;
+    this.lastDotColor = theme.dotColor;
+    this.lastBackground = theme.background;
+    const tool = this.state.getActiveTool();
+    this.lastTool = tool.activeTool;
+    this.lastSubTool = tool.activeSubTool;
   }
 }
