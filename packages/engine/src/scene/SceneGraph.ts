@@ -34,6 +34,14 @@ export class SceneGraph {
             children: { ...parent.components.children, childrenIds },
           },
         });
+      } else {
+        // Parent missing or can't accept children — fall back to root
+        newNode.parentId = null;
+        if (index !== undefined) {
+          this.rootIds = [...this.rootIds.slice(0, index), node.id, ...this.rootIds.slice(index)];
+        } else {
+          this.rootIds = [...this.rootIds, node.id];
+        }
       }
     } else {
       if (index !== undefined) {
@@ -115,6 +123,7 @@ export class SceneGraph {
     }
 
     // Add to new parent
+    let resolvedParentId = newParentId;
     if (newParentId) {
       const newParent = this.nodes.get(newParentId);
       if (newParent && hasComponent(newParent, 'children')) {
@@ -131,6 +140,14 @@ export class SceneGraph {
             children: { ...newParent.components.children, childrenIds },
           },
         });
+      } else {
+        // Target parent missing or can't accept children — fall back to root
+        resolvedParentId = null;
+        if (index !== undefined) {
+          this.rootIds = [...this.rootIds.slice(0, index), id, ...this.rootIds.slice(index)];
+        } else {
+          this.rootIds = [...this.rootIds, id];
+        }
       }
     } else {
       if (index !== undefined) {
@@ -140,7 +157,7 @@ export class SceneGraph {
       }
     }
 
-    this.nodes.set(id, { ...node, parentId: newParentId });
+    this.nodes.set(id, { ...node, parentId: resolvedParentId });
     this.structuralVersion++;
     this.version++;
   }
