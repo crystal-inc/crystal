@@ -30,11 +30,11 @@ export class CornerRadiusInteraction implements CanvasInteraction {
   constructor(context: EngineContext) { this.context = context; }
 
   private getCornerRadiusRenderer() {
-    return this.context.getRenderer<{ hitTest(x: number, y: number): CornerRadiusHit | null }>('cornerRadiusRenderer');
+    return this.context.getPlugin<{ hitTest(x: number, y: number): CornerRadiusHit | null }>('cornerRadius');
   }
 
   private getCursorManager() {
-    return this.context.getRenderer<{ setTemporary(cursor: string): void; resetTemporary(): void }>('cursorManager');
+    return this.context.getPlugin<{ setTemporary(cursor: string): void; resetTemporary(): void }>('cursorManager');
   }
 
   onPointerDown(e: PointerEvent, _worldPoint: Point, canvasRect: DOMRect): boolean {
