@@ -5,7 +5,7 @@ import { useSceneStore } from '@/store/scene';
 import { useToolStore } from '@/store/tools';
 import BackgroundSection from './sections/BackgroundSection';
 import NodeProperties from './sections/NodeProperties';
-import { FRAME_PRESETS } from '@/constants/framePresets';
+import { FRAME_PRESETS } from '@repo/engine/nodes';
 import { PANEL_WIDTH } from '@/constants/canvas';
 import { createFrameFromPreset } from './utils/createFrameFromPreset';
 
@@ -40,7 +40,7 @@ export default function PropertiesPanel() {
                     key={preset.name}
                     type='button'
                     onClick={() =>
-                      createFrameFromPreset(preset.width, preset.height)
+                      createFrameFromPreset(preset)
                     }
                     className='text-left px-2 py-1.5 rounded-md text-[10px] transition-colors cursor-pointer hover:bg-surface-hover'
                   >
