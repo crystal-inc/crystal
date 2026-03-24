@@ -152,7 +152,7 @@ abstract class BaseRenderer implements EnginePlugin {
 | `MarqueeRenderer` | ui | imperative (setMarquee) |
 | `CornerRadiusRenderer` | ui | selection, nodes, viewport |
 | `CreationPreviewRenderer` | ui | imperative (setPreview) |
-| `SizeLabelRenderer` | — | helper used by SelectionRenderer |
+| `helpers/SizeLabel` | — | helper used by SelectionRenderer |
 
 ### NodeSyncRenderer
 
@@ -216,7 +216,7 @@ factory.register('frame', FrameShape);
 
 All canvas constants live in `config.ts` — exported via `@repo/canvas-renderer/config`:
 
-`DOT_SPACING`, `SELECTION_STROKE_COLOR`, `SELECTION_HANDLE_SIZE`, `CORNER_RADIUS_*`, `MIN_SCALE`, `MAX_SCALE`, `ZOOM_SENSITIVITY`, `MIN_DRAG_THRESHOLD`, `DROP_OVERLAP_THRESHOLD`, `FRAME_ENTER_DELAY`, `PANEL_WIDTH`, etc.
+`DOT_SPACING`, `SELECTION_HANDLE_SIZE`, `CORNER_RADIUS_*`, `MIN_SCALE`, `MAX_SCALE`, `ZOOM_SENSITIVITY`, `MIN_DRAG_THRESHOLD`, `DROP_OVERLAP_THRESHOLD`, `FRAME_ENTER_DELAY`, `PANEL_WIDTH`, etc.
 
 ## Tests
 

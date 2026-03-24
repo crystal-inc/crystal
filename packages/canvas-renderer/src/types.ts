@@ -27,7 +27,13 @@ export interface CanvasStateProvider {
   // Other reads
   getViewport(): ViewportState;
   getActiveTool(): { activeTool: string; activeSubTool: string; pendingImage: PendingImage | null };
-  getTheme(): { theme: 'light' | 'dark'; dotColor: string; background: number };
+  getTheme(): {
+    theme: 'light' | 'dark';
+    dotColor: string;
+    background: number;
+    primaryColor: string;
+    selectionColor: number;
+  };
   getLocks(): {
     isEscapeLocked(nodeId: string, frameId: string): boolean;
     isEnterLocked(nodeId: string, frameId: string): boolean;

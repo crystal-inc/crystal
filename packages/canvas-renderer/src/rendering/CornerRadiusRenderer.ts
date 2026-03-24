@@ -6,7 +6,6 @@ import type { DirtyFlags } from '../types';
 import { getWorldTransform } from '@repo/engine/geometry';
 import type { Point } from '@repo/engine/geometry';
 import {
-  SELECTION_STROKE_COLOR,
   CORNER_RADIUS_HANDLE_RADIUS,
   CORNER_RADIUS_HANDLE_HIT,
   CORNER_RADIUS_MIN_SIZE,
@@ -87,6 +86,7 @@ export class CornerRadiusRenderer extends BaseRenderer {
 
     const { width, height } = node.components.transform;
     const viewport = this.context.state.getViewport();
+    const { selectionColor } = this.context.state.getTheme();
     const screenW = width * viewport.scale;
     const screenH = height * viewport.scale;
     if (screenW < CORNER_RADIUS_MIN_SIZE || screenH < CORNER_RADIUS_MIN_SIZE) return;
@@ -120,7 +120,7 @@ export class CornerRadiusRenderer extends BaseRenderer {
 
       this.graphics.circle(screenX, screenY, CORNER_RADIUS_HANDLE_RADIUS);
       this.graphics.fill({ color: '#ffffff' });
-      this.graphics.stroke({ color: SELECTION_STROKE_COLOR, width: 1 });
+      this.graphics.stroke({ color: selectionColor, width: 1 });
 
       this.handles.push({ cornerIndex: i as CornerIndex, screenX, screenY });
     }
