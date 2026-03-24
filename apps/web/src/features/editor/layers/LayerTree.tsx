@@ -4,7 +4,7 @@ import type { DragEndEvent } from '@repo/ui-kit/list/drag';
 import { useSceneStore } from '@/store/scene';
 import { trySetEscapeLock, trySetEnterLock } from '@/features/editor/locks';
 import { moveNodePreservingWorldPosition } from '@/features/editor/hierarchy/moveNode';
-import type { SceneNode } from '@repo/engine/nodes';
+import type { BaseNode } from '@repo/engine/nodes';
 import DraggableLayerRow from './DraggableLayerRow';
 import { LayerDragController } from './LayerDragController';
 import type { DropIntent } from './LayerDragController';
@@ -14,18 +14,19 @@ import type { DropIntent } from './LayerDragController';
 type FlatItem = { id: string; depth: number };
 
 function buildFlatItems(
-  rootIds: string[],
-  nodes: Map<string, SceneNode>,
+  rootIds: readonly string[],
+  nodes: ReadonlyMap<string, BaseNode>,
   collapsed: Set<string>,
 ): FlatItem[] {
   const items: FlatItem[] = [];
 
-  const dfs = (ids: string[], depth: number) => {
+  const dfs = (ids: readonly string[], depth: number) => {
     for (const id of [...ids].reverse()) {
       items.push({ id, depth });
       const node = nodes.get(id);
-      if (node && !collapsed.has(id) && node.childrenIds.length > 0) {
-        dfs(node.childrenIds, depth + 1);
+      const childrenIds = node?.components.children?.childrenIds ?? [];
+      if (node && !collapsed.has(id) && childrenIds.length > 0) {
+        dfs(childrenIds, depth + 1);
       }
     }
   };
@@ -42,13 +43,15 @@ function applyIntent(
   setCollapsed: (fn: (prev: Set<string>) => Set<string>) => void,
 ): void {
   const state = useSceneStore.getState();
-  const oldParentId = state.nodes.get(sourceId)?.parentId ?? null;
+  const graph = state.graph;
+  const oldParentId = graph.getNode(sourceId)?.parentId ?? null;
 
   switch (intent.type) {
     case 'into': {
-      const frame = state.nodes.get(intent.frameId);
+      const frame = graph.getNode(intent.frameId);
       if (!frame) return;
-      moveNodePreservingWorldPosition(sourceId, intent.frameId, frame.childrenIds.length);
+      const childrenIds = frame.components.children?.childrenIds ?? [];
+      moveNodePreservingWorldPosition(sourceId, intent.frameId, childrenIds.length);
       setCollapsed((prev) => {
         const n = new Set(prev);
         n.delete(intent.frameId);
@@ -58,9 +61,10 @@ function applyIntent(
     }
     case 'before':
     case 'after': {
+      const parentNode = intent.newParentId ? graph.getNode(intent.newParentId) : null;
       const siblings = intent.newParentId
-        ? (state.nodes.get(intent.newParentId)?.childrenIds ?? [])
-        : state.rootIds;
+        ? (parentNode?.components.children?.childrenIds ?? [])
+        : [...graph.getRootIds()];
       const targetIdx = siblings.indexOf(intent.targetId);
       if (targetIdx === -1) return;
 
@@ -84,7 +88,7 @@ function applyIntent(
   // Node left a frame → escape lock prevents canvas drag re-absorbing it
   if (
     oldParentId &&
-    state.nodes.get(oldParentId)?.type === 'frame' &&
+    graph.getNode(oldParentId)?.type === 'frame' &&
     newParentId !== oldParentId
   ) {
     trySetEscapeLock(sourceId, oldParentId);
@@ -93,7 +97,7 @@ function applyIntent(
   // Node entered a frame → enter lock prevents canvas drag pulling it back out
   if (
     newParentId &&
-    useSceneStore.getState().nodes.get(newParentId)?.type === 'frame' &&
+    useSceneStore.getState().graph.getNode(newParentId)?.type === 'frame' &&
     newParentId !== oldParentId
   ) {
     trySetEnterLock(sourceId, newParentId);
@@ -103,15 +107,21 @@ function applyIntent(
 // --- LayerTree ---
 
 export default function LayerTree() {
-  const rootIds = useSceneStore((s) => s.rootIds);
-  const nodes = useSceneStore((s) => s.nodes);
+  const rootIds = useSceneStore((s) => {
+    s.version; // subscribe to version changes
+    return s.getRootIds();
+  });
+  const allNodes = useSceneStore((s) => {
+    s.version;
+    return s.getAllNodes();
+  });
   const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
   const [draggingId, setDraggingId] = useState<string | null>(null);
   const [intent, setIntent] = useState<DropIntent>(null);
 
   const flatItems = useMemo(
-    () => buildFlatItems(rootIds, nodes, collapsed),
-    [rootIds, nodes, collapsed],
+    () => buildFlatItems(rootIds, allNodes, collapsed),
+    [rootIds, allNodes, collapsed],
   );
 
   const toggleCollapse = useCallback((id: string) => {
@@ -125,8 +135,8 @@ export default function LayerTree() {
   const controller = useMemo(
     () =>
       new LayerDragController({
-        getNodeType: (id) => useSceneStore.getState().nodes.get(id)?.type,
-        getNodeParentId: (id) => useSceneStore.getState().nodes.get(id)?.parentId ?? null,
+        getNodeType: (id) => useSceneStore.getState().graph.getNode(id)?.type,
+        getNodeParentId: (id) => useSceneStore.getState().graph.getNode(id)?.parentId ?? null,
         getDescendantIds: (id) =>
           useSceneStore.getState().getDescendants(id).map((d) => d.id),
         rowAttribute: 'data-layer-id',
@@ -180,7 +190,7 @@ export default function LayerTree() {
     >
       <div className="flex flex-col gap-0.5">
         {flatItems.map(({ id, depth }, index) => {
-          const node = nodes.get(id);
+          const node = allNodes.get(id);
           if (!node) return null;
 
           const isIntoFrame = intent?.type === 'into' && intent.frameId === id;
