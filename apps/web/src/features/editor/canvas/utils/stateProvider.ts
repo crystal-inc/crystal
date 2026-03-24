@@ -6,6 +6,17 @@ import { useToolStore } from '@/features/editor/shared/stores/tools';
 import { useThemeStore } from '@/shared/stores/theme';
 import { useFrameLockStore } from '@/features/editor/scene/stores/frameLock';
 
+function parseCssColor(raw: string): number {
+  if (raw.startsWith('#')) {
+    return parseInt(raw.replace('#', ''), 16);
+  }
+  const match = raw.match(/rgba?\(\s*(\d+),\s*(\d+),\s*(\d+)/);
+  if (match) {
+    return (Number(match[1]) << 16) | (Number(match[2]) << 8) | Number(match[3]);
+  }
+  return 0x000000;
+}
+
 export function createStateProvider(): CanvasStateProvider {
   return {
     // Scene reads
@@ -45,12 +56,12 @@ export function createStateProvider(): CanvasStateProvider {
       const { theme } = useThemeStore.getState();
       const style = getComputedStyle(document.documentElement);
       const dotColorRaw = style.getPropertyValue('--canvas-dot').trim() || '#e0e0e0';
-      const dotColor = parseInt(dotColorRaw.replace('#', ''), 16);
+      const dotColor = parseCssColor(dotColorRaw);
       const primaryRaw = style.getPropertyValue('--primary').trim() || '#4f6ef7';
       const selectionRaw = style.getPropertyValue('--selection').trim() || '#2196F3';
       const background = theme === 'dark' ? 0x1e1e1e : 0xf5f5f5;
-      const primaryColor = parseInt(primaryRaw.replace('#', ''), 16);
-      const selectionColor = parseInt(selectionRaw.replace('#', ''), 16);
+      const primaryColor = parseCssColor(primaryRaw);
+      const selectionColor = parseCssColor(selectionRaw);
       return { theme, dotColor, background, primaryColor, selectionColor };
     },
 
