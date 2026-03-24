@@ -1,6 +1,6 @@
 import { ChevronDown } from 'lucide-react';
 import { useSelectionStore } from '@/store/selection';
-import type { SceneNode } from '@repo/engine/nodes';
+import type { BaseNode } from '@repo/engine/nodes';
 
 const TYPE_ICONS: Record<string, string> = {
   frame: '⊞',
@@ -12,7 +12,7 @@ const TYPE_ICONS: Record<string, string> = {
 };
 
 interface LayerRowProps {
-  node: SceneNode;
+  node: BaseNode;
   depth: number;
   isCollapsed: boolean;
   onToggleCollapse: (id: string) => void;
@@ -26,7 +26,7 @@ export default function LayerRow({ node, depth, isCollapsed, onToggleCollapse, i
   const setHovered = useSelectionStore((s) => s.setHovered);
 
   const isSelected = selectedIds.has(node.id);
-  const hasChildren = node.childrenIds.length > 0;
+  const hasChildren = (node.components.children?.childrenIds ?? []).length > 0;
 
   const handleClick = (e: React.MouseEvent) => {
     if (e.shiftKey) {
@@ -48,7 +48,7 @@ export default function LayerRow({ node, depth, isCollapsed, onToggleCollapse, i
           : isSelected
             ? 'bg-primary/8 text-primary'
             : 'text-foreground-secondary hover:bg-surface-hover'
-      } ${!node.visible ? 'opacity-50' : ''}`}
+      } ${!node.components.appearance.visible ? 'opacity-50' : ''}`}
       style={{ paddingLeft: `${depth * 16 + 8}px` }}
     >
       {hasChildren ? (

@@ -1,9 +1,9 @@
 import { useDraggable } from '@repo/ui-kit/list/drag';
 import LayerRow from './LayerRow';
-import type { SceneNode } from '@repo/engine/nodes';
+import type { BaseNode } from '@repo/engine/nodes';
 
 interface Props {
-  node: SceneNode;
+  node: BaseNode;
   depth: number;
   isCollapsed: boolean;
   onToggleCollapse: (id: string) => void;
