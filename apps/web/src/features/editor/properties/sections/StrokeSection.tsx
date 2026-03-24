@@ -5,7 +5,7 @@ import { ScrubInput } from '@repo/ui-kit/inputs/ScrubInput';
 import { IconButton } from '@repo/ui-kit/buttons/IconButton';
 import { Select } from '@repo/ui-kit/inputs/Select';
 import { InputRow } from '@repo/ui-kit/inputs/InputRow';
-import type { Stroke } from '@/types/nodes/styles';
+import type { Stroke } from '@repo/engine/nodes';
 import type { SectionProps } from './NodeProperties';
 import { PropertyGrid, PropertyStack } from '@repo/ui-kit/layout/PropertyGrid';
 import { HexInput } from '@repo/ui-kit/inputs/HexInput';
@@ -17,22 +17,22 @@ const POSITION_OPTIONS = [
 ];
 
 export default function StrokeSection({ node }: SectionProps) {
-  const updateStyles = useSceneStore((s) => s.updateStyles);
-  const strokes = node.styles.strokes;
+  const updateComponent = useSceneStore((s) => s.updateComponent);
+  const strokes = node.components.strokes?.strokes ?? [];
 
   function update(index: number, patch: Partial<Stroke>) {
     const next = strokes.map((s, i) => (i === index ? { ...s, ...patch } : s));
-    updateStyles(node.id, { strokes: next });
+    updateComponent(node.id, 'strokes', { strokes: next });
   }
 
   function addStroke() {
-    updateStyles(node.id, {
+    updateComponent(node.id, 'strokes', {
       strokes: [...strokes, { color: '#000000', width: 1, opacity: 1, position: 'center', visible: true }],
     });
   }
 
   function removeStroke(index: number) {
-    updateStyles(node.id, { strokes: strokes.filter((_, i) => i !== index) });
+    updateComponent(node.id, 'strokes', { strokes: strokes.filter((_, i) => i !== index) });
   }
 
   return (

@@ -1,5 +1,5 @@
 import { memo } from 'react';
-import type { SceneNode } from '@repo/engine/nodes';
+import type { BaseNode } from '@repo/engine/nodes';
 import { ELEMENT_SECTIONS, type SectionType } from './config';
 import TransformSection from './TransformSection';
 import FillSection from './FillSection';
@@ -12,7 +12,7 @@ import ArrowheadsSection from './ArrowheadsSection';
 import ImageSection from './ImageSection';
 
 export interface SectionProps {
-  node: SceneNode;
+  node: BaseNode;
 }
 
 const SECTION_RENDERERS: Record<SectionType, React.FC<SectionProps>> = {
