@@ -112,17 +112,19 @@ export class CreationHandler extends BaseInputHandler {
     } else if (this.config.mode === 'point-to-point') {
       const dx = worldPoint.x - this.startX;
       const dy = worldPoint.y - this.startY;
+      const minX = Math.min(0, dx);
+      const minY = Math.min(0, dy);
 
       state.updateComponent(this.createdNodeId, 'transform', {
-        x: 0,
-        y: 0,
-        width: 0,
-        height: 0,
+        x: this.startX + minX - this.parentOffset.x,
+        y: this.startY + minY - this.parentOffset.y,
+        width: Math.abs(dx),
+        height: Math.abs(dy),
       });
       state.updateComponent(this.createdNodeId, 'points', {
         points: [
-          [0, dy >= 0 ? 0 : Math.abs(dy)],
-          [Math.abs(dx), dy >= 0 ? Math.abs(dy) : 0],
+          [-minX, -minY],
+          [dx - minX, dy - minY],
         ],
       });
     }
