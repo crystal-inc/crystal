@@ -1,21 +1,21 @@
 import { useRef } from 'react';
 import { useSceneStore } from '@/store/scene';
 import { Section } from '@repo/ui-kit/layout/Section';
-import type { SceneNode } from '@/types/nodes/node';
 import { readFileAsDataURL } from '@/utils/image';
 import type { SectionProps } from './NodeProperties';
 
 export default function ImageSection({ node }: SectionProps) {
   if (node.type !== 'image') return null;
 
-  const updateProperties = useSceneStore((s) => s.updateProperties);
+  const updateComponent = useSceneStore((s) => s.updateComponent);
   const inputRef = useRef<HTMLInputElement>(null);
+  const src = node.components.image?.src;
 
   function handleFileChange(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
     if (!file) return;
     readFileAsDataURL(file)
-      .then((src) => updateProperties(node.id, { src }))
+      .then((newSrc) => updateComponent(node.id, 'image', { src: newSrc }))
       .catch(() => {});
     e.target.value = '';
   }
@@ -28,7 +28,7 @@ export default function ImageSection({ node }: SectionProps) {
           onClick={() => inputRef.current?.click()}
           className="w-full text-[11px] py-1.5 px-3 rounded-md border border-dashed border-current text-foreground-secondary hover:text-foreground hover:bg-surface-hover transition-colors cursor-pointer text-center"
         >
-          {node.properties.src ? 'Replace image' : 'Upload image'}
+          {src ? 'Replace image' : 'Upload image'}
         </button>
         <input
           ref={inputRef}
@@ -37,10 +37,10 @@ export default function ImageSection({ node }: SectionProps) {
           className="hidden"
           onChange={handleFileChange}
         />
-        {node.properties.src && (
+        {src && (
           <button
             type="button"
-            onClick={() => updateProperties(node.id, { src: '' })}
+            onClick={() => updateComponent(node.id, 'image', { src: '' })}
             className="w-full text-[11px] py-1 px-3 text-foreground-muted hover:text-foreground transition-colors cursor-pointer text-center"
           >
             Remove image

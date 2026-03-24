@@ -3,7 +3,6 @@ import { Section } from '@repo/ui-kit/layout/Section';
 import { Select } from '@repo/ui-kit/inputs/Select';
 import { PropertyGrid } from '@repo/ui-kit/layout/PropertyGrid';
 import type { SectionProps } from './NodeProperties';
-import type { ArrowProperties } from '@/types/nodes/properties';
 
 const ARROWHEAD_OPTIONS = [
   { value: 'none', label: 'None' },
@@ -12,14 +11,14 @@ const ARROWHEAD_OPTIONS = [
 ];
 
 export default function ArrowheadsSection({ node }: SectionProps) {
-  const updateProperties = useSceneStore((s) => s.updateProperties);
-  const props = node.properties as ArrowProperties;
+  const updateComponent = useSceneStore((s) => s.updateComponent);
+  const arrowheads = node.components.arrowheads!;
 
   return (
     <Section label="Arrowheads">
       <PropertyGrid>
-        <Select value={props.startArrowhead} onChange={(v) => updateProperties(node.id, { startArrowhead: v })} options={ARROWHEAD_OPTIONS} />
-        <Select value={props.endArrowhead} onChange={(v) => updateProperties(node.id, { endArrowhead: v })} options={ARROWHEAD_OPTIONS} />
+        <Select value={arrowheads.startArrowhead} onChange={(v) => updateComponent(node.id, 'arrowheads', { startArrowhead: v as 'none' | 'arrow' | 'circle' })} options={ARROWHEAD_OPTIONS} />
+        <Select value={arrowheads.endArrowhead} onChange={(v) => updateComponent(node.id, 'arrowheads', { endArrowhead: v as 'none' | 'arrow' | 'circle' })} options={ARROWHEAD_OPTIONS} />
       </PropertyGrid>
     </Section>
   );

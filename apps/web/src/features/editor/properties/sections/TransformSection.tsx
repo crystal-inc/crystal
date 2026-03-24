@@ -5,19 +5,20 @@ import { PropertyGrid, PropertyStack } from '@repo/ui-kit/layout/PropertyGrid';
 import type { SectionProps } from './NodeProperties';
 
 export default function TransformSection({ node }: SectionProps) {
-  const updateNode = useSceneStore((s) => s.updateNode);
+  const updateComponent = useSceneStore((s) => s.updateComponent);
   const isLineOrArrow = node.type === 'line' || node.type === 'arrow';
+  const t = node.components.transform;
 
   return (
     <Section label="Position">
       <PropertyStack>
         <PropertyGrid>
-          <ScrubInput label="X" value={node.x} onChange={(v) => updateNode(node.id, { x: v })} />
-          <ScrubInput label="Y" value={node.y} onChange={(v) => updateNode(node.id, { y: v })} />
-          <ScrubInput label="W" value={node.width} onChange={(v) => updateNode(node.id, { width: v })} readOnly={isLineOrArrow} min={1} />
-          <ScrubInput label="H" value={node.height} onChange={(v) => updateNode(node.id, { height: v })} readOnly={isLineOrArrow} min={1} />
+          <ScrubInput label="X" value={t.x} onChange={(v) => updateComponent(node.id, 'transform', { x: v })} />
+          <ScrubInput label="Y" value={t.y} onChange={(v) => updateComponent(node.id, 'transform', { y: v })} />
+          <ScrubInput label="W" value={t.width} onChange={(v) => updateComponent(node.id, 'transform', { width: v })} readOnly={isLineOrArrow} min={1} />
+          <ScrubInput label="H" value={t.height} onChange={(v) => updateComponent(node.id, 'transform', { height: v })} readOnly={isLineOrArrow} min={1} />
         </PropertyGrid>
-        <ScrubInput label="↻" value={node.rotation} onChange={(v) => updateNode(node.id, { rotation: v })} suffix="°" />
+        <ScrubInput label="↻" value={t.rotation} onChange={(v) => updateComponent(node.id, 'transform', { rotation: v })} suffix="°" />
       </PropertyStack>
     </Section>
   );

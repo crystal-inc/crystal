@@ -7,24 +7,24 @@ import { RectangleHorizontal } from 'lucide-react';
 import type { SectionProps } from './NodeProperties';
 
 export default function CornerRadiusSection({ node }: SectionProps) {
-  const updateStyles = useSceneStore((s) => s.updateStyles);
-  const cr = node.styles.cornerRadius;
+  const updateComponent = useSceneStore((s) => s.updateComponent);
+  const cr = node.components.cornerRadius?.cornerRadius ?? 0;
   const perCorner = Array.isArray(cr);
   const values: [number, number, number, number] = perCorner ? cr : [cr, cr, cr, cr];
 
   const toggleMode = () => {
     if (perCorner) {
-      updateStyles(node.id, { cornerRadius: values[0] });
+      updateComponent(node.id, 'cornerRadius', { cornerRadius: values[0] });
     } else {
       const v = typeof cr === 'number' ? cr : 0;
-      updateStyles(node.id, { cornerRadius: [v, v, v, v] });
+      updateComponent(node.id, 'cornerRadius', { cornerRadius: [v, v, v, v] });
     }
   };
 
   const handleCorner = (index: number, v: number) => {
     const next: [number, number, number, number] = [...values];
     next[index] = v;
-    updateStyles(node.id, { cornerRadius: next });
+    updateComponent(node.id, 'cornerRadius', { cornerRadius: next });
   };
 
   return (
@@ -44,7 +44,7 @@ export default function CornerRadiusSection({ node }: SectionProps) {
               ))}
             </PropertyGrid>
           ) : (
-            <ScrubInput label="⌐" value={typeof cr === 'number' ? cr : values[0]} onChange={(v) => updateStyles(node.id, { cornerRadius: v })} min={0} />
+            <ScrubInput label="⌐" value={typeof cr === 'number' ? cr : values[0]} onChange={(v) => updateComponent(node.id, 'cornerRadius', { cornerRadius: v })} min={0} />
           )}
         </div>
         <IconButton

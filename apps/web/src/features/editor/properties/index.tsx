@@ -20,7 +20,10 @@ const panelStyle: React.CSSProperties = {
 export default function PropertiesPanel() {
   const selectedIds = useSelectionStore((s) => s.selectedIds);
   const nodeId = selectedIds.size === 1 ? Array.from(selectedIds)[0] : null;
-  const node = useSceneStore((s) => (nodeId ? s.nodes.get(nodeId) : undefined));
+  const node = useSceneStore((s) => {
+    s.version;
+    return nodeId ? s.getNode(nodeId) : undefined;
+  });
   const activeTool = useToolStore((s) => s.activeTool);
   const updateNode = useSceneStore((s) => s.updateNode);
 

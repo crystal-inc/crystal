@@ -4,7 +4,7 @@ import { useSceneStore } from '@/store/scene';
 import { Section } from '@repo/ui-kit/layout/Section';
 import { ScrubInput } from '@repo/ui-kit/inputs/ScrubInput';
 import { IconButton } from '@repo/ui-kit/buttons/IconButton';
-import type { Effect } from '@/types/nodes/styles';
+import type { Effect } from '@repo/engine/nodes';
 import type { SectionProps } from './NodeProperties';
 import { PropertyGrid, PropertyStack } from '@repo/ui-kit/layout/PropertyGrid';
 import { HexInput } from '@repo/ui-kit/inputs/HexInput';
@@ -84,10 +84,10 @@ function EffectRow({
 }
 
 export default function EffectsSection({ node }: SectionProps) {
-  const updateStyles = useSceneStore((s) => s.updateStyles);
+  const updateComponent = useSceneStore((s) => s.updateComponent);
   const [showPicker, setShowPicker] = useState(false);
   const pickerRef = useRef<HTMLDivElement>(null);
-  const effects = node.styles.effects;
+  const effects = node.components.effects?.effects ?? [];
 
   useEffect(() => {
     if (!showPicker) return;
@@ -102,16 +102,16 @@ export default function EffectsSection({ node }: SectionProps) {
 
   function update(index: number, patch: Partial<Effect>) {
     const next = effects.map((e, i) => (i === index ? { ...e, ...patch } as Effect : e));
-    updateStyles(node.id, { effects: next });
+    updateComponent(node.id, 'effects', { effects: next });
   }
 
   function addEffect(type: Effect['type']) {
-    updateStyles(node.id, { effects: [...effects, { ...DEFAULT_EFFECTS[type] }] });
+    updateComponent(node.id, 'effects', { effects: [...effects, { ...DEFAULT_EFFECTS[type] }] });
     setShowPicker(false);
   }
 
   function removeEffect(index: number) {
-    updateStyles(node.id, { effects: effects.filter((_, i) => i !== index) });
+    updateComponent(node.id, 'effects', { effects: effects.filter((_, i) => i !== index) });
   }
 
   return (
