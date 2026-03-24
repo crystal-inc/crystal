@@ -4,10 +4,11 @@ import type { EngineContext } from '../core/EnginePlugin';
 import { BaseShape } from './BaseShape';
 import { drawRoundedRect, insetRadii } from './helpers';
 import { ClipRegion } from '../traits/ClipRegion';
-
-const FRAME_LABEL_OFFSET_Y = -20;
-const FRAME_LABEL_FONT_SIZE = 12;
-const FRAME_LABEL_COLOR = '#999999';
+import {
+  FRAME_LABEL_OFFSET_Y,
+  FRAME_LABEL_FONT_SIZE,
+  FRAME_LABEL_COLOR,
+} from '../config';
 
 export class FrameShape extends BaseShape {
   private label: Text;
