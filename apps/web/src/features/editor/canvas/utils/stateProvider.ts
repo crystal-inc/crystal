@@ -45,8 +45,11 @@ export function createStateProvider(): CanvasStateProvider {
       const { theme } = useThemeStore.getState();
       const style = getComputedStyle(document.documentElement);
       const dotColor = style.getPropertyValue('--canvas-dot').trim() || '#e0e0e0';
+      const primaryColor = style.getPropertyValue('--primary').trim() || '#4f6ef7';
+      const selectionRaw = style.getPropertyValue('--selection').trim() || '#2196F3';
       const background = theme === 'dark' ? 0x1e1e1e : 0xf5f5f5;
-      return { theme, dotColor, background };
+      const selectionColor = parseInt(selectionRaw.replace('#', ''), 16);
+      return { theme, dotColor, background, primaryColor, selectionColor };
     },
 
     getLocks: () => ({
