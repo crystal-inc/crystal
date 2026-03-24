@@ -1,11 +1,11 @@
 import { useEffect, useRef, useState } from 'react';
-import { CanvasEngine } from './CanvasEngine';
+import { createEngine } from './utils/setupEngine';
+import { createStateProvider } from './utils/stateProvider';
 import { DropOverlay } from './components/DropOverlay';
 import { ImagePlacer } from './components/ImagePlacer';
 
 export function CanvasRoot() {
   const containerRef = useRef<HTMLDivElement>(null);
-  const engineRef = useRef<CanvasEngine | null>(null);
   const dragDepth = useRef(0);
   const [isDraggingImage, setIsDraggingImage] = useState(false);
 
@@ -14,24 +14,20 @@ export function CanvasRoot() {
     if (!container) return;
 
     let cancelled = false;
-    const engine = new CanvasEngine();
+    const engine = createEngine();
+    const provider = createStateProvider();
 
-    engine.init(container).then(() => {
+    engine.init(container, provider).then(() => {
       if (cancelled) {
         engine.destroy();
-        return;
       }
-      engineRef.current = engine;
     }).catch((err) => {
       console.error('CanvasEngine init failed:', err);
     });
 
     return () => {
       cancelled = true;
-      if (engineRef.current) {
-        engineRef.current.destroy();
-        engineRef.current = null;
-      }
+      engine.destroy();
     };
   }, []);
 
