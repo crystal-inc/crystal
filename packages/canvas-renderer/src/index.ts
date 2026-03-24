@@ -1,5 +1,48 @@
 // packages/canvas-renderer/src/index.ts
+// Types
 export type { CanvasStateProvider, DirtyFlags, PendingImage, InteractionMode } from './types';
 export type { Disposable, EnginePlugin, EngineContext } from './core/EnginePlugin';
+export type { InputHandler } from './interactions/InteractionLayer';
+export type { EngineSystem } from './systems/SystemLayer';
+
+// Core
 export { EngineLayer } from './core/EngineLayer';
 export { DirtyTracker } from './core/DirtyTracker';
+
+// Engine
+export { CanvasEngine } from './CanvasEngine';
+
+// Layers
+export { SystemLayer } from './systems/SystemLayer';
+export { InteractionLayer, BaseInputHandler } from './interactions/InteractionLayer';
+export { RenderingLayer, BaseRenderer } from './rendering/RenderingLayer';
+
+// Systems
+export { ViewportManager } from './systems/ViewportManager';
+export { CursorManager } from './systems/CursorManager';
+
+// Renderers
+export { BackgroundRenderer } from './rendering/BackgroundRenderer';
+export { NodeSyncRenderer } from './rendering/NodeSyncRenderer';
+export { SelectionRenderer } from './rendering/SelectionRenderer';
+export { MarqueeRenderer } from './rendering/MarqueeRenderer';
+export { CornerRadiusRenderer } from './rendering/CornerRadiusRenderer';
+export { CreationPreviewRenderer } from './rendering/CreationPreviewRenderer';
+
+// Handlers
+export { NavigationHandler } from './interactions/NavigationHandler';
+export { CreationHandler } from './interactions/CreationHandler';
+export { ClipboardHandler } from './interactions/ClipboardHandler';
+export { SelectionHandler } from './interactions/SelectionHandler';
+export { KeyboardHandler } from './interactions/KeyboardHandler';
+
+// Shapes
+export { ShapeFactory } from './shapes/ShapeFactory';
+export { BaseShape } from './shapes/BaseShape';
+export { RectShape } from './shapes/RectShape';
+export { EllipseShape } from './shapes/EllipseShape';
+export { FrameShape } from './shapes/FrameShape';
+export { TextShape } from './shapes/TextShape';
+export { LineShape } from './shapes/LineShape';
+export { ArrowShape } from './shapes/ArrowShape';
+export { ImageShape } from './shapes/ImageShape';
