@@ -2,7 +2,6 @@ import { screenToWorld, getParentWorldOffset } from '@repo/engine/geometry';
 import { findFrameAtPoint } from '@repo/engine/scene';
 import { createNode as engineCreateNode } from '@repo/engine/nodes';
 import type { NodeType } from '@repo/engine/nodes';
-import type { EngineContext } from '../../core/EnginePlugin';
 import type { InteractionMode } from '../../types';
 import { BaseInputHandler } from '../InteractionLayer';
 import { MIN_SIZE } from '../../config';
@@ -12,15 +11,6 @@ type CreationMode = 'drag' | 'point-to-point' | 'click';
 interface ElementConfig {
   type: NodeType;
   mode: CreationMode;
-}
-
-interface PreviewState {
-  type: NodeType;
-  x: number;
-  y: number;
-  width: number;
-  height: number;
-  points?: [number, number][];
 }
 
 function getElementConfig(tool: string, subTool?: string): ElementConfig | null {
@@ -51,11 +41,14 @@ export class CreationHandler extends BaseInputHandler {
   readonly name = 'creation';
   readonly priority = 75;
 
-  preview: PreviewState | null = null;
   private config: ElementConfig | null = null;
   private startX = 0;
   private startY = 0;
   private isCreating = false;
+  private createdNodeId: string | null = null;
+  private parentFrameId: string | null = null;
+  private parentOffset = { x: 0, y: 0 };
+  private unsubEscape?: () => void;
 
   isActiveInMode(mode: InteractionMode): boolean { return mode === 'draw' || mode === 'select'; }
 
@@ -80,29 +73,19 @@ export class CreationHandler extends BaseInputHandler {
     this.startY = worldPoint.y;
 
     if (this.config.mode === 'click') {
-      this.createNode(worldPoint.x, worldPoint.y, 200, 24);
+      this.insertNode(worldPoint.x, worldPoint.y, 200, 24);
+      this.finalize();
       return;
     }
 
+    // Create real node immediately with zero size
     this.isCreating = true;
-    this.preview = {
-      type: this.config.type,
-      x: worldPoint.x,
-      y: worldPoint.y,
-      width: 0,
-      height: 0,
-      points:
-        this.config.mode === 'point-to-point'
-          ? [
-              [worldPoint.x, worldPoint.y],
-              [worldPoint.x, worldPoint.y],
-            ]
-          : undefined,
-    };
+    this.insertNode(worldPoint.x, worldPoint.y, 0, 0);
+    this.unsubEscape = this.context.keyboard.onKeydown(this.onKeyDown);
   }
 
   onPointerMove(event: PointerEvent, canvas: HTMLCanvasElement): void {
-    if (!this.isCreating || !this.config || !this.preview) return;
+    if (!this.isCreating || !this.config || !this.createdNodeId) return;
 
     const canvasRect = canvas.getBoundingClientRect();
     const viewport = this.context.state.getViewport();
@@ -112,21 +95,41 @@ export class CreationHandler extends BaseInputHandler {
       viewport,
     );
 
+    const state = this.context.state;
+
     if (this.config.mode === 'drag') {
-      this.preview.x = Math.min(this.startX, worldPoint.x);
-      this.preview.y = Math.min(this.startY, worldPoint.y);
-      this.preview.width = Math.abs(worldPoint.x - this.startX);
-      this.preview.height = Math.abs(worldPoint.y - this.startY);
+      const x = Math.min(this.startX, worldPoint.x);
+      const y = Math.min(this.startY, worldPoint.y);
+      const width = Math.abs(worldPoint.x - this.startX);
+      const height = Math.abs(worldPoint.y - this.startY);
+
+      state.updateComponent(this.createdNodeId, 'transform', {
+        x: x - this.parentOffset.x,
+        y: y - this.parentOffset.y,
+        width,
+        height,
+      });
     } else if (this.config.mode === 'point-to-point') {
-      this.preview.points = [
-        [this.startX, this.startY],
-        [worldPoint.x, worldPoint.y],
-      ];
+      const dx = worldPoint.x - this.startX;
+      const dy = worldPoint.y - this.startY;
+
+      state.updateComponent(this.createdNodeId, 'transform', {
+        x: 0,
+        y: 0,
+        width: 0,
+        height: 0,
+      });
+      state.updateComponent(this.createdNodeId, 'points', {
+        points: [
+          [0, dy >= 0 ? 0 : Math.abs(dy)],
+          [Math.abs(dx), dy >= 0 ? Math.abs(dy) : 0],
+        ],
+      });
     }
   }
 
   onPointerUp(event: PointerEvent, canvas: HTMLCanvasElement): void {
-    if (!this.isCreating || !this.config) {
+    if (!this.isCreating || !this.config || !this.createdNodeId) {
       this.reset();
       return;
     }
@@ -139,56 +142,49 @@ export class CreationHandler extends BaseInputHandler {
       viewport,
     );
 
+    const state = this.context.state;
+    let tooSmall = false;
+
     if (this.config.mode === 'drag') {
-      const x = Math.min(this.startX, worldPoint.x);
-      const y = Math.min(this.startY, worldPoint.y);
       const w = Math.abs(worldPoint.x - this.startX);
       const h = Math.abs(worldPoint.y - this.startY);
-
-      if (w >= MIN_SIZE && h >= MIN_SIZE) {
-        this.createNode(x, y, w, h);
-      }
+      tooSmall = w < MIN_SIZE || h < MIN_SIZE;
     } else if (this.config.mode === 'point-to-point') {
       const dx = worldPoint.x - this.startX;
       const dy = worldPoint.y - this.startY;
+      tooSmall = Math.sqrt(dx * dx + dy * dy) < MIN_SIZE;
+    }
 
-      if (Math.sqrt(dx * dx + dy * dy) >= MIN_SIZE) {
-        this.createNode(
-          Math.min(this.startX, worldPoint.x),
-          Math.min(this.startY, worldPoint.y),
-          Math.abs(dx),
-          Math.abs(dy),
-          [
-            [0, dy >= 0 ? 0 : Math.abs(dy)],
-            [Math.abs(dx), dy >= 0 ? Math.abs(dy) : 0],
-          ],
-        );
-      }
+    if (tooSmall) {
+      state.removeNode(this.createdNodeId);
+    } else {
+      this.finalize();
     }
 
     this.reset();
   }
 
-  private createNode(
-    x: number,
-    y: number,
+  /**
+   * Creates a real node in the scene graph, potentially parented to a frame.
+   */
+  private insertNode(
+    worldX: number,
+    worldY: number,
     width: number,
     height: number,
-    points?: [number, number][],
   ): void {
     if (!this.config) return;
 
     const state = this.context.state;
+    const graph = state.getGraph();
     let node;
 
     if (this.config.type === 'line' || this.config.type === 'arrow') {
-      const startX = this.startX;
-      const startY = this.startY;
       node = engineCreateNode(this.config.type, { x: 0, y: 0, width: 0, height: 0 }, {
-        points: { points: points ?? [[startX, startY], [startX, startY]] },
+        points: { points: [[this.startX, this.startY], [this.startX, this.startY]] },
       });
     } else if (this.config.type === 'text') {
-      node = engineCreateNode('text', { x, y, width, height }, {
+      node = engineCreateNode('text', { x: worldX, y: worldY, width, height }, {
         text: {
           content: '',
           fontSize: 16,
@@ -200,39 +196,66 @@ export class CreationHandler extends BaseInputHandler {
         },
       });
     } else {
-      node = engineCreateNode(this.config.type, { x, y, width, height });
+      node = engineCreateNode(this.config.type, { x: worldX, y: worldY, width, height });
     }
 
-    // Insert node, potentially into a frame
-    const graph = state.getGraph();
-    const frameId = findFrameAtPoint(graph, this.startX, this.startY);
+    // Check if we're inside a frame
+    this.parentFrameId = findFrameAtPoint(graph, this.startX, this.startY);
 
-    if (frameId) {
-      const offset = getParentWorldOffset(graph, frameId);
+    if (this.parentFrameId) {
+      this.parentOffset = getParentWorldOffset(graph, this.parentFrameId);
       const t = node.components.transform;
       const adjusted = {
         ...node,
         components: {
           ...node.components,
-          transform: { ...t, x: t.x - offset.x, y: t.y - offset.y },
+          transform: { ...t, x: t.x - this.parentOffset.x, y: t.y - this.parentOffset.y },
         },
       };
-      state.addNode(adjusted, frameId);
+      state.addNode(adjusted, this.parentFrameId);
     } else {
+      this.parentOffset = { x: 0, y: 0 };
       state.addNode(node);
     }
 
-    state.select([node.id]);
-    state.setActiveTool('move');
+    this.createdNodeId = node.id;
+  }
+
+  private onKeyDown = (e: KeyboardEvent): void => {
+    if (e.key === 'Escape') {
+      e.stopPropagation();
+      this.cancelCreation();
+    }
+  };
+
+  private cancelCreation(): void {
+    if (this.createdNodeId) {
+      this.context.state.removeNode(this.createdNodeId);
+    }
+    this.reset();
+  }
+
+  private finalize(): void {
+    if (!this.createdNodeId) return;
+    this.context.state.select([this.createdNodeId]);
+    this.context.state.setActiveTool('move');
   }
 
   private reset(): void {
+    this.unsubEscape?.();
+    this.unsubEscape = undefined;
     this.isCreating = false;
-    this.preview = null;
     this.config = null;
+    this.createdNodeId = null;
+    this.parentFrameId = null;
+    this.parentOffset = { x: 0, y: 0 };
   }
 
   destroy(): void {
+    // If we're mid-creation, remove the incomplete node
+    if (this.createdNodeId) {
+      this.context.state.removeNode(this.createdNodeId);
+    }
     this.reset();
   }
 }
