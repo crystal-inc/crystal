@@ -1,6 +1,6 @@
 import { Popover } from '@repo/ui-kit/containers/Popover';
-import { useToolStore } from '@/store/tools';
-import type { ToolId, SubToolDefinition } from '@/types/tools';
+import { useToolStore } from '@/features/editor/shared/stores/tools';
+import type { ToolId, SubToolDefinition } from '@/features/editor/shared/types/tools';
 import { ShortcutBadge } from './ShortcutBadge';
 
 interface SubToolDropdownProps {

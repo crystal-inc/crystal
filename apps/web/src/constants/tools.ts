@@ -13,8 +13,8 @@ import {
   MessageCircle,
   LayoutGrid,
 } from 'lucide-react';
-import { openImagePicker } from '@/utils/imagePicker';
-import type { ToolGroup } from '@/types/tools';
+import { openImagePicker } from '@/features/editor/shared/utils/imagePicker';
+import type { ToolGroup } from '@/features/editor/shared/types/tools';
 
 export const TOOL_GROUPS: ToolGroup[] = [
   {

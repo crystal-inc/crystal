@@ -1,8 +1,8 @@
 import { useRef, useCallback } from 'react';
 import { Pill } from '@repo/ui-kit/containers/Pill';
 import { IconButton } from '@repo/ui-kit/buttons/IconButton';
-import { useToolStore } from '@/store/tools';
-import type { ToolDefinition } from '@/types/tools';
+import { useToolStore } from '@/features/editor/shared/stores/tools';
+import type { ToolDefinition } from '@/features/editor/shared/types/tools';
 import { ChevronDown } from 'lucide-react';
 
 const LONG_PRESS_MS = 300;

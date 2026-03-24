@@ -1,5 +1,5 @@
-import type { ToolId } from '@/types/tools';
-import { openImagePicker } from '@/utils/imagePicker';
+import type { ToolId } from '@/features/editor/shared/types/tools';
+import { openImagePicker } from '@/features/editor/shared/utils/imagePicker';
 
 export type ModifierKey = 'ctrl' | 'shift' | 'alt';
 

@@ -1,4 +1,4 @@
-import { useViewportStore } from '@/store/viewport';
+import { useViewportStore } from '@/features/editor/shared/stores/viewport';
 import { createImageNode } from '@repo/engine/nodes';
 import { screenToWorld } from '@repo/engine/geometry';
 import type { BaseNode } from '@repo/engine/nodes';
