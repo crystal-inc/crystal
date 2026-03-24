@@ -67,21 +67,31 @@ export class CanvasEngine {
       }
     }
 
-    // Wire pointer events
+    // Wire pointer events with pointer capture so drag outside canvas still works.
     // Note: keyboard, wheel, and blur events are wired by individual handlers
     // (NavigationHandler, KeyboardHandler) in their init() methods.
     const canvas = app.canvas;
-    canvas.addEventListener('pointerdown', this.onPointer);
+    canvas.addEventListener('pointerdown', this.onPointerDown);
     canvas.addEventListener('pointermove', this.onPointer);
-    canvas.addEventListener('pointerup', this.onPointer);
+    canvas.addEventListener('pointerup', this.onPointerUp);
 
     // Initial full render
     this.dirtyTracker.markAll();
     this.tick();
   }
 
+  private onPointerDown = (e: PointerEvent): void => {
+    this.app!.canvas.setPointerCapture(e.pointerId);
+    this.interactions.route(e, this.app!.canvas);
+  };
+
   private onPointer = (e: PointerEvent): void => {
     this.interactions.route(e, this.app!.canvas);
+  };
+
+  private onPointerUp = (e: PointerEvent): void => {
+    this.interactions.route(e, this.app!.canvas);
+    this.app!.canvas.releasePointerCapture(e.pointerId);
   };
 
   private tick = (): void => {
@@ -110,9 +120,9 @@ export class CanvasEngine {
 
     const canvas = this.app?.canvas;
     if (canvas) {
-      canvas.removeEventListener('pointerdown', this.onPointer);
+      canvas.removeEventListener('pointerdown', this.onPointerDown);
       canvas.removeEventListener('pointermove', this.onPointer);
-      canvas.removeEventListener('pointerup', this.onPointer);
+      canvas.removeEventListener('pointerup', this.onPointerUp);
     }
 
     // Only destroy layers if init() completed (plugins received their init call).
