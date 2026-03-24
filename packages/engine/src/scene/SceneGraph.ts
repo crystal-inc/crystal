@@ -10,6 +10,7 @@ export class SceneGraph {
   private nodes = new Map<string, BaseNode>();
   private rootIds: string[] = [];
   private version = 0;
+  private structuralVersion = 0;
 
   // --- CRUD ---
 
@@ -36,11 +37,12 @@ export class SceneGraph {
       }
     } else {
       if (index !== undefined) {
-        this.rootIds.splice(index, 0, node.id);
+        this.rootIds = [...this.rootIds.slice(0, index), node.id, ...this.rootIds.slice(index)];
       } else {
-        this.rootIds.push(node.id);
+        this.rootIds = [...this.rootIds, node.id];
       }
     }
+    this.structuralVersion++;
     this.version++;
   }
 
@@ -83,6 +85,7 @@ export class SceneGraph {
       this.nodes.delete(removeId);
     }
     this.rootIds = this.rootIds.filter((rid) => rid !== id);
+    this.structuralVersion++;
     this.version++;
   }
 
@@ -131,13 +134,14 @@ export class SceneGraph {
       }
     } else {
       if (index !== undefined) {
-        this.rootIds.splice(index, 0, id);
+        this.rootIds = [...this.rootIds.slice(0, index), id, ...this.rootIds.slice(index)];
       } else {
-        this.rootIds.push(id);
+        this.rootIds = [...this.rootIds, id];
       }
     }
 
     this.nodes.set(id, { ...node, parentId: newParentId });
+    this.structuralVersion++;
     this.version++;
   }
 
@@ -151,6 +155,7 @@ export class SceneGraph {
         children: { ...parent.components.children, childrenIds: newOrder },
       },
     });
+    this.structuralVersion++;
     this.version++;
   }
 
@@ -203,6 +208,10 @@ export class SceneGraph {
     return this.version;
   }
 
+  getStructuralVersion(): number {
+    return this.structuralVersion;
+  }
+
   getChildren(id: string): BaseNode[] {
     const node = this.nodes.get(id);
     if (!node || !hasComponent(node, 'children')) return [];
@@ -252,6 +261,7 @@ export class SceneGraph {
   restore(snapshot: SceneSnapshot): void {
     this.nodes = structuredClone(snapshot.nodes);
     this.rootIds = [...snapshot.rootIds];
+    this.structuralVersion++;
     this.version++;
   }
 }
