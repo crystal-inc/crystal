@@ -23,5 +23,5 @@ export interface EngineContext {
   state: CanvasStateProvider;
   keyboard: KeyboardEmitter;
   dirtyTracker: { flush(): DirtyFlags; markAll(): void; markNode(id: string): void };
-  getRenderer<T>(name: string): T | undefined;
+  getPlugin<T>(name: string): T | undefined;
 }
