@@ -3,6 +3,11 @@ import type { InteractionMode } from '../../types';
 import { BaseInputHandler } from '../InteractionLayer';
 import { MIN_SCALE, MAX_SCALE, ZOOM_SENSITIVITY } from '../../config';
 
+interface CursorManager {
+  setTemporary(cursor: string): void;
+  resetTemporary(): void;
+}
+
 export class NavigationHandler extends BaseInputHandler {
   readonly name = 'navigation';
   readonly priority = 100;
@@ -11,7 +16,6 @@ export class NavigationHandler extends BaseInputHandler {
   private lastPointerX = 0;
   private lastPointerY = 0;
   private spaceDown = false;
-
   private unsubKeyDown?: () => void;
   private unsubKeyUp?: () => void;
   private handleBlur!: () => void;
@@ -22,13 +26,17 @@ export class NavigationHandler extends BaseInputHandler {
     return true;
   }
 
+  private getCursorManager() {
+    return this.context.getPlugin<CursorManager>('cursorManager');
+  }
+
   init(context: EngineContext): void {
     super.init(context);
 
     this.unsubKeyDown = context.keyboard.onKeydown((e: KeyboardEvent) => {
       if (e.code === 'Space' && !e.repeat) {
         this.spaceDown = true;
-        context.state.setCursor('grab');
+        this.getCursorManager()?.setTemporary('grab');
       }
     });
 
@@ -36,7 +44,7 @@ export class NavigationHandler extends BaseInputHandler {
       if (e.code === 'Space') {
         this.spaceDown = false;
         if (!this.isPanning) {
-          context.state.setCursor(null);
+          this.getCursorManager()?.resetTemporary();
         }
       }
     });
@@ -46,13 +54,15 @@ export class NavigationHandler extends BaseInputHandler {
     // subsequent click would trigger panning instead of selection. Reset on blur.
     this.handleBlur = () => {
       this.spaceDown = false;
-      if (!this.isPanning) context.state.setCursor(null);
+      if (!this.isPanning) this.getCursorManager()?.resetTemporary();
     };
 
     this.handleWheel = (e: WheelEvent) => {
+      e.preventDefault();
+      const { x, y, scale } = context.state.getViewport();
+
       if (e.ctrlKey || e.metaKey) {
-        e.preventDefault();
-        const { x, y, scale } = context.state.getViewport();
+        // Pinch-to-zoom or Ctrl+scroll → zoom
         const direction = e.deltaY < 0 ? 1 : -1;
         const newScale = Math.min(
           MAX_SCALE,
@@ -67,6 +77,9 @@ export class NavigationHandler extends BaseInputHandler {
         const newY = pointerY - (pointerY - y) * (newScale / scale);
 
         context.state.setViewport({ x: newX, y: newY, scale: newScale });
+      } else {
+        // Two-finger scroll or scroll wheel → pan
+        context.state.setViewport({ x: x - e.deltaX, y: y - e.deltaY });
       }
     };
 
@@ -84,7 +97,7 @@ export class NavigationHandler extends BaseInputHandler {
     this.isPanning = true;
     this.lastPointerX = e.clientX;
     this.lastPointerY = e.clientY;
-    this.context.state.setCursor('grabbing');
+    this.getCursorManager()?.setTemporary('grabbing');
   }
 
   onPointerMove(e: PointerEvent, _canvas: HTMLCanvasElement): void {
@@ -102,7 +115,7 @@ export class NavigationHandler extends BaseInputHandler {
   onPointerUp(_e: PointerEvent, _canvas: HTMLCanvasElement): void {
     if (!this.isPanning) return;
     this.isPanning = false;
-    this.context.state.setCursor(null);
+    this.getCursorManager()?.resetTemporary();
   }
 
   get isActive(): boolean {
