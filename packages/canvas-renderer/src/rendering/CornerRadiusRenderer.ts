@@ -58,7 +58,7 @@ export class CornerRadiusRenderer extends BaseRenderer {
   }
 
   shouldUpdate(dirty: DirtyFlags): boolean {
-    return dirty.selection || dirty.viewport || dirty.nodes.size > 0;
+    return dirty.selection || dirty.viewport || dirty.nodes.size > 0 || dirty.background;
   }
 
   update(_dirty: DirtyFlags): void {
