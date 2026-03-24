@@ -2,7 +2,7 @@
 import { useSceneStore } from '@/store/scene';
 import { findDropTargetFrame as engineFindDropTarget } from '@repo/engine/scene';
 import { useFrameLockStore } from '@/store/frameLock';
-import { DROP_OVERLAP_THRESHOLD } from '@/constants/canvas';
+import { DROP_OVERLAP_THRESHOLD } from '@repo/canvas-renderer/config';
 import type { Bounds } from '@repo/engine/geometry';
 
 export function findDropTargetFrame(
