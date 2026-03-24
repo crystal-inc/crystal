@@ -20,8 +20,11 @@ const panelStyle: React.CSSProperties = {
 export default function PropertiesPanel() {
   const selectedIds = useSelectionStore((s) => s.selectedIds);
   const nodeId = selectedIds.size === 1 ? Array.from(selectedIds)[0] : null;
+  // `void s.version` forces Zustand to re-run this selector on every graph
+  // mutation (version is a monotonic counter), ensuring we always get the
+  // latest node data even though getNode() may return the same reference.
   const node = useSceneStore((s) => {
-    s.version;
+    void s.version;
     return nodeId ? s.getNode(nodeId) : undefined;
   });
   const activeTool = useToolStore((s) => s.activeTool);

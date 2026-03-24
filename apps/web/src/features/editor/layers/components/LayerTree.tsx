@@ -107,21 +107,22 @@ function applyIntent(
 // --- LayerTree ---
 
 export default function LayerTree() {
-  const rootIds = useSceneStore((s) => {
-    s.version; // subscribe to version changes
-    return s.getRootIds();
-  });
-  const allNodes = useSceneStore((s) => {
-    s.version;
-    return s.getAllNodes();
-  });
+  // SceneGraph mutates internal structures in place, so selectors like
+  // `getRootIds()` return the same reference after every change. Subscribing
+  // to `version` (a monotonic counter bumped on every mutation) forces a
+  // re-render whenever the graph changes, regardless of reference identity.
+  const version = useSceneStore((s) => s.version);
+  const graph = useSceneStore((s) => s.graph);
+  const rootIds = graph.getRootIds();
+  const allNodes = graph.getAllNodes();
   const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
   const [draggingId, setDraggingId] = useState<string | null>(null);
   const [intent, setIntent] = useState<DropIntent>(null);
 
   const flatItems = useMemo(
     () => buildFlatItems(rootIds, allNodes, collapsed),
-    [rootIds, allNodes, collapsed],
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [version, collapsed],
   );
 
   const toggleCollapse = useCallback((id: string) => {
