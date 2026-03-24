@@ -48,8 +48,16 @@ export class NodeSyncRenderer extends BaseRenderer {
     }
 
     // Sync the tree from roots
+    const contentLayer = this.context.layers.content;
     for (const rootId of rootIds) {
-      this.syncTree(rootId, allNodes, this.context.layers.content);
+      this.syncTree(rootId, allNodes, contentLayer);
+    }
+    // Reconcile Pixi display order to match SceneGraph root order
+    for (let i = 0; i < rootIds.length; i++) {
+      const shape = this.shapes.get(rootIds[i]!);
+      if (shape && contentLayer.getChildIndex(shape.container) !== i) {
+        contentLayer.setChildIndex(shape.container, i);
+      }
     }
   }
 
@@ -75,8 +83,16 @@ export class NodeSyncRenderer extends BaseRenderer {
     if (hasComponent(node, 'children')) {
       const shape = this.shapes.get(id);
       const childContainer = this.getChildContainer(shape) ?? parentContainer;
-      for (const childId of node.components.children.childrenIds) {
+      const { childrenIds } = node.components.children;
+      for (const childId of childrenIds) {
         this.syncTree(childId, allNodes, childContainer);
+      }
+      // Reconcile Pixi display order to match SceneGraph childrenIds
+      for (let i = 0; i < childrenIds.length; i++) {
+        const childShape = this.shapes.get(childrenIds[i]!);
+        if (childShape && childContainer.getChildIndex(childShape.container) !== i) {
+          childContainer.setChildIndex(childShape.container, i);
+        }
       }
     }
   }
