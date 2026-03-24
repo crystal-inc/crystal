@@ -1,6 +1,6 @@
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
-import { DEFAULT_VIEWPORT, type ViewportState } from '@/types/viewport';
+import { DEFAULT_VIEWPORT, type ViewportState } from '@repo/engine/geometry';
 
 interface ViewportStore extends ViewportState {
   setViewport: (partial: Partial<ViewportState>) => void;

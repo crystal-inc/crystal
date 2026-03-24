@@ -1,7 +1,7 @@
 import { useSceneStore } from '@/store/scene';
 import { getWorldTransform } from '@/utils/worldTransform';
 import { getParentWorldOffset } from '@/utils/bounds';
-import type { Bounds } from '@/types/geometry';
+import type { Bounds } from '@repo/engine/geometry';
 
 interface DragContext {
   nodeId: string;

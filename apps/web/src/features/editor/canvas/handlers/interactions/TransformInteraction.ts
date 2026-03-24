@@ -11,7 +11,7 @@ import {
   type HandlePosition,
   type TransformSnapshot,
 } from '@/utils/transformMath';
-import type { Point } from '@/types/geometry';
+import type { Point } from '@repo/engine/geometry';
 import type { CanvasInteraction, HandlerContext } from './CanvasInteraction';
 
 type TransformMode = 'resize' | 'scale' | 'rotate';

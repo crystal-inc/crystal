@@ -1,6 +1,6 @@
 import { Container, Graphics } from 'pixi.js';
 import type { Fill, Stroke, NodeStyles } from '@/types/nodes/styles';
-import type { SceneNode } from '@/types/nodes';
+import type { SceneNode } from '@repo/engine/nodes';
 
 /**
  * Draw all visible fills onto a Graphics object using the given shape callback.

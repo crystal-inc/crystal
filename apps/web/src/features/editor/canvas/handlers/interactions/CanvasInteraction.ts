@@ -7,7 +7,7 @@
  * the event to the next interaction in the list.
  */
 import type { Container } from 'pixi.js';
-import type { Point } from '@/types/geometry';
+import type { Point } from '@repo/engine/geometry';
 import type { DirtyTracker } from '../../systems/DirtyTracker';
 import type { NodeRegistry } from '../../renderers/NodeRegistry';
 import type { SelectionRenderer } from '../../renderers/SelectionRenderer';

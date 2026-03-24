@@ -23,7 +23,7 @@ import { FrameEnterDwell } from '../helpers/FrameEnterDwell';
 import { DropHighlight } from '../helpers/DropHighlight';
 import { findDropTargetFrame } from '@/features/editor/hierarchy/findDropTargetFrame';
 import type { CanvasInteraction, HandlerContext } from './CanvasInteraction';
-import type { Bounds, Point } from '@/types/geometry';
+import type { Bounds, Point } from '@repo/engine/geometry';
 
 interface MoveState {
   nodeId: string;

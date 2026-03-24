@@ -4,7 +4,7 @@ import type { DragEndEvent } from '@repo/ui-kit/list/drag';
 import { useSceneStore } from '@/store/scene';
 import { trySetEscapeLock, trySetEnterLock } from '@/features/editor/locks';
 import { moveNodePreservingWorldPosition } from '@/features/editor/hierarchy/moveNode';
-import type { SceneNode } from '@/types/nodes';
+import type { SceneNode } from '@repo/engine/nodes';
 import DraggableLayerRow from './DraggableLayerRow';
 import { LayerDragController } from './LayerDragController';
 import type { DropIntent } from './LayerDragController';

@@ -1,5 +1,5 @@
 import { memo } from 'react';
-import type { SceneNode } from '@/types/nodes';
+import type { SceneNode } from '@repo/engine/nodes';
 import { ELEMENT_SECTIONS, type SectionType } from './config';
 import TransformSection from './TransformSection';
 import FillSection from './FillSection';
