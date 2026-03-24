@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef } from 'react';
 import { Eye, EyeOff, Plus, X, ChevronDown } from 'lucide-react';
-import { useSceneStore } from '@/store/scene';
+import { useSceneStore } from '@/features/editor/scene/stores/scene';
 import { Section } from '@repo/ui-kit/layout/Section';
 import { ScrubInput } from '@repo/ui-kit/inputs/ScrubInput';
 import { IconButton } from '@repo/ui-kit/buttons/IconButton';

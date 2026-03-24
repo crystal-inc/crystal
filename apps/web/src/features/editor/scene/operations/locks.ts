@@ -19,8 +19,8 @@
  * Adding new locks: extend LockKind in store/frameLock.ts, add check sites as needed.
  */
 
-import { useFrameLockStore } from '@/store/frameLock';
-import { useSceneStore } from '@/store/scene';
+import { useFrameLockStore } from '@/features/editor/scene/stores/frameLock';
+import { useSceneStore } from '@/features/editor/scene/stores/scene';
 import { getNodeWorldBounds, overlapsFrame } from '@repo/engine/geometry';
 import { DROP_OVERLAP_THRESHOLD } from '@repo/canvas-renderer/config';
 

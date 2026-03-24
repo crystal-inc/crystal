@@ -1,4 +1,4 @@
-import { useSceneStore } from '@/store/scene';
+import { useSceneStore } from '@/features/editor/scene/stores/scene';
 import { Section } from '@repo/ui-kit/layout/Section';
 import { Select } from '@repo/ui-kit/inputs/Select';
 import { PropertyGrid } from '@repo/ui-kit/layout/PropertyGrid';

@@ -1,7 +1,7 @@
 // apps/web/src/features/editor/properties/index.tsx
 import { Section } from '@repo/ui-kit/layout/Section';
-import { useSelectionStore } from '@/store/selection';
-import { useSceneStore } from '@/store/scene';
+import { useSelectionStore } from '@/features/editor/scene/stores/selection';
+import { useSceneStore } from '@/features/editor/scene/stores/scene';
 import { useToolStore } from '@/features/editor/shared/stores/tools';
 import BackgroundSection from './sections/BackgroundSection';
 import NodeProperties from './sections/NodeProperties';
