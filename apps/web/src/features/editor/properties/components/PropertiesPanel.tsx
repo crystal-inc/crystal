@@ -3,11 +3,11 @@ import { Section } from '@repo/ui-kit/layout/Section';
 import { useSelectionStore } from '@/features/editor/scene/stores/selection';
 import { useSceneStore } from '@/features/editor/scene/stores/scene';
 import { useToolStore } from '@/features/editor/shared/stores/tools';
-import BackgroundSection from './sections/BackgroundSection';
-import NodeProperties from './sections/NodeProperties';
+import BackgroundSection from '../sections/BackgroundSection';
+import NodeProperties from './NodeProperties';
 import { FRAME_PRESETS } from '@repo/engine/nodes';
 import { PANEL_WIDTH } from '@repo/canvas-renderer/config';
-import { createFrameFromPreset } from './utils/createFrameFromPreset';
+import { createFrameFromPreset } from '../utils/createFrameFromPreset';
 
 const panelStyle: React.CSSProperties = {
   width: PANEL_WIDTH,
