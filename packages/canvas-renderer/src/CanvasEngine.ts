@@ -105,10 +105,13 @@ export class CanvasEngine {
       canvas.removeEventListener('pointerup', this.onPointer);
     }
 
-    this.rendering.destroy();
-    this.interactions.destroy();
-    this.systems.destroy();
-    this.renderers.clear();
+    // Only destroy layers if init() completed (plugins received their init call)
+    if (this.context) {
+      this.rendering.destroy();
+      this.interactions.destroy();
+      this.systems.destroy();
+      this.renderers.clear();
+    }
 
     this.app?.destroy(true);
     this.app = null;
