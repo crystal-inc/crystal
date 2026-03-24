@@ -1,6 +1,5 @@
 import { BlurFilter, Container, Graphics, type Filter } from 'pixi.js';
-import type { Effect } from '@/types/nodes/styles';
-import type { SceneNode } from '@repo/engine/nodes';
+import type { BaseNode, Effect } from '@repo/engine/nodes';
 import { drawRoundedRect } from './shapes/drawStyles';
 
 const res = window.devicePixelRatio ?? 1;
@@ -9,10 +8,9 @@ const res = window.devicePixelRatio ?? 1;
  * Draw the node's shape silhouette filled with a solid color.
  * Matches the actual shape (corner radius, ellipse, per-corner radii).
  */
-function drawShadowShape(g: Graphics, node: SceneNode, color: string): void {
+function drawShadowShape(g: Graphics, node: BaseNode, color: string): void {
   g.clear();
-  const w = node.width;
-  const h = node.height;
+  const { width: w, height: h } = node.components.transform;
 
   switch (node.type) {
     case 'ellipse': {
@@ -23,7 +21,8 @@ function drawShadowShape(g: Graphics, node: SceneNode, color: string): void {
     }
     case 'rect':
     case 'frame': {
-      drawRoundedRect(g, 0, 0, w, h, node.styles.cornerRadius);
+      const cr = node.components.cornerRadius?.cornerRadius ?? 0;
+      drawRoundedRect(g, 0, 0, w, h, cr);
       break;
     }
     default: {
@@ -60,7 +59,7 @@ const cache = new WeakMap<
 export function applyEffects(
   container: Container,
   effects: Effect[],
-  node: SceneNode,
+  node: BaseNode,
 ): void {
   // Fast path: no effects at all
   if (effects.length === 0) {
@@ -71,7 +70,8 @@ export function applyEffects(
     return;
   }
 
-  const key = computeCacheKey(effects, node.width, node.height);
+  const { width, height } = node.components.transform;
+  const key = computeCacheKey(effects, width, height);
   const prev = cache.get(container);
   if (prev && prev.key === key) return;
 
@@ -144,19 +144,26 @@ export function applyEffects(
   cache.set(container, { key, shadowContainers, blurFilters });
 }
 
-function createShadowContainer(effect: Effect, node: SceneNode): Container {
+function createShadowContainer(effect: Effect, node: BaseNode): Container {
   const sc = new Container();
   sc.label = '__shadow';
   const spread = effect.spread ?? 0;
+  const { width, height } = node.components.transform;
 
   const sg = new Graphics();
   if (spread !== 0) {
     // Spread expands/shrinks the shadow shape relative to the original
     const spreadNode = {
       ...node,
-      width: node.width + spread * 2,
-      height: node.height + spread * 2,
-    } as SceneNode;
+      components: {
+        ...node.components,
+        transform: {
+          ...node.components.transform,
+          width: width + spread * 2,
+          height: height + spread * 2,
+        },
+      },
+    } as BaseNode;
     drawShadowShape(sg, spreadNode, effect.color ?? '#000000');
     sg.position.set((effect.offset?.x ?? 0) - spread, (effect.offset?.y ?? 0) - spread);
   } else {

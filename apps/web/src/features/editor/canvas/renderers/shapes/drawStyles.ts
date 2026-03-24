@@ -1,6 +1,5 @@
 import { Container, Graphics } from 'pixi.js';
-import type { Fill, Stroke, NodeStyles } from '@/types/nodes/styles';
-import type { SceneNode } from '@repo/engine/nodes';
+import type { BaseNode, Fill, Stroke } from '@repo/engine/nodes';
 
 /**
  * Draw all visible fills onto a Graphics object using the given shape callback.
@@ -91,53 +90,60 @@ export function drawRoundedRect(
 }
 
 /**
- * Apply blendMode from styles to a Pixi container.
+ * Apply blendMode from node appearance to a Pixi container.
  */
 export function applyBlendMode(
   target: { blendMode: string },
-  styles: NodeStyles,
+  node: BaseNode,
 ): void {
-  target.blendMode = styles.blendMode ?? 'normal';
+  target.blendMode = node.components.appearance.blendMode ?? 'normal';
 }
 
 /**
  * Set up a shape container with common properties from a node.
  */
-export function setupContainer(container: Container, node: SceneNode): void {
+export function setupContainer(container: Container, node: BaseNode): void {
+  const t = node.components.transform;
+  const a = node.components.appearance;
   container.label = node.id;
-  container.pivot.set(node.width / 2, node.height / 2);
-  container.position.set(node.x + node.width / 2, node.y + node.height / 2);
-  container.rotation = (node.rotation * Math.PI) / 180;
-  container.alpha = node.opacity;
-  container.visible = node.visible;
-  applyBlendMode(container, node.styles);
+  container.pivot.set(t.width / 2, t.height / 2);
+  container.position.set(t.x + t.width / 2, t.y + t.height / 2);
+  container.rotation = (t.rotation * Math.PI) / 180;
+  container.alpha = a.opacity;
+  container.visible = a.visible;
+  applyBlendMode(container, node);
 }
 
 /**
  * Update a shape container's common properties from a node.
  */
-export function updateContainer(container: Container, node: SceneNode): void {
-  container.pivot.set(node.width / 2, node.height / 2);
-  container.position.set(node.x + node.width / 2, node.y + node.height / 2);
-  container.rotation = (node.rotation * Math.PI) / 180;
-  container.alpha = node.opacity;
-  container.visible = node.visible;
-  applyBlendMode(container, node.styles);
+export function updateContainer(container: Container, node: BaseNode): void {
+  const t = node.components.transform;
+  const a = node.components.appearance;
+  container.pivot.set(t.width / 2, t.height / 2);
+  container.position.set(t.x + t.width / 2, t.y + t.height / 2);
+  container.rotation = (t.rotation * Math.PI) / 180;
+  container.alpha = a.opacity;
+  container.visible = a.visible;
+  applyBlendMode(container, node);
 }
 
 /**
  * Draw fills and strokes for a rectangular shape (rect, image, etc.).
- * Respects cornerRadius from styles.
+ * Respects cornerRadius from components.
  */
-export function drawRectFillsAndStrokes(graphics: Graphics, node: SceneNode): void {
+export function drawRectFillsAndStrokes(graphics: Graphics, node: BaseNode): void {
   graphics.clear();
-  const cr = node.styles.cornerRadius;
+  const { width, height } = node.components.transform;
+  const fills = node.components.fills?.fills ?? [];
+  const strokes = node.components.strokes?.strokes ?? [];
+  const cr = node.components.cornerRadius?.cornerRadius ?? 0;
 
-  drawFills(graphics, node.styles.fills, (g) => {
-    drawRoundedRect(g, 0, 0, node.width, node.height, cr);
+  drawFills(graphics, fills, (g) => {
+    drawRoundedRect(g, 0, 0, width, height, cr);
   });
 
-  drawStrokes(graphics, node.styles.strokes, (g, inset) => {
-    drawRoundedRect(g, inset, inset, node.width - inset * 2, node.height - inset * 2, insetRadii(cr, inset));
+  drawStrokes(graphics, strokes, (g, inset) => {
+    drawRoundedRect(g, inset, inset, width - inset * 2, height - inset * 2, insetRadii(cr, inset));
   });
 }

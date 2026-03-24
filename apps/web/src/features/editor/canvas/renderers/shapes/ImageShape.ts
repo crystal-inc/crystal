@@ -1,19 +1,20 @@
 import { Assets, Container, Graphics, Sprite, Texture } from 'pixi.js';
-import type { ImageNode } from '@/types/nodes/node';
+import type { BaseNode } from '@repo/engine/nodes';
 import type { DisplayObjectEntry } from '../NodeRegistry';
 import { applyEffects } from '../applyEffects';
 import { drawRoundedRect, drawRectFillsAndStrokes, setupContainer, updateContainer } from './drawStyles';
 
-function drawPlaceholder(graphics: Graphics, node: ImageNode): void {
+function drawPlaceholder(graphics: Graphics, node: BaseNode): void {
   graphics.clear();
-  const cr = node.styles.cornerRadius;
+  const { width, height } = node.components.transform;
+  const cr = node.components.cornerRadius?.cornerRadius ?? 0;
 
-  drawRoundedRect(graphics, 0, 0, node.width, node.height, cr);
+  drawRoundedRect(graphics, 0, 0, width, height, cr);
   graphics.fill({ color: '#E8E8E8' });
 
-  const cx = node.width / 2;
-  const cy = node.height / 2;
-  const iconSize = Math.min(node.width, node.height) * 0.25;
+  const cx = width / 2;
+  const cy = height / 2;
+  const iconSize = Math.min(width, height) * 0.25;
 
   if (iconSize > 4) {
     graphics.rect(cx - iconSize, cy - iconSize * 0.75, iconSize * 2, iconSize * 1.5);
@@ -32,21 +33,22 @@ function drawPlaceholder(graphics: Graphics, node: ImageNode): void {
   }
 }
 
-function fitSprite(sprite: Sprite, node: ImageNode): void {
-  const { width, height, properties } = node;
+function fitSprite(sprite: Sprite, node: BaseNode): void {
+  const { width, height } = node.components.transform;
+  const fit = node.components.image!.fit;
   const texW = sprite.texture.width;
   const texH = sprite.texture.height;
 
-  if (properties.fit === 'fill') {
+  if (fit === 'fill') {
     sprite.width = width;
     sprite.height = height;
     sprite.position.set(0, 0);
-  } else if (properties.fit === 'contain') {
+  } else if (fit === 'contain') {
     const scale = Math.min(width / texW, height / texH);
     sprite.width = texW * scale;
     sprite.height = texH * scale;
     sprite.position.set((width - sprite.width) / 2, (height - sprite.height) / 2);
-  } else if (properties.fit === 'cover') {
+  } else if (fit === 'cover') {
     const scale = Math.max(width / texW, height / texH);
     sprite.width = texW * scale;
     sprite.height = texH * scale;
@@ -54,13 +56,13 @@ function fitSprite(sprite: Sprite, node: ImageNode): void {
   }
 }
 
-function needsMask(node: ImageNode): boolean {
-  const cr = node.styles.cornerRadius;
+function needsMask(node: BaseNode): boolean {
+  const cr = node.components.cornerRadius?.cornerRadius ?? 0;
   const hasRadius = Array.isArray(cr) ? cr.some((r) => r > 0) : cr > 0;
-  return hasRadius || node.properties.fit === 'cover';
+  return hasRadius || node.components.image!.fit === 'cover';
 }
 
-function updateMask(entry: DisplayObjectEntry, node: ImageNode): void {
+function updateMask(entry: DisplayObjectEntry, node: BaseNode): void {
   if (!needsMask(node)) {
     if (entry.mask) {
       entry.displayObject.mask = null;
@@ -75,13 +77,15 @@ function updateMask(entry: DisplayObjectEntry, node: ImageNode): void {
     entry.displayObject.addChild(entry.mask);
   }
 
+  const { width, height } = node.components.transform;
+  const cr = node.components.cornerRadius?.cornerRadius ?? 0;
   entry.mask.clear();
-  drawRoundedRect(entry.mask, 0, 0, node.width, node.height, node.styles.cornerRadius);
+  drawRoundedRect(entry.mask, 0, 0, width, height, cr);
   entry.mask.fill({ color: 0xffffff });
   entry.displayObject.mask = entry.mask;
 }
 
-function loadTexture(entry: DisplayObjectEntry, node: ImageNode, src: string): void {
+function loadTexture(entry: DisplayObjectEntry, node: BaseNode, src: string): void {
   const { displayObject, graphics } = entry;
 
   entry.loadingState = 'loading';
@@ -89,8 +93,9 @@ function loadTexture(entry: DisplayObjectEntry, node: ImageNode, src: string): v
 
   if (graphics) {
     graphics.clear();
-    const cr = node.styles.cornerRadius;
-    drawRoundedRect(graphics, 0, 0, node.width, node.height, cr);
+    const { width, height } = node.components.transform;
+    const cr = node.components.cornerRadius?.cornerRadius ?? 0;
+    drawRoundedRect(graphics, 0, 0, width, height, cr);
     graphics.fill({ color: '#E8E8E8' });
     graphics.visible = true;
   }
@@ -125,13 +130,14 @@ function loadTexture(entry: DisplayObjectEntry, node: ImageNode, src: string): v
 
       if (graphics) {
         graphics.clear();
-        const cr = node.styles.cornerRadius;
-        drawRoundedRect(graphics, 0, 0, node.width, node.height, cr);
+        const { width, height } = node.components.transform;
+        const cr = node.components.cornerRadius?.cornerRadius ?? 0;
+        drawRoundedRect(graphics, 0, 0, width, height, cr);
         graphics.fill({ color: '#E8E8E8' });
 
-        const cx = node.width / 2;
-        const cy = node.height / 2;
-        const s = Math.min(node.width, node.height) * 0.15;
+        const cx = width / 2;
+        const cy = height / 2;
+        const s = Math.min(width, height) * 0.15;
         if (s > 2) {
           graphics.moveTo(cx - s, cy - s);
           graphics.lineTo(cx + s, cy + s);
@@ -152,14 +158,14 @@ export function destroyImage(entry: DisplayObjectEntry): void {
   }
 }
 
-export function createImage(node: ImageNode): DisplayObjectEntry {
+export function createImage(node: BaseNode): DisplayObjectEntry {
   const container = new Container();
   setupContainer(container, node);
 
   const graphics = new Graphics();
   drawPlaceholder(graphics, node);
   container.addChild(graphics);
-  applyEffects(container, node.styles.effects, node);
+  applyEffects(container, node.components.effects?.effects ?? [], node);
 
   const entry: DisplayObjectEntry = {
     displayObject: container,
@@ -170,19 +176,20 @@ export function createImage(node: ImageNode): DisplayObjectEntry {
     loadedSrc: undefined,
   };
 
-  if (node.properties.src) {
-    loadTexture(entry, node, node.properties.src);
+  const src = node.components.image!.src;
+  if (src) {
+    loadTexture(entry, node, src);
   }
 
   return entry;
 }
 
-export function updateImage(entry: DisplayObjectEntry, node: ImageNode): void {
+export function updateImage(entry: DisplayObjectEntry, node: BaseNode): void {
   const { displayObject, graphics } = entry;
   updateContainer(displayObject, node);
-  applyEffects(displayObject, node.styles.effects, node);
+  applyEffects(displayObject, node.components.effects?.effects ?? [], node);
 
-  const src = node.properties.src;
+  const src = node.components.image!.src;
 
   if (src && src !== entry.loadedSrc) {
     if (entry.loadedSrc && entry.loadingState === 'loaded') {

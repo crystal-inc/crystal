@@ -1,54 +1,58 @@
 import { Container, Text, TextStyle } from 'pixi.js';
-import type { TextNode } from '@/types/nodes/node';
+import type { BaseNode } from '@repo/engine/nodes';
 import type { DisplayObjectEntry } from '../NodeRegistry';
 import { applyEffects } from '../applyEffects';
 import { setupContainer, updateContainer } from './drawStyles';
 
-function buildTextStyle(node: TextNode): Partial<TextStyle> {
-  const fill = node.styles.fills.find((f) => f.visible);
+function buildTextStyle(node: BaseNode): Partial<TextStyle> {
+  const fills = node.components.fills?.fills ?? [];
+  const fill = fills.find((f) => f.visible);
+  const text = node.components.text!;
+  const { width } = node.components.transform;
   const lineHeight =
-    node.properties.lineHeight === 'auto'
-      ? node.properties.fontSize * 1.2
-      : node.properties.lineHeight * node.properties.fontSize;
+    text.lineHeight === 'auto'
+      ? text.fontSize * 1.2
+      : text.lineHeight * text.fontSize;
 
   return {
-    fontFamily: node.properties.fontFamily,
-    fontSize: node.properties.fontSize,
-    fontWeight: String(node.properties.fontWeight) as TextStyle['fontWeight'],
+    fontFamily: text.fontFamily,
+    fontSize: text.fontSize,
+    fontWeight: String(text.fontWeight) as TextStyle['fontWeight'],
     fill: fill?.color ?? '#000000',
     wordWrap: true,
-    wordWrapWidth: node.width,
+    wordWrapWidth: width,
     lineHeight,
-    align: node.properties.textAlign as 'left' | 'center' | 'right',
+    align: text.textAlign as 'left' | 'center' | 'right',
   };
 }
 
-function applyVerticalAlign(text: Text, node: TextNode): void {
-  const va = node.properties.verticalAlign;
-  if (va === 'top') text.y = 0;
-  else if (va === 'center') text.y = (node.height - text.height) / 2;
-  else if (va === 'bottom') text.y = node.height - text.height;
+function applyVerticalAlign(textObj: Text, node: BaseNode): void {
+  const va = node.components.text!.verticalAlign;
+  const { height } = node.components.transform;
+  if (va === 'top') textObj.y = 0;
+  else if (va === 'center') textObj.y = (height - textObj.height) / 2;
+  else if (va === 'bottom') textObj.y = height - textObj.height;
 }
 
-export function createText(node: TextNode): DisplayObjectEntry {
+export function createText(node: BaseNode): DisplayObjectEntry {
   const container = new Container();
   setupContainer(container, node);
 
-  const text = new Text({ text: node.properties.content, style: buildTextStyle(node) });
+  const text = new Text({ text: node.components.text!.content, style: buildTextStyle(node) });
   applyVerticalAlign(text, node);
   container.addChild(text);
-  applyEffects(container, node.styles.effects, node);
+  applyEffects(container, node.components.effects?.effects ?? [], node);
 
   return { displayObject: container, type: 'text', parentId: node.parentId, text };
 }
 
-export function updateText(entry: DisplayObjectEntry, node: TextNode): void {
+export function updateText(entry: DisplayObjectEntry, node: BaseNode): void {
   updateContainer(entry.displayObject, node);
 
   if (entry.text) {
-    entry.text.text = node.properties.content;
+    entry.text.text = node.components.text!.content;
     Object.assign(entry.text.style, buildTextStyle(node));
     applyVerticalAlign(entry.text, node);
   }
-  applyEffects(entry.displayObject, node.styles.effects, node);
+  applyEffects(entry.displayObject, node.components.effects?.effects ?? [], node);
 }

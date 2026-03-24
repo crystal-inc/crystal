@@ -1,11 +1,11 @@
 import { Container, Graphics, Text } from 'pixi.js';
-import type { FrameNode } from '@/types/nodes/node';
+import type { BaseNode } from '@repo/engine/nodes';
 import type { DisplayObjectEntry } from '../NodeRegistry';
 import { applyEffects } from '../applyEffects';
 import { drawRectFillsAndStrokes, setupContainer, updateContainer } from './drawStyles';
 import { FRAME_LABEL_OFFSET_Y, FRAME_LABEL_FONT_SIZE, FRAME_LABEL_COLOR, MASK_FILL_COLOR } from '@/constants/canvas';
 
-export function createFrame(node: FrameNode): DisplayObjectEntry {
+export function createFrame(node: BaseNode): DisplayObjectEntry {
   const container = new Container();
   setupContainer(container, node);
 
@@ -27,16 +27,17 @@ export function createFrame(node: FrameNode): DisplayObjectEntry {
   const childContainer = new Container();
   container.addChild(childContainer);
 
+  const { width, height } = node.components.transform;
   let mask: Graphics | undefined;
-  if (node.properties.clipContent) {
+  if (node.components.children?.clipContent) {
     mask = new Graphics();
-    mask.rect(0, 0, node.width, node.height);
+    mask.rect(0, 0, width, height);
     mask.fill({ color: MASK_FILL_COLOR });
     childContainer.addChild(mask);
     childContainer.mask = mask;
   }
 
-  applyEffects(container, node.styles.effects, node);
+  applyEffects(container, node.components.effects?.effects ?? [], node);
 
   return {
     displayObject: container,
@@ -49,7 +50,7 @@ export function createFrame(node: FrameNode): DisplayObjectEntry {
   };
 }
 
-export function updateFrame(entry: DisplayObjectEntry, node: FrameNode): void {
+export function updateFrame(entry: DisplayObjectEntry, node: BaseNode): void {
   updateContainer(entry.displayObject, node);
 
   if (entry.label) {
@@ -60,23 +61,26 @@ export function updateFrame(entry: DisplayObjectEntry, node: FrameNode): void {
     drawRectFillsAndStrokes(entry.background, node);
   }
 
+  const { width, height } = node.components.transform;
+  const clipContent = node.components.children?.clipContent ?? false;
+
   if (entry.childContainer) {
-    if (node.properties.clipContent && !entry.mask) {
+    if (clipContent && !entry.mask) {
       const mask = new Graphics();
-      mask.rect(0, 0, node.width, node.height);
+      mask.rect(0, 0, width, height);
       mask.fill({ color: MASK_FILL_COLOR });
       entry.childContainer.addChild(mask);
       entry.childContainer.mask = mask;
       entry.mask = mask;
-    } else if (!node.properties.clipContent && entry.mask) {
+    } else if (!clipContent && entry.mask) {
       entry.childContainer.mask = null;
       entry.mask.destroy();
       entry.mask = undefined;
     } else if (entry.mask) {
       entry.mask.clear();
-      entry.mask.rect(0, 0, node.width, node.height);
+      entry.mask.rect(0, 0, width, height);
       entry.mask.fill({ color: MASK_FILL_COLOR });
     }
   }
-  applyEffects(entry.displayObject, node.styles.effects, node);
+  applyEffects(entry.displayObject, node.components.effects?.effects ?? [], node);
 }
