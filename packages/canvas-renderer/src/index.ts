@@ -30,11 +30,11 @@ export { CornerRadiusRenderer } from './rendering/CornerRadiusRenderer';
 export { CreationPreviewRenderer } from './rendering/CreationPreviewRenderer';
 
 // Handlers
-export { NavigationHandler } from './interactions/NavigationHandler';
-export { CreationHandler } from './interactions/CreationHandler';
-export { ClipboardHandler } from './interactions/ClipboardHandler';
-export { SelectionHandler } from './interactions/SelectionHandler';
-export { KeyboardHandler } from './interactions/KeyboardHandler';
+export { NavigationHandler } from './interactions/handlers/NavigationHandler';
+export { CreationHandler } from './interactions/handlers/CreationHandler';
+export { ClipboardHandler } from './interactions/handlers/ClipboardHandler';
+export { SelectionHandler } from './interactions/handlers/SelectionHandler';
+export { KeyboardHandler } from './interactions/handlers/KeyboardHandler';
 
 // Shapes
 export { ShapeFactory } from './shapes/ShapeFactory';

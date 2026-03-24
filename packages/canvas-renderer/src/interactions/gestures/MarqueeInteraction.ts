@@ -9,9 +9,9 @@
  */
 import { getIntersectionArea, getNodeWorldBounds } from '@repo/engine/geometry';
 import type { Bounds, Point } from '@repo/engine/geometry';
-import type { EngineContext } from '../core/EnginePlugin';
-import type { CanvasInteraction } from './CanvasInteraction';
-import { MIN_DRAG_THRESHOLD } from '../config';
+import type { EngineContext } from '../../core/EnginePlugin';
+import type { CanvasInteraction } from '../CanvasInteraction';
+import { MIN_DRAG_THRESHOLD } from '../../config';
 
 export interface MarqueeState {
   startX: number;

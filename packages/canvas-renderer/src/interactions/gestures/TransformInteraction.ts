@@ -8,9 +8,9 @@ import {
   collectDescendantSnapshots,
 } from '@repo/engine/geometry';
 import type { Point, HandlePosition, TransformSnapshot } from '@repo/engine/geometry';
-import type { EngineContext } from '../core/EnginePlugin';
-import type { CanvasInteraction } from './CanvasInteraction';
-import type { SelectionHit } from '../rendering/SelectionRenderer';
+import type { EngineContext } from '../../core/EnginePlugin';
+import type { CanvasInteraction } from '../CanvasInteraction';
+import type { SelectionHit } from '../../rendering/SelectionRenderer';
 
 type TransformMode = 'resize' | 'scale' | 'rotate';
 

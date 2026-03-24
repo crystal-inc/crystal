@@ -1,7 +1,7 @@
-import type { EngineContext } from '../core/EnginePlugin';
-import type { InteractionMode } from '../types';
-import { BaseInputHandler } from './InteractionLayer';
-import { MIN_SCALE, MAX_SCALE, ZOOM_SENSITIVITY } from '../config';
+import type { EngineContext } from '../../core/EnginePlugin';
+import type { InteractionMode } from '../../types';
+import { BaseInputHandler } from '../InteractionLayer';
+import { MIN_SCALE, MAX_SCALE, ZOOM_SENSITIVITY } from '../../config';
 
 export class NavigationHandler extends BaseInputHandler {
   readonly name = 'navigation';

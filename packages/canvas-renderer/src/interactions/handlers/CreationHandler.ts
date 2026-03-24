@@ -2,10 +2,10 @@ import { screenToWorld, getParentWorldOffset } from '@repo/engine/geometry';
 import { findFrameAtPoint } from '@repo/engine/scene';
 import { createNode as engineCreateNode } from '@repo/engine/nodes';
 import type { NodeType } from '@repo/engine/nodes';
-import type { EngineContext } from '../core/EnginePlugin';
-import type { InteractionMode } from '../types';
-import { BaseInputHandler } from './InteractionLayer';
-import { MIN_SIZE } from '../config';
+import type { EngineContext } from '../../core/EnginePlugin';
+import type { InteractionMode } from '../../types';
+import { BaseInputHandler } from '../InteractionLayer';
+import { MIN_SIZE } from '../../config';
 
 type CreationMode = 'drag' | 'point-to-point' | 'click';
 

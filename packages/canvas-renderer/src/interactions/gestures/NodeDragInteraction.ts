@@ -14,11 +14,11 @@
 import { getWorldTransform, getParentWorldOffset, getNodeWorldBounds } from '@repo/engine/geometry';
 import { hitTest, findDropTargetFrame } from '@repo/engine/scene';
 import type { Bounds, Point } from '@repo/engine/geometry';
-import type { EngineContext } from '../core/EnginePlugin';
-import type { CanvasInteraction } from './CanvasInteraction';
-import { FrameEnterDwell } from './helpers/FrameEnterDwell';
-import { DropHighlight } from './helpers/DropHighlight';
-import { FRAME_ENTER_DELAY, DROP_OVERLAP_THRESHOLD } from '../config';
+import type { EngineContext } from '../../core/EnginePlugin';
+import type { CanvasInteraction } from '../CanvasInteraction';
+import { FrameEnterDwell } from '../helpers/FrameEnterDwell';
+import { DropHighlight } from '../helpers/DropHighlight';
+import { FRAME_ENTER_DELAY, DROP_OVERLAP_THRESHOLD } from '../../config';
 
 interface MoveState {
   nodeId: string;
