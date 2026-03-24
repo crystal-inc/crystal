@@ -6,25 +6,25 @@ import { PropertyGrid } from '@repo/ui-kit/layout/PropertyGrid';
 import { RectangleHorizontal } from 'lucide-react';
 import type { SectionProps } from './NodeProperties';
 
-export default function CornerRadiusSection({ node }: SectionProps) {
+export default function CornerRadiusSection({ nodeId }: SectionProps) {
   const updateComponent = useSceneStore((s) => s.updateComponent);
-  const cr = node.components.cornerRadius?.cornerRadius ?? 0;
+  const cr = useSceneStore((s) => s.getNode(nodeId)?.components.cornerRadius?.cornerRadius) ?? 0;
   const perCorner = Array.isArray(cr);
   const values: [number, number, number, number] = perCorner ? cr : [cr, cr, cr, cr];
 
   const toggleMode = () => {
     if (perCorner) {
-      updateComponent(node.id, 'cornerRadius', { cornerRadius: values[0] });
+      updateComponent(nodeId, 'cornerRadius', { cornerRadius: values[0] });
     } else {
       const v = typeof cr === 'number' ? cr : 0;
-      updateComponent(node.id, 'cornerRadius', { cornerRadius: [v, v, v, v] });
+      updateComponent(nodeId, 'cornerRadius', { cornerRadius: [v, v, v, v] });
     }
   };
 
   const handleCorner = (index: number, v: number) => {
     const next: [number, number, number, number] = [...values];
     next[index] = v;
-    updateComponent(node.id, 'cornerRadius', { cornerRadius: next });
+    updateComponent(nodeId, 'cornerRadius', { cornerRadius: next });
   };
 
   return (
@@ -44,7 +44,7 @@ export default function CornerRadiusSection({ node }: SectionProps) {
               ))}
             </PropertyGrid>
           ) : (
-            <ScrubInput label="⌐" value={typeof cr === 'number' ? cr : values[0]} onChange={(v) => updateComponent(node.id, 'cornerRadius', { cornerRadius: v })} min={0} />
+            <ScrubInput label="⌐" value={typeof cr === 'number' ? cr : values[0]} onChange={(v) => updateComponent(nodeId, 'cornerRadius', { cornerRadius: v })} min={0} />
           )}
         </div>
         <IconButton
