@@ -1,0 +1,25 @@
+// packages/canvas-renderer/src/core/EnginePlugin.ts
+import type { Application, Container } from 'pixi.js';
+import type { CanvasStateProvider, DirtyFlags } from '../types';
+
+export interface Disposable {
+  destroy(): void;
+}
+
+export interface EnginePlugin extends Disposable {
+  readonly name: string;
+  init(context: EngineContext): void;
+}
+
+export interface EngineContext {
+  app: Application;
+  canvas: HTMLCanvasElement;
+  layers: {
+    background: Container;
+    content: Container;
+    ui: Container;
+  };
+  state: CanvasStateProvider;
+  dirtyTracker: { flush(): DirtyFlags; markAll(): void; markNode(id: string): void };
+  getRenderer<T>(name: string): T | undefined;
+}
