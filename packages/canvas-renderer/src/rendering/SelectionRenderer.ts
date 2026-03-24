@@ -1,0 +1,296 @@
+// packages/canvas-renderer/src/rendering/SelectionRenderer.ts
+import { Container, Graphics } from 'pixi.js';
+import type { EngineContext } from '../core/EnginePlugin';
+import { BaseRenderer } from './RenderingLayer';
+import type { DirtyFlags } from '../types';
+import { getWorldTransform, computeCombinedBounds } from '@repo/engine/geometry';
+import type { Point, HandlePosition } from '@repo/engine/geometry';
+import type { SceneGraph } from '@repo/engine/scene';
+import {
+  SELECTION_HANDLE_SIZE,
+  SELECTION_ROTATE_ZONE,
+  SELECTION_STROKE_COLOR,
+} from '../config';
+import { SizeLabelRenderer } from './SizeLabelRenderer';
+
+export interface HandleHit {
+  type: 'handle';
+  position: HandlePosition;
+}
+
+export interface RotateHit {
+  type: 'rotate';
+}
+
+export type SelectionHit = HandleHit | RotateHit | null;
+
+interface HandleInfo {
+  position: HandlePosition;
+  screenX: number;
+  screenY: number;
+}
+
+export class SelectionRenderer extends BaseRenderer {
+  readonly name = 'selection';
+  readonly container = new Container();
+  private boundaryGraphics!: Graphics;
+  private handleGraphics!: Graphics;
+  private sizeLabel!: SizeLabelRenderer;
+  private handles: HandleInfo[] = [];
+  /** Each corner with its outward direction (away from bounding box center) */
+  private corners: { pos: Point; outX: number; outY: number }[] = [];
+
+  init(context: EngineContext): void {
+    super.init(context);
+    this.boundaryGraphics = new Graphics();
+    this.handleGraphics = new Graphics();
+    this.sizeLabel = new SizeLabelRenderer();
+    this.container.addChild(this.boundaryGraphics);
+    this.container.addChild(this.handleGraphics);
+    this.container.addChild(this.sizeLabel.graphics);
+    this.container.addChild(this.sizeLabel.text);
+    this.container.interactive = false;
+    context.layers.ui.addChild(this.container);
+  }
+
+  shouldUpdate(dirty: DirtyFlags): boolean {
+    return dirty.selection || dirty.viewport || dirty.nodes.size > 0;
+  }
+
+  update(_dirty: DirtyFlags): void {
+    this.boundaryGraphics.clear();
+    this.handleGraphics.clear();
+    this.sizeLabel.hide();
+    this.handles = [];
+    this.corners = [];
+
+    const { selectedIds, dropTargetFrameId } = this.context.state.getSelection();
+    const graph = this.context.state.getGraph();
+    const viewport = this.context.state.getViewport();
+
+    if (dropTargetFrameId) {
+      this.drawDropTarget(dropTargetFrameId, graph, viewport);
+    }
+
+    if (selectedIds.size === 1) {
+      this.drawSingleSelection(selectedIds, graph, viewport);
+    } else if (selectedIds.size > 1) {
+      this.drawMultiSelection(selectedIds, graph, viewport);
+    }
+  }
+
+  private drawDropTarget(
+    frameId: string,
+    graph: SceneGraph,
+    viewport: { x: number; y: number; scale: number },
+  ): void {
+    const node = graph.getNode(frameId);
+    if (!node) return;
+
+    const world = getWorldTransform(graph, frameId);
+    const sx = world.x * viewport.scale + viewport.x;
+    const sy = world.y * viewport.scale + viewport.y;
+    const sw = node.components.transform.width * viewport.scale;
+    const sh = node.components.transform.height * viewport.scale;
+
+    this.boundaryGraphics.rect(sx, sy, sw, sh);
+    this.boundaryGraphics.stroke({ color: 0x2196f3, width: 2 });
+  }
+
+  private drawSingleSelection(
+    selectedIds: Set<string>,
+    graph: SceneGraph,
+    viewport: { x: number; y: number; scale: number },
+  ): void {
+    const id = selectedIds.values().next().value!;
+    const node = graph.getNode(id);
+    if (!node) return;
+
+    const { width, height } = node.components.transform;
+    const world = getWorldTransform(graph, id);
+    const cx = (world.x + width / 2) * viewport.scale + viewport.x;
+    const cy = (world.y + height / 2) * viewport.scale + viewport.y;
+    const w = width * viewport.scale;
+    const h = height * viewport.scale;
+    const rad = (world.rotation * Math.PI) / 180;
+
+    const corners = this.getRotatedCorners(cx, cy, w, h, rad) as [Point, Point, Point, Point];
+
+    this.boundaryGraphics.moveTo(corners[0].x, corners[0].y);
+    for (let i = 1; i < 4; i++) {
+      this.boundaryGraphics.lineTo(corners[i]!.x, corners[i]!.y);
+    }
+    this.boundaryGraphics.closePath();
+    this.boundaryGraphics.stroke({ color: SELECTION_STROKE_COLOR, width: 1 });
+
+    const midpoints: [Point, Point, Point, Point] = [
+      {
+        x: (corners[0].x + corners[1].x) / 2,
+        y: (corners[0].y + corners[1].y) / 2,
+      },
+      {
+        x: (corners[1].x + corners[2].x) / 2,
+        y: (corners[1].y + corners[2].y) / 2,
+      },
+      {
+        x: (corners[2].x + corners[3].x) / 2,
+        y: (corners[2].y + corners[3].y) / 2,
+      },
+      {
+        x: (corners[3].x + corners[0].x) / 2,
+        y: (corners[3].y + corners[0].y) / 2,
+      },
+    ];
+
+    const handlePositions: [HandlePosition, Point][] = [
+      ['nw', corners[0]], ['n', midpoints[0]], ['ne', corners[1]],
+      ['e', midpoints[1]],
+      ['se', corners[2]], ['s', midpoints[2]], ['sw', corners[3]],
+      ['w', midpoints[3]],
+    ];
+
+    this.drawHandles(handlePositions);
+
+    this.corners = corners.map((c) => {
+      const dx = c.x - cx;
+      const dy = c.y - cy;
+      const len = Math.sqrt(dx * dx + dy * dy) || 1;
+      return { pos: c, outX: dx / len, outY: dy / len };
+    });
+
+    const bottomMid = midpoints[2];
+    this.sizeLabel.update(bottomMid.x, bottomMid.y, width, height);
+  }
+
+  private drawMultiSelection(
+    selectedIds: Set<string>,
+    graph: SceneGraph,
+    viewport: { x: number; y: number; scale: number },
+  ): void {
+    for (const id of selectedIds) {
+      const node = graph.getNode(id);
+      if (!node) continue;
+
+      const { width, height } = node.components.transform;
+      const world = getWorldTransform(graph, id);
+      const cx = (world.x + width / 2) * viewport.scale + viewport.x;
+      const cy = (world.y + height / 2) * viewport.scale + viewport.y;
+      const w = width * viewport.scale;
+      const h = height * viewport.scale;
+      const rad = (world.rotation * Math.PI) / 180;
+
+      const corners = this.getRotatedCorners(cx, cy, w, h, rad) as [Point, Point, Point, Point];
+      this.boundaryGraphics.moveTo(corners[0].x, corners[0].y);
+      for (let i = 1; i < 4; i++) {
+        this.boundaryGraphics.lineTo(corners[i]!.x, corners[i]!.y);
+      }
+      this.boundaryGraphics.closePath();
+      this.boundaryGraphics.stroke({ color: SELECTION_STROKE_COLOR, width: 1 });
+    }
+
+    const bounds = computeCombinedBounds(graph, selectedIds);
+    const sx = bounds.x * viewport.scale + viewport.x;
+    const sy = bounds.y * viewport.scale + viewport.y;
+    const sw = bounds.width * viewport.scale;
+    const sh = bounds.height * viewport.scale;
+
+    this.boundaryGraphics.rect(sx, sy, sw, sh);
+    this.boundaryGraphics.stroke({ color: SELECTION_STROKE_COLOR, width: 1, alpha: 0.5 });
+
+    const corners: [Point, Point, Point, Point] = [
+      { x: sx, y: sy },
+      { x: sx + sw, y: sy },
+      { x: sx + sw, y: sy + sh },
+      { x: sx, y: sy + sh },
+    ];
+
+    const midpoints: [Point, Point, Point, Point] = [
+      { x: sx + sw / 2, y: sy },
+      { x: sx + sw, y: sy + sh / 2 },
+      { x: sx + sw / 2, y: sy + sh },
+      { x: sx, y: sy + sh / 2 },
+    ];
+
+    const handlePositions: [HandlePosition, Point][] = [
+      ['nw', corners[0]], ['n', midpoints[0]], ['ne', corners[1]],
+      ['e', midpoints[1]],
+      ['se', corners[2]], ['s', midpoints[2]], ['sw', corners[3]],
+      ['w', midpoints[3]],
+    ];
+
+    this.drawHandles(handlePositions);
+
+    const centerX = sx + sw / 2;
+    const centerY = sy + sh / 2;
+    this.corners = corners.map((c) => {
+      const dx = c.x - centerX;
+      const dy = c.y - centerY;
+      const len = Math.sqrt(dx * dx + dy * dy) || 1;
+      return { pos: c, outX: dx / len, outY: dy / len };
+    });
+
+    this.sizeLabel.update(sx + sw / 2, sy + sh, bounds.width, bounds.height);
+  }
+
+  private getRotatedCorners(
+    cx: number, cy: number,
+    w: number, h: number,
+    rad: number,
+  ): Point[] {
+    const cos = Math.cos(rad);
+    const sin = Math.sin(rad);
+    const hw = w / 2;
+    const hh = h / 2;
+
+    return [
+      { x: cx + (-hw) * cos - (-hh) * sin, y: cy + (-hw) * sin + (-hh) * cos },
+      { x: cx + hw * cos - (-hh) * sin, y: cy + hw * sin + (-hh) * cos },
+      { x: cx + hw * cos - hh * sin, y: cy + hw * sin + hh * cos },
+      { x: cx + (-hw) * cos - hh * sin, y: cy + (-hw) * sin + hh * cos },
+    ];
+  }
+
+  private drawHandles(handlePositions: [HandlePosition, Point][]): void {
+    const half = SELECTION_HANDLE_SIZE / 2;
+    for (const [position, point] of handlePositions) {
+      this.handleGraphics.rect(point.x - half, point.y - half, SELECTION_HANDLE_SIZE, SELECTION_HANDLE_SIZE);
+      this.handleGraphics.fill({ color: '#ffffff' });
+      this.handleGraphics.stroke({ color: SELECTION_STROKE_COLOR, width: 1 });
+
+      this.handles.push({ position, screenX: point.x, screenY: point.y });
+    }
+  }
+
+  hitTestHandles(screenX: number, screenY: number): SelectionHit {
+    const hitRadius = SELECTION_HANDLE_SIZE / 2 + 2;
+
+    for (const handle of this.handles) {
+      const dx = screenX - handle.screenX;
+      const dy = screenY - handle.screenY;
+      if (dx * dx + dy * dy <= hitRadius * hitRadius) {
+        return { type: 'handle', position: handle.position };
+      }
+    }
+
+    const rotateRadius = SELECTION_HANDLE_SIZE / 2 + SELECTION_ROTATE_ZONE;
+    for (const corner of this.corners) {
+      const dx = screenX - corner.pos.x;
+      const dy = screenY - corner.pos.y;
+      const dist = dx * dx + dy * dy;
+      if (dist > hitRadius * hitRadius && dist <= rotateRadius * rotateRadius) {
+        const len = Math.sqrt(dist);
+        const dotProduct = (dx / len) * corner.outX + (dy / len) * corner.outY;
+        if (dotProduct > 0.3) {
+          return { type: 'rotate' };
+        }
+      }
+    }
+
+    return null;
+  }
+
+  destroy(): void {
+    this.sizeLabel.destroy();
+    this.container.destroy({ children: true });
+  }
+}
