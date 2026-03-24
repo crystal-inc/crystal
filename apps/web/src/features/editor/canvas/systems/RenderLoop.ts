@@ -93,8 +93,12 @@ export class RenderLoop {
     }
 
     if (this.dirtyTracker.dirtyNodes.size > 0) {
-      for (const id of this.dirtyTracker.dirtyNodes) {
-        this.nodeSync.syncNode(id);
+      if (this.dirtyTracker.dirtyNodes.has('__all__')) {
+        this.nodeSync.syncAll();
+      } else {
+        for (const id of this.dirtyTracker.dirtyNodes) {
+          this.nodeSync.syncNode(id);
+        }
       }
     }
 

@@ -2,12 +2,11 @@ import { Container, Graphics } from 'pixi.js';
 import { useSelectionStore } from '@/store/selection';
 import { useSceneStore } from '@/store/scene';
 import { useViewportStore } from '@/store/viewport';
-import { getWorldTransform } from '@/utils/worldTransform';
 import { useThemeColor } from '@/hooks/useThemeColor';
-import { computeCombinedBounds, type HandlePosition } from '@/utils/transformMath';
+import { getWorldTransform, computeCombinedBounds } from '@repo/engine/geometry';
+import type { Point, HandlePosition } from '@repo/engine/geometry';
 import { SELECTION_HANDLE_SIZE, SELECTION_ROTATE_ZONE, SELECTION_STROKE_COLOR } from '@/constants/canvas';
 import { SizeLabelRenderer } from './SizeLabelRenderer';
-import type { Point } from '@repo/engine/geometry';
 
 export interface HandleHit {
   type: 'handle';
@@ -54,33 +53,33 @@ export class SelectionRenderer {
     this.corners = [];
 
     const { selectedIds, dropTargetFrameId } = useSelectionStore.getState();
-    const nodes = useSceneStore.getState().nodes;
+    const graph = useSceneStore.getState().graph;
     const viewport = useViewportStore.getState();
 
     if (dropTargetFrameId) {
-      this.drawDropTarget(dropTargetFrameId, nodes, viewport);
+      this.drawDropTarget(dropTargetFrameId, graph, viewport);
     }
 
     if (selectedIds.size === 1) {
-      this.drawSingleSelection(selectedIds, nodes, viewport);
+      this.drawSingleSelection(selectedIds, graph, viewport);
     } else if (selectedIds.size > 1) {
-      this.drawMultiSelection(selectedIds, nodes, viewport);
+      this.drawMultiSelection(selectedIds, graph, viewport);
     }
   }
 
   private drawDropTarget(
     frameId: string,
-    nodes: ReturnType<typeof useSceneStore.getState>['nodes'],
+    graph: ReturnType<typeof useSceneStore.getState>['graph'],
     viewport: ReturnType<typeof useViewportStore.getState>,
   ): void {
-    const node = nodes.get(frameId);
+    const node = graph.getNode(frameId);
     if (!node) return;
 
-    const world = getWorldTransform(nodes, frameId);
+    const world = getWorldTransform(graph, frameId);
     const sx = world.x * viewport.scale + viewport.x;
     const sy = world.y * viewport.scale + viewport.y;
-    const sw = node.width * viewport.scale;
-    const sh = node.height * viewport.scale;
+    const sw = node.components.transform.width * viewport.scale;
+    const sh = node.components.transform.height * viewport.scale;
 
     this.boundaryGraphics.rect(sx, sy, sw, sh);
     this.boundaryGraphics.stroke({ color: useThemeColor.getCssVar('--primary'), width: 2 });
@@ -88,18 +87,19 @@ export class SelectionRenderer {
 
   private drawSingleSelection(
     selectedIds: Set<string>,
-    nodes: Map<string, import('@/types/nodes').SceneNode>,
+    graph: ReturnType<typeof useSceneStore.getState>['graph'],
     viewport: { x: number; y: number; scale: number },
   ): void {
     const id = selectedIds.values().next().value!;
-    const node = nodes.get(id);
+    const node = graph.getNode(id);
     if (!node) return;
 
-    const world = getWorldTransform(nodes, id);
-    const cx = (world.x + node.width / 2) * viewport.scale + viewport.x;
-    const cy = (world.y + node.height / 2) * viewport.scale + viewport.y;
-    const w = node.width * viewport.scale;
-    const h = node.height * viewport.scale;
+    const { width, height } = node.components.transform;
+    const world = getWorldTransform(graph, id);
+    const cx = (world.x + width / 2) * viewport.scale + viewport.x;
+    const cy = (world.y + height / 2) * viewport.scale + viewport.y;
+    const w = width * viewport.scale;
+    const h = height * viewport.scale;
     const rad = (world.rotation * Math.PI) / 180;
 
     const corners = this.getRotatedCorners(cx, cy, w, h, rad);
@@ -138,23 +138,24 @@ export class SelectionRenderer {
     });
 
     const bottomMid = midpoints[2];
-    this.sizeLabel.update(bottomMid.x, bottomMid.y, node.width, node.height);
+    this.sizeLabel.update(bottomMid.x, bottomMid.y, width, height);
   }
 
   private drawMultiSelection(
     selectedIds: Set<string>,
-    nodes: Map<string, import('@/types/nodes').SceneNode>,
+    graph: ReturnType<typeof useSceneStore.getState>['graph'],
     viewport: { x: number; y: number; scale: number },
   ): void {
     for (const id of selectedIds) {
-      const node = nodes.get(id);
+      const node = graph.getNode(id);
       if (!node) continue;
 
-      const world = getWorldTransform(nodes, id);
-      const cx = (world.x + node.width / 2) * viewport.scale + viewport.x;
-      const cy = (world.y + node.height / 2) * viewport.scale + viewport.y;
-      const w = node.width * viewport.scale;
-      const h = node.height * viewport.scale;
+      const { width, height } = node.components.transform;
+      const world = getWorldTransform(graph, id);
+      const cx = (world.x + width / 2) * viewport.scale + viewport.x;
+      const cy = (world.y + height / 2) * viewport.scale + viewport.y;
+      const w = width * viewport.scale;
+      const h = height * viewport.scale;
       const rad = (world.rotation * Math.PI) / 180;
 
       const corners = this.getRotatedCorners(cx, cy, w, h, rad);
@@ -166,7 +167,7 @@ export class SelectionRenderer {
       this.boundaryGraphics.stroke({ color: SELECTION_STROKE_COLOR, width: 1 });
     }
 
-    const bounds = computeCombinedBounds(nodes, selectedIds);
+    const bounds = computeCombinedBounds(graph, selectedIds);
     const sx = bounds.x * viewport.scale + viewport.x;
     const sy = bounds.y * viewport.scale + viewport.y;
     const sw = bounds.width * viewport.scale;
