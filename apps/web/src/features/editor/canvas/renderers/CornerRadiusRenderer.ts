@@ -2,7 +2,7 @@ import { Container, Graphics } from 'pixi.js';
 import { useSelectionStore } from '@/store/selection';
 import { useSceneStore } from '@/store/scene';
 import { useViewportStore } from '@/store/viewport';
-import { getWorldTransform } from '@/utils/worldTransform';
+import { getWorldTransform } from '@repo/engine/geometry';
 import {
   SELECTION_STROKE_COLOR,
   CORNER_RADIUS_HANDLE_RADIUS,
@@ -62,37 +62,38 @@ export class CornerRadiusRenderer {
     const selectedIds = useSelectionStore.getState().selectedIds;
     if (selectedIds.size !== 1) return;
 
-    const nodes = useSceneStore.getState().nodes;
+    const graph = useSceneStore.getState().graph;
     const id = selectedIds.values().next().value!;
-    const node = nodes.get(id);
+    const node = graph.getNode(id);
     if (!node || (node.type !== 'rect' && node.type !== 'frame')) return;
 
+    const { width, height } = node.components.transform;
     const viewport = useViewportStore.getState();
-    const screenW = node.width * viewport.scale;
-    const screenH = node.height * viewport.scale;
+    const screenW = width * viewport.scale;
+    const screenH = height * viewport.scale;
     if (screenW < CORNER_RADIUS_MIN_SIZE || screenH < CORNER_RADIUS_MIN_SIZE)
       return;
 
-    const world = getWorldTransform(nodes, id);
-    const cx = (world.x + node.width / 2) * viewport.scale + viewport.x;
-    const cy = (world.y + node.height / 2) * viewport.scale + viewport.y;
+    const world = getWorldTransform(graph, id);
+    const cx = (world.x + width / 2) * viewport.scale + viewport.x;
+    const cy = (world.y + height / 2) * viewport.scale + viewport.y;
     const rad = (world.rotation * Math.PI) / 180;
     const cos = Math.cos(rad);
     const sin = Math.sin(rad);
 
-    const cr = node.styles.cornerRadius;
+    const cr = node.components.cornerRadius?.cornerRadius ?? 0;
     const radii: [number, number, number, number] = Array.isArray(cr)
       ? cr
       : [cr, cr, cr, cr];
-    const maxRadius = Math.min(node.width, node.height) / 2;
+    const maxRadius = Math.min(width, height) / 2;
 
     for (let i = 0; i < 4; i++) {
       const r = Math.min(radii[i as CornerIndex], maxRadius);
       const offset = Math.max(r, MIN_HANDLE_OFFSET / viewport.scale);
 
       // Handle position in local space (relative to node center)
-      const cornerX = (CORNER_FRACS[i].x - 0.5) * node.width;
-      const cornerY = (CORNER_FRACS[i].y - 0.5) * node.height;
+      const cornerX = (CORNER_FRACS[i].x - 0.5) * width;
+      const cornerY = (CORNER_FRACS[i].y - 0.5) * height;
       const localX = cornerX + INWARD_DIRS[i].x * offset;
       const localY = cornerY + INWARD_DIRS[i].y * offset;
 

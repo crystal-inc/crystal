@@ -11,30 +11,15 @@ export class DirtyTracker {
   dirtyBackground = false;
   dirtyCursor = false;
 
+  private lastVersion = 0;
   private unsubscribers: (() => void)[] = [];
 
   subscribe(): void {
     this.unsubscribers.push(
-      useSceneStore.subscribe((state, prevState) => {
-        if (state.nodes !== prevState.nodes) {
-          const currentIds = new Set(state.nodes.keys());
-          const prevIds = new Set(prevState.nodes.keys());
-
-          for (const id of currentIds) {
-            if (!prevIds.has(id) || state.nodes.get(id) !== prevState.nodes.get(id)) {
-              this.dirtyNodes.add(id);
-            }
-          }
-          for (const id of prevIds) {
-            if (!currentIds.has(id)) {
-              this.dirtyNodes.add(id);
-            }
-          }
-        }
-        if (state.rootIds !== prevState.rootIds) {
-          for (const id of state.rootIds) {
-            this.dirtyNodes.add(id);
-          }
+      useSceneStore.subscribe((state) => {
+        if (state.version !== this.lastVersion) {
+          this.dirtyNodes.add('__all__');
+          this.lastVersion = state.version;
         }
       }),
 
