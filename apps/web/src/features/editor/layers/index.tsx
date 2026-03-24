@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Section } from '@repo/ui-kit/layout/Section';
-import { PANEL_WIDTH } from '@/constants/canvas';
+import { PANEL_WIDTH } from '@repo/canvas-renderer/config';
 import LayerTree from './LayerTree';
 import PagesSection from './PagesSection';
 import AssetsPlaceholder from './AssetsPlaceholder';
