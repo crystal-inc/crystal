@@ -4,21 +4,23 @@ import { ScrubInput } from '@repo/ui-kit/inputs/ScrubInput';
 import { PropertyGrid, PropertyStack } from '@repo/ui-kit/layout/PropertyGrid';
 import type { SectionProps } from './NodeProperties';
 
-export default function TransformSection({ node }: SectionProps) {
+export default function TransformSection({ nodeId }: SectionProps) {
   const updateComponent = useSceneStore((s) => s.updateComponent);
-  const isLineOrArrow = node.type === 'line' || node.type === 'arrow';
-  const t = node.components.transform;
+  const t = useSceneStore((s) => s.getNode(nodeId)?.components.transform);
+  const nodeType = useSceneStore((s) => s.getNode(nodeId)?.type);
+  if (!t) return null;
+  const isLineOrArrow = nodeType === 'line' || nodeType === 'arrow';
 
   return (
     <Section label="Position">
       <PropertyStack>
         <PropertyGrid>
-          <ScrubInput label="X" value={t.x} onChange={(v) => updateComponent(node.id, 'transform', { x: v })} />
-          <ScrubInput label="Y" value={t.y} onChange={(v) => updateComponent(node.id, 'transform', { y: v })} />
-          <ScrubInput label="W" value={t.width} onChange={(v) => updateComponent(node.id, 'transform', { width: v })} readOnly={isLineOrArrow} min={1} />
-          <ScrubInput label="H" value={t.height} onChange={(v) => updateComponent(node.id, 'transform', { height: v })} readOnly={isLineOrArrow} min={1} />
+          <ScrubInput label="X" value={t.x} onChange={(v) => updateComponent(nodeId, 'transform', { x: v })} />
+          <ScrubInput label="Y" value={t.y} onChange={(v) => updateComponent(nodeId, 'transform', { y: v })} />
+          <ScrubInput label="W" value={t.width} onChange={(v) => updateComponent(nodeId, 'transform', { width: v })} readOnly={isLineOrArrow} min={1} />
+          <ScrubInput label="H" value={t.height} onChange={(v) => updateComponent(nodeId, 'transform', { height: v })} readOnly={isLineOrArrow} min={1} />
         </PropertyGrid>
-        <ScrubInput label="↻" value={t.rotation} onChange={(v) => updateComponent(node.id, 'transform', { rotation: v })} suffix="°" />
+        <ScrubInput label="↻" value={t.rotation} onChange={(v) => updateComponent(nodeId, 'transform', { rotation: v })} suffix="°" />
       </PropertyStack>
     </Section>
   );

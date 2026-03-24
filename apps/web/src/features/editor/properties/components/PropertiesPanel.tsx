@@ -20,13 +20,8 @@ const panelStyle: React.CSSProperties = {
 export default function PropertiesPanel() {
   const selectedIds = useSelectionStore((s) => s.selectedIds);
   const nodeId = selectedIds.size === 1 ? Array.from(selectedIds)[0] : null;
-  // `void s.version` forces Zustand to re-run this selector on every graph
-  // mutation (version is a monotonic counter), ensuring we always get the
-  // latest node data even though getNode() may return the same reference.
-  const node = useSceneStore((s) => {
-    void s.version;
-    return nodeId ? s.getNode(nodeId) : undefined;
-  });
+  const nodeType = useSceneStore((s) => nodeId ? s.getNode(nodeId)?.type : undefined);
+  const nodeName = useSceneStore((s) => nodeId ? s.getNode(nodeId)?.name : undefined);
   const activeTool = useToolStore((s) => s.activeTool);
   const updateNode = useSceneStore((s) => s.updateNode);
 
@@ -75,7 +70,7 @@ export default function PropertiesPanel() {
       );
     }
 
-    if (!node) return null;
+    if (!nodeType || !nodeName) return null;
 
     return (
       <>
@@ -85,13 +80,13 @@ export default function PropertiesPanel() {
         >
           <input
             type='text'
-            value={node.name}
-            onChange={(e) => updateNode(node.id, { name: e.target.value })}
+            value={nodeName}
+            onChange={(e) => updateNode(nodeId!, { name: e.target.value })}
             className='w-full h-8 text-[13px] font-medium text-foreground rounded px-3 border-none focus:outline-none focus:ring-1 focus:ring-primary'
             style={{ background: 'var(--panel-input-bg)' }}
           />
         </div>
-        <NodeProperties key={node.id} node={node} />
+        <NodeProperties key={nodeId} nodeId={nodeId!} nodeType={nodeType} />
       </>
     );
   })();

@@ -1,6 +1,5 @@
-import { memo } from 'react';
-import type { BaseNode } from '@repo/engine/nodes';
 import { ELEMENT_SECTIONS, type SectionType } from '../sections/config';
+import type { NodeType } from '@repo/engine/nodes';
 import TransformSection from '../sections/TransformSection';
 import FillSection from '../sections/FillSection';
 import StrokeSection from '../sections/StrokeSection';
@@ -12,7 +11,7 @@ import ArrowheadsSection from '../sections/ArrowheadsSection';
 import ImageSection from '../sections/ImageSection';
 
 export interface SectionProps {
-  node: BaseNode;
+  nodeId: string;
 }
 
 const SECTION_RENDERERS: Record<SectionType, React.FC<SectionProps>> = {
@@ -27,15 +26,21 @@ const SECTION_RENDERERS: Record<SectionType, React.FC<SectionProps>> = {
   image: ImageSection,
 };
 
-export default memo(function NodeProperties({ node }: SectionProps) {
-  const sections = ELEMENT_SECTIONS[node.type];
+interface NodePropertiesProps {
+  nodeId: string;
+  nodeType: string;
+}
+
+export default function NodeProperties({ nodeId, nodeType }: NodePropertiesProps) {
+  const sections = ELEMENT_SECTIONS[nodeType as NodeType];
+  if (!sections) return null;
 
   return (
     <>
       {sections.map((config) => {
         const Component = SECTION_RENDERERS[config.type];
-        return <Component key={config.type} node={node} />;
+        return <Component key={config.type} nodeId={nodeId} />;
       })}
     </>
   );
-});
+}
