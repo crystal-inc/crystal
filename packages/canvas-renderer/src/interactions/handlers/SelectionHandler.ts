@@ -31,9 +31,8 @@ export class SelectionHandler extends BaseInputHandler {
     ];
   }
 
-  canHandle(_event: PointerEvent, _canvas: HTMLCanvasElement): boolean {
-    // SelectionHandler always handles in select mode
-    return true;
+  canHandle(event: PointerEvent, _canvas: HTMLCanvasElement): boolean {
+    return event.button === 0;
   }
 
   onPointerDown(event: PointerEvent, canvas: HTMLCanvasElement): void {
