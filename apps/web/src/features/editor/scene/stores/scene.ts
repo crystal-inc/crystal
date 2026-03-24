@@ -37,6 +37,11 @@ export const useSceneStore = create<SceneState>((set, get) => {
 
   return {
     graph,
+    // Monotonic counter incremented on every graph mutation. Zustand compares
+    // selector results by reference — since SceneGraph mutates internal Maps
+    // and arrays in place, reads like `getRootIds()` return the same reference
+    // even after changes. Components subscribe to `version` instead, which is
+    // a primitive that always changes, guaranteeing a re-render.
     version: 0,
 
     // Reads
