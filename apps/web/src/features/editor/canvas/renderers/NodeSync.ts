@@ -1,6 +1,7 @@
 import { Container } from 'pixi.js';
 import { useSceneStore } from '@/store/scene';
-import type { SceneNode } from '@/types/nodes/node';
+import type { BaseNode } from '@repo/engine/nodes';
+import { hasComponent } from '@repo/engine/nodes';
 import type { NodeRegistry, DisplayObjectEntry } from './NodeRegistry';
 import { createRect, updateRect } from './shapes/RectShape';
 import { createEllipse, updateEllipse } from './shapes/EllipseShape';
@@ -20,36 +21,38 @@ export class NodeSync {
   }
 
   syncNode(id: string): void {
-    const sceneNode = useSceneStore.getState().nodes.get(id) as SceneNode | undefined;
+    const graph = useSceneStore.getState().graph;
+    const node = graph.getNode(id);
     const entry = this.registry.get(id);
 
-    if (!sceneNode && entry) {
+    if (!node && entry) {
       this.removeNode(id, entry);
-    } else if (sceneNode && !entry) {
-      this.createNode(sceneNode);
-    } else if (sceneNode && entry) {
-      this.updateNode(entry, sceneNode);
+    } else if (node && !entry) {
+      this.createNode(node);
+    } else if (node && entry) {
+      this.updateNode(entry, node);
     }
   }
 
   syncAll(): void {
-    const nodes = useSceneStore.getState().nodes;
-    const rootIds = useSceneStore.getState().rootIds;
+    const graph = useSceneStore.getState().graph;
+    const allNodes = graph.getAllNodes();
+    const rootIds = graph.getRootIds();
 
     for (const id of this.registry.allIds()) {
-      if (!nodes.has(id)) {
+      if (!allNodes.has(id)) {
         const entry = this.registry.get(id);
         if (entry) this.removeNode(id, entry);
       }
     }
 
     for (const rootId of rootIds) {
-      this.syncTree(rootId, nodes);
+      this.syncTree(rootId, allNodes);
     }
   }
 
-  private syncTree(id: string, nodes: Map<string, SceneNode>): void {
-    const node = nodes.get(id);
+  private syncTree(id: string, allNodes: ReadonlyMap<string, BaseNode>): void {
+    const node = allNodes.get(id);
     if (!node) return;
 
     if (!this.registry.has(id)) {
@@ -58,12 +61,14 @@ export class NodeSync {
       this.updateNode(this.registry.get(id)!, node);
     }
 
-    for (const childId of node.childrenIds) {
-      this.syncTree(childId, nodes);
+    if (hasComponent(node, 'children')) {
+      for (const childId of node.components.children.childrenIds) {
+        this.syncTree(childId, allNodes);
+      }
     }
   }
 
-  private createNode(node: SceneNode): void {
+  private createNode(node: BaseNode): void {
     let entry: DisplayObjectEntry;
 
     switch (node.type) {
@@ -101,7 +106,7 @@ export class NodeSync {
     this.registry.set(node.id, entry);
   }
 
-  private updateNode(entry: DisplayObjectEntry, node: SceneNode): void {
+  private updateNode(entry: DisplayObjectEntry, node: BaseNode): void {
     if (entry.parentId !== node.parentId) {
       const newParent = this.getParentContainer(node.parentId);
       newParent.addChild(entry.displayObject);
