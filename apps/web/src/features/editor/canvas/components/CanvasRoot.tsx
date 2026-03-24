@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
-import { createEngine } from './utils/setupEngine';
-import { createStateProvider } from './utils/stateProvider';
-import { DropOverlay } from './components/DropOverlay';
-import { ImagePlacer } from './components/ImagePlacer';
+import { createEngine } from '../utils/setupEngine';
+import { createStateProvider } from '../utils/stateProvider';
+import { DropOverlay } from './DropOverlay';
+import { ImagePlacer } from './ImagePlacer';
 
 export function CanvasRoot() {
   const containerRef = useRef<HTMLDivElement>(null);
