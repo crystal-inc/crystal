@@ -102,6 +102,9 @@ importers:
 
   apps/web:
     dependencies:
+      '@repo/engine':
+        specifier: workspace:*
+        version: link:../../packages/engine
       '@repo/ui-kit':
         specifier: workspace:*
         version: link:../../packages/ui-kit
