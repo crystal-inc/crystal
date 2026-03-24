@@ -13,7 +13,7 @@ export interface MarqueeState {
 
 export class MarqueeRenderer extends BaseRenderer {
   readonly name = 'marquee';
-  private graphics!: Graphics;
+  private graphics: Graphics | null = null;
   private marquee: MarqueeState | null = null;
 
   init(context: EngineContext): void {
@@ -37,6 +37,7 @@ export class MarqueeRenderer extends BaseRenderer {
   }
 
   private draw(): void {
+    if (!this.graphics) return;
     this.graphics.clear();
     if (!this.marquee) return;
 
@@ -53,6 +54,6 @@ export class MarqueeRenderer extends BaseRenderer {
   }
 
   destroy(): void {
-    this.graphics.destroy();
+    this.graphics?.destroy();
   }
 }

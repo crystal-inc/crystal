@@ -12,6 +12,7 @@ import type { Bounds, Point } from '@repo/engine/geometry';
 import type { EngineContext } from '../../core/EnginePlugin';
 import type { CanvasInteraction } from '../CanvasInteraction';
 import { MIN_DRAG_THRESHOLD } from '../../config';
+import type { MarqueeRenderer } from '../../rendering/MarqueeRenderer';
 
 export interface MarqueeState {
   startX: number;
@@ -24,9 +25,15 @@ export class MarqueeInteraction implements CanvasInteraction {
   private state: MarqueeState | null = null;
   /** Selection snapshot from before the marquee started (for shift-drag union). */
   private previousSelection: Set<string> = new Set();
+  private _renderer: MarqueeRenderer | undefined;
 
   private readonly context: EngineContext;
   constructor(context: EngineContext) { this.context = context; }
+
+  private get renderer(): MarqueeRenderer | undefined {
+    this._renderer ??= this.context.getRenderer<MarqueeRenderer>('marquee');
+    return this._renderer;
+  }
 
   getState(): MarqueeState | null {
     return this.state;
@@ -58,14 +65,17 @@ export class MarqueeInteraction implements CanvasInteraction {
     this.state.currentX = worldPoint.x;
     this.state.currentY = worldPoint.y;
     this.updateSelection();
+    this.renderer?.setMarquee(this.state);
   }
 
   onPointerUp(_e: PointerEvent): void {
     this.state = null;
+    this.renderer?.setMarquee(null);
   }
 
   destroy(): void {
     this.state = null;
+    this.renderer?.setMarquee(null);
   }
 
   private updateSelection(): void {
