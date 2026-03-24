@@ -1,4 +1,4 @@
-import { useThemeStore } from '@/store/theme';
+import { useThemeStore } from '@/shared/stores/theme';
 
 function _getCssVar(name: string): string {
   return getComputedStyle(document.documentElement).getPropertyValue(name).trim();
