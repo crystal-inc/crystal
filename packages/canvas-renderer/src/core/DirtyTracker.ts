@@ -1,0 +1,131 @@
+// packages/canvas-renderer/src/core/DirtyTracker.ts
+import type { CanvasStateProvider, DirtyFlags } from '../types';
+
+const ALL_SENTINEL = '__all__';
+
+function setsEqual<T>(a: Set<T>, b: Set<T>): boolean {
+  if (a.size !== b.size) return false;
+  for (const item of a) {
+    if (!b.has(item)) return false;
+  }
+  return true;
+}
+
+export class DirtyTracker {
+  private _nodes = new Set<string>();
+  private _viewport = false;
+  private _selection = false;
+  private _background = false;
+  private _cursor = false;
+
+  private lastSceneVersion = 0;
+  private lastViewportX = 0;
+  private lastViewportY = 0;
+  private lastViewportScale = 1;
+  private lastSelectedIds: Set<string> = new Set();
+  private lastHoveredId: string | null = null;
+  private lastDropTargetId: string | null = null;
+  private lastTool = '';
+  private lastSubTool = '';
+  private lastTheme = '';
+  private lastDotColor = 0;
+  private lastBackground = 0;
+
+  constructor(private readonly state: CanvasStateProvider) {
+    this.snapshot();
+  }
+
+  poll(): void {
+    const graph = this.state.getGraph();
+    const v = graph.getVersion();
+    if (v !== this.lastSceneVersion) {
+      this._nodes.add(ALL_SENTINEL);
+      this.lastSceneVersion = v;
+    }
+
+    const vp = this.state.getViewport();
+    if (vp.x !== this.lastViewportX || vp.y !== this.lastViewportY || vp.scale !== this.lastViewportScale) {
+      this._viewport = true;
+      this.lastViewportX = vp.x;
+      this.lastViewportY = vp.y;
+      this.lastViewportScale = vp.scale;
+    }
+
+    const sel = this.state.getSelection();
+    if (!setsEqual(sel.selectedIds, this.lastSelectedIds) ||
+        sel.hoveredId !== this.lastHoveredId ||
+        sel.dropTargetFrameId !== this.lastDropTargetId) {
+      this._selection = true;
+      this.lastSelectedIds = new Set(sel.selectedIds);
+      this.lastHoveredId = sel.hoveredId;
+      this.lastDropTargetId = sel.dropTargetFrameId;
+    }
+
+    const theme = this.state.getTheme();
+    if (theme.theme !== this.lastTheme ||
+        theme.dotColor !== this.lastDotColor ||
+        theme.background !== this.lastBackground) {
+      this._background = true;
+      this.lastTheme = theme.theme;
+      this.lastDotColor = theme.dotColor;
+      this.lastBackground = theme.background;
+    }
+
+    const tool = this.state.getActiveTool();
+    if (tool.activeTool !== this.lastTool || tool.activeSubTool !== this.lastSubTool) {
+      this._cursor = true;
+      this.lastTool = tool.activeTool;
+      this.lastSubTool = tool.activeSubTool;
+    }
+  }
+
+  flush(): DirtyFlags {
+    const nodes = new Set(this._nodes);
+    const flags: DirtyFlags = {
+      isEmpty: nodes.size === 0 && !this._viewport && !this._selection && !this._background && !this._cursor,
+      nodes,
+      viewport: this._viewport,
+      selection: this._selection,
+      background: this._background,
+      cursor: this._cursor,
+    };
+    this._nodes.clear();
+    this._viewport = false;
+    this._selection = false;
+    this._background = false;
+    this._cursor = false;
+    return flags;
+  }
+
+  markNode(id: string): void {
+    this._nodes.add(id);
+  }
+
+  markAll(): void {
+    this._nodes.add(ALL_SENTINEL);
+    this._viewport = true;
+    this._selection = true;
+    this._background = true;
+    this._cursor = true;
+  }
+
+  private snapshot(): void {
+    const graph = this.state.getGraph();
+    this.lastSceneVersion = graph.getVersion();
+    const vp = this.state.getViewport();
+    this.lastViewportX = vp.x;
+    this.lastViewportY = vp.y;
+    this.lastViewportScale = vp.scale;
+    const sel = this.state.getSelection();
+    this.lastSelectedIds = new Set(sel.selectedIds);
+    this.lastHoveredId = sel.hoveredId;
+    this.lastDropTargetId = sel.dropTargetFrameId;
+    const theme = this.state.getTheme();
+    this.lastTheme = theme.theme;
+    this.lastDotColor = theme.dotColor;
+    this.lastBackground = theme.background;
+    const tool = this.state.getActiveTool();
+    this.lastTool = tool.activeTool;
+    this.lastSubTool = tool.activeSubTool;
+  }
+}

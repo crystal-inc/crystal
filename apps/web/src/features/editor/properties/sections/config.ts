@@ -1,5 +1,5 @@
 // apps/web/src/features/editor/properties/sections/config.ts
-import type { NodeType } from '@/types/nodes/node';
+import type { NodeType } from '@repo/engine/nodes';
 
 export type SectionType =
   | 'transform'

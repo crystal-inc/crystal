@@ -1,10 +1,10 @@
-import { useSceneStore } from '@/store/scene';
+import { useSceneStore } from '@/features/editor/scene/stores/scene';
 import { Section } from '@repo/ui-kit/layout/Section';
 import { ScrubInput } from '@repo/ui-kit/inputs/ScrubInput';
 import { Select } from '@repo/ui-kit/inputs/Select';
 import { PropertyGrid } from '@repo/ui-kit/layout/PropertyGrid';
 import type { SectionProps } from './NodeProperties';
-import type { BlendMode } from '@/types/nodes/styles';
+import type { BlendMode } from '@repo/engine/nodes';
 
 const BLEND_OPTIONS = [
   { value: 'normal', label: 'Normal' },
@@ -15,24 +15,26 @@ const BLEND_OPTIONS = [
   { value: 'lighten', label: 'Lighten' },
 ];
 
-export default function AppearanceSection({ node }: SectionProps) {
-  const updateNode = useSceneStore((s) => s.updateNode);
-  const updateStyles = useSceneStore((s) => s.updateStyles);
+export default function AppearanceSection({ nodeId }: SectionProps) {
+  const updateComponent = useSceneStore((s) => s.updateComponent);
+  const appearance = useSceneStore((s) => s.getNode(nodeId)?.components.appearance);
+  if (!appearance) return null;
+  const { opacity, blendMode } = appearance;
 
   return (
     <Section label="Appearance">
       <PropertyGrid>
         <ScrubInput
           label="⬕"
-          value={Math.round(node.opacity * 100)}
-          onChange={(v) => updateNode(node.id, { opacity: v / 100 })}
+          value={Math.round(opacity * 100)}
+          onChange={(v) => updateComponent(nodeId, 'appearance', { opacity: v / 100 })}
           suffix="%"
           min={0}
           max={100}
         />
         <Select
-          value={node.styles.blendMode}
-          onChange={(v) => updateStyles(node.id, { blendMode: v as BlendMode })}
+          value={blendMode}
+          onChange={(v) => updateComponent(nodeId, 'appearance', { blendMode: v as BlendMode })}
           options={BLEND_OPTIONS}
         />
       </PropertyGrid>

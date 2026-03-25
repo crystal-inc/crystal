@@ -1,11 +1,11 @@
 import { useCallback } from 'react';
-import { useToolStore } from '@/store/tools';
-import { useSelectionStore } from '@/store/selection';
-import { registerImagePickerInput } from '@/utils/imagePicker';
-import { readFileAsDataURL, getImageDimensions } from '@/utils/image';
+import { useToolStore } from '@/features/editor/shared/stores/tools';
+import { useSelectionStore } from '@/features/editor/scene/stores/selection';
+import { registerImagePickerInput } from '@/features/editor/shared/utils/imagePicker';
+import { readFileAsDataURL, getImageDimensions } from '@/features/editor/shared/utils/image';
 import { toWorldPoint, buildImageNode } from '../utils/imageNode';
-import { insertNode } from '@/features/editor/hierarchy/insertNode';
-import { useKeyDown } from '@/hooks/useKeyDown';
+import { insertNode } from '@/features/editor/scene/operations/insertNode';
+import { useKeyDown } from '@/shared/hooks/useKeyDown';
 
 export function ImagePlacer() {
   const pendingImage = useToolStore((s) => s.pendingImage);
