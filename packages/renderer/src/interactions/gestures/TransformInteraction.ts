@@ -3,7 +3,9 @@ import {
   getParentWorldOffset,
   computeCombinedBounds,
   computeResize,
+  computeResizeSingle,
   computeScale,
+  computeScaleSingle,
   computeRotate,
   collectDescendantSnapshots,
 } from '@repo/engine/geometry';
@@ -83,7 +85,7 @@ export class TransformInteraction implements CanvasInteraction {
         y: world.y,
         width: node.components.transform.width,
         height: node.components.transform.height,
-        rotation: node.components.transform.rotation,
+        rotation: world.rotation,
       });
     }
 
@@ -140,20 +142,29 @@ export class TransformInteraction implements CanvasInteraction {
     const shift = e.shiftKey;
     const alt = e.altKey;
 
+    const delta: Point = {
+      x: worldPoint.x - startWorldCursor.x,
+      y: worldPoint.y - startWorldCursor.y,
+    };
+
+    const isSingle = startNodes.size === 1;
     let updates: Map<string, Partial<TransformSnapshot>>;
 
     if (mode === 'resize' && handle) {
-      const delta: Point = {
-        x: worldPoint.x - startWorldCursor.x,
-        y: worldPoint.y - startWorldCursor.y,
-      };
-      updates = computeResize(startNodes, startBounds, handle, delta, { shift, alt });
+      if (isSingle) {
+        const [nodeId, snap] = startNodes.entries().next().value as [string, TransformSnapshot];
+        const partial = computeResizeSingle(snap, handle, delta, { shift, alt });
+        updates = new Map([[nodeId, partial]]);
+      } else {
+        updates = computeResize(startNodes, startBounds, handle, delta, { shift, alt });
+      }
     } else if (mode === 'scale' && handle) {
-      const delta: Point = {
-        x: worldPoint.x - startWorldCursor.x,
-        y: worldPoint.y - startWorldCursor.y,
-      };
-      updates = computeScale(startNodes, startCenter, handle, delta, startBounds, startDescendants);
+      if (isSingle) {
+        const [nodeId, snap] = startNodes.entries().next().value as [string, TransformSnapshot];
+        updates = computeScaleSingle(nodeId, snap, handle, delta, { alt }, startDescendants);
+      } else {
+        updates = computeScale(startNodes, startCenter, handle, delta, startBounds, startDescendants, { alt });
+      }
     } else if (mode === 'rotate') {
       updates = computeRotate(startNodes, startCenter, startAngle, worldPoint, shift);
     } else {
