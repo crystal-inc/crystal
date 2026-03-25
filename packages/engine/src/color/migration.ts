@@ -1,0 +1,56 @@
+import type { Fill, Stroke } from '../nodes/styles';
+import { hexToRgba } from './conversions';
+
+interface LegacyFill {
+  type: 'solid' | 'gradient';
+  color: string;
+  opacity: number;
+  visible: boolean;
+}
+
+interface LegacyStroke {
+  color: string;
+  width: number;
+  opacity: number;
+  position: 'inside' | 'outside' | 'center';
+  visible: boolean;
+}
+
+export function isFillLegacy(fill: unknown): fill is LegacyFill {
+  return (
+    typeof fill === 'object' &&
+    fill !== null &&
+    'color' in fill &&
+    typeof (fill as Record<string, unknown>).color === 'string'
+  );
+}
+
+export function isStrokeLegacy(stroke: unknown): stroke is LegacyStroke {
+  return (
+    typeof stroke === 'object' &&
+    stroke !== null &&
+    'color' in stroke &&
+    typeof (stroke as Record<string, unknown>).color === 'string' &&
+    !('paint' in stroke)
+  );
+}
+
+export function migrateFill(fill: unknown): Fill {
+  if (!isFillLegacy(fill)) return fill as Fill;
+  return {
+    paint: { type: 'solid', color: hexToRgba(fill.color) },
+    opacity: fill.opacity,
+    visible: fill.visible,
+  };
+}
+
+export function migrateStroke(stroke: unknown): Stroke {
+  if (!isStrokeLegacy(stroke)) return stroke as Stroke;
+  return {
+    paint: { type: 'solid', color: hexToRgba(stroke.color) },
+    width: stroke.width,
+    opacity: stroke.opacity,
+    position: stroke.position,
+    visible: stroke.visible,
+  };
+}

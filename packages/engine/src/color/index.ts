@@ -21,3 +21,5 @@ export {
 } from './conversions';
 
 export { interpolateColor, sampleGradient } from './gradient';
+
+export { migrateFill, migrateStroke, isFillLegacy, isStrokeLegacy } from './migration';
