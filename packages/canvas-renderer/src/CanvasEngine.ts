@@ -92,7 +92,10 @@ export class CanvasEngine {
 
   private onPointerUp = (e: PointerEvent): void => {
     this.interactions.route(e, this.app!.canvas);
-    this.app!.canvas.releasePointerCapture(e.pointerId);
+    const canvas = this.app!.canvas;
+    if (canvas.hasPointerCapture(e.pointerId)) {
+      canvas.releasePointerCapture(e.pointerId);
+    }
   };
 
   private tick = (): void => {
