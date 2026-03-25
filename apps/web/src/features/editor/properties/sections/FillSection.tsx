@@ -1,31 +1,32 @@
 import { Eye, EyeOff, Plus, Minus } from 'lucide-react';
-import { useSceneStore } from '@/store/scene';
+import { useSceneStore } from '@/features/editor/scene/stores/scene';
 import { Section } from '@repo/ui-kit/layout/Section';
 import { ScrubInput } from '@repo/ui-kit/inputs/ScrubInput';
 import { IconButton } from '@repo/ui-kit/buttons/IconButton';
 import { InputRow } from '@repo/ui-kit/inputs/InputRow';
 import { PropertyStack } from '@repo/ui-kit/layout/PropertyGrid';
-import type { Fill } from '@/types/nodes/styles';
+import type { Fill } from '@repo/engine/nodes';
 import type { SectionProps } from './NodeProperties';
 import { HexInput } from '@repo/ui-kit/inputs/HexInput';
 
-export default function FillSection({ node }: SectionProps) {
-  const updateStyles = useSceneStore((s) => s.updateStyles);
-  const fills = node.styles.fills;
+export default function FillSection({ nodeId }: SectionProps) {
+  const updateComponent = useSceneStore((s) => s.updateComponent);
+  const fillComponent = useSceneStore((s) => s.getNode(nodeId)?.components.fills);
+  const fills = fillComponent?.fills ?? [];
 
   function update(index: number, patch: Partial<Fill>) {
     const next = fills.map((f, i) => (i === index ? { ...f, ...patch } : f));
-    updateStyles(node.id, { fills: next });
+    updateComponent(nodeId, 'fills', { fills: next });
   }
 
   function addFill() {
-    updateStyles(node.id, {
+    updateComponent(nodeId, 'fills', {
       fills: [...fills, { type: 'solid', color: '#D9D9D9', opacity: 1, visible: true }],
     });
   }
 
   function removeFill(index: number) {
-    updateStyles(node.id, { fills: fills.filter((_, i) => i !== index) });
+    updateComponent(nodeId, 'fills', { fills: fills.filter((_, i) => i !== index) });
   }
 
   return (

@@ -1,1 +1,1 @@
-export { CanvasRoot as Canvas } from './CanvasRoot';
+export { CanvasRoot as Canvas } from './components/CanvasRoot';

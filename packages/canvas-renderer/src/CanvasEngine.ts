@@ -1,0 +1,148 @@
+import { Application, Container } from 'pixi.js';
+import type { CanvasStateProvider } from './types';
+import type { EngineContext } from './core/EnginePlugin';
+import { DirtyTracker } from './core/DirtyTracker';
+import { KeyboardEmitter } from './core/KeyboardEmitter';
+import { SystemLayer } from './systems/SystemLayer';
+import { InteractionLayer } from './interactions/InteractionLayer';
+import { RenderingLayer } from './rendering/RenderingLayer';
+import type { EnginePlugin } from './core/EnginePlugin';
+
+export class CanvasEngine {
+  private app: Application | null = null;
+  private context: EngineContext | null = null;
+  private rafId: number | null = null;
+  private dirtyTracker: DirtyTracker | null = null;
+  private plugins = new Map<string, EnginePlugin>();
+
+  readonly systems = new SystemLayer();
+  readonly interactions = new InteractionLayer();
+  readonly rendering = new RenderingLayer();
+
+  async init(container: HTMLDivElement, stateProvider: CanvasStateProvider): Promise<void> {
+    const app = new Application();
+    const { background } = stateProvider.getTheme();
+    await app.init({
+      resizeTo: container,
+      backgroundColor: background,
+      antialias: true,
+      resolution: window.devicePixelRatio ?? 1,
+      autoDensity: true,
+    });
+    container.appendChild(app.canvas);
+    this.app = app;
+
+    // Disable Pixi's built-in ticker — we render manually from our rAF loop
+    app.ticker.autoStart = false;
+    app.ticker.stop();
+
+    const backgroundLayer = new Container();
+    const contentLayer = new Container();
+    const uiLayer = new Container();
+    app.stage.addChild(backgroundLayer, contentLayer, uiLayer);
+
+    this.dirtyTracker = new DirtyTracker(stateProvider);
+
+    const keyboard = new KeyboardEmitter();
+    keyboard.start();
+
+    this.context = {
+      app,
+      canvas: app.canvas,
+      layers: { background: backgroundLayer, content: contentLayer, ui: uiLayer },
+      state: stateProvider,
+      keyboard,
+      dirtyTracker: this.dirtyTracker,
+      getPlugin: <T>(name: string) => this.plugins.get(name) as T | undefined,
+    };
+
+    this.systems.initAll(this.context);
+    this.interactions.initAll(this.context);
+    this.rendering.initAll(this.context);
+
+    // Collect named plugins for getPlugin lookup
+    for (const layer of [this.systems, this.interactions, this.rendering]) {
+      for (const plugin of (layer as any).plugins) {
+        this.plugins.set(plugin.name, plugin);
+      }
+    }
+
+    // Wire pointer events with pointer capture so drag outside canvas still works.
+    // Note: keyboard, wheel, and blur events are wired by individual handlers
+    // (NavigationHandler, KeyboardHandler) in their init() methods.
+    const canvas = app.canvas;
+    canvas.addEventListener('pointerdown', this.onPointerDown);
+    canvas.addEventListener('pointermove', this.onPointer);
+    canvas.addEventListener('pointerup', this.onPointerUp);
+    canvas.addEventListener('pointercancel', this.onPointerUp);
+
+    // Initial full render
+    this.dirtyTracker.markAll();
+    this.tick();
+  }
+
+  private onPointerDown = (e: PointerEvent): void => {
+    this.app!.canvas.setPointerCapture(e.pointerId);
+    this.interactions.route(e, this.app!.canvas);
+  };
+
+  private onPointer = (e: PointerEvent): void => {
+    this.interactions.route(e, this.app!.canvas);
+  };
+
+  private onPointerUp = (e: PointerEvent): void => {
+    this.interactions.route(e, this.app!.canvas);
+    const canvas = this.app!.canvas;
+    if (canvas.hasPointerCapture(e.pointerId)) {
+      canvas.releasePointerCapture(e.pointerId);
+    }
+  };
+
+  private tick = (): void => {
+    this.rafId = requestAnimationFrame(this.tick);
+    if (!this.dirtyTracker || !this.context) return;
+
+    this.dirtyTracker.poll();
+    const dirty = this.dirtyTracker.flush();
+
+    if (!dirty.isEmpty) {
+      this.systems.update();
+      this.rendering.render(dirty);
+    }
+
+    // Always re-render the Pixi stage — on-demand renderers (marquee,
+    // creation preview) draw directly to Graphics objects outside the
+    // dirty-flag cycle, so the stage must be flushed every frame.
+    this.app!.renderer.render(this.app!.stage);
+  };
+
+  destroy(): void {
+    if (this.rafId !== null) {
+      cancelAnimationFrame(this.rafId);
+      this.rafId = null;
+    }
+
+    const canvas = this.app?.canvas;
+    if (canvas) {
+      canvas.removeEventListener('pointerdown', this.onPointerDown);
+      canvas.removeEventListener('pointermove', this.onPointer);
+      canvas.removeEventListener('pointerup', this.onPointerUp);
+      canvas.removeEventListener('pointercancel', this.onPointerUp);
+    }
+
+    // Only destroy layers if init() completed (plugins received their init call).
+    // Order matters: interactions may reference renderers during cleanup,
+    // so destroy interactions first, then renderers, then systems.
+    if (this.context) {
+      this.interactions.destroy();
+      this.rendering.destroy();
+      this.systems.destroy();
+      this.plugins.clear();
+      this.context.keyboard.destroy();
+    }
+
+    this.app?.destroy(true);
+    this.app = null;
+    this.context = null;
+  }
+}

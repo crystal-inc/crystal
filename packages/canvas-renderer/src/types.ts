@@ -1,0 +1,82 @@
+// packages/canvas-renderer/src/types.ts
+import type { BaseNode, NodeComponents } from '@repo/engine/nodes';
+import type { ViewportState } from '@repo/engine/geometry';
+import type { SceneGraph } from '@repo/engine/scene';
+
+export interface PendingImage {
+  file: File;
+  dataURL: string;
+  width: number;
+  height: number;
+}
+
+export type InteractionMode = 'select' | 'draw' | 'pan' | 'hand';
+
+export interface CanvasStateProvider {
+  // Scene reads
+  getScene(): { nodes: ReadonlyMap<string, BaseNode>; rootIds: readonly string[] };
+  getGraph(): SceneGraph;
+
+  // Selection reads
+  getSelection(): {
+    selectedIds: Set<string>;
+    hoveredId: string | null;
+    dropTargetFrameId: string | null;
+  };
+
+  // Other reads
+  getViewport(): ViewportState;
+  getActiveTool(): { activeTool: string; activeSubTool: string; pendingImage: PendingImage | null };
+  getTheme(): {
+    theme: 'light' | 'dark';
+    dotColor: number;
+    background: number;
+    primaryColor: number;
+    selectionColor: number;
+  };
+  getLocks(): {
+    isEscapeLocked(nodeId: string, frameId: string): boolean;
+    isEnterLocked(nodeId: string, frameId: string): boolean;
+  };
+
+  // Scene mutations
+  addNode(node: BaseNode, parentId?: string | null, index?: number): void;
+  removeNode(nodeId: string): void;
+  moveNode(nodeId: string, newParentId: string | null, index?: number): void;
+  reorderChildren(parentId: string, newOrder: string[]): void;
+  updateNode(nodeId: string, partial: Partial<Pick<BaseNode, 'name'>>): void;
+  updateComponent<K extends keyof NodeComponents>(
+    nodeId: string,
+    key: K,
+    partial: Partial<NonNullable<NodeComponents[K]>>,
+  ): void;
+
+  // Selection mutations
+  select(ids: string[]): void;
+  deselect(id: string): void;
+  toggleSelect(id: string): void;
+  clearSelection(): void;
+  setHovered(id: string | null): void;
+  setDropTargetFrame(id: string | null): void;
+
+  // Other mutations
+  setViewport(viewport: Partial<ViewportState>): void;
+  setActiveTool(tool: string): void;
+  setActiveSubTool(tool: string, subTool: string): void;
+  setPendingImage(image: PendingImage | null): void;
+  setCursor(cursor: string | null): void;
+  setLock(nodeId: string, frameId: string, kind: 'escape' | 'enter'): void;
+  clearLock(nodeId: string): void;
+
+  // Observation
+  subscribe(listener: () => void): () => void;
+}
+
+export interface DirtyFlags {
+  readonly isEmpty: boolean;
+  readonly nodes: Set<string>;
+  readonly viewport: boolean;
+  readonly selection: boolean;
+  readonly background: boolean;
+  readonly cursor: boolean;
+}
