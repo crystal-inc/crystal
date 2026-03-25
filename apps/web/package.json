@@ -10,7 +10,7 @@
     "preview": "vite preview"
   },
   "dependencies": {
-    "@repo/canvas-renderer": "workspace:*",
+    "@repo/renderer": "workspace:*",
     "@repo/engine": "workspace:*",
     "@repo/ui-kit": "workspace:*",
     "lucide-react": "^0.577.0",

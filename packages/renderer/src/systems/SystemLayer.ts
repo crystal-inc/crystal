@@ -1,4 +1,4 @@
-// packages/canvas-renderer/src/systems/SystemLayer.ts
+// packages/renderer/src/systems/SystemLayer.ts
 import type { EnginePlugin } from '../core/EnginePlugin';
 import { EngineLayer } from '../core/EngineLayer';
 

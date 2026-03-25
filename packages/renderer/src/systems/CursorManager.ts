@@ -1,4 +1,4 @@
-// packages/canvas-renderer/src/systems/CursorManager.ts
+// packages/renderer/src/systems/CursorManager.ts
 import type { EngineContext } from '../core/EnginePlugin';
 import type { EngineSystem } from './SystemLayer';
 

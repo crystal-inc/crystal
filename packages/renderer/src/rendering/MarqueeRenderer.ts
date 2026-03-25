@@ -1,4 +1,4 @@
-// packages/canvas-renderer/src/rendering/MarqueeRenderer.ts
+// packages/renderer/src/rendering/MarqueeRenderer.ts
 import { Graphics } from 'pixi.js';
 import type { EngineContext } from '../core/EnginePlugin';
 import { BaseRenderer } from './RenderingLayer';

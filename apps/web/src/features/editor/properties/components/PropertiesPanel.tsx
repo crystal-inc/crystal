@@ -6,7 +6,7 @@ import { useToolStore } from '@/features/editor/shared/stores/tools';
 import BackgroundSection from '../sections/BackgroundSection';
 import NodeProperties from './NodeProperties';
 import { FRAME_PRESETS } from '@repo/engine/nodes';
-import { PANEL_WIDTH } from '@repo/canvas-renderer/config';
+import { PANEL_WIDTH } from '@repo/renderer/config';
 import { createFrameFromPreset } from '../utils/createFrameFromPreset';
 
 const panelStyle: React.CSSProperties = {

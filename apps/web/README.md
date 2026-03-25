@@ -1,14 +1,14 @@
 # apps/web
 
-Vite + React single-page editor application. Orchestrates `@repo/engine` (domain model) and `@repo/canvas-renderer` (PixiJS rendering) through Zustand state stores.
+Vite + React single-page editor application. Orchestrates `@repo/engine` (domain model) and `@repo/renderer` (PixiJS rendering) through Zustand state stores.
 
-**Dependencies:** `@repo/engine`, `@repo/canvas-renderer`, `@repo/ui-kit`, React 19, Zustand, PixiJS, Tailwind CSS
+**Dependencies:** `@repo/engine`, `@repo/renderer`, `@repo/ui-kit`, React 19, Zustand, PixiJS, Tailwind CSS
 
 ## Architecture
 
 ### State Management — Zustand Multi-Store
 
-Six independent Zustand stores, no Redux/Context. Canvas-renderer reads/writes through `CanvasStateProvider` adapter — never imports stores directly.
+Six independent Zustand stores, no Redux/Context. Renderer reads/writes through `CanvasStateProvider` adapter — never imports stores directly.
 
 ```
 store/
@@ -27,7 +27,7 @@ store/
 ```
 Zustand stores
     └── stateProvider.ts  ← implements CanvasStateProvider
-            └── @repo/canvas-renderer  ← reads/writes via interface
+            └── @repo/renderer  ← reads/writes via interface
                     └── @repo/engine   ← domain model
 ```
 

@@ -1,4 +1,4 @@
-import type { CanvasStateProvider } from '@repo/canvas-renderer';
+import type { CanvasStateProvider } from '@repo/renderer';
 import { useSceneStore } from '@/features/editor/scene/stores/scene';
 import { useSelectionStore } from '@/features/editor/scene/stores/selection';
 import { useViewportStore } from '@/features/editor/shared/stores/viewport';
@@ -111,8 +111,8 @@ export function createStateProvider(): CanvasStateProvider {
     setActiveSubTool: (tool, subTool) =>
       useToolStore.getState().setSubTool(tool as any, subTool),
     setPendingImage: (_image) => {
-      // PendingImage shape from canvas-renderer differs from web store;
-      // the canvas-renderer handles image placement directly (ClipboardHandler),
+      // PendingImage shape from renderer differs from web store;
+      // the renderer handles image placement directly (ClipboardHandler),
       // so this is a no-op in the adapter.
     },
     setCursor: () => {

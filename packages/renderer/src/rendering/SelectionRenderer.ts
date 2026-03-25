@@ -1,4 +1,4 @@
-// packages/canvas-renderer/src/rendering/SelectionRenderer.ts
+// packages/renderer/src/rendering/SelectionRenderer.ts
 import { Container, Graphics } from 'pixi.js';
 import type { EngineContext } from '../core/EnginePlugin';
 import { BaseRenderer } from './RenderingLayer';

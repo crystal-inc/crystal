@@ -1,4 +1,4 @@
-// packages/canvas-renderer/src/types.ts
+// packages/renderer/src/types.ts
 import type { BaseNode, NodeComponents } from '@repo/engine/nodes';
 import type { ViewportState } from '@repo/engine/geometry';
 import type { SceneGraph } from '@repo/engine/scene';

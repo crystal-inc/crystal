@@ -1,4 +1,4 @@
-// packages/canvas-renderer/src/core/EnginePlugin.ts
+// packages/renderer/src/core/EnginePlugin.ts
 import type { Application, Container } from 'pixi.js';
 import type { CanvasStateProvider, DirtyFlags } from '../types';
 import type { KeyboardEmitter } from './KeyboardEmitter';

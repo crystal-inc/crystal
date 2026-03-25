@@ -1,4 +1,4 @@
-// packages/canvas-renderer/src/rendering/CornerRadiusRenderer.ts
+// packages/renderer/src/rendering/CornerRadiusRenderer.ts
 import { Container, Graphics } from 'pixi.js';
 import type { EngineContext } from '../core/EnginePlugin';
 import { BaseRenderer } from './RenderingLayer';
