@@ -85,7 +85,7 @@ export class TransformInteraction implements CanvasInteraction {
         y: world.y,
         width: node.components.transform.width,
         height: node.components.transform.height,
-        rotation: node.components.transform.rotation,
+        rotation: world.rotation,
       });
     }
 
