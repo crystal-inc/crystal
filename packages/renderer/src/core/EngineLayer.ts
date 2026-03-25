@@ -1,4 +1,4 @@
-// packages/canvas-renderer/src/core/EngineLayer.ts
+// packages/renderer/src/core/EngineLayer.ts
 import type { EnginePlugin, EngineContext, Disposable } from './EnginePlugin';
 
 export abstract class EngineLayer implements Disposable {

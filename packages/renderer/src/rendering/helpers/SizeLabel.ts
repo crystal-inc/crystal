@@ -1,4 +1,4 @@
-// packages/canvas-renderer/src/rendering/helpers/SizeLabel.ts
+// packages/renderer/src/rendering/helpers/SizeLabel.ts
 import { Graphics, Text, TextStyle } from 'pixi.js';
 import type { EngineContext } from '../../core/EnginePlugin';
 import {

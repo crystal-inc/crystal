@@ -1,4 +1,4 @@
-// packages/canvas-renderer/src/rendering/CreationPreviewRenderer.ts
+// packages/renderer/src/rendering/CreationPreviewRenderer.ts
 import { Graphics } from 'pixi.js';
 import type { EngineContext } from '../core/EnginePlugin';
 import { BaseRenderer } from './RenderingLayer';

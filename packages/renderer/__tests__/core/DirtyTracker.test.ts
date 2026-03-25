@@ -1,4 +1,4 @@
-// packages/canvas-renderer/__tests__/core/DirtyTracker.test.ts
+// packages/renderer/__tests__/core/DirtyTracker.test.ts
 import { describe, it, expect, vi } from 'vitest';
 import { DirtyTracker } from '../../src/core/DirtyTracker';
 import type { CanvasStateProvider } from '../../src/types';

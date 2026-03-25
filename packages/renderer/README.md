@@ -1,4 +1,4 @@
-# @repo/canvas-renderer
+# @repo/renderer
 
 PixiJS-based canvas rendering engine for a design tool. Plugin-based architecture with dependency inversion — no direct state management imports.
 
@@ -13,7 +13,7 @@ The renderer never imports Zustand or any state management library. All reads an
 ```
 apps/web (Zustand stores)
     └── stateProvider.ts  ← implements CanvasStateProvider
-            └── @repo/canvas-renderer  ← reads/writes via interface
+            └── @repo/renderer  ← reads/writes via interface
                     └── @repo/engine   ← domain model
 ```
 
@@ -214,7 +214,7 @@ factory.register('frame', FrameShape);
 
 ## Config
 
-All canvas constants live in `config.ts` — exported via `@repo/canvas-renderer/config`:
+All canvas constants live in `config.ts` — exported via `@repo/renderer/config`:
 
 `DOT_SPACING`, `SELECTION_HANDLE_SIZE`, `CORNER_RADIUS_*`, `MIN_SCALE`, `MAX_SCALE`, `ZOOM_SENSITIVITY`, `MIN_DRAG_THRESHOLD`, `DROP_OVERLAP_THRESHOLD`, `FRAME_ENTER_DELAY`, `PANEL_WIDTH`, etc.
 

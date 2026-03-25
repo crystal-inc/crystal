@@ -22,7 +22,7 @@
 import { useFrameLockStore } from '@/features/editor/scene/stores/frameLock';
 import { useSceneStore } from '@/features/editor/scene/stores/scene';
 import { getNodeWorldBounds, overlapsFrame } from '@repo/engine/geometry';
-import { DROP_OVERLAP_THRESHOLD } from '@repo/canvas-renderer/config';
+import { DROP_OVERLAP_THRESHOLD } from '@repo/renderer/config';
 
 export { useFrameLockStore };
 

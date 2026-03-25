@@ -1,4 +1,4 @@
-// packages/canvas-renderer/src/rendering/BackgroundRenderer.ts
+// packages/renderer/src/rendering/BackgroundRenderer.ts
 import { Graphics } from 'pixi.js';
 import { BaseRenderer } from './RenderingLayer';
 import type { DirtyFlags } from '../types';

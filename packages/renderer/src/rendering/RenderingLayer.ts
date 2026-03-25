@@ -1,4 +1,4 @@
-// packages/canvas-renderer/src/rendering/RenderingLayer.ts
+// packages/renderer/src/rendering/RenderingLayer.ts
 import type { EnginePlugin, EngineContext } from '../core/EnginePlugin';
 import { EngineLayer } from '../core/EngineLayer';
 import type { DirtyFlags } from '../types';

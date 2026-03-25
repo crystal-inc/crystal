@@ -21,7 +21,7 @@ import {
   LineShape,
   ArrowShape,
   ImageShape,
-} from '@repo/canvas-renderer';
+} from '@repo/renderer';
 
 export function createEngine(): CanvasEngine {
   const engine = new CanvasEngine();

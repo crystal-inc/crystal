@@ -1,4 +1,4 @@
-// packages/canvas-renderer/src/rendering/NodeSyncRenderer.ts
+// packages/renderer/src/rendering/NodeSyncRenderer.ts
 import { Container } from 'pixi.js';
 import type { BaseNode } from '@repo/engine/nodes';
 import { hasComponent } from '@repo/engine/nodes';

@@ -1,4 +1,4 @@
-// packages/canvas-renderer/src/core/DirtyTracker.ts
+// packages/renderer/src/core/DirtyTracker.ts
 import type { CanvasStateProvider, DirtyFlags } from '../types';
 
 const ALL_SENTINEL = '__all__';

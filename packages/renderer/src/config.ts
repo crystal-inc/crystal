@@ -1,4 +1,4 @@
-// packages/canvas-renderer/src/config.ts
+// packages/renderer/src/config.ts
 
 // Background
 export const DOT_SPACING = 48;

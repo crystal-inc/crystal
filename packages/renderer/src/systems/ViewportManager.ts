@@ -1,4 +1,4 @@
-// packages/canvas-renderer/src/systems/ViewportManager.ts
+// packages/renderer/src/systems/ViewportManager.ts
 import type { Container } from 'pixi.js';
 import type { EngineContext } from '../core/EnginePlugin';
 import type { EngineSystem } from './SystemLayer';
