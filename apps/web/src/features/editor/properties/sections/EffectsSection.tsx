@@ -1,10 +1,10 @@
 import { useState, useEffect, useRef } from 'react';
 import { Eye, EyeOff, Plus, X, ChevronDown } from 'lucide-react';
-import { useSceneStore } from '@/store/scene';
+import { useSceneStore } from '@/features/editor/scene/stores/scene';
 import { Section } from '@repo/ui-kit/layout/Section';
 import { ScrubInput } from '@repo/ui-kit/inputs/ScrubInput';
 import { IconButton } from '@repo/ui-kit/buttons/IconButton';
-import type { Effect } from '@/types/nodes/styles';
+import type { Effect } from '@repo/engine/nodes';
 import type { SectionProps } from './NodeProperties';
 import { PropertyGrid, PropertyStack } from '@repo/ui-kit/layout/PropertyGrid';
 import { HexInput } from '@repo/ui-kit/inputs/HexInput';
@@ -83,11 +83,12 @@ function EffectRow({
   );
 }
 
-export default function EffectsSection({ node }: SectionProps) {
-  const updateStyles = useSceneStore((s) => s.updateStyles);
+export default function EffectsSection({ nodeId }: SectionProps) {
+  const updateComponent = useSceneStore((s) => s.updateComponent);
   const [showPicker, setShowPicker] = useState(false);
   const pickerRef = useRef<HTMLDivElement>(null);
-  const effects = node.styles.effects;
+  const effectsComponent = useSceneStore((s) => s.getNode(nodeId)?.components.effects);
+  const effects = effectsComponent?.effects ?? [];
 
   useEffect(() => {
     if (!showPicker) return;
@@ -102,16 +103,16 @@ export default function EffectsSection({ node }: SectionProps) {
 
   function update(index: number, patch: Partial<Effect>) {
     const next = effects.map((e, i) => (i === index ? { ...e, ...patch } as Effect : e));
-    updateStyles(node.id, { effects: next });
+    updateComponent(nodeId, 'effects', { effects: next });
   }
 
   function addEffect(type: Effect['type']) {
-    updateStyles(node.id, { effects: [...effects, { ...DEFAULT_EFFECTS[type] }] });
+    updateComponent(nodeId, 'effects', { effects: [...effects, { ...DEFAULT_EFFECTS[type] }] });
     setShowPicker(false);
   }
 
   function removeEffect(index: number) {
-    updateStyles(node.id, { effects: effects.filter((_, i) => i !== index) });
+    updateComponent(nodeId, 'effects', { effects: effects.filter((_, i) => i !== index) });
   }
 
   return (

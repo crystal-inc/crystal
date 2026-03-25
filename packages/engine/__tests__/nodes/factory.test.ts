@@ -1,0 +1,109 @@
+import { describe, it, expect, beforeEach } from 'vitest';
+import {
+  createNode,
+  createImageNode,
+  setIdGenerator,
+} from '../../src/nodes/factory';
+import { hasComponent } from '../../src/nodes/guards';
+
+describe('createNode', () => {
+  let counter = 0;
+  beforeEach(() => {
+    counter = 0;
+    setIdGenerator(() => `test_${++counter}`);
+  });
+
+  it('creates a rect with default components', () => {
+    const node = createNode('rect', { x: 10, y: 20, width: 50, height: 50 });
+    expect(node.id).toBe('test_1');
+    expect(node.type).toBe('rect');
+    expect(node.components.transform).toEqual({
+      x: 10,
+      y: 20,
+      width: 50,
+      height: 50,
+      rotation: 0,
+    });
+    expect(hasComponent(node, 'fills')).toBe(true);
+    expect(hasComponent(node, 'cornerRadius')).toBe(true);
+    expect(hasComponent(node, 'children')).toBe(false);
+  });
+
+  it('creates a frame with children component', () => {
+    const node = createNode('frame');
+    expect(hasComponent(node, 'children')).toBe(true);
+    if (hasComponent(node, 'children')) {
+      expect(node.components.children.childrenIds).toEqual([]);
+      expect(node.components.children.clipContent).toBe(true);
+    }
+  });
+
+  it('creates a text with text component', () => {
+    const node = createNode('text');
+    expect(hasComponent(node, 'text')).toBe(true);
+    if (hasComponent(node, 'text')) {
+      expect(node.components.text.content).toBe('Lorem ipsum');
+    }
+  });
+
+  it('creates a line with points and strokes', () => {
+    const node = createNode('line');
+    expect(hasComponent(node, 'points')).toBe(true);
+    expect(hasComponent(node, 'strokes')).toBe(true);
+    expect(hasComponent(node, 'fills')).toBe(false);
+  });
+
+  it('creates an arrow with arrowheads', () => {
+    const node = createNode('arrow');
+    expect(hasComponent(node, 'arrowheads')).toBe(true);
+    if (hasComponent(node, 'arrowheads')) {
+      expect(node.components.arrowheads.endArrowhead).toBe('arrow');
+    }
+  });
+
+  it('applies transform overrides', () => {
+    const node = createNode('rect', { x: 100, y: 200 });
+    expect(node.components.transform.x).toBe(100);
+    expect(node.components.transform.y).toBe(200);
+    expect(node.components.transform.width).toBe(100);
+  });
+
+  it('applies component overrides', () => {
+    const node = createNode('rect', undefined, {
+      fills: {
+        fills: [
+          { type: 'solid', color: '#ff0000', opacity: 1, visible: true },
+        ],
+      },
+    });
+    if (hasComponent(node, 'fills')) {
+      expect(node.components.fills.fills[0]?.color).toBe('#ff0000');
+    }
+  });
+});
+
+describe('createImageNode', () => {
+  let counter = 0;
+  beforeEach(() => {
+    counter = 0;
+    setIdGenerator(() => `img_${++counter}`);
+  });
+
+  it('creates an image node sized proportionally', () => {
+    const node = createImageNode('http://img.png', 800, 400, 50, 50, 400);
+    expect(node.type).toBe('image');
+    expect(node.components.transform.width).toBe(400);
+    expect(node.components.transform.height).toBe(200);
+    expect(node.components.transform.x).toBe(50 - 200);
+    expect(node.components.transform.y).toBe(50 - 100);
+    if (hasComponent(node, 'image')) {
+      expect(node.components.image.src).toBe('http://img.png');
+    }
+  });
+
+  it('handles portrait images', () => {
+    const node = createImageNode('p.png', 400, 800, 0, 0, 400);
+    expect(node.components.transform.width).toBe(200);
+    expect(node.components.transform.height).toBe(400);
+  });
+});

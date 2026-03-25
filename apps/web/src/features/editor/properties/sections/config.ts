@@ -1,5 +1,5 @@
 // apps/web/src/features/editor/properties/sections/config.ts
-import type { NodeType } from '@/types/nodes/node';
+import type { NodeType } from '@repo/engine/nodes';
 
 export type SectionType =
   | 'transform'
@@ -9,7 +9,8 @@ export type SectionType =
   | 'effects'
   | 'appearance'
   | 'text'
-  | 'arrowheads';
+  | 'arrowheads'
+  | 'image';
 
 export interface SectionConfig {
   type: SectionType;
@@ -56,6 +57,11 @@ export const ELEMENT_SECTIONS: Record<NodeType, SectionConfig[]> = {
     { type: 'transform' },
     { type: 'stroke' },
     { type: 'arrowheads' },
+    { type: 'appearance' },
+  ],
+  image: [
+    { type: 'transform' },
+    { type: 'image' },
     { type: 'appearance' },
   ],
 };

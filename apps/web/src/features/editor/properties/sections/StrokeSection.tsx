@@ -1,11 +1,11 @@
 import { Eye, EyeOff, Plus, Minus } from 'lucide-react';
-import { useSceneStore } from '@/store/scene';
+import { useSceneStore } from '@/features/editor/scene/stores/scene';
 import { Section } from '@repo/ui-kit/layout/Section';
 import { ScrubInput } from '@repo/ui-kit/inputs/ScrubInput';
 import { IconButton } from '@repo/ui-kit/buttons/IconButton';
 import { Select } from '@repo/ui-kit/inputs/Select';
 import { InputRow } from '@repo/ui-kit/inputs/InputRow';
-import type { Stroke } from '@/types/nodes/styles';
+import type { Stroke } from '@repo/engine/nodes';
 import type { SectionProps } from './NodeProperties';
 import { PropertyGrid, PropertyStack } from '@repo/ui-kit/layout/PropertyGrid';
 import { HexInput } from '@repo/ui-kit/inputs/HexInput';
@@ -16,23 +16,24 @@ const POSITION_OPTIONS = [
   { value: 'outside', label: 'Outside' },
 ];
 
-export default function StrokeSection({ node }: SectionProps) {
-  const updateStyles = useSceneStore((s) => s.updateStyles);
-  const strokes = node.styles.strokes;
+export default function StrokeSection({ nodeId }: SectionProps) {
+  const updateComponent = useSceneStore((s) => s.updateComponent);
+  const strokeComponent = useSceneStore((s) => s.getNode(nodeId)?.components.strokes);
+  const strokes = strokeComponent?.strokes ?? [];
 
   function update(index: number, patch: Partial<Stroke>) {
     const next = strokes.map((s, i) => (i === index ? { ...s, ...patch } : s));
-    updateStyles(node.id, { strokes: next });
+    updateComponent(nodeId, 'strokes', { strokes: next });
   }
 
   function addStroke() {
-    updateStyles(node.id, {
+    updateComponent(nodeId, 'strokes', {
       strokes: [...strokes, { color: '#000000', width: 1, opacity: 1, position: 'center', visible: true }],
     });
   }
 
   function removeStroke(index: number) {
-    updateStyles(node.id, { strokes: strokes.filter((_, i) => i !== index) });
+    updateComponent(nodeId, 'strokes', { strokes: strokes.filter((_, i) => i !== index) });
   }
 
   return (

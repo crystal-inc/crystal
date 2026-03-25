@@ -1,0 +1,114 @@
+export type DropIntent =
+  | { type: 'before'; targetId: string; newParentId: string | null }
+  | { type: 'after'; targetId: string; newParentId: string | null }
+  | { type: 'into'; frameId: string }
+  | null;
+
+export interface LayerDragControllerOptions {
+  getNodeType(id: string): string | undefined;
+  getNodeParentId(id: string): string | null | undefined;
+  getDescendantIds(id: string): string[];
+  /** e.g. 'data-layer-id' */
+  rowAttribute: string;
+  onIntentChange(intent: DropIntent): void;
+}
+
+export class LayerDragController {
+  private sourceId: string | null = null;
+  private descendantIds: Set<string> = new Set();
+  private currentIntent: DropIntent = null;
+  // Precomputed dataset key from rowAttribute (e.g. 'data-layer-id' → 'layerId')
+  private readonly datasetKey: string;
+
+  private readonly options: LayerDragControllerOptions;
+  constructor(options: LayerDragControllerOptions) {
+    this.options = options;
+    this.datasetKey = options.rowAttribute
+      .replace(/^data-/, '')
+      .replace(/-(\w)/g, (_, c: string) => (c as string).toUpperCase());
+  }
+
+  start(sourceId: string): void {
+    this.sourceId = sourceId;
+    this.descendantIds = new Set(this.options.getDescendantIds(sourceId));
+    this.currentIntent = null;
+    this.options.onIntentChange(null);
+  }
+
+  move(clientX: number, clientY: number): void {
+    const next = this._compute(clientX, clientY);
+    if (!this._intentEqual(next, this.currentIntent)) {
+      this.currentIntent = next;
+      this.options.onIntentChange(next);
+    }
+  }
+
+  /** Returns the final committed intent and resets state. Safe to call once. */
+  end(): DropIntent {
+    const intent = this.currentIntent;
+    this.sourceId = null;
+    this.descendantIds = new Set();
+    this.currentIntent = null;
+    this.options.onIntentChange(null);
+    return intent;
+  }
+
+  /** Resets without committing. No-op if already reset. */
+  cancel(): void {
+    if (this.sourceId !== null) {
+      this.options.onIntentChange(null);
+    }
+    this.sourceId = null;
+    this.descendantIds = new Set();
+    this.currentIntent = null;
+  }
+
+  private _compute(clientX: number, clientY: number): DropIntent {
+    if (!this.sourceId) return null;
+
+    const el = document.elementFromPoint(clientX, clientY);
+    const rowEl = el?.closest(`[${this.options.rowAttribute}]`) as HTMLElement | null;
+    if (!rowEl) return null;
+
+    const targetId = (rowEl.dataset as Record<string, string | undefined>)[this.datasetKey];
+    if (!targetId) return null;
+    if (targetId === this.sourceId) return null;
+    if (this.descendantIds.has(targetId)) return null;
+
+    const nodeType = this.options.getNodeType(targetId);
+    const parentId = this.options.getNodeParentId(targetId) ?? null;
+
+    const rect = rowEl.getBoundingClientRect();
+    const zone = (clientY - rect.top) / rect.height;
+
+    if (nodeType === 'frame') {
+      if (zone < 0.25) {
+        return { type: 'before', targetId, newParentId: parentId };
+      } else if (zone > 0.75) {
+        return { type: 'after', targetId, newParentId: parentId };
+      } else {
+        return { type: 'into', frameId: targetId };
+      }
+    } else {
+      if (zone < 0.5) {
+        return { type: 'before', targetId, newParentId: parentId };
+      } else {
+        return { type: 'after', targetId, newParentId: parentId };
+      }
+    }
+  }
+
+  private _intentEqual(a: DropIntent, b: DropIntent): boolean {
+    if (a === b) return true;
+    if (!a || !b) return false;
+    if (a.type !== b.type) return false;
+    if (a.type === 'into' && b.type === 'into') return a.frameId === b.frameId;
+    if (
+      (a.type === 'before' || a.type === 'after') &&
+      (b.type === 'before' || b.type === 'after')
+    ) {
+      return a.targetId === b.targetId && a.newParentId === b.newParentId;
+    }
+    return false;
+  }
+}

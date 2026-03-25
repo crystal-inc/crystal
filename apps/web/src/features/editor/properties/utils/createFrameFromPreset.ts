@@ -1,39 +1,25 @@
-import { nanoid } from 'nanoid';
-import { useSceneStore } from '@/store/scene';
-import { useSelectionStore } from '@/store/selection';
-import { useViewportStore } from '@/store/viewport';
-import { DEFAULT_FRAME_STYLES, DEFAULT_FRAME_PROPERTIES } from '@/constants/nodes';
-import { PANEL_WIDTH } from '@/constants/canvas';
-import type { FrameNode } from '@/types/nodes';
+import { useSceneStore } from '@/features/editor/scene/stores/scene';
+import { useSelectionStore } from '@/features/editor/scene/stores/selection';
+import { useViewportStore } from '@/features/editor/shared/stores/viewport';
+import { createNode } from '@repo/engine/nodes';
+import type { FramePreset } from '@repo/engine/nodes';
 
-export function createFrameFromPreset(width: number, height: number) {
-  const { x: vx, y: vy, scale } = useViewportStore.getState();
-  const canvasWidth = window.innerWidth - PANEL_WIDTH;
-  const centerX = (-vx + canvasWidth / 2) / scale - width / 2;
-  const centerY = (-vy + window.innerHeight / 2) / scale - height / 2;
+export function createFrameFromPreset(preset: FramePreset): void {
+  const { x: vpX, y: vpY, scale } = useViewportStore.getState();
+  const centerX = (window.innerWidth / 2 - vpX) / scale;
+  const centerY = (window.innerHeight / 2 - vpY) / scale;
 
-  const existingFrames = Array.from(useSceneStore.getState().nodes.values())
+  const existing = Array.from(useSceneStore.getState().getAllNodes().values())
     .filter((n) => n.type === 'frame').length;
 
-  const id = nanoid();
-  const node: FrameNode = {
-    id,
-    type: 'frame',
-    name: `Frame ${existingFrames + 1}`,
-    parentId: null,
-    childrenIds: [],
-    x: Math.round(centerX),
-    y: Math.round(centerY),
-    width,
-    height,
-    rotation: 0,
-    opacity: 1,
-    visible: true,
-    locked: false,
-    styles: structuredClone(DEFAULT_FRAME_STYLES),
-    properties: { ...DEFAULT_FRAME_PROPERTIES },
-  };
+  const node = createNode('frame', {
+    x: centerX - preset.width / 2,
+    y: centerY - preset.height / 2,
+    width: preset.width,
+    height: preset.height,
+  });
+  const named = { ...node, name: `${preset.name} ${existing + 1}` };
 
-  useSceneStore.getState().addNode(node);
-  useSelectionStore.getState().select(id);
+  useSceneStore.getState().addNode(named);
+  useSelectionStore.getState().select(named.id);
 }

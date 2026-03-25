@@ -1,0 +1,88 @@
+// packages/renderer/__tests__/core/DirtyTracker.test.ts
+import { describe, it, expect, vi } from 'vitest';
+import { DirtyTracker } from '../../src/core/DirtyTracker';
+import type { CanvasStateProvider } from '../../src/types';
+
+function mockProvider(overrides: Partial<CanvasStateProvider> = {}): CanvasStateProvider {
+  return {
+    getScene: () => ({ nodes: new Map(), rootIds: [] }),
+    getGraph: () => ({ getVersion: () => 0 }) as any,
+    getSelection: () => ({ selectedIds: new Set(), hoveredId: null, dropTargetFrameId: null }),
+    getViewport: () => ({ x: 0, y: 0, scale: 1 }),
+    getActiveTool: () => ({ activeTool: 'move', activeSubTool: 'move', pendingImage: null }),
+    getTheme: () => ({ theme: 'light' as const, dotColor: 0xcccccc, background: 0xf5f5f5, primaryColor: 0x4f6ef7, selectionColor: 0x2196f3 }),
+    getLocks: () => ({ isEscapeLocked: () => false, isEnterLocked: () => false }),
+    subscribe: () => () => {},
+    addNode: vi.fn(), removeNode: vi.fn(), moveNode: vi.fn(),
+    reorderChildren: vi.fn(), updateNode: vi.fn(), updateComponent: vi.fn(),
+    select: vi.fn(), deselect: vi.fn(), toggleSelect: vi.fn(),
+    clearSelection: vi.fn(), setHovered: vi.fn(), setDropTargetFrame: vi.fn(),
+    setViewport: vi.fn(), setActiveTool: vi.fn(), setActiveSubTool: vi.fn(),
+    setPendingImage: vi.fn(), setCursor: vi.fn(),
+    setLock: vi.fn(), clearLock: vi.fn(),
+    ...overrides,
+  };
+}
+
+describe('DirtyTracker', () => {
+  it('starts clean', () => {
+    const dt = new DirtyTracker(mockProvider());
+    const flags = dt.flush();
+    expect(flags.isEmpty).toBe(true);
+    expect(flags.nodes.size).toBe(0);
+  });
+
+  it('markAll sets all dirty', () => {
+    const dt = new DirtyTracker(mockProvider());
+    dt.markAll();
+    const flags = dt.flush();
+    expect(flags.isEmpty).toBe(false);
+    expect(flags.nodes.has('__all__')).toBe(true);
+    expect(flags.viewport).toBe(true);
+    expect(flags.selection).toBe(true);
+  });
+
+  it('flush resets flags', () => {
+    const dt = new DirtyTracker(mockProvider());
+    dt.markAll();
+    dt.flush();
+    const flags = dt.flush();
+    expect(flags.isEmpty).toBe(true);
+    expect(flags.nodes.size).toBe(0);
+  });
+
+  it('detects scene version change via poll', () => {
+    let version = 0;
+    const provider = mockProvider({
+      getGraph: () => ({ getVersion: () => version }) as any,
+    });
+    const dt = new DirtyTracker(provider);
+    dt.flush();
+    version = 1;
+    dt.poll();
+    const flags = dt.flush();
+    expect(flags.nodes.has('__all__')).toBe(true);
+  });
+
+  it('markNode marks a specific node dirty', () => {
+    const dt = new DirtyTracker(mockProvider());
+    dt.markNode('node_1');
+    const flags = dt.flush();
+    expect(flags.isEmpty).toBe(false);
+    expect(flags.nodes.has('node_1')).toBe(true);
+    expect(flags.nodes.has('__all__')).toBe(false);
+  });
+
+  it('detects viewport change via poll', () => {
+    let vp = { x: 0, y: 0, scale: 1 };
+    const provider = mockProvider({
+      getViewport: () => vp,
+    });
+    const dt = new DirtyTracker(provider);
+    dt.flush();
+    vp = { x: 10, y: 0, scale: 1 };
+    dt.poll();
+    const flags = dt.flush();
+    expect(flags.viewport).toBe(true);
+  });
+});
