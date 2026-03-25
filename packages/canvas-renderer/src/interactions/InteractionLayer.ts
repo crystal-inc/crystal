@@ -57,7 +57,7 @@ export class InteractionLayer extends EngineLayer {
           }
         }
       }
-    } else if (event.type === 'pointerup') {
+    } else if (event.type === 'pointerup' || event.type === 'pointercancel') {
       if (this.activeHandler) {
         this.activeHandler.onPointerUp(event, canvas);
         this.activeHandler = null;
