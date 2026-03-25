@@ -35,8 +35,10 @@ export { CreationHandler } from './interactions/handlers/CreationHandler';
 export { ClipboardHandler } from './interactions/handlers/ClipboardHandler';
 export { SelectionHandler } from './interactions/handlers/SelectionHandler';
 export { KeyboardHandler } from './interactions/handlers/KeyboardHandler';
+export { EyedropperHandler } from './interactions/EyedropperHandler';
 
 // Shapes
+export { GradientPatternCache } from './shapes/gradientCache';
 export { ShapeFactory } from './shapes/ShapeFactory';
 export { BaseShape } from './shapes/BaseShape';
 export { RectShape } from './shapes/RectShape';

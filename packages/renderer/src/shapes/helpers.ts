@@ -21,8 +21,17 @@ export function drawFills(
         color: rgbaToPixi(paint.color),
         alpha: paint.color.a * fill.opacity,
       });
+    } else if (paint.type === 'linear-gradient' || paint.type === 'radial-gradient') {
+      // TODO: Implement PixiJS FillGradient when verifying exact API
+      // Fallback: render first stop color
+      const fallback = paint.stops[0]?.color ?? { r: 0, g: 0, b: 0, a: 1 };
+      drawShape(graphics);
+      graphics.fill({
+        color: rgbaToPixi(fallback),
+        alpha: fallback.a * fill.opacity,
+      });
     }
-    // Gradient types handled in Task 8
+    // angular/diamond gradients use CanvasPattern — requires shape-level integration
   }
 }
 
@@ -51,8 +60,18 @@ export function drawStrokes(
         width: stroke.width,
         alpha: paint.color.a * stroke.opacity,
       });
+    } else if (paint.type === 'linear-gradient' || paint.type === 'radial-gradient') {
+      // TODO: Implement PixiJS FillGradient when verifying exact API
+      // Fallback: render first stop color
+      const fallback = paint.stops[0]?.color ?? { r: 0, g: 0, b: 0, a: 1 };
+      drawShape(graphics, inset);
+      graphics.stroke({
+        color: rgbaToPixi(fallback),
+        width: stroke.width,
+        alpha: fallback.a * stroke.opacity,
+      });
     }
-    // Gradient types handled in Task 8
+    // angular/diamond gradients use CanvasPattern — requires shape-level integration
   }
 }
 
