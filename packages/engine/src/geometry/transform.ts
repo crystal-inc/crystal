@@ -177,11 +177,11 @@ export function computeResizeSingle(
   const anchorWy = cy + anchor.x * sin + anchor.y * cos;
 
   const resizedAnchor = getAnchorLocalOffset(handle, width, height);
-  if (flipX) resizedAnchor.x = -resizedAnchor.x;
-  if (flipY) resizedAnchor.y = -resizedAnchor.y;
+  const rax = flipX ? -resizedAnchor.x : resizedAnchor.x;
+  const ray = flipY ? -resizedAnchor.y : resizedAnchor.y;
 
-  const centerX = anchorWx - (resizedAnchor.x * cos - resizedAnchor.y * sin);
-  const centerY = anchorWy - (resizedAnchor.x * sin + resizedAnchor.y * cos);
+  const centerX = anchorWx - (rax * cos - ray * sin);
+  const centerY = anchorWy - (rax * sin + ray * cos);
 
   return { x: centerX - width / 2, y: centerY - height / 2, width, height };
 }
@@ -251,13 +251,11 @@ export function computeScaleSingle(
     const anchorWy = cy + anchor.x * sin + anchor.y * cos;
 
     const scaledAnchor = getAnchorLocalOffset(handle, width, height);
-    if (flipped) {
-      scaledAnchor.x = -scaledAnchor.x;
-      scaledAnchor.y = -scaledAnchor.y;
-    }
+    const sax = flipped ? -scaledAnchor.x : scaledAnchor.x;
+    const say = flipped ? -scaledAnchor.y : scaledAnchor.y;
 
-    const centerX = anchorWx - (scaledAnchor.x * cos - scaledAnchor.y * sin);
-    const centerY = anchorWy - (scaledAnchor.x * sin + scaledAnchor.y * cos);
+    const centerX = anchorWx - (sax * cos - say * sin);
+    const centerY = anchorWy - (sax * sin + say * cos);
 
     result.set(nodeId, { x: centerX - width / 2, y: centerY - height / 2, width, height });
   }
@@ -409,6 +407,7 @@ export function computeScale(
     }
   }
 
+  if (scaleFactor < 0) scaleFactor = -scaleFactor;
   scaleFactor = Math.max(0.01, scaleFactor);
 
   const pivot = modifiers.alt

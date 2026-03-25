@@ -38,8 +38,11 @@ const HANDLE_CURSORS: Record<HandlePosition, string> = {
   w: 'ew-resize',
 };
 
+/** Returns the first entry. Caller must ensure map is non-empty. */
 function firstEntry<K, V>(map: Map<K, V>): [K, V] {
-  return map.entries().next().value as [K, V];
+  const entry = map.entries().next();
+  if (entry.done) throw new Error('firstEntry called on empty map');
+  return entry.value;
 }
 
 export class TransformInteraction implements CanvasInteraction {
