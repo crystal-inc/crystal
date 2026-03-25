@@ -10,7 +10,9 @@ export {
   computeCombinedBounds,
   getRotatedCornersWorld,
   computeResize,
+  computeResizeSingle,
   computeScale,
+  computeScaleSingle,
   computeRotate,
   collectDescendantSnapshots,
 } from './transform';
