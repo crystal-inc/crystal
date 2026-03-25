@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { Eye, EyeOff, Plus, Minus } from 'lucide-react';
 import { useSceneStore } from '@/features/editor/scene/stores/scene';
 import { Section } from '@repo/ui-kit/layout/Section';
@@ -6,10 +7,12 @@ import { IconButton } from '@repo/ui-kit/buttons/IconButton';
 import { Select } from '@repo/ui-kit/inputs/Select';
 import { InputRow } from '@repo/ui-kit/inputs/InputRow';
 import { rgbaToHex } from '@repo/engine';
+import type { Paint } from '@repo/engine';
 import type { Stroke } from '@repo/engine/nodes';
 import type { SectionProps } from './NodeProperties';
 import { PropertyGrid, PropertyStack } from '@repo/ui-kit/layout/PropertyGrid';
 import { ColorSwatch } from '../color/ColorSwatch';
+import { ColorPickerPopover } from '../color/ColorPickerPopover';
 
 const POSITION_OPTIONS = [
   { value: 'inside', label: 'Inside' },
@@ -22,9 +25,26 @@ export default function StrokeSection({ nodeId }: SectionProps) {
   const strokeComponent = useSceneStore((s) => s.getNode(nodeId)?.components.strokes);
   const strokes = strokeComponent?.strokes ?? [];
 
+  const [pickerIndex, setPickerIndex] = useState<number | null>(null);
+  const [anchorRect, setAnchorRect] = useState<DOMRect | null>(null);
+
   function update(index: number, patch: Partial<Stroke>) {
     const next = strokes.map((s, i) => (i === index ? { ...s, ...patch } : s));
     updateComponent(nodeId, 'strokes', { strokes: next });
+  }
+
+  function handlePaintChange(index: number, paint: Paint, opacity: number) {
+    update(index, { paint, opacity });
+  }
+
+  function openPicker(index: number, e: React.MouseEvent) {
+    setPickerIndex(index);
+    setAnchorRect((e.currentTarget as HTMLElement).getBoundingClientRect());
+  }
+
+  function closePicker() {
+    setPickerIndex(null);
+    setAnchorRect(null);
   }
 
   function addStroke() {
@@ -46,7 +66,16 @@ export default function StrokeSection({ nodeId }: SectionProps) {
         {strokes.map((stroke, i) => (
           <PropertyStack key={i}>
             <InputRow>
-              <ColorSwatch paint={stroke.paint} size={16} />
+              <ColorSwatch paint={stroke.paint} size={16} onClick={(e) => openPicker(i, e)} />
+              {pickerIndex === i && anchorRect && (
+                <ColorPickerPopover
+                  paint={stroke.paint}
+                  opacity={stroke.opacity}
+                  onChange={(paint, opacity) => handlePaintChange(i, paint, opacity)}
+                  onClose={closePicker}
+                  anchorRect={anchorRect}
+                />
+              )}
               <span className="flex-1 text-[11px] text-foreground font-mono truncate">
                 {stroke.paint.type === 'solid' ? rgbaToHex(stroke.paint.color) : stroke.paint.type}
               </span>

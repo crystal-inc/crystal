@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { Eye, EyeOff, Plus, Minus } from 'lucide-react';
 import { useSceneStore } from '@/features/editor/scene/stores/scene';
 import { Section } from '@repo/ui-kit/layout/Section';
@@ -6,18 +7,37 @@ import { IconButton } from '@repo/ui-kit/buttons/IconButton';
 import { InputRow } from '@repo/ui-kit/inputs/InputRow';
 import { PropertyStack } from '@repo/ui-kit/layout/PropertyGrid';
 import { rgbaToHex } from '@repo/engine';
+import type { Paint } from '@repo/engine';
 import type { Fill } from '@repo/engine/nodes';
 import type { SectionProps } from './NodeProperties';
 import { ColorSwatch } from '../color/ColorSwatch';
+import { ColorPickerPopover } from '../color/ColorPickerPopover';
 
 export default function FillSection({ nodeId }: SectionProps) {
   const updateComponent = useSceneStore((s) => s.updateComponent);
   const fillComponent = useSceneStore((s) => s.getNode(nodeId)?.components.fills);
   const fills = fillComponent?.fills ?? [];
 
+  const [pickerIndex, setPickerIndex] = useState<number | null>(null);
+  const [anchorRect, setAnchorRect] = useState<DOMRect | null>(null);
+
   function update(index: number, patch: Partial<Fill>) {
     const next = fills.map((f, i) => (i === index ? { ...f, ...patch } : f));
     updateComponent(nodeId, 'fills', { fills: next });
+  }
+
+  function handlePaintChange(index: number, paint: Paint, opacity: number) {
+    update(index, { paint, opacity });
+  }
+
+  function openPicker(index: number, e: React.MouseEvent) {
+    setPickerIndex(index);
+    setAnchorRect((e.currentTarget as HTMLElement).getBoundingClientRect());
+  }
+
+  function closePicker() {
+    setPickerIndex(null);
+    setAnchorRect(null);
   }
 
   function addFill() {
@@ -38,7 +58,16 @@ export default function FillSection({ nodeId }: SectionProps) {
       <PropertyStack gap="1">
         {fills.map((fill, i) => (
           <InputRow key={i}>
-            <ColorSwatch paint={fill.paint} size={16} />
+            <ColorSwatch paint={fill.paint} size={16} onClick={(e) => openPicker(i, e)} />
+            {pickerIndex === i && anchorRect && (
+              <ColorPickerPopover
+                paint={fill.paint}
+                opacity={fill.opacity}
+                onChange={(paint, opacity) => handlePaintChange(i, paint, opacity)}
+                onClose={closePicker}
+                anchorRect={anchorRect}
+              />
+            )}
             <span className="flex-1 text-[11px] text-foreground font-mono truncate">
               {fill.paint.type === 'solid' ? rgbaToHex(fill.paint.color) : fill.paint.type}
             </span>
