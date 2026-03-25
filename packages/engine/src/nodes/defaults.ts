@@ -1,0 +1,97 @@
+import type { NodeComponents } from './types';
+
+const DEFAULT_TRANSFORM = {
+  x: 0,
+  y: 0,
+  width: 100,
+  height: 100,
+  rotation: 0,
+};
+const DEFAULT_APPEARANCE = {
+  opacity: 1,
+  visible: true,
+  locked: false,
+  blendMode: 'normal' as const,
+};
+
+const DEFAULT_FILL = {
+  fills: [
+    { type: 'solid' as const, color: '#D9D9D9', opacity: 1, visible: true },
+  ],
+};
+const DEFAULT_FILL_WHITE = {
+  fills: [
+    { type: 'solid' as const, color: '#ffffff', opacity: 1, visible: true },
+  ],
+};
+const DEFAULT_FILL_EMPTY = { fills: [] };
+const DEFAULT_STROKE_LINE = {
+  strokes: [
+    {
+      color: '#000000',
+      width: 1,
+      opacity: 1,
+      position: 'center' as const,
+      visible: true,
+    },
+  ],
+};
+const DEFAULT_STROKE_EMPTY = { strokes: [] };
+const DEFAULT_CORNER_RADIUS = {
+  cornerRadius: 0 as number | [number, number, number, number],
+};
+const DEFAULT_EFFECTS = { effects: [] };
+
+export const NODE_DEFAULTS: Record<string, Partial<NodeComponents>> = {
+  rect: {
+    fills: DEFAULT_FILL,
+    strokes: DEFAULT_STROKE_EMPTY,
+    cornerRadius: DEFAULT_CORNER_RADIUS,
+    effects: DEFAULT_EFFECTS,
+  },
+  ellipse: {
+    fills: DEFAULT_FILL,
+    strokes: DEFAULT_STROKE_EMPTY,
+    effects: DEFAULT_EFFECTS,
+  },
+  frame: {
+    fills: DEFAULT_FILL_WHITE,
+    strokes: DEFAULT_STROKE_EMPTY,
+    cornerRadius: DEFAULT_CORNER_RADIUS,
+    children: { childrenIds: [], clipContent: true, layout: null },
+    effects: DEFAULT_EFFECTS,
+  },
+  text: {
+    fills: DEFAULT_FILL_EMPTY,
+    effects: DEFAULT_EFFECTS,
+    text: {
+      content: 'Lorem ipsum',
+      fontSize: 16,
+      fontFamily: 'Inter',
+      fontWeight: 400,
+      lineHeight: 'auto',
+      textAlign: 'left',
+      verticalAlign: 'top',
+    },
+  },
+  line: {
+    strokes: DEFAULT_STROKE_LINE,
+    effects: DEFAULT_EFFECTS,
+    points: { points: [[0, 0], [100, 0]] },
+  },
+  arrow: {
+    strokes: DEFAULT_STROKE_LINE,
+    effects: DEFAULT_EFFECTS,
+    points: { points: [[0, 0], [100, 0]] },
+    arrowheads: { startArrowhead: 'none', endArrowhead: 'arrow' },
+  },
+  image: {
+    fills: DEFAULT_FILL_EMPTY,
+    strokes: DEFAULT_STROKE_EMPTY,
+    cornerRadius: DEFAULT_CORNER_RADIUS,
+    image: { src: '', fit: 'fill' },
+    effects: DEFAULT_EFFECTS,
+  },
+};
+
+export { DEFAULT_TRANSFORM, DEFAULT_APPEARANCE };

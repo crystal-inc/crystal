@@ -1,4 +1,4 @@
-import { useSceneStore } from '@/store/scene';
+import { useSceneStore } from '@/features/editor/scene/stores/scene';
 import { Section } from '@repo/ui-kit/layout/Section';
 import { ScrubInput } from '@repo/ui-kit/inputs/ScrubInput';
 import { IconButton } from '@repo/ui-kit/buttons/IconButton';
@@ -6,25 +6,25 @@ import { PropertyGrid } from '@repo/ui-kit/layout/PropertyGrid';
 import { RectangleHorizontal } from 'lucide-react';
 import type { SectionProps } from './NodeProperties';
 
-export default function CornerRadiusSection({ node }: SectionProps) {
-  const updateStyles = useSceneStore((s) => s.updateStyles);
-  const cr = node.styles.cornerRadius;
+export default function CornerRadiusSection({ nodeId }: SectionProps) {
+  const updateComponent = useSceneStore((s) => s.updateComponent);
+  const cr = useSceneStore((s) => s.getNode(nodeId)?.components.cornerRadius?.cornerRadius) ?? 0;
   const perCorner = Array.isArray(cr);
   const values: [number, number, number, number] = perCorner ? cr : [cr, cr, cr, cr];
 
   const toggleMode = () => {
     if (perCorner) {
-      updateStyles(node.id, { cornerRadius: values[0] });
+      updateComponent(nodeId, 'cornerRadius', { cornerRadius: values[0] });
     } else {
       const v = typeof cr === 'number' ? cr : 0;
-      updateStyles(node.id, { cornerRadius: [v, v, v, v] });
+      updateComponent(nodeId, 'cornerRadius', { cornerRadius: [v, v, v, v] });
     }
   };
 
   const handleCorner = (index: number, v: number) => {
     const next: [number, number, number, number] = [...values];
     next[index] = v;
-    updateStyles(node.id, { cornerRadius: next });
+    updateComponent(nodeId, 'cornerRadius', { cornerRadius: next });
   };
 
   return (
@@ -44,7 +44,7 @@ export default function CornerRadiusSection({ node }: SectionProps) {
               ))}
             </PropertyGrid>
           ) : (
-            <ScrubInput label="⌐" value={typeof cr === 'number' ? cr : values[0]} onChange={(v) => updateStyles(node.id, { cornerRadius: v })} min={0} />
+            <ScrubInput label="⌐" value={typeof cr === 'number' ? cr : values[0]} onChange={(v) => updateComponent(nodeId, 'cornerRadius', { cornerRadius: v })} min={0} />
           )}
         </div>
         <IconButton
