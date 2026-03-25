@@ -72,12 +72,12 @@ describe('createNode', () => {
     const node = createNode('rect', undefined, {
       fills: {
         fills: [
-          { type: 'solid', color: '#ff0000', opacity: 1, visible: true },
+          { paint: { type: 'solid', color: { r: 1, g: 0, b: 0, a: 1 } }, opacity: 1, visible: true },
         ],
       },
     });
     if (hasComponent(node, 'fills')) {
-      expect(node.components.fills.fills[0]?.color).toBe('#ff0000');
+      expect(node.components.fills.fills[0]?.paint).toMatchObject({ type: 'solid', color: { r: 1, g: 0, b: 0, a: 1 } });
     }
   });
 });

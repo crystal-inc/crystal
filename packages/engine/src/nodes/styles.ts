@@ -1,4 +1,5 @@
 import type { Point } from '../geometry/types';
+import type { Paint } from '../color/types';
 
 export type BlendMode =
   | 'normal'
@@ -19,18 +20,21 @@ export type BlendMode =
   | 'luminosity';
 
 export interface Fill {
-  type: 'solid' | 'gradient';
-  color: string;
+  paint: Paint;
   opacity: number;
   visible: boolean;
+  blendMode?: BlendMode;
+  styleId?: string;
 }
 
 export interface Stroke {
-  color: string;
+  paint: Paint;
   width: number;
   opacity: number;
   position: 'inside' | 'outside' | 'center';
   visible: boolean;
+  blendMode?: BlendMode;
+  styleId?: string;
 }
 
 export interface Effect {
