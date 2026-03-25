@@ -19,3 +19,5 @@ export {
   rgbaToHsla, hslaToRgba,
   rgbaToPixi, rgbaToCss,
 } from './conversions';
+
+export { interpolateColor, sampleGradient } from './gradient';
