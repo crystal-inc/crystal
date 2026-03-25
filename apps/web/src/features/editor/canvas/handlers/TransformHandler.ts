@@ -9,7 +9,9 @@ import { getParentWorldOffset } from '@/utils/bounds';
 import {
   computeCombinedBounds,
   computeResize,
+  computeResizeSingle,
   computeScale,
+  computeScaleSingle,
   computeRotate,
   collectDescendantSnapshots,
   type HandlePosition,
@@ -47,6 +49,9 @@ export class TransformHandler {
   private cursorManager: CursorManager;
   private state: TransformState | null = null;
   private cursorSet = false;
+  private lastWorldCursor: Point | null = null;
+  private lastModifiers = { shift: false, alt: false, meta: false };
+  private keyHandler = (e: KeyboardEvent) => this.onKeyChange(e);
 
   isActive = false;
 
@@ -151,7 +156,12 @@ export class TransformHandler {
       startCenter,
       startAngle,
     };
+    this.lastWorldCursor = worldCursor;
+    this.lastModifiers = { shift: e.shiftKey, alt: e.altKey, meta: e.metaKey };
     this.isActive = true;
+
+    window.addEventListener('keydown', this.keyHandler);
+    window.addEventListener('keyup', this.keyHandler);
   }
 
   onPointerMove(e: PointerEvent, canvasRect: DOMRect): void {
@@ -163,27 +173,61 @@ export class TransformHandler {
       y: (e.clientY - canvasRect.top - viewport.y) / viewport.scale,
     };
 
+    this.lastWorldCursor = worldCursor;
+    this.lastModifiers = { shift: e.shiftKey, alt: e.altKey, meta: e.metaKey };
+    this.applyTransform(worldCursor, this.lastModifiers);
+  }
+
+  private onKeyChange(e: KeyboardEvent): void {
+    if (!this.state || !this.lastWorldCursor) return;
+
+    const modifiers = { shift: e.shiftKey, alt: e.altKey, meta: e.metaKey };
+    if (
+      modifiers.shift === this.lastModifiers.shift &&
+      modifiers.alt === this.lastModifiers.alt &&
+      modifiers.meta === this.lastModifiers.meta
+    ) return;
+
+    this.lastModifiers = modifiers;
+    this.applyTransform(this.lastWorldCursor, modifiers);
+  }
+
+  private applyTransform(worldCursor: Point, modifiers: { shift: boolean; alt: boolean; meta: boolean }): void {
+    if (!this.state) return;
+
     const { mode, handle, startWorldCursor, startNodes, startDescendants, startBounds, startCenter, startAngle } = this.state;
 
+    const delta: Point = {
+      x: worldCursor.x - startWorldCursor.x,
+      y: worldCursor.y - startWorldCursor.y,
+    };
+
+    const isSingle = startNodes.size === 1;
     let updates: Map<string, Partial<TransformSnapshot>>;
 
     if (mode === 'resize' && handle) {
-      const delta: Point = {
-        x: worldCursor.x - startWorldCursor.x,
-        y: worldCursor.y - startWorldCursor.y,
-      };
-      updates = computeResize(startNodes, startBounds, handle, delta, {
-        shift: e.shiftKey,
-        alt: e.altKey,
-      });
+      if (isSingle) {
+        const [nodeId, snap] = startNodes.entries().next().value as [string, TransformSnapshot];
+        const partial = computeResizeSingle(snap, handle, delta, {
+          shift: modifiers.shift,
+          alt: modifiers.alt,
+        });
+        updates = new Map([[nodeId, partial]]);
+      } else {
+        updates = computeResize(startNodes, startBounds, handle, delta, {
+          shift: modifiers.shift,
+          alt: modifiers.alt,
+        });
+      }
     } else if (mode === 'scale' && handle) {
-      const delta: Point = {
-        x: worldCursor.x - startWorldCursor.x,
-        y: worldCursor.y - startWorldCursor.y,
-      };
-      updates = computeScale(startNodes, startCenter, handle, delta, startBounds, startDescendants);
+      if (isSingle) {
+        const [nodeId, snap] = startNodes.entries().next().value as [string, TransformSnapshot];
+        updates = computeScaleSingle(nodeId, snap, handle, delta, { alt: modifiers.alt }, startDescendants);
+      } else {
+        updates = computeScale(startNodes, startCenter, handle, delta, startBounds, startDescendants, { alt: modifiers.alt });
+      }
     } else if (mode === 'rotate') {
-      updates = computeRotate(startNodes, startCenter, startAngle, worldCursor, e.shiftKey);
+      updates = computeRotate(startNodes, startCenter, startAngle, worldCursor, modifiers.shift);
     } else {
       return;
     }
@@ -210,19 +254,24 @@ export class TransformHandler {
 
       store.updateNode(id, localPartial);
     }
-
   }
 
   onPointerUp(): void {
     this.state = null;
+    this.lastWorldCursor = null;
     this.isActive = false;
     this.dirtyTracker.dirtySelection = true;
     this.cursorManager.resetTemporary();
     this.cursorSet = false;
+
+    window.removeEventListener('keydown', this.keyHandler);
+    window.removeEventListener('keyup', this.keyHandler);
   }
 
   destroy(): void {
     this.state = null;
     this.isActive = false;
+    window.removeEventListener('keydown', this.keyHandler);
+    window.removeEventListener('keyup', this.keyHandler);
   }
 }
