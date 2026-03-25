@@ -85,4 +85,25 @@ describe('DirtyTracker', () => {
     const flags = dt.flush();
     expect(flags.viewport).toBe(true);
   });
+
+  it('detects screen dimension change via poll', () => {
+    const screen = { width: 800, height: 600 };
+    const app = { screen } as any;
+    const dt = new DirtyTracker(mockProvider(), app);
+    dt.flush();
+    screen.width = 1024;
+    dt.poll();
+    const flags = dt.flush();
+    expect(flags.viewport).toBe(true);
+  });
+
+  it('does not flag viewport when screen dimensions unchanged', () => {
+    const screen = { width: 800, height: 600 };
+    const app = { screen } as any;
+    const dt = new DirtyTracker(mockProvider(), app);
+    dt.flush();
+    dt.poll();
+    const flags = dt.flush();
+    expect(flags.viewport).toBe(false);
+  });
 });
