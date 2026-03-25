@@ -5,6 +5,7 @@ import type { BaseNode, NodeComponents } from '@repo/engine/nodes';
 interface SceneState {
   graph: SceneGraph;
   version: number;
+  structuralVersion: number;
 
   // --- Reads (delegate to graph) ---
   getNode: (id: string) => BaseNode | undefined;
@@ -35,14 +36,19 @@ export const useSceneStore = create<SceneState>((set, get) => {
     set({ version: graph.getVersion() });
   }
 
+  function bumpStructural() {
+    set({ version: graph.getVersion(), structuralVersion: graph.getStructuralVersion() });
+  }
+
   return {
     graph,
-    // Monotonic counter incremented on every graph mutation. Zustand compares
-    // selector results by reference — since SceneGraph mutates internal Maps
-    // and arrays in place, reads like `getRootIds()` return the same reference
-    // even after changes. Components subscribe to `version` instead, which is
-    // a primitive that always changes, guaranteeing a re-render.
+    // Monotonic counters for Zustand change detection. `version` bumps on every
+    // graph mutation (including property edits). `structuralVersion` bumps only
+    // on structural changes (add/remove/move/reorder). Components that only care
+    // about structure (e.g. LayerTree) subscribe to `structuralVersion` to avoid
+    // re-renders on property-only changes like transform updates.
     version: 0,
+    structuralVersion: 0,
 
     // Reads
     getNode: (id) => graph.getNode(id),
@@ -56,19 +62,19 @@ export const useSceneStore = create<SceneState>((set, get) => {
     // Writes
     addNode: (node, parentId, index) => {
       graph.addNode(node, parentId, index);
-      bump();
+      bumpStructural();
     },
     removeNode: (id) => {
       graph.removeNode(id);
-      bump();
+      bumpStructural();
     },
     moveNode: (id, newParentId, index) => {
       graph.moveNode(id, newParentId, index);
-      bump();
+      bumpStructural();
     },
     reorderChildren: (parentId, newOrder) => {
       graph.reorderChildren(parentId, newOrder);
-      bump();
+      bumpStructural();
     },
     updateNode: (id, partial) => {
       graph.updateNode(id, partial);

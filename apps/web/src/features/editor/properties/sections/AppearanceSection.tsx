@@ -15,9 +15,11 @@ const BLEND_OPTIONS = [
   { value: 'lighten', label: 'Lighten' },
 ];
 
-export default function AppearanceSection({ node }: SectionProps) {
+export default function AppearanceSection({ nodeId }: SectionProps) {
   const updateComponent = useSceneStore((s) => s.updateComponent);
-  const { opacity, blendMode } = node.components.appearance;
+  const appearance = useSceneStore((s) => s.getNode(nodeId)?.components.appearance);
+  if (!appearance) return null;
+  const { opacity, blendMode } = appearance;
 
   return (
     <Section label="Appearance">
@@ -25,14 +27,14 @@ export default function AppearanceSection({ node }: SectionProps) {
         <ScrubInput
           label="⬕"
           value={Math.round(opacity * 100)}
-          onChange={(v) => updateComponent(node.id, 'appearance', { opacity: v / 100 })}
+          onChange={(v) => updateComponent(nodeId, 'appearance', { opacity: v / 100 })}
           suffix="%"
           min={0}
           max={100}
         />
         <Select
           value={blendMode}
-          onChange={(v) => updateComponent(node.id, 'appearance', { blendMode: v as BlendMode })}
+          onChange={(v) => updateComponent(nodeId, 'appearance', { blendMode: v as BlendMode })}
           options={BLEND_OPTIONS}
         />
       </PropertyGrid>

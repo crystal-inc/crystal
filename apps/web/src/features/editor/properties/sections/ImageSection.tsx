@@ -4,18 +4,19 @@ import { Section } from '@repo/ui-kit/layout/Section';
 import { readFileAsDataURL } from '@/features/editor/shared/utils/image';
 import type { SectionProps } from './NodeProperties';
 
-export default function ImageSection({ node }: SectionProps) {
-  if (node.type !== 'image') return null;
-
+export default function ImageSection({ nodeId }: SectionProps) {
   const updateComponent = useSceneStore((s) => s.updateComponent);
+  const nodeType = useSceneStore((s) => s.getNode(nodeId)?.type);
+  const imageComponent = useSceneStore((s) => s.getNode(nodeId)?.components.image);
+  if (nodeType !== 'image') return null;
   const inputRef = useRef<HTMLInputElement>(null);
-  const src = node.components.image?.src;
+  const src = imageComponent?.src;
 
   function handleFileChange(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
     if (!file) return;
     readFileAsDataURL(file)
-      .then((newSrc) => updateComponent(node.id, 'image', { src: newSrc }))
+      .then((newSrc) => updateComponent(nodeId, 'image', { src: newSrc }))
       .catch(() => {});
     e.target.value = '';
   }
@@ -40,7 +41,7 @@ export default function ImageSection({ node }: SectionProps) {
         {src && (
           <button
             type="button"
-            onClick={() => updateComponent(node.id, 'image', { src: '' })}
+            onClick={() => updateComponent(nodeId, 'image', { src: '' })}
             className="w-full text-[11px] py-1 px-3 text-foreground-muted hover:text-foreground transition-colors cursor-pointer text-center"
           >
             Remove image

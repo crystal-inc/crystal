@@ -83,11 +83,12 @@ function EffectRow({
   );
 }
 
-export default function EffectsSection({ node }: SectionProps) {
+export default function EffectsSection({ nodeId }: SectionProps) {
   const updateComponent = useSceneStore((s) => s.updateComponent);
   const [showPicker, setShowPicker] = useState(false);
   const pickerRef = useRef<HTMLDivElement>(null);
-  const effects = node.components.effects?.effects ?? [];
+  const effectsComponent = useSceneStore((s) => s.getNode(nodeId)?.components.effects);
+  const effects = effectsComponent?.effects ?? [];
 
   useEffect(() => {
     if (!showPicker) return;
@@ -102,16 +103,16 @@ export default function EffectsSection({ node }: SectionProps) {
 
   function update(index: number, patch: Partial<Effect>) {
     const next = effects.map((e, i) => (i === index ? { ...e, ...patch } as Effect : e));
-    updateComponent(node.id, 'effects', { effects: next });
+    updateComponent(nodeId, 'effects', { effects: next });
   }
 
   function addEffect(type: Effect['type']) {
-    updateComponent(node.id, 'effects', { effects: [...effects, { ...DEFAULT_EFFECTS[type] }] });
+    updateComponent(nodeId, 'effects', { effects: [...effects, { ...DEFAULT_EFFECTS[type] }] });
     setShowPicker(false);
   }
 
   function removeEffect(index: number) {
-    updateComponent(node.id, 'effects', { effects: effects.filter((_, i) => i !== index) });
+    updateComponent(nodeId, 'effects', { effects: effects.filter((_, i) => i !== index) });
   }
 
   return (
