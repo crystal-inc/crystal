@@ -12,3 +12,10 @@ export type {
   Paint,
   ColorStyle,
 } from './types';
+
+export {
+  rgbaToHex, rgbaToHex8, hexToRgba,
+  rgbaToHsva, hsvaToRgba,
+  rgbaToHsla, hslaToRgba,
+  rgbaToPixi, rgbaToCss,
+} from './conversions';
