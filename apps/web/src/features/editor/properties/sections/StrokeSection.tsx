@@ -16,23 +16,24 @@ const POSITION_OPTIONS = [
   { value: 'outside', label: 'Outside' },
 ];
 
-export default function StrokeSection({ node }: SectionProps) {
+export default function StrokeSection({ nodeId }: SectionProps) {
   const updateComponent = useSceneStore((s) => s.updateComponent);
-  const strokes = node.components.strokes?.strokes ?? [];
+  const strokeComponent = useSceneStore((s) => s.getNode(nodeId)?.components.strokes);
+  const strokes = strokeComponent?.strokes ?? [];
 
   function update(index: number, patch: Partial<Stroke>) {
     const next = strokes.map((s, i) => (i === index ? { ...s, ...patch } : s));
-    updateComponent(node.id, 'strokes', { strokes: next });
+    updateComponent(nodeId, 'strokes', { strokes: next });
   }
 
   function addStroke() {
-    updateComponent(node.id, 'strokes', {
+    updateComponent(nodeId, 'strokes', {
       strokes: [...strokes, { color: '#000000', width: 1, opacity: 1, position: 'center', visible: true }],
     });
   }
 
   function removeStroke(index: number) {
-    updateComponent(node.id, 'strokes', { strokes: strokes.filter((_, i) => i !== index) });
+    updateComponent(nodeId, 'strokes', { strokes: strokes.filter((_, i) => i !== index) });
   }
 
   return (

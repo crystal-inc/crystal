@@ -29,10 +29,11 @@ const TEXT_ALIGN = [
 
 const VERTICAL_ALIGN = ['top', 'center', 'bottom'] as const;
 
-export default function TextSection({ node }: SectionProps) {
+export default function TextSection({ nodeId }: SectionProps) {
   const updateComponent = useSceneStore((s) => s.updateComponent);
-  const text = node.components.text!;
-  const update = (partial: Partial<TextComponent>) => updateComponent(node.id, 'text', partial);
+  const text = useSceneStore((s) => s.getNode(nodeId)?.components.text);
+  if (!text) return null;
+  const update = (partial: Partial<TextComponent>) => updateComponent(nodeId, 'text', partial);
 
   return (
     <Section label="Text">

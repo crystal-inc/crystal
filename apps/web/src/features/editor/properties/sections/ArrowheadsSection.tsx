@@ -10,15 +10,16 @@ const ARROWHEAD_OPTIONS = [
   { value: 'circle', label: 'Circle' },
 ];
 
-export default function ArrowheadsSection({ node }: SectionProps) {
+export default function ArrowheadsSection({ nodeId }: SectionProps) {
   const updateComponent = useSceneStore((s) => s.updateComponent);
-  const arrowheads = node.components.arrowheads!;
+  const arrowheads = useSceneStore((s) => s.getNode(nodeId)?.components.arrowheads);
+  if (!arrowheads) return null;
 
   return (
     <Section label="Arrowheads">
       <PropertyGrid>
-        <Select value={arrowheads.startArrowhead} onChange={(v) => updateComponent(node.id, 'arrowheads', { startArrowhead: v as 'none' | 'arrow' | 'circle' })} options={ARROWHEAD_OPTIONS} />
-        <Select value={arrowheads.endArrowhead} onChange={(v) => updateComponent(node.id, 'arrowheads', { endArrowhead: v as 'none' | 'arrow' | 'circle' })} options={ARROWHEAD_OPTIONS} />
+        <Select value={arrowheads.startArrowhead} onChange={(v) => updateComponent(nodeId, 'arrowheads', { startArrowhead: v as 'none' | 'arrow' | 'circle' })} options={ARROWHEAD_OPTIONS} />
+        <Select value={arrowheads.endArrowhead} onChange={(v) => updateComponent(nodeId, 'arrowheads', { endArrowhead: v as 'none' | 'arrow' | 'circle' })} options={ARROWHEAD_OPTIONS} />
       </PropertyGrid>
     </Section>
   );

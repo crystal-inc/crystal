@@ -107,11 +107,7 @@ function applyIntent(
 // --- LayerTree ---
 
 export default function LayerTree() {
-  // SceneGraph mutates internal structures in place, so selectors like
-  // `getRootIds()` return the same reference after every change. Subscribing
-  // to `version` (a monotonic counter bumped on every mutation) forces a
-  // re-render whenever the graph changes, regardless of reference identity.
-  const version = useSceneStore((s) => s.version);
+  const structuralVersion = useSceneStore((s) => s.structuralVersion);
   const graph = useSceneStore((s) => s.graph);
   const rootIds = graph.getRootIds();
   const allNodes = graph.getAllNodes();
@@ -121,8 +117,7 @@ export default function LayerTree() {
 
   const flatItems = useMemo(
     () => buildFlatItems(rootIds, allNodes, collapsed),
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [version, collapsed],
+    [structuralVersion, collapsed],
   );
 
   const toggleCollapse = useCallback((id: string) => {
@@ -194,6 +189,7 @@ export default function LayerTree() {
           const node = allNodes.get(id);
           if (!node) return null;
 
+          const hasChildren = (node.components.children?.childrenIds ?? []).length > 0;
           const isIntoFrame = intent?.type === 'into' && intent.frameId === id;
           const insertLineBefore = intent?.type === 'before' && intent.targetId === id;
           const insertLineAfter = intent?.type === 'after' && intent.targetId === id;
@@ -208,7 +204,9 @@ export default function LayerTree() {
           return (
             <DraggableLayerRow
               key={id}
-              node={node}
+              nodeId={id}
+              nodeType={node.type}
+              hasChildren={hasChildren}
               depth={depth}
               isCollapsed={collapsed.has(id)}
               onToggleCollapse={toggleCollapse}

@@ -1,9 +1,10 @@
 import { useDraggable } from '@repo/ui-kit/list/drag';
 import LayerRow from './LayerRow';
-import type { BaseNode } from '@repo/engine/nodes';
 
-interface Props {
-  node: BaseNode;
+interface DraggableLayerRowProps {
+  nodeId: string;
+  nodeType: string;
+  hasChildren: boolean;
   depth: number;
   isCollapsed: boolean;
   onToggleCollapse: (id: string) => void;
@@ -26,25 +27,29 @@ function DropLine({ depth, position }: { depth: number; position: 'top' | 'botto
 }
 
 export default function DraggableLayerRow({
-  node,
+  nodeId,
+  nodeType,
+  hasChildren,
   depth,
   isCollapsed,
   onToggleCollapse,
   isDropTarget,
   insertLineBefore,
   insertLineAfter,
-}: Props) {
-  const { ref, isDragging, isGroupMember } = useDraggable(node.id);
+}: DraggableLayerRowProps) {
+  const { ref, isDragging, isGroupMember } = useDraggable(nodeId);
 
   return (
     <div
       ref={ref}
-      data-layer-id={node.id}
+      data-layer-id={nodeId}
       className={`relative ${isDragging || isGroupMember ? 'opacity-40' : ''}`}
     >
       {insertLineBefore && <DropLine depth={depth} position="top" />}
       <LayerRow
-        node={node}
+        nodeId={nodeId}
+        nodeType={nodeType}
+        hasChildren={hasChildren}
         depth={depth}
         isCollapsed={isCollapsed}
         onToggleCollapse={onToggleCollapse}

@@ -9,23 +9,24 @@ import type { Fill } from '@repo/engine/nodes';
 import type { SectionProps } from './NodeProperties';
 import { HexInput } from '@repo/ui-kit/inputs/HexInput';
 
-export default function FillSection({ node }: SectionProps) {
+export default function FillSection({ nodeId }: SectionProps) {
   const updateComponent = useSceneStore((s) => s.updateComponent);
-  const fills = node.components.fills?.fills ?? [];
+  const fillComponent = useSceneStore((s) => s.getNode(nodeId)?.components.fills);
+  const fills = fillComponent?.fills ?? [];
 
   function update(index: number, patch: Partial<Fill>) {
     const next = fills.map((f, i) => (i === index ? { ...f, ...patch } : f));
-    updateComponent(node.id, 'fills', { fills: next });
+    updateComponent(nodeId, 'fills', { fills: next });
   }
 
   function addFill() {
-    updateComponent(node.id, 'fills', {
+    updateComponent(nodeId, 'fills', {
       fills: [...fills, { type: 'solid', color: '#D9D9D9', opacity: 1, visible: true }],
     });
   }
 
   function removeFill(index: number) {
-    updateComponent(node.id, 'fills', { fills: fills.filter((_, i) => i !== index) });
+    updateComponent(nodeId, 'fills', { fills: fills.filter((_, i) => i !== index) });
   }
 
   return (
