@@ -1,4 +1,5 @@
 import { useCallback, useRef, useEffect } from 'react';
+import { createPortal } from 'react-dom';
 import { rgbaToHsva, hsvaToRgba } from '@repo/engine';
 import type { Paint, HSVA, GradientPaint, ColorStop } from '@repo/engine';
 import { SaturationBrightnessArea } from './SaturationBrightnessArea';
@@ -45,15 +46,20 @@ export function ColorPickerPopover({ paint, opacity, onChange, onClose, anchorRe
   const popoverRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    const handleClick = (e: MouseEvent) => {
+    // Delay adding the outside-click handler to avoid the opening click closing it immediately
+    let frameId = requestAnimationFrame(() => {
+      frameId = 0;
+      document.addEventListener('pointerdown', handleClick);
+    });
+    function handleClick(e: MouseEvent) {
       if (popoverRef.current && !popoverRef.current.contains(e.target as Node)) onClose();
-    };
+    }
     const handleEscape = (e: KeyboardEvent) => {
       if (e.key === 'Escape') onClose();
     };
-    document.addEventListener('pointerdown', handleClick);
     document.addEventListener('keydown', handleEscape);
     return () => {
+      if (frameId) cancelAnimationFrame(frameId);
       document.removeEventListener('pointerdown', handleClick);
       document.removeEventListener('keydown', handleEscape);
     };
@@ -89,7 +95,7 @@ export function ColorPickerPopover({ paint, opacity, onChange, onClose, anchorRe
   const left = anchorRect.left - 260;
   const top = anchorRect.top;
 
-  return (
+  return createPortal(
     <div
       ref={popoverRef}
       className="fixed z-50 w-60 bg-surface border border-border rounded-lg shadow-xl p-3 flex flex-col gap-2"
@@ -127,6 +133,7 @@ export function ColorPickerPopover({ paint, opacity, onChange, onClose, anchorRe
       <div className="border-t border-border pt-2 mt-1">
         <ColorStylesPanel currentPaint={paint} onApplyStyle={(stylePaint) => onChange(stylePaint, opacity)} />
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }
