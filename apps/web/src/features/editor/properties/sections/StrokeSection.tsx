@@ -5,10 +5,11 @@ import { ScrubInput } from '@repo/ui-kit/inputs/ScrubInput';
 import { IconButton } from '@repo/ui-kit/buttons/IconButton';
 import { Select } from '@repo/ui-kit/inputs/Select';
 import { InputRow } from '@repo/ui-kit/inputs/InputRow';
+import { rgbaToHex } from '@repo/engine';
 import type { Stroke } from '@repo/engine/nodes';
 import type { SectionProps } from './NodeProperties';
 import { PropertyGrid, PropertyStack } from '@repo/ui-kit/layout/PropertyGrid';
-import { HexInput } from '@repo/ui-kit/inputs/HexInput';
+import { ColorSwatch } from '../color/ColorSwatch';
 
 const POSITION_OPTIONS = [
   { value: 'inside', label: 'Inside' },
@@ -28,7 +29,7 @@ export default function StrokeSection({ nodeId }: SectionProps) {
 
   function addStroke() {
     updateComponent(nodeId, 'strokes', {
-      strokes: [...strokes, { color: '#000000', width: 1, opacity: 1, position: 'center', visible: true }],
+      strokes: [...strokes, { paint: { type: 'solid', color: { r: 0, g: 0, b: 0, a: 1 } }, width: 1, opacity: 1, position: 'center' as const, visible: true }],
     });
   }
 
@@ -45,8 +46,10 @@ export default function StrokeSection({ nodeId }: SectionProps) {
         {strokes.map((stroke, i) => (
           <PropertyStack key={i}>
             <InputRow>
-              <div className="w-4 h-4 rounded-sm shrink-0 border border-border" style={{ backgroundColor: stroke.color }} />
-              <HexInput value={stroke.color} onChange={(v) => update(i, { color: v })} />
+              <ColorSwatch paint={stroke.paint} size={16} />
+              <span className="flex-1 text-[11px] text-foreground font-mono truncate">
+                {stroke.paint.type === 'solid' ? rgbaToHex(stroke.paint.color) : stroke.paint.type}
+              </span>
               <IconButton icon={stroke.visible ? Eye : EyeOff} variant="compact" onClick={() => update(i, { visible: !stroke.visible })} />
               <IconButton icon={Minus} variant="compact" onClick={() => removeStroke(i)} />
             </InputRow>

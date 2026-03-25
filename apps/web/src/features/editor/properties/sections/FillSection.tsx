@@ -5,9 +5,10 @@ import { ScrubInput } from '@repo/ui-kit/inputs/ScrubInput';
 import { IconButton } from '@repo/ui-kit/buttons/IconButton';
 import { InputRow } from '@repo/ui-kit/inputs/InputRow';
 import { PropertyStack } from '@repo/ui-kit/layout/PropertyGrid';
+import { rgbaToHex } from '@repo/engine';
 import type { Fill } from '@repo/engine/nodes';
 import type { SectionProps } from './NodeProperties';
-import { HexInput } from '@repo/ui-kit/inputs/HexInput';
+import { ColorSwatch } from '../color/ColorSwatch';
 
 export default function FillSection({ nodeId }: SectionProps) {
   const updateComponent = useSceneStore((s) => s.updateComponent);
@@ -21,7 +22,7 @@ export default function FillSection({ nodeId }: SectionProps) {
 
   function addFill() {
     updateComponent(nodeId, 'fills', {
-      fills: [...fills, { type: 'solid', color: '#D9D9D9', opacity: 1, visible: true }],
+      fills: [...fills, { paint: { type: 'solid', color: { r: 0.851, g: 0.851, b: 0.851, a: 1 } }, opacity: 1, visible: true }],
     });
   }
 
@@ -37,22 +38,20 @@ export default function FillSection({ nodeId }: SectionProps) {
       <PropertyStack gap="1">
         {fills.map((fill, i) => (
           <InputRow key={i}>
-            {fill.type === 'gradient' ? (
-              <span className="flex-1 text-[11px] text-foreground-muted">Gradient</span>
-            ) : (
-              <>
-                <div className="w-4 h-4 rounded-sm shrink-0 border border-border" style={{ backgroundColor: fill.color }} />
-                <HexInput value={fill.color} onChange={(v) => update(i, { color: v })} />
-                <ScrubInput
-                  value={Math.round(fill.opacity * 100)}
-                  onChange={(v) => update(i, { opacity: v / 100 })}
-                  suffix="%"
-                  min={0}
-                  max={100}
-                  transparent
-                  className="!w-16 !px-1"
-                />
-              </>
+            <ColorSwatch paint={fill.paint} size={16} />
+            <span className="flex-1 text-[11px] text-foreground font-mono truncate">
+              {fill.paint.type === 'solid' ? rgbaToHex(fill.paint.color) : fill.paint.type}
+            </span>
+            {fill.paint.type === 'solid' && (
+              <ScrubInput
+                value={Math.round(fill.opacity * 100)}
+                onChange={(v) => update(i, { opacity: v / 100 })}
+                suffix="%"
+                min={0}
+                max={100}
+                transparent
+                className="!w-16 !px-1"
+              />
             )}
             <IconButton icon={fill.visible ? Eye : EyeOff} variant="compact" onClick={() => update(i, { visible: !fill.visible })} />
             <IconButton icon={Minus} variant="compact" onClick={() => removeFill(i)} />
