@@ -1,5 +1,6 @@
 import { Container, Graphics } from 'pixi.js';
 import type { BaseNode, Fill, Stroke } from '@repo/engine/nodes';
+import { rgbaToPixi } from '@repo/engine';
 
 /**
  * Draw all visible fills onto a Graphics object using the given shape callback.
@@ -12,9 +13,16 @@ export function drawFills(
   drawShape: (g: Graphics) => void,
 ): void {
   for (const fill of fills) {
-    if (!fill.visible || fill.type === 'gradient') continue;
-    drawShape(graphics);
-    graphics.fill({ color: fill.color, alpha: fill.opacity });
+    if (!fill.visible) continue;
+    const { paint } = fill;
+    if (paint.type === 'solid') {
+      drawShape(graphics);
+      graphics.fill({
+        color: rgbaToPixi(paint.color),
+        alpha: paint.color.a * fill.opacity,
+      });
+    }
+    // Gradient types handled in Task 8
   }
 }
 
@@ -29,13 +37,22 @@ export function drawStrokes(
 ): void {
   for (const stroke of strokes) {
     if (!stroke.visible) continue;
+    const { paint } = stroke;
     const halfW = stroke.width / 2;
     const inset =
       stroke.position === 'inside' ? halfW :
       stroke.position === 'outside' ? -halfW :
       0;
-    drawShape(graphics, inset);
-    graphics.stroke({ color: stroke.color, width: stroke.width, alpha: stroke.opacity });
+
+    if (paint.type === 'solid') {
+      drawShape(graphics, inset);
+      graphics.stroke({
+        color: rgbaToPixi(paint.color),
+        width: stroke.width,
+        alpha: paint.color.a * stroke.opacity,
+      });
+    }
+    // Gradient types handled in Task 8
   }
 }
 

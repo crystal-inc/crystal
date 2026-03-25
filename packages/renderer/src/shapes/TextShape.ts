@@ -1,5 +1,6 @@
 import { Graphics, Text, TextStyle } from 'pixi.js';
 import type { BaseNode } from '@repo/engine/nodes';
+import { rgbaToCss } from '@repo/engine';
 import type { EngineContext } from '../core/EnginePlugin';
 import { BaseShape } from './BaseShape';
 
@@ -17,7 +18,7 @@ function buildTextStyle(node: BaseNode): Partial<TextStyle> {
     fontFamily: text.fontFamily,
     fontSize: text.fontSize,
     fontWeight: String(text.fontWeight) as TextStyle['fontWeight'],
-    fill: fill?.color ?? '#000000',
+    fill: fill?.paint.type === 'solid' ? rgbaToCss(fill.paint.color) : '#000000',
     wordWrap: true,
     wordWrapWidth: width,
     lineHeight,
