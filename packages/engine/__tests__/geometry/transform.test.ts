@@ -168,6 +168,15 @@ describe('computeScale', () => {
     expect(child.x).toBeCloseTo(20);
     expect(child.y).toBeCloseTo(20);
   });
+
+  it('shift constrains to dominant axis on corner handle', () => {
+    // Drag mostly horizontal from se corner
+    const result = computeScale(startNodes, startCenter, 'se', { x: 300, y: 10 }, startBounds, noDescendants, { shift: true, alt: false });
+    const a = result.get('a')!;
+    // sx = (300+300)/300 = 2, sy = (100+10)/100 = 1.1 → picks sx
+    expect(a.width).toBeCloseTo(200);
+    expect(a.height).toBeCloseTo(200);
+  });
 });
 
 describe('computeScaleSingle', () => {
@@ -231,6 +240,15 @@ describe('computeScaleSingle', () => {
     const a = result.get('a')!;
     expect(a.width).toBeGreaterThan(0);
     expect(a.height).toBeGreaterThan(0);
+  });
+
+  it('shift constrains to dominant axis on corner handle', () => {
+    // Drag mostly horizontal from se corner
+    const result = computeScaleSingle('a', snap, 'se', { x: 100, y: 10 }, { shift: true, alt: false }, new Map());
+    const a = result.get('a')!;
+    // sx = (100+100)/100 = 2, sy = (100+10)/100 = 1.1 → picks sx since |dx| > |dy|
+    expect(a.width).toBeCloseTo(200);
+    expect(a.height).toBeCloseTo(200);
   });
 });
 
