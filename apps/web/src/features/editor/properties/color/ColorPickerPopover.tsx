@@ -1,4 +1,4 @@
-import { useState, useCallback, useRef, useEffect } from 'react';
+import { useCallback, useRef, useEffect } from 'react';
 import { rgbaToHsva, hsvaToRgba } from '@repo/engine';
 import type { Paint, HSVA, GradientPaint, ColorStop } from '@repo/engine';
 import { SaturationBrightnessArea } from './SaturationBrightnessArea';

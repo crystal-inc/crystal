@@ -1,6 +1,6 @@
-import { useState, useCallback } from 'react';
+import { useCallback } from 'react';
 import { rgbaToCss } from '@repo/engine';
-import type { Paint, ColorStyle } from '@repo/engine';
+import type { Paint } from '@repo/engine';
 import { useSceneStore } from '../../scene/stores/scene';
 
 interface ColorStylesPanelProps {
@@ -11,12 +11,6 @@ interface ColorStylesPanelProps {
 export function ColorStylesPanel({ onApplyStyle, currentPaint }: ColorStylesPanelProps) {
   const graph = useSceneStore((s) => s.graph);
   const addColorStyle = useSceneStore((s) => s.addColorStyle);
-  const removeColorStyle = useSceneStore((s) => s.removeColorStyle);
-  const updateColorStyle = useSceneStore((s) => s.updateColorStyle);
-  const version = useSceneStore((s) => s.version);
-
-  const [editingId, setEditingId] = useState<string | null>(null);
-  const [editName, setEditName] = useState('');
 
   const styles = Array.from(graph.getColorStyles().values());
 
@@ -25,14 +19,6 @@ export function ColorStylesPanel({ onApplyStyle, currentPaint }: ColorStylesPane
     const name = `Color ${styles.length + 1}`;
     addColorStyle({ id, name, paint: currentPaint });
   }, [currentPaint, styles.length, addColorStyle]);
-
-  const handleRename = useCallback(
-    (id: string) => {
-      if (editName.trim()) updateColorStyle(id, { name: editName.trim() });
-      setEditingId(null);
-    },
-    [editName, updateColorStyle],
-  );
 
   const paintPreviewCss = (paint: Paint): string => {
     if (paint.type === 'solid') return rgbaToCss(paint.color);
