@@ -1,4 +1,5 @@
 // packages/renderer/src/core/DirtyTracker.ts
+import type { Application } from 'pixi.js';
 import type { CanvasStateProvider, DirtyFlags } from '../types';
 
 const ALL_SENTINEL = '__all__';
@@ -30,8 +31,13 @@ export class DirtyTracker {
   private lastTheme = '';
   private lastDotColor = 0;
   private lastBackground = 0;
+  private lastScreenWidth = 0;
+  private lastScreenHeight = 0;
 
-  constructor(private readonly state: CanvasStateProvider) {
+  constructor(
+    private readonly state: CanvasStateProvider,
+    private readonly app?: Application,
+  ) {
     this.snapshot();
   }
 
@@ -76,6 +82,16 @@ export class DirtyTracker {
       this._cursor = true;
       this.lastTool = tool.activeTool;
       this.lastSubTool = tool.activeSubTool;
+    }
+
+    if (this.app) {
+      const sw = this.app.screen.width;
+      const sh = this.app.screen.height;
+      if (sw !== this.lastScreenWidth || sh !== this.lastScreenHeight) {
+        this._viewport = true;
+        this.lastScreenWidth = sw;
+        this.lastScreenHeight = sh;
+      }
     }
   }
 
@@ -127,5 +143,9 @@ export class DirtyTracker {
     const tool = this.state.getActiveTool();
     this.lastTool = tool.activeTool;
     this.lastSubTool = tool.activeSubTool;
+    if (this.app) {
+      this.lastScreenWidth = this.app.screen.width;
+      this.lastScreenHeight = this.app.screen.height;
+    }
   }
 }
