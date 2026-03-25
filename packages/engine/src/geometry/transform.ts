@@ -73,22 +73,14 @@ function getAnchorLocalOffset(
   const hw = w / 2;
   const hh = h / 2;
   switch (handle) {
-    case 'se':
-      return { x: -hw, y: -hh };
-    case 'sw':
-      return { x: hw, y: -hh };
-    case 'ne':
-      return { x: -hw, y: hh };
-    case 'nw':
-      return { x: hw, y: hh };
-    case 'e':
-      return { x: -hw, y: 0 };
-    case 'w':
-      return { x: hw, y: 0 };
-    case 's':
-      return { x: 0, y: -hh };
-    case 'n':
-      return { x: 0, y: hh };
+    case 'se': return { x: -hw, y: -hh };
+    case 'sw': return { x: hw, y: -hh };
+    case 'ne': return { x: -hw, y: hh };
+    case 'nw': return { x: hw, y: hh };
+    case 'e':  return { x: -hw, y: 0 };
+    case 'w':  return { x: hw, y: 0 };
+    case 's':  return { x: 0, y: -hh };
+    case 'n':  return { x: 0, y: hh };
   }
 }
 
@@ -99,22 +91,14 @@ function getAnchorWorldPointAABB(
 ): Point {
   const { x, y, width, height } = bounds;
   switch (handle) {
-    case 'se':
-      return { x, y };
-    case 'sw':
-      return { x: x + width, y };
-    case 'ne':
-      return { x, y: y + height };
-    case 'nw':
-      return { x: x + width, y: y + height };
-    case 'e':
-      return { x, y: y + height / 2 };
-    case 'w':
-      return { x: x + width, y: y + height / 2 };
-    case 's':
-      return { x: x + width / 2, y };
-    case 'n':
-      return { x: x + width / 2, y: y + height };
+    case 'se': return { x, y };
+    case 'sw': return { x: x + width, y };
+    case 'ne': return { x, y: y + height };
+    case 'nw': return { x: x + width, y: y + height };
+    case 'e':  return { x, y: y + height / 2 };
+    case 'w':  return { x: x + width, y: y + height / 2 };
+    case 's':  return { x: x + width / 2, y };
+    case 'n':  return { x: x + width / 2, y: y + height };
   }
 }
 
@@ -132,7 +116,6 @@ export function computeResizeSingle(
   const cos = Math.cos(rad);
   const sin = Math.sin(rad);
 
-  // Project cursor delta onto object's local axes
   const localDx = cursorDelta.x * cos + cursorDelta.y * sin;
   const localDy = -cursorDelta.x * sin + cursorDelta.y * cos;
 
@@ -156,7 +139,6 @@ export function computeResizeSingle(
   let width = snap.width + dw;
   let height = snap.height + dh;
 
-  // Shift: aspect ratio lock
   if (modifiers.shift && snap.width > 0 && snap.height > 0) {
     const ar = snap.width / snap.height;
     const isHorz = handle === 'e' || handle === 'w';
@@ -170,7 +152,6 @@ export function computeResizeSingle(
     }
   }
 
-  // Flip when dragged past opposite edge (like Figma)
   let flipX = false;
   let flipY = false;
   if (width < 0) {
@@ -188,20 +169,13 @@ export function computeResizeSingle(
   const cy = snap.y + snap.height / 2;
 
   if (modifiers.alt) {
-    return {
-      x: cx - width / 2,
-      y: cy - height / 2,
-      width,
-      height,
-    };
+    return { x: cx - width / 2, y: cy - height / 2, width, height };
   }
 
-  // Anchor the opposite corner in world space
   const anchor = getAnchorLocalOffset(handle, snap.width, snap.height);
   const anchorWx = cx + anchor.x * cos - anchor.y * sin;
   const anchorWy = cy + anchor.x * sin + anchor.y * cos;
 
-  // Compute new anchor offset — flip if dimensions crossed zero
   const resizedAnchor = getAnchorLocalOffset(handle, width, height);
   if (flipX) resizedAnchor.x = -resizedAnchor.x;
   if (flipY) resizedAnchor.y = -resizedAnchor.y;
@@ -209,12 +183,7 @@ export function computeResizeSingle(
   const centerX = anchorWx - (resizedAnchor.x * cos - resizedAnchor.y * sin);
   const centerY = anchorWy - (resizedAnchor.x * sin + resizedAnchor.y * cos);
 
-  return {
-    x: centerX - width / 2,
-    y: centerY - height / 2,
-    width,
-    height,
-  };
+  return { x: centerX - width / 2, y: centerY - height / 2, width, height };
 }
 
 /**
@@ -233,7 +202,6 @@ export function computeScaleSingle(
   const cos = Math.cos(rad);
   const sin = Math.sin(rad);
 
-  // Project delta onto local axes
   const localDx = cursorDelta.x * cos + cursorDelta.y * sin;
   const localDy = -cursorDelta.x * sin + cursorDelta.y * cos;
 
@@ -248,7 +216,6 @@ export function computeScaleSingle(
     const dy = handle === 'n' ? -localDy : localDy;
     scaleFactor = snap.height > 0 ? (snap.height + dy) / snap.height : 1;
   } else {
-    // Corner: Shift constrains to dominant axis, otherwise use diagonal
     const dx = handle.includes('w') ? -localDx : localDx;
     const dy = handle.includes('n') ? -localDy : localDy;
     if (modifiers.shift) {
@@ -261,7 +228,6 @@ export function computeScaleSingle(
     }
   }
 
-  // Allow flipping (negative scale)
   let flipped = false;
   if (scaleFactor < 0) {
     scaleFactor = -scaleFactor;
@@ -278,12 +244,7 @@ export function computeScaleSingle(
   const result = new Map<string, Partial<TransformSnapshot>>();
 
   if (modifiers.alt) {
-    result.set(nodeId, {
-      x: cx - width / 2,
-      y: cy - height / 2,
-      width,
-      height,
-    });
+    result.set(nodeId, { x: cx - width / 2, y: cy - height / 2, width, height });
   } else {
     const anchor = getAnchorLocalOffset(handle, snap.width, snap.height);
     const anchorWx = cx + anchor.x * cos - anchor.y * sin;
@@ -295,17 +256,10 @@ export function computeScaleSingle(
       scaledAnchor.y = -scaledAnchor.y;
     }
 
-    const centerX =
-      anchorWx - (scaledAnchor.x * cos - scaledAnchor.y * sin);
-    const centerY =
-      anchorWy - (scaledAnchor.x * sin + scaledAnchor.y * cos);
+    const centerX = anchorWx - (scaledAnchor.x * cos - scaledAnchor.y * sin);
+    const centerY = anchorWy - (scaledAnchor.x * sin + scaledAnchor.y * cos);
 
-    result.set(nodeId, {
-      x: centerX - width / 2,
-      y: centerY - height / 2,
-      width,
-      height,
-    });
+    result.set(nodeId, { x: centerX - width / 2, y: centerY - height / 2, width, height });
   }
 
   for (const [id, desc] of startDescendants) {
@@ -443,7 +397,6 @@ export function computeScale(
           startBounds.height
         : 1;
   } else {
-    // Corner: Shift constrains to dominant axis
     const dx = handle.includes('w') ? -cursorDelta.x : cursorDelta.x;
     const dy = handle.includes('n') ? -cursorDelta.y : cursorDelta.y;
     if (modifiers.shift) {
@@ -458,7 +411,6 @@ export function computeScale(
 
   scaleFactor = Math.max(0.01, scaleFactor);
 
-  // Pivot: opposite corner by default, center with Alt
   const pivot = modifiers.alt
     ? startCenter
     : getAnchorWorldPointAABB(handle, startBounds);
