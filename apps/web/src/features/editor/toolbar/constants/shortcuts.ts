@@ -20,7 +20,8 @@ export const SHORTCUTS: Shortcut[] = [
   { key: 'o', tool: 'shapes', subTool: 'ellipse' },
   { key: 'l', tool: 'shapes', subTool: 'line' },
   { key: 't', tool: 'text' },
-  { key: 'p', tool: 'pen' },
+  { key: 'p', tool: 'pen', subTool: 'pen' },
+  { key: 'p', modifiers: ['shift'], tool: 'pen', subTool: 'pencil' },
   { key: 'c', tool: 'comment' },
   { key: 'k', modifiers: ['ctrl', 'shift'], tool: 'shapes', subTool: 'image', onSelect: openImagePicker, action: true },
 ];

@@ -21,6 +21,7 @@ import {
   LineShape,
   ArrowShape,
   ImageShape,
+  PathShape,
 } from '@repo/renderer';
 
 export function createEngine(): CanvasEngine {
@@ -39,6 +40,7 @@ export function createEngine(): CanvasEngine {
   shapeFactory.register('line', LineShape);
   shapeFactory.register('arrow', ArrowShape);
   shapeFactory.register('image', ImageShape);
+  shapeFactory.register('path', PathShape);
 
   // Renderers
   engine.rendering.register(new BackgroundRenderer());
