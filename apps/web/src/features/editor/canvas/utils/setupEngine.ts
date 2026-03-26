@@ -16,6 +16,7 @@ import {
   CornerRadiusRenderer,
   CreationPreviewRenderer,
   PathEditRenderer,
+  PenPreviewRenderer,
   ShapeFactory,
   RectShape,
   EllipseShape,
@@ -53,6 +54,7 @@ export function createEngine(): CanvasEngine {
   engine.rendering.register(new CornerRadiusRenderer());
   engine.rendering.register(new CreationPreviewRenderer());
   engine.rendering.register(new PathEditRenderer());
+  engine.rendering.register(new PenPreviewRenderer());
 
   // Interaction handlers
   engine.interactions.register(new NavigationHandler());

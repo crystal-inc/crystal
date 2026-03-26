@@ -21,6 +21,7 @@ function createMockContext() {
     keyboard: {
       onKeydown: vi.fn(() => vi.fn()),
     },
+    getPlugin: vi.fn(() => ({ setPreview: vi.fn() })),
     addedNodes,
     updatedComponents,
   };
