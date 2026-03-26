@@ -14,6 +14,9 @@ function reducer(state: State, action: Action): State {
       return { ...state, leftPanelVisible: !state.leftPanelVisible }
     case 'TOGGLE_RIGHT':
       return { ...state, rightPanelVisible: !state.rightPanelVisible }
+    default:
+      console.warn(`EditorProvider: unknown action type "${(action as { type: string }).type}"`)
+      return state
   }
 }
 
