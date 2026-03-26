@@ -29,6 +29,7 @@ export { MarqueeRenderer } from './rendering/MarqueeRenderer';
 export { CornerRadiusRenderer } from './rendering/CornerRadiusRenderer';
 export { CreationPreviewRenderer } from './rendering/CreationPreviewRenderer';
 export { PathEditRenderer } from './rendering/PathEditRenderer';
+export { PenPreviewRenderer } from './rendering/PenPreviewRenderer';
 
 // Handlers
 export { NavigationHandler } from './interactions/handlers/NavigationHandler';

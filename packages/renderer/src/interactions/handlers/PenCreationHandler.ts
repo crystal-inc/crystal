@@ -4,26 +4,47 @@ import { createNode } from '@repo/engine/nodes';
 import type { PathVertex, SubPath } from '@repo/engine/nodes';
 import type { InteractionMode } from '../../types';
 import { BaseInputHandler } from '../InteractionLayer';
+import type { PenPreviewRenderer } from '../../rendering/PenPreviewRenderer';
 
 export class PenCreationHandler extends BaseInputHandler {
   readonly name = 'pen-creation';
   readonly priority = 80;
 
-  private isDrawing = false;
+  private _isDrawing = false;
+  /** Vertices stored in local space (relative to parent offset) */
   private vertices: PathVertex[] = [];
   private createdNodeId: string | null = null;
   private parentFrameId: string | null = null;
   private parentOffset = { x: 0, y: 0 };
   private dragStartPoint: { x: number; y: number } | null = null;
   private isDragging = false;
+  private cursorWorld: { x: number; y: number } | null = null;
   private unsubKeys?: () => void;
+
+  private getPreview(): PenPreviewRenderer | undefined {
+    return this.context.getPlugin<PenPreviewRenderer>('pen-preview');
+  }
+
+  private updatePreview(): void {
+    const preview = this.getPreview();
+    if (!preview) return;
+    if (!this._isDrawing) {
+      preview.setPreview(null);
+      return;
+    }
+    preview.setPreview({
+      vertices: this.vertices,
+      cursorWorld: this.cursorWorld,
+      parentOffset: this.parentOffset,
+    });
+  }
 
   isActiveInMode(mode: InteractionMode): boolean {
     return mode === 'draw' || mode === 'select';
   }
 
   canHandle(_event: PointerEvent, _canvas: HTMLCanvasElement): boolean {
-    if (this.isDrawing) return true;
+    if (this._isDrawing) return true;
     const { activeTool, activeSubTool } = this.context.state.getActiveTool();
     return activeTool === 'pen' && activeSubTool === 'pen';
   }
@@ -31,12 +52,13 @@ export class PenCreationHandler extends BaseInputHandler {
   onPointerDown(event: PointerEvent, canvas: HTMLCanvasElement): void {
     const worldPoint = this.toWorld(event, canvas);
 
-    if (!this.isDrawing) {
+    if (!this._isDrawing) {
       this.startDrawing(worldPoint);
     }
 
     this.dragStartPoint = worldPoint;
     this.isDragging = false;
+    this.cursorWorld = worldPoint;
 
     const vertex: PathVertex = {
       x: worldPoint.x - this.parentOffset.x,
@@ -58,13 +80,21 @@ export class PenCreationHandler extends BaseInputHandler {
     }
 
     this.vertices.push(vertex);
-    this.updatePathNode();
+    this.syncPathNode();
+    this.updatePreview();
   }
 
   onPointerMove(event: PointerEvent, canvas: HTMLCanvasElement): void {
-    if (!this.isDrawing || !this.dragStartPoint) return;
+    if (!this._isDrawing) return;
 
     const worldPoint = this.toWorld(event, canvas);
+    this.cursorWorld = worldPoint;
+
+    this.updatePreview();
+
+    // If not dragging (between clicks), just track cursor for preview line
+    if (!this.dragStartPoint) return;
+
     const dx = worldPoint.x - this.dragStartPoint.x;
     const dy = worldPoint.y - this.dragStartPoint.y;
 
@@ -98,7 +128,8 @@ export class PenCreationHandler extends BaseInputHandler {
       last.vertexType = 'mirrored';
     }
 
-    this.updatePathNode();
+    this.syncPathNode();
+    this.updatePreview();
   }
 
   onPointerUp(_event: PointerEvent, _canvas: HTMLCanvasElement): void {
@@ -107,7 +138,7 @@ export class PenCreationHandler extends BaseInputHandler {
   }
 
   private startDrawing(worldPoint: { x: number; y: number }): void {
-    this.isDrawing = true;
+    this._isDrawing = true;
     this.vertices = [];
 
     const state = this.context.state;
@@ -151,29 +182,17 @@ export class PenCreationHandler extends BaseInputHandler {
     if (this.vertices.length === 0) {
       this.cancelDrawing();
     } else {
-      this.updatePathNode();
+      this.syncPathNode();
+      this.updatePreview();
     }
   }
 
-  private updatePathNode(): void {
-    if (!this.createdNodeId) return;
+  /** Sync vertices to the scene graph node (for PathShape rendering) */
+  private syncPathNode(): void {
+    if (!this.createdNodeId || this.vertices.length === 0) return;
     const state = this.context.state;
 
-    const subPath: SubPath = {
-      vertices: [...this.vertices],
-      closed: false,
-    };
-
-    state.updateComponent(this.createdNodeId, 'path', {
-      subPaths: [subPath],
-    });
-
-    this.updateBounds();
-  }
-
-  private updateBounds(): void {
-    if (!this.createdNodeId || this.vertices.length === 0) return;
-
+    // Compute bounding box
     let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
     for (const v of this.vertices) {
       minX = Math.min(minX, v.x);
@@ -194,17 +213,25 @@ export class PenCreationHandler extends BaseInputHandler {
       }
     }
 
-    // Normalize vertex positions relative to bounding box origin
-    for (const v of this.vertices) {
-      v.x -= minX;
-      v.y -= minY;
-    }
+    // Create normalized copies for the scene graph (relative to bbox origin)
+    const normalizedVertices: PathVertex[] = this.vertices.map((v) => ({
+      x: v.x - minX,
+      y: v.y - minY,
+      handleIn: v.handleIn ? { ...v.handleIn } : null,
+      handleOut: v.handleOut ? { ...v.handleOut } : null,
+      vertexType: v.vertexType,
+    }));
 
-    this.context.state.updateComponent(this.createdNodeId, 'transform', {
+    const subPath: SubPath = { vertices: normalizedVertices, closed: false };
+
+    state.updateComponent(this.createdNodeId, 'path', {
+      subPaths: [subPath],
+    });
+    state.updateComponent(this.createdNodeId, 'transform', {
       x: minX,
       y: minY,
-      width: maxX - minX,
-      height: maxY - minY,
+      width: Math.max(maxX - minX, 1),
+      height: Math.max(maxY - minY, 1),
     });
   }
 
@@ -216,14 +243,35 @@ export class PenCreationHandler extends BaseInputHandler {
       return;
     }
 
-    const subPath: SubPath = { vertices: [...this.vertices], closed };
-    this.context.state.updateComponent(this.createdNodeId, 'path', {
-      subPaths: [subPath],
-    });
-    this.updateBounds();
+    // Final sync with closed flag
+    const state = this.context.state;
+    let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+    for (const v of this.vertices) {
+      minX = Math.min(minX, v.x);
+      minY = Math.min(minY, v.y);
+      maxX = Math.max(maxX, v.x);
+      maxY = Math.max(maxY, v.y);
+    }
+    const normalizedVertices: PathVertex[] = this.vertices.map((v) => ({
+      x: v.x - minX,
+      y: v.y - minY,
+      handleIn: v.handleIn ? { ...v.handleIn } : null,
+      handleOut: v.handleOut ? { ...v.handleOut } : null,
+      vertexType: v.vertexType,
+    }));
 
-    this.context.state.select([this.createdNodeId]);
-    this.context.state.setActiveTool('move');
+    state.updateComponent(this.createdNodeId, 'path', {
+      subPaths: [{ vertices: normalizedVertices, closed }],
+    });
+    state.updateComponent(this.createdNodeId, 'transform', {
+      x: minX,
+      y: minY,
+      width: Math.max(maxX - minX, 1),
+      height: Math.max(maxY - minY, 1),
+    });
+
+    state.select([this.createdNodeId]);
+    state.setActiveTool('move');
     this.reset();
   }
 
@@ -237,13 +285,15 @@ export class PenCreationHandler extends BaseInputHandler {
   private reset(): void {
     this.unsubKeys?.();
     this.unsubKeys = undefined;
-    this.isDrawing = false;
+    this._isDrawing = false;
     this.vertices = [];
     this.createdNodeId = null;
     this.parentFrameId = null;
     this.parentOffset = { x: 0, y: 0 };
     this.dragStartPoint = null;
     this.isDragging = false;
+    this.cursorWorld = null;
+    this.updatePreview();
   }
 
   private toWorld(event: PointerEvent, canvas: HTMLCanvasElement) {
