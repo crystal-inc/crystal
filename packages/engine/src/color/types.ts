@@ -70,3 +70,6 @@ export interface ColorStyle {
   name: string;
   paint: Paint;
 }
+
+export const BLACK: RGBA = { r: 0, g: 0, b: 0, a: 1 };
+export const WHITE: RGBA = { r: 1, g: 1, b: 1, a: 1 };

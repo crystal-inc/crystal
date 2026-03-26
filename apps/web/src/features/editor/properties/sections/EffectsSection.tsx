@@ -5,8 +5,7 @@ import { Section } from '@repo/ui-kit/layout/Section';
 import { ScrubInput } from '@repo/ui-kit/inputs/ScrubInput';
 import { IconButton } from '@repo/ui-kit/buttons/IconButton';
 import type { Effect } from '@repo/engine/nodes';
-import type { RGBA } from '@repo/engine';
-import { rgbaToHex } from '@repo/engine';
+import { rgbaToHex, BLACK } from '@repo/engine';
 import type { SectionProps } from './NodeProperties';
 import { PropertyGrid, PropertyStack } from '@repo/ui-kit/layout/PropertyGrid';
 import { ColorSwatch } from '../color/ColorSwatch';
@@ -18,8 +17,6 @@ const EFFECT_LABELS: Record<Effect['type'], string> = {
   blur: 'Blur',
   backgroundBlur: 'Background Blur',
 };
-
-const BLACK: RGBA = { r: 0, g: 0, b: 0, a: 1 };
 
 const DEFAULT_EFFECTS: Record<Effect['type'], Effect> = {
   dropShadow: { type: 'dropShadow', visible: true, color: BLACK, offset: { x: 0, y: 4 }, radius: 4, spread: 0 },
@@ -142,16 +139,14 @@ export default function EffectsSection({ nodeId }: SectionProps) {
           <IconButton icon={Plus} variant="compact" size={10} onClick={() => setShowPicker((v) => !v)} />
           {showPicker && (
             <div
-              className="absolute right-0 top-5 z-50 rounded shadow-lg py-1 min-w-[140px]"
-              style={{ background: 'var(--panel-bg)', border: '0.5px solid var(--panel-separator)' }}
+              className="absolute right-0 top-5 z-50 rounded shadow-lg py-1 min-w-[140px] bg-surface border border-border"
             >
               {(Object.keys(DEFAULT_EFFECTS) as Effect['type'][]).map((type) => (
                 <button
                   key={type}
                   type="button"
                   onClick={() => addEffect(type)}
-                  className="w-full text-left px-3 py-1.5 text-[11px] text-foreground-secondary hover:text-foreground transition-colors cursor-pointer"
-                  style={{ background: 'transparent' }}
+                  className="w-full text-left px-3 py-1.5 text-[11px] bg-transparent text-foreground-secondary hover:text-foreground transition-colors cursor-pointer"
                 >
                   {EFFECT_LABELS[type]}
                 </button>

@@ -46,9 +46,7 @@ export function drawFills(
 ): void {
   for (const fill of fills) {
     if (!fill.visible) continue;
-    if (fill.blendMode) {
-      graphics.blendMode = fill.blendMode as BLEND_MODES;
-    }
+    graphics.blendMode = (fill.blendMode ?? 'normal') as BLEND_MODES;
     const { paint } = fill;
     if (paint.type === 'solid') {
       drawShape(graphics);
@@ -80,9 +78,7 @@ export function drawStrokes(
 ): void {
   for (const stroke of strokes) {
     if (!stroke.visible) continue;
-    if (stroke.blendMode) {
-      graphics.blendMode = stroke.blendMode as BLEND_MODES;
-    }
+    graphics.blendMode = (stroke.blendMode ?? 'normal') as BLEND_MODES;
     const { paint } = stroke;
     const halfW = stroke.width / 2;
     const inset =
