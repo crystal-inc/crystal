@@ -1,5 +1,5 @@
 import type { Point } from '../geometry/types';
-import type { Paint } from '../color/types';
+import type { Paint, RGBA } from '../color/types';
 
 export type BlendMode =
   | 'normal'
@@ -40,7 +40,7 @@ export interface Stroke {
 export interface Effect {
   type: 'dropShadow' | 'innerShadow' | 'blur' | 'backgroundBlur';
   visible: boolean;
-  color?: string;
+  color?: RGBA;
   offset?: Point;
   radius: number;
   spread?: number;

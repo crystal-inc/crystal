@@ -1,4 +1,4 @@
-import type { Fill, Stroke } from '../nodes/styles';
+import type { Fill, Stroke, Effect } from '../nodes/styles';
 import { hexToRgba } from './conversions';
 
 interface LegacyFill {
@@ -52,5 +52,23 @@ export function migrateStroke(stroke: unknown): Stroke {
     opacity: stroke.opacity,
     position: stroke.position,
     visible: stroke.visible,
+  };
+}
+
+export function isEffectLegacy(effect: unknown): boolean {
+  return (
+    typeof effect === 'object' &&
+    effect !== null &&
+    'color' in effect &&
+    typeof (effect as Record<string, unknown>).color === 'string'
+  );
+}
+
+export function migrateEffect(effect: unknown): Effect {
+  if (!isEffectLegacy(effect)) return effect as Effect;
+  const legacy = effect as Record<string, unknown>;
+  return {
+    ...(legacy as unknown as Effect),
+    color: hexToRgba(legacy.color as string),
   };
 }

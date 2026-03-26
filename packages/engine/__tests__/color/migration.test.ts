@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { migrateFill, migrateStroke, isFillLegacy, isStrokeLegacy } from '../../src/color/migration';
+import { migrateFill, migrateStroke, isFillLegacy, isStrokeLegacy, migrateEffect, isEffectLegacy } from '../../src/color/migration';
 
 describe('isFillLegacy', () => {
   it('detects old format', () => {
@@ -59,5 +59,50 @@ describe('migrateStroke', () => {
     }
     expect(result.width).toBe(2);
     expect(result.position).toBe('inside');
+  });
+});
+
+describe('isEffectLegacy', () => {
+  it('detects old hex string color', () => {
+    expect(isEffectLegacy({
+      type: 'dropShadow', visible: true, color: '#000000',
+      offset: { x: 0, y: 4 }, radius: 4, spread: 0,
+    })).toBe(true);
+  });
+  it('rejects new RGBA color', () => {
+    expect(isEffectLegacy({
+      type: 'dropShadow', visible: true, color: { r: 0, g: 0, b: 0, a: 0.25 },
+      offset: { x: 0, y: 4 }, radius: 4, spread: 0,
+    })).toBe(false);
+  });
+  it('rejects effects without color (blur)', () => {
+    expect(isEffectLegacy({ type: 'blur', visible: true, radius: 4 })).toBe(false);
+  });
+});
+
+describe('migrateEffect', () => {
+  it('converts hex color to RGBA', () => {
+    const old = {
+      type: 'dropShadow' as const, visible: true, color: '#ff0000',
+      offset: { x: 0, y: 4 }, radius: 4, spread: 0,
+    };
+    const result = migrateEffect(old);
+    expect(result.color).toEqual({ r: 1, g: 0, b: 0, a: 1 });
+    expect(result.type).toBe('dropShadow');
+    expect(result.radius).toBe(4);
+  });
+  it('passes through RGBA color unchanged', () => {
+    const effect = {
+      type: 'innerShadow' as const, visible: true,
+      color: { r: 0, g: 0, b: 0, a: 0.5 },
+      offset: { x: 0, y: 2 }, radius: 4, spread: 0,
+    };
+    const result = migrateEffect(effect);
+    expect(result.color).toEqual({ r: 0, g: 0, b: 0, a: 0.5 });
+  });
+  it('passes through blur effects unchanged', () => {
+    const effect = { type: 'blur' as const, visible: true, radius: 4 };
+    const result = migrateEffect(effect);
+    expect(result).toEqual(effect);
   });
 });
