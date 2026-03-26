@@ -4,12 +4,12 @@ import { SHORTCUT_KEYS } from '@/features/editor/core/constants/shortcuts'
 import { Toolbar } from '../index'
 
 export function FrameTool() {
-  const { activeTool, activeSubTools, setTool, setSubTool } = useTool()
+  const { activeTool, activeSubTools, setSubTool } = useTool()
   const isActive = activeTool === 'frame' && (activeSubTools['frame'] ?? 'frame') === 'frame'
   return (
     <Toolbar.Button
       active={isActive}
-      onClick={() => { setSubTool('frame', 'frame'); setTool('frame') }}
+      onClick={() => setSubTool('frame', 'frame')}
       title="Frame (F)"
       label="Frame"
       shortcut={SHORTCUT_KEYS['frame']}

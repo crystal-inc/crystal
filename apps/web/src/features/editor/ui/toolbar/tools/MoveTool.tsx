@@ -4,12 +4,12 @@ import { SHORTCUT_KEYS } from '@/features/editor/core/constants/shortcuts'
 import { Toolbar } from '../index'
 
 export function MoveTool() {
-  const { activeTool, activeSubTools, setTool, setSubTool } = useTool()
+  const { activeTool, activeSubTools, setSubTool } = useTool()
   const isActive = activeTool === 'move' && (activeSubTools['move'] ?? 'move') === 'move'
   return (
     <Toolbar.Button
       active={isActive}
-      onClick={() => { setSubTool('move', 'move'); setTool('move') }}
+      onClick={() => setSubTool('move', 'move')}
       title="Move (V)"
       label="Move"
       shortcut={SHORTCUT_KEYS['move']}
