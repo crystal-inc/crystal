@@ -1,9 +1,9 @@
 const isMac = /Mac|iPhone|iPad|iPod/.test(navigator.userAgent)
 
 const KEY_SYMBOLS: Record<string, string> = {
-  ctrl: isMac ? '\u2318' : 'Ctrl',
-  shift: '\u21E7',
-  alt: isMac ? '\u2325' : 'Alt',
+  ctrl: isMac ? '⌘' : 'Ctrl',
+  shift: '⇧',
+  alt: isMac ? '⌥' : 'Alt',
 }
 
 function formatKey(key: string): string {
