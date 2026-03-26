@@ -5,9 +5,12 @@ import { Section } from '@repo/ui-kit/layout/Section';
 import { ScrubInput } from '@repo/ui-kit/inputs/ScrubInput';
 import { IconButton } from '@repo/ui-kit/buttons/IconButton';
 import type { Effect } from '@repo/engine/nodes';
+import type { RGBA } from '@repo/engine';
+import { rgbaToHex } from '@repo/engine';
 import type { SectionProps } from './NodeProperties';
 import { PropertyGrid, PropertyStack } from '@repo/ui-kit/layout/PropertyGrid';
-import { HexInput } from '@repo/ui-kit/inputs/HexInput';
+import { ColorSwatch } from '../color/ColorSwatch';
+import { ColorPickerPopover } from '../color/ColorPickerPopover';
 
 const EFFECT_LABELS: Record<Effect['type'], string> = {
   dropShadow: 'Drop Shadow',
@@ -16,9 +19,11 @@ const EFFECT_LABELS: Record<Effect['type'], string> = {
   backgroundBlur: 'Background Blur',
 };
 
+const BLACK: RGBA = { r: 0, g: 0, b: 0, a: 1 };
+
 const DEFAULT_EFFECTS: Record<Effect['type'], Effect> = {
-  dropShadow: { type: 'dropShadow', visible: true, color: '#000000', offset: { x: 0, y: 4 }, radius: 4, spread: 0 },
-  innerShadow: { type: 'innerShadow', visible: true, color: '#000000', offset: { x: 0, y: 2 }, radius: 4, spread: 0 },
+  dropShadow: { type: 'dropShadow', visible: true, color: BLACK, offset: { x: 0, y: 4 }, radius: 4, spread: 0 },
+  innerShadow: { type: 'innerShadow', visible: true, color: BLACK, offset: { x: 0, y: 2 }, radius: 4, spread: 0 },
   blur: { type: 'blur', visible: true, radius: 4 },
   backgroundBlur: { type: 'backgroundBlur', visible: true, radius: 10 },
 };
@@ -33,7 +38,9 @@ function EffectRow({
   onRemove: () => void;
 }) {
   const [expanded, setExpanded] = useState(false);
+  const [colorPickerRect, setColorPickerRect] = useState<DOMRect | null>(null);
   const isShadow = effect.type === 'dropShadow' || effect.type === 'innerShadow';
+  const effectColor = effect.color ?? BLACK;
 
   return (
     <PropertyStack gap="1">
@@ -57,14 +64,26 @@ function EffectRow({
           {isShadow && (
             <>
               <div className="flex items-center gap-1.5">
-                <div
-                  className="w-5 h-5 rounded shrink-0 border"
-                  style={{ background: effect.color ?? '#000000', borderColor: 'var(--panel-separator)' }}
+                <ColorSwatch
+                  paint={{ type: 'solid', color: effectColor }}
+                  size={20}
+                  onClick={(e) => setColorPickerRect((e.currentTarget as HTMLElement).getBoundingClientRect())}
                 />
-                <HexInput
-                  value={effect.color ?? '#000000'}
-                  onChange={(v) => onUpdate({ color: v })}
-                />
+                {colorPickerRect && (
+                  <ColorPickerPopover
+                    paint={{ type: 'solid', color: effectColor }}
+                    opacity={1}
+                    onChange={(paint) => {
+                      if (paint.type === 'solid') onUpdate({ color: paint.color });
+                    }}
+                    onClose={() => setColorPickerRect(null)}
+                    anchorRect={colorPickerRect}
+                    solidOnly
+                  />
+                )}
+                <span className="flex-1 text-[11px] text-foreground font-mono truncate">
+                  {rgbaToHex(effectColor)}
+                </span>
               </div>
               <PropertyGrid>
                 <ScrubInput label="X" value={effect.offset?.x ?? 0} onChange={(v) => onUpdate({ offset: { x: v, y: effect.offset?.y ?? 0 } })} />
