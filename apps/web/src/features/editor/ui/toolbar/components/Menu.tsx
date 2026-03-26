@@ -150,7 +150,7 @@ function ToolbarMenuRoot({ active = false, onPrimaryClick, children }: ToolbarMe
               : 'absolute left-full top-0 ml-2'
           }
         >
-          <Popover>
+          <Popover className="bg-[var(--bg)]">
             <MenuContext value={{ closeMenu }}>
               {items}
             </MenuContext>

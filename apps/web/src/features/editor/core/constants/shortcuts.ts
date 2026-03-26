@@ -25,6 +25,18 @@ export const SHORTCUTS: Shortcut[] = [
   { key: 'k', modifiers: ['ctrl', 'shift'], tool: 'shapes', subTool: 'image', onSelect: openImagePicker, action: true },
 ];
 
+/** Shortcut display keys indexed by tool/subTool ID — e.g. SHORTCUT_KEYS['rectangle'] → ['R'] */
+export const SHORTCUT_KEYS: Record<string, string[]> = Object.fromEntries(
+  SHORTCUTS.map((s) => {
+    const id = s.subTool ?? s.tool;
+    const keys: string[] = [
+      ...(s.modifiers ?? []),
+      s.key.toUpperCase(),
+    ];
+    return [id, keys];
+  }),
+);
+
 const isMac = navigator.platform.startsWith('Mac');
 
 /** `ctrl` means Cmd on Mac and Ctrl on Windows/Linux. */

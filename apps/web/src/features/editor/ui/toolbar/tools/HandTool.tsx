@@ -1,5 +1,6 @@
 import { Hand } from 'lucide-react'
 import { useTool } from '@/features/editor/core/hooks/useTool'
+import { SHORTCUT_KEYS } from '@/features/editor/core/constants/shortcuts'
 import { Toolbar } from '../index'
 
 export function HandTool() {
@@ -11,6 +12,7 @@ export function HandTool() {
       onClick={() => { setSubTool('move', 'hand'); setTool('move') }}
       title="Hand (H)"
       label="Hand"
+      shortcut={SHORTCUT_KEYS['hand']}
     >
       <Hand size={16} />
     </Toolbar.Button>
