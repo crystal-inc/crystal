@@ -1,4 +1,4 @@
-import { ELEMENT_SECTIONS, type SectionType } from '../sections/config';
+import { ELEMENT_SECTIONS, type SectionType } from '@/features/editor/core/constants/elementSections';
 import type { NodeType } from '@repo/engine/nodes';
 import TransformSection from '../sections/TransformSection';
 import FillSection from '../sections/FillSection';

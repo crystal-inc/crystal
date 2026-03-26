@@ -1,5 +1,4 @@
-// apps/web/src/features/editor/properties/sections/config.ts
-import type { NodeType } from '@repo/engine/nodes';
+import type { BaseNode, NodeType } from '@repo/engine/nodes';
 
 export type SectionType =
   | 'transform'
@@ -65,3 +64,35 @@ export const ELEMENT_SECTIONS: Record<NodeType, SectionConfig[]> = {
     { type: 'appearance' },
   ],
 };
+
+function hasSection(node: BaseNode, section: SectionType): boolean {
+  return ELEMENT_SECTIONS[node.type]?.some((s) => s.type === section) ?? false;
+}
+
+export function hasFill(node: BaseNode): boolean {
+  return hasSection(node, 'fill');
+}
+
+export function hasStroke(node: BaseNode): boolean {
+  return hasSection(node, 'stroke');
+}
+
+export function hasCornerRadius(node: BaseNode): boolean {
+  return hasSection(node, 'cornerRadius');
+}
+
+export function hasText(node: BaseNode): boolean {
+  return hasSection(node, 'text');
+}
+
+export function hasEffects(node: BaseNode): boolean {
+  return hasSection(node, 'effects');
+}
+
+export function hasArrowheads(node: BaseNode): boolean {
+  return hasSection(node, 'arrowheads');
+}
+
+export function hasImage(node: BaseNode): boolean {
+  return hasSection(node, 'image');
+}

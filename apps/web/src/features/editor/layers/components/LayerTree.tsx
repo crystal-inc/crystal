@@ -6,8 +6,8 @@ import { trySetEscapeLock, trySetEnterLock } from '@/features/editor/scene/opera
 import { moveNodePreservingWorldPosition } from '@/features/editor/scene/operations/moveNode';
 import type { BaseNode } from '@repo/engine/nodes';
 import DraggableLayerRow from './DraggableLayerRow';
-import { LayerDragController } from '../utils/LayerDragController';
-import type { DropIntent } from '../utils/LayerDragController';
+import { LayerDragController } from '@/features/editor/core/utils/LayerDragController';
+import type { DropIntent } from '@/features/editor/core/utils/LayerDragController';
 
 // --- flat list ---
 
