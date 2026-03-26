@@ -112,8 +112,8 @@ export class PencilCreationHandler extends BaseInputHandler {
     const node = createNode('path', {
       x: minX,
       y: minY,
-      width: maxX - minX,
-      height: maxY - minY,
+      width: Math.max(maxX - minX, 1),
+      height: Math.max(maxY - minY, 1),
     });
 
     if (this.parentFrameId) {

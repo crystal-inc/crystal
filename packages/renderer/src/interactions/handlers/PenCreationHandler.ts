@@ -1,7 +1,7 @@
 import { screenToWorld, getParentWorldOffset } from '@repo/engine/geometry';
 import { findFrameAtPoint } from '@repo/engine/scene';
 import { createNode } from '@repo/engine/nodes';
-import type { PathVertex, SubPath } from '@repo/engine/nodes';
+import type { PathVertex } from '@repo/engine/nodes';
 import type { InteractionMode } from '../../types';
 import { BaseInputHandler } from '../InteractionLayer';
 import type { PenPreviewRenderer } from '../../rendering/PenPreviewRenderer';
@@ -68,12 +68,14 @@ export class PenCreationHandler extends BaseInputHandler {
       vertexType: 'straight',
     };
 
-    // Check if closing the path (clicking near first vertex)
+    // Check if closing the path (clicking near first vertex, zoom-aware)
     if (this.vertices.length > 1) {
       const first = this.vertices[0]!;
       const dx = vertex.x - first.x;
       const dy = vertex.y - first.y;
-      if (Math.sqrt(dx * dx + dy * dy) < 8) {
+      const viewport = this.context.state.getViewport();
+      const closeThreshold = 8 / viewport.scale;
+      if (Math.sqrt(dx * dx + dy * dy) < closeThreshold) {
         this.finishPath(true);
         return;
       }
@@ -187,12 +189,10 @@ export class PenCreationHandler extends BaseInputHandler {
     }
   }
 
-  /** Sync vertices to the scene graph node (for PathShape rendering) */
-  private syncPathNode(): void {
+  /** Compute bounding box including handles, normalize vertices, and commit to scene graph */
+  private commitToSceneGraph(closed: boolean): void {
     if (!this.createdNodeId || this.vertices.length === 0) return;
-    const state = this.context.state;
 
-    // Compute bounding box
     let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
     for (const v of this.vertices) {
       minX = Math.min(minX, v.x);
@@ -213,7 +213,6 @@ export class PenCreationHandler extends BaseInputHandler {
       }
     }
 
-    // Create normalized copies for the scene graph (relative to bbox origin)
     const normalizedVertices: PathVertex[] = this.vertices.map((v) => ({
       x: v.x - minX,
       y: v.y - minY,
@@ -222,10 +221,9 @@ export class PenCreationHandler extends BaseInputHandler {
       vertexType: v.vertexType,
     }));
 
-    const subPath: SubPath = { vertices: normalizedVertices, closed: false };
-
+    const state = this.context.state;
     state.updateComponent(this.createdNodeId, 'path', {
-      subPaths: [subPath],
+      subPaths: [{ vertices: normalizedVertices, closed }],
     });
     state.updateComponent(this.createdNodeId, 'transform', {
       x: minX,
@@ -233,6 +231,10 @@ export class PenCreationHandler extends BaseInputHandler {
       width: Math.max(maxX - minX, 1),
       height: Math.max(maxY - minY, 1),
     });
+  }
+
+  private syncPathNode(): void {
+    this.commitToSceneGraph(false);
   }
 
   private finishPath(closed: boolean): void {
@@ -243,35 +245,9 @@ export class PenCreationHandler extends BaseInputHandler {
       return;
     }
 
-    // Final sync with closed flag
-    const state = this.context.state;
-    let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
-    for (const v of this.vertices) {
-      minX = Math.min(minX, v.x);
-      minY = Math.min(minY, v.y);
-      maxX = Math.max(maxX, v.x);
-      maxY = Math.max(maxY, v.y);
-    }
-    const normalizedVertices: PathVertex[] = this.vertices.map((v) => ({
-      x: v.x - minX,
-      y: v.y - minY,
-      handleIn: v.handleIn ? { ...v.handleIn } : null,
-      handleOut: v.handleOut ? { ...v.handleOut } : null,
-      vertexType: v.vertexType,
-    }));
-
-    state.updateComponent(this.createdNodeId, 'path', {
-      subPaths: [{ vertices: normalizedVertices, closed }],
-    });
-    state.updateComponent(this.createdNodeId, 'transform', {
-      x: minX,
-      y: minY,
-      width: Math.max(maxX - minX, 1),
-      height: Math.max(maxY - minY, 1),
-    });
-
-    state.select([this.createdNodeId]);
-    state.setActiveTool('move');
+    this.commitToSceneGraph(closed);
+    this.context.state.select([this.createdNodeId]);
+    this.context.state.setActiveTool('move');
     this.reset();
   }
 
