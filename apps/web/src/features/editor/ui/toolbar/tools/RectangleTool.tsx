@@ -4,10 +4,10 @@ import { SHORTCUT_KEYS } from '@/features/editor/core/constants/shortcuts'
 import { Toolbar } from '../index'
 
 export function RectangleTool() {
-  const { activeTool, activeSubTools, setTool, setSubTool } = useTool()
+  const { activeTool, activeSubTools, setSubTool } = useTool()
   const isActive = activeTool === 'shapes' && (activeSubTools['shapes'] ?? 'rectangle') === 'rectangle'
   return (
-    <Toolbar.Button active={isActive} onClick={() => { setSubTool('shapes', 'rectangle'); setTool('shapes') }} label="Rectangle" shortcut={SHORTCUT_KEYS['rectangle']}>
+    <Toolbar.Button active={isActive} onClick={() => setSubTool('shapes', 'rectangle')} label="Rectangle" shortcut={SHORTCUT_KEYS['rectangle']}>
       <Square size={16} />
     </Toolbar.Button>
   )

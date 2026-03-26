@@ -1,5 +1,5 @@
 import { useState, Children, isValidElement, type ReactNode, type ReactElement } from 'react'
-import type { PanelTabProps } from './Tab'
+import { PanelTab, type PanelTabProps } from './Tab'
 
 interface PanelTabsProps {
   children: ReactNode
@@ -7,7 +7,8 @@ interface PanelTabsProps {
 
 export function PanelTabs({ children }: PanelTabsProps) {
   const tabs = Children.toArray(children).filter(
-    (child): child is ReactElement<PanelTabProps> => isValidElement(child),
+    (child): child is ReactElement<PanelTabProps> =>
+      isValidElement(child) && child.type === PanelTab,
   )
 
   const [activeIndex, setActiveIndex] = useState(0)

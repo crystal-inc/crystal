@@ -3,7 +3,7 @@ import { useSceneStore } from '@/features/editor/scene/stores/scene';
 export function NodeNameInput({ nodeId }: { nodeId: string }) {
   const nodeName = useSceneStore((s) => s.getNode(nodeId)?.name);
   const updateNode = useSceneStore((s) => s.updateNode);
-  if (!nodeName) return null;
+  if (nodeName == null) return null;
 
   return (
     <div
