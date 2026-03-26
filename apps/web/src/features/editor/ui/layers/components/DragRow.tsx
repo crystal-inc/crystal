@@ -1,10 +1,12 @@
 import { useDraggable } from '@repo/ui-kit/list/drag'
-import { LayersRow, type LayersRowProps } from './Row'
+import { LayersRow } from './Row'
 
-interface LayersDragRowProps extends LayersRowProps {
-  isDropTarget: boolean
-  insertLineBefore: boolean
-  insertLineAfter: boolean
+export interface LayersDragRowProps {
+  nodeId: string
+  depth: number
+  isDropTarget?: boolean
+  insertLineBefore?: boolean
+  insertLineAfter?: boolean
 }
 
 function DropLine({ depth, position }: { depth: number; position: 'top' | 'bottom' }) {
@@ -23,11 +25,7 @@ function DropLine({ depth, position }: { depth: number; position: 'top' | 'botto
 /** Draggable wrapper around LayersRow with drop indicator lines. */
 export function LayersDragRow({
   nodeId,
-  nodeType,
-  hasChildren,
   depth,
-  isCollapsed,
-  onToggleCollapse,
   isDropTarget,
   insertLineBefore,
   insertLineAfter,
@@ -41,15 +39,7 @@ export function LayersDragRow({
       className={`relative ${isDragging || isGroupMember ? 'opacity-40' : ''}`}
     >
       {insertLineBefore && <DropLine depth={depth} position="top" />}
-      <LayersRow
-        nodeId={nodeId}
-        nodeType={nodeType}
-        hasChildren={hasChildren}
-        depth={depth}
-        isCollapsed={isCollapsed}
-        onToggleCollapse={onToggleCollapse}
-        isDropTarget={isDropTarget}
-      />
+      <LayersRow nodeId={nodeId} depth={depth} isDropTarget={isDropTarget} />
       {insertLineAfter && <DropLine depth={depth} position="bottom" />}
     </div>
   )
