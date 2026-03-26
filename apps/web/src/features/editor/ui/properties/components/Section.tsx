@@ -8,6 +8,7 @@ interface PropertiesSectionProps {
   children: ReactNode;
 }
 
+/** Collapsible section wrapper for property groups. */
 export function PropertiesSection({ label, action, defaultOpen, children }: PropertiesSectionProps) {
   return (
     <UiSection label={label} action={action} defaultOpen={defaultOpen}>

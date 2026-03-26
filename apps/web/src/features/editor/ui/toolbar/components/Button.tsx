@@ -12,6 +12,7 @@ interface ToolbarButtonProps {
   className?: string
 }
 
+/** Toolbar button. Renders as dropdown item when inside Menu.Items context. */
 export function ToolbarButton({
   active = false,
   onClick,

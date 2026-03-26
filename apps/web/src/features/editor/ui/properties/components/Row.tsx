@@ -6,6 +6,7 @@ interface PropertiesRowProps {
   children: ReactNode;
 }
 
+/** Label + value row for a single property field. */
 export function PropertiesRow({ label, children }: PropertiesRowProps) {
   return <Row label={label}>{children}</Row>;
 }

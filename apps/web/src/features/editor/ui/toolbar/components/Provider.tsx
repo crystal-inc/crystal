@@ -7,6 +7,7 @@ interface ToolbarProviderProps {
   children: ReactNode
 }
 
+/** Provides toolbar orientation and variant context to compound children. */
 export function ToolbarProvider({
   orientation,
   variant = 'default',

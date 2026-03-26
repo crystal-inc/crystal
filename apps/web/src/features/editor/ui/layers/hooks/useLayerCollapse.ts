@@ -1,5 +1,6 @@
 import { useState, useCallback } from 'react'
 
+/** Manages the set of collapsed layer node IDs. */
 export function useLayerCollapse() {
   const [collapsedIds, setCollapsedIds] = useState<Set<string>>(new Set())
 

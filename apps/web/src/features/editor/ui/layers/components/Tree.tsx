@@ -30,6 +30,7 @@ function buildFlatItems(
   return items
 }
 
+/** Flat-list layer tree with drag-and-drop reordering. */
 export function LayersTree() {
   const {
     state: { collapsedIds },

@@ -24,18 +24,18 @@ export function FigmaToolbar() {
 
   return (
     <Toolbar.Provider orientation="horizontal">
-      <Toolbar.Bar>
-        <Toolbar.Group>
-          <Toolbar.Menu active={activeTool === 'move'} onPrimaryClick={() => setTool('move')}>
+      <div className="flex items-center gap-2">
+        <Toolbar.Bar className="!p-0">
+          <Toolbar.Menu active={activeTool === 'move'} onPrimaryClick={() => setTool('move')} className="!w-10 !h-10">
             <Toolbar.Menu.Trigger><MoveMenuTrigger /></Toolbar.Menu.Trigger>
             <Toolbar.Menu.Items>
               <MoveTool />
               <HandTool />
             </Toolbar.Menu.Items>
           </Toolbar.Menu>
-        </Toolbar.Group>
-        <Toolbar.Separator />
-        <Toolbar.Group>
+        </Toolbar.Bar>
+
+        <Toolbar.Bar>
           <Toolbar.Menu active={activeTool === 'frame'} onPrimaryClick={() => setTool('frame')}>
             <Toolbar.Menu.Trigger><FrameMenuTrigger /></Toolbar.Menu.Trigger>
             <Toolbar.Menu.Items>
@@ -55,13 +55,13 @@ export function FigmaToolbar() {
           </Toolbar.Menu>
           <PenTool />
           <TextTool />
-        </Toolbar.Group>
-        <Toolbar.Separator />
-        <Toolbar.Group>
+        </Toolbar.Bar>
+
+        <Toolbar.Bar>
           <CommentTool />
           <ComponentsTool />
-        </Toolbar.Group>
-      </Toolbar.Bar>
+        </Toolbar.Bar>
+      </div>
     </Toolbar.Provider>
   )
 }

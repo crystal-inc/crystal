@@ -7,6 +7,7 @@ interface ToolbarBarProps {
   className?: string
 }
 
+/** Glass pill wrapper that lays out toolbar items horizontally or vertically. */
 export function ToolbarBar({ children, className }: ToolbarBarProps) {
   const { state } = useToolbarContext()
   const direction = state.orientation === 'horizontal' ? 'flex-row' : 'flex-col'

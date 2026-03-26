@@ -1,5 +1,6 @@
 import { useToolbarContext } from '../context/ToolbarContext'
 
+/** Thin visual divider between toolbar groups, orientation-aware. */
 export function ToolbarSeparator() {
   const { state } = useToolbarContext()
   const isHorizontal = state.orientation === 'horizontal'

@@ -5,6 +5,7 @@ interface PanelTabsProps {
   children: ReactNode
 }
 
+/** Tab strip that switches between PanelTab children. */
 export function PanelTabs({ children }: PanelTabsProps) {
   const tabs = Children.toArray(children).filter(
     (child): child is ReactElement<PanelTabProps> =>

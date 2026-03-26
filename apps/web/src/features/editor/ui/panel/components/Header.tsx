@@ -6,6 +6,7 @@ interface PanelHeaderProps {
   children?: ReactNode
 }
 
+/** Panel header with optional title, action slot, and collapse button. */
 export function PanelHeader({ title, children }: PanelHeaderProps) {
   const { actions } = usePanelContext()
 

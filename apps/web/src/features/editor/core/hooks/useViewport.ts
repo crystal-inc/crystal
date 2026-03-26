@@ -1,5 +1,6 @@
 import { useViewportStore } from '@/features/editor/shared/stores/viewport'
 
+/** Wraps Zustand viewport store. Returns pan/zoom state and setters. */
 export function useViewport() {
   const x = useViewportStore((s) => s.x)
   const y = useViewportStore((s) => s.y)

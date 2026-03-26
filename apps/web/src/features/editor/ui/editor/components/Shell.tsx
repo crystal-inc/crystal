@@ -2,6 +2,7 @@ import type { ReactNode } from 'react'
 
 const isMac = navigator.platform.startsWith('Mac')
 
+/** Full viewport flex container. Includes macOS drag region. */
 export function EditorShell({ children }: { children: ReactNode }) {
   return (
     <div className="relative flex h-screen flex-col overflow-hidden">

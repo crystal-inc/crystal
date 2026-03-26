@@ -9,6 +9,7 @@ const ICONS: Record<string, typeof Square> = {
   image: ImageIcon,
 }
 
+/** Renders the active shape sub-tool icon for the menu trigger. */
 export function ShapeMenuTrigger() {
   const { activeSubTools } = useTool()
   const Icon = ICONS[activeSubTools['shapes'] ?? 'rectangle'] ?? Square
