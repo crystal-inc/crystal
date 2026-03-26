@@ -21,7 +21,7 @@ export function AppearanceInputs({ nodeId }: { nodeId: string }) {
     <Properties.Section label="Appearance">
       <Properties.Grid>
         <ScrubInput
-          label="\u2B15"
+          label="⬕"
           value={Math.round(opacity * 100)}
           onChange={(v) => setOpacity(v / 100)}
           suffix="%"
