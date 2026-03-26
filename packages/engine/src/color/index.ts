@@ -13,6 +13,8 @@ export type {
   ColorStyle,
 } from './types';
 
+export { BLACK, WHITE } from './types';
+
 export {
   rgbaToHex, rgbaToHex8, hexToRgba,
   rgbaToHsva, hsvaToRgba,

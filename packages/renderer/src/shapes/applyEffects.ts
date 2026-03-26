@@ -1,17 +1,10 @@
 import { BlurFilter, Container, Graphics, type Filter } from 'pixi.js';
 import type { BaseNode, Effect } from '@repo/engine/nodes';
 import type { RGBA } from '@repo/engine';
-import { rgbaToPixi } from '@repo/engine';
+import { rgbaToPixi, BLACK, WHITE } from '@repo/engine';
 import { drawRoundedRect } from './helpers';
 
 const res = window.devicePixelRatio ?? 1;
-
-/**
- * Draw the node's shape silhouette filled with a solid color.
- * Matches the actual shape (corner radius, ellipse, per-corner radii).
- */
-const BLACK: RGBA = { r: 0, g: 0, b: 0, a: 1 };
-const WHITE: RGBA = { r: 1, g: 1, b: 1, a: 1 };
 
 function drawShadowShape(g: Graphics, node: BaseNode, color: RGBA): void {
   g.clear();
