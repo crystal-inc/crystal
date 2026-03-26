@@ -8,12 +8,14 @@ import {
   SelectionHandler,
   KeyboardHandler,
   PenCreationHandler,
+  PencilCreationHandler,
   BackgroundRenderer,
   NodeSyncRenderer,
   SelectionRenderer,
   MarqueeRenderer,
   CornerRadiusRenderer,
   CreationPreviewRenderer,
+  PathEditRenderer,
   ShapeFactory,
   RectShape,
   EllipseShape,
@@ -50,11 +52,13 @@ export function createEngine(): CanvasEngine {
   engine.rendering.register(new MarqueeRenderer());
   engine.rendering.register(new CornerRadiusRenderer());
   engine.rendering.register(new CreationPreviewRenderer());
+  engine.rendering.register(new PathEditRenderer());
 
   // Interaction handlers
   engine.interactions.register(new NavigationHandler());
   engine.interactions.register(new CreationHandler());
   engine.interactions.register(new PenCreationHandler());
+  engine.interactions.register(new PencilCreationHandler());
   engine.interactions.register(new SelectionHandler());
   engine.interactions.register(new KeyboardHandler());
   engine.interactions.register(new ClipboardHandler());
