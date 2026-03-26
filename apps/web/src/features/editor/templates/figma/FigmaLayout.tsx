@@ -21,7 +21,7 @@ export function FigmaLayout() {
             </Panel.Root>
           </Panel.Provider>
         </Editor.Content>
-        <div className="fixed bottom-4 left-1/2 -translate-x-1/2 z-50">
+        <div className="fixed bottom-4 left-1/2 -translate-x-1/2 z-50 scale-110 origin-bottom">
           <FigmaToolbar />
         </div>
       </Editor.Shell>
