@@ -35,6 +35,7 @@ export { CreationHandler } from './interactions/handlers/CreationHandler';
 export { ClipboardHandler } from './interactions/handlers/ClipboardHandler';
 export { SelectionHandler } from './interactions/handlers/SelectionHandler';
 export { KeyboardHandler } from './interactions/handlers/KeyboardHandler';
+export { PenCreationHandler } from './interactions/handlers/PenCreationHandler';
 
 // Shapes
 export { ShapeFactory } from './shapes/ShapeFactory';
