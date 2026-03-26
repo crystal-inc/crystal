@@ -8,8 +8,9 @@ import { Select } from '@repo/ui-kit/inputs/Select';
 import { InputRow } from '@repo/ui-kit/inputs/InputRow';
 import { rgbaToHex } from '@repo/engine';
 import type { Paint } from '@repo/engine';
-import type { Stroke } from '@repo/engine/nodes';
+import type { Stroke, BlendMode } from '@repo/engine/nodes';
 import type { SectionProps } from './NodeProperties';
+import { BLEND_OPTIONS } from './blendOptions';
 import { PropertyGrid, PropertyStack } from '@repo/ui-kit/layout/PropertyGrid';
 import { ColorSwatch } from '../color/ColorSwatch';
 import { ColorPickerPopover } from '../color/ColorPickerPopover';
@@ -87,6 +88,14 @@ export default function StrokeSection({ nodeId }: SectionProps) {
               <Select value={stroke.position} onChange={(v) => update(i, { position: v as Stroke['position'] })} options={POSITION_OPTIONS} className="px-1.5" />
               <ScrubInput value={Math.round(stroke.opacity * 100)} onChange={(v) => update(i, { opacity: v / 100 })} suffix="%" min={0} max={100} />
             </PropertyGrid>
+            <InputRow>
+              <Select
+                value={stroke.blendMode ?? 'normal'}
+                onChange={(v) => update(i, { blendMode: v as BlendMode })}
+                options={BLEND_OPTIONS}
+                className="text-[10px] flex-1"
+              />
+            </InputRow>
           </PropertyStack>
         ))}
         {strokes.length === 0 && <span className="text-[10px] text-foreground-muted">No strokes</span>}
