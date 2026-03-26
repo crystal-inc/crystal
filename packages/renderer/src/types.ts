@@ -67,6 +67,7 @@ export interface CanvasStateProvider {
   setCursor(cursor: string | null): void;
   setLock(nodeId: string, frameId: string, kind: 'escape' | 'enter'): void;
   clearLock(nodeId: string): void;
+  tryReleaseLock(nodeId: string): void;
 
   // Observation
   subscribe(listener: () => void): () => void;
