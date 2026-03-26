@@ -1,7 +1,7 @@
 import type { BaseNode, NodeComponents } from '../nodes/types';
 import { hasComponent } from '../nodes/guards';
 import type { ColorStyle } from '../color/types';
-import { migrateFill, migrateStroke } from '../color/migration';
+import { migrateFill, migrateStroke, migrateEffect } from '../color/migration';
 
 export interface SceneSnapshot {
   nodes: Map<string, BaseNode>;
@@ -322,6 +322,11 @@ export class SceneGraph {
       if (node.components.strokes) {
         node.components.strokes.strokes = node.components.strokes.strokes.map(
           (s) => migrateStroke(s)
+        );
+      }
+      if (node.components.effects) {
+        node.components.effects.effects = node.components.effects.effects.map(
+          (e) => migrateEffect(e)
         );
       }
     }
