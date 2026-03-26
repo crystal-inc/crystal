@@ -4,6 +4,7 @@ import { useSelectionStore } from '@/features/editor/scene/stores/selection';
 import { useSceneStore } from '@/features/editor/scene/stores/scene';
 import { useToolStore } from '@/features/editor/shared/stores/tools';
 import BackgroundSection from '../sections/BackgroundSection';
+import PathEditSection from '../sections/PathEditSection';
 import NodeProperties from './NodeProperties';
 import { FRAME_PRESETS } from '@repo/engine/nodes';
 import { PANEL_WIDTH } from '@repo/renderer/config';
@@ -19,6 +20,7 @@ const panelStyle: React.CSSProperties = {
 
 export default function PropertiesPanel() {
   const selectedIds = useSelectionStore((s) => s.selectedIds);
+  const editingPathId = useSelectionStore((s) => s.editingPathId);
   const nodeId = selectedIds.size === 1 ? Array.from(selectedIds)[0] : null;
   const nodeType = useSceneStore((s) => nodeId ? s.getNode(nodeId)?.type : undefined);
   const nodeName = useSceneStore((s) => nodeId ? s.getNode(nodeId)?.name : undefined);
@@ -86,6 +88,7 @@ export default function PropertiesPanel() {
             style={{ background: 'var(--panel-input-bg)' }}
           />
         </div>
+        {editingPathId && <PathEditSection />}
         <NodeProperties key={nodeId} nodeId={nodeId!} nodeType={nodeType} />
       </>
     );
