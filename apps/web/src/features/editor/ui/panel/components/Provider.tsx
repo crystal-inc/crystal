@@ -22,6 +22,9 @@ function panelReducer(state: PanelState, action: PanelAction): PanelState {
       return { ...state, collapsed: !state.collapsed }
     case 'resize':
       return { ...state, width: action.width }
+    default:
+      console.warn(`PanelProvider: unknown action type "${(action as { type: string }).type}"`)
+      return state
   }
 }
 
