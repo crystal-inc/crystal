@@ -1,0 +1,26 @@
+import { useSceneStore } from '@/features/editor/scene/stores/scene';
+import type { TextComponent } from '@repo/engine/nodes';
+
+export function useText(nodeId: string) {
+  const updateComponent = useSceneStore((s) => s.updateComponent);
+  const text = useSceneStore((s) => s.getNode(nodeId)?.components.text);
+
+  const update = (partial: Partial<TextComponent>) => updateComponent(nodeId, 'text', partial);
+
+  return {
+    text,
+    exists: !!text,
+    fontFamily: text?.fontFamily ?? '',
+    fontSize: text?.fontSize ?? 16,
+    fontWeight: text?.fontWeight ?? 400,
+    lineHeight: text?.lineHeight ?? 'auto',
+    textAlign: text?.textAlign ?? 'left',
+    verticalAlign: text?.verticalAlign ?? 'top',
+    setFontFamily: (v: string) => update({ fontFamily: v }),
+    setFontSize: (v: number) => update({ fontSize: v }),
+    setFontWeight: (v: number) => update({ fontWeight: v }),
+    setLineHeight: (v: number | 'auto') => update({ lineHeight: v }),
+    setTextAlign: (v: TextComponent['textAlign']) => update({ textAlign: v }),
+    setVerticalAlign: (v: TextComponent['verticalAlign']) => update({ verticalAlign: v }),
+  };
+}
