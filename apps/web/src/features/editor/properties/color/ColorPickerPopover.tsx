@@ -26,6 +26,7 @@ interface ColorPickerPopoverProps {
   onChange: (paint: Paint, opacity: number) => void;
   onClose: () => void;
   anchorRect: DOMRect;
+  solidOnly?: boolean;
 }
 
 function paintToDefaultGradient(paint: Paint, type: GradientPaint['type']): GradientPaint {
@@ -42,7 +43,7 @@ function paintToDefaultGradient(paint: Paint, type: GradientPaint['type']): Grad
   }
 }
 
-export function ColorPickerPopover({ paint, opacity, onChange, onClose, anchorRect }: ColorPickerPopoverProps) {
+export function ColorPickerPopover({ paint, opacity, onChange, onClose, anchorRect, solidOnly }: ColorPickerPopoverProps) {
   const popoverRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -102,21 +103,23 @@ export function ColorPickerPopover({ paint, opacity, onChange, onClose, anchorRe
       style={{ left: Math.max(8, left), top: Math.max(8, top) }}
       onPointerDown={(e) => e.stopPropagation()}
     >
-      <div className="flex gap-0.5 overflow-x-auto">
-        {TABS.map(({ value, label }) => (
-          <button
-            key={value} type="button"
-            onClick={() => handleTabChange(value)}
-            className={`text-[10px] px-1.5 py-0.5 rounded whitespace-nowrap ${
-              paint.type === value ? 'bg-surface-tertiary text-foreground' : 'text-foreground-muted hover:text-foreground'
-            }`}
-          >
-            {label}
-          </button>
-        ))}
-      </div>
+      {!solidOnly && (
+        <div className="flex gap-0.5 overflow-x-auto">
+          {TABS.map(({ value, label }) => (
+            <button
+              key={value} type="button"
+              onClick={() => handleTabChange(value)}
+              className={`text-[10px] px-1.5 py-0.5 rounded whitespace-nowrap ${
+                paint.type === value ? 'bg-surface-tertiary text-foreground' : 'text-foreground-muted hover:text-foreground'
+              }`}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+      )}
 
-      {paint.type === 'solid' ? (
+      {(solidOnly || paint.type === 'solid') ? (
         <div className="flex flex-col gap-2">
           <SaturationBrightnessArea hsva={solidHsva} onChange={handleSolidChange} />
           <HueSlider hsva={solidHsva} onChange={handleSolidChange} />
