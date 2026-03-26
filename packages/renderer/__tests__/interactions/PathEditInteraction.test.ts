@@ -29,6 +29,7 @@ function createMockContext(editingPathId: string | null = 'path_1') {
       })),
       updateComponent: vi.fn(),
     },
+    keyboard: { onKeydown: vi.fn(() => vi.fn()) },
   };
 }
 

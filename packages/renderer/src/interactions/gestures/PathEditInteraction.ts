@@ -27,21 +27,17 @@ export class PathEditInteraction implements CanvasInteraction {
   private lastClickTime = 0;
   private lastClickVertexKey: string | null = null;
 
-  // Keyboard handler
-  private keyHandler: ((e: KeyboardEvent) => void) | null = null;
+  private unsubKeyboard?: () => void;
 
   constructor(context: EngineContext) {
     this.context = context;
-    this.setupKeyboardHandler();
-  }
-
-  private setupKeyboardHandler(): void {
-    this.keyHandler = (e: KeyboardEvent) => {
+    this.unsubKeyboard = context.keyboard.onKeydown((e: KeyboardEvent) => {
+      if (this.selectedVertices.size === 0) return;
       if (e.key === 'Delete' || e.key === 'Backspace') {
+        e.preventDefault();
         this.deleteSelectedVertices();
       }
-    };
-    document.addEventListener('keydown', this.keyHandler);
+    });
   }
 
   private vertexKey(si: number, vi: number): string {
@@ -311,10 +307,7 @@ export class PathEditInteraction implements CanvasInteraction {
     this.selected = null;
     this.selectedVertices.clear();
     this.originalVertices.clear();
-    if (this.keyHandler) {
-      document.removeEventListener('keydown', this.keyHandler);
-      this.keyHandler = null;
-    }
+    this.unsubKeyboard?.();
   }
 }
 

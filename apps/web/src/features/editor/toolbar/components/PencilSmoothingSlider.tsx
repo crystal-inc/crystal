@@ -10,7 +10,7 @@ export function PencilSmoothingSlider() {
 
   return (
     <div className="flex items-center gap-2 px-3 py-1.5">
-      <label className="text-xs text-text-secondary whitespace-nowrap">Smoothing</label>
+      <label className="text-xs text-foreground-secondary whitespace-nowrap">Smoothing</label>
       <input
         type="range"
         min={0}
@@ -19,7 +19,7 @@ export function PencilSmoothingSlider() {
         onChange={(e) => setSmoothing(Number(e.target.value))}
         className="w-20 h-1 accent-primary"
       />
-      <span className="text-xs text-text-secondary w-8 text-right">{smoothing}%</span>
+      <span className="text-xs text-foreground-secondary w-8 text-right">{smoothing}%</span>
     </div>
   );
 }

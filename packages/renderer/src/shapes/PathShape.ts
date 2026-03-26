@@ -1,6 +1,5 @@
 import { Graphics } from 'pixi.js';
-import type { BaseNode, SubPath, PathVertex } from '@repo/engine/nodes';
-import type { EngineContext } from '../core/EnginePlugin';
+import type { SubPath, PathVertex } from '@repo/engine/nodes';
 import { BaseShape } from './BaseShape';
 import { drawFills } from './helpers';
 
@@ -17,7 +16,7 @@ function drawSegment(g: Graphics, from: PathVertex, to: PathVertex): void {
   g.bezierCurveTo(cp1x, cp1y, cp2x, cp2y, to.x, to.y);
 }
 
-function drawSubPath(g: Graphics, subPath: SubPath): void {
+function drawSubPath(g: Graphics, subPath: SubPath, forceClose = false): void {
   const { vertices, closed } = subPath;
   if (vertices.length === 0) return;
   const first = vertices[0]!;
@@ -25,18 +24,14 @@ function drawSubPath(g: Graphics, subPath: SubPath): void {
   for (let i = 1; i < vertices.length; i++) {
     drawSegment(g, vertices[i - 1]!, vertices[i]!);
   }
-  if (closed && vertices.length > 1) {
+  if ((closed || forceClose) && vertices.length > 1) {
     drawSegment(g, vertices[vertices.length - 1]!, first);
     g.closePath();
   }
 }
 
 export class PathShape extends BaseShape {
-  constructor(node: BaseNode, context: EngineContext) {
-    super(node, context);
-  }
-
-  protected drawShape(g: Graphics, _inset?: number): void {
+  protected drawShape(g: Graphics): void {
     const pathComp = this.node.components.path;
     if (!pathComp) return;
     for (const subPath of pathComp.subPaths) {
@@ -44,35 +39,18 @@ export class PathShape extends BaseShape {
     }
   }
 
-  // Override redraw for open-path fill behavior
   protected redraw(): void {
     this.graphics.clear();
-    this.drawFillsClosing();
-    this.drawStrokes();
-  }
-
-  // For fills, use drawFills helper but with a callback that always closes subPaths
-  private drawFillsClosing(): void {
+    // Fills: force-close open subPaths (Figma behavior)
     const fills = this.node.components.fills?.fills ?? [];
-    drawFills(this.graphics, fills, (g) => this.drawShapeClosing(g));
-  }
-
-  // Like drawShape but forces all subPaths closed (for fill rendering)
-  private drawShapeClosing(g: Graphics): void {
-    const pathComp = this.node.components.path;
-    if (!pathComp) return;
-    for (const subPath of pathComp.subPaths) {
-      const { vertices } = subPath;
-      if (vertices.length === 0) continue;
-      const first = vertices[0]!;
-      g.moveTo(first.x, first.y);
-      for (let i = 1; i < vertices.length; i++) {
-        drawSegment(g, vertices[i - 1]!, vertices[i]!);
+    drawFills(this.graphics, fills, (g) => {
+      const pathComp = this.node.components.path;
+      if (!pathComp) return;
+      for (const subPath of pathComp.subPaths) {
+        drawSubPath(g, subPath, true);
       }
-      if (vertices.length > 1) {
-        drawSegment(g, vertices[vertices.length - 1]!, first);
-      }
-      g.closePath();
-    }
+    });
+    // Strokes: respect actual closed/open state
+    this.drawStrokes();
   }
 }
