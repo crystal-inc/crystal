@@ -1,6 +1,7 @@
 import { MousePointer2, Hand, Frame, Scissors, Square, Circle, Minus, ArrowUpRight, ImageIcon } from 'lucide-react'
 import { useToolShortcuts } from '@/features/editor/core/hooks/useToolShortcuts'
 import { useTool } from '@/features/editor/core/hooks/useTool'
+import { SHORTCUT_KEYS } from '@/features/editor/core/constants/shortcuts'
 import { openImagePicker } from '@/features/editor/shared/utils/imagePicker'
 import { Toolbar } from '@/features/editor/ui/toolbar'
 import { MoveTool } from '@/features/editor/ui/toolbar/tools/MoveTool'
@@ -52,7 +53,7 @@ function RectangleTool() {
   const { activeTool, activeSubTools, setTool, setSubTool } = useTool()
   const isActive = activeTool === 'shapes' && (activeSubTools['shapes'] ?? 'rectangle') === 'rectangle'
   return (
-    <Toolbar.Button active={isActive} onClick={() => { setSubTool('shapes', 'rectangle'); setTool('shapes') }} label="Rectangle">
+    <Toolbar.Button active={isActive} onClick={() => { setSubTool('shapes', 'rectangle'); setTool('shapes') }} label="Rectangle" shortcut={SHORTCUT_KEYS['rectangle']}>
       <Square size={16} />
     </Toolbar.Button>
   )
@@ -62,7 +63,7 @@ function EllipseTool() {
   const { activeTool, activeSubTools, setTool, setSubTool } = useTool()
   const isActive = activeTool === 'shapes' && activeSubTools['shapes'] === 'ellipse'
   return (
-    <Toolbar.Button active={isActive} onClick={() => { setSubTool('shapes', 'ellipse'); setTool('shapes') }} label="Ellipse">
+    <Toolbar.Button active={isActive} onClick={() => { setSubTool('shapes', 'ellipse'); setTool('shapes') }} label="Ellipse" shortcut={SHORTCUT_KEYS['ellipse']}>
       <Circle size={16} />
     </Toolbar.Button>
   )
@@ -72,7 +73,7 @@ function LineTool() {
   const { activeTool, activeSubTools, setTool, setSubTool } = useTool()
   const isActive = activeTool === 'shapes' && activeSubTools['shapes'] === 'line'
   return (
-    <Toolbar.Button active={isActive} onClick={() => { setSubTool('shapes', 'line'); setTool('shapes') }} label="Line">
+    <Toolbar.Button active={isActive} onClick={() => { setSubTool('shapes', 'line'); setTool('shapes') }} label="Line" shortcut={SHORTCUT_KEYS['line']}>
       <Minus size={16} />
     </Toolbar.Button>
   )
@@ -90,7 +91,7 @@ function ArrowTool() {
 
 function ImageToolButton() {
   return (
-    <Toolbar.Button onClick={() => openImagePicker()} label="Image">
+    <Toolbar.Button onClick={() => openImagePicker()} label="Image" shortcut={SHORTCUT_KEYS['image']}>
       <ImageIcon size={16} />
     </Toolbar.Button>
   )

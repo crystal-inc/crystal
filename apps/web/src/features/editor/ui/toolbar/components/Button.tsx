@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react'
 import { useMenuContext } from './Menu'
+import { ToolbarShortcutBadge } from './ShortcutBadge'
 
 interface ToolbarButtonProps {
   active?: boolean
@@ -7,6 +8,7 @@ interface ToolbarButtonProps {
   children: ReactNode
   title?: string
   label?: string
+  shortcut?: string[]
   className?: string
 }
 
@@ -16,6 +18,7 @@ export function ToolbarButton({
   children,
   title,
   label,
+  shortcut,
   className,
 }: ToolbarButtonProps) {
   const menuCtx = useMenuContext()
@@ -47,6 +50,7 @@ export function ToolbarButton({
       >
         {children}
         {label && <span className="text-sm whitespace-nowrap">{label}</span>}
+        {shortcut && <ToolbarShortcutBadge keys={shortcut} active={active} />}
       </button>
     )
   }
