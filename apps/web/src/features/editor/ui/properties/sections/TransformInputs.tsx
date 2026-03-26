@@ -15,7 +15,7 @@ export function TransformInputs({ nodeId }: { nodeId: string }) {
           <ScrubInput label="W" value={width} onChange={setWidth} readOnly={isLineOrArrow} min={1} />
           <ScrubInput label="H" value={height} onChange={setHeight} readOnly={isLineOrArrow} min={1} />
         </Properties.Grid>
-        <ScrubInput label="\u21BB" value={rotation} onChange={setRotation} suffix="\u00B0" />
+        <ScrubInput label="↻" value={rotation} onChange={setRotation} suffix="°" />
       </Properties.Stack>
     </Properties.Section>
   );
