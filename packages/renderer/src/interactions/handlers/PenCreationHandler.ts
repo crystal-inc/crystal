@@ -2,6 +2,7 @@ import { screenToWorld, getParentWorldOffset } from '@repo/engine/geometry';
 import { findFrameAtPoint } from '@repo/engine/scene';
 import { createNode } from '@repo/engine/nodes';
 import type { PathVertex } from '@repo/engine/nodes';
+import { computeVertexBounds, normalizeVertices } from '@repo/engine/paths';
 import type { InteractionMode } from '../../types';
 import { BaseInputHandler } from '../InteractionLayer';
 import type { PenPreviewRenderer } from '../../rendering/PenPreviewRenderer';
@@ -189,47 +190,21 @@ export class PenCreationHandler extends BaseInputHandler {
     }
   }
 
-  /** Compute bounding box including handles, normalize vertices, and commit to scene graph */
   private commitToSceneGraph(closed: boolean): void {
     if (!this.createdNodeId || this.vertices.length === 0) return;
 
-    let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
-    for (const v of this.vertices) {
-      minX = Math.min(minX, v.x);
-      minY = Math.min(minY, v.y);
-      maxX = Math.max(maxX, v.x);
-      maxY = Math.max(maxY, v.y);
-      if (v.handleIn) {
-        minX = Math.min(minX, v.x + v.handleIn.x);
-        minY = Math.min(minY, v.y + v.handleIn.y);
-        maxX = Math.max(maxX, v.x + v.handleIn.x);
-        maxY = Math.max(maxY, v.y + v.handleIn.y);
-      }
-      if (v.handleOut) {
-        minX = Math.min(minX, v.x + v.handleOut.x);
-        minY = Math.min(minY, v.y + v.handleOut.y);
-        maxX = Math.max(maxX, v.x + v.handleOut.x);
-        maxY = Math.max(maxY, v.y + v.handleOut.y);
-      }
-    }
-
-    const normalizedVertices: PathVertex[] = this.vertices.map((v) => ({
-      x: v.x - minX,
-      y: v.y - minY,
-      handleIn: v.handleIn ? { ...v.handleIn } : null,
-      handleOut: v.handleOut ? { ...v.handleOut } : null,
-      vertexType: v.vertexType,
-    }));
+    const bounds = computeVertexBounds(this.vertices);
+    const normalized = normalizeVertices(this.vertices, bounds);
 
     const state = this.context.state;
     state.updateComponent(this.createdNodeId, 'path', {
-      subPaths: [{ vertices: normalizedVertices, closed }],
+      subPaths: [{ vertices: normalized, closed }],
     });
     state.updateComponent(this.createdNodeId, 'transform', {
-      x: minX,
-      y: minY,
-      width: Math.max(maxX - minX, 1),
-      height: Math.max(maxY - minY, 1),
+      x: bounds.minX,
+      y: bounds.minY,
+      width: Math.max(bounds.maxX - bounds.minX, 1),
+      height: Math.max(bounds.maxY - bounds.minY, 1),
     });
   }
 

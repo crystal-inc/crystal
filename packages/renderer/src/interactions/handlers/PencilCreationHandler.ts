@@ -1,7 +1,7 @@
 import { screenToWorld, getParentWorldOffset } from '@repo/engine/geometry';
 import { findFrameAtPoint } from '@repo/engine/scene';
 import { createNode } from '@repo/engine/nodes';
-import { simplifyPath, fitCurve, smoothingToTolerance } from '@repo/engine/paths';
+import { simplifyPath, fitCurve, smoothingToTolerance, computeVertexBounds } from '@repo/engine/paths';
 import type { InteractionMode } from '../../types';
 import { BaseInputHandler } from '../InteractionLayer';
 import type { PencilPreviewRenderer } from '../../rendering/PencilPreviewRenderer';
@@ -94,26 +94,17 @@ export class PencilCreationHandler extends BaseInputHandler {
       return;
     }
 
-    // Calculate bounds
-    let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+    const bounds = computeVertexBounds(vertices);
     for (const v of vertices) {
-      minX = Math.min(minX, v.x);
-      minY = Math.min(minY, v.y);
-      maxX = Math.max(maxX, v.x);
-      maxY = Math.max(maxY, v.y);
-    }
-
-    // Normalize vertices relative to bounding box origin
-    for (const v of vertices) {
-      v.x -= minX;
-      v.y -= minY;
+      v.x -= bounds.minX;
+      v.y -= bounds.minY;
     }
 
     const node = createNode('path', {
-      x: minX,
-      y: minY,
-      width: Math.max(maxX - minX, 1),
-      height: Math.max(maxY - minY, 1),
+      x: bounds.minX,
+      y: bounds.minY,
+      width: Math.max(bounds.maxX - bounds.minX, 1),
+      height: Math.max(bounds.maxY - bounds.minY, 1),
     });
 
     if (this.parentFrameId) {
