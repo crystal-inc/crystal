@@ -7,7 +7,7 @@ import BackgroundSection from '../sections/BackgroundSection';
 import NodeProperties from './NodeProperties';
 import { FRAME_PRESETS } from '@repo/engine/nodes';
 import { PANEL_WIDTH } from '@repo/renderer/config';
-import { createFrameFromPreset } from '../utils/createFrameFromPreset';
+import { createFrameFromPreset } from '@/features/editor/core/utils/createFrameFromPreset';
 
 const panelStyle: React.CSSProperties = {
   width: PANEL_WIDTH,
