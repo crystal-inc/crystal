@@ -281,4 +281,30 @@ describe('SceneGraph', () => {
       expect(graph.getColorStyles().size).toBe(0);
     });
   });
+
+  describe('migration on restore', () => {
+    it('migrates legacy hex effect colors on restore', () => {
+      const graph = new SceneGraph();
+      const node = createNode('rect');
+      graph.addNode(node);
+      const stored = graph.getNode(node.id)!;
+      (stored.components as any).effects = {
+        effects: [{
+          type: 'dropShadow',
+          visible: true,
+          color: '#ff0000',
+          offset: { x: 0, y: 4 },
+          radius: 4,
+          spread: 0,
+        }],
+      };
+      const snapshot = graph.snapshot();
+
+      const graph2 = new SceneGraph();
+      graph2.restore(snapshot);
+      const restored = graph2.getNode(node.id)!;
+      const effect = restored.components.effects!.effects[0]!;
+      expect(effect.color).toEqual({ r: 1, g: 0, b: 0, a: 1 });
+    });
+  });
 });
