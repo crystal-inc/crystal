@@ -5,6 +5,7 @@ import { useViewportStore } from '@/features/editor/shared/stores/viewport';
 import { useToolStore } from '@/features/editor/shared/stores/tools';
 import { useThemeStore } from '@/shared/stores/theme';
 import { useFrameLockStore } from '@/features/editor/scene/stores/frameLock';
+import { tryReleaseFrameLock } from '@/features/editor/scene/operations/locks';
 
 function parseCssColor(raw: string): number {
   if (raw.startsWith('#')) {
@@ -121,6 +122,7 @@ export function createStateProvider(): CanvasStateProvider {
     setLock: (nodeId, frameId, kind) =>
       useFrameLockStore.getState().setLock(nodeId, frameId, kind),
     clearLock: (nodeId) => useFrameLockStore.getState().clearLock(nodeId),
+    tryReleaseLock: (nodeId) => tryReleaseFrameLock(nodeId),
 
     // Observation
     subscribe: (listener) => {
