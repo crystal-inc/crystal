@@ -20,6 +20,7 @@ function DropLine({ depth, position }: { depth: number; position: 'top' | 'botto
   )
 }
 
+/** Draggable wrapper around LayersRow with drop indicator lines. */
 export function LayersDragRow({
   nodeId,
   nodeType,

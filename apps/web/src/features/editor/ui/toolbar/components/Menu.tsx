@@ -9,8 +9,10 @@ import {
   type ReactNode,
   type ReactElement,
 } from 'react'
+import { createPortal } from 'react-dom'
 import { ChevronDown } from 'lucide-react'
-import { Popover } from '@repo/ui-kit/containers/Popover'
+import { Glass } from '@repo/ui-kit/containers/Glass'
+import { cn } from '@repo/ui-kit/utils/cn'
 import { useClickOutside } from '@/shared/hooks/useClickOutside'
 import { useToolbarContext } from '../context/ToolbarContext'
 
@@ -24,16 +26,19 @@ interface MenuContextValue {
 
 const MenuContext = createContext<MenuContextValue | null>(null)
 
+/** Returns menu context when inside a ToolbarMenu dropdown, null otherwise. */
 export function useMenuContext(): MenuContextValue | null {
   return use(MenuContext)
 }
 
 // --- Slot markers ---
 
+/** Slot marker for the menu trigger icon. */
 function MenuTrigger({ children }: { children: ReactNode }) {
   return <>{children}</>
 }
 
+/** Slot marker for dropdown menu items. */
 function MenuItems({ children }: { children: ReactNode }) {
   return <>{children}</>
 }
@@ -44,6 +49,7 @@ interface ToolbarMenuProps {
   active?: boolean
   onPrimaryClick?: () => void
   children: ReactNode
+  className?: string
 }
 
 /** Extract Trigger and Items slots from children */
@@ -64,15 +70,17 @@ function extractSlots(children: ReactNode): { trigger: ReactNode; items: ReactNo
   return { trigger, items }
 }
 
-function ToolbarMenuRoot({ active = false, onPrimaryClick, children }: ToolbarMenuProps) {
+/** Split button with click action and long-press/chevron dropdown. */
+function ToolbarMenuRoot({ active = false, onPrimaryClick, children, className }: ToolbarMenuProps) {
   const { state } = useToolbarContext()
   const [open, setOpen] = useState(false)
-  const containerRef = useRef<HTMLDivElement>(null)
+  const triggerRef = useRef<HTMLDivElement>(null)
+  const dropdownRef = useRef<HTMLDivElement>(null)
   const longPressTimer = useRef<ReturnType<typeof setTimeout>>(null)
   const didLongPress = useRef(false)
 
   const closeMenu = useCallback(() => setOpen(false), [])
-  useClickOutside(containerRef, closeMenu, open)
+  useClickOutside(dropdownRef, closeMenu, open)
 
   const handleMouseDown = useCallback(() => {
     didLongPress.current = false
@@ -102,10 +110,32 @@ function ToolbarMenuRoot({ active = false, onPrimaryClick, children }: ToolbarMe
   const { trigger, items } = extractSlots(children)
   const isHorizontal = state.orientation === 'horizontal'
 
+  // Calculate dropdown position from trigger's bounding rect
+  const getDropdownStyle = (): React.CSSProperties => {
+    const rect = triggerRef.current?.getBoundingClientRect()
+    if (!rect) return { position: 'fixed' }
+
+    if (isHorizontal) {
+      return {
+        position: 'fixed',
+        left: rect.left,
+        bottom: window.innerHeight - rect.top + 8,
+        zIndex: 60,
+      }
+    }
+    return {
+      position: 'fixed',
+      left: rect.right + 8,
+      top: rect.top,
+      zIndex: 60,
+    }
+  }
+
   return (
-    <div ref={containerRef} className="relative flex items-center">
+    <div className="relative flex items-center">
       {/* Trigger */}
       <div
+        ref={triggerRef}
         className="relative flex items-center rounded-full transition-all duration-200"
         style={
           active
@@ -120,10 +150,11 @@ function ToolbarMenuRoot({ active = false, onPrimaryClick, children }: ToolbarMe
           onMouseDown={handleMouseDown}
           onMouseUp={handleMouseUp}
           onClick={handleClick}
-          className={`
-            flex items-center justify-center w-8 h-8 rounded-full transition-all duration-200 cursor-pointer
-            ${active ? 'text-primary-foreground' : 'text-foreground-secondary hover:bg-surface-hover hover:text-foreground'}
-          `}
+          className={cn(
+            'flex items-center justify-center w-8 h-8 rounded-full transition-all duration-200 cursor-pointer',
+            active ? 'text-primary-foreground' : 'text-foreground-secondary hover:bg-surface-hover hover:text-foreground',
+            className,
+          )}
         >
           {trigger}
         </div>
@@ -141,21 +172,20 @@ function ToolbarMenuRoot({ active = false, onPrimaryClick, children }: ToolbarMe
         </button>
       </div>
 
-      {/* Dropdown */}
-      {open && (
-        <div
-          className={
-            isHorizontal
-              ? 'absolute bottom-full left-0 mb-2'
-              : 'absolute left-full top-0 ml-2'
-          }
-        >
-          <Popover className="bg-[var(--bg)]">
+      {/* Dropdown — portaled to body so Glass backdrop-filter works against the canvas */}
+      {open && createPortal(
+        <Glass>
+          <div
+            ref={dropdownRef}
+            className="flex flex-col gap-0.5 rounded-3xl p-1.5"
+            style={getDropdownStyle()}
+          >
             <MenuContext value={{ closeMenu }}>
               {items}
             </MenuContext>
-          </Popover>
-        </div>
+          </div>
+        </Glass>,
+        document.body,
       )}
     </div>
   )

@@ -6,8 +6,10 @@ export interface PanelContextValue {
   meta: {}
 }
 
+/** Context for panel collapse state, width, and side. */
 export const PanelContext = createContext<PanelContextValue | null>(null)
 
+/** Returns panel state and actions. Throws outside PanelProvider. */
 export function usePanelContext(): PanelContextValue {
   const ctx = use(PanelContext)
   if (!ctx) throw new Error('Panel.* components must be used within <Panel.Provider>')

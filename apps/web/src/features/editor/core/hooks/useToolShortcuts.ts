@@ -2,6 +2,7 @@ import { useKeyDown } from '@/shared/hooks/useKeyDown'
 import { SHORTCUTS, matchesShortcut } from '@/features/editor/core/constants/shortcuts'
 import { useTool } from './useTool'
 
+/** Registers global keyboard shortcuts for tool switching. */
 export function useToolShortcuts() {
   const { setTool, setSubTool } = useTool()
 

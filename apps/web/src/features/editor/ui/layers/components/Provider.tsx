@@ -6,6 +6,7 @@ interface LayersProviderProps {
   children: ReactNode
 }
 
+/** Provides layer collapse state to the layers compound. */
 export function LayersProvider({ children }: LayersProviderProps) {
   const { collapsedIds, setCollapsedIds, toggleCollapse } = useLayerCollapse()
 

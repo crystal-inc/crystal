@@ -21,6 +21,7 @@ export interface LayersRowProps {
   isDropTarget?: boolean
 }
 
+/** Single layer row with selection, hover, collapse toggle, and depth indent. */
 export function LayersRow({
   nodeId,
   nodeType,

@@ -1,3 +1,4 @@
+/** Static page list with add-page button (placeholder). */
 export function LayersPages() {
   return (
     <div className="flex flex-col gap-px">

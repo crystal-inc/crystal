@@ -15,6 +15,7 @@ interface ShortcutBadgeProps {
   active?: boolean
 }
 
+/** Displays keyboard shortcut keys with platform-aware symbols. */
 export function ToolbarShortcutBadge({ keys, active }: ShortcutBadgeProps) {
   return (
     <span

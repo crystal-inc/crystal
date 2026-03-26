@@ -5,6 +5,7 @@ export interface PanelTabProps {
   children: ReactNode
 }
 
+/** Single tab pane rendered by PanelTabs when active. */
 export function PanelTab({ children }: PanelTabProps) {
   return <>{children}</>
 }

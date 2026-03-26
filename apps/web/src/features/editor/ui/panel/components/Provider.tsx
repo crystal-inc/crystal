@@ -28,6 +28,7 @@ function panelReducer(state: PanelState, action: PanelAction): PanelState {
   }
 }
 
+/** Provides panel state (collapsed, width, side) to compound children. */
 export function PanelProvider({ side, defaultWidth, children }: PanelProviderProps) {
   const [state, dispatch] = useReducer(panelReducer, {
     collapsed: false,

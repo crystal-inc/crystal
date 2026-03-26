@@ -5,6 +5,7 @@ interface PanelRootProps {
   children: ReactNode
 }
 
+/** Fixed-position side panel with glass background. Hidden when collapsed. */
 export function PanelRoot({ children }: PanelRootProps) {
   const { state } = usePanelContext()
 

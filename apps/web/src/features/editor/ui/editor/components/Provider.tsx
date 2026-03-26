@@ -20,6 +20,7 @@ function reducer(state: State, action: Action): State {
   }
 }
 
+/** Provides editor UI state (panel visibility toggles) to compound children. */
 export function EditorProvider({ children }: { children: ReactNode }) {
   const [state, dispatch] = useReducer(reducer, {
     leftPanelVisible: true,

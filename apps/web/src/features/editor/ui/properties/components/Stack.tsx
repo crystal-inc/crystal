@@ -7,6 +7,7 @@ interface PropertiesStackProps {
   children: ReactNode;
 }
 
+/** Vertical stack layout for property rows with configurable gap. */
 export function PropertiesStack({ gap, className, children }: PropertiesStackProps) {
   return <PropertyStack gap={gap} className={className}>{children}</PropertyStack>;
 }

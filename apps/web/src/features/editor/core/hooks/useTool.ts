@@ -1,5 +1,6 @@
 import { useToolStore } from '@/features/editor/shared/stores/tools'
 
+/** Wraps Zustand tool store. Returns activeTool, setTool, setSubTool, etc. */
 export function useTool() {
   const activeTool = useToolStore((s) => s.activeTool)
   const activeSubTools = useToolStore((s) => s.activeSubTools)

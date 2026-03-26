@@ -1,5 +1,6 @@
 import { useSceneStore } from '@/features/editor/scene/stores/scene'
 
+/** Wraps Zustand scene store. Returns node CRUD, traversal helpers, and version counters. */
 export function useScene() {
   const getNode = useSceneStore((s) => s.getNode)
   const getChildren = useSceneStore((s) => s.getChildren)

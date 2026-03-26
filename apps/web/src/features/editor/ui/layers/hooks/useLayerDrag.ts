@@ -67,6 +67,7 @@ function applyIntent(
   }
 }
 
+/** Manages layer drag-and-drop with pointer tracking and drop intent resolution. */
 export function useLayerDrag(setCollapsedIds: (fn: (prev: Set<string>) => Set<string>) => void) {
   const [draggingId, setDraggingId] = useState<string | null>(null)
   const [intent, setIntent] = useState<DropIntent>(null)
