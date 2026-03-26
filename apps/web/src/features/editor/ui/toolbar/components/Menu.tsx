@@ -15,8 +15,8 @@ import { Glass } from '@repo/ui-kit/containers/Glass'
 import { cn } from '@repo/ui-kit/utils/cn'
 import { useClickOutside } from '@/shared/hooks/useClickOutside'
 import { useToolbarContext } from '../context/ToolbarContext'
-
-const LONG_PRESS_MS = 300
+import { useLongPress } from '../hooks/useLongPress'
+import { useDropdownPosition } from '../hooks/useDropdownPosition'
 
 // --- Menu Context (for children in dropdown mode) ---
 
@@ -74,33 +74,21 @@ function extractSlots(children: ReactNode): { trigger: ReactNode; items: ReactNo
 function ToolbarMenuRoot({ active = false, onPrimaryClick, children, className }: ToolbarMenuProps) {
   const { state } = useToolbarContext()
   const [open, setOpen] = useState(false)
-  const triggerRef = useRef<HTMLDivElement>(null)
   const dropdownRef = useRef<HTMLDivElement>(null)
-  const longPressTimer = useRef<ReturnType<typeof setTimeout>>(null)
-  const didLongPress = useRef(false)
 
   const closeMenu = useCallback(() => setOpen(false), [])
   useClickOutside(dropdownRef, closeMenu, open)
 
-  const handleMouseDown = useCallback(() => {
-    didLongPress.current = false
-    longPressTimer.current = setTimeout(() => {
-      didLongPress.current = true
-      setOpen((prev) => !prev)
-    }, LONG_PRESS_MS)
-  }, [])
+  const { handleMouseDown, handleMouseUp, didLongPress } = useLongPress(
+    useCallback(() => setOpen((prev) => !prev), []),
+  )
 
-  const handleMouseUp = useCallback(() => {
-    if (longPressTimer.current) {
-      clearTimeout(longPressTimer.current)
-      longPressTimer.current = null
-    }
-  }, [])
+  const { triggerRef, getDropdownStyle } = useDropdownPosition(state.orientation)
 
   const handleClick = useCallback(() => {
     if (didLongPress.current) return
     onPrimaryClick?.()
-  }, [onPrimaryClick])
+  }, [onPrimaryClick, didLongPress])
 
   const handleChevronClick = useCallback((e: React.MouseEvent) => {
     e.stopPropagation()
@@ -108,28 +96,6 @@ function ToolbarMenuRoot({ active = false, onPrimaryClick, children, className }
   }, [])
 
   const { trigger, items } = extractSlots(children)
-  const isHorizontal = state.orientation === 'horizontal'
-
-  // Calculate dropdown position from trigger's bounding rect
-  const getDropdownStyle = (): React.CSSProperties => {
-    const rect = triggerRef.current?.getBoundingClientRect()
-    if (!rect) return { position: 'fixed' }
-
-    if (isHorizontal) {
-      return {
-        position: 'fixed',
-        left: rect.left,
-        bottom: window.innerHeight - rect.top + 8,
-        zIndex: 60,
-      }
-    }
-    return {
-      position: 'fixed',
-      left: rect.right + 8,
-      top: rect.top,
-      zIndex: 60,
-    }
-  }
 
   return (
     <div className="relative flex items-center">

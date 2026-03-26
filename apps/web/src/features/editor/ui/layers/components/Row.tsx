@@ -1,6 +1,7 @@
 import { ChevronDown } from 'lucide-react'
 import { useSelection } from '@/features/editor/core/hooks/useSelection'
 import { useScene } from '@/features/editor/core/hooks/useScene'
+import { useLayersContext } from '../context/LayersContext'
 
 const TYPE_ICONS: Record<string, string> = {
   frame: '⊞',
@@ -13,30 +14,25 @@ const TYPE_ICONS: Record<string, string> = {
 
 export interface LayersRowProps {
   nodeId: string
-  nodeType: string
-  hasChildren: boolean
   depth: number
-  isCollapsed: boolean
-  onToggleCollapse: (id: string) => void
   isDropTarget?: boolean
 }
 
 /** Single layer row with selection, hover, collapse toggle, and depth indent. */
-export function LayersRow({
-  nodeId,
-  nodeType,
-  hasChildren,
-  depth,
-  isCollapsed,
-  onToggleCollapse,
-  isDropTarget,
-}: LayersRowProps) {
+export function LayersRow({ nodeId, depth, isDropTarget }: LayersRowProps) {
   const { selectedIds, select, toggleSelect, setHovered } = useSelection()
   const { getNode } = useScene()
+  const {
+    state: { collapsedIds },
+    actions: { toggleCollapse },
+  } = useLayersContext()
 
   const node = getNode(nodeId)
   const nodeName = node?.name
+  const nodeType = node?.type ?? ''
+  const hasChildren = (node?.components.children?.childrenIds ?? []).length > 0
   const isVisible = node?.components.appearance.visible ?? true
+  const isCollapsed = collapsedIds.has(nodeId)
   const isSelected = selectedIds.has(nodeId)
 
   const handleClick = (e: React.MouseEvent) => {
@@ -68,7 +64,7 @@ export function LayersRow({
           onPointerDown={(e) => e.stopPropagation()}
           onClick={(e) => {
             e.stopPropagation()
-            onToggleCollapse(nodeId)
+            toggleCollapse(nodeId)
           }}
         >
           <ChevronDown

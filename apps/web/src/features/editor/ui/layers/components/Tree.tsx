@@ -34,7 +34,7 @@ function buildFlatItems(
 export function LayersTree() {
   const {
     state: { collapsedIds },
-    actions: { toggleCollapse, setCollapsedIds },
+    actions: { setCollapsedIds },
   } = useLayersContext()
   const { getRootIds, getAllNodes, structuralVersion } = useScene()
 
@@ -67,7 +67,6 @@ export function LayersTree() {
           const node = allNodes.get(id)
           if (!node) return null
 
-          const hasChildren = (node.components.children?.childrenIds ?? []).length > 0
           const isIntoFrame = intent?.type === 'into' && intent.frameId === id
           const insertLineBefore = intent?.type === 'before' && intent.targetId === id
           const insertLineAfter = intent?.type === 'after' && intent.targetId === id
@@ -82,11 +81,7 @@ export function LayersTree() {
             <LayersDragRow
               key={id}
               nodeId={id}
-              nodeType={node.type}
-              hasChildren={hasChildren}
               depth={depth}
-              isCollapsed={collapsedIds.has(id)}
-              onToggleCollapse={toggleCollapse}
               isDropTarget={isIntoFrame}
               insertLineBefore={insertLineBefore || isFirstChildOfTargetFrame}
               insertLineAfter={insertLineAfter}
