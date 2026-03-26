@@ -1,6 +1,38 @@
-import { Container, Graphics, type BLEND_MODES } from 'pixi.js';
+import { Container, FillGradient, Graphics, type BLEND_MODES } from 'pixi.js';
 import type { BaseNode, Fill, Stroke } from '@repo/engine/nodes';
+import type { LinearGradientPaint, RadialGradientPaint, ColorStop } from '@repo/engine';
 import { rgbaToPixi } from '@repo/engine';
+
+function stopsToColorStops(stops: ColorStop[]): { offset: number; color: number }[] {
+  return stops.map((s) => ({ offset: s.position, color: rgbaToPixi(s.color) }));
+}
+
+function buildLinearGradient(paint: LinearGradientPaint): FillGradient {
+  const rad = (paint.angle * Math.PI) / 180;
+  const cos = Math.cos(rad);
+  const sin = Math.sin(rad);
+  return new FillGradient({
+    type: 'linear',
+    start: { x: 0.5 - cos * 0.5, y: 0.5 - sin * 0.5 },
+    end: { x: 0.5 + cos * 0.5, y: 0.5 + sin * 0.5 },
+    colorStops: stopsToColorStops(paint.stops),
+    textureSpace: 'local',
+  });
+}
+
+function buildRadialGradient(paint: RadialGradientPaint): FillGradient {
+  const scaleY = paint.radius.y / (paint.radius.x || 0.001);
+  return new FillGradient({
+    type: 'radial',
+    center: { x: paint.center.x, y: paint.center.y },
+    innerRadius: 0,
+    outerCenter: { x: paint.center.x, y: paint.center.y },
+    outerRadius: paint.radius.x,
+    scale: scaleY,
+    colorStops: stopsToColorStops(paint.stops),
+    textureSpace: 'local',
+  });
+}
 
 /**
  * Draw all visible fills onto a Graphics object using the given shape callback.
@@ -24,15 +56,14 @@ export function drawFills(
         color: rgbaToPixi(paint.color),
         alpha: paint.color.a * fill.opacity,
       });
-    } else if (paint.type === 'linear-gradient' || paint.type === 'radial-gradient') {
-      // TODO: Implement PixiJS FillGradient when verifying exact API
-      // Fallback: render first stop color
-      const fallback = paint.stops[0]?.color ?? { r: 0, g: 0, b: 0, a: 1 };
+    } else if (paint.type === 'linear-gradient') {
+      const gradient = buildLinearGradient(paint);
       drawShape(graphics);
-      graphics.fill({
-        color: rgbaToPixi(fallback),
-        alpha: fallback.a * fill.opacity,
-      });
+      graphics.fill({ fill: gradient, alpha: fill.opacity });
+    } else if (paint.type === 'radial-gradient') {
+      const gradient = buildRadialGradient(paint);
+      drawShape(graphics);
+      graphics.fill({ fill: gradient, alpha: fill.opacity });
     }
     // angular/diamond gradients use CanvasPattern — requires shape-level integration
   }
@@ -66,16 +97,14 @@ export function drawStrokes(
         width: stroke.width,
         alpha: paint.color.a * stroke.opacity,
       });
-    } else if (paint.type === 'linear-gradient' || paint.type === 'radial-gradient') {
-      // TODO: Implement PixiJS FillGradient when verifying exact API
-      // Fallback: render first stop color
-      const fallback = paint.stops[0]?.color ?? { r: 0, g: 0, b: 0, a: 1 };
+    } else if (paint.type === 'linear-gradient') {
+      const gradient = buildLinearGradient(paint);
       drawShape(graphics, inset);
-      graphics.stroke({
-        color: rgbaToPixi(fallback),
-        width: stroke.width,
-        alpha: fallback.a * stroke.opacity,
-      });
+      graphics.stroke({ fill: gradient, width: stroke.width, alpha: stroke.opacity });
+    } else if (paint.type === 'radial-gradient') {
+      const gradient = buildRadialGradient(paint);
+      drawShape(graphics, inset);
+      graphics.stroke({ fill: gradient, width: stroke.width, alpha: stroke.opacity });
     }
     // angular/diamond gradients use CanvasPattern — requires shape-level integration
   }
