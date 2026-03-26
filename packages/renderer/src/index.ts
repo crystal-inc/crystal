@@ -30,6 +30,7 @@ export { CornerRadiusRenderer } from './rendering/CornerRadiusRenderer';
 export { CreationPreviewRenderer } from './rendering/CreationPreviewRenderer';
 export { PathEditRenderer } from './rendering/PathEditRenderer';
 export { PenPreviewRenderer } from './rendering/PenPreviewRenderer';
+export { PencilPreviewRenderer } from './rendering/PencilPreviewRenderer';
 
 // Handlers
 export { NavigationHandler } from './interactions/handlers/NavigationHandler';

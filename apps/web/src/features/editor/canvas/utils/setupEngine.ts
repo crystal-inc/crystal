@@ -17,6 +17,7 @@ import {
   CreationPreviewRenderer,
   PathEditRenderer,
   PenPreviewRenderer,
+  PencilPreviewRenderer,
   ShapeFactory,
   RectShape,
   EllipseShape,
@@ -55,6 +56,7 @@ export function createEngine(): CanvasEngine {
   engine.rendering.register(new CreationPreviewRenderer());
   engine.rendering.register(new PathEditRenderer());
   engine.rendering.register(new PenPreviewRenderer());
+  engine.rendering.register(new PencilPreviewRenderer());
 
   // Interaction handlers
   engine.interactions.register(new NavigationHandler());
