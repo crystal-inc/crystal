@@ -3,12 +3,12 @@ import { useSelection } from '@/features/editor/core/hooks/useSelection'
 import { useScene } from '@/features/editor/core/hooks/useScene'
 
 const TYPE_ICONS: Record<string, string> = {
-  frame: '\u229E',
-  rect: '\u25A1',
-  ellipse: '\u25CB',
+  frame: '⊞',
+  rect: '□',
+  ellipse: '○',
   text: 'T',
-  line: '\u2014',
-  arrow: '\u2192',
+  line: '—',
+  arrow: '→',
 }
 
 export interface LayersRowProps {
