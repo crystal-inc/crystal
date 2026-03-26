@@ -17,6 +17,6 @@ export const Toolbar = {
 } as const
 
 export type { ToolbarContextValue } from './context/ToolbarContext'
-export type { ToolbarMenuItem } from './components/Menu'
 export { useToolbarContext } from './context/ToolbarContext'
 export { useToolbarOrientation } from './hooks/useToolbarOrientation'
+export { useMenuContext } from './components/Menu'

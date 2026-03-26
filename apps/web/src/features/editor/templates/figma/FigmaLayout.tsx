@@ -8,9 +8,6 @@ export function FigmaLayout() {
   return (
     <Editor.Provider>
       <Editor.Shell>
-        <Editor.TopBar>
-          <FigmaToolbar />
-        </Editor.TopBar>
         <Editor.Content>
           <Panel.Provider side="left" defaultWidth={240}>
             <Panel.Root>
@@ -24,6 +21,9 @@ export function FigmaLayout() {
             </Panel.Root>
           </Panel.Provider>
         </Editor.Content>
+        <div className="fixed bottom-4 left-1/2 -translate-x-1/2 z-50">
+          <FigmaToolbar />
+        </div>
       </Editor.Shell>
     </Editor.Provider>
   )

@@ -1,4 +1,14 @@
-import { useState, useRef, useCallback, type ReactNode } from 'react'
+import {
+  useState,
+  useRef,
+  useCallback,
+  createContext,
+  use,
+  Children,
+  isValidElement,
+  type ReactNode,
+  type ReactElement,
+} from 'react'
 import { ChevronDown } from 'lucide-react'
 import { Popover } from '@repo/ui-kit/containers/Popover'
 import { useClickOutside } from '@/shared/hooks/useClickOutside'
@@ -6,31 +16,55 @@ import { useToolbarContext } from '../context/ToolbarContext'
 
 const LONG_PRESS_MS = 300
 
-export interface ToolbarMenuItem {
-  id: string
-  label: string
-  icon: React.ComponentType<{ size?: number }>
-  shortcut?: string[]
-  active?: boolean
+// --- Menu Context (for children in dropdown mode) ---
+
+interface MenuContextValue {
+  closeMenu: () => void
 }
+
+const MenuContext = createContext<MenuContextValue | null>(null)
+
+export function useMenuContext(): MenuContextValue | null {
+  return use(MenuContext)
+}
+
+// --- Slot markers ---
+
+function MenuTrigger({ children }: { children: ReactNode }) {
+  return <>{children}</>
+}
+
+function MenuItems({ children }: { children: ReactNode }) {
+  return <>{children}</>
+}
+
+// --- Menu Component ---
 
 interface ToolbarMenuProps {
   active?: boolean
   onPrimaryClick?: () => void
-  items: ToolbarMenuItem[]
-  onItemSelect?: (id: string) => void
   children: ReactNode
-  title?: string
 }
 
-export function ToolbarMenu({
-  active = false,
-  onPrimaryClick,
-  items,
-  onItemSelect,
-  children,
-  title,
-}: ToolbarMenuProps) {
+/** Extract Trigger and Items slots from children */
+function extractSlots(children: ReactNode): { trigger: ReactNode; items: ReactNode } {
+  let trigger: ReactNode = null
+  let items: ReactNode = null
+
+  Children.forEach(children, (child) => {
+    if (isValidElement(child)) {
+      if (child.type === MenuTrigger) {
+        trigger = (child as ReactElement<{ children: ReactNode }>).props.children
+      } else if (child.type === MenuItems) {
+        items = (child as ReactElement<{ children: ReactNode }>).props.children
+      }
+    }
+  })
+
+  return { trigger, items }
+}
+
+function ToolbarMenuRoot({ active = false, onPrimaryClick, children }: ToolbarMenuProps) {
   const { state } = useToolbarContext()
   const [open, setOpen] = useState(false)
   const containerRef = useRef<HTMLDivElement>(null)
@@ -65,18 +99,12 @@ export function ToolbarMenu({
     setOpen((prev) => !prev)
   }, [])
 
-  const handleItemSelect = useCallback(
-    (id: string) => {
-      onItemSelect?.(id)
-      setOpen(false)
-    },
-    [onItemSelect],
-  )
-
+  const { trigger, items } = extractSlots(children)
   const isHorizontal = state.orientation === 'horizontal'
 
   return (
     <div ref={containerRef} className="relative flex items-center">
+      {/* Trigger */}
       <div
         className="relative flex items-center rounded-full transition-all duration-200"
         style={
@@ -88,36 +116,33 @@ export function ToolbarMenu({
             : undefined
         }
       >
-        <button
-          type="button"
-          onClick={handleClick}
+        <div
           onMouseDown={handleMouseDown}
           onMouseUp={handleMouseUp}
-          title={title}
+          onClick={handleClick}
           className={`
             flex items-center justify-center w-8 h-8 rounded-full transition-all duration-200 cursor-pointer
             ${active ? 'text-primary-foreground' : 'text-foreground-secondary hover:bg-surface-hover hover:text-foreground'}
           `}
         >
-          {children}
-        </button>
+          {trigger}
+        </div>
 
-        {items.length > 0 && (
-          <button
-            type="button"
-            onClick={handleChevronClick}
-            className={`flex items-center justify-center w-4 h-8 -ml-1 mr-1 cursor-pointer transition-colors ${
-              active
-                ? 'text-primary-foreground/60'
-                : 'text-foreground-muted hover:text-foreground'
-            }`}
-          >
-            <ChevronDown size={10} />
-          </button>
-        )}
+        <button
+          type="button"
+          onClick={handleChevronClick}
+          className={`flex items-center justify-center w-4 h-8 -ml-1 mr-1 cursor-pointer transition-colors ${
+            active
+              ? 'text-primary-foreground/60'
+              : 'text-foreground-muted hover:text-foreground'
+          }`}
+        >
+          <ChevronDown size={10} />
+        </button>
       </div>
 
-      {open && items.length > 0 && (
+      {/* Dropdown */}
+      {open && (
         <div
           className={
             isHorizontal
@@ -126,38 +151,18 @@ export function ToolbarMenu({
           }
         >
           <Popover>
-            {items.map((item) => {
-              const Icon = item.icon
-              return (
-                <button
-                  key={item.id}
-                  type="button"
-                  onClick={() => handleItemSelect(item.id)}
-                  className={`
-                    flex items-center gap-3 px-4 py-1.5 rounded-full w-full transition-all duration-200 cursor-pointer
-                    ${
-                      item.active
-                        ? 'text-primary-foreground'
-                        : 'text-foreground-secondary hover:bg-surface-hover hover:text-foreground'
-                    }
-                  `}
-                  style={
-                    item.active
-                      ? {
-                          background: 'var(--primary-gradient)',
-                          boxShadow: 'var(--primary-shadow)',
-                        }
-                      : undefined
-                  }
-                >
-                  <Icon size={16} />
-                  <span className="text-sm whitespace-nowrap">{item.label}</span>
-                </button>
-              )
-            })}
+            <MenuContext value={{ closeMenu }}>
+              {items}
+            </MenuContext>
           </Popover>
         </div>
       )}
     </div>
   )
 }
+
+// Export as compound
+export const ToolbarMenu = Object.assign(ToolbarMenuRoot, {
+  Trigger: MenuTrigger,
+  Items: MenuItems,
+})
