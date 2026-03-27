@@ -27,7 +27,6 @@ export { NodeSyncRenderer } from './rendering/NodeSyncRenderer';
 export { SelectionRenderer } from './rendering/SelectionRenderer';
 export { MarqueeRenderer } from './rendering/MarqueeRenderer';
 export { CornerRadiusRenderer } from './rendering/CornerRadiusRenderer';
-export { CreationPreviewRenderer } from './rendering/CreationPreviewRenderer';
 
 // Handlers
 export { NavigationHandler } from './interactions/handlers/NavigationHandler';
