@@ -3,15 +3,7 @@ import { Properties } from '../index';
 import { ScrubInput } from '@repo/ui-kit/inputs/ScrubInput';
 import { Select } from '@repo/ui-kit/inputs/Select';
 import type { BlendMode } from '@repo/engine/nodes';
-
-const BLEND_OPTIONS = [
-  { value: 'normal', label: 'Normal' },
-  { value: 'multiply', label: 'Multiply' },
-  { value: 'screen', label: 'Screen' },
-  { value: 'overlay', label: 'Overlay' },
-  { value: 'darken', label: 'Darken' },
-  { value: 'lighten', label: 'Lighten' },
-];
+import { BLEND_OPTIONS } from '@/features/editor/core/constants/blendOptions';
 
 export function AppearanceInputs({ nodeId }: { nodeId: string }) {
   const { exists, opacity, blendMode, setOpacity, setBlendMode } = useAppearance(nodeId);
