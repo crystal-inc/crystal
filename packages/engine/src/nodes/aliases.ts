@@ -10,6 +10,7 @@ import type {
   PointsComponent,
   ArrowheadComponent,
   ImageComponent,
+  PathComponent,
 } from './types';
 
 export type FrameNode = BaseNode & {
@@ -80,6 +81,16 @@ export type ImageNode = BaseNode & {
   };
 };
 
+export type PathNode = BaseNode & {
+  type: 'path';
+  components: NodeComponents & {
+    fills: FillComponent;
+    strokes: StrokeComponent;
+    path: PathComponent;
+    effects: EffectsComponent;
+  };
+};
+
 export type SceneNode =
   | FrameNode
   | RectNode
@@ -87,4 +98,5 @@ export type SceneNode =
   | TextNode
   | LineNode
   | ArrowNode
-  | ImageNode;
+  | ImageNode
+  | PathNode;

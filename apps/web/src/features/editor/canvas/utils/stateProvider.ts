@@ -78,6 +78,12 @@ export function createStateProvider(): CanvasStateProvider {
       return cachedThemeResult;
     },
 
+    getToolOptions: () => ({
+      pencilSmoothing: useToolStore.getState().pencilSmoothing,
+    }),
+
+    getEditingPathId: () => useSelectionStore.getState().editingPathId,
+
     getLocks: () => ({
       isEscapeLocked: (nodeId, frameId) =>
         useFrameLockStore.getState().isEscapeLocked(nodeId, frameId),
@@ -121,6 +127,7 @@ export function createStateProvider(): CanvasStateProvider {
     setLock: (nodeId, frameId, kind) =>
       useFrameLockStore.getState().setLock(nodeId, frameId, kind),
     clearLock: (nodeId) => useFrameLockStore.getState().clearLock(nodeId),
+    setEditingPathId: (id) => useSelectionStore.getState().setEditingPathId(id),
 
     // Observation
     subscribe: (listener) => {

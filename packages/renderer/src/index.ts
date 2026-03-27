@@ -28,6 +28,9 @@ export { SelectionRenderer } from './rendering/SelectionRenderer';
 export { MarqueeRenderer } from './rendering/MarqueeRenderer';
 export { CornerRadiusRenderer } from './rendering/CornerRadiusRenderer';
 export { CreationPreviewRenderer } from './rendering/CreationPreviewRenderer';
+export { PathEditRenderer } from './rendering/PathEditRenderer';
+export { PenPreviewRenderer } from './rendering/PenPreviewRenderer';
+export { PencilPreviewRenderer } from './rendering/PencilPreviewRenderer';
 
 // Handlers
 export { NavigationHandler } from './interactions/handlers/NavigationHandler';
@@ -35,6 +38,11 @@ export { CreationHandler } from './interactions/handlers/CreationHandler';
 export { ClipboardHandler } from './interactions/handlers/ClipboardHandler';
 export { SelectionHandler } from './interactions/handlers/SelectionHandler';
 export { KeyboardHandler } from './interactions/handlers/KeyboardHandler';
+export { PenCreationHandler } from './interactions/handlers/PenCreationHandler';
+export { PencilCreationHandler } from './interactions/handlers/PencilCreationHandler';
+
+// Gestures
+export { PathEditInteraction } from './interactions/gestures/PathEditInteraction';
 
 // Shapes
 export { ShapeFactory } from './shapes/ShapeFactory';
@@ -46,3 +54,4 @@ export { TextShape } from './shapes/TextShape';
 export { LineShape } from './shapes/LineShape';
 export { ArrowShape } from './shapes/ArrowShape';
 export { ImageShape } from './shapes/ImageShape';
+export { PathShape } from './shapes/PathShape';

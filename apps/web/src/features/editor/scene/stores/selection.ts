@@ -4,6 +4,7 @@ interface SelectionState {
   selectedIds: Set<string>;
   hoveredId: string | null;
   dropTargetFrameId: string | null;
+  editingPathId: string | null;
 
   /** Replace selection with a single node (e.g. click). */
   select: (id: string) => void;
@@ -17,12 +18,14 @@ interface SelectionState {
   toggleSelect: (id: string) => void;
   setHovered: (id: string | null) => void;
   setDropTargetFrame: (id: string | null) => void;
+  setEditingPathId: (id: string | null) => void;
 }
 
 export const useSelectionStore = create<SelectionState>((set) => ({
   selectedIds: new Set(),
   hoveredId: null,
   dropTargetFrameId: null,
+  editingPathId: null,
 
   select: (id) => set({ selectedIds: new Set([id]) }),
   setSelection: (ids) => set({ selectedIds: new Set(ids) }),
@@ -49,4 +52,5 @@ export const useSelectionStore = create<SelectionState>((set) => ({
 
   setHovered: (id) => set({ hoveredId: id }),
   setDropTargetFrame: (id) => set({ dropTargetFrameId: id }),
+  setEditingPathId: (id) => set({ editingPathId: id }),
 }));
