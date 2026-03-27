@@ -2,7 +2,7 @@
 import { Graphics } from 'pixi.js';
 import { BaseRenderer } from './RenderingLayer';
 import type { DirtyFlags } from '../types';
-import { DOT_SPACING, DOT_RADIUS } from '../config';
+import { DOT_SPACING, DOT_RADIUS, DOT_LOD_THRESHOLD, DOT_MIN_SPACING } from '../config';
 
 export class BackgroundRenderer extends BaseRenderer {
   readonly name = 'background';
@@ -35,11 +35,23 @@ export class BackgroundRenderer extends BaseRenderer {
 
     this.graphics.clear();
 
-    const spacing = DOT_SPACING * scale;
-    if (spacing < 4) return;
+    // Progressive LOD: double spacing at each threshold, skip dots that
+    // would be too dense.  The raw spacing is the base grid scaled by zoom.
+    let spacing = DOT_SPACING * scale;
+    let lod = 1;
+    while (spacing < DOT_LOD_THRESHOLD) {
+      spacing *= 2;
+      lod *= 2;
+    }
 
-    const offsetX = viewportX % spacing;
-    const offsetY = viewportY % spacing;
+    // Fully hidden when even the coarsest level is too dense
+    if (spacing < DOT_MIN_SPACING) return;
+
+    // Crossfade: alpha goes from 0→1 as spacing moves across the threshold
+    const alpha = Math.min(1, (spacing - DOT_MIN_SPACING) / (DOT_LOD_THRESHOLD - DOT_MIN_SPACING));
+
+    const offsetX = ((viewportX % spacing) + spacing) % spacing;
+    const offsetY = ((viewportY % spacing) + spacing) % spacing;
 
     for (let x = offsetX; x < screenWidth; x += spacing) {
       for (let y = offsetY; y < screenHeight; y += spacing) {
@@ -47,7 +59,7 @@ export class BackgroundRenderer extends BaseRenderer {
       }
     }
 
-    this.graphics.fill({ color: dotColor, alpha: 1 });
+    this.graphics.fill({ color: dotColor, alpha });
   }
 
   destroy(): void {

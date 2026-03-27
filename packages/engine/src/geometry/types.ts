@@ -52,5 +52,6 @@ export interface ResizeModifiers {
 }
 
 export interface ScaleModifiers {
+  shift: boolean;
   alt: boolean;
 }

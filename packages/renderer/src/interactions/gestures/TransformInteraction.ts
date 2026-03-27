@@ -38,6 +38,13 @@ const HANDLE_CURSORS: Record<HandlePosition, string> = {
   w: 'ew-resize',
 };
 
+/** Returns the first entry. Caller must ensure map is non-empty. */
+function firstEntry<K, V>(map: Map<K, V>): [K, V] {
+  const entry = map.entries().next();
+  if (entry.done) throw new Error('firstEntry called on empty map');
+  return entry.value;
+}
+
 export class TransformInteraction implements CanvasInteraction {
   private state: TransformState | null = null;
   private cursorSet = false;
@@ -147,23 +154,20 @@ export class TransformInteraction implements CanvasInteraction {
       y: worldPoint.y - startWorldCursor.y,
     };
 
-    const isSingle = startNodes.size === 1;
     let updates: Map<string, Partial<TransformSnapshot>>;
 
-    if (mode === 'resize' && handle) {
-      if (isSingle) {
-        const [nodeId, snap] = startNodes.entries().next().value as [string, TransformSnapshot];
-        const partial = computeResizeSingle(snap, handle, delta, { shift, alt });
-        updates = new Map([[nodeId, partial]]);
+    if ((mode === 'resize' || mode === 'scale') && handle) {
+      const isSingle = startNodes.size === 1;
+      const [firstId, firstSnap] = isSingle ? firstEntry(startNodes) : [null, null];
+
+      if (mode === 'resize') {
+        updates = isSingle
+          ? new Map([[firstId!, computeResizeSingle(firstSnap!, handle, delta, { shift, alt })]])
+          : computeResize(startNodes, startBounds, handle, delta, { shift, alt });
       } else {
-        updates = computeResize(startNodes, startBounds, handle, delta, { shift, alt });
-      }
-    } else if (mode === 'scale' && handle) {
-      if (isSingle) {
-        const [nodeId, snap] = startNodes.entries().next().value as [string, TransformSnapshot];
-        updates = computeScaleSingle(nodeId, snap, handle, delta, { alt }, startDescendants);
-      } else {
-        updates = computeScale(startNodes, startCenter, handle, delta, startBounds, startDescendants, { alt });
+        updates = isSingle
+          ? computeScaleSingle(firstId!, firstSnap!, handle, delta, { shift, alt }, startDescendants)
+          : computeScale(startNodes, startCenter, handle, delta, startBounds, startDescendants, { shift, alt });
       }
     } else if (mode === 'rotate') {
       updates = computeRotate(startNodes, startCenter, startAngle, worldPoint, shift);
@@ -177,22 +181,17 @@ export class TransformInteraction implements CanvasInteraction {
       const node = graph.getNode(id);
       if (!node) continue;
 
-      const isTopLevelSelected = startNodes.has(id);
-      const localPartial: Record<string, number> = {};
+      const offset = startNodes.has(id)
+        ? getParentWorldOffset(graph, node.parentId)
+        : { x: 0, y: 0 };
 
-      if (isTopLevelSelected) {
-        const parentOffset = getParentWorldOffset(graph, node.parentId);
-        if (partial.x !== undefined) localPartial.x = partial.x - parentOffset.x;
-        if (partial.y !== undefined) localPartial.y = partial.y - parentOffset.y;
-      } else {
-        if (partial.x !== undefined) localPartial.x = partial.x;
-        if (partial.y !== undefined) localPartial.y = partial.y;
-      }
-      if (partial.width !== undefined) localPartial.width = partial.width;
-      if (partial.height !== undefined) localPartial.height = partial.height;
-      if (partial.rotation !== undefined) localPartial.rotation = partial.rotation;
-
-      state.updateComponent(id, 'transform', localPartial);
+      state.updateComponent(id, 'transform', {
+        ...(partial.x !== undefined && { x: partial.x - offset.x }),
+        ...(partial.y !== undefined && { y: partial.y - offset.y }),
+        ...(partial.width !== undefined && { width: partial.width }),
+        ...(partial.height !== undefined && { height: partial.height }),
+        ...(partial.rotation !== undefined && { rotation: partial.rotation }),
+      });
     }
   }
 

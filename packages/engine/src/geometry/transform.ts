@@ -65,7 +65,11 @@ export function getRotatedCornersWorld(
 }
 
 /** Anchor offset from center in local (unrotated) space for the OPPOSITE side of a handle. */
-function getAnchorLocalOffset(handle: HandlePosition, w: number, h: number): Point {
+function getAnchorLocalOffset(
+  handle: HandlePosition,
+  w: number,
+  h: number,
+): Point {
   const hw = w / 2;
   const hh = h / 2;
   switch (handle) {
@@ -81,7 +85,10 @@ function getAnchorLocalOffset(handle: HandlePosition, w: number, h: number): Poi
 }
 
 /** Anchor point in world space on the AABB (opposite corner/edge of the handle). */
-function getAnchorWorldPointAABB(handle: HandlePosition, bounds: Bounds): Point {
+function getAnchorWorldPointAABB(
+  handle: HandlePosition,
+  bounds: Bounds,
+): Point {
   const { x, y, width, height } = bounds;
   switch (handle) {
     case 'se': return { x, y };
@@ -124,43 +131,59 @@ export function computeResizeSingle(
   if (moveBottom) dh += localDy;
   if (moveTop) dh -= localDy;
 
-  if (modifiers.alt) { dw *= 2; dh *= 2; }
+  if (modifiers.alt) {
+    dw *= 2;
+    dh *= 2;
+  }
 
-  let newW = snap.width + dw;
-  let newH = snap.height + dh;
+  let width = snap.width + dw;
+  let height = snap.height + dh;
 
   if (modifiers.shift && snap.width > 0 && snap.height > 0) {
     const ar = snap.width / snap.height;
     const isHorz = handle === 'e' || handle === 'w';
     const isVert = handle === 'n' || handle === 's';
     if (isHorz) {
-      newH = newW / ar;
+      height = width / ar;
     } else if (isVert) {
-      newW = newH * ar;
+      width = height * ar;
     } else {
-      newH = newW / ar;
+      height = width / ar;
     }
   }
 
-  newW = Math.max(1, newW);
-  newH = Math.max(1, newH);
+  let flipX = false;
+  let flipY = false;
+  if (width < 0) {
+    width = -width;
+    flipX = true;
+  }
+  if (height < 0) {
+    height = -height;
+    flipY = true;
+  }
+  width = Math.max(1, width);
+  height = Math.max(1, height);
 
   const cx = snap.x + snap.width / 2;
   const cy = snap.y + snap.height / 2;
 
   if (modifiers.alt) {
-    return { x: cx - newW / 2, y: cy - newH / 2, width: newW, height: newH };
+    return { x: cx - width / 2, y: cy - height / 2, width, height };
   }
 
-  const anchorLocal = getAnchorLocalOffset(handle, snap.width, snap.height);
-  const anchorWx = cx + anchorLocal.x * cos - anchorLocal.y * sin;
-  const anchorWy = cy + anchorLocal.x * sin + anchorLocal.y * cos;
+  const anchor = getAnchorLocalOffset(handle, snap.width, snap.height);
+  const anchorWx = cx + anchor.x * cos - anchor.y * sin;
+  const anchorWy = cy + anchor.x * sin + anchor.y * cos;
 
-  const newAnchorLocal = getAnchorLocalOffset(handle, newW, newH);
-  const newCx = anchorWx - (newAnchorLocal.x * cos - newAnchorLocal.y * sin);
-  const newCy = anchorWy - (newAnchorLocal.x * sin + newAnchorLocal.y * cos);
+  const resizedAnchor = getAnchorLocalOffset(handle, width, height);
+  const rax = flipX ? -resizedAnchor.x : resizedAnchor.x;
+  const ray = flipY ? -resizedAnchor.y : resizedAnchor.y;
 
-  return { x: newCx - newW / 2, y: newCy - newH / 2, width: newW, height: newH };
+  const centerX = anchorWx - (rax * cos - ray * sin);
+  const centerY = anchorWy - (rax * sin + ray * cos);
+
+  return { x: centerX - width / 2, y: centerY - height / 2, width, height };
 }
 
 /**
@@ -195,14 +218,25 @@ export function computeScaleSingle(
   } else {
     const dx = handle.includes('w') ? -localDx : localDx;
     const dy = handle.includes('n') ? -localDy : localDy;
-    const diag = snap.width + snap.height;
-    scaleFactor = diag > 0 ? (diag + dx + dy) / diag : 1;
+    if (modifiers.shift) {
+      const sx = snap.width > 0 ? (snap.width + dx) / snap.width : 1;
+      const sy = snap.height > 0 ? (snap.height + dy) / snap.height : 1;
+      scaleFactor = Math.abs(dx) > Math.abs(dy) ? sx : sy;
+    } else {
+      const diag = snap.width + snap.height;
+      scaleFactor = diag > 0 ? (diag + dx + dy) / diag : 1;
+    }
   }
 
+  let flipped = false;
+  if (scaleFactor < 0) {
+    scaleFactor = -scaleFactor;
+    flipped = true;
+  }
   scaleFactor = Math.max(0.01, scaleFactor);
 
-  const newW = Math.max(1, snap.width * scaleFactor);
-  const newH = Math.max(1, snap.height * scaleFactor);
+  const width = Math.max(1, snap.width * scaleFactor);
+  const height = Math.max(1, snap.height * scaleFactor);
 
   const cx = snap.x + snap.width / 2;
   const cy = snap.y + snap.height / 2;
@@ -210,17 +244,20 @@ export function computeScaleSingle(
   const result = new Map<string, Partial<TransformSnapshot>>();
 
   if (modifiers.alt) {
-    result.set(nodeId, { x: cx - newW / 2, y: cy - newH / 2, width: newW, height: newH });
+    result.set(nodeId, { x: cx - width / 2, y: cy - height / 2, width, height });
   } else {
-    const anchorLocal = getAnchorLocalOffset(handle, snap.width, snap.height);
-    const anchorWx = cx + anchorLocal.x * cos - anchorLocal.y * sin;
-    const anchorWy = cy + anchorLocal.x * sin + anchorLocal.y * cos;
+    const anchor = getAnchorLocalOffset(handle, snap.width, snap.height);
+    const anchorWx = cx + anchor.x * cos - anchor.y * sin;
+    const anchorWy = cy + anchor.x * sin + anchor.y * cos;
 
-    const newAnchorLocal = getAnchorLocalOffset(handle, newW, newH);
-    const newCx = anchorWx - (newAnchorLocal.x * cos - newAnchorLocal.y * sin);
-    const newCy = anchorWy - (newAnchorLocal.x * sin + newAnchorLocal.y * cos);
+    const scaledAnchor = getAnchorLocalOffset(handle, width, height);
+    const sax = flipped ? -scaledAnchor.x : scaledAnchor.x;
+    const say = flipped ? -scaledAnchor.y : scaledAnchor.y;
 
-    result.set(nodeId, { x: newCx - newW / 2, y: newCy - newH / 2, width: newW, height: newH });
+    const centerX = anchorWx - (sax * cos - say * sin);
+    const centerY = anchorWy - (sax * sin + say * cos);
+
+    result.set(nodeId, { x: centerX - width / 2, y: centerY - height / 2, width, height });
   }
 
   for (const [id, desc] of startDescendants) {
@@ -234,6 +271,8 @@ export function computeScaleSingle(
 
   return result;
 }
+
+/** AABB-based resize for multi-selection. */
 export function computeResize(
   startNodes: Map<string, TransformSnapshot>,
   startBounds: Bounds,
@@ -358,13 +397,19 @@ export function computeScale(
   } else {
     const dx = handle.includes('w') ? -cursorDelta.x : cursorDelta.x;
     const dy = handle.includes('n') ? -cursorDelta.y : cursorDelta.y;
-    const diag = startBounds.width + startBounds.height;
-    scaleFactor = diag > 0 ? (diag + dx + dy) / diag : 1;
+    if (modifiers.shift) {
+      const sx = startBounds.width > 0 ? (startBounds.width + dx) / startBounds.width : 1;
+      const sy = startBounds.height > 0 ? (startBounds.height + dy) / startBounds.height : 1;
+      scaleFactor = Math.abs(dx) > Math.abs(dy) ? sx : sy;
+    } else {
+      const diag = startBounds.width + startBounds.height;
+      scaleFactor = diag > 0 ? (diag + dx + dy) / diag : 1;
+    }
   }
 
+  if (scaleFactor < 0) scaleFactor = -scaleFactor;
   scaleFactor = Math.max(0.01, scaleFactor);
 
-  // Pivot: opposite corner by default, center with Alt
   const pivot = modifiers.alt
     ? startCenter
     : getAnchorWorldPointAABB(handle, startBounds);

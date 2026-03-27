@@ -11,12 +11,14 @@ import { LineTool } from '@/features/editor/ui/toolbar/tools/LineTool'
 import { ArrowTool } from '@/features/editor/ui/toolbar/tools/ArrowTool'
 import { ImageTool } from '@/features/editor/ui/toolbar/tools/ImageTool'
 import { PenTool } from '@/features/editor/ui/toolbar/tools/PenTool'
+import { PencilTool } from '@/features/editor/ui/toolbar/tools/PencilTool'
 import { TextTool } from '@/features/editor/ui/toolbar/tools/TextTool'
 import { CommentTool } from '@/features/editor/ui/toolbar/tools/CommentTool'
 import { ComponentsTool } from '@/features/editor/ui/toolbar/tools/ComponentsTool'
 import { MoveMenuTrigger } from '@/features/editor/ui/toolbar/triggers/MoveMenuTrigger'
 import { FrameMenuTrigger } from '@/features/editor/ui/toolbar/triggers/FrameMenuTrigger'
 import { ShapeMenuTrigger } from '@/features/editor/ui/toolbar/triggers/ShapeMenuTrigger'
+import { PenMenuTrigger } from '@/features/editor/ui/toolbar/triggers/PenMenuTrigger'
 
 export function FigmaToolbar() {
   useToolShortcuts()
@@ -53,7 +55,13 @@ export function FigmaToolbar() {
               <ImageTool />
             </Toolbar.Menu.Items>
           </Toolbar.Menu>
-          <PenTool />
+          <Toolbar.Menu active={activeTool === 'pen'} onPrimaryClick={() => setTool('pen')}>
+            <Toolbar.Menu.Trigger><PenMenuTrigger /></Toolbar.Menu.Trigger>
+            <Toolbar.Menu.Items>
+              <PenTool />
+              <PencilTool />
+            </Toolbar.Menu.Items>
+          </Toolbar.Menu>
           <TextTool />
         </Toolbar.Bar>
 
