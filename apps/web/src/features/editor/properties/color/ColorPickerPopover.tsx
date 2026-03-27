@@ -133,9 +133,11 @@ export function ColorPickerPopover({ paint, opacity, onChange, onClose, anchorRe
       <div className="border-t border-border pt-2 mt-1">
         <DocumentColors onSelect={(color) => onChange({ type: 'solid', color }, opacity)} />
       </div>
-      <div className="border-t border-border pt-2 mt-1">
-        <ColorStylesPanel currentPaint={paint} onApplyStyle={(stylePaint, styleId) => onChange(stylePaint, opacity, styleId)} />
-      </div>
+      {!solidOnly && (
+        <div className="border-t border-border pt-2 mt-1">
+          <ColorStylesPanel currentPaint={paint} onApplyStyle={(stylePaint, styleId) => onChange(stylePaint, opacity, styleId)} />
+        </div>
+      )}
     </div>,
     document.body,
   );

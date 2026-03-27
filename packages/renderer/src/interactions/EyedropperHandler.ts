@@ -23,6 +23,7 @@ export class EyedropperHandler extends BaseInputHandler {
     onPick: (color: RGBA) => void,
     onCancel: () => void,
   ): void {
+    this.deactivate();
     this.onPick = onPick;
     this.onCancel = onCancel;
 
