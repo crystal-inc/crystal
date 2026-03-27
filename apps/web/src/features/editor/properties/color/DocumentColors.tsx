@@ -1,4 +1,4 @@
-import { rgbaToCss } from '@repo/engine';
+import { rgbaToCss, rgbaToHex } from '@repo/engine';
 import type { RGBA } from '@repo/engine';
 import { useDocumentColors } from './useDocumentColors';
 
@@ -14,9 +14,9 @@ export function DocumentColors({ onSelect }: DocumentColorsProps) {
     <div className="flex flex-col gap-1">
       <span className="text-[10px] text-foreground-muted uppercase">Document colors</span>
       <div className="flex flex-wrap gap-1">
-        {colors.map((color, i) => (
+        {colors.map((color) => (
           <button
-            key={i} type="button"
+            key={`${rgbaToHex(color)}:${color.a.toFixed(3)}`} type="button"
             className="w-5 h-5 rounded-sm border border-border hover:border-foreground-muted"
             style={{ backgroundColor: rgbaToCss(color) }}
             onClick={() => onSelect(color)}

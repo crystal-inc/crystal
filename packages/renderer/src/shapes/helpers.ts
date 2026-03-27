@@ -2,6 +2,7 @@ import { Container, FillGradient, Graphics, type BLEND_MODES } from 'pixi.js';
 import type { BaseNode, Fill, Stroke } from '@repo/engine/nodes';
 import type { LinearGradientPaint, RadialGradientPaint, ColorStop } from '@repo/engine';
 import { rgbaToPixi } from '@repo/engine';
+import type { GradientPatternCache } from '../rendering/GradientPatternCache';
 
 /**
  * Group fills/strokes by blendMode so each group can be drawn into a
@@ -60,35 +61,45 @@ function buildRadialGradient(paint: RadialGradientPaint): FillGradient {
  * The shape callback should call graphics path commands (roundRect, ellipse, etc.)
  * WITHOUT calling fill/stroke — this function handles that.
  */
+export interface PatternFillOptions {
+  patternCache: GradientPatternCache;
+  width: number;
+  height: number;
+}
+
 export function drawFills(
   graphics: Graphics,
   fills: Fill[],
   drawShape: (g: Graphics) => void,
+  patternOpts?: PatternFillOptions,
 ): void {
   const groups = groupByBlendMode(fills);
 
   if (groups.size <= 1) {
-    // Fast path: single blend mode (or empty) — draw directly
     for (const [mode, group] of groups) {
       graphics.blendMode = mode as BLEND_MODES;
       for (const fill of group) {
-        drawFill(graphics, fill, drawShape);
+        drawFill(graphics, fill, drawShape, patternOpts);
       }
     }
   } else {
-    // Multiple blend modes — separate Graphics per group
     for (const [mode, group] of groups) {
       const child = new Graphics();
       child.blendMode = mode as BLEND_MODES;
       for (const fill of group) {
-        drawFill(child, fill, drawShape);
+        drawFill(child, fill, drawShape, patternOpts);
       }
       graphics.addChild(child);
     }
   }
 }
 
-function drawFill(g: Graphics, fill: Fill, drawShape: (g: Graphics) => void): void {
+function drawFill(
+  g: Graphics,
+  fill: Fill,
+  drawShape: (g: Graphics) => void,
+  patternOpts?: PatternFillOptions,
+): void {
   const { paint } = fill;
   if (paint.type === 'solid') {
     drawShape(g);
@@ -104,8 +115,20 @@ function drawFill(g: Graphics, fill: Fill, drawShape: (g: Graphics) => void): vo
     const gradient = buildRadialGradient(paint);
     drawShape(g);
     g.fill({ fill: gradient, alpha: fill.opacity });
+  } else if (
+    (paint.type === 'angular-gradient' || paint.type === 'diamond-gradient') &&
+    patternOpts
+  ) {
+    const texture = patternOpts.patternCache.getOrCreate(
+      paint,
+      patternOpts.width,
+      patternOpts.height,
+    );
+    if (texture) {
+      drawShape(g);
+      g.fill({ texture, alpha: fill.opacity, textureSpace: 'local' });
+    }
   }
-  // angular/diamond gradients use CanvasPattern — requires shape-level integration
 }
 
 /**
@@ -116,6 +139,7 @@ export function drawStrokes(
   graphics: Graphics,
   strokes: Stroke[],
   drawShape: (g: Graphics, inset: number) => void,
+  patternOpts?: PatternFillOptions,
 ): void {
   const groups = groupByBlendMode(strokes);
 
@@ -123,7 +147,7 @@ export function drawStrokes(
     for (const [mode, group] of groups) {
       graphics.blendMode = mode as BLEND_MODES;
       for (const stroke of group) {
-        drawStroke(graphics, stroke, drawShape);
+        drawStroke(graphics, stroke, drawShape, patternOpts);
       }
     }
   } else {
@@ -131,14 +155,19 @@ export function drawStrokes(
       const child = new Graphics();
       child.blendMode = mode as BLEND_MODES;
       for (const stroke of group) {
-        drawStroke(child, stroke, drawShape);
+        drawStroke(child, stroke, drawShape, patternOpts);
       }
       graphics.addChild(child);
     }
   }
 }
 
-function drawStroke(g: Graphics, stroke: Stroke, drawShape: (g: Graphics, inset: number) => void): void {
+function drawStroke(
+  g: Graphics,
+  stroke: Stroke,
+  drawShape: (g: Graphics, inset: number) => void,
+  patternOpts?: PatternFillOptions,
+): void {
   const { paint } = stroke;
   const halfW = stroke.width / 2;
   const inset =
@@ -161,8 +190,20 @@ function drawStroke(g: Graphics, stroke: Stroke, drawShape: (g: Graphics, inset:
     const gradient = buildRadialGradient(paint);
     drawShape(g, inset);
     g.stroke({ fill: gradient, width: stroke.width, alpha: stroke.opacity });
+  } else if (
+    (paint.type === 'angular-gradient' || paint.type === 'diamond-gradient') &&
+    patternOpts
+  ) {
+    const texture = patternOpts.patternCache.getOrCreate(
+      paint,
+      patternOpts.width,
+      patternOpts.height,
+    );
+    if (texture) {
+      drawShape(g, inset);
+      g.stroke({ texture, width: stroke.width, alpha: stroke.opacity, textureSpace: 'local' });
+    }
   }
-  // angular/diamond gradients use CanvasPattern — requires shape-level integration
 }
 
 /**

@@ -18,7 +18,11 @@ function buildTextStyle(node: BaseNode): Partial<TextStyle> {
     fontFamily: text.fontFamily,
     fontSize: text.fontSize,
     fontWeight: String(text.fontWeight) as TextStyle['fontWeight'],
-    fill: fill?.paint.type === 'solid' ? rgbaToCss(fill.paint.color) : '#000000',
+    fill: fill
+      ? fill.paint.type === 'solid'
+        ? rgbaToCss(fill.paint.color)
+        : rgbaToCss(fill.paint.stops[0]?.color ?? { r: 0, g: 0, b: 0, a: 1 })
+      : '#000000',
     wordWrap: true,
     wordWrapWidth: width,
     lineHeight,

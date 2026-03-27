@@ -1,12 +1,13 @@
+import { Texture } from 'pixi.js';
 import type { AngularGradientPaint, DiamondGradientPaint } from '@repo/engine';
 import { sampleGradient } from '@repo/engine';
 
-type CacheablePaint = AngularGradientPaint | DiamondGradientPaint;
+export type CacheablePaint = AngularGradientPaint | DiamondGradientPaint;
 
-const MAX_PATTERN_SIZE = 256;
+const MAX_PATTERN_SIZE = 1024;
 
 export class GradientPatternCache {
-  private cache = new Map<string, CanvasPattern | null>();
+  private cache = new Map<string, Texture>();
 
   get size(): number {
     return this.cache.size;
@@ -30,31 +31,30 @@ export class GradientPatternCache {
     paint: CacheablePaint,
     width: number,
     height: number,
-    ctx2d: CanvasRenderingContext2D,
-  ): CanvasPattern | null {
+  ): Texture | null {
     const key = this.getCacheKey(paint, width, height);
-    if (this.cache.has(key)) return this.cache.get(key)!;
-    const pattern = this.renderPattern(paint, width, height, ctx2d);
-    this.cache.set(key, pattern);
-    return pattern;
+    const cached = this.cache.get(key);
+    if (cached) return cached;
+    const texture = this.renderTexture(paint, width, height);
+    if (texture) this.cache.set(key, texture);
+    return texture;
   }
 
-  private renderPattern(
+  private renderTexture(
     paint: CacheablePaint,
     width: number,
     height: number,
-    ctx2d: CanvasRenderingContext2D,
-  ): CanvasPattern | null {
+  ): Texture | null {
     const w = Math.min(Math.ceil(width), MAX_PATTERN_SIZE);
     const h = Math.min(Math.ceil(height), MAX_PATTERN_SIZE);
 
     const offscreen = document.createElement('canvas');
     offscreen.width = w;
     offscreen.height = h;
-    const offCtx = offscreen.getContext('2d');
-    if (!offCtx) return null;
+    const ctx = offscreen.getContext('2d');
+    if (!ctx) return null;
 
-    const imageData = offCtx.createImageData(w, h);
+    const imageData = ctx.createImageData(w, h);
     const data = imageData.data;
     const cx = paint.center.x * w;
     const cy = paint.center.y * h;
@@ -66,7 +66,8 @@ export class GradientPatternCache {
         if (paint.type === 'angular-gradient') {
           const angle = Math.atan2(y - cy, x - cx);
           const offsetAngle = (paint.angle * Math.PI) / 180;
-          t = ((angle - offsetAngle + 3 * Math.PI) % (2 * Math.PI)) / (2 * Math.PI);
+          // Start from top (12 o'clock), sweep clockwise — matches Figma behavior
+          t = ((angle - offsetAngle + Math.PI * 0.5 + 4 * Math.PI) % (2 * Math.PI)) / (2 * Math.PI);
         } else {
           const rx = (paint as DiamondGradientPaint).radius.x * w || 1;
           const ry = (paint as DiamondGradientPaint).radius.y * h || 1;
@@ -84,15 +85,22 @@ export class GradientPatternCache {
       }
     }
 
-    offCtx.putImageData(imageData, 0, 0);
-    return ctx2d.createPattern(offscreen, 'no-repeat');
+    ctx.putImageData(imageData, 0, 0);
+    return Texture.from(offscreen);
   }
 
   clear(): void {
+    for (const texture of this.cache.values()) {
+      texture.destroy(true);
+    }
     this.cache.clear();
   }
 
   invalidate(key: string): void {
-    this.cache.delete(key);
+    const texture = this.cache.get(key);
+    if (texture) {
+      texture.destroy(true);
+      this.cache.delete(key);
+    }
   }
 }

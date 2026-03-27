@@ -1,4 +1,4 @@
-import { describe, it, expect, vi } from 'vitest';
+import { describe, it, expect } from 'vitest';
 import { PathShape } from '../../src/shapes/PathShape';
 import type { BaseNode, PathVertex, SubPath } from '@repo/engine/nodes';
 
@@ -13,7 +13,7 @@ function makePathNode(subPaths: SubPath[]): BaseNode {
       appearance: { opacity: 1, visible: true, locked: false, blendMode: 'normal' },
       path: { subPaths, fillRule: 'nonzero' },
       fills: { fills: [] },
-      strokes: { strokes: [{ color: '#000', width: 1, opacity: 1, position: 'center', visible: true }] },
+      strokes: { strokes: [{ paint: { type: 'solid', color: { r: 0, g: 0, b: 0, a: 1 } }, width: 1, opacity: 1, position: 'center', visible: true }] },
       effects: { effects: [] },
     },
   } as BaseNode;

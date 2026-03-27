@@ -65,14 +65,14 @@ export function SaturationBrightnessArea({ hsva, onChange }: SaturationBrightnes
   const onPointerUp = useCallback(() => { dragging.current = false; }, []);
 
   return (
-    <div className="relative w-full aspect-square">
+    <div className="relative w-full aspect-square" role="application" aria-label="Color saturation and brightness">
       <canvas
         ref={canvasRef} width={256} height={256}
         className="w-full h-full rounded-sm cursor-crosshair"
         onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={onPointerUp}
       />
       <div
-        className="absolute w-3 h-3 -translate-x-1/2 -translate-y-1/2 border-2 border-white rounded-full shadow-sm pointer-events-none"
+        className="absolute w-3 h-3 -translate-x-1/2 -translate-y-1/2 border-2 border-foreground rounded-full shadow-sm pointer-events-none"
         style={{ left: `${hsva.s * 100}%`, top: `${(1 - hsva.v) * 100}%` }}
       />
     </div>

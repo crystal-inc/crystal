@@ -69,7 +69,11 @@ export function migrateEffect(effect: unknown): Effect {
   if (!isEffectLegacy(effect)) return effect as Effect;
   const legacy = effect as Record<string, unknown>;
   return {
-    ...(legacy as unknown as Effect),
+    type: legacy.type as Effect['type'],
+    visible: legacy.visible as boolean,
     color: hexToRgba(legacy.color as string),
+    offset: legacy.offset as { x: number; y: number } | undefined,
+    radius: legacy.radius as number,
+    spread: legacy.spread as number | undefined,
   };
 }

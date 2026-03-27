@@ -9,6 +9,10 @@ export function interpolateColor(a: RGBA, b: RGBA, t: number): RGBA {
   };
 }
 
+/**
+ * Sample a gradient at position t (0-1).
+ * Stops must be sorted by ascending position.
+ */
 export function sampleGradient(stops: ColorStop[], t: number): RGBA {
   if (stops.length === 0) return { r: 0, g: 0, b: 0, a: 1 };
   if (stops.length === 1) return stops[0]!.color;
