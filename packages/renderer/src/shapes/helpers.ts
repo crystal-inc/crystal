@@ -3,6 +3,27 @@ import type { BaseNode, Fill, Stroke } from '@repo/engine/nodes';
 import type { LinearGradientPaint, RadialGradientPaint, ColorStop } from '@repo/engine';
 import { rgbaToPixi } from '@repo/engine';
 
+/**
+ * Group fills/strokes by blendMode so each group can be drawn into a
+ * separate Graphics instance (PixiJS blendMode is per-display-object).
+ */
+function groupByBlendMode<T extends { blendMode?: string; visible: boolean }>(
+  items: T[],
+): Map<string, T[]> {
+  const groups = new Map<string, T[]>();
+  for (const item of items) {
+    if (!item.visible) continue;
+    const mode = item.blendMode ?? 'normal';
+    let group = groups.get(mode);
+    if (!group) {
+      group = [];
+      groups.set(mode, group);
+    }
+    group.push(item);
+  }
+  return groups;
+}
+
 function stopsToColorStops(stops: ColorStop[]): { offset: number; color: number }[] {
   return stops.map((s) => ({ offset: s.position, color: rgbaToPixi(s.color) }));
 }
@@ -44,27 +65,47 @@ export function drawFills(
   fills: Fill[],
   drawShape: (g: Graphics) => void,
 ): void {
-  for (const fill of fills) {
-    if (!fill.visible) continue;
-    graphics.blendMode = (fill.blendMode ?? 'normal') as BLEND_MODES;
-    const { paint } = fill;
-    if (paint.type === 'solid') {
-      drawShape(graphics);
-      graphics.fill({
-        color: rgbaToPixi(paint.color),
-        alpha: paint.color.a * fill.opacity,
-      });
-    } else if (paint.type === 'linear-gradient') {
-      const gradient = buildLinearGradient(paint);
-      drawShape(graphics);
-      graphics.fill({ fill: gradient, alpha: fill.opacity });
-    } else if (paint.type === 'radial-gradient') {
-      const gradient = buildRadialGradient(paint);
-      drawShape(graphics);
-      graphics.fill({ fill: gradient, alpha: fill.opacity });
+  const groups = groupByBlendMode(fills);
+
+  if (groups.size <= 1) {
+    // Fast path: single blend mode (or empty) — draw directly
+    for (const [mode, group] of groups) {
+      graphics.blendMode = mode as BLEND_MODES;
+      for (const fill of group) {
+        drawFill(graphics, fill, drawShape);
+      }
     }
-    // angular/diamond gradients use CanvasPattern — requires shape-level integration
+  } else {
+    // Multiple blend modes — separate Graphics per group
+    for (const [mode, group] of groups) {
+      const child = new Graphics();
+      child.blendMode = mode as BLEND_MODES;
+      for (const fill of group) {
+        drawFill(child, fill, drawShape);
+      }
+      graphics.addChild(child);
+    }
   }
+}
+
+function drawFill(g: Graphics, fill: Fill, drawShape: (g: Graphics) => void): void {
+  const { paint } = fill;
+  if (paint.type === 'solid') {
+    drawShape(g);
+    g.fill({
+      color: rgbaToPixi(paint.color),
+      alpha: paint.color.a * fill.opacity,
+    });
+  } else if (paint.type === 'linear-gradient') {
+    const gradient = buildLinearGradient(paint);
+    drawShape(g);
+    g.fill({ fill: gradient, alpha: fill.opacity });
+  } else if (paint.type === 'radial-gradient') {
+    const gradient = buildRadialGradient(paint);
+    drawShape(g);
+    g.fill({ fill: gradient, alpha: fill.opacity });
+  }
+  // angular/diamond gradients use CanvasPattern — requires shape-level integration
 }
 
 /**
@@ -76,34 +117,52 @@ export function drawStrokes(
   strokes: Stroke[],
   drawShape: (g: Graphics, inset: number) => void,
 ): void {
-  for (const stroke of strokes) {
-    if (!stroke.visible) continue;
-    graphics.blendMode = (stroke.blendMode ?? 'normal') as BLEND_MODES;
-    const { paint } = stroke;
-    const halfW = stroke.width / 2;
-    const inset =
-      stroke.position === 'inside' ? halfW :
-      stroke.position === 'outside' ? -halfW :
-      0;
+  const groups = groupByBlendMode(strokes);
 
-    if (paint.type === 'solid') {
-      drawShape(graphics, inset);
-      graphics.stroke({
-        color: rgbaToPixi(paint.color),
-        width: stroke.width,
-        alpha: paint.color.a * stroke.opacity,
-      });
-    } else if (paint.type === 'linear-gradient') {
-      const gradient = buildLinearGradient(paint);
-      drawShape(graphics, inset);
-      graphics.stroke({ fill: gradient, width: stroke.width, alpha: stroke.opacity });
-    } else if (paint.type === 'radial-gradient') {
-      const gradient = buildRadialGradient(paint);
-      drawShape(graphics, inset);
-      graphics.stroke({ fill: gradient, width: stroke.width, alpha: stroke.opacity });
+  if (groups.size <= 1) {
+    for (const [mode, group] of groups) {
+      graphics.blendMode = mode as BLEND_MODES;
+      for (const stroke of group) {
+        drawStroke(graphics, stroke, drawShape);
+      }
     }
-    // angular/diamond gradients use CanvasPattern — requires shape-level integration
+  } else {
+    for (const [mode, group] of groups) {
+      const child = new Graphics();
+      child.blendMode = mode as BLEND_MODES;
+      for (const stroke of group) {
+        drawStroke(child, stroke, drawShape);
+      }
+      graphics.addChild(child);
+    }
   }
+}
+
+function drawStroke(g: Graphics, stroke: Stroke, drawShape: (g: Graphics, inset: number) => void): void {
+  const { paint } = stroke;
+  const halfW = stroke.width / 2;
+  const inset =
+    stroke.position === 'inside' ? halfW :
+    stroke.position === 'outside' ? -halfW :
+    0;
+
+  if (paint.type === 'solid') {
+    drawShape(g, inset);
+    g.stroke({
+      color: rgbaToPixi(paint.color),
+      width: stroke.width,
+      alpha: paint.color.a * stroke.opacity,
+    });
+  } else if (paint.type === 'linear-gradient') {
+    const gradient = buildLinearGradient(paint);
+    drawShape(g, inset);
+    g.stroke({ fill: gradient, width: stroke.width, alpha: stroke.opacity });
+  } else if (paint.type === 'radial-gradient') {
+    const gradient = buildRadialGradient(paint);
+    drawShape(g, inset);
+    g.stroke({ fill: gradient, width: stroke.width, alpha: stroke.opacity });
+  }
+  // angular/diamond gradients use CanvasPattern — requires shape-level integration
 }
 
 /**

@@ -58,6 +58,7 @@ export class GradientPatternCache {
     const data = imageData.data;
     const cx = paint.center.x * w;
     const cy = paint.center.y * h;
+    const sortedStops = [...paint.stops].sort((a, b) => a.position - b.position);
 
     for (let y = 0; y < h; y++) {
       for (let x = 0; x < w; x++) {
@@ -74,7 +75,7 @@ export class GradientPatternCache {
           t = dx + dy;
         }
 
-        const color = sampleGradient(paint.stops, t);
+        const color = sampleGradient(sortedStops, t);
         const i = (y * w + x) * 4;
         data[i] = Math.round(color.r * 255);
         data[i + 1] = Math.round(color.g * 255);
