@@ -5,9 +5,11 @@ import { Section } from '@repo/ui-kit/layout/Section';
 import { ScrubInput } from '@repo/ui-kit/inputs/ScrubInput';
 import { IconButton } from '@repo/ui-kit/buttons/IconButton';
 import type { Effect } from '@repo/engine/nodes';
+import { rgbaToHex, BLACK } from '@repo/engine';
 import type { SectionProps } from './NodeProperties';
 import { PropertyGrid, PropertyStack } from '@repo/ui-kit/layout/PropertyGrid';
-import { HexInput } from '@repo/ui-kit/inputs/HexInput';
+import { ColorSwatch } from '../color/ColorSwatch';
+import { ColorPickerPopover } from '../color/ColorPickerPopover';
 
 const EFFECT_LABELS: Record<Effect['type'], string> = {
   dropShadow: 'Drop Shadow',
@@ -17,8 +19,8 @@ const EFFECT_LABELS: Record<Effect['type'], string> = {
 };
 
 const DEFAULT_EFFECTS: Record<Effect['type'], Effect> = {
-  dropShadow: { type: 'dropShadow', visible: true, color: '#000000', offset: { x: 0, y: 4 }, radius: 4, spread: 0 },
-  innerShadow: { type: 'innerShadow', visible: true, color: '#000000', offset: { x: 0, y: 2 }, radius: 4, spread: 0 },
+  dropShadow: { type: 'dropShadow', visible: true, color: BLACK, offset: { x: 0, y: 4 }, radius: 4, spread: 0 },
+  innerShadow: { type: 'innerShadow', visible: true, color: BLACK, offset: { x: 0, y: 2 }, radius: 4, spread: 0 },
   blur: { type: 'blur', visible: true, radius: 4 },
   backgroundBlur: { type: 'backgroundBlur', visible: true, radius: 10 },
 };
@@ -33,7 +35,9 @@ function EffectRow({
   onRemove: () => void;
 }) {
   const [expanded, setExpanded] = useState(false);
+  const [colorPickerRect, setColorPickerRect] = useState<DOMRect | null>(null);
   const isShadow = effect.type === 'dropShadow' || effect.type === 'innerShadow';
+  const effectColor = effect.color ?? BLACK;
 
   return (
     <PropertyStack gap="1">
@@ -57,14 +61,26 @@ function EffectRow({
           {isShadow && (
             <>
               <div className="flex items-center gap-1.5">
-                <div
-                  className="w-5 h-5 rounded shrink-0 border"
-                  style={{ background: effect.color ?? '#000000', borderColor: 'var(--panel-separator)' }}
+                <ColorSwatch
+                  paint={{ type: 'solid', color: effectColor }}
+                  size={20}
+                  onClick={(e) => setColorPickerRect((e.currentTarget as HTMLElement).getBoundingClientRect())}
                 />
-                <HexInput
-                  value={effect.color ?? '#000000'}
-                  onChange={(v) => onUpdate({ color: v })}
-                />
+                {colorPickerRect && (
+                  <ColorPickerPopover
+                    paint={{ type: 'solid', color: effectColor }}
+                    opacity={1}
+                    onChange={(paint) => {
+                      if (paint.type === 'solid') onUpdate({ color: paint.color });
+                    }}
+                    onClose={() => setColorPickerRect(null)}
+                    anchorRect={colorPickerRect}
+                    solidOnly
+                  />
+                )}
+                <span className="flex-1 text-[11px] text-foreground font-mono truncate">
+                  {rgbaToHex(effectColor)}
+                </span>
               </div>
               <PropertyGrid>
                 <ScrubInput label="X" value={effect.offset?.x ?? 0} onChange={(v) => onUpdate({ offset: { x: v, y: effect.offset?.y ?? 0 } })} />
@@ -123,16 +139,14 @@ export default function EffectsSection({ nodeId }: SectionProps) {
           <IconButton icon={Plus} variant="compact" size={10} onClick={() => setShowPicker((v) => !v)} />
           {showPicker && (
             <div
-              className="absolute right-0 top-5 z-50 rounded shadow-lg py-1 min-w-[140px]"
-              style={{ background: 'var(--panel-bg)', border: '0.5px solid var(--panel-separator)' }}
+              className="absolute right-0 top-5 z-50 rounded shadow-lg py-1 min-w-[140px] bg-surface border border-border"
             >
               {(Object.keys(DEFAULT_EFFECTS) as Effect['type'][]).map((type) => (
                 <button
                   key={type}
                   type="button"
                   onClick={() => addEffect(type)}
-                  className="w-full text-left px-3 py-1.5 text-[11px] text-foreground-secondary hover:text-foreground transition-colors cursor-pointer"
-                  style={{ background: 'transparent' }}
+                  className="w-full text-left px-3 py-1.5 text-[11px] bg-transparent text-foreground-secondary hover:text-foreground transition-colors cursor-pointer"
                 >
                   {EFFECT_LABELS[type]}
                 </button>

@@ -1,8 +1,16 @@
 import { Container, Graphics } from 'pixi.js';
 import type { BaseNode } from '@repo/engine/nodes';
 import type { EngineContext } from '../core/EnginePlugin';
-import { applyTransform, drawFills, drawStrokes } from './helpers';
+import { applyTransform, drawFills, drawStrokes, type PatternFillOptions } from './helpers';
 import { applyEffects } from './applyEffects';
+import { GradientPatternCache } from '../rendering/GradientPatternCache';
+
+let sharedPatternCache = new GradientPatternCache();
+
+/** Clear the shared gradient pattern texture cache. Call on engine destroy. */
+export function clearPatternCache(): void {
+  sharedPatternCache.clear();
+}
 
 export abstract class BaseShape {
   readonly container: Container;
@@ -46,14 +54,19 @@ export abstract class BaseShape {
     this.drawStrokes();
   }
 
+  protected getPatternOpts(): PatternFillOptions {
+    const { width, height } = this.node.components.transform;
+    return { patternCache: sharedPatternCache, width, height };
+  }
+
   protected drawFills(): void {
     const fills = this.node.components.fills?.fills ?? [];
-    drawFills(this.graphics, fills, (g) => this.drawShape(g));
+    drawFills(this.graphics, fills, (g) => this.drawShape(g), this.getPatternOpts());
   }
 
   protected drawStrokes(): void {
     const strokes = this.node.components.strokes?.strokes ?? [];
-    drawStrokes(this.graphics, strokes, (g, inset) => this.drawShape(g, inset));
+    drawStrokes(this.graphics, strokes, (g, inset) => this.drawShape(g, inset), this.getPatternOpts());
   }
 
   protected abstract drawShape(g: Graphics, inset?: number): void;

@@ -28,6 +28,7 @@ function createMockContext(editingPathId: string | null = 'path_1') {
         }]]),
       })),
       updateComponent: vi.fn(),
+      getViewport: vi.fn(() => ({ x: 0, y: 0, scale: 1 })),
     },
     keyboard: { onKeydown: vi.fn(() => vi.fn()) },
   };

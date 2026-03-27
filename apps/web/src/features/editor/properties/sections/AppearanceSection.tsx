@@ -5,15 +5,7 @@ import { Select } from '@repo/ui-kit/inputs/Select';
 import { PropertyGrid } from '@repo/ui-kit/layout/PropertyGrid';
 import type { SectionProps } from './NodeProperties';
 import type { BlendMode } from '@repo/engine/nodes';
-
-const BLEND_OPTIONS = [
-  { value: 'normal', label: 'Normal' },
-  { value: 'multiply', label: 'Multiply' },
-  { value: 'screen', label: 'Screen' },
-  { value: 'overlay', label: 'Overlay' },
-  { value: 'darken', label: 'Darken' },
-  { value: 'lighten', label: 'Lighten' },
-];
+import { BLEND_OPTIONS } from './blendOptions';
 
 export default function AppearanceSection({ nodeId }: SectionProps) {
   const updateComponent = useSceneStore((s) => s.updateComponent);
