@@ -12,7 +12,6 @@ import {
   SelectionRenderer,
   MarqueeRenderer,
   CornerRadiusRenderer,
-  CreationPreviewRenderer,
   ShapeFactory,
   RectShape,
   EllipseShape,
@@ -46,7 +45,6 @@ export function createEngine(): CanvasEngine {
   engine.rendering.register(new SelectionRenderer());
   engine.rendering.register(new MarqueeRenderer());
   engine.rendering.register(new CornerRadiusRenderer());
-  engine.rendering.register(new CreationPreviewRenderer());
 
   // Interaction handlers
   engine.interactions.register(new NavigationHandler());
