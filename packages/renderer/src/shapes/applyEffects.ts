@@ -4,7 +4,9 @@ import type { RGBA } from '@repo/engine';
 import { rgbaToPixi, BLACK, WHITE } from '@repo/engine';
 import { drawRoundedRect } from './helpers';
 
-const res = window.devicePixelRatio ?? 1;
+function getResolution(): number {
+  return window.devicePixelRatio ?? 1;
+}
 
 function drawShadowShape(g: Graphics, node: BaseNode, color: RGBA): void {
   g.clear();
@@ -131,7 +133,7 @@ export function applyEffects(
         const blur = new BlurFilter({
           strength: effect.radius,
           quality,
-          resolution: res,
+          resolution: getResolution(),
         });
         blur.padding = effect.radius * 4;
         blurFilters.push(blur);
@@ -185,7 +187,7 @@ function createBlur(radius: number, offset?: { x: number; y: number }, spread = 
   const blur = new BlurFilter({
     strength: radius,
     quality,
-    resolution: res,
+    resolution: getResolution(),
   });
   const offsetMax = Math.max(
     Math.abs(offset?.x ?? 0),

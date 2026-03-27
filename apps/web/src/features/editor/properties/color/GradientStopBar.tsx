@@ -77,7 +77,7 @@ export function GradientStopBar({ stops, selectedIndex, onChange, onSelectStop }
     >
       {stops.map((stop, i) => (
         <div
-          key={i}
+          key={`${stop.position.toFixed(4)}-${stop.color.r.toFixed(3)}-${stop.color.g.toFixed(3)}-${stop.color.b.toFixed(3)}`}
           className={`absolute top-1/2 -translate-x-1/2 -translate-y-1/2 w-3 h-5 rounded-sm border-2 cursor-grab ${
             i === selectedIndex ? 'border-white' : 'border-foreground-muted'
           }`}

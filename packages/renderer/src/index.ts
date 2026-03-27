@@ -42,13 +42,9 @@ export { EyedropperHandler } from './interactions/EyedropperHandler';
 export { PenCreationHandler } from './interactions/handlers/PenCreationHandler';
 export { PencilCreationHandler } from './interactions/handlers/PencilCreationHandler';
 
-// Gestures
-export { PathEditInteraction } from './interactions/gestures/PathEditInteraction';
-
 // Shapes
-export { GradientPatternCache } from './shapes/gradientCache';
 export { ShapeFactory } from './shapes/ShapeFactory';
-export { BaseShape } from './shapes/BaseShape';
+export { BaseShape, clearPatternCache } from './shapes/BaseShape';
 export { RectShape } from './shapes/RectShape';
 export { EllipseShape } from './shapes/EllipseShape';
 export { FrameShape } from './shapes/FrameShape';

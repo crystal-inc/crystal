@@ -57,13 +57,16 @@ export function ColorInputs({ hsva, onChange }: ColorInputsProps) {
           <NumberField value={Math.round(rgba.b * 255)} onChange={(v) => handleRgbChange('b', v)} min={0} max={255} />
         </div>
       )}
-      {mode === 'hsl' && (
-        <div className="flex gap-1 flex-1">
-          <NumberField value={Math.round(hsva.h)} onChange={(v) => handleHslChange('h', v)} min={0} max={360} />
-          <NumberField value={Math.round(rgbaToHsla(rgba).s * 100)} onChange={(v) => handleHslChange('s', v)} min={0} max={100} />
-          <NumberField value={Math.round(rgbaToHsla(rgba).l * 100)} onChange={(v) => handleHslChange('l', v)} min={0} max={100} />
-        </div>
-      )}
+      {mode === 'hsl' && (() => {
+        const hsla = rgbaToHsla(rgba);
+        return (
+          <div className="flex gap-1 flex-1">
+            <NumberField value={Math.round(hsva.h)} onChange={(v) => handleHslChange('h', v)} min={0} max={360} />
+            <NumberField value={Math.round(hsla.s * 100)} onChange={(v) => handleHslChange('s', v)} min={0} max={100} />
+            <NumberField value={Math.round(hsla.l * 100)} onChange={(v) => handleHslChange('l', v)} min={0} max={100} />
+          </div>
+        );
+      })()}
     </div>
   );
 }

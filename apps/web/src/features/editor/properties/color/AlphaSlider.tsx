@@ -1,6 +1,7 @@
 import { useRef, useCallback } from 'react';
 import { hsvaToRgba, rgbaToCss } from '@repo/engine';
 import type { HSVA } from '@repo/engine';
+import { CHECKERBOARD_STYLE } from './checkerboard';
 
 interface AlphaSliderProps {
   hsva: HSVA;
@@ -26,16 +27,14 @@ export function AlphaSlider({ hsva, onChange }: AlphaSliderProps) {
 
   return (
     <div className="relative h-3 w-full rounded-sm cursor-pointer overflow-hidden">
-      <div
-        className="absolute inset-0"
-        style={{
-          backgroundImage: 'linear-gradient(45deg, #ccc 25%, transparent 25%, transparent 75%, #ccc 75%), linear-gradient(45deg, #ccc 25%, transparent 25%, transparent 75%, #ccc 75%)',
-          backgroundSize: '8px 8px',
-          backgroundPosition: '0 0, 4px 4px',
-        }}
-      />
+      <div className="absolute inset-0" style={CHECKERBOARD_STYLE} />
       <div
         ref={barRef}
+        role="slider"
+        aria-label="Alpha"
+        aria-valuemin={0}
+        aria-valuemax={100}
+        aria-valuenow={Math.round(hsva.a * 100)}
         className="absolute inset-0"
         style={{ background: `linear-gradient(to right, transparent, ${opaqueColor})` }}
         onPointerDown={(e) => { dragging.current = true; (e.target as HTMLElement).setPointerCapture(e.pointerId); handlePointer(e); }}
@@ -43,7 +42,7 @@ export function AlphaSlider({ hsva, onChange }: AlphaSliderProps) {
         onPointerUp={() => { dragging.current = false; }}
       >
         <div
-          className="absolute top-1/2 -translate-x-1/2 -translate-y-1/2 w-3 h-3 border-2 border-white rounded-full shadow-sm pointer-events-none"
+          className="absolute top-1/2 -translate-x-1/2 -translate-y-1/2 w-3 h-3 border-2 border-foreground rounded-full shadow-sm pointer-events-none"
           style={{ left: `${hsva.a * 100}%` }}
         />
       </div>

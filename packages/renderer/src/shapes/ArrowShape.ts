@@ -1,7 +1,5 @@
 import { Graphics } from 'pixi.js';
-import type { BaseNode } from '@repo/engine/nodes';
 import { rgbaToPixi } from '@repo/engine';
-import type { EngineContext } from '../core/EnginePlugin';
 import { BaseShape } from './BaseShape';
 
 const ARROWHEAD_LENGTH = 10;
@@ -30,11 +28,8 @@ function drawArrowhead(
 }
 
 export class ArrowShape extends BaseShape {
-  constructor(node: BaseNode, context: EngineContext) {
-    super(node, context);
-  }
-
-  // Arrows don't have fills — only strokes with arrowheads
+  // Arrows only support solid paint strokes — gradient strokes are skipped.
+  // Arrowheads require custom line drawing that doesn't go through drawStrokes.
   protected redraw(): void {
     this.graphics.clear();
     this.drawArrow();

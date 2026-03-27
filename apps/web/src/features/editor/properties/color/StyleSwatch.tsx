@@ -90,12 +90,16 @@ export function StyleSwatch({ style, onApply, onEdit, onDelete }: StyleSwatchPro
     setContextMenu({ x: rect.right, y: rect.bottom });
   }, []);
 
+  const cancelledRef = useRef(false);
+
   const startRename = useCallback(() => {
+    cancelledRef.current = false;
     setRenameName(style.name);
     setRenaming(true);
   }, [style.name]);
 
   const commitRename = useCallback(() => {
+    if (cancelledRef.current) return;
     const trimmed = renameName.trim();
     if (trimmed && trimmed !== style.name) {
       updateColorStyle(style.id, { name: trimmed });
@@ -108,6 +112,7 @@ export function StyleSwatch({ style, onApply, onEdit, onDelete }: StyleSwatchPro
       if (e.key === 'Enter') {
         commitRename();
       } else if (e.key === 'Escape') {
+        cancelledRef.current = true;
         setRenaming(false);
       }
     },

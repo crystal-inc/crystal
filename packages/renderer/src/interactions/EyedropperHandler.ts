@@ -94,10 +94,6 @@ export class EyedropperHandler extends BaseInputHandler {
   }
 
   destroy(): void {
-    if (this.escapeHandler) {
-      document.removeEventListener('keydown', this.escapeHandler);
-    }
-    this.onPick = null;
-    this.onCancel = null;
+    this.deactivate();
   }
 }
