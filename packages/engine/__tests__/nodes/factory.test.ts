@@ -68,6 +68,20 @@ describe('createNode', () => {
     expect(node.components.transform.width).toBe(100);
   });
 
+  it('creates a path with path, strokes, fills, and effects components', () => {
+    const node = createNode('path');
+    expect(node.type).toBe('path');
+    expect(hasComponent(node, 'path')).toBe(true);
+    expect(hasComponent(node, 'strokes')).toBe(true);
+    expect(hasComponent(node, 'fills')).toBe(true);
+    expect(hasComponent(node, 'effects')).toBe(true);
+    expect(hasComponent(node, 'points')).toBe(false);
+    if (hasComponent(node, 'path')) {
+      expect(node.components.path.subPaths).toEqual([]);
+      expect(node.components.path.fillRule).toBe('nonzero');
+    }
+  });
+
   it('applies component overrides', () => {
     const node = createNode('rect', undefined, {
       fills: {
