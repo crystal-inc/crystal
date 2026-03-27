@@ -1,4 +1,4 @@
-import { useCallback, useRef, useEffect } from 'react';
+import { useCallback, useRef, useEffect, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { rgbaToHsva, hsvaToRgba } from '@repo/engine';
 import type { Paint, HSVA, GradientPaint, ColorStop } from '@repo/engine';
@@ -7,8 +7,6 @@ import { HueSlider } from './HueSlider';
 import { AlphaSlider } from './AlphaSlider';
 import { ColorInputs } from './ColorInputs';
 import { GradientPanel } from './GradientPanel';
-import { DocumentColors } from './DocumentColors';
-import { ColorStylesPanel } from './ColorStylesPanel';
 
 type PaintTab = Paint['type'];
 
@@ -27,6 +25,7 @@ interface ColorPickerPopoverProps {
   onClose: () => void;
   anchorRect: DOMRect;
   solidOnly?: boolean;
+  extraTabs?: ReactNode;
 }
 
 function paintToDefaultGradient(paint: Paint, type: GradientPaint['type']): GradientPaint {
@@ -43,7 +42,7 @@ function paintToDefaultGradient(paint: Paint, type: GradientPaint['type']): Grad
   }
 }
 
-export function ColorPickerPopover({ paint, opacity, onChange, onClose, anchorRect, solidOnly }: ColorPickerPopoverProps) {
+export function ColorPickerPopover({ paint, opacity, onChange, onClose, anchorRect, solidOnly, extraTabs }: ColorPickerPopoverProps) {
   const popoverRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -132,14 +131,7 @@ export function ColorPickerPopover({ paint, opacity, onChange, onClose, anchorRe
         <GradientPanel paint={paint} onChange={handleGradientChange} />
       )}
 
-      <div className="border-t border-border pt-2 mt-1">
-        <DocumentColors onSelect={(color) => onChange({ type: 'solid', color }, opacity)} />
-      </div>
-      {!solidOnly && (
-        <div className="border-t border-border pt-2 mt-1">
-          <ColorStylesPanel currentPaint={paint} onApplyStyle={(stylePaint, styleId) => onChange(stylePaint, opacity, styleId)} />
-        </div>
-      )}
+      {extraTabs}
     </div>,
     document.body,
   );

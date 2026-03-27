@@ -17,7 +17,8 @@
     "./inputs/Select": "./src/inputs/Select.tsx",
     "./inputs/InputRow": "./src/inputs/InputRow.tsx",
     "./layout/PropertyGrid": "./src/layout/PropertyGrid.tsx",
-    "./list/drag": "./src/list/drag/index.ts"
+    "./list/drag": "./src/list/drag/index.ts",
+    "./color": "./src/color/index.ts"
   },
   "scripts": {
     "lint": "eslint . --max-warnings 0",
@@ -33,6 +34,7 @@
     "typescript": "5.9.2"
   },
   "dependencies": {
+    "@repo/engine": "workspace:*",
     "clsx": "^2.1.1",
     "lucide-react": "^0.511.0",
     "react": "^19.2.0",
