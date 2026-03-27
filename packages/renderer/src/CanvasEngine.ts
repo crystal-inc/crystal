@@ -6,6 +6,7 @@ import { KeyboardEmitter } from './core/KeyboardEmitter';
 import { SystemLayer } from './systems/SystemLayer';
 import { InteractionLayer } from './interactions/InteractionLayer';
 import { RenderingLayer } from './rendering/RenderingLayer';
+import { clearPatternCache } from './shapes/BaseShape';
 import type { EnginePlugin } from './core/EnginePlugin';
 
 export class CanvasEngine {
@@ -141,6 +142,7 @@ export class CanvasEngine {
       this.context.keyboard.destroy();
     }
 
+    clearPatternCache();
     this.app?.destroy(true);
     this.app = null;
     this.context = null;

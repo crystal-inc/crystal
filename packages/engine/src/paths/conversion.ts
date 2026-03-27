@@ -53,6 +53,3 @@ export function lineToSubPath(points: [number, number][]): SubPath {
   };
 }
 
-export function arrowToSubPath(points: [number, number][]): SubPath {
-  return lineToSubPath(points);
-}

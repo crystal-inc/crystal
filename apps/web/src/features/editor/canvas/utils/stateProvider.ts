@@ -124,6 +124,12 @@ export function createStateProvider(): CanvasStateProvider {
     setCursor: () => {
       // Canvas manages cursor directly via CSS on the canvas element.
     },
+    startEyedropper: (_onPick, _onCancel) => {
+      // Stub — will be wired when EyedropperHandler is registered
+    },
+    stopEyedropper: () => {
+      // Stub
+    },
     setLock: (nodeId, frameId, kind) =>
       useFrameLockStore.getState().setLock(nodeId, frameId, kind),
     clearLock: (nodeId) => useFrameLockStore.getState().clearLock(nodeId),
