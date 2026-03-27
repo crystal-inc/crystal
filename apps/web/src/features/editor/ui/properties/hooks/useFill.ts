@@ -10,7 +10,14 @@ export function useFill(nodeId: string) {
     fills,
     addFill: () => {
       updateComponent(nodeId, 'fills', {
-        fills: [...fills, { type: 'solid', color: '#D9D9D9', opacity: 1, visible: true }],
+        fills: [
+          ...fills,
+          {
+            paint: { type: 'solid', color: { r: 0.851, g: 0.851, b: 0.851, a: 1 } },
+            opacity: 1,
+            visible: true,
+          },
+        ],
       });
     },
     removeFill: (index: number) => {

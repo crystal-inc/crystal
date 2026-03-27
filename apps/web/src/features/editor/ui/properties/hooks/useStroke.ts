@@ -1,4 +1,5 @@
 import { useSceneStore } from '@/features/editor/scene/stores/scene';
+import { BLACK } from '@repo/engine';
 import type { Stroke } from '@repo/engine/nodes';
 
 export function useStroke(nodeId: string) {
@@ -10,7 +11,16 @@ export function useStroke(nodeId: string) {
     strokes,
     addStroke: () => {
       updateComponent(nodeId, 'strokes', {
-        strokes: [...strokes, { color: '#000000', width: 1, opacity: 1, position: 'center', visible: true }],
+        strokes: [
+          ...strokes,
+          {
+            paint: { type: 'solid', color: { ...BLACK } },
+            width: 1,
+            opacity: 1,
+            position: 'center' as const,
+            visible: true,
+          },
+        ],
       });
     },
     removeStroke: (index: number) => {
