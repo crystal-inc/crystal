@@ -59,6 +59,13 @@ export const ELEMENT_SECTIONS: Record<NodeType, SectionConfig[]> = {
     { type: 'arrowheads' },
     { type: 'appearance' },
   ],
+  path: [
+    { type: 'transform' },
+    { type: 'fill' },
+    { type: 'stroke' },
+    { type: 'effects' },
+    { type: 'appearance' },
+  ],
   image: [
     { type: 'transform' },
     { type: 'image' },
