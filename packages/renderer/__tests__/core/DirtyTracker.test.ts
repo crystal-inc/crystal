@@ -20,6 +20,9 @@ function mockProvider(overrides: Partial<CanvasStateProvider> = {}): CanvasState
     setViewport: vi.fn(), setActiveTool: vi.fn(), setActiveSubTool: vi.fn(),
     setPendingImage: vi.fn(), setCursor: vi.fn(),
     setLock: vi.fn(), clearLock: vi.fn(), tryReleaseLock: vi.fn(),
+    getToolOptions: () => ({ pencilSmoothing: 50 }),
+    getEditingPathId: () => null,
+    setEditingPathId: vi.fn(),
     ...overrides,
   };
 }
@@ -84,5 +87,26 @@ describe('DirtyTracker', () => {
     dt.poll();
     const flags = dt.flush();
     expect(flags.viewport).toBe(true);
+  });
+
+  it('detects screen dimension change via poll', () => {
+    const screen = { width: 800, height: 600 };
+    const app = { screen } as any;
+    const dt = new DirtyTracker(mockProvider(), app);
+    dt.flush();
+    screen.width = 1024;
+    dt.poll();
+    const flags = dt.flush();
+    expect(flags.viewport).toBe(true);
+  });
+
+  it('does not flag viewport when screen dimensions unchanged', () => {
+    const screen = { width: 800, height: 600 };
+    const app = { screen } as any;
+    const dt = new DirtyTracker(mockProvider(), app);
+    dt.flush();
+    dt.poll();
+    const flags = dt.flush();
+    expect(flags.viewport).toBe(false);
   });
 });

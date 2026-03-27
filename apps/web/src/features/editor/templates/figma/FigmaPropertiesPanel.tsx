@@ -24,11 +24,16 @@ import { AppearanceInputs } from '@/features/editor/ui/properties/sections/Appea
 import { ArrowheadInputs } from '@/features/editor/ui/properties/sections/ArrowheadInputs'
 import { ImageInputs } from '@/features/editor/ui/properties/sections/ImageInputs'
 import { BackgroundInputs } from '@/features/editor/ui/properties/sections/BackgroundInputs'
+import PathEditSection from '@/features/editor/ui/properties/sections/PathEditSection'
+import { PencilSmoothingSlider } from '@/features/editor/ui/properties/sections/PencilSmoothingSlider'
 
 export function FigmaPropertiesPanel() {
-  const { selectedIds } = useSelection()
+  const { selectedIds, editingPathId } = useSelection()
   const { activeTool } = useTool()
   const { getNode } = useScene()
+
+  // Path edit mode — show path vertex editor
+  if (editingPathId) return <PathEditSection />
 
   if (selectedIds.size === 0) {
     if (activeTool === 'frame') return <FramePresetsGrid />
@@ -54,6 +59,7 @@ export function FigmaPropertiesPanel() {
       <AppearanceInputs nodeId={node.id} />
       {hasArrowheads(node) && <ArrowheadInputs nodeId={node.id} />}
       {hasImage(node) && <ImageInputs nodeId={node.id} />}
+      <PencilSmoothingSlider />
     </Properties.Stack>
   )
 }

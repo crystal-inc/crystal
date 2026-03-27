@@ -1,4 +1,4 @@
-@import "tailwindcss";
+@import 'tailwindcss';
 @source "../../../../packages/ui-kit/src";
 
 @custom-variant dark (&:where(.dark, .dark *));
@@ -67,35 +67,45 @@
   /* Borders */
   --border: rgba(0, 0, 0, 0.08);
   --border-hover: rgba(0, 0, 0, 0.15);
-  --border-elevated: rgba(255, 255, 255, 0.60);
+  --border-elevated: rgba(255, 255, 255, 0.6);
 
   /* Canvas */
   --canvas-bg: #e8e9ee;
-  --canvas-dot: rgba(0, 0, 0, 0.18);
-  --selection: #2196F3;
+  --canvas-dot: #d3d3d3;
+  --selection: #2196f3;
 
   /* Static */
   --white: #ffffff;
 
   /* Shadows */
-  --shadow-glow: rgba(99, 165, 255, 0.10);
-  --shadow-elevated: 0 8px 32px rgba(0, 0, 0, 0.08), 0 4px 16px rgba(99, 165, 255, 0.08);
+  --shadow-glow: rgba(99, 165, 255, 0.1);
+  --shadow-elevated:
+    0 8px 32px rgba(0, 0, 0, 0.08), 0 4px 16px rgba(99, 165, 255, 0.08);
 
   /* Glass */
   --glass-bg: rgba(255, 255, 255, 0.45);
   --glass-border: rgba(255, 255, 255, 0.6);
-  --glass-shadow: 0 1px 2px rgba(0, 0, 0, 0.06), 0 4px 16px rgba(0, 0, 0, 0.04), inset 0 0.5px 0 rgba(255, 255, 255, 0.7);
+  --glass-shadow:
+    0 1px 2px rgba(0, 0, 0, 0.06), 0 4px 16px rgba(0, 0, 0, 0.04),
+    inset 0 0.5px 0 rgba(255, 255, 255, 0.7);
   --glass-blur: 20px;
 
   /* Panel glass (more transparent than toolbar) */
-  --panel-bg: rgba(248, 249, 251, 0.70);
+  --panel-bg: rgba(248, 249, 251, 0.7);
   --panel-border: rgba(255, 255, 255, 0.4);
   --panel-separator: rgba(0, 0, 0, 0.05);
   --panel-input-bg: rgba(0, 0, 0, 0.03);
 
   /* Primary active */
-  --primary-gradient: linear-gradient(180deg, #6680ff 0%, #4a62f5 45%, #3550e0 100%);
-  --primary-shadow: 0 3px 12px rgba(70, 100, 245, 0.4), 0 1px 3px rgba(70, 100, 245, 0.2), inset 0 1px 0 rgba(255, 255, 255, 0.3);
+  --primary-gradient: linear-gradient(
+    180deg,
+    #6680ff 0%,
+    #4a62f5 45%,
+    #3550e0 100%
+  );
+  --primary-shadow:
+    0 3px 12px rgba(70, 100, 245, 0.4), 0 1px 3px rgba(70, 100, 245, 0.2),
+    inset 0 1px 0 rgba(255, 255, 255, 0.3);
 }
 
 .dark {
@@ -106,7 +116,7 @@
 
   /* Surface (panels, cards) */
   --surface: rgba(255, 255, 255, 0.06);
-  --surface-hover: rgba(255, 255, 255, 0.10);
+  --surface-hover: rgba(255, 255, 255, 0.1);
   --surface-active: rgba(255, 255, 255, 0.14);
   --surface-elevated: rgba(30, 30, 45, 0.85);
 
@@ -126,7 +136,7 @@
   --foreground-muted: #5c6178;
 
   /* Borders */
-  --border: rgba(255, 255, 255, 0.10);
+  --border: rgba(255, 255, 255, 0.1);
   --border-hover: rgba(255, 255, 255, 0.18);
   --border-elevated: rgba(255, 255, 255, 0.15);
 
@@ -137,12 +147,15 @@
 
   /* Shadows */
   --shadow-glow: rgba(99, 165, 255, 0.08);
-  --shadow-elevated: 0 8px 32px rgba(0, 0, 0, 0.40), 0 4px 16px rgba(99, 165, 255, 0.06);
+  --shadow-elevated:
+    0 8px 32px rgba(0, 0, 0, 0.4), 0 4px 16px rgba(99, 165, 255, 0.06);
 
   /* Glass */
   --glass-bg: rgba(255, 255, 255, 0.08);
   --glass-border: rgba(255, 255, 255, 0.12);
-  --glass-shadow: 0 1px 2px rgba(0, 0, 0, 0.2), 0 4px 16px rgba(0, 0, 0, 0.12), inset 0 0.5px 0 rgba(255, 255, 255, 0.08);
+  --glass-shadow:
+    0 1px 2px rgba(0, 0, 0, 0.2), 0 4px 16px rgba(0, 0, 0, 0.12),
+    inset 0 0.5px 0 rgba(255, 255, 255, 0.08);
   --glass-blur: 20px;
 
   /* Panel glass */
@@ -152,6 +165,12 @@
   --panel-input-bg: rgba(255, 255, 255, 0.04);
 
   /* Primary button glass */
-  --primary-gradient: linear-gradient(180deg, #839eff 0%, #6b8aff 50%, #5570e8 100%);
-  --primary-shadow: 0 2px 8px rgba(107, 138, 255, 0.3), inset 0 1px 0 rgba(255, 255, 255, 0.15);
+  --primary-gradient: linear-gradient(
+    180deg,
+    #839eff 0%,
+    #6b8aff 50%,
+    #5570e8 100%
+  );
+  --primary-shadow:
+    0 2px 8px rgba(107, 138, 255, 0.3), inset 0 1px 0 rgba(255, 255, 255, 0.15);
 }

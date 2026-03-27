@@ -91,9 +91,10 @@ describe('computeResizeSingle', () => {
     expect(result.width).toBeCloseTo(200);
   });
 
-  it('clamps width and height to minimum 1', () => {
+  it('flips and clamps width when dragged past opposite edge', () => {
     const result = computeResizeSingle(snap, 'e', { x: -200, y: 0 }, { shift: false, alt: false });
-    expect(result.width).toBe(1);
+    // width = 100 + (-200) = -100 → flipped to 100
+    expect(result.width).toBe(100);
   });
 });
 
@@ -107,7 +108,7 @@ describe('computeScale', () => {
   const noDescendants = new Map();
 
   it('scales uniformly from corner handle', () => {
-    const result = computeScale(startNodes, startCenter, 'se', { x: 300, y: 100 }, startBounds, noDescendants, { alt: false });
+    const result = computeScale(startNodes, startCenter, 'se', { x: 300, y: 100 }, startBounds, noDescendants, { shift: false, alt: false });
     const a = result.get('a')!;
     const b = result.get('b')!;
     expect(a.width).toBeCloseTo(200);
@@ -118,7 +119,7 @@ describe('computeScale', () => {
 
   it('anchors opposite corner by default', () => {
     // se handle → anchor is nw corner (0,0)
-    const result = computeScale(startNodes, startCenter, 'se', { x: 300, y: 100 }, startBounds, noDescendants, { alt: false });
+    const result = computeScale(startNodes, startCenter, 'se', { x: 300, y: 100 }, startBounds, noDescendants, { shift: false, alt: false });
     const a = result.get('a')!;
     // Node a is at origin, anchor is at origin, so it stays at origin
     expect(a.x).toBeCloseTo(0);
@@ -126,7 +127,7 @@ describe('computeScale', () => {
   });
 
   it('alt uses center as pivot', () => {
-    const result = computeScale(startNodes, startCenter, 'se', { x: 300, y: 100 }, startBounds, noDescendants, { alt: true });
+    const result = computeScale(startNodes, startCenter, 'se', { x: 300, y: 100 }, startBounds, noDescendants, { shift: false, alt: true });
     const a = result.get('a')!;
     const b = result.get('b')!;
     // With center pivot, nodes move symmetrically outward
@@ -135,7 +136,7 @@ describe('computeScale', () => {
   });
 
   it('scales from horizontal edge handle', () => {
-    const result = computeScale(startNodes, startCenter, 'e', { x: 150, y: 0 }, startBounds, noDescendants, { alt: false });
+    const result = computeScale(startNodes, startCenter, 'e', { x: 150, y: 0 }, startBounds, noDescendants, { shift: false, alt: false });
     // scale factor = (300 + 150) / 300 = 1.5
     const a = result.get('a')!;
     expect(a.width).toBeCloseTo(150);
@@ -143,7 +144,7 @@ describe('computeScale', () => {
   });
 
   it('scales from vertical edge handle', () => {
-    const result = computeScale(startNodes, startCenter, 's', { x: 0, y: 100 }, startBounds, noDescendants, { alt: false });
+    const result = computeScale(startNodes, startCenter, 's', { x: 0, y: 100 }, startBounds, noDescendants, { shift: false, alt: false });
     // scale factor = (100 + 100) / 100 = 2
     const a = result.get('a')!;
     expect(a.width).toBeCloseTo(200);
@@ -151,7 +152,7 @@ describe('computeScale', () => {
   });
 
   it('clamps scale factor to 0.01 minimum', () => {
-    const result = computeScale(startNodes, startCenter, 'e', { x: -1000, y: 0 }, startBounds, noDescendants, { alt: false });
+    const result = computeScale(startNodes, startCenter, 'e', { x: -1000, y: 0 }, startBounds, noDescendants, { shift: false, alt: false });
     const a = result.get('a')!;
     expect(a.width).toBeGreaterThan(0);
   });
@@ -160,12 +161,21 @@ describe('computeScale', () => {
     const descendants = new Map([
       ['child1', { x: 10, y: 10, width: 50, height: 50, rotation: 0 }],
     ]);
-    const result = computeScale(startNodes, startCenter, 'se', { x: 300, y: 100 }, startBounds, descendants, { alt: false });
+    const result = computeScale(startNodes, startCenter, 'se', { x: 300, y: 100 }, startBounds, descendants, { shift: false, alt: false });
     const child = result.get('child1')!;
     expect(child.width).toBeCloseTo(100);
     expect(child.height).toBeCloseTo(100);
     expect(child.x).toBeCloseTo(20);
     expect(child.y).toBeCloseTo(20);
+  });
+
+  it('shift constrains to dominant axis on corner handle', () => {
+    // Drag mostly horizontal from se corner
+    const result = computeScale(startNodes, startCenter, 'se', { x: 300, y: 10 }, startBounds, noDescendants, { shift: true, alt: false });
+    const a = result.get('a')!;
+    // sx = (300+300)/300 = 2, sy = (100+10)/100 = 1.1 → picks sx
+    expect(a.width).toBeCloseTo(200);
+    expect(a.height).toBeCloseTo(200);
   });
 });
 
@@ -173,14 +183,14 @@ describe('computeScaleSingle', () => {
   const snap = { x: 0, y: 0, width: 100, height: 100, rotation: 0 };
 
   it('scales uniformly from corner handle', () => {
-    const result = computeScaleSingle('a', snap, 'se', { x: 100, y: 100 }, { alt: false }, new Map());
+    const result = computeScaleSingle('a', snap, 'se', { x: 100, y: 100 }, { shift: false, alt: false }, new Map());
     const a = result.get('a')!;
     expect(a.width).toBeCloseTo(200);
     expect(a.height).toBeCloseTo(200);
   });
 
   it('anchors opposite corner by default', () => {
-    const result = computeScaleSingle('a', snap, 'se', { x: 100, y: 100 }, { alt: false }, new Map());
+    const result = computeScaleSingle('a', snap, 'se', { x: 100, y: 100 }, { shift: false, alt: false }, new Map());
     const a = result.get('a')!;
     // nw anchor at (0,0) should stay fixed
     expect(a.x).toBeCloseTo(0);
@@ -188,7 +198,7 @@ describe('computeScaleSingle', () => {
   });
 
   it('alt uses center as pivot', () => {
-    const result = computeScaleSingle('a', snap, 'se', { x: 100, y: 100 }, { alt: true }, new Map());
+    const result = computeScaleSingle('a', snap, 'se', { x: 100, y: 100 }, { shift: false, alt: true }, new Map());
     const a = result.get('a')!;
     expect(a.width).toBeCloseTo(200);
     expect(a.height).toBeCloseTo(200);
@@ -198,7 +208,7 @@ describe('computeScaleSingle', () => {
   });
 
   it('scales from horizontal edge handle', () => {
-    const result = computeScaleSingle('a', snap, 'e', { x: 50, y: 0 }, { alt: false }, new Map());
+    const result = computeScaleSingle('a', snap, 'e', { x: 50, y: 0 }, { shift: false, alt: false }, new Map());
     const a = result.get('a')!;
     expect(a.width).toBeCloseTo(150);
     expect(a.height).toBeCloseTo(150);
@@ -207,7 +217,7 @@ describe('computeScaleSingle', () => {
   it('handles rotation — projects delta onto local axes', () => {
     const rotatedSnap = { x: 0, y: 0, width: 100, height: 100, rotation: 90 };
     // At 90°, the south edge faces left in world space, so drag left (x=-100) to enlarge
-    const result = computeScaleSingle('a', rotatedSnap, 's', { x: -100, y: 0 }, { alt: false }, new Map());
+    const result = computeScaleSingle('a', rotatedSnap, 's', { x: -100, y: 0 }, { shift: false, alt: false }, new Map());
     const a = result.get('a')!;
     expect(a.width).toBeCloseTo(200);
     expect(a.height).toBeCloseTo(200);
@@ -217,7 +227,7 @@ describe('computeScaleSingle', () => {
     const descendants = new Map([
       ['child1', { x: 10, y: 10, width: 50, height: 50, rotation: 0 }],
     ]);
-    const result = computeScaleSingle('a', snap, 'se', { x: 100, y: 100 }, { alt: false }, descendants);
+    const result = computeScaleSingle('a', snap, 'se', { x: 100, y: 100 }, { shift: false, alt: false }, descendants);
     const child = result.get('child1')!;
     expect(child.width).toBeCloseTo(100);
     expect(child.height).toBeCloseTo(100);
@@ -226,10 +236,19 @@ describe('computeScaleSingle', () => {
   });
 
   it('clamps scale factor to 0.01 minimum', () => {
-    const result = computeScaleSingle('a', snap, 'e', { x: -500, y: 0 }, { alt: false }, new Map());
+    const result = computeScaleSingle('a', snap, 'e', { x: -500, y: 0 }, { shift: false, alt: false }, new Map());
     const a = result.get('a')!;
     expect(a.width).toBeGreaterThan(0);
     expect(a.height).toBeGreaterThan(0);
+  });
+
+  it('shift constrains to dominant axis on corner handle', () => {
+    // Drag mostly horizontal from se corner
+    const result = computeScaleSingle('a', snap, 'se', { x: 100, y: 10 }, { shift: true, alt: false }, new Map());
+    const a = result.get('a')!;
+    // sx = (100+100)/100 = 2, sy = (100+10)/100 = 1.1 → picks sx since |dx| > |dy|
+    expect(a.width).toBeCloseTo(200);
+    expect(a.height).toBeCloseTo(200);
   });
 });
 

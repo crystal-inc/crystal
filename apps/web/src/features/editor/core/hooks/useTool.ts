@@ -7,6 +7,8 @@ export function useTool() {
   const pendingImage = useToolStore((s) => s.pendingImage)
   const setTool = useToolStore((s) => s.setTool)
   const setSubTool = useToolStore((s) => s.setSubTool)
+  const pencilSmoothing = useToolStore((s) => s.pencilSmoothing)
   const setPendingImage = useToolStore((s) => s.setPendingImage)
-  return { activeTool, activeSubTools, pendingImage, setTool, setSubTool, setPendingImage }
+  const setPencilSmoothing = useToolStore((s) => s.setPencilSmoothing)
+  return { activeTool, activeSubTools, pendingImage, pencilSmoothing, setTool, setSubTool, setPendingImage, setPencilSmoothing }
 }

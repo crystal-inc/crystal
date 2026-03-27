@@ -12,9 +12,11 @@ export function useSelection() {
   const toggleSelect = useSelectionStore((s) => s.toggleSelect)
   const setHovered = useSelectionStore((s) => s.setHovered)
   const setDropTargetFrame = useSelectionStore((s) => s.setDropTargetFrame)
+  const editingPathId = useSelectionStore((s) => s.editingPathId)
+  const setEditingPathId = useSelectionStore((s) => s.setEditingPathId)
   return {
-    selectedIds, hoveredId, dropTargetFrameId,
+    selectedIds, hoveredId, dropTargetFrameId, editingPathId,
     select, setSelection, deselect, clearSelection, toggleSelect,
-    setHovered, setDropTargetFrame,
+    setHovered, setDropTargetFrame, setEditingPathId,
   }
 }

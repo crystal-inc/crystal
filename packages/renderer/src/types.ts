@@ -10,7 +10,7 @@ export interface PendingImage {
   height: number;
 }
 
-export type InteractionMode = 'select' | 'draw' | 'pan' | 'hand';
+export type InteractionMode = 'select' | 'draw' | 'pan' | 'hand' | 'pathEdit';
 
 export interface CanvasStateProvider {
   // Scene reads
@@ -34,6 +34,9 @@ export interface CanvasStateProvider {
     primaryColor: number;
     selectionColor: number;
   };
+  getToolOptions(): { pencilSmoothing: number };
+  getEditingPathId(): string | null;
+
   getLocks(): {
     isEscapeLocked(nodeId: string, frameId: string): boolean;
     isEnterLocked(nodeId: string, frameId: string): boolean;
@@ -68,6 +71,7 @@ export interface CanvasStateProvider {
   setLock(nodeId: string, frameId: string, kind: 'escape' | 'enter'): void;
   clearLock(nodeId: string): void;
   tryReleaseLock(nodeId: string): void;
+  setEditingPathId(id: string | null): void;
 
   // Observation
   subscribe(listener: () => void): () => void;

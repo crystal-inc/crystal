@@ -85,6 +85,12 @@ export const NODE_DEFAULTS: Record<string, Partial<NodeComponents>> = {
     points: { points: [[0, 0], [100, 0]] },
     arrowheads: { startArrowhead: 'none', endArrowhead: 'arrow' },
   },
+  path: {
+    fills: DEFAULT_FILL_EMPTY,
+    strokes: DEFAULT_STROKE_LINE,
+    path: { subPaths: [], fillRule: 'nonzero' as const },
+    effects: DEFAULT_EFFECTS,
+  },
   image: {
     fills: DEFAULT_FILL_EMPTY,
     strokes: DEFAULT_STROKE_EMPTY,
