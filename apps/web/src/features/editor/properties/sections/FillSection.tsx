@@ -74,17 +74,15 @@ export default function FillSection({ nodeId }: SectionProps) {
               <span className="flex-1 text-[11px] text-foreground font-mono truncate">
                 {fill.paint.type === 'solid' ? rgbaToHex(fill.paint.color) : fill.paint.type}
               </span>
-              {fill.paint.type === 'solid' && (
-                <ScrubInput
-                  value={Math.round(fill.opacity * 100)}
-                  onChange={(v) => update(i, { opacity: v / 100 })}
-                  suffix="%"
-                  min={0}
-                  max={100}
-                  transparent
-                  className="!w-16 !px-1"
-                />
-              )}
+              <ScrubInput
+                value={Math.round(fill.opacity * 100)}
+                onChange={(v) => update(i, { opacity: v / 100 })}
+                suffix="%"
+                min={0}
+                max={100}
+                transparent
+                className="!w-16 !px-1"
+              />
               <IconButton icon={fill.visible ? Eye : EyeOff} variant="compact" onClick={() => update(i, { visible: !fill.visible })} />
               <IconButton icon={Minus} variant="compact" onClick={() => removeFill(i)} />
             </InputRow>

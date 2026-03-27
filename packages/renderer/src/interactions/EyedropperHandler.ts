@@ -36,8 +36,10 @@ export class EyedropperHandler extends BaseInputHandler {
     const color = this.pickColor(event.clientX, event.clientY);
     if (color && this.onPick) {
       this.onPick(color);
+      this.deactivate();
+    } else {
+      this.cancel();
     }
-    this.deactivate();
   }
 
   onPointerMove(_event: PointerEvent, _canvas: HTMLCanvasElement): void {

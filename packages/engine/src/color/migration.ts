@@ -21,7 +21,8 @@ export function isFillLegacy(fill: unknown): fill is LegacyFill {
     typeof fill === 'object' &&
     fill !== null &&
     'color' in fill &&
-    typeof (fill as Record<string, unknown>).color === 'string'
+    typeof (fill as Record<string, unknown>).color === 'string' &&
+    !('paint' in fill)
   );
 }
 

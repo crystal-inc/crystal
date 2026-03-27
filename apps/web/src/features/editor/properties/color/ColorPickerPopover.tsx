@@ -23,7 +23,7 @@ const TABS: { value: PaintTab; label: string }[] = [
 interface ColorPickerPopoverProps {
   paint: Paint;
   opacity: number;
-  onChange: (paint: Paint, opacity: number) => void;
+  onChange: (paint: Paint, opacity: number, styleId?: string) => void;
   onClose: () => void;
   anchorRect: DOMRect;
   solidOnly?: boolean;
@@ -134,7 +134,7 @@ export function ColorPickerPopover({ paint, opacity, onChange, onClose, anchorRe
         <DocumentColors onSelect={(color) => onChange({ type: 'solid', color }, opacity)} />
       </div>
       <div className="border-t border-border pt-2 mt-1">
-        <ColorStylesPanel currentPaint={paint} onApplyStyle={(stylePaint) => onChange(stylePaint, opacity)} />
+        <ColorStylesPanel currentPaint={paint} onApplyStyle={(stylePaint, styleId) => onChange(stylePaint, opacity, styleId)} />
       </div>
     </div>,
     document.body,
