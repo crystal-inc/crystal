@@ -7,7 +7,8 @@ export type NodeType =
   | 'text'
   | 'line'
   | 'arrow'
-  | 'image';
+  | 'image'
+  | 'path';
 
 // --- Component interfaces ---
 
@@ -72,6 +73,26 @@ export interface EffectsComponent {
   effects: Effect[];
 }
 
+export type VertexType = 'straight' | 'mirrored' | 'asymmetric' | 'disconnected';
+
+export interface PathVertex {
+  x: number;
+  y: number;
+  handleIn: { x: number; y: number } | null;
+  handleOut: { x: number; y: number } | null;
+  vertexType: VertexType;
+}
+
+export interface SubPath {
+  vertices: PathVertex[];
+  closed: boolean;
+}
+
+export interface PathComponent {
+  subPaths: SubPath[];
+  fillRule: 'nonzero' | 'evenodd';
+}
+
 // --- Node component bag ---
 
 export interface NodeComponents {
@@ -86,6 +107,7 @@ export interface NodeComponents {
   arrowheads?: ArrowheadComponent;
   image?: ImageComponent;
   effects?: EffectsComponent;
+  path?: PathComponent;
 }
 
 // --- Base node ---

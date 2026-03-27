@@ -6,6 +6,7 @@ import { useClickOutside } from '@/shared/hooks/useClickOutside';
 import { useKeyDown } from '@/shared/hooks/useKeyDown';
 import { ToolGroup } from './ToolGroup';
 import { SubToolDropdown } from './SubToolDropdown';
+import { PencilSmoothingSlider } from './PencilSmoothingSlider';
 import type { ToolDefinition } from '@/features/editor/shared/types/tools';
 
 function findToolById(id: string): ToolDefinition | undefined {
@@ -73,6 +74,7 @@ export default function Toolbar() {
           )}
         </div>
       ))}
+      <PencilSmoothingSlider />
     </div>
   );
 }
