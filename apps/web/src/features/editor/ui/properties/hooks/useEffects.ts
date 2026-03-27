@@ -1,9 +1,10 @@
 import { useSceneStore } from '@/features/editor/scene/stores/scene';
+import { BLACK } from '@repo/engine';
 import type { Effect } from '@repo/engine/nodes';
 
 const DEFAULT_EFFECTS: Record<Effect['type'], Effect> = {
-  dropShadow: { type: 'dropShadow', visible: true, color: '#000000', offset: { x: 0, y: 4 }, radius: 4, spread: 0 },
-  innerShadow: { type: 'innerShadow', visible: true, color: '#000000', offset: { x: 0, y: 2 }, radius: 4, spread: 0 },
+  dropShadow: { type: 'dropShadow', visible: true, color: { ...BLACK }, offset: { x: 0, y: 4 }, radius: 4, spread: 0 },
+  innerShadow: { type: 'innerShadow', visible: true, color: { ...BLACK }, offset: { x: 0, y: 2 }, radius: 4, spread: 0 },
   blur: { type: 'blur', visible: true, radius: 4 },
   backgroundBlur: { type: 'backgroundBlur', visible: true, radius: 10 },
 };
