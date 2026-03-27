@@ -13,6 +13,8 @@ export class GradientPatternCache {
   }
 
   getCacheKey(paint: CacheablePaint, width: number, height: number): string {
+    const w = Math.min(Math.ceil(width), MAX_PATTERN_SIZE);
+    const h = Math.min(Math.ceil(height), MAX_PATTERN_SIZE);
     const stopsKey = paint.stops
       .map((s) => `${s.position}:${s.color.r}:${s.color.g}:${s.color.b}:${s.color.a}`)
       .join('|');
@@ -21,7 +23,7 @@ export class GradientPatternCache {
       paint.type === 'angular-gradient'
         ? `a:${paint.angle}`
         : `r:${(paint as DiamondGradientPaint).radius.x}:${(paint as DiamondGradientPaint).radius.y}`;
-    return `${paint.type}:${width}:${height}:${centerKey}:${extraKey}:${stopsKey}`;
+    return `${paint.type}:${w}:${h}:${centerKey}:${extraKey}:${stopsKey}`;
   }
 
   getOrCreate(

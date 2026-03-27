@@ -11,6 +11,7 @@ interface ColorStylesPanelProps {
 
 export function ColorStylesPanel({ onApplyStyle, currentPaint }: ColorStylesPanelProps) {
   const graph = useSceneStore((s) => s.graph);
+  useSceneStore((s) => s.version);
   const addColorStyle = useSceneStore((s) => s.addColorStyle);
   const updateColorStyle = useSceneStore((s) => s.updateColorStyle);
   const removeColorStyle = useSceneStore((s) => s.removeColorStyle);
