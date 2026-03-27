@@ -37,15 +37,13 @@ export { CreationHandler } from './interactions/handlers/CreationHandler';
 export { ClipboardHandler } from './interactions/handlers/ClipboardHandler';
 export { SelectionHandler } from './interactions/handlers/SelectionHandler';
 export { KeyboardHandler } from './interactions/handlers/KeyboardHandler';
+export { EyedropperHandler } from './interactions/EyedropperHandler';
 export { PenCreationHandler } from './interactions/handlers/PenCreationHandler';
 export { PencilCreationHandler } from './interactions/handlers/PencilCreationHandler';
 
-// Gestures
-export { PathEditInteraction } from './interactions/gestures/PathEditInteraction';
-
 // Shapes
 export { ShapeFactory } from './shapes/ShapeFactory';
-export { BaseShape } from './shapes/BaseShape';
+export { BaseShape, clearPatternCache } from './shapes/BaseShape';
 export { RectShape } from './shapes/RectShape';
 export { EllipseShape } from './shapes/EllipseShape';
 export { FrameShape } from './shapes/FrameShape';

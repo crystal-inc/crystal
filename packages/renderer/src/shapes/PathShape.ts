@@ -49,7 +49,7 @@ export class PathShape extends BaseShape {
       for (const subPath of pathComp.subPaths) {
         drawSubPath(g, subPath, true);
       }
-    });
+    }, this.getPatternOpts());
     // Strokes: respect actual closed/open state
     this.drawStrokes();
   }

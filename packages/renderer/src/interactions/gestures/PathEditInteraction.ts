@@ -3,7 +3,7 @@ import type { PathVertex } from '@repo/engine/nodes';
 import type { EngineContext } from '../../core/EnginePlugin';
 import type { CanvasInteraction } from '../CanvasInteraction';
 
-const HIT_RADIUS = 8;
+const HIT_RADIUS_PX = 8;
 const DOUBLE_CLICK_THRESHOLD = 300;
 const DEFAULT_HANDLE_LENGTH = 30;
 
@@ -134,7 +134,9 @@ export class PathEditInteraction implements CanvasInteraction {
     const pathComp = node.components.path;
     const t = node.components.transform;
 
-    // Hit-test vertices and handles (in world space)
+    // Hit-test vertices and handles (in world space, zoom-adjusted)
+    const viewport = this.context.state.getViewport();
+    const hitRadius = HIT_RADIUS_PX / viewport.scale;
     for (let si = 0; si < pathComp.subPaths.length; si++) {
       const subPath = pathComp.subPaths[si]!;
       for (let vi = 0; vi < subPath.vertices.length; vi++) {
@@ -145,7 +147,7 @@ export class PathEditInteraction implements CanvasInteraction {
         if (v.handleIn) {
           const hx = vWorld.x + v.handleIn.x;
           const hy = vWorld.y + v.handleIn.y;
-          if (distance(worldPoint, { x: hx, y: hy }) < HIT_RADIUS) {
+          if (distance(worldPoint, { x: hx, y: hy }) < hitRadius) {
             this.selected = { type: 'handleIn', subPathIndex: si, vertexIndex: vi };
             this.dragStart = worldPoint;
             this.originalVertex = cloneVertex(v);
@@ -157,7 +159,7 @@ export class PathEditInteraction implements CanvasInteraction {
         if (v.handleOut) {
           const hx = vWorld.x + v.handleOut.x;
           const hy = vWorld.y + v.handleOut.y;
-          if (distance(worldPoint, { x: hx, y: hy }) < HIT_RADIUS) {
+          if (distance(worldPoint, { x: hx, y: hy }) < hitRadius) {
             this.selected = { type: 'handleOut', subPathIndex: si, vertexIndex: vi };
             this.dragStart = worldPoint;
             this.originalVertex = cloneVertex(v);
@@ -166,7 +168,7 @@ export class PathEditInteraction implements CanvasInteraction {
         }
 
         // Check vertex
-        if (distance(worldPoint, vWorld) < HIT_RADIUS) {
+        if (distance(worldPoint, vWorld) < hitRadius) {
           const key = this.vertexKey(si, vi);
           const now = Date.now();
 

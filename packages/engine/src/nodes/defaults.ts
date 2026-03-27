@@ -16,19 +16,27 @@ const DEFAULT_APPEARANCE = {
 
 const DEFAULT_FILL = {
   fills: [
-    { type: 'solid' as const, color: '#D9D9D9', opacity: 1, visible: true },
+    {
+      paint: { type: 'solid' as const, color: { r: 0.851, g: 0.851, b: 0.851, a: 1 } },
+      opacity: 1,
+      visible: true,
+    },
   ],
 };
 const DEFAULT_FILL_WHITE = {
   fills: [
-    { type: 'solid' as const, color: '#ffffff', opacity: 1, visible: true },
+    {
+      paint: { type: 'solid' as const, color: { r: 1, g: 1, b: 1, a: 1 } },
+      opacity: 1,
+      visible: true,
+    },
   ],
 };
 const DEFAULT_FILL_EMPTY = { fills: [] };
 const DEFAULT_STROKE_LINE = {
   strokes: [
     {
-      color: '#000000',
+      paint: { type: 'solid' as const, color: { r: 0, g: 0, b: 0, a: 1 } },
       width: 1,
       opacity: 1,
       position: 'center' as const,

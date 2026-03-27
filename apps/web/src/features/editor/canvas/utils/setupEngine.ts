@@ -9,6 +9,7 @@ import {
   KeyboardHandler,
   PenCreationHandler,
   PencilCreationHandler,
+  EyedropperHandler,
   BackgroundRenderer,
   NodeSyncRenderer,
   SelectionRenderer,
@@ -64,6 +65,7 @@ export function createEngine(): CanvasEngine {
   engine.interactions.register(new SelectionHandler());
   engine.interactions.register(new KeyboardHandler());
   engine.interactions.register(new ClipboardHandler());
+  engine.interactions.register(new EyedropperHandler());
 
   return engine;
 }

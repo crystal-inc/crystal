@@ -2,6 +2,7 @@
 import type { BaseNode, NodeComponents } from '@repo/engine/nodes';
 import type { ViewportState } from '@repo/engine/geometry';
 import type { SceneGraph } from '@repo/engine/scene';
+import type { RGBA } from '@repo/engine';
 
 export interface PendingImage {
   file: File;
@@ -10,7 +11,7 @@ export interface PendingImage {
   height: number;
 }
 
-export type InteractionMode = 'select' | 'draw' | 'pan' | 'hand' | 'pathEdit';
+export type InteractionMode = 'select' | 'draw' | 'pan' | 'hand' | 'eyedropper' | 'pathEdit';
 
 export interface CanvasStateProvider {
   // Scene reads
@@ -75,6 +76,10 @@ export interface CanvasStateProvider {
 
   // Observation
   subscribe(listener: () => void): () => void;
+
+  // Eyedropper
+  startEyedropper?(onPick: (color: RGBA) => void, onCancel: () => void): void;
+  stopEyedropper?(): void;
 }
 
 export interface DirtyFlags {
