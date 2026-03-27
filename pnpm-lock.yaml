@@ -272,6 +272,9 @@ importers:
 
   packages/ui-kit:
     dependencies:
+      '@repo/engine':
+        specifier: workspace:*
+        version: link:../engine
       clsx:
         specifier: ^2.1.1
         version: 2.1.1
