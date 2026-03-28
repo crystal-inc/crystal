@@ -1,15 +1,17 @@
 import { useCallback } from 'react';
-import { useToolStore } from '@/features/editor/shared/stores/tools';
-import { useSelectionStore } from '@/features/editor/scene/stores/selection';
+import { useTool, useSelection, useViewport } from '@/features/editor/core/hooks';
 import { registerImagePickerInput } from '@/features/editor/shared/utils/imagePicker';
 import { readFileAsDataURL, getImageDimensions } from '@/features/editor/shared/utils/image';
-import { toWorldPoint, buildImageNode } from '../utils/imageNode';
+import { toWorldPoint, buildImageNode } from './imageNode';
 import { insertNode } from '@/features/editor/scene/operations/insertNode';
 import { useKeyDown } from '@/shared/hooks/useKeyDown';
 
-export function ImagePlacer() {
-  const pendingImage = useToolStore((s) => s.pendingImage);
-  const setPendingImage = useToolStore((s) => s.setPendingImage);
+/** Image placement overlay — shown after selecting an image file. */
+/** Image placement workflow — file picker + click-to-place. */
+export function EditorImagePlacer() {
+  const { pendingImage, setPendingImage } = useTool();
+  const { select } = useSelection();
+  const viewport = useViewport();
 
   async function onFileChange(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
@@ -21,17 +23,17 @@ export function ImagePlacer() {
       ]);
       setPendingImage({ src, naturalWidth, naturalHeight });
     } catch {
-      // silently ignore – no tool change needed
+      // silently ignore
     }
     e.target.value = '';
   }
 
   function placeNode(clientX: number, clientY: number) {
     if (!pendingImage) return;
-    const { x, y } = toWorldPoint(clientX, clientY);
-    const node = buildImageNode(pendingImage.src, pendingImage.naturalWidth, pendingImage.naturalHeight, x, y);
+    const { x, y } = toWorldPoint(clientX, clientY, viewport);
+    const node = buildImageNode(pendingImage.src, pendingImage.naturalWidth, pendingImage.naturalHeight, x, y, viewport.scale);
     insertNode(node, x, y);
-    useSelectionStore.getState().select(node.id);
+    select(node.id);
     setPendingImage(null);
   }
 

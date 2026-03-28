@@ -1,6 +1,13 @@
-import { CanvasRoot } from '@/features/editor/canvas/components/CanvasRoot'
+import { EditorCanvasRoot } from './CanvasRoot';
+import { EditorDropOverlay } from '../canvas/EditorDropOverlay';
+import { EditorImagePlacer } from '../canvas/EditorImagePlacer';
 
-/** Renders the PixiJS canvas via CanvasRoot. */
+/** Full canvas experience — root + drop overlay + image placer. */
 export function EditorCanvas() {
-  return <CanvasRoot />
+  return (
+    <EditorCanvasRoot>
+      <EditorDropOverlay />
+      <EditorImagePlacer />
+    </EditorCanvasRoot>
+  );
 }

@@ -1,6 +1,5 @@
 import { useState, useEffect } from 'react'
-import { useSelectionStore } from '@/features/editor/scene/stores/selection'
-import { useSceneStore } from '@/features/editor/scene/stores/scene'
+import { useSelection, useSceneActions } from '@/features/editor/core/hooks'
 import { Properties } from '../index'
 import { ScrubInput } from '@repo/ui-kit/inputs/ScrubInput'
 import type { VertexType } from '@repo/engine/nodes'
@@ -14,9 +13,9 @@ const VERTEX_TYPES: { value: VertexType; label: string }[] = [
 
 /** Path vertex editing panel — shown when in path edit mode. */
 export default function PathEditSection() {
-  const editingPathId = useSelectionStore((s) => s.editingPathId)
-  const node = useSceneStore((s) => editingPathId ? s.getNode(editingPathId) : undefined)
-  const updateComponent = useSceneStore((s) => s.updateComponent)
+  const { editingPathId, setEditingPathId } = useSelection()
+  const { getNode, updateComponent } = useSceneActions()
+  const node = editingPathId ? getNode(editingPathId) : undefined
 
   const [selectedVertex, setSelectedVertex] = useState<{ si: number; vi: number } | null>(null)
 
@@ -72,7 +71,7 @@ export default function PathEditSection() {
       .filter((sp) => sp.vertices.length > 0)
 
     if (newSubPaths.length === 0) {
-      useSelectionStore.getState().setEditingPathId(null)
+      setEditingPathId(null)
       return
     }
 
