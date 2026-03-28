@@ -10,4 +10,7 @@ export type {
   Paint,
 } from './paint';
 export type { ColorStyle } from './style';
-export { BLACK, WHITE } from './constants';
+export type { BlendMode } from './blend';
+export type { Fill } from './fill';
+export type { Stroke } from './stroke';
+export type { Effect, EffectType } from './effect';

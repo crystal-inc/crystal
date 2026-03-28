@@ -1,6 +1,5 @@
-import type { Fill } from './fill';
-import type { Stroke } from './stroke';
-import { BLACK, WHITE } from '../types/constants';
+import type { Fill, Stroke } from '../types';
+import { BLACK, WHITE } from '../constants';
 
 export function createDefaultFill(): Fill {
   return {

@@ -1,6 +1,4 @@
-import type { Fill } from './styles/fill';
-import type { Stroke } from './styles/stroke';
-import type { Effect } from './styles/effect';
+import type { Fill, Stroke, Effect } from './types';
 import { hexToRgba } from './conversions/hex';
 
 interface LegacyFill {
