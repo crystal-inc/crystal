@@ -35,7 +35,6 @@ export interface CanvasStateProvider {
     primaryColor: number;
     selectionColor: number;
   };
-  getToolOptions(): { pencilSmoothing: number };
   getEditingPathId(): string | null;
 
   getLocks(): {

@@ -10,11 +10,9 @@ export interface PendingImage {
 interface ToolState {
   activeTool: ToolId;
   activeSubTools: Record<string, string>;
-  pencilSmoothing: number;
   pendingImage: PendingImage | null;
   setTool: (tool: ToolId) => void;
   setSubTool: (tool: ToolId, subTool: string) => void;
-  setPencilSmoothing: (value: number) => void;
   setPendingImage: (image: PendingImage | null) => void;
 }
 
@@ -26,10 +24,7 @@ export const useToolStore = create<ToolState>((set) => ({
     shapes: 'rectangle',
     pen: 'pen',
   },
-  pencilSmoothing: 50,
   pendingImage: null,
-
-  setPencilSmoothing: (value) => set({ pencilSmoothing: value }),
 
   setTool: (tool) => set({ activeTool: tool, pendingImage: null }),
 
