@@ -1,4 +1,10 @@
-export function DropOverlay() {
+import { useCanvasContext } from './CanvasContext';
+
+/** Image drop overlay — shown when dragging an image file over canvas. Reads from CanvasContext. */
+export function EditorDropOverlay() {
+  const { state } = useCanvasContext();
+  if (!state.isDraggingImage) return null;
+
   return (
     <div
       className="absolute inset-0 z-50 pointer-events-none flex items-center justify-center"

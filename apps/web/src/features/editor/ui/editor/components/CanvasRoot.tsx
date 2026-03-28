@@ -1,10 +1,10 @@
-import { useEffect, useRef, useState } from 'react';
-import { createEngine } from '../utils/setupEngine';
-import { createStateProvider } from '../utils/stateProvider';
-import { DropOverlay } from './DropOverlay';
-import { ImagePlacer } from './ImagePlacer';
+import { useEffect, useRef, useState, useMemo, type ReactNode } from 'react';
+import { createEngine } from '../canvas/setupEngine';
+import { createStateProvider } from '../canvas/stateProvider';
+import { CanvasContext, type CanvasContextValue } from '../canvas/CanvasContext';
 
-export function CanvasRoot() {
+/** PixiJS canvas container — engine lifecycle, drag detection, provides CanvasContext. */
+export function EditorCanvasRoot({ children }: { children?: ReactNode }) {
   const containerRef = useRef<HTMLDivElement>(null);
   const dragDepth = useRef(0);
   const [isDraggingImage, setIsDraggingImage] = useState(false);
@@ -18,9 +18,7 @@ export function CanvasRoot() {
     const provider = createStateProvider();
 
     engine.init(container, provider).then(() => {
-      if (cancelled) {
-        engine.destroy();
-      }
+      if (cancelled) engine.destroy();
     }).catch((err) => {
       console.error('CanvasEngine init failed:', err);
     });
@@ -51,16 +49,23 @@ export function CanvasRoot() {
     setIsDraggingImage(false);
   }
 
+  const value: CanvasContextValue = useMemo(() => ({
+    state: { isDraggingImage },
+    actions: {},
+    meta: {},
+  }), [isDraggingImage]);
+
   return (
-    <div
-      ref={containerRef}
-      className="absolute inset-0"
-      onDragEnter={onDragEnter}
-      onDragLeave={onDragLeave}
-      onDrop={onDrop}
-    >
-      {isDraggingImage && <DropOverlay />}
-      <ImagePlacer />
-    </div>
+    <CanvasContext value={value}>
+      <div
+        ref={containerRef}
+        className="absolute inset-0"
+        onDragEnter={onDragEnter}
+        onDragLeave={onDragLeave}
+        onDrop={onDrop}
+      >
+        {children}
+      </div>
+    </CanvasContext>
   );
 }
