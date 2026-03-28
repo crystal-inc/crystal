@@ -15,6 +15,7 @@
   },
   "dependencies": {
     "@repo/engine": "workspace:*",
+    "@repo/paint": "workspace:*",
     "pixi.js": "^8.9.2"
   },
   "devDependencies": {

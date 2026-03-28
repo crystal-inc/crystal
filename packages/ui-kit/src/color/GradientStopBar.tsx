@@ -1,6 +1,6 @@
 import { useRef, useCallback } from 'react';
-import { rgbaToCss } from '@repo/engine';
-import type { ColorStop, RGBA } from '@repo/engine';
+import { rgbaToCss } from '@repo/paint';
+import type { ColorStop, RGBA } from '@repo/paint';
 
 interface GradientStopBarProps {
   stops: ColorStop[];

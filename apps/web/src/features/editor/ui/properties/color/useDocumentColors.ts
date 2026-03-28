@@ -1,6 +1,6 @@
 import { useMemo } from 'react';
-import { rgbaToHex } from '@repo/engine';
-import type { RGBA, Paint } from '@repo/engine';
+import { rgbaToHex } from '@repo/paint';
+import type { RGBA, Paint } from '@repo/paint';
 import { useSceneStore } from '@/features/editor/scene/stores/scene';
 
 const MAX_COLORS = 50;

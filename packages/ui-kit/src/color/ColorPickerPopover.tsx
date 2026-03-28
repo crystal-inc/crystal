@@ -1,7 +1,7 @@
 import { useCallback, useRef, useEffect, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
-import { rgbaToHsva, hsvaToRgba } from '@repo/engine';
-import type { Paint, HSVA, GradientPaint, ColorStop } from '@repo/engine';
+import { rgbaToHsva, hsvaToRgba } from '@repo/paint';
+import type { Paint, HSVA, GradientPaint, ColorStop } from '@repo/paint';
 import { SaturationBrightnessArea } from './SaturationBrightnessArea';
 import { HueSlider } from './HueSlider';
 import { AlphaSlider } from './AlphaSlider';

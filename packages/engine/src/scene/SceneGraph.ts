@@ -1,7 +1,7 @@
 import type { BaseNode, NodeComponents } from '../nodes/types';
 import { hasComponent } from '../nodes/guards';
-import type { ColorStyle } from '../color/types';
-import { migrateFill, migrateStroke, migrateEffect } from '../color/migration';
+import type { ColorStyle } from '@repo/paint';
+import { migrateFill, migrateStroke, migrateEffect } from '@repo/paint';
 
 export interface SceneSnapshot {
   nodes: Map<string, BaseNode>;

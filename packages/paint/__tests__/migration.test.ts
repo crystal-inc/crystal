@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { migrateFill, migrateStroke, isFillLegacy, isStrokeLegacy, migrateEffect, isEffectLegacy } from '../../src/color/migration';
+import { migrateFill, migrateStroke, isFillLegacy, isStrokeLegacy, migrateEffect, isEffectLegacy } from '../src';
 
 describe('isFillLegacy', () => {
   it('detects old format', () => {

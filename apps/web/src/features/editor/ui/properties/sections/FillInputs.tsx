@@ -1,8 +1,8 @@
 import { useState } from 'react';
 import { Eye, EyeOff, Plus, Minus } from 'lucide-react';
-import { rgbaToHex } from '@repo/engine';
-import type { Paint } from '@repo/engine';
-import type { BlendMode } from '@repo/engine/nodes';
+import { rgbaToHex } from '@repo/paint';
+import type { Paint } from '@repo/paint';
+import type { BlendMode } from '@repo/paint';
 import { useFill } from '../hooks/useFill';
 import { Properties } from '../index';
 import { ScrubInput } from '@repo/ui-kit/inputs/ScrubInput';

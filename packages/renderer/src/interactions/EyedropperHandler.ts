@@ -1,4 +1,4 @@
-import type { RGBA } from '@repo/engine';
+import type { RGBA } from '@repo/paint';
 import { Rectangle } from 'pixi.js';
 import { BaseInputHandler } from './InteractionLayer';
 import type { InteractionMode } from '../types';

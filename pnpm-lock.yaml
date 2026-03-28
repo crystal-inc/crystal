@@ -105,6 +105,9 @@ importers:
       '@repo/engine':
         specifier: workspace:*
         version: link:../../packages/engine
+      '@repo/paint':
+        specifier: workspace:*
+        version: link:../../packages/paint
       '@repo/renderer':
         specifier: workspace:*
         version: link:../../packages/renderer
@@ -196,6 +199,9 @@ importers:
 
   packages/engine:
     dependencies:
+      '@repo/paint':
+        specifier: workspace:*
+        version: link:../paint
       polyclip-ts:
         specifier: ^0.16.8
         version: 0.16.8
@@ -246,11 +252,26 @@ importers:
         specifier: ^8.50.0
         version: 8.50.0(eslint@9.39.1(jiti@2.6.1))(typescript@5.9.2)
 
+  packages/paint:
+    devDependencies:
+      '@repo/typescript-config':
+        specifier: workspace:*
+        version: link:../typescript-config
+      typescript:
+        specifier: 5.9.2
+        version: 5.9.2
+      vitest:
+        specifier: ^3.2.1
+        version: 3.2.4(@types/debug@4.1.12)(@types/node@22.19.15)(jiti@2.6.1)(jsdom@29.0.1)(lightningcss@1.32.0)
+
   packages/renderer:
     dependencies:
       '@repo/engine':
         specifier: workspace:*
         version: link:../engine
+      '@repo/paint':
+        specifier: workspace:*
+        version: link:../paint
       pixi.js:
         specifier: ^8.9.2
         version: 8.17.1
@@ -272,9 +293,9 @@ importers:
 
   packages/ui-kit:
     dependencies:
-      '@repo/engine':
+      '@repo/paint':
         specifier: workspace:*
-        version: link:../engine
+        version: link:../paint
       clsx:
         specifier: ^2.1.1
         version: 2.1.1

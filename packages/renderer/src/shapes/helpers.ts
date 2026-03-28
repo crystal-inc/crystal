@@ -1,7 +1,7 @@
 import { Container, FillGradient, Graphics, type BLEND_MODES } from 'pixi.js';
-import type { BaseNode, Fill, Stroke } from '@repo/engine/nodes';
-import type { LinearGradientPaint, RadialGradientPaint, ColorStop } from '@repo/engine';
-import { rgbaToPixi } from '@repo/engine';
+import type { BaseNode } from '@repo/engine/nodes';
+import type { Fill, Stroke, LinearGradientPaint, RadialGradientPaint, ColorStop } from '@repo/paint';
+import { rgbaToPixi } from '@repo/paint';
 import type { GradientPatternCache } from '../rendering/GradientPatternCache';
 
 /**

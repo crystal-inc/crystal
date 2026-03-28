@@ -1,7 +1,7 @@
 import { create } from 'zustand';
 import { SceneGraph } from '@repo/engine/scene';
 import type { BaseNode, NodeComponents } from '@repo/engine/nodes';
-import type { ColorStyle } from '@repo/engine';
+import type { ColorStyle } from '@repo/paint';
 
 interface SceneState {
   graph: SceneGraph;

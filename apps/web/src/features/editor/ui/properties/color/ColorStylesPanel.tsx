@@ -1,5 +1,5 @@
 import { useCallback, useState } from 'react';
-import type { Paint } from '@repo/engine';
+import type { Paint } from '@repo/paint';
 import { useSceneStore } from '@/features/editor/scene/stores/scene';
 import { ColorPickerPopover } from '@repo/ui-kit/color';
 import { StyleSwatch } from './StyleSwatch';

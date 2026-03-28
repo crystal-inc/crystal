@@ -1,4 +1,4 @@
-import type { Paint } from '@repo/engine';
+import type { Paint } from '@repo/paint';
 import { paintToCss } from './paintToCss';
 import { CHECKERBOARD_STYLE } from './checkerboard';
 

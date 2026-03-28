@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
-import { interpolateColor, sampleGradient } from '../../src/color/gradient';
-import type { RGBA, ColorStop } from '../../src/color/types';
+import { interpolateColor, sampleGradient } from '../src';
+import type { RGBA, ColorStop } from '../src';
 
 const RED: RGBA = { r: 1, g: 0, b: 0, a: 1 };
 const BLUE: RGBA = { r: 0, g: 0, b: 1, a: 1 };

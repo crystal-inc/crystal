@@ -1,5 +1,5 @@
 import { Graphics } from 'pixi.js';
-import { rgbaToPixi } from '@repo/engine';
+import { rgbaToPixi } from '@repo/paint';
 import { BaseShape } from './BaseShape';
 
 const ARROWHEAD_LENGTH = 10;

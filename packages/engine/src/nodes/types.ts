@@ -1,4 +1,4 @@
-import type { Fill, Stroke, Effect, BlendMode } from './styles';
+import type { Fill, Stroke, Effect, BlendMode } from '@repo/paint';
 
 export type NodeType =
   | 'frame'
