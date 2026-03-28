@@ -14,19 +14,19 @@ function buildFlatItems(
   collapsed: Set<string>,
 ): FlatItem[] {
   const items: FlatItem[] = []
+  const stack: { id: string; depth: number }[] = []
 
-  const dfs = (ids: readonly string[], depth: number) => {
-    for (const id of [...ids].reverse()) {
-      items.push({ id, depth })
-      const node = nodes.get(id)
-      const childrenIds = node?.components.children?.childrenIds ?? []
-      if (node && !collapsed.has(id) && childrenIds.length > 0) {
-        dfs(childrenIds, depth + 1)
-      }
+  for (let i = 0; i < rootIds.length; i++) stack.push({ id: rootIds[i]!, depth: 0 })
+
+  while (stack.length > 0) {
+    const { id, depth } = stack.pop()!
+    items.push({ id, depth })
+    const childrenIds = nodes.get(id)?.components.children?.childrenIds
+    if (childrenIds?.length && !collapsed.has(id)) {
+      for (let i = 0; i < childrenIds.length; i++) stack.push({ id: childrenIds[i]!, depth: depth + 1 })
     }
   }
 
-  dfs(rootIds, 0)
   return items
 }
 
