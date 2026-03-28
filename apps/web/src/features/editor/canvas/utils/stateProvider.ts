@@ -79,10 +79,6 @@ export function createStateProvider(): CanvasStateProvider {
       return cachedThemeResult;
     },
 
-    getToolOptions: () => ({
-      pencilSmoothing: useToolStore.getState().pencilSmoothing,
-    }),
-
     getEditingPathId: () => useSelectionStore.getState().editingPathId,
 
     getLocks: () => ({

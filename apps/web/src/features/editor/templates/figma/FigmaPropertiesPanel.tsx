@@ -25,7 +25,6 @@ import { ArrowheadInputs } from '@/features/editor/ui/properties/sections/Arrowh
 import { ImageInputs } from '@/features/editor/ui/properties/sections/ImageInputs'
 import { BackgroundInputs } from '@/features/editor/ui/properties/sections/BackgroundInputs'
 import PathEditSection from '@/features/editor/ui/properties/sections/PathEditSection'
-import { PencilSmoothingSlider } from '@/features/editor/ui/properties/sections/PencilSmoothingSlider'
 
 export function FigmaPropertiesPanel() {
   const { selectedIds, editingPathId } = useSelection()
@@ -59,7 +58,6 @@ export function FigmaPropertiesPanel() {
       <AppearanceInputs nodeId={node.id} />
       {hasArrowheads(node) && <ArrowheadInputs nodeId={node.id} />}
       {hasImage(node) && <ImageInputs nodeId={node.id} />}
-      <PencilSmoothingSlider />
     </Properties.Stack>
   )
 }

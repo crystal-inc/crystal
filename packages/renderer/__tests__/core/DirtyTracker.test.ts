@@ -20,7 +20,6 @@ function mockProvider(overrides: Partial<CanvasStateProvider> = {}): CanvasState
     setViewport: vi.fn(), setActiveTool: vi.fn(), setActiveSubTool: vi.fn(),
     setPendingImage: vi.fn(), setCursor: vi.fn(),
     setLock: vi.fn(), clearLock: vi.fn(), tryReleaseLock: vi.fn(),
-    getToolOptions: () => ({ pencilSmoothing: 50 }),
     getEditingPathId: () => null,
     setEditingPathId: vi.fn(),
     ...overrides,

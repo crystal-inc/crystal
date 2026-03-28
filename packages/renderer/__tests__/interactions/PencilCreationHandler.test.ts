@@ -5,7 +5,6 @@ function createMockContext() {
   return {
     state: {
       getActiveTool: vi.fn(() => ({ activeTool: 'pen', activeSubTool: 'pencil', pendingImage: null })),
-      getToolOptions: vi.fn(() => ({ pencilSmoothing: 50 })),
       getViewport: vi.fn(() => ({ x: 0, y: 0, scale: 1 })),
       getGraph: vi.fn(() => ({ getAllNodes: () => new Map(), getRootIds: () => [] })),
       addNode: vi.fn(),
