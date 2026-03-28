@@ -1,6 +1,6 @@
 import { Texture } from 'pixi.js';
-import type { AngularGradientPaint, DiamondGradientPaint } from '@repo/engine';
-import { sampleGradient } from '@repo/engine';
+import type { AngularGradientPaint, DiamondGradientPaint } from '@repo/paint';
+import { sampleGradient } from '@repo/paint';
 
 export type CacheablePaint = AngularGradientPaint | DiamondGradientPaint;
 
@@ -66,7 +66,7 @@ export class GradientPatternCache {
         if (paint.type === 'angular-gradient') {
           const angle = Math.atan2(y - cy, x - cx);
           const offsetAngle = (paint.angle * Math.PI) / 180;
-          // Start from top (12 o'clock), sweep clockwise — matches Figma behavior
+          // Start from top (12 o'clock), sweep clockwise 
           t = ((angle - offsetAngle + Math.PI * 0.5 + 4 * Math.PI) % (2 * Math.PI)) / (2 * Math.PI);
         } else {
           const rx = (paint as DiamondGradientPaint).radius.x * w || 1;

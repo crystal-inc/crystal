@@ -1,0 +1,135 @@
+import type { CanvasStateProvider } from '@repo/renderer';
+import { useSceneStore } from '@/features/editor/core/stores/scene';
+import { useSelectionStore } from '@/features/editor/core/stores/selection';
+import { useViewportStore } from '@/features/editor/core/stores/viewport';
+import { useToolStore } from '@/features/editor/core/stores/tools';
+import { useThemeStore } from '@/features/editor/core/stores/theme';
+import { useFrameLockStore } from '@/features/editor/core/stores/frameLock';
+import { tryReleaseFrameLock } from '@/features/editor/core/operations/locks';
+
+import { cssToPixi } from '@repo/paint';
+
+let cachedTheme: string | null = null;
+let cachedThemeResult: ReturnType<CanvasStateProvider['getTheme']> | null = null;
+
+export function createStateProvider(): CanvasStateProvider {
+  return {
+    // Scene reads
+    getScene: () => {
+      const { graph } = useSceneStore.getState();
+      return { nodes: graph.getAllNodes(), rootIds: graph.getRootIds() };
+    },
+    getGraph: () => useSceneStore.getState().graph,
+
+    // Selection reads
+    getSelection: () => {
+      const s = useSelectionStore.getState();
+      return {
+        selectedIds: s.selectedIds,
+        hoveredId: s.hoveredId,
+        dropTargetFrameId: s.dropTargetFrameId,
+      };
+    },
+
+    // Other reads
+    getViewport: () => {
+      const { x, y, scale } = useViewportStore.getState();
+      return { x, y, scale };
+    },
+
+    getActiveTool: () => {
+      const t = useToolStore.getState();
+      const activeSubTool = t.activeSubTools[t.activeTool] ?? '';
+      return {
+        activeTool: t.activeTool,
+        activeSubTool,
+        pendingImage: null,
+      };
+    },
+
+    getTheme: () => {
+      const { theme } = useThemeStore.getState();
+      if (cachedTheme === theme && cachedThemeResult) return cachedThemeResult;
+
+      const style = getComputedStyle(document.documentElement);
+      const dotColorRaw = style.getPropertyValue('--canvas-dot').trim() || '#e0e0e0';
+      const dotColor = cssToPixi(dotColorRaw);
+      const primaryRaw = style.getPropertyValue('--primary').trim() || '#4f6ef7';
+      const selectionRaw = style.getPropertyValue('--selection').trim() || '#2196F3';
+      const background = theme === 'dark' ? 0x1e1e1e : 0xf5f5f5;
+      const primaryColor = cssToPixi(primaryRaw);
+      const selectionColor = cssToPixi(selectionRaw);
+
+      cachedTheme = theme;
+      cachedThemeResult = { theme, dotColor, background, primaryColor, selectionColor };
+      return cachedThemeResult;
+    },
+
+    getEditingPathId: () => useSelectionStore.getState().editingPathId,
+
+    getLocks: () => ({
+      isEscapeLocked: (nodeId, frameId) =>
+        useFrameLockStore.getState().isEscapeLocked(nodeId, frameId),
+      isEnterLocked: (nodeId, frameId) =>
+        useFrameLockStore.getState().isEnterLocked(nodeId, frameId),
+    }),
+
+    // Scene mutations
+    addNode: (node, parentId, index) =>
+      useSceneStore.getState().addNode(node, parentId, index),
+    removeNode: (id) => useSceneStore.getState().removeNode(id),
+    moveNode: (id, newParentId, index) =>
+      useSceneStore.getState().moveNode(id, newParentId, index),
+    reorderChildren: (parentId, newOrder) =>
+      useSceneStore.getState().reorderChildren(parentId, newOrder),
+    updateNode: (id, partial) => useSceneStore.getState().updateNode(id, partial),
+    updateComponent: (id, key, partial) =>
+      useSceneStore.getState().updateComponent(id, key, partial as any),
+
+    // Selection mutations
+    select: (ids) => useSelectionStore.getState().setSelection(ids),
+    deselect: (id) => useSelectionStore.getState().deselect(id),
+    toggleSelect: (id) => useSelectionStore.getState().toggleSelect(id),
+    clearSelection: () => useSelectionStore.getState().clearSelection(),
+    setHovered: (id) => useSelectionStore.getState().setHovered(id),
+    setDropTargetFrame: (id) => useSelectionStore.getState().setDropTargetFrame(id),
+
+    // Other mutations
+    setViewport: (v) => useViewportStore.getState().setViewport(v),
+    setActiveTool: (tool) => useToolStore.getState().setTool(tool as any),
+    setActiveSubTool: (tool, subTool) =>
+      useToolStore.getState().setSubTool(tool as any, subTool),
+    setPendingImage: (_image) => {
+      // PendingImage shape from renderer differs from web store;
+      // the renderer handles image placement directly (ClipboardHandler),
+      // so this is a no-op in the adapter.
+    },
+    setCursor: () => {
+      // Canvas manages cursor directly via CSS on the canvas element.
+    },
+    startEyedropper: (_onPick, _onCancel) => {
+      // Stub — will be wired when EyedropperHandler is registered
+    },
+    stopEyedropper: () => {
+      // Stub
+    },
+    setLock: (nodeId, frameId, kind) =>
+      useFrameLockStore.getState().setLock(nodeId, frameId, kind),
+    clearLock: (nodeId) => useFrameLockStore.getState().clearLock(nodeId),
+    tryReleaseLock: (nodeId) => tryReleaseFrameLock(nodeId),
+    setEditingPathId: (id) => useSelectionStore.getState().setEditingPathId(id),
+
+    // Observation
+    subscribe: (listener) => {
+      const unsubs = [
+        useSceneStore.subscribe(listener),
+        useSelectionStore.subscribe(listener),
+        useViewportStore.subscribe(listener),
+        useToolStore.subscribe(listener),
+        useThemeStore.subscribe(listener),
+        useFrameLockStore.subscribe(listener),
+      ];
+      return () => unsubs.forEach((u) => u());
+    },
+  };
+}

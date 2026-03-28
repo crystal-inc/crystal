@@ -1,7 +1,8 @@
 import { screenToWorld, getParentWorldOffset } from '@repo/engine/geometry';
 import { findFrameAtPoint } from '@repo/engine/scene';
 import { createNode } from '@repo/engine/nodes';
-import { simplifyPath, fitCurve, smoothingToTolerance, computeVertexBounds } from '@repo/engine/paths';
+import { computeVertexBounds } from '@repo/engine/paths';
+import type { PathVertex } from '@repo/engine/nodes';
 import type { InteractionMode } from '../../types';
 import { BaseInputHandler } from '../InteractionLayer';
 import type { PencilPreviewRenderer } from '../../rendering/PencilPreviewRenderer';
@@ -83,11 +84,15 @@ export class PencilCreationHandler extends BaseInputHandler {
     }
 
     const state = this.context.state;
-    const { pencilSmoothing } = state.getToolOptions();
-    const tolerance = smoothingToTolerance(pencilSmoothing);
 
-    const simplified = simplifyPath(this.rawPoints, tolerance);
-    const vertices = fitCurve(simplified);
+    // Use raw points directly as straight vertices — no simplification.
+    const vertices: PathVertex[] = this.rawPoints.map(([x, y]) => ({
+      x,
+      y,
+      handleIn: null,
+      handleOut: null,
+      vertexType: 'straight' as const,
+    }));
 
     if (vertices.length < 2) {
       this.reset();

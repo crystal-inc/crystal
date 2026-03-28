@@ -1,6 +1,6 @@
 import { Graphics, Text, TextStyle } from 'pixi.js';
 import type { BaseNode } from '@repo/engine/nodes';
-import { rgbaToCss } from '@repo/engine';
+import { rgbaToCss } from '@repo/paint';
 import type { EngineContext } from '../core/EnginePlugin';
 import { BaseShape } from './BaseShape';
 

@@ -1,0 +1,89 @@
+import { describe, it, expect } from 'vitest'
+import { SHORTCUTS, SHORTCUT_KEYS, matchesShortcut } from '@/features/editor/core/constants/shortcuts'
+
+describe('SHORTCUTS', () => {
+  it('every shortcut has a tool', () => {
+    for (const s of SHORTCUTS) {
+      expect(s.tool).toBeTruthy()
+      expect(s.key).toBeTruthy()
+    }
+  })
+
+  it('contains expected tools', () => {
+    const toolIds = SHORTCUTS.map((s) => s.subTool ?? s.tool)
+    expect(toolIds).toContain('move')
+    expect(toolIds).toContain('hand')
+    expect(toolIds).toContain('frame')
+    expect(toolIds).toContain('rectangle')
+    expect(toolIds).toContain('ellipse')
+    expect(toolIds).toContain('line')
+    expect(toolIds).toContain('text')
+    expect(toolIds).toContain('pen')
+    expect(toolIds).toContain('comment')
+  })
+})
+
+describe('SHORTCUT_KEYS', () => {
+  it('maps tool IDs to display key arrays', () => {
+    expect(SHORTCUT_KEYS['move']).toEqual(['V'])
+    expect(SHORTCUT_KEYS['hand']).toEqual(['H'])
+    expect(SHORTCUT_KEYS['rectangle']).toEqual(['R'])
+    expect(SHORTCUT_KEYS['ellipse']).toEqual(['O'])
+    expect(SHORTCUT_KEYS['line']).toEqual(['L'])
+    expect(SHORTCUT_KEYS['frame']).toEqual(['F'])
+    expect(SHORTCUT_KEYS['text']).toEqual(['T'])
+    expect(SHORTCUT_KEYS['pen']).toEqual(['P'])
+    expect(SHORTCUT_KEYS['comment']).toEqual(['C'])
+  })
+
+  it('includes modifiers for image shortcut', () => {
+    expect(SHORTCUT_KEYS['image']).toEqual(['ctrl', 'shift', 'K'])
+  })
+
+  it('returns undefined for unknown tool', () => {
+    expect(SHORTCUT_KEYS['nonexistent']).toBeUndefined()
+  })
+})
+
+describe('matchesShortcut', () => {
+  function fakeKeyEvent(overrides: Partial<KeyboardEvent> = {}): KeyboardEvent {
+    return {
+      key: '',
+      metaKey: false,
+      ctrlKey: false,
+      shiftKey: false,
+      altKey: false,
+      ...overrides,
+    } as KeyboardEvent
+  }
+
+  it('matches simple key shortcut', () => {
+    const shortcut = SHORTCUTS.find((s) => s.key === 'v')!
+    expect(matchesShortcut(fakeKeyEvent({ key: 'v' }), shortcut)).toBe(true)
+  })
+
+  it('rejects wrong key', () => {
+    const shortcut = SHORTCUTS.find((s) => s.key === 'v')!
+    expect(matchesShortcut(fakeKeyEvent({ key: 'r' }), shortcut)).toBe(false)
+  })
+
+  it('rejects when modifier pressed but not required', () => {
+    const shortcut = SHORTCUTS.find((s) => s.key === 'v')!
+    expect(matchesShortcut(fakeKeyEvent({ key: 'v', shiftKey: true }), shortcut)).toBe(false)
+  })
+
+  it('matches shortcut with modifiers', () => {
+    const shortcut = SHORTCUTS.find((s) => s.key === 'k')!
+    const isMac = navigator.platform.startsWith('Mac')
+    // ctrl in shortcut definition means Cmd on Mac, Ctrl on others
+    const modifiers = isMac
+      ? { metaKey: true, shiftKey: true }
+      : { ctrlKey: true, shiftKey: true }
+    expect(matchesShortcut(fakeKeyEvent({ key: 'k', ...modifiers }), shortcut)).toBe(true)
+  })
+
+  it('rejects modifier shortcut without modifiers pressed', () => {
+    const shortcut = SHORTCUTS.find((s) => s.key === 'k')!
+    expect(matchesShortcut(fakeKeyEvent({ key: 'k' }), shortcut)).toBe(false)
+  })
+})
