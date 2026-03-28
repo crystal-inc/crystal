@@ -98,7 +98,9 @@ Wrap Zustand stores. Components use these instead of importing stores directly.
 | `useTool()` | tool store — activeTool, setTool, setSubTool |
 | `useToolShortcuts()` | registers global keyboard shortcuts |
 | `useSelection()` | selection store — selectedIds, hoveredId, select |
-| `useScene()` | scene store — getNode, updateNode, addNode |
+| `useSceneActions()` | scene actions only — getNode, updateNode, addNode (no re-renders) |
+| `useSceneWithStructure()` | actions + re-renders on add/remove/reparent |
+| `useSceneWithVersion()` | actions + re-renders on every change (use sparingly) |
 | `useViewport()` | viewport store — x, y, scale |
 | `useTheme()` | theme store — theme, background |
 
