@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach } from 'vitest'
-import { useFrameLockStore } from '@/features/editor/scene/stores/frameLock'
+import { useFrameLockStore } from '@/features/editor/core/stores/frameLock'
 
 describe('frameLock store', () => {
   beforeEach(() => {

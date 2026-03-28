@@ -1,5 +1,5 @@
 import { create } from 'zustand';
-import type { ToolId } from '@/features/editor/shared/types/tools';
+import type { ToolId } from '@/features/editor/core/types/tools';
 
 export interface PendingImage {
   src: string;

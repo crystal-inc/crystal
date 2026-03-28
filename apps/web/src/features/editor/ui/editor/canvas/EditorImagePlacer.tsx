@@ -1,10 +1,10 @@
 import { useCallback } from 'react';
 import { useTool, useSelection, useViewport } from '@/features/editor/core/hooks';
-import { registerImagePickerInput } from '@/features/editor/shared/utils/imagePicker';
-import { readFileAsDataURL, getImageDimensions } from '@/features/editor/shared/utils/image';
+import { registerImagePickerInput } from '@/features/editor/core/utils/imagePicker';
+import { readFileAsDataURL, getImageDimensions } from '@/features/editor/core/utils/image';
 import { toWorldPoint, buildImageNode } from './imageNode';
-import { insertNode } from '@/features/editor/scene/operations/insertNode';
-import { useKeyDown } from '@/shared/hooks/useKeyDown';
+import { insertNode } from '@/features/editor/core/operations/insertNode';
+import { useKeyDown } from '@/features/editor/core/hooks/useKeyDown';
 
 /** Image placement overlay — shown after selecting an image file. */
 /** Image placement workflow — file picker + click-to-place. */

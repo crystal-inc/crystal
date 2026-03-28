@@ -1,4 +1,4 @@
-import { useToolStore } from '@/features/editor/shared/stores/tools'
+import { useToolStore } from '@/features/editor/core/stores/tools'
 
 /** Wraps Zustand tool store. Returns activeTool, setTool, setSubTool, etc. */
 export function useTool() {

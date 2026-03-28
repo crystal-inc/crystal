@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, useMemo, type ReactNode } from 'react';
-import { createEngine } from '../canvas/setupEngine';
-import { createStateProvider } from '../canvas/stateProvider';
+import { createEngine } from '@/features/editor/core/engine/setupEngine';
+import { createStateProvider } from '@/features/editor/core/engine/stateProvider';
 import { CanvasContext, type CanvasContextValue } from '../canvas/CanvasContext';
 
 /** PixiJS canvas container — engine lifecycle, drag detection, provides CanvasContext. */

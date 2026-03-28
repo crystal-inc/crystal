@@ -1,11 +1,11 @@
 import type { CanvasStateProvider } from '@repo/renderer';
-import { useSceneStore } from '@/features/editor/scene/stores/scene';
-import { useSelectionStore } from '@/features/editor/scene/stores/selection';
-import { useViewportStore } from '@/features/editor/shared/stores/viewport';
-import { useToolStore } from '@/features/editor/shared/stores/tools';
-import { useThemeStore } from '@/shared/stores/theme';
-import { useFrameLockStore } from '@/features/editor/scene/stores/frameLock';
-import { tryReleaseFrameLock } from '@/features/editor/scene/operations/locks';
+import { useSceneStore } from '@/features/editor/core/stores/scene';
+import { useSelectionStore } from '@/features/editor/core/stores/selection';
+import { useViewportStore } from '@/features/editor/core/stores/viewport';
+import { useToolStore } from '@/features/editor/core/stores/tools';
+import { useThemeStore } from '@/features/editor/core/stores/theme';
+import { useFrameLockStore } from '@/features/editor/core/stores/frameLock';
+import { tryReleaseFrameLock } from '@/features/editor/core/operations/locks';
 
 import { cssToPixi } from '@repo/paint';
 

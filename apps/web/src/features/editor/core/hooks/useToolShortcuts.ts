@@ -1,4 +1,4 @@
-import { useKeyDown } from '@/shared/hooks/useKeyDown'
+import { useKeyDown } from '@/features/editor/core/hooks/useKeyDown'
 import { SHORTCUTS, matchesShortcut } from '@/features/editor/core/constants/shortcuts'
 import { useTool } from './useTool'
 

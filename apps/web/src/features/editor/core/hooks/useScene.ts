@@ -1,4 +1,4 @@
-import { useSceneStore } from '@/features/editor/scene/stores/scene'
+import { useSceneStore } from '@/features/editor/core/stores/scene'
 
 /** Scene read/write actions. Stable function references — does NOT trigger re-renders on scene changes. */
 export function useSceneActions() {

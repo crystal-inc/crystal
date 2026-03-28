@@ -1,4 +1,4 @@
-import { useSceneStore } from '@/features/editor/scene/stores/scene';
+import { useSceneStore } from '@/features/editor/core/stores/scene';
 
 export function useCornerRadius(nodeId: string) {
   const updateComponent = useSceneStore((s) => s.updateComponent);

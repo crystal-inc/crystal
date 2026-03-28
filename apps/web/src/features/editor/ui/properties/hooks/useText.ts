@@ -1,4 +1,4 @@
-import { useSceneStore } from '@/features/editor/scene/stores/scene';
+import { useSceneStore } from '@/features/editor/core/stores/scene';
 import type { TextComponent } from '@repo/engine/nodes';
 
 export function useText(nodeId: string) {
