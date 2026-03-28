@@ -1,4 +1,4 @@
-import { useSceneStore } from '@/features/editor/scene/stores/scene';
+import { useSceneStore } from '@/features/editor/core/stores/scene';
 import type { ArrowheadComponent } from '@repo/engine/nodes';
 
 export function useArrowheads(nodeId: string) {

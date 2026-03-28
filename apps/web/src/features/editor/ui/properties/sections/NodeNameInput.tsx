@@ -1,4 +1,4 @@
-import { useSceneStore } from '@/features/editor/scene/stores/scene';
+import { useSceneStore } from '@/features/editor/core/stores/scene';
 
 export function NodeNameInput({ nodeId }: { nodeId: string }) {
   const nodeName = useSceneStore((s) => s.getNode(nodeId)?.name);

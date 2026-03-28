@@ -1,4 +1,4 @@
-import { useThemeStore } from '@/shared/stores/theme'
+import { useThemeStore } from '@/features/editor/core/stores/theme'
 
 /** Wraps Zustand theme store. Returns theme mode, background settings, and toggles. */
 export function useTheme() {

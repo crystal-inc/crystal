@@ -1,4 +1,4 @@
-import { useSceneStore } from '@/features/editor/scene/stores/scene';
+import { useSceneStore } from '@/features/editor/core/stores/scene';
 import type { BlendMode } from '@repo/paint';
 
 export function useAppearance(nodeId: string) {

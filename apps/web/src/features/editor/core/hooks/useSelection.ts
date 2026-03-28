@@ -1,4 +1,4 @@
-import { useSelectionStore } from '@/features/editor/scene/stores/selection'
+import { useSelectionStore } from '@/features/editor/core/stores/selection'
 
 /** Wraps Zustand selection store. Returns selectedIds, hoveredId, and selection actions. */
 export function useSelection() {

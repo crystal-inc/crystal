@@ -2,7 +2,7 @@ import { useCallback, useRef, useState, useEffect } from 'react';
 import { createPortal } from 'react-dom';
 import type { ColorStyle } from '@repo/paint';
 import { MoreHorizontal } from 'lucide-react';
-import { useSceneStore } from '@/features/editor/scene/stores/scene';
+import { useSceneStore } from '@/features/editor/core/stores/scene';
 import { paintToCss } from '@repo/ui-kit/color';
 
 interface ContextMenuProps {

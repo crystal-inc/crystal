@@ -1,5 +1,5 @@
 import { ImageIcon } from 'lucide-react'
-import { openImagePicker } from '@/features/editor/shared/utils/imagePicker'
+import { openImagePicker } from '@/features/editor/core/utils/imagePicker'
 import { SHORTCUT_KEYS } from '@/features/editor/core/constants'
 import { Toolbar } from '../index'
 

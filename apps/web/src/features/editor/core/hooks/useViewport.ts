@@ -1,4 +1,4 @@
-import { useViewportStore } from '@/features/editor/shared/stores/viewport'
+import { useViewportStore } from '@/features/editor/core/stores/viewport'
 
 /** Wraps Zustand viewport store. Returns pan/zoom state and setters. */
 export function useViewport() {

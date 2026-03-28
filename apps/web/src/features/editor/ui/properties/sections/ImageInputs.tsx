@@ -1,7 +1,7 @@
 import { useRef } from 'react';
 import { useImage } from '../hooks/useImage';
 import { Properties } from '../index';
-import { readFileAsDataURL } from '@/features/editor/shared/utils/image';
+import { readFileAsDataURL } from '@/features/editor/core/utils/image';
 
 export function ImageInputs({ nodeId }: { nodeId: string }) {
   const { exists, src, setImage, removeImage } = useImage(nodeId);

@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest'
-import { useFrameLockStore } from '@/features/editor/scene/stores/frameLock'
-import { useSceneStore } from '@/features/editor/scene/stores/scene'
+import { useFrameLockStore } from '@/features/editor/core/stores/frameLock'
+import { useSceneStore } from '@/features/editor/core/stores/scene'
 
 type Bounds = { x: number; y: number; width: number; height: number }
 
@@ -38,7 +38,7 @@ import {
   trySetEnterLock,
   tryReleaseFrameLock,
   clearFrameLockForNode,
-} from '@/features/editor/scene/operations/locks'
+} from '@/features/editor/core/operations/locks'
 
 function mockGraph(nodes: string[]) {
   const nodeMap = new Map(nodes.map((id) => [id, { id, type: id.startsWith('frame') ? 'frame' : 'rect' }]))
