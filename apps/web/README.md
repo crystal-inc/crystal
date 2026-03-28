@@ -132,8 +132,7 @@ index.html → main.tsx → App.tsx → PrimaryLayout (from templates/primary/)
 ## Development
 
 ```bash
-pnpm web:dev        # Vite dev server
-pnpm web:test       # run tests
-pnpm web:test:watch # watch mode
-pnpm test           # all packages
+pnpm dev        # Vite dev server
+pnpm test       # run tests
+pnpm test:watch # watch mode
 ```
