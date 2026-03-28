@@ -41,7 +41,7 @@ export class PathShape extends BaseShape {
 
   protected redraw(): void {
     this.graphics.clear();
-    // Fills: force-close open subPaths (Figma behavior)
+    // Fills: force-close open subPaths
     const fills = this.node.components.fills?.fills ?? [];
     drawFills(this.graphics, fills, (g) => {
       const pathComp = this.node.components.path;

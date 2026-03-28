@@ -1,0 +1,71 @@
+import { useEffect, useRef, useState, useMemo, type ReactNode } from 'react';
+import { createEngine } from '@/features/editor/core/engine/setupEngine';
+import { createStateProvider } from '@/features/editor/core/engine/stateProvider';
+import { CanvasContext, type CanvasContextValue } from '../canvas/CanvasContext';
+
+/** PixiJS canvas container — engine lifecycle, drag detection, provides CanvasContext. */
+export function EditorCanvasRoot({ children }: { children?: ReactNode }) {
+  const containerRef = useRef<HTMLDivElement>(null);
+  const dragDepth = useRef(0);
+  const [isDraggingImage, setIsDraggingImage] = useState(false);
+
+  useEffect(() => {
+    const container = containerRef.current;
+    if (!container) return;
+
+    let cancelled = false;
+    const engine = createEngine();
+    const provider = createStateProvider();
+
+    engine.init(container, provider).then(() => {
+      if (cancelled) engine.destroy();
+    }).catch((err) => {
+      console.error('CanvasEngine init failed:', err);
+    });
+
+    return () => {
+      cancelled = true;
+      engine.destroy();
+    };
+  }, []);
+
+  function hasImageFile(e: React.DragEvent) {
+    return Array.from(e.dataTransfer.items).some((i) => i.type.startsWith('image/'));
+  }
+
+  function onDragEnter(e: React.DragEvent) {
+    if (!hasImageFile(e)) return;
+    dragDepth.current += 1;
+    setIsDraggingImage(true);
+  }
+
+  function onDragLeave() {
+    dragDepth.current = Math.max(0, dragDepth.current - 1);
+    if (dragDepth.current === 0) setIsDraggingImage(false);
+  }
+
+  function onDrop() {
+    dragDepth.current = 0;
+    setIsDraggingImage(false);
+  }
+
+  const value: CanvasContextValue = useMemo(() => ({
+    state: { isDraggingImage },
+    actions: {},
+    meta: {},
+  }), [isDraggingImage]);
+
+  return (
+    <CanvasContext value={value}>
+      <div
+        ref={containerRef}
+        className="absolute inset-0"
+        onDragEnter={onDragEnter}
+        onDragLeave={onDragLeave}
+        onDrop={onDrop}
+      >
+        {children}
+      </div>
+    </CanvasContext>
+  );
+}

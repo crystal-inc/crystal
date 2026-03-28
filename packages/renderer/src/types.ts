@@ -2,7 +2,7 @@
 import type { BaseNode, NodeComponents } from '@repo/engine/nodes';
 import type { ViewportState } from '@repo/engine/geometry';
 import type { SceneGraph } from '@repo/engine/scene';
-import type { RGBA } from '@repo/engine';
+import type { RGBA } from '@repo/paint';
 
 export interface PendingImage {
   file: File;
@@ -35,7 +35,6 @@ export interface CanvasStateProvider {
     primaryColor: number;
     selectionColor: number;
   };
-  getToolOptions(): { pencilSmoothing: number };
   getEditingPathId(): string | null;
 
   getLocks(): {
@@ -71,6 +70,7 @@ export interface CanvasStateProvider {
   setCursor(cursor: string | null): void;
   setLock(nodeId: string, frameId: string, kind: 'escape' | 'enter'): void;
   clearLock(nodeId: string): void;
+  tryReleaseLock(nodeId: string): void;
   setEditingPathId(id: string | null): void;
 
   // Observation
