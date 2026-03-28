@@ -1,4 +1,4 @@
-import type { RGBA } from '../types/rgba';
+import type { RGBA } from './rgba';
 
 export type EffectType = 'dropShadow' | 'innerShadow' | 'blur' | 'backgroundBlur';
 

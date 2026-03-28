@@ -1,4 +1,4 @@
-import type { Paint } from '../types/paint';
+import type { Paint } from './paint';
 import type { BlendMode } from './blend';
 
 export interface Stroke {
