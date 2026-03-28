@@ -7,21 +7,7 @@ import { useThemeStore } from '@/shared/stores/theme';
 import { useFrameLockStore } from '@/features/editor/scene/stores/frameLock';
 import { tryReleaseFrameLock } from '@/features/editor/scene/operations/locks';
 
-function parseCssColor(raw: string): number {
-  if (raw.startsWith('#')) {
-    const hex = raw.slice(1);
-    // Expand 3-digit hex to 6-digit
-    if (hex.length === 3) {
-      return parseInt(hex[0]! + hex[0]! + hex[1]! + hex[1]! + hex[2]! + hex[2]!, 16);
-    }
-    return parseInt(hex, 16);
-  }
-  const match = raw.match(/rgba?\(\s*(\d+),?\s+(\d+),?\s+(\d+)/);
-  if (match) {
-    return (Number(match[1]) << 16) | (Number(match[2]) << 8) | Number(match[3]);
-  }
-  return 0x000000;
-}
+import { cssToPixi } from '@repo/paint';
 
 let cachedTheme: string | null = null;
 let cachedThemeResult: ReturnType<CanvasStateProvider['getTheme']> | null = null;
@@ -67,12 +53,12 @@ export function createStateProvider(): CanvasStateProvider {
 
       const style = getComputedStyle(document.documentElement);
       const dotColorRaw = style.getPropertyValue('--canvas-dot').trim() || '#e0e0e0';
-      const dotColor = parseCssColor(dotColorRaw);
+      const dotColor = cssToPixi(dotColorRaw);
       const primaryRaw = style.getPropertyValue('--primary').trim() || '#4f6ef7';
       const selectionRaw = style.getPropertyValue('--selection').trim() || '#2196F3';
       const background = theme === 'dark' ? 0x1e1e1e : 0xf5f5f5;
-      const primaryColor = parseCssColor(primaryRaw);
-      const selectionColor = parseCssColor(selectionRaw);
+      const primaryColor = cssToPixi(primaryRaw);
+      const selectionColor = cssToPixi(selectionRaw);
 
       cachedTheme = theme;
       cachedThemeResult = { theme, dotColor, background, primaryColor, selectionColor };
