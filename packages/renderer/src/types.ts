@@ -2,7 +2,7 @@
 import type { BaseNode, NodeComponents } from '@repo/engine/nodes';
 import type { ViewportState } from '@repo/engine/geometry';
 import type { SceneGraph } from '@repo/engine/scene';
-import type { RGBA } from '@repo/engine';
+import type { RGBA } from '@repo/paint';
 
 export interface PendingImage {
   file: File;

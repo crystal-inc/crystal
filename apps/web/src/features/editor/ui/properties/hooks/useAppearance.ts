@@ -1,5 +1,5 @@
 import { useSceneStore } from '@/features/editor/scene/stores/scene';
-import type { BlendMode } from '@repo/engine/nodes';
+import type { BlendMode } from '@repo/paint';
 
 export function useAppearance(nodeId: string) {
   const updateComponent = useSceneStore((s) => s.updateComponent);

@@ -1,5 +1,5 @@
 import { useRef, useCallback } from 'react';
-import type { HSVA } from '@repo/engine';
+import type { HSVA } from '@repo/paint';
 
 interface HueSliderProps {
   hsva: HSVA;

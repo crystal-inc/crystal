@@ -1,5 +1,7 @@
-import type { Fill, Stroke, Effect } from '../nodes/styles';
-import { hexToRgba } from './conversions';
+import type { Fill } from './styles/fill';
+import type { Stroke } from './styles/stroke';
+import type { Effect } from './styles/effect';
+import { hexToRgba } from './conversions/hex';
 
 interface LegacyFill {
   type: 'solid' | 'gradient';

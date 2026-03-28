@@ -2,7 +2,7 @@ import { useAppearance } from '../hooks/useAppearance';
 import { Properties } from '../index';
 import { ScrubInput } from '@repo/ui-kit/inputs/ScrubInput';
 import { Select } from '@repo/ui-kit/inputs/Select';
-import type { BlendMode } from '@repo/engine/nodes';
+import type { BlendMode } from '@repo/paint';
 import { BLEND_OPTIONS } from '@/features/editor/core/constants/blendOptions';
 
 export function AppearanceInputs({ nodeId }: { nodeId: string }) {

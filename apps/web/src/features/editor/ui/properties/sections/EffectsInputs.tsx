@@ -3,7 +3,7 @@ import { Plus } from 'lucide-react';
 import { useEffects } from '../hooks/useEffects';
 import { Properties } from '../index';
 import { IconButton } from '@repo/ui-kit/buttons/IconButton';
-import type { Effect } from '@repo/engine/nodes';
+import type { Effect } from '@repo/paint';
 import { EffectRow } from './EffectRow';
 
 const EFFECT_LABELS: Record<Effect['type'], string> = {

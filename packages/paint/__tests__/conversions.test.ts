@@ -2,8 +2,8 @@ import { describe, it, expect } from 'vitest';
 import {
   rgbaToHex, rgbaToHex8, hexToRgba, rgbaToHsva, hsvaToRgba,
   rgbaToHsla, hslaToRgba, rgbaToPixi, rgbaToCss,
-} from '../../src/color/conversions';
-import type { RGBA } from '../../src/color/types';
+} from '../src';
+import type { RGBA } from '../src';
 
 describe('rgbaToHex', () => {
   it('converts white', () => { expect(rgbaToHex({ r: 1, g: 1, b: 1, a: 1 })).toBe('#ffffff'); });

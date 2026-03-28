@@ -1,6 +1,6 @@
 import { useRef, useCallback } from 'react';
-import { hsvaToRgba, rgbaToCss } from '@repo/engine';
-import type { HSVA } from '@repo/engine';
+import { hsvaToRgba, rgbaToCss } from '@repo/paint';
+import type { HSVA } from '@repo/paint';
 import { CHECKERBOARD_STYLE } from './checkerboard';
 
 interface AlphaSliderProps {

@@ -1,6 +1,6 @@
 import { useState, useCallback, useEffect } from 'react';
-import { rgbaToHex, hexToRgba, rgbaToHsva, hsvaToRgba, rgbaToHsla, hslaToRgba } from '@repo/engine';
-import type { HSVA, RGBA } from '@repo/engine';
+import { rgbaToHex, hexToRgba, rgbaToHsva, hsvaToRgba, rgbaToHsla, hslaToRgba } from '@repo/paint';
+import type { HSVA, RGBA } from '@repo/paint';
 
 type InputMode = 'hex' | 'rgb' | 'hsl';
 

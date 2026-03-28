@@ -1,24 +1,4 @@
-/** Normalized 0-1 floats */
-export interface RGBA {
-  r: number;
-  g: number;
-  b: number;
-  a: number;
-}
-
-export interface HSVA {
-  h: number; // 0-360
-  s: number; // 0-1
-  v: number; // 0-1
-  a: number; // 0-1
-}
-
-export interface HSLA {
-  h: number; // 0-360
-  s: number; // 0-1
-  l: number; // 0-1
-  a: number; // 0-1
-}
+import type { RGBA } from './rgba';
 
 export interface ColorStop {
   position: number; // 0-1
@@ -64,12 +44,3 @@ export type GradientPaint =
   | DiamondGradientPaint;
 
 export type Paint = SolidPaint | GradientPaint;
-
-export interface ColorStyle {
-  id: string;
-  name: string;
-  paint: Paint;
-}
-
-export const BLACK: Readonly<RGBA> = Object.freeze({ r: 0, g: 0, b: 0, a: 1 });
-export const WHITE: Readonly<RGBA> = Object.freeze({ r: 1, g: 1, b: 1, a: 1 });
