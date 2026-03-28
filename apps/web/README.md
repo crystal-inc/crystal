@@ -32,7 +32,7 @@ features/editor/
     layers/          — Layers.Provider, Tree, Row, DragRow, Pages
     properties/      — Properties.Section, Grid, Stack, Row + property hooks
   templates/
-    figma/           — FigmaLayout (current default)
+    primary/           — PrimaryLayout (current default)
   canvas/            — PixiJS engine lifecycle + overlays
   scene/             — scene stores + operations
   shared/            — Zustand stores + utilities
@@ -120,7 +120,7 @@ Key files:
 
 ## Layout
 
-Default layout (Figma template) — floating bottom-center toolbar:
+Default layout (Primary template) — floating bottom-center toolbar:
 
 ```
 ┌──────────────────────────────────────────┐
@@ -164,7 +164,7 @@ Frame lock system preventing unwanted reparenting during drag:
 ## Entry Point
 
 ```
-index.html → main.tsx → App.tsx → FigmaLayout (from templates/figma/)
+index.html → main.tsx → App.tsx → PrimaryLayout (from templates/primary/)
 ```
 
 `main.tsx` sets up nanoid ID generator for `@repo/engine` via `setIdGenerator()`.
