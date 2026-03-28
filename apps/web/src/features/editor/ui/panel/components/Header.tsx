@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react'
+import { ChevronDown } from 'lucide-react'
 import { usePanelContext } from '../context/PanelContext'
 
 interface PanelHeaderProps {
@@ -28,21 +29,7 @@ export function PanelHeader({ title, children }: PanelHeaderProps) {
           className="p-1 rounded text-foreground-muted hover:text-foreground hover:bg-surface-hover transition-colors cursor-pointer"
           aria-label="Collapse panel"
         >
-          <svg
-            width="12"
-            height="12"
-            viewBox="0 0 12 12"
-            fill="none"
-            xmlns="http://www.w3.org/2000/svg"
-          >
-            <path
-              d="M9 4.5L6 7.5L3 4.5"
-              stroke="currentColor"
-              strokeWidth="1.5"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-            />
-          </svg>
+          <ChevronDown size={12} />
         </button>
       </div>
     </div>
