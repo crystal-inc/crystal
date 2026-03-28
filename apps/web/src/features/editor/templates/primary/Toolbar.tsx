@@ -20,7 +20,7 @@ import { FrameMenuTrigger } from '@/features/editor/ui/toolbar/triggers/FrameMen
 import { ShapeMenuTrigger } from '@/features/editor/ui/toolbar/triggers/ShapeMenuTrigger'
 import { PenMenuTrigger } from '@/features/editor/ui/toolbar/triggers/PenMenuTrigger'
 
-export function FigmaToolbar() {
+export function PrimaryToolbar() {
   useToolShortcuts()
   const { activeTool, setTool } = useTool()
 

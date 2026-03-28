@@ -1,6 +1,6 @@
 # Project Instructions
 
-Design tool (Figma-like) — monorepo with pnpm workspaces + Turborepo.
+Design tool — monorepo with pnpm workspaces + Turborepo.
 
 ## Architecture
 

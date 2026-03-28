@@ -26,7 +26,7 @@ import { ImageInputs } from '@/features/editor/ui/properties/sections/ImageInput
 import { BackgroundInputs } from '@/features/editor/ui/properties/sections/BackgroundInputs'
 import PathEditSection from '@/features/editor/ui/properties/sections/PathEditSection'
 
-export function FigmaPropertiesPanel() {
+export function PrimaryPropertiesPanel() {
   const { selectedIds, editingPathId } = useSelection()
   const { activeTool } = useTool()
   const { getNode } = useSceneActions()

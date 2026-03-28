@@ -1,5 +1,5 @@
-import { FigmaLayout } from '@/features/editor/templates/figma'
+import { PrimaryLayout } from '@/features/editor/templates/primary'
 
 export default function App() {
-  return <FigmaLayout />
+  return <PrimaryLayout />
 }

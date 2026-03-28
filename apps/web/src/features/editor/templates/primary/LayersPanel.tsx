@@ -1,7 +1,7 @@
 import { Layers } from '@/features/editor/ui/layers'
 import { Panel } from '@/features/editor/ui/panel'
 
-export function FigmaLayersPanel() {
+export function PrimaryLayersPanel() {
   return (
     <Layers.Provider>
       <Panel.Tabs>

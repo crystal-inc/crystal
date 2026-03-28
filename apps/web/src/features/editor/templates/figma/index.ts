@@ -1,1 +1,0 @@
-export { FigmaLayout } from './FigmaLayout'
