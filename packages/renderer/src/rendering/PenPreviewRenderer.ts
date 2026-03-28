@@ -7,6 +7,9 @@ import { BaseRenderer } from './RenderingLayer';
 const VERTEX_SIZE = 6;
 const HANDLE_RADIUS = 3;
 const PREVIEW_COLOR = 0x0d99ff;
+const CONNECT_COLOR = 0xf59e0b; // amber/orange for connect indicator
+export const HINT_DIST = 12;   // show circle hint
+export const CONNECT_DIST = 5; // show × connect indicator
 
 export interface PenPreviewSubPath {
   vertices: PathVertex[];
@@ -139,17 +142,31 @@ export class PenPreviewRenderer extends BaseRenderer {
       this.graphics.stroke({ color: PREVIEW_COLOR, width: 1.5 });
     }
 
-    // Highlight any vertex when cursor is near (snap indicator)
+    // Vertex proximity indicators
     if (cursorWorld) {
       const cursorLocal = {
         x: cursorWorld.x - parentOffset.x,
         y: cursorWorld.y - parentOffset.y,
       };
+      const hintDist = HINT_DIST / viewport.scale;
+      const connectDist = CONNECT_DIST / viewport.scale;
       for (const v of allVertices) {
-        if (Math.hypot(cursorLocal.x - v.x, cursorLocal.y - v.y) < 8) {
+        const dist = Math.hypot(cursorLocal.x - v.x, cursorLocal.y - v.y);
+        if (dist < hintDist) {
           const s = toScreen(v.x, v.y);
+          // Hint circle — "there's a vertex here"
           this.graphics.circle(s.x, s.y, VERTEX_SIZE / 2 + 2);
           this.graphics.stroke({ color: PREVIEW_COLOR, width: 2 });
+
+          // Connect × — "click here will connect"
+          if (dist < connectDist) {
+            const crossSize = 2.5;
+            this.graphics.moveTo(s.x - crossSize, s.y - crossSize);
+            this.graphics.lineTo(s.x + crossSize, s.y + crossSize);
+            this.graphics.moveTo(s.x + crossSize, s.y - crossSize);
+            this.graphics.lineTo(s.x - crossSize, s.y + crossSize);
+            this.graphics.stroke({ color: CONNECT_COLOR, width: 1.5, alpha: 0.8 });
+          }
           break;
         }
       }
