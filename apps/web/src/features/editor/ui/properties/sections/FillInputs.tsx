@@ -10,9 +10,8 @@ import { IconButton } from '@repo/ui-kit/buttons/IconButton';
 import { InputRow } from '@repo/ui-kit/inputs/InputRow';
 import { Select } from '@repo/ui-kit/inputs/Select';
 import { ColorSwatch, ColorPickerPopover } from '@repo/ui-kit/color';
-import { DocumentColors } from '@/features/editor/ui/properties/color/DocumentColors';
-import { ColorStylesPanel } from '@/features/editor/ui/properties/color/ColorStylesPanel';
-import { BLEND_OPTIONS } from '@/features/editor/core/constants/blendOptions';
+import { DocumentColors, ColorStylesPanel } from '@/features/editor/ui/properties/color';
+import { BLEND_OPTIONS } from '@/features/editor/core/constants';
 
 export function FillInputs({ nodeId }: { nodeId: string }) {
   const { fills, addFill, removeFill, updateFill, toggleFillVisibility } = useFill(nodeId);

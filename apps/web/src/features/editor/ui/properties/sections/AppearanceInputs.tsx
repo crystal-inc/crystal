@@ -3,7 +3,7 @@ import { Properties } from '../index';
 import { ScrubInput } from '@repo/ui-kit/inputs/ScrubInput';
 import { Select } from '@repo/ui-kit/inputs/Select';
 import type { BlendMode } from '@repo/paint';
-import { BLEND_OPTIONS } from '@/features/editor/core/constants/blendOptions';
+import { BLEND_OPTIONS } from '@/features/editor/core/constants';
 
 export function AppearanceInputs({ nodeId }: { nodeId: string }) {
   const { exists, opacity, blendMode, setOpacity, setBlendMode } = useAppearance(nodeId);

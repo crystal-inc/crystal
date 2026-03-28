@@ -1,5 +1,5 @@
 import { Square, Circle, Minus, ArrowUpRight, ImageIcon } from 'lucide-react'
-import { useTool } from '@/features/editor/core/hooks/useTool'
+import { useTool } from '@/features/editor/core/hooks'
 
 const ICONS: Record<string, typeof Square> = {
   rectangle: Square,
