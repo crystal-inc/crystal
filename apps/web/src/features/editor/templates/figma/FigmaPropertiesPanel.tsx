@@ -1,6 +1,6 @@
 import { useSelection } from '@/features/editor/core/hooks/useSelection'
 import { useTool } from '@/features/editor/core/hooks/useTool'
-import { useScene } from '@/features/editor/core/hooks/useScene'
+import { useSceneActions } from '@/features/editor/core/hooks/useScene'
 import {
   hasFill,
   hasStroke,
@@ -30,7 +30,7 @@ import { PencilSmoothingSlider } from '@/features/editor/ui/properties/sections/
 export function FigmaPropertiesPanel() {
   const { selectedIds, editingPathId } = useSelection()
   const { activeTool } = useTool()
-  const { getNode } = useScene()
+  const { getNode } = useSceneActions()
 
   // Path edit mode — show path vertex editor
   if (editingPathId) return <PathEditSection />

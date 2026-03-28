@@ -1,7 +1,7 @@
 import { useSceneStore } from '@/features/editor/scene/stores/scene'
 
-/** Wraps Zustand scene store. Returns node CRUD, traversal helpers, and version counters. */
-export function useScene() {
+/** Scene read/write actions. Stable function references — does NOT trigger re-renders on scene changes. */
+export function useSceneActions() {
   const getNode = useSceneStore((s) => s.getNode)
   const getChildren = useSceneStore((s) => s.getChildren)
   const getParent = useSceneStore((s) => s.getParent)
@@ -18,12 +18,23 @@ export function useScene() {
   const addColorStyle = useSceneStore((s) => s.addColorStyle)
   const updateColorStyle = useSceneStore((s) => s.updateColorStyle)
   const removeColorStyle = useSceneStore((s) => s.removeColorStyle)
-  const version = useSceneStore((s) => s.version)
-  const structuralVersion = useSceneStore((s) => s.structuralVersion)
   return {
     getNode, getChildren, getParent, getAncestors, getDescendants, getRootIds, getAllNodes,
     updateNode, updateComponent, addNode, removeNode, moveNode, reorderChildren,
     addColorStyle, updateColorStyle, removeColorStyle,
-    version, structuralVersion,
   }
+}
+
+/** Scene actions + re-renders on structural changes (add/remove/reparent nodes). */
+export function useSceneWithStructure() {
+  const actions = useSceneActions()
+  const structuralVersion = useSceneStore((s) => s.structuralVersion)
+  return { ...actions, structuralVersion }
+}
+
+/** Scene actions + re-renders on every scene change (property edits, transforms, colors). Use sparingly. */
+export function useSceneWithVersion() {
+  const actions = useSceneActions()
+  const version = useSceneStore((s) => s.version)
+  return { ...actions, version }
 }

@@ -1,6 +1,6 @@
 import { ChevronDown } from 'lucide-react'
 import { useSelection } from '@/features/editor/core/hooks/useSelection'
-import { useScene } from '@/features/editor/core/hooks/useScene'
+import { useSceneActions } from '@/features/editor/core/hooks/useScene'
 import { useLayersContext } from '../context/LayersContext'
 
 const TYPE_ICONS: Record<string, string> = {
@@ -21,7 +21,7 @@ export interface LayersRowProps {
 /** Single layer row with selection, hover, collapse toggle, and depth indent. */
 export function LayersRow({ nodeId, depth, isDropTarget }: LayersRowProps) {
   const { selectedIds, select, toggleSelect, setHovered } = useSelection()
-  const { getNode } = useScene()
+  const { getNode } = useSceneActions()
   const {
     state: { collapsedIds },
     actions: { toggleCollapse },

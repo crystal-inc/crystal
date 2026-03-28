@@ -1,6 +1,6 @@
 import { useMemo } from 'react'
 import { DragProvider } from '@repo/ui-kit/list/drag'
-import { useScene } from '@/features/editor/core/hooks/useScene'
+import { useSceneWithStructure } from '@/features/editor/core/hooks/useScene'
 import { useLayersContext } from '../context/LayersContext'
 import { useLayerDrag } from '../hooks/useLayerDrag'
 import { LayersDragRow } from './DragRow'
@@ -36,7 +36,7 @@ export function LayersTree() {
     state: { collapsedIds },
     actions: { setCollapsedIds },
   } = useLayersContext()
-  const { getRootIds, getAllNodes, structuralVersion } = useScene()
+  const { getRootIds, getAllNodes, structuralVersion } = useSceneWithStructure()
 
   const rootIds = getRootIds()
   const allNodes = getAllNodes()
