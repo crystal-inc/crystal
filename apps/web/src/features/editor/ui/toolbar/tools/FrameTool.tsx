@@ -1,6 +1,6 @@
 import { Frame } from 'lucide-react'
-import { useTool } from '@/features/editor/core/hooks/useTool'
-import { SHORTCUT_KEYS } from '@/features/editor/core/constants/shortcuts'
+import { useTool } from '@/features/editor/core/hooks'
+import { SHORTCUT_KEYS } from '@/features/editor/core/constants'
 import { Toolbar } from '../index'
 
 export function FrameTool() {

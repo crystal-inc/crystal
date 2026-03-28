@@ -1,6 +1,5 @@
 import { ChevronDown } from 'lucide-react'
-import { useSelection } from '@/features/editor/core/hooks/useSelection'
-import { useSceneActions } from '@/features/editor/core/hooks/useScene'
+import { useSelection, useSceneActions } from '@/features/editor/core/hooks'
 import { useLayersContext } from '../context/LayersContext'
 
 const TYPE_ICONS: Record<string, string> = {

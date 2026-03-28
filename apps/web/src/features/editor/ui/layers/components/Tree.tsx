@@ -1,6 +1,6 @@
 import { useMemo } from 'react'
 import { DragProvider } from '@repo/ui-kit/list/drag'
-import { useSceneWithStructure } from '@/features/editor/core/hooks/useScene'
+import { useSceneWithStructure } from '@/features/editor/core/hooks'
 import { useLayersContext } from '../context/LayersContext'
 import { useLayerDrag } from '../hooks/useLayerDrag'
 import { LayersDragRow } from './DragRow'

@@ -1,5 +1,5 @@
 import { ArrowUpRight } from 'lucide-react'
-import { useTool } from '@/features/editor/core/hooks/useTool'
+import { useTool } from '@/features/editor/core/hooks'
 import { Toolbar } from '../index'
 
 export function ArrowTool() {

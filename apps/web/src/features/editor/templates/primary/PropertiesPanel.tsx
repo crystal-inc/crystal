@@ -1,6 +1,4 @@
-import { useSelection } from '@/features/editor/core/hooks/useSelection'
-import { useTool } from '@/features/editor/core/hooks/useTool'
-import { useSceneActions } from '@/features/editor/core/hooks/useScene'
+import { useSelection, useTool, useSceneActions } from '@/features/editor/core/hooks'
 import {
   hasFill,
   hasStroke,
@@ -9,22 +7,24 @@ import {
   hasEffects,
   hasArrowheads,
   hasImage,
-} from '@/features/editor/core/constants/elementSections'
+} from '@/features/editor/core/constants'
 import { Properties } from '@/features/editor/ui/properties'
-import { NodeNameInput } from '@/features/editor/ui/properties/sections/NodeNameInput'
-import { FramePresetsGrid } from '@/features/editor/ui/properties/sections/FramePresetsGrid'
-import { MultiSelectionInfo } from '@/features/editor/ui/properties/sections/MultiSelectionInfo'
-import { TransformInputs } from '@/features/editor/ui/properties/sections/TransformInputs'
-import { FillInputs } from '@/features/editor/ui/properties/sections/FillInputs'
-import { StrokeInputs } from '@/features/editor/ui/properties/sections/StrokeInputs'
-import { CornerRadiusInputs } from '@/features/editor/ui/properties/sections/CornerRadiusInputs'
-import { TextInputs } from '@/features/editor/ui/properties/sections/TextInputs'
-import { EffectsInputs } from '@/features/editor/ui/properties/sections/EffectsInputs'
-import { AppearanceInputs } from '@/features/editor/ui/properties/sections/AppearanceInputs'
-import { ArrowheadInputs } from '@/features/editor/ui/properties/sections/ArrowheadInputs'
-import { ImageInputs } from '@/features/editor/ui/properties/sections/ImageInputs'
-import { BackgroundInputs } from '@/features/editor/ui/properties/sections/BackgroundInputs'
-import PathEditSection from '@/features/editor/ui/properties/sections/PathEditSection'
+import {
+  NodeNameInput,
+  FramePresetsGrid,
+  MultiSelectionInfo,
+  TransformInputs,
+  FillInputs,
+  StrokeInputs,
+  CornerRadiusInputs,
+  TextInputs,
+  EffectsInputs,
+  AppearanceInputs,
+  ArrowheadInputs,
+  ImageInputs,
+  BackgroundInputs,
+  PathEditSection,
+} from '@/features/editor/ui/properties/sections'
 
 export function PrimaryPropertiesPanel() {
   const { selectedIds, editingPathId } = useSelection()

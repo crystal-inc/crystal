@@ -1,5 +1,5 @@
 import { Pen, Pencil } from 'lucide-react'
-import { useTool } from '@/features/editor/core/hooks/useTool'
+import { useTool } from '@/features/editor/core/hooks'
 
 const ICONS: Record<string, typeof Pen> = { pen: Pen, pencil: Pencil }
 

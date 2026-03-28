@@ -1,5 +1,5 @@
 import { Grid3X3, Square } from 'lucide-react';
-import { useTheme } from '@/features/editor/core/hooks/useTheme';
+import { useTheme } from '@/features/editor/core/hooks';
 import { IconButton } from '@repo/ui-kit/buttons/IconButton';
 import { ColorPicker } from '@repo/ui-kit/inputs/ColorPicker';
 import { Properties } from '../index';
