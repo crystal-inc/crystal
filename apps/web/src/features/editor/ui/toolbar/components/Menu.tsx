@@ -112,7 +112,8 @@ function ToolbarMenuRoot({ active = false, onPrimaryClick, children, className }
             : undefined
         }
       >
-        <div
+        <button
+          type="button"
           onMouseDown={handleMouseDown}
           onMouseUp={handleMouseUp}
           onClick={handleClick}
@@ -123,7 +124,7 @@ function ToolbarMenuRoot({ active = false, onPrimaryClick, children, className }
           )}
         >
           {trigger}
-        </div>
+        </button>
 
         <button
           type="button"
