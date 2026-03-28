@@ -5,7 +5,7 @@ import type { PathVertex } from '@repo/engine/nodes';
 import { computeVertexBounds, normalizeVertices } from '@repo/engine/paths';
 import type { InteractionMode } from '../../types';
 import { BaseInputHandler } from '../InteractionLayer';
-import type { PenPreviewRenderer } from '../../rendering/PenPreviewRenderer';
+import { CONNECT_DIST, type PenPreviewRenderer } from '../../rendering/PenPreviewRenderer';
 
 interface SubPath {
   vertices: PathVertex[];
@@ -77,11 +77,11 @@ export class PenCreationHandler extends BaseInputHandler {
     const localY = worldPoint.y - this.parentOffset.y;
 
     const viewport = this.context.state.getViewport();
-    const snapDist = 8 / viewport.scale;
-    const hit = this.findHitVertex((v) => Math.hypot(localX - v.x, localY - v.y) < snapDist);
+    const connectDist = CONNECT_DIST / viewport.scale;
+    const hit = this.findHitVertex((v) => Math.hypot(localX - v.x, localY - v.y) < connectDist);
 
     if (hit && this.currentVertices.length >= 1) {
-      // Snap to existing vertex, complete current sub-path, lift pen
+      // Connect to existing vertex, complete current sub-path, lift pen
       this.currentVertices.push(straightVertex(hit.x, hit.y));
       this.completeCurrentSubPath(false);
       return;
