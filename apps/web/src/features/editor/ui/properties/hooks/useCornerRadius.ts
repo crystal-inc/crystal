@@ -22,7 +22,7 @@ export function useCornerRadius(nodeId: string) {
       updateComponent(nodeId, 'cornerRadius', { cornerRadius: v });
     },
     setCorner: (index: number, v: number) => {
-      const next: [number, number, number, number] = [...values];
+      const next = [values[0], values[1], values[2], values[3]] as [number, number, number, number];
       next[index] = v;
       updateComponent(nodeId, 'cornerRadius', { cornerRadius: next });
     },
