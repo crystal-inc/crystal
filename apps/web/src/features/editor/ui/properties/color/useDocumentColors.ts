@@ -2,8 +2,7 @@ import { useMemo } from 'react';
 import { rgbaToHex } from '@repo/paint';
 import type { RGBA, Paint } from '@repo/paint';
 import { useSceneStore } from '@/features/editor/core/stores/scene';
-
-const MAX_COLORS = 50;
+import { MAX_COLORS } from './constants';
 
 function extractSolidColor(paint: Paint): RGBA | null {
   return paint.type === 'solid' ? paint.color : null;
