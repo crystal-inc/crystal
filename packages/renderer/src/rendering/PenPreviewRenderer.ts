@@ -8,8 +8,14 @@ const VERTEX_SIZE = 6;
 const HANDLE_RADIUS = 3;
 const PREVIEW_COLOR = 0x0d99ff;
 
+export interface PenPreviewSubPath {
+  vertices: PathVertex[];
+  closed: boolean;
+}
+
 export interface PenPreviewState {
   vertices: PathVertex[];
+  completedSubPaths: PenPreviewSubPath[];
   cursorWorld: { x: number; y: number } | null;
   parentOffset: { x: number; y: number };
 }
@@ -40,31 +46,47 @@ export class PenPreviewRenderer extends BaseRenderer {
 
   private draw(): void {
     this.graphics.clear();
-    if (!this.state || this.state.vertices.length === 0) return;
+    if (!this.state) return;
 
     const viewport = this.context.state.getViewport();
-    const { vertices, cursorWorld, parentOffset } = this.state;
+    const { vertices, completedSubPaths, cursorWorld, parentOffset } = this.state;
 
     const toScreen = (x: number, y: number) => ({
       x: (x + parentOffset.x) * viewport.scale + viewport.x,
       y: (y + parentOffset.y) * viewport.scale + viewport.y,
     });
 
-    // Draw path segments between placed vertices
+    // Collect all vertices for vertex dot rendering
+    const allVertices: PathVertex[] = [];
+
+    // Draw completed sub-paths
+    for (const sp of completedSubPaths) {
+      if (sp.vertices.length < 2) continue;
+      const first = sp.vertices[0]!;
+      const firstS = toScreen(first.x, first.y);
+      this.graphics.moveTo(firstS.x, firstS.y);
+      for (let i = 1; i < sp.vertices.length; i++) {
+        this.drawSegment(sp.vertices[i - 1]!, sp.vertices[i]!, toScreen);
+      }
+      this.graphics.stroke({ color: PREVIEW_COLOR, width: 1.5 });
+      allVertices.push(...sp.vertices);
+    }
+
+    // Draw current sub-path segments
     if (vertices.length >= 2) {
       const first = vertices[0]!;
       const firstS = toScreen(first.x, first.y);
       this.graphics.moveTo(firstS.x, firstS.y);
-
       for (let i = 1; i < vertices.length; i++) {
-        const prev = vertices[i - 1]!;
-        const curr = vertices[i]!;
-        this.drawSegment(prev, curr, toScreen);
+        this.drawSegment(vertices[i - 1]!, vertices[i]!, toScreen);
       }
       this.graphics.stroke({ color: PREVIEW_COLOR, width: 1.5 });
     }
+    allVertices.push(...vertices);
 
-    // Draw preview line from last vertex to cursor
+    if (allVertices.length === 0) return;
+
+    // Draw preview line from last current vertex to cursor
     if (cursorWorld && vertices.length > 0) {
       const last = vertices[vertices.length - 1]!;
       const lastS = toScreen(last.x, last.y);
@@ -72,43 +94,44 @@ export class PenPreviewRenderer extends BaseRenderer {
         x: cursorWorld.x * viewport.scale + viewport.x,
         y: cursorWorld.y * viewport.scale + viewport.y,
       };
-
       this.graphics.moveTo(lastS.x, lastS.y);
       this.graphics.lineTo(cursorS.x, cursorS.y);
       this.graphics.stroke({ color: PREVIEW_COLOR, width: 1, alpha: 0.4 });
     }
 
     // Draw handles for last vertex (when dragging to create curves)
-    const lastVertex = vertices[vertices.length - 1]!;
-    if (lastVertex.handleOut) {
-      const vS = toScreen(lastVertex.x, lastVertex.y);
-      const hOutS = toScreen(
-        lastVertex.x + lastVertex.handleOut.x,
-        lastVertex.y + lastVertex.handleOut.y,
-      );
-      this.graphics.moveTo(vS.x, vS.y);
-      this.graphics.lineTo(hOutS.x, hOutS.y);
-      this.graphics.stroke({ color: PREVIEW_COLOR, width: 1 });
-      this.graphics.circle(hOutS.x, hOutS.y, HANDLE_RADIUS);
-      this.graphics.fill({ color: 0xffffff });
-      this.graphics.stroke({ color: PREVIEW_COLOR, width: 1 });
-
-      if (lastVertex.handleIn) {
-        const hInS = toScreen(
-          lastVertex.x + lastVertex.handleIn.x,
-          lastVertex.y + lastVertex.handleIn.y,
+    if (vertices.length > 0) {
+      const lastVertex = vertices[vertices.length - 1]!;
+      if (lastVertex.handleOut) {
+        const vS = toScreen(lastVertex.x, lastVertex.y);
+        const hOutS = toScreen(
+          lastVertex.x + lastVertex.handleOut.x,
+          lastVertex.y + lastVertex.handleOut.y,
         );
         this.graphics.moveTo(vS.x, vS.y);
-        this.graphics.lineTo(hInS.x, hInS.y);
+        this.graphics.lineTo(hOutS.x, hOutS.y);
         this.graphics.stroke({ color: PREVIEW_COLOR, width: 1 });
-        this.graphics.circle(hInS.x, hInS.y, HANDLE_RADIUS);
+        this.graphics.circle(hOutS.x, hOutS.y, HANDLE_RADIUS);
         this.graphics.fill({ color: 0xffffff });
         this.graphics.stroke({ color: PREVIEW_COLOR, width: 1 });
+
+        if (lastVertex.handleIn) {
+          const hInS = toScreen(
+            lastVertex.x + lastVertex.handleIn.x,
+            lastVertex.y + lastVertex.handleIn.y,
+          );
+          this.graphics.moveTo(vS.x, vS.y);
+          this.graphics.lineTo(hInS.x, hInS.y);
+          this.graphics.stroke({ color: PREVIEW_COLOR, width: 1 });
+          this.graphics.circle(hInS.x, hInS.y, HANDLE_RADIUS);
+          this.graphics.fill({ color: 0xffffff });
+          this.graphics.stroke({ color: PREVIEW_COLOR, width: 1 });
+        }
       }
     }
 
-    // Draw vertex squares
-    for (const v of vertices) {
+    // Draw vertex squares for ALL vertices (completed + current)
+    for (const v of allVertices) {
       const s = toScreen(v.x, v.y);
       const half = VERTEX_SIZE / 2;
       this.graphics.rect(s.x - half, s.y - half, VERTEX_SIZE, VERTEX_SIZE);
@@ -116,15 +139,19 @@ export class PenPreviewRenderer extends BaseRenderer {
       this.graphics.stroke({ color: PREVIEW_COLOR, width: 1.5 });
     }
 
-    // Highlight first vertex when cursor is near (close-path indicator)
-    if (cursorWorld && vertices.length > 1) {
-      const firstV = vertices[0]!;
-      const dx = (cursorWorld.x - parentOffset.x) - firstV.x;
-      const dy = (cursorWorld.y - parentOffset.y) - firstV.y;
-      if (Math.sqrt(dx * dx + dy * dy) < 8) {
-        const s = toScreen(firstV.x, firstV.y);
-        this.graphics.circle(s.x, s.y, VERTEX_SIZE / 2 + 2);
-        this.graphics.stroke({ color: PREVIEW_COLOR, width: 2 });
+    // Highlight any vertex when cursor is near (snap indicator)
+    if (cursorWorld) {
+      const cursorLocal = {
+        x: cursorWorld.x - parentOffset.x,
+        y: cursorWorld.y - parentOffset.y,
+      };
+      for (const v of allVertices) {
+        if (Math.hypot(cursorLocal.x - v.x, cursorLocal.y - v.y) < 8) {
+          const s = toScreen(v.x, v.y);
+          this.graphics.circle(s.x, s.y, VERTEX_SIZE / 2 + 2);
+          this.graphics.stroke({ color: PREVIEW_COLOR, width: 2 });
+          break;
+        }
       }
     }
   }
