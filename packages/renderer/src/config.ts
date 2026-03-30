@@ -41,3 +41,7 @@ export const MASK_FILL_COLOR = 0xffffff;
 
 // Layout
 export const PANEL_WIDTH = 300;
+
+// Text editing
+export const CURSOR_BLINK_INTERVAL = 530;
+export const DOUBLE_CLICK_THRESHOLD = 300;
