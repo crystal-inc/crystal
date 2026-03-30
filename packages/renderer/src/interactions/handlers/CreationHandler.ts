@@ -195,6 +195,7 @@ export class CreationHandler extends BaseInputHandler {
           lineHeight: 'auto',
           textAlign: 'left',
           verticalAlign: 'top',
+          autoResize: 'width',
         },
       });
     } else {
