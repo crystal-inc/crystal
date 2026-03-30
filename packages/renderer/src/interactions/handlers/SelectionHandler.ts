@@ -1,4 +1,6 @@
 import { screenToWorld } from '@repo/engine/geometry';
+import { hitTest } from '@repo/engine/scene';
+import { getNodeWorldBounds } from '@repo/engine/geometry';
 import type { EngineContext } from '../../core/EnginePlugin';
 import type { InteractionMode } from '../../types';
 import { BaseInputHandler } from '../InteractionLayer';
@@ -8,6 +10,7 @@ import { TransformInteraction } from '../gestures/TransformInteraction';
 import { NodeDragInteraction } from '../gestures/NodeDragInteraction';
 import { MarqueeInteraction } from '../gestures/MarqueeInteraction';
 import type { MarqueeState } from '../gestures/MarqueeInteraction';
+import { DOUBLE_CLICK_THRESHOLD } from '../../config';
 
 export class SelectionHandler extends BaseInputHandler {
   readonly name = 'selection';
@@ -16,6 +19,11 @@ export class SelectionHandler extends BaseInputHandler {
   private activeInteraction: CanvasInteraction | null = null;
   private transformInteraction!: TransformInteraction;
   private marqueeInteraction!: MarqueeInteraction;
+
+  private lastPointerDownTime = 0;
+  private lastPointerDownNodeId: string | null = null;
+  private clickCount = 0;
+  private isDraggingText = false;
 
   isActiveInMode(mode: InteractionMode): boolean { return mode === 'select'; }
 
@@ -44,6 +52,51 @@ export class SelectionHandler extends BaseInputHandler {
       viewport,
     );
 
+    const textEditing = this.context.textEditing;
+    const editingState = this.context.state.getEditingState();
+
+    // Hit test to find which node was clicked
+    const graph = this.context.state.getGraph();
+    const hitNodeId = hitTest(graph, worldPoint, (id) => getNodeWorldBounds(graph, id));
+
+    // Track click count for double/triple click
+    const now = Date.now();
+    if (hitNodeId && hitNodeId === this.lastPointerDownNodeId && now - this.lastPointerDownTime < DOUBLE_CLICK_THRESHOLD) {
+      this.clickCount++;
+    } else {
+      this.clickCount = 1;
+    }
+    this.lastPointerDownTime = now;
+    this.lastPointerDownNodeId = hitNodeId;
+
+    // If click is inside the currently-edited text node
+    if (editingState.nodeId && hitNodeId === editingState.nodeId && textEditing) {
+      if (this.clickCount === 3) {
+        textEditing.handleTripleClick(worldPoint.x, worldPoint.y);
+      } else if (this.clickCount === 2) {
+        textEditing.handleDoubleClickWord(worldPoint.x, worldPoint.y);
+      } else {
+        textEditing.handlePointerDown(worldPoint.x, worldPoint.y);
+        this.isDraggingText = true;
+      }
+      return;
+    }
+
+    // Click outside edited node — exit editing
+    if (editingState.nodeId && hitNodeId !== editingState.nodeId) {
+      textEditing?.exitEditing();
+    }
+
+    // Double-click on a text node — enter editing
+    if (this.clickCount === 2 && hitNodeId) {
+      const node = graph.getNode(hitNodeId);
+      if (node?.type === 'text' && textEditing) {
+        textEditing.enterEditing(hitNodeId);
+        return;
+      }
+    }
+
+    // Default behavior: delegate to existing interactions
     for (const interaction of this.interactions) {
       if (interaction.onPointerDown(event, worldPoint, canvasRect)) {
         this.activeInteraction = interaction;
@@ -61,17 +114,25 @@ export class SelectionHandler extends BaseInputHandler {
       viewport,
     );
 
+    if (this.isDraggingText) {
+      this.context.textEditing?.handlePointerDrag(worldPoint.x, worldPoint.y);
+      return;
+    }
+
     if (this.activeInteraction) {
       this.activeInteraction.onPointerMove(event, worldPoint, canvasRect);
       return;
     }
-    // No active interaction — update hover cursors
     for (const interaction of this.interactions) {
       interaction.onHover?.(event, canvasRect);
     }
   }
 
   onPointerUp(event: PointerEvent, _canvas: HTMLCanvasElement): void {
+    if (this.isDraggingText) {
+      this.isDraggingText = false;
+      return;
+    }
     this.activeInteraction?.onPointerUp(event);
     this.activeInteraction = null;
   }
