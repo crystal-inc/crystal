@@ -283,6 +283,90 @@ export class SceneGraph {
     this.version++;
   }
 
+  removePage(pageId: string): void {
+    if (this.pages.length <= 1) return;
+
+    const children = this.pageChildren.get(pageId);
+    if (!children) return;
+
+    // Remove all root nodes and their descendants
+    for (const rootId of [...children]) {
+      this.removeNode(rootId);
+    }
+    this.pageChildren.delete(pageId);
+    this.pages = this.pages.filter((p) => p.id !== pageId);
+
+    if (this.activePageId === pageId) {
+      this.activePageId = this.pages[0]!.id;
+    }
+
+    this.structuralVersion++;
+    this.version++;
+  }
+
+  renamePage(pageId: string, name: string): void {
+    this.pages = this.pages.map((p) => (p.id === pageId ? { ...p, name } : p));
+    this.version++;
+  }
+
+  reorderPages(newOrder: string[]): void {
+    const pageMap = new Map(this.pages.map((p) => [p.id, p]));
+    this.pages = newOrder.map((id) => pageMap.get(id)!).filter(Boolean);
+    this.structuralVersion++;
+    this.version++;
+  }
+
+  duplicatePage(pageId: string, idGenerator: () => string): Page | undefined {
+    const children = this.pageChildren.get(pageId);
+    if (!children) return undefined;
+
+    const newPageId = idGenerator();
+    const newPage: Page = {
+      id: newPageId,
+      name: `${this.pages.find((p) => p.id === pageId)!.name} (copy)`,
+    };
+
+    // Build ID remap: old → new
+    const idMap = new Map<string, string>();
+    const collectIds = (nodeId: string) => {
+      idMap.set(nodeId, idGenerator());
+      const node = this.nodes.get(nodeId);
+      if (node && hasComponent(node, 'children')) {
+        for (const childId of node.components.children.childrenIds) {
+          collectIds(childId);
+        }
+      }
+    };
+    for (const rootId of children) {
+      collectIds(rootId);
+    }
+
+    // Clone nodes with remapped IDs
+    for (const [oldId, newId] of idMap) {
+      const original = this.nodes.get(oldId)!;
+      const cloned = structuredClone(original);
+      cloned.id = newId;
+      cloned.parentId = cloned.parentId ? (idMap.get(cloned.parentId) ?? null) : null;
+      if (hasComponent(cloned, 'children')) {
+        cloned.components.children = {
+          ...cloned.components.children,
+          childrenIds: cloned.components.children.childrenIds.map((cid) => idMap.get(cid) ?? cid),
+        };
+      }
+      this.nodes.set(newId, cloned);
+    }
+
+    // Set up new page with remapped root IDs
+    const newRootIds = children.map((id) => idMap.get(id)!);
+    const pageIndex = this.pages.findIndex((p) => p.id === pageId);
+    this.pages = [...this.pages.slice(0, pageIndex + 1), newPage, ...this.pages.slice(pageIndex + 1)];
+    this.pageChildren.set(newPageId, newRootIds);
+
+    this.structuralVersion++;
+    this.version++;
+    return newPage;
+  }
+
   getRootIds(): readonly string[] {
     return this.pageChildren.get(this.activePageId) ?? [];
   }
