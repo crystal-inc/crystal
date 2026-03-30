@@ -18,7 +18,9 @@
     "./inputs/InputRow": "./src/inputs/InputRow.tsx",
     "./layout/PropertyGrid": "./src/layout/PropertyGrid.tsx",
     "./list/drag": "./src/list/drag/index.ts",
-    "./color": "./src/color/index.ts"
+    "./color": "./src/color/index.ts",
+    "./overlays/Portal": "./src/overlays/Portal.tsx",
+    "./overlays/ContextMenu": "./src/overlays/context-menu/ContextMenu.tsx"
   },
   "scripts": {
     "lint": "eslint . --max-warnings 0",
