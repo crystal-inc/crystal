@@ -52,6 +52,7 @@ export interface TextComponent {
   lineHeight: number | 'auto';
   textAlign: 'left' | 'center' | 'right';
   verticalAlign: 'top' | 'center' | 'bottom';
+  autoResize: 'width' | 'height' | 'fixed';
 }
 
 export interface PointsComponent {
