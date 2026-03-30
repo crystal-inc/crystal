@@ -9,6 +9,9 @@ import type { SectionProps } from './NodeProperties';
 export default function CornerRadiusSection({ nodeId }: SectionProps) {
   const updateComponent = useSceneStore((s) => s.updateComponent);
   const cr = useSceneStore((s) => s.getNode(nodeId)?.components.cornerRadius?.cornerRadius) ?? 0;
+  const cs = useSceneStore(
+    (s) => s.getNode(nodeId)?.components.cornerSmoothing?.cornerSmoothing,
+  ) ?? 0;
   const perCorner = Array.isArray(cr);
   const values: [number, number, number, number] = perCorner ? cr : [cr, cr, cr, cr];
 
@@ -55,6 +58,20 @@ export default function CornerRadiusSection({ nodeId }: SectionProps) {
           title={perCorner ? 'Uniform radius' : 'Per-corner radius'}
         />
       </div>
+      {(perCorner ? values.some((v) => v > 0) : cr > 0) && (
+        <ScrubInput
+          label="S"
+          value={Math.round(cs * 100)}
+          onChange={(v) =>
+            updateComponent(nodeId, 'cornerSmoothing', {
+              cornerSmoothing: Math.max(0, Math.min(1, v / 100)),
+            })
+          }
+          min={0}
+          max={100}
+          suffix="%"
+        />
+      )}
     </Section>
   );
 }
