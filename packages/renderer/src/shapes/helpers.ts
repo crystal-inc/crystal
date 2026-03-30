@@ -236,5 +236,6 @@ export function applyTransform(container: Container, node: BaseNode): void {
 export function drawNodeRect(g: Graphics, node: BaseNode): void {
   const { width, height } = node.components.transform;
   const cr = node.components.cornerRadius?.cornerRadius ?? 0;
-  drawRoundedRect(g, 0, 0, width, height, cr);
+  const cs = node.components.cornerSmoothing?.cornerSmoothing ?? 0;
+  drawRoundedRect(g, 0, 0, width, height, cr, cs);
 }

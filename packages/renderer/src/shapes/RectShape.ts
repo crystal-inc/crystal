@@ -15,6 +15,7 @@ export class RectShape extends BaseShape {
     } else {
       const { width, height } = this.node.components.transform;
       const cr = this.node.components.cornerRadius?.cornerRadius ?? 0;
+      const cs = this.node.components.cornerSmoothing?.cornerSmoothing ?? 0;
       drawRoundedRect(
         g,
         inset,
@@ -22,6 +23,7 @@ export class RectShape extends BaseShape {
         width - inset * 2,
         height - inset * 2,
         insetRadii(cr, inset),
+        cs,
       );
     }
   }
