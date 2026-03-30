@@ -201,6 +201,21 @@ describe('SceneGraph', () => {
     });
   });
 
+  describe('pages', () => {
+    let graph: SceneGraph;
+
+    beforeEach(() => {
+      graph = new SceneGraph();
+    });
+
+    it('initializes with one default page', () => {
+      const pages = graph.getPages();
+      expect(pages).toHaveLength(1);
+      expect(pages[0]!.name).toBe('Page 1');
+      expect(graph.getActivePage()).toBe(pages[0]!.id);
+    });
+  });
+
   describe('snapshot / restore', () => {
     it('restores to a previous state', () => {
       const g = makeGraph();
