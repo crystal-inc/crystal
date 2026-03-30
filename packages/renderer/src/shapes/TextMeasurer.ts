@@ -28,12 +28,12 @@ export interface MeasuredText {
   maxWidth: number;
 }
 
-interface TextMetrics {
+interface TextMetricsProvider {
   measureText(text: string): { width: number };
   setFont(font: string): void;
 }
 
-class CanvasTextMetrics implements TextMetrics {
+class CanvasTextMetrics implements TextMetricsProvider {
   private ctx: CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D;
 
   constructor(ctx: CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D) {
@@ -49,7 +49,7 @@ class CanvasTextMetrics implements TextMetrics {
   }
 }
 
-class EstimatedTextMetrics implements TextMetrics {
+class EstimatedTextMetrics implements TextMetricsProvider {
   private avgCharWidth = 8;
 
   measureText(text: string): { width: number } {
@@ -65,7 +65,7 @@ class EstimatedTextMetrics implements TextMetrics {
 }
 
 export class TextMeasurer {
-  private metrics: TextMetrics;
+  private metrics: TextMetricsProvider;
 
   constructor() {
     let ctx: CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D | null = null;
