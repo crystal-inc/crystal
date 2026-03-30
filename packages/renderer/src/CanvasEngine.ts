@@ -7,6 +7,7 @@ import { SystemLayer } from './systems/SystemLayer';
 import { InteractionLayer } from './interactions/InteractionLayer';
 import { RenderingLayer } from './rendering/RenderingLayer';
 import type { EnginePlugin } from './core/EnginePlugin';
+import { TextEditingManager } from './interactions/TextEditingManager';
 
 export class CanvasEngine {
   private app: Application | null = null;
@@ -14,6 +15,7 @@ export class CanvasEngine {
   private rafId: number | null = null;
   private dirtyTracker: DirtyTracker | null = null;
   private plugins = new Map<string, EnginePlugin>();
+  private textEditing: TextEditingManager | null = null;
 
   readonly systems = new SystemLayer();
   readonly interactions = new InteractionLayer();
@@ -54,7 +56,11 @@ export class CanvasEngine {
       keyboard,
       dirtyTracker: this.dirtyTracker,
       getPlugin: <T>(name: string) => this.plugins.get(name) as T | undefined,
+      textEditing: null,
     };
+
+    this.textEditing = new TextEditingManager(this.context);
+    this.context.textEditing = this.textEditing;
 
     this.systems.initAll(this.context);
     this.interactions.initAll(this.context);
@@ -134,6 +140,8 @@ export class CanvasEngine {
     // Order matters: interactions may reference renderers during cleanup,
     // so destroy interactions first, then renderers, then systems.
     if (this.context) {
+      this.textEditing?.destroy();
+      this.textEditing = null;
       this.interactions.destroy();
       this.rendering.destroy();
       this.systems.destroy();
