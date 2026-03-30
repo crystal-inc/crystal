@@ -5,6 +5,7 @@ import { useViewportStore } from '@/features/editor/shared/stores/viewport';
 import { useToolStore } from '@/features/editor/shared/stores/tools';
 import { useThemeStore } from '@/shared/stores/theme';
 import { useFrameLockStore } from '@/features/editor/scene/stores/frameLock';
+import { useEditingStore } from '@/features/editor/scene/stores/editing';
 
 function parseCssColor(raw: string): number {
   if (raw.startsWith('#')) {
@@ -122,6 +123,23 @@ export function createStateProvider(): CanvasStateProvider {
       useFrameLockStore.getState().setLock(nodeId, frameId, kind),
     clearLock: (nodeId) => useFrameLockStore.getState().clearLock(nodeId),
 
+    // Editing
+    getEditingState: () => {
+      const s = useEditingStore.getState();
+      return {
+        nodeId: s.nodeId,
+        cursorPos: s.cursorPos,
+        selectionStart: s.selectionStart,
+        selectionEnd: s.selectionEnd,
+        cursorVisible: s.cursorVisible,
+      };
+    },
+    enterEditing: (nodeId: string) => useEditingStore.getState().enterEditing(nodeId),
+    exitEditing: () => useEditingStore.getState().exitEditing(),
+    updateEditingCursor: (pos: number, selStart: number | null, selEnd: number | null) =>
+      useEditingStore.getState().updateCursor(pos, selStart, selEnd),
+    setCursorVisible: (visible: boolean) => useEditingStore.getState().setCursorVisible(visible),
+
     // Observation
     subscribe: (listener) => {
       const unsubs = [
@@ -131,6 +149,7 @@ export function createStateProvider(): CanvasStateProvider {
         useToolStore.subscribe(listener),
         useThemeStore.subscribe(listener),
         useFrameLockStore.subscribe(listener),
+        useEditingStore.subscribe(listener),
       ];
       return () => unsubs.forEach((u) => u());
     },
