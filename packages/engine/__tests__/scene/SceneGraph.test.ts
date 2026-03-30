@@ -1,6 +1,25 @@
 import { describe, it, expect, beforeEach } from 'vitest';
 import { SceneGraph } from '../../src/scene/SceneGraph';
 import { createNode, setIdGenerator } from '../../src/nodes/factory';
+import type { BaseNode } from '../../src/nodes/types';
+
+function makeNode(id: string): BaseNode {
+  return {
+    id,
+    type: 'rect',
+    name: id,
+    parentId: null,
+    components: {
+      transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
+      appearance: {
+        opacity: 1,
+        visible: true,
+        locked: false,
+        blendMode: 'normal',
+      },
+    },
+  };
+}
 
 let counter = 0;
 beforeEach(() => {
@@ -213,6 +232,29 @@ describe('SceneGraph', () => {
       expect(pages).toHaveLength(1);
       expect(pages[0]!.name).toBe('Page 1');
       expect(graph.getActivePage()).toBe(pages[0]!.id);
+    });
+
+    it('getRootIds returns only active page roots', () => {
+      const node = makeNode('n1');
+      graph.addNode(node);
+      expect(graph.getRootIds()).toContain('n1');
+
+      graph.addPage({ id: 'page_2', name: 'Page 2' });
+      graph.setActivePage('page_2');
+      expect(graph.getRootIds()).toHaveLength(0);
+      expect(graph.getRootIds()).not.toContain('n1');
+    });
+
+    it('addNode as root goes to active page', () => {
+      graph.addPage({ id: 'page_2', name: 'Page 2' });
+      graph.setActivePage('page_2');
+
+      const node = makeNode('n1');
+      graph.addNode(node);
+      expect(graph.getRootIds()).toContain('n1');
+
+      graph.setActivePage('page_1');
+      expect(graph.getRootIds()).not.toContain('n1');
     });
   });
 
