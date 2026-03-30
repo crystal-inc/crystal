@@ -72,6 +72,7 @@ export const NODE_DEFAULTS: Record<string, Partial<NodeComponents>> = {
       lineHeight: 'auto',
       textAlign: 'left',
       verticalAlign: 'top',
+      autoResize: 'width',
     },
   },
   line: {
