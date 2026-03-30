@@ -20,6 +20,8 @@ function mockProvider(overrides: Partial<CanvasStateProvider> = {}): CanvasState
     setViewport: vi.fn(), setActiveTool: vi.fn(), setActiveSubTool: vi.fn(),
     setPendingImage: vi.fn(), setCursor: vi.fn(),
     setLock: vi.fn(), clearLock: vi.fn(),
+    getEditingState: () => ({ nodeId: null, cursorPos: 0, selectionStart: null, selectionEnd: null, cursorVisible: true }),
+    enterEditing: vi.fn(), exitEditing: vi.fn(), updateEditingCursor: vi.fn(), setCursorVisible: vi.fn(),
     ...overrides,
   };
 }
@@ -105,5 +107,42 @@ describe('DirtyTracker', () => {
     dt.poll();
     const flags = dt.flush();
     expect(flags.viewport).toBe(false);
+  });
+
+  it('detects editing cursor change via poll', () => {
+    let editing = { nodeId: 'node_1' as string | null, cursorPos: 0, selectionStart: null as number | null, selectionEnd: null as number | null, cursorVisible: true };
+    const provider = mockProvider({
+      getEditingState: () => editing,
+    });
+    const dt = new DirtyTracker(provider);
+    dt.flush();
+    editing = { ...editing, cursorPos: 5 };
+    dt.poll();
+    const flags = dt.flush();
+    expect(flags.editing).toBe(true);
+    expect(flags.nodes.has('node_1')).toBe(true);
+  });
+
+  it('detects cursor blink change via poll', () => {
+    let editing = { nodeId: 'node_1' as string | null, cursorPos: 0, selectionStart: null as number | null, selectionEnd: null as number | null, cursorVisible: true };
+    const provider = mockProvider({
+      getEditingState: () => editing,
+    });
+    const dt = new DirtyTracker(provider);
+    dt.flush();
+    editing = { ...editing, cursorVisible: false };
+    dt.poll();
+    const flags = dt.flush();
+    expect(flags.editing).toBe(true);
+    expect(flags.nodes.has('node_1')).toBe(true);
+  });
+
+  it('does not flag editing when no editing active', () => {
+    const provider = mockProvider();
+    const dt = new DirtyTracker(provider);
+    dt.flush();
+    dt.poll();
+    const flags = dt.flush();
+    expect(flags.editing).toBe(false);
   });
 });
