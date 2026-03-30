@@ -3,6 +3,11 @@ import { hasComponent } from '../nodes/guards';
 import type { ColorStyle } from '@repo/paint';
 import { migrateFill, migrateStroke, migrateEffect } from '@repo/paint';
 
+export interface Page {
+  id: string;
+  name: string;
+}
+
 export interface SceneSnapshot {
   nodes: Map<string, BaseNode>;
   rootIds: string[];
@@ -15,6 +20,16 @@ export class SceneGraph {
   private version = 0;
   private structuralVersion = 0;
   private colorStyles = new Map<string, ColorStyle>();
+  private pages: Page[] = [];
+  private pageChildren = new Map<string, string[]>();
+  private activePageId = '';
+
+  constructor() {
+    const defaultPage: Page = { id: 'page_1', name: 'Page 1' };
+    this.pages = [defaultPage];
+    this.pageChildren.set(defaultPage.id, []);
+    this.activePageId = defaultPage.id;
+  }
 
   // --- CRUD ---
 
@@ -206,6 +221,14 @@ export class SceneGraph {
   }
 
   // --- Reads ---
+
+  getPages(): readonly Page[] {
+    return this.pages;
+  }
+
+  getActivePage(): string {
+    return this.activePageId;
+  }
 
   getNode(id: string): BaseNode | undefined {
     return this.nodes.get(id);
