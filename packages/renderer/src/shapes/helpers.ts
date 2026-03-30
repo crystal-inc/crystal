@@ -59,15 +59,13 @@ function computeSmoothedCornerParams(
   r: number,
   s: number,
   maxArc: number,
-): { p: number; a: number; b: number; c: number; d: number } {
-  if (r <= 0) return { p: 0, a: 0, b: 0, c: 0, d: 0 };
+): { p: number; b: number; c: number } {
+  if (r <= 0) return { p: 0, b: 0, c: 0 };
   const p = Math.min((1 + s) * r, r + (maxArc - r) * s);
   const arcSection = r * Math.min(1, maxArc > r ? (maxArc - r) / r : 0);
-  const a = arcSection * 0.2;
   const b = p * 0.1;
   const c = arcSection * 0.45;
-  const d = (p - arcSection) * 0.65;
-  return { p, a, b, c, d };
+  return { p, b, c };
 }
 
 /**
@@ -99,48 +97,37 @@ function drawSmoothedCorner(
 
   const maxArc = Math.min(maxArcH, maxArcV);
   const params = computeSmoothedCornerParams(r, s, maxArc);
-  const { p, a, b, c, d } = params;
+  const { p, b, c } = params;
 
-  // cos/sin 45 degrees
   const cos45 = Math.cos(Math.PI / 4);
   const sin45 = Math.sin(Math.PI / 4);
 
-  // Points along the horizontal approach edge (relative to corner, going away from corner)
-  // startPoint is p away from corner on horizontal edge
+  // Start point: p away from corner on horizontal edge
   const startX = cornerX + flipH * p;
   const startY = cornerY;
-
-  // arcStart is where the circular arc section would begin
-  const arcStartX = cornerX + flipH * (p - d - b);
-  const arcStartY = cornerY;
 
   // Apex — deepest point at 45 degrees
   const apexX = cornerX + flipH * r * (1 - cos45);
   const apexY = cornerY - flipV * r * (1 - sin45);
 
-  // arcEnd on the vertical departure edge
-  const arcEndX = cornerX;
-  const arcEndY = cornerY - flipV * (p - d - b);
-
-  // endPoint is p away from corner on vertical edge
+  // End point: p away from corner on vertical edge
   const endX = cornerX;
   const endY = cornerY - flipV * p;
 
-  // Draw lineTo start point
   g.lineTo(startX, startY);
 
-  // First bezier: startPoint -> apex
+  // First bezier: start -> apex
   g.bezierCurveTo(
-    startX - flipH * b, startY,                     // cp1: slightly toward corner on horiz
-    arcStartX - flipH * c, arcStartY,               // cp2: near arc start
-    apexX, apexY,                                     // end: apex
+    startX - flipH * b, startY,
+    apexX + flipH * c, apexY - flipV * c,
+    apexX, apexY,
   );
 
-  // Second bezier: apex -> endPoint
+  // Second bezier: apex -> end
   g.bezierCurveTo(
-    cornerX, arcEndY + flipV * c,                    // cp1: near arc end on vert
-    endX, endY + flipV * b,                          // cp2: slightly away from corner on vert
-    endX, endY,                                       // end: endPoint
+    apexX - flipH * c, apexY + flipV * c,
+    endX, endY + flipV * b,
+    endX, endY,
   );
 }
 
