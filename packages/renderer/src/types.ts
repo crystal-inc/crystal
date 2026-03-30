@@ -36,6 +36,9 @@ export interface CanvasStateProvider {
     selectionColor: number;
   };
   getEditingPathId(): string | null;
+  // Page reads
+  getPages(): readonly { id: string; name: string }[];
+  getActivePageId(): string;
 
   getLocks(): {
     isEscapeLocked(nodeId: string, frameId: string): boolean;
@@ -68,6 +71,9 @@ export interface CanvasStateProvider {
   setActiveSubTool(tool: string, subTool: string): void;
   setPendingImage(image: PendingImage | null): void;
   setCursor(cursor: string | null): void;
+  // Page mutations
+  setActivePage(pageId: string): void;
+
   setLock(nodeId: string, frameId: string, kind: 'escape' | 'enter'): void;
   clearLock(nodeId: string): void;
   tryReleaseLock(nodeId: string): void;
