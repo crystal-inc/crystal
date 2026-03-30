@@ -31,7 +31,7 @@ function getElementConfig(tool: string, subTool?: string): ElementConfig | null 
           return null;
       }
     case 'text':
-      return { type: 'text', mode: 'click' };
+      return { type: 'text', mode: 'drag' };
     default:
       return null;
   }
@@ -158,9 +158,28 @@ export class CreationHandler extends BaseInputHandler {
     }
 
     if (tooSmall) {
-      state.removeNode(this.createdNodeId);
+      if (this.config.type === 'text') {
+        // Click without drag: set up auto-width text and enter editing
+        const fontSize = 16;
+        const lineHeight = fontSize * 1.2;
+        state.updateComponent(this.createdNodeId, 'transform', {
+          x: this.startX - this.parentOffset.x,
+          y: this.startY - this.parentOffset.y,
+          width: 1,
+          height: lineHeight,
+        });
+        state.updateComponent(this.createdNodeId, 'text', { autoResize: 'width' });
+        this.finalizeText();
+      } else {
+        state.removeNode(this.createdNodeId);
+      }
     } else {
-      this.finalize();
+      if (this.config.type === 'text') {
+        state.updateComponent(this.createdNodeId, 'text', { autoResize: 'fixed' });
+        this.finalizeText();
+      } else {
+        this.finalize();
+      }
     }
 
     this.reset();
@@ -242,6 +261,12 @@ export class CreationHandler extends BaseInputHandler {
     if (!this.createdNodeId) return;
     this.context.state.select([this.createdNodeId]);
     this.context.state.setActiveTool('move');
+  }
+
+  private finalizeText(): void {
+    if (!this.createdNodeId) return;
+    this.context.state.select([this.createdNodeId]);
+    this.context.textEditing?.enterEditing(this.createdNodeId);
   }
 
   private reset(): void {
