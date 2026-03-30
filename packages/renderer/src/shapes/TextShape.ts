@@ -1,6 +1,7 @@
 import { Graphics, Text, TextStyle } from 'pixi.js';
 import type { BaseNode } from '@repo/engine/nodes';
 import type { EngineContext } from '../core/EnginePlugin';
+import type { MeasuredText } from './TextMeasurer';
 import { BaseShape } from './BaseShape';
 
 function buildTextStyle(node: BaseNode): Partial<TextStyle> {
@@ -8,6 +9,7 @@ function buildTextStyle(node: BaseNode): Partial<TextStyle> {
   const fill = fills.find((f) => f.visible);
   const text = node.components.text!;
   const { width } = node.components.transform;
+  const autoResize = text.autoResize ?? 'width';
   const lineHeight =
     text.lineHeight === 'auto'
       ? text.fontSize * 1.2
@@ -18,7 +20,7 @@ function buildTextStyle(node: BaseNode): Partial<TextStyle> {
     fontSize: text.fontSize,
     fontWeight: String(text.fontWeight) as TextStyle['fontWeight'],
     fill: fill?.color ?? '#000000',
-    wordWrap: true,
+    wordWrap: autoResize !== 'width',
     wordWrapWidth: width,
     lineHeight,
     align: text.textAlign as 'left' | 'center' | 'right',
@@ -33,24 +35,100 @@ function applyVerticalAlign(textObj: Text, node: BaseNode): void {
   else if (va === 'bottom') textObj.y = height - textObj.height;
 }
 
+const SELECTION_ALPHA = 0.3;
+const CURSOR_WIDTH = 1;
+
 export class TextShape extends BaseShape {
   private textDisplay: Text;
+  private cursorGraphics: Graphics;
+  private selectionGraphics: Graphics;
 
   constructor(node: BaseNode, context: EngineContext) {
     super(node, context);
 
+    this.selectionGraphics = new Graphics();
     this.textDisplay = new Text({
       text: node.components.text!.content,
       style: buildTextStyle(node),
     });
+    this.cursorGraphics = new Graphics();
+
+    // Z-order: selection → text → cursor
+    this.container.addChild(this.selectionGraphics);
     applyVerticalAlign(this.textDisplay, node);
     this.container.addChild(this.textDisplay);
+    this.container.addChild(this.cursorGraphics);
   }
 
   protected onUpdate(): void {
     this.textDisplay.text = this.node.components.text!.content;
     Object.assign(this.textDisplay.style, buildTextStyle(this.node));
     applyVerticalAlign(this.textDisplay, this.node);
+    this.updateEditingOverlay();
+  }
+
+  private updateEditingOverlay(): void {
+    this.cursorGraphics.clear();
+    this.selectionGraphics.clear();
+
+    const editingState = this.context.state.getEditingState();
+    if (editingState.nodeId !== this.node.id) return;
+
+    const textEditing = this.context.textEditing;
+    if (!textEditing) return;
+
+    const metrics = textEditing.getMetrics();
+    if (!metrics) return;
+
+    const fills = this.node.components.fills?.fills ?? [];
+    const fill = fills.find((f) => f.visible);
+    const cursorColor = fill?.color ?? '#000000';
+    const theme = this.context.state.getTheme();
+
+    // Draw selection highlights
+    if (editingState.selectionStart !== null && editingState.selectionEnd !== null) {
+      const selColor = theme.selectionColor;
+
+      for (const line of metrics.lines) {
+        const lineEnd = line.startIndex + line.text.length;
+        const selStart = editingState.selectionStart;
+        const selEnd = editingState.selectionEnd;
+
+        if (selEnd <= line.startIndex || selStart >= lineEnd) continue;
+
+        const startInLine = Math.max(0, selStart - line.startIndex);
+        const endInLine = Math.min(line.text.length, selEnd - line.startIndex);
+
+        const x1 =
+          startInLine < line.charOffsets.length ? line.charOffsets[startInLine]! : line.width;
+        const x2 =
+          endInLine < line.charOffsets.length ? line.charOffsets[endInLine]! : line.width;
+
+        this.selectionGraphics.rect(x1, line.y, x2 - x1, line.height);
+        this.selectionGraphics.fill({ color: selColor, alpha: SELECTION_ALPHA });
+      }
+    }
+
+    // Draw blinking cursor
+    if (editingState.cursorVisible) {
+      const lineIdx = this.findCursorLine(metrics, editingState.cursorPos);
+      const line = metrics.lines[lineIdx]!;
+      const posInLine = editingState.cursorPos - line.startIndex;
+      const cursorX =
+        posInLine < line.charOffsets.length ? line.charOffsets[posInLine]! : line.width;
+
+      this.cursorGraphics.rect(cursorX, line.y, CURSOR_WIDTH, line.height);
+      this.cursorGraphics.fill({ color: cursorColor });
+    }
+  }
+
+  private findCursorLine(metrics: MeasuredText, cursorPos: number): number {
+    for (let i = 0; i < metrics.lines.length; i++) {
+      const line = metrics.lines[i]!;
+      const lineEnd = line.startIndex + line.text.length;
+      if (cursorPos >= line.startIndex && cursorPos <= lineEnd) return i;
+    }
+    return Math.max(0, metrics.lines.length - 1);
   }
 
   // Text shapes don't draw fills/strokes via graphics; text color comes from text style
