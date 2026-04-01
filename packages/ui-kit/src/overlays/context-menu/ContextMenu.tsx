@@ -1,6 +1,6 @@
 import {
   createContext,
-  useContext,
+  use,
   useEffect,
   useRef,
   type ReactNode,
@@ -22,7 +22,7 @@ interface ContextMenuContext {
 const Ctx = createContext<ContextMenuContext | null>(null);
 
 function useCtx() {
-  const ctx = useContext(Ctx);
+  const ctx = use(Ctx);
   if (!ctx) throw new Error('ContextMenu compound components must be used within <ContextMenu>');
   return ctx;
 }
