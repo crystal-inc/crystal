@@ -490,7 +490,7 @@ export class SceneGraph {
       : new Map();
 
     // Restore pages (backwards-compatible)
-    if (snapshot.pages) {
+    if (snapshot.pages && snapshot.pageChildren && snapshot.activePageId) {
       this.pages = [...snapshot.pages];
       this.pageChildren = new Map(
         Array.from(snapshot.pageChildren.entries()).map(([k, v]) => [k, [...v]]),
