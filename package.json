@@ -12,6 +12,7 @@
     "web:dev": "pnpm --filter=web dev",
     "web:test": "pnpm --filter=web test",
     "web:test:watch": "pnpm --filter=web test:watch",
+    "desktop:dev": "pnpm --filter=desktop dev",
     "engine:test": "pnpm --filter=@repo/engine test",
     "engine:test:watch": "pnpm --filter=@repo/engine test:watch",
     "renderer:test": "pnpm --filter=@repo/renderer test",
