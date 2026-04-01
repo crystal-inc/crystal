@@ -5,6 +5,7 @@ import { useViewportStore } from '@/features/editor/core/stores/viewport';
 import { useToolStore } from '@/features/editor/core/stores/tools';
 import { useThemeStore } from '@/features/editor/core/stores/theme';
 import { useFrameLockStore } from '@/features/editor/core/stores/frameLock';
+import { usePageStore } from '@/features/editor/core/stores/page';
 import { tryReleaseFrameLock } from '@/features/editor/core/operations/locks';
 
 import { cssToPixi } from '@repo/paint';
@@ -74,6 +75,10 @@ export function createStateProvider(): CanvasStateProvider {
         useFrameLockStore.getState().isEnterLocked(nodeId, frameId),
     }),
 
+    // Page reads
+    getPages: () => usePageStore.getState().getPages(),
+    getActivePageId: () => usePageStore.getState().getActivePageId(),
+
     // Scene mutations
     addNode: (node, parentId, index) =>
       useSceneStore.getState().addNode(node, parentId, index),
@@ -119,6 +124,9 @@ export function createStateProvider(): CanvasStateProvider {
     tryReleaseLock: (nodeId) => tryReleaseFrameLock(nodeId),
     setEditingPathId: (id) => useSelectionStore.getState().setEditingPathId(id),
 
+    // Page mutations
+    setActivePage: (pageId: string) => usePageStore.getState().setActivePage(pageId),
+
     // Observation
     subscribe: (listener) => {
       const unsubs = [
@@ -128,6 +136,7 @@ export function createStateProvider(): CanvasStateProvider {
         useToolStore.subscribe(listener),
         useThemeStore.subscribe(listener),
         useFrameLockStore.subscribe(listener),
+        usePageStore.subscribe(listener),
       ];
       return () => unsubs.forEach((u) => u());
     },
