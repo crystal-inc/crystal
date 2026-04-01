@@ -1,6 +1,6 @@
 # Project Instructions
 
-Design tool (Figma-like) — monorepo with pnpm workspaces + Turborepo.
+Design tool — monorepo with pnpm workspaces + Turborepo.
 
 ## Architecture
 
@@ -20,7 +20,7 @@ Each package has a technical README with architecture details, API surface, and 
 
 - [`packages/engine/README.md`](packages/engine/README.md) — ECS-inspired node component model, SceneGraph API, geometry functions (transforms, bounds, coordinates, resize/rotate/scale), traversal and hierarchy
 - [`packages/renderer/README.md`](packages/renderer/README.md) — plugin-based three-layer engine (systems, interactions, rendering), DirtyTracker, BaseShape template method pattern, ShapeFactory, handler vs gesture distinction
-- [`apps/web/README.md`](apps/web/README.md) — Zustand multi-store state management, CanvasStateProvider bridge, 4-panel editor layout, feature modules (canvas, toolbar, layers, properties)
+- [`apps/web/README.md`](apps/web/README.md) — Three-layer compound component architecture (hooks → compounds → templates), Zustand stores wrapped by core hooks, CanvasStateProvider bridge, swappable layout templates
 
 ## Stack
 
@@ -39,3 +39,7 @@ Each package has a technical README with architecture details, API surface, and 
 - Prefer functional components and hooks
 - `@repo/engine` must remain pure TypeScript — no framework imports
 - `@repo/renderer` must never import Zustand or any state management — use `CanvasStateProvider` interface
+- Compound components = UI structure only, zero domain logic — use React Context with `{ state, actions, meta }` pattern
+- Domain hooks (`core/hooks/`) wrap Zustand stores — components never import stores directly
+- Templates (`templates/`) compose shared compounds into layouts — swapping template = swapping UI style
+- React 19 patterns: `use()` instead of `useContext()`, ref as regular prop, no `forwardRef`

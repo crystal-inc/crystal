@@ -41,7 +41,7 @@ describe('hasComponent', () => {
     const node = makeNode({
       fills: {
         fills: [
-          { type: 'solid', color: '#fff', opacity: 1, visible: true },
+          { paint: { type: 'solid', color: { r: 1, g: 1, b: 1, a: 1 } }, opacity: 1, visible: true },
         ],
       },
     });
