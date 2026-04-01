@@ -12,6 +12,9 @@ function createMockGraphics() {
     bezierCurveTo(cp1x: number, cp1y: number, cp2x: number, cp2y: number, x: number, y: number) {
       calls.push({ method: 'bezierCurveTo', args: [cp1x, cp1y, cp2x, cp2y, x, y] }); return this;
     },
+    arc(cx: number, cy: number, r: number, startAngle: number, endAngle: number, anticlockwise: boolean) {
+      calls.push({ method: 'arc', args: [cx, cy, r, startAngle, endAngle, anticlockwise ? 1 : 0] }); return this;
+    },
     roundRect(x: number, y: number, w: number, h: number, r: number) {
       calls.push({ method: 'roundRect', args: [x, y, w, h, r] }); return this;
     },

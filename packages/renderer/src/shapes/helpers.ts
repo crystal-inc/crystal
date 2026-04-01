@@ -51,82 +51,137 @@ export function insetRadii(
 }
 
 /**
- * Compute smoothed-corner parameters for Figma-style squircle approximation.
- * Returns padding (how far from the corner the curve starts) and Bezier
- * control-point distances.
+ * Figma corner-smoothing parameters (reverse-engineered from figma-squircle).
+ *
+ * Each smoothed corner = Bezier transition → circular arc → Bezier transition.
+ * Parameters a, b control the Bezier transition (zero-curvature onset),
+ * c, d bridge the Bezier to the arc, and arcSectionLength is the arc's
+ * projected edge consumption.
  */
-function computeSmoothedCornerParams(
-  r: number,
-  s: number,
-  maxArc: number,
-): { p: number; b: number; c: number } {
-  if (r <= 0) return { p: 0, b: 0, c: 0 };
-  const p = Math.min((1 + s) * r, r + (maxArc - r) * s);
-  const arcSection = r * Math.min(1, maxArc > r ? (maxArc - r) / r : 0);
-  const b = p * 0.1;
-  const c = arcSection * 0.45;
-  return { p, b, c };
+interface CornerParams {
+  a: number;
+  b: number;
+  c: number;
+  d: number;
+  p: number;
+  arcMeasure: number;
+}
+
+function toRadians(degrees: number): number {
+  return (degrees * Math.PI) / 180;
+}
+
+function computeCornerParams(r: number, s: number, budget: number): CornerParams {
+  if (r <= 0) return { a: 0, b: 0, c: 0, d: 0, p: 0, arcMeasure: 90 };
+
+  const maxSmoothing = Math.max(0, budget / r - 1);
+  const cs = Math.min(s, maxSmoothing);
+
+  const p = Math.min((1 + cs) * r, budget);
+
+  const arcMeasure = 90 * (1 - cs);
+  const tiltAngle = 45 * cs;
+
+  const arcSectionLength =
+    Math.sin(toRadians(arcMeasure / 2)) * r * Math.SQRT2;
+  const p3ToP4 = r * Math.tan(toRadians(tiltAngle / 2));
+
+  const c = p3ToP4 * Math.cos(toRadians(tiltAngle));
+  const d = c * Math.tan(toRadians(tiltAngle));
+  const b = (p - arcSectionLength - c - d) / 3;
+  const a = 2 * b;
+
+  return { a, b, c, d, p, arcMeasure };
 }
 
 /**
- * Draw one smoothed corner using two cubic Bezier curves.
+ * Draw one smoothed corner (Bezier → arc → Bezier).
  *
- * The corner is at (cornerX, cornerY). flipH/flipV control orientation:
- *   TR: flipH=-1, flipV= 1
- *   BR: flipH=-1, flipV=-1
- *   BL: flipH= 1, flipV=-1
- *   TL: flipH= 1, flipV= 1
- *
- * The horizontal edge leads INTO the corner; the vertical edge leads OUT.
+ * Direction vectors define orientation for clockwise traversal (Y-down):
+ *   TR: in=(1,0)   out=(0,1)
+ *   BR: in=(0,1)   out=(-1,0)
+ *   BL: in=(-1,0)  out=(0,-1)
+ *   TL: in=(0,-1)  out=(1,0)
  */
 function drawSmoothedCorner(
   g: Graphics,
   cornerX: number,
   cornerY: number,
   r: number,
-  s: number,
-  maxArcH: number,
-  maxArcV: number,
-  flipH: number,
-  flipV: number,
+  params: CornerParams,
+  inDx: number,
+  inDy: number,
+  outDx: number,
+  outDy: number,
 ): void {
   if (r <= 0) {
     g.lineTo(cornerX, cornerY);
     return;
   }
 
-  const maxArc = Math.min(maxArcH, maxArcV);
-  const params = computeSmoothedCornerParams(r, s, maxArc);
-  const { p, b, c } = params;
+  const { a, b, c, d, p, arcMeasure } = params;
 
-  const cos45 = Math.cos(Math.PI / 4);
-  const sin45 = Math.sin(Math.PI / 4);
-
-  // Start point: p away from corner on horizontal edge
-  const startX = cornerX + flipH * p;
-  const startY = cornerY;
-
-  // Apex — deepest point at 45 degrees
-  const apexX = cornerX + flipH * r * (1 - cos45);
-  const apexY = cornerY - flipV * r * (1 - sin45);
-
-  // End point: p away from corner on vertical edge
-  const endX = cornerX;
-  const endY = cornerY - flipV * p;
-
+  // Start point: p before corner on incoming edge
+  const startX = cornerX - inDx * p;
+  const startY = cornerY - inDy * p;
   g.lineTo(startX, startY);
 
-  // First bezier: start -> apex
+  // End point: p after corner on outgoing edge
+  const endX = cornerX + outDx * p;
+  const endY = cornerY + outDy * p;
+
+  if (arcMeasure >= 90) {
+    // No smoothing — plain quarter-circle arc
+    g.arcTo(cornerX, cornerY, endX, endY, r);
+    return;
+  }
+
+  // --- First Bezier: flat edge → arc onset ---
+  // CP1 & CP2 are collinear with start along the edge (zero curvature at junction)
+  const b1EndX = startX + inDx * (a + b + c) + outDx * d;
+  const b1EndY = startY + inDy * (a + b + c) + outDy * d;
   g.bezierCurveTo(
-    startX - flipH * b, startY,
-    apexX + flipH * c, apexY - flipV * c,
-    apexX, apexY,
+    startX + inDx * a, startY + inDy * a,
+    startX + inDx * (a + b), startY + inDy * (a + b),
+    b1EndX, b1EndY,
   );
 
-  // Second bezier: apex -> end
+  // --- Circular arc section (approximated as cubic Bezier for smoothness) ---
+  if (arcMeasure > 0.01) {
+    const cx = cornerX + r * (outDx - inDx);
+    const cy = cornerY + r * (outDy - inDy);
+
+    const baseAngleIn = Math.atan2(-outDy, -outDx);
+    let baseAngleOut = Math.atan2(inDy, inDx);
+    if (baseAngleOut <= baseAngleIn) baseAngleOut += 2 * Math.PI;
+
+    const tiltRad = toRadians((90 - arcMeasure) / 2);
+    const arcStart = baseAngleIn + tiltRad;
+    const arcEnd = baseAngleOut - tiltRad;
+    const theta = arcEnd - arcStart;
+    const kappa = (4 / 3) * Math.tan(theta / 4);
+
+    const arcEndX = cx + r * Math.cos(arcEnd);
+    const arcEndY = cy + r * Math.sin(arcEnd);
+
+    // Tangent directions (perpendicular to radius, in arc direction)
+    const t0x = -Math.sin(arcStart);
+    const t0y = Math.cos(arcStart);
+    const t1x = -Math.sin(arcEnd);
+    const t1y = Math.cos(arcEnd);
+
+    g.bezierCurveTo(
+      b1EndX + kappa * r * t0x, b1EndY + kappa * r * t0y,
+      arcEndX - kappa * r * t1x, arcEndY - kappa * r * t1y,
+      arcEndX, arcEndY,
+    );
+  }
+
+  // --- Second Bezier: arc → flat edge (mirror of first) ---
+  // CP1 & CP2 are collinear with end along the outgoing edge
   g.bezierCurveTo(
-    apexX - flipH * c, apexY + flipV * c,
-    endX, endY + flipV * b,
+    endX - outDx * (a + b), endY - outDy * (a + b),
+    endX - outDx * a, endY - outDy * a,
     endX, endY,
   );
 }
@@ -159,25 +214,23 @@ export function drawRoundedRect(
   const s = smoothing ?? 0;
 
   if (s > 0) {
-    // Smoothed path with Bezier corners
-    const maxArcTop = w / 2;
-    const maxArcRight = h / 2;
-    const maxArcBottom = w / 2;
-    const maxArcLeft = h / 2;
+    // Budget per corner on each adjacent edge (proportional to radius)
+    const edgeBudget = (r1: number, r2: number, len: number) => {
+      const total = r1 + r2;
+      return total <= 0 ? len / 2 : (r1 / total) * len;
+    };
 
-    g.moveTo(x + tl, y);
+    const trParams = computeCornerParams(tr, s, Math.min(edgeBudget(tr, tl, w), edgeBudget(tr, br, h)));
+    const brParams = computeCornerParams(br, s, Math.min(edgeBudget(br, tr, h), edgeBudget(br, bl, w)));
+    const blParams = computeCornerParams(bl, s, Math.min(edgeBudget(bl, br, w), edgeBudget(bl, tl, h)));
+    const tlParams = computeCornerParams(tl, s, Math.min(edgeBudget(tl, bl, h), edgeBudget(tl, tr, w)));
 
-    // TR corner: approach from left on top edge, depart downward on right edge
-    drawSmoothedCorner(g, x + w, y, tr, s, maxArcTop - tl, maxArcRight - br, -1, 1);
+    g.moveTo(x + tlParams.p, y);
 
-    // BR corner: approach from top on right edge, depart leftward on bottom edge
-    drawSmoothedCorner(g, x + w, y + h, br, s, maxArcRight - tr, maxArcBottom - bl, -1, -1);
-
-    // BL corner: approach from right on bottom edge, depart upward on left edge
-    drawSmoothedCorner(g, x, y + h, bl, s, maxArcBottom - br, maxArcLeft - tl, 1, -1);
-
-    // TL corner: approach from bottom on left edge, depart rightward on top edge
-    drawSmoothedCorner(g, x, y, tl, s, maxArcLeft - bl, maxArcTop - tr, 1, 1);
+    drawSmoothedCorner(g, x + w, y, tr, trParams, 1, 0, 0, 1);
+    drawSmoothedCorner(g, x + w, y + h, br, brParams, 0, 1, -1, 0);
+    drawSmoothedCorner(g, x, y + h, bl, blParams, -1, 0, 0, -1);
+    drawSmoothedCorner(g, x, y, tl, tlParams, 0, -1, 1, 0);
 
     g.closePath();
     return;
