@@ -11,9 +11,9 @@ export interface Page {
 export interface SceneSnapshot {
   nodes: Map<string, BaseNode>;
   colorStyles?: Map<string, ColorStyle>;
-  pages: Page[];
-  pageChildren: Map<string, string[]>;
-  activePageId: string;
+  pages?: Page[];
+  pageChildren?: Map<string, string[]>;
+  activePageId?: string;
 }
 
 export class SceneGraph {
@@ -489,11 +489,19 @@ export class SceneGraph {
       ? structuredClone(snapshot.colorStyles)
       : new Map();
 
-    this.pages = [...snapshot.pages];
-    this.pageChildren = new Map(
-      Array.from(snapshot.pageChildren.entries()).map(([k, v]) => [k, [...v]]),
-    );
-    this.activePageId = snapshot.activePageId;
+    // Restore pages (backwards-compatible)
+    if (snapshot.pages) {
+      this.pages = [...snapshot.pages];
+      this.pageChildren = new Map(
+        Array.from(snapshot.pageChildren.entries()).map(([k, v]) => [k, [...v]]),
+      );
+      this.activePageId = snapshot.activePageId;
+    } else {
+      const defaultPage: Page = { id: 'page_1', name: 'Page 1' };
+      this.pages = [defaultPage];
+      this.pageChildren = new Map([['page_1', []]]);
+      this.activePageId = 'page_1';
+    }
     this.structuralVersion++;
     this.version++;
   }
