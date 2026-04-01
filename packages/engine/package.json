@@ -4,13 +4,15 @@
   "private": true,
   "type": "module",
   "exports": {
+    ".": "./src/index.ts",
     "./geometry": "./src/geometry/index.ts",
     "./nodes": "./src/nodes/index.ts",
+    "./paths": "./src/paths/index.ts",
     "./scene": "./src/scene/index.ts"
   },
   "scripts": {
     "test": "vitest run",
-    "test:watch": "vitest",
+    "test:watch": "vitest --watch",
     "check-types": "tsc --noEmit",
     "lint": "eslint . --max-warnings 0"
   },
@@ -18,5 +20,9 @@
     "@repo/typescript-config": "workspace:*",
     "typescript": "5.9.2",
     "vitest": "^3.2.1"
+  },
+  "dependencies": {
+    "@repo/paint": "workspace:*",
+    "polyclip-ts": "^0.16.8"
   }
 }

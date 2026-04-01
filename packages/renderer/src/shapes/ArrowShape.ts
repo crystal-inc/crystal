@@ -1,6 +1,5 @@
 import { Graphics } from 'pixi.js';
-import type { BaseNode } from '@repo/engine/nodes';
-import type { EngineContext } from '../core/EnginePlugin';
+import { rgbaToPixi } from '@repo/paint';
 import { BaseShape } from './BaseShape';
 
 const ARROWHEAD_LENGTH = 10;
@@ -12,7 +11,7 @@ function drawArrowhead(
   tipY: number,
   fromX: number,
   fromY: number,
-  color: string,
+  color: number,
   alpha: number,
 ): void {
   const angle = Math.atan2(tipY - fromY, tipX - fromX);
@@ -29,11 +28,8 @@ function drawArrowhead(
 }
 
 export class ArrowShape extends BaseShape {
-  constructor(node: BaseNode, context: EngineContext) {
-    super(node, context);
-  }
-
-  // Arrows don't have fills — only strokes with arrowheads
+  // Arrows only support solid paint strokes — gradient strokes are skipped.
+  // Arrowheads require custom line drawing that doesn't go through drawStrokes.
   protected redraw(): void {
     this.graphics.clear();
     this.drawArrow();
@@ -47,23 +43,27 @@ export class ArrowShape extends BaseShape {
 
     for (const stroke of strokes) {
       if (!stroke.visible) continue;
+      const { paint } = stroke;
+      if (paint.type !== 'solid') continue;
+      const pixiColor = rgbaToPixi(paint.color);
+      const alpha = paint.color.a * stroke.opacity;
       const firstPt = points[0]!;
       this.graphics.moveTo(firstPt[0], firstPt[1]);
       for (let i = 1; i < points.length; i++) {
         const pt = points[i]!;
         this.graphics.lineTo(pt[0], pt[1]);
       }
-      this.graphics.stroke({ color: stroke.color, width: stroke.width, alpha: stroke.opacity });
+      this.graphics.stroke({ color: pixiColor, width: stroke.width, alpha });
 
       if (arrowheads.endArrowhead === 'arrow') {
         const last = points[points.length - 1]!;
         const prev = points[points.length - 2]!;
-        drawArrowhead(this.graphics, last[0], last[1], prev[0], prev[1], stroke.color, stroke.opacity);
+        drawArrowhead(this.graphics, last[0], last[1], prev[0], prev[1], pixiColor, alpha);
       }
       if (arrowheads.startArrowhead === 'arrow') {
         const first = points[0]!;
         const second = points[1]!;
-        drawArrowhead(this.graphics, first[0], first[1], second[0], second[1], stroke.color, stroke.opacity);
+        drawArrowhead(this.graphics, first[0], first[1], second[0], second[1], pixiColor, alpha);
       }
     }
   }

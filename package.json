@@ -5,8 +5,18 @@
     "build": "turbo run build",
     "dev": "turbo run dev",
     "lint": "turbo run lint",
+    "test": "turbo run test",
+    "test:watch": "pnpm -r --parallel test:watch",
     "format": "prettier --write \"**/*.{ts,tsx,md}\"",
     "check-types": "turbo run check-types",
+    "web:dev": "pnpm --filter=web dev",
+    "web:test": "pnpm --filter=web test",
+    "web:test:watch": "pnpm --filter=web test:watch",
+    "desktop:dev": "pnpm --filter=desktop dev",
+    "engine:test": "pnpm --filter=@repo/engine test",
+    "engine:test:watch": "pnpm --filter=@repo/engine test:watch",
+    "renderer:test": "pnpm --filter=@repo/renderer test",
+    "renderer:test:watch": "pnpm --filter=@repo/renderer test:watch",
     "postinstall": "pnpm dlx oneagent@latest generate"
   },
   "devDependencies": {

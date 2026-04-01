@@ -6,8 +6,8 @@
     "./utils/cn": "./src/utils/cn.ts",
     "./containers/Panel": "./src/containers/Panel.tsx",
     "./containers/Pill": "./src/containers/Pill.tsx",
-    "./containers/Container": "./src/containers/Container.tsx",
     "./containers/Popover": "./src/containers/Popover.tsx",
+    "./containers/Glass": "./src/containers/Glass.tsx",
     "./buttons/IconButton": "./src/buttons/IconButton.tsx",
     "./layout/Row": "./src/layout/Row.tsx",
     "./layout/Section": "./src/layout/Section.tsx",
@@ -17,7 +17,8 @@
     "./inputs/Select": "./src/inputs/Select.tsx",
     "./inputs/InputRow": "./src/inputs/InputRow.tsx",
     "./layout/PropertyGrid": "./src/layout/PropertyGrid.tsx",
-    "./list/drag": "./src/list/drag/index.ts"
+    "./list/drag": "./src/list/drag/index.ts",
+    "./color": "./src/color/index.ts"
   },
   "scripts": {
     "lint": "eslint . --max-warnings 0",
@@ -33,6 +34,7 @@
     "typescript": "5.9.2"
   },
   "dependencies": {
+    "@repo/paint": "workspace:*",
     "clsx": "^2.1.1",
     "lucide-react": "^0.511.0",
     "react": "^19.2.0",
