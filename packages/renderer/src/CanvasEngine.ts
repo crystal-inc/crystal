@@ -1,4 +1,7 @@
-import { Application, Container } from 'pixi.js';
+import { Application, Container, GraphicsContextSystem } from 'pixi.js';
+
+// Maximize bezier curve tessellation quality for smooth squircle corners.
+GraphicsContextSystem.defaultOptions.bezierSmoothness = 0.99;
 import type { CanvasStateProvider } from './types';
 import type { EngineContext } from './core/EnginePlugin';
 import { DirtyTracker } from './core/DirtyTracker';
@@ -28,6 +31,7 @@ export class CanvasEngine {
       antialias: true,
       resolution: window.devicePixelRatio ?? 1,
       autoDensity: true,
+      bezierSmoothness: 0.99,
     });
     container.appendChild(app.canvas);
     this.app = app;
