@@ -5,7 +5,7 @@ import { IconButton } from '@repo/ui-kit/buttons/IconButton';
 import { RectangleHorizontal } from 'lucide-react';
 
 export function CornerRadiusInputs({ nodeId }: { nodeId: string }) {
-  const { perCorner, values, uniformValue, toggleMode, setUniform, setCorner } = useCornerRadius(nodeId);
+  const { perCorner, values, uniformValue, hasRadius, smoothing, toggleMode, setUniform, setCorner, setSmoothing } = useCornerRadius(nodeId);
 
   return (
     <Properties.Section label="Corner Radius">
@@ -35,6 +35,16 @@ export function CornerRadiusInputs({ nodeId }: { nodeId: string }) {
           title={perCorner ? 'Uniform radius' : 'Per-corner radius'}
         />
       </div>
+      {hasRadius && (
+        <ScrubInput
+          label="S"
+          value={Math.round(smoothing * 100)}
+          onChange={setSmoothing}
+          min={0}
+          max={100}
+          suffix="%"
+        />
+      )}
     </Properties.Section>
   );
 }
