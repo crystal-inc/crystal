@@ -218,8 +218,6 @@ export function insetRadii(
 }
 
 /**
- * Figma corner-smoothing parameters (reverse-engineered from figma-squircle).
- *
  * Each smoothed corner = Bezier transition → circular arc → Bezier transition.
  * Parameters a, b control the Bezier transition (zero-curvature onset),
  * c, d bridge the Bezier to the arc, and arcSectionLength is the arc's
