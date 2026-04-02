@@ -48,6 +48,7 @@ export class TextShape extends BaseShape {
   private textDisplay: Text;
   private cursorGraphics: Graphics;
   private selectionGraphics: Graphics;
+  private lastStyleKey = '';
 
   constructor(node: BaseNode, context: EngineContext) {
     super(node, context);
@@ -68,10 +69,18 @@ export class TextShape extends BaseShape {
 
   protected onUpdate(): void {
     const content = this.node.components.text!.content;
-    const style = buildTextStyle(this.node);
-    this.textDisplay.text = content;
-    Object.assign(this.textDisplay.style, style);
-    applyVerticalAlign(this.textDisplay, this.node);
+    const text = this.node.components.text!;
+    const t = this.node.components.transform;
+    const styleKey = `${content}|${text.fontSize}|${text.fontFamily}|${text.fontWeight}|${text.lineHeight}|${text.textAlign}|${text.autoResize}|${t.width}|${t.height}`;
+
+    if (styleKey !== this.lastStyleKey) {
+      const style = buildTextStyle(this.node);
+      this.textDisplay.text = content;
+      Object.assign(this.textDisplay.style, style);
+      applyVerticalAlign(this.textDisplay, this.node);
+      this.lastStyleKey = styleKey;
+    }
+
     this.updateEditingOverlay();
   }
 

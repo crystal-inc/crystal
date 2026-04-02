@@ -224,10 +224,13 @@ export class TextEditingManager {
   private worldToLocal(nodeId: string, worldX: number, worldY: number): { x: number; y: number } {
     const graph = this.state.getGraph();
     const wt = getWorldTransform(graph, nodeId);
-    return {
-      x: worldX - wt.x,
-      y: worldY - wt.y,
-    };
+    const dx = worldX - wt.x;
+    const dy = worldY - wt.y;
+    if (wt.rotation === 0) return { x: dx, y: dy };
+    const rad = -(wt.rotation * Math.PI) / 180;
+    const cos = Math.cos(rad);
+    const sin = Math.sin(rad);
+    return { x: dx * cos - dy * sin, y: dx * sin + dy * cos };
   }
 
   private onInput = (): void => {
