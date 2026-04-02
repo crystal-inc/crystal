@@ -1,0 +1,76 @@
+import { describe, it, expect } from 'vitest';
+import { PathShape } from '../../src/shapes/PathShape';
+import type { BaseNode, PathVertex, SubPath } from '@repo/engine/nodes';
+
+function makePathNode(subPaths: SubPath[]): BaseNode {
+  return {
+    id: 'path_1',
+    type: 'path',
+    name: 'path',
+    parentId: null,
+    components: {
+      transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
+      appearance: { opacity: 1, visible: true, locked: false, blendMode: 'normal' },
+      path: { subPaths, fillRule: 'nonzero' },
+      fills: { fills: [] },
+      strokes: { strokes: [{ paint: { type: 'solid', color: { r: 0, g: 0, b: 0, a: 1 } }, width: 1, opacity: 1, position: 'center', visible: true }] },
+      effects: { effects: [] },
+    },
+  } as BaseNode;
+}
+
+function straightVertex(x: number, y: number): PathVertex {
+  return { x, y, handleIn: null, handleOut: null, vertexType: 'straight' };
+}
+
+function curvedVertex(x: number, y: number, hInX: number, hInY: number, hOutX: number, hOutY: number): PathVertex {
+  return { x, y, handleIn: { x: hInX, y: hInY }, handleOut: { x: hOutX, y: hOutY }, vertexType: 'mirrored' };
+}
+
+describe('PathShape', () => {
+  const mockContext = { state: {}, layers: {} } as any;
+
+  it('can be instantiated with a path node', () => {
+    const node = makePathNode([]);
+    const shape = new PathShape(node, mockContext);
+    expect(shape).toBeDefined();
+    expect(shape.container).toBeDefined();
+  });
+
+  it('handles empty subPaths without error', () => {
+    const node = makePathNode([]);
+    const shape = new PathShape(node, mockContext);
+    expect(() => shape.init()).not.toThrow();
+  });
+
+  it('handles subPath with straight vertices', () => {
+    const node = makePathNode([{
+      vertices: [straightVertex(0, 0), straightVertex(50, 50), straightVertex(100, 0)],
+      closed: true,
+    }]);
+    const shape = new PathShape(node, mockContext);
+    expect(() => shape.init()).not.toThrow();
+  });
+
+  it('handles subPath with curved vertices', () => {
+    const node = makePathNode([{
+      vertices: [
+        curvedVertex(0, 50, 0, -27, 0, 27),
+        curvedVertex(50, 100, -27, 0, 27, 0),
+        curvedVertex(100, 50, 0, 27, 0, -27),
+        curvedVertex(50, 0, 27, 0, -27, 0),
+      ],
+      closed: true,
+    }]);
+    const shape = new PathShape(node, mockContext);
+    expect(() => shape.init()).not.toThrow();
+  });
+
+  it('handles multiple subPaths (compound path)', () => {
+    const outer = { vertices: [straightVertex(0, 0), straightVertex(100, 0), straightVertex(100, 100), straightVertex(0, 100)], closed: true };
+    const inner = { vertices: [straightVertex(25, 25), straightVertex(75, 25), straightVertex(75, 75), straightVertex(25, 75)], closed: true };
+    const node = makePathNode([outer, inner]);
+    const shape = new PathShape(node, mockContext);
+    expect(() => shape.init()).not.toThrow();
+  });
+});

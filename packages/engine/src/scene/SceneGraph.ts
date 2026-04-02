@@ -1,9 +1,12 @@
 import type { BaseNode, NodeComponents } from '../nodes/types';
 import { hasComponent } from '../nodes/guards';
+import type { ColorStyle } from '@repo/paint';
+import { migrateFill, migrateStroke, migrateEffect } from '@repo/paint';
 
 export interface SceneSnapshot {
   nodes: Map<string, BaseNode>;
   rootIds: string[];
+  colorStyles?: Map<string, ColorStyle>;
 }
 
 export class SceneGraph {
@@ -11,6 +14,7 @@ export class SceneGraph {
   private rootIds: string[] = [];
   private version = 0;
   private structuralVersion = 0;
+  private colorStyles = new Map<string, ColorStyle>();
 
   // --- CRUD ---
 
@@ -266,18 +270,72 @@ export class SceneGraph {
     return descendants;
   }
 
+  // --- Color Styles ---
+
+  getColorStyles(): ReadonlyMap<string, ColorStyle> {
+    return this.colorStyles;
+  }
+
+  getColorStyle(id: string): ColorStyle | undefined {
+    return this.colorStyles.get(id);
+  }
+
+  addColorStyle(style: ColorStyle): void {
+    this.colorStyles.set(style.id, style);
+    this.version++;
+  }
+
+  updateColorStyle(id: string, partial: Partial<Omit<ColorStyle, 'id'>>): void {
+    const existing = this.colorStyles.get(id);
+    if (!existing) return;
+    this.colorStyles.set(id, { ...existing, ...partial, id });
+    this.version++;
+  }
+
+  removeColorStyle(id: string): void {
+    if (this.colorStyles.delete(id)) {
+      this.version++;
+    }
+  }
+
   // --- Snapshot ---
 
   snapshot(): SceneSnapshot {
     return {
       nodes: structuredClone(this.nodes),
       rootIds: [...this.rootIds],
+      colorStyles: structuredClone(this.colorStyles),
     };
   }
 
   restore(snapshot: SceneSnapshot): void {
     this.nodes = structuredClone(snapshot.nodes);
     this.rootIds = [...snapshot.rootIds];
+
+    // Migrate legacy fills/strokes (old hex string format → new Paint format)
+    for (const [, node] of this.nodes) {
+      if (node.components.fills) {
+        node.components.fills.fills = node.components.fills.fills.map(
+          (f) => migrateFill(f)
+        );
+      }
+      if (node.components.strokes) {
+        node.components.strokes.strokes = node.components.strokes.strokes.map(
+          (s) => migrateStroke(s)
+        );
+      }
+      if (node.components.effects) {
+        node.components.effects.effects = node.components.effects.effects.map(
+          (e) => migrateEffect(e)
+        );
+      }
+    }
+
+    // Restore colorStyles (backwards-compatible)
+    this.colorStyles = snapshot.colorStyles
+      ? structuredClone(snapshot.colorStyles)
+      : new Map();
+
     this.structuralVersion++;
     this.version++;
   }

@@ -9,12 +9,13 @@
   },
   "scripts": {
     "test": "vitest run",
-    "test:watch": "vitest",
+    "test:watch": "vitest --watch",
     "check-types": "tsc --noEmit",
     "lint": "eslint . --max-warnings 0"
   },
   "dependencies": {
     "@repo/engine": "workspace:*",
+    "@repo/paint": "workspace:*",
     "pixi.js": "^8.9.2"
   },
   "devDependencies": {

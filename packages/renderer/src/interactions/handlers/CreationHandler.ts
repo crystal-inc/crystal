@@ -150,7 +150,9 @@ export class CreationHandler extends BaseInputHandler {
     if (this.config.mode === 'drag') {
       const w = Math.abs(worldPoint.x - this.startX);
       const h = Math.abs(worldPoint.y - this.startY);
-      tooSmall = w < MIN_SIZE || h < MIN_SIZE;
+      tooSmall = this.config.type === 'text'
+        ? w < MIN_SIZE
+        : w < MIN_SIZE || h < MIN_SIZE;
     } else if (this.config.mode === 'point-to-point') {
       const dx = worldPoint.x - this.startX;
       const dy = worldPoint.y - this.startY;
@@ -175,7 +177,7 @@ export class CreationHandler extends BaseInputHandler {
       }
     } else {
       if (this.config.type === 'text') {
-        state.updateComponent(this.createdNodeId, 'text', { autoResize: 'fixed' });
+        state.updateComponent(this.createdNodeId, 'text', { autoResize: 'height' });
         this.finalizeText();
       } else {
         this.finalize();
@@ -266,6 +268,7 @@ export class CreationHandler extends BaseInputHandler {
   private finalizeText(): void {
     if (!this.createdNodeId) return;
     this.context.state.select([this.createdNodeId]);
+    this.context.state.setActiveTool('move');
     this.context.textEditing?.enterEditing(this.createdNodeId);
   }
 

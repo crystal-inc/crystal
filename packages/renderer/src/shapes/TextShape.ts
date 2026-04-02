@@ -1,5 +1,6 @@
 import { Graphics, Text, TextStyle } from 'pixi.js';
 import type { BaseNode } from '@repo/engine/nodes';
+import { rgbaToCss } from '@repo/paint';
 import type { EngineContext } from '../core/EnginePlugin';
 import type { MeasuredText } from './TextMeasurer';
 import { BaseShape } from './BaseShape';
@@ -19,9 +20,14 @@ function buildTextStyle(node: BaseNode): Partial<TextStyle> {
     fontFamily: text.fontFamily,
     fontSize: text.fontSize,
     fontWeight: String(text.fontWeight) as TextStyle['fontWeight'],
-    fill: fill?.color ?? '#000000',
+    fill: fill
+      ? fill.paint.type === 'solid'
+        ? rgbaToCss(fill.paint.color)
+        : rgbaToCss(fill.paint.stops[0]?.color ?? { r: 0, g: 0, b: 0, a: 1 })
+      : '#000000',
     wordWrap: autoResize !== 'width',
     wordWrapWidth: width,
+    breakWords: true,
     lineHeight,
     align: text.textAlign as 'left' | 'center' | 'right',
   };
@@ -61,8 +67,10 @@ export class TextShape extends BaseShape {
   }
 
   protected onUpdate(): void {
-    this.textDisplay.text = this.node.components.text!.content;
-    Object.assign(this.textDisplay.style, buildTextStyle(this.node));
+    const content = this.node.components.text!.content;
+    const style = buildTextStyle(this.node);
+    this.textDisplay.text = content;
+    Object.assign(this.textDisplay.style, style);
     applyVerticalAlign(this.textDisplay, this.node);
     this.updateEditingOverlay();
   }
@@ -82,7 +90,11 @@ export class TextShape extends BaseShape {
 
     const fills = this.node.components.fills?.fills ?? [];
     const fill = fills.find((f) => f.visible);
-    const cursorColor = fill?.color ?? '#000000';
+    const cursorColor = fill
+      ? fill.paint.type === 'solid'
+        ? rgbaToCss(fill.paint.color)
+        : rgbaToCss(fill.paint.stops[0]?.color ?? { r: 0, g: 0, b: 0, a: 1 })
+      : '#000000';
     const theme = this.context.state.getTheme();
 
     // Draw selection highlights

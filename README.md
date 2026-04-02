@@ -1,159 +1,87 @@
-# Turborepo starter
+# Designer
 
-This Turborepo starter is maintained by the Turborepo core team.
+Design tool — monorepo with pnpm workspaces + Turborepo.
 
-## Using this example
+## Architecture
 
-Run the following command:
+Three-layer architecture with dependency inversion:
 
-```sh
-npx create-turbo@latest
+```
+@repo/paint          — pure TypeScript color/style types (zero deps)
+    ↑
+@repo/engine         — pure TypeScript domain model (nodes, scene graph, geometry, paths)
+    ↑
+@repo/renderer       — PixiJS rendering engine (plugin-based, reads state via interface)
+    ↑
+@repo/ui-kit         — shared React UI primitives (Glass, Pill, ScrubInput, ColorPicker...)
+    ↑
+apps/web             — React editor app (Zustand stores, compound components, templates)
+apps/desktop         — Electron wrapper
 ```
 
-## What's inside?
+No package imports upward. `@repo/engine` never imports from renderer or web. `@repo/renderer` never imports Zustand — all state flows through the `CanvasStateProvider` interface.
 
-This Turborepo includes the following packages/apps:
+## Packages
 
-### Apps and Packages
+| Package | Purpose | Dependencies |
+|---------|---------|-------------|
+| `@repo/paint` | Color types (RGBA, Paint, gradients), style types (Fill, Stroke, Effect, BlendMode), conversions, gradient sampling | none |
+| `@repo/engine` | Domain model: nodes, SceneGraph, geometry (transforms, bounds, coordinates), paths (bezier, boolean ops) | `@repo/paint` |
+| `@repo/renderer` | PixiJS rendering: plugin-based engine with systems, interactions, renderers, shapes | `@repo/engine`, `@repo/paint` |
+| `@repo/ui-kit` | Shared React components: Glass, Pill, Popover, ScrubInput, ColorPicker, DragProvider | `@repo/paint` |
+| `@repo/typescript-config` | Shared tsconfig | — |
+| `@repo/eslint-config` | Shared ESLint config | — |
 
-- `docs`: a [Next.js](https://nextjs.org/) app
-- `web`: another [Next.js](https://nextjs.org/) app
-- `@repo/ui`: a stub React component library shared by both `web` and `docs` applications
-- `@repo/eslint-config`: `eslint` configurations (includes `eslint-config-next` and `eslint-config-prettier`)
-- `@repo/typescript-config`: `tsconfig.json`s used throughout the monorepo
+## Apps
 
-Each package/app is 100% [TypeScript](https://www.typescriptlang.org/).
+| App | Purpose |
+|-----|---------|
+| `apps/web` | React 19 + Vite editor with compound component architecture, Zustand stores, swappable layout templates |
+| `apps/desktop` | Electron wrapper for web app |
 
-### Utilities
+## Stack
 
-This Turborepo has some additional tools already setup for you:
+- **Runtime:** React 19, TypeScript 5.9, Vite
+- **State:** Zustand (apps/web only)
+- **Canvas:** PixiJS 8 (renderer only)
+- **Styling:** Tailwind CSS 4
+- **Testing:** Vitest
+- **Build:** pnpm workspaces + Turborepo
 
-- [TypeScript](https://www.typescriptlang.org/) for static type checking
-- [ESLint](https://eslint.org/) for code linting
-- [Prettier](https://prettier.io) for code formatting
+## Development
 
-### Build
-
-To build all apps and packages, run the following command:
-
-With [global `turbo`](https://turborepo.dev/docs/getting-started/installation#global-installation) installed (recommended):
-
-```sh
-cd my-turborepo
-turbo build
+```bash
+pnpm install          # install all dependencies
+pnpm dev              # dev server (all apps)
+pnpm web:dev          # dev server (web only)
+pnpm test             # run all tests
+pnpm test:watch       # watch mode (all packages)
+pnpm web:test         # web tests only
+pnpm engine:test      # engine tests only
+pnpm renderer:test    # renderer tests only
+pnpm build            # build all
+pnpm lint             # lint all
+pnpm check-types      # type check all
 ```
 
-Without global `turbo`, use your package manager:
+## Package Documentation
 
-```sh
-cd my-turborepo
-npx turbo build
-yarn dlx turbo build
-pnpm exec turbo build
-```
+Each package has a technical README:
 
-You can build a specific package by using a [filter](https://turborepo.dev/docs/crafting-your-repository/running-tasks#using-filters):
+- [`packages/engine/README.md`](packages/engine/README.md) — ECS-inspired node model, SceneGraph, geometry, paths
+- [`packages/renderer/README.md`](packages/renderer/README.md) — plugin-based engine, shapes, handlers, renderers
+- [`apps/web/README.md`](apps/web/README.md) — compound component architecture, core/ui/templates structure, stores, hooks
 
-With [global `turbo`](https://turborepo.dev/docs/getting-started/installation#global-installation) installed:
+## Guidelines
 
-```sh
-turbo build --filter=docs
-```
-
-Without global `turbo`:
-
-```sh
-npx turbo build --filter=docs
-yarn exec turbo build --filter=docs
-pnpm exec turbo build --filter=docs
-```
-
-### Develop
-
-To develop all apps and packages, run the following command:
-
-With [global `turbo`](https://turborepo.dev/docs/getting-started/installation#global-installation) installed (recommended):
-
-```sh
-cd my-turborepo
-turbo dev
-```
-
-Without global `turbo`, use your package manager:
-
-```sh
-cd my-turborepo
-npx turbo dev
-yarn exec turbo dev
-pnpm exec turbo dev
-```
-
-You can develop a specific package by using a [filter](https://turborepo.dev/docs/crafting-your-repository/running-tasks#using-filters):
-
-With [global `turbo`](https://turborepo.dev/docs/getting-started/installation#global-installation) installed:
-
-```sh
-turbo dev --filter=web
-```
-
-Without global `turbo`:
-
-```sh
-npx turbo dev --filter=web
-yarn exec turbo dev --filter=web
-pnpm exec turbo dev --filter=web
-```
-
-### Remote Caching
-
-> [!TIP]
-> Vercel Remote Cache is free for all plans. Get started today at [vercel.com](https://vercel.com/signup?utm_source=remote-cache-sdk&utm_campaign=free_remote_cache).
-
-Turborepo can use a technique known as [Remote Caching](https://turborepo.dev/docs/core-concepts/remote-caching) to share cache artifacts across machines, enabling you to share build caches with your team and CI/CD pipelines.
-
-By default, Turborepo will cache locally. To enable Remote Caching you will need an account with Vercel. If you don't have an account you can [create one](https://vercel.com/signup?utm_source=turborepo-examples), then enter the following commands:
-
-With [global `turbo`](https://turborepo.dev/docs/getting-started/installation#global-installation) installed (recommended):
-
-```sh
-cd my-turborepo
-turbo login
-```
-
-Without global `turbo`, use your package manager:
-
-```sh
-cd my-turborepo
-npx turbo login
-yarn exec turbo login
-pnpm exec turbo login
-```
-
-This will authenticate the Turborepo CLI with your [Vercel account](https://vercel.com/docs/concepts/personal-accounts/overview).
-
-Next, you can link your Turborepo to your Remote Cache by running the following command from the root of your Turborepo:
-
-With [global `turbo`](https://turborepo.dev/docs/getting-started/installation#global-installation) installed:
-
-```sh
-turbo link
-```
-
-Without global `turbo`:
-
-```sh
-npx turbo link
-yarn exec turbo link
-pnpm exec turbo link
-```
-
-## Useful Links
-
-Learn more about the power of Turborepo:
-
-- [Tasks](https://turborepo.dev/docs/crafting-your-repository/running-tasks)
-- [Caching](https://turborepo.dev/docs/crafting-your-repository/caching)
-- [Remote Caching](https://turborepo.dev/docs/core-concepts/remote-caching)
-- [Filtering](https://turborepo.dev/docs/crafting-your-repository/running-tasks#using-filters)
-- [Configuration Options](https://turborepo.dev/docs/reference/configuration)
-- [CLI Usage](https://turborepo.dev/docs/reference/command-line-reference)
+- Use composition over inheritance
+- Keep components small and focused
+- `@repo/paint` has zero dependencies — pure TypeScript types and conversions
+- `@repo/engine` must remain pure TypeScript — no framework imports
+- `@repo/renderer` must never import Zustand — use `CanvasStateProvider` interface
+- `@repo/ui-kit` depends on `@repo/paint` (not engine) for color types
+- Compound components = UI structure only, zero domain logic — `{ state, actions, meta }` context pattern
+- Domain hooks (`core/hooks/`) wrap Zustand stores — components never import stores directly
+- Templates (`templates/`) compose shared compounds into layouts — swapping template = swapping UI style
+- React 19 patterns: `use()` instead of `useContext()`, ref as regular prop, no `forwardRef`
+- No re-exports between packages — every import is direct from the package where the code lives
