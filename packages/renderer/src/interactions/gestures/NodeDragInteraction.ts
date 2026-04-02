@@ -13,8 +13,7 @@
  */
 import { getWorldTransform, getParentWorldOffset, getNodeWorldBounds } from '@repo/engine/geometry';
 import { hitTest, findDropTargetFrame } from '@repo/engine/scene';
-import { computeSnap, SNAP_THRESHOLD } from '@repo/engine/snapping';
-import type { SnapTarget } from '@repo/engine/snapping';
+import { computeSnap, getSnapTargets, SNAP_THRESHOLD } from '@repo/engine/snapping';
 import type { Bounds, Point } from '@repo/engine/geometry';
 import type { EngineContext } from '../../core/EnginePlugin';
 import type { CanvasInteraction } from '../CanvasInteraction';
@@ -49,26 +48,6 @@ export class NodeDragInteraction implements CanvasInteraction {
       FRAME_ENTER_DELAY,
       (bounds, excludeIds) => this.findDropTarget(bounds, excludeIds),
     );
-  }
-
-  private getSiblingTargets(nodeId: string): SnapTarget[] {
-    const graph = this.context.state.getGraph();
-    const node = graph.getNode(nodeId);
-    if (!node) return [];
-
-    const siblingNodes = node.parentId
-      ? graph.getChildren(node.parentId)
-      : graph.getRootIds().map((id) => graph.getNode(id)!);
-
-    const targets: SnapTarget[] = [];
-    for (const sibling of siblingNodes) {
-      if (sibling.id === nodeId) continue;
-      targets.push({
-        id: sibling.id,
-        bounds: getNodeWorldBounds(graph, sibling.id),
-      });
-    }
-    return targets;
   }
 
   private findDropTarget(draggedBounds: Bounds, excludeIds: Set<string>): string | null {
@@ -140,7 +119,7 @@ export class NodeDragInteraction implements CanvasInteraction {
     if (!disableSnap) {
       const { width, height } = node.components.transform;
       const movingBounds = { x: targetWorldX, y: targetWorldY, width, height };
-      const siblings = this.getSiblingTargets(nodeId);
+      const siblings = getSnapTargets(graph, [nodeId]);
       const viewport = this.context.state.getViewport();
       const threshold = SNAP_THRESHOLD / viewport.scale;
       const snapResult = computeSnap(movingBounds, siblings, threshold);
