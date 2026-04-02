@@ -2,6 +2,7 @@
 import type { BaseNode, NodeComponents } from '@repo/engine/nodes';
 import type { ViewportState } from '@repo/engine/geometry';
 import type { SceneGraph } from '@repo/engine/scene';
+import type { RGBA } from '@repo/paint';
 
 export interface PendingImage {
   file: File;
@@ -10,7 +11,7 @@ export interface PendingImage {
   height: number;
 }
 
-export type InteractionMode = 'select' | 'draw' | 'pan' | 'hand';
+export type InteractionMode = 'select' | 'draw' | 'pan' | 'hand' | 'eyedropper' | 'pathEdit';
 
 export interface EditingState {
   nodeId: string | null;
@@ -42,6 +43,8 @@ export interface CanvasStateProvider {
     primaryColor: number;
     selectionColor: number;
   };
+  getEditingPathId(): string | null;
+
   getLocks(): {
     isEscapeLocked(nodeId: string, frameId: string): boolean;
     isEnterLocked(nodeId: string, frameId: string): boolean;
@@ -75,6 +78,8 @@ export interface CanvasStateProvider {
   setCursor(cursor: string | null): void;
   setLock(nodeId: string, frameId: string, kind: 'escape' | 'enter'): void;
   clearLock(nodeId: string): void;
+  tryReleaseLock(nodeId: string): void;
+  setEditingPathId(id: string | null): void;
 
   // Editing
   getEditingState(): EditingState;
@@ -85,6 +90,10 @@ export interface CanvasStateProvider {
 
   // Observation
   subscribe(listener: () => void): () => void;
+
+  // Eyedropper
+  startEyedropper?(onPick: (color: RGBA) => void, onCancel: () => void): void;
+  stopEyedropper?(): void;
 }
 
 export interface DirtyFlags {

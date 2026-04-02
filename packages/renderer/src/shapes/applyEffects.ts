@@ -1,14 +1,14 @@
 import { BlurFilter, Container, Graphics, type Filter } from 'pixi.js';
-import type { BaseNode, Effect } from '@repo/engine/nodes';
+import type { BaseNode } from '@repo/engine/nodes';
+import type { RGBA, Effect } from '@repo/paint';
+import { rgbaToPixi, BLACK, WHITE } from '@repo/paint';
 import { drawRoundedRect } from './helpers';
 
-const res = window.devicePixelRatio ?? 1;
+function getResolution(): number {
+  return window.devicePixelRatio ?? 1;
+}
 
-/**
- * Draw the node's shape silhouette filled with a solid color.
- * Matches the actual shape (corner radius, ellipse, per-corner radii).
- */
-function drawShadowShape(g: Graphics, node: BaseNode, color: string): void {
+function drawShadowShape(g: Graphics, node: BaseNode, color: RGBA): void {
   g.clear();
   const { width: w, height: h } = node.components.transform;
 
@@ -31,7 +31,7 @@ function drawShadowShape(g: Graphics, node: BaseNode, color: string): void {
     }
   }
 
-  g.fill({ color, alpha: 1 });
+  g.fill({ color: rgbaToPixi(color), alpha: color.a });
 }
 
 /** Cache key from visible effects + dimensions. */
@@ -39,7 +39,9 @@ function computeCacheKey(effects: Effect[], w: number, h: number): string {
   let key = `${w},${h}`;
   for (const e of effects) {
     if (!e.visible) continue;
-    key += `|${e.type},${e.radius},${e.color ?? ''},${e.offset?.x ?? 0},${e.offset?.y ?? 0},${e.spread ?? 0}`;
+    const c = e.color;
+    const colorKey = c ? `${c.r},${c.g},${c.b},${c.a}` : '';
+    key += `|${e.type},${e.radius},${colorKey},${e.offset?.x ?? 0},${e.offset?.y ?? 0},${e.spread ?? 0}`;
   }
   return key;
 }
@@ -104,14 +106,14 @@ export function applyEffects(
         sc.label = '__shadow';
 
         const sg = new Graphics();
-        drawShadowShape(sg, node, effect.color ?? '#000000');
+        drawShadowShape(sg, node, effect.color ?? BLACK);
         sg.position.set(effect.offset?.x ?? 0, effect.offset?.y ?? 0);
         sg.alpha = 0.5;
         sc.addChild(sg);
 
         // Mask: the shadow is only visible inside the shape
         const maskG = new Graphics();
-        drawShadowShape(maskG, node, '#ffffff');
+        drawShadowShape(maskG, node, WHITE);
         sc.addChild(maskG);
         sc.mask = maskG;
 
@@ -131,7 +133,7 @@ export function applyEffects(
         const blur = new BlurFilter({
           strength: effect.radius,
           quality,
-          resolution: res,
+          resolution: getResolution(),
         });
         blur.padding = effect.radius * 4;
         blurFilters.push(blur);
@@ -164,10 +166,10 @@ function createShadowContainer(effect: Effect, node: BaseNode): Container {
         },
       },
     } as BaseNode;
-    drawShadowShape(sg, spreadNode, effect.color ?? '#000000');
+    drawShadowShape(sg, spreadNode, effect.color ?? BLACK);
     sg.position.set((effect.offset?.x ?? 0) - spread, (effect.offset?.y ?? 0) - spread);
   } else {
-    drawShadowShape(sg, node, effect.color ?? '#000000');
+    drawShadowShape(sg, node, effect.color ?? BLACK);
     sg.position.set(effect.offset?.x ?? 0, effect.offset?.y ?? 0);
   }
   sc.addChild(sg);
@@ -185,7 +187,7 @@ function createBlur(radius: number, offset?: { x: number; y: number }, spread = 
   const blur = new BlurFilter({
     strength: radius,
     quality,
-    resolution: res,
+    resolution: getResolution(),
   });
   const offsetMax = Math.max(
     Math.abs(offset?.x ?? 0),

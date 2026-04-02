@@ -1,10 +1,12 @@
 import { screenToWorld } from '@repo/engine/geometry';
 import { hitTest } from '@repo/engine/scene';
 import { getNodeWorldBounds } from '@repo/engine/geometry';
+import { hasComponent } from '@repo/engine/nodes';
 import type { EngineContext } from '../../core/EnginePlugin';
 import type { InteractionMode } from '../../types';
 import { BaseInputHandler } from '../InteractionLayer';
 import type { CanvasInteraction } from '../CanvasInteraction';
+import { PathEditInteraction } from '../gestures/PathEditInteraction';
 import { CornerRadiusInteraction } from '../gestures/CornerRadiusInteraction';
 import { TransformInteraction } from '../gestures/TransformInteraction';
 import { NodeDragInteraction } from '../gestures/NodeDragInteraction';
@@ -19,19 +21,19 @@ export class SelectionHandler extends BaseInputHandler {
   private activeInteraction: CanvasInteraction | null = null;
   private transformInteraction!: TransformInteraction;
   private marqueeInteraction!: MarqueeInteraction;
-
   private lastPointerDownTime = 0;
   private lastPointerDownNodeId: string | null = null;
   private clickCount = 0;
   private isDraggingText = false;
 
-  isActiveInMode(mode: InteractionMode): boolean { return mode === 'select'; }
+  isActiveInMode(mode: InteractionMode): boolean { return mode === 'select' || mode === 'pathEdit'; }
 
   init(context: EngineContext): void {
     super.init(context);
     this.marqueeInteraction = new MarqueeInteraction(context);
     this.transformInteraction = new TransformInteraction(context);
     this.interactions = [
+      new PathEditInteraction(context),
       new CornerRadiusInteraction(context),
       this.transformInteraction,
       new NodeDragInteraction(context),
@@ -92,6 +94,11 @@ export class SelectionHandler extends BaseInputHandler {
       const node = graph.getNode(hitNodeId);
       if (node?.type === 'text' && textEditing) {
         textEditing.enterEditing(hitNodeId);
+        return;
+      }
+      // Double-click on a path node — enter path editing
+      if (node && hasComponent(node, 'path')) {
+        this.context.state.setEditingPathId(hitNodeId);
         return;
       }
     }

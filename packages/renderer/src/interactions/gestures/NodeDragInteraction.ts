@@ -150,14 +150,9 @@ export class NodeDragInteraction implements CanvasInteraction {
     if (this.moveState) {
       // Flush any pending frame entry so releasing the mouse still enters the frame.
       this.dwell.flush();
-      // Attempt to release the escape lock after each canvas drag.
-      const { nodeId } = this.moveState;
-      const graph = this.context.state.getGraph();
-      const node = graph.getNode(nodeId);
-      if (node?.parentId) {
-        // Clear enter lock now that drag is complete
-        this.context.state.clearLock(nodeId);
-      }
+      // Conditionally release lock: escape lock clears only when node no longer
+      // overlaps the frame, enter lock clears only when node overlaps the frame.
+      this.context.state.tryReleaseLock(this.moveState.nodeId);
     }
     this.cleanup();
   }

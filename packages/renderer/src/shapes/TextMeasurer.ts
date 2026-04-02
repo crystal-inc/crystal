@@ -263,6 +263,16 @@ export class TextMeasurer {
       } else {
         currentLine = testLine;
       }
+
+      // Break words that exceed maxWidth on their own
+      while (this.metrics.measureText(currentLine).width > maxWidth && currentLine.length > 1) {
+        let breakAt = currentLine.length - 1;
+        while (breakAt > 1 && this.metrics.measureText(currentLine.substring(0, breakAt)).width > maxWidth) {
+          breakAt--;
+        }
+        lines.push(currentLine.substring(0, breakAt));
+        currentLine = currentLine.substring(breakAt);
+      }
     }
 
     if (currentLine !== '') lines.push(currentLine);

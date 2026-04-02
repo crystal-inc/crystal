@@ -75,6 +75,7 @@ export class TextEditingManager {
     this.textarea.selectionEnd = endPos;
 
     this.cachedMetrics = null;
+    this.resizeNodeToFit(nodeId);
     this.startBlink();
   }
 
@@ -198,6 +199,28 @@ export class TextEditingManager {
     this.resetBlink();
   }
 
+  private resizeNodeToFit(nodeId: string): void {
+    const node = this.state.getGraph().getNode(nodeId);
+    if (!node?.components.text) return;
+
+    const autoResize = node.components.text.autoResize ?? 'width';
+    if (autoResize === 'fixed') return;
+
+    const metrics = this.getMetrics();
+    if (!metrics) return;
+
+    if (autoResize === 'width') {
+      this.state.updateComponent(nodeId, 'transform', {
+        width: Math.max(1, metrics.maxWidth),
+        height: Math.max(1, metrics.totalHeight),
+      });
+    } else if (autoResize === 'height') {
+      this.state.updateComponent(nodeId, 'transform', {
+        height: Math.max(1, metrics.totalHeight),
+      });
+    }
+  }
+
   private worldToLocal(nodeId: string, worldX: number, worldY: number): { x: number; y: number } {
     const graph = this.state.getGraph();
     const wt = getWorldTransform(graph, nodeId);
@@ -216,6 +239,7 @@ export class TextEditingManager {
     const newContent = this.textarea.value;
     this.state.updateComponent(nodeId, 'text', { content: newContent });
     this.cachedMetrics = null;
+    this.resizeNodeToFit(nodeId);
 
     const cursorPos = this.textarea.selectionEnd ?? newContent.length;
     this.state.updateEditingCursor(cursorPos, null, null);

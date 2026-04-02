@@ -74,16 +74,30 @@ describe('createNode', () => {
     expect(node.components.transform.width).toBe(100);
   });
 
+  it('creates a path with path, strokes, fills, and effects components', () => {
+    const node = createNode('path');
+    expect(node.type).toBe('path');
+    expect(hasComponent(node, 'path')).toBe(true);
+    expect(hasComponent(node, 'strokes')).toBe(true);
+    expect(hasComponent(node, 'fills')).toBe(true);
+    expect(hasComponent(node, 'effects')).toBe(true);
+    expect(hasComponent(node, 'points')).toBe(false);
+    if (hasComponent(node, 'path')) {
+      expect(node.components.path.subPaths).toEqual([]);
+      expect(node.components.path.fillRule).toBe('nonzero');
+    }
+  });
+
   it('applies component overrides', () => {
     const node = createNode('rect', undefined, {
       fills: {
         fills: [
-          { type: 'solid', color: '#ff0000', opacity: 1, visible: true },
+          { paint: { type: 'solid', color: { r: 1, g: 0, b: 0, a: 1 } }, opacity: 1, visible: true },
         ],
       },
     });
     if (hasComponent(node, 'fills')) {
-      expect(node.components.fills.fills[0]?.color).toBe('#ff0000');
+      expect(node.components.fills.fills[0]?.paint).toMatchObject({ type: 'solid', color: { r: 1, g: 0, b: 0, a: 1 } });
     }
   });
 });
