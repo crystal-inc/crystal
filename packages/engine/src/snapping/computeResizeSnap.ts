@@ -1,6 +1,5 @@
 import type { Bounds, HandlePosition } from '../geometry/types';
 import type { SnapTarget, SnapLine, SnapAxis } from './types';
-import type { SnapPoints } from './getSnapPoints';
 import { getSnapPoints } from './getSnapPoints';
 
 export interface FreeEdges {
