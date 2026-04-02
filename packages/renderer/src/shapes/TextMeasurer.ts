@@ -91,7 +91,7 @@ export class TextMeasurer {
     let maxWidth = 0;
 
     for (let lineIdx = 0; lineIdx < rawLines.length; lineIdx++) {
-      const lineText = rawLines[lineIdx]!;
+      const lineText = rawLines[lineIdx]!.text;
       const y = lineIdx * lineHeight;
       const charOffsets = this.measureCharOffsets(lineText);
       const lineWidth =
@@ -117,6 +117,7 @@ export class TextMeasurer {
       }
 
       charIndex += lineText.length;
+      if (rawLines[lineIdx]!.endsWithNewline) charIndex += 1;
     }
 
     if (lines.length === 0) {
@@ -229,21 +230,28 @@ export class TextMeasurer {
     return line.width - line.charOffsets[i]!;
   }
 
-  private breakLines(text: string, wrapWidth: number | null): string[] {
-    if (text === '') return [''];
+  private breakLines(text: string, wrapWidth: number | null): { text: string; endsWithNewline: boolean }[] {
+    if (text === '') return [{ text: '', endsWithNewline: false }];
 
     const paragraphs = text.split('\n');
 
-    if (wrapWidth === null) return paragraphs;
+    if (wrapWidth === null) {
+      return paragraphs.map((p, i) => ({ text: p, endsWithNewline: i < paragraphs.length - 1 }));
+    }
 
-    const result: string[] = [];
-    for (const para of paragraphs) {
+    const result: { text: string; endsWithNewline: boolean }[] = [];
+    for (let pi = 0; pi < paragraphs.length; pi++) {
+      const para = paragraphs[pi]!;
+      const isLastParagraph = pi === paragraphs.length - 1;
       if (para === '') {
-        result.push('');
+        result.push({ text: '', endsWithNewline: !isLastParagraph });
         continue;
       }
       const wrapped = this.wrapLine(para, wrapWidth);
-      result.push(...wrapped);
+      for (let wi = 0; wi < wrapped.length; wi++) {
+        const isLastWrapLine = wi === wrapped.length - 1;
+        result.push({ text: wrapped[wi]!, endsWithNewline: isLastWrapLine && !isLastParagraph });
+      }
     }
     return result;
   }
@@ -264,14 +272,19 @@ export class TextMeasurer {
         currentLine = testLine;
       }
 
-      // Break words that exceed maxWidth on their own
+      // Break words that exceed maxWidth on their own (binary search)
       while (this.metrics.measureText(currentLine).width > maxWidth && currentLine.length > 1) {
-        let breakAt = currentLine.length - 1;
-        while (breakAt > 1 && this.metrics.measureText(currentLine.substring(0, breakAt)).width > maxWidth) {
-          breakAt--;
+        let lo = 1, hi = currentLine.length - 1;
+        while (lo < hi) {
+          const mid = (lo + hi + 1) >> 1;
+          if (this.metrics.measureText(currentLine.substring(0, mid)).width <= maxWidth) {
+            lo = mid;
+          } else {
+            hi = mid - 1;
+          }
         }
-        lines.push(currentLine.substring(0, breakAt));
-        currentLine = currentLine.substring(breakAt);
+        lines.push(currentLine.substring(0, lo));
+        currentLine = currentLine.substring(lo);
       }
     }
 
