@@ -218,8 +218,6 @@ export function insetRadii(
 }
 
 /**
- * Figma corner-smoothing parameters (reverse-engineered from figma-squircle).
- *
  * Each smoothed corner = Bezier transition → circular arc → Bezier transition.
  * Parameters a, b control the Bezier transition (zero-curvature onset),
  * c, d bridge the Bezier to the arc, and arcSectionLength is the arc's
@@ -356,7 +354,7 @@ function drawSmoothedCorner(
 /**
  * Draw a rounded rectangle path supporting per-corner radii.
  * Radii order: [TL, TR, BR, BL].
- * When smoothing > 0, uses cubic Bezier curves for Figma-style squircle corners.
+ * When smoothing > 0, uses cubic Bezier curves for squircle corners.
  */
 export function drawRoundedRect(
   g: Graphics,
