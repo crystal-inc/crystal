@@ -208,6 +208,11 @@ export class TransformInteraction implements CanvasInteraction {
           snapRenderer?.clearGuides();
         }
       } else {
+        // Skip snap if any selected node is rotated
+        const hasRotated = [...startNodes.values()].some((s) => s.rotation !== 0);
+        if (hasRotated) {
+          snapRenderer?.clearGuides();
+        } else {
         const graph = this.context.state.getGraph();
 
         // Compute the AABB of the resized result
@@ -255,6 +260,7 @@ export class TransformInteraction implements CanvasInteraction {
         }
 
         snapRenderer?.setGuides(snapResult.guides);
+        }
       }
     } else if (mode === 'resize') {
       // Shift held or no handle — clear guides

@@ -43,13 +43,13 @@ export class SnapRenderer extends BaseRenderer {
 
     const { x: vpX, y: vpY, scale } = this.context.state.getViewport();
 
+    this.graphics.setStrokeStyle({ width: SNAP_GUIDE_WIDTH, color: SNAP_GUIDE_COLOR });
+
     for (const guide of this.guides) {
       const screenValue =
         guide.axis === 'x'
           ? guide.value * scale + vpX
           : guide.value * scale + vpY;
-
-      this.graphics.setStrokeStyle({ width: SNAP_GUIDE_WIDTH, color: SNAP_GUIDE_COLOR });
 
       if (guide.axis === 'x') {
         this.graphics.moveTo(screenValue, 0);
