@@ -354,7 +354,7 @@ function drawSmoothedCorner(
 /**
  * Draw a rounded rectangle path supporting per-corner radii.
  * Radii order: [TL, TR, BR, BL].
- * When smoothing > 0, uses cubic Bezier curves for Figma-style squircle corners.
+ * When smoothing > 0, uses cubic Bezier curves for squircle corners.
  */
 export function drawRoundedRect(
   g: Graphics,
