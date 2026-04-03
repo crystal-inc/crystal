@@ -12,11 +12,38 @@ export class TextEditingManager {
   private blinkTimer: ReturnType<typeof setInterval> | null = null;
   private cachedMetrics: MeasuredText | null = null;
   private isComposing = false;
+  private trackedAutoResize = new Map<string, string>();
+  private unsubscribe?: () => void;
 
   constructor(context: EngineContext) {
     this.context = context;
     this.textarea = this.createTextarea();
     this.context.canvas.parentElement!.appendChild(this.textarea);
+    // Defer subscription to avoid running during other store updates
+    this.unsubscribe = context.state.subscribe(() => {
+      queueMicrotask(() => this.checkAutoResizeChanges());
+    });
+  }
+
+  private checkAutoResizeChanges(): void {
+    const { nodes } = this.context.state.getScene();
+    const toResize: string[] = [];
+    for (const [id, node] of nodes) {
+      if (node.type !== 'text' || !node.components.text) continue;
+      const current = node.components.text.autoResize;
+      const prev = this.trackedAutoResize.get(id);
+      if (prev !== undefined && prev !== current) {
+        toResize.push(id);
+      }
+      this.trackedAutoResize.set(id, current);
+    }
+    for (const id of this.trackedAutoResize.keys()) {
+      if (!nodes.has(id)) this.trackedAutoResize.delete(id);
+    }
+    for (const id of toResize) {
+      this.cachedMetrics = null;
+      this.resizeNodeToFit(id);
+    }
   }
 
   private createTextarea(): HTMLTextAreaElement {
@@ -66,13 +93,17 @@ export class TextEditingManager {
 
     const content = node.components.text!.content;
     this.textarea.value = content;
-    this.textarea.focus();
 
     // Place cursor at end
     const endPos = content.length;
     this.state.updateEditingCursor(endPos, null, null);
-    this.textarea.selectionStart = endPos;
-    this.textarea.selectionEnd = endPos;
+
+    // Defer focus — browser restores focus to the clicked element after pointer event handlers
+    requestAnimationFrame(() => {
+      this.textarea.focus();
+      this.textarea.selectionStart = endPos;
+      this.textarea.selectionEnd = endPos;
+    });
 
     this.cachedMetrics = null;
     this.resizeNodeToFit(nodeId);
@@ -141,6 +172,7 @@ export class TextEditingManager {
     this.state.updateEditingCursor(cursorPos, null, null);
     this.syncTextareaSelection();
     this.resetBlink();
+    requestAnimationFrame(() => this.textarea.focus());
   }
 
   handlePointerDrag(worldX: number, worldY: number): void {
@@ -197,6 +229,11 @@ export class TextEditingManager {
     this.state.updateEditingCursor(end, start, end);
     this.syncTextareaSelection();
     this.resetBlink();
+  }
+
+  resizeToFit(nodeId: string): void {
+    this.cachedMetrics = null;
+    this.resizeNodeToFit(nodeId);
   }
 
   private resizeNodeToFit(nodeId: string): void {
@@ -400,6 +437,7 @@ export class TextEditingManager {
   }
 
   destroy(): void {
+    this.unsubscribe?.();
     this.stopBlink();
     this.textarea.removeEventListener('input', this.onInput);
     this.textarea.removeEventListener('keydown', this.onKeyDown);
