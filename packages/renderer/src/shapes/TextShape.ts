@@ -71,7 +71,7 @@ export class TextShape extends BaseShape {
     const content = this.node.components.text!.content;
     const text = this.node.components.text!;
     const t = this.node.components.transform;
-    const styleKey = `${content}|${text.fontSize}|${text.fontFamily}|${text.fontWeight}|${text.lineHeight}|${text.textAlign}|${text.autoResize}|${t.width}|${t.height}`;
+    const styleKey = `${content}|${text.fontSize}|${text.fontFamily}|${text.fontWeight}|${text.lineHeight}|${text.textAlign}|${text.verticalAlign}|${text.autoResize}|${t.width}|${t.height}`;
 
     if (styleKey !== this.lastStyleKey) {
       const style = buildTextStyle(this.node);

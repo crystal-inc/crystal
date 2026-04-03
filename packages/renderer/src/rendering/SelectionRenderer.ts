@@ -5,6 +5,7 @@ import { BaseRenderer } from './RenderingLayer';
 import type { DirtyFlags } from '../types';
 import { getWorldTransform, computeCombinedBounds } from '@repo/engine/geometry';
 import type { Point, HandlePosition } from '@repo/engine/geometry';
+import type { BaseNode } from '@repo/engine/nodes';
 import type { SceneGraph } from '@repo/engine/scene';
 import {
   SELECTION_HANDLE_SIZE,
@@ -145,13 +146,14 @@ export class SelectionRenderer extends BaseRenderer {
       },
     ];
 
-    const handlePositions: [HandlePosition, Point][] = [
+    const allHandles: [HandlePosition, Point][] = [
       ['nw', corners[0]], ['n', midpoints[0]], ['ne', corners[1]],
       ['e', midpoints[1]],
       ['se', corners[2]], ['s', midpoints[2]], ['sw', corners[3]],
       ['w', midpoints[3]],
     ];
 
+    const handlePositions = this.filterHandlesForNode(node, allHandles);
     this.drawHandles(handlePositions, selectionColor);
 
     this.corners = corners.map((c) => {
@@ -252,6 +254,21 @@ export class SelectionRenderer extends BaseRenderer {
       { x: cx + hw * cos - hh * sin, y: cy + hw * sin + hh * cos },
       { x: cx + (-hw) * cos - hh * sin, y: cy + (-hw) * sin + hh * cos },
     ];
+  }
+
+  private filterHandlesForNode(
+    node: BaseNode,
+    handles: [HandlePosition, Point][],
+  ): [HandlePosition, Point][] {
+    if (node.type !== 'text') return handles;
+    const autoResize = node.components.text?.autoResize ?? 'width';
+    if (autoResize === 'fixed') return handles;
+
+    const SIDE: HandlePosition[] = ['e', 'w'];
+    const SIDE_AND_CORNER: HandlePosition[] = ['e', 'w', 'nw', 'ne', 'se', 'sw'];
+    const allowed = autoResize === 'width' ? SIDE : SIDE_AND_CORNER;
+
+    return handles.filter(([pos]) => allowed.includes(pos));
   }
 
   private drawHandles(handlePositions: [HandlePosition, Point][], selectionColor: number): void {
