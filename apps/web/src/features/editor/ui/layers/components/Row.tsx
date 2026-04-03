@@ -1,6 +1,8 @@
 import { ChevronDown } from 'lucide-react'
 import { useSelection, useSceneActions } from '@/features/editor/core/hooks'
 import { useLayersContext } from '../context/LayersContext'
+import { hasComponent } from '@repo/engine/nodes'
+import type { BaseNode } from '@repo/engine/nodes'
 
 const TYPE_ICONS: Record<string, string> = {
   frame: '⊞',
@@ -9,6 +11,21 @@ const TYPE_ICONS: Record<string, string> = {
   text: 'T',
   line: '—',
   arrow: '→',
+}
+
+function getNodeIcon(
+  nodeType: string,
+  node: BaseNode | undefined,
+  getAncestors: (id: string) => BaseNode[],
+): string {
+  if (!node) return TYPE_ICONS[nodeType] ?? '?'
+  if (hasComponent(node, 'instance')) return '◇'
+  if (hasComponent(node, 'component')) {
+    const ancestors = getAncestors(node.id)
+    const isNested = ancestors.some((a) => hasComponent(a, 'component'))
+    return isNested ? '◈' : '◆'
+  }
+  return TYPE_ICONS[nodeType] ?? '?'
 }
 
 export interface LayersRowProps {
@@ -20,7 +37,7 @@ export interface LayersRowProps {
 /** Single layer row with selection, hover, collapse toggle, and depth indent. */
 export function LayersRow({ nodeId, depth, isDropTarget }: LayersRowProps) {
   const { selectedIds, select, toggleSelect, setHovered } = useSelection()
-  const { getNode } = useSceneActions()
+  const { getNode, getAncestors } = useSceneActions()
   const {
     state: { collapsedIds },
     actions: { toggleCollapse },
@@ -77,7 +94,7 @@ export function LayersRow({ nodeId, depth, isDropTarget }: LayersRowProps) {
       <span
         className={`shrink-0 text-[10px] ${isSelected ? 'text-primary' : 'text-foreground-muted'}`}
       >
-        {TYPE_ICONS[nodeType] ?? '?'}
+        {getNodeIcon(nodeType, node, getAncestors)}
       </span>
       <span className="truncate">{nodeName}</span>
     </button>
