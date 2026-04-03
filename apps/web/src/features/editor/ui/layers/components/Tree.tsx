@@ -1,10 +1,13 @@
 import { useMemo } from 'react'
 import { DragProvider } from '@repo/ui-kit/list/drag'
+import { resolveChildrenIds } from '@repo/engine/scene'
 import { useSceneWithStructure } from '@/features/editor/core/hooks'
+import { useSceneStore } from '@/features/editor/core/stores/scene'
 import { useLayersContext } from '../context/LayersContext'
 import { useLayerDrag } from '../hooks/useLayerDrag'
 import { LayersDragRow } from './DragRow'
 import type { BaseNode } from '@repo/engine/nodes'
+import type { SceneGraph } from '@repo/engine/scene'
 
 type FlatItem = { id: string; depth: number }
 
@@ -12,6 +15,7 @@ function buildFlatItems(
   rootIds: readonly string[],
   nodes: ReadonlyMap<string, BaseNode>,
   collapsed: Set<string>,
+  graph: SceneGraph,
 ): FlatItem[] {
   const items: FlatItem[] = []
   const stack: { id: string; depth: number }[] = []
@@ -21,8 +25,9 @@ function buildFlatItems(
   while (stack.length > 0) {
     const { id, depth } = stack.pop()!
     items.push({ id, depth })
-    const childrenIds = nodes.get(id)?.components.children?.childrenIds
-    if (childrenIds?.length && !collapsed.has(id)) {
+    const node = nodes.get(id)
+    const childrenIds = node ? resolveChildrenIds(graph, node) : []
+    if (childrenIds.length > 0 && !collapsed.has(id)) {
       for (let i = 0; i < childrenIds.length; i++) stack.push({ id: childrenIds[i]!, depth: depth + 1 })
     }
   }
@@ -37,6 +42,7 @@ export function LayersTree() {
     actions: { setCollapsedIds },
   } = useLayersContext()
   const { getRootIds, getAllNodes, structuralVersion } = useSceneWithStructure()
+  const graph = useSceneStore((s) => s.graph)
 
   const rootIds = getRootIds()
   const allNodes = getAllNodes()
@@ -44,7 +50,7 @@ export function LayersTree() {
   const { intent, handleDragEnd, getDragGroup, handleDragStart } = useLayerDrag(setCollapsedIds)
 
   const flatItems = useMemo(
-    () => buildFlatItems(rootIds, allNodes, collapsedIds),
+    () => buildFlatItems(rootIds, allNodes, collapsedIds, graph),
     [structuralVersion, collapsedIds],
   )
 
