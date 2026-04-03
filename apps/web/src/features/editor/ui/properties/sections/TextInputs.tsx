@@ -8,6 +8,19 @@ import { TextAlignButtons } from './TextAlignButtons';
 import { FontPicker } from '../fonts/FontPicker';
 import { FONT_LIST } from '@/features/editor/core/fonts/fontList';
 
+const TEXT_DECORATION_OPTIONS = [
+  { value: 'none', label: 'None' },
+  { value: 'underline', label: 'Underline' },
+  { value: 'strikethrough', label: 'Strikethrough' },
+];
+
+const TEXT_TRANSFORM_OPTIONS = [
+  { value: 'none', label: 'None' },
+  { value: 'uppercase', label: 'Uppercase' },
+  { value: 'lowercase', label: 'Lowercase' },
+  { value: 'capitalize', label: 'Capitalize' },
+];
+
 const AUTO_RESIZE_OPTIONS = [
   { value: 'width', label: 'Auto width' },
   { value: 'height', label: 'Auto height' },
@@ -30,7 +43,9 @@ const WEIGHT_OPTIONS = [
 export function TextInputs({ nodeId }: { nodeId: string }) {
   const {
     exists, fontFamily, fontSize, fontWeight, lineHeight, textAlign, verticalAlign, autoResize,
+    letterSpacing, paragraphSpacing, textDecoration, textTransform,
     setFontFamily, setFontSize, setFontWeight, setLineHeight, setTextAlign, setVerticalAlign, setAutoResize,
+    setLetterSpacing, setParagraphSpacing, setTextDecoration, setTextTransform,
   } = useText(nodeId);
   const weightOptions = useMemo(() => {
     const entry = FONT_LIST.find((f) => f.family === fontFamily);
@@ -70,6 +85,22 @@ export function TextInputs({ nodeId }: { nodeId: string }) {
           onTextAlignChange={setTextAlign}
           onVerticalAlignChange={setVerticalAlign}
         />
+        <Properties.Grid>
+          <ScrubInput label="Letter" value={letterSpacing} onChange={setLetterSpacing} />
+          <ScrubInput label="Paragraph" value={paragraphSpacing} onChange={setParagraphSpacing} min={0} />
+        </Properties.Grid>
+        <Properties.Grid>
+          <Select
+            value={textDecoration}
+            onChange={(v) => setTextDecoration(v as 'none' | 'underline' | 'strikethrough')}
+            options={TEXT_DECORATION_OPTIONS}
+          />
+          <Select
+            value={textTransform}
+            onChange={(v) => setTextTransform(v as 'none' | 'uppercase' | 'lowercase' | 'capitalize')}
+            options={TEXT_TRANSFORM_OPTIONS}
+          />
+        </Properties.Grid>
         <Select
           value={autoResize}
           onChange={(v) => setAutoResize(v as 'width' | 'height' | 'fixed')}

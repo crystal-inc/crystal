@@ -3,6 +3,8 @@ export interface TextMeasureStyle {
   fontSize: number;
   fontWeight: number;
   lineHeight: number;
+  letterSpacing?: number;
+  paragraphSpacing?: number;
 }
 
 export interface MeasuredLine {
@@ -83,21 +85,25 @@ export class TextMeasurer {
   measure(text: string, style: TextMeasureStyle, wrapWidth: number | null): MeasuredText {
     this.metrics.setFont(`${style.fontWeight} ${style.fontSize}px ${style.fontFamily}`);
     const lineHeight = style.lineHeight;
+    const ls = style.letterSpacing ?? 0;
+    const ps = style.paragraphSpacing ?? 0;
 
     const rawLines = this.breakLines(text, wrapWidth);
     const lines: MeasuredLine[] = [];
     const cursorSlots: CursorSlot[] = [];
     let charIndex = 0;
     let maxWidth = 0;
+    let yOffset = 0;
 
     for (let lineIdx = 0; lineIdx < rawLines.length; lineIdx++) {
       const lineText = rawLines[lineIdx]!.text;
-      const y = lineIdx * lineHeight;
-      const charOffsets = this.measureCharOffsets(lineText);
+      const y = yOffset;
+      const charOffsets = this.measureCharOffsets(lineText, ls);
       const lineWidth =
         lineText.length > 0
           ? charOffsets[charOffsets.length - 1]! +
-            this.measureCharWidth(lineText, lineText.length - 1)
+            this.measureCharWidth(lineText, lineText.length - 1) +
+            ls
           : 0;
 
       lines.push({
@@ -117,7 +123,11 @@ export class TextMeasurer {
       }
 
       charIndex += lineText.length;
-      if (rawLines[lineIdx]!.endsWithNewline) charIndex += 1;
+      yOffset += lineHeight;
+      if (rawLines[lineIdx]!.endsWithNewline) {
+        charIndex += 1;
+        yOffset += ps;
+      }
     }
 
     if (lines.length === 0) {
@@ -135,7 +145,7 @@ export class TextMeasurer {
     return {
       lines,
       cursorSlots,
-      totalHeight: lines.length * lineHeight,
+      totalHeight: yOffset > 0 ? yOffset : lineHeight,
       maxWidth,
     };
   }
@@ -297,11 +307,11 @@ export class TextMeasurer {
     return lines;
   }
 
-  private measureCharOffsets(text: string): number[] {
+  private measureCharOffsets(text: string, letterSpacing = 0): number[] {
     const offsets: number[] = [];
     for (let i = 0; i < text.length; i++) {
       const sub = text.substring(0, i);
-      offsets.push(this.metrics.measureText(sub).width);
+      offsets.push(this.metrics.measureText(sub).width + letterSpacing * i);
     }
     return offsets;
   }
