@@ -5,6 +5,7 @@ import { useViewportStore } from '@/features/editor/core/stores/viewport';
 import { useToolStore } from '@/features/editor/core/stores/tools';
 import { useThemeStore } from '@/features/editor/core/stores/theme';
 import { useFrameLockStore } from '@/features/editor/core/stores/frameLock';
+import { useEditingStore } from '@/features/editor/core/stores/editing';
 import { tryReleaseFrameLock } from '@/features/editor/core/operations/locks';
 
 import { cssToPixi } from '@repo/paint';
@@ -119,6 +120,23 @@ export function createStateProvider(): CanvasStateProvider {
     tryReleaseLock: (nodeId) => tryReleaseFrameLock(nodeId),
     setEditingPathId: (id) => useSelectionStore.getState().setEditingPathId(id),
 
+    // Editing
+    getEditingState: () => {
+      const s = useEditingStore.getState();
+      return {
+        nodeId: s.nodeId,
+        cursorPos: s.cursorPos,
+        selectionStart: s.selectionStart,
+        selectionEnd: s.selectionEnd,
+        cursorVisible: s.cursorVisible,
+      };
+    },
+    enterEditing: (nodeId: string) => useEditingStore.getState().enterEditing(nodeId),
+    exitEditing: () => useEditingStore.getState().exitEditing(),
+    updateEditingCursor: (pos: number, selStart: number | null, selEnd: number | null) =>
+      useEditingStore.getState().updateCursor(pos, selStart, selEnd),
+    setCursorVisible: (visible: boolean) => useEditingStore.getState().setCursorVisible(visible),
+
     // Observation
     subscribe: (listener) => {
       const unsubs = [
@@ -128,6 +146,7 @@ export function createStateProvider(): CanvasStateProvider {
         useToolStore.subscribe(listener),
         useThemeStore.subscribe(listener),
         useFrameLockStore.subscribe(listener),
+        useEditingStore.subscribe(listener),
       ];
       return () => unsubs.forEach((u) => u());
     },

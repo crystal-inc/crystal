@@ -8,6 +8,7 @@ import { InteractionLayer } from './interactions/InteractionLayer';
 import { RenderingLayer } from './rendering/RenderingLayer';
 import { clearPatternCache } from './shapes/BaseShape';
 import type { EnginePlugin } from './core/EnginePlugin';
+import { TextEditingManager } from './interactions/TextEditingManager';
 
 // Maximize bezier curve tessellation quality for smooth squircle corners.
 GraphicsContextSystem.defaultOptions.bezierSmoothness = 0.99;
@@ -18,6 +19,7 @@ export class CanvasEngine {
   private rafId: number | null = null;
   private dirtyTracker: DirtyTracker | null = null;
   private plugins = new Map<string, EnginePlugin>();
+  private textEditing: TextEditingManager | null = null;
 
   readonly systems = new SystemLayer();
   readonly interactions = new InteractionLayer();
@@ -59,7 +61,11 @@ export class CanvasEngine {
       keyboard,
       dirtyTracker: this.dirtyTracker,
       getPlugin: <T>(name: string) => this.plugins.get(name) as T | undefined,
+      textEditing: null,
     };
+
+    this.textEditing = new TextEditingManager(this.context);
+    this.context.textEditing = this.textEditing;
 
     this.systems.initAll(this.context);
     this.interactions.initAll(this.context);
@@ -111,6 +117,7 @@ export class CanvasEngine {
     const dirty = this.dirtyTracker.flush();
 
     if (!dirty.isEmpty) {
+      this.textEditing?.pollAutoResize(dirty.nodes);
       this.systems.update();
       this.rendering.render(dirty);
     }
@@ -139,6 +146,8 @@ export class CanvasEngine {
     // Order matters: interactions may reference renderers during cleanup,
     // so destroy interactions first, then renderers, then systems.
     if (this.context) {
+      this.textEditing?.destroy();
+      this.textEditing = null;
       this.interactions.destroy();
       this.rendering.destroy();
       this.systems.destroy();
