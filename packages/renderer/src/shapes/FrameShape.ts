@@ -1,9 +1,11 @@
 import { Graphics, Text } from 'pixi.js';
 import type { BaseNode } from '@repo/engine/nodes';
+import { hasComponent } from '@repo/engine/nodes';
 import type { EngineContext } from '../core/EnginePlugin';
 import { BaseShape } from './BaseShape';
 import { drawRoundedRect, insetRadii } from './helpers';
 import { ClipRegion } from '../traits/ClipRegion';
+import { DashedBorder } from '../traits/DashedBorder';
 import {
   FRAME_LABEL_OFFSET_Y,
   FRAME_LABEL_FONT_SIZE,
@@ -13,6 +15,7 @@ import {
 export class FrameShape extends BaseShape {
   private label: Text;
   private clipRegion: ClipRegion;
+  private dashedBorder: DashedBorder;
 
   get childContainer() {
     return this.clipRegion.childContainer;
@@ -33,21 +36,28 @@ export class FrameShape extends BaseShape {
     this.container.addChild(this.label);
 
     this.clipRegion = new ClipRegion(this.container);
+    this.dashedBorder = new DashedBorder(this.container);
   }
 
   protected onCreate(): void {
+    this.label.text = this.node.name;
+    this.label.visible = !hasComponent(this.node, 'componentSet');
     this.redraw();
     this.clipRegion.updateClip(this.node);
+    this.dashedBorder.update(this.node);
   }
 
   protected onUpdate(): void {
     this.label.text = this.node.name;
+    this.label.visible = !hasComponent(this.node, 'componentSet');
     this.redraw();
     this.clipRegion.updateClip(this.node);
+    this.dashedBorder.update(this.node);
   }
 
   protected onDestroy(): void {
     this.clipRegion.destroy();
+    this.dashedBorder.destroy();
   }
 
   protected drawShape(g: Graphics, inset = 0): void {
