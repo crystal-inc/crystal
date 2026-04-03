@@ -113,6 +113,7 @@ export class CanvasEngine {
     const dirty = this.dirtyTracker.flush();
 
     if (!dirty.isEmpty) {
+      this.textEditing?.pollAutoResize(dirty.nodes);
       this.systems.update();
       this.rendering.render(dirty);
     }

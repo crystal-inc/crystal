@@ -140,7 +140,7 @@ export class TextMeasurer {
     };
   }
 
-  hitTestPoint(metrics: MeasuredText, localX: number, localY: number): number {
+  hitTestPoint(metrics: MeasuredText, localX: number, localY: number, lineXOffset?: (lineWidth: number) => number): number {
     const { lines } = metrics;
     if (lines.length === 0) return 0;
 
@@ -153,12 +153,15 @@ export class TextMeasurer {
     const line = lines[lineIdx]!;
     if (line.text.length === 0) return line.startIndex;
 
-    if (localX <= 0) return line.startIndex;
+    const xOff = lineXOffset ? lineXOffset(line.width) : 0;
+    const adjustedX = localX - xOff;
+
+    if (adjustedX <= 0) return line.startIndex;
 
     for (let i = 0; i < line.text.length; i++) {
       const charX = line.charOffsets[i]!;
       const charW = this.measureCharWidth(line.text, i);
-      if (localX < charX + charW / 2) {
+      if (adjustedX < charX + charW / 2) {
         return line.startIndex + i;
       }
     }

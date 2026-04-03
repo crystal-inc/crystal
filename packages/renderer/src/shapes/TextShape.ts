@@ -4,6 +4,7 @@ import { rgbaToCss } from '@repo/paint';
 import type { EngineContext } from '../core/EnginePlugin';
 import type { MeasuredText } from './TextMeasurer';
 import { BaseShape } from './BaseShape';
+import { computeTextOffsets } from './textAlign';
 
 function buildTextStyle(node: BaseNode): Partial<TextStyle> {
   const fills = node.components.fills?.fills ?? [];
@@ -106,6 +107,12 @@ export class TextShape extends BaseShape {
       : '#000000';
     const theme = this.context.state.getTheme();
 
+    const text = this.node.components.text!;
+    const t = this.node.components.transform;
+    const { vaOffset, getLineXOffset } = computeTextOffsets(
+      t.width, t.height, metrics.totalHeight, text.textAlign, text.verticalAlign,
+    );
+
     // Draw selection highlights
     if (editingState.selectionStart !== null && editingState.selectionEnd !== null) {
       const selColor = theme.selectionColor;
@@ -124,8 +131,9 @@ export class TextShape extends BaseShape {
           startInLine < line.charOffsets.length ? line.charOffsets[startInLine]! : line.width;
         const x2 =
           endInLine < line.charOffsets.length ? line.charOffsets[endInLine]! : line.width;
+        const xOff = getLineXOffset(line.width);
 
-        this.selectionGraphics.rect(x1, line.y, x2 - x1, line.height);
+        this.selectionGraphics.rect(x1 + xOff, line.y + vaOffset, x2 - x1, line.height);
         this.selectionGraphics.fill({ color: selColor, alpha: SELECTION_ALPHA });
       }
     }
@@ -138,7 +146,8 @@ export class TextShape extends BaseShape {
       const cursorX =
         posInLine < line.charOffsets.length ? line.charOffsets[posInLine]! : line.width;
 
-      this.cursorGraphics.rect(cursorX, line.y, CURSOR_WIDTH, line.height);
+      const cxOff = getLineXOffset(line.width);
+      this.cursorGraphics.rect(cursorX + cxOff, line.y + vaOffset, CURSOR_WIDTH, line.height);
       this.cursorGraphics.fill({ color: cursorColor });
     }
   }

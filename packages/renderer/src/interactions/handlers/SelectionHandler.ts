@@ -73,6 +73,7 @@ export class SelectionHandler extends BaseInputHandler {
 
     // If click is inside the currently-edited text node
     if (editingState.nodeId && hitNodeId === editingState.nodeId && textEditing) {
+      event.preventDefault();
       if (this.clickCount === 3) {
         textEditing.handleTripleClick(worldPoint.x, worldPoint.y);
       } else if (this.clickCount === 2) {
@@ -137,6 +138,7 @@ export class SelectionHandler extends BaseInputHandler {
 
   onPointerUp(event: PointerEvent, _canvas: HTMLCanvasElement): void {
     if (this.isDraggingText) {
+      this.context.textEditing?.handlePointerUp();
       this.isDraggingText = false;
       return;
     }

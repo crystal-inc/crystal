@@ -4,6 +4,7 @@ import { TextMeasurer } from '../shapes/TextMeasurer';
 import type { MeasuredText, TextMeasureStyle } from '../shapes/TextMeasurer';
 import { getWorldTransform } from '@repo/engine/geometry';
 import { CURSOR_BLINK_INTERVAL } from '../config';
+import { computeTextOffsets } from '../shapes/textAlign';
 
 export class TextEditingManager {
   private context: EngineContext;
@@ -12,30 +13,47 @@ export class TextEditingManager {
   private blinkTimer: ReturnType<typeof setInterval> | null = null;
   private cachedMetrics: MeasuredText | null = null;
   private isComposing = false;
+  private dragAnchor: number | null = null;
   private trackedAutoResize = new Map<string, string>();
-  private unsubscribe?: () => void;
 
   constructor(context: EngineContext) {
     this.context = context;
     this.textarea = this.createTextarea();
     this.context.canvas.parentElement!.appendChild(this.textarea);
-    // Defer subscription to avoid running during other store updates
-    this.unsubscribe = context.state.subscribe(() => {
-      queueMicrotask(() => this.checkAutoResizeChanges());
-    });
+    document.fonts.addEventListener('loadingdone', this.onFontsLoaded);
   }
 
-  private checkAutoResizeChanges(): void {
+  /** Called from CanvasEngine tick loop — cheap check only on dirty nodes */
+  pollAutoResize(dirtyNodeIds: Set<string>): void {
+    const graph = this.context.state.getGraph();
+    for (const id of dirtyNodeIds) {
+      if (id === '__all__') {
+        this.pollAllTextNodes();
+        return;
+      }
+      const node = graph.getNode(id);
+      if (!node || node.type !== 'text' || !node.components.text) continue;
+      const current = node.components.text.autoResize;
+      const prev = this.trackedAutoResize.get(id);
+      this.trackedAutoResize.set(id, current);
+      if (prev !== undefined && prev !== current) {
+        this.cachedMetrics = null;
+        this.resizeNodeToFit(id);
+      }
+    }
+  }
+
+  private pollAllTextNodes(): void {
     const { nodes } = this.context.state.getScene();
     const toResize: string[] = [];
     for (const [id, node] of nodes) {
       if (node.type !== 'text' || !node.components.text) continue;
       const current = node.components.text.autoResize;
       const prev = this.trackedAutoResize.get(id);
+      this.trackedAutoResize.set(id, current);
       if (prev !== undefined && prev !== current) {
         toResize.push(id);
       }
-      this.trackedAutoResize.set(id, current);
     }
     for (const id of this.trackedAutoResize.keys()) {
       if (!nodes.has(id)) this.trackedAutoResize.delete(id);
@@ -45,6 +63,10 @@ export class TextEditingManager {
       this.resizeNodeToFit(id);
     }
   }
+
+  private onFontsLoaded = (): void => {
+    this.cachedMetrics = null;
+  };
 
   private createTextarea(): HTMLTextAreaElement {
     const el = document.createElement('textarea');
@@ -159,6 +181,13 @@ export class TextEditingManager {
     return this.cachedMetrics;
   }
 
+  private getTextOffsets(nodeId: string, metrics: MeasuredText) {
+    const node = this.state.getGraph().getNode(nodeId);
+    if (!node?.components.text) return { vaOffset: 0, getLineXOffset: () => 0 };
+    const { width, height } = node.components.transform;
+    return computeTextOffsets(width, height, metrics.totalHeight, node.components.text.textAlign, node.components.text.verticalAlign);
+  }
+
   handlePointerDown(worldX: number, worldY: number): void {
     const { nodeId } = this.state.getEditingState();
     if (!nodeId) return;
@@ -167,8 +196,10 @@ export class TextEditingManager {
     if (!metrics) return;
 
     const localPoint = this.worldToLocal(nodeId, worldX, worldY);
-    const cursorPos = this.measurer.hitTestPoint(metrics, localPoint.x, localPoint.y);
+    const { vaOffset, getLineXOffset } = this.getTextOffsets(nodeId, metrics);
+    const cursorPos = this.measurer.hitTestPoint(metrics, localPoint.x, localPoint.y - vaOffset, getLineXOffset);
 
+    this.dragAnchor = cursorPos;
     this.state.updateEditingCursor(cursorPos, null, null);
     this.syncTextareaSelection();
     this.resetBlink();
@@ -176,17 +207,18 @@ export class TextEditingManager {
   }
 
   handlePointerDrag(worldX: number, worldY: number): void {
-    const { nodeId, cursorPos } = this.state.getEditingState();
-    if (!nodeId) return;
+    const { nodeId } = this.state.getEditingState();
+    if (!nodeId || this.dragAnchor === null) return;
 
     const metrics = this.getMetrics();
     if (!metrics) return;
 
     const localPoint = this.worldToLocal(nodeId, worldX, worldY);
-    const dragPos = this.measurer.hitTestPoint(metrics, localPoint.x, localPoint.y);
+    const { vaOffset, getLineXOffset } = this.getTextOffsets(nodeId, metrics);
+    const dragPos = this.measurer.hitTestPoint(metrics, localPoint.x, localPoint.y - vaOffset, getLineXOffset);
 
-    const selStart = Math.min(cursorPos, dragPos);
-    const selEnd = Math.max(cursorPos, dragPos);
+    const selStart = Math.min(this.dragAnchor, dragPos);
+    const selEnd = Math.max(this.dragAnchor, dragPos);
 
     if (selStart === selEnd) {
       this.state.updateEditingCursor(dragPos, null, null);
@@ -194,6 +226,10 @@ export class TextEditingManager {
       this.state.updateEditingCursor(dragPos, selStart, selEnd);
     }
     this.syncTextareaSelection();
+  }
+
+  handlePointerUp(): void {
+    this.dragAnchor = null;
   }
 
   handleDoubleClickWord(worldX: number, worldY: number): void {
@@ -207,7 +243,8 @@ export class TextEditingManager {
     if (!metrics) return;
 
     const localPoint = this.worldToLocal(nodeId, worldX, worldY);
-    const pos = this.measurer.hitTestPoint(metrics, localPoint.x, localPoint.y);
+    const { vaOffset, getLineXOffset } = this.getTextOffsets(nodeId, metrics);
+    const pos = this.measurer.hitTestPoint(metrics, localPoint.x, localPoint.y - vaOffset, getLineXOffset);
     const [start, end] = this.measurer.findWordBoundary(node.components.text.content, pos);
 
     this.state.updateEditingCursor(end, start, end);
@@ -223,7 +260,8 @@ export class TextEditingManager {
     if (!metrics) return;
 
     const localPoint = this.worldToLocal(nodeId, worldX, worldY);
-    const pos = this.measurer.hitTestPoint(metrics, localPoint.x, localPoint.y);
+    const { vaOffset, getLineXOffset } = this.getTextOffsets(nodeId, metrics);
+    const pos = this.measurer.hitTestPoint(metrics, localPoint.x, localPoint.y - vaOffset, getLineXOffset);
     const [start, end] = this.measurer.findLineBoundary(metrics, pos);
 
     this.state.updateEditingCursor(end, start, end);
@@ -437,7 +475,7 @@ export class TextEditingManager {
   }
 
   destroy(): void {
-    this.unsubscribe?.();
+    document.fonts.removeEventListener('loadingdone', this.onFontsLoaded);
     this.stopBlink();
     this.textarea.removeEventListener('input', this.onInput);
     this.textarea.removeEventListener('keydown', this.onKeyDown);
