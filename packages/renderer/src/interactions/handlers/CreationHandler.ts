@@ -217,6 +217,10 @@ export class CreationHandler extends BaseInputHandler {
           textAlign: 'left',
           verticalAlign: 'top',
           autoResize: 'width',
+          letterSpacing: 0,
+          paragraphSpacing: 0,
+          textDecoration: 'none',
+          textTransform: 'none',
         },
       });
     } else {

@@ -78,9 +78,13 @@ export const NODE_DEFAULTS: Record<string, Partial<NodeComponents>> = {
       fontFamily: 'Inter',
       fontWeight: 400,
       lineHeight: 'auto',
+      letterSpacing: 0,
+      paragraphSpacing: 0,
       textAlign: 'left',
       verticalAlign: 'top',
       autoResize: 'width',
+      textDecoration: 'none',
+      textTransform: 'none',
     },
   },
   line: {

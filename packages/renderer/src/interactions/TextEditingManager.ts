@@ -5,6 +5,7 @@ import type { MeasuredText, TextMeasureStyle } from '../shapes/TextMeasurer';
 import { getWorldTransform } from '@repo/engine/geometry';
 import { CURSOR_BLINK_INTERVAL } from '../config';
 import { computeTextOffsets } from '../shapes/textAlign';
+import { applyTextTransform } from '../shapes/TextShape';
 
 export class TextEditingManager {
   private context: EngineContext;
@@ -174,10 +175,13 @@ export class TextEditingManager {
       fontSize: text.fontSize,
       fontWeight: text.fontWeight,
       lineHeight,
+      letterSpacing: text.letterSpacing ?? 0,
+      paragraphSpacing: text.paragraphSpacing ?? 0,
     };
 
     const wrapWidth = text.autoResize === 'width' ? null : node.components.transform.width;
-    this.cachedMetrics = this.measurer.measure(text.content, style, wrapWidth);
+    const content = applyTextTransform(text.content, text.textTransform ?? 'none');
+    this.cachedMetrics = this.measurer.measure(content, style, wrapWidth);
     return this.cachedMetrics;
   }
 

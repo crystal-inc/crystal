@@ -17,6 +17,10 @@ export function useText(nodeId: string) {
     textAlign: text?.textAlign ?? 'left',
     verticalAlign: text?.verticalAlign ?? 'top',
     autoResize: text?.autoResize ?? 'width',
+    letterSpacing: text?.letterSpacing ?? 0,
+    paragraphSpacing: text?.paragraphSpacing ?? 0,
+    textDecoration: text?.textDecoration ?? 'none',
+    textTransform: text?.textTransform ?? 'none',
     setFontFamily: (v: string) => update({ fontFamily: v }),
     setFontSize: (v: number) => update({ fontSize: v }),
     setFontWeight: (v: number) => update({ fontWeight: v }),
@@ -24,5 +28,9 @@ export function useText(nodeId: string) {
     setTextAlign: (v: TextComponent['textAlign']) => update({ textAlign: v }),
     setVerticalAlign: (v: TextComponent['verticalAlign']) => update({ verticalAlign: v }),
     setAutoResize: (v: TextComponent['autoResize']) => update({ autoResize: v }),
+    setLetterSpacing: (v: number) => update({ letterSpacing: v }),
+    setParagraphSpacing: (v: number) => update({ paragraphSpacing: v }),
+    setTextDecoration: (v: TextComponent['textDecoration']) => update({ textDecoration: v }),
+    setTextTransform: (v: TextComponent['textTransform']) => update({ textTransform: v }),
   };
 }

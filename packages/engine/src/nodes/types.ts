@@ -51,9 +51,13 @@ export interface TextComponent {
   fontFamily: string;
   fontWeight: number;
   lineHeight: number | 'auto';
+  letterSpacing: number;
+  paragraphSpacing: number;
   textAlign: 'left' | 'center' | 'right';
   verticalAlign: 'top' | 'center' | 'bottom';
   autoResize: 'width' | 'height' | 'fixed';
+  textDecoration: 'none' | 'underline' | 'strikethrough';
+  textTransform: 'none' | 'uppercase' | 'lowercase' | 'capitalize';
 }
 
 export interface PointsComponent {

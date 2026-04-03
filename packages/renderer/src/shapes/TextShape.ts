@@ -3,8 +3,25 @@ import type { BaseNode } from '@repo/engine/nodes';
 import { rgbaToCss } from '@repo/paint';
 import type { EngineContext } from '../core/EnginePlugin';
 import type { MeasuredText } from './TextMeasurer';
+import { TextMeasurer } from './TextMeasurer';
 import { BaseShape } from './BaseShape';
 import { computeTextOffsets } from './textAlign';
+
+export function applyTextTransform(
+  content: string,
+  transform: 'none' | 'uppercase' | 'lowercase' | 'capitalize',
+): string {
+  switch (transform) {
+    case 'uppercase':
+      return content.toUpperCase();
+    case 'lowercase':
+      return content.toLowerCase();
+    case 'capitalize':
+      return content.replace(/\b\w/g, (ch) => ch.toUpperCase());
+    default:
+      return content;
+  }
+}
 
 function buildTextStyle(node: BaseNode): Partial<TextStyle> {
   const fills = node.components.fills?.fills ?? [];
@@ -30,6 +47,7 @@ function buildTextStyle(node: BaseNode): Partial<TextStyle> {
     wordWrapWidth: width,
     breakWords: true,
     lineHeight,
+    letterSpacing: text.letterSpacing ?? 0,
     align: text.textAlign as 'left' | 'center' | 'right',
   };
 }
@@ -49,40 +67,103 @@ export class TextShape extends BaseShape {
   private textDisplay: Text;
   private cursorGraphics: Graphics;
   private selectionGraphics: Graphics;
+  private decorationGraphics: Graphics;
+  private measurer = new TextMeasurer();
   private lastStyleKey = '';
 
   constructor(node: BaseNode, context: EngineContext) {
     super(node, context);
 
     this.selectionGraphics = new Graphics();
+    const text = node.components.text!;
     this.textDisplay = new Text({
-      text: node.components.text!.content,
+      text: applyTextTransform(text.content, text.textTransform ?? 'none'),
       style: buildTextStyle(node),
     });
     this.cursorGraphics = new Graphics();
+    this.decorationGraphics = new Graphics();
 
-    // Z-order: selection → text → cursor
+    // Z-order: selection → text → decoration → cursor
     this.container.addChild(this.selectionGraphics);
     applyVerticalAlign(this.textDisplay, node);
     this.container.addChild(this.textDisplay);
+    this.container.addChild(this.decorationGraphics);
     this.container.addChild(this.cursorGraphics);
   }
 
   protected onUpdate(): void {
-    const content = this.node.components.text!.content;
     const text = this.node.components.text!;
+    const content = text.content;
     const t = this.node.components.transform;
-    const styleKey = `${content}|${text.fontSize}|${text.fontFamily}|${text.fontWeight}|${text.lineHeight}|${text.textAlign}|${text.verticalAlign}|${text.autoResize}|${t.width}|${t.height}`;
+    const styleKey = `${content}|${text.fontSize}|${text.fontFamily}|${text.fontWeight}|${text.lineHeight}|${text.textAlign}|${text.verticalAlign}|${text.autoResize}|${t.width}|${t.height}|${text.letterSpacing ?? 0}|${text.textDecoration ?? 'none'}|${text.textTransform ?? 'none'}`;
 
     if (styleKey !== this.lastStyleKey) {
       const style = buildTextStyle(this.node);
-      this.textDisplay.text = content;
+      this.textDisplay.text = applyTextTransform(content, text.textTransform ?? 'none');
       Object.assign(this.textDisplay.style, style);
       applyVerticalAlign(this.textDisplay, this.node);
       this.lastStyleKey = styleKey;
     }
 
+    this.drawDecoration();
     this.updateEditingOverlay();
+  }
+
+  private drawDecoration(): void {
+    this.decorationGraphics.clear();
+
+    const text = this.node.components.text!;
+    const decoration = text.textDecoration ?? 'none';
+    if (decoration === 'none') return;
+
+    const fills = this.node.components.fills?.fills ?? [];
+    const fill = fills.find((f) => f.visible);
+    const color = fill
+      ? fill.paint.type === 'solid'
+        ? rgbaToCss(fill.paint.color)
+        : rgbaToCss(fill.paint.stops[0]?.color ?? { r: 0, g: 0, b: 0, a: 1 })
+      : '#000000';
+
+    const t = this.node.components.transform;
+    const lineHeight =
+      text.lineHeight === 'auto'
+        ? text.fontSize * 1.2
+        : text.lineHeight * text.fontSize;
+
+    // Try to use editing metrics if available, otherwise measure ourselves
+    const editingMetrics = this.context.textEditing?.getMetrics();
+    const metrics = editingMetrics ?? this.measurer.measure(
+      applyTextTransform(text.content, text.textTransform ?? 'none'),
+      {
+        fontFamily: text.fontFamily,
+        fontSize: text.fontSize,
+        fontWeight: text.fontWeight,
+        lineHeight,
+        letterSpacing: text.letterSpacing ?? 0,
+        paragraphSpacing: text.paragraphSpacing ?? 0,
+      },
+      (text.autoResize ?? 'width') === 'width' ? null : t.width,
+    );
+
+    const { vaOffset, getLineXOffset } = computeTextOffsets(
+      t.width, t.height, metrics.totalHeight, text.textAlign, text.verticalAlign,
+    );
+
+    const thickness = Math.max(1, text.fontSize / 14);
+
+    for (const line of metrics.lines) {
+      if (line.text.length === 0) continue;
+      const xOff = getLineXOffset(line.width);
+      let yPos: number;
+      if (decoration === 'underline') {
+        yPos = line.y + vaOffset + line.height - 2;
+      } else {
+        // strikethrough
+        yPos = line.y + vaOffset + line.height / 2;
+      }
+      this.decorationGraphics.rect(xOff, yPos, line.width, thickness);
+      this.decorationGraphics.fill({ color });
+    }
   }
 
   private updateEditingOverlay(): void {
