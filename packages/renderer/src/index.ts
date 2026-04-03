@@ -37,7 +37,7 @@ export { NavigationHandler } from './interactions/handlers/NavigationHandler';
 export { CreationHandler } from './interactions/handlers/CreationHandler';
 export { ClipboardHandler } from './interactions/handlers/ClipboardHandler';
 export { SelectionHandler } from './interactions/handlers/SelectionHandler';
-export { KeyboardHandler } from './interactions/handlers/KeyboardHandler';
+export { KeyboardHandler } from './shortcuts/KeyboardHandler';
 export { EyedropperHandler } from './interactions/EyedropperHandler';
 export { PenCreationHandler } from './interactions/handlers/PenCreationHandler';
 export { PencilCreationHandler } from './interactions/handlers/PencilCreationHandler';
