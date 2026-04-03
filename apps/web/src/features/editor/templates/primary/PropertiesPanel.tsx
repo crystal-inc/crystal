@@ -24,6 +24,7 @@ import {
   ImageInputs,
   BackgroundInputs,
   PathEditSection,
+  ComponentSection,
 } from '@/features/editor/ui/properties/sections'
 
 export function PrimaryPropertiesPanel() {
@@ -49,6 +50,7 @@ export function PrimaryPropertiesPanel() {
   return (
     <Properties.Stack>
       <NodeNameInput nodeId={node.id} />
+      <ComponentSection nodeId={node.id} />
       <TransformInputs nodeId={node.id} />
       {hasFill(node) && <FillInputs nodeId={node.id} />}
       {hasStroke(node) && <StrokeInputs nodeId={node.id} />}
