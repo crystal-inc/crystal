@@ -220,8 +220,6 @@ All canvas constants live in `config.ts` — exported via `@repo/renderer/config
 
 ## Tests
 
-10 tests covering: DirtyTracker (poll, flush, markNode, markAll), ShapeFactory (register, create, error), InteractionLayer (priority routing, skip non-handlers).
-
 ```bash
 pnpm test        # run once
 pnpm test:watch  # watch mode

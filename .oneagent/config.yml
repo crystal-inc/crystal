@@ -4,4 +4,4 @@ targets:
   cursor: false
   windsurf: false
   opencode: false
-  copilot: false
+  copilot: true
