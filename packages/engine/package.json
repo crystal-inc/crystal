@@ -8,7 +8,8 @@
     "./geometry": "./src/geometry/index.ts",
     "./nodes": "./src/nodes/index.ts",
     "./paths": "./src/paths/index.ts",
-    "./scene": "./src/scene/index.ts"
+    "./scene": "./src/scene/index.ts",
+    "./snapping": "./src/snapping/index.ts"
   },
   "scripts": {
     "test": "vitest run",
