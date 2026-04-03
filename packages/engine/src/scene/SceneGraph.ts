@@ -205,6 +205,17 @@ export class SceneGraph {
     this.version++;
   }
 
+  removeComponent<K extends keyof NodeComponents>(nodeId: string, key: K): void {
+    const node = this.nodes.get(nodeId);
+    if (!node) return;
+    const { [key]: _removed, ...rest } = node.components;
+    this.nodes.set(nodeId, {
+      ...node,
+      components: rest as NodeComponents,
+    });
+    this.version++;
+  }
+
   // --- Reads ---
 
   getNode(id: string): BaseNode | undefined {
