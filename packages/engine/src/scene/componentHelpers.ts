@@ -27,10 +27,9 @@ export function deepCloneSubtree(graph: SceneGraph, rootId: string): BaseNode[] 
 
   for (const clone of clones) {
     clone.parentId = clone.parentId ? (idMap.get(clone.parentId) ?? null) : null;
+    // Clear childrenIds — callers use addNode(clone, clone.parentId) which rebuilds them
     if (hasComponent(clone, 'children')) {
-      clone.components.children.childrenIds = clone.components.children.childrenIds.map(
-        (cid) => idMap.get(cid) ?? cid,
-      );
+      clone.components.children.childrenIds = [];
     }
   }
 

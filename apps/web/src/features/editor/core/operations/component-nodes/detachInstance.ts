@@ -24,6 +24,7 @@ export function detachInstance(instanceId: string): void {
   for (const childId of variant.components.children.childrenIds) {
     const clones = deepCloneSubtree(graph, childId);
     if (clones.length === 0) continue;
+
     clones[0]!.parentId = null;
     scene.addNode(clones[0]!, instanceId);
     for (let i = 1; i < clones.length; i++) {
