@@ -1,0 +1,1 @@
+../../.oneagent/rules/packages-renderer-architecture.md
