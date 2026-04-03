@@ -102,6 +102,19 @@ export interface PathComponent {
   fillRule: 'nonzero' | 'evenodd';
 }
 
+export interface ComponentComponent {
+  isComponent: true;
+}
+
+export interface ComponentSetComponent {
+  defaultVariantId: string;
+}
+
+export interface InstanceComponent {
+  mainComponentId: string;
+  activeVariantId: string;
+}
+
 // --- Node component bag ---
 
 export interface NodeComponents {
@@ -118,6 +131,9 @@ export interface NodeComponents {
   image?: ImageComponent;
   effects?: EffectsComponent;
   path?: PathComponent;
+  component?: ComponentComponent;
+  componentSet?: ComponentSetComponent;
+  instance?: InstanceComponent;
 }
 
 // --- Base node ---
