@@ -13,9 +13,11 @@
  */
 import { getWorldTransform, getParentWorldOffset, getNodeWorldBounds } from '@repo/engine/geometry';
 import { hitTest, findDropTargetFrame } from '@repo/engine/scene';
+import { computeSnap, getSnapTargets, SNAP_THRESHOLD } from '@repo/engine/snapping';
 import type { Bounds, Point } from '@repo/engine/geometry';
 import type { EngineContext } from '../../core/EnginePlugin';
 import type { CanvasInteraction } from '../CanvasInteraction';
+import type { SnapRenderer } from '../../rendering/SnapRenderer';
 import { FrameEnterDwell } from '../helpers/FrameEnterDwell';
 import { DropHighlight } from '../helpers/DropHighlight';
 import { FRAME_ENTER_DELAY, DROP_OVERLAP_THRESHOLD } from '../../config';
@@ -97,19 +99,36 @@ export class NodeDragInteraction implements CanvasInteraction {
     return true;
   }
 
-  onPointerMove(_e: PointerEvent, worldPoint: Point, _canvasRect: DOMRect): void {
+  onPointerMove(e: PointerEvent, worldPoint: Point, _canvasRect: DOMRect): void {
     if (!this.moveState) return;
 
     const { nodeId, cursorStartWorldX, cursorStartWorldY, nodeStartWorldX, nodeStartWorldY, excludeIds } =
       this.moveState;
 
-    const targetWorldX = nodeStartWorldX + (worldPoint.x - cursorStartWorldX);
-    const targetWorldY = nodeStartWorldY + (worldPoint.y - cursorStartWorldY);
+    let targetWorldX = nodeStartWorldX + (worldPoint.x - cursorStartWorldX);
+    let targetWorldY = nodeStartWorldY + (worldPoint.y - cursorStartWorldY);
 
     const state = this.context.state;
     const graph = state.getGraph();
     const node = graph.getNode(nodeId);
     if (!node) return;
+
+    const snapRenderer = this.context.getPlugin<SnapRenderer>('snap');
+    const disableSnap = e.metaKey || e.ctrlKey;
+
+    if (!disableSnap) {
+      const { width, height } = node.components.transform;
+      const movingBounds = { x: targetWorldX, y: targetWorldY, width, height };
+      const siblings = getSnapTargets(graph, [nodeId]);
+      const viewport = this.context.state.getViewport();
+      const threshold = SNAP_THRESHOLD / viewport.scale;
+      const snapResult = computeSnap(movingBounds, siblings, threshold);
+      targetWorldX = snapResult.x;
+      targetWorldY = snapResult.y;
+      snapRenderer?.setGuides(snapResult.guides);
+    } else {
+      snapRenderer?.clearGuides();
+    }
 
     const t = node.components.transform;
     const draggedBounds: Bounds = { x: targetWorldX, y: targetWorldY, width: t.width, height: t.height };
@@ -164,6 +183,7 @@ export class NodeDragInteraction implements CanvasInteraction {
 
   private cleanup(): void {
     this.dropHighlight.stop();
+    this.context.getPlugin<SnapRenderer>('snap')?.clearGuides();
     this.moveState = null;
   }
 }
