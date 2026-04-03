@@ -288,12 +288,44 @@ export class TransformInteraction implements CanvasInteraction {
   }
 
   onPointerUp(): void {
+    if (this.state) {
+      this.applyTextAutoResizeTransition();
+    }
     this.removeKeyListeners();
     this.context.getPlugin<SnapRenderer>('snap')?.clearGuides();
     this.state = null;
     this.isActive = false;
     this.getCursorManager()?.resetTemporary();
     this.cursorSet = false;
+  }
+
+  private applyTextAutoResizeTransition(): void {
+    if (!this.state || this.state.mode === 'rotate') return;
+    const { handle, startNodes } = this.state;
+    if (!handle || startNodes.size !== 1) return;
+
+    const [nodeId] = firstEntry(startNodes);
+    const node = this.context.state.getGraph().getNode(nodeId);
+    if (!node || node.type !== 'text' || !node.components.text) return;
+
+    const autoResize = node.components.text.autoResize;
+    const isSide = handle === 'e' || handle === 'w';
+
+    let newMode: 'width' | 'height' | 'fixed' | null = null;
+
+    if (autoResize === 'width' && isSide) {
+      newMode = 'height';
+    } else if (autoResize === 'height' && !isSide) {
+      newMode = 'fixed';
+    }
+
+    if (newMode) {
+      this.context.state.updateComponent(nodeId, 'text', { autoResize: newMode });
+      // Trigger dimension recalculation for auto modes
+      if (newMode !== 'fixed') {
+        this.context.textEditing?.resizeToFit(nodeId);
+      }
+    }
   }
 
   onHover(e: PointerEvent, canvasRect: DOMRect): void {
