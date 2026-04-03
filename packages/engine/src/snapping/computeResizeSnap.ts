@@ -1,52 +1,7 @@
-import type { Bounds, HandlePosition } from '../geometry/types';
-import type { SnapTarget, SnapLine, SnapAxis } from './types';
+import type { Bounds } from '../geometry/types';
+import type { SnapLine, SnapTarget, FreeEdges, ResizeSnapResult, ResizeCandidate, XKey, YKey } from './types';
+import { X_TARGET_KEYS, Y_TARGET_KEYS } from './constants';
 import { getSnapPoints } from './getSnapPoints';
-
-export interface FreeEdges {
-  left: boolean;
-  right: boolean;
-  top: boolean;
-  bottom: boolean;
-}
-
-export interface ResizeSnapResult {
-  bounds: Bounds;
-  guides: SnapLine[];
-}
-
-export function getFreeEdges(handle: HandlePosition, alt: boolean): FreeEdges {
-  let left = handle.includes('w');
-  let right = handle.includes('e');
-  let top = handle.includes('n');
-  let bottom = handle.includes('s');
-
-  if (alt) {
-    if (left || right) {
-      left = true;
-      right = true;
-    }
-    if (top || bottom) {
-      top = true;
-      bottom = true;
-    }
-  }
-
-  return { left, right, top, bottom };
-}
-
-type XKey = 'left' | 'right' | 'centerX';
-type YKey = 'top' | 'bottom' | 'centerY';
-
-interface ResizeCandidate {
-  axis: SnapAxis;
-  value: number;
-  delta: number;
-  movingKey: string;
-  sourceId: string;
-}
-
-const X_TARGET_KEYS: XKey[] = ['left', 'right', 'centerX'];
-const Y_TARGET_KEYS: YKey[] = ['top', 'bottom', 'centerY'];
 
 export function computeResizeSnap(
   resizedBounds: Bounds,

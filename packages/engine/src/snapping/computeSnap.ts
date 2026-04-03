@@ -1,17 +1,7 @@
 import type { Bounds } from '../geometry/types';
-import type { SnapTarget, SnapResult, SnapLine, SnapAxis } from './types';
+import type { SnapTarget, SnapResult, SnapLine, SnapCandidate } from './types';
+import { X_TARGET_KEYS, Y_TARGET_KEYS } from './constants';
 import { getSnapPoints } from './getSnapPoints';
-
-interface SnapCandidate {
-  axis: SnapAxis;
-  value: number;
-  delta: number;
-  offset: number;
-  sourceId: string;
-}
-
-const X_KEYS = ['left', 'right', 'centerX'] as const;
-const Y_KEYS = ['top', 'bottom', 'centerY'] as const;
 
 export function computeSnap(
   movingBounds: Bounds,
@@ -28,8 +18,8 @@ export function computeSnap(
   for (const sibling of siblings) {
     const sibPts = getSnapPoints(sibling.bounds);
 
-    for (const mk of X_KEYS) {
-      for (const sk of X_KEYS) {
+    for (const mk of X_TARGET_KEYS) {
+      for (const sk of X_TARGET_KEYS) {
         const delta = Math.abs(movingPts[mk] - sibPts[sk]);
         if (delta <= threshold) {
           candidates.push({
@@ -43,8 +33,8 @@ export function computeSnap(
       }
     }
 
-    for (const mk of Y_KEYS) {
-      for (const sk of Y_KEYS) {
+    for (const mk of Y_TARGET_KEYS) {
+      for (const sk of Y_TARGET_KEYS) {
         const delta = Math.abs(movingPts[mk] - sibPts[sk]);
         if (delta <= threshold) {
           candidates.push({

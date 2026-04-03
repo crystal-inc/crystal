@@ -1,8 +1,6 @@
 import { describe, it, expect } from 'vitest';
-import {
-  getFreeEdges,
-  computeResizeSnap,
-} from '../../src/snapping/computeResizeSnap';
+import { computeResizeSnap } from '../../src/snapping/computeResizeSnap';
+import { getFreeEdges } from '../../src/snapping/getFreeEdges';
 import type { SnapTarget } from '../../src/snapping/types';
 
 describe('getFreeEdges', () => {
