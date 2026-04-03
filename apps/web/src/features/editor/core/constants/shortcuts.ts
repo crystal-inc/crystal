@@ -42,7 +42,10 @@ const isMac = navigator.platform.startsWith('Mac');
 
 /** `ctrl` means Cmd on Mac and Ctrl on Windows/Linux. */
 export function matchesShortcut(e: KeyboardEvent, shortcut: Shortcut): boolean {
-  if (e.key.toLowerCase() !== shortcut.key) return false;
+  // On macOS, Alt changes e.key to special characters (e.g. ⌥+K → 'ż').
+  // Fall back to e.code (physical key) for reliable matching.
+  const codeKey = e.code.replace(/^Key/, '').replace(/^Digit/, '').toLowerCase();
+  if (e.key.toLowerCase() !== shortcut.key && codeKey !== shortcut.key) return false;
   const modifiers = shortcut.modifiers ?? [];
   const ctrlPressed = isMac ? e.metaKey : e.ctrlKey;
   if (ctrlPressed !== modifiers.includes('ctrl')) return false;
