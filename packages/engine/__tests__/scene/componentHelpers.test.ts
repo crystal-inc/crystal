@@ -1,8 +1,7 @@
 import { describe, it, expect, beforeEach } from 'vitest';
 import { SceneGraph } from '../../src/scene/SceneGraph';
 import { createNode, setIdGenerator } from '../../src/nodes/factory';
-import { resolveChildrenIds } from '../../src/scene/componentHelpers';
-import { isInsideComponent } from '../../src/scene/componentHelpers';
+import { resolveChildrenIds, isInsideComponent, deepCloneSubtree } from '../../src/scene/componentHelpers';
 
 let counter = 0;
 beforeEach(() => {
@@ -99,5 +98,50 @@ describe('isInsideComponent', () => {
     g.addNode(comp);
     g.updateComponent(comp.id, 'component', { isComponent: true });
     expect(isInsideComponent(g, comp.id)).toBe(false);
+  });
+});
+
+describe('deepCloneSubtree', () => {
+  it('clones a single node with fresh ID', () => {
+    const g = new SceneGraph();
+    const rect = createNode('rect');
+    g.addNode(rect);
+    const clones = deepCloneSubtree(g, rect.id);
+    expect(clones).toHaveLength(1);
+    expect(clones[0]!.id).not.toBe(rect.id);
+    expect(clones[0]!.type).toBe('rect');
+    expect(clones[0]!.parentId).toBeNull();
+  });
+
+  it('clones a frame with children, preserving hierarchy', () => {
+    const g = new SceneGraph();
+    const frame = createNode('frame');
+    g.addNode(frame);
+    const child1 = createNode('rect');
+    g.addNode(child1, frame.id);
+    const child2 = createNode('ellipse');
+    g.addNode(child2, frame.id);
+
+    const clones = deepCloneSubtree(g, frame.id);
+    expect(clones).toHaveLength(3);
+
+    const clonedFrame = clones[0]!;
+    const clonedChild1 = clones[1]!;
+    const clonedChild2 = clones[2]!;
+
+    expect(clonedFrame.id).not.toBe(frame.id);
+    expect(clonedChild1.id).not.toBe(child1.id);
+
+    expect(clonedChild1.parentId).toBe(clonedFrame.id);
+    expect(clonedChild2.parentId).toBe(clonedFrame.id);
+    expect(clonedFrame.components.children!.childrenIds).toEqual([
+      clonedChild1.id,
+      clonedChild2.id,
+    ]);
+  });
+
+  it('returns empty array for missing node', () => {
+    const g = new SceneGraph();
+    expect(deepCloneSubtree(g, 'missing')).toEqual([]);
   });
 });
