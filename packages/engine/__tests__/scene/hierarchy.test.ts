@@ -3,6 +3,7 @@ import { SceneGraph } from '../../src/scene/SceneGraph';
 import {
   findFrameAtPoint,
   findDropTargetFrame,
+  wrapInFrame,
 } from '../../src/scene/hierarchy';
 import { createNode, setIdGenerator } from '../../src/nodes/factory';
 
@@ -79,5 +80,46 @@ describe('findDropTargetFrame', () => {
     expect(
       findDropTargetFrame(g, draggedBounds, new Set([frame.id]), 0.55),
     ).toBeNull();
+  });
+});
+
+describe('wrapInFrame', () => {
+  it('wraps a single rect in a transparent frame', () => {
+    const g = new SceneGraph();
+    const rect = createNode('rect', { x: 50, y: 50, width: 100, height: 80 });
+    g.addNode(rect);
+
+    const wrapper = wrapInFrame(g, [rect.id]);
+
+    expect(g.getNode(wrapper.id)).toBeDefined();
+    expect(wrapper.type).toBe('frame');
+    expect(wrapper.components.fills?.fills).toEqual([]);
+    const updatedRect = g.getNode(rect.id)!;
+    expect(updatedRect.parentId).toBe(wrapper.id);
+    expect(wrapper.components.transform.x).toBe(50);
+    expect(wrapper.components.transform.y).toBe(50);
+    expect(wrapper.components.transform.width).toBe(100);
+    expect(wrapper.components.transform.height).toBe(80);
+    expect(updatedRect.components.transform.x).toBe(0);
+    expect(updatedRect.components.transform.y).toBe(0);
+  });
+
+  it('wraps multiple nodes in a frame sized to combined bounds', () => {
+    const g = new SceneGraph();
+    const r1 = createNode('rect', { x: 0, y: 0, width: 50, height: 50 });
+    g.addNode(r1);
+    const r2 = createNode('rect', { x: 100, y: 100, width: 50, height: 50 });
+    g.addNode(r2);
+
+    const wrapper = wrapInFrame(g, [r1.id, r2.id]);
+
+    expect(wrapper.components.transform.x).toBe(0);
+    expect(wrapper.components.transform.y).toBe(0);
+    expect(wrapper.components.transform.width).toBe(150);
+    expect(wrapper.components.transform.height).toBe(150);
+
+    const wrapperNode = g.getNode(wrapper.id)!;
+    expect(wrapperNode.components.children!.childrenIds).toContain(r1.id);
+    expect(wrapperNode.components.children!.childrenIds).toContain(r2.id);
   });
 });
