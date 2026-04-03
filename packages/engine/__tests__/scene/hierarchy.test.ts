@@ -122,4 +122,22 @@ describe('wrapInFrame', () => {
     expect(wrapperNode.components.children!.childrenIds).toContain(r1.id);
     expect(wrapperNode.components.children!.childrenIds).toContain(r2.id);
   });
+
+  it('wraps nodes inside a parent frame', () => {
+    const g = new SceneGraph();
+    const parent = createNode('frame', { x: 200, y: 200, width: 400, height: 400 });
+    g.addNode(parent);
+    const r1 = createNode('rect', { x: 10, y: 10, width: 50, height: 50 });
+    g.addNode(r1, parent.id);
+    const r2 = createNode('rect', { x: 100, y: 100, width: 50, height: 50 });
+    g.addNode(r2, parent.id);
+
+    const wrapper = wrapInFrame(g, [r1.id, r2.id]);
+
+    // Wrapper should be child of the same parent
+    expect(g.getNode(wrapper.id)!.parentId).toBe(parent.id);
+    // Items should be children of wrapper
+    expect(g.getNode(r1.id)!.parentId).toBe(wrapper.id);
+    expect(g.getNode(r2.id)!.parentId).toBe(wrapper.id);
+  });
 });
