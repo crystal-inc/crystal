@@ -1,7 +1,7 @@
 // packages/renderer/src/rendering/NodeSyncRenderer.ts
 import { Container } from 'pixi.js';
 import type { BaseNode } from '@repo/engine/nodes';
-import { hasComponent } from '@repo/engine/nodes';
+import { resolveChildrenIds } from '@repo/engine/scene';
 import type { EngineContext } from '../core/EnginePlugin';
 import { BaseRenderer } from './RenderingLayer';
 import type { DirtyFlags } from '../types';
@@ -80,14 +80,14 @@ export class NodeSyncRenderer extends BaseRenderer {
       shape.update(node);
     }
 
-    if (hasComponent(node, 'children')) {
+    const childrenIds = resolveChildrenIds(this.context.state.getGraph(), node);
+    if (childrenIds.length > 0) {
       const shape = this.shapes.get(id);
       const childContainer = this.getChildContainer(shape) ?? parentContainer;
-      const { childrenIds } = node.components.children;
       for (const childId of childrenIds) {
         this.syncTree(childId, allNodes, childContainer);
       }
-      // Reconcile Pixi display order to match SceneGraph childrenIds
+      // Reconcile Pixi display order to match childrenIds
       for (let i = 0; i < childrenIds.length; i++) {
         const childShape = this.shapes.get(childrenIds[i]!);
         if (childShape && childContainer.getChildIndex(childShape.container) !== i) {
