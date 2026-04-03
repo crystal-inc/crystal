@@ -85,6 +85,6 @@ DiamondGradientPaint = { type: 'diamond-gradient', stops: ColorStop[], center, r
 ## Testing
 
 ```bash
-pnpm --filter=@repo/paint test        # 46 tests
+pnpm --filter=@repo/paint test
 pnpm --filter=@repo/paint test:watch  # watch mode
 ```
