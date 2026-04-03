@@ -12,7 +12,7 @@
  * - On pointer up, flushes any pending frame entry and releases the escape lock.
  */
 import { getWorldTransform, getParentWorldOffset, getNodeWorldBounds } from '@repo/engine/geometry';
-import { hitTest, findDropTargetFrame } from '@repo/engine/scene';
+import { hitTest, findDropTargetFrame, isInsideComponent } from '@repo/engine/scene';
 import { computeSnap, getSnapTargets, SNAP_THRESHOLD } from '@repo/engine/snapping';
 import type { Bounds, Point } from '@repo/engine/geometry';
 import type { EngineContext } from '../../core/EnginePlugin';
@@ -20,6 +20,7 @@ import type { CanvasInteraction } from '../CanvasInteraction';
 import type { SnapRenderer } from '../../rendering/SnapRenderer';
 import { FrameEnterDwell } from '../helpers/FrameEnterDwell';
 import { DropHighlight } from '../helpers/DropHighlight';
+import { duplicateForDrag } from '../helpers/DuplicateOnDrag';
 import { FRAME_ENTER_DELAY, DROP_OVERLAP_THRESHOLD } from '../../config';
 
 interface MoveState {
@@ -79,15 +80,23 @@ export class NodeDragInteraction implements CanvasInteraction {
       state.select([nodeId]);
     }
 
-    const node = graph.getNode(nodeId);
-    if (!node) return false;
+    // Alt+drag: duplicate the node and drag the duplicate instead
+    let dragNodeId = nodeId;
+    if (e.altKey && !isInsideComponent(graph, nodeId)) {
+      const newId = duplicateForDrag(this.context, nodeId);
+      if (newId) dragNodeId = newId;
+    }
 
-    const worldPos = getWorldTransform(graph, nodeId);
-    const descendants = graph.getDescendants(nodeId);
-    const excludeIds = new Set([nodeId, ...descendants.map((d) => d.id)]);
+    const activeGraph = state.getGraph();
+    const activeNode = activeGraph.getNode(dragNodeId);
+    if (!activeNode) return false;
+
+    const worldPos = getWorldTransform(activeGraph, dragNodeId);
+    const descendants = activeGraph.getDescendants(dragNodeId);
+    const excludeIds = new Set([dragNodeId, ...descendants.map((d) => d.id)]);
 
     this.moveState = {
-      nodeId,
+      nodeId: dragNodeId,
       cursorStartWorldX: worldPoint.x,
       cursorStartWorldY: worldPoint.y,
       nodeStartWorldX: worldPos.x,
@@ -95,7 +104,7 @@ export class NodeDragInteraction implements CanvasInteraction {
       excludeIds,
     };
 
-    this.dropHighlight.start(nodeId);
+    this.dropHighlight.start(dragNodeId);
     return true;
   }
 
