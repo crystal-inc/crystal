@@ -114,8 +114,6 @@ graph.restore(snap)                // restore from snapshot
 
 ## Tests
 
-52 tests covering: node guards, factory, SceneGraph CRUD + snapshot, traversal (hitTest), hierarchy, world transforms, bounds, coordinates, resize/rotate/scale.
-
 ```bash
 pnpm test        # run once
 pnpm test:watch  # watch mode
