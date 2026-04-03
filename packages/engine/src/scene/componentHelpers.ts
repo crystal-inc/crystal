@@ -2,6 +2,11 @@ import type { BaseNode } from '../nodes/types';
 import { hasComponent } from '../nodes/guards';
 import type { SceneGraph } from './SceneGraph';
 
+export function isInsideComponent(graph: SceneGraph, nodeId: string): boolean {
+  const ancestors = graph.getAncestors(nodeId);
+  return ancestors.some((a) => hasComponent(a, 'component'));
+}
+
 export function resolveChildrenIds(graph: SceneGraph, node: BaseNode): string[] {
   if (hasComponent(node, 'instance')) {
     const variant = graph.getNode(node.components.instance.activeVariantId);

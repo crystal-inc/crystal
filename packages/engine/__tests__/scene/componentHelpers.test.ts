@@ -2,6 +2,7 @@ import { describe, it, expect, beforeEach } from 'vitest';
 import { SceneGraph } from '../../src/scene/SceneGraph';
 import { createNode, setIdGenerator } from '../../src/nodes/factory';
 import { resolveChildrenIds } from '../../src/scene/componentHelpers';
+import { isInsideComponent } from '../../src/scene/componentHelpers';
 
 let counter = 0;
 beforeEach(() => {
@@ -60,5 +61,43 @@ describe('resolveChildrenIds', () => {
       activeVariantId: 'also-missing',
     });
     expect(resolveChildrenIds(g, g.getNode(instance.id)!)).toEqual([]);
+  });
+});
+
+describe('isInsideComponent', () => {
+  it('returns false for root node', () => {
+    const g = new SceneGraph();
+    const rect = createNode('rect');
+    g.addNode(rect);
+    expect(isInsideComponent(g, rect.id)).toBe(false);
+  });
+
+  it('returns true for child of component', () => {
+    const g = new SceneGraph();
+    const comp = createNode('frame');
+    g.addNode(comp);
+    g.updateComponent(comp.id, 'component', { isComponent: true });
+    const child = createNode('rect');
+    g.addNode(child, comp.id);
+    expect(isInsideComponent(g, child.id)).toBe(true);
+  });
+
+  it('returns true for nested component', () => {
+    const g = new SceneGraph();
+    const outer = createNode('frame');
+    g.addNode(outer);
+    g.updateComponent(outer.id, 'component', { isComponent: true });
+    const inner = createNode('frame');
+    g.addNode(inner, outer.id);
+    g.updateComponent(inner.id, 'component', { isComponent: true });
+    expect(isInsideComponent(g, inner.id)).toBe(true);
+  });
+
+  it('returns false for top-level component', () => {
+    const g = new SceneGraph();
+    const comp = createNode('frame');
+    g.addNode(comp);
+    g.updateComponent(comp.id, 'component', { isComponent: true });
+    expect(isInsideComponent(g, comp.id)).toBe(false);
   });
 });
