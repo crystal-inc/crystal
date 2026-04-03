@@ -1,9 +1,12 @@
+import { useMemo } from 'react';
 import { useText } from '../hooks/useText';
 import { Properties } from '../index';
 import { ScrubInput } from '@repo/ui-kit/inputs/ScrubInput';
 import { Select } from '@repo/ui-kit/inputs/Select';
 import { InputRow } from '@repo/ui-kit/inputs/InputRow';
 import { TextAlignButtons } from './TextAlignButtons';
+import { FontPicker } from '../fonts/FontPicker';
+import { FONT_LIST } from '@/features/editor/core/fonts/fontList';
 
 const AUTO_RESIZE_OPTIONS = [
   { value: 'width', label: 'Auto width' },
@@ -29,25 +32,24 @@ export function TextInputs({ nodeId }: { nodeId: string }) {
     exists, fontFamily, fontSize, fontWeight, lineHeight, textAlign, verticalAlign, autoResize,
     setFontFamily, setFontSize, setFontWeight, setLineHeight, setTextAlign, setVerticalAlign, setAutoResize,
   } = useText(nodeId);
+  const weightOptions = useMemo(() => {
+    const entry = FONT_LIST.find((f) => f.family === fontFamily);
+    if (!entry) return WEIGHT_OPTIONS;
+    return WEIGHT_OPTIONS.filter((w) => entry.weights.includes(Number(w.value)));
+  }, [fontFamily]);
+
   if (!exists) return null;
 
   return (
     <Properties.Section label="Text">
       <Properties.Stack>
-        <InputRow>
-          <input
-            type="text"
-            value={fontFamily}
-            onChange={(e) => setFontFamily(e.target.value)}
-            className="flex-1 min-w-0 text-[11px] text-foreground-secondary bg-transparent border-none focus:outline-none"
-          />
-        </InputRow>
+        <FontPicker value={fontFamily} onChange={setFontFamily} />
         <Properties.Grid>
           <ScrubInput label="Size" value={fontSize} onChange={setFontSize} min={1} />
           <Select
             value={String(fontWeight)}
             onChange={(v) => setFontWeight(Number(v))}
-            options={WEIGHT_OPTIONS}
+            options={weightOptions}
           />
         </Properties.Grid>
         <InputRow>
