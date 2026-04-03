@@ -65,6 +65,10 @@ export class KeyboardHandler extends BaseInputHandler {
           e.preventDefault();
           this.handleBooleanOp(context, key);
         }
+        if (key === 'k') {
+          e.preventDefault();
+          context.state.createComponentFromSelection();
+        }
       }
 
       if (isMod && !e.altKey && e.key.toLowerCase() === 'e') {

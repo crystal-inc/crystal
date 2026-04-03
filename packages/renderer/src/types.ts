@@ -81,6 +81,11 @@ export interface CanvasStateProvider {
   tryReleaseLock(nodeId: string): void;
   setEditingPathId(id: string | null): void;
 
+  // Component operations
+  createComponentFromSelection(): void;
+  createInstance(componentSetId: string, position: { x: number; y: number }): void;
+  removeComponent<K extends keyof NodeComponents>(nodeId: string, key: K): void;
+
   // Editing
   getEditingState(): EditingState;
   enterEditing(nodeId: string): void;
