@@ -5,37 +5,21 @@ globs: "apps/desktop/**"
 applyTo: "apps/desktop/**"
 ---
 
-# designer-desktop
+# desktop
 
-An Electron application with React and TypeScript
+Electron wrapper for the web app. Uses `electron-vite` for builds. No custom logic — renders `apps/web` in a native window.
 
-## Recommended IDE Setup
-
-- [VSCode](https://code.visualstudio.com/) + [ESLint](https://marketplace.visualstudio.com/items?itemName=dbaeumer.vscode-eslint) + [Prettier](https://marketplace.visualstudio.com/items?itemName=esbenp.prettier-vscode)
-
-## Project Setup
-
-### Install
+## Development
 
 ```bash
-$ pnpm install
+pnpm desktop:dev    # from monorepo root
+pnpm dev            # from this directory
 ```
 
-### Development
+## Build
 
 ```bash
-$ pnpm dev
-```
-
-### Build
-
-```bash
-# For windows
-$ pnpm build:win
-
-# For macOS
-$ pnpm build:mac
-
-# For Linux
-$ pnpm build:linux
+pnpm build:mac
+pnpm build:win
+pnpm build:linux
 ```
