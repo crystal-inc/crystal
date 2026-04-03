@@ -1,10 +1,42 @@
 import type { BaseNode } from '../nodes/types';
 import { hasComponent } from '../nodes/guards';
+import { generateId } from '../nodes/factory';
 import type { SceneGraph } from './SceneGraph';
 
 export function isInsideComponent(graph: SceneGraph, nodeId: string): boolean {
   const ancestors = graph.getAncestors(nodeId);
   return ancestors.some((a) => hasComponent(a, 'component'));
+}
+
+export function deepCloneSubtree(graph: SceneGraph, rootId: string): BaseNode[] {
+  const root = graph.getNode(rootId);
+  if (!root) return [];
+
+  const idMap = new Map<string, string>();
+  const clones: BaseNode[] = [];
+
+  const originals = [root, ...graph.getDescendants(rootId)];
+
+  for (const orig of originals) {
+    const clone = structuredClone(orig);
+    const newId = generateId();
+    idMap.set(orig.id, newId);
+    clone.id = newId;
+    clones.push(clone);
+  }
+
+  for (const clone of clones) {
+    clone.parentId = clone.parentId ? (idMap.get(clone.parentId) ?? null) : null;
+    if (hasComponent(clone, 'children')) {
+      clone.components.children.childrenIds = clone.components.children.childrenIds.map(
+        (cid) => idMap.get(cid) ?? cid,
+      );
+    }
+  }
+
+  clones[0]!.parentId = null;
+
+  return clones;
 }
 
 export function resolveChildrenIds(graph: SceneGraph, node: BaseNode): string[] {
