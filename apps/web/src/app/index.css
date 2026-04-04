@@ -90,7 +90,11 @@
     inset 0 0.5px 0 rgba(255, 255, 255, 0.7);
   --glass-blur: 20px;
 
-  /* Panel glass (more transparent than toolbar) */
+  /* Panel (floating, more opaque than toolbar glass) */
+  --panel-bg: rgba(255, 255, 255, 0.72);
+  --panel-shadow:
+    0 1px 3px rgba(0, 0, 0, 0.08), 0 8px 32px rgba(0, 0, 0, 0.06),
+    inset 0 0.5px 0 rgba(255, 255, 255, 0.7);
   --panel-separator: rgba(0, 0, 0, 0.05);
   --panel-input-bg: rgba(0, 0, 0, 0.03);
 
@@ -156,7 +160,11 @@
     inset 0 0.5px 0 rgba(255, 255, 255, 0.08);
   --glass-blur: 20px;
 
-  /* Panel glass */
+  /* Panel (floating) */
+  --panel-bg: rgba(15, 15, 20, 0.82);
+  --panel-shadow:
+    0 1px 3px rgba(0, 0, 0, 0.3), 0 8px 32px rgba(0, 0, 0, 0.2),
+    inset 0 0.5px 0 rgba(255, 255, 255, 0.06);
   --panel-separator: rgba(255, 255, 255, 0.06);
   --panel-input-bg: rgba(255, 255, 255, 0.04);
 
