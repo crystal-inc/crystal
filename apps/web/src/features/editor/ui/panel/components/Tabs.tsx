@@ -16,7 +16,7 @@ export function PanelTabs({ children }: PanelTabsProps) {
 
   return (
     <>
-      <div className="px-3 mb-2 shrink-0">
+      <div className="px-3 mb-1.5 shrink-0">
         <div
           className="flex rounded-full p-0.5 gap-0.5"
           style={{ background: 'var(--panel-input-bg)', border: '0.5px solid rgba(0,0,0,0.03)' }}

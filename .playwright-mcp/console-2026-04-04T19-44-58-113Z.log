@@ -1,14 +1,1 @@
-[    2810ms] [INFO] %cDownload the React DevTools for a better development experience: https://react.dev/link/react-devtools font-weight:bold @ http://localhost:5173/node_modules/.vite/deps/react-dom_client.js?v=b670f409:14337
-[  264929ms] [LOG] [vite] server connection lost. Polling for restart... @ http://localhost:5173/@vite/client:968
-[  270735ms] [INFO] %cDownload the React DevTools for a better development experience: https://react.dev/link/react-devtools font-weight:bold @ http://localhost:5173/node_modules/.vite/deps/react-dom_client.js?v=a63e4f97:14337
-[  529472ms] [LOG] [vite] server connection lost. Polling for restart... @ http://localhost:5173/@vite/client:968
-[  539241ms] [INFO] %cDownload the React DevTools for a better development experience: https://react.dev/link/react-devtools font-weight:bold @ http://localhost:5173/node_modules/.vite/deps/react-dom_client.js?v=b670f409:14337
-[  583189ms] [INFO] %cDownload the React DevTools for a better development experience: https://react.dev/link/react-devtools font-weight:bold @ http://localhost:5173/node_modules/.vite/deps/react-dom_client.js?v=b670f409:14337
-[  812579ms] [LOG] [vite] server connection lost. Polling for restart... @ http://localhost:5173/@vite/client:968
-[  818252ms] [INFO] %cDownload the React DevTools for a better development experience: https://react.dev/link/react-devtools font-weight:bold @ http://localhost:5173/node_modules/.vite/deps/react-dom_client.js?v=b670f409:14337
-[ 1026217ms] [LOG] [vite] server connection lost. Polling for restart... @ http://localhost:5173/@vite/client:968
-[ 1031977ms] [INFO] %cDownload the React DevTools for a better development experience: https://react.dev/link/react-devtools font-weight:bold @ http://localhost:5173/node_modules/.vite/deps/react-dom_client.js?v=b670f409:14337
-[ 1084470ms] [INFO] %cDownload the React DevTools for a better development experience: https://react.dev/link/react-devtools font-weight:bold @ http://localhost:5173/node_modules/.vite/deps/react-dom_client.js?v=b670f409:14337
-[ 1085650ms] [INFO] %cDownload the React DevTools for a better development experience: https://react.dev/link/react-devtools font-weight:bold @ http://localhost:5173/node_modules/.vite/deps/react-dom_client.js?v=b670f409:14337
-[ 1280141ms] [LOG] [vite] server connection lost. Polling for restart... @ http://localhost:5173/@vite/client:968
-[ 1285819ms] [INFO] %cDownload the React DevTools for a better development experience: https://react.dev/link/react-devtools font-weight:bold @ http://localhost:5173/node_modules/.vite/deps/react-dom_client.js?v=b670f409:14337
+[ 1397852ms] [INFO] %cDownload the React DevTools for a better development experience: https://react.dev/link/react-devtools font-weight:bold @ http://localhost:5173/node_modules/.vite/deps/react-dom_client.js?v=b670f409:14337
