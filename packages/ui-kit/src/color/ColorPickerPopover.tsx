@@ -100,18 +100,31 @@ export function ColorPickerPopover({ paint, opacity, onChange, onClose, anchorRe
   return createPortal(
     <div
       ref={popoverRef}
-      className="fixed z-50 w-60 bg-surface border border-border rounded-lg shadow-xl p-3 flex flex-col gap-2"
-      style={{ left, top }}
+      className="fixed z-50 w-60 rounded-2xl p-3 flex flex-col gap-2"
+      style={{
+        left,
+        top,
+        background: 'var(--panel-bg)',
+        backdropFilter: 'blur(12px) saturate(150%)',
+        WebkitBackdropFilter: 'blur(12px) saturate(150%)',
+        border: '1px solid var(--panel-border)',
+        boxShadow: 'var(--panel-shadow)',
+      } as React.CSSProperties}
       onPointerDown={(e) => e.stopPropagation()}
     >
       {!solidOnly && (
-        <div className="flex gap-0.5 overflow-x-auto">
+        <div
+          className="flex rounded-full p-0.5 gap-0.5"
+          style={{ background: 'var(--panel-input-bg)', border: '0.5px solid rgba(0,0,0,0.03)' }}
+        >
           {TABS.map(({ value, label }) => (
             <button
               key={value} type="button"
               onClick={() => handleTabChange(value)}
-              className={`text-[10px] px-1.5 py-0.5 rounded whitespace-nowrap ${
-                paint.type === value ? 'bg-surface-tertiary text-foreground' : 'text-foreground-muted hover:text-foreground'
+              className={`text-[10px] px-2 py-1 rounded-full whitespace-nowrap transition-all duration-200 cursor-pointer ${
+                paint.type === value
+                  ? 'bg-surface-hover text-foreground shadow-sm font-medium'
+                  : 'text-foreground-muted hover:text-foreground-secondary'
               }`}
             >
               {label}
