@@ -75,14 +75,16 @@ export function FillInputs({ nodeId }: { nodeId: string }) {
               <IconButton icon={fill.visible ? Eye : EyeOff} variant="compact" className="opacity-60 group-hover:opacity-100 transition-opacity" onClick={() => toggleFillVisibility(i)} />
               <IconButton icon={Minus} variant="compact" onClick={() => removeFill(i)} />
             </InputRow>
-            <InputRow>
-              <Select
-                value={fill.blendMode ?? 'normal'}
-                onChange={(v) => updateFill(i, { blendMode: v as BlendMode })}
-                options={BLEND_OPTIONS}
-                className="text-[10px] flex-1"
-              />
-            </InputRow>
+            {fill.blendMode && fill.blendMode !== 'normal' && (
+              <InputRow>
+                <Select
+                  value={fill.blendMode}
+                  onChange={(v) => updateFill(i, { blendMode: v as BlendMode })}
+                  options={BLEND_OPTIONS}
+                  className="text-[10px] flex-1"
+                />
+              </InputRow>
+            )}
           </Properties.Stack>
         ))}
         {fills.length === 0 && <span className="text-[11px] text-foreground-muted italic opacity-60">No fills</span>}

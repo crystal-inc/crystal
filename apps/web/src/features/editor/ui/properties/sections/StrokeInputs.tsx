@@ -77,14 +77,16 @@ export function StrokeInputs({ nodeId }: { nodeId: string }) {
               <Select value={stroke.position} onChange={(v) => updateStroke(i, { position: v as Stroke['position'] })} options={POSITION_OPTIONS} className="px-1.5" />
               <ScrubInput value={Math.round(stroke.opacity * 100)} onChange={(v) => updateStroke(i, { opacity: v / 100 })} suffix="%" min={0} max={100} />
             </Properties.Grid>
-            <InputRow>
-              <Select
-                value={stroke.blendMode ?? 'normal'}
-                onChange={(v) => updateStroke(i, { blendMode: v as BlendMode })}
-                options={BLEND_OPTIONS}
-                className="text-[10px] flex-1"
-              />
-            </InputRow>
+            {stroke.blendMode && stroke.blendMode !== 'normal' && (
+              <InputRow>
+                <Select
+                  value={stroke.blendMode}
+                  onChange={(v) => updateStroke(i, { blendMode: v as BlendMode })}
+                  options={BLEND_OPTIONS}
+                  className="text-[10px] flex-1"
+                />
+              </InputRow>
+            )}
           </Properties.Stack>
         ))}
         {strokes.length === 0 && <span className="text-[11px] text-foreground-muted italic opacity-60">No strokes</span>}
