@@ -51,9 +51,9 @@ export function LayersRow({ nodeId, depth, isDropTarget }: LayersRowProps) {
       onMouseLeave={() => setHovered(null)}
       className={`flex items-center gap-1.5 w-full text-left py-1 px-2 rounded-md cursor-pointer transition-colors text-[11px] ${
         isDropTarget
-          ? 'ring-1 ring-inset ring-primary bg-primary/10 text-primary'
+          ? 'ring-1 ring-inset ring-primary bg-primary/5 text-primary'
           : isSelected
-            ? 'bg-primary/8 text-primary'
+            ? 'bg-surface-hover text-foreground font-medium'
             : 'text-foreground-secondary hover:bg-surface-hover'
       } ${!isVisible ? 'opacity-50' : ''}`}
       style={{ paddingLeft: `${depth * 16 + 8}px` }}
@@ -78,7 +78,7 @@ export function LayersRow({ nodeId, depth, isDropTarget }: LayersRowProps) {
       {(() => {
         const Icon = TYPE_ICONS[nodeType]
         return (
-          <span className={`shrink-0 ${isSelected ? 'text-primary' : 'text-foreground-muted'}`}>
+          <span className={`shrink-0 ${isSelected ? 'text-foreground-secondary' : 'text-foreground-muted'}`}>
             {Icon ? <Icon size={12} /> : <span className="text-[10px]">?</span>}
           </span>
         )
