@@ -46,7 +46,7 @@ function ToggleIcon({ perCorner }: { perCorner: boolean }): JSX.Element {
 }
 
 export function CornerRadiusInputs({ nodeId }: { nodeId: string }) {
-  const { perCorner, values, uniformValue, toggleMode, setUniform, setCorner } = useCornerRadius(nodeId);
+  const { perCorner, values, uniformValue, hasRadius, smoothing, toggleMode, setUniform, setCorner, setSmoothing } = useCornerRadius(nodeId);
 
   return (
     <Properties.Section label="Corner Radius">
@@ -76,6 +76,16 @@ export function CornerRadiusInputs({ nodeId }: { nodeId: string }) {
           <ToggleIcon perCorner={perCorner} />
         </button>
       </div>
+      {hasRadius && (
+        <ScrubInput
+          label="S"
+          value={Math.round(smoothing * 100)}
+          onChange={setSmoothing}
+          min={0}
+          max={100}
+          suffix="%"
+        />
+      )}
     </Properties.Section>
   );
 }

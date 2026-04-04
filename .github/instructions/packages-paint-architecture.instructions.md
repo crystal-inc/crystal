@@ -1,0 +1,1 @@
+../../.oneagent/rules/packages-paint-architecture.md

@@ -37,8 +37,9 @@ export class ImageShape extends BaseShape {
   protected drawShape(g: Graphics, inset = 0): void {
     const { width, height } = this.node.components.transform;
     const cr = this.node.components.cornerRadius?.cornerRadius ?? 0;
+    const cs = this.node.components.cornerSmoothing?.cornerSmoothing ?? 0;
     if (inset === 0) {
-      drawRoundedRect(g, 0, 0, width, height, cr);
+      drawRoundedRect(g, 0, 0, width, height, cr, cs);
     } else {
       drawRoundedRect(
         g,
@@ -47,6 +48,7 @@ export class ImageShape extends BaseShape {
         width - inset * 2,
         height - inset * 2,
         insetRadii(cr, inset),
+        cs,
       );
     }
   }

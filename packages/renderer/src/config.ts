@@ -26,6 +26,10 @@ export const MIN_DRAG_THRESHOLD = 2;
 export const FRAME_ENTER_DELAY = 40;
 export const DROP_OVERLAP_THRESHOLD = 0.55;
 
+// Snapping
+export const SNAP_GUIDE_COLOR = 0xff3366;
+export const SNAP_GUIDE_WIDTH = 1;
+
 // Size label
 export const SIZE_LABEL_OFFSET_Y = 8;
 export const SIZE_LABEL_FONT_SIZE = 10;
@@ -41,3 +45,7 @@ export const MASK_FILL_COLOR = 0xffffff;
 
 // Layout
 export const PANEL_WIDTH = 300;
+
+// Text editing
+export const CURSOR_BLINK_INTERVAL = 530;
+export const DOUBLE_CLICK_THRESHOLD = 300;

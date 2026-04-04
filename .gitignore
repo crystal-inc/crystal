@@ -41,5 +41,7 @@ docs
 .superpowers
 .worktrees
 .agents
+.github/skills
 .claude
 CLAUDE.md
+.playwright-mcp/

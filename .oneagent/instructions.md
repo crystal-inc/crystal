@@ -16,11 +16,14 @@ apps/web          — React UI + Zustand stores (orchestrator)
 
 ## Package Documentation
 
-Each package has a technical README with architecture details, API surface, and patterns:
+Each package has a dedicated architecture rule (auto-generated from READMEs via `pnpm sync:rules`), loaded automatically when editing files in that package:
 
-- [`packages/engine/README.md`](packages/engine/README.md) — ECS-inspired node component model, SceneGraph API, geometry functions (transforms, bounds, coordinates, resize/rotate/scale), traversal and hierarchy
-- [`packages/renderer/README.md`](packages/renderer/README.md) — plugin-based three-layer engine (systems, interactions, rendering), DirtyTracker, BaseShape template method pattern, ShapeFactory, handler vs gesture distinction
-- [`apps/web/README.md`](apps/web/README.md) — Three-layer compound component architecture (hooks → compounds → templates), Zustand stores wrapped by core hooks, CanvasStateProvider bridge, swappable layout templates
+- `@repo/engine architecture` (`packages-engine-architecture.md`) — ECS-inspired node component model, SceneGraph API, geometry functions (transforms, bounds, coordinates, resize/rotate/scale), traversal and hierarchy
+- `@repo/renderer architecture` (`packages-renderer-architecture.md`) — plugin-based three-layer engine (systems, interactions, rendering), DirtyTracker, BaseShape template method pattern, ShapeFactory, handler vs gesture distinction
+- `@repo/paint architecture` (`packages-paint-architecture.md`) — pure TypeScript color types, style definitions (Fill, Stroke, Effect), color space conversions (RGBA, HSVA, hex, PixiJS), Paint model (solid + gradient), shared across entire monorepo
+- `@repo/ui-kit architecture` (`packages-ui-kit-architecture.md`) — shared React component library, glass morphism containers, ScrubInput, color picker system (solid + gradients), framework-agnostic drag-and-drop, CSS variable theming
+- `web architecture` (`apps-web-architecture.md`) — Three-layer compound component architecture (hooks → compounds → templates), Zustand stores wrapped by core hooks, CanvasStateProvider bridge, swappable layout templates
+- `desktop architecture` (`apps-desktop-architecture.md`) — Electron application with React and TypeScript
 
 ## Stack
 

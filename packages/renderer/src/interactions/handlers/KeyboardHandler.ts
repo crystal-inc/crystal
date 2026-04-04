@@ -35,6 +35,24 @@ export class KeyboardHandler extends BaseInputHandler {
       const tag = (e.target as HTMLElement)?.tagName;
       if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
 
+      const editingState = context.state.getEditingState();
+
+      // While editing, suppress all global keyboard shortcuts
+      if (editingState.nodeId) return;
+
+      // Enter key on selected text node: enter editing
+      if (e.key === 'Enter') {
+        const { selectedIds } = context.state.getSelection();
+        if (selectedIds.size === 1) {
+          const nodeId = selectedIds.values().next().value as string;
+          const node = context.state.getGraph().getNode(nodeId);
+          if (node?.type === 'text' && context.textEditing) {
+            context.textEditing.enterEditing(nodeId);
+            return;
+          }
+        }
+      }
+
       if (e.key === 'Delete' || e.key === 'Backspace') {
         this.handleDelete(context);
       }
