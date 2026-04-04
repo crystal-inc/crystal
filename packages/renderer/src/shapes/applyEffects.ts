@@ -22,7 +22,8 @@ function drawShadowShape(g: Graphics, node: BaseNode, color: RGBA): void {
     case 'rect':
     case 'frame': {
       const cr = node.components.cornerRadius?.cornerRadius ?? 0;
-      drawRoundedRect(g, 0, 0, w, h, cr);
+      const cs = node.components.cornerSmoothing?.cornerSmoothing ?? 0;
+      drawRoundedRect(g, 0, 0, w, h, cr, cs);
       break;
     }
     default: {

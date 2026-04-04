@@ -18,6 +18,7 @@ export class DirtyTracker {
   private _selection = false;
   private _background = false;
   private _cursor = false;
+  private _editing = false;
 
   private lastSceneVersion = 0;
   private lastViewportX = 0;
@@ -33,6 +34,11 @@ export class DirtyTracker {
   private lastBackground = 0;
   private lastScreenWidth = 0;
   private lastScreenHeight = 0;
+  private lastEditingNodeId: string | null = null;
+  private lastEditingCursorPos = 0;
+  private lastEditingSelStart: number | null = null;
+  private lastEditingSelEnd: number | null = null;
+  private lastEditingCursorVisible = true;
 
   constructor(
     private readonly state: CanvasStateProvider,
@@ -93,23 +99,45 @@ export class DirtyTracker {
         this.lastScreenHeight = sh;
       }
     }
+
+    const editing = this.state.getEditingState();
+    if (
+      editing.nodeId !== this.lastEditingNodeId ||
+      editing.cursorPos !== this.lastEditingCursorPos ||
+      editing.selectionStart !== this.lastEditingSelStart ||
+      editing.selectionEnd !== this.lastEditingSelEnd ||
+      editing.cursorVisible !== this.lastEditingCursorVisible
+    ) {
+      this._editing = true;
+      if (editing.nodeId) this._nodes.add(editing.nodeId);
+      if (this.lastEditingNodeId && this.lastEditingNodeId !== editing.nodeId) {
+        this._nodes.add(this.lastEditingNodeId);
+      }
+      this.lastEditingNodeId = editing.nodeId;
+      this.lastEditingCursorPos = editing.cursorPos;
+      this.lastEditingSelStart = editing.selectionStart;
+      this.lastEditingSelEnd = editing.selectionEnd;
+      this.lastEditingCursorVisible = editing.cursorVisible;
+    }
   }
 
   flush(): DirtyFlags {
     const nodes = new Set(this._nodes);
     const flags: DirtyFlags = {
-      isEmpty: nodes.size === 0 && !this._viewport && !this._selection && !this._background && !this._cursor,
+      isEmpty: nodes.size === 0 && !this._viewport && !this._selection && !this._background && !this._cursor && !this._editing,
       nodes,
       viewport: this._viewport,
       selection: this._selection,
       background: this._background,
       cursor: this._cursor,
+      editing: this._editing,
     };
     this._nodes.clear();
     this._viewport = false;
     this._selection = false;
     this._background = false;
     this._cursor = false;
+    this._editing = false;
     return flags;
   }
 
@@ -123,6 +151,7 @@ export class DirtyTracker {
     this._selection = true;
     this._background = true;
     this._cursor = true;
+    this._editing = true;
   }
 
   private snapshot(): void {
@@ -147,5 +176,11 @@ export class DirtyTracker {
       this.lastScreenWidth = this.app.screen.width;
       this.lastScreenHeight = this.app.screen.height;
     }
+    const editing = this.state.getEditingState();
+    this.lastEditingNodeId = editing.nodeId;
+    this.lastEditingCursorPos = editing.cursorPos;
+    this.lastEditingSelStart = editing.selectionStart;
+    this.lastEditingSelEnd = editing.selectionEnd;
+    this.lastEditingCursorVisible = editing.cursorVisible;
   }
 }
