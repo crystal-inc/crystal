@@ -145,7 +145,13 @@ export function ScrubInput({
             {label}
           </span>
         ) : (
-          <span className="text-foreground-muted shrink-0 flex items-center">
+          <span
+            onPointerDown={handleLabelPointerDown}
+            className={cn(
+              'text-foreground-muted shrink-0 flex items-center select-none',
+              !readOnly && 'cursor-ew-resize',
+            )}
+          >
             {label}
           </span>
         )
