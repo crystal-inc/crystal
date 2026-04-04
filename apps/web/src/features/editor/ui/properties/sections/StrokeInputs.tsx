@@ -46,8 +46,8 @@ export function StrokeInputs({ nodeId }: { nodeId: string }) {
       <Properties.Stack gap="1.5">
         {strokes.map((stroke, i) => (
           <Properties.Stack key={i}>
-            <InputRow>
-              <ColorSwatch paint={stroke.paint} size={16} onClick={(e) => openPicker(i, e)} />
+            <InputRow className="group">
+              <ColorSwatch paint={stroke.paint} size={18} onClick={(e) => openPicker(i, e)} />
               {pickerIndex === i && anchorRect && (
                 <ColorPickerPopover
                   paint={stroke.paint}
@@ -69,7 +69,7 @@ export function StrokeInputs({ nodeId }: { nodeId: string }) {
               <span className="flex-1 text-[11px] text-foreground font-mono truncate">
                 {stroke.paint.type === 'solid' ? rgbaToHex(stroke.paint.color) : stroke.paint.type}
               </span>
-              <IconButton icon={stroke.visible ? Eye : EyeOff} variant="compact" onClick={() => toggleStrokeVisibility(i)} />
+              <IconButton icon={stroke.visible ? Eye : EyeOff} variant="compact" className="opacity-60 group-hover:opacity-100 transition-opacity" onClick={() => toggleStrokeVisibility(i)} />
               <IconButton icon={Minus} variant="compact" onClick={() => removeStroke(i)} />
             </InputRow>
             <Properties.Grid columns={3}>
@@ -87,7 +87,7 @@ export function StrokeInputs({ nodeId }: { nodeId: string }) {
             </InputRow>
           </Properties.Stack>
         ))}
-        {strokes.length === 0 && <span className="text-[10px] text-foreground-muted">No strokes</span>}
+        {strokes.length === 0 && <span className="text-[11px] text-foreground-muted italic opacity-60">No strokes</span>}
       </Properties.Stack>
     </Properties.Section>
   );
