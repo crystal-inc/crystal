@@ -49,12 +49,12 @@ export function LayersRow({ nodeId, depth, isDropTarget }: LayersRowProps) {
       onClick={handleClick}
       onMouseEnter={() => setHovered(nodeId)}
       onMouseLeave={() => setHovered(null)}
-      className={`flex items-center gap-1.5 w-full text-left py-1 px-2 rounded-md cursor-pointer transition-colors text-[11px] ${
+      className={`flex items-center gap-1.5 w-full text-left py-1.5 px-2 rounded-lg cursor-pointer transition-all duration-150 text-[11px] ${
         isDropTarget
-          ? 'ring-1 ring-inset ring-primary bg-primary/5 text-primary'
+          ? 'ring-1 ring-inset ring-primary bg-primary/8 text-primary'
           : isSelected
-            ? 'bg-surface-hover text-foreground font-medium'
-            : 'text-foreground-secondary hover:bg-surface-hover'
+            ? 'bg-surface-hover text-foreground font-medium shadow-sm'
+            : 'text-foreground-secondary hover:bg-surface-hover hover:text-foreground'
       } ${!isVisible ? 'opacity-50' : ''}`}
       style={{ paddingLeft: `${depth * 16 + 8}px` }}
     >
