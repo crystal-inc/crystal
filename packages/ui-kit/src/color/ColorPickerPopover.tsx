@@ -92,7 +92,7 @@ export function ColorPickerPopover({ paint, opacity, onChange, onClose, anchorRe
     [opacity, onChange],
   );
 
-  const popoverWidth = 240;
+  const popoverWidth = 288;
   const popoverHeight = 420;
   const left = Math.max(8, Math.min(anchorRect.left - popoverWidth - 20, window.innerWidth - popoverWidth - 8));
   const top = Math.max(8, Math.min(anchorRect.top, window.innerHeight - popoverHeight - 8));
@@ -100,7 +100,7 @@ export function ColorPickerPopover({ paint, opacity, onChange, onClose, anchorRe
   return createPortal(
     <div
       ref={popoverRef}
-      className="fixed z-50 w-60 rounded-2xl p-3 flex flex-col gap-2"
+      className="fixed z-50 w-72 rounded-2xl p-3 flex flex-col gap-2"
       style={{
         left,
         top,
