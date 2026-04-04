@@ -24,7 +24,11 @@ export function CornerRadiusInputs({ nodeId }: { nodeId: string }) {
               ))}
             </Properties.Grid>
           ) : (
-            <ScrubInput label="⌜" value={uniformValue} onChange={setUniform} min={0} />
+            <ScrubInput label={
+              <svg width={12} height={12} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round">
+                <path d="M5 20V8a4 4 0 0 1 4-4h12" />
+              </svg>
+            } value={uniformValue} onChange={setUniform} min={0} />
           )}
         </div>
         <IconButton
