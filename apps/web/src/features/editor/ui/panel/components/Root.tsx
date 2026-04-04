@@ -19,14 +19,13 @@ export function PanelRoot({ children }: PanelRootProps) {
     backdropFilter: 'blur(var(--glass-blur)) saturate(180%)',
     WebkitBackdropFilter: 'blur(var(--glass-blur)) saturate(180%)',
     boxShadow: 'var(--glass-shadow)',
-    ...(isLeft
-      ? { borderRight: '0.5px solid var(--glass-border)' }
-      : { borderLeft: '0.5px solid var(--glass-border)' }),
+    border: '0.5px solid var(--glass-border)',
+    borderRadius: 12,
   }
 
   return (
     <aside
-      className={`fixed top-0 ${isLeft ? 'left-0' : 'right-0'} h-full flex flex-col pt-8 z-40`}
+      className={`fixed ${isLeft ? 'left-2' : 'right-2'} top-10 bottom-2 flex flex-col z-40`}
       style={style}
     >
       {children}
