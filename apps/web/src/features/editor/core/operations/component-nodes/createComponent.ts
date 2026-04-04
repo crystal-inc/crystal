@@ -70,6 +70,7 @@ export function createComponent(): void {
     height: t.height,
   }, {
     fills: { fills: [] },
+    children: { childrenIds: [], clipContent: false },
   });
 
   // Insert set at same position as component
