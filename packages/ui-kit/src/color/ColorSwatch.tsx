@@ -14,8 +14,8 @@ export function ColorSwatch({ paint, size = 20, onClick, className }: ColorSwatc
     <button
       type="button"
       onClick={onClick}
-      className={`rounded-sm border border-border shrink-0 relative overflow-hidden ${className ?? ''}`}
-      style={{ width: size, height: size }}
+      className={`rounded-[5px] border border-border shrink-0 relative overflow-hidden transition-shadow hover:border-border-hover ${className ?? ''}`}
+      style={{ width: size, height: size, boxShadow: '0 0.5px 2px rgba(0,0,0,0.06)' }}
     >
       <span className="absolute inset-0" style={CHECKERBOARD_STYLE} />
       <span className="absolute inset-0" style={{ background: paintToCss(paint) }} />
