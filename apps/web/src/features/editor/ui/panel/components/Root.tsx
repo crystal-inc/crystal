@@ -20,10 +20,10 @@ export function PanelRoot({ children }: PanelRootProps) {
   const style: React.CSSProperties = {
     width: state.width,
     background: 'var(--panel-bg)',
-    backdropFilter: 'blur(var(--glass-blur)) saturate(180%)',
-    WebkitBackdropFilter: 'blur(var(--glass-blur)) saturate(180%)',
+    backdropFilter: 'blur(12px) saturate(150%)',
+    WebkitBackdropFilter: 'blur(12px) saturate(150%)',
     boxShadow: 'var(--panel-shadow)',
-    border: '0.5px solid var(--panel-border)',
+    border: '1px solid var(--panel-border)',
     borderRadius: 12,
   }
 
