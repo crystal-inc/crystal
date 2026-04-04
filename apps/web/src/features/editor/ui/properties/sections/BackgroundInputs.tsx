@@ -17,7 +17,7 @@ export function BackgroundInputs() {
       <Properties.Row label="Pattern">
         <div
           className="flex rounded-full p-0.5 gap-0.5"
-          style={{ background: 'var(--panel-input-bg)' }}
+          style={{ background: 'var(--panel-input-bg)', border: '0.5px solid rgba(0,0,0,0.03)' }}
         >
           <IconButton
             icon={Grid3X3}
