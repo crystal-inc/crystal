@@ -12,7 +12,7 @@
  * - On pointer up, flushes any pending frame entry and releases the escape lock.
  */
 import { getWorldTransform, getParentWorldOffset, getNodeWorldBounds } from '@repo/engine/geometry';
-import { hitTest, findDropTargetFrame, isInsideComponent } from '@repo/engine/scene';
+import { hitTest, findDropTargetFrame, isInsideComponent, resolveComponentHitTarget } from '@repo/engine/scene';
 import { computeSnap, getSnapTargets, SNAP_THRESHOLD } from '@repo/engine/snapping';
 import type { Bounds, Point } from '@repo/engine/geometry';
 import type { EngineContext } from '../../core/EnginePlugin';
@@ -70,8 +70,10 @@ export class NodeDragInteraction implements CanvasInteraction {
     if (activeTool !== 'move') return false;
 
     const graph = this.context.state.getGraph();
-    const nodeId = hitTest(graph, worldPoint, (id) => getNodeWorldBounds(graph, id));
-    if (!nodeId) return false;
+    const rawHitId = hitTest(graph, worldPoint, (id) => getNodeWorldBounds(graph, id));
+    if (!rawHitId) return false;
+    // Bubble up to ComponentSet — clicking inside a component selects the whole set
+    const nodeId = resolveComponentHitTarget(graph, rawHitId);
 
     const state = this.context.state;
     if (e.shiftKey) {
