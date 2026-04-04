@@ -69,13 +69,21 @@ export function StrokeInputs({ nodeId }: { nodeId: string }) {
               <span className="flex-1 text-[11px] text-foreground font-mono truncate">
                 {stroke.paint.type === 'solid' ? rgbaToHex(stroke.paint.color) : stroke.paint.type}
               </span>
+              <ScrubInput
+                value={Math.round(stroke.opacity * 100)}
+                onChange={(v) => updateStroke(i, { opacity: v / 100 })}
+                suffix="%"
+                min={0}
+                max={100}
+                transparent
+                className="!w-16 !px-1"
+              />
               <IconButton icon={stroke.visible ? Eye : EyeOff} variant="compact" className="opacity-60 group-hover:opacity-100 transition-opacity" onClick={() => toggleStrokeVisibility(i)} />
               <IconButton icon={Minus} variant="compact" onClick={() => removeStroke(i)} />
             </InputRow>
-            <Properties.Grid columns={3}>
+            <Properties.Grid>
               <ScrubInput label="W" value={stroke.width} onChange={(v) => updateStroke(i, { width: v })} min={0} />
-              <Select value={stroke.position} onChange={(v) => updateStroke(i, { position: v as Stroke['position'] })} options={POSITION_OPTIONS} className="px-1.5" />
-              <ScrubInput value={Math.round(stroke.opacity * 100)} onChange={(v) => updateStroke(i, { opacity: v / 100 })} suffix="%" min={0} max={100} />
+              <Select value={stroke.position} onChange={(v) => updateStroke(i, { position: v as Stroke['position'] })} options={POSITION_OPTIONS} />
             </Properties.Grid>
             {stroke.blendMode && stroke.blendMode !== 'normal' && (
               <InputRow>
