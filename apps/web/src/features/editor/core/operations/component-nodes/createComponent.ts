@@ -1,7 +1,7 @@
 import { useSceneStore } from '@/features/editor/core/stores/scene';
 import { useSelectionStore } from '@/features/editor/core/stores/selection';
 import { createNode, hasComponent } from '@repo/engine/nodes';
-import { wrapInFrame } from '@repo/engine/scene';
+import { computeCombinedBounds, getWorldTransform } from '@repo/engine/geometry';
 
 export function createComponent(): void {
   const scene = useSceneStore.getState();
@@ -26,13 +26,34 @@ export function createComponent(): void {
       // Frame/wrapper — add ComponentComponent in-place
       componentNodeId = node.id;
     } else {
-      // Primitive — wrap in frame
-      const wrapper = wrapInFrame(graph, topLevel);
+      // Primitive — wrap in transparent frame using store methods
+      const bounds = computeCombinedBounds(graph, new Set(topLevel));
+      const wrapper = createNode('frame', {
+        x: bounds.x, y: bounds.y, width: bounds.width, height: bounds.height,
+      }, { fills: { fills: [] } });
+      scene.addNode(wrapper, node.parentId);
+      const world = getWorldTransform(graph, topLevel[0]!);
+      scene.moveNode(topLevel[0]!, wrapper.id);
+      scene.updateComponent(topLevel[0]!, 'transform', {
+        x: world.x - bounds.x, y: world.y - bounds.y,
+      });
       componentNodeId = wrapper.id;
     }
   } else {
-    // Multiple elements — wrap in frame
-    const wrapper = wrapInFrame(graph, topLevel);
+    // Multiple elements — wrap in transparent frame using store methods
+    const bounds = computeCombinedBounds(graph, new Set(topLevel));
+    const wrapper = createNode('frame', {
+      x: bounds.x, y: bounds.y, width: bounds.width, height: bounds.height,
+    }, { fills: { fills: [] } });
+    const firstNode = graph.getNode(topLevel[0]!);
+    scene.addNode(wrapper, firstNode?.parentId ?? null);
+    for (const id of topLevel) {
+      const world = getWorldTransform(graph, id);
+      scene.moveNode(id, wrapper.id);
+      scene.updateComponent(id, 'transform', {
+        x: world.x - bounds.x, y: world.y - bounds.y,
+      });
+    }
     componentNodeId = wrapper.id;
   }
 

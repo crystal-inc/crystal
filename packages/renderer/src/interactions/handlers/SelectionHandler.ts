@@ -1,5 +1,5 @@
 import { screenToWorld } from '@repo/engine/geometry';
-import { hitTest } from '@repo/engine/scene';
+import { hitTest, resolveComponentHitTarget } from '@repo/engine/scene';
 import { getNodeWorldBounds } from '@repo/engine/geometry';
 import { hasComponent } from '@repo/engine/nodes';
 import type { EngineContext } from '../../core/EnginePlugin';
@@ -57,9 +57,10 @@ export class SelectionHandler extends BaseInputHandler {
     const textEditing = this.context.textEditing;
     const editingState = this.context.state.getEditingState();
 
-    // Hit test to find which node was clicked
+    // Hit test to find which node was clicked — bubble up to ComponentSet
     const graph = this.context.state.getGraph();
-    const hitNodeId = hitTest(graph, worldPoint, (id) => getNodeWorldBounds(graph, id));
+    const rawHitId = hitTest(graph, worldPoint, (id) => getNodeWorldBounds(graph, id));
+    const hitNodeId = rawHitId ? resolveComponentHitTarget(graph, rawHitId) : null;
 
     // Track click count for double/triple click
     const now = Date.now();

@@ -38,6 +38,21 @@ export function deepCloneSubtree(graph: SceneGraph, rootId: string): BaseNode[] 
   return clones;
 }
 
+/**
+ * Bubble up a hit-tested node to the nearest ComponentSet root.
+ * Single click on anything inside a component selects the ComponentSet.
+ */
+export function resolveComponentHitTarget(graph: SceneGraph, nodeId: string): string {
+  let current = nodeId;
+  const ancestors = graph.getAncestors(nodeId);
+  for (const ancestor of ancestors) {
+    if (hasComponent(ancestor, 'componentSet')) {
+      return ancestor.id;
+    }
+  }
+  return current;
+}
+
 export function resolveChildrenIds(graph: SceneGraph, node: BaseNode): string[] {
   if (hasComponent(node, 'instance')) {
     const variant = graph.getNode(node.components.instance.activeVariantId);
