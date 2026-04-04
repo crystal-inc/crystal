@@ -40,8 +40,8 @@ export function FillInputs({ nodeId }: { nodeId: string }) {
       <Properties.Stack gap="1">
         {fills.map((fill, i) => (
           <Properties.Stack key={i} gap="0.5">
-            <InputRow>
-              <ColorSwatch paint={fill.paint} size={16} onClick={(e) => openPicker(i, e)} />
+            <InputRow className="group">
+              <ColorSwatch paint={fill.paint} size={18} onClick={(e) => openPicker(i, e)} />
               {pickerIndex === i && anchorRect && (
                 <ColorPickerPopover
                   paint={fill.paint}
@@ -72,7 +72,7 @@ export function FillInputs({ nodeId }: { nodeId: string }) {
                 transparent
                 className="!w-16 !px-1"
               />
-              <IconButton icon={fill.visible ? Eye : EyeOff} variant="compact" onClick={() => toggleFillVisibility(i)} />
+              <IconButton icon={fill.visible ? Eye : EyeOff} variant="compact" className="opacity-60 group-hover:opacity-100 transition-opacity" onClick={() => toggleFillVisibility(i)} />
               <IconButton icon={Minus} variant="compact" onClick={() => removeFill(i)} />
             </InputRow>
             <InputRow>
@@ -85,7 +85,7 @@ export function FillInputs({ nodeId }: { nodeId: string }) {
             </InputRow>
           </Properties.Stack>
         ))}
-        {fills.length === 0 && <span className="text-[10px] text-foreground-muted">No fills</span>}
+        {fills.length === 0 && <span className="text-[11px] text-foreground-muted italic opacity-60">No fills</span>}
       </Properties.Stack>
     </Properties.Section>
   );
