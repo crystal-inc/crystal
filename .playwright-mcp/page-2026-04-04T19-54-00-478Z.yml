@@ -1,0 +1,57 @@
+- generic [ref=e3]:
+  - generic [ref=e5]:
+    - complementary [ref=e6]:
+      - generic [ref=e8]:
+        - button "Layers" [ref=e9] [cursor=pointer]
+        - button "Assets" [ref=e10] [cursor=pointer]
+      - generic [ref=e11]:
+        - button "Page 1" [ref=e12]:
+          - generic [ref=e13]: Page 1
+        - button "+ Add page" [ref=e15] [cursor=pointer]
+      - generic [ref=e16]: No layers
+    - complementary [ref=e18]:
+      - generic [ref=e19]:
+        - generic [ref=e20]:
+          - generic [ref=e21]: Pattern
+          - generic [ref=e22]:
+            - button "Dotted" [ref=e23] [cursor=pointer]:
+              - img [ref=e24]
+            - button "Plain" [ref=e26] [cursor=pointer]:
+              - img [ref=e27]
+        - generic [ref=e29]:
+          - generic [ref=e30]: Color
+          - generic [ref=e31]:
+            - button "#ffffff" [ref=e32] [cursor=pointer]
+            - button "#f8f9fb" [ref=e33] [cursor=pointer]
+            - button "#f0f1f5" [ref=e34] [cursor=pointer]
+            - button "#e8e9ee" [ref=e35] [cursor=pointer]
+            - button "#dfe0e6" [ref=e36] [cursor=pointer]
+  - generic [ref=e38]:
+    - generic [ref=e41]:
+      - button [ref=e42] [cursor=pointer]:
+        - img [ref=e43]
+      - button [ref=e45] [cursor=pointer]:
+        - img [ref=e46]
+    - generic [ref=e48]:
+      - generic [ref=e50]:
+        - button [ref=e51] [cursor=pointer]:
+          - img [ref=e52]
+        - button [ref=e53] [cursor=pointer]:
+          - img [ref=e54]
+      - generic [ref=e57]:
+        - button [ref=e58] [cursor=pointer]:
+          - img [ref=e59]
+        - button [ref=e61] [cursor=pointer]:
+          - img [ref=e62]
+      - generic [ref=e65]:
+        - button [ref=e66] [cursor=pointer]:
+          - img [ref=e67]
+        - button [ref=e69] [cursor=pointer]:
+          - img [ref=e70]
+      - button "Text (T)" [ref=e72] [cursor=pointer]:
+        - img [ref=e73]
+    - generic [ref=e75]:
+      - button "Comment (C)" [ref=e76] [cursor=pointer]:
+        - img [ref=e77]
+      - button "Components" [ref=e79] [cursor=pointer]:
+        - img [ref=e80]

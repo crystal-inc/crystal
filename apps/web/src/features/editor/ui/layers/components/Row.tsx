@@ -53,10 +53,13 @@ export function LayersRow({ nodeId, depth, isDropTarget }: LayersRowProps) {
         isDropTarget
           ? 'ring-1 ring-inset ring-primary bg-primary/8 text-primary'
           : isSelected
-            ? 'bg-surface-hover text-foreground font-medium shadow-sm'
-            : 'text-foreground-secondary hover:bg-surface-hover hover:text-foreground'
+            ? 'text-foreground font-medium'
+            : 'text-foreground-secondary hover:text-foreground'
       } ${!isVisible ? 'opacity-50' : ''}`}
-      style={{ paddingLeft: `${depth * 16 + 8}px` }}
+      style={{
+        paddingLeft: `${depth * 16 + 8}px`,
+        ...(isSelected && !isDropTarget ? { background: 'rgba(0,0,0,0.05)' } : {}),
+      }}
     >
       {hasChildren ? (
         <span
