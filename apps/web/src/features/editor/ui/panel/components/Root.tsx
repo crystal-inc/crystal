@@ -25,7 +25,7 @@ export function PanelRoot({ children }: PanelRootProps) {
 
   return (
     <aside
-      className={`fixed ${isLeft ? 'left-2' : 'right-2'} top-10 bottom-2 flex flex-col z-40`}
+      className={`fixed ${isLeft ? 'left-2' : 'right-2'} top-[38px] bottom-2 flex flex-col z-40`}
       style={style}
     >
       {children}
