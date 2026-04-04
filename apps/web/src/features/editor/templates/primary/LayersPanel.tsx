@@ -7,6 +7,7 @@ export function PrimaryLayersPanel() {
       <Panel.Tabs>
         <Panel.Tab label="Layers">
           <Layers.Pages />
+          <div className="mx-3 my-1" style={{ borderBottom: '0.5px solid var(--panel-separator)' }} />
           <Layers.Tree />
         </Panel.Tab>
         <Panel.Tab label="Assets">
