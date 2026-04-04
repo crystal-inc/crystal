@@ -78,7 +78,12 @@ export function CornerRadiusInputs({ nodeId }: { nodeId: string }) {
       </div>
       {hasRadius && (
         <ScrubInput
-          label="S"
+          label={
+            <svg width={12} height={12} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round">
+              <path d="M12 3c-5 0-9 4-9 9s4 9 9 9" />
+              <path d="M12 3c5 0 9 4 9 9" />
+            </svg>
+          }
           value={Math.round(smoothing * 100)}
           onChange={setSmoothing}
           min={0}
