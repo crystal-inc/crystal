@@ -81,10 +81,21 @@ export function StrokeInputs({ nodeId }: { nodeId: string }) {
               <IconButton icon={stroke.visible ? Eye : EyeOff} variant="compact" className="opacity-60 group-hover:opacity-100 transition-opacity" onClick={() => toggleStrokeVisibility(i)} />
               <IconButton icon={Minus} variant="compact" onClick={() => removeStroke(i)} />
             </InputRow>
-            <Properties.Grid>
-              <ScrubInput label="W" value={stroke.width} onChange={(v) => updateStroke(i, { width: v })} min={0} />
-              <Select value={stroke.position} onChange={(v) => updateStroke(i, { position: v as Stroke['position'] })} options={POSITION_OPTIONS} />
-            </Properties.Grid>
+            <InputRow>
+              <ScrubInput
+                label={
+                  <svg width={10} height={10} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={3} strokeLinecap="round">
+                    <line x1="4" y1="12" x2="20" y2="12" />
+                  </svg>
+                }
+                value={stroke.width}
+                onChange={(v) => updateStroke(i, { width: v })}
+                min={0}
+                transparent
+                className="!w-14 !px-1"
+              />
+              <Select value={stroke.position} onChange={(v) => updateStroke(i, { position: v as Stroke['position'] })} options={POSITION_OPTIONS} className="flex-1" />
+            </InputRow>
             {stroke.blendMode && stroke.blendMode !== 'normal' && (
               <InputRow>
                 <Select
