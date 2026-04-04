@@ -53,13 +53,10 @@ export function LayersRow({ nodeId, depth, isDropTarget }: LayersRowProps) {
         isDropTarget
           ? 'ring-1 ring-inset ring-primary bg-primary/8 text-primary'
           : isSelected
-            ? 'text-foreground font-medium'
-            : 'text-foreground-secondary hover:text-foreground'
+            ? 'bg-primary/8 text-primary font-medium'
+            : 'text-foreground-secondary hover:bg-surface-hover hover:text-foreground'
       } ${!isVisible ? 'opacity-50' : ''}`}
-      style={{
-        paddingLeft: `${depth * 16 + 8}px`,
-        ...(isSelected && !isDropTarget ? { background: 'rgba(0,0,0,0.05)' } : {}),
-      }}
+      style={{ paddingLeft: `${depth * 16 + 8}px` }}
     >
       {hasChildren ? (
         <span
@@ -81,7 +78,7 @@ export function LayersRow({ nodeId, depth, isDropTarget }: LayersRowProps) {
       {(() => {
         const Icon = TYPE_ICONS[nodeType]
         return (
-          <span className={`shrink-0 ${isSelected ? 'text-foreground-secondary' : 'text-foreground-muted'}`}>
+          <span className={`shrink-0 ${isSelected ? 'text-primary/60' : 'text-foreground-muted'}`}>
             {Icon ? <Icon size={12} /> : <span className="text-[10px]">?</span>}
           </span>
         )
