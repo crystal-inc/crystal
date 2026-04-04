@@ -1,15 +1,11 @@
 import type { ReactNode } from 'react'
 import { usePanelContext } from '../context/PanelContext'
 
-const isMac = typeof navigator !== 'undefined' && navigator.platform.startsWith('Mac')
-const DRAG_BAR_HEIGHT = isMac ? 32 : 0
-const PANEL_INSET = 8
-
 interface PanelRootProps {
   children: ReactNode
 }
 
-/** Fixed-position side panel with glass background. Hidden when collapsed. */
+/** Fixed-position floating panel with subtle glass background. */
 export function PanelRoot({ children }: PanelRootProps) {
   const { state } = usePanelContext()
 
@@ -29,8 +25,8 @@ export function PanelRoot({ children }: PanelRootProps) {
 
   return (
     <aside
-      className={`fixed ${isLeft ? 'left-2' : 'right-2'} bottom-2 flex flex-col z-40 overflow-hidden`}
-      style={{ ...style, top: DRAG_BAR_HEIGHT + PANEL_INSET }}
+      className={`fixed ${isLeft ? 'left-2' : 'right-2'} top-2 bottom-2 flex flex-col z-40 overflow-hidden pt-7`}
+      style={style}
     >
       {children}
     </aside>
