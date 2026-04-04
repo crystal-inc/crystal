@@ -1,14 +1,15 @@
-import { ChevronDown } from 'lucide-react'
+import { ChevronDown, Square, Circle, Type, Minus, ArrowRight, LayoutGrid } from 'lucide-react'
+import type { LucideIcon } from 'lucide-react'
 import { useSelection, useSceneActions } from '@/features/editor/core/hooks'
 import { useLayersContext } from '../context/LayersContext'
 
-const TYPE_ICONS: Record<string, string> = {
-  frame: '⊞',
-  rect: '□',
-  ellipse: '○',
-  text: 'T',
-  line: '—',
-  arrow: '→',
+const TYPE_ICONS: Record<string, LucideIcon> = {
+  frame: LayoutGrid,
+  rect: Square,
+  ellipse: Circle,
+  text: Type,
+  line: Minus,
+  arrow: ArrowRight,
 }
 
 export interface LayersRowProps {
@@ -74,11 +75,14 @@ export function LayersRow({ nodeId, depth, isDropTarget }: LayersRowProps) {
       ) : (
         <span className="w-3.5 h-3.5 shrink-0" />
       )}
-      <span
-        className={`shrink-0 text-[10px] ${isSelected ? 'text-primary' : 'text-foreground-muted'}`}
-      >
-        {TYPE_ICONS[nodeType] ?? '?'}
-      </span>
+      {(() => {
+        const Icon = TYPE_ICONS[nodeType]
+        return (
+          <span className={`shrink-0 ${isSelected ? 'text-primary' : 'text-foreground-muted'}`}>
+            {Icon ? <Icon size={12} /> : <span className="text-[10px]">?</span>}
+          </span>
+        )
+      })()}
       <span className="truncate">{nodeName}</span>
     </button>
   )
