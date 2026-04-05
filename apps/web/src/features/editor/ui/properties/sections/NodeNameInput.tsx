@@ -59,26 +59,24 @@ export function NodeNameInput({ nodeId }: { nodeId: string }) {
 
   return (
     <div
-      className="group flex items-center gap-2 px-3 pt-3 pb-2"
+      className='group flex items-center gap-2 px-3 pb-2'
       style={{ borderBottom: '0.5px solid var(--panel-separator)' }}
     >
-      {Icon && (
-        <Icon size={14} className="text-foreground-muted shrink-0" />
-      )}
+      {Icon && <Icon size={14} className='text-foreground-muted shrink-0' />}
       {isEditing ? (
         <input
           ref={inputRef}
-          type="text"
+          type='text'
           value={editValue}
           onChange={(e) => setEditValue(e.target.value)}
           onBlur={handleCommit}
           onKeyDown={handleKeyDown}
-          className="text-[13px] font-medium text-foreground bg-transparent border-none focus:outline-none flex-1 min-w-0"
+          className='text-[13px] font-medium text-foreground bg-transparent border-none focus:outline-none flex-1 min-w-0'
         />
       ) : (
         <span
           onClick={handleStartEdit}
-          className="text-[13px] font-medium text-foreground cursor-text truncate flex-1 group-hover:border-b group-hover:border-foreground-muted/20"
+          className='text-[13px] font-medium text-foreground cursor-text truncate flex-1 group-hover:border-b group-hover:border-foreground-muted/20'
         >
           {nodeName}
         </span>
