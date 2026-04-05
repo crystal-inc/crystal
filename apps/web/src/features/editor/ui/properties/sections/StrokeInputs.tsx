@@ -10,6 +10,7 @@ import { IconButton } from '@repo/ui-kit/buttons/IconButton';
 import { Select } from '@repo/ui-kit/inputs/Select';
 import { InputRow } from '@repo/ui-kit/inputs/InputRow';
 import { ColorSwatch, ColorPickerPopover } from '@repo/ui-kit/color';
+import { StrokeWidthIcon } from '@repo/ui-kit/icons';
 import { DocumentColors, ColorStylesPanel } from '@/features/editor/ui/properties/color';
 import { BLEND_OPTIONS } from '@/features/editor/core/constants';
 
@@ -83,11 +84,7 @@ export function StrokeInputs({ nodeId }: { nodeId: string }) {
             </InputRow>
             <InputRow>
               <ScrubInput
-                label={
-                  <svg width={10} height={10} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={3} strokeLinecap="round">
-                    <line x1="4" y1="12" x2="20" y2="12" />
-                  </svg>
-                }
+                label={<StrokeWidthIcon />}
                 value={stroke.width}
                 onChange={(v) => updateStroke(i, { width: v })}
                 min={0}
