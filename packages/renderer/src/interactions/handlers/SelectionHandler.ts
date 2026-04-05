@@ -57,20 +57,23 @@ export class SelectionHandler extends BaseInputHandler {
     const textEditing = this.context.textEditing;
     const editingState = this.context.state.getEditingState();
 
-    // Hit test to find which node was clicked — bubble up to ComponentSet
+    // Hit test — raw hit is the deepest node, resolved hit bubbles up to ComponentSet
     const graph = this.context.state.getGraph();
     const rawHitId = hitTest(graph, worldPoint, (id) => getNodeWorldBounds(graph, id));
-    const hitNodeId = rawHitId ? resolveComponentHitTarget(graph, rawHitId) : null;
+    const resolvedHitId = rawHitId ? resolveComponentHitTarget(graph, rawHitId) : null;
 
     // Track click count for double/triple click
     const now = Date.now();
-    if (hitNodeId && hitNodeId === this.lastPointerDownNodeId && now - this.lastPointerDownTime < DOUBLE_CLICK_THRESHOLD) {
+    if (resolvedHitId && resolvedHitId === this.lastPointerDownNodeId && now - this.lastPointerDownTime < DOUBLE_CLICK_THRESHOLD) {
       this.clickCount++;
     } else {
       this.clickCount = 1;
     }
     this.lastPointerDownTime = now;
-    this.lastPointerDownNodeId = hitNodeId;
+    this.lastPointerDownNodeId = resolvedHitId;
+
+    // Single click → bubble up to ComponentSet. Double click → use raw hit (enter component).
+    const hitNodeId = this.clickCount >= 2 ? rawHitId : resolvedHitId;
 
     // If click is inside the currently-edited text node
     if (editingState.nodeId && hitNodeId === editingState.nodeId && textEditing) {
