@@ -18,7 +18,8 @@
     "./inputs/InputRow": "./src/inputs/InputRow.tsx",
     "./layout/PropertyGrid": "./src/layout/PropertyGrid.tsx",
     "./list/drag": "./src/list/drag/index.ts",
-    "./color": "./src/color/index.ts"
+    "./color": "./src/color/index.ts",
+    "./icons": "./src/icons/index.tsx"
   },
   "scripts": {
     "lint": "eslint . --max-warnings 0",

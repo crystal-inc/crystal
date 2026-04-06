@@ -72,7 +72,7 @@
   /* Canvas */
   --canvas-bg: #e8e9ee;
   --canvas-dot: #d3d3d3;
-  --selection: #2196f3;
+  --selection: #4f6ef7;
 
   /* Static */
   --white: #ffffff;
@@ -90,9 +90,14 @@
     inset 0 0.5px 0 rgba(255, 255, 255, 0.7);
   --glass-blur: 20px;
 
-  /* Panel glass (more transparent than toolbar) */
-  --panel-bg: rgba(248, 249, 251, 0.7);
-  --panel-border: rgba(255, 255, 255, 0.4);
+  /* Panel (floating, nearly solid with subtle glass) */
+  --panel-bg: rgba(255, 255, 255, 0.97);
+  --panel-border: rgba(0, 0, 0, 0.06);
+  --panel-shadow:
+    0 0 0 0.5px rgba(0, 0, 0, 0.05),
+    0 2px 4px rgba(0, 0, 0, 0.02),
+    0 8px 20px rgba(0, 0, 0, 0.04),
+    0 24px 48px rgba(0, 0, 0, 0.06);
   --panel-separator: rgba(0, 0, 0, 0.05);
   --panel-input-bg: rgba(0, 0, 0, 0.03);
 
@@ -143,7 +148,7 @@
   /* Canvas */
   --canvas-bg: #0f0f14;
   --canvas-dot: rgba(255, 255, 255, 0.22);
-  --selection: #42a5f5;
+  --selection: #6b8aff;
 
   /* Shadows */
   --shadow-glow: rgba(99, 165, 255, 0.08);
@@ -158,9 +163,14 @@
     inset 0 0.5px 0 rgba(255, 255, 255, 0.08);
   --glass-blur: 20px;
 
-  /* Panel glass */
-  --panel-bg: rgba(15, 15, 20, 0.72);
+  /* Panel (floating, nearly solid with subtle glass) */
+  --panel-bg: rgba(20, 20, 28, 0.97);
   --panel-border: rgba(255, 255, 255, 0.08);
+  --panel-shadow:
+    0 0 0 0.5px rgba(0, 0, 0, 0.3),
+    0 2px 4px rgba(0, 0, 0, 0.1),
+    0 8px 20px rgba(0, 0, 0, 0.15),
+    0 24px 48px rgba(0, 0, 0, 0.2);
   --panel-separator: rgba(255, 255, 255, 0.06);
   --panel-input-bg: rgba(255, 255, 255, 0.04);
 

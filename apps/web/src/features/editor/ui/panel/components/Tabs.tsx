@@ -16,20 +16,20 @@ export function PanelTabs({ children }: PanelTabsProps) {
 
   return (
     <>
-      <div className="px-3 mb-1 shrink-0">
+      <div className="px-3 mb-1.5 shrink-0">
         <div
           className="flex rounded-full p-0.5 gap-0.5"
-          style={{ background: 'var(--panel-input-bg)' }}
+          style={{ background: 'var(--panel-input-bg)', border: '0.5px solid rgba(0,0,0,0.03)' }}
         >
           {tabs.map((tab, index) => (
             <button
               key={tab.props.label}
               type="button"
               onClick={() => setActiveIndex(index)}
-              className={`flex-1 text-center py-1 rounded-full text-[10px] font-medium transition-all cursor-pointer ${
+              className={`flex-1 text-center py-1 rounded-full text-[11px] font-medium transition-all duration-200 cursor-pointer ${
                 index === activeIndex
                   ? 'bg-surface-hover text-foreground shadow-sm'
-                  : 'text-foreground-muted'
+                  : 'text-foreground-muted hover:text-foreground-secondary'
               }`}
             >
               {tab.props.label}
