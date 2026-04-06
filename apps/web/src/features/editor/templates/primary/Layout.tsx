@@ -52,11 +52,11 @@ export function PrimaryLayout({ workspaceId, onNavigateHome }: PrimaryLayoutProp
     );
   }
 
-  return <PrimaryEditor />;
+  return <PrimaryEditor onNavigateHome={onNavigateHome} />;
 }
 
 /** Inner component — only mounts after workspace is loaded, so useAutoSave is safe. */
-function PrimaryEditor() {
+function PrimaryEditor({ onNavigateHome }: { onNavigateHome: () => void }) {
   useAutoSave();
 
   return (
@@ -65,7 +65,7 @@ function PrimaryEditor() {
         <Editor.Content>
           <Panel.Provider side="left" defaultWidth={240}>
             <Panel.Root>
-              <PrimaryLayersPanel />
+              <PrimaryLayersPanel onNavigateHome={onNavigateHome} />
             </Panel.Root>
           </Panel.Provider>
           <Editor.Canvas />
