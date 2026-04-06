@@ -1,14 +1,14 @@
-import { StrictMode } from 'react'
-import { createRoot } from 'react-dom/client'
-import { setIdGenerator } from '@repo/engine/nodes'
-import { nanoid } from 'nanoid'
-import './index.css'
-import { AppRouter } from './router'
+import { StrictMode } from 'react';
+import { createRoot } from 'react-dom/client';
+import { setIdGenerator } from '@repo/engine/nodes';
+import { nanoid } from 'nanoid';
+import './index.css';
+import App from './App';
 
-setIdGenerator(() => nanoid())
+setIdGenerator(() => nanoid());
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
-    <AppRouter />
+    <App />
   </StrictMode>,
-)
+);
