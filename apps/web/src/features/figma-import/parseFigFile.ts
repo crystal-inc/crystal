@@ -11,10 +11,6 @@ export interface ParsedFigFile {
 const FIG_KIWI_PRELUDE = 'fig-kiwi';
 const ZIP_SIGNATURE = 0x504b; // "PK"
 
-/**
- * Modern .fig files are ZIP archives containing a `canvas.fig` entry.
- * Older .fig files use the fig-kiwi binary format directly.
- */
 async function extractArchiveBytes(buffer: ArrayBuffer): Promise<Uint8Array> {
   const bytes = new Uint8Array(buffer);
 
@@ -35,15 +31,25 @@ async function extractArchiveBytes(buffer: ArrayBuffer): Promise<Uint8Array> {
   throw new Error('Invalid .fig file: unrecognized format');
 }
 
+// Helper to unwrap CJS default exports from dynamic imports
+function unwrapDefault<T>(mod: T & { default?: T }): T {
+  return (mod.default ?? mod) as T;
+}
+
 export async function parseFigFile(file: File): Promise<ParsedFigFile> {
   const buffer = await file.arrayBuffer();
   const archiveBytes = await extractArchiveBytes(buffer);
 
-  // Dynamic import to avoid Vite CJS resolution issues with fig-kiwi
-  const [figKiwi, pako] = await Promise.all([
+  // Dynamic imports — CJS modules may wrap exports in .default
+  const [figKiwiRaw, pakoRaw, kiwiRaw] = await Promise.all([
     import('fig-kiwi'),
     import('pako'),
+    import('kiwi-schema'),
   ]);
+
+  const figKiwi = unwrapDefault(figKiwiRaw);
+  const pako = unwrapDefault(pakoRaw);
+  const kiwiSchema = unwrapDefault(kiwiRaw);
 
   const { files } = figKiwi.FigmaArchiveParser.parseArchive(archiveBytes);
 
@@ -51,11 +57,6 @@ export async function parseFigFile(file: File): Promise<ParsedFigFile> {
     throw new Error('Invalid .fig file: expected schema and data chunks');
   }
 
-  // fig-kiwi bundles kiwi-schema internally in readHTMLMessage.
-  // We replicate its decode logic: inflate compressed chunks, decode schema, decode message.
-  // kiwi-schema is bundled inside fig-kiwi's ESM, but not exported.
-  // So we use kiwi-schema directly.
-  const kiwiSchema = await import('kiwi-schema');
   const [schemaCompressed, dataCompressed] = files;
   const schema = kiwiSchema.decodeBinarySchema(pako.inflateRaw(schemaCompressed));
   const compiledSchema = kiwiSchema.compileSchema(schema);
