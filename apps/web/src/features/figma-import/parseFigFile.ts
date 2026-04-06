@@ -1,3 +1,6 @@
+import { FigmaArchiveParser } from 'fig-kiwi';
+import { decodeBinarySchema, compileSchema } from 'kiwi-schema';
+import { inflateRaw } from 'pako';
 import JSZip from 'jszip';
 import type { NodeChange, Blob as FigmaBlob } from 'fig-kiwi/schema-defs';
 
@@ -31,36 +34,20 @@ async function extractArchiveBytes(buffer: ArrayBuffer): Promise<Uint8Array> {
   throw new Error('Invalid .fig file: unrecognized format');
 }
 
-// Helper to unwrap CJS default exports from dynamic imports
-function unwrapDefault<T>(mod: T & { default?: T }): T {
-  return (mod.default ?? mod) as T;
-}
-
 export async function parseFigFile(file: File): Promise<ParsedFigFile> {
   const buffer = await file.arrayBuffer();
   const archiveBytes = await extractArchiveBytes(buffer);
 
-  // Dynamic imports — CJS modules may wrap exports in .default
-  const [figKiwiRaw, pakoRaw, kiwiRaw] = await Promise.all([
-    import('fig-kiwi'),
-    import('pako'),
-    import('kiwi-schema'),
-  ]);
-
-  const figKiwi = unwrapDefault(figKiwiRaw);
-  const pako = unwrapDefault(pakoRaw);
-  const kiwiSchema = unwrapDefault(kiwiRaw);
-
-  const { files } = figKiwi.FigmaArchiveParser.parseArchive(archiveBytes);
+  const { files } = FigmaArchiveParser.parseArchive(archiveBytes);
 
   if (files.length < 2) {
     throw new Error('Invalid .fig file: expected schema and data chunks');
   }
 
   const [schemaCompressed, dataCompressed] = files;
-  const schema = kiwiSchema.decodeBinarySchema(pako.inflateRaw(schemaCompressed));
-  const compiledSchema = kiwiSchema.compileSchema(schema);
-  const message = compiledSchema.decodeMessage(pako.inflateRaw(dataCompressed));
+  const schema = decodeBinarySchema(inflateRaw(schemaCompressed));
+  const compiledSchema = compileSchema(schema);
+  const message = compiledSchema.decodeMessage(inflateRaw(dataCompressed));
 
   return {
     nodeChanges: message.nodeChanges ?? [],

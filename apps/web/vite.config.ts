@@ -8,7 +8,8 @@ import tailwindcss from '@tailwindcss/vite'
 export default defineConfig({
   resolve: {
     alias: {
-      '@': resolve(__dirname, 'src')
+      '@': resolve(__dirname, 'src'),
+      'fig-kiwi': resolve(__dirname, 'node_modules/fig-kiwi/dist/index.esm.js'),
     }
   },
   plugins: [
