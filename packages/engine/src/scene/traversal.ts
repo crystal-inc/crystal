@@ -1,6 +1,6 @@
 import type { SceneGraph } from './SceneGraph';
 import type { Point, Bounds } from '../geometry/types';
-import { hasComponent } from '../nodes/guards';
+import { hasComponent, isInertContainer } from '../nodes/guards';
 
 /**
  * Depth-first hit test. Returns the deepest visible node at the given point.
@@ -37,6 +37,9 @@ function hitTestNode(
       if (hit) return hit;
     }
   }
+
+  // Inert containers (ComponentSet) are not directly selectable on canvas
+  if (isInertContainer(node)) return null;
 
   // Check self
   const bounds = getWorldBounds(id);
