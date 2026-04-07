@@ -43,6 +43,9 @@ export const FRAME_LABEL_FONT_SIZE = 12;
 export const FRAME_LABEL_COLOR = 0x999999;
 export const MASK_FILL_COLOR = 0xffffff;
 
+// Components
+export const COMPONENT_SET_PADDING = 20;
+
 // Layout
 export const PANEL_WIDTH = 300;
 

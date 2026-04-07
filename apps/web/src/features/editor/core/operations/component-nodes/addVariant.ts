@@ -1,7 +1,6 @@
 import { useSceneStore } from '@/features/editor/core/stores/scene';
 import { hasComponent } from '@repo/engine/nodes';
 import { deepCloneSubtree } from '@repo/engine/scene';
-import { computeCombinedBounds } from '@repo/engine/geometry';
 
 export function addVariant(componentSetId: string): void {
   const scene = useSceneStore.getState();
@@ -34,12 +33,5 @@ export function addVariant(componentSetId: string): void {
   for (let i = 1; i < clones.length; i++) {
     scene.addNode(clones[i]!, clones[i]!.parentId);
   }
-
-  // Resize ComponentSet to fit all variants
-  const updatedSet = graph.getNode(componentSetId)!;
-  const allVariantIds = updatedSet.components.children!.childrenIds;
-  const bounds = computeCombinedBounds(graph, new Set(allVariantIds));
-  scene.updateComponent(componentSetId, 'transform', {
-    x: bounds.x, y: bounds.y, width: bounds.width, height: bounds.height,
-  });
+  // ComponentSetResizer system auto-resizes the set on next frame
 }
