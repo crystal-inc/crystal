@@ -16,6 +16,7 @@
     "@repo/paint": "workspace:*",
     "@repo/renderer": "workspace:*",
     "@repo/ui-kit": "workspace:*",
+    "fzstd": "^0.1.1",
     "jszip": "^3.10.1",
     "kiwi-schema": "^0.5.0",
     "lucide-react": "^0.577.0",
