@@ -39,15 +39,18 @@ export function deepCloneSubtree(graph: SceneGraph, rootId: string): BaseNode[] 
 }
 
 /**
- * Bubble up a hit-tested node to the nearest ComponentSet root.
- * Single click on anything inside a component selects the ComponentSet.
+ * Bubble up a hit-tested node to the nearest variant (direct child of ComponentSet).
+ * Single click on anything inside a component selects the variant, not the set.
+ * ComponentSet is only selectable via the layers panel.
  */
 export function resolveComponentHitTarget(graph: SceneGraph, nodeId: string): string {
+  let result = nodeId;
   const ancestors = graph.getAncestors(nodeId);
   for (const ancestor of ancestors) {
     if (hasComponent(ancestor, 'componentSet')) {
-      return ancestor.id;
+      return result; // return the child just below the set (= the variant)
     }
+    result = ancestor.id;
   }
   return nodeId;
 }

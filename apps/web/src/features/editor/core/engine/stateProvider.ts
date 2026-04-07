@@ -141,7 +141,7 @@ export function createStateProvider(): CanvasStateProvider {
 
     // Component operations
     createComponentFromSelection: () => createComponent(),
-    createInstance: (componentSetId, position) => createInstanceOp(componentSetId, position),
+    createInstance: (componentSetId, position, variantId) => createInstanceOp(componentSetId, position, variantId),
     removeComponent: (nodeId, key) =>
       useSceneStore.getState().removeComponent(nodeId, key),
 

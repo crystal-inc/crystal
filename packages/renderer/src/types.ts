@@ -83,7 +83,7 @@ export interface CanvasStateProvider {
 
   // Component operations
   createComponentFromSelection(): void;
-  createInstance(componentSetId: string, position: { x: number; y: number }): void;
+  createInstance(componentSetId: string, position: { x: number; y: number }, variantId?: string): void;
   removeComponent<K extends keyof NodeComponents>(nodeId: string, key: K): void;
 
   // Editing

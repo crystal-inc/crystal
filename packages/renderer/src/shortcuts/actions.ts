@@ -82,7 +82,7 @@ export function handleCopy(context: EngineContext): void {
   clipboardNodeIds = [...selectedIds];
 }
 
-/** Paste nodes from internal clipboard. Components create instances, others are cloned. */
+/** Paste nodes from internal clipboard. Variant → instance, ComponentSet → deep clone, others → deep clone. */
 export function handlePaste(context: EngineContext): void {
   if (clipboardNodeIds.length === 0) return;
   const graph = context.state.getGraph();
@@ -92,34 +92,30 @@ export function handlePaste(context: EngineContext): void {
     const node = graph.getNode(id);
     if (!node) continue;
 
-    // Component → create instance
-    if (hasComponent(node, 'component')) {
+    // Variant (component inside a set) → create instance with this variant active
+    if (hasComponent(node, 'component') && !hasComponent(node, 'componentSet')) {
       const parent = graph.getParent(node.id);
       if (parent && hasComponent(parent, 'componentSet')) {
-        const t = node.components.transform;
-        context.state.createInstance(parent.id, { x: t.x + 20, y: t.y + 20 });
+        const t = parent.components.transform;
+        context.state.createInstance(parent.id, { x: t.x + 20, y: t.y + 20 }, node.id);
         continue;
       }
     }
 
-    // Regular node → deep clone
+    // ComponentSet or regular node → deep clone
     const clones = deepCloneSubtree(graph, id);
     if (clones.length === 0) continue;
 
-    // Offset the clone slightly so it's visible
     clones[0]!.components.transform = {
       ...clones[0]!.components.transform,
       x: clones[0]!.components.transform.x + 20,
       y: clones[0]!.components.transform.y + 20,
     };
 
-    // Add root clone at same parent level
-    const originalNode = graph.getNode(id);
-    const parentId = originalNode?.parentId ?? null;
+    const parentId = node.parentId;
     context.state.addNode(clones[0]!, parentId);
     newIds.push(clones[0]!.id);
 
-    // Add descendant clones
     for (let i = 1; i < clones.length; i++) {
       context.state.addNode(clones[i]!, clones[i]!.parentId);
     }

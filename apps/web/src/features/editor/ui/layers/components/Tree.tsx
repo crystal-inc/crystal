@@ -1,5 +1,6 @@
 import { useMemo } from 'react'
 import { DragProvider } from '@repo/ui-kit/list/drag'
+import { hasComponent } from '@repo/engine/nodes'
 import { resolveChildrenIds } from '@repo/engine/scene'
 import { useSceneWithStructure } from '@/features/editor/core/hooks'
 import { useSceneStore } from '@/features/editor/core/stores/scene'
@@ -9,7 +10,7 @@ import { LayersDragRow } from './DragRow'
 import type { BaseNode } from '@repo/engine/nodes'
 import type { SceneGraph } from '@repo/engine/scene'
 
-type FlatItem = { id: string; depth: number }
+type FlatItem = { id: string; key: string; depth: number }
 
 function buildFlatItems(
   rootIds: readonly string[],
@@ -18,17 +19,27 @@ function buildFlatItems(
   graph: SceneGraph,
 ): FlatItem[] {
   const items: FlatItem[] = []
-  const stack: { id: string; depth: number }[] = []
+  const stack: { id: string; key: string; depth: number }[] = []
 
-  for (let i = 0; i < rootIds.length; i++) stack.push({ id: rootIds[i]!, depth: 0 })
+  for (let i = 0; i < rootIds.length; i++) {
+    const id = rootIds[i]!
+    stack.push({ id, key: id, depth: 0 })
+  }
 
   while (stack.length > 0) {
-    const { id, depth } = stack.pop()!
-    items.push({ id, depth })
+    const { id, key, depth } = stack.pop()!
+    items.push({ id, key, depth })
     const node = nodes.get(id)
-    const childrenIds = node ? resolveChildrenIds(graph, node) : []
-    if (childrenIds.length > 0 && !collapsed.has(id)) {
-      for (let i = 0; i < childrenIds.length; i++) stack.push({ id: childrenIds[i]!, depth: depth + 1 })
+    if (!node) continue
+    const childrenIds = resolveChildrenIds(graph, node)
+    // For instances, prefix child keys to avoid duplicates with the variant's real children
+    const isInstance = hasComponent(node, 'instance')
+    const keyPrefix = isInstance ? `${id}:` : ''
+    if (childrenIds.length > 0 && !collapsed.has(key)) {
+      for (let i = 0; i < childrenIds.length; i++) {
+        const childId = childrenIds[i]!
+        stack.push({ id: childId, key: `${keyPrefix}${childId}`, depth: depth + 1 })
+      }
     }
   }
 
@@ -69,7 +80,7 @@ export function LayersTree() {
       onDragEnd={handleDragEnd}
     >
       <div className="flex flex-col gap-0.5">
-        {flatItems.map(({ id, depth }, index) => {
+        {flatItems.map(({ id, key, depth }, index) => {
           const node = allNodes.get(id)
           if (!node) return null
 
@@ -85,7 +96,7 @@ export function LayersTree() {
 
           return (
             <LayersDragRow
-              key={id}
+              key={key}
               nodeId={id}
               depth={depth}
               isDropTarget={isIntoFrame}
