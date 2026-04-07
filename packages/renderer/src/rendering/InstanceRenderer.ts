@@ -5,33 +5,31 @@ import type { NodeSyncRenderer } from './NodeSyncRenderer';
 import type { DirtyFlags } from '../types';
 import type { BaseShape } from '../shapes/BaseShape';
 
+const ALL_SENTINEL = '__all__';
+
 /**
  * Renders component instances by mirroring variant content as a texture snapshot.
  *
- * Each variant is rendered to a Texture once via generateTexture().
- * Each instance displays that texture as a Sprite in its childContainer.
- * Edits to the variant trigger texture regeneration — all instances update.
+ * Textures are cached per variant and only regenerated when the variant or its
+ * subtree is marked dirty. Each instance displays the cached texture as a Sprite.
  *
  * Must be registered AFTER NodeSyncRenderer so variant shapes are up-to-date.
  */
 export class InstanceRenderer extends BaseRenderer {
   readonly name = 'instance';
 
-  /** One texture per variant — shared across all instances of the same variant */
+  /** Cached texture per variant — shared across all instances of the same variant */
   private variantTextures = new Map<string, Texture>();
 
   /** One sprite per instance */
   private instanceSprites = new Map<string, Sprite>();
 
-  /** Defer generateTexture to after the render cycle to avoid GPU conflicts */
-  private pendingUpdates = false;
-
   shouldUpdate(dirty: DirtyFlags): boolean {
     return dirty.nodes.size > 0;
   }
 
-  update(_dirty: DirtyFlags): void {
-    this.syncInstances();
+  update(dirty: DirtyFlags): void {
+    this.syncInstances(dirty);
   }
 
   private getNodeSync(): NodeSyncRenderer | undefined {
@@ -43,20 +41,39 @@ export class InstanceRenderer extends BaseRenderer {
     return asFrame.childContainer ?? null;
   }
 
-  private syncInstances(): void {
+  private syncInstances(dirty: DirtyFlags): void {
     const graph = this.context.state.getGraph();
     const allNodes = graph.getAllNodes();
     const nodeSync = this.getNodeSync();
     if (!nodeSync) return;
 
     const activeInstanceIds = new Set<string>();
-    const dirtyVariantIds = new Set<string>();
+    const activeVariantIds = new Set<string>();
+    const variantsToRegenerate = new Set<string>();
+    const isFullSync = dirty.nodes.has(ALL_SENTINEL);
 
-    // Collect active instances and their variant IDs
+    // Collect active instances and determine which variants need regeneration
     for (const [, node] of allNodes) {
       if (!hasComponent(node, 'instance')) continue;
       activeInstanceIds.add(node.id);
-      dirtyVariantIds.add(node.components.instance.activeVariantId);
+      const variantId = node.components.instance.activeVariantId;
+      activeVariantIds.add(variantId);
+
+      // Regenerate if: new variant (no cached texture), full sync, or variant/instance is dirty
+      if (!this.variantTextures.has(variantId) || isFullSync || dirty.nodes.has(variantId) || dirty.nodes.has(node.id)) {
+        variantsToRegenerate.add(variantId);
+      }
+    }
+
+    // Also check if any descendant of a variant is dirty
+    if (!isFullSync) {
+      for (const variantId of activeVariantIds) {
+        if (variantsToRegenerate.has(variantId)) continue;
+        const descendants = graph.getDescendants(variantId);
+        if (descendants.some((d) => dirty.nodes.has(d.id))) {
+          variantsToRegenerate.add(variantId);
+        }
+      }
     }
 
     // No instances — cleanup and bail
@@ -65,12 +82,11 @@ export class InstanceRenderer extends BaseRenderer {
       return;
     }
 
-    // Regenerate textures for dirty variants
-    for (const variantId of dirtyVariantIds) {
+    // Regenerate only dirty variant textures
+    for (const variantId of variantsToRegenerate) {
       const variantShape = nodeSync.getShape(variantId);
       if (!variantShape) continue;
 
-      // Destroy old texture
       const oldTexture = this.variantTextures.get(variantId);
       if (oldTexture) {
         oldTexture.destroy(true);
@@ -83,7 +99,6 @@ export class InstanceRenderer extends BaseRenderer {
         });
         this.variantTextures.set(variantId, texture);
       } catch {
-        // generateTexture can fail if container has no renderable content
         this.variantTextures.delete(variantId);
       }
     }
@@ -125,7 +140,7 @@ export class InstanceRenderer extends BaseRenderer {
 
     // Cleanup unused variant textures
     for (const [variantId, texture] of this.variantTextures) {
-      if (!dirtyVariantIds.has(variantId)) {
+      if (!activeVariantIds.has(variantId)) {
         texture.destroy(true);
         this.variantTextures.delete(variantId);
       }
