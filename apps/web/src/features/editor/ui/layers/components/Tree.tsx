@@ -19,26 +19,28 @@ function buildFlatItems(
   graph: SceneGraph,
 ): FlatItem[] {
   const items: FlatItem[] = []
-  const stack: { id: string; key: string; depth: number }[] = []
+  // keyPrefix propagates through the subtree — all descendants of an instance
+  // get prefixed keys to avoid React key collisions with the real variant nodes.
+  const stack: { id: string; keyPrefix: string; depth: number }[] = []
 
   for (let i = 0; i < rootIds.length; i++) {
     const id = rootIds[i]!
-    stack.push({ id, key: id, depth: 0 })
+    stack.push({ id, keyPrefix: '', depth: 0 })
   }
 
   while (stack.length > 0) {
-    const { id, key, depth } = stack.pop()!
+    const { id, keyPrefix, depth } = stack.pop()!
+    const key = `${keyPrefix}${id}`
     items.push({ id, key, depth })
     const node = nodes.get(id)
     if (!node) continue
     const childrenIds = resolveChildrenIds(graph, node)
-    // For instances, prefix child keys to avoid duplicates with the variant's real children
-    const isInstance = hasComponent(node, 'instance')
-    const keyPrefix = isInstance ? `${id}:` : ''
-    if (childrenIds.length > 0 && !collapsed.has(key)) {
+    // Instance children get a prefix that propagates to all descendants
+    const childPrefix = hasComponent(node, 'instance') ? `${key}:` : keyPrefix
+    if (childrenIds.length > 0 && !collapsed.has(id)) {
       for (let i = 0; i < childrenIds.length; i++) {
         const childId = childrenIds[i]!
-        stack.push({ id: childId, key: `${keyPrefix}${childId}`, depth: depth + 1 })
+        stack.push({ id: childId, keyPrefix: childPrefix, depth: depth + 1 })
       }
     }
   }
