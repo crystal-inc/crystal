@@ -1,11 +1,7 @@
-import { useWorkspaceStore } from '@/features/editor/core/stores/workspace';
+import { useWorkspace } from '@/features/editor/core/hooks/useWorkspace';
 
 export function LayersPages() {
-  const workspace = useWorkspaceStore((s) => s.workspace);
-  const activePageId = useWorkspaceStore((s) => s.activePageId);
-  const pages = useWorkspaceStore((s) => s.pages);
-  const switchPage = useWorkspaceStore((s) => s.switchPage);
-  const addPage = useWorkspaceStore((s) => s.addPage);
+  const { workspace, activePageId, pages, switchPage, addPage } = useWorkspace();
 
   if (!workspace) return null;
 

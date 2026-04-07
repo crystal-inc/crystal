@@ -1,12 +1,12 @@
 import { nanoid } from 'nanoid';
 import type { FigmaBlob, FigmaNodeChange as NodeChange } from './parseFigFile';
 import type { BaseNode, NodeType } from '@repo/engine/nodes';
-import type { BlendMode } from '@repo/paint';
 import type { FigmaTreeNode } from './buildTree';
 import { convertTransform } from './convertTransform';
 import { convertFills, convertStrokes, hasImageFill } from './convertPaint';
 import { convertEffects } from './convertEffects';
 import { convertText } from './convertText';
+import { convertBlendMode } from './convertBlendMode';
 import { createNode } from '@repo/engine/nodes';
 
 export interface ConvertResult {
@@ -52,10 +52,6 @@ function mapNodeType(figmaType: string, nc: NodeChange): NodeType | null {
   return null;
 }
 
-function convertBlendMode(mode: string | undefined): BlendMode {
-  if (!mode || mode === 'PASS_THROUGH' || mode === 'NORMAL') return 'normal';
-  return mode.toLowerCase().replace(/_/g, '-') as BlendMode;
-}
 
 function resolveCornerRadius(
   nc: NodeChange,
@@ -88,11 +84,12 @@ function resolveImageSrc(nc: NodeChange, blobs: FigmaBlob[], zipImages: Map<stri
   // Convert bytes to data URL so PixiJS can identify the format
   function toDataUrl(bytes: Uint8Array): string {
     const mime = detectMime(bytes);
-    let binary = '';
-    for (let i = 0; i < bytes.length; i++) {
-      binary += String.fromCharCode(bytes[i]);
+    // Encode in 8KB chunks to avoid O(n²) string concatenation
+    const chunks: string[] = [];
+    for (let i = 0; i < bytes.length; i += 8192) {
+      chunks.push(String.fromCharCode(...bytes.subarray(i, i + 8192)));
     }
-    return `data:${mime};base64,${btoa(binary)}`;
+    return `data:${mime};base64,${btoa(chunks.join(''))}`;
   }
 
   // Try ZIP images first (modern .fig format) — match by image hash
