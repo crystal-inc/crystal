@@ -5,7 +5,7 @@ import { PrimaryLayersPanel } from './LayersPanel';
 import { PrimaryPropertiesPanel } from './PropertiesPanel';
 import { PrimaryToolbar } from './Toolbar';
 import { useAutoSave } from '@/features/editor/core/hooks/useAutoSave';
-import { useWorkspaceStore } from '@/features/editor/core/stores/workspace';
+import { useWorkspace } from '@/features/editor/core/hooks/useWorkspace';
 
 interface PrimaryLayoutProps {
   workspaceId: string;
@@ -15,7 +15,7 @@ interface PrimaryLayoutProps {
 export function PrimaryLayout({ workspaceId, onNavigateHome }: PrimaryLayoutProps) {
   const [ready, setReady] = useState(false);
   const [error, setError] = useState(false);
-  const loadWorkspace = useWorkspaceStore((s) => s.loadWorkspace);
+  const { loadWorkspace } = useWorkspace();
 
   useEffect(() => {
     setReady(false);

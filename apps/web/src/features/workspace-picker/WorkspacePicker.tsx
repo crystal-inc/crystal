@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef } from 'react';
 import { storage } from '@/features/editor/core/storage';
-import { useWorkspaceStore } from '@/features/editor/core/stores/workspace';
+import { useWorkspace } from '@/features/editor/core/hooks/useWorkspace';
 import type { WorkspaceMetadata } from '@/features/editor/core/types/workspace';
 import { importFigFile } from '@/features/figma-import';
 
@@ -18,7 +18,7 @@ export function WorkspacePicker({
   const [importing, setImporting] = useState(false);
   const [importError, setImportError] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
-  const createWorkspace = useWorkspaceStore((s) => s.createWorkspace);
+  const { createWorkspace } = useWorkspace();
 
   useEffect(() => {
     storage.listWorkspaces().then((list) => {

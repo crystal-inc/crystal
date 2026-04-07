@@ -2,6 +2,7 @@ import { nanoid } from 'nanoid';
 import { DEFAULT_VIEWPORT } from '@repo/engine/geometry';
 import type { Workspace, Page } from '@/features/editor/core/types/workspace';
 import type { SerializedSceneSnapshot } from '@repo/engine/scene';
+import type { BaseNode } from '@repo/engine/nodes';
 import { parseFigFile } from './parseFigFile';
 import { buildTree } from './buildTree';
 import { convertFigmaTree } from './convertNode';
@@ -28,7 +29,7 @@ export async function importFigFile(
     const pageId = nanoid();
     const { nodes, rootIds } = convertFigmaTree(canvas.children, blobs, zipImages);
 
-    const nodesRecord: Record<string, any> = {};
+    const nodesRecord: Record<string, BaseNode> = {};
     for (const node of nodes) {
       nodesRecord[node.id] = node;
     }

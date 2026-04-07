@@ -202,7 +202,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
 
     set({ workspace: updatedWs, activePageId: newActiveId, pages: nextPages });
     // Delete only the removed page, not all pages
-    storage.deletePage(id);
+    storage.deletePage(id).catch(() => {});
   },
 
   renamePage: (id, name) => {

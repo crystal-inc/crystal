@@ -62,6 +62,8 @@ export interface FigmaPaint {
   transform?: FigmaMatrix;
   image?: FigmaImage;
   imageScaleMode?: string;
+  rotation?: number;
+  scale?: number;
 }
 
 export interface FigmaEffect {

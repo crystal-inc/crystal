@@ -1,13 +1,9 @@
 import type { FigmaPaint } from './parseFigFile';
-import type { Fill, Stroke, Paint, RGBA, BlendMode, ColorStop } from '@repo/paint';
+import type { Fill, Stroke, Paint, RGBA, ColorStop } from '@repo/paint';
+import { convertBlendMode } from './convertBlendMode';
 
 function convertColor(color: { r: number; g: number; b: number; a: number }): RGBA {
   return { r: color.r, g: color.g, b: color.b, a: color.a };
-}
-
-function convertBlendMode(mode: string | undefined): BlendMode {
-  if (!mode || mode === 'PASS_THROUGH' || mode === 'NORMAL') return 'normal';
-  return mode.toLowerCase().replace(/_/g, '-') as BlendMode;
 }
 
 function convertStops(stops: Array<{ color: { r: number; g: number; b: number; a: number }; position: number }>): ColorStop[] {
@@ -30,7 +26,7 @@ function convertPaintType(paint: FigmaPaint): Paint | undefined {
     return {
       type: 'linear-gradient',
       stops: convertStops(paint.stops),
-      angle: (paint as any).rotation ?? 0,
+      angle: paint.rotation ?? 0,
     };
   }
 
@@ -50,7 +46,7 @@ function convertPaintType(paint: FigmaPaint): Paint | undefined {
       type: 'angular-gradient',
       stops: convertStops(paint.stops),
       center: { x: 0.5, y: 0.5 },
-      angle: (paint as any).rotation ?? 0,
+      angle: paint.rotation ?? 0,
     };
   }
 
