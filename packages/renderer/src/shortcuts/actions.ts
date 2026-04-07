@@ -26,14 +26,37 @@ export function handleEnterEditing(context: EngineContext): void {
 export function handleDelete(context: EngineContext): void {
   const { selectedIds } = context.state.getSelection();
   if (selectedIds.size === 0) return;
+
+  // Track ComponentSets that may become empty after deletion
+  const parentSetsToCheck = new Set<string>();
+  const graph = context.state.getGraph();
+
   for (const id of selectedIds) {
-    const graph = context.state.getGraph();
+    const node = graph.getNode(id);
+    if (node?.parentId) {
+      const parent = graph.getNode(node.parentId);
+      if (parent && hasComponent(parent, 'componentSet')) {
+        parentSetsToCheck.add(parent.id);
+      }
+    }
     for (const desc of graph.getDescendants(id)) {
       context.state.clearLock(desc.id);
     }
     context.state.clearLock(id);
     context.state.removeNode(id);
   }
+
+  // Remove empty ComponentSets (no variants left)
+  for (const setId of parentSetsToCheck) {
+    const setNode = context.state.getGraph().getNode(setId);
+    if (setNode && hasComponent(setNode, 'children')) {
+      const remainingChildren = setNode.components.children.childrenIds.length;
+      if (remainingChildren === 0) {
+        context.state.removeNode(setId);
+      }
+    }
+  }
+
   context.state.clearSelection();
 }
 
