@@ -1,5 +1,6 @@
 import { decodeBinarySchema, compileSchema } from 'kiwi-schema';
 import { inflate, inflateRaw } from 'pako';
+import { decompress as zstdDecompress } from 'fzstd';
 import JSZip from 'jszip';
 
 export interface ParsedFigFile {
@@ -205,12 +206,22 @@ export async function parseFigFile(file: File): Promise<ParsedFigFile> {
 
   const [schemaCompressed, dataCompressed] = files;
 
-  // Decompress chunks — try both zlib (inflate) and raw deflate (inflateRaw)
+  // Detect compression format and decompress
   function decompress(data: Uint8Array): Uint8Array {
-    try {
+    // Zstandard: magic bytes 28 b5 2f fd
+    if (data.length >= 4 && data[0] === 0x28 && data[1] === 0xb5 && data[2] === 0x2f && data[3] === 0xfd) {
+      return zstdDecompress(data);
+    }
+    // Zlib: first byte 78 (deflate with zlib header)
+    if (data.length >= 2 && data[0] === 0x78) {
       return inflate(data);
-    } catch {
+    }
+    // Raw deflate
+    try {
       return inflateRaw(data);
+    } catch {
+      // Not compressed — return as-is
+      return data;
     }
   }
 
