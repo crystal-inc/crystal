@@ -30,8 +30,8 @@ const SKIP_TYPES = new Set(['SLICE', 'CONNECTOR', 'NONE']);
 function mapNodeType(figmaType: string, nc: NodeChange): NodeType | null {
   if (SKIP_TYPES.has(figmaType)) return null;
 
-  // Check for image fill first — overrides shape type
-  if (hasImageFill(nc.fillPaints)) return 'image';
+  // Check for image fill first — overrides shape type (check both fillPaints and backgroundPaints)
+  if (hasImageFill(nc.fillPaints) || hasImageFill(nc.backgroundPaints)) return 'image';
 
   if (FRAME_TYPES.has(figmaType)) return 'frame';
   if (figmaType === 'RECTANGLE' || figmaType === 'ROUNDED_RECTANGLE') return 'rect';
@@ -72,15 +72,24 @@ function resolveCornerRadius(
 }
 
 function resolveImageSrc(nc: NodeChange, blobs: FigmaBlob[], zipImages: Map<string, Uint8Array>): string | null {
-  const imgPaint = hasImageFill(nc.fillPaints);
+  const imgPaint = hasImageFill(nc.fillPaints) ?? hasImageFill(nc.backgroundPaints);
   if (!imgPaint) return null;
+
+  // Detect MIME type from image bytes
+  function detectMime(bytes: Uint8Array): string {
+    if (bytes[0] === 0x89 && bytes[1] === 0x50) return 'image/png';
+    if (bytes[0] === 0xff && bytes[1] === 0xd8) return 'image/jpeg';
+    if (bytes[0] === 0x47 && bytes[1] === 0x49) return 'image/gif';
+    if (bytes[0] === 0x52 && bytes[1] === 0x49) return 'image/webp';
+    return 'image/png'; // fallback
+  }
 
   // Try ZIP images first (modern .fig format) — match by image hash
   if (imgPaint.image?.hash) {
     const hashHex = Array.from(imgPaint.image.hash).map(b => b.toString(16).padStart(2, '0')).join('');
     const imgBytes = zipImages.get(hashHex);
     if (imgBytes) {
-      return URL.createObjectURL(new Blob([imgBytes.buffer as ArrayBuffer]));
+      return URL.createObjectURL(new Blob([imgBytes.buffer as ArrayBuffer], { type: detectMime(imgBytes) }));
     }
   }
 
@@ -89,7 +98,7 @@ function resolveImageSrc(nc: NodeChange, blobs: FigmaBlob[], zipImages: Map<stri
   if (blobIndex != null && blobIndex >= 0 && blobIndex < blobs.length) {
     const blob = blobs[blobIndex];
     if (blob?.bytes) {
-      return URL.createObjectURL(new Blob([blob.bytes.buffer as ArrayBuffer]));
+      return URL.createObjectURL(new Blob([blob.bytes.buffer as ArrayBuffer], { type: detectMime(blob.bytes) }));
     }
   }
 
