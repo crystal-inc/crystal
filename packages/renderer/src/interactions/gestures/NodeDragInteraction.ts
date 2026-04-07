@@ -38,6 +38,7 @@ interface MoveState {
 
 export class NodeDragInteraction implements CanvasInteraction {
   private moveState: MoveState | null = null;
+  private otherStartPositions: Map<string, { x: number; y: number }> | null = null;
   private readonly dropHighlight: DropHighlight;
   private readonly dwell: FrameEnterDwell;
 
@@ -121,6 +122,15 @@ export class NodeDragInteraction implements CanvasInteraction {
       excludeIds,
     };
 
+    // Cache world positions of other selected nodes for multi-selection drag
+    const { selectedIds: currentSelected } = state.getSelection();
+    this.otherStartPositions = new Map();
+    for (const id of currentSelected) {
+      if (id === dragNodeId) continue;
+      const wp = getWorldTransform(activeGraph, id);
+      this.otherStartPositions.set(id, { x: wp.x, y: wp.y });
+    }
+
     this.dropHighlight.start(dragNodeId);
     return true;
   }
@@ -169,6 +179,7 @@ export class NodeDragInteraction implements CanvasInteraction {
       // Stay in current parent while waiting.
       const parentOffset = getParentWorldOffset(graph, currentParentId);
       state.updateComponent(nodeId, 'transform', { x: targetWorldX - parentOffset.x, y: targetWorldY - parentOffset.y });
+      this.moveOtherSelected(state, graph, nodeId, worldPoint);
     } else {
       // Leaving a frame or moving within the same parent — immediate, no dwell.
       this.dwell.cancel();
@@ -184,10 +195,38 @@ export class NodeDragInteraction implements CanvasInteraction {
       const effectiveParentId = enterLocked ? currentParentId : candidateParentId;
       const parentOffset = getParentWorldOffset(graph, effectiveParentId);
       state.updateComponent(nodeId, 'transform', { x: targetWorldX - parentOffset.x, y: targetWorldY - parentOffset.y });
+      this.moveOtherSelected(state, graph, nodeId, worldPoint);
 
       if (candidateParentId !== currentParentId && !enterLocked) {
         state.moveNode(nodeId, candidateParentId);
       }
+    }
+  }
+
+  /** Move all other selected nodes by the same cursor delta as the primary node. */
+  private moveOtherSelected(
+    state: EngineContext['state'],
+    graph: ReturnType<EngineContext['state']['getGraph']>,
+    primaryId: string,
+    worldPoint: Point,
+  ): void {
+    if (!this.moveState) return;
+    const { cursorStartWorldX, cursorStartWorldY } = this.moveState;
+    const dx = worldPoint.x - cursorStartWorldX;
+    const dy = worldPoint.y - cursorStartWorldY;
+    const { selectedIds } = state.getSelection();
+
+    for (const id of selectedIds) {
+      if (id === primaryId) continue;
+      const node = graph.getNode(id);
+      if (!node) continue;
+      const startWorld = this.otherStartPositions?.get(id);
+      if (!startWorld) continue;
+      const parentOffset = getParentWorldOffset(graph, node.parentId);
+      state.updateComponent(id, 'transform', {
+        x: startWorld.x + dx - parentOffset.x,
+        y: startWorld.y + dy - parentOffset.y,
+      });
     }
   }
 
@@ -211,5 +250,6 @@ export class NodeDragInteraction implements CanvasInteraction {
     this.dropHighlight.stop();
     this.context.getPlugin<SnapRenderer>('snap')?.clearGuides();
     this.moveState = null;
+    this.otherStartPositions = null;
   }
 }
