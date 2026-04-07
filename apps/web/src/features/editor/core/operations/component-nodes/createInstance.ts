@@ -1,12 +1,13 @@
 import { useSceneStore } from '@/features/editor/core/stores/scene';
 import { useSelectionStore } from '@/features/editor/core/stores/selection';
 import { createNode, hasComponent } from '@repo/engine/nodes';
-import { findFrameAtPoint } from '@repo/engine/scene';
+import { findFrameAtPoint, isInsideComponent } from '@repo/engine/scene';
 import { getParentWorldOffset } from '@repo/engine/geometry';
 
 export function createInstance(
   componentSetId: string,
   position: { x: number; y: number },
+  variantId?: string,
 ): void {
   const scene = useSceneStore.getState();
   const selection = useSelectionStore.getState();
@@ -15,8 +16,8 @@ export function createInstance(
   const setNode = graph.getNode(componentSetId);
   if (!setNode || !hasComponent(setNode, 'componentSet')) return;
 
-  const defaultVariantId = setNode.components.componentSet.defaultVariantId;
-  const variant = graph.getNode(defaultVariantId);
+  const activeVariantId = variantId ?? setNode.components.componentSet.defaultVariantId;
+  const variant = graph.getNode(activeVariantId);
   if (!variant) return;
 
   const { width, height } = variant.components.transform;
@@ -30,7 +31,15 @@ export function createInstance(
     fills: { fills: [] },
   });
 
-  const frameId = findFrameAtPoint(graph, position.x, position.y);
+  // Find parent frame — skip any frame that is part of a component
+  const rawFrameId = findFrameAtPoint(graph, position.x, position.y);
+  const frameId = rawFrameId
+    && !hasComponent(graph.getNode(rawFrameId)!, 'componentSet')
+    && !hasComponent(graph.getNode(rawFrameId)!, 'component')
+    && !isInsideComponent(graph, rawFrameId)
+    ? rawFrameId
+    : null;
+
   if (frameId) {
     const offset = getParentWorldOffset(graph, frameId);
     instance.components.transform.x -= offset.x;
@@ -42,7 +51,7 @@ export function createInstance(
 
   scene.updateComponent(instance.id, 'instance', {
     mainComponentId: componentSetId,
-    activeVariantId: defaultVariantId,
+    activeVariantId,
   });
 
   scene.updateNode(instance.id, { name: setNode.name });

@@ -1,8 +1,11 @@
+import { hasComponent } from '@repo/engine/nodes';
 import { deepCloneSubtree } from '@repo/engine/scene';
 import type { EngineContext } from '../../core/EnginePlugin';
 
 /**
- * Duplicate a node for alt+drag via deep clone.
+ * Duplicate a node for alt+drag.
+ * Variant (component inside set) → creates an instance.
+ * ComponentSet or regular nodes → deep clone.
  * Returns the new node ID to drag, or null if duplication was not possible.
  */
 export function duplicateForDrag(context: EngineContext, nodeId: string): string | null {
@@ -10,7 +13,18 @@ export function duplicateForDrag(context: EngineContext, nodeId: string): string
   const node = graph.getNode(nodeId);
   if (!node) return null;
 
-  // Deep clone at same position
+  // Variant (component inside a set) → create instance with this variant active
+  if (hasComponent(node, 'component') && !hasComponent(node, 'componentSet')) {
+    const parent = graph.getParent(nodeId);
+    if (parent && hasComponent(parent, 'componentSet')) {
+      const t = parent.components.transform;
+      context.state.createInstance(parent.id, { x: t.x + 20, y: t.y + 20 }, nodeId);
+      const { selectedIds } = context.state.getSelection();
+      return [...selectedIds][0] ?? null;
+    }
+  }
+
+  // ComponentSet or regular node → deep clone
   const clones = deepCloneSubtree(graph, nodeId);
   if (clones.length === 0) return null;
 
