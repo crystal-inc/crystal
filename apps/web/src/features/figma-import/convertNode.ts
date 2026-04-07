@@ -80,8 +80,19 @@ function resolveImageSrc(nc: NodeChange, blobs: FigmaBlob[], zipImages: Map<stri
     if (bytes[0] === 0x89 && bytes[1] === 0x50) return 'image/png';
     if (bytes[0] === 0xff && bytes[1] === 0xd8) return 'image/jpeg';
     if (bytes[0] === 0x47 && bytes[1] === 0x49) return 'image/gif';
-    if (bytes[0] === 0x52 && bytes[1] === 0x49) return 'image/webp';
-    return 'image/png'; // fallback
+    if (bytes[0] === 0x52 && bytes[1] === 0x49 && bytes.length > 9 && bytes[8] === 0x57 && bytes[9] === 0x45) return 'image/webp';
+    if (bytes[0] === 0x3c) return 'image/svg+xml';
+    return 'image/png'; // fallback — PixiJS needs a known type
+  }
+
+  // Convert bytes to data URL so PixiJS can identify the format
+  function toDataUrl(bytes: Uint8Array): string {
+    const mime = detectMime(bytes);
+    let binary = '';
+    for (let i = 0; i < bytes.length; i++) {
+      binary += String.fromCharCode(bytes[i]);
+    }
+    return `data:${mime};base64,${btoa(binary)}`;
   }
 
   // Try ZIP images first (modern .fig format) — match by image hash
@@ -89,7 +100,7 @@ function resolveImageSrc(nc: NodeChange, blobs: FigmaBlob[], zipImages: Map<stri
     const hashHex = Array.from(imgPaint.image.hash).map(b => b.toString(16).padStart(2, '0')).join('');
     const imgBytes = zipImages.get(hashHex);
     if (imgBytes) {
-      return URL.createObjectURL(new Blob([imgBytes.buffer as ArrayBuffer], { type: detectMime(imgBytes) }));
+      return toDataUrl(imgBytes);
     }
   }
 
@@ -98,7 +109,7 @@ function resolveImageSrc(nc: NodeChange, blobs: FigmaBlob[], zipImages: Map<stri
   if (blobIndex != null && blobIndex >= 0 && blobIndex < blobs.length) {
     const blob = blobs[blobIndex];
     if (blob?.bytes) {
-      return URL.createObjectURL(new Blob([blob.bytes.buffer as ArrayBuffer], { type: detectMime(blob.bytes) }));
+      return toDataUrl(blob.bytes);
     }
   }
 
