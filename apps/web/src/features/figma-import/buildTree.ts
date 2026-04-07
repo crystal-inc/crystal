@@ -1,4 +1,4 @@
-import type { NodeChange } from 'fig-kiwi/schema-defs';
+import type { FigmaNodeChange as NodeChange } from './parseFigFile';
 
 export interface FigmaTreeNode {
   node: NodeChange;
