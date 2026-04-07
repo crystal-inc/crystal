@@ -44,7 +44,7 @@ export class FrameShape extends BaseShape {
     this.label.visible = !hasComponent(this.node, 'componentSet');
     this.redraw();
     this.clipRegion.updateClip(this.node);
-    this.dashedBorder.update(this.node);
+    this.dashedBorder.update(this.node, this.context.state.getGraph());
   }
 
   protected onUpdate(): void {
@@ -52,7 +52,7 @@ export class FrameShape extends BaseShape {
     this.label.visible = !hasComponent(this.node, 'componentSet');
     this.redraw();
     this.clipRegion.updateClip(this.node);
-    this.dashedBorder.update(this.node);
+    this.dashedBorder.update(this.node, this.context.state.getGraph());
   }
 
   protected onDestroy(): void {
