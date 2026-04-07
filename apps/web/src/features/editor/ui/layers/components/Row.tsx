@@ -1,16 +1,17 @@
-import { ChevronDown } from 'lucide-react'
+import { ChevronDown, Square, Circle, Type, Minus, ArrowRight, LayoutGrid } from 'lucide-react'
+import type { LucideIcon } from 'lucide-react'
 import { useSelection, useSceneActions } from '@/features/editor/core/hooks'
 import { useLayersContext } from '../context/LayersContext'
 import { hasComponent } from '@repo/engine/nodes'
 import type { BaseNode } from '@repo/engine/nodes'
 
-const TYPE_ICONS: Record<string, string> = {
-  frame: '⊞',
-  rect: '□',
-  ellipse: '○',
-  text: 'T',
-  line: '—',
-  arrow: '→',
+const TYPE_ICONS: Record<string, LucideIcon> = {
+  frame: LayoutGrid,
+  rect: Square,
+  ellipse: Circle,
+  text: Type,
+  line: Minus,
+  arrow: ArrowRight,
 }
 
 function getNodeIcon(
@@ -65,12 +66,12 @@ export function LayersRow({ nodeId, depth, isDropTarget }: LayersRowProps) {
       onClick={handleClick}
       onMouseEnter={() => setHovered(nodeId)}
       onMouseLeave={() => setHovered(null)}
-      className={`flex items-center gap-1.5 w-full text-left py-1 px-2 rounded-md cursor-pointer transition-colors text-[11px] ${
+      className={`flex items-center gap-1.5 w-full text-left py-1.5 px-2 rounded-lg cursor-pointer transition-all duration-150 text-[11px] ${
         isDropTarget
-          ? 'ring-1 ring-inset ring-primary bg-primary/10 text-primary'
+          ? 'ring-1 ring-inset ring-primary bg-primary/8 text-primary'
           : isSelected
-            ? 'bg-primary/8 text-primary'
-            : 'text-foreground-secondary hover:bg-surface-hover'
+            ? 'bg-primary/8 text-primary font-medium'
+            : 'text-foreground-secondary hover:bg-surface-hover hover:text-foreground'
       } ${!isVisible ? 'opacity-50' : ''}`}
       style={{ paddingLeft: `${depth * 16 + 8}px` }}
     >
@@ -91,11 +92,14 @@ export function LayersRow({ nodeId, depth, isDropTarget }: LayersRowProps) {
       ) : (
         <span className="w-3.5 h-3.5 shrink-0" />
       )}
-      <span
-        className={`shrink-0 text-[10px] ${isSelected ? 'text-primary' : 'text-foreground-muted'}`}
-      >
-        {getNodeIcon(nodeType, node, getAncestors)}
-      </span>
+      {(() => {
+        const Icon = TYPE_ICONS[nodeType]
+        return (
+          <span className={`shrink-0 ${isSelected ? 'text-primary/60' : 'text-foreground-muted'}`}>
+            {Icon ? <Icon size={12} /> : <span className="text-[10px]">?</span>}
+          </span>
+        )
+      })()}
       <span className="truncate">{nodeName}</span>
     </button>
   )
