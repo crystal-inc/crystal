@@ -1,7 +1,7 @@
 import type { BaseNode } from '../nodes/types';
 import type { SceneGraph } from './SceneGraph';
 import type { Bounds } from '../geometry/types';
-import { hasComponent } from '../nodes/guards';
+import { hasComponent, isInertContainer } from '../nodes/guards';
 import { overlapsFrame } from '../geometry/bounds';
 import { createNode } from '../nodes/factory';
 import { computeCombinedBounds } from '../geometry/transform';
@@ -39,6 +39,7 @@ export function findFrameAtPoint(
     }
 
     if (n.type !== 'frame') return null;
+    if (isInertContainer(n)) return null;
     if (
       worldX >= nx &&
       worldX <= nx + t.width &&
@@ -93,6 +94,8 @@ export function findDropTargetFrame(
     }
 
     if (node.type !== 'frame') return null;
+    // Inert containers accept only their own children, not external nodes
+    if (isInertContainer(node) && lockedNodeId && !node.components.children?.childrenIds.includes(lockedNodeId)) return null;
     return overlapsFrame(
       draggedBounds,
       { x: worldX, y: worldY, width: t.width, height: t.height },
