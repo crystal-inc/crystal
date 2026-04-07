@@ -1,4 +1,8 @@
-import { useSelection, useTool, useSceneActions } from '@/features/editor/core/hooks'
+import {
+  useSelection,
+  useTool,
+  useSceneActions,
+} from '@/features/editor/core/hooks';
 import {
   hasFill,
   hasStroke,
@@ -7,8 +11,8 @@ import {
   hasEffects,
   hasArrowheads,
   hasImage,
-} from '@/features/editor/core/constants'
-import { Properties } from '@/features/editor/ui/properties'
+} from '@/features/editor/core/constants';
+import { Properties } from '@/features/editor/ui/properties';
 import {
   NodeNameInput,
   FramePresetsGrid,
@@ -28,24 +32,42 @@ import {
 } from '@/features/editor/ui/properties/sections'
 
 export function PrimaryPropertiesPanel() {
-  const { selectedIds, editingPathId } = useSelection()
-  const { activeTool } = useTool()
-  const { getNode } = useSceneActions()
+  const { selectedIds, editingPathId } = useSelection();
+  const { activeTool } = useTool();
+  const { getNode } = useSceneActions();
 
   // Path edit mode — show path vertex editor
-  if (editingPathId) return <PathEditSection />
+  if (editingPathId)
+    return (
+      <div className='pt-3'>
+        <PathEditSection />
+      </div>
+    );
 
   if (selectedIds.size === 0) {
-    if (activeTool === 'frame') return <FramePresetsGrid />
-    return <BackgroundInputs />
+    if (activeTool === 'frame')
+      return (
+        <div className='pt-3'>
+          <FramePresetsGrid />
+        </div>
+      );
+    return (
+      <div className='pt-3'>
+        <BackgroundInputs />
+      </div>
+    );
   }
 
   if (selectedIds.size > 1)
-    return <MultiSelectionInfo count={selectedIds.size} />
+    return (
+      <div className='pt-3'>
+        <MultiSelectionInfo count={selectedIds.size} />
+      </div>
+    );
 
-  const nodeId = [...selectedIds][0]
-  const node = getNode(nodeId)
-  if (!node) return null
+  const nodeId = [...selectedIds][0];
+  const node = getNode(nodeId);
+  if (!node) return null;
 
   return (
     <Properties.Stack>
@@ -61,5 +83,5 @@ export function PrimaryPropertiesPanel() {
       {hasArrowheads(node) && <ArrowheadInputs nodeId={node.id} />}
       {hasImage(node) && <ImageInputs nodeId={node.id} />}
     </Properties.Stack>
-  )
+  );
 }

@@ -10,6 +10,7 @@ import { IconButton } from '@repo/ui-kit/buttons/IconButton';
 import { Select } from '@repo/ui-kit/inputs/Select';
 import { InputRow } from '@repo/ui-kit/inputs/InputRow';
 import { ColorSwatch, ColorPickerPopover } from '@repo/ui-kit/color';
+import { StrokeWidthIcon } from '@repo/ui-kit/icons';
 import { DocumentColors, ColorStylesPanel } from '@/features/editor/ui/properties/color';
 import { BLEND_OPTIONS } from '@/features/editor/core/constants';
 
@@ -46,8 +47,8 @@ export function StrokeInputs({ nodeId }: { nodeId: string }) {
       <Properties.Stack gap="1.5">
         {strokes.map((stroke, i) => (
           <Properties.Stack key={i}>
-            <InputRow>
-              <ColorSwatch paint={stroke.paint} size={16} onClick={(e) => openPicker(i, e)} />
+            <InputRow className="group">
+              <ColorSwatch paint={stroke.paint} size={18} onClick={(e) => openPicker(i, e)} />
               {pickerIndex === i && anchorRect && (
                 <ColorPickerPopover
                   paint={stroke.paint}
@@ -69,25 +70,42 @@ export function StrokeInputs({ nodeId }: { nodeId: string }) {
               <span className="flex-1 text-[11px] text-foreground font-mono truncate">
                 {stroke.paint.type === 'solid' ? rgbaToHex(stroke.paint.color) : stroke.paint.type}
               </span>
-              <IconButton icon={stroke.visible ? Eye : EyeOff} variant="compact" onClick={() => toggleStrokeVisibility(i)} />
+              <ScrubInput
+                value={Math.round(stroke.opacity * 100)}
+                onChange={(v) => updateStroke(i, { opacity: v / 100 })}
+                suffix="%"
+                min={0}
+                max={100}
+                transparent
+                className="!w-16 !px-1"
+              />
+              <IconButton icon={stroke.visible ? Eye : EyeOff} variant="compact" className="opacity-60 group-hover:opacity-100 transition-opacity" onClick={() => toggleStrokeVisibility(i)} />
               <IconButton icon={Minus} variant="compact" onClick={() => removeStroke(i)} />
             </InputRow>
-            <Properties.Grid columns={3}>
-              <ScrubInput label="W" value={stroke.width} onChange={(v) => updateStroke(i, { width: v })} min={0} />
-              <Select value={stroke.position} onChange={(v) => updateStroke(i, { position: v as Stroke['position'] })} options={POSITION_OPTIONS} className="px-1.5" />
-              <ScrubInput value={Math.round(stroke.opacity * 100)} onChange={(v) => updateStroke(i, { opacity: v / 100 })} suffix="%" min={0} max={100} />
-            </Properties.Grid>
             <InputRow>
-              <Select
-                value={stroke.blendMode ?? 'normal'}
-                onChange={(v) => updateStroke(i, { blendMode: v as BlendMode })}
-                options={BLEND_OPTIONS}
-                className="text-[10px] flex-1"
+              <ScrubInput
+                label={<StrokeWidthIcon />}
+                value={stroke.width}
+                onChange={(v) => updateStroke(i, { width: v })}
+                min={0}
+                transparent
+                className="!w-14 !px-1"
               />
+              <Select value={stroke.position} onChange={(v) => updateStroke(i, { position: v as Stroke['position'] })} options={POSITION_OPTIONS} className="flex-1" />
             </InputRow>
+            {stroke.blendMode && stroke.blendMode !== 'normal' && (
+              <InputRow>
+                <Select
+                  value={stroke.blendMode}
+                  onChange={(v) => updateStroke(i, { blendMode: v as BlendMode })}
+                  options={BLEND_OPTIONS}
+                  className="text-[10px] flex-1"
+                />
+              </InputRow>
+            )}
           </Properties.Stack>
         ))}
-        {strokes.length === 0 && <span className="text-[10px] text-foreground-muted">No strokes</span>}
+        {strokes.length === 0 && <span className="text-[11px] text-foreground-muted italic opacity-60">No strokes</span>}
       </Properties.Stack>
     </Properties.Section>
   );

@@ -1,10 +1,10 @@
-import { useState, useRef, useCallback, useEffect, type JSX } from 'react';
+import { useState, useRef, useCallback, useEffect, type JSX, type ReactNode } from 'react';
 import { cn } from '../utils/cn';
 
 interface ScrubInputProps {
   value: number;
   onChange: (value: number) => void;
-  label?: string;
+  label?: ReactNode;
   suffix?: string;
   min?: number;
   max?: number;
@@ -126,23 +126,35 @@ export function ScrubInput({
   return (
     <div
       className={cn(
-        'flex items-center h-7 rounded px-2 gap-1 text-[11px]',
+        'flex items-center h-7 rounded-md px-2 gap-1 text-[11px]',
         'transition-colors',
         scrubbing ? 'ring-1 ring-primary' : '',
         className,
       )}
-      style={transparent ? undefined : { background: 'var(--panel-input-bg)' }}
+      style={transparent ? undefined : { background: 'var(--panel-input-bg)', border: '0.5px solid rgba(0,0,0,0.03)' }}
     >
       {label && (
-        <span
-          onPointerDown={handleLabelPointerDown}
-          className={cn(
-            'text-foreground-muted select-none shrink-0',
-            !readOnly && 'cursor-ew-resize',
-          )}
-        >
-          {label}
-        </span>
+        typeof label === 'string' ? (
+          <span
+            onPointerDown={handleLabelPointerDown}
+            className={cn(
+              'text-foreground-muted select-none shrink-0',
+              !readOnly && 'cursor-ew-resize',
+            )}
+          >
+            {label}
+          </span>
+        ) : (
+          <span
+            onPointerDown={handleLabelPointerDown}
+            className={cn(
+              'text-foreground-muted shrink-0 flex items-center select-none',
+              !readOnly && 'cursor-ew-resize',
+            )}
+          >
+            {label}
+          </span>
+        )
       )}
 
       {editing ? (

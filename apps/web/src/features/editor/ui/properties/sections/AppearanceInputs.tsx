@@ -4,6 +4,7 @@ import { ScrubInput } from '@repo/ui-kit/inputs/ScrubInput';
 import { Select } from '@repo/ui-kit/inputs/Select';
 import type { BlendMode } from '@repo/paint';
 import { BLEND_OPTIONS } from '@/features/editor/core/constants';
+import { Blend } from 'lucide-react';
 
 export function AppearanceInputs({ nodeId }: { nodeId: string }) {
   const { exists, opacity, blendMode, setOpacity, setBlendMode } = useAppearance(nodeId);
@@ -13,7 +14,7 @@ export function AppearanceInputs({ nodeId }: { nodeId: string }) {
     <Properties.Section label="Appearance">
       <Properties.Grid>
         <ScrubInput
-          label="⬕"
+          label={<Blend size={12} />}
           value={Math.round(opacity * 100)}
           onChange={(v) => setOpacity(v / 100)}
           suffix="%"
