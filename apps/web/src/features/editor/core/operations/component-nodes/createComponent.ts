@@ -11,6 +11,13 @@ export function createComponent(): void {
   const selectedIds = [...selection.selectedIds];
   if (selectedIds.length === 0) return;
 
+  // Skip if selection is already a component or inside a component
+  const alreadyComponent = selectedIds.every((id) => {
+    const node = graph.getNode(id);
+    return node && (hasComponent(node, 'component') || hasComponent(node, 'componentSet') || hasComponent(node, 'instance'));
+  });
+  if (alreadyComponent) return;
+
   // Filter to top-level selection (exclude children of selected parents)
   const topLevel = selectedIds.filter((id) => {
     const node = graph.getNode(id);
