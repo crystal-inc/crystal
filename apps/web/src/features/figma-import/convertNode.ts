@@ -1,5 +1,5 @@
 import { nanoid } from 'nanoid';
-import type { Blob as FigmaBlob, NodeChange } from 'fig-kiwi/schema-defs';
+import type { FigmaBlob, FigmaNodeChange as NodeChange } from './parseFigFile';
 import type { BaseNode, NodeType } from '@repo/engine/nodes';
 import type { BlendMode } from '@repo/paint';
 import type { FigmaTreeNode } from './buildTree';

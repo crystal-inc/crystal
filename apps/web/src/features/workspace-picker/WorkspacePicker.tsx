@@ -45,6 +45,7 @@ export function WorkspacePicker({
       }
       onCreateWorkspace(workspace.id);
     } catch (err) {
+      console.error('Figma import error:', err);
       setImportError(err instanceof Error ? err.message : 'Import failed');
     } finally {
       setImporting(false);

@@ -9,7 +9,6 @@ export default defineConfig({
   resolve: {
     alias: {
       '@': resolve(__dirname, 'src'),
-      'fig-kiwi': resolve(__dirname, 'node_modules/fig-kiwi/dist/index.esm.js'),
     }
   },
   plugins: [
@@ -18,6 +17,6 @@ export default defineConfig({
     babel({ presets: [reactCompilerPreset()] })
   ],
   optimizeDeps: {
-    include: ['fig-kiwi', 'kiwi-schema', 'pako', 'jszip'],
+    include: ['kiwi-schema', 'pako', 'jszip'],
   },
 })
