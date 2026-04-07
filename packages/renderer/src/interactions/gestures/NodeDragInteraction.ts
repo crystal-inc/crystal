@@ -77,11 +77,18 @@ export class NodeDragInteraction implements CanvasInteraction {
     const state = this.context.state;
     const { selectedIds } = state.getSelection();
 
-    // If the raw hit is already selected (e.g. after double-click into component),
-    // drag that node directly. Otherwise bubble up to ComponentSet.
-    const nodeId = selectedIds.has(rawHitId)
-      ? rawHitId
-      : resolveComponentHitTarget(graph, rawHitId);
+    // Resolve which node to drag:
+    // 1. If the raw hit is already selected → drag it directly
+    // 2. If a selected node is an ancestor of the raw hit → drag the selected ancestor
+    //    (e.g. ComponentSet selected via layers, click on variant drags the set)
+    // 3. Otherwise → bubble up to nearest variant via resolveComponentHitTarget
+    let nodeId = rawHitId;
+    if (selectedIds.has(rawHitId)) {
+      nodeId = rawHitId;
+    } else {
+      const selectedAncestor = graph.getAncestors(rawHitId).find((a) => selectedIds.has(a.id));
+      nodeId = selectedAncestor ? selectedAncestor.id : resolveComponentHitTarget(graph, rawHitId);
+    }
 
     if (e.shiftKey) {
       state.toggleSelect(nodeId);
