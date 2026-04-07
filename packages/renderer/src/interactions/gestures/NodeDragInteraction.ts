@@ -12,6 +12,7 @@
  * - On pointer up, flushes any pending frame entry and releases the escape lock.
  */
 import { getWorldTransform, getParentWorldOffset, getNodeWorldBounds } from '@repo/engine/geometry';
+import { hasComponent } from '@repo/engine/nodes';
 import { hitTest, findDropTargetFrame, isInsideComponent, resolveComponentHitTarget } from '@repo/engine/scene';
 import { computeSnap, getSnapTargets, SNAP_THRESHOLD } from '@repo/engine/snapping';
 import type { Bounds, Point } from '@repo/engine/geometry';
@@ -72,19 +73,26 @@ export class NodeDragInteraction implements CanvasInteraction {
     const graph = this.context.state.getGraph();
     const rawHitId = hitTest(graph, worldPoint, (id) => getNodeWorldBounds(graph, id));
     if (!rawHitId) return false;
-    // Bubble up to ComponentSet — clicking inside a component selects the whole set
-    const nodeId = resolveComponentHitTarget(graph, rawHitId);
 
     const state = this.context.state;
+    const { selectedIds } = state.getSelection();
+
+    // If the raw hit is already selected (e.g. after double-click into component),
+    // drag that node directly. Otherwise bubble up to ComponentSet.
+    const nodeId = selectedIds.has(rawHitId)
+      ? rawHitId
+      : resolveComponentHitTarget(graph, rawHitId);
+
     if (e.shiftKey) {
       state.toggleSelect(nodeId);
-    } else if (!state.getSelection().selectedIds.has(nodeId)) {
+    } else if (!selectedIds.has(nodeId)) {
       state.select([nodeId]);
     }
 
     // Alt+drag: duplicate the node and drag the duplicate instead
     let dragNodeId = nodeId;
-    if (e.altKey && !isInsideComponent(graph, nodeId)) {
+    const dragNode = graph.getNode(nodeId);
+    if (e.altKey && dragNode && !hasComponent(dragNode, 'instance')) {
       const newId = duplicateForDrag(this.context, nodeId);
       if (newId) dragNodeId = newId;
     }
