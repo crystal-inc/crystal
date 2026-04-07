@@ -4,22 +4,24 @@ import { addVariant } from '@/features/editor/core/operations/component-nodes/ad
 import { detachInstance } from '@/features/editor/core/operations/component-nodes/detachInstance'
 
 export function useComponentSection(nodeId: string) {
+  // Derive component type directly in selector — re-renders only when flags change
+  const componentType = useSceneStore((s) => {
+    const n = s.graph.getNode(nodeId)
+    if (!n) return 'none'
+    if (hasComponent(n, 'instance')) return 'instance'
+    if (hasComponent(n, 'componentSet')) return 'componentSet'
+    if (hasComponent(n, 'component')) return 'component'
+    return 'none'
+  })
   const graph = useSceneStore((s) => s.graph)
-  // eslint-disable-next-line @typescript-eslint/no-unused-vars
-  const version = useSceneStore((s) => s.version)
   const updateComponent = useSceneStore((s) => s.updateComponent)
   const updateNode = useSceneStore((s) => s.updateNode)
 
-  const node = graph.getNode(nodeId)
-  if (!node) return null
+  if (componentType === 'none') return null
 
-  const isInstance = hasComponent(node, 'instance')
-  const isComponent = hasComponent(node, 'component')
-  const isComponentSet = hasComponent(node, 'componentSet')
+  const node = graph.getNode(nodeId)!
 
-  if (!isInstance && !isComponent && !isComponentSet) return null
-
-  if (isInstance) {
+  if (componentType === 'instance') {
     const setNode = graph.getNode(node.components.instance.mainComponentId)
     const activeVariantId = node.components.instance.activeVariantId
 
@@ -40,7 +42,7 @@ export function useComponentSection(nodeId: string) {
     }
   }
 
-  if (isComponentSet) {
+  if (componentType === 'componentSet') {
     const variants = (node.components.children?.childrenIds ?? [])
       .map((id) => graph.getNode(id))
       .filter((n) => n && hasComponent(n, 'component'))
