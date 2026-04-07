@@ -57,12 +57,12 @@ export class SelectionHandler extends BaseInputHandler {
     const textEditing = this.context.textEditing;
     const editingState = this.context.state.getEditingState();
 
-    // Hit test — raw hit is the deepest node, resolved hit bubbles up to ComponentSet
+    // Hit test — raw hit is deepest node, resolved bubbles up to ComponentSet
     const graph = this.context.state.getGraph();
     const rawHitId = hitTest(graph, worldPoint, (id) => getNodeWorldBounds(graph, id));
     const resolvedHitId = rawHitId ? resolveComponentHitTarget(graph, rawHitId) : null;
 
-    // Track click count for double/triple click
+    // Track click count for double/triple click (based on resolved ID for consistency)
     const now = Date.now();
     if (resolvedHitId && resolvedHitId === this.lastPointerDownNodeId && now - this.lastPointerDownTime < DOUBLE_CLICK_THRESHOLD) {
       this.clickCount++;
@@ -72,7 +72,7 @@ export class SelectionHandler extends BaseInputHandler {
     this.lastPointerDownTime = now;
     this.lastPointerDownNodeId = resolvedHitId;
 
-    // Single click → bubble up to ComponentSet. Double click → use raw hit (enter component).
+    // Single click → bubble up to ComponentSet. Double click → raw hit (enter component).
     const hitNodeId = this.clickCount >= 2 ? rawHitId : resolvedHitId;
 
     // If click is inside the currently-edited text node
@@ -94,14 +94,15 @@ export class SelectionHandler extends BaseInputHandler {
       textEditing?.exitEditing();
     }
 
-    // Double-click on a text node — enter editing
+    // Double-click: select the inner node (enters component) + handle text/path editing
     if (this.clickCount === 2 && hitNodeId) {
+      this.context.state.select([hitNodeId]);
+
       const node = graph.getNode(hitNodeId);
       if (node?.type === 'text' && textEditing) {
         textEditing.enterEditing(hitNodeId);
         return;
       }
-      // Double-click on a path node — enter path editing
       if (node && hasComponent(node, 'path')) {
         this.context.state.setEditingPathId(hitNodeId);
         return;
