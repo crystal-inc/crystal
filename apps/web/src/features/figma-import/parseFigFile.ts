@@ -1,5 +1,5 @@
 import { decodeBinarySchema, compileSchema } from 'kiwi-schema';
-import { inflateRaw } from 'pako';
+import { inflate, inflateRaw } from 'pako';
 import JSZip from 'jszip';
 
 export interface ParsedFigFile {
@@ -205,23 +205,17 @@ export async function parseFigFile(file: File): Promise<ParsedFigFile> {
 
   const [schemaCompressed, dataCompressed] = files;
 
-  // Decompress: try inflateRaw first, then inflate
-  let schemaInflated: Uint8Array;
-  let dataInflated: Uint8Array;
-
-  try {
-    schemaInflated = inflateRaw(schemaCompressed);
-  } catch {
-    const pako = await import('pako');
-    schemaInflated = pako.inflate(schemaCompressed);
+  // Decompress chunks — try both zlib (inflate) and raw deflate (inflateRaw)
+  function decompress(data: Uint8Array): Uint8Array {
+    try {
+      return inflate(data);
+    } catch {
+      return inflateRaw(data);
+    }
   }
 
-  try {
-    dataInflated = inflateRaw(dataCompressed);
-  } catch {
-    const pako = await import('pako');
-    dataInflated = pako.inflate(dataCompressed);
-  }
+  const schemaInflated = decompress(schemaCompressed);
+  const dataInflated = decompress(dataCompressed);
 
   const schema = decodeBinarySchema(schemaInflated);
   const compiledSchema = compileSchema(schema);
