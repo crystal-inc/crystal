@@ -6,6 +6,7 @@ import JSZip from 'jszip';
 export interface ParsedFigFile {
   nodeChanges: FigmaNodeChange[];
   blobs: FigmaBlob[];
+  zipImages: Map<string, Uint8Array>; // hash → image bytes from ZIP images/ folder
 }
 
 // Minimal types for what we use from Figma's schema (replaces fig-kiwi/schema-defs)
@@ -104,6 +105,7 @@ export interface FigmaNodeChange {
   size?: FigmaVector;
   transform?: FigmaMatrix;
   fillPaints?: FigmaPaint[];
+  backgroundPaints?: FigmaPaint[];
   strokePaints?: FigmaPaint[];
   strokeWeight?: number;
   strokeAlign?: string;
@@ -160,17 +162,32 @@ function parseFigKiwiArchive(buffer: Uint8Array): Uint8Array[] {
   return files;
 }
 
-async function extractArchiveBytes(buffer: ArrayBuffer): Promise<Uint8Array> {
+interface ExtractResult {
+  archiveBytes: Uint8Array;
+  zipImages: Map<string, Uint8Array>;
+}
+
+async function extractFromFile(buffer: ArrayBuffer): Promise<ExtractResult> {
   const bytes = new Uint8Array(buffer);
+  const zipImages = new Map<string, Uint8Array>();
 
   // Check if ZIP (modern .fig format)
   if (bytes.length >= 2 && (bytes[0] << 8 | bytes[1]) === ZIP_SIGNATURE) {
     const zip = await JSZip.loadAsync(buffer);
 
+    // Extract images from images/ folder
+    for (const [name, entry] of Object.entries(zip.files)) {
+      if (name.startsWith('images/') && !entry.dir) {
+        const hash = name.replace('images/', '');
+        const data = await entry.async('uint8array');
+        zipImages.set(hash, data);
+      }
+    }
+
     // Try canvas.fig first
     const figEntry = zip.file('canvas.fig');
     if (figEntry) {
-      return figEntry.async('uint8array');
+      return { archiveBytes: await figEntry.async('uint8array'), zipImages };
     }
 
     // Try any file with fig-kiwi prelude
@@ -179,7 +196,7 @@ async function extractArchiveBytes(buffer: ArrayBuffer): Promise<Uint8Array> {
       const data = await zip.files[name].async('uint8array');
       const pre = String.fromCharCode(...data.slice(0, FIG_KIWI_PRELUDE.length));
       if (pre === FIG_KIWI_PRELUDE) {
-        return data;
+        return { archiveBytes: data, zipImages };
       }
     }
 
@@ -189,7 +206,7 @@ async function extractArchiveBytes(buffer: ArrayBuffer): Promise<Uint8Array> {
   // Check if direct fig-kiwi format
   const prelude = String.fromCharCode(...bytes.slice(0, FIG_KIWI_PRELUDE.length));
   if (prelude === FIG_KIWI_PRELUDE) {
-    return bytes;
+    return { archiveBytes: bytes, zipImages };
   }
 
   throw new Error('Invalid .fig file: unrecognized format');
@@ -197,7 +214,7 @@ async function extractArchiveBytes(buffer: ArrayBuffer): Promise<Uint8Array> {
 
 export async function parseFigFile(file: File): Promise<ParsedFigFile> {
   const buffer = await file.arrayBuffer();
-  const archiveBytes = await extractArchiveBytes(buffer);
+  const { archiveBytes, zipImages } = await extractFromFile(buffer);
   const files = parseFigKiwiArchive(archiveBytes);
 
   if (files.length < 2) {
@@ -235,5 +252,6 @@ export async function parseFigFile(file: File): Promise<ParsedFigFile> {
   return {
     nodeChanges: message.nodeChanges ?? [],
     blobs: message.blobs ?? [],
+    zipImages,
   };
 }

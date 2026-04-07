@@ -71,23 +71,36 @@ function resolveCornerRadius(
   return nc.cornerRadius ?? 0;
 }
 
-function resolveImageSrc(nc: NodeChange, blobs: FigmaBlob[]): string | null {
+function resolveImageSrc(nc: NodeChange, blobs: FigmaBlob[], zipImages: Map<string, Uint8Array>): string | null {
   const imgPaint = hasImageFill(nc.fillPaints);
   if (!imgPaint) return null;
 
+  // Try ZIP images first (modern .fig format) — match by image hash
+  if (imgPaint.image?.hash) {
+    const hashHex = Array.from(imgPaint.image.hash).map(b => b.toString(16).padStart(2, '0')).join('');
+    const imgBytes = zipImages.get(hashHex);
+    if (imgBytes) {
+      return URL.createObjectURL(new Blob([imgBytes.buffer as ArrayBuffer]));
+    }
+  }
+
+  // Fallback to kiwi blobs (older format)
   const blobIndex = imgPaint.image?.dataBlob;
-  if (blobIndex == null || blobIndex < 0 || blobIndex >= blobs.length) return null;
+  if (blobIndex != null && blobIndex >= 0 && blobIndex < blobs.length) {
+    const blob = blobs[blobIndex];
+    if (blob?.bytes) {
+      return URL.createObjectURL(new Blob([blob.bytes.buffer as ArrayBuffer]));
+    }
+  }
 
-  const blob = blobs[blobIndex];
-  if (!blob?.bytes) return null;
-
-  return URL.createObjectURL(new Blob([blob.bytes.buffer as ArrayBuffer]));
+  return null;
 }
 
 function processNode(
   treeNode: FigmaTreeNode,
   parentId: string | null,
   blobs: FigmaBlob[],
+  zipImages: Map<string, Uint8Array>,
   allNodes: BaseNode[],
 ): string | null {
   const nc = treeNode.node;
@@ -110,10 +123,15 @@ function processNode(
     blendMode: convertBlendMode(nc.blendMode),
   };
 
-  // Fills (skip for image nodes — they use the image component instead)
-  if (nodeType !== 'image' && node.components.fills) {
-    const fills = convertFills(nc.fillPaints);
-    node.components.fills = { fills };
+  // Fills: frames use backgroundPaints, other shapes use fillPaints
+  if (nodeType !== 'image' && nodeType !== 'line') {
+    const paintSource = (nodeType === 'frame' && nc.backgroundPaints?.length)
+      ? nc.backgroundPaints
+      : nc.fillPaints;
+    const fills = convertFills(paintSource);
+    if (fills.length > 0 || node.components.fills) {
+      node.components.fills = { fills };
+    }
   }
 
   // Strokes
@@ -147,7 +165,7 @@ function processNode(
 
   // Image
   if (nodeType === 'image') {
-    const src = resolveImageSrc(nc, blobs);
+    const src = resolveImageSrc(nc, blobs, zipImages);
     if (src) {
       node.components.image = { src, fit: 'fill' };
     }
@@ -157,7 +175,7 @@ function processNode(
   if (node.components.children) {
     const childIds: string[] = [];
     for (const child of treeNode.children) {
-      const childId = processNode(child, node.id, blobs, allNodes);
+      const childId = processNode(child, node.id, blobs, zipImages, allNodes);
       if (childId) {
         childIds.push(childId);
       }
@@ -175,12 +193,13 @@ function processNode(
 export function convertFigmaTree(
   canvasChildren: FigmaTreeNode[],
   blobs: FigmaBlob[],
+  zipImages: Map<string, Uint8Array>,
 ): ConvertResult {
   const nodes: BaseNode[] = [];
   const rootIds: string[] = [];
 
   for (const child of canvasChildren) {
-    const id = processNode(child, null, blobs, nodes);
+    const id = processNode(child, null, blobs, zipImages, nodes);
     if (id) {
       rootIds.push(id);
     }

@@ -9,7 +9,7 @@ import { convertFigmaTree } from './convertNode';
 export async function importFigFile(
   file: File,
 ): Promise<{ workspace: Workspace; pages: Page[] }> {
-  const { nodeChanges, blobs } = await parseFigFile(file);
+  const { nodeChanges, blobs, zipImages } = await parseFigFile(file);
   const tree = buildTree(nodeChanges);
 
   // tree root is DOCUMENT, children are CANVAS (pages)
@@ -26,7 +26,7 @@ export async function importFigFile(
 
   for (const canvas of canvasNodes) {
     const pageId = nanoid();
-    const { nodes, rootIds } = convertFigmaTree(canvas.children, blobs);
+    const { nodes, rootIds } = convertFigmaTree(canvas.children, blobs, zipImages);
 
     const nodesRecord: Record<string, any> = {};
     for (const node of nodes) {
