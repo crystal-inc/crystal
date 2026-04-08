@@ -9,7 +9,7 @@ import {
   type ReactNode,
   type ReactElement,
 } from 'react'
-import { createPortal } from 'react-dom'
+import { Portal } from '@repo/ui-kit/overlays/Portal'
 import { ChevronDown } from 'lucide-react'
 import { Glass } from '@repo/ui-kit/containers/Glass'
 import { cn } from '@repo/ui-kit/utils/cn'
@@ -140,19 +140,20 @@ function ToolbarMenuRoot({ active = false, onPrimaryClick, children, className }
       </div>
 
       {/* Dropdown — portaled to body so Glass backdrop-filter works against the canvas */}
-      {open && createPortal(
-        <Glass>
-          <div
-            ref={dropdownRef}
-            className="flex flex-col gap-0.5 rounded-3xl p-1.5"
-            style={getDropdownStyle()}
-          >
-            <MenuContext value={{ closeMenu }}>
-              {items}
-            </MenuContext>
-          </div>
-        </Glass>,
-        document.body,
+      {open && (
+        <Portal>
+          <Glass>
+            <div
+              ref={dropdownRef}
+              className="flex flex-col gap-0.5 rounded-3xl p-1.5"
+              style={getDropdownStyle()}
+            >
+              <MenuContext value={{ closeMenu }}>
+                {items}
+              </MenuContext>
+            </div>
+          </Glass>
+        </Portal>
       )}
     </div>
   )

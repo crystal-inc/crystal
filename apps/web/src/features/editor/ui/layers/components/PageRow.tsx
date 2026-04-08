@@ -1,5 +1,6 @@
 import { useState, useRef, useEffect, useCallback } from 'react';
 import { cn } from '@repo/ui-kit/utils/cn';
+import { useRenameKeyDown } from '@/features/editor/core/hooks/useRenameKeyDown';
 
 interface PageRowProps {
   name: string;
@@ -39,19 +40,12 @@ export function PageRow({
     onEditComplete();
   }, [editValue, name, onRename, onEditComplete]);
 
-  const handleKeyDown = useCallback(
-    (e: React.KeyboardEvent) => {
-      if (e.key === 'Enter') {
-        e.preventDefault();
-        commitRename();
-      } else if (e.key === 'Escape') {
-        e.preventDefault();
-        setEditValue(name);
-        onEditComplete();
-      }
-    },
-    [commitRename, name, onEditComplete],
-  );
+  const cancelRename = useCallback(() => {
+    setEditValue(name);
+    onEditComplete();
+  }, [name, onEditComplete]);
+
+  const handleKeyDown = useRenameKeyDown(commitRename, cancelRename);
 
   if (isEditing) {
     return (

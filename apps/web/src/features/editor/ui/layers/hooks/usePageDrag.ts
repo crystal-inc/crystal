@@ -1,7 +1,7 @@
-import { useState, useMemo, useEffect, useCallback } from 'react'
+import { useState, useMemo, useCallback, useEffect } from 'react'
+import { useWindowEvent } from '@repo/ui-kit/hooks/useWindowEvent'
 import type { DragEndEvent } from '@repo/ui-kit/list/drag'
-import { PageDragController } from '@/features/editor/core/utils/PageDragController'
-import type { PageDropIntent } from '@/features/editor/core/utils/PageDragController'
+import { PageDragController, type PageDropIntent } from '@/features/editor/core/utils/PageDragController'
 
 interface PageInfo {
   id: string
@@ -25,15 +25,17 @@ export function usePageDrag(
     [],
   )
 
+  const handlePointerMove = useCallback(
+    (e: PointerEvent) => controller.move(e.clientX, e.clientY),
+    [controller],
+  )
+
+  useWindowEvent('pointermove', handlePointerMove, !!draggingId)
+
   useEffect(() => {
     if (!draggingId) return
     controller.start(draggingId)
-    const onMove = (e: PointerEvent) => controller.move(e.clientX, e.clientY)
-    window.addEventListener('pointermove', onMove)
-    return () => {
-      window.removeEventListener('pointermove', onMove)
-      controller.cancel()
-    }
+    return () => controller.cancel()
   }, [draggingId, controller])
 
   const handleDragStart = useCallback(

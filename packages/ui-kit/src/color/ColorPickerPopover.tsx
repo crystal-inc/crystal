@@ -1,5 +1,5 @@
 import { useCallback, useRef, useEffect, type ReactNode } from 'react';
-import { createPortal } from 'react-dom';
+import { Portal } from '../overlays/Portal';
 import { rgbaToHsva, hsvaToRgba } from '@repo/paint';
 import type { Paint, HSVA, GradientPaint, ColorStop } from '@repo/paint';
 import { SaturationBrightnessArea } from './SaturationBrightnessArea';
@@ -97,42 +97,43 @@ export function ColorPickerPopover({ paint, opacity, onChange, onClose, anchorRe
   const left = Math.max(8, Math.min(anchorRect.left - popoverWidth - 20, window.innerWidth - popoverWidth - 8));
   const top = Math.max(8, Math.min(anchorRect.top, window.innerHeight - popoverHeight - 8));
 
-  return createPortal(
-    <div
-      ref={popoverRef}
-      className="fixed z-50 w-60 bg-surface border border-border rounded-lg shadow-xl p-3 flex flex-col gap-2"
-      style={{ left, top }}
-      onPointerDown={(e) => e.stopPropagation()}
-    >
-      {!solidOnly && (
-        <div className="flex gap-0.5 overflow-x-auto">
-          {TABS.map(({ value, label }) => (
-            <button
-              key={value} type="button"
-              onClick={() => handleTabChange(value)}
-              className={`text-[10px] px-1.5 py-0.5 rounded whitespace-nowrap ${
-                paint.type === value ? 'bg-surface-tertiary text-foreground' : 'text-foreground-muted hover:text-foreground'
-              }`}
-            >
-              {label}
-            </button>
-          ))}
-        </div>
-      )}
+  return (
+    <Portal>
+      <div
+        ref={popoverRef}
+        className="fixed z-50 w-60 bg-surface border border-border rounded-lg shadow-xl p-3 flex flex-col gap-2"
+        style={{ left, top }}
+        onPointerDown={(e) => e.stopPropagation()}
+      >
+        {!solidOnly && (
+          <div className="flex gap-0.5 overflow-x-auto">
+            {TABS.map(({ value, label }) => (
+              <button
+                key={value} type="button"
+                onClick={() => handleTabChange(value)}
+                className={`text-[10px] px-1.5 py-0.5 rounded whitespace-nowrap ${
+                  paint.type === value ? 'bg-surface-tertiary text-foreground' : 'text-foreground-muted hover:text-foreground'
+                }`}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+        )}
 
-      {(solidOnly || paint.type === 'solid') ? (
-        <div className="flex flex-col gap-2">
-          <SaturationBrightnessArea hsva={solidHsva} onChange={handleSolidChange} />
-          <HueSlider hsva={solidHsva} onChange={handleSolidChange} />
-          <AlphaSlider hsva={solidHsva} onChange={handleSolidChange} />
-          <ColorInputs hsva={solidHsva} onChange={handleSolidChange} />
-        </div>
-      ) : (
-        <GradientPanel paint={paint} onChange={handleGradientChange} />
-      )}
+        {(solidOnly || paint.type === 'solid') ? (
+          <div className="flex flex-col gap-2">
+            <SaturationBrightnessArea hsva={solidHsva} onChange={handleSolidChange} />
+            <HueSlider hsva={solidHsva} onChange={handleSolidChange} />
+            <AlphaSlider hsva={solidHsva} onChange={handleSolidChange} />
+            <ColorInputs hsva={solidHsva} onChange={handleSolidChange} />
+          </div>
+        ) : (
+          <GradientPanel paint={paint} onChange={handleGradientChange} />
+        )}
 
-      {extraTabs}
-    </div>,
-    document.body,
+        {extraTabs}
+      </div>
+    </Portal>
   );
 }
