@@ -1,4 +1,5 @@
-import { useState, useCallback, useEffect, useRef } from 'react';
+import { useState, useCallback, useRef } from 'react';
+import { useWindowEvent } from '../../hooks/useWindowEvent';
 
 interface ContextMenuState {
   isOpen: boolean;
@@ -23,15 +24,17 @@ export function useContextMenu() {
     focusIndexRef.current = -1;
   }, []);
 
-  useEffect(() => {
-    if (!state.isOpen) return;
-
-    const onPointerDown = (e: PointerEvent) => {
+  const handlePointerDown = useCallback(
+    (e: PointerEvent) => {
       if (menuRef.current && !menuRef.current.contains(e.target as Node)) {
         close();
       }
-    };
-    const onKeyDown = (e: KeyboardEvent) => {
+    },
+    [close],
+  );
+
+  const handleKeyDown = useCallback(
+    (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         close();
         return;
@@ -54,29 +57,26 @@ export function useContextMenu() {
           (items[focusIndexRef.current] as HTMLElement).click();
         }
       }
-    };
-    const onScroll = () => close();
-    const onBlur = () => close();
-    const onContextMenu = (e: MouseEvent) => {
+    },
+    [close],
+  );
+
+  const handleScroll = useCallback(() => close(), [close]);
+  const handleBlur = useCallback(() => close(), [close]);
+  const handleContextMenu = useCallback(
+    (e: MouseEvent) => {
       if (menuRef.current && !menuRef.current.contains(e.target as Node)) {
         close();
       }
-    };
+    },
+    [close],
+  );
 
-    window.addEventListener('pointerdown', onPointerDown);
-    window.addEventListener('keydown', onKeyDown);
-    window.addEventListener('scroll', onScroll, true);
-    window.addEventListener('blur', onBlur);
-    window.addEventListener('contextmenu', onContextMenu);
-
-    return () => {
-      window.removeEventListener('pointerdown', onPointerDown);
-      window.removeEventListener('keydown', onKeyDown);
-      window.removeEventListener('scroll', onScroll, true);
-      window.removeEventListener('blur', onBlur);
-      window.removeEventListener('contextmenu', onContextMenu);
-    };
-  }, [state.isOpen, close]);
+  useWindowEvent('pointerdown', handlePointerDown, state.isOpen);
+  useWindowEvent('keydown', handleKeyDown, state.isOpen);
+  useWindowEvent('scroll', handleScroll, state.isOpen, true);
+  useWindowEvent('blur', handleBlur, state.isOpen);
+  useWindowEvent('contextmenu', handleContextMenu, state.isOpen);
 
   return { state, menuRef, open, close };
 }

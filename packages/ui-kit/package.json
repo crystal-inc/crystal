@@ -20,7 +20,8 @@
     "./list/drag": "./src/list/drag/index.ts",
     "./color": "./src/color/index.ts",
     "./overlays/Portal": "./src/overlays/Portal.tsx",
-    "./overlays/ContextMenu": "./src/overlays/context-menu/ContextMenu.tsx"
+    "./overlays/ContextMenu": "./src/overlays/context-menu/ContextMenu.tsx",
+    "./hooks/useWindowEvent": "./src/hooks/useWindowEvent.ts"
   },
   "scripts": {
     "lint": "eslint . --max-warnings 0",

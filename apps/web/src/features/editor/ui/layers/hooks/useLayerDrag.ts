@@ -1,4 +1,5 @@
-import { useState, useMemo, useEffect, useCallback } from 'react'
+import { useState, useMemo, useCallback, useEffect } from 'react'
+import { useWindowEvent } from '@repo/ui-kit/hooks/useWindowEvent'
 import type { DragEndEvent } from '@repo/ui-kit/list/drag'
 import { useSceneStore } from '@/features/editor/core/stores/scene'
 import { trySetEscapeLock, trySetEnterLock } from '@/features/editor/core/operations/locks'
@@ -85,15 +86,17 @@ export function useLayerDrag(setCollapsedIds: (fn: (prev: Set<string>) => Set<st
     [],
   )
 
+  const handlePointerMove = useCallback(
+    (e: PointerEvent) => controller.move(e.clientX, e.clientY),
+    [controller],
+  )
+
+  useWindowEvent('pointermove', handlePointerMove, !!draggingId)
+
   useEffect(() => {
     if (!draggingId) return
     controller.start(draggingId)
-    const onMove = (e: PointerEvent) => controller.move(e.clientX, e.clientY)
-    window.addEventListener('pointermove', onMove)
-    return () => {
-      window.removeEventListener('pointermove', onMove)
-      controller.cancel()
-    }
+    return () => controller.cancel()
   }, [draggingId, controller])
 
   const handleDragEnd = useCallback(

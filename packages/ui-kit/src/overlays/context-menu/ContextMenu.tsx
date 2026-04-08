@@ -10,16 +10,22 @@ import { Portal } from '../Portal';
 import { useContextMenu } from './useContextMenu';
 import { cn } from '../../utils/cn';
 
-interface ContextMenuContext {
-  isOpen: boolean;
-  x: number;
-  y: number;
-  open: (e: React.MouseEvent) => void;
-  close: () => void;
-  menuRef: React.RefObject<HTMLDivElement | null>;
+interface ContextMenuContextValue {
+  state: {
+    isOpen: boolean;
+    x: number;
+    y: number;
+  };
+  actions: {
+    open: (e: React.MouseEvent) => void;
+    close: () => void;
+  };
+  meta: {
+    menuRef: React.RefObject<HTMLDivElement | null>;
+  };
 }
 
-const Ctx = createContext<ContextMenuContext | null>(null);
+const Ctx = createContext<ContextMenuContextValue | null>(null);
 
 function useCtx() {
   const ctx = use(Ctx);
@@ -32,7 +38,7 @@ function useCtx() {
 function Root({ children }: { children: ReactNode }): JSX.Element {
   const { state, menuRef, open, close } = useContextMenu();
   return (
-    <Ctx value={{ isOpen: state.isOpen, x: state.x, y: state.y, open, close, menuRef }}>
+    <Ctx value={{ state, actions: { open, close }, meta: { menuRef } }}>
       {children}
     </Ctx>
   );
@@ -41,9 +47,9 @@ function Root({ children }: { children: ReactNode }): JSX.Element {
 // --- Trigger ---
 
 function Trigger({ children }: { children: ReactNode }): JSX.Element {
-  const { open } = useCtx();
+  const { actions } = useCtx();
   return (
-    <div onContextMenu={open}>
+    <div onContextMenu={actions.open}>
       {children}
     </div>
   );
@@ -52,21 +58,21 @@ function Trigger({ children }: { children: ReactNode }): JSX.Element {
 // --- Content ---
 
 function Content({ children }: { children: ReactNode }): JSX.Element | null {
-  const { isOpen, x, y, menuRef, close } = useCtx();
-  const posRef = useRef<{ left: number; top: number }>({ left: x, top: y });
+  const { state, actions, meta } = useCtx();
+  const posRef = useRef<{ left: number; top: number }>({ left: state.x, top: state.y });
 
   useEffect(() => {
-    if (!isOpen || !menuRef.current) return;
-    const menu = menuRef.current;
+    if (!state.isOpen || !meta.menuRef.current) return;
+    const menu = meta.menuRef.current;
     const rect = menu.getBoundingClientRect();
-    let left = x;
-    let top = y;
+    let left = state.x;
+    let top = state.y;
 
     if (left + rect.width > window.innerWidth) {
-      left = x - rect.width;
+      left = state.x - rect.width;
     }
     if (top + rect.height > window.innerHeight) {
-      top = y - rect.height;
+      top = state.y - rect.height;
     }
     left = Math.max(0, left);
     top = Math.max(0, top);
@@ -74,18 +80,18 @@ function Content({ children }: { children: ReactNode }): JSX.Element | null {
     posRef.current = { left, top };
     menu.style.left = `${left}px`;
     menu.style.top = `${top}px`;
-  }, [isOpen, x, y, menuRef]);
+  }, [state.isOpen, state.x, state.y, meta.menuRef]);
 
-  if (!isOpen) return null;
+  if (!state.isOpen) return null;
 
   return (
     <Portal>
       <div
-        ref={menuRef}
+        ref={meta.menuRef}
         className="fixed z-50 min-w-[160px] py-1 rounded-lg"
         style={{
-          left: x,
-          top: y,
+          left: state.x,
+          top: state.y,
           background: 'var(--glass-bg)',
           backdropFilter: 'blur(var(--glass-blur)) saturate(180%)',
           WebkitBackdropFilter: 'blur(var(--glass-blur)) saturate(180%)',
@@ -94,7 +100,7 @@ function Content({ children }: { children: ReactNode }): JSX.Element | null {
         }}
         onContextMenu={(e) => {
           e.preventDefault();
-          close();
+          actions.close();
         }}
       >
         {children}
@@ -113,7 +119,7 @@ interface ItemProps {
 }
 
 function Item({ children, onSelect, destructive, disabled }: ItemProps): JSX.Element {
-  const { close } = useCtx();
+  const { actions } = useCtx();
   return (
     <button
       type="button"
@@ -131,7 +137,7 @@ function Item({ children, onSelect, destructive, disabled }: ItemProps): JSX.Ele
       onClick={() => {
         if (disabled) return;
         onSelect();
-        close();
+        actions.close();
       }}
       tabIndex={-1}
     >
