@@ -218,8 +218,143 @@ export function insetRadii(
 }
 
 /**
+ * Each smoothed corner = Bezier transition → circular arc → Bezier transition.
+ * Parameters a, b control the Bezier transition (zero-curvature onset),
+ * c, d bridge the Bezier to the arc, and arcSectionLength is the arc's
+ * projected edge consumption.
+ */
+interface CornerParams {
+  a: number;
+  b: number;
+  c: number;
+  d: number;
+  p: number;
+  arcMeasure: number;
+}
+
+function toRadians(degrees: number): number {
+  return (degrees * Math.PI) / 180;
+}
+
+function computeCornerParams(r: number, s: number, budget: number): CornerParams {
+  if (r <= 0) return { a: 0, b: 0, c: 0, d: 0, p: 0, arcMeasure: 90 };
+
+  const maxSmoothing = Math.max(0, budget / r - 1);
+  const cs = Math.min(s, maxSmoothing);
+
+  const p = Math.min((1 + cs) * r, budget);
+
+  const arcMeasure = 90 * (1 - cs);
+  const tiltAngle = 45 * cs;
+
+  const arcSectionLength =
+    Math.sin(toRadians(arcMeasure / 2)) * r * Math.SQRT2;
+  const p3ToP4 = r * Math.tan(toRadians(tiltAngle / 2));
+
+  const c = p3ToP4 * Math.cos(toRadians(tiltAngle));
+  const d = c * Math.tan(toRadians(tiltAngle));
+  const b = (p - arcSectionLength - c - d) / 3;
+  const a = 2 * b;
+
+  return { a, b, c, d, p, arcMeasure };
+}
+
+/**
+ * Draw one smoothed corner (Bezier → arc → Bezier).
+ *
+ * Direction vectors define orientation for clockwise traversal (Y-down):
+ *   TR: in=(1,0)   out=(0,1)
+ *   BR: in=(0,1)   out=(-1,0)
+ *   BL: in=(-1,0)  out=(0,-1)
+ *   TL: in=(0,-1)  out=(1,0)
+ */
+function drawSmoothedCorner(
+  g: Graphics,
+  cornerX: number,
+  cornerY: number,
+  r: number,
+  params: CornerParams,
+  inDx: number,
+  inDy: number,
+  outDx: number,
+  outDy: number,
+): void {
+  if (r <= 0) {
+    g.lineTo(cornerX, cornerY);
+    return;
+  }
+
+  const { a, b, c, d, p, arcMeasure } = params;
+
+  // Start point: p before corner on incoming edge
+  const startX = cornerX - inDx * p;
+  const startY = cornerY - inDy * p;
+  g.lineTo(startX, startY);
+
+  // End point: p after corner on outgoing edge
+  const endX = cornerX + outDx * p;
+  const endY = cornerY + outDy * p;
+
+  if (arcMeasure >= 90) {
+    // No smoothing — plain quarter-circle arc
+    g.arcTo(cornerX, cornerY, endX, endY, r);
+    return;
+  }
+
+  // --- First Bezier: flat edge → arc onset ---
+  // CP1 & CP2 are collinear with start along the edge (zero curvature at junction)
+  const b1EndX = startX + inDx * (a + b + c) + outDx * d;
+  const b1EndY = startY + inDy * (a + b + c) + outDy * d;
+  g.bezierCurveTo(
+    startX + inDx * a, startY + inDy * a,
+    startX + inDx * (a + b), startY + inDy * (a + b),
+    b1EndX, b1EndY,
+  );
+
+  // --- Circular arc section (approximated as cubic Bezier for smoothness) ---
+  if (arcMeasure > 0.01) {
+    const cx = cornerX + r * (outDx - inDx);
+    const cy = cornerY + r * (outDy - inDy);
+
+    const baseAngleIn = Math.atan2(-outDy, -outDx);
+    let baseAngleOut = Math.atan2(inDy, inDx);
+    if (baseAngleOut <= baseAngleIn) baseAngleOut += 2 * Math.PI;
+
+    const tiltRad = toRadians((90 - arcMeasure) / 2);
+    const arcStart = baseAngleIn + tiltRad;
+    const arcEnd = baseAngleOut - tiltRad;
+    const theta = arcEnd - arcStart;
+    const kappa = (4 / 3) * Math.tan(theta / 4);
+
+    const arcEndX = cx + r * Math.cos(arcEnd);
+    const arcEndY = cy + r * Math.sin(arcEnd);
+
+    // Tangent directions (perpendicular to radius, in arc direction)
+    const t0x = -Math.sin(arcStart);
+    const t0y = Math.cos(arcStart);
+    const t1x = -Math.sin(arcEnd);
+    const t1y = Math.cos(arcEnd);
+
+    g.bezierCurveTo(
+      b1EndX + kappa * r * t0x, b1EndY + kappa * r * t0y,
+      arcEndX - kappa * r * t1x, arcEndY - kappa * r * t1y,
+      arcEndX, arcEndY,
+    );
+  }
+
+  // --- Second Bezier: arc → flat edge (mirror of first) ---
+  // CP1 & CP2 are collinear with end along the outgoing edge
+  g.bezierCurveTo(
+    endX - outDx * (a + b), endY - outDy * (a + b),
+    endX - outDx * a, endY - outDy * a,
+    endX, endY,
+  );
+}
+
+/**
  * Draw a rounded rectangle path supporting per-corner radii.
  * Radii order: [TL, TR, BR, BL].
+ * When smoothing > 0, uses cubic Bezier curves for squircle corners.
  */
 export function drawRoundedRect(
   g: Graphics,
@@ -228,18 +363,45 @@ export function drawRoundedRect(
   w: number,
   h: number,
   radii: number | [number, number, number, number],
+  smoothing?: number,
 ): void {
-  if (!Array.isArray(radii)) {
-    g.roundRect(x, y, w, h, radii);
-    return;
-  }
+  // Normalize to per-corner array
+  const arr: [number, number, number, number] = Array.isArray(radii)
+    ? radii
+    : [radii, radii, radii, radii];
 
-  const mapped = radii.map((r) => Math.max(0, Math.min(r, Math.min(w, h) / 2)));
+  const mapped = arr.map((r) => Math.max(0, Math.min(r, Math.min(w, h) / 2)));
   const tl = mapped[0] ?? 0;
   const tr = mapped[1] ?? 0;
   const br = mapped[2] ?? 0;
   const bl = mapped[3] ?? 0;
 
+  const s = smoothing ?? 0;
+
+  if (s > 0) {
+    // Budget per corner on each adjacent edge (proportional to radius)
+    const edgeBudget = (r1: number, r2: number, len: number) => {
+      const total = r1 + r2;
+      return total <= 0 ? len / 2 : (r1 / total) * len;
+    };
+
+    const trParams = computeCornerParams(tr, s, Math.min(edgeBudget(tr, tl, w), edgeBudget(tr, br, h)));
+    const brParams = computeCornerParams(br, s, Math.min(edgeBudget(br, tr, h), edgeBudget(br, bl, w)));
+    const blParams = computeCornerParams(bl, s, Math.min(edgeBudget(bl, br, w), edgeBudget(bl, tl, h)));
+    const tlParams = computeCornerParams(tl, s, Math.min(edgeBudget(tl, bl, h), edgeBudget(tl, tr, w)));
+
+    g.moveTo(x + tlParams.p, y);
+
+    drawSmoothedCorner(g, x + w, y, tr, trParams, 1, 0, 0, 1);
+    drawSmoothedCorner(g, x + w, y + h, br, brParams, 0, 1, -1, 0);
+    drawSmoothedCorner(g, x, y + h, bl, blParams, -1, 0, 0, -1);
+    drawSmoothedCorner(g, x, y, tl, tlParams, 0, -1, 1, 0);
+
+    g.closePath();
+    return;
+  }
+
+  // Standard arcTo path (smoothing is 0 or undefined)
   g.moveTo(x + tl, y);
   g.lineTo(x + w - tr, y);
   if (tr > 0) g.arcTo(x + w, y, x + w, y + tr, tr);
@@ -292,5 +454,6 @@ export function applyTransform(container: Container, node: BaseNode): void {
 export function drawNodeRect(g: Graphics, node: BaseNode): void {
   const { width, height } = node.components.transform;
   const cr = node.components.cornerRadius?.cornerRadius ?? 0;
-  drawRoundedRect(g, 0, 0, width, height, cr);
+  const cs = node.components.cornerSmoothing?.cornerSmoothing ?? 0;
+  drawRoundedRect(g, 0, 0, width, height, cr, cs);
 }

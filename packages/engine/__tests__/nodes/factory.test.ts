@@ -46,6 +46,12 @@ describe('createNode', () => {
     }
   });
 
+  it('creates a text node with autoResize default', () => {
+    const node = createNode('text', { x: 0, y: 0, width: 200, height: 24 });
+    expect(node.components.text).toBeDefined();
+    expect(node.components.text!.autoResize).toBe('width');
+  });
+
   it('creates a line with points and strokes', () => {
     const node = createNode('line');
     expect(hasComponent(node, 'points')).toBe(true);

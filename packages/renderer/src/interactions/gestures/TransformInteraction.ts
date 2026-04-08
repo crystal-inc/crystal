@@ -10,9 +10,11 @@ import {
   collectDescendantSnapshots,
 } from '@repo/engine/geometry';
 import type { Point, HandlePosition, TransformSnapshot } from '@repo/engine/geometry';
+import { computeResizeSnap, getFreeEdges, getSnapTargets, SNAP_THRESHOLD } from '@repo/engine/snapping';
 import type { EngineContext } from '../../core/EnginePlugin';
 import type { CanvasInteraction } from '../CanvasInteraction';
 import type { SelectionHit } from '../../rendering/SelectionRenderer';
+import type { SnapRenderer } from '../../rendering/SnapRenderer';
 
 type TransformMode = 'resize' | 'scale' | 'rotate';
 
@@ -175,6 +177,96 @@ export class TransformInteraction implements CanvasInteraction {
       return;
     }
 
+    // --- Snap logic (resize mode only, unrotated, no shift) ---
+    if (mode === 'resize' && handle && !shift) {
+      const snapRenderer = this.context.getPlugin<SnapRenderer>('snap');
+      const isSingle = startNodes.size === 1;
+
+      if (isSingle) {
+        const [firstId] = firstEntry(startNodes);
+        const update = updates.get(firstId!)!;
+        const startSnap = startNodes.get(firstId!)!;
+
+        if (startSnap.rotation === 0 && update.x !== undefined && update.y !== undefined && update.width !== undefined && update.height !== undefined) {
+          const resizedBounds = { x: update.x, y: update.y, width: update.width, height: update.height };
+          const freeEdges = getFreeEdges(handle, alt);
+          const graph = this.context.state.getGraph();
+          const targets = getSnapTargets(graph, [firstId!]);
+          const viewport = this.context.state.getViewport();
+          const threshold = SNAP_THRESHOLD / viewport.scale;
+          const snapResult = computeResizeSnap(resizedBounds, freeEdges, targets, threshold);
+
+          updates.set(firstId!, {
+            ...update,
+            x: snapResult.bounds.x,
+            y: snapResult.bounds.y,
+            width: snapResult.bounds.width,
+            height: snapResult.bounds.height,
+          });
+          snapRenderer?.setGuides(snapResult.guides);
+        } else {
+          snapRenderer?.clearGuides();
+        }
+      } else {
+        // Skip snap if any selected node is rotated
+        const hasRotated = [...startNodes.values()].some((s) => s.rotation !== 0);
+        if (hasRotated) {
+          snapRenderer?.clearGuides();
+        } else {
+        const graph = this.context.state.getGraph();
+
+        // Compute the AABB of the resized result
+        let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+        for (const [id, partial] of updates) {
+          if (!startNodes.has(id)) continue;
+          const x = partial.x ?? 0;
+          const y = partial.y ?? 0;
+          const w = partial.width ?? 0;
+          const h = partial.height ?? 0;
+          minX = Math.min(minX, x);
+          minY = Math.min(minY, y);
+          maxX = Math.max(maxX, x + w);
+          maxY = Math.max(maxY, y + h);
+        }
+        const resizedBounds = { x: minX, y: minY, width: maxX - minX, height: maxY - minY };
+
+        const freeEdges = getFreeEdges(handle, alt);
+        const selectedIds = [...startNodes.keys()];
+        const targets = getSnapTargets(graph, selectedIds);
+        const viewport = this.context.state.getViewport();
+        const threshold = SNAP_THRESHOLD / viewport.scale;
+        const snapResult = computeResizeSnap(resizedBounds, freeEdges, targets, threshold);
+
+        // Recompute proportional positions if snap adjusted the AABB
+        if (snapResult.bounds.x !== resizedBounds.x || snapResult.bounds.y !== resizedBounds.y ||
+            snapResult.bounds.width !== resizedBounds.width || snapResult.bounds.height !== resizedBounds.height) {
+          const sx = resizedBounds.width > 0 ? snapResult.bounds.width / resizedBounds.width : 1;
+          const sy = resizedBounds.height > 0 ? snapResult.bounds.height / resizedBounds.height : 1;
+
+          for (const [id, partial] of updates) {
+            if (!startNodes.has(id)) continue;
+            const x = partial.x ?? 0;
+            const y = partial.y ?? 0;
+            const w = partial.width ?? 0;
+            const h = partial.height ?? 0;
+            updates.set(id, {
+              ...partial,
+              x: snapResult.bounds.x + (x - resizedBounds.x) * sx,
+              y: snapResult.bounds.y + (y - resizedBounds.y) * sy,
+              width: w * sx,
+              height: h * sy,
+            });
+          }
+        }
+
+        snapRenderer?.setGuides(snapResult.guides);
+        }
+      }
+    } else if (mode === 'resize') {
+      // Shift held or no handle — clear guides
+      this.context.getPlugin<SnapRenderer>('snap')?.clearGuides();
+    }
+
     const state = this.context.state;
     const graph = state.getGraph();
     for (const [id, partial] of updates) {
@@ -196,11 +288,44 @@ export class TransformInteraction implements CanvasInteraction {
   }
 
   onPointerUp(): void {
+    if (this.state) {
+      this.applyTextAutoResizeTransition();
+    }
     this.removeKeyListeners();
+    this.context.getPlugin<SnapRenderer>('snap')?.clearGuides();
     this.state = null;
     this.isActive = false;
     this.getCursorManager()?.resetTemporary();
     this.cursorSet = false;
+  }
+
+  private applyTextAutoResizeTransition(): void {
+    if (!this.state || this.state.mode === 'rotate') return;
+    const { handle, startNodes } = this.state;
+    if (!handle || startNodes.size !== 1) return;
+
+    const [nodeId] = firstEntry(startNodes);
+    const node = this.context.state.getGraph().getNode(nodeId);
+    if (!node || node.type !== 'text' || !node.components.text) return;
+
+    const autoResize = node.components.text.autoResize;
+    const isSide = handle === 'e' || handle === 'w';
+
+    let newMode: 'width' | 'height' | 'fixed' | null = null;
+
+    if (autoResize === 'width' && isSide) {
+      newMode = 'height';
+    } else if (autoResize === 'height' && !isSide) {
+      newMode = 'fixed';
+    }
+
+    if (newMode) {
+      this.context.state.updateComponent(nodeId, 'text', { autoResize: newMode });
+      // Trigger dimension recalculation for auto modes
+      if (newMode !== 'fixed') {
+        this.context.textEditing?.resizeToFit(nodeId);
+      }
+    }
   }
 
   onHover(e: PointerEvent, canvasRect: DOMRect): void {

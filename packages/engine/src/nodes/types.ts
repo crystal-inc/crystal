@@ -39,6 +39,10 @@ export interface CornerRadiusComponent {
   cornerRadius: number | [number, number, number, number];
 }
 
+export interface CornerSmoothingComponent {
+  cornerSmoothing: number;
+}
+
 export interface ChildrenComponent {
   childrenIds: string[];
   clipContent?: boolean;
@@ -51,8 +55,13 @@ export interface TextComponent {
   fontFamily: string;
   fontWeight: number;
   lineHeight: number | 'auto';
+  letterSpacing: number;
+  paragraphSpacing: number;
   textAlign: 'left' | 'center' | 'right';
   verticalAlign: 'top' | 'center' | 'bottom';
+  autoResize: 'width' | 'height' | 'fixed';
+  textDecoration: 'none' | 'underline' | 'strikethrough';
+  textTransform: 'none' | 'uppercase' | 'lowercase' | 'capitalize';
 }
 
 export interface PointsComponent {
@@ -101,6 +110,7 @@ export interface NodeComponents {
   fills?: FillComponent;
   strokes?: StrokeComponent;
   cornerRadius?: CornerRadiusComponent;
+  cornerSmoothing?: CornerSmoothingComponent;
   children?: ChildrenComponent;
   text?: TextComponent;
   points?: PointsComponent;
