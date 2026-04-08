@@ -9,7 +9,8 @@
     "./nodes": "./src/nodes/index.ts",
     "./paths": "./src/paths/index.ts",
     "./scene": "./src/scene/index.ts",
-    "./snapping": "./src/snapping/index.ts"
+    "./snapping": "./src/snapping/index.ts",
+    "./workspace": "./src/workspace/index.ts"
   },
   "scripts": {
     "test": "vitest run",
