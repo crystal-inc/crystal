@@ -11,6 +11,7 @@ node_modules
 .env.development.local
 .env.test.local
 .env.production.local
+.playwright-mcp
 
 # Testing
 coverage
@@ -41,5 +42,7 @@ docs
 .superpowers
 .worktrees
 .agents
+.github/skills
 .claude
 CLAUDE.md
+.playwright-mcp/

@@ -20,9 +20,15 @@ function normalize(raw: string): string | null {
   return null;
 }
 
-export function HexInput({ value, onChange, className }: HexInputProps): JSX.Element {
+export function HexInput({
+  value,
+  onChange,
+  className,
+}: HexInputProps): JSX.Element {
   const [local, setLocal] = useState(value);
-  useEffect(() => { setLocal(value); }, [value]);
+  useEffect(() => {
+    setLocal(value);
+  }, [value]);
 
   const handleChange = (raw: string) => {
     setLocal(raw);
@@ -32,18 +38,23 @@ export function HexInput({ value, onChange, className }: HexInputProps): JSX.Ele
 
   return (
     <input
-      type="text"
+      type='text'
       value={local}
       onChange={(e) => handleChange(e.target.value)}
       onBlur={() => {
         const hex = normalize(local);
-        if (hex) { setLocal(hex); onChange(hex); }
-        else setLocal(value);
+        if (hex) {
+          setLocal(hex);
+          onChange(hex);
+        } else setLocal(value);
       }}
       onKeyDown={(e) => {
         if (e.key === 'Enter') e.currentTarget.blur();
       }}
-      className={className ?? 'flex-1 min-w-0 text-[11px] font-mono text-foreground-secondary bg-transparent border-none focus:outline-none'}
+      className={
+        className ??
+        'flex-1 min-w-0 text-[11px] font-mono text-foreground-secondary bg-transparent border-none focus:outline-none'
+      }
     />
   );
 }

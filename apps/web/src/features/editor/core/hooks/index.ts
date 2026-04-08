@@ -5,3 +5,4 @@ export { useSceneActions, useSceneWithStructure, useSceneWithVersion } from './u
 export { useViewport } from './useViewport';
 export { useTheme } from './useTheme';
 export { usePageActions, usePages } from './usePage';
+export { useIsEditing, useEditingNodeId, useEditingState } from './useEditing';

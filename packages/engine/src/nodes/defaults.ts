@@ -48,6 +48,9 @@ const DEFAULT_STROKE_EMPTY = { strokes: [] };
 const DEFAULT_CORNER_RADIUS = {
   cornerRadius: 0 as number | [number, number, number, number],
 };
+const DEFAULT_CORNER_SMOOTHING = {
+  cornerSmoothing: 0,
+};
 const DEFAULT_EFFECTS = { effects: [] };
 
 export const NODE_DEFAULTS: Record<string, Partial<NodeComponents>> = {
@@ -55,6 +58,7 @@ export const NODE_DEFAULTS: Record<string, Partial<NodeComponents>> = {
     fills: DEFAULT_FILL,
     strokes: DEFAULT_STROKE_EMPTY,
     cornerRadius: DEFAULT_CORNER_RADIUS,
+    cornerSmoothing: DEFAULT_CORNER_SMOOTHING,
     effects: DEFAULT_EFFECTS,
   },
   ellipse: {
@@ -66,6 +70,7 @@ export const NODE_DEFAULTS: Record<string, Partial<NodeComponents>> = {
     fills: DEFAULT_FILL_WHITE,
     strokes: DEFAULT_STROKE_EMPTY,
     cornerRadius: DEFAULT_CORNER_RADIUS,
+    cornerSmoothing: DEFAULT_CORNER_SMOOTHING,
     children: { childrenIds: [], clipContent: true, layout: null },
     effects: DEFAULT_EFFECTS,
   },
@@ -78,8 +83,13 @@ export const NODE_DEFAULTS: Record<string, Partial<NodeComponents>> = {
       fontFamily: 'Inter',
       fontWeight: 400,
       lineHeight: 'auto',
+      letterSpacing: 0,
+      paragraphSpacing: 0,
       textAlign: 'left',
       verticalAlign: 'top',
+      autoResize: 'width',
+      textDecoration: 'none',
+      textTransform: 'none',
     },
   },
   line: {
@@ -103,6 +113,7 @@ export const NODE_DEFAULTS: Record<string, Partial<NodeComponents>> = {
     fills: DEFAULT_FILL_EMPTY,
     strokes: DEFAULT_STROKE_EMPTY,
     cornerRadius: DEFAULT_CORNER_RADIUS,
+    cornerSmoothing: DEFAULT_CORNER_SMOOTHING,
     image: { src: '', fit: 'fill' },
     effects: DEFAULT_EFFECTS,
   },
