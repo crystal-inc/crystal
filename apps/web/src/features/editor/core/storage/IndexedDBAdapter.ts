@@ -1,5 +1,4 @@
-import type { StorageAdapter } from './StorageAdapter';
-import type { Workspace, Page, WorkspaceMetadata } from '../types/workspace';
+import type { StorageAdapter, Workspace, Page, WorkspaceMetadata } from '@repo/engine/workspace';
 
 const DB_VERSION = 1;
 
