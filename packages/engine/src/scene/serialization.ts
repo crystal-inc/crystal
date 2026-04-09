@@ -1,12 +1,16 @@
-import type { SceneSnapshot } from './SceneGraph';
+import type { SceneSnapshot, Page } from './SceneGraph';
 import type { BaseNode } from '../nodes/types';
 import type { ColorStyle } from '@repo/paint';
 
 export interface SerializedSceneSnapshot {
   formatVersion: 1;
   nodes: Record<string, BaseNode>;
-  rootIds: string[];
   colorStyles?: Record<string, ColorStyle>;
+  pages?: Page[];
+  pageChildren?: Record<string, string[]>;
+  activePageId?: string;
+  /** @deprecated Legacy field — kept for backwards-compatible deserialization. */
+  rootIds?: string[];
 }
 
 export function serializeSnapshot(snapshot: SceneSnapshot): SerializedSceneSnapshot {
@@ -20,11 +24,20 @@ export function serializeSnapshot(snapshot: SceneSnapshot): SerializedSceneSnaps
       ? Object.fromEntries(snapshot.colorStyles)
       : undefined;
 
+  const pageChildren: Record<string, string[]> | undefined =
+    snapshot.pageChildren
+      ? Object.fromEntries(
+          Array.from(snapshot.pageChildren.entries()).map(([k, v]) => [k, [...v]]),
+        )
+      : undefined;
+
   return {
     formatVersion: 1,
     nodes,
-    rootIds: [...snapshot.rootIds],
     colorStyles,
+    pages: snapshot.pages ? [...snapshot.pages] : undefined,
+    pageChildren,
+    activePageId: snapshot.activePageId,
   };
 }
 
@@ -34,9 +47,27 @@ export function deserializeSnapshot(data: SerializedSceneSnapshot): SceneSnapsho
     ? new Map<string, ColorStyle>(Object.entries(data.colorStyles))
     : new Map<string, ColorStyle>();
 
+  // New format: pages + pageChildren
+  if (data.pages && data.pageChildren && data.activePageId) {
+    return {
+      nodes,
+      colorStyles,
+      pages: [...data.pages],
+      pageChildren: new Map(
+        Object.entries(data.pageChildren).map(([k, v]) => [k, [...v]]),
+      ),
+      activePageId: data.activePageId,
+    };
+  }
+
+  // Legacy format: rootIds → single default page
+  const rootIds = data.rootIds ?? [];
+  const defaultPage: Page = { id: 'page_1', name: 'Page 1' };
   return {
     nodes,
-    rootIds: [...data.rootIds],
     colorStyles,
+    pages: [defaultPage],
+    pageChildren: new Map([['page_1', [...rootIds]]]),
+    activePageId: 'page_1',
   };
 }

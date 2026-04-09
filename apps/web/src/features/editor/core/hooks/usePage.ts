@@ -1,28 +1,45 @@
-import { usePageStore } from '../stores/page';
+import { useWorkspaceStore } from '../stores/workspace';
 import { useSceneStore } from '../stores/scene';
+
+interface PageInfo {
+  id: string;
+  name: string;
+}
 
 /**
  * Returns page actions only — stable function refs, no re-renders on page changes.
- * Includes `getPages()` / `getActivePageId()` getters for use in callbacks
- * where you need fresh data (avoids stale closure issues).
- * Follows the same pattern as `useSceneActions()`.
+ * Reads from workspace store which manages persisted pages.
  */
 export function usePageActions() {
-  const addPage = usePageStore((s) => s.addPage);
-  const removePage = usePageStore((s) => s.removePage);
-  const renamePage = usePageStore((s) => s.renamePage);
-  const reorderPages = usePageStore((s) => s.reorderPages);
-  const duplicatePage = usePageStore((s) => s.duplicatePage);
-  const setActivePage = usePageStore((s) => s.setActivePage);
-  const getPages = usePageStore((s) => s.getPages);
-  const getActivePageId = usePageStore((s) => s.getActivePageId);
+  const addPage = useWorkspaceStore((s) => s.addPage);
+  const removePage = useWorkspaceStore((s) => s.removePage);
+  const renamePage = useWorkspaceStore((s) => s.renamePage);
+  const setActivePage = useWorkspaceStore((s) => s.switchPage);
+
+  const getPages = (): PageInfo[] => {
+    const { workspace, pages } = useWorkspaceStore.getState();
+    if (!workspace) return [];
+    return workspace.pageIds
+      .map((id) => {
+        const page = pages.get(id);
+        return page ? { id: page.id, name: page.name } : null;
+      })
+      .filter((p): p is PageInfo => p !== null);
+  };
+
+  const getActivePageId = (): string =>
+    useWorkspaceStore.getState().activePageId ?? '';
 
   return {
     addPage,
     removePage,
     renamePage,
-    reorderPages,
-    duplicatePage,
+    reorderPages: (_newOrder: string[]) => {
+      // TODO: implement reorderPages in workspace store
+    },
+    duplicatePage: (_pageId: string) => {
+      // TODO: implement duplicatePage in workspace store
+    },
     setActivePage,
     getPages,
     getActivePageId,
@@ -32,9 +49,18 @@ export function usePageActions() {
 /** Returns pages list + active page ID. Re-renders on structural changes. */
 export function usePages() {
   const structuralVersion = useSceneStore((s) => s.structuralVersion);
-  const version = useSceneStore((s) => s.version);
-  const pages = usePageStore((s) => s.getPages());
-  const activePageId = usePageStore((s) => s.getActivePageId());
+  const workspace = useWorkspaceStore((s) => s.workspace);
+  const pages = useWorkspaceStore((s) => s.pages);
+  const activePageId = useWorkspaceStore((s) => s.activePageId);
 
-  return { pages, activePageId, structuralVersion, version };
+  const pageList: PageInfo[] = workspace
+    ? workspace.pageIds
+        .map((id) => {
+          const page = pages.get(id);
+          return page ? { id: page.id, name: page.name } : null;
+        })
+        .filter((p): p is PageInfo => p !== null)
+    : [];
+
+  return { pages: pageList, activePageId, structuralVersion };
 }

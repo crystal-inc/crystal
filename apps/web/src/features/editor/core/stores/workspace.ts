@@ -8,7 +8,7 @@ import { useViewportStore } from './viewport';
 import { useSelectionStore } from './selection';
 import { useEditingStore } from './editing';
 import { useToolStore } from './tools';
-import type { Workspace, Page } from '../types/workspace';
+import type { Workspace, Page } from '@repo/engine/workspace';
 
 interface WorkspaceState {
   workspace: Workspace | null;
@@ -19,7 +19,7 @@ interface WorkspaceState {
   createWorkspace: (name: string) => Promise<string>;
   closeWorkspace: () => void;
 
-  addPage: (name: string) => void;
+  addPage: (name?: string) => void;
   removePage: (id: string) => void;
   renamePage: (id: string, name: string) => void;
   switchPage: (id: string) => void;
@@ -93,7 +93,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
       id: pageId,
       workspaceId: wsId,
       name: 'Page 1',
-      scene: { formatVersion: 1, nodes: {}, rootIds: [] },
+      scene: { formatVersion: 1, nodes: {}, pages: [{ id: pageId, name: 'Page 1' }], pageChildren: { [pageId]: [] }, activePageId: pageId },
       viewport: { ...DEFAULT_VIEWPORT },
     };
 
@@ -111,7 +111,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
 
     // Clear scene for fresh workspace
     const graph = useSceneStore.getState().graph;
-    graph.restore({ nodes: new Map(), rootIds: [], colorStyles: new Map() });
+    graph.restore({ nodes: new Map(), colorStyles: new Map() });
     useSceneStore.setState({
       version: graph.getVersion(),
       structuralVersion: graph.getStructuralVersion(),
@@ -130,9 +130,10 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
     set({ workspace: null, activePageId: null, pages: new Map() });
   },
 
-  addPage: (name) => {
+  addPage: (name?) => {
     const { workspace, activePageId, pages } = get();
     if (!workspace || !activePageId) return;
+    const pageName = name ?? `Page ${workspace.pageIds.length + 1}`;
 
     const nextPages = new Map(pages);
 
@@ -144,8 +145,8 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
     const page: Page = {
       id: pageId,
       workspaceId: workspace.id,
-      name,
-      scene: { formatVersion: 1, nodes: {}, rootIds: [] },
+      name: pageName,
+      scene: { formatVersion: 1, nodes: {}, pages: [{ id: pageId, name: pageName }], pageChildren: { [pageId]: [] }, activePageId: pageId },
       viewport: { ...DEFAULT_VIEWPORT },
     };
 
@@ -159,7 +160,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
 
     // Restore empty scene for new page
     const graph = useSceneStore.getState().graph;
-    graph.restore({ nodes: new Map(), rootIds: [], colorStyles: new Map() });
+    graph.restore({ nodes: new Map(), colorStyles: new Map() });
     useSceneStore.setState({
       version: graph.getVersion(),
       structuralVersion: graph.getStructuralVersion(),
