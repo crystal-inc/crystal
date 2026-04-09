@@ -2,7 +2,7 @@ import { useState, useEffect, useRef } from 'react';
 import { storage } from '@/features/editor/core/storage';
 import { useWorkspace } from '@/features/editor/core/hooks/useWorkspace';
 import { useNavigation } from '@/app/router';
-import type { WorkspaceMetadata } from '@/features/editor/core/types/workspace';
+import type { WorkspaceMetadata } from '@repo/engine/workspace';
 import { importFigFile } from '@/features/figma-import';
 
 export function WorkspacePicker() {
