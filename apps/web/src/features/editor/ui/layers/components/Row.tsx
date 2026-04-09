@@ -1,5 +1,5 @@
-import { ChevronDown, Square, Circle, Type, Minus, ArrowRight, LayoutGrid } from 'lucide-react'
-import type { LucideIcon } from 'lucide-react'
+import { ChevronDown, Square, Circle, Type, Minus, ArrowRight, LayoutGrid, Component, Diamond } from 'lucide-react'
+import type { LucideIcon, LucideProps } from 'lucide-react'
 import { useSelection, useSceneActions } from '@/features/editor/core/hooks'
 import { useLayersContext } from '../context/LayersContext'
 import { hasComponent } from '@repo/engine/nodes'
@@ -14,19 +14,16 @@ const TYPE_ICONS: Record<string, LucideIcon> = {
   arrow: ArrowRight,
 }
 
-function getNodeIcon(
-  nodeType: string,
-  node: BaseNode | undefined,
-  getAncestors: (id: string) => BaseNode[],
-): string {
-  if (!node) return TYPE_ICONS[nodeType] ?? '?'
-  if (hasComponent(node, 'instance')) return '◇'
-  if (hasComponent(node, 'component')) {
-    const ancestors = getAncestors(node.id)
-    const isNested = ancestors.some((a) => hasComponent(a, 'component'))
-    return isNested ? '◈' : '◆'
-  }
-  return TYPE_ICONS[nodeType] ?? '?'
+interface NodeIcon {
+  icon: LucideIcon
+  props?: Partial<LucideProps>
+}
+
+function getNodeIcon(nodeType: string, node: BaseNode | undefined): NodeIcon {
+  if (node && hasComponent(node, 'instance')) return { icon: Diamond }
+  if (node && hasComponent(node, 'componentSet')) return { icon: Component }
+  if (node && hasComponent(node, 'component')) return { icon: Diamond, props: { fill: 'currentColor' } }
+  return { icon: TYPE_ICONS[nodeType] ?? Square }
 }
 
 export interface LayersRowProps {
@@ -38,7 +35,7 @@ export interface LayersRowProps {
 /** Single layer row with selection, hover, collapse toggle, and depth indent. */
 export function LayersRow({ nodeId, depth, isDropTarget }: LayersRowProps) {
   const { selectedIds, select, toggleSelect, setHovered } = useSelection()
-  const { getNode, getAncestors } = useSceneActions()
+  const { getNode } = useSceneActions()
   const {
     state: { collapsedIds },
     actions: { toggleCollapse },
@@ -93,10 +90,10 @@ export function LayersRow({ nodeId, depth, isDropTarget }: LayersRowProps) {
         <span className="w-3.5 h-3.5 shrink-0" />
       )}
       {(() => {
-        const Icon = TYPE_ICONS[nodeType]
+        const { icon: Icon, props: iconProps } = getNodeIcon(nodeType, node)
         return (
           <span className={`shrink-0 ${isSelected ? 'text-primary/60' : 'text-foreground-muted'}`}>
-            {Icon ? <Icon size={12} /> : <span className="text-[10px]">?</span>}
+            <Icon size={12} {...iconProps} />
           </span>
         )
       })()}
