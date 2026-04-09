@@ -1,5 +1,6 @@
 import { hasComponent } from '@repo/engine/nodes';
 import { deepCloneSubtree } from '@repo/engine/scene';
+import { getWorldTransform } from '@repo/engine/geometry';
 import type { EngineContext } from '../../core/EnginePlugin';
 
 /**
@@ -17,8 +18,8 @@ export function duplicateForDrag(context: EngineContext, nodeId: string): string
   if (hasComponent(node, 'component') && !hasComponent(node, 'componentSet')) {
     const parent = graph.getParent(nodeId);
     if (parent && hasComponent(parent, 'componentSet')) {
-      const t = parent.components.transform;
-      context.state.createInstance(parent.id, { x: t.x + 20, y: t.y + 20 }, nodeId);
+      const worldPos = getWorldTransform(graph, parent.id);
+      context.state.createInstance(parent.id, { x: worldPos.x + 20, y: worldPos.y + 20 }, nodeId);
       const { selectedIds } = context.state.getSelection();
       return [...selectedIds][0] ?? null;
     }

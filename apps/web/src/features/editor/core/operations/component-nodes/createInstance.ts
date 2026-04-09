@@ -33,10 +33,11 @@ export function createInstance(
 
   // Find parent frame — skip any frame that is part of a component
   const rawFrameId = findFrameAtPoint(graph, position.x, position.y);
-  const frameId = rawFrameId
-    && !hasComponent(graph.getNode(rawFrameId)!, 'componentSet')
-    && !hasComponent(graph.getNode(rawFrameId)!, 'component')
-    && !isInsideComponent(graph, rawFrameId)
+  const rawFrame = rawFrameId ? graph.getNode(rawFrameId) : null;
+  const frameId = rawFrame
+    && !hasComponent(rawFrame, 'componentSet')
+    && !hasComponent(rawFrame, 'component')
+    && !isInsideComponent(graph, rawFrameId!)
     ? rawFrameId
     : null;
 
