@@ -1,6 +1,7 @@
 import { useCallback, useRef, useState, useEffect } from 'react';
-import { createPortal } from 'react-dom';
+import { Portal } from '@repo/ui-kit/overlays/Portal';
 import type { ColorStyle } from '@repo/paint';
+import { useRenameKeyDown } from '@/features/editor/core/hooks/useRenameKeyDown';
 import { MoreHorizontal } from 'lucide-react';
 import { useSceneStore } from '@/features/editor/core/stores/scene';
 import { paintToCss } from '@repo/ui-kit/color';
@@ -32,28 +33,29 @@ function ContextMenu({ position, onRename, onEdit, onDelete, onClose }: ContextM
     { label: 'Delete', action: onDelete },
   ];
 
-  return createPortal(
-    <div
-      ref={menuRef}
-      className="fixed z-[60] min-w-[120px] bg-surface border border-border rounded-md shadow-lg py-1"
-      style={{ left: position.x, top: position.y }}
-      onPointerDown={(e) => e.stopPropagation()}
-    >
-      {items.map((item) => (
-        <button
-          key={item.label}
-          type="button"
-          className="w-full text-left px-3 py-1 text-xs text-foreground hover:bg-surface-tertiary"
-          onClick={() => {
-            item.action();
-            onClose();
-          }}
-        >
-          {item.label}
-        </button>
-      ))}
-    </div>,
-    document.body,
+  return (
+    <Portal>
+      <div
+        ref={menuRef}
+        className="fixed z-[60] min-w-[120px] bg-surface border border-border rounded-md shadow-lg py-1"
+        style={{ left: position.x, top: position.y }}
+        onPointerDown={(e) => e.stopPropagation()}
+      >
+        {items.map((item) => (
+          <button
+            key={item.label}
+            type="button"
+            className="w-full text-left px-3 py-1 text-xs text-foreground hover:bg-surface-tertiary"
+            onClick={() => {
+              item.action();
+              onClose();
+            }}
+          >
+            {item.label}
+          </button>
+        ))}
+      </div>
+    </Portal>
   );
 }
 
@@ -107,17 +109,12 @@ export function StyleSwatch({ style, onApply, onEdit, onDelete }: StyleSwatchPro
     setRenaming(false);
   }, [renameName, style.id, style.name, updateColorStyle]);
 
-  const handleRenameKeyDown = useCallback(
-    (e: React.KeyboardEvent) => {
-      if (e.key === 'Enter') {
-        commitRename();
-      } else if (e.key === 'Escape') {
-        cancelledRef.current = true;
-        setRenaming(false);
-      }
-    },
-    [commitRename],
-  );
+  const cancelRename = useCallback(() => {
+    cancelledRef.current = true;
+    setRenaming(false);
+  }, []);
+
+  const handleRenameKeyDown = useRenameKeyDown(commitRename, cancelRename);
 
   const handleEdit = useCallback(() => {
     if (swatchRef.current) {
@@ -153,31 +150,32 @@ export function StyleSwatch({ style, onApply, onEdit, onDelete }: StyleSwatchPro
           onClose={() => setContextMenu(null)}
         />
       )}
-      {renaming && createPortal(
-        <div
-          className="fixed inset-0 z-[60] flex items-center justify-center"
-          onPointerDown={(e) => {
-            if (e.target === e.currentTarget) {
-              commitRename();
-            }
-          }}
-        >
+      {renaming && (
+        <Portal>
           <div
-            className="bg-surface border border-border rounded-md shadow-lg p-2"
-            onPointerDown={(e) => e.stopPropagation()}
+            className="fixed inset-0 z-[60] flex items-center justify-center"
+            onPointerDown={(e) => {
+              if (e.target === e.currentTarget) {
+                commitRename();
+              }
+            }}
           >
-            <label className="text-[10px] text-foreground-muted block mb-1">Rename style</label>
-            <input
-              ref={inputRef}
-              className="w-full text-xs bg-surface-secondary border border-border rounded px-1.5 py-0.5 text-foreground outline-none focus:border-foreground-muted"
-              value={renameName}
-              onChange={(e) => setRenameName(e.target.value)}
-              onKeyDown={handleRenameKeyDown}
-              onBlur={commitRename}
-            />
+            <div
+              className="bg-surface border border-border rounded-md shadow-lg p-2"
+              onPointerDown={(e) => e.stopPropagation()}
+            >
+              <label className="text-[10px] text-foreground-muted block mb-1">Rename style</label>
+              <input
+                ref={inputRef}
+                className="w-full text-xs bg-surface-secondary border border-border rounded px-1.5 py-0.5 text-foreground outline-none focus:border-foreground-muted"
+                value={renameName}
+                onChange={(e) => setRenameName(e.target.value)}
+                onKeyDown={handleRenameKeyDown}
+                onBlur={commitRename}
+              />
+            </div>
           </div>
-        </div>,
-        document.body,
+        </Portal>
       )}
     </div>
   );
