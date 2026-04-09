@@ -158,6 +158,12 @@ export class CanvasEngine {
       canvas.removeEventListener('pointercancel', this.onPointerUp);
     }
 
+    // Stop PixiJS resize observer BEFORE destroying containers — otherwise
+    // the observer fires a resize → render cycle on destroyed display objects.
+    if (this.app) {
+      this.app.resizeTo = undefined!;
+    }
+
     // Only destroy layers if init() completed (plugins received their init call).
     // Order matters: interactions may reference renderers during cleanup,
     // so destroy interactions first, then renderers, then systems.
