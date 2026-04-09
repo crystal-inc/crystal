@@ -34,10 +34,13 @@ export async function importFigFile(
       nodesRecord[node.id] = node;
     }
 
+    const scenePageId = nanoid();
     const scene: SerializedSceneSnapshot = {
       formatVersion: 1,
       nodes: nodesRecord,
-      rootIds,
+      pages: [{ id: scenePageId, name: canvas.node.name ?? `Page ${pages.length + 1}` }],
+      pageChildren: { [scenePageId]: rootIds },
+      activePageId: scenePageId,
     };
 
     pages.push({

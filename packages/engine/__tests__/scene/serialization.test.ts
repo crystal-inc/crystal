@@ -13,10 +13,11 @@ describe('serializeSnapshot', () => {
     const serialized = serializeSnapshot(snapshot);
 
     expect(serialized.formatVersion).toBe(1);
-    expect(serialized.rootIds).toEqual([node.id]);
     expect(serialized.nodes).not.toBeInstanceOf(Map);
     expect(serialized.nodes[node.id]).toBeDefined();
     expect(serialized.nodes[node.id].type).toBe('rect');
+    expect(serialized.pages).toBeDefined();
+    expect(serialized.pageChildren).toBeDefined();
   });
 
   it('serializes colorStyles', () => {
@@ -38,7 +39,6 @@ describe('serializeSnapshot', () => {
     const serialized = serializeSnapshot(snapshot);
 
     expect(serialized.formatVersion).toBe(1);
-    expect(serialized.rootIds).toEqual([]);
     expect(Object.keys(serialized.nodes)).toHaveLength(0);
   });
 });
@@ -55,7 +55,8 @@ describe('deserializeSnapshot', () => {
 
     expect(deserialized.nodes).toBeInstanceOf(Map);
     expect(deserialized.nodes.get(node.id)).toBeDefined();
-    expect(deserialized.rootIds).toEqual([node.id]);
+    expect(deserialized.pageChildren).toBeDefined();
+    expect(deserialized.pages).toBeDefined();
   });
 
   it('round-trips correctly via graph restore', () => {
@@ -85,5 +86,20 @@ describe('deserializeSnapshot', () => {
 
     expect(deserialized.colorStyles).toBeInstanceOf(Map);
     expect(deserialized.colorStyles!.get('cs1')!.name).toBe('Red');
+  });
+
+  it('handles legacy format with rootIds', () => {
+    const node = createNode('rect', { x: 0, y: 0, width: 50, height: 50 });
+    const legacy = {
+      formatVersion: 1 as const,
+      nodes: { [node.id]: node },
+      rootIds: [node.id],
+    };
+
+    const deserialized = deserializeSnapshot(legacy);
+
+    expect(deserialized.pages).toHaveLength(1);
+    expect(deserialized.pages![0].name).toBe('Page 1');
+    expect(deserialized.pageChildren!.get('page_1')).toEqual([node.id]);
   });
 });

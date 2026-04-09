@@ -23,9 +23,11 @@ export function EditorCanvasRoot({ children }: { children?: ReactNode }) {
     const provider = createStateProvider();
 
     engine.init(container, provider).then(() => {
-      if (cancelled) engine.destroy();
+      if (cancelled) {
+        engine.destroy();
+      }
     }).catch((err) => {
-      console.error('CanvasEngine init failed:', err);
+      if (!cancelled) console.error('CanvasEngine init failed:', err);
     });
 
     return () => {

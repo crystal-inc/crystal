@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeEach } from 'vitest';
 import 'fake-indexeddb/auto';
 import { IndexedDBAdapter } from '../IndexedDBAdapter';
-import type { Workspace, Page } from '../../types/workspace';
+import type { Workspace, Page } from '@repo/engine/workspace';
 
 function makeWorkspace(overrides: Partial<Workspace> = {}): Workspace {
   return {
