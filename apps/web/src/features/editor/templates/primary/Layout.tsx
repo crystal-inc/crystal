@@ -1,11 +1,10 @@
-import { useEffect, useState } from 'react';
 import { Editor } from '@/features/editor/ui/editor';
 import { Panel } from '@/features/editor/ui/panel';
 import { PrimaryLayersPanel } from './LayersPanel';
 import { PrimaryPropertiesPanel } from './PropertiesPanel';
 import { PrimaryToolbar } from './Toolbar';
 import { useAutoSave } from '@/features/editor/core/hooks/useAutoSave';
-import { useWorkspace } from '@/features/editor/core/hooks/useWorkspace';
+import { useLoadWorkspace } from '@/features/editor/core/hooks/useLoadWorkspace';
 import { useNavigation } from '@/app/router';
 
 interface PrimaryLayoutProps {
@@ -13,24 +12,10 @@ interface PrimaryLayoutProps {
 }
 
 export function PrimaryLayout({ workspaceId }: PrimaryLayoutProps) {
-  const [ready, setReady] = useState(false);
-  const [error, setError] = useState(false);
-  const { loadWorkspace } = useWorkspace();
+  const state = useLoadWorkspace(workspaceId);
   const { navigate } = useNavigation();
 
-  useEffect(() => {
-    setReady(false);
-    setError(false);
-    loadWorkspace(workspaceId).then((success) => {
-      if (success) {
-        setReady(true);
-      } else {
-        setError(true);
-      }
-    });
-  }, [workspaceId, loadWorkspace]);
-
-  if (error) {
+  if (state === 'error') {
     return (
       <div className="min-h-screen bg-background flex flex-col items-center justify-center gap-4">
         <p className="text-foreground-muted text-sm">Workspace not found</p>
@@ -45,7 +30,7 @@ export function PrimaryLayout({ workspaceId }: PrimaryLayoutProps) {
     );
   }
 
-  if (!ready) {
+  if (state === 'loading') {
     return (
       <div className="min-h-screen bg-background flex items-center justify-center">
         <p className="text-foreground-muted text-sm">Loading...</p>

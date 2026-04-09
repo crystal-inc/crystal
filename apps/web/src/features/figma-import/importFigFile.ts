@@ -1,6 +1,6 @@
 import { nanoid } from 'nanoid';
 import { DEFAULT_VIEWPORT } from '@repo/engine/geometry';
-import type { Workspace, Page } from '@/features/editor/core/types/workspace';
+import type { Workspace, Page } from '@repo/engine/workspace';
 import type { SerializedSceneSnapshot } from '@repo/engine/scene';
 import type { BaseNode } from '@repo/engine/nodes';
 import { parseFigFile } from './parseFigFile';

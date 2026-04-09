@@ -6,4 +6,5 @@ export { useViewport } from './useViewport';
 export { useTheme } from './useTheme';
 export { useIsEditing, useEditingNodeId, useEditingState } from './useEditing';
 export { useWorkspace } from './useWorkspace';
+export { useLoadWorkspace } from './useLoadWorkspace';
 export { useAutoSave } from './useAutoSave';
