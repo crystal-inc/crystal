@@ -96,6 +96,122 @@ const snap = graph.snapshot()      // deep clone
 graph.restore(snap)                // restore from snapshot
 ```
 
+## Components & Variants
+
+Design components are implemented as **flags on existing nodes** — no new `NodeType` values. Three optional components in `NodeComponents`:
+
+```ts
+component?: ComponentComponent        // { isComponent: true }
+componentSet?: ComponentSetComponent   // { defaultVariantId: string }
+instance?: InstanceComponent           // { mainComponentId, activeVariantId }
+```
+
+### Data structure
+
+Components don't introduce new `NodeType` values. They use the same `type: 'frame'` as regular frames. The difference is **which optional components** are present in the `components` bag. All nodes live in the same flat `Map<string, BaseNode>`:
+
+**ComponentSet** — the outer container that groups variants:
+```ts
+{
+  id: "set1", type: "frame", name: "MyButton", parentId: null,
+  components: {
+    transform: { x, y, width, height, rotation },
+    appearance: { opacity: 1, visible: true, locked: false, blendMode: 'normal' },
+    fills: { fills: [] },                                    // transparent
+    children: { childrenIds: ["var1", "var2"], clipContent: false },  // no clipping
+    componentSet: { defaultVariantId: "var1" },               // ← marks as set
+    component: { isComponent: true },                         // ← also a component (for nesting detection)
+  }
+}
+```
+
+**Variant** — a frame inside the set, holds the actual design:
+```ts
+{
+  id: "var1", type: "frame", name: "Default", parentId: "set1",
+  components: {
+    transform: { ... },
+    appearance: { ... },
+    fills: { fills: [] },                                    // transparent wrapper
+    children: { childrenIds: ["rect1", "ellipse1"], clipContent: true },
+    component: { isComponent: true },                         // ← marks as variant
+    // NO componentSet — that's only on the outer set
+    // NO instance — that's only on instances
+  }
+}
+```
+
+**Instance** — a read-only reference, has NO children in the graph:
+```ts
+{
+  id: "inst1", type: "frame", name: "MyButton", parentId: null,
+  components: {
+    transform: { x: 500, y: 100, width: 200, height: 50, rotation: 0 },
+    appearance: { ... },
+    fills: { fills: [] },
+    instance: {                                               // ← marks as instance
+      mainComponentId: "set1",                                // points to ComponentSet
+      activeVariantId: "var1",                                // which variant to display
+    },
+    // NO children — renderer handles display via texture snapshots
+    // NO component, NO componentSet
+  }
+}
+```
+
+**Children inside a variant** — regular nodes, no special flags:
+```ts
+{
+  id: "rect1", type: "rect", name: "rect", parentId: "var1",
+  components: {
+    transform: { ... },
+    appearance: { ... },
+    fills: { fills: [...] },
+    strokes: { strokes: [] },
+    // NO component, NO instance, NO componentSet — just a regular rect
+  }
+}
+```
+
+The key architectural principle: **the `type` field never changes**. A frame that becomes a component still has `type: "frame"`. Detection is always through `hasComponent(node, 'component')` / `hasComponent(node, 'componentSet')` / `hasComponent(node, 'instance')`.
+
+### How to distinguish node roles
+
+| Check | Meaning |
+|-------|---------|
+| `hasComponent(node, 'componentSet')` | This is a ComponentSet (outer container) |
+| `hasComponent(node, 'component') && !hasComponent(node, 'componentSet')` | This is a variant |
+| `hasComponent(node, 'component')` | This is either a variant OR a ComponentSet |
+| `hasComponent(node, 'instance')` | This is a read-only instance |
+| None of the above | Regular node |
+
+### Creating a component
+
+The conversion depends on what is selected:
+
+- **Frame or wrapper** (node with `ChildrenComponent`) → converted **in-place**. The frame itself becomes the variant — `ComponentComponent` is added directly to it. No new wrapper is created.
+- **Primitive** (rect, ellipse, text, etc.) → **wrapped** in a new transparent frame (`fills: []`) which becomes the variant. The primitive becomes a child of that frame.
+- **Multiple elements** → always **wrapped** in a new transparent frame, regardless of types.
+
+In all cases, the resulting variant is then wrapped in a ComponentSet.
+
+### Guards
+
+```ts
+hasComponent(node, 'component')      // variant or componentSet
+hasComponent(node, 'componentSet')   // container of variants
+hasComponent(node, 'instance')       // read-only copy
+isInertContainer(node)               // true for componentSet — invisible to snap/drop/hit
+isInsideComponent(graph, nodeId)     // true if any ancestor has component flag
+```
+
+### Important behaviors
+
+- `deepCloneSubtree` returns clones with **empty `childrenIds`**. The hierarchy is preserved via `parentId` on each clone — `addNode(clone, clone.parentId)` rebuilds `childrenIds`. This avoids double-registration.
+- `isInertContainer` defines nodes invisible to snapping, drop targets, and hit testing. Currently only `componentSet`. Add new inert types to the `INERT_COMPONENT_KEYS` array in `guards.ts`.
+- `hitTest` skips inert containers but still traverses their children (so variants inside a ComponentSet are hittable).
+- `findFrameAtPoint` and `findDropTargetFrame` skip inert containers for insertion, but `findDropTargetFrame` allows inert containers to accept their own children (variants stay inside their set).
+
 ## Geometry Functions
 
 | Function | Purpose |
