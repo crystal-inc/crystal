@@ -6,16 +6,17 @@ import { PrimaryPropertiesPanel } from './PropertiesPanel';
 import { PrimaryToolbar } from './Toolbar';
 import { useAutoSave } from '@/features/editor/core/hooks/useAutoSave';
 import { useWorkspace } from '@/features/editor/core/hooks/useWorkspace';
+import { useNavigation } from '@/app/router';
 
 interface PrimaryLayoutProps {
   workspaceId: string;
-  onNavigateHome: () => void;
 }
 
-export function PrimaryLayout({ workspaceId, onNavigateHome }: PrimaryLayoutProps) {
+export function PrimaryLayout({ workspaceId }: PrimaryLayoutProps) {
   const [ready, setReady] = useState(false);
   const [error, setError] = useState(false);
   const { loadWorkspace } = useWorkspace();
+  const { navigate } = useNavigation();
 
   useEffect(() => {
     setReady(false);
@@ -35,7 +36,7 @@ export function PrimaryLayout({ workspaceId, onNavigateHome }: PrimaryLayoutProp
         <p className="text-foreground-muted text-sm">Workspace not found</p>
         <button
           type="button"
-          onClick={onNavigateHome}
+          onClick={() => navigate({ screen: 'picker' })}
           className="px-4 py-2 rounded-lg bg-primary text-primary-foreground text-sm font-medium hover:bg-primary/90 transition-colors cursor-pointer"
         >
           Back to workspaces
@@ -52,11 +53,11 @@ export function PrimaryLayout({ workspaceId, onNavigateHome }: PrimaryLayoutProp
     );
   }
 
-  return <PrimaryEditor onNavigateHome={onNavigateHome} />;
+  return <PrimaryEditor />;
 }
 
 /** Inner component — only mounts after workspace is loaded, so useAutoSave is safe. */
-function PrimaryEditor({ onNavigateHome }: { onNavigateHome: () => void }) {
+function PrimaryEditor() {
   useAutoSave();
 
   return (
@@ -65,7 +66,7 @@ function PrimaryEditor({ onNavigateHome }: { onNavigateHome: () => void }) {
         <Editor.Content>
           <Panel.Provider side="left" defaultWidth={240}>
             <Panel.Root>
-              <PrimaryLayersPanel onNavigateHome={onNavigateHome} />
+              <PrimaryLayersPanel />
             </Panel.Root>
           </Panel.Provider>
           <Editor.Canvas />
