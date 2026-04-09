@@ -5,11 +5,12 @@ import { COMPONENT_SET_PADDING } from '../config';
 
 /**
  * Auto-resizes ComponentSet nodes to fit their variant children with padding.
- * Adjusts the set's origin and shifts children to keep world positions stable.
+ * Skips work when the scene hasn't changed since the last update.
  */
 export class ComponentSetResizer implements EngineSystem {
   readonly name = 'componentSetResizer';
   private context!: EngineContext;
+  private lastVersion = -1;
 
   init(context: EngineContext): void {
     this.context = context;
@@ -17,6 +18,9 @@ export class ComponentSetResizer implements EngineSystem {
 
   update(): void {
     const graph = this.context.state.getGraph();
+    const version = graph.getVersion();
+    if (version === this.lastVersion) return;
+    this.lastVersion = version;
 
     for (const [, node] of graph.getAllNodes()) {
       if (!hasComponent(node, 'componentSet') || !hasComponent(node, 'children')) continue;

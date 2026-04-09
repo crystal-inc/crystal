@@ -82,7 +82,7 @@ export function LayersTree() {
       onDragEnd={handleDragEnd}
     >
       <div className="flex flex-col gap-0.5 px-1">
-        {flatItems.map(({ id, depth }, index) => {
+        {flatItems.map(({ id, key, depth }, index) => {
           const node = allNodes.get(id)
           if (!node) return null
 

@@ -1,6 +1,7 @@
 import { useSceneStore } from '@/features/editor/core/stores/scene';
 import { useSelectionStore } from '@/features/editor/core/stores/selection';
 import { createNode, hasComponent } from '@repo/engine/nodes';
+import { isInsideComponent } from '@repo/engine/scene';
 import { computeCombinedBounds, getWorldTransform } from '@repo/engine/geometry';
 
 export function createComponent(): void {
@@ -11,12 +12,13 @@ export function createComponent(): void {
   const selectedIds = [...selection.selectedIds];
   if (selectedIds.length === 0) return;
 
-  // Skip if selection is already a component or inside a component
-  const alreadyComponent = selectedIds.every((id) => {
+  // Skip if any selected node is already a component, inside a component, or an instance
+  const blocked = selectedIds.some((id) => {
     const node = graph.getNode(id);
-    return node && (hasComponent(node, 'component') || hasComponent(node, 'componentSet') || hasComponent(node, 'instance'));
+    if (!node) return false;
+    return hasComponent(node, 'component') || hasComponent(node, 'componentSet') || hasComponent(node, 'instance') || isInsideComponent(graph, id);
   });
-  if (alreadyComponent) return;
+  if (blocked) return;
 
   // Filter to top-level selection (exclude children of selected parents)
   const topLevel = selectedIds.filter((id) => {
