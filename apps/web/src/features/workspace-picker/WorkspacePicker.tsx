@@ -1,24 +1,21 @@
 import { useState, useEffect, useRef } from 'react';
 import { storage } from '@/features/editor/core/storage';
 import { useWorkspace } from '@/features/editor/core/hooks/useWorkspace';
+import { useNavigation } from '@/app/router';
 import type { WorkspaceMetadata } from '@/features/editor/core/types/workspace';
 import { importFigFile } from '@/features/figma-import';
 
-interface WorkspacePickerProps {
-  onOpenWorkspace: (id: string) => void;
-  onCreateWorkspace: (id: string) => void;
-}
-
-export function WorkspacePicker({
-  onOpenWorkspace,
-  onCreateWorkspace,
-}: WorkspacePickerProps) {
+export function WorkspacePicker() {
   const [workspaces, setWorkspaces] = useState<WorkspaceMetadata[]>([]);
   const [loading, setLoading] = useState(true);
   const [importing, setImporting] = useState(false);
   const [importError, setImportError] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const { createWorkspace } = useWorkspace();
+  const { navigate } = useNavigation();
+
+  const openEditor = (id: string) =>
+    navigate({ screen: 'editor', workspaceId: id });
 
   useEffect(() => {
     storage.listWorkspaces().then((list) => {
@@ -29,7 +26,7 @@ export function WorkspacePicker({
 
   const handleCreate = async () => {
     const id = await createWorkspace('Untitled');
-    onCreateWorkspace(id);
+    openEditor(id);
   };
 
   const handleImport = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -43,7 +40,7 @@ export function WorkspacePicker({
       for (const page of pages) {
         await storage.savePage(page);
       }
-      onCreateWorkspace(workspace.id);
+      openEditor(workspace.id);
     } catch (err) {
       console.error('Figma import error:', err);
       setImportError(err instanceof Error ? err.message : 'Import failed');
@@ -121,7 +118,7 @@ export function WorkspacePicker({
               <div
                 key={ws.id}
                 className='flex items-center justify-between p-3 rounded-lg hover:bg-surface-hover transition-colors group cursor-pointer'
-                onClick={() => onOpenWorkspace(ws.id)}
+                onClick={() => openEditor(ws.id)}
               >
                 <div className='flex flex-col gap-0.5'>
                   <span className='text-sm font-medium text-foreground'>

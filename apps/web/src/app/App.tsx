@@ -1,23 +1,22 @@
-import { useRouter } from './router';
+import { RouterProvider, useNavigation } from './router';
 import { PrimaryLayout } from '@/features/editor/templates/primary';
 import { WorkspacePicker } from '@/features/workspace-picker';
 
-export default function App() {
-  const { route, navigate } = useRouter();
+function AppRoutes() {
+  const { route } = useNavigation();
 
-  if (route.screen === 'editor') {
-    return (
-      <PrimaryLayout
-        workspaceId={route.workspaceId}
-        onNavigateHome={() => navigate({ screen: 'picker' })}
-      />
-    );
+  switch (route.screen) {
+    case 'editor':
+      return <PrimaryLayout workspaceId={route.workspaceId} />;
+    case 'picker':
+      return <WorkspacePicker />;
   }
+}
 
+export default function App() {
   return (
-    <WorkspacePicker
-      onOpenWorkspace={(id) => navigate({ screen: 'editor', workspaceId: id })}
-      onCreateWorkspace={(id) => navigate({ screen: 'editor', workspaceId: id })}
-    />
+    <RouterProvider>
+      <AppRoutes />
+    </RouterProvider>
   );
 }

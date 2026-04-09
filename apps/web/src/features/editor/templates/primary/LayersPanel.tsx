@@ -1,17 +1,16 @@
 import { ChevronLeft } from 'lucide-react';
 import { Layers } from '@/features/editor/ui/layers';
 import { Panel } from '@/features/editor/ui/panel';
+import { useNavigation } from '@/app/router';
 
-interface PrimaryLayersPanelProps {
-  onNavigateHome: () => void;
-}
+export function PrimaryLayersPanel() {
+  const { navigate } = useNavigation();
 
-export function PrimaryLayersPanel({ onNavigateHome }: PrimaryLayersPanelProps) {
   return (
     <Layers.Provider>
       <button
         type="button"
-        onClick={onNavigateHome}
+        onClick={() => navigate({ screen: 'picker' })}
         className="group flex items-center gap-1 px-3 pt-3 pb-3 cursor-pointer"
       >
         <ChevronLeft size={14} className="text-foreground-muted group-hover:text-foreground transition-colors -ml-0.5" />
