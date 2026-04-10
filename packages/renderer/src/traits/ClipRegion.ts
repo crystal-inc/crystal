@@ -1,6 +1,5 @@
 import { Container, Graphics } from 'pixi.js';
-import type { BaseNode } from '@repo/engine/nodes';
-import { hasComponent } from '@repo/engine/nodes';
+import { hasComponent, type BaseNode } from '@repo/engine/nodes';
 
 export class ClipRegion {
   readonly childContainer: Container;

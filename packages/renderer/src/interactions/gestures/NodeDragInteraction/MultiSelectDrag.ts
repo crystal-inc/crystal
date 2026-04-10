@@ -1,5 +1,4 @@
-import { getWorldTransform, getParentWorldOffset } from '@repo/engine/geometry';
-import type { Point } from '@repo/engine/geometry';
+import { getWorldTransform, getParentWorldOffset, type Point } from '@repo/engine/geometry';
 import type { SceneGraph } from '@repo/engine/scene';
 import type { CanvasStateProvider } from '../../../types';
 

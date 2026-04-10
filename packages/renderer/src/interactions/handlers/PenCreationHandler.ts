@@ -1,7 +1,6 @@
 import { screenToWorld, getParentWorldOffset } from '@repo/engine/geometry';
 import { findFrameAtPoint } from '@repo/engine/scene';
-import { createNode } from '@repo/engine/nodes';
-import type { PathVertex } from '@repo/engine/nodes';
+import { createNode, type PathVertex } from '@repo/engine/nodes';
 import { computeVertexBounds, normalizeVertices } from '@repo/engine/paths';
 import type { InteractionMode } from '../../types';
 import { BaseInputHandler } from '../InteractionLayer';

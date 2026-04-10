@@ -1,8 +1,6 @@
 import { useState } from 'react';
 import { Eye, EyeOff, Plus, Minus } from 'lucide-react';
-import { rgbaToHex } from '@repo/paint';
-import type { Paint } from '@repo/paint';
-import type { Stroke, BlendMode } from '@repo/paint';
+import { rgbaToHex, type Paint, type Stroke, type BlendMode } from '@repo/paint';
 import { useStroke } from '../hooks/useStroke';
 import { Properties } from '../index';
 import { ScrubInput } from '@repo/ui-kit/inputs/ScrubInput';

@@ -10,8 +10,7 @@ import { PathEditInteraction } from '../gestures/PathEditInteraction';
 import { CornerRadiusInteraction } from '../gestures/CornerRadiusInteraction';
 import { TransformInteraction } from '../gestures/TransformInteraction';
 import { NodeDragInteraction } from '../gestures/NodeDragInteraction/_NodeDragInteraction';
-import { MarqueeInteraction } from '../gestures/MarqueeInteraction';
-import type { MarqueeState } from '../gestures/MarqueeInteraction';
+import { MarqueeInteraction, type MarqueeState } from '../gestures/MarqueeInteraction';
 import { DOUBLE_CLICK_THRESHOLD } from '../../config';
 
 export class SelectionHandler extends BaseInputHandler {

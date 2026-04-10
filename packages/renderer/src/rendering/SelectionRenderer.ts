@@ -3,8 +3,7 @@ import { Container, Graphics } from 'pixi.js';
 import type { EngineContext } from '../core/EnginePlugin';
 import { BaseRenderer } from './RenderingLayer';
 import type { DirtyFlags } from '../types';
-import { getWorldTransform, computeCombinedBounds } from '@repo/engine/geometry';
-import type { Point, HandlePosition } from '@repo/engine/geometry';
+import { getWorldTransform, computeCombinedBounds, type Point, type HandlePosition } from '@repo/engine/geometry';
 import type { BaseNode } from '@repo/engine/nodes';
 import type { SceneGraph } from '@repo/engine/scene';
 import {

@@ -1,11 +1,9 @@
-import { ChevronDown, Square, Circle, Type, Minus, ArrowRight, LayoutGrid, Component, Diamond } from 'lucide-react'
-import type { LucideIcon, LucideProps } from 'lucide-react'
+import { ChevronDown, Square, Circle, Type, Minus, ArrowRight, LayoutGrid, Component, Diamond, type LucideIcon, type LucideProps } from 'lucide-react';
 import { useSelection, useSceneActions } from '@/features/editor/core/hooks'
 import { useSceneStore } from '@/features/editor/core/stores/scene'
 import { useLayersContext } from '../context/LayersContext'
-import { hasComponent } from '@repo/engine/nodes'
+import { hasComponent, type BaseNode } from '@repo/engine/nodes';
 import { resolveChildrenIds } from '@repo/engine/scene'
-import type { BaseNode } from '@repo/engine/nodes'
 
 const TYPE_ICONS: Record<string, LucideIcon> = {
   frame: LayoutGrid,

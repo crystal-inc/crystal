@@ -1,7 +1,6 @@
 import { screenToWorld, getParentWorldOffset } from '@repo/engine/geometry';
 import { findFrameAtPoint } from '@repo/engine/scene';
-import { createNode as engineCreateNode } from '@repo/engine/nodes';
-import type { NodeType } from '@repo/engine/nodes';
+import { createNode as engineCreateNode, type NodeType } from '@repo/engine/nodes';
 import type { InteractionMode } from '../../types';
 import { BaseInputHandler } from '../InteractionLayer';
 import { MIN_SIZE } from '../../config';

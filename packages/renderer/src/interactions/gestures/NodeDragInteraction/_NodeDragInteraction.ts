@@ -7,10 +7,9 @@
  * - Detects drop target frames with dwell-based absorption
  * - Alt+drag duplicates the node (or creates instance for components)
  */
-import { getWorldTransform, getParentWorldOffset, getNodeWorldBounds } from '@repo/engine/geometry';
+import { getWorldTransform, getParentWorldOffset, getNodeWorldBounds, type Bounds, type Point } from '@repo/engine/geometry';
 import { hasComponent } from '@repo/engine/nodes';
 import { hitTest, findDropTargetFrame, resolveComponentHitTarget } from '@repo/engine/scene';
-import type { Bounds, Point } from '@repo/engine/geometry';
 import type { EngineContext } from '../../../core/EnginePlugin';
 import type { CanvasInteraction } from '../../CanvasInteraction';
 import { FrameEnterDwell } from './FrameEnterDwell';

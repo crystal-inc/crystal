@@ -1,8 +1,7 @@
 import { useSceneStore } from '@/features/editor/core/stores/scene';
 import { useSelectionStore } from '@/features/editor/core/stores/selection';
 import { useViewportStore } from '@/features/editor/core/stores/viewport';
-import { createNode } from '@repo/engine/nodes';
-import type { FramePreset } from '@repo/engine/nodes';
+import { createNode, type FramePreset } from '@repo/engine/nodes';
 
 export function createFrameFromPreset(preset: FramePreset): void {
   const { x: vpX, y: vpY, scale } = useViewportStore.getState();

@@ -1,14 +1,12 @@
 import { useMemo } from 'react'
 import { DragProvider } from '@repo/ui-kit/list/drag'
-import { hasComponent } from '@repo/engine/nodes'
-import { resolveChildrenIds } from '@repo/engine/scene'
+import { hasComponent, type BaseNode } from '@repo/engine/nodes';
+import { resolveChildrenIds, type SceneGraph } from '@repo/engine/scene';
 import { useSceneWithStructure } from '@/features/editor/core/hooks'
 import { useSceneStore } from '@/features/editor/core/stores/scene'
 import { useLayersContext } from '../context/LayersContext'
 import { useLayerDrag } from '../hooks/useLayerDrag'
 import { LayersDragRow } from './DragRow'
-import type { BaseNode } from '@repo/engine/nodes'
-import type { SceneGraph } from '@repo/engine/scene'
 
 type FlatItem = { id: string; key: string; depth: number }
 

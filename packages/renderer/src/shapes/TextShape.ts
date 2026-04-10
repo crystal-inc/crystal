@@ -2,8 +2,7 @@ import { Graphics, Text, TextStyle } from 'pixi.js';
 import type { BaseNode } from '@repo/engine/nodes';
 import { rgbaToCss } from '@repo/paint';
 import type { EngineContext } from '../core/EnginePlugin';
-import type { MeasuredText } from './TextMeasurer';
-import { TextMeasurer } from './TextMeasurer';
+import { TextMeasurer, type MeasuredText } from './TextMeasurer';
 import { BaseShape } from './BaseShape';
 import { computeTextOffsets } from './textAlign';
 
