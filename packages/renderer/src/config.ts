@@ -21,8 +21,8 @@ export const MAX_SCALE = 10;
 export const ZOOM_SENSITIVITY = 1.05;
 
 // Interaction
-export const MIN_SIZE = 2;
-export const MIN_DRAG_THRESHOLD = 2;
+export const MIN_SIZE = 1;
+export const MIN_DRAG_THRESHOLD = 1;
 export const FRAME_ENTER_DELAY = 40;
 export const DROP_OVERLAP_THRESHOLD = 0.55;
 
