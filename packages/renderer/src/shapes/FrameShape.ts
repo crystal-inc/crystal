@@ -47,7 +47,11 @@ export class FrameShape extends BaseShape {
   }
 
   protected onDestroy(): void {
-    this.clipRegion.destroy();
+    // ClipRegion's children (childContainer + mask) are part of this.container,
+    // so they'll be destroyed by BaseShape.destroy's container.destroy({children:true}).
+    // We only need to unlink the mask reference to prevent PixiJS from trying
+    // to use a destroyed Graphics as a mask during the destroy chain.
+    this.clipRegion.detachMask();
   }
 
   protected drawShape(g: Graphics, inset = 0): void {

@@ -1,6 +1,6 @@
 import { create } from 'zustand';
 import { nanoid } from 'nanoid';
-import { serializeSnapshot, deserializeSnapshot } from '@repo/engine/scene';
+import { serializeSnapshot, deserializeSnapshot, type SceneSnapshot } from '@repo/engine/scene';
 import { DEFAULT_VIEWPORT } from '@repo/engine/geometry';
 import { storage } from '../storage';
 import { useSceneStore } from './scene';
@@ -9,6 +9,16 @@ import { useSelectionStore } from './selection';
 import { useEditingStore } from './editing';
 import { useToolStore } from './tools';
 import type { Workspace, Page } from '@repo/engine/workspace';
+
+/**
+ * In-memory cache of deserialized scene snapshots per page. Kept outside Zustand
+ * state because mutating it should not trigger React re-renders — the scene
+ * store's version counter handles reactivity.
+ *
+ * Switching pages reads/writes this cache instead of going through the
+ * serialize/deserialize roundtrip, which is O(N) in nodes × 4 iterations.
+ */
+const snapshotCache = new Map<string, SceneSnapshot>();
 
 interface WorkspaceState {
   workspace: Workspace | null;
@@ -22,6 +32,8 @@ interface WorkspaceState {
   addPage: (name?: string) => void;
   removePage: (id: string) => void;
   renamePage: (id: string, name: string) => void;
+  reorderPages: (newOrder: string[]) => void;
+  duplicatePage: (id: string) => void;
   switchPage: (id: string) => void;
 
   save: () => Promise<void>;
@@ -59,23 +71,31 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
     const ws = await storage.loadWorkspace(id);
     if (!ws) return false;
 
-    // Load all pages
+    // Load all pages in parallel
+    const loadedPages = await Promise.all(ws.pageIds.map((pid) => storage.loadPage(pid)));
     const pages = new Map<string, Page>();
-    for (const pageId of ws.pageIds) {
-      const page = await storage.loadPage(pageId);
-      if (page) pages.set(pageId, page);
+    for (const page of loadedPages) {
+      if (page) pages.set(page.id, page);
     }
 
     const activePage = pages.get(ws.activePageId);
     if (!activePage) return false;
 
-    // Restore scene and viewport
-    const snapshot = deserializeSnapshot(activePage.scene);
-    useSceneStore.getState().graph.restore(snapshot);
-    // Bump version counters so React re-renders
+    // Clear stale cache from any previous workspace
+    snapshotCache.clear();
+
+    // Deserialize ALL pages into the in-memory cache once, so future switches
+    // are O(clone) instead of O(deserialize + clone).
+    for (const page of pages.values()) {
+      snapshotCache.set(page.id, deserializeSnapshot(page.scene));
+    }
+
+    // Restore active page into the graph (with migration — first load from disk)
+    const graph = useSceneStore.getState().graph;
+    graph.restore(snapshotCache.get(ws.activePageId)!);
     useSceneStore.setState({
-      version: useSceneStore.getState().graph.getVersion(),
-      structuralVersion: useSceneStore.getState().graph.getStructuralVersion(),
+      version: graph.getVersion(),
+      structuralVersion: graph.getStructuralVersion(),
     });
     useViewportStore.getState().setViewport(activePage.viewport);
     clearTransientState();
@@ -109,9 +129,16 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
     await storage.saveWorkspace(workspace);
     await storage.savePage(page);
 
-    // Clear scene for fresh workspace
+    // Fresh empty scene + populate cache so later switches hit the cache
+    snapshotCache.clear();
+    const emptySnapshot: SceneSnapshot = {
+      nodes: new Map(),
+      colorStyles: new Map(),
+    };
+    snapshotCache.set(pageId, emptySnapshot);
+
     const graph = useSceneStore.getState().graph;
-    graph.restore({ nodes: new Map(), colorStyles: new Map() });
+    graph.restore(emptySnapshot, { skipMigration: true });
     useSceneStore.setState({
       version: graph.getVersion(),
       structuralVersion: graph.getStructuralVersion(),
@@ -127,6 +154,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
   },
 
   closeWorkspace: () => {
+    snapshotCache.clear();
     set({ workspace: null, activePageId: null, pages: new Map() });
   },
 
@@ -135,13 +163,18 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
     if (!workspace || !activePageId) return;
     const pageName = name ?? `Page ${workspace.pageIds.length + 1}`;
 
-    const nextPages = new Map(pages);
+    const graph = useSceneStore.getState().graph;
 
-    // Serialize current page before adding new one
-    const updatedCurrent = serializeActivePage(activePageId, nextPages);
-    if (updatedCurrent) nextPages.set(activePageId, updatedCurrent);
+    // Snapshot outgoing page into cache
+    snapshotCache.set(activePageId, graph.snapshot());
 
     const pageId = nanoid();
+    const emptySnapshot: SceneSnapshot = {
+      nodes: new Map(),
+      colorStyles: new Map(),
+    };
+    snapshotCache.set(pageId, emptySnapshot);
+
     const page: Page = {
       id: pageId,
       workspaceId: workspace.id,
@@ -150,6 +183,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
       viewport: { ...DEFAULT_VIEWPORT },
     };
 
+    const nextPages = new Map(pages);
     nextPages.set(pageId, page);
     const updatedWs = {
       ...workspace,
@@ -159,8 +193,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
     };
 
     // Restore empty scene for new page
-    const graph = useSceneStore.getState().graph;
-    graph.restore({ nodes: new Map(), colorStyles: new Map() });
+    graph.restore(emptySnapshot, { skipMigration: true });
     useSceneStore.setState({
       version: graph.getVersion(),
       structuralVersion: graph.getStructuralVersion(),
@@ -177,17 +210,23 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
 
     const nextPages = new Map(pages);
     nextPages.delete(id);
+    snapshotCache.delete(id);
     const newPageIds = workspace.pageIds.filter((pid) => pid !== id);
     const newActiveId = id === activePageId ? newPageIds[0] : activePageId!;
 
     if (id === activePageId) {
       const newActivePage = nextPages.get(newActiveId);
       if (newActivePage) {
-        const snapshot = deserializeSnapshot(newActivePage.scene);
-        useSceneStore.getState().graph.restore(snapshot);
+        let snapshot = snapshotCache.get(newActiveId);
+        if (!snapshot) {
+          snapshot = deserializeSnapshot(newActivePage.scene);
+          snapshotCache.set(newActiveId, snapshot);
+        }
+        const graph = useSceneStore.getState().graph;
+        graph.restore(snapshot, { skipMigration: true });
         useSceneStore.setState({
-          version: useSceneStore.getState().graph.getVersion(),
-          structuralVersion: useSceneStore.getState().graph.getStructuralVersion(),
+          version: graph.getVersion(),
+          structuralVersion: graph.getStructuralVersion(),
         });
         useViewportStore.getState().setViewport(newActivePage.viewport);
         clearTransientState();
@@ -211,33 +250,116 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
     const page = pages.get(id);
     if (!page) return;
     const nextPages = new Map(pages);
-    nextPages.set(id, { ...page, name });
+    const updated = { ...page, name };
+    nextPages.set(id, updated);
     set({ pages: nextPages });
+    storage.savePage(updated).catch(() => {});
+  },
+
+  reorderPages: (newOrder) => {
+    const { workspace } = get();
+    if (!workspace) return;
+    // Validate that newOrder contains exactly the same IDs as current pageIds
+    if (newOrder.length !== workspace.pageIds.length) return;
+    const currentSet = new Set(workspace.pageIds);
+    if (!newOrder.every((id) => currentSet.has(id))) return;
+
+    const updatedWs = {
+      ...workspace,
+      pageIds: [...newOrder],
+      updatedAt: Date.now(),
+    };
+    set({ workspace: updatedWs });
+    storage.saveWorkspace(updatedWs).catch(() => {});
+  },
+
+  duplicatePage: (id) => {
+    const { workspace, activePageId, pages } = get();
+    if (!workspace) return;
+    const source = pages.get(id);
+    if (!source) return;
+
+    const nextPages = new Map(pages);
+
+    // If duplicating the active page, snapshot the live graph state first so
+    // the copy reflects unsaved edits.
+    if (activePageId === id) {
+      const graph = useSceneStore.getState().graph;
+      snapshotCache.set(id, graph.snapshot());
+      const serialized = serializeActivePage(id, nextPages);
+      if (serialized) nextPages.set(id, serialized);
+    }
+
+    const fresh = nextPages.get(id)!;
+    const newId = nanoid();
+    const copy: Page = {
+      ...fresh,
+      id: newId,
+      name: `${fresh.name} copy`,
+      scene: structuredClone(fresh.scene),
+      viewport: { ...fresh.viewport },
+    };
+    nextPages.set(newId, copy);
+
+    // Populate snapshot cache so a future switch to the copy is O(1)
+    const sourceSnapshot = snapshotCache.get(id);
+    if (sourceSnapshot) {
+      snapshotCache.set(newId, structuredClone(sourceSnapshot));
+    }
+
+    const sourceIdx = workspace.pageIds.indexOf(id);
+    const newPageIds = [
+      ...workspace.pageIds.slice(0, sourceIdx + 1),
+      newId,
+      ...workspace.pageIds.slice(sourceIdx + 1),
+    ];
+
+    const updatedWs = {
+      ...workspace,
+      pageIds: newPageIds,
+      updatedAt: Date.now(),
+    };
+
+    set({ workspace: updatedWs, pages: nextPages });
+    storage.savePage(copy).catch(() => {});
+    storage.saveWorkspace(updatedWs).catch(() => {});
   },
 
   switchPage: (id) => {
     const { activePageId, pages, workspace } = get();
     if (!workspace || id === activePageId || !pages.has(id)) return;
 
+    const graph = useSceneStore.getState().graph;
     const nextPages = new Map(pages);
 
-    // Serialize outgoing page
+    // Snapshot outgoing page into in-memory cache (no serialize, no storage write).
+    // Auto-save will persist it later.
     if (activePageId) {
-      const updatedCurrent = serializeActivePage(activePageId, nextPages);
-      if (updatedCurrent) {
-        nextPages.set(activePageId, updatedCurrent);
-        storage.savePage(updatedCurrent);
+      snapshotCache.set(activePageId, graph.snapshot());
+      // Update viewport on the Page metadata so it's preserved on save
+      const outgoing = nextPages.get(activePageId);
+      if (outgoing) {
+        const { x, y, scale } = useViewportStore.getState();
+        nextPages.set(activePageId, { ...outgoing, viewport: { x, y, scale } });
       }
     }
 
-    // Restore incoming page
-    const targetPage = nextPages.get(id)!;
-    const snapshot = deserializeSnapshot(targetPage.scene);
-    useSceneStore.getState().graph.restore(snapshot);
+    // Restore incoming page from cache (skip migration — in-memory data is
+    // already in the new format). Fall back to deserializing from storage
+    // form if the cache miss (shouldn't happen after loadWorkspace).
+    let targetSnapshot = snapshotCache.get(id);
+    if (!targetSnapshot) {
+      const targetPage = nextPages.get(id)!;
+      targetSnapshot = deserializeSnapshot(targetPage.scene);
+      snapshotCache.set(id, targetSnapshot);
+    }
+    graph.restore(targetSnapshot, { skipMigration: true });
     useSceneStore.setState({
-      version: useSceneStore.getState().graph.getVersion(),
-      structuralVersion: useSceneStore.getState().graph.getStructuralVersion(),
+      version: graph.getVersion(),
+      structuralVersion: graph.getStructuralVersion(),
     });
+
+    const targetPage = nextPages.get(id)!;
     useViewportStore.getState().setViewport(targetPage.viewport);
     clearTransientState();
 
@@ -249,7 +371,11 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
     const { workspace, activePageId, pages } = get();
     if (!workspace || !activePageId) return;
 
-    // Serialize active page
+    // Snapshot the live graph into cache so it's consistent with what we persist
+    const graph = useSceneStore.getState().graph;
+    snapshotCache.set(activePageId, graph.snapshot());
+
+    // Serialize active page for storage
     const updatedPage = serializeActivePage(activePageId, pages);
     if (!updatedPage) return;
 

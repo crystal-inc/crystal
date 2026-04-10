@@ -1,5 +1,4 @@
 import { useWorkspaceStore } from '../stores/workspace';
-import { useSceneStore } from '../stores/scene';
 
 interface PageInfo {
   id: string;
@@ -14,6 +13,8 @@ export function usePageActions() {
   const addPage = useWorkspaceStore((s) => s.addPage);
   const removePage = useWorkspaceStore((s) => s.removePage);
   const renamePage = useWorkspaceStore((s) => s.renamePage);
+  const reorderPages = useWorkspaceStore((s) => s.reorderPages);
+  const duplicatePage = useWorkspaceStore((s) => s.duplicatePage);
   const setActivePage = useWorkspaceStore((s) => s.switchPage);
 
   const getPages = (): PageInfo[] => {
@@ -34,21 +35,16 @@ export function usePageActions() {
     addPage,
     removePage,
     renamePage,
-    reorderPages: (_newOrder: string[]) => {
-      // TODO: implement reorderPages in workspace store
-    },
-    duplicatePage: (_pageId: string) => {
-      // TODO: implement duplicatePage in workspace store
-    },
+    reorderPages,
+    duplicatePage,
     setActivePage,
     getPages,
     getActivePageId,
   };
 }
 
-/** Returns pages list + active page ID. Re-renders on structural changes. */
+/** Returns pages list + active page ID. Re-renders when workspace pages change. */
 export function usePages() {
-  const structuralVersion = useSceneStore((s) => s.structuralVersion);
   const workspace = useWorkspaceStore((s) => s.workspace);
   const pages = useWorkspaceStore((s) => s.pages);
   const activePageId = useWorkspaceStore((s) => s.activePageId);
@@ -62,5 +58,5 @@ export function usePages() {
         .filter((p): p is PageInfo => p !== null)
     : [];
 
-  return { pages: pageList, activePageId, structuralVersion };
+  return { pages: pageList, activePageId };
 }
