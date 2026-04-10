@@ -18,8 +18,8 @@ export function duplicateForDrag(context: EngineContext, nodeId: string): string
   if (hasComponent(node, 'component') && !hasComponent(node, 'componentSet')) {
     const parent = graph.getParent(nodeId);
     if (parent && hasComponent(parent, 'componentSet')) {
-      const worldPos = getWorldTransform(graph, parent.id);
-      context.state.createInstance(parent.id, { x: worldPos.x + 20, y: worldPos.y + 20 }, nodeId);
+      const worldPos = getWorldTransform(graph, nodeId);
+      context.state.createInstance(parent.id, { x: worldPos.x, y: worldPos.y }, nodeId);
       const { selectedIds } = context.state.getSelection();
       return [...selectedIds][0] ?? null;
     }
