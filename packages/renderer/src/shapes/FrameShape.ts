@@ -1,6 +1,5 @@
 import { Graphics, Text } from 'pixi.js';
-import type { BaseNode } from '@repo/engine/nodes';
-import { hasComponent } from '@repo/engine/nodes';
+import { hasComponent, type BaseNode } from '@repo/engine/nodes';
 import type { EngineContext } from '../core/EnginePlugin';
 import { BaseShape } from './BaseShape';
 import { drawRoundedRect, insetRadii } from './helpers';

@@ -1,9 +1,8 @@
-import { createNode, hasComponent } from '@repo/engine/nodes';
+import { createNode, hasComponent, type SubPath } from '@repo/engine/nodes';
 import {
   booleanUnion, booleanSubtract, booleanIntersect, booleanExclude,
   nodeToSubPaths, computeSubPathsBounds, normalizeSubPaths,
 } from '@repo/engine/paths';
-import type { SubPath } from '@repo/engine/nodes';
 import { deepCloneSubtree } from '@repo/engine/scene';
 
 import type { EngineContext } from '../core/EnginePlugin';

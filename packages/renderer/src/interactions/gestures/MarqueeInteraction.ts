@@ -7,8 +7,7 @@
  * The rectangle itself is rendered by RenderLoop via the `marquee` getter
  * on SelectionHandler.
  */
-import { getIntersectionArea, getNodeWorldBounds } from '@repo/engine/geometry';
-import type { Bounds, Point } from '@repo/engine/geometry';
+import { getIntersectionArea, getNodeWorldBounds, type Bounds, type Point } from '@repo/engine/geometry';
 import type { EngineContext } from '../../core/EnginePlugin';
 import type { CanvasInteraction } from '../CanvasInteraction';
 import { MIN_DRAG_THRESHOLD } from '../../config';

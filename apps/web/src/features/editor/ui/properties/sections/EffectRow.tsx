@@ -1,7 +1,6 @@
 import { useState } from 'react';
 import { Eye, EyeOff, X, ChevronDown } from 'lucide-react';
-import { rgbaToHex, BLACK } from '@repo/paint';
-import type { Effect } from '@repo/paint';
+import { rgbaToHex, BLACK, type Effect } from '@repo/paint';
 import { Properties } from '../index';
 import { ScrubInput } from '@repo/ui-kit/inputs/ScrubInput';
 import { IconButton } from '@repo/ui-kit/buttons/IconButton';

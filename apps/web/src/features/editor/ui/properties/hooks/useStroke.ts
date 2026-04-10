@@ -1,6 +1,5 @@
 import { useSceneStore } from '@/features/editor/core/stores/scene';
-import { BLACK } from '@repo/paint';
-import type { Stroke } from '@repo/paint';
+import { BLACK, type Stroke } from '@repo/paint';
 
 export function useStroke(nodeId: string) {
   const updateComponent = useSceneStore((s) => s.updateComponent);

@@ -1,7 +1,6 @@
 import type { BaseNode, NodeComponents } from '../nodes/types';
 import { hasComponent, canAcceptChild } from '../nodes/guards';
-import type { ColorStyle } from '@repo/paint';
-import { migrateFill, migrateStroke, migrateEffect } from '@repo/paint';
+import { migrateFill, migrateStroke, migrateEffect, type ColorStyle } from '@repo/paint';
 
 export interface Page {
   id: string;

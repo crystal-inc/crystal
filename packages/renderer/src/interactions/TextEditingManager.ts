@@ -1,7 +1,6 @@
 import type { EngineContext } from '../core/EnginePlugin';
 import type { CanvasStateProvider } from '../types';
-import { TextMeasurer } from '../shapes/TextMeasurer';
-import type { MeasuredText, TextMeasureStyle } from '../shapes/TextMeasurer';
+import { TextMeasurer, type MeasuredText, type TextMeasureStyle } from '../shapes/TextMeasurer';
 import { getWorldTransform } from '@repo/engine/geometry';
 import { CURSOR_BLINK_INTERVAL } from '../config';
 import { computeTextOffsets } from '../shapes/textAlign';

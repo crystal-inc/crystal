@@ -1,6 +1,5 @@
 import type { EngineContext } from '../../../core/EnginePlugin';
-import { getWorldTransform, getParentWorldOffset } from '@repo/engine/geometry';
-import type { Bounds } from '@repo/engine/geometry';
+import { getWorldTransform, getParentWorldOffset, type Bounds } from '@repo/engine/geometry';
 
 interface DragContext {
   nodeId: string;

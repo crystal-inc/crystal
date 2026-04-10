@@ -1,5 +1,4 @@
-import { rgbaToCss, rgbaToHex } from '@repo/paint';
-import type { RGBA } from '@repo/paint';
+import { rgbaToCss, rgbaToHex, type RGBA } from '@repo/paint';
 import { useDocumentColors } from './useDocumentColors';
 
 interface DocumentColorsProps {

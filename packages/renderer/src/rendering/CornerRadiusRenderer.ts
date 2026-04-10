@@ -3,8 +3,7 @@ import { Container, Graphics } from 'pixi.js';
 import type { EngineContext } from '../core/EnginePlugin';
 import { BaseRenderer } from './RenderingLayer';
 import type { DirtyFlags } from '../types';
-import { getWorldTransform } from '@repo/engine/geometry';
-import type { Point } from '@repo/engine/geometry';
+import { getWorldTransform, type Point } from '@repo/engine/geometry';
 import {
   CORNER_RADIUS_HANDLE_RADIUS,
   CORNER_RADIUS_HANDLE_HIT,

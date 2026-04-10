@@ -1,6 +1,5 @@
 import { Container, Graphics } from 'pixi.js';
-import type { BaseNode } from '@repo/engine/nodes';
-import { hasComponent } from '@repo/engine/nodes';
+import { hasComponent, type BaseNode } from '@repo/engine/nodes';
 import type { SceneGraph } from '@repo/engine/scene';
 import { COMPONENT_SET_PADDING } from '../config';
 

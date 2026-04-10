@@ -1,7 +1,6 @@
 import { create } from 'zustand';
 import type { Page } from '@repo/engine/scene';
-import type { ViewportState } from '@repo/engine/geometry';
-import { DEFAULT_VIEWPORT } from '@repo/engine/geometry';
+import { DEFAULT_VIEWPORT, type ViewportState } from '@repo/engine/geometry';
 import { useSceneStore } from './scene';
 import { useSelectionStore } from './selection';
 import { useViewportStore } from './viewport';
