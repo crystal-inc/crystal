@@ -2,6 +2,7 @@ import type { EngineContext } from '../../core/EnginePlugin';
 import type { InteractionMode } from '../../types';
 import { BaseInputHandler } from '../InteractionLayer';
 import { MIN_SCALE, MAX_SCALE, ZOOM_SENSITIVITY } from '../../config';
+import { isKey, hasMod } from '../../shortcuts/matching';
 
 interface CursorManager {
   setTemporary(cursor: string): void;
@@ -34,14 +35,14 @@ export class NavigationHandler extends BaseInputHandler {
     super.init(context);
 
     this.unsubKeyDown = context.keyboard.onKeydown((e: KeyboardEvent) => {
-      if (e.code === 'Space' && !e.repeat) {
+      if (isKey(e, 'space') && !e.repeat) {
         this.spaceDown = true;
         this.getCursorManager()?.setTemporary('grab');
       }
     });
 
     this.unsubKeyUp = context.keyboard.onKeyup((e: KeyboardEvent) => {
-      if (e.code === 'Space') {
+      if (isKey(e, 'space')) {
         this.spaceDown = false;
         if (!this.isPanning) {
           this.getCursorManager()?.resetTemporary();
@@ -61,7 +62,7 @@ export class NavigationHandler extends BaseInputHandler {
       e.preventDefault();
       const { x, y, scale } = context.state.getViewport();
 
-      if (e.ctrlKey || e.metaKey) {
+      if (hasMod(e)) {
         // Pinch-to-zoom or Ctrl+scroll → zoom
         const direction = e.deltaY < 0 ? 1 : -1;
         const newScale = Math.min(

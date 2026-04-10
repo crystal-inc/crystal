@@ -15,6 +15,7 @@ import type { EngineContext } from '../../core/EnginePlugin';
 import type { CanvasInteraction } from '../CanvasInteraction';
 import type { SelectionHit } from '../../rendering/SelectionRenderer';
 import type { SnapRenderer } from '../../rendering/SnapRenderer';
+import { isKey, hasMod } from '../../shortcuts/matching';
 
 type TransformMode = 'resize' | 'scale' | 'rotate';
 
@@ -56,7 +57,7 @@ export class TransformInteraction implements CanvasInteraction {
   isActive = false;
 
   private readonly onKeyChange = (e: KeyboardEvent) => {
-    if (e.key !== 'Shift' && e.key !== 'Alt') return;
+    if (!isKey(e, ['shift', 'alt'])) return;
     this.applyTransform(e);
   };
 
@@ -116,7 +117,7 @@ export class TransformInteraction implements CanvasInteraction {
         worldPoint.x - startCenter.x,
       );
     } else {
-      mode = e.metaKey || e.ctrlKey ? 'scale' : 'resize';
+      mode = hasMod(e) ? 'scale' : 'resize';
       handle = hit.position;
     }
 

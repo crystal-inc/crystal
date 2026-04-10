@@ -4,6 +4,7 @@ import { createNode as engineCreateNode, type NodeType } from '@repo/engine/node
 import type { InteractionMode } from '../../types';
 import { BaseInputHandler } from '../InteractionLayer';
 import { MIN_SIZE } from '../../config';
+import { isKey } from '../../shortcuts/matching';
 
 type CreationMode = 'drag' | 'point-to-point' | 'click';
 
@@ -249,7 +250,7 @@ export class CreationHandler extends BaseInputHandler {
   }
 
   private onKeyDown = (e: KeyboardEvent): void => {
-    if (e.key === 'Escape') {
+    if (isKey(e, 'escape')) {
       e.stopPropagation();
       this.cancelCreation();
     }

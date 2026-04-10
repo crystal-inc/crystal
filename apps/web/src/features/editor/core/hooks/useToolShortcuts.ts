@@ -1,5 +1,5 @@
 import { useKeyDown } from '@/features/editor/core/hooks/useKeyDown'
-import { SHORTCUTS, matchesShortcut } from '@/features/editor/core/constants/shortcuts'
+import { SHORTCUTS, matchesShortcut, isKey } from '@/features/editor/core/constants/shortcuts'
 import { useTool } from './useTool'
 
 /** Registers global keyboard shortcuts for tool switching. */
@@ -10,7 +10,7 @@ export function useToolShortcuts() {
     const tag = (e.target as HTMLElement).tagName
     if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return
 
-    if (e.key === 'Escape') {
+    if (isKey(e, 'escape')) {
       setTool('move')
       return
     }
