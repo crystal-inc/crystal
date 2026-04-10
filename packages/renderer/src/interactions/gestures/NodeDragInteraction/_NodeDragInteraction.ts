@@ -18,6 +18,7 @@ import { AltDragDuplicator } from './AltDragDuplicator';
 import { MultiSelectDrag } from './MultiSelectDrag';
 import { DragSnapHelper } from './DragSnapHelper';
 import { DragTracker } from '../../helpers/DragTracker';
+import { hasMod } from '../../../shortcuts/matching';
 import { FRAME_ENTER_DELAY, DROP_OVERLAP_THRESHOLD } from '../../../config';
 
 interface MoveState {
@@ -106,7 +107,7 @@ export class NodeDragInteraction implements CanvasInteraction {
     if (!node) return;
 
     // Snap using combined bounds of all dragged nodes
-    if (!(e.metaKey || e.ctrlKey)) {
+    if (!hasMod(e)) {
       const combinedBounds = this.multiSelect.computeCombinedBounds(
         { x: nodeStartWorldX, y: nodeStartWorldY }, worldPoint, graph,
       );
