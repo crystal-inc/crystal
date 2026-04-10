@@ -1,7 +1,7 @@
 import { computeSnap, getSnapTargets, SNAP_THRESHOLD } from '@repo/engine/snapping';
 import type { SceneGraph } from '@repo/engine/scene';
-import type { EngineContext } from '../../core/EnginePlugin';
-import type { SnapRenderer } from '../../rendering/SnapRenderer';
+import type { EngineContext } from '../../../core/EnginePlugin';
+import type { SnapRenderer } from '../../../rendering/SnapRenderer';
 
 /**
  * Computes snap for dragged nodes (single or multi-selection).

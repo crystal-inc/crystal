@@ -17,8 +17,8 @@
     "engine:test:watch": "pnpm --filter=@repo/engine test:watch",
     "renderer:test": "pnpm --filter=@repo/renderer test",
     "renderer:test:watch": "pnpm --filter=@repo/renderer test:watch",
-    "sync:rules": "pnpm dlx tsx scripts/sync-readme-rules.ts",
-    "postinstall": "pnpm run sync:rules && pnpm dlx oneagent@latest generate -y"
+    "sync:rules": "pnpm dlx tsx scripts/sync-readme-rules.ts && pnpm dlx oneagent@latest generate -y",
+    "postinstall": "pnpm run sync:rules"
   },
   "devDependencies": {
     "prettier": "^3.7.4",

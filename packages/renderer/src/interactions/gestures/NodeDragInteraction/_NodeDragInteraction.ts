@@ -11,19 +11,18 @@ import { getWorldTransform, getParentWorldOffset, getNodeWorldBounds } from '@re
 import { hasComponent } from '@repo/engine/nodes';
 import { hitTest, findDropTargetFrame, resolveComponentHitTarget } from '@repo/engine/scene';
 import type { Bounds, Point } from '@repo/engine/geometry';
-import type { EngineContext } from '../../core/EnginePlugin';
-import type { CanvasInteraction } from '../CanvasInteraction';
-import { FrameEnterDwell } from '../helpers/FrameEnterDwell';
-import { DropHighlight } from '../helpers/DropHighlight';
-import { duplicateForDrag } from '../helpers/DuplicateOnDrag';
-import { MultiSelectDrag } from '../helpers/MultiSelectDrag';
-import { DragSnapHelper } from '../helpers/DragSnapHelper';
-import { FRAME_ENTER_DELAY, DROP_OVERLAP_THRESHOLD } from '../../config';
+import type { EngineContext } from '../../../core/EnginePlugin';
+import type { CanvasInteraction } from '../../CanvasInteraction';
+import { FrameEnterDwell } from './FrameEnterDwell';
+import { DropHighlight } from './DropHighlight';
+import { AltDragDuplicator } from './AltDragDuplicator';
+import { MultiSelectDrag } from './MultiSelectDrag';
+import { DragSnapHelper } from './DragSnapHelper';
+import { DragTracker } from '../../helpers/DragTracker';
+import { FRAME_ENTER_DELAY, DROP_OVERLAP_THRESHOLD } from '../../../config';
 
 interface MoveState {
   nodeId: string;
-  cursorStartWorldX: number;
-  cursorStartWorldY: number;
   nodeStartWorldX: number;
   nodeStartWorldY: number;
   excludeIds: Set<string>;
@@ -35,6 +34,8 @@ export class NodeDragInteraction implements CanvasInteraction {
   private readonly dwell: FrameEnterDwell;
   private readonly multiSelect: MultiSelectDrag;
   private readonly snap: DragSnapHelper;
+  private readonly altDuplicate: AltDragDuplicator;
+  private readonly cursor = new DragTracker();
 
   private readonly context: EngineContext;
   constructor(context: EngineContext) {
@@ -42,6 +43,7 @@ export class NodeDragInteraction implements CanvasInteraction {
     this.dropHighlight = new DropHighlight(context);
     this.multiSelect = new MultiSelectDrag();
     this.snap = new DragSnapHelper(context);
+    this.altDuplicate = new AltDragDuplicator(context);
     this.dwell = new FrameEnterDwell(
       context,
       FRAME_ENTER_DELAY,
@@ -68,35 +70,36 @@ export class NodeDragInteraction implements CanvasInteraction {
     const rawHitId = hitTest(graph, worldPoint, (id) => getNodeWorldBounds(graph, id));
     if (!rawHitId) return false;
 
-    const dragNodeId = this.resolveDragTarget(e, rawHitId, graph, state, worldPoint);
-    if (!dragNodeId) return false;
+    const nodeId = this.resolveDragTarget(e, rawHitId, graph, state);
+    if (!nodeId) return false;
 
-    const activeGraph = state.getGraph();
-    const worldPos = getWorldTransform(activeGraph, dragNodeId);
-    const descendants = activeGraph.getDescendants(dragNodeId);
+    this.beginDrag(nodeId, worldPoint);
 
-    this.moveState = {
-      nodeId: dragNodeId,
-      cursorStartWorldX: worldPoint.x,
-      cursorStartWorldY: worldPoint.y,
-      nodeStartWorldX: worldPos.x,
-      nodeStartWorldY: worldPos.y,
-      excludeIds: new Set([dragNodeId, ...descendants.map((d) => d.id)]),
-    };
-
-    this.multiSelect.init(dragNodeId, worldPoint, state);
-    this.dropHighlight.start(dragNodeId);
+    // Alt+drag: remember intent, defer duplication until the pointer actually moves.
+    const dragNode = graph.getNode(nodeId);
+    if (e.altKey && dragNode && !hasComponent(dragNode, 'instance')) {
+      this.altDuplicate.arm(nodeId, worldPoint);
+    }
     return true;
   }
 
   onPointerMove(e: PointerEvent, worldPoint: Point, _canvasRect: DOMRect): void {
     if (!this.moveState) return;
 
-    const { nodeId, cursorStartWorldX, cursorStartWorldY, nodeStartWorldX, nodeStartWorldY, excludeIds } =
-      this.moveState;
+    // Resolve pending alt-drag duplication once the pointer crosses threshold.
+    if (this.altDuplicate.isPending) {
+      const newId = this.altDuplicate.tryConsume(worldPoint);
+      if (newId) this.swapDragTarget(newId, worldPoint);
+      // If still pending (below threshold), skip move work this frame.
+      if (this.altDuplicate.isPending) return;
+    }
 
-    let targetWorldX = nodeStartWorldX + (worldPoint.x - cursorStartWorldX);
-    let targetWorldY = nodeStartWorldY + (worldPoint.y - cursorStartWorldY);
+    const drag = this.cursor.update(worldPoint);
+    if (!drag) return;
+
+    const { nodeId, nodeStartWorldX, nodeStartWorldY, excludeIds } = this.moveState;
+    let targetWorldX = nodeStartWorldX + drag.dx;
+    let targetWorldY = nodeStartWorldY + drag.dy;
 
     const state = this.context.state;
     const graph = state.getGraph();
@@ -162,15 +165,40 @@ export class NodeDragInteraction implements CanvasInteraction {
     this.dropHighlight.stop();
     this.snap.clearGuides();
     this.multiSelect.clear();
+    this.altDuplicate.clear();
+    this.cursor.end();
     this.moveState = null;
   }
 
-  /** Resolve which node to drag, handle selection and alt+drag duplication. */
+  /** Set up moveState + helpers for dragging a given node from a pointer position. */
+  private beginDrag(nodeId: string, worldPoint: Point): void {
+    const graph = this.context.state.getGraph();
+    const worldPos = getWorldTransform(graph, nodeId);
+    const descendants = graph.getDescendants(nodeId);
+
+    this.moveState = {
+      nodeId,
+      nodeStartWorldX: worldPos.x,
+      nodeStartWorldY: worldPos.y,
+      excludeIds: new Set([nodeId, ...descendants.map((d) => d.id)]),
+    };
+
+    this.cursor.begin(worldPoint);
+    this.multiSelect.init(nodeId, worldPoint, this.context.state);
+    this.dropHighlight.start(nodeId);
+  }
+
+  /** Swap the dragged node mid-gesture (used after alt-drag duplication). */
+  private swapDragTarget(newNodeId: string, worldPoint: Point): void {
+    this.dropHighlight.stop();
+    this.beginDrag(newNodeId, worldPoint);
+  }
+
+  /** Resolve which node to drag and update selection. */
   private resolveDragTarget(
     e: PointerEvent, rawHitId: string,
     graph: ReturnType<EngineContext['state']['getGraph']>,
     state: EngineContext['state'],
-    worldPoint: Point,
   ): string | null {
     const { selectedIds } = state.getSelection();
 
@@ -191,14 +219,6 @@ export class NodeDragInteraction implements CanvasInteraction {
       state.select([nodeId]);
     }
 
-    // Alt+drag: duplicate
-    let dragNodeId = nodeId;
-    const dragNode = graph.getNode(nodeId);
-    if (e.altKey && dragNode && !hasComponent(dragNode, 'instance')) {
-      const newId = duplicateForDrag(this.context, nodeId);
-      if (newId) dragNodeId = newId;
-    }
-
-    return graph.getNode(dragNodeId) ? dragNodeId : null;
+    return graph.getNode(nodeId) ? nodeId : null;
   }
 }
