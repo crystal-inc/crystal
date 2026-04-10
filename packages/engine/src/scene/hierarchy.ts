@@ -1,11 +1,7 @@
-import type { BaseNode } from '../nodes/types';
 import type { SceneGraph } from './SceneGraph';
 import type { Bounds } from '../geometry/types';
 import { hasComponent, isInertContainer, canAcceptChild } from '../nodes/guards';
 import { overlapsFrame } from '../geometry/bounds';
-import { createNode } from '../nodes/factory';
-import { computeCombinedBounds } from '../geometry/transform';
-import { getWorldTransform } from '../geometry/worldTransform';
 
 /**
  * Returns the deepest frame whose bounds contain the given world-space point.
@@ -120,35 +116,4 @@ export function findDropTargetFrame(
     if (result) return result;
   }
   return null;
-}
-
-export function wrapInFrame(graph: SceneGraph, nodeIds: string[]): BaseNode {
-  const bounds = computeCombinedBounds(graph, new Set(nodeIds));
-
-  const wrapper = createNode('frame', {
-    x: bounds.x,
-    y: bounds.y,
-    width: bounds.width,
-    height: bounds.height,
-  }, {
-    fills: { fills: [] },
-  });
-
-  const firstNode = graph.getNode(nodeIds[0]!);
-  const parentId = firstNode?.parentId ?? null;
-  graph.addNode(wrapper, parentId);
-
-  for (const id of nodeIds) {
-    const world = getWorldTransform(graph, id);
-    graph.moveNode(id, wrapper.id);
-    const node = graph.getNode(id);
-    if (node) {
-      graph.updateComponent(id, 'transform', {
-        x: world.x - bounds.x,
-        y: world.y - bounds.y,
-      });
-    }
-  }
-
-  return graph.getNode(wrapper.id)!;
 }
