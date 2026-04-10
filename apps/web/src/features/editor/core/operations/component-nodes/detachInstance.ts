@@ -12,7 +12,9 @@ export function detachInstance(instanceId: string): void {
   const variant = graph.getNode(variantId);
   if (!variant || !hasComponent(variant, 'children')) return;
 
-  // Add children component to instance if missing
+  const variantChildrenIds = [...variant.components.children.childrenIds];
+
+  // Give the node a children bag so it can act as a regular frame.
   if (!hasComponent(graph.getNode(instanceId)!, 'children')) {
     scene.updateComponent(instanceId, 'children', {
       childrenIds: [],
@@ -20,8 +22,12 @@ export function detachInstance(instanceId: string): void {
     });
   }
 
-  // Clone variant's children into instance
-  for (const childId of variant.components.children.childrenIds) {
+  // Drop the `instance` flag — the node is now a plain frame and can
+  // accept children through the normal hierarchy rules.
+  scene.removeComponent(instanceId, 'instance');
+
+  // Clone the variant's children into the frame.
+  for (const childId of variantChildrenIds) {
     const clones = deepCloneSubtree(graph, childId);
     if (clones.length === 0) continue;
 
@@ -31,7 +37,4 @@ export function detachInstance(instanceId: string): void {
       scene.addNode(clones[i]!, clones[i]!.parentId);
     }
   }
-
-  // Remove instance component
-  scene.removeComponent(instanceId, 'instance');
 }
