@@ -31,12 +31,13 @@ export class ClipRegion {
     }
   }
 
-  destroy(): void {
-    if (this.mask) {
-      this.childContainer.mask = null;
-      this.mask.destroy();
-      this.mask = null;
-    }
-    this.childContainer.destroy({ children: true });
+  /**
+   * Unlink the mask reference so the parent's destroy chain doesn't try to
+   * use an already-destroyed Graphics as a mask. The mask and childContainer
+   * themselves are destroyed by the parent container's destroy({ children: true }).
+   */
+  detachMask(): void {
+    this.childContainer.mask = null;
+    this.mask = null;
   }
 }

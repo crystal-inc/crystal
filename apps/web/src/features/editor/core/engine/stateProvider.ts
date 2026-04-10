@@ -5,7 +5,7 @@ import { useViewportStore } from '@/features/editor/core/stores/viewport';
 import { useToolStore } from '@/features/editor/core/stores/tools';
 import { useThemeStore } from '@/features/editor/core/stores/theme';
 import { useFrameLockStore } from '@/features/editor/core/stores/frameLock';
-import { usePageStore } from '@/features/editor/core/stores/page';
+import { useWorkspaceStore } from '@/features/editor/core/stores/workspace';
 import { useEditingStore } from '@/features/editor/core/stores/editing';
 import { tryReleaseFrameLock } from '@/features/editor/core/operations/locks';
 import { createComponent } from '@/features/editor/core/operations/component-nodes/createComponent';
@@ -78,9 +78,18 @@ export function createStateProvider(): CanvasStateProvider {
         useFrameLockStore.getState().isEnterLocked(nodeId, frameId),
     }),
 
-    // Page reads
-    getPages: () => usePageStore.getState().getPages(),
-    getActivePageId: () => usePageStore.getState().getActivePageId(),
+    // Page reads — sourced from workspace store (single source of truth for pages)
+    getPages: () => {
+      const { workspace, pages } = useWorkspaceStore.getState();
+      if (!workspace) return [];
+      return workspace.pageIds
+        .map((id) => {
+          const p = pages.get(id);
+          return p ? { id: p.id, name: p.name } : null;
+        })
+        .filter((p): p is { id: string; name: string } => p !== null);
+    },
+    getActivePageId: () => useWorkspaceStore.getState().activePageId ?? '',
 
     // Scene mutations
     addNode: (node, parentId, index) =>
@@ -128,7 +137,7 @@ export function createStateProvider(): CanvasStateProvider {
     setEditingPathId: (id) => useSelectionStore.getState().setEditingPathId(id),
 
     // Page mutations
-    setActivePage: (pageId: string) => usePageStore.getState().setActivePage(pageId),
+    setActivePage: (pageId: string) => useWorkspaceStore.getState().switchPage(pageId),
 
     // Editing
     getEditingState: () => {
@@ -162,7 +171,7 @@ export function createStateProvider(): CanvasStateProvider {
         useToolStore.subscribe(listener),
         useThemeStore.subscribe(listener),
         useFrameLockStore.subscribe(listener),
-        usePageStore.subscribe(listener),
+        useWorkspaceStore.subscribe(listener),
         useEditingStore.subscribe(listener),
       ];
       return () => unsubs.forEach((u) => u());

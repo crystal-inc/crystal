@@ -40,8 +40,16 @@ export abstract class BaseShape {
   }
 
   destroy(): void {
-    this.onDestroy();
-    this.container.destroy({ children: true });
+    try {
+      this.onDestroy();
+    } catch {
+      // Subclass destroy may throw if display objects were already destroyed.
+    }
+    try {
+      this.container.destroy({ children: true });
+    } catch {
+      // Swallow — container may already be partially destroyed.
+    }
   }
 
   protected onCreate(): void { this.redraw(); }
