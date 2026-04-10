@@ -1,5 +1,5 @@
 import type { BaseNode, NodeComponents } from '../nodes/types';
-import { hasComponent } from '../nodes/guards';
+import { hasComponent, canAcceptChild } from '../nodes/guards';
 import type { ColorStyle } from '@repo/paint';
 import { migrateFill, migrateStroke, migrateEffect } from '@repo/paint';
 
@@ -19,6 +19,8 @@ export class SceneGraph {
   // --- CRUD ---
 
   addNode(node: BaseNode, parentId?: string | null, index?: number): void {
+    parentId = this.resolveValidParent(parentId, node);
+
     const newNode = { ...node, parentId: parentId ?? null };
     this.nodes.set(node.id, newNode);
 
@@ -126,10 +128,10 @@ export class SceneGraph {
       this.rootIds = this.rootIds.filter((rid) => rid !== id);
     }
 
-    // Add to new parent
-    let resolvedParentId = newParentId;
-    if (newParentId) {
-      const newParent = this.nodes.get(newParentId);
+    let resolvedParentId = this.resolveValidParent(newParentId, node);
+
+    if (resolvedParentId) {
+      const newParent = this.nodes.get(resolvedParentId);
       if (newParent && hasComponent(newParent, 'children')) {
         const childrenIds = [...newParent.components.children.childrenIds];
         if (index !== undefined) {
@@ -137,7 +139,7 @@ export class SceneGraph {
         } else {
           childrenIds.push(id);
         }
-        this.nodes.set(newParentId, {
+        this.nodes.set(resolvedParentId, {
           ...newParent,
           components: {
             ...newParent.components,
@@ -242,6 +244,24 @@ export class SceneGraph {
 
   getStructuralVersion(): number {
     return this.structuralVersion;
+  }
+
+  /** Walk up from parentId until a parent that accepts the child is found. Returns null for root. */
+  resolveValidParent(parentId: string | null | undefined, child: BaseNode): string | null {
+    let id = parentId ?? null;
+    while (id) {
+      const parent = this.nodes.get(id);
+      if (!parent) return null;
+      const currentId = id;
+      if (canAcceptChild(
+        parent,
+        child,
+        () => this.getAncestors(currentId),
+        (nid) => this.getDescendants(nid),
+      )) return id;
+      id = parent.parentId;
+    }
+    return null;
   }
 
   getChildren(id: string): BaseNode[] {
