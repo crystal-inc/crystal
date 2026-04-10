@@ -171,11 +171,17 @@ interactions/
 ├── gestures/                 — CanvasInteraction implementations
 │   ├── CornerRadiusInteraction
 │   ├── TransformInteraction  — resize/rotate/scale handles
-│   ├── NodeDragInteraction   — move + reparent with dwell
+│   ├── NodeDragInteraction/  — co-located folder: main file + its internal pieces
+│   │   ├── _NodeDragInteraction  — the gesture (coordinator)
+│   │   ├── MultiSelectDrag       — start positions + move others by delta
+│   │   ├── DragSnapHelper        — snap on combined bounding box
+│   │   ├── DropHighlight         — frame highlight during drag
+│   │   ├── FrameEnterDwell       — dwell timer before reparent
+│   │   ├── AltDragDuplicator     — deferred alt-drag duplication
+│   │   └── DuplicateOnDrag       — clone / createInstance dispatch
 │   └── MarqueeInteraction    — rubber-band selection
 └── helpers/
-    ├── DropHighlight         — frame highlight during drag
-    └── FrameEnterDwell       — timer-based frame entry
+    └── DragTracker           — generic pointer tracker (start + delta + threshold)
 ```
 
 **Handlers** receive raw `(PointerEvent, HTMLCanvasElement)`.

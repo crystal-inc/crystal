@@ -1,7 +1,7 @@
 import { hasComponent } from '@repo/engine/nodes';
 import { deepCloneSubtree } from '@repo/engine/scene';
 import { getWorldTransform } from '@repo/engine/geometry';
-import type { EngineContext } from '../../core/EnginePlugin';
+import type { EngineContext } from '../../../core/EnginePlugin';
 
 /**
  * Duplicate a node for alt+drag.
