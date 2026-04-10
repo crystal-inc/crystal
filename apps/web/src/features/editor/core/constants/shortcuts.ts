@@ -44,7 +44,7 @@ const isMac = navigator.platform.startsWith('Mac');
 export function matchesShortcut(e: KeyboardEvent, shortcut: Shortcut): boolean {
   // On macOS, Alt changes e.key to special characters (e.g. ⌥+K → 'ż').
   // Fall back to e.code (physical key) for reliable matching.
-  const codeKey = e.code.replace(/^Key/, '').replace(/^Digit/, '').toLowerCase();
+  const codeKey = (e.code ?? '').replace(/^Key/, '').replace(/^Digit/, '').toLowerCase();
   if (e.key.toLowerCase() !== shortcut.key && codeKey !== shortcut.key) return false;
   const modifiers = shortcut.modifiers ?? [];
   const ctrlPressed = isMac ? e.metaKey : e.ctrlKey;

@@ -1,6 +1,25 @@
 import { describe, it, expect, beforeEach } from 'vitest';
 import { SceneGraph } from '../../src/scene/SceneGraph';
 import { createNode, setIdGenerator } from '../../src/nodes/factory';
+import type { BaseNode } from '../../src/nodes/types';
+
+function makeNode(id: string): BaseNode {
+  return {
+    id,
+    type: 'rect',
+    name: id,
+    parentId: null,
+    components: {
+      transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
+      appearance: {
+        opacity: 1,
+        visible: true,
+        locked: false,
+        blendMode: 'normal',
+      },
+    },
+  };
+}
 
 let counter = 0;
 beforeEach(() => {
@@ -198,6 +217,103 @@ describe('SceneGraph', () => {
       const rect = createNode('rect');
       g.addNode(rect);
       expect(g.getChildren(rect.id)).toEqual([]);
+    });
+  });
+
+  describe('pages', () => {
+    let graph: SceneGraph;
+
+    beforeEach(() => {
+      graph = new SceneGraph();
+    });
+
+    it('initializes with one default page', () => {
+      const pages = graph.getPages();
+      expect(pages).toHaveLength(1);
+      expect(pages[0]!.name).toBe('Page 1');
+      expect(graph.getActivePage()).toBe(pages[0]!.id);
+    });
+
+    it('getRootIds returns only active page roots', () => {
+      const node = makeNode('n1');
+      graph.addNode(node);
+      expect(graph.getRootIds()).toContain('n1');
+
+      graph.addPage({ id: 'page_2', name: 'Page 2' });
+      graph.setActivePage('page_2');
+      expect(graph.getRootIds()).toHaveLength(0);
+      expect(graph.getRootIds()).not.toContain('n1');
+    });
+
+    it('addNode as root goes to active page', () => {
+      graph.addPage({ id: 'page_2', name: 'Page 2' });
+      graph.setActivePage('page_2');
+
+      const node = makeNode('n1');
+      graph.addNode(node);
+      expect(graph.getRootIds()).toContain('n1');
+
+      graph.setActivePage('page_1');
+      expect(graph.getRootIds()).not.toContain('n1');
+    });
+
+    it('removePage deletes page and its root nodes', () => {
+      const node = makeNode('n1');
+      graph.addNode(node);
+      graph.addPage({ id: 'page_2', name: 'Page 2' });
+      graph.removePage('page_1');
+
+      expect(graph.getPages()).toHaveLength(1);
+      expect(graph.getPages()[0]!.id).toBe('page_2');
+      expect(graph.getActivePage()).toBe('page_2');
+      expect(graph.getNode('n1')).toBeUndefined();
+    });
+
+    it('removePage cannot remove last page', () => {
+      graph.removePage('page_1');
+      expect(graph.getPages()).toHaveLength(1);
+    });
+
+    it('renamePage updates page name', () => {
+      graph.renamePage('page_1', 'Home');
+      expect(graph.getPages()[0]!.name).toBe('Home');
+    });
+
+    it('reorderPages changes page order', () => {
+      graph.addPage({ id: 'page_2', name: 'Page 2' });
+      graph.addPage({ id: 'page_3', name: 'Page 3' });
+      graph.reorderPages(['page_3', 'page_1', 'page_2']);
+
+      const ids = graph.getPages().map((p) => p.id);
+      expect(ids).toEqual(['page_3', 'page_1', 'page_2']);
+    });
+
+    it('duplicatePage deep clones page with all nodes', () => {
+      const frame = makeNode('f1');
+      frame.type = 'frame';
+      frame.components.children = { childrenIds: [] };
+      graph.addNode(frame);
+
+      const child = makeNode('c1');
+      graph.addNode(child, 'f1');
+
+      let counter = 100;
+      const newPage = graph.duplicatePage('page_1', () => `dup_${++counter}`);
+      expect(newPage).toBeDefined();
+      expect(graph.getPages()).toHaveLength(2);
+
+      graph.setActivePage(newPage!.id);
+      const newRoots = graph.getRootIds();
+      expect(newRoots).toHaveLength(1);
+      expect(newRoots[0]).not.toBe('f1');
+
+      const newFrame = graph.getNode(newRoots[0]!);
+      expect(newFrame).toBeDefined();
+      expect(newFrame!.type).toBe('frame');
+
+      const newChildren = graph.getChildren(newRoots[0]!);
+      expect(newChildren).toHaveLength(1);
+      expect(newChildren[0]!.id).not.toBe('c1');
     });
   });
 

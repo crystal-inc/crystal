@@ -36,6 +36,11 @@ export class CanvasEngine {
       autoDensity: true,
       bezierSmoothness: 0.99,
     });
+    // Remove any stale canvas from a previous engine instance (React Strict
+    // Mode double-invokes effects, which can leave orphaned canvases).
+    for (const child of Array.from(container.querySelectorAll('canvas'))) {
+      child.remove();
+    }
     container.appendChild(app.canvas);
     this.app = app;
 
@@ -111,7 +116,7 @@ export class CanvasEngine {
 
   private tick = (): void => {
     this.rafId = requestAnimationFrame(this.tick);
-    if (!this.dirtyTracker || !this.context) return;
+    if (!this.app || !this.dirtyTracker || !this.context) return;
 
     this.dirtyTracker.poll();
     const dirty = this.dirtyTracker.flush();
@@ -125,7 +130,18 @@ export class CanvasEngine {
     // Always re-render the Pixi stage — on-demand renderers (marquee,
     // creation preview) draw directly to Graphics objects outside the
     // dirty-flag cycle, so the stage must be flushed every frame.
-    this.app!.renderer.render(this.app!.stage);
+    try {
+      this.app!.renderer.render(this.app!.stage);
+    } catch (err) {
+      // PixiJS may throw if display objects were destroyed mid-frame
+      // (e.g. React Strict Mode double-invoking effects). Stop the loop
+      // rather than spamming errors every frame.
+      if (this.rafId !== null) {
+        cancelAnimationFrame(this.rafId);
+        this.rafId = null;
+      }
+      console.warn('PixiJS render error, stopping tick loop:', err);
+    }
   };
 
   destroy(): void {

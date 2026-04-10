@@ -1,7 +1,91 @@
-// apps/web/src/app/router.tsx
-import App from './App';
+import { createContext, useState, useEffect, useCallback, use } from 'react';
+import type { ReactNode } from 'react';
 
-export function AppRouter() {
-  // Future: add route-based navigation (dashboard, settings, etc.)
-  return <App />;
+// ── Route definitions ──────────────────────────────────────────────
+// Add new screens here — define a route entry + its path pattern.
+
+type Route =
+  | { screen: 'picker' }
+  | { screen: 'editor'; workspaceId: string };
+
+interface RoutePattern {
+  match: (path: string) => Route | null;
+  toPath: (route: Route) => string | null;
 }
+
+const routePatterns: RoutePattern[] = [
+  {
+    match: (path) => {
+      const m = path.match(/^\/editor\/(.+)$/);
+      return m ? { screen: 'editor', workspaceId: m[1] } : null;
+    },
+    toPath: (route) =>
+      route.screen === 'editor' ? `/editor/${route.workspaceId}` : null,
+  },
+  // Fallback — must be last
+  {
+    match: () => ({ screen: 'picker' }),
+    toPath: (route) => (route.screen === 'picker' ? '/' : null),
+  },
+];
+
+function parseRoute(path: string): Route {
+  for (const pattern of routePatterns) {
+    const route = pattern.match(path);
+    if (route) return route;
+  }
+  return { screen: 'picker' };
+}
+
+function routeToPath(route: Route): string {
+  for (const pattern of routePatterns) {
+    const path = pattern.toPath(route);
+    if (path != null) return path;
+  }
+  return '/';
+}
+
+// ── Context ────────────────────────────────────────────────────────
+
+interface RouterContextValue {
+  route: Route;
+  navigate: (route: Route) => void;
+}
+
+const RouterContext = createContext<RouterContextValue | null>(null);
+
+export function RouterProvider({ children }: { children: ReactNode }) {
+  const [route, setRoute] = useState<Route>(() =>
+    parseRoute(window.location.pathname),
+  );
+
+  const navigate = useCallback((next: Route) => {
+    const path = routeToPath(next);
+    window.history.pushState(null, '', path);
+    setRoute(next);
+  }, []);
+
+  useEffect(() => {
+    const handlePopState = () => {
+      setRoute(parseRoute(window.location.pathname));
+    };
+    window.addEventListener('popstate', handlePopState);
+    return () => window.removeEventListener('popstate', handlePopState);
+  }, []);
+
+  return (
+    <RouterContext value={{ route, navigate }}>
+      {children}
+    </RouterContext>
+  );
+}
+
+export function useNavigation() {
+  const ctx = use(RouterContext);
+  if (!ctx) {
+    throw new Error('useNavigation must be used within <RouterProvider>');
+  }
+  return ctx;
+}
+
+export type { Route };

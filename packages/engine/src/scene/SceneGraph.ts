@@ -3,18 +3,34 @@ import { hasComponent, canAcceptChild } from '../nodes/guards';
 import type { ColorStyle } from '@repo/paint';
 import { migrateFill, migrateStroke, migrateEffect } from '@repo/paint';
 
+export interface Page {
+  id: string;
+  name: string;
+}
+
 export interface SceneSnapshot {
   nodes: Map<string, BaseNode>;
-  rootIds: string[];
   colorStyles?: Map<string, ColorStyle>;
+  pages?: Page[];
+  pageChildren?: Map<string, string[]>;
+  activePageId?: string;
 }
 
 export class SceneGraph {
   private nodes = new Map<string, BaseNode>();
-  private rootIds: string[] = [];
   private version = 0;
   private structuralVersion = 0;
   private colorStyles = new Map<string, ColorStyle>();
+  private pages: Page[] = [];
+  private pageChildren = new Map<string, string[]>();
+  private activePageId = '';
+
+  constructor() {
+    const defaultPage: Page = { id: 'page_1', name: 'Page 1' };
+    this.pages = [defaultPage];
+    this.pageChildren.set(defaultPage.id, []);
+    this.activePageId = defaultPage.id;
+  }
 
   // --- CRUD ---
 
@@ -43,17 +59,23 @@ export class SceneGraph {
       } else {
         // Parent missing or can't accept children — fall back to root
         newNode.parentId = null;
+        const pageRoots = this.pageChildren.get(this.activePageId)!;
         if (index !== undefined) {
-          this.rootIds = [...this.rootIds.slice(0, index), node.id, ...this.rootIds.slice(index)];
+          this.pageChildren.set(this.activePageId, [
+            ...pageRoots.slice(0, index), node.id, ...pageRoots.slice(index),
+          ]);
         } else {
-          this.rootIds = [...this.rootIds, node.id];
+          this.pageChildren.set(this.activePageId, [...pageRoots, node.id]);
         }
       }
     } else {
+      const pageRoots = this.pageChildren.get(this.activePageId)!;
       if (index !== undefined) {
-        this.rootIds = [...this.rootIds.slice(0, index), node.id, ...this.rootIds.slice(index)];
+        this.pageChildren.set(this.activePageId, [
+          ...pageRoots.slice(0, index), node.id, ...pageRoots.slice(index),
+        ]);
       } else {
-        this.rootIds = [...this.rootIds, node.id];
+        this.pageChildren.set(this.activePageId, [...pageRoots, node.id]);
       }
     }
     this.structuralVersion++;
@@ -98,7 +120,13 @@ export class SceneGraph {
     for (const removeId of toRemove) {
       this.nodes.delete(removeId);
     }
-    this.rootIds = this.rootIds.filter((rid) => rid !== id);
+    for (const [pageId, children] of this.pageChildren) {
+      const idx = children.indexOf(id);
+      if (idx !== -1) {
+        this.pageChildren.set(pageId, children.filter((rid) => rid !== id));
+        break;
+      }
+    }
     this.structuralVersion++;
     this.version++;
   }
@@ -125,7 +153,13 @@ export class SceneGraph {
         });
       }
     } else {
-      this.rootIds = this.rootIds.filter((rid) => rid !== id);
+      for (const [pageId, children] of this.pageChildren) {
+        const idx = children.indexOf(id);
+        if (idx !== -1) {
+          this.pageChildren.set(pageId, children.filter((rid) => rid !== id));
+          break;
+        }
+      }
     }
 
     let resolvedParentId = this.resolveValidParent(newParentId, node);
@@ -149,17 +183,23 @@ export class SceneGraph {
       } else {
         // Target parent missing or can't accept children — fall back to root
         resolvedParentId = null;
+        const pageRoots = this.pageChildren.get(this.activePageId)!;
         if (index !== undefined) {
-          this.rootIds = [...this.rootIds.slice(0, index), id, ...this.rootIds.slice(index)];
+          this.pageChildren.set(this.activePageId, [
+            ...pageRoots.slice(0, index), id, ...pageRoots.slice(index),
+          ]);
         } else {
-          this.rootIds = [...this.rootIds, id];
+          this.pageChildren.set(this.activePageId, [...pageRoots, id]);
         }
       }
     } else {
+      const pageRoots = this.pageChildren.get(this.activePageId)!;
       if (index !== undefined) {
-        this.rootIds = [...this.rootIds.slice(0, index), id, ...this.rootIds.slice(index)];
+        this.pageChildren.set(this.activePageId, [
+          ...pageRoots.slice(0, index), id, ...pageRoots.slice(index),
+        ]);
       } else {
-        this.rootIds = [...this.rootIds, id];
+        this.pageChildren.set(this.activePageId, [...pageRoots, id]);
       }
     }
 
@@ -220,6 +260,14 @@ export class SceneGraph {
 
   // --- Reads ---
 
+  getPages(): readonly Page[] {
+    return this.pages;
+  }
+
+  getActivePage(): string {
+    return this.activePageId;
+  }
+
   getNode(id: string): BaseNode | undefined {
     return this.nodes.get(id);
   }
@@ -230,8 +278,110 @@ export class SceneGraph {
     return this.nodes.get(node.parentId) ?? null;
   }
 
+  addPage(page: Page, index?: number): void {
+    if (index !== undefined) {
+      this.pages = [...this.pages.slice(0, index), page, ...this.pages.slice(index)];
+    } else {
+      this.pages = [...this.pages, page];
+    }
+    this.pageChildren.set(page.id, []);
+    this.structuralVersion++;
+    this.version++;
+  }
+
+  setActivePage(pageId: string): void {
+    if (!this.pageChildren.has(pageId)) return;
+    this.activePageId = pageId;
+    this.structuralVersion++;
+    this.version++;
+  }
+
+  removePage(pageId: string): void {
+    if (this.pages.length <= 1) return;
+
+    const children = this.pageChildren.get(pageId);
+    if (!children) return;
+
+    // Remove all root nodes and their descendants
+    for (const rootId of [...children]) {
+      this.removeNode(rootId);
+    }
+    this.pageChildren.delete(pageId);
+    this.pages = this.pages.filter((p) => p.id !== pageId);
+
+    if (this.activePageId === pageId) {
+      this.activePageId = this.pages[0]!.id;
+    }
+
+    this.structuralVersion++;
+    this.version++;
+  }
+
+  renamePage(pageId: string, name: string): void {
+    this.pages = this.pages.map((p) => (p.id === pageId ? { ...p, name } : p));
+    this.version++;
+  }
+
+  reorderPages(newOrder: string[]): void {
+    const pageMap = new Map(this.pages.map((p) => [p.id, p]));
+    this.pages = newOrder.map((id) => pageMap.get(id)!).filter(Boolean);
+    this.structuralVersion++;
+    this.version++;
+  }
+
+  duplicatePage(pageId: string, idGenerator: () => string): Page | undefined {
+    const children = this.pageChildren.get(pageId);
+    if (!children) return undefined;
+
+    const newPageId = idGenerator();
+    const newPage: Page = {
+      id: newPageId,
+      name: `${this.pages.find((p) => p.id === pageId)!.name} (copy)`,
+    };
+
+    // Build ID remap: old → new
+    const idMap = new Map<string, string>();
+    const collectIds = (nodeId: string) => {
+      idMap.set(nodeId, idGenerator());
+      const node = this.nodes.get(nodeId);
+      if (node && hasComponent(node, 'children')) {
+        for (const childId of node.components.children.childrenIds) {
+          collectIds(childId);
+        }
+      }
+    };
+    for (const rootId of children) {
+      collectIds(rootId);
+    }
+
+    // Clone nodes with remapped IDs
+    for (const [oldId, newId] of idMap) {
+      const original = this.nodes.get(oldId)!;
+      const cloned = structuredClone(original);
+      cloned.id = newId;
+      cloned.parentId = cloned.parentId ? (idMap.get(cloned.parentId) ?? null) : null;
+      if (hasComponent(cloned, 'children')) {
+        cloned.components.children = {
+          ...cloned.components.children,
+          childrenIds: cloned.components.children.childrenIds.map((cid) => idMap.get(cid) ?? cid),
+        };
+      }
+      this.nodes.set(newId, cloned);
+    }
+
+    // Set up new page with remapped root IDs
+    const newRootIds = children.map((id) => idMap.get(id)!);
+    const pageIndex = this.pages.findIndex((p) => p.id === pageId);
+    this.pages = [...this.pages.slice(0, pageIndex + 1), newPage, ...this.pages.slice(pageIndex + 1)];
+    this.pageChildren.set(newPageId, newRootIds);
+
+    this.structuralVersion++;
+    this.version++;
+    return newPage;
+  }
+
   getRootIds(): readonly string[] {
-    return this.rootIds;
+    return this.pageChildren.get(this.activePageId) ?? [];
   }
 
   getAllNodes(): ReadonlyMap<string, BaseNode> {
@@ -334,14 +484,17 @@ export class SceneGraph {
   snapshot(): SceneSnapshot {
     return {
       nodes: structuredClone(this.nodes),
-      rootIds: [...this.rootIds],
       colorStyles: structuredClone(this.colorStyles),
+      pages: [...this.pages],
+      pageChildren: new Map(
+        Array.from(this.pageChildren.entries()).map(([k, v]) => [k, [...v]]),
+      ),
+      activePageId: this.activePageId,
     };
   }
 
   restore(snapshot: SceneSnapshot): void {
     this.nodes = structuredClone(snapshot.nodes);
-    this.rootIds = [...snapshot.rootIds];
 
     // Migrate legacy fills/strokes (old hex string format → new Paint format)
     for (const [, node] of this.nodes) {
@@ -367,6 +520,19 @@ export class SceneGraph {
       ? structuredClone(snapshot.colorStyles)
       : new Map();
 
+    // Restore pages (backwards-compatible)
+    if (snapshot.pages && snapshot.pageChildren && snapshot.activePageId) {
+      this.pages = [...snapshot.pages];
+      this.pageChildren = new Map(
+        Array.from(snapshot.pageChildren.entries()).map(([k, v]) => [k, [...v]]),
+      );
+      this.activePageId = snapshot.activePageId;
+    } else {
+      const defaultPage: Page = { id: 'page_1', name: 'Page 1' };
+      this.pages = [defaultPage];
+      this.pageChildren = new Map([['page_1', []]]);
+      this.activePageId = 'page_1';
+    }
     this.structuralVersion++;
     this.version++;
   }

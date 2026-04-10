@@ -21,7 +21,7 @@ export function useComponentSection(nodeId: string) {
 
   const node = graph.getNode(nodeId)!
 
-  if (componentType === 'instance') {
+  if (componentType === 'instance' && hasComponent(node, 'instance')) {
     const setNode = graph.getNode(node.components.instance.mainComponentId)
     const activeVariantId = node.components.instance.activeVariantId
 
