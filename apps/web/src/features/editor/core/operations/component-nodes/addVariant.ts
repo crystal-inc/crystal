@@ -29,6 +29,7 @@ export function addVariant(componentSetId: string): void {
     };
   }
 
+  clonedVariant.parentId = componentSetId;
   scene.addNode(clonedVariant, componentSetId);
   for (let i = 1; i < clones.length; i++) {
     scene.addNode(clones[i]!, clones[i]!.parentId);
