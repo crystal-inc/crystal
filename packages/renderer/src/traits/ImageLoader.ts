@@ -13,6 +13,7 @@ export class ImageLoader {
   private mask: Graphics | null = null;
   private loadedSrc: string | undefined = undefined;
   private loadingState: LoadingState = undefined;
+  private destroyed = false;
   private readonly container: Container;
   private readonly graphics: Graphics;
 
@@ -70,6 +71,9 @@ export class ImageLoader {
 
     Assets.load(src)
       .then((texture: Texture) => {
+        // If destroyed while loading, don't touch Assets — another loader
+        // instance (e.g. after React Strict Mode remount) may still use it.
+        if (this.destroyed) return;
         if (this.loadedSrc !== src) {
           Assets.unload(src);
           return;
@@ -90,6 +94,7 @@ export class ImageLoader {
         this.updateMask(node);
       })
       .catch(() => {
+        if (this.destroyed) return;
         if (this.loadedSrc !== src) return;
         this.loadingState = 'error';
 
@@ -191,6 +196,7 @@ export class ImageLoader {
    * Unload the texture and clean up resources.
    */
   destroy(): void {
+    this.destroyed = true;
     const src = this.loadedSrc;
     this.loadedSrc = undefined;
     if (src && this.loadingState === 'loaded') {

@@ -492,25 +492,29 @@ export class SceneGraph {
     };
   }
 
-  restore(snapshot: SceneSnapshot): void {
+  restore(snapshot: SceneSnapshot, options?: { skipMigration?: boolean }): void {
     this.nodes = structuredClone(snapshot.nodes);
 
-    // Migrate legacy fills/strokes (old hex string format → new Paint format)
-    for (const [, node] of this.nodes) {
-      if (node.components.fills) {
-        node.components.fills.fills = node.components.fills.fills.map(
-          (f) => migrateFill(f)
-        );
-      }
-      if (node.components.strokes) {
-        node.components.strokes.strokes = node.components.strokes.strokes.map(
-          (s) => migrateStroke(s)
-        );
-      }
-      if (node.components.effects) {
-        node.components.effects.effects = node.components.effects.effects.map(
-          (e) => migrateEffect(e)
-        );
+    // Migrate legacy fills/strokes (old hex string format → new Paint format).
+    // Skippable for in-memory restores where data is already in the new format
+    // (e.g. switching between cached page snapshots during a session).
+    if (!options?.skipMigration) {
+      for (const [, node] of this.nodes) {
+        if (node.components.fills) {
+          node.components.fills.fills = node.components.fills.fills.map(
+            (f) => migrateFill(f)
+          );
+        }
+        if (node.components.strokes) {
+          node.components.strokes.strokes = node.components.strokes.strokes.map(
+            (s) => migrateStroke(s)
+          );
+        }
+        if (node.components.effects) {
+          node.components.effects.effects = node.components.effects.effects.map(
+            (e) => migrateEffect(e)
+          );
+        }
       }
     }
 
