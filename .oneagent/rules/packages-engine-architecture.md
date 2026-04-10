@@ -203,7 +203,18 @@ hasComponent(node, 'componentSet')   // container of variants
 hasComponent(node, 'instance')       // read-only copy
 isInertContainer(node)               // true for componentSet — invisible to snap/drop/hit
 isInsideComponent(graph, nodeId)     // true if any ancestor has component flag
+canAcceptChild(parent, child, getAncestors?, getDescendants?)  // hierarchy validation
 ```
+
+### Hierarchy validation (`canAcceptChild`)
+
+Single source of truth for **where a node can be placed**. Lives in `nodes/guards.ts` as a declarative `CHILD_RULES` array — to add a new constraint, add a rule to the array, callers don't change.
+
+**When to use:** any code path that inserts or reparents a node. In practice you rarely call it directly — it's enforced inside `SceneGraph.addNode`, `SceneGraph.moveNode`, and `SceneGraph.resolveValidParent`. If a parent rejects the child, the SceneGraph walks up to the nearest valid ancestor (or root) instead of dropping the node.
+
+Also used by `findDropTargetFrame` (hierarchy.ts) so the canvas drop highlight rejects invalid targets.
+
+**Rule of thumb:** if you add a new insertion path (drag, paste, shortcut, programmatic), route it through `SceneGraph` methods — don't reimplement the rules.
 
 ### Important behaviors
 
