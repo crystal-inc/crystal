@@ -20,6 +20,9 @@ export class CanvasEngine {
   private dirtyTracker: DirtyTracker | null = null;
   private plugins = new Map<string, EnginePlugin>();
   private textEditing: TextEditingManager | null = null;
+  private resizeObserver: ResizeObserver | null = null;
+  private container: HTMLDivElement | null = null;
+  private destroyed = false;
 
   readonly systems = new SystemLayer();
   readonly interactions = new InteractionLayer();
@@ -28,19 +31,35 @@ export class CanvasEngine {
   async init(container: HTMLDivElement, stateProvider: CanvasStateProvider): Promise<void> {
     const app = new Application();
     const { background } = stateProvider.getTheme();
+    // NOTE: do not pass `resizeTo` — PixiJS's built-in resize observer
+    // schedules render via rAF which can fire after destroy and crash on
+    // destroyed containers. We manage resize manually via our own observer.
     await app.init({
-      resizeTo: container,
+      width: container.clientWidth,
+      height: container.clientHeight,
       backgroundColor: background,
       antialias: true,
       resolution: window.devicePixelRatio ?? 1,
       autoDensity: true,
       bezierSmoothness: 0.99,
     });
-    // Remove any stale canvas from a previous engine instance (React Strict
-    // Mode double-invokes effects, which can leave orphaned canvases).
-    for (const child of Array.from(container.querySelectorAll('canvas'))) {
-      child.remove();
+
+    // If destroy() was called while we were awaiting init (e.g. React Strict
+    // Mode cleanup), abort setup and tear down this half-initialized app.
+    if (this.destroyed) {
+      app.destroy(true);
+      return;
     }
+
+    this.container = container;
+
+    // Manual resize observer — fires renderer.resize without triggering a render.
+    // Our tick loop will pick up the new screen size via DirtyTracker.
+    this.resizeObserver = new ResizeObserver(() => {
+      if (!this.app || !this.container) return;
+      this.app.renderer.resize(this.container.clientWidth, this.container.clientHeight);
+    });
+    this.resizeObserver.observe(container);
     container.appendChild(app.canvas);
     this.app = app;
 
@@ -122,29 +141,35 @@ export class CanvasEngine {
     const dirty = this.dirtyTracker.flush();
 
     if (!dirty.isEmpty) {
-      this.textEditing?.pollAutoResize(dirty.nodes);
-      this.systems.update();
-      this.rendering.render(dirty);
+      try {
+        this.textEditing?.pollAutoResize(dirty.nodes);
+        this.systems.update();
+        this.rendering.render(dirty);
+      } catch (err) {
+        // If sync/render pipeline threw (e.g. PixiJS TexturePool crash during
+        // shape destroy), re-mark everything dirty so the next frame retries
+        // from a consistent state. Otherwise the canvas would freeze with
+        // stale display objects until the next external change.
+        console.warn('Render pipeline error, re-marking dirty:', err);
+        this.dirtyTracker.markAll();
+      }
     }
 
     // Always re-render the Pixi stage — on-demand renderers (marquee,
     // creation preview) draw directly to Graphics objects outside the
     // dirty-flag cycle, so the stage must be flushed every frame.
+    // Skip this frame on error (e.g. display object destroyed mid-frame
+    // during React Strict Mode remount) — next frame will recover.
     try {
       this.app!.renderer.render(this.app!.stage);
-    } catch (err) {
-      // PixiJS may throw if display objects were destroyed mid-frame
-      // (e.g. React Strict Mode double-invoking effects). Stop the loop
-      // rather than spamming errors every frame.
-      if (this.rafId !== null) {
-        cancelAnimationFrame(this.rafId);
-        this.rafId = null;
-      }
-      console.warn('PixiJS render error, stopping tick loop:', err);
+    } catch {
+      // Intentionally swallow: next frame retries with fresh state.
     }
   };
 
   destroy(): void {
+    this.destroyed = true;
+
     if (this.rafId !== null) {
       cancelAnimationFrame(this.rafId);
       this.rafId = null;
@@ -158,11 +183,13 @@ export class CanvasEngine {
       canvas.removeEventListener('pointercancel', this.onPointerUp);
     }
 
-    // Stop PixiJS resize observer BEFORE destroying containers — otherwise
-    // the observer fires a resize → render cycle on destroyed display objects.
-    if (this.app) {
-      this.app.resizeTo = undefined!;
+    // Disconnect our resize observer BEFORE destroying containers.
+    // Any pending resize callbacks become no-ops once disconnected.
+    if (this.resizeObserver) {
+      this.resizeObserver.disconnect();
+      this.resizeObserver = null;
     }
+    this.container = null;
 
     // Only destroy layers if init() completed (plugins received their init call).
     // Order matters: interactions may reference renderers during cleanup,
