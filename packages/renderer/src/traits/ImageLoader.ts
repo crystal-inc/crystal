@@ -13,11 +13,13 @@ export class ImageLoader {
   private mask: Graphics | null = null;
   private loadedSrc: string | undefined = undefined;
   private loadingState: LoadingState = undefined;
+  private readonly container: Container;
+  private readonly graphics: Graphics;
 
-  constructor(
-    private readonly container: Container,
-    private readonly graphics: Graphics,
-  ) {}
+  constructor(container: Container, graphics: Graphics) {
+    this.container = container;
+    this.graphics = graphics;
+  }
 
   /**
    * Draw a placeholder graphic while the image is loading or missing.

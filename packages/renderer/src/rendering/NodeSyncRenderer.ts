@@ -40,18 +40,24 @@ export class NodeSyncRenderer extends BaseRenderer {
     const allNodes = graph.getAllNodes();
     const rootIds = graph.getRootIds();
 
-    // Remove shapes for deleted nodes
-    for (const id of Array.from(this.shapes.keys())) {
-      if (!allNodes.has(id)) {
-        this.removeShape(id);
-      }
-    }
+    // Track which shapes are visited during tree traversal.
+    // Shapes not visited belong to inactive pages or deleted nodes
+    // and must be removed to avoid PixiJS rendering destroyed containers.
+    const visited = new Set<string>();
 
     // Sync the tree from roots
     const contentLayer = this.context.layers.content;
     for (const rootId of rootIds) {
-      this.syncTree(rootId, allNodes, contentLayer);
+      this.syncTree(rootId, allNodes, contentLayer, visited);
     }
+
+    // Remove shapes that weren't visited (inactive page nodes or deleted nodes)
+    for (const id of Array.from(this.shapes.keys())) {
+      if (!visited.has(id)) {
+        this.removeShape(id);
+      }
+    }
+
     // Reconcile Pixi display order to match SceneGraph root order
     for (let i = 0; i < rootIds.length; i++) {
       const shape = this.shapes.get(rootIds[i]!);
@@ -65,9 +71,12 @@ export class NodeSyncRenderer extends BaseRenderer {
     id: string,
     allNodes: ReadonlyMap<string, BaseNode>,
     parentContainer: Container,
+    visited: Set<string>,
   ): void {
     const node = allNodes.get(id);
     if (!node) return;
+
+    visited.add(id);
 
     if (!this.shapes.has(id)) {
       this.createShape(node, parentContainer);
@@ -85,7 +94,7 @@ export class NodeSyncRenderer extends BaseRenderer {
       const childContainer = this.getChildContainer(shape) ?? parentContainer;
       const { childrenIds } = node.components.children;
       for (const childId of childrenIds) {
-        this.syncTree(childId, allNodes, childContainer);
+        this.syncTree(childId, allNodes, childContainer, visited);
       }
       // Reconcile Pixi display order to match childrenIds
       for (let i = 0; i < childrenIds.length; i++) {

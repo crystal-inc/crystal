@@ -12,8 +12,11 @@ const CORNER_RADIUS = 8;
 
 export class DashedBorder {
   private graphics: Graphics | null = null;
+  private readonly parent: Container;
 
-  constructor(private readonly parent: Container) {}
+  constructor(parent: Container) {
+    this.parent = parent;
+  }
 
   update(node: BaseNode, graph?: SceneGraph): void {
     const isComponentSet = hasComponent(node, 'componentSet');
@@ -202,7 +205,6 @@ function computeUnionOutline(rects: Rect[]): Pt[] {
   for (let i = 0; i < sortedY.length - 1; i++) {
     const y1 = sortedY[i]!;
     const y2 = sortedY[i + 1]!;
-    const midY = (y1 + y2) / 2;
 
     // Merge X intervals of rects covering this band
     const intervals: { x1: number; x2: number }[] = [];

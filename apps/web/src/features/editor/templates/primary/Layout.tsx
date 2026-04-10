@@ -1,10 +1,50 @@
-import { Editor } from '@/features/editor/ui/editor'
-import { Panel } from '@/features/editor/ui/panel'
-import { PrimaryToolbar } from './Toolbar'
-import { PrimaryLayersPanel } from './LayersPanel'
-import { PrimaryPropertiesPanel } from './PropertiesPanel'
+import { Editor } from '@/features/editor/ui/editor';
+import { Panel } from '@/features/editor/ui/panel';
+import { PrimaryLayersPanel } from './LayersPanel';
+import { PrimaryPropertiesPanel } from './PropertiesPanel';
+import { PrimaryToolbar } from './Toolbar';
+import { useAutoSave } from '@/features/editor/core/hooks/useAutoSave';
+import { useLoadWorkspace } from '@/features/editor/core/hooks/useLoadWorkspace';
+import { useNavigation } from '@/app/router';
 
-export function PrimaryLayout() {
+interface PrimaryLayoutProps {
+  workspaceId: string;
+}
+
+export function PrimaryLayout({ workspaceId }: PrimaryLayoutProps) {
+  const state = useLoadWorkspace(workspaceId);
+  const { navigate } = useNavigation();
+
+  if (state === 'error') {
+    return (
+      <div className="min-h-screen bg-background flex flex-col items-center justify-center gap-4">
+        <p className="text-foreground-muted text-sm">Workspace not found</p>
+        <button
+          type="button"
+          onClick={() => navigate({ screen: 'picker' })}
+          className="px-4 py-2 rounded-lg bg-primary text-primary-foreground text-sm font-medium hover:bg-primary/90 transition-colors cursor-pointer"
+        >
+          Back to workspaces
+        </button>
+      </div>
+    );
+  }
+
+  if (state === 'loading') {
+    return (
+      <div className="min-h-screen bg-background flex items-center justify-center">
+        <p className="text-foreground-muted text-sm">Loading...</p>
+      </div>
+    );
+  }
+
+  return <PrimaryEditor />;
+}
+
+/** Inner component — only mounts after workspace is loaded, so useAutoSave is safe. */
+function PrimaryEditor() {
+  useAutoSave();
+
   return (
     <Editor.Provider>
       <Editor.Shell>
@@ -26,5 +66,5 @@ export function PrimaryLayout() {
         </div>
       </Editor.Shell>
     </Editor.Provider>
-  )
+  );
 }

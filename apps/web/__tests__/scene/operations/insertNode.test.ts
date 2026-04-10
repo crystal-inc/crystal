@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest'
-import { useSceneStore } from '@/features/editor/scene/stores/scene'
+import { useSceneStore } from '@/features/editor/core/stores/scene'
 
 let frameAtPoint: string | null = null
 let parentOffsets: Record<string, { x: number; y: number }> = {}
@@ -18,7 +18,7 @@ vi.mock('@repo/engine/geometry', () => ({
   }),
 }))
 
-import { insertNode } from '@/features/editor/scene/operations/insertNode'
+import { insertNode } from '@/features/editor/core/operations/insertNode'
 import { findFrameAtPoint } from '@repo/engine/scene'
 import type { BaseNode } from '@repo/engine/nodes'
 

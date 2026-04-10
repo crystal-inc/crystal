@@ -1,5 +1,5 @@
 import { useCallback, useRef, useEffect, type ReactNode } from 'react';
-import { createPortal } from 'react-dom';
+import { Portal } from '../overlays/Portal';
 import { rgbaToHsva, hsvaToRgba } from '@repo/paint';
 import type { Paint, HSVA, GradientPaint, ColorStop } from '@repo/paint';
 import { SaturationBrightnessArea } from './SaturationBrightnessArea';
@@ -146,64 +146,65 @@ export function ColorPickerPopover({
     Math.min(anchorRect.top, window.innerHeight - popoverHeight - 8),
   );
 
-  return createPortal(
-    <div
-      ref={popoverRef}
-      className='fixed z-50 w-72 rounded-2xl p-3 flex flex-col gap-2'
-      style={
-        {
-          left,
-          top,
-          background: 'var(--panel-bg)',
-          backdropFilter: 'blur(12px) saturate(150%)',
-          WebkitBackdropFilter: 'blur(12px) saturate(150%)',
-          border: '1px solid var(--panel-border)',
-          boxShadow: 'var(--panel-shadow)',
-        } as React.CSSProperties
-      }
-      onPointerDown={(e) => e.stopPropagation()}
-    >
-      {!solidOnly && (
-        <div
-          className='flex rounded-full p-0.5 gap-0.5'
-          style={{
-            background: 'var(--panel-input-bg)',
-            border: '0.5px solid rgba(0,0,0,0.03)',
-          }}
-        >
-          {TABS.map(({ value, label }) => (
-            <button
-              key={value}
-              type='button'
-              onClick={() => handleTabChange(value)}
-              className={`text-[10px] px-2 py-1 rounded-full whitespace-nowrap transition-all duration-200 cursor-pointer ${
-                paint.type === value
-                  ? 'bg-surface-hover text-foreground shadow-sm font-medium'
-                  : 'text-foreground-muted hover:text-foreground-secondary'
-              }`}
-            >
-              {label}
-            </button>
-          ))}
-        </div>
-      )}
+  return (
+    <Portal>
+      <div
+        ref={popoverRef}
+        className='fixed z-50 w-72 rounded-2xl p-3 flex flex-col gap-2'
+        style={
+          {
+            left,
+            top,
+            background: 'var(--panel-bg)',
+            backdropFilter: 'blur(12px) saturate(150%)',
+            WebkitBackdropFilter: 'blur(12px) saturate(150%)',
+            border: '1px solid var(--panel-border)',
+            boxShadow: 'var(--panel-shadow)',
+          } as React.CSSProperties
+        }
+        onPointerDown={(e) => e.stopPropagation()}
+      >
+        {!solidOnly && (
+          <div
+            className='flex rounded-full p-0.5 gap-0.5'
+            style={{
+              background: 'var(--panel-input-bg)',
+              border: '0.5px solid rgba(0,0,0,0.03)',
+            }}
+          >
+            {TABS.map(({ value, label }) => (
+              <button
+                key={value}
+                type='button'
+                onClick={() => handleTabChange(value)}
+                className={`text-[10px] px-2 py-1 rounded-full whitespace-nowrap transition-all duration-200 cursor-pointer ${
+                  paint.type === value
+                    ? 'bg-surface-hover text-foreground shadow-sm font-medium'
+                    : 'text-foreground-muted hover:text-foreground-secondary'
+                }`}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+        )}
 
-      {solidOnly || paint.type === 'solid' ? (
-        <div className='flex flex-col gap-2'>
-          <SaturationBrightnessArea
-            hsva={solidHsva}
-            onChange={handleSolidChange}
-          />
-          <HueSlider hsva={solidHsva} onChange={handleSolidChange} />
-          <AlphaSlider hsva={solidHsva} onChange={handleSolidChange} />
-          <ColorInputs hsva={solidHsva} onChange={handleSolidChange} />
-        </div>
-      ) : (
-        <GradientPanel paint={paint} onChange={handleGradientChange} />
-      )}
+        {solidOnly || paint.type === 'solid' ? (
+          <div className='flex flex-col gap-2'>
+            <SaturationBrightnessArea
+              hsva={solidHsva}
+              onChange={handleSolidChange}
+            />
+            <HueSlider hsva={solidHsva} onChange={handleSolidChange} />
+            <AlphaSlider hsva={solidHsva} onChange={handleSolidChange} />
+            <ColorInputs hsva={solidHsva} onChange={handleSolidChange} />
+          </div>
+        ) : (
+          <GradientPanel paint={paint} onChange={handleGradientChange} />
+        )}
 
-      {extraTabs}
-    </div>,
-    document.body,
+        {extraTabs}
+      </div>
+    </Portal>
   );
 }
