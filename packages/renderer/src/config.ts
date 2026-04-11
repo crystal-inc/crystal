@@ -17,7 +17,7 @@ export const CORNER_RADIUS_MIN_SIZE = 40;
 
 // Navigation
 export const MIN_SCALE = 0.1;
-export const MAX_SCALE = 10;
+export const MAX_SCALE = 100;
 export const ZOOM_SENSITIVITY = 1.05;
 
 // Interaction
