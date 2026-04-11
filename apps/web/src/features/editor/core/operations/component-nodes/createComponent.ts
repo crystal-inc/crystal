@@ -2,7 +2,7 @@ import { useSceneStore } from '@/features/editor/core/stores/scene';
 import { useSelectionStore } from '@/features/editor/core/stores/selection';
 import { createNode, hasComponent } from '@repo/engine/nodes';
 import { isInsideComponent } from '@repo/engine/scene';
-import { computeCombinedBounds, getWorldTransform, getParentWorldOffset } from '@repo/engine/geometry';
+import { wrapInFrame } from '@/features/editor/core/operations/wrapInFrame';
 
 export function createComponent(): void {
   const scene = useSceneStore.getState();
@@ -27,39 +27,10 @@ export function createComponent(): void {
     return !selection.selectedIds.has(node.parentId);
   });
 
-  // A single frame/wrapper can become a component in place — no extra wrapping.
-  // Everything else (primitives, multi-selection) is wrapped in a transparent frame.
+  // A single frame/wrapper becomes a component in place — no extra wrapping.
+  // Everything else (primitives, multi-selection) is wrapped via wrapInFrame.
   const singleFrame = topLevel.length === 1 && hasComponent(graph.getNode(topLevel[0]!)!, 'children');
-
-  let componentNodeId: string;
-
-  if (singleFrame) {
-    componentNodeId = topLevel[0]!;
-  } else {
-    // `computeCombinedBounds` returns world-space coords — convert to the
-    // parent's local space before setting the wrapper's transform, otherwise
-    // the wrapper is misplaced whenever the parent frame isn't at the origin.
-    const bounds = computeCombinedBounds(graph, new Set(topLevel));
-    const parentId = graph.getNode(topLevel[0]!)?.parentId ?? null;
-    const parentOffset = getParentWorldOffset(graph, parentId);
-    const wrapper = createNode('frame', {
-      x: bounds.x - parentOffset.x,
-      y: bounds.y - parentOffset.y,
-      width: bounds.width,
-      height: bounds.height,
-    }, { fills: { fills: [] } });
-    scene.addNode(wrapper, parentId);
-
-    for (const id of topLevel) {
-      const world = getWorldTransform(graph, id);
-      scene.moveNode(id, wrapper.id);
-      scene.updateComponent(id, 'transform', {
-        x: world.x - bounds.x,
-        y: world.y - bounds.y,
-      });
-    }
-    componentNodeId = wrapper.id;
-  }
+  const componentNodeId = singleFrame ? topLevel[0]! : wrapInFrame(topLevel)!;
 
   // Add ComponentComponent to the component node
   scene.updateComponent(componentNodeId, 'component', { isComponent: true });
