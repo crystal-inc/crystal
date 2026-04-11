@@ -1,6 +1,6 @@
 import { useSceneStore } from '@/features/editor/core/stores/scene';
 import { useSelectionStore } from '@/features/editor/core/stores/selection';
-import { createNode, hasComponent } from '@repo/engine/nodes';
+import { hasComponent } from '@repo/engine/nodes';
 import { isInsideComponent } from '@repo/engine/scene';
 import { wrapInFrame } from '@/features/editor/core/operations/wrapInFrame';
 
@@ -32,38 +32,18 @@ export function createComponent(): void {
   const singleFrame = topLevel.length === 1 && hasComponent(graph.getNode(topLevel[0]!)!, 'children');
   const componentNodeId = singleFrame ? topLevel[0]! : wrapInFrame(topLevel)!;
 
-  // Add ComponentComponent to the component node
+  // Mark the inner node as the first variant.
   scene.updateComponent(componentNodeId, 'component', { isComponent: true });
+  const componentName = graph.getNode(componentNodeId)!.name;
 
-  // Create ComponentSet wrapper
-  const componentNode = graph.getNode(componentNodeId)!;
-  const t = componentNode.components.transform;
-  const setNode = createNode('frame', {
-    x: t.x,
-    y: t.y,
-    width: t.width,
-    height: t.height,
-  }, {
-    fills: { fills: [] },
-    children: { childrenIds: [], clipContent: false },
-  });
+  // Wrap the variant in a ComponentSet.
+  const setId = wrapInFrame([componentNodeId])!;
+  scene.updateComponent(setId, 'children', { clipContent: false });
+  scene.updateComponent(setId, 'componentSet', { defaultVariantId: componentNodeId });
+  scene.updateComponent(setId, 'component', { isComponent: true });
 
-  // Insert set at same position as component
-  const parentId = componentNode.parentId;
-  scene.addNode(setNode, parentId);
-
-  // Move component into set, reset local coords to 0,0
-  scene.moveNode(componentNodeId, setNode.id);
-  scene.updateComponent(componentNodeId, 'transform', { x: 0, y: 0 });
-
-  // Mark set as ComponentSet + Component
-  scene.updateComponent(setNode.id, 'componentSet', { defaultVariantId: componentNodeId });
-  scene.updateComponent(setNode.id, 'component', { isComponent: true });
-
-  // Update names
   scene.updateNode(componentNodeId, { name: 'Default' });
-  scene.updateNode(setNode.id, { name: componentNode.name !== 'frame' ? componentNode.name : 'Component' });
+  scene.updateNode(setId, { name: componentName !== 'frame' ? componentName : 'Component' });
 
-  // Select the component node
   selection.setSelection([componentNodeId]);
 }
