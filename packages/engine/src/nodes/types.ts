@@ -136,6 +136,15 @@ export interface NodeComponents {
   instance?: InstanceComponent;
 }
 
+/**
+ * Keys of `NodeComponents` that are optional (can be removed from a node).
+ * Required components (`transform`, `appearance`) are excluded — removing
+ * them would produce an invalid node.
+ */
+export type OptionalComponentKey = {
+  [K in keyof NodeComponents]-?: undefined extends NodeComponents[K] ? K : never
+}[keyof NodeComponents];
+
 // --- Base node ---
 
 export interface BaseNode {

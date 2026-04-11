@@ -1,4 +1,4 @@
-import type { BaseNode, NodeComponents } from '../nodes/types';
+import type { BaseNode, NodeComponents, OptionalComponentKey } from '../nodes/types';
 import { hasComponent, canAcceptChild } from '../nodes/guards';
 import { migrateFill, migrateStroke, migrateEffect, type ColorStyle } from '@repo/paint';
 
@@ -246,7 +246,7 @@ export class SceneGraph {
     this.version++;
   }
 
-  removeComponent<K extends keyof NodeComponents>(nodeId: string, key: K): void {
+  removeComponent<K extends OptionalComponentKey>(nodeId: string, key: K): void {
     const node = this.nodes.get(nodeId);
     if (!node) return;
     const { [key]: _removed, ...rest } = node.components;

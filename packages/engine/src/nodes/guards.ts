@@ -1,4 +1,4 @@
-import type { BaseNode, NodeComponents } from './types';
+import type { BaseNode, NodeComponents, OptionalComponentKey } from './types';
 
 export function hasComponent<K extends keyof NodeComponents>(
   node: BaseNode,
@@ -11,7 +11,7 @@ export function hasComponent<K extends keyof NodeComponents>(
  * Component keys that mark a node as an inert container — invisible
  * to snapping, drop targets, and frame insertion. Add new keys here.
  */
-const INERT_COMPONENT_KEYS: (keyof NodeComponents)[] = ['componentSet'];
+const INERT_COMPONENT_KEYS: OptionalComponentKey[] = ['componentSet'];
 
 export function isInertContainer(node: BaseNode): boolean {
   return INERT_COMPONENT_KEYS.some((key) => hasComponent(node, key));

@@ -1,5 +1,5 @@
 // packages/renderer/src/types.ts
-import type { BaseNode, NodeComponents } from '@repo/engine/nodes';
+import type { BaseNode, NodeComponents, OptionalComponentKey } from '@repo/engine/nodes';
 import type { ViewportState } from '@repo/engine/geometry';
 import type { SceneGraph } from '@repo/engine/scene';
 import type { RGBA } from '@repo/paint';
@@ -90,7 +90,7 @@ export interface CanvasStateProvider {
   // Component operations
   createComponentFromSelection(): void;
   createInstance(componentSetId: string, position: { x: number; y: number }, variantId?: string): void;
-  removeComponent<K extends keyof NodeComponents>(nodeId: string, key: K): void;
+  removeComponent<K extends OptionalComponentKey>(nodeId: string, key: K): void;
 
   // Editing
   getEditingState(): EditingState;
