@@ -8,7 +8,6 @@
  * - Alt+drag duplicates the node (or creates instance for components)
  */
 import { getWorldTransform, getParentWorldOffset, getNodeWorldBounds, type Bounds, type Point } from '@repo/engine/geometry';
-import { hasComponent } from '@repo/engine/nodes';
 import { hitTest, findDropTargetFrame, resolveComponentHitTarget } from '@repo/engine/scene';
 import type { EngineContext } from '../../../core/EnginePlugin';
 import type { CanvasInteraction } from '../../CanvasInteraction';
@@ -76,8 +75,7 @@ export class NodeDragInteraction implements CanvasInteraction {
     this.beginDrag(nodeId, worldPoint);
 
     // Alt+drag: remember intent, defer duplication until the pointer actually moves.
-    const dragNode = graph.getNode(nodeId);
-    if (e.altKey && dragNode && !hasComponent(dragNode, 'instance')) {
+    if (e.altKey) {
       this.altDuplicate.arm(nodeId, worldPoint);
     }
     return true;
