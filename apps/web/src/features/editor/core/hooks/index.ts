@@ -1,6 +1,6 @@
 export { useTool } from './useTool';
 export { useToolShortcuts } from './useToolShortcuts';
-export { useSelection } from './useSelection';
+export { useSelection, useSelectedIds, useHoveredId, useEditingPathId, useDropTargetFrameId, useSelectionActions } from './useSelection';
 export { useSceneActions, useSceneWithStructure, useSceneWithVersion } from './useScene';
 export { useViewport } from './useViewport';
 export { useTheme } from './useTheme';
