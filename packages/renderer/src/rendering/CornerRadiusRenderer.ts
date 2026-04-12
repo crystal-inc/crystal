@@ -3,7 +3,6 @@ import { Container, Graphics } from 'pixi.js';
 import type { EngineContext } from '../core/EnginePlugin';
 import { BaseRenderer } from './RenderingLayer';
 import type { DirtyFlags } from '../types';
-import { getWorldTransform } from '@repo/engine/geometry';
 import type { Point } from '@repo/engine/geometry';
 import {
   CORNER_RADIUS_HANDLE_RADIUS,
@@ -91,7 +90,7 @@ export class CornerRadiusRenderer extends BaseRenderer {
     const screenH = height * viewport.scale;
     if (screenW < CORNER_RADIUS_MIN_SIZE || screenH < CORNER_RADIUS_MIN_SIZE) return;
 
-    const world = getWorldTransform(graph, id);
+    const world = this.context.worldTransformCache.get(graph, id);
     const cx = (world.x + width / 2) * viewport.scale + viewport.x;
     const cy = (world.y + height / 2) * viewport.scale + viewport.y;
     const rad = (world.rotation * Math.PI) / 180;
