@@ -51,7 +51,10 @@ export class DirtyTracker {
     const graph = this.state.getGraph();
     const v = graph.getVersion();
     if (v !== this.lastSceneVersion) {
-      this._nodes.add(ALL_SENTINEL);
+      const changed = graph.flushChangedNodeIds();
+      for (const id of changed) {
+        this._nodes.add(id);
+      }
       this.lastSceneVersion = v;
     }
 
