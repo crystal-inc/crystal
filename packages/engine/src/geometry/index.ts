@@ -1,5 +1,6 @@
 export * from './types';
 export { getWorldTransform, getParentWorldOffset } from './worldTransform';
+export { WorldTransformCache } from './WorldTransformCache';
 export {
   overlapsFrame,
   getIntersectionArea,
