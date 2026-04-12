@@ -228,7 +228,7 @@ export class SceneGraph {
   updateNode(id: string, partial: Partial<Pick<BaseNode, 'name'>>): void {
     const node = this.nodes.get(id);
     if (!node) return;
-    this.nodes.set(id, { ...node, ...partial });
+    Object.assign(node, partial);
     this.changedNodeIds.add(id);
     this.version++;
   }
@@ -241,13 +241,11 @@ export class SceneGraph {
     const node = this.nodes.get(nodeId);
     if (!node) return;
     const existing = node.components[key];
-    this.nodes.set(nodeId, {
-      ...node,
-      components: {
-        ...node.components,
-        [key]: existing ? { ...existing, ...partial } : partial,
-      },
-    });
+    if (existing) {
+      Object.assign(existing, partial);
+    } else {
+      (node.components as any)[key] = { ...partial };
+    }
     this.changedNodeIds.add(nodeId);
     this.version++;
   }
