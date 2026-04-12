@@ -458,6 +458,34 @@ describe('SceneGraph', () => {
     });
   });
 
+  describe('direct mutation', () => {
+    it('updateComponent mutates node in-place (same reference in map)', () => {
+      const graph = new SceneGraph();
+      const node = createNode('rect', { x: 0, y: 0, width: 100, height: 100 });
+      graph.addNode(node);
+
+      const before = graph.getNode(node.id);
+      graph.updateComponent(node.id, 'transform', { x: 50 });
+      const after = graph.getNode(node.id);
+
+      expect(after).toBe(before); // same reference
+      expect(after!.components.transform.x).toBe(50);
+    });
+
+    it('updateNode mutates node in-place', () => {
+      const graph = new SceneGraph();
+      const node = createNode('rect', { x: 0, y: 0, width: 100, height: 100 });
+      graph.addNode(node);
+
+      const before = graph.getNode(node.id);
+      graph.updateNode(node.id, { name: 'renamed' });
+      const after = graph.getNode(node.id);
+
+      expect(after).toBe(before);
+      expect(after!.name).toBe('renamed');
+    });
+  });
+
   describe('migration on restore', () => {
     it('migrates legacy hex effect colors on restore', () => {
       const graph = new SceneGraph();
