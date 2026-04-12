@@ -55,6 +55,19 @@ export function LayersTree() {
   const { getRootIds, getAllNodes, structuralVersion } = useSceneWithStructure()
   const graph = useSceneStore((s) => s.graph)
 
+  // Targeted subscription: only re-renders when an instance's activeVariantId
+  // changes. structuralVersion handles add/remove/move, but switching variant
+  // is a non-structural updateComponent that only bumps `version`.
+  const instanceVariantSig = useSceneStore((s) => {
+    const parts: string[] = []
+    for (const [id, node] of s.graph.getAllNodes()) {
+      if (hasComponent(node, 'instance')) {
+        parts.push(`${id}:${node.components.instance.activeVariantId}`)
+      }
+    }
+    return parts.join('|')
+  })
+
   const rootIds = getRootIds()
   const allNodes = getAllNodes()
 
@@ -62,7 +75,7 @@ export function LayersTree() {
 
   const flatItems = useMemo(
     () => buildFlatItems(rootIds, allNodes, collapsedIds, graph),
-    [structuralVersion, collapsedIds],
+    [structuralVersion, collapsedIds, instanceVariantSig],
   )
 
   if (rootIds.length === 0) {
