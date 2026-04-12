@@ -26,6 +26,7 @@ export interface EngineContext {
   keyboard: KeyboardEmitter;
   dirtyTracker: { flush(): DirtyFlags; markAll(): void; markNode(id: string): void };
   getPlugin<T>(name: string): T | undefined;
+  requestRender: () => void;
   textEditing: TextEditingManager | null;
   worldTransformCache: WorldTransformCache;
 }
