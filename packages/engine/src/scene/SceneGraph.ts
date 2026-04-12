@@ -24,6 +24,7 @@ export class SceneGraph {
   private pages: Page[] = [];
   private pageChildren = new Map<string, string[]>();
   private activePageId = '';
+  private changedNodeIds = new Set<string>();
 
   constructor() {
     const defaultPage: Page = { id: 'page_1', name: 'Page 1' };
@@ -76,6 +77,7 @@ export class SceneGraph {
         this.pageChildren.set(this.activePageId, [...pageRoots, node.id]);
       }
     }
+    this.changedNodeIds.add('__all__');
     this.structuralVersion++;
     this.version++;
   }
@@ -125,6 +127,7 @@ export class SceneGraph {
         break;
       }
     }
+    this.changedNodeIds.add('__all__');
     this.structuralVersion++;
     this.version++;
   }
@@ -202,6 +205,7 @@ export class SceneGraph {
     }
 
     this.nodes.set(id, { ...node, parentId: resolvedParentId });
+    this.changedNodeIds.add('__all__');
     this.structuralVersion++;
     this.version++;
   }
@@ -216,6 +220,7 @@ export class SceneGraph {
         children: { ...parent.components.children, childrenIds: newOrder },
       },
     });
+    this.changedNodeIds.add('__all__');
     this.structuralVersion++;
     this.version++;
   }
@@ -224,6 +229,7 @@ export class SceneGraph {
     const node = this.nodes.get(id);
     if (!node) return;
     this.nodes.set(id, { ...node, ...partial });
+    this.changedNodeIds.add(id);
     this.version++;
   }
 
@@ -242,6 +248,7 @@ export class SceneGraph {
         [key]: existing ? { ...existing, ...partial } : partial,
       },
     });
+    this.changedNodeIds.add(nodeId);
     this.version++;
   }
 
@@ -272,6 +279,7 @@ export class SceneGraph {
       this.pages = [...this.pages, page];
     }
     this.pageChildren.set(page.id, []);
+    this.changedNodeIds.add('__all__');
     this.structuralVersion++;
     this.version++;
   }
@@ -279,6 +287,7 @@ export class SceneGraph {
   setActivePage(pageId: string): void {
     if (!this.pageChildren.has(pageId)) return;
     this.activePageId = pageId;
+    this.changedNodeIds.add('__all__');
     this.structuralVersion++;
     this.version++;
   }
@@ -300,18 +309,21 @@ export class SceneGraph {
       this.activePageId = this.pages[0]!.id;
     }
 
+    this.changedNodeIds.add('__all__');
     this.structuralVersion++;
     this.version++;
   }
 
   renamePage(pageId: string, name: string): void {
     this.pages = this.pages.map((p) => (p.id === pageId ? { ...p, name } : p));
+    this.changedNodeIds.add('__all__');
     this.version++;
   }
 
   reorderPages(newOrder: string[]): void {
     const pageMap = new Map(this.pages.map((p) => [p.id, p]));
     this.pages = newOrder.map((id) => pageMap.get(id)!).filter(Boolean);
+    this.changedNodeIds.add('__all__');
     this.structuralVersion++;
     this.version++;
   }
@@ -362,6 +374,7 @@ export class SceneGraph {
     this.pages = [...this.pages.slice(0, pageIndex + 1), newPage, ...this.pages.slice(pageIndex + 1)];
     this.pageChildren.set(newPageId, newRootIds);
 
+    this.changedNodeIds.add('__all__');
     this.structuralVersion++;
     this.version++;
     return newPage;
@@ -381,6 +394,12 @@ export class SceneGraph {
 
   getStructuralVersion(): number {
     return this.structuralVersion;
+  }
+
+  flushChangedNodeIds(): Set<string> {
+    const result = this.changedNodeIds;
+    this.changedNodeIds = new Set();
+    return result;
   }
 
   getChildren(id: string): BaseNode[] {
@@ -432,6 +451,7 @@ export class SceneGraph {
 
   addColorStyle(style: ColorStyle): void {
     this.colorStyles.set(style.id, style);
+    this.changedNodeIds.add('__all__');
     this.version++;
   }
 
@@ -439,11 +459,13 @@ export class SceneGraph {
     const existing = this.colorStyles.get(id);
     if (!existing) return;
     this.colorStyles.set(id, { ...existing, ...partial, id });
+    this.changedNodeIds.add('__all__');
     this.version++;
   }
 
   removeColorStyle(id: string): void {
     if (this.colorStyles.delete(id)) {
+      this.changedNodeIds.add('__all__');
       this.version++;
     }
   }
@@ -506,6 +528,7 @@ export class SceneGraph {
       this.pageChildren = new Map([['page_1', []]]);
       this.activePageId = 'page_1';
     }
+    this.changedNodeIds.add('__all__');
     this.structuralVersion++;
     this.version++;
   }
