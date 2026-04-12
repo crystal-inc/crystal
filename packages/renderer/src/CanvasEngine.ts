@@ -24,6 +24,7 @@ export class CanvasEngine {
   private resizeObserver: ResizeObserver | null = null;
   private container: HTMLDivElement | null = null;
   private destroyed = false;
+  private needsStageRender = false;
 
   readonly systems = new SystemLayer();
   readonly interactions = new InteractionLayer();
@@ -88,6 +89,7 @@ export class CanvasEngine {
       keyboard,
       dirtyTracker: this.dirtyTracker,
       getPlugin: <T>(name: string) => this.plugins.get(name) as T | undefined,
+      requestRender: () => { this.needsStageRender = true; },
       textEditing: null,
       worldTransformCache,
     };
@@ -157,17 +159,16 @@ export class CanvasEngine {
         console.warn('Render pipeline error, re-marking dirty:', err);
         this.dirtyTracker.markAll();
       }
+      this.needsStageRender = true;
     }
 
-    // Always re-render the Pixi stage — on-demand renderers (marquee,
-    // creation preview) draw directly to Graphics objects outside the
-    // dirty-flag cycle, so the stage must be flushed every frame.
-    // Skip this frame on error (e.g. display object destroyed mid-frame
-    // during React Strict Mode remount) — next frame will recover.
-    try {
-      this.app!.renderer.render(this.app!.stage);
-    } catch {
-      // Intentionally swallow: next frame retries with fresh state.
+    if (this.needsStageRender) {
+      this.needsStageRender = false;
+      try {
+        this.app!.renderer.render(this.app!.stage);
+      } catch {
+        // Intentionally swallow: next frame retries with fresh state.
+      }
     }
   };
 
