@@ -1,4 +1,4 @@
-export { useTool } from './useTool';
+export { useTool, useActiveTool, usePendingImage } from './useTool';
 export { useToolShortcuts } from './useToolShortcuts';
 export { useSelection, useSelectedIds, useHoveredId, useEditingPathId, useDropTargetFrameId, useSelectionActions } from './useSelection';
 export { useSceneActions, useSceneWithStructure, useSceneWithVersion } from './useScene';
