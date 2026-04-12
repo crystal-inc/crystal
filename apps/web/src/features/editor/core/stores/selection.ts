@@ -27,7 +27,11 @@ export const useSelectionStore = create<SelectionState>((set) => ({
   dropTargetFrameId: null,
   editingPathId: null,
 
-  select: (id) => set({ selectedIds: new Set([id]) }),
+  select: (id) =>
+    set((state) => {
+      if (state.selectedIds.size === 1 && state.selectedIds.has(id)) return state;
+      return { selectedIds: new Set([id]) };
+    }),
   setSelection: (ids) => set({ selectedIds: new Set(ids) }),
 
   deselect: (id) =>
@@ -50,7 +54,11 @@ export const useSelectionStore = create<SelectionState>((set) => ({
       return { selectedIds: next };
     }),
 
-  setHovered: (id) => set({ hoveredId: id }),
+  setHovered: (id) =>
+    set((state) => {
+      if (state.hoveredId === id) return state;
+      return { hoveredId: id };
+    }),
   setDropTargetFrame: (id) => set({ dropTargetFrameId: id }),
   setEditingPathId: (id) => set({ editingPathId: id }),
 }));
