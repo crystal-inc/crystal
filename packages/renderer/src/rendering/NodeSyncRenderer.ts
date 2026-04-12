@@ -38,8 +38,12 @@ export class NodeSyncRenderer extends BaseRenderer {
     return dirty.nodes.size > 0;
   }
 
-  update(_dirty: DirtyFlags): void {
-    this.syncAll();
+  update(dirty: DirtyFlags): void {
+    if (dirty.nodes.has('__all__')) {
+      this.syncAll();
+    } else {
+      this.syncTargeted(dirty.nodes);
+    }
   }
 
   /** Look up a shape by node ID in the active page. */
@@ -102,6 +106,23 @@ export class NodeSyncRenderer extends BaseRenderer {
       const shape = group.shapes.get(rootIds[i]!);
       if (shape && group.container.getChildIndex(shape.container) !== i) {
         group.container.setChildIndex(shape.container, i);
+      }
+    }
+  }
+
+  private syncTargeted(dirtyIds: Set<string>): void {
+    if (!this.activePageId) return;
+    const group = this.pageGroups.get(this.activePageId);
+    if (!group) return;
+
+    const graph = this.context.state.getGraph();
+    const allNodes = graph.getAllNodes();
+
+    for (const id of dirtyIds) {
+      const node = allNodes.get(id);
+      const shape = group.shapes.get(id);
+      if (node && shape) {
+        shape.update(node);
       }
     }
   }
