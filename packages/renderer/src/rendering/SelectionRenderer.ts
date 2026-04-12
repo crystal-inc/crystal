@@ -3,7 +3,7 @@ import { Container, Graphics } from 'pixi.js';
 import type { EngineContext } from '../core/EnginePlugin';
 import { BaseRenderer } from './RenderingLayer';
 import type { DirtyFlags } from '../types';
-import { getWorldTransform, computeCombinedBounds } from '@repo/engine/geometry';
+import { computeCombinedBounds } from '@repo/engine/geometry';
 import type { Point, HandlePosition } from '@repo/engine/geometry';
 import type { BaseNode } from '@repo/engine/nodes';
 import type { SceneGraph } from '@repo/engine/scene';
@@ -90,7 +90,7 @@ export class SelectionRenderer extends BaseRenderer {
     const node = graph.getNode(frameId);
     if (!node) return;
 
-    const world = getWorldTransform(graph, frameId);
+    const world = this.context.worldTransformCache.get(graph, frameId);
     const sx = world.x * viewport.scale + viewport.x;
     const sy = world.y * viewport.scale + viewport.y;
     const sw = node.components.transform.width * viewport.scale;
@@ -111,7 +111,7 @@ export class SelectionRenderer extends BaseRenderer {
     if (!node) return;
 
     const { width, height } = node.components.transform;
-    const world = getWorldTransform(graph, id);
+    const world = this.context.worldTransformCache.get(graph, id);
     const cx = (world.x + width / 2) * viewport.scale + viewport.x;
     const cy = (world.y + height / 2) * viewport.scale + viewport.y;
     const w = width * viewport.scale;
@@ -178,7 +178,7 @@ export class SelectionRenderer extends BaseRenderer {
       if (!node) continue;
 
       const { width, height } = node.components.transform;
-      const world = getWorldTransform(graph, id);
+      const world = this.context.worldTransformCache.get(graph, id);
       const cx = (world.x + width / 2) * viewport.scale + viewport.x;
       const cy = (world.y + height / 2) * viewport.scale + viewport.y;
       const w = width * viewport.scale;
