@@ -118,19 +118,28 @@ export interface InstanceComponent {
 // --- Node component bag ---
 
 export interface NodeComponents {
+  // ── Required ──────────────────────────
   transform: TransformComponent;
   appearance: AppearanceComponent;
+
+  // ── Style ─────────────────────────────
   fills?: FillComponent;
   strokes?: StrokeComponent;
+  effects?: EffectsComponent;
   cornerRadius?: CornerRadiusComponent;
   cornerSmoothing?: CornerSmoothingComponent;
+
+  // ── Layout ────────────────────────────
   children?: ChildrenComponent;
+
+  // ── Content ───────────────────────────
   text?: TextComponent;
   points?: PointsComponent;
   arrowheads?: ArrowheadComponent;
   image?: ImageComponent;
-  effects?: EffectsComponent;
   path?: PathComponent;
+
+  // ── Component system ──────────────────
   component?: ComponentComponent;
   componentSet?: ComponentSetComponent;
   instance?: InstanceComponent;
