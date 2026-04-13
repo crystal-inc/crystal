@@ -8,17 +8,17 @@ export function createInstance(
   componentSetId: string,
   position: { x: number; y: number },
   variantId?: string,
-): void {
+): string | null {
   const scene = useSceneStore.getState();
   const selection = useSelectionStore.getState();
   const graph = scene.graph;
 
   const setNode = graph.getNode(componentSetId);
-  if (!setNode || !hasComponent(setNode, 'componentSet')) return;
+  if (!setNode || !hasComponent(setNode, 'componentSet')) return null;
 
   const activeVariantId = variantId ?? setNode.components.componentSet.defaultVariantId;
   const variant = graph.getNode(activeVariantId);
-  if (!variant) return;
+  if (!variant) return null;
 
   const { width, height } = variant.components.transform;
 
@@ -57,4 +57,5 @@ export function createInstance(
 
   scene.updateNode(instance.id, { name: setNode.name });
   selection.setSelection([instance.id]);
+  return instance.id;
 }
