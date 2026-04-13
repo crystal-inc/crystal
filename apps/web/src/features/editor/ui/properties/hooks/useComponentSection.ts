@@ -21,12 +21,9 @@ export function useComponentSection(nodeId: string) {
   useSceneStore((s) => {
     const n = s.graph.getNode(nodeId)
     if (!n) return ''
-    let setNode = null
-    if (hasComponent(n, 'instance')) {
-      setNode = s.graph.getNode(n.components.instance.mainComponentId) ?? null
-    } else if (hasComponent(n, 'componentSet')) {
-      setNode = n
-    }
+    const setNode = hasComponent(n, 'instance')
+      ? s.graph.getNode(n.components.instance.mainComponentId) ?? null
+      : hasComponent(n, 'componentSet') ? n : null
     if (!setNode || !hasComponent(setNode, 'children')) return ''
     const parts = [setNode.name]
     for (const id of setNode.components.children.childrenIds) {
