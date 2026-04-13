@@ -2,54 +2,62 @@
  * Handles alt-drag duplication for NodeDragInteraction.
  *
  * Duplication is deferred until the pointer actually crosses the drag threshold,
- * so a plain alt+click doesn't leave behind a stray instance/clone.
+ * so a plain alt+click doesn't leave behind stray copies.
  *
- * Owns a DragTracker internally. Consumers call `arm()` on pointerdown and
- * `tryConsume(point)` on each move — once the threshold is crossed, the duplicate
- * is created and the new node id is returned exactly once.
+ * Supports multi-selection: arm with ALL selected node IDs + the primary
+ * (the node under the cursor). On threshold cross, every armed node is
+ * duplicated, the copies are selected, and the primary copy's ID is returned
+ * so the caller can swap the drag target.
  */
 import type { Point } from '@repo/engine/geometry';
 import type { EngineContext } from '../../../core/EnginePlugin';
-import { duplicateForDrag } from './DuplicateOnDrag';
+import { duplicateAllForDrag } from './DuplicateOnDrag';
 import { DragTracker } from '../../helpers/DragTracker';
 
 export class AltDragDuplicator {
   private readonly tracker = new DragTracker();
-  private sourceNodeId: string | null = null;
+  private sourceNodeIds: string[] = [];
+  private primaryId: string | null = null;
   private readonly context: EngineContext;
 
   constructor(context: EngineContext) {
     this.context = context;
   }
 
-  /** Remember the source node and begin tracking. Call on pointerdown. */
-  arm(sourceNodeId: string, point: Point): void {
-    this.sourceNodeId = sourceNodeId;
+  /** Remember the source nodes and begin tracking. Call on pointerdown. */
+  arm(sourceNodeIds: string[], primaryId: string, point: Point): void {
+    this.sourceNodeIds = sourceNodeIds;
+    this.primaryId = primaryId;
     this.tracker.begin(point);
   }
 
   /** True while waiting for the pointer to move past the threshold. */
   get isPending(): boolean {
-    return this.sourceNodeId !== null;
+    return this.sourceNodeIds.length > 0;
   }
 
   /**
-   * Call on each pointermove. If the pointer has moved past the drag threshold,
-   * performs the duplication and returns the new node id. Otherwise returns null.
-   * After a successful call, `isPending` becomes false — subsequent calls are no-ops.
+   * Call on each pointermove. Once the threshold is crossed, duplicates all
+   * armed nodes, selects the copies, and returns the primary copy's ID.
+   * Subsequent calls are no-ops (returns null).
    */
   tryConsume(point: Point): string | null {
-    if (!this.sourceNodeId) return null;
+    if (this.sourceNodeIds.length === 0 || !this.primaryId) return null;
     const info = this.tracker.update(point);
     if (!info || !info.pastThreshold) return null;
 
-    const newId = duplicateForDrag(this.context, this.sourceNodeId);
+    const newPrimaryId = duplicateAllForDrag(
+      this.context,
+      this.sourceNodeIds,
+      this.primaryId,
+    );
     this.clear();
-    return newId;
+    return newPrimaryId;
   }
 
   clear(): void {
-    this.sourceNodeId = null;
+    this.sourceNodeIds = [];
+    this.primaryId = null;
     this.tracker.end();
   }
 }
