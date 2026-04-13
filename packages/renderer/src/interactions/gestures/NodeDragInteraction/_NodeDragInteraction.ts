@@ -74,9 +74,11 @@ export class NodeDragInteraction implements CanvasInteraction {
 
     this.beginDrag(nodeId, worldPoint);
 
-    // Alt+drag: remember intent, defer duplication until the pointer actually moves.
+    // Alt+drag: arm with ALL selected nodes so the entire selection is
+    // duplicated once the pointer crosses the drag threshold.
     if (e.altKey) {
-      this.altDuplicate.arm(nodeId, worldPoint);
+      const { selectedIds } = state.getSelection();
+      this.altDuplicate.arm([...selectedIds], nodeId, worldPoint);
     }
     return true;
   }
