@@ -1,5 +1,6 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest'
 import { useSceneStore } from '@/features/editor/core/stores/scene'
+import { moveNodePreservingWorldPosition } from '@/features/editor/core/operations/moveNode'
 
 // Track what getWorldTransform and getParentWorldOffset return
 let worldTransforms: Record<string, { x: number; y: number }> = {}
@@ -13,8 +14,6 @@ vi.mock('@repo/engine/geometry', () => ({
     return parentOffsets[parentId ?? 'null'] ?? { x: 0, y: 0 }
   }),
 }))
-
-import { moveNodePreservingWorldPosition } from '@/features/editor/core/operations/moveNode'
 
 describe('moveNodePreservingWorldPosition', () => {
   let moveNodeMock: ReturnType<typeof vi.fn>
