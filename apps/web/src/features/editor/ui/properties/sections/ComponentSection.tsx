@@ -1,12 +1,12 @@
-import { useComponentSection } from '../hooks/useComponentSection'
-import { useSelection } from '@/features/editor/core/hooks'
-import { Properties } from '../index'
+import { useComponentSection } from '../hooks/useComponentSection';
+import { useSelection } from '@/features/editor/core/hooks';
+import { Properties } from '../index';
 
 export function ComponentSection({ nodeId }: { nodeId: string }) {
-  const data = useComponentSection(nodeId)
-  const { select } = useSelection()
+  const data = useComponentSection(nodeId);
+  const { select } = useSelection();
 
-  if (!data) return null
+  if (!data) return null;
 
   if (data.type === 'instance') {
     return (
@@ -43,7 +43,7 @@ export function ComponentSection({ nodeId }: { nodeId: string }) {
           </div>
         </Properties.Stack>
       </Properties.Section>
-    )
+    );
   }
 
   if (data.type === 'componentSet') {
@@ -62,11 +62,11 @@ export function ComponentSection({ nodeId }: { nodeId: string }) {
           </button>
         </Properties.Stack>
       </Properties.Section>
-    )
+    );
   }
 
   // Component/variant
-  if (!data.addVariant) return null
+  if (!data.addVariant) return null;
 
   return (
     <Properties.Section label="Component">
@@ -80,5 +80,5 @@ export function ComponentSection({ nodeId }: { nodeId: string }) {
         </button>
       </Properties.Stack>
     </Properties.Section>
-  )
+  );
 }
