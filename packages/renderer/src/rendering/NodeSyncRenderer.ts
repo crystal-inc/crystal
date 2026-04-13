@@ -99,7 +99,7 @@ export class NodeSyncRenderer extends BaseRenderer {
     // Reconcile Pixi display order to match SceneGraph root order
     for (let i = 0; i < rootIds.length; i++) {
       const shape = group.shapes.get(rootIds[i]!);
-      if (shape && i < group.container.children.length && group.container.getChildIndex(shape.container) !== i) {
+      if (shape && i < group.container.children.length && shape.container.parent === group.container && group.container.children[i] !== shape.container) {
         group.container.setChildIndex(shape.container, i);
       }
     }
@@ -138,7 +138,7 @@ export class NodeSyncRenderer extends BaseRenderer {
       // Reconcile Pixi display order to match childrenIds
       for (let i = 0; i < childrenIds.length; i++) {
         const childShape = group.shapes.get(childrenIds[i]!);
-        if (childShape && i < childContainer.children.length && childContainer.getChildIndex(childShape.container) !== i) {
+        if (childShape && i < childContainer.children.length && childShape.container.parent === childContainer && childContainer.children[i] !== childShape.container) {
           childContainer.setChildIndex(childShape.container, i);
         }
       }
