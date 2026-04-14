@@ -1,10 +1,25 @@
-import { Sun, Moon } from 'lucide-react';
+import { useState } from 'react';
+import { Sun, Moon, Grid3X3, Square } from 'lucide-react';
+import { hexToRgba, rgbaToHex, type Paint } from '@repo/paint';
 import { useTheme } from '@/features/editor/core/hooks';
+import { useWorkspaceStore } from '@/features/editor/core/stores/workspace';
 import { IconButton } from '@repo/ui-kit/buttons/IconButton';
+import { ColorSwatch, ColorPickerPopover } from '@repo/ui-kit/color';
 import { Properties } from '../index';
 
 export function BackgroundInputs() {
   const { theme, toggleTheme } = useTheme();
+  const canvasBg = useWorkspaceStore((s) => s.getCanvasBackground());
+  const setCanvasBackground = useWorkspaceStore((s) => s.setCanvasBackground);
+  const [anchorRect, setAnchorRect] = useState<DOMRect | null>(null);
+
+  const paint: Paint = { type: 'solid', color: hexToRgba(canvasBg.color) };
+
+  function handleColorChange(newPaint: Paint) {
+    if (newPaint.type === 'solid') {
+      setCanvasBackground({ color: rgbaToHex(newPaint.color) });
+    }
+  }
 
   return (
     <div className='flex flex-col gap-5 px-6'>
@@ -31,6 +46,48 @@ export function BackgroundInputs() {
             size={14}
           />
         </div>
+      </Properties.Row>
+
+      <Properties.Row label='Pattern'>
+        <div
+          className='flex rounded-full p-0.5 gap-0.5'
+          style={{
+            background: 'var(--panel-input-bg)',
+            border: '0.5px solid rgba(0,0,0,0.03)',
+          }}
+        >
+          <IconButton
+            icon={Grid3X3}
+            active={canvasBg.pattern === 'dots'}
+            onClick={() => setCanvasBackground({ pattern: 'dots' })}
+            title='Dotted'
+            size={14}
+          />
+          <IconButton
+            icon={Square}
+            active={canvasBg.pattern === 'plain'}
+            onClick={() => setCanvasBackground({ pattern: 'plain' })}
+            title='Plain'
+            size={14}
+          />
+        </div>
+      </Properties.Row>
+
+      <Properties.Row label='Color'>
+        <ColorSwatch
+          paint={paint}
+          size={18}
+          onClick={(e) => setAnchorRect((e.currentTarget as HTMLElement).getBoundingClientRect())}
+        />
+        {anchorRect && (
+          <ColorPickerPopover
+            paint={paint}
+            opacity={1}
+            onChange={(p) => handleColorChange(p)}
+            onClose={() => setAnchorRect(null)}
+            anchorRect={anchorRect}
+          />
+        )}
       </Properties.Row>
     </div>
   );

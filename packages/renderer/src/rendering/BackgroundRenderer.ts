@@ -28,7 +28,7 @@ export class BackgroundRenderer extends BaseRenderer {
   private drawBackground(): void {
     const { app } = this.context;
     const { x: viewportX, y: viewportY, scale } = this.context.state.getViewport();
-    const { background, dotColor } = this.context.state.getTheme();
+    const { background, dotColor, backgroundPattern } = this.context.state.getTheme();
 
     app.renderer.background.color = background;
 
@@ -36,6 +36,8 @@ export class BackgroundRenderer extends BaseRenderer {
     const screenHeight = app.screen.height;
 
     this.graphics.clear();
+
+    if (backgroundPattern === 'plain') return;
 
     // 1-unit pixel grid — shows when zoom makes individual pixels readable
     this.drawPixelGrid(viewportX, viewportY, scale, screenWidth, screenHeight, dotColor);
