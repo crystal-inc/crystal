@@ -1,6 +1,7 @@
 import { ChevronDown, Square, Circle, Type, Minus, ArrowRight, LayoutGrid, Component, Diamond, type LucideIcon, type LucideProps } from 'lucide-react';
-import { useSelection, useSceneActions } from '@/features/editor/core/hooks'
+import { useSceneActions } from '@/features/editor/core/hooks'
 import { useSceneStore } from '@/features/editor/core/stores/scene'
+import { useSelectionStore } from '@/features/editor/core/stores/selection'
 import { useLayersContext } from '../context/LayersContext'
 import { hasComponent, type BaseNode } from '@repo/engine/nodes';
 import { resolveChildrenIds } from '@repo/engine/scene'
@@ -34,7 +35,10 @@ export interface LayersRowProps {
 
 /** Single layer row with selection, hover, collapse toggle, and depth indent. */
 export function LayersRow({ nodeId, depth, isDropTarget }: LayersRowProps) {
-  const { selectedIds, select, toggleSelect, setHovered } = useSelection()
+  const selectedIds = useSelectionStore((s) => s.selectedIds);
+  const select = useSelectionStore((s) => s.select);
+  const toggleSelect = useSelectionStore((s) => s.toggleSelect);
+  const setHovered = useSelectionStore((s) => s.setHovered);
   const { getNode } = useSceneActions()
   const graph = useSceneStore((s) => s.graph)
   const {
