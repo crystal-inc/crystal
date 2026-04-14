@@ -1,5 +1,6 @@
 import { useKeyDown } from '@/features/editor/core/hooks/useKeyDown'
-import { SHORTCUTS, matchesShortcut, isKey } from '@/features/editor/core/constants/shortcuts'
+import { SHORTCUTS } from '@/features/editor/core/constants/shortcuts'
+import { matchesShortcut, isKey } from '@/shared/utils/keyboard'
 import { useTool } from './useTool'
 
 /** Registers global keyboard shortcuts for tool switching. */

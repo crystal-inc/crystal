@@ -3,5 +3,5 @@ export {
   ELEMENT_SECTIONS,
   hasFill, hasStroke, hasCornerRadius, hasText, hasEffects, hasArrowheads, hasImage,
 } from './elementSections';
-export { SHORTCUTS, SHORTCUT_KEYS, matchesShortcut } from './shortcuts';
+export { SHORTCUTS, SHORTCUT_KEYS } from './shortcuts';
 export { TOOL_GROUPS } from './tools';
