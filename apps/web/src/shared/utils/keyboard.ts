@@ -1,0 +1,74 @@
+/**
+ * Generic keyboard utilities — macOS Alt normalization, IME-safe key matching,
+ * layout-respecting fallback, shortcut matching. No feature dependencies.
+ *
+ * Single key check:
+ *   if (isKey(e, 'escape')) { close(); }
+ *   if (isKey(e, ['delete', 'backspace'])) { remove(); }
+ *
+ * Key + modifier combo:
+ *   const SAVE: KeyCombo = { key: 's', modifiers: ['ctrl'] };
+ *   if (matchesShortcut(e, SAVE)) { save(); }
+ *
+ * Array of combos (e.g. tool shortcuts):
+ *   const match = shortcuts.find((s) => matchesShortcut(e, s));
+ *
+ * `ctrl` modifier means Cmd on macOS, Ctrl on Windows/Linux.
+ */
+
+export type ModifierKey = 'ctrl' | 'shift' | 'alt';
+
+/** Minimal key+modifier shape. Feature-specific shortcut types can extend this. */
+export interface KeyCombo {
+  key: string;
+  modifiers?: ModifierKey[];
+}
+
+const isMac = navigator.platform.startsWith('Mac');
+
+/**
+ * Returns both forms of the pressed key.
+ * On macOS, Alt changes `e.key` to a special character (e.g. ⌥+K → 'ż'),
+ * so we also expose `codeKey` derived from the physical key (`e.code`).
+ */
+export function normalizeKey(e: KeyboardEvent): { pressedKey: string; codeKey: string } {
+  const pressedKey = e.key.toLowerCase();
+  const codeKey = (e.code ?? '').replace(/^Key/, '').replace(/^Digit/, '').toLowerCase();
+  return { pressedKey, codeKey };
+}
+
+/**
+ * True if the event's pressed key matches any of the given key names.
+ * Handles macOS Alt transformation, Shift+digit, dead keys, and IME
+ * composition — without breaking non-QWERTY layouts (AZERTY, Dvorak).
+ */
+export function isKey(e: KeyboardEvent, keys: string | string[]): boolean {
+  if (e.isComposing) return false;
+  const candidates = Array.isArray(keys) ? keys : [keys];
+  const { pressedKey, codeKey } = normalizeKey(e);
+  if (candidates.includes(pressedKey)) return true;
+  const isPlainAlphanumeric = /^[a-z0-9]$/.test(pressedKey);
+  return !isPlainAlphanumeric && candidates.includes(codeKey);
+}
+
+/**
+ * True if a keyboard event matches a key+modifier combo.
+ * `ctrl` means Cmd on Mac, Ctrl on Windows/Linux.
+ * Accepts any object satisfying `KeyCombo` — the editor's `Shortcut`
+ * interface extends it, so existing shortcut arrays work directly.
+ */
+export function matchesShortcut(e: KeyboardEvent, combo: KeyCombo): boolean {
+  if (e.isComposing) return false;
+  const { pressedKey, codeKey } = normalizeKey(e);
+  const isPlainAlphanumeric = /^[a-z0-9]$/.test(pressedKey);
+  const keyMatches =
+    pressedKey === combo.key ||
+    (!isPlainAlphanumeric && codeKey === combo.key);
+  if (!keyMatches) return false;
+  const modifiers = combo.modifiers ?? [];
+  const ctrlPressed = isMac ? e.metaKey : e.ctrlKey;
+  if (ctrlPressed !== modifiers.includes('ctrl')) return false;
+  if (e.shiftKey !== modifiers.includes('shift')) return false;
+  if (e.altKey !== modifiers.includes('alt')) return false;
+  return true;
+}
