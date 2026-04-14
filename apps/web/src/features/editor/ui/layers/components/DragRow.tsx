@@ -1,3 +1,4 @@
+import { memo } from 'react'
 import { useDraggable } from '@repo/ui-kit/list/drag'
 import { LayersRow } from './Row'
 import { DropLine } from './DropLine'
@@ -11,7 +12,7 @@ export interface LayersDragRowProps {
 }
 
 /** Draggable wrapper around LayersRow with drop indicator lines. */
-export function LayersDragRow({
+export const LayersDragRow = memo(function LayersDragRow({
   nodeId,
   depth,
   isDropTarget,
@@ -31,4 +32,4 @@ export function LayersDragRow({
       {insertLineAfter && <DropLine depth={depth} position="bottom" />}
     </div>
   )
-}
+})
