@@ -1,5 +1,6 @@
 import { useComponentSection } from '../hooks/useComponentSection';
 import { useSelection } from '@/features/editor/core/hooks';
+import { Select } from '@repo/ui-kit/inputs/Select';
 import { Properties } from '../index';
 
 export function ComponentSection({ nodeId }: { nodeId: string }) {
@@ -13,15 +14,12 @@ export function ComponentSection({ nodeId }: { nodeId: string }) {
       <Properties.Section label={data.componentName}>
         <Properties.Stack gap="1">
           {data.variants.length > 0 && (
-            <select
-              className="w-full text-[11px] bg-surface border border-border rounded px-2 py-1 text-foreground"
+            <Select
               value={data.activeVariantId}
-              onChange={(e) => data.switchVariant(e.target.value)}
-            >
-              {data.variants.map((v) => (
-                <option key={v.id} value={v.id}>{v.name}</option>
-              ))}
-            </select>
+              onChange={data.switchVariant}
+              options={data.variants.map((v) => ({ value: v.id, label: v.name }))}
+              className="w-full"
+            />
           )}
           <div className="flex gap-3">
             <button
