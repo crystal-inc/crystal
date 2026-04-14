@@ -48,12 +48,15 @@ export class DashedBorder {
         });
 
       const outline = computeUnionOutline(rects);
-      this.drawDashedPath(this.graphics, outline);
+      // Offset by 0.5 so the 1px stroke lands on a full pixel instead of
+      // straddling two pixels (classic crisp-line trick for integer coords).
+      const snapped = outline.map((pt) => ({ x: pt.x + 0.5, y: pt.y + 0.5 }));
+      this.drawDashedPath(this.graphics, snapped);
     } else {
       const { width, height } = node.components.transform;
       this.drawDashedPath(this.graphics, [
-        { x: 0, y: 0 }, { x: width, y: 0 },
-        { x: width, y: height }, { x: 0, y: height },
+        { x: 0.5, y: 0.5 }, { x: width - 0.5, y: 0.5 },
+        { x: width - 0.5, y: height - 0.5 }, { x: 0.5, y: height - 0.5 },
       ]);
     }
 
