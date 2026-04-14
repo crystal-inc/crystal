@@ -1,7 +1,7 @@
 import { useEffect, useRef } from 'react';
 import { useSceneStore } from '../stores/scene';
 import { useWorkspaceStore } from '../stores/workspace';
-import { useDebouncedCallback } from './useDebouncedCallback';
+import { useDebouncedCallback } from '@/shared/hooks/useDebouncedCallback';
 
 const DEBOUNCE_MS = 2000;
 
