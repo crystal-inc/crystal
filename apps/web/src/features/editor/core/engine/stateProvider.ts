@@ -3,7 +3,7 @@ import { useSceneStore } from '@/features/editor/core/stores/scene';
 import { useSelectionStore } from '@/features/editor/core/stores/selection';
 import { useViewportStore } from '@/features/editor/core/stores/viewport';
 import { useToolStore } from '@/features/editor/core/stores/tools';
-import { useThemeStore } from '@/features/editor/core/stores/theme';
+import { useAppThemeStore } from '@/shared/stores/theme';
 import { useFrameLockStore } from '@/features/editor/core/stores/frameLock';
 import { useWorkspaceStore } from '@/features/editor/core/stores/workspace';
 import { useEditingStore } from '@/features/editor/core/stores/editing';
@@ -52,7 +52,7 @@ export function createStateProvider(): CanvasStateProvider {
     },
 
     getTheme: () => {
-      const { theme } = useThemeStore.getState();
+      const { theme } = useAppThemeStore.getState();
       if (cachedTheme === theme && cachedThemeResult) return cachedThemeResult;
 
       const style = getComputedStyle(document.documentElement);
@@ -169,7 +169,7 @@ export function createStateProvider(): CanvasStateProvider {
         useSelectionStore.subscribe(listener),
         useViewportStore.subscribe(listener),
         useToolStore.subscribe(listener),
-        useThemeStore.subscribe(listener),
+        useAppThemeStore.subscribe(listener),
         useFrameLockStore.subscribe(listener),
         useWorkspaceStore.subscribe(listener),
         useEditingStore.subscribe(listener),

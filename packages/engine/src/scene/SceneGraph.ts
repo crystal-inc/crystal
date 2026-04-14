@@ -1,5 +1,6 @@
 import type { BaseNode, NodeComponents, OptionalComponentKey } from '../nodes/types';
 import { hasComponent, canAcceptChild } from '../nodes/guards';
+import { roundTransform } from '../nodes/roundTransform';
 import { migrateFill, migrateStroke, migrateEffect, type ColorStyle } from '@repo/paint';
 
 export interface Page {
@@ -36,7 +37,14 @@ export class SceneGraph {
   addNode(node: BaseNode, parentId?: string | null, index?: number): void {
     parentId = this.resolveValidParent(parentId, node);
 
-    const newNode = { ...node, parentId: parentId ?? null };
+    const newNode = {
+      ...node,
+      parentId: parentId ?? null,
+      components: {
+        ...node.components,
+        transform: roundTransform(node.components.transform),
+      },
+    };
     this.nodes.set(node.id, newNode);
 
     if (parentId) {
@@ -235,12 +243,13 @@ export class SceneGraph {
   ): void {
     const node = this.nodes.get(nodeId);
     if (!node) return;
+    const value = key === 'transform' ? roundTransform(partial) : partial;
     const existing = node.components[key];
     this.nodes.set(nodeId, {
       ...node,
       components: {
         ...node.components,
-        [key]: existing ? { ...existing, ...partial } : partial,
+        [key]: existing ? { ...existing, ...value } : value,
       },
     });
     this.version++;
