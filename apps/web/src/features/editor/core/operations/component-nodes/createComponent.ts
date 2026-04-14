@@ -31,16 +31,19 @@ export function createComponent(): void {
   // Everything else (primitives, multi-selection) is wrapped via wrapInFrame.
   const singleFrame = topLevel.length === 1 && hasComponent(graph.getNode(topLevel[0]!)!, 'children');
   const componentNodeId = singleFrame ? topLevel[0]! : wrapInFrame(topLevel)!;
-
-  // Mark the inner node as the first variant.
-  scene.updateComponent(componentNodeId, 'component', { isComponent: true });
   const componentName = graph.getNode(componentNodeId)!.name;
 
-  // Wrap the variant in a ComponentSet.
+  // Wrap in a ComponentSet FIRST — the variant must NOT have its `component`
+  // flag yet, otherwise the hierarchy rule "variants can only live inside a
+  // ComponentSet" blocks the moveNode inside wrapInFrame (the wrapper doesn't
+  // have `componentSet` flag at that point).
   const setId = wrapInFrame([componentNodeId])!;
   scene.updateComponent(setId, 'children', { clipContent: false });
   scene.updateComponent(setId, 'componentSet', { defaultVariantId: componentNodeId });
   scene.updateComponent(setId, 'component', { isComponent: true });
+
+  // NOW mark the inner node as a variant — it's safely inside the set.
+  scene.updateComponent(componentNodeId, 'component', { isComponent: true });
 
   scene.updateNode(componentNodeId, { name: 'Default' });
   scene.updateNode(setId, { name: componentName !== 'frame' ? componentName : 'Component' });

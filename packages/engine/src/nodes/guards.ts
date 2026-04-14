@@ -41,6 +41,13 @@ const CHILD_RULES: ChildRule[] = [
       isInertContainer(parent) && child.parentId !== parent.id,
   },
   {
+    reason: 'Variants can only live inside a ComponentSet',
+    block: ({ parent, child }) =>
+      hasComponent(child, 'component') &&
+      !hasComponent(child, 'componentSet') &&
+      !hasComponent(parent, 'componentSet'),
+  },
+  {
     reason: 'Instances are read-only — never accept children',
     block: ({ parent }) => hasComponent(parent, 'instance'),
   },
