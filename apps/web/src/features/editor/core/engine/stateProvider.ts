@@ -8,6 +8,8 @@ import { useFrameLockStore } from '@/features/editor/core/stores/frameLock';
 import { useWorkspaceStore } from '@/features/editor/core/stores/workspace';
 import { useEditingStore } from '@/features/editor/core/stores/editing';
 import { tryReleaseFrameLock } from '@/features/editor/core/operations/locks';
+import { createComponent } from '@/features/editor/core/operations/component-nodes/createComponent';
+import { createInstance as createInstanceOp } from '@/features/editor/core/operations/component-nodes/createInstance';
 
 import { cssToPixi } from '@repo/paint';
 
@@ -153,6 +155,12 @@ export function createStateProvider(): CanvasStateProvider {
     updateEditingCursor: (pos: number, selStart: number | null, selEnd: number | null) =>
       useEditingStore.getState().updateCursor(pos, selStart, selEnd),
     setCursorVisible: (visible: boolean) => useEditingStore.getState().setCursorVisible(visible),
+
+    // Component operations
+    createComponentFromSelection: () => createComponent(),
+    createInstance: (componentSetId, position, variantId) => createInstanceOp(componentSetId, position, variantId),
+    removeComponent: (nodeId, key) =>
+      useSceneStore.getState().removeComponent(nodeId, key),
 
     // Observation
     subscribe: (listener) => {

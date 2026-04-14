@@ -1,6 +1,6 @@
 import { create } from 'zustand';
 import { SceneGraph } from '@repo/engine/scene';
-import type { BaseNode, NodeComponents } from '@repo/engine/nodes';
+import type { BaseNode, NodeComponents, OptionalComponentKey } from '@repo/engine/nodes';
 import type { ColorStyle } from '@repo/paint';
 
 interface SceneState {
@@ -28,6 +28,7 @@ interface SceneState {
     key: K,
     partial: Partial<NonNullable<NodeComponents[K]>>,
   ) => void;
+  removeComponent: <K extends OptionalComponentKey>(id: string, key: K) => void;
   addColorStyle: (style: ColorStyle) => void;
   updateColorStyle: (id: string, partial: Partial<Omit<ColorStyle, 'id'>>) => void;
   removeColorStyle: (id: string) => void;
@@ -86,6 +87,10 @@ export const useSceneStore = create<SceneState>((set, get) => {
     },
     updateComponent: (id, key, partial) => {
       graph.updateComponent(id, key, partial);
+      bump();
+    },
+    removeComponent: (id, key) => {
+      graph.removeComponent(id, key);
       bump();
     },
     addColorStyle: (style) => {

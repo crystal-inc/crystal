@@ -39,11 +39,12 @@ export class DirtyTracker {
   private lastEditingSelStart: number | null = null;
   private lastEditingSelEnd: number | null = null;
   private lastEditingCursorVisible = true;
+  private readonly state: CanvasStateProvider;
+  private readonly app?: Application;
 
-  constructor(
-    private readonly state: CanvasStateProvider,
-    private readonly app?: Application,
-  ) {
+  constructor(state: CanvasStateProvider, app?: Application) {
+    this.state = state;
+    this.app = app;
     this.snapshot();
   }
 

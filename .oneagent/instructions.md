@@ -34,6 +34,15 @@ Each package has a dedicated architecture rule (auto-generated from READMEs via 
 - Vitest (testing)
 - pnpm workspaces + Turborepo
 
+## Design for the target product, not today's code
+
+This repo is building a Figma-class design tool — most "single-use" helpers are actually the first user of a category that will grow. Structural decisions optimize for the 6-month shape. **This rule overrides the default "don't extract until you have two consumers" advice, but only for structure — behavior still follows YAGNI strictly.**
+
+- **Extraction test** — if the logic has a name a designer would recognize (`wrapInFrame`, `groupSelection`, `deepClone`, `findDropTarget`, `detachInstance`…), it's an operation, not a snippet. It gets its own file in the matching folder (`core/operations/`, `interactions/gestures/`, `core/hooks/`, …) on the **first** caller, not the second. Three-line helpers without a domain name stay inline.
+- **Placement test** — pick the folder where a new file of this kind *would belong*, not the folder where its current caller lives. Single-member category folders are fine; the next feature lands next door.
+- **Behavior stays minimal** — the extracted helper does exactly what today's caller needs. No extra parameters "just in case", no configurability for hypothetical futures, no branches nobody asked for. Forward-looking applies to the *shell* (file, folder, export surface), never to the *contents*.
+- **Consolidate after every extraction** — when you pull a piece of logic into a new helper/file, immediately grep the rest of the repo for inline copies of the same pattern. If you find any, **list them to the user and ask before migrating** — don't silently rewrite unrelated files, but don't pretend they aren't there either. Large refactors are welcome, they just need a one-line "yes" first.
+
 ## Guidelines
 
 - Use composition over inheritance

@@ -16,12 +16,6 @@ export interface ViewportState {
   scale: number;
 }
 
-export const DEFAULT_VIEWPORT: ViewportState = {
-  x: 0,
-  y: 0,
-  scale: 1,
-};
-
 export interface WorldTransform extends Point {
   rotation: number;
   scaleX: number;

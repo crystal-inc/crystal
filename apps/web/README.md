@@ -123,6 +123,56 @@ Prevents unwanted reparenting during drag:
 - **Enter lock:** node dragged INTO frame via layers → canvas drag won't pull out
 - **Release:** `tryReleaseLock` conditionally clears based on overlap
 
+## Components & Variants
+
+### Operations (`core/operations/component-nodes/`)
+
+| Operation | Trigger | Behavior |
+|-----------|---------|----------|
+| `createComponent()` | `⌥⌘K` shortcut | **Frame/wrapper → in-place** (no new wrapper, frame becomes variant directly). **Primitive → wrapped** in transparent frame. **Multi-selection → always wrapped**. Result is always placed inside a ComponentSet. Blocked if selection is already a component or inside one. |
+| `addVariant(setId)` | "Add Variant" button | Deep clones last variant, positions it next to the original. ComponentSetResizer auto-adjusts set size. |
+| `createInstance(setId, position, variantId?)` | Alt+drag, copy-paste | Creates frame with `InstanceComponent`. Optional `variantId` sets active variant (defaults to `defaultVariantId`). Skips insertion inside any component. |
+| `detachInstance(instanceId)` | "Detach Instance" button | Clones active variant's children into instance, removes `InstanceComponent`. Becomes regular frame. |
+
+### Copy-paste & duplication behavior
+
+| Source | ⌘C+⌘V / Alt+drag |
+|--------|-------------------|
+| Variant | Creates instance with that variant active |
+| ComponentSet (from layers) | Deep clones entire set |
+| Regular node | Deep clones |
+
+### Selection behavior
+
+- **Single click** on canvas → selects variant (not ComponentSet). `resolveComponentHitTarget` bubbles up to nearest variant.
+- **Double click** → enters component, selects child directly.
+- **ComponentSet** is only selectable via the layers panel.
+- If ComponentSet is selected (from layers) and user clicks on a variant → drags the whole set (ancestor check in `NodeDragInteraction`).
+
+### Properties panel
+
+`useComponentSection` hook uses a Zustand selector that returns `componentType` string (`'none' | 'instance' | 'componentSet' | 'component'`). Re-renders only when the type changes — avoids `useSceneStore(s => s.version)` pattern which React can optimize away as unused.
+
+Shows different UI per type:
+- **Instance** → variant dropdown, "Detach Instance", "Go to Component"
+- **ComponentSet** → variant list, "Add Variant"
+- **Variant** → "Add Variant"
+
+### Layers panel
+
+- `buildFlatItems` uses `resolveChildrenIds` — instances show variant's children (read-only).
+- Keys are prefixed with `instanceId:` (propagated through entire subtree) to avoid React key collisions with real variant nodes.
+- Collapse state uses node ID (not prefixed key).
+- Icons: `Component` (Lucide) for ComponentSet, `Diamond` (filled) for variant, `Diamond` (outline) for instance.
+
+### Delete behavior
+
+Deleting the last variant (or all selected variants) automatically removes the parent ComponentSet.
+
+### CanvasStateProvider bridge
+
+Added methods: `createComponentFromSelection()`, `createInstance(setId, position, variantId?)`, `removeComponent(nodeId, key)`.
+
 ## Entry Point
 
 ```

@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest'
-import { SHORTCUTS, SHORTCUT_KEYS, matchesShortcut } from '@/features/editor/core/constants/shortcuts'
+import { SHORTCUTS, SHORTCUT_KEYS } from '@/features/editor/core/constants/shortcuts'
+import { matchesShortcut } from '@/shared/utils/keyboard'
 
 describe('SHORTCUTS', () => {
   it('every shortcut has a tool', () => {

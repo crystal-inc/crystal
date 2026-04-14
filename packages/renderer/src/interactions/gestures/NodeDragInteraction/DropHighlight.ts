@@ -1,4 +1,4 @@
-import type { EngineContext } from '../../core/EnginePlugin';
+import type { EngineContext } from '../../../core/EnginePlugin';
 
 /**
  * Tracks parentId changes for a dragged node and updates the canvas drop target highlight.

@@ -1,13 +1,12 @@
 import { nanoid } from 'nanoid';
 import type { FigmaBlob, FigmaNodeChange as NodeChange } from './parseFigFile';
-import type { BaseNode, NodeType } from '@repo/engine/nodes';
 import type { FigmaTreeNode } from './buildTree';
 import { convertTransform } from './convertTransform';
 import { convertFills, convertStrokes, hasImageFill } from './convertPaint';
 import { convertEffects } from './convertEffects';
 import { convertText } from './convertText';
 import { convertBlendMode } from './convertBlendMode';
-import { createNode } from '@repo/engine/nodes';
+import { createNode, type BaseNode, type NodeType } from '@repo/engine/nodes';
 
 export interface ConvertResult {
   nodes: BaseNode[];

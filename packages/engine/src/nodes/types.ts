@@ -102,23 +102,57 @@ export interface PathComponent {
   fillRule: 'nonzero' | 'evenodd';
 }
 
+export interface ComponentComponent {
+  isComponent: true;
+}
+
+export interface ComponentSetComponent {
+  defaultVariantId: string;
+}
+
+export interface InstanceComponent {
+  mainComponentId: string;
+  activeVariantId: string;
+}
+
 // --- Node component bag ---
 
 export interface NodeComponents {
+  // ── Required ──────────────────────────
   transform: TransformComponent;
   appearance: AppearanceComponent;
+
+  // ── Style ─────────────────────────────
   fills?: FillComponent;
   strokes?: StrokeComponent;
+  effects?: EffectsComponent;
   cornerRadius?: CornerRadiusComponent;
   cornerSmoothing?: CornerSmoothingComponent;
+
+  // ── Layout ────────────────────────────
   children?: ChildrenComponent;
+
+  // ── Content ───────────────────────────
   text?: TextComponent;
   points?: PointsComponent;
   arrowheads?: ArrowheadComponent;
   image?: ImageComponent;
-  effects?: EffectsComponent;
   path?: PathComponent;
+
+  // ── Component system ──────────────────
+  component?: ComponentComponent;
+  componentSet?: ComponentSetComponent;
+  instance?: InstanceComponent;
 }
+
+/**
+ * Keys of `NodeComponents` that are optional (can be removed from a node).
+ * Required components (`transform`, `appearance`) are excluded — removing
+ * them would produce an invalid node.
+ */
+export type OptionalComponentKey = {
+  [K in keyof NodeComponents]-?: undefined extends NodeComponents[K] ? K : never
+}[keyof NodeComponents];
 
 // --- Base node ---
 

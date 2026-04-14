@@ -398,6 +398,34 @@ describe('SceneGraph', () => {
     });
   });
 
+  describe('removeComponent', () => {
+    it('removes an optional component from a node', () => {
+      const g = makeGraph();
+      const frame = createNode('frame');
+      g.addNode(frame);
+      g.updateComponent(frame.id, 'component', { isComponent: true });
+      expect(g.getNode(frame.id)!.components.component).toBeDefined();
+
+      g.removeComponent(frame.id, 'component');
+      expect(g.getNode(frame.id)!.components.component).toBeUndefined();
+    });
+
+    it('increments version', () => {
+      const g = makeGraph();
+      const frame = createNode('frame');
+      g.addNode(frame);
+      g.updateComponent(frame.id, 'component', { isComponent: true });
+      const v = g.getVersion();
+      g.removeComponent(frame.id, 'component');
+      expect(g.getVersion()).toBe(v + 1);
+    });
+
+    it('does nothing for missing node', () => {
+      const g = makeGraph();
+      g.removeComponent('missing', 'component'); // no throw
+    });
+  });
+
   describe('migration on restore', () => {
     it('migrates legacy hex effect colors on restore', () => {
       const graph = new SceneGraph();

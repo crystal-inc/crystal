@@ -1,7 +1,6 @@
 import { BlurFilter, Container, Graphics, type Filter } from 'pixi.js';
 import type { BaseNode } from '@repo/engine/nodes';
-import type { RGBA, Effect } from '@repo/paint';
-import { rgbaToPixi, BLACK, WHITE } from '@repo/paint';
+import { rgbaToPixi, BLACK, WHITE, type RGBA, type Effect } from '@repo/paint';
 import { drawRoundedRect } from './helpers';
 
 function getResolution(): number {

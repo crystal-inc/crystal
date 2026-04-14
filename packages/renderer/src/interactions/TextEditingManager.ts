@@ -1,11 +1,11 @@
 import type { EngineContext } from '../core/EnginePlugin';
 import type { CanvasStateProvider } from '../types';
-import { TextMeasurer } from '../shapes/TextMeasurer';
-import type { MeasuredText, TextMeasureStyle } from '../shapes/TextMeasurer';
+import { TextMeasurer, type MeasuredText, type TextMeasureStyle } from '../shapes/TextMeasurer';
 import { getWorldTransform } from '@repo/engine/geometry';
 import { CURSOR_BLINK_INTERVAL } from '../config';
 import { computeTextOffsets } from '../shapes/textAlign';
 import { applyTextTransform } from '../shapes/TextShape';
+import { isKey } from '../shortcuts/matching';
 
 export class TextEditingManager {
   private context: EngineContext;
@@ -351,7 +351,7 @@ export class TextEditingManager {
     if (!metrics) return;
 
     const editing = this.state.getEditingState();
-    const isMeta = e.metaKey || e.ctrlKey;
+    const isMeta = isKey(e, 'ctrl');
     const isShift = e.shiftKey;
 
     let newPos = editing.cursorPos;

@@ -1,5 +1,4 @@
-import { getWorldTransform } from '@repo/engine/geometry';
-import type { Point } from '@repo/engine/geometry';
+import { getWorldTransform, type Point } from '@repo/engine/geometry';
 import type { EngineContext } from '../../core/EnginePlugin';
 import type { CanvasInteraction } from '../CanvasInteraction';
 import type { CornerIndex, CornerRadiusHit } from '../../rendering/CornerRadiusRenderer';

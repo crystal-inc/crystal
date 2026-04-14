@@ -1,7 +1,6 @@
 import type { ToolId } from '@/features/editor/core/types/tools';
+import type { ModifierKey } from '@/shared/utils/keyboard';
 import { openImagePicker } from '@/features/editor/core/utils/imagePicker';
-
-export type ModifierKey = 'ctrl' | 'shift' | 'alt';
 
 export interface Shortcut {
   key: string;
@@ -37,16 +36,3 @@ export const SHORTCUT_KEYS: Record<string, string[]> = Object.fromEntries(
     return [id, keys];
   }),
 );
-
-const isMac = navigator.platform.startsWith('Mac');
-
-/** `ctrl` means Cmd on Mac and Ctrl on Windows/Linux. */
-export function matchesShortcut(e: KeyboardEvent, shortcut: Shortcut): boolean {
-  if (e.key.toLowerCase() !== shortcut.key) return false;
-  const modifiers = shortcut.modifiers ?? [];
-  const ctrlPressed = isMac ? e.metaKey : e.ctrlKey;
-  if (ctrlPressed !== modifiers.includes('ctrl')) return false;
-  if (e.shiftKey !== modifiers.includes('shift')) return false;
-  if (e.altKey !== modifiers.includes('alt')) return false;
-  return true;
-}

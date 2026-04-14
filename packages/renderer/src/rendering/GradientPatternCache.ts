@@ -1,6 +1,5 @@
 import { Texture } from 'pixi.js';
-import type { AngularGradientPaint, DiamondGradientPaint } from '@repo/paint';
-import { sampleGradient } from '@repo/paint';
+import { sampleGradient, type AngularGradientPaint, type DiamondGradientPaint } from '@repo/paint';
 
 export type CacheablePaint = AngularGradientPaint | DiamondGradientPaint;
 

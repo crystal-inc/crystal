@@ -1,6 +1,5 @@
 import { useSceneStore } from '@/features/editor/core/stores/scene';
-import { BLACK } from '@repo/paint';
-import type { Effect } from '@repo/paint';
+import { BLACK, type Effect } from '@repo/paint';
 
 const DEFAULT_EFFECTS: Record<Effect['type'], Effect> = {
   dropShadow: { type: 'dropShadow', visible: true, color: { ...BLACK }, offset: { x: 0, y: 4 }, radius: 4, spread: 0 },
