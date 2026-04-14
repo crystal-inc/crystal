@@ -8,6 +8,10 @@ export function setIdGenerator(fn: () => string): void {
   idGenerator = fn;
 }
 
+export function generateId(): string {
+  return idGenerator();
+}
+
 export function createNode(
   type: NodeType,
   transform?: Partial<TransformComponent>,

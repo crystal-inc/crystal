@@ -1,6 +1,6 @@
 import type { SceneGraph } from './SceneGraph';
 import type { Bounds } from '../geometry/types';
-import { hasComponent } from '../nodes/guards';
+import { hasComponent, isInertContainer, canAcceptChild } from '../nodes/guards';
 import { overlapsFrame } from '../geometry/bounds';
 
 /**
@@ -35,6 +35,7 @@ export function findFrameAtPoint(
     }
 
     if (n.type !== 'frame') return null;
+    if (isInertContainer(n)) return null;
     if (
       worldX >= nx &&
       worldX <= nx + t.width &&
@@ -89,6 +90,18 @@ export function findDropTargetFrame(
     }
 
     if (node.type !== 'frame') return null;
+    // Check if this frame can accept the dragged node
+    if (lockedNodeId) {
+      const draggedNode = graph.getNode(lockedNodeId);
+      if (draggedNode) {
+        if (!canAcceptChild(
+          node,
+          draggedNode,
+          () => graph.getAncestors(id),
+          (nid) => graph.getDescendants(nid),
+        )) return null;
+      }
+    }
     return overlapsFrame(
       draggedBounds,
       { x: worldX, y: worldY, width: t.width, height: t.height },

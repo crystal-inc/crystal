@@ -50,3 +50,27 @@ describe('hasComponent', () => {
     }
   });
 });
+
+describe('component guards', () => {
+  it('detects ComponentComponent', () => {
+    const node = makeNode({ component: { isComponent: true } });
+    expect(hasComponent(node, 'component')).toBe(true);
+  });
+
+  it('detects ComponentSetComponent', () => {
+    const node = makeNode({ componentSet: { defaultVariantId: 'v1' } });
+    expect(hasComponent(node, 'componentSet')).toBe(true);
+  });
+
+  it('detects InstanceComponent', () => {
+    const node = makeNode({ instance: { mainComponentId: 'cs1', activeVariantId: 'v1' } });
+    expect(hasComponent(node, 'instance')).toBe(true);
+  });
+
+  it('returns false when component flags absent', () => {
+    const node = makeNode();
+    expect(hasComponent(node, 'component')).toBe(false);
+    expect(hasComponent(node, 'componentSet')).toBe(false);
+    expect(hasComponent(node, 'instance')).toBe(false);
+  });
+});

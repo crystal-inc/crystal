@@ -1,10 +1,11 @@
 import type { SceneGraph } from '../scene/SceneGraph';
 import type { SnapTarget } from './types';
 import { getNodeWorldBounds } from '../geometry/bounds';
+import { isInertContainer } from '../nodes/guards';
 
 /**
  * Collects snap targets for given node IDs: siblings + parent frame.
- * Excludes the nodes themselves from results.
+ * Excludes the nodes themselves and inert containers from results.
  */
 export function getSnapTargets(graph: SceneGraph, nodeIds: string[]): SnapTarget[] {
   const excludeSet = new Set(nodeIds);
@@ -22,6 +23,7 @@ export function getSnapTargets(graph: SceneGraph, nodeIds: string[]): SnapTarget
 
     for (const sibling of siblingNodes) {
       if (excludeSet.has(sibling.id) || seenIds.has(sibling.id)) continue;
+      if (isInertContainer(sibling)) continue;
       seenIds.add(sibling.id);
       targets.push({
         id: sibling.id,
@@ -29,13 +31,16 @@ export function getSnapTargets(graph: SceneGraph, nodeIds: string[]): SnapTarget
       });
     }
 
-    // Collect parent frame
+    // Collect parent frame (skip ComponentSet — it's a logical container, not a snap target)
     if (node.parentId && !seenIds.has(node.parentId)) {
-      seenIds.add(node.parentId);
-      targets.push({
-        id: node.parentId,
-        bounds: getNodeWorldBounds(graph, node.parentId),
-      });
+      const parent = graph.getNode(node.parentId);
+      if (parent && !isInertContainer(parent)) {
+        seenIds.add(node.parentId);
+        targets.push({
+          id: node.parentId,
+          bounds: getNodeWorldBounds(graph, node.parentId),
+        });
+      }
     }
   }
 

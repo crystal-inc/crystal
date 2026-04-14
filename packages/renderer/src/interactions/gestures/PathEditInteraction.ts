@@ -2,6 +2,7 @@ import type { Point } from '@repo/engine/geometry';
 import type { PathVertex } from '@repo/engine/nodes';
 import type { EngineContext } from '../../core/EnginePlugin';
 import type { CanvasInteraction } from '../CanvasInteraction';
+import { isKey } from '../../shortcuts/matching';
 
 const HIT_RADIUS_PX = 8;
 const DOUBLE_CLICK_THRESHOLD = 300;
@@ -33,7 +34,7 @@ export class PathEditInteraction implements CanvasInteraction {
     this.context = context;
     this.unsubKeyboard = context.keyboard.onKeydown((e: KeyboardEvent) => {
       if (this.selectedVertices.size === 0) return;
-      if (e.key === 'Delete' || e.key === 'Backspace') {
+      if (isKey(e, ['delete', 'backspace'])) {
         e.preventDefault();
         this.deleteSelectedVertices();
       }

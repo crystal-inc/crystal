@@ -1,0 +1,43 @@
+import { computeSnap, getSnapTargets, SNAP_THRESHOLD } from '@repo/engine/snapping';
+import type { SceneGraph } from '@repo/engine/scene';
+import type { EngineContext } from '../../../core/EnginePlugin';
+import type { SnapRenderer } from '../../../rendering/SnapRenderer';
+
+/**
+ * Computes snap for dragged nodes (single or multi-selection).
+ * Returns the snap-corrected delta to apply to the primary node's target position.
+ */
+export class DragSnapHelper {
+  private readonly context: EngineContext;
+
+  constructor(context: EngineContext) {
+    this.context = context;
+  }
+
+  /**
+   * Compute snap correction for the given moving bounds.
+   * @returns { dx, dy } delta to add to the primary node's target position.
+   */
+  computeSnap(
+    movingBounds: { x: number; y: number; width: number; height: number },
+    draggedIds: string[],
+    graph: SceneGraph,
+  ): { dx: number; dy: number } {
+    const siblings = getSnapTargets(graph, draggedIds);
+    const viewport = this.context.state.getViewport();
+    const threshold = SNAP_THRESHOLD / viewport.scale;
+    const snapResult = computeSnap(movingBounds, siblings, threshold);
+
+    const snapRenderer = this.context.getPlugin<SnapRenderer>('snap');
+    snapRenderer?.setGuides(snapResult.guides);
+
+    return {
+      dx: snapResult.x - movingBounds.x,
+      dy: snapResult.y - movingBounds.y,
+    };
+  }
+
+  clearGuides(): void {
+    this.context.getPlugin<SnapRenderer>('snap')?.clearGuides();
+  }
+}

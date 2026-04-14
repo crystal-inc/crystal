@@ -1,5 +1,4 @@
-import { rgbaToCss } from '@repo/paint';
-import type { Paint } from '@repo/paint';
+import { rgbaToCss, type Paint } from '@repo/paint';
 
 export function paintToCss(paint: Paint): string {
   if (paint.type === 'solid') {

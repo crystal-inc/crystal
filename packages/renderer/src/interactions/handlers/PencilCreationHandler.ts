@@ -1,8 +1,7 @@
 import { screenToWorld, getParentWorldOffset } from '@repo/engine/geometry';
 import { findFrameAtPoint } from '@repo/engine/scene';
-import { createNode } from '@repo/engine/nodes';
+import { createNode, type PathVertex } from '@repo/engine/nodes';
 import { computeVertexBounds } from '@repo/engine/paths';
-import type { PathVertex } from '@repo/engine/nodes';
 import type { InteractionMode } from '../../types';
 import { BaseInputHandler } from '../InteractionLayer';
 import type { PencilPreviewRenderer } from '../../rendering/PencilPreviewRenderer';
