@@ -1,12 +1,9 @@
-import { useThemeStore } from '@/features/editor/core/stores/theme'
+import { useAppThemeStore } from '@/shared/stores/theme';
 
-/** Wraps Zustand theme store. Returns theme mode, background settings, and toggles. */
+/** Wraps app-wide theme store. */
 export function useTheme() {
-  const theme = useThemeStore((s) => s.theme)
-  const background = useThemeStore((s) => s.background)
-  const setTheme = useThemeStore((s) => s.setTheme)
-  const toggleTheme = useThemeStore((s) => s.toggleTheme)
-  const setBackgroundPattern = useThemeStore((s) => s.setBackgroundPattern)
-  const setBackgroundColor = useThemeStore((s) => s.setBackgroundColor)
-  return { theme, background, setTheme, toggleTheme, setBackgroundPattern, setBackgroundColor }
+  const theme = useAppThemeStore((s) => s.theme);
+  const setTheme = useAppThemeStore((s) => s.setTheme);
+  const toggleTheme = useAppThemeStore((s) => s.toggleTheme);
+  return { theme, setTheme, toggleTheme };
 }
