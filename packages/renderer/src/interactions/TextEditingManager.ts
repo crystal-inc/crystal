@@ -288,14 +288,15 @@ export class TextEditingManager {
     const metrics = this.getMetrics();
     if (!metrics) return;
 
+    // Ceil text dimensions so rounding in the engine never clips content.
     if (autoResize === 'width') {
       this.state.updateComponent(nodeId, 'transform', {
-        width: Math.max(1, metrics.maxWidth),
-        height: Math.max(1, metrics.totalHeight),
+        width: Math.max(1, Math.ceil(metrics.maxWidth)),
+        height: Math.max(1, Math.ceil(metrics.totalHeight)),
       });
     } else if (autoResize === 'height') {
       this.state.updateComponent(nodeId, 'transform', {
-        height: Math.max(1, metrics.totalHeight),
+        height: Math.max(1, Math.ceil(metrics.totalHeight)),
       });
     }
   }
