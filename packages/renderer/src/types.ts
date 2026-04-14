@@ -42,6 +42,8 @@ export interface CanvasStateProvider {
     background: number;
     primaryColor: number;
     selectionColor: number;
+    backgroundPattern: 'dots' | 'plain';
+    canvasColor: string;
   };
   getEditingPathId(): string | null;
   // Page reads

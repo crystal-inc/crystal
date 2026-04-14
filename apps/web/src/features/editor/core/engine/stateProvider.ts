@@ -53,19 +53,25 @@ export function createStateProvider(): CanvasStateProvider {
 
     getTheme: () => {
       const { theme } = useAppThemeStore.getState();
-      if (cachedTheme === theme && cachedThemeResult) return cachedThemeResult;
+      const canvasBg = useWorkspaceStore.getState().getCanvasBackground();
+      const cacheKey = `${theme}|${canvasBg.pattern}|${canvasBg.color}`;
+      if (cachedTheme === cacheKey && cachedThemeResult) return cachedThemeResult;
 
       const style = getComputedStyle(document.documentElement);
       const dotColorRaw = style.getPropertyValue('--canvas-dot').trim() || '#e0e0e0';
       const dotColor = cssToPixi(dotColorRaw);
       const primaryRaw = style.getPropertyValue('--primary').trim() || '#4f6ef7';
       const selectionRaw = style.getPropertyValue('--selection').trim() || '#2196F3';
-      const background = theme === 'dark' ? 0x1e1e1e : 0xf5f5f5;
+      const background = cssToPixi(canvasBg.color);
       const primaryColor = cssToPixi(primaryRaw);
       const selectionColor = cssToPixi(selectionRaw);
 
-      cachedTheme = theme;
-      cachedThemeResult = { theme, dotColor, background, primaryColor, selectionColor };
+      cachedTheme = cacheKey;
+      cachedThemeResult = {
+        theme, dotColor, background, primaryColor, selectionColor,
+        backgroundPattern: canvasBg.pattern,
+        canvasColor: canvasBg.color,
+      };
       return cachedThemeResult;
     },
 
