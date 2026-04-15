@@ -1,0 +1,82 @@
+import { useComponentSection } from '../hooks/useComponentSection';
+import { useSelection } from '@/features/editor/core/hooks';
+import { Select } from '@repo/ui-kit/inputs/Select';
+import { Properties } from '../index';
+
+export function ComponentSection({ nodeId }: { nodeId: string }) {
+  const data = useComponentSection(nodeId);
+  const { select } = useSelection();
+
+  if (!data) return null;
+
+  if (data.type === 'instance') {
+    return (
+      <Properties.Section label={data.componentName}>
+        <Properties.Stack gap="1">
+          {data.variants.length > 0 && (
+            <Select
+              value={data.activeVariantId}
+              onChange={data.switchVariant}
+              options={data.variants.map((v) => ({ value: v.id, label: v.name }))}
+              className="w-full"
+            />
+          )}
+          <div className="flex gap-3">
+            <button
+              type="button"
+              className="text-[11px] text-foreground-muted hover:text-foreground transition-colors"
+              onClick={data.detach}
+            >
+              Detach Instance
+            </button>
+            {data.goToComponent && (
+              <button
+                type="button"
+                className="text-[11px] text-foreground-muted hover:text-foreground transition-colors"
+                onClick={() => select(data.goToComponent!)}
+              >
+                Go to Component
+              </button>
+            )}
+          </div>
+        </Properties.Stack>
+      </Properties.Section>
+    );
+  }
+
+  if (data.type === 'componentSet') {
+    return (
+      <Properties.Section label="Component Set">
+        <Properties.Stack gap="1">
+          {data.variants.map((v) => (
+            <span key={v.id} className="text-[11px] text-foreground-muted">{v.name}</span>
+          ))}
+          <button
+            type="button"
+            className="text-[11px] text-foreground-muted hover:text-foreground transition-colors"
+            onClick={data.addVariant}
+          >
+            + Add Variant
+          </button>
+        </Properties.Stack>
+      </Properties.Section>
+    );
+  }
+
+  // Component/variant
+  if (!data.addVariant) return null;
+
+  return (
+    <Properties.Section label="Component">
+      <Properties.Stack gap="1">
+        <button
+          type="button"
+          className="text-[11px] text-foreground-muted hover:text-foreground transition-colors"
+          onClick={data.addVariant}
+        >
+          + Add Variant
+        </button>
+      </Properties.Stack>
+    </Properties.Section>
+  );
+}

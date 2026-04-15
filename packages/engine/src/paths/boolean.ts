@@ -1,5 +1,4 @@
-import { union, difference, intersection, xor } from 'polyclip-ts';
-import type { Geom } from 'polyclip-ts';
+import { union, difference, intersection, xor, type Geom } from 'polyclip-ts';
 import type { SubPath, PathVertex } from '../nodes/types';
 
 type Coord = [number, number];

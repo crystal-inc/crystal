@@ -28,7 +28,8 @@ import {
   ImageInputs,
   BackgroundInputs,
   PathEditSection,
-} from '@/features/editor/ui/properties/sections';
+  ComponentSection,
+} from '@/features/editor/ui/properties/sections'
 
 export function PrimaryPropertiesPanel() {
   const { selectedIds, editingPathId } = useSelection();
@@ -71,6 +72,7 @@ export function PrimaryPropertiesPanel() {
   return (
     <Properties.Stack>
       <NodeNameInput nodeId={node.id} />
+      <ComponentSection nodeId={node.id} />
       <TransformInputs nodeId={node.id} />
       {hasFill(node) && <FillInputs nodeId={node.id} />}
       {hasStroke(node) && <StrokeInputs nodeId={node.id} />}

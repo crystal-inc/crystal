@@ -1,7 +1,10 @@
-import { ChevronDown, Square, Circle, Type, Minus, ArrowRight, LayoutGrid } from 'lucide-react'
-import type { LucideIcon } from 'lucide-react'
-import { useSelectedIds, useSelectionActions, useSceneActions } from '@/features/editor/core/hooks'
+import { ChevronDown, Square, Circle, Type, Minus, ArrowRight, LayoutGrid, Component, Diamond, type LucideIcon, type LucideProps } from 'lucide-react';
+import { useSceneActions } from '@/features/editor/core/hooks'
+import { useSceneStore } from '@/features/editor/core/stores/scene'
+import { useSelectionStore } from '@/features/editor/core/stores/selection'
 import { useLayersContext } from '../context/LayersContext'
+import { hasComponent, type BaseNode } from '@repo/engine/nodes';
+import { resolveChildrenIds } from '@repo/engine/scene'
 
 const TYPE_ICONS: Record<string, LucideIcon> = {
   frame: LayoutGrid,
@@ -12,6 +15,18 @@ const TYPE_ICONS: Record<string, LucideIcon> = {
   arrow: ArrowRight,
 }
 
+interface NodeIcon {
+  icon: LucideIcon
+  props?: Partial<LucideProps>
+}
+
+function getNodeIcon(nodeType: string, node: BaseNode | undefined): NodeIcon {
+  if (node && hasComponent(node, 'instance')) return { icon: Diamond }
+  if (node && hasComponent(node, 'componentSet')) return { icon: Component }
+  if (node && hasComponent(node, 'component')) return { icon: Diamond, props: { fill: 'currentColor' } }
+  return { icon: TYPE_ICONS[nodeType] ?? Square }
+}
+
 export interface LayersRowProps {
   nodeId: string
   depth: number
@@ -20,9 +35,12 @@ export interface LayersRowProps {
 
 /** Single layer row with selection, hover, collapse toggle, and depth indent. */
 export function LayersRow({ nodeId, depth, isDropTarget }: LayersRowProps) {
-  const selectedIds = useSelectedIds()
-  const { select, toggleSelect, setHovered } = useSelectionActions()
+  const selectedIds = useSelectionStore((s) => s.selectedIds);
+  const select = useSelectionStore((s) => s.select);
+  const toggleSelect = useSelectionStore((s) => s.toggleSelect);
+  const setHovered = useSelectionStore((s) => s.setHovered);
   const { getNode } = useSceneActions()
+  const graph = useSceneStore((s) => s.graph)
   const {
     state: { collapsedIds },
     actions: { toggleCollapse },
@@ -31,7 +49,7 @@ export function LayersRow({ nodeId, depth, isDropTarget }: LayersRowProps) {
   const node = getNode(nodeId)
   const nodeName = node?.name
   const nodeType = node?.type ?? ''
-  const hasChildren = (node?.components.children?.childrenIds ?? []).length > 0
+  const hasChildren = node ? resolveChildrenIds(graph, node).length > 0 : false
   const isVisible = node?.components.appearance.visible ?? true
   const isCollapsed = collapsedIds.has(nodeId)
   const isSelected = selectedIds.has(nodeId)
@@ -77,10 +95,10 @@ export function LayersRow({ nodeId, depth, isDropTarget }: LayersRowProps) {
         <span className="w-3.5 h-3.5 shrink-0" />
       )}
       {(() => {
-        const Icon = TYPE_ICONS[nodeType]
+        const { icon: Icon, props: iconProps } = getNodeIcon(nodeType, node)
         return (
           <span className={`shrink-0 ${isSelected ? 'text-primary/60' : 'text-foreground-muted'}`}>
-            {Icon ? <Icon size={12} /> : <span className="text-[10px]">?</span>}
+            <Icon size={12} {...iconProps} />
           </span>
         )
       })()}

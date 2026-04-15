@@ -11,6 +11,7 @@ function makeWorkspace(overrides: Partial<Workspace> = {}): Workspace {
     updatedAt: 2000,
     activePageId: 'pg-1',
     pageIds: ['pg-1'],
+    canvasBackground: { pattern: 'dots', color: '#f5f5f5' },
     ...overrides,
   };
 }

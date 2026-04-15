@@ -1,10 +1,11 @@
 import { screenToWorld, getParentWorldOffset } from '@repo/engine/geometry';
 import { findFrameAtPoint } from '@repo/engine/scene';
-import { createNode as engineCreateNode } from '@repo/engine/nodes';
-import type { NodeType } from '@repo/engine/nodes';
+import { createNode as engineCreateNode, type NodeType } from '@repo/engine/nodes';
 import type { InteractionMode } from '../../types';
 import { BaseInputHandler } from '../InteractionLayer';
 import { MIN_SIZE } from '../../config';
+import { isKey } from '../../shortcuts/matching';
+import { DragTracker } from '../helpers/DragTracker';
 
 type CreationMode = 'drag' | 'point-to-point' | 'click';
 
@@ -41,10 +42,10 @@ export class CreationHandler extends BaseInputHandler {
   readonly name = 'creation';
   readonly priority = 75;
 
+  private readonly tracker = new DragTracker();
   private config: ElementConfig | null = null;
   private startX = 0;
   private startY = 0;
-  private isCreating = false;
   private createdNodeId: string | null = null;
   private parentFrameId: string | null = null;
   private parentOffset = { x: 0, y: 0 };
@@ -78,14 +79,14 @@ export class CreationHandler extends BaseInputHandler {
       return;
     }
 
-    // Create real node immediately with zero size
-    this.isCreating = true;
-    this.insertNode(worldPoint.x, worldPoint.y, 0, 0);
+    // Defer node insertion until the pointer actually crosses the drag threshold.
+    // A plain click must not leave behind a flashed-and-removed ghost node.
+    this.tracker.begin(worldPoint);
     this.unsubEscape = this.context.keyboard.onKeydown(this.onKeyDown);
   }
 
   onPointerMove(event: PointerEvent, canvas: HTMLCanvasElement): void {
-    if (!this.isCreating || !this.config || !this.createdNodeId) return;
+    if (!this.config || !this.tracker.isActive) return;
 
     const canvasRect = canvas.getBoundingClientRect();
     const viewport = this.context.state.getViewport();
@@ -95,13 +96,24 @@ export class CreationHandler extends BaseInputHandler {
       viewport,
     );
 
+    const drag = this.tracker.update(worldPoint);
+    if (!drag?.pastThreshold) return;
+
+    // First time past threshold → lazily create the node.
+    if (!this.createdNodeId) {
+      this.insertNode(this.startX, this.startY, 0, 0);
+    }
+    if (!this.createdNodeId) return;
+
     const state = this.context.state;
 
     if (this.config.mode === 'drag') {
       const x = Math.min(this.startX, worldPoint.x);
       const y = Math.min(this.startY, worldPoint.y);
-      const width = Math.abs(worldPoint.x - this.startX);
-      const height = Math.abs(worldPoint.y - this.startY);
+      // Clamp to MIN_SIZE — guarantees a visible shape even on pure
+      // horizontal/vertical drags where one dimension would otherwise be 0.
+      const width = Math.max(MIN_SIZE, Math.abs(worldPoint.x - this.startX));
+      const height = Math.max(MIN_SIZE, Math.abs(worldPoint.y - this.startY));
 
       state.updateComponent(this.createdNodeId, 'transform', {
         x: x - this.parentOffset.x,
@@ -130,58 +142,36 @@ export class CreationHandler extends BaseInputHandler {
     }
   }
 
-  onPointerUp(event: PointerEvent, canvas: HTMLCanvasElement): void {
-    if (!this.isCreating || !this.config || !this.createdNodeId) {
+  onPointerUp(_event: PointerEvent, _canvas: HTMLCanvasElement): void {
+    if (!this.config || !this.tracker.isActive) {
       this.reset();
       return;
     }
 
-    const canvasRect = canvas.getBoundingClientRect();
-    const viewport = this.context.state.getViewport();
-    const worldPoint = screenToWorld(
-      event.clientX - canvasRect.left,
-      event.clientY - canvasRect.top,
-      viewport,
-    );
-
-    const state = this.context.state;
-    let tooSmall = false;
-
-    if (this.config.mode === 'drag') {
-      const w = Math.abs(worldPoint.x - this.startX);
-      const h = Math.abs(worldPoint.y - this.startY);
-      tooSmall = this.config.type === 'text'
-        ? w < MIN_SIZE
-        : w < MIN_SIZE || h < MIN_SIZE;
-    } else if (this.config.mode === 'point-to-point') {
-      const dx = worldPoint.x - this.startX;
-      const dy = worldPoint.y - this.startY;
-      tooSmall = Math.sqrt(dx * dx + dy * dy) < MIN_SIZE;
-    }
-
-    if (tooSmall) {
+    // No drag happened → treat as a plain click.
+    // Text tool: click-to-create auto-width text at the click point and enter editing.
+    // Everything else: do nothing (click creates nothing — threshold wasn't crossed).
+    if (!this.createdNodeId) {
       if (this.config.type === 'text') {
-        // Click without drag: set up auto-width text and enter editing
         const fontSize = 16;
         const lineHeight = fontSize * 1.2;
-        state.updateComponent(this.createdNodeId, 'transform', {
-          x: this.startX - this.parentOffset.x,
-          y: this.startY - this.parentOffset.y,
-          width: 1,
-          height: lineHeight,
-        });
-        state.updateComponent(this.createdNodeId, 'text', { autoResize: 'width' });
-        this.finalizeText();
-      } else {
-        state.removeNode(this.createdNodeId);
+        this.insertNode(this.startX, this.startY, 1, lineHeight);
+        if (this.createdNodeId) {
+          this.context.state.updateComponent(this.createdNodeId, 'text', { autoResize: 'width' });
+          this.finalizeText();
+        }
       }
+      this.reset();
+      return;
+    }
+
+    // Drag happened — finalize. The drag threshold already guaranteed a real
+    // drag (not a click), so no size check is needed.
+    if (this.config.type === 'text') {
+      this.context.state.updateComponent(this.createdNodeId, 'text', { autoResize: 'height' });
+      this.finalizeText();
     } else {
-      if (this.config.type === 'text') {
-        state.updateComponent(this.createdNodeId, 'text', { autoResize: 'height' });
-        this.finalizeText();
-      } else {
-        this.finalize();
-      }
+      this.finalize();
     }
 
     this.reset();
@@ -250,7 +240,7 @@ export class CreationHandler extends BaseInputHandler {
   }
 
   private onKeyDown = (e: KeyboardEvent): void => {
-    if (e.key === 'Escape') {
+    if (isKey(e, 'escape')) {
       e.stopPropagation();
       this.cancelCreation();
     }
@@ -279,7 +269,7 @@ export class CreationHandler extends BaseInputHandler {
   private reset(): void {
     this.unsubEscape?.();
     this.unsubEscape = undefined;
-    this.isCreating = false;
+    this.tracker.end();
     this.config = null;
     this.createdNodeId = null;
     this.parentFrameId = null;

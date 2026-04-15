@@ -1,11 +1,16 @@
 import type { BaseNode, NodeComponents, NodeType, TransformComponent } from './types';
 import { NODE_DEFAULTS, DEFAULT_TRANSFORM, DEFAULT_APPEARANCE } from './defaults';
+import { roundTransform } from './roundTransform';
 
 let idCounter = 0;
 let idGenerator: () => string = () => `node_${++idCounter}`;
 
 export function setIdGenerator(fn: () => string): void {
   idGenerator = fn;
+}
+
+export function generateId(): string {
+  return idGenerator();
 }
 
 export function createNode(
@@ -20,7 +25,7 @@ export function createNode(
     name: type,
     parentId: null,
     components: {
-      transform: { ...DEFAULT_TRANSFORM, ...transform },
+      transform: roundTransform({ ...DEFAULT_TRANSFORM, ...transform }),
       appearance: { ...DEFAULT_APPEARANCE },
       ...structuredClone(defaults),
       ...overrides,

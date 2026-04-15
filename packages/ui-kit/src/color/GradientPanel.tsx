@@ -1,6 +1,5 @@
 import { useState, useCallback } from 'react';
-import { rgbaToHsva, hsvaToRgba } from '@repo/paint';
-import type { GradientPaint, ColorStop, HSVA } from '@repo/paint';
+import { rgbaToHsva, hsvaToRgba, type GradientPaint, type ColorStop, type HSVA } from '@repo/paint';
 import { GradientStopBar } from './GradientStopBar';
 import { SaturationBrightnessArea } from './SaturationBrightnessArea';
 import { HueSlider } from './HueSlider';

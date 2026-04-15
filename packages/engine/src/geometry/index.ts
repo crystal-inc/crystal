@@ -1,4 +1,5 @@
 export * from './types';
+export { DEFAULT_VIEWPORT } from './defaults';
 export { getWorldTransform, getParentWorldOffset } from './worldTransform';
 export { WorldTransformCache } from './WorldTransformCache';
 export {

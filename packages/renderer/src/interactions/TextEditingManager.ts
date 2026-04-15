@@ -1,10 +1,10 @@
 import type { EngineContext } from '../core/EnginePlugin';
 import type { CanvasStateProvider } from '../types';
-import { TextMeasurer } from '../shapes/TextMeasurer';
-import type { MeasuredText, TextMeasureStyle } from '../shapes/TextMeasurer';
+import { TextMeasurer, type MeasuredText, type TextMeasureStyle } from '../shapes/TextMeasurer';
 import { CURSOR_BLINK_INTERVAL } from '../config';
 import { computeTextOffsets } from '../shapes/textAlign';
 import { applyTextTransform } from '../shapes/TextShape';
+import { isKey } from '../shortcuts/matching';
 
 export class TextEditingManager {
   private context: EngineContext;
@@ -287,14 +287,15 @@ export class TextEditingManager {
     const metrics = this.getMetrics();
     if (!metrics) return;
 
+    // Ceil text dimensions so rounding in the engine never clips content.
     if (autoResize === 'width') {
       this.state.updateComponent(nodeId, 'transform', {
-        width: Math.max(1, metrics.maxWidth),
-        height: Math.max(1, metrics.totalHeight),
+        width: Math.max(1, Math.ceil(metrics.maxWidth)),
+        height: Math.max(1, Math.ceil(metrics.totalHeight)),
       });
     } else if (autoResize === 'height') {
       this.state.updateComponent(nodeId, 'transform', {
-        height: Math.max(1, metrics.totalHeight),
+        height: Math.max(1, Math.ceil(metrics.totalHeight)),
       });
     }
   }
@@ -350,7 +351,7 @@ export class TextEditingManager {
     if (!metrics) return;
 
     const editing = this.state.getEditingState();
-    const isMeta = e.metaKey || e.ctrlKey;
+    const isMeta = isKey(e, 'ctrl');
     const isShift = e.shiftKey;
 
     let newPos = editing.cursorPos;

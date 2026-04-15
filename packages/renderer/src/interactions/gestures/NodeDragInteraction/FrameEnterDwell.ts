@@ -1,4 +1,4 @@
-import type { EngineContext } from '../../core/EnginePlugin';
+import type { EngineContext } from '../../../core/EnginePlugin';
 import { getParentWorldOffset } from '@repo/engine/geometry';
 import type { Bounds } from '@repo/engine/geometry';
 

@@ -1,11 +1,11 @@
 import { screenToWorld, getParentWorldOffset } from '@repo/engine/geometry';
 import { findFrameAtPoint } from '@repo/engine/scene';
-import { createNode } from '@repo/engine/nodes';
-import type { PathVertex } from '@repo/engine/nodes';
+import { createNode, type PathVertex } from '@repo/engine/nodes';
 import { computeVertexBounds, normalizeVertices } from '@repo/engine/paths';
 import type { InteractionMode } from '../../types';
 import { BaseInputHandler } from '../InteractionLayer';
 import { CONNECT_DIST, type PenPreviewRenderer } from '../../rendering/PenPreviewRenderer';
+import { isKey } from '../../shortcuts/matching';
 
 interface SubPath {
   vertices: PathVertex[];
@@ -199,13 +199,13 @@ export class PenCreationHandler extends BaseInputHandler {
   }
 
   private onKeyDown = (e: KeyboardEvent): void => {
-    if (e.key === 'Escape' || e.key === 'Enter') {
+    if (isKey(e, ['escape', 'enter'])) {
       e.stopPropagation();
       this.finishPath();
-    } else if (e.key === 'Backspace') {
+    } else if (isKey(e, 'backspace')) {
       e.preventDefault();
       this.removeLastVertex();
-    } else if (e.key === 'z' && (e.metaKey || e.ctrlKey)) {
+    } else if (isKey(e, 'z') && isKey(e, 'ctrl')) {
       e.preventDefault();
       this.removeLastVertex();
     }

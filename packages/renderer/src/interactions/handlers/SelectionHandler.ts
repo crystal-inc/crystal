@@ -1,5 +1,5 @@
 import { screenToWorld } from '@repo/engine/geometry';
-import { hitTest } from '@repo/engine/scene';
+import { hitTest, resolveComponentHitTarget } from '@repo/engine/scene';
 import { getNodeWorldBounds } from '@repo/engine/geometry';
 import { hasComponent } from '@repo/engine/nodes';
 import type { EngineContext } from '../../core/EnginePlugin';
@@ -9,9 +9,8 @@ import type { CanvasInteraction } from '../CanvasInteraction';
 import { PathEditInteraction } from '../gestures/PathEditInteraction';
 import { CornerRadiusInteraction } from '../gestures/CornerRadiusInteraction';
 import { TransformInteraction } from '../gestures/TransformInteraction';
-import { NodeDragInteraction } from '../gestures/NodeDragInteraction';
-import { MarqueeInteraction } from '../gestures/MarqueeInteraction';
-import type { MarqueeState } from '../gestures/MarqueeInteraction';
+import { NodeDragInteraction } from '../gestures/NodeDragInteraction/_NodeDragInteraction';
+import { MarqueeInteraction, type MarqueeState } from '../gestures/MarqueeInteraction';
 import { DOUBLE_CLICK_THRESHOLD } from '../../config';
 
 export class SelectionHandler extends BaseInputHandler {
@@ -57,19 +56,23 @@ export class SelectionHandler extends BaseInputHandler {
     const textEditing = this.context.textEditing;
     const editingState = this.context.state.getEditingState();
 
-    // Hit test to find which node was clicked
+    // Hit test — raw hit is deepest node, resolved bubbles up to ComponentSet
     const graph = this.context.state.getGraph();
-    const hitNodeId = hitTest(graph, worldPoint, (id) => getNodeWorldBounds(graph, id));
+    const rawHitId = hitTest(graph, worldPoint, (id) => getNodeWorldBounds(graph, id));
+    const resolvedHitId = rawHitId ? resolveComponentHitTarget(graph, rawHitId) : null;
 
-    // Track click count for double/triple click
+    // Track click count for double/triple click (based on resolved ID for consistency)
     const now = Date.now();
-    if (hitNodeId && hitNodeId === this.lastPointerDownNodeId && now - this.lastPointerDownTime < DOUBLE_CLICK_THRESHOLD) {
+    if (resolvedHitId && resolvedHitId === this.lastPointerDownNodeId && now - this.lastPointerDownTime < DOUBLE_CLICK_THRESHOLD) {
       this.clickCount++;
     } else {
       this.clickCount = 1;
     }
     this.lastPointerDownTime = now;
-    this.lastPointerDownNodeId = hitNodeId;
+    this.lastPointerDownNodeId = resolvedHitId;
+
+    // Single click → bubble up to ComponentSet. Double click → raw hit (enter component).
+    const hitNodeId = this.clickCount >= 2 ? rawHitId : resolvedHitId;
 
     // If click is inside the currently-edited text node
     if (editingState.nodeId && hitNodeId === editingState.nodeId && textEditing) {
@@ -90,14 +93,15 @@ export class SelectionHandler extends BaseInputHandler {
       textEditing?.exitEditing();
     }
 
-    // Double-click on a text node — enter editing
+    // Double-click: select the inner node (enters component) + handle text/path editing
     if (this.clickCount === 2 && hitNodeId) {
+      this.context.state.select([hitNodeId]);
+
       const node = graph.getNode(hitNodeId);
       if (node?.type === 'text' && textEditing) {
         textEditing.enterEditing(hitNodeId);
         return;
       }
-      // Double-click on a path node — enter path editing
       if (node && hasComponent(node, 'path')) {
         this.context.state.setEditingPathId(hitNodeId);
         return;

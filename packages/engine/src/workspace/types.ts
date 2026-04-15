@@ -1,6 +1,13 @@
 import type { SerializedSceneSnapshot } from '../scene/serialization';
 import type { ViewportState } from '../geometry/types';
 
+export type CanvasBackgroundPattern = 'dots' | 'plain';
+
+export interface CanvasBackground {
+  pattern: CanvasBackgroundPattern;
+  color: string;
+}
+
 export interface Workspace {
   id: string;
   name: string;
@@ -8,6 +15,7 @@ export interface Workspace {
   updatedAt: number;
   activePageId: string;
   pageIds: string[];
+  canvasBackground: CanvasBackground;
 }
 
 export interface Page {

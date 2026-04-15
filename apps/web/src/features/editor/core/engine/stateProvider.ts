@@ -3,11 +3,13 @@ import { useSceneStore } from '@/features/editor/core/stores/scene';
 import { useSelectionStore } from '@/features/editor/core/stores/selection';
 import { useViewportStore } from '@/features/editor/core/stores/viewport';
 import { useToolStore } from '@/features/editor/core/stores/tools';
-import { useThemeStore } from '@/features/editor/core/stores/theme';
+import { useAppThemeStore } from '@/shared/stores/theme';
 import { useFrameLockStore } from '@/features/editor/core/stores/frameLock';
 import { useWorkspaceStore } from '@/features/editor/core/stores/workspace';
 import { useEditingStore } from '@/features/editor/core/stores/editing';
 import { tryReleaseFrameLock } from '@/features/editor/core/operations/locks';
+import { createComponent } from '@/features/editor/core/operations/component-nodes/createComponent';
+import { createInstance as createInstanceOp } from '@/features/editor/core/operations/component-nodes/createInstance';
 
 import { cssToPixi } from '@repo/paint';
 
@@ -50,20 +52,26 @@ export function createStateProvider(): CanvasStateProvider {
     },
 
     getTheme: () => {
-      const { theme } = useThemeStore.getState();
-      if (cachedTheme === theme && cachedThemeResult) return cachedThemeResult;
+      const { theme } = useAppThemeStore.getState();
+      const canvasBg = useWorkspaceStore.getState().getCanvasBackground();
+      const cacheKey = `${theme}|${canvasBg.pattern}|${canvasBg.color}`;
+      if (cachedTheme === cacheKey && cachedThemeResult) return cachedThemeResult;
 
       const style = getComputedStyle(document.documentElement);
       const dotColorRaw = style.getPropertyValue('--canvas-dot').trim() || '#e0e0e0';
       const dotColor = cssToPixi(dotColorRaw);
       const primaryRaw = style.getPropertyValue('--primary').trim() || '#4f6ef7';
       const selectionRaw = style.getPropertyValue('--selection').trim() || '#2196F3';
-      const background = theme === 'dark' ? 0x1e1e1e : 0xf5f5f5;
+      const background = cssToPixi(canvasBg.color);
       const primaryColor = cssToPixi(primaryRaw);
       const selectionColor = cssToPixi(selectionRaw);
 
-      cachedTheme = theme;
-      cachedThemeResult = { theme, dotColor, background, primaryColor, selectionColor };
+      cachedTheme = cacheKey;
+      cachedThemeResult = {
+        theme, dotColor, background, primaryColor, selectionColor,
+        backgroundPattern: canvasBg.pattern,
+        canvasColor: canvasBg.color,
+      };
       return cachedThemeResult;
     },
 
@@ -154,6 +162,12 @@ export function createStateProvider(): CanvasStateProvider {
       useEditingStore.getState().updateCursor(pos, selStart, selEnd),
     setCursorVisible: (visible: boolean) => useEditingStore.getState().setCursorVisible(visible),
 
+    // Component operations
+    createComponentFromSelection: () => createComponent(),
+    createInstance: (componentSetId, position, variantId) => createInstanceOp(componentSetId, position, variantId),
+    removeComponent: (nodeId, key) =>
+      useSceneStore.getState().removeComponent(nodeId, key),
+
     // Observation
     subscribe: (listener) => {
       const unsubs = [
@@ -161,7 +175,7 @@ export function createStateProvider(): CanvasStateProvider {
         useSelectionStore.subscribe(listener),
         useViewportStore.subscribe(listener),
         useToolStore.subscribe(listener),
-        useThemeStore.subscribe(listener),
+        useAppThemeStore.subscribe(listener),
         useFrameLockStore.subscribe(listener),
         useWorkspaceStore.subscribe(listener),
         useEditingStore.subscribe(listener),
