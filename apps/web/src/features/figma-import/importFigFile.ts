@@ -1,6 +1,6 @@
 import { generateId } from '@repo/shared/utils/id';
 import { DEFAULT_VIEWPORT } from '@repo/engine/geometry';
-import type { Workspace, Page } from '@repo/engine/workspace';
+import type { SerializedWorkspace, SerializedPage } from '@repo/engine/workspace';
 import type { SerializedSceneSnapshot } from '@repo/engine/scene';
 import type { BaseNode } from '@repo/engine/nodes';
 import { parseFigFile } from './parseFigFile';
@@ -9,7 +9,7 @@ import { convertFigmaTree } from './convertNode';
 
 export async function importFigFile(
   file: File,
-): Promise<{ workspace: Workspace; pages: Page[] }> {
+): Promise<{ workspace: SerializedWorkspace; pages: SerializedPage[] }> {
   const { nodeChanges, blobs, zipImages } = await parseFigFile(file);
   const tree = buildTree(nodeChanges);
 
@@ -22,7 +22,7 @@ export async function importFigFile(
 
   const wsId = generateId();
   const now = Date.now();
-  const pages: Page[] = [];
+  const pages: SerializedPage[] = [];
   const pageIds: string[] = [];
 
   for (const canvas of canvasNodes) {
@@ -34,13 +34,10 @@ export async function importFigFile(
       nodesRecord[node.id] = node;
     }
 
-    const scenePageId = generateId();
     const scene: SerializedSceneSnapshot = {
       formatVersion: 1,
       nodes: nodesRecord,
-      pages: [{ id: scenePageId, name: canvas.node.name ?? `Page ${pages.length + 1}` }],
-      pageChildren: { [scenePageId]: rootIds },
-      activePageId: scenePageId,
+      rootIds,
     };
 
     pages.push({
@@ -54,14 +51,14 @@ export async function importFigFile(
     pageIds.push(pageId);
   }
 
-  const workspace: Workspace = {
+  const workspace: SerializedWorkspace = {
     id: wsId,
     name: file.name.replace(/\.fig$/i, ''),
     createdAt: now,
     updatedAt: now,
     activePageId: pageIds[0],
     pageIds,
-    canvasBackground: { pattern: 'dots', color: '#f5f5f5' },
+    settings: { canvasBackground: { pattern: 'dots', color: '#f5f5f5' } },
   };
 
   return { workspace, pages };

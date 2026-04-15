@@ -1,9 +1,9 @@
 import { describe, it, expect, beforeEach } from 'vitest';
 import 'fake-indexeddb/auto';
 import { IndexedDBAdapter } from '../IndexedDBAdapter';
-import type { Workspace, Page } from '@repo/engine/workspace';
+import type { SerializedWorkspace, SerializedPage } from '@repo/engine/workspace';
 
-function makeWorkspace(overrides: Partial<Workspace> = {}): Workspace {
+function makeWorkspace(overrides: Partial<SerializedWorkspace> = {}): SerializedWorkspace {
   return {
     id: 'ws-1',
     name: 'Test Workspace',
@@ -11,12 +11,12 @@ function makeWorkspace(overrides: Partial<Workspace> = {}): Workspace {
     updatedAt: 2000,
     activePageId: 'pg-1',
     pageIds: ['pg-1'],
-    canvasBackground: { pattern: 'dots', color: '#f5f5f5' },
+    settings: { canvasBackground: { pattern: 'dots', color: '#f5f5f5' } },
     ...overrides,
   };
 }
 
-function makePage(overrides: Partial<Page> = {}): Page {
+function makePage(overrides: Partial<SerializedPage> = {}): SerializedPage {
   return {
     id: 'pg-1',
     workspaceId: 'ws-1',

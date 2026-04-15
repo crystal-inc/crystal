@@ -1,4 +1,4 @@
-import type { StorageAdapter, Workspace, Page, WorkspaceMetadata } from '@repo/engine/workspace';
+import type { StorageAdapter, SerializedWorkspace, SerializedPage, WorkspaceMetadata } from '@repo/engine/workspace';
 
 const DB_VERSION = 1;
 
@@ -50,7 +50,7 @@ export class IndexedDBAdapter implements StorageAdapter {
     const txn = await this.tx('workspaces', 'readonly');
     const workspaces = (await this.request(
       txn.objectStore('workspaces').getAll(),
-    )) as Workspace[];
+    )) as SerializedWorkspace[];
 
     return workspaces
       .map((ws) => ({
@@ -63,13 +63,13 @@ export class IndexedDBAdapter implements StorageAdapter {
       .sort((a, b) => b.updatedAt - a.updatedAt);
   }
 
-  async loadWorkspace(id: string): Promise<Workspace | null> {
+  async loadWorkspace(id: string): Promise<SerializedWorkspace | null> {
     const txn = await this.tx('workspaces', 'readonly');
     const result = await this.request(txn.objectStore('workspaces').get(id));
-    return (result as Workspace) ?? null;
+    return (result as SerializedWorkspace) ?? null;
   }
 
-  async saveWorkspace(workspace: Workspace): Promise<void> {
+  async saveWorkspace(workspace: SerializedWorkspace): Promise<void> {
     const txn = await this.tx('workspaces', 'readwrite');
     await this.request(txn.objectStore('workspaces').put(workspace));
   }
@@ -80,13 +80,13 @@ export class IndexedDBAdapter implements StorageAdapter {
     await this.request(txn.objectStore('workspaces').delete(id));
   }
 
-  async loadPage(id: string): Promise<Page | null> {
+  async loadPage(id: string): Promise<SerializedPage | null> {
     const txn = await this.tx('pages', 'readonly');
     const result = await this.request(txn.objectStore('pages').get(id));
-    return (result as Page) ?? null;
+    return (result as SerializedPage) ?? null;
   }
 
-  async savePage(page: Page): Promise<void> {
+  async savePage(page: SerializedPage): Promise<void> {
     const txn = await this.tx('pages', 'readwrite');
     await this.request(txn.objectStore('pages').put(page));
   }

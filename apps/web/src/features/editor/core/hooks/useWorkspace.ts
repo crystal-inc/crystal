@@ -5,8 +5,6 @@ export function useWorkspace() {
   return useWorkspaceStore(
     useShallow((s) => ({
       workspace: s.workspace,
-      activePageId: s.activePageId,
-      pages: s.pages,
       loadWorkspace: s.loadWorkspace,
       createWorkspace: s.createWorkspace,
       closeWorkspace: s.closeWorkspace,
