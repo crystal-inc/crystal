@@ -9,6 +9,8 @@
  */
 import { getWorldTransform, getParentWorldOffset, getNodeWorldBounds, type Bounds, type Point } from '@repo/engine/geometry';
 import { hitTest, findDropTargetFrame, resolveComponentHitTarget } from '@repo/engine/scene';
+import { hasComponent } from '@repo/engine/nodes';
+import type { LayoutConfig } from '@repo/engine/layout';
 import type { EngineContext } from '../../../core/EnginePlugin';
 import type { CanvasInteraction } from '../../CanvasInteraction';
 import { FrameEnterDwell } from './FrameEnterDwell';
@@ -118,6 +120,14 @@ export class NodeDragInteraction implements CanvasInteraction {
       this.snap.clearGuides();
     }
 
+    // Inside auto-layout: reorder instead of free-position
+    const parentNode = node.parentId ? graph.getNode(node.parentId) : null;
+    const parentLayout = parentNode?.components.children?.layout;
+    if (parentLayout) {
+      this.reorderInAutoLayout(nodeId, targetWorldX, targetWorldY, node.parentId!, parentLayout, graph, state);
+      return;
+    }
+
     // Apply position to primary node + handle drop target / reparent
     const t = node.components.transform;
     const draggedBounds: Bounds = { x: targetWorldX, y: targetWorldY, width: t.width, height: t.height };
@@ -159,6 +169,52 @@ export class NodeDragInteraction implements CanvasInteraction {
   destroy(): void {
     this.dwell.cancel();
     this.cleanup();
+  }
+
+  private reorderInAutoLayout(
+    nodeId: string,
+    worldX: number,
+    worldY: number,
+    parentId: string,
+    layout: LayoutConfig,
+    graph: ReturnType<EngineContext['state']['getGraph']>,
+    state: EngineContext['state'],
+  ): void {
+    const parent = graph.getNode(parentId);
+    if (!parent || !hasComponent(parent, 'children')) return;
+
+    const siblings = parent.components.children.childrenIds;
+    const isHorizontal = layout.mode === 'horizontal';
+    const parentOffset = getParentWorldOffset(graph, parentId);
+
+    // Convert world position to parent-local
+    const localPos = isHorizontal
+      ? worldX - parentOffset.x
+      : worldY - parentOffset.y;
+
+    // Find insertion index based on sibling midpoints
+    let newIndex = siblings.length;
+    for (let i = 0; i < siblings.length; i++) {
+      const sibId = siblings[i]!;
+      if (sibId === nodeId) continue;
+      const sib = graph.getNode(sibId);
+      if (!sib) continue;
+      const t = sib.components.transform;
+      const mid = isHorizontal ? t.x + t.width / 2 : t.y + t.height / 2;
+      if (localPos < mid) {
+        newIndex = i;
+        break;
+      }
+    }
+
+    // Reorder if position changed
+    const currentIndex = siblings.indexOf(nodeId);
+    if (currentIndex !== newIndex && currentIndex !== newIndex - 1) {
+      const newOrder = siblings.filter((id) => id !== nodeId);
+      const insertAt = Math.min(newIndex, newOrder.length);
+      newOrder.splice(insertAt, 0, nodeId);
+      state.reorderChildren(parentId, newOrder);
+    }
   }
 
   private cleanup(): void {

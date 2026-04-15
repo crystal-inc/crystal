@@ -1,6 +1,6 @@
 import type { EngineContext } from '../core/EnginePlugin';
 import type { ModifierKey } from './matching';
-import { handleDelete, handleBooleanOp, handleFlatten, handleEnterEditing, handleCopy, handlePaste } from './actions';
+import { handleDelete, handleBooleanOp, handleFlatten, handleEnterEditing, handleCopy, handlePaste, handleToggleAutoLayout } from './actions';
 
 export interface KeyboardShortcut {
   key: string | string[];
@@ -17,4 +17,5 @@ export const KEYBOARD_SHORTCUTS: KeyboardShortcut[] = [
   { key: 'e', modifiers: ['mod'], action: handleFlatten },
   { key: 'c', modifiers: ['mod'], action: handleCopy },
   { key: 'v', modifiers: ['mod'], action: handlePaste },
+  { key: 'a', modifiers: ['shift'], action: handleToggleAutoLayout },
 ];
