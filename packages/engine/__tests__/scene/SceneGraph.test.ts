@@ -481,4 +481,94 @@ describe('SceneGraph', () => {
       expect(effect.color).toEqual({ r: 1, g: 0, b: 0, a: 1 });
     });
   });
+
+  describe('batchUpdate', () => {
+    it('increments version once for multiple mutations', () => {
+      const graph = new SceneGraph();
+      const node1 = createNode('rect', { x: 0, y: 0, width: 10, height: 10 });
+      const node2 = createNode('rect', { x: 20, y: 0, width: 10, height: 10 });
+      const vBefore = graph.getVersion();
+      graph.batchUpdate(() => {
+        graph.addNode(node1);
+        graph.addNode(node2);
+      });
+      expect(graph.getVersion()).toBe(vBefore + 1);
+      expect(graph.getAllNodes().size).toBe(2);
+    });
+
+    it('handles nested batchUpdate', () => {
+      const graph = new SceneGraph();
+      const vBefore = graph.getVersion();
+      graph.batchUpdate(() => {
+        graph.batchUpdate(() => {
+          graph.addNode(createNode('rect', { x: 0, y: 0, width: 10, height: 10 }));
+        });
+        graph.addNode(createNode('rect', { x: 20, y: 0, width: 10, height: 10 }));
+      });
+      expect(graph.getVersion()).toBe(vBefore + 1);
+    });
+
+    it('bumps structural version when structural changes happen in batch', () => {
+      const graph = new SceneGraph();
+      const sBefore = graph.getStructuralVersion();
+      graph.batchUpdate(() => {
+        graph.addNode(createNode('rect', { x: 0, y: 0, width: 10, height: 10 }));
+      });
+      expect(graph.getStructuralVersion()).toBe(sBefore + 1);
+    });
+
+    it('does not bump version if no mutations happen in batch', () => {
+      const graph = new SceneGraph();
+      const vBefore = graph.getVersion();
+      graph.batchUpdate(() => {
+        // empty batch
+      });
+      expect(graph.getVersion()).toBe(vBefore);
+    });
+  });
+
+  describe('NodeLifecycleHooks', () => {
+    it('fires onNodeAdded', () => {
+      const graph = new SceneGraph();
+      const added: string[] = [];
+      graph.setHooks({ onNodeAdded: (node) => added.push(node.id) });
+      const node = createNode('rect', { x: 0, y: 0, width: 10, height: 10 });
+      graph.addNode(node);
+      expect(added).toEqual([node.id]);
+    });
+
+    it('fires onNodeRemoved for node and descendants', () => {
+      const graph = new SceneGraph();
+      const removed: string[] = [];
+      graph.setHooks({ onNodeRemoved: (id) => removed.push(id) });
+      const frame = createNode('frame', { x: 0, y: 0, width: 100, height: 100 });
+      const child = createNode('rect', { x: 0, y: 0, width: 10, height: 10 });
+      graph.addNode(frame);
+      graph.addNode(child, frame.id);
+      graph.removeNode(frame.id);
+      expect(removed).toContain(frame.id);
+      expect(removed).toContain(child.id);
+    });
+
+    it('fires onComponentChanged on updateComponent', () => {
+      const graph = new SceneGraph();
+      const changes: [string, string][] = [];
+      graph.setHooks({ onComponentChanged: (nodeId, key) => changes.push([nodeId, key]) });
+      const node = createNode('rect', { x: 0, y: 0, width: 10, height: 10 });
+      graph.addNode(node);
+      graph.updateComponent(node.id, 'transform', { x: 50 });
+      expect(changes).toContainEqual([node.id, 'transform']);
+    });
+
+    it('fires onComponentChanged on removeComponent', () => {
+      const graph = new SceneGraph();
+      const changes: [string, string][] = [];
+      graph.setHooks({ onComponentChanged: (nodeId, key) => changes.push([nodeId, key]) });
+      const frame = createNode('frame', { x: 0, y: 0, width: 100, height: 100 });
+      graph.addNode(frame);
+      graph.updateComponent(frame.id, 'component', { isComponent: true });
+      graph.removeComponent(frame.id, 'component');
+      expect(changes).toContainEqual([frame.id, 'component']);
+    });
+  });
 });
