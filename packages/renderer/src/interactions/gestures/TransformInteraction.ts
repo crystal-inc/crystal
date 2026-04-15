@@ -268,6 +268,32 @@ export class TransformInteraction implements CanvasInteraction {
       this.context.getPlugin<SnapRenderer>('snap')?.clearGuides();
     }
 
+    // Filter out resize on axes controlled by auto-layout
+    const graphForFilter = this.context.state.getGraph();
+    for (const [id, partial] of updates) {
+      const node = graphForFilter.getNode(id);
+      if (!node) continue;
+
+      const parentNode = node.parentId ? graphForFilter.getNode(node.parentId) : null;
+      const parentLayout = parentNode?.components.children?.layout;
+      if (!parentLayout) continue;
+
+      const lc = node.components.layoutChild;
+      if (!lc) continue;
+
+      const isHorizontal = parentLayout.mode === 'horizontal';
+
+      if (lc.sizingAlongPrimary === 'fill') {
+        if (isHorizontal) delete partial.width;
+        else delete partial.height;
+      }
+
+      if (lc.sizingAlongCross === 'fill') {
+        if (isHorizontal) delete partial.height;
+        else delete partial.width;
+      }
+    }
+
     const state = this.context.state;
     const graph = state.getGraph();
     for (const [id, partial] of updates) {

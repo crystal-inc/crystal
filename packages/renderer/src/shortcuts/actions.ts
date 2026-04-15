@@ -4,8 +4,21 @@ import {
   nodeToSubPaths, computeSubPathsBounds, normalizeSubPaths,
 } from '@repo/engine/paths';
 import { deepCloneSubtree } from '@repo/engine/scene';
+import type { LayoutConfig } from '@repo/engine/layout';
 
 import type { EngineContext } from '../core/EnginePlugin';
+
+const DEFAULT_LAYOUT: LayoutConfig = {
+  mode: 'vertical',
+  primaryAxisAlign: 'min',
+  crossAxisAlign: 'min',
+  paddingTop: 0,
+  paddingRight: 0,
+  paddingBottom: 0,
+  paddingLeft: 0,
+  gap: 0,
+  itemReverseZIndex: false,
+};
 
 // Module-level clipboard buffer for node copy/paste
 let clipboardNodeIds: string[] = [];
@@ -166,4 +179,32 @@ export function handleFlatten(context: EngineContext): void {
   context.state.updateComponent(newNode.id, 'path', { subPaths, fillRule: 'nonzero' });
   context.state.removeNode(nodeId);
   context.state.select([newNode.id]);
+}
+
+/** Toggle auto-layout on a selected frame. */
+export function handleToggleAutoLayout(context: EngineContext): void {
+  const { selectedIds } = context.state.getSelection();
+  if (selectedIds.size !== 1) return;
+
+  const graph = context.state.getGraph();
+  const nodeId = [...selectedIds][0]!;
+  const node = graph.getNode(nodeId);
+  if (!node || node.type !== 'frame') return;
+
+  const children = node.components.children;
+  if (!children) return;
+
+  if (children.layout) {
+    // Remove auto-layout + clean up layoutChild on children
+    context.state.updateComponent(nodeId, 'children', { layout: null });
+    for (const childId of children.childrenIds) {
+      const child = graph.getNode(childId);
+      if (child?.components.layoutChild) {
+        context.state.removeComponent(childId, 'layoutChild');
+      }
+    }
+  } else {
+    // Add auto-layout with defaults
+    context.state.updateComponent(nodeId, 'children', { layout: DEFAULT_LAYOUT });
+  }
 }
