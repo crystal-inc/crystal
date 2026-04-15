@@ -1,0 +1,89 @@
+import type { BaseNode, NodeComponents } from './types';
+import type { Paint } from '@repo/paint';
+
+export function clonePaint(paint: Paint): Paint {
+  if (paint.type === 'solid') {
+    return { type: 'solid', color: { ...paint.color } };
+  }
+  return {
+    ...paint,
+    stops: paint.stops.map((s) => ({ ...s, color: { ...s.color } })),
+  } as Paint;
+}
+
+export function cloneNode(node: BaseNode): BaseNode {
+  const c = node.components;
+  const components: NodeComponents = {
+    transform: { ...c.transform },
+    appearance: { ...c.appearance },
+  };
+
+  if (c.fills) {
+    components.fills = {
+      fills: c.fills.fills.map((f) => ({ ...f, paint: clonePaint(f.paint) })),
+    };
+  }
+  if (c.strokes) {
+    components.strokes = {
+      strokes: c.strokes.strokes.map((s) => ({ ...s, paint: clonePaint(s.paint) })),
+    };
+  }
+  if (c.cornerRadius) {
+    const cr = c.cornerRadius.cornerRadius;
+    components.cornerRadius = {
+      cornerRadius: Array.isArray(cr) ? ([...cr] as [number, number, number, number]) : cr,
+    };
+  }
+  if (c.cornerSmoothing) {
+    components.cornerSmoothing = { ...c.cornerSmoothing };
+  }
+  if (c.children) {
+    components.children = { ...c.children, childrenIds: [...c.children.childrenIds] };
+  }
+  if (c.text) {
+    components.text = { ...c.text };
+  }
+  if (c.points) {
+    components.points = { points: c.points.points.map((p) => [...p] as [number, number]) };
+  }
+  if (c.arrowheads) {
+    components.arrowheads = { ...c.arrowheads };
+  }
+  if (c.image) {
+    components.image = { ...c.image };
+  }
+  if (c.effects) {
+    components.effects = {
+      effects: c.effects.effects.map((e) => ({
+        ...e,
+        color: e.color
+          ? typeof e.color === 'string'
+            ? e.color
+            : { ...e.color }
+          : undefined,
+        offset: e.offset ? { ...e.offset } : undefined,
+      })),
+    };
+  }
+  if (c.path) {
+    components.path = {
+      subPaths: c.path.subPaths.map((sp) => ({
+        ...sp,
+        vertices: sp.vertices.map((v) => ({
+          ...v,
+          handleIn: v.handleIn ? { ...v.handleIn } : null,
+          handleOut: v.handleOut ? { ...v.handleOut } : null,
+        })),
+      })),
+      fillRule: c.path.fillRule,
+    };
+  }
+
+  return {
+    id: node.id,
+    type: node.type,
+    name: node.name,
+    parentId: node.parentId,
+    components,
+  };
+}
