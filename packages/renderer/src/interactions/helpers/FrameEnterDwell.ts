@@ -1,5 +1,5 @@
 import type { EngineContext } from '../../core/EnginePlugin';
-import { getWorldTransform, getParentWorldOffset } from '@repo/engine/geometry';
+import { getParentWorldOffset } from '@repo/engine/geometry';
 import type { Bounds } from '@repo/engine/geometry';
 
 interface DragContext {
@@ -77,7 +77,7 @@ export class FrameEnterDwell {
     if (!node) return;
 
     // Re-verify overlap in case state changed between scheduling and committing.
-    const worldPos = getWorldTransform(graph, nodeId);
+    const worldPos = this.context.worldTransformCache.get(graph, nodeId);
     const t = node.components.transform;
     const draggedBounds: Bounds = { x: worldPos.x, y: worldPos.y, width: t.width, height: t.height };
     if (this.findDropTarget(draggedBounds, excludeIds) !== frameId) return;

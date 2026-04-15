@@ -11,7 +11,7 @@
  * - Highlights the candidate frame via DropHighlight while the node is hovering over it.
  * - On pointer up, flushes any pending frame entry and releases the escape lock.
  */
-import { getWorldTransform, getParentWorldOffset, getNodeWorldBounds } from '@repo/engine/geometry';
+import { getParentWorldOffset, getNodeWorldBounds } from '@repo/engine/geometry';
 import { hitTest, findDropTargetFrame } from '@repo/engine/scene';
 import { computeSnap, getSnapTargets, SNAP_THRESHOLD } from '@repo/engine/snapping';
 import type { Bounds, Point } from '@repo/engine/geometry';
@@ -82,7 +82,7 @@ export class NodeDragInteraction implements CanvasInteraction {
     const node = graph.getNode(nodeId);
     if (!node) return false;
 
-    const worldPos = getWorldTransform(graph, nodeId);
+    const worldPos = this.context.worldTransformCache.get(graph, nodeId);
     const descendants = graph.getDescendants(nodeId);
     const excludeIds = new Set([nodeId, ...descendants.map((d) => d.id)]);
 

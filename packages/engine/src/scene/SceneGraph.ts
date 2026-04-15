@@ -39,8 +39,8 @@ function cloneNode(node: BaseNode): BaseNode {
       cornerRadius: Array.isArray(cr) ? ([...cr] as [number, number, number, number]) : cr,
     };
   }
-  if ((c as any).cornerSmoothing) {
-    (components as any).cornerSmoothing = { ...(c as any).cornerSmoothing };
+  if (c.cornerSmoothing) {
+    components.cornerSmoothing = { ...c.cornerSmoothing };
   }
   if (c.children) {
     components.children = { ...c.children, childrenIds: [...c.children.childrenIds] };
@@ -485,6 +485,13 @@ export class SceneGraph {
     return this.structuralVersion;
   }
 
+  /**
+   * Returns the set of node IDs that changed since the last flush, then resets
+   * the internal tracker. Structural changes (add/remove/move) produce `'__all__'`.
+   *
+   * @internal Single-consumer API — only DirtyTracker should call this.
+   * A second consumer would steal changes and cause the renderer to miss updates.
+   */
   flushChangedNodeIds(): Set<string> {
     const result = this.changedNodeIds;
     this.changedNodeIds = new Set();

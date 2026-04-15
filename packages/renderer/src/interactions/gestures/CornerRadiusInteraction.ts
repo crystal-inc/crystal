@@ -1,4 +1,3 @@
-import { getWorldTransform } from '@repo/engine/geometry';
 import type { Point } from '@repo/engine/geometry';
 import type { EngineContext } from '../../core/EnginePlugin';
 import type { CanvasInteraction } from '../CanvasInteraction';
@@ -53,7 +52,7 @@ export class CornerRadiusInteraction implements CanvasInteraction {
     if (!node) return false;
 
     const viewport = this.context.state.getViewport();
-    const world = getWorldTransform(graph, nodeId);
+    const world = this.context.worldTransformCache.get(graph, nodeId);
     const rad = (world.rotation * Math.PI) / 180;
     const cos = Math.cos(rad);
     const sin = Math.sin(rad);

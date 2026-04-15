@@ -1,4 +1,5 @@
 import { useSelectionStore } from '@/features/editor/core/stores/selection'
+import { useShallow } from 'zustand/react/shallow'
 
 /** Only selected IDs — re-renders only on selection change. */
 export function useSelectedIds() {
@@ -20,17 +21,20 @@ export function useDropTargetFrameId() {
   return useSelectionStore((s) => s.dropTargetFrameId)
 }
 
-/** Only selection action functions — NEVER re-renders (stable refs). */
+/** Only selection action functions — NEVER re-renders (stable refs, stable object). */
 export function useSelectionActions() {
-  const select = useSelectionStore((s) => s.select)
-  const setSelection = useSelectionStore((s) => s.setSelection)
-  const deselect = useSelectionStore((s) => s.deselect)
-  const clearSelection = useSelectionStore((s) => s.clearSelection)
-  const toggleSelect = useSelectionStore((s) => s.toggleSelect)
-  const setHovered = useSelectionStore((s) => s.setHovered)
-  const setDropTargetFrame = useSelectionStore((s) => s.setDropTargetFrame)
-  const setEditingPathId = useSelectionStore((s) => s.setEditingPathId)
-  return { select, setSelection, deselect, clearSelection, toggleSelect, setHovered, setDropTargetFrame, setEditingPathId }
+  return useSelectionStore(
+    useShallow((s) => ({
+      select: s.select,
+      setSelection: s.setSelection,
+      deselect: s.deselect,
+      clearSelection: s.clearSelection,
+      toggleSelect: s.toggleSelect,
+      setHovered: s.setHovered,
+      setDropTargetFrame: s.setDropTargetFrame,
+      setEditingPathId: s.setEditingPathId,
+    })),
+  )
 }
 
 /**
