@@ -110,6 +110,14 @@ export class NodeSyncRenderer extends BaseRenderer {
     }
   }
 
+  /**
+   * Fast path: update only the specific dirty shapes without full tree reconciliation.
+   *
+   * Invariant: this method is only called when dirty.nodes does NOT contain '__all__'.
+   * Structural changes (add/remove/move/reparent/page switch) always produce '__all__',
+   * which routes to syncAll() instead. Therefore this method can safely assume that
+   * every dirty node ID already has a corresponding shape in the active page group.
+   */
   private syncTargeted(dirtyIds: Set<string>): void {
     if (!this.activePageId) return;
     const group = this.pageGroups.get(this.activePageId);
