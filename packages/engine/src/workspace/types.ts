@@ -8,17 +8,23 @@ export interface CanvasBackground {
   color: string;
 }
 
-export interface Workspace {
+export interface WorkspaceSettings {
+  canvasBackground: CanvasBackground;
+}
+
+export interface SerializedWorkspace {
   id: string;
   name: string;
   createdAt: number;
   updatedAt: number;
   activePageId: string;
   pageIds: string[];
-  canvasBackground: CanvasBackground;
+  settings: WorkspaceSettings;
+  /** @deprecated Legacy field — kept for backwards-compatible deserialization. */
+  canvasBackground?: CanvasBackground;
 }
 
-export interface Page {
+export interface SerializedPage {
   id: string;
   workspaceId: string;
   name: string;
@@ -36,12 +42,12 @@ export interface WorkspaceMetadata {
 
 export interface StorageAdapter {
   listWorkspaces(): Promise<WorkspaceMetadata[]>;
-  loadWorkspace(id: string): Promise<Workspace | null>;
-  saveWorkspace(workspace: Workspace): Promise<void>;
+  loadWorkspace(id: string): Promise<SerializedWorkspace | null>;
+  saveWorkspace(workspace: SerializedWorkspace): Promise<void>;
   deleteWorkspace(id: string): Promise<void>;
 
-  loadPage(id: string): Promise<Page | null>;
-  savePage(page: Page): Promise<void>;
+  loadPage(id: string): Promise<SerializedPage | null>;
+  savePage(page: SerializedPage): Promise<void>;
   deletePage(id: string): Promise<void>;
   deletePagesForWorkspace(workspaceId: string): Promise<void>;
 }

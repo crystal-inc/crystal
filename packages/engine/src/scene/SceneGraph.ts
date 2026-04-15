@@ -5,37 +5,21 @@ import { cloneNode } from '../nodes/clone';
 import { migrateFill, migrateStroke, migrateEffect } from '@repo/paint';
 import type { NodeLifecycleHooks } from '../workspace/hooks';
 
-export interface Page {
-  id: string;
-  name: string;
-}
-
 export interface SceneSnapshot {
   nodes: Map<string, BaseNode>;
-  pages?: Page[];
-  pageChildren?: Map<string, string[]>;
-  activePageId?: string;
+  rootIds: string[];
 }
 
 export class SceneGraph {
   private nodes = new Map<string, BaseNode>();
   private version = 0;
   private structuralVersion = 0;
-  private pages: Page[] = [];
-  private pageChildren = new Map<string, string[]>();
-  private activePageId = '';
+  private rootIds: string[] = [];
   private changedNodeIds = new Set<string>();
   private hooks?: NodeLifecycleHooks;
   private _batchDepth = 0;
   private _batchDirty = false;
   private _batchStructuralDirty = false;
-
-  constructor() {
-    const defaultPage: Page = { id: 'page_1', name: 'Page 1' };
-    this.pages = [defaultPage];
-    this.pageChildren.set(defaultPage.id, []);
-    this.activePageId = defaultPage.id;
-  }
 
   setHooks(hooks: NodeLifecycleHooks): void {
     this.hooks = hooks;
@@ -106,23 +90,21 @@ export class SceneGraph {
       } else {
         // Parent missing or can't accept children — fall back to root
         newNode.parentId = null;
-        const pageRoots = this.pageChildren.get(this.activePageId)!;
         if (index !== undefined) {
-          this.pageChildren.set(this.activePageId, [
-            ...pageRoots.slice(0, index), node.id, ...pageRoots.slice(index),
-          ]);
+          this.rootIds = [
+            ...this.rootIds.slice(0, index), node.id, ...this.rootIds.slice(index),
+          ];
         } else {
-          this.pageChildren.set(this.activePageId, [...pageRoots, node.id]);
+          this.rootIds = [...this.rootIds, node.id];
         }
       }
     } else {
-      const pageRoots = this.pageChildren.get(this.activePageId)!;
       if (index !== undefined) {
-        this.pageChildren.set(this.activePageId, [
-          ...pageRoots.slice(0, index), node.id, ...pageRoots.slice(index),
-        ]);
+        this.rootIds = [
+          ...this.rootIds.slice(0, index), node.id, ...this.rootIds.slice(index),
+        ];
       } else {
-        this.pageChildren.set(this.activePageId, [...pageRoots, node.id]);
+        this.rootIds = [...this.rootIds, node.id];
       }
     }
     this.changedNodeIds.add('__all__');
@@ -169,13 +151,12 @@ export class SceneGraph {
       this.nodes.delete(removeId);
       if (removed) this.hooks?.onNodeRemoved?.(removeId, removed);
     }
-    for (const [pageId, children] of this.pageChildren) {
-      const idx = children.indexOf(id);
-      if (idx !== -1) {
-        this.pageChildren.set(pageId, children.filter((rid) => rid !== id));
-        break;
-      }
+
+    const idx = this.rootIds.indexOf(id);
+    if (idx !== -1) {
+      this.rootIds = this.rootIds.filter((rid) => rid !== id);
     }
+
     this.changedNodeIds.add('__all__');
     this.bumpStructural();
   }
@@ -202,12 +183,9 @@ export class SceneGraph {
         });
       }
     } else {
-      for (const [pageId, children] of this.pageChildren) {
-        const idx = children.indexOf(id);
-        if (idx !== -1) {
-          this.pageChildren.set(pageId, children.filter((rid) => rid !== id));
-          break;
-        }
+      const idx = this.rootIds.indexOf(id);
+      if (idx !== -1) {
+        this.rootIds = this.rootIds.filter((rid) => rid !== id);
       }
     }
 
@@ -232,23 +210,21 @@ export class SceneGraph {
       } else {
         // Target parent missing or can't accept children — fall back to root
         resolvedParentId = null;
-        const pageRoots = this.pageChildren.get(this.activePageId)!;
         if (index !== undefined) {
-          this.pageChildren.set(this.activePageId, [
-            ...pageRoots.slice(0, index), id, ...pageRoots.slice(index),
-          ]);
+          this.rootIds = [
+            ...this.rootIds.slice(0, index), id, ...this.rootIds.slice(index),
+          ];
         } else {
-          this.pageChildren.set(this.activePageId, [...pageRoots, id]);
+          this.rootIds = [...this.rootIds, id];
         }
       }
     } else {
-      const pageRoots = this.pageChildren.get(this.activePageId)!;
       if (index !== undefined) {
-        this.pageChildren.set(this.activePageId, [
-          ...pageRoots.slice(0, index), id, ...pageRoots.slice(index),
-        ]);
+        this.rootIds = [
+          ...this.rootIds.slice(0, index), id, ...this.rootIds.slice(index),
+        ];
       } else {
-        this.pageChildren.set(this.activePageId, [...pageRoots, id]);
+        this.rootIds = [...this.rootIds, id];
       }
     }
 
@@ -267,6 +243,12 @@ export class SceneGraph {
         children: { ...parent.components.children, childrenIds: newOrder },
       },
     });
+    this.changedNodeIds.add('__all__');
+    this.bumpStructural();
+  }
+
+  reorderRootIds(newOrder: string[]): void {
+    this.rootIds = [...newOrder];
     this.changedNodeIds.add('__all__');
     this.bumpStructural();
   }
@@ -313,14 +295,6 @@ export class SceneGraph {
 
   // --- Reads ---
 
-  getPages(): readonly Page[] {
-    return this.pages;
-  }
-
-  getActivePage(): string {
-    return this.activePageId;
-  }
-
   getNode(id: string): BaseNode | undefined {
     return this.nodes.get(id);
   }
@@ -331,111 +305,8 @@ export class SceneGraph {
     return this.nodes.get(node.parentId) ?? null;
   }
 
-  addPage(page: Page, index?: number): void {
-    if (index !== undefined) {
-      this.pages = [...this.pages.slice(0, index), page, ...this.pages.slice(index)];
-    } else {
-      this.pages = [...this.pages, page];
-    }
-    this.pageChildren.set(page.id, []);
-    this.changedNodeIds.add('__all__');
-    this.bumpStructural();
-  }
-
-  setActivePage(pageId: string): void {
-    if (!this.pageChildren.has(pageId)) return;
-    this.activePageId = pageId;
-    this.changedNodeIds.add('__all__');
-    this.bumpStructural();
-  }
-
-  removePage(pageId: string): void {
-    if (this.pages.length <= 1) return;
-
-    const children = this.pageChildren.get(pageId);
-    if (!children) return;
-
-    // Remove all root nodes and their descendants
-    for (const rootId of [...children]) {
-      this.removeNode(rootId);
-    }
-    this.pageChildren.delete(pageId);
-    this.pages = this.pages.filter((p) => p.id !== pageId);
-
-    if (this.activePageId === pageId) {
-      this.activePageId = this.pages[0]!.id;
-    }
-
-    this.changedNodeIds.add('__all__');
-    this.bumpStructural();
-  }
-
-  renamePage(pageId: string, name: string): void {
-    this.pages = this.pages.map((p) => (p.id === pageId ? { ...p, name } : p));
-    this.changedNodeIds.add('__all__');
-    this.bumpVersion();
-  }
-
-  reorderPages(newOrder: string[]): void {
-    const pageMap = new Map(this.pages.map((p) => [p.id, p]));
-    this.pages = newOrder.map((id) => pageMap.get(id)!).filter(Boolean);
-    this.changedNodeIds.add('__all__');
-    this.bumpStructural();
-  }
-
-  duplicatePage(pageId: string, idGenerator: () => string): Page | undefined {
-    const children = this.pageChildren.get(pageId);
-    if (!children) return undefined;
-
-    const newPageId = idGenerator();
-    const newPage: Page = {
-      id: newPageId,
-      name: `${this.pages.find((p) => p.id === pageId)!.name} (copy)`,
-    };
-
-    // Build ID remap: old → new
-    const idMap = new Map<string, string>();
-    const collectIds = (nodeId: string) => {
-      idMap.set(nodeId, idGenerator());
-      const node = this.nodes.get(nodeId);
-      if (node && hasComponent(node, 'children')) {
-        for (const childId of node.components.children.childrenIds) {
-          collectIds(childId);
-        }
-      }
-    };
-    for (const rootId of children) {
-      collectIds(rootId);
-    }
-
-    // Clone nodes with remapped IDs
-    for (const [oldId, newId] of idMap) {
-      const original = this.nodes.get(oldId)!;
-      const cloned = cloneNode(original);
-      cloned.id = newId;
-      cloned.parentId = cloned.parentId ? (idMap.get(cloned.parentId) ?? null) : null;
-      if (hasComponent(cloned, 'children')) {
-        cloned.components.children = {
-          ...cloned.components.children,
-          childrenIds: cloned.components.children.childrenIds.map((cid) => idMap.get(cid) ?? cid),
-        };
-      }
-      this.nodes.set(newId, cloned);
-    }
-
-    // Set up new page with remapped root IDs
-    const newRootIds = children.map((id) => idMap.get(id)!);
-    const pageIndex = this.pages.findIndex((p) => p.id === pageId);
-    this.pages = [...this.pages.slice(0, pageIndex + 1), newPage, ...this.pages.slice(pageIndex + 1)];
-    this.pageChildren.set(newPageId, newRootIds);
-
-    this.changedNodeIds.add('__all__');
-    this.bumpStructural();
-    return newPage;
-  }
-
   getRootIds(): readonly string[] {
-    return this.pageChildren.get(this.activePageId) ?? [];
+    return this.rootIds;
   }
 
   getAllNodes(): ReadonlyMap<string, BaseNode> {
@@ -525,14 +396,9 @@ export class SceneGraph {
     for (const [id, node] of this.nodes) {
       clonedNodes.set(id, cloneNode(node));
     }
-    const clonedPageChildren = new Map<string, string[]>(
-      [...this.pageChildren].map(([id, arr]) => [id, [...arr]]),
-    );
     return {
       nodes: clonedNodes,
-      pages: this.pages.map((p) => ({ ...p })),
-      pageChildren: clonedPageChildren,
-      activePageId: this.activePageId,
+      rootIds: [...this.rootIds],
     };
   }
 
@@ -563,19 +429,7 @@ export class SceneGraph {
       }
     }
 
-    // Restore pages (backwards-compatible)
-    if (snapshot.pages && snapshot.pageChildren && snapshot.activePageId) {
-      this.pages = snapshot.pages.map((p) => ({ ...p }));
-      this.pageChildren = new Map<string, string[]>(
-        [...snapshot.pageChildren].map(([k, v]) => [k, [...v]]),
-      );
-      this.activePageId = snapshot.activePageId;
-    } else {
-      const defaultPage: Page = { id: 'page_1', name: 'Page 1' };
-      this.pages = [defaultPage];
-      this.pageChildren = new Map([['page_1', []]]);
-      this.activePageId = 'page_1';
-    }
+    this.rootIds = [...(snapshot.rootIds ?? [])];
     this.changedNodeIds.add('__all__');
     this.bumpStructural();
   }
