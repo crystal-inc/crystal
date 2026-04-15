@@ -34,6 +34,7 @@ export class MarqueeRenderer extends BaseRenderer {
   setMarquee(marquee: MarqueeState | null): void {
     this.marquee = marquee;
     this.draw();
+    this.context.requestRender();
   }
 
   private draw(): void {

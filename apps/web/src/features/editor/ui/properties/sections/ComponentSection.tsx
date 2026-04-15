@@ -1,11 +1,11 @@
 import { useComponentSection } from '../hooks/useComponentSection';
-import { useSelection } from '@/features/editor/core/hooks';
+import { useSelectionActions } from '@/features/editor/core/hooks';
 import { Select } from '@repo/ui-kit/inputs/Select';
 import { Properties } from '../index';
 
 export function ComponentSection({ nodeId }: { nodeId: string }) {
   const data = useComponentSection(nodeId);
-  const { select } = useSelection();
+  const { select } = useSelectionActions();
 
   if (!data) return null;
 

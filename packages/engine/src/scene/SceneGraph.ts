@@ -1,6 +1,7 @@
 import type { BaseNode, NodeComponents, OptionalComponentKey } from '../nodes/types';
 import { hasComponent, canAcceptChild } from '../nodes/guards';
 import { roundTransform } from '../nodes/roundTransform';
+import { cloneNode, clonePaint } from '../nodes/clone';
 import { migrateFill, migrateStroke, migrateEffect, type ColorStyle } from '@repo/paint';
 
 export interface Page {
@@ -24,6 +25,7 @@ export class SceneGraph {
   private pages: Page[] = [];
   private pageChildren = new Map<string, string[]>();
   private activePageId = '';
+  private changedNodeIds = new Set<string>();
 
   constructor() {
     const defaultPage: Page = { id: 'page_1', name: 'Page 1' };
@@ -85,6 +87,7 @@ export class SceneGraph {
         this.pageChildren.set(this.activePageId, [...pageRoots, node.id]);
       }
     }
+    this.changedNodeIds.add('__all__');
     this.structuralVersion++;
     this.version++;
   }
@@ -134,6 +137,7 @@ export class SceneGraph {
         break;
       }
     }
+    this.changedNodeIds.add('__all__');
     this.structuralVersion++;
     this.version++;
   }
@@ -211,6 +215,7 @@ export class SceneGraph {
     }
 
     this.nodes.set(id, { ...node, parentId: resolvedParentId });
+    this.changedNodeIds.add('__all__');
     this.structuralVersion++;
     this.version++;
   }
@@ -225,6 +230,7 @@ export class SceneGraph {
         children: { ...parent.components.children, childrenIds: newOrder },
       },
     });
+    this.changedNodeIds.add('__all__');
     this.structuralVersion++;
     this.version++;
   }
@@ -232,7 +238,8 @@ export class SceneGraph {
   updateNode(id: string, partial: Partial<Pick<BaseNode, 'name'>>): void {
     const node = this.nodes.get(id);
     if (!node) return;
-    this.nodes.set(id, { ...node, ...partial });
+    Object.assign(node, partial);
+    this.changedNodeIds.add(id);
     this.version++;
   }
 
@@ -245,13 +252,12 @@ export class SceneGraph {
     if (!node) return;
     const value = key === 'transform' ? roundTransform(partial) : partial;
     const existing = node.components[key];
-    this.nodes.set(nodeId, {
-      ...node,
-      components: {
-        ...node.components,
-        [key]: existing ? { ...existing, ...value } : value,
-      },
-    });
+    if (existing) {
+      Object.assign(existing, value);
+    } else {
+      (node.components as any)[key] = { ...value };
+    }
+    this.changedNodeIds.add(nodeId);
     this.version++;
   }
 
@@ -263,6 +269,7 @@ export class SceneGraph {
       ...node,
       components: rest as NodeComponents,
     });
+    this.changedNodeIds.add('__all__');
     this.version++;
   }
 
@@ -293,6 +300,7 @@ export class SceneGraph {
       this.pages = [...this.pages, page];
     }
     this.pageChildren.set(page.id, []);
+    this.changedNodeIds.add('__all__');
     this.structuralVersion++;
     this.version++;
   }
@@ -300,6 +308,7 @@ export class SceneGraph {
   setActivePage(pageId: string): void {
     if (!this.pageChildren.has(pageId)) return;
     this.activePageId = pageId;
+    this.changedNodeIds.add('__all__');
     this.structuralVersion++;
     this.version++;
   }
@@ -321,18 +330,21 @@ export class SceneGraph {
       this.activePageId = this.pages[0]!.id;
     }
 
+    this.changedNodeIds.add('__all__');
     this.structuralVersion++;
     this.version++;
   }
 
   renamePage(pageId: string, name: string): void {
     this.pages = this.pages.map((p) => (p.id === pageId ? { ...p, name } : p));
+    this.changedNodeIds.add('__all__');
     this.version++;
   }
 
   reorderPages(newOrder: string[]): void {
     const pageMap = new Map(this.pages.map((p) => [p.id, p]));
     this.pages = newOrder.map((id) => pageMap.get(id)!).filter(Boolean);
+    this.changedNodeIds.add('__all__');
     this.structuralVersion++;
     this.version++;
   }
@@ -365,7 +377,7 @@ export class SceneGraph {
     // Clone nodes with remapped IDs
     for (const [oldId, newId] of idMap) {
       const original = this.nodes.get(oldId)!;
-      const cloned = structuredClone(original);
+      const cloned = cloneNode(original);
       cloned.id = newId;
       cloned.parentId = cloned.parentId ? (idMap.get(cloned.parentId) ?? null) : null;
       if (hasComponent(cloned, 'children')) {
@@ -383,6 +395,7 @@ export class SceneGraph {
     this.pages = [...this.pages.slice(0, pageIndex + 1), newPage, ...this.pages.slice(pageIndex + 1)];
     this.pageChildren.set(newPageId, newRootIds);
 
+    this.changedNodeIds.add('__all__');
     this.structuralVersion++;
     this.version++;
     return newPage;
@@ -402,6 +415,19 @@ export class SceneGraph {
 
   getStructuralVersion(): number {
     return this.structuralVersion;
+  }
+
+  /**
+   * Returns the set of node IDs that changed since the last flush, then resets
+   * the internal tracker. Structural changes (add/remove/move) produce `'__all__'`.
+   *
+   * @internal Single-consumer API — only DirtyTracker should call this.
+   * A second consumer would steal changes and cause the renderer to miss updates.
+   */
+  flushChangedNodeIds(): Set<string> {
+    const result = this.changedNodeIds;
+    this.changedNodeIds = new Set();
+    return result;
   }
 
   /** Walk up from parentId until a parent that accepts the child is found. Returns null for root. */
@@ -471,6 +497,7 @@ export class SceneGraph {
 
   addColorStyle(style: ColorStyle): void {
     this.colorStyles.set(style.id, style);
+    this.changedNodeIds.add('__all__');
     this.version++;
   }
 
@@ -478,11 +505,13 @@ export class SceneGraph {
     const existing = this.colorStyles.get(id);
     if (!existing) return;
     this.colorStyles.set(id, { ...existing, ...partial, id });
+    this.changedNodeIds.add('__all__');
     this.version++;
   }
 
   removeColorStyle(id: string): void {
     if (this.colorStyles.delete(id)) {
+      this.changedNodeIds.add('__all__');
       this.version++;
     }
   }
@@ -490,19 +519,34 @@ export class SceneGraph {
   // --- Snapshot ---
 
   snapshot(): SceneSnapshot {
-    return {
-      nodes: structuredClone(this.nodes),
-      colorStyles: structuredClone(this.colorStyles),
-      pages: [...this.pages],
-      pageChildren: new Map(
-        Array.from(this.pageChildren.entries()).map(([k, v]) => [k, [...v]]),
+    const clonedNodes = new Map<string, BaseNode>();
+    for (const [id, node] of this.nodes) {
+      clonedNodes.set(id, cloneNode(node));
+    }
+    const clonedColorStyles = new Map(
+      [...this.colorStyles].map(
+        ([id, cs]) => [id, { ...cs, paint: clonePaint(cs.paint) }] as const,
       ),
+    );
+    const clonedPageChildren = new Map<string, string[]>(
+      [...this.pageChildren].map(([id, arr]) => [id, [...arr]]),
+    );
+    return {
+      nodes: clonedNodes,
+      colorStyles: clonedColorStyles,
+      pages: this.pages.map((p) => ({ ...p })),
+      pageChildren: clonedPageChildren,
       activePageId: this.activePageId,
     };
   }
 
   restore(snapshot: SceneSnapshot, options?: { skipMigration?: boolean }): void {
-    this.nodes = structuredClone(snapshot.nodes);
+    // Deep-clone nodes from snapshot via manual clone (avoids structuredClone)
+    const clonedNodes = new Map<string, BaseNode>();
+    for (const [id, node] of snapshot.nodes) {
+      clonedNodes.set(id, cloneNode(node));
+    }
+    this.nodes = clonedNodes;
 
     // Migrate legacy fills/strokes (old hex string format → new Paint format).
     // Skippable for in-memory restores where data is already in the new format
@@ -528,15 +572,21 @@ export class SceneGraph {
     }
 
     // Restore colorStyles (backwards-compatible)
-    this.colorStyles = snapshot.colorStyles
-      ? structuredClone(snapshot.colorStyles)
-      : new Map();
+    if (snapshot.colorStyles) {
+      this.colorStyles = new Map(
+        [...snapshot.colorStyles].map(
+          ([id, cs]) => [id, { ...cs, paint: clonePaint(cs.paint) }] as const,
+        ),
+      );
+    } else {
+      this.colorStyles = new Map();
+    }
 
     // Restore pages (backwards-compatible)
     if (snapshot.pages && snapshot.pageChildren && snapshot.activePageId) {
-      this.pages = [...snapshot.pages];
-      this.pageChildren = new Map(
-        Array.from(snapshot.pageChildren.entries()).map(([k, v]) => [k, [...v]]),
+      this.pages = snapshot.pages.map((p) => ({ ...p }));
+      this.pageChildren = new Map<string, string[]>(
+        [...snapshot.pageChildren].map(([k, v]) => [k, [...v]]),
       );
       this.activePageId = snapshot.activePageId;
     } else {
@@ -545,6 +595,7 @@ export class SceneGraph {
       this.pageChildren = new Map([['page_1', []]]);
       this.activePageId = 'page_1';
     }
+    this.changedNodeIds.add('__all__');
     this.structuralVersion++;
     this.version++;
   }

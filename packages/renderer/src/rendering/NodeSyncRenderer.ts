@@ -37,8 +37,12 @@ export class NodeSyncRenderer extends BaseRenderer {
     return dirty.nodes.size > 0;
   }
 
-  update(_dirty: DirtyFlags): void {
-    this.syncAll();
+  update(dirty: DirtyFlags): void {
+    if (dirty.nodes.has('__all__')) {
+      this.syncAll();
+    } else {
+      this.syncTargeted(dirty.nodes);
+    }
   }
 
   /** Look up a shape by node ID in the active page. */
@@ -101,6 +105,31 @@ export class NodeSyncRenderer extends BaseRenderer {
       const shape = group.shapes.get(rootIds[i]!);
       if (shape && i < group.container.children.length && shape.container.parent === group.container && group.container.children[i] !== shape.container) {
         group.container.setChildIndex(shape.container, i);
+      }
+    }
+  }
+
+  /**
+   * Fast path: update only the specific dirty shapes without full tree reconciliation.
+   *
+   * Invariant: this method is only called when dirty.nodes does NOT contain '__all__'.
+   * Structural changes (add/remove/move/reparent/page switch) always produce '__all__',
+   * which routes to syncAll() instead. Therefore this method can safely assume that
+   * every dirty node ID already has a corresponding shape in the active page group.
+   */
+  private syncTargeted(dirtyIds: Set<string>): void {
+    if (!this.activePageId) return;
+    const group = this.pageGroups.get(this.activePageId);
+    if (!group) return;
+
+    const graph = this.context.state.getGraph();
+    const allNodes = graph.getAllNodes();
+
+    for (const id of dirtyIds) {
+      const node = allNodes.get(id);
+      const shape = group.shapes.get(id);
+      if (node && shape) {
+        shape.update(node);
       }
     }
   }

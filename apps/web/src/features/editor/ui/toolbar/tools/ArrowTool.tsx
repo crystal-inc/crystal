@@ -1,9 +1,9 @@
 import { ArrowUpRight } from 'lucide-react'
-import { useTool } from '@/features/editor/core/hooks'
+import { useActiveTool } from '@/features/editor/core/hooks'
 import { Toolbar } from '../index'
 
 export function ArrowTool() {
-  const { activeTool, activeSubTools, setSubTool } = useTool()
+  const { activeTool, activeSubTools, setSubTool } = useActiveTool()
   const isActive = activeTool === 'shapes' && activeSubTools['shapes'] === 'arrow'
   return (
     <Toolbar.Button active={isActive} onClick={() => setSubTool('shapes', 'arrow')} label="Arrow">

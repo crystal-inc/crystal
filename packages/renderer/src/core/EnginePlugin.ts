@@ -3,6 +3,7 @@ import type { Application, Container } from 'pixi.js';
 import type { CanvasStateProvider, DirtyFlags } from '../types';
 import type { KeyboardEmitter } from './KeyboardEmitter';
 import type { TextEditingManager } from '../interactions/TextEditingManager';
+import type { WorldTransformCache } from '@repo/engine/geometry';
 
 export interface Disposable {
   destroy(): void;
@@ -25,5 +26,7 @@ export interface EngineContext {
   keyboard: KeyboardEmitter;
   dirtyTracker: { flush(): DirtyFlags; markAll(): void; markNode(id: string): void };
   getPlugin<T>(name: string): T | undefined;
+  requestRender: () => void;
   textEditing: TextEditingManager | null;
+  worldTransformCache: WorldTransformCache;
 }
