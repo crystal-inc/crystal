@@ -28,7 +28,7 @@ export class BackgroundRenderer extends BaseRenderer {
   private drawBackground(): void {
     const { app } = this.context;
     const { x: viewportX, y: viewportY, scale } = this.context.state.getViewport();
-    const { background, dotColor } = this.context.state.getTheme();
+    const { background, dotColor, backgroundPattern } = this.context.state.getTheme();
 
     app.renderer.background.color = background;
 
@@ -37,11 +37,21 @@ export class BackgroundRenderer extends BaseRenderer {
 
     this.graphics.clear();
 
-    // 1-unit pixel grid — shows when zoom makes individual pixels readable
-    this.drawPixelGrid(viewportX, viewportY, scale, screenWidth, screenHeight, dotColor);
+    // Pixel grid presence: 0 (below threshold) → 1 (fully visible).
+    // Used to crossfade dots out as pixel grid fades in.
+    const gridPresence = scale < PIXEL_GRID_MIN_SPACING
+      ? 0
+      : Math.min(1, (scale - PIXEL_GRID_MIN_SPACING) / PIXEL_GRID_MIN_SPACING);
 
-    // Dot grid with progressive LOD
-    this.drawDotGrid(viewportX, viewportY, scale, screenWidth, screenHeight, dotColor);
+    // 1-unit pixel grid — always drawn when zoom is high enough
+    if (gridPresence > 0) {
+      this.drawPixelGrid(viewportX, viewportY, scale, screenWidth, screenHeight, dotColor, gridPresence);
+    }
+
+    // Dot grid — fades out as pixel grid takes over, hidden when pattern is 'plain'
+    if (backgroundPattern !== 'plain' && gridPresence < 1) {
+      this.drawDotGrid(viewportX, viewportY, scale, screenWidth, screenHeight, dotColor, 1 - gridPresence);
+    }
   }
 
   /**
@@ -52,12 +62,9 @@ export class BackgroundRenderer extends BaseRenderer {
   private drawPixelGrid(
     viewportX: number, viewportY: number, scale: number,
     screenWidth: number, screenHeight: number, color: number,
+    presence: number,
   ): void {
-    // spacing = scale because 1 world-unit = `scale` screen pixels
-    if (scale < PIXEL_GRID_MIN_SPACING) return;
-
-    // Fade in as spacing grows past threshold
-    const alpha = Math.min(0.15, (scale - PIXEL_GRID_MIN_SPACING) / PIXEL_GRID_MIN_SPACING * 0.15);
+    const alpha = presence * 0.15;
     if (alpha <= 0) return;
 
     const offsetX = ((viewportX % scale) + scale) % scale;
@@ -78,6 +85,7 @@ export class BackgroundRenderer extends BaseRenderer {
   private drawDotGrid(
     viewportX: number, viewportY: number, scale: number,
     screenWidth: number, screenHeight: number, dotColor: number,
+    fade: number,
   ): void {
     let spacing = DOT_SPACING * scale;
     while (spacing < DOT_LOD_THRESHOLD) {
@@ -86,7 +94,7 @@ export class BackgroundRenderer extends BaseRenderer {
 
     if (spacing < DOT_MIN_SPACING) return;
 
-    const alpha = Math.min(1, (spacing - DOT_MIN_SPACING) / (DOT_LOD_THRESHOLD - DOT_MIN_SPACING));
+    const alpha = Math.min(1, (spacing - DOT_MIN_SPACING) / (DOT_LOD_THRESHOLD - DOT_MIN_SPACING)) * fade;
 
     const offsetX = ((viewportX % spacing) + spacing) % spacing;
     const offsetY = ((viewportY % spacing) + spacing) % spacing;
