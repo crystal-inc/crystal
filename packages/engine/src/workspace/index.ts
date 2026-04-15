@@ -3,4 +3,6 @@ export type {
   Page,
   WorkspaceMetadata,
   StorageAdapter,
+  CanvasBackground,
+  CanvasBackgroundPattern,
 } from './types';

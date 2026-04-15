@@ -8,7 +8,7 @@ import { useViewportStore } from './viewport';
 import { useSelectionStore } from './selection';
 import { useEditingStore } from './editing';
 import { useToolStore } from './tools';
-import type { Workspace, Page } from '@repo/engine/workspace';
+import type { Workspace, Page, CanvasBackground } from '@repo/engine/workspace';
 
 /**
  * In-memory cache of deserialized scene snapshots per page. Kept outside Zustand
@@ -35,6 +35,9 @@ interface WorkspaceState {
   reorderPages: (newOrder: string[]) => void;
   duplicatePage: (id: string) => void;
   switchPage: (id: string) => void;
+
+  setCanvasBackground: (partial: Partial<CanvasBackground>) => void;
+  getCanvasBackground: () => CanvasBackground;
 
   save: () => Promise<void>;
 }
@@ -124,6 +127,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
       updatedAt: now,
       activePageId: pageId,
       pageIds: [pageId],
+      canvasBackground: { pattern: 'dots', color: '#f5f5f5' },
     };
 
     await storage.saveWorkspace(workspace);
@@ -365,6 +369,19 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
 
     const updatedWs = { ...workspace, activePageId: id, updatedAt: Date.now() };
     set({ workspace: updatedWs, activePageId: id, pages: nextPages });
+  },
+
+  setCanvasBackground: (partial) => {
+    const { workspace } = get();
+    if (!workspace) return;
+    const current = workspace.canvasBackground;
+    const updated = { ...workspace, canvasBackground: { ...current, ...partial }, updatedAt: Date.now() };
+    set({ workspace: updated });
+  },
+
+  getCanvasBackground: () => {
+    const { workspace } = get();
+    return workspace!.canvasBackground;
   },
 
   save: async () => {
