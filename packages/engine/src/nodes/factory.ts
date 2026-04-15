@@ -1,33 +1,22 @@
 import type { BaseNode, NodeComponents, NodeType, TransformComponent } from './types';
-import { NODE_DEFAULTS, DEFAULT_TRANSFORM, DEFAULT_APPEARANCE } from './defaults';
+import { getNodeDefaults, DEFAULT_TRANSFORM, DEFAULT_APPEARANCE } from './defaults';
 import { roundTransform } from './roundTransform';
-
-let idCounter = 0;
-let idGenerator: () => string = () => `node_${++idCounter}`;
-
-export function setIdGenerator(fn: () => string): void {
-  idGenerator = fn;
-}
-
-export function generateId(): string {
-  return idGenerator();
-}
+import { generateId } from '@repo/shared/utils/id';
 
 export function createNode(
   type: NodeType,
   transform?: Partial<TransformComponent>,
   overrides?: Partial<NodeComponents>,
 ): BaseNode {
-  const defaults = NODE_DEFAULTS[type] ?? {};
   return {
-    id: idGenerator(),
+    id: generateId(),
     type,
     name: type,
     parentId: null,
     components: {
       transform: roundTransform({ ...DEFAULT_TRANSFORM, ...transform }),
       appearance: { ...DEFAULT_APPEARANCE },
-      ...structuredClone(defaults),
+      ...getNodeDefaults(type),
       ...overrides,
     },
   };

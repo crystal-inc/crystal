@@ -1,4 +1,4 @@
-import { nanoid } from 'nanoid';
+import { generateId } from '@repo/shared/utils/id';
 import type { FigmaBlob, FigmaNodeChange as NodeChange } from './parseFigFile';
 import type { FigmaTreeNode } from './buildTree';
 import { convertTransform } from './convertTransform';
@@ -127,7 +127,7 @@ function processNode(
   const node = createNode(nodeType, transform);
 
   // Override id and set metadata
-  node.id = nanoid();
+  node.id = generateId();
   node.name = nc.name ?? nodeType;
   node.parentId = parentId;
 

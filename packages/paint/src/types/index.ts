@@ -9,7 +9,6 @@ export type {
   GradientPaint,
   Paint,
 } from './paint';
-export type { ColorStyle } from './style';
 export type { BlendMode } from './blend';
 export type { Fill } from './fill';
 export type { Stroke } from './stroke';

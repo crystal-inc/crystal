@@ -5,7 +5,8 @@ import {
   getParentWorldOffset,
 } from '../../src/geometry/worldTransform';
 import { WorldTransformCache } from '../../src/geometry/WorldTransformCache';
-import { createNode, setIdGenerator } from '../../src/nodes/factory';
+import { createNode } from '../../src/nodes/factory';
+import { setIdGenerator } from '@repo/shared/utils/id';
 
 let counter = 0;
 beforeEach(() => {

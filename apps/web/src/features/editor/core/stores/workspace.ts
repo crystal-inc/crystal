@@ -1,5 +1,5 @@
 import { create } from 'zustand';
-import { nanoid } from 'nanoid';
+import { generateId } from '@repo/shared/utils/id';
 import { serializeSnapshot, deserializeSnapshot, type SceneSnapshot } from '@repo/engine/scene';
 import { DEFAULT_VIEWPORT } from '@repo/engine/geometry';
 import { storage } from '../storage';
@@ -108,8 +108,8 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
   },
 
   createWorkspace: async (name) => {
-    const wsId = nanoid();
-    const pageId = nanoid();
+    const wsId = generateId();
+    const pageId = generateId();
     const now = Date.now();
 
     const page: Page = {
@@ -137,7 +137,6 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
     snapshotCache.clear();
     const emptySnapshot: SceneSnapshot = {
       nodes: new Map(),
-      colorStyles: new Map(),
     };
     snapshotCache.set(pageId, emptySnapshot);
 
@@ -172,10 +171,9 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
     // Snapshot outgoing page into cache
     snapshotCache.set(activePageId, graph.snapshot());
 
-    const pageId = nanoid();
+    const pageId = generateId();
     const emptySnapshot: SceneSnapshot = {
       nodes: new Map(),
-      colorStyles: new Map(),
     };
     snapshotCache.set(pageId, emptySnapshot);
 
@@ -295,7 +293,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
     }
 
     const fresh = nextPages.get(id)!;
-    const newId = nanoid();
+    const newId = generateId();
     const copy: Page = {
       ...fresh,
       id: newId,

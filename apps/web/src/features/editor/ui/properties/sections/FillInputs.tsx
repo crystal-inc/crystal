@@ -8,7 +8,7 @@ import { IconButton } from '@repo/ui-kit/buttons/IconButton';
 import { InputRow } from '@repo/ui-kit/inputs/InputRow';
 import { Select } from '@repo/ui-kit/inputs/Select';
 import { ColorSwatch, ColorPickerPopover } from '@repo/ui-kit/color';
-import { DocumentColors, ColorStylesPanel } from '@/features/editor/ui/properties/color';
+import { DocumentColors } from '@/features/editor/ui/properties/color';
 import { BLEND_OPTIONS } from '@/features/editor/core/constants';
 
 export function FillInputs({ nodeId }: { nodeId: string }) {
@@ -26,8 +26,8 @@ export function FillInputs({ nodeId }: { nodeId: string }) {
     setAnchorRect(null);
   }
 
-  function handlePaintChange(index: number, paint: Paint, opacity: number, styleId?: string) {
-    updateFill(index, { paint, opacity, ...(styleId ? { styleId } : {}) });
+  function handlePaintChange(index: number, paint: Paint, opacity: number) {
+    updateFill(index, { paint, opacity });
   }
 
   return (
@@ -44,17 +44,11 @@ export function FillInputs({ nodeId }: { nodeId: string }) {
                 <ColorPickerPopover
                   paint={fill.paint}
                   opacity={fill.opacity}
-                  onChange={(paint, opacity, styleId) => handlePaintChange(i, paint, opacity, styleId)}
+                  onChange={(paint, opacity) => handlePaintChange(i, paint, opacity)}
                   onClose={closePicker}
                   anchorRect={anchorRect}
                   extraTabs={
-                    <>
-                      <DocumentColors onSelect={(color) => updateFill(i, { paint: { type: 'solid', color } })} />
-                      <ColorStylesPanel
-                        currentPaint={fill.paint}
-                        onApplyStyle={(paint, styleId) => updateFill(i, { paint, styleId })}
-                      />
-                    </>
+                    <DocumentColors onSelect={(color) => updateFill(i, { paint: { type: 'solid', color } })} />
                   }
                 />
               )}

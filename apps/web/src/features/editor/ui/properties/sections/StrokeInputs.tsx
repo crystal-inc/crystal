@@ -9,7 +9,7 @@ import { Select } from '@repo/ui-kit/inputs/Select';
 import { InputRow } from '@repo/ui-kit/inputs/InputRow';
 import { ColorSwatch, ColorPickerPopover } from '@repo/ui-kit/color';
 import { StrokeWidthIcon } from '@repo/ui-kit/icons';
-import { DocumentColors, ColorStylesPanel } from '@/features/editor/ui/properties/color';
+import { DocumentColors } from '@/features/editor/ui/properties/color';
 import { BLEND_OPTIONS } from '@/features/editor/core/constants';
 
 const POSITION_OPTIONS = [
@@ -33,8 +33,8 @@ export function StrokeInputs({ nodeId }: { nodeId: string }) {
     setAnchorRect(null);
   }
 
-  function handlePaintChange(index: number, paint: Paint, opacity: number, styleId?: string) {
-    updateStroke(index, { paint, opacity, ...(styleId ? { styleId } : {}) });
+  function handlePaintChange(index: number, paint: Paint, opacity: number) {
+    updateStroke(index, { paint, opacity });
   }
 
   return (
@@ -51,17 +51,11 @@ export function StrokeInputs({ nodeId }: { nodeId: string }) {
                 <ColorPickerPopover
                   paint={stroke.paint}
                   opacity={stroke.opacity}
-                  onChange={(paint, opacity, styleId) => handlePaintChange(i, paint, opacity, styleId)}
+                  onChange={(paint, opacity) => handlePaintChange(i, paint, opacity)}
                   onClose={closePicker}
                   anchorRect={anchorRect}
                   extraTabs={
-                    <>
-                      <DocumentColors onSelect={(color) => updateStroke(i, { paint: { type: 'solid', color } })} />
-                      <ColorStylesPanel
-                        currentPaint={stroke.paint}
-                        onApplyStyle={(paint, styleId) => updateStroke(i, { paint, styleId })}
-                      />
-                    </>
+                    <DocumentColors onSelect={(color) => updateStroke(i, { paint: { type: 'solid', color } })} />
                   }
                 />
               )}

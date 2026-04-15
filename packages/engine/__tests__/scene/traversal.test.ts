@@ -1,7 +1,8 @@
 import { describe, it, expect, beforeEach } from 'vitest';
 import { SceneGraph } from '../../src/scene/SceneGraph';
 import { hitTest } from '../../src/scene/traversal';
-import { createNode, setIdGenerator } from '../../src/nodes/factory';
+import { createNode } from '../../src/nodes/factory';
+import { setIdGenerator } from '@repo/shared/utils/id';
 import type { Bounds } from '../../src/geometry/types';
 
 let counter = 0;

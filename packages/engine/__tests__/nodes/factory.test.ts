@@ -1,9 +1,6 @@
 import { describe, it, expect, beforeEach } from 'vitest';
-import {
-  createNode,
-  createImageNode,
-  setIdGenerator,
-} from '../../src/nodes/factory';
+import { createNode, createImageNode } from '../../src/nodes/factory';
+import { setIdGenerator } from '@repo/shared/utils/id';
 import { hasComponent } from '../../src/nodes/guards';
 
 describe('createNode', () => {
@@ -92,7 +89,7 @@ describe('createNode', () => {
     const node = createNode('rect', undefined, {
       fills: {
         fills: [
-          { paint: { type: 'solid', color: { r: 1, g: 0, b: 0, a: 1 } }, opacity: 1, visible: true },
+          { id: 'override_fill', paint: { type: 'solid', color: { r: 1, g: 0, b: 0, a: 1 } }, opacity: 1, visible: true },
         ],
       },
     });

@@ -1,6 +1,6 @@
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
-import { setIdGenerator } from '@repo/engine/nodes';
+import { setIdGenerator } from '@repo/shared/utils/id';
 import { nanoid } from 'nanoid';
 import './index.css';
 import App from './App';

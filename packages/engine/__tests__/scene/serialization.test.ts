@@ -15,21 +15,9 @@ describe('serializeSnapshot', () => {
     expect(serialized.formatVersion).toBe(1);
     expect(serialized.nodes).not.toBeInstanceOf(Map);
     expect(serialized.nodes[node.id]).toBeDefined();
-    expect(serialized.nodes[node.id].type).toBe('rect');
+    expect(serialized.nodes[node.id]!.type).toBe('rect');
     expect(serialized.pages).toBeDefined();
     expect(serialized.pageChildren).toBeDefined();
-  });
-
-  it('serializes colorStyles', () => {
-    const graph = new SceneGraph();
-    graph.addColorStyle({ id: 'cs1', name: 'Red', paint: { type: 'solid', color: { r: 1, g: 0, b: 0, a: 1 } } });
-    const snapshot = graph.snapshot();
-
-    const serialized = serializeSnapshot(snapshot);
-
-    expect(serialized.colorStyles).toBeDefined();
-    expect(serialized.colorStyles!['cs1']).toBeDefined();
-    expect(serialized.colorStyles!['cs1'].name).toBe('Red');
   });
 
   it('handles empty snapshot', () => {
@@ -76,18 +64,6 @@ describe('deserializeSnapshot', () => {
     expect(graph2.getRootIds()).toEqual([node.id]);
   });
 
-  it('restores colorStyles as Map', () => {
-    const graph = new SceneGraph();
-    graph.addColorStyle({ id: 'cs1', name: 'Red', paint: { type: 'solid', color: { r: 1, g: 0, b: 0, a: 1 } } });
-    const snapshot = graph.snapshot();
-    const serialized = serializeSnapshot(snapshot);
-
-    const deserialized = deserializeSnapshot(serialized);
-
-    expect(deserialized.colorStyles).toBeInstanceOf(Map);
-    expect(deserialized.colorStyles!.get('cs1')!.name).toBe('Red');
-  });
-
   it('handles legacy format with rootIds', () => {
     const node = createNode('rect', { x: 0, y: 0, width: 50, height: 50 });
     const legacy = {
@@ -99,7 +75,7 @@ describe('deserializeSnapshot', () => {
     const deserialized = deserializeSnapshot(legacy);
 
     expect(deserialized.pages).toHaveLength(1);
-    expect(deserialized.pages![0].name).toBe('Page 1');
+    expect(deserialized.pages![0]!.name).toBe('Page 1');
     expect(deserialized.pageChildren!.get('page_1')).toEqual([node.id]);
   });
 });
