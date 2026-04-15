@@ -86,16 +86,14 @@ export function createStateProvider(): CanvasStateProvider {
 
     // Page reads — sourced from workspace store (single source of truth for pages)
     getPages: () => {
-      const { workspace, pages } = useWorkspaceStore.getState();
+      const { workspace } = useWorkspaceStore.getState();
       if (!workspace) return [];
-      return workspace.pageIds
-        .map((id) => {
-          const p = pages.get(id);
-          return p ? { id: p.id, name: p.name } : null;
-        })
-        .filter((p): p is { id: string; name: string } => p !== null);
+      return workspace.getPages().map((p) => ({ id: p.id, name: p.name }));
     },
-    getActivePageId: () => useWorkspaceStore.getState().activePageId ?? '',
+    getActivePageId: () => {
+      const { workspace } = useWorkspaceStore.getState();
+      return workspace?.getActivePageId() ?? '';
+    },
 
     // Scene mutations
     addNode: (node, parentId, index) =>

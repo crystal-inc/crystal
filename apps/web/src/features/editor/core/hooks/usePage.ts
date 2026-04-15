@@ -18,18 +18,15 @@ export function usePageActions() {
   const setActivePage = useWorkspaceStore((s) => s.switchPage);
 
   const getPages = (): PageInfo[] => {
-    const { workspace, pages } = useWorkspaceStore.getState();
+    const { workspace } = useWorkspaceStore.getState();
     if (!workspace) return [];
-    return workspace.pageIds
-      .map((id) => {
-        const page = pages.get(id);
-        return page ? { id: page.id, name: page.name } : null;
-      })
-      .filter((p): p is PageInfo => p !== null);
+    return workspace.getPages().map((p) => ({ id: p.id, name: p.name }));
   };
 
-  const getActivePageId = (): string =>
-    useWorkspaceStore.getState().activePageId ?? '';
+  const getActivePageId = (): string => {
+    const { workspace } = useWorkspaceStore.getState();
+    return workspace?.getActivePageId() ?? '';
+  };
 
   return {
     addPage,
@@ -46,17 +43,16 @@ export function usePageActions() {
 /** Returns pages list + active page ID. Re-renders when workspace pages change. */
 export function usePages() {
   const workspace = useWorkspaceStore((s) => s.workspace);
-  const pages = useWorkspaceStore((s) => s.pages);
-  const activePageId = useWorkspaceStore((s) => s.activePageId);
+  const wsVersion = useWorkspaceStore((s) => s.wsVersion);
+
+  // wsVersion is read to subscribe to workspace changes; suppress unused warning
+  void wsVersion;
 
   const pageList: PageInfo[] = workspace
-    ? workspace.pageIds
-        .map((id) => {
-          const page = pages.get(id);
-          return page ? { id: page.id, name: page.name } : null;
-        })
-        .filter((p): p is PageInfo => p !== null)
+    ? workspace.getPages().map((p) => ({ id: p.id, name: p.name }))
     : [];
+
+  const activePageId = workspace?.getActivePageId() ?? null;
 
   return { pages: pageList, activePageId };
 }

@@ -1,29 +1,23 @@
 import { create } from 'zustand';
 import { generateId } from '@repo/shared/utils/id';
-import { serializeSnapshot, deserializeSnapshot, type SceneSnapshot } from '@repo/engine/scene';
-import { DEFAULT_VIEWPORT } from '@repo/engine/geometry';
+import {
+  Workspace,
+  serializeWorkspace,
+  hydrateWorkspace,
+  type CanvasBackground,
+} from '@repo/engine/workspace';
 import { storage } from '../storage';
 import { useSceneStore } from './scene';
 import { useViewportStore } from './viewport';
 import { useSelectionStore } from './selection';
 import { useEditingStore } from './editing';
 import { useToolStore } from './tools';
-import type { Workspace, Page, CanvasBackground } from '@repo/engine/workspace';
-
-/**
- * In-memory cache of deserialized scene snapshots per page. Kept outside Zustand
- * state because mutating it should not trigger React re-renders — the scene
- * store's version counter handles reactivity.
- *
- * Switching pages reads/writes this cache instead of going through the
- * serialize/deserialize roundtrip, which is O(N) in nodes × 4 iterations.
- */
-const snapshotCache = new Map<string, SceneSnapshot>();
 
 interface WorkspaceState {
   workspace: Workspace | null;
-  activePageId: string | null;
-  pages: Map<string, Page>;
+  /** Monotonic counter bumped on every structural workspace change (page add/remove/switch/reorder).
+   *  Zustand selectors compare this to detect changes. */
+  wsVersion: number;
 
   loadWorkspace: (id: string) => Promise<boolean>;
   createWorkspace: (name: string) => Promise<string>;
@@ -51,364 +45,193 @@ function clearTransientState() {
   useToolStore.getState().setTool('move');
 }
 
-function serializeActivePage(pageId: string, pages: Map<string, Page>): Page | null {
-  const page = pages.get(pageId);
-  if (!page) return null;
-
-  const graph = useSceneStore.getState().graph;
+/** Save current viewport into the active workspace page. */
+function saveViewportToActivePage(workspace: Workspace) {
+  const page = workspace.getActivePage();
   const { x, y, scale } = useViewportStore.getState();
+  page.viewport = { x, y, scale };
+}
 
-  return {
-    ...page,
-    scene: serializeSnapshot(graph.snapshot()),
-    viewport: { x, y, scale },
-  };
+/** Restore viewport from a workspace page. */
+function restoreViewportFromPage(workspace: Workspace) {
+  const page = workspace.getActivePage();
+  useViewportStore.getState().setViewport(page.viewport);
+}
+
+/** Bump the scene store so it picks up the new active graph. */
+function syncSceneFromWorkspace(workspace: Workspace) {
+  const graph = workspace.getActiveGraph();
+  useSceneStore.setState({
+    graph,
+    version: graph.getVersion(),
+    structuralVersion: graph.getStructuralVersion(),
+  });
 }
 
 export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
   workspace: null,
-  activePageId: null,
-  pages: new Map(),
+  wsVersion: 0,
 
   loadWorkspace: async (id) => {
-    const ws = await storage.loadWorkspace(id);
-    if (!ws) return false;
+    const wsData = await storage.loadWorkspace(id);
+    if (!wsData) return false;
 
     // Load all pages in parallel
-    const loadedPages = await Promise.all(ws.pageIds.map((pid) => storage.loadPage(pid)));
-    const pages = new Map<string, Page>();
-    for (const page of loadedPages) {
-      if (page) pages.set(page.id, page);
-    }
+    const loadedPages = await Promise.all(
+      wsData.pageIds.map((pid) => storage.loadPage(pid)),
+    );
+    const pages = loadedPages.filter(
+      (p): p is NonNullable<typeof p> => p !== null,
+    );
 
-    const activePage = pages.get(ws.activePageId);
-    if (!activePage) return false;
+    if (pages.length === 0) return false;
 
-    // Clear stale cache from any previous workspace
-    snapshotCache.clear();
+    const workspace = hydrateWorkspace(wsData, pages);
 
-    // Deserialize ALL pages into the in-memory cache once, so future switches
-    // are O(clone) instead of O(deserialize + clone).
-    for (const page of pages.values()) {
-      snapshotCache.set(page.id, deserializeSnapshot(page.scene));
-    }
-
-    // Restore active page into the graph (with migration — first load from disk)
-    const graph = useSceneStore.getState().graph;
-    graph.restore(snapshotCache.get(ws.activePageId)!);
-    useSceneStore.setState({
-      version: graph.getVersion(),
-      structuralVersion: graph.getStructuralVersion(),
-    });
-    useViewportStore.getState().setViewport(activePage.viewport);
+    syncSceneFromWorkspace(workspace);
+    restoreViewportFromPage(workspace);
     clearTransientState();
 
-    set({ workspace: ws, activePageId: ws.activePageId, pages });
+    set((s) => ({ workspace, wsVersion: s.wsVersion + 1 }));
     return true;
   },
 
   createWorkspace: async (name) => {
     const wsId = generateId();
-    const pageId = generateId();
-    const now = Date.now();
+    const workspace = new Workspace({ id: wsId, name });
 
-    const page: Page = {
-      id: pageId,
-      workspaceId: wsId,
-      name: 'Page 1',
-      scene: { formatVersion: 1, nodes: {}, pages: [{ id: pageId, name: 'Page 1' }], pageChildren: { [pageId]: [] }, activePageId: pageId },
-      viewport: { ...DEFAULT_VIEWPORT },
-    };
+    // Persist the initial state
+    const { workspace: wsData, pages } = serializeWorkspace(workspace);
+    await storage.saveWorkspace(wsData);
+    for (const page of pages) {
+      await storage.savePage(page);
+    }
 
-    const workspace: Workspace = {
-      id: wsId,
-      name,
-      createdAt: now,
-      updatedAt: now,
-      activePageId: pageId,
-      pageIds: [pageId],
-      canvasBackground: { pattern: 'dots', color: '#f5f5f5' },
-    };
-
-    await storage.saveWorkspace(workspace);
-    await storage.savePage(page);
-
-    // Fresh empty scene + populate cache so later switches hit the cache
-    snapshotCache.clear();
-    const emptySnapshot: SceneSnapshot = {
-      nodes: new Map(),
-    };
-    snapshotCache.set(pageId, emptySnapshot);
-
-    const graph = useSceneStore.getState().graph;
-    graph.restore(emptySnapshot, { skipMigration: true });
-    useSceneStore.setState({
-      version: graph.getVersion(),
-      structuralVersion: graph.getStructuralVersion(),
-    });
+    syncSceneFromWorkspace(workspace);
     useViewportStore.getState().resetViewport();
     clearTransientState();
 
-    const pages = new Map<string, Page>();
-    pages.set(pageId, page);
-    set({ workspace, activePageId: pageId, pages });
-
+    set((s) => ({ workspace, wsVersion: s.wsVersion + 1 }));
     return wsId;
   },
 
   closeWorkspace: () => {
-    snapshotCache.clear();
-    set({ workspace: null, activePageId: null, pages: new Map() });
+    set((s) => ({ workspace: null, wsVersion: s.wsVersion + 1 }));
   },
 
   addPage: (name?) => {
-    const { workspace, activePageId, pages } = get();
-    if (!workspace || !activePageId) return;
-    const pageName = name ?? `Page ${workspace.pageIds.length + 1}`;
+    const { workspace } = get();
+    if (!workspace) return;
 
-    const graph = useSceneStore.getState().graph;
+    // Save viewport for the page we're leaving
+    saveViewportToActivePage(workspace);
 
-    // Snapshot outgoing page into cache
-    snapshotCache.set(activePageId, graph.snapshot());
+    const newPage = workspace.addPage(name);
+    workspace.setActivePage(newPage.id);
 
-    const pageId = generateId();
-    const emptySnapshot: SceneSnapshot = {
-      nodes: new Map(),
-    };
-    snapshotCache.set(pageId, emptySnapshot);
-
-    const page: Page = {
-      id: pageId,
-      workspaceId: workspace.id,
-      name: pageName,
-      scene: { formatVersion: 1, nodes: {}, pages: [{ id: pageId, name: pageName }], pageChildren: { [pageId]: [] }, activePageId: pageId },
-      viewport: { ...DEFAULT_VIEWPORT },
-    };
-
-    const nextPages = new Map(pages);
-    nextPages.set(pageId, page);
-    const updatedWs = {
-      ...workspace,
-      activePageId: pageId,
-      pageIds: [...workspace.pageIds, pageId],
-      updatedAt: Date.now(),
-    };
-
-    // Restore empty scene for new page
-    graph.restore(emptySnapshot, { skipMigration: true });
-    useSceneStore.setState({
-      version: graph.getVersion(),
-      structuralVersion: graph.getStructuralVersion(),
-    });
+    syncSceneFromWorkspace(workspace);
     useViewportStore.getState().resetViewport();
     clearTransientState();
 
-    set({ workspace: updatedWs, activePageId: pageId, pages: nextPages });
+    set((s) => ({ wsVersion: s.wsVersion + 1 }));
   },
 
   removePage: (id) => {
-    const { workspace, activePageId, pages } = get();
-    if (!workspace || workspace.pageIds.length <= 1) return;
+    const { workspace } = get();
+    if (!workspace) return;
 
-    const nextPages = new Map(pages);
-    nextPages.delete(id);
-    snapshotCache.delete(id);
-    const newPageIds = workspace.pageIds.filter((pid) => pid !== id);
-    const newActiveId = id === activePageId ? newPageIds[0] : activePageId!;
+    const wasActive = workspace.getActivePageId() === id;
+    const removed = workspace.removePage(id);
+    if (!removed) return;
 
-    if (id === activePageId) {
-      const newActivePage = nextPages.get(newActiveId);
-      if (newActivePage) {
-        let snapshot = snapshotCache.get(newActiveId);
-        if (!snapshot) {
-          snapshot = deserializeSnapshot(newActivePage.scene);
-          snapshotCache.set(newActiveId, snapshot);
-        }
-        const graph = useSceneStore.getState().graph;
-        graph.restore(snapshot, { skipMigration: true });
-        useSceneStore.setState({
-          version: graph.getVersion(),
-          structuralVersion: graph.getStructuralVersion(),
-        });
-        useViewportStore.getState().setViewport(newActivePage.viewport);
-        clearTransientState();
-      }
+    if (wasActive) {
+      syncSceneFromWorkspace(workspace);
+      restoreViewportFromPage(workspace);
+      clearTransientState();
     }
 
-    const updatedWs = {
-      ...workspace,
-      activePageId: newActiveId,
-      pageIds: newPageIds,
-      updatedAt: Date.now(),
-    };
-
-    set({ workspace: updatedWs, activePageId: newActiveId, pages: nextPages });
-    // Delete only the removed page, not all pages
+    set((s) => ({ wsVersion: s.wsVersion + 1 }));
     storage.deletePage(id).catch(() => {});
   },
 
   renamePage: (id, name) => {
-    const { pages } = get();
-    const page = pages.get(id);
-    if (!page) return;
-    const nextPages = new Map(pages);
-    const updated = { ...page, name };
-    nextPages.set(id, updated);
-    set({ pages: nextPages });
-    storage.savePage(updated).catch(() => {});
+    const { workspace } = get();
+    if (!workspace) return;
+
+    workspace.renamePage(id, name);
+    set((s) => ({ wsVersion: s.wsVersion + 1 }));
   },
 
   reorderPages: (newOrder) => {
     const { workspace } = get();
     if (!workspace) return;
-    // Validate that newOrder contains exactly the same IDs as current pageIds
-    if (newOrder.length !== workspace.pageIds.length) return;
-    const currentSet = new Set(workspace.pageIds);
-    if (!newOrder.every((id) => currentSet.has(id))) return;
 
-    const updatedWs = {
-      ...workspace,
-      pageIds: [...newOrder],
-      updatedAt: Date.now(),
-    };
-    set({ workspace: updatedWs });
-    storage.saveWorkspace(updatedWs).catch(() => {});
+    workspace.reorderPages(newOrder);
+    set((s) => ({ wsVersion: s.wsVersion + 1 }));
   },
 
   duplicatePage: (id) => {
-    const { workspace, activePageId, pages } = get();
+    const { workspace } = get();
     if (!workspace) return;
-    const source = pages.get(id);
-    if (!source) return;
 
-    const nextPages = new Map(pages);
-
-    // If duplicating the active page, snapshot the live graph state first so
-    // the copy reflects unsaved edits.
-    if (activePageId === id) {
-      const graph = useSceneStore.getState().graph;
-      snapshotCache.set(id, graph.snapshot());
-      const serialized = serializeActivePage(id, nextPages);
-      if (serialized) nextPages.set(id, serialized);
-    }
-
-    const fresh = nextPages.get(id)!;
-    const newId = generateId();
-    const copy: Page = {
-      ...fresh,
-      id: newId,
-      name: `${fresh.name} copy`,
-      scene: structuredClone(fresh.scene),
-      viewport: { ...fresh.viewport },
-    };
-    nextPages.set(newId, copy);
-
-    // Populate snapshot cache so a future switch to the copy is O(1)
-    const sourceSnapshot = snapshotCache.get(id);
-    if (sourceSnapshot) {
-      snapshotCache.set(newId, structuredClone(sourceSnapshot));
-    }
-
-    const sourceIdx = workspace.pageIds.indexOf(id);
-    const newPageIds = [
-      ...workspace.pageIds.slice(0, sourceIdx + 1),
-      newId,
-      ...workspace.pageIds.slice(sourceIdx + 1),
-    ];
-
-    const updatedWs = {
-      ...workspace,
-      pageIds: newPageIds,
-      updatedAt: Date.now(),
-    };
-
-    set({ workspace: updatedWs, pages: nextPages });
-    storage.savePage(copy).catch(() => {});
-    storage.saveWorkspace(updatedWs).catch(() => {});
+    workspace.duplicatePage(id);
+    set((s) => ({ wsVersion: s.wsVersion + 1 }));
   },
 
   switchPage: (id) => {
-    const { activePageId, pages, workspace } = get();
-    if (!workspace || id === activePageId || !pages.has(id)) return;
+    const { workspace } = get();
+    if (!workspace || id === workspace.getActivePageId()) return;
+    if (!workspace.getPage(id)) return;
 
-    const graph = useSceneStore.getState().graph;
-    const nextPages = new Map(pages);
+    // Save viewport for the page we're leaving
+    saveViewportToActivePage(workspace);
 
-    // Snapshot outgoing page into in-memory cache (no serialize, no storage write).
-    // Auto-save will persist it later.
-    if (activePageId) {
-      snapshotCache.set(activePageId, graph.snapshot());
-      // Update viewport on the Page metadata so it's preserved on save
-      const outgoing = nextPages.get(activePageId);
-      if (outgoing) {
-        const { x, y, scale } = useViewportStore.getState();
-        nextPages.set(activePageId, { ...outgoing, viewport: { x, y, scale } });
-      }
-    }
+    workspace.setActivePage(id);
 
-    // Restore incoming page from cache (skip migration — in-memory data is
-    // already in the new format). Fall back to deserializing from storage
-    // form if the cache miss (shouldn't happen after loadWorkspace).
-    let targetSnapshot = snapshotCache.get(id);
-    if (!targetSnapshot) {
-      const targetPage = nextPages.get(id)!;
-      targetSnapshot = deserializeSnapshot(targetPage.scene);
-      snapshotCache.set(id, targetSnapshot);
-    }
-    graph.restore(targetSnapshot, { skipMigration: true });
-    useSceneStore.setState({
-      version: graph.getVersion(),
-      structuralVersion: graph.getStructuralVersion(),
-    });
-
-    const targetPage = nextPages.get(id)!;
-    useViewportStore.getState().setViewport(targetPage.viewport);
+    syncSceneFromWorkspace(workspace);
+    restoreViewportFromPage(workspace);
     clearTransientState();
 
-    const updatedWs = { ...workspace, activePageId: id, updatedAt: Date.now() };
-    set({ workspace: updatedWs, activePageId: id, pages: nextPages });
+    set((s) => ({ wsVersion: s.wsVersion + 1 }));
   },
 
   setCanvasBackground: (partial) => {
     const { workspace } = get();
     if (!workspace) return;
-    const current = workspace.canvasBackground;
-    const updated = { ...workspace, canvasBackground: { ...current, ...partial }, updatedAt: Date.now() };
-    set({ workspace: updated });
+    const current = workspace.settings.canvasBackground;
+    workspace.settings.canvasBackground = { ...current, ...partial };
+    workspace.updatedAt = Date.now();
+    set((s) => ({ wsVersion: s.wsVersion + 1 }));
   },
 
   getCanvasBackground: () => {
     const { workspace } = get();
-    return workspace!.canvasBackground;
+    return workspace!.settings.canvasBackground;
   },
 
   save: async () => {
-    const { workspace, activePageId, pages } = get();
-    if (!workspace || !activePageId) return;
+    const { workspace } = get();
+    if (!workspace) return;
 
-    // Snapshot the live graph into cache so it's consistent with what we persist
-    const graph = useSceneStore.getState().graph;
-    snapshotCache.set(activePageId, graph.snapshot());
+    // Make sure the current viewport is persisted on the active page
+    saveViewportToActivePage(workspace);
+    workspace.updatedAt = Date.now();
 
-    // Serialize active page for storage
-    const updatedPage = serializeActivePage(activePageId, pages);
-    if (!updatedPage) return;
-
-    const nextPages = new Map(pages);
-    nextPages.set(activePageId, updatedPage);
-    const updatedWs = { ...workspace, updatedAt: Date.now() };
-    set({ workspace: updatedWs, pages: nextPages });
+    const { workspace: wsData, pages } = serializeWorkspace(workspace);
 
     try {
-      await storage.savePage(updatedPage);
-      await storage.saveWorkspace(updatedWs);
+      await storage.saveWorkspace(wsData);
+      for (const page of pages) {
+        await storage.savePage(page);
+      }
     } catch (err) {
       console.warn('Auto-save failed, retrying...', err);
-      // Retry once after 1s
       await new Promise((r) => setTimeout(r, 1000));
       try {
-        await storage.savePage(updatedPage);
-        await storage.saveWorkspace(updatedWs);
+        await storage.saveWorkspace(wsData);
+        for (const page of pages) {
+          await storage.savePage(page);
+        }
       } catch (retryErr) {
         console.error('Auto-save retry failed', retryErr);
       }

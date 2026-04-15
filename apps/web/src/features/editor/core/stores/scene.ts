@@ -30,19 +30,23 @@ interface SceneState {
   removeComponent: <K extends OptionalComponentKey>(id: string, key: K) => void;
 }
 
-export const useSceneStore = create<SceneState>((set) => {
-  const graph = new SceneGraph();
+export const useSceneStore = create<SceneState>((set, get) => {
+  // Start with a placeholder graph; the real graph comes from workspace store
+  // via setState() when a workspace is loaded or page is switched.
+  // All delegates below read `get().graph` so they always use the current reference.
 
   function bump() {
-    set({ version: graph.getVersion() });
+    const g = get().graph;
+    set({ version: g.getVersion() });
   }
 
   function bumpStructural() {
-    set({ version: graph.getVersion(), structuralVersion: graph.getStructuralVersion() });
+    const g = get().graph;
+    set({ version: g.getVersion(), structuralVersion: g.getStructuralVersion() });
   }
 
   return {
-    graph,
+    graph: new SceneGraph(),
     // Monotonic counters for Zustand change detection. `version` bumps on every
     // graph mutation (including property edits). `structuralVersion` bumps only
     // on structural changes (add/remove/move/reorder). Components that only care
@@ -52,41 +56,41 @@ export const useSceneStore = create<SceneState>((set) => {
     structuralVersion: 0,
 
     // Reads
-    getNode: (id) => graph.getNode(id),
-    getChildren: (id) => graph.getChildren(id),
-    getParent: (id) => graph.getParent(id),
-    getAncestors: (id) => graph.getAncestors(id),
-    getDescendants: (id) => graph.getDescendants(id),
-    getRootIds: () => graph.getRootIds(),
-    getAllNodes: () => graph.getAllNodes(),
+    getNode: (id) => get().graph.getNode(id),
+    getChildren: (id) => get().graph.getChildren(id),
+    getParent: (id) => get().graph.getParent(id),
+    getAncestors: (id) => get().graph.getAncestors(id),
+    getDescendants: (id) => get().graph.getDescendants(id),
+    getRootIds: () => get().graph.getRootIds(),
+    getAllNodes: () => get().graph.getAllNodes(),
 
     // Writes
     addNode: (node, parentId, index) => {
-      graph.addNode(node, parentId, index);
+      get().graph.addNode(node, parentId, index);
       bumpStructural();
     },
     removeNode: (id) => {
-      graph.removeNode(id);
+      get().graph.removeNode(id);
       bumpStructural();
     },
     moveNode: (id, newParentId, index) => {
-      graph.moveNode(id, newParentId, index);
+      get().graph.moveNode(id, newParentId, index);
       bumpStructural();
     },
     reorderChildren: (parentId, newOrder) => {
-      graph.reorderChildren(parentId, newOrder);
+      get().graph.reorderChildren(parentId, newOrder);
       bumpStructural();
     },
     updateNode: (id, partial) => {
-      graph.updateNode(id, partial);
+      get().graph.updateNode(id, partial);
       bump();
     },
     updateComponent: (id, key, partial) => {
-      graph.updateComponent(id, key, partial);
+      get().graph.updateComponent(id, key, partial);
       bump();
     },
     removeComponent: (id, key) => {
-      graph.removeComponent(id, key);
+      get().graph.removeComponent(id, key);
       bump();
     },
   };
