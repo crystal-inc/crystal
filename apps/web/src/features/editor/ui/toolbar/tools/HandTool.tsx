@@ -1,10 +1,10 @@
 import { Hand } from 'lucide-react'
-import { useTool } from '@/features/editor/core/hooks'
+import { useActiveTool } from '@/features/editor/core/hooks'
 import { SHORTCUT_KEYS } from '@/features/editor/core/constants'
 import { Toolbar } from '../index'
 
 export function HandTool() {
-  const { activeTool, activeSubTools, setSubTool } = useTool()
+  const { activeTool, activeSubTools, setSubTool } = useActiveTool()
   const isActive = activeTool === 'move' && activeSubTools['move'] === 'hand'
   return (
     <Toolbar.Button

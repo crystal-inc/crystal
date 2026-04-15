@@ -1,4 +1,4 @@
-import { useToolShortcuts, useTool } from '@/features/editor/core/hooks'
+import { useToolShortcuts, useActiveTool } from '@/features/editor/core/hooks'
 import { Toolbar } from '@/features/editor/ui/toolbar'
 import {
   MoveTool, HandTool, FrameTool, SliceTool,
@@ -11,7 +11,7 @@ import {
 
 export function PrimaryToolbar() {
   useToolShortcuts()
-  const { activeTool, setTool } = useTool()
+  const { activeTool, setTool } = useActiveTool()
 
   return (
     <Toolbar.Provider orientation="horizontal">

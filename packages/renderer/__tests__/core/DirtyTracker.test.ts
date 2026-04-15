@@ -6,7 +6,7 @@ import type { CanvasStateProvider } from '../../src/types';
 function mockProvider(overrides: Partial<CanvasStateProvider> = {}): CanvasStateProvider {
   return {
     getScene: () => ({ nodes: new Map(), rootIds: [] }),
-    getGraph: () => ({ getVersion: () => 0 }) as any,
+    getGraph: () => ({ getVersion: () => 0, flushChangedNodeIds: () => new Set<string>() }) as any,
     getSelection: () => ({ selectedIds: new Set(), hoveredId: null, dropTargetFrameId: null }),
     getViewport: () => ({ x: 0, y: 0, scale: 1 }),
     getActiveTool: () => ({ activeTool: 'move', activeSubTool: 'move', pendingImage: null }),
@@ -60,12 +60,21 @@ describe('DirtyTracker', () => {
 
   it('detects scene version change via poll', () => {
     let version = 0;
+    const changedIds = new Set<string>();
     const provider = mockProvider({
-      getGraph: () => ({ getVersion: () => version }) as any,
+      getGraph: () => ({
+        getVersion: () => version,
+        flushChangedNodeIds: () => {
+          const result = new Set(changedIds);
+          changedIds.clear();
+          return result;
+        },
+      }) as any,
     });
     const dt = new DirtyTracker(provider);
     dt.flush();
     version = 1;
+    changedIds.add('__all__');
     dt.poll();
     const flags = dt.flush();
     expect(flags.nodes.has('__all__')).toBe(true);
@@ -149,5 +158,58 @@ describe('DirtyTracker', () => {
     dt.poll();
     const flags = dt.flush();
     expect(flags.editing).toBe(false);
+  });
+
+  it('reports specific dirty node IDs instead of __all__ on property changes', () => {
+    let version = 0;
+    const changedIds = new Set<string>();
+
+    const provider = mockProvider({
+      getGraph: () => ({
+        getVersion: () => version,
+        flushChangedNodeIds: () => {
+          const result = new Set(changedIds);
+          changedIds.clear();
+          return result;
+        },
+      }) as any,
+    });
+
+    const dt = new DirtyTracker(provider);
+
+    // Simulate a single node property change
+    version = 1;
+    changedIds.add('node_1');
+    dt.poll();
+    const flags = dt.flush();
+
+    expect(flags.nodes.has('node_1')).toBe(true);
+    expect(flags.nodes.has('__all__')).toBe(false);
+    expect(flags.nodes.size).toBe(1);
+  });
+
+  it('reports __all__ on structural changes', () => {
+    let version = 0;
+    const changedIds = new Set<string>();
+
+    const provider = mockProvider({
+      getGraph: () => ({
+        getVersion: () => version,
+        flushChangedNodeIds: () => {
+          const result = new Set(changedIds);
+          changedIds.clear();
+          return result;
+        },
+      }) as any,
+    });
+
+    const dt = new DirtyTracker(provider);
+
+    version = 1;
+    changedIds.add('__all__');
+    dt.poll();
+    const flags = dt.flush();
+
+    expect(flags.nodes.has('__all__')).toBe(true);
   });
 });

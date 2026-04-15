@@ -1,9 +1,9 @@
 import { MessageCircle } from 'lucide-react'
-import { useTool } from '@/features/editor/core/hooks'
+import { useActiveTool } from '@/features/editor/core/hooks'
 import { Toolbar } from '../index'
 
 export function CommentTool() {
-  const { activeTool, setTool } = useTool()
+  const { activeTool, setTool } = useActiveTool()
   return (
     <Toolbar.Button active={activeTool === 'comment'} onClick={() => setTool('comment')} title="Comment (C)" label="Comment">
       <MessageCircle size={16} />

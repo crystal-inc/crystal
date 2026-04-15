@@ -1,7 +1,6 @@
 import type { EngineContext } from '../core/EnginePlugin';
 import type { CanvasStateProvider } from '../types';
 import { TextMeasurer, type MeasuredText, type TextMeasureStyle } from '../shapes/TextMeasurer';
-import { getWorldTransform } from '@repo/engine/geometry';
 import { CURSOR_BLINK_INTERVAL } from '../config';
 import { computeTextOffsets } from '../shapes/textAlign';
 import { applyTextTransform } from '../shapes/TextShape';
@@ -303,7 +302,7 @@ export class TextEditingManager {
 
   private worldToLocal(nodeId: string, worldX: number, worldY: number): { x: number; y: number } {
     const graph = this.state.getGraph();
-    const wt = getWorldTransform(graph, nodeId);
+    const wt = this.context.worldTransformCache.get(graph, nodeId);
     const dx = worldX - wt.x;
     const dy = worldY - wt.y;
     if (wt.rotation === 0) return { x: dx, y: dy };

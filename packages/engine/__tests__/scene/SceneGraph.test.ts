@@ -398,6 +398,94 @@ describe('SceneGraph', () => {
     });
   });
 
+  describe('change tracking', () => {
+    it('tracks changed node IDs on updateComponent', () => {
+      const graph = new SceneGraph();
+      const node = createNode('rect', { x: 0, y: 0, width: 100, height: 100 });
+      graph.addNode(node);
+      graph.flushChangedNodeIds(); // clear from addNode
+
+      graph.updateComponent(node.id, 'transform', { x: 50 });
+      const changed = graph.flushChangedNodeIds();
+      expect(changed).toContain(node.id);
+    });
+
+    it('tracks changed node IDs on updateNode', () => {
+      const graph = new SceneGraph();
+      const node = createNode('rect', { x: 0, y: 0, width: 100, height: 100 });
+      graph.addNode(node);
+      graph.flushChangedNodeIds();
+
+      graph.updateNode(node.id, { name: 'renamed' });
+      const changed = graph.flushChangedNodeIds();
+      expect(changed).toContain(node.id);
+    });
+
+    it('returns __all__ on structural changes', () => {
+      const graph = new SceneGraph();
+      const node = createNode('rect', { x: 0, y: 0, width: 100, height: 100 });
+      graph.addNode(node);
+      const changed = graph.flushChangedNodeIds();
+      expect(changed).toContain('__all__');
+    });
+
+    it('flushChangedNodeIds clears the set', () => {
+      const graph = new SceneGraph();
+      const node = createNode('rect', { x: 0, y: 0, width: 100, height: 100 });
+      graph.addNode(node);
+      graph.flushChangedNodeIds();
+
+      graph.updateComponent(node.id, 'transform', { x: 10 });
+      graph.flushChangedNodeIds();
+      const second = graph.flushChangedNodeIds();
+      expect(second.size).toBe(0);
+    });
+
+    it('accumulates multiple changed IDs between flushes', () => {
+      const graph = new SceneGraph();
+      const a = createNode('rect', { x: 0, y: 0, width: 10, height: 10 });
+      const b = createNode('rect', { x: 0, y: 0, width: 10, height: 10 });
+      graph.addNode(a);
+      graph.addNode(b);
+      graph.flushChangedNodeIds();
+
+      graph.updateComponent(a.id, 'transform', { x: 1 });
+      graph.updateComponent(b.id, 'transform', { x: 2 });
+      const changed = graph.flushChangedNodeIds();
+      expect(changed).toContain(a.id);
+      expect(changed).toContain(b.id);
+      expect(changed).not.toContain('__all__');
+    });
+  });
+
+  describe('direct mutation', () => {
+    it('updateComponent mutates node in-place (same reference in map)', () => {
+      const graph = new SceneGraph();
+      const node = createNode('rect', { x: 0, y: 0, width: 100, height: 100 });
+      graph.addNode(node);
+
+      const before = graph.getNode(node.id);
+      graph.updateComponent(node.id, 'transform', { x: 50 });
+      const after = graph.getNode(node.id);
+
+      expect(after).toBe(before); // same reference
+      expect(after!.components.transform.x).toBe(50);
+    });
+
+    it('updateNode mutates node in-place', () => {
+      const graph = new SceneGraph();
+      const node = createNode('rect', { x: 0, y: 0, width: 100, height: 100 });
+      graph.addNode(node);
+
+      const before = graph.getNode(node.id);
+      graph.updateNode(node.id, { name: 'renamed' });
+      const after = graph.getNode(node.id);
+
+      expect(after).toBe(before);
+      expect(after!.name).toBe('renamed');
+    });
+  });
+
   describe('removeComponent', () => {
     it('removes an optional component from a node', () => {
       const g = makeGraph();

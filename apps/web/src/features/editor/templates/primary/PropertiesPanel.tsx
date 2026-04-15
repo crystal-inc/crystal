@@ -1,6 +1,7 @@
 import {
-  useSelection,
-  useTool,
+  useSelectedIds,
+  useEditingPathId,
+  useActiveTool,
   useSceneActions,
 } from '@/features/editor/core/hooks';
 import {
@@ -32,8 +33,9 @@ import {
 } from '@/features/editor/ui/properties/sections'
 
 export function PrimaryPropertiesPanel() {
-  const { selectedIds, editingPathId } = useSelection();
-  const { activeTool } = useTool();
+  const selectedIds = useSelectedIds();
+  const editingPathId = useEditingPathId();
+  const { activeTool } = useActiveTool();
   const { getNode } = useSceneActions();
 
   // Path edit mode — show path vertex editor

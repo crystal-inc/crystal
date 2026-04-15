@@ -4,6 +4,7 @@ import {
   getWorldTransform,
   getParentWorldOffset,
 } from '../../src/geometry/worldTransform';
+import { WorldTransformCache } from '../../src/geometry/WorldTransformCache';
 import { createNode, setIdGenerator } from '../../src/nodes/factory';
 
 let counter = 0;
@@ -32,6 +33,48 @@ describe('getWorldTransform', () => {
     const wt = getWorldTransform(g, rect.id);
     expect(wt.x).toBe(110);
     expect(wt.y).toBe(220);
+  });
+});
+
+describe('WorldTransformCache', () => {
+  it('caches results for same version', () => {
+    const graph = new SceneGraph();
+    const frame = createNode('frame', { x: 100, y: 100, width: 500, height: 500 });
+    const child = createNode('rect', { x: 10, y: 20, width: 50, height: 50 });
+    graph.addNode(frame);
+    graph.addNode(child, frame.id);
+
+    const cache = new WorldTransformCache();
+    const wt1 = cache.get(graph, child.id);
+    const wt2 = cache.get(graph, child.id);
+    expect(wt1).toBe(wt2); // same reference = cache hit
+  });
+
+  it('invalidates on version change', () => {
+    const graph = new SceneGraph();
+    const node = createNode('rect', { x: 10, y: 20, width: 50, height: 50 });
+    graph.addNode(node);
+
+    const cache = new WorldTransformCache();
+    const wt1 = cache.get(graph, node.id);
+
+    graph.updateComponent(node.id, 'transform', { x: 999 });
+    const wt2 = cache.get(graph, node.id);
+    expect(wt2.x).toBe(999);
+    expect(wt1).not.toBe(wt2); // different reference after invalidation
+  });
+
+  it('clear resets cache', () => {
+    const graph = new SceneGraph();
+    const node = createNode('rect', { x: 10, y: 20, width: 50, height: 50 });
+    graph.addNode(node);
+
+    const cache = new WorldTransformCache();
+    cache.get(graph, node.id);
+    cache.clear();
+    // After clear, next get should recompute
+    const wt = cache.get(graph, node.id);
+    expect(wt.x).toBe(10);
   });
 });
 

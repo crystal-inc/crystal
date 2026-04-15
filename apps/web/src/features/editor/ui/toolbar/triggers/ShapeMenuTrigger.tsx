@@ -1,5 +1,5 @@
 import { Square, Circle, Minus, ArrowUpRight, ImageIcon } from 'lucide-react'
-import { useTool } from '@/features/editor/core/hooks'
+import { useActiveTool } from '@/features/editor/core/hooks'
 
 const ICONS: Record<string, typeof Square> = {
   rectangle: Square,
@@ -11,7 +11,7 @@ const ICONS: Record<string, typeof Square> = {
 
 /** Renders the active shape sub-tool icon for the menu trigger. */
 export function ShapeMenuTrigger() {
-  const { activeSubTools } = useTool()
+  const { activeSubTools } = useActiveTool()
   const Icon = ICONS[activeSubTools['shapes'] ?? 'rectangle'] ?? Square
   return <Icon size={16} />
 }
