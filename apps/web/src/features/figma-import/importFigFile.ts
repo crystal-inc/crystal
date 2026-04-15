@@ -1,4 +1,4 @@
-import { nanoid } from 'nanoid';
+import { generateId } from '@repo/shared/utils/id';
 import { DEFAULT_VIEWPORT } from '@repo/engine/geometry';
 import type { Workspace, Page } from '@repo/engine/workspace';
 import type { SerializedSceneSnapshot } from '@repo/engine/scene';
@@ -20,13 +20,13 @@ export async function importFigFile(
     throw new Error('No pages found in .fig file');
   }
 
-  const wsId = nanoid();
+  const wsId = generateId();
   const now = Date.now();
   const pages: Page[] = [];
   const pageIds: string[] = [];
 
   for (const canvas of canvasNodes) {
-    const pageId = nanoid();
+    const pageId = generateId();
     const { nodes, rootIds } = convertFigmaTree(canvas.children, blobs, zipImages);
 
     const nodesRecord: Record<string, BaseNode> = {};
@@ -34,7 +34,7 @@ export async function importFigFile(
       nodesRecord[node.id] = node;
     }
 
-    const scenePageId = nanoid();
+    const scenePageId = generateId();
     const scene: SerializedSceneSnapshot = {
       formatVersion: 1,
       nodes: nodesRecord,

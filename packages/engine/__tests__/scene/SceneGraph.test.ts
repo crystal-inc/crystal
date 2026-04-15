@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeEach } from 'vitest';
 import { SceneGraph } from '../../src/scene/SceneGraph';
-import { createNode, setIdGenerator } from '../../src/nodes/factory';
+import { createNode } from '../../src/nodes/factory';
+import { setIdGenerator } from '@repo/shared/utils/id';
 import type { BaseNode } from '../../src/nodes/types';
 
 function makeNode(id: string): BaseNode {
@@ -336,65 +337,6 @@ describe('SceneGraph', () => {
       const snap = g.snapshot();
       g.updateComponent(node.id, 'transform', { x: 999 });
       expect(snap.nodes.get(node.id)!.components.transform.x).toBe(0);
-    });
-  });
-
-  describe('colorStyles', () => {
-    it('starts with empty styles', () => {
-      const graph = new SceneGraph();
-      expect(graph.getColorStyles().size).toBe(0);
-    });
-
-    it('adds a color style', () => {
-      const graph = new SceneGraph();
-      const vBefore = graph.getVersion();
-      graph.addColorStyle({
-        id: 'style-1',
-        name: 'Brand Red',
-        paint: { type: 'solid', color: { r: 1, g: 0, b: 0, a: 1 } },
-      });
-      expect(graph.getColorStyles().size).toBe(1);
-      expect(graph.getColorStyle('style-1')?.name).toBe('Brand Red');
-      expect(graph.getVersion()).toBeGreaterThan(vBefore);
-    });
-
-    it('updates a color style', () => {
-      const graph = new SceneGraph();
-      graph.addColorStyle({ id: 'style-1', name: 'Red', paint: { type: 'solid', color: { r: 1, g: 0, b: 0, a: 1 } } });
-      graph.updateColorStyle('style-1', { name: 'Brand Red' });
-      expect(graph.getColorStyle('style-1')?.name).toBe('Brand Red');
-    });
-
-    it('removes a color style', () => {
-      const graph = new SceneGraph();
-      graph.addColorStyle({ id: 'style-1', name: 'Red', paint: { type: 'solid', color: { r: 1, g: 0, b: 0, a: 1 } } });
-      graph.removeColorStyle('style-1');
-      expect(graph.getColorStyles().size).toBe(0);
-    });
-
-    it('includes colorStyles in snapshot', () => {
-      const graph = new SceneGraph();
-      graph.addColorStyle({ id: 'style-1', name: 'Red', paint: { type: 'solid', color: { r: 1, g: 0, b: 0, a: 1 } } });
-      const snap = graph.snapshot();
-      expect(snap.colorStyles).toBeDefined();
-      expect(snap.colorStyles!.size).toBe(1);
-    });
-
-    it('restores colorStyles from snapshot', () => {
-      const graph = new SceneGraph();
-      graph.addColorStyle({ id: 'style-1', name: 'Red', paint: { type: 'solid', color: { r: 1, g: 0, b: 0, a: 1 } } });
-      const snap = graph.snapshot();
-      const graph2 = new SceneGraph();
-      graph2.restore(snap);
-      expect(graph2.getColorStyles().size).toBe(1);
-      expect(graph2.getColorStyle('style-1')?.name).toBe('Red');
-    });
-
-    it('restores snapshot without colorStyles (backwards compat)', () => {
-      const graph = new SceneGraph();
-      const snap = { nodes: new Map(), rootIds: [] };
-      graph.restore(snap);
-      expect(graph.getColorStyles().size).toBe(0);
     });
   });
 

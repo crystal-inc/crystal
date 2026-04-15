@@ -15,13 +15,9 @@ export function useSceneActions() {
   const removeNode = useSceneStore((s) => s.removeNode)
   const moveNode = useSceneStore((s) => s.moveNode)
   const reorderChildren = useSceneStore((s) => s.reorderChildren)
-  const addColorStyle = useSceneStore((s) => s.addColorStyle)
-  const updateColorStyle = useSceneStore((s) => s.updateColorStyle)
-  const removeColorStyle = useSceneStore((s) => s.removeColorStyle)
   return {
     getNode, getChildren, getParent, getAncestors, getDescendants, getRootIds, getAllNodes,
     updateNode, updateComponent, addNode, removeNode, moveNode, reorderChildren,
-    addColorStyle, updateColorStyle, removeColorStyle,
   }
 }
 

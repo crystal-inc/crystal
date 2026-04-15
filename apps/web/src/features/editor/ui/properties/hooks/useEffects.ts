@@ -1,12 +1,19 @@
+import { generateId } from '@repo/shared/utils/id';
 import { useSceneStore } from '@/features/editor/core/stores/scene';
 import { BLACK, type Effect } from '@repo/paint';
 
-const DEFAULT_EFFECTS: Record<Effect['type'], Effect> = {
-  dropShadow: { type: 'dropShadow', visible: true, color: { ...BLACK }, offset: { x: 0, y: 4 }, radius: 4, spread: 0 },
-  innerShadow: { type: 'innerShadow', visible: true, color: { ...BLACK }, offset: { x: 0, y: 2 }, radius: 4, spread: 0 },
-  blur: { type: 'blur', visible: true, radius: 4 },
-  backgroundBlur: { type: 'backgroundBlur', visible: true, radius: 10 },
-};
+function makeDefaultEffect(type: Effect['type']): Effect {
+  switch (type) {
+    case 'dropShadow':
+      return { id: generateId(), type, visible: true, color: { ...BLACK }, offset: { x: 0, y: 4 }, radius: 4, spread: 0 };
+    case 'innerShadow':
+      return { id: generateId(), type, visible: true, color: { ...BLACK }, offset: { x: 0, y: 2 }, radius: 4, spread: 0 };
+    case 'blur':
+      return { id: generateId(), type, visible: true, radius: 4 };
+    case 'backgroundBlur':
+      return { id: generateId(), type, visible: true, radius: 10 };
+  }
+}
 
 export function useEffects(nodeId: string) {
   const updateComponent = useSceneStore((s) => s.updateComponent);
@@ -16,7 +23,7 @@ export function useEffects(nodeId: string) {
   return {
     effects,
     addEffect: (type: Effect['type']) => {
-      updateComponent(nodeId, 'effects', { effects: [...effects, { ...DEFAULT_EFFECTS[type] }] });
+      updateComponent(nodeId, 'effects', { effects: [...effects, makeDefaultEffect(type)] });
     },
     removeEffect: (index: number) => {
       updateComponent(nodeId, 'effects', { effects: effects.filter((_, i) => i !== index) });

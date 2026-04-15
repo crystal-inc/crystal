@@ -1,3 +1,4 @@
+import { generateId } from '@repo/shared/utils/id';
 import type { FigmaPaint } from './parseFigFile';
 import type { Fill, Stroke, Paint, RGBA, ColorStop } from '@repo/paint';
 import { convertBlendMode } from './convertBlendMode';
@@ -74,6 +75,7 @@ export function convertFills(paints: FigmaPaint[] | undefined): Fill[] {
     if (!paint) continue;
 
     fills.push({
+      id: generateId(),
       paint,
       opacity: p.opacity ?? 1,
       visible: p.visible !== false,
@@ -104,6 +106,7 @@ export function convertStrokes(
     if (!paint) continue;
 
     strokes.push({
+      id: generateId(),
       paint,
       width: strokeWeight ?? 1,
       opacity: p.opacity ?? 1,

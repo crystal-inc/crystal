@@ -1,8 +1,8 @@
 import type { BaseNode, NodeComponents, OptionalComponentKey } from '../nodes/types';
 import { hasComponent, canAcceptChild } from '../nodes/guards';
 import { roundTransform } from '../nodes/roundTransform';
-import { cloneNode, clonePaint } from '../nodes/clone';
-import { migrateFill, migrateStroke, migrateEffect, type ColorStyle } from '@repo/paint';
+import { cloneNode } from '../nodes/clone';
+import { migrateFill, migrateStroke, migrateEffect } from '@repo/paint';
 
 export interface Page {
   id: string;
@@ -11,7 +11,6 @@ export interface Page {
 
 export interface SceneSnapshot {
   nodes: Map<string, BaseNode>;
-  colorStyles?: Map<string, ColorStyle>;
   pages?: Page[];
   pageChildren?: Map<string, string[]>;
   activePageId?: string;
@@ -21,7 +20,6 @@ export class SceneGraph {
   private nodes = new Map<string, BaseNode>();
   private version = 0;
   private structuralVersion = 0;
-  private colorStyles = new Map<string, ColorStyle>();
   private pages: Page[] = [];
   private pageChildren = new Map<string, string[]>();
   private activePageId = '';
@@ -485,37 +483,6 @@ export class SceneGraph {
     return descendants;
   }
 
-  // --- Color Styles ---
-
-  getColorStyles(): ReadonlyMap<string, ColorStyle> {
-    return this.colorStyles;
-  }
-
-  getColorStyle(id: string): ColorStyle | undefined {
-    return this.colorStyles.get(id);
-  }
-
-  addColorStyle(style: ColorStyle): void {
-    this.colorStyles.set(style.id, style);
-    this.changedNodeIds.add('__all__');
-    this.version++;
-  }
-
-  updateColorStyle(id: string, partial: Partial<Omit<ColorStyle, 'id'>>): void {
-    const existing = this.colorStyles.get(id);
-    if (!existing) return;
-    this.colorStyles.set(id, { ...existing, ...partial, id });
-    this.changedNodeIds.add('__all__');
-    this.version++;
-  }
-
-  removeColorStyle(id: string): void {
-    if (this.colorStyles.delete(id)) {
-      this.changedNodeIds.add('__all__');
-      this.version++;
-    }
-  }
-
   // --- Snapshot ---
 
   snapshot(): SceneSnapshot {
@@ -523,17 +490,11 @@ export class SceneGraph {
     for (const [id, node] of this.nodes) {
       clonedNodes.set(id, cloneNode(node));
     }
-    const clonedColorStyles = new Map(
-      [...this.colorStyles].map(
-        ([id, cs]) => [id, { ...cs, paint: clonePaint(cs.paint) }] as const,
-      ),
-    );
     const clonedPageChildren = new Map<string, string[]>(
       [...this.pageChildren].map(([id, arr]) => [id, [...arr]]),
     );
     return {
       nodes: clonedNodes,
-      colorStyles: clonedColorStyles,
       pages: this.pages.map((p) => ({ ...p })),
       pageChildren: clonedPageChildren,
       activePageId: this.activePageId,
@@ -541,16 +502,12 @@ export class SceneGraph {
   }
 
   restore(snapshot: SceneSnapshot, options?: { skipMigration?: boolean }): void {
-    // Deep-clone nodes from snapshot via manual clone (avoids structuredClone)
     const clonedNodes = new Map<string, BaseNode>();
     for (const [id, node] of snapshot.nodes) {
       clonedNodes.set(id, cloneNode(node));
     }
     this.nodes = clonedNodes;
 
-    // Migrate legacy fills/strokes (old hex string format → new Paint format).
-    // Skippable for in-memory restores where data is already in the new format
-    // (e.g. switching between cached page snapshots during a session).
     if (!options?.skipMigration) {
       for (const [, node] of this.nodes) {
         if (node.components.fills) {
@@ -569,17 +526,6 @@ export class SceneGraph {
           );
         }
       }
-    }
-
-    // Restore colorStyles (backwards-compatible)
-    if (snapshot.colorStyles) {
-      this.colorStyles = new Map(
-        [...snapshot.colorStyles].map(
-          ([id, cs]) => [id, { ...cs, paint: clonePaint(cs.paint) }] as const,
-        ),
-      );
-    } else {
-      this.colorStyles = new Map();
     }
 
     // Restore pages (backwards-compatible)

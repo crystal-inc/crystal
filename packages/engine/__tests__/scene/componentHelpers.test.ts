@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeEach } from 'vitest';
 import { SceneGraph } from '../../src/scene/SceneGraph';
-import { createNode, setIdGenerator } from '../../src/nodes/factory';
+import { createNode } from '../../src/nodes/factory';
+import { setIdGenerator } from '@repo/shared/utils/id';
 import { resolveChildrenIds, isInsideComponent, deepCloneSubtree } from '../../src/scene/componentHelpers';
 
 let counter = 0;

@@ -39,13 +39,26 @@ describe('migrateFill', () => {
     expect(result.opacity).toBe(0.8);
     expect(result.visible).toBe(true);
   });
-  it('passes through new format unchanged', () => {
+  it('passes through new format with id unchanged', () => {
+    const newFill = {
+      id: 'existing_id',
+      paint: { type: 'solid' as const, color: { r: 1, g: 0, b: 0, a: 1 } },
+      opacity: 1, visible: true,
+    };
+    const result = migrateFill(newFill);
+    expect(result).toBe(newFill);
+    expect(result.id).toBe('existing_id');
+  });
+
+  it('adds id to new-format fill that lacks one', () => {
     const newFill = {
       paint: { type: 'solid' as const, color: { r: 1, g: 0, b: 0, a: 1 } },
       opacity: 1, visible: true,
     };
     const result = migrateFill(newFill);
-    expect(result).toEqual(newFill);
+    expect(typeof result.id).toBe('string');
+    expect(result.id.length).toBeGreaterThan(0);
+    expect(result.paint).toEqual(newFill.paint);
   });
 });
 
@@ -91,18 +104,26 @@ describe('migrateEffect', () => {
     expect(result.type).toBe('dropShadow');
     expect(result.radius).toBe(4);
   });
-  it('passes through RGBA color unchanged', () => {
+  it('passes through RGBA color with id unchanged', () => {
     const effect = {
+      id: 'effect_1',
       type: 'innerShadow' as const, visible: true,
       color: { r: 0, g: 0, b: 0, a: 0.5 },
       offset: { x: 0, y: 2 }, radius: 4, spread: 0,
     };
     const result = migrateEffect(effect);
     expect(result.color).toEqual({ r: 0, g: 0, b: 0, a: 0.5 });
+    expect(result.id).toBe('effect_1');
   });
-  it('passes through blur effects unchanged', () => {
+  it('passes through blur effects with id unchanged', () => {
+    const effect = { id: 'blur_1', type: 'blur' as const, visible: true, radius: 4 };
+    const result = migrateEffect(effect);
+    expect(result).toBe(effect);
+  });
+  it('adds id to effect without one', () => {
     const effect = { type: 'blur' as const, visible: true, radius: 4 };
     const result = migrateEffect(effect);
-    expect(result).toEqual(effect);
+    expect(typeof result.id).toBe('string');
+    expect(result.id.length).toBeGreaterThan(0);
   });
 });

@@ -1,3 +1,4 @@
+import { generateId } from '@repo/shared/utils/id';
 import type { FigmaEffect } from './parseFigFile';
 import type { Effect, EffectType, RGBA } from '@repo/paint';
 
@@ -22,6 +23,7 @@ export function convertEffects(effects: FigmaEffect[] | undefined): Effect[] {
     if (!type) continue;
 
     const effect: Effect = {
+      id: generateId(),
       type,
       visible: e.visible !== false,
       radius: e.radius ?? 0,
