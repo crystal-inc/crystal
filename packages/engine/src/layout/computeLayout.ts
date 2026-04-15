@@ -8,203 +8,174 @@ export interface LayoutResult {
   height: number;
 }
 
-export interface LayoutChild {
+export interface LayoutChildInput {
   id: string;
   transform: TransformComponent;
-  layoutChild: LayoutChildConfig;
+  layoutChild?: LayoutChildConfig;
 }
 
+const DEFAULT_CHILD: LayoutChildConfig = {
+  sizingAlongPrimary: 'fixed',
+  sizingAlongCross: 'fixed',
+  isAbsolute: false,
+};
+
 /**
- * Core auto-layout algorithm. Pure function: given a parent frame's layout
- * config + children's transforms and layout configs, returns computed
- * positions and sizes for each child.
+ * Pure layout computation. Returns a map of child ID → computed local position/size.
+ *
+ * Does NOT mutate inputs. The caller is responsible for applying results to the scene graph.
  */
 export function computeLayout(
   parentTransform: TransformComponent,
   layout: LayoutConfig,
-  children: readonly LayoutChild[],
+  children: readonly LayoutChildInput[],
 ): Map<string, LayoutResult> {
   const results = new Map<string, LayoutResult>();
-
   const isHorizontal = layout.mode === 'horizontal';
 
-  // Axis-aware padding
-  const primaryPadStart = isHorizontal ? layout.paddingLeft : layout.paddingTop;
-  const primaryPadEnd = isHorizontal ? layout.paddingRight : layout.paddingBottom;
-  const crossPadStart = isHorizontal ? layout.paddingTop : layout.paddingLeft;
-  const crossPadEnd = isHorizontal ? layout.paddingBottom : layout.paddingRight;
+  const padL = layout.paddingLeft;
+  const padR = layout.paddingRight;
+  const padT = layout.paddingTop;
+  const padB = layout.paddingBottom;
 
-  const parentPrimary = isHorizontal ? parentTransform.width : parentTransform.height;
-  const parentCross = isHorizontal ? parentTransform.height : parentTransform.width;
+  const availableWidth = parentTransform.width - padL - padR;
+  const availableHeight = parentTransform.height - padT - padB;
+  const primaryAvailable = isHorizontal ? availableWidth : availableHeight;
+  const crossAvailable = isHorizontal ? availableHeight : availableWidth;
 
-  const primaryAvailable = parentPrimary - primaryPadStart - primaryPadEnd;
-  const crossAvailable = parentCross - crossPadStart - crossPadEnd;
-
-  // 1. Split children into flow vs absolute
-  const flow: LayoutChild[] = [];
+  // Split children into flow vs absolute
+  const flowChildren: LayoutChildInput[] = [];
   for (const child of children) {
-    if (child.layoutChild.isAbsolute) {
-      // Absolute children keep their existing position and size
-      results.set(child.id, {
-        x: child.transform.x,
-        y: child.transform.y,
-        width: child.transform.width,
-        height: child.transform.height,
-      });
+    const config = child.layoutChild ?? DEFAULT_CHILD;
+    if (config.isAbsolute) {
+      const t = child.transform;
+      results.set(child.id, { x: t.x, y: t.y, width: t.width, height: t.height });
     } else {
-      flow.push(child);
+      flowChildren.push(child);
     }
   }
 
-  if (flow.length === 0) return results;
+  if (flowChildren.length === 0) return results;
 
-  // 2. Compute sizes along primary axis
+  // Measure children: resolve sizes
+  const resolved: Array<{ id: string; primarySize: number; crossSize: number; config: LayoutChildConfig }> = [];
+  let totalFixedPrimary = 0;
   let fillCount = 0;
-  let totalFixed = 0;
-  for (const child of flow) {
-    if (child.layoutChild.sizingAlongPrimary === 'fill') {
+
+  for (const child of flowChildren) {
+    const config = child.layoutChild ?? DEFAULT_CHILD;
+    const t = child.transform;
+    const primarySize = isHorizontal ? t.width : t.height;
+    const crossSize = isHorizontal ? t.height : t.width;
+
+    if (config.sizingAlongPrimary === 'fill') {
       fillCount++;
     } else {
-      const size = isHorizontal ? child.transform.width : child.transform.height;
-      totalFixed += size;
+      totalFixedPrimary += primarySize;
+    }
+
+    resolved.push({ id: child.id, primarySize, crossSize, config });
+  }
+
+  // Gap total
+  const totalGap = Math.max(0, flowChildren.length - 1) * layout.gap;
+
+  // Distribute fill space
+  const remainingPrimary = Math.max(0, primaryAvailable - totalFixedPrimary - totalGap);
+  const fillSize = fillCount > 0 ? remainingPrimary / fillCount : 0;
+
+  // Resolve final sizes
+  for (const item of resolved) {
+    if (item.config.sizingAlongPrimary === 'fill') {
+      item.primarySize = fillSize;
+    }
+    if (item.config.sizingAlongCross === 'fill') {
+      item.crossSize = crossAvailable;
     }
   }
 
-  const totalGap = (flow.length - 1) * layout.gap;
-  const fillSize =
-    fillCount > 0
-      ? Math.max(0, primaryAvailable - totalFixed - totalGap) / fillCount
-      : 0;
+  // Compute total content size for alignment
+  const totalContentPrimary = resolved.reduce((sum, item) => sum + item.primarySize, 0) + totalGap;
 
-  // Resolve each child's primary and cross sizes
-  const resolved: Array<{ child: LayoutChild; primary: number; cross: number }> = [];
-  for (const child of flow) {
-    const primarySize =
-      child.layoutChild.sizingAlongPrimary === 'fill'
-        ? fillSize
-        : isHorizontal
-          ? child.transform.width
-          : child.transform.height;
+  // Primary axis start offset
+  let primaryOffset: number;
+  let spaceBetween = layout.gap;
 
-    const crossSize =
-      child.layoutChild.sizingAlongCross === 'fill'
-        ? crossAvailable
-        : isHorizontal
-          ? child.transform.height
-          : child.transform.width;
-
-    resolved.push({ child, primary: primarySize, cross: crossSize });
+  if (layout.primaryAxisAlign === 'center') {
+    primaryOffset = (primaryAvailable - totalContentPrimary) / 2;
+  } else if (layout.primaryAxisAlign === 'max') {
+    primaryOffset = primaryAvailable - totalContentPrimary;
+  } else if (layout.primaryAxisAlign === 'space-between' && resolved.length > 1) {
+    primaryOffset = 0;
+    spaceBetween = (primaryAvailable - (totalContentPrimary - totalGap)) / (resolved.length - 1);
+  } else {
+    primaryOffset = 0;
   }
 
-  // 3. Compute total content size for alignment
-  const totalSizes = resolved.reduce((sum, r) => sum + r.primary, 0);
-  const totalContent = totalSizes + totalGap;
-
-  // 4. Compute primary axis starting offset and per-item spacing
-  let cursor: number;
-  let itemSpacing: number;
-
-  switch (layout.primaryAxisAlign) {
-    case 'min':
-      cursor = 0;
-      itemSpacing = layout.gap;
-      break;
-    case 'center':
-      cursor = (primaryAvailable - totalContent) / 2;
-      itemSpacing = layout.gap;
-      break;
-    case 'max':
-      cursor = primaryAvailable - totalContent;
-      itemSpacing = layout.gap;
-      break;
-    case 'space-between': {
-      cursor = 0;
-      itemSpacing =
-        flow.length > 1
-          ? (primaryAvailable - totalSizes) / (flow.length - 1)
-          : 0;
-      break;
-    }
-  }
-
-  // 5. Position each child
-  for (let i = 0; i < resolved.length; i++) {
-    const { child, primary, cross } = resolved[i];
-
-    // Cross-axis offset
+  // Position each child
+  let cursor = primaryOffset;
+  for (const item of resolved) {
     let crossOffset: number;
-    switch (layout.crossAxisAlign) {
-      case 'min':
-        crossOffset = 0;
-        break;
-      case 'center':
-        crossOffset = (crossAvailable - cross) / 2;
-        break;
-      case 'max':
-        crossOffset = crossAvailable - cross;
-        break;
+    if (layout.crossAxisAlign === 'center') {
+      crossOffset = (crossAvailable - item.crossSize) / 2;
+    } else if (layout.crossAxisAlign === 'max') {
+      crossOffset = crossAvailable - item.crossSize;
+    } else {
+      crossOffset = 0;
     }
 
-    const x = isHorizontal
-      ? primaryPadStart + cursor
-      : crossPadStart + crossOffset;
-    const y = isHorizontal
-      ? crossPadStart + crossOffset
-      : primaryPadStart + cursor;
-    const width = isHorizontal ? primary : cross;
-    const height = isHorizontal ? cross : primary;
+    const x = isHorizontal ? padL + cursor : padL + crossOffset;
+    const y = isHorizontal ? padT + crossOffset : padT + cursor;
+    const width = isHorizontal ? item.primarySize : item.crossSize;
+    const height = isHorizontal ? item.crossSize : item.primarySize;
 
-    results.set(child.id, { x, y, width, height });
-
-    cursor += primary + itemSpacing;
+    results.set(item.id, { x, y, width, height });
+    cursor += item.primarySize + spaceBetween;
   }
 
   return results;
 }
 
 /**
- * Computes the minimum parent size to contain all flow children + padding.
- * Used when the frame's sizing mode is 'hug'.
+ * Compute the "hug" size of a frame based on its children layout results.
+ * Returns the minimum width/height the frame needs to contain its children + padding.
  */
 export function computeHugSize(
   layout: LayoutConfig,
-  children: readonly LayoutChild[],
+  children: readonly LayoutChildInput[],
 ): { width: number; height: number } {
   const isHorizontal = layout.mode === 'horizontal';
+  const flowChildren = children.filter(
+    (c) => !(c.layoutChild ?? DEFAULT_CHILD).isAbsolute,
+  );
 
-  const flow = children.filter((c) => !c.layoutChild.isAbsolute);
-
-  if (flow.length === 0) {
+  if (flowChildren.length === 0) {
     return {
       width: layout.paddingLeft + layout.paddingRight,
       height: layout.paddingTop + layout.paddingBottom,
     };
   }
 
-  const totalGap = (flow.length - 1) * layout.gap;
+  let primaryTotal = 0;
+  let maxCross = 0;
+  const gap = Math.max(0, flowChildren.length - 1) * layout.gap;
 
-  let primarySum = 0;
-  let crossMax = 0;
-
-  for (const child of flow) {
-    const primarySize = isHorizontal ? child.transform.width : child.transform.height;
-    const crossSize = isHorizontal ? child.transform.height : child.transform.width;
-    primarySum += primarySize;
-    crossMax = Math.max(crossMax, crossSize);
+  for (const child of flowChildren) {
+    const t = child.transform;
+    const primary = isHorizontal ? t.width : t.height;
+    const cross = isHorizontal ? t.height : t.width;
+    primaryTotal += primary;
+    maxCross = Math.max(maxCross, cross);
   }
 
-  const primaryTotal = primarySum + totalGap;
-
-  const primaryPadStart = isHorizontal ? layout.paddingLeft : layout.paddingTop;
-  const primaryPadEnd = isHorizontal ? layout.paddingRight : layout.paddingBottom;
-  const crossPadStart = isHorizontal ? layout.paddingTop : layout.paddingLeft;
-  const crossPadEnd = isHorizontal ? layout.paddingBottom : layout.paddingRight;
-
-  const totalPrimary = primaryPadStart + primaryTotal + primaryPadEnd;
-  const totalCross = crossPadStart + crossMax + crossPadEnd;
+  primaryTotal += gap;
 
   return {
-    width: isHorizontal ? totalPrimary : totalCross,
-    height: isHorizontal ? totalCross : totalPrimary,
+    width: isHorizontal
+      ? layout.paddingLeft + primaryTotal + layout.paddingRight
+      : layout.paddingLeft + maxCross + layout.paddingRight,
+    height: isHorizontal
+      ? layout.paddingTop + maxCross + layout.paddingBottom
+      : layout.paddingTop + primaryTotal + layout.paddingBottom,
   };
 }
