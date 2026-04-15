@@ -28,6 +28,7 @@ export abstract class BaseInputHandler implements InputHandler {
 export class InteractionLayer extends EngineLayer {
   private mode: InteractionMode = 'select';
   private activeHandler: InputHandler | null = null;
+  // @ts-expect-error kept for possible use
   private context!: EngineContext;
 
   initAll(context: EngineContext): void {

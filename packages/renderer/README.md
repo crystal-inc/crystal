@@ -98,6 +98,50 @@ Implement `EngineSystem` (EnginePlugin + `update()`). Called every frame.
 |--------|---------------|
 | `ViewportManager` | Syncs viewport state (x, y, scale) to content layer transform |
 | `CursorManager` | Maps active tool to CSS cursor. Supports temporary cursor override |
+| `ComponentSetResizer` | Auto-resizes ComponentSet to fit variant children + padding. Skips when graph version unchanged |
+
+## Components & Instances (Rendering)
+
+### InstanceRenderer
+
+Separate rendering plugin (registered after `NodeSyncRenderer`). Instances have no children in the scene graph — `InstanceRenderer` mirrors variant content via texture snapshots:
+
+1. After `NodeSyncRenderer` updates variant shapes, `InstanceRenderer` runs
+2. For each instance: finds the active variant's shape, calls `renderer.generateTexture(container)` to create a GPU texture
+3. Creates a `Sprite(texture)` in the instance's child container
+4. Textures are **cached per variant** — multiple instances of the same variant share one texture
+5. Regeneration only happens when the variant or its descendants are in `DirtyFlags`
+
+### DashedBorder trait
+
+Renders the ComponentSet outline as a dashed border. When >1 variant:
+
+- Computes **rectilinear union** of variant rects (with padding) — produces an L/staircase shape
+- Groups bands with similar edges (threshold-based) to avoid notches between aligned variants
+- Draws dashed lines along straight segments, solid rounded arcs at corners
+- When only 1 variant: no border shown
+
+### ComponentSetResizer system
+
+Runs every frame (when graph version changed). For each ComponentSet:
+- Computes local bounding box of variant children + padding (`COMPONENT_SET_PADDING`)
+- Adjusts ComponentSet position and size, shifts variant local coords to keep world positions stable
+
+### Interaction helpers
+
+| Helper | Purpose |
+|--------|---------|
+| `DuplicateOnDrag` | Alt+drag: variant → create instance, ComponentSet → deep clone, regular node → deep clone |
+| `MultiSelectDrag` | Caches start positions of all selected nodes, moves them by same delta |
+| `DragSnapHelper` | Computes snap on combined bounding box of all dragged nodes |
+
+### Keyboard shortcuts (`shortcuts/`)
+
+Declarative shortcut system. `shortcuts.ts` defines array of `{ key, modifiers, action }`. `KeyboardHandler` dispatches matches. Key matching uses `e.code` as fallback for `e.key` (macOS Alt changes key to special characters).
+
+### isInertContainer
+
+ComponentSets are invisible to snapping, drop targets, and hit testing (via `isInertContainer` guard in engine). `hitTest` skips them as targets but traverses their children. `getSnapTargets` excludes them from snap targets and parent snapping.
 
 ## Interactions
 
@@ -120,11 +164,17 @@ interactions/
 ├── gestures/                 — CanvasInteraction implementations
 │   ├── CornerRadiusInteraction
 │   ├── TransformInteraction  — resize/rotate/scale handles
-│   ├── NodeDragInteraction   — move + reparent with dwell
+│   ├── NodeDragInteraction/  — co-located folder: main file + its internal pieces
+│   │   ├── _NodeDragInteraction  — the gesture (coordinator)
+│   │   ├── MultiSelectDrag       — start positions + move others by delta
+│   │   ├── DragSnapHelper        — snap on combined bounding box
+│   │   ├── DropHighlight         — frame highlight during drag
+│   │   ├── FrameEnterDwell       — dwell timer before reparent
+│   │   ├── AltDragDuplicator     — deferred alt-drag duplication
+│   │   └── DuplicateOnDrag       — clone / createInstance dispatch
 │   └── MarqueeInteraction    — rubber-band selection
 └── helpers/
-    ├── DropHighlight         — frame highlight during drag
-    └── FrameEnterDwell       — timer-based frame entry
+    └── DragTracker           — generic pointer tracker (start + delta + threshold)
 ```
 
 **Handlers** receive raw `(PointerEvent, HTMLCanvasElement)`.

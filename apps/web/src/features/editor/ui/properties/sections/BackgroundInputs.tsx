@@ -1,20 +1,53 @@
-import { Grid3X3, Square } from 'lucide-react';
+import { useState } from 'react';
+import { Sun, Moon, Grid3X3, Square } from 'lucide-react';
+import { hexToRgba, rgbaToHex, type Paint } from '@repo/paint';
 import { useTheme } from '@/features/editor/core/hooks';
+import { useWorkspaceStore } from '@/features/editor/core/stores/workspace';
 import { IconButton } from '@repo/ui-kit/buttons/IconButton';
-import { ColorPicker } from '@repo/ui-kit/inputs/ColorPicker';
+import { ColorSwatch, ColorPickerPopover } from '@repo/ui-kit/color';
 import { Properties } from '../index';
 
-const LIGHT_COLORS = ['#ffffff', '#f8f9fb', '#f0f1f5', '#e8e9ee', '#dfe0e6'];
-const DARK_COLORS = ['#0a0a0f', '#0f0f14', '#161620', '#1e1e2a', '#282838'];
-
 export function BackgroundInputs() {
-  const { theme, background, setBackgroundPattern, setBackgroundColor } =
-    useTheme();
+  const { theme, toggleTheme } = useTheme();
+  const canvasBg = useWorkspaceStore((s) => s.getCanvasBackground());
+  const setCanvasBackground = useWorkspaceStore((s) => s.setCanvasBackground);
+  const [anchorRect, setAnchorRect] = useState<DOMRect | null>(null);
 
-  const colors = theme === 'light' ? LIGHT_COLORS : DARK_COLORS;
+  const paint: Paint = { type: 'solid', color: hexToRgba(canvasBg.color) };
+
+  function handleColorChange(newPaint: Paint) {
+    if (newPaint.type === 'solid') {
+      setCanvasBackground({ color: rgbaToHex(newPaint.color) });
+    }
+  }
 
   return (
     <div className='flex flex-col gap-5 px-6'>
+      <Properties.Row label='Theme'>
+        <div
+          className='flex rounded-full p-0.5 gap-0.5'
+          style={{
+            background: 'var(--panel-input-bg)',
+            border: '0.5px solid rgba(0,0,0,0.03)',
+          }}
+        >
+          <IconButton
+            icon={Sun}
+            active={theme === 'light'}
+            onClick={toggleTheme}
+            title='Light'
+            size={14}
+          />
+          <IconButton
+            icon={Moon}
+            active={theme === 'dark'}
+            onClick={toggleTheme}
+            title='Dark'
+            size={14}
+          />
+        </div>
+      </Properties.Row>
+
       <Properties.Row label='Pattern'>
         <div
           className='flex rounded-full p-0.5 gap-0.5'
@@ -25,15 +58,15 @@ export function BackgroundInputs() {
         >
           <IconButton
             icon={Grid3X3}
-            active={background.pattern === 'dotted'}
-            onClick={() => setBackgroundPattern('dotted')}
+            active={canvasBg.pattern === 'dots'}
+            onClick={() => setCanvasBackground({ pattern: 'dots' })}
             title='Dotted'
             size={14}
           />
           <IconButton
             icon={Square}
-            active={background.pattern === 'plain'}
-            onClick={() => setBackgroundPattern('plain')}
+            active={canvasBg.pattern === 'plain'}
+            onClick={() => setCanvasBackground({ pattern: 'plain' })}
             title='Plain'
             size={14}
           />
@@ -41,11 +74,20 @@ export function BackgroundInputs() {
       </Properties.Row>
 
       <Properties.Row label='Color'>
-        <ColorPicker
-          colors={colors}
-          value={background.color}
-          onChange={setBackgroundColor}
+        <ColorSwatch
+          paint={paint}
+          size={18}
+          onClick={(e) => setAnchorRect((e.currentTarget as HTMLElement).getBoundingClientRect())}
         />
+        {anchorRect && (
+          <ColorPickerPopover
+            paint={paint}
+            opacity={1}
+            onChange={(p) => handleColorChange(p)}
+            onClose={() => setAnchorRect(null)}
+            anchorRect={anchorRect}
+          />
+        )}
       </Properties.Row>
     </div>
   );

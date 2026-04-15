@@ -2,6 +2,7 @@ import type { RGBA } from '@repo/paint';
 import { Rectangle } from 'pixi.js';
 import { BaseInputHandler } from './InteractionLayer';
 import type { InteractionMode } from '../types';
+import { isKey } from '../shortcuts/matching';
 
 export class EyedropperHandler extends BaseInputHandler {
   readonly name = 'EyedropperHandler';
@@ -28,7 +29,7 @@ export class EyedropperHandler extends BaseInputHandler {
     this.onCancel = onCancel;
 
     this.escapeHandler = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') this.cancel();
+      if (isKey(e, 'escape')) this.cancel();
     };
     document.addEventListener('keydown', this.escapeHandler);
   }

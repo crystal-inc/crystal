@@ -1,6 +1,5 @@
-import { createImageNode } from '@repo/engine/nodes';
+import { createImageNode, type BaseNode } from '@repo/engine/nodes';
 import { screenToWorld } from '@repo/engine/geometry';
-import type { BaseNode } from '@repo/engine/nodes';
 
 const DEFAULT_SIZE_PX = 400;
 

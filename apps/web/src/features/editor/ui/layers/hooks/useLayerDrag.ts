@@ -4,8 +4,7 @@ import type { DragEndEvent } from '@repo/ui-kit/list/drag'
 import { useSceneStore } from '@/features/editor/core/stores/scene'
 import { trySetEscapeLock, trySetEnterLock } from '@/features/editor/core/operations/locks'
 import { moveNodePreservingWorldPosition } from '@/features/editor/core/operations/moveNode'
-import { LayerDragController } from '@/features/editor/core/utils/LayerDragController'
-import type { DropIntent } from '@/features/editor/core/utils/LayerDragController'
+import { LayerDragController, type DropIntent } from '@/features/editor/core/utils/LayerDragController';
 
 function applyIntent(
   sourceId: string,

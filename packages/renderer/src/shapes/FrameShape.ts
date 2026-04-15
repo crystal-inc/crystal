@@ -1,9 +1,10 @@
 import { Graphics, Text } from 'pixi.js';
-import type { BaseNode } from '@repo/engine/nodes';
+import { hasComponent, type BaseNode } from '@repo/engine/nodes';
 import type { EngineContext } from '../core/EnginePlugin';
 import { BaseShape } from './BaseShape';
 import { drawRoundedRect, insetRadii } from './helpers';
 import { ClipRegion } from '../traits/ClipRegion';
+import { DashedBorder } from '../traits/DashedBorder';
 import {
   FRAME_LABEL_OFFSET_Y,
   FRAME_LABEL_FONT_SIZE,
@@ -13,6 +14,7 @@ import {
 export class FrameShape extends BaseShape {
   private label: Text;
   private clipRegion: ClipRegion;
+  private dashedBorder: DashedBorder;
 
   get childContainer() {
     return this.clipRegion.childContainer;
@@ -33,24 +35,31 @@ export class FrameShape extends BaseShape {
     this.container.addChild(this.label);
 
     this.clipRegion = new ClipRegion(this.container);
+    this.dashedBorder = new DashedBorder(this.container);
   }
 
   protected onCreate(): void {
+    this.label.text = this.node.name;
+    this.label.visible = !hasComponent(this.node, 'componentSet');
     this.redraw();
     this.clipRegion.updateClip(this.node);
+    this.dashedBorder.update(this.node, this.context.state.getGraph());
   }
 
   protected onUpdate(): void {
     this.label.text = this.node.name;
+    this.label.visible = !hasComponent(this.node, 'componentSet');
     this.redraw();
     this.clipRegion.updateClip(this.node);
+    this.dashedBorder.update(this.node, this.context.state.getGraph());
   }
 
   protected onDestroy(): void {
-    // ClipRegion's children (childContainer + mask) are part of this.container,
-    // so they'll be destroyed by BaseShape.destroy's container.destroy({children:true}).
-    // We only need to unlink the mask reference to prevent PixiJS from trying
-    // to use a destroyed Graphics as a mask during the destroy chain.
+    // ClipRegion's children (childContainer + mask) and DashedBorder's graphics
+    // are part of this.container, so they'll be destroyed by BaseShape.destroy's
+    // container.destroy({children:true}). We only need to unlink the mask
+    // reference to prevent PixiJS from trying to use a destroyed Graphics as a
+    // mask during the destroy chain.
     this.clipRegion.detachMask();
   }
 

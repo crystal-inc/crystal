@@ -61,6 +61,7 @@ export async function importFigFile(
     updatedAt: now,
     activePageId: pageIds[0],
     pageIds,
+    canvasBackground: { pattern: 'dots', color: '#f5f5f5' },
   };
 
   return { workspace, pages };

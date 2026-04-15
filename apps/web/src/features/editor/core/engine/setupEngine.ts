@@ -19,6 +19,8 @@ import {
   PenPreviewRenderer,
   PencilPreviewRenderer,
   SnapRenderer,
+  InstanceRenderer,
+  ComponentSetResizer,
   ShapeFactory,
   RectShape,
   EllipseShape,
@@ -36,6 +38,7 @@ export function createEngine(): CanvasEngine {
   // Systems
   engine.systems.register(new ViewportManager());
   engine.systems.register(new CursorManager());
+  engine.systems.register(new ComponentSetResizer());
 
   // Shape factory
   const shapeFactory = new ShapeFactory();
@@ -58,6 +61,7 @@ export function createEngine(): CanvasEngine {
   engine.rendering.register(new PenPreviewRenderer());
   engine.rendering.register(new PencilPreviewRenderer());
   engine.rendering.register(new SnapRenderer());
+  engine.rendering.register(new InstanceRenderer());
 
   // Interaction handlers
   engine.interactions.register(new NavigationHandler());

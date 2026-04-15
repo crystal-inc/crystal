@@ -32,6 +32,8 @@ export class DirtyTracker {
   private lastTheme = '';
   private lastDotColor = 0;
   private lastBackground = 0;
+  private lastBackgroundPattern = '';
+  private lastCanvasColor = '';
   private lastScreenWidth = 0;
   private lastScreenHeight = 0;
   private lastEditingNodeId: string | null = null;
@@ -39,11 +41,12 @@ export class DirtyTracker {
   private lastEditingSelStart: number | null = null;
   private lastEditingSelEnd: number | null = null;
   private lastEditingCursorVisible = true;
+  private readonly state: CanvasStateProvider;
+  private readonly app?: Application;
 
-  constructor(
-    private readonly state: CanvasStateProvider,
-    private readonly app?: Application,
-  ) {
+  constructor(state: CanvasStateProvider, app?: Application) {
+    this.state = state;
+    this.app = app;
     this.snapshot();
   }
 
@@ -79,11 +82,15 @@ export class DirtyTracker {
     const theme = this.state.getTheme();
     if (theme.theme !== this.lastTheme ||
         theme.dotColor !== this.lastDotColor ||
-        theme.background !== this.lastBackground) {
+        theme.background !== this.lastBackground ||
+        theme.backgroundPattern !== this.lastBackgroundPattern ||
+        theme.canvasColor !== this.lastCanvasColor) {
       this._background = true;
       this.lastTheme = theme.theme;
       this.lastDotColor = theme.dotColor;
       this.lastBackground = theme.background;
+      this.lastBackgroundPattern = theme.backgroundPattern;
+      this.lastCanvasColor = theme.canvasColor;
     }
 
     const tool = this.state.getActiveTool();

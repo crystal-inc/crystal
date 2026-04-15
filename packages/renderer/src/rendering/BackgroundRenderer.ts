@@ -1,8 +1,10 @@
-// packages/renderer/src/rendering/BackgroundRenderer.ts
 import { Graphics } from 'pixi.js';
 import { BaseRenderer } from './RenderingLayer';
 import type { DirtyFlags } from '../types';
-import { DOT_SPACING, DOT_RADIUS, DOT_LOD_THRESHOLD, DOT_MIN_SPACING } from '../config';
+import {
+  DOT_SPACING, DOT_RADIUS, DOT_LOD_THRESHOLD, DOT_MIN_SPACING,
+  PIXEL_GRID_MIN_SPACING,
+} from '../config';
 
 export class BackgroundRenderer extends BaseRenderer {
   readonly name = 'background';
@@ -26,7 +28,7 @@ export class BackgroundRenderer extends BaseRenderer {
   private drawBackground(): void {
     const { app } = this.context;
     const { x: viewportX, y: viewportY, scale } = this.context.state.getViewport();
-    const { background, dotColor } = this.context.state.getTheme();
+    const { background, dotColor, backgroundPattern } = this.context.state.getTheme();
 
     app.renderer.background.color = background;
 
@@ -35,20 +37,64 @@ export class BackgroundRenderer extends BaseRenderer {
 
     this.graphics.clear();
 
-    // Progressive LOD: double spacing at each threshold, skip dots that
-    // would be too dense.  The raw spacing is the base grid scaled by zoom.
-    let spacing = DOT_SPACING * scale;
-    let lod = 1;
-    while (spacing < DOT_LOD_THRESHOLD) {
-      spacing *= 2;
-      lod *= 2;
+    // Pixel grid presence: 0 (below threshold) → 1 (fully visible).
+    // Used to crossfade dots out as pixel grid fades in.
+    const gridPresence = scale < PIXEL_GRID_MIN_SPACING
+      ? 0
+      : Math.min(1, (scale - PIXEL_GRID_MIN_SPACING) / PIXEL_GRID_MIN_SPACING);
+
+    // 1-unit pixel grid — always drawn when zoom is high enough
+    if (gridPresence > 0) {
+      this.drawPixelGrid(viewportX, viewportY, scale, screenWidth, screenHeight, dotColor, gridPresence);
     }
 
-    // Fully hidden when even the coarsest level is too dense
+    // Dot grid — fades out as pixel grid takes over, hidden when pattern is 'plain'
+    if (backgroundPattern !== 'plain' && gridPresence < 1) {
+      this.drawDotGrid(viewportX, viewportY, scale, screenWidth, screenHeight, dotColor, 1 - gridPresence);
+    }
+  }
+
+  /**
+   * 1-unit pixel grid — always 1 world-pixel spacing. Visible only when the
+   * screen-space gap between lines (= viewport scale) is wide enough to read.
+   * Below PIXEL_GRID_MIN_SPACING the grid is too dense and fades out.
+   */
+  private drawPixelGrid(
+    viewportX: number, viewportY: number, scale: number,
+    screenWidth: number, screenHeight: number, color: number,
+    presence: number,
+  ): void {
+    const alpha = presence * 0.15;
+    if (alpha <= 0) return;
+
+    const offsetX = ((viewportX % scale) + scale) % scale;
+    const offsetY = ((viewportY % scale) + scale) % scale;
+
+    for (let x = offsetX; x < screenWidth; x += scale) {
+      this.graphics.moveTo(x, 0);
+      this.graphics.lineTo(x, screenHeight);
+    }
+    for (let y = offsetY; y < screenHeight; y += scale) {
+      this.graphics.moveTo(0, y);
+      this.graphics.lineTo(screenWidth, y);
+    }
+
+    this.graphics.stroke({ color, alpha, width: 1 });
+  }
+
+  private drawDotGrid(
+    viewportX: number, viewportY: number, scale: number,
+    screenWidth: number, screenHeight: number, dotColor: number,
+    fade: number,
+  ): void {
+    let spacing = DOT_SPACING * scale;
+    while (spacing < DOT_LOD_THRESHOLD) {
+      spacing *= 2;
+    }
+
     if (spacing < DOT_MIN_SPACING) return;
 
-    // Crossfade: alpha goes from 0→1 as spacing moves across the threshold
-    const alpha = Math.min(1, (spacing - DOT_MIN_SPACING) / (DOT_LOD_THRESHOLD - DOT_MIN_SPACING));
+    const alpha = Math.min(1, (spacing - DOT_MIN_SPACING) / (DOT_LOD_THRESHOLD - DOT_MIN_SPACING)) * fade;
 
     const offsetX = ((viewportX % spacing) + spacing) % spacing;
     const offsetY = ((viewportY % spacing) + spacing) % spacing;

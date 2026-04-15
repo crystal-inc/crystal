@@ -20,6 +20,7 @@ export { RenderingLayer, BaseRenderer } from './rendering/RenderingLayer';
 // Systems
 export { ViewportManager } from './systems/ViewportManager';
 export { CursorManager } from './systems/CursorManager';
+export { ComponentSetResizer } from './systems/ComponentSetResizer';
 
 // Renderers
 export { BackgroundRenderer } from './rendering/BackgroundRenderer';
@@ -31,13 +32,14 @@ export { PathEditRenderer } from './rendering/PathEditRenderer';
 export { PenPreviewRenderer } from './rendering/PenPreviewRenderer';
 export { PencilPreviewRenderer } from './rendering/PencilPreviewRenderer';
 export { SnapRenderer } from './rendering/SnapRenderer';
+export { InstanceRenderer } from './rendering/InstanceRenderer';
 
 // Handlers
 export { NavigationHandler } from './interactions/handlers/NavigationHandler';
 export { CreationHandler } from './interactions/handlers/CreationHandler';
 export { ClipboardHandler } from './interactions/handlers/ClipboardHandler';
 export { SelectionHandler } from './interactions/handlers/SelectionHandler';
-export { KeyboardHandler } from './interactions/handlers/KeyboardHandler';
+export { KeyboardHandler } from './shortcuts/KeyboardHandler';
 export { EyedropperHandler } from './interactions/EyedropperHandler';
 export { PenCreationHandler } from './interactions/handlers/PenCreationHandler';
 export { PencilCreationHandler } from './interactions/handlers/PencilCreationHandler';
