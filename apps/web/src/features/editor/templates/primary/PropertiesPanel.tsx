@@ -29,6 +29,8 @@ import {
   BackgroundInputs,
   PathEditSection,
   ComponentSection,
+  AutoLayoutSection,
+  LayoutChildInputs,
 } from '@/features/editor/ui/properties/sections'
 
 export function PrimaryPropertiesPanel() {
@@ -74,6 +76,8 @@ export function PrimaryPropertiesPanel() {
       <NodeNameInput nodeId={node.id} />
       <ComponentSection nodeId={node.id} />
       <TransformInputs nodeId={node.id} />
+      <LayoutChildInputs nodeId={node.id} />
+      {node.type === 'frame' && <AutoLayoutSection nodeId={node.id} />}
       {hasFill(node) && <FillInputs nodeId={node.id} />}
       {hasStroke(node) && <StrokeInputs nodeId={node.id} />}
       {hasCornerRadius(node) && <CornerRadiusInputs nodeId={node.id} />}
