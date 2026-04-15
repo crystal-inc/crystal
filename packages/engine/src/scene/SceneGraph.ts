@@ -3,6 +3,7 @@ import { hasComponent, canAcceptChild } from '../nodes/guards';
 import { roundTransform } from '../nodes/roundTransform';
 import { cloneNode } from '../nodes/clone';
 import { migrateFill, migrateStroke, migrateEffect } from '@repo/paint';
+import type { NodeLifecycleHooks } from '../workspace/hooks';
 
 export interface Page {
   id: string;
@@ -24,12 +25,50 @@ export class SceneGraph {
   private pageChildren = new Map<string, string[]>();
   private activePageId = '';
   private changedNodeIds = new Set<string>();
+  private hooks?: NodeLifecycleHooks;
+  private _batchDepth = 0;
+  private _batchDirty = false;
+  private _batchStructuralDirty = false;
 
   constructor() {
     const defaultPage: Page = { id: 'page_1', name: 'Page 1' };
     this.pages = [defaultPage];
     this.pageChildren.set(defaultPage.id, []);
     this.activePageId = defaultPage.id;
+  }
+
+  setHooks(hooks: NodeLifecycleHooks): void {
+    this.hooks = hooks;
+  }
+
+  batchUpdate(fn: () => void): void {
+    this._batchDepth++;
+    try {
+      fn();
+    } finally {
+      this._batchDepth--;
+      if (this._batchDepth === 0) {
+        if (this._batchStructuralDirty) this.structuralVersion++;
+        if (this._batchDirty) this.version++;
+        this._batchDirty = false;
+        this._batchStructuralDirty = false;
+      }
+    }
+  }
+
+  private bumpVersion(): void {
+    if (this._batchDepth > 0) this._batchDirty = true;
+    else this.version++;
+  }
+
+  private bumpStructural(): void {
+    if (this._batchDepth > 0) {
+      this._batchStructuralDirty = true;
+      this._batchDirty = true;
+    } else {
+      this.structuralVersion++;
+      this.version++;
+    }
   }
 
   // --- CRUD ---
@@ -46,6 +85,7 @@ export class SceneGraph {
       },
     };
     this.nodes.set(node.id, newNode);
+    this.hooks?.onNodeAdded?.(newNode);
 
     if (parentId) {
       const parent = this.nodes.get(parentId);
@@ -86,8 +126,7 @@ export class SceneGraph {
       }
     }
     this.changedNodeIds.add('__all__');
-    this.structuralVersion++;
-    this.version++;
+    this.bumpStructural();
   }
 
   removeNode(id: string): void {
@@ -126,7 +165,9 @@ export class SceneGraph {
     }
 
     for (const removeId of toRemove) {
+      const removed = this.nodes.get(removeId);
       this.nodes.delete(removeId);
+      if (removed) this.hooks?.onNodeRemoved?.(removeId, removed);
     }
     for (const [pageId, children] of this.pageChildren) {
       const idx = children.indexOf(id);
@@ -136,8 +177,7 @@ export class SceneGraph {
       }
     }
     this.changedNodeIds.add('__all__');
-    this.structuralVersion++;
-    this.version++;
+    this.bumpStructural();
   }
 
   moveNode(id: string, newParentId: string | null, index?: number): void {
@@ -214,8 +254,7 @@ export class SceneGraph {
 
     this.nodes.set(id, { ...node, parentId: resolvedParentId });
     this.changedNodeIds.add('__all__');
-    this.structuralVersion++;
-    this.version++;
+    this.bumpStructural();
   }
 
   reorderChildren(parentId: string, newOrder: string[]): void {
@@ -229,8 +268,7 @@ export class SceneGraph {
       },
     });
     this.changedNodeIds.add('__all__');
-    this.structuralVersion++;
-    this.version++;
+    this.bumpStructural();
   }
 
   updateNode(id: string, partial: Partial<Pick<BaseNode, 'name'>>): void {
@@ -238,7 +276,7 @@ export class SceneGraph {
     if (!node) return;
     Object.assign(node, partial);
     this.changedNodeIds.add(id);
-    this.version++;
+    this.bumpVersion();
   }
 
   updateComponent<K extends keyof NodeComponents>(
@@ -255,8 +293,9 @@ export class SceneGraph {
     } else {
       (node.components as any)[key] = { ...value };
     }
+    this.hooks?.onComponentChanged?.(nodeId, key as string);
     this.changedNodeIds.add(nodeId);
-    this.version++;
+    this.bumpVersion();
   }
 
   removeComponent<K extends OptionalComponentKey>(nodeId: string, key: K): void {
@@ -267,8 +306,9 @@ export class SceneGraph {
       ...node,
       components: rest as NodeComponents,
     });
+    this.hooks?.onComponentChanged?.(nodeId, key as string);
     this.changedNodeIds.add('__all__');
-    this.version++;
+    this.bumpVersion();
   }
 
   // --- Reads ---
@@ -299,16 +339,14 @@ export class SceneGraph {
     }
     this.pageChildren.set(page.id, []);
     this.changedNodeIds.add('__all__');
-    this.structuralVersion++;
-    this.version++;
+    this.bumpStructural();
   }
 
   setActivePage(pageId: string): void {
     if (!this.pageChildren.has(pageId)) return;
     this.activePageId = pageId;
     this.changedNodeIds.add('__all__');
-    this.structuralVersion++;
-    this.version++;
+    this.bumpStructural();
   }
 
   removePage(pageId: string): void {
@@ -329,22 +367,20 @@ export class SceneGraph {
     }
 
     this.changedNodeIds.add('__all__');
-    this.structuralVersion++;
-    this.version++;
+    this.bumpStructural();
   }
 
   renamePage(pageId: string, name: string): void {
     this.pages = this.pages.map((p) => (p.id === pageId ? { ...p, name } : p));
     this.changedNodeIds.add('__all__');
-    this.version++;
+    this.bumpVersion();
   }
 
   reorderPages(newOrder: string[]): void {
     const pageMap = new Map(this.pages.map((p) => [p.id, p]));
     this.pages = newOrder.map((id) => pageMap.get(id)!).filter(Boolean);
     this.changedNodeIds.add('__all__');
-    this.structuralVersion++;
-    this.version++;
+    this.bumpStructural();
   }
 
   duplicatePage(pageId: string, idGenerator: () => string): Page | undefined {
@@ -394,8 +430,7 @@ export class SceneGraph {
     this.pageChildren.set(newPageId, newRootIds);
 
     this.changedNodeIds.add('__all__');
-    this.structuralVersion++;
-    this.version++;
+    this.bumpStructural();
     return newPage;
   }
 
@@ -542,7 +577,6 @@ export class SceneGraph {
       this.activePageId = 'page_1';
     }
     this.changedNodeIds.add('__all__');
-    this.structuralVersion++;
-    this.version++;
+    this.bumpStructural();
   }
 }
