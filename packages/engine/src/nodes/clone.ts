@@ -78,6 +78,15 @@ export function cloneNode(node: BaseNode): BaseNode {
       fillRule: c.path.fillRule,
     };
   }
+  if (c.component) {
+    components.component = { ...c.component };
+  }
+  if (c.componentSet) {
+    components.componentSet = { ...c.componentSet };
+  }
+  if (c.instance) {
+    components.instance = { ...c.instance };
+  }
 
   return {
     id: node.id,

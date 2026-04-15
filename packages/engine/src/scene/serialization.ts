@@ -1,14 +1,16 @@
-import type { SceneSnapshot, Page } from './SceneGraph';
+import type { SceneSnapshot } from './SceneGraph';
 import type { BaseNode } from '../nodes/types';
 
 export interface SerializedSceneSnapshot {
   formatVersion: 1;
   nodes: Record<string, BaseNode>;
-  pages?: Page[];
-  pageChildren?: Record<string, string[]>;
-  activePageId?: string;
+  rootIds: string[];
   /** @deprecated Legacy field — kept for backwards-compatible deserialization. */
-  rootIds?: string[];
+  pages?: { id: string; name: string }[];
+  /** @deprecated Legacy field — kept for backwards-compatible deserialization. */
+  pageChildren?: Record<string, string[]>;
+  /** @deprecated Legacy field — kept for backwards-compatible deserialization. */
+  activePageId?: string;
 }
 
 export function serializeSnapshot(snapshot: SceneSnapshot): SerializedSceneSnapshot {
@@ -17,44 +19,73 @@ export function serializeSnapshot(snapshot: SceneSnapshot): SerializedSceneSnaps
     nodes[id] = node;
   }
 
-  const pageChildren: Record<string, string[]> | undefined =
-    snapshot.pageChildren
-      ? Object.fromEntries(
-          Array.from(snapshot.pageChildren.entries()).map(([k, v]) => [k, [...v]]),
-        )
-      : undefined;
-
   return {
     formatVersion: 1,
     nodes,
-    pages: snapshot.pages ? [...snapshot.pages] : undefined,
-    pageChildren,
-    activePageId: snapshot.activePageId,
+    rootIds: [...snapshot.rootIds],
   };
 }
 
 export function deserializeSnapshot(data: SerializedSceneSnapshot): SceneSnapshot {
   const nodes = new Map<string, BaseNode>(Object.entries(data.nodes));
 
-  // New format: pages + pageChildren
-  if (data.pages && data.pageChildren && data.activePageId) {
+  // New format: rootIds is the primary field
+  if (data.rootIds && data.rootIds.length > 0) {
     return {
       nodes,
-      pages: [...data.pages],
-      pageChildren: new Map(
-        Object.entries(data.pageChildren).map(([k, v]) => [k, [...v]]),
-      ),
-      activePageId: data.activePageId,
+      rootIds: [...data.rootIds],
     };
   }
 
-  // Legacy format: rootIds → single default page
-  const rootIds = data.rootIds ?? [];
-  const defaultPage: Page = { id: 'page_1', name: 'Page 1' };
+  // Legacy multi-page format: extract active page rootIds
+  if (data.pages && data.pageChildren && data.activePageId) {
+    const activeRootIds = data.pageChildren[data.activePageId] ?? [];
+    return {
+      nodes,
+      rootIds: [...activeRootIds],
+    };
+  }
+
+  // Fallback: derive rootIds from nodes with null parentId
+  const rootIds: string[] = [];
+  for (const [id, node] of nodes) {
+    if (!node.parentId) rootIds.push(id);
+  }
+  return { nodes, rootIds };
+}
+
+/**
+ * Extract a single page's data from a legacy multi-page serialized snapshot.
+ * Returns a per-page SceneSnapshot containing only the nodes belonging to that page.
+ */
+export function deserializePageFromLegacy(
+  data: SerializedSceneSnapshot,
+  pageId: string,
+): SceneSnapshot | undefined {
+  if (!data.pageChildren) return undefined;
+  const pageRootIds = data.pageChildren[pageId];
+  if (!pageRootIds) return undefined;
+
+  const allNodes = new Map<string, BaseNode>(Object.entries(data.nodes));
+  const pageNodes = new Map<string, BaseNode>();
+
+  const collectDescendants = (nodeId: string) => {
+    const node = allNodes.get(nodeId);
+    if (!node) return;
+    pageNodes.set(nodeId, node);
+    if (node.components.children) {
+      for (const childId of node.components.children.childrenIds) {
+        collectDescendants(childId);
+      }
+    }
+  };
+
+  for (const rootId of pageRootIds) {
+    collectDescendants(rootId);
+  }
+
   return {
-    nodes,
-    pages: [defaultPage],
-    pageChildren: new Map([['page_1', [...rootIds]]]),
-    activePageId: 'page_1',
+    nodes: pageNodes,
+    rootIds: [...pageRootIds],
   };
 }
