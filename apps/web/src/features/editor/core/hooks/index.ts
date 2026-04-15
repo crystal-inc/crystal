@@ -1,6 +1,6 @@
-export { useTool, useActiveTool, usePendingImage } from './useTool';
+export { useActiveTool, usePendingImage } from './useTool';
 export { useToolShortcuts } from './useToolShortcuts';
-export { useSelection, useSelectedIds, useHoveredId, useEditingPathId, useDropTargetFrameId, useSelectionActions } from './useSelection';
+export { useSelectedIds, useHoveredId, useEditingPathId, useDropTargetFrameId, useSelectionActions } from './useSelection';
 export { useSceneActions, useSceneWithStructure, useSceneWithVersion } from './useScene';
 export { useViewport } from './useViewport';
 export { useTheme } from './useTheme';
