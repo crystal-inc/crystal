@@ -38,6 +38,7 @@ export class PenPreviewRenderer extends BaseRenderer {
   setPreview(state: PenPreviewState | null): void {
     this.state = state;
     this.draw();
+    this.context.requestRender();
   }
 
   shouldUpdate(_dirty: DirtyFlags): boolean {

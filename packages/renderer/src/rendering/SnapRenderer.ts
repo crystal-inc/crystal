@@ -29,11 +29,13 @@ export class SnapRenderer extends BaseRenderer {
   setGuides(guides: SnapLine[]): void {
     this.guides = guides;
     this.draw();
+    this.context.requestRender();
   }
 
   clearGuides(): void {
     this.guides = [];
     this.draw();
+    this.context.requestRender();
   }
 
   private draw(): void {

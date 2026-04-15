@@ -1,11 +1,11 @@
 import { useKeyDown } from '@/shared/hooks/useKeyDown'
 import { SHORTCUTS } from '@/features/editor/core/constants/shortcuts'
 import { matchesShortcut, isKey } from '@/shared/utils/keyboard'
-import { useTool } from './useTool'
+import { useActiveTool } from './useTool'
 
 /** Registers global keyboard shortcuts for tool switching. */
 export function useToolShortcuts() {
-  const { setTool, setSubTool } = useTool()
+  const { setTool, setSubTool } = useActiveTool()
 
   useKeyDown((e: KeyboardEvent) => {
     const tag = (e.target as HTMLElement).tagName
