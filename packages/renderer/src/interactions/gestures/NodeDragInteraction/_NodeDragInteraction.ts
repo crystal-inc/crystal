@@ -7,7 +7,7 @@
  * - Detects drop target frames with dwell-based absorption
  * - Alt+drag duplicates the node (or creates instance for components)
  */
-import { getWorldTransform, getParentWorldOffset, getNodeWorldBounds, type Bounds, type Point } from '@repo/engine/geometry';
+import { getParentWorldOffset, getNodeWorldBounds, type Bounds, type Point } from '@repo/engine/geometry';
 import { hitTest, findDropTargetFrame, resolveComponentHitTarget } from '@repo/engine/scene';
 import type { EngineContext } from '../../../core/EnginePlugin';
 import type { CanvasInteraction } from '../../CanvasInteraction';
@@ -173,7 +173,7 @@ export class NodeDragInteraction implements CanvasInteraction {
   /** Set up moveState + helpers for dragging a given node from a pointer position. */
   private beginDrag(nodeId: string, worldPoint: Point): void {
     const graph = this.context.state.getGraph();
-    const worldPos = getWorldTransform(graph, nodeId);
+    const worldPos = this.context.worldTransformCache.get(graph, nodeId);
     const descendants = graph.getDescendants(nodeId);
 
     this.moveState = {

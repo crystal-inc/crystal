@@ -1,9 +1,9 @@
 import { Scissors } from 'lucide-react'
-import { useTool } from '@/features/editor/core/hooks'
+import { useActiveTool } from '@/features/editor/core/hooks'
 import { Toolbar } from '../index'
 
 export function SliceTool() {
-  const { activeTool, activeSubTools, setSubTool } = useTool()
+  const { activeTool, activeSubTools, setSubTool } = useActiveTool()
   const isActive = activeTool === 'frame' && activeSubTools['frame'] === 'slice'
   return (
     <Toolbar.Button

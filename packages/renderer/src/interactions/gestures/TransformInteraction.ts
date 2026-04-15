@@ -1,5 +1,4 @@
 import {
-  getWorldTransform,
   getParentWorldOffset,
   computeCombinedBounds,
   computeResize,
@@ -89,7 +88,7 @@ export class TransformInteraction implements CanvasInteraction {
     for (const id of selectedIds) {
       const node = graph.getNode(id);
       if (!node) continue;
-      const world = getWorldTransform(graph, id);
+      const world = this.context.worldTransformCache.get(graph, id);
       startNodes.set(id, {
         x: world.x,
         y: world.y,

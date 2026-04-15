@@ -1,11 +1,11 @@
 import { Pencil } from 'lucide-react'
-import { useTool } from '@/features/editor/core/hooks'
+import { useActiveTool } from '@/features/editor/core/hooks'
 import { SHORTCUT_KEYS } from '@/features/editor/core/constants'
 import { Toolbar } from '../index'
 
 /** Toolbar button for pencil (freehand) sub-tool. */
 export function PencilTool() {
-  const { activeTool, activeSubTools, setSubTool } = useTool()
+  const { activeTool, activeSubTools, setSubTool } = useActiveTool()
   const isActive = activeTool === 'pen' && activeSubTools['pen'] === 'pencil'
   return (
     <Toolbar.Button

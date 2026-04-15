@@ -25,6 +25,7 @@ export class PencilPreviewRenderer extends BaseRenderer {
   setPreview(state: PencilPreviewState | null): void {
     this.state = state;
     this.draw();
+    this.context.requestRender();
   }
 
   shouldUpdate(_dirty: DirtyFlags): boolean {

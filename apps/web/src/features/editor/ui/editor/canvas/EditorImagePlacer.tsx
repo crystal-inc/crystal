@@ -1,5 +1,5 @@
 import { useCallback } from 'react';
-import { useTool, useSelection, useViewport } from '@/features/editor/core/hooks';
+import { usePendingImage, useSelectionActions, useViewport } from '@/features/editor/core/hooks';
 import { registerImagePickerInput } from '@/features/editor/core/utils/imagePicker';
 import { readFileAsDataURL, getImageDimensions } from '@/shared/utils/image';
 import { toWorldPoint, buildImageNode } from './imageNode';
@@ -9,8 +9,8 @@ import { useKeyDown } from '@/shared/hooks/useKeyDown';
 /** Image placement overlay — shown after selecting an image file. */
 /** Image placement workflow — file picker + click-to-place. */
 export function EditorImagePlacer() {
-  const { pendingImage, setPendingImage } = useTool();
-  const { select } = useSelection();
+  const { pendingImage, setPendingImage } = usePendingImage();
+  const { select } = useSelectionActions();
   const viewport = useViewport();
 
   async function onFileChange(e: React.ChangeEvent<HTMLInputElement>) {
