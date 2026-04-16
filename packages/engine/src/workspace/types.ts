@@ -12,6 +12,7 @@ export interface WorkspaceSettings {
   canvasBackground: CanvasBackground;
 }
 
+
 export interface SerializedWorkspace {
   id: string;
   name: string;
