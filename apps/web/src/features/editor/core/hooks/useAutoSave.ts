@@ -6,16 +6,25 @@ import { useDebouncedCallback } from '@/shared/hooks/useDebouncedCallback';
 const DEBOUNCE_MS = 2000;
 
 export function useAutoSave() {
-  const lastVersionRef = useRef<number>(0);
+  const lastSceneVersionRef = useRef<number>(0);
+  const lastWsVersionRef = useRef<number>(0);
   const { trigger, flush } = useDebouncedCallback(
     () => useWorkspaceStore.getState().save(),
     DEBOUNCE_MS,
   );
 
   useEffect(() => {
-    const unsubscribe = useSceneStore.subscribe((state) => {
-      if (state.version === lastVersionRef.current) return;
-      lastVersionRef.current = state.version;
+    // Trigger save on scene changes (node edits)
+    const unsubScene = useSceneStore.subscribe((state) => {
+      if (state.version === lastSceneVersionRef.current) return;
+      lastSceneVersionRef.current = state.version;
+      trigger();
+    });
+
+    // Trigger save on workspace changes (page add/remove/rename, settings)
+    const unsubWs = useWorkspaceStore.subscribe((state) => {
+      if (state.wsVersion === lastWsVersionRef.current) return;
+      lastWsVersionRef.current = state.wsVersion;
       trigger();
     });
 
@@ -35,7 +44,8 @@ export function useAutoSave() {
 
     return () => {
       flush();
-      unsubscribe();
+      unsubScene();
+      unsubWs();
       window.removeEventListener('keydown', handleKeyDown);
       window.removeEventListener('beforeunload', handleBeforeUnload);
     };

@@ -42,10 +42,12 @@ export function usePageActions() {
 
 /** Returns pages list + active page ID. Re-renders when workspace pages change. */
 export function usePages() {
-  const workspace = useWorkspaceStore((s) => s.workspace);
+  // wsVersion is a primitive counter — Zustand detects changes via ===.
+  // Every workspace mutation bumps it, which triggers re-render.
+  // We then read fresh data from the mutable workspace object.
   const wsVersion = useWorkspaceStore((s) => s.wsVersion);
+  const workspace = useWorkspaceStore.getState().workspace;
 
-  // wsVersion is read to subscribe to workspace changes; suppress unused warning
   void wsVersion;
 
   const pageList: PageInfo[] = workspace
