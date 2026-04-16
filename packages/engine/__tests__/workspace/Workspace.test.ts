@@ -269,6 +269,169 @@ describe('Workspace', () => {
     });
   });
 
+  describe('BindingIndex (via hooks)', () => {
+    it('tracks variable bindings when node with bindings is added', () => {
+      const ws = new Workspace();
+      const graph = ws.getActiveGraph();
+      const pageId = ws.getActivePageId();
+
+      const node = createNode('rect');
+      node.components.variableBindings = {
+        bindings: {
+          'fill:0:paint': { variablePath: 'color.primary', expectedType: 'color' },
+        },
+      };
+      graph.addNode(node);
+
+      const refs = ws.bindingIndex.getNodesForVariable('color.primary');
+      expect(refs).toEqual([{ pageId, nodeId: node.id }]);
+    });
+
+    it('untracks bindings when node is removed', () => {
+      const ws = new Workspace();
+      const graph = ws.getActiveGraph();
+
+      const node = createNode('rect');
+      node.components.variableBindings = {
+        bindings: {
+          'fill:0:paint': { variablePath: 'color.primary', expectedType: 'color' },
+        },
+      };
+      graph.addNode(node);
+      graph.removeNode(node.id);
+
+      expect(ws.bindingIndex.getNodesForVariable('color.primary')).toHaveLength(0);
+    });
+
+    it('updates tracking when variableBindings component changes', () => {
+      const ws = new Workspace();
+      const graph = ws.getActiveGraph();
+      const pageId = ws.getActivePageId();
+
+      const node = createNode('rect');
+      graph.addNode(node);
+
+      // Add binding
+      graph.updateComponent(node.id, 'variableBindings', {
+        bindings: {
+          'fill:0:paint': { variablePath: 'color.primary', expectedType: 'color' },
+        },
+      });
+      expect(ws.bindingIndex.getNodesForVariable('color.primary')).toEqual([
+        { pageId, nodeId: node.id },
+      ]);
+
+      // Change to different variable
+      graph.updateComponent(node.id, 'variableBindings', {
+        bindings: {
+          'fill:0:paint': { variablePath: 'color.secondary', expectedType: 'color' },
+        },
+      });
+      expect(ws.bindingIndex.getNodesForVariable('color.primary')).toHaveLength(0);
+      expect(ws.bindingIndex.getNodesForVariable('color.secondary')).toEqual([
+        { pageId, nodeId: node.id },
+      ]);
+    });
+
+    it('tracks bindings across multiple pages', () => {
+      const ws = new Workspace();
+      const p1 = ws.getActivePage();
+      const p2 = ws.addPage('Page 2');
+
+      const node1 = createNode('rect');
+      node1.components.variableBindings = {
+        bindings: {
+          'fill:0:paint': { variablePath: 'color.primary', expectedType: 'color' },
+        },
+      };
+      p1.graph.addNode(node1);
+
+      const node2 = createNode('rect');
+      node2.components.variableBindings = {
+        bindings: {
+          'fill:0:paint': { variablePath: 'color.primary', expectedType: 'color' },
+        },
+      };
+      p2.graph.addNode(node2);
+
+      const refs = ws.bindingIndex.getNodesForVariable('color.primary');
+      expect(refs).toHaveLength(2);
+      expect(refs).toContainEqual({ pageId: p1.id, nodeId: node1.id });
+      expect(refs).toContainEqual({ pageId: p2.id, nodeId: node2.id });
+    });
+
+    it('cleans up binding index when page is removed', () => {
+      const ws = new Workspace();
+      const p1 = ws.getPages()[0]!;
+      const graph1 = p1.graph;
+
+      const node = createNode('rect');
+      node.components.variableBindings = {
+        bindings: {
+          'fill:0:paint': { variablePath: 'color.primary', expectedType: 'color' },
+        },
+      };
+      graph1.addNode(node);
+
+      ws.addPage('Page 2');
+      ws.removePage(p1.id);
+
+      expect(ws.bindingIndex.getNodesForVariable('color.primary')).toHaveLength(0);
+    });
+
+    it('rebuildIndexes picks up bindings added without hooks', () => {
+      const ws = new Workspace();
+      const graph = ws.getActiveGraph();
+      const pageId = ws.getActivePageId();
+
+      const node = createNode('rect');
+      graph.addNode(node);
+
+      // Manually set variableBindings without going through hooks
+      const storedNode = graph.getNode(node.id)!;
+      (storedNode.components as any).variableBindings = {
+        bindings: {
+          'fill:0:paint': { variablePath: 'color.primary', expectedType: 'color' },
+        },
+      };
+
+      // Not tracked yet (bypassed hooks for the binding)
+      // After rebuild, it should find it
+      ws.rebuildIndexes();
+      expect(ws.bindingIndex.getNodesForVariable('color.primary')).toEqual([
+        { pageId, nodeId: node.id },
+      ]);
+    });
+
+    it('both componentRegistry and bindingIndex hooks work together', () => {
+      const ws = new Workspace();
+      const graph = ws.getActiveGraph();
+      const pageId = ws.getActivePageId();
+
+      // Add a componentSet with variable bindings
+      const frame = createNode('frame');
+      frame.components.variableBindings = {
+        bindings: {
+          'fill:0:paint': { variablePath: 'color.primary', expectedType: 'color' },
+        },
+      };
+      graph.addNode(frame);
+      graph.updateComponent(frame.id, 'componentSet', { defaultVariantId: 'v1' });
+      graph.updateComponent(frame.id, 'component', { isComponent: true });
+
+      // Both indexes should be tracked
+      expect(ws.componentRegistry.getComponentSetIds(pageId).has(frame.id)).toBe(true);
+      expect(ws.bindingIndex.getNodesForVariable('color.primary')).toEqual([
+        { pageId, nodeId: frame.id },
+      ]);
+
+      // Remove it — both should clean up
+      graph.removeNode(frame.id);
+      expect(ws.componentRegistry.getComponentSetIds(pageId).has(frame.id)).toBe(false);
+      expect(ws.bindingIndex.getNodesForVariable('color.primary')).toHaveLength(0);
+    });
+  });
+
   describe('serialization roundtrip', () => {
     it('serializes and hydrates correctly', () => {
       const ws = new Workspace({ name: 'Test Project' });
