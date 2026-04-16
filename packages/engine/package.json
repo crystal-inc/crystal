@@ -11,7 +11,8 @@
     "./paths": "./src/paths/index.ts",
     "./scene": "./src/scene/index.ts",
     "./snapping": "./src/snapping/index.ts",
-    "./workspace": "./src/workspace/index.ts"
+    "./workspace": "./src/workspace/index.ts",
+    "./variables": "./src/variables/index.ts"
   },
   "scripts": {
     "test": "vitest run",

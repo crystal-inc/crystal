@@ -1,0 +1,185 @@
+import type { RGBA, GradientPaint } from '@repo/paint';
+
+// --- Variable type discriminants ---
+
+export type AtomicVariableType =
+  | 'color' | 'number' | 'boolean' | 'string'
+  | 'dimension' | 'opacity'
+  | 'fontFamily' | 'fontWeight'
+  | 'textCase' | 'textDecoration'
+  | 'duration' | 'cubicBezier';
+
+export type CompositeVariableType =
+  | 'typography' | 'boxShadow' | 'border' | 'composition' | 'gradient';
+
+export type VariableType = AtomicVariableType | CompositeVariableType;
+
+// --- TypedValue<T> — type-safe variable values ---
+
+export type TypedValue<T extends VariableType> =
+  | { kind: 'raw'; value: ResolvedValueFor<T> }
+  | { kind: 'reference'; path: string; expectedType: T }
+  | { kind: 'expression'; expr: string; expectedType: T };
+
+// Maps variable type → concrete raw value type
+// For composites: raw = AUTHORING format (with nested TypedValue fields)
+// Resolution produces separate RESOLVED types
+export type ResolvedValueFor<T extends VariableType> =
+  T extends 'color' ? RGBA :
+  T extends 'dimension' ? number :
+  T extends 'number' ? number :
+  T extends 'opacity' ? number :
+  T extends 'boolean' ? boolean :
+  T extends 'string' ? string :
+  T extends 'fontFamily' ? string | string[] :
+  T extends 'fontWeight' ? number | string :
+  T extends 'textCase' ? 'none' | 'uppercase' | 'lowercase' | 'capitalize' :
+  T extends 'textDecoration' ? 'none' | 'underline' | 'strikethrough' :
+  T extends 'duration' ? number :
+  T extends 'cubicBezier' ? [number, number, number, number] :
+  T extends 'typography' ? TypographyValue :
+  T extends 'boxShadow' ? BoxShadowValue | BoxShadowValue[] :
+  T extends 'border' ? BorderValue :
+  T extends 'composition' ? CompositionValue :
+  T extends 'gradient' ? GradientValue :
+  never;
+
+// Union of all possible RESOLVED values (output of resolution)
+export type ResolvedValue =
+  | RGBA | number | boolean | string | string[]
+  | ResolvedTypographyValue | ResolvedBoxShadowValue | ResolvedBoxShadowValue[]
+  | ResolvedBorderValue | ResolvedCompositionValue | GradientPaint;
+
+// Indirection interface to break the circularity in ResolvedValue
+export interface ResolvedCompositionValue {
+  [propertyKey: string]: ResolvedValue;
+}
+
+// --- Resolved composite types (OUTPUT of resolution — concrete values) ---
+
+export interface ResolvedTypographyValue {
+  fontFamily: string | string[];
+  fontSize: number;
+  fontWeight: number | string;
+  lineHeight: number;
+  letterSpacing: number;
+  paragraphSpacing?: number;
+  textCase?: 'none' | 'uppercase' | 'lowercase' | 'capitalize';
+  textDecoration?: 'none' | 'underline' | 'strikethrough';
+}
+
+export interface ResolvedBoxShadowValue {
+  x: number;
+  y: number;
+  blur: number;
+  spread: number;
+  color: RGBA;
+  type: 'dropShadow' | 'innerShadow';
+}
+
+export interface ResolvedBorderValue {
+  color: RGBA;
+  width: number;
+  style: 'solid' | 'dashed' | 'dotted';
+}
+
+// --- Authoring composite types (INPUT/storage — fields are TypedValue<T>) ---
+
+export interface TypographyValue {
+  fontFamily: TypedValue<'fontFamily'>;
+  fontSize: TypedValue<'dimension'>;
+  fontWeight: TypedValue<'fontWeight'>;
+  lineHeight: TypedValue<'dimension'>;
+  letterSpacing: TypedValue<'dimension'>;
+  paragraphSpacing?: TypedValue<'dimension'>;
+  textCase?: TypedValue<'textCase'>;
+  textDecoration?: TypedValue<'textDecoration'>;
+}
+
+export interface BoxShadowValue {
+  x: TypedValue<'dimension'>;
+  y: TypedValue<'dimension'>;
+  blur: TypedValue<'dimension'>;
+  spread: TypedValue<'dimension'>;
+  color: TypedValue<'color'>;
+  type: 'dropShadow' | 'innerShadow';
+}
+
+export interface BorderValue {
+  color: TypedValue<'color'>;
+  width: TypedValue<'dimension'>;
+  style: 'solid' | 'dashed' | 'dotted';
+}
+
+export interface CompositionValue {
+  [propertyKey: string]: TypedValue<VariableType>;
+}
+
+export interface GradientValue {
+  type: 'linear' | 'radial' | 'angular' | 'diamond';
+  stops: Array<{ color: TypedValue<'color'>; position: number }>;
+  angle?: number;
+  center?: { x: number; y: number };
+  radiusX?: number;
+  radiusY?: number;
+}
+
+// --- Variable ---
+
+export interface Variable {
+  name: string;
+  value: TypedValue<VariableType>;
+  type: VariableType;
+  description?: string;
+  scopes?: string[];
+}
+
+// --- Variable Set ---
+
+export interface VariableSet {
+  id: string;
+  name: string;
+  variables: Record<string, Variable>;
+}
+
+// --- Themes ---
+
+export interface ThemeSetConfig {
+  setId: string;
+  status: 'enabled' | 'source' | 'disabled';
+}
+
+export interface VariableTheme {
+  id: string;
+  name: string;
+  group: string;
+  selectedSets: ThemeSetConfig[];
+}
+
+export interface VariableThemeGroup {
+  id: string;
+  name: string;
+  themeIds: string[];
+}
+
+// --- Snapshot ---
+
+export interface VariableStoreSnapshot {
+  sets: Map<string, VariableSet>;
+  themes: Map<string, VariableTheme>;
+  themeGroups: Map<string, VariableThemeGroup>;
+  activeThemes: Map<string, string>;
+}
+
+// --- Scoping ---
+
+export type DimensionScope =
+  | 'FONT_SIZE' | 'LINE_HEIGHT' | 'LETTER_SPACING' | 'PARAGRAPH_SPACING'
+  | 'SPACING' | 'GAP' | 'PADDING'
+  | 'SIZING' | 'WIDTH_HEIGHT'
+  | 'BORDER_RADIUS' | 'BORDER_WIDTH'
+  | 'EFFECT_DIMENSION';
+
+export type ColorScope =
+  | 'ALL_FILLS' | 'FRAME_FILL' | 'SHAPE_FILL' | 'TEXT_FILL'
+  | 'STROKE_COLOR' | 'EFFECT_COLOR';
