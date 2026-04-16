@@ -1,4 +1,3 @@
-import { generateId } from '@repo/shared/utils/id';
 import { useSceneStore } from '@/features/editor/core/stores/scene';
 import type { Fill } from '@repo/paint';
 
@@ -14,7 +13,6 @@ export function useFill(nodeId: string) {
         fills: [
           ...fills,
           {
-            id: generateId(),
             paint: { type: 'solid', color: { r: 0.851, g: 0.851, b: 0.851, a: 1 } },
             opacity: 1,
             visible: true,

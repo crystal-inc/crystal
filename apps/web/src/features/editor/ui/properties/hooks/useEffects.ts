@@ -1,17 +1,16 @@
-import { generateId } from '@repo/shared/utils/id';
 import { useSceneStore } from '@/features/editor/core/stores/scene';
 import { BLACK, type Effect } from '@repo/paint';
 
 function makeDefaultEffect(type: Effect['type']): Effect {
   switch (type) {
     case 'dropShadow':
-      return { id: generateId(), type, visible: true, color: { ...BLACK }, offset: { x: 0, y: 4 }, radius: 4, spread: 0 };
+      return { type, visible: true, color: { ...BLACK }, offset: { x: 0, y: 4 }, radius: 4, spread: 0 };
     case 'innerShadow':
-      return { id: generateId(), type, visible: true, color: { ...BLACK }, offset: { x: 0, y: 2 }, radius: 4, spread: 0 };
+      return { type, visible: true, color: { ...BLACK }, offset: { x: 0, y: 2 }, radius: 4, spread: 0 };
     case 'blur':
-      return { id: generateId(), type, visible: true, radius: 4 };
+      return { type, visible: true, radius: 4 };
     case 'backgroundBlur':
-      return { id: generateId(), type, visible: true, radius: 10 };
+      return { type, visible: true, radius: 10 };
   }
 }
 
