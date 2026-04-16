@@ -11,7 +11,7 @@ function makeWorkspace(overrides: Partial<SerializedWorkspace> = {}): Serialized
     updatedAt: 2000,
     activePageId: 'pg-1',
     pageIds: ['pg-1'],
-    settings: { canvasBackground: { pattern: 'dots', color: '#f5f5f5' } },
+    settings: { canvasBackground: { pattern: 'dots', color: '#eaeaea' } },
     ...overrides,
   };
 }

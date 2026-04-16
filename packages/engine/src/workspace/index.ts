@@ -11,3 +11,4 @@ export type {
   CanvasBackgroundPattern,
 } from './types';
 export type { NodeLifecycleHooks } from './hooks';
+export { DEFAULT_CANVAS_BACKGROUND, DEFAULT_SETTINGS } from './defaults';

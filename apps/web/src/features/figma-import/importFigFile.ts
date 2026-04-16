@@ -1,5 +1,6 @@
 import { generateId } from '@repo/shared/utils/id';
 import { DEFAULT_VIEWPORT } from '@repo/engine/geometry';
+import { DEFAULT_CANVAS_BACKGROUND } from '@repo/engine/workspace';
 import type { SerializedWorkspace, SerializedPage } from '@repo/engine/workspace';
 import type { SerializedSceneSnapshot } from '@repo/engine/scene';
 import type { BaseNode } from '@repo/engine/nodes';
@@ -58,7 +59,7 @@ export async function importFigFile(
     updatedAt: now,
     activePageId: pageIds[0],
     pageIds,
-    settings: { canvasBackground: { pattern: 'dots', color: '#f5f5f5' } },
+    settings: { canvasBackground: { ...DEFAULT_CANVAS_BACKGROUND } },
   };
 
   return { workspace, pages };

@@ -3,7 +3,9 @@ import { cloneNode } from '../nodes/clone';
 import { hasComponent } from '../nodes/guards';
 import { generateId } from '@repo/shared/utils/id';
 import type { ViewportState } from '../geometry/types';
-import type { WorkspaceSettings, CanvasBackground } from './types';
+import type { WorkspaceSettings } from './types';
+import { DEFAULT_SETTINGS, DEFAULT_CANVAS_BACKGROUND } from './defaults';
+import { DEFAULT_VIEWPORT } from '../geometry/defaults';
 import { ComponentRegistry } from './components/ComponentRegistry';
 
 export interface WorkspacePage {
@@ -12,17 +14,6 @@ export interface WorkspacePage {
   graph: SceneGraph;
   viewport: ViewportState;
 }
-
-const DEFAULT_VIEWPORT: ViewportState = { x: 0, y: 0, scale: 1 };
-
-const DEFAULT_CANVAS_BACKGROUND: CanvasBackground = {
-  pattern: 'dots',
-  color: '#1e1e1e',
-};
-
-const DEFAULT_SETTINGS: WorkspaceSettings = {
-  canvasBackground: DEFAULT_CANVAS_BACKGROUND,
-};
 
 export class Workspace {
   readonly id: string;

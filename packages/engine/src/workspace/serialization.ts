@@ -1,5 +1,6 @@
 import { Workspace, type WorkspacePage } from './Workspace';
 import type { SerializedWorkspace, SerializedPage, WorkspaceSettings } from './types';
+import { DEFAULT_CANVAS_BACKGROUND } from './defaults';
 import { serializeSnapshot, deserializeSnapshot, deserializePageFromLegacy, type SerializedSceneSnapshot } from '../scene/serialization';
 
 /**
@@ -43,7 +44,7 @@ export function hydrateWorkspace(
 ): Workspace {
   // Handle legacy canvasBackground at top level
   const settings: WorkspaceSettings = data.settings ?? {
-    canvasBackground: data.canvasBackground ?? { pattern: 'dots', color: '#1e1e1e' },
+    canvasBackground: data.canvasBackground ?? DEFAULT_CANVAS_BACKGROUND,
   };
 
   const workspace = new Workspace({
