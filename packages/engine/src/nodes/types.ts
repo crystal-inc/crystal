@@ -115,6 +115,25 @@ export interface InstanceComponent {
   activeVariantId: string;
 }
 
+// --- Variable binding ---
+
+export interface VariableBinding {
+  /** Dot-path to variable in set: "color.primary" or "heading.h1" (for composite) */
+  variablePath: string;
+  /** For composite sub-fields: "fontSize", "fontFamily", etc. If absent: atomic binding */
+  subField?: string;
+  /** Expected resolved type — for runtime validation */
+  expectedType: string;
+}
+
+export interface VariableBindingsComponent {
+  bindings: Record<string, VariableBinding>;
+}
+
+export interface VariableThemeOverridesComponent {
+  overrides: Record<string, string>;  // groupId → themeId
+}
+
 // --- Node component bag ---
 
 export interface NodeComponents {
@@ -143,6 +162,10 @@ export interface NodeComponents {
   component?: ComponentComponent;
   componentSet?: ComponentSetComponent;
   instance?: InstanceComponent;
+
+  // ── Variables ──────────────────────
+  variableBindings?: VariableBindingsComponent;
+  variableThemeOverrides?: VariableThemeOverridesComponent;
 }
 
 /**
