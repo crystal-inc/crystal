@@ -105,10 +105,10 @@ export class AutoLayoutSystem implements EngineSystem {
       }
     }
 
-    // If we wrote positions, update lastVersion so next frame
-    // re-checks (version was bumped by our writes).
+    // If we wrote positions, snapshot the NEW version so idempotent
+    // guards prevent re-computation next frame (positions are settled).
     if (didWrite) {
-      this.lastVersion = -1;
+      this.lastVersion = graph.getVersion();
     }
   }
 

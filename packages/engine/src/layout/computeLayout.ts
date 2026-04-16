@@ -38,8 +38,8 @@ export function computeLayout(
   const padT = layout.paddingTop;
   const padB = layout.paddingBottom;
 
-  const availableWidth = parentTransform.width - padL - padR;
-  const availableHeight = parentTransform.height - padT - padB;
+  const availableWidth = Math.max(0, parentTransform.width - padL - padR);
+  const availableHeight = Math.max(0, parentTransform.height - padT - padB);
   const primaryAvailable = isHorizontal ? availableWidth : availableHeight;
   const crossAvailable = isHorizontal ? availableHeight : availableWidth;
 
@@ -126,8 +126,8 @@ export function computeLayout(
 
     const x = isHorizontal ? padL + cursor : padL + crossOffset;
     const y = isHorizontal ? padT + crossOffset : padT + cursor;
-    const width = isHorizontal ? item.primarySize : item.crossSize;
-    const height = isHorizontal ? item.crossSize : item.primarySize;
+    const width = Math.max(0, isHorizontal ? item.primarySize : item.crossSize);
+    const height = Math.max(0, isHorizontal ? item.crossSize : item.primarySize);
 
     results.set(item.id, { x, y, width, height });
     cursor += item.primarySize + spaceBetween;
