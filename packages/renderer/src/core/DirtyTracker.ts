@@ -19,6 +19,7 @@ export class DirtyTracker {
   private _background = false;
   private _cursor = false;
   private _editing = false;
+  private _variables = false;
 
   private lastSceneVersion = 0;
   private lastGraph: unknown = null;
@@ -42,6 +43,7 @@ export class DirtyTracker {
   private lastEditingSelStart: number | null = null;
   private lastEditingSelEnd: number | null = null;
   private lastEditingCursorVisible = true;
+  private lastVariableVersion = 0;
   private readonly state: CanvasStateProvider;
   private readonly app?: Application;
 
@@ -139,18 +141,28 @@ export class DirtyTracker {
       this.lastEditingSelEnd = editing.selectionEnd;
       this.lastEditingCursorVisible = editing.cursorVisible;
     }
+
+    const varStore = this.state.getVariableStore?.();
+    if (varStore) {
+      const vv = varStore.getVersion();
+      if (vv !== this.lastVariableVersion) {
+        this._variables = true;
+        this.lastVariableVersion = vv;
+      }
+    }
   }
 
   flush(): DirtyFlags {
     const nodes = new Set(this._nodes);
     const flags: DirtyFlags = {
-      isEmpty: nodes.size === 0 && !this._viewport && !this._selection && !this._background && !this._cursor && !this._editing,
+      isEmpty: nodes.size === 0 && !this._viewport && !this._selection && !this._background && !this._cursor && !this._editing && !this._variables,
       nodes,
       viewport: this._viewport,
       selection: this._selection,
       background: this._background,
       cursor: this._cursor,
       editing: this._editing,
+      variables: this._variables,
     };
     this._nodes.clear();
     this._viewport = false;
@@ -158,6 +170,7 @@ export class DirtyTracker {
     this._background = false;
     this._cursor = false;
     this._editing = false;
+    this._variables = false;
     return flags;
   }
 
@@ -172,6 +185,7 @@ export class DirtyTracker {
     this._background = true;
     this._cursor = true;
     this._editing = true;
+    this._variables = true;
   }
 
   private snapshot(): void {
@@ -203,5 +217,9 @@ export class DirtyTracker {
     this.lastEditingSelStart = editing.selectionStart;
     this.lastEditingSelEnd = editing.selectionEnd;
     this.lastEditingCursorVisible = editing.cursorVisible;
+    const varStore = this.state.getVariableStore?.();
+    if (varStore) {
+      this.lastVariableVersion = varStore.getVersion();
+    }
   }
 }

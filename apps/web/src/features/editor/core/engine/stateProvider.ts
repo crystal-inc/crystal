@@ -166,6 +166,12 @@ export function createStateProvider(): CanvasStateProvider {
     removeComponent: (nodeId, key) =>
       useSceneStore.getState().removeComponent(nodeId, key),
 
+    // Variables
+    getVariableStore: () => {
+      const ws = useWorkspaceStore.getState().workspace;
+      return ws?.variableStore ?? null;
+    },
+
     // Observation
     subscribe: (listener) => {
       const unsubs = [
