@@ -5,6 +5,7 @@ export function useWorkspace() {
   return useWorkspaceStore(
     useShallow((s) => ({
       workspace: s.workspace,
+      wsVersion: s.wsVersion,
       loadWorkspace: s.loadWorkspace,
       createWorkspace: s.createWorkspace,
       closeWorkspace: s.closeWorkspace,
