@@ -105,10 +105,12 @@ function tokenize(input: string): Token[] | undefined {
 
 class Parser {
   private pos = 0;
-  constructor(
-    private tokens: Token[],
-    private resolve: (path: string) => number | undefined,
-  ) {}
+  private tokens: Token[];
+  private resolve: (path: string) => number | undefined;
+  constructor(tokens: Token[], resolve: (path: string) => number | undefined) {
+    this.tokens = tokens;
+    this.resolve = resolve;
+  }
 
   private peek(): Token {
     return this.tokens[this.pos] ?? { kind: 'eof' };
