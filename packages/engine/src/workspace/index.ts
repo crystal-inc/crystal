@@ -1,5 +1,6 @@
 export { Workspace, type WorkspacePage } from './Workspace';
 export { ComponentRegistry } from './components/ComponentRegistry';
+export { VariableBindingIndex, type BoundNodeRef } from './components/BindingIndex';
 export { serializeWorkspace, hydrateWorkspace, hydrateWorkspaceFromLegacy } from './serialization';
 export type {
   SerializedWorkspace,

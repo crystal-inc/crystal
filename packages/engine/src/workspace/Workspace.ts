@@ -7,6 +7,9 @@ import type { WorkspaceSettings } from './types';
 import { DEFAULT_SETTINGS, DEFAULT_CANVAS_BACKGROUND } from './defaults';
 import { DEFAULT_VIEWPORT } from '../geometry/defaults';
 import { ComponentRegistry } from './components/ComponentRegistry';
+import { VariableBindingIndex } from './components/BindingIndex';
+import { VariableStore } from '../variables/VariableStore';
+import type { NodeLifecycleHooks } from './hooks';
 
 export interface WorkspacePage {
   id: string;
@@ -25,6 +28,8 @@ export class Workspace {
   private pages: WorkspacePage[] = [];
   private activePageId: string;
   readonly componentRegistry: ComponentRegistry;
+  readonly variableStore: VariableStore;
+  readonly bindingIndex: VariableBindingIndex;
 
   constructor(options?: {
     id?: string;
@@ -37,6 +42,8 @@ export class Workspace {
     this.updatedAt = this.createdAt;
     this.settings = options?.settings ?? { ...DEFAULT_SETTINGS, canvasBackground: { ...DEFAULT_CANVAS_BACKGROUND } };
     this.componentRegistry = new ComponentRegistry();
+    this.variableStore = new VariableStore();
+    this.bindingIndex = new VariableBindingIndex();
 
     // Create default page
     const defaultPage = this.createPageInternal(generateId(), 'Page 1');
@@ -90,6 +97,7 @@ export class Workspace {
     if (idx === -1) return false;
 
     this.componentRegistry.removePage(pageId);
+    this.bindingIndex.removePage(pageId);
     this.pages = this.pages.filter((p) => p.id !== pageId);
 
     if (this.activePageId === pageId) {
@@ -193,8 +201,9 @@ export class Workspace {
     newPage.viewport = { ...source.viewport };
     newPage.graph.restore({ nodes: newNodes, rootIds: newRootIds }, { skipMigration: true });
 
-    // Rebuild component registry for the new page (restore doesn't fire hooks)
+    // Rebuild indexes for the new page (restore doesn't fire hooks)
     this.componentRegistry.rebuildPage(newPage.id, newPage.graph);
+    this.bindingIndex.rebuildPage(newPage.id, newPage.graph);
 
     this.pages = [
       ...this.pages.slice(0, pageIndex + 1),
@@ -211,6 +220,7 @@ export class Workspace {
   rebuildIndexes(): void {
     for (const page of this.pages) {
       this.componentRegistry.rebuildPage(page.id, page.graph);
+      this.bindingIndex.rebuildPage(page.id, page.graph);
     }
   }
 
@@ -219,12 +229,28 @@ export class Workspace {
   /** @internal Exposed for hydration in workspace/serialization.ts */
   createPageInternal(id: string, name: string): WorkspacePage {
     const graph = new SceneGraph();
-    const hooks = this.componentRegistry.createHooksForPage(id, () => graph);
-    graph.setHooks(hooks);
+    const componentHooks = this.componentRegistry.createHooksForPage(id, () => graph);
+    const bindingHooks = this.bindingIndex.createHooksForPage(id, () => graph);
+    graph.setHooks(mergeHooks(componentHooks, bindingHooks));
     return { id, name, graph, viewport: { ...DEFAULT_VIEWPORT } };
   }
 
   private touch(): void {
     this.updatedAt = Date.now();
   }
+}
+
+/** Combine multiple hook sets into one that calls all of them. */
+function mergeHooks(...hookSets: NodeLifecycleHooks[]): NodeLifecycleHooks {
+  return {
+    onNodeAdded: (node) => {
+      for (const hooks of hookSets) hooks.onNodeAdded?.(node);
+    },
+    onNodeRemoved: (nodeId, node) => {
+      for (const hooks of hookSets) hooks.onNodeRemoved?.(nodeId, node);
+    },
+    onComponentChanged: (nodeId, componentKey) => {
+      for (const hooks of hookSets) hooks.onComponentChanged?.(nodeId, componentKey);
+    },
+  };
 }
