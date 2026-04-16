@@ -1,4 +1,3 @@
-import { generateId } from '@repo/shared/utils/id';
 import { useSceneStore } from '@/features/editor/core/stores/scene';
 import { BLACK, type Stroke } from '@repo/paint';
 
@@ -14,7 +13,6 @@ export function useStroke(nodeId: string) {
         strokes: [
           ...strokes,
           {
-            id: generateId(),
             paint: { type: 'solid', color: { ...BLACK } },
             width: 1,
             opacity: 1,

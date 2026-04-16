@@ -13,7 +13,7 @@ function makePathNode(subPaths: SubPath[]): BaseNode {
       appearance: { opacity: 1, visible: true, locked: false, blendMode: 'normal' },
       path: { subPaths, fillRule: 'nonzero' },
       fills: { fills: [] },
-      strokes: { strokes: [{ id: 'stroke_1', paint: { type: 'solid', color: { r: 0, g: 0, b: 0, a: 1 } }, width: 1, opacity: 1, position: 'center', visible: true }] },
+      strokes: { strokes: [{ paint: { type: 'solid', color: { r: 0, g: 0, b: 0, a: 1 } }, width: 1, opacity: 1, position: 'center', visible: true }] },
       effects: { effects: [] },
     },
   } as BaseNode;

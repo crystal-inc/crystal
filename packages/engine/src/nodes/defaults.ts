@@ -1,4 +1,3 @@
-import { generateId } from '@repo/shared/utils/id';
 import type { NodeComponents } from './types';
 
 const DEFAULT_TRANSFORM = {
@@ -16,12 +15,11 @@ const DEFAULT_APPEARANCE = {
 };
 
 function makeFill(color: { r: number; g: number; b: number; a: number }) {
-  return { id: generateId(), paint: { type: 'solid' as const, color }, opacity: 1, visible: true };
+  return { paint: { type: 'solid' as const, color }, opacity: 1, visible: true };
 }
 
 function makeStrokeLine() {
   return {
-    id: generateId(),
     paint: { type: 'solid' as const, color: { r: 0, g: 0, b: 0, a: 1 } },
     width: 1,
     opacity: 1,

@@ -89,7 +89,7 @@ describe('createNode', () => {
     const node = createNode('rect', undefined, {
       fills: {
         fills: [
-          { id: 'override_fill', paint: { type: 'solid', color: { r: 1, g: 0, b: 0, a: 1 } }, opacity: 1, visible: true },
+          { paint: { type: 'solid', color: { r: 1, g: 0, b: 0, a: 1 } }, opacity: 1, visible: true },
         ],
       },
     });
