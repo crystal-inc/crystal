@@ -128,6 +128,22 @@ export interface FigmaNodeChange {
   lineHeight?: FigmaNumberValue;
   letterSpacing?: FigmaNumberValue;
   frameMaskDisabled?: boolean;
+  // Auto-layout (stack) fields
+  stackMode?: string;
+  stackSpacing?: number;
+  stackPadding?: number;
+  stackHorizontalPadding?: number;
+  stackVerticalPadding?: number;
+  stackPaddingRight?: number;
+  stackPaddingBottom?: number;
+  stackPrimaryAlignItems?: string;
+  stackCounterAlignItems?: string;
+  stackAlign?: string;
+  stackJustify?: string;
+  stackReverseZIndex?: boolean;
+  stackPositioning?: string;
+  stackChildPrimaryGrow?: number;
+  stackChildAlignSelf?: string;
   // Many more fields exist but we only type what we use
   [key: string]: unknown;
 }

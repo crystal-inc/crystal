@@ -6,6 +6,7 @@ import { convertFills, convertStrokes, hasImageFill } from './convertPaint';
 import { convertEffects } from './convertEffects';
 import { convertText } from './convertText';
 import { convertBlendMode } from './convertBlendMode';
+import { convertLayout, convertLayoutChild } from './convertLayout';
 import { createNode, type BaseNode, type NodeType } from '@repo/engine/nodes';
 
 export interface ConvertResult {
@@ -196,10 +197,18 @@ function processNode(
         childIds.push(childId);
       }
     }
+    const layout = convertLayout(nc);
     node.components.children = {
       childrenIds: childIds,
       clipContent: nc.frameMaskDisabled !== true,
+      layout: layout ?? null,
     };
+  }
+
+  // Per-child auto-layout properties
+  const layoutChild = convertLayoutChild(nc);
+  if (layoutChild) {
+    node.components.layoutChild = layoutChild;
   }
 
   allNodes.push(node);
