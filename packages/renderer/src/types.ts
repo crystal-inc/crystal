@@ -107,6 +107,9 @@ export interface CanvasStateProvider {
   // Eyedropper
   startEyedropper?(onPick: (color: RGBA) => void, onCancel: () => void): void;
   stopEyedropper?(): void;
+
+  // Variables
+  getVariableStore?(): { getVersion(): number } | null;
 }
 
 export interface DirtyFlags {
@@ -117,4 +120,5 @@ export interface DirtyFlags {
   readonly background: boolean;
   readonly cursor: boolean;
   readonly editing: boolean;
+  readonly variables: boolean;
 }
