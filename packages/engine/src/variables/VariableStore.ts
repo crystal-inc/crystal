@@ -161,6 +161,10 @@ export class VariableStore {
 
   // --- Flat context ---
 
+  getFlatContext(): ReadonlyMap<string, Variable> {
+    return this.flatContext;
+  }
+
   rebuildFlatContext(): void {
     this.flatContext = this.buildFlatContext(this.activeThemes);
   }
