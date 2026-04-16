@@ -21,6 +21,7 @@ export class DirtyTracker {
   private _editing = false;
 
   private lastSceneVersion = 0;
+  private lastGraph: unknown = null;
   private lastViewportX = 0;
   private lastViewportY = 0;
   private lastViewportScale = 1;
@@ -52,13 +53,22 @@ export class DirtyTracker {
 
   poll(): void {
     const graph = this.state.getGraph();
-    const v = graph.getVersion();
-    if (v !== this.lastSceneVersion) {
-      const changed = graph.flushChangedNodeIds();
-      for (const id of changed) {
-        this._nodes.add(id);
+
+    // Detect graph instance change (page switch) → full re-render
+    if (graph !== this.lastGraph) {
+      this._nodes.add(ALL_SENTINEL);
+      this.lastGraph = graph;
+      this.lastSceneVersion = graph.getVersion();
+      graph.flushChangedNodeIds(); // drain stale changes
+    } else {
+      const v = graph.getVersion();
+      if (v !== this.lastSceneVersion) {
+        const changed = graph.flushChangedNodeIds();
+        for (const id of changed) {
+          this._nodes.add(id);
+        }
+        this.lastSceneVersion = v;
       }
-      this.lastSceneVersion = v;
     }
 
     const vp = this.state.getViewport();
@@ -166,6 +176,7 @@ export class DirtyTracker {
 
   private snapshot(): void {
     const graph = this.state.getGraph();
+    this.lastGraph = graph;
     this.lastSceneVersion = graph.getVersion();
     const vp = this.state.getViewport();
     this.lastViewportX = vp.x;
