@@ -87,7 +87,7 @@ describe('VariableStore', () => {
     it('updateSet renames a set', () => {
       store.addSet(makeSet('s1', 'Old'));
       store.updateSet('s1', { name: 'New' });
-      expect(store.getSet('s1')!.name).toBe('New');
+      expect(store.getSet('s1')?.name).toBe('New');
     });
 
     it('updateSet is a no-op for unknown id', () => {
@@ -187,9 +187,9 @@ describe('VariableStore', () => {
     it('updateVariableTheme updates theme fields', () => {
       store.addVariableTheme(makeTheme('t1', 'Light', 'g1', []));
       store.updateVariableTheme('t1', { name: 'Dark', selectedSets: [{ setId: 's1', status: 'enabled' }] });
-      const theme = store.getVariableTheme('t1')!;
-      expect(theme.name).toBe('Dark');
-      expect(theme.selectedSets).toEqual([{ setId: 's1', status: 'enabled' }]);
+      const theme = store.getVariableTheme('t1');
+      expect(theme?.name).toBe('Dark');
+      expect(theme?.selectedSets).toEqual([{ setId: 's1', status: 'enabled' }]);
     });
 
     it('updateVariableTheme is a no-op for unknown id', () => {
@@ -229,9 +229,9 @@ describe('VariableStore', () => {
     it('updateVariableThemeGroup updates group fields', () => {
       store.addVariableThemeGroup(makeGroup('g1', 'Mode', ['t1']));
       store.updateVariableThemeGroup('g1', { name: 'Theme', themeIds: ['t1', 't2'] });
-      const group = store.getVariableThemeGroup('g1')!;
-      expect(group.name).toBe('Theme');
-      expect(group.themeIds).toEqual(['t1', 't2']);
+      const group = store.getVariableThemeGroup('g1');
+      expect(group?.name).toBe('Theme');
+      expect(group?.themeIds).toEqual(['t1', 't2']);
     });
 
     it('updateVariableThemeGroup is a no-op for unknown id', () => {
@@ -601,7 +601,7 @@ describe('VariableStore', () => {
       expect(store.resolve('spacing.sm')).toBe(8);
       expect(store.getSet('s2')).toBeUndefined();
       expect(store.getVariableTheme('t2')).toBeUndefined();
-      expect(store.getSet('s1')!.name).toBe('Primitives');
+      expect(store.getSet('s1')?.name).toBe('Primitives');
     });
 
     it('snapshot is a deep clone — mutations to store do not affect snapshot', () => {
@@ -611,8 +611,8 @@ describe('VariableStore', () => {
       store.setVariable('s1', 'x', dimVar('x', 99));
 
       // Snapshot should still have original value
-      const snapSet = snap.sets.get('s1')!;
-      expect(snapSet.variables['x']!.value).toEqual({ kind: 'raw', value: 1 });
+      const snapSet = snap.sets.get('s1');
+      expect(snapSet?.variables['x']?.value).toEqual({ kind: 'raw', value: 1 });
     });
 
     it('restore is a deep clone — mutations to snapshot after restore do not affect store', () => {

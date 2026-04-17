@@ -147,13 +147,13 @@ describe('flattenDTCG', () => {
     const result = flattenDTCG(json);
     expect(Object.keys(result)).toEqual(['color.blue.500', 'color.blue.700']);
 
-    const blue500 = result['color.blue.500']!;
-    expect(blue500.name).toBe('500');
-    expect(blue500.type).toBe('color');
-    expect(blue500.value.kind).toBe('raw');
+    const blue500 = result['color.blue.500'];
+    expect(blue500?.name).toBe('500');
+    expect(blue500?.type).toBe('color');
+    expect(blue500?.value.kind).toBe('raw');
 
-    const blue700 = result['color.blue.700']!;
-    expect(blue700.description).toBe('Dark blue');
+    const blue700 = result['color.blue.700'];
+    expect(blue700?.description).toBe('Dark blue');
   });
 
   it('dimension with expression', () => {
@@ -167,8 +167,8 @@ describe('flattenDTCG', () => {
     };
 
     const result = flattenDTCG(json);
-    const lg = result['spacing.lg']!;
-    expect(lg.value).toEqual({
+    const lg = result['spacing.lg'];
+    expect(lg?.value).toEqual({
       kind: 'expression',
       expr: '{spacing.base} * 2',
       expectedType: 'dimension',
@@ -192,10 +192,10 @@ describe('flattenDTCG', () => {
     };
 
     const result = flattenDTCG(json);
-    const heading = result['typography.heading']!;
-    expect(heading.type).toBe('typography');
-    expect(heading.value.kind).toBe('raw');
-    if (heading.value.kind === 'raw') {
+    const heading = result['typography.heading'];
+    expect(heading?.type).toBe('typography');
+    expect(heading?.value.kind).toBe('raw');
+    if (heading?.value.kind === 'raw') {
       const val = heading.value.value as Record<string, TypedValue<VariableType>>;
       expect(val.fontFamily).toEqual({ kind: 'raw', value: 'Inter' });
       expect(val.fontSize).toEqual({ kind: 'raw', value: 24 });
@@ -220,8 +220,8 @@ describe('flattenDTCG', () => {
     };
 
     const result = flattenDTCG(json);
-    const body = result['typography.body']!;
-    if (body.value.kind === 'raw') {
+    const body = result['typography.body'];
+    if (body?.value.kind === 'raw') {
       const val = body.value.value as Record<string, TypedValue<VariableType>>;
       expect(val.fontFamily).toEqual({ kind: 'reference', path: 'fonts.body', expectedType: 'fontFamily' });
       expect(val.fontSize).toEqual({ kind: 'reference', path: 'sizing.body', expectedType: 'dimension' });
@@ -248,9 +248,9 @@ describe('flattenDTCG', () => {
     };
 
     const result = flattenDTCG(json);
-    const md = result['shadow.md']!;
-    expect(md.type).toBe('boxShadow');
-    if (md.value.kind === 'raw') {
+    const md = result['shadow.md'];
+    expect(md?.type).toBe('boxShadow');
+    if (md?.value.kind === 'raw') {
       const val = md.value.value as Record<string, unknown>;
       expect((val.x as TypedValue<'dimension'>)).toEqual({ kind: 'raw', value: 0 });
       expect((val.y as TypedValue<'dimension'>)).toEqual({ kind: 'raw', value: 4 });
@@ -273,9 +273,9 @@ describe('flattenDTCG', () => {
     };
 
     const result = flattenDTCG(json);
-    const complex = result['shadow.complex']!;
-    expect(complex.value.kind).toBe('raw');
-    if (complex.value.kind === 'raw') {
+    const complex = result['shadow.complex'];
+    expect(complex?.value.kind).toBe('raw');
+    if (complex?.value.kind === 'raw') {
       const val = complex.value.value;
       expect(Array.isArray(val)).toBe(true);
       expect((val as unknown[]).length).toBe(2);
@@ -297,9 +297,9 @@ describe('flattenDTCG', () => {
     };
 
     const result = flattenDTCG(json);
-    const thin = result['border.thin']!;
-    expect(thin.type).toBe('border');
-    if (thin.value.kind === 'raw') {
+    const thin = result['border.thin'];
+    expect(thin?.type).toBe('border');
+    if (thin?.value.kind === 'raw') {
       const val = thin.value.value as Record<string, unknown>;
       expect((val.color as TypedValue<'color'>).kind).toBe('raw');
       expect((val.width as TypedValue<'dimension'>)).toEqual({ kind: 'raw', value: 1 });
@@ -321,8 +321,8 @@ describe('flattenDTCG', () => {
     };
 
     const result = flattenDTCG(json);
-    const base = result['spacing.base']!;
-    expect(base.scopes).toEqual(['SPACING', 'GAP', 'PADDING']);
+    const base = result['spacing.base'];
+    expect(base?.scopes).toEqual(['SPACING', 'GAP', 'PADDING']);
   });
 
   it('empty JSON returns empty record', () => {
@@ -497,10 +497,10 @@ describe('serializeVariableStore / deserializeVariableStore', () => {
     const serialized = serializeVariableStore(store);
 
     expect(serialized.sets['set1']).toBeDefined();
-    expect(serialized.sets['set1']!.name).toBe('global');
-    expect((serialized.sets['set1']!.variables as any).color.blue['500'].$type).toBe('color');
-    expect(serialized.themes['t1']!.name).toBe('Light');
-    expect(serialized.themeGroups['g1']!.name).toBe('Color');
+    expect(serialized.sets['set1']?.name).toBe('global');
+    expect((serialized.sets['set1']?.variables as any).color.blue['500'].$type).toBe('color');
+    expect(serialized.themes['t1']?.name).toBe('Light');
+    expect(serialized.themeGroups['g1']?.name).toBe('Color');
     expect(serialized.activeThemes['g1']).toBe('t1');
   });
 
