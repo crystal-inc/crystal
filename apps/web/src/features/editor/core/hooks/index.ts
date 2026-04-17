@@ -9,12 +9,3 @@ export { useIsEditing, useEditingNodeId, useEditingState } from './useEditing';
 export { useWorkspace } from './useWorkspace';
 export { useLoadWorkspace } from './useLoadWorkspace';
 export { useAutoSave } from './useAutoSave';
-export {
-  useVariableActions,
-  useVariableSets,
-  useVariableSet,
-  useVariableThemes,
-  useVariableThemeGroups,
-  useActiveVariableThemes,
-  useResolvedVariable,
-} from './useVariables';
