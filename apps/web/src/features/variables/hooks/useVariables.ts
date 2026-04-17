@@ -1,5 +1,5 @@
 import { useShallow } from 'zustand/react/shallow';
-import { useWorkspaceStore } from '../stores/workspace';
+import { useWorkspaceStore } from '../../editor/core/stores/workspace';
 import type {
   VariableSet,
   VariableTheme,
