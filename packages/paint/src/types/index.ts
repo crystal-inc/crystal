@@ -1,4 +1,4 @@
-export type { RGBA, HSVA, HSLA } from './rgba';
+export { isRGBA, type RGBA, type HSVA, type HSLA } from './rgba';
 export type {
   ColorStop,
   SolidPaint,

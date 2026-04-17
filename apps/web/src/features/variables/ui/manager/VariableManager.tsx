@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState } from 'react';
 import { X } from 'lucide-react';
 import { Dialog } from '@repo/ui-kit/containers/Dialog';
 import type { VariableType } from '@repo/engine/variables';
@@ -19,12 +19,10 @@ export function VariableManager({ open, onClose }: VariableManagerProps) {
   const [editingPath, setEditingPath] = useState<string | null>(null);
   const [creatingType, setCreatingType] = useState<VariableType | null>(null);
 
-  // Auto-select first set if none selected (or selected set was deleted)
-  useEffect(() => {
-    if (selectedSetId && sets.has(selectedSetId)) return;
-    const firstId = sets.keys().next().value ?? null;
-    setSelectedSetId(firstId);
-  }, [sets, selectedSetId]);
+  // Derived: fall back to first set if selection is invalid
+  const activeSetId = selectedSetId && sets.has(selectedSetId)
+    ? selectedSetId
+    : (sets.size > 0 ? sets.keys().next().value ?? null : null);
 
   const showEditModal = editingPath !== null || creatingType !== null;
 
@@ -46,12 +44,12 @@ export function VariableManager({ open, onClose }: VariableManagerProps) {
 
       {/* Body */}
       <div className="flex flex-1 min-h-0">
-        <SetsSidebar selectedSetId={selectedSetId} onSelectSet={setSelectedSetId} />
+        <SetsSidebar selectedSetId={activeSetId} onSelectSet={setSelectedSetId} />
 
         <div className="flex-1 overflow-y-auto">
-          {selectedSetId ? (
+          {activeSetId ? (
             <VariableList
-              setId={selectedSetId}
+              setId={activeSetId}
               onEditVariable={setEditingPath}
               onCreateVariable={setCreatingType}
             />
@@ -64,9 +62,9 @@ export function VariableManager({ open, onClose }: VariableManagerProps) {
       </div>
 
       {/* Edit / Create modal (stub) */}
-      {showEditModal && selectedSetId && (
+      {showEditModal && activeSetId && (
         <EditVariableModal
-          setId={selectedSetId}
+          setId={activeSetId}
           editPath={editingPath}
           defaultType={creatingType}
           onClose={() => {
