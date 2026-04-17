@@ -18,9 +18,8 @@ export function usePickerFilter(target: BindingTarget) {
     for (const [, set] of sets) {
       for (const [key, variable] of Object.entries(set.variables)) {
         if (!canBindVariable(variable, target)) continue;
-        const path = `${set.name}.${key}`;
-        if (q && !path.toLowerCase().includes(q)) continue;
-        result.push({ path, variable });
+        if (q && !key.toLowerCase().includes(q)) continue;
+        result.push({ path: key, variable });
       }
     }
     return result;

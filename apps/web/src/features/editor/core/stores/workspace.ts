@@ -12,6 +12,7 @@ import type {
   VariableThemeGroup,
   Variable,
 } from '@repo/engine/variables';
+import { propagateVariableChange, propagateVariableThemeChange } from '@repo/engine/variables';
 import { storage } from '../storage';
 import { useSceneStore } from './scene';
 import { useViewportStore } from './viewport';
@@ -269,6 +270,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
     const { workspace } = get();
     if (!workspace) return;
     workspace.variableStore.setVariable(setId, path, variable);
+    propagateVariableChange(workspace, new Set([path]));
     workspace.updatedAt = Date.now();
     set((s) => ({ wsVersion: s.wsVersion + 1 }));
   },
@@ -277,6 +279,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
     const { workspace } = get();
     if (!workspace) return;
     workspace.variableStore.removeVariable(setId, path);
+    propagateVariableChange(workspace, new Set([path]));
     workspace.updatedAt = Date.now();
     set((s) => ({ wsVersion: s.wsVersion + 1 }));
   },
@@ -339,6 +342,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
     const { workspace } = get();
     if (!workspace) return;
     workspace.variableStore.setActiveVariableTheme(groupId, themeId);
+    propagateVariableThemeChange(workspace);
     workspace.updatedAt = Date.now();
     set((s) => ({ wsVersion: s.wsVersion + 1 }));
   },

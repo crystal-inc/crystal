@@ -612,7 +612,7 @@ describe('VariableStore', () => {
 
       // Snapshot should still have original value
       const snapSet = snap.sets.get('s1')!;
-      expect(snapSet.variables['x'].value).toEqual({ kind: 'raw', value: 1 });
+      expect(snapSet.variables['x']!.value).toEqual({ kind: 'raw', value: 1 });
     });
 
     it('restore is a deep clone — mutations to snapshot after restore do not affect store', () => {

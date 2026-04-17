@@ -1,3 +1,4 @@
+import type { RGBA } from '@repo/paint';
 import type { SceneGraph } from '../../scene/SceneGraph';
 import type { BindingTarget } from './targets';
 import type { ResolvedValue } from '../types';
@@ -14,11 +15,11 @@ export function writeResolvedValue(
 
   switch (target.kind) {
     case 'transform':
-      graph.updateComponent(nodeId, 'transform', { [target.field]: value });
+      graph.updateComponent(nodeId, 'transform', { [target.field]: value as number });
       break;
 
     case 'appearance':
-      graph.updateComponent(nodeId, 'appearance', { [target.field]: value });
+      graph.updateComponent(nodeId, 'appearance', { [target.field]: value as number });
       break;
 
     case 'appearance-visibility':
@@ -30,7 +31,7 @@ export function writeResolvedValue(
       const fills = node.components.fills.fills.map(f => {
         if (f.referenceId !== target.fillKey) return f;
         if (target.field === 'paint') {
-          return { ...f, paint: { type: 'solid' as const, color: value } };
+          return { ...f, paint: { type: 'solid' as const, color: value as RGBA } };
         }
         return { ...f, opacity: value as number };
       });
@@ -42,7 +43,7 @@ export function writeResolvedValue(
       if (!hasComponent(node, 'strokes')) break;
       const strokes = node.components.strokes.strokes.map(s => {
         if (s.referenceId !== target.strokeKey) return s;
-        if (target.field === 'paint') return { ...s, paint: { type: 'solid' as const, color: value } };
+        if (target.field === 'paint') return { ...s, paint: { type: 'solid' as const, color: value as RGBA } };
         if (target.field === 'width') return { ...s, width: value as number };
         return { ...s, opacity: value as number };
       });
@@ -55,7 +56,7 @@ export function writeResolvedValue(
       const effects = node.components.effects.effects.map(e => {
         if (e.referenceId !== target.effectKey) return e;
         switch (target.field) {
-          case 'color': return { ...e, color: value };
+          case 'color': return { ...e, color: value as RGBA };
           case 'radius': return { ...e, radius: value as number };
           case 'offsetX': return { ...e, offset: { ...(e.offset ?? { x: 0, y: 0 }), x: value as number } };
           case 'offsetY': return { ...e, offset: { ...(e.offset ?? { x: 0, y: 0 }), y: value as number } };

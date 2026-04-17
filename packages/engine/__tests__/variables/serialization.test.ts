@@ -497,10 +497,10 @@ describe('serializeVariableStore / deserializeVariableStore', () => {
     const serialized = serializeVariableStore(store);
 
     expect(serialized.sets['set1']).toBeDefined();
-    expect(serialized.sets['set1'].name).toBe('global');
-    expect((serialized.sets['set1'].variables as any).color.blue['500'].$type).toBe('color');
-    expect(serialized.themes['t1'].name).toBe('Light');
-    expect(serialized.themeGroups['g1'].name).toBe('Color');
+    expect(serialized.sets['set1']!.name).toBe('global');
+    expect((serialized.sets['set1']!.variables as any).color.blue['500'].$type).toBe('color');
+    expect(serialized.themes['t1']!.name).toBe('Light');
+    expect(serialized.themeGroups['g1']!.name).toBe('Color');
     expect(serialized.activeThemes['g1']).toBe('t1');
   });
 

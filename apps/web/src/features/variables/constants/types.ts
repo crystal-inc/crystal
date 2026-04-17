@@ -29,7 +29,4 @@ export const VARIABLE_TYPE_LABELS: Record<VariableType, string> = {
   gradient: 'Gradient',
 };
 
-/** Variable types that are composites (multi-field). */
-export const COMPOSITE_VARIABLE_TYPES: ReadonlySet<VariableType> = new Set([
-  'typography', 'boxShadow', 'border', 'composition', 'gradient',
-]);
+export { COMPOSITE_VARIABLE_TYPES } from '@repo/engine/variables';
