@@ -5,7 +5,7 @@ import { resolveFromContext, resolveValue } from '../resolution';
 import { parseBindingTargetKey } from './targets';
 import { writeResolvedValue } from './writeBack';
 import type { SceneGraph } from '../../scene/SceneGraph';
-import type { Variable, ResolvedValue } from '../types';
+import { isTypedValue, type Variable, type ResolvedValue } from '../types';
 
 /**
  * When specific variable paths change: find bound nodes and update them.
@@ -109,7 +109,7 @@ function resolveAndWriteBindings(
   const overrides = collectThemeOverrides(graph, nodeId);
   const context = overrides
     ? buildOverrideContext(store, overrides)
-    : store.getFlatContext() as Map<string, Variable>;
+    : store.getFlatContext();
 
   for (const [key, binding] of Object.entries(node.components.variableBindings.bindings)) {
     const target = parseBindingTargetKey(key);
@@ -121,9 +121,10 @@ function resolveAndWriteBindings(
       if (compositeResolved && typeof compositeResolved === 'object' && !Array.isArray(compositeResolved)) {
         const subFieldValue = (compositeResolved as Record<string, unknown>)[binding.subField];
         if (subFieldValue !== undefined) {
-          if (typeof subFieldValue === 'object' && subFieldValue !== null && 'kind' in subFieldValue) {
-            resolved = resolveValue(subFieldValue as any, context);
+          if (isTypedValue(subFieldValue)) {
+            resolved = resolveValue(subFieldValue, context);
           } else {
+            // Already a concrete resolved value from resolveComposite
             resolved = subFieldValue as ResolvedValue;
           }
         }

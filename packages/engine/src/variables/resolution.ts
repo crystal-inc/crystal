@@ -17,6 +17,7 @@ import {
   type GradientValue,
 } from './types';
 import { evaluateExpression } from './expression';
+import { narrowNumber, narrowRGBA, narrowStringOrArray, narrowNumberOrString } from './narrowing';
 
 /**
  * Resolve a TypedValue against a flat variable context.
@@ -31,11 +32,12 @@ import { evaluateExpression } from './expression';
  */
 export function resolveValue(
   value: TypedValue<VariableType>,
-  context: Map<string, Variable>,
+  context: ReadonlyMap<string, Variable>,
   visited?: Set<string>,
 ): ResolvedValue | undefined {
   switch (value.kind) {
     case 'raw':
+      // ResolvedValueFor<T> ⊆ ResolvedValue but TS can't prove it via conditional types
       return value.value as ResolvedValue;
 
     case 'reference':
@@ -61,7 +63,7 @@ export function resolveValue(
  */
 export function resolveFromContext(
   path: string,
-  context: Map<string, Variable>,
+  context: ReadonlyMap<string, Variable>,
   visited?: Set<string>,
 ): ResolvedValue | undefined {
   const v = visited ?? new Set<string>();
@@ -87,7 +89,7 @@ export function resolveFromContext(
 export function resolveComposite(
   type: CompositeVariableType,
   value: unknown,
-  context: Map<string, Variable>,
+  context: ReadonlyMap<string, Variable>,
   visited?: Set<string>,
 ): ResolvedValue | undefined {
   switch (type) {
@@ -110,7 +112,7 @@ export function resolveComposite(
 
 function resolveTypography(
   typo: TypographyValue,
-  context: Map<string, Variable>,
+  context: ReadonlyMap<string, Variable>,
   visited?: Set<string>,
 ): ResolvedTypographyValue | undefined {
   const fontFamily = resolveValue(typo.fontFamily, context, visited);
@@ -130,23 +132,25 @@ function resolveTypography(
   }
 
   const result: ResolvedTypographyValue = {
-    fontFamily: fontFamily as string | string[],
-    fontSize: fontSize as number,
-    fontWeight: fontWeight as number | string,
-    lineHeight: lineHeight as number,
-    letterSpacing: letterSpacing as number,
+    fontFamily: narrowStringOrArray(fontFamily),
+    fontSize: narrowNumber(fontSize),
+    fontWeight: narrowNumberOrString(fontWeight),
+    lineHeight: narrowNumber(lineHeight),
+    letterSpacing: narrowNumber(letterSpacing),
   };
 
   if (typo.paragraphSpacing) {
     const v = resolveValue(typo.paragraphSpacing, context, visited);
-    if (v !== undefined) result.paragraphSpacing = v as number;
+    if (v !== undefined) result.paragraphSpacing = narrowNumber(v);
   }
   if (typo.textCase) {
     const v = resolveValue(typo.textCase, context, visited);
+    // textCase raw values are validated string literals from TypedValue<'textCase'>
     if (v !== undefined) result.textCase = v as ResolvedTypographyValue['textCase'];
   }
   if (typo.textDecoration) {
     const v = resolveValue(typo.textDecoration, context, visited);
+    // textDecoration raw values are validated string literals from TypedValue<'textDecoration'>
     if (v !== undefined) result.textDecoration = v as ResolvedTypographyValue['textDecoration'];
   }
 
@@ -155,7 +159,7 @@ function resolveTypography(
 
 function resolveSingleBoxShadow(
   shadow: BoxShadowValue,
-  context: Map<string, Variable>,
+  context: ReadonlyMap<string, Variable>,
   visited?: Set<string>,
 ): ResolvedBoxShadowValue | undefined {
   const x = resolveValue(shadow.x, context, visited);
@@ -175,18 +179,18 @@ function resolveSingleBoxShadow(
   }
 
   return {
-    x: x as number,
-    y: y as number,
-    blur: blur as number,
-    spread: spread as number,
-    color: color as RGBA,
+    x: narrowNumber(x),
+    y: narrowNumber(y),
+    blur: narrowNumber(blur),
+    spread: narrowNumber(spread),
+    color: narrowRGBA(color),
     type: shadow.type,
   };
 }
 
 function resolveBoxShadow(
   value: BoxShadowValue | BoxShadowValue[],
-  context: Map<string, Variable>,
+  context: ReadonlyMap<string, Variable>,
   visited?: Set<string>,
 ): ResolvedBoxShadowValue | ResolvedBoxShadowValue[] | undefined {
   if (Array.isArray(value)) {
@@ -203,7 +207,7 @@ function resolveBoxShadow(
 
 function resolveBorder(
   border: BorderValue,
-  context: Map<string, Variable>,
+  context: ReadonlyMap<string, Variable>,
   visited?: Set<string>,
 ): ResolvedBorderValue | undefined {
   const color = resolveValue(border.color, context, visited);
@@ -212,15 +216,15 @@ function resolveBorder(
   if (color === undefined || width === undefined) return undefined;
 
   return {
-    color: color as RGBA,
-    width: width as number,
+    color: narrowRGBA(color),
+    width: narrowNumber(width),
     style: border.style,
   };
 }
 
 function resolveComposition(
   comp: CompositionValue,
-  context: Map<string, Variable>,
+  context: ReadonlyMap<string, Variable>,
   visited?: Set<string>,
 ): ResolvedCompositionValue | undefined {
   const result: ResolvedCompositionValue = {};
@@ -243,7 +247,7 @@ const GRADIENT_TYPE_MAP: Record<GradientValue['type'], GradientPaint['type']> = 
 
 function resolveGradient(
   grad: GradientValue,
-  context: Map<string, Variable>,
+  context: ReadonlyMap<string, Variable>,
   visited?: Set<string>,
 ): GradientPaint | undefined {
   const resolvedStops: Array<{ color: RGBA; position: number }> = [];
@@ -251,7 +255,7 @@ function resolveGradient(
   for (const stop of grad.stops) {
     const color = resolveValue(stop.color, context, visited);
     if (color === undefined) return undefined;
-    resolvedStops.push({ color: color as RGBA, position: stop.position });
+    resolvedStops.push({ color: narrowRGBA(color), position: stop.position });
   }
 
   const paintType = GRADIENT_TYPE_MAP[grad.type];
