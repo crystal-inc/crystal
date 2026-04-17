@@ -164,4 +164,71 @@ describe('propagateVariableThemeChange', () => {
     propagateVariableThemeChange(ws);
     expect(graph.getNode(rect.id)!.components.transform.width).toBe(8);
   });
+
+  it('respects per-node theme overrides via VariableThemeOverridesComponent', () => {
+    const ws = new Workspace({ id: 'ws2', name: 'Override Test' });
+
+    // Create two sets: one with spacing.base=8, another with spacing.base=16
+    const setA: VariableSet = {
+      id: 'sA',
+      name: 'small',
+      variables: { 'spacing.base': dimVar('spacing.base', 8) },
+    };
+    const setB: VariableSet = {
+      id: 'sB',
+      name: 'large',
+      variables: { 'spacing.base': dimVar('spacing.base', 16) },
+    };
+    ws.variableStore.addSet(setA);
+    ws.variableStore.addSet(setB);
+
+    // Theme "Small" enables setA, theme "Large" enables setB
+    const group: VariableThemeGroup = { id: 'g1', name: 'Size', themeIds: ['tSmall', 'tLarge'] };
+    const themeSmall: VariableTheme = {
+      id: 'tSmall', name: 'Small', group: 'g1',
+      selectedSets: [{ setId: 'sA', status: 'enabled' }, { setId: 'sB', status: 'disabled' }],
+    };
+    const themeLarge: VariableTheme = {
+      id: 'tLarge', name: 'Large', group: 'g1',
+      selectedSets: [{ setId: 'sA', status: 'disabled' }, { setId: 'sB', status: 'enabled' }],
+    };
+    ws.variableStore.addVariableThemeGroup(group);
+    ws.variableStore.addVariableTheme(themeSmall);
+    ws.variableStore.addVariableTheme(themeLarge);
+    ws.variableStore.setActiveVariableTheme('g1', 'tSmall'); // global = Small (8)
+
+    const graph = ws.getActiveGraph();
+
+    // Parent frame with theme override → Large
+    const frame = createNode('frame', { x: 0, y: 0, width: 200, height: 200 });
+    graph.addNode(frame);
+    graph.updateComponent(frame.id, 'variableThemeOverrides', {
+      overrides: { 'g1': 'tLarge' },
+    });
+
+    // Child rect bound to spacing.base
+    const rect = createNode('rect', { x: 0, y: 0, width: 100, height: 50 });
+    graph.addNode(rect, frame.id);
+    graph.updateComponent(rect.id, 'variableBindings', {
+      bindings: {
+        'transform:width': { variablePath: 'spacing.base', expectedType: 'dimension' },
+      },
+    });
+
+    // Global theme is Small (8), but the parent frame overrides to Large (16)
+    propagateVariableThemeChange(ws);
+    expect(graph.getNode(rect.id)?.components.transform.width).toBe(16);
+
+    // A node WITHOUT the override ancestor should get the global theme (8)
+    const standalone = createNode('rect', { x: 0, y: 0, width: 100, height: 50 });
+    graph.addNode(standalone);
+    graph.updateComponent(standalone.id, 'variableBindings', {
+      bindings: {
+        'transform:width': { variablePath: 'spacing.base', expectedType: 'dimension' },
+      },
+    });
+
+    propagateVariableThemeChange(ws);
+    expect(graph.getNode(standalone.id)?.components.transform.width).toBe(8);
+  });
 });

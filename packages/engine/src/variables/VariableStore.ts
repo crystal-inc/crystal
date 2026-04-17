@@ -167,6 +167,27 @@ export class VariableStore {
     return resolveFromContext(path, context);
   }
 
+  /**
+   * Get the flat context for a given set of per-node theme overrides.
+   * Used by propagation when a node or its ancestors have VariableThemeOverridesComponent.
+   * Cached — same overrides combo returns the same map.
+   */
+  getContextWithOverrides(overrides: Record<string, string>): Map<string, Variable> {
+    const cacheKey = this.buildCacheKey(overrides);
+    let context = this.contextCache.get(cacheKey);
+
+    if (!context) {
+      const mergedActiveThemes = new Map(this.activeThemes);
+      for (const [groupId, themeId] of Object.entries(overrides)) {
+        mergedActiveThemes.set(groupId, themeId);
+      }
+      context = this.buildFlatContext(mergedActiveThemes);
+      this.contextCache.set(cacheKey, context);
+    }
+
+    return context;
+  }
+
   // --- Flat context ---
 
   getFlatContext(): ReadonlyMap<string, Variable> {
