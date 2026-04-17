@@ -1,8 +1,24 @@
-/** Empty-state placeholder for the assets tab. */
+import { useState } from 'react';
+import { Braces } from 'lucide-react';
+import { VariableManager } from '@/features/variables/ui/manager/VariableManager';
+
+/** Assets tab content — entry point for Variables manager. */
 export function LayersAssetsPlaceholder() {
+  const [managerOpen, setManagerOpen] = useState(false);
+
   return (
-    <div className="px-4 py-8 text-center">
-      <span className="text-xs text-foreground-muted">No assets yet</span>
-    </div>
-  )
+    <>
+      <div className="px-3 py-2">
+        <button
+          type="button"
+          onClick={() => setManagerOpen(true)}
+          className="flex items-center gap-2 w-full px-2 py-1.5 rounded-md text-left text-xs text-foreground-muted hover:text-foreground hover:bg-[var(--surface-hover)] transition-colors cursor-pointer"
+        >
+          <Braces size={14} />
+          <span>Variables</span>
+        </button>
+      </div>
+      <VariableManager open={managerOpen} onClose={() => setManagerOpen(false)} />
+    </>
+  );
 }
