@@ -6,6 +6,12 @@ import {
   hydrateWorkspace,
   type CanvasBackground,
 } from '@repo/engine/workspace';
+import type {
+  VariableSet,
+  VariableTheme,
+  VariableThemeGroup,
+  Variable,
+} from '@repo/engine/variables';
 import { storage } from '../storage';
 import { useSceneStore } from './scene';
 import { useViewportStore } from './viewport';
@@ -32,6 +38,28 @@ interface WorkspaceState {
 
   setCanvasBackground: (partial: Partial<CanvasBackground>) => void;
   getCanvasBackground: () => CanvasBackground;
+
+  // Variable Sets
+  addVariableSet: (set: VariableSet) => void;
+  updateVariableSet: (id: string, partial: Partial<Omit<VariableSet, 'id'>>) => void;
+  removeVariableSet: (id: string) => void;
+
+  // Variables within sets
+  setVariable: (setId: string, path: string, variable: Variable) => void;
+  removeVariable: (setId: string, path: string) => void;
+
+  // Variable Themes
+  addVariableTheme: (theme: VariableTheme) => void;
+  updateVariableTheme: (id: string, partial: Partial<Omit<VariableTheme, 'id'>>) => void;
+  removeVariableTheme: (id: string) => void;
+
+  // Variable Theme Groups
+  addVariableThemeGroup: (group: VariableThemeGroup) => void;
+  updateVariableThemeGroup: (id: string, partial: Partial<Omit<VariableThemeGroup, 'id'>>) => void;
+  removeVariableThemeGroup: (id: string) => void;
+
+  // Active themes
+  setActiveVariableTheme: (groupId: string, themeId: string) => void;
 
   save: () => Promise<void>;
 }
@@ -207,6 +235,112 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
   getCanvasBackground: () => {
     const { workspace } = get();
     return workspace!.settings.canvasBackground;
+  },
+
+  // ── Variable Sets ──────────────────────────────────────────────────
+
+  addVariableSet: (variableSet) => {
+    const { workspace } = get();
+    if (!workspace) return;
+    workspace.variableStore.addSet(variableSet);
+    workspace.updatedAt = Date.now();
+    set((s) => ({ wsVersion: s.wsVersion + 1 }));
+  },
+
+  updateVariableSet: (id, partial) => {
+    const { workspace } = get();
+    if (!workspace) return;
+    workspace.variableStore.updateSet(id, partial);
+    workspace.updatedAt = Date.now();
+    set((s) => ({ wsVersion: s.wsVersion + 1 }));
+  },
+
+  removeVariableSet: (id) => {
+    const { workspace } = get();
+    if (!workspace) return;
+    workspace.variableStore.removeSet(id);
+    workspace.updatedAt = Date.now();
+    set((s) => ({ wsVersion: s.wsVersion + 1 }));
+  },
+
+  // ── Variables within sets ─────────────────────────────────────────
+
+  setVariable: (setId, path, variable) => {
+    const { workspace } = get();
+    if (!workspace) return;
+    workspace.variableStore.setVariable(setId, path, variable);
+    workspace.updatedAt = Date.now();
+    set((s) => ({ wsVersion: s.wsVersion + 1 }));
+  },
+
+  removeVariable: (setId, path) => {
+    const { workspace } = get();
+    if (!workspace) return;
+    workspace.variableStore.removeVariable(setId, path);
+    workspace.updatedAt = Date.now();
+    set((s) => ({ wsVersion: s.wsVersion + 1 }));
+  },
+
+  // ── Variable Themes ───────────────────────────────────────────────
+
+  addVariableTheme: (theme) => {
+    const { workspace } = get();
+    if (!workspace) return;
+    workspace.variableStore.addVariableTheme(theme);
+    workspace.updatedAt = Date.now();
+    set((s) => ({ wsVersion: s.wsVersion + 1 }));
+  },
+
+  updateVariableTheme: (id, partial) => {
+    const { workspace } = get();
+    if (!workspace) return;
+    workspace.variableStore.updateVariableTheme(id, partial);
+    workspace.updatedAt = Date.now();
+    set((s) => ({ wsVersion: s.wsVersion + 1 }));
+  },
+
+  removeVariableTheme: (id) => {
+    const { workspace } = get();
+    if (!workspace) return;
+    workspace.variableStore.removeVariableTheme(id);
+    workspace.updatedAt = Date.now();
+    set((s) => ({ wsVersion: s.wsVersion + 1 }));
+  },
+
+  // ── Variable Theme Groups ─────────────────────────────────────────
+
+  addVariableThemeGroup: (group) => {
+    const { workspace } = get();
+    if (!workspace) return;
+    workspace.variableStore.addVariableThemeGroup(group);
+    workspace.updatedAt = Date.now();
+    set((s) => ({ wsVersion: s.wsVersion + 1 }));
+  },
+
+  updateVariableThemeGroup: (id, partial) => {
+    const { workspace } = get();
+    if (!workspace) return;
+    workspace.variableStore.updateVariableThemeGroup(id, partial);
+    workspace.updatedAt = Date.now();
+    set((s) => ({ wsVersion: s.wsVersion + 1 }));
+  },
+
+  removeVariableThemeGroup: (id) => {
+    const { workspace } = get();
+    if (!workspace) return;
+    workspace.variableStore.removeVariableThemeGroup(id);
+    workspace.updatedAt = Date.now();
+    set((s) => ({ wsVersion: s.wsVersion + 1 }));
+  },
+
+  // ── Active themes ─────────────────────────────────────────────────
+
+  setActiveVariableTheme: (groupId, themeId) => {
+    const { workspace } = get();
+    if (!workspace) return;
+    workspace.variableStore.setActiveVariableTheme(groupId, themeId);
+    workspace.updatedAt = Date.now();
+    set((s) => ({ wsVersion: s.wsVersion + 1 }));
   },
 
   save: async () => {
