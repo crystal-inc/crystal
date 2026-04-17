@@ -4,7 +4,10 @@ import {
   parseTypedValue,
   flattenDTCG,
   unflattenToJSON,
+  serializeVariableStore,
+  deserializeVariableStore,
 } from '../../src/variables/serialization';
+import { VariableStore } from '../../src/variables/VariableStore';
 import type { Variable, TypedValue, VariableType } from '../../src/variables/types';
 
 // --- serializeTypedValue ---
@@ -453,5 +456,85 @@ describe('unflattenToJSON', () => {
 
     // Structure should match
     expect(roundTripped).toEqual(originalJson);
+  });
+});
+
+// --- serializeVariableStore / deserializeVariableStore ---
+
+describe('serializeVariableStore / deserializeVariableStore', () => {
+  function createPopulatedStore(): VariableStore {
+    const store = new VariableStore();
+
+    store.addSet({
+      id: 'set1',
+      name: 'global',
+      variables: {
+        'color.blue.500': {
+          name: 'color.blue.500',
+          type: 'color',
+          value: { kind: 'raw', value: { r: 0, g: 0.4, b: 1, a: 1 } },
+        },
+        'spacing.base': {
+          name: 'spacing.base',
+          type: 'dimension',
+          value: { kind: 'raw', value: 8 },
+        },
+      },
+    });
+
+    store.addVariableThemeGroup({ id: 'g1', name: 'Color', themeIds: ['t1'] });
+    store.addVariableTheme({
+      id: 't1', name: 'Light', group: 'g1',
+      selectedSets: [{ setId: 'set1', status: 'enabled' }],
+    });
+    store.setActiveVariableTheme('g1', 't1');
+
+    return store;
+  }
+
+  it('serializes store to JSON-safe format', () => {
+    const store = createPopulatedStore();
+    const serialized = serializeVariableStore(store);
+
+    expect(serialized.sets['set1']).toBeDefined();
+    expect(serialized.sets['set1'].name).toBe('global');
+    expect((serialized.sets['set1'].variables as any).color.blue['500'].$type).toBe('color');
+    expect(serialized.themes['t1'].name).toBe('Light');
+    expect(serialized.themeGroups['g1'].name).toBe('Color');
+    expect(serialized.activeThemes['g1']).toBe('t1');
+  });
+
+  it('deserializes back to VariableStore', () => {
+    const store = createPopulatedStore();
+    const serialized = serializeVariableStore(store);
+    const restored = deserializeVariableStore(serialized);
+
+    expect(restored.getSet('set1')?.name).toBe('global');
+    expect(restored.getVariable('set1', 'color.blue.500')?.type).toBe('color');
+    expect(restored.getVariable('set1', 'spacing.base')?.type).toBe('dimension');
+    expect(restored.getVariableTheme('t1')?.name).toBe('Light');
+    expect(restored.getVariableThemeGroup('g1')?.name).toBe('Color');
+    expect(restored.getActiveVariableThemes().get('g1')).toBe('t1');
+  });
+
+  it('round-trips resolution correctly', () => {
+    const store = createPopulatedStore();
+    const serialized = serializeVariableStore(store);
+    const restored = deserializeVariableStore(serialized);
+
+    const resolved = restored.resolve('spacing.base');
+    expect(resolved).toBe(8);
+  });
+
+  it('handles empty store', () => {
+    const store = new VariableStore();
+    const serialized = serializeVariableStore(store);
+    expect(serialized.sets).toEqual({});
+    expect(serialized.themes).toEqual({});
+    expect(serialized.themeGroups).toEqual({});
+    expect(serialized.activeThemes).toEqual({});
+
+    const restored = deserializeVariableStore(serialized);
+    expect(restored.getSets().size).toBe(0);
   });
 });

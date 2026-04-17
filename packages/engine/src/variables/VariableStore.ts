@@ -98,6 +98,10 @@ export class VariableStore {
     return this.themes.get(id);
   }
 
+  getVariableThemes(): ReadonlyMap<string, VariableTheme> {
+    return this.themes;
+  }
+
   // --- Variable Theme Groups ---
 
   addVariableThemeGroup(group: VariableThemeGroup): void {
@@ -120,6 +124,10 @@ export class VariableStore {
 
   getVariableThemeGroup(id: string): VariableThemeGroup | undefined {
     return this.themeGroups.get(id);
+  }
+
+  getVariableThemeGroups(): ReadonlyMap<string, VariableThemeGroup> {
+    return this.themeGroups;
   }
 
   // --- Active variable theme management ---
