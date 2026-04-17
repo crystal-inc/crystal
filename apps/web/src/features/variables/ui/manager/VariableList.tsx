@@ -1,35 +1,9 @@
 import { useState, useMemo } from 'react';
 import type { Variable, VariableType } from '@repo/engine/variables';
 import { useVariableSet } from '../../hooks';
+import { VARIABLE_VARIABLE_TYPE_ORDER, VARIABLE_VARIABLE_TYPE_LABELS } from '../../constants';
 import { VariableGroupHeader } from './VariableGroupHeader';
 import { VariableRow } from './VariableRow';
-
-const TYPE_ORDER: VariableType[] = [
-  'color', 'opacity', 'dimension', 'number', 'string', 'boolean',
-  'fontFamily', 'fontWeight', 'textCase', 'textDecoration',
-  'duration', 'cubicBezier',
-  'typography', 'boxShadow', 'border', 'composition', 'gradient',
-];
-
-const TYPE_LABELS: Record<VariableType, string> = {
-  color: 'Color',
-  opacity: 'Opacity',
-  dimension: 'Dimension',
-  number: 'Number',
-  string: 'String',
-  boolean: 'Boolean',
-  fontFamily: 'Font Family',
-  fontWeight: 'Font Weight',
-  textCase: 'Text Case',
-  textDecoration: 'Text Decoration',
-  duration: 'Duration',
-  cubicBezier: 'Cubic Bezier',
-  typography: 'Typography',
-  boxShadow: 'Box Shadow',
-  border: 'Border',
-  composition: 'Composition',
-  gradient: 'Gradient',
-};
 
 interface VariableListProps {
   setId: string;
@@ -58,7 +32,7 @@ export function VariableList({ setId, onEditVariable, onCreateVariable }: Variab
 
   if (!set) return null;
 
-  const orderedTypes = TYPE_ORDER.filter((t) => groupedVariables.has(t));
+  const orderedTypes = VARIABLE_TYPE_ORDER.filter((t) => groupedVariables.has(t));
 
   if (orderedTypes.length === 0) {
     return (
@@ -89,7 +63,7 @@ export function VariableList({ setId, onEditVariable, onCreateVariable }: Variab
         return (
           <div key={type}>
             <VariableGroupHeader
-              label={TYPE_LABELS[type]}
+              label={VARIABLE_TYPE_LABELS[type]}
               count={entries.length}
               collapsed={collapsed}
               onToggle={() => toggleType(type)}
