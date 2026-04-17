@@ -32,11 +32,25 @@ export function Dialog({ open, onClose, backdrop = false, className, children }:
       ref={(el) => el?.focus()}
     >
       {backdrop && <div className="absolute inset-0 bg-black/30 pointer-events-none" />}
-      <Glass>
-        <div className={cn('relative rounded-xl p-4', className)}>
+      {backdrop ? (
+        <div
+          className={cn('relative rounded-xl p-4', className)}
+          style={{
+            background: 'var(--color-surface-elevated)',
+            border: '1px solid var(--panel-border)',
+            boxShadow: 'var(--panel-shadow)',
+            borderRadius: '12px',
+          }}
+        >
           {children}
         </div>
-      </Glass>
+      ) : (
+        <Glass>
+          <div className={cn('relative rounded-xl p-4', className)}>
+            {children}
+          </div>
+        </Glass>
+      )}
     </div>,
     document.body,
   );
