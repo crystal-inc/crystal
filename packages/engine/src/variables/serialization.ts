@@ -1,10 +1,13 @@
 import { rgbaToHex, rgbaToHex8, hexToRgba, type RGBA } from '@repo/paint';
+import { VariableStore } from './VariableStore';
 import type {
   TypedValue,
   VariableType,
   AtomicVariableType,
   CompositeVariableType,
   Variable,
+  VariableSet,
+  SerializedVariableStore,
   TypographyValue,
   BoxShadowValue,
   BorderValue,
@@ -373,4 +376,57 @@ export function unflattenToJSON(variables: Record<string, Variable>): object {
   }
 
   return root;
+}
+
+// --- VariableStore serialization ---
+
+export function serializeVariableStore(store: VariableStore): SerializedVariableStore {
+  const sets: SerializedVariableStore['sets'] = {};
+  for (const [id, set] of store.getSets()) {
+    sets[id] = {
+      name: set.name,
+      variables: unflattenToJSON(set.variables),
+    };
+  }
+
+  const themes: SerializedVariableStore['themes'] = {};
+  for (const [id, theme] of store.getVariableThemes()) {
+    themes[id] = structuredClone(theme);
+  }
+
+  const themeGroups: SerializedVariableStore['themeGroups'] = {};
+  for (const [id, group] of store.getVariableThemeGroups()) {
+    themeGroups[id] = structuredClone(group);
+  }
+
+  const activeThemes: Record<string, string> = {};
+  for (const [groupId, themeId] of store.getActiveVariableThemes()) {
+    activeThemes[groupId] = themeId;
+  }
+
+  return { sets, themes, themeGroups, activeThemes };
+}
+
+export function deserializeVariableStore(data: SerializedVariableStore): VariableStore {
+  const store = new VariableStore();
+
+  for (const [id, setData] of Object.entries(data.sets)) {
+    const variables = flattenDTCG(setData.variables);
+    const set: VariableSet = { id, name: setData.name, variables };
+    store.addSet(set);
+  }
+
+  for (const [, group] of Object.entries(data.themeGroups)) {
+    store.addVariableThemeGroup(structuredClone(group));
+  }
+
+  for (const [, theme] of Object.entries(data.themes)) {
+    store.addVariableTheme(structuredClone(theme));
+  }
+
+  for (const [groupId, themeId] of Object.entries(data.activeThemes)) {
+    store.setActiveVariableTheme(groupId, themeId);
+  }
+
+  return store;
 }

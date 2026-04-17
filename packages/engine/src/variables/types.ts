@@ -183,3 +183,12 @@ export type DimensionScope =
 export type ColorScope =
   | 'ALL_FILLS' | 'FRAME_FILL' | 'SHAPE_FILL' | 'TEXT_FILL'
   | 'STROKE_COLOR' | 'EFFECT_COLOR';
+
+// --- Serialized format (for workspace persistence) ---
+
+export interface SerializedVariableStore {
+  sets: Record<string, { name: string; variables: object }>;  // setId → { name, variables: DTCG JSON }
+  themes: Record<string, VariableTheme>;
+  themeGroups: Record<string, VariableThemeGroup>;
+  activeThemes: Record<string, string>;  // groupId → themeId
+}
