@@ -1,5 +1,6 @@
 import type { SerializedSceneSnapshot } from '../scene/serialization';
 import type { ViewportState } from '../geometry/types';
+import type { SerializedVariableStore } from '../variables/types';
 
 export type CanvasBackgroundPattern = 'dots' | 'plain';
 
@@ -21,6 +22,7 @@ export interface SerializedWorkspace {
   activePageId: string;
   pageIds: string[];
   settings: WorkspaceSettings;
+  variables?: SerializedVariableStore;
   /** @deprecated Legacy field — kept for backwards-compatible deserialization. */
   canvasBackground?: CanvasBackground;
 }
