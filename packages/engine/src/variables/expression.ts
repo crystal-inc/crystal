@@ -14,11 +14,19 @@ const FUNCS: Record<string, (v: number) => number> = {
   floor: Math.floor,
 };
 
+type OpChar = '+' | '-' | '*' | '/';
+
+const OP_CHARS = new Set<string>(['+', '-', '*', '/']);
+
+function isOpChar(ch: string): ch is OpChar {
+  return OP_CHARS.has(ch);
+}
+
 type Token =
   | { kind: 'number'; value: number }
   | { kind: 'ref'; path: string }
   | { kind: 'func'; name: string }
-  | { kind: 'op'; char: '+' | '-' | '*' | '/' }
+  | { kind: 'op'; char: OpChar }
   | { kind: 'lparen' }
   | { kind: 'rparen' }
   | { kind: 'eof' };
@@ -65,8 +73,8 @@ function tokenize(input: string): Token[] | undefined {
     }
 
     // Operators and parens
-    if (ch === '+' || ch === '-' || ch === '*' || ch === '/') {
-      tokens.push({ kind: 'op', char: ch as '+' | '-' | '*' | '/' });
+    if (isOpChar(ch)) {
+      tokens.push({ kind: 'op', char: ch });
       i++;
       continue;
     }

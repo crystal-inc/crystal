@@ -196,6 +196,15 @@ export function isCompositeType(type: VariableType): type is CompositeVariableTy
   return COMPOSITE_VARIABLE_TYPES.has(type);
 }
 
+// --- Type guards ---
+
+/** Check if a value is a TypedValue (has kind: 'raw' | 'reference' | 'expression'). */
+export function isTypedValue(v: unknown): v is TypedValue<VariableType> {
+  if (typeof v !== 'object' || v === null || !('kind' in v)) return false;
+  const kind = (v as { kind: unknown }).kind;
+  return kind === 'raw' || kind === 'reference' || kind === 'expression';
+}
+
 // --- Serialized format (for workspace persistence) ---
 
 export interface SerializedVariableStore {

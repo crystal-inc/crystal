@@ -1,10 +1,9 @@
-import { rgbaToHex, rgbaToHex8, hexToRgba, type RGBA } from '@repo/paint';
+import { isRGBA, rgbaToHex, rgbaToHex8, hexToRgba } from '@repo/paint';
 import { VariableStore } from './VariableStore';
 import {
   isCompositeType,
   type TypedValue,
   type VariableType,
-  type AtomicVariableType,
   type CompositeVariableType,
   type Variable,
   type VariableSet,
@@ -16,31 +15,13 @@ import {
   type CompositionValue,
 } from './types';
 
-// --- Field-type maps for composite parsing ---
+// --- Runtime type helpers ---
 
-const TYPOGRAPHY_FIELDS: Record<string, AtomicVariableType> = {
-  fontFamily: 'fontFamily',
-  fontSize: 'dimension',
-  fontWeight: 'fontWeight',
-  lineHeight: 'dimension',
-  letterSpacing: 'dimension',
-  paragraphSpacing: 'dimension',
-  textCase: 'textCase',
-  textDecoration: 'textDecoration',
-};
-
-const BOX_SHADOW_FIELDS: Record<string, AtomicVariableType> = {
-  x: 'dimension',
-  y: 'dimension',
-  blur: 'dimension',
-  spread: 'dimension',
-  color: 'color',
-};
-
-const BORDER_FIELDS: Record<string, AtomicVariableType> = {
-  color: 'color',
-  width: 'dimension',
-};
+/** Narrow unknown to Record<string, unknown> with runtime check. */
+function asRecord(v: unknown): Record<string, unknown> {
+  if (typeof v === 'object' && v !== null && !Array.isArray(v)) return v as Record<string, unknown>;
+  return {};
+}
 
 const COLOR_COMPOSITION_KEYS = new Set(['fill', 'borderColor']);
 
@@ -55,9 +36,8 @@ const HAS_ARITHMETIC_REGEX = /[+\-*/]/;
 export function serializeTypedValue(tv: TypedValue<VariableType>, type: VariableType): unknown {
   switch (tv.kind) {
     case 'raw':
-      if (type === 'color') {
-        const rgba = tv.value as RGBA;
-        return rgba.a < 1 ? rgbaToHex8(rgba) : rgbaToHex(rgba);
+      if (type === 'color' && isRGBA(tv.value)) {
+        return tv.value.a < 1 ? rgbaToHex8(tv.value) : rgbaToHex(tv.value);
       }
       return tv.value;
     case 'reference':
@@ -69,6 +49,8 @@ export function serializeTypedValue(tv: TypedValue<VariableType>, type: Variable
 
 // --- parseTypedValue ---
 
+// TypedValue<T> construction boundary — TS can't infer generic conditional types,
+// so `as TypedValue<T>` casts at return points are justified here.
 export function parseTypedValue<T extends VariableType>(
   value: unknown,
   type: T,
@@ -105,63 +87,66 @@ export function parseTypedValue<T extends VariableType>(
 // --- Composite parsing helpers ---
 
 function parseTypographyValue(obj: Record<string, unknown>): TypographyValue {
-  const result: Record<string, TypedValue<VariableType>> = {};
-  for (const [key, fieldType] of Object.entries(TYPOGRAPHY_FIELDS)) {
-    if (key in obj) {
-      result[key] = parseTypedValue(obj[key], fieldType);
-    }
-  }
-  return result as unknown as TypographyValue;
+  const result: TypographyValue = {
+    fontFamily: parseTypedValue(obj.fontFamily, 'fontFamily'),
+    fontSize: parseTypedValue(obj.fontSize, 'dimension'),
+    fontWeight: parseTypedValue(obj.fontWeight, 'fontWeight'),
+    lineHeight: parseTypedValue(obj.lineHeight, 'dimension'),
+    letterSpacing: parseTypedValue(obj.letterSpacing, 'dimension'),
+  };
+  if (obj.paragraphSpacing !== undefined) result.paragraphSpacing = parseTypedValue(obj.paragraphSpacing, 'dimension');
+  if (obj.textCase !== undefined) result.textCase = parseTypedValue(obj.textCase, 'textCase');
+  if (obj.textDecoration !== undefined) result.textDecoration = parseTypedValue(obj.textDecoration, 'textDecoration');
+  return result;
 }
 
 function parseSingleBoxShadow(obj: Record<string, unknown>): BoxShadowValue {
-  const result: Record<string, TypedValue<VariableType> | string> = {};
-  for (const [key, fieldType] of Object.entries(BOX_SHADOW_FIELDS)) {
-    if (key in obj) {
-      result[key] = parseTypedValue(obj[key], fieldType);
-    }
-  }
-  // 'type' is a plain string, not a TypedValue
-  if ('type' in obj) {
-    result.type = obj.type as string;
-  }
-  return result as unknown as BoxShadowValue;
+  const shadowType = typeof obj.type === 'string' && (obj.type === 'dropShadow' || obj.type === 'innerShadow')
+    ? obj.type
+    : 'dropShadow';
+  return {
+    x: parseTypedValue(obj.x, 'dimension'),
+    y: parseTypedValue(obj.y, 'dimension'),
+    blur: parseTypedValue(obj.blur, 'dimension'),
+    spread: parseTypedValue(obj.spread, 'dimension'),
+    color: parseTypedValue(obj.color, 'color'),
+    type: shadowType,
+  };
 }
 
 function parseBoxShadowValue(value: unknown): BoxShadowValue | BoxShadowValue[] {
   if (Array.isArray(value)) {
-    return value.map((item) => parseSingleBoxShadow(item as Record<string, unknown>));
+    return value.map((item) => parseSingleBoxShadow(asRecord(item)));
   }
-  return parseSingleBoxShadow(value as Record<string, unknown>);
+  return parseSingleBoxShadow(asRecord(value));
 }
 
 function parseBorderValue(obj: Record<string, unknown>): BorderValue {
-  const result: Record<string, TypedValue<VariableType> | string> = {};
-  for (const [key, fieldType] of Object.entries(BORDER_FIELDS)) {
-    if (key in obj) {
-      result[key] = parseTypedValue(obj[key], fieldType);
-    }
-  }
-  if ('style' in obj) {
-    result.style = obj.style as string;
-  }
-  return result as unknown as BorderValue;
+  const style = typeof obj.style === 'string' && (obj.style === 'solid' || obj.style === 'dashed' || obj.style === 'dotted')
+    ? obj.style
+    : 'solid';
+  return {
+    color: parseTypedValue(obj.color, 'color'),
+    width: parseTypedValue(obj.width, 'dimension'),
+    style,
+  };
 }
 
 function parseGradientValue(obj: Record<string, unknown>): GradientValue {
-  const result: Record<string, unknown> = {};
-  result.type = obj.type;
-  if (Array.isArray(obj.stops)) {
-    result.stops = obj.stops.map((stop: { color: unknown; position: number }) => ({
-      color: parseTypedValue(stop.color, 'color'),
-      position: stop.position,
-    }));
-  }
-  if ('angle' in obj) result.angle = obj.angle;
-  if ('center' in obj) result.center = obj.center;
-  if ('radiusX' in obj) result.radiusX = obj.radiusX;
-  if ('radiusY' in obj) result.radiusY = obj.radiusY;
-  return result as unknown as GradientValue;
+  const gradType = obj.type as GradientValue['type'];
+  const stops = Array.isArray(obj.stops)
+    ? obj.stops.map((stop: { color: unknown; position: number }) => ({
+        color: parseTypedValue(stop.color, 'color'),
+        position: stop.position,
+      }))
+    : [];
+
+  const result: GradientValue = { type: gradType, stops };
+  if (typeof obj.angle === 'number') result.angle = obj.angle;
+  if (typeof obj.center === 'object' && obj.center !== null) result.center = obj.center as { x: number; y: number };
+  if (typeof obj.radiusX === 'number') result.radiusX = obj.radiusX;
+  if (typeof obj.radiusY === 'number') result.radiusY = obj.radiusY;
+  return result;
 }
 
 function inferCompositionFieldType(key: string): VariableType {
@@ -178,11 +163,13 @@ function parseCompositionValue(obj: Record<string, unknown>): CompositionValue {
   return result;
 }
 
+// TypedValue construction boundary — `as TypedValue<VariableType>` is needed because
+// composite raw values (TypographyValue, etc.) aren't in ResolvedValueFor<T>.
 function parseCompositeValue(
   value: unknown,
   type: CompositeVariableType,
 ): TypedValue<VariableType> {
-  const obj = value as Record<string, unknown>;
+  const obj = asRecord(value);
   switch (type) {
     case 'typography':
       return { kind: 'raw', value: parseTypographyValue(obj) } as TypedValue<VariableType>;
@@ -199,6 +186,8 @@ function parseCompositeValue(
 
 // --- Composite serialization helpers ---
 
+// Composite serialization switch — `tv.value` is typed as ResolvedValueFor<VariableType>
+// but holds authoring composite types. The switch on `type` ensures correct narrowing.
 function serializeCompositeValue(tv: TypedValue<VariableType>, type: CompositeVariableType): unknown {
   // References and expressions serialize the same way
   if (tv.kind === 'reference') return `{${tv.path}}`;
@@ -223,37 +212,34 @@ function serializeCompositeValue(tv: TypedValue<VariableType>, type: CompositeVa
 
 function serializeTypographyValue(val: TypographyValue): Record<string, unknown> {
   const result: Record<string, unknown> = {};
-  for (const [key, fieldType] of Object.entries(TYPOGRAPHY_FIELDS)) {
-    const field = (val as unknown as Record<string, TypedValue<VariableType> | undefined>)[key];
-    if (field !== undefined) {
-      result[key] = serializeTypedValue(field, fieldType);
-    }
-  }
+  result.fontFamily = serializeTypedValue(val.fontFamily, 'fontFamily');
+  result.fontSize = serializeTypedValue(val.fontSize, 'dimension');
+  result.fontWeight = serializeTypedValue(val.fontWeight, 'fontWeight');
+  result.lineHeight = serializeTypedValue(val.lineHeight, 'dimension');
+  result.letterSpacing = serializeTypedValue(val.letterSpacing, 'dimension');
+  if (val.paragraphSpacing !== undefined) result.paragraphSpacing = serializeTypedValue(val.paragraphSpacing, 'dimension');
+  if (val.textCase !== undefined) result.textCase = serializeTypedValue(val.textCase, 'textCase');
+  if (val.textDecoration !== undefined) result.textDecoration = serializeTypedValue(val.textDecoration, 'textDecoration');
   return result;
 }
 
 function serializeSingleBoxShadow(val: BoxShadowValue): Record<string, unknown> {
-  const result: Record<string, unknown> = {};
-  for (const [key, fieldType] of Object.entries(BOX_SHADOW_FIELDS)) {
-    const field = (val as unknown as Record<string, TypedValue<VariableType>>)[key];
-    if (field !== undefined) {
-      result[key] = serializeTypedValue(field, fieldType);
-    }
-  }
-  result.type = val.type;
-  return result;
+  return {
+    x: serializeTypedValue(val.x, 'dimension'),
+    y: serializeTypedValue(val.y, 'dimension'),
+    blur: serializeTypedValue(val.blur, 'dimension'),
+    spread: serializeTypedValue(val.spread, 'dimension'),
+    color: serializeTypedValue(val.color, 'color'),
+    type: val.type,
+  };
 }
 
 function serializeBorderValue(val: BorderValue): Record<string, unknown> {
-  const result: Record<string, unknown> = {};
-  for (const [key, fieldType] of Object.entries(BORDER_FIELDS)) {
-    const field = (val as unknown as Record<string, TypedValue<VariableType>>)[key];
-    if (field !== undefined) {
-      result[key] = serializeTypedValue(field, fieldType);
-    }
-  }
-  result.style = val.style;
-  return result;
+  return {
+    color: serializeTypedValue(val.color, 'color'),
+    width: serializeTypedValue(val.width, 'dimension'),
+    style: val.style,
+  };
 }
 
 function serializeGradientValue(val: GradientValue): Record<string, unknown> {
@@ -280,8 +266,15 @@ function serializeCompositionValueObj(val: CompositionValue): Record<string, unk
 
 // --- DTCG type mapping ---
 
-function isDTCGToken(obj: Record<string, unknown>): boolean {
-  return '$value' in obj && '$type' in obj;
+interface DTCGEntry {
+  $type: string;
+  $value: unknown;
+  $description?: string;
+  $extensions?: { scopes?: string[] };
+}
+
+function isDTCGEntry(obj: Record<string, unknown>): obj is Record<string, unknown> & DTCGEntry {
+  return '$value' in obj && '$type' in obj && typeof obj.$type === 'string';
 }
 
 // --- flattenDTCG ---
@@ -298,25 +291,23 @@ export function flattenDTCG(json: object): Record<string, Variable> {
         const child = val as Record<string, unknown>;
         const path = prefix ? `${prefix}.${key}` : key;
 
-        if (isDTCGToken(child)) {
-          // This is a variable token
-          const type = child.$type as string;
-          const rawValue = child.$value;
+        if (isDTCGEntry(child)) {
+          // child is now narrowed to DTCGEntry — direct property access
+          const type = child.$type as VariableType;
           const variable: Variable = {
             name: key,
-            type: type as VariableType,
-            value: isCompositeType(type as VariableType)
-              ? parseCompositeValue(rawValue, type as CompositeVariableType)
-              : parseTypedValue(rawValue, type as VariableType),
+            type,
+            value: isCompositeType(type)
+              ? parseCompositeValue(child.$value, type)
+              : parseTypedValue(child.$value, type),
           };
 
-          if (child.$description) {
-            variable.description = child.$description as string;
+          if (typeof child.$description === 'string') {
+            variable.description = child.$description;
           }
 
-          const extensions = child.$extensions as Record<string, unknown> | undefined;
-          if (extensions?.scopes) {
-            variable.scopes = extensions.scopes as string[];
+          if (child.$extensions && Array.isArray(child.$extensions.scopes)) {
+            variable.scopes = child.$extensions.scopes;
           }
 
           result[path] = variable;
@@ -350,24 +341,24 @@ export function unflattenToJSON(variables: Record<string, Variable>): object {
       current = current[part] as Record<string, unknown>;
     }
 
-    // Build the token object
-    const token: Record<string, unknown> = {
+    // Build the DTCG entry — isCompositeType narrows variable.type to CompositeVariableType
+    const entry: Record<string, unknown> = {
       $value: isCompositeType(variable.type)
-        ? serializeCompositeValue(variable.value, variable.type as CompositeVariableType)
+        ? serializeCompositeValue(variable.value, variable.type)
         : serializeTypedValue(variable.value, variable.type),
       $type: variable.type,
     };
 
     if (variable.description) {
-      token.$description = variable.description;
+      entry.$description = variable.description;
     }
 
     if (variable.scopes && variable.scopes.length > 0) {
-      token.$extensions = { scopes: variable.scopes };
+      entry.$extensions = { scopes: variable.scopes };
     }
 
     const lastPart = parts[parts.length - 1]!;
-    current[lastPart] = token;
+    current[lastPart] = entry;
   }
 
   return root;
