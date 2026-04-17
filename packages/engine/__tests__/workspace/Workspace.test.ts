@@ -511,6 +511,51 @@ describe('Workspace', () => {
       expect(hydrated.settings.canvasBackground.color).toBe('#000000');
     });
 
+    it('serializes and hydrates workspace with variables', () => {
+      const ws = new Workspace({ id: 'ws1', name: 'Test' });
+
+      ws.variableStore.addSet({
+        id: 'set1',
+        name: 'global',
+        variables: {
+          'spacing.base': {
+            name: 'spacing.base',
+            type: 'dimension',
+            value: { kind: 'raw', value: 8 },
+          },
+        },
+      });
+
+      ws.variableStore.addVariableThemeGroup({ id: 'g1', name: 'Color', themeIds: ['t1'] });
+      ws.variableStore.addVariableTheme({
+        id: 't1', name: 'Light', group: 'g1',
+        selectedSets: [{ setId: 'set1', status: 'enabled' }],
+      });
+      ws.variableStore.setActiveVariableTheme('g1', 't1');
+
+      const { workspace: wsData, pages } = serializeWorkspace(ws);
+
+      expect(wsData.variables).toBeDefined();
+      expect(wsData.variables!.sets['set1']).toBeDefined();
+      expect(wsData.variables!.themes['t1']).toBeDefined();
+
+      const restored = hydrateWorkspace(wsData, pages);
+
+      expect(restored.variableStore.getSet('set1')?.name).toBe('global');
+      expect(restored.variableStore.resolve('spacing.base')).toBe(8);
+      expect(restored.variableStore.getActiveVariableThemes().get('g1')).toBe('t1');
+    });
+
+    it('hydrates workspace without variables (backward compat)', () => {
+      const ws = new Workspace({ id: 'ws1', name: 'Test' });
+      const { workspace: wsData, pages } = serializeWorkspace(ws);
+
+      delete (wsData as any).variables;
+
+      const restored = hydrateWorkspace(wsData, pages);
+      expect(restored.variableStore.getSets().size).toBe(0);
+    });
+
     it('rebuilds component registry after hydration', () => {
       const ws = new Workspace();
       const graph = ws.getActiveGraph();

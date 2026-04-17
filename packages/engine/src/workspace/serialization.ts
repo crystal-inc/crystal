@@ -2,6 +2,7 @@ import { Workspace, type WorkspacePage } from './Workspace';
 import type { SerializedWorkspace, SerializedPage, WorkspaceSettings } from './types';
 import { DEFAULT_CANVAS_BACKGROUND } from './defaults';
 import { serializeSnapshot, deserializeSnapshot, deserializePageFromLegacy, type SerializedSceneSnapshot } from '../scene/serialization';
+import { serializeVariableStore, deserializeVariableStore } from '../variables/serialization';
 
 /**
  * Serialize a Workspace into its storage representations.
@@ -29,6 +30,7 @@ export function serializeWorkspace(workspace: Workspace): {
     activePageId: workspace.getActivePageId(),
     pageIds: pages.map((p) => p.id),
     settings: { ...workspace.settings, canvasBackground: { ...workspace.settings.canvasBackground } },
+    variables: serializeVariableStore(workspace.variableStore),
   };
 
   return { workspace: serializedWorkspace, pages: serializedPages };
@@ -77,6 +79,12 @@ export function hydrateWorkspace(
   const w = workspace as any;
   w.pages = hydratedPages;
   w.activePageId = data.activePageId;
+
+  // Restore variables if present
+  if (data.variables) {
+    const restoredStore = deserializeVariableStore(data.variables);
+    workspace.variableStore.restore(restoredStore.snapshot());
+  }
 
   // Rebuild indexes after hydration (restore doesn't fire hooks)
   workspace.rebuildIndexes();
