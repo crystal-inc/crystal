@@ -24,14 +24,14 @@ describe('writeResolvedValue', () => {
       const graph = new SceneGraph();
       const id = addRect(graph);
       writeResolvedValue(graph, id, { kind: 'transform', field: 'width' }, 250);
-      expect(graph.getNode(id)!.components.transform.width).toBe(250);
+      expect(graph.getNode(id)?.components.transform.width).toBe(250);
     });
 
     it('writes x', () => {
       const graph = new SceneGraph();
       const id = addRect(graph);
       writeResolvedValue(graph, id, { kind: 'transform', field: 'x' }, 42);
-      expect(graph.getNode(id)!.components.transform.x).toBe(42);
+      expect(graph.getNode(id)?.components.transform.x).toBe(42);
     });
   });
 
@@ -40,7 +40,7 @@ describe('writeResolvedValue', () => {
       const graph = new SceneGraph();
       const id = addRect(graph);
       writeResolvedValue(graph, id, { kind: 'appearance', field: 'opacity' }, 0.5);
-      expect(graph.getNode(id)!.components.appearance.opacity).toBe(0.5);
+      expect(graph.getNode(id)?.components.appearance.opacity).toBe(0.5);
     });
   });
 
@@ -49,7 +49,7 @@ describe('writeResolvedValue', () => {
       const graph = new SceneGraph();
       const id = addRect(graph);
       writeResolvedValue(graph, id, { kind: 'appearance-visibility' }, false);
-      expect(graph.getNode(id)!.components.appearance.visible).toBe(false);
+      expect(graph.getNode(id)?.components.appearance.visible).toBe(false);
     });
   });
 
@@ -65,8 +65,8 @@ describe('writeResolvedValue', () => {
 
       writeResolvedValue(graph, id, { kind: 'fill', fillKey: 'f1', field: 'paint' }, RED);
 
-      const fill = graph.getNode(id)!.components.fills!.fills[0]!;
-      expect(fill.paint).toEqual({ type: 'solid', color: RED });
+      const fill = graph.getNode(id)?.components.fills?.fills[0];
+      expect(fill?.paint).toEqual({ type: 'solid', color: RED });
     });
 
     it('writes fill opacity by referenceId', () => {
@@ -80,7 +80,7 @@ describe('writeResolvedValue', () => {
 
       writeResolvedValue(graph, id, { kind: 'fill', fillKey: 'f1', field: 'opacity' }, 0.3);
 
-      expect(graph.getNode(id)!.components.fills!.fills[0]!.opacity).toBe(0.3);
+      expect(graph.getNode(id)?.components.fills?.fills[0]?.opacity).toBe(0.3);
     });
 
     it('does not change fills without matching referenceId', () => {
@@ -91,8 +91,8 @@ describe('writeResolvedValue', () => {
 
       writeResolvedValue(graph, id, { kind: 'fill', fillKey: 'f1', field: 'paint' }, RED);
 
-      const fill = graph.getNode(id)!.components.fills!.fills[0]!;
-      expect(fill.paint).toEqual(originalFill.paint);
+      const fill = graph.getNode(id)?.components.fills?.fills[0];
+      expect(fill?.paint).toEqual(originalFill.paint);
     });
   });
 
@@ -108,8 +108,8 @@ describe('writeResolvedValue', () => {
 
       writeResolvedValue(graph, id, { kind: 'stroke', strokeKey: 's1', field: 'paint' }, RED);
 
-      const stroke = graph.getNode(id)!.components.strokes!.strokes[0]!;
-      expect(stroke.paint).toEqual({ type: 'solid', color: RED });
+      const stroke = graph.getNode(id)?.components.strokes?.strokes[0];
+      expect(stroke?.paint).toEqual({ type: 'solid', color: RED });
     });
 
     it('writes stroke width by referenceId', () => {
@@ -123,7 +123,7 @@ describe('writeResolvedValue', () => {
 
       writeResolvedValue(graph, id, { kind: 'stroke', strokeKey: 's1', field: 'width' }, 5);
 
-      expect(graph.getNode(id)!.components.strokes!.strokes[0]!.width).toBe(5);
+      expect(graph.getNode(id)?.components.strokes?.strokes[0]?.width).toBe(5);
     });
 
     it('writes stroke opacity by referenceId', () => {
@@ -137,7 +137,7 @@ describe('writeResolvedValue', () => {
 
       writeResolvedValue(graph, id, { kind: 'stroke', strokeKey: 's1', field: 'opacity' }, 0.7);
 
-      expect(graph.getNode(id)!.components.strokes!.strokes[0]!.opacity).toBe(0.7);
+      expect(graph.getNode(id)?.components.strokes?.strokes[0]?.opacity).toBe(0.7);
     });
   });
 
@@ -153,7 +153,7 @@ describe('writeResolvedValue', () => {
 
       writeResolvedValue(graph, id, { kind: 'effect', effectKey: 'e1', field: 'color' }, RED);
 
-      expect(graph.getNode(id)!.components.effects!.effects[0]!.color).toEqual(RED);
+      expect(graph.getNode(id)?.components.effects?.effects[0]?.color).toEqual(RED);
     });
 
     it('writes effect radius by referenceId', () => {
@@ -167,7 +167,7 @@ describe('writeResolvedValue', () => {
 
       writeResolvedValue(graph, id, { kind: 'effect', effectKey: 'e1', field: 'radius' }, 12);
 
-      expect(graph.getNode(id)!.components.effects!.effects[0]!.radius).toBe(12);
+      expect(graph.getNode(id)?.components.effects?.effects[0]?.radius).toBe(12);
     });
 
     it('writes effect offsetX by referenceId', () => {
@@ -181,9 +181,9 @@ describe('writeResolvedValue', () => {
 
       writeResolvedValue(graph, id, { kind: 'effect', effectKey: 'e1', field: 'offsetX' }, 10);
 
-      const effect = graph.getNode(id)!.components.effects!.effects[0]!;
-      expect(effect.offset!.x).toBe(10);
-      expect(effect.offset!.y).toBe(4);
+      const effect = graph.getNode(id)?.components.effects?.effects[0];
+      expect(effect?.offset?.x).toBe(10);
+      expect(effect?.offset?.y).toBe(4);
     });
 
     it('writes effect offsetY with no existing offset (defaults x to 0)', () => {
@@ -197,8 +197,8 @@ describe('writeResolvedValue', () => {
 
       writeResolvedValue(graph, id, { kind: 'effect', effectKey: 'e1', field: 'offsetY' }, 8);
 
-      const effect = graph.getNode(id)!.components.effects!.effects[0]!;
-      expect(effect.offset).toEqual({ x: 0, y: 8 });
+      const effect = graph.getNode(id)?.components.effects?.effects[0];
+      expect(effect?.offset).toEqual({ x: 0, y: 8 });
     });
 
     it('writes effect spread by referenceId', () => {
@@ -212,7 +212,7 @@ describe('writeResolvedValue', () => {
 
       writeResolvedValue(graph, id, { kind: 'effect', effectKey: 'e1', field: 'spread' }, 3);
 
-      expect(graph.getNode(id)!.components.effects!.effects[0]!.spread).toBe(3);
+      expect(graph.getNode(id)?.components.effects?.effects[0]?.spread).toBe(3);
     });
 
     it('does not change effects without matching referenceId', () => {
@@ -226,7 +226,7 @@ describe('writeResolvedValue', () => {
 
       writeResolvedValue(graph, id, { kind: 'effect', effectKey: 'e1', field: 'radius' }, 99);
 
-      expect(graph.getNode(id)!.components.effects!.effects[0]!.radius).toBe(4);
+      expect(graph.getNode(id)?.components.effects?.effects[0]?.radius).toBe(4);
     });
   });
 
@@ -237,7 +237,7 @@ describe('writeResolvedValue', () => {
 
       writeResolvedValue(graph, id, { kind: 'cornerRadius', field: 'all' }, 16);
 
-      expect(graph.getNode(id)!.components.cornerRadius!.cornerRadius).toBe(16);
+      expect(graph.getNode(id)?.components.cornerRadius?.cornerRadius).toBe(16);
     });
 
     it('converts number to tuple when writing individual corner', () => {
@@ -248,7 +248,7 @@ describe('writeResolvedValue', () => {
 
       writeResolvedValue(graph, id, { kind: 'cornerRadius', field: 'topLeft' }, 8);
 
-      expect(graph.getNode(id)!.components.cornerRadius!.cornerRadius).toEqual([8, 0, 0, 0]);
+      expect(graph.getNode(id)?.components.cornerRadius?.cornerRadius).toEqual([8, 0, 0, 0]);
     });
 
     it('preserves existing tuple when writing individual corner', () => {
@@ -258,7 +258,7 @@ describe('writeResolvedValue', () => {
 
       writeResolvedValue(graph, id, { kind: 'cornerRadius', field: 'bottomRight' }, 99);
 
-      expect(graph.getNode(id)!.components.cornerRadius!.cornerRadius).toEqual([4, 8, 99, 16]);
+      expect(graph.getNode(id)?.components.cornerRadius?.cornerRadius).toEqual([4, 8, 99, 16]);
     });
 
     it('writes topRight corner', () => {
@@ -268,7 +268,7 @@ describe('writeResolvedValue', () => {
 
       writeResolvedValue(graph, id, { kind: 'cornerRadius', field: 'topRight' }, 20);
 
-      expect(graph.getNode(id)!.components.cornerRadius!.cornerRadius).toEqual([5, 20, 5, 5]);
+      expect(graph.getNode(id)?.components.cornerRadius?.cornerRadius).toEqual([5, 20, 5, 5]);
     });
 
     it('writes bottomLeft corner', () => {
@@ -278,7 +278,7 @@ describe('writeResolvedValue', () => {
 
       writeResolvedValue(graph, id, { kind: 'cornerRadius', field: 'bottomLeft' }, 10);
 
-      expect(graph.getNode(id)!.components.cornerRadius!.cornerRadius).toEqual([0, 0, 0, 10]);
+      expect(graph.getNode(id)?.components.cornerRadius?.cornerRadius).toEqual([0, 0, 0, 10]);
     });
   });
 
@@ -289,7 +289,7 @@ describe('writeResolvedValue', () => {
 
       writeResolvedValue(graph, id, { kind: 'text', field: 'fontSize' }, 24);
 
-      expect(graph.getNode(id)!.components.text!.fontSize).toBe(24);
+      expect(graph.getNode(id)?.components.text?.fontSize).toBe(24);
     });
 
     it('writes content', () => {
@@ -298,7 +298,7 @@ describe('writeResolvedValue', () => {
 
       writeResolvedValue(graph, id, { kind: 'text', field: 'content' }, 'Hello');
 
-      expect(graph.getNode(id)!.components.text!.content).toBe('Hello');
+      expect(graph.getNode(id)?.components.text?.content).toBe('Hello');
     });
 
     it('maps textCase to textTransform', () => {
@@ -307,7 +307,7 @@ describe('writeResolvedValue', () => {
 
       writeResolvedValue(graph, id, { kind: 'text', field: 'textCase' }, 'uppercase');
 
-      expect(graph.getNode(id)!.components.text!.textTransform).toBe('uppercase');
+      expect(graph.getNode(id)?.components.text?.textTransform).toBe('uppercase');
     });
 
     it('writes fontFamily', () => {
@@ -316,7 +316,7 @@ describe('writeResolvedValue', () => {
 
       writeResolvedValue(graph, id, { kind: 'text', field: 'fontFamily' }, 'Roboto');
 
-      expect(graph.getNode(id)!.components.text!.fontFamily).toBe('Roboto');
+      expect(graph.getNode(id)?.components.text?.fontFamily).toBe('Roboto');
     });
   });
 
