@@ -27,7 +27,7 @@ export function VariableManager({ open, onClose }: VariableManagerProps) {
   const showEditModal = editingPath !== null || creatingType !== null;
 
   return (
-    <Dialog open={open} onClose={onClose} backdrop className="w-[720px] h-[520px] p-0 flex flex-col">
+    <Dialog open={open} onClose={onClose} className="w-[720px] h-[520px] p-0 flex flex-col">
       {/* Header */}
       <div className="flex items-center justify-between px-4 py-3 border-b border-[var(--panel-separator)]">
         <span className="text-sm font-medium text-[var(--foreground)]">Variables</span>
