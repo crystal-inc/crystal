@@ -1,18 +1,19 @@
 import { rgbaToHex, rgbaToHex8, hexToRgba, type RGBA } from '@repo/paint';
 import { VariableStore } from './VariableStore';
-import type {
-  TypedValue,
-  VariableType,
-  AtomicVariableType,
-  CompositeVariableType,
-  Variable,
-  VariableSet,
-  SerializedVariableStore,
-  TypographyValue,
-  BoxShadowValue,
-  BorderValue,
-  GradientValue,
-  CompositionValue,
+import {
+  isCompositeType,
+  type TypedValue,
+  type VariableType,
+  type AtomicVariableType,
+  type CompositeVariableType,
+  type Variable,
+  type VariableSet,
+  type SerializedVariableStore,
+  type TypographyValue,
+  type BoxShadowValue,
+  type BorderValue,
+  type GradientValue,
+  type CompositionValue,
 } from './types';
 
 // --- Field-type maps for composite parsing ---
@@ -279,12 +280,6 @@ function serializeCompositionValueObj(val: CompositionValue): Record<string, unk
 
 // --- DTCG type mapping ---
 
-const COMPOSITE_TYPES = new Set<string>(['typography', 'boxShadow', 'border', 'gradient', 'composition']);
-
-function isCompositeType(type: string): type is CompositeVariableType {
-  return COMPOSITE_TYPES.has(type);
-}
-
 function isDTCGToken(obj: Record<string, unknown>): boolean {
   return '$value' in obj && '$type' in obj;
 }
@@ -310,8 +305,8 @@ export function flattenDTCG(json: object): Record<string, Variable> {
           const variable: Variable = {
             name: key,
             type: type as VariableType,
-            value: isCompositeType(type)
-              ? parseCompositeValue(rawValue, type)
+            value: isCompositeType(type as VariableType)
+              ? parseCompositeValue(rawValue, type as CompositeVariableType)
               : parseTypedValue(rawValue, type as VariableType),
           };
 

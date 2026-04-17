@@ -61,7 +61,7 @@ export function VariableManager({ open, onClose }: VariableManagerProps) {
         </div>
       </div>
 
-      {/* Edit / Create modal (stub) */}
+      {/* Edit / Create modal */}
       {showEditModal && activeSetId && (
         <EditVariableModal
           setId={activeSetId}

@@ -1,29 +1,22 @@
 import type { RGBA, GradientPaint } from '@repo/paint';
-import type {
-  Variable,
-  TypedValue,
-  VariableType,
-  CompositeVariableType,
-  ResolvedValue,
-  ResolvedTypographyValue,
-  ResolvedBoxShadowValue,
-  ResolvedBorderValue,
-  ResolvedCompositionValue,
-  TypographyValue,
-  BoxShadowValue,
-  BorderValue,
-  CompositionValue,
-  GradientValue,
+import {
+  isCompositeType,
+  type Variable,
+  type TypedValue,
+  type VariableType,
+  type CompositeVariableType,
+  type ResolvedValue,
+  type ResolvedTypographyValue,
+  type ResolvedBoxShadowValue,
+  type ResolvedBorderValue,
+  type ResolvedCompositionValue,
+  type TypographyValue,
+  type BoxShadowValue,
+  type BorderValue,
+  type CompositionValue,
+  type GradientValue,
 } from './types';
 import { evaluateExpression } from './expression';
-
-const COMPOSITE_TYPES: ReadonlySet<string> = new Set<CompositeVariableType>([
-  'typography', 'boxShadow', 'border', 'composition', 'gradient',
-]);
-
-function isCompositeType(type: VariableType): type is CompositeVariableType {
-  return COMPOSITE_TYPES.has(type);
-}
 
 /**
  * Resolve a TypedValue against a flat variable context.

@@ -28,7 +28,7 @@ function tokenize(input: string): Token[] | undefined {
   let i = 0;
 
   while (i < input.length) {
-    const ch = input[i];
+    const ch = input[i]!;
 
     // Skip whitespace
     if (ch === ' ' || ch === '\t' || ch === '\n' || ch === '\r') {
@@ -39,7 +39,7 @@ function tokenize(input: string): Token[] | undefined {
     // Number (integer or decimal)
     if ((ch >= '0' && ch <= '9') || ch === '.') {
       let start = i;
-      while (i < input.length && ((input[i] >= '0' && input[i] <= '9') || input[i] === '.')) {
+      while (i < input.length && ((input[i]! >= '0' && input[i]! <= '9') || input[i] === '.')) {
         i++;
       }
       const raw = input.slice(start, i);
@@ -86,7 +86,7 @@ function tokenize(input: string): Token[] | undefined {
     // Identifier — must be a known function name
     if ((ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') || ch === '_') {
       let start = i;
-      while (i < input.length && ((input[i] >= 'a' && input[i] <= 'z') || (input[i] >= 'A' && input[i] <= 'Z') || input[i] === '_')) {
+      while (i < input.length && ((input[i]! >= 'a' && input[i]! <= 'z') || (input[i]! >= 'A' && input[i]! <= 'Z') || input[i] === '_')) {
         i++;
       }
       const name = input.slice(start, i);
@@ -112,7 +112,7 @@ class Parser {
     this.resolve = resolve;
   }
 
-  private peek(): Token {
+  peek(): Token {
     return this.tokens[this.pos] ?? { kind: 'eof' };
   }
 
@@ -226,7 +226,7 @@ export function evaluateExpression(
   if (result === undefined) return undefined;
 
   // Ensure all input was consumed (no trailing garbage)
-  const remaining = parser['peek']();
+  const remaining = parser.peek();
   if (remaining.kind !== 'eof') return undefined;
 
   return result;

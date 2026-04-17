@@ -184,6 +184,18 @@ export type ColorScope =
   | 'ALL_FILLS' | 'FRAME_FILL' | 'SHAPE_FILL' | 'TEXT_FILL'
   | 'STROKE_COLOR' | 'EFFECT_COLOR';
 
+// --- Composite type detection ---
+
+/** Set of composite variable types. */
+export const COMPOSITE_VARIABLE_TYPES: ReadonlySet<VariableType> = new Set<CompositeVariableType>([
+  'typography', 'boxShadow', 'border', 'composition', 'gradient',
+]);
+
+/** Type guard for composite variable types. */
+export function isCompositeType(type: VariableType): type is CompositeVariableType {
+  return COMPOSITE_VARIABLE_TYPES.has(type);
+}
+
 // --- Serialized format (for workspace persistence) ---
 
 export interface SerializedVariableStore {

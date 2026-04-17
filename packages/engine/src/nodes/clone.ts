@@ -87,6 +87,18 @@ export function cloneNode(node: BaseNode): BaseNode {
   if (c.instance) {
     components.instance = { ...c.instance };
   }
+  if (c.variableBindings) {
+    const clonedBindings: Record<string, typeof c.variableBindings.bindings[string]> = {};
+    for (const [key, binding] of Object.entries(c.variableBindings.bindings)) {
+      clonedBindings[key] = { ...binding };
+    }
+    components.variableBindings = { bindings: clonedBindings };
+  }
+  if (c.variableThemeOverrides) {
+    components.variableThemeOverrides = {
+      overrides: { ...c.variableThemeOverrides.overrides },
+    };
+  }
 
   return {
     id: node.id,
