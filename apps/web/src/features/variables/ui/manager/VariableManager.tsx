@@ -50,7 +50,11 @@ export function VariableManager({ open, onClose }: VariableManagerProps) {
 
         <div className="flex-1 overflow-y-auto">
           {selectedSetId ? (
-            <VariableList setId={selectedSetId} />
+            <VariableList
+              setId={selectedSetId}
+              onEditVariable={setEditingPath}
+              onCreateVariable={setCreatingType}
+            />
           ) : (
             <div className="flex items-center justify-center h-full text-[11px] text-[var(--foreground-muted)]">
               No variable sets
