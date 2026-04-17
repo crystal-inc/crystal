@@ -8,6 +8,7 @@
     "./containers/Panel": "./src/containers/Panel.tsx",
     "./containers/Pill": "./src/containers/Pill.tsx",
     "./containers/Popover": "./src/containers/Popover.tsx",
+    "./containers/Dialog": "./src/containers/Dialog.tsx",
     "./containers/Glass": "./src/containers/Glass.tsx",
     "./buttons/IconButton": "./src/buttons/IconButton.tsx",
     "./layout/Row": "./src/layout/Row.tsx",
