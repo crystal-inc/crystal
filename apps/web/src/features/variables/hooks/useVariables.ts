@@ -1,3 +1,4 @@
+import { useMemo } from 'react';
 import { useShallow } from 'zustand/react/shallow';
 import { useWorkspaceStore } from '../../editor/core/stores/workspace';
 import type {
@@ -31,62 +32,78 @@ export function useVariableActions() {
 }
 
 /**
- * Returns all variable sets. Re-renders when wsVersion changes.
+ * Subscribe to wsVersion (primitive) to trigger re-renders on variable mutations.
+ * Returns the current version — useMemo deps use this to create fresh snapshots.
+ */
+function useVariableVersion(): number {
+  return useWorkspaceStore((s) => s.wsVersion);
+}
+
+/**
+ * Returns all variable sets as a fresh Map snapshot.
+ * New Map on wsVersion change prevents React Compiler from caching stale iteration.
  */
 export function useVariableSets(): ReadonlyMap<string, VariableSet> {
-  return useWorkspaceStore((s) => {
-    void s.wsVersion;
-    return s.workspace?.variableStore.getSets() ?? new Map();
-  });
+  const v = useVariableVersion();
+  return useMemo(() => {
+    const sets = useWorkspaceStore.getState().workspace?.variableStore.getSets();
+    return sets ? new Map(sets) : EMPTY_MAP;
+  }, [v]);
 }
 
 /**
- * Returns a single variable set by ID. Re-renders when wsVersion changes.
+ * Returns a single variable set by ID.
  */
 export function useVariableSet(setId: string): VariableSet | undefined {
-  return useWorkspaceStore((s) => {
-    void s.wsVersion;
-    return s.workspace?.variableStore.getSet(setId);
-  });
+  const v = useVariableVersion();
+  return useMemo(
+    () => useWorkspaceStore.getState().workspace?.variableStore.getSet(setId),
+    [v, setId],
+  );
 }
 
 /**
- * Returns all variable themes. Re-renders when wsVersion changes.
+ * Returns all variable themes as a fresh Map snapshot.
  */
 export function useVariableThemes(): ReadonlyMap<string, VariableTheme> {
-  return useWorkspaceStore((s) => {
-    void s.wsVersion;
-    return s.workspace?.variableStore.getVariableThemes() ?? new Map();
-  });
+  const v = useVariableVersion();
+  return useMemo(() => {
+    const themes = useWorkspaceStore.getState().workspace?.variableStore.getVariableThemes();
+    return themes ? new Map(themes) : EMPTY_MAP;
+  }, [v]);
 }
 
 /**
- * Returns all variable theme groups. Re-renders when wsVersion changes.
+ * Returns all variable theme groups as a fresh Map snapshot.
  */
 export function useVariableThemeGroups(): ReadonlyMap<string, VariableThemeGroup> {
-  return useWorkspaceStore((s) => {
-    void s.wsVersion;
-    return s.workspace?.variableStore.getVariableThemeGroups() ?? new Map();
-  });
+  const v = useVariableVersion();
+  return useMemo(() => {
+    const groups = useWorkspaceStore.getState().workspace?.variableStore.getVariableThemeGroups();
+    return groups ? new Map(groups) : EMPTY_MAP;
+  }, [v]);
 }
 
 /**
- * Returns active themes map (groupId -> themeId). Re-renders when wsVersion changes.
+ * Returns active themes as a fresh Map snapshot.
  */
 export function useActiveVariableThemes(): ReadonlyMap<string, string> {
-  return useWorkspaceStore((s) => {
-    void s.wsVersion;
-    return s.workspace?.variableStore.getActiveVariableThemes() ?? new Map();
-  });
+  const v = useVariableVersion();
+  return useMemo(() => {
+    const active = useWorkspaceStore.getState().workspace?.variableStore.getActiveVariableThemes();
+    return active ? new Map(active) : EMPTY_MAP;
+  }, [v]);
 }
 
 /**
  * Resolve a variable path to its concrete value.
- * Re-renders when wsVersion changes (which includes variable mutations).
  */
 export function useResolvedVariable(path: string): ResolvedValue | undefined {
-  return useWorkspaceStore((s) => {
-    void s.wsVersion;
-    return s.workspace?.variableStore.resolve(path);
-  });
+  const v = useVariableVersion();
+  return useMemo(
+    () => useWorkspaceStore.getState().workspace?.variableStore.resolve(path),
+    [v, path],
+  );
 }
+
+const EMPTY_MAP = new Map();
