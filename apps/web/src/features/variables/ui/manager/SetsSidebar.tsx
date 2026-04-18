@@ -1,3 +1,4 @@
+import { useEffect } from 'react';
 import { Plus } from 'lucide-react';
 import { generateId } from '@repo/shared/utils/id';
 import { useVariableSets, useVariableActions } from '../../hooks';
@@ -34,6 +35,12 @@ export function SetsSidebar({ activeSetId, onActiveSetChange }: SetsSidebarProps
   const sets = useVariableSets();
   const { addVariableSet } = useVariableActions();
 
+  // Auto-select first set on initial mount only
+  useEffect(() => {
+    if (activeSetId) return;
+    const firstId = sets.keys().next().value;
+    if (firstId) onActiveSetChange(firstId);
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   const handleAddSet = () => {
     const id = generateId();
