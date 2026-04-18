@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import type { VariableTheme, ThemeSetConfig } from '@repo/engine/variables';
-import { useVariableSets } from '../../hooks';
+import { useVariableSets } from '../../shared/hooks';
+import { STATUS_CYCLE, STATUS_ICON } from '../../shared/constants';
 
 interface ThemeEditFormProps {
   theme?: VariableTheme;
@@ -9,13 +10,6 @@ interface ThemeEditFormProps {
   onSave: (name: string, groupName: string, selectedSets: ThemeSetConfig[]) => void;
   onCancel: () => void;
 }
-
-const STATUS_CYCLE: ThemeSetConfig['status'][] = ['enabled', 'source', 'disabled'];
-const STATUS_ICON: Record<ThemeSetConfig['status'], string> = {
-  enabled: '☑',
-  source: '○',
-  disabled: '☐',
-};
 
 export function ThemeEditForm({ theme, defaultGroupName, existingGroupNames, onSave, onCancel }: ThemeEditFormProps) {
   const sets = useVariableSets();

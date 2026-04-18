@@ -7,4 +7,3 @@ export {
   useActiveVariableThemes,
   useResolvedVariable,
 } from './useVariables';
-export { usePickerFilter, type FilteredVariable } from './usePickerFilter';

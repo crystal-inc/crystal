@@ -1,5 +1,5 @@
-import type { VariableType, TypedValue } from '@repo/engine/variables';
-import { COMPOSITE_VARIABLE_TYPES, TEXT_CASE_OPTIONS, TEXT_DECORATION_OPTIONS } from '../../constants';
+import { COMPOSITE_VARIABLE_TYPES, type VariableType, type TypedValue } from '@repo/engine/variables';
+import { TEXT_CASE_OPTIONS, TEXT_DECORATION_OPTIONS } from '../../shared/constants';
 import {
   ColorValueInput,
   NumberValueInput,

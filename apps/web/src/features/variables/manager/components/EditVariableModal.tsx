@@ -1,9 +1,9 @@
 import { useState } from 'react';
 import { X } from 'lucide-react';
 import { Dialog } from '@repo/ui-kit/containers/Dialog';
-import type { VariableType, TypedValue } from '@repo/engine/variables';
-import { useVariableSet, useVariableActions } from '../../hooks';
-import { VARIABLE_TYPE_GROUPS, VARIABLE_TYPE_LABELS, getDefaultValue } from '../../constants';
+import { getDefaultValue, type VariableType, type TypedValue } from '@repo/engine/variables';
+import { useVariableSet, useVariableActions } from '../../shared/hooks';
+import { VARIABLE_TYPE_GROUPS, VARIABLE_TYPE_LABELS } from '../../shared/constants';
 import { ValueInputSwitch } from './ValueInputSwitch';
 
 interface EditVariableModalProps {

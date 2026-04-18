@@ -5,7 +5,7 @@ import {
   useVariableThemeGroups,
   useActiveVariableThemes,
   useVariableActions,
-} from '../../hooks';
+} from '../../shared/hooks';
 import { ManageThemesModal } from './ManageThemesModal';
 
 export function ThemeSelector() {

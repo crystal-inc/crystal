@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Plus, Check, X } from 'lucide-react';
 import { generateId } from '@repo/shared/utils/id';
-import { useVariableSets, useVariableActions } from '../../hooks';
+import { useVariableSets, useVariableActions } from '../../shared/hooks';
 
 interface SetsSidebarProps {
   activeSetId: string | null;

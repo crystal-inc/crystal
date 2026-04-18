@@ -1,11 +1,7 @@
 import { useMemo, useState } from 'react';
-import { useVariableSets } from './useVariables';
-import { canBindVariable, type BindingTarget, type Variable } from '@repo/engine/variables';
-
-export interface FilteredVariable {
-  path: string;
-  variable: Variable;
-}
+import { useVariableSets } from '../../shared/hooks';
+import { canBindVariable, type BindingTarget } from '@repo/engine/variables';
+import type { FilteredVariable } from '../../shared/types';
 
 export function usePickerFilter(target: BindingTarget) {
   const sets = useVariableSets();

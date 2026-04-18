@@ -3,7 +3,7 @@ import {
   useVariableThemes,
   useActiveVariableThemes,
   useVariableActions,
-} from '../../hooks';
+} from '../../shared/hooks';
 
 /** Persistent bar above the canvas for quick theme switching. Hidden when no theme groups exist. */
 export function ThemeSwitcher() {

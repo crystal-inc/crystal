@@ -1,5 +1,5 @@
 import type { Variable } from '@repo/engine/variables';
-import { ValuePreview } from '../manager/ValuePreview';
+import { ValuePreview } from '../../shared/components/ValuePreview';
 
 interface PickerVariableRowProps {
   path: string;

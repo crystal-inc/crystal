@@ -2,7 +2,7 @@ import { useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { Search } from 'lucide-react';
 import type { BindingTarget } from '@repo/engine/variables';
-import { usePickerFilter } from '../../hooks/usePickerFilter';
+import { usePickerFilter } from '../hooks/usePickerFilter';
 import { PickerVariableList } from './PickerVariableList';
 
 interface VariablePickerProps {

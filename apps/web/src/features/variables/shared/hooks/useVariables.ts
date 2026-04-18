@@ -1,6 +1,6 @@
 import { useMemo } from 'react';
 import { useShallow } from 'zustand/react/shallow';
-import { useWorkspaceStore } from '../../editor/core/stores/workspace';
+import { useWorkspaceStore } from '../../../editor/core/stores/workspace';
 import type {
   VariableSet,
   VariableTheme,
