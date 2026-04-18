@@ -1,5 +1,5 @@
 import { hasComponent } from '@repo/engine/nodes';
-import { computeLayout, type LayoutChildInput } from '@repo/engine/layout';
+import { computeLayout, computeHugSize, type LayoutChildInput } from '@repo/engine/layout';
 import type { LayoutConfig } from '@repo/engine/layout';
 import type { EngineContext } from '../core/EnginePlugin';
 import type { EngineSystem } from './SystemLayer';
@@ -85,7 +85,37 @@ export class AutoLayoutSystem implements EngineSystem {
         });
       }
 
-      const results = computeLayout(frame.components.transform, layout, childInputs);
+      // Hug frame to fit children first, so subsequent computeLayout uses
+      // the settled frame size. An axis hugs only when its sizing mode is
+      // 'hug' AND no flow child is FILL on that axis (FILL children need
+      // free space in the parent to expand into).
+      const isHorizontal = layout.mode === 'horizontal';
+      const hasFillPrimary = childInputs.some(
+        (c) => !c.layoutChild?.isAbsolute && c.layoutChild?.sizingAlongPrimary === 'fill',
+      );
+      const hasFillCross = childInputs.some(
+        (c) => !c.layoutChild?.isAbsolute && c.layoutChild?.sizingAlongCross === 'fill',
+      );
+      const widthSizing = layout.widthSizing ?? 'hug';
+      const heightSizing = layout.heightSizing ?? 'hug';
+      const widthIsPrimary = isHorizontal;
+      const hugWidth = widthSizing === 'hug' && !(widthIsPrimary ? hasFillPrimary : hasFillCross);
+      const hugHeight = heightSizing === 'hug' && !(widthIsPrimary ? hasFillCross : hasFillPrimary);
+      const hug = computeHugSize(layout, childInputs);
+      const ft = frame.components.transform;
+      const newWidth = hugWidth ? hug.width : ft.width;
+      const newHeight = hugHeight ? hug.height : ft.height;
+      if (ft.width !== newWidth || ft.height !== newHeight) {
+        state.updateComponent(frameId, 'transform', {
+          width: newWidth,
+          height: newHeight,
+        });
+        didWrite = true;
+      }
+
+      // Re-read the frame transform after the possible resize.
+      const updatedFrame = graph.getNode(frameId)!;
+      const results = computeLayout(updatedFrame.components.transform, layout, childInputs);
 
       // Apply child positions — idempotent guard prevents version churn
       for (const [childId, result] of results) {

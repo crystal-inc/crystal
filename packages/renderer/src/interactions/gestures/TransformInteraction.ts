@@ -311,6 +311,23 @@ export class TransformInteraction implements CanvasInteraction {
         ...(partial.height !== undefined && { height: partial.height }),
         ...(partial.rotation !== undefined && { rotation: partial.rotation }),
       });
+
+      // If the user manually resized an auto-layout frame, the affected axes
+      // switch to 'fixed' — otherwise the next AutoLayoutSystem tick would
+      // immediately hug the size back, ignoring the drag.
+      const layout = node.components.children?.layout;
+      if (layout) {
+        const patch: Record<string, 'fixed'> = {};
+        if (partial.width !== undefined && (layout.widthSizing ?? 'hug') !== 'fixed') {
+          patch.widthSizing = 'fixed';
+        }
+        if (partial.height !== undefined && (layout.heightSizing ?? 'hug') !== 'fixed') {
+          patch.heightSizing = 'fixed';
+        }
+        if (Object.keys(patch).length > 0) {
+          state.updateComponent(id, 'children', { layout: { ...layout, ...patch } });
+        }
+      }
     }
   }
 
