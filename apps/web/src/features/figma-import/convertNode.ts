@@ -30,18 +30,20 @@ const SKIP_TYPES = new Set(['SLICE', 'CONNECTOR', 'NONE']);
 function mapNodeType(figmaType: string, nc: NodeChange, hasChildren: boolean): NodeType | null {
   if (SKIP_TYPES.has(figmaType)) return null;
 
-  // Check for image fill first — overrides shape type (check both fillPaints and backgroundPaints)
-  if (hasImageFill(nc.fillPaints) || hasImageFill(nc.backgroundPaints)) return 'image';
-
   if (FRAME_TYPES.has(figmaType)) return 'frame';
 
   // Figma lets shapes act as containers (e.g. a RECTANGLE with a TEXT child).
-  // Our engine has no `rect-with-children` model, so promote any non-frame
-  // shape carrying children to a frame. For rects this is visually lossless —
-  // fills, strokes, and cornerRadius copy across. For other shapes (ellipse,
-  // line, vector) the shape silhouette is lost but the children survive,
-  // which matches user expectation far better than silently dropping them.
+  // Our engine has no `rect-with-children` or `image-with-children` model, so
+  // promote ANY non-frame node carrying children to a frame — the children
+  // would be silently dropped otherwise. For rects this is visually lossless
+  // (fills/strokes/cornerRadius copy across); for other shapes the silhouette
+  // is sacrificed but the children survive.
+  // This MUST run before the image-fill check below, otherwise an image-filled
+  // rectangle with a text child would map to 'image' and lose the text.
   if (hasChildren) return 'frame';
+
+  // Image fill overrides shape type for childless nodes only.
+  if (hasImageFill(nc.fillPaints) || hasImageFill(nc.backgroundPaints)) return 'image';
 
   if (figmaType === 'RECTANGLE' || figmaType === 'ROUNDED_RECTANGLE') return 'rect';
   if (figmaType === 'ELLIPSE') return 'ellipse';

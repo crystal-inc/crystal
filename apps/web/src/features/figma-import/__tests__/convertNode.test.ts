@@ -60,4 +60,25 @@ describe('convertFigmaTree — orphaned children on non-frame shapes', () => {
     const { nodes } = convertFigmaTree([ellipseWithText], [], new Map());
     expect(nodes.find((n) => n.type === 'text')).toBeDefined();
   });
+
+  it('preserves text children of an image-filled RECTANGLE (regression)', () => {
+    // Image fill normally promotes the node to 'image', which has no
+    // `children` component — children would be silently dropped. The
+    // children-bearing branch must take precedence.
+    const imageRectWithText = treeNode(
+      'RECTANGLE',
+      'BgWithLabel',
+      {
+        fillPaints: [
+          { type: 'IMAGE', image: { hash: new Uint8Array([1, 2, 3]) } } as never,
+        ],
+      },
+      [treeNode('TEXT', 'overlay', { textData: { characters: 'overlay' } })],
+    );
+
+    const { nodes } = convertFigmaTree([imageRectWithText], [], new Map());
+    const text = nodes.find((n) => n.type === 'text');
+    expect(text, 'text overlay must survive when parent has image fill').toBeDefined();
+    expect(text?.components.text?.content).toBe('overlay');
+  });
 });
