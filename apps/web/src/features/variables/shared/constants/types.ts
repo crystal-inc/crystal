@@ -31,5 +31,3 @@ export const VARIABLE_TYPE_LABELS: Record<VariableType, string> = {
   duration: 'Duration',
   cubicBezier: 'Cubic Bezier',
 };
-
-export { COMPOSITE_VARIABLE_TYPES } from '@repo/engine/variables';

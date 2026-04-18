@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Braces } from 'lucide-react';
-import { VariableManager } from '@/features/variables/ui/manager/VariableManager';
+import { VariableManager } from '@/features/variables/manager/components/VariableManager';
 
 /** Assets tab content — entry point for Variables manager. */
 export function LayersAssetsPlaceholder() {

@@ -3,7 +3,7 @@ import { X } from 'lucide-react';
 import { Dialog } from '@repo/ui-kit/containers/Dialog';
 import type { VariableType } from '@repo/engine/variables';
 import { SetsSidebar } from './SetsSidebar';
-import { ThemeSelector } from './ThemeSelector';
+import { ThemeSelector } from '../../themes/components/ThemeSelector';
 import { VariableList } from './VariableList';
 import { EditVariableModal } from './EditVariableModal';
 

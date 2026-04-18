@@ -1,4 +1,4 @@
-import type { FilteredVariable } from '../../hooks/usePickerFilter';
+import type { FilteredVariable } from '../../shared/types';
 import { PickerVariableRow } from './PickerVariableRow';
 
 interface PickerVariableListProps {

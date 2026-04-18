@@ -6,7 +6,7 @@ import { PrimaryToolbar } from './Toolbar';
 import { useAutoSave } from '@/features/editor/core/hooks/useAutoSave';
 import { useLoadWorkspace } from '@/features/editor/core/hooks/useLoadWorkspace';
 import { useNavigation } from '@/app/router';
-import { ThemeSwitcher } from '@/features/variables/ui/theme-switcher/ThemeSwitcher';
+import { ThemeSwitcher } from '@/features/variables/theme-switcher/components/ThemeSwitcher';
 
 interface PrimaryLayoutProps {
   workspaceId: string;

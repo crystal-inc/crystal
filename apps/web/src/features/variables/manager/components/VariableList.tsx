@@ -1,8 +1,8 @@
 import { useState, useMemo } from 'react';
 import { Plus } from 'lucide-react';
 import type { Variable, VariableType } from '@repo/engine/variables';
-import { useVariableSet } from '../../hooks';
-import { VARIABLE_TYPE_ORDER, VARIABLE_TYPE_LABELS } from '../../constants';
+import { useVariableSet } from '../../shared/hooks';
+import { VARIABLE_TYPE_ORDER, VARIABLE_TYPE_LABELS } from '../../shared/constants';
 import { VariableGroupHeader } from './VariableGroupHeader';
 import { VariableRow } from './VariableRow';
 

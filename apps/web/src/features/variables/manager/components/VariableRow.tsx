@@ -1,5 +1,5 @@
 import type { Variable } from '@repo/engine/variables';
-import { ValuePreview } from './ValuePreview';
+import { ValuePreview } from '../../shared/components/ValuePreview';
 
 interface VariableRowProps {
   path: string;
