@@ -7,7 +7,6 @@ import { InputRow } from '@repo/ui-kit/inputs/InputRow';
 import { TextAlignButtons } from './TextAlignButtons';
 import { FontPicker } from '../fonts/FontPicker';
 import { FONT_LIST } from '@/features/editor/core/fonts/fontList';
-import { useSceneStore } from '@/features/editor/core/stores/scene';
 import { useNodeBindings, getBindingForTarget } from '@/features/variables/shared/hooks';
 import { VariableBindTrigger } from '@/features/variables/shared/components/VariableBindTrigger';
 import type { BindingTarget } from '@repo/engine/variables';
@@ -59,7 +58,6 @@ export function TextInputs({ nodeId }: { nodeId: string }) {
     setFontFamily, setFontSize, setFontWeight, setLineHeight, setTextAlign, setVerticalAlign, setAutoResize,
     setLetterSpacing, setParagraphSpacing, setTextDecoration, setTextTransform,
   } = useText(nodeId);
-  const graph = useSceneStore((s) => s.graph);
   const bindings = useNodeBindings(nodeId);
   const weightOptions = useMemo(() => {
     const entry = FONT_LIST.find((f) => f.family === fontFamily);
@@ -76,7 +74,7 @@ export function TextInputs({ nodeId }: { nodeId: string }) {
         <Properties.Grid>
           <div className="flex items-center gap-0.5 group">
             <ScrubInput label="Size" value={fontSize} onChange={setFontSize} min={1} />
-            <VariableBindTrigger graph={graph} nodeId={nodeId} target={TEXT_TARGETS.fontSize} binding={getBindingForTarget(bindings, TEXT_TARGETS.fontSize)} />
+            <VariableBindTrigger nodeId={nodeId} target={TEXT_TARGETS.fontSize} binding={getBindingForTarget(bindings, TEXT_TARGETS.fontSize)} />
           </div>
           <Select
             value={String(fontWeight)}
@@ -95,7 +93,7 @@ export function TextInputs({ nodeId }: { nodeId: string }) {
             placeholder="Line height"
             className="flex-1 min-w-0 text-[11px] text-foreground-secondary bg-transparent border-none focus:outline-none"
           />
-          <VariableBindTrigger graph={graph} nodeId={nodeId} target={TEXT_TARGETS.lineHeight} binding={getBindingForTarget(bindings, TEXT_TARGETS.lineHeight)} />
+          <VariableBindTrigger nodeId={nodeId} target={TEXT_TARGETS.lineHeight} binding={getBindingForTarget(bindings, TEXT_TARGETS.lineHeight)} />
         </InputRow>
         <TextAlignButtons
           textAlign={textAlign}
@@ -106,11 +104,11 @@ export function TextInputs({ nodeId }: { nodeId: string }) {
         <Properties.Grid>
           <div className="flex items-center gap-0.5 group">
             <ScrubInput label="Letter" value={letterSpacing} onChange={setLetterSpacing} />
-            <VariableBindTrigger graph={graph} nodeId={nodeId} target={TEXT_TARGETS.letterSpacing} binding={getBindingForTarget(bindings, TEXT_TARGETS.letterSpacing)} />
+            <VariableBindTrigger nodeId={nodeId} target={TEXT_TARGETS.letterSpacing} binding={getBindingForTarget(bindings, TEXT_TARGETS.letterSpacing)} />
           </div>
           <div className="flex items-center gap-0.5 group">
             <ScrubInput label="Paragraph" value={paragraphSpacing} onChange={setParagraphSpacing} min={0} />
-            <VariableBindTrigger graph={graph} nodeId={nodeId} target={TEXT_TARGETS.paragraphSpacing} binding={getBindingForTarget(bindings, TEXT_TARGETS.paragraphSpacing)} />
+            <VariableBindTrigger nodeId={nodeId} target={TEXT_TARGETS.paragraphSpacing} binding={getBindingForTarget(bindings, TEXT_TARGETS.paragraphSpacing)} />
           </div>
         </Properties.Grid>
         <Properties.Grid>

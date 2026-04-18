@@ -8,7 +8,6 @@ import {
   UnlinkCornersIcon,
   SmoothingIcon,
 } from '@repo/ui-kit/icons';
-import { useSceneStore } from '@/features/editor/core/stores/scene';
 import { useNodeBindings, getBindingForTarget } from '@/features/variables/shared/hooks';
 import { VariableBindTrigger } from '@/features/variables/shared/components/VariableBindTrigger';
 import type { BindingTarget } from '@repo/engine/variables';
@@ -23,7 +22,6 @@ const CORNER_TARGETS: Record<string, BindingTarget> = {
 
 export function CornerRadiusInputs({ nodeId }: { nodeId: string }) {
   const { perCorner, values, uniformValue, hasRadius, smoothing, toggleMode, setUniform, setCorner, setSmoothing } = useCornerRadius(nodeId);
-  const graph = useSceneStore((s) => s.graph);
   const bindings = useNodeBindings(nodeId);
 
   return (
@@ -40,14 +38,14 @@ export function CornerRadiusInputs({ nodeId }: { nodeId: string }) {
               ]).map(({ corner, index }) => (
                 <div key={corner} className="flex items-center gap-0.5 group">
                   <ScrubInput label={<CornerRadiusIcon corner={corner} />} value={values[index]} onChange={(v) => setCorner(index, v)} min={0} />
-                  <VariableBindTrigger graph={graph} nodeId={nodeId} target={CORNER_TARGETS[corner]} binding={getBindingForTarget(bindings, CORNER_TARGETS[corner])} />
+                  <VariableBindTrigger nodeId={nodeId} target={CORNER_TARGETS[corner]} binding={getBindingForTarget(bindings, CORNER_TARGETS[corner])} />
                 </div>
               ))}
             </Properties.Grid>
           ) : (
             <div className="flex items-center gap-0.5 group">
               <ScrubInput label={<UniformRadiusIcon />} value={uniformValue} onChange={setUniform} min={0} />
-              <VariableBindTrigger graph={graph} nodeId={nodeId} target={CORNER_TARGETS.all} binding={getBindingForTarget(bindings, CORNER_TARGETS.all)} />
+              <VariableBindTrigger nodeId={nodeId} target={CORNER_TARGETS.all} binding={getBindingForTarget(bindings, CORNER_TARGETS.all)} />
             </div>
           )}
         </div>

@@ -12,7 +12,6 @@ import { ColorSwatch, ColorPickerPopover } from '@repo/ui-kit/color';
 import { StrokeWidthIcon } from '@repo/ui-kit/icons';
 import { DocumentColors } from '@/features/editor/ui/properties/color';
 import { BLEND_OPTIONS } from '@/features/editor/core/constants';
-import { useSceneStore } from '@/features/editor/core/stores/scene';
 import { useNodeBindings, getBindingForTarget } from '@/features/variables/shared/hooks';
 import { VariableBindTrigger } from '@/features/variables/shared/components/VariableBindTrigger';
 import type { BindingTarget } from '@repo/engine/variables';
@@ -29,7 +28,6 @@ function strokeTarget(stroke: { referenceId?: string }, field: 'paint' | 'opacit
 
 export function StrokeInputs({ nodeId }: { nodeId: string }) {
   const { strokes, addStroke, removeStroke, updateStroke, toggleStrokeVisibility } = useStroke(nodeId);
-  const graph = useSceneStore((s) => s.graph);
   const bindings = useNodeBindings(nodeId);
   const [pickerIndex, setPickerIndex] = useState<number | null>(null);
   const [anchorRect, setAnchorRect] = useState<DOMRect | null>(null);
@@ -77,7 +75,7 @@ export function StrokeInputs({ nodeId }: { nodeId: string }) {
                 <span className="flex-1 text-[11px] text-foreground font-mono truncate">
                   {stroke.paint.type === 'solid' ? rgbaToHex(stroke.paint.color) : stroke.paint.type}
                 </span>
-                <VariableBindTrigger graph={graph} nodeId={nodeId} target={paintTarget} binding={getBindingForTarget(bindings, paintTarget)} />
+                <VariableBindTrigger nodeId={nodeId} target={paintTarget} binding={getBindingForTarget(bindings, paintTarget)} />
                 <ScrubInput
                   value={Math.round(stroke.opacity * 100)}
                   onChange={(v) => updateStroke(i, { opacity: v / 100 })}
@@ -99,7 +97,7 @@ export function StrokeInputs({ nodeId }: { nodeId: string }) {
                   transparent
                   className="!w-14 !px-1"
                 />
-                <VariableBindTrigger graph={graph} nodeId={nodeId} target={widthTarget} binding={getBindingForTarget(bindings, widthTarget)} />
+                <VariableBindTrigger nodeId={nodeId} target={widthTarget} binding={getBindingForTarget(bindings, widthTarget)} />
                 <Select value={stroke.position} onChange={(v) => updateStroke(i, { position: v as Stroke['position'] })} options={POSITION_OPTIONS} className="flex-1" />
               </InputRow>
               {stroke.blendMode && stroke.blendMode !== 'normal' && (

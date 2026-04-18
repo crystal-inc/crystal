@@ -5,7 +5,6 @@ import { Select } from '@repo/ui-kit/inputs/Select';
 import type { BlendMode } from '@repo/paint';
 import { BLEND_OPTIONS } from '@/features/editor/core/constants';
 import { Blend } from 'lucide-react';
-import { useSceneStore } from '@/features/editor/core/stores/scene';
 import { useNodeBindings, getBindingForTarget } from '@/features/variables/shared/hooks';
 import { VariableBindTrigger } from '@/features/variables/shared/components/VariableBindTrigger';
 import type { BindingTarget } from '@repo/engine/variables';
@@ -14,7 +13,6 @@ const OPACITY_TARGET: BindingTarget = { kind: 'appearance', field: 'opacity' };
 
 export function AppearanceInputs({ nodeId }: { nodeId: string }) {
   const { exists, opacity, blendMode, setOpacity, setBlendMode } = useAppearance(nodeId);
-  const graph = useSceneStore((s) => s.graph);
   const bindings = useNodeBindings(nodeId);
 
   if (!exists) return null;
@@ -31,7 +29,7 @@ export function AppearanceInputs({ nodeId }: { nodeId: string }) {
             min={0}
             max={100}
           />
-          <VariableBindTrigger graph={graph} nodeId={nodeId} target={OPACITY_TARGET} binding={getBindingForTarget(bindings, OPACITY_TARGET)} />
+          <VariableBindTrigger nodeId={nodeId} target={OPACITY_TARGET} binding={getBindingForTarget(bindings, OPACITY_TARGET)} />
         </div>
         <Select
           value={blendMode}
