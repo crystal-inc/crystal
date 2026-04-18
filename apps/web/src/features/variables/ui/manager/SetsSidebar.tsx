@@ -3,8 +3,8 @@ import { generateId } from '@repo/shared/utils/id';
 import { useVariableSets, useVariableActions } from '../../hooks';
 
 interface SetsSidebarProps {
-  selectedSetId: string | null;
-  onSelectSet: (id: string) => void;
+  activeSetId: string | null;
+  onActiveSetChange: (id: string | null) => void;
 }
 
 function SetRow({
@@ -30,14 +30,15 @@ function SetRow({
   );
 }
 
-export function SetsSidebar({ selectedSetId, onSelectSet }: SetsSidebarProps) {
+export function SetsSidebar({ activeSetId, onActiveSetChange }: SetsSidebarProps) {
   const sets = useVariableSets();
   const { addVariableSet } = useVariableActions();
+
 
   const handleAddSet = () => {
     const id = generateId();
     addVariableSet({ id, name: 'New Set', variables: {} });
-    onSelectSet(id);
+    onActiveSetChange(id);
   };
 
   return (
@@ -47,8 +48,8 @@ export function SetsSidebar({ selectedSetId, onSelectSet }: SetsSidebarProps) {
           <SetRow
             key={set.id}
             name={set.name}
-            selected={set.id === selectedSetId}
-            onClick={() => onSelectSet(set.id)}
+            selected={set.id === activeSetId}
+            onClick={() => onActiveSetChange(set.id)}
           />
         ))}
       </div>

@@ -1,8 +1,7 @@
-import { useState } from 'react';
+import { useState, useCallback } from 'react';
 import { X } from 'lucide-react';
 import { Dialog } from '@repo/ui-kit/containers/Dialog';
 import type { VariableType } from '@repo/engine/variables';
-import { useVariableSets } from '../../hooks';
 import { SetsSidebar } from './SetsSidebar';
 import { ThemeSelector } from './ThemeSelector';
 import { VariableList } from './VariableList';
@@ -14,17 +13,16 @@ interface VariableManagerProps {
 }
 
 export function VariableManager({ open, onClose }: VariableManagerProps) {
-  const sets = useVariableSets();
-  const [selectedSetId, setSelectedSetId] = useState<string | null>(null);
+  const [activeSetId, setActiveSetId] = useState<string | null>(null);
   const [editingPath, setEditingPath] = useState<string | null>(null);
   const [creatingType, setCreatingType] = useState<VariableType | null>(null);
 
-  // Derived: fall back to first set if selection is invalid
-  const activeSetId = selectedSetId && sets.has(selectedSetId)
-    ? selectedSetId
-    : (sets.size > 0 ? sets.keys().next().value ?? null : null);
-
   const showEditModal = editingPath !== null || creatingType !== null;
+
+  const handleCloseEdit = useCallback(() => {
+    setEditingPath(null);
+    setCreatingType(null);
+  }, []);
 
   return (
     <Dialog open={open} onClose={onClose} className="w-[720px] h-[520px] p-0 flex flex-col">
@@ -44,7 +42,7 @@ export function VariableManager({ open, onClose }: VariableManagerProps) {
 
       {/* Body */}
       <div className="flex flex-1 min-h-0">
-        <SetsSidebar selectedSetId={activeSetId} onSelectSet={setSelectedSetId} />
+        <SetsSidebar activeSetId={activeSetId} onActiveSetChange={setActiveSetId} />
 
         <div className="flex-1 overflow-y-auto">
           {activeSetId ? (
@@ -67,10 +65,7 @@ export function VariableManager({ open, onClose }: VariableManagerProps) {
           setId={activeSetId}
           editPath={editingPath}
           defaultType={creatingType}
-          onClose={() => {
-            setEditingPath(null);
-            setCreatingType(null);
-          }}
+          onClose={handleCloseEdit}
         />
       )}
     </Dialog>
