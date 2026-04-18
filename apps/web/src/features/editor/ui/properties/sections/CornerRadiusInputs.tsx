@@ -8,9 +8,23 @@ import {
   UnlinkCornersIcon,
   SmoothingIcon,
 } from '@repo/ui-kit/icons';
+import { useSceneStore } from '@/features/editor/core/stores/scene';
+import { useNodeBindings, getBindingForTarget } from '@/features/variables/shared/hooks';
+import { VariableBindTrigger } from '@/features/variables/shared/components/VariableBindTrigger';
+import type { BindingTarget } from '@repo/engine/variables';
+
+const CORNER_TARGETS: Record<string, BindingTarget> = {
+  all: { kind: 'cornerRadius', field: 'all' },
+  tl: { kind: 'cornerRadius', field: 'topLeft' },
+  tr: { kind: 'cornerRadius', field: 'topRight' },
+  br: { kind: 'cornerRadius', field: 'bottomRight' },
+  bl: { kind: 'cornerRadius', field: 'bottomLeft' },
+};
 
 export function CornerRadiusInputs({ nodeId }: { nodeId: string }) {
   const { perCorner, values, uniformValue, hasRadius, smoothing, toggleMode, setUniform, setCorner, setSmoothing } = useCornerRadius(nodeId);
+  const graph = useSceneStore((s) => s.graph);
+  const bindings = useNodeBindings(nodeId);
 
   return (
     <Properties.Section label="Corner Radius">
@@ -24,11 +38,17 @@ export function CornerRadiusInputs({ nodeId }: { nodeId: string }) {
                 { corner: 'bl' as const, index: 3 },
                 { corner: 'br' as const, index: 2 },
               ]).map(({ corner, index }) => (
-                <ScrubInput key={corner} label={<CornerRadiusIcon corner={corner} />} value={values[index]} onChange={(v) => setCorner(index, v)} min={0} />
+                <div key={corner} className="flex items-center gap-0.5 group">
+                  <ScrubInput label={<CornerRadiusIcon corner={corner} />} value={values[index]} onChange={(v) => setCorner(index, v)} min={0} />
+                  <VariableBindTrigger graph={graph} nodeId={nodeId} target={CORNER_TARGETS[corner]} binding={getBindingForTarget(bindings, CORNER_TARGETS[corner])} />
+                </div>
               ))}
             </Properties.Grid>
           ) : (
-            <ScrubInput label={<UniformRadiusIcon />} value={uniformValue} onChange={setUniform} min={0} />
+            <div className="flex items-center gap-0.5 group">
+              <ScrubInput label={<UniformRadiusIcon />} value={uniformValue} onChange={setUniform} min={0} />
+              <VariableBindTrigger graph={graph} nodeId={nodeId} target={CORNER_TARGETS.all} binding={getBindingForTarget(bindings, CORNER_TARGETS.all)} />
+            </div>
           )}
         </div>
         <button
