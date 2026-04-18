@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { Eye, EyeOff, X, ChevronDown } from 'lucide-react';
 import { rgbaToHex, BLACK, type Effect } from '@repo/paint';
 import { Properties } from '../index';
-import { ScrubInput } from '@repo/ui-kit/inputs/ScrubInput';
+import { PropertyInput } from '../inputs';
 import { IconButton } from '@repo/ui-kit/buttons/IconButton';
 import { ColorSwatch, ColorPickerPopover } from '@repo/ui-kit/color';
 
@@ -72,15 +72,15 @@ export function EffectRow({
                 </span>
               </div>
               <Properties.Grid>
-                <ScrubInput label="X" value={effect.offset?.x ?? 0} onChange={(v) => onUpdate({ offset: { x: v, y: effect.offset?.y ?? 0 } })} />
-                <ScrubInput label="Y" value={effect.offset?.y ?? 0} onChange={(v) => onUpdate({ offset: { x: effect.offset?.x ?? 0, y: v } })} />
-                <ScrubInput label="B" value={effect.radius} onChange={(v) => onUpdate({ radius: v })} min={0} />
-                <ScrubInput label="S" value={effect.spread ?? 0} onChange={(v) => onUpdate({ spread: v })} min={0} />
+                <PropertyInput label="X" value={effect.offset?.x ?? 0} onChange={(v) => onUpdate({ offset: { x: v, y: effect.offset?.y ?? 0 } })} />
+                <PropertyInput label="Y" value={effect.offset?.y ?? 0} onChange={(v) => onUpdate({ offset: { x: effect.offset?.x ?? 0, y: v } })} />
+                <PropertyInput label="B" value={effect.radius} onChange={(v) => onUpdate({ radius: v })} min={0} />
+                <PropertyInput label="S" value={effect.spread ?? 0} onChange={(v) => onUpdate({ spread: v })} min={0} />
               </Properties.Grid>
             </>
           )}
           {!isShadow && (
-            <ScrubInput label="B" value={effect.radius} onChange={(v) => onUpdate({ radius: v })} min={0} />
+            <PropertyInput label="B" value={effect.radius} onChange={(v) => onUpdate({ radius: v })} min={0} />
           )}
         </Properties.Stack>
       )}

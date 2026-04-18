@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { Braces } from 'lucide-react';
 import type { BindingTarget } from '@repo/engine/variables';
 import type { VariableBinding } from '@repo/engine/nodes';
@@ -9,13 +9,16 @@ interface VariableBindTriggerProps {
   nodeId: string;
   target: BindingTarget;
   binding: VariableBinding | undefined;
+  /** Content to show when not bound (e.g. the raw value display). Replaced by pill when bound. */
+  fallback?: ReactNode;
 }
 
 /**
- * Small trigger button that opens the Variable Picker popover.
- * Shows {x} icon when unbound, or a pill with variable path when bound.
+ * Inline variable bind trigger.
+ * - When bound: shows a pill with variable path (replaces fallback content)
+ * - When unbound: shows fallback content + small {x} icon on hover
  */
-export function VariableBindTrigger({ nodeId, target, binding }: VariableBindTriggerProps) {
+export function VariableBindTrigger({ nodeId, target, binding, fallback }: VariableBindTriggerProps) {
   const [anchorRect, setAnchorRect] = useState<DOMRect | null>(null);
 
   function handleClick(e: React.MouseEvent) {
@@ -37,19 +40,25 @@ export function VariableBindTrigger({ nodeId, target, binding }: VariableBindTri
       {binding ? (
         <button
           onClick={handleClick}
-          className="flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-[var(--surface-hover)] text-[9px] font-mono text-[var(--foreground-muted)] hover:text-[var(--foreground)] transition-colors truncate max-w-[80px]"
-          title={binding.variablePath}
+          className="flex-1 flex items-center gap-1 min-w-0 overflow-hidden"
+          title={`{${binding.variablePath}}`}
         >
-          {`{${binding.variablePath}}`}
+          <span className="shrink-0 px-1.5 py-0.5 rounded bg-[var(--surface-hover)] text-[9px] font-mono text-[var(--foreground-muted)] hover:text-[var(--foreground)] transition-colors truncate max-w-[80px]">
+            {`{${binding.variablePath}}`}
+          </span>
+          {fallback && <span className="opacity-50 truncate">{fallback}</span>}
         </button>
       ) : (
-        <button
-          onClick={handleClick}
-          className="p-0.5 rounded opacity-0 group-hover:opacity-60 hover:!opacity-100 transition-opacity"
-          title="Bind variable"
-        >
-          <Braces size={10} className="text-[var(--foreground-muted)]" />
-        </button>
+        <>
+          {fallback}
+          <button
+            onClick={handleClick}
+            className="p-0.5 rounded opacity-0 group-hover:opacity-60 hover:!opacity-100 transition-opacity"
+            title="Bind variable"
+          >
+            <Braces size={10} className="text-[var(--foreground-muted)]" />
+          </button>
+        </>
       )}
 
       {anchorRect && (

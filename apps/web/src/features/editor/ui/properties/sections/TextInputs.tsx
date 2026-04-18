@@ -1,7 +1,7 @@
 import { useMemo } from 'react';
 import { useText } from '../hooks/useText';
 import { Properties } from '../index';
-import { ScrubInput } from '@repo/ui-kit/inputs/ScrubInput';
+import { PropertyInput } from '../inputs';
 import { Select } from '@repo/ui-kit/inputs/Select';
 import { InputRow } from '@repo/ui-kit/inputs/InputRow';
 import { TextAlignButtons } from './TextAlignButtons';
@@ -42,13 +42,7 @@ const WEIGHT_OPTIONS = [
   { value: '900', label: 'Black' },
 ];
 
-const TEXT_TARGETS: Record<string, BindingTarget> = {
-  fontSize: { kind: 'text', field: 'fontSize' },
-  fontWeight: { kind: 'text', field: 'fontWeight' },
-  lineHeight: { kind: 'text', field: 'lineHeight' },
-  letterSpacing: { kind: 'text', field: 'letterSpacing' },
-  paragraphSpacing: { kind: 'text', field: 'paragraphSpacing' },
-};
+const LINE_HEIGHT_TARGET: BindingTarget = { kind: 'text', field: 'lineHeight' };
 
 /** Displays font family, size, weight, and line height inputs for a text node. */
 export function TextInputs({ nodeId }: { nodeId: string }) {
@@ -73,10 +67,14 @@ export function TextInputs({ nodeId }: { nodeId: string }) {
       <Properties.Stack>
         <FontPicker value={fontFamily} onChange={setFontFamily} />
         <Properties.Grid>
-          <div className="flex items-center gap-0.5 group">
-            <ScrubInput label="Size" value={fontSize} onChange={(v) => { detach(TEXT_TARGETS.fontSize); setFontSize(v); }} min={1} />
-            <VariableBindTrigger nodeId={nodeId} target={TEXT_TARGETS.fontSize} binding={getBindingForTarget(bindings, TEXT_TARGETS.fontSize)} />
-          </div>
+          <PropertyInput
+            nodeId={nodeId}
+            target={{ kind: 'text', field: 'fontSize' }}
+            label="Size"
+            value={fontSize}
+            onChange={setFontSize}
+            min={1}
+          />
           <Select
             value={String(fontWeight)}
             onChange={(v) => setFontWeight(Number(v))}
@@ -89,13 +87,13 @@ export function TextInputs({ nodeId }: { nodeId: string }) {
             value={lineHeight === 'auto' ? 'auto' : lineHeight}
             onChange={(e) => {
               const v = e.target.value;
-              detach(TEXT_TARGETS.lineHeight);
+              detach(LINE_HEIGHT_TARGET);
               setLineHeight(v === 'auto' ? 'auto' : Math.max(0, Number(v)) || 'auto');
             }}
             placeholder="Line height"
             className="flex-1 min-w-0 text-[11px] text-foreground-secondary bg-transparent border-none focus:outline-none"
           />
-          <VariableBindTrigger nodeId={nodeId} target={TEXT_TARGETS.lineHeight} binding={getBindingForTarget(bindings, TEXT_TARGETS.lineHeight)} />
+          <VariableBindTrigger nodeId={nodeId} target={LINE_HEIGHT_TARGET} binding={getBindingForTarget(bindings, LINE_HEIGHT_TARGET)} />
         </InputRow>
         <TextAlignButtons
           textAlign={textAlign}
@@ -104,14 +102,21 @@ export function TextInputs({ nodeId }: { nodeId: string }) {
           onVerticalAlignChange={setVerticalAlign}
         />
         <Properties.Grid>
-          <div className="flex items-center gap-0.5 group">
-            <ScrubInput label="Letter" value={letterSpacing} onChange={(v) => { detach(TEXT_TARGETS.letterSpacing); setLetterSpacing(v); }} />
-            <VariableBindTrigger nodeId={nodeId} target={TEXT_TARGETS.letterSpacing} binding={getBindingForTarget(bindings, TEXT_TARGETS.letterSpacing)} />
-          </div>
-          <div className="flex items-center gap-0.5 group">
-            <ScrubInput label="Paragraph" value={paragraphSpacing} onChange={(v) => { detach(TEXT_TARGETS.paragraphSpacing); setParagraphSpacing(v); }} min={0} />
-            <VariableBindTrigger nodeId={nodeId} target={TEXT_TARGETS.paragraphSpacing} binding={getBindingForTarget(bindings, TEXT_TARGETS.paragraphSpacing)} />
-          </div>
+          <PropertyInput
+            nodeId={nodeId}
+            target={{ kind: 'text', field: 'letterSpacing' }}
+            label="Letter"
+            value={letterSpacing}
+            onChange={setLetterSpacing}
+          />
+          <PropertyInput
+            nodeId={nodeId}
+            target={{ kind: 'text', field: 'paragraphSpacing' }}
+            label="Paragraph"
+            value={paragraphSpacing}
+            onChange={setParagraphSpacing}
+            min={0}
+          />
         </Properties.Grid>
         <Properties.Grid>
           <Select

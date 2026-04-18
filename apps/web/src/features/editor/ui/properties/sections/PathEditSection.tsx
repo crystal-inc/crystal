@@ -1,7 +1,7 @@
 import { useState, useEffect } from 'react'
 import { useEditingPathId, useSelectionActions, useSceneActions } from '@/features/editor/core/hooks'
 import { Properties } from '../index'
-import { ScrubInput } from '@repo/ui-kit/inputs/ScrubInput'
+import { PropertyInput } from '../inputs'
 import type { VertexType } from '@repo/engine/nodes'
 
 const VERTEX_TYPES: { value: VertexType; label: string }[] = [
@@ -112,8 +112,8 @@ export default function PathEditSection() {
         {sel && currentVertex && (
           <>
             <Properties.Grid>
-              <ScrubInput label="X" value={currentVertex.x} onChange={(v) => updateVertex(sel.si, sel.vi, { x: v })} />
-              <ScrubInput label="Y" value={currentVertex.y} onChange={(v) => updateVertex(sel.si, sel.vi, { y: v })} />
+              <PropertyInput label="X" value={currentVertex.x} onChange={(v) => updateVertex(sel.si, sel.vi, { x: v })} />
+              <PropertyInput label="Y" value={currentVertex.y} onChange={(v) => updateVertex(sel.si, sel.vi, { y: v })} />
             </Properties.Grid>
 
             <div className="flex items-center gap-2">
