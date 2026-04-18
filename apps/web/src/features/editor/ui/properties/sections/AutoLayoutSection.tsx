@@ -7,80 +7,11 @@ import {
   AlignVerticalSpaceBetween,
   type LucideProps,
 } from 'lucide-react';
+import { ScrubInput } from '@repo/ui-kit/inputs/ScrubInput';
 import { useAutoLayout } from '../hooks/useAutoLayout';
 import { Properties } from '../index';
-import { ScrubInput } from '@repo/ui-kit/inputs/ScrubInput';
-import type {
-  PrimaryAxisAlign,
-  CrossAxisAlign,
-  LayoutMode,
-} from '@repo/engine/layout';
+import { AlignmentGrid } from './AlignmentGrid';
 import { NoLayoutIcon } from './icons/NoLayoutIcon';
-
-type Pos = 'min' | 'center' | 'max';
-const POSITIONS: Pos[] = ['min', 'center', 'max'];
-
-/**
- * 9-point alignment grid. Each cell sets the (primary, cross) alignment pair.
- * For horizontal layout, columns map to primary, rows to cross.
- * For vertical layout, columns map to cross, rows to primary.
- */
-function AlignmentGrid({
-  primary,
-  cross,
-  mode,
-  onChange,
-}: {
-  primary: PrimaryAxisAlign;
-  cross: CrossAxisAlign;
-  mode: LayoutMode;
-  onChange: (primary: PrimaryAxisAlign, cross: CrossAxisAlign) => void;
-}) {
-  const isHorizontal = mode === 'horizontal';
-  const distributing = primary === 'space-between';
-
-  return (
-    <div
-      className='grid grid-cols-3 grid-rows-3 rounded-md gap-px'
-      style={{
-        background: 'var(--panel-input-bg)',
-        width: 72,
-        height: 72,
-        padding: 3,
-      }}
-    >
-      {POSITIONS.map((rowVal) =>
-        POSITIONS.map((colVal) => {
-          const cellPrimary: Pos = isHorizontal ? colVal : rowVal;
-          const cellCross: Pos = isHorizontal ? rowVal : colVal;
-
-          const isActive = distributing
-            ? isHorizontal
-              ? rowVal === cross
-              : colVal === cross
-            : primary === cellPrimary && cross === cellCross;
-
-          return (
-            <button
-              key={`${rowVal}-${colVal}`}
-              type='button'
-              onClick={() => onChange(cellPrimary, cellCross)}
-              className='group flex items-center justify-center rounded-sm transition-colors cursor-pointer hover:bg-foreground/8'
-            >
-              <span
-                className={`block rounded-full transition-all ${
-                  isActive
-                    ? 'w-[7px] h-[7px] bg-accent'
-                    : 'w-[5px] h-[5px] bg-foreground-muted/35 group-hover:bg-foreground-muted'
-                }`}
-              />
-            </button>
-          );
-        }),
-      )}
-    </div>
-  );
-}
 
 type ModeOption = 'none' | 'vertical' | 'horizontal' | 'wrap';
 
@@ -93,10 +24,10 @@ const MODE_BUTTONS: {
   Icon: ModeIcon;
   disabled?: boolean;
 }[] = [
-  { value: 'none', title: 'No layout', Icon: NoLayoutIcon },
-  { value: 'vertical', title: 'Vertical layout', Icon: Rows3 },
-  { value: 'horizontal', title: 'Horizontal layout', Icon: Columns3 },
-  { value: 'wrap', title: 'Wrap (coming soon)', Icon: Grid2x2, disabled: true },
+  { value: 'none',       title: 'No layout',          Icon: NoLayoutIcon },
+  { value: 'vertical',   title: 'Vertical layout',    Icon: Rows3 },
+  { value: 'horizontal', title: 'Horizontal layout',  Icon: Columns3 },
+  { value: 'wrap',       title: 'Wrap (coming soon)', Icon: Grid2x2, disabled: true },
 ];
 
 export function AutoLayoutSection({ nodeId }: { nodeId: string }) {
