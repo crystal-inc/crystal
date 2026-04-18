@@ -1,9 +1,9 @@
-import { Eye, EyeOff, Plus, Minus } from 'lucide-react';
+import { Plus } from 'lucide-react';
 import { type Stroke, type BlendMode } from '@repo/paint';
 import { generateId } from '@repo/shared/utils/id';
 import { useStroke } from '../hooks/useStroke';
 import { Properties } from '../index';
-import { PropertyInput, ColorInput } from '../inputs';
+import { PropertyInput, PaintRow } from '../inputs';
 import { IconButton } from '@repo/ui-kit/buttons/IconButton';
 import { Select } from '@repo/ui-kit/inputs/Select';
 import { InputRow } from '@repo/ui-kit/inputs/InputRow';
@@ -33,29 +33,21 @@ export function StrokeInputs({ nodeId }: { nodeId: string }) {
       <Properties.Stack gap="1.5">
         {strokes.map((stroke, i) => (
           <Properties.Stack key={i}>
-            <InputRow className="group">
-              <ColorInput
-                paint={stroke.paint}
-                opacity={stroke.opacity}
-                onPaintChange={(paint, opacity) => updateStroke(i, { paint, opacity })}
-                nodeId={nodeId}
-                target={strokeTarget(stroke, 'paint')}
-                extraPickerTabs={
-                  <DocumentColors onSelect={(color) => updateStroke(i, { paint: { type: 'solid', color } })} />
-                }
-              />
-              <PropertyInput
-                value={Math.round(stroke.opacity * 100)}
-                onChange={(v) => updateStroke(i, { opacity: v / 100 })}
-                suffix="%"
-                min={0}
-                max={100}
-                variant="inline"
-                className="!w-16 !px-1"
-              />
-              <IconButton icon={stroke.visible ? Eye : EyeOff} variant="compact" className="opacity-60 group-hover:opacity-100 transition-opacity" onClick={() => toggleStrokeVisibility(i)} />
-              <IconButton icon={Minus} variant="compact" onClick={() => removeStroke(i)} />
-            </InputRow>
+            <PaintRow
+              nodeId={nodeId}
+              paint={stroke.paint}
+              opacity={stroke.opacity}
+              visible={stroke.visible}
+              paintTarget={strokeTarget(stroke, 'paint')}
+              opacityTarget={strokeTarget(stroke, 'opacity')}
+              onPaintChange={(paint, opacity) => updateStroke(i, { paint, opacity })}
+              onOpacityChange={(opacity) => updateStroke(i, { opacity })}
+              onToggleVisibility={() => toggleStrokeVisibility(i)}
+              onRemove={() => removeStroke(i)}
+              extraPickerTabs={
+                <DocumentColors onSelect={(color) => updateStroke(i, { paint: { type: 'solid', color } })} />
+              }
+            />
             <InputRow className="group">
               <PropertyInput
                 nodeId={nodeId}
