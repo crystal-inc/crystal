@@ -1,4 +1,5 @@
-import { useState, useRef, useEffect, useCallback, type PointerEvent } from 'react';
+import { useState, useRef, useCallback, type PointerEvent } from 'react';
+import { useWindowEvent } from '../../../hooks/useWindowEvent';
 
 interface UseScrubOptions {
   value: number;
@@ -23,28 +24,22 @@ export function useScrub({ value, onChange, clamp, step }: UseScrubOptions) {
     [value],
   );
 
-  useEffect(() => {
-    if (!scrubbing) return;
-
-    const handleMove = (e: MouseEvent) => {
+  const handleMove = useCallback(
+    (e: MouseEvent) => {
       const multiplier = e.shiftKey ? 10 : 1;
       accumulatedDelta.current += e.movementX * step * multiplier;
       onChange(clamp(scrubStartValue.current + accumulatedDelta.current));
-    };
+    },
+    [step, onChange, clamp],
+  );
 
-    const handleUp = () => {
-      setScrubbing(false);
-      document.exitPointerLock();
-    };
+  const handleUp = useCallback(() => {
+    setScrubbing(false);
+    document.exitPointerLock();
+  }, []);
 
-    document.addEventListener('mousemove', handleMove);
-    document.addEventListener('mouseup', handleUp);
-    return () => {
-      document.removeEventListener('mousemove', handleMove);
-      document.removeEventListener('mouseup', handleUp);
-      document.exitPointerLock();
-    };
-  }, [scrubbing, step, onChange, clamp]);
+  useWindowEvent('mousemove', handleMove, scrubbing);
+  useWindowEvent('mouseup', handleUp, scrubbing);
 
   return { scrubbing, startScrub };
 }
