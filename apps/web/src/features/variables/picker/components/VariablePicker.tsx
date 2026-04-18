@@ -23,7 +23,7 @@ export function VariablePicker({
   onClose,
 }: VariablePickerProps) {
   const ref = useRef<HTMLDivElement>(null);
-  const { filtered, search, setSearch } = usePickerFilter(target);
+  const { groups, search, setSearch } = usePickerFilter(target);
 
   useEffect(() => {
     const handleKey = (e: KeyboardEvent) => {
@@ -67,7 +67,7 @@ export function VariablePicker({
         </div>
 
         {/* Variable list */}
-        <PickerVariableList variables={filtered} onSelect={onBind} />
+        <PickerVariableList groups={groups} onSelect={onBind} />
 
         {/* Detach button */}
         {currentBinding && (

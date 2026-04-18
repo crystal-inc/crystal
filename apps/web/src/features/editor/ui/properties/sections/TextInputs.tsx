@@ -7,6 +7,10 @@ import { InputRow } from '@repo/ui-kit/inputs/InputRow';
 import { TextAlignButtons } from './TextAlignButtons';
 import { FontPicker } from '../fonts/FontPicker';
 import { FONT_LIST } from '@/features/editor/core/fonts/fontList';
+import { useSceneStore } from '@/features/editor/core/stores/scene';
+import { useNodeBindings, getBindingForTarget } from '@/features/variables/shared/hooks';
+import { VariableBindTrigger } from '@/features/variables/shared/components/VariableBindTrigger';
+import type { BindingTarget } from '@repo/engine/variables';
 
 const TEXT_DECORATION_OPTIONS = [
   { value: 'none', label: 'None' },
@@ -39,6 +43,14 @@ const WEIGHT_OPTIONS = [
   { value: '900', label: 'Black' },
 ];
 
+const TEXT_TARGETS: Record<string, BindingTarget> = {
+  fontSize: { kind: 'text', field: 'fontSize' },
+  fontWeight: { kind: 'text', field: 'fontWeight' },
+  lineHeight: { kind: 'text', field: 'lineHeight' },
+  letterSpacing: { kind: 'text', field: 'letterSpacing' },
+  paragraphSpacing: { kind: 'text', field: 'paragraphSpacing' },
+};
+
 /** Displays font family, size, weight, and line height inputs for a text node. */
 export function TextInputs({ nodeId }: { nodeId: string }) {
   const {
@@ -47,6 +59,8 @@ export function TextInputs({ nodeId }: { nodeId: string }) {
     setFontFamily, setFontSize, setFontWeight, setLineHeight, setTextAlign, setVerticalAlign, setAutoResize,
     setLetterSpacing, setParagraphSpacing, setTextDecoration, setTextTransform,
   } = useText(nodeId);
+  const graph = useSceneStore((s) => s.graph);
+  const bindings = useNodeBindings(nodeId);
   const weightOptions = useMemo(() => {
     const entry = FONT_LIST.find((f) => f.family === fontFamily);
     if (!entry) return WEIGHT_OPTIONS;
@@ -60,14 +74,17 @@ export function TextInputs({ nodeId }: { nodeId: string }) {
       <Properties.Stack>
         <FontPicker value={fontFamily} onChange={setFontFamily} />
         <Properties.Grid>
-          <ScrubInput label="Size" value={fontSize} onChange={setFontSize} min={1} />
+          <div className="flex items-center gap-0.5 group">
+            <ScrubInput label="Size" value={fontSize} onChange={setFontSize} min={1} />
+            <VariableBindTrigger graph={graph} nodeId={nodeId} target={TEXT_TARGETS.fontSize} binding={getBindingForTarget(bindings, TEXT_TARGETS.fontSize)} />
+          </div>
           <Select
             value={String(fontWeight)}
             onChange={(v) => setFontWeight(Number(v))}
             options={weightOptions}
           />
         </Properties.Grid>
-        <InputRow>
+        <InputRow className="group">
           <input
             type="text"
             value={lineHeight === 'auto' ? 'auto' : lineHeight}
@@ -78,6 +95,7 @@ export function TextInputs({ nodeId }: { nodeId: string }) {
             placeholder="Line height"
             className="flex-1 min-w-0 text-[11px] text-foreground-secondary bg-transparent border-none focus:outline-none"
           />
+          <VariableBindTrigger graph={graph} nodeId={nodeId} target={TEXT_TARGETS.lineHeight} binding={getBindingForTarget(bindings, TEXT_TARGETS.lineHeight)} />
         </InputRow>
         <TextAlignButtons
           textAlign={textAlign}
@@ -86,8 +104,14 @@ export function TextInputs({ nodeId }: { nodeId: string }) {
           onVerticalAlignChange={setVerticalAlign}
         />
         <Properties.Grid>
-          <ScrubInput label="Letter" value={letterSpacing} onChange={setLetterSpacing} />
-          <ScrubInput label="Paragraph" value={paragraphSpacing} onChange={setParagraphSpacing} min={0} />
+          <div className="flex items-center gap-0.5 group">
+            <ScrubInput label="Letter" value={letterSpacing} onChange={setLetterSpacing} />
+            <VariableBindTrigger graph={graph} nodeId={nodeId} target={TEXT_TARGETS.letterSpacing} binding={getBindingForTarget(bindings, TEXT_TARGETS.letterSpacing)} />
+          </div>
+          <div className="flex items-center gap-0.5 group">
+            <ScrubInput label="Paragraph" value={paragraphSpacing} onChange={setParagraphSpacing} min={0} />
+            <VariableBindTrigger graph={graph} nodeId={nodeId} target={TEXT_TARGETS.paragraphSpacing} binding={getBindingForTarget(bindings, TEXT_TARGETS.paragraphSpacing)} />
+          </div>
         </Properties.Grid>
         <Properties.Grid>
           <Select

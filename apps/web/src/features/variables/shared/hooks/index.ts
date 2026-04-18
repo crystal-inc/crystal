@@ -7,3 +7,4 @@ export {
   useActiveVariableThemes,
   useResolvedVariable,
 } from './useVariables';
+export { useNodeBindings, getBindingForTarget } from './useNodeBindings';

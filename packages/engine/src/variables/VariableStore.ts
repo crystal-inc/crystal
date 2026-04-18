@@ -235,6 +235,16 @@ export class VariableStore {
   private buildFlatContext(activeThemes: ReadonlyMap<string, string>): Map<string, Variable> {
     const context = new Map<string, Variable>();
 
+    if (activeThemes.size === 0) {
+      // No themes configured — include all variables from all sets
+      for (const [, set] of this.sets) {
+        for (const [path, variable] of Object.entries(set.variables)) {
+          context.set(path, variable);
+        }
+      }
+      return context;
+    }
+
     // Collect all active themes (one per group)
     for (const [, themeId] of activeThemes) {
       const theme = this.themes.get(themeId);

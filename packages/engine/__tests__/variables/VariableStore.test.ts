@@ -334,9 +334,10 @@ describe('VariableStore', () => {
       expect(store.resolve('anything')).toBeUndefined();
     });
 
-    it('no active themes — empty context', () => {
+    it('no active themes — fallback includes all sets', () => {
       store.addSet(makeSet('s1', 'A', { 'x': dimVar('x', 42) }));
-      expect(store.resolve('x')).toBeUndefined();
+      // Without themes, all sets are included in flat context
+      expect(store.resolve('x')).toBe(42);
     });
   });
 
