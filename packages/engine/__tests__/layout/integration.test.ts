@@ -1,22 +1,19 @@
 import { describe, it, expect } from 'vitest';
 import { SceneGraph } from '../../src/scene/SceneGraph';
 import { createNode } from '../../src/nodes/factory';
-import { computeLayout, computeHugSize } from '../../src/layout/computeLayout';
+import { applyAutoLayout as resolveAutoLayout } from '../../src/layout/applyAutoLayout';
 import type { LayoutConfig } from '../../src/layout/types';
 
 /**
- * Simulates what AutoLayoutSystem does: reads the frame's layout config,
- * gathers children, runs computeLayout, applies results, and hugs the frame
- * to the content size.
+ * Simulates what AutoLayoutSystem does end-to-end against a SceneGraph:
+ * delegate the pure resolve to the engine helper, then write the results.
  */
 function applyAutoLayout(graph: SceneGraph, frameId: string): void {
   const frame = graph.getNode(frameId);
   if (!frame || !frame.components.children?.layout) return;
 
   const layout = frame.components.children.layout as LayoutConfig;
-  const childrenIds = frame.components.children.childrenIds;
-
-  const childInputs = childrenIds
+  const childInputs = frame.components.children.childrenIds
     .map((id) => graph.getNode(id))
     .filter(Boolean)
     .map((child) => ({
@@ -25,30 +22,21 @@ function applyAutoLayout(graph: SceneGraph, frameId: string): void {
       layoutChild: child!.components.layoutChild,
     }));
 
-  const hug = computeHugSize(layout, childInputs);
-  const t = frame.components.transform;
-  const isHorizontal = layout.mode === 'horizontal';
-  const hasFillPrimary = childInputs.some(
-    (c) => !c.layoutChild?.isAbsolute && c.layoutChild?.sizingAlongPrimary === 'fill',
+  const { frameSize, children: results } = resolveAutoLayout(
+    frame.components.transform,
+    layout,
+    childInputs,
   );
-  const hasFillCross = childInputs.some(
-    (c) => !c.layoutChild?.isAbsolute && c.layoutChild?.sizingAlongCross === 'fill',
-  );
-  const widthSizing = layout.widthSizing ?? 'hug';
-  const heightSizing = layout.heightSizing ?? 'hug';
-  const hugWidth = widthSizing === 'hug' && !(isHorizontal ? hasFillPrimary : hasFillCross);
-  const hugHeight = heightSizing === 'hug' && !(isHorizontal ? hasFillCross : hasFillPrimary);
-  const newWidth = hugWidth ? hug.width : t.width;
-  const newHeight = hugHeight ? hug.height : t.height;
-  if (t.width !== newWidth || t.height !== newHeight) {
+
+  if (
+    frame.components.transform.width !== frameSize.width ||
+    frame.components.transform.height !== frameSize.height
+  ) {
     graph.updateComponent(frameId, 'transform', {
-      width: newWidth,
-      height: newHeight,
+      width: frameSize.width,
+      height: frameSize.height,
     });
   }
-
-  const updatedFrame = graph.getNode(frameId)!;
-  const results = computeLayout(updatedFrame.components.transform, layout, childInputs);
 
   for (const [childId, result] of results) {
     graph.updateComponent(childId, 'transform', {
