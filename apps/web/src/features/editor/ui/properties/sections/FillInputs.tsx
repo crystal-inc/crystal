@@ -11,14 +11,12 @@ import { Select } from '@repo/ui-kit/inputs/Select';
 import { ColorSwatch, ColorPickerPopover } from '@repo/ui-kit/color';
 import { DocumentColors } from '@/features/editor/ui/properties/color';
 import { BLEND_OPTIONS } from '@/features/editor/core/constants';
-import { useSceneStore } from '@/features/editor/core/stores/scene';
 import { useNodeBindings, getBindingForTarget } from '@/features/variables/shared/hooks';
 import { VariableBindTrigger } from '@/features/variables/shared/components/VariableBindTrigger';
 import type { BindingTarget } from '@repo/engine/variables';
 
 export function FillInputs({ nodeId }: { nodeId: string }) {
   const { fills, addFill, removeFill, updateFill, toggleFillVisibility } = useFill(nodeId);
-  const graph = useSceneStore((s) => s.graph);
   const bindings = useNodeBindings(nodeId);
   const [pickerIndex, setPickerIndex] = useState<number | null>(null);
   const [anchorRect, setAnchorRect] = useState<DOMRect | null>(null);
@@ -71,7 +69,6 @@ export function FillInputs({ nodeId }: { nodeId: string }) {
                   {fill.paint.type === 'solid' ? rgbaToHex(fill.paint.color) : fill.paint.type}
                 </span>
                 <VariableBindTrigger
-                  graph={graph}
                   nodeId={nodeId}
                   target={paintTarget}
                   binding={paintBinding}
