@@ -15,6 +15,7 @@ interface VariableListProps {
 export function VariableList({ setId, onEditVariable, onCreateVariable }: VariableListProps) {
   const set = useVariableSet(setId);
   const [collapsedTypes, setCollapsedTypes] = useState<Set<string>>(() => new Set());
+  const [showEmpty, setShowEmpty] = useState(false);
 
   const groupedVariables = useMemo(() => {
     if (!set) return new Map<VariableType, [string, Variable][]>();
@@ -62,33 +63,54 @@ export function VariableList({ setId, onEditVariable, onCreateVariable }: Variab
     );
   }
 
-  return (
-    <div className="flex flex-col">
-      {orderedTypes.map((type) => {
-        const entries = groupedVariables.get(type)!;
-        const collapsed = collapsedTypes.has(type);
+  const visibleTypes = showEmpty ? VARIABLE_TYPE_ORDER : orderedTypes;
 
-        return (
-          <div key={type}>
-            <VariableGroupHeader
-              label={VARIABLE_TYPE_LABELS[type]}
-              count={entries.length}
-              collapsed={collapsed}
-              onToggle={() => toggleType(type)}
-              onAdd={() => onCreateVariable?.(type)}
-            />
-            {!collapsed &&
-              entries.map(([path, variable]) => (
-                <VariableRow
-                  key={path}
-                  path={path}
-                  variable={variable}
-                  onClick={() => onEditVariable?.(path)}
-                />
-              ))}
-          </div>
-        );
-      })}
+  return (
+    <div className="flex flex-col h-full">
+      <div className="flex-1 overflow-y-auto">
+        {visibleTypes.map((type) => {
+          const entries = groupedVariables.get(type) ?? [];
+          const collapsed = collapsedTypes.has(type);
+
+          return (
+            <div key={type}>
+              <VariableGroupHeader
+                label={VARIABLE_TYPE_LABELS[type]}
+                count={entries.length}
+                collapsed={collapsed}
+                onToggle={() => toggleType(type)}
+                onAdd={() => onCreateVariable?.(type)}
+              />
+              {!collapsed &&
+                entries.map(([path, variable]) => (
+                  <VariableRow
+                    key={path}
+                    path={path}
+                    variable={variable}
+                    onClick={() => onEditVariable?.(path)}
+                  />
+                ))}
+            </div>
+          );
+        })}
+      </div>
+
+      {/* Footer */}
+      <div className="flex items-center justify-between px-3 py-2 border-t border-[var(--panel-separator)]">
+        <button
+          onClick={() => onCreateVariable?.('color')}
+          className="flex items-center gap-1 px-2 py-1 text-[11px] text-[var(--foreground-muted)] hover:text-[var(--foreground)] hover:bg-[var(--surface-hover)] rounded-md transition-colors"
+        >
+          <Plus size={12} />
+          Add Variable
+        </button>
+        <button
+          onClick={() => setShowEmpty((v) => !v)}
+          className="px-2 py-1 text-[10px] text-[var(--foreground-muted)] hover:text-[var(--foreground)] hover:bg-[var(--surface-hover)] rounded-md transition-colors"
+        >
+          {showEmpty ? 'Hide empty groups' : 'Show empty groups'}
+        </button>
+      </div>
     </div>
   );
 }
