@@ -11,6 +11,8 @@ const DEFAULT_LAYOUT: LayoutConfig = {
   paddingLeft: 0,
   gap: 0,
   itemReverseZIndex: false,
+  widthSizing: 'hug',
+  heightSizing: 'hug',
 };
 
 export function useAutoLayout(nodeId: string) {
@@ -23,8 +25,10 @@ export function useAutoLayout(nodeId: string) {
   const getNode = useSceneStore((s) => s.getNode);
   const removeComponent = useSceneStore((s) => s.removeComponent);
 
-  const addAutoLayout = () => {
-    updateComponent(nodeId, 'children', { layout: DEFAULT_LAYOUT });
+  const addAutoLayout = (mode?: LayoutConfig['mode']) => {
+    updateComponent(nodeId, 'children', {
+      layout: mode ? { ...DEFAULT_LAYOUT, mode } : DEFAULT_LAYOUT,
+    });
   };
 
   const removeAutoLayout = () => {
@@ -48,6 +52,15 @@ export function useAutoLayout(nodeId: string) {
     });
   };
 
+  /** Patch multiple layout props in a single update — avoids the stale-closure
+   *  race of two consecutive `setLayoutProp` calls (each spreading the same
+   *  pre-update `layout`). */
+  const patchLayout = (partial: Partial<LayoutConfig>) => {
+    const fresh = getNode(nodeId)?.components.children?.layout;
+    if (!fresh) return;
+    updateComponent(nodeId, 'children', { layout: { ...fresh, ...partial } });
+  };
+
   return {
     hasAutoLayout,
     layout,
@@ -63,6 +76,11 @@ export function useAutoLayout(nodeId: string) {
     setPaddingRight: (v: number) => setLayoutProp('paddingRight', v),
     setPaddingBottom: (v: number) => setLayoutProp('paddingBottom', v),
     setPaddingLeft: (v: number) => setLayoutProp('paddingLeft', v),
+    setWidthSizing: (v: NonNullable<LayoutConfig['widthSizing']>) =>
+      setLayoutProp('widthSizing', v),
+    setHeightSizing: (v: NonNullable<LayoutConfig['heightSizing']>) =>
+      setLayoutProp('heightSizing', v),
+    patchLayout,
     setUniformPadding: (v: number) => {
       if (!layout) return;
       updateComponent(nodeId, 'children', {
