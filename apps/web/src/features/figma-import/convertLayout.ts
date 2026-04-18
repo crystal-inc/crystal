@@ -1,5 +1,10 @@
 import type { FigmaNodeChange as NodeChange } from './parseFigFile';
-import type { LayoutConfig, LayoutChildConfig } from '@repo/engine/layout';
+import type { LayoutConfig, LayoutChildConfig, ContainerSizingMode } from '@repo/engine/layout';
+
+function mapStackSizing(value: unknown): ContainerSizingMode {
+  // Figma uses 'FIXED' for fixed and 'AUTO' for hug on primary/counter sizing.
+  return value === 'FIXED' ? 'fixed' : 'hug';
+}
 
 /**
  * Convert Figma .fig stackMode/stackSpacing/etc. into our LayoutConfig.
@@ -29,6 +34,13 @@ export function convertLayout(nc: NodeChange): LayoutConfig | null {
   const hPad = nc.stackHorizontalPadding ?? uniformPad;
   const vPad = nc.stackVerticalPadding ?? uniformPad;
 
+  // Container sizing: Figma stores primary + counter axis sizing. Map them
+  // back to width/height based on layout direction.
+  const primarySizing = mapStackSizing(nc.stackPrimarySizing);
+  const counterSizing = mapStackSizing(nc.stackCounterSizing);
+  const widthSizing = layoutMode === 'horizontal' ? primarySizing : counterSizing;
+  const heightSizing = layoutMode === 'horizontal' ? counterSizing : primarySizing;
+
   return {
     mode: layoutMode,
     primaryAxisAlign,
@@ -39,6 +51,8 @@ export function convertLayout(nc: NodeChange): LayoutConfig | null {
     paddingLeft: hPad,
     gap: nc.stackSpacing ?? 0,
     itemReverseZIndex: nc.stackReverseZIndex ?? false,
+    widthSizing,
+    heightSizing,
   };
 }
 

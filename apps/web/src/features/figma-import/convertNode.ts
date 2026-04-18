@@ -27,13 +27,22 @@ const FRAME_TYPES = new Set([
 
 const SKIP_TYPES = new Set(['SLICE', 'CONNECTOR', 'NONE']);
 
-function mapNodeType(figmaType: string, nc: NodeChange): NodeType | null {
+function mapNodeType(figmaType: string, nc: NodeChange, hasChildren: boolean): NodeType | null {
   if (SKIP_TYPES.has(figmaType)) return null;
 
   // Check for image fill first — overrides shape type (check both fillPaints and backgroundPaints)
   if (hasImageFill(nc.fillPaints) || hasImageFill(nc.backgroundPaints)) return 'image';
 
   if (FRAME_TYPES.has(figmaType)) return 'frame';
+
+  // Figma lets shapes act as containers (e.g. a RECTANGLE with a TEXT child).
+  // Our engine has no `rect-with-children` model, so promote any non-frame
+  // shape carrying children to a frame. For rects this is visually lossless —
+  // fills, strokes, and cornerRadius copy across. For other shapes (ellipse,
+  // line, vector) the shape silhouette is lost but the children survive,
+  // which matches user expectation far better than silently dropping them.
+  if (hasChildren) return 'frame';
+
   if (figmaType === 'RECTANGLE' || figmaType === 'ROUNDED_RECTANGLE') return 'rect';
   if (figmaType === 'ELLIPSE') return 'ellipse';
   if (figmaType === 'TEXT') return 'text';
@@ -121,7 +130,7 @@ function processNode(
   allNodes: BaseNode[],
 ): string | null {
   const nc = treeNode.node;
-  const nodeType = mapNodeType(treeNode.type, nc);
+  const nodeType = mapNodeType(treeNode.type, nc, treeNode.children.length > 0);
   if (!nodeType) return null;
 
   const transform = convertTransform(nc.transform, nc.size);
