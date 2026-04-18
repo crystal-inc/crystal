@@ -1,0 +1,60 @@
+import { useState, useCallback, type ReactNode } from 'react';
+import { InputContext, type InputContextValue } from '../context';
+import { useScrub } from '../hooks/useScrub';
+
+interface ProviderProps {
+  value: number;
+  onChange: (v: number) => void;
+  min?: number;
+  max?: number;
+  step?: number;
+  precision?: number;
+  readOnly?: boolean;
+  children: ReactNode;
+}
+
+export function Provider({
+  value,
+  onChange,
+  min,
+  max,
+  step = 1,
+  precision = 0,
+  readOnly = false,
+  children,
+}: ProviderProps) {
+  const [editing, setEditing] = useState(false);
+
+  const clamp = useCallback(
+    (v: number) => {
+      let result = v;
+      if (min !== undefined) result = Math.max(min, result);
+      if (max !== undefined) result = Math.min(max, result);
+      return Number(result.toFixed(precision));
+    },
+    [min, max, precision],
+  );
+
+  const displayValue = precision > 0 ? value.toFixed(precision) : String(Math.round(value));
+
+  const { scrubbing, startScrub } = useScrub({ value, onChange, clamp, step });
+
+  const commitEdit = useCallback(
+    (raw: string) => {
+      setEditing(false);
+      const parsed = parseFloat(raw);
+      if (!isNaN(parsed)) onChange(clamp(parsed));
+    },
+    [onChange, clamp],
+  );
+
+  const cancelEdit = useCallback(() => setEditing(false), []);
+
+  const ctx: InputContextValue = {
+    state: { value, displayValue, editing, scrubbing, readOnly },
+    actions: { onChange, setEditing, startScrub, commitEdit, cancelEdit },
+    meta: {},
+  };
+
+  return <InputContext value={ctx}>{children}</InputContext>;
+}

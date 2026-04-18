@@ -17,6 +17,7 @@
     "./inputs/ScrubInput": "./src/inputs/ScrubInput.tsx",
     "./inputs/HexInput": "./src/inputs/HexInput.tsx",
     "./inputs/Select": "./src/inputs/Select.tsx",
+    "./inputs/Input": "./src/inputs/Input/index.ts",
     "./inputs/InputRow": "./src/inputs/InputRow.tsx",
     "./layout/PropertyGrid": "./src/layout/PropertyGrid.tsx",
     "./list/drag": "./src/list/drag/index.ts",
