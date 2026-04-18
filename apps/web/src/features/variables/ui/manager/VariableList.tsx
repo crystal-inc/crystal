@@ -1,4 +1,5 @@
 import { useState, useMemo } from 'react';
+import { Plus } from 'lucide-react';
 import type { Variable, VariableType } from '@repo/engine/variables';
 import { useVariableSet } from '../../hooks';
 import { VARIABLE_TYPE_ORDER, VARIABLE_TYPE_LABELS } from '../../constants';
@@ -34,14 +35,6 @@ export function VariableList({ setId, onEditVariable, onCreateVariable }: Variab
 
   const orderedTypes = VARIABLE_TYPE_ORDER.filter((t) => groupedVariables.has(t));
 
-  if (orderedTypes.length === 0) {
-    return (
-      <div className="flex items-center justify-center h-full text-[11px] text-[var(--foreground-muted)]">
-        No variables in this set
-      </div>
-    );
-  }
-
   const toggleType = (type: string) => {
     setCollapsedTypes((prev) => {
       const next = new Set(prev);
@@ -53,6 +46,21 @@ export function VariableList({ setId, onEditVariable, onCreateVariable }: Variab
       return next;
     });
   };
+
+  if (orderedTypes.length === 0) {
+    return (
+      <div className="flex flex-col items-center justify-center h-full gap-2">
+        <span className="text-[11px] text-[var(--foreground-muted)]">No variables in this set</span>
+        <button
+          onClick={() => onCreateVariable?.('color')}
+          className="flex items-center gap-1 px-3 py-1.5 text-[11px] text-[var(--foreground-muted)] hover:text-[var(--foreground)] hover:bg-[var(--surface-hover)] rounded-md transition-colors"
+        >
+          <Plus size={12} />
+          Add Variable
+        </button>
+      </div>
+    );
+  }
 
   return (
     <div className="flex flex-col">
