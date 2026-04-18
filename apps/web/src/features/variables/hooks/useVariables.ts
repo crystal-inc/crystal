@@ -52,14 +52,15 @@ export function useVariableSets(): ReadonlyMap<string, VariableSet> {
 }
 
 /**
- * Returns a single variable set by ID.
+ * Returns a single variable set by ID
  */
 export function useVariableSet(setId: string): VariableSet | undefined {
   const v = useVariableVersion();
-  return useMemo(
-    () => useWorkspaceStore.getState().workspace?.variableStore.getSet(setId),
-    [v, setId],
-  );
+  return useMemo(() => {
+    const set = useWorkspaceStore.getState().workspace?.variableStore.getSet(setId);
+    if (!set) return undefined;
+    return { ...set, variables: { ...set.variables } };
+  }, [v, setId]);
 }
 
 /**
