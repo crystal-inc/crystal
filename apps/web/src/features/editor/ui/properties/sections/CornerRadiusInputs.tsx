@@ -1,6 +1,6 @@
 import { useCornerRadius } from '../hooks/useCornerRadius';
 import { Properties } from '../index';
-import { ScrubInput } from '@repo/ui-kit/inputs/ScrubInput';
+import { PropertyInput } from '../inputs';
 import {
   CornerRadiusIcon,
   UniformRadiusIcon,
@@ -8,22 +8,9 @@ import {
   UnlinkCornersIcon,
   SmoothingIcon,
 } from '@repo/ui-kit/icons';
-import { useNodeBindings, getBindingForTarget, useDetachOnEdit } from '@/features/variables/shared/hooks';
-import { VariableBindTrigger } from '@/features/variables/shared/components/VariableBindTrigger';
-import type { BindingTarget } from '@repo/engine/variables';
-
-const CORNER_TARGETS: Record<string, BindingTarget> = {
-  all: { kind: 'cornerRadius', field: 'all' },
-  tl: { kind: 'cornerRadius', field: 'topLeft' },
-  tr: { kind: 'cornerRadius', field: 'topRight' },
-  br: { kind: 'cornerRadius', field: 'bottomRight' },
-  bl: { kind: 'cornerRadius', field: 'bottomLeft' },
-};
 
 export function CornerRadiusInputs({ nodeId }: { nodeId: string }) {
   const { perCorner, values, uniformValue, hasRadius, smoothing, toggleMode, setUniform, setCorner, setSmoothing } = useCornerRadius(nodeId);
-  const bindings = useNodeBindings(nodeId);
-  const detach = useDetachOnEdit(nodeId);
 
   return (
     <Properties.Section label="Corner Radius">
@@ -32,22 +19,31 @@ export function CornerRadiusInputs({ nodeId }: { nodeId: string }) {
           {perCorner ? (
             <Properties.Grid>
               {([
-                { corner: 'tl' as const, index: 0 },
-                { corner: 'tr' as const, index: 1 },
-                { corner: 'bl' as const, index: 3 },
-                { corner: 'br' as const, index: 2 },
-              ]).map(({ corner, index }) => (
-                <div key={corner} className="flex items-center gap-0.5 group">
-                  <ScrubInput label={<CornerRadiusIcon corner={corner} />} value={values[index]} onChange={(v) => { detach(CORNER_TARGETS[corner]); setCorner(index, v); }} min={0} />
-                  <VariableBindTrigger nodeId={nodeId} target={CORNER_TARGETS[corner]} binding={getBindingForTarget(bindings, CORNER_TARGETS[corner])} />
-                </div>
+                { corner: 'tl' as const, field: 'topLeft' as const, index: 0 },
+                { corner: 'tr' as const, field: 'topRight' as const, index: 1 },
+                { corner: 'bl' as const, field: 'bottomLeft' as const, index: 3 },
+                { corner: 'br' as const, field: 'bottomRight' as const, index: 2 },
+              ]).map(({ corner, field, index }) => (
+                <PropertyInput
+                  key={corner}
+                  nodeId={nodeId}
+                  target={{ kind: 'cornerRadius', field }}
+                  label={<CornerRadiusIcon corner={corner} />}
+                  value={values[index]}
+                  onChange={(v) => setCorner(index, v)}
+                  min={0}
+                />
               ))}
             </Properties.Grid>
           ) : (
-            <div className="flex items-center gap-0.5 group">
-              <ScrubInput label={<UniformRadiusIcon />} value={uniformValue} onChange={(v) => { detach(CORNER_TARGETS.all); setUniform(v); }} min={0} />
-              <VariableBindTrigger nodeId={nodeId} target={CORNER_TARGETS.all} binding={getBindingForTarget(bindings, CORNER_TARGETS.all)} />
-            </div>
+            <PropertyInput
+              nodeId={nodeId}
+              target={{ kind: 'cornerRadius', field: 'all' }}
+              label={<UniformRadiusIcon />}
+              value={uniformValue}
+              onChange={setUniform}
+              min={0}
+            />
           )}
         </div>
         <button
@@ -60,7 +56,7 @@ export function CornerRadiusInputs({ nodeId }: { nodeId: string }) {
         </button>
       </div>
       {hasRadius && (
-        <ScrubInput
+        <PropertyInput
           label={<SmoothingIcon />}
           value={Math.round(smoothing * 100)}
           onChange={setSmoothing}

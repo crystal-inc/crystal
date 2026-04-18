@@ -14,7 +14,6 @@
     "./layout/Row": "./src/layout/Row.tsx",
     "./layout/Section": "./src/layout/Section.tsx",
     "./inputs/ColorPicker": "./src/inputs/ColorPicker.tsx",
-    "./inputs/ScrubInput": "./src/inputs/ScrubInput.tsx",
     "./inputs/HexInput": "./src/inputs/HexInput.tsx",
     "./inputs/Select": "./src/inputs/Select.tsx",
     "./inputs/Input": "./src/inputs/Input/index.ts",

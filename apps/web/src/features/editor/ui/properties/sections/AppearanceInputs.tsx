@@ -1,37 +1,29 @@
 import { useAppearance } from '../hooks/useAppearance';
 import { Properties } from '../index';
-import { ScrubInput } from '@repo/ui-kit/inputs/ScrubInput';
+import { PropertyInput } from '../inputs';
 import { Select } from '@repo/ui-kit/inputs/Select';
 import type { BlendMode } from '@repo/paint';
 import { BLEND_OPTIONS } from '@/features/editor/core/constants';
 import { Blend } from 'lucide-react';
-import { useNodeBindings, getBindingForTarget, useDetachOnEdit } from '@/features/variables/shared/hooks';
-import { VariableBindTrigger } from '@/features/variables/shared/components/VariableBindTrigger';
-import type { BindingTarget } from '@repo/engine/variables';
-
-const OPACITY_TARGET: BindingTarget = { kind: 'appearance', field: 'opacity' };
 
 export function AppearanceInputs({ nodeId }: { nodeId: string }) {
   const { exists, opacity, blendMode, setOpacity, setBlendMode } = useAppearance(nodeId);
-  const bindings = useNodeBindings(nodeId);
-  const detach = useDetachOnEdit(nodeId);
 
   if (!exists) return null;
 
   return (
     <Properties.Section label="Appearance">
       <Properties.Grid>
-        <div className="flex items-center gap-0.5 group">
-          <ScrubInput
-            label={<Blend size={12} />}
-            value={Math.round(opacity * 100)}
-            onChange={(v) => { detach(OPACITY_TARGET); setOpacity(v / 100); }}
-            suffix="%"
-            min={0}
-            max={100}
-          />
-          <VariableBindTrigger nodeId={nodeId} target={OPACITY_TARGET} binding={getBindingForTarget(bindings, OPACITY_TARGET)} />
-        </div>
+        <PropertyInput
+          nodeId={nodeId}
+          target={{ kind: 'appearance', field: 'opacity' }}
+          label={<Blend size={12} />}
+          value={Math.round(opacity * 100)}
+          onChange={(v) => setOpacity(v / 100)}
+          suffix="%"
+          min={0}
+          max={100}
+        />
         <Select
           value={blendMode}
           onChange={(v) => setBlendMode(v as BlendMode)}
