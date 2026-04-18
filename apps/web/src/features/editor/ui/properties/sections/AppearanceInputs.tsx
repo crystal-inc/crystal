@@ -5,7 +5,7 @@ import { Select } from '@repo/ui-kit/inputs/Select';
 import type { BlendMode } from '@repo/paint';
 import { BLEND_OPTIONS } from '@/features/editor/core/constants';
 import { Blend } from 'lucide-react';
-import { useNodeBindings, getBindingForTarget } from '@/features/variables/shared/hooks';
+import { useNodeBindings, getBindingForTarget, useDetachOnEdit } from '@/features/variables/shared/hooks';
 import { VariableBindTrigger } from '@/features/variables/shared/components/VariableBindTrigger';
 import type { BindingTarget } from '@repo/engine/variables';
 
@@ -14,6 +14,7 @@ const OPACITY_TARGET: BindingTarget = { kind: 'appearance', field: 'opacity' };
 export function AppearanceInputs({ nodeId }: { nodeId: string }) {
   const { exists, opacity, blendMode, setOpacity, setBlendMode } = useAppearance(nodeId);
   const bindings = useNodeBindings(nodeId);
+  const detach = useDetachOnEdit(nodeId);
 
   if (!exists) return null;
 
@@ -24,7 +25,7 @@ export function AppearanceInputs({ nodeId }: { nodeId: string }) {
           <ScrubInput
             label={<Blend size={12} />}
             value={Math.round(opacity * 100)}
-            onChange={(v) => setOpacity(v / 100)}
+            onChange={(v) => { detach(OPACITY_TARGET); setOpacity(v / 100); }}
             suffix="%"
             min={0}
             max={100}

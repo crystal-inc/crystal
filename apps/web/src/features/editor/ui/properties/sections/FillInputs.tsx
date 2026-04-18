@@ -11,13 +11,14 @@ import { Select } from '@repo/ui-kit/inputs/Select';
 import { ColorSwatch, ColorPickerPopover } from '@repo/ui-kit/color';
 import { DocumentColors } from '@/features/editor/ui/properties/color';
 import { BLEND_OPTIONS } from '@/features/editor/core/constants';
-import { useNodeBindings, getBindingForTarget } from '@/features/variables/shared/hooks';
+import { useNodeBindings, getBindingForTarget, useDetachOnEdit } from '@/features/variables/shared/hooks';
 import { VariableBindTrigger } from '@/features/variables/shared/components/VariableBindTrigger';
 import type { BindingTarget } from '@repo/engine/variables';
 
 export function FillInputs({ nodeId }: { nodeId: string }) {
   const { fills, addFill, removeFill, updateFill, toggleFillVisibility } = useFill(nodeId);
   const bindings = useNodeBindings(nodeId);
+  const detach = useDetachOnEdit(nodeId);
   const [pickerIndex, setPickerIndex] = useState<number | null>(null);
   const [anchorRect, setAnchorRect] = useState<DOMRect | null>(null);
 
@@ -32,6 +33,8 @@ export function FillInputs({ nodeId }: { nodeId: string }) {
   }
 
   function handlePaintChange(index: number, paint: Paint, opacity: number) {
+    const fill = fills[index];
+    if (fill) detach(getFillTarget(fill, 'paint'));
     updateFill(index, { paint, opacity });
   }
 
@@ -61,7 +64,7 @@ export function FillInputs({ nodeId }: { nodeId: string }) {
                     onClose={closePicker}
                     anchorRect={anchorRect}
                     extraTabs={
-                      <DocumentColors onSelect={(color) => updateFill(i, { paint: { type: 'solid', color } })} />
+                      <DocumentColors onSelect={(color) => { detach(getFillTarget(fill, 'paint')); updateFill(i, { paint: { type: 'solid', color } }); }} />
                     }
                   />
                 )}
@@ -75,7 +78,7 @@ export function FillInputs({ nodeId }: { nodeId: string }) {
                 />
                 <ScrubInput
                   value={Math.round(fill.opacity * 100)}
-                  onChange={(v) => updateFill(i, { opacity: v / 100 })}
+                  onChange={(v) => { detach(getFillTarget(fill, 'opacity')); updateFill(i, { opacity: v / 100 }); }}
                   suffix="%"
                   min={0}
                   max={100}
