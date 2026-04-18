@@ -8,3 +8,4 @@ export {
   useResolvedVariable,
 } from './useVariables';
 export { useNodeBindings, getBindingForTarget } from './useNodeBindings';
+export { useDetachOnEdit } from './useAutoDetach';

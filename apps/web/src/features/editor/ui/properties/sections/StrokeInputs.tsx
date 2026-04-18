@@ -12,7 +12,7 @@ import { ColorSwatch, ColorPickerPopover } from '@repo/ui-kit/color';
 import { StrokeWidthIcon } from '@repo/ui-kit/icons';
 import { DocumentColors } from '@/features/editor/ui/properties/color';
 import { BLEND_OPTIONS } from '@/features/editor/core/constants';
-import { useNodeBindings, getBindingForTarget } from '@/features/variables/shared/hooks';
+import { useNodeBindings, getBindingForTarget, useDetachOnEdit } from '@/features/variables/shared/hooks';
 import { VariableBindTrigger } from '@/features/variables/shared/components/VariableBindTrigger';
 import type { BindingTarget } from '@repo/engine/variables';
 
@@ -29,6 +29,7 @@ function strokeTarget(stroke: { referenceId?: string }, field: 'paint' | 'opacit
 export function StrokeInputs({ nodeId }: { nodeId: string }) {
   const { strokes, addStroke, removeStroke, updateStroke, toggleStrokeVisibility } = useStroke(nodeId);
   const bindings = useNodeBindings(nodeId);
+  const detach = useDetachOnEdit(nodeId);
   const [pickerIndex, setPickerIndex] = useState<number | null>(null);
   const [anchorRect, setAnchorRect] = useState<DOMRect | null>(null);
 
@@ -43,6 +44,8 @@ export function StrokeInputs({ nodeId }: { nodeId: string }) {
   }
 
   function handlePaintChange(index: number, paint: Paint, opacity: number) {
+    const stroke = strokes[index];
+    if (stroke) detach(strokeTarget(stroke, 'paint'));
     updateStroke(index, { paint, opacity });
   }
 
@@ -92,7 +95,7 @@ export function StrokeInputs({ nodeId }: { nodeId: string }) {
                 <ScrubInput
                   label={<StrokeWidthIcon />}
                   value={stroke.width}
-                  onChange={(v) => updateStroke(i, { width: v })}
+                  onChange={(v) => { detach(strokeTarget(stroke, 'width')); updateStroke(i, { width: v }); }}
                   min={0}
                   transparent
                   className="!w-14 !px-1"

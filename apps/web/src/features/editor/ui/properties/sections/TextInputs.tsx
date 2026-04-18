@@ -7,7 +7,7 @@ import { InputRow } from '@repo/ui-kit/inputs/InputRow';
 import { TextAlignButtons } from './TextAlignButtons';
 import { FontPicker } from '../fonts/FontPicker';
 import { FONT_LIST } from '@/features/editor/core/fonts/fontList';
-import { useNodeBindings, getBindingForTarget } from '@/features/variables/shared/hooks';
+import { useNodeBindings, getBindingForTarget, useDetachOnEdit } from '@/features/variables/shared/hooks';
 import { VariableBindTrigger } from '@/features/variables/shared/components/VariableBindTrigger';
 import type { BindingTarget } from '@repo/engine/variables';
 
@@ -59,6 +59,7 @@ export function TextInputs({ nodeId }: { nodeId: string }) {
     setLetterSpacing, setParagraphSpacing, setTextDecoration, setTextTransform,
   } = useText(nodeId);
   const bindings = useNodeBindings(nodeId);
+  const detach = useDetachOnEdit(nodeId);
   const weightOptions = useMemo(() => {
     const entry = FONT_LIST.find((f) => f.family === fontFamily);
     if (!entry) return WEIGHT_OPTIONS;
@@ -73,7 +74,7 @@ export function TextInputs({ nodeId }: { nodeId: string }) {
         <FontPicker value={fontFamily} onChange={setFontFamily} />
         <Properties.Grid>
           <div className="flex items-center gap-0.5 group">
-            <ScrubInput label="Size" value={fontSize} onChange={setFontSize} min={1} />
+            <ScrubInput label="Size" value={fontSize} onChange={(v) => { detach(TEXT_TARGETS.fontSize); setFontSize(v); }} min={1} />
             <VariableBindTrigger nodeId={nodeId} target={TEXT_TARGETS.fontSize} binding={getBindingForTarget(bindings, TEXT_TARGETS.fontSize)} />
           </div>
           <Select
@@ -88,6 +89,7 @@ export function TextInputs({ nodeId }: { nodeId: string }) {
             value={lineHeight === 'auto' ? 'auto' : lineHeight}
             onChange={(e) => {
               const v = e.target.value;
+              detach(TEXT_TARGETS.lineHeight);
               setLineHeight(v === 'auto' ? 'auto' : Math.max(0, Number(v)) || 'auto');
             }}
             placeholder="Line height"
@@ -103,11 +105,11 @@ export function TextInputs({ nodeId }: { nodeId: string }) {
         />
         <Properties.Grid>
           <div className="flex items-center gap-0.5 group">
-            <ScrubInput label="Letter" value={letterSpacing} onChange={setLetterSpacing} />
+            <ScrubInput label="Letter" value={letterSpacing} onChange={(v) => { detach(TEXT_TARGETS.letterSpacing); setLetterSpacing(v); }} />
             <VariableBindTrigger nodeId={nodeId} target={TEXT_TARGETS.letterSpacing} binding={getBindingForTarget(bindings, TEXT_TARGETS.letterSpacing)} />
           </div>
           <div className="flex items-center gap-0.5 group">
-            <ScrubInput label="Paragraph" value={paragraphSpacing} onChange={setParagraphSpacing} min={0} />
+            <ScrubInput label="Paragraph" value={paragraphSpacing} onChange={(v) => { detach(TEXT_TARGETS.paragraphSpacing); setParagraphSpacing(v); }} min={0} />
             <VariableBindTrigger nodeId={nodeId} target={TEXT_TARGETS.paragraphSpacing} binding={getBindingForTarget(bindings, TEXT_TARGETS.paragraphSpacing)} />
           </div>
         </Properties.Grid>

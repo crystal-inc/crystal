@@ -8,7 +8,7 @@ import {
   UnlinkCornersIcon,
   SmoothingIcon,
 } from '@repo/ui-kit/icons';
-import { useNodeBindings, getBindingForTarget } from '@/features/variables/shared/hooks';
+import { useNodeBindings, getBindingForTarget, useDetachOnEdit } from '@/features/variables/shared/hooks';
 import { VariableBindTrigger } from '@/features/variables/shared/components/VariableBindTrigger';
 import type { BindingTarget } from '@repo/engine/variables';
 
@@ -23,6 +23,7 @@ const CORNER_TARGETS: Record<string, BindingTarget> = {
 export function CornerRadiusInputs({ nodeId }: { nodeId: string }) {
   const { perCorner, values, uniformValue, hasRadius, smoothing, toggleMode, setUniform, setCorner, setSmoothing } = useCornerRadius(nodeId);
   const bindings = useNodeBindings(nodeId);
+  const detach = useDetachOnEdit(nodeId);
 
   return (
     <Properties.Section label="Corner Radius">
@@ -37,14 +38,14 @@ export function CornerRadiusInputs({ nodeId }: { nodeId: string }) {
                 { corner: 'br' as const, index: 2 },
               ]).map(({ corner, index }) => (
                 <div key={corner} className="flex items-center gap-0.5 group">
-                  <ScrubInput label={<CornerRadiusIcon corner={corner} />} value={values[index]} onChange={(v) => setCorner(index, v)} min={0} />
+                  <ScrubInput label={<CornerRadiusIcon corner={corner} />} value={values[index]} onChange={(v) => { detach(CORNER_TARGETS[corner]); setCorner(index, v); }} min={0} />
                   <VariableBindTrigger nodeId={nodeId} target={CORNER_TARGETS[corner]} binding={getBindingForTarget(bindings, CORNER_TARGETS[corner])} />
                 </div>
               ))}
             </Properties.Grid>
           ) : (
             <div className="flex items-center gap-0.5 group">
-              <ScrubInput label={<UniformRadiusIcon />} value={uniformValue} onChange={setUniform} min={0} />
+              <ScrubInput label={<UniformRadiusIcon />} value={uniformValue} onChange={(v) => { detach(CORNER_TARGETS.all); setUniform(v); }} min={0} />
               <VariableBindTrigger nodeId={nodeId} target={CORNER_TARGETS.all} binding={getBindingForTarget(bindings, CORNER_TARGETS.all)} />
             </div>
           )}
