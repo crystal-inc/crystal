@@ -3,7 +3,7 @@ import { X } from 'lucide-react';
 import { Dialog } from '@repo/ui-kit/containers/Dialog';
 import type { VariableType, TypedValue } from '@repo/engine/variables';
 import { useVariableSet, useVariableActions } from '../../hooks';
-import { VARIABLE_TYPE_ORDER, VARIABLE_TYPE_LABELS, getDefaultValue } from '../../constants';
+import { VARIABLE_TYPE_GROUPS, VARIABLE_TYPE_LABELS, getDefaultValue } from '../../constants';
 import { ValueInputSwitch } from './ValueInputSwitch';
 
 interface EditVariableModalProps {
@@ -83,8 +83,12 @@ export function EditVariableModal({ setId, editPath, defaultType, onClose }: Edi
             onChange={(e) => handleTypeChange(e.target.value as VariableType)}
             disabled={isEditMode}
           >
-            {VARIABLE_TYPE_ORDER.map((t) => (
-              <option key={t} value={t}>{VARIABLE_TYPE_LABELS[t]}</option>
+            {VARIABLE_TYPE_GROUPS.map((group) => (
+              <optgroup key={group.label} label={group.label}>
+                {group.types.map((t) => (
+                  <option key={t} value={t}>{VARIABLE_TYPE_LABELS[t]}</option>
+                ))}
+              </optgroup>
             ))}
           </select>
         </fieldset>
