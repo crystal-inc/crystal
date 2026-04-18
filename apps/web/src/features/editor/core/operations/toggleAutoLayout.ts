@@ -3,22 +3,13 @@ import { useSelectionStore } from '@/features/editor/core/stores/selection';
 import { hasComponent } from '@repo/engine/nodes';
 import { getNodeWorldBounds } from '@repo/engine/geometry';
 import type { SceneGraph } from '@repo/engine/scene';
-import type { LayoutConfig, LayoutMode, CrossAxisAlign } from '@repo/engine/layout';
+import {
+  DEFAULT_LAYOUT_CONFIG,
+  inferLayoutFromBounds,
+  sortByPrimaryAxis,
+} from '@repo/engine/layout';
 import { wrapInFrame } from '@/features/editor/core/operations/wrapInFrame';
-
-const DEFAULT_LAYOUT: LayoutConfig = {
-  mode: 'vertical',
-  primaryAxisAlign: 'min',
-  crossAxisAlign: 'min',
-  paddingTop: 0,
-  paddingRight: 0,
-  paddingBottom: 0,
-  paddingLeft: 0,
-  gap: 0,
-  itemReverseZIndex: false,
-  widthSizing: 'hug',
-  heightSizing: 'hug',
-};
+import { removeAutoLayoutFromFrame } from '@/features/editor/core/operations/removeAutoLayoutFromFrame';
 
 /**
  * Figma-style Shift+A behavior:
@@ -27,6 +18,9 @@ const DEFAULT_LAYOUT: LayoutConfig = {
  * - single primitive               → wrap in new auto-layout frame
  * - multi-selection                → wrap in new auto-layout frame, direction
  *                                    and gap inferred from spatial arrangement
+ *
+ * Component instances are read-only — Shift+A on an instance is a no-op,
+ * matching Figma.
  */
 export function toggleAutoLayoutOnSelection(): void {
   const scene = useSceneStore.getState();
@@ -47,133 +41,41 @@ export function toggleAutoLayoutOnSelection(): void {
     const onlyId = topLevel[0]!;
     const node = graph.getNode(onlyId);
     if (!node) return;
+    if (hasComponent(node, 'instance')) return;
 
     if (hasComponent(node, 'children')) {
-      toggleOnFrame(onlyId, node.components.children);
+      toggleOnFrame(onlyId, node.components.children.layout);
       return;
     }
 
     const wrapperId = wrapInFrame([onlyId]);
     if (!wrapperId) return;
-    scene.updateComponent(wrapperId, 'children', { layout: { ...DEFAULT_LAYOUT } });
+    scene.updateComponent(wrapperId, 'children', { layout: { ...DEFAULT_LAYOUT_CONFIG } });
     selection.setSelection([wrapperId]);
     return;
   }
 
-  const inferred = inferAutoLayoutConfig(graph, topLevel);
-  const sortedIds = sortByPrimaryAxis(graph, topLevel, inferred.mode);
-  const wrapperId = wrapInFrame(sortedIds);
+  const sortedIds = sortAndInfer(graph, topLevel);
+  const wrapperId = wrapInFrame(sortedIds.ids);
   if (!wrapperId) return;
-  scene.updateComponent(wrapperId, 'children', { layout: inferred });
+  scene.updateComponent(wrapperId, 'children', { layout: sortedIds.layout });
   selection.setSelection([wrapperId]);
 }
 
-function toggleOnFrame(
-  nodeId: string,
-  children: NonNullable<ReturnType<SceneGraph['getNode']>>['components']['children'],
-): void {
-  const scene = useSceneStore.getState();
-  const graph = scene.graph;
-
-  if (children && 'layout' in children && children.layout) {
-    scene.updateComponent(nodeId, 'children', { layout: null });
-    for (const childId of children.childrenIds) {
-      const child = graph.getNode(childId);
-      if (child?.components.layoutChild) {
-        scene.removeComponent(childId, 'layoutChild');
-      }
-    }
+function toggleOnFrame(nodeId: string, currentLayout: unknown): void {
+  if (currentLayout) {
+    removeAutoLayoutFromFrame(nodeId);
     return;
   }
-
-  scene.updateComponent(nodeId, 'children', { layout: { ...DEFAULT_LAYOUT } });
+  useSceneStore
+    .getState()
+    .updateComponent(nodeId, 'children', { layout: { ...DEFAULT_LAYOUT_CONFIG } });
 }
 
-function inferAutoLayoutConfig(graph: SceneGraph, ids: string[]): LayoutConfig {
+/** Sort selected ids along the inferred primary axis and return the matching layout. */
+function sortAndInfer(graph: SceneGraph, ids: string[]) {
   const bounds = ids.map((id) => getNodeWorldBounds(graph, id));
-
-  const spreadX =
-    Math.max(...bounds.map((b) => b.x + b.width)) -
-    Math.min(...bounds.map((b) => b.x));
-  const spreadY =
-    Math.max(...bounds.map((b) => b.y + b.height)) -
-    Math.min(...bounds.map((b) => b.y));
-
-  const mode: LayoutMode = spreadX >= spreadY ? 'horizontal' : 'vertical';
-
-  const sorted = [...bounds].sort((a, b) =>
-    mode === 'horizontal' ? a.x - b.x : a.y - b.y,
-  );
-  let totalGap = 0;
-  let gapCount = 0;
-  for (let i = 1; i < sorted.length; i++) {
-    const prev = sorted[i - 1]!;
-    const curr = sorted[i]!;
-    const gap =
-      mode === 'horizontal'
-        ? curr.x - (prev.x + prev.width)
-        : curr.y - (prev.y + prev.height);
-    if (gap >= 0) {
-      totalGap += gap;
-      gapCount++;
-    }
-  }
-  const gap = gapCount > 0 ? Math.round(totalGap / gapCount) : 0;
-
-  const crossAxisAlign = inferCrossAlign(bounds, mode);
-
-  return {
-    mode,
-    primaryAxisAlign: 'min',
-    crossAxisAlign,
-    paddingTop: 0,
-    paddingRight: 0,
-    paddingBottom: 0,
-    paddingLeft: 0,
-    gap: Math.max(0, gap),
-    itemReverseZIndex: false,
-    widthSizing: 'hug',
-    heightSizing: 'hug',
-  };
-}
-
-function inferCrossAlign(
-  bounds: ReturnType<typeof getNodeWorldBounds>[],
-  mode: LayoutMode,
-): CrossAxisAlign {
-  const tolerance = 1;
-  const crossStart = (b: { x: number; y: number }) =>
-    mode === 'horizontal' ? b.y : b.x;
-  const crossEnd = (b: { x: number; y: number; width: number; height: number }) =>
-    mode === 'horizontal' ? b.y + b.height : b.x + b.width;
-
-  const minEdge = Math.min(...bounds.map(crossStart));
-  const maxEdge = Math.max(...bounds.map(crossEnd));
-  const centerLine = (minEdge + maxEdge) / 2;
-
-  const allAtMin = bounds.every((b) => Math.abs(crossStart(b) - minEdge) < tolerance);
-  if (allAtMin) return 'min';
-
-  const allAtMax = bounds.every((b) => Math.abs(crossEnd(b) - maxEdge) < tolerance);
-  if (allAtMax) return 'max';
-
-  const allCentered = bounds.every((b) => {
-    const c = (crossStart(b) + crossEnd(b)) / 2;
-    return Math.abs(c - centerLine) < tolerance;
-  });
-  if (allCentered) return 'center';
-
-  return 'min';
-}
-
-function sortByPrimaryAxis(
-  graph: SceneGraph,
-  ids: string[],
-  mode: LayoutMode,
-): string[] {
-  return [...ids].sort((aId, bId) => {
-    const a = getNodeWorldBounds(graph, aId);
-    const b = getNodeWorldBounds(graph, bId);
-    return mode === 'horizontal' ? a.x - b.x : a.y - b.y;
-  });
+  const layout = inferLayoutFromBounds(bounds);
+  const sorted = sortByPrimaryAxis(ids, (id) => getNodeWorldBounds(graph, id), layout.mode);
+  return { ids: sorted, layout };
 }
