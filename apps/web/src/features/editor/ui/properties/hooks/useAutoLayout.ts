@@ -1,19 +1,6 @@
 import { useSceneStore } from '@/features/editor/core/stores/scene';
-import type { LayoutConfig, LayoutChildConfig } from '@repo/engine/layout';
-
-const DEFAULT_LAYOUT: LayoutConfig = {
-  mode: 'vertical',
-  primaryAxisAlign: 'min',
-  crossAxisAlign: 'min',
-  paddingTop: 0,
-  paddingRight: 0,
-  paddingBottom: 0,
-  paddingLeft: 0,
-  gap: 0,
-  itemReverseZIndex: false,
-  widthSizing: 'hug',
-  heightSizing: 'hug',
-};
+import { DEFAULT_LAYOUT_CONFIG, type LayoutConfig, type LayoutChildConfig } from '@repo/engine/layout';
+import { removeAutoLayoutFromFrame } from '@/features/editor/core/operations/removeAutoLayoutFromFrame';
 
 export function useAutoLayout(nodeId: string) {
   const updateComponent = useSceneStore((s) => s.updateComponent);
@@ -23,27 +10,14 @@ export function useAutoLayout(nodeId: string) {
   const hasAutoLayout = layout !== null && layout !== undefined;
 
   const getNode = useSceneStore((s) => s.getNode);
-  const removeComponent = useSceneStore((s) => s.removeComponent);
 
   const addAutoLayout = (mode?: LayoutConfig['mode']) => {
     updateComponent(nodeId, 'children', {
-      layout: mode ? { ...DEFAULT_LAYOUT, mode } : DEFAULT_LAYOUT,
+      layout: mode ? { ...DEFAULT_LAYOUT_CONFIG, mode } : { ...DEFAULT_LAYOUT_CONFIG },
     });
   };
 
-  const removeAutoLayout = () => {
-    // Clean up layoutChild on all children before removing layout
-    const node = getNode(nodeId);
-    if (node?.components.children) {
-      for (const childId of node.components.children.childrenIds) {
-        const child = getNode(childId);
-        if (child?.components.layoutChild) {
-          removeComponent(childId, 'layoutChild');
-        }
-      }
-    }
-    updateComponent(nodeId, 'children', { layout: null });
-  };
+  const removeAutoLayout = () => removeAutoLayoutFromFrame(nodeId);
 
   const setLayoutProp = <K extends keyof LayoutConfig>(key: K, value: LayoutConfig[K]) => {
     if (!layout) return;
