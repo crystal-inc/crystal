@@ -27,7 +27,7 @@ export function PaintRow({
   extraPickerTabs,
 }: PaintRowProps) {
   return (
-    <InputRow className="group">
+    <InputRow>
       <ColorInput
         paint={paint}
         opacity={opacity}
@@ -51,7 +51,6 @@ export function PaintRow({
       <IconButton
         icon={visible ? Eye : EyeOff}
         variant="compact"
-        className="opacity-60 group-hover:opacity-100 transition-opacity"
         onClick={onToggleVisibility}
       />
       <IconButton icon={Minus} variant="compact" onClick={onRemove} />

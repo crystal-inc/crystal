@@ -2,6 +2,7 @@ import { useState, type ReactNode } from 'react';
 import { Braces } from 'lucide-react';
 import { rgbaToHex, type Paint } from '@repo/paint';
 import { ColorSwatch, ColorPickerPopover } from '@repo/ui-kit/color';
+import { Input } from '@repo/ui-kit/inputs/Input';
 import type { BindingTarget } from '@repo/engine/variables';
 import { useNodeBindings, getBindingForTarget, useDetachOnEdit } from '@/features/variables/shared/hooks';
 import { applyVariableBinding, removeVariableBinding } from '@/features/editor/core/operations/variables';
@@ -51,7 +52,7 @@ export function ColorInput({
   }
 
   return (
-    <>
+    <div className="flex items-center gap-1.5 flex-1 group min-w-0">
       <ColorSwatch paint={paint} size={18} onClick={openColorPicker} />
       {colorRect && (
         <ColorPickerPopover
@@ -77,13 +78,9 @@ export function ColorInput({
       )}
 
       {hasBinding && !binding && (
-        <button
-          onClick={openVariablePicker}
-          className="p-0.5 rounded opacity-0 group-hover:opacity-60 hover:!opacity-100 transition-opacity"
-          title="Bind variable"
-        >
-          <Braces size={10} className="text-[var(--foreground-muted)]" />
-        </button>
+        <Input.HoverAction onClick={openVariablePicker}>
+          <Braces size={10} />
+        </Input.HoverAction>
       )}
 
       {variableRect && hasBinding && (
@@ -96,6 +93,6 @@ export function ColorInput({
           onClose={() => setVariableRect(null)}
         />
       )}
-    </>
+    </div>
   );
 }
