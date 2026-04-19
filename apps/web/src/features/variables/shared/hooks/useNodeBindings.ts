@@ -5,14 +5,14 @@ import { bindingTargetKey, type BindingTarget } from '@repo/engine/variables';
 
 /**
  * Returns the variable bindings for a node.
- * Subscribes to scene version for reactivity.
+ * Subscribes to per-node version for surgical re-renders.
  */
 export function useNodeBindings(nodeId: string): Record<string, VariableBinding> {
-  const version = useSceneStore((s) => s.version);
+  const nodeVersion = useSceneStore((s) => s.getNodeVersion(nodeId));
   return useMemo(() => {
     const node = useSceneStore.getState().graph.getNode(nodeId);
     return node?.components.variableBindings?.bindings ?? {};
-  }, [nodeId, version]);
+  }, [nodeId, nodeVersion]);
 }
 
 /**
