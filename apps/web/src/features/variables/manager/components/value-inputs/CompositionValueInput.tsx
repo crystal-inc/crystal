@@ -1,9 +1,9 @@
 import type { TypedValue, VariableType, CompositionValue } from '@repo/engine/variables';
 import { getDefaultValue } from '@repo/engine/variables';
-import { rgbaToHex, hexToRgba, rgbaToCss, isRGBA, BLACK } from '@repo/paint';
 import { ReferenceInput } from '@/features/variables/shared/components/ReferenceInput';
 import { Plus, Trash2 } from 'lucide-react';
 import { useState } from 'react';
+import { ColorField } from './TypedField';
 
 interface Props {
   value: TypedValue<VariableType>;
@@ -54,24 +54,11 @@ function RawValueField({
   onChange: (tv: TypedValue<VariableType>) => void;
 }) {
   if (expectedType === 'color') {
-    const rgba =
-      typedValue.kind === 'raw' && isRGBA(typedValue.value) ? typedValue.value : BLACK;
-    const hex = rgbaToHex(rgba);
     return (
-      <div className="flex items-center gap-1.5 flex-1 min-w-0">
-        <span
-          className="w-5 h-5 rounded border border-[var(--panel-separator)] shrink-0"
-          style={{ backgroundColor: rgbaToCss(rgba) }}
-        />
-        <input
-          className={inputClass}
-          value={hex}
-          onChange={(e) => {
-            const parsed = hexToRgba(e.target.value);
-            if (parsed) onChange({ kind: 'raw', value: parsed });
-          }}
-        />
-      </div>
+      <ColorField
+        typedValue={typedValue as TypedValue<'color'>}
+        onChange={onChange as (tv: TypedValue<'color'>) => void}
+      />
     );
   }
 

@@ -59,17 +59,14 @@ function Trigger({ children }: { children: ReactNode }): JSX.Element {
 function Content({ children }: { children: ReactNode }): JSX.Element | null {
   const { state, actions, meta } = useCtx();
   const anchor = state.isOpen ? { x: state.x, y: state.y } : undefined;
-  const { ref: anchorRef, pos } = useAnchorPosition(anchor, state.isOpen);
+  const { ref, pos } = useAnchorPosition(anchor, state.isOpen, meta.menuRef);
 
   if (!state.isOpen) return null;
 
   return (
     <Portal>
       <div
-        ref={(el) => {
-          (anchorRef as React.MutableRefObject<HTMLDivElement | null>).current = el;
-          (meta.menuRef as React.MutableRefObject<HTMLDivElement | null>).current = el;
-        }}
+        ref={ref}
         className="fixed z-50 min-w-[160px] py-1 rounded-lg"
         style={{
           left: pos?.left ?? state.x,

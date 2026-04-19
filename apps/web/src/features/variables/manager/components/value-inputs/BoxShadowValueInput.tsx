@@ -1,9 +1,8 @@
 import type { TypedValue, VariableType, BoxShadowValue } from '@repo/engine/variables';
-import { getDefaultValue } from '@repo/engine/variables';
-import { rgbaToHex, hexToRgba, rgbaToCss, isRGBA, BLACK } from '@repo/paint';
-import { ReferenceInput } from '@/features/variables/shared/components/ReferenceInput';
+import { BLACK } from '@repo/paint';
 import { ChevronDown, ChevronRight, Plus, Trash2 } from 'lucide-react';
 import { useState } from 'react';
+import { TypedField } from './TypedField';
 
 interface Props {
   value: TypedValue<VariableType>;
@@ -12,77 +11,6 @@ interface Props {
 
 const inputClass =
   'h-7 px-2 rounded-md text-[11px] bg-[var(--panel-input-bg)] text-[var(--foreground)] border-none outline-none font-mono flex-1 min-w-0';
-
-function TypedField({
-  label,
-  typedValue,
-  expectedType,
-  onChange,
-}: {
-  label: string;
-  typedValue: TypedValue<VariableType>;
-  expectedType: VariableType;
-  onChange: (tv: TypedValue<VariableType>) => void;
-}) {
-  const isRef = typedValue.kind === 'reference';
-
-  return (
-    <div className="flex items-center gap-2">
-      <span className="text-[10px] text-[var(--foreground-muted)] w-16 shrink-0">{label}</span>
-      <ReferenceInput
-        referencePath={isRef ? typedValue.path : null}
-        expectedType={expectedType}
-        onSetReference={(path) => onChange({ kind: 'reference', path, expectedType })}
-        onClearReference={() => onChange(getDefaultValue(expectedType))}
-      >
-        {expectedType === 'color' ? (
-          <ColorField
-            typedValue={typedValue as TypedValue<'color'>}
-            onChange={onChange as (tv: TypedValue<'color'>) => void}
-          />
-        ) : (
-          <input
-            className={inputClass}
-            type="number"
-            value={typedValue.kind === 'raw' ? String(typedValue.value) : ''}
-            onChange={(e) => {
-              const num = Number(e.target.value);
-              if (!Number.isNaN(num)) onChange({ kind: 'raw', value: num });
-            }}
-          />
-        )}
-      </ReferenceInput>
-    </div>
-  );
-}
-
-function ColorField({
-  typedValue,
-  onChange,
-}: {
-  typedValue: TypedValue<'color'>;
-  onChange: (tv: TypedValue<'color'>) => void;
-}) {
-  const rgba = typedValue.kind === 'raw' && isRGBA(typedValue.value) ? typedValue.value : BLACK;
-  const hex = rgbaToHex(rgba);
-
-  return (
-    <div className="flex items-center gap-1.5 flex-1 min-w-0">
-      <span
-        className="w-5 h-5 rounded border border-[var(--panel-separator)] shrink-0"
-        style={{ backgroundColor: rgbaToCss(rgba) }}
-      />
-      <input
-        className={inputClass}
-        value={hex}
-        onChange={(e) => {
-          const parsed = hexToRgba(e.target.value);
-          if (parsed) onChange({ kind: 'raw', value: parsed });
-        }}
-      />
-    </div>
-  );
-}
 
 const SHADOW_TYPES = ['dropShadow', 'innerShadow'] as const;
 
@@ -151,11 +79,11 @@ function ShadowEntry({
               ))}
             </select>
           </div>
-          <TypedField label="X" typedValue={shadow.x} expectedType="dimension" onChange={(tv) => updateField('x', tv)} />
-          <TypedField label="Y" typedValue={shadow.y} expectedType="dimension" onChange={(tv) => updateField('y', tv)} />
-          <TypedField label="Blur" typedValue={shadow.blur} expectedType="dimension" onChange={(tv) => updateField('blur', tv)} />
-          <TypedField label="Spread" typedValue={shadow.spread} expectedType="dimension" onChange={(tv) => updateField('spread', tv)} />
-          <TypedField label="Color" typedValue={shadow.color} expectedType="color" onChange={(tv) => updateField('color', tv)} />
+          <TypedField label="X" labelWidth="w-16" typedValue={shadow.x} expectedType="dimension" onChange={(tv) => updateField('x', tv)} />
+          <TypedField label="Y" labelWidth="w-16" typedValue={shadow.y} expectedType="dimension" onChange={(tv) => updateField('y', tv)} />
+          <TypedField label="Blur" labelWidth="w-16" typedValue={shadow.blur} expectedType="dimension" onChange={(tv) => updateField('blur', tv)} />
+          <TypedField label="Spread" labelWidth="w-16" typedValue={shadow.spread} expectedType="dimension" onChange={(tv) => updateField('spread', tv)} />
+          <TypedField label="Color" labelWidth="w-16" typedValue={shadow.color} expectedType="color" onChange={(tv) => updateField('color', tv)} />
         </div>
       )}
     </div>

@@ -1,58 +1,9 @@
 import type { TypedValue, VariableType, TypographyValue } from '@repo/engine/variables';
-import { getDefaultValue } from '@repo/engine/variables';
-import { ReferenceInput } from '@/features/variables/shared/components/ReferenceInput';
+import { TypedField } from './TypedField';
 
 interface Props {
   value: TypedValue<VariableType>;
   onChange: (value: TypedValue<VariableType>) => void;
-}
-
-const inputClass =
-  'h-7 px-2 rounded-md text-[11px] bg-[var(--panel-input-bg)] text-[var(--foreground)] border-none outline-none font-mono flex-1 min-w-0';
-
-function TypedField({
-  label,
-  typedValue,
-  expectedType,
-  onChange,
-}: {
-  label: string;
-  typedValue: TypedValue<VariableType>;
-  expectedType: VariableType;
-  onChange: (tv: TypedValue<VariableType>) => void;
-}) {
-  const isRef = typedValue.kind === 'reference';
-  const raw = typedValue.kind === 'raw' ? String(typedValue.value) : '';
-
-  return (
-    <div className="flex items-center gap-2">
-      <span className="text-[10px] text-[var(--foreground-muted)] w-24 shrink-0">{label}</span>
-      <ReferenceInput
-        referencePath={isRef ? typedValue.path : null}
-        expectedType={expectedType}
-        onSetReference={(path) => onChange({ kind: 'reference', path, expectedType })}
-        onClearReference={() => onChange(getDefaultValue(expectedType))}
-      >
-        {expectedType === 'dimension' || expectedType === 'fontWeight' ? (
-          <input
-            className={inputClass}
-            type="number"
-            value={raw}
-            onChange={(e) => {
-              const num = Number(e.target.value);
-              if (!Number.isNaN(num)) onChange({ kind: 'raw', value: num });
-            }}
-          />
-        ) : (
-          <input
-            className={inputClass}
-            value={raw}
-            onChange={(e) => onChange({ kind: 'raw', value: e.target.value })}
-          />
-        )}
-      </ReferenceInput>
-    </div>
-  );
 }
 
 const DEFAULT_TYPOGRAPHY: TypographyValue = {

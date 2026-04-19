@@ -40,7 +40,7 @@ interface EditVariableModalProps {
 
 export function EditVariableModal({ setId, editPath, defaultType, onClose }: EditVariableModalProps) {
   const variableSet = useVariableSet(setId);
-  const { setVariable } = useVariableActions();
+  const { setVariable, removeVariable } = useVariableActions();
 
   const existing = editPath ? variableSet?.variables[editPath] : undefined;
   const isEditMode = editPath !== null && existing !== undefined;
@@ -69,6 +69,10 @@ export function EditVariableModal({ setId, editPath, defaultType, onClose }: Edi
     const trimmedName = name.trim();
     if (!trimmedName) return;
 
+    if (isEditMode && editPath !== trimmedName) {
+      removeVariable(setId, editPath);
+    }
+
     setVariable(setId, trimmedName, {
       name: trimmedName,
       type,
@@ -80,13 +84,14 @@ export function EditVariableModal({ setId, editPath, defaultType, onClose }: Edi
   }
 
   return (
-    <Dialog open onClose={onClose} backdrop className="w-[360px] p-0">
+    <Dialog open onClose={onClose} className="w-[360px] p-0">
       {/* Header */}
       <div className="flex items-center justify-between px-4 py-3 border-b border-[var(--panel-separator)]">
         <span className="text-sm font-medium text-[var(--foreground)]">
           {isEditMode ? 'Edit Variable' : 'New Variable'}
         </span>
         <button
+          type="button"
           className="p-1 rounded-md hover:bg-[var(--surface-hover)] text-[var(--foreground-muted)] transition-colors"
           onClick={onClose}
         >
@@ -174,12 +179,14 @@ export function EditVariableModal({ setId, editPath, defaultType, onClose }: Edi
       {/* Footer */}
       <div className="flex items-center justify-end gap-2 px-4 py-3 border-t border-[var(--panel-separator)]">
         <button
+          type="button"
           className="h-7 px-3 rounded-md text-[11px] text-[var(--foreground-muted)] hover:bg-[var(--surface-hover)] transition-colors"
           onClick={onClose}
         >
           Cancel
         </button>
         <button
+          type="button"
           className="h-7 px-3 rounded-md text-[11px] bg-[var(--foreground)] text-[var(--panel-bg)] font-medium transition-colors"
           onClick={handleSave}
           disabled={!name.trim()}

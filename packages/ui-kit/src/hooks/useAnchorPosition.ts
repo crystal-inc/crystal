@@ -1,4 +1,4 @@
-import { useState, useLayoutEffect, useRef } from 'react';
+import { useState, useLayoutEffect, useCallback, useRef } from 'react';
 
 interface AnchorPoint {
   x: number;
@@ -13,20 +13,34 @@ interface AnchorPosition {
 /**
  * Positions a floating element at an anchor point, flipping and clamping to stay within the viewport.
  *
- * Returns a ref to attach to the floating element and the computed `{ left, top }`.
+ * Returns a callback ref to attach to the floating element and the computed `{ left, top }`.
  * Position is `null` on first render (element hidden via `visibility: hidden` until measured).
+ *
+ * Pass `extraRef` to also assign the element to another ref (e.g., for click-outside detection).
  */
-export function useAnchorPosition(anchor: AnchorPoint | undefined, active: boolean) {
-  const ref = useRef<HTMLDivElement>(null);
+export function useAnchorPosition(
+  anchor: AnchorPoint | undefined,
+  active: boolean,
+  extraRef?: React.RefObject<HTMLDivElement | null>,
+) {
+  const elRef = useRef<HTMLDivElement | null>(null);
   const [pos, setPos] = useState<AnchorPosition | null>(null);
 
+  const ref = useCallback(
+    (el: HTMLDivElement | null) => {
+      elRef.current = el;
+      if (extraRef) (extraRef as React.MutableRefObject<HTMLDivElement | null>).current = el;
+    },
+    [extraRef],
+  );
+
   useLayoutEffect(() => {
-    if (!anchor || !active || !ref.current) {
+    if (!anchor || !active || !elRef.current) {
       setPos(null);
       return;
     }
 
-    const rect = ref.current.getBoundingClientRect();
+    const rect = elRef.current.getBoundingClientRect();
     const pad = 8;
 
     let left = anchor.x;

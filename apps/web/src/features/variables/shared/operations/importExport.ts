@@ -43,16 +43,24 @@ export async function importVariables(file: File): Promise<void> {
 
   if (obj.sets && obj.themes && obj.themeGroups) {
     // Full serialized variable store format — atomic replace
-    const newStore = deserializeVariableStore(obj as SerializedVariableStore);
-    store.replaceVariableStore(newStore.snapshot());
+    try {
+      const newStore = deserializeVariableStore(obj as SerializedVariableStore);
+      store.replaceVariableStore(newStore.snapshot());
+    } catch {
+      console.warn('[importVariables] Failed to parse variable store:', file.name);
+    }
   } else {
     // DTCG token file — import as a single set, atomic replace via snapshot
-    const variables = flattenDTCG(obj);
-    const name = file.name.replace(/\.(tokens\.json|tokens|json)$/, '') || 'Imported';
-    const newSet: VariableSet = { id: generateId(), name, variables };
+    try {
+      const variables = flattenDTCG(obj);
+      const name = file.name.replace(/\.(tokens\.json|tokens|json)$/, '') || 'Imported';
+      const newSet: VariableSet = { id: generateId(), name, variables };
 
-    const tempStore = new VariableStore();
-    tempStore.addSet(newSet);
-    store.replaceVariableStore(tempStore.snapshot());
+      const tempStore = new VariableStore();
+      tempStore.addSet(newSet);
+      store.replaceVariableStore(tempStore.snapshot());
+    } catch {
+      console.warn('[importVariables] Failed to parse DTCG tokens:', file.name);
+    }
   }
 }
