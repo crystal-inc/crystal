@@ -83,6 +83,7 @@ export function writeResolvedValue(
     }
 
     case 'text': {
+      if (!hasComponent(node, 'text')) break;
       const engineField = target.field === 'textCase' ? 'textTransform' : target.field;
       graph.updateComponent(nodeId, 'text', { [engineField]: value });
       break;

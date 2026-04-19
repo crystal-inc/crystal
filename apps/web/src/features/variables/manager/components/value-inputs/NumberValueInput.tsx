@@ -41,18 +41,24 @@ export function NumberValueInput({ value, onChange, variableType = 'number', exc
 
     const parsed = parseTypedValue(trimmed, variableType);
 
-    // For pure numeric raw values, ensure it's a number not string
-    if (parsed.kind === 'raw' && typeof parsed.value === 'string') {
-      const num = Number(parsed.value);
-      if (!Number.isNaN(num)) {
-        onChange({ kind: 'raw', value: num });
-        setText(String(num));
-        return;
-      }
+    // References and expressions are valid as-is
+    if (parsed.kind !== 'raw') {
+      onChange(parsed);
+      setText(toText(parsed));
+      return;
     }
 
-    onChange(parsed);
-    setText(toText(parsed));
+    // For raw values, ensure it's a valid number
+    const num = typeof parsed.value === 'number' ? parsed.value : Number(parsed.value);
+    if (!Number.isFinite(num)) {
+      // Reject NaN, Infinity, -Infinity, non-numeric strings
+      onChange({ kind: 'raw', value: 0 });
+      setText('0');
+      return;
+    }
+
+    onChange({ kind: 'raw', value: num });
+    setText(String(num));
   }
 
   return (

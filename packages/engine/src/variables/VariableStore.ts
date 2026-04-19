@@ -52,6 +52,7 @@ export class VariableStore {
   // --- Variables within sets ---
 
   setVariable(setId: string, path: string, variable: Variable): void {
+    if (!path.trim()) return;
     const set = this.sets.get(setId);
     if (!set) return;
     set.variables[path] = variable;
