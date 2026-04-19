@@ -69,14 +69,16 @@ function ExpandedContent() {
 
   // Single source of search filtering — used by both sidebar and variable list
   const lowerQuery = searchQuery.toLowerCase();
-  const matchingSetIds = useMemo(() => {
-    if (!lowerQuery) return undefined; // undefined = show all
-    const ids = new Set<string>();
+  // Single source of search filtering — Map<setId, matchCount> or undefined (no filter)
+  const searchMatches = useMemo(() => {
+    if (!lowerQuery) return undefined;
+    const matches = new Map<string, number>();
     for (const [id, set] of sets) {
-      if (set.name.toLowerCase().includes(lowerQuery)) { ids.add(id); continue; }
-      if (Object.keys(set.variables).some((path) => path.toLowerCase().includes(lowerQuery))) ids.add(id);
+      const count = Object.keys(set.variables).filter((path) => path.toLowerCase().includes(lowerQuery)).length;
+      const nameMatch = set.name.toLowerCase().includes(lowerQuery);
+      if (count > 0 || nameMatch) matches.set(id, count);
     }
-    return ids;
+    return matches;
   }, [sets, lowerQuery]);
 
   const handleCloseEdit = useCallback(() => {
@@ -138,7 +140,7 @@ function ExpandedContent() {
       {/* Body */}
       <div className="flex flex-1 min-h-0">
         {(activeTab === 'list' || activeTab === 'json') && (
-          <SetsSidebar activeSetId={activeSetId} onActiveSetChange={setActiveSetId} matchingSetIds={activeTab === 'list' ? matchingSetIds : undefined} />
+          <SetsSidebar activeSetId={activeSetId} onActiveSetChange={setActiveSetId} searchMatches={activeTab === 'list' ? searchMatches : undefined} />
         )}
 
         <div className="flex-1 flex flex-col min-h-0">
