@@ -4,14 +4,7 @@ import { useEffects } from '../hooks/useEffects';
 import { Properties } from '../index';
 import { IconButton } from '@repo/ui-kit/buttons/IconButton';
 import type { Effect } from '@repo/paint';
-import { EffectRow } from './EffectRow';
-
-const EFFECT_LABELS: Record<Effect['type'], string> = {
-  dropShadow: 'Drop Shadow',
-  innerShadow: 'Inner Shadow',
-  blur: 'Blur',
-  backgroundBlur: 'Background Blur',
-};
+import { EffectRow, EFFECT_LABELS } from './EffectRow';
 
 const EFFECT_TYPES: Effect['type'][] = ['dropShadow', 'innerShadow', 'blur', 'backgroundBlur'];
 
@@ -62,7 +55,8 @@ export function EffectsInputs({ nodeId }: { nodeId: string }) {
       <div className="flex flex-col gap-2 pt-1.5">
         {effects.map((effect, i) => (
           <EffectRow
-            key={i}
+            key={effect.referenceId ?? i}
+            nodeId={nodeId}
             effect={effect}
             onUpdate={(patch) => updateEffect(i, patch)}
             onRemove={() => removeEffect(i)}
