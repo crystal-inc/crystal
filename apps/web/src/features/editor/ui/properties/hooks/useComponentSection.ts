@@ -1,3 +1,4 @@
+import { useMemo } from 'react'
 import { useSceneStore } from '@/features/editor/core/stores/scene'
 import { hasComponent } from '@repo/engine/nodes'
 import { addVariant } from '@/features/editor/core/operations/component-nodes/addVariant'
@@ -7,17 +8,17 @@ export function useComponentSection(nodeId: string) {
   const updateComponent = useSceneStore((s) => s.updateComponent)
   const updateNode = useSceneStore((s) => s.updateNode)
 
-  // Subscribe to the node itself. Every `updateComponent`/`updateNode` on
-  // this node produces a new node object (immutable spread in SceneGraph),
-  // so Zustand's Object.is comparison sees a different reference and
-  // re-renders. Same pattern as useFill/useText/useTransform.
-  const node = useSceneStore((s) => s.graph.getNode(nodeId))
+  // Per-node version for this node's own changes
+  const nodeVersion = useSceneStore((s) => s.getNodeVersion(nodeId))
+
+  const node = useMemo(
+    () => useSceneStore.getState().graph.getNode(nodeId),
+    [nodeId, nodeVersion],
+  )
 
   // Extra signature subscription for variant list changes that happen on
-  // OTHER nodes (the set's childrenIds, each variant's name). These don't
-  // change `node` itself so we need a separate trigger. Returns a string
-  // so Zustand compares by value via Object.is — re-renders only on real
-  // changes, not on every mutation.
+  // OTHER nodes (the set's childrenIds, each variant's name). Returns a
+  // string so Zustand compares by value — re-renders only on real changes.
   useSceneStore((s) => {
     const n = s.graph.getNode(nodeId)
     if (!n) return ''
