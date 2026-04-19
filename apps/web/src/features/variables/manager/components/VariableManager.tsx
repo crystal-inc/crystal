@@ -54,9 +54,9 @@ export function VariableManager({ open, onClose, anchor }: VariableManagerProps)
   }, []);
 
   return (
-    <Dialog open={open} onClose={onClose} anchor={anchor} className="w-[720px] h-[520px] p-0 flex flex-col">
-      {/* Header */}
-      <div className="flex items-center justify-between px-4 py-3 border-b border-[var(--panel-separator)]">
+    <Dialog open={open} onClose={onClose} anchor={anchor} className="w-[560px] h-[480px] p-0 flex flex-col">
+      {/* Header — drag handle for anchored dialog */}
+      <div data-dialog-header className="flex items-center justify-between px-4 py-3 border-b border-[var(--panel-separator)] cursor-grab active:cursor-grabbing">
         <span className="text-sm font-medium text-[var(--foreground)]">Variables</span>
         <div className="flex items-center gap-2">
           <ThemeSelector />

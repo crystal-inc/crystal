@@ -14,15 +14,17 @@ interface DialogProps {
   onClose: () => void;
   /** When provided, dialog opens at this position instead of centered. Dialog becomes draggable. */
   anchor?: AnchorPoint;
+  /** Close when clicking outside the dialog. Default: true. */
+  closeOnOutsideClick?: boolean;
   className?: string;
   children: ReactNode;
 }
 
-const INTERACTIVE = 'button, input, select, textarea, [data-menu-item], a';
+const DRAG_HANDLE = '[data-dialog-header]';
 
-/** Portal-based dialog with glass morphism styling, Escape-to-close, and click-outside-to-close.
+/** Portal-based dialog with glass morphism styling, Escape-to-close.
  *  Pass `anchor` to open at a specific position and enable dragging. */
-export function Dialog({ open, onClose, anchor, className, children }: DialogProps): JSX.Element | null {
+export function Dialog({ open, onClose, anchor, closeOnOutsideClick = false, className, children }: DialogProps): JSX.Element | null {
   if (!open) return null;
 
   const isAnchored = !!anchor;
@@ -30,11 +32,11 @@ export function Dialog({ open, onClose, anchor, className, children }: DialogPro
   return createPortal(
     <div
       className={cn(
-        'fixed inset-0 z-50',
-        !isAnchored && 'flex items-center justify-center',
+        'fixed z-50',
+        isAnchored ? 'inset-0 pointer-events-none' : 'inset-0 flex items-center justify-center',
       )}
       onPointerDown={(e) => {
-        if (e.target === e.currentTarget) onClose();
+        if (closeOnOutsideClick && e.target === e.currentTarget) onClose();
       }}
       onKeyDown={(e) => {
         if (e.key === 'Escape') {
@@ -73,7 +75,8 @@ function DraggableContent({
   const dragStart = useRef<{ px: number; py: number; startLeft: number; startTop: number } | null>(null);
 
   function handlePointerDown(e: ReactPointerEvent<HTMLDivElement>) {
-    if ((e.target as HTMLElement).closest(INTERACTIVE)) return;
+    // Only drag when grabbing the header area
+    if (!(e.target as HTMLElement).closest(DRAG_HANDLE)) return;
     const el = containerRef.current;
     if (!el) return;
 
@@ -105,7 +108,7 @@ function DraggableContent({
         containerRef.current = el;
         anchorRef(el);
       }}
-      className="fixed"
+      className="fixed pointer-events-auto"
       style={{
         left: anchor.x,
         top: anchor.y,
