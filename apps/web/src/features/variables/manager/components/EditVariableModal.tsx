@@ -6,6 +6,31 @@ import { useVariableSet, useVariableActions } from '../../shared/hooks';
 import { VARIABLE_TYPE_GROUPS, VARIABLE_TYPE_LABELS } from '../../shared/constants';
 import { ValueInputSwitch } from './ValueInputSwitch';
 
+const SCOPES_BY_TYPE: Partial<Record<VariableType, { value: string; label: string }[]>> = {
+  color: [
+    { value: 'ALL_FILLS', label: 'All Fills' },
+    { value: 'FRAME_FILL', label: 'Frame Fill' },
+    { value: 'SHAPE_FILL', label: 'Shape Fill' },
+    { value: 'TEXT_FILL', label: 'Text Fill' },
+    { value: 'STROKE_COLOR', label: 'Stroke Color' },
+    { value: 'EFFECT_COLOR', label: 'Effect Color' },
+  ],
+  dimension: [
+    { value: 'FONT_SIZE', label: 'Font Size' },
+    { value: 'LINE_HEIGHT', label: 'Line Height' },
+    { value: 'LETTER_SPACING', label: 'Letter Spacing' },
+    { value: 'PARAGRAPH_SPACING', label: 'Paragraph Spacing' },
+    { value: 'SPACING', label: 'Spacing' },
+    { value: 'GAP', label: 'Gap' },
+    { value: 'PADDING', label: 'Padding' },
+    { value: 'SIZING', label: 'Sizing' },
+    { value: 'WIDTH_HEIGHT', label: 'Width / Height' },
+    { value: 'BORDER_RADIUS', label: 'Border Radius' },
+    { value: 'BORDER_WIDTH', label: 'Border Width' },
+    { value: 'EFFECT_DIMENSION', label: 'Effect Dimension' },
+  ],
+};
+
 interface EditVariableModalProps {
   setId: string;
   editPath: string | null;
@@ -26,10 +51,18 @@ export function EditVariableModal({ setId, editPath, defaultType, onClose }: Edi
     existing?.value ?? getDefaultValue(type),
   );
   const [description, setDescription] = useState(existing?.description ?? '');
+  const [scopes, setScopes] = useState<string[]>(existing?.scopes ?? []);
 
   function handleTypeChange(newType: VariableType) {
     setType(newType);
     setValue(getDefaultValue(newType));
+    setScopes([]);
+  }
+
+  function toggleScope(scope: string) {
+    setScopes((prev) =>
+      prev.includes(scope) ? prev.filter((s) => s !== scope) : [...prev, scope],
+    );
   }
 
   function handleSave() {
@@ -41,6 +74,7 @@ export function EditVariableModal({ setId, editPath, defaultType, onClose }: Edi
       type,
       value,
       description: description.trim() || undefined,
+      scopes: scopes.length > 0 ? scopes : undefined,
     });
     onClose();
   }
@@ -109,6 +143,32 @@ export function EditVariableModal({ setId, editPath, defaultType, onClose }: Edi
             placeholder="Optional"
           />
         </fieldset>
+
+        {/* Scoping */}
+        {SCOPES_BY_TYPE[type] && (
+          <fieldset className="flex flex-col gap-1">
+            <label className="text-[11px] text-[var(--foreground-muted)]">Scoping</label>
+            <div className="flex flex-wrap gap-1">
+              {SCOPES_BY_TYPE[type]!.map((scope) => {
+                const active = scopes.includes(scope.value);
+                return (
+                  <button
+                    key={scope.value}
+                    type="button"
+                    className={`h-6 px-2 rounded-md text-[10px] transition-colors ${
+                      active
+                        ? 'bg-[var(--foreground)] text-[var(--panel-bg)]'
+                        : 'bg-[var(--panel-input-bg)] text-[var(--foreground-muted)] hover:bg-[var(--surface-hover)]'
+                    }`}
+                    onClick={() => toggleScope(scope.value)}
+                  >
+                    {scope.label}
+                  </button>
+                );
+              })}
+            </div>
+          </fieldset>
+        )}
       </div>
 
       {/* Footer */}
