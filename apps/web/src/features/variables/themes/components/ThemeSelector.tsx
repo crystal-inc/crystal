@@ -30,7 +30,20 @@ export function ThemeSelector() {
     return () => document.removeEventListener('pointerdown', handlePointerDown);
   }, [dropdownOpen]);
 
-  if (groups.size === 0) return null;
+  if (groups.size === 0) {
+    return (
+      <>
+        <button
+          type="button"
+          className="h-7 px-2 rounded-md text-[11px] text-[var(--foreground-muted)] hover:text-[var(--foreground)] hover:bg-[var(--surface-hover)] transition-colors"
+          onClick={() => setManageOpen(true)}
+        >
+          + Theme
+        </button>
+        <ManageThemesModal open={manageOpen} onClose={() => setManageOpen(false)} />
+      </>
+    );
+  }
 
   // Build active theme label
   const activeNames: string[] = [];
