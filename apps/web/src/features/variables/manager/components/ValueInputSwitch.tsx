@@ -1,4 +1,4 @@
-import { COMPOSITE_VARIABLE_TYPES, type VariableType, type TypedValue } from '@repo/engine/variables';
+import type { VariableType, TypedValue } from '@repo/engine/variables';
 import { TEXT_CASE_OPTIONS, TEXT_DECORATION_OPTIONS } from '../../shared/constants';
 import {
   ColorValueInput,
@@ -6,6 +6,11 @@ import {
   StringValueInput,
   BooleanValueInput,
   SelectValueInput,
+  TypographyValueInput,
+  BoxShadowValueInput,
+  BorderValueInput,
+  GradientValueInput,
+  CompositionValueInput,
 } from './value-inputs';
 
 interface Props {
@@ -15,15 +20,18 @@ interface Props {
 }
 
 export function ValueInputSwitch({ type, value, onChange }: Props) {
-  if (COMPOSITE_VARIABLE_TYPES.has(type)) {
-    return (
-      <span className="text-[11px] text-[var(--foreground-muted)] italic">
-        Composite editing coming soon
-      </span>
-    );
-  }
-
   switch (type) {
+    case 'typography':
+      return <TypographyValueInput value={value} onChange={onChange} />;
+    case 'boxShadow':
+      return <BoxShadowValueInput value={value} onChange={onChange} />;
+    case 'border':
+      return <BorderValueInput value={value} onChange={onChange} />;
+    case 'gradient':
+      return <GradientValueInput value={value} onChange={onChange} />;
+    case 'composition':
+      return <CompositionValueInput value={value} onChange={onChange} />;
+
     case 'color':
       return (
         <ColorValueInput
