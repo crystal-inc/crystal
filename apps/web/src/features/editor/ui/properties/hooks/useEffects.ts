@@ -35,9 +35,5 @@ export function useEffects(nodeId: string) {
       const next = effects.map((e, i) => (i === index ? { ...e, ...patch } as Effect : e));
       updateComponent(nodeId, 'effects', { effects: next });
     },
-    toggleEffectVisibility: (index: number) => {
-      const next = effects.map((e, i) => (i === index ? { ...e, visible: !e.visible } as Effect : e));
-      updateComponent(nodeId, 'effects', { effects: next });
-    },
   };
 }
