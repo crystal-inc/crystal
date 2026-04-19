@@ -3,3 +3,8 @@ export { NumberValueInput } from './NumberValueInput';
 export { StringValueInput } from './StringValueInput';
 export { BooleanValueInput } from './BooleanValueInput';
 export { SelectValueInput } from './SelectValueInput';
+export { TypographyValueInput } from './TypographyValueInput';
+export { BoxShadowValueInput } from './BoxShadowValueInput';
+export { BorderValueInput } from './BorderValueInput';
+export { GradientValueInput } from './GradientValueInput';
+export { CompositionValueInput } from './CompositionValueInput';
