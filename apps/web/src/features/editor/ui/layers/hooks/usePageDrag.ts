@@ -1,5 +1,5 @@
 import { useState, useMemo, useCallback, useEffect } from 'react'
-import { useWindowEvent } from '@repo/ui-kit/hooks/useWindowEvent'
+import { useWindowEvent } from '@repo/ui-kit/hooks'
 import type { DragEndEvent } from '@repo/ui-kit/list/drag'
 import { PageDragController, type PageDropIntent } from '@/features/editor/core/utils/PageDragController'
 

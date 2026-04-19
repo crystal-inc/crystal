@@ -1,5 +1,5 @@
 import { useState, useMemo, useCallback, useEffect } from 'react'
-import { useWindowEvent } from '@repo/ui-kit/hooks/useWindowEvent'
+import { useWindowEvent } from '@repo/ui-kit/hooks'
 import type { DragEndEvent } from '@repo/ui-kit/list/drag'
 import { useSceneStore } from '@/features/editor/core/stores/scene'
 import { trySetEscapeLock, trySetEnterLock } from '@/features/editor/core/operations/locks'
