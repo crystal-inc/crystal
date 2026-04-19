@@ -1,5 +1,5 @@
-import { useState, useCallback } from 'react';
-import { X } from 'lucide-react';
+import { useState, useCallback, useRef } from 'react';
+import { X, Upload, Download } from 'lucide-react';
 import { cn } from '@repo/ui-kit/utils/cn';
 import { Dialog } from '@repo/ui-kit/containers/Dialog';
 import type { VariableType } from '@repo/engine/variables';
@@ -9,6 +9,7 @@ import { VariableList } from './VariableList';
 import { EditVariableModal } from './EditVariableModal';
 import { SearchResults } from './SearchResults';
 import { InspectView } from './InspectView';
+import { exportVariables, importVariables } from '../../shared/operations/importExport';
 
 type ManagerTab = 'list' | 'inspect' | 'json';
 
@@ -24,6 +25,8 @@ export function VariableManager({ open, onClose }: VariableManagerProps) {
   const [searchQuery, setSearchQuery] = useState('');
   const [activeTab, setActiveTab] = useState<ManagerTab>('list');
 
+  const fileInputRef = useRef<HTMLInputElement>(null);
+
   const showEditModal = editingPath !== null || creatingType !== null;
 
   const handleCloseEdit = useCallback(() => {
@@ -36,6 +39,18 @@ export function VariableManager({ open, onClose }: VariableManagerProps) {
     setSearchQuery('');
   }, []);
 
+  const handleImport = useCallback(() => {
+    fileInputRef.current?.click();
+  }, []);
+
+  const handleFileChange = useCallback((e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (file) {
+      importVariables(file);
+      e.target.value = '';
+    }
+  }, []);
+
   return (
     <Dialog open={open} onClose={onClose} className="w-[720px] h-[520px] p-0 flex flex-col">
       {/* Header */}
@@ -43,6 +58,29 @@ export function VariableManager({ open, onClose }: VariableManagerProps) {
         <span className="text-sm font-medium text-[var(--foreground)]">Variables</span>
         <div className="flex items-center gap-2">
           <ThemeSelector />
+          <input
+            ref={fileInputRef}
+            type="file"
+            accept=".json,.tokens,.tokens.json"
+            className="hidden"
+            onChange={handleFileChange}
+          />
+          <button
+            type="button"
+            className="p-1 rounded-md hover:bg-[var(--surface-hover)] text-[var(--foreground-muted)] transition-colors"
+            title="Import variables"
+            onClick={handleImport}
+          >
+            <Upload size={14} />
+          </button>
+          <button
+            type="button"
+            className="p-1 rounded-md hover:bg-[var(--surface-hover)] text-[var(--foreground-muted)] transition-colors"
+            title="Export variables"
+            onClick={exportVariables}
+          >
+            <Download size={14} />
+          </button>
           <button
             className="p-1 rounded-md hover:bg-[var(--surface-hover)] text-[var(--foreground-muted)] transition-colors"
             onClick={onClose}
