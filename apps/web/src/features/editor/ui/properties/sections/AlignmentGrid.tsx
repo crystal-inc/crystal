@@ -8,7 +8,7 @@ type Pos = 'min' | 'center' | 'max';
 const POSITIONS: Pos[] = ['min', 'center', 'max'];
 
 /**
- * 9-point alignment grid (Figma-style). Each cell maps to a `(primary, cross)`
+ * 9-point alignment grid. Each cell maps to a `(primary, cross)`
  * alignment pair; clicking a cell sets both at once.
  *
  * For horizontal layout, columns map to primary, rows to cross.
