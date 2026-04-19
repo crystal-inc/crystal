@@ -1,35 +1,76 @@
+import { useState, useRef } from 'react';
 import type { TypedValue, VariableType } from '@repo/engine/variables';
+import { parseTypedValue } from '@repo/engine/variables';
+import { VariableAutocomplete } from '@/features/variables/shared/components/VariableAutocomplete';
+
+/** All numeric-resolving types — shown as autocomplete suggestions in number inputs. */
+const NUMERIC_TYPES: VariableType[] = ['number', 'dimension', 'opacity', 'duration', 'fontWeight'];
 
 interface Props {
   value: TypedValue<VariableType>;
   onChange: (value: TypedValue<VariableType>) => void;
+  /** Actual variable type — used for expectedType on references. Default: 'number'. */
+  variableType?: VariableType;
+  /** Path of the variable being edited — excluded from autocomplete. */
+  excludePath?: string;
 }
 
-export function NumberValueInput({ value, onChange }: Props) {
-  const display =
-    value.kind === 'reference' ? value.path :
-    value.kind === 'expression' ? value.expr :
-    String(value.value);
+function toText(value: TypedValue<VariableType>): string {
+  if (value.kind === 'reference') return `{${value.path}}`;
+  if (value.kind === 'expression') return value.expr;
+  return String(value.value);
+}
 
-  function handleChange(raw: string) {
-    const trimmed = raw.trim();
+export function NumberValueInput({ value, onChange, variableType = 'number', excludePath }: Props) {
+  const [text, setText] = useState(() => toText(value));
+  const focusedRef = useRef(false);
 
-    if (trimmed.startsWith('{') && trimmed.endsWith('}')) {
-      onChange({ kind: 'reference', path: trimmed.slice(1, -1), expectedType: 'number' });
+  // Sync when external value changes while not focused
+  const externalText = toText(value);
+  if (!focusedRef.current && text !== externalText) {
+    setText(externalText);
+  }
+
+  function handleCommit(committed: string) {
+    const trimmed = committed.trim();
+    if (!trimmed) {
+      onChange({ kind: 'raw', value: 0 });
+      setText('0');
       return;
     }
 
-    const num = Number(trimmed);
-    if (!Number.isNaN(num)) {
-      onChange({ kind: 'raw', value: num });
+    const parsed = parseTypedValue(trimmed, variableType);
+
+    // For pure numeric raw values, ensure it's a number not string
+    if (parsed.kind === 'raw' && typeof parsed.value === 'string') {
+      const num = Number(parsed.value);
+      if (!Number.isNaN(num)) {
+        onChange({ kind: 'raw', value: num });
+        setText(String(num));
+        return;
+      }
     }
+
+    onChange(parsed);
+    setText(toText(parsed));
   }
 
   return (
-    <input
-      className="h-7 px-2 rounded-md text-[11px] bg-[var(--panel-input-bg)] text-[var(--foreground)] border-none outline-none font-mono"
-      value={display}
-      onChange={(e) => handleChange(e.target.value)}
+    <VariableAutocomplete
+      text={text}
+      onTextChange={(t) => {
+        focusedRef.current = true;
+        setText(t);
+      }}
+      onCommit={(t) => {
+        focusedRef.current = false;
+        handleCommit(t);
+      }}
+      compatibleTypes={NUMERIC_TYPES}
+      variableType={variableType}
+      excludePath={excludePath}
+      className="h-7 w-full px-2 rounded-md text-[11px] bg-[var(--panel-input-bg)] text-[var(--foreground)] border-none outline-none font-mono"
+      placeholder="0"
     />
   );
 }

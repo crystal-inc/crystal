@@ -35,7 +35,7 @@ export function useVariableActions() {
  * Subscribe to wsVersion (primitive) to trigger re-renders on variable mutations.
  * Returns the current version — useMemo deps use this to create fresh snapshots.
  */
-function useVariableVersion(): number {
+export function useVariableVersion(): number {
   return useWorkspaceStore((s) => s.wsVersion);
 }
 

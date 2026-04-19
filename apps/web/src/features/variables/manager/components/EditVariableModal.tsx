@@ -135,7 +135,7 @@ export function EditVariableModal({ setId, editPath, defaultType, onClose }: Edi
         {/* Value */}
         <fieldset className="flex flex-col gap-1">
           <label className="text-[11px] text-[var(--foreground-muted)]">Value</label>
-          <ValueInputSwitch type={type} value={value} onChange={setValue} />
+          <ValueInputSwitch type={type} value={value} onChange={setValue} editingPath={editPath ?? undefined} />
         </fieldset>
 
         {/* Description */}

@@ -1,8 +1,19 @@
+import { useMemo } from 'react';
 import { rgbaToHex, rgbaToCss, isRGBA } from '@repo/paint';
-import type { Variable } from '@repo/engine/variables';
+import { resolveValue, type Variable, type ResolvedValue } from '@repo/engine/variables';
+import { useWorkspaceStore } from '@/features/editor/core/stores/workspace';
+import { useVariableVersion } from '../hooks/useVariables';
 
 interface ValuePreviewProps {
   variable: Variable;
+}
+
+function formatResolved(value: ResolvedValue): string {
+  if (typeof value === 'number') return String(Math.round(value * 1000) / 1000);
+  if (typeof value === 'boolean') return String(value);
+  if (typeof value === 'string') return value;
+  if (isRGBA(value)) return rgbaToHex(value);
+  return String(value);
 }
 
 /** Compact value preview for a variable — color swatch, number, ref arrow, etc. */
@@ -10,19 +21,11 @@ export function ValuePreview({ variable }: ValuePreviewProps) {
   const { value, type } = variable;
 
   if (value.kind === 'reference') {
-    return (
-      <span className="text-[10px] text-[var(--foreground-muted)] truncate max-w-[140px]">
-        → {value.path}
-      </span>
-    );
+    return <ReferencePreview path={value.path} variable={variable} />;
   }
 
   if (value.kind === 'expression') {
-    return (
-      <span className="text-[10px] font-mono text-[var(--foreground-muted)] truncate max-w-[140px]">
-        {value.expr}
-      </span>
-    );
+    return <ExpressionPreview variable={variable} />;
   }
 
   const raw = value.value;
@@ -50,6 +53,43 @@ export function ValuePreview({ variable }: ValuePreviewProps) {
   return (
     <span className="text-[10px] text-[var(--foreground-muted)] truncate max-w-[140px]">
       {String(raw)}
+    </span>
+  );
+}
+
+function useResolved(variable: Variable): string | null {
+  const v = useVariableVersion();
+  return useMemo(() => {
+    if (variable.value.kind === 'raw') return null;
+    const context = useWorkspaceStore.getState().workspace?.variableStore.getFlatContext();
+    if (!context) return null;
+    const result = resolveValue(variable.value, context);
+    if (result === undefined) return null;
+    return formatResolved(result);
+  }, [variable, v]);
+}
+
+function ReferencePreview({ path, variable }: { path: string; variable: Variable }) {
+  const resolved = useResolved(variable);
+  return (
+    <span className="flex items-center gap-1.5 text-[10px] text-[var(--foreground-muted)] truncate max-w-[180px]">
+      <span className="truncate">→ {path}</span>
+      {resolved !== null && (
+        <span className="font-mono opacity-60 shrink-0">= {resolved}</span>
+      )}
+    </span>
+  );
+}
+
+function ExpressionPreview({ variable }: { variable: Variable }) {
+  const resolved = useResolved(variable);
+  const expr = variable.value.kind === 'expression' ? variable.value.expr : '';
+  return (
+    <span className="flex items-center gap-1.5 text-[10px] text-[var(--foreground-muted)] truncate max-w-[180px]">
+      <span className="font-mono truncate">{expr}</span>
+      {resolved !== null && (
+        <span className="font-mono opacity-60 shrink-0">= {resolved}</span>
+      )}
     </span>
   );
 }
