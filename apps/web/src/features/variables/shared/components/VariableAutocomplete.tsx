@@ -8,6 +8,7 @@ import {
   type ResolvedValue,
 } from '@repo/engine/variables';
 import { rgbaToHex, isRGBA } from '@repo/paint';
+import { MAX_AUTOCOMPLETE_SUGGESTIONS } from '../constants';
 
 interface Suggestion {
   path: string;
@@ -99,7 +100,7 @@ export function VariableAutocomplete({
         results.push({ path, setName: set.name });
       }
     }
-    return results.slice(0, 10);
+    return results.slice(0, MAX_AUTOCOMPLETE_SUGGESTIONS);
   }, [partialRef, sets, compatibleTypes, excludePath]);
 
   // Resolve the current text to show a preview hint

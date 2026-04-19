@@ -237,5 +237,8 @@ export function evaluateExpression(
   const remaining = parser.peek();
   if (remaining.kind !== 'eof') return undefined;
 
+  // Guard against Infinity, -Infinity, and NaN from overflow or edge cases
+  if (!Number.isFinite(result)) return undefined;
+
   return result;
 }

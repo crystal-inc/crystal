@@ -71,7 +71,8 @@ function useResolved(variable: Variable): { text: string; error: boolean } | nul
 
 function ResolvedBadge({ resolved }: { resolved: { text: string; error: boolean } }) {
   return (
-    <span className={`font-mono shrink-0 ${resolved.error ? 'text-red-400/70' : 'opacity-60'}`}>
+    <span className={`font-mono shrink-0 flex items-center gap-1 ${resolved.error ? 'text-red-400/70' : 'opacity-60'}`}>
+      {resolved.error && <span className="w-1.5 h-1.5 rounded-full bg-red-400 shrink-0" />}
       = {resolved.text}
     </span>
   );
