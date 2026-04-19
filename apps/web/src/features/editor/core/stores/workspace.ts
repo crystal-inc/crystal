@@ -346,6 +346,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
     const { workspace } = get();
     if (!workspace) return;
     workspace.variableStore.restore(snapshot);
+    workspace.updatedAt = Date.now();
     propagateVariableThemeChange(workspace);
     set((s) => ({ wsVersion: s.wsVersion + 1 }));
   },

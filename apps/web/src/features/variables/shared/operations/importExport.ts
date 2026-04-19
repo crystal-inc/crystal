@@ -1,4 +1,5 @@
 import {
+  VariableStore,
   serializeVariableStore,
   deserializeVariableStore,
   flattenDTCG,
@@ -26,24 +27,32 @@ export function exportVariables(): void {
 
 export async function importVariables(file: File): Promise<void> {
   const text = await file.text();
-  const json = JSON.parse(text);
-  const store = useWorkspaceStore.getState();
 
-  if (json.sets && json.themes && json.themeGroups) {
-    // Full serialized variable store format
-    const newStore = deserializeVariableStore(json as SerializedVariableStore);
+  let json: unknown;
+  try {
+    json = JSON.parse(text);
+  } catch {
+    console.warn('[importVariables] Invalid JSON file:', file.name);
+    return;
+  }
+
+  if (typeof json !== 'object' || json === null) return;
+
+  const store = useWorkspaceStore.getState();
+  const obj = json as Record<string, unknown>;
+
+  if (obj.sets && obj.themes && obj.themeGroups) {
+    // Full serialized variable store format — atomic replace
+    const newStore = deserializeVariableStore(obj as SerializedVariableStore);
     store.replaceVariableStore(newStore.snapshot());
   } else {
-    // DTCG token file — import as a single set
-    const variables = flattenDTCG(json);
+    // DTCG token file — import as a single set, atomic replace via snapshot
+    const variables = flattenDTCG(obj);
     const name = file.name.replace(/\.(tokens\.json|tokens|json)$/, '') || 'Imported';
-
-    const currentSets = store.workspace?.variableStore.getSets();
-    if (currentSets) {
-      for (const [id] of currentSets) store.removeVariableSet(id);
-    }
-
     const newSet: VariableSet = { id: generateId(), name, variables };
-    store.addVariableSet(newSet);
+
+    const tempStore = new VariableStore();
+    tempStore.addSet(newSet);
+    store.replaceVariableStore(tempStore.snapshot());
   }
 }
