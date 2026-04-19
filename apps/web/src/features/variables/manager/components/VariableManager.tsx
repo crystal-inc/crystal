@@ -17,9 +17,10 @@ type ManagerTab = 'list' | 'inspect' | 'json';
 interface VariableManagerProps {
   open: boolean;
   onClose: () => void;
+  anchor?: { x: number; y: number };
 }
 
-export function VariableManager({ open, onClose }: VariableManagerProps) {
+export function VariableManager({ open, onClose, anchor }: VariableManagerProps) {
   const [activeSetId, setActiveSetId] = useState<string | null>(null);
   const [editingPath, setEditingPath] = useState<string | null>(null);
   const [creatingType, setCreatingType] = useState<VariableType | null>(null);
@@ -53,7 +54,7 @@ export function VariableManager({ open, onClose }: VariableManagerProps) {
   }, []);
 
   return (
-    <Dialog open={open} onClose={onClose} className="w-[720px] h-[520px] p-0 flex flex-col">
+    <Dialog open={open} onClose={onClose} anchor={anchor} className="w-[720px] h-[520px] p-0 flex flex-col">
       {/* Header */}
       <div className="flex items-center justify-between px-4 py-3 border-b border-[var(--panel-separator)]">
         <span className="text-sm font-medium text-[var(--foreground)]">Variables</span>

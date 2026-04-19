@@ -1,4 +1,4 @@
-import { type ReactNode, type JSX } from 'react';
+import { useState, useRef, type ReactNode, type JSX, type PointerEvent as ReactPointerEvent } from 'react';
 import { createPortal } from 'react-dom';
 import { cn } from '../utils/cn';
 import { Glass } from './Glass';
@@ -12,14 +12,16 @@ interface AnchorPoint {
 interface DialogProps {
   open: boolean;
   onClose: () => void;
-  /** When provided, dialog opens at this position instead of centered. Repositions to stay in viewport. */
+  /** When provided, dialog opens at this position instead of centered. Dialog becomes draggable. */
   anchor?: AnchorPoint;
   className?: string;
   children: ReactNode;
 }
 
+const INTERACTIVE = 'button, input, select, textarea, [data-menu-item], a';
+
 /** Portal-based dialog with glass morphism styling, Escape-to-close, and click-outside-to-close.
- *  Pass `anchor` to open at a specific position (like a context menu) instead of centered. */
+ *  Pass `anchor` to open at a specific position and enable dragging. */
 export function Dialog({ open, onClose, anchor, className, children }: DialogProps): JSX.Element | null {
   if (!open) return null;
 
@@ -44,9 +46,9 @@ export function Dialog({ open, onClose, anchor, className, children }: DialogPro
       ref={(el) => el?.focus()}
     >
       {isAnchored ? (
-        <AnchoredContent anchor={anchor} open={open} className={className}>
+        <DraggableContent anchor={anchor} className={className}>
           {children}
-        </AnchoredContent>
+        </DraggableContent>
       ) : (
         <Glass>
           <div className={cn('relative rounded-xl p-4', className)}>{children}</div>
@@ -57,28 +59,61 @@ export function Dialog({ open, onClose, anchor, className, children }: DialogPro
   );
 }
 
-function AnchoredContent({
+function DraggableContent({
   anchor,
-  open,
   className,
   children,
 }: {
   anchor: AnchorPoint;
-  open: boolean;
   className?: string;
   children: ReactNode;
 }) {
-  const { ref, pos } = useAnchorPosition(anchor, open);
+  const containerRef = useRef<HTMLDivElement | null>(null);
+  const anchorRef = useAnchorPosition(anchor, true);
+  const dragStart = useRef<{ px: number; py: number; startLeft: number; startTop: number } | null>(null);
+
+  function handlePointerDown(e: ReactPointerEvent<HTMLDivElement>) {
+    if ((e.target as HTMLElement).closest(INTERACTIVE)) return;
+    const el = containerRef.current;
+    if (!el) return;
+
+    e.preventDefault();
+    dragStart.current = {
+      px: e.clientX,
+      py: e.clientY,
+      startLeft: parseFloat(el.style.left) || 0,
+      startTop: parseFloat(el.style.top) || 0,
+    };
+    el.setPointerCapture(e.pointerId);
+  }
+
+  function handlePointerMove(e: ReactPointerEvent<HTMLDivElement>) {
+    if (!dragStart.current || !containerRef.current) return;
+    const dx = e.clientX - dragStart.current.px;
+    const dy = e.clientY - dragStart.current.py;
+    containerRef.current.style.left = `${dragStart.current.startLeft + dx}px`;
+    containerRef.current.style.top = `${dragStart.current.startTop + dy}px`;
+  }
+
+  function handlePointerUp() {
+    dragStart.current = null;
+  }
 
   return (
     <div
-      ref={ref}
+      ref={(el) => {
+        containerRef.current = el;
+        anchorRef(el);
+      }}
       className="fixed"
       style={{
-        left: pos?.left ?? anchor.x,
-        top: pos?.top ?? anchor.y,
-        visibility: pos ? 'visible' : 'hidden',
+        left: anchor.x,
+        top: anchor.y,
+        visibility: 'hidden',
       }}
+      onPointerDown={handlePointerDown}
+      onPointerMove={handlePointerMove}
+      onPointerUp={handlePointerUp}
     >
       <Glass>
         <div className={cn('relative rounded-xl p-4', className)}>{children}</div>
