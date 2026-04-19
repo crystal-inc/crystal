@@ -10,6 +10,7 @@ import type {
   VariableSet,
   VariableTheme,
   VariableThemeGroup,
+  VariableStoreSnapshot,
   Variable,
 } from '@repo/engine/variables';
 import { propagateVariableChange, propagateVariableThemeChange } from '@repo/engine/variables';
@@ -58,6 +59,9 @@ interface WorkspaceState {
   addVariableThemeGroup: (group: VariableThemeGroup) => void;
   updateVariableThemeGroup: (id: string, partial: Partial<Omit<VariableThemeGroup, 'id'>>) => void;
   removeVariableThemeGroup: (id: string) => void;
+
+  // Variable Store (bulk replace)
+  replaceVariableStore: (snapshot: VariableStoreSnapshot) => void;
 
   // Active themes
   setActiveVariableTheme: (groupId: string, themeId: string) => void;
@@ -333,6 +337,16 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
     if (!workspace) return;
     workspace.variableStore.removeVariableThemeGroup(id);
     workspace.updatedAt = Date.now();
+    set((s) => ({ wsVersion: s.wsVersion + 1 }));
+  },
+
+  // ── Variable Store (bulk replace) ──────────────────────────────────
+
+  replaceVariableStore: (snapshot) => {
+    const { workspace } = get();
+    if (!workspace) return;
+    workspace.variableStore.restore(snapshot);
+    propagateVariableThemeChange(workspace);
     set((s) => ({ wsVersion: s.wsVersion + 1 }));
   },
 
