@@ -30,6 +30,8 @@ import {
   BackgroundInputs,
   PathEditSection,
   ComponentSection,
+  AutoLayoutSection,
+  LayoutChildInputs,
 } from '@/features/editor/ui/properties/sections'
 
 export function PrimaryPropertiesPanel() {
@@ -71,11 +73,16 @@ export function PrimaryPropertiesPanel() {
   const node = getNode(nodeId);
   if (!node) return null;
 
+  // TODO: grow this list as new node-type-specific sections are added
+  // (slices, sections, variables, …). Consider a data-driven registry if it
+  // keeps expanding.
   return (
     <Properties.Stack>
       <NodeNameInput nodeId={node.id} />
       <ComponentSection nodeId={node.id} />
       <TransformInputs nodeId={node.id} />
+      <LayoutChildInputs nodeId={node.id} />
+      {node.type === 'frame' && <AutoLayoutSection nodeId={node.id} />}
       {hasFill(node) && <FillInputs nodeId={node.id} />}
       {hasStroke(node) && <StrokeInputs nodeId={node.id} />}
       {hasCornerRadius(node) && <CornerRadiusInputs nodeId={node.id} />}

@@ -167,3 +167,4 @@ export function handleFlatten(context: EngineContext): void {
   context.state.removeNode(nodeId);
   context.state.select([newNode.id]);
 }
+

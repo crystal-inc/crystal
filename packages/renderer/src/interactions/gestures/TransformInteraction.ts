@@ -267,6 +267,32 @@ export class TransformInteraction implements CanvasInteraction {
       this.context.getPlugin<SnapRenderer>('snap')?.clearGuides();
     }
 
+    // Filter out resize on axes controlled by auto-layout
+    const graphForFilter = this.context.state.getGraph();
+    for (const [id, partial] of updates) {
+      const node = graphForFilter.getNode(id);
+      if (!node) continue;
+
+      const parentNode = node.parentId ? graphForFilter.getNode(node.parentId) : null;
+      const parentLayout = parentNode?.components.children?.layout;
+      if (!parentLayout) continue;
+
+      const lc = node.components.layoutChild;
+      if (!lc) continue;
+
+      const isHorizontal = parentLayout.mode === 'horizontal';
+
+      if (lc.sizingAlongPrimary === 'fill') {
+        if (isHorizontal) delete partial.width;
+        else delete partial.height;
+      }
+
+      if (lc.sizingAlongCross === 'fill') {
+        if (isHorizontal) delete partial.height;
+        else delete partial.width;
+      }
+    }
+
     const state = this.context.state;
     const graph = state.getGraph();
     for (const [id, partial] of updates) {
@@ -284,6 +310,23 @@ export class TransformInteraction implements CanvasInteraction {
         ...(partial.height !== undefined && { height: partial.height }),
         ...(partial.rotation !== undefined && { rotation: partial.rotation }),
       });
+
+      // If the user manually resized an auto-layout frame, the affected axes
+      // switch to 'fixed' — otherwise the next AutoLayoutSystem tick would
+      // immediately hug the size back, ignoring the drag.
+      const layout = node.components.children?.layout;
+      if (layout) {
+        const patch: Record<string, 'fixed'> = {};
+        if (partial.width !== undefined && (layout.widthSizing ?? 'hug') !== 'fixed') {
+          patch.widthSizing = 'fixed';
+        }
+        if (partial.height !== undefined && (layout.heightSizing ?? 'hug') !== 'fixed') {
+          patch.heightSizing = 'fixed';
+        }
+        if (Object.keys(patch).length > 0) {
+          state.updateComponent(id, 'children', { layout: { ...layout, ...patch } });
+        }
+      }
     }
   }
 
