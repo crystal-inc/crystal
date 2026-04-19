@@ -149,7 +149,7 @@ export function EditVariableModal({ setId, editPath, defaultType, onClose }: Edi
           <fieldset className="flex flex-col gap-1">
             <label className="text-[11px] text-[var(--foreground-muted)]">Scoping</label>
             <div className="flex flex-wrap gap-1">
-              {SCOPES_BY_TYPE[type]!.map((scope) => {
+              {SCOPES_BY_TYPE[type]?.map((scope) => {
                 const active = scopes.includes(scope.value);
                 return (
                   <button
