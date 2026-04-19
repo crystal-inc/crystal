@@ -72,6 +72,7 @@ export function VariablePicker({
         {/* Detach button */}
         {currentBinding && (
           <button
+            type="button"
             className="w-full px-3 py-2 text-left text-[11px] text-[var(--foreground-muted)] hover:bg-[var(--surface-hover)] transition-colors border-t border-[var(--panel-separator)]"
             onClick={onDetach}
           >

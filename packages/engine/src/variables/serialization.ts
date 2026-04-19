@@ -138,7 +138,10 @@ function parseBorderValue(obj: Record<string, unknown>): BorderValue {
 }
 
 function parseGradientValue(obj: Record<string, unknown>): GradientValue {
-  const gradType = obj.type as GradientValue['type'];
+  const validTypes = ['linear', 'radial', 'angular', 'diamond'];
+  const gradType = typeof obj.type === 'string' && validTypes.includes(obj.type)
+    ? obj.type as GradientValue['type']
+    : 'linear';
   const stops = Array.isArray(obj.stops)
     ? obj.stops.map((stop: { color: unknown; position: number }) => ({
         color: parseTypedValue(stop.color, 'color'),

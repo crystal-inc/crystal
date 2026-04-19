@@ -1,5 +1,5 @@
 import type { FilteredVariableGroup } from '../../shared/types';
-import { PickerVariableRow } from './PickerVariableRow';
+import { VariableRow } from '../../shared/components/VariableRow';
 
 interface PickerVariableListProps {
   groups: FilteredVariableGroup[];
@@ -23,7 +23,7 @@ export function PickerVariableList({ groups, onSelect }: PickerVariableListProps
             {group.setName}
           </div>
           {group.variables.map(({ path, variable }) => (
-            <PickerVariableRow
+            <VariableRow
               key={path}
               path={path}
               variable={variable}

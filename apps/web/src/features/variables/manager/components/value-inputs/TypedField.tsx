@@ -2,9 +2,9 @@ import type { TypedValue, VariableType } from '@repo/engine/variables';
 import { getDefaultValue } from '@repo/engine/variables';
 import { rgbaToHex, hexToRgba, rgbaToCss, isRGBA, BLACK } from '@repo/paint';
 import { ReferenceInput } from '@/features/variables/shared/components/ReferenceInput';
+import { VARIABLE_INPUT_CLASS } from '@/features/variables/shared/constants';
 
-const inputClass =
-  'h-7 px-2 rounded-md text-[11px] bg-[var(--panel-input-bg)] text-[var(--foreground)] border-none outline-none font-mono flex-1 min-w-0';
+const inputClass = `${VARIABLE_INPUT_CLASS} font-mono flex-1 min-w-0`;
 
 export function ColorField({
   typedValue,

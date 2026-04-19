@@ -1,7 +1,8 @@
-import { useState, useRef } from 'react';
+import { useState, useRef, useMemo } from 'react';
 import { useVariableSets } from '../hooks';
 import { Braces } from 'lucide-react';
 import type { VariableType } from '@repo/engine/variables';
+import { MAX_AUTOCOMPLETE_SUGGESTIONS } from '../constants';
 
 interface ReferenceInputProps {
   /** Current reference path, or null if in raw mode */
@@ -29,20 +30,19 @@ export function ReferenceInput({
   const sets = useVariableSets();
 
   // Compute suggestions
-  const suggestions = editing
-    ? (() => {
-        const lowerQuery = query.toLowerCase();
-        const results: { path: string; setName: string }[] = [];
-        for (const [, set] of sets) {
-          for (const [path, variable] of Object.entries(set.variables)) {
-            if (variable.type !== expectedType) continue;
-            if (lowerQuery && !path.toLowerCase().includes(lowerQuery)) continue;
-            results.push({ path, setName: set.name });
-          }
-        }
-        return results.slice(0, 10);
-      })()
-    : [];
+  const suggestions = useMemo(() => {
+    if (!editing) return [];
+    const lowerQuery = query.toLowerCase();
+    const results: { path: string; setName: string }[] = [];
+    for (const [, set] of sets) {
+      for (const [path, variable] of Object.entries(set.variables)) {
+        if (variable.type !== expectedType) continue;
+        if (lowerQuery && !path.toLowerCase().includes(lowerQuery)) continue;
+        results.push({ path, setName: set.name });
+      }
+    }
+    return results.slice(0, MAX_AUTOCOMPLETE_SUGGESTIONS);
+  }, [editing, query, sets, expectedType]);
 
   if (referencePath && !editing) {
     // Show reference badge with clear button

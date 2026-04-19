@@ -3,14 +3,14 @@ import { BLACK } from '@repo/paint';
 import { ChevronDown, ChevronRight, Plus, Trash2 } from 'lucide-react';
 import { useState } from 'react';
 import { TypedField } from './TypedField';
+import { VARIABLE_INPUT_CLASS } from '@/features/variables/shared/constants';
 
 interface Props {
   value: TypedValue<VariableType>;
   onChange: (value: TypedValue<VariableType>) => void;
 }
 
-const inputClass =
-  'h-7 px-2 rounded-md text-[11px] bg-[var(--panel-input-bg)] text-[var(--foreground)] border-none outline-none font-mono flex-1 min-w-0';
+const inputClass = `${VARIABLE_INPUT_CLASS} font-mono flex-1 min-w-0`;
 
 const SHADOW_TYPES = ['dropShadow', 'innerShadow'] as const;
 

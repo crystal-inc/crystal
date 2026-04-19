@@ -44,6 +44,7 @@ export function ThemeSelector() {
     <>
       <div ref={wrapperRef} className="relative">
         <button
+          type="button"
           className="flex items-center gap-1 h-7 px-2 rounded-md text-[11px] text-[var(--foreground)] bg-[var(--panel-input-bg)] hover:bg-[var(--surface-hover)] transition-colors"
           onClick={() => setDropdownOpen((v) => !v)}
         >
@@ -64,6 +65,7 @@ export function ThemeSelector() {
                   const isActive = activeThemes.get(group.id) === themeId;
                   return (
                     <button
+                      type="button"
                       key={themeId}
                       className={`w-full text-left px-3 py-1 text-[11px] transition-colors ${
                         isActive
@@ -86,6 +88,7 @@ export function ThemeSelector() {
             {/* Manage link */}
             <div className="border-t border-[var(--panel-separator)] mt-1 pt-1">
               <button
+                type="button"
                 className="w-full text-left px-3 py-1 text-[11px] text-[var(--foreground-muted)] hover:text-[var(--foreground)] hover:bg-[var(--surface-hover)] transition-colors"
                 onClick={() => {
                   setDropdownOpen(false);

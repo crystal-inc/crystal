@@ -4,14 +4,14 @@ import { ReferenceInput } from '@/features/variables/shared/components/Reference
 import { Plus, Trash2 } from 'lucide-react';
 import { useState } from 'react';
 import { ColorField } from './TypedField';
+import { VARIABLE_INPUT_CLASS } from '@/features/variables/shared/constants';
 
 interface Props {
   value: TypedValue<VariableType>;
   onChange: (value: TypedValue<VariableType>) => void;
 }
 
-const inputClass =
-  'h-7 px-2 rounded-md text-[11px] bg-[var(--panel-input-bg)] text-[var(--foreground)] border-none outline-none font-mono flex-1 min-w-0';
+const inputClass = `${VARIABLE_INPUT_CLASS} font-mono flex-1 min-w-0`;
 
 /** Well-known composition keys and their expected types. */
 const KNOWN_KEYS: Record<string, VariableType> = {

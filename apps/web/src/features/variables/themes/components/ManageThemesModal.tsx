@@ -1,46 +1,12 @@
 import { useState, useMemo } from 'react';
 import { X, Plus } from 'lucide-react';
 import { Dialog } from '@repo/ui-kit/containers/Dialog';
-import type { ThemeSetConfig, VariableSet, VariableTheme, VariableThemeGroup } from '@repo/engine/variables';
+import type { ThemeSetConfig, VariableThemeGroup } from '@repo/engine/variables';
 import { useVariableSets } from '../../shared/hooks';
 import { useThemeManagement } from '../hooks/useThemeManagement';
 import { ThemeEditForm } from './ThemeEditForm';
 import { ThemeGroupSection } from './ThemeGroupSection';
-
-function computeSetCoverage(
-  sets: ReadonlyMap<string, VariableSet>,
-  themeGroup: VariableThemeGroup,
-  themes: ReadonlyMap<string, VariableTheme>,
-): Map<string, { covered: number; total: number }> {
-  const participatingSetIds = new Set<string>();
-  for (const themeId of themeGroup.themeIds) {
-    const theme = themes.get(themeId);
-    if (!theme) continue;
-    for (const sc of theme.selectedSets) {
-      if (sc.status !== 'disabled') participatingSetIds.add(sc.setId);
-    }
-  }
-
-  const allPaths = new Set<string>();
-  for (const setId of participatingSetIds) {
-    const set = sets.get(setId);
-    if (!set) continue;
-    for (const path of Object.keys(set.variables)) allPaths.add(path);
-  }
-
-  const total = allPaths.size;
-  const result = new Map<string, { covered: number; total: number }>();
-  for (const setId of participatingSetIds) {
-    const set = sets.get(setId);
-    if (!set) continue;
-    let covered = 0;
-    for (const path of allPaths) {
-      if (path in set.variables) covered++;
-    }
-    result.set(setId, { covered, total });
-  }
-  return result;
-}
+import { computeSetCoverage } from '../../shared/domain/coverage';
 
 interface ManageThemesModalProps {
   open: boolean;

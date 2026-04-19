@@ -1,13 +1,13 @@
 import { rgbaToHex, hexToRgba, rgbaToCss, isRGBA } from '@repo/paint';
 import type { TypedValue } from '@repo/engine/variables';
+import { VARIABLE_INPUT_CLASS } from '@/features/variables/shared/constants';
 
 interface Props {
   value: TypedValue<'color'>;
   onChange: (value: TypedValue<'color'>) => void;
 }
 
-const inputClass =
-  'h-7 px-2 rounded-md text-[11px] bg-[var(--panel-input-bg)] text-[var(--foreground)] border-none outline-none font-mono';
+const inputClass = `${VARIABLE_INPUT_CLASS} font-mono`;
 
 export function ColorValueInput({ value, onChange }: Props) {
   if (value.kind === 'reference') {
