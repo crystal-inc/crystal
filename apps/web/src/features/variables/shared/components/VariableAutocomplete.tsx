@@ -1,19 +1,10 @@
 import { useState, useRef, useMemo, useEffect } from 'react';
-import { useVariableSets } from '../hooks';
+import { useVariableSets, useVariableVersion } from '../hooks';
 import { useWorkspaceStore } from '@/features/editor/core/stores/workspace';
-import {
-  parseTypedValue,
-  resolveValue,
-  type VariableType,
-  type ResolvedValue,
-} from '@repo/engine/variables';
-import { rgbaToHex, isRGBA } from '@repo/paint';
+import type { VariableType } from '@repo/engine/variables';
 import { MAX_AUTOCOMPLETE_SUGGESTIONS } from '../constants';
-
-interface Suggestion {
-  path: string;
-  setName: string;
-}
+import { filterVariables } from '../domain/filter';
+import { tryResolveText } from '../domain/resolve';
 
 interface VariableAutocompleteProps {
   /** Current text value of the input */
@@ -41,20 +32,6 @@ function extractPartialRef(text: string): string | null {
   return afterOpen;
 }
 
-/** Returns true if the text contains a `{reference}` or expression syntax. */
-function hasRefOrExpression(text: string): boolean {
-  return /\{[^}]+\}/.test(text);
-}
-
-/** Format a resolved value for display in the hint. */
-function formatResolved(value: ResolvedValue): string {
-  if (typeof value === 'number') return String(Math.round(value * 1000) / 1000);
-  if (typeof value === 'boolean') return String(value);
-  if (typeof value === 'string') return value;
-  if (isRGBA(value)) return rgbaToHex(value);
-  return String(value);
-}
-
 /**
  * Text input with inline variable autocomplete and resolved value preview.
  *
@@ -80,6 +57,7 @@ export function VariableAutocomplete({
   const [showSuggestions, setShowSuggestions] = useState(false);
   const blurTimeoutRef = useRef<ReturnType<typeof setTimeout>>();
   const sets = useVariableSets();
+  const wsVersion = useVariableVersion();
 
   useEffect(() => () => {
     if (blurTimeoutRef.current) clearTimeout(blurTimeoutRef.current);
@@ -89,35 +67,20 @@ export function VariableAutocomplete({
 
   const suggestions = useMemo(() => {
     if (partialRef === null) return [];
-    const lower = partialRef.toLowerCase();
-    const results: Suggestion[] = [];
-
-    for (const [, set] of sets) {
-      for (const [path, variable] of Object.entries(set.variables)) {
-        if (path === excludePath) continue;
-        if (compatibleTypes && !compatibleTypes.includes(variable.type)) continue;
-        if (lower && !path.toLowerCase().includes(lower)) continue;
-        results.push({ path, setName: set.name });
-      }
-    }
-    return results.slice(0, MAX_AUTOCOMPLETE_SUGGESTIONS);
+    return filterVariables(sets, {
+      query: partialRef,
+      compatibleTypes,
+      excludePath,
+      limit: MAX_AUTOCOMPLETE_SUGGESTIONS,
+    });
   }, [partialRef, sets, compatibleTypes, excludePath]);
 
   // Resolve the current text to show a preview hint
-  const resolvedHint = useMemo((): { text: string; error: boolean } | null => {
-    if (!hasRefOrExpression(text)) return null;
-
-    const parsed = parseTypedValue(text, variableType);
-    if (parsed.kind === 'raw') return null;
-
+  const resolvedHint = useMemo(() => {
     const context = useWorkspaceStore.getState().workspace?.variableStore.getFlatContext();
     if (!context) return null;
-
-    const result = resolveValue(parsed, context);
-    if (result === undefined) return { text: 'unresolved', error: true };
-
-    return { text: formatResolved(result), error: false };
-  }, [text, variableType]);
+    return tryResolveText(text, variableType, context);
+  }, [text, variableType, wsVersion]);
 
   function handleSelect(path: string) {
     const lastOpen = text.lastIndexOf('{');

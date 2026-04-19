@@ -1,14 +1,14 @@
 import type { TypedValue, VariableType, BorderValue } from '@repo/engine/variables';
 import { BLACK } from '@repo/paint';
 import { TypedField } from './TypedField';
+import { VARIABLE_INPUT_CLASS } from '@/features/variables/shared/constants';
 
 interface Props {
   value: TypedValue<VariableType>;
   onChange: (value: TypedValue<VariableType>) => void;
 }
 
-const inputClass =
-  'h-7 px-2 rounded-md text-[11px] bg-[var(--panel-input-bg)] text-[var(--foreground)] border-none outline-none font-mono flex-1 min-w-0';
+const inputClass = `${VARIABLE_INPUT_CLASS} font-mono flex-1 min-w-0`;
 
 const BORDER_STYLES = ['solid', 'dashed', 'dotted'] as const;
 

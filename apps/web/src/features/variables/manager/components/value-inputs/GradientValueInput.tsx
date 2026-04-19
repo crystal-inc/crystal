@@ -3,14 +3,14 @@ import { getDefaultValue } from '@repo/engine/variables';
 import { rgbaToHex, hexToRgba, rgbaToCss, isRGBA, BLACK, WHITE } from '@repo/paint';
 import { ReferenceInput } from '@/features/variables/shared/components/ReferenceInput';
 import { Plus, Trash2 } from 'lucide-react';
+import { VARIABLE_INPUT_CLASS } from '@/features/variables/shared/constants';
 
 interface Props {
   value: TypedValue<VariableType>;
   onChange: (value: TypedValue<VariableType>) => void;
 }
 
-const inputClass =
-  'h-7 px-2 rounded-md text-[11px] bg-[var(--panel-input-bg)] text-[var(--foreground)] border-none outline-none font-mono flex-1 min-w-0';
+const inputClass = `${VARIABLE_INPUT_CLASS} font-mono flex-1 min-w-0`;
 
 const GRADIENT_TYPES = ['linear', 'radial', 'angular', 'diamond'] as const;
 

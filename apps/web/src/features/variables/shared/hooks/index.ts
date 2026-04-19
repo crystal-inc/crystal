@@ -1,5 +1,6 @@
 export {
   useVariableActions,
+  useVariableVersion,
   useVariableSets,
   useVariableSet,
   useVariableThemes,

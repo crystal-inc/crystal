@@ -4,7 +4,7 @@ import type { Variable, VariableType } from '@repo/engine/variables';
 import { useVariableSet } from '../../shared/hooks';
 import { VARIABLE_TYPE_ORDER, VARIABLE_TYPE_LABELS } from '../../shared/constants';
 import { VariableGroupHeader } from './VariableGroupHeader';
-import { VariableRow } from './VariableRow';
+import { VariableRow } from '../../shared/components/VariableRow';
 
 interface VariableListProps {
   setId: string;
@@ -53,6 +53,7 @@ export function VariableList({ setId, onEditVariable, onCreateVariable }: Variab
       <div className="flex flex-col items-center justify-center h-full gap-2">
         <span className="text-[11px] text-[var(--foreground-muted)]">No variables in this set</span>
         <button
+          type="button"
           onClick={() => onCreateVariable?.('color')}
           className="flex items-center gap-1 px-3 py-1.5 text-[11px] text-[var(--foreground-muted)] hover:text-[var(--foreground)] hover:bg-[var(--surface-hover)] rounded-md transition-colors"
         >
@@ -98,6 +99,7 @@ export function VariableList({ setId, onEditVariable, onCreateVariable }: Variab
       {/* Footer */}
       <div className="flex items-center justify-between px-3 py-2 border-t border-[var(--panel-separator)]">
         <button
+          type="button"
           onClick={() => onCreateVariable?.('color')}
           className="flex items-center gap-1 px-2 py-1 text-[11px] text-[var(--foreground-muted)] hover:text-[var(--foreground)] hover:bg-[var(--surface-hover)] rounded-md transition-colors"
         >
@@ -105,6 +107,7 @@ export function VariableList({ setId, onEditVariable, onCreateVariable }: Variab
           Add Variable
         </button>
         <button
+          type="button"
           onClick={() => setShowEmpty((v) => !v)}
           className="px-2 py-1 text-[10px] text-[var(--foreground-muted)] hover:text-[var(--foreground)] hover:bg-[var(--surface-hover)] rounded-md transition-colors"
         >

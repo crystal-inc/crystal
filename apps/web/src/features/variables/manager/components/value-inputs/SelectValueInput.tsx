@@ -1,4 +1,5 @@
 import type { TypedValue, VariableType } from '@repo/engine/variables';
+import { VARIABLE_INPUT_CLASS } from '@/features/variables/shared/constants';
 
 interface Props {
   value: TypedValue<VariableType>;
@@ -11,7 +12,7 @@ export function SelectValueInput({ value, onChange, options }: Props) {
 
   return (
     <select
-      className="h-7 px-2 rounded-md text-[11px] bg-[var(--panel-input-bg)] text-[var(--foreground)] border-none outline-none"
+      className={VARIABLE_INPUT_CLASS}
       value={current}
       onChange={(e) => onChange({ kind: 'raw', value: e.target.value })}
     >

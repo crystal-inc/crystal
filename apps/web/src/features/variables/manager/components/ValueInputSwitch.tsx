@@ -2,8 +2,7 @@ import type { VariableType, TypedValue } from '@repo/engine/variables';
 import { TEXT_CASE_OPTIONS, TEXT_DECORATION_OPTIONS } from '../../shared/constants';
 import {
   ColorValueInput,
-  NumberValueInput,
-  StringValueInput,
+  TextValueInput,
   BooleanValueInput,
   SelectValueInput,
   TypographyValueInput,
@@ -11,6 +10,7 @@ import {
   BorderValueInput,
   GradientValueInput,
   CompositionValueInput,
+  CubicBezierInput,
 } from './value-inputs';
 
 interface Props {
@@ -47,13 +47,13 @@ export function ValueInputSwitch({ type, value, onChange, editingPath }: Props) 
     case 'opacity':
     case 'duration':
     case 'fontWeight':
-      return <NumberValueInput value={value} onChange={onChange} variableType={type} excludePath={editingPath} />;
+      return <TextValueInput value={value} onChange={onChange} variableType={type} excludePath={editingPath} numeric />;
 
     case 'string':
     case 'fontFamily':
     case 'asset':
     case 'other':
-      return <StringValueInput value={value} onChange={onChange} variableType={type} excludePath={editingPath} />;
+      return <TextValueInput value={value} onChange={onChange} variableType={type} excludePath={editingPath} />;
 
     case 'boolean':
       return (
@@ -75,34 +75,5 @@ export function ValueInputSwitch({ type, value, onChange, editingPath }: Props) 
     default:
       return null;
   }
-}
-
-/** Inline 4-value editor for cubic bezier curves. */
-function CubicBezierInput({ value, onChange }: Omit<Props, 'type'>) {
-  const tuple: [number, number, number, number] =
-    value.kind === 'raw' && Array.isArray(value.value)
-      ? (value.value as [number, number, number, number])
-      : [0, 0, 1, 1];
-
-  function handleIndex(index: number, raw: string) {
-    const num = Number(raw);
-    if (Number.isNaN(num)) return;
-    const next = [...tuple] as [number, number, number, number];
-    next[index] = num;
-    onChange({ kind: 'raw', value: next });
-  }
-
-  return (
-    <div className="grid grid-cols-4 gap-1">
-      {tuple.map((v, i) => (
-        <input
-          key={i}
-          className="h-7 px-2 rounded-md text-[11px] bg-[var(--panel-input-bg)] text-[var(--foreground)] border-none outline-none font-mono text-center"
-          value={v}
-          onChange={(e) => handleIndex(i, e.target.value)}
-        />
-      ))}
-    </div>
-  );
 }
 

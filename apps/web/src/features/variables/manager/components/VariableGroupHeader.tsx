@@ -20,6 +20,7 @@ export function VariableGroupHeader({
   return (
     <div className="flex items-center justify-between px-3 py-1.5 border-b border-[var(--panel-separator)]">
       <button
+        type="button"
         className="flex items-center gap-1.5 text-[11px] font-medium text-[var(--foreground)] hover:text-[var(--foreground)] transition-colors"
         onClick={onToggle}
       >
@@ -28,6 +29,7 @@ export function VariableGroupHeader({
         <span className="text-[var(--foreground-muted)]">{count}</span>
       </button>
       <button
+        type="button"
         className="p-0.5 rounded hover:bg-[var(--surface-hover)] text-[var(--foreground-muted)] transition-colors"
         onClick={onAdd}
       >

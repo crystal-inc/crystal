@@ -1,7 +1,7 @@
 import { useMemo } from 'react';
 import { useSceneStore } from '@/features/editor/core/stores/scene';
 import { useVariableSets } from '@/features/variables/shared/hooks';
-import { parseBindingTargetKey } from '@repo/engine/variables';
+import { targetKeyToLabel } from '@/features/variables/shared/domain/format';
 
 export interface InspectBinding {
   nodeId: string;
@@ -10,25 +10,6 @@ export interface InspectBinding {
   targetLabel: string;
   variablePath: string;
   setId: string | undefined;
-}
-
-function targetKeyToLabel(key: string): string {
-  try {
-    const target = parseBindingTargetKey(key);
-    switch (target.kind) {
-      case 'fill': return `Fill ${target.field}`;
-      case 'stroke': return `Stroke ${target.field}`;
-      case 'effect': return `Effect ${target.field}`;
-      case 'transform': return target.field;
-      case 'appearance': return 'Opacity';
-      case 'appearance-visibility': return 'Visibility';
-      case 'cornerRadius': return `Corner ${target.field}`;
-      case 'text': return `Text ${target.field}`;
-      default: return key;
-    }
-  } catch {
-    return key;
-  }
 }
 
 export function useInspectBindings(

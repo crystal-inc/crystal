@@ -1,6 +1,5 @@
 export { ColorValueInput } from './ColorValueInput';
-export { NumberValueInput } from './NumberValueInput';
-export { StringValueInput } from './StringValueInput';
+export { TextValueInput } from './TextValueInput';
 export { BooleanValueInput } from './BooleanValueInput';
 export { SelectValueInput } from './SelectValueInput';
 export { TypographyValueInput } from './TypographyValueInput';
@@ -8,3 +7,4 @@ export { BoxShadowValueInput } from './BoxShadowValueInput';
 export { BorderValueInput } from './BorderValueInput';
 export { GradientValueInput } from './GradientValueInput';
 export { CompositionValueInput } from './CompositionValueInput';
+export { CubicBezierInput } from './CubicBezierInput';

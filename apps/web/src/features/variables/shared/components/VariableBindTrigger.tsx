@@ -39,6 +39,7 @@ export function VariableBindTrigger({ nodeId, target, binding, fallback }: Varia
     <>
       {binding ? (
         <button
+          type="button"
           onClick={handleClick}
           className="flex-1 flex items-center gap-1 min-w-0 overflow-hidden"
           title={`{${binding.variablePath}}`}
@@ -52,6 +53,7 @@ export function VariableBindTrigger({ nodeId, target, binding, fallback }: Varia
         <>
           {fallback}
           <button
+            type="button"
             onClick={handleClick}
             className="p-0.5 rounded opacity-0 group-hover:opacity-60 hover:!opacity-100 transition-opacity"
             title="Bind variable"

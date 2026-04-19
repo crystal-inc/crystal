@@ -1,5 +1,5 @@
 import { useVariableSets } from '@/features/variables/shared/hooks';
-import { VariableRow } from './VariableRow';
+import { VariableRow } from '../../shared/components/VariableRow';
 import type { Variable, VariableSet } from '@repo/engine/variables';
 
 interface SearchResultsProps {

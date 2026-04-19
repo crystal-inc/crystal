@@ -1,19 +1,12 @@
 import { useMemo } from 'react';
-import { rgbaToHex, rgbaToCss, isRGBA } from '@repo/paint';
-import { resolveValue, type Variable, type ResolvedValue } from '@repo/engine/variables';
+import { rgbaToCss, isRGBA, rgbaToHex } from '@repo/paint';
+import type { Variable } from '@repo/engine/variables';
 import { useWorkspaceStore } from '@/features/editor/core/stores/workspace';
 import { useVariableVersion } from '../hooks/useVariables';
+import { tryResolveToDisplay } from '../domain/resolve';
 
 interface ValuePreviewProps {
   variable: Variable;
-}
-
-function formatResolved(value: ResolvedValue): string {
-  if (typeof value === 'number') return String(Math.round(value * 1000) / 1000);
-  if (typeof value === 'boolean') return String(value);
-  if (typeof value === 'string') return value;
-  if (isRGBA(value)) return rgbaToHex(value);
-  return String(value);
 }
 
 /** Compact value preview for a variable — color swatch, number, ref arrow, etc. */
@@ -60,12 +53,9 @@ export function ValuePreview({ variable }: ValuePreviewProps) {
 function useResolved(variable: Variable): { text: string; error: boolean } | null {
   const v = useVariableVersion();
   return useMemo(() => {
-    if (variable.value.kind === 'raw') return null;
     const context = useWorkspaceStore.getState().workspace?.variableStore.getFlatContext();
     if (!context) return null;
-    const result = resolveValue(variable.value, context);
-    if (result === undefined) return { text: 'unresolved', error: true };
-    return { text: formatResolved(result), error: false };
+    return tryResolveToDisplay(variable.value, context);
   }, [variable, v]);
 }
 
