@@ -1,5 +1,5 @@
 import { useState, useCallback, useRef } from 'react';
-import { X, Upload, Download } from 'lucide-react';
+import { X, Upload, Download, Minimize2, Maximize2, Braces } from 'lucide-react';
 import { cn } from '@repo/ui-kit/utils/cn';
 import { Dialog } from '@repo/ui-kit/containers/Dialog';
 import type { VariableType } from '@repo/engine/variables';
@@ -21,12 +21,49 @@ interface VariableManagerProps {
 }
 
 export function VariableManager({ open, onClose, anchor }: VariableManagerProps) {
+  const [minimized, setMinimized] = useState(false);
+
+  return (
+    <Dialog
+      open={open}
+      onClose={onClose}
+      anchor={anchor}
+      className={cn('p-0', minimized ? 'w-[200px]' : 'w-[560px] h-[480px] flex flex-col')}
+    >
+      {minimized ? (
+        <MinimizedHeader onExpand={() => setMinimized(false)} onClose={onClose} />
+      ) : (
+        <ExpandedContent onMinimize={() => setMinimized(true)} onClose={onClose} />
+      )}
+    </Dialog>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Minimized — just icon + title + expand/close buttons
+// ---------------------------------------------------------------------------
+
+function MinimizedHeader({ onExpand, onClose }: { onExpand: () => void; onClose: () => void }) {
+  return (
+    <div data-dialog-header className="flex items-center gap-2 px-3 py-2 cursor-grab active:cursor-grabbing">
+      <Braces size={14} className="text-[var(--foreground-muted)] shrink-0" />
+      <span className="text-[11px] font-medium text-[var(--foreground)] flex-1">Variables</span>
+      <HeaderButton title="Expand" onClick={onExpand}><Maximize2 size={12} /></HeaderButton>
+      <HeaderButton onClick={onClose}><X size={12} /></HeaderButton>
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Expanded — full manager UI
+// ---------------------------------------------------------------------------
+
+function ExpandedContent({ onMinimize, onClose }: { onMinimize: () => void; onClose: () => void }) {
   const [activeSetId, setActiveSetId] = useState<string | null>(null);
   const [editingPath, setEditingPath] = useState<string | null>(null);
   const [creatingType, setCreatingType] = useState<VariableType | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
   const [activeTab, setActiveTab] = useState<ManagerTab>('list');
-
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const showEditModal = editingPath !== null || creatingType !== null;
@@ -36,65 +73,40 @@ export function VariableManager({ open, onClose, anchor }: VariableManagerProps)
     setCreatingType(null);
   }, []);
 
-  const handleSelectResult = useCallback((setId: string, _path: string) => {
-    setActiveSetId(setId);
-    setSearchQuery('');
-  }, []);
-
-  const handleImport = useCallback(() => {
-    fileInputRef.current?.click();
-  }, []);
-
-  const handleFileChange = useCallback((e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (file) {
-      importVariables(file);
-      e.target.value = '';
-    }
-  }, []);
-
   return (
-    <Dialog open={open} onClose={onClose} anchor={anchor} className="w-[560px] h-[480px] p-0 flex flex-col">
-      {/* Header — drag handle for anchored dialog */}
-      <div data-dialog-header className="flex items-center justify-between px-4 py-3 border-b border-[var(--panel-separator)] cursor-grab active:cursor-grabbing">
+    <>
+      {/* Header */}
+      <div data-dialog-header className="flex items-center justify-between px-4 py-3 border-b border-[var(--panel-separator)] cursor-grab active:cursor-grabbing shrink-0">
         <span className="text-sm font-medium text-[var(--foreground)]">Variables</span>
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-1">
           <ThemeSelector />
           <input
             ref={fileInputRef}
             type="file"
             accept=".json,.tokens,.tokens.json"
             className="hidden"
-            onChange={handleFileChange}
+            onChange={(e) => {
+              const file = e.target.files?.[0];
+              if (file) { importVariables(file); e.target.value = ''; }
+            }}
           />
-          <button
-            type="button"
-            className="p-1 rounded-md hover:bg-[var(--surface-hover)] text-[var(--foreground-muted)] transition-colors"
-            title="Import variables"
-            onClick={handleImport}
-          >
+          <HeaderButton title="Import" onClick={() => fileInputRef.current?.click()}>
             <Upload size={14} />
-          </button>
-          <button
-            type="button"
-            className="p-1 rounded-md hover:bg-[var(--surface-hover)] text-[var(--foreground-muted)] transition-colors"
-            title="Export variables"
-            onClick={exportVariables}
-          >
+          </HeaderButton>
+          <HeaderButton title="Export" onClick={exportVariables}>
             <Download size={14} />
-          </button>
-          <button
-            type="button"
-            className="p-1 rounded-md hover:bg-[var(--surface-hover)] text-[var(--foreground-muted)] transition-colors"
-            onClick={onClose}
-          >
+          </HeaderButton>
+          <HeaderButton title="Minimize" onClick={onMinimize}>
+            <Minimize2 size={14} />
+          </HeaderButton>
+          <HeaderButton onClick={onClose}>
             <X size={14} />
-          </button>
+          </HeaderButton>
         </div>
       </div>
 
       {/* Tab bar */}
-      <div className="flex gap-0 border-b border-[var(--panel-separator)]">
+      <div className="flex gap-0 border-b border-[var(--panel-separator)] shrink-0">
         {(['list', 'inspect', 'json'] as const).map((tab) => (
           <button
             key={tab}
@@ -120,47 +132,27 @@ export function VariableManager({ open, onClose, anchor }: VariableManagerProps)
 
         <div className="flex-1 flex flex-col min-h-0">
           {activeTab === 'list' && (
-            <>
-              <input
-                type="text"
-                placeholder="Search variables..."
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                className="w-full px-3 py-1.5 text-[11px] bg-[var(--panel-input-bg)] text-[var(--foreground)] border-b border-[var(--panel-separator)] outline-none placeholder:text-[var(--foreground-muted)]"
-              />
-
-              {searchQuery ? (
-                <SearchResults query={searchQuery} onSelectResult={handleSelectResult} />
-              ) : activeSetId ? (
-                <VariableList
-                  setId={activeSetId}
-                  onEditVariable={setEditingPath}
-                  onCreateVariable={setCreatingType}
-                />
-              ) : (
-                <div className="flex items-center justify-center flex-1 text-[11px] text-[var(--foreground-muted)]">
-                  No variable sets
-                </div>
-              )}
-            </>
+            <ListTab
+              searchQuery={searchQuery}
+              onSearchChange={setSearchQuery}
+              activeSetId={activeSetId}
+              onActiveSetChange={setActiveSetId}
+              onEditVariable={setEditingPath}
+              onCreateVariable={setCreatingType}
+            />
           )}
-
           {activeTab === 'inspect' && (
             <InspectView
-              onNavigateToVariable={(setId, _path) => {
+              onNavigateToVariable={(setId) => {
                 setActiveSetId(setId);
                 setActiveTab('list');
               }}
             />
           )}
-
-          {activeTab === 'json' && (
-            <JsonView setId={activeSetId} />
-          )}
+          {activeTab === 'json' && <JsonView setId={activeSetId} />}
         </div>
       </div>
 
-      {/* Edit / Create modal */}
       {showEditModal && activeSetId && (
         <EditVariableModal
           setId={activeSetId}
@@ -169,6 +161,67 @@ export function VariableManager({ open, onClose, anchor }: VariableManagerProps)
           onClose={handleCloseEdit}
         />
       )}
-    </Dialog>
+    </>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// List tab content
+// ---------------------------------------------------------------------------
+
+function ListTab({
+  searchQuery,
+  onSearchChange,
+  activeSetId,
+  onActiveSetChange,
+  onEditVariable,
+  onCreateVariable,
+}: {
+  searchQuery: string;
+  onSearchChange: (q: string) => void;
+  activeSetId: string | null;
+  onActiveSetChange: (id: string) => void;
+  onEditVariable: (path: string) => void;
+  onCreateVariable: (type: VariableType) => void;
+}) {
+  return (
+    <>
+      <input
+        type="text"
+        placeholder="Search variables..."
+        value={searchQuery}
+        onChange={(e) => onSearchChange(e.target.value)}
+        className="w-full px-3 py-1.5 text-[11px] bg-[var(--panel-input-bg)] text-[var(--foreground)] border-b border-[var(--panel-separator)] outline-none placeholder:text-[var(--foreground-muted)]"
+      />
+      {searchQuery ? (
+        <SearchResults
+          query={searchQuery}
+          onSelectResult={(setId) => { onActiveSetChange(setId); onSearchChange(''); }}
+        />
+      ) : activeSetId ? (
+        <VariableList setId={activeSetId} onEditVariable={onEditVariable} onCreateVariable={onCreateVariable} />
+      ) : (
+        <div className="flex items-center justify-center flex-1 text-[11px] text-[var(--foreground-muted)]">
+          No variable sets
+        </div>
+      )}
+    </>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Shared header button
+// ---------------------------------------------------------------------------
+
+function HeaderButton({ title, onClick, children }: { title?: string; onClick: () => void; children: React.ReactNode }) {
+  return (
+    <button
+      type="button"
+      title={title}
+      className="p-1 rounded-md hover:bg-[var(--surface-hover)] text-[var(--foreground-muted)] transition-colors"
+      onClick={onClick}
+    >
+      {children}
+    </button>
   );
 }
