@@ -53,6 +53,7 @@ function SetRow({
 
   return (
     <button
+      type="button"
       className={`w-full text-left px-3 py-1.5 text-[11px] rounded-md truncate transition-colors ${
         selected
           ? 'bg-[var(--surface-hover)] text-[var(--foreground)]'
@@ -177,10 +178,10 @@ export function SetsSidebar({ activeSetId, onActiveSetChange }: SetsSidebarProps
               placeholder="Set name"
               autoFocus
             />
-            <button onClick={handleConfirmCreate} className="p-0.5 rounded hover:bg-[var(--surface-hover)]">
+            <button type="button" onClick={handleConfirmCreate} className="p-0.5 rounded hover:bg-[var(--surface-hover)]">
               <Check size={11} className="text-[var(--foreground-muted)]" />
             </button>
-            <button onClick={handleCancelCreate} className="p-0.5 rounded hover:bg-[var(--surface-hover)]">
+            <button type="button" onClick={handleCancelCreate} className="p-0.5 rounded hover:bg-[var(--surface-hover)]">
               <X size={11} className="text-[var(--foreground-muted)]" />
             </button>
           </div>
@@ -189,6 +190,7 @@ export function SetsSidebar({ activeSetId, onActiveSetChange }: SetsSidebarProps
 
       <div className="p-2 border-t border-[var(--panel-separator)]">
         <button
+          type="button"
           className="flex items-center gap-1.5 w-full px-3 py-1.5 text-[11px] text-[var(--foreground-muted)] hover:bg-[var(--surface-hover)] rounded-md transition-colors"
           onClick={() => setIsCreating(true)}
         >

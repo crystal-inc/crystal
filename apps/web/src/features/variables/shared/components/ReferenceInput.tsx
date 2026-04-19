@@ -88,10 +88,7 @@ export function ReferenceInput({
               setEditing(false);
             }
           }}
-          onBlur={() => {
-            // Delay to allow click on suggestion
-            setTimeout(() => setEditing(false), 150);
-          }}
+          onBlur={() => setEditing(false)}
           placeholder="variable.path"
           className="w-full px-1.5 py-0.5 text-[10px] font-mono bg-[var(--panel-input-bg)] text-[var(--foreground)] rounded border border-[var(--color-accent)] outline-none"
         />

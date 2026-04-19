@@ -80,6 +80,7 @@ export function ThemeEditForm({ theme, defaultGroupName, existingGroupNames, cov
           return (
             <button
               key={cfg.setId}
+              type="button"
               className="flex items-center gap-2 h-6 px-1 rounded text-[11px] text-[var(--foreground)] hover:bg-[var(--surface-hover)] transition-colors"
               onClick={() => cycleStatus(cfg.setId)}
             >
@@ -105,12 +106,14 @@ export function ThemeEditForm({ theme, defaultGroupName, existingGroupNames, cov
       {/* Actions */}
       <div className="flex items-center justify-end gap-2">
         <button
+          type="button"
           className="h-7 px-3 rounded-md text-[11px] text-[var(--foreground-muted)] hover:bg-[var(--surface-hover)] transition-colors"
           onClick={onCancel}
         >
           Cancel
         </button>
         <button
+          type="button"
           className="h-7 px-3 rounded-md text-[11px] bg-[var(--foreground)] text-[var(--panel-bg)] font-medium transition-colors"
           onClick={handleSubmit}
           disabled={!name.trim() || !groupName.trim()}

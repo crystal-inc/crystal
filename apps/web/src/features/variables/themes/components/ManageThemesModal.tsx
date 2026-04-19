@@ -101,11 +101,12 @@ export function ManageThemesModal({ open, onClose }: ManageThemesModalProps) {
   }, [editingThemeId, creatingInGroup, sets, groups, themes]);
 
   return (
-    <Dialog open={open} onClose={onClose} backdrop className="w-[480px] max-h-[520px] p-0 flex flex-col">
+    <Dialog open={open} onClose={onClose} className="w-[480px] max-h-[520px] p-0 flex flex-col">
       {/* Header */}
       <div className="flex items-center justify-between px-4 py-3 border-b border-[var(--panel-separator)]">
         <span className="text-sm font-medium text-[var(--foreground)]">Manage Themes</span>
         <button
+          type="button"
           className="p-1 rounded-md hover:bg-[var(--surface-hover)] text-[var(--foreground-muted)] transition-colors"
           onClick={onClose}
         >
@@ -136,6 +137,7 @@ export function ManageThemesModal({ open, onClose }: ManageThemesModalProps) {
 
         {/* New Theme button */}
         <button
+          type="button"
           className="flex items-center gap-1 h-7 px-1 text-[11px] text-[var(--foreground-muted)] hover:text-[var(--foreground)] transition-colors"
           onClick={() => { setCreatingInGroup(''); setEditingThemeId(null); }}
         >

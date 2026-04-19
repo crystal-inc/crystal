@@ -83,6 +83,7 @@ export function VariableManager({ open, onClose }: VariableManagerProps) {
             <Download size={14} />
           </button>
           <button
+            type="button"
             className="p-1 rounded-md hover:bg-[var(--surface-hover)] text-[var(--foreground-muted)] transition-colors"
             onClick={onClose}
           >
