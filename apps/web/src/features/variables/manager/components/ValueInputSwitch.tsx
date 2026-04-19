@@ -17,9 +17,11 @@ interface Props {
   type: VariableType;
   value: TypedValue<VariableType>;
   onChange: (value: TypedValue<VariableType>) => void;
+  /** Path of the variable being edited — excluded from autocomplete to prevent self-reference. */
+  editingPath?: string;
 }
 
-export function ValueInputSwitch({ type, value, onChange }: Props) {
+export function ValueInputSwitch({ type, value, onChange, editingPath }: Props) {
   switch (type) {
     case 'typography':
       return <TypographyValueInput value={value} onChange={onChange} />;
@@ -45,13 +47,13 @@ export function ValueInputSwitch({ type, value, onChange }: Props) {
     case 'opacity':
     case 'duration':
     case 'fontWeight':
-      return <NumberValueInput value={value} onChange={onChange} />;
+      return <NumberValueInput value={value} onChange={onChange} variableType={type} excludePath={editingPath} />;
 
     case 'string':
     case 'fontFamily':
     case 'asset':
     case 'other':
-      return <StringValueInput value={value} onChange={onChange} />;
+      return <StringValueInput value={value} onChange={onChange} variableType={type} excludePath={editingPath} />;
 
     case 'boolean':
       return (
