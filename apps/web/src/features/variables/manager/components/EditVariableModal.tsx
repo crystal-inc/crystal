@@ -53,6 +53,9 @@ export function EditVariableModal({ setId, editPath, defaultType, onClose }: Edi
   const [description, setDescription] = useState(existing?.description ?? '');
   const [scopes, setScopes] = useState<string[]>(existing?.scopes ?? []);
 
+  const isEmpty = name.trim() === '';
+  const isDuplicate = !isEmpty && name !== editPath && name in (variableSet?.variables ?? {});
+
   function handleTypeChange(newType: VariableType) {
     setType(newType);
     setValue(getDefaultValue(newType));
@@ -66,15 +69,14 @@ export function EditVariableModal({ setId, editPath, defaultType, onClose }: Edi
   }
 
   function handleSave() {
-    const trimmedName = name.trim();
-    if (!trimmedName) return;
+    if (isEmpty || isDuplicate) return;
 
-    if (isEditMode && editPath !== trimmedName) {
+    if (isEditMode && editPath !== name) {
       removeVariable(setId, editPath);
     }
 
-    setVariable(setId, trimmedName, {
-      name: trimmedName,
+    setVariable(setId, name, {
+      name,
       type,
       value,
       description: description.trim() || undefined,
@@ -105,12 +107,15 @@ export function EditVariableModal({ setId, editPath, defaultType, onClose }: Edi
         <fieldset className="flex flex-col gap-1">
           <label className="text-[11px] text-[var(--foreground-muted)]">Name</label>
           <input
-            className="h-7 w-full px-2 rounded-md text-[11px] bg-[var(--panel-input-bg)] text-[var(--foreground)] border-none outline-none"
+            className={`h-7 w-full px-2 rounded-md text-[11px] bg-[var(--panel-input-bg)] text-[var(--foreground)] border-none outline-none ${isDuplicate ? 'ring-1 ring-red-400/50' : ''}`}
             value={name}
             onChange={(e) => setName(e.target.value)}
             placeholder="e.g. color.primary"
             autoFocus
           />
+          {isDuplicate && (
+            <span className="text-[10px] text-red-400/80">A variable with this name already exists</span>
+          )}
         </fieldset>
 
         {/* Type */}
@@ -189,7 +194,7 @@ export function EditVariableModal({ setId, editPath, defaultType, onClose }: Edi
           type="button"
           className="h-7 px-3 rounded-md text-[11px] bg-[var(--foreground)] text-[var(--panel-bg)] font-medium transition-colors"
           onClick={handleSave}
-          disabled={!name.trim()}
+          disabled={isEmpty || isDuplicate}
         >
           Save
         </button>

@@ -34,9 +34,8 @@ export function SetsSidebar({ activeSetId, onActiveSetChange }: SetsSidebarProps
 
   function commitRename() {
     if (!renamingSetId) return;
-    const trimmed = renameValue.trim();
-    if (trimmed) {
-      updateVariableSet(renamingSetId, { name: trimmed });
+    if (renameValue.trim()) {
+      updateVariableSet(renamingSetId, { name: renameValue });
     }
     setRenamingSetId(null);
     setRenameValue('');
@@ -64,10 +63,9 @@ export function SetsSidebar({ activeSetId, onActiveSetChange }: SetsSidebarProps
   }
 
   function handleConfirmCreate() {
-    const trimmed = newName.trim();
-    if (!trimmed) return;
+    if (!newName.trim()) return;
     const id = generateId();
-    addVariableSet({ id, name: trimmed, variables: {} });
+    addVariableSet({ id, name: newName, variables: {} });
     onActiveSetChange(id);
     setIsCreating(false);
     setNewName('');

@@ -33,10 +33,8 @@ export function ThemeEditForm({ theme, defaultGroupName, existingGroupNames, cov
   }
 
   function handleSubmit() {
-    const trimmedName = name.trim();
-    const trimmedGroup = groupName.trim();
-    if (!trimmedName || !trimmedGroup) return;
-    onSave(trimmedName, trimmedGroup, selectedSets);
+    if (!name.trim() || !groupName.trim()) return;
+    onSave(name, groupName, selectedSets);
   }
 
   const datalistId = 'theme-group-names';
