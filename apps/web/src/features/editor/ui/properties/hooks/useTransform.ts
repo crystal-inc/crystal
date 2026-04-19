@@ -1,9 +1,17 @@
+import { useMemo } from 'react';
 import { useSceneStore } from '@/features/editor/core/stores/scene';
 
 export function useTransform(nodeId: string) {
   const updateComponent = useSceneStore((s) => s.updateComponent);
-  const transform = useSceneStore((s) => s.getNode(nodeId)?.components.transform);
-  const nodeType = useSceneStore((s) => s.getNode(nodeId)?.type);
+  const nodeVersion = useSceneStore((s) => s.getNodeVersion(nodeId));
+
+  const transform = useMemo(() => {
+    return useSceneStore.getState().graph.getNode(nodeId)?.components.transform;
+  }, [nodeId, nodeVersion]);
+
+  const nodeType = useMemo(() => {
+    return useSceneStore.getState().graph.getNode(nodeId)?.type;
+  }, [nodeId, nodeVersion]);
 
   const isLineOrArrow = nodeType === 'line' || nodeType === 'arrow';
 

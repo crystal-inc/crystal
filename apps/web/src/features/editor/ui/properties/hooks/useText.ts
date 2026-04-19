@@ -1,9 +1,14 @@
+import { useMemo } from 'react';
 import { useSceneStore } from '@/features/editor/core/stores/scene';
 import type { TextComponent } from '@repo/engine/nodes';
 
 export function useText(nodeId: string) {
   const updateComponent = useSceneStore((s) => s.updateComponent);
-  const text = useSceneStore((s) => s.getNode(nodeId)?.components.text);
+  const nodeVersion = useSceneStore((s) => s.getNodeVersion(nodeId));
+
+  const text = useMemo(() => {
+    return useSceneStore.getState().graph.getNode(nodeId)?.components.text;
+  }, [nodeId, nodeVersion]);
 
   const update = (partial: Partial<TextComponent>) => updateComponent(nodeId, 'text', partial);
 

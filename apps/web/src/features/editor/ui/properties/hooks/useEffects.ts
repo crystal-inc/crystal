@@ -1,3 +1,4 @@
+import { useMemo } from 'react';
 import { useSceneStore } from '@/features/editor/core/stores/scene';
 import { BLACK, type Effect } from '@repo/paint';
 
@@ -16,8 +17,11 @@ function makeDefaultEffect(type: Effect['type']): Effect {
 
 export function useEffects(nodeId: string) {
   const updateComponent = useSceneStore((s) => s.updateComponent);
-  const effectsComponent = useSceneStore((s) => s.getNode(nodeId)?.components.effects);
-  const effects = effectsComponent?.effects ?? [];
+  const nodeVersion = useSceneStore((s) => s.getNodeVersion(nodeId));
+
+  const effects = useMemo(() => {
+    return useSceneStore.getState().graph.getNode(nodeId)?.components.effects?.effects ?? [];
+  }, [nodeId, nodeVersion]);
 
   return {
     effects,
