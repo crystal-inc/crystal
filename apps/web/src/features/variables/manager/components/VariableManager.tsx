@@ -3,6 +3,7 @@ import { X, Upload, Download, Minimize2, Maximize2, Braces } from 'lucide-react'
 import { cn } from '@repo/ui-kit/utils/cn';
 import { Dialog } from '@repo/ui-kit/containers/Dialog';
 import type { VariableType } from '@repo/engine/variables';
+import { useVariableManagerVisibility } from '../hooks/useVariableManagerVisibility';
 import { SetsSidebar } from './SetsSidebar';
 import { ThemeSelector } from '../../themes/components/ThemeSelector';
 import { VariableList } from './VariableList';
@@ -14,51 +15,48 @@ import { exportVariables, importVariables } from '../../shared/operations/import
 
 type ManagerTab = 'list' | 'inspect' | 'json';
 
-interface VariableManagerProps {
-  open: boolean;
-  onClose: () => void;
-  anchor?: { x: number; y: number };
-}
-
-export function VariableManager({ open, onClose, anchor }: VariableManagerProps) {
-  const [minimized, setMinimized] = useState(false);
+export function VariableManager() {
+  const { open, minimized, anchor, close, minimize, expand } = useVariableManagerVisibility();
 
   return (
     <Dialog
       open={open}
-      onClose={onClose}
+      onClose={close}
       anchor={anchor}
       className={cn('p-0', minimized ? 'w-[200px]' : 'w-[560px] h-[480px] flex flex-col')}
     >
       {minimized ? (
-        <MinimizedHeader onExpand={() => setMinimized(false)} onClose={onClose} />
+        <MinimizedHeader />
       ) : (
-        <ExpandedContent onMinimize={() => setMinimized(true)} onClose={onClose} />
+        <ExpandedContent />
       )}
     </Dialog>
   );
 }
 
 // ---------------------------------------------------------------------------
-// Minimized — just icon + title + expand/close buttons
+// Minimized
 // ---------------------------------------------------------------------------
 
-function MinimizedHeader({ onExpand, onClose }: { onExpand: () => void; onClose: () => void }) {
+function MinimizedHeader() {
+  const { expand, close } = useVariableManagerVisibility();
+
   return (
     <div data-dialog-header className="flex items-center gap-2 px-3 py-2 cursor-grab active:cursor-grabbing">
       <Braces size={14} className="text-[var(--foreground-muted)] shrink-0" />
       <span className="text-[11px] font-medium text-[var(--foreground)] flex-1">Variables</span>
-      <HeaderButton title="Expand" onClick={onExpand}><Maximize2 size={12} /></HeaderButton>
-      <HeaderButton onClick={onClose}><X size={12} /></HeaderButton>
+      <HeaderButton title="Expand" onClick={expand}><Maximize2 size={12} /></HeaderButton>
+      <HeaderButton onClick={close}><X size={12} /></HeaderButton>
     </div>
   );
 }
 
 // ---------------------------------------------------------------------------
-// Expanded — full manager UI
+// Expanded
 // ---------------------------------------------------------------------------
 
-function ExpandedContent({ onMinimize, onClose }: { onMinimize: () => void; onClose: () => void }) {
+function ExpandedContent() {
+  const { close, minimize } = useVariableManagerVisibility();
   const [activeSetId, setActiveSetId] = useState<string | null>(null);
   const [editingPath, setEditingPath] = useState<string | null>(null);
   const [creatingType, setCreatingType] = useState<VariableType | null>(null);
@@ -96,10 +94,10 @@ function ExpandedContent({ onMinimize, onClose }: { onMinimize: () => void; onCl
           <HeaderButton title="Export" onClick={exportVariables}>
             <Download size={14} />
           </HeaderButton>
-          <HeaderButton title="Minimize" onClick={onMinimize}>
+          <HeaderButton title="Minimize" onClick={minimize}>
             <Minimize2 size={14} />
           </HeaderButton>
-          <HeaderButton onClick={onClose}>
+          <HeaderButton onClick={close}>
             <X size={14} />
           </HeaderButton>
         </div>
@@ -166,7 +164,7 @@ function ExpandedContent({ onMinimize, onClose }: { onMinimize: () => void; onCl
 }
 
 // ---------------------------------------------------------------------------
-// List tab content
+// List tab
 // ---------------------------------------------------------------------------
 
 function ListTab({
@@ -210,7 +208,7 @@ function ListTab({
 }
 
 // ---------------------------------------------------------------------------
-// Shared header button
+// Shared
 // ---------------------------------------------------------------------------
 
 function HeaderButton({ title, onClick, children }: { title?: string; onClick: () => void; children: React.ReactNode }) {
