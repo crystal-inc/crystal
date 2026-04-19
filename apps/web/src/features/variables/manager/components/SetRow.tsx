@@ -9,6 +9,8 @@ interface SetRowProps {
   onRenameCommit: () => void;
   onRenameCancel: () => void;
   onClick: () => void;
+  /** Optional badge text (e.g., search match count). */
+  badge?: string;
 }
 
 export function SetRow({
@@ -20,6 +22,7 @@ export function SetRow({
   onRenameCommit,
   onRenameCancel,
   onClick,
+  badge,
 }: SetRowProps) {
   const inputRef = useRef<HTMLInputElement>(null);
 
@@ -47,14 +50,15 @@ export function SetRow({
   return (
     <button
       type="button"
-      className={`w-full text-left px-3 py-1.5 text-[11px] rounded-md truncate transition-colors ${
+      className={`flex items-center justify-between w-full px-3 py-1.5 text-[11px] rounded-md transition-colors ${
         selected
           ? 'bg-[var(--surface-hover)] text-[var(--foreground)]'
           : 'text-[var(--foreground-muted)] hover:bg-[var(--surface-hover)]'
       }`}
       onClick={onClick}
     >
-      {name}
+      <span className="truncate">{name}</span>
+      {badge && <span className="text-[9px] text-[var(--foreground-muted)] shrink-0">{badge}</span>}
     </button>
   );
 }
