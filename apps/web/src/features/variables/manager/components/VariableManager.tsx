@@ -1,5 +1,6 @@
 import { useState, useCallback } from 'react';
 import { X } from 'lucide-react';
+import { cn } from '@repo/ui-kit/utils/cn';
 import { Dialog } from '@repo/ui-kit/containers/Dialog';
 import type { VariableType } from '@repo/engine/variables';
 import { SetsSidebar } from './SetsSidebar';
@@ -7,6 +8,9 @@ import { ThemeSelector } from '../../themes/components/ThemeSelector';
 import { VariableList } from './VariableList';
 import { EditVariableModal } from './EditVariableModal';
 import { SearchResults } from './SearchResults';
+import { InspectView } from './InspectView';
+
+type ManagerTab = 'list' | 'inspect' | 'json';
 
 interface VariableManagerProps {
   open: boolean;
@@ -18,6 +22,7 @@ export function VariableManager({ open, onClose }: VariableManagerProps) {
   const [editingPath, setEditingPath] = useState<string | null>(null);
   const [creatingType, setCreatingType] = useState<VariableType | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
+  const [activeTab, setActiveTab] = useState<ManagerTab>('list');
 
   const showEditModal = editingPath !== null || creatingType !== null;
 
@@ -47,30 +52,70 @@ export function VariableManager({ open, onClose }: VariableManagerProps) {
         </div>
       </div>
 
+      {/* Tab bar */}
+      <div className="flex gap-0 border-b border-[var(--panel-separator)]">
+        {(['list', 'inspect', 'json'] as const).map((tab) => (
+          <button
+            key={tab}
+            type="button"
+            className={cn(
+              'px-3 py-1.5 text-[11px] capitalize',
+              activeTab === tab
+                ? 'text-[var(--foreground)] border-b-2 border-[var(--color-accent)]'
+                : 'text-[var(--foreground-muted)]',
+            )}
+            onClick={() => setActiveTab(tab)}
+          >
+            {tab}
+          </button>
+        ))}
+      </div>
+
       {/* Body */}
       <div className="flex flex-1 min-h-0">
-        <SetsSidebar activeSetId={activeSetId} onActiveSetChange={setActiveSetId} />
+        {activeTab === 'list' && (
+          <SetsSidebar activeSetId={activeSetId} onActiveSetChange={setActiveSetId} />
+        )}
 
         <div className="flex-1 flex flex-col min-h-0">
-          <input
-            type="text"
-            placeholder="Search variables..."
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            className="w-full px-3 py-1.5 text-[11px] bg-[var(--panel-input-bg)] text-[var(--foreground)] border-b border-[var(--panel-separator)] outline-none placeholder:text-[var(--foreground-muted)]"
-          />
+          {activeTab === 'list' && (
+            <>
+              <input
+                type="text"
+                placeholder="Search variables..."
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                className="w-full px-3 py-1.5 text-[11px] bg-[var(--panel-input-bg)] text-[var(--foreground)] border-b border-[var(--panel-separator)] outline-none placeholder:text-[var(--foreground-muted)]"
+              />
 
-          {searchQuery ? (
-            <SearchResults query={searchQuery} onSelectResult={handleSelectResult} />
-          ) : activeSetId ? (
-            <VariableList
-              setId={activeSetId}
-              onEditVariable={setEditingPath}
-              onCreateVariable={setCreatingType}
+              {searchQuery ? (
+                <SearchResults query={searchQuery} onSelectResult={handleSelectResult} />
+              ) : activeSetId ? (
+                <VariableList
+                  setId={activeSetId}
+                  onEditVariable={setEditingPath}
+                  onCreateVariable={setCreatingType}
+                />
+              ) : (
+                <div className="flex items-center justify-center flex-1 text-[11px] text-[var(--foreground-muted)]">
+                  No variable sets
+                </div>
+              )}
+            </>
+          )}
+
+          {activeTab === 'inspect' && (
+            <InspectView
+              onNavigateToVariable={(setId, _path) => {
+                setActiveSetId(setId);
+                setActiveTab('list');
+              }}
             />
-          ) : (
-            <div className="flex items-center justify-center flex-1 text-[11px] text-[var(--foreground-muted)]">
-              No variable sets
+          )}
+
+          {activeTab === 'json' && (
+            <div className="flex-1 flex items-center justify-center text-[11px] text-[var(--foreground-muted)]">
+              JSON view coming soon
             </div>
           )}
         </div>
