@@ -94,6 +94,9 @@ export interface CanvasStateProvider {
   createInstance(componentSetId: string, position: { x: number; y: number }, variantId?: string): string | null;
   removeComponent<K extends OptionalComponentKey>(nodeId: string, key: K): void;
 
+  // Auto-layout
+  toggleAutoLayoutOnSelection(): void;
+
   // Editing
   getEditingState(): EditingState;
   enterEditing(nodeId: string): void;

@@ -1,4 +1,5 @@
 import type { Fill, Stroke, Effect, BlendMode } from '@repo/paint';
+import type { LayoutConfig, LayoutChildConfig } from '../layout/types';
 
 export type NodeType =
   | 'frame'
@@ -46,7 +47,7 @@ export interface CornerSmoothingComponent {
 export interface ChildrenComponent {
   childrenIds: string[];
   clipContent?: boolean;
-  layout?: null;
+  layout?: LayoutConfig | null;
 }
 
 export interface TextComponent {
@@ -131,6 +132,7 @@ export interface NodeComponents {
 
   // ── Layout ────────────────────────────
   children?: ChildrenComponent;
+  layoutChild?: LayoutChildConfig;
 
   // ── Content ───────────────────────────
   text?: TextComponent;

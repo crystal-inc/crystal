@@ -10,6 +10,7 @@ import { useEditingStore } from '@/features/editor/core/stores/editing';
 import { tryReleaseFrameLock } from '@/features/editor/core/operations/locks';
 import { createComponent } from '@/features/editor/core/operations/component-nodes/createComponent';
 import { createInstance as createInstanceOp } from '@/features/editor/core/operations/component-nodes/createInstance';
+import { toggleAutoLayoutOnSelection } from '@/features/editor/core/operations/toggleAutoLayout';
 
 import { cssToPixi } from '@repo/paint';
 
@@ -167,6 +168,9 @@ export function createStateProvider(): CanvasStateProvider {
     createInstance: (componentSetId, position, variantId) => createInstanceOp(componentSetId, position, variantId),
     removeComponent: (nodeId, key) =>
       useSceneStore.getState().removeComponent(nodeId, key),
+
+    // Auto-layout
+    toggleAutoLayoutOnSelection: () => toggleAutoLayoutOnSelection(),
 
     // Observation
     subscribe: (listener) => {

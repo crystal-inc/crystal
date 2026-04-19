@@ -13,3 +13,5 @@ export { ImageInputs } from './ImageInputs';
 export { BackgroundInputs } from './BackgroundInputs';
 export { default as PathEditSection } from './PathEditSection';
 export { ComponentSection } from './ComponentSection';
+export { AutoLayoutSection } from './AutoLayoutSection';
+export { LayoutChildInputs } from './LayoutChildInputs';
