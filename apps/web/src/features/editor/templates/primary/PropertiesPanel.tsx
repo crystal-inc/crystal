@@ -71,6 +71,9 @@ export function PrimaryPropertiesPanel() {
   const node = getNode(nodeId);
   if (!node) return null;
 
+  // TODO: grow this list as new node-type-specific sections are added
+  // (slices, sections, variables, …). Consider a data-driven registry if it
+  // keeps expanding.
   return (
     <Properties.Stack>
       <NodeNameInput nodeId={node.id} />
