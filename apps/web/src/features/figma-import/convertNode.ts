@@ -32,17 +32,12 @@ function mapNodeType(figmaType: string, nc: NodeChange, hasChildren: boolean): N
 
   if (FRAME_TYPES.has(figmaType)) return 'frame';
 
-  // Figma lets shapes act as containers (e.g. a RECTANGLE with a TEXT child).
-  // Our engine has no `rect-with-children` or `image-with-children` model, so
-  // promote ANY non-frame node carrying children to a frame — the children
-  // would be silently dropped otherwise. For rects this is visually lossless
-  // (fills/strokes/cornerRadius copy across); for other shapes the silhouette
-  // is sacrificed but the children survive.
-  // This MUST run before the image-fill check below, otherwise an image-filled
-  // rectangle with a text child would map to 'image' and lose the text.
+  // Any non-frame node carrying children is promoted to a frame — otherwise
+  // the children would be silently dropped (we have no rect-with-children
+  // or image-with-children model). Must run before the image-fill check so
+  // an image-filled rectangle with a text child keeps its text.
   if (hasChildren) return 'frame';
 
-  // Image fill overrides shape type for childless nodes only.
   if (hasImageFill(nc.fillPaints) || hasImageFill(nc.backgroundPaints)) return 'image';
 
   if (figmaType === 'RECTANGLE' || figmaType === 'ROUNDED_RECTANGLE') return 'rect';

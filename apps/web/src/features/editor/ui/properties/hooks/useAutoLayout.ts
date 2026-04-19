@@ -1,5 +1,6 @@
 import { useSceneStore } from '@/features/editor/core/stores/scene';
-import { DEFAULT_LAYOUT_CONFIG, type LayoutConfig, type LayoutChildConfig } from '@repo/engine/layout';
+import type { LayoutConfig, LayoutChildConfig } from '@repo/engine/layout';
+import { addAutoLayoutToFrame } from '@/features/editor/core/operations/addAutoLayoutToFrame';
 import { removeAutoLayoutFromFrame } from '@/features/editor/core/operations/removeAutoLayoutFromFrame';
 
 export function useAutoLayout(nodeId: string) {
@@ -11,11 +12,8 @@ export function useAutoLayout(nodeId: string) {
 
   const getNode = useSceneStore((s) => s.getNode);
 
-  const addAutoLayout = (mode?: LayoutConfig['mode']) => {
-    updateComponent(nodeId, 'children', {
-      layout: mode ? { ...DEFAULT_LAYOUT_CONFIG, mode } : { ...DEFAULT_LAYOUT_CONFIG },
-    });
-  };
+  const addAutoLayout = (mode?: LayoutConfig['mode']) =>
+    addAutoLayoutToFrame(nodeId, mode ? { mode } : undefined);
 
   const removeAutoLayout = () => removeAutoLayoutFromFrame(nodeId);
 

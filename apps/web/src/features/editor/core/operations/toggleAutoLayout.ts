@@ -4,11 +4,11 @@ import { hasComponent } from '@repo/engine/nodes';
 import { getNodeWorldBounds } from '@repo/engine/geometry';
 import type { SceneGraph } from '@repo/engine/scene';
 import {
-  DEFAULT_LAYOUT_CONFIG,
   inferLayoutFromBounds,
   sortByPrimaryAxis,
 } from '@repo/engine/layout';
 import { wrapInFrame } from '@/features/editor/core/operations/wrapInFrame';
+import { addAutoLayoutToFrame } from '@/features/editor/core/operations/addAutoLayoutToFrame';
 import { removeAutoLayoutFromFrame } from '@/features/editor/core/operations/removeAutoLayoutFromFrame';
 
 /**
@@ -23,9 +23,8 @@ import { removeAutoLayoutFromFrame } from '@/features/editor/core/operations/rem
  * matching Figma.
  */
 export function toggleAutoLayoutOnSelection(): void {
-  const scene = useSceneStore.getState();
   const selection = useSelectionStore.getState();
-  const graph = scene.graph;
+  const graph = useSceneStore.getState().graph;
 
   const selectedIds = [...selection.selectedIds];
   if (selectedIds.length === 0) return;
@@ -50,15 +49,15 @@ export function toggleAutoLayoutOnSelection(): void {
 
     const wrapperId = wrapInFrame([onlyId]);
     if (!wrapperId) return;
-    scene.updateComponent(wrapperId, 'children', { layout: { ...DEFAULT_LAYOUT_CONFIG } });
+    addAutoLayoutToFrame(wrapperId);
     selection.setSelection([wrapperId]);
     return;
   }
 
-  const sortedIds = sortAndInfer(graph, topLevel);
-  const wrapperId = wrapInFrame(sortedIds.ids);
+  const { ids, layout } = sortAndInfer(graph, topLevel);
+  const wrapperId = wrapInFrame(ids);
   if (!wrapperId) return;
-  scene.updateComponent(wrapperId, 'children', { layout: sortedIds.layout });
+  addAutoLayoutToFrame(wrapperId, layout);
   selection.setSelection([wrapperId]);
 }
 
@@ -67,9 +66,7 @@ function toggleOnFrame(nodeId: string, currentLayout: unknown): void {
     removeAutoLayoutFromFrame(nodeId);
     return;
   }
-  useSceneStore
-    .getState()
-    .updateComponent(nodeId, 'children', { layout: { ...DEFAULT_LAYOUT_CONFIG } });
+  addAutoLayoutToFrame(nodeId);
 }
 
 /** Sort selected ids along the inferred primary axis and return the matching layout. */
