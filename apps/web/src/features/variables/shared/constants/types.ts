@@ -2,7 +2,7 @@ import type { VariableType } from '@repo/engine/variables';
 
 /** Grouped variable types — ordered by popularity within each group. */
 export const VARIABLE_TYPE_GROUPS: { label: string; types: VariableType[] }[] = [
-  { label: 'Basic', types: ['color', 'dimension', 'number', 'string', 'boolean', 'opacity'] },
+  { label: 'Basic', types: ['color', 'dimension', 'number', 'string', 'boolean', 'opacity', 'asset', 'other'] },
   { label: 'Typography', types: ['fontFamily', 'fontWeight', 'textCase', 'textDecoration'] },
   { label: 'Composite', types: ['typography', 'boxShadow', 'border', 'gradient', 'composition'] },
   { label: 'Animation', types: ['duration', 'cubicBezier'] },
@@ -28,6 +28,8 @@ export const VARIABLE_TYPE_LABELS: Record<VariableType, string> = {
   border: 'Border',
   gradient: 'Gradient',
   composition: 'Composition',
+  asset: 'Asset',
+  other: 'Other',
   duration: 'Duration',
   cubicBezier: 'Cubic Bezier',
 };

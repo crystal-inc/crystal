@@ -7,7 +7,8 @@ export type AtomicVariableType =
   | 'dimension' | 'opacity'
   | 'fontFamily' | 'fontWeight'
   | 'textCase' | 'textDecoration'
-  | 'duration' | 'cubicBezier';
+  | 'duration' | 'cubicBezier'
+  | 'asset' | 'other';
 
 export type CompositeVariableType =
   | 'typography' | 'boxShadow' | 'border' | 'composition' | 'gradient';
@@ -35,6 +36,8 @@ export type ResolvedValueFor<T extends VariableType> =
   T extends 'fontWeight' ? number | string :
   T extends 'textCase' ? 'none' | 'uppercase' | 'lowercase' | 'capitalize' :
   T extends 'textDecoration' ? 'none' | 'underline' | 'strikethrough' :
+  T extends 'asset' ? string :
+  T extends 'other' ? string :
   T extends 'duration' ? number :
   T extends 'cubicBezier' ? [number, number, number, number] :
   T extends 'typography' ? TypographyValue :
@@ -200,6 +203,8 @@ export function getDefaultValue(type: VariableType): TypedValue<VariableType> {
       return { kind: 'raw', value: false };
     case 'string':
     case 'fontFamily':
+    case 'asset':
+    case 'other':
       return { kind: 'raw', value: '' };
     case 'fontWeight':
       return { kind: 'raw', value: 400 };

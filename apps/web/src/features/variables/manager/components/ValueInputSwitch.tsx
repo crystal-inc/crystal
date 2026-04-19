@@ -49,6 +49,8 @@ export function ValueInputSwitch({ type, value, onChange }: Props) {
 
     case 'string':
     case 'fontFamily':
+    case 'asset':
+    case 'other':
       return <StringValueInput value={value} onChange={onChange} />;
 
     case 'boolean':
