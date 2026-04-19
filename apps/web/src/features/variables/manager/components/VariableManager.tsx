@@ -1,4 +1,4 @@
-import { useState, useCallback, useRef, useMemo } from 'react';
+import { useState, useCallback, useRef, useMemo, useDeferredValue } from 'react';
 import { X, Upload, Download, Minimize2, Maximize2, Braces } from 'lucide-react';
 import { cn } from '@repo/ui-kit/utils/cn';
 import { Dialog } from '@repo/ui-kit/containers/Dialog';
@@ -67,8 +67,9 @@ function ExpandedContent() {
   const sets = useVariableSets();
   const showEditModal = editingPath !== null || creatingType !== null;
 
-  // Single source of search filtering — used by both sidebar and variable list
-  const lowerQuery = searchQuery.toLowerCase();
+  // Deferred so typing stays responsive while filtering runs on lower priority
+  const deferredQuery = useDeferredValue(searchQuery);
+  const lowerQuery = deferredQuery.toLowerCase();
   // Single source of search filtering — Map<setId, matchCount> or undefined (no filter)
   const searchMatches = useMemo(() => {
     if (!lowerQuery) return undefined;
@@ -145,13 +146,21 @@ function ExpandedContent() {
 
         <div className="flex-1 flex flex-col min-h-0">
           {activeTab === 'list' && (
-            <ListTab
-              searchQuery={searchQuery}
-              onSearchChange={setSearchQuery}
-              activeSetId={activeSetId}
-              onEditVariable={setEditingPath}
-              onCreateVariable={setCreatingType}
-            />
+            <>
+              <input
+                type="text"
+                placeholder="Search variables..."
+                onChange={(e) => setSearchQuery(e.target.value)}
+                className="w-full px-3 py-1.5 text-[11px] bg-[var(--panel-input-bg)] text-[var(--foreground)] border-b border-[var(--panel-separator)] outline-none placeholder:text-[var(--foreground-muted)]"
+              />
+              {activeSetId ? (
+                <VariableList setId={activeSetId} onEditVariable={setEditingPath} onCreateVariable={setCreatingType} searchQuery={deferredQuery} />
+              ) : (
+                <div className="flex items-center justify-center flex-1 text-[11px] text-[var(--foreground-muted)]">
+                  No variable sets
+                </div>
+              )}
+            </>
           )}
           {activeTab === 'inspect' && (
             <InspectView
@@ -172,43 +181,6 @@ function ExpandedContent() {
           defaultType={creatingType}
           onClose={handleCloseEdit}
         />
-      )}
-    </>
-  );
-}
-
-// ---------------------------------------------------------------------------
-// List tab
-// ---------------------------------------------------------------------------
-
-function ListTab({
-  searchQuery,
-  onSearchChange,
-  activeSetId,
-  onEditVariable,
-  onCreateVariable,
-}: {
-  searchQuery: string;
-  onSearchChange: (q: string) => void;
-  activeSetId: string | null;
-  onEditVariable: (path: string) => void;
-  onCreateVariable: (type: VariableType) => void;
-}) {
-  return (
-    <>
-      <input
-        type="text"
-        placeholder="Search variables..."
-        value={searchQuery}
-        onChange={(e) => onSearchChange(e.target.value)}
-        className="w-full px-3 py-1.5 text-[11px] bg-[var(--panel-input-bg)] text-[var(--foreground)] border-b border-[var(--panel-separator)] outline-none placeholder:text-[var(--foreground-muted)]"
-      />
-      {activeSetId ? (
-        <VariableList setId={activeSetId} onEditVariable={onEditVariable} onCreateVariable={onCreateVariable} searchQuery={searchQuery} />
-      ) : (
-        <div className="flex items-center justify-center flex-1 text-[11px] text-[var(--foreground-muted)]">
-          No variable sets
-        </div>
       )}
     </>
   );
