@@ -53,7 +53,7 @@ export function Dialog({ open, onClose, anchor, closeOnOutsideClick = false, cla
         </DraggableContent>
       ) : (
         <Glass>
-          <div className={cn('relative rounded-xl p-4', className)}>{children}</div>
+          <div className={cn('relative rounded-xl', className)}>{children}</div>
         </Glass>
       )}
     </div>,
@@ -121,7 +121,7 @@ function DraggableContent({
       onPointerUp={handlePointerUp}
     >
       <Glass>
-        <div className={cn('relative rounded-xl p-4', className)}>{children}</div>
+        <div className={cn('relative rounded-xl', className)}>{children}</div>
       </Glass>
     </div>
   );
