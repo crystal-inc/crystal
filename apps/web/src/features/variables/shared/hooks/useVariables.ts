@@ -6,7 +6,6 @@ import type {
   VariableSet,
   VariableTheme,
   VariableThemeGroup,
-  ResolvedValue,
 } from '@repo/engine/variables';
 
 /**
@@ -122,15 +121,5 @@ export function useActiveVariableThemes(): ReadonlyMap<string, string> {
   return useWorkspaceSnapshot(selector) ?? EMPTY_MAP;
 }
 
-/**
- * Resolve a variable path to its concrete value.
- */
-export function useResolvedVariable(path: string): ResolvedValue | undefined {
-  const selector = useCallback(
-    (ws: Workspace) => ws.variableStore.resolve(path),
-    [path],
-  );
-  return useWorkspaceSnapshot(selector);
-}
 
 const EMPTY_MAP = new Map();
