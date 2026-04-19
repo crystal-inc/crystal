@@ -75,8 +75,10 @@ function DraggableContent({
   const dragStart = useRef<{ px: number; py: number; startLeft: number; startTop: number } | null>(null);
 
   function handlePointerDown(e: ReactPointerEvent<HTMLDivElement>) {
-    // Only drag when grabbing the header area
-    if (!(e.target as HTMLElement).closest(DRAG_HANDLE)) return;
+    const target = e.target as HTMLElement;
+    // Only drag from header, but not from interactive elements inside it
+    if (!target.closest(DRAG_HANDLE)) return;
+    if (target.closest('button, input, select, textarea, a')) return;
     const el = containerRef.current;
     if (!el) return;
 
