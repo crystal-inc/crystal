@@ -1,10 +1,46 @@
-import { useState } from 'react';
+import { useState, useMemo } from 'react';
 import { X, Plus } from 'lucide-react';
 import { Dialog } from '@repo/ui-kit/containers/Dialog';
-import type { ThemeSetConfig } from '@repo/engine/variables';
+import type { ThemeSetConfig, VariableSet, VariableTheme, VariableThemeGroup } from '@repo/engine/variables';
+import { useVariableSets } from '../../shared/hooks';
 import { useThemeManagement } from '../hooks/useThemeManagement';
 import { ThemeEditForm } from './ThemeEditForm';
 import { ThemeGroupSection } from './ThemeGroupSection';
+
+function computeSetCoverage(
+  sets: ReadonlyMap<string, VariableSet>,
+  themeGroup: VariableThemeGroup,
+  themes: ReadonlyMap<string, VariableTheme>,
+): Map<string, { covered: number; total: number }> {
+  const participatingSetIds = new Set<string>();
+  for (const themeId of themeGroup.themeIds) {
+    const theme = themes.get(themeId);
+    if (!theme) continue;
+    for (const sc of theme.selectedSets) {
+      if (sc.status !== 'disabled') participatingSetIds.add(sc.setId);
+    }
+  }
+
+  const allPaths = new Set<string>();
+  for (const setId of participatingSetIds) {
+    const set = sets.get(setId);
+    if (!set) continue;
+    for (const path of Object.keys(set.variables)) allPaths.add(path);
+  }
+
+  const total = allPaths.size;
+  const result = new Map<string, { covered: number; total: number }>();
+  for (const setId of participatingSetIds) {
+    const set = sets.get(setId);
+    if (!set) continue;
+    let covered = 0;
+    for (const path of allPaths) {
+      if (path in set.variables) covered++;
+    }
+    result.set(setId, { covered, total });
+  }
+  return result;
+}
 
 interface ManageThemesModalProps {
   open: boolean;
@@ -13,6 +49,7 @@ interface ManageThemesModalProps {
 
 export function ManageThemesModal({ open, onClose }: ManageThemesModalProps) {
   const { themes, groups, existingGroupNames, saveTheme, deleteTheme } = useThemeManagement();
+  const sets = useVariableSets();
 
   const [editingThemeId, setEditingThemeId] = useState<string | null>(null);
   const [creatingInGroup, setCreatingInGroup] = useState<string | null>(null);
@@ -40,6 +77,28 @@ export function ManageThemesModal({ open, onClose }: ManageThemesModalProps) {
 
   const isEditing = editingThemeId !== null || creatingInGroup !== null;
   const editingTheme = editingThemeId ? themes.get(editingThemeId) : undefined;
+
+  const editingCoverage = useMemo(() => {
+    // Find the group for the theme being edited or created
+    let targetGroup: VariableThemeGroup | undefined;
+    if (editingThemeId) {
+      for (const group of groups.values()) {
+        if (group.themeIds.includes(editingThemeId)) {
+          targetGroup = group;
+          break;
+        }
+      }
+    } else if (creatingInGroup) {
+      for (const group of groups.values()) {
+        if (group.name === creatingInGroup) {
+          targetGroup = group;
+          break;
+        }
+      }
+    }
+    if (!targetGroup) return undefined;
+    return computeSetCoverage(sets, targetGroup, themes);
+  }, [editingThemeId, creatingInGroup, sets, groups, themes]);
 
   return (
     <Dialog open={open} onClose={onClose} backdrop className="w-[480px] max-h-[520px] p-0 flex flex-col">
@@ -92,6 +151,7 @@ export function ManageThemesModal({ open, onClose }: ManageThemesModalProps) {
           theme={editingTheme}
           defaultGroupName={creatingInGroup ?? undefined}
           existingGroupNames={existingGroupNames}
+          coverage={editingCoverage}
           onSave={handleSaveTheme}
           onCancel={() => { setEditingThemeId(null); setCreatingInGroup(null); }}
         />

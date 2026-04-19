@@ -7,11 +7,12 @@ interface ThemeEditFormProps {
   theme?: VariableTheme;
   defaultGroupName?: string;
   existingGroupNames: string[];
+  coverage?: Map<string, { covered: number; total: number }>;
   onSave: (name: string, groupName: string, selectedSets: ThemeSetConfig[]) => void;
   onCancel: () => void;
 }
 
-export function ThemeEditForm({ theme, defaultGroupName, existingGroupNames, onSave, onCancel }: ThemeEditFormProps) {
+export function ThemeEditForm({ theme, defaultGroupName, existingGroupNames, coverage, onSave, onCancel }: ThemeEditFormProps) {
   const sets = useVariableSets();
 
   const [name, setName] = useState(theme?.name ?? '');
@@ -84,6 +85,15 @@ export function ThemeEditForm({ theme, defaultGroupName, existingGroupNames, onS
             >
               <span className="w-4 text-center">{STATUS_ICON[cfg.status]}</span>
               <span>{setName}</span>
+              {(() => {
+                const cov = coverage?.get(cfg.setId);
+                if (!cov || cov.covered >= cov.total) return null;
+                return (
+                  <span className="text-[10px] text-[var(--foreground-muted)] ml-auto">
+                    {cov.covered}/{cov.total}
+                  </span>
+                );
+              })()}
             </button>
           );
         })}
