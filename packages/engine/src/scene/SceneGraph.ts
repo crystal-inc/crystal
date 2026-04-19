@@ -14,6 +14,7 @@ export class SceneGraph {
   private nodes = new Map<string, BaseNode>();
   private version = 0;
   private structuralVersion = 0;
+  private nodeVersions = new Map<string, number>();
   private rootIds: string[] = [];
   private changedNodeIds = new Set<string>();
   private hooks?: NodeLifecycleHooks;
@@ -43,6 +44,10 @@ export class SceneGraph {
   private bumpVersion(): void {
     if (this._batchDepth > 0) this._batchDirty = true;
     else this.version++;
+  }
+
+  private bumpNodeVersion(nodeId: string): void {
+    this.nodeVersions.set(nodeId, (this.nodeVersions.get(nodeId) ?? 0) + 1);
   }
 
   private bumpStructural(): void {
@@ -258,6 +263,7 @@ export class SceneGraph {
     if (!node) return;
     Object.assign(node, partial);
     this.changedNodeIds.add(id);
+    this.bumpNodeVersion(id);
     this.bumpVersion();
   }
 
@@ -277,6 +283,7 @@ export class SceneGraph {
     }
     this.hooks?.onComponentChanged?.(nodeId, key as string);
     this.changedNodeIds.add(nodeId);
+    this.bumpNodeVersion(nodeId);
     this.bumpVersion();
   }
 
@@ -290,6 +297,7 @@ export class SceneGraph {
     });
     this.hooks?.onComponentChanged?.(nodeId, key as string);
     this.changedNodeIds.add('__all__');
+    this.bumpNodeVersion(nodeId);
     this.bumpVersion();
   }
 
@@ -319,6 +327,10 @@ export class SceneGraph {
 
   getStructuralVersion(): number {
     return this.structuralVersion;
+  }
+
+  getNodeVersion(id: string): number {
+    return this.nodeVersions.get(id) ?? 0;
   }
 
   /**
@@ -430,6 +442,7 @@ export class SceneGraph {
     }
 
     this.rootIds = [...(snapshot.rootIds ?? [])];
+    this.nodeVersions.clear();
     this.changedNodeIds.add('__all__');
     this.bumpStructural();
   }

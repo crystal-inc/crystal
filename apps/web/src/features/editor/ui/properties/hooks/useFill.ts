@@ -1,10 +1,15 @@
+import { useMemo } from 'react';
 import { useSceneStore } from '@/features/editor/core/stores/scene';
 import type { Fill } from '@repo/paint';
 
 export function useFill(nodeId: string) {
   const updateComponent = useSceneStore((s) => s.updateComponent);
-  const fillComponent = useSceneStore((s) => s.getNode(nodeId)?.components.fills);
-  const fills = fillComponent?.fills ?? [];
+  const nodeVersion = useSceneStore((s) => s.getNodeVersion(nodeId));
+
+  const fills = useMemo(() => {
+    const node = useSceneStore.getState().graph.getNode(nodeId);
+    return node?.components.fills?.fills ?? [];
+  }, [nodeId, nodeVersion]);
 
   return {
     fills,

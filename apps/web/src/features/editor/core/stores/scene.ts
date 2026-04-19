@@ -9,6 +9,7 @@ interface SceneState {
 
   // --- Reads (delegate to graph) ---
   getNode: (id: string) => BaseNode | undefined;
+  getNodeVersion: (id: string) => number;
   getChildren: (id: string) => BaseNode[];
   getParent: (id: string) => BaseNode | null;
   getAncestors: (id: string) => BaseNode[];
@@ -57,6 +58,7 @@ export const useSceneStore = create<SceneState>((set, get) => {
 
     // Reads
     getNode: (id) => get().graph.getNode(id),
+    getNodeVersion: (id) => get().graph.getNodeVersion(id),
     getChildren: (id) => get().graph.getChildren(id),
     getParent: (id) => get().graph.getParent(id),
     getAncestors: (id) => get().graph.getAncestors(id),
