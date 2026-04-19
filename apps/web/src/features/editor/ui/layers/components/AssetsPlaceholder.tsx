@@ -1,25 +1,9 @@
 import { useRef } from 'react';
 import { Braces } from 'lucide-react';
-import { VariableManager } from '@/features/variables/manager/components/VariableManager';
-import {
-  VariableManagerVisibilityProvider,
-  useVariableManagerVisibility,
-  useVariableManagerVisibilityValue,
-} from '@/features/variables/manager/hooks/useVariableManagerVisibility';
+import { useVariableManagerVisibility } from '@/features/variables/manager/hooks/useVariableManagerVisibility';
 
-/** Assets tab content — entry point for Variables manager. */
+/** Assets tab content — toggle button for Variables manager. */
 export function LayersAssetsPlaceholder() {
-  const visibility = useVariableManagerVisibilityValue();
-
-  return (
-    <VariableManagerVisibilityProvider value={visibility}>
-      <ToggleButton />
-      <VariableManager />
-    </VariableManagerVisibilityProvider>
-  );
-}
-
-function ToggleButton() {
   const buttonRef = useRef<HTMLButtonElement>(null);
   const { toggle } = useVariableManagerVisibility();
 
