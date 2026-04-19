@@ -1,13 +1,12 @@
 import {
   createContext,
   use,
-  useEffect,
-  useRef,
   type ReactNode,
   type JSX,
 } from 'react';
 import { Portal } from '../Portal';
 import { useContextMenu } from './useContextMenu';
+import { useAnchorPosition } from '../../hooks/useAnchorPosition';
 import { cn } from '../../utils/cn';
 
 interface ContextMenuContextValue {
@@ -59,39 +58,23 @@ function Trigger({ children }: { children: ReactNode }): JSX.Element {
 
 function Content({ children }: { children: ReactNode }): JSX.Element | null {
   const { state, actions, meta } = useCtx();
-  const posRef = useRef<{ left: number; top: number }>({ left: state.x, top: state.y });
-
-  useEffect(() => {
-    if (!state.isOpen || !meta.menuRef.current) return;
-    const menu = meta.menuRef.current;
-    const rect = menu.getBoundingClientRect();
-    let left = state.x;
-    let top = state.y;
-
-    if (left + rect.width > window.innerWidth) {
-      left = state.x - rect.width;
-    }
-    if (top + rect.height > window.innerHeight) {
-      top = state.y - rect.height;
-    }
-    left = Math.max(0, left);
-    top = Math.max(0, top);
-
-    posRef.current = { left, top };
-    menu.style.left = `${left}px`;
-    menu.style.top = `${top}px`;
-  }, [state.isOpen, state.x, state.y, meta.menuRef]);
+  const anchor = state.isOpen ? { x: state.x, y: state.y } : undefined;
+  const { ref: anchorRef, pos } = useAnchorPosition(anchor, state.isOpen);
 
   if (!state.isOpen) return null;
 
   return (
     <Portal>
       <div
-        ref={meta.menuRef}
+        ref={(el) => {
+          (anchorRef as React.MutableRefObject<HTMLDivElement | null>).current = el;
+          (meta.menuRef as React.MutableRefObject<HTMLDivElement | null>).current = el;
+        }}
         className="fixed z-50 min-w-[160px] py-1 rounded-lg"
         style={{
-          left: state.x,
-          top: state.y,
+          left: pos?.left ?? state.x,
+          top: pos?.top ?? state.y,
+          visibility: pos ? 'visible' : 'hidden',
           background: 'var(--glass-bg)',
           backdropFilter: 'blur(var(--glass-blur)) saturate(180%)',
           WebkitBackdropFilter: 'blur(var(--glass-blur)) saturate(180%)',
