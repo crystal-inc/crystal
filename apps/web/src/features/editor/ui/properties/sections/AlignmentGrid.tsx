@@ -16,7 +16,7 @@ const POSITIONS: Pos[] = ['min', 'center', 'max'];
  *
  * When `primary === 'space-between'` the items are distributed along the
  * primary axis — the grid still lets the user adjust the cross alignment
- * without leaving the distribute mode (matches Figma).
+ * without leaving the distribute mode.
  */
 export function AlignmentGrid({
   primary,
