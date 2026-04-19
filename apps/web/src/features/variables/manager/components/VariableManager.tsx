@@ -153,13 +153,7 @@ function ExpandedContent() {
                 onChange={(e) => setSearchQuery(e.target.value)}
                 className="w-full px-3 py-1.5 text-[11px] bg-[var(--panel-input-bg)] text-[var(--foreground)] border-b border-[var(--panel-separator)] outline-none placeholder:text-[var(--foreground-muted)]"
               />
-              {activeSetId ? (
-                <VariableList setId={activeSetId} onEditVariable={setEditingPath} onCreateVariable={setCreatingType} searchQuery={deferredQuery} />
-              ) : (
-                <div className="flex items-center justify-center flex-1 text-[11px] text-[var(--foreground-muted)]">
-                  No variable sets
-                </div>
-              )}
+              <VariableList setId={activeSetId} onEditVariable={setEditingPath} onCreateVariable={setCreatingType} searchQuery={deferredQuery} />
             </>
           )}
           {activeTab === 'inspect' && (
