@@ -9,6 +9,7 @@ import { VariableList } from './VariableList';
 import { EditVariableModal } from './EditVariableModal';
 import { SearchResults } from './SearchResults';
 import { InspectView } from './InspectView';
+import { JsonView } from './JsonView';
 import { exportVariables, importVariables } from '../../shared/operations/importExport';
 
 type ManagerTab = 'list' | 'inspect' | 'json';
@@ -111,7 +112,7 @@ export function VariableManager({ open, onClose }: VariableManagerProps) {
 
       {/* Body */}
       <div className="flex flex-1 min-h-0">
-        {activeTab === 'list' && (
+        {(activeTab === 'list' || activeTab === 'json') && (
           <SetsSidebar activeSetId={activeSetId} onActiveSetChange={setActiveSetId} />
         )}
 
@@ -152,9 +153,7 @@ export function VariableManager({ open, onClose }: VariableManagerProps) {
           )}
 
           {activeTab === 'json' && (
-            <div className="flex-1 flex items-center justify-center text-[11px] text-[var(--foreground-muted)]">
-              JSON view coming soon
-            </div>
+            <JsonView setId={activeSetId} />
           )}
         </div>
       </div>
