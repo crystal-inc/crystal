@@ -7,14 +7,14 @@ import { VariableGroupHeader } from './VariableGroupHeader';
 import { VariableRow } from '../../shared/components/VariableRow';
 
 interface VariableListProps {
-  setId: string;
+  setId: string | null;
   onEditVariable?: (path: string) => void;
   onCreateVariable?: (type: VariableType) => void;
   searchQuery?: string;
 }
 
 export function VariableList({ setId, onEditVariable, onCreateVariable, searchQuery = '' }: VariableListProps) {
-  const set = useVariableSet(setId);
+  const set = useVariableSet(setId ?? '');
   const [collapsedTypes, setCollapsedTypes] = useState<Set<string>>(() => new Set());
   const [showEmpty, setShowEmpty] = useState(false);
 
@@ -36,7 +36,13 @@ export function VariableList({ setId, onEditVariable, onCreateVariable, searchQu
     return groups;
   }, [set, lowerQuery]);
 
-  if (!set) return null;
+  if (!setId || !set) {
+    return (
+      <div className="flex items-center justify-center flex-1 text-[11px] text-[var(--foreground-muted)]">
+        No variable sets
+      </div>
+    );
+  }
 
   const orderedTypes = VARIABLE_TYPE_ORDER.filter((t) => groupedVariables.has(t));
 
