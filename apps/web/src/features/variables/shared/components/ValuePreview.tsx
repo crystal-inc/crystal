@@ -57,16 +57,24 @@ export function ValuePreview({ variable }: ValuePreviewProps) {
   );
 }
 
-function useResolved(variable: Variable): string | null {
+function useResolved(variable: Variable): { text: string; error: boolean } | null {
   const v = useVariableVersion();
   return useMemo(() => {
     if (variable.value.kind === 'raw') return null;
     const context = useWorkspaceStore.getState().workspace?.variableStore.getFlatContext();
     if (!context) return null;
     const result = resolveValue(variable.value, context);
-    if (result === undefined) return null;
-    return formatResolved(result);
+    if (result === undefined) return { text: 'unresolved', error: true };
+    return { text: formatResolved(result), error: false };
   }, [variable, v]);
+}
+
+function ResolvedBadge({ resolved }: { resolved: { text: string; error: boolean } }) {
+  return (
+    <span className={`font-mono shrink-0 ${resolved.error ? 'text-red-400/70' : 'opacity-60'}`}>
+      = {resolved.text}
+    </span>
+  );
 }
 
 function ReferencePreview({ path, variable }: { path: string; variable: Variable }) {
@@ -74,9 +82,7 @@ function ReferencePreview({ path, variable }: { path: string; variable: Variable
   return (
     <span className="flex items-center gap-1.5 text-[10px] text-[var(--foreground-muted)] truncate max-w-[180px]">
       <span className="truncate">→ {path}</span>
-      {resolved !== null && (
-        <span className="font-mono opacity-60 shrink-0">= {resolved}</span>
-      )}
+      {resolved && <ResolvedBadge resolved={resolved} />}
     </span>
   );
 }
@@ -87,9 +93,7 @@ function ExpressionPreview({ variable }: { variable: Variable }) {
   return (
     <span className="flex items-center gap-1.5 text-[10px] text-[var(--foreground-muted)] truncate max-w-[180px]">
       <span className="font-mono truncate">{expr}</span>
-      {resolved !== null && (
-        <span className="font-mono opacity-60 shrink-0">= {resolved}</span>
-      )}
+      {resolved && <ResolvedBadge resolved={resolved} />}
     </span>
   );
 }

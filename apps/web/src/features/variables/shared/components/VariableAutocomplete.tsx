@@ -103,7 +103,7 @@ export function VariableAutocomplete({
   }, [partialRef, sets, compatibleTypes, excludePath]);
 
   // Resolve the current text to show a preview hint
-  const resolvedHint = useMemo(() => {
+  const resolvedHint = useMemo((): { text: string; error: boolean } | null => {
     if (!hasRefOrExpression(text)) return null;
 
     const parsed = parseTypedValue(text, variableType);
@@ -113,9 +113,9 @@ export function VariableAutocomplete({
     if (!context) return null;
 
     const result = resolveValue(parsed, context);
-    if (result === undefined) return null;
+    if (result === undefined) return { text: 'unresolved', error: true };
 
-    return formatResolved(result);
+    return { text: formatResolved(result), error: false };
   }, [text, variableType]);
 
   function handleSelect(path: string) {
@@ -175,8 +175,8 @@ export function VariableAutocomplete({
 
       {/* Resolved value hint */}
       {resolvedHint !== null && !showSuggestions && (
-        <div className="absolute -bottom-4 left-0 text-[9px] text-[var(--foreground-muted)] truncate max-w-full">
-          = {resolvedHint}
+        <div className={`absolute -bottom-4 left-0 text-[9px] truncate max-w-full ${resolvedHint.error ? 'text-red-400/70' : 'text-[var(--foreground-muted)]'}`}>
+          = {resolvedHint.text}
         </div>
       )}
 
