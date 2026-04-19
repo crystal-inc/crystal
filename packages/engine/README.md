@@ -216,6 +216,103 @@ Also used by `findDropTargetFrame` (hierarchy.ts) so the canvas drop highlight r
 - `hitTest` skips inert containers but still traverses their children (so variants inside a ComponentSet are hittable).
 - `findFrameAtPoint` and `findDropTargetFrame` skip inert containers for insertion, but `findDropTargetFrame` allows inert containers to accept their own children (variants stay inside their set).
 
+## Variables System
+
+Design tokens / variables system inspired by [Tokens Studio](https://tokens.studio/), following the [W3C Design Tokens Community Group](https://www.designtokens.org/) (DTCG) specification. Supports atomic and composite types, variable references, math expressions, multi-dimensional theming, and live binding to node properties.
+
+### Entry Point
+
+```
+@repo/engine/variables  — VariableStore, types, binding, resolution, serialization
+```
+
+### Data Model
+
+```ts
+interface Variable {
+  name: string;
+  type: VariableType;              // 'color' | 'dimension' | 'number' | 'boolean' | 'string' | ...
+  value: TypedValue<VariableType>; // raw | reference | expression
+  description?: string;
+  scopes?: string[];               // UI filtering tags (FONT_SIZE, ALL_FILLS, etc.)
+}
+
+interface VariableSet {
+  id: string;
+  name: string;
+  variables: Record<string, Variable>; // dot-path → Variable
+}
+```
+
+**TypedValue\<T\>** — every value knows its kind:
+- `{ kind: 'raw', value: ... }` — concrete value (RGBA, number, string, etc.)
+- `{ kind: 'reference', path: '...', expectedType: T }` — `{dot.path}` reference to another variable
+- `{ kind: 'expression', expr: '...', expectedType: T }` — math expression with `{references}`
+
+**Variable types:** 12 atomic (`color`, `dimension`, `number`, `boolean`, `string`, `opacity`, `fontFamily`, `fontWeight`, `textCase`, `textDecoration`, `duration`, `cubicBezier`) + 5 composite (`typography`, `boxShadow`, `border`, `gradient`, `composition`).
+
+### Themes
+
+Multi-dimensional theming — each dimension switches independently:
+
+```
+Group "Color Mode":  [Light*, Dark]       ← one active
+Group "Brand":       [Brand A*, Brand B]  ← one active
+```
+
+```ts
+interface VariableTheme {
+  id: string;
+  name: string;
+  group: string;
+  selectedSets: ThemeSetConfig[];  // which sets are enabled/source/disabled
+}
+
+interface VariableThemeGroup {
+  id: string;
+  name: string;
+  themeIds: string[];
+}
+```
+
+Themes select which sets are active. When theme changes, `VariableStore` pre-computes a **flattened context** — O(1) lookup for resolution.
+
+### Node Binding
+
+Variables bind to node properties via `VariableBindingsComponent`:
+
+```ts
+variableBindings?: { bindings: Record<string, VariableBinding> }  // targetKey → binding
+variableThemeOverrides?: { overrides: Record<string, string> }    // groupId → themeId (per-node)
+```
+
+`BindingTarget` defines what can be bound: transform fields, fill/stroke paint+opacity, effect properties, cornerRadius, text properties, appearance opacity.
+
+### Resolution & Propagation
+
+- `resolveValue()` handles raw, reference (with cycle detection), and expression (recursive descent parser with `+−×÷`, `round/ceil/floor`, `{references}`)
+- `propagateVariableChange()` — on variable mutation, re-resolves all bound nodes
+- `propagateVariableThemeChange()` — on theme switch, rebuilds flat context and re-resolves ALL bindings
+- Per-node overrides: `VariableThemeOverridesComponent` on a frame overrides theme for that subtree
+
+### Serialization (DTCG)
+
+```ts
+serializeVariableStore(store)    → SerializedVariableStore (DTCG JSON per set)
+deserializeVariableStore(data)   → VariableStore
+flattenDTCG(json)                → Record<string, Variable>  (parse DTCG → flat)
+unflattenToJSON(variables)       → object                     (flat → nested DTCG)
+```
+
+Compatible with `.tokens.json` files ([Tokens Studio](https://tokens.studio/) / [W3C DTCG](https://www.designtokens.org/TR/drafts/format/) standard).
+
+### Scoping
+
+Variables can have scoping tags that restrict where they appear in the picker:
+- `canBindVariable(variable, target)` — checks type + scope compatibility
+- Dimension scopes: `FONT_SIZE`, `SPACING`, `BORDER_RADIUS`, `WIDTH_HEIGHT`, etc.
+- Color scopes: `ALL_FILLS`, `STROKE_COLOR`, `EFFECT_COLOR`, etc.
+
 ## Geometry Functions
 
 | Function | Purpose |

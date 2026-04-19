@@ -173,6 +173,70 @@ Deleting the last variant (or all selected variants) automatically removes the p
 
 Added methods: `createComponentFromSelection()`, `createInstance(setId, position, variantId?)`, `removeComponent(nodeId, key)`.
 
+## Variables Feature
+
+Design tokens / variables UI inspired by [Tokens Studio](https://tokens.studio/), following the [W3C DTCG](https://www.designtokens.org/) spec. Organized as a standalone feature at `features/variables/` with cross-feature imports to `features/editor/`.
+
+### Directory Structure
+
+```
+features/variables/
+├── manager/              — Variable Manager dialog (CRUD, tabs, search)
+│   ├── components/       — VariableManager, SetsSidebar, VariableList, InspectView, JsonView, SearchResults
+│   │   └── value-inputs/ — Type-specific editors (Color, Number, Typography, BoxShadow, Border, Gradient, Composition)
+│   └── hooks/            — useInspectBindings
+├── picker/               — Variable binding popover (select variable for a property)
+│   ├── components/       — VariablePicker, PickerVariableList, PickerVariableRow
+│   └── hooks/            — usePickerFilter (uses canBindVariable for type+scope filtering)
+├── shared/               — Cross-cutting code used by manager, picker, themes, and editor properties
+│   ├── components/       — VariableBindTrigger, ValuePreview, ReferenceInput
+│   ├── hooks/            — useVariables, useNodeBindings, useAutoDetach, useThemeOverrides
+│   ├── operations/       — importExport (VariableStore-only mutations)
+│   └── constants/        — type groups, labels, options
+├── themes/               — Theme management modal (create/edit themes + groups)
+└── theme-switcher/       — Persistent bar above canvas for quick theme switching
+```
+
+### Cross-Feature Dependencies
+
+```
+features/editor/ui/properties/       →  features/variables/shared/
+features/editor/templates/primary/   →  features/variables/shared/
+features/variables/*                 →  features/editor/core/ (stores)
+```
+
+### Variable Manager
+
+Dialog with three tabs:
+- **List** — browse/edit variables by set, global search across all sets, context menu (rename/duplicate/delete) on sets
+- **Inspect** — shows all variable bindings on selected node, optional "deep" mode includes descendants, click-to-navigate to variable definition
+- **JSON** — read-only DTCG JSON preview with copy-to-clipboard
+
+Import/Export buttons in header: import accepts `.json`/`.tokens`/`.tokens.json`, export generates `.tokens.json`.
+
+### Property Binding
+
+Variables bind to node properties via `PropertyInput`/`ColorInput` with `nodeId` + `target` props. Supported in: fills, strokes, effects, transform, appearance, cornerRadius, text. Each input shows a `{x}` icon on hover → opens VariablePicker → bind/unbind.
+
+Auto-detach: `useDetachOnEdit(nodeId)` returns a `detach(target)` function — called before manual property edits to remove the binding.
+
+### Per-Node Theme Overrides
+
+`ThemeOverrideSection` in properties panel (visible on frames when theme groups exist). Dropdown per theme group to override the active theme for that frame and descendants. Uses `useThemeOverrides(nodeId)` hook.
+
+### Operations Split
+
+| Location | Scope |
+|----------|-------|
+| `editor/core/operations/variables/` | Operations that mutate scene graph nodes (bind/unbind) |
+| `variables/shared/operations/` | Operations that mutate only VariableStore (import/export) |
+
+### Reactivity Pattern
+
+- **Per-node version**: `useSceneStore((s) => s.getNodeVersion(nodeId))` for surgical re-renders in property hooks and binding hooks
+- **Workspace version**: `useWorkspaceStore((s) => s.wsVersion)` for variable set/theme changes
+- **React Compiler safe**: `useMemo` + `getState()` + `new Map()` snapshots to avoid stale mutable references
+
 ## Entry Point
 
 ```
