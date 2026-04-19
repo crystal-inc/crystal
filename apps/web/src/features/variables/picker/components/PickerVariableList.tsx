@@ -27,6 +27,7 @@ export function PickerVariableList({ groups, onSelect }: PickerVariableListProps
               key={path}
               path={path}
               variable={variable}
+              variant="row"
               onClick={() => onSelect(path)}
             />
           ))}
