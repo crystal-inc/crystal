@@ -25,6 +25,11 @@ function asRecord(v: unknown): Record<string, unknown> {
 
 const COLOR_COMPOSITION_KEYS = new Set(['fill', 'borderColor']);
 
+/** Types where `{ref} + expr` is parsed as a math expression. String-like types skip this. */
+const NUMERIC_EXPRESSION_TYPES = new Set<string>([
+  'number', 'dimension', 'opacity', 'duration', 'fontWeight', 'cubicBezier',
+]);
+
 // --- Regex patterns ---
 
 const PURE_REF_REGEX = /^\{([^}]+)\}$/;
@@ -62,9 +67,9 @@ export function parseTypedValue<T extends VariableType>(
       return { kind: 'reference', path: refMatch[1], expectedType: type } as TypedValue<T>;
     }
 
-    // Expression: contains {ref} AND arithmetic operators outside braces
-    if (HAS_REF_REGEX.test(value)) {
-      // Strip out all {ref} groups, then check for arithmetic in what remains
+    // Expression: contains {ref} AND arithmetic operators outside braces.
+    // Only for numeric types — string types with {ref} in URLs (e.g., {host}/path) must not be parsed as expressions.
+    if (NUMERIC_EXPRESSION_TYPES.has(type) && HAS_REF_REGEX.test(value)) {
       const withoutRefs = value.replace(/\{[^}]+\}/g, '');
       if (HAS_ARITHMETIC_REGEX.test(withoutRefs)) {
         return { kind: 'expression', expr: value, expectedType: type } as TypedValue<T>;
