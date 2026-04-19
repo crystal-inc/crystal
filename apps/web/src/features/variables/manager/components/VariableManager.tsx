@@ -1,14 +1,14 @@
-import { useState, useCallback, useRef } from 'react';
+import { useState, useCallback, useRef, useMemo } from 'react';
 import { X, Upload, Download, Minimize2, Maximize2, Braces } from 'lucide-react';
 import { cn } from '@repo/ui-kit/utils/cn';
 import { Dialog } from '@repo/ui-kit/containers/Dialog';
 import type { VariableType } from '@repo/engine/variables';
 import { useVariableManagerVisibility } from '../hooks/useVariableManagerVisibility';
+import { useVariableSets } from '../../shared/hooks';
 import { SetsSidebar } from './SetsSidebar';
 import { ThemeSelector } from '../../themes/components/ThemeSelector';
 import { VariableList } from './VariableList';
 import { EditVariableModal } from './EditVariableModal';
-import { SearchResults } from './SearchResults';
 import { InspectView } from './InspectView';
 import { JsonView } from './JsonView';
 import { exportVariables, importVariables } from '../../shared/operations/importExport';
@@ -64,7 +64,20 @@ function ExpandedContent() {
   const [activeTab, setActiveTab] = useState<ManagerTab>('list');
   const fileInputRef = useRef<HTMLInputElement>(null);
 
+  const sets = useVariableSets();
   const showEditModal = editingPath !== null || creatingType !== null;
+
+  // Single source of search filtering — used by both sidebar and variable list
+  const lowerQuery = searchQuery.toLowerCase();
+  const matchingSetIds = useMemo(() => {
+    if (!lowerQuery) return undefined; // undefined = show all
+    const ids = new Set<string>();
+    for (const [id, set] of sets) {
+      if (set.name.toLowerCase().includes(lowerQuery)) { ids.add(id); continue; }
+      if (Object.keys(set.variables).some((path) => path.toLowerCase().includes(lowerQuery))) ids.add(id);
+    }
+    return ids;
+  }, [sets, lowerQuery]);
 
   const handleCloseEdit = useCallback(() => {
     setEditingPath(null);
@@ -125,7 +138,7 @@ function ExpandedContent() {
       {/* Body */}
       <div className="flex flex-1 min-h-0">
         {(activeTab === 'list' || activeTab === 'json') && (
-          <SetsSidebar activeSetId={activeSetId} onActiveSetChange={setActiveSetId} />
+          <SetsSidebar activeSetId={activeSetId} onActiveSetChange={setActiveSetId} matchingSetIds={activeTab === 'list' ? matchingSetIds : undefined} />
         )}
 
         <div className="flex-1 flex flex-col min-h-0">
@@ -134,7 +147,6 @@ function ExpandedContent() {
               searchQuery={searchQuery}
               onSearchChange={setSearchQuery}
               activeSetId={activeSetId}
-              onActiveSetChange={setActiveSetId}
               onEditVariable={setEditingPath}
               onCreateVariable={setCreatingType}
             />
@@ -171,14 +183,12 @@ function ListTab({
   searchQuery,
   onSearchChange,
   activeSetId,
-  onActiveSetChange,
   onEditVariable,
   onCreateVariable,
 }: {
   searchQuery: string;
   onSearchChange: (q: string) => void;
   activeSetId: string | null;
-  onActiveSetChange: (id: string) => void;
   onEditVariable: (path: string) => void;
   onCreateVariable: (type: VariableType) => void;
 }) {
@@ -191,13 +201,8 @@ function ListTab({
         onChange={(e) => onSearchChange(e.target.value)}
         className="w-full px-3 py-1.5 text-[11px] bg-[var(--panel-input-bg)] text-[var(--foreground)] border-b border-[var(--panel-separator)] outline-none placeholder:text-[var(--foreground-muted)]"
       />
-      {searchQuery ? (
-        <SearchResults
-          query={searchQuery}
-          onSelectResult={(setId) => { onActiveSetChange(setId); onSearchChange(''); }}
-        />
-      ) : activeSetId ? (
-        <VariableList setId={activeSetId} onEditVariable={onEditVariable} onCreateVariable={onCreateVariable} />
+      {activeSetId ? (
+        <VariableList setId={activeSetId} onEditVariable={onEditVariable} onCreateVariable={onCreateVariable} searchQuery={searchQuery} />
       ) : (
         <div className="flex items-center justify-center flex-1 text-[11px] text-[var(--foreground-muted)]">
           No variable sets

@@ -10,18 +10,22 @@ interface VariableListProps {
   setId: string;
   onEditVariable?: (path: string) => void;
   onCreateVariable?: (type: VariableType) => void;
+  searchQuery?: string;
 }
 
-export function VariableList({ setId, onEditVariable, onCreateVariable }: VariableListProps) {
+export function VariableList({ setId, onEditVariable, onCreateVariable, searchQuery = '' }: VariableListProps) {
   const set = useVariableSet(setId);
   const [collapsedTypes, setCollapsedTypes] = useState<Set<string>>(() => new Set());
   const [showEmpty, setShowEmpty] = useState(false);
+
+  const lowerQuery = searchQuery.toLowerCase();
 
   const groupedVariables = useMemo(() => {
     if (!set) return new Map<VariableType, [string, Variable][]>();
 
     const groups = new Map<VariableType, [string, Variable][]>();
     for (const [path, variable] of Object.entries(set.variables)) {
+      if (lowerQuery && !path.toLowerCase().includes(lowerQuery)) continue;
       const existing = groups.get(variable.type);
       if (existing) {
         existing.push([path, variable]);
@@ -30,7 +34,7 @@ export function VariableList({ setId, onEditVariable, onCreateVariable }: Variab
       }
     }
     return groups;
-  }, [set]);
+  }, [set, lowerQuery]);
 
   if (!set) return null;
 
@@ -82,15 +86,18 @@ export function VariableList({ setId, onEditVariable, onCreateVariable }: Variab
                 onToggle={() => toggleType(type)}
                 onAdd={() => onCreateVariable?.(type)}
               />
-              {!collapsed &&
-                entries.map(([path, variable]) => (
-                  <VariableRow
-                    key={path}
-                    path={path}
-                    variable={variable}
-                    onClick={() => onEditVariable?.(path)}
-                  />
-                ))}
+              {!collapsed && entries.length > 0 && (
+                <div className="flex flex-wrap gap-1.5 px-3 py-2">
+                  {entries.map(([path, variable]) => (
+                    <VariableRow
+                      key={path}
+                      path={path}
+                      variable={variable}
+                      onClick={() => onEditVariable?.(path)}
+                    />
+                  ))}
+                </div>
+              )}
             </div>
           );
         })}

@@ -8,9 +8,11 @@ import { SetRow } from './SetRow';
 interface SetsSidebarProps {
   activeSetId: string | null;
   onActiveSetChange: (id: string | null) => void;
+  /** When provided, only show sets with IDs in this set. Undefined = show all. */
+  matchingSetIds?: Set<string>;
 }
 
-export function SetsSidebar({ activeSetId, onActiveSetChange }: SetsSidebarProps) {
+export function SetsSidebar({ activeSetId, onActiveSetChange, matchingSetIds }: SetsSidebarProps) {
   const sets = useVariableSets();
   const { addVariableSet, updateVariableSet, removeVariableSet } = useVariableActions();
   const [isCreating, setIsCreating] = useState(false);
@@ -79,7 +81,9 @@ export function SetsSidebar({ activeSetId, onActiveSetChange }: SetsSidebarProps
   return (
     <div className="flex flex-col w-[180px] border-r border-[var(--panel-separator)]">
       <div className="flex-1 overflow-y-auto p-2 flex flex-col gap-0.5">
-        {[...sets.values()].map((set) => (
+        {[...sets.values()]
+          .filter((set) => !matchingSetIds || matchingSetIds.has(set.id))
+          .map((set) => (
           <ContextMenu key={set.id}>
             <ContextMenu.Trigger>
               <SetRow
