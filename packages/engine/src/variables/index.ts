@@ -1,6 +1,5 @@
 export * from './types';
-export { evaluateExpression } from './resolution/expression';
-export { resolveValue, resolveFromContext, resolveComposite } from './resolution';
+export { resolveValue, resolveFromContext, resolveComposite, evaluateExpression } from './resolution';
 export { VariableStore } from './VariableStore';
 export * from './binding';
 export {

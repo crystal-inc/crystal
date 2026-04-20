@@ -1,12 +1,5 @@
 import { converter } from 'culori';
-import type { RGBA } from '../types/rgba';
-
-export interface OKLCHA {
-  l: number; // lightness 0..1
-  c: number; // chroma 0..~0.4
-  h: number; // hue 0..360 (degrees)
-  a: number; // alpha 0..1
-}
+import type { RGBA, OKLCHA } from '../types/rgba';
 
 const toOklch = converter('oklch');
 const toRgb = converter('rgb');
