@@ -571,7 +571,12 @@ export function serializeVariableStore(store: VariableStore): SerializedVariable
     activeModes[collectionId] = modeId;
   }
 
-  return { sets, modes, collections, activeModes };
+  const result: SerializedVariableStore = { sets, modes, collections, activeModes };
+  const baseFontSize = store.getBaseFontSize();
+  if (baseFontSize !== 16) {
+    result.metadata = { baseFontSize };
+  }
+  return result;
 }
 
 export function deserializeVariableStore(data: SerializedVariableStore): VariableStore {
@@ -593,6 +598,10 @@ export function deserializeVariableStore(data: SerializedVariableStore): Variabl
 
   for (const [collectionId, modeId] of Object.entries(data.activeModes)) {
     store.setActiveVariableMode(collectionId, modeId);
+  }
+
+  if (typeof data.metadata?.baseFontSize === 'number') {
+    store.setBaseFontSize(data.metadata.baseFontSize);
   }
 
   // Migrate legacy `dimension` variables to specific subtypes. Without graph

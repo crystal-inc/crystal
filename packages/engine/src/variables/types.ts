@@ -214,6 +214,8 @@ export interface VariableStoreSnapshot {
   activeModes: Map<string, string>;
   setOrder: string[];
   setStatuses: Map<string, SetStatus>;
+  /** Base font size (px) used by rem-unit resolution. Defaults to 16. */
+  baseFontSize?: number;
 }
 
 // --- Scoping ---
@@ -303,4 +305,9 @@ export interface SerializedVariableStore {
   modes: Record<string, VariableMode>;
   collections: Record<string, VariableCollection>;
   activeModes: Record<string, string>;  // collectionId → modeId
+  /** Tokens Studio-style metadata carried through export/import. */
+  metadata?: {
+    /** Base font size (px) for rem-unit resolution. Defaults to 16. */
+    baseFontSize?: number;
+  };
 }
