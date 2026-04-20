@@ -8,6 +8,7 @@ import {
 } from '@repo/engine/variables';
 import { generateId } from '@repo/shared/utils/id';
 import { useWorkspaceStore } from '@/features/editor/core/stores/workspace';
+import { getHistoryManager } from '@/shared/history/useHistory';
 
 export function exportVariables(): void {
   const { workspace } = useWorkspaceStore.getState();
@@ -45,6 +46,7 @@ export async function importVariables(file: File): Promise<void> {
     // Full serialized variable store format — atomic replace
     try {
       const newStore = deserializeVariableStore(obj as SerializedVariableStore);
+      getHistoryManager().capture('Import variables');
       store.replaceVariableStore(newStore.snapshot());
     } catch {
       console.warn('[importVariables] Failed to parse variable store:', file.name);
@@ -58,6 +60,7 @@ export async function importVariables(file: File): Promise<void> {
 
       const tempStore = new VariableStore();
       tempStore.addSet(newSet);
+      getHistoryManager().capture('Import variables');
       store.replaceVariableStore(tempStore.snapshot());
     } catch {
       console.warn('[importVariables] Failed to parse DTCG tokens:', file.name);

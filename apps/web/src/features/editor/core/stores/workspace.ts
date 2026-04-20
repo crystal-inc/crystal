@@ -26,6 +26,7 @@ import { useViewportStore } from './viewport';
 import { useSelectionStore } from './selection';
 import { useEditingStore } from './editing';
 import { useToolStore } from './tools';
+import { getHistoryManager } from '@/shared/history/useHistory';
 
 interface WorkspaceState {
   workspace: Workspace | null;
@@ -149,6 +150,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
   wsVersion: 0,
 
   loadWorkspace: async (id) => {
+    getHistoryManager().clear();
     const wsData = await storage.loadWorkspace(id);
     if (!wsData) return false;
 
@@ -174,6 +176,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
   },
 
   createWorkspace: async (name) => {
+    getHistoryManager().clear();
     const wsId = generateId();
     const workspace = new Workspace({ id: wsId, name });
 
@@ -289,6 +292,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
   // ── Variable Sets ──────────────────────────────────────────────────
 
   addVariableSet: (variableSet) => {
+    getHistoryManager().capture('Add variable set');
     const { workspace } = get();
     if (!workspace) return;
     workspace.variableStore.addSet(variableSet);
@@ -297,6 +301,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
   },
 
   updateVariableSet: (id, partial) => {
+    getHistoryManager().capture('Rename variable set', { coalesceKey: `rename-set:${id}` });
     const { workspace } = get();
     if (!workspace) return;
     workspace.variableStore.updateSet(id, partial);
@@ -305,6 +310,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
   },
 
   removeVariableSet: (id) => {
+    getHistoryManager().capture('Delete variable set');
     const { workspace } = get();
     if (!workspace) return;
     workspace.variableStore.removeSet(id);
@@ -313,6 +319,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
   },
 
   reorderVariableSets: (newOrder) => {
+    getHistoryManager().capture('Reorder variable sets');
     const { workspace } = get();
     if (!workspace) return;
     workspace.variableStore.reorderSets(newOrder);
@@ -322,6 +329,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
   },
 
   setVariableSetStatus: (id, status) => {
+    getHistoryManager().capture('Change set status');
     const { workspace } = get();
     if (!workspace) return;
     workspace.variableStore.setSetStatus(id, status);
@@ -333,6 +341,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
   // ── Variables within sets ─────────────────────────────────────────
 
   setVariable: (setId, path, variable) => {
+    getHistoryManager().capture('Edit variable', { coalesceKey: `set-variable:${setId}:${path}` });
     const { workspace } = get();
     if (!workspace) return;
     workspace.variableStore.setVariable(setId, path, variable);
@@ -342,6 +351,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
   },
 
   removeVariable: (setId, path) => {
+    getHistoryManager().capture('Delete variable');
     const { workspace } = get();
     if (!workspace) return;
     workspace.variableStore.removeVariable(setId, path);
@@ -353,6 +363,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
   // ── Variable Modes ───────────────────────────────────────────────
 
   addVariableMode: (mode) => {
+    getHistoryManager().capture('Add mode');
     const { workspace } = get();
     if (!workspace) return;
     workspace.variableStore.addVariableMode(mode);
@@ -361,6 +372,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
   },
 
   updateVariableMode: (id, partial) => {
+    getHistoryManager().capture('Update mode');
     const { workspace } = get();
     if (!workspace) return;
     workspace.variableStore.updateVariableMode(id, partial);
@@ -369,6 +381,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
   },
 
   removeVariableMode: (id) => {
+    getHistoryManager().capture('Delete mode');
     const { workspace } = get();
     if (!workspace) return;
     workspace.variableStore.removeVariableMode(id);
@@ -379,6 +392,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
   // ── Variable Collections ─────────────────────────────────────────
 
   addVariableCollection: (collection) => {
+    getHistoryManager().capture('Add collection');
     const { workspace } = get();
     if (!workspace) return;
     workspace.variableStore.addVariableCollection(collection);
@@ -387,6 +401,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
   },
 
   updateVariableCollection: (id, partial) => {
+    getHistoryManager().capture('Update collection');
     const { workspace } = get();
     if (!workspace) return;
     workspace.variableStore.updateVariableCollection(id, partial);
@@ -395,6 +410,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
   },
 
   removeVariableCollection: (id) => {
+    getHistoryManager().capture('Delete collection');
     const { workspace } = get();
     if (!workspace) return;
     workspace.variableStore.removeVariableCollection(id);
@@ -404,6 +420,11 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
 
   // ── Variable Store (bulk replace) ──────────────────────────────────
 
+  // NOTE: `replaceVariableStore` is intentionally NOT wrapped in capture() —
+  // the HistoryManager's restore() bridge calls it, and a self-capturing
+  // restore path would corrupt the undo/redo stacks. Callers that want an
+  // undo checkpoint (e.g. import) must call `getHistoryManager().capture()`
+  // themselves before invoking this action.
   replaceVariableStore: (snapshot) => {
     const { workspace } = get();
     if (!workspace) return;
@@ -416,6 +437,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
   // ── Active modes ─────────────────────────────────────────────────
 
   setActiveVariableMode: (collectionId, modeId) => {
+    getHistoryManager().capture('Switch mode');
     const { workspace } = get();
     if (!workspace) return;
 
