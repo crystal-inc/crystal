@@ -1,11 +1,27 @@
+import { interpolate, rgb as toRgbConverter } from 'culori';
 import type { RGBA, ColorStop } from './types';
 
+/**
+ * Perceptually-uniform color interpolation via OKLCH.
+ * Endpoints are returned exactly to avoid floating-point drift.
+ */
 export function interpolateColor(a: RGBA, b: RGBA, t: number): RGBA {
+  if (t <= 0) return a;
+  if (t >= 1) return b;
+  const mix = interpolate(
+    [
+      { mode: 'rgb', r: a.r, g: a.g, b: a.b, alpha: a.a },
+      { mode: 'rgb', r: b.r, g: b.g, b: b.b, alpha: b.a },
+    ],
+    'oklch',
+  );
+  const out = mix(t);
+  const r = toRgbConverter(out);
   return {
-    r: a.r + (b.r - a.r) * t,
-    g: a.g + (b.g - a.g) * t,
-    b: a.b + (b.b - a.b) * t,
-    a: a.a + (b.a - a.a) * t,
+    r: r.r ?? 0,
+    g: r.g ?? 0,
+    b: r.b ?? 0,
+    a: r.alpha ?? a.a + (b.a - a.a) * t,
   };
 }
 
