@@ -1,6 +1,8 @@
 import { resolveFromContext } from './resolution';
 import { promoteLegacyDimension } from './migration';
+import { collectReferencedPaths } from './usage';
 import type { BindingTarget } from './binding/targets';
+import type { BaseNode } from '../nodes/types';
 import type {
   Variable,
   VariableSet,
@@ -10,6 +12,72 @@ import type {
   ResolvedValue,
   SetStatus,
 } from './types';
+
+export interface RemapOptions {
+  /** When true, rewrite every consumer (other variables + node bindings). */
+  updateConsumers: boolean;
+  /** Optional graph for rewriting node bindings. When omitted, only variable-to-variable refs are rewritten. */
+  graph?: {
+    getAllNodes(): ReadonlyMap<string, BaseNode>;
+    updateComponent: (id: string, key: 'variableBindings', value: unknown) => void;
+  };
+  /** Multi-page version — when provided, used instead of `graph`. */
+  pages?: Iterable<{ id: string; graph: RemapOptions['graph'] }>;
+}
+
+export interface RemapReport {
+  oldPath: string;
+  newPath: string;
+  variablesUpdated: string[]; // dot-paths of variables whose TypedValue was rewritten
+  nodesUpdated: string[]; // node IDs whose variableBindings were rewritten
+  conflict: boolean; // true if newPath already existed in the same set
+}
+
+/**
+ * Deep-clone a TypedValue (or any plain object/array), rewriting every
+ * reference to `oldPath` into `newPath`. Handles raw/reference/expression/
+ * modifier kinds, recurses into composite sub-fields and arrays.
+ */
+function rewriteRefsInTypedValue(value: unknown, oldPath: string, newPath: string): unknown {
+  if (value === null || typeof value !== 'object') return value;
+  if ('kind' in value) {
+    const tv = value as Record<string, unknown> & { kind: string };
+    switch (tv.kind) {
+      case 'raw':
+        return { ...tv, value: rewriteRefsInTypedValue(tv.value, oldPath, newPath) };
+      case 'reference':
+        return tv.path === oldPath ? { ...tv, path: newPath } : tv;
+      case 'expression':
+        return { ...tv, expr: rewriteExpression(tv.expr as string, oldPath, newPath) };
+      case 'modifier':
+        return {
+          ...tv,
+          base: rewriteRefsInTypedValue(tv.base, oldPath, newPath),
+          mixWith: rewriteRefsInTypedValue(tv.mixWith, oldPath, newPath),
+        };
+      default:
+        return tv;
+    }
+  }
+  if (Array.isArray(value)) {
+    return value.map((v) => rewriteRefsInTypedValue(v, oldPath, newPath));
+  }
+  const out: Record<string, unknown> = {};
+  for (const k of Object.keys(value)) {
+    out[k] = rewriteRefsInTypedValue((value as Record<string, unknown>)[k], oldPath, newPath);
+  }
+  return out;
+}
+
+function rewriteExpression(expr: string, oldPath: string, newPath: string): string {
+  // Replace both {oldPath} and $oldPath forms.
+  const escaped = oldPath.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  return expr
+    .replace(new RegExp(`\\{${escaped}\\}`, 'g'), `{${newPath}}`)
+    .replace(new RegExp(`\\$${escaped}(?=\\W|$)`, 'g'), `$${newPath}`);
+}
+
+export { rewriteRefsInTypedValue, rewriteExpression };
 
 export class VariableStore {
   private sets = new Map<string, VariableSet>();
@@ -115,6 +183,100 @@ export class VariableStore {
 
   getVariable(setId: string, path: string): Variable | undefined {
     return this.sets.get(setId)?.variables[path];
+  }
+
+  /**
+   * Atomically rename a variable within a set and optionally rewrite every
+   * consumer (other variables + node bindings + gradient refs + modifier bases).
+   *
+   * Cross-set references to the renamed path are ALWAYS rewritten — the path
+   * string is global across the store. Only the leaf `setId` is where the
+   * variable lives, but `{colors.brand.primary}` refs from any set resolve
+   * globally via cascade.
+   *
+   * Returns a report of what changed. If `newPath` already exists in the same
+   * set → { conflict: true }, nothing mutated, caller should block and report
+   * duplicate error to the user.
+   */
+  renameVariable(
+    setId: string,
+    oldPath: string,
+    newPath: string,
+    opts: RemapOptions,
+  ): RemapReport {
+    const set = this.sets.get(setId);
+    if (!set) {
+      return { oldPath, newPath, variablesUpdated: [], nodesUpdated: [], conflict: false };
+    }
+    const variable = set.variables[oldPath];
+    if (!variable) {
+      return { oldPath, newPath, variablesUpdated: [], nodesUpdated: [], conflict: false };
+    }
+    if (oldPath !== newPath && set.variables[newPath]) {
+      return { oldPath, newPath, variablesUpdated: [], nodesUpdated: [], conflict: true };
+    }
+
+    // Step 1: move the variable inside its set.
+    delete set.variables[oldPath];
+    set.variables[newPath] = { ...variable, name: newPath };
+
+    const variablesUpdated: string[] = [];
+    const nodesUpdated: string[] = [];
+
+    if (opts.updateConsumers && oldPath !== newPath) {
+      // Step 2: rewrite other variables (every set) that reference oldPath.
+      for (const s of this.sets.values()) {
+        for (const [path, v] of Object.entries(s.variables)) {
+          const refs = collectReferencedPaths(v.value);
+          if (!refs.includes(oldPath)) continue;
+          s.variables[path] = {
+            ...v,
+            value: rewriteRefsInTypedValue(v.value, oldPath, newPath) as typeof v.value,
+          };
+          variablesUpdated.push(path);
+        }
+      }
+
+      // Step 3: rewrite node bindings.
+      const rewriteGraph = (g: NonNullable<RemapOptions['graph']>): void => {
+        for (const [, node] of g.getAllNodes()) {
+          const bindings = node.components.variableBindings?.bindings;
+          if (!bindings) continue;
+          let mutated = false;
+          const next: Record<string, { variablePath: string; expectedType: string; subField?: string }> = {};
+          for (const [key, binding] of Object.entries(bindings)) {
+            if (binding.variablePath === oldPath) {
+              next[key] = { ...binding, variablePath: newPath };
+              mutated = true;
+            } else {
+              next[key] = binding;
+            }
+          }
+          if (mutated) {
+            g.updateComponent(node.id, 'variableBindings', { bindings: next });
+            nodesUpdated.push(node.id);
+          }
+        }
+      };
+      if (opts.pages) {
+        for (const page of opts.pages) {
+          if (page.graph) rewriteGraph(page.graph);
+        }
+      } else if (opts.graph) {
+        rewriteGraph(opts.graph);
+      }
+    }
+
+    this.version++;
+    this.invalidateAndRebuild();
+
+    return {
+      oldPath,
+      newPath,
+      variablesUpdated,
+      nodesUpdated,
+      conflict: false,
+    };
   }
 
   // --- Variable Modes CRUD ---
