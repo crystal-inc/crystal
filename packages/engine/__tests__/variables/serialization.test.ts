@@ -538,3 +538,88 @@ describe('serializeVariableStore / deserializeVariableStore', () => {
     expect(restored.getSets().size).toBe(0);
   });
 });
+
+// --- DTCG plural↔singular type mapping ---
+
+describe('DTCG plural↔singular type mapping', () => {
+  it('reads $type: "fontSizes" as internal "fontSize"', () => {
+    const json = { heading: { $type: 'fontSizes', $value: '24px' } };
+    const flat = flattenDTCG(json);
+    expect(flat['heading']!.type).toBe('fontSize');
+  });
+
+  it('reads $type: "lineHeights" as "lineHeight"', () => {
+    const json = { x: { $type: 'lineHeights', $value: '1.5' } };
+    expect(flattenDTCG(json)['x']!.type).toBe('lineHeight');
+  });
+
+  it('reads $type: "fontFamilies" as "fontFamily"', () => {
+    const json = { x: { $type: 'fontFamilies', $value: 'Inter' } };
+    expect(flattenDTCG(json)['x']!.type).toBe('fontFamily');
+  });
+
+  it('reads $type: "fontWeights" as "fontWeight"', () => {
+    const json = { x: { $type: 'fontWeights', $value: 'Bold' } };
+    expect(flattenDTCG(json)['x']!.type).toBe('fontWeight');
+  });
+
+  it('reads TS legacy $type: "text" as internal "string"', () => {
+    const json = { x: { $type: 'text', $value: 'hello' } };
+    expect(flattenDTCG(json)['x']!.type).toBe('string');
+  });
+
+  it('emits $type: "fontSizes" on export (plural for TS round-trip)', () => {
+    const variables = {
+      heading: {
+        name: 'heading',
+        type: 'fontSize' as const,
+        value: { kind: 'raw' as const, value: 24 },
+      },
+    };
+    const json = unflattenToJSON(variables) as Record<string, { $type?: string }>;
+    expect(json.heading?.$type).toBe('fontSizes');
+  });
+
+  it('round-trip: import TS plural → internal singular → export TS plural', () => {
+    const source = { h: { $type: 'fontSizes', $value: 24 } };
+    const flat = flattenDTCG(source);
+    const back = unflattenToJSON(flat) as Record<string, { $type?: string }>;
+    expect(back.h?.$type).toBe('fontSizes');
+  });
+});
+
+// --- deserializeVariableStore — legacy dimension migration ---
+
+describe('deserializeVariableStore — legacy dimension migration', () => {
+  it('promotes dimension variables without binding info (fallback to spacing)', () => {
+    const data = {
+      sets: {
+        's1': {
+          name: 'tokens',
+          variables: {
+            'gap': { $type: 'dimension', $value: 8 },
+          },
+        },
+      },
+      collections: {}, modes: {}, activeModes: {},
+    };
+    const store = deserializeVariableStore(data as any);
+    expect(store.getVariable('s1', 'gap')!.type).toBe('spacing');
+  });
+
+  it('promotes via explicit scope tag', () => {
+    const data = {
+      sets: {
+        's1': {
+          name: 'tokens',
+          variables: {
+            'leading': { $type: 'dimension', $value: 24, $extensions: { scopes: ['LINE_HEIGHT'] } },
+          },
+        },
+      },
+      collections: {}, modes: {}, activeModes: {},
+    };
+    const store = deserializeVariableStore(data as any);
+    expect(store.getVariable('s1', 'leading')!.type).toBe('lineHeight');
+  });
+});

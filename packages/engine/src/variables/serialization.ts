@@ -15,6 +15,38 @@ import {
   type CompositionValue,
 } from './types';
 
+// --- DTCG/TS ↔ internal type mapping ---
+//
+// Tokens Studio and some DTCG dialects use plural type names (`fontSizes`,
+// `lineHeights`, etc.) plus a few legacy aliases (`text`). Our internal
+// `VariableType` uses singular. These two helpers translate both ways so the
+// rest of the serializer operates on the canonical internal names.
+
+/** DTCG/TS $type → our internal VariableType. */
+const DTCG_TO_INTERNAL: Record<string, VariableType> = {
+  fontSizes: 'fontSize',
+  lineHeights: 'lineHeight',
+  fontFamilies: 'fontFamily',
+  fontWeights: 'fontWeight',
+  text: 'string',
+};
+
+/** Our internal VariableType → DTCG/TS $type. */
+const INTERNAL_TO_DTCG: Partial<Record<VariableType, string>> = {
+  fontSize: 'fontSizes',
+  lineHeight: 'lineHeights',
+  fontFamily: 'fontFamilies',
+  fontWeight: 'fontWeights',
+};
+
+export function dtcgToInternalType(dtcgType: string): VariableType {
+  return DTCG_TO_INTERNAL[dtcgType] ?? (dtcgType as VariableType);
+}
+
+export function internalToDtcgType(internalType: VariableType): string {
+  return INTERNAL_TO_DTCG[internalType] ?? internalType;
+}
+
 // --- Runtime type helpers ---
 
 /** Narrow unknown to Record<string, unknown> with runtime check. */
@@ -300,8 +332,10 @@ export function flattenDTCG(json: object): Record<string, Variable> {
         const path = prefix ? `${prefix}.${key}` : key;
 
         if (isDTCGEntry(child)) {
-          // child is now narrowed to DTCGEntry — direct property access
-          const type = child.$type as VariableType;
+          // child is now narrowed to DTCGEntry — direct property access.
+          // Translate plural/legacy DTCG aliases (`fontSizes`, `text`) to
+          // the canonical internal VariableType before any downstream parsing.
+          const type = dtcgToInternalType(child.$type);
           const variable: Variable = {
             name: key,
             type,
@@ -349,12 +383,14 @@ export function unflattenToJSON(variables: Record<string, Variable>): object {
       current = current[part] as Record<string, unknown>;
     }
 
-    // Build the DTCG entry — isCompositeType narrows variable.type to CompositeVariableType
+    // Build the DTCG entry — isCompositeType narrows variable.type to CompositeVariableType.
+    // Emit the DTCG-conventional plural name (`fontSizes`) so Tokens Studio
+    // round-trips cleanly; non-mapped types pass through unchanged.
     const entry: Record<string, unknown> = {
       $value: isCompositeType(variable.type)
         ? serializeCompositeValue(variable.value, variable.type)
         : serializeTypedValue(variable.value, variable.type),
-      $type: variable.type,
+      $type: internalToDtcgType(variable.type),
     };
 
     if (variable.description) {
