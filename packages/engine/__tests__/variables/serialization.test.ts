@@ -511,7 +511,9 @@ describe('serializeVariableStore / deserializeVariableStore', () => {
 
     expect(restored.getSet('set1')?.name).toBe('global');
     expect(restored.getVariable('set1', 'color.blue.500')?.type).toBe('color');
-    expect(restored.getVariable('set1', 'spacing.base')?.type).toBe('dimension');
+    // Legacy `dimension` is promoted during deserialize; with no binding
+    // hints and no scope tags, it falls back to `spacing`.
+    expect(restored.getVariable('set1', 'spacing.base')?.type).toBe('spacing');
     expect(restored.getVariableMode('t1')?.name).toBe('Light');
     expect(restored.getVariableCollection('g1')?.name).toBe('Color');
     expect(restored.getActiveVariableModes().get('g1')).toBe('t1');

@@ -458,5 +458,11 @@ export function deserializeVariableStore(data: SerializedVariableStore): Variabl
     store.setActiveVariableMode(collectionId, modeId);
   }
 
+  // Migrate legacy `dimension` variables to specific subtypes. Without graph
+  // context, binding hints are empty — the scope-tag path works; other
+  // variables fall back to `spacing`. The web app calls the fuller
+  // `store.migrateLegacyDimensions(getBindingHints)` during workspace load.
+  store.migrateLegacyDimensions(() => []);
+
   return store;
 }
