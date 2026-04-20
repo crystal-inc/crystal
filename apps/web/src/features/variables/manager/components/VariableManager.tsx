@@ -11,6 +11,7 @@ import { VariableList } from './VariableList';
 import { EditVariableModal } from './EditVariableModal';
 import { InspectView } from './InspectView';
 import { JsonView } from './JsonView';
+import { ModeDirtyIndicator } from './ModeDirtyIndicator';
 import { exportVariables, importVariables } from '../../shared/operations/importExport';
 
 type ManagerTab = 'list' | 'inspect' | 'json';
@@ -94,6 +95,7 @@ function ExpandedContent() {
         <span className="text-sm font-medium text-[var(--foreground)]">Variables</span>
         <div className="flex items-center gap-1">
           <ModeSelector />
+          <ModeDirtyIndicator />
           <input
             ref={fileInputRef}
             type="file"
