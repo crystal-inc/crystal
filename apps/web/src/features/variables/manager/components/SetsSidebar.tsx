@@ -30,6 +30,7 @@ export function SetsSidebar({ activeSetId, onActiveSetChange, searchMatches }: S
     updateVariableSet,
     removeVariableSet,
     reorderVariableSets,
+    setVariableSetStatus,
   } = useVariableActions();
   const [isCreating, setIsCreating] = useState(false);
   const [newName, setNewName] = useState('');
@@ -137,6 +138,7 @@ export function SetsSidebar({ activeSetId, onActiveSetChange, searchMatches }: S
                     onClick={() => onActiveSetChange(set.id)}
                     badge={searchMatches ? String(searchMatches.get(set.id) ?? 0) : undefined}
                     status={setStatuses.get(set.id)}
+                    onStatusChange={(next) => setVariableSetStatus(set.id, next)}
                     draggable
                   />
                 </ContextMenu.Trigger>
