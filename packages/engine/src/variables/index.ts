@@ -10,3 +10,4 @@ export {
   serializeVariableStore,
   deserializeVariableStore,
 } from './serialization';
+export { promoteLegacyDimension } from './migration';
