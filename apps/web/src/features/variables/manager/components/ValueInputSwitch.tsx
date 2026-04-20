@@ -43,6 +43,14 @@ export function ValueInputSwitch({ type, value, onChange, editingPath }: Props) 
       );
 
     case 'dimension':
+    case 'sizing':
+    case 'spacing':
+    case 'borderRadius':
+    case 'borderWidth':
+    case 'fontSize':
+    case 'lineHeight':
+    case 'letterSpacing':
+    case 'paragraphSpacing':
     case 'number':
     case 'opacity':
     case 'duration':
