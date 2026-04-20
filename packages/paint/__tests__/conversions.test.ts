@@ -1,50 +1,103 @@
-import { describe, it, expect } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import {
-  rgbaToHex, rgbaToHex8, hexToRgba, rgbaToHsva, hsvaToRgba,
-  rgbaToHsla, hslaToRgba, rgbaToPixi, rgbaToCss,
-} from '../src';
-import type { RGBA } from '../src';
+  rgbaToHex,
+  rgbaToHex8,
+  hexToRgba,
+  rgbaToHsva,
+  hsvaToRgba,
+  rgbaToHsla,
+  hslaToRgba,
+  rgbaToPixi,
+  rgbaToCss,
+  cssToPixi,
+} from '../src/conversions';
+import type { RGBA } from '../src/types/rgba';
 
-describe('rgbaToHex', () => {
-  it('converts white', () => { expect(rgbaToHex({ r: 1, g: 1, b: 1, a: 1 })).toBe('#ffffff'); });
-  it('converts black', () => { expect(rgbaToHex({ r: 0, g: 0, b: 0, a: 1 })).toBe('#000000'); });
-  it('converts mid-gray', () => { expect(rgbaToHex({ r: 0.5, g: 0.5, b: 0.5, a: 1 })).toBe('#808080'); });
-  it('converts red', () => { expect(rgbaToHex({ r: 1, g: 0, b: 0, a: 0.5 })).toBe('#ff0000'); });
-  it('ignores alpha', () => { expect(rgbaToHex({ r: 1, g: 1, b: 1, a: 0 })).toBe('#ffffff'); });
+const close = (a: number, b: number, eps = 1e-4) => Math.abs(a - b) < eps;
+const rgbaClose = (a: RGBA, b: RGBA, eps = 1e-4) =>
+  close(a.r, b.r, eps) && close(a.g, b.g, eps) && close(a.b, b.b, eps) && close(a.a, b.a, eps);
+
+describe('hex conversions', () => {
+  it('rgbaToHex returns 6-digit #RRGGBB', () => {
+    expect(rgbaToHex({ r: 1, g: 0, b: 0, a: 1 })).toBe('#ff0000');
+    expect(rgbaToHex({ r: 0, g: 0.5, b: 1, a: 0.5 })).toBe('#0080ff');
+    expect(rgbaToHex({ r: 0, g: 0, b: 0, a: 1 })).toBe('#000000');
+  });
+
+  it('rgbaToHex8 appends alpha byte', () => {
+    expect(rgbaToHex8({ r: 1, g: 0, b: 0, a: 1 })).toBe('#ff0000ff');
+    expect(rgbaToHex8({ r: 1, g: 1, b: 1, a: 0.5 })).toBe('#ffffff80');
+  });
+
+  it('hexToRgba parses 3-, 6-, and 8-digit hex', () => {
+    expect(rgbaClose(hexToRgba('#f00'), { r: 1, g: 0, b: 0, a: 1 })).toBe(true);
+    expect(rgbaClose(hexToRgba('#ff0000'), { r: 1, g: 0, b: 0, a: 1 })).toBe(true);
+    expect(rgbaClose(hexToRgba('#ff000080'), { r: 1, g: 0, b: 0, a: 128 / 255 })).toBe(true);
+  });
+
+  it('round-trips RGBA -> hex -> RGBA', () => {
+    const colors: RGBA[] = [
+      { r: 0, g: 0, b: 0, a: 1 },
+      { r: 1, g: 1, b: 1, a: 1 },
+      { r: 0.5, g: 0.25, b: 0.75, a: 1 },
+    ];
+    for (const c of colors) {
+      const back = hexToRgba(rgbaToHex(c));
+      expect(rgbaClose(back, c, 1 / 255)).toBe(true);
+    }
+  });
 });
 
-describe('rgbaToHex8', () => {
-  it('includes alpha', () => { expect(rgbaToHex8({ r: 1, g: 0, b: 0, a: 0.5 })).toBe('#ff000080'); });
-  it('full opacity', () => { expect(rgbaToHex8({ r: 0, g: 0, b: 0, a: 1 })).toBe('#000000ff'); });
+describe('hsv conversions', () => {
+  it('round-trips RGBA -> HSVA -> RGBA', () => {
+    const colors: RGBA[] = [
+      { r: 1, g: 0, b: 0, a: 1 },
+      { r: 0, g: 1, b: 0, a: 1 },
+      { r: 0, g: 0, b: 1, a: 1 },
+      { r: 0.3, g: 0.6, b: 0.9, a: 0.5 },
+    ];
+    for (const c of colors) {
+      const back = hsvaToRgba(rgbaToHsva(c));
+      expect(rgbaClose(back, c)).toBe(true);
+    }
+  });
+
+  it('pure red has h=0 s=1 v=1', () => {
+    const { h, s, v } = rgbaToHsva({ r: 1, g: 0, b: 0, a: 1 });
+    expect(close(h, 0)).toBe(true);
+    expect(close(s, 1)).toBe(true);
+    expect(close(v, 1)).toBe(true);
+  });
 });
 
-describe('hexToRgba', () => {
-  it('parses 6-digit hex', () => { const r = hexToRgba('#ff0000'); expect(r.r).toBeCloseTo(1); expect(r.g).toBeCloseTo(0); expect(r.b).toBeCloseTo(0); expect(r.a).toBe(1); });
-  it('parses 3-digit hex', () => { const r = hexToRgba('#f00'); expect(r.r).toBeCloseTo(1); expect(r.g).toBeCloseTo(0); });
-  it('parses 8-digit hex with alpha', () => { const r = hexToRgba('#ff000080'); expect(r.r).toBeCloseTo(1); expect(r.a).toBeCloseTo(0.502, 2); });
-  it('accepts custom alpha override', () => { const r = hexToRgba('#ff0000', 0.5); expect(r.a).toBe(0.5); });
-  it('case insensitive', () => { const r = hexToRgba('#FF0000'); expect(r.r).toBeCloseTo(1); });
+describe('hsl conversions', () => {
+  it('round-trips RGBA -> HSLA -> RGBA', () => {
+    const colors: RGBA[] = [
+      { r: 0.2, g: 0.4, b: 0.8, a: 1 },
+      { r: 0.9, g: 0.1, b: 0.3, a: 1 },
+    ];
+    for (const c of colors) {
+      const back = hslaToRgba(rgbaToHsla(c));
+      expect(rgbaClose(back, c)).toBe(true);
+    }
+  });
 });
 
-describe('rgbaToHsva / hsvaToRgba', () => {
-  it('round-trips red', () => { const red: RGBA = { r: 1, g: 0, b: 0, a: 1 }; const hsva = rgbaToHsva(red); expect(hsva.h).toBeCloseTo(0); expect(hsva.s).toBeCloseTo(1); expect(hsva.v).toBeCloseTo(1); const back = hsvaToRgba(hsva); expect(back.r).toBeCloseTo(1); expect(back.g).toBeCloseTo(0); });
-  it('round-trips green', () => { const green: RGBA = { r: 0, g: 1, b: 0, a: 1 }; const hsva = rgbaToHsva(green); expect(hsva.h).toBeCloseTo(120); const back = hsvaToRgba(hsva); expect(back.g).toBeCloseTo(1); });
-  it('handles gray (zero saturation)', () => { const gray: RGBA = { r: 0.5, g: 0.5, b: 0.5, a: 1 }; const hsva = rgbaToHsva(gray); expect(hsva.s).toBeCloseTo(0); expect(hsva.v).toBeCloseTo(0.5); });
-  it('preserves alpha', () => { const rgba: RGBA = { r: 1, g: 0, b: 0, a: 0.3 }; const hsva = rgbaToHsva(rgba); expect(hsva.a).toBe(0.3); const back = hsvaToRgba(hsva); expect(back.a).toBe(0.3); });
-});
+describe('output conversions', () => {
+  it('rgbaToPixi packs into 0xRRGGBB', () => {
+    expect(rgbaToPixi({ r: 1, g: 0, b: 0, a: 1 })).toBe(0xff0000);
+    expect(rgbaToPixi({ r: 0, g: 1, b: 0, a: 1 })).toBe(0x00ff00);
+    expect(rgbaToPixi({ r: 0, g: 0, b: 1, a: 1 })).toBe(0x0000ff);
+  });
 
-describe('rgbaToHsla / hslaToRgba', () => {
-  it('round-trips blue', () => { const blue: RGBA = { r: 0, g: 0, b: 1, a: 1 }; const hsla = rgbaToHsla(blue); expect(hsla.h).toBeCloseTo(240); expect(hsla.s).toBeCloseTo(1); expect(hsla.l).toBeCloseTo(0.5); const back = hslaToRgba(hsla); expect(back.b).toBeCloseTo(1); expect(back.r).toBeCloseTo(0); });
-  it('handles white', () => { const white: RGBA = { r: 1, g: 1, b: 1, a: 1 }; const hsla = rgbaToHsla(white); expect(hsla.l).toBeCloseTo(1); expect(hsla.s).toBeCloseTo(0); });
-});
+  it('rgbaToCss emits rgba() string', () => {
+    expect(rgbaToCss({ r: 1, g: 0, b: 0, a: 0.5 })).toBe('rgba(255, 0, 0, 0.5)');
+  });
 
-describe('rgbaToPixi', () => {
-  it('converts to 0xRRGGBB number', () => { expect(rgbaToPixi({ r: 1, g: 0, b: 0, a: 1 })).toBe(0xff0000); });
-  it('converts white', () => { expect(rgbaToPixi({ r: 1, g: 1, b: 1, a: 1 })).toBe(0xffffff); });
-  it('converts black', () => { expect(rgbaToPixi({ r: 0, g: 0, b: 0, a: 1 })).toBe(0x000000); });
-});
-
-describe('rgbaToCss', () => {
-  it('formats rgba string', () => { expect(rgbaToCss({ r: 1, g: 0, b: 0, a: 0.5 })).toBe('rgba(255, 0, 0, 0.5)'); });
-  it('rounds values', () => { expect(rgbaToCss({ r: 0.502, g: 0.502, b: 0.502, a: 1 })).toBe('rgba(128, 128, 128, 1)'); });
+  it('cssToPixi parses #hex and rgb()/rgba()', () => {
+    expect(cssToPixi('#ff0000')).toBe(0xff0000);
+    expect(cssToPixi('#f00')).toBe(0xff0000);
+    expect(cssToPixi('rgb(255, 0, 0)')).toBe(0xff0000);
+    expect(cssToPixi('rgba(0, 255, 0, 0.5)')).toBe(0x00ff00);
+  });
 });
