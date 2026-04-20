@@ -1,6 +1,12 @@
 export * from './types';
 export { resolveValue, resolveFromContext, resolveComposite, evaluateExpression } from './resolution';
-export { VariableStore } from './VariableStore';
+export {
+  VariableStore,
+  rewriteRefsInTypedValue,
+  rewriteExpression,
+  type RemapOptions,
+  type RemapReport,
+} from './VariableStore';
 export * from './binding';
 export {
   flattenDTCG,
