@@ -1,4 +1,6 @@
 import { resolveFromContext } from './resolution';
+import { promoteLegacyDimension } from './migration';
+import type { BindingTarget } from './binding/targets';
 import type {
   Variable,
   VariableSet,
@@ -224,6 +226,33 @@ export class VariableStore {
     this.rebuildFlatContext();
     this.contextCache.clear();
     this.version++;
+  }
+
+  // --- Migration ---
+
+  /**
+   * Promote every `dimension`-typed variable in this store to a specific
+   * subtype, using the caller-provided binding hints. The hints callback
+   * receives a variable path and returns all BindingTargets currently bound
+   * to that variable across the workspace.
+   */
+  migrateLegacyDimensions(getBindingHints: (path: string) => BindingTarget[]): void {
+    let mutated = false;
+    for (const set of this.sets.values()) {
+      for (const [path, variable] of Object.entries(set.variables)) {
+        if (variable.type !== 'dimension') continue;
+        const hints = getBindingHints(path);
+        const promoted = promoteLegacyDimension(variable, hints);
+        if (promoted !== variable) {
+          set.variables[path] = promoted;
+          mutated = true;
+        }
+      }
+    }
+    if (mutated) {
+      this.version++;
+      this.invalidateAndRebuild();
+    }
   }
 
   // --- Private ---
