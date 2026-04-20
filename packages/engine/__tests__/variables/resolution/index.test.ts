@@ -14,8 +14,11 @@ function colorVar(name: string, rgba: { r: number; g: number; b: number; a: numb
   return { name, type: 'color', value: { kind: 'raw', value: rgba } };
 }
 
-function refVar(name: string, type: string, path: string): Variable {
-  return { name, type: type as VariableType, value: { kind: 'reference', path, expectedType: type as VariableType } };
+function refVar(name: string, type: VariableType, path: string): Variable {
+  // Cast through unknown: TypedValue<T> is a conditional type parameterised
+  // by the string literal, but this helper uses the widened `VariableType`.
+  const value = { kind: 'reference' as const, path, expectedType: type } as unknown as Variable['value'];
+  return { name, type, value };
 }
 
 function exprVar(name: string, expr: string): Variable {

@@ -541,6 +541,179 @@ describe('serializeVariableStore / deserializeVariableStore', () => {
   });
 });
 
+// --- Color modifier ($extensions.studio.tokens.modify) ---
+
+describe('color modifier round-trip', () => {
+  it('imports lighten modifier with raw base and numeric amount', () => {
+    const json = {
+      brand: {
+        hover: {
+          $type: 'color',
+          $value: '{brand.base}',
+          $extensions: {
+            'studio.tokens': {
+              modify: { type: 'lighten', value: '0.2', space: 'srgb' },
+            },
+          },
+        },
+      },
+    };
+
+    const flat = flattenDTCG(json);
+    const hover = flat['brand.hover'];
+    expect(hover).toBeDefined();
+    expect(hover!.value.kind).toBe('modifier');
+    if (hover!.value.kind === 'modifier') {
+      expect(hover!.value.base).toEqual({
+        kind: 'reference',
+        path: 'brand.base',
+        expectedType: 'color',
+      });
+      expect(hover!.value.operation.type).toBe('lighten');
+      expect(hover!.value.operation.space).toBe('srgb');
+      // Plain numeric strings like "0.2" are coerced to raw numbers so the
+      // resolver doesn't have to run the expression evaluator for every modifier.
+      expect(hover!.value.operation.amount).toEqual({ kind: 'raw', value: 0.2 });
+    }
+  });
+
+  it('exports lighten modifier back to the same shape', () => {
+    const variables: Record<string, Variable> = {
+      'brand.hover': {
+        name: 'hover',
+        type: 'color',
+        value: {
+          kind: 'modifier',
+          base: { kind: 'reference', path: 'brand.base', expectedType: 'color' },
+          operation: {
+            type: 'lighten',
+            amount: { kind: 'raw', value: 0.2 },
+            space: 'srgb',
+          },
+        } as Variable['value'],
+      },
+    };
+
+    const json = unflattenToJSON(variables) as Record<string, unknown>;
+    const hover = (json.brand as Record<string, unknown>).hover as Record<string, unknown>;
+    expect(hover.$type).toBe('color');
+    expect(hover.$value).toBe('{brand.base}');
+    const ext = hover.$extensions as Record<string, unknown>;
+    const studio = ext['studio.tokens'] as Record<string, unknown>;
+    expect(studio.modify).toEqual({ type: 'lighten', value: 0.2, space: 'srgb' });
+  });
+
+  it('round-trips an alpha modifier', () => {
+    const original = {
+      button: {
+        disabled: {
+          $type: 'color',
+          $value: '{button.base}',
+          $extensions: {
+            'studio.tokens': {
+              modify: { type: 'alpha', value: 0.4, space: 'srgb' },
+            },
+          },
+        },
+      },
+    };
+
+    const back = unflattenToJSON(flattenDTCG(original));
+    expect(back).toEqual(original);
+  });
+
+  it('round-trips a mix modifier with reference mixWith', () => {
+    const original = {
+      brand: {
+        washedOut: {
+          $type: 'color',
+          $value: '{brand.base}',
+          $extensions: {
+            'studio.tokens': {
+              modify: {
+                type: 'mix',
+                value: 0.3,
+                space: 'lch',
+                color: '{brand.background}',
+              },
+            },
+          },
+        },
+      },
+    };
+
+    const back = unflattenToJSON(flattenDTCG(original));
+    expect(back).toEqual(original);
+  });
+
+  it('modifier amount as a variable reference round-trips', () => {
+    const original = {
+      hover: {
+        $type: 'color',
+        $value: '{brand.base}',
+        $extensions: {
+          'studio.tokens': {
+            modify: { type: 'lighten', value: '{motion.hoverShift}', space: 'srgb' },
+          },
+        },
+      },
+    };
+
+    const flat = flattenDTCG(original);
+    const hover = flat['hover'];
+    if (hover!.value.kind === 'modifier') {
+      expect(hover!.value.operation.amount).toEqual({
+        kind: 'reference',
+        path: 'motion.hoverShift',
+        expectedType: 'number',
+      });
+    }
+
+    const back = unflattenToJSON(flat);
+    expect(back).toEqual(original);
+  });
+
+  it('ignores modify with an unknown operation type', () => {
+    const json = {
+      weird: {
+        $type: 'color',
+        $value: '#ff0000',
+        $extensions: {
+          'studio.tokens': { modify: { type: 'unknown-op', value: 0.1, space: 'srgb' } },
+        },
+      },
+    };
+    const flat = flattenDTCG(json);
+    // Falls back to the raw base color without modifier wrapping.
+    expect(flat['weird']!.value.kind).toBe('raw');
+  });
+
+  it('preserves both scopes and modify on the same token', () => {
+    const variables: Record<string, Variable> = {
+      'brand.hover': {
+        name: 'hover',
+        type: 'color',
+        scopes: ['ALL_FILLS'],
+        value: {
+          kind: 'modifier',
+          base: { kind: 'raw', value: { r: 1, g: 0, b: 0, a: 1 } },
+          operation: {
+            type: 'darken',
+            amount: { kind: 'raw', value: 0.1 },
+            space: 'srgb',
+          },
+        } as Variable['value'],
+      },
+    };
+
+    const json = unflattenToJSON(variables) as Record<string, unknown>;
+    const hover = (json.brand as Record<string, unknown>).hover as Record<string, unknown>;
+    const ext = hover.$extensions as Record<string, unknown>;
+    expect(ext.scopes).toEqual(['ALL_FILLS']);
+    expect(ext['studio.tokens']).toBeDefined();
+  });
+});
+
 // --- DTCG plural↔singular type mapping ---
 
 describe('DTCG plural↔singular type mapping', () => {

@@ -19,7 +19,9 @@ function colorVar(name: string, rgba: { r: number; g: number; b: number; a: numb
 }
 
 function refVar(name: string, type: string, path: string): Variable {
-  return { name, type: type as Variable['type'], value: { kind: 'reference', path, expectedType: type as Variable['type'] } };
+  const t = type as Variable['type'];
+  const value = { kind: 'reference' as const, path, expectedType: t } as unknown as Variable['value'];
+  return { name, type: t, value };
 }
 
 function exprVar(name: string, expr: string): Variable {
