@@ -2,6 +2,7 @@ import { useState, useMemo } from 'react';
 import { Plus } from 'lucide-react';
 import type { Variable, VariableType } from '@repo/engine/variables';
 import { useVariableSet } from '../../shared/hooks';
+import { useUsageIndex } from '../../shared/hooks/useUsageCount';
 import { VARIABLE_TYPE_ORDER, VARIABLE_TYPE_LABELS } from '../../shared/constants';
 import { VariableGroupHeader } from './VariableGroupHeader';
 import { VariableRow } from '../../shared/components/VariableRow';
@@ -16,6 +17,8 @@ interface VariableListProps {
   onDuplicateGroup?: (prefix: string) => void;
   onDeleteGroup?: (prefix: string) => void;
   searchQuery?: string;
+  /** When true, only zero-usage variables are shown. */
+  onlyUnused?: boolean;
 }
 
 export function VariableList({
@@ -28,8 +31,10 @@ export function VariableList({
   onDuplicateGroup,
   onDeleteGroup,
   searchQuery = '',
+  onlyUnused = false,
 }: VariableListProps) {
   const set = useVariableSet(setId ?? '');
+  const usageIndex = useUsageIndex();
   const [collapsedTypes, setCollapsedTypes] = useState<Set<string>>(() => new Set());
   const [showEmpty, setShowEmpty] = useState(false);
 
@@ -41,6 +46,7 @@ export function VariableList({
     const groups = new Map<VariableType, [string, Variable][]>();
     for (const [path, variable] of Object.entries(set.variables)) {
       if (lowerQuery && !path.toLowerCase().includes(lowerQuery)) continue;
+      if (onlyUnused && (usageIndex.get(path)?.total ?? 0) > 0) continue;
       const existing = groups.get(variable.type);
       if (existing) {
         existing.push([path, variable]);
@@ -49,7 +55,7 @@ export function VariableList({
       }
     }
     return groups;
-  }, [set, lowerQuery]);
+  }, [set, lowerQuery, onlyUnused, usageIndex]);
 
   if (!setId || !set) {
     return (

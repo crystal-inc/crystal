@@ -5,6 +5,7 @@ import { Dialog } from '@repo/ui-kit/containers/Dialog';
 import type { VariableType } from '@repo/engine/variables';
 import { useVariableManagerVisibility } from '../hooks/useVariableManagerVisibility';
 import { useVariableSets, useVariableActions, useBaseFontSize } from '../../shared/hooks';
+import { useUsageIndex } from '../../shared/hooks/useUsageCount';
 import { SetsSidebar } from './SetsSidebar';
 import { ModeSelector } from '../../modes/components/ModeSelector';
 import { VariableList } from './VariableList';
@@ -67,6 +68,7 @@ function ExpandedContent() {
   const [groupRename, setGroupRename] = useState<{ prefix: string } | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
   const [activeTab, setActiveTab] = useState<ManagerTab>('list');
+  const [unusedFilter, setUnusedFilter] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const sets = useVariableSets();
@@ -76,6 +78,19 @@ function ExpandedContent() {
     deleteVariableGroup,
   } = useVariableActions();
   const showEditModal = editingPath !== null || creatingType !== null;
+
+  // TODO(phase6): batch delete unused — add a "Delete all unused" button when
+  // `unusedFilter` is active and the filtered list is non-empty.
+  const usageIndex = useUsageIndex();
+  const activeSet = activeSetId ? sets.get(activeSetId) : undefined;
+  const unusedCount = useMemo(() => {
+    if (!activeSet) return 0;
+    let n = 0;
+    for (const path of Object.keys(activeSet.variables)) {
+      if ((usageIndex.get(path)?.total ?? 0) === 0) n++;
+    }
+    return n;
+  }, [activeSet, usageIndex]);
 
   // Deferred so typing stays responsive while filtering runs on lower priority
   const deferredQuery = useDeferredValue(searchQuery);
@@ -187,12 +202,28 @@ function ExpandedContent() {
         <div className="flex-1 flex flex-col min-h-0">
           {activeTab === 'list' && (
             <>
-              <input
-                type="text"
-                placeholder="Search variables..."
-                onChange={(e) => setSearchQuery(e.target.value)}
-                className="w-full px-3 py-1.5 text-[11px] bg-[var(--panel-input-bg)] text-[var(--foreground)] border-b border-[var(--panel-separator)] outline-none placeholder:text-[var(--foreground-muted)]"
-              />
+              <div className="flex items-stretch border-b border-[var(--panel-separator)]">
+                <input
+                  type="text"
+                  placeholder="Search variables..."
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  className="flex-1 px-3 py-1.5 text-[11px] bg-[var(--panel-input-bg)] text-[var(--foreground)] outline-none placeholder:text-[var(--foreground-muted)]"
+                />
+                {unusedCount > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => setUnusedFilter((v) => !v)}
+                    title="Toggle unused-only filter"
+                    className={`px-2 text-[10px] shrink-0 transition-colors ${
+                      unusedFilter
+                        ? 'bg-yellow-400/20 text-yellow-500'
+                        : 'text-[var(--foreground-muted)] hover:bg-[var(--surface-hover)]'
+                    }`}
+                  >
+                    ⚠ {unusedCount} unused
+                  </button>
+                )}
+              </div>
               <VariableList
                 setId={activeSetId}
                 onEditVariable={setEditingPath}
@@ -203,6 +234,7 @@ function ExpandedContent() {
                 onDuplicateGroup={handleDuplicateGroup}
                 onDeleteGroup={handleDeleteGroup}
                 searchQuery={deferredQuery}
+                onlyUnused={unusedFilter}
               />
             </>
           )}
