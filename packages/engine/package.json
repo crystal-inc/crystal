@@ -29,7 +29,6 @@
     "@repo/paint": "workspace:*",
     "@repo/shared": "workspace:*",
     "expr-eval": "^2",
-    "polyclip-ts": "^0.16.8",
-    "postcss-calc-ast-parser": "^0.1"
+    "polyclip-ts": "^0.16.8"
   }
 }
