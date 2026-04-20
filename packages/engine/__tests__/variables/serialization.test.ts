@@ -482,12 +482,12 @@ describe('serializeVariableStore / deserializeVariableStore', () => {
       },
     });
 
-    store.addVariableThemeGroup({ id: 'g1', name: 'Color', themeIds: ['t1'] });
-    store.addVariableTheme({
+    store.addVariableCollection({ id: 'g1', name: 'Color', modeIds: ['t1'] });
+    store.addVariableMode({
       id: 't1', name: 'Light', group: 'g1',
       selectedSets: [{ setId: 'set1', status: 'enabled' }],
     });
-    store.setActiveVariableTheme('g1', 't1');
+    store.setActiveVariableMode('g1', 't1');
 
     return store;
   }
@@ -499,9 +499,9 @@ describe('serializeVariableStore / deserializeVariableStore', () => {
     expect(serialized.sets['set1']).toBeDefined();
     expect(serialized.sets['set1']?.name).toBe('global');
     expect((serialized.sets['set1']?.variables as any).color.blue['500'].$type).toBe('color');
-    expect(serialized.themes['t1']?.name).toBe('Light');
-    expect(serialized.themeGroups['g1']?.name).toBe('Color');
-    expect(serialized.activeThemes['g1']).toBe('t1');
+    expect(serialized.modes['t1']?.name).toBe('Light');
+    expect(serialized.collections['g1']?.name).toBe('Color');
+    expect(serialized.activeModes['g1']).toBe('t1');
   });
 
   it('deserializes back to VariableStore', () => {
@@ -512,9 +512,9 @@ describe('serializeVariableStore / deserializeVariableStore', () => {
     expect(restored.getSet('set1')?.name).toBe('global');
     expect(restored.getVariable('set1', 'color.blue.500')?.type).toBe('color');
     expect(restored.getVariable('set1', 'spacing.base')?.type).toBe('dimension');
-    expect(restored.getVariableTheme('t1')?.name).toBe('Light');
-    expect(restored.getVariableThemeGroup('g1')?.name).toBe('Color');
-    expect(restored.getActiveVariableThemes().get('g1')).toBe('t1');
+    expect(restored.getVariableMode('t1')?.name).toBe('Light');
+    expect(restored.getVariableCollection('g1')?.name).toBe('Color');
+    expect(restored.getActiveVariableModes().get('g1')).toBe('t1');
   });
 
   it('round-trips resolution correctly', () => {
@@ -530,9 +530,9 @@ describe('serializeVariableStore / deserializeVariableStore', () => {
     const store = new VariableStore();
     const serialized = serializeVariableStore(store);
     expect(serialized.sets).toEqual({});
-    expect(serialized.themes).toEqual({});
-    expect(serialized.themeGroups).toEqual({});
-    expect(serialized.activeThemes).toEqual({});
+    expect(serialized.modes).toEqual({});
+    expect(serialized.collections).toEqual({});
+    expect(serialized.activeModes).toEqual({});
 
     const restored = deserializeVariableStore(serialized);
     expect(restored.getSets().size).toBe(0);

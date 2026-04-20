@@ -94,9 +94,9 @@ export function cloneNode(node: BaseNode): BaseNode {
     }
     components.variableBindings = { bindings: clonedBindings };
   }
-  if (c.variableThemeOverrides) {
-    components.variableThemeOverrides = {
-      overrides: { ...c.variableThemeOverrides.overrides },
+  if (c.variableModeOverrides) {
+    components.variableModeOverrides = {
+      overrides: { ...c.variableModeOverrides.overrides },
     };
   }
 

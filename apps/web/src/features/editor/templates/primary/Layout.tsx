@@ -6,7 +6,7 @@ import { PrimaryToolbar } from './Toolbar';
 import { useAutoSave } from '@/features/editor/core/hooks/useAutoSave';
 import { useLoadWorkspace } from '@/features/editor/core/hooks/useLoadWorkspace';
 import { useNavigation } from '@/app/router';
-import { ThemeSwitcher } from '@/features/variables/theme-switcher/components/ThemeSwitcher';
+import { ModeSwitcher } from '@/features/variables/mode-switcher/components/ModeSwitcher';
 
 interface PrimaryLayoutProps {
   workspaceId: string;
@@ -56,7 +56,7 @@ function PrimaryEditor() {
             </Panel.Root>
           </Panel.Provider>
           <div className="flex flex-col flex-1 min-w-0">
-            <ThemeSwitcher />
+            <ModeSwitcher />
             <div className="relative flex-1">
               <Editor.Canvas />
             </div>

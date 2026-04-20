@@ -526,24 +526,24 @@ describe('Workspace', () => {
         },
       });
 
-      ws.variableStore.addVariableThemeGroup({ id: 'g1', name: 'Color', themeIds: ['t1'] });
-      ws.variableStore.addVariableTheme({
+      ws.variableStore.addVariableCollection({ id: 'g1', name: 'Color', modeIds: ['t1'] });
+      ws.variableStore.addVariableMode({
         id: 't1', name: 'Light', group: 'g1',
         selectedSets: [{ setId: 'set1', status: 'enabled' }],
       });
-      ws.variableStore.setActiveVariableTheme('g1', 't1');
+      ws.variableStore.setActiveVariableMode('g1', 't1');
 
       const { workspace: wsData, pages } = serializeWorkspace(ws);
 
       expect(wsData.variables).toBeDefined();
       expect(wsData.variables!.sets['set1']).toBeDefined();
-      expect(wsData.variables!.themes['t1']).toBeDefined();
+      expect(wsData.variables!.modes['t1']).toBeDefined();
 
       const restored = hydrateWorkspace(wsData, pages);
 
       expect(restored.variableStore.getSet('set1')?.name).toBe('global');
       expect(restored.variableStore.resolve('spacing.base')).toBe(8);
-      expect(restored.variableStore.getActiveVariableThemes().get('g1')).toBe('t1');
+      expect(restored.variableStore.getActiveVariableModes().get('g1')).toBe('t1');
     });
 
     it('hydrates workspace without variables (backward compat)', () => {

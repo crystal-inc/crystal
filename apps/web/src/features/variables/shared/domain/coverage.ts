@@ -1,16 +1,16 @@
-import type { VariableSet, VariableTheme, VariableThemeGroup } from '@repo/engine/variables';
+import type { VariableSet, VariableMode, VariableCollection } from '@repo/engine/variables';
 
-/** Compute per-set coverage for a theme group: how many of the total paths each set covers. */
+/** Compute per-set coverage for a collection: how many of the total paths each set covers. */
 export function computeSetCoverage(
   sets: ReadonlyMap<string, VariableSet>,
-  themeGroup: VariableThemeGroup,
-  themes: ReadonlyMap<string, VariableTheme>,
+  collection: VariableCollection,
+  modes: ReadonlyMap<string, VariableMode>,
 ): Map<string, { covered: number; total: number }> {
   const participatingSetIds = new Set<string>();
-  for (const themeId of themeGroup.themeIds) {
-    const theme = themes.get(themeId);
-    if (!theme) continue;
-    for (const sc of theme.selectedSets) {
+  for (const modeId of collection.modeIds) {
+    const mode = modes.get(modeId);
+    if (!mode) continue;
+    for (const sc of mode.selectedSets) {
       if (sc.status !== 'disabled') participatingSetIds.add(sc.setId);
     }
   }

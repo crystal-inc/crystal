@@ -13,4 +13,4 @@ export { ImageInputs } from './ImageInputs';
 export { BackgroundInputs } from './BackgroundInputs';
 export { default as PathEditSection } from './PathEditSection';
 export { ComponentSection } from './ComponentSection';
-export { ThemeOverrideSection } from './ThemeOverrideSection';
+export { ModeOverrideSection } from './ModeOverrideSection';

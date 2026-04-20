@@ -4,8 +4,8 @@ import { useWorkspaceStore } from '@/features/editor/core/stores/workspace';
 import type { Workspace } from '@repo/engine/workspace';
 import type {
   VariableSet,
-  VariableTheme,
-  VariableThemeGroup,
+  VariableMode,
+  VariableCollection,
 } from '@repo/engine/variables';
 
 /**
@@ -20,13 +20,13 @@ export function useVariableActions() {
       removeVariableSet: s.removeVariableSet,
       setVariable: s.setVariable,
       removeVariable: s.removeVariable,
-      addVariableTheme: s.addVariableTheme,
-      updateVariableTheme: s.updateVariableTheme,
-      removeVariableTheme: s.removeVariableTheme,
-      addVariableThemeGroup: s.addVariableThemeGroup,
-      updateVariableThemeGroup: s.updateVariableThemeGroup,
-      removeVariableThemeGroup: s.removeVariableThemeGroup,
-      setActiveVariableTheme: s.setActiveVariableTheme,
+      addVariableMode: s.addVariableMode,
+      updateVariableMode: s.updateVariableMode,
+      removeVariableMode: s.removeVariableMode,
+      addVariableCollection: s.addVariableCollection,
+      updateVariableCollection: s.updateVariableCollection,
+      removeVariableCollection: s.removeVariableCollection,
+      setActiveVariableMode: s.setActiveVariableMode,
     })),
   );
 }
@@ -89,33 +89,33 @@ export function useVariableSet(setId: string): VariableSet | undefined {
 }
 
 /**
- * Returns all variable themes as a fresh Map snapshot.
+ * Returns all variable modes as a fresh Map snapshot.
  */
-export function useVariableThemes(): ReadonlyMap<string, VariableTheme> {
+export function useVariableModes(): ReadonlyMap<string, VariableMode> {
   const selector = useCallback(
-    (ws: Workspace) => new Map(ws.variableStore.getVariableThemes()),
+    (ws: Workspace) => new Map(ws.variableStore.getVariableModes()),
     [],
   );
   return useWorkspaceSnapshot(selector) ?? EMPTY_MAP;
 }
 
 /**
- * Returns all variable theme groups as a fresh Map snapshot.
+ * Returns all variable collections as a fresh Map snapshot.
  */
-export function useVariableThemeGroups(): ReadonlyMap<string, VariableThemeGroup> {
+export function useVariableCollections(): ReadonlyMap<string, VariableCollection> {
   const selector = useCallback(
-    (ws: Workspace) => new Map(ws.variableStore.getVariableThemeGroups()),
+    (ws: Workspace) => new Map(ws.variableStore.getVariableCollections()),
     [],
   );
   return useWorkspaceSnapshot(selector) ?? EMPTY_MAP;
 }
 
 /**
- * Returns active themes as a fresh Map snapshot.
+ * Returns active modes as a fresh Map snapshot.
  */
-export function useActiveVariableThemes(): ReadonlyMap<string, string> {
+export function useActiveVariableModes(): ReadonlyMap<string, string> {
   const selector = useCallback(
-    (ws: Workspace) => new Map(ws.variableStore.getActiveVariableThemes()),
+    (ws: Workspace) => new Map(ws.variableStore.getActiveVariableModes()),
     [],
   );
   return useWorkspaceSnapshot(selector) ?? EMPTY_MAP;

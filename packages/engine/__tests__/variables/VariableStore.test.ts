@@ -3,8 +3,8 @@ import { VariableStore } from '../../src/variables/VariableStore';
 import type {
   Variable,
   VariableSet,
-  VariableTheme,
-  VariableThemeGroup,
+  VariableMode,
+  VariableCollection,
   TypographyValue,
 } from '../../src/variables/types';
 
@@ -30,12 +30,12 @@ function makeSet(id: string, name: string, variables: Record<string, Variable> =
   return { id, name, variables };
 }
 
-function makeTheme(id: string, name: string, group: string, selectedSets: VariableTheme['selectedSets'] = []): VariableTheme {
+function makeMode(id: string, name: string, group: string, selectedSets: VariableMode['selectedSets'] = []): VariableMode {
   return { id, name, group, selectedSets };
 }
 
-function makeGroup(id: string, name: string, themeIds: string[] = []): VariableThemeGroup {
-  return { id, name, themeIds };
+function makeCollection(id: string, name: string, modeIds: string[] = []): VariableCollection {
+  return { id, name, modeIds };
 }
 
 // --- Tests ---
@@ -100,10 +100,10 @@ describe('VariableStore', () => {
       const set = makeSet('s1', 'Primitives', { 'spacing.sm': dimVar('spacing.sm', 8) });
       store.addSet(set);
 
-      const theme = makeTheme('t1', 'Light', 'g1', [{ setId: 's1', status: 'enabled' }]);
-      store.addVariableTheme(theme);
-      store.addVariableThemeGroup(makeGroup('g1', 'Mode', ['t1']));
-      store.setActiveVariableTheme('g1', 't1');
+      const mode = makeMode('t1', 'Light', 'g1', [{ setId: 's1', status: 'enabled' }]);
+      store.addVariableMode(mode);
+      store.addVariableCollection(makeCollection('g1', 'Mode', ['t1']));
+      store.setActiveVariableMode('g1', 't1');
 
       expect(store.resolve('spacing.sm')).toBe(8);
 
@@ -147,10 +147,10 @@ describe('VariableStore', () => {
 
     it('setVariable triggers context rebuild', () => {
       store.addSet(makeSet('s1', 'A'));
-      const theme = makeTheme('t1', 'Light', 'g1', [{ setId: 's1', status: 'enabled' }]);
-      store.addVariableTheme(theme);
-      store.addVariableThemeGroup(makeGroup('g1', 'Mode', ['t1']));
-      store.setActiveVariableTheme('g1', 't1');
+      const mode = makeMode('t1', 'Light', 'g1', [{ setId: 's1', status: 'enabled' }]);
+      store.addVariableMode(mode);
+      store.addVariableCollection(makeCollection('g1', 'Mode', ['t1']));
+      store.setActiveVariableMode('g1', 't1');
 
       store.setVariable('s1', 'color.primary', colorVar('primary', { r: 1, g: 0, b: 0, a: 1 }));
       expect(store.resolve('color.primary')).toEqual({ r: 1, g: 0, b: 0, a: 1 });
@@ -158,121 +158,121 @@ describe('VariableStore', () => {
   });
 
   // ========================
-  // Theme CRUD
+  // Mode CRUD
   // ========================
 
-  describe('Theme CRUD', () => {
-    it('addVariableTheme and getTheme', () => {
-      const theme = makeTheme('t1', 'Light', 'g1');
-      store.addVariableTheme(theme);
-      expect(store.getVariableTheme('t1')).toEqual(theme);
+  describe('Mode CRUD', () => {
+    it('addVariableMode and getMode', () => {
+      const mode = makeMode('t1', 'Light', 'g1');
+      store.addVariableMode(mode);
+      expect(store.getVariableMode('t1')).toEqual(mode);
     });
 
-    it('getVariableTheme returns undefined for unknown id', () => {
-      expect(store.getVariableTheme('unknown')).toBeUndefined();
+    it('getVariableMode returns undefined for unknown id', () => {
+      expect(store.getVariableMode('unknown')).toBeUndefined();
     });
 
-    it('removeVariableTheme removes a theme', () => {
-      store.addVariableTheme(makeTheme('t1', 'Light', 'g1'));
-      store.removeVariableTheme('t1');
-      expect(store.getVariableTheme('t1')).toBeUndefined();
+    it('removeVariableMode removes a mode', () => {
+      store.addVariableMode(makeMode('t1', 'Light', 'g1'));
+      store.removeVariableMode('t1');
+      expect(store.getVariableMode('t1')).toBeUndefined();
     });
 
-    it('removeVariableTheme is a no-op for unknown id', () => {
+    it('removeVariableMode is a no-op for unknown id', () => {
       const v = store.getVersion();
-      store.removeVariableTheme('nonexistent');
+      store.removeVariableMode('nonexistent');
       expect(store.getVersion()).toBe(v);
     });
 
-    it('updateVariableTheme updates theme fields', () => {
-      store.addVariableTheme(makeTheme('t1', 'Light', 'g1', []));
-      store.updateVariableTheme('t1', { name: 'Dark', selectedSets: [{ setId: 's1', status: 'enabled' }] });
-      const theme = store.getVariableTheme('t1');
-      expect(theme?.name).toBe('Dark');
-      expect(theme?.selectedSets).toEqual([{ setId: 's1', status: 'enabled' }]);
+    it('updateVariableMode updates mode fields', () => {
+      store.addVariableMode(makeMode('t1', 'Light', 'g1', []));
+      store.updateVariableMode('t1', { name: 'Dark', selectedSets: [{ setId: 's1', status: 'enabled' }] });
+      const mode = store.getVariableMode('t1');
+      expect(mode?.name).toBe('Dark');
+      expect(mode?.selectedSets).toEqual([{ setId: 's1', status: 'enabled' }]);
     });
 
-    it('updateVariableTheme is a no-op for unknown id', () => {
+    it('updateVariableMode is a no-op for unknown id', () => {
       const v = store.getVersion();
-      store.updateVariableTheme('nonexistent', { name: 'X' });
-      expect(store.getVersion()).toBe(v);
-    });
-  });
-
-  // ========================
-  // ThemeGroup CRUD
-  // ========================
-
-  describe('ThemeGroup CRUD', () => {
-    it('addVariableThemeGroup and getThemeGroup', () => {
-      const group = makeGroup('g1', 'Mode', ['t1', 't2']);
-      store.addVariableThemeGroup(group);
-      expect(store.getVariableThemeGroup('g1')).toEqual(group);
-    });
-
-    it('getVariableThemeGroup returns undefined for unknown id', () => {
-      expect(store.getVariableThemeGroup('unknown')).toBeUndefined();
-    });
-
-    it('removeVariableThemeGroup removes a group', () => {
-      store.addVariableThemeGroup(makeGroup('g1', 'Mode'));
-      store.removeVariableThemeGroup('g1');
-      expect(store.getVariableThemeGroup('g1')).toBeUndefined();
-    });
-
-    it('removeVariableThemeGroup is a no-op for unknown id', () => {
-      const v = store.getVersion();
-      store.removeVariableThemeGroup('nonexistent');
-      expect(store.getVersion()).toBe(v);
-    });
-
-    it('updateVariableThemeGroup updates group fields', () => {
-      store.addVariableThemeGroup(makeGroup('g1', 'Mode', ['t1']));
-      store.updateVariableThemeGroup('g1', { name: 'Theme', themeIds: ['t1', 't2'] });
-      const group = store.getVariableThemeGroup('g1');
-      expect(group?.name).toBe('Theme');
-      expect(group?.themeIds).toEqual(['t1', 't2']);
-    });
-
-    it('updateVariableThemeGroup is a no-op for unknown id', () => {
-      const v = store.getVersion();
-      store.updateVariableThemeGroup('nonexistent', { name: 'X' });
+      store.updateVariableMode('nonexistent', { name: 'X' });
       expect(store.getVersion()).toBe(v);
     });
   });
 
   // ========================
-  // Active themes
+  // Collection CRUD
   // ========================
 
-  describe('Active themes', () => {
-    it('setActiveTheme and getActiveThemes', () => {
-      store.setActiveVariableTheme('g1', 't1');
-      const active = store.getActiveVariableThemes();
+  describe('Collection CRUD', () => {
+    it('addVariableCollection and getCollection', () => {
+      const collection = makeCollection('g1', 'Mode', ['t1', 't2']);
+      store.addVariableCollection(collection);
+      expect(store.getVariableCollection('g1')).toEqual(collection);
+    });
+
+    it('getVariableCollection returns undefined for unknown id', () => {
+      expect(store.getVariableCollection('unknown')).toBeUndefined();
+    });
+
+    it('removeVariableCollection removes a collection', () => {
+      store.addVariableCollection(makeCollection('g1', 'Mode'));
+      store.removeVariableCollection('g1');
+      expect(store.getVariableCollection('g1')).toBeUndefined();
+    });
+
+    it('removeVariableCollection is a no-op for unknown id', () => {
+      const v = store.getVersion();
+      store.removeVariableCollection('nonexistent');
+      expect(store.getVersion()).toBe(v);
+    });
+
+    it('updateVariableCollection updates collection fields', () => {
+      store.addVariableCollection(makeCollection('g1', 'Mode', ['t1']));
+      store.updateVariableCollection('g1', { name: 'Mode', modeIds: ['t1', 't2'] });
+      const collection = store.getVariableCollection('g1');
+      expect(collection?.name).toBe('Mode');
+      expect(collection?.modeIds).toEqual(['t1', 't2']);
+    });
+
+    it('updateVariableCollection is a no-op for unknown id', () => {
+      const v = store.getVersion();
+      store.updateVariableCollection('nonexistent', { name: 'X' });
+      expect(store.getVersion()).toBe(v);
+    });
+  });
+
+  // ========================
+  // Active modes
+  // ========================
+
+  describe('Active modes', () => {
+    it('setActiveMode and getActiveModes', () => {
+      store.setActiveVariableMode('g1', 't1');
+      const active = store.getActiveVariableModes();
       expect(active.get('g1')).toBe('t1');
     });
 
-    it('setActiveTheme triggers context rebuild', () => {
+    it('setActiveMode triggers context rebuild', () => {
       const setA = makeSet('s1', 'Light colors', { 'color.bg': colorVar('bg', { r: 1, g: 1, b: 1, a: 1 }) });
       const setB = makeSet('s2', 'Dark colors', { 'color.bg': colorVar('bg', { r: 0, g: 0, b: 0, a: 1 }) });
       store.addSet(setA);
       store.addSet(setB);
 
-      const lightTheme = makeTheme('t1', 'Light', 'g1', [{ setId: 's1', status: 'enabled' }]);
-      const darkTheme = makeTheme('t2', 'Dark', 'g1', [{ setId: 's2', status: 'enabled' }]);
-      store.addVariableTheme(lightTheme);
-      store.addVariableTheme(darkTheme);
-      store.addVariableThemeGroup(makeGroup('g1', 'Mode', ['t1', 't2']));
+      const lightMode = makeMode('t1', 'Light', 'g1', [{ setId: 's1', status: 'enabled' }]);
+      const darkMode = makeMode('t2', 'Dark', 'g1', [{ setId: 's2', status: 'enabled' }]);
+      store.addVariableMode(lightMode);
+      store.addVariableMode(darkMode);
+      store.addVariableCollection(makeCollection('g1', 'Mode', ['t1', 't2']));
 
-      store.setActiveVariableTheme('g1', 't1');
+      store.setActiveVariableMode('g1', 't1');
       expect(store.resolve('color.bg')).toEqual({ r: 1, g: 1, b: 1, a: 1 });
 
-      store.setActiveVariableTheme('g1', 't2');
+      store.setActiveVariableMode('g1', 't2');
       expect(store.resolve('color.bg')).toEqual({ r: 0, g: 0, b: 0, a: 1 });
     });
 
-    it('getActiveThemes returns empty map initially', () => {
-      expect(store.getActiveVariableThemes().size).toBe(0);
+    it('getActiveModes returns empty map initially', () => {
+      expect(store.getActiveVariableModes().size).toBe(0);
     });
   });
 
@@ -286,9 +286,9 @@ describe('VariableStore', () => {
         'spacing.sm': dimVar('spacing.sm', 8),
         'spacing.md': dimVar('spacing.md', 16),
       }));
-      store.addVariableTheme(makeTheme('t1', 'Default', 'g1', [{ setId: 's1', status: 'enabled' }]));
-      store.addVariableThemeGroup(makeGroup('g1', 'Mode', ['t1']));
-      store.setActiveVariableTheme('g1', 't1');
+      store.addVariableMode(makeMode('t1', 'Default', 'g1', [{ setId: 's1', status: 'enabled' }]));
+      store.addVariableCollection(makeCollection('g1', 'Mode', ['t1']));
+      store.setActiveVariableMode('g1', 't1');
 
       expect(store.resolve('spacing.sm')).toBe(8);
       expect(store.resolve('spacing.md')).toBe(16);
@@ -298,12 +298,12 @@ describe('VariableStore', () => {
       store.addSet(makeSet('s1', 'Base', { 'spacing.sm': dimVar('spacing.sm', 4) }));
       store.addSet(makeSet('s2', 'Override', { 'spacing.sm': dimVar('spacing.sm', 8) }));
 
-      store.addVariableTheme(makeTheme('t1', 'Default', 'g1', [
+      store.addVariableMode(makeMode('t1', 'Default', 'g1', [
         { setId: 's1', status: 'enabled' },
         { setId: 's2', status: 'enabled' },
       ]));
-      store.addVariableThemeGroup(makeGroup('g1', 'Mode', ['t1']));
-      store.setActiveVariableTheme('g1', 't1');
+      store.addVariableCollection(makeCollection('g1', 'Mode', ['t1']));
+      store.setActiveVariableMode('g1', 't1');
 
       expect(store.resolve('spacing.sm')).toBe(8);
     });
@@ -313,30 +313,30 @@ describe('VariableStore', () => {
       store.addSet(makeSet('s2', 'Source', { 'b': dimVar('b', 2) }));
       store.addSet(makeSet('s3', 'Disabled', { 'c': dimVar('c', 3) }));
 
-      store.addVariableTheme(makeTheme('t1', 'Default', 'g1', [
+      store.addVariableMode(makeMode('t1', 'Default', 'g1', [
         { setId: 's1', status: 'enabled' },
         { setId: 's2', status: 'source' },
         { setId: 's3', status: 'disabled' },
       ]));
-      store.addVariableThemeGroup(makeGroup('g1', 'Mode', ['t1']));
-      store.setActiveVariableTheme('g1', 't1');
+      store.addVariableCollection(makeCollection('g1', 'Mode', ['t1']));
+      store.setActiveVariableMode('g1', 't1');
 
       expect(store.resolve('a')).toBe(1);
       expect(store.resolve('b')).toBe(2);
       expect(store.resolve('c')).toBeUndefined();
     });
 
-    it('theme with no active sets — empty context', () => {
-      store.addVariableTheme(makeTheme('t1', 'Empty', 'g1', []));
-      store.addVariableThemeGroup(makeGroup('g1', 'Mode', ['t1']));
-      store.setActiveVariableTheme('g1', 't1');
+    it('mode with no active sets — empty context', () => {
+      store.addVariableMode(makeMode('t1', 'Empty', 'g1', []));
+      store.addVariableCollection(makeCollection('g1', 'Mode', ['t1']));
+      store.setActiveVariableMode('g1', 't1');
 
       expect(store.resolve('anything')).toBeUndefined();
     });
 
-    it('no active themes — fallback includes all sets', () => {
+    it('no active modes — fallback includes all sets', () => {
       store.addSet(makeSet('s1', 'A', { 'x': dimVar('x', 42) }));
-      // Without themes, all sets are included in flat context
+      // Without modes, all sets are included in flat context
       expect(store.resolve('x')).toBe(42);
     });
   });
@@ -348,9 +348,9 @@ describe('VariableStore', () => {
   describe('Resolution', () => {
     function setupStore(variables: Record<string, Variable>): void {
       store.addSet(makeSet('s1', 'Main', variables));
-      store.addVariableTheme(makeTheme('t1', 'Default', 'g1', [{ setId: 's1', status: 'enabled' }]));
-      store.addVariableThemeGroup(makeGroup('g1', 'Mode', ['t1']));
-      store.setActiveVariableTheme('g1', 't1');
+      store.addVariableMode(makeMode('t1', 'Default', 'g1', [{ setId: 's1', status: 'enabled' }]));
+      store.addVariableCollection(makeCollection('g1', 'Mode', ['t1']));
+      store.setActiveVariableMode('g1', 't1');
     }
 
     it('resolves raw variable', () => {
@@ -370,12 +370,12 @@ describe('VariableStore', () => {
       store.addSet(makeSet('s1', 'Primitives', { 'base': dimVar('base', 4) }));
       store.addSet(makeSet('s2', 'Semantic', { 'spacing.sm': refVar('spacing.sm', 'dimension', 'base') }));
 
-      store.addVariableTheme(makeTheme('t1', 'Default', 'g1', [
+      store.addVariableMode(makeMode('t1', 'Default', 'g1', [
         { setId: 's1', status: 'enabled' },
         { setId: 's2', status: 'enabled' },
       ]));
-      store.addVariableThemeGroup(makeGroup('g1', 'Mode', ['t1']));
-      store.setActiveVariableTheme('g1', 't1');
+      store.addVariableCollection(makeCollection('g1', 'Mode', ['t1']));
+      store.setActiveVariableMode('g1', 't1');
 
       expect(store.resolve('spacing.sm')).toBe(4);
     });
@@ -429,10 +429,10 @@ describe('VariableStore', () => {
       store.addSet(makeSet('s1', 'Light', { 'color.bg': colorVar('bg', { r: 1, g: 1, b: 1, a: 1 }) }));
       store.addSet(makeSet('s2', 'Dark', { 'color.bg': colorVar('bg', { r: 0, g: 0, b: 0, a: 1 }) }));
 
-      store.addVariableTheme(makeTheme('t1', 'Light', 'g1', [{ setId: 's1', status: 'enabled' }]));
-      store.addVariableTheme(makeTheme('t2', 'Dark', 'g1', [{ setId: 's2', status: 'enabled' }]));
-      store.addVariableThemeGroup(makeGroup('g1', 'Mode', ['t1', 't2']));
-      store.setActiveVariableTheme('g1', 't1');
+      store.addVariableMode(makeMode('t1', 'Light', 'g1', [{ setId: 's1', status: 'enabled' }]));
+      store.addVariableMode(makeMode('t2', 'Dark', 'g1', [{ setId: 's2', status: 'enabled' }]));
+      store.addVariableCollection(makeCollection('g1', 'Mode', ['t1', 't2']));
+      store.setActiveVariableMode('g1', 't1');
 
       // Global resolves to light
       expect(store.resolve('color.bg')).toEqual({ r: 1, g: 1, b: 1, a: 1 });
@@ -443,9 +443,9 @@ describe('VariableStore', () => {
 
     it('caches contexts for repeated calls', () => {
       store.addSet(makeSet('s1', 'A', { 'x': dimVar('x', 1) }));
-      store.addVariableTheme(makeTheme('t1', 'T', 'g1', [{ setId: 's1', status: 'enabled' }]));
-      store.addVariableThemeGroup(makeGroup('g1', 'Mode', ['t1']));
-      store.setActiveVariableTheme('g1', 't1');
+      store.addVariableMode(makeMode('t1', 'T', 'g1', [{ setId: 's1', status: 'enabled' }]));
+      store.addVariableCollection(makeCollection('g1', 'Mode', ['t1']));
+      store.setActiveVariableMode('g1', 't1');
 
       // Call twice with same overrides — should use cache
       const result1 = store.resolveWithOverrides('x', { g1: 't1' });
@@ -456,9 +456,9 @@ describe('VariableStore', () => {
 
     it('cache is invalidated on mutation', () => {
       store.addSet(makeSet('s1', 'A', { 'x': dimVar('x', 1) }));
-      store.addVariableTheme(makeTheme('t1', 'T', 'g1', [{ setId: 's1', status: 'enabled' }]));
-      store.addVariableThemeGroup(makeGroup('g1', 'Mode', ['t1']));
-      store.setActiveVariableTheme('g1', 't1');
+      store.addVariableMode(makeMode('t1', 'T', 'g1', [{ setId: 's1', status: 'enabled' }]));
+      store.addVariableCollection(makeCollection('g1', 'Mode', ['t1']));
+      store.setActiveVariableMode('g1', 't1');
 
       expect(store.resolveWithOverrides('x', { g1: 't1' })).toBe(1);
 
@@ -512,49 +512,49 @@ describe('VariableStore', () => {
       expect(store.getVersion()).toBe(v + 1);
     });
 
-    it('increments on addTheme', () => {
+    it('increments on addMode', () => {
       const v = store.getVersion();
-      store.addVariableTheme(makeTheme('t1', 'Light', 'g1'));
+      store.addVariableMode(makeMode('t1', 'Light', 'g1'));
       expect(store.getVersion()).toBe(v + 1);
     });
 
-    it('increments on updateTheme', () => {
-      store.addVariableTheme(makeTheme('t1', 'Light', 'g1'));
+    it('increments on updateMode', () => {
+      store.addVariableMode(makeMode('t1', 'Light', 'g1'));
       const v = store.getVersion();
-      store.updateVariableTheme('t1', { name: 'Dark' });
+      store.updateVariableMode('t1', { name: 'Dark' });
       expect(store.getVersion()).toBe(v + 1);
     });
 
-    it('increments on removeTheme', () => {
-      store.addVariableTheme(makeTheme('t1', 'Light', 'g1'));
+    it('increments on removeMode', () => {
+      store.addVariableMode(makeMode('t1', 'Light', 'g1'));
       const v = store.getVersion();
-      store.removeVariableTheme('t1');
+      store.removeVariableMode('t1');
       expect(store.getVersion()).toBe(v + 1);
     });
 
-    it('increments on addThemeGroup', () => {
+    it('increments on addCollection', () => {
       const v = store.getVersion();
-      store.addVariableThemeGroup(makeGroup('g1', 'Mode'));
+      store.addVariableCollection(makeCollection('g1', 'Mode'));
       expect(store.getVersion()).toBe(v + 1);
     });
 
-    it('increments on updateThemeGroup', () => {
-      store.addVariableThemeGroup(makeGroup('g1', 'Mode'));
+    it('increments on updateCollection', () => {
+      store.addVariableCollection(makeCollection('g1', 'Mode'));
       const v = store.getVersion();
-      store.updateVariableThemeGroup('g1', { name: 'New' });
+      store.updateVariableCollection('g1', { name: 'New' });
       expect(store.getVersion()).toBe(v + 1);
     });
 
-    it('increments on removeThemeGroup', () => {
-      store.addVariableThemeGroup(makeGroup('g1', 'Mode'));
+    it('increments on removeCollection', () => {
+      store.addVariableCollection(makeCollection('g1', 'Mode'));
       const v = store.getVersion();
-      store.removeVariableThemeGroup('g1');
+      store.removeVariableCollection('g1');
       expect(store.getVersion()).toBe(v + 1);
     });
 
-    it('increments on setActiveTheme', () => {
+    it('increments on setActiveMode', () => {
       const v = store.getVersion();
-      store.setActiveVariableTheme('g1', 't1');
+      store.setActiveVariableMode('g1', 't1');
       expect(store.getVersion()).toBe(v + 1);
     });
 
@@ -565,9 +565,9 @@ describe('VariableStore', () => {
       store.getSet('s1');
       store.getSets();
       store.getVariable('s1', 'x');
-      store.getVariableTheme('t1');
-      store.getVariableThemeGroup('g1');
-      store.getActiveVariableThemes();
+      store.getVariableMode('t1');
+      store.getVariableCollection('g1');
+      store.getActiveVariableModes();
       store.resolve('x');
       store.getVersion();
 
@@ -583,16 +583,16 @@ describe('VariableStore', () => {
     it('round-trip: snapshot → modify → restore → original state', () => {
       // Setup initial state
       store.addSet(makeSet('s1', 'Primitives', { 'spacing.sm': dimVar('spacing.sm', 8) }));
-      store.addVariableTheme(makeTheme('t1', 'Light', 'g1', [{ setId: 's1', status: 'enabled' }]));
-      store.addVariableThemeGroup(makeGroup('g1', 'Mode', ['t1']));
-      store.setActiveVariableTheme('g1', 't1');
+      store.addVariableMode(makeMode('t1', 'Light', 'g1', [{ setId: 's1', status: 'enabled' }]));
+      store.addVariableCollection(makeCollection('g1', 'Mode', ['t1']));
+      store.setActiveVariableMode('g1', 't1');
 
       const snap = store.snapshot();
 
       // Modify state
       store.setVariable('s1', 'spacing.sm', dimVar('spacing.sm', 999));
       store.addSet(makeSet('s2', 'Extra'));
-      store.addVariableTheme(makeTheme('t2', 'Dark', 'g1'));
+      store.addVariableMode(makeMode('t2', 'Dark', 'g1'));
       expect(store.resolve('spacing.sm')).toBe(999);
 
       // Restore
@@ -601,7 +601,7 @@ describe('VariableStore', () => {
       // Verify original state restored
       expect(store.resolve('spacing.sm')).toBe(8);
       expect(store.getSet('s2')).toBeUndefined();
-      expect(store.getVariableTheme('t2')).toBeUndefined();
+      expect(store.getVariableMode('t2')).toBeUndefined();
       expect(store.getSet('s1')?.name).toBe('Primitives');
     });
 
@@ -618,9 +618,9 @@ describe('VariableStore', () => {
 
     it('restore is a deep clone — mutations to snapshot after restore do not affect store', () => {
       store.addSet(makeSet('s1', 'A', { 'x': dimVar('x', 1) }));
-      store.addVariableTheme(makeTheme('t1', 'T', 'g1', [{ setId: 's1', status: 'enabled' }]));
-      store.addVariableThemeGroup(makeGroup('g1', 'Mode', ['t1']));
-      store.setActiveVariableTheme('g1', 't1');
+      store.addVariableMode(makeMode('t1', 'T', 'g1', [{ setId: 's1', status: 'enabled' }]));
+      store.addVariableCollection(makeCollection('g1', 'Mode', ['t1']));
+      store.setActiveVariableMode('g1', 't1');
 
       const snap = store.snapshot();
       store.restore(snap);
@@ -641,9 +641,9 @@ describe('VariableStore', () => {
 
     it('restore rebuilds flat context', () => {
       store.addSet(makeSet('s1', 'A', { 'x': dimVar('x', 10) }));
-      store.addVariableTheme(makeTheme('t1', 'T', 'g1', [{ setId: 's1', status: 'enabled' }]));
-      store.addVariableThemeGroup(makeGroup('g1', 'Mode', ['t1']));
-      store.setActiveVariableTheme('g1', 't1');
+      store.addVariableMode(makeMode('t1', 'T', 'g1', [{ setId: 's1', status: 'enabled' }]));
+      store.addVariableCollection(makeCollection('g1', 'Mode', ['t1']));
+      store.setActiveVariableMode('g1', 't1');
 
       const snap = store.snapshot();
 

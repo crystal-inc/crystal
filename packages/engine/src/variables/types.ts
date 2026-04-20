@@ -145,33 +145,33 @@ export interface VariableSet {
   variables: Record<string, Variable>;
 }
 
-// --- Themes ---
+// --- Modes ---
 
-export interface ThemeSetConfig {
+export interface ModeSetConfig {
   setId: string;
   status: 'enabled' | 'source' | 'disabled';
 }
 
-export interface VariableTheme {
+export interface VariableMode {
   id: string;
   name: string;
   group: string;
-  selectedSets: ThemeSetConfig[];
+  selectedSets: ModeSetConfig[];
 }
 
-export interface VariableThemeGroup {
+export interface VariableCollection {
   id: string;
   name: string;
-  themeIds: string[];
+  modeIds: string[];
 }
 
 // --- Snapshot ---
 
 export interface VariableStoreSnapshot {
   sets: Map<string, VariableSet>;
-  themes: Map<string, VariableTheme>;
-  themeGroups: Map<string, VariableThemeGroup>;
-  activeThemes: Map<string, string>;
+  modes: Map<string, VariableMode>;
+  collections: Map<string, VariableCollection>;
+  activeModes: Map<string, string>;
 }
 
 // --- Scoping ---
@@ -244,7 +244,7 @@ export function isTypedValue(v: unknown): v is TypedValue<VariableType> {
 
 export interface SerializedVariableStore {
   sets: Record<string, { name: string; variables: object }>;  // setId → { name, variables: DTCG JSON }
-  themes: Record<string, VariableTheme>;
-  themeGroups: Record<string, VariableThemeGroup>;
-  activeThemes: Record<string, string>;  // groupId → themeId
+  modes: Record<string, VariableMode>;
+  collections: Record<string, VariableCollection>;
+  activeModes: Record<string, string>;  // collectionId → modeId
 }

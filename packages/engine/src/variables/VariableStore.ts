@@ -2,17 +2,17 @@ import { resolveFromContext } from './resolution';
 import type {
   Variable,
   VariableSet,
-  VariableTheme,
-  VariableThemeGroup,
+  VariableMode,
+  VariableCollection,
   VariableStoreSnapshot,
   ResolvedValue,
 } from './types';
 
 export class VariableStore {
   private sets = new Map<string, VariableSet>();
-  private themes = new Map<string, VariableTheme>();
-  private themeGroups = new Map<string, VariableThemeGroup>();
-  private activeThemes = new Map<string, string>(); // groupId → themeId
+  private modes = new Map<string, VariableMode>();
+  private collections = new Map<string, VariableCollection>();
+  private activeModes = new Map<string, string>(); // collectionId → modeId
 
   private flatContext = new Map<string, Variable>();
   private contextCache = new Map<string, Map<string, Variable>>();
@@ -72,75 +72,75 @@ export class VariableStore {
     return this.sets.get(setId)?.variables[path];
   }
 
-  // --- Variable Themes CRUD ---
+  // --- Variable Modes CRUD ---
 
-  addVariableTheme(theme: VariableTheme): void {
-    this.themes.set(theme.id, theme);
+  addVariableMode(mode: VariableMode): void {
+    this.modes.set(mode.id, mode);
     this.version++;
     this.invalidateAndRebuild();
   }
 
-  updateVariableTheme(id: string, partial: Partial<Omit<VariableTheme, 'id'>>): void {
-    const theme = this.themes.get(id);
-    if (!theme) return;
-    Object.assign(theme, partial);
+  updateVariableMode(id: string, partial: Partial<Omit<VariableMode, 'id'>>): void {
+    const mode = this.modes.get(id);
+    if (!mode) return;
+    Object.assign(mode, partial);
     this.version++;
     this.invalidateAndRebuild();
   }
 
-  removeVariableTheme(id: string): void {
-    if (!this.themes.has(id)) return;
-    this.themes.delete(id);
+  removeVariableMode(id: string): void {
+    if (!this.modes.has(id)) return;
+    this.modes.delete(id);
     this.version++;
     this.invalidateAndRebuild();
   }
 
-  getVariableTheme(id: string): VariableTheme | undefined {
-    return this.themes.get(id);
+  getVariableMode(id: string): VariableMode | undefined {
+    return this.modes.get(id);
   }
 
-  getVariableThemes(): ReadonlyMap<string, VariableTheme> {
-    return this.themes;
+  getVariableModes(): ReadonlyMap<string, VariableMode> {
+    return this.modes;
   }
 
-  // --- Variable Theme Groups ---
+  // --- Variable Collections ---
 
-  addVariableThemeGroup(group: VariableThemeGroup): void {
-    this.themeGroups.set(group.id, group);
+  addVariableCollection(collection: VariableCollection): void {
+    this.collections.set(collection.id, collection);
     this.version++;
   }
 
-  updateVariableThemeGroup(id: string, partial: Partial<Omit<VariableThemeGroup, 'id'>>): void {
-    const group = this.themeGroups.get(id);
-    if (!group) return;
-    Object.assign(group, partial);
+  updateVariableCollection(id: string, partial: Partial<Omit<VariableCollection, 'id'>>): void {
+    const collection = this.collections.get(id);
+    if (!collection) return;
+    Object.assign(collection, partial);
     this.version++;
   }
 
-  removeVariableThemeGroup(id: string): void {
-    if (!this.themeGroups.has(id)) return;
-    this.themeGroups.delete(id);
+  removeVariableCollection(id: string): void {
+    if (!this.collections.has(id)) return;
+    this.collections.delete(id);
     this.version++;
   }
 
-  getVariableThemeGroup(id: string): VariableThemeGroup | undefined {
-    return this.themeGroups.get(id);
+  getVariableCollection(id: string): VariableCollection | undefined {
+    return this.collections.get(id);
   }
 
-  getVariableThemeGroups(): ReadonlyMap<string, VariableThemeGroup> {
-    return this.themeGroups;
+  getVariableCollections(): ReadonlyMap<string, VariableCollection> {
+    return this.collections;
   }
 
-  // --- Active variable theme management ---
+  // --- Active variable mode management ---
 
-  setActiveVariableTheme(groupId: string, themeId: string): void {
-    this.activeThemes.set(groupId, themeId);
+  setActiveVariableMode(collectionId: string, modeId: string): void {
+    this.activeModes.set(collectionId, modeId);
     this.version++;
     this.invalidateAndRebuild();
   }
 
-  getActiveVariableThemes(): ReadonlyMap<string, string> {
-    return this.activeThemes;
+  getActiveVariableModes(): ReadonlyMap<string, string> {
+    return this.activeModes;
   }
 
   // --- Resolution ---
@@ -157,11 +157,11 @@ export class VariableStore {
     let context = this.contextCache.get(cacheKey);
 
     if (!context) {
-      const mergedActiveThemes = new Map(this.activeThemes);
-      for (const [groupId, themeId] of Object.entries(overrides)) {
-        mergedActiveThemes.set(groupId, themeId);
+      const mergedActiveModes = new Map(this.activeModes);
+      for (const [collectionId, modeId] of Object.entries(overrides)) {
+        mergedActiveModes.set(collectionId, modeId);
       }
-      context = this.buildFlatContext(mergedActiveThemes);
+      context = this.buildFlatContext(mergedActiveModes);
       this.contextCache.set(cacheKey, context);
     }
 
@@ -169,8 +169,8 @@ export class VariableStore {
   }
 
   /**
-   * Get the flat context for a given set of per-node theme overrides.
-   * Used by propagation when a node or its ancestors have VariableThemeOverridesComponent.
+   * Get the flat context for a given set of per-node mode overrides.
+   * Used by propagation when a node or its ancestors have VariableModeOverridesComponent.
    * Cached — same overrides combo returns the same map.
    */
   getContextWithOverrides(overrides: Record<string, string>): Map<string, Variable> {
@@ -178,11 +178,11 @@ export class VariableStore {
     let context = this.contextCache.get(cacheKey);
 
     if (!context) {
-      const mergedActiveThemes = new Map(this.activeThemes);
-      for (const [groupId, themeId] of Object.entries(overrides)) {
-        mergedActiveThemes.set(groupId, themeId);
+      const mergedActiveModes = new Map(this.activeModes);
+      for (const [collectionId, modeId] of Object.entries(overrides)) {
+        mergedActiveModes.set(collectionId, modeId);
       }
-      context = this.buildFlatContext(mergedActiveThemes);
+      context = this.buildFlatContext(mergedActiveModes);
       this.contextCache.set(cacheKey, context);
     }
 
@@ -196,7 +196,7 @@ export class VariableStore {
   }
 
   rebuildFlatContext(): void {
-    this.flatContext = this.buildFlatContext(this.activeThemes);
+    this.flatContext = this.buildFlatContext(this.activeModes);
   }
 
   // --- Version ---
@@ -210,17 +210,17 @@ export class VariableStore {
   snapshot(): VariableStoreSnapshot {
     return {
       sets: structuredClone(this.sets),
-      themes: structuredClone(this.themes),
-      themeGroups: structuredClone(this.themeGroups),
-      activeThemes: new Map(this.activeThemes),
+      modes: structuredClone(this.modes),
+      collections: structuredClone(this.collections),
+      activeModes: new Map(this.activeModes),
     };
   }
 
   restore(snapshot: VariableStoreSnapshot): void {
     this.sets = structuredClone(snapshot.sets);
-    this.themes = structuredClone(snapshot.themes);
-    this.themeGroups = structuredClone(snapshot.themeGroups);
-    this.activeThemes = new Map(snapshot.activeThemes);
+    this.modes = structuredClone(snapshot.modes);
+    this.collections = structuredClone(snapshot.collections);
+    this.activeModes = new Map(snapshot.activeModes);
     this.rebuildFlatContext();
     this.contextCache.clear();
     this.version++;
@@ -233,11 +233,11 @@ export class VariableStore {
     this.rebuildFlatContext();
   }
 
-  private buildFlatContext(activeThemes: ReadonlyMap<string, string>): Map<string, Variable> {
+  private buildFlatContext(activeModes: ReadonlyMap<string, string>): Map<string, Variable> {
     const context = new Map<string, Variable>();
 
-    if (activeThemes.size === 0) {
-      // No themes configured — include all variables from all sets
+    if (activeModes.size === 0) {
+      // No modes configured — include all variables from all sets
       for (const [, set] of this.sets) {
         for (const [path, variable] of Object.entries(set.variables)) {
           context.set(path, variable);
@@ -246,13 +246,13 @@ export class VariableStore {
       return context;
     }
 
-    // Collect all active themes (one per group)
-    for (const [, themeId] of activeThemes) {
-      const theme = this.themes.get(themeId);
-      if (!theme) continue;
+    // Collect all active modes (one per collection)
+    for (const [, modeId] of activeModes) {
+      const mode = this.modes.get(modeId);
+      if (!mode) continue;
 
       // Gather enabled/source sets in order
-      for (const setConfig of theme.selectedSets) {
+      for (const setConfig of mode.selectedSets) {
         if (setConfig.status === 'disabled') continue;
 
         const set = this.sets.get(setConfig.setId);
@@ -270,15 +270,15 @@ export class VariableStore {
 
   private buildCacheKey(overrides: Record<string, string>): string {
     const parts: string[] = [];
-    // Include global active themes
-    for (const [groupId, themeId] of this.activeThemes) {
-      if (!(groupId in overrides)) {
-        parts.push(`${groupId}:${themeId}`);
+    // Include global active modes
+    for (const [collectionId, modeId] of this.activeModes) {
+      if (!(collectionId in overrides)) {
+        parts.push(`${collectionId}:${modeId}`);
       }
     }
     // Include overrides
-    for (const [groupId, themeId] of Object.entries(overrides)) {
-      parts.push(`${groupId}:${themeId}`);
+    for (const [collectionId, modeId] of Object.entries(overrides)) {
+      parts.push(`${collectionId}:${modeId}`);
     }
     parts.sort();
     return parts.join('|');

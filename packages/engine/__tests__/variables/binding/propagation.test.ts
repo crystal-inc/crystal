@@ -4,13 +4,13 @@ import { createNode } from '../../../src/nodes/factory';
 import { setIdGenerator } from '@repo/shared/utils/id';
 import {
   propagateVariableChange,
-  propagateVariableThemeChange,
+  propagateVariableModeChange,
 } from '../../../src/variables/binding/propagation';
 import type {
   Variable,
   VariableSet,
-  VariableTheme,
-  VariableThemeGroup,
+  VariableMode,
+  VariableCollection,
 } from '../../../src/variables/types';
 
 let counter = 0;
@@ -46,21 +46,21 @@ function setupWorkspace() {
   };
   ws.variableStore.addSet(set);
 
-  // Add theme + group
-  const theme: VariableTheme = {
+  // Add mode + collection
+  const mode: VariableMode = {
     id: 't1',
     name: 'Default',
     group: 'g1',
     selectedSets: [{ setId: 's1', status: 'enabled' }],
   };
-  const group: VariableThemeGroup = {
+  const collection: VariableCollection = {
     id: 'g1',
     name: 'Mode',
-    themeIds: ['t1'],
+    modeIds: ['t1'],
   };
-  ws.variableStore.addVariableTheme(theme);
-  ws.variableStore.addVariableThemeGroup(group);
-  ws.variableStore.setActiveVariableTheme('g1', 't1');
+  ws.variableStore.addVariableMode(mode);
+  ws.variableStore.addVariableCollection(collection);
+  ws.variableStore.setActiveVariableMode('g1', 't1');
 
   return ws;
 }
@@ -145,7 +145,7 @@ describe('propagateVariableChange', () => {
   });
 });
 
-describe('propagateVariableThemeChange', () => {
+describe('propagateVariableModeChange', () => {
   it('re-resolves all bound nodes', () => {
     const ws = setupWorkspace();
     const graph = ws.getActiveGraph();
@@ -161,11 +161,11 @@ describe('propagateVariableThemeChange', () => {
       },
     });
 
-    propagateVariableThemeChange(ws);
+    propagateVariableModeChange(ws);
     expect(graph.getNode(rect.id)!.components.transform.width).toBe(8);
   });
 
-  it('respects per-node theme overrides via VariableThemeOverridesComponent', () => {
+  it('respects per-node mode overrides via VariableModeOverridesComponent', () => {
     const ws = new Workspace({ id: 'ws2', name: 'Override Test' });
 
     // Create two sets: one with spacing.base=8, another with spacing.base=16
@@ -182,27 +182,27 @@ describe('propagateVariableThemeChange', () => {
     ws.variableStore.addSet(setA);
     ws.variableStore.addSet(setB);
 
-    // Theme "Small" enables setA, theme "Large" enables setB
-    const group: VariableThemeGroup = { id: 'g1', name: 'Size', themeIds: ['tSmall', 'tLarge'] };
-    const themeSmall: VariableTheme = {
+    // Mode "Small" enables setA, mode "Large" enables setB
+    const collection: VariableCollection = { id: 'g1', name: 'Size', modeIds: ['tSmall', 'tLarge'] };
+    const modeSmall: VariableMode = {
       id: 'tSmall', name: 'Small', group: 'g1',
       selectedSets: [{ setId: 'sA', status: 'enabled' }, { setId: 'sB', status: 'disabled' }],
     };
-    const themeLarge: VariableTheme = {
+    const modeLarge: VariableMode = {
       id: 'tLarge', name: 'Large', group: 'g1',
       selectedSets: [{ setId: 'sA', status: 'disabled' }, { setId: 'sB', status: 'enabled' }],
     };
-    ws.variableStore.addVariableThemeGroup(group);
-    ws.variableStore.addVariableTheme(themeSmall);
-    ws.variableStore.addVariableTheme(themeLarge);
-    ws.variableStore.setActiveVariableTheme('g1', 'tSmall'); // global = Small (8)
+    ws.variableStore.addVariableCollection(collection);
+    ws.variableStore.addVariableMode(modeSmall);
+    ws.variableStore.addVariableMode(modeLarge);
+    ws.variableStore.setActiveVariableMode('g1', 'tSmall'); // global = Small (8)
 
     const graph = ws.getActiveGraph();
 
-    // Parent frame with theme override → Large
+    // Parent frame with mode override → Large
     const frame = createNode('frame', { x: 0, y: 0, width: 200, height: 200 });
     graph.addNode(frame);
-    graph.updateComponent(frame.id, 'variableThemeOverrides', {
+    graph.updateComponent(frame.id, 'variableModeOverrides', {
       overrides: { 'g1': 'tLarge' },
     });
 
@@ -215,11 +215,11 @@ describe('propagateVariableThemeChange', () => {
       },
     });
 
-    // Global theme is Small (8), but the parent frame overrides to Large (16)
-    propagateVariableThemeChange(ws);
+    // Global mode is Small (8), but the parent frame overrides to Large (16)
+    propagateVariableModeChange(ws);
     expect(graph.getNode(rect.id)?.components.transform.width).toBe(16);
 
-    // A node WITHOUT the override ancestor should get the global theme (8)
+    // A node WITHOUT the override ancestor should get the global mode (8)
     const standalone = createNode('rect', { x: 0, y: 0, width: 100, height: 50 });
     graph.addNode(standalone);
     graph.updateComponent(standalone.id, 'variableBindings', {
@@ -228,7 +228,7 @@ describe('propagateVariableThemeChange', () => {
       },
     });
 
-    propagateVariableThemeChange(ws);
+    propagateVariableModeChange(ws);
     expect(graph.getNode(standalone.id)?.components.transform.width).toBe(8);
   });
 });

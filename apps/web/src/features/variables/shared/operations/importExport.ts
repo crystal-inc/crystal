@@ -41,7 +41,7 @@ export async function importVariables(file: File): Promise<void> {
   const store = useWorkspaceStore.getState();
   const obj = json as Record<string, unknown>;
 
-  if (obj.sets && obj.themes && obj.themeGroups) {
+  if (obj.sets && obj.modes && obj.collections) {
     // Full serialized variable store format — atomic replace
     try {
       const newStore = deserializeVariableStore(obj as SerializedVariableStore);

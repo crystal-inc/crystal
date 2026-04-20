@@ -39,10 +39,10 @@ export function propagateVariableChange(
 }
 
 /**
- * When themes change: rebuild flat context, re-resolve ALL bound nodes.
- * Used after setActiveVariableTheme(), theme config changes.
+ * When modes change: rebuild flat context, re-resolve ALL bound nodes.
+ * Used after setActiveVariableMode(), mode config changes.
  */
-export function propagateVariableThemeChange(workspace: Workspace): void {
+export function propagateVariableModeChange(workspace: Workspace): void {
   const { variableStore } = workspace;
   variableStore.rebuildFlatContext();
 
@@ -64,10 +64,10 @@ export function propagateVariableThemeChange(workspace: Workspace): void {
 }
 
 /**
- * Collect theme overrides from the node and its ancestors.
+ * Collect mode overrides from the node and its ancestors.
  * Returns merged overrides (closest ancestor wins) or undefined if none.
  */
-function collectThemeOverrides(
+function collectModeOverrides(
   graph: SceneGraph,
   nodeId: string,
 ): Record<string, string> | undefined {
@@ -77,17 +77,17 @@ function collectThemeOverrides(
   const ancestors = graph.getAncestors(nodeId);
   for (let i = ancestors.length - 1; i >= 0; i--) {
     const ancestor = ancestors[i];
-    if (ancestor?.components.variableThemeOverrides) {
+    if (ancestor?.components.variableModeOverrides) {
       if (!merged) merged = {};
-      Object.assign(merged, ancestor.components.variableThemeOverrides.overrides);
+      Object.assign(merged, ancestor.components.variableModeOverrides.overrides);
     }
   }
 
   // Check the node itself
   const node = graph.getNode(nodeId);
-  if (node?.components.variableThemeOverrides) {
+  if (node?.components.variableModeOverrides) {
     if (!merged) merged = {};
-    Object.assign(merged, node.components.variableThemeOverrides.overrides);
+    Object.assign(merged, node.components.variableModeOverrides.overrides);
   }
 
   return merged;
@@ -95,7 +95,7 @@ function collectThemeOverrides(
 
 /**
  * Resolve all bindings on a single node and write values to properties.
- * Respects per-node theme overrides from VariableThemeOverridesComponent.
+ * Respects per-node mode overrides from VariableModeOverridesComponent.
  */
 function resolveAndWriteBindings(
   store: VariableStore,
@@ -106,7 +106,7 @@ function resolveAndWriteBindings(
   if (!node || !hasComponent(node, 'variableBindings')) return;
 
   // Determine resolution context: use overrides if any ancestor has them
-  const overrides = collectThemeOverrides(graph, nodeId);
+  const overrides = collectModeOverrides(graph, nodeId);
   const context = overrides
     ? buildOverrideContext(store, overrides)
     : store.getFlatContext();
@@ -139,7 +139,7 @@ function resolveAndWriteBindings(
   }
 }
 
-/** Build a flat resolution context with per-node theme overrides applied. Cached in VariableStore. */
+/** Build a flat resolution context with per-node mode overrides applied. Cached in VariableStore. */
 function buildOverrideContext(
   store: VariableStore,
   overrides: Record<string, string>,

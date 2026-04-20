@@ -130,8 +130,8 @@ export interface VariableBindingsComponent {
   bindings: Record<string, VariableBinding>;
 }
 
-export interface VariableThemeOverridesComponent {
-  overrides: Record<string, string>;  // groupId → themeId
+export interface VariableModeOverridesComponent {
+  overrides: Record<string, string>;  // collectionId → modeId
 }
 
 // --- Node component bag ---
@@ -165,7 +165,7 @@ export interface NodeComponents {
 
   // ── Variables ──────────────────────
   variableBindings?: VariableBindingsComponent;
-  variableThemeOverrides?: VariableThemeOverridesComponent;
+  variableModeOverrides?: VariableModeOverridesComponent;
 }
 
 /**

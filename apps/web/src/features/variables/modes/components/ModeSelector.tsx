@@ -1,18 +1,18 @@
 import { useState, useRef, useEffect } from 'react';
 import { ChevronDown } from 'lucide-react';
 import {
-  useVariableThemes,
-  useVariableThemeGroups,
-  useActiveVariableThemes,
+  useVariableModes,
+  useVariableCollections,
+  useActiveVariableModes,
   useVariableActions,
 } from '../../shared/hooks';
-import { ManageThemesModal } from './ManageThemesModal';
+import { ManageModesModal } from './ManageModesModal';
 
-export function ThemeSelector() {
-  const themes = useVariableThemes();
-  const groups = useVariableThemeGroups();
-  const activeThemes = useActiveVariableThemes();
-  const { setActiveVariableTheme } = useVariableActions();
+export function ModeSelector() {
+  const modes = useVariableModes();
+  const collections = useVariableCollections();
+  const activeModes = useActiveVariableModes();
+  const { setActiveVariableMode } = useVariableActions();
 
   const [dropdownOpen, setDropdownOpen] = useState(false);
   const [manageOpen, setManageOpen] = useState(false);
@@ -30,7 +30,7 @@ export function ThemeSelector() {
     return () => document.removeEventListener('pointerdown', handlePointerDown);
   }, [dropdownOpen]);
 
-  if (groups.size === 0) {
+  if (collections.size === 0) {
     return (
       <>
         <button
@@ -38,20 +38,20 @@ export function ThemeSelector() {
           className="h-7 px-2 rounded-md text-[11px] text-[var(--foreground-muted)] hover:text-[var(--foreground)] hover:bg-[var(--surface-hover)] transition-colors"
           onClick={() => setManageOpen(true)}
         >
-          + Theme
+          + Mode
         </button>
-        <ManageThemesModal open={manageOpen} onClose={() => setManageOpen(false)} />
+        <ManageModesModal open={manageOpen} onClose={() => setManageOpen(false)} />
       </>
     );
   }
 
-  // Build active theme label
+  // Build active mode label
   const activeNames: string[] = [];
-  for (const [, themeId] of activeThemes) {
-    const theme = themes.get(themeId);
-    if (theme) activeNames.push(theme.name);
+  for (const [, modeId] of activeModes) {
+    const mode = modes.get(modeId);
+    if (mode) activeNames.push(mode.name);
   }
-  const label = activeNames.length > 0 ? activeNames.join(', ') : 'No theme';
+  const label = activeNames.length > 0 ? activeNames.join(', ') : 'No mode';
 
   return (
     <>
@@ -67,31 +67,31 @@ export function ThemeSelector() {
 
         {dropdownOpen && (
           <div className="absolute right-0 top-full mt-1 w-48 rounded-lg bg-[var(--glass-bg)] border border-[var(--glass-border)] shadow-lg backdrop-blur-[var(--glass-blur)] z-10 py-1">
-            {[...groups.values()].map((group) => (
-              <div key={group.id}>
+            {[...collections.values()].map((collection) => (
+              <div key={collection.id}>
                 <div className="px-3 pt-2 pb-1 text-[10px] font-medium text-[var(--foreground-muted)] uppercase tracking-wide">
-                  {group.name}
+                  {collection.name}
                 </div>
-                {group.themeIds.map((themeId) => {
-                  const theme = themes.get(themeId);
-                  if (!theme) return null;
-                  const isActive = activeThemes.get(group.id) === themeId;
+                {collection.modeIds.map((modeId) => {
+                  const mode = modes.get(modeId);
+                  if (!mode) return null;
+                  const isActive = activeModes.get(collection.id) === modeId;
                   return (
                     <button
                       type="button"
-                      key={themeId}
+                      key={modeId}
                       className={`w-full text-left px-3 py-1 text-[11px] transition-colors ${
                         isActive
                           ? 'text-[var(--foreground)] bg-[var(--surface-hover)]'
                           : 'text-[var(--foreground)] hover:bg-[var(--surface-hover)]'
                       }`}
                       onClick={() => {
-                        setActiveVariableTheme(group.id, themeId);
+                        setActiveVariableMode(collection.id, modeId);
                         setDropdownOpen(false);
                       }}
                     >
                       {isActive && <span className="mr-1">✓</span>}
-                      {theme.name}
+                      {mode.name}
                     </button>
                   );
                 })}
@@ -108,14 +108,14 @@ export function ThemeSelector() {
                   setManageOpen(true);
                 }}
               >
-                Manage Themes…
+                Manage Modes…
               </button>
             </div>
           </div>
         )}
       </div>
 
-      <ManageThemesModal open={manageOpen} onClose={() => setManageOpen(false)} />
+      <ManageModesModal open={manageOpen} onClose={() => setManageOpen(false)} />
     </>
   );
 }

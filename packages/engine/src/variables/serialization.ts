@@ -383,22 +383,22 @@ export function serializeVariableStore(store: VariableStore): SerializedVariable
     };
   }
 
-  const themes: SerializedVariableStore['themes'] = {};
-  for (const [id, theme] of store.getVariableThemes()) {
-    themes[id] = structuredClone(theme);
+  const modes: SerializedVariableStore['modes'] = {};
+  for (const [id, mode] of store.getVariableModes()) {
+    modes[id] = structuredClone(mode);
   }
 
-  const themeGroups: SerializedVariableStore['themeGroups'] = {};
-  for (const [id, group] of store.getVariableThemeGroups()) {
-    themeGroups[id] = structuredClone(group);
+  const collections: SerializedVariableStore['collections'] = {};
+  for (const [id, collection] of store.getVariableCollections()) {
+    collections[id] = structuredClone(collection);
   }
 
-  const activeThemes: Record<string, string> = {};
-  for (const [groupId, themeId] of store.getActiveVariableThemes()) {
-    activeThemes[groupId] = themeId;
+  const activeModes: Record<string, string> = {};
+  for (const [collectionId, modeId] of store.getActiveVariableModes()) {
+    activeModes[collectionId] = modeId;
   }
 
-  return { sets, themes, themeGroups, activeThemes };
+  return { sets, modes, collections, activeModes };
 }
 
 export function deserializeVariableStore(data: SerializedVariableStore): VariableStore {
@@ -410,16 +410,16 @@ export function deserializeVariableStore(data: SerializedVariableStore): Variabl
     store.addSet(set);
   }
 
-  for (const [, group] of Object.entries(data.themeGroups)) {
-    store.addVariableThemeGroup(structuredClone(group));
+  for (const [, collection] of Object.entries(data.collections)) {
+    store.addVariableCollection(structuredClone(collection));
   }
 
-  for (const [, theme] of Object.entries(data.themes)) {
-    store.addVariableTheme(structuredClone(theme));
+  for (const [, mode] of Object.entries(data.modes)) {
+    store.addVariableMode(structuredClone(mode));
   }
 
-  for (const [groupId, themeId] of Object.entries(data.activeThemes)) {
-    store.setActiveVariableTheme(groupId, themeId);
+  for (const [collectionId, modeId] of Object.entries(data.activeModes)) {
+    store.setActiveVariableMode(collectionId, modeId);
   }
 
   return store;
