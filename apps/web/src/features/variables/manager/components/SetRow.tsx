@@ -1,5 +1,5 @@
 import { useEffect, useRef } from 'react';
-import { Check, Minus } from 'lucide-react';
+import { Check, Minus, GripVertical } from 'lucide-react';
 import type { SetStatus } from '../../shared/hooks';
 
 interface SetRowProps {
@@ -14,40 +14,84 @@ interface SetRowProps {
   /** Optional badge text (e.g., search match count). */
   badge?: string;
   /**
-   * Mode-driven status for this set. When undefined, no modes are active and
-   * no indicator is shown. When set, renders a Tokens-Studio-style icon:
-   * Check (enabled), horizontal Minus (source), dimmed empty (disabled).
+   * Per-set status from VariableStore. When undefined, no indicator is shown.
+   * Renders a Tokens-Studio-style icon: Check (enabled), horizontal Minus
+   * (source), dimmed empty (disabled).
    */
   status?: SetStatus;
+  /**
+   * Click-to-cycle handler for the status indicator. When omitted the
+   * indicator is rendered as a static span instead of a button.
+   */
+  onStatusChange?: (next: SetStatus) => void;
+  /** When true, render a hover-revealed grip icon to hint drag handle. */
+  draggable?: boolean;
 }
 
-function StatusIndicator({ status }: { status: SetStatus }) {
+const STATUS_CYCLE: Record<SetStatus, SetStatus> = {
+  enabled: 'source',
+  source: 'disabled',
+  disabled: 'enabled',
+};
+
+interface StatusIndicatorProps {
+  status: SetStatus;
+  onChange?: (next: SetStatus) => void;
+}
+
+function StatusIndicator({ status, onChange }: StatusIndicatorProps) {
   const base = 'w-3.5 h-3.5 rounded-[3px] flex items-center justify-center shrink-0';
-  if (status === 'enabled') {
+
+  const classes =
+    status === 'enabled'
+      ? `${base} bg-[var(--foreground)] text-[var(--panel-bg,#1e1e1e)]`
+      : status === 'source'
+        ? `${base} border border-[var(--foreground-muted)] text-[var(--foreground-muted)]`
+        : `${base} border border-[var(--panel-separator)] opacity-50`;
+
+  const title =
+    status === 'enabled'
+      ? 'Enabled — values exported by the active mode (click to cycle)'
+      : status === 'source'
+        ? 'Source — referenced by other sets, not exported directly (click to cycle)'
+        : 'Disabled — ignored by the active mode (click to cycle)';
+
+  const content =
+    status === 'enabled' ? (
+      <Check size={10} strokeWidth={3} />
+    ) : status === 'source' ? (
+      <Minus size={10} strokeWidth={3} />
+    ) : null;
+
+  if (!onChange) {
     return (
-      <span
-        className={`${base} bg-[var(--foreground)] text-[var(--panel-bg,#1e1e1e)]`}
-        title="Enabled — values exported by the active mode"
-      >
-        <Check size={10} strokeWidth={3} />
+      <span className={classes} title={title}>
+        {content}
       </span>
     );
   }
-  if (status === 'source') {
-    return (
-      <span
-        className={`${base} border border-[var(--foreground-muted)] text-[var(--foreground-muted)]`}
-        title="Source — referenced by other sets, not exported directly"
-      >
-        <Minus size={10} strokeWidth={3} />
-      </span>
-    );
-  }
+
   return (
     <span
-      className={`${base} border border-[var(--panel-separator)] opacity-50`}
-      title="Disabled — ignored by the active mode"
-    />
+      role="button"
+      tabIndex={0}
+      className={`${classes} cursor-pointer`}
+      title={title}
+      onPointerDown={(e) => e.stopPropagation()}
+      onClick={(e) => {
+        e.stopPropagation();
+        onChange(STATUS_CYCLE[status]);
+      }}
+      onKeyDown={(e) => {
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault();
+          e.stopPropagation();
+          onChange(STATUS_CYCLE[status]);
+        }
+      }}
+    >
+      {content}
+    </span>
   );
 }
 
@@ -62,6 +106,8 @@ export function SetRow({
   onClick,
   badge,
   status,
+  onStatusChange,
+  draggable,
 }: SetRowProps) {
   const inputRef = useRef<HTMLInputElement>(null);
 
@@ -90,7 +136,7 @@ export function SetRow({
   return (
     <button
       type="button"
-      className={`flex items-center gap-2 w-full px-3 py-1.5 text-[11px] rounded-md transition-colors ${
+      className={`group flex items-center gap-2 w-full px-3 py-1.5 text-[11px] rounded-md transition-colors ${
         selected
           ? 'bg-[var(--surface-hover)] text-[var(--foreground)]'
           : dimmed
@@ -99,7 +145,15 @@ export function SetRow({
       }`}
       onClick={onClick}
     >
-      {status && <StatusIndicator status={status} />}
+      {draggable && (
+        <span
+          className="shrink-0 opacity-0 group-hover:opacity-60 text-[var(--foreground-muted)] -ml-1"
+          aria-hidden
+        >
+          <GripVertical size={11} />
+        </span>
+      )}
+      {status && <StatusIndicator status={status} onChange={onStatusChange} />}
       <span className="truncate flex-1 text-left">{name}</span>
       {badge && <span className="text-[9px] text-[var(--foreground-muted)] shrink-0">{badge}</span>}
     </button>

@@ -1,6 +1,7 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Plus, Check, X } from 'lucide-react';
 import { ContextMenu } from '@repo/ui-kit/overlays/ContextMenu';
+import { DragProvider } from '@repo/ui-kit/list/drag';
 import { generateId } from '@repo/shared/utils/id';
 import type { VariableSet } from '@repo/engine/variables';
 import {
@@ -10,6 +11,8 @@ import {
   useSetOrder,
 } from '../../shared/hooks';
 import { SetRow } from './SetRow';
+import { DraggableSetRow } from './DraggableSetRow';
+import { useSetsDrag } from '../hooks/useSetsDrag';
 
 interface SetsSidebarProps {
   activeSetId: string | null;
@@ -22,11 +25,27 @@ export function SetsSidebar({ activeSetId, onActiveSetChange, searchMatches }: S
   const sets = useVariableSets();
   const setOrder = useSetOrder();
   const setStatuses = useSetStatuses();
-  const { addVariableSet, updateVariableSet, removeVariableSet } = useVariableActions();
+  const {
+    addVariableSet,
+    updateVariableSet,
+    removeVariableSet,
+    reorderVariableSets,
+  } = useVariableActions();
   const [isCreating, setIsCreating] = useState(false);
   const [newName, setNewName] = useState('');
   const [renamingSetId, setRenamingSetId] = useState<string | null>(null);
   const [renameValue, setRenameValue] = useState('');
+
+  // Stable getter for current order — read via ref so drag callback isn't
+  // rebuilt on every order change.
+  const setOrderRef = useRef(setOrder);
+  setOrderRef.current = setOrder;
+  const getSetOrder = useCallback(() => setOrderRef.current, []);
+
+  const { intent, handleDragStart, handleDragEnd } = useSetsDrag(
+    reorderVariableSets,
+    getSetOrder,
+  );
 
   // Auto-select first set on initial mount only
   useEffect(() => {
@@ -94,35 +113,45 @@ export function SetsSidebar({ activeSetId, onActiveSetChange, searchMatches }: S
   return (
     <div className="flex flex-col w-[180px] border-r border-[var(--panel-separator)]">
       <div className="flex-1 overflow-y-auto p-2 flex flex-col gap-0.5">
-        {orderedSets.map((set) => (
-          <ContextMenu key={set.id}>
-            <ContextMenu.Trigger>
-              <SetRow
-                name={set.name}
-                selected={set.id === activeSetId}
-                isRenaming={renamingSetId === set.id}
-                renameValue={renameValue}
-                onRenameChange={setRenameValue}
-                onRenameCommit={commitRename}
-                onRenameCancel={() => {
-                  setRenamingSetId(null);
-                  setRenameValue('');
-                }}
-                onClick={() => onActiveSetChange(set.id)}
-                badge={searchMatches ? String(searchMatches.get(set.id) ?? 0) : undefined}
-                status={setStatuses.get(set.id)}
-              />
-            </ContextMenu.Trigger>
-            <ContextMenu.Content>
-              <ContextMenu.Item onSelect={() => handleRename(set.id)}>Rename</ContextMenu.Item>
-              <ContextMenu.Item onSelect={() => handleDuplicate(set.id)}>Duplicate</ContextMenu.Item>
-              <ContextMenu.Separator />
-              <ContextMenu.Item onSelect={() => handleDelete(set.id)} destructive disabled={sets.size <= 1}>
-                Delete
-              </ContextMenu.Item>
-            </ContextMenu.Content>
-          </ContextMenu>
-        ))}
+        <DragProvider onDragStart={handleDragStart} onDragEnd={handleDragEnd}>
+          {orderedSets.map((set) => (
+            <DraggableSetRow
+              key={set.id}
+              setId={set.id}
+              insertLineBefore={intent?.type === 'before' && intent.targetId === set.id}
+              insertLineAfter={intent?.type === 'after' && intent.targetId === set.id}
+            >
+              <ContextMenu>
+                <ContextMenu.Trigger>
+                  <SetRow
+                    name={set.name}
+                    selected={set.id === activeSetId}
+                    isRenaming={renamingSetId === set.id}
+                    renameValue={renameValue}
+                    onRenameChange={setRenameValue}
+                    onRenameCommit={commitRename}
+                    onRenameCancel={() => {
+                      setRenamingSetId(null);
+                      setRenameValue('');
+                    }}
+                    onClick={() => onActiveSetChange(set.id)}
+                    badge={searchMatches ? String(searchMatches.get(set.id) ?? 0) : undefined}
+                    status={setStatuses.get(set.id)}
+                    draggable
+                  />
+                </ContextMenu.Trigger>
+                <ContextMenu.Content>
+                  <ContextMenu.Item onSelect={() => handleRename(set.id)}>Rename</ContextMenu.Item>
+                  <ContextMenu.Item onSelect={() => handleDuplicate(set.id)}>Duplicate</ContextMenu.Item>
+                  <ContextMenu.Separator />
+                  <ContextMenu.Item onSelect={() => handleDelete(set.id)} destructive disabled={sets.size <= 1}>
+                    Delete
+                  </ContextMenu.Item>
+                </ContextMenu.Content>
+              </ContextMenu>
+            </DraggableSetRow>
+          ))}
+        </DragProvider>
 
         {isCreating && (
           <div className="flex items-center gap-1 px-1 py-0.5">
