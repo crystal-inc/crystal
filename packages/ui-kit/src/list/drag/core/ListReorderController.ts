@@ -1,28 +1,35 @@
-export type SetDropIntent =
+/**
+ * Pointer-position → drop-intent resolver for flat DOM lists.
+ *
+ * Hit-tests pointermove coordinates against rows tagged with a caller-chosen
+ * `data-*` attribute and emits a `before`/`after` intent based on which half
+ * of the target row the cursor is over. Used by `useListReorderDrag` to drive
+ * drag-to-reorder interactions on top of the low-level `useDraggable` +
+ * `DragProvider` primitives.
+ */
+
+export type ReorderDropIntent =
   | { type: 'before'; targetId: string }
   | { type: 'after'; targetId: string }
   | null;
 
-export interface SetDragControllerOptions {
-  onIntentChange(intent: SetDropIntent): void;
+export interface ListReorderControllerOptions {
+  /** Data attribute used to tag a draggable row, e.g. `data-page-id`. */
+  rowAttribute: string;
+  onIntentChange(intent: ReorderDropIntent): void;
 }
 
-/**
- * Pointer-position → drop-intent resolver for the sets sidebar.
- *
- * Matches the pattern used by `PageDragController`: during a drag, `move()`
- * is called on every pointermove; it hit-tests against DOM rows tagged with
- * `data-set-id` and emits a `before`/`after` intent based on which half of
- * the target row the cursor is over.
- */
-export class SetDragController {
+export class ListReorderController {
   private sourceId: string | null = null;
-  private currentIntent: SetDropIntent = null;
+  private currentIntent: ReorderDropIntent = null;
+  private readonly datasetKey: string;
+  private readonly options: ListReorderControllerOptions;
 
-  private readonly options: SetDragControllerOptions;
-
-  constructor(options: SetDragControllerOptions) {
+  constructor(options: ListReorderControllerOptions) {
     this.options = options;
+    this.datasetKey = options.rowAttribute
+      .replace(/^data-/, '')
+      .replace(/-(\w)/g, (_, c: string) => c.toUpperCase());
   }
 
   start(sourceId: string): void {
@@ -39,7 +46,7 @@ export class SetDragController {
     }
   }
 
-  end(): SetDropIntent {
+  end(): ReorderDropIntent {
     const intent = this.currentIntent;
     this.sourceId = null;
     this.currentIntent = null;
@@ -55,14 +62,14 @@ export class SetDragController {
     this.currentIntent = null;
   }
 
-  private _compute(clientX: number, clientY: number): SetDropIntent {
+  private _compute(clientX: number, clientY: number): ReorderDropIntent {
     if (!this.sourceId) return null;
 
     const el = document.elementFromPoint(clientX, clientY);
-    const rowEl = el?.closest('[data-set-id]') as HTMLElement | null;
+    const rowEl = el?.closest(`[${this.options.rowAttribute}]`) as HTMLElement | null;
     if (!rowEl) return null;
 
-    const targetId = rowEl.dataset.setId;
+    const targetId = (rowEl.dataset as Record<string, string | undefined>)[this.datasetKey];
     if (!targetId) return null;
     if (targetId === this.sourceId) return null;
 
@@ -74,7 +81,7 @@ export class SetDragController {
       : { type: 'after', targetId };
   }
 
-  private _intentEqual(a: SetDropIntent, b: SetDropIntent): boolean {
+  private _intentEqual(a: ReorderDropIntent, b: ReorderDropIntent): boolean {
     if (a === b) return true;
     if (!a || !b) return false;
     return a.type === b.type && a.targetId === b.targetId;
