@@ -8,6 +8,7 @@ import type {
   VariableCollection,
   VariableStoreSnapshot,
   ResolvedValue,
+  SetStatus,
 } from './types';
 
 export class VariableStore {
@@ -16,6 +17,9 @@ export class VariableStore {
   private collections = new Map<string, VariableCollection>();
   private activeModes = new Map<string, string>(); // collectionId → modeId
 
+  private setOrder: string[] = [];
+  private setStatuses = new Map<string, SetStatus>();
+
   private flatContext = new Map<string, Variable>();
   private contextCache = new Map<string, Map<string, Variable>>();
   private version = 0;
@@ -23,7 +27,12 @@ export class VariableStore {
   // --- Sets CRUD ---
 
   addSet(set: VariableSet): void {
+    const isNew = !this.sets.has(set.id);
     this.sets.set(set.id, set);
+    if (isNew) {
+      this.setOrder.push(set.id);
+      // setStatuses default = 'enabled' (implied by getSetStatus fallback)
+    }
     this.version++;
     this.invalidateAndRebuild();
   }
@@ -39,6 +48,8 @@ export class VariableStore {
   removeSet(id: string): void {
     if (!this.sets.has(id)) return;
     this.sets.delete(id);
+    this.setOrder = this.setOrder.filter((sid) => sid !== id);
+    this.setStatuses.delete(id);
     this.version++;
     this.invalidateAndRebuild();
   }
@@ -49,6 +60,38 @@ export class VariableStore {
 
   getSets(): ReadonlyMap<string, VariableSet> {
     return this.sets;
+  }
+
+  // --- Set order + status ---
+
+  getSetOrder(): readonly string[] {
+    return this.setOrder;
+  }
+
+  reorderSets(newOrder: string[]): void {
+    if (newOrder.length !== this.setOrder.length) {
+      throw new Error(`reorderSets: expected ${this.setOrder.length} IDs, got ${newOrder.length}`);
+    }
+    const seen = new Set<string>();
+    for (const id of newOrder) {
+      if (seen.has(id)) throw new Error(`reorderSets: duplicate ID ${id}`);
+      if (!this.sets.has(id)) throw new Error(`reorderSets: unknown ID ${id}`);
+      seen.add(id);
+    }
+    this.setOrder = [...newOrder];
+    this.version++;
+    this.invalidateAndRebuild();
+  }
+
+  getSetStatus(id: string): SetStatus {
+    return this.setStatuses.get(id) ?? 'enabled';
+  }
+
+  setSetStatus(id: string, status: SetStatus): void {
+    if (!this.sets.has(id)) return;
+    this.setStatuses.set(id, status);
+    this.version++;
+    this.invalidateAndRebuild();
   }
 
   // --- Variables within sets ---
@@ -215,6 +258,8 @@ export class VariableStore {
       modes: structuredClone(this.modes),
       collections: structuredClone(this.collections),
       activeModes: new Map(this.activeModes),
+      setOrder: [...this.setOrder],
+      setStatuses: new Map(this.setStatuses),
     };
   }
 
@@ -223,6 +268,8 @@ export class VariableStore {
     this.modes = structuredClone(snapshot.modes);
     this.collections = structuredClone(snapshot.collections);
     this.activeModes = new Map(snapshot.activeModes);
+    this.setOrder = [...(snapshot.setOrder ?? Array.from(this.sets.keys()))];
+    this.setStatuses = new Map(snapshot.setStatuses ?? []);
     this.rebuildFlatContext();
     this.contextCache.clear();
     this.version++;

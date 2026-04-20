@@ -658,6 +658,105 @@ describe('VariableStore', () => {
   });
 });
 
+describe('VariableStore set order + status', () => {
+  const makeStore = () => {
+    const s = new VariableStore();
+    s.addSet({ id: 'a', name: 'A', variables: {} });
+    s.addSet({ id: 'b', name: 'B', variables: {} });
+    s.addSet({ id: 'c', name: 'C', variables: {} });
+    return s;
+  };
+
+  it('getSetOrder returns insertion order by default', () => {
+    expect(makeStore().getSetOrder()).toEqual(['a', 'b', 'c']);
+  });
+
+  it('reorderSets updates the order', () => {
+    const s = makeStore();
+    s.reorderSets(['c', 'a', 'b']);
+    expect(s.getSetOrder()).toEqual(['c', 'a', 'b']);
+  });
+
+  it('reorderSets rejects when length differs', () => {
+    const s = makeStore();
+    expect(() => s.reorderSets(['a', 'b'])).toThrow();
+    expect(() => s.reorderSets(['a', 'b', 'c', 'd'])).toThrow();
+  });
+
+  it('reorderSets rejects duplicate IDs', () => {
+    const s = makeStore();
+    expect(() => s.reorderSets(['a', 'a', 'b'])).toThrow();
+  });
+
+  it('reorderSets rejects unknown IDs', () => {
+    const s = makeStore();
+    expect(() => s.reorderSets(['a', 'b', 'z'])).toThrow();
+  });
+
+  it('addSet appends to setOrder', () => {
+    const s = makeStore();
+    s.addSet({ id: 'd', name: 'D', variables: {} });
+    expect(s.getSetOrder()).toEqual(['a', 'b', 'c', 'd']);
+  });
+
+  it('removeSet removes from setOrder', () => {
+    const s = makeStore();
+    s.removeSet('b');
+    expect(s.getSetOrder()).toEqual(['a', 'c']);
+  });
+
+  it('getSetStatus defaults to enabled', () => {
+    expect(makeStore().getSetStatus('a')).toBe('enabled');
+  });
+
+  it('setSetStatus persists', () => {
+    const s = makeStore();
+    s.setSetStatus('a', 'source');
+    expect(s.getSetStatus('a')).toBe('source');
+    s.setSetStatus('a', 'disabled');
+    expect(s.getSetStatus('a')).toBe('disabled');
+  });
+
+  it('setSetStatus on unknown set is a no-op (no throw)', () => {
+    const s = makeStore();
+    expect(() => s.setSetStatus('unknown', 'source')).not.toThrow();
+  });
+
+  it('removeSet clears its status entry', () => {
+    const s = makeStore();
+    s.setSetStatus('a', 'source');
+    s.removeSet('a');
+    expect(s.getSetStatus('a')).toBe('enabled'); // default after removal
+  });
+
+  it('snapshot/restore round-trips setOrder + statuses', () => {
+    const s = makeStore();
+    s.reorderSets(['b', 'a', 'c']);
+    s.setSetStatus('a', 'disabled');
+    s.setSetStatus('c', 'source');
+
+    const snap = s.snapshot();
+    const s2 = new VariableStore();
+    // s2 needs the sets too (snapshot.sets handles this)
+    s2.restore(snap);
+
+    expect(s2.getSetOrder()).toEqual(['b', 'a', 'c']);
+    expect(s2.getSetStatus('a')).toBe('disabled');
+    expect(s2.getSetStatus('c')).toBe('source');
+    expect(s2.getSetStatus('b')).toBe('enabled');
+  });
+
+  it('bumps version on reorder + status change', () => {
+    const s = makeStore();
+    const v0 = s.getVersion();
+    s.reorderSets(['c', 'b', 'a']);
+    expect(s.getVersion()).toBeGreaterThan(v0);
+    const v1 = s.getVersion();
+    s.setSetStatus('a', 'source');
+    expect(s.getVersion()).toBeGreaterThan(v1);
+  });
+});
+
 describe('VariableStore.migrateLegacyDimensions', () => {
   it('promotes dimension variables based on binding hints', () => {
     const store = new VariableStore();

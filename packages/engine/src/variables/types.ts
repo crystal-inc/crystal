@@ -168,6 +168,10 @@ export interface VariableCollection {
   modeIds: string[];
 }
 
+// --- Set status ---
+
+export type SetStatus = 'enabled' | 'source' | 'disabled';
+
 // --- Snapshot ---
 
 export interface VariableStoreSnapshot {
@@ -175,6 +179,8 @@ export interface VariableStoreSnapshot {
   modes: Map<string, VariableMode>;
   collections: Map<string, VariableCollection>;
   activeModes: Map<string, string>;
+  setOrder: string[];
+  setStatuses: Map<string, SetStatus>;
 }
 
 // --- Scoping ---
