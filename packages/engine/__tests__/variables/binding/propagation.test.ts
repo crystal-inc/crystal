@@ -232,3 +232,50 @@ describe('propagateVariableModeChange', () => {
     expect(graph.getNode(standalone.id)?.components.transform.width).toBe(8);
   });
 });
+
+describe('orphan-binding resilience', () => {
+  it('does not crash when a bound variable is removed; node keeps its last concrete value', () => {
+    const ws = setupWorkspace();
+    const graph = ws.getActiveGraph();
+
+    // Bind width to spacing.base → resolved once = 8.
+    const rect = createNode('rect', { x: 0, y: 0, width: 100, height: 50 });
+    graph.addNode(rect);
+    graph.updateComponent(rect.id, 'variableBindings', {
+      bindings: {
+        'transform:width': { variablePath: 'spacing.base', expectedType: 'dimension' },
+      },
+    });
+    propagateVariableChange(ws, new Set(['spacing.base']));
+    expect(graph.getNode(rect.id)!.components.transform.width).toBe(8);
+
+    // Remove the variable from the store (simulating an out-of-history mutation
+    // or an import that dropped the variable). Binding is now dangling.
+    ws.variableStore.removeVariable('s1', 'spacing.base');
+
+    // A subsequent propagation pass — whether triggered by another variable
+    // change or a mode switch — must NOT throw and must NOT corrupt the node.
+    expect(() => propagateVariableChange(ws, new Set(['spacing.base']))).not.toThrow();
+    expect(() => propagateVariableModeChange(ws)).not.toThrow();
+
+    // The node's concrete width stays at its last-written value.
+    expect(graph.getNode(rect.id)!.components.transform.width).toBe(8);
+  });
+
+  it('does not crash when mode switch hits a node with a dangling binding', () => {
+    const ws = setupWorkspace();
+    const graph = ws.getActiveGraph();
+
+    const rect = createNode('rect', { x: 0, y: 0, width: 100, height: 50 });
+    graph.addNode(rect);
+    graph.updateComponent(rect.id, 'variableBindings', {
+      bindings: {
+        'transform:width': { variablePath: 'does.not.exist', expectedType: 'dimension' },
+      },
+    });
+
+    expect(() => propagateVariableModeChange(ws)).not.toThrow();
+    // Width remains at its initial value — the binding never wrote anything.
+    expect(graph.getNode(rect.id)!.components.transform.width).toBe(100);
+  });
+});
