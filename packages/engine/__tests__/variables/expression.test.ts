@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { evaluateExpression } from '../../src/variables/expression';
+import { evaluateExpression } from '../../src/variables/resolution/expression';
 
 describe('evaluateExpression', () => {
   const noRefs = () => undefined;
