@@ -11,3 +11,9 @@ export {
   deserializeVariableStore,
 } from './serialization';
 export { promoteLegacyDimension } from './migration';
+export {
+  computeUsageIndex,
+  collectReferencedPaths,
+  type UsageInfo,
+  type UsageLocation,
+} from './usage';
