@@ -18,6 +18,7 @@ export {
   deserializeVariableStore,
 } from './serialization';
 export { promoteLegacyDimension } from './migration';
+export { parseGradientCss, serializeGradientCss } from './gradient-css';
 export {
   computeUsageIndex,
   collectReferencedPaths,
