@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { Plus, Check, X } from 'lucide-react';
 import { ContextMenu } from '@repo/ui-kit/overlays/ContextMenu';
 import { generateId } from '@repo/shared/utils/id';
-import { useVariableSets, useVariableActions } from '../../shared/hooks';
+import { useVariableSets, useVariableActions, useSetStatuses } from '../../shared/hooks';
 import { SetRow } from './SetRow';
 
 interface SetsSidebarProps {
@@ -14,6 +14,7 @@ interface SetsSidebarProps {
 
 export function SetsSidebar({ activeSetId, onActiveSetChange, searchMatches }: SetsSidebarProps) {
   const sets = useVariableSets();
+  const setStatuses = useSetStatuses();
   const { addVariableSet, updateVariableSet, removeVariableSet } = useVariableActions();
   const [isCreating, setIsCreating] = useState(false);
   const [newName, setNewName] = useState('');
@@ -99,6 +100,7 @@ export function SetsSidebar({ activeSetId, onActiveSetChange, searchMatches }: S
                 }}
                 onClick={() => onActiveSetChange(set.id)}
                 badge={searchMatches ? String(searchMatches.get(set.id) ?? 0) : undefined}
+                status={setStatuses.get(set.id)}
               />
             </ContextMenu.Trigger>
             <ContextMenu.Content>

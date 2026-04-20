@@ -6,6 +6,8 @@ export {
   useVariableModes,
   useVariableCollections,
   useActiveVariableModes,
+  useSetStatuses,
+  type SetStatus,
 } from './useVariables';
 export { useNodeBindings, getBindingForTarget } from './useNodeBindings';
 export { useDetachOnEdit } from './useAutoDetach';

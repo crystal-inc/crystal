@@ -8,15 +8,43 @@ export const VARIABLE_TYPE_GROUPS: { label: string; types: VariableType[] }[] = 
   { label: 'Animation', types: ['duration', 'cubicBezier'] },
 ];
 
-/** Flat display order derived from groups. */
-export const VARIABLE_TYPE_ORDER: VariableType[] = VARIABLE_TYPE_GROUPS.flatMap((g) => g.types);
+/**
+ * Flat display order for Variable Manager sections.
+ * Mirrors Tokens Studio's `config/tokenType.defs.json` section order where
+ * our types exist. Types that only exist in TS today (sizing, spacing,
+ * borderRadius, borderWidth, fontSize, lineHeight, letterSpacing,
+ * paragraphSpacing) collapse into our umbrella `dimension` section; `text`
+ * collapses into `string`. Full separation ships in Phase 2 of the
+ * variables spec.
+ */
+export const VARIABLE_TYPE_ORDER: VariableType[] = [
+  'dimension',  // covers sizing, spacing, borderRadius, borderWidth, fontSize, lineHeight, letterSpacing, paragraphSpacing until Phase 2
+  'color',
+  'border',
+  'opacity',
+  'boxShadow',
+  'gradient',
+  'typography',
+  'fontFamily',
+  'fontWeight',
+  'textCase',
+  'textDecoration',
+  'composition',
+  'asset',
+  'duration',
+  'cubicBezier',
+  'boolean',
+  'string',     // = "Text" in TS
+  'number',
+  'other',
+];
 
 /** Human-readable labels for variable types. */
 export const VARIABLE_TYPE_LABELS: Record<VariableType, string> = {
   color: 'Color',
   dimension: 'Dimension',
   number: 'Number',
-  string: 'String',
+  string: 'Text',
   boolean: 'Boolean',
   opacity: 'Opacity',
   fontFamily: 'Font Family',

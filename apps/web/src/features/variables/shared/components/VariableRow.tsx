@@ -1,4 +1,5 @@
 import { useMemo, type ReactNode } from 'react';
+import { rgbaToCss, isRGBA } from '@repo/paint';
 import type { Variable } from '@repo/engine/variables';
 import { useWorkspaceStore } from '@/features/editor/core/stores/workspace';
 import { useVariableVersion } from '../hooks/useVariables';
@@ -73,11 +74,30 @@ export function VariableRow({ path, variable, onClick, icon, variant = 'chip' }:
     );
   }
 
+  // Color pills render as compact round swatches (no name visible) — mirrors
+  // Tokens Studio's grid display mode for color tokens. Name is shown on hover
+  // via the title attribute + in the tooltip.
+  if (variable.type === 'color' && variable.value.kind === 'raw' && isRGBA(variable.value.value)) {
+    return (
+      <button
+        type="button"
+        title={`${leafName}\n${tooltip}`}
+        className="relative w-6 h-6 rounded-full border border-[var(--panel-separator)] hover:ring-2 hover:ring-[var(--foreground-muted)] transition-all shrink-0"
+        style={{ backgroundColor: rgbaToCss(variable.value.value) }}
+        onClick={onClick}
+      >
+        {unresolved && (
+          <span className="absolute -top-0.5 -right-0.5 w-1.5 h-1.5 rounded-full bg-red-400" />
+        )}
+      </button>
+    );
+  }
+
   return (
     <button
       type="button"
       title={tooltip}
-      className="relative px-2.5 py-1 rounded-md text-[11px] text-[var(--foreground)] bg-[var(--panel-input-bg)] hover:bg-[var(--surface-hover)] transition-colors truncate max-w-[140px] flex items-center gap-1"
+      className="relative px-2.5 py-1 rounded-md text-[11px] font-medium text-[var(--foreground)] bg-[var(--panel-input-bg)] hover:bg-[var(--surface-hover)] transition-colors truncate max-w-[140px] flex items-center gap-1"
       onClick={onClick}
     >
       {icon}

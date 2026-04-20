@@ -44,9 +44,21 @@ export function VariableList({ setId, onEditVariable, onCreateVariable, searchQu
     );
   }
 
-  const orderedTypes = VARIABLE_TYPE_ORDER.filter((t) => groupedVariables.has(t));
+  // Non-empty sections first, then empty ones — matches Tokens Studio's ordering.
+  const nonEmptyTypes = VARIABLE_TYPE_ORDER.filter((t) => groupedVariables.has(t));
+  const emptyTypes = VARIABLE_TYPE_ORDER.filter((t) => !groupedVariables.has(t));
+  const orderedTypes = nonEmptyTypes;
 
-  const toggleType = (type: string) => {
+  const toggleType = (type: string, altKey: boolean) => {
+    // Alt+click toggles ALL sections at once (Tokens Studio convention).
+    if (altKey) {
+      setCollapsedTypes((prev) => {
+        const visible = showEmpty ? VARIABLE_TYPE_ORDER : nonEmptyTypes;
+        const anyExpanded = visible.some((t) => !prev.has(t));
+        return anyExpanded ? new Set(visible) : new Set();
+      });
+      return;
+    }
     setCollapsedTypes((prev) => {
       const next = new Set(prev);
       if (next.has(type)) {
@@ -74,7 +86,7 @@ export function VariableList({ setId, onEditVariable, onCreateVariable, searchQu
     );
   }
 
-  const visibleTypes = showEmpty ? VARIABLE_TYPE_ORDER : orderedTypes;
+  const visibleTypes = showEmpty ? [...orderedTypes, ...emptyTypes] : orderedTypes;
 
   return (
     <div className="flex flex-col h-full">
@@ -89,11 +101,11 @@ export function VariableList({ setId, onEditVariable, onCreateVariable, searchQu
                 label={VARIABLE_TYPE_LABELS[type]}
                 count={entries.length}
                 collapsed={collapsed}
-                onToggle={() => toggleType(type)}
+                onToggle={(e) => toggleType(type, e.altKey)}
                 onAdd={() => onCreateVariable?.(type)}
               />
               {!collapsed && entries.length > 0 && (
-                <div className="flex flex-wrap gap-1.5 px-3 py-2">
+                <div className="flex flex-wrap gap-2 p-4">
                   {entries.map(([path, variable]) => (
                     <VariableRow
                       key={path}
