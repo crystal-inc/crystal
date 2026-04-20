@@ -100,4 +100,15 @@ describe('output conversions', () => {
     expect(cssToPixi('rgb(255, 0, 0)')).toBe(0xff0000);
     expect(cssToPixi('rgba(0, 255, 0, 0.5)')).toBe(0x00ff00);
   });
+
+  it('cssToPixi parses named colors via culori', () => {
+    expect(cssToPixi('red')).toBe(0xff0000);
+    expect(cssToPixi('black')).toBe(0x000000);
+    expect(cssToPixi('cornflowerblue')).toBe(0x6495ed);
+  });
+
+  it('cssToPixi returns 0x000000 for invalid input', () => {
+    expect(cssToPixi('not-a-color')).toBe(0x000000);
+    expect(cssToPixi('')).toBe(0x000000);
+  });
 });
