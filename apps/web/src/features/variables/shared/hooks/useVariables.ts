@@ -23,6 +23,7 @@ export function useVariableActions() {
       setVariableSetStatus: s.setVariableSetStatus,
       setVariable: s.setVariable,
       removeVariable: s.removeVariable,
+      renameVariable: s.renameVariable,
       addVariableMode: s.addVariableMode,
       updateVariableMode: s.updateVariableMode,
       removeVariableMode: s.removeVariableMode,

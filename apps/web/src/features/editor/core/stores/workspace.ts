@@ -14,6 +14,7 @@ import type {
   Variable,
   BindingTarget,
   SetStatus,
+  RemapReport,
 } from '@repo/engine/variables';
 import {
   propagateVariableChange,
@@ -58,6 +59,12 @@ interface WorkspaceState {
   // Variables within sets
   setVariable: (setId: string, path: string, variable: Variable) => void;
   removeVariable: (setId: string, path: string) => void;
+  renameVariable: (
+    setId: string,
+    oldPath: string,
+    newPath: string,
+    opts: { updateConsumers: boolean },
+  ) => RemapReport;
 
   // Variable Modes
   addVariableMode: (mode: VariableMode) => void;
@@ -358,6 +365,24 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
     propagateVariableChange(workspace, new Set([path]));
     workspace.updatedAt = Date.now();
     set((s) => ({ wsVersion: s.wsVersion + 1 }));
+  },
+
+  renameVariable: (setId, oldPath, newPath, opts) => {
+    getHistoryManager().capture('Rename variable');
+    const { workspace } = get();
+    if (!workspace) {
+      return { oldPath, newPath, variablesUpdated: [], nodesUpdated: [], conflict: false };
+    }
+    const pages = [...workspace.getPages()].map((p) => ({ id: p.id, graph: p.graph }));
+    const report = workspace.variableStore.renameVariable(setId, oldPath, newPath, {
+      updateConsumers: opts.updateConsumers,
+      pages,
+    });
+    // Propagate both paths so consumers that referenced either one get re-resolved.
+    propagateVariableChange(workspace, new Set([oldPath, newPath]));
+    workspace.updatedAt = Date.now();
+    set((s) => ({ wsVersion: s.wsVersion + 1 }));
+    return report;
   },
 
   // ── Variable Modes ───────────────────────────────────────────────

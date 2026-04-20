@@ -40,7 +40,7 @@ interface EditVariableModalProps {
 
 export function EditVariableModal({ setId, editPath, defaultType, onClose }: EditVariableModalProps) {
   const variableSet = useVariableSet(setId);
-  const { setVariable, removeVariable } = useVariableActions();
+  const { setVariable, renameVariable } = useVariableActions();
 
   const existing = editPath ? variableSet?.variables[editPath] : undefined;
   const isEditMode = editPath !== null && existing !== undefined;
@@ -71,8 +71,15 @@ export function EditVariableModal({ setId, editPath, defaultType, onClose }: Edi
   function handleSave() {
     if (isEmpty || isDuplicate) return;
 
+    // Name change on an existing variable → engine-level rename so consumers
+    // (other variables + node bindings) get rewritten atomically. The regular
+    // setVariable call that follows updates the remaining fields in place.
     if (isEditMode && editPath !== name) {
-      removeVariable(setId, editPath);
+      const report = renameVariable(setId, editPath, name, { updateConsumers: true });
+      if (report.conflict) {
+        // UI already blocks duplicates via `isDuplicate`, but guard anyway.
+        return;
+      }
     }
 
     setVariable(setId, name, {
