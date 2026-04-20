@@ -115,4 +115,59 @@ describe('HistoryManager', () => {
     expect(h.canRedo()).toBe(false);
     expect(h.stackSize()).toBe(0);
   });
+
+  it('interleaved scene + variable actions undo in reverse chronological order', () => {
+    // Simulates the user's concern: each Cmd+Z should revert exactly one
+    // logical action regardless of which layer it touched — not "peel one
+    // scene change AND one variable change per undo".
+    type TestSnap = WorkspaceSnapshot & { sceneSeed: number; varSeed: number };
+    let current: TestSnap = {
+      scene: { seed: 0 } as unknown as WorkspaceSnapshot['scene'],
+      variables: { seed: 0 } as unknown as WorkspaceSnapshot['variables'],
+      sceneSeed: 0,
+      varSeed: 0,
+      timestamp: 0,
+      label: 'initial',
+    };
+    const restored: TestSnap[] = [];
+
+    const h = new HistoryManager({
+      capture: () => ({ ...current }),
+      restore: (snap) => {
+        const t = snap as TestSnap;
+        restored.push(t);
+        current = t;
+      },
+    });
+
+    // Action 1: change variables (scene unchanged)
+    h.capture('add var');
+    current = { ...current, varSeed: 1, variables: { seed: 1 } as unknown as WorkspaceSnapshot['variables'] };
+
+    // Action 2: change scene (variables unchanged)
+    h.capture('move node');
+    current = { ...current, sceneSeed: 1, scene: { seed: 1 } as unknown as WorkspaceSnapshot['scene'] };
+
+    // Action 3: change variables again
+    h.capture('edit var');
+    current = { ...current, varSeed: 2, variables: { seed: 2 } as unknown as WorkspaceSnapshot['variables'] };
+
+    // Undo #1 — reverts action 3 (variable edit). Scene stays at sceneSeed=1.
+    h.undo();
+    expect(restored.at(-1)!.sceneSeed).toBe(1);
+    expect(restored.at(-1)!.varSeed).toBe(1);
+
+    // Undo #2 — reverts action 2 (scene move). Variables stay at varSeed=1.
+    h.undo();
+    expect(restored.at(-1)!.sceneSeed).toBe(0);
+    expect(restored.at(-1)!.varSeed).toBe(1);
+
+    // Undo #3 — reverts action 1 (variable add). Scene stays at sceneSeed=0.
+    h.undo();
+    expect(restored.at(-1)!.sceneSeed).toBe(0);
+    expect(restored.at(-1)!.varSeed).toBe(0);
+
+    // Stack empty
+    expect(h.canUndo()).toBe(false);
+  });
 });
