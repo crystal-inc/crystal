@@ -1,10 +1,11 @@
 import { useMemo, type ReactNode } from 'react';
 import { rgbaToCss, isRGBA } from '@repo/paint';
-import type { Variable } from '@repo/engine/variables';
+import type { Variable, UsageInfo } from '@repo/engine/variables';
 import { ContextMenu } from '@repo/ui-kit/overlays/ContextMenu';
 import { useWorkspaceStore } from '@/features/editor/core/stores/workspace';
 import { useVariableVersion } from '../hooks/useVariables';
 import { useIsRefBroken } from '../hooks/useIsRefBroken';
+import { useUsageCount } from '../hooks/useUsageCount';
 import { typedValueToText } from '../domain/format';
 import { tryResolveToDisplay } from '../domain/resolve';
 import { ValuePreview } from './ValuePreview';
@@ -66,6 +67,26 @@ function useIsUnresolved(variable: Variable): boolean {
 }
 
 /**
+ * Compact count badge rendered next to a variable's name to show how many
+ * consumers reference it (nodes + other variables). Tooltip breaks down the
+ * count by category.
+ */
+function UsageBadge({ usage }: { usage: UsageInfo }) {
+  const { nodeCount, variableRefCount, variableExpressionCount, compositeFieldCount } =
+    usage.byCategory;
+  const varRefs = variableRefCount + variableExpressionCount + compositeFieldCount;
+  const tooltip = `${nodeCount} node${nodeCount === 1 ? '' : 's'}, ${varRefs} variable reference${varRefs === 1 ? '' : 's'}`;
+  return (
+    <span
+      className="text-[9px] leading-none text-[var(--foreground-muted)] px-1 py-0.5 rounded bg-[var(--panel-bg,#1e1e1e)] shrink-0"
+      title={tooltip}
+    >
+      {usage.total}
+    </span>
+  );
+}
+
+/**
  * Returns the immediate dot-path parent group for the given variable path,
  * or `null` if the path has no dots (top-level variable).
  *
@@ -98,6 +119,8 @@ export function VariableRow({
   // Broken-ref check first (direct) — falls through to resolver-based check
   // for expression-eval failures that aren't just missing refs.
   const unresolved = isRefBroken || isUnresolved;
+  const usage = useUsageCount(path);
+  const usageBadge = usage && usage.total > 0 ? <UsageBadge usage={usage} /> : null;
 
   const button = (() => {
     if (variant === 'row') {
@@ -115,14 +138,17 @@ export function VariableRow({
             {leafName}
             {unresolved && <span className="w-1.5 h-1.5 rounded-full bg-red-400 shrink-0" />}
           </span>
-          <ValuePreview variable={variable} />
+          <span className="flex items-center gap-1.5">
+            {usageBadge}
+            <ValuePreview variable={variable} />
+          </span>
         </button>
       );
     }
 
     // Color pills render as compact round swatches (no name visible) — mirrors
     // Tokens Studio's grid display mode for color tokens. Name is shown on hover
-    // via the title attribute + in the tooltip.
+    // via the title attribute + in the tooltip. No usage badge (no room).
     if (variable.type === 'color' && variable.value.kind === 'raw' && isRGBA(variable.value.value)) {
       return (
         <button
@@ -152,6 +178,7 @@ export function VariableRow({
       >
         {icon}
         {leafName}
+        {usageBadge}
         {unresolved && (
           <span className="absolute -top-0.5 -right-0.5 w-1.5 h-1.5 rounded-full bg-red-400" />
         )}
