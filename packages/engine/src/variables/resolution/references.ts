@@ -1,0 +1,70 @@
+import {
+  isCompositeType,
+  type Variable,
+  type TypedValue,
+  type VariableType,
+  type ResolvedValue,
+} from '../types';
+import { evaluateExpression } from './expression';
+import { resolveComposite } from './composite';
+
+/**
+ * Resolve a TypedValue against a flat variable context.
+ *
+ * - `raw` values pass through directly (for atomic types).
+ * - `reference` values are looked up recursively via the context.
+ * - `expression` values are evaluated, resolving `{refs}` from context.
+ *
+ * Does NOT handle composite raw values — those must be resolved via
+ * `resolveComposite` (called by `resolveFromContext` when it detects
+ * a composite variable type).
+ */
+export function resolveValue(
+  value: TypedValue<VariableType>,
+  context: ReadonlyMap<string, Variable>,
+  visited?: Set<string>,
+): ResolvedValue | undefined {
+  switch (value.kind) {
+    case 'raw':
+      // ResolvedValueFor<T> ⊆ ResolvedValue but TS can't prove it via conditional types
+      return value.value as ResolvedValue;
+
+    case 'reference':
+      return resolveFromContext(value.path, context, visited);
+
+    case 'expression': {
+      const v = visited ?? new Set<string>();
+      const result = evaluateExpression(value.expr, (refPath) => {
+        const resolved = resolveFromContext(refPath, context, v);
+        return typeof resolved === 'number' ? resolved : undefined;
+      });
+      return result;
+    }
+  }
+}
+
+/**
+ * Resolve a variable path from a flat context map.
+ *
+ * Handles cycle detection via a `visited` set. For composite variable
+ * types with raw values, delegates to `resolveComposite` to resolve
+ * nested TypedValue fields.
+ */
+export function resolveFromContext(
+  path: string,
+  context: ReadonlyMap<string, Variable>,
+  visited?: Set<string>,
+): ResolvedValue | undefined {
+  const v = visited ?? new Set<string>();
+  if (v.has(path)) return undefined; // cycle detected
+  v.add(path);
+
+  const variable = context.get(path);
+  if (!variable) return undefined;
+
+  if (isCompositeType(variable.type) && variable.value.kind === 'raw') {
+    return resolveComposite(variable.type, variable.value.value, context, v);
+  }
+
+  return resolveValue(variable.value, context, v);
+}
