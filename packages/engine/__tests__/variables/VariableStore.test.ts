@@ -657,3 +657,50 @@ describe('VariableStore', () => {
     });
   });
 });
+
+describe('VariableStore.migrateLegacyDimensions', () => {
+  it('promotes dimension variables based on binding hints', () => {
+    const store = new VariableStore();
+    store.addSet({
+      id: 'set-1',
+      name: 'tokens',
+      variables: {
+        'spacing.md': { name: 'spacing.md', type: 'dimension', value: { kind: 'raw', value: 16 } },
+        'radius.sm': { name: 'radius.sm', type: 'dimension', value: { kind: 'raw', value: 4 } },
+      },
+    });
+
+    store.migrateLegacyDimensions((path) => {
+      if (path === 'radius.sm') return [{ kind: 'cornerRadius', field: 'all' }];
+      return [];
+    });
+
+    expect(store.getVariable('set-1', 'spacing.md')!.type).toBe('spacing');
+    expect(store.getVariable('set-1', 'radius.sm')!.type).toBe('borderRadius');
+  });
+
+  it('preserves non-dimension variables', () => {
+    const store = new VariableStore();
+    store.addSet({
+      id: 'c',
+      name: 'colors',
+      variables: {
+        'red': { name: 'red', type: 'color', value: { kind: 'raw', value: { r: 1, g: 0, b: 0, a: 1 } } },
+      },
+    });
+    store.migrateLegacyDimensions(() => []);
+    expect(store.getVariable('c', 'red')!.type).toBe('color');
+  });
+
+  it('bumps version when variables were mutated', () => {
+    const store = new VariableStore();
+    store.addSet({
+      id: 's',
+      name: 't',
+      variables: { 'g': { name: 'g', type: 'dimension', value: { kind: 'raw', value: 8 } } },
+    });
+    const before = store.getVersion();
+    store.migrateLegacyDimensions(() => []);
+    expect(store.getVersion()).toBeGreaterThan(before);
+  });
+});
