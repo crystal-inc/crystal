@@ -1,6 +1,6 @@
 import { type ReactNode, useMemo, useReducer } from 'react'
 import { EditorContext, type EditorContextValue } from '../context/EditorContext'
-import { useHistoryKeyboard } from '@/features/editor/core/history/useHistory'
+import { useHistoryKeyboard } from '@/shared/history/useHistory'
 
 interface State {
   leftPanelVisible: boolean
