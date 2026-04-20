@@ -418,6 +418,17 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
   setActiveVariableMode: (collectionId, modeId) => {
     const { workspace } = get();
     if (!workspace) return;
+
+    // Mode-as-preset: mirror the new mode's selectedSets into live setStatuses.
+    // Keeps the cascade source-of-truth in the live store + enables "Modified"
+    // detection (compare live state vs mode snapshot).
+    const mode = workspace.variableStore.getVariableModes().get(modeId);
+    if (mode) {
+      for (const cfg of mode.selectedSets) {
+        workspace.variableStore.setSetStatus(cfg.setId, cfg.status);
+      }
+    }
+
     workspace.variableStore.setActiveVariableMode(collectionId, modeId);
     propagateVariableModeChange(workspace);
     workspace.updatedAt = Date.now();
