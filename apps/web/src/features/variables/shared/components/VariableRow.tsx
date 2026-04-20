@@ -3,6 +3,7 @@ import { rgbaToCss, isRGBA } from '@repo/paint';
 import type { Variable } from '@repo/engine/variables';
 import { useWorkspaceStore } from '@/features/editor/core/stores/workspace';
 import { useVariableVersion } from '../hooks/useVariables';
+import { useIsRefBroken } from '../hooks/useIsRefBroken';
 import { typedValueToText } from '../domain/format';
 import { tryResolveToDisplay } from '../domain/resolve';
 import { ValuePreview } from './ValuePreview';
@@ -37,6 +38,7 @@ function useVariableTooltip(path: string, variable: Variable): string {
     }
 
     return lines.join('\n');
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [path, variable, v]);
 }
 
@@ -48,20 +50,27 @@ function useIsUnresolved(variable: Variable): boolean {
     if (!context) return false;
     const resolved = tryResolveToDisplay(variable.value, context);
     return resolved?.error ?? false;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [variable, v]);
 }
 
 export function VariableRow({ path, variable, onClick, icon, variant = 'chip' }: VariableRowProps) {
   const leafName = path.split('.').pop() ?? path;
   const tooltip = useVariableTooltip(path, variable);
-  const unresolved = useIsUnresolved(variable);
+  const isRefBroken = useIsRefBroken(variable);
+  const isUnresolved = useIsUnresolved(variable);
+  // Broken-ref check first (direct) — falls through to resolver-based check
+  // for expression-eval failures that aren't just missing refs.
+  const unresolved = isRefBroken || isUnresolved;
 
   if (variant === 'row') {
     return (
       <button
         type="button"
         title={tooltip}
-        className="flex items-center justify-between w-full px-3 py-1.5 text-left hover:bg-[var(--surface-hover)] transition-colors"
+        className={`flex items-center justify-between w-full px-3 py-1.5 text-left hover:bg-[var(--surface-hover)] transition-colors ${
+          unresolved ? 'border-l-2 border-red-400/60' : ''
+        }`}
         onClick={onClick}
       >
         <span className="flex items-center gap-1.5 text-[11px] text-[var(--foreground)] truncate mr-2">
@@ -82,7 +91,9 @@ export function VariableRow({ path, variable, onClick, icon, variant = 'chip' }:
       <button
         type="button"
         title={`${leafName}\n${tooltip}`}
-        className="relative w-6 h-6 rounded-full border border-[var(--panel-separator)] hover:ring-2 hover:ring-[var(--foreground-muted)] transition-all shrink-0"
+        className={`relative w-6 h-6 rounded-full border hover:ring-2 hover:ring-[var(--foreground-muted)] transition-all shrink-0 ${
+          unresolved ? 'border-red-400/60' : 'border-[var(--panel-separator)]'
+        }`}
         style={{ backgroundColor: rgbaToCss(variable.value.value) }}
         onClick={onClick}
       >
@@ -97,7 +108,9 @@ export function VariableRow({ path, variable, onClick, icon, variant = 'chip' }:
     <button
       type="button"
       title={tooltip}
-      className="relative px-2.5 py-1 rounded-md text-[11px] font-medium text-[var(--foreground)] bg-[var(--panel-input-bg)] hover:bg-[var(--surface-hover)] transition-colors truncate max-w-[140px] flex items-center gap-1"
+      className={`relative px-2.5 py-1 rounded-md text-[11px] font-medium text-[var(--foreground)] bg-[var(--panel-input-bg)] hover:bg-[var(--surface-hover)] transition-colors truncate max-w-[140px] flex items-center gap-1 ${
+        unresolved ? 'border-l-2 border-red-400/60 pl-2' : ''
+      }`}
       onClick={onClick}
     >
       {icon}
