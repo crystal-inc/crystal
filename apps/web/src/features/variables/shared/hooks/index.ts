@@ -6,6 +6,7 @@ export {
   useVariableModes,
   useVariableCollections,
   useActiveVariableModes,
+  useSetOrder,
   useSetStatuses,
   type SetStatus,
 } from './useVariables';
