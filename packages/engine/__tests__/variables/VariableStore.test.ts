@@ -757,6 +757,50 @@ describe('VariableStore set order + status', () => {
   });
 });
 
+describe('VariableStore cascade via setOrder', () => {
+  it('later set in setOrder overrides earlier on same path', () => {
+    const s = new VariableStore();
+    s.addSet({ id: 'primitives', name: 'P', variables: {
+      'x': { name: 'x', type: 'number', value: { kind: 'raw', value: 1 } },
+    }});
+    s.addSet({ id: 'theme', name: 'T', variables: {
+      'x': { name: 'x', type: 'number', value: { kind: 'raw', value: 2 } },
+    }});
+    // Primitives first, theme second → theme wins.
+    const ctx = s.getFlatContext();
+    expect(ctx.get('x')?.value).toEqual({ kind: 'raw', value: 2 });
+
+    // Reorder: primitives last → primitives wins.
+    s.reorderSets(['theme', 'primitives']);
+    const ctx2 = s.getFlatContext();
+    expect(ctx2.get('x')?.value).toEqual({ kind: 'raw', value: 1 });
+  });
+
+  it('disabled set is skipped in cascade', () => {
+    const s = new VariableStore();
+    s.addSet({ id: 'a', name: 'A', variables: {
+      'x': { name: 'x', type: 'number', value: { kind: 'raw', value: 1 } },
+    }});
+    s.addSet({ id: 'b', name: 'B', variables: {
+      'x': { name: 'x', type: 'number', value: { kind: 'raw', value: 2 } },
+    }});
+    s.setSetStatus('b', 'disabled');
+    const ctx = s.getFlatContext();
+    expect(ctx.get('x')?.value).toEqual({ kind: 'raw', value: 1 });
+  });
+
+  it('source set contributes values to the cascade', () => {
+    // With no explicit distinction yet, `source` behaves like `enabled` for
+    // cascade purposes. (The semantic split — reference-only — is a later feature.)
+    const s = new VariableStore();
+    s.addSet({ id: 'src', name: 'S', variables: {
+      'brand': { name: 'brand', type: 'number', value: { kind: 'raw', value: 42 } },
+    }});
+    s.setSetStatus('src', 'source');
+    expect(s.getFlatContext().get('brand')?.value).toEqual({ kind: 'raw', value: 42 });
+  });
+});
+
 describe('VariableStore.migrateLegacyDimensions', () => {
   it('promotes dimension variables based on binding hints', () => {
     const store = new VariableStore();
