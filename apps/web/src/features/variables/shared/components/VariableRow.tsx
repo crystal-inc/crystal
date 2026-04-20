@@ -1,6 +1,7 @@
 import { useMemo, type ReactNode } from 'react';
 import { rgbaToCss, isRGBA } from '@repo/paint';
 import type { Variable } from '@repo/engine/variables';
+import { ContextMenu } from '@repo/ui-kit/overlays/ContextMenu';
 import { useWorkspaceStore } from '@/features/editor/core/stores/workspace';
 import { useVariableVersion } from '../hooks/useVariables';
 import { useIsRefBroken } from '../hooks/useIsRefBroken';
@@ -8,13 +9,23 @@ import { typedValueToText } from '../domain/format';
 import { tryResolveToDisplay } from '../domain/resolve';
 import { ValuePreview } from './ValuePreview';
 
-interface VariableRowProps {
+export interface VariableRowContextMenuHandlers {
+  onRename?: (path: string) => void;
+  onDelete?: (path: string) => void;
+  onRenameGroup?: (prefix: string) => void;
+  onDuplicateGroup?: (prefix: string) => void;
+  onDeleteGroup?: (prefix: string) => void;
+}
+
+interface VariableRowProps extends VariableRowContextMenuHandlers {
   path: string;
   variable: Variable;
   onClick: () => void;
   icon?: ReactNode;
   /** 'chip' = compact pill (for grid), 'row' = full-width row with value preview (for lists). Default: 'chip'. */
   variant?: 'chip' | 'row';
+  /** When true, wraps the row in a ContextMenu exposing rename/delete + group operations. */
+  withContextMenu?: boolean;
 }
 
 function useVariableTooltip(path: string, variable: Variable): string {
@@ -54,7 +65,32 @@ function useIsUnresolved(variable: Variable): boolean {
   }, [variable, v]);
 }
 
-export function VariableRow({ path, variable, onClick, icon, variant = 'chip' }: VariableRowProps) {
+/**
+ * Returns the immediate dot-path parent group for the given variable path,
+ * or `null` if the path has no dots (top-level variable).
+ *
+ *   colors.brand.primary → "colors.brand"
+ *   opacity              → null
+ */
+function getParentGroup(path: string): string | null {
+  const idx = path.lastIndexOf('.');
+  if (idx === -1) return null;
+  return path.slice(0, idx);
+}
+
+export function VariableRow({
+  path,
+  variable,
+  onClick,
+  icon,
+  variant = 'chip',
+  withContextMenu = false,
+  onRename,
+  onDelete,
+  onRenameGroup,
+  onDuplicateGroup,
+  onDeleteGroup,
+}: VariableRowProps) {
   const leafName = path.split('.').pop() ?? path;
   const tooltip = useVariableTooltip(path, variable);
   const isRefBroken = useIsRefBroken(variable);
@@ -63,61 +99,106 @@ export function VariableRow({ path, variable, onClick, icon, variant = 'chip' }:
   // for expression-eval failures that aren't just missing refs.
   const unresolved = isRefBroken || isUnresolved;
 
-  if (variant === 'row') {
+  const button = (() => {
+    if (variant === 'row') {
+      return (
+        <button
+          type="button"
+          title={tooltip}
+          className={`flex items-center justify-between w-full px-3 py-1.5 text-left hover:bg-[var(--surface-hover)] transition-colors ${
+            unresolved ? 'border-l-2 border-red-400/60' : ''
+          }`}
+          onClick={onClick}
+        >
+          <span className="flex items-center gap-1.5 text-[11px] text-[var(--foreground)] truncate mr-2">
+            {icon}
+            {leafName}
+            {unresolved && <span className="w-1.5 h-1.5 rounded-full bg-red-400 shrink-0" />}
+          </span>
+          <ValuePreview variable={variable} />
+        </button>
+      );
+    }
+
+    // Color pills render as compact round swatches (no name visible) — mirrors
+    // Tokens Studio's grid display mode for color tokens. Name is shown on hover
+    // via the title attribute + in the tooltip.
+    if (variable.type === 'color' && variable.value.kind === 'raw' && isRGBA(variable.value.value)) {
+      return (
+        <button
+          type="button"
+          title={`${leafName}\n${tooltip}`}
+          className={`relative w-6 h-6 rounded-full border hover:ring-2 hover:ring-[var(--foreground-muted)] transition-all shrink-0 ${
+            unresolved ? 'border-red-400/60' : 'border-[var(--panel-separator)]'
+          }`}
+          style={{ backgroundColor: rgbaToCss(variable.value.value) }}
+          onClick={onClick}
+        >
+          {unresolved && (
+            <span className="absolute -top-0.5 -right-0.5 w-1.5 h-1.5 rounded-full bg-red-400" />
+          )}
+        </button>
+      );
+    }
+
     return (
       <button
         type="button"
         title={tooltip}
-        className={`flex items-center justify-between w-full px-3 py-1.5 text-left hover:bg-[var(--surface-hover)] transition-colors ${
-          unresolved ? 'border-l-2 border-red-400/60' : ''
+        className={`relative px-2.5 py-1 rounded-md text-[11px] font-medium text-[var(--foreground)] bg-[var(--panel-input-bg)] hover:bg-[var(--surface-hover)] transition-colors truncate max-w-[140px] flex items-center gap-1 ${
+          unresolved ? 'border-l-2 border-red-400/60 pl-2' : ''
         }`}
         onClick={onClick}
       >
-        <span className="flex items-center gap-1.5 text-[11px] text-[var(--foreground)] truncate mr-2">
-          {icon}
-          {leafName}
-          {unresolved && <span className="w-1.5 h-1.5 rounded-full bg-red-400 shrink-0" />}
-        </span>
-        <ValuePreview variable={variable} />
-      </button>
-    );
-  }
-
-  // Color pills render as compact round swatches (no name visible) — mirrors
-  // Tokens Studio's grid display mode for color tokens. Name is shown on hover
-  // via the title attribute + in the tooltip.
-  if (variable.type === 'color' && variable.value.kind === 'raw' && isRGBA(variable.value.value)) {
-    return (
-      <button
-        type="button"
-        title={`${leafName}\n${tooltip}`}
-        className={`relative w-6 h-6 rounded-full border hover:ring-2 hover:ring-[var(--foreground-muted)] transition-all shrink-0 ${
-          unresolved ? 'border-red-400/60' : 'border-[var(--panel-separator)]'
-        }`}
-        style={{ backgroundColor: rgbaToCss(variable.value.value) }}
-        onClick={onClick}
-      >
+        {icon}
+        {leafName}
         {unresolved && (
           <span className="absolute -top-0.5 -right-0.5 w-1.5 h-1.5 rounded-full bg-red-400" />
         )}
       </button>
     );
-  }
+  })();
+
+  if (!withContextMenu) return button;
+
+  const parentGroup = getParentGroup(path);
 
   return (
-    <button
-      type="button"
-      title={tooltip}
-      className={`relative px-2.5 py-1 rounded-md text-[11px] font-medium text-[var(--foreground)] bg-[var(--panel-input-bg)] hover:bg-[var(--surface-hover)] transition-colors truncate max-w-[140px] flex items-center gap-1 ${
-        unresolved ? 'border-l-2 border-red-400/60 pl-2' : ''
-      }`}
-      onClick={onClick}
-    >
-      {icon}
-      {leafName}
-      {unresolved && (
-        <span className="absolute -top-0.5 -right-0.5 w-1.5 h-1.5 rounded-full bg-red-400" />
-      )}
-    </button>
+    <ContextMenu>
+      <ContextMenu.Trigger>{button}</ContextMenu.Trigger>
+      <ContextMenu.Content>
+        {onRename && (
+          <ContextMenu.Item onSelect={() => onRename(path)}>Rename&hellip;</ContextMenu.Item>
+        )}
+        {parentGroup && (
+          <>
+            <ContextMenu.Separator />
+            {onRenameGroup && (
+              <ContextMenu.Item onSelect={() => onRenameGroup(parentGroup)}>
+                Rename group &ldquo;{parentGroup}&rdquo;&hellip;
+              </ContextMenu.Item>
+            )}
+            {onDuplicateGroup && (
+              <ContextMenu.Item onSelect={() => onDuplicateGroup(parentGroup)}>
+                Duplicate group
+              </ContextMenu.Item>
+            )}
+            {onDeleteGroup && (
+              <ContextMenu.Item onSelect={() => onDeleteGroup(parentGroup)} destructive>
+                Delete group&hellip;
+              </ContextMenu.Item>
+            )}
+          </>
+        )}
+        {onDelete && (
+          <>
+            <ContextMenu.Separator />
+            <ContextMenu.Item onSelect={() => onDelete(path)} destructive>
+              Delete variable
+            </ContextMenu.Item>
+          </>
+        )}
+      </ContextMenu.Content>
+    </ContextMenu>
   );
 }

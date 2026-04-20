@@ -10,10 +10,25 @@ interface VariableListProps {
   setId: string | null;
   onEditVariable?: (path: string) => void;
   onCreateVariable?: (type: VariableType) => void;
+  onRenameVariable?: (path: string) => void;
+  onDeleteVariable?: (path: string) => void;
+  onRenameGroup?: (prefix: string) => void;
+  onDuplicateGroup?: (prefix: string) => void;
+  onDeleteGroup?: (prefix: string) => void;
   searchQuery?: string;
 }
 
-export function VariableList({ setId, onEditVariable, onCreateVariable, searchQuery = '' }: VariableListProps) {
+export function VariableList({
+  setId,
+  onEditVariable,
+  onCreateVariable,
+  onRenameVariable,
+  onDeleteVariable,
+  onRenameGroup,
+  onDuplicateGroup,
+  onDeleteGroup,
+  searchQuery = '',
+}: VariableListProps) {
   const set = useVariableSet(setId ?? '');
   const [collapsedTypes, setCollapsedTypes] = useState<Set<string>>(() => new Set());
   const [showEmpty, setShowEmpty] = useState(false);
@@ -112,6 +127,12 @@ export function VariableList({ setId, onEditVariable, onCreateVariable, searchQu
                       path={path}
                       variable={variable}
                       onClick={() => onEditVariable?.(path)}
+                      withContextMenu
+                      onRename={onRenameVariable}
+                      onDelete={onDeleteVariable}
+                      onRenameGroup={onRenameGroup}
+                      onDuplicateGroup={onDuplicateGroup}
+                      onDeleteGroup={onDeleteGroup}
                     />
                   ))}
                 </div>

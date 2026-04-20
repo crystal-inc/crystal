@@ -66,6 +66,15 @@ interface WorkspaceState {
     opts: { updateConsumers: boolean },
   ) => RemapReport;
 
+  // Variable groups (dot-path prefix operations)
+  renameVariableGroup: (
+    setId: string,
+    oldPrefix: string,
+    newPrefix: string,
+  ) => { variablesUpdated: string[]; nodesUpdated: string[] };
+  duplicateVariableGroup: (setId: string, prefix: string) => void;
+  deleteVariableGroup: (setId: string, prefix: string) => void;
+
   // Variable Modes
   addVariableMode: (mode: VariableMode) => void;
   updateVariableMode: (id: string, partial: Partial<Omit<VariableMode, 'id'>>) => void;
@@ -383,6 +392,90 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
     workspace.updatedAt = Date.now();
     set((s) => ({ wsVersion: s.wsVersion + 1 }));
     return report;
+  },
+
+  // ── Variable Groups (dot-path prefix ops) ────────────────────────
+
+  renameVariableGroup: (setId, oldPrefix, newPrefix) => {
+    getHistoryManager().capture(`Rename group ${oldPrefix}`);
+    const { workspace } = get();
+    if (!workspace) return { variablesUpdated: [], nodesUpdated: [] };
+    const variableSet = workspace.variableStore.getSet(setId);
+    if (!variableSet) return { variablesUpdated: [], nodesUpdated: [] };
+
+    const matching = Object.keys(variableSet.variables).filter(
+      (p) => p === oldPrefix || p.startsWith(oldPrefix + '.'),
+    );
+    const pages = [...workspace.getPages()].map((p) => ({ id: p.id, graph: p.graph }));
+    const allReports: RemapReport[] = [];
+    const touchedPaths = new Set<string>();
+    for (const oldPath of matching) {
+      const newPath = newPrefix + oldPath.slice(oldPrefix.length);
+      touchedPaths.add(oldPath);
+      touchedPaths.add(newPath);
+      const report = workspace.variableStore.renameVariable(setId, oldPath, newPath, {
+        updateConsumers: true,
+        pages,
+      });
+      allReports.push(report);
+    }
+    propagateVariableChange(workspace, touchedPaths);
+    workspace.updatedAt = Date.now();
+    set((s) => ({ wsVersion: s.wsVersion + 1 }));
+    return {
+      variablesUpdated: allReports.flatMap((r) => r.variablesUpdated),
+      nodesUpdated: [...new Set(allReports.flatMap((r) => r.nodesUpdated))],
+    };
+  },
+
+  duplicateVariableGroup: (setId, prefix) => {
+    getHistoryManager().capture(`Duplicate group ${prefix}`);
+    const { workspace } = get();
+    if (!workspace) return;
+    const variableSet = workspace.variableStore.getSet(setId);
+    if (!variableSet) return;
+
+    const matching = Object.entries(variableSet.variables).filter(
+      ([p]) => p === prefix || p.startsWith(prefix + '.'),
+    );
+    // Find a unique new prefix suffix.
+    let newPrefix = `${prefix}-copy`;
+    let i = 1;
+    while (
+      Object.keys(variableSet.variables).some(
+        (p) => p === newPrefix || p.startsWith(newPrefix + '.'),
+      )
+    ) {
+      i++;
+      newPrefix = `${prefix}-copy-${i}`;
+    }
+    for (const [oldPath, variable] of matching) {
+      const newPath = newPrefix + oldPath.slice(prefix.length);
+      workspace.variableStore.setVariable(setId, newPath, {
+        ...structuredClone(variable),
+        name: newPath,
+      });
+    }
+    workspace.updatedAt = Date.now();
+    set((s) => ({ wsVersion: s.wsVersion + 1 }));
+  },
+
+  deleteVariableGroup: (setId, prefix) => {
+    getHistoryManager().capture(`Delete group ${prefix}`);
+    const { workspace } = get();
+    if (!workspace) return;
+    const variableSet = workspace.variableStore.getSet(setId);
+    if (!variableSet) return;
+
+    const matching = Object.keys(variableSet.variables).filter(
+      (p) => p === prefix || p.startsWith(prefix + '.'),
+    );
+    for (const oldPath of matching) {
+      workspace.variableStore.removeVariable(setId, oldPath);
+    }
+    propagateVariableChange(workspace, new Set(matching));
+    workspace.updatedAt = Date.now();
+    set((s) => ({ wsVersion: s.wsVersion + 1 }));
   },
 
   // ── Variable Modes ───────────────────────────────────────────────

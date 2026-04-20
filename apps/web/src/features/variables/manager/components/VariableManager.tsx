@@ -4,7 +4,7 @@ import { cn } from '@repo/ui-kit/utils/cn';
 import { Dialog } from '@repo/ui-kit/containers/Dialog';
 import type { VariableType } from '@repo/engine/variables';
 import { useVariableManagerVisibility } from '../hooks/useVariableManagerVisibility';
-import { useVariableSets } from '../../shared/hooks';
+import { useVariableSets, useVariableActions } from '../../shared/hooks';
 import { SetsSidebar } from './SetsSidebar';
 import { ModeSelector } from '../../modes/components/ModeSelector';
 import { VariableList } from './VariableList';
@@ -12,6 +12,8 @@ import { EditVariableModal } from './EditVariableModal';
 import { InspectView } from './InspectView';
 import { JsonView } from './JsonView';
 import { ModeDirtyIndicator } from './ModeDirtyIndicator';
+import { RenameDialog } from './RenameDialog';
+import { GroupRenameDialog } from './GroupRenameDialog';
 import { exportVariables, importVariables } from '../../shared/operations/importExport';
 
 type ManagerTab = 'list' | 'inspect' | 'json';
@@ -61,11 +63,18 @@ function ExpandedContent() {
   const [activeSetId, setActiveSetId] = useState<string | null>(null);
   const [editingPath, setEditingPath] = useState<string | null>(null);
   const [creatingType, setCreatingType] = useState<VariableType | null>(null);
+  const [renamingPath, setRenamingPath] = useState<string | null>(null);
+  const [groupRename, setGroupRename] = useState<{ prefix: string } | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
   const [activeTab, setActiveTab] = useState<ManagerTab>('list');
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const sets = useVariableSets();
+  const {
+    removeVariable,
+    duplicateVariableGroup,
+    deleteVariableGroup,
+  } = useVariableActions();
   const showEditModal = editingPath !== null || creatingType !== null;
 
   // Deferred so typing stays responsive while filtering runs on lower priority
@@ -88,12 +97,40 @@ function ExpandedContent() {
     setCreatingType(null);
   }, []);
 
+  const handleDeleteVariable = useCallback(
+    (path: string) => {
+      if (!activeSetId) return;
+      if (!confirm(`Delete variable "${path}"?`)) return;
+      removeVariable(activeSetId, path);
+    },
+    [activeSetId, removeVariable],
+  );
+
+  const handleDuplicateGroup = useCallback(
+    (prefix: string) => {
+      if (!activeSetId) return;
+      duplicateVariableGroup(activeSetId, prefix);
+    },
+    [activeSetId, duplicateVariableGroup],
+  );
+
+  const handleDeleteGroup = useCallback(
+    (prefix: string) => {
+      if (!activeSetId) return;
+      if (!confirm(`Delete group "${prefix}" and all variables under it?`)) return;
+      deleteVariableGroup(activeSetId, prefix);
+    },
+    [activeSetId, deleteVariableGroup],
+  );
+
   return (
     <>
       {/* Header */}
       <div data-dialog-header className="flex items-center justify-between px-4 py-3 border-b border-[var(--panel-separator)] cursor-grab active:cursor-grabbing shrink-0">
         <span className="text-sm font-medium text-[var(--foreground)]">Variables</span>
         <div className="flex items-center gap-1">
+          {/* TODO(phase4): Bulk Remap Modal — power-user feature to rewrite
+              many variable paths at once. Hook up here once prioritized. */}
           <ModeSelector />
           <ModeDirtyIndicator />
           <input
@@ -155,7 +192,17 @@ function ExpandedContent() {
                 onChange={(e) => setSearchQuery(e.target.value)}
                 className="w-full px-3 py-1.5 text-[11px] bg-[var(--panel-input-bg)] text-[var(--foreground)] border-b border-[var(--panel-separator)] outline-none placeholder:text-[var(--foreground-muted)]"
               />
-              <VariableList setId={activeSetId} onEditVariable={setEditingPath} onCreateVariable={setCreatingType} searchQuery={deferredQuery} />
+              <VariableList
+                setId={activeSetId}
+                onEditVariable={setEditingPath}
+                onCreateVariable={setCreatingType}
+                onRenameVariable={setRenamingPath}
+                onDeleteVariable={handleDeleteVariable}
+                onRenameGroup={(prefix) => setGroupRename({ prefix })}
+                onDuplicateGroup={handleDuplicateGroup}
+                onDeleteGroup={handleDeleteGroup}
+                searchQuery={deferredQuery}
+              />
             </>
           )}
           {activeTab === 'inspect' && (
@@ -176,6 +223,24 @@ function ExpandedContent() {
           editPath={editingPath}
           defaultType={creatingType}
           onClose={handleCloseEdit}
+        />
+      )}
+
+      {renamingPath !== null && activeSetId && (
+        <RenameDialog
+          open
+          setId={activeSetId}
+          oldPath={renamingPath}
+          onClose={() => setRenamingPath(null)}
+        />
+      )}
+
+      {groupRename && activeSetId && (
+        <GroupRenameDialog
+          open
+          setId={activeSetId}
+          oldPrefix={groupRename.prefix}
+          onClose={() => setGroupRename(null)}
         />
       )}
     </>
