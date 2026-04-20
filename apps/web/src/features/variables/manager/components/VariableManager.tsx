@@ -4,7 +4,7 @@ import { cn } from '@repo/ui-kit/utils/cn';
 import { Dialog } from '@repo/ui-kit/containers/Dialog';
 import type { VariableType } from '@repo/engine/variables';
 import { useVariableManagerVisibility } from '../hooks/useVariableManagerVisibility';
-import { useVariableSets, useVariableActions } from '../../shared/hooks';
+import { useVariableSets, useVariableActions, useBaseFontSize } from '../../shared/hooks';
 import { SetsSidebar } from './SetsSidebar';
 import { ModeSelector } from '../../modes/components/ModeSelector';
 import { VariableList } from './VariableList';
@@ -133,6 +133,7 @@ function ExpandedContent() {
               many variable paths at once. Hook up here once prioritized. */}
           <ModeSelector />
           <ModeDirtyIndicator />
+          <BaseFontSizeInput />
           <input
             ref={fileInputRef}
             type="file"
@@ -261,5 +262,34 @@ function HeaderButton({ title, onClick, children }: { title?: string; onClick: (
     >
       {children}
     </button>
+  );
+}
+
+/**
+ * Base font size input — drives rem-unit resolution across the workspace.
+ * Writes through to `VariableStore.setBaseFontSize`, which bumps the store
+ * version and triggers a full re-propagation via workspace.ts.
+ */
+function BaseFontSizeInput() {
+  const [value, setValue] = useBaseFontSize();
+  return (
+    <label
+      className="flex items-center gap-1 px-1.5 text-[10px] text-[var(--foreground-muted)]"
+      title="Base font size — used for rem-unit resolution"
+    >
+      <span>Base:</span>
+      <input
+        type="number"
+        min={1}
+        max={100}
+        value={value}
+        onChange={(e) => {
+          const n = parseFloat(e.target.value);
+          if (Number.isFinite(n) && n > 0) setValue(n);
+        }}
+        className="h-6 w-10 px-1 rounded-md text-[10px] bg-[var(--panel-input-bg)] text-[var(--foreground)] border-none outline-none"
+      />
+      <span>px</span>
+    </label>
   );
 }

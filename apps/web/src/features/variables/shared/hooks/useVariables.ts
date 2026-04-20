@@ -34,6 +34,7 @@ export function useVariableActions() {
       updateVariableCollection: s.updateVariableCollection,
       removeVariableCollection: s.removeVariableCollection,
       setActiveVariableMode: s.setActiveVariableMode,
+      setBaseFontSize: s.setBaseFontSize,
     })),
   );
 }
@@ -67,6 +68,18 @@ function useWorkspaceSnapshot<T>(selector: (ws: Workspace) => T): T | undefined 
 // ---------------------------------------------------------------------------
 // Public hooks
 // ---------------------------------------------------------------------------
+
+/**
+ * Subscribes to the workspace's base font size (px). Re-renders whenever
+ * wsVersion bumps — acceptable because this drives a single numeric input
+ * in the Variable Manager header.
+ */
+const selectBaseFontSize = (ws: Workspace) => ws.variableStore.getBaseFontSize();
+export function useBaseFontSize(): [number, (v: number) => void] {
+  const value = useWorkspaceSnapshot(selectBaseFontSize) ?? 16;
+  const { setBaseFontSize } = useVariableActions();
+  return [value, setBaseFontSize];
+}
 
 /**
  * Returns all variable sets as a fresh Map snapshot.

@@ -91,6 +91,9 @@ interface WorkspaceState {
   // Active modes
   setActiveVariableMode: (collectionId: string, modeId: string) => void;
 
+  // Base font size (px) for rem-unit resolution
+  setBaseFontSize: (value: number) => void;
+
   save: () => Promise<void>;
 }
 
@@ -570,6 +573,18 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
     }
 
     workspace.variableStore.setActiveVariableMode(collectionId, modeId);
+    propagateVariableModeChange(workspace);
+    workspace.updatedAt = Date.now();
+    set((s) => ({ wsVersion: s.wsVersion + 1 }));
+  },
+
+  // ── Base font size ───────────────────────────────────────────────
+
+  setBaseFontSize: (value) => {
+    getHistoryManager().capture('Change base font size', { coalesceKey: 'base-font-size' });
+    const { workspace } = get();
+    if (!workspace) return;
+    workspace.variableStore.setBaseFontSize(value);
     propagateVariableModeChange(workspace);
     workspace.updatedAt = Date.now();
     set((s) => ({ wsVersion: s.wsVersion + 1 }));

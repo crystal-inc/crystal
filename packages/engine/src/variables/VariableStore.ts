@@ -90,6 +90,9 @@ export class VariableStore {
   private setOrder: string[] = [];
   private setStatuses = new Map<string, SetStatus>();
 
+  /** Base font size (px) used by rem-unit resolution. Defaults to 16. */
+  private baseFontSize = 16;
+
   private flatContext = new Map<string, Variable>();
   private contextCache = new Map<string, Map<string, Variable>>();
   private version = 0;
@@ -406,6 +409,19 @@ export class VariableStore {
     this.flatContext = this.buildFlatContext(this.activeModes);
   }
 
+  // --- Base font size (rem-unit resolution) ---
+
+  getBaseFontSize(): number {
+    return this.baseFontSize;
+  }
+
+  setBaseFontSize(value: number): void {
+    if (!Number.isFinite(value) || value <= 0) return;
+    this.baseFontSize = value;
+    this.version++;
+    this.invalidateAndRebuild();
+  }
+
   // --- Version ---
 
   getVersion(): number {
@@ -422,6 +438,7 @@ export class VariableStore {
       activeModes: new Map(this.activeModes),
       setOrder: [...this.setOrder],
       setStatuses: new Map(this.setStatuses),
+      baseFontSize: this.baseFontSize,
     };
   }
 
@@ -432,6 +449,7 @@ export class VariableStore {
     this.activeModes = new Map(snapshot.activeModes);
     this.setOrder = [...(snapshot.setOrder ?? Array.from(this.sets.keys()))];
     this.setStatuses = new Map(snapshot.setStatuses ?? []);
+    this.baseFontSize = snapshot.baseFontSize ?? 16;
     this.rebuildFlatContext();
     this.contextCache.clear();
     this.version++;
