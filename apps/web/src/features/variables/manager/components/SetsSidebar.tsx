@@ -2,7 +2,13 @@ import { useEffect, useState } from 'react';
 import { Plus, Check, X } from 'lucide-react';
 import { ContextMenu } from '@repo/ui-kit/overlays/ContextMenu';
 import { generateId } from '@repo/shared/utils/id';
-import { useVariableSets, useVariableActions, useSetStatuses } from '../../shared/hooks';
+import type { VariableSet } from '@repo/engine/variables';
+import {
+  useVariableSets,
+  useVariableActions,
+  useSetStatuses,
+  useSetOrder,
+} from '../../shared/hooks';
 import { SetRow } from './SetRow';
 
 interface SetsSidebarProps {
@@ -14,6 +20,7 @@ interface SetsSidebarProps {
 
 export function SetsSidebar({ activeSetId, onActiveSetChange, searchMatches }: SetsSidebarProps) {
   const sets = useVariableSets();
+  const setOrder = useSetOrder();
   const setStatuses = useSetStatuses();
   const { addVariableSet, updateVariableSet, removeVariableSet } = useVariableActions();
   const [isCreating, setIsCreating] = useState(false);
@@ -79,12 +86,15 @@ export function SetsSidebar({ activeSetId, onActiveSetChange, searchMatches }: S
     setNewName('');
   }
 
+  const orderedSets = setOrder
+    .map((id) => sets.get(id))
+    .filter((s): s is VariableSet => !!s)
+    .filter((set) => !searchMatches || searchMatches.has(set.id));
+
   return (
     <div className="flex flex-col w-[180px] border-r border-[var(--panel-separator)]">
       <div className="flex-1 overflow-y-auto p-2 flex flex-col gap-0.5">
-        {[...sets.values()]
-          .filter((set) => !searchMatches || searchMatches.has(set.id))
-          .map((set) => (
+        {orderedSets.map((set) => (
           <ContextMenu key={set.id}>
             <ContextMenu.Trigger>
               <SetRow

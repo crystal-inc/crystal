@@ -6,6 +6,7 @@ import type {
   VariableSet,
   VariableMode,
   VariableCollection,
+  SetStatus as EngineSetStatus,
 } from '@repo/engine/variables';
 
 /**
@@ -18,6 +19,8 @@ export function useVariableActions() {
       addVariableSet: s.addVariableSet,
       updateVariableSet: s.updateVariableSet,
       removeVariableSet: s.removeVariableSet,
+      reorderVariableSets: s.reorderVariableSets,
+      setVariableSetStatus: s.setVariableSetStatus,
       setVariable: s.setVariable,
       removeVariable: s.removeVariable,
       addVariableMode: s.addVariableMode,
@@ -121,31 +124,32 @@ export function useActiveVariableModes(): ReadonlyMap<string, string> {
   return useWorkspaceSnapshot(selector) ?? EMPTY_MAP;
 }
 
-export type SetStatus = 'enabled' | 'source' | 'disabled';
+export type SetStatus = EngineSetStatus;
 
 /**
- * Resolves each set's effective status from the currently-active modes.
+ * Returns the authoritative display order of variable sets from the store.
+ * Mirrors cascade resolution order — later sets override earlier ones.
+ */
+export function useSetOrder(): readonly string[] {
+  const selector = useCallback(
+    (ws: Workspace) => [...ws.variableStore.getSetOrder()],
+    [],
+  );
+  return useWorkspaceSnapshot(selector) ?? EMPTY_ARRAY;
+}
+
+/**
+ * Returns the live per-set status map, read directly from VariableStore.
  *
- * Walks every active mode's `selectedSets` and produces a flat
- * `Map<setId, SetStatus>`. If multiple active modes configure the same set
- * with different statuses, the last one wins (mirrors cascade resolution).
- * Sets not referenced by any active mode are omitted from the result.
- *
- * Returns an empty Map when no modes are active — callers should treat that
- * as "no mode-driven status to display".
+ * The store is the source of truth — when a mode becomes active, mode-apply
+ * writes into the live `setStatuses` via `setSetStatus()`. Until then the
+ * defaults (`enabled` for every set) are returned.
  */
 export function useSetStatuses(): ReadonlyMap<string, SetStatus> {
   const selector = useCallback((ws: Workspace) => {
-    const active = ws.variableStore.getActiveVariableModes();
-    if (active.size === 0) return new Map<string, SetStatus>();
-    const modes = ws.variableStore.getVariableModes();
     const statuses = new Map<string, SetStatus>();
-    for (const modeId of active.values()) {
-      const mode = modes.get(modeId);
-      if (!mode) continue;
-      for (const cfg of mode.selectedSets) {
-        statuses.set(cfg.setId, cfg.status);
-      }
+    for (const setId of ws.variableStore.getSetOrder()) {
+      statuses.set(setId, ws.variableStore.getSetStatus(setId));
     }
     return statuses;
   }, []);
@@ -154,4 +158,5 @@ export function useSetStatuses(): ReadonlyMap<string, SetStatus> {
 
 
 const EMPTY_MAP = new Map();
+const EMPTY_ARRAY: readonly string[] = [];
 const EMPTY_SET_STATUSES: ReadonlyMap<string, SetStatus> = new Map();

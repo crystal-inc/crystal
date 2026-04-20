@@ -13,6 +13,7 @@ import type {
   VariableStoreSnapshot,
   Variable,
   BindingTarget,
+  SetStatus,
 } from '@repo/engine/variables';
 import {
   propagateVariableChange,
@@ -50,6 +51,8 @@ interface WorkspaceState {
   addVariableSet: (set: VariableSet) => void;
   updateVariableSet: (id: string, partial: Partial<Omit<VariableSet, 'id'>>) => void;
   removeVariableSet: (id: string) => void;
+  reorderVariableSets: (newOrder: string[]) => void;
+  setVariableSetStatus: (id: string, status: SetStatus) => void;
 
   // Variables within sets
   setVariable: (setId: string, path: string, variable: Variable) => void;
@@ -305,6 +308,24 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
     const { workspace } = get();
     if (!workspace) return;
     workspace.variableStore.removeSet(id);
+    workspace.updatedAt = Date.now();
+    set((s) => ({ wsVersion: s.wsVersion + 1 }));
+  },
+
+  reorderVariableSets: (newOrder) => {
+    const { workspace } = get();
+    if (!workspace) return;
+    workspace.variableStore.reorderSets(newOrder);
+    propagateVariableModeChange(workspace);
+    workspace.updatedAt = Date.now();
+    set((s) => ({ wsVersion: s.wsVersion + 1 }));
+  },
+
+  setVariableSetStatus: (id, status) => {
+    const { workspace } = get();
+    if (!workspace) return;
+    workspace.variableStore.setSetStatus(id, status);
+    propagateVariableModeChange(workspace);
     workspace.updatedAt = Date.now();
     set((s) => ({ wsVersion: s.wsVersion + 1 }));
   },
