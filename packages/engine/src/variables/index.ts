@@ -4,6 +4,7 @@ export {
   VariableStore,
   rewriteRefsInTypedValue,
   rewriteExpression,
+  type RemapGraph,
   type RemapOptions,
   type RemapReport,
 } from './VariableStore';
@@ -23,3 +24,4 @@ export {
   type UsageInfo,
   type UsageLocation,
 } from './usage';
+export { validateValue, validateName, type ValidationResult } from './validation';
