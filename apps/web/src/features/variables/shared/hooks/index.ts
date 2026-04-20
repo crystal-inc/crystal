@@ -3,11 +3,11 @@ export {
   useVariableVersion,
   useVariableSets,
   useVariableSet,
-  useVariableThemes,
-  useVariableThemeGroups,
-  useActiveVariableThemes,
+  useVariableModes,
+  useVariableCollections,
+  useActiveVariableModes,
 } from './useVariables';
 export { useNodeBindings, getBindingForTarget } from './useNodeBindings';
 export { useDetachOnEdit } from './useAutoDetach';
-export { useThemeOverrides } from './useThemeOverrides';
+export { useModeOverrides } from './useModeOverrides';
 export { useSyncedText } from './useSyncedText';

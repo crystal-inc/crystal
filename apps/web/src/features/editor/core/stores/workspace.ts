@@ -8,12 +8,12 @@ import {
 } from '@repo/engine/workspace';
 import type {
   VariableSet,
-  VariableTheme,
-  VariableThemeGroup,
+  VariableMode,
+  VariableCollection,
   VariableStoreSnapshot,
   Variable,
 } from '@repo/engine/variables';
-import { propagateVariableChange, propagateVariableThemeChange } from '@repo/engine/variables';
+import { propagateVariableChange, propagateVariableModeChange } from '@repo/engine/variables';
 import { storage } from '../storage';
 import { useSceneStore } from './scene';
 import { useViewportStore } from './viewport';
@@ -50,21 +50,21 @@ interface WorkspaceState {
   setVariable: (setId: string, path: string, variable: Variable) => void;
   removeVariable: (setId: string, path: string) => void;
 
-  // Variable Themes
-  addVariableTheme: (theme: VariableTheme) => void;
-  updateVariableTheme: (id: string, partial: Partial<Omit<VariableTheme, 'id'>>) => void;
-  removeVariableTheme: (id: string) => void;
+  // Variable Modes
+  addVariableMode: (mode: VariableMode) => void;
+  updateVariableMode: (id: string, partial: Partial<Omit<VariableMode, 'id'>>) => void;
+  removeVariableMode: (id: string) => void;
 
-  // Variable Theme Groups
-  addVariableThemeGroup: (group: VariableThemeGroup) => void;
-  updateVariableThemeGroup: (id: string, partial: Partial<Omit<VariableThemeGroup, 'id'>>) => void;
-  removeVariableThemeGroup: (id: string) => void;
+  // Variable Collections
+  addVariableCollection: (collection: VariableCollection) => void;
+  updateVariableCollection: (id: string, partial: Partial<Omit<VariableCollection, 'id'>>) => void;
+  removeVariableCollection: (id: string) => void;
 
   // Variable Store (bulk replace)
   replaceVariableStore: (snapshot: VariableStoreSnapshot) => void;
 
-  // Active themes
-  setActiveVariableTheme: (groupId: string, themeId: string) => void;
+  // Active modes
+  setActiveVariableMode: (collectionId: string, modeId: string) => void;
 
   save: () => Promise<void>;
 }
@@ -288,54 +288,54 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
     set((s) => ({ wsVersion: s.wsVersion + 1 }));
   },
 
-  // ── Variable Themes ───────────────────────────────────────────────
+  // ── Variable Modes ───────────────────────────────────────────────
 
-  addVariableTheme: (theme) => {
+  addVariableMode: (mode) => {
     const { workspace } = get();
     if (!workspace) return;
-    workspace.variableStore.addVariableTheme(theme);
+    workspace.variableStore.addVariableMode(mode);
     workspace.updatedAt = Date.now();
     set((s) => ({ wsVersion: s.wsVersion + 1 }));
   },
 
-  updateVariableTheme: (id, partial) => {
+  updateVariableMode: (id, partial) => {
     const { workspace } = get();
     if (!workspace) return;
-    workspace.variableStore.updateVariableTheme(id, partial);
+    workspace.variableStore.updateVariableMode(id, partial);
     workspace.updatedAt = Date.now();
     set((s) => ({ wsVersion: s.wsVersion + 1 }));
   },
 
-  removeVariableTheme: (id) => {
+  removeVariableMode: (id) => {
     const { workspace } = get();
     if (!workspace) return;
-    workspace.variableStore.removeVariableTheme(id);
+    workspace.variableStore.removeVariableMode(id);
     workspace.updatedAt = Date.now();
     set((s) => ({ wsVersion: s.wsVersion + 1 }));
   },
 
-  // ── Variable Theme Groups ─────────────────────────────────────────
+  // ── Variable Collections ─────────────────────────────────────────
 
-  addVariableThemeGroup: (group) => {
+  addVariableCollection: (collection) => {
     const { workspace } = get();
     if (!workspace) return;
-    workspace.variableStore.addVariableThemeGroup(group);
+    workspace.variableStore.addVariableCollection(collection);
     workspace.updatedAt = Date.now();
     set((s) => ({ wsVersion: s.wsVersion + 1 }));
   },
 
-  updateVariableThemeGroup: (id, partial) => {
+  updateVariableCollection: (id, partial) => {
     const { workspace } = get();
     if (!workspace) return;
-    workspace.variableStore.updateVariableThemeGroup(id, partial);
+    workspace.variableStore.updateVariableCollection(id, partial);
     workspace.updatedAt = Date.now();
     set((s) => ({ wsVersion: s.wsVersion + 1 }));
   },
 
-  removeVariableThemeGroup: (id) => {
+  removeVariableCollection: (id) => {
     const { workspace } = get();
     if (!workspace) return;
-    workspace.variableStore.removeVariableThemeGroup(id);
+    workspace.variableStore.removeVariableCollection(id);
     workspace.updatedAt = Date.now();
     set((s) => ({ wsVersion: s.wsVersion + 1 }));
   },
@@ -347,17 +347,17 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
     if (!workspace) return;
     workspace.variableStore.restore(snapshot);
     workspace.updatedAt = Date.now();
-    propagateVariableThemeChange(workspace);
+    propagateVariableModeChange(workspace);
     set((s) => ({ wsVersion: s.wsVersion + 1 }));
   },
 
-  // ── Active themes ─────────────────────────────────────────────────
+  // ── Active modes ─────────────────────────────────────────────────
 
-  setActiveVariableTheme: (groupId, themeId) => {
+  setActiveVariableMode: (collectionId, modeId) => {
     const { workspace } = get();
     if (!workspace) return;
-    workspace.variableStore.setActiveVariableTheme(groupId, themeId);
-    propagateVariableThemeChange(workspace);
+    workspace.variableStore.setActiveVariableMode(collectionId, modeId);
+    propagateVariableModeChange(workspace);
     workspace.updatedAt = Date.now();
     set((s) => ({ wsVersion: s.wsVersion + 1 }));
   },

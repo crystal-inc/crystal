@@ -251,31 +251,31 @@ interface VariableSet {
 
 **Variable types:** 12 atomic (`color`, `dimension`, `number`, `boolean`, `string`, `opacity`, `fontFamily`, `fontWeight`, `textCase`, `textDecoration`, `duration`, `cubicBezier`) + 5 composite (`typography`, `boxShadow`, `border`, `gradient`, `composition`).
 
-### Themes
+### Modes
 
-Multi-dimensional theming — each dimension switches independently:
+Multi-dimensional theming — each collection switches independently:
 
 ```
-Group "Color Mode":  [Light*, Dark]       ← one active
-Group "Brand":       [Brand A*, Brand B]  ← one active
+Collection "Color Mode":  [Light*, Dark]       ← one active
+Collection "Brand":       [Brand A*, Brand B]  ← one active
 ```
 
 ```ts
-interface VariableTheme {
+interface VariableMode {
   id: string;
   name: string;
   group: string;
-  selectedSets: ThemeSetConfig[];  // which sets are enabled/source/disabled
+  selectedSets: ModeSetConfig[];  // which sets are enabled/source/disabled
 }
 
-interface VariableThemeGroup {
+interface VariableCollection {
   id: string;
   name: string;
-  themeIds: string[];
+  modeIds: string[];
 }
 ```
 
-Themes select which sets are active. When theme changes, `VariableStore` pre-computes a **flattened context** — O(1) lookup for resolution.
+Modes select which sets are active. When a mode changes, `VariableStore` pre-computes a **flattened context** — O(1) lookup for resolution.
 
 ### Node Binding
 
@@ -283,7 +283,7 @@ Variables bind to node properties via `VariableBindingsComponent`:
 
 ```ts
 variableBindings?: { bindings: Record<string, VariableBinding> }  // targetKey → binding
-variableThemeOverrides?: { overrides: Record<string, string> }    // groupId → themeId (per-node)
+variableModeOverrides?: { overrides: Record<string, string> }    // collectionId → modeId (per-node)
 ```
 
 `BindingTarget` defines what can be bound: transform fields, fill/stroke paint+opacity, effect properties, cornerRadius, text properties, appearance opacity.
@@ -292,8 +292,8 @@ variableThemeOverrides?: { overrides: Record<string, string> }    // groupId →
 
 - `resolveValue()` handles raw, reference (with cycle detection), and expression (recursive descent parser with `+−×÷`, `round/ceil/floor`, `{references}`)
 - `propagateVariableChange()` — on variable mutation, re-resolves all bound nodes
-- `propagateVariableThemeChange()` — on theme switch, rebuilds flat context and re-resolves ALL bindings
-- Per-node overrides: `VariableThemeOverridesComponent` on a frame overrides theme for that subtree
+- `propagateVariableModeChange()` — on mode switch, rebuilds flat context and re-resolves ALL bindings
+- Per-node overrides: `VariableModeOverridesComponent` on a frame overrides mode for that subtree
 
 ### Serialization (DTCG)
 

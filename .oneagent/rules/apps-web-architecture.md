@@ -197,11 +197,11 @@ features/variables/
 │   └── hooks/            — usePickerFilter (uses canBindVariable for type+scope filtering)
 ├── shared/               — Cross-cutting code used by manager, picker, themes, and editor properties
 │   ├── components/       — VariableBindTrigger, ValuePreview, ReferenceInput
-│   ├── hooks/            — useVariables, useNodeBindings, useAutoDetach, useThemeOverrides
+│   ├── hooks/            — useVariables, useNodeBindings, useAutoDetach, useModeOverrides
 │   ├── operations/       — importExport (VariableStore-only mutations)
 │   └── constants/        — type groups, labels, options
-├── themes/               — Theme management modal (create/edit themes + groups)
-└── theme-switcher/       — Persistent bar above canvas for quick theme switching
+├── modes/                — Mode management modal (create/edit modes + collections)
+└── mode-switcher/        — Persistent bar above canvas for quick mode switching
 ```
 
 ### Cross-Feature Dependencies
@@ -227,9 +227,9 @@ Variables bind to node properties via `PropertyInput`/`ColorInput` with `nodeId`
 
 Auto-detach: `useDetachOnEdit(nodeId)` returns a `detach(target)` function — called before manual property edits to remove the binding.
 
-### Per-Node Theme Overrides
+### Per-Node Mode Overrides
 
-`ThemeOverrideSection` in properties panel (visible on frames when theme groups exist). Dropdown per theme group to override the active theme for that frame and descendants. Uses `useThemeOverrides(nodeId)` hook.
+`ModeOverrideSection` in properties panel (visible on frames when collections exist). Dropdown per collection to override the active mode for that frame and descendants. Uses `useModeOverrides(nodeId)` hook.
 
 ### Operations Split
 
@@ -241,7 +241,7 @@ Auto-detach: `useDetachOnEdit(nodeId)` returns a `detach(target)` function — c
 ### Reactivity Pattern
 
 - **Per-node version**: `useSceneStore((s) => s.getNodeVersion(nodeId))` for surgical re-renders in property hooks and binding hooks
-- **Workspace version**: `useWorkspaceStore((s) => s.wsVersion)` for variable set/theme changes
+- **Workspace version**: `useWorkspaceStore((s) => s.wsVersion)` for variable set/mode changes
 - **React Compiler safe**: `useMemo` + `getState()` + `new Map()` snapshots to avoid stale mutable references
 
 ## Entry Point

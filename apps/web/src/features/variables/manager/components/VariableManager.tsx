@@ -6,7 +6,7 @@ import type { VariableType } from '@repo/engine/variables';
 import { useVariableManagerVisibility } from '../hooks/useVariableManagerVisibility';
 import { useVariableSets } from '../../shared/hooks';
 import { SetsSidebar } from './SetsSidebar';
-import { ThemeSelector } from '../../themes/components/ThemeSelector';
+import { ModeSelector } from '../../modes/components/ModeSelector';
 import { VariableList } from './VariableList';
 import { EditVariableModal } from './EditVariableModal';
 import { InspectView } from './InspectView';
@@ -93,7 +93,7 @@ function ExpandedContent() {
       <div data-dialog-header className="flex items-center justify-between px-4 py-3 border-b border-[var(--panel-separator)] cursor-grab active:cursor-grabbing shrink-0">
         <span className="text-sm font-medium text-[var(--foreground)]">Variables</span>
         <div className="flex items-center gap-1">
-          <ThemeSelector />
+          <ModeSelector />
           <input
             ref={fileInputRef}
             type="file"

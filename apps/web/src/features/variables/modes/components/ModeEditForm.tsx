@@ -1,24 +1,24 @@
 import { useState } from 'react';
-import type { VariableTheme, ThemeSetConfig } from '@repo/engine/variables';
+import type { VariableMode, ModeSetConfig } from '@repo/engine/variables';
 import { useVariableSets } from '../../shared/hooks';
 import { STATUS_CYCLE, STATUS_ICON } from '../../shared/constants';
 
-interface ThemeEditFormProps {
-  theme?: VariableTheme;
-  defaultGroupName?: string;
-  existingGroupNames: string[];
+interface ModeEditFormProps {
+  mode?: VariableMode;
+  defaultCollectionName?: string;
+  existingCollectionNames: string[];
   coverage?: Map<string, { covered: number; total: number }>;
-  onSave: (name: string, groupName: string, selectedSets: ThemeSetConfig[]) => void;
+  onSave: (name: string, collectionName: string, selectedSets: ModeSetConfig[]) => void;
   onCancel: () => void;
 }
 
-export function ThemeEditForm({ theme, defaultGroupName, existingGroupNames, coverage, onSave, onCancel }: ThemeEditFormProps) {
+export function ModeEditForm({ mode, defaultCollectionName, existingCollectionNames, coverage, onSave, onCancel }: ModeEditFormProps) {
   const sets = useVariableSets();
 
-  const [name, setName] = useState(theme?.name ?? '');
-  const [groupName, setGroupName] = useState(theme?.group ?? defaultGroupName ?? '');
-  const [selectedSets, setSelectedSets] = useState<ThemeSetConfig[]>(() => {
-    if (theme) return [...theme.selectedSets];
+  const [name, setName] = useState(mode?.name ?? '');
+  const [collectionName, setCollectionName] = useState(mode?.group ?? defaultCollectionName ?? '');
+  const [selectedSets, setSelectedSets] = useState<ModeSetConfig[]>(() => {
+    if (mode) return [...mode.selectedSets];
     return [...sets.values()].map((s) => ({ setId: s.id, status: 'disabled' as const }));
   });
 
@@ -33,34 +33,34 @@ export function ThemeEditForm({ theme, defaultGroupName, existingGroupNames, cov
   }
 
   function handleSubmit() {
-    if (!name.trim() || !groupName.trim()) return;
-    onSave(name, groupName, selectedSets);
+    if (!name.trim() || !collectionName.trim()) return;
+    onSave(name, collectionName, selectedSets);
   }
 
-  const datalistId = 'theme-group-names';
+  const datalistId = 'mode-collection-names';
 
   return (
     <div className="border-t border-[var(--panel-separator)] px-4 py-3 flex flex-col gap-3">
-      {/* Group + Name row */}
+      {/* Collection + Name row */}
       <div className="flex gap-2">
         <fieldset className="flex flex-col gap-1 flex-1">
-          <label className="text-[11px] text-[var(--foreground-muted)]">Group</label>
+          <label className="text-[11px] text-[var(--foreground-muted)]">Collection</label>
           <input
             className="h-7 w-full px-2 rounded-md text-[11px] bg-[var(--panel-input-bg)] text-[var(--foreground)] border-none outline-none"
-            value={groupName}
-            onChange={(e) => setGroupName(e.target.value)}
+            value={collectionName}
+            onChange={(e) => setCollectionName(e.target.value)}
             placeholder="e.g. Color"
             list={datalistId}
             autoFocus
           />
           <datalist id={datalistId}>
-            {existingGroupNames.map((g) => (
+            {existingCollectionNames.map((g) => (
               <option key={g} value={g} />
             ))}
           </datalist>
         </fieldset>
         <fieldset className="flex flex-col gap-1 flex-1">
-          <label className="text-[11px] text-[var(--foreground-muted)]">Theme name</label>
+          <label className="text-[11px] text-[var(--foreground-muted)]">Mode name</label>
           <input
             className="h-7 w-full px-2 rounded-md text-[11px] bg-[var(--panel-input-bg)] text-[var(--foreground)] border-none outline-none"
             value={name}
@@ -114,7 +114,7 @@ export function ThemeEditForm({ theme, defaultGroupName, existingGroupNames, cov
           type="button"
           className="h-7 px-3 rounded-md text-[11px] bg-[var(--foreground)] text-[var(--panel-bg)] font-medium transition-colors"
           onClick={handleSubmit}
-          disabled={!name.trim() || !groupName.trim()}
+          disabled={!name.trim() || !collectionName.trim()}
         >
           Save
         </button>
