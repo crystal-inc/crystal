@@ -313,8 +313,11 @@ export class VariableStore {
     const context = new Map<string, Variable>();
 
     if (activeModes.size === 0) {
-      // No modes configured — include all variables from all sets
-      for (const [, set] of this.sets) {
+      // No modes configured — walk setOrder, skip disabled. Later overrides earlier.
+      for (const setId of this.setOrder) {
+        if (this.getSetStatus(setId) === 'disabled') continue;
+        const set = this.sets.get(setId);
+        if (!set) continue;
         for (const [path, variable] of Object.entries(set.variables)) {
           context.set(path, variable);
         }
