@@ -26,6 +26,11 @@ interface SetRowProps {
   onStatusChange?: (next: SetStatus) => void;
   /** When true, render a hover-revealed grip icon to hint drag handle. */
   draggable?: boolean;
+  /**
+   * Nesting depth (0 for root). Adds 5px of left padding per level on top of
+   * the base 12px (`px-3`). Used by the folder-tree sidebar layout.
+   */
+  level?: number;
 }
 
 const STATUS_CYCLE: Record<SetStatus, SetStatus> = {
@@ -108,6 +113,7 @@ export function SetRow({
   status,
   onStatusChange,
   draggable,
+  level = 0,
 }: SetRowProps) {
   const inputRef = useRef<HTMLInputElement>(null);
 
@@ -133,10 +139,13 @@ export function SetRow({
   }
 
   const dimmed = status === 'disabled';
+  const paddingClass = level > 0 ? 'pr-3 py-1.5' : 'px-3 py-1.5';
+  const leftPadStyle = level > 0 ? { paddingLeft: 12 + 5 * level } : undefined;
   return (
     <button
       type="button"
-      className={`group flex items-center gap-2 w-full px-3 py-1.5 text-[11px] rounded-md transition-colors ${
+      style={leftPadStyle}
+      className={`group flex items-center gap-2 w-full ${paddingClass} text-[11px] rounded-md transition-colors ${
         selected
           ? 'bg-[var(--surface-hover)] text-[var(--foreground)]'
           : dimmed
