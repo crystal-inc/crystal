@@ -12,8 +12,13 @@ import type {
   VariableCollection,
   VariableStoreSnapshot,
   Variable,
+  BindingTarget,
 } from '@repo/engine/variables';
-import { propagateVariableChange, propagateVariableModeChange } from '@repo/engine/variables';
+import {
+  propagateVariableChange,
+  propagateVariableModeChange,
+  parseBindingTargetKey,
+} from '@repo/engine/variables';
 import { storage } from '../storage';
 import { useSceneStore } from './scene';
 import { useViewportStore } from './viewport';
@@ -91,6 +96,41 @@ function restoreViewportFromPage(workspace: Workspace) {
   useViewportStore.getState().setViewport(page.viewport);
 }
 
+/**
+ * Second-pass `dimension` → subtype migration using real binding sites as hints.
+ *
+ * `deserializeVariableStore` runs a graph-less first pass that promotes
+ * variables with explicit scope tags; everything else falls back to `spacing`.
+ * Here we walk every page's scene graph, collect each variable path's
+ * BindingTargets, and let `migrateLegacyDimensions` refine the fallback cases
+ * (e.g. a `dimension` variable bound to `cornerRadius` gets promoted to
+ * `borderRadius`). The pass is idempotent — variables already promoted off
+ * `dimension` are skipped.
+ */
+function migrateLegacyDimensionsFromGraph(workspace: Workspace) {
+  const bindingsByPath = new Map<string, BindingTarget[]>();
+  for (const page of workspace.getPages()) {
+    for (const [, node] of page.graph.getAllNodes()) {
+      const bindings = node.components.variableBindings?.bindings;
+      if (!bindings) continue;
+      for (const [targetKey, binding] of Object.entries(bindings)) {
+        try {
+          const target = parseBindingTargetKey(targetKey);
+          const list = bindingsByPath.get(binding.variablePath) ?? [];
+          list.push(target);
+          bindingsByPath.set(binding.variablePath, list);
+        } catch {
+          // Unknown binding-target key — skip. Migration will fall back to
+          // `spacing` if no other hints exist for this path.
+        }
+      }
+    }
+  }
+  workspace.variableStore.migrateLegacyDimensions(
+    (path) => bindingsByPath.get(path) ?? [],
+  );
+}
+
 /** Bump the scene store so it picks up the new active graph. */
 function syncSceneFromWorkspace(workspace: Workspace) {
   const graph = workspace.getActiveGraph();
@@ -120,6 +160,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
     if (pages.length === 0) return false;
 
     const workspace = hydrateWorkspace(wsData, pages);
+    migrateLegacyDimensionsFromGraph(workspace);
 
     syncSceneFromWorkspace(workspace);
     restoreViewportFromPage(workspace);
