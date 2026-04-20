@@ -13,16 +13,18 @@ import type {
   SetStatus,
 } from './types';
 
+export interface RemapGraph {
+  getAllNodes(): ReadonlyMap<string, BaseNode>;
+  updateComponent(id: string, key: 'variableBindings', partial: { bindings: Record<string, { variablePath: string; expectedType: string; subField?: string }> }): void;
+}
+
 export interface RemapOptions {
   /** When true, rewrite every consumer (other variables + node bindings). */
   updateConsumers: boolean;
   /** Optional graph for rewriting node bindings. When omitted, only variable-to-variable refs are rewritten. */
-  graph?: {
-    getAllNodes(): ReadonlyMap<string, BaseNode>;
-    updateComponent: (id: string, key: 'variableBindings', value: unknown) => void;
-  };
+  graph?: RemapGraph;
   /** Multi-page version — when provided, used instead of `graph`. */
-  pages?: Iterable<{ id: string; graph: RemapOptions['graph'] }>;
+  pages?: Iterable<{ id: string; graph: RemapGraph }>;
 }
 
 export interface RemapReport {
@@ -238,7 +240,7 @@ export class VariableStore {
       }
 
       // Step 3: rewrite node bindings.
-      const rewriteGraph = (g: NonNullable<RemapOptions['graph']>): void => {
+      const rewriteGraph = (g: RemapGraph): void => {
         for (const [, node] of g.getAllNodes()) {
           const bindings = node.components.variableBindings?.bindings;
           if (!bindings) continue;
@@ -259,9 +261,7 @@ export class VariableStore {
         }
       };
       if (opts.pages) {
-        for (const page of opts.pages) {
-          if (page.graph) rewriteGraph(page.graph);
-        }
+        for (const page of opts.pages) rewriteGraph(page.graph);
       } else if (opts.graph) {
         rewriteGraph(opts.graph);
       }
