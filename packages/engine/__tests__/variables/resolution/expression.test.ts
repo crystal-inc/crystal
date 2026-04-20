@@ -9,14 +9,19 @@ const always = (path: string): number | undefined => {
 };
 
 describe('evaluateExpression — operators', () => {
+  it('evaluates simple number', () => expect(evaluateExpression('42', always)).toBe(42));
+  it('evaluates decimal', () => expect(evaluateExpression('1.5', always)).toBe(1.5));
   it('adds', () => expect(evaluateExpression('2 + 3', always)).toBe(5));
   it('subtracts', () => expect(evaluateExpression('10 - 4', always)).toBe(6));
   it('multiplies', () => expect(evaluateExpression('4 * 5', always)).toBe(20));
   it('divides', () => expect(evaluateExpression('12 / 4', always)).toBe(3));
+  it('decimal division', () => expect(evaluateExpression('10 / 4', always)).toBe(2.5));
   it('modulo', () => expect(evaluateExpression('10 % 3', always)).toBe(1));
   it('exponent', () => expect(evaluateExpression('2 ^ 3', always)).toBe(8));
   it('unary minus', () => expect(evaluateExpression('-5 + 10', always)).toBe(5));
   it('parens', () => expect(evaluateExpression('(2 + 3) * 4', always)).toBe(20));
+  it('operator precedence', () => expect(evaluateExpression('2 + 3 * 4', always)).toBe(14));
+  it('nested parens', () => expect(evaluateExpression('((2 + 3) * (4 - 1))', always)).toBe(15));
 });
 
 describe('evaluateExpression — whitelisted functions', () => {
@@ -39,6 +44,9 @@ describe('evaluateExpression — references', () => {
   it('resolves dotted {path}', () => expect(evaluateExpression('{colors.factor} * 5', always)).toBe(10));
   it('resolves dotted $path', () => expect(evaluateExpression('$colors.factor * 5', always)).toBe(10));
   it('returns undefined for unknown reference', () => expect(evaluateExpression('{missing} + 1', always)).toBeUndefined());
+  it('reference inside function', () => expect(evaluateExpression('floor({a} / {b})', always)).toBe(3));
+  it('complex expression with refs and functions', () =>
+    expect(evaluateExpression('round(({a} + 2) * 1.5)', always)).toBe(18));
 });
 
 describe('evaluateExpression — error paths', () => {
@@ -46,4 +54,5 @@ describe('evaluateExpression — error paths', () => {
   it('returns undefined for unknown function', () => expect(evaluateExpression('sqrt(4)', always)).toBeUndefined());
   it('returns undefined for empty input', () => expect(evaluateExpression('', always)).toBeUndefined());
   it('returns undefined for division by zero', () => expect(evaluateExpression('1 / 0', always)).toBeUndefined());
+  it('returns undefined for unclosed brace', () => expect(evaluateExpression('{spacing.base', always)).toBeUndefined());
 });
