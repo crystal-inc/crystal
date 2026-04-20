@@ -121,5 +121,37 @@ export function useActiveVariableModes(): ReadonlyMap<string, string> {
   return useWorkspaceSnapshot(selector) ?? EMPTY_MAP;
 }
 
+export type SetStatus = 'enabled' | 'source' | 'disabled';
+
+/**
+ * Resolves each set's effective status from the currently-active modes.
+ *
+ * Walks every active mode's `selectedSets` and produces a flat
+ * `Map<setId, SetStatus>`. If multiple active modes configure the same set
+ * with different statuses, the last one wins (mirrors cascade resolution).
+ * Sets not referenced by any active mode are omitted from the result.
+ *
+ * Returns an empty Map when no modes are active — callers should treat that
+ * as "no mode-driven status to display".
+ */
+export function useSetStatuses(): ReadonlyMap<string, SetStatus> {
+  const selector = useCallback((ws: Workspace) => {
+    const active = ws.variableStore.getActiveVariableModes();
+    if (active.size === 0) return new Map<string, SetStatus>();
+    const modes = ws.variableStore.getVariableModes();
+    const statuses = new Map<string, SetStatus>();
+    for (const modeId of active.values()) {
+      const mode = modes.get(modeId);
+      if (!mode) continue;
+      for (const cfg of mode.selectedSets) {
+        statuses.set(cfg.setId, cfg.status);
+      }
+    }
+    return statuses;
+  }, []);
+  return useWorkspaceSnapshot(selector) ?? EMPTY_SET_STATUSES;
+}
+
 
 const EMPTY_MAP = new Map();
+const EMPTY_SET_STATUSES: ReadonlyMap<string, SetStatus> = new Map();
