@@ -5,6 +5,9 @@ import type { RGBA, GradientPaint } from '@repo/paint';
 export type AtomicVariableType =
   | 'color' | 'number' | 'boolean' | 'string'
   | 'dimension' | 'opacity'
+  | 'sizing' | 'spacing'
+  | 'borderRadius' | 'borderWidth'
+  | 'fontSize' | 'lineHeight' | 'letterSpacing' | 'paragraphSpacing'
   | 'fontFamily' | 'fontWeight'
   | 'textCase' | 'textDecoration'
   | 'duration' | 'cubicBezier'
@@ -27,7 +30,7 @@ export type TypedValue<T extends VariableType> =
 // Resolution produces separate RESOLVED types
 export type ResolvedValueFor<T extends VariableType> =
   T extends 'color' ? RGBA :
-  T extends 'dimension' ? number :
+  T extends 'dimension' | 'sizing' | 'spacing' | 'borderRadius' | 'borderWidth' | 'fontSize' | 'lineHeight' | 'letterSpacing' | 'paragraphSpacing' ? number :
   T extends 'number' ? number :
   T extends 'opacity' ? number :
   T extends 'boolean' ? boolean :
@@ -238,6 +241,20 @@ export function isTypedValue(v: unknown): v is TypedValue<VariableType> {
   if (typeof v !== 'object' || v === null || !('kind' in v)) return false;
   const kind = (v as { kind: unknown }).kind;
   return kind === 'raw' || kind === 'reference' || kind === 'expression';
+}
+
+/** All dimension-family subtypes (and the legacy umbrella) treated uniformly by numeric resolvers. */
+export const DIMENSION_SUBTYPES = [
+  'dimension',
+  'sizing', 'spacing',
+  'borderRadius', 'borderWidth',
+  'fontSize', 'lineHeight', 'letterSpacing', 'paragraphSpacing',
+] as const;
+
+export type DimensionSubtype = typeof DIMENSION_SUBTYPES[number];
+
+export function isDimensionSubtype(type: string): type is DimensionSubtype {
+  return (DIMENSION_SUBTYPES as readonly string[]).includes(type);
 }
 
 // --- Serialized format (for workspace persistence) ---
