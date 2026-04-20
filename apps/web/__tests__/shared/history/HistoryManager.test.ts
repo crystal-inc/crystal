@@ -1,6 +1,6 @@
-import { describe, expect, it, vi } from 'vitest';
-import { HistoryManager } from '../HistoryManager';
-import type { WorkspaceSnapshot } from '../types';
+import { describe, expect, it } from 'vitest';
+import { HistoryManager } from '@/shared/history/HistoryManager';
+import type { WorkspaceSnapshot } from '@/shared/history/types';
 
 const makeSnap = (label: string, seed = 0): WorkspaceSnapshot => ({
   scene: { seed } as unknown as WorkspaceSnapshot['scene'],
