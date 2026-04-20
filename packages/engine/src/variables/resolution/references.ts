@@ -1,3 +1,4 @@
+import { isRGBA, type RGBA } from '@repo/paint';
 import {
   isCompositeType,
   type Variable,
@@ -7,6 +8,7 @@ import {
 } from '../types';
 import { evaluateExpression } from './expression';
 import { resolveComposite } from './composite';
+import { applyColorOperation } from './modifier';
 
 /**
  * Resolve a TypedValue against a flat variable context.
@@ -39,6 +41,26 @@ export function resolveValue(
         return typeof resolved === 'number' ? resolved : undefined;
       });
       return result;
+    }
+
+    case 'modifier': {
+      // Resolve the base color. Must be a TypedValue<'color'>.
+      const baseResolved = resolveValue(value.base, context, visited);
+      if (!isRGBA(baseResolved)) return undefined;
+
+      // Resolve the amount (a TypedValue<'number'>).
+      const amountResolved = resolveValue(value.operation.amount, context, visited);
+      if (typeof amountResolved !== 'number') return undefined;
+
+      // For mix, also resolve mixWith.
+      let mixWith: RGBA | undefined;
+      if (value.operation.type === 'mix') {
+        const mw = resolveValue(value.operation.mixWith, context, visited);
+        if (!isRGBA(mw)) return undefined;
+        mixWith = mw;
+      }
+
+      return applyColorOperation(baseResolved, value.operation, amountResolved, mixWith);
     }
   }
 }

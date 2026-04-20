@@ -20,10 +20,43 @@ export type VariableType = AtomicVariableType | CompositeVariableType;
 
 // --- TypedValue<T> — type-safe variable values ---
 
-export type TypedValue<T extends VariableType> =
-  | { kind: 'raw'; value: ResolvedValueFor<T> }
-  | { kind: 'reference'; path: string; expectedType: T }
-  | { kind: 'expression'; expr: string; expectedType: T };
+/**
+ * Color space used by ColorOperation. `srgb`/`hsl`/`lch` map to culori
+ * native modes; `p3` round-trips through culori's `p3` mode for mix.
+ *
+ * NOTE: lighten/darken always use OKLCH internally (perceptually uniform —
+ * produces better-looking results across the board) and ignore `space`.
+ * Only `mix` honours the requested space via culori.interpolate. This is
+ * documented in applyColorOperation.
+ */
+export type ColorSpace = 'srgb' | 'hsl' | 'lch' | 'p3';
+
+/**
+ * A post-processing operation applied to a base color TypedValue to produce
+ * a derived color. Matches Tokens Studio's `$extensions.studio.tokens.modify`
+ * convention on export.
+ *
+ * `amount` is itself a `TypedValue<'number'>` so modifiers can reference
+ * other variables (e.g. a "hover" alpha variable).
+ */
+export type ColorOperation =
+  | { type: 'lighten'; amount: TypedValue<'number'>; space: ColorSpace }
+  | { type: 'darken'; amount: TypedValue<'number'>; space: ColorSpace }
+  | { type: 'alpha'; amount: TypedValue<'number'>; space: ColorSpace }
+  | { type: 'mix'; amount: TypedValue<'number'>; space: ColorSpace; mixWith: TypedValue<'color'> };
+
+export type TypedValue<T extends VariableType> = T extends 'color'
+  ? (
+      | { kind: 'raw'; value: ResolvedValueFor<T> }
+      | { kind: 'reference'; path: string; expectedType: T }
+      | { kind: 'expression'; expr: string; expectedType: T }
+      | { kind: 'modifier'; base: TypedValue<'color'>; operation: ColorOperation }
+    )
+  : (
+      | { kind: 'raw'; value: ResolvedValueFor<T> }
+      | { kind: 'reference'; path: string; expectedType: T }
+      | { kind: 'expression'; expr: string; expectedType: T }
+    );
 
 // Maps variable type → concrete raw value type
 // For composites: raw = AUTHORING format (with nested TypedValue fields)
@@ -242,11 +275,11 @@ export function isCompositeType(type: VariableType): type is CompositeVariableTy
 
 // --- Type guards ---
 
-/** Check if a value is a TypedValue (has kind: 'raw' | 'reference' | 'expression'). */
+/** Check if a value is a TypedValue (has kind: 'raw' | 'reference' | 'expression' | 'modifier'). */
 export function isTypedValue(v: unknown): v is TypedValue<VariableType> {
   if (typeof v !== 'object' || v === null || !('kind' in v)) return false;
   const kind = (v as { kind: unknown }).kind;
-  return kind === 'raw' || kind === 'reference' || kind === 'expression';
+  return kind === 'raw' || kind === 'reference' || kind === 'expression' || kind === 'modifier';
 }
 
 /** All dimension-family subtypes (and the legacy umbrella) treated uniformly by numeric resolvers. */

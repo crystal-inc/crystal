@@ -13,6 +13,8 @@ import {
   type BorderValue,
   type GradientValue,
   type CompositionValue,
+  type ColorOperation,
+  type ColorSpace,
 } from './types';
 
 // --- DTCG/TS ↔ internal type mapping ---
@@ -81,6 +83,11 @@ export function serializeTypedValue(tv: TypedValue<VariableType>, type: Variable
       return `{${tv.path}}`;
     case 'expression':
       return tv.expr;
+    case 'modifier':
+      // The `$value` of a modifier is the serialized base. The operation
+      // itself is emitted via `$extensions.studio.tokens.modify`
+      // (see serializeModifyExtension / buildDTCGEntry below).
+      return serializeTypedValue(tv.base, 'color');
   }
 }
 
@@ -232,21 +239,25 @@ function serializeCompositeValue(tv: TypedValue<VariableType>, type: CompositeVa
   // References and expressions serialize the same way
   if (tv.kind === 'reference') return `{${tv.path}}`;
   if (tv.kind === 'expression') return tv.expr;
+  // `modifier` is only defined on color TypedValues, not composites — but TS
+  // widens `tv` to the whole color-union here, so guard for exhaustiveness.
+  if (tv.kind !== 'raw') return undefined;
 
+  const rawValue = tv.value;
   switch (type) {
     case 'typography':
-      return serializeTypographyValue(tv.value as TypographyValue);
+      return serializeTypographyValue(rawValue as TypographyValue);
     case 'boxShadow': {
-      const val = tv.value as BoxShadowValue | BoxShadowValue[];
+      const val = rawValue as BoxShadowValue | BoxShadowValue[];
       if (Array.isArray(val)) return val.map(serializeSingleBoxShadow);
       return serializeSingleBoxShadow(val);
     }
     case 'border':
-      return serializeBorderValue(tv.value as BorderValue);
+      return serializeBorderValue(rawValue as BorderValue);
     case 'gradient':
-      return serializeGradientValue(tv.value as GradientValue);
+      return serializeGradientValue(rawValue as GradientValue);
     case 'composition':
-      return serializeCompositionValueObj(tv.value as CompositionValue);
+      return serializeCompositionValueObj(rawValue as CompositionValue);
   }
 }
 
@@ -304,13 +315,112 @@ function serializeCompositionValueObj(val: CompositionValue): Record<string, unk
   return result;
 }
 
+// --- Color modifier (studio.tokens.modify) ---
+//
+// Tokens Studio stores post-processing color operations (lighten/darken/
+// alpha/mix) at `$extensions.studio.tokens.modify`. The `$value` holds the
+// base color (raw / reference / expression) and the extension carries the
+// operation so that tooling ignorant of modifiers still sees a plausible
+// base color.
+//
+// On import: when a `color` token has a modify extension, wrap the parsed
+// base in a `{ kind: 'modifier', base, operation }` TypedValue.
+// On export: when the TypedValue is a modifier, emit the base under $value
+// and the operation under the extension.
+
+const VALID_COLOR_OPERATION_TYPES = new Set(['lighten', 'darken', 'alpha', 'mix']);
+const VALID_COLOR_SPACES = new Set<ColorSpace>(['srgb', 'hsl', 'lch', 'p3']);
+
+interface StudioTokensModify {
+  type: 'lighten' | 'darken' | 'alpha' | 'mix';
+  value: unknown;       // amount — number, "0.2", "{ref}", or "{ref} + 1"
+  space?: ColorSpace;
+  color?: unknown;      // mixWith (only for type: "mix")
+}
+
+/**
+ * Pull a StudioTokensModify out of an arbitrary `$extensions` bag, if one
+ * exists and is well-formed. Unknown operation types or missing `value`
+ * return undefined so the caller falls back to the raw base color.
+ */
+function extractModify(extensions: unknown): StudioTokensModify | undefined {
+  if (typeof extensions !== 'object' || extensions === null) return undefined;
+  const bag = extensions as Record<string, unknown>;
+  const studio = bag['studio.tokens'];
+  if (typeof studio !== 'object' || studio === null) return undefined;
+  const modify = (studio as Record<string, unknown>).modify;
+  if (typeof modify !== 'object' || modify === null) return undefined;
+
+  const m = modify as Record<string, unknown>;
+  if (typeof m.type !== 'string' || !VALID_COLOR_OPERATION_TYPES.has(m.type)) return undefined;
+  if (m.value === undefined) return undefined;
+
+  const space = typeof m.space === 'string' && VALID_COLOR_SPACES.has(m.space as ColorSpace)
+    ? (m.space as ColorSpace)
+    : 'srgb';
+
+  return {
+    type: m.type as StudioTokensModify['type'],
+    value: m.value,
+    space,
+    color: m.color,
+  };
+}
+
+/**
+ * Parse a `modify.value` field (the modifier amount) into a TypedValue<'number'>.
+ * Tokens Studio commonly stores amounts as strings ("0.2") — coerce plain
+ * numeric strings to raw numbers so downstream resolution works without an
+ * expression evaluator.
+ */
+function parseModifyAmount(raw: unknown): TypedValue<'number'> {
+  if (typeof raw === 'string') {
+    const trimmed = raw.trim();
+    // Plain numeric literal: "0.2", "-1", "1e-3" etc.
+    if (/^-?\d+(\.\d+)?([eE][-+]?\d+)?$/.test(trimmed)) {
+      return { kind: 'raw', value: Number(trimmed) };
+    }
+  }
+  return parseTypedValue(raw, 'number');
+}
+
+/** Build a ColorOperation from a StudioTokensModify record. */
+function modifyToOperation(modify: StudioTokensModify): ColorOperation | undefined {
+  const amount = parseModifyAmount(modify.value);
+  const space = modify.space ?? 'srgb';
+  switch (modify.type) {
+    case 'lighten':
+    case 'darken':
+    case 'alpha':
+      return { type: modify.type, amount, space };
+    case 'mix': {
+      if (modify.color === undefined) return undefined;
+      const mixWith = parseTypedValue(modify.color, 'color');
+      return { type: 'mix', amount, space, mixWith };
+    }
+  }
+}
+
+/** Serialize a ColorOperation back into a StudioTokensModify record. */
+function operationToModify(op: ColorOperation): StudioTokensModify {
+  const base: StudioTokensModify = {
+    type: op.type,
+    value: serializeTypedValue(op.amount, 'number'),
+    space: op.space,
+  };
+  if (op.type === 'mix') {
+    base.color = serializeTypedValue(op.mixWith, 'color');
+  }
+  return base;
+}
+
 // --- DTCG type mapping ---
 
 interface DTCGEntry {
   $type: string;
   $value: unknown;
   $description?: string;
-  $extensions?: { scopes?: string[] };
+  $extensions?: Record<string, unknown>;
 }
 
 function isDTCGEntry(obj: Record<string, unknown>): obj is Record<string, unknown> & DTCGEntry {
@@ -336,20 +446,38 @@ export function flattenDTCG(json: object): Record<string, Variable> {
           // Translate plural/legacy DTCG aliases (`fontSizes`, `text`) to
           // the canonical internal VariableType before any downstream parsing.
           const type = dtcgToInternalType(child.$type);
-          const variable: Variable = {
-            name: key,
-            type,
-            value: isCompositeType(type)
-              ? parseCompositeValue(child.$value, type)
-              : parseTypedValue(child.$value, type),
-          };
+
+          // Check for a studio.tokens.modify extension on color tokens — if
+          // present, wrap the parsed base in a modifier TypedValue.
+          let value: Variable['value'];
+          if (type === 'color') {
+            const modify = extractModify(child.$extensions);
+            if (modify) {
+              const base = parseTypedValue(child.$value, 'color');
+              const operation = modifyToOperation(modify);
+              if (operation) {
+                value = { kind: 'modifier', base, operation } as Variable['value'];
+              } else {
+                value = base as Variable['value'];
+              }
+            } else {
+              value = parseTypedValue(child.$value, 'color') as Variable['value'];
+            }
+          } else if (isCompositeType(type)) {
+            value = parseCompositeValue(child.$value, type);
+          } else {
+            value = parseTypedValue(child.$value, type);
+          }
+
+          const variable: Variable = { name: key, type, value };
 
           if (typeof child.$description === 'string') {
             variable.description = child.$description;
           }
 
-          if (child.$extensions && Array.isArray(child.$extensions.scopes)) {
-            variable.scopes = child.$extensions.scopes;
+          const scopes = child.$extensions && (child.$extensions as Record<string, unknown>).scopes;
+          if (Array.isArray(scopes)) {
+            variable.scopes = scopes as string[];
           }
 
           result[path] = variable;
@@ -397,8 +525,17 @@ export function unflattenToJSON(variables: Record<string, Variable>): object {
       entry.$description = variable.description;
     }
 
+    // Collect $extensions. Color modifiers emit `studio.tokens.modify`
+    // alongside the regular `scopes` extension.
+    const extensions: Record<string, unknown> = {};
     if (variable.scopes && variable.scopes.length > 0) {
-      entry.$extensions = { scopes: variable.scopes };
+      extensions.scopes = variable.scopes;
+    }
+    if (variable.type === 'color' && variable.value.kind === 'modifier') {
+      extensions['studio.tokens'] = { modify: operationToModify(variable.value.operation) };
+    }
+    if (Object.keys(extensions).length > 0) {
+      entry.$extensions = extensions;
     }
 
     const lastPart = parts[parts.length - 1]!;

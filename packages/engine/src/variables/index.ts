@@ -1,5 +1,5 @@
 export * from './types';
-export { resolveValue, resolveFromContext, resolveComposite, evaluateExpression } from './resolution';
+export { resolveValue, resolveFromContext, resolveComposite, evaluateExpression, applyColorOperation } from './resolution';
 export {
   VariableStore,
   rewriteRefsInTypedValue,
