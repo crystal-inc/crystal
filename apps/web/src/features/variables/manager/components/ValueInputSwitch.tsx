@@ -11,6 +11,7 @@ import {
   GradientValueInput,
   CompositionValueInput,
   CubicBezierInput,
+  TransitionValueInput,
 } from './value-inputs';
 
 interface Props {
@@ -79,6 +80,15 @@ export function ValueInputSwitch({ type, value, onChange, editingPath }: Props) 
 
     case 'cubicBezier':
       return <CubicBezierInput value={value} onChange={onChange} />;
+
+    case 'transition':
+      return (
+        <TransitionValueInput
+          value={value as TypedValue<'transition'>}
+          onChange={onChange as (v: TypedValue<'transition'>) => void}
+          excludePath={editingPath}
+        />
+      );
 
     default:
       return null;
