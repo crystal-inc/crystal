@@ -73,6 +73,17 @@ interface WorkspaceState {
     nodesUpdated: string[];
     conflicts: Array<{ oldPath: string; newPath: string }>;
   };
+  /**
+   * Atomic rename-and-update — a single history entry covering both the
+   * path change (with consumer rewriting) and the field updates. Used by
+   * the edit modal so one Save click = one undo step.
+   */
+  updateVariableAtomic: (
+    setId: string,
+    oldPath: string,
+    newPath: string,
+    variable: Variable,
+  ) => { conflict: boolean };
 
   // Variable groups (dot-path prefix operations)
   renameVariableGroup: (
@@ -403,6 +414,27 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
     workspace.updatedAt = Date.now();
     set((s) => ({ wsVersion: s.wsVersion + 1 }));
     return report;
+  },
+
+  updateVariableAtomic: (setId, oldPath, newPath, variable) => {
+    getHistoryManager().capture('Edit variable');
+    const { workspace } = get();
+    if (!workspace) return { conflict: false };
+    const pages = [...workspace.getPages()].map((p) => ({ id: p.id, graph: p.graph }));
+
+    if (oldPath !== newPath) {
+      const report = workspace.variableStore.renameVariable(setId, oldPath, newPath, {
+        updateConsumers: true,
+        pages,
+      });
+      if (report.conflict) return { conflict: true };
+    }
+
+    workspace.variableStore.setVariable(setId, newPath, variable);
+    propagateVariableChange(workspace, new Set([oldPath, newPath]));
+    workspace.updatedAt = Date.now();
+    set((s) => ({ wsVersion: s.wsVersion + 1 }));
+    return { conflict: false };
   },
 
   bulkRenameVariables: (setId, pairs) => {

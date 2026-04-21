@@ -25,6 +25,7 @@ export function useVariableActions() {
       removeVariable: s.removeVariable,
       renameVariable: s.renameVariable,
       bulkRenameVariables: s.bulkRenameVariables,
+      updateVariableAtomic: s.updateVariableAtomic,
       renameVariableGroup: s.renameVariableGroup,
       duplicateVariableGroup: s.duplicateVariableGroup,
       deleteVariableGroup: s.deleteVariableGroup,
@@ -186,58 +187,69 @@ export function useSetStatuses(): ReadonlyMap<string, SetStatus> {
  */
 export function useIsModeModified(): {
   modified: boolean;
-  activeModeId: string | null;
+  activeModeIds: string[];
   save: () => void;
   revert: () => void;
 } {
-  // Snapshot selector reads the three relevant pieces of state. Any change
-  // to setStatuses, activeModes, or the mode definition itself triggers
-  // recomputation via wsVersion.
+  // Snapshot reads across ALL active collections. A workspace is "modified"
+  // when ANY set listed by ANY active mode has drifted from its mode's
+  // recorded status. Save writes live state back into every active mode;
+  // revert re-applies every active mode's selectedSets.
   const snapshot = useWorkspaceSnapshot((ws) => {
     const active = ws.variableStore.getActiveVariableModes();
-    // For simplicity take the first collection's active mode. Multi-collection
-    // comparison gets handled once a user asks.
-    const entry = [...active.entries()][0];
-    if (!entry) return { modified: false, activeModeId: null };
-    const [, modeId] = entry;
-    const mode = ws.variableStore.getVariableModes().get(modeId);
-    if (!mode) return { modified: false, activeModeId: modeId };
-    for (const cfg of mode.selectedSets) {
-      const live = ws.variableStore.getSetStatus(cfg.setId);
-      if (live !== cfg.status) {
-        return { modified: true, activeModeId: modeId };
+    const modes = ws.variableStore.getVariableModes();
+    const activeModeIds: string[] = [];
+    let modified = false;
+    for (const modeId of active.values()) {
+      const mode = modes.get(modeId);
+      if (!mode) continue;
+      activeModeIds.push(modeId);
+      if (!modified) {
+        for (const cfg of mode.selectedSets) {
+          if (ws.variableStore.getSetStatus(cfg.setId) !== cfg.status) {
+            modified = true;
+            break;
+          }
+        }
       }
     }
-    return { modified: false, activeModeId: modeId };
+    return { modified, activeModeIds };
   });
 
   const { setVariableSetStatus, updateVariableMode } = useVariableActions();
+  const activeModeIds = snapshot?.activeModeIds ?? EMPTY_ARRAY;
 
   const save = useCallback(() => {
     const ws = useWorkspaceStore.getState().workspace;
-    if (!ws || !snapshot?.activeModeId) return;
-    const mode = ws.variableStore.getVariableModes().get(snapshot.activeModeId);
-    if (!mode) return;
-    const newSelectedSets = mode.selectedSets.map((cfg) => ({
-      setId: cfg.setId,
-      status: ws.variableStore.getSetStatus(cfg.setId),
-    }));
-    updateVariableMode(snapshot.activeModeId, { selectedSets: newSelectedSets });
-  }, [snapshot?.activeModeId, updateVariableMode]);
+    if (!ws) return;
+    const modes = ws.variableStore.getVariableModes();
+    for (const modeId of activeModeIds) {
+      const mode = modes.get(modeId);
+      if (!mode) continue;
+      const newSelectedSets = mode.selectedSets.map((cfg) => ({
+        setId: cfg.setId,
+        status: ws.variableStore.getSetStatus(cfg.setId),
+      }));
+      updateVariableMode(modeId, { selectedSets: newSelectedSets });
+    }
+  }, [activeModeIds, updateVariableMode]);
 
   const revert = useCallback(() => {
     const ws = useWorkspaceStore.getState().workspace;
-    if (!ws || !snapshot?.activeModeId) return;
-    const mode = ws.variableStore.getVariableModes().get(snapshot.activeModeId);
-    if (!mode) return;
-    for (const cfg of mode.selectedSets) {
-      setVariableSetStatus(cfg.setId, cfg.status);
+    if (!ws) return;
+    const modes = ws.variableStore.getVariableModes();
+    for (const modeId of activeModeIds) {
+      const mode = modes.get(modeId);
+      if (!mode) continue;
+      for (const cfg of mode.selectedSets) {
+        setVariableSetStatus(cfg.setId, cfg.status);
+      }
     }
-  }, [snapshot?.activeModeId, setVariableSetStatus]);
+  }, [activeModeIds, setVariableSetStatus]);
 
   return {
     modified: snapshot?.modified ?? false,
-    activeModeId: snapshot?.activeModeId ?? null,
+    activeModeIds,
     save,
     revert,
   };
