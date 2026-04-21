@@ -8,46 +8,68 @@ import type { BindingTarget } from './binding/targets';
  *
  * Heuristic: picks the first viable target in a canonical order. Color → fill
  * (else stroke); fontSize/lineHeight/etc. → text fields only; borderWidth →
- * stroke.width (requires a stroke to exist). This is intentionally simple —
- * multi-target ambiguity (color on a node with BOTH fill + stroke) gets
- * resolved to fill by default; a future popover can let users pick.
+ * stroke.width (requires a stroke to exist). Equivalent to the first element
+ * of `compatibleTargetsForVariable(node, type)`.
  */
 export function defaultTargetForVariable(
   node: BaseNode,
   variableType: VariableType,
 ): BindingTarget | undefined {
+  return compatibleTargetsForVariable(node, variableType)[0];
+}
+
+/**
+ * All binding targets on a node compatible with the given variable type.
+ * Returned as an ordered array — the first element matches what
+ * `defaultTargetForVariable` returns, i.e. the best-match heuristic target.
+ *
+ * Callers (e.g. right-click "Apply as..." submenu) walk the list when the
+ * user wants to pick an explicit target instead of the default.
+ */
+export function compatibleTargetsForVariable(
+  node: BaseNode,
+  variableType: VariableType,
+): BindingTarget[] {
+  const results: BindingTarget[] = [];
+
   switch (variableType) {
     case 'color': {
       const fills = node.components.fills?.fills;
-      if (fills && fills.length > 0 && fills[0]) {
-        return { kind: 'fill', fillKey: fills[0].referenceId ?? '0', field: 'paint' };
+      if (fills) {
+        for (const [i, f] of fills.entries()) {
+          results.push({ kind: 'fill', fillKey: f.referenceId ?? String(i), field: 'paint' });
+        }
       }
       const strokes = node.components.strokes?.strokes;
-      if (strokes && strokes.length > 0 && strokes[0]) {
-        return { kind: 'stroke', strokeKey: strokes[0].referenceId ?? '0', field: 'paint' };
+      if (strokes) {
+        for (const [i, s] of strokes.entries()) {
+          results.push({ kind: 'stroke', strokeKey: s.referenceId ?? String(i), field: 'paint' });
+        }
       }
-      return undefined;
+      return results;
     }
     case 'opacity':
-      return { kind: 'appearance', field: 'opacity' };
+      return [{ kind: 'appearance', field: 'opacity' }];
     case 'borderRadius':
-      return node.components.cornerRadius ? { kind: 'cornerRadius', field: 'all' } : undefined;
+      return node.components.cornerRadius ? [{ kind: 'cornerRadius', field: 'all' }] : [];
     case 'borderWidth': {
       const strokes = node.components.strokes?.strokes;
-      if (strokes && strokes.length > 0 && strokes[0]) {
-        return { kind: 'stroke', strokeKey: strokes[0].referenceId ?? '0', field: 'width' };
-      }
-      return undefined;
+      if (!strokes) return [];
+      return strokes.map((s, i) => ({
+        kind: 'stroke' as const,
+        strokeKey: s.referenceId ?? String(i),
+        field: 'width' as const,
+      }));
     }
-    case 'fontSize':         return node.type === 'text' ? { kind: 'text', field: 'fontSize' } : undefined;
-    case 'lineHeight':       return node.type === 'text' ? { kind: 'text', field: 'lineHeight' } : undefined;
-    case 'letterSpacing':    return node.type === 'text' ? { kind: 'text', field: 'letterSpacing' } : undefined;
-    case 'paragraphSpacing': return node.type === 'text' ? { kind: 'text', field: 'paragraphSpacing' } : undefined;
-    case 'fontFamily':       return node.type === 'text' ? { kind: 'text', field: 'fontFamily' } : undefined;
-    case 'fontWeight':       return node.type === 'text' ? { kind: 'text', field: 'fontWeight' } : undefined;
-    case 'textCase':         return node.type === 'text' ? { kind: 'text', field: 'textCase' } : undefined;
-    case 'textDecoration':   return node.type === 'text' ? { kind: 'text', field: 'textDecoration' } : undefined;
+    case 'fontSize':         return node.type === 'text' ? [{ kind: 'text', field: 'fontSize' }] : [];
+    case 'lineHeight':       return node.type === 'text' ? [{ kind: 'text', field: 'lineHeight' }] : [];
+    case 'letterSpacing':    return node.type === 'text' ? [{ kind: 'text', field: 'letterSpacing' }] : [];
+    case 'paragraphSpacing': return node.type === 'text' ? [{ kind: 'text', field: 'paragraphSpacing' }] : [];
+    case 'fontFamily':       return node.type === 'text' ? [{ kind: 'text', field: 'fontFamily' }] : [];
+    case 'fontWeight':       return node.type === 'text' ? [{ kind: 'text', field: 'fontWeight' }] : [];
+    case 'textCase':         return node.type === 'text' ? [{ kind: 'text', field: 'textCase' }] : [];
+    case 'textDecoration':   return node.type === 'text' ? [{ kind: 'text', field: 'textDecoration' }] : [];
     default:
-      return undefined;
+      return [];
   }
 }
