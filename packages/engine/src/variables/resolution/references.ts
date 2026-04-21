@@ -71,22 +71,29 @@ export function resolveValue(
  * Handles cycle detection via a `visited` set. For composite variable
  * types with raw values, delegates to `resolveComposite` to resolve
  * nested TypedValue fields.
+ *
+ * Cycle-detection invariant: the `visited` set represents the chain from
+ * the resolution root down to the current node. We snapshot it on every
+ * recursive call so that sibling branches (two composite fields, two
+ * expression operands, base vs mixWith on a modifier) don't pollute each
+ * other's chains. Without this snapshot, any two siblings that reference
+ * the same variable would trigger a false cycle on the second sibling.
  */
 export function resolveFromContext(
   path: string,
   context: ReadonlyMap<string, Variable>,
   visited?: Set<string>,
 ): ResolvedValue | undefined {
-  const v = visited ?? new Set<string>();
-  if (v.has(path)) return undefined; // cycle detected
-  v.add(path);
+  if (visited?.has(path)) return undefined; // genuine cycle detected
+  const branch = new Set(visited);
+  branch.add(path);
 
   const variable = context.get(path);
   if (!variable) return undefined;
 
   if (isCompositeType(variable.type) && variable.value.kind === 'raw') {
-    return resolveComposite(variable.type, variable.value.value, context, v);
+    return resolveComposite(variable.type, variable.value.value, context, branch);
   }
 
-  return resolveValue(variable.value, context, v);
+  return resolveValue(variable.value, context, branch);
 }
