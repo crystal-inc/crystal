@@ -113,7 +113,7 @@ export function EditVariableModal({ setId, editPath, defaultType, onClose }: Edi
   }
 
   return (
-    <Dialog open onClose={onClose} className="w-[360px] p-0">
+    <Dialog open onClose={onClose} closeOnOutsideClick glass={false} className="w-[360px] p-0">
       {/* Header */}
       <div className="flex items-center justify-between px-4 py-3 border-b border-[var(--panel-separator)]">
         <span className="text-sm font-medium text-[var(--foreground)]">
