@@ -107,6 +107,13 @@ export class VariableStore {
   private baseFontSize = 16;
 
   private flatContext = new Map<string, Variable>();
+  /**
+   * Paths whose WINNING cascade source is an `enabled` (Active) set. Paths
+   * from `source` (Reference) sets stay in `flatContext` so `{refs}` resolve,
+   * but aren't in this set — direct node bindings to such paths are treated
+   * as unresolved by `propagation.ts`.
+   */
+  private enabledPaths = new Set<string>();
   private contextCache = new Map<string, Map<string, Variable>>();
   private version = 0;
 
@@ -418,8 +425,19 @@ export class VariableStore {
     return this.flatContext;
   }
 
+  /**
+   * Paths directly resolvable for node bindings (winning cascade source is
+   * `enabled` / Active). `source` (Reference) sets contribute to `flatContext`
+   * for `{refs}` but NOT to this set.
+   */
+  getEnabledPaths(): ReadonlySet<string> {
+    return this.enabledPaths;
+  }
+
   rebuildFlatContext(): void {
-    this.flatContext = this.buildFlatContext(this.activeModes);
+    const { context, enabledPaths } = this.buildFlatContextAndEnabled(this.activeModes);
+    this.flatContext = context;
+    this.enabledPaths = enabledPaths;
   }
 
   // --- Base font size (rem-unit resolution) ---
@@ -503,41 +521,55 @@ export class VariableStore {
   }
 
   private buildFlatContext(activeModes: ReadonlyMap<string, string>): Map<string, Variable> {
+    return this.buildFlatContextAndEnabled(activeModes).context;
+  }
+
+  /**
+   * Walk every non-disabled set and build:
+   *  - `context`: path → Variable from the WINNING (latest-in-order) set,
+   *    including both `enabled` and `source` sets. Used by reference
+   *    resolution so `{refs}` work.
+   *  - `enabledPaths`: subset of the above whose winning set is `enabled`.
+   *    Used by binding resolution — paths only winning via `source` don't
+   *    feed node properties directly.
+   */
+  private buildFlatContextAndEnabled(
+    activeModes: ReadonlyMap<string, string>,
+  ): { context: Map<string, Variable>; enabledPaths: Set<string> } {
     const context = new Map<string, Variable>();
+    const enabledPaths = new Set<string>();
+
+    const apply = (setId: string, status: SetStatus) => {
+      if (status === 'disabled') return;
+      const set = this.sets.get(setId);
+      if (!set) return;
+      for (const [path, variable] of Object.entries(set.variables)) {
+        context.set(path, variable);
+        if (status === 'enabled') {
+          enabledPaths.add(path);
+        } else {
+          // Later winning source set overrides any earlier enabled definition
+          // of the same path for the *direct* binding purpose.
+          enabledPaths.delete(path);
+        }
+      }
+    };
 
     if (activeModes.size === 0) {
-      // No modes configured — walk setOrder, skip disabled. Later overrides earlier.
       for (const setId of this.setOrder) {
-        if (this.getSetStatus(setId) === 'disabled') continue;
-        const set = this.sets.get(setId);
-        if (!set) continue;
-        for (const [path, variable] of Object.entries(set.variables)) {
-          context.set(path, variable);
-        }
+        apply(setId, this.getSetStatus(setId));
       }
-      return context;
-    }
-
-    // Collect all active modes (one per collection)
-    for (const [, modeId] of activeModes) {
-      const mode = this.modes.get(modeId);
-      if (!mode) continue;
-
-      // Gather enabled/source sets in order
-      for (const setConfig of mode.selectedSets) {
-        if (setConfig.status === 'disabled') continue;
-
-        const set = this.sets.get(setConfig.setId);
-        if (!set) continue;
-
-        // Merge: later overrides earlier for same path
-        for (const [path, variable] of Object.entries(set.variables)) {
-          context.set(path, variable);
+    } else {
+      for (const [, modeId] of activeModes) {
+        const mode = this.modes.get(modeId);
+        if (!mode) continue;
+        for (const setConfig of mode.selectedSets) {
+          apply(setConfig.setId, setConfig.status);
         }
       }
     }
 
-    return context;
+    return { context, enabledPaths };
   }
 
   private buildCacheKey(overrides: Record<string, string>): string {

@@ -56,10 +56,10 @@ function StatusIndicator({ status, onChange }: StatusIndicatorProps) {
 
   const title =
     status === 'enabled'
-      ? 'Enabled — values exported by the active mode (click to cycle)'
+      ? 'Active — contributes values to the cascade (click to cycle)'
       : status === 'source'
-        ? 'Source — referenced by other sets, not exported directly (click to cycle)'
-        : 'Disabled — ignored by the active mode (click to cycle)';
+        ? 'Reference — available via {refs}, not a direct binding source (click to cycle)'
+        : 'Inactive — ignored by resolution (click to cycle)';
 
   const content =
     status === 'enabled' ? (
