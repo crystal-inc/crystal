@@ -1,18 +1,20 @@
 import { useIsModeModified, useVariableModes } from '../../shared/hooks';
 
 export function ModeDirtyIndicator() {
-  const { modified, activeModeId, save, revert } = useIsModeModified();
+  const { modified, activeModeIds, save, revert } = useIsModeModified();
   const modes = useVariableModes();
-  if (!modified || !activeModeId) return null;
+  if (!modified || activeModeIds.length === 0) return null;
 
-  const mode = modes.get(activeModeId);
-  const modeName = mode?.name ?? 'Mode';
+  const label =
+    activeModeIds.length === 1
+      ? modes.get(activeModeIds[0]!)?.name ?? 'Mode'
+      : `${activeModeIds.length} modes`;
 
   return (
     <div className="flex items-center gap-2 px-3 py-1.5 text-[11px] rounded-md bg-[var(--surface-hover)] text-[var(--foreground-muted)]">
       <span className="flex items-center gap-1">
         <span className="w-1.5 h-1.5 rounded-full bg-yellow-400" />
-        <span className="font-medium text-[var(--foreground)]">{modeName}</span>
+        <span className="font-medium text-[var(--foreground)]">{label}</span>
         <span> · Modified</span>
       </span>
       <button

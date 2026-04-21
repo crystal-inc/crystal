@@ -45,30 +45,43 @@ function rewriteRefsInTypedValue(value: unknown, oldPath: string, newPath: strin
   if ('kind' in value) {
     const tv = value as Record<string, unknown> & { kind: string };
     switch (tv.kind) {
-      case 'raw':
-        return { ...tv, value: rewriteRefsInTypedValue(tv.value, oldPath, newPath) };
+      case 'raw': {
+        const next = rewriteRefsInTypedValue(tv.value, oldPath, newPath);
+        return next === tv.value ? tv : { ...tv, value: next };
+      }
       case 'reference':
         return tv.path === oldPath ? { ...tv, path: newPath } : tv;
-      case 'expression':
-        return { ...tv, expr: rewriteExpression(tv.expr as string, oldPath, newPath) };
-      case 'modifier':
-        return {
-          ...tv,
-          base: rewriteRefsInTypedValue(tv.base, oldPath, newPath),
-          mixWith: rewriteRefsInTypedValue(tv.mixWith, oldPath, newPath),
-        };
+      case 'expression': {
+        const nextExpr = rewriteExpression(tv.expr as string, oldPath, newPath);
+        return nextExpr === tv.expr ? tv : { ...tv, expr: nextExpr };
+      }
+      case 'modifier': {
+        const base = rewriteRefsInTypedValue(tv.base, oldPath, newPath);
+        const mixWith = rewriteRefsInTypedValue(tv.mixWith, oldPath, newPath);
+        return base === tv.base && mixWith === tv.mixWith ? tv : { ...tv, base, mixWith };
+      }
       default:
         return tv;
     }
   }
   if (Array.isArray(value)) {
-    return value.map((v) => rewriteRefsInTypedValue(v, oldPath, newPath));
+    let changed = false;
+    const next = value.map((v) => {
+      const r = rewriteRefsInTypedValue(v, oldPath, newPath);
+      if (r !== v) changed = true;
+      return r;
+    });
+    return changed ? next : value;
   }
+  let changed = false;
   const out: Record<string, unknown> = {};
   for (const k of Object.keys(value)) {
-    out[k] = rewriteRefsInTypedValue((value as Record<string, unknown>)[k], oldPath, newPath);
+    const prev = (value as Record<string, unknown>)[k];
+    const next = rewriteRefsInTypedValue(prev, oldPath, newPath);
+    if (next !== prev) changed = true;
+    out[k] = next;
   }
-  return out;
+  return changed ? out : value;
 }
 
 function rewriteExpression(expr: string, oldPath: string, newPath: string): string {

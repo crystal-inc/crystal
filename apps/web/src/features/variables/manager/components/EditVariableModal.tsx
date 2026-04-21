@@ -5,6 +5,7 @@ import {
   getDefaultValue,
   validateValue,
   validateName,
+  type Variable,
   type VariableType,
   type TypedValue,
 } from '@repo/engine/variables';
@@ -46,7 +47,7 @@ interface EditVariableModalProps {
 
 export function EditVariableModal({ setId, editPath, defaultType, onClose }: EditVariableModalProps) {
   const variableSet = useVariableSet(setId);
-  const { setVariable, renameVariable } = useVariableActions();
+  const { setVariable, updateVariableAtomic } = useVariableActions();
 
   const existing = editPath ? variableSet?.variables[editPath] : undefined;
   const isEditMode = editPath !== null && existing !== undefined;
@@ -93,24 +94,21 @@ export function EditVariableModal({ setId, editPath, defaultType, onClose }: Edi
   function handleSave() {
     if (!canSave) return;
 
-    // Name change on an existing variable → engine-level rename so consumers
-    // (other variables + node bindings) get rewritten atomically. The regular
-    // setVariable call that follows updates the remaining fields in place.
-    if (isEditMode && editPath !== name) {
-      const report = renameVariable(setId, editPath, name, { updateConsumers: true });
-      if (report.conflict) {
-        // UI already blocks duplicates via `isDuplicate`, but guard anyway.
-        return;
-      }
-    }
-
-    setVariable(setId, name, {
+    const nextVariable: Variable = {
       name,
       type,
       value,
       description: description.trim() || undefined,
       scopes: scopes.length > 0 ? scopes : undefined,
-    });
+    };
+
+    if (isEditMode && editPath !== null) {
+      // Rename (if path changed) + field update in ONE history entry.
+      const result = updateVariableAtomic(setId, editPath, name, nextVariable);
+      if (result.conflict) return;
+    } else {
+      setVariable(setId, name, nextVariable);
+    }
     onClose();
   }
 
