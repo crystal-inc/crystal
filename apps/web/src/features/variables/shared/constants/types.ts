@@ -6,7 +6,7 @@ export const VARIABLE_TYPE_GROUPS: { label: string; types: VariableType[] }[] = 
   { label: 'Dimension', types: ['sizing', 'spacing', 'borderRadius', 'borderWidth', 'fontSize', 'lineHeight', 'letterSpacing', 'paragraphSpacing', 'dimension'] },
   { label: 'Typography', types: ['fontFamily', 'fontWeight', 'textCase', 'textDecoration'] },
   { label: 'Composite', types: ['typography', 'boxShadow', 'border', 'gradient', 'composition'] },
-  { label: 'Animation', types: ['duration', 'cubicBezier'] },
+  { label: 'Animation', types: ['duration', 'cubicBezier', 'transition'] },
 ];
 
 /**
@@ -40,6 +40,7 @@ export const VARIABLE_TYPE_ORDER: VariableType[] = [
   'dimension',
   'duration',
   'cubicBezier',
+  'transition',
   'boolean',
   'string',
   'number',
@@ -75,4 +76,5 @@ export const VARIABLE_TYPE_LABELS: Record<VariableType, string> = {
   other: 'Other',
   duration: 'Duration',
   cubicBezier: 'Cubic Bezier',
+  transition: 'Transition',
 };

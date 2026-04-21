@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { resolveValue, resolveFromContext, resolveComposite } from '../../../src/variables/resolution';
-import type { Variable, TypedValue, TypographyValue, BoxShadowValue, BorderValue, VariableType } from '../../../src/variables/types';
+import type { Variable, TypedValue, TypographyValue, BoxShadowValue, BorderValue, TransitionValue, VariableType } from '../../../src/variables/types';
 
 function makeContext(vars: Record<string, Variable>): Map<string, Variable> {
   return new Map(Object.entries(vars));
@@ -280,6 +280,38 @@ describe('resolveComposite — gradient', () => {
       ],
       center: { x: 0.5, y: 0.5 },
       radius: { x: 1, y: 1 },
+    });
+  });
+});
+
+describe('resolveComposite — transition', () => {
+  it('resolves transition with raw values', () => {
+    const t: TransitionValue = {
+      duration: { kind: 'raw', value: 150 },
+      timingFunction: { kind: 'raw', value: [0.4, 0, 0.2, 1] },
+      delay: { kind: 'raw', value: 0 },
+    };
+    const result = resolveComposite('transition', t, new Map());
+    expect(result).toEqual({
+      duration: 150,
+      timingFunction: [0.4, 0, 0.2, 1],
+      delay: 0,
+    });
+  });
+
+  it('resolves transition with references', () => {
+    const ctx = makeContext({
+      'dur.md': { name: 'dur.md', type: 'duration', value: { kind: 'raw', value: 300 } },
+    });
+    const t: TransitionValue = {
+      duration: { kind: 'reference', path: 'dur.md', expectedType: 'duration' },
+      timingFunction: { kind: 'raw', value: [0, 0, 1, 1] },
+      delay: { kind: 'raw', value: 0 },
+    };
+    expect(resolveComposite('transition', t, ctx)).toEqual({
+      duration: 300,
+      timingFunction: [0, 0, 1, 1],
+      delay: 0,
     });
   });
 });

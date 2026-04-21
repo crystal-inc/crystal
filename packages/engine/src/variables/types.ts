@@ -14,7 +14,7 @@ export type AtomicVariableType =
   | 'asset' | 'other';
 
 export type CompositeVariableType =
-  | 'typography' | 'boxShadow' | 'border' | 'composition' | 'gradient';
+  | 'typography' | 'boxShadow' | 'border' | 'composition' | 'gradient' | 'transition';
 
 export type VariableType = AtomicVariableType | CompositeVariableType;
 
@@ -81,13 +81,16 @@ export type ResolvedValueFor<T extends VariableType> =
   T extends 'border' ? BorderValue :
   T extends 'composition' ? CompositionValue :
   T extends 'gradient' ? GradientValue :
+  T extends 'transition' ? TransitionValue :
   never;
 
 // Union of all possible RESOLVED values (output of resolution)
 export type ResolvedValue =
   | RGBA | number | boolean | string | string[]
   | ResolvedTypographyValue | ResolvedBoxShadowValue | ResolvedBoxShadowValue[]
-  | ResolvedBorderValue | ResolvedCompositionValue | GradientPaint;
+  | ResolvedBorderValue | ResolvedCompositionValue | GradientPaint
+  | ResolvedTransitionValue
+  | readonly [number, number, number, number];
 
 // Indirection interface to break the circularity in ResolvedValue
 export interface ResolvedCompositionValue {
@@ -120,6 +123,12 @@ export interface ResolvedBorderValue {
   color: RGBA;
   width: number;
   style: 'solid' | 'dashed' | 'dotted';
+}
+
+export interface ResolvedTransitionValue {
+  duration: number;
+  timingFunction: readonly [number, number, number, number];
+  delay: number;
 }
 
 // --- Authoring composite types (INPUT/storage — fields are TypedValue<T>) ---
@@ -161,6 +170,12 @@ export interface GradientValue {
   center?: { x: number; y: number };
   radiusX?: number;
   radiusY?: number;
+}
+
+export interface TransitionValue {
+  duration: TypedValue<'duration'>;
+  timingFunction: TypedValue<'cubicBezier'>;
+  delay: TypedValue<'duration'>;
 }
 
 // --- Variable ---
@@ -258,6 +273,15 @@ export function getDefaultValue(type: VariableType): TypedValue<VariableType> {
       return { kind: 'raw', value: 'none' };
     case 'cubicBezier':
       return { kind: 'raw', value: [0, 0, 1, 1] };
+    case 'transition':
+      return {
+        kind: 'raw',
+        value: {
+          duration: { kind: 'raw', value: 150 },
+          timingFunction: { kind: 'raw', value: [0.4, 0, 0.2, 1] },
+          delay: { kind: 'raw', value: 0 },
+        },
+      } as TypedValue<VariableType>;
     default:
       return { kind: 'raw', value: {} };
   }
@@ -267,7 +291,7 @@ export function getDefaultValue(type: VariableType): TypedValue<VariableType> {
 
 /** Set of composite variable types. */
 export const COMPOSITE_VARIABLE_TYPES: ReadonlySet<VariableType> = new Set<CompositeVariableType>([
-  'typography', 'boxShadow', 'border', 'composition', 'gradient',
+  'typography', 'boxShadow', 'border', 'composition', 'gradient', 'transition',
 ]);
 
 /** Type guard for composite variable types. */
