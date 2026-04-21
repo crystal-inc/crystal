@@ -14,6 +14,7 @@ import { JsonView } from './JsonView';
 import { ModeDirtyIndicator } from './ModeDirtyIndicator';
 import { RenameDialog } from './RenameDialog';
 import { GroupRenameDialog } from './GroupRenameDialog';
+import { BulkRemapModal } from './BulkRemapModal';
 import { exportVariables, importVariables } from '../../shared/operations/importExport';
 
 type ManagerTab = 'list' | 'json';
@@ -68,6 +69,7 @@ function ExpandedContent() {
   const [searchQuery, setSearchQuery] = useState('');
   const [activeTab, setActiveTab] = useState<ManagerTab>('list');
   const [unusedFilter, setUnusedFilter] = useState(false);
+  const [showBulkRemap, setShowBulkRemap] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const sets = useVariableSets();
@@ -143,8 +145,16 @@ function ExpandedContent() {
       <div data-dialog-header className="flex items-center justify-between px-4 py-3 border-b border-[var(--panel-separator)] cursor-grab active:cursor-grabbing shrink-0">
         <span className="text-sm font-medium text-[var(--foreground)]">Variables</span>
         <div className="flex items-center gap-1">
-          {/* TODO(phase4): Bulk Remap Modal — power-user feature to rewrite
-              many variable paths at once. Hook up here once prioritized. */}
+          {activeSetId && (
+            <button
+              type="button"
+              onClick={() => setShowBulkRemap(true)}
+              className="px-2 py-1 text-[11px] text-[var(--foreground-muted)] hover:bg-[var(--surface-hover)] rounded-md transition-colors"
+              title="Bulk remap — replace paths across the active set"
+            >
+              Bulk Remap
+            </button>
+          )}
           <ModeSelector />
           <ModeDirtyIndicator />
           <BaseFontSizeInput />
@@ -263,6 +273,14 @@ function ExpandedContent() {
           setId={activeSetId}
           oldPrefix={groupRename.prefix}
           onClose={() => setGroupRename(null)}
+        />
+      )}
+
+      {activeSetId && (
+        <BulkRemapModal
+          open={showBulkRemap}
+          setId={activeSetId}
+          onClose={() => setShowBulkRemap(false)}
         />
       )}
     </>
