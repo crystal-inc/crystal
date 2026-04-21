@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Plus, Check, X, ChevronDown, ChevronRight, Minus } from 'lucide-react';
+import { Plus, ChevronDown, ChevronRight, Check, Minus } from 'lucide-react';
 import { ContextMenu } from '@repo/ui-kit/overlays/ContextMenu';
 import { DragProvider } from '@repo/ui-kit/list/drag';
 import { generateId } from '@repo/shared/utils/id';
@@ -15,6 +15,7 @@ import { SetRow } from './SetRow';
 import { DraggableSetRow } from './DraggableSetRow';
 import { useSetsDrag } from '../hooks/useSetsDrag';
 import { buildSetsTree, type SetsTreeNode } from './setsTree';
+import { CreateSetDialog } from './CreateSetDialog';
 
 interface SetsSidebarProps {
   activeSetId: string | null;
@@ -35,7 +36,6 @@ export function SetsSidebar({ activeSetId, onActiveSetChange, searchMatches }: S
     setVariableSetStatus,
   } = useVariableActions();
   const [isCreating, setIsCreating] = useState(false);
-  const [newName, setNewName] = useState('');
   const [renamingSetId, setRenamingSetId] = useState<string | null>(null);
   const [renameValue, setRenameValue] = useState('');
 
@@ -94,18 +94,15 @@ export function SetsSidebar({ activeSetId, onActiveSetChange, searchMatches }: S
     }
   }
 
-  function handleConfirmCreate() {
-    if (!newName.trim()) return;
+  function handleConfirmCreate(name: string) {
     const id = generateId();
-    addVariableSet({ id, name: newName, variables: {} });
+    addVariableSet({ id, name, variables: {} });
     onActiveSetChange(id);
     setIsCreating(false);
-    setNewName('');
   }
 
   function handleCancelCreate() {
     setIsCreating(false);
-    setNewName('');
   }
 
   const orderedSets = setOrder
@@ -236,27 +233,11 @@ export function SetsSidebar({ activeSetId, onActiveSetChange, searchMatches }: S
           })}
         </DragProvider>
 
-        {isCreating && (
-          <div className="flex items-center gap-1 px-1 py-0.5">
-            <input
-              className="flex-1 h-6 px-2 rounded text-[11px] bg-[var(--panel-input-bg)] text-[var(--foreground)] border-none outline-none"
-              value={newName}
-              onChange={(e) => setNewName(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter') handleConfirmCreate();
-                if (e.key === 'Escape') handleCancelCreate();
-              }}
-              placeholder="Set name"
-              autoFocus
-            />
-            <button type="button" onClick={handleConfirmCreate} className="p-0.5 rounded hover:bg-[var(--surface-hover)]">
-              <Check size={11} className="text-[var(--foreground-muted)]" />
-            </button>
-            <button type="button" onClick={handleCancelCreate} className="p-0.5 rounded hover:bg-[var(--surface-hover)]">
-              <X size={11} className="text-[var(--foreground-muted)]" />
-            </button>
-          </div>
-        )}
+        <CreateSetDialog
+          open={isCreating}
+          onCancel={handleCancelCreate}
+          onCreate={handleConfirmCreate}
+        />
       </div>
 
       <div className="p-2 border-t border-[var(--panel-separator)]">
