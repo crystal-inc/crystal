@@ -1,5 +1,5 @@
 import { useState, useCallback, useRef, useMemo, useDeferredValue } from 'react';
-import { X, Upload, Download, Minimize2, Maximize2, Braces } from 'lucide-react';
+import { X, Upload, Download, Minimize2, Maximize2, Braces, Replace } from 'lucide-react';
 import { cn } from '@repo/ui-kit/utils/cn';
 import { Dialog } from '@repo/ui-kit/containers/Dialog';
 import type { VariableType } from '@repo/engine/variables';
@@ -177,14 +177,12 @@ function ExpandedContent() {
         <span className="text-sm font-medium text-[var(--foreground)]">Variables</span>
         <div className="flex items-center gap-1">
           {activeSetId && (
-            <button
-              type="button"
-              onClick={() => setShowBulkRemap(true)}
-              className="px-2 py-1 text-[11px] text-[var(--foreground-muted)] hover:bg-[var(--surface-hover)] rounded-md transition-colors"
+            <HeaderButton
               title="Bulk remap — replace paths across the active set"
+              onClick={() => setShowBulkRemap(true)}
             >
-              Bulk Remap
-            </button>
+              <Replace size={14} />
+            </HeaderButton>
           )}
           <ModeSelector />
           <ModeDirtyIndicator />
@@ -362,23 +360,17 @@ function HeaderButton({ title, onClick, children }: { title?: string; onClick: (
 function BaseFontSizeInput() {
   const [value, setValue] = useBaseFontSize();
   return (
-    <label
-      className="flex items-center gap-1 px-1.5 text-[10px] text-[var(--foreground-muted)]"
-      title="Base font size — used for rem-unit resolution"
-    >
-      <span>Base:</span>
-      <input
-        type="number"
-        min={1}
-        max={100}
-        value={value}
-        onChange={(e) => {
-          const n = parseFloat(e.target.value);
-          if (Number.isFinite(n) && n > 0) setValue(n);
-        }}
-        className="h-6 w-10 px-1 rounded-md text-[10px] bg-[var(--panel-input-bg)] text-[var(--foreground)] border-none outline-none"
-      />
-      <span>px</span>
-    </label>
+    <input
+      type="number"
+      min={1}
+      max={100}
+      value={value}
+      onChange={(e) => {
+        const n = parseFloat(e.target.value);
+        if (Number.isFinite(n) && n > 0) setValue(n);
+      }}
+      className="h-7 w-11 px-1.5 rounded-md text-[10px] text-center bg-[var(--panel-input-bg)] text-[var(--foreground)] border-none outline-none"
+      title="Base font size (px) — used for rem-unit resolution"
+    />
   );
 }
