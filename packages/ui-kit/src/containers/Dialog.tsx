@@ -1,4 +1,4 @@
-import { useState, useRef, type ReactNode, type JSX, type PointerEvent as ReactPointerEvent } from 'react';
+import { useRef, type ReactNode, type JSX, type PointerEvent as ReactPointerEvent, type CSSProperties } from 'react';
 import { createPortal } from 'react-dom';
 import { cn } from '../utils/cn';
 import { Glass } from './Glass';
@@ -14,20 +14,34 @@ interface DialogProps {
   onClose: () => void;
   /** When provided, dialog opens at this position instead of centered. Dialog becomes draggable. */
   anchor?: AnchorPoint;
-  /** Close when clicking outside the dialog. Default: true. */
+  /** Close when clicking outside the dialog. Default: false. */
   closeOnOutsideClick?: boolean;
+  /**
+   * Apply glass-morphism background + blur. Default: true. Set to `false`
+   * for nested/secondary dialogs that should render as a plain solid
+   * surface over a glass parent.
+   */
+  glass?: boolean;
   className?: string;
   children: ReactNode;
 }
 
 const DRAG_HANDLE = '[data-dialog-header]';
 
+const plainStyle: CSSProperties = {
+  background: 'var(--panel-bg, #1e1e1e)',
+  border: '0.5px solid var(--panel-separator)',
+  boxShadow: '0 8px 32px rgba(0, 0, 0, 0.3)',
+};
+
 /** Portal-based dialog with glass morphism styling, Escape-to-close.
  *  Pass `anchor` to open at a specific position and enable dragging. */
-export function Dialog({ open, onClose, anchor, closeOnOutsideClick = false, className, children }: DialogProps): JSX.Element | null {
+export function Dialog({ open, onClose, anchor, closeOnOutsideClick = false, glass = true, className, children }: DialogProps): JSX.Element | null {
   if (!open) return null;
 
   const isAnchored = !!anchor;
+  const content = <div className={cn('relative rounded-xl', className)}>{children}</div>;
+  const wrapped = glass ? <Glass>{content}</Glass> : <div style={plainStyle} className="rounded-xl">{content}</div>;
 
   return createPortal(
     <div
@@ -48,13 +62,11 @@ export function Dialog({ open, onClose, anchor, closeOnOutsideClick = false, cla
       ref={(el) => el?.focus()}
     >
       {isAnchored ? (
-        <DraggableContent anchor={anchor} className={className}>
+        <DraggableContent anchor={anchor} className={className} glass={glass}>
           {children}
         </DraggableContent>
       ) : (
-        <Glass>
-          <div className={cn('relative rounded-xl', className)}>{children}</div>
-        </Glass>
+        wrapped
       )}
     </div>,
     document.body,
@@ -64,10 +76,12 @@ export function Dialog({ open, onClose, anchor, closeOnOutsideClick = false, cla
 function DraggableContent({
   anchor,
   className,
+  glass = true,
   children,
 }: {
   anchor: AnchorPoint;
   className?: string;
+  glass?: boolean;
   children: ReactNode;
 }) {
   const containerRef = useRef<HTMLDivElement | null>(null);
@@ -120,9 +134,15 @@ function DraggableContent({
       onPointerMove={handlePointerMove}
       onPointerUp={handlePointerUp}
     >
-      <Glass>
-        <div className={cn('relative rounded-xl', className)}>{children}</div>
-      </Glass>
+      {glass ? (
+        <Glass>
+          <div className={cn('relative rounded-xl', className)}>{children}</div>
+        </Glass>
+      ) : (
+        <div style={plainStyle} className="rounded-xl">
+          <div className={cn('relative rounded-xl', className)}>{children}</div>
+        </div>
+      )}
     </div>
   );
 }

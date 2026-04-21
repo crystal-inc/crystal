@@ -44,7 +44,7 @@ export function CreateSetDialog({ open, onCancel, onCreate }: CreateSetDialogPro
   if (!open) return null;
 
   return (
-    <Dialog open={open} onClose={handleClose} className="w-[360px] p-0">
+    <Dialog open={open} onClose={handleClose} closeOnOutsideClick glass={false} className="w-[360px] p-0">
       <div className="flex items-center justify-between px-4 py-3 border-b border-[var(--panel-separator)]">
         <span className="text-sm font-medium text-[var(--foreground)]">New Set</span>
         <button

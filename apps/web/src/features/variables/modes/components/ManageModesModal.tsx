@@ -67,7 +67,7 @@ export function ManageModesModal({ open, onClose }: ManageModesModalProps) {
   }, [editingModeId, creatingInCollection, sets, collections, modes]);
 
   return (
-    <Dialog open={open} onClose={onClose} className="w-[480px] max-h-[520px] p-0 flex flex-col">
+    <Dialog open={open} onClose={onClose} closeOnOutsideClick glass={false} className="w-[480px] max-h-[520px] p-0 flex flex-col">
       {/* Header */}
       <div className="flex items-center justify-between px-4 py-3 border-b border-[var(--panel-separator)]">
         <span className="text-sm font-medium text-[var(--foreground)]">Manage Modes</span>
