@@ -26,44 +26,47 @@ export function exportVariables(): void {
   URL.revokeObjectURL(url);
 }
 
-export async function importVariables(file: File): Promise<void> {
+export type ImportResult = { ok: true } | { ok: false; error: string };
+
+export async function importVariables(file: File): Promise<ImportResult> {
   const text = await file.text();
 
   let json: unknown;
   try {
     json = JSON.parse(text);
-  } catch {
-    console.warn('[importVariables] Invalid JSON file:', file.name);
-    return;
+  } catch (err) {
+    return { ok: false, error: `Invalid JSON in ${file.name}: ${(err as Error).message}` };
   }
 
-  if (typeof json !== 'object' || json === null) return;
+  if (typeof json !== 'object' || json === null) {
+    return { ok: false, error: `${file.name} is not a JSON object` };
+  }
 
   const store = useWorkspaceStore.getState();
   const obj = json as Record<string, unknown>;
 
   if (obj.sets && obj.modes && obj.collections) {
-    // Full serialized variable store format — atomic replace
     try {
       const newStore = deserializeVariableStore(obj as SerializedVariableStore);
       getHistoryManager().capture('Import variables');
       store.replaceVariableStore(newStore.snapshot());
-    } catch {
-      console.warn('[importVariables] Failed to parse variable store:', file.name);
+      return { ok: true };
+    } catch (err) {
+      return { ok: false, error: `Malformed variable-store file: ${(err as Error).message}` };
     }
-  } else {
-    // DTCG token file — import as a single set, atomic replace via snapshot
-    try {
-      const variables = flattenDTCG(obj);
-      const name = file.name.replace(/\.(tokens\.json|tokens|json)$/, '') || 'Imported';
-      const newSet: VariableSet = { id: generateId(), name, variables };
+  }
 
-      const tempStore = new VariableStore();
-      tempStore.addSet(newSet);
-      getHistoryManager().capture('Import variables');
-      store.replaceVariableStore(tempStore.snapshot());
-    } catch {
-      console.warn('[importVariables] Failed to parse DTCG tokens:', file.name);
-    }
+  try {
+    const variables = flattenDTCG(obj);
+    const name = file.name.replace(/\.(tokens\.json|tokens|json)$/, '') || 'Imported';
+    const newSet: VariableSet = { id: generateId(), name, variables };
+
+    const tempStore = new VariableStore();
+    tempStore.addSet(newSet);
+    getHistoryManager().capture('Import variables');
+    store.replaceVariableStore(tempStore.snapshot());
+    return { ok: true };
+  } catch (err) {
+    return { ok: false, error: `Malformed DTCG tokens: ${(err as Error).message}` };
   }
 }
