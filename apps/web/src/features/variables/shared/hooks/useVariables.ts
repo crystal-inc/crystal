@@ -36,6 +36,7 @@ export function useVariableActions() {
       updateVariableCollection: s.updateVariableCollection,
       removeVariableCollection: s.removeVariableCollection,
       setActiveVariableMode: s.setActiveVariableMode,
+      clearActiveVariableMode: s.clearActiveVariableMode,
       setBaseFontSize: s.setBaseFontSize,
     })),
   );

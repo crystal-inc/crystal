@@ -109,6 +109,7 @@ interface WorkspaceState {
 
   // Active modes
   setActiveVariableMode: (collectionId: string, modeId: string) => void;
+  clearActiveVariableMode: (collectionId: string) => void;
 
   // Base font size (px) for rem-unit resolution
   setBaseFontSize: (value: number) => void;
@@ -648,6 +649,16 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
     }
 
     workspace.variableStore.setActiveVariableMode(collectionId, modeId);
+    propagateVariableModeChange(workspace);
+    workspace.updatedAt = Date.now();
+    set((s) => ({ wsVersion: s.wsVersion + 1 }));
+  },
+
+  clearActiveVariableMode: (collectionId) => {
+    getHistoryManager().capture('Clear mode');
+    const { workspace } = get();
+    if (!workspace) return;
+    workspace.variableStore.clearActiveVariableMode(collectionId);
     propagateVariableModeChange(workspace);
     workspace.updatedAt = Date.now();
     set((s) => ({ wsVersion: s.wsVersion + 1 }));
