@@ -12,7 +12,6 @@ import { useSceneStore } from '@/features/editor/core/stores/scene';
 import { useWorkspaceStore } from '@/features/editor/core/stores/workspace';
 import { useSelectedIds } from '@/features/editor/core/hooks';
 import { useVariableVersion } from '../hooks/useVariables';
-import { useIsRefBroken } from '../hooks/useIsRefBroken';
 import { useUsageCount } from '../hooks/useUsageCount';
 import { useApplyVariable } from '../hooks/useApplyVariable';
 import { typedValueToText } from '../domain/format';
@@ -38,41 +37,35 @@ interface VariableRowProps extends VariableRowContextMenuHandlers {
   withContextMenu?: boolean;
 }
 
-function useVariableTooltip(path: string, variable: Variable): string {
+/**
+ * Single-pass memoized read of everything the row needs from the resolver:
+ * tooltip text + unresolved flag. Previously split across two hooks that
+ * each called `tryResolveToDisplay` — ran the resolver twice per variable.
+ */
+function useResolvedDisplay(path: string, variable: Variable): { tooltip: string; unresolved: boolean } {
   const v = useVariableVersion();
   return useMemo(() => {
     const stored = typedValueToText(variable.value);
     const lines = [path];
-
     if (variable.value.kind !== 'raw' || stored !== path) {
       lines.push(`Value: ${stored}`);
     }
 
+    let unresolved = false;
     if (variable.value.kind !== 'raw') {
       const context = useWorkspaceStore.getState().workspace?.variableStore.getFlatContext();
       if (context) {
         const resolved = tryResolveToDisplay(variable.value, context);
         if (resolved) {
+          unresolved = resolved.error;
           lines.push(resolved.error ? 'Resolved: unresolved' : `Resolved: ${resolved.text}`);
         }
       }
     }
 
-    return lines.join('\n');
+    return { tooltip: lines.join('\n'), unresolved };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [path, variable, v]);
-}
-
-function useIsUnresolved(variable: Variable): boolean {
-  const v = useVariableVersion();
-  return useMemo(() => {
-    if (variable.value.kind === 'raw') return false;
-    const context = useWorkspaceStore.getState().workspace?.variableStore.getFlatContext();
-    if (!context) return false;
-    const resolved = tryResolveToDisplay(variable.value, context);
-    return resolved?.error ?? false;
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [variable, v]);
 }
 
 /**
@@ -150,12 +143,7 @@ export function VariableRow({
   onDeleteGroup,
 }: VariableRowProps) {
   const leafName = path.split('.').pop() ?? path;
-  const tooltip = useVariableTooltip(path, variable);
-  const isRefBroken = useIsRefBroken(variable);
-  const isUnresolved = useIsUnresolved(variable);
-  // Broken-ref check first (direct) — falls through to resolver-based check
-  // for expression-eval failures that aren't just missing refs.
-  const unresolved = isRefBroken || isUnresolved;
+  const { tooltip, unresolved } = useResolvedDisplay(path, variable);
   const usage = useUsageCount(path);
   const usageBadge = usage && usage.total > 0 ? <UsageBadge usage={usage} /> : null;
 
