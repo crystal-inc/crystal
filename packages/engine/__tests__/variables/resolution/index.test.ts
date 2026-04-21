@@ -315,3 +315,67 @@ describe('resolveComposite — transition', () => {
     });
   });
 });
+
+describe('cycle-detection is per-branch, not per-tree', () => {
+  // Regression: siblings sharing a reference used to mutate a shared
+  // `visited` Set, triggering a false cycle on every sibling after the
+  // first. The `visited` set now snapshots per recursion so siblings
+  // resolve independently.
+
+  it('typography with two fields referencing the same variable resolves both', () => {
+    const ctx = makeContext({
+      'size.md': dimVar('size.md', 16),
+    });
+    const typo: TypographyValue = {
+      fontFamily: { kind: 'raw', value: 'Inter' },
+      fontSize: { kind: 'reference', path: 'size.md', expectedType: 'dimension' },
+      fontWeight: { kind: 'raw', value: 400 },
+      lineHeight: { kind: 'reference', path: 'size.md', expectedType: 'dimension' },
+      letterSpacing: { kind: 'raw', value: 0 },
+    };
+    expect(resolveComposite('typography', typo, ctx)).toEqual({
+      fontFamily: 'Inter',
+      fontSize: 16,
+      fontWeight: 400,
+      lineHeight: 16,
+      letterSpacing: 0,
+    });
+  });
+
+  it('gradient with multiple stops pointing at the same color resolves all', () => {
+    const ctx = makeContext({
+      'brand.red': colorVar('brand.red', { r: 1, g: 0, b: 0, a: 1 }),
+    });
+    const result = resolveComposite(
+      'gradient',
+      {
+        type: 'linear',
+        angle: 0,
+        stops: [
+          { position: 0, color: { kind: 'reference', path: 'brand.red', expectedType: 'color' } },
+          { position: 1, color: { kind: 'reference', path: 'brand.red', expectedType: 'color' } },
+        ],
+      },
+      ctx,
+    ) as { stops: Array<{ color: { r: number } }> };
+    expect(result.stops).toHaveLength(2);
+    expect(result.stops[0]!.color.r).toBe(1);
+    expect(result.stops[1]!.color.r).toBe(1);
+  });
+
+  it('genuine cycle (a → b → a) is still detected', () => {
+    const ctx = makeContext({
+      'a': refVar('a', 'dimension', 'b'),
+      'b': refVar('b', 'dimension', 'a'),
+    });
+    expect(resolveFromContext('a', ctx)).toBeUndefined();
+  });
+
+  it('expression with multiple refs to the same variable works', () => {
+    const ctx = makeContext({
+      'base': dimVar('base', 8),
+      'sum': { name: 'sum', type: 'dimension', value: { kind: 'expression', expr: '{base} + {base}', expectedType: 'dimension' } },
+    });
+    expect(resolveFromContext('sum', ctx)).toBe(16);
+  });
+});
