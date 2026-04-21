@@ -10,14 +10,13 @@ import { SetsSidebar } from './SetsSidebar';
 import { ModeSelector } from '../../modes/components/ModeSelector';
 import { VariableList } from './VariableList';
 import { EditVariableModal } from './EditVariableModal';
-import { InspectView } from './InspectView';
 import { JsonView } from './JsonView';
 import { ModeDirtyIndicator } from './ModeDirtyIndicator';
 import { RenameDialog } from './RenameDialog';
 import { GroupRenameDialog } from './GroupRenameDialog';
 import { exportVariables, importVariables } from '../../shared/operations/importExport';
 
-type ManagerTab = 'list' | 'inspect' | 'json';
+type ManagerTab = 'list' | 'json';
 
 export function VariableManager() {
   const { open, minimized, anchor, close, minimize, expand } = useVariableManagerVisibility();
@@ -176,7 +175,7 @@ function ExpandedContent() {
 
       {/* Tab bar */}
       <div className="flex gap-0 border-b border-[var(--panel-separator)] shrink-0">
-        {(['list', 'inspect', 'json'] as const).map((tab) => (
+        {(['list', 'json'] as const).map((tab) => (
           <button
             key={tab}
             type="button"
@@ -195,9 +194,7 @@ function ExpandedContent() {
 
       {/* Body */}
       <div className="flex flex-1 min-h-0">
-        {(activeTab === 'list' || activeTab === 'json') && (
-          <SetsSidebar activeSetId={activeSetId} onActiveSetChange={setActiveSetId} searchMatches={activeTab === 'list' ? searchMatches : undefined} />
-        )}
+        <SetsSidebar activeSetId={activeSetId} onActiveSetChange={setActiveSetId} searchMatches={activeTab === 'list' ? searchMatches : undefined} />
 
         <div className="flex-1 flex flex-col min-h-0">
           {activeTab === 'list' && (
@@ -237,14 +234,6 @@ function ExpandedContent() {
                 onlyUnused={unusedFilter}
               />
             </>
-          )}
-          {activeTab === 'inspect' && (
-            <InspectView
-              onNavigateToVariable={(setId) => {
-                setActiveSetId(setId);
-                setActiveTab('list');
-              }}
-            />
           )}
           {activeTab === 'json' && <JsonView setId={activeSetId} />}
         </div>
