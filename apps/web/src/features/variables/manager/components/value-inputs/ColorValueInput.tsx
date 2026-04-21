@@ -1,4 +1,6 @@
-import { rgbaToHex, hexToRgba, rgbaToCss, isRGBA } from '@repo/paint';
+import { useState } from 'react';
+import { rgbaToHex, hexToRgba, isRGBA, type Paint, type RGBA } from '@repo/paint';
+import { ColorSwatch, ColorPickerPopover } from '@repo/ui-kit/color';
 import type { TypedValue } from '@repo/engine/variables';
 import { VARIABLE_INPUT_CLASS } from '@/features/variables/shared/constants';
 import { ColorModifierEditor } from './ColorModifierEditor';
@@ -83,13 +85,33 @@ function renderBaseEditor(
     );
   }
 
-  const hex = isRGBA(value.value) ? rgbaToHex(value.value) : '#000000';
+  return <RawColorEditor value={value} onChange={onChange} />;
+}
+
+/** Swatch + hex input for a raw color TypedValue. Clicking the swatch opens the shared ColorPickerPopover. */
+function RawColorEditor({
+  value,
+  onChange,
+}: {
+  value: { kind: 'raw'; value: unknown };
+  onChange: (value: TypedValue<'color'>) => void;
+}) {
+  const [anchorRect, setAnchorRect] = useState<DOMRect | null>(null);
+  const rgba: RGBA = isRGBA(value.value) ? value.value : { r: 0, g: 0, b: 0, a: 1 };
+  const paint: Paint = { type: 'solid', color: rgba };
+  const hex = rgbaToHex(rgba);
+
+  function handleChange(nextPaint: Paint) {
+    if (nextPaint.type !== 'solid') return;
+    onChange({ kind: 'raw', value: nextPaint.color });
+  }
 
   return (
     <div className="flex items-center gap-2">
-      <span
-        className="w-6 h-6 rounded-md border border-[var(--panel-separator)] shrink-0"
-        style={{ backgroundColor: isRGBA(value.value) ? rgbaToCss(value.value) : '#000' }}
+      <ColorSwatch
+        paint={paint}
+        size={24}
+        onClick={(e) => setAnchorRect((e.currentTarget as HTMLElement).getBoundingClientRect())}
       />
       <input
         className={`${inputClass} flex-1`}
@@ -99,6 +121,16 @@ function renderBaseEditor(
           if (parsed) onChange({ kind: 'raw', value: parsed });
         }}
       />
+      {anchorRect && (
+        <ColorPickerPopover
+          paint={paint}
+          opacity={1}
+          onChange={handleChange}
+          onClose={() => setAnchorRect(null)}
+          anchorRect={anchorRect}
+          solidOnly
+        />
+      )}
     </div>
   );
 }
