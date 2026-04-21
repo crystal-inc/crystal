@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Plus, Check, X, ChevronDown, ChevronRight } from 'lucide-react';
+import { Plus, Check, X, ChevronDown, ChevronRight, Minus } from 'lucide-react';
 import { ContextMenu } from '@repo/ui-kit/overlays/ContextMenu';
 import { DragProvider } from '@repo/ui-kit/list/drag';
 import { generateId } from '@repo/shared/utils/id';
@@ -9,11 +9,12 @@ import {
   useVariableActions,
   useSetStatuses,
   useSetOrder,
+  type SetStatus,
 } from '../../shared/hooks';
 import { SetRow } from './SetRow';
 import { DraggableSetRow } from './DraggableSetRow';
 import { useSetsDrag } from '../hooks/useSetsDrag';
-import { buildSetsTree } from './setsTree';
+import { buildSetsTree, type SetsTreeNode } from './setsTree';
 
 interface SetsSidebarProps {
   activeSetId: string | null;
@@ -117,6 +118,35 @@ export function SetsSidebar({ activeSetId, onActiveSetChange, searchMatches }: S
     [orderedSets],
   );
 
+  // For each folder, aggregate its leaf-descendants' statuses into one of:
+  //   'enabled'       — all children Active
+  //   'source'        — all children Library
+  //   'disabled'      — all children Off
+  //   'mixed'         — children have different statuses
+  //   undefined       — folder has no leaf descendants
+  const folderAggregate = useMemo(() => {
+    const map = new Map<string, SetStatus | 'mixed'>();
+    // Walk the tree once; for each folder collect statuses of leaves that
+    // live under its path prefix.
+    const folderPaths = tree.filter((n): n is Extract<SetsTreeNode, { kind: 'folder' }> => n.kind === 'folder');
+    for (const folder of folderPaths) {
+      const childStatuses = new Set<SetStatus>();
+      for (const node of tree) {
+        if (node.kind !== 'leaf') continue;
+        if (node.parentPath === folder.path || node.parentPath.startsWith(folder.path + '/')) {
+          childStatuses.add(setStatuses.get(node.setId) ?? 'enabled');
+        }
+      }
+      if (childStatuses.size === 0) continue;
+      if (childStatuses.size === 1) {
+        map.set(folder.path, [...childStatuses][0]!);
+      } else {
+        map.set(folder.path, 'mixed');
+      }
+    }
+    return map;
+  }, [tree, setStatuses]);
+
   // Local UI state: which folder paths are collapsed. Not persisted.
   const [collapsed, setCollapsed] = useState<Set<string>>(() => new Set());
 
@@ -158,6 +188,7 @@ export function SetsSidebar({ activeSetId, onActiveSetChange, searchMatches }: S
                   level={node.level}
                   collapsed={collapsed.has(node.path)}
                   onToggle={() => toggleFolder(node.path)}
+                  aggregate={folderAggregate.get(node.path)}
                 />
               );
             }
@@ -247,9 +278,15 @@ interface SidebarFolderRowProps {
   level: number;
   collapsed: boolean;
   onToggle: () => void;
+  /**
+   * Aggregated status across the folder's leaf descendants. 'mixed' when
+   * children have different statuses (indeterminate). Undefined when the
+   * folder has no leaves.
+   */
+  aggregate?: SetStatus | 'mixed';
 }
 
-function SidebarFolderRow({ label, level, collapsed, onToggle }: SidebarFolderRowProps) {
+function SidebarFolderRow({ label, level, collapsed, onToggle, aggregate }: SidebarFolderRowProps) {
   const Chevron = collapsed ? ChevronRight : ChevronDown;
   return (
     <button
@@ -259,7 +296,56 @@ function SidebarFolderRow({ label, level, collapsed, onToggle }: SidebarFolderRo
       className="flex items-center gap-1.5 w-full pr-2 py-1 text-[11px] text-[var(--foreground-muted)] hover:bg-[var(--surface-hover)] rounded-md transition-colors"
     >
       <Chevron size={10} />
-      <span className="truncate">{label}</span>
+      <span className="truncate flex-1 text-left">{label}</span>
+      {aggregate && <FolderAggregateIcon status={aggregate} />}
     </button>
+  );
+}
+
+/**
+ * Small indicator shown on folder rows that summarises the statuses of
+ * descendant leaves. Visual mirrors Tokens Studio's sidebar:
+ *   - all Active     → filled square with Check
+ *   - all Library    → outlined square with Minus
+ *   - all Off        → dimmed outline
+ *   - mixed children → filled square with horizontal Minus (indeterminate)
+ */
+function FolderAggregateIcon({ status }: { status: SetStatus | 'mixed' }) {
+  const base = 'inline-flex items-center justify-center w-3.5 h-3.5 rounded-[3px] shrink-0';
+  if (status === 'enabled') {
+    return (
+      <span
+        className={`${base} bg-[var(--foreground)] text-[var(--panel-bg,#1e1e1e)]`}
+        title="All sets under this folder are Active"
+      >
+        <Check size={9} strokeWidth={3} />
+      </span>
+    );
+  }
+  if (status === 'source') {
+    return (
+      <span
+        className={`${base} border border-[var(--foreground-muted)] text-[var(--foreground-muted)]`}
+        title="All sets under this folder are Library"
+      >
+        <Minus size={9} strokeWidth={3} />
+      </span>
+    );
+  }
+  if (status === 'mixed') {
+    return (
+      <span
+        className={`${base} bg-[var(--foreground)]/60 text-[var(--panel-bg,#1e1e1e)]`}
+        title="Sets under this folder have mixed statuses"
+      >
+        <Minus size={9} strokeWidth={3} />
+      </span>
+    );
+  }
+  return (
+    <span
+      className={`${base} border border-[var(--panel-separator)] opacity-50`}
+      title="All sets under this folder are Off"
+    />
   );
 }
