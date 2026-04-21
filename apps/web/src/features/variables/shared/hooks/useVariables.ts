@@ -189,7 +189,8 @@ export function useSetStatuses(): ReadonlyMap<string, SetStatus> {
 export function useIsModeModified(): {
   modified: boolean;
   activeModeIds: string[];
-  save: () => void;
+  /** Save to specific modes; defaults to ALL active modes. */
+  save: (targetModeIds?: readonly string[]) => void;
   revert: () => void;
 } {
   // Snapshot reads across ALL active collections. A workspace is "modified"
@@ -220,11 +221,12 @@ export function useIsModeModified(): {
   const { setVariableSetStatus, updateVariableMode } = useVariableActions();
   const activeModeIds = snapshot?.activeModeIds ?? EMPTY_ARRAY;
 
-  const save = useCallback(() => {
+  const save = useCallback((targetModeIds?: readonly string[]) => {
     const ws = useWorkspaceStore.getState().workspace;
     if (!ws) return;
     const modes = ws.variableStore.getVariableModes();
-    for (const modeId of activeModeIds) {
+    const targets = targetModeIds ?? activeModeIds;
+    for (const modeId of targets) {
       const mode = modes.get(modeId);
       if (!mode) continue;
       const newSelectedSets = mode.selectedSets.map((cfg) => ({
