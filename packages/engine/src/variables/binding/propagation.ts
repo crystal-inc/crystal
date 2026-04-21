@@ -110,27 +110,36 @@ function resolveAndWriteBindings(
   const context = overrides
     ? buildOverrideContext(store, overrides)
     : store.getFlatContext();
+  const enabledPaths = store.getEnabledPaths();
 
   for (const [key, binding] of Object.entries(node.components.variableBindings.bindings)) {
     const target = parseBindingTargetKey(key);
 
     let resolved: ResolvedValue | undefined;
-    if (binding.subField) {
-      // Composite sub-field: resolve composite, extract sub-field
-      const compositeResolved = resolveFromContext(binding.variablePath, context);
-      if (compositeResolved && typeof compositeResolved === 'object' && !Array.isArray(compositeResolved)) {
-        const subFieldValue = (compositeResolved as Record<string, unknown>)[binding.subField];
-        if (subFieldValue !== undefined) {
-          if (isTypedValue(subFieldValue)) {
-            resolved = resolveValue(subFieldValue, context);
-          } else {
-            // Already a concrete resolved value from resolveComposite
-            resolved = subFieldValue as ResolvedValue;
+    // Paths whose winning cascade source is a Reference (source) set are
+    // NOT direct value sources for node bindings — resolve to undefined so
+    // the binding renders as unresolved. `{refs}` from other variables still
+    // work because `context` contains source-set paths for lookup purposes.
+    const directlyResolvable = enabledPaths.has(binding.variablePath);
+
+    if (directlyResolvable) {
+      if (binding.subField) {
+        // Composite sub-field: resolve composite, extract sub-field
+        const compositeResolved = resolveFromContext(binding.variablePath, context);
+        if (compositeResolved && typeof compositeResolved === 'object' && !Array.isArray(compositeResolved)) {
+          const subFieldValue = (compositeResolved as Record<string, unknown>)[binding.subField];
+          if (subFieldValue !== undefined) {
+            if (isTypedValue(subFieldValue)) {
+              resolved = resolveValue(subFieldValue, context);
+            } else {
+              // Already a concrete resolved value from resolveComposite
+              resolved = subFieldValue as ResolvedValue;
+            }
           }
         }
+      } else {
+        resolved = resolveFromContext(binding.variablePath, context);
       }
-    } else {
-      resolved = resolveFromContext(binding.variablePath, context);
     }
 
     if (resolved !== undefined) {

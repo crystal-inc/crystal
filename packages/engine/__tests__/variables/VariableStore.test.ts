@@ -849,3 +849,66 @@ describe('VariableStore.migrateLegacyDimensions', () => {
     expect(store.getVersion()).toBeGreaterThan(before);
   });
 });
+
+describe('Reference-set semantics — enabledPaths vs flatContext', () => {
+  function makeStore() {
+    const s = new VariableStore();
+    s.addSet({
+      id: 'ref',
+      name: 'primitives',
+      variables: {
+        'brand.primary': { name: 'brand.primary', type: 'color', value: { kind: 'raw', value: { r: 1, g: 0, b: 0, a: 1 } } },
+      },
+    });
+    s.addSet({
+      id: 'active',
+      name: 'semantic',
+      variables: {
+        'semantic.link': { name: 'semantic.link', type: 'color', value: { kind: 'reference', path: 'brand.primary', expectedType: 'color' } },
+      },
+    });
+    return s;
+  }
+
+  it('Reference set paths are in flatContext but NOT in enabledPaths', () => {
+    const s = makeStore();
+    s.setSetStatus('ref', 'source');
+    expect(s.getFlatContext().has('brand.primary')).toBe(true);
+    expect(s.getEnabledPaths().has('brand.primary')).toBe(false);
+    // Active-set variables remain in both
+    expect(s.getEnabledPaths().has('semantic.link')).toBe(true);
+  });
+
+  it('reference from an Active set to a Reference-set path resolves', () => {
+    const s = makeStore();
+    s.setSetStatus('ref', 'source');
+    const resolved = s.resolve('semantic.link');
+    expect(resolved).toEqual({ r: 1, g: 0, b: 0, a: 1 });
+  });
+
+  it('Inactive set paths are neither in flatContext nor enabledPaths', () => {
+    const s = makeStore();
+    s.setSetStatus('ref', 'disabled');
+    expect(s.getFlatContext().has('brand.primary')).toBe(false);
+    expect(s.getEnabledPaths().has('brand.primary')).toBe(false);
+  });
+
+  it('when Reference later overrides Active, path is removed from enabledPaths', () => {
+    const s = new VariableStore();
+    s.addSet({
+      id: 'a',
+      name: 'A',
+      variables: { 'x': { name: 'x', type: 'number', value: { kind: 'raw', value: 1 } } },
+    });
+    s.addSet({
+      id: 'b',
+      name: 'B',
+      variables: { 'x': { name: 'x', type: 'number', value: { kind: 'raw', value: 2 } } },
+    });
+    expect(s.getEnabledPaths().has('x')).toBe(true);
+
+    s.setSetStatus('b', 'source');
+    expect(s.getFlatContext().has('x')).toBe(true);
+    expect(s.getEnabledPaths().has('x')).toBe(false);
+  });
+});
