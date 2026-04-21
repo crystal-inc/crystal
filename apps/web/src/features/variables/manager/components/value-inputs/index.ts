@@ -8,3 +8,4 @@ export { BorderValueInput } from './BorderValueInput';
 export { GradientValueInput } from './GradientValueInput';
 export { CompositionValueInput } from './CompositionValueInput';
 export { CubicBezierInput } from './CubicBezierInput';
+export { TransitionValueInput } from './TransitionValueInput';
