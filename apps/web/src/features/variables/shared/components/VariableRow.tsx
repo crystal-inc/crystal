@@ -3,9 +3,11 @@ import { rgbaToCss, isRGBA } from '@repo/paint';
 import type { Variable, UsageInfo } from '@repo/engine/variables';
 import { ContextMenu } from '@repo/ui-kit/overlays/ContextMenu';
 import { useWorkspaceStore } from '@/features/editor/core/stores/workspace';
+import { useSelectedIds } from '@/features/editor/core/hooks';
 import { useVariableVersion } from '../hooks/useVariables';
 import { useIsRefBroken } from '../hooks/useIsRefBroken';
 import { useUsageCount } from '../hooks/useUsageCount';
+import { useApplyVariable } from '../hooks/useApplyVariable';
 import { typedValueToText } from '../domain/format';
 import { tryResolveToDisplay } from '../domain/resolve';
 import { ValuePreview } from './ValuePreview';
@@ -122,6 +124,20 @@ export function VariableRow({
   const usage = useUsageCount(path);
   const usageBadge = usage && usage.total > 0 ? <UsageBadge usage={usage} /> : null;
 
+  // Click-to-apply: when the user has a canvas selection, clicking the row
+  // applies this variable to the selection via the best-match binding target.
+  // With no selection, falls back to the provided `onClick` (typically opens
+  // edit form). Matches Tokens Studio's primary click interaction.
+  const selectedIds = useSelectedIds();
+  const applyVariable = useApplyVariable();
+  const handleClick = () => {
+    if (selectedIds.size > 0) {
+      applyVariable({ name: path, type: variable.type });
+    } else {
+      onClick();
+    }
+  };
+
   const button = (() => {
     if (variant === 'row') {
       return (
@@ -131,7 +147,7 @@ export function VariableRow({
           className={`flex items-center justify-between w-full px-3 py-1.5 text-left hover:bg-[var(--surface-hover)] transition-colors ${
             unresolved ? 'border-l-2 border-red-400/60' : ''
           }`}
-          onClick={onClick}
+          onClick={handleClick}
         >
           <span className="flex items-center gap-1.5 text-[11px] text-[var(--foreground)] truncate mr-2">
             {icon}
@@ -158,7 +174,7 @@ export function VariableRow({
             unresolved ? 'border-red-400/60' : 'border-[var(--panel-separator)]'
           }`}
           style={{ backgroundColor: rgbaToCss(variable.value.value) }}
-          onClick={onClick}
+          onClick={handleClick}
         >
           {unresolved && (
             <span className="absolute -top-0.5 -right-0.5 w-1.5 h-1.5 rounded-full bg-red-400" />
@@ -174,7 +190,7 @@ export function VariableRow({
         className={`relative px-2.5 py-1 rounded-md text-[11px] font-medium text-[var(--foreground)] bg-[var(--panel-input-bg)] hover:bg-[var(--surface-hover)] transition-colors truncate max-w-[140px] flex items-center gap-1 ${
           unresolved ? 'border-l-2 border-red-400/60 pl-2' : ''
         }`}
-        onClick={onClick}
+        onClick={handleClick}
       >
         {icon}
         {leafName}
