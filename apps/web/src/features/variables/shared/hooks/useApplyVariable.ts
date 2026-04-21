@@ -2,11 +2,14 @@ import { useCallback } from 'react';
 import {
   bindingTargetKey,
   defaultTargetForVariable,
-  expectedTypeForTarget,
   type BindingTarget,
   type VariableType,
 } from '@repo/engine/variables';
-import type { BaseNode, VariableBinding } from '@repo/engine/nodes';
+import type { BaseNode } from '@repo/engine/nodes';
+import {
+  applyVariableBinding,
+  removeVariableBinding,
+} from '@/features/editor/core/operations/variables';
 import { useSceneStore } from '@/features/editor/core/stores/scene';
 import { useSelectedIds } from '@/features/editor/core/hooks';
 import { useWorkspaceStore } from '@/features/editor/core/stores/workspace';
@@ -72,19 +75,21 @@ export function useApplyVariable() {
     });
 
     getHistoryManager().capture(allBound ? `Unbind ${variable.name}` : `Apply ${variable.name}`);
-    for (const { nodeId, target } of targets) {
-      const node = graph.getNode(nodeId);
-      if (!node) continue;
-      const prev = node.components.variableBindings?.bindings ?? {};
-      const key = bindingTargetKey(target);
-      const next: Record<string, VariableBinding> = { ...prev };
-      if (allBound) {
-        delete next[key];
-      } else {
-        next[key] = { variablePath: variable.name, expectedType: expectedTypeForTarget(target) };
+
+    // Delegate to the shared operations that ALSO write the resolved value
+    // onto the node property and sync the scene store — without this the
+    // binding would exist but the canvas wouldn't reflect the change until
+    // something else triggered propagation.
+    if (allBound) {
+      for (const { nodeId, target } of targets) {
+        removeVariableBinding(nodeId, target);
       }
-      graph.updateComponent(nodeId, 'variableBindings', { bindings: next });
+    } else {
+      for (const { nodeId, target } of targets) {
+        applyVariableBinding(nodeId, target, variable.name);
+      }
     }
+
     useWorkspaceStore.setState((s) => ({ wsVersion: s.wsVersion + 1 }));
 
     return {
