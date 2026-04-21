@@ -1,5 +1,5 @@
 import { useEffect, useRef } from 'react';
-import { Check, Minus, GripVertical } from 'lucide-react';
+import { ChevronDown, GripVertical } from 'lucide-react';
 import type { SetStatus } from '../../shared/hooks';
 
 interface SetRowProps {
@@ -33,10 +33,16 @@ interface SetRowProps {
   level?: number;
 }
 
-const STATUS_CYCLE: Record<SetStatus, SetStatus> = {
-  enabled: 'source',
-  source: 'disabled',
-  disabled: 'enabled',
+const STATUS_LABEL: Record<SetStatus, string> = {
+  enabled: 'Active',
+  source: 'Reference',
+  disabled: 'Inactive',
+};
+
+const STATUS_TITLE: Record<SetStatus, string> = {
+  enabled: 'Active — contributes values to the cascade',
+  source: 'Reference — available via {refs}, not a direct binding source',
+  disabled: 'Inactive — ignored by resolution',
 };
 
 interface StatusIndicatorProps {
@@ -44,58 +50,54 @@ interface StatusIndicatorProps {
   onChange?: (next: SetStatus) => void;
 }
 
+/**
+ * Inline status dropdown — shows the current status label (`Active` /
+ * `Reference` / `Inactive`) and opens a native list on click so users can
+ * pick any of the three explicitly. Uses a styled `<select>` so keyboard
+ * navigation + accessibility come for free.
+ *
+ * `onChange` is optional; when omitted the label renders as a read-only
+ * pill (useful for previews).
+ */
 function StatusIndicator({ status, onChange }: StatusIndicatorProps) {
-  const base = 'w-3.5 h-3.5 rounded-[3px] flex items-center justify-center shrink-0';
+  const base =
+    'inline-flex items-center gap-1 h-5 px-1.5 rounded text-[10px] font-medium shrink-0 leading-none';
 
-  const classes =
+  const tone =
     status === 'enabled'
-      ? `${base} bg-[var(--foreground)] text-[var(--panel-bg,#1e1e1e)]`
+      ? 'bg-[var(--foreground)] text-[var(--panel-bg,#1e1e1e)]'
       : status === 'source'
-        ? `${base} border border-[var(--foreground-muted)] text-[var(--foreground-muted)]`
-        : `${base} border border-[var(--panel-separator)] opacity-50`;
-
-  const title =
-    status === 'enabled'
-      ? 'Active — contributes values to the cascade (click to cycle)'
-      : status === 'source'
-        ? 'Reference — available via {refs}, not a direct binding source (click to cycle)'
-        : 'Inactive — ignored by resolution (click to cycle)';
-
-  const content =
-    status === 'enabled' ? (
-      <Check size={10} strokeWidth={3} />
-    ) : status === 'source' ? (
-      <Minus size={10} strokeWidth={3} />
-    ) : null;
+        ? 'border border-[var(--foreground-muted)] text-[var(--foreground-muted)] bg-transparent'
+        : 'border border-[var(--panel-separator)] text-[var(--foreground-muted)] opacity-60 bg-transparent';
 
   if (!onChange) {
     return (
-      <span className={classes} title={title}>
-        {content}
+      <span className={`${base} ${tone}`} title={STATUS_TITLE[status]}>
+        {STATUS_LABEL[status]}
       </span>
     );
   }
 
   return (
     <span
-      role="button"
-      tabIndex={0}
-      className={`${classes} cursor-pointer`}
-      title={title}
+      className={`relative ${base} ${tone} cursor-pointer`}
+      title={STATUS_TITLE[status]}
       onPointerDown={(e) => e.stopPropagation()}
-      onClick={(e) => {
-        e.stopPropagation();
-        onChange(STATUS_CYCLE[status]);
-      }}
-      onKeyDown={(e) => {
-        if (e.key === 'Enter' || e.key === ' ') {
-          e.preventDefault();
-          e.stopPropagation();
-          onChange(STATUS_CYCLE[status]);
-        }
-      }}
+      onClick={(e) => e.stopPropagation()}
     >
-      {content}
+      <span>{STATUS_LABEL[status]}</span>
+      <ChevronDown size={9} strokeWidth={2.5} />
+      <select
+        value={status}
+        onChange={(e) => onChange(e.target.value as SetStatus)}
+        onClick={(e) => e.stopPropagation()}
+        className="absolute inset-0 w-full h-full opacity-0 cursor-pointer"
+        aria-label="Set status"
+      >
+        <option value="enabled">Active</option>
+        <option value="source">Reference</option>
+        <option value="disabled">Inactive</option>
+      </select>
     </span>
   );
 }
@@ -141,30 +143,40 @@ export function SetRow({
   const dimmed = status === 'disabled';
   const paddingClass = level > 0 ? 'pr-3 py-1.5' : 'px-3 py-1.5';
   const leftPadStyle = level > 0 ? { paddingLeft: 12 + 5 * level } : undefined;
+  // Nested form controls inside a <button> are invalid HTML — keep the
+  // status dropdown as a sibling positioned over the row's right edge.
   return (
-    <button
-      type="button"
-      style={leftPadStyle}
-      className={`group flex items-center gap-2 w-full ${paddingClass} text-[11px] rounded-md transition-colors ${
-        selected
-          ? 'bg-[var(--surface-hover)] text-[var(--foreground)]'
-          : dimmed
-            ? 'text-[var(--foreground-muted)] opacity-60 hover:bg-[var(--surface-hover)]'
-            : 'text-[var(--foreground-muted)] hover:bg-[var(--surface-hover)]'
-      }`}
-      onClick={onClick}
-    >
-      {draggable && (
-        <span
-          className="shrink-0 opacity-0 group-hover:opacity-60 text-[var(--foreground-muted)] -ml-1"
-          aria-hidden
-        >
-          <GripVertical size={11} />
-        </span>
+    <div className={`group relative flex items-center w-full rounded-md transition-colors ${
+      selected
+        ? 'bg-[var(--surface-hover)]'
+        : dimmed
+          ? 'opacity-60 hover:bg-[var(--surface-hover)]'
+          : 'hover:bg-[var(--surface-hover)]'
+    }`}>
+      <button
+        type="button"
+        style={leftPadStyle}
+        className={`flex items-center gap-2 flex-1 min-w-0 ${paddingClass} text-[11px] text-left ${
+          selected ? 'text-[var(--foreground)]' : 'text-[var(--foreground-muted)]'
+        }`}
+        onClick={onClick}
+      >
+        {draggable && (
+          <span
+            className="shrink-0 opacity-0 group-hover:opacity-60 text-[var(--foreground-muted)] -ml-1"
+            aria-hidden
+          >
+            <GripVertical size={11} />
+          </span>
+        )}
+        <span className="truncate flex-1">{name}</span>
+        {badge && <span className="text-[9px] text-[var(--foreground-muted)] shrink-0 mr-1">{badge}</span>}
+      </button>
+      {status && (
+        <div className="shrink-0 pr-2">
+          <StatusIndicator status={status} onChange={onStatusChange} />
+        </div>
       )}
-      {status && <StatusIndicator status={status} onChange={onStatusChange} />}
-      <span className="truncate flex-1 text-left">{name}</span>
-      {badge && <span className="text-[9px] text-[var(--foreground-muted)] shrink-0">{badge}</span>}
-    </button>
+    </div>
   );
 }
