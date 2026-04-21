@@ -369,6 +369,14 @@ export class VariableStore {
     this.invalidateAndRebuild();
   }
 
+  /** Clear the active mode for a collection (no mode applied for it). */
+  clearActiveVariableMode(collectionId: string): void {
+    if (!this.activeModes.has(collectionId)) return;
+    this.activeModes.delete(collectionId);
+    this.version++;
+    this.invalidateAndRebuild();
+  }
+
   getActiveVariableModes(): ReadonlyMap<string, string> {
     return this.activeModes;
   }

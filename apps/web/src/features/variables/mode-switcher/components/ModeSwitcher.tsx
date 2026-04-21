@@ -10,7 +10,7 @@ export function ModeSwitcher() {
   const collections = useVariableCollections();
   const modes = useVariableModes();
   const activeModes = useActiveVariableModes();
-  const { setActiveVariableMode } = useVariableActions();
+  const { setActiveVariableMode, clearActiveVariableMode } = useVariableActions();
 
   if (collections.size === 0) return null;
 
@@ -36,9 +36,17 @@ export function ModeSwitcher() {
             <span className="text-[10px] text-[var(--foreground-muted)]">{collection.name}:</span>
             <select
               value={activeModeId ?? ''}
-              onChange={(e) => setActiveVariableMode(collectionId, e.target.value)}
+              onChange={(e) => {
+                const v = e.target.value;
+                if (v === '') {
+                  clearActiveVariableMode(collectionId);
+                } else {
+                  setActiveVariableMode(collectionId, v);
+                }
+              }}
               className="h-5 px-1 rounded text-[10px] bg-[var(--panel-input-bg)] text-[var(--foreground)] border-none outline-none"
             >
+              <option value="">None</option>
               {collectionModes.map((mode) => (
                 <option key={mode.id} value={mode.id}>{mode.name}</option>
               ))}
