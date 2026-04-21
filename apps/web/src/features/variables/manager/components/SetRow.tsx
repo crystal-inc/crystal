@@ -37,19 +37,19 @@ interface SetRowProps {
  * User-facing labels for the three set statuses. Designer-friendly terms
  * that describe the behaviour rather than internal state:
  *
- *   Applied  — tokens in this set are used on the canvas
+ *   Active   — tokens in this set are used on the canvas
  *   Library  — tokens exist as a reference source for OTHER sets but
  *              aren't applied directly (e.g. a primitives palette)
  *   Off      — set is ignored entirely
  */
 const STATUS_LABEL: Record<SetStatus, string> = {
-  enabled: 'Applied',
+  enabled: 'Active',
   source: 'Library',
   disabled: 'Off',
 };
 
 const STATUS_TITLE: Record<SetStatus, string> = {
-  enabled: "Applied — tokens in this set are used on the canvas",
+  enabled: 'Active — tokens in this set are used on the canvas',
   source: "Library — tokens are available for other sets to reference, but aren't applied to the canvas directly",
   disabled: 'Off — this set is ignored completely',
 };
@@ -103,7 +103,7 @@ function StatusIndicator({ status, onChange }: StatusIndicatorProps) {
         className="absolute inset-0 w-full h-full opacity-0 cursor-pointer"
         aria-label="Set status"
       >
-        <option value="enabled">Applied — used on canvas</option>
+        <option value="enabled">Active — used on canvas</option>
         <option value="source">Library — reference only</option>
         <option value="disabled">Off — ignored</option>
       </select>
