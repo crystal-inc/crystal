@@ -4,6 +4,7 @@ import { cn } from '@repo/ui-kit/utils/cn';
 import { Dialog } from '@repo/ui-kit/containers/Dialog';
 import type { VariableType } from '@repo/engine/variables';
 import { useVariableManagerVisibility } from '../hooks/useVariableManagerVisibility';
+import { useConfirmDialog } from '@/shared/components/ConfirmDialog';
 import { useVariableSets, useVariableActions, useBaseFontSize } from '../../shared/hooks';
 import { useUsageIndex } from '../../shared/hooks/useUsageCount';
 import { SetsSidebar } from './SetsSidebar';
@@ -111,13 +112,21 @@ function ExpandedContent() {
     setCreatingType(null);
   }, []);
 
+  const { confirm, element: confirmDialog } = useConfirmDialog();
+
   const handleDeleteVariable = useCallback(
-    (path: string) => {
+    async (path: string) => {
       if (!activeSetId) return;
-      if (!confirm(`Delete variable "${path}"?`)) return;
+      const ok = await confirm({
+        title: 'Delete variable',
+        message: `Delete variable "${path}"? Any bindings pointing to it will become broken references.`,
+        confirmLabel: 'Delete',
+        destructive: true,
+      });
+      if (!ok) return;
       removeVariable(activeSetId, path);
     },
-    [activeSetId, removeVariable],
+    [activeSetId, removeVariable, confirm],
   );
 
   const handleDuplicateGroup = useCallback(
@@ -129,25 +138,37 @@ function ExpandedContent() {
   );
 
   const handleDeleteGroup = useCallback(
-    (prefix: string) => {
+    async (prefix: string) => {
       if (!activeSetId) return;
-      if (!confirm(`Delete group "${prefix}" and all variables under it?`)) return;
+      const ok = await confirm({
+        title: 'Delete group',
+        message: `Delete group "${prefix}" and every variable under it?`,
+        confirmLabel: 'Delete group',
+        destructive: true,
+      });
+      if (!ok) return;
       deleteVariableGroup(activeSetId, prefix);
     },
-    [activeSetId, deleteVariableGroup],
+    [activeSetId, deleteVariableGroup, confirm],
   );
 
-  const handleDeleteAllUnused = useCallback(() => {
+  const handleDeleteAllUnused = useCallback(async () => {
     if (!activeSetId || !activeSet || unusedCount === 0) return;
     const unused = Object.keys(activeSet.variables).filter(
       (p) => (usageIndex.get(p)?.total ?? 0) === 0,
     );
     if (unused.length === 0) return;
-    if (!confirm(`Delete ${unused.length} unused variable${unused.length === 1 ? '' : 's'} from "${activeSet.name}"?`)) return;
+    const ok = await confirm({
+      title: 'Delete unused variables',
+      message: `Delete ${unused.length} unused variable${unused.length === 1 ? '' : 's'} from "${activeSet.name}"?`,
+      confirmLabel: `Delete ${unused.length}`,
+      destructive: true,
+    });
+    if (!ok) return;
     for (const path of unused) {
       removeVariable(activeSetId, path);
     }
-  }, [activeSetId, activeSet, unusedCount, usageIndex, removeVariable]);
+  }, [activeSetId, activeSet, unusedCount, usageIndex, removeVariable, confirm]);
 
   return (
     <>
@@ -175,7 +196,12 @@ function ExpandedContent() {
             className="hidden"
             onChange={(e) => {
               const file = e.target.files?.[0];
-              if (file) { importVariables(file); e.target.value = ''; }
+              if (file) {
+                void importVariables(file).then((result) => {
+                  if (!result.ok) alert(result.error);
+                });
+                e.target.value = '';
+              }
             }}
           />
           <HeaderButton title="Import" onClick={() => fileInputRef.current?.click()}>
@@ -305,6 +331,8 @@ function ExpandedContent() {
           onClose={() => setShowBulkRemap(false)}
         />
       )}
+
+      {confirmDialog}
     </>
   );
 }
