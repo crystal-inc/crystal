@@ -13,6 +13,7 @@ import {
   type BorderValue,
   type GradientValue,
   type CompositionValue,
+  type TransitionValue,
   type ColorOperation,
   type ColorSpace,
 } from './types';
@@ -202,6 +203,14 @@ function inferCompositionFieldType(key: string): VariableType {
   return 'dimension';
 }
 
+function parseTransitionValue(obj: Record<string, unknown>): TransitionValue {
+  return {
+    duration: parseTypedValue(obj.duration, 'duration'),
+    timingFunction: parseTypedValue(obj.timingFunction, 'cubicBezier'),
+    delay: parseTypedValue(obj.delay ?? 0, 'duration'),
+  };
+}
+
 function parseCompositionValue(obj: Record<string, unknown>): CompositionValue {
   const result: Record<string, TypedValue<VariableType>> = {};
   for (const [key, val] of Object.entries(obj)) {
@@ -228,6 +237,8 @@ function parseCompositeValue(
       return { kind: 'raw', value: parseGradientValue(obj) } as TypedValue<VariableType>;
     case 'composition':
       return { kind: 'raw', value: parseCompositionValue(obj) } as TypedValue<VariableType>;
+    case 'transition':
+      return { kind: 'raw', value: parseTransitionValue(obj) } as TypedValue<VariableType>;
   }
 }
 
@@ -258,6 +269,8 @@ function serializeCompositeValue(tv: TypedValue<VariableType>, type: CompositeVa
       return serializeGradientValue(rawValue as GradientValue);
     case 'composition':
       return serializeCompositionValueObj(rawValue as CompositionValue);
+    case 'transition':
+      return serializeTransitionValue(rawValue as TransitionValue);
   }
 }
 
@@ -290,6 +303,14 @@ function serializeBorderValue(val: BorderValue): Record<string, unknown> {
     color: serializeTypedValue(val.color, 'color'),
     width: serializeTypedValue(val.width, 'dimension'),
     style: val.style,
+  };
+}
+
+function serializeTransitionValue(val: TransitionValue): Record<string, unknown> {
+  return {
+    duration: serializeTypedValue(val.duration, 'duration'),
+    timingFunction: serializeTypedValue(val.timingFunction, 'cubicBezier'),
+    delay: serializeTypedValue(val.delay, 'duration'),
   };
 }
 

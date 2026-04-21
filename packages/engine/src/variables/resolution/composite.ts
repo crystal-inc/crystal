@@ -7,11 +7,13 @@ import type {
   ResolvedBoxShadowValue,
   ResolvedBorderValue,
   ResolvedCompositionValue,
+  ResolvedTransitionValue,
   TypographyValue,
   BoxShadowValue,
   BorderValue,
   CompositionValue,
   GradientValue,
+  TransitionValue,
 } from '../types';
 import { narrowNumber, narrowRGBA, narrowStringOrArray, narrowNumberOrString } from '../narrowing';
 import { resolveValue } from './references';
@@ -39,6 +41,8 @@ export function resolveComposite(
       return resolveComposition(value as CompositionValue, context, visited);
     case 'gradient':
       return resolveGradient(value as GradientValue, context, visited);
+    case 'transition':
+      return resolveTransition(value as TransitionValue, context, visited);
     default:
       return undefined;
   }
@@ -227,4 +231,20 @@ function resolveGradient(
     default:
       return undefined;
   }
+}
+
+function resolveTransition(
+  t: TransitionValue,
+  context: ReadonlyMap<string, Variable>,
+  visited?: Set<string>,
+): ResolvedTransitionValue | undefined {
+  const duration = resolveValue(t.duration, context, visited);
+  const timingFunction = resolveValue(t.timingFunction, context, visited);
+  const delay = resolveValue(t.delay, context, visited);
+  if (duration === undefined || timingFunction === undefined || delay === undefined) return undefined;
+  return {
+    duration: narrowNumber(duration),
+    timingFunction: timingFunction as readonly [number, number, number, number],
+    delay: narrowNumber(delay),
+  };
 }

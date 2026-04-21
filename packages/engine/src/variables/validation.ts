@@ -112,6 +112,7 @@ export function validateValue(type: VariableType, raw: unknown): ValidationResul
     case 'border':
     case 'gradient':
     case 'composition':
+    case 'transition':
       return typeof raw === 'object' && raw !== null
         ? { ok: true }
         : { ok: false, reason: `${type} must be an object` };
