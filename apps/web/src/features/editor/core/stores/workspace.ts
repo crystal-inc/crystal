@@ -65,6 +65,14 @@ interface WorkspaceState {
     newPath: string,
     opts: { updateConsumers: boolean },
   ) => RemapReport;
+  bulkRenameVariables: (
+    setId: string,
+    pairs: Array<{ oldPath: string; newPath: string }>,
+  ) => {
+    variablesUpdated: string[];
+    nodesUpdated: string[];
+    conflicts: Array<{ oldPath: string; newPath: string }>;
+  };
 
   // Variable groups (dot-path prefix operations)
   renameVariableGroup: (
@@ -395,6 +403,41 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
     workspace.updatedAt = Date.now();
     set((s) => ({ wsVersion: s.wsVersion + 1 }));
     return report;
+  },
+
+  bulkRenameVariables: (setId, pairs) => {
+    getHistoryManager().capture(`Bulk rename ${pairs.length} variables`);
+    const { workspace } = get();
+    if (!workspace) return { variablesUpdated: [], nodesUpdated: [], conflicts: [] };
+    const pages = [...workspace.getPages()].map((p) => ({ id: p.id, graph: p.graph }));
+    const variablesUpdated: string[] = [];
+    const nodesUpdated = new Set<string>();
+    const conflicts: Array<{ oldPath: string; newPath: string }> = [];
+    const touchedPaths = new Set<string>();
+    for (const { oldPath, newPath } of pairs) {
+      if (oldPath === newPath) continue;
+      const report = workspace.variableStore.renameVariable(setId, oldPath, newPath, {
+        updateConsumers: true,
+        pages,
+      });
+      if (report.conflict) {
+        conflicts.push({ oldPath, newPath });
+        continue;
+      }
+      variablesUpdated.push(...report.variablesUpdated);
+      for (const id of report.nodesUpdated) nodesUpdated.add(id);
+      touchedPaths.add(oldPath);
+      touchedPaths.add(newPath);
+    }
+    // ONE propagation pass + ONE wsVersion bump for the whole batch.
+    propagateVariableChange(workspace, touchedPaths);
+    workspace.updatedAt = Date.now();
+    set((s) => ({ wsVersion: s.wsVersion + 1 }));
+    return {
+      variablesUpdated,
+      nodesUpdated: [...nodesUpdated],
+      conflicts,
+    };
   },
 
   // ── Variable Groups (dot-path prefix ops) ────────────────────────

@@ -24,6 +24,7 @@ export function useVariableActions() {
       setVariable: s.setVariable,
       removeVariable: s.removeVariable,
       renameVariable: s.renameVariable,
+      bulkRenameVariables: s.bulkRenameVariables,
       renameVariableGroup: s.renameVariableGroup,
       duplicateVariableGroup: s.duplicateVariableGroup,
       deleteVariableGroup: s.deleteVariableGroup,
