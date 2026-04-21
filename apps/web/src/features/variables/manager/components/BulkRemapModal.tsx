@@ -20,7 +20,8 @@ interface BulkRemapModalProps {
  */
 export function BulkRemapModal({ open, setId, onClose }: BulkRemapModalProps) {
   const set = useVariableSet(setId);
-  const { renameVariable } = useVariableActions();
+  const { bulkRenameVariables } = useVariableActions();
+  const [conflicts, setConflicts] = useState<Array<{ oldPath: string; newPath: string }>>([]);
   const [find, setFind] = useState('');
   const [replace, setReplace] = useState('');
 
@@ -38,8 +39,14 @@ export function BulkRemapModal({ open, setId, onClose }: BulkRemapModalProps) {
   }, [set, find, replace]);
 
   function commit() {
-    for (const { oldPath, newPath } of affected) {
-      renameVariable(setId, oldPath, newPath, { updateConsumers: true });
+    const report = bulkRenameVariables(setId, affected);
+    if (report.conflicts.length > 0) {
+      // Leave the dialog open so the user can see which paths clashed and
+      // adjust the Find/Replace inputs. Successful renames are already
+      // committed as part of the same batch — the engine skipped only the
+      // conflicting pairs.
+      setConflicts(report.conflicts);
+      return;
     }
     onClose();
   }
@@ -107,6 +114,21 @@ export function BulkRemapModal({ open, setId, onClose }: BulkRemapModalProps) {
           {affected.length} variable{affected.length === 1 ? '' : 's'} will be renamed. Consumers
           (other variables + node bindings) will be updated automatically.
         </span>
+
+        {conflicts.length > 0 && (
+          <div className="flex flex-col gap-1 text-[11px] p-2 rounded-md bg-red-500/10 border border-red-400/30">
+            <span className="text-red-400">
+              {conflicts.length} path{conflicts.length === 1 ? '' : 's'} skipped — target already exists:
+            </span>
+            {conflicts.map(({ oldPath, newPath }) => (
+              <div key={oldPath} className="flex items-center gap-1.5 font-mono text-[10px] text-red-400/80">
+                <span className="truncate">{oldPath}</span>
+                <span className="shrink-0">&rarr;</span>
+                <span className="truncate">{newPath}</span>
+              </div>
+            ))}
+          </div>
+        )}
       </div>
 
       {/* Footer */}
