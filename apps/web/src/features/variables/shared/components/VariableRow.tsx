@@ -1,7 +1,14 @@
 import { useMemo, type ReactNode } from 'react';
 import { rgbaToCss, isRGBA } from '@repo/paint';
-import type { Variable, UsageInfo } from '@repo/engine/variables';
+import {
+  bindingTargetKey,
+  compatibleTargetsForVariable,
+  type BindingTarget,
+  type Variable,
+  type UsageInfo,
+} from '@repo/engine/variables';
 import { ContextMenu } from '@repo/ui-kit/overlays/ContextMenu';
+import { useSceneStore } from '@/features/editor/core/stores/scene';
 import { useWorkspaceStore } from '@/features/editor/core/stores/workspace';
 import { useSelectedIds } from '@/features/editor/core/hooks';
 import { useVariableVersion } from '../hooks/useVariables';
@@ -101,6 +108,34 @@ function getParentGroup(path: string): string | null {
   return path.slice(0, idx);
 }
 
+/**
+ * Human label for a binding target, shown in the "Apply as ..." submenu.
+ * Keep concise — the submenu is for quick picking between alternatives, so
+ * "Fill #1 paint" would be overkill.
+ */
+function formatTargetLabel(target: BindingTarget): string {
+  switch (target.kind) {
+    case 'fill':
+      return target.field === 'paint' ? `Fill (${target.fillKey})` : `Fill opacity (${target.fillKey})`;
+    case 'stroke':
+      if (target.field === 'paint') return `Stroke (${target.strokeKey})`;
+      if (target.field === 'width') return `Stroke width (${target.strokeKey})`;
+      return `Stroke opacity (${target.strokeKey})`;
+    case 'cornerRadius':
+      return 'Corner Radius';
+    case 'appearance':
+      return 'Opacity';
+    case 'appearance-visibility':
+      return 'Visibility';
+    case 'text':
+      return `Text ${target.field}`;
+    case 'transform':
+      return target.field;
+    case 'effect':
+      return `Effect ${target.field}`;
+  }
+}
+
 export function VariableRow({
   path,
   variable,
@@ -137,6 +172,24 @@ export function VariableRow({
       onClick();
     }
   };
+
+  // "Apply as ..." submenu targets. We only surface when the first selected
+  // node has >1 compatible target for this variable type (e.g. a color on a
+  // node with both fill and stroke). Single-target case relies on the
+  // primary click — first-match heuristic already does the right thing.
+  // Uses the first selected node as the reference; applying still iterates
+  // the whole selection via `useApplyVariable`.
+  const nodeVersion = useSceneStore((s) => s.version);
+  const applyTargets = useMemo<BindingTarget[]>(() => {
+    if (selectedIds.size === 0) return [];
+    const graph = useSceneStore.getState().graph;
+    const firstId = selectedIds.values().next().value;
+    if (!firstId) return [];
+    const node = graph.getNode(firstId);
+    if (!node) return [];
+    return compatibleTargetsForVariable(node, variable.type);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selectedIds, variable.type, nodeVersion]);
 
   const button = (() => {
     if (variant === 'row') {
@@ -210,6 +263,24 @@ export function VariableRow({
     <ContextMenu>
       <ContextMenu.Trigger>{button}</ContextMenu.Trigger>
       <ContextMenu.Content>
+        {applyTargets.length > 1 && (
+          <>
+            {applyTargets.map((t) => (
+              <ContextMenu.Item
+                key={bindingTargetKey(t)}
+                onSelect={() => {
+                  applyVariable(
+                    { name: path, type: variable.type },
+                    { target: () => t },
+                  );
+                }}
+              >
+                Apply as {formatTargetLabel(t)}
+              </ContextMenu.Item>
+            ))}
+            <ContextMenu.Separator />
+          </>
+        )}
         {onRename && (
           <ContextMenu.Item onSelect={() => onRename(path)}>Rename&hellip;</ContextMenu.Item>
         )}
