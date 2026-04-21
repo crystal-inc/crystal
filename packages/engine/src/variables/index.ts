@@ -26,3 +26,4 @@ export {
   type UsageLocation,
 } from './usage';
 export { validateValue, validateName, type ValidationResult } from './validation';
+export { defaultTargetForVariable } from './apply';
