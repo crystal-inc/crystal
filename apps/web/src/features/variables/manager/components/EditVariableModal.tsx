@@ -1,7 +1,13 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { X } from 'lucide-react';
 import { Dialog } from '@repo/ui-kit/containers/Dialog';
-import { getDefaultValue, type VariableType, type TypedValue } from '@repo/engine/variables';
+import {
+  getDefaultValue,
+  validateValue,
+  validateName,
+  type VariableType,
+  type TypedValue,
+} from '@repo/engine/variables';
 import { useVariableSet, useVariableActions } from '../../shared/hooks';
 import { VARIABLE_TYPE_GROUPS, VARIABLE_TYPE_LABELS } from '../../shared/constants';
 import { ValueInputSwitch } from './ValueInputSwitch';
@@ -56,6 +62,22 @@ export function EditVariableModal({ setId, editPath, defaultType, onClose }: Edi
   const isEmpty = name.trim() === '';
   const isDuplicate = !isEmpty && name !== editPath && name in (variableSet?.variables ?? {});
 
+  // Run engine validators on the typed value + name. Only raw values get
+  // range-checked — references and expressions resolve at display time
+  // and surface errors via the broken-ref badge.
+  const validationError = useMemo<string | null>(() => {
+    if (isEmpty) return null;
+    const nameCheck = validateName(name);
+    if (!nameCheck.ok) return nameCheck.reason;
+    if (value.kind === 'raw') {
+      const valueCheck = validateValue(type, value.value);
+      if (!valueCheck.ok) return valueCheck.reason;
+    }
+    return null;
+  }, [name, type, value, isEmpty]);
+
+  const canSave = !isEmpty && !isDuplicate && !validationError;
+
   function handleTypeChange(newType: VariableType) {
     setType(newType);
     setValue(getDefaultValue(newType));
@@ -69,7 +91,7 @@ export function EditVariableModal({ setId, editPath, defaultType, onClose }: Edi
   }
 
   function handleSave() {
-    if (isEmpty || isDuplicate) return;
+    if (!canSave) return;
 
     // Name change on an existing variable → engine-level rename so consumers
     // (other variables + node bindings) get rewritten atomically. The regular
@@ -201,11 +223,14 @@ export function EditVariableModal({ setId, editPath, defaultType, onClose }: Edi
           type="button"
           className="h-7 px-3 rounded-md text-[11px] bg-[var(--foreground)] text-[var(--panel-bg)] font-medium transition-colors"
           onClick={handleSave}
-          disabled={isEmpty || isDuplicate}
+          disabled={!canSave}
         >
           Save
         </button>
       </div>
+      {validationError && !isDuplicate && !isEmpty && (
+        <div className="px-4 pb-3 text-[10px] text-red-400/80">{validationError}</div>
+      )}
     </Dialog>
   );
 }
