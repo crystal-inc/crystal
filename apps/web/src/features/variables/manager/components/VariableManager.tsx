@@ -80,8 +80,6 @@ function ExpandedContent() {
   } = useVariableActions();
   const showEditModal = editingPath !== null || creatingType !== null;
 
-  // TODO(phase6): batch delete unused — add a "Delete all unused" button when
-  // `unusedFilter` is active and the filtered list is non-empty.
   const usageIndex = useUsageIndex();
   const activeSet = activeSetId ? sets.get(activeSetId) : undefined;
   const unusedCount = useMemo(() => {
@@ -138,6 +136,18 @@ function ExpandedContent() {
     },
     [activeSetId, deleteVariableGroup],
   );
+
+  const handleDeleteAllUnused = useCallback(() => {
+    if (!activeSetId || !activeSet || unusedCount === 0) return;
+    const unused = Object.keys(activeSet.variables).filter(
+      (p) => (usageIndex.get(p)?.total ?? 0) === 0,
+    );
+    if (unused.length === 0) return;
+    if (!confirm(`Delete ${unused.length} unused variable${unused.length === 1 ? '' : 's'} from "${activeSet.name}"?`)) return;
+    for (const path of unused) {
+      removeVariable(activeSetId, path);
+    }
+  }, [activeSetId, activeSet, unusedCount, usageIndex, removeVariable]);
 
   return (
     <>
@@ -217,18 +227,30 @@ function ExpandedContent() {
                   className="flex-1 px-3 py-1.5 text-[11px] bg-[var(--panel-input-bg)] text-[var(--foreground)] outline-none placeholder:text-[var(--foreground-muted)]"
                 />
                 {unusedCount > 0 && (
-                  <button
-                    type="button"
-                    onClick={() => setUnusedFilter((v) => !v)}
-                    title="Toggle unused-only filter"
-                    className={`px-2 text-[10px] shrink-0 transition-colors ${
-                      unusedFilter
-                        ? 'bg-yellow-400/20 text-yellow-500'
-                        : 'text-[var(--foreground-muted)] hover:bg-[var(--surface-hover)]'
-                    }`}
-                  >
-                    ⚠ {unusedCount} unused
-                  </button>
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => setUnusedFilter((v) => !v)}
+                      title="Toggle unused-only filter"
+                      className={`px-2 text-[10px] shrink-0 transition-colors ${
+                        unusedFilter
+                          ? 'bg-yellow-400/20 text-yellow-500'
+                          : 'text-[var(--foreground-muted)] hover:bg-[var(--surface-hover)]'
+                      }`}
+                    >
+                      ⚠ {unusedCount} unused
+                    </button>
+                    {unusedFilter && (
+                      <button
+                        type="button"
+                        onClick={handleDeleteAllUnused}
+                        title={`Delete all ${unusedCount} unused variables`}
+                        className="px-2 text-[10px] shrink-0 text-red-400 hover:bg-red-500/10 transition-colors"
+                      >
+                        Delete all
+                      </button>
+                    )}
+                  </>
                 )}
               </div>
               <VariableList
