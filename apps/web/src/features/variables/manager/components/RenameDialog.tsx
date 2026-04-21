@@ -1,9 +1,8 @@
-import { useMemo, useState } from 'react';
+import { useState } from 'react';
 import { X } from 'lucide-react';
 import { Dialog } from '@repo/ui-kit/containers/Dialog';
-import { computeUsageIndex, type RemapReport } from '@repo/engine/variables';
-import { useWorkspaceStore } from '@/features/editor/core/stores/workspace';
-import { useVariableActions, useVariableVersion } from '../../shared/hooks';
+import type { RemapReport } from '@repo/engine/variables';
+import { useVariableActions, useUsageCount } from '../../shared/hooks';
 
 interface RenameDialogProps {
   open: boolean;
@@ -35,14 +34,9 @@ export function RenameDialog({
   const [error, setError] = useState<string | null>(null);
   const { renameVariable } = useVariableActions();
 
-  const v = useVariableVersion();
-  const usage = useMemo(() => {
-    const ws = useWorkspaceStore.getState().workspace;
-    if (!ws) return null;
-    const pages = [...ws.getPages()].map((p) => ({ id: p.id, graph: p.graph }));
-    return computeUsageIndex(ws.variableStore, null, pages).get(oldPath);
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- wsVersion captures all variable mutations
-  }, [oldPath, v]);
+  // Reuse the shared memoized usage index — no need to recompute the full
+  // workspace walk inside this dialog.
+  const usage = useUsageCount(oldPath);
 
   const nodeCount = usage?.byCategory.nodeCount ?? 0;
   const varCount =

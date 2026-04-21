@@ -98,14 +98,11 @@ export function useVariableSets(): ReadonlyMap<string, VariableSet> {
  * Returns a single variable set by ID
  */
 export function useVariableSet(setId: string): VariableSet | undefined {
-  const selector = useCallback(
-    (ws: Workspace) => {
-      const set = ws.variableStore.getSet(setId);
-      if (!set) return undefined;
-      return { ...set, variables: { ...set.variables } };
-    },
-    [setId],
-  );
+  // Return the set reference directly — callers memoize grouping by
+  // `[set, searchQuery, ...]` so the wsVersion bump is what invalidates
+  // them. Re-cloning 500 variables every unrelated mutation (mode switch,
+  // set-status toggle, etc.) was pure waste.
+  const selector = useCallback((ws: Workspace) => ws.variableStore.getSet(setId), [setId]);
   return useWorkspaceSnapshot(selector);
 }
 
