@@ -12,7 +12,6 @@ import { ModeSelector } from '../../modes/components/ModeSelector';
 import { VariableList } from './VariableList';
 import { EditVariableModal } from './EditVariableModal';
 import { JsonView } from './JsonView';
-import { ModeDirtyIndicator } from './ModeDirtyIndicator';
 import { RenameDialog } from './RenameDialog';
 import { GroupRenameDialog } from './GroupRenameDialog';
 import { BulkRemapModal } from './BulkRemapModal';
@@ -185,7 +184,6 @@ function ExpandedContent() {
             </HeaderButton>
           )}
           <ModeSelector />
-          <ModeDirtyIndicator />
           <BaseFontSizeInput />
           <input
             ref={fileInputRef}

@@ -372,6 +372,10 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
     const { workspace } = get();
     if (!workspace) return;
     workspace.variableStore.setSetStatus(id, status);
+    // Matches Tokens Studio: manually overriding a set status exits theme
+    // context. The theme's stored `selectedSets` are unchanged — user can
+    // re-activate from the dropdown to restore (losing this override).
+    workspace.variableStore.clearAllActiveVariableModes();
     propagateVariableModeChange(workspace);
     workspace.updatedAt = Date.now();
     set((s) => ({ wsVersion: s.wsVersion + 1 }));
