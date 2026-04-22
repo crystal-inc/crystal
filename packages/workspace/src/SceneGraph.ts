@@ -80,7 +80,6 @@ import type {
   VariableBindingsComponent,
   VariableModeOverridesComponent,
 } from '@repo/engine/nodes';
-import type { Fill, Stroke, Effect } from '@repo/paint';
 import { compareIndices, indexAfter, indexBetween } from './FractionalIndex';
 import { IS_DEV } from './env';
 import { deepClone, shallowEqual } from './utils';
