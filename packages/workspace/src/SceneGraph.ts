@@ -18,7 +18,7 @@
  */
 
 import * as Y from 'yjs';
-import type { BaseNode, NodeComponents } from '@repo/engine/nodes';
+import type { BaseNode, NodeComponents, OptionalComponentKey } from '@repo/engine/nodes';
 import type { NodeLifecycleHooks } from '@repo/engine/workspace';
 import { transact } from './transact';
 import { rebuildShadow } from './sceneShadow';
@@ -255,7 +255,7 @@ export class SceneGraph {
     });
   }
 
-  removeComponent(id: string, key: keyof NodeComponents): void {
+  removeComponent(id: string, key: OptionalComponentKey): void {
     this.assertNotNotifying('removeComponent');
     transact(this.ydoc, this.origin, () => {
       const yNode = this.yNodes.get(id);
@@ -730,7 +730,7 @@ function writeAppearancePartial(
   if (p.blendMode !== undefined) yNode.set(APPEARANCE_BLEND_MODE, p.blendMode);
 }
 
-function clearComponent(yNode: Y.Map<unknown>, key: keyof NodeComponents): void {
+function clearComponent(yNode: Y.Map<unknown>, key: OptionalComponentKey): void {
   switch (key) {
     case 'cornerRadius':        yNode.delete(CORNER_RADIUS); return;
     case 'cornerSmoothing':     yNode.delete(CORNER_SMOOTHING); return;
@@ -757,8 +757,10 @@ function clearComponent(yNode: Y.Map<unknown>, key: keyof NodeComponents): void 
     case 'effects':             yNode.delete(EFFECTS); return;
     case 'variableBindings':    yNode.delete(BINDINGS); return;
     case 'variableModeOverrides': yNode.delete(MODE_OVERRIDES); return;
-    default:
+    default: {
+      const _exhaustive: never = key;
       return;
+    }
   }
 }
 
