@@ -702,8 +702,10 @@ function writeComponentPartial<K extends keyof NodeComponents>(
     case 'variableModeOverrides':
       writeModeOverrides(yNode, partial as Partial<VariableModeOverridesComponent>);
       return;
-    default:
+    default: {
+      const _exhaustive: never = key;
       return;
+    }
   }
 }
 
