@@ -44,6 +44,7 @@ import {
   rebuildSetShadow,
 } from './variableShadow';
 import { indexAfter, sortedEntriesBySysIndex } from './FractionalIndex';
+import { deepClone } from './utils';
 
 type Listener = () => void;
 
@@ -468,10 +469,6 @@ export class VariableStore {
 }
 
 // ---------------------------------------------------------------------------
-
-function deepClone<T>(v: T): T {
-  return structuredClone(v);
-}
 
 function cloneYMap(src: Y.Map<unknown>): Y.Map<unknown> {
   const dst = new Y.Map<unknown>();

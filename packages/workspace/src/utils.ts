@@ -1,0 +1,24 @@
+/**
+ * Small generic utilities shared across the workspace package.
+ *
+ * - `shallowEqual` — same-keys / same-values check, used to skip redundant
+ *   Y.Map writes that would otherwise bump the doc version.
+ * - `deepClone` — `structuredClone` wrapper used when handing JSON bodies
+ *   (variable values, path blobs, points, etc.) to Yjs so mutations on the
+ *   caller's side don't alias into the tree.
+ */
+export function shallowEqual(a: unknown, b: unknown): boolean {
+  if (a === b) return true;
+  if (!a || !b || typeof a !== 'object' || typeof b !== 'object') return false;
+  const ak = Object.keys(a as object);
+  const bk = Object.keys(b as object);
+  if (ak.length !== bk.length) return false;
+  for (const k of ak) {
+    if ((a as Record<string, unknown>)[k] !== (b as Record<string, unknown>)[k]) return false;
+  }
+  return true;
+}
+
+export function deepClone<T>(v: T): T {
+  return structuredClone(v);
+}
