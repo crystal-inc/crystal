@@ -377,12 +377,18 @@ export class VariableStore {
 
   getFlatContext(): ReadonlyMap<string, Variable> {
     if (!this.flatContext) this.rebuildCaches();
-    return this.flatContext!;
+    if (!this.flatContext) {
+      throw new Error('VariableStore: rebuildCaches did not populate flatContext');
+    }
+    return this.flatContext;
   }
 
   getEnabledPaths(): ReadonlySet<string> {
     if (!this.enabledPaths) this.rebuildCaches();
-    return this.enabledPaths!;
+    if (!this.enabledPaths) {
+      throw new Error('VariableStore: rebuildCaches did not populate enabledPaths');
+    }
+    return this.enabledPaths;
   }
 
   resolve(path: string): ResolvedValue | undefined {
