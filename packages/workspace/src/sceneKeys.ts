@@ -19,6 +19,9 @@ export const SYS_INDEX = 'sys:index';
 export const SYS_VERSION = 'sys:version';
 export const EXT = 'ext';
 
+/** Nested Y.Map of nodes on a page (`page.get(NODES)`). */
+export const NODES = 'nodes';
+
 // --- Transform (required) ---
 
 export const TRANSFORM_X = 'transform:x';

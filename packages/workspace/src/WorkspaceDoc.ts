@@ -21,6 +21,7 @@ import { WorkspacePage } from './WorkspacePage';
 import type { VariableUIProvider } from './types';
 import { transact } from './transact';
 import { indexAfter } from './FractionalIndex';
+import { NODES, SYS_ID, SYS_INDEX, SYS_NAME, SYS_VERSION } from './sceneKeys';
 
 const META = 'meta';
 const PAGES = 'pages';
@@ -33,10 +34,6 @@ const META_UPDATED_AT = 'updatedAt';
 const META_CREATED_AT = 'createdAt';
 const META_STORE_VERSION = 'storeVersion';
 const META_BASE_FONT_SIZE = 'baseFontSize';
-const SYS_ID = 'sys:id';
-const SYS_NAME = 'sys:name';
-const SYS_INDEX = 'sys:index';
-const SYS_VERSION = 'sys:version';
 
 export interface WorkspaceDocOptions {
   workspaceId: string;
@@ -99,7 +96,7 @@ export class WorkspaceDoc {
         yPage.set(SYS_NAME, 'Page 1');
         yPage.set(SYS_INDEX, indexAfter(null));
         yPage.set(SYS_VERSION, 1);
-        yPage.set('nodes', new Y.Map<Y.Map<unknown>>());
+        yPage.set(NODES, new Y.Map<Y.Map<unknown>>());
         yPages.set(pageId, yPage);
       });
     }
@@ -153,7 +150,7 @@ export class WorkspaceDoc {
       yPage.set(SYS_NAME, name);
       yPage.set(SYS_INDEX, indexAfter(this.lastPageIndex()));
       yPage.set(SYS_VERSION, 1);
-      yPage.set('nodes', new Y.Map<Y.Map<unknown>>());
+      yPage.set(NODES, new Y.Map<Y.Map<unknown>>());
       this.ydoc.getMap<Y.Map<unknown>>(PAGES).set(id, yPage);
     });
     return id;

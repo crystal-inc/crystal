@@ -7,11 +7,7 @@
 import * as Y from 'yjs';
 import type { NodeLifecycleHooks } from '@repo/engine/workspace';
 import { SceneGraph } from './SceneGraph';
-
-const NODES = 'nodes';
-const SYS_ID = 'sys:id';
-const SYS_NAME = 'sys:name';
-const SYS_INDEX = 'sys:index';
+import { NODES, SYS_ID, SYS_INDEX, SYS_NAME } from './sceneKeys';
 
 export class WorkspacePage {
   readonly id: string;
