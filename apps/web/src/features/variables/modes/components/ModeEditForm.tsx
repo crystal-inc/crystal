@@ -1,7 +1,8 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import type { VariableMode, ModeSetConfig } from '@repo/engine/variables';
-import { useVariableSets } from '../../shared/hooks';
+import { useOrderedSets, type SetStatus } from '../../shared/hooks';
 import { STATUS_CYCLE, STATUS_ICON } from '../../shared/constants';
+import { buildSetsTree } from '../../shared/setsTree';
 
 interface ModeEditFormProps {
   mode?: VariableMode;
@@ -12,28 +13,47 @@ interface ModeEditFormProps {
   onCancel: () => void;
 }
 
+const INDENT_BASE = 4;
+const INDENT_STEP = 12;
+
 export function ModeEditForm({ mode, defaultCollectionName, existingCollectionNames, coverage, onSave, onCancel }: ModeEditFormProps) {
-  const sets = useVariableSets();
+  const orderedSets = useOrderedSets();
 
   const [name, setName] = useState(mode?.name ?? '');
   const [collectionName, setCollectionName] = useState(mode?.group ?? defaultCollectionName ?? '');
-  const [selectedSets, setSelectedSets] = useState<ModeSetConfig[]>(() => {
-    if (mode) return [...mode.selectedSets];
-    return [...sets.values()].map((s) => ({ setId: s.id, status: 'disabled' as const }));
+  // Status-per-set map seeded from the mode being edited. Sets missing from
+  // the mode (created after the mode, or never configured) default to
+  // 'disabled' on read. This keeps the edit form current with the live set
+  // list instead of frozen at mode-creation time.
+  const [statuses, setStatuses] = useState<Map<string, SetStatus>>(() => {
+    const map = new Map<string, SetStatus>();
+    if (mode) {
+      for (const cfg of mode.selectedSets) map.set(cfg.setId, cfg.status);
+    }
+    return map;
   });
 
+  const tree = useMemo(
+    () => buildSetsTree(orderedSets.map((s) => ({ id: s.id, name: s.name }))),
+    [orderedSets],
+  );
+
   function cycleStatus(setId: string) {
-    setSelectedSets((prev) =>
-      prev.map((cfg) => {
-        if (cfg.setId !== setId) return cfg;
-        const next = STATUS_CYCLE[(STATUS_CYCLE.indexOf(cfg.status) + 1) % STATUS_CYCLE.length]!;
-        return { ...cfg, status: next };
-      }),
-    );
+    setStatuses((prev) => {
+      const next = new Map(prev);
+      const current = next.get(setId) ?? 'disabled';
+      const idx = STATUS_CYCLE.indexOf(current);
+      next.set(setId, STATUS_CYCLE[(idx + 1) % STATUS_CYCLE.length]!);
+      return next;
+    });
   }
 
   function handleSubmit() {
     if (!name.trim() || !collectionName.trim()) return;
+    const selectedSets: ModeSetConfig[] = orderedSets.map((s) => ({
+      setId: s.id,
+      status: statuses.get(s.id) ?? 'disabled',
+    }));
     onSave(name, collectionName, selectedSets);
   }
 
@@ -70,22 +90,34 @@ export function ModeEditForm({ mode, defaultCollectionName, existingCollectionNa
         </fieldset>
       </div>
 
-      {/* Set toggles */}
-      <div className="flex flex-col gap-1">
-        <span className="text-[11px] text-[var(--foreground-muted)]">Sets</span>
-        {selectedSets.map((cfg) => {
-          const setName = sets.get(cfg.setId)?.name ?? cfg.setId;
+      {/* Set toggles (tree-rendered to match sidebar grouping) */}
+      <div className="flex flex-col gap-0.5">
+        <span className="text-[11px] text-[var(--foreground-muted)] mb-1">Sets</span>
+        {tree.map((node) => {
+          if (node.kind === 'folder') {
+            return (
+              <div
+                key={`folder:${node.path}`}
+                style={{ paddingLeft: INDENT_BASE + INDENT_STEP * node.level }}
+                className="h-6 flex items-center text-[11px] text-[var(--foreground-muted)]"
+              >
+                {node.label}
+              </div>
+            );
+          }
+          const status = statuses.get(node.setId) ?? 'disabled';
           return (
             <button
-              key={cfg.setId}
+              key={node.setId}
               type="button"
-              className="flex items-center gap-2 h-6 px-1 rounded text-[11px] text-[var(--foreground)] hover:bg-[var(--surface-hover)] transition-colors"
-              onClick={() => cycleStatus(cfg.setId)}
+              style={{ paddingLeft: INDENT_BASE + INDENT_STEP * node.level }}
+              className="flex items-center gap-2 h-6 pr-2 rounded text-[11px] text-[var(--foreground)] hover:bg-[var(--surface-hover)] transition-colors"
+              onClick={() => cycleStatus(node.setId)}
             >
-              <span className="w-4 text-center">{STATUS_ICON[cfg.status]}</span>
-              <span>{setName}</span>
+              <span className="w-4 text-center">{STATUS_ICON[status]}</span>
+              <span className="truncate">{node.label}</span>
               {(() => {
-                const cov = coverage?.get(cfg.setId);
+                const cov = coverage?.get(node.setId);
                 if (!cov || cov.covered >= cov.total) return null;
                 return (
                   <span className="text-[10px] text-[var(--foreground-muted)] ml-auto">
@@ -96,7 +128,7 @@ export function ModeEditForm({ mode, defaultCollectionName, existingCollectionNa
             </button>
           );
         })}
-        {selectedSets.length === 0 && (
+        {tree.length === 0 && (
           <span className="text-[11px] text-[var(--foreground-muted)] px-1">No sets available</span>
         )}
       </div>

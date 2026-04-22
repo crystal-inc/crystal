@@ -97,6 +97,22 @@ export function useVariableSets(): ReadonlyMap<string, VariableSet> {
 }
 
 /**
+ * Joins `setOrder` with `sets` and yields the set list in cascade order.
+ * Callers that need a folder tree feed this into `buildSetsTree`.
+ */
+export function useOrderedSets(): readonly VariableSet[] {
+  const setOrder = useSetOrder();
+  const sets = useVariableSets();
+  return useMemo(
+    () =>
+      setOrder
+        .map((id) => sets.get(id))
+        .filter((s): s is VariableSet => !!s),
+    [setOrder, sets],
+  );
+}
+
+/**
  * Returns a single variable set by ID
  */
 export function useVariableSet(setId: string): VariableSet | undefined {
