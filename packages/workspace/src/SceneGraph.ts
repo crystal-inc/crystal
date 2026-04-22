@@ -11,10 +11,6 @@
  * rebuild shadows and byParent index; phase-2 fire lifecycle hooks; phase-3
  * fan out to subscribers. `isNotifying` guards against synchronous
  * re-entrant writes from hooks.
- *
- * MVP: covers CRUD for transform/appearance/cornerRadius, parent-link
- * hierarchy, subscribe APIs, lifecycle hooks. Remaining components
- * (fills/strokes/effects/text/image/path/…) land in follow-up commits.
  */
 
 import * as Y from 'yjs';
