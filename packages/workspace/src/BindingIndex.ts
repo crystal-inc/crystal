@@ -1,4 +1,4 @@
-import type { NodeLifecycleHooks } from '@repo/engine/workspace';
+import type { NodeLifecycleHooks } from './NodeLifecycleHooks';
 import type { SceneGraph } from './SceneGraph';
 import { getOrCreateSet } from './utils';
 

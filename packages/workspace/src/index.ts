@@ -25,3 +25,4 @@ export {
   type WorkspaceIndexEntry,
 } from './WorkspaceIndex';
 export type { VariableUIProvider } from './types';
+export type { NodeLifecycleHooks } from './NodeLifecycleHooks';

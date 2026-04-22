@@ -11,7 +11,7 @@
  */
 
 import * as Y from 'yjs';
-import type { NodeLifecycleHooks } from '@repo/engine/workspace';
+import type { NodeLifecycleHooks } from './NodeLifecycleHooks';
 import { VariableBindingIndex } from './BindingIndex';
 import { ComponentRegistry } from './ComponentRegistry';
 import { Persistence } from './Persistence';

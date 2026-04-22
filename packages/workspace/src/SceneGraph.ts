@@ -15,7 +15,7 @@
 
 import * as Y from 'yjs';
 import type { BaseNode, NodeComponents, OptionalComponentKey } from '@repo/engine/nodes';
-import type { NodeLifecycleHooks } from '@repo/engine/workspace';
+import type { NodeLifecycleHooks } from './NodeLifecycleHooks';
 import { transact } from './transact';
 import { rebuildShadow } from './sceneShadow';
 import {

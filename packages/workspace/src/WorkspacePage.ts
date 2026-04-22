@@ -5,7 +5,7 @@
  */
 
 import * as Y from 'yjs';
-import type { NodeLifecycleHooks } from '@repo/engine/workspace';
+import type { NodeLifecycleHooks } from './NodeLifecycleHooks';
 import { SceneGraph } from './SceneGraph';
 import { NODES, SYS_ID, SYS_INDEX, SYS_NAME } from './sceneKeys';
 
