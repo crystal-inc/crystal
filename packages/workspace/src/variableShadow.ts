@@ -33,7 +33,7 @@ export function rebuildSetShadow(ySet: Y.Map<unknown>): VariableSet {
   const variables: Record<string, Variable> = {};
   if (ySetVars) {
     ySetVars.forEach((yVar, path) => {
-      variables[path] = rebuildVariable(yVar);
+      variables[path] = rebuildVariable(yVar, path);
     });
   }
   return {
@@ -43,9 +43,11 @@ export function rebuildSetShadow(ySet: Y.Map<unknown>): VariableSet {
   };
 }
 
-export function rebuildVariable(yVar: Y.Map<unknown>): Variable {
+export function rebuildVariable(yVar: Y.Map<unknown>, path: string = ''): Variable {
+  const dotIdx = path.lastIndexOf('.');
+  const name = dotIdx >= 0 ? path.slice(dotIdx + 1) : path;
   return {
-    name: '',
+    name,
     type: yVar.get(VAR_TYPE) as VariableType,
     description: yVar.get(VAR_DESCRIPTION) as string | undefined,
     scopes: yVar.get(VAR_SCOPES) as string[] | undefined,
