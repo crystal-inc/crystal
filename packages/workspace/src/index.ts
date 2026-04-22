@@ -1,3 +1,21 @@
-// Public barrel for @repo/doc.
-// Populated across implementation Steps C-F; empty during Step A scaffolding.
-export {};
+/**
+ * Public barrel for `@repo/workspace`. Only types + stateful classes that
+ * consumers (`apps/web`, renderer adapter) talk to. Internal helpers
+ * (transact, sceneKeys, sceneShadow, variableShadow, variableKeys) stay
+ * package-private.
+ */
+
+export { SceneGraph } from './SceneGraph';
+export { VariableStore } from './VariableStore';
+export { WorkspaceDoc, type WorkspaceDocOptions } from './WorkspaceDoc';
+export { WorkspacePage } from './WorkspacePage';
+export { VariableBindingIndex, type BoundNodeRef } from './BindingIndex';
+export { ComponentRegistry } from './ComponentRegistry';
+export { Undo, UNDO_STACK_LIMIT } from './Undo';
+export { Persistence } from './Persistence';
+export {
+  createWorkspaceIndex,
+  type WorkspaceIndex,
+  type WorkspaceIndexEntry,
+} from './WorkspaceIndex';
+export type { VariableUIProvider } from './types';
