@@ -83,6 +83,7 @@ import type {
 import type { Fill, Stroke, Effect } from '@repo/paint';
 import { compareIndices, indexAfter, indexBetween } from './FractionalIndex';
 import { IS_DEV } from './env';
+import { deepClone, shallowEqual } from './utils';
 
 type NodeListener = (node: BaseNode | undefined) => void;
 type ChildrenListener = (childIds: readonly string[]) => void;
@@ -836,18 +837,6 @@ function writeModeOverrides(yNode: Y.Map<unknown>, m: Partial<VariableModeOverri
   }
 }
 
-function shallowEqual(a: unknown, b: unknown): boolean {
-  if (a === b) return true;
-  if (!a || !b || typeof a !== 'object' || typeof b !== 'object') return false;
-  const ak = Object.keys(a as object);
-  const bk = Object.keys(b as object);
-  if (ak.length !== bk.length) return false;
-  for (const k of ak) {
-    if ((a as Record<string, unknown>)[k] !== (b as Record<string, unknown>)[k]) return false;
-  }
-  return true;
-}
-
 function writeArrayCollection(
   yNode: Y.Map<unknown>,
   key: string,
@@ -866,6 +855,3 @@ function writeArrayCollection(
   }
 }
 
-function deepClone<T>(v: T): T {
-  return structuredClone(v);
-}
