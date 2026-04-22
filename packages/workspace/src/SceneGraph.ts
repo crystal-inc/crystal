@@ -103,6 +103,7 @@ export class SceneGraph {
   private versionCounter = 0;
   private structuralCounter = 0;
   private isNotifying = false;
+  private destroyed = false;
 
   private allNodesCache: ReadonlyMap<string, BaseNode> | null = null;
   private readonly sortedChildrenCache = new Map<string | null, readonly string[]>();
@@ -131,6 +132,7 @@ export class SceneGraph {
   /** Detach the Yjs observer and clear all listeners, shadows, and caches.
    *  Call when the owning page is removed so the SceneGraph can be GC'd. */
   destroy(): void {
+    this.destroyed = true;
     this.yNodes.unobserveDeep(this.observerCallback);
     this.nodeListeners.clear();
     this.childrenListeners.clear();
@@ -445,6 +447,10 @@ export class SceneGraph {
   // --- Observer pipeline (§4.5) ---
 
   private handleObserver(events: Y.YEvent<Y.AbstractType<unknown>>[]): void {
+    // A hook or subscriber in the current batch may have called `destroy()`;
+    // Yjs can still deliver queued nested events for the same batch. Bail out
+    // so we don't operate on cleared shadow/listener state.
+    if (this.destroyed) return;
     const sorted = [...events].sort((a, b) => a.path.length - b.path.length);
 
     const touched = new Map<string, Set<keyof NodeComponents>>();
