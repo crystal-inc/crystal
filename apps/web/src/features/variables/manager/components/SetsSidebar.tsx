@@ -3,18 +3,18 @@ import { Plus, ChevronDown, ChevronRight, Check, Minus } from 'lucide-react';
 import { ContextMenu } from '@repo/ui-kit/overlays/ContextMenu';
 import { DragProvider } from '@repo/ui-kit/list/drag';
 import { generateId } from '@repo/shared/utils/id';
-import type { VariableSet } from '@repo/engine/variables';
 import {
   useVariableSets,
   useVariableActions,
   useSetStatuses,
   useSetOrder,
+  useOrderedSets,
   type SetStatus,
 } from '../../shared/hooks';
 import { SetRow } from './SetRow';
 import { DraggableSetRow } from './DraggableSetRow';
 import { useSetsDrag } from '../hooks/useSetsDrag';
-import { buildSetsTree, type SetsTreeNode } from './setsTree';
+import { buildSetsTree, type SetsTreeNode } from '../../shared/setsTree';
 import { CreateSetDialog } from './CreateSetDialog';
 
 interface SetsSidebarProps {
@@ -105,10 +105,11 @@ export function SetsSidebar({ activeSetId, onActiveSetChange, searchMatches }: S
     setIsCreating(false);
   }
 
-  const orderedSets = setOrder
-    .map((id) => sets.get(id))
-    .filter((s): s is VariableSet => !!s)
-    .filter((set) => !searchMatches || searchMatches.has(set.id));
+  const allOrderedSets = useOrderedSets();
+  const orderedSets = useMemo(
+    () => allOrderedSets.filter((set) => !searchMatches || searchMatches.has(set.id)),
+    [allOrderedSets, searchMatches],
+  );
 
   const tree = useMemo(
     () => buildSetsTree(orderedSets.map((s) => ({ id: s.id, name: s.name }))),

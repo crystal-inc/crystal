@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildSetsTree } from '@/features/variables/manager/components/setsTree';
+import { buildSetsTree } from '@/features/variables/shared/setsTree';
 
 describe('buildSetsTree', () => {
   it('flat sets stay at root level', () => {

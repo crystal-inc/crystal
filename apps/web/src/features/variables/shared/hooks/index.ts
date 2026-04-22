@@ -3,6 +3,7 @@ export {
   useVariableVersion,
   useVariableSets,
   useVariableSet,
+  useOrderedSets,
   useVariableModes,
   useVariableCollections,
   useActiveVariableModes,
