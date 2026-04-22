@@ -61,6 +61,7 @@ export class VariableStore {
 
   private flatContext: Map<string, Variable> | null = null;
   private enabledPaths: Set<string> | null = null;
+  private setOrderCache: readonly string[] | null = null;
 
   private baseFontSize = 16;
   private versionCounter = 0;
@@ -124,7 +125,10 @@ export class VariableStore {
   }
 
   getSetOrder(): readonly string[] {
-    return sortedEntriesBySysIndex(this.ySets).map(([id]) => id);
+    if (!this.setOrderCache) {
+      this.setOrderCache = sortedEntriesBySysIndex(this.ySets).map(([id]) => id);
+    }
+    return this.setOrderCache;
   }
 
   addSet(set: VariableSet): void {
@@ -412,6 +416,10 @@ export class VariableStore {
   private onSetsChanged(): void {
     this.setShadow.clear();
     this.ySets.forEach((yMap, id) => this.setShadow.set(id, rebuildSetShadow(yMap)));
+    // `observeDeep` fires for both set-level changes (add/remove, sys:index)
+    // and variable-level changes. Set-order only depends on the former two,
+    // but invalidating on every tick keeps the cache coherent for cheap.
+    this.setOrderCache = null;
     this.invalidateCache();
     this.bumpAndNotify();
   }
