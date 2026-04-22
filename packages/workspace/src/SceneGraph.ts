@@ -148,7 +148,12 @@ export class SceneGraph {
   }
 
   getRootIds(): readonly string[] {
-    return this.sortedChildIdsOf(null);
+    return this.getChildIds(null);
+  }
+
+  /** Reference-stable id array; cached until structural change. Use for React `useSyncExternalStore`. */
+  getChildIds(parentId: string | null): readonly string[] {
+    return this.sortedChildIdsOf(parentId);
   }
 
   getChildren(parentId: string): BaseNode[] {
