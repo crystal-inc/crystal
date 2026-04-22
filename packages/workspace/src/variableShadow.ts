@@ -20,7 +20,6 @@ import {
   MODE_SELECTED_SETS,
   SET_VARIABLES,
   SYS_ID,
-  SYS_INDEX,
   SYS_NAME,
   VAR_DESCRIPTION,
   VAR_SCOPES,
@@ -70,16 +69,4 @@ export function rebuildCollectionShadow(yColl: Y.Map<unknown>): VariableCollecti
     name: (yColl.get(SYS_NAME) as string | undefined) ?? '',
     modeIds: (yColl.get(COLLECTION_MODE_IDS) as string[] | undefined) ?? [],
   };
-}
-
-/** Order sets by `sys:index` fractional string (stable id tie-break). */
-export function compareBySysIndex(
-  a: { yMap: Y.Map<unknown>; id: string },
-  b: { yMap: Y.Map<unknown>; id: string },
-): number {
-  const ai = (a.yMap.get(SYS_INDEX) as string | undefined) ?? '';
-  const bi = (b.yMap.get(SYS_INDEX) as string | undefined) ?? '';
-  if (ai < bi) return -1;
-  if (ai > bi) return 1;
-  return a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
 }

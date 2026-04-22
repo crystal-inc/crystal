@@ -2,6 +2,8 @@ import {
   generateKeyBetween,
   generateNKeysBetween,
 } from 'jittered-fractional-indexing';
+import type * as Y from 'yjs';
+import { SYS_INDEX } from './sceneKeys';
 
 /**
  * Fractional-index helpers used wherever siblings need a reorder-safe order:
@@ -44,4 +46,23 @@ export function compareIndices(a: string | null | undefined, b: string | null | 
   if (a < b) return -1;
   if (a > b) return 1;
   return 0;
+}
+
+/**
+ * Sort the entries of a `Y.Map` whose values carry a `sys:index` field,
+ * returning `[id, yMap]` tuples in fractional-index order with `(index, id)`
+ * tiebreak. Used by sibling orderings (sets, pages, workspace-index entries).
+ */
+export function sortedEntriesBySysIndex<V extends Y.Map<unknown>>(
+  yMap: Y.Map<V>,
+): Array<[string, V]> {
+  const entries = [...yMap] as Array<[string, V]>;
+  entries.sort((a, b) => {
+    const ai = (a[1].get(SYS_INDEX) as string | undefined) ?? '';
+    const bi = (b[1].get(SYS_INDEX) as string | undefined) ?? '';
+    if (ai < bi) return -1;
+    if (ai > bi) return 1;
+    return a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0;
+  });
+  return entries;
 }
