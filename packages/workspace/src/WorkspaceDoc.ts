@@ -237,6 +237,16 @@ export class WorkspaceDoc {
   private bootstrapPage(id: string, yPage: Y.Map<unknown>): void {
     const page = new WorkspacePage(this.ydoc, yPage, this);
     this.pages.set(id, page);
+    // Register the page's yNodes as an undo scope before any hooks run. For
+    // the constructor path, `this.undo` isn't assigned yet — initial pages are
+    // instead scoped via the `scope` array passed to `new Undo(...)`. For
+    // `reconcilePages` (runtime page add), the UndoManager exists and accepts
+    // scope additions mid-transaction per Yjs docs — this ensures node adds
+    // in the same transaction that created the page are tracked.
+    // Accessed via `this as` cast because `readonly undo: Undo` is typed
+    // non-null after construction but is undefined during initial bootstrap.
+    const maybeUndo = (this as { undo?: Undo }).undo;
+    if (maybeUndo) maybeUndo.addToScope(page.yNodes as Y.AbstractType<unknown>);
     // Merge per-page hooks from both cross-page indexes.
     const bindingHooks = this.bindingIndex.createHooksForPage(id, () => page.sceneGraph);
     const registryHooks = this.componentRegistry.createHooksForPage(id, () => page.sceneGraph);
@@ -259,7 +269,6 @@ export class WorkspaceDoc {
     yPages.forEach((yPage, id) => {
       if (!this.pages.has(id)) {
         this.bootstrapPage(id, yPage);
-        this.undo.addToScope(this.pages.get(id)!.yNodes as Y.AbstractType<unknown>);
       }
     });
     this.sortedPagesCache = null;
