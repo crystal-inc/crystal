@@ -201,6 +201,7 @@ export class SceneGraph {
   // --- Writes ---
 
   batchUpdate(fn: () => void): void {
+    this.assertNotNotifying('batchUpdate');
     transact(this.ydoc, this.origin, fn);
   }
 
