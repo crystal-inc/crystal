@@ -831,9 +831,13 @@ function writeArrayCollection(
 ): void {
   const arr = new Y.Array<Y.Map<unknown>>();
   yNode.set(key, arr);
+  let prev: string | null = null;
   for (const item of items) {
     const ym = new Y.Map<unknown>();
     for (const [k, v] of Object.entries(item)) ym.set(k, deepCloneJSON(v));
+    const idx = indexAfter(prev);
+    ym.set(SYS_INDEX, idx);
+    prev = idx;
     arr.push([ym]);
   }
 }
