@@ -33,9 +33,12 @@ export class Undo {
         event.stackItem.meta.set('label', this.pendingLabel);
         this.pendingLabel = null;
       }
-      // Trim undoStack to prevent unbounded growth (§7.5).
+      // Trim undoStack to prevent unbounded growth (§7.5). Splice is O(n)
+      // vs `while shift()` which is O(n²) amortized across a burst.
       const stack = this.manager.undoStack;
-      while (stack.length > UNDO_STACK_LIMIT) stack.shift();
+      if (stack.length > UNDO_STACK_LIMIT) {
+        stack.splice(0, stack.length - UNDO_STACK_LIMIT);
+      }
     });
   }
 
