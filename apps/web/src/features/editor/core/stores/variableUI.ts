@@ -15,20 +15,20 @@ interface VariableUIState {
   setStatuses: Map<string, SetStatus>;
   /** Bump on any mutation so React subscribers re-render. */
   version: number;
-  /** Plain listeners for the provider bridge — not React subscribers. */
-  _providerListeners: Set<() => void>;
 }
 
 export const useVariableUIStore = create<VariableUIState>(() => ({
   activeModes: new Map(),
   setStatuses: new Map(),
   version: 0,
-  _providerListeners: new Set(),
 }));
 
+// Non-reactive provider-bridge listeners. Lives outside Zustand because it
+// shouldn't cause React re-renders — only the VariableStore listens here.
+const providerListeners = new Set<() => void>();
+
 function notifyProviderListeners(): void {
-  const { _providerListeners } = useVariableUIStore.getState();
-  for (const cb of [..._providerListeners]) cb();
+  for (const cb of [...providerListeners]) cb();
 }
 
 /**
@@ -65,8 +65,7 @@ export const variableUIProvider: VariableUIProvider = {
     return useVariableUIStore.getState().setStatuses.get(id) ?? 'enabled';
   },
   subscribe(cb) {
-    const listeners = useVariableUIStore.getState()._providerListeners;
-    listeners.add(cb);
-    return () => listeners.delete(cb);
+    providerListeners.add(cb);
+    return () => providerListeners.delete(cb);
   },
 };
