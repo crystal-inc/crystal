@@ -378,8 +378,8 @@ export class VariableStore {
   }
 
   /** Clear EVERY collection's active mode in one pass. Used when the user
-   *  manually overrides set statuses — matches Tokens Studio's behaviour
-   *  of exiting theme context the moment any set is toggled. */
+   *  manually overrides set statuses — exits theme context the moment any
+   *  set is toggled. */
   clearAllActiveVariableModes(): void {
     if (this.activeModes.size === 0) return;
     this.activeModes.clear();
@@ -389,6 +389,33 @@ export class VariableStore {
 
   getActiveVariableModes(): ReadonlyMap<string, string> {
     return this.activeModes;
+  }
+
+  /**
+   * Recompute every live set status from the currently active modes: a set
+   * gets the (last-winning) enabled/source status assigned by any active
+   * mode, and every set not listed is forced to `disabled`.
+   *
+   * Callers should invoke this immediately after `setActiveVariableMode`
+   * or `clearActiveVariableMode` so that activating a theme disables sets
+   * it doesn't list (instead of leaving them on from the prior cascade).
+   * When no modes are active, every set ends up disabled — consistent with
+   * "no theme context means nothing is selected by a theme."
+   */
+  applySetStatusesFromActiveModes(): void {
+    const statusByPath = new Map<string, SetStatus>();
+    for (const modeId of this.activeModes.values()) {
+      const mode = this.modes.get(modeId);
+      if (!mode) continue;
+      for (const cfg of mode.selectedSets) {
+        if (cfg.status === 'disabled') continue;
+        // Later active modes override earlier ones for the same set.
+        statusByPath.set(cfg.setId, cfg.status);
+      }
+    }
+    for (const setId of this.setOrder) {
+      this.setSetStatus(setId, statusByPath.get(setId) ?? 'disabled');
+    }
   }
 
   // --- Resolution ---

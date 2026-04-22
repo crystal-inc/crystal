@@ -606,22 +606,22 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => {
 
   setActiveVariableMode: (collectionId, modeId) =>
     mutateVariables('Switch mode', (ws) => {
-      // Mode-as-preset: mirror the new mode's selectedSets into live setStatuses.
-      // Keeps the cascade source-of-truth in the live store + enables "Modified"
-      // detection (compare live state vs mode snapshot).
-      const mode = ws.variableStore.getVariableModes().get(modeId);
-      if (mode) {
-        for (const cfg of mode.selectedSets) {
-          ws.variableStore.setSetStatus(cfg.setId, cfg.status);
-        }
-      }
+      // Register the new active mode first, then rebuild live set statuses
+      // from the union of every active mode. Any set not listed by any
+      // active mode becomes `disabled` — matches Tokens Studio's rule that
+      // activating a theme deactivates sets it doesn't cover.
       ws.variableStore.setActiveVariableMode(collectionId, modeId);
+      ws.variableStore.applySetStatusesFromActiveModes();
       propagateVariableModeChange(ws);
     }),
 
   clearActiveVariableMode: (collectionId) =>
     mutateVariables('Clear mode', (ws) => {
       ws.variableStore.clearActiveVariableMode(collectionId);
+      // Re-derive statuses from the remaining active modes. With zero
+      // active modes left, every set ends up disabled — consistent with
+      // "no theme context means nothing is picked by a theme."
+      ws.variableStore.applySetStatusesFromActiveModes();
       propagateVariableModeChange(ws);
     }),
 
