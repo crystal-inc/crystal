@@ -6,7 +6,7 @@ import type { CanvasStateProvider } from '../../src/types';
 function mockProvider(overrides: Partial<CanvasStateProvider> = {}): CanvasStateProvider {
   return {
     getScene: () => ({ nodes: new Map(), rootIds: [] }),
-    getGraph: () => ({ getVersion: () => 0, flushChangedNodeIds: () => new Set<string>() }) as any,
+    getGraph: () => ({ getVersion: () => 0, getRecentChangedNodeIds: () => new Set<string>() }) as any,
     getSelection: () => ({ selectedIds: new Set(), hoveredId: null, dropTargetFrameId: null }),
     getViewport: () => ({ x: 0, y: 0, scale: 1 }),
     getActiveTool: () => ({ activeTool: 'move', activeSubTool: 'move', pendingImage: null }),
@@ -64,7 +64,7 @@ describe('DirtyTracker', () => {
     const provider = mockProvider({
       getGraph: () => ({
         getVersion: () => version,
-        flushChangedNodeIds: () => {
+        getRecentChangedNodeIds: () => {
           const result = new Set(changedIds);
           changedIds.clear();
           return result;
@@ -167,7 +167,7 @@ describe('DirtyTracker', () => {
     const provider = mockProvider({
       getGraph: () => ({
         getVersion: () => version,
-        flushChangedNodeIds: () => {
+        getRecentChangedNodeIds: () => {
           const result = new Set(changedIds);
           changedIds.clear();
           return result;
@@ -195,7 +195,7 @@ describe('DirtyTracker', () => {
     const provider = mockProvider({
       getGraph: () => ({
         getVersion: () => version,
-        flushChangedNodeIds: () => {
+        getRecentChangedNodeIds: () => {
           const result = new Set(changedIds);
           changedIds.clear();
           return result;

@@ -171,16 +171,10 @@ export class SceneGraph {
     return this.structuralCounter;
   }
 
-  /**
-   * Returns and clears the set of node ids changed in the most recent observer
-   * batch. Informational during an active batch — the set auto-clears after
-   * Phase 3 fan-out. Subscribers registered via `subscribeAll` receive the
-   * same set as an argument.
-   */
-  flushChangedNodeIds(): ReadonlySet<string> {
-    const set = this.changedNodeIds;
-    this.changedNodeIds = new Set();
-    return set;
+  /** Returns the ids changed during the most recent observer batch.
+   *  Auto-cleared at the end of fan-out; calling outside a batch returns empty. */
+  getRecentChangedNodeIds(): ReadonlySet<string> {
+    return this.changedNodeIds;
   }
 
   // --- Writes ---
