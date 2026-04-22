@@ -74,6 +74,15 @@ describe('WorkspaceDoc', () => {
     doc.destroy();
   });
 
+  it('bootstrap writes are not tracked by undo', () => {
+    // Cold-start doc seeds meta + default page. User's first undo must not
+    // revert seeding — those writes go through a dedicated bootstrap origin.
+    const doc = new WorkspaceDoc({ workspaceId: 'w1', uiProvider: makeProvider() });
+    expect(doc.getPages()).toHaveLength(1);
+    expect(doc.undo.canUndo()).toBe(false);
+    doc.destroy();
+  });
+
   it('undo labels attach via pushLabel', () => {
     const doc = new WorkspaceDoc({ workspaceId: 'w1', uiProvider: makeProvider() });
     const page = doc.getPages()[0]!;

@@ -41,6 +41,8 @@ export interface WorkspaceDocOptions {
   uiProvider: VariableUIProvider;
 }
 
+const BOOTSTRAP_ORIGIN = 'workspace-bootstrap';
+
 export class WorkspaceDoc {
   readonly ydoc: Y.Doc;
   readonly bindingIndex: VariableBindingIndex;
@@ -50,12 +52,18 @@ export class WorkspaceDoc {
 
   private readonly pages = new Map<string, WorkspacePage>();
   private readonly pageObserver: () => void;
+  private readonly yMeta: Y.Map<unknown>;
+  private readonly yPages: Y.Map<Y.Map<unknown>>;
+  private readonly workspaceId: string;
+  private readonly workspaceName: string;
   private persistence?: Persistence;
   private destroyed = false;
   private sortedPagesCache: readonly WorkspacePage[] | null = null;
 
   constructor(opts: WorkspaceDocOptions) {
     this.ydoc = new Y.Doc();
+    this.workspaceId = opts.workspaceId;
+    this.workspaceName = opts.workspaceName ?? 'Untitled';
 
     // Initialize top-level maps (cold docs).
     const yMeta = this.ydoc.getMap<unknown>(META);
@@ -63,18 +71,8 @@ export class WorkspaceDoc {
     const ySets = this.ydoc.getMap<Y.Map<unknown>>(SETS);
     const yModes = this.ydoc.getMap<Y.Map<unknown>>(MODES);
     const yCollections = this.ydoc.getMap<Y.Map<unknown>>(COLLECTIONS);
-
-    // Seed meta if new.
-    if (!yMeta.has(META_WORKSPACE_ID)) {
-      transact(this.ydoc, this, () => {
-        yMeta.set(META_WORKSPACE_ID, opts.workspaceId);
-        yMeta.set(META_WORKSPACE_NAME, opts.workspaceName ?? 'Untitled');
-        yMeta.set(META_CREATED_AT, Date.now());
-        yMeta.set(META_UPDATED_AT, Date.now());
-        yMeta.set(META_STORE_VERSION, 1);
-        yMeta.set(META_BASE_FONT_SIZE, 16);
-      });
-    }
+    this.yMeta = yMeta;
+    this.yPages = yPages;
 
     this.bindingIndex = new VariableBindingIndex();
     this.componentRegistry = new ComponentRegistry();
@@ -88,21 +86,12 @@ export class WorkspaceDoc {
       opts.uiProvider,
     );
 
-    // Ensure at least one page exists for a freshly created workspace.
-    if (yPages.size === 0) {
-      const pageId = `page-${crypto.randomUUID()}`;
-      transact(this.ydoc, this, () => {
-        const yPage = new Y.Map<unknown>();
-        yPage.set(SYS_ID, pageId);
-        yPage.set(SYS_NAME, 'Page 1');
-        yPage.set(SYS_INDEX, indexAfter(null));
-        yPage.set(SYS_VERSION, 1);
-        yPage.set(NODES, new Y.Map<Y.Map<unknown>>());
-        yPages.set(pageId, yPage);
-      });
-    }
-
-    // Bootstrap pages (including the freshly-created initial one).
+    // Bootstrap any pre-existing pages in the empty doc. For cold-start with
+    // no persistence, `bootstrapIfEmpty` below will seed meta + default page;
+    // the post-seed observer fires `reconcilePages` which bootstraps the new
+    // page. For hot-start with persistence, the persisted pages get bootstrapped
+    // by a second `bootstrapIfEmpty` call after sync (it no-ops on seeding and
+    // `reconcilePages` picks up the loaded pages).
     yPages.forEach((yPage, id) => {
       this.bootstrapPage(id, yPage);
     });
@@ -122,6 +111,11 @@ export class WorkspaceDoc {
       yMeta as Y.AbstractType<unknown>,
     ];
     this.undo = new Undo(scope, this);
+
+    // Seed the doc (meta + default page) only if it's genuinely empty.
+    // Writes use a dedicated origin so Y.UndoManager (trackedOrigin = this)
+    // skips them — user's first undo won't revert seeding.
+    this.bootstrapIfEmpty();
   }
 
   /** Bind an IndexedDB provider. Resolves when initial sync is done.
@@ -133,7 +127,14 @@ export class WorkspaceDoc {
     try {
       this.persistence = new Persistence(dbName, this.ydoc);
       await this.persistence.whenSynced();
-      if (this.destroyed) await this.persistence.destroy();
+      if (this.destroyed) {
+        await this.persistence.destroy();
+        return;
+      }
+      // Post-sync: if the persisted doc was empty, seed defaults. If it had
+      // content, the guard skips seeding and the loaded pages are already
+      // bootstrapped via the pages observer.
+      this.bootstrapIfEmpty();
     } catch (err) {
       console.error('[WorkspaceDoc] Persistence failed; continuing without local cache', err);
       this.persistence = undefined;
@@ -201,6 +202,37 @@ export class WorkspaceDoc {
   }
 
   // --- Internals ---
+
+  /**
+   * Seeds meta + a default page if (and only if) the underlying Y.Doc is
+   * empty. Safe to call twice:
+   *   1. at end of constructor (cold start, no persistence)
+   *   2. after `attachPersistence` sync (hot start — guard skips seeding when
+   *      persisted content already exists)
+   *
+   * Writes use a dedicated `BOOTSTRAP_ORIGIN` so `Y.UndoManager` (trackedOrigin
+   * is `this`) skips them — user's first undo can't revert seeding.
+   */
+  private bootstrapIfEmpty(): void {
+    if (this.destroyed) return;
+    if (this.yMeta.size > 0 || this.yPages.size > 0) return;
+    const pageId = `page-${crypto.randomUUID()}`;
+    transact(this.ydoc, BOOTSTRAP_ORIGIN, () => {
+      this.yMeta.set(META_WORKSPACE_ID, this.workspaceId);
+      this.yMeta.set(META_WORKSPACE_NAME, this.workspaceName);
+      this.yMeta.set(META_CREATED_AT, Date.now());
+      this.yMeta.set(META_UPDATED_AT, Date.now());
+      this.yMeta.set(META_STORE_VERSION, 1);
+      this.yMeta.set(META_BASE_FONT_SIZE, 16);
+      const yPage = new Y.Map<unknown>();
+      yPage.set(SYS_ID, pageId);
+      yPage.set(SYS_NAME, 'Page 1');
+      yPage.set(SYS_INDEX, indexAfter(null));
+      yPage.set(SYS_VERSION, 1);
+      yPage.set(NODES, new Y.Map<Y.Map<unknown>>());
+      this.yPages.set(pageId, yPage);
+    });
+  }
 
   private bootstrapPage(id: string, yPage: Y.Map<unknown>): void {
     const page = new WorkspacePage(this.ydoc, yPage, this);
