@@ -242,6 +242,7 @@ export class SceneGraph {
 
   reorderChildren(parentId: string, newOrder: readonly string[]): void {
     this.assertNotNotifying('reorderChildren');
+    let writes = 0;
     transact(this.ydoc, this.origin, () => {
       let prev: string | null = null;
       for (const id of newOrder) {
@@ -251,8 +252,14 @@ export class SceneGraph {
         const next = indexAfter(prev);
         yNode.set(SYS_INDEX, next);
         prev = next;
+        writes++;
       }
     });
+    if (IS_DEV && writes === 0 && newOrder.length > 0) {
+      console.warn(
+        `[SceneGraph] reorderChildren('${parentId}'): no matching children written; newOrder had ${newOrder.length} ids but none belonged to this parent`,
+      );
+    }
   }
 
   updateNode(id: string, partial: Partial<Pick<BaseNode, 'name'>>): void {
