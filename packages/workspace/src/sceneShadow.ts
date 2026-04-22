@@ -57,6 +57,7 @@ import {
   POINTS,
   STROKES,
   SYS_ID,
+  SYS_INDEX,
   SYS_NAME,
   SYS_PARENT_ID,
   SYS_TYPE,
@@ -298,11 +299,17 @@ function readEffects(yNode: Y.Map<unknown>): EffectsComponent | undefined {
 function readSortedByIndex(arr: Y.Array<Y.Map<unknown>>): unknown[] {
   return arr
     .toArray()
-    .map((yMap) => yMap.toJSON())
-    .sort((a: unknown, b: unknown) => {
-      const ai = (a as { index?: string }).index ?? '';
-      const bi = (b as { index?: string }).index ?? '';
+    .map((yMap) => yMap.toJSON() as Record<string, unknown>)
+    .sort((a, b) => {
+      const ai = (a[SYS_INDEX] as string | undefined) ?? '';
+      const bi = (b[SYS_INDEX] as string | undefined) ?? '';
       return ai < bi ? -1 : ai > bi ? 1 : 0;
+    })
+    .map((entry) => {
+      // Strip the internal ordering field from the emitted POJO so Fill /
+      // Stroke / Effect shapes stay clean at the domain boundary.
+      const { [SYS_INDEX]: _idx, ...rest } = entry;
+      return rest;
     });
 }
 
