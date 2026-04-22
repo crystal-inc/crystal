@@ -427,7 +427,7 @@ export class SceneGraph {
     const removed: string[] = [];
     const removedSet = new Set<string>();
     const parentChanges = new Set<string>();
-    const indexChanges = new Set<string>();
+    const parentsWithReorder = new Set<string | null>();
 
     for (const event of sorted) {
       if (event.target === this.yNodes) {
@@ -446,7 +446,12 @@ export class SceneGraph {
       const prefixes = touched.get(nodeId) ?? new Set<keyof NodeComponents>();
       for (const key of event.changes.keys.keys()) {
         if (key === SYS_PARENT_ID || key === SYS_INDEX) parentChanges.add(nodeId);
-        if (key === SYS_INDEX) indexChanges.add(nodeId);
+        if (key === SYS_INDEX) {
+          // Track the parent whose child ordering is affected. The shadow
+          // still holds the pre-batch parentId (rebuild runs below), which
+          // is exactly the parent whose sorted-children list is stale.
+          parentsWithReorder.add(this.shadow.get(nodeId)?.parentId ?? null);
+        }
         const p = componentPrefixOf(key);
         if (p) prefixes.add(p);
       }
@@ -457,6 +462,7 @@ export class SceneGraph {
       touched.set(nodeId, prefixes);
     }
 
+    const parentsAffected = new Set<string | null>();
     this.isNotifying = true;
     try {
       // Phase 1
@@ -531,7 +537,6 @@ export class SceneGraph {
         }
       }
 
-      const parentsAffected = new Set<string | null>();
       for (const id of added) {
         const n = this.shadow.get(id);
         parentsAffected.add(n?.parentId ?? null);
@@ -574,11 +579,8 @@ export class SceneGraph {
       // getAllNodes / getChildren during their callback still see the fresh
       // post-batch state because the caches are rebuilt lazily on next read.
       this.allNodesCache = null;
-      if (added.length || removed.length || parentChanges.size || indexChanges.size) {
-        // Any structural or ordering change may have invalidated multiple
-        // parents' sort order — simplest correct invalidation is a full clear.
-        this.sortedChildrenCache.clear();
-      }
+      for (const pid of parentsAffected) this.sortedChildrenCache.delete(pid);
+      for (const pid of parentsWithReorder) this.sortedChildrenCache.delete(pid);
       // Auto-clear changedNodeIds so the set doesn't grow across batches.
       // Consumers that need it read it inside their subscribeAll callback.
       this.changedNodeIds = new Set();
