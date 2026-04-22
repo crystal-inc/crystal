@@ -42,7 +42,7 @@ export function rebuildSetShadow(ySet: Y.Map<unknown>): VariableSet {
   };
 }
 
-export function rebuildVariable(yVar: Y.Map<unknown>, path: string = ''): Variable {
+export function rebuildVariable(yVar: Y.Map<unknown>, path: string): Variable {
   const dotIdx = path.lastIndexOf('.');
   const name = dotIdx >= 0 ? path.slice(dotIdx + 1) : path;
   return {
