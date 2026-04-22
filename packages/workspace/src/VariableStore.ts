@@ -89,7 +89,7 @@ export class VariableStore {
     this.yModes.forEach((yMap, id) => this.modeShadow.set(id, rebuildModeShadow(yMap)));
     this.yCollections.forEach((yMap, id) => this.collectionShadow.set(id, rebuildCollectionShadow(yMap)));
 
-    this.ySets.observeDeep(() => this.onSetsChanged());
+    this.ySets.observeDeep((events) => this.onSetsChanged(events));
     this.yModes.observeDeep(() => this.onModesChanged());
     this.yCollections.observeDeep(() => this.onCollectionsChanged());
 
@@ -419,12 +419,25 @@ export class VariableStore {
     return yVar;
   }
 
-  private onSetsChanged(): void {
-    this.setShadow.clear();
-    this.ySets.forEach((yMap, id) => this.setShadow.set(id, rebuildSetShadow(yMap)));
+  private onSetsChanged(events: Y.YEvent<Y.AbstractType<unknown>>[]): void {
+    const changedSetIds = new Set<string>();
+    for (const event of events) {
+      if (event.target === this.ySets) {
+        for (const [key, change] of event.changes.keys) {
+          if (change.action === 'delete') this.setShadow.delete(key);
+          else changedSetIds.add(key);
+        }
+      } else {
+        const setId = String(event.path[0]);
+        changedSetIds.add(setId);
+      }
+    }
+    for (const setId of changedSetIds) {
+      const ySet = this.ySets.get(setId);
+      if (ySet) this.setShadow.set(setId, rebuildSetShadow(ySet));
+    }
     // `observeDeep` fires for both set-level changes (add/remove, sys:index)
-    // and variable-level changes. Set-order only depends on the former two,
-    // but invalidating on every tick keeps the cache coherent for cheap.
+    // and variable-level changes. Invalidate set-order + caches on every tick.
     this.setOrderCache = null;
     this.invalidateCache();
     this.bumpAndNotify();
