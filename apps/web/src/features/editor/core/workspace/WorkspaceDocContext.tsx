@@ -37,7 +37,10 @@ export function useWorkspaceDoc(): WorkspaceDoc {
  */
 export function useSceneGraph(activePageId: string): SceneGraph {
   const doc = useWorkspaceDoc();
-  const page = doc.getPage(activePageId) ?? doc.getPages()[0]!;
+  const page = doc.getPage(activePageId);
+  if (!page) {
+    throw new Error(`useSceneGraph: no page with id "${activePageId}" in workspace`);
+  }
   return page.sceneGraph;
 }
 
