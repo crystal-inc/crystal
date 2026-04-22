@@ -439,6 +439,7 @@ export class SceneGraph {
 
     const touched = new Map<string, Set<keyof NodeComponents>>();
     const added: string[] = [];
+    const addedSet = new Set<string>();
     const removed: string[] = [];
     const removedSet = new Set<string>();
     const parentChanges = new Set<string>();
@@ -447,8 +448,17 @@ export class SceneGraph {
     for (const event of sorted) {
       if (event.target === this.yNodes) {
         for (const [key, change] of event.changes.keys) {
-          if (change.action === 'add') added.push(key);
-          if (change.action === 'delete') {
+          if (change.action === 'add') {
+            added.push(key);
+            addedSet.add(key);
+          } else if (change.action === 'update') {
+            // Y.Map reports delete+set of the same key in one txn as `update`.
+            // Treat it as a recreation — full rebuild from the fresh Y.Map.
+            added.push(key);
+            addedSet.add(key);
+            removed.push(key);
+            removedSet.add(key);
+          } else if (change.action === 'delete') {
             removed.push(key);
             removedSet.add(key);
           }
@@ -456,7 +466,10 @@ export class SceneGraph {
         continue;
       }
       const nodeId = String(event.path[0]);
-      if (removedSet.has(nodeId)) continue;
+      // Only skip nested events for pure removals. A remove+add in the same
+      // batch is a recreation — the new Y.Map's nested events carry the fresh
+      // component data we need to pick up.
+      if (removedSet.has(nodeId) && !addedSet.has(nodeId)) continue;
 
       const prefixes = touched.get(nodeId) ?? new Set<keyof NodeComponents>();
       for (const key of event.changes.keys.keys()) {
@@ -500,6 +513,10 @@ export class SceneGraph {
         this.changedNodeIds.add(id);
       }
       for (const [id, prefixes] of touched) {
+        // Recreated nodes were already fully rebuilt in the added loop above;
+        // skip the partial `touched` pass to avoid reapplying prefixes over
+        // the fresh shadow.
+        if (addedSet.has(id)) continue;
         const yNode = this.yNodes.get(id);
         if (!yNode) continue;
         const prev = this.shadow.get(id);

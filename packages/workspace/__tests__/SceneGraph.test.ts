@@ -2,6 +2,24 @@ import { describe, it, expect, vi } from 'vitest';
 import * as Y from 'yjs';
 import { SceneGraph } from '../src/SceneGraph';
 import type { BaseNode } from '@repo/engine/nodes';
+import {
+  APPEARANCE_BLEND_MODE,
+  APPEARANCE_LOCKED,
+  APPEARANCE_OPACITY,
+  APPEARANCE_VISIBLE,
+  CORNER_RADIUS,
+  SYS_ID,
+  SYS_INDEX,
+  SYS_NAME,
+  SYS_PARENT_ID,
+  SYS_TYPE,
+  TRANSFORM_HEIGHT,
+  TRANSFORM_ROTATION,
+  TRANSFORM_WIDTH,
+  TRANSFORM_X,
+  TRANSFORM_Y,
+} from '../src/sceneKeys';
+import { indexAfter } from '../src/FractionalIndex';
 
 const ORIGIN = Symbol('test-origin');
 
@@ -248,6 +266,48 @@ describe('SceneGraph MVP', () => {
       expect(n.components.arrowheads?.endArrowhead).toBe('arrow');
       expect(n.components.points?.points).toEqual([[0, 0], [10, 10]]);
       expect(n.components.path?.fillRule).toBe('nonzero');
+    });
+  });
+
+  describe('same-transaction recreation', () => {
+    it('rebuilds node fully when remove+add happen in one transaction', () => {
+      const { ydoc, yNodes, graph } = freshGraph();
+      graph.addNode({
+        ...makeRect('r'),
+        components: {
+          transform: { x: 0, y: 0, width: 100, height: 50, rotation: 0 },
+          appearance: { opacity: 1, visible: true, locked: false, blendMode: 'normal' },
+          cornerRadius: { cornerRadius: 4 },
+        },
+      });
+      expect(graph.getNode('r')?.components.cornerRadius?.cornerRadius).toBe(4);
+
+      // Simulate tombstone-then-recreate in one txn (e.g. remote merge).
+      ydoc.transact(() => {
+        yNodes.delete('r');
+        const fresh = new Y.Map<unknown>();
+        fresh.set(SYS_ID, 'r');
+        fresh.set(SYS_TYPE, 'rect');
+        fresh.set(SYS_NAME, 'Rect');
+        fresh.set(SYS_PARENT_ID, null);
+        fresh.set(SYS_INDEX, indexAfter(null));
+        fresh.set(TRANSFORM_X, 9);
+        fresh.set(TRANSFORM_Y, 9);
+        fresh.set(TRANSFORM_WIDTH, 200);
+        fresh.set(TRANSFORM_HEIGHT, 100);
+        fresh.set(TRANSFORM_ROTATION, 0);
+        fresh.set(APPEARANCE_OPACITY, 1);
+        fresh.set(APPEARANCE_VISIBLE, true);
+        fresh.set(APPEARANCE_LOCKED, false);
+        fresh.set(APPEARANCE_BLEND_MODE, 'normal');
+        fresh.set(CORNER_RADIUS, 16);
+        yNodes.set('r', fresh);
+      });
+
+      const node = graph.getNode('r');
+      expect(node).toBeDefined();
+      expect(node?.components.transform.width).toBe(200);
+      expect(node?.components.cornerRadius?.cornerRadius).toBe(16);
     });
   });
 
