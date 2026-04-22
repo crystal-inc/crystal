@@ -376,19 +376,13 @@ export class VariableStore {
   // --- Resolver views ---
 
   getFlatContext(): ReadonlyMap<string, Variable> {
-    if (!this.flatContext) this.rebuildCaches();
-    if (!this.flatContext) {
-      throw new Error('VariableStore: rebuildCaches did not populate flatContext');
-    }
-    return this.flatContext;
+    if (this.flatContext) return this.flatContext;
+    return this.rebuildCaches().flatContext;
   }
 
   getEnabledPaths(): ReadonlySet<string> {
-    if (!this.enabledPaths) this.rebuildCaches();
-    if (!this.enabledPaths) {
-      throw new Error('VariableStore: rebuildCaches did not populate enabledPaths');
-    }
-    return this.enabledPaths;
+    if (this.enabledPaths) return this.enabledPaths;
+    return this.rebuildCaches().enabledPaths;
   }
 
   resolve(path: string): ResolvedValue | undefined {
@@ -468,7 +462,7 @@ export class VariableStore {
     this.enabledPaths = null;
   }
 
-  private rebuildCaches(): void {
+  private rebuildCaches(): { flatContext: Map<string, Variable>; enabledPaths: Set<string> } {
     const context = new Map<string, Variable>();
     const enabled = new Set<string>();
     for (const setId of this.getSetOrder()) {
@@ -484,6 +478,7 @@ export class VariableStore {
     }
     this.flatContext = context;
     this.enabledPaths = enabled;
+    return { flatContext: context, enabledPaths: enabled };
   }
 
   private bumpAndNotify(): void {
