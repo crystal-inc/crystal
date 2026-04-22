@@ -528,6 +528,27 @@ export class SceneGraph {
         this.structuralCounter++;
       }
 
+      // Compute parentsAffected from the now-updated shadow before caches
+      // are dropped, so Phase 3 subscribers read fresh sorted-children lists.
+      for (const id of added) {
+        const n = this.shadow.get(id);
+        parentsAffected.add(n?.parentId ?? null);
+      }
+      for (const id of removed) {
+        const prev = this.removedShadows.get(id);
+        parentsAffected.add(prev?.parentId ?? null);
+      }
+      for (const id of parentChanges) {
+        const n = this.shadow.get(id);
+        parentsAffected.add(n?.parentId ?? null);
+      }
+
+      // Invalidate cached views before fan-out. Subscribers that read
+      // getAllNodes / getChildIds during Phase 3 get lazily rebuilt fresh caches.
+      this.allNodesCache = null;
+      for (const pid of parentsAffected) this.sortedChildrenCache.delete(pid);
+      for (const pid of parentsWithReorder) this.sortedChildrenCache.delete(pid);
+
       // Phase 2 — lifecycle hooks
       if (this.hooks) {
         for (const id of added) {
@@ -565,18 +586,6 @@ export class SceneGraph {
         }
       }
 
-      for (const id of added) {
-        const n = this.shadow.get(id);
-        parentsAffected.add(n?.parentId ?? null);
-      }
-      for (const id of removed) {
-        const prev = this.removedShadows.get(id);
-        parentsAffected.add(prev?.parentId ?? null);
-      }
-      for (const id of parentChanges) {
-        const n = this.shadow.get(id);
-        parentsAffected.add(n?.parentId ?? null);
-      }
       for (const pid of parentsAffected) {
         const subs = this.childrenListeners.get(pid);
         if (subs) {
@@ -603,12 +612,6 @@ export class SceneGraph {
 
       this.removedShadows.clear();
     } finally {
-      // Invalidate cached views after fan-out — subscribers that call
-      // getAllNodes / getChildren during their callback still see the fresh
-      // post-batch state because the caches are rebuilt lazily on next read.
-      this.allNodesCache = null;
-      for (const pid of parentsAffected) this.sortedChildrenCache.delete(pid);
-      for (const pid of parentsWithReorder) this.sortedChildrenCache.delete(pid);
       // Auto-clear changedNodeIds so the set doesn't grow across batches.
       // Consumers that need it read it inside their subscribeAll callback.
       this.changedNodeIds = new Set();

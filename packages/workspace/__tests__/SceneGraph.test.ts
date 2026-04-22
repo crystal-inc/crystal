@@ -190,6 +190,18 @@ describe('SceneGraph MVP', () => {
       graph.updateComponent('a', 'transform', { x: 5 });
       expect(cb).toHaveBeenCalled();
     });
+
+    it('node subscriber sees fresh getChildIds for the affected parent', () => {
+      const { graph } = freshGraph();
+      graph.addNode(makeRect('parent'));
+      graph.addNode(makeRect('child1'), 'parent');
+      let observedChildren: readonly string[] | undefined;
+      graph.subscribeNode('child2', () => {
+        observedChildren = graph.getChildIds('parent');
+      });
+      graph.addNode(makeRect('child2'), 'parent');
+      expect(observedChildren).toEqual(['child1', 'child2']);
+    });
   });
 
   describe('subscribeStructure', () => {
