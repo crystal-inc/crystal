@@ -384,9 +384,9 @@ export class SceneGraph {
     }
     if (node.components.text) writeText(yNode, node.components.text);
     if (node.components.image) writeImage(yNode, node.components.image);
-    if (node.components.points) yNode.set(POINTS, deepCloneJSON(node.components.points.points));
+    if (node.components.points) yNode.set(POINTS, deepClone(node.components.points.points));
     if (node.components.arrowheads) writeArrowheads(yNode, node.components.arrowheads);
-    if (node.components.path) yNode.set(PATH, deepCloneJSON(node.components.path));
+    if (node.components.path) yNode.set(PATH, deepClone(node.components.path));
     if (node.components.component?.isComponent) yNode.set(COMPONENT_IS_COMPONENT, true);
     if (node.components.componentSet) {
       yNode.set(COMPONENT_SET_DEFAULT_VARIANT_ID, node.components.componentSet.defaultVariantId);
@@ -646,7 +646,7 @@ function writeComponentPartial<K extends keyof NodeComponents>(
     }
     case 'points': {
       const p = partial as Partial<PointsComponent>;
-      if (p.points !== undefined) yNode.set(POINTS, deepCloneJSON(p.points));
+      if (p.points !== undefined) yNode.set(POINTS, deepClone(p.points));
       return;
     }
     case 'arrowheads': {
@@ -661,7 +661,7 @@ function writeComponentPartial<K extends keyof NodeComponents>(
       const cur = (yNode.get(PATH) as PathComponent | undefined) ?? {
         subPaths: [], fillRule: 'nonzero' as const,
       };
-      yNode.set(PATH, deepCloneJSON({ ...cur, ...p }));
+      yNode.set(PATH, deepClone({ ...cur, ...p }));
       return;
     }
     case 'component': {
@@ -834,7 +834,7 @@ function writeArrayCollection(
   let prev: string | null = null;
   for (const item of items) {
     const ym = new Y.Map<unknown>();
-    for (const [k, v] of Object.entries(item)) ym.set(k, deepCloneJSON(v));
+    for (const [k, v] of Object.entries(item)) ym.set(k, deepClone(v));
     const idx = indexAfter(prev);
     ym.set(SYS_INDEX, idx);
     prev = idx;
@@ -842,6 +842,6 @@ function writeArrayCollection(
   }
 }
 
-function deepCloneJSON<T>(v: T): T {
-  return JSON.parse(JSON.stringify(v));
+function deepClone<T>(v: T): T {
+  return structuredClone(v);
 }

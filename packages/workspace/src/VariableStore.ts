@@ -272,7 +272,7 @@ export class VariableStore {
       if (partial.name !== undefined) yMap.set(SYS_NAME, partial.name);
       if (partial.group !== undefined) yMap.set(MODE_GROUP, partial.group);
       if (partial.selectedSets !== undefined) {
-        yMap.set(MODE_SELECTED_SETS, deepCloneJSON(partial.selectedSets));
+        yMap.set(MODE_SELECTED_SETS, deepClone(partial.selectedSets));
       }
     });
   }
@@ -409,7 +409,7 @@ export class VariableStore {
     yVar.set(VAR_TYPE, variable.type);
     if (variable.description !== undefined) yVar.set(VAR_DESCRIPTION, variable.description);
     if (variable.scopes !== undefined) yVar.set(VAR_SCOPES, [...variable.scopes]);
-    yVar.set(VAR_VALUE, deepCloneJSON(variable.value));
+    yVar.set(VAR_VALUE, deepClone(variable.value));
     return yVar;
   }
 
@@ -465,8 +465,8 @@ export class VariableStore {
 
 // ---------------------------------------------------------------------------
 
-function deepCloneJSON<T>(v: T): T {
-  return JSON.parse(JSON.stringify(v));
+function deepClone<T>(v: T): T {
+  return structuredClone(v);
 }
 
 function cloneYMap(src: Y.Map<unknown>): Y.Map<unknown> {
