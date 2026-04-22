@@ -1,0 +1,210 @@
+import { describe, it, expect, vi } from 'vitest';
+import * as Y from 'yjs';
+import { SceneGraph } from '../src/SceneGraph';
+import type { BaseNode } from '@repo/engine/nodes';
+
+const ORIGIN = Symbol('test-origin');
+
+function freshGraph() {
+  const ydoc = new Y.Doc();
+  const yNodes = ydoc.getMap<Y.Map<unknown>>('nodes');
+  const graph = new SceneGraph(ydoc, yNodes, ORIGIN);
+  return { ydoc, yNodes, graph };
+}
+
+function makeRect(id: string, parentId: string | null = null): BaseNode {
+  return {
+    id,
+    type: 'rect',
+    name: 'Rect',
+    parentId,
+    components: {
+      transform: { x: 0, y: 0, width: 100, height: 50, rotation: 0 },
+      appearance: { opacity: 1, visible: true, locked: false, blendMode: 'normal' },
+    },
+  };
+}
+
+describe('SceneGraph MVP', () => {
+  describe('addNode / getNode', () => {
+    it('stores and retrieves a node via shadow', () => {
+      const { graph } = freshGraph();
+      graph.addNode(makeRect('a'));
+      const node = graph.getNode('a');
+      expect(node?.id).toBe('a');
+      expect(node?.type).toBe('rect');
+      expect(node?.components.transform).toEqual({
+        x: 0, y: 0, width: 100, height: 50, rotation: 0,
+      });
+    });
+
+    it('is idempotent on duplicate adds', () => {
+      const { graph } = freshGraph();
+      graph.addNode(makeRect('a'));
+      graph.addNode(makeRect('a'));
+      expect(graph.getAllNodes().size).toBe(1);
+    });
+  });
+
+  describe('updateComponent — transform', () => {
+    it('updates a partial and reflects in shadow', () => {
+      const { graph } = freshGraph();
+      graph.addNode(makeRect('a'));
+      graph.updateComponent('a', 'transform', { x: 42 });
+      expect(graph.getNode('a')?.components.transform.x).toBe(42);
+      // Untouched fields preserved
+      expect(graph.getNode('a')?.components.transform.width).toBe(100);
+    });
+
+    it('structural sharing — appearance reference preserved when transform changes', () => {
+      const { graph } = freshGraph();
+      graph.addNode(makeRect('a'));
+      const first = graph.getNode('a')!;
+      graph.updateComponent('a', 'transform', { x: 42 });
+      const second = graph.getNode('a')!;
+      expect(Object.is(first, second)).toBe(false);
+      expect(Object.is(first.components.appearance, second.components.appearance)).toBe(true);
+    });
+  });
+
+  describe('removeNode', () => {
+    it('removes a node and clears from shadow', () => {
+      const { graph } = freshGraph();
+      graph.addNode(makeRect('a'));
+      graph.removeNode('a');
+      expect(graph.getNode('a')).toBeUndefined();
+    });
+
+    it('removes descendants recursively', () => {
+      const { graph } = freshGraph();
+      graph.addNode(makeRect('parent'));
+      graph.addNode(makeRect('child'), 'parent');
+      graph.addNode(makeRect('grandchild'), 'child');
+      graph.removeNode('parent');
+      expect(graph.getNode('parent')).toBeUndefined();
+      expect(graph.getNode('child')).toBeUndefined();
+      expect(graph.getNode('grandchild')).toBeUndefined();
+    });
+  });
+
+  describe('hierarchy', () => {
+    it('getRootIds returns root-level nodes', () => {
+      const { graph } = freshGraph();
+      graph.addNode(makeRect('a'));
+      graph.addNode(makeRect('b'));
+      expect(graph.getRootIds()).toEqual(expect.arrayContaining(['a', 'b']));
+    });
+
+    it('getChildren returns ordered children', () => {
+      const { graph } = freshGraph();
+      graph.addNode(makeRect('parent'));
+      graph.addNode(makeRect('c1'), 'parent');
+      graph.addNode(makeRect('c2'), 'parent');
+      const kids = graph.getChildren('parent').map((n) => n.id);
+      expect(kids).toEqual(['c1', 'c2']);
+    });
+
+    it('getParent walks the parent-link', () => {
+      const { graph } = freshGraph();
+      graph.addNode(makeRect('p'));
+      graph.addNode(makeRect('c'), 'p');
+      expect(graph.getParent('c')?.id).toBe('p');
+      expect(graph.getParent('p')).toBeNull();
+    });
+  });
+
+  describe('moveNode', () => {
+    it('reparents a node', () => {
+      const { graph } = freshGraph();
+      graph.addNode(makeRect('a'));
+      graph.addNode(makeRect('b'));
+      graph.addNode(makeRect('c'), 'a');
+      graph.moveNode('c', 'b');
+      expect(graph.getParent('c')?.id).toBe('b');
+      expect(graph.getChildren('a')).toHaveLength(0);
+      expect(graph.getChildren('b').map((n) => n.id)).toEqual(['c']);
+    });
+  });
+
+  describe('version counters', () => {
+    it('getVersion bumps once per batched transaction', () => {
+      const { graph } = freshGraph();
+      const before = graph.getVersion();
+      graph.addNode(makeRect('a'));
+      expect(graph.getVersion()).toBeGreaterThan(before);
+    });
+
+    it('getStructuralVersion bumps on add/remove/reparent', () => {
+      const { graph } = freshGraph();
+      const initial = graph.getStructuralVersion();
+      graph.addNode(makeRect('a'));
+      const afterAdd = graph.getStructuralVersion();
+      expect(afterAdd).toBeGreaterThan(initial);
+
+      graph.updateComponent('a', 'transform', { x: 1 });
+      expect(graph.getStructuralVersion()).toBe(afterAdd);
+
+      graph.removeNode('a');
+      expect(graph.getStructuralVersion()).toBeGreaterThan(afterAdd);
+    });
+  });
+
+  describe('flushChangedNodeIds', () => {
+    it('returns changed ids then resets', () => {
+      const { graph } = freshGraph();
+      graph.addNode(makeRect('a'));
+      const first = graph.flushChangedNodeIds();
+      expect([...first]).toContain('a');
+      const second = graph.flushChangedNodeIds();
+      expect(second.size).toBe(0);
+    });
+  });
+
+  describe('subscribeNode', () => {
+    it('fires on the specific node change', () => {
+      const { graph } = freshGraph();
+      graph.addNode(makeRect('a'));
+      const cb = vi.fn();
+      graph.subscribeNode('a', cb);
+      graph.updateComponent('a', 'transform', { x: 5 });
+      expect(cb).toHaveBeenCalled();
+    });
+  });
+
+  describe('subscribeStructure', () => {
+    it('fires with added ids on addNode', () => {
+      const { graph } = freshGraph();
+      const cb = vi.fn();
+      graph.subscribeStructure(cb);
+      graph.addNode(makeRect('a'));
+      expect(cb).toHaveBeenCalledWith({ added: ['a'], removed: [] });
+    });
+  });
+
+  describe('subscribeAll', () => {
+    it('fires once per observer batch with all dirty ids', () => {
+      const { graph } = freshGraph();
+      const cb = vi.fn();
+      graph.subscribeAll(cb);
+      graph.batchUpdate(() => {
+        graph.addNode(makeRect('a'));
+        graph.addNode(makeRect('b'));
+      });
+      expect(cb).toHaveBeenCalledTimes(1);
+      const [dirty] = cb.mock.calls[0]!;
+      expect([...(dirty as Set<string>)]).toEqual(expect.arrayContaining(['a', 'b']));
+    });
+  });
+
+  describe('re-entrancy guard', () => {
+    it('throws in dev when a hook synchronously mutates the graph', () => {
+      const { graph } = freshGraph();
+      graph.setHooks({
+        onNodeAdded: () => {
+          graph.updateComponent('a', 'transform', { x: 1 }); // illegal
+        },
+      });
+      expect(() => graph.addNode(makeRect('a'))).toThrow(/inside an observer/);
+    });
+  });
+});
