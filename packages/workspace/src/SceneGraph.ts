@@ -78,7 +78,8 @@ import type {
 } from '@repo/engine/nodes';
 import { compareIndices, indexAfter, indexBetween } from './FractionalIndex';
 import { IS_DEV } from './env';
-import { assertNever, deepClone, getOrCreateSet, safeCall, safeEmit, shallowEqual } from './utils';
+import { assertNever, deepClone, getOrCreateSet, shallowEqual } from './utils';
+import { safeCall, safeEmit } from './observerDispatch';
 
 export type NodeListener = (node: BaseNode | undefined) => void;
 export type ChildrenListener = (childIds: readonly string[]) => void;
