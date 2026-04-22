@@ -1,6 +1,6 @@
 import type { BaseNode } from '@repo/engine/nodes';
 import { hasComponent } from '@repo/engine/nodes';
-import type { NodeLifecycleHooks } from '@repo/engine/workspace';
+import type { NodeLifecycleHooks } from './NodeLifecycleHooks';
 import type { SceneGraph } from './SceneGraph';
 import { getOrCreateSet } from './utils';
 
