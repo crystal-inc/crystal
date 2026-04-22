@@ -78,7 +78,7 @@ export const useSceneStore = create<SceneState>((set, get) => ({
     get().graph?.updateComponent(id, key, partial);
   },
   removeComponent: (id, key) => {
-    get().graph?.removeComponent(id, key as keyof NodeComponents);
+    get().graph?.removeComponent(id, key);
   },
 }));
 
