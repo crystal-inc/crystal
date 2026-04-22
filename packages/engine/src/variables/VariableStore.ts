@@ -392,30 +392,36 @@ export class VariableStore {
   }
 
   /**
-   * Recompute every live set status from the currently active modes: a set
-   * gets the (last-winning) enabled/source status assigned by any active
-   * mode, and every set not listed is forced to `disabled`.
+   * Recompute every live set status from the currently active modes: first
+   * disable every set, then re-enable (or mark as `source`) the ones listed
+   * by any active mode. Later active modes override earlier ones for the
+   * same set.
    *
-   * Callers should invoke this immediately after `setActiveVariableMode`
-   * or `clearActiveVariableMode` so that activating a theme disables sets
-   * it doesn't list (instead of leaving them on from the prior cascade).
-   * When no modes are active, every set ends up disabled — consistent with
-   * "no theme context means nothing is selected by a theme."
+   * Callers should invoke this right after `setActiveVariableMode` or
+   * `clearActiveVariableMode` so that activating a theme disables sets it
+   * doesn't list (instead of leaving them on from the prior cascade). When
+   * no modes are active, every set ends up disabled — "no theme context
+   * means nothing is selected by a theme."
+   *
+   * Writes the `setStatuses` Map directly and triggers ONE cache
+   * invalidation at the end, to avoid the O(N) rebuilds that would occur
+   * if we routed every write through `setSetStatus`.
    */
   applySetStatusesFromActiveModes(): void {
-    const statusByPath = new Map<string, SetStatus>();
+    for (const setId of this.setOrder) {
+      this.setStatuses.set(setId, 'disabled');
+    }
     for (const modeId of this.activeModes.values()) {
       const mode = this.modes.get(modeId);
       if (!mode) continue;
       for (const cfg of mode.selectedSets) {
         if (cfg.status === 'disabled') continue;
-        // Later active modes override earlier ones for the same set.
-        statusByPath.set(cfg.setId, cfg.status);
+        if (!this.sets.has(cfg.setId)) continue;
+        this.setStatuses.set(cfg.setId, cfg.status);
       }
     }
-    for (const setId of this.setOrder) {
-      this.setSetStatus(setId, statusByPath.get(setId) ?? 'disabled');
-    }
+    this.version++;
+    this.invalidateAndRebuild();
   }
 
   // --- Resolution ---
