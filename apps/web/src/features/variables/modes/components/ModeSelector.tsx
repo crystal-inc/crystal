@@ -87,12 +87,13 @@ export function ModeSelector() {
                       }`}
                       onClick={() => {
                         // Click the ACTIVE mode → deselect. Click another → switch.
+                        // Dropdown stays open — multiple collections may each
+                        // need a mode pick in one session.
                         if (isActive) {
                           clearActiveVariableMode(collection.id);
                         } else {
                           setActiveVariableMode(collection.id, modeId);
                         }
-                        setDropdownOpen(false);
                       }}
                       title={isActive ? 'Click again to deselect' : undefined}
                     >
