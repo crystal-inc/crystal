@@ -1,9 +1,6 @@
-import { useMemo } from 'react';
 import { rgbaToCss, isRGBA, rgbaToHex } from '@repo/paint';
 import type { Variable } from '@repo/engine/variables';
-import { useWorkspaceStore } from '@/features/editor/core/stores/workspace';
-import { useVariableVersion } from '../hooks/useVariables';
-import { tryResolveToDisplay } from '../domain/resolve';
+import { useResolvedValue } from '../hooks/useResolvedValue';
 
 interface ValuePreviewProps {
   variable: Variable;
@@ -50,15 +47,6 @@ export function ValuePreview({ variable }: ValuePreviewProps) {
   );
 }
 
-function useResolved(variable: Variable): { text: string; error: boolean } | null {
-  const v = useVariableVersion();
-  return useMemo(() => {
-    const context = useWorkspaceStore.getState().workspace?.variableStore.getFlatContext();
-    if (!context) return null;
-    return tryResolveToDisplay(variable.value, context);
-  }, [variable, v]);
-}
-
 function ResolvedBadge({ resolved }: { resolved: { text: string; error: boolean } }) {
   return (
     <span className={`font-mono shrink-0 flex items-center gap-1 ${resolved.error ? 'text-red-400/70' : 'opacity-60'}`}>
@@ -69,7 +57,7 @@ function ResolvedBadge({ resolved }: { resolved: { text: string; error: boolean 
 }
 
 function ReferencePreview({ path, variable }: { path: string; variable: Variable }) {
-  const resolved = useResolved(variable);
+  const resolved = useResolvedValue(variable.value);
   return (
     <span className="flex items-center gap-1.5 text-[10px] text-[var(--foreground-muted)] truncate max-w-[180px]">
       <span className="truncate">→ {path}</span>
@@ -79,7 +67,7 @@ function ReferencePreview({ path, variable }: { path: string; variable: Variable
 }
 
 function ExpressionPreview({ variable }: { variable: Variable }) {
-  const resolved = useResolved(variable);
+  const resolved = useResolvedValue(variable.value);
   const expr = variable.value.kind === 'expression' ? variable.value.expr : '';
   return (
     <span className="flex items-center gap-1.5 text-[10px] text-[var(--foreground-muted)] truncate max-w-[180px]">

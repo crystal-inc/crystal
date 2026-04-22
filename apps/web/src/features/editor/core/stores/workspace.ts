@@ -184,7 +184,44 @@ function syncSceneFromWorkspace(workspace: Workspace) {
   });
 }
 
-export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
+export const useWorkspaceStore = create<WorkspaceState>((set, get) => {
+  /**
+   * Wraps every variable-store mutation with the common bookkeeping:
+   *
+   *   1. History capture (coalescable if `coalesceKey` is provided).
+   *   2. Bail out when no workspace is loaded (returns `fallback`).
+   *   3. Run `fn` — free to mutate the store, call `propagateVariable*`,
+   *      read whatever it needs.
+   *   4. Stamp `updatedAt` and bump `wsVersion` so subscribers re-render.
+   *
+   * Return-less mutations call the void overload; the generic form is for
+   * actions that hand back a report (rename, bulk rename, group rename).
+   */
+  function mutateVariables(
+    label: string,
+    fn: (workspace: Workspace) => void,
+    opts?: { coalesceKey?: string },
+  ): void;
+  function mutateVariables<T>(
+    label: string,
+    fn: (workspace: Workspace) => T,
+    opts: { fallback: T; coalesceKey?: string },
+  ): T;
+  function mutateVariables<T>(
+    label: string,
+    fn: (workspace: Workspace) => T | void,
+    opts?: { fallback?: T; coalesceKey?: string },
+  ): T | void {
+    getHistoryManager().capture(label, opts?.coalesceKey ? { coalesceKey: opts.coalesceKey } : undefined);
+    const { workspace } = get();
+    if (!workspace) return opts?.fallback;
+    const result = fn(workspace);
+    workspace.updatedAt = Date.now();
+    set((s) => ({ wsVersion: s.wsVersion + 1 }));
+    return result;
+  }
+
+  return {
   workspace: null,
   wsVersion: 0,
 
@@ -330,294 +367,224 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
 
   // ── Variable Sets ──────────────────────────────────────────────────
 
-  addVariableSet: (variableSet) => {
-    getHistoryManager().capture('Add variable set');
-    const { workspace } = get();
-    if (!workspace) return;
-    workspace.variableStore.addSet(variableSet);
-    workspace.updatedAt = Date.now();
-    set((s) => ({ wsVersion: s.wsVersion + 1 }));
-  },
+  addVariableSet: (variableSet) =>
+    mutateVariables('Add variable set', (ws) => {
+      ws.variableStore.addSet(variableSet);
+    }),
 
-  updateVariableSet: (id, partial) => {
-    getHistoryManager().capture('Rename variable set', { coalesceKey: `rename-set:${id}` });
-    const { workspace } = get();
-    if (!workspace) return;
-    workspace.variableStore.updateSet(id, partial);
-    workspace.updatedAt = Date.now();
-    set((s) => ({ wsVersion: s.wsVersion + 1 }));
-  },
+  updateVariableSet: (id, partial) =>
+    mutateVariables(
+      'Rename variable set',
+      (ws) => {
+        ws.variableStore.updateSet(id, partial);
+      },
+      { coalesceKey: `rename-set:${id}` },
+    ),
 
-  removeVariableSet: (id) => {
-    getHistoryManager().capture('Delete variable set');
-    const { workspace } = get();
-    if (!workspace) return;
-    workspace.variableStore.removeSet(id);
-    workspace.updatedAt = Date.now();
-    set((s) => ({ wsVersion: s.wsVersion + 1 }));
-  },
+  removeVariableSet: (id) =>
+    mutateVariables('Delete variable set', (ws) => {
+      ws.variableStore.removeSet(id);
+    }),
 
-  reorderVariableSets: (newOrder) => {
-    getHistoryManager().capture('Reorder variable sets');
-    const { workspace } = get();
-    if (!workspace) return;
-    workspace.variableStore.reorderSets(newOrder);
-    propagateVariableModeChange(workspace);
-    workspace.updatedAt = Date.now();
-    set((s) => ({ wsVersion: s.wsVersion + 1 }));
-  },
+  reorderVariableSets: (newOrder) =>
+    mutateVariables('Reorder variable sets', (ws) => {
+      ws.variableStore.reorderSets(newOrder);
+      propagateVariableModeChange(ws);
+    }),
 
-  setVariableSetStatus: (id, status) => {
-    getHistoryManager().capture('Change set status');
-    const { workspace } = get();
-    if (!workspace) return;
-    workspace.variableStore.setSetStatus(id, status);
-    // Matches Tokens Studio: manually overriding a set status exits theme
-    // context. The theme's stored `selectedSets` are unchanged — user can
-    // re-activate from the dropdown to restore (losing this override).
-    workspace.variableStore.clearAllActiveVariableModes();
-    propagateVariableModeChange(workspace);
-    workspace.updatedAt = Date.now();
-    set((s) => ({ wsVersion: s.wsVersion + 1 }));
-  },
+  setVariableSetStatus: (id, status) =>
+    mutateVariables('Change set status', (ws) => {
+      ws.variableStore.setSetStatus(id, status);
+      // Manually overriding a set's status exits theme context. Stored theme
+      // `selectedSets` are unchanged — re-activating from the dropdown
+      // restores them (losing this override).
+      ws.variableStore.clearAllActiveVariableModes();
+      propagateVariableModeChange(ws);
+    }),
 
   // ── Variables within sets ─────────────────────────────────────────
 
-  setVariable: (setId, path, variable) => {
-    getHistoryManager().capture('Edit variable', { coalesceKey: `set-variable:${setId}:${path}` });
-    const { workspace } = get();
-    if (!workspace) return;
-    workspace.variableStore.setVariable(setId, path, variable);
-    propagateVariableChange(workspace, new Set([path]));
-    workspace.updatedAt = Date.now();
-    set((s) => ({ wsVersion: s.wsVersion + 1 }));
-  },
+  setVariable: (setId, path, variable) =>
+    mutateVariables(
+      'Edit variable',
+      (ws) => {
+        ws.variableStore.setVariable(setId, path, variable);
+        propagateVariableChange(ws, new Set([path]));
+      },
+      { coalesceKey: `set-variable:${setId}:${path}` },
+    ),
 
-  removeVariable: (setId, path) => {
-    getHistoryManager().capture('Delete variable');
-    const { workspace } = get();
-    if (!workspace) return;
-    workspace.variableStore.removeVariable(setId, path);
-    propagateVariableChange(workspace, new Set([path]));
-    workspace.updatedAt = Date.now();
-    set((s) => ({ wsVersion: s.wsVersion + 1 }));
-  },
+  removeVariable: (setId, path) =>
+    mutateVariables('Delete variable', (ws) => {
+      ws.variableStore.removeVariable(setId, path);
+      propagateVariableChange(ws, new Set([path]));
+    }),
 
-  renameVariable: (setId, oldPath, newPath, opts) => {
-    getHistoryManager().capture('Rename variable');
-    const { workspace } = get();
-    if (!workspace) {
-      return { oldPath, newPath, variablesUpdated: [], nodesUpdated: [], conflict: false };
-    }
-    const pages = [...workspace.getPages()].map((p) => ({ id: p.id, graph: p.graph }));
-    const report = workspace.variableStore.renameVariable(setId, oldPath, newPath, {
-      updateConsumers: opts.updateConsumers,
-      pages,
-    });
-    // Propagate both paths so consumers that referenced either one get re-resolved.
-    propagateVariableChange(workspace, new Set([oldPath, newPath]));
-    workspace.updatedAt = Date.now();
-    set((s) => ({ wsVersion: s.wsVersion + 1 }));
-    return report;
-  },
+  renameVariable: (setId, oldPath, newPath, opts) =>
+    mutateVariables(
+      'Rename variable',
+      (ws) => {
+        const pages = [...ws.getPages()].map((p) => ({ id: p.id, graph: p.graph }));
+        const report = ws.variableStore.renameVariable(setId, oldPath, newPath, {
+          updateConsumers: opts.updateConsumers,
+          pages,
+        });
+        // Propagate both paths so consumers that referenced either one get re-resolved.
+        propagateVariableChange(ws, new Set([oldPath, newPath]));
+        return report;
+      },
+      { fallback: { oldPath, newPath, variablesUpdated: [], nodesUpdated: [], conflict: false } },
+    ),
 
-  updateVariableAtomic: (setId, oldPath, newPath, variable) => {
-    getHistoryManager().capture('Edit variable');
-    const { workspace } = get();
-    if (!workspace) return { conflict: false };
-    const pages = [...workspace.getPages()].map((p) => ({ id: p.id, graph: p.graph }));
+  updateVariableAtomic: (setId, oldPath, newPath, variable) =>
+    mutateVariables(
+      'Edit variable',
+      (ws) => {
+        const pages = [...ws.getPages()].map((p) => ({ id: p.id, graph: p.graph }));
+        if (oldPath !== newPath) {
+          const report = ws.variableStore.renameVariable(setId, oldPath, newPath, {
+            updateConsumers: true,
+            pages,
+          });
+          if (report.conflict) return { conflict: true };
+        }
+        ws.variableStore.setVariable(setId, newPath, variable);
+        propagateVariableChange(ws, new Set([oldPath, newPath]));
+        return { conflict: false };
+      },
+      { fallback: { conflict: false } },
+    ),
 
-    if (oldPath !== newPath) {
-      const report = workspace.variableStore.renameVariable(setId, oldPath, newPath, {
-        updateConsumers: true,
-        pages,
-      });
-      if (report.conflict) return { conflict: true };
-    }
-
-    workspace.variableStore.setVariable(setId, newPath, variable);
-    propagateVariableChange(workspace, new Set([oldPath, newPath]));
-    workspace.updatedAt = Date.now();
-    set((s) => ({ wsVersion: s.wsVersion + 1 }));
-    return { conflict: false };
-  },
-
-  bulkRenameVariables: (setId, pairs) => {
-    getHistoryManager().capture(`Bulk rename ${pairs.length} variables`);
-    const { workspace } = get();
-    if (!workspace) return { variablesUpdated: [], nodesUpdated: [], conflicts: [] };
-    const pages = [...workspace.getPages()].map((p) => ({ id: p.id, graph: p.graph }));
-    const variablesUpdated: string[] = [];
-    const nodesUpdated = new Set<string>();
-    const conflicts: Array<{ oldPath: string; newPath: string }> = [];
-    const touchedPaths = new Set<string>();
-    for (const { oldPath, newPath } of pairs) {
-      if (oldPath === newPath) continue;
-      const report = workspace.variableStore.renameVariable(setId, oldPath, newPath, {
-        updateConsumers: true,
-        pages,
-      });
-      if (report.conflict) {
-        conflicts.push({ oldPath, newPath });
-        continue;
-      }
-      variablesUpdated.push(...report.variablesUpdated);
-      for (const id of report.nodesUpdated) nodesUpdated.add(id);
-      touchedPaths.add(oldPath);
-      touchedPaths.add(newPath);
-    }
-    // ONE propagation pass + ONE wsVersion bump for the whole batch.
-    propagateVariableChange(workspace, touchedPaths);
-    workspace.updatedAt = Date.now();
-    set((s) => ({ wsVersion: s.wsVersion + 1 }));
-    return {
-      variablesUpdated,
-      nodesUpdated: [...nodesUpdated],
-      conflicts,
-    };
-  },
+  bulkRenameVariables: (setId, pairs) =>
+    mutateVariables(
+      `Bulk rename ${pairs.length} variables`,
+      (ws) => {
+        const pages = [...ws.getPages()].map((p) => ({ id: p.id, graph: p.graph }));
+        const variablesUpdated: string[] = [];
+        const nodesUpdated = new Set<string>();
+        const conflicts: Array<{ oldPath: string; newPath: string }> = [];
+        const touchedPaths = new Set<string>();
+        for (const { oldPath, newPath } of pairs) {
+          if (oldPath === newPath) continue;
+          const report = ws.variableStore.renameVariable(setId, oldPath, newPath, {
+            updateConsumers: true,
+            pages,
+          });
+          if (report.conflict) {
+            conflicts.push({ oldPath, newPath });
+            continue;
+          }
+          variablesUpdated.push(...report.variablesUpdated);
+          for (const id of report.nodesUpdated) nodesUpdated.add(id);
+          touchedPaths.add(oldPath);
+          touchedPaths.add(newPath);
+        }
+        // ONE propagation pass + ONE wsVersion bump for the whole batch.
+        propagateVariableChange(ws, touchedPaths);
+        return { variablesUpdated, nodesUpdated: [...nodesUpdated], conflicts };
+      },
+      { fallback: { variablesUpdated: [], nodesUpdated: [], conflicts: [] } },
+    ),
 
   // ── Variable Groups (dot-path prefix ops) ────────────────────────
 
-  renameVariableGroup: (setId, oldPrefix, newPrefix) => {
-    getHistoryManager().capture(`Rename group ${oldPrefix}`);
-    const { workspace } = get();
-    if (!workspace) return { variablesUpdated: [], nodesUpdated: [] };
-    const variableSet = workspace.variableStore.getSet(setId);
-    if (!variableSet) return { variablesUpdated: [], nodesUpdated: [] };
+  renameVariableGroup: (setId, oldPrefix, newPrefix) =>
+    mutateVariables(
+      `Rename group ${oldPrefix}`,
+      (ws) => {
+        const variableSet = ws.variableStore.getSet(setId);
+        if (!variableSet) return { variablesUpdated: [], nodesUpdated: [] };
+        const matching = getVariablePathsByPrefix(variableSet, oldPrefix);
+        const pages = [...ws.getPages()].map((p) => ({ id: p.id, graph: p.graph }));
+        const allReports: RemapReport[] = [];
+        const touchedPaths = new Set<string>();
+        for (const oldPath of matching) {
+          const newPath = newPrefix + oldPath.slice(oldPrefix.length);
+          touchedPaths.add(oldPath);
+          touchedPaths.add(newPath);
+          const report = ws.variableStore.renameVariable(setId, oldPath, newPath, {
+            updateConsumers: true,
+            pages,
+          });
+          allReports.push(report);
+        }
+        propagateVariableChange(ws, touchedPaths);
+        return {
+          variablesUpdated: allReports.flatMap((r) => r.variablesUpdated),
+          nodesUpdated: [...new Set(allReports.flatMap((r) => r.nodesUpdated))],
+        };
+      },
+      { fallback: { variablesUpdated: [], nodesUpdated: [] } },
+    ),
 
-    const matching = Object.keys(variableSet.variables).filter(
-      (p) => p === oldPrefix || p.startsWith(oldPrefix + '.'),
-    );
-    const pages = [...workspace.getPages()].map((p) => ({ id: p.id, graph: p.graph }));
-    const allReports: RemapReport[] = [];
-    const touchedPaths = new Set<string>();
-    for (const oldPath of matching) {
-      const newPath = newPrefix + oldPath.slice(oldPrefix.length);
-      touchedPaths.add(oldPath);
-      touchedPaths.add(newPath);
-      const report = workspace.variableStore.renameVariable(setId, oldPath, newPath, {
-        updateConsumers: true,
-        pages,
-      });
-      allReports.push(report);
-    }
-    propagateVariableChange(workspace, touchedPaths);
-    workspace.updatedAt = Date.now();
-    set((s) => ({ wsVersion: s.wsVersion + 1 }));
-    return {
-      variablesUpdated: allReports.flatMap((r) => r.variablesUpdated),
-      nodesUpdated: [...new Set(allReports.flatMap((r) => r.nodesUpdated))],
-    };
-  },
+  duplicateVariableGroup: (setId, prefix) =>
+    mutateVariables(`Duplicate group ${prefix}`, (ws) => {
+      const variableSet = ws.variableStore.getSet(setId);
+      if (!variableSet) return;
 
-  duplicateVariableGroup: (setId, prefix) => {
-    getHistoryManager().capture(`Duplicate group ${prefix}`);
-    const { workspace } = get();
-    if (!workspace) return;
-    const variableSet = workspace.variableStore.getSet(setId);
-    if (!variableSet) return;
+      const matching = Object.entries(variableSet.variables).filter(([p]) =>
+        matchesVariablePrefix(p, prefix),
+      );
+      // Find a unique new prefix suffix.
+      let newPrefix = `${prefix}-copy`;
+      let i = 1;
+      while (Object.keys(variableSet.variables).some((p) => matchesVariablePrefix(p, newPrefix))) {
+        i++;
+        newPrefix = `${prefix}-copy-${i}`;
+      }
+      for (const [oldPath, variable] of matching) {
+        const newPath = newPrefix + oldPath.slice(prefix.length);
+        ws.variableStore.setVariable(setId, newPath, {
+          ...structuredClone(variable),
+          name: newPath,
+        });
+      }
+    }),
 
-    const matching = Object.entries(variableSet.variables).filter(
-      ([p]) => p === prefix || p.startsWith(prefix + '.'),
-    );
-    // Find a unique new prefix suffix.
-    let newPrefix = `${prefix}-copy`;
-    let i = 1;
-    while (
-      Object.keys(variableSet.variables).some(
-        (p) => p === newPrefix || p.startsWith(newPrefix + '.'),
-      )
-    ) {
-      i++;
-      newPrefix = `${prefix}-copy-${i}`;
-    }
-    for (const [oldPath, variable] of matching) {
-      const newPath = newPrefix + oldPath.slice(prefix.length);
-      workspace.variableStore.setVariable(setId, newPath, {
-        ...structuredClone(variable),
-        name: newPath,
-      });
-    }
-    workspace.updatedAt = Date.now();
-    set((s) => ({ wsVersion: s.wsVersion + 1 }));
-  },
-
-  deleteVariableGroup: (setId, prefix) => {
-    getHistoryManager().capture(`Delete group ${prefix}`);
-    const { workspace } = get();
-    if (!workspace) return;
-    const variableSet = workspace.variableStore.getSet(setId);
-    if (!variableSet) return;
-
-    const matching = Object.keys(variableSet.variables).filter(
-      (p) => p === prefix || p.startsWith(prefix + '.'),
-    );
-    for (const oldPath of matching) {
-      workspace.variableStore.removeVariable(setId, oldPath);
-    }
-    propagateVariableChange(workspace, new Set(matching));
-    workspace.updatedAt = Date.now();
-    set((s) => ({ wsVersion: s.wsVersion + 1 }));
-  },
+  deleteVariableGroup: (setId, prefix) =>
+    mutateVariables(`Delete group ${prefix}`, (ws) => {
+      const variableSet = ws.variableStore.getSet(setId);
+      if (!variableSet) return;
+      const matching = getVariablePathsByPrefix(variableSet, prefix);
+      for (const oldPath of matching) {
+        ws.variableStore.removeVariable(setId, oldPath);
+      }
+      propagateVariableChange(ws, new Set(matching));
+    }),
 
   // ── Variable Modes ───────────────────────────────────────────────
 
-  addVariableMode: (mode) => {
-    getHistoryManager().capture('Add mode');
-    const { workspace } = get();
-    if (!workspace) return;
-    workspace.variableStore.addVariableMode(mode);
-    workspace.updatedAt = Date.now();
-    set((s) => ({ wsVersion: s.wsVersion + 1 }));
-  },
+  addVariableMode: (mode) =>
+    mutateVariables('Add mode', (ws) => {
+      ws.variableStore.addVariableMode(mode);
+    }),
 
-  updateVariableMode: (id, partial) => {
-    getHistoryManager().capture('Update mode');
-    const { workspace } = get();
-    if (!workspace) return;
-    workspace.variableStore.updateVariableMode(id, partial);
-    workspace.updatedAt = Date.now();
-    set((s) => ({ wsVersion: s.wsVersion + 1 }));
-  },
+  updateVariableMode: (id, partial) =>
+    mutateVariables('Update mode', (ws) => {
+      ws.variableStore.updateVariableMode(id, partial);
+    }),
 
-  removeVariableMode: (id) => {
-    getHistoryManager().capture('Delete mode');
-    const { workspace } = get();
-    if (!workspace) return;
-    workspace.variableStore.removeVariableMode(id);
-    workspace.updatedAt = Date.now();
-    set((s) => ({ wsVersion: s.wsVersion + 1 }));
-  },
+  removeVariableMode: (id) =>
+    mutateVariables('Delete mode', (ws) => {
+      ws.variableStore.removeVariableMode(id);
+    }),
 
   // ── Variable Collections ─────────────────────────────────────────
 
-  addVariableCollection: (collection) => {
-    getHistoryManager().capture('Add collection');
-    const { workspace } = get();
-    if (!workspace) return;
-    workspace.variableStore.addVariableCollection(collection);
-    workspace.updatedAt = Date.now();
-    set((s) => ({ wsVersion: s.wsVersion + 1 }));
-  },
+  addVariableCollection: (collection) =>
+    mutateVariables('Add collection', (ws) => {
+      ws.variableStore.addVariableCollection(collection);
+    }),
 
-  updateVariableCollection: (id, partial) => {
-    getHistoryManager().capture('Update collection');
-    const { workspace } = get();
-    if (!workspace) return;
-    workspace.variableStore.updateVariableCollection(id, partial);
-    workspace.updatedAt = Date.now();
-    set((s) => ({ wsVersion: s.wsVersion + 1 }));
-  },
+  updateVariableCollection: (id, partial) =>
+    mutateVariables('Update collection', (ws) => {
+      ws.variableStore.updateVariableCollection(id, partial);
+    }),
 
-  removeVariableCollection: (id) => {
-    getHistoryManager().capture('Delete collection');
-    const { workspace } = get();
-    if (!workspace) return;
-    workspace.variableStore.removeVariableCollection(id);
-    workspace.updatedAt = Date.now();
-    set((s) => ({ wsVersion: s.wsVersion + 1 }));
-  },
+  removeVariableCollection: (id) =>
+    mutateVariables('Delete collection', (ws) => {
+      ws.variableStore.removeVariableCollection(id);
+    }),
 
   // ── Variable Store (bulk replace) ──────────────────────────────────
 
@@ -637,48 +604,38 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
 
   // ── Active modes ─────────────────────────────────────────────────
 
-  setActiveVariableMode: (collectionId, modeId) => {
-    getHistoryManager().capture('Switch mode');
-    const { workspace } = get();
-    if (!workspace) return;
-
-    // Mode-as-preset: mirror the new mode's selectedSets into live setStatuses.
-    // Keeps the cascade source-of-truth in the live store + enables "Modified"
-    // detection (compare live state vs mode snapshot).
-    const mode = workspace.variableStore.getVariableModes().get(modeId);
-    if (mode) {
-      for (const cfg of mode.selectedSets) {
-        workspace.variableStore.setSetStatus(cfg.setId, cfg.status);
+  setActiveVariableMode: (collectionId, modeId) =>
+    mutateVariables('Switch mode', (ws) => {
+      // Mode-as-preset: mirror the new mode's selectedSets into live setStatuses.
+      // Keeps the cascade source-of-truth in the live store + enables "Modified"
+      // detection (compare live state vs mode snapshot).
+      const mode = ws.variableStore.getVariableModes().get(modeId);
+      if (mode) {
+        for (const cfg of mode.selectedSets) {
+          ws.variableStore.setSetStatus(cfg.setId, cfg.status);
+        }
       }
-    }
+      ws.variableStore.setActiveVariableMode(collectionId, modeId);
+      propagateVariableModeChange(ws);
+    }),
 
-    workspace.variableStore.setActiveVariableMode(collectionId, modeId);
-    propagateVariableModeChange(workspace);
-    workspace.updatedAt = Date.now();
-    set((s) => ({ wsVersion: s.wsVersion + 1 }));
-  },
-
-  clearActiveVariableMode: (collectionId) => {
-    getHistoryManager().capture('Clear mode');
-    const { workspace } = get();
-    if (!workspace) return;
-    workspace.variableStore.clearActiveVariableMode(collectionId);
-    propagateVariableModeChange(workspace);
-    workspace.updatedAt = Date.now();
-    set((s) => ({ wsVersion: s.wsVersion + 1 }));
-  },
+  clearActiveVariableMode: (collectionId) =>
+    mutateVariables('Clear mode', (ws) => {
+      ws.variableStore.clearActiveVariableMode(collectionId);
+      propagateVariableModeChange(ws);
+    }),
 
   // ── Base font size ───────────────────────────────────────────────
 
-  setBaseFontSize: (value) => {
-    getHistoryManager().capture('Change base font size', { coalesceKey: 'base-font-size' });
-    const { workspace } = get();
-    if (!workspace) return;
-    workspace.variableStore.setBaseFontSize(value);
-    propagateVariableModeChange(workspace);
-    workspace.updatedAt = Date.now();
-    set((s) => ({ wsVersion: s.wsVersion + 1 }));
-  },
+  setBaseFontSize: (value) =>
+    mutateVariables(
+      'Change base font size',
+      (ws) => {
+        ws.variableStore.setBaseFontSize(value);
+        propagateVariableModeChange(ws);
+      },
+      { coalesceKey: 'base-font-size' },
+    ),
 
   save: async () => {
     const { workspace } = get();
@@ -708,4 +665,15 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
       }
     }
   },
-}));
+  };
+});
+
+/** Variables whose path is exactly `prefix` or a dot-separated descendant. */
+function matchesVariablePrefix(path: string, prefix: string): boolean {
+  return path === prefix || path.startsWith(prefix + '.');
+}
+
+/** Paths from `variableSet` that fall under `prefix` (group ops). */
+function getVariablePathsByPrefix(variableSet: VariableSet, prefix: string): string[] {
+  return Object.keys(variableSet.variables).filter((p) => matchesVariablePrefix(p, prefix));
+}

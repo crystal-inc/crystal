@@ -15,6 +15,7 @@ import { SetRow } from './SetRow';
 import { DraggableSetRow } from './DraggableSetRow';
 import { useSetsDrag } from '../hooks/useSetsDrag';
 import { buildSetsTree, type SetsTreeNode } from '../../shared/setsTree';
+import { hasCollapsedAncestor, matchesPrefix } from '../../shared/domain/pathUtils';
 import { CreateSetDialog } from './CreateSetDialog';
 
 interface SetsSidebarProps {
@@ -131,7 +132,7 @@ export function SetsSidebar({ activeSetId, onActiveSetChange, searchMatches }: S
       const childStatuses = new Set<SetStatus>();
       for (const node of tree) {
         if (node.kind !== 'leaf') continue;
-        if (node.parentPath === folder.path || node.parentPath.startsWith(folder.path + '/')) {
+        if (matchesPrefix(node.parentPath, folder.path, '/')) {
           childStatuses.add(setStatuses.get(node.setId) ?? 'enabled');
         }
       }
@@ -157,20 +158,14 @@ export function SetsSidebar({ activeSetId, onActiveSetChange, searchMatches }: S
     });
   }, []);
 
-  // A node is hidden when ANY strict ancestor path is collapsed. The node's
-  // own collapse state hides its descendants only, not itself.
+  // A node is hidden when ANY strict ancestor path is collapsed. For leaves,
+  // the leaf's `parentPath` being collapsed also hides the leaf (the parent
+  // folder wrapping its children).
   const visibleNodes = tree.filter((node) => {
     const path = node.kind === 'folder' ? node.path : node.parentPath;
     if (!path) return true;
-    const segs = path.split('/');
-    for (let i = 1; i <= segs.length; i++) {
-      // For a folder at `a/b`, ancestors are `a` only (strict).
-      // For a leaf with parentPath `a/b`, ancestors are `a` AND `a/b`.
-      const ancestor = segs.slice(0, i).join('/');
-      if (node.kind === 'folder' && ancestor === node.path) break;
-      if (collapsed.has(ancestor)) return false;
-    }
-    return true;
+    if (node.kind === 'leaf' && collapsed.has(path)) return false;
+    return !hasCollapsedAncestor(path, collapsed, '/');
   });
 
   return (

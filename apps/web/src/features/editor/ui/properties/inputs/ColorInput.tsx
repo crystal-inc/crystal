@@ -5,12 +5,10 @@ import { ColorSwatch, ColorPickerPopover } from '@repo/ui-kit/color';
 import { Input } from '@repo/ui-kit/inputs/Input';
 import type { BindingTarget } from '@repo/engine/variables';
 import {
-  useNodeBindings,
-  getBindingForTarget,
   useDetachOnEdit,
-  useBindingUnresolved,
+  useVariableBindingTrigger,
 } from '@/features/variables/shared/hooks';
-import { applyVariableBinding, removeVariableBinding } from '@/features/editor/core/operations/variables';
+import { VariableBindingPill } from '@/features/variables/shared/components/VariableBindingPill';
 import { VariablePicker } from '@/features/variables/picker/components/VariablePicker';
 
 interface ColorInputProps {
@@ -25,36 +23,20 @@ interface ColorInputProps {
 export function ColorInput({
   paint, opacity, onPaintChange, nodeId, target, extraPickerTabs,
 }: ColorInputProps) {
-  const bindings = useNodeBindings(nodeId ?? '');
   const detach = useDetachOnEdit(nodeId ?? '');
   const [colorRect, setColorRect] = useState<DOMRect | null>(null);
-  const [variableRect, setVariableRect] = useState<DOMRect | null>(null);
+  const { binding, anchorRect, openPicker, closePicker, bind, detach: detachBinding } =
+    useVariableBindingTrigger(nodeId, target);
 
   const hasBinding = !!(nodeId && target);
-  const binding = hasBinding ? getBindingForTarget(bindings, target) : undefined;
-  const unresolved = useBindingUnresolved(binding?.variablePath);
 
   function openColorPicker(e: React.MouseEvent) {
     setColorRect((e.currentTarget as HTMLElement).getBoundingClientRect());
   }
 
   function handlePaintChange(p: Paint, o: number) {
-    if (hasBinding) detach(target);
+    if (hasBinding && target) detach(target);
     onPaintChange(p, o);
-  }
-
-  function openVariablePicker(e: React.MouseEvent) {
-    setVariableRect((e.currentTarget as HTMLElement).getBoundingClientRect());
-  }
-
-  function handleBind(variablePath: string) {
-    if (hasBinding) applyVariableBinding(nodeId, target, variablePath);
-    setVariableRect(null);
-  }
-
-  function handleDetach() {
-    if (hasBinding) removeVariableBinding(nodeId, target);
-    setVariableRect(null);
   }
 
   return (
@@ -73,22 +55,10 @@ export function ColorInput({
 
       {hasBinding && binding ? (
         <button
-          onClick={openVariablePicker}
-          className="flex-1 flex items-center gap-1 min-w-0 overflow-hidden"
-          title={unresolved ? `{${binding.variablePath}} — unresolved` : `{${binding.variablePath}}`}
+          onClick={openPicker}
+          className="flex-1 flex items-center min-w-0 overflow-hidden"
         >
-          {unresolved && (
-            <span className="w-1.5 h-1.5 rounded-full bg-red-400 shrink-0" aria-hidden />
-          )}
-          <span
-            className={`px-1.5 py-0.5 rounded text-[9px] font-mono transition-colors truncate max-w-[80px] ${
-              unresolved
-                ? 'bg-red-500/15 text-red-400 border border-red-400/40 hover:text-red-300'
-                : 'bg-[var(--surface-hover)] text-[var(--foreground-muted)] hover:text-[var(--foreground)]'
-            }`}
-          >
-            {`{${binding.variablePath}}`}
-          </span>
+          <VariableBindingPill path={binding.variablePath} className="max-w-[80px]" />
         </button>
       ) : (
         <span className="flex-1 text-[11px] text-foreground font-mono truncate">
@@ -97,19 +67,19 @@ export function ColorInput({
       )}
 
       {hasBinding && !binding && (
-        <Input.HoverAction onClick={openVariablePicker}>
+        <Input.HoverAction onClick={openPicker}>
           <Braces size={10} />
         </Input.HoverAction>
       )}
 
-      {variableRect && hasBinding && (
+      {anchorRect && hasBinding && target && (
         <VariablePicker
           target={target}
-          anchorRect={variableRect}
+          anchorRect={anchorRect}
           currentBinding={binding?.variablePath}
-          onBind={handleBind}
-          onDetach={handleDetach}
-          onClose={() => setVariableRect(null)}
+          onBind={bind}
+          onDetach={detachBinding}
+          onClose={closePicker}
         />
       )}
     </div>

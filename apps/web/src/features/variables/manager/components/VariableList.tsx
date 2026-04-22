@@ -6,6 +6,7 @@ import { useUsageIndex } from '../../shared/hooks/useUsageCount';
 import { VARIABLE_TYPE_ORDER, VARIABLE_TYPE_LABELS } from '../../shared/constants';
 import { VariableGroupHeader } from './VariableGroupHeader';
 import { VariableRow } from '../../shared/components/VariableRow';
+import { hasCollapsedAncestor } from '../../shared/domain/pathUtils';
 import { buildVariablesTree, type VariablesTreeNode } from './variablesTree';
 
 interface VariableListProps {
@@ -214,16 +215,24 @@ function TreeRows({
   // that happen to share a path prefix.
   const folderKey = (path: string) => `${type}::${path}`;
 
+  // Reduce `collapsedFolders` (typed-keys) to a plain set of collapsed paths
+  // for this type so the pathUtils helper can consume it.
+  const collapsedPaths = useMemo(() => {
+    const prefix = `${type}::`;
+    const set = new Set<string>();
+    for (const key of collapsedFolders) {
+      if (key.startsWith(prefix)) set.add(key.slice(prefix.length));
+    }
+    return set;
+  }, [collapsedFolders, type]);
+
   const visible = nodes.filter((node) => {
     const path = node.kind === 'folder' ? node.path : node.parentPath;
     if (!path) return true;
-    const segs = path.split('.');
-    for (let i = 1; i <= segs.length; i++) {
-      const ancestor = segs.slice(0, i).join('.');
-      if (node.kind === 'folder' && ancestor === node.path) break;
-      if (collapsedFolders.has(folderKey(ancestor))) return false;
-    }
-    return true;
+    // For leaves, `parentPath` itself being collapsed hides them; for folders
+    // only STRICT ancestors count (a folder doesn't hide itself).
+    if (node.kind === 'leaf' && collapsedPaths.has(path)) return false;
+    return !hasCollapsedAncestor(path, collapsedPaths, '.');
   });
 
   return (
