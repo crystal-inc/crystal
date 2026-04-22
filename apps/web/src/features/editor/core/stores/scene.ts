@@ -1,19 +1,33 @@
+/**
+ * Scene Zustand store — thin reactive shim over the active page's
+ * `SceneGraph` (from `@repo/workspace`). The SceneGraph is the owner; this
+ * store just holds the reactive `graph` reference and bumps `version` /
+ * `structuralVersion` counters when the adapter's `subscribeAll` fires.
+ *
+ * Reads/writes are preserved as-is from the prior engine store so consumer
+ * hooks don't change (they still call `useSceneStore(s => s.graph.getNode(id))`
+ * or use the exposed delegate methods). Next iteration of the refactor
+ * moves those consumers to direct `WorkspaceDoc` subscriptions and deletes
+ * this store entirely.
+ */
+
 import { create } from 'zustand';
-import { SceneGraph } from '@repo/engine/scene';
+import type { SceneGraph } from '@repo/workspace';
 import type { BaseNode, NodeComponents, OptionalComponentKey } from '@repo/engine/nodes';
 
 interface SceneState {
-  graph: SceneGraph;
+  graph: SceneGraph | null;
   version: number;
   structuralVersion: number;
 
   // --- Reads (delegate to graph) ---
   getNode: (id: string) => BaseNode | undefined;
+  /** Compat: returns the store-level `version` so existing `useMemo` deps
+   *  still invalidate on any change. Finer-grained per-node reactivity is
+   *  achieved via the reference-stable POJO returned by `getNode`. */
   getNodeVersion: (id: string) => number;
   getChildren: (id: string) => BaseNode[];
   getParent: (id: string) => BaseNode | null;
-  getAncestors: (id: string) => BaseNode[];
-  getDescendants: (id: string) => BaseNode[];
   getRootIds: () => readonly string[];
   getAllNodes: () => ReadonlyMap<string, BaseNode>;
 
@@ -21,7 +35,7 @@ interface SceneState {
   addNode: (node: BaseNode, parentId?: string | null, index?: number) => void;
   removeNode: (id: string) => void;
   moveNode: (id: string, newParentId: string | null, index?: number) => void;
-  reorderChildren: (parentId: string, newOrder: string[]) => void;
+  reorderChildren: (parentId: string, newOrder: readonly string[]) => void;
   updateNode: (id: string, partial: Partial<Pick<BaseNode, 'name'>>) => void;
   updateComponent: <K extends keyof NodeComponents>(
     id: string,
@@ -31,69 +45,58 @@ interface SceneState {
   removeComponent: <K extends OptionalComponentKey>(id: string, key: K) => void;
 }
 
-export const useSceneStore = create<SceneState>((set, get) => {
-  // Start with a placeholder graph; the real graph comes from workspace store
-  // via setState() when a workspace is loaded or page is switched.
-  // All delegates below read `get().graph` so they always use the current reference.
+const EMPTY_MAP = new Map<string, BaseNode>();
 
-  function bump() {
-    const g = get().graph;
-    set({ version: g.getVersion() });
-  }
+export const useSceneStore = create<SceneState>((set, get) => ({
+  graph: null,
+  version: 0,
+  structuralVersion: 0,
 
-  function bumpStructural() {
-    const g = get().graph;
-    set({ version: g.getVersion(), structuralVersion: g.getStructuralVersion() });
-  }
+  getNode: (id) => get().graph?.getNode(id),
+  getNodeVersion: (_id) => get().version,
+  getChildren: (id) => get().graph?.getChildren(id) ?? [],
+  getParent: (id) => get().graph?.getParent(id) ?? null,
+  getRootIds: () => get().graph?.getRootIds() ?? [],
+  getAllNodes: () => get().graph?.getAllNodes() ?? EMPTY_MAP,
 
-  return {
-    graph: new SceneGraph(),
-    // Monotonic counters for Zustand change detection. `version` bumps on every
-    // graph mutation (including property edits). `structuralVersion` bumps only
-    // on structural changes (add/remove/move/reorder). Components that only care
-    // about structure (e.g. LayerTree) subscribe to `structuralVersion` to avoid
-    // re-renders on property-only changes like transform updates.
-    version: 0,
-    structuralVersion: 0,
+  addNode: (node, parentId, index) => {
+    get().graph?.addNode(node, parentId ?? undefined, index);
+  },
+  removeNode: (id) => {
+    get().graph?.removeNode(id);
+  },
+  moveNode: (id, newParentId, index) => {
+    get().graph?.moveNode(id, newParentId, index);
+  },
+  reorderChildren: (parentId, newOrder) => {
+    get().graph?.reorderChildren(parentId, newOrder);
+  },
+  updateNode: (id, partial) => {
+    get().graph?.updateNode(id, partial);
+  },
+  updateComponent: (id, key, partial) => {
+    get().graph?.updateComponent(id, key, partial);
+  },
+  removeComponent: (id, key) => {
+    get().graph?.removeComponent(id, key as keyof NodeComponents);
+  },
+}));
 
-    // Reads
-    getNode: (id) => get().graph.getNode(id),
-    getNodeVersion: (id) => get().graph.getNodeVersion(id),
-    getChildren: (id) => get().graph.getChildren(id),
-    getParent: (id) => get().graph.getParent(id),
-    getAncestors: (id) => get().graph.getAncestors(id),
-    getDescendants: (id) => get().graph.getDescendants(id),
-    getRootIds: () => get().graph.getRootIds(),
-    getAllNodes: () => get().graph.getAllNodes(),
-
-    // Writes
-    addNode: (node, parentId, index) => {
-      get().graph.addNode(node, parentId, index);
-      bumpStructural();
-    },
-    removeNode: (id) => {
-      get().graph.removeNode(id);
-      bumpStructural();
-    },
-    moveNode: (id, newParentId, index) => {
-      get().graph.moveNode(id, newParentId, index);
-      bumpStructural();
-    },
-    reorderChildren: (parentId, newOrder) => {
-      get().graph.reorderChildren(parentId, newOrder);
-      bumpStructural();
-    },
-    updateNode: (id, partial) => {
-      get().graph.updateNode(id, partial);
-      bump();
-    },
-    updateComponent: (id, key, partial) => {
-      get().graph.updateComponent(id, key, partial);
-      bump();
-    },
-    removeComponent: (id, key) => {
-      get().graph.removeComponent(id, key);
-      bump();
-    },
-  };
-});
+/**
+ * Called by the workspace bootstrap after mounting a `WorkspaceDoc`.
+ * Wires the active-page graph and a subscribeAll listener that bumps
+ * version counters on every adapter batch.
+ */
+export function attachSceneGraph(graph: SceneGraph): () => void {
+  useSceneStore.setState({
+    graph,
+    version: graph.getVersion(),
+    structuralVersion: graph.getStructuralVersion(),
+  });
+  return graph.subscribeAll(() => {
+    useSceneStore.setState({
+      version: graph.getVersion(),
+      structuralVersion: graph.getStructuralVersion(),
+    });
+  });
+}
