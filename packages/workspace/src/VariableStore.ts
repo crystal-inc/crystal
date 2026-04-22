@@ -39,12 +39,11 @@ import {
   VAR_VALUE,
 } from './variableKeys';
 import {
-  compareBySysIndex,
   rebuildCollectionShadow,
   rebuildModeShadow,
   rebuildSetShadow,
 } from './variableShadow';
-import { indexAfter } from './FractionalIndex';
+import { indexAfter, sortedEntriesBySysIndex } from './FractionalIndex';
 
 type Listener = () => void;
 
@@ -125,9 +124,7 @@ export class VariableStore {
   }
 
   getSetOrder(): readonly string[] {
-    const entries = [...this.ySets].map(([id, yMap]) => ({ id, yMap }));
-    entries.sort(compareBySysIndex);
-    return entries.map((e) => e.id);
+    return sortedEntriesBySysIndex(this.ySets).map(([id]) => id);
   }
 
   addSet(set: VariableSet): void {
@@ -398,10 +395,9 @@ export class VariableStore {
   // --- Internals ---
 
   private lastSetIndex(): string | null {
-    const entries = [...this.ySets].map(([id, yMap]) => ({ id, yMap }));
-    entries.sort(compareBySysIndex);
+    const entries = sortedEntriesBySysIndex(this.ySets);
     const last = entries[entries.length - 1];
-    return last ? (last.yMap.get(SYS_INDEX) as string | undefined) ?? null : null;
+    return last ? (last[1].get(SYS_INDEX) as string | undefined) ?? null : null;
   }
 
   private buildVariableYMap(variable: Variable): Y.Map<unknown> {

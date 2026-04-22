@@ -10,13 +10,10 @@
 
 import * as Y from 'yjs';
 import { Persistence } from './Persistence';
-import { compareBySysIndex } from './variableShadow';
-import { indexAfter } from './FractionalIndex';
+import { indexAfter, sortedEntriesBySysIndex } from './FractionalIndex';
+import { SYS_ID, SYS_INDEX, SYS_NAME } from './sceneKeys';
 
 const WORKSPACES = 'workspaces';
-const SYS_ID = 'sys:id';
-const SYS_NAME = 'sys:name';
-const SYS_INDEX = 'sys:index';
 const LAST_OPENED = 'lastOpened';
 const THUMBNAIL = 'thumbnail';
 const WORKSPACE_INDEX_DB = 'workspace-index';
@@ -58,9 +55,7 @@ async function buildWorkspaceIndex(): Promise<WorkspaceIndex> {
 
   return {
     listWorkspaces(): readonly WorkspaceIndexEntry[] {
-      const entries = [...yWorkspaces].map(([id, yMap]) => ({ id, yMap }));
-      entries.sort(compareBySysIndex);
-      return entries.map(({ yMap }) => readEntry(yMap));
+      return sortedEntriesBySysIndex(yWorkspaces).map(([, yMap]) => readEntry(yMap));
     },
     addWorkspace(entry) {
       ydoc.transact(() => {
@@ -111,8 +106,7 @@ function readEntry(yMap: Y.Map<unknown>): WorkspaceIndexEntry {
 }
 
 function lastIndex(yMap: Y.Map<Y.Map<unknown>>): string | null {
-  const entries = [...yMap].map(([id, m]) => ({ id, yMap: m }));
-  entries.sort(compareBySysIndex);
+  const entries = sortedEntriesBySysIndex(yMap);
   const last = entries[entries.length - 1];
-  return last ? (last.yMap.get(SYS_INDEX) as string | undefined) ?? null : null;
+  return last ? (last[1].get(SYS_INDEX) as string | undefined) ?? null : null;
 }
