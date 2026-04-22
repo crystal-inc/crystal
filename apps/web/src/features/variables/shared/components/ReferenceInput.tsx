@@ -3,6 +3,7 @@ import { useVariableSets } from '../hooks';
 import { Braces } from 'lucide-react';
 import type { VariableType } from '@repo/engine/variables';
 import { MAX_AUTOCOMPLETE_SUGGESTIONS } from '../constants';
+import { filterVariables } from '../domain/filter';
 
 interface ReferenceInputProps {
   /** Current reference path, or null if in raw mode */
@@ -32,16 +33,11 @@ export function ReferenceInput({
   // Compute suggestions
   const suggestions = useMemo(() => {
     if (!editing) return [];
-    const lowerQuery = query.toLowerCase();
-    const results: { path: string; setName: string }[] = [];
-    for (const [, set] of sets) {
-      for (const [path, variable] of Object.entries(set.variables)) {
-        if (variable.type !== expectedType) continue;
-        if (lowerQuery && !path.toLowerCase().includes(lowerQuery)) continue;
-        results.push({ path, setName: set.name });
-      }
-    }
-    return results.slice(0, MAX_AUTOCOMPLETE_SUGGESTIONS);
+    return filterVariables(sets, {
+      query,
+      compatibleTypes: [expectedType],
+      limit: MAX_AUTOCOMPLETE_SUGGESTIONS,
+    });
   }, [editing, query, sets, expectedType]);
 
   if (referencePath && !editing) {

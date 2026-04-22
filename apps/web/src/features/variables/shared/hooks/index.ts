@@ -19,3 +19,5 @@ export { useModeOverrides } from './useModeOverrides';
 export { useSyncedText } from './useSyncedText';
 export { useUsageIndex, useUsageCount } from './useUsageCount';
 export { useApplyVariable, type ApplyResult } from './useApplyVariable';
+export { useVariableBindingTrigger } from './useVariableBindingTrigger';
+export { useResolvedValue } from './useResolvedValue';

@@ -9,13 +9,12 @@ import {
 } from '@repo/engine/variables';
 import { ContextMenu } from '@repo/ui-kit/overlays/ContextMenu';
 import { useSceneStore } from '@/features/editor/core/stores/scene';
-import { useWorkspaceStore } from '@/features/editor/core/stores/workspace';
 import { useSelectedIds } from '@/features/editor/core/hooks';
-import { useVariableVersion } from '../hooks/useVariables';
 import { useUsageCount } from '../hooks/useUsageCount';
 import { useApplyVariable } from '../hooks/useApplyVariable';
+import { useResolvedValue } from '../hooks/useResolvedValue';
 import { typedValueToText } from '../domain/format';
-import { tryResolveToDisplay } from '../domain/resolve';
+import { getLeafName, getParentPath } from '../domain/pathUtils';
 import { ValuePreview } from './ValuePreview';
 
 export interface VariableRowContextMenuHandlers {
@@ -40,35 +39,20 @@ interface VariableRowProps extends VariableRowContextMenuHandlers {
   paddingLeft?: number;
 }
 
-/**
- * Single-pass memoized read of everything the row needs from the resolver:
- * tooltip text + unresolved flag. Previously split across two hooks that
- * each called `tryResolveToDisplay` — ran the resolver twice per variable.
- */
-function useResolvedDisplay(path: string, variable: Variable): { tooltip: string; unresolved: boolean } {
-  const v = useVariableVersion();
+/** Builds the row's tooltip text + unresolved flag from the shared resolver. */
+function useRowTooltip(path: string, variable: Variable): { tooltip: string; unresolved: boolean } {
+  const resolved = useResolvedValue(variable.value);
   return useMemo(() => {
     const stored = typedValueToText(variable.value);
     const lines = [path];
     if (variable.value.kind !== 'raw' || stored !== path) {
       lines.push(`Value: ${stored}`);
     }
-
-    let unresolved = false;
-    if (variable.value.kind !== 'raw') {
-      const context = useWorkspaceStore.getState().workspace?.variableStore.getFlatContext();
-      if (context) {
-        const resolved = tryResolveToDisplay(variable.value, context);
-        if (resolved) {
-          unresolved = resolved.error;
-          lines.push(resolved.error ? 'Resolved: unresolved' : `Resolved: ${resolved.text}`);
-        }
-      }
+    if (resolved) {
+      lines.push(resolved.error ? 'Resolved: unresolved' : `Resolved: ${resolved.text}`);
     }
-
-    return { tooltip: lines.join('\n'), unresolved };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [path, variable, v]);
+    return { tooltip: lines.join('\n'), unresolved: resolved?.error ?? false };
+  }, [path, variable, resolved]);
 }
 
 /**
@@ -89,19 +73,6 @@ function UsageBadge({ usage }: { usage: UsageInfo }) {
       {usage.total}
     </span>
   );
-}
-
-/**
- * Returns the immediate dot-path parent group for the given variable path,
- * or `null` if the path has no dots (top-level variable).
- *
- *   colors.brand.primary → "colors.brand"
- *   opacity              → null
- */
-function getParentGroup(path: string): string | null {
-  const idx = path.lastIndexOf('.');
-  if (idx === -1) return null;
-  return path.slice(0, idx);
 }
 
 /**
@@ -146,8 +117,8 @@ export function VariableRow({
   onDeleteGroup,
   paddingLeft,
 }: VariableRowProps) {
-  const leafName = path.split('.').pop() ?? path;
-  const { tooltip, unresolved } = useResolvedDisplay(path, variable);
+  const leafName = getLeafName(path);
+  const { tooltip, unresolved } = useRowTooltip(path, variable);
   const usage = useUsageCount(path);
   const usageBadge = usage && usage.total > 0 ? <UsageBadge usage={usage} /> : null;
 
@@ -250,7 +221,7 @@ export function VariableRow({
 
   if (!withContextMenu) return button;
 
-  const parentGroup = getParentGroup(path);
+  const parentGroup = getParentPath(path);
 
   return (
     <ContextMenu>
