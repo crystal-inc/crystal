@@ -39,8 +39,11 @@ export class Undo {
     });
   }
 
-  /** Attach a label to the next undo entry. Cleared on first capture. */
+  /** Attach a label to the next undo entry. Cleared on first capture.
+   *  Forces a step boundary via `stopCapturing` so the labeled mutation
+   *  doesn't merge with whatever was previously captured. */
   pushLabel(label: string): void {
+    this.manager.stopCapturing();
     this.pendingLabel = label;
   }
 
