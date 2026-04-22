@@ -37,7 +37,15 @@ export interface WorkspaceIndex {
   destroy(): Promise<void>;
 }
 
-export async function createWorkspaceIndex(): Promise<WorkspaceIndex> {
+let _indexSingleton: Promise<WorkspaceIndex> | null = null;
+
+export function createWorkspaceIndex(): Promise<WorkspaceIndex> {
+  if (_indexSingleton) return _indexSingleton;
+  _indexSingleton = buildWorkspaceIndex();
+  return _indexSingleton;
+}
+
+async function buildWorkspaceIndex(): Promise<WorkspaceIndex> {
   const ydoc = new Y.Doc();
   const persistence = new Persistence(WORKSPACE_INDEX_DB, ydoc);
   await persistence.whenSynced();
@@ -88,6 +96,7 @@ export async function createWorkspaceIndex(): Promise<WorkspaceIndex> {
       yWorkspaces.unobserveDeep(notify);
       await persistence.destroy();
       ydoc.destroy();
+      _indexSingleton = null;
     },
   };
 }
