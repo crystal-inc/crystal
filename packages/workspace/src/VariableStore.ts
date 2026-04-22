@@ -44,7 +44,7 @@ import {
   rebuildSetShadow,
 } from './variableShadow';
 import { indexAfter, sortedEntriesBySysIndex } from './FractionalIndex';
-import { deepClone } from './utils';
+import { deepClone, shallowEqual } from './utils';
 
 type Listener = () => void;
 
@@ -209,7 +209,12 @@ export class VariableStore {
         yVars = new Y.Map<Y.Map<unknown>>();
         ySet.set(SET_VARIABLES, yVars);
       }
-      yVars.set(path, this.buildVariableYMap(variable));
+      const existing = yVars.get(path);
+      if (existing) {
+        patchVariableFields(existing, variable);
+      } else {
+        yVars.set(path, this.buildVariableYMap(variable));
+      }
     });
   }
 
@@ -474,4 +479,24 @@ function cloneYMap(src: Y.Map<unknown>): Y.Map<unknown> {
   const dst = new Y.Map<unknown>();
   src.forEach((v, k) => dst.set(k, v));
   return dst;
+}
+
+/**
+ * Patch an existing variable Y.Map in place — only writes fields whose
+ * incoming value differs from the current one. Preserves CRDT history on
+ * unchanged fields and avoids bumping the Y.Map version for no-op edits.
+ */
+function patchVariableFields(yMap: Y.Map<unknown>, v: Variable): void {
+  if (yMap.get(VAR_TYPE) !== v.type) yMap.set(VAR_TYPE, v.type);
+  if (!shallowEqual(yMap.get(VAR_VALUE), v.value)) {
+    yMap.set(VAR_VALUE, deepClone(v.value));
+  }
+  if (yMap.get(VAR_DESCRIPTION) !== v.description) {
+    if (v.description === undefined) yMap.delete(VAR_DESCRIPTION);
+    else yMap.set(VAR_DESCRIPTION, v.description);
+  }
+  if (!shallowEqual(yMap.get(VAR_SCOPES), v.scopes)) {
+    if (v.scopes === undefined) yMap.delete(VAR_SCOPES);
+    else yMap.set(VAR_SCOPES, [...v.scopes]);
+  }
 }
