@@ -129,6 +129,7 @@ export class WorkspaceDoc {
   /** Bind an IndexedDB provider. Resolves when initial sync is done. */
   async attachPersistence(dbName: string): Promise<void> {
     if (this.destroyed) return;
+    if (this.persistence) return;
     this.persistence = new Persistence(dbName, this.ydoc);
     await this.persistence.whenSynced();
     if (this.destroyed) await this.persistence.destroy();
