@@ -281,7 +281,7 @@ export class SceneGraph {
     } else {
       (node.components as any)[key] = { ...value };
     }
-    this.hooks?.onComponentChanged?.(nodeId, key as string);
+    this.hooks?.onComponentChanged?.(nodeId, key);
     this.changedNodeIds.add(nodeId);
     this.bumpNodeVersion(nodeId);
     this.bumpVersion();
@@ -295,7 +295,7 @@ export class SceneGraph {
       ...node,
       components: rest as NodeComponents,
     });
-    this.hooks?.onComponentChanged?.(nodeId, key as string);
+    this.hooks?.onComponentChanged?.(nodeId, key);
     this.changedNodeIds.add('__all__');
     this.bumpNodeVersion(nodeId);
     this.bumpVersion();
