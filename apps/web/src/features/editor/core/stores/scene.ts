@@ -22,9 +22,9 @@ interface SceneState {
 
   // --- Reads (delegate to graph) ---
   getNode: (id: string) => BaseNode | undefined;
-  /** Compat: returns the store-level `version` so existing `useMemo` deps
-   *  still invalidate on any change. Finer-grained per-node reactivity is
-   *  achieved via the reference-stable POJO returned by `getNode`. */
+  /**
+   * @deprecated Use `useNode(graph, id)` from `core/workspace/WorkspaceDocContext` for per-node reactivity.
+   */
   getNodeVersion: (id: string) => number;
   getChildren: (id: string) => BaseNode[];
   getParent: (id: string) => BaseNode | null;
