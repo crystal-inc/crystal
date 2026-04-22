@@ -113,15 +113,26 @@ export class VariableBindingIndex {
         this.untrackNode(pageId, nodeId);
       },
       onComponentChanged: (nodeId, componentKey) => {
-        if (componentKey === 'variableBindings') {
-          this.untrackNode(pageId, nodeId);
-          const graph = getGraph();
-          const currentNode = graph.getNode(nodeId);
-          if (currentNode?.components.variableBindings) {
-            for (const [, binding] of Object.entries(currentNode.components.variableBindings.bindings)) {
-              this.track(binding.variablePath, pageId, nodeId);
-            }
+        if (componentKey !== 'variableBindings') return;
+        // Diff-based update — wipe-and-rebuild would briefly leave the index
+        // in a broken state visible to any synchronous observer running in
+        // the same fan-out. Compute (oldPaths, newPaths) and apply only the
+        // delta.
+        const key = this.nodeKey(pageId, nodeId);
+        const oldPaths = this.pathsByNode.get(key) ?? new Set<string>();
+        const graph = getGraph();
+        const currentNode = graph.getNode(nodeId);
+        const newPaths = new Set<string>();
+        if (currentNode?.components.variableBindings) {
+          for (const [, binding] of Object.entries(currentNode.components.variableBindings.bindings)) {
+            newPaths.add(binding.variablePath);
           }
+        }
+        for (const path of oldPaths) {
+          if (!newPaths.has(path)) this.untrack(path, pageId, nodeId);
+        }
+        for (const path of newPaths) {
+          if (!oldPaths.has(path)) this.track(path, pageId, nodeId);
         }
       },
     };
