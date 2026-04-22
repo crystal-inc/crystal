@@ -513,6 +513,10 @@ export class SceneGraph {
         this.shadow.set(id, node);
         this.indexAdd(id, node.parentId ?? null);
         this.changedNodeIds.add(id);
+        // Both plain adds and recreations write a fresh sys:index; invalidate
+        // the sibling sort cache for this parent so downstream reads see the
+        // new ordering instead of a stale sort.
+        parentsWithReorder.add(node.parentId ?? null);
       }
       for (const [id, prefixes] of touched) {
         // Recreated nodes were already fully rebuilt in the added loop above;
