@@ -458,13 +458,36 @@ export class SceneGraph {
     // Yjs can still deliver queued nested events for the same batch. Bail out
     // so we don't operate on cleared shadow/listener state.
     if (this.destroyed) return;
-    const sorted = [...events].sort((a, b) => a.path.length - b.path.length);
+    const batch = this.scanEvents(events);
+    if (batch.empty) return;
 
+    this.isNotifying = true;
+    try {
+      this.applyShadowChanges(batch);
+      this.invalidateCaches(batch);
+      this.fireHooks(batch);
+      this.fanOut(batch);
+    } finally {
+      // Auto-clear changedNodeIds so the set doesn't grow across batches.
+      // Consumers that need it read it inside their subscribeAll callback.
+      this.changedNodeIds = new Set();
+      this.removedShadows.clear();
+      this.isNotifying = false;
+    }
+  }
+
+  /**
+   * Classify raw Yjs events into a unified `ObserverBatch`. Each node key that
+   * appeared in the top-map changes gets a single `NodeOp`:
+   *   - 'added'     — add on top-map
+   *   - 'removed'   — delete on top-map
+   *   - 'recreated' — Yjs `update` action (delete+set same key in one txn)
+   *   - 'touched'   — nested event only, no top-map entry
+   */
+  private scanEvents(events: Y.YEvent<Y.AbstractType<unknown>>[]): ObserverBatch {
+    const sorted = [...events].sort((a, b) => a.path.length - b.path.length);
+    const nodeOps = new Map<string, NodeOp>();
     const touched = new Map<string, Set<keyof NodeComponents>>();
-    const added: string[] = [];
-    const addedSet = new Set<string>();
-    const removed: string[] = [];
-    const removedSet = new Set<string>();
     const parentChanges = new Set<string>();
     const parentsWithReorder = new Set<string | null>();
 
@@ -472,27 +495,24 @@ export class SceneGraph {
       if (event.target === this.yNodes) {
         for (const [key, change] of event.changes.keys) {
           if (change.action === 'add') {
-            added.push(key);
-            addedSet.add(key);
+            nodeOps.set(key, 'added');
           } else if (change.action === 'update') {
             // Y.Map reports delete+set of the same key in one txn as `update`.
-            // Treat it as a recreation — full rebuild from the fresh Y.Map.
-            added.push(key);
-            addedSet.add(key);
-            removed.push(key);
-            removedSet.add(key);
+            nodeOps.set(key, 'recreated');
           } else if (change.action === 'delete') {
-            removed.push(key);
-            removedSet.add(key);
+            nodeOps.set(key, 'removed');
           }
         }
         continue;
       }
+
       const nodeId = String(event.path[0]);
-      // Only skip nested events for pure removals. A remove+add in the same
-      // batch is a recreation — the new Y.Map's nested events carry the fresh
-      // component data we need to pick up.
-      if (removedSet.has(nodeId) && !addedSet.has(nodeId)) continue;
+      const op = nodeOps.get(nodeId);
+      // Pure removal — nested events are meaningless once the node is gone.
+      // Recreation keeps them: the fresh Y.Map's nested events carry component
+      // data the top-level `rebuildShadow(yNode)` already captures, but we
+      // still want to collect touched prefixes/parent-ordering hints.
+      if (op === 'removed') continue;
 
       const prefixes = touched.get(nodeId) ?? new Set<keyof NodeComponents>();
       for (const key of event.changes.keys.keys()) {
@@ -511,136 +531,209 @@ export class SceneGraph {
         if (p) prefixes.add(p);
       }
       touched.set(nodeId, prefixes);
+      // If the node had no top-map classification yet, it's a pure touch.
+      if (!op) nodeOps.set(nodeId, 'touched');
     }
 
-    const parentsAffected = new Set<string | null>();
-    this.isNotifying = true;
-    try {
-      // Phase 1
-      for (const id of removed) {
-        const prev = this.shadow.get(id);
-        if (prev) {
-          this.removedShadows.set(id, prev);
-          this.indexRemove(id, prev.parentId ?? null);
-        }
-        this.shadow.delete(id);
-        this.changedNodeIds.add(id);
-      }
-      for (const id of added) {
-        const yNode = this.yNodes.get(id);
-        if (!yNode) continue;
-        const node = rebuildShadow(yNode);
-        if (!node) continue;
-        this.shadow.set(id, node);
-        this.indexAdd(id, node.parentId ?? null);
-        this.changedNodeIds.add(id);
-        // Both plain adds and recreations write a fresh sys:index; invalidate
-        // the sibling sort cache for this parent so downstream reads see the
-        // new ordering instead of a stale sort.
-        parentsWithReorder.add(node.parentId ?? null);
-      }
-      for (const [id, prefixes] of touched) {
-        // Recreated nodes were already fully rebuilt in the added loop above;
-        // skip the partial `touched` pass to avoid reapplying prefixes over
-        // the fresh shadow.
-        if (addedSet.has(id)) continue;
-        const yNode = this.yNodes.get(id);
-        if (!yNode) continue;
-        const prev = this.shadow.get(id);
-        const next = rebuildShadow(yNode, prev, prefixes);
-        if (!next) continue;
-        this.shadow.set(id, next);
-        if (prev && prev.parentId !== next.parentId) {
-          this.indexMove(id, prev.parentId ?? null, next.parentId ?? null);
-        }
-        this.changedNodeIds.add(id);
-      }
+    return {
+      nodeOps,
+      touched,
+      parentChanges,
+      parentsWithReorder,
+      parentsAffected: new Set<string | null>(),
+      empty: nodeOps.size === 0 && touched.size === 0,
+    };
+  }
 
-      this.versionCounter++;
-      if (added.length || removed.length || parentChanges.size) {
-        this.structuralCounter++;
-      }
-
-      // Compute parentsAffected from the now-updated shadow before caches
-      // are dropped, so Phase 3 subscribers read fresh sorted-children lists.
-      for (const id of added) {
-        const n = this.shadow.get(id);
-        parentsAffected.add(n?.parentId ?? null);
-      }
-      for (const id of removed) {
-        const prev = this.removedShadows.get(id);
-        parentsAffected.add(prev?.parentId ?? null);
-      }
-      for (const id of parentChanges) {
-        const n = this.shadow.get(id);
-        parentsAffected.add(n?.parentId ?? null);
-      }
-
-      // Invalidate cached views before fan-out. Subscribers that read
-      // getAllNodes / getChildIds during Phase 3 get lazily rebuilt fresh caches.
-      this.allNodesCache = null;
-      for (const pid of parentsAffected) this.sortedChildrenCache.delete(pid);
-      for (const pid of parentsWithReorder) this.sortedChildrenCache.delete(pid);
-
-      // Phase 2 — lifecycle hooks
-      if (this.hooks) {
-        const hooks = this.hooks;
-        for (const id of added) {
-          const n = this.shadow.get(id);
-          if (n) {
-            safeCall(`[SceneGraph] onNodeAdded hook failed for ${id}`, () => hooks.onNodeAdded?.(n));
-          }
-        }
-        for (const [id, prefixes] of touched) {
-          for (const p of prefixes) {
-            safeCall(`[SceneGraph] onComponentChanged hook failed for ${id}.${p}`, () =>
-              hooks.onComponentChanged?.(id, p),
-            );
-          }
-        }
-        for (const id of removed) {
-          const prev = this.removedShadows.get(id);
+  /** Phase 1 — rebuild shadow cache + byParent index per NodeOp. */
+  private applyShadowChanges(batch: ObserverBatch): void {
+    for (const [id, op] of batch.nodeOps) {
+      switch (op) {
+        case 'removed': {
+          const prev = this.shadow.get(id);
           if (prev) {
-            safeCall(`[SceneGraph] onNodeRemoved hook failed for ${id}`, () =>
-              hooks.onNodeRemoved?.(id, prev),
-            );
+            this.removedShadows.set(id, prev);
+            this.indexRemove(id, prev.parentId ?? null);
           }
+          this.shadow.delete(id);
+          this.changedNodeIds.add(id);
+          break;
         }
-      }
-
-      // Phase 3 — fan out (snapshot sets to avoid mid-iteration mutation)
-      const dirty = this.changedNodeIds;
-      for (const id of dirty) {
-        const subs = this.nodeListeners.get(id);
-        if (subs) {
-          const node = this.shadow.get(id);
-          safeEmit(subs, node, `[SceneGraph] node subscriber failed for ${id}`);
+        case 'recreated': {
+          const prev = this.shadow.get(id);
+          if (prev) {
+            this.removedShadows.set(id, prev);
+            this.indexRemove(id, prev.parentId ?? null);
+          }
+          this.shadow.delete(id);
+          const yNode = this.yNodes.get(id);
+          if (!yNode) {
+            this.changedNodeIds.add(id);
+            break;
+          }
+          const node = rebuildShadow(yNode);
+          if (!node) {
+            this.changedNodeIds.add(id);
+            break;
+          }
+          this.shadow.set(id, node);
+          this.indexAdd(id, node.parentId ?? null);
+          this.changedNodeIds.add(id);
+          // Fresh sys:index written; invalidate parent's sort cache.
+          batch.parentsWithReorder.add(node.parentId ?? null);
+          break;
         }
-      }
-
-      for (const pid of parentsAffected) {
-        const subs = this.childrenListeners.get(pid);
-        if (subs) {
-          const ids = this.sortedChildIdsOf(pid);
-          safeEmit(subs, ids, `[SceneGraph] children subscriber failed for parent ${pid}`);
+        case 'added': {
+          const yNode = this.yNodes.get(id);
+          if (!yNode) continue;
+          const node = rebuildShadow(yNode);
+          if (!node) continue;
+          this.shadow.set(id, node);
+          this.indexAdd(id, node.parentId ?? null);
+          this.changedNodeIds.add(id);
+          // Fresh sys:index written; invalidate parent's sort cache.
+          batch.parentsWithReorder.add(node.parentId ?? null);
+          break;
         }
+        case 'touched': {
+          const yNode = this.yNodes.get(id);
+          if (!yNode) continue;
+          const prev = this.shadow.get(id);
+          const prefixes = batch.touched.get(id);
+          const next = rebuildShadow(yNode, prev, prefixes);
+          if (!next) continue;
+          this.shadow.set(id, next);
+          if (prev && prev.parentId !== next.parentId) {
+            this.indexMove(id, prev.parentId ?? null, next.parentId ?? null);
+          }
+          this.changedNodeIds.add(id);
+          break;
+        }
+        default:
+          assertNever(op);
       }
-
-      if (added.length || removed.length) {
-        const evt = { added: [...added], removed: [...removed] };
-        safeEmit(this.structureListeners, evt, '[SceneGraph] structure subscriber failed');
-      }
-
-      safeEmit(this.allListeners, dirty, '[SceneGraph] all-subscriber failed');
-
-      this.removedShadows.clear();
-    } finally {
-      // Auto-clear changedNodeIds so the set doesn't grow across batches.
-      // Consumers that need it read it inside their subscribeAll callback.
-      this.changedNodeIds = new Set();
-      this.isNotifying = false;
     }
   }
+
+  /** Phase 1b — bump counters, compute parentsAffected, drop stale caches. */
+  private invalidateCaches(batch: ObserverBatch): void {
+    this.versionCounter++;
+    let structural = 0;
+    for (const op of batch.nodeOps.values()) {
+      if (op === 'added' || op === 'removed' || op === 'recreated') structural++;
+    }
+    if (structural > 0 || batch.parentChanges.size) {
+      this.structuralCounter++;
+    }
+
+    // Compute parentsAffected from the now-updated shadow before caches
+    // are dropped, so Phase 3 subscribers read fresh sorted-children lists.
+    for (const [id, op] of batch.nodeOps) {
+      if (op === 'added' || op === 'recreated') {
+        const n = this.shadow.get(id);
+        batch.parentsAffected.add(n?.parentId ?? null);
+      }
+      if (op === 'removed' || op === 'recreated') {
+        // Recreation may change parentId — invalidate both old and new.
+        const prev = this.removedShadows.get(id);
+        batch.parentsAffected.add(prev?.parentId ?? null);
+      }
+    }
+    for (const id of batch.parentChanges) {
+      const n = this.shadow.get(id);
+      batch.parentsAffected.add(n?.parentId ?? null);
+    }
+
+    // Invalidate cached views before fan-out.
+    this.allNodesCache = null;
+    for (const pid of batch.parentsAffected) this.sortedChildrenCache.delete(pid);
+    for (const pid of batch.parentsWithReorder) this.sortedChildrenCache.delete(pid);
+  }
+
+  /** Phase 2 — fire lifecycle hooks. */
+  private fireHooks(batch: ObserverBatch): void {
+    const hooks = this.hooks;
+    if (!hooks) return;
+    for (const [id, op] of batch.nodeOps) {
+      if (op === 'added' || op === 'recreated') {
+        const n = this.shadow.get(id);
+        if (n) {
+          safeCall(`[SceneGraph] onNodeAdded hook failed for ${id}`, () => hooks.onNodeAdded?.(n));
+        }
+      }
+    }
+    for (const [id, prefixes] of batch.touched) {
+      // Recreated nodes already got an `onNodeAdded` above; skip component
+      // callbacks for them (the fresh node is fully new to subscribers).
+      const op = batch.nodeOps.get(id);
+      if (op === 'recreated' || op === 'added') continue;
+      for (const p of prefixes) {
+        safeCall(`[SceneGraph] onComponentChanged hook failed for ${id}.${p}`, () =>
+          hooks.onComponentChanged?.(id, p),
+        );
+      }
+    }
+    for (const [id, op] of batch.nodeOps) {
+      if (op === 'removed' || op === 'recreated') {
+        // Recreation preserves the original semantics: fire both
+        // onNodeRemoved (with the pre-batch shadow) and onNodeAdded (with the
+        // fresh one). Subscribers see a full replace, not a partial update.
+        const prev = this.removedShadows.get(id);
+        if (prev) {
+          safeCall(`[SceneGraph] onNodeRemoved hook failed for ${id}`, () =>
+            hooks.onNodeRemoved?.(id, prev),
+          );
+        }
+      }
+    }
+  }
+
+  /** Phase 3 — fan out to subscribers. */
+  private fanOut(batch: ObserverBatch): void {
+    const dirty = this.changedNodeIds;
+    for (const id of dirty) {
+      const subs = this.nodeListeners.get(id);
+      if (subs) {
+        const node = this.shadow.get(id);
+        safeEmit(subs, node, `[SceneGraph] node subscriber failed for ${id}`);
+      }
+    }
+
+    for (const pid of batch.parentsAffected) {
+      const subs = this.childrenListeners.get(pid);
+      if (subs) {
+        const ids = this.sortedChildIdsOf(pid);
+        safeEmit(subs, ids, `[SceneGraph] children subscriber failed for parent ${pid}`);
+      }
+    }
+
+    const addedIds: string[] = [];
+    const removedIds: string[] = [];
+    for (const [id, op] of batch.nodeOps) {
+      if (op === 'added' || op === 'recreated') addedIds.push(id);
+      if (op === 'removed' || op === 'recreated') removedIds.push(id);
+    }
+    if (addedIds.length || removedIds.length) {
+      safeEmit(
+        this.structureListeners,
+        { added: addedIds, removed: removedIds },
+        '[SceneGraph] structure subscriber failed',
+      );
+    }
+
+    safeEmit(this.allListeners, dirty, '[SceneGraph] all-subscriber failed');
+  }
+}
+
+type NodeOp = 'added' | 'removed' | 'recreated' | 'touched';
+
+interface ObserverBatch {
+  readonly nodeOps: Map<string, NodeOp>;
+  readonly touched: Map<string, Set<keyof NodeComponents>>;
+  readonly parentChanges: Set<string>;
+  readonly parentsWithReorder: Set<string | null>;
+  readonly parentsAffected: Set<string | null>;
+  readonly empty: boolean;
 }
 
 // ---------------------------------------------------------------------------
