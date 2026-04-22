@@ -333,14 +333,9 @@ export class SceneGraph {
     return this.nodeVersions.get(id) ?? 0;
   }
 
-  /**
-   * Returns the set of node IDs that changed since the last flush, then resets
-   * the internal tracker. Structural changes (add/remove/move) produce `'__all__'`.
-   *
-   * @internal Single-consumer API — only DirtyTracker should call this.
-   * A second consumer would steal changes and cause the renderer to miss updates.
-   */
-  flushChangedNodeIds(): Set<string> {
+  /** Returns the ids changed during the most recent observer batch.
+   *  Auto-cleared at the end of fan-out; calling outside a batch returns empty. */
+  getRecentChangedNodeIds(): ReadonlySet<string> {
     const result = this.changedNodeIds;
     this.changedNodeIds = new Set();
     return result;

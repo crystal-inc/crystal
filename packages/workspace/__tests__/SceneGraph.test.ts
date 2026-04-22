@@ -149,7 +149,7 @@ describe('SceneGraph MVP', () => {
     });
   });
 
-  describe('flushChangedNodeIds', () => {
+  describe('getRecentChangedNodeIds', () => {
     it('auto-clears after observer fan-out; subscribeAll receives dirty ids', () => {
       const { graph } = freshGraph();
       let dirtyAtCallback: ReadonlySet<string> | undefined;
@@ -158,8 +158,8 @@ describe('SceneGraph MVP', () => {
       });
       graph.addNode(makeRect('a'));
       expect([...(dirtyAtCallback ?? [])]).toContain('a');
-      // After fan-out the set has been cleared — subsequent flushes are empty.
-      expect(graph.flushChangedNodeIds().size).toBe(0);
+      // After fan-out the set has been cleared — reads outside a batch return empty.
+      expect(graph.getRecentChangedNodeIds().size).toBe(0);
     });
   });
 

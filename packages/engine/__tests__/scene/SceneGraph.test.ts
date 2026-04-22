@@ -290,10 +290,10 @@ describe('SceneGraph', () => {
       const graph = new SceneGraph();
       const node = createNode('rect', { x: 0, y: 0, width: 100, height: 100 });
       graph.addNode(node);
-      graph.flushChangedNodeIds(); // clear from addNode
+      graph.getRecentChangedNodeIds(); // clear from addNode
 
       graph.updateComponent(node.id, 'transform', { x: 50 });
-      const changed = graph.flushChangedNodeIds();
+      const changed = graph.getRecentChangedNodeIds();
       expect(changed).toContain(node.id);
     });
 
@@ -301,10 +301,10 @@ describe('SceneGraph', () => {
       const graph = new SceneGraph();
       const node = createNode('rect', { x: 0, y: 0, width: 100, height: 100 });
       graph.addNode(node);
-      graph.flushChangedNodeIds();
+      graph.getRecentChangedNodeIds();
 
       graph.updateNode(node.id, { name: 'renamed' });
-      const changed = graph.flushChangedNodeIds();
+      const changed = graph.getRecentChangedNodeIds();
       expect(changed).toContain(node.id);
     });
 
@@ -312,19 +312,19 @@ describe('SceneGraph', () => {
       const graph = new SceneGraph();
       const node = createNode('rect', { x: 0, y: 0, width: 100, height: 100 });
       graph.addNode(node);
-      const changed = graph.flushChangedNodeIds();
+      const changed = graph.getRecentChangedNodeIds();
       expect(changed).toContain('__all__');
     });
 
-    it('flushChangedNodeIds clears the set', () => {
+    it('getRecentChangedNodeIds clears the set', () => {
       const graph = new SceneGraph();
       const node = createNode('rect', { x: 0, y: 0, width: 100, height: 100 });
       graph.addNode(node);
-      graph.flushChangedNodeIds();
+      graph.getRecentChangedNodeIds();
 
       graph.updateComponent(node.id, 'transform', { x: 10 });
-      graph.flushChangedNodeIds();
-      const second = graph.flushChangedNodeIds();
+      graph.getRecentChangedNodeIds();
+      const second = graph.getRecentChangedNodeIds();
       expect(second.size).toBe(0);
     });
 
@@ -334,11 +334,11 @@ describe('SceneGraph', () => {
       const b = createNode('rect', { x: 0, y: 0, width: 10, height: 10 });
       graph.addNode(a);
       graph.addNode(b);
-      graph.flushChangedNodeIds();
+      graph.getRecentChangedNodeIds();
 
       graph.updateComponent(a.id, 'transform', { x: 1 });
       graph.updateComponent(b.id, 'transform', { x: 2 });
-      const changed = graph.flushChangedNodeIds();
+      const changed = graph.getRecentChangedNodeIds();
       expect(changed).toContain(a.id);
       expect(changed).toContain(b.id);
       expect(changed).not.toContain('__all__');
