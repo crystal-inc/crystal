@@ -56,10 +56,10 @@ describe('SceneGraph MVP', () => {
       });
     });
 
-    it('is idempotent on duplicate adds', () => {
+    it('throws in dev on duplicate ids', () => {
       const { graph } = freshGraph();
       graph.addNode(makeRect('a'));
-      graph.addNode(makeRect('a'));
+      expect(() => graph.addNode(makeRect('a'))).toThrow(/already exists/);
       expect(graph.getAllNodes().size).toBe(1);
     });
   });
