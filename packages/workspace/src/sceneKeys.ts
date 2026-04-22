@@ -96,7 +96,12 @@ export const MODE_OVERRIDES = 'modeOverrides';
 
 // --- Helpers ---
 
-const COMPONENT_PREFIXES: ReadonlyArray<keyof NodeComponents> = [
+/**
+ * Canonical list of component prefixes that can appear on a node. Used both
+ * as membership set for `componentPrefixOf` and as the fallback "rebuild
+ * all" set in `rebuildShadow`.
+ */
+export const COMPONENT_PREFIXES: ReadonlyArray<keyof NodeComponents> = [
   'transform',
   'appearance',
   'fills',

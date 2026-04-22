@@ -43,6 +43,7 @@ import {
   BINDINGS,
   CHILDREN_CLIP,
   COMPONENT_IS_COMPONENT,
+  COMPONENT_PREFIXES,
   COMPONENT_SET_DEFAULT_VARIANT_ID,
   CORNER_RADIUS,
   CORNER_SMOOTHING,
@@ -83,31 +84,6 @@ import {
 const IS_DEV = typeof process !== 'undefined' && process.env?.NODE_ENV !== 'production';
 
 /**
- * Full set of component prefixes that can appear on a node. Used as the
- * fallback "rebuild all" set when the observer didn't localize the change.
- */
-export const ALL_COMPONENT_PREFIXES: ReadonlyArray<keyof NodeComponents> = [
-  'transform',
-  'appearance',
-  'fills',
-  'strokes',
-  'effects',
-  'cornerRadius',
-  'cornerSmoothing',
-  'children',
-  'text',
-  'points',
-  'arrowheads',
-  'image',
-  'path',
-  'component',
-  'componentSet',
-  'instance',
-  'variableBindings',
-  'variableModeOverrides',
-];
-
-/**
  * Build a fresh `BaseNode` POJO from a Y.Map, reusing unchanged component
  * slots from `prev` when `touched` is provided.
  *
@@ -123,7 +99,7 @@ export function rebuildShadow(
   const components: { [K in keyof NodeComponents]?: NodeComponents[K] } =
     prev && touched ? { ...prev.components } : {};
 
-  const prefixes = touched ?? new Set<keyof NodeComponents>(ALL_COMPONENT_PREFIXES);
+  const prefixes = touched ?? new Set<keyof NodeComponents>(COMPONENT_PREFIXES);
 
   for (const prefix of prefixes) {
     assignComponent(components, yNode, prefix);
