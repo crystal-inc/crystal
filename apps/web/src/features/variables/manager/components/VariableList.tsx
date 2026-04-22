@@ -1,11 +1,12 @@
-import { useState, useMemo } from 'react';
-import { Plus } from 'lucide-react';
+import { useState, useMemo, useCallback } from 'react';
+import { Plus, ChevronDown, ChevronRight } from 'lucide-react';
 import type { Variable, VariableType } from '@repo/engine/variables';
 import { useVariableSet } from '../../shared/hooks';
 import { useUsageIndex } from '../../shared/hooks/useUsageCount';
 import { VARIABLE_TYPE_ORDER, VARIABLE_TYPE_LABELS } from '../../shared/constants';
 import { VariableGroupHeader } from './VariableGroupHeader';
 import { VariableRow } from '../../shared/components/VariableRow';
+import { buildVariablesTree, type VariablesTreeNode } from './variablesTree';
 
 interface VariableListProps {
   setId: string | null;
@@ -20,6 +21,9 @@ interface VariableListProps {
   /** When true, only zero-usage variables are shown. */
   onlyUnused?: boolean;
 }
+
+const INDENT_BASE = 12;
+const INDENT_STEP = 12;
 
 export function VariableList({
   setId,
@@ -36,14 +40,15 @@ export function VariableList({
   const set = useVariableSet(setId ?? '');
   const usageIndex = useUsageIndex();
   const [collapsedTypes, setCollapsedTypes] = useState<Set<string>>(() => new Set());
+  const [collapsedFolders, setCollapsedFolders] = useState<Set<string>>(() => new Set());
   const [showEmpty, setShowEmpty] = useState(false);
 
   const lowerQuery = searchQuery.toLowerCase();
 
-  const groupedVariables = useMemo(() => {
-    if (!set) return new Map<VariableType, [string, Variable][]>();
+  const treesByType = useMemo(() => {
+    if (!set) return new Map<VariableType, VariablesTreeNode[]>();
 
-    const groups = new Map<VariableType, [string, Variable][]>();
+    const groups = new Map<VariableType, Array<[string, Variable]>>();
     for (const [path, variable] of Object.entries(set.variables)) {
       if (lowerQuery && !path.toLowerCase().includes(lowerQuery)) continue;
       if (onlyUnused && (usageIndex.get(path)?.total ?? 0) > 0) continue;
@@ -54,8 +59,21 @@ export function VariableList({
         groups.set(variable.type, [[path, variable]]);
       }
     }
-    return groups;
+    const trees = new Map<VariableType, VariablesTreeNode[]>();
+    for (const [type, entries] of groups) {
+      trees.set(type, buildVariablesTree(entries));
+    }
+    return trees;
   }, [set, lowerQuery, onlyUnused, usageIndex]);
+
+  const toggleFolder = useCallback((key: string) => {
+    setCollapsedFolders((prev) => {
+      const next = new Set(prev);
+      if (next.has(key)) next.delete(key);
+      else next.add(key);
+      return next;
+    });
+  }, []);
 
   if (!setId || !set) {
     return (
@@ -65,13 +83,12 @@ export function VariableList({
     );
   }
 
-  // Non-empty sections first, then empty ones — matches Tokens Studio's ordering.
-  const nonEmptyTypes = VARIABLE_TYPE_ORDER.filter((t) => groupedVariables.has(t));
-  const emptyTypes = VARIABLE_TYPE_ORDER.filter((t) => !groupedVariables.has(t));
+  // Non-empty sections first, then empty ones.
+  const nonEmptyTypes = VARIABLE_TYPE_ORDER.filter((t) => treesByType.has(t));
+  const emptyTypes = VARIABLE_TYPE_ORDER.filter((t) => !treesByType.has(t));
   const orderedTypes = nonEmptyTypes;
 
   const toggleType = (type: string, altKey: boolean) => {
-    // Alt+click toggles ALL sections at once (Tokens Studio convention).
     if (altKey) {
       setCollapsedTypes((prev) => {
         const visible = showEmpty ? VARIABLE_TYPE_ORDER : nonEmptyTypes;
@@ -113,35 +130,32 @@ export function VariableList({
     <div className="flex flex-col h-full">
       <div className="flex-1 overflow-y-auto">
         {visibleTypes.map((type) => {
-          const entries = groupedVariables.get(type) ?? [];
+          const tree = treesByType.get(type) ?? [];
+          const leafCount = tree.reduce((n, node) => (node.kind === 'leaf' ? n + 1 : n), 0);
           const collapsed = collapsedTypes.has(type);
 
           return (
             <div key={type}>
               <VariableGroupHeader
                 label={VARIABLE_TYPE_LABELS[type]}
-                count={entries.length}
+                count={leafCount}
                 collapsed={collapsed}
                 onToggle={(e) => toggleType(type, e.altKey)}
                 onAdd={() => onCreateVariable?.(type)}
               />
-              {!collapsed && entries.length > 0 && (
-                <div className="flex flex-wrap gap-2 p-4">
-                  {entries.map(([path, variable]) => (
-                    <VariableRow
-                      key={path}
-                      path={path}
-                      variable={variable}
-                      onClick={() => onEditVariable?.(path)}
-                      withContextMenu
-                      onRename={onRenameVariable}
-                      onDelete={onDeleteVariable}
-                      onRenameGroup={onRenameGroup}
-                      onDuplicateGroup={onDuplicateGroup}
-                      onDeleteGroup={onDeleteGroup}
-                    />
-                  ))}
-                </div>
+              {!collapsed && tree.length > 0 && (
+                <TreeRows
+                  type={type}
+                  nodes={tree}
+                  collapsedFolders={collapsedFolders}
+                  onToggleFolder={toggleFolder}
+                  onEditVariable={onEditVariable}
+                  onRenameVariable={onRenameVariable}
+                  onDeleteVariable={onDeleteVariable}
+                  onRenameGroup={onRenameGroup}
+                  onDuplicateGroup={onDuplicateGroup}
+                  onDeleteGroup={onDeleteGroup}
+                />
               )}
             </div>
           );
@@ -166,6 +180,90 @@ export function VariableList({
           {showEmpty ? 'Hide empty groups' : 'Show empty groups'}
         </button>
       </div>
+    </div>
+  );
+}
+
+interface TreeRowsProps {
+  type: VariableType;
+  nodes: VariablesTreeNode[];
+  collapsedFolders: Set<string>;
+  onToggleFolder: (key: string) => void;
+  onEditVariable?: (path: string) => void;
+  onRenameVariable?: (path: string) => void;
+  onDeleteVariable?: (path: string) => void;
+  onRenameGroup?: (prefix: string) => void;
+  onDuplicateGroup?: (prefix: string) => void;
+  onDeleteGroup?: (prefix: string) => void;
+}
+
+function TreeRows({
+  type,
+  nodes,
+  collapsedFolders,
+  onToggleFolder,
+  onEditVariable,
+  onRenameVariable,
+  onDeleteVariable,
+  onRenameGroup,
+  onDuplicateGroup,
+  onDeleteGroup,
+}: TreeRowsProps) {
+  // A node is hidden when any strict ancestor folder is collapsed. Folder keys
+  // are scoped by type so collapse state doesn't leak across type sections
+  // that happen to share a path prefix.
+  const folderKey = (path: string) => `${type}::${path}`;
+
+  const visible = nodes.filter((node) => {
+    const path = node.kind === 'folder' ? node.path : node.parentPath;
+    if (!path) return true;
+    const segs = path.split('.');
+    for (let i = 1; i <= segs.length; i++) {
+      const ancestor = segs.slice(0, i).join('.');
+      if (node.kind === 'folder' && ancestor === node.path) break;
+      if (collapsedFolders.has(folderKey(ancestor))) return false;
+    }
+    return true;
+  });
+
+  return (
+    <div className="py-1">
+      {visible.map((node) => {
+        if (node.kind === 'folder') {
+          const key = folderKey(node.path);
+          const isCollapsed = collapsedFolders.has(key);
+          const Chevron = isCollapsed ? ChevronRight : ChevronDown;
+          return (
+            <button
+              key={`folder:${node.path}`}
+              type="button"
+              onClick={() => onToggleFolder(key)}
+              style={{ paddingLeft: INDENT_BASE + INDENT_STEP * node.level }}
+              className="flex items-center gap-1.5 w-full pr-3 py-1 text-[11px] text-[var(--foreground-muted)] hover:bg-[var(--surface-hover)] transition-colors text-left"
+            >
+              <Chevron size={10} />
+              <span className="truncate">{node.label}</span>
+            </button>
+          );
+        }
+
+        return (
+          <VariableRow
+            key={node.path}
+            path={node.path}
+            variable={node.variable}
+            variant="row"
+            paddingLeft={INDENT_BASE + INDENT_STEP * node.level + 10}
+            onClick={() => onEditVariable?.(node.path)}
+            withContextMenu
+            onRename={onRenameVariable}
+            onDelete={onDeleteVariable}
+            onRenameGroup={onRenameGroup}
+            onDuplicateGroup={onDuplicateGroup}
+            onDeleteGroup={onDeleteGroup}
+          />
+        );
+      })}
     </div>
   );
 }

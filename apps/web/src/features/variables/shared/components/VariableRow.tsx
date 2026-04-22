@@ -35,6 +35,9 @@ interface VariableRowProps extends VariableRowContextMenuHandlers {
   variant?: 'chip' | 'row';
   /** When true, wraps the row in a ContextMenu exposing rename/delete + group operations. */
   withContextMenu?: boolean;
+  /** Pixel left padding for the `row` variant — used by tree rendering to
+   *  express nesting depth. Ignored for `chip`. */
+  paddingLeft?: number;
 }
 
 /**
@@ -141,6 +144,7 @@ export function VariableRow({
   onRenameGroup,
   onDuplicateGroup,
   onDeleteGroup,
+  paddingLeft,
 }: VariableRowProps) {
   const leafName = path.split('.').pop() ?? path;
   const { tooltip, unresolved } = useResolvedDisplay(path, variable);
@@ -185,6 +189,7 @@ export function VariableRow({
         <button
           type="button"
           title={tooltip}
+          style={paddingLeft !== undefined ? { paddingLeft } : undefined}
           className={`flex items-center justify-between w-full px-3 py-1.5 text-left hover:bg-[var(--surface-hover)] transition-colors ${
             unresolved ? 'border-l-2 border-red-400/60' : ''
           }`}
