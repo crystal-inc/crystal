@@ -491,17 +491,28 @@ export class SceneGraph {
     const touched = new Map<string, Set<keyof NodeComponents>>();
     const parentChanges = new Set<string>();
     const parentsWithReorder = new Set<string | null>();
+    const parentsAffected = new Set<string | null>();
 
     for (const event of sorted) {
       if (event.target === this.yNodes) {
         for (const [key, change] of event.changes.keys) {
           if (change.action === 'add') {
             nodeOps.set(key, 'added');
+            // New parent: read from the freshly-set yNode (shadow isn't
+            // populated yet — that happens in Phase 1).
+            const yNode = this.yNodes.get(key);
+            parentsAffected.add((yNode?.get(SYS_PARENT_ID) as string | null | undefined) ?? null);
           } else if (change.action === 'update') {
             // Y.Map reports delete+set of the same key in one txn as `update`.
             nodeOps.set(key, 'recreated');
+            // Old parent: pre-batch shadow still holds it.
+            parentsAffected.add(this.shadow.get(key)?.parentId ?? null);
+            // New parent: freshly-set yNode.
+            const yNode = this.yNodes.get(key);
+            parentsAffected.add((yNode?.get(SYS_PARENT_ID) as string | null | undefined) ?? null);
           } else if (change.action === 'delete') {
             nodeOps.set(key, 'removed');
+            parentsAffected.add(this.shadow.get(key)?.parentId ?? null);
           }
         }
         continue;
@@ -517,7 +528,14 @@ export class SceneGraph {
 
       const prefixes = touched.get(nodeId) ?? new Set<keyof NodeComponents>();
       for (const key of event.changes.keys.keys()) {
-        if (key === SYS_PARENT_ID || key === SYS_INDEX) parentChanges.add(nodeId);
+        if (key === SYS_PARENT_ID || key === SYS_INDEX) {
+          parentChanges.add(nodeId);
+          // Old parent: pre-batch shadow. New parent: freshly-written yNode.
+          const oldParent = this.shadow.get(nodeId)?.parentId ?? null;
+          parentsAffected.add(oldParent);
+          const yNode = this.yNodes.get(nodeId);
+          parentsAffected.add((yNode?.get(SYS_PARENT_ID) as string | null | undefined) ?? null);
+        }
         if (key === SYS_INDEX) {
           // Track the parent whose child ordering is affected. The shadow
           // still holds the pre-batch parentId (rebuild runs below), which
@@ -541,7 +559,7 @@ export class SceneGraph {
       touched,
       parentChanges,
       parentsWithReorder,
-      parentsAffected: new Set<string | null>(),
+      parentsAffected,
       empty: nodeOps.size === 0 && touched.size === 0,
     };
   }
@@ -616,7 +634,8 @@ export class SceneGraph {
     }
   }
 
-  /** Phase 1b — bump counters, compute parentsAffected, drop stale caches. */
+  /** Phase 1b — bump counters, drop stale caches. parentsAffected is computed
+   *  up front in `scanEvents` (phase purity: scan computes, apply applies). */
   private invalidateCaches(batch: ObserverBatch): void {
     this.versionCounter++;
     let structural = 0;
@@ -625,24 +644,6 @@ export class SceneGraph {
     }
     if (structural > 0 || batch.parentChanges.size) {
       this.structuralCounter++;
-    }
-
-    // Compute parentsAffected from the now-updated shadow before caches
-    // are dropped, so Phase 3 subscribers read fresh sorted-children lists.
-    for (const [id, op] of batch.nodeOps) {
-      if (op === 'added' || op === 'recreated') {
-        const n = this.shadow.get(id);
-        batch.parentsAffected.add(n?.parentId ?? null);
-      }
-      if (op === 'removed' || op === 'recreated') {
-        // Recreation may change parentId — invalidate both old and new.
-        const prev = this.removedShadows.get(id);
-        batch.parentsAffected.add(prev?.parentId ?? null);
-      }
-    }
-    for (const id of batch.parentChanges) {
-      const n = this.shadow.get(id);
-      batch.parentsAffected.add(n?.parentId ?? null);
     }
 
     // Invalidate cached views before fan-out.
