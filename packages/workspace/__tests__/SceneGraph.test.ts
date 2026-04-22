@@ -196,6 +196,58 @@ describe('SceneGraph MVP', () => {
     });
   });
 
+  describe('optional components', () => {
+    it('cornerRadius write + clear', () => {
+      const { graph } = freshGraph();
+      graph.addNode(makeRect('a'));
+      graph.updateComponent('a', 'cornerRadius', { cornerRadius: 8 });
+      expect(graph.getNode('a')?.components.cornerRadius?.cornerRadius).toBe(8);
+      graph.removeComponent('a', 'cornerRadius');
+      expect(graph.getNode('a')?.components.cornerRadius).toBeUndefined();
+    });
+
+    it('text content writes as Y.Text under the hood', () => {
+      const { graph } = freshGraph();
+      graph.addNode({
+        ...makeRect('t'),
+        type: 'text',
+        components: {
+          transform: { x: 0, y: 0, width: 100, height: 50, rotation: 0 },
+          appearance: { opacity: 1, visible: true, locked: false, blendMode: 'normal' },
+          text: {
+            content: 'Hello', fontSize: 16, fontFamily: 'Inter', fontWeight: 400,
+            lineHeight: 'auto', letterSpacing: 0, paragraphSpacing: 0,
+            textAlign: 'left', verticalAlign: 'top', autoResize: 'width',
+            textDecoration: 'none', textTransform: 'none',
+          },
+        },
+      });
+      expect(graph.getNode('t')?.components.text?.content).toBe('Hello');
+      graph.updateComponent('t', 'text', { content: 'World' });
+      expect(graph.getNode('t')?.components.text?.content).toBe('World');
+    });
+
+    it('image, arrowheads, points, path round-trip', () => {
+      const { graph } = freshGraph();
+      graph.addNode({
+        ...makeRect('n'),
+        components: {
+          transform: { x: 0, y: 0, width: 100, height: 50, rotation: 0 },
+          appearance: { opacity: 1, visible: true, locked: false, blendMode: 'normal' },
+          image: { src: 'data:png', fit: 'fill' },
+          arrowheads: { startArrowhead: 'none', endArrowhead: 'arrow' },
+          points: { points: [[0, 0], [10, 10]] },
+          path: { subPaths: [], fillRule: 'nonzero' },
+        },
+      });
+      const n = graph.getNode('n')!;
+      expect(n.components.image?.src).toBe('data:png');
+      expect(n.components.arrowheads?.endArrowhead).toBe('arrow');
+      expect(n.components.points?.points).toEqual([[0, 0], [10, 10]]);
+      expect(n.components.path?.fillRule).toBe('nonzero');
+    });
+  });
+
   describe('re-entrancy guard', () => {
     it('throws in dev when a hook synchronously mutates the graph', () => {
       const { graph } = freshGraph();

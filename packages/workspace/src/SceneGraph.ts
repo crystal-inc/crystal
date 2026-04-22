@@ -27,20 +27,60 @@ import {
   APPEARANCE_LOCKED,
   APPEARANCE_OPACITY,
   APPEARANCE_VISIBLE,
+  ARROWHEADS_END,
+  ARROWHEADS_START,
+  BINDINGS,
+  CHILDREN_CLIP,
+  COMPONENT_IS_COMPONENT,
+  COMPONENT_SET_DEFAULT_VARIANT_ID,
   CORNER_RADIUS,
-  componentPrefixOf,
+  CORNER_SMOOTHING,
+  EFFECTS,
+  FILLS,
+  IMAGE_FIT,
+  IMAGE_SRC,
+  INSTANCE_ACTIVE_VARIANT_ID,
+  INSTANCE_MAIN_COMPONENT_ID,
+  MODE_OVERRIDES,
+  PATH,
+  POINTS,
+  STROKES,
   SYS_ID,
   SYS_INDEX,
   SYS_NAME,
   SYS_PARENT_ID,
   SYS_TYPE,
   SYS_VERSION,
+  TEXT_ALIGN,
+  TEXT_AUTO_RESIZE,
+  TEXT_CONTENT,
+  TEXT_DECORATION,
+  TEXT_FONT_FAMILY,
+  TEXT_FONT_SIZE,
+  TEXT_FONT_WEIGHT,
+  TEXT_LETTER_SPACING,
+  TEXT_LINE_HEIGHT,
+  TEXT_PARAGRAPH_SPACING,
+  TEXT_TRANSFORM,
+  TEXT_VERTICAL_ALIGN,
   TRANSFORM_HEIGHT,
   TRANSFORM_ROTATION,
   TRANSFORM_WIDTH,
   TRANSFORM_X,
   TRANSFORM_Y,
+  componentPrefixOf,
 } from './sceneKeys';
+import type {
+  ArrowheadComponent,
+  ChildrenComponent,
+  ImageComponent,
+  PathComponent,
+  PointsComponent,
+  TextComponent,
+  VariableBindingsComponent,
+  VariableModeOverridesComponent,
+} from '@repo/engine/nodes';
+import type { Fill, Stroke, Effect } from '@repo/paint';
 import { compareIndices, indexAfter, indexBetween } from './FractionalIndex';
 
 const IS_DEV = typeof process !== 'undefined' && process.env?.NODE_ENV !== 'production';
@@ -316,7 +356,30 @@ export class SceneGraph {
     if (node.components.cornerRadius) {
       yNode.set(CORNER_RADIUS, node.components.cornerRadius.cornerRadius);
     }
-    // Other components wired in follow-up commits as callers land.
+    if (node.components.cornerSmoothing) {
+      yNode.set(CORNER_SMOOTHING, node.components.cornerSmoothing.cornerSmoothing);
+    }
+    if (node.components.children) {
+      yNode.set(CHILDREN_CLIP, node.components.children.clipContent ?? false);
+    }
+    if (node.components.text) writeText(yNode, node.components.text);
+    if (node.components.image) writeImage(yNode, node.components.image);
+    if (node.components.points) yNode.set(POINTS, deepCloneJSON(node.components.points.points));
+    if (node.components.arrowheads) writeArrowheads(yNode, node.components.arrowheads);
+    if (node.components.path) yNode.set(PATH, deepCloneJSON(node.components.path));
+    if (node.components.component?.isComponent) yNode.set(COMPONENT_IS_COMPONENT, true);
+    if (node.components.componentSet) {
+      yNode.set(COMPONENT_SET_DEFAULT_VARIANT_ID, node.components.componentSet.defaultVariantId);
+    }
+    if (node.components.instance) {
+      yNode.set(INSTANCE_MAIN_COMPONENT_ID, node.components.instance.mainComponentId);
+      yNode.set(INSTANCE_ACTIVE_VARIANT_ID, node.components.instance.activeVariantId);
+    }
+    if (node.components.fills) writeArrayCollection(yNode, FILLS, node.components.fills.fills as unknown as ReadonlyArray<Record<string, unknown>>);
+    if (node.components.strokes) writeArrayCollection(yNode, STROKES, node.components.strokes.strokes as unknown as ReadonlyArray<Record<string, unknown>>);
+    if (node.components.effects) writeArrayCollection(yNode, EFFECTS, node.components.effects.effects as unknown as ReadonlyArray<Record<string, unknown>>);
+    if (node.components.variableBindings) writeBindings(yNode, node.components.variableBindings);
+    if (node.components.variableModeOverrides) writeModeOverrides(yNode, node.components.variableModeOverrides);
     return yNode;
   }
 
@@ -502,6 +565,74 @@ function writeComponentPartial<K extends keyof NodeComponents>(
       if (p.cornerRadius !== undefined) yNode.set(CORNER_RADIUS, p.cornerRadius);
       return;
     }
+    case 'cornerSmoothing': {
+      const p = partial as Partial<NonNullable<NodeComponents['cornerSmoothing']>>;
+      if (p.cornerSmoothing !== undefined) yNode.set(CORNER_SMOOTHING, p.cornerSmoothing);
+      return;
+    }
+    case 'children': {
+      const p = partial as Partial<ChildrenComponent>;
+      if (p.clipContent !== undefined) yNode.set(CHILDREN_CLIP, p.clipContent);
+      return;
+    }
+    case 'text': {
+      writeTextPartial(yNode, partial as Partial<TextComponent>);
+      return;
+    }
+    case 'image': {
+      const p = partial as Partial<ImageComponent>;
+      if (p.src !== undefined) yNode.set(IMAGE_SRC, p.src);
+      if (p.fit !== undefined) yNode.set(IMAGE_FIT, p.fit);
+      return;
+    }
+    case 'points': {
+      const p = partial as Partial<PointsComponent>;
+      if (p.points !== undefined) yNode.set(POINTS, deepCloneJSON(p.points));
+      return;
+    }
+    case 'arrowheads': {
+      const p = partial as Partial<ArrowheadComponent>;
+      if (p.startArrowhead !== undefined) yNode.set(ARROWHEADS_START, p.startArrowhead);
+      if (p.endArrowhead !== undefined) yNode.set(ARROWHEADS_END, p.endArrowhead);
+      return;
+    }
+    case 'path': {
+      const p = partial as Partial<PathComponent>;
+      // Path is stored as a single JSON blob; merge partial into current value.
+      const cur = (yNode.get(PATH) as PathComponent | undefined) ?? {
+        subPaths: [], fillRule: 'nonzero' as const,
+      };
+      yNode.set(PATH, deepCloneJSON({ ...cur, ...p }));
+      return;
+    }
+    case 'component': {
+      const p = partial as Partial<NonNullable<NodeComponents['component']>>;
+      if (p.isComponent !== undefined) yNode.set(COMPONENT_IS_COMPONENT, p.isComponent);
+      return;
+    }
+    case 'componentSet': {
+      const p = partial as Partial<NonNullable<NodeComponents['componentSet']>>;
+      if (p.defaultVariantId !== undefined) yNode.set(COMPONENT_SET_DEFAULT_VARIANT_ID, p.defaultVariantId);
+      return;
+    }
+    case 'instance': {
+      const p = partial as Partial<NonNullable<NodeComponents['instance']>>;
+      if (p.mainComponentId !== undefined) yNode.set(INSTANCE_MAIN_COMPONENT_ID, p.mainComponentId);
+      if (p.activeVariantId !== undefined) yNode.set(INSTANCE_ACTIVE_VARIANT_ID, p.activeVariantId);
+      return;
+    }
+    case 'fills':
+    case 'strokes':
+    case 'effects':
+      // Collection setters via setFills / setStrokes / setEffects on the
+      // SceneGraph instance; updateComponent doesn't handle arrays.
+      return;
+    case 'variableBindings':
+      writeBindings(yNode, partial as unknown as VariableBindingsComponent);
+      return;
+    case 'variableModeOverrides':
+      writeModeOverrides(yNode, partial as unknown as VariableModeOverridesComponent);
+      return;
     default:
       return;
   }
@@ -530,10 +661,118 @@ function writeAppearancePartial(
 
 function clearComponent(yNode: Y.Map<unknown>, key: keyof NodeComponents): void {
   switch (key) {
-    case 'cornerRadius':
-      yNode.delete(CORNER_RADIUS);
+    case 'cornerRadius':        yNode.delete(CORNER_RADIUS); return;
+    case 'cornerSmoothing':     yNode.delete(CORNER_SMOOTHING); return;
+    case 'children':            yNode.delete(CHILDREN_CLIP); return;
+    case 'text':
+      yNode.delete(TEXT_CONTENT);
+      yNode.delete(TEXT_FONT_SIZE); yNode.delete(TEXT_FONT_FAMILY); yNode.delete(TEXT_FONT_WEIGHT);
+      yNode.delete(TEXT_LINE_HEIGHT); yNode.delete(TEXT_LETTER_SPACING); yNode.delete(TEXT_PARAGRAPH_SPACING);
+      yNode.delete(TEXT_ALIGN); yNode.delete(TEXT_VERTICAL_ALIGN); yNode.delete(TEXT_AUTO_RESIZE);
+      yNode.delete(TEXT_DECORATION); yNode.delete(TEXT_TRANSFORM);
       return;
+    case 'image':               yNode.delete(IMAGE_SRC); yNode.delete(IMAGE_FIT); return;
+    case 'points':              yNode.delete(POINTS); return;
+    case 'arrowheads':          yNode.delete(ARROWHEADS_START); yNode.delete(ARROWHEADS_END); return;
+    case 'path':                yNode.delete(PATH); return;
+    case 'component':           yNode.delete(COMPONENT_IS_COMPONENT); return;
+    case 'componentSet':        yNode.delete(COMPONENT_SET_DEFAULT_VARIANT_ID); return;
+    case 'instance':
+      yNode.delete(INSTANCE_MAIN_COMPONENT_ID);
+      yNode.delete(INSTANCE_ACTIVE_VARIANT_ID);
+      return;
+    case 'fills':               yNode.delete(FILLS); return;
+    case 'strokes':             yNode.delete(STROKES); return;
+    case 'effects':             yNode.delete(EFFECTS); return;
+    case 'variableBindings':    yNode.delete(BINDINGS); return;
+    case 'variableModeOverrides': yNode.delete(MODE_OVERRIDES); return;
     default:
       return;
   }
+}
+
+function writeText(yNode: Y.Map<unknown>, t: TextComponent): void {
+  yNode.set(TEXT_CONTENT, new Y.Text(t.content));
+  yNode.set(TEXT_FONT_SIZE, t.fontSize);
+  yNode.set(TEXT_FONT_FAMILY, t.fontFamily);
+  yNode.set(TEXT_FONT_WEIGHT, t.fontWeight);
+  yNode.set(TEXT_LINE_HEIGHT, t.lineHeight);
+  yNode.set(TEXT_LETTER_SPACING, t.letterSpacing);
+  yNode.set(TEXT_PARAGRAPH_SPACING, t.paragraphSpacing);
+  yNode.set(TEXT_ALIGN, t.textAlign);
+  yNode.set(TEXT_VERTICAL_ALIGN, t.verticalAlign);
+  yNode.set(TEXT_AUTO_RESIZE, t.autoResize);
+  yNode.set(TEXT_DECORATION, t.textDecoration);
+  yNode.set(TEXT_TRANSFORM, t.textTransform);
+}
+
+function writeTextPartial(yNode: Y.Map<unknown>, p: Partial<TextComponent>): void {
+  if (p.content !== undefined) {
+    const existing = yNode.get(TEXT_CONTENT) as Y.Text | undefined;
+    if (existing) {
+      existing.delete(0, existing.length);
+      existing.insert(0, p.content);
+    } else {
+      yNode.set(TEXT_CONTENT, new Y.Text(p.content));
+    }
+  }
+  if (p.fontSize !== undefined) yNode.set(TEXT_FONT_SIZE, p.fontSize);
+  if (p.fontFamily !== undefined) yNode.set(TEXT_FONT_FAMILY, p.fontFamily);
+  if (p.fontWeight !== undefined) yNode.set(TEXT_FONT_WEIGHT, p.fontWeight);
+  if (p.lineHeight !== undefined) yNode.set(TEXT_LINE_HEIGHT, p.lineHeight);
+  if (p.letterSpacing !== undefined) yNode.set(TEXT_LETTER_SPACING, p.letterSpacing);
+  if (p.paragraphSpacing !== undefined) yNode.set(TEXT_PARAGRAPH_SPACING, p.paragraphSpacing);
+  if (p.textAlign !== undefined) yNode.set(TEXT_ALIGN, p.textAlign);
+  if (p.verticalAlign !== undefined) yNode.set(TEXT_VERTICAL_ALIGN, p.verticalAlign);
+  if (p.autoResize !== undefined) yNode.set(TEXT_AUTO_RESIZE, p.autoResize);
+  if (p.textDecoration !== undefined) yNode.set(TEXT_DECORATION, p.textDecoration);
+  if (p.textTransform !== undefined) yNode.set(TEXT_TRANSFORM, p.textTransform);
+}
+
+function writeImage(yNode: Y.Map<unknown>, i: ImageComponent): void {
+  yNode.set(IMAGE_SRC, i.src);
+  yNode.set(IMAGE_FIT, i.fit);
+}
+
+function writeArrowheads(yNode: Y.Map<unknown>, a: ArrowheadComponent): void {
+  yNode.set(ARROWHEADS_START, a.startArrowhead);
+  yNode.set(ARROWHEADS_END, a.endArrowhead);
+}
+
+function writeBindings(yNode: Y.Map<unknown>, b: VariableBindingsComponent): void {
+  const yMap = (yNode.get(BINDINGS) as Y.Map<unknown> | undefined) ?? new Y.Map();
+  if (!yNode.has(BINDINGS)) yNode.set(BINDINGS, yMap);
+  // Whole-replace semantics: clear + set. Callers that want granular
+  // bind/unbind go through dedicated setBinding / removeBinding.
+  (yMap as Y.Map<unknown>).forEach((_v, k) => (yMap as Y.Map<unknown>).delete(k));
+  for (const [k, v] of Object.entries(b.bindings)) {
+    (yMap as Y.Map<unknown>).set(k, v);
+  }
+}
+
+function writeModeOverrides(yNode: Y.Map<unknown>, m: VariableModeOverridesComponent): void {
+  const yMap = (yNode.get(MODE_OVERRIDES) as Y.Map<string> | undefined) ?? new Y.Map<string>();
+  if (!yNode.has(MODE_OVERRIDES)) yNode.set(MODE_OVERRIDES, yMap);
+  (yMap as Y.Map<string>).forEach((_v, k) => (yMap as Y.Map<string>).delete(k));
+  for (const [k, v] of Object.entries(m.overrides)) {
+    (yMap as Y.Map<string>).set(k, v);
+  }
+}
+
+function writeArrayCollection(
+  yNode: Y.Map<unknown>,
+  key: string,
+  items: ReadonlyArray<Record<string, unknown>>,
+): void {
+  const arr = new Y.Array<Y.Map<unknown>>();
+  yNode.set(key, arr);
+  for (const item of items) {
+    const ym = new Y.Map<unknown>();
+    for (const [k, v] of Object.entries(item)) ym.set(k, deepCloneJSON(v));
+    arr.push([ym]);
+  }
+}
+
+function deepCloneJSON<T>(v: T): T {
+  return JSON.parse(JSON.stringify(v));
 }
