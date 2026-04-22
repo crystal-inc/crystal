@@ -52,6 +52,7 @@ export class WorkspaceDoc {
   private readonly pageObserver: () => void;
   private persistence?: Persistence;
   private destroyed = false;
+  private sortedPagesCache: readonly WorkspacePage[] | null = null;
 
   constructor(opts: WorkspaceDocOptions) {
     this.ydoc = new Y.Doc();
@@ -135,7 +136,12 @@ export class WorkspaceDoc {
   // --- Pages ---
 
   getPages(): readonly WorkspacePage[] {
-    return [...this.pages.values()].sort((a, b) => (a.index < b.index ? -1 : a.index > b.index ? 1 : 0));
+    if (this.sortedPagesCache) return this.sortedPagesCache;
+    const sorted = [...this.pages.values()].sort((a, b) =>
+      a.index < b.index ? -1 : a.index > b.index ? 1 : 0,
+    );
+    this.sortedPagesCache = sorted;
+    return sorted;
   }
 
   getPage(id: string): WorkspacePage | undefined {
@@ -210,6 +216,7 @@ export class WorkspaceDoc {
         this.undo.addToScope(this.pages.get(id)!.yNodes as Y.AbstractType<unknown>);
       }
     });
+    this.sortedPagesCache = null;
   }
 
   private lastPageIndex(): string | null {
