@@ -72,22 +72,6 @@ export function ModeSelector() {
                 <div className="px-3 pt-2 pb-1 text-[10px] font-medium text-[var(--foreground-muted)] uppercase tracking-wide">
                   {collection.name}
                 </div>
-                {/* Explicit "None" option lets users clear the collection's active mode. */}
-                <button
-                  type="button"
-                  className={`w-full text-left px-3 py-1 text-[11px] transition-colors ${
-                    !activeModes.has(collection.id)
-                      ? 'text-[var(--foreground)] bg-[var(--surface-hover)]'
-                      : 'text-[var(--foreground-muted)] hover:bg-[var(--surface-hover)]'
-                  }`}
-                  onClick={() => {
-                    clearActiveVariableMode(collection.id);
-                    setDropdownOpen(false);
-                  }}
-                >
-                  {!activeModes.has(collection.id) && <span className="mr-1">✓</span>}
-                  <span className="italic">None</span>
-                </button>
                 {collection.modeIds.map((modeId) => {
                   const mode = modes.get(modeId);
                   if (!mode) return null;
