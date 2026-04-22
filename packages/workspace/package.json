@@ -1,0 +1,30 @@
+{
+  "name": "@repo/workspace",
+  "sideEffects": false,
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "test": "vitest run",
+    "test:watch": "vitest --watch",
+    "check-types": "tsc --noEmit",
+    "lint": "eslint . --max-warnings 0"
+  },
+  "devDependencies": {
+    "@repo/typescript-config": "workspace:*",
+    "fake-indexeddb": "^6.0.0",
+    "typescript": "5.9.2",
+    "vitest": "^3.2.1"
+  },
+  "dependencies": {
+    "@repo/engine": "workspace:*",
+    "@repo/paint": "workspace:*",
+    "@repo/shared": "workspace:*",
+    "jittered-fractional-indexing": "^1.0.1",
+    "y-indexeddb": "^9.0.12",
+    "yjs": "^13.6.30"
+  }
+}
