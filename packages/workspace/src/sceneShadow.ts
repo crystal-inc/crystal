@@ -118,125 +118,164 @@ export function rebuildShadow(
   prev?: BaseNode,
   touched?: ReadonlySet<keyof NodeComponents>,
 ): BaseNode {
-  const components = prev && touched
-    ? ({ ...prev.components } as NodeComponents)
-    : ({} as NodeComponents);
+  // Mutable dictionary form; narrowed back to NodeComponents at return.
+  const components: { [K in keyof NodeComponents]?: NodeComponents[K] } =
+    prev && touched ? { ...prev.components } : {};
 
   const prefixes = touched ?? new Set<keyof NodeComponents>(ALL_COMPONENT_PREFIXES);
 
   for (const prefix of prefixes) {
-    const value = readComponent(yNode, prefix);
-    if (value === undefined) {
-      delete (components as unknown as Record<string, unknown>)[prefix];
-    } else {
-      (components as unknown as Record<string, unknown>)[prefix] = value;
-    }
+    assignComponent(components, yNode, prefix);
   }
 
   // Required components must always be present on a final POJO even if we
-  // skipped them in the touched pass (defensive — callers should always
-  // include transform/appearance in the touched set after a structural add).
-  if (!components.transform) {
-    components.transform = readComponent(yNode, 'transform') as NonNullable<NodeComponents['transform']>;
-  }
-  if (!components.appearance) {
-    components.appearance = readComponent(yNode, 'appearance') as NonNullable<NodeComponents['appearance']>;
-  }
+  // skipped them in the touched pass.
+  if (!components.transform) assignComponent(components, yNode, 'transform');
+  if (!components.appearance) assignComponent(components, yNode, 'appearance');
 
   const node: BaseNode = {
     id: yNode.get(SYS_ID) as string,
     type: yNode.get(SYS_TYPE) as NodeType,
     name: (yNode.get(SYS_NAME) as string | undefined) ?? '',
     parentId: (yNode.get(SYS_PARENT_ID) as string | null | undefined) ?? null,
-    components,
+    components: components as NodeComponents,
   };
 
   return IS_DEV ? Object.freeze(node) : node;
 }
 
-/** Read one component's POJO from its Y.Map keys. Returns `undefined` when absent. */
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-function readComponent(yNode: Y.Map<unknown>, prefix: keyof NodeComponents): any {
+/** Read one component's POJO from its Y.Map keys into the passed slot. */
+function assignComponent(
+  components: { [K in keyof NodeComponents]?: NodeComponents[K] },
+  yNode: Y.Map<unknown>,
+  prefix: keyof NodeComponents,
+): void {
   switch (prefix) {
     case 'transform':
-      return {
+      components.transform = {
         x: yNode.get(TRANSFORM_X) as number,
         y: yNode.get(TRANSFORM_Y) as number,
         width: yNode.get(TRANSFORM_WIDTH) as number,
         height: yNode.get(TRANSFORM_HEIGHT) as number,
         rotation: yNode.get(TRANSFORM_ROTATION) as number,
       };
+      return;
     case 'appearance':
-      return {
+      components.appearance = {
         opacity: yNode.get(APPEARANCE_OPACITY) as number,
         visible: yNode.get(APPEARANCE_VISIBLE) as boolean,
         locked: yNode.get(APPEARANCE_LOCKED) as boolean,
         blendMode: yNode.get(APPEARANCE_BLEND_MODE) as AppearanceComponent['blendMode'],
       };
+      return;
     case 'cornerRadius':
-      return yNode.has(CORNER_RADIUS)
-        ? { cornerRadius: yNode.get(CORNER_RADIUS) as CornerRadiusComponent['cornerRadius'] }
-        : undefined;
+      if (yNode.has(CORNER_RADIUS)) {
+        components.cornerRadius = {
+          cornerRadius: yNode.get(CORNER_RADIUS) as CornerRadiusComponent['cornerRadius'],
+        };
+      } else {
+        delete components.cornerRadius;
+      }
+      return;
     case 'cornerSmoothing':
-      return yNode.has(CORNER_SMOOTHING)
-        ? { cornerSmoothing: yNode.get(CORNER_SMOOTHING) as number }
-        : undefined;
+      if (yNode.has(CORNER_SMOOTHING)) {
+        components.cornerSmoothing = { cornerSmoothing: yNode.get(CORNER_SMOOTHING) as number };
+      } else {
+        delete components.cornerSmoothing;
+      }
+      return;
     case 'children':
-      // `childrenIds` is derived from the parent-link index at the SceneGraph
-      // level; sceneShadow cannot see it here. The SceneGraph layer injects
-      // the computed childrenIds before freezing the node.
-      return yNode.has(CHILDREN_CLIP)
-        ? ({ childrenIds: [], clipContent: yNode.get(CHILDREN_CLIP) as boolean, layout: null } as ChildrenComponent)
-        : undefined;
+      // `childrenIds` is injected by SceneGraph (parent-link index).
+      if (yNode.has(CHILDREN_CLIP)) {
+        const clipContent = yNode.get(CHILDREN_CLIP) as boolean;
+        const existing: ChildrenComponent = components.children ?? { childrenIds: [], clipContent, layout: null };
+        components.children = { ...existing, clipContent };
+      } else {
+        delete components.children;
+      }
+      return;
     case 'fills':
-      return readFills(yNode);
+      components.fills = readFills(yNode);
+      if (!components.fills) delete components.fills;
+      return;
     case 'strokes':
-      return readStrokes(yNode);
+      components.strokes = readStrokes(yNode);
+      if (!components.strokes) delete components.strokes;
+      return;
     case 'effects':
-      return readEffects(yNode);
+      components.effects = readEffects(yNode);
+      if (!components.effects) delete components.effects;
+      return;
     case 'text':
-      return yNode.has(TEXT_CONTENT) ? readText(yNode) : undefined;
+      if (yNode.has(TEXT_CONTENT)) components.text = readText(yNode);
+      else delete components.text;
+      return;
     case 'points':
-      return yNode.has(POINTS)
-        ? ({ points: yNode.get(POINTS) as [number, number][] } as PointsComponent)
-        : undefined;
+      if (yNode.has(POINTS)) {
+        components.points = { points: yNode.get(POINTS) as [number, number][] };
+      } else {
+        delete components.points;
+      }
+      return;
     case 'arrowheads':
-      return yNode.has(ARROWHEADS_START) || yNode.has(ARROWHEADS_END)
-        ? ({
-            startArrowhead: (yNode.get(ARROWHEADS_START) as ArrowheadComponent['startArrowhead']) ?? 'none',
-            endArrowhead: (yNode.get(ARROWHEADS_END) as ArrowheadComponent['endArrowhead']) ?? 'none',
-          } as ArrowheadComponent)
-        : undefined;
+      if (yNode.has(ARROWHEADS_START) || yNode.has(ARROWHEADS_END)) {
+        components.arrowheads = {
+          startArrowhead: (yNode.get(ARROWHEADS_START) as ArrowheadComponent['startArrowhead']) ?? 'none',
+          endArrowhead: (yNode.get(ARROWHEADS_END) as ArrowheadComponent['endArrowhead']) ?? 'none',
+        };
+      } else {
+        delete components.arrowheads;
+      }
+      return;
     case 'image':
-      return yNode.has(IMAGE_SRC)
-        ? ({
-            src: yNode.get(IMAGE_SRC) as string,
-            fit: yNode.get(IMAGE_FIT) as ImageComponent['fit'],
-          } as ImageComponent)
-        : undefined;
+      if (yNode.has(IMAGE_SRC)) {
+        components.image = {
+          src: yNode.get(IMAGE_SRC) as string,
+          fit: yNode.get(IMAGE_FIT) as ImageComponent['fit'],
+        };
+      } else {
+        delete components.image;
+      }
+      return;
     case 'path':
-      return yNode.has(PATH) ? (yNode.get(PATH) as PathComponent) : undefined;
+      if (yNode.has(PATH)) components.path = yNode.get(PATH) as PathComponent;
+      else delete components.path;
+      return;
     case 'component':
-      return yNode.get(COMPONENT_IS_COMPONENT)
-        ? ({ isComponent: true } as ComponentComponent)
-        : undefined;
+      if (yNode.get(COMPONENT_IS_COMPONENT)) components.component = { isComponent: true };
+      else delete components.component;
+      return;
     case 'componentSet':
-      return yNode.has(COMPONENT_SET_DEFAULT_VARIANT_ID)
-        ? ({ defaultVariantId: yNode.get(COMPONENT_SET_DEFAULT_VARIANT_ID) as string } as ComponentSetComponent)
-        : undefined;
+      if (yNode.has(COMPONENT_SET_DEFAULT_VARIANT_ID)) {
+        components.componentSet = {
+          defaultVariantId: yNode.get(COMPONENT_SET_DEFAULT_VARIANT_ID) as string,
+        };
+      } else {
+        delete components.componentSet;
+      }
+      return;
     case 'instance':
-      return yNode.has(INSTANCE_MAIN_COMPONENT_ID)
-        ? ({
-            mainComponentId: yNode.get(INSTANCE_MAIN_COMPONENT_ID) as string,
-            activeVariantId: yNode.get(INSTANCE_ACTIVE_VARIANT_ID) as string,
-          } as InstanceComponent)
-        : undefined;
-    case 'variableBindings':
-      return readBindings(yNode);
-    case 'variableModeOverrides':
-      return readModeOverrides(yNode);
-    default:
-      return undefined;
+      if (yNode.has(INSTANCE_MAIN_COMPONENT_ID)) {
+        components.instance = {
+          mainComponentId: yNode.get(INSTANCE_MAIN_COMPONENT_ID) as string,
+          activeVariantId: yNode.get(INSTANCE_ACTIVE_VARIANT_ID) as string,
+        };
+      } else {
+        delete components.instance;
+      }
+      return;
+    case 'variableBindings': {
+      const bindings = readBindings(yNode);
+      if (bindings) components.variableBindings = bindings;
+      else delete components.variableBindings;
+      return;
+    }
+    case 'variableModeOverrides': {
+      const overrides = readModeOverrides(yNode);
+      if (overrides) components.variableModeOverrides = overrides;
+      else delete components.variableModeOverrides;
+      return;
+    }
   }
 }
 

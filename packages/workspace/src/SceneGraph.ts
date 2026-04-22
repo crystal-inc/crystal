@@ -375,9 +375,9 @@ export class SceneGraph {
       yNode.set(INSTANCE_MAIN_COMPONENT_ID, node.components.instance.mainComponentId);
       yNode.set(INSTANCE_ACTIVE_VARIANT_ID, node.components.instance.activeVariantId);
     }
-    if (node.components.fills) writeArrayCollection(yNode, FILLS, node.components.fills.fills as unknown as ReadonlyArray<Record<string, unknown>>);
-    if (node.components.strokes) writeArrayCollection(yNode, STROKES, node.components.strokes.strokes as unknown as ReadonlyArray<Record<string, unknown>>);
-    if (node.components.effects) writeArrayCollection(yNode, EFFECTS, node.components.effects.effects as unknown as ReadonlyArray<Record<string, unknown>>);
+    if (node.components.fills) writeArrayCollection(yNode, FILLS, node.components.fills.fills);
+    if (node.components.strokes) writeArrayCollection(yNode, STROKES, node.components.strokes.strokes);
+    if (node.components.effects) writeArrayCollection(yNode, EFFECTS, node.components.effects.effects);
     if (node.components.variableBindings) writeBindings(yNode, node.components.variableBindings);
     if (node.components.variableModeOverrides) writeModeOverrides(yNode, node.components.variableModeOverrides);
     return yNode;
@@ -628,10 +628,10 @@ function writeComponentPartial<K extends keyof NodeComponents>(
       // SceneGraph instance; updateComponent doesn't handle arrays.
       return;
     case 'variableBindings':
-      writeBindings(yNode, partial as unknown as VariableBindingsComponent);
+      writeBindings(yNode, partial as Partial<VariableBindingsComponent>);
       return;
     case 'variableModeOverrides':
-      writeModeOverrides(yNode, partial as unknown as VariableModeOverridesComponent);
+      writeModeOverrides(yNode, partial as Partial<VariableModeOverridesComponent>);
       return;
     default:
       return;
@@ -739,30 +739,36 @@ function writeArrowheads(yNode: Y.Map<unknown>, a: ArrowheadComponent): void {
   yNode.set(ARROWHEADS_END, a.endArrowhead);
 }
 
-function writeBindings(yNode: Y.Map<unknown>, b: VariableBindingsComponent): void {
-  const yMap = (yNode.get(BINDINGS) as Y.Map<unknown> | undefined) ?? new Y.Map();
-  if (!yNode.has(BINDINGS)) yNode.set(BINDINGS, yMap);
-  // Whole-replace semantics: clear + set. Callers that want granular
-  // bind/unbind go through dedicated setBinding / removeBinding.
-  (yMap as Y.Map<unknown>).forEach((_v, k) => (yMap as Y.Map<unknown>).delete(k));
+function writeBindings(yNode: Y.Map<unknown>, b: Partial<VariableBindingsComponent>): void {
+  if (!b.bindings) return;
+  let yMap = yNode.get(BINDINGS) as Y.Map<unknown> | undefined;
+  if (!yMap) {
+    yMap = new Y.Map<unknown>();
+    yNode.set(BINDINGS, yMap);
+  }
+  yMap.forEach((_v, k) => yMap!.delete(k));
   for (const [k, v] of Object.entries(b.bindings)) {
-    (yMap as Y.Map<unknown>).set(k, v);
+    yMap.set(k, v);
   }
 }
 
-function writeModeOverrides(yNode: Y.Map<unknown>, m: VariableModeOverridesComponent): void {
-  const yMap = (yNode.get(MODE_OVERRIDES) as Y.Map<string> | undefined) ?? new Y.Map<string>();
-  if (!yNode.has(MODE_OVERRIDES)) yNode.set(MODE_OVERRIDES, yMap);
-  (yMap as Y.Map<string>).forEach((_v, k) => (yMap as Y.Map<string>).delete(k));
+function writeModeOverrides(yNode: Y.Map<unknown>, m: Partial<VariableModeOverridesComponent>): void {
+  if (!m.overrides) return;
+  let yMap = yNode.get(MODE_OVERRIDES) as Y.Map<string> | undefined;
+  if (!yMap) {
+    yMap = new Y.Map<string>();
+    yNode.set(MODE_OVERRIDES, yMap);
+  }
+  yMap.forEach((_v, k) => yMap!.delete(k));
   for (const [k, v] of Object.entries(m.overrides)) {
-    (yMap as Y.Map<string>).set(k, v);
+    yMap.set(k, v);
   }
 }
 
 function writeArrayCollection(
   yNode: Y.Map<unknown>,
   key: string,
-  items: ReadonlyArray<Record<string, unknown>>,
+  items: ReadonlyArray<object>,
 ): void {
   const arr = new Y.Array<Y.Map<unknown>>();
   yNode.set(key, arr);
