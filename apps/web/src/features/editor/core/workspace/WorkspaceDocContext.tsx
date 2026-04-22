@@ -65,9 +65,6 @@ export function useNode(graph: SceneGraph, nodeId: string): BaseNode | undefined
 export function useChildren(graph: SceneGraph, parentId: string | null): readonly string[] {
   return useSyncExternalStore(
     (cb) => graph.subscribeChildren(parentId, cb),
-    () =>
-      parentId === null
-        ? graph.getRootIds()
-        : graph.getChildren(parentId).map((n) => n.id),
+    () => graph.getChildIds(parentId),
   );
 }
