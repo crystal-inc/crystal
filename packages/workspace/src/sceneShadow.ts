@@ -80,8 +80,7 @@ import {
   TRANSFORM_X,
   TRANSFORM_Y,
 } from './sceneKeys';
-
-const IS_DEV = typeof process !== 'undefined' && process.env?.NODE_ENV !== 'production';
+import { IS_DEV } from './env';
 
 /**
  * Build a fresh `BaseNode` POJO from a Y.Map, reusing unchanged component

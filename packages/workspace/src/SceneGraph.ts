@@ -82,8 +82,7 @@ import type {
 } from '@repo/engine/nodes';
 import type { Fill, Stroke, Effect } from '@repo/paint';
 import { compareIndices, indexAfter, indexBetween } from './FractionalIndex';
-
-const IS_DEV = typeof process !== 'undefined' && process.env?.NODE_ENV !== 'production';
+import { IS_DEV } from './env';
 
 type NodeListener = (node: BaseNode | undefined) => void;
 type ChildrenListener = (childIds: readonly string[]) => void;
