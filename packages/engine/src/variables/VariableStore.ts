@@ -377,6 +377,16 @@ export class VariableStore {
     this.invalidateAndRebuild();
   }
 
+  /** Clear EVERY collection's active mode in one pass. Used when the user
+   *  manually overrides set statuses — matches Tokens Studio's behaviour
+   *  of exiting theme context the moment any set is toggled. */
+  clearAllActiveVariableModes(): void {
+    if (this.activeModes.size === 0) return;
+    this.activeModes.clear();
+    this.version++;
+    this.invalidateAndRebuild();
+  }
+
   getActiveVariableModes(): ReadonlyMap<string, string> {
     return this.activeModes;
   }
