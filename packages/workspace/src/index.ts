@@ -6,6 +6,12 @@
  */
 
 export { SceneGraph } from './SceneGraph';
+export type {
+  NodeListener,
+  ChildrenListener,
+  StructureListener,
+  AllListener,
+} from './SceneGraph';
 export { VariableStore } from './VariableStore';
 export { WorkspaceDoc, type WorkspaceDocOptions } from './WorkspaceDoc';
 export { WorkspacePage } from './WorkspacePage';

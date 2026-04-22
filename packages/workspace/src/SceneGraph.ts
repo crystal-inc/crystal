@@ -84,10 +84,10 @@ import { compareIndices, indexAfter, indexBetween } from './FractionalIndex';
 import { IS_DEV } from './env';
 import { deepClone, shallowEqual } from './utils';
 
-type NodeListener = (node: BaseNode | undefined) => void;
-type ChildrenListener = (childIds: readonly string[]) => void;
-type StructureListener = (change: { added: string[]; removed: string[] }) => void;
-type AllListener = (dirtyIds: ReadonlySet<string>) => void;
+export type NodeListener = (node: BaseNode | undefined) => void;
+export type ChildrenListener = (childIds: readonly string[]) => void;
+export type StructureListener = (change: { added: string[]; removed: string[] }) => void;
+export type AllListener = (dirtyIds: ReadonlySet<string>) => void;
 
 export class SceneGraph {
   private readonly ydoc: Y.Doc;
