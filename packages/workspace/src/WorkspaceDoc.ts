@@ -124,13 +124,24 @@ export class WorkspaceDoc {
     this.undo = new Undo(scope, this);
   }
 
-  /** Bind an IndexedDB provider. Resolves when initial sync is done. */
+  /** Bind an IndexedDB provider. Resolves when initial sync is done.
+   *  Failures (private browsing, quota, unsupported) are logged and the doc
+   *  continues to run without a local cache. */
   async attachPersistence(dbName: string): Promise<void> {
     if (this.destroyed) return;
     if (this.persistence) return;
-    this.persistence = new Persistence(dbName, this.ydoc);
-    await this.persistence.whenSynced();
-    if (this.destroyed) await this.persistence.destroy();
+    try {
+      this.persistence = new Persistence(dbName, this.ydoc);
+      await this.persistence.whenSynced();
+      if (this.destroyed) await this.persistence.destroy();
+    } catch (err) {
+      console.error('[WorkspaceDoc] Persistence failed; continuing without local cache', err);
+      this.persistence = undefined;
+    }
+  }
+
+  hasPersistence(): boolean {
+    return !!this.persistence;
   }
 
   // --- Pages ---
