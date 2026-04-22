@@ -63,6 +63,11 @@ export class ComponentRegistry {
 
   /** Full rebuild for a page — scan all nodes in the graph. Used after hydration. */
   rebuildPage(pageId: string, graph: SceneGraph): void {
+    // Drop stale entries first; otherwise a rebuild that produces an empty
+    // result silently preserves the previous set (the `ids.size === 0`
+    // branch below only wins when the assignment below runs against the
+    // freshly-cleared slot).
+    this.index.delete(pageId);
     const ids = new Set<string>();
     for (const [nodeId, node] of graph.getAllNodes()) {
       if (hasComponent(node, 'componentSet')) {
@@ -71,8 +76,6 @@ export class ComponentRegistry {
     }
     if (ids.size > 0) {
       this.index.set(pageId, ids);
-    } else {
-      this.index.delete(pageId);
     }
   }
 
