@@ -302,13 +302,18 @@ export class SceneGraph {
       this.sortedChildrenCache.set(parentId, empty);
       return empty;
     }
-    const sorted = [...set].sort((a, b) => {
-      const ai = this.yNodes.get(a)?.get(SYS_INDEX) as string | undefined;
-      const bi = this.yNodes.get(b)?.get(SYS_INDEX) as string | undefined;
-      const cmp = compareIndices(ai, bi);
+    // Pre-extract `[id, sys:index]` tuples so the comparator doesn't
+    // re-read from Y.Map on every pair — O(N) reads instead of O(N log N).
+    const entries: Array<readonly [string, string | undefined]> = [];
+    for (const id of set) {
+      entries.push([id, this.yNodes.get(id)?.get(SYS_INDEX) as string | undefined]);
+    }
+    entries.sort((a, b) => {
+      const cmp = compareIndices(a[1], b[1]);
       if (cmp !== 0) return cmp;
-      return a < b ? -1 : a > b ? 1 : 0;
+      return a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0;
     });
+    const sorted = entries.map(([id]) => id);
     this.sortedChildrenCache.set(parentId, sorted);
     return sorted;
   }
