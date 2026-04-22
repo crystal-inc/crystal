@@ -323,6 +323,39 @@ describe('SceneGraph MVP', () => {
     });
   });
 
+  describe('removeComponent guards', () => {
+    it('throws in dev when removing children component while descendants exist', () => {
+      const { graph } = freshGraph();
+      graph.addNode({
+        ...makeRect('frame'),
+        type: 'frame',
+        components: {
+          transform: { x: 0, y: 0, width: 100, height: 50, rotation: 0 },
+          appearance: { opacity: 1, visible: true, locked: false, blendMode: 'normal' },
+          children: { childrenIds: [], clipContent: false },
+        },
+      });
+      graph.addNode(makeRect('child'), 'frame');
+      expect(() => graph.removeComponent('frame', 'children')).toThrow(
+        /still has 1 child/,
+      );
+    });
+
+    it('allows removing children component when no descendants exist', () => {
+      const { graph } = freshGraph();
+      graph.addNode({
+        ...makeRect('frame'),
+        type: 'frame',
+        components: {
+          transform: { x: 0, y: 0, width: 100, height: 50, rotation: 0 },
+          appearance: { opacity: 1, visible: true, locked: false, blendMode: 'normal' },
+          children: { childrenIds: [], clipContent: false },
+        },
+      });
+      expect(() => graph.removeComponent('frame', 'children')).not.toThrow();
+    });
+  });
+
   describe('re-entrancy guard', () => {
     it('logs (not throws) when a hook synchronously mutates the graph; addNode still succeeds', () => {
       const { graph } = freshGraph();
