@@ -118,6 +118,7 @@ export class SceneGraph {
 
     for (const [id, yNode] of this.yNodes) {
       const node = rebuildShadow(yNode);
+      if (!node) continue;
       this.shadow.set(id, node);
       this.indexAdd(id, node.parentId ?? null);
     }
@@ -493,6 +494,7 @@ export class SceneGraph {
         const yNode = this.yNodes.get(id);
         if (!yNode) continue;
         const node = rebuildShadow(yNode);
+        if (!node) continue;
         this.shadow.set(id, node);
         this.indexAdd(id, node.parentId ?? null);
         this.changedNodeIds.add(id);
@@ -502,6 +504,7 @@ export class SceneGraph {
         if (!yNode) continue;
         const prev = this.shadow.get(id);
         const next = rebuildShadow(yNode, prev, prefixes);
+        if (!next) continue;
         this.shadow.set(id, next);
         if (prev && prev.parentId !== next.parentId) {
           this.indexMove(id, prev.parentId ?? null, next.parentId ?? null);

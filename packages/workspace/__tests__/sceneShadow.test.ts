@@ -44,7 +44,7 @@ describe('rebuildShadow', () => {
     const nodes = doc.getMap<Y.Map<unknown>>('nodes');
     doc.transact(() => nodes.set('n1', makeNode()));
 
-    const node = rebuildShadow(nodes.get('n1')!);
+    const node = rebuildShadow(nodes.get('n1')!)!;
     expect(node.id).toBe('n1');
     expect(node.type).toBe('rect');
     expect(node.name).toBe('Rectangle');
@@ -69,7 +69,7 @@ describe('rebuildShadow', () => {
     const nodes = doc.getMap<Y.Map<unknown>>('nodes');
     doc.transact(() => nodes.set('n1', makeNode()));
 
-    const node = rebuildShadow(nodes.get('n1')!);
+    const node = rebuildShadow(nodes.get('n1')!)!;
     expect(Object.isFrozen(node)).toBe(true);
   });
 
@@ -82,7 +82,7 @@ describe('rebuildShadow', () => {
       nodes.set('n1', n);
     });
 
-    const node = rebuildShadow(nodes.get('n1')!);
+    const node = rebuildShadow(nodes.get('n1')!)!;
     expect(node.components.cornerRadius).toEqual({ cornerRadius: 8 });
   });
 
@@ -91,7 +91,7 @@ describe('rebuildShadow', () => {
     const nodes = doc.getMap<Y.Map<unknown>>('nodes');
     doc.transact(() => nodes.set('n1', makeNode()));
 
-    const node = rebuildShadow(nodes.get('n1')!);
+    const node = rebuildShadow(nodes.get('n1')!)!;
     expect(node.components.cornerRadius).toBeUndefined();
   });
 
@@ -107,8 +107,8 @@ describe('rebuildShadow', () => {
       nodes.set('n1', n);
     });
 
-    const first = rebuildShadow(nodes.get('n1')!);
-    const second = rebuildShadow(nodes.get('n1')!, first, new Set(['transform']));
+    const first = rebuildShadow(nodes.get('n1')!)!;
+    const second = rebuildShadow(nodes.get('n1')!, first, new Set(['transform']))!;
 
     // Top-level object swapped
     expect(Object.is(first, second)).toBe(false);
@@ -129,7 +129,7 @@ describe('rebuildShadow', () => {
       nodes.set('n1', n);
     });
 
-    const withCR = rebuildShadow(nodes.get('n1')!);
+    const withCR = rebuildShadow(nodes.get('n1')!)!;
     expect(withCR.components.cornerRadius).toBeDefined();
 
     // Remove the cornerRadius key from Y.Map
@@ -139,7 +139,7 @@ describe('rebuildShadow', () => {
       nodes.get('n1')!,
       withCR,
       new Set(['cornerRadius']),
-    );
+    )!;
     expect(withoutCR.components.cornerRadius).toBeUndefined();
   });
 });
