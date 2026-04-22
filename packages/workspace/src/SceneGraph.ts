@@ -851,6 +851,7 @@ function writeArrayCollection(
 ): void {
   const arr = new Y.Array<Y.Map<unknown>>();
   yNode.set(key, arr);
+  const yMaps: Y.Map<unknown>[] = [];
   let prev: string | null = null;
   for (const item of items) {
     const ym = new Y.Map<unknown>();
@@ -858,7 +859,8 @@ function writeArrayCollection(
     const idx = indexAfter(prev);
     ym.set(SYS_INDEX, idx);
     prev = idx;
-    arr.push([ym]);
+    yMaps.push(ym);
   }
+  if (yMaps.length) arr.push(yMaps);
 }
 
