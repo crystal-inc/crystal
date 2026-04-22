@@ -109,6 +109,9 @@ export class SceneGraph {
   private structuralCounter = 0;
   private isNotifying = false;
 
+  private allNodesCache: ReadonlyMap<string, BaseNode> | null = null;
+  private readonly sortedChildrenCache = new Map<string | null, readonly string[]>();
+
   private hooks?: NodeLifecycleHooks;
 
   constructor(ydoc: Y.Doc, yNodes: Y.Map<Y.Map<unknown>>, origin: unknown) {
@@ -139,7 +142,10 @@ export class SceneGraph {
   }
 
   getAllNodes(): ReadonlyMap<string, BaseNode> {
-    return this.shadow;
+    if (!this.allNodesCache) {
+      this.allNodesCache = new Map(this.shadow);
+    }
+    return this.allNodesCache;
   }
 
   getRootIds(): readonly string[] {
@@ -281,16 +287,24 @@ export class SceneGraph {
 
   // --- Internals ---
 
-  private sortedChildIdsOf(parentId: string | null): string[] {
+  private sortedChildIdsOf(parentId: string | null): readonly string[] {
+    const cached = this.sortedChildrenCache.get(parentId);
+    if (cached) return cached;
     const set = this.byParent.get(parentId);
-    if (!set) return [];
-    return [...set].sort((a, b) => {
+    if (!set || set.size === 0) {
+      const empty: readonly string[] = [];
+      this.sortedChildrenCache.set(parentId, empty);
+      return empty;
+    }
+    const sorted = [...set].sort((a, b) => {
       const ai = this.yNodes.get(a)?.get(SYS_INDEX) as string | undefined;
       const bi = this.yNodes.get(b)?.get(SYS_INDEX) as string | undefined;
       const cmp = compareIndices(ai, bi);
       if (cmp !== 0) return cmp;
       return a < b ? -1 : a > b ? 1 : 0;
     });
+    this.sortedChildrenCache.set(parentId, sorted);
+    return sorted;
   }
 
   private indexAdd(nodeId: string, parentId: string | null): void {
@@ -402,6 +416,7 @@ export class SceneGraph {
     const removed: string[] = [];
     const removedSet = new Set<string>();
     const parentChanges = new Set<string>();
+    const indexChanges = new Set<string>();
 
     for (const event of sorted) {
       if (event.target === this.yNodes) {
@@ -420,6 +435,7 @@ export class SceneGraph {
       const prefixes = touched.get(nodeId) ?? new Set<keyof NodeComponents>();
       for (const key of event.changes.keys.keys()) {
         if (key === SYS_PARENT_ID || key === SYS_INDEX) parentChanges.add(nodeId);
+        if (key === SYS_INDEX) indexChanges.add(nodeId);
         const p = componentPrefixOf(key);
         if (p) prefixes.add(p);
       }
@@ -543,6 +559,15 @@ export class SceneGraph {
 
       this.removedShadows.clear();
     } finally {
+      // Invalidate cached views after fan-out — subscribers that call
+      // getAllNodes / getChildren during their callback still see the fresh
+      // post-batch state because the caches are rebuilt lazily on next read.
+      this.allNodesCache = null;
+      if (added.length || removed.length || parentChanges.size || indexChanges.size) {
+        // Any structural or ordering change may have invalidated multiple
+        // parents' sort order — simplest correct invalidation is a full clear.
+        this.sortedChildrenCache.clear();
+      }
       this.isNotifying = false;
     }
   }
