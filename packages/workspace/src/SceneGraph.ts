@@ -655,6 +655,22 @@ export class SceneGraph {
   private fireHooks(batch: ObserverBatch): void {
     const hooks = this.hooks;
     if (!hooks) return;
+    // Order matters for index-maintaining hooks (e.g. BindingIndex): for a
+    // `recreated` node, the fresh shadow has the new bindings and the
+    // removedShadow has the old. If `onNodeAdded` fires first (tracking new)
+    // and `onNodeRemoved` fires second (untracking old), the common case of
+    // "same paths before+after" produces track→untrack = empty index. Fire
+    // removes first so a recreated node ends up net-tracked.
+    for (const [id, op] of batch.nodeOps) {
+      if (op === 'removed' || op === 'recreated') {
+        const prev = this.removedShadows.get(id);
+        if (prev) {
+          safeCall(`[SceneGraph] onNodeRemoved hook failed for ${id}`, () =>
+            hooks.onNodeRemoved?.(id, prev),
+          );
+        }
+      }
+    }
     for (const [id, op] of batch.nodeOps) {
       if (op === 'added' || op === 'recreated') {
         const n = this.shadow.get(id);
@@ -664,27 +680,14 @@ export class SceneGraph {
       }
     }
     for (const [id, prefixes] of batch.touched) {
-      // Recreated nodes already got an `onNodeAdded` above; skip component
-      // callbacks for them (the fresh node is fully new to subscribers).
+      // Recreated/added nodes get a full rebuild via onNodeAdded above; skip
+      // component callbacks for them (the fresh node is fully new to subscribers).
       const op = batch.nodeOps.get(id);
       if (op === 'recreated' || op === 'added') continue;
       for (const p of prefixes) {
         safeCall(`[SceneGraph] onComponentChanged hook failed for ${id}.${p}`, () =>
           hooks.onComponentChanged?.(id, p),
         );
-      }
-    }
-    for (const [id, op] of batch.nodeOps) {
-      if (op === 'removed' || op === 'recreated') {
-        // Recreation preserves the original semantics: fire both
-        // onNodeRemoved (with the pre-batch shadow) and onNodeAdded (with the
-        // fresh one). Subscribers see a full replace, not a partial update.
-        const prev = this.removedShadows.get(id);
-        if (prev) {
-          safeCall(`[SceneGraph] onNodeRemoved hook failed for ${id}`, () =>
-            hooks.onNodeRemoved?.(id, prev),
-          );
-        }
       }
     }
   }

@@ -282,6 +282,39 @@ describe('SceneGraph MVP', () => {
   });
 
   describe('same-transaction recreation', () => {
+    it('fires onNodeRemoved before onNodeAdded so index hooks stay consistent', () => {
+      // Regression: BindingIndex tracks paths in onNodeAdded and untracks in
+      // onNodeRemoved. If add fires first, a recreated node ends up net-
+      // untracked. Assert the relative ordering so index hooks diff cleanly.
+      const { ydoc, yNodes, graph } = freshGraph();
+      graph.addNode(makeRect('r'));
+      const calls: string[] = [];
+      graph.setHooks({
+        onNodeAdded: (n) => calls.push(`add:${n.id}`),
+        onNodeRemoved: (id) => calls.push(`remove:${id}`),
+      });
+      ydoc.transact(() => {
+        yNodes.delete('r');
+        const fresh = new Y.Map<unknown>();
+        fresh.set(SYS_ID, 'r');
+        fresh.set(SYS_TYPE, 'rect');
+        fresh.set(SYS_NAME, 'Rect');
+        fresh.set(SYS_PARENT_ID, null);
+        fresh.set(SYS_INDEX, indexAfter(null));
+        fresh.set(TRANSFORM_X, 0);
+        fresh.set(TRANSFORM_Y, 0);
+        fresh.set(TRANSFORM_WIDTH, 100);
+        fresh.set(TRANSFORM_HEIGHT, 50);
+        fresh.set(TRANSFORM_ROTATION, 0);
+        fresh.set(APPEARANCE_OPACITY, 1);
+        fresh.set(APPEARANCE_VISIBLE, true);
+        fresh.set(APPEARANCE_LOCKED, false);
+        fresh.set(APPEARANCE_BLEND_MODE, 'normal');
+        yNodes.set('r', fresh);
+      });
+      expect(calls).toEqual(['remove:r', 'add:r']);
+    });
+
     it('rebuilds node fully when remove+add happen in one transaction', () => {
       const { ydoc, yNodes, graph } = freshGraph();
       graph.addNode({
