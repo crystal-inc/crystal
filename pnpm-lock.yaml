@@ -117,6 +117,9 @@ importers:
       '@repo/ui-kit':
         specifier: workspace:*
         version: link:../../packages/ui-kit
+      '@repo/workspace':
+        specifier: workspace:*
+        version: link:../../packages/workspace
       fzstd:
         specifier: ^0.1.1
         version: 0.1.1
