@@ -112,6 +112,7 @@ export class SceneGraph {
   private readonly sortedChildrenCache = new Map<string | null, readonly string[]>();
 
   private hooks?: NodeLifecycleHooks;
+  private readonly observerCallback: (events: Y.YEvent<Y.AbstractType<unknown>>[]) => void;
 
   constructor(ydoc: Y.Doc, yNodes: Y.Map<Y.Map<unknown>>, origin: unknown) {
     this.ydoc = ydoc;
@@ -125,7 +126,25 @@ export class SceneGraph {
       this.indexAdd(id, node.parentId ?? null);
     }
 
-    this.yNodes.observeDeep((events) => this.handleObserver(events));
+    // Stored as a bound field so `destroy()` can detach it via unobserveDeep.
+    this.observerCallback = (events) => this.handleObserver(events);
+    this.yNodes.observeDeep(this.observerCallback);
+  }
+
+  /** Detach the Yjs observer and clear all listeners, shadows, and caches.
+   *  Call when the owning page is removed so the SceneGraph can be GC'd. */
+  destroy(): void {
+    this.yNodes.unobserveDeep(this.observerCallback);
+    this.nodeListeners.clear();
+    this.childrenListeners.clear();
+    this.structureListeners.clear();
+    this.allListeners.clear();
+    this.shadow.clear();
+    this.byParent.clear();
+    this.removedShadows.clear();
+    this.sortedChildrenCache.clear();
+    this.allNodesCache = null;
+    this.hooks = undefined;
   }
 
   // --- Lifecycle hooks ---
