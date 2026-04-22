@@ -150,13 +150,16 @@ describe('SceneGraph MVP', () => {
   });
 
   describe('flushChangedNodeIds', () => {
-    it('returns changed ids then resets', () => {
+    it('auto-clears after observer fan-out; subscribeAll receives dirty ids', () => {
       const { graph } = freshGraph();
+      let dirtyAtCallback: ReadonlySet<string> | undefined;
+      graph.subscribeAll((dirty) => {
+        dirtyAtCallback = new Set(dirty);
+      });
       graph.addNode(makeRect('a'));
-      const first = graph.flushChangedNodeIds();
-      expect([...first]).toContain('a');
-      const second = graph.flushChangedNodeIds();
-      expect(second.size).toBe(0);
+      expect([...(dirtyAtCallback ?? [])]).toContain('a');
+      // After fan-out the set has been cleared — subsequent flushes are empty.
+      expect(graph.flushChangedNodeIds().size).toBe(0);
     });
   });
 
@@ -249,14 +252,18 @@ describe('SceneGraph MVP', () => {
   });
 
   describe('re-entrancy guard', () => {
-    it('throws in dev when a hook synchronously mutates the graph', () => {
+    it('logs (not throws) when a hook synchronously mutates the graph; addNode still succeeds', () => {
       const { graph } = freshGraph();
+      const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
       graph.setHooks({
         onNodeAdded: () => {
           graph.updateComponent('a', 'transform', { x: 1 }); // illegal
         },
       });
-      expect(() => graph.addNode(makeRect('a'))).toThrow(/inside an observer/);
+      expect(() => graph.addNode(makeRect('a'))).not.toThrow();
+      expect(graph.getNode('a')).toBeDefined();
+      expect(errSpy).toHaveBeenCalled();
+      errSpy.mockRestore();
     });
   });
 });
