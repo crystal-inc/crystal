@@ -207,8 +207,11 @@ export class SceneGraph {
 
   addNode(node: BaseNode, parentId?: string | null, index?: number): void {
     this.assertNotNotifying('addNode');
+    if (this.yNodes.has(node.id)) {
+      if (IS_DEV) throw new Error(`SceneGraph.addNode: node id "${node.id}" already exists`);
+      return;
+    }
     transact(this.ydoc, this.origin, () => {
-      if (this.yNodes.has(node.id)) return;
       const yNode = this.buildYMapFromNode(node, parentId ?? null, index);
       this.yNodes.set(node.id, yNode);
     });
