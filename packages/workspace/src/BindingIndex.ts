@@ -1,5 +1,6 @@
 import type { NodeLifecycleHooks } from '@repo/engine/workspace';
 import type { SceneGraph } from './SceneGraph';
+import { getOrCreateSet } from './utils';
 
 export interface BoundNodeRef {
   pageId: string;
@@ -33,12 +34,7 @@ export class VariableBindingIndex {
       refs.push({ pageId, nodeId });
     }
     const key = this.nodeKey(pageId, nodeId);
-    let paths = this.pathsByNode.get(key);
-    if (!paths) {
-      paths = new Set();
-      this.pathsByNode.set(key, paths);
-    }
-    paths.add(variablePath);
+    getOrCreateSet(this.pathsByNode, key).add(variablePath);
   }
 
   untrack(variablePath: string, pageId: string, nodeId: string): void {

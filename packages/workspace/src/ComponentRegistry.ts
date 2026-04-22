@@ -2,6 +2,7 @@ import type { BaseNode } from '@repo/engine/nodes';
 import { hasComponent } from '@repo/engine/nodes';
 import type { NodeLifecycleHooks } from '@repo/engine/workspace';
 import type { SceneGraph } from './SceneGraph';
+import { getOrCreateSet } from './utils';
 
 /**
  * Auto-maintained index of componentSet nodes per page.
@@ -81,12 +82,7 @@ export class ComponentRegistry {
   }
 
   private addEntry(pageId: string, nodeId: string): void {
-    let set = this.index.get(pageId);
-    if (!set) {
-      set = new Set();
-      this.index.set(pageId, set);
-    }
-    set.add(nodeId);
+    getOrCreateSet(this.index, pageId).add(nodeId);
   }
 
   private removeEntry(pageId: string, nodeId: string): void {
