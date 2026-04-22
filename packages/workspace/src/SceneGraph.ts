@@ -400,18 +400,22 @@ export class SceneGraph {
     const touched = new Map<string, Set<keyof NodeComponents>>();
     const added: string[] = [];
     const removed: string[] = [];
+    const removedSet = new Set<string>();
     const parentChanges = new Set<string>();
 
     for (const event of sorted) {
       if (event.target === this.yNodes) {
         for (const [key, change] of event.changes.keys) {
           if (change.action === 'add') added.push(key);
-          if (change.action === 'delete') removed.push(key);
+          if (change.action === 'delete') {
+            removed.push(key);
+            removedSet.add(key);
+          }
         }
         continue;
       }
       const nodeId = String(event.path[0]);
-      if (removed.includes(nodeId)) continue;
+      if (removedSet.has(nodeId)) continue;
 
       const prefixes = touched.get(nodeId) ?? new Set<keyof NodeComponents>();
       for (const key of event.changes.keys.keys()) {
