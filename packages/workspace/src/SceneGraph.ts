@@ -82,7 +82,7 @@ import type {
 } from '@repo/engine/nodes';
 import { compareIndices, indexAfter, indexBetween } from './FractionalIndex';
 import { IS_DEV } from './env';
-import { deepClone, shallowEqual } from './utils';
+import { assertNever, deepClone, shallowEqual } from './utils';
 
 export type NodeListener = (node: BaseNode | undefined) => void;
 export type ChildrenListener = (childIds: readonly string[]) => void;
@@ -225,6 +225,7 @@ export class SceneGraph {
       for (const id of newOrder) {
         const yNode = this.yNodes.get(id);
         if (!yNode) continue;
+        if (yNode.get(SYS_PARENT_ID) !== parentId) continue; // validate parent
         const next = indexAfter(prev);
         yNode.set(SYS_INDEX, next);
         prev = next;
@@ -701,10 +702,8 @@ function writeComponentPartial<K extends keyof NodeComponents>(
     case 'variableModeOverrides':
       writeModeOverrides(yNode, partial as Partial<VariableModeOverridesComponent>);
       return;
-    default: {
-      const _exhaustive: never = key;
-      return;
-    }
+    default:
+      assertNever(key);
   }
 }
 
@@ -756,10 +755,8 @@ function clearComponent(yNode: Y.Map<unknown>, key: OptionalComponentKey): void 
     case 'effects':             yNode.delete(EFFECTS); return;
     case 'variableBindings':    yNode.delete(BINDINGS); return;
     case 'variableModeOverrides': yNode.delete(MODE_OVERRIDES); return;
-    default: {
-      const _exhaustive: never = key;
-      return;
-    }
+    default:
+      assertNever(key);
   }
 }
 
