@@ -88,7 +88,16 @@ export function rebuildShadow(
   yNode: Y.Map<unknown>,
   prev?: BaseNode,
   touched?: ReadonlySet<keyof NodeComponents>,
-): BaseNode {
+): BaseNode | null {
+  const id = yNode.get(SYS_ID);
+  const type = yNode.get(SYS_TYPE);
+  if (typeof id !== 'string' || typeof type !== 'string') {
+    if (IS_DEV) {
+      console.error('[sceneShadow] Skipping malformed node (missing sys:id or sys:type)', { id, type });
+    }
+    return null;
+  }
+
   // Mutable dictionary form; narrowed back to NodeComponents at return.
   const components: { [K in keyof NodeComponents]?: NodeComponents[K] } =
     prev && touched ? { ...prev.components } : {};
@@ -105,8 +114,8 @@ export function rebuildShadow(
   if (!components.appearance) assignComponent(components, yNode, 'appearance');
 
   const node: BaseNode = {
-    id: yNode.get(SYS_ID) as string,
-    type: yNode.get(SYS_TYPE) as NodeType,
+    id,
+    type: type as NodeType,
     name: (yNode.get(SYS_NAME) as string | undefined) ?? '',
     parentId: (yNode.get(SYS_PARENT_ID) as string | null | undefined) ?? null,
     components: components as NodeComponents,
