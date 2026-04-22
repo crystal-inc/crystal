@@ -48,7 +48,16 @@ export class WorkspaceDoc {
   readonly bindingIndex: VariableBindingIndex;
   readonly componentRegistry: ComponentRegistry;
   readonly variableStore: VariableStore;
-  readonly undo: Undo;
+
+  private _undo: Undo | null = null;
+  /** Y.UndoManager wrapper. Available after the constructor returns; during
+   *  bootstrap (before the manager is built), reads throw. */
+  get undo(): Undo {
+    if (!this._undo) {
+      throw new Error('WorkspaceDoc.undo accessed before initialization');
+    }
+    return this._undo;
+  }
 
   private readonly pages = new Map<string, WorkspacePage>();
   private readonly pageObserver: () => void;
@@ -110,7 +119,7 @@ export class WorkspaceDoc {
       yCollections as Y.AbstractType<unknown>,
       yMeta as Y.AbstractType<unknown>,
     ];
-    this.undo = new Undo(scope, this);
+    this._undo = new Undo(scope, this);
 
     // Seed the doc (meta + default page) only if it's genuinely empty.
     // Writes use a dedicated origin so Y.UndoManager (trackedOrigin = this)
@@ -195,7 +204,7 @@ export class WorkspaceDoc {
     this.ydoc.getMap<Y.Map<unknown>>(PAGES).unobserve(this.pageObserver);
     for (const page of this.pages.values()) page.destroy();
     this.pages.clear();
-    this.undo.destroy();
+    this._undo?.destroy();
     this.variableStore.destroy();
     if (this.persistence) await this.persistence.destroy();
     this.ydoc.destroy();
@@ -238,15 +247,12 @@ export class WorkspaceDoc {
     const page = new WorkspacePage(this.ydoc, yPage, this);
     this.pages.set(id, page);
     // Register the page's yNodes as an undo scope before any hooks run. For
-    // the constructor path, `this.undo` isn't assigned yet — initial pages are
-    // instead scoped via the `scope` array passed to `new Undo(...)`. For
+    // the constructor path, `this._undo` isn't assigned yet — initial pages
+    // are instead scoped via the `scope` array passed to `new Undo(...)`. For
     // `reconcilePages` (runtime page add), the UndoManager exists and accepts
     // scope additions mid-transaction per Yjs docs — this ensures node adds
     // in the same transaction that created the page are tracked.
-    // Accessed via `this as` cast because `readonly undo: Undo` is typed
-    // non-null after construction but is undefined during initial bootstrap.
-    const maybeUndo = (this as { undo?: Undo }).undo;
-    if (maybeUndo) maybeUndo.addToScope(page.yNodes as Y.AbstractType<unknown>);
+    if (this._undo) this._undo.addToScope(page.yNodes as Y.AbstractType<unknown>);
     // Merge per-page hooks from both cross-page indexes.
     const bindingHooks = this.bindingIndex.createHooksForPage(id, () => page.sceneGraph);
     const registryHooks = this.componentRegistry.createHooksForPage(id, () => page.sceneGraph);
