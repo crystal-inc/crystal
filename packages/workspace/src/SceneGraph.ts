@@ -851,8 +851,15 @@ function writeComponentPartial<K extends keyof NodeComponents>(
     case 'variableModeOverrides':
       writeModeOverrides(yNode, partial as Partial<VariableModeOverridesComponent>);
       return;
-    default:
-      assertNever(key);
+    default: {
+      // Exhaustive via the `never` type of `key`; the custom message carries
+      // the node id so production logs point at the offending write target.
+      const _exhaustive: never = key;
+      const nodeId = yNode.get(SYS_ID);
+      throw new Error(
+        `writeComponentPartial: unhandled component key '${String(_exhaustive)}' on node '${String(nodeId)}'`,
+      );
+    }
   }
 }
 
@@ -904,8 +911,13 @@ function clearComponent(yNode: Y.Map<unknown>, key: OptionalComponentKey): void 
     case 'effects':             yNode.delete(EFFECTS); return;
     case 'variableBindings':    yNode.delete(BINDINGS); return;
     case 'variableModeOverrides': yNode.delete(MODE_OVERRIDES); return;
-    default:
-      assertNever(key);
+    default: {
+      const _exhaustive: never = key;
+      const nodeId = yNode.get(SYS_ID);
+      throw new Error(
+        `clearComponent: unhandled component key '${String(_exhaustive)}' on node '${String(nodeId)}'`,
+      );
+    }
   }
 }
 
