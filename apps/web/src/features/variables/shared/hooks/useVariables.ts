@@ -174,6 +174,20 @@ export function useSetStatuses(): ReadonlyMap<string, SetStatus> {
 }
 
 
+/**
+ * Returns true when a binding path isn't directly resolvable under the
+ * current cascade — owning set is Off, set is Library (bindings don't feed
+ * from `source`), the variable was renamed, or deleted. Used by property
+ * inputs to mark the binding pill red.
+ */
+export function useBindingUnresolved(path: string | undefined): boolean {
+  const selector = useCallback(
+    (ws: Workspace) => (path ? !ws.variableStore.getEnabledPaths().has(path) : false),
+    [path],
+  );
+  return useWorkspaceSnapshot(selector) ?? false;
+}
+
 const EMPTY_MAP = new Map();
 const EMPTY_ARRAY: readonly string[] = [];
 const EMPTY_SET_STATUSES: ReadonlyMap<string, SetStatus> = new Map();
