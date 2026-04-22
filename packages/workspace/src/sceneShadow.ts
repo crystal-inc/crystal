@@ -272,20 +272,18 @@ function readEffects(yNode: Y.Map<unknown>): EffectsComponent | undefined {
 }
 
 function readSortedByIndex(arr: Y.Array<Y.Map<unknown>>): unknown[] {
-  return arr
-    .toArray()
-    .map((yMap) => yMap.toJSON() as Record<string, unknown>)
-    .sort((a, b) => {
-      const ai = (a[SYS_INDEX] as string | undefined) ?? '';
-      const bi = (b[SYS_INDEX] as string | undefined) ?? '';
-      return ai < bi ? -1 : ai > bi ? 1 : 0;
-    })
-    .map((entry) => {
-      // Strip the internal ordering field from the emitted POJO so Fill /
-      // Stroke / Effect shapes stay clean at the domain boundary.
-      const { [SYS_INDEX]: _idx, ...rest } = entry;
-      return rest;
-    });
+  // Single pass: map→sort→strip in place, avoiding two intermediate array
+  // allocations on every fills/strokes/effects rebuild.
+  const out: Array<Record<string, unknown>> = arr.map((yMap) => yMap.toJSON() as Record<string, unknown>);
+  out.sort((a, b) => {
+    const ai = (a[SYS_INDEX] as string | undefined) ?? '';
+    const bi = (b[SYS_INDEX] as string | undefined) ?? '';
+    return ai < bi ? -1 : ai > bi ? 1 : 0;
+  });
+  // Strip the internal ordering field from the emitted POJO so Fill /
+  // Stroke / Effect shapes stay clean at the domain boundary.
+  for (const entry of out) delete entry[SYS_INDEX];
+  return out;
 }
 
 function readText(yNode: Y.Map<unknown>): TextComponent {
