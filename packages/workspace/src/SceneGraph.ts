@@ -340,7 +340,12 @@ export class SceneGraph {
   }
 
   private indexRemove(nodeId: string, parentId: string | null): void {
-    this.byParent.get(parentId)?.delete(nodeId);
+    const set = this.byParent.get(parentId);
+    if (!set) return;
+    set.delete(nodeId);
+    // Keep the root (null) set allocated — it's re-used on every new root
+    // node; drop empty per-parent sets to avoid unbounded Map growth.
+    if (set.size === 0 && parentId !== null) this.byParent.delete(parentId);
   }
 
   private indexMove(nodeId: string, from: string | null, to: string | null): void {
