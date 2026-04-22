@@ -683,8 +683,12 @@ function writeComponentPartial<K extends keyof NodeComponents>(
     case 'fills':
     case 'strokes':
     case 'effects':
-      // Collection setters via setFills / setStrokes / setEffects on the
-      // SceneGraph instance; updateComponent doesn't handle arrays.
+      // Array collections are not patch-updated here — the Y.Array backing
+      // needs a full rebuild with fresh sys:index entries. Callers that
+      // need to replace the array go through `addNode` (for inserts) or
+      // re-run `writeArrayCollection` via a dedicated code path. Partial
+      // updates from `updateComponent` on these keys are intentionally
+      // ignored; see `writeArrayCollection` below.
       return;
     case 'variableBindings':
       writeBindings(yNode, partial as Partial<VariableBindingsComponent>);
