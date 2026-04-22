@@ -1,6 +1,7 @@
 import { useCallback, useState, type MouseEvent } from 'react';
 import type { BindingTarget } from '@repo/engine/variables';
 import { applyVariableBinding, removeVariableBinding } from '@/features/editor/core/operations/variables';
+import { getHistoryManager } from '@/shared/history/useHistory';
 import { useNodeBindings, getBindingForTarget } from './useNodeBindings';
 
 /**
@@ -32,14 +33,20 @@ export function useVariableBindingTrigger(
 
   const bind = useCallback(
     (variablePath: string) => {
-      if (nodeId && target) applyVariableBinding(nodeId, target, variablePath);
+      if (nodeId && target) {
+        getHistoryManager().capture('Bind variable');
+        applyVariableBinding(nodeId, target, variablePath);
+      }
       setAnchorRect(null);
     },
     [nodeId, target],
   );
 
   const detach = useCallback(() => {
-    if (nodeId && target) removeVariableBinding(nodeId, target);
+    if (nodeId && target) {
+      getHistoryManager().capture('Unbind variable');
+      removeVariableBinding(nodeId, target);
+    }
     setAnchorRect(null);
   }, [nodeId, target]);
 
