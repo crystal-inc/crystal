@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import * as Y from 'yjs';
-import { transact, MIGRATION_ORIGIN } from '../src/transact';
+import { transact } from '../src/transact';
 
 describe('transact', () => {
   it('runs fn inside a Y.Doc transaction and records origin', () => {
@@ -42,9 +42,4 @@ describe('transact', () => {
     expect(ydoc.getMap('m').get('b')).toBe(2);
   });
 
-  it('MIGRATION_ORIGIN is a distinct symbol', () => {
-    expect(typeof MIGRATION_ORIGIN).toBe('symbol');
-    expect(MIGRATION_ORIGIN).toBe(MIGRATION_ORIGIN);
-    expect(MIGRATION_ORIGIN).not.toBe(Symbol('migration'));
-  });
 });
