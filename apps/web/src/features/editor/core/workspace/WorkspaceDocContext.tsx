@@ -8,6 +8,7 @@
  */
 
 import { createContext, use, useSyncExternalStore, type ReactNode } from 'react';
+import type { BaseNode } from '@repo/engine/nodes';
 import type { WorkspaceDoc, SceneGraph, VariableStore } from '@repo/workspace';
 
 const WorkspaceDocCtx = createContext<WorkspaceDoc | null>(null);
@@ -50,7 +51,7 @@ export function useVariableStore(): VariableStore {
  * Reference-stable until the node changes — structural sharing on
  * untouched components (§4.3.1).
  */
-export function useNode(graph: SceneGraph, nodeId: string) {
+export function useNode(graph: SceneGraph, nodeId: string): BaseNode | undefined {
   return useSyncExternalStore(
     (cb) => graph.subscribeNode(nodeId, cb),
     () => graph.getNode(nodeId),
@@ -58,7 +59,7 @@ export function useNode(graph: SceneGraph, nodeId: string) {
 }
 
 /** Reference-stable array of children ids under `parentId`. */
-export function useChildren(graph: SceneGraph, parentId: string | null) {
+export function useChildren(graph: SceneGraph, parentId: string | null): readonly string[] {
   return useSyncExternalStore(
     (cb) => graph.subscribeChildren(parentId, cb),
     () =>
