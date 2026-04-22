@@ -56,6 +56,7 @@ export const variableUIProvider: VariableUIProvider = {
     notifyProviderListeners();
   },
   setSetStatuses(next) {
+    // Called only from VariableStore recomputation; notifying back would loop.
     useVariableUIStore.setState((s) => ({
       setStatuses: new Map(next),
       version: s.version + 1,
