@@ -467,14 +467,23 @@ export class SceneGraph {
       if (this.hooks) {
         for (const id of added) {
           const n = this.shadow.get(id);
-          if (n) this.hooks.onNodeAdded?.(n);
+          if (n) {
+            try { this.hooks.onNodeAdded?.(n); }
+            catch (err) { console.error(`[SceneGraph] onNodeAdded hook failed for ${id}`, err); }
+          }
         }
         for (const [id, prefixes] of touched) {
-          for (const p of prefixes) this.hooks.onComponentChanged?.(id, p);
+          for (const p of prefixes) {
+            try { this.hooks.onComponentChanged?.(id, p); }
+            catch (err) { console.error(`[SceneGraph] onComponentChanged hook failed for ${id}.${p}`, err); }
+          }
         }
         for (const id of removed) {
           const prev = this.removedShadows.get(id);
-          if (prev) this.hooks.onNodeRemoved?.(id, prev);
+          if (prev) {
+            try { this.hooks.onNodeRemoved?.(id, prev); }
+            catch (err) { console.error(`[SceneGraph] onNodeRemoved hook failed for ${id}`, err); }
+          }
         }
       }
 
@@ -484,7 +493,10 @@ export class SceneGraph {
         const subs = this.nodeListeners.get(id);
         if (subs) {
           const node = this.shadow.get(id);
-          for (const cb of [...subs]) cb(node);
+          for (const cb of [...subs]) {
+            try { cb(node); }
+            catch (err) { console.error(`[SceneGraph] node subscriber failed for ${id}`, err); }
+          }
         }
       }
 
@@ -505,16 +517,25 @@ export class SceneGraph {
         const subs = this.childrenListeners.get(pid);
         if (subs) {
           const ids = this.sortedChildIdsOf(pid);
-          for (const cb of [...subs]) cb(ids);
+          for (const cb of [...subs]) {
+            try { cb(ids); }
+            catch (err) { console.error(`[SceneGraph] children subscriber failed for parent ${pid}`, err); }
+          }
         }
       }
 
       if (added.length || removed.length) {
         const evt = { added: [...added], removed: [...removed] };
-        for (const cb of [...this.structureListeners]) cb(evt);
+        for (const cb of [...this.structureListeners]) {
+          try { cb(evt); }
+          catch (err) { console.error('[SceneGraph] structure subscriber failed', err); }
+        }
       }
 
-      for (const cb of [...this.allListeners]) cb(dirty);
+      for (const cb of [...this.allListeners]) {
+        try { cb(dirty); }
+        catch (err) { console.error('[SceneGraph] all-subscriber failed', err); }
+      }
 
       this.removedShadows.clear();
     } finally {
