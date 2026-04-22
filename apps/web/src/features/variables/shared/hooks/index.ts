@@ -8,6 +8,7 @@ export {
   useActiveVariableModes,
   useSetOrder,
   useSetStatuses,
+  useBindingUnresolved,
   useBaseFontSize,
   type SetStatus,
 } from './useVariables';

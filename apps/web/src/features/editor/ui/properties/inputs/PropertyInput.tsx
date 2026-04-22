@@ -2,7 +2,12 @@ import { useState, type ReactNode } from 'react';
 import { Braces } from 'lucide-react';
 import { Input } from '@repo/ui-kit/inputs/Input';
 import type { BindingTarget } from '@repo/engine/variables';
-import { useNodeBindings, getBindingForTarget, useDetachOnEdit } from '@/features/variables/shared/hooks';
+import {
+  useNodeBindings,
+  getBindingForTarget,
+  useDetachOnEdit,
+  useBindingUnresolved,
+} from '@/features/variables/shared/hooks';
 import { applyVariableBinding, removeVariableBinding } from '@/features/editor/core/operations/variables';
 import { VariablePicker } from '@/features/variables/picker/components/VariablePicker';
 
@@ -32,6 +37,7 @@ export function PropertyInput({
 
   const hasBinding = !!(nodeId && target);
   const binding = hasBinding ? getBindingForTarget(bindings, target) : undefined;
+  const unresolved = useBindingUnresolved(binding?.variablePath);
 
   function handleChange(v: number) {
     if (hasBinding) detach(target);
@@ -68,8 +74,22 @@ export function PropertyInput({
           <Input.Value />
           {hasBinding && binding ? (
             <Input.Action onClick={openPicker} className="max-w-[60px]">
-              <span className="px-1 py-0.5 rounded bg-[var(--surface-hover)] text-[9px] font-mono text-[var(--foreground-muted)] truncate">
-                {`{${binding.variablePath}}`}
+              <span
+                className="flex items-center gap-1"
+                title={unresolved ? `{${binding.variablePath}} — unresolved` : undefined}
+              >
+                {unresolved && (
+                  <span className="w-1.5 h-1.5 rounded-full bg-red-400 shrink-0" aria-hidden />
+                )}
+                <span
+                  className={`px-1 py-0.5 rounded text-[9px] font-mono truncate ${
+                    unresolved
+                      ? 'bg-red-500/15 text-red-400 border border-red-400/40'
+                      : 'bg-[var(--surface-hover)] text-[var(--foreground-muted)]'
+                  }`}
+                >
+                  {`{${binding.variablePath}}`}
+                </span>
               </span>
             </Input.Action>
           ) : hasBinding ? (

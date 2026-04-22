@@ -4,7 +4,12 @@ import { rgbaToHex, type Paint } from '@repo/paint';
 import { ColorSwatch, ColorPickerPopover } from '@repo/ui-kit/color';
 import { Input } from '@repo/ui-kit/inputs/Input';
 import type { BindingTarget } from '@repo/engine/variables';
-import { useNodeBindings, getBindingForTarget, useDetachOnEdit } from '@/features/variables/shared/hooks';
+import {
+  useNodeBindings,
+  getBindingForTarget,
+  useDetachOnEdit,
+  useBindingUnresolved,
+} from '@/features/variables/shared/hooks';
 import { applyVariableBinding, removeVariableBinding } from '@/features/editor/core/operations/variables';
 import { VariablePicker } from '@/features/variables/picker/components/VariablePicker';
 
@@ -27,6 +32,7 @@ export function ColorInput({
 
   const hasBinding = !!(nodeId && target);
   const binding = hasBinding ? getBindingForTarget(bindings, target) : undefined;
+  const unresolved = useBindingUnresolved(binding?.variablePath);
 
   function openColorPicker(e: React.MouseEvent) {
     setColorRect((e.currentTarget as HTMLElement).getBoundingClientRect());
@@ -66,8 +72,21 @@ export function ColorInput({
       )}
 
       {hasBinding && binding ? (
-        <button onClick={openVariablePicker} className="flex-1 flex items-center min-w-0 overflow-hidden">
-          <span className="px-1.5 py-0.5 rounded bg-[var(--surface-hover)] text-[9px] font-mono text-[var(--foreground-muted)] hover:text-[var(--foreground)] transition-colors truncate max-w-[80px]">
+        <button
+          onClick={openVariablePicker}
+          className="flex-1 flex items-center gap-1 min-w-0 overflow-hidden"
+          title={unresolved ? `{${binding.variablePath}} — unresolved` : `{${binding.variablePath}}`}
+        >
+          {unresolved && (
+            <span className="w-1.5 h-1.5 rounded-full bg-red-400 shrink-0" aria-hidden />
+          )}
+          <span
+            className={`px-1.5 py-0.5 rounded text-[9px] font-mono transition-colors truncate max-w-[80px] ${
+              unresolved
+                ? 'bg-red-500/15 text-red-400 border border-red-400/40 hover:text-red-300'
+                : 'bg-[var(--surface-hover)] text-[var(--foreground-muted)] hover:text-[var(--foreground)]'
+            }`}
+          >
             {`{${binding.variablePath}}`}
           </span>
         </button>
