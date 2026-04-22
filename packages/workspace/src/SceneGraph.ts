@@ -277,6 +277,14 @@ export class SceneGraph {
 
   removeComponent(id: string, key: OptionalComponentKey): void {
     this.assertNotNotifying('removeComponent');
+    if (IS_DEV && key === 'children') {
+      const kids = this.byParent.get(id);
+      if (kids && kids.size > 0) {
+        throw new Error(
+          `SceneGraph.removeComponent('${id}', 'children'): parent still has ${kids.size} child(ren); move or remove them first.`,
+        );
+      }
+    }
     transact(this.ydoc, this.origin, () => {
       const yNode = this.yNodes.get(id);
       if (!yNode) return;
