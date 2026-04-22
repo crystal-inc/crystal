@@ -78,7 +78,7 @@ import type {
 } from '@repo/engine/nodes';
 import { compareIndices, indexAfter, indexBetween } from './FractionalIndex';
 import { IS_DEV } from './env';
-import { assertNever, deepClone, shallowEqual } from './utils';
+import { assertNever, deepClone, getOrCreateSet, shallowEqual } from './utils';
 
 export type NodeListener = (node: BaseNode | undefined) => void;
 export type ChildrenListener = (childIds: readonly string[]) => void;
@@ -284,16 +284,14 @@ export class SceneGraph {
   // --- Subscriptions ---
 
   subscribeNode(nodeId: string, cb: NodeListener): () => void {
-    const set = this.nodeListeners.get(nodeId) ?? new Set();
+    const set = getOrCreateSet(this.nodeListeners, nodeId);
     set.add(cb);
-    this.nodeListeners.set(nodeId, set);
     return () => set.delete(cb);
   }
 
   subscribeChildren(parentId: string | null, cb: ChildrenListener): () => void {
-    const set = this.childrenListeners.get(parentId) ?? new Set();
+    const set = getOrCreateSet(this.childrenListeners, parentId);
     set.add(cb);
-    this.childrenListeners.set(parentId, set);
     return () => set.delete(cb);
   }
 
@@ -335,12 +333,7 @@ export class SceneGraph {
   }
 
   private indexAdd(nodeId: string, parentId: string | null): void {
-    let set = this.byParent.get(parentId);
-    if (!set) {
-      set = new Set();
-      this.byParent.set(parentId, set);
-    }
-    set.add(nodeId);
+    getOrCreateSet(this.byParent, parentId).add(nodeId);
   }
 
   private indexRemove(nodeId: string, parentId: string | null): void {
