@@ -12,6 +12,7 @@ import * as Y from 'yjs';
 import { Persistence } from './Persistence';
 import { indexAfter, sortedEntriesBySysIndex } from './FractionalIndex';
 import { SYS_ID, SYS_INDEX, SYS_NAME } from './sceneKeys';
+import { transact } from './transact';
 
 const WORKSPACES = 'workspaces';
 const LAST_OPENED = 'lastOpened';
@@ -53,12 +54,12 @@ async function buildWorkspaceIndex(): Promise<WorkspaceIndex> {
 
   yWorkspaces.observeDeep(notify);
 
-  return {
+  const index: WorkspaceIndex = {
     listWorkspaces(): readonly WorkspaceIndexEntry[] {
       return sortedEntriesBySysIndex(yWorkspaces).map(([, yMap]) => readEntry(yMap));
     },
     addWorkspace(entry) {
-      ydoc.transact(() => {
+      transact(ydoc, index, () => {
         if (yWorkspaces.has(entry.id)) return;
         const yMap = new Y.Map<unknown>();
         yMap.set(SYS_ID, entry.id);
@@ -70,7 +71,7 @@ async function buildWorkspaceIndex(): Promise<WorkspaceIndex> {
       });
     },
     updateWorkspace(id, partial) {
-      ydoc.transact(() => {
+      transact(ydoc, index, () => {
         const yMap = yWorkspaces.get(id);
         if (!yMap) return;
         if (partial.name !== undefined) yMap.set(SYS_NAME, partial.name);
@@ -79,7 +80,7 @@ async function buildWorkspaceIndex(): Promise<WorkspaceIndex> {
       });
     },
     removeWorkspace(id) {
-      ydoc.transact(() => {
+      transact(ydoc, index, () => {
         yWorkspaces.delete(id);
       });
     },
@@ -94,6 +95,7 @@ async function buildWorkspaceIndex(): Promise<WorkspaceIndex> {
       _indexSingleton = null;
     },
   };
+  return index;
 }
 
 function readEntry(yMap: Y.Map<unknown>): WorkspaceIndexEntry {
