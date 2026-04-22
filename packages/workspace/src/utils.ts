@@ -40,24 +40,3 @@ export function getOrCreateSet<K, V>(map: Map<K, Set<V>>, key: K): Set<V> {
   return set;
 }
 
-/** Run a side-effecting function; log and swallow any error so one failed
- *  hook/subscriber doesn't abort the rest of the observer fan-out. */
-export function safeCall(label: string, fn: () => void): void {
-  try {
-    fn();
-  } catch (err) {
-    console.error(label, err);
-  }
-}
-
-/** Snapshot-and-dispatch: copy the listener set (so unsubscribes during
- *  iteration don't skip callbacks) and invoke each with safeCall semantics. */
-export function safeEmit<T>(listeners: Iterable<(arg: T) => void>, arg: T, label: string): void {
-  for (const cb of [...listeners]) {
-    try {
-      cb(arg);
-    } catch (err) {
-      console.error(label, err);
-    }
-  }
-}
