@@ -78,7 +78,7 @@ import type {
 } from '@repo/engine/nodes';
 import { compareIndices, indexAfter, indexBetween } from './FractionalIndex';
 import { IS_DEV } from './env';
-import { assertNever, deepClone, getOrCreateSet, shallowEqual } from './utils';
+import { assertNever, deepClone, getOrCreateSet, safeCall, safeEmit, shallowEqual } from './utils';
 
 export type NodeListener = (node: BaseNode | undefined) => void;
 export type ChildrenListener = (childIds: readonly string[]) => void;
@@ -551,24 +551,26 @@ export class SceneGraph {
 
       // Phase 2 — lifecycle hooks
       if (this.hooks) {
+        const hooks = this.hooks;
         for (const id of added) {
           const n = this.shadow.get(id);
           if (n) {
-            try { this.hooks.onNodeAdded?.(n); }
-            catch (err) { console.error(`[SceneGraph] onNodeAdded hook failed for ${id}`, err); }
+            safeCall(`[SceneGraph] onNodeAdded hook failed for ${id}`, () => hooks.onNodeAdded?.(n));
           }
         }
         for (const [id, prefixes] of touched) {
           for (const p of prefixes) {
-            try { this.hooks.onComponentChanged?.(id, p); }
-            catch (err) { console.error(`[SceneGraph] onComponentChanged hook failed for ${id}.${p}`, err); }
+            safeCall(`[SceneGraph] onComponentChanged hook failed for ${id}.${p}`, () =>
+              hooks.onComponentChanged?.(id, p),
+            );
           }
         }
         for (const id of removed) {
           const prev = this.removedShadows.get(id);
           if (prev) {
-            try { this.hooks.onNodeRemoved?.(id, prev); }
-            catch (err) { console.error(`[SceneGraph] onNodeRemoved hook failed for ${id}`, err); }
+            safeCall(`[SceneGraph] onNodeRemoved hook failed for ${id}`, () =>
+              hooks.onNodeRemoved?.(id, prev),
+            );
           }
         }
       }
@@ -579,10 +581,7 @@ export class SceneGraph {
         const subs = this.nodeListeners.get(id);
         if (subs) {
           const node = this.shadow.get(id);
-          for (const cb of [...subs]) {
-            try { cb(node); }
-            catch (err) { console.error(`[SceneGraph] node subscriber failed for ${id}`, err); }
-          }
+          safeEmit(subs, node, `[SceneGraph] node subscriber failed for ${id}`);
         }
       }
 
@@ -590,25 +589,16 @@ export class SceneGraph {
         const subs = this.childrenListeners.get(pid);
         if (subs) {
           const ids = this.sortedChildIdsOf(pid);
-          for (const cb of [...subs]) {
-            try { cb(ids); }
-            catch (err) { console.error(`[SceneGraph] children subscriber failed for parent ${pid}`, err); }
-          }
+          safeEmit(subs, ids, `[SceneGraph] children subscriber failed for parent ${pid}`);
         }
       }
 
       if (added.length || removed.length) {
         const evt = { added: [...added], removed: [...removed] };
-        for (const cb of [...this.structureListeners]) {
-          try { cb(evt); }
-          catch (err) { console.error('[SceneGraph] structure subscriber failed', err); }
-        }
+        safeEmit(this.structureListeners, evt, '[SceneGraph] structure subscriber failed');
       }
 
-      for (const cb of [...this.allListeners]) {
-        try { cb(dirty); }
-        catch (err) { console.error('[SceneGraph] all-subscriber failed', err); }
-      }
+      safeEmit(this.allListeners, dirty, '[SceneGraph] all-subscriber failed');
 
       this.removedShadows.clear();
     } finally {
