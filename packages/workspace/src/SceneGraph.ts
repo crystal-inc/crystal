@@ -486,7 +486,12 @@ export class SceneGraph {
    *   - 'touched'   — nested event only, no top-map entry
    */
   private scanEvents(events: Y.YEvent<Y.AbstractType<unknown>>[]): ObserverBatch {
-    const sorted = [...events].sort((a, b) => a.path.length - b.path.length);
+    // Sort so the top-map classification runs before nested touches (required
+    // to distinguish 'recreated' from 'touched'). Skip the allocation when
+    // there's only one event (common on single-key writes).
+    const sorted = events.length > 1
+      ? [...events].sort((a, b) => a.path.length - b.path.length)
+      : events;
     const nodeOps = new Map<string, NodeOp>();
     const touched = new Map<string, Set<keyof NodeComponents>>();
     const parentChanges = new Set<string>();
