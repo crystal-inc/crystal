@@ -92,7 +92,7 @@ export class WorkspaceDoc {
 
     // Ensure at least one page exists for a freshly created workspace.
     if (yPages.size === 0) {
-      const pageId = `page-${Math.random().toString(36).slice(2, 10)}`;
+      const pageId = `page-${crypto.randomUUID()}`;
       transact(this.ydoc, this, () => {
         const yPage = new Y.Map<unknown>();
         yPage.set(SYS_ID, pageId);
@@ -146,7 +146,7 @@ export class WorkspaceDoc {
   }
 
   addPage(name: string): string {
-    const id = `page-${Math.random().toString(36).slice(2, 10)}`;
+    const id = `page-${crypto.randomUUID()}`;
     transact(this.ydoc, this, () => {
       const yPage = new Y.Map<unknown>();
       yPage.set(SYS_ID, id);
