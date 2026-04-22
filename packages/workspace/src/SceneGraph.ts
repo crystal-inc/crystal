@@ -805,9 +805,14 @@ function writeBindings(yNode: Y.Map<unknown>, b: Partial<VariableBindingsCompone
     yMap = new Y.Map<unknown>();
     yNode.set(BINDINGS, yMap);
   }
-  yMap.forEach((_v, k) => yMap!.delete(k));
+  // Diff-based update — wipe-and-refill loses concurrent edits in yjs.
+  const nextKeys = new Set(Object.keys(b.bindings));
+  for (const k of [...yMap.keys()]) {
+    if (!nextKeys.has(k)) yMap.delete(k);
+  }
   for (const [k, v] of Object.entries(b.bindings)) {
-    yMap.set(k, v);
+    const cur = yMap.get(k);
+    if (!shallowEqual(cur, v)) yMap.set(k, v);
   }
 }
 
@@ -818,10 +823,26 @@ function writeModeOverrides(yNode: Y.Map<unknown>, m: Partial<VariableModeOverri
     yMap = new Y.Map<string>();
     yNode.set(MODE_OVERRIDES, yMap);
   }
-  yMap.forEach((_v, k) => yMap!.delete(k));
-  for (const [k, v] of Object.entries(m.overrides)) {
-    yMap.set(k, v);
+  // Diff-based update — wipe-and-refill loses concurrent edits in yjs.
+  const nextKeys = new Set(Object.keys(m.overrides));
+  for (const k of [...yMap.keys()]) {
+    if (!nextKeys.has(k)) yMap.delete(k);
   }
+  for (const [k, v] of Object.entries(m.overrides)) {
+    if (yMap.get(k) !== v) yMap.set(k, v);
+  }
+}
+
+function shallowEqual(a: unknown, b: unknown): boolean {
+  if (a === b) return true;
+  if (!a || !b || typeof a !== 'object' || typeof b !== 'object') return false;
+  const ak = Object.keys(a as object);
+  const bk = Object.keys(b as object);
+  if (ak.length !== bk.length) return false;
+  for (const k of ak) {
+    if ((a as Record<string, unknown>)[k] !== (b as Record<string, unknown>)[k]) return false;
+  }
+  return true;
 }
 
 function writeArrayCollection(
