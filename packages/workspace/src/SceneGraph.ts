@@ -847,10 +847,10 @@ function writeModeOverrides(yNode: Y.Map<unknown>, m: Partial<VariableModeOverri
   }
 }
 
-function writeArrayCollection(
+function writeArrayCollection<T extends object>(
   yNode: Y.Map<unknown>,
   key: string,
-  items: ReadonlyArray<object>,
+  items: ReadonlyArray<T>,
 ): void {
   const arr = new Y.Array<Y.Map<unknown>>();
   yNode.set(key, arr);
