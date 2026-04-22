@@ -41,4 +41,10 @@ export class WorkspacePage {
   setHooks(hooks: NodeLifecycleHooks): void {
     this.sceneGraph.setHooks(hooks);
   }
+
+  /** Tear down SceneGraph observers + listeners. Called from `WorkspaceDoc`
+   *  when the page is removed or the doc itself is destroyed. */
+  destroy(): void {
+    this.sceneGraph.destroy();
+  }
 }

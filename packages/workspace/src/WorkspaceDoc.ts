@@ -181,6 +181,8 @@ export class WorkspaceDoc {
     if (this.destroyed) return;
     this.destroyed = true;
     this.ydoc.getMap<Y.Map<unknown>>(PAGES).unobserve(this.pageObserver);
+    for (const page of this.pages.values()) page.destroy();
+    this.pages.clear();
     this.undo.destroy();
     this.variableStore.destroy();
     if (this.persistence) await this.persistence.destroy();
@@ -207,6 +209,7 @@ export class WorkspaceDoc {
       if (!liveIds.has(id)) {
         this.bindingIndex.removePage(id);
         this.componentRegistry.removePage(id);
+        this.pages.get(id)!.destroy();
         this.pages.delete(id);
       }
     }
