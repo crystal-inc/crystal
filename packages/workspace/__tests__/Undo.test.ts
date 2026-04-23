@@ -49,26 +49,28 @@ describe('Undo', () => {
   it('stack cap trims the oldest entries at UNDO_STACK_LIMIT', () => {
     const doc = new WorkspaceDoc({ workspaceId: 'w1', uiProvider: makeProvider() });
     const page = doc.getPages()[0]!;
-    // Push more than the cap, forcing a step boundary between each so they
-    // don't coalesce into a single captured entry.
+    // `labeledTransact` forces a step boundary per call, so entries don't
+    // coalesce and each add produces its own stack item.
     const pushes = UNDO_STACK_LIMIT + 20;
     for (let i = 0; i < pushes; i++) {
-      doc.undo.pushLabel(`step-${i}`);
-      page.sceneGraph.addNode(rect(`n${i}`));
+      doc.labeledTransact(`step-${i}`, () => {
+        page.sceneGraph.addNode(rect(`n${i}`));
+      });
     }
-    // Access the internal manager for the stack length assertion.
     const manager = (doc.undo as unknown as { manager: { undoStack: unknown[] } }).manager;
     expect(manager.undoStack.length).toBe(UNDO_STACK_LIMIT);
     doc.destroy();
   });
 
-  it('pushLabel forces a step boundary so mutations don\'t coalesce', () => {
+  it('labeledTransact forces a step boundary so mutations don\'t coalesce', () => {
     const doc = new WorkspaceDoc({ workspaceId: 'w1', uiProvider: makeProvider() });
     const page = doc.getPages()[0]!;
-    doc.undo.pushLabel('first');
-    page.sceneGraph.addNode(rect('n1'));
-    doc.undo.pushLabel('second');
-    page.sceneGraph.addNode(rect('n2'));
+    doc.labeledTransact('first', () => {
+      page.sceneGraph.addNode(rect('n1'));
+    });
+    doc.labeledTransact('second', () => {
+      page.sceneGraph.addNode(rect('n2'));
+    });
 
     expect(page.sceneGraph.getNode('n1')).toBeDefined();
     expect(page.sceneGraph.getNode('n2')).toBeDefined();
@@ -90,12 +92,25 @@ describe('Undo', () => {
     const doc = new WorkspaceDoc({ workspaceId: 'w1', uiProvider: makeProvider() });
     const newPageId = doc.addPage('Extra');
     const page = doc.getPage(newPageId)!;
-    doc.undo.pushLabel('add-node-on-new-page');
-    page.sceneGraph.addNode(rect('n1'));
+    doc.labeledTransact('add-node-on-new-page', () => {
+      page.sceneGraph.addNode(rect('n1'));
+    });
     expect(page.sceneGraph.getNode('n1')).toBeDefined();
 
     doc.undo.undo();
     expect(page.sceneGraph.getNode('n1')).toBeUndefined();
+    doc.destroy();
+  });
+
+  it('peekUndoLabel returns label of top stack item', () => {
+    const doc = new WorkspaceDoc({ workspaceId: 'w1', uiProvider: makeProvider() });
+    const page = doc.getPages()[0]!;
+    doc.labeledTransact('First', () => page.sceneGraph.addNode(rect('n1')));
+    doc.labeledTransact('Second', () => page.sceneGraph.addNode(rect('n2')));
+    expect(doc.undo.peekUndoLabel()).toBe('Second');
+    doc.undo.undo();
+    expect(doc.undo.peekUndoLabel()).toBe('First');
+    expect(doc.undo.peekRedoLabel()).toBe('Second');
     doc.destroy();
   });
 });
