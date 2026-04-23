@@ -13,7 +13,6 @@ import type {
   SceneGraph,
   VariableStore,
   WorkspaceDoc,
-  VariableBindingIndex,
 } from '@repo/workspace';
 import {
   parseBindingTargetKey,
@@ -51,7 +50,6 @@ export function propagateVariableChange(
       }
     });
   }
-  void bindingIndex satisfies VariableBindingIndex;
 }
 
 /** Rebuild every bound property on every page. Use after mode switches. */

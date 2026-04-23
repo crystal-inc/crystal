@@ -1,5 +1,11 @@
-import type { VariableStore } from './VariableStore';
 import type { BaseNode } from '../nodes/types';
+import type { VariableSet } from './types';
+
+/** Minimal store surface consumed by `computeUsageIndex`. Compatible with
+ *  both the legacy engine VariableStore and the Y-backed @repo/workspace one. */
+interface VariableStoreLike {
+  getSets(): ReadonlyMap<string, VariableSet>;
+}
 
 // --- Public types ---
 
@@ -105,7 +111,7 @@ export function collectReferencedPaths(value: unknown): string[] {
  * serialization/migration where the graph isn't yet available).
  */
 export function computeUsageIndex(
-  store: VariableStore,
+  store: VariableStoreLike,
   graph?: { getAllNodes(): ReadonlyMap<string, BaseNode> } | null,
   pages?: Iterable<{ id: string; graph: { getAllNodes(): ReadonlyMap<string, BaseNode> } }>,
 ): Map<string, UsageInfo> {

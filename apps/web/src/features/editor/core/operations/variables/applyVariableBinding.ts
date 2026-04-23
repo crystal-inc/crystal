@@ -1,5 +1,5 @@
 import { useSceneStore, requireGraph } from '../../stores/scene';
-import { useWorkspaceStore } from '../../stores/workspace';
+import { getCurrentDoc } from '../../engine/currentDoc';
 import { bindVariable } from './bindVariable';
 import { unbindVariable } from './unbindVariable';
 import { writeResolvedValue, bindingTargetKey, type BindingTarget } from '@repo/engine/variables';
@@ -15,7 +15,8 @@ export function applyVariableBinding(
   subField?: string,
 ): void {
   const graph = requireGraph();
-  const variableStore = useWorkspaceStore.getState().workspace?.variableStore;
+  const doc = getCurrentDoc();
+  const variableStore = doc?.variableStore;
 
   // 1. Create the binding on the node
   bindVariable(graph, nodeId, target, variablePath, subField);

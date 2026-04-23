@@ -106,7 +106,7 @@ export async function importVariables(doc: WorkspaceDoc, file: File): Promise<Im
 
   if (obj.sets && obj.modes && obj.collections) {
     try {
-      const newStore = deserializeVariableStore(obj as SerializedVariableStore);
+      const newStore = deserializeVariableStore(obj as unknown as SerializedVariableStore);
       replaceAll(doc, newStore);
       return { ok: true };
     } catch (err) {

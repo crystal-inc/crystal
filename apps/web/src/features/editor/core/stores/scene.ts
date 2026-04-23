@@ -56,7 +56,7 @@ interface SceneState {
 
 const EMPTY_MAP = new Map<string, BaseNode>();
 
-export const useSceneStore = create<SceneState>((set, get) => ({
+export const useSceneStore = create<SceneState>((_set, get) => ({
   graph: null,
   version: 0,
   structuralVersion: 0,

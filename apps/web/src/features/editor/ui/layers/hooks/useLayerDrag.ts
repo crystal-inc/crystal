@@ -11,8 +11,7 @@ function applyIntent(
   intent: NonNullable<DropIntent>,
   setCollapsedIds: (fn: (prev: Set<string>) => Set<string>) => void,
 ): void {
-  const state = useSceneStore.getState()
-  const graph = state.graph
+  const graph = requireGraph()
   const oldParentId = graph.getNode(sourceId)?.parentId ?? null
 
   switch (intent.type) {

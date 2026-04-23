@@ -1,6 +1,8 @@
 import { type ReactNode, useMemo, useReducer } from 'react'
 import { EditorContext, type EditorContextValue } from '../context/EditorContext'
-import { useHistoryKeyboard } from '@/shared/history/useHistory'
+import { useWorkspaceDoc } from '@/features/editor/core/workspace/WorkspaceDocContext'
+import { useUndoKeyboard } from '@/features/editor/core/workspace/useUndoKeyboard'
+import { useUndoSelectionSidecar } from '@/features/editor/core/workspace/useUndo'
 
 interface State {
   leftPanelVisible: boolean
@@ -23,7 +25,9 @@ function reducer(state: State, action: Action): State {
 
 /** Provides editor UI state (panel visibility toggles) to compound children. */
 export function EditorProvider({ children }: { children: ReactNode }) {
-  useHistoryKeyboard()
+  const doc = useWorkspaceDoc()
+  useUndoKeyboard(doc)
+  useUndoSelectionSidecar(doc)
 
   const [state, dispatch] = useReducer(reducer, {
     leftPanelVisible: true,
