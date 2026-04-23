@@ -73,6 +73,36 @@ describe('Undo', () => {
     await doc.destroy();
   });
 
+  it('ephemeralTransact writes do NOT enter the undo stack', async () => {
+    // Contract: gestures use `ephemeralTransact` for live-preview mutations
+    // (pointermove), pairing them with a single `labeledTransact` on
+    // pointerup. Pressing undo after a gesture must revert the WHOLE
+    // gesture to pre-drag state, never individual intermediate ticks.
+    const doc = await WorkspaceTesting.open({ workspaceId: 'w1' });
+    const page = doc.getPages()[0]!;
+
+    const manager = (doc.undo as unknown as { manager: { undoStack: unknown[] } }).manager;
+    const stackBefore = manager.undoStack.length;
+
+    // 10 "pointermove ticks" — each mutates the graph via ephemeralTransact.
+    for (let i = 0; i < 10; i++) {
+      doc.ephemeralTransact(() => {
+        if (i === 0) page.sceneGraph.addNode(rect('n1'));
+        page.sceneGraph.updateComponent('n1', 'transform', { x: i * 10 });
+      });
+    }
+
+    expect(manager.undoStack.length).toBe(stackBefore);
+
+    // Pointerup: labeled commit — this one DOES land in the stack.
+    doc.labeledTransact('Move', () => {
+      page.sceneGraph.updateComponent('n1', 'transform', { x: 100 });
+    });
+
+    expect(manager.undoStack.length).toBe(stackBefore + 1);
+    await doc.destroy();
+  });
+
   it('peekUndoLabel returns label of top stack item', async () => {
     const doc = await WorkspaceTesting.open({ workspaceId: 'w1' });
     const page = doc.getPages()[0]!;

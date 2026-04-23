@@ -165,7 +165,9 @@ export class NodeSyncRenderer extends BaseRenderer {
         // must also migrate to the new parent's child container. Otherwise
         // the shape renders under the old parent with its new local-space
         // transform — appearing "stuck" outside the frame it was dropped
-        // into, and catching no pointer events.
+        // into, and catching no pointer events. Presence may override the
+        // expected parent during a drag (preview reparent) — renderer
+        // follows it, SceneGraph reparent still waits for commit.
         const expectedContainer = this.expectedParentContainer(node, group);
         if (shape.container.parent !== expectedContainer) {
           expectedContainer.addChild(shape.container);
