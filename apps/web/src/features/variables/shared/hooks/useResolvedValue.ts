@@ -1,6 +1,6 @@
 import { useMemo } from 'react';
 import type { TypedValue, VariableType } from '@repo/engine/variables';
-import { useWorkspaceStore } from '@/features/editor/core/stores/workspace';
+import { useWorkspaceDoc } from '@/features/editor/core/workspace/WorkspaceDocContext';
 import { useVariableVersion } from './useVariables';
 import { tryResolveToDisplay, type ResolveResult } from '../domain/resolve';
 
@@ -10,15 +10,15 @@ import { tryResolveToDisplay, type ResolveResult } from '../domain/resolve';
  * `{ text, error }` — `error: true` when the resolver can't produce a value
  * (missing reference, disabled set, etc.).
  *
- * Re-reads when `wsVersion` bumps, so set-status toggles and theme switches
- * invalidate every consumer.
+ * Re-reads when the variable store version bumps, so set-status toggles
+ * and theme switches invalidate every consumer.
  */
 export function useResolvedValue(value: TypedValue<VariableType>): ResolveResult | null {
+  const doc = useWorkspaceDoc();
   const v = useVariableVersion();
   return useMemo(() => {
-    const context = useWorkspaceStore.getState().workspace?.variableStore.getFlatContext();
-    if (!context) return null;
+    const context = doc.variableStore.getFlatContext();
     return tryResolveToDisplay(value, context);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [value, v]);
+  }, [value, v, doc]);
 }

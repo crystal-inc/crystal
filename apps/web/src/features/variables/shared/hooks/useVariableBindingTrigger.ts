@@ -1,7 +1,7 @@
 import { useCallback, useState, type MouseEvent } from 'react';
 import type { BindingTarget } from '@repo/engine/variables';
 import { applyVariableBinding, removeVariableBinding } from '@/features/editor/core/operations/variables';
-import { getHistoryManager } from '@/shared/history/useHistory';
+import { useWorkspaceDoc } from '@/features/editor/core/workspace/WorkspaceDocContext';
 import { useNodeBindings, getBindingForTarget } from './useNodeBindings';
 
 /**
@@ -21,6 +21,7 @@ export function useVariableBindingTrigger(
   target: BindingTarget | undefined,
 ) {
   const bindings = useNodeBindings(nodeId ?? '');
+  const doc = useWorkspaceDoc();
   const [anchorRect, setAnchorRect] = useState<DOMRect | null>(null);
 
   const binding = nodeId && target ? getBindingForTarget(bindings, target) : undefined;
@@ -34,21 +35,23 @@ export function useVariableBindingTrigger(
   const bind = useCallback(
     (variablePath: string) => {
       if (nodeId && target) {
-        getHistoryManager().capture('Bind variable');
-        applyVariableBinding(nodeId, target, variablePath);
+        doc.labeledTransact('Bind variable', () => {
+          applyVariableBinding(nodeId, target, variablePath);
+        });
       }
       setAnchorRect(null);
     },
-    [nodeId, target],
+    [nodeId, target, doc],
   );
 
   const detach = useCallback(() => {
     if (nodeId && target) {
-      getHistoryManager().capture('Unbind variable');
-      removeVariableBinding(nodeId, target);
+      doc.labeledTransact('Unbind variable', () => {
+        removeVariableBinding(nodeId, target);
+      });
     }
     setAnchorRect(null);
-  }, [nodeId, target]);
+  }, [nodeId, target, doc]);
 
   return { binding, anchorRect, openPicker, closePicker, bind, detach };
 }

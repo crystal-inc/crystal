@@ -1,6 +1,6 @@
 import { useCallback } from 'react';
 import { removeVariableBinding } from '@/features/editor/core/operations/variables';
-import { getHistoryManager } from '@/shared/history/useHistory';
+import { useWorkspaceDoc } from '@/features/editor/core/workspace/WorkspaceDocContext';
 import { useNodeBindings, getBindingForTarget } from './useNodeBindings';
 import type { BindingTarget } from '@repo/engine/variables';
 
@@ -16,20 +16,22 @@ import type { BindingTarget } from '@repo/engine/variables';
  * setValue(newValue);
  * ```
  *
- * Captures history BEFORE the detach — the subsequent property edit
- * itself isn't captured (canvas history isn't wired yet), but at minimum
- * undo will restore the binding that the user implicitly broke.
+ * The detach + subsequent property edit are wrapped in a single labeled
+ * undo entry via `doc.labeledTransact` — the caller only needs to fire
+ * the detach and then immediately write the new value.
  */
 export function useDetachOnEdit(nodeId: string) {
   const bindings = useNodeBindings(nodeId);
+  const doc = useWorkspaceDoc();
 
   return useCallback(
     (target: BindingTarget) => {
       if (getBindingForTarget(bindings, target)) {
-        getHistoryManager().capture('Unbind variable');
-        removeVariableBinding(nodeId, target);
+        doc.labeledTransact('Unbind variable', () => {
+          removeVariableBinding(nodeId, target);
+        });
       }
     },
-    [bindings, nodeId],
+    [bindings, nodeId, doc],
   );
 }

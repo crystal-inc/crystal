@@ -1,5 +1,18 @@
+/**
+ * Import/export variable files.
+ *
+ * Export serializes the active doc's VariableStore to DTCG JSON and
+ * streams the file to the user's downloads. Import parses either a
+ * full serialized-variable-store shape (older exports) or a DTCG token
+ * tree (Tokens Studio format) and writes it into the doc.
+ *
+ * Imports wipe any existing sets/modes/collections and replace them with
+ * the imported contents inside a single labeled transaction so Cmd+Z
+ * reverts the whole operation.
+ */
+
 import {
-  VariableStore,
+  VariableStore as EngineVariableStore,
   serializeVariableStore,
   deserializeVariableStore,
   flattenDTCG,
@@ -7,14 +20,30 @@ import {
   type VariableSet,
 } from '@repo/engine/variables';
 import { generateId } from '@repo/shared/utils/id';
-import { useWorkspaceStore } from '@/features/editor/core/stores/workspace';
-import { getHistoryManager } from '@/shared/history/useHistory';
+import type { WorkspaceDoc, VariableStore } from '@repo/workspace';
+import { propagateVariableModeChange } from './propagation';
 
-export function exportVariables(): void {
-  const { workspace } = useWorkspaceStore.getState();
-  if (!workspace) return;
+/** Build a plain legacy-engine VariableStore from the new Y-backed store.
+ *  Used only to drive `serializeVariableStore`, which is written against
+ *  the legacy shape. */
+function toEngineStore(store: VariableStore): EngineVariableStore {
+  const engine = new EngineVariableStore();
+  for (const [, set] of store.getSets()) engine.addSet(structuredClone(set));
+  for (const [, mode] of store.getVariableModes()) engine.addVariableMode(structuredClone(mode));
+  for (const [, collection] of store.getVariableCollections()) engine.addVariableCollection(structuredClone(collection));
+  for (const [collectionId, modeId] of store.getActiveVariableModes()) {
+    engine.setActiveVariableMode(collectionId, modeId);
+  }
+  for (const setId of store.getSetOrder()) {
+    engine.setSetStatus(setId, store.getSetStatus(setId));
+  }
+  engine.setBaseFontSize(store.getBaseFontSize());
+  return engine;
+}
 
-  const data = serializeVariableStore(workspace.variableStore);
+export function exportVariables(doc: WorkspaceDoc): void {
+  const engine = toEngineStore(doc.variableStore);
+  const data = serializeVariableStore(engine);
   const json = JSON.stringify(data, null, 2);
   const blob = new Blob([json], { type: 'application/json' });
   const url = URL.createObjectURL(blob);
@@ -28,7 +57,38 @@ export function exportVariables(): void {
 
 export type ImportResult = { ok: true } | { ok: false; error: string };
 
-export async function importVariables(file: File): Promise<ImportResult> {
+/**
+ * Replace the doc's variable store with `newStore` inside a single labeled
+ * transaction. Existing sets/modes/collections are wiped first.
+ */
+function replaceAll(doc: WorkspaceDoc, newStore: EngineVariableStore): void {
+  const store = doc.variableStore;
+  doc.labeledTransact('Import variables', () => {
+    // Clear existing state
+    for (const [id] of [...store.getSets()]) store.removeSet(id);
+    for (const [id] of [...store.getVariableModes()]) store.removeVariableMode(id);
+    for (const [id] of [...store.getVariableCollections()]) store.removeVariableCollection(id);
+    store.clearAllActiveVariableModes();
+
+    // Write new content
+    for (const [, set] of newStore.getSets()) store.addSet(structuredClone(set));
+    for (const [, mode] of newStore.getVariableModes()) store.addVariableMode(structuredClone(mode));
+    for (const [, collection] of newStore.getVariableCollections()) {
+      store.addVariableCollection(structuredClone(collection));
+    }
+    for (const [collectionId, modeId] of newStore.getActiveVariableModes()) {
+      store.setActiveVariableMode(collectionId, modeId);
+    }
+    for (const setId of newStore.getSetOrder()) {
+      const status = newStore.getSetStatus(setId);
+      if (status !== 'enabled') store.setSetStatus(setId, status);
+    }
+    store.setBaseFontSize(newStore.getBaseFontSize());
+    propagateVariableModeChange(doc);
+  });
+}
+
+export async function importVariables(doc: WorkspaceDoc, file: File): Promise<ImportResult> {
   const text = await file.text();
 
   let json: unknown;
@@ -42,14 +102,12 @@ export async function importVariables(file: File): Promise<ImportResult> {
     return { ok: false, error: `${file.name} is not a JSON object` };
   }
 
-  const store = useWorkspaceStore.getState();
   const obj = json as Record<string, unknown>;
 
   if (obj.sets && obj.modes && obj.collections) {
     try {
       const newStore = deserializeVariableStore(obj as SerializedVariableStore);
-      getHistoryManager().capture('Import variables');
-      store.replaceVariableStore(newStore.snapshot());
+      replaceAll(doc, newStore);
       return { ok: true };
     } catch (err) {
       return { ok: false, error: `Malformed variable-store file: ${(err as Error).message}` };
@@ -60,11 +118,9 @@ export async function importVariables(file: File): Promise<ImportResult> {
     const variables = flattenDTCG(obj);
     const name = file.name.replace(/\.(tokens\.json|tokens|json)$/, '') || 'Imported';
     const newSet: VariableSet = { id: generateId(), name, variables };
-
-    const tempStore = new VariableStore();
+    const tempStore = new EngineVariableStore();
     tempStore.addSet(newSet);
-    getHistoryManager().capture('Import variables');
-    store.replaceVariableStore(tempStore.snapshot());
+    replaceAll(doc, tempStore);
     return { ok: true };
   } catch (err) {
     return { ok: false, error: `Malformed DTCG tokens: ${(err as Error).message}` };

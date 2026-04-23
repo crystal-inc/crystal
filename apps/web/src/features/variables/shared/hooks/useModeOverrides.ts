@@ -1,5 +1,5 @@
 import { useMemo } from 'react';
-import { useSceneStore } from '@/features/editor/core/stores/scene';
+import { useSceneStore, requireGraph } from '@/features/editor/core/stores/scene';
 import { useVariableCollections, useVariableModes } from './useVariables';
 import type { VariableMode, VariableCollection } from '@repo/engine/variables';
 
@@ -21,7 +21,7 @@ export function useModeOverrides(nodeId: string): ModeOverridesResult {
   const modes = useVariableModes();
 
   const overrides = useMemo(() => {
-    const node = useSceneStore.getState().graph.getNode(nodeId);
+    const node = requireGraph().getNode(nodeId);
     return node?.components.variableModeOverrides?.overrides ?? {};
   }, [nodeId, nodeVersion]);
 
