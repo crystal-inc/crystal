@@ -1,4 +1,4 @@
-import type { SceneGraph } from './SceneGraph';
+import type { SceneGraphLike } from "./SceneGraphLike";
 import type { Point, Bounds } from '../geometry/types';
 import { hasComponent, isInertContainer } from '../nodes/guards';
 
@@ -7,7 +7,7 @@ import { hasComponent, isInertContainer } from '../nodes/guards';
  * Locked nodes ARE hit-testable (preserving existing behavior).
  */
 export function hitTest(
-  graph: SceneGraph,
+  graph: SceneGraphLike,
   worldPoint: Point,
   getWorldBounds: (id: string) => Bounds,
 ): string | null {
@@ -21,7 +21,7 @@ export function hitTest(
 }
 
 function hitTestNode(
-  graph: SceneGraph,
+  graph: SceneGraphLike,
   id: string,
   worldPoint: Point,
   getWorldBounds: (id: string) => Bounds,

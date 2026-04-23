@@ -1,11 +1,26 @@
-import type { SceneGraph } from '../../scene/SceneGraph';
 import type { BindingTarget } from './targets';
 import type { ResolvedValue } from '../types';
+import type { BaseNode, NodeComponents } from '../../nodes/types';
 import { hasComponent } from '../../nodes/guards';
 import { narrowNumber, narrowBoolean, narrowRGBA } from '../narrowing';
 
+/**
+ * Minimal graph interface required to write resolved binding values back.
+ * The structural shape is compatible with both the legacy engine
+ * `SceneGraph` and the Y-backed `@repo/workspace` SceneGraph — they both
+ * expose `getNode` + `updateComponent` with matching signatures.
+ */
+export interface WriteBackGraph {
+  getNode(id: string): BaseNode | undefined;
+  updateComponent<K extends keyof NodeComponents>(
+    id: string,
+    key: K,
+    partial: Partial<NonNullable<NodeComponents[K]>>,
+  ): void;
+}
+
 export function writeResolvedValue(
-  graph: SceneGraph,
+  graph: WriteBackGraph,
   nodeId: string,
   target: BindingTarget,
   value: ResolvedValue,

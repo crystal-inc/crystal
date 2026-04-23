@@ -1,14 +1,14 @@
 import type { BaseNode } from '../nodes/types';
 import { hasComponent } from '../nodes/guards';
 import { generateId } from '@repo/shared/utils/id';
-import type { SceneGraph } from './SceneGraph';
+import type { SceneGraphLike } from "./SceneGraphLike";
 
-export function isInsideComponent(graph: SceneGraph, nodeId: string): boolean {
+export function isInsideComponent(graph: SceneGraphLike, nodeId: string): boolean {
   const ancestors = graph.getAncestors(nodeId);
   return ancestors.some((a) => hasComponent(a, 'component'));
 }
 
-export function deepCloneSubtree(graph: SceneGraph, rootId: string): BaseNode[] {
+export function deepCloneSubtree(graph: SceneGraphLike, rootId: string): BaseNode[] {
   const root = graph.getNode(rootId);
   if (!root) return [];
 
@@ -43,7 +43,7 @@ export function deepCloneSubtree(graph: SceneGraph, rootId: string): BaseNode[] 
  * Single click on anything inside a component selects the variant, not the set.
  * ComponentSet is only selectable via the layers panel.
  */
-export function resolveComponentHitTarget(graph: SceneGraph, nodeId: string): string {
+export function resolveComponentHitTarget(graph: SceneGraphLike, nodeId: string): string {
   let result = nodeId;
   const ancestors = graph.getAncestors(nodeId);
   for (const ancestor of ancestors) {
@@ -55,7 +55,7 @@ export function resolveComponentHitTarget(graph: SceneGraph, nodeId: string): st
   return nodeId;
 }
 
-export function resolveChildrenIds(graph: SceneGraph, node: BaseNode): string[] {
+export function resolveChildrenIds(graph: SceneGraphLike, node: BaseNode): string[] {
   if (hasComponent(node, 'instance')) {
     const variant = graph.getNode(node.components.instance.activeVariantId);
     if (!variant || !hasComponent(variant, 'children')) return [];
