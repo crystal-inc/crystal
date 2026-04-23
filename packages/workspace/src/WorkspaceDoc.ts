@@ -73,6 +73,16 @@ export class WorkspaceDoc {
 
   private readonly pages = new Map<string, WorkspacePage>();
   private readonly pageObserver: () => void;
+  /**
+   * Per-page shallow observers for SYS_NAME / SYS_INDEX changes. Attached in
+   * `bootstrapPage`, detached in `reconcilePages` when a page is removed.
+   * Must be `observe` (not `observeDeep`) on each yPage — using `observeDeep`
+   * on the yPages registry poisons the SceneGraph's `yNodes.observeDeep` by
+   * turning its event paths into absolute paths (Yjs quirk: when an ancestor
+   * is observeDeep, inner observers receive paths relative to the ancestor
+   * instead of relative to themselves).
+   */
+  private readonly pageMetaObservers = new Map<string, () => void>();
   private readonly yMeta: Y.Map<unknown>;
   private readonly yPages: Y.Map<Y.Map<unknown>>;
   private readonly workspaceId: string;
@@ -124,14 +134,16 @@ export class WorkspaceDoc {
       this.bootstrapPage(id, yPage);
     });
 
-    // Observe page add/remove + per-page name/index changes. `observeDeep`
-    // fires once per transaction covering both the top-level key changes
-    // (add/remove) and nested field writes (rename, reorder).
+    // Observe page add/remove at the registry level ONLY. Per-page name/index
+    // changes are observed via shallow `observe` on each individual yPage
+    // (wired in `bootstrapPage`). Using `observeDeep` here would pollute
+    // SceneGraph's own `yNodes.observeDeep` path semantics (Yjs delivers
+    // paths relative to the outermost observed ancestor).
     this.pageObserver = () => {
       this.reconcilePages(yPages);
       this.notifyPageListListeners();
     };
-    yPages.observeDeep(this.pageObserver);
+    yPages.observe(this.pageObserver);
 
     // UndoManager scope covers everything in the doc. Y.UndoManager accepts
     // heterogeneous AbstractType instances; we widen to AbstractType<unknown>
@@ -358,7 +370,12 @@ export class WorkspaceDoc {
   async destroy(): Promise<void> {
     if (this.destroyed) return;
     this.destroyed = true;
-    this.ydoc.getMap<Y.Map<unknown>>(PAGES).unobserveDeep(this.pageObserver);
+    this.ydoc.getMap<Y.Map<unknown>>(PAGES).unobserve(this.pageObserver);
+    for (const [id, unobserve] of this.pageMetaObservers) {
+      const yPage = this.yPages.get(id);
+      if (yPage) yPage.unobserve(unobserve);
+    }
+    this.pageMetaObservers.clear();
     for (const page of this.pages.values()) page.destroy();
     this.pages.clear();
     this._undo?.destroy();
@@ -410,6 +427,12 @@ export class WorkspaceDoc {
     // scope additions mid-transaction per Yjs docs — this ensures node adds
     // in the same transaction that created the page are tracked.
     if (this._undo) this._undo.addToScope(page.yNodes as Y.AbstractType<unknown>);
+    // Shallow observer: sys:name / sys:index changes on this yPage trigger a
+    // page-list re-sort and listener fan-out. Must be `observe` (not
+    // `observeDeep`) to avoid polluting SceneGraph's nested path semantics.
+    const metaObserver = () => this.notifyPageListListeners();
+    yPage.observe(metaObserver);
+    this.pageMetaObservers.set(id, metaObserver);
     // Merge per-page hooks from both cross-page indexes.
     const bindingHooks = this.bindingIndex.createHooksForPage(id, () => page.sceneGraph);
     const registryHooks = this.componentRegistry.createHooksForPage(id, () => page.sceneGraph);
@@ -431,6 +454,11 @@ export class WorkspaceDoc {
       if (!liveIds.has(id)) {
         this.bindingIndex.removePage(id);
         this.componentRegistry.removePage(id);
+        const observer = this.pageMetaObservers.get(id);
+        if (observer) {
+          // The yPage is already detached; unobserve is a no-op but safe.
+          this.pageMetaObservers.delete(id);
+        }
         this.pages.get(id)!.destroy();
         this.pages.delete(id);
       }
