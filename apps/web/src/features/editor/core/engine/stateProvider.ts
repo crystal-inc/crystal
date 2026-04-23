@@ -10,6 +10,7 @@ import { useEditingStore } from '@/features/editor/core/stores/editing';
 import { tryReleaseFrameLock } from '@/features/editor/core/operations/locks';
 import { createComponent } from '@/features/editor/core/operations/component-nodes/createComponent';
 import { createInstance as createInstanceOp } from '@/features/editor/core/operations/component-nodes/createInstance';
+import { getCurrentDoc } from './currentDoc';
 
 import { cssToPixi } from '@repo/paint';
 
@@ -107,12 +108,15 @@ export function createStateProvider(): CanvasStateProvider {
     updateComponent: (id, key, partial) =>
       useSceneStore.getState().updateComponent(id, key, partial as any),
 
-    // TODO(Batch 4): wire this to WorkspaceDoc.labeledTransact(label, fn) once
-    // WorkspaceDocProvider exposes the active doc here. Until then, run fn
-    // synchronously — nested graph.updateComponent calls still produce correct
-    // writes, just without a single labeled origin in the undo stack.
-    commit: (_label, fn) => {
-      fn();
+    // Labeled gesture commit — routes through the active WorkspaceDoc so
+    // the whole `fn()` body lands in a single undo stack entry carrying
+    // `label`. Falls back to running `fn` directly if the doc hasn't been
+    // mounted yet (shouldn't happen at runtime; guards against initialization
+    // races in tests).
+    commit: (label, fn) => {
+      const doc = getCurrentDoc();
+      if (doc) doc.labeledTransact(label, fn);
+      else fn();
     },
 
     // Selection mutations
