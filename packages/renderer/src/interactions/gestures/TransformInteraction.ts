@@ -291,12 +291,34 @@ export class TransformInteraction implements CanvasInteraction {
       this.context.getPlugin<SnapRenderer>('snap')?.clearGuides();
     }
 
+    // Auto-layout: strip resize on axes the parent's layout owns. Fill
+    // sizing is driven by the layout engine, so a manual drag on those
+    // axes would be overwritten by the next AutoLayoutSystem tick.
+    const graph = this.context.state.getGraph();
+    for (const [id, partial] of updates) {
+      const node = graph.getNode(id);
+      if (!node) continue;
+      const parentNode = node.parentId ? graph.getNode(node.parentId) : null;
+      const parentLayout = parentNode?.components.children?.layout;
+      if (!parentLayout) continue;
+      const lc = node.components.layoutChild;
+      if (!lc) continue;
+      const isHorizontal = parentLayout.mode === 'horizontal';
+      if (lc.sizingAlongPrimary === 'fill') {
+        if (isHorizontal) delete partial.width;
+        else delete partial.height;
+      }
+      if (lc.sizingAlongCross === 'fill') {
+        if (isHorizontal) delete partial.height;
+        else delete partial.width;
+      }
+    }
+
     this.state.lastUpdates = updates;
 
     // Write presence overrides (local x/y — subtract parent offset for selected
     // nodes whose updates are in world space; descendants' partials are already
     // in local space so no offset math).
-    const graph = this.context.state.getGraph();
     const overrides = new Map<string, NodeTransformOverride>();
     for (const [id, partial] of updates) {
       const node = graph.getNode(id);
@@ -359,6 +381,23 @@ export class TransformInteraction implements CanvasInteraction {
             ...(partial.height !== undefined && { height: partial.height }),
             ...(partial.rotation !== undefined && { rotation: partial.rotation }),
           });
+
+          // Manual resize of an auto-layout frame switches the affected
+          // axes to 'fixed' — otherwise the next AutoLayoutSystem tick
+          // would hug the size back and ignore the user's drag.
+          const layout = node.components.children?.layout;
+          if (layout) {
+            const patch: Partial<typeof layout> = {};
+            if (partial.width !== undefined && (layout.widthSizing ?? 'hug') !== 'fixed') {
+              patch.widthSizing = 'fixed';
+            }
+            if (partial.height !== undefined && (layout.heightSizing ?? 'hug') !== 'fixed') {
+              patch.heightSizing = 'fixed';
+            }
+            if (Object.keys(patch).length > 0) {
+              state.updateComponent(id, 'children', { layout: { ...layout, ...patch } });
+            }
+          }
         }
       });
     }

@@ -28,6 +28,7 @@ import type {
   VariableModeOverridesComponent,
 } from '@repo/engine/nodes';
 import type { Fill, Stroke, Effect } from '@repo/paint';
+import type { LayoutChildConfig, LayoutConfig } from '@repo/engine/layout';
 import {
   APPEARANCE_BLEND_MODE,
   APPEARANCE_LOCKED,
@@ -37,6 +38,8 @@ import {
   ARROWHEADS_START,
   BINDINGS,
   CHILDREN_CLIP,
+  CHILDREN_LAYOUT,
+  LAYOUT_CHILD,
   COMPONENT_IS_COMPONENT,
   COMPONENT_PREFIXES,
   COMPONENT_SET_DEFAULT_VARIANT_ID,
@@ -168,10 +171,18 @@ function assignComponent(
       // `childrenIds` is injected by SceneGraph (parent-link index).
       if (yNode.has(CHILDREN_CLIP)) {
         const clipContent = yNode.get(CHILDREN_CLIP) as boolean;
-        const existing: ChildrenComponent = components.children ?? { childrenIds: [], clipContent, layout: null };
-        components.children = { ...existing, clipContent };
+        const layout = (yNode.get(CHILDREN_LAYOUT) as LayoutConfig | null | undefined) ?? null;
+        const existing: ChildrenComponent = components.children ?? { childrenIds: [], clipContent, layout };
+        components.children = { ...existing, clipContent, layout };
       } else {
         delete components.children;
+      }
+      return;
+    case 'layoutChild':
+      if (yNode.has(LAYOUT_CHILD)) {
+        components.layoutChild = yNode.get(LAYOUT_CHILD) as LayoutChildConfig;
+      } else {
+        delete components.layoutChild;
       }
       return;
     case 'fills':

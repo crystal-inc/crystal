@@ -6,6 +6,7 @@ import { convertFills, convertStrokes, hasImageFill } from './convertPaint';
 import { convertEffects } from './convertEffects';
 import { convertText } from './convertText';
 import { convertBlendMode } from './convertBlendMode';
+import { convertLayout, convertLayoutChild } from './convertLayout';
 import { createNode, type BaseNode, type NodeType } from '@repo/engine/nodes';
 
 export interface ConvertResult {
@@ -26,13 +27,19 @@ const FRAME_TYPES = new Set([
 
 const SKIP_TYPES = new Set(['SLICE', 'CONNECTOR', 'NONE']);
 
-function mapNodeType(figmaType: string, nc: NodeChange): NodeType | null {
+function mapNodeType(figmaType: string, nc: NodeChange, hasChildren: boolean): NodeType | null {
   if (SKIP_TYPES.has(figmaType)) return null;
 
-  // Check for image fill first — overrides shape type (check both fillPaints and backgroundPaints)
+  if (FRAME_TYPES.has(figmaType)) return 'frame';
+
+  // Any non-frame node carrying children is promoted to a frame — otherwise
+  // the children would be silently dropped (we have no rect-with-children
+  // or image-with-children model). Must run before the image-fill check so
+  // an image-filled rectangle with a text child keeps its text.
+  if (hasChildren) return 'frame';
+
   if (hasImageFill(nc.fillPaints) || hasImageFill(nc.backgroundPaints)) return 'image';
 
-  if (FRAME_TYPES.has(figmaType)) return 'frame';
   if (figmaType === 'RECTANGLE' || figmaType === 'ROUNDED_RECTANGLE') return 'rect';
   if (figmaType === 'ELLIPSE') return 'ellipse';
   if (figmaType === 'TEXT') return 'text';
@@ -120,7 +127,7 @@ function processNode(
   allNodes: BaseNode[],
 ): string | null {
   const nc = treeNode.node;
-  const nodeType = mapNodeType(treeNode.type, nc);
+  const nodeType = mapNodeType(treeNode.type, nc, treeNode.children.length > 0);
   if (!nodeType) return null;
 
   const transform = convertTransform(nc.transform, nc.size);
@@ -196,10 +203,18 @@ function processNode(
         childIds.push(childId);
       }
     }
+    const layout = convertLayout(nc);
     node.components.children = {
       childrenIds: childIds,
       clipContent: nc.frameMaskDisabled !== true,
+      layout: layout ?? null,
     };
+  }
+
+  // Per-child auto-layout properties
+  const layoutChild = convertLayoutChild(nc);
+  if (layoutChild) {
+    node.components.layoutChild = layoutChild;
   }
 
   allNodes.push(node);

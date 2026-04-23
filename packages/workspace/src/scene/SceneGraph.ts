@@ -28,6 +28,8 @@ import {
   ARROWHEADS_START,
   BINDINGS,
   CHILDREN_CLIP,
+  CHILDREN_LAYOUT,
+  LAYOUT_CHILD,
   COMPONENT_IS_COMPONENT,
   COMPONENT_SET_DEFAULT_VARIANT_ID,
   CORNER_RADIUS,
@@ -559,6 +561,12 @@ export class SceneGraph {
     }
     if (node.components.children) {
       yNode.set(CHILDREN_CLIP, node.components.children.clipContent ?? false);
+      if (node.components.children.layout) {
+        yNode.set(CHILDREN_LAYOUT, deepClone(node.components.children.layout));
+      }
+    }
+    if (node.components.layoutChild) {
+      yNode.set(LAYOUT_CHILD, deepClone(node.components.layoutChild));
     }
     if (node.components.text) writeText(yNode, node.components.text);
     if (node.components.image) writeImage(yNode, node.components.image);
@@ -976,6 +984,14 @@ function writeComponentPartial<K extends keyof NodeComponents>(
     case 'children': {
       const p = partial as Partial<ChildrenComponent>;
       if (p.clipContent !== undefined) yNode.set(CHILDREN_CLIP, p.clipContent);
+      if (p.layout !== undefined) {
+        if (p.layout === null) yNode.delete(CHILDREN_LAYOUT);
+        else yNode.set(CHILDREN_LAYOUT, deepClone(p.layout));
+      }
+      return;
+    }
+    case 'layoutChild': {
+      yNode.set(LAYOUT_CHILD, deepClone(partial));
       return;
     }
     case 'text': {
@@ -1084,7 +1100,8 @@ function clearComponent(yNode: Y.Map<unknown>, key: OptionalComponentKey): void 
   switch (key) {
     case 'cornerRadius':        yNode.delete(CORNER_RADIUS); return;
     case 'cornerSmoothing':     yNode.delete(CORNER_SMOOTHING); return;
-    case 'children':            yNode.delete(CHILDREN_CLIP); return;
+    case 'children':            yNode.delete(CHILDREN_CLIP); yNode.delete(CHILDREN_LAYOUT); return;
+    case 'layoutChild':         yNode.delete(LAYOUT_CHILD); return;
     case 'text':
       yNode.delete(TEXT_CONTENT);
       yNode.delete(TEXT_FONT_SIZE); yNode.delete(TEXT_FONT_FAMILY); yNode.delete(TEXT_FONT_WEIGHT);

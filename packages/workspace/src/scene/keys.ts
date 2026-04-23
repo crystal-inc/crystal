@@ -48,6 +48,12 @@ export const CORNER_SMOOTHING = 'cornerSmoothing:cornerSmoothing';
 // --- Children (frames only; childrenIds derived from parent-link) ---
 
 export const CHILDREN_CLIP = 'children:clip';
+/** Auto-layout config JSON blob (or absent when the frame is free-form). */
+export const CHILDREN_LAYOUT = 'children:layout';
+
+// --- Layout child (per-item flex-style sizing inside an auto-layout parent) ---
+
+export const LAYOUT_CHILD = 'layoutChild';
 
 // --- Text ---
 
@@ -123,6 +129,7 @@ export const COMPONENT_PREFIXES: ReadonlyArray<keyof NodeComponents> = [
   'instance',
   'variableBindings',
   'variableModeOverrides',
+  'layoutChild',
 ];
 
 /**
@@ -140,6 +147,7 @@ export function componentPrefixOf(key: string): keyof NodeComponents | null {
   if (key === BINDINGS) return 'variableBindings';
   if (key === MODE_OVERRIDES) return 'variableModeOverrides';
   if (key === CORNER_RADIUS) return 'cornerRadius';
+  if (key === LAYOUT_CHILD) return 'layoutChild';
 
   // Prefixed keys: `<component>:<field>`
   const colonIdx = key.indexOf(':');

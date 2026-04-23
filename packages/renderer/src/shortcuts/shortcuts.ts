@@ -17,4 +17,5 @@ export const KEYBOARD_SHORTCUTS: KeyboardShortcut[] = [
   { key: 'e', modifiers: ['mod'], action: handleFlatten },
   { key: 'c', modifiers: ['mod'], action: handleCopy },
   { key: 'v', modifiers: ['mod'], action: handlePaste },
+  { key: 'a', modifiers: ['shift'], action: (ctx) => ctx.state.toggleAutoLayoutOnSelection() },
 ];

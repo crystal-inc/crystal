@@ -14,3 +14,5 @@ export { BackgroundInputs } from './BackgroundInputs';
 export { default as PathEditSection } from './PathEditSection';
 export { ComponentSection } from './ComponentSection';
 export { ModeOverrideSection } from './ModeOverrideSection';
+export { AutoLayoutSection } from './AutoLayoutSection';
+export { LayoutChildInputs } from './LayoutChildInputs';

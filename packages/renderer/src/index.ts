@@ -27,6 +27,7 @@ export { RenderingLayer, BaseRenderer } from './rendering/RenderingLayer';
 export { ViewportManager } from './systems/ViewportManager';
 export { CursorManager } from './systems/CursorManager';
 export { ComponentSetResizer } from './systems/ComponentSetResizer';
+export { AutoLayoutSystem } from './systems/AutoLayoutSystem';
 
 // Renderers
 export { BackgroundRenderer } from './rendering/BackgroundRenderer';
