@@ -1,5 +1,5 @@
 import { useMemo } from 'react';
-import { useSceneStore } from '@/features/editor/core/stores/scene';
+import { useSceneStore, requireGraph } from '@/features/editor/core/stores/scene';
 import type { ArrowheadComponent } from '@repo/engine/nodes';
 
 export function useArrowheads(nodeId: string) {
@@ -7,7 +7,7 @@ export function useArrowheads(nodeId: string) {
   const nodeVersion = useSceneStore((s) => s.getNodeVersion(nodeId));
 
   const arrowheads = useMemo(() => {
-    return useSceneStore.getState().graph.getNode(nodeId)?.components.arrowheads;
+    return requireGraph().getNode(nodeId)?.components.arrowheads;
   }, [nodeId, nodeVersion]);
 
   return {

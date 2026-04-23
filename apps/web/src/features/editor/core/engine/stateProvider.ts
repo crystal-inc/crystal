@@ -1,5 +1,5 @@
 import type { CanvasStateProvider } from '@repo/renderer';
-import { useSceneStore } from '@/features/editor/core/stores/scene';
+import { useSceneStore, requireGraph } from '@/features/editor/core/stores/scene';
 import { useSelectionStore } from '@/features/editor/core/stores/selection';
 import { useViewportStore } from '@/features/editor/core/stores/viewport';
 import { useToolStore } from '@/features/editor/core/stores/tools';
@@ -24,7 +24,7 @@ export function createStateProvider(): CanvasStateProvider {
       const { graph } = useSceneStore.getState();
       return { nodes: graph.getAllNodes(), rootIds: graph.getRootIds() };
     },
-    getGraph: () => useSceneStore.getState().graph,
+    getGraph: () => requireGraph(),
 
     // Selection reads
     getSelection: () => {

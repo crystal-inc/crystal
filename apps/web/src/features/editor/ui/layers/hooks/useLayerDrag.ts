@@ -1,7 +1,7 @@
 import { useState, useMemo, useCallback, useEffect } from 'react'
 import { useWindowEvent } from '@repo/ui-kit/hooks'
 import type { DragEndEvent } from '@repo/ui-kit/list/drag'
-import { useSceneStore } from '@/features/editor/core/stores/scene'
+import { useSceneStore, requireGraph } from '@/features/editor/core/stores/scene'
 import { trySetEscapeLock, trySetEnterLock } from '@/features/editor/core/operations/locks'
 import { moveNodePreservingWorldPosition } from '@/features/editor/core/operations/moveNode'
 import { LayerDragController, type DropIntent } from '@/features/editor/core/utils/LayerDragController';
@@ -60,7 +60,7 @@ function applyIntent(
 
   if (
     newParentId &&
-    useSceneStore.getState().graph.getNode(newParentId)?.type === 'frame' &&
+    requireGraph().getNode(newParentId)?.type === 'frame' &&
     newParentId !== oldParentId
   ) {
     trySetEnterLock(sourceId, newParentId)
@@ -75,8 +75,8 @@ export function useLayerDrag(setCollapsedIds: (fn: (prev: Set<string>) => Set<st
   const controller = useMemo(
     () =>
       new LayerDragController({
-        getNodeType: (id) => useSceneStore.getState().graph.getNode(id)?.type,
-        getNodeParentId: (id) => useSceneStore.getState().graph.getNode(id)?.parentId ?? null,
+        getNodeType: (id) => requireGraph().getNode(id)?.type,
+        getNodeParentId: (id) => requireGraph().getNode(id)?.parentId ?? null,
         getDescendantIds: (id) =>
           useSceneStore.getState().getDescendants(id).map((d) => d.id),
         rowAttribute: 'data-layer-id',

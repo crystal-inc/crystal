@@ -1,5 +1,5 @@
 import { useCallback, useMemo } from 'react';
-import { useSceneStore } from '@/features/editor/core/stores/scene';
+import { useSceneStore, requireGraph } from '@/features/editor/core/stores/scene';
 import { useWorkspaceStore } from '@/features/editor/core/stores/workspace';
 import { useKeyDown } from '@/shared/hooks/useKeyDown';
 import { matchesShortcut, type KeyCombo } from '@/shared/utils/keyboard';
@@ -17,7 +17,7 @@ export function getHistoryManager(): HistoryManager {
 
   singleton = new HistoryManager({
     capture: (): WorkspaceSnapshot => {
-      const graph = useSceneStore.getState().graph;
+      const graph = requireGraph();
       const variableStore = useWorkspaceStore.getState().workspace?.variableStore;
       if (!variableStore) {
         throw new Error('HistoryManager.capture called before workspace mount');
@@ -30,7 +30,7 @@ export function getHistoryManager(): HistoryManager {
       };
     },
     restore: (snap) => {
-      const graph = useSceneStore.getState().graph;
+      const graph = requireGraph();
       graph.restore(snap.scene);
       // Route variable restore through the store action so workspace version
       // bumps and subscribers re-render.

@@ -1,10 +1,10 @@
-import { useSceneStore } from '@/features/editor/core/stores/scene';
+import { useSceneStore, requireGraph } from '@/features/editor/core/stores/scene';
 import { hasComponent } from '@repo/engine/nodes';
 import { deepCloneSubtree } from '@repo/engine/scene';
 
 export function detachInstance(instanceId: string): void {
   const scene = useSceneStore.getState();
-  const graph = scene.graph;
+  const graph = requireGraph();
   const instance = graph.getNode(instanceId);
   if (!instance || !hasComponent(instance, 'instance')) return;
 

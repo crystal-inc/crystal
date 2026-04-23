@@ -1,5 +1,5 @@
 import { useMemo } from 'react';
-import { useSceneStore } from '@/features/editor/core/stores/scene';
+import { useSceneStore, requireGraph } from '@/features/editor/core/stores/scene';
 import { BLACK, type Stroke } from '@repo/paint';
 
 export function useStroke(nodeId: string) {
@@ -7,7 +7,7 @@ export function useStroke(nodeId: string) {
   const nodeVersion = useSceneStore((s) => s.getNodeVersion(nodeId));
 
   const strokes = useMemo(() => {
-    return useSceneStore.getState().graph.getNode(nodeId)?.components.strokes?.strokes ?? [];
+    return requireGraph().getNode(nodeId)?.components.strokes?.strokes ?? [];
   }, [nodeId, nodeVersion]);
 
   return {

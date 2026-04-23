@@ -1,5 +1,5 @@
 import { useMemo } from 'react'
-import { useSceneStore } from '@/features/editor/core/stores/scene'
+import { useSceneStore, requireGraph } from '@/features/editor/core/stores/scene'
 import { hasComponent } from '@repo/engine/nodes'
 import { addVariant } from '@/features/editor/core/operations/component-nodes/addVariant'
 import { detachInstance } from '@/features/editor/core/operations/component-nodes/detachInstance'
@@ -12,7 +12,7 @@ export function useComponentSection(nodeId: string) {
   const nodeVersion = useSceneStore((s) => s.getNodeVersion(nodeId))
 
   const node = useMemo(
-    () => useSceneStore.getState().graph.getNode(nodeId),
+    () => requireGraph().getNode(nodeId),
     [nodeId, nodeVersion],
   )
 
