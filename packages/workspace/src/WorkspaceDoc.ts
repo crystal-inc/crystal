@@ -103,6 +103,9 @@ export class WorkspaceDoc {
   private readonly yCanvasBackground: Y.Map<unknown>;
   private readonly canvasBackgroundListeners = new Set<() => void>();
   private readonly canvasBackgroundObserver: () => void;
+  /** Reference-stable snapshot of the canvas background; invalidated by the
+   *  Y observer so `useSyncExternalStore` consumers don't loop. */
+  private canvasBackgroundCache: CanvasBackground | null = null;
   private readonly workspaceId: string;
   private readonly workspaceName: string;
   private persistence?: Persistence;
@@ -392,12 +395,14 @@ export class WorkspaceDoc {
   // --- Canvas background (shared doc state) ---
 
   getCanvasBackground(): CanvasBackground {
+    if (this.canvasBackgroundCache) return this.canvasBackgroundCache;
     const pattern = this.yCanvasBackground.get(CANVAS_BG_PATTERN) as CanvasBackgroundPattern | undefined;
     const color = this.yCanvasBackground.get(CANVAS_BG_COLOR) as string | undefined;
-    return {
+    this.canvasBackgroundCache = {
       pattern: pattern ?? DEFAULT_CANVAS_BACKGROUND.pattern,
       color: color ?? DEFAULT_CANVAS_BACKGROUND.color,
     };
+    return this.canvasBackgroundCache;
   }
 
   setCanvasBackground(partial: Partial<CanvasBackground>): void {
@@ -505,6 +510,7 @@ export class WorkspaceDoc {
   }
 
   private notifyCanvasBackgroundListeners(): void {
+    this.canvasBackgroundCache = null;
     for (const cb of [...this.canvasBackgroundListeners]) cb();
   }
 
