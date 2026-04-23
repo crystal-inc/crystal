@@ -62,16 +62,21 @@ export function usePageActions() {
     [doc],
   );
 
-  // Reorder and duplicate aren't part of the WorkspaceDoc API surface yet.
-  // Stub them so the UI compiles; wiring them is a follow-up once the
-  // underlying operations land in the doc.
-  const reorderPages = useCallback((_newOrder: string[]) => {
-    console.warn('[usePage] reorderPages is not implemented in the new WorkspaceDoc yet');
-  }, []);
+  const reorderPages = useCallback(
+    (newOrder: readonly string[]) => {
+      doc.labeledTransact('Reorder pages', () => doc.reorderPages(newOrder));
+    },
+    [doc],
+  );
 
-  const duplicatePage = useCallback((_id: string) => {
-    console.warn('[usePage] duplicatePage is not implemented in the new WorkspaceDoc yet');
-  }, []);
+  const duplicatePage = useCallback(
+    (id: string) => {
+      const newId = doc.labeledTransact('Duplicate page', () => doc.duplicatePage(id));
+      setActivePageId(newId);
+      return newId;
+    },
+    [doc, setActivePageId],
+  );
 
   const setActivePage = useCallback(
     (id: string) => setActivePageId(id),
