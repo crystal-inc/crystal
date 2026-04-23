@@ -41,12 +41,27 @@ const MODES = 'modes';
 const COLLECTIONS = 'collections';
 const ACTIVE_MODES = 'activeModes';
 const SET_STATUSES = 'setStatuses';
+const CANVAS_BACKGROUND = 'canvasBackground';
+const CANVAS_BG_PATTERN = 'pattern';
+const CANVAS_BG_COLOR = 'color';
 const META_WORKSPACE_ID = 'workspaceId';
 const META_WORKSPACE_NAME = 'workspaceName';
 const META_UPDATED_AT = 'updatedAt';
 const META_CREATED_AT = 'createdAt';
 const META_STORE_VERSION = 'storeVersion';
 const META_BASE_FONT_SIZE = 'baseFontSize';
+
+export type CanvasBackgroundPattern = 'dots' | 'plain';
+
+export interface CanvasBackground {
+  pattern: CanvasBackgroundPattern;
+  color: string;
+}
+
+const DEFAULT_CANVAS_BACKGROUND: CanvasBackground = {
+  pattern: 'dots',
+  color: '#f6f7f8',
+};
 
 export interface WorkspaceDocOptions {
   workspaceId: string;
@@ -85,6 +100,9 @@ export class WorkspaceDoc {
   private readonly pageMetaObservers = new Map<string, () => void>();
   private readonly yMeta: Y.Map<unknown>;
   private readonly yPages: Y.Map<Y.Map<unknown>>;
+  private readonly yCanvasBackground: Y.Map<unknown>;
+  private readonly canvasBackgroundListeners = new Set<() => void>();
+  private readonly canvasBackgroundObserver: () => void;
   private readonly workspaceId: string;
   private readonly workspaceName: string;
   private persistence?: Persistence;
@@ -108,8 +126,10 @@ export class WorkspaceDoc {
     // part of the document, not per-user UI state.
     const yActiveModes = this.ydoc.getMap<string>(ACTIVE_MODES);
     const ySetStatuses = this.ydoc.getMap<string>(SET_STATUSES);
+    const yCanvasBackground = this.ydoc.getMap<unknown>(CANVAS_BACKGROUND);
     this.yMeta = yMeta;
     this.yPages = yPages;
+    this.yCanvasBackground = yCanvasBackground;
 
     this.bindingIndex = new VariableBindingIndex();
     this.componentRegistry = new ComponentRegistry();
@@ -145,6 +165,9 @@ export class WorkspaceDoc {
     };
     yPages.observe(this.pageObserver);
 
+    this.canvasBackgroundObserver = () => this.notifyCanvasBackgroundListeners();
+    this.yCanvasBackground.observe(this.canvasBackgroundObserver);
+
     // UndoManager scope covers everything in the doc. Y.UndoManager accepts
     // heterogeneous AbstractType instances; we widen to AbstractType<unknown>
     // because the different Y.Map value types don't unify otherwise.
@@ -156,6 +179,7 @@ export class WorkspaceDoc {
       yActiveModes as Y.AbstractType<unknown>,
       ySetStatuses as Y.AbstractType<unknown>,
       yMeta as Y.AbstractType<unknown>,
+      yCanvasBackground as Y.AbstractType<unknown>,
     ];
     this._undo = new Undo(scope, this);
 
@@ -365,12 +389,40 @@ export class WorkspaceDoc {
     return () => this.pageListListeners.delete(cb);
   }
 
+  // --- Canvas background (shared doc state) ---
+
+  getCanvasBackground(): CanvasBackground {
+    const pattern = this.yCanvasBackground.get(CANVAS_BG_PATTERN) as CanvasBackgroundPattern | undefined;
+    const color = this.yCanvasBackground.get(CANVAS_BG_COLOR) as string | undefined;
+    return {
+      pattern: pattern ?? DEFAULT_CANVAS_BACKGROUND.pattern,
+      color: color ?? DEFAULT_CANVAS_BACKGROUND.color,
+    };
+  }
+
+  setCanvasBackground(partial: Partial<CanvasBackground>): void {
+    transact(this.ydoc, this, () => {
+      if (partial.pattern !== undefined) {
+        this.yCanvasBackground.set(CANVAS_BG_PATTERN, partial.pattern);
+      }
+      if (partial.color !== undefined) {
+        this.yCanvasBackground.set(CANVAS_BG_COLOR, partial.color);
+      }
+    });
+  }
+
+  subscribeCanvasBackground(cb: () => void): () => void {
+    this.canvasBackgroundListeners.add(cb);
+    return () => this.canvasBackgroundListeners.delete(cb);
+  }
+
   // --- Teardown ---
 
   async destroy(): Promise<void> {
     if (this.destroyed) return;
     this.destroyed = true;
     this.ydoc.getMap<Y.Map<unknown>>(PAGES).unobserve(this.pageObserver);
+    this.yCanvasBackground.unobserve(this.canvasBackgroundObserver);
     for (const [id, unobserve] of this.pageMetaObservers) {
       const yPage = this.yPages.get(id);
       if (yPage) yPage.unobserve(unobserve);
@@ -414,6 +466,10 @@ export class WorkspaceDoc {
       yPage.set(SYS_VERSION, 1);
       yPage.set(NODES, new Y.Map<Y.Map<unknown>>());
       this.yPages.set(pageId, yPage);
+      if (this.yCanvasBackground.size === 0) {
+        this.yCanvasBackground.set(CANVAS_BG_PATTERN, DEFAULT_CANVAS_BACKGROUND.pattern);
+        this.yCanvasBackground.set(CANVAS_BG_COLOR, DEFAULT_CANVAS_BACKGROUND.color);
+      }
     });
   }
 
@@ -446,6 +502,10 @@ export class WorkspaceDoc {
     // Invalidate sort cache — rename or reorder can change the order.
     this.sortedPagesCache = null;
     for (const cb of [...this.pageListListeners]) cb();
+  }
+
+  private notifyCanvasBackgroundListeners(): void {
+    for (const cb of [...this.canvasBackgroundListeners]) cb();
   }
 
   private reconcilePages(yPages: Y.Map<Y.Map<unknown>>): void {

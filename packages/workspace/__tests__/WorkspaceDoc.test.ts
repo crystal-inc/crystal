@@ -146,6 +146,26 @@ describe('WorkspaceDoc', () => {
     doc.destroy();
   });
 
+  it('canvas background: defaults + setCanvasBackground + subscribe + undo', () => {
+    const doc = new WorkspaceDoc({ workspaceId: 'w1' });
+    expect(doc.getCanvasBackground()).toEqual({ pattern: 'dots', color: '#f6f7f8' });
+
+    let notified = 0;
+    const unsub = doc.subscribeCanvasBackground(() => { notified++; });
+
+    doc.labeledTransact('Canvas background', () => {
+      doc.setCanvasBackground({ pattern: 'plain', color: '#000000' });
+    });
+    expect(doc.getCanvasBackground()).toEqual({ pattern: 'plain', color: '#000000' });
+    expect(notified).toBeGreaterThan(0);
+
+    doc.undo.undo();
+    expect(doc.getCanvasBackground()).toEqual({ pattern: 'dots', color: '#f6f7f8' });
+
+    unsub();
+    doc.destroy();
+  });
+
   it('labeledTransact forces a coalesce boundary between calls', () => {
     const doc = new WorkspaceDoc({ workspaceId: 'w1' });
     const page = doc.getPages()[0]!;
