@@ -15,9 +15,11 @@
 import fc from 'fast-check';
 
 import type { BaseNode } from '@repo/engine/nodes';
-import { SceneGraph } from '@repo/engine/scene';
+import type { SceneGraph } from '@repo/workspace';
+import { WorkspaceTesting } from '@repo/workspace/testing';
 import { useSceneStore } from '@/features/editor/core/stores/scene';
 import { useSelectionStore } from '@/features/editor/core/stores/selection';
+import { attachSelectionPruning } from '@/features/editor/core/workspace/selectionPruning';
 
 // ---------------------------------------------------------------------------
 // Store wiring
@@ -29,8 +31,18 @@ import { useSelectionStore } from '@/features/editor/core/stores/selection';
 // reads `graph.getAllNodes()` directly, and the store's delegate methods
 // still write to the graph.
 
+let lastPruningUnsubscribe: (() => void) | null = null;
+
+/**
+ * Build a fresh workspace-backed `SceneGraph`, wire it into the scene store,
+ * and attach the production selection-pruning hook. Mirrors what
+ * `useBootstrapWorkspace` does so invariant tests exercise the same
+ * removal → selection/hover/editing cleanup behaviour that production has.
+ */
 export function installFreshGraph(): SceneGraph {
-  const graph = new SceneGraph();
+  lastPruningUnsubscribe?.();
+  const graph = WorkspaceTesting.createStandaloneSceneGraph();
+  lastPruningUnsubscribe = attachSelectionPruning(graph);
   useSceneStore.setState({
     graph,
     version: 0,
