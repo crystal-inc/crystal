@@ -17,7 +17,14 @@ export { WorkspaceDoc, type WorkspaceDocOptions } from './WorkspaceDoc';
 export { WorkspacePage } from './WorkspacePage';
 export { VariableBindingIndex, type BoundNodeRef } from './BindingIndex';
 export { ComponentRegistry } from './ComponentRegistry';
-export { Undo, UNDO_STACK_LIMIT } from './Undo';
+export {
+  Undo,
+  UNDO_STACK_LIMIT,
+  type UndoEvent,
+  type UndoEventHandler,
+  type UndoEventType,
+  type UndoStackItem,
+} from './Undo';
 export { Persistence } from './Persistence';
 export {
   createWorkspaceIndex,

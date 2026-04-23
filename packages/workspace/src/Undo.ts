@@ -23,12 +23,22 @@ import type { LocalOrigin } from './transact';
 export const UNDO_STACK_LIMIT = 100;
 const CAPTURE_TIMEOUT = 500;
 
-interface StackItem {
+export interface UndoStackItem {
   meta: Map<string, unknown>;
 }
 
+export type UndoEventType = 'stack-item-added' | 'stack-item-popped';
+
+export interface UndoEvent {
+  stackItem: UndoStackItem;
+  origin: unknown;
+  type: 'undo' | 'redo';
+}
+
+export type UndoEventHandler = (event: UndoEvent) => void;
+
 interface ManagerInternals {
-  currStackItem: StackItem | null;
+  currStackItem: UndoStackItem | null;
 }
 
 export class Undo {
@@ -40,7 +50,7 @@ export class Undo {
       captureTimeout: CAPTURE_TIMEOUT,
     });
 
-    this.manager.on('stack-item-added', (event: { stackItem: StackItem; origin: unknown }) => {
+    this.manager.on('stack-item-added', (event: { stackItem: UndoStackItem; origin: unknown }) => {
       // During undo/redo, Yjs creates a fresh stack item on the opposite
       // stack with origin=UndoManager itself. Carry the label from the
       // currently-being-popped item (`manager.currStackItem`) so redoing
@@ -101,7 +111,7 @@ export class Undo {
    *  `undefined` if none was attached. Useful for surfacing "Undo X" in UI. */
   peekUndoLabel(): string | undefined {
     const top = this.manager.undoStack[this.manager.undoStack.length - 1] as
-      | StackItem
+      | UndoStackItem
       | undefined;
     return top?.meta.get('label') as string | undefined;
   }
@@ -109,9 +119,23 @@ export class Undo {
   /** Label of the item currently at the top of the redo stack. */
   peekRedoLabel(): string | undefined {
     const top = this.manager.redoStack[this.manager.redoStack.length - 1] as
-      | StackItem
+      | UndoStackItem
       | undefined;
     return top?.meta.get('label') as string | undefined;
+  }
+
+  /**
+   * Subscribe to stack-item lifecycle events. Consumers use this to attach
+   * sidecar metadata (e.g. selection snapshots) onto stack items so they can
+   * be restored on undo/redo. Returns an unsubscribe function.
+   */
+  on(event: UndoEventType, handler: UndoEventHandler): () => void {
+    this.manager.on(event, handler as unknown as (e: unknown) => void);
+    return () => this.off(event, handler);
+  }
+
+  off(event: UndoEventType, handler: UndoEventHandler): void {
+    this.manager.off(event, handler as unknown as (e: unknown) => void);
   }
 
   destroy(): void {
