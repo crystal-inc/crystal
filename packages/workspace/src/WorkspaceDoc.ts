@@ -1,7 +1,7 @@
 /**
  * Top-level composition. Owns the Y.Doc for one workspace. Composes:
  *   - WorkspacePage per page (each wraps a SceneGraph)
- *   - VariableStore (sets/modes/collections)
+ *   - VariableStore (sets/modes/collections/activeModes/setStatuses)
  *   - BindingIndex + ComponentRegistry (cross-page via per-page hooks)
  *   - Undo (Y.UndoManager with all relevant maps in scope)
  *   - Persistence (optional y-indexeddb binding)
@@ -20,7 +20,6 @@ import { Persistence } from './Persistence';
 import { Undo } from './Undo';
 import { VariableStore } from './VariableStore';
 import { WorkspacePage } from './WorkspacePage';
-import type { VariableUIProvider } from './types';
 import { transact, type LocalOrigin } from './transact';
 import { indexAfter } from './FractionalIndex';
 import { NODES, SYS_ID, SYS_INDEX, SYS_NAME, SYS_VERSION } from './sceneKeys';
@@ -30,6 +29,8 @@ const PAGES = 'pages';
 const SETS = 'sets';
 const MODES = 'modes';
 const COLLECTIONS = 'collections';
+const ACTIVE_MODES = 'activeModes';
+const SET_STATUSES = 'setStatuses';
 const META_WORKSPACE_ID = 'workspaceId';
 const META_WORKSPACE_NAME = 'workspaceName';
 const META_UPDATED_AT = 'updatedAt';
@@ -40,7 +41,6 @@ const META_BASE_FONT_SIZE = 'baseFontSize';
 export interface WorkspaceDocOptions {
   workspaceId: string;
   workspaceName?: string;
-  uiProvider: VariableUIProvider;
 }
 
 const BOOTSTRAP_ORIGIN: LocalOrigin = { kind: 'bootstrap' };
@@ -82,6 +82,11 @@ export class WorkspaceDoc {
     const ySets = this.ydoc.getMap<Y.Map<unknown>>(SETS);
     const yModes = this.ydoc.getMap<Y.Map<unknown>>(MODES);
     const yCollections = this.ydoc.getMap<Y.Map<unknown>>(COLLECTIONS);
+    // Per-collection active mode selection and derived per-set status. Shared
+    // across clients — matches Figma/Penpot behavior where theme context is
+    // part of the document, not per-user UI state.
+    const yActiveModes = this.ydoc.getMap<string>(ACTIVE_MODES);
+    const ySetStatuses = this.ydoc.getMap<string>(SET_STATUSES);
     this.yMeta = yMeta;
     this.yPages = yPages;
 
@@ -93,8 +98,9 @@ export class WorkspaceDoc {
       ySets,
       yModes,
       yCollections,
+      yActiveModes,
+      ySetStatuses,
       this,
-      opts.uiProvider,
     );
 
     // Bootstrap any pre-existing pages in the empty doc. For cold-start with
@@ -119,6 +125,8 @@ export class WorkspaceDoc {
       ySets as Y.AbstractType<unknown>,
       yModes as Y.AbstractType<unknown>,
       yCollections as Y.AbstractType<unknown>,
+      yActiveModes as Y.AbstractType<unknown>,
+      ySetStatuses as Y.AbstractType<unknown>,
       yMeta as Y.AbstractType<unknown>,
     ];
     this._undo = new Undo(scope, this);

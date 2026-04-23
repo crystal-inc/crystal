@@ -1,36 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { WorkspaceDoc } from '../src/WorkspaceDoc';
 import { UNDO_STACK_LIMIT } from '../src/Undo';
-import type { VariableUIProvider } from '../src/types';
-import type { SetStatus } from '@repo/engine/variables';
 import type { BaseNode } from '@repo/engine/nodes';
-
-function makeProvider(): VariableUIProvider {
-  const active = new Map<string, string>();
-  const statuses = new Map<string, SetStatus>();
-  const listeners = new Set<() => void>();
-  return {
-    getActiveModes: () => active,
-    setActiveMode(cid, mid) {
-      if (mid === null) active.delete(cid);
-      else active.set(cid, mid);
-      listeners.forEach((l) => l());
-    },
-    clearAllActiveModes() {
-      active.clear();
-      listeners.forEach((l) => l());
-    },
-    setSetStatuses(next) {
-      statuses.clear();
-      next.forEach((v, k) => statuses.set(k, v));
-    },
-    getSetStatus: (id) => statuses.get(id) ?? 'enabled',
-    subscribe(cb) {
-      listeners.add(cb);
-      return () => listeners.delete(cb);
-    },
-  };
-}
 
 function rect(id: string): BaseNode {
   return {
@@ -47,7 +18,7 @@ function rect(id: string): BaseNode {
 
 describe('Undo', () => {
   it('stack cap trims the oldest entries at UNDO_STACK_LIMIT', () => {
-    const doc = new WorkspaceDoc({ workspaceId: 'w1', uiProvider: makeProvider() });
+    const doc = new WorkspaceDoc({ workspaceId: 'w1' });
     const page = doc.getPages()[0]!;
     // `labeledTransact` forces a step boundary per call, so entries don't
     // coalesce and each add produces its own stack item.
@@ -63,7 +34,7 @@ describe('Undo', () => {
   });
 
   it('labeledTransact forces a step boundary so mutations don\'t coalesce', () => {
-    const doc = new WorkspaceDoc({ workspaceId: 'w1', uiProvider: makeProvider() });
+    const doc = new WorkspaceDoc({ workspaceId: 'w1' });
     const page = doc.getPages()[0]!;
     doc.labeledTransact('first', () => {
       page.sceneGraph.addNode(rect('n1'));
@@ -89,7 +60,7 @@ describe('Undo', () => {
     // `bootstrapPage` wires `undo.addToScope(page.yNodes)` when a page is
     // added at runtime (via `reconcilePages`). Without it, the UndoManager
     // wouldn't track node mutations on pages created after construction.
-    const doc = new WorkspaceDoc({ workspaceId: 'w1', uiProvider: makeProvider() });
+    const doc = new WorkspaceDoc({ workspaceId: 'w1' });
     const newPageId = doc.addPage('Extra');
     const page = doc.getPage(newPageId)!;
     doc.labeledTransact('add-node-on-new-page', () => {
@@ -103,7 +74,7 @@ describe('Undo', () => {
   });
 
   it('peekUndoLabel returns label of top stack item', () => {
-    const doc = new WorkspaceDoc({ workspaceId: 'w1', uiProvider: makeProvider() });
+    const doc = new WorkspaceDoc({ workspaceId: 'w1' });
     const page = doc.getPages()[0]!;
     doc.labeledTransact('First', () => page.sceneGraph.addNode(rect('n1')));
     doc.labeledTransact('Second', () => page.sceneGraph.addNode(rect('n2')));

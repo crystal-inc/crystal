@@ -1,51 +1,26 @@
 import { describe, it, expect, vi } from 'vitest';
 import * as Y from 'yjs';
 import { VariableStore } from '../src/VariableStore';
-import type { VariableUIProvider } from '../src/types';
-import type { SetStatus } from '@repo/engine/variables';
 
 const ORIGIN = Symbol('test');
-
-function makeProvider(): VariableUIProvider & {
-  _active: Map<string, string>;
-  _statuses: Map<string, SetStatus>;
-} {
-  const active = new Map<string, string>();
-  const statuses = new Map<string, SetStatus>();
-  const listeners = new Set<() => void>();
-  return {
-    _active: active,
-    _statuses: statuses,
-    getActiveModes: () => active,
-    setActiveMode(collectionId, modeId) {
-      if (modeId === null) active.delete(collectionId);
-      else active.set(collectionId, modeId);
-      listeners.forEach((l) => l());
-    },
-    clearAllActiveModes() {
-      active.clear();
-      listeners.forEach((l) => l());
-    },
-    setSetStatuses(next) {
-      statuses.clear();
-      next.forEach((v, k) => statuses.set(k, v));
-    },
-    getSetStatus: (id) => statuses.get(id) ?? 'enabled',
-    subscribe(cb) {
-      listeners.add(cb);
-      return () => listeners.delete(cb);
-    },
-  };
-}
 
 function freshStore() {
   const ydoc = new Y.Doc();
   const ySets = ydoc.getMap<Y.Map<unknown>>('sets');
   const yModes = ydoc.getMap<Y.Map<unknown>>('modes');
   const yCollections = ydoc.getMap<Y.Map<unknown>>('collections');
-  const provider = makeProvider();
-  const store = new VariableStore(ydoc, ySets, yModes, yCollections, ORIGIN, provider);
-  return { ydoc, store, provider };
+  const yActiveModes = ydoc.getMap<string>('activeModes');
+  const ySetStatuses = ydoc.getMap<string>('setStatuses');
+  const store = new VariableStore(
+    ydoc,
+    ySets,
+    yModes,
+    yCollections,
+    yActiveModes,
+    ySetStatuses,
+    ORIGIN,
+  );
+  return { ydoc, store, yActiveModes, ySetStatuses };
 }
 
 describe('VariableStore', () => {
@@ -63,11 +38,14 @@ describe('VariableStore', () => {
       expect(store.getSet('s1')?.name).toBe('Renamed');
     });
 
-    it('removeSet drops from shadow', () => {
-      const { store } = freshStore();
+    it('removeSet drops from shadow and clears its status', () => {
+      const { store, ySetStatuses } = freshStore();
       store.addSet({ id: 's1', name: 'Base', variables: {} });
+      store.setSetStatus('s1', 'source');
+      expect(ySetStatuses.get('s1')).toBe('source');
       store.removeSet('s1');
       expect(store.getSet('s1')).toBeUndefined();
+      expect(ySetStatuses.get('s1')).toBeUndefined();
     });
 
     it('getSetOrder returns fractional-sorted ids', () => {
@@ -130,11 +108,21 @@ describe('VariableStore', () => {
       store.addVariableCollection({ id: 'c1', name: 'Color', modeIds: ['m1'] });
       expect(store.getVariableCollection('c1')?.modeIds).toEqual(['m1']);
     });
+
+    it('removeVariableCollection also clears its active mode entry', () => {
+      const { store, yActiveModes } = freshStore();
+      store.addVariableCollection({ id: 'c1', name: 'Color', modeIds: ['m1'] });
+      store.addVariableMode({ id: 'm1', name: 'Dark', group: 'Color', selectedSets: [] });
+      store.setActiveVariableMode('c1', 'm1');
+      expect(yActiveModes.get('c1')).toBe('m1');
+      store.removeVariableCollection('c1');
+      expect(yActiveModes.get('c1')).toBeUndefined();
+    });
   });
 
   describe('active modes + derived statuses', () => {
-    it('setActiveVariableMode triggers setStatuses derivation', () => {
-      const { store, provider } = freshStore();
+    it('setActiveVariableMode writes to Y.Doc and derives statuses', () => {
+      const { store, yActiveModes, ySetStatuses } = freshStore();
       store.addSet({ id: 'base', name: 'Base', variables: {} });
       store.addSet({ id: 'dark', name: 'Dark', variables: {} });
       store.addVariableMode({
@@ -146,8 +134,39 @@ describe('VariableStore', () => {
       });
       store.addVariableCollection({ id: 'col', name: 'Color', modeIds: ['light-mode'] });
       store.setActiveVariableMode('col', 'light-mode');
-      expect(provider._statuses.get('base')).toBe('enabled');
-      expect(provider._statuses.get('dark')).toBe('disabled');
+      expect(yActiveModes.get('col')).toBe('light-mode');
+      expect(ySetStatuses.get('base')).toBe('enabled');
+      expect(ySetStatuses.get('dark')).toBe('disabled');
+    });
+
+    it('clearAllActiveVariableModes wipes both active modes and derived statuses', () => {
+      const { store, yActiveModes } = freshStore();
+      store.addSet({ id: 'base', name: 'Base', variables: {} });
+      store.addVariableMode({
+        id: 'm', name: 'M', group: 'Color',
+        selectedSets: [{ setId: 'base', status: 'enabled' }],
+      });
+      store.addVariableCollection({ id: 'c', name: 'Color', modeIds: ['m'] });
+      store.setActiveVariableMode('c', 'm');
+      store.clearAllActiveVariableModes();
+      expect(yActiveModes.size).toBe(0);
+      // With no active modes, all sets fall back to 'disabled'.
+      expect(store.getSetStatus('base')).toBe('disabled');
+    });
+
+    it('setSetStatus (manual override) clears active modes', () => {
+      const { store, yActiveModes } = freshStore();
+      store.addSet({ id: 's', name: 'S', variables: {} });
+      store.addVariableMode({
+        id: 'm', name: 'M', group: 'G',
+        selectedSets: [{ setId: 's', status: 'enabled' }],
+      });
+      store.addVariableCollection({ id: 'c', name: 'C', modeIds: ['m'] });
+      store.setActiveVariableMode('c', 'm');
+      expect(yActiveModes.size).toBe(1);
+      store.setSetStatus('s', 'source');
+      expect(yActiveModes.size).toBe(0);
+      expect(store.getSetStatus('s')).toBe('source');
     });
 
     it('flatContext reflects enabled sets', () => {
@@ -157,6 +176,7 @@ describe('VariableStore', () => {
         name: 'a', type: 'number',
         value: { kind: 'raw', value: 5 },
       });
+      // New sets default to status 'enabled' (no status row written yet).
       const ctx = store.getFlatContext();
       expect(ctx.get('a')?.type).toBe('number');
     });
@@ -168,6 +188,17 @@ describe('VariableStore', () => {
       const cb = vi.fn();
       store.subscribe(cb);
       store.addSet({ id: 's', name: 'S', variables: {} });
+      expect(cb).toHaveBeenCalled();
+    });
+
+    it('fires on activeModes write via Y observer', () => {
+      const { store } = freshStore();
+      const cb = vi.fn();
+      store.subscribe(cb);
+      store.addVariableCollection({ id: 'c', name: 'C', modeIds: [] });
+      store.addVariableMode({ id: 'm', name: 'M', group: 'G', selectedSets: [] });
+      cb.mockClear();
+      store.setActiveVariableMode('c', 'm');
       expect(cb).toHaveBeenCalled();
     });
   });

@@ -1,12 +1,13 @@
 /**
  * Yjs-backed VariableStore adapter. Mirrors the prior engine VariableStore
- * public API. Backing: three top-level Y.Maps — `sets`, `modes`,
- * `collections`. Each record is a shallow Y.Map with `sys:*` identity + one
- * bare JSON body field per domain concept (see §3.7 of the spec).
+ * public API. Backing: five top-level Y.Maps — `sets`, `modes`, `collections`,
+ * `activeModes` (collectionId → modeId), and `setStatuses` (setId → status).
+ * Each record is a shallow Y.Map with `sys:*` identity + one bare JSON body
+ * field per domain concept (see §3.7 of the spec).
  *
- * Per-user state (`activeModes`, derived `setStatuses`) lives in Zustand
- * via the injected `VariableUIProvider` bridge — so each user can view
- * different themes independently once multiplayer lands.
+ * `activeModes` and `setStatuses` live inside the Y.Doc (shared across
+ * clients) — matches Figma/Penpot behavior where theme context is part of
+ * the document, not per-user UI state.
  *
  * Resolver cache: `flatContext` + `enabledPaths` are lazily rebuilt and
  * invalidated on any observer tick. Cheap for typical workspaces.
@@ -23,7 +24,6 @@ import type {
 } from '@repo/engine/variables';
 import { resolveFromContext } from '@repo/engine/variables';
 import { transact } from './transact';
-import type { VariableUIProvider } from './types';
 import {
   COLLECTION_MODE_IDS,
   MODE_GROUP,
@@ -53,8 +53,9 @@ export class VariableStore {
   private readonly ySets: Y.Map<Y.Map<unknown>>;
   private readonly yModes: Y.Map<Y.Map<unknown>>;
   private readonly yCollections: Y.Map<Y.Map<unknown>>;
+  private readonly yActiveModes: Y.Map<string>;
+  private readonly ySetStatuses: Y.Map<string>;
   private readonly origin: unknown;
-  private readonly uiProvider: VariableUIProvider;
 
   private readonly setShadow = new Map<string, VariableSet>();
   private readonly modeShadow = new Map<string, VariableMode>();
@@ -68,40 +69,53 @@ export class VariableStore {
   private versionCounter = 0;
 
   private readonly listeners = new Set<Listener>();
-  private unsubUI?: () => void;
+
+  private readonly setsObserver: (events: Y.YEvent<Y.AbstractType<unknown>>[]) => void;
+  private readonly modesObserver: () => void;
+  private readonly collectionsObserver: () => void;
+  private readonly activeModesObserver: () => void;
+  private readonly setStatusesObserver: () => void;
 
   constructor(
     ydoc: Y.Doc,
     ySets: Y.Map<Y.Map<unknown>>,
     yModes: Y.Map<Y.Map<unknown>>,
     yCollections: Y.Map<Y.Map<unknown>>,
+    yActiveModes: Y.Map<string>,
+    ySetStatuses: Y.Map<string>,
     origin: unknown,
-    uiProvider: VariableUIProvider,
   ) {
     this.ydoc = ydoc;
     this.ySets = ySets;
     this.yModes = yModes;
     this.yCollections = yCollections;
+    this.yActiveModes = yActiveModes;
+    this.ySetStatuses = ySetStatuses;
     this.origin = origin;
-    this.uiProvider = uiProvider;
 
     this.ySets.forEach((yMap, id) => this.setShadow.set(id, rebuildSetShadow(yMap)));
     this.yModes.forEach((yMap, id) => this.modeShadow.set(id, rebuildModeShadow(yMap)));
     this.yCollections.forEach((yMap, id) => this.collectionShadow.set(id, rebuildCollectionShadow(yMap)));
 
-    this.ySets.observeDeep((events) => this.onSetsChanged(events));
-    this.yModes.observeDeep(() => this.onModesChanged());
-    this.yCollections.observeDeep(() => this.onCollectionsChanged());
+    this.setsObserver = (events) => this.onSetsChanged(events);
+    this.modesObserver = () => this.onModesChanged();
+    this.collectionsObserver = () => this.onCollectionsChanged();
+    this.activeModesObserver = () => this.onActiveModesChanged();
+    this.setStatusesObserver = () => this.onSetStatusesChanged();
 
-    this.unsubUI = this.uiProvider.subscribe(() => {
-      this.applySetStatusesFromActiveModes();
-      this.invalidateCache();
-      this.bumpAndNotify();
-    });
+    this.ySets.observeDeep(this.setsObserver);
+    this.yModes.observeDeep(this.modesObserver);
+    this.yCollections.observeDeep(this.collectionsObserver);
+    this.yActiveModes.observe(this.activeModesObserver);
+    this.ySetStatuses.observe(this.setStatusesObserver);
   }
 
   destroy(): void {
-    this.unsubUI?.();
+    this.ySets.unobserveDeep(this.setsObserver);
+    this.yModes.unobserveDeep(this.modesObserver);
+    this.yCollections.unobserveDeep(this.collectionsObserver);
+    this.yActiveModes.unobserve(this.activeModesObserver);
+    this.ySetStatuses.unobserve(this.setStatusesObserver);
   }
 
   // --- Version / subscribe ---
@@ -160,6 +174,7 @@ export class VariableStore {
   removeSet(id: string): void {
     transact(this.ydoc, this.origin, () => {
       this.ySets.delete(id);
+      this.ySetStatuses.delete(id);
     });
   }
 
@@ -177,20 +192,23 @@ export class VariableStore {
   }
 
   getSetStatus(id: string): SetStatus {
-    return this.uiProvider.getSetStatus(id);
+    return (this.ySetStatuses.get(id) as SetStatus | undefined) ?? 'enabled';
   }
 
   setSetStatus(id: string, status: SetStatus): void {
     if (!this.ySets.has(id)) return;
-    const statuses = new Map<string, SetStatus>();
-    for (const sid of this.setShadow.keys()) {
-      statuses.set(sid, this.uiProvider.getSetStatus(sid));
-    }
-    statuses.set(id, status);
-    this.uiProvider.clearAllActiveModes();
-    this.uiProvider.setSetStatuses(statuses);
-    this.invalidateCache();
-    this.bumpAndNotify();
+    // Manual override: capture the current per-set statuses, clear active
+    // mode selections (since we no longer derive statuses from a mode), and
+    // write statuses back with the override applied.
+    transact(this.ydoc, this.origin, () => {
+      const statuses = new Map<string, SetStatus>();
+      for (const sid of this.setShadow.keys()) {
+        statuses.set(sid, this.getSetStatus(sid));
+      }
+      statuses.set(id, status);
+      this.yActiveModes.clear();
+      this.writeSetStatuses(statuses);
+    });
   }
 
   // --- Variables inside a set ---
@@ -326,51 +344,53 @@ export class VariableStore {
   removeVariableCollection(id: string): void {
     transact(this.ydoc, this.origin, () => {
       this.yCollections.delete(id);
+      this.yActiveModes.delete(id);
     });
   }
 
-  // --- Active modes (per-user via UIProvider) ---
+  // --- Active modes (shared in Y.Doc) ---
 
   getActiveVariableModes(): ReadonlyMap<string, string> {
-    return this.uiProvider.getActiveModes();
+    const out = new Map<string, string>();
+    this.yActiveModes.forEach((modeId, collectionId) => out.set(collectionId, modeId));
+    return out;
   }
 
   setActiveVariableMode(collectionId: string, modeId: string): void {
-    this.uiProvider.setActiveMode(collectionId, modeId);
-    this.applySetStatusesFromActiveModes();
-    this.invalidateCache();
-    this.bumpAndNotify();
+    transact(this.ydoc, this.origin, () => {
+      this.yActiveModes.set(collectionId, modeId);
+      this.applySetStatusesFromActiveModes();
+    });
   }
 
   clearActiveVariableMode(collectionId: string): void {
-    this.uiProvider.setActiveMode(collectionId, null);
-    this.applySetStatusesFromActiveModes();
-    this.invalidateCache();
-    this.bumpAndNotify();
+    transact(this.ydoc, this.origin, () => {
+      this.yActiveModes.delete(collectionId);
+      this.applySetStatusesFromActiveModes();
+    });
   }
 
   clearAllActiveVariableModes(): void {
-    this.uiProvider.clearAllActiveModes();
-    this.applySetStatusesFromActiveModes();
-    this.invalidateCache();
-    this.bumpAndNotify();
+    transact(this.ydoc, this.origin, () => {
+      this.yActiveModes.clear();
+      this.applySetStatusesFromActiveModes();
+    });
   }
 
   /**
    * Reapply `setStatuses` from the union of active modes' `selectedSets`.
    * Any set not covered by an active mode falls back to `disabled`.
-   * Disabled-in-mode entries force disabled.
+   * Disabled-in-mode entries force disabled. Call inside a transaction.
    */
   applySetStatusesFromActiveModes(): void {
     const next = new Map<string, SetStatus>();
     for (const id of this.setShadow.keys()) next.set(id, 'disabled');
-    const active = this.uiProvider.getActiveModes();
-    for (const [, modeId] of active) {
+    this.yActiveModes.forEach((modeId) => {
       const mode = this.modeShadow.get(modeId);
-      if (!mode) continue;
+      if (!mode) return;
       for (const cfg of mode.selectedSets) next.set(cfg.setId, cfg.status);
-    }
-    this.uiProvider.setSetStatuses(next);
+    });
+    this.writeSetStatuses(next);
   }
 
   // --- Resolver views ---
@@ -419,6 +439,18 @@ export class VariableStore {
     return yVar;
   }
 
+  private writeSetStatuses(next: ReadonlyMap<string, SetStatus>): void {
+    // Prune entries that no longer appear, then upsert the rest. Idempotent
+    // writes to unchanged keys are cheap — Y.Map compares values.
+    const keep = new Set(next.keys());
+    this.ySetStatuses.forEach((_v, k) => {
+      if (!keep.has(k)) this.ySetStatuses.delete(k);
+    });
+    for (const [k, v] of next) {
+      if (this.ySetStatuses.get(k) !== v) this.ySetStatuses.set(k, v);
+    }
+  }
+
   private onSetsChanged(events: Y.YEvent<Y.AbstractType<unknown>>[]): void {
     const changedSetIds = new Set<string>();
     for (const event of events) {
@@ -457,6 +489,16 @@ export class VariableStore {
     this.bumpAndNotify();
   }
 
+  private onActiveModesChanged(): void {
+    this.invalidateCache();
+    this.bumpAndNotify();
+  }
+
+  private onSetStatusesChanged(): void {
+    this.invalidateCache();
+    this.bumpAndNotify();
+  }
+
   private invalidateCache(): void {
     this.flatContext = null;
     this.enabledPaths = null;
@@ -466,7 +508,7 @@ export class VariableStore {
     const context = new Map<string, Variable>();
     const enabled = new Set<string>();
     for (const setId of this.getSetOrder()) {
-      const status = this.uiProvider.getSetStatus(setId);
+      const status = this.getSetStatus(setId);
       if (status === 'disabled') continue;
       const set = this.setShadow.get(setId);
       if (!set) continue;
