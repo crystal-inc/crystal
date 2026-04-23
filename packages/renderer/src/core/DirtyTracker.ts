@@ -1,6 +1,7 @@
 // packages/renderer/src/core/DirtyTracker.ts
 import type { Application } from 'pixi.js';
 import type { CanvasStateProvider, DirtyFlags } from '../types';
+import type { GesturePresence, PresenceProvider } from './PresenceProvider';
 
 const ALL_SENTINEL = '__all__';
 
@@ -20,6 +21,7 @@ export class DirtyTracker {
   private _cursor = false;
   private _editing = false;
   private _variables = false;
+  private _presence = false;
 
   private lastSceneVersion = 0;
   private lastGraph: unknown = null;
@@ -44,12 +46,17 @@ export class DirtyTracker {
   private lastEditingSelEnd: number | null = null;
   private lastEditingCursorVisible = true;
   private lastVariableVersion = 0;
+  private lastLocalPresence: GesturePresence | null = null;
+  private lastRemotePresences: ReadonlyMap<number, GesturePresence> | null = null;
+  private lastRemotePresenceSize = 0;
   private readonly state: CanvasStateProvider;
+  private readonly presenceProvider: PresenceProvider | null;
   private readonly app?: Application;
 
-  constructor(state: CanvasStateProvider, app?: Application) {
+  constructor(state: CanvasStateProvider, app?: Application, presence?: PresenceProvider) {
     this.state = state;
     this.app = app;
+    this.presenceProvider = presence ?? null;
     this.snapshot();
   }
 
@@ -150,12 +157,31 @@ export class DirtyTracker {
         this.lastVariableVersion = vv;
       }
     }
+
+    if (this.presenceProvider) {
+      // Local presence — gestures write a fresh GesturePresence object on each
+      // change, so reference equality is a reliable dirty signal.
+      const local = this.presenceProvider.getLocalPresence();
+      if (local !== this.lastLocalPresence) {
+        this._presence = true;
+        this.lastLocalPresence = local;
+      }
+      // Remote presences — compare map reference + size. A new map indicates
+      // structural change; same reference with a new size indicates in-place
+      // mutation (future-proofing for awareness adapters).
+      const remote = this.presenceProvider.getRemotePresences();
+      if (remote !== this.lastRemotePresences || remote.size !== this.lastRemotePresenceSize) {
+        this._presence = true;
+        this.lastRemotePresences = remote;
+        this.lastRemotePresenceSize = remote.size;
+      }
+    }
   }
 
   flush(): DirtyFlags {
     const nodes = new Set(this._nodes);
     const flags: DirtyFlags = {
-      isEmpty: nodes.size === 0 && !this._viewport && !this._selection && !this._background && !this._cursor && !this._editing && !this._variables,
+      isEmpty: nodes.size === 0 && !this._viewport && !this._selection && !this._background && !this._cursor && !this._editing && !this._variables && !this._presence,
       nodes,
       viewport: this._viewport,
       selection: this._selection,
@@ -163,6 +189,7 @@ export class DirtyTracker {
       cursor: this._cursor,
       editing: this._editing,
       variables: this._variables,
+      presence: this._presence,
     };
     this._nodes.clear();
     this._viewport = false;
@@ -171,6 +198,7 @@ export class DirtyTracker {
     this._cursor = false;
     this._editing = false;
     this._variables = false;
+    this._presence = false;
     return flags;
   }
 
@@ -186,6 +214,7 @@ export class DirtyTracker {
     this._cursor = true;
     this._editing = true;
     this._variables = true;
+    this._presence = true;
   }
 
   private snapshot(): void {
@@ -220,6 +249,12 @@ export class DirtyTracker {
     const varStore = this.state.getVariableStore?.();
     if (varStore) {
       this.lastVariableVersion = varStore.getVersion();
+    }
+    if (this.presenceProvider) {
+      this.lastLocalPresence = this.presenceProvider.getLocalPresence();
+      const remote = this.presenceProvider.getRemotePresences();
+      this.lastRemotePresences = remote;
+      this.lastRemotePresenceSize = remote.size;
     }
   }
 }
