@@ -2,6 +2,7 @@
 import type { Application, Container } from 'pixi.js';
 import type { CanvasStateProvider, DirtyFlags } from '../types';
 import type { KeyboardEmitter } from './KeyboardEmitter';
+import type { PresenceProvider } from './PresenceProvider';
 import type { TextEditingManager } from '../interactions/TextEditingManager';
 import type { WorldTransformCache } from '@repo/engine/geometry';
 
@@ -23,6 +24,7 @@ export interface EngineContext {
     ui: Container;
   };
   state: CanvasStateProvider;
+  presence: PresenceProvider;
   keyboard: KeyboardEmitter;
   dirtyTracker: { flush(): DirtyFlags; markAll(): void; markNode(id: string): void };
   getPlugin<T>(name: string): T | undefined;

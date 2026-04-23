@@ -1,6 +1,7 @@
 import { Application, Container, GraphicsContextSystem } from 'pixi.js';
 import type { CanvasStateProvider } from './types';
 import type { EngineContext } from './core/EnginePlugin';
+import type { PresenceProvider } from './core/PresenceProvider';
 import { DirtyTracker } from './core/DirtyTracker';
 import { KeyboardEmitter } from './core/KeyboardEmitter';
 import { SystemLayer } from './systems/SystemLayer';
@@ -30,7 +31,11 @@ export class CanvasEngine {
   readonly interactions = new InteractionLayer();
   readonly rendering = new RenderingLayer();
 
-  async init(container: HTMLDivElement, stateProvider: CanvasStateProvider): Promise<void> {
+  async init(
+    container: HTMLDivElement,
+    stateProvider: CanvasStateProvider,
+    presence: PresenceProvider,
+  ): Promise<void> {
     const app = new Application();
     const { background } = stateProvider.getTheme();
     // NOTE: do not pass `resizeTo` — PixiJS's built-in resize observer
@@ -86,6 +91,7 @@ export class CanvasEngine {
       canvas: app.canvas,
       layers: { background: backgroundLayer, content: contentLayer, ui: uiLayer },
       state: stateProvider,
+      presence,
       keyboard,
       dirtyTracker: this.dirtyTracker,
       getPlugin: <T>(name: string) => this.plugins.get(name) as T | undefined,
