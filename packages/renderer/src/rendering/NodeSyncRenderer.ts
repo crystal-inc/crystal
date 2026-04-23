@@ -2,6 +2,7 @@
 import { Container } from 'pixi.js';
 import { hasComponent, type BaseNode } from '@repo/engine/nodes';
 import type { EngineContext } from '../core/EnginePlugin';
+import type { NodeTransformOverride } from '../core/PresenceProvider';
 import { BaseRenderer } from './RenderingLayer';
 import type { DirtyFlags } from '../types';
 import type { BaseShape } from '../shapes/BaseShape';
@@ -22,6 +23,13 @@ export class NodeSyncRenderer extends BaseRenderer {
   private pageGroups = new Map<string, PageGroup>();
   private activePageId: string | null = null;
   private shapeFactory: ShapeFactory;
+  /**
+   * Node ids whose transforms were overridden by a local presence on the
+   * previous frame. When a gesture ends the presence clears but these nodes
+   * must be re-synced to their real SceneGraph transforms, so we remember
+   * the ids here and feed them into the next targeted sync.
+   */
+  private prevLocalPresenceIds: readonly string[] = [];
 
   constructor(shapeFactory: ShapeFactory) {
     super();
@@ -34,15 +42,28 @@ export class NodeSyncRenderer extends BaseRenderer {
   }
 
   shouldUpdate(dirty: DirtyFlags): boolean {
-    return dirty.nodes.size > 0;
+    return dirty.nodes.size > 0 || dirty.presence;
   }
 
   update(dirty: DirtyFlags): void {
     if (dirty.nodes.has('__all__')) {
       this.syncAll();
-    } else {
-      this.syncTargeted(dirty.nodes);
+      return;
     }
+
+    // Build the merged dirty set: graph-change ids + current presence ids +
+    // previous presence ids (so gesture-end reverts to the real transform).
+    const targeted = new Set<string>(dirty.nodes);
+    const localPresence = this.context.presence.getLocalPresence();
+    const currentIds = localPresence?.nodeIds ?? [];
+    for (const id of currentIds) targeted.add(id);
+    for (const id of this.prevLocalPresenceIds) targeted.add(id);
+
+    if (targeted.size > 0) {
+      this.syncTargeted(targeted);
+    }
+
+    this.prevLocalPresenceIds = currentIds;
   }
 
   /** Look up a shape by node ID in the active page. */
@@ -129,7 +150,7 @@ export class NodeSyncRenderer extends BaseRenderer {
       const node = allNodes.get(id);
       const shape = group.shapes.get(id);
       if (node && shape) {
-        shape.update(node);
+        shape.update(this.getEffectiveNode(node));
       }
     }
   }
@@ -154,7 +175,7 @@ export class NodeSyncRenderer extends BaseRenderer {
       if (shape.container.parent !== parentContainer) {
         parentContainer.addChild(shape.container);
       }
-      shape.update(node);
+      shape.update(this.getEffectiveNode(node));
     }
 
     if (hasComponent(node, 'children')) {
@@ -177,7 +198,7 @@ export class NodeSyncRenderer extends BaseRenderer {
   private createShape(node: BaseNode, parentContainer: Container, group: PageGroup): void {
     if (!this.shapeFactory.has(node.type)) return;
 
-    const shape = this.shapeFactory.create(node, this.context);
+    const shape = this.shapeFactory.create(this.getEffectiveNode(node), this.context);
     shape.container.interactive = true;
     shape.container.cursor = 'default';
     parentContainer.addChild(shape.container);
@@ -189,6 +210,40 @@ export class NodeSyncRenderer extends BaseRenderer {
     if (!shape) return;
     shape.destroy();
     group.shapes.delete(id);
+  }
+
+  /**
+   * If the local presence has an override for this node, return a shallow
+   * clone with the transform (and optional cornerRadius) merged on top of
+   * the real node. Remote presences are rendered by a dedicated
+   * RemotePresenceRenderer plugin and are intentionally ignored here so
+   * this renderer stays a single-user view of the document.
+   */
+  private getEffectiveNode(node: BaseNode): BaseNode {
+    const override = this.context.presence.getLocalPresence()?.overrides.get(node.id);
+    if (!override) return node;
+    return this.applyOverride(node, override);
+  }
+
+  private applyOverride(node: BaseNode, override: NodeTransformOverride): BaseNode {
+    const t = node.components.transform;
+    const merged: BaseNode = {
+      ...node,
+      components: {
+        ...node.components,
+        transform: {
+          x: override.x ?? t.x,
+          y: override.y ?? t.y,
+          width: override.width ?? t.width,
+          height: override.height ?? t.height,
+          rotation: override.rotation ?? t.rotation,
+        },
+      },
+    };
+    if (override.cornerRadius !== undefined && hasComponent(node, 'cornerRadius')) {
+      merged.components.cornerRadius = { cornerRadius: override.cornerRadius };
+    }
+    return merged;
   }
 
   private getChildContainer(shape: BaseShape | undefined): Container | null {
