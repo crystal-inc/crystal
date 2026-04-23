@@ -1,4 +1,4 @@
-import type { SceneGraph } from '@repo/engine/scene';
+import type { SceneGraphLike } from '@repo/engine/scene';
 import type { CompositeVariableType, BindingTarget } from '@repo/engine/variables';
 import { bindVariable } from './bindVariable';
 
@@ -22,7 +22,7 @@ const TYPOGRAPHY_FIELDS: Array<BindingTarget & { kind: 'text' }> = [
  * piece from the composite value.
  */
 export function bindCompositeVariable(
-  graph: SceneGraph,
+  graph: SceneGraphLike,
   nodeId: string,
   variablePath: string,
   compositeType: CompositeVariableType,

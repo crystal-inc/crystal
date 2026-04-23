@@ -3,7 +3,19 @@ import { hasComponent, canAcceptChild } from '../nodes/guards';
 import { roundTransform } from '../nodes/roundTransform';
 import { cloneNode } from '../nodes/clone';
 import { migrateFill, migrateStroke, migrateEffect } from '@repo/paint';
-import type { NodeLifecycleHooks } from '../workspace/hooks';
+
+/**
+ * Lifecycle hooks invoked by the in-memory SceneGraph. Kept local to the
+ * engine scene module now that `@repo/engine/workspace` is gone; the
+ * Y-backed `@repo/workspace` ships its own identical interface. Both hook
+ * shapes are intentionally kept in sync so callers that work against either
+ * graph can share hook implementations.
+ */
+export interface NodeLifecycleHooks {
+  onNodeAdded?(node: BaseNode): void;
+  onNodeRemoved?(id: string, node: BaseNode): void;
+  onComponentChanged?<K extends keyof NodeComponents>(id: string, key: K): void;
+}
 
 export interface SceneSnapshot {
   nodes: Map<string, BaseNode>;
