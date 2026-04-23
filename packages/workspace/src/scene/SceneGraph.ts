@@ -15,6 +15,7 @@
 
 import * as Y from 'yjs';
 import type { BaseNode, NodeComponents, OptionalComponentKey } from '@repo/engine/nodes';
+import type { CollectionKey, CollectionItem } from '@repo/engine/scene';
 import type { NodeLifecycleHooks } from '../hooks/NodeLifecycleHooks';
 import { transact } from '../transact/transact';
 import { rebuildShadow } from './shadow';
@@ -76,7 +77,7 @@ import type {
   VariableBindingsComponent,
   VariableModeOverridesComponent,
 } from '@repo/engine/nodes';
-import { compareIndices, indexAfter, indexBetween } from '../fractional/FractionalIndex';
+import { compareIndices, indexAfter, indexBetween, sortedArrayEntriesBySysIndex } from '../fractional/FractionalIndex';
 import { IS_DEV } from '../utils/env';
 import { assertNever } from '../utils/assert';
 import { deepClone } from '../utils/clone';
@@ -88,6 +89,12 @@ export type NodeListener = (node: BaseNode | undefined) => void;
 export type ChildrenListener = (childIds: readonly string[]) => void;
 export type StructureListener = (change: { added: string[]; removed: string[] }) => void;
 export type AllListener = (dirtyIds: ReadonlySet<string>) => void;
+
+const COLLECTION_KEYS: Record<CollectionKey, string> = {
+  fills: FILLS,
+  strokes: STROKES,
+  effects: EFFECTS,
+};
 
 export class SceneGraph {
   private readonly ydoc: Y.Doc;
@@ -350,6 +357,87 @@ export class SceneGraph {
       if (!yNode) return;
       clearComponent(yNode, key);
     });
+  }
+
+  updateCollectionItem<K extends CollectionKey>(
+    nodeId: string,
+    collection: K,
+    index: number,
+    partial: Partial<CollectionItem<K>>,
+  ): void {
+    this.assertNotNotifying('updateCollectionItem');
+    transact(this.ydoc, this.origin, () => {
+      const ym = this.getCollectionItemAt(nodeId, collection, index);
+      if (!ym) return;
+      for (const [k, v] of Object.entries(partial as Record<string, unknown>)) {
+        if (v === undefined) continue;
+        if (!shallowEqual(ym.get(k), v)) ym.set(k, deepClone(v) as unknown);
+      }
+    });
+  }
+
+  insertCollectionItem<K extends CollectionKey>(
+    nodeId: string,
+    collection: K,
+    item: CollectionItem<K>,
+    index?: number,
+  ): void {
+    this.assertNotNotifying('insertCollectionItem');
+    transact(this.ydoc, this.origin, () => {
+      const yNode = this.yNodes.get(nodeId);
+      if (!yNode) return;
+      const yKey = COLLECTION_KEYS[collection];
+      let arr = yNode.get(yKey) as Y.Array<Y.Map<unknown>> | undefined;
+      if (!arr) {
+        arr = new Y.Array<Y.Map<unknown>>();
+        yNode.set(yKey, arr);
+      }
+      const sorted = sortedArrayEntriesBySysIndex(arr);
+      const insertAt = index === undefined ? sorted.length : Math.max(0, Math.min(index, sorted.length));
+      const prev = insertAt > 0 ? (sorted[insertAt - 1]![1].get(SYS_INDEX) as string | undefined) : null;
+      const next = insertAt < sorted.length ? (sorted[insertAt]![1].get(SYS_INDEX) as string | undefined) : null;
+      const sysIndex = indexBetween(prev ?? null, next ?? null);
+      const ym = new Y.Map<unknown>();
+      for (const [k, v] of Object.entries(item as unknown as Record<string, unknown>)) ym.set(k, deepClone(v));
+      ym.set(SYS_INDEX, sysIndex);
+      arr.push([ym]);
+    });
+  }
+
+  removeCollectionItem<K extends CollectionKey>(
+    nodeId: string,
+    collection: K,
+    index: number,
+  ): void {
+    this.assertNotNotifying('removeCollectionItem');
+    transact(this.ydoc, this.origin, () => {
+      const yNode = this.yNodes.get(nodeId);
+      if (!yNode) return;
+      const yKey = COLLECTION_KEYS[collection];
+      const arr = yNode.get(yKey) as Y.Array<Y.Map<unknown>> | undefined;
+      if (!arr) return;
+      const sorted = sortedArrayEntriesBySysIndex(arr);
+      if (index < 0 || index >= sorted.length) return;
+      const target = sorted[index]![1];
+      // `sortedEntriesBySysIndex` returns raw Y.Array positions as the key;
+      // use that to delete the matching entry directly.
+      const rawIdx = sorted[index]![0];
+      arr.delete(rawIdx, 1);
+      void target;
+    });
+  }
+
+  private getCollectionItemAt(
+    nodeId: string,
+    collection: CollectionKey,
+    index: number,
+  ): Y.Map<unknown> | undefined {
+    const yNode = this.yNodes.get(nodeId);
+    if (!yNode) return undefined;
+    const arr = yNode.get(COLLECTION_KEYS[collection]) as Y.Array<Y.Map<unknown>> | undefined;
+    if (!arr) return undefined;
+    const sorted = sortedArrayEntriesBySysIndex(arr);
+    return sorted[index]?.[1];
   }
 
   // --- Subscriptions ---
@@ -939,12 +1027,19 @@ function writeComponentPartial<K extends keyof NodeComponents>(
     case 'fills':
     case 'strokes':
     case 'effects':
-      // Array collections are not patch-updated here — the Y.Array backing
-      // needs a full rebuild with fresh sys:index entries. Callers that
-      // need to replace the array go through `addNode` (for inserts) or
-      // re-run `writeArrayCollection` via a dedicated code path. Partial
-      // updates from `updateComponent` on these keys are intentionally
-      // ignored; see `writeArrayCollection` below.
+      // Array collections cannot be patch-updated via generic
+      // `updateComponent` — Y.Array needs individual element edits to
+      // preserve CRDT semantics (concurrent peer edits must not be
+      // clobbered by wipe-and-refill). Callers MUST use the dedicated
+      // methods `updateCollectionItem` / `insertCollectionItem` /
+      // `removeCollectionItem` instead. We log a dev-only warning here
+      // so accidental calls surface loudly.
+      if (IS_DEV) {
+        // eslint-disable-next-line no-console
+        console.warn(
+          `[SceneGraph] updateComponent('${key}', ...) is a no-op. Use updateCollectionItem/insertCollectionItem/removeCollectionItem.`,
+        );
+      }
       return;
     case 'variableBindings':
       writeBindings(yNode, partial as Partial<VariableBindingsComponent>);

@@ -28,43 +28,60 @@ export function writeResolvedValue(
 
     case 'fill': {
       if (!hasComponent(node, 'fills')) break;
-      const fills = node.components.fills.fills.map(f => {
-        if (f.referenceId !== target.fillKey) return f;
-        if (target.field === 'paint') {
-          return { ...f, paint: { type: 'solid' as const, color: narrowRGBA(value) } };
-        }
-        return { ...f, opacity: narrowNumber(value) };
-      });
-      graph.updateComponent(nodeId, 'fills', { fills });
+      const idx = node.components.fills.fills.findIndex((f) => f.referenceId === target.fillKey);
+      if (idx < 0) break;
+      if (target.field === 'paint') {
+        graph.updateCollectionItem(nodeId, 'fills', idx, {
+          paint: { type: 'solid', color: narrowRGBA(value) },
+        });
+      } else {
+        graph.updateCollectionItem(nodeId, 'fills', idx, { opacity: narrowNumber(value) });
+      }
       break;
     }
 
     case 'stroke': {
       if (!hasComponent(node, 'strokes')) break;
-      const strokes = node.components.strokes.strokes.map(s => {
-        if (s.referenceId !== target.strokeKey) return s;
-        if (target.field === 'paint') return { ...s, paint: { type: 'solid' as const, color: narrowRGBA(value) } };
-        if (target.field === 'width') return { ...s, width: narrowNumber(value) };
-        return { ...s, opacity: narrowNumber(value) };
-      });
-      graph.updateComponent(nodeId, 'strokes', { strokes });
+      const idx = node.components.strokes.strokes.findIndex((s) => s.referenceId === target.strokeKey);
+      if (idx < 0) break;
+      if (target.field === 'paint') {
+        graph.updateCollectionItem(nodeId, 'strokes', idx, {
+          paint: { type: 'solid', color: narrowRGBA(value) },
+        });
+      } else if (target.field === 'width') {
+        graph.updateCollectionItem(nodeId, 'strokes', idx, { width: narrowNumber(value) });
+      } else {
+        graph.updateCollectionItem(nodeId, 'strokes', idx, { opacity: narrowNumber(value) });
+      }
       break;
     }
 
     case 'effect': {
       if (!hasComponent(node, 'effects')) break;
-      const effects = node.components.effects.effects.map(e => {
-        if (e.referenceId !== target.effectKey) return e;
-        switch (target.field) {
-          case 'color': return { ...e, color: narrowRGBA(value) };
-          case 'radius': return { ...e, radius: narrowNumber(value) };
-          case 'offsetX': return { ...e, offset: { ...(e.offset ?? { x: 0, y: 0 }), x: narrowNumber(value) } };
-          case 'offsetY': return { ...e, offset: { ...(e.offset ?? { x: 0, y: 0 }), y: narrowNumber(value) } };
-          case 'spread': return { ...e, spread: narrowNumber(value) };
-          default: return e;
-        }
-      });
-      graph.updateComponent(nodeId, 'effects', { effects });
+      const idx = node.components.effects.effects.findIndex((e) => e.referenceId === target.effectKey);
+      if (idx < 0) break;
+      const cur = node.components.effects.effects[idx]!;
+      switch (target.field) {
+        case 'color':
+          graph.updateCollectionItem(nodeId, 'effects', idx, { color: narrowRGBA(value) });
+          break;
+        case 'radius':
+          graph.updateCollectionItem(nodeId, 'effects', idx, { radius: narrowNumber(value) });
+          break;
+        case 'offsetX':
+          graph.updateCollectionItem(nodeId, 'effects', idx, {
+            offset: { ...(cur.offset ?? { x: 0, y: 0 }), x: narrowNumber(value) },
+          });
+          break;
+        case 'offsetY':
+          graph.updateCollectionItem(nodeId, 'effects', idx, {
+            offset: { ...(cur.offset ?? { x: 0, y: 0 }), y: narrowNumber(value) },
+          });
+          break;
+        case 'spread':
+          graph.updateCollectionItem(nodeId, 'effects', idx, { spread: narrowNumber(value) });
+          break;
+      }
       break;
     }
 

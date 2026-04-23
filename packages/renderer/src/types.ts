@@ -1,7 +1,7 @@
 // packages/renderer/src/types.ts
 import type { BaseNode, NodeComponents, OptionalComponentKey } from '@repo/engine/nodes';
 import type { ViewportState } from '@repo/engine/geometry';
-import type { SceneGraphLike } from '@repo/engine/scene';
+import type { SceneGraphLike, CollectionKey, CollectionItem } from '@repo/engine/scene';
 import type { RGBA } from '@repo/paint';
 
 export interface PendingImage {
@@ -65,6 +65,34 @@ export interface CanvasStateProvider {
     nodeId: string,
     key: K,
     partial: Partial<NonNullable<NodeComponents[K]>>,
+  ): void;
+
+  /**
+   * Patch a single item in an array-backed component (`fills`/`strokes`/
+   * `effects`) by its sort-order index. Preserves CRDT semantics: only
+   * the touched fields are mutated, concurrent peer edits to other items
+   * or other fields merge cleanly.
+   *
+   * `updateComponent(nodeId, 'fills'|'strokes'|'effects', ...)` is a NO-OP
+   * in the Yjs-backed SceneGraph — callers must use these collection
+   * methods instead.
+   */
+  updateCollectionItem<K extends CollectionKey>(
+    nodeId: string,
+    collection: K,
+    index: number,
+    partial: Partial<CollectionItem<K>>,
+  ): void;
+  insertCollectionItem<K extends CollectionKey>(
+    nodeId: string,
+    collection: K,
+    item: CollectionItem<K>,
+    index?: number,
+  ): void;
+  removeCollectionItem<K extends CollectionKey>(
+    nodeId: string,
+    collection: K,
+    index: number,
   ): void;
 
   /**

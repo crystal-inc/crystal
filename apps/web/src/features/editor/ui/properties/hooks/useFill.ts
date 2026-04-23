@@ -3,7 +3,9 @@ import { useSceneStore, requireGraph } from '@/features/editor/core/stores/scene
 import type { Fill } from '@repo/paint';
 
 export function useFill(nodeId: string) {
-  const updateComponent = useSceneStore((s) => s.updateComponent);
+  const insertItem = useSceneStore((s) => s.insertCollectionItem);
+  const removeItem = useSceneStore((s) => s.removeCollectionItem);
+  const updateItem = useSceneStore((s) => s.updateCollectionItem);
   const nodeVersion = useSceneStore((s) => s.getNodeVersion(nodeId));
 
   const fills = useMemo(() => {
@@ -14,27 +16,22 @@ export function useFill(nodeId: string) {
   return {
     fills,
     addFill: () => {
-      updateComponent(nodeId, 'fills', {
-        fills: [
-          ...fills,
-          {
-            paint: { type: 'solid', color: { r: 0.851, g: 0.851, b: 0.851, a: 1 } },
-            opacity: 1,
-            visible: true,
-          },
-        ],
+      insertItem(nodeId, 'fills', {
+        paint: { type: 'solid', color: { r: 0.851, g: 0.851, b: 0.851, a: 1 } },
+        opacity: 1,
+        visible: true,
       });
     },
     removeFill: (index: number) => {
-      updateComponent(nodeId, 'fills', { fills: fills.filter((_, i) => i !== index) });
+      removeItem(nodeId, 'fills', index);
     },
     updateFill: (index: number, patch: Partial<Fill>) => {
-      const next = fills.map((f, i) => (i === index ? { ...f, ...patch } : f));
-      updateComponent(nodeId, 'fills', { fills: next });
+      updateItem(nodeId, 'fills', index, patch);
     },
     toggleFillVisibility: (index: number) => {
-      const next = fills.map((f, i) => (i === index ? { ...f, visible: !f.visible } : f));
-      updateComponent(nodeId, 'fills', { fills: next });
+      const current = fills[index];
+      if (!current) return;
+      updateItem(nodeId, 'fills', index, { visible: !current.visible });
     },
   };
 }

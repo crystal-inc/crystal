@@ -1,6 +1,6 @@
 export { SceneGraph } from './SceneGraph';
 export type { SceneSnapshot } from './SceneGraph';
-export type { SceneGraphLike } from './SceneGraphLike';
+export type { SceneGraphLike, CollectionKey, CollectionItem } from './SceneGraphLike';
 export { hitTest } from './traversal';
 export { findFrameAtPoint, findDropTargetFrame } from './hierarchy';
 export { resolveChildrenIds, isInsideComponent, deepCloneSubtree, resolveComponentHitTarget } from './componentHelpers';

@@ -1,4 +1,5 @@
 import type { BaseNode, NodeComponents, OptionalComponentKey } from '../nodes/types';
+import type { CollectionKey, CollectionItem } from './SceneGraphLike';
 import { hasComponent, canAcceptChild } from '../nodes/guards';
 import { roundTransform } from '../nodes/roundTransform';
 import { cloneNode } from '../nodes/clone';
@@ -309,6 +310,73 @@ export class SceneGraph {
     });
     this.hooks?.onComponentChanged?.(nodeId, key);
     this.changedNodeIds.add('__all__');
+    this.bumpNodeVersion(nodeId);
+    this.bumpVersion();
+  }
+
+  updateCollectionItem<K extends CollectionKey>(
+    nodeId: string,
+    collection: K,
+    index: number,
+    partial: Partial<CollectionItem<K>>,
+  ): void {
+    const items = this.readCollection(nodeId, collection);
+    if (!items || index < 0 || index >= items.length) return;
+    const next = items.map((item, i) => (i === index ? { ...item, ...partial } : item));
+    this.writeCollection(nodeId, collection, next);
+  }
+
+  insertCollectionItem<K extends CollectionKey>(
+    nodeId: string,
+    collection: K,
+    item: CollectionItem<K>,
+    index?: number,
+  ): void {
+    const items = this.readCollection(nodeId, collection) ?? [];
+    const insertAt = index === undefined ? items.length : Math.max(0, Math.min(index, items.length));
+    const next = [...items.slice(0, insertAt), item, ...items.slice(insertAt)];
+    this.writeCollection(nodeId, collection, next);
+  }
+
+  removeCollectionItem<K extends CollectionKey>(
+    nodeId: string,
+    collection: K,
+    index: number,
+  ): void {
+    const items = this.readCollection(nodeId, collection);
+    if (!items || index < 0 || index >= items.length) return;
+    const next = items.filter((_, i) => i !== index);
+    this.writeCollection(nodeId, collection, next);
+  }
+
+  private readCollection<K extends CollectionKey>(
+    nodeId: string,
+    collection: K,
+  ): ReadonlyArray<CollectionItem<K>> | undefined {
+    const node = this.nodes.get(nodeId);
+    if (!node) return undefined;
+    if (collection === 'fills') return node.components.fills?.fills as ReadonlyArray<CollectionItem<K>> | undefined;
+    if (collection === 'strokes') return node.components.strokes?.strokes as ReadonlyArray<CollectionItem<K>> | undefined;
+    return node.components.effects?.effects as ReadonlyArray<CollectionItem<K>> | undefined;
+  }
+
+  private writeCollection<K extends CollectionKey>(
+    nodeId: string,
+    collection: K,
+    items: ReadonlyArray<CollectionItem<K>>,
+  ): void {
+    const node = this.nodes.get(nodeId);
+    if (!node) return;
+    const components = node.components as NodeComponents;
+    if (collection === 'fills') {
+      (components.fills as { fills: ReadonlyArray<CollectionItem<K>> } | undefined) = { fills: items };
+    } else if (collection === 'strokes') {
+      (components.strokes as { strokes: ReadonlyArray<CollectionItem<K>> } | undefined) = { strokes: items };
+    } else {
+      (components.effects as { effects: ReadonlyArray<CollectionItem<K>> } | undefined) = { effects: items };
+    }
+    this.hooks?.onComponentChanged?.(nodeId, collection);
+    this.changedNodeIds.add(nodeId);
     this.bumpNodeVersion(nodeId);
     this.bumpVersion();
   }
