@@ -1,88 +1,82 @@
 # Property-Based Testing Skill
 
-A Claude Code skill that provides guidance for property-based testing (PBT) across multiple programming languages and smart contract development.
+A Claude Code skill tailored to this monorepo's stack: **`fast-check` + `vitest`** with raw `fc.assert(fc.property(...))`.
 
 ## What This Skill Does
 
 When activated, this skill helps Claude:
 
-- **Detect PBT opportunities** - Recognizes patterns like encode/decode pairs, validators, normalizers, pure functions, and smart contract invariants
-- **Generate property-based tests** - Creates tests with appropriate strategies, properties, and edge cases
-- **Review existing PBT tests** - Identifies issues like tautological properties, vacuous tests, and weak assertions
-- **Design with properties** - Uses Property-Driven Development to define specifications before implementation
-- **Refactor for testability** - Suggests code changes that enable stronger property testing
+- **Detect PBT opportunities** — recognises patterns like encode/decode pairs, validators, normalizers, pure functions, stateful invariants, and scene-graph ops
+- **Generate property-based tests** — creates tests with appropriate arbitraries, properties, and edge cases, matching the monorepo's conventions
+- **Review existing PBT tests** — identifies tautologies, vacuous tests, weak assertions, over-filtered arbitraries, and missing `it.fails(...)` markers
+- **Design with properties** — uses property-driven development to define invariants before implementation
+- **Refactor for testability** — pushes impure logic down toward `@repo/engine`, extracts pure cores, adds missing inverse operations
 
-## Supported Languages
+## Stack
 
-| Language | Library | Notes |
-|----------|---------|-------|
-| Python | Hypothesis | |
-| JavaScript/TypeScript | fast-check | |
-| Rust | proptest | Also: quickcheck |
-| Go | rapid | Also: gopter |
-| Java | jqwik | |
-| Scala | ScalaCheck | |
-| C# | FsCheck | |
-| Elixir | StreamData | |
-| Haskell | QuickCheck | Also: Hedgehog |
-| Clojure | test.check | |
-| Ruby | PropCheck | |
-| Kotlin | Kotest | |
-| Swift | SwiftCheck | Unmaintained |
-| C++ | RapidCheck | |
-
-### Smart Contract Testing
-
-| Tool | Platform | Description |
-|------|----------|-------------|
-| Echidna | EVM/Solidity | Property-based fuzzer |
-| Medusa | EVM/Solidity | Next-gen parallel fuzzer |
-
-See [secure-contracts.com](https://secure-contracts.com) for tutorials.
+| Layer | What we use |
+|-------|-------------|
+| PBT library | `fast-check` ^4.7 |
+| Test runner | `vitest` 3.x |
+| Sugar | **None** — raw `fc.assert(fc.property(...))`. See [references/libraries.md](references/libraries.md) for why we don't use `@fast-check/vitest`. |
 
 ## File Structure
 
 ```
 property-based-testing/
-├── SKILL.md           # Entry point - detection patterns and routing
-├── README.md          # This file
+├── SKILL.md                            # Entry point — detection patterns + routing
+├── README.md                           # This file
 └── references/
-    ├── generating.md  # How to write property-based tests
-    ├── reviewing.md   # How to evaluate test quality
-    ├── strategies.md  # Input generation reference
-    ├── design.md      # Property-Driven Development workflow
-    ├── refactoring.md # Making code more testable
-    └── libraries.md   # PBT library reference by language
+    ├── generating.md                   # How to write property-based tests
+    ├── reviewing.md                    # How to evaluate test quality
+    ├── strategies.md                   # fast-check arbitrary patterns
+    ├── design.md                       # Property-Driven Development workflow
+    ├── refactoring.md                  # Making code more testable
+    ├── libraries.md                    # fast-check + vitest setup + why no `@fast-check/vitest`
+    ├── interpreting-failures.md        # Analysing fast-check failures, seed/path repros, `it.fails()`
+    └── scene-graph-patterns.md         # Monorepo-specific patterns with live references
 ```
 
 ## Usage
 
 The skill activates automatically when Claude detects relevant patterns:
 
-- Serialization pairs (`encode`/`decode`, `serialize`/`deserialize`)
-- Validators and normalizers
-- Pure functions with clear input/output types
-- Data structure operations
-- Smart contracts (Solidity/Vyper)
+- Serialization pairs (`serializeVariableStore` / `deserializeVariableStore`, `graph.snapshot()` / `graph.restore()`)
+- Validators (`canAcceptChild`, `canBindVariable`, `hasComponent`)
+- Pure functions with clear input/output types (geometry, coordinate conversion)
+- Stateful ops whose invariants must hold under any op sequence
+- Observer-pipeline properties (version monotonicity, drain, fan-out)
 
 You can also invoke it explicitly by asking Claude to use property-based testing.
 
 ### Example Prompts
 
 ```
-"Write property-based tests for this JSON serializer"
-"Review this Hypothesis test for quality issues"
+"Write property-based tests for this serializer pair"
+"Review this fast-check property for quality issues"
 "Help me design this feature using properties first"
-"This function is hard to test - how can I refactor it?"
-"Write Echidna invariants for this token contract"
+"This function mixes Yjs and domain logic — how should I refactor it?"
+"Generate invariants for the new component-set operation"
 ```
+
+## Live References
+
+The skill points to concrete examples in the repo:
+
+| Pattern | File |
+|---------|------|
+| Hierarchy invariants + `assertHierarchyInvariants` | `packages/workspace/__tests__/invariants/_invariantChecks.ts` |
+| `fc.commands` stateful driver for `SceneGraph` | `packages/workspace/__tests__/invariants/_arbitraries.ts` |
+| Renderer shape-tree invariants + fake PIXI | `packages/renderer/__tests__/invariants/_rendererChecks.ts` |
+| Selection invariants with `it.fails(...)` | `apps/web/__tests__/invariants/selection.invariants.test.ts` |
+| Undo roundtrip property | `packages/workspace/__tests__/invariants/scene-graph.invariants.test.ts` |
 
 ## Property Quick Reference
 
 | Property | Pattern | Use Case |
 |----------|---------|----------|
-| Roundtrip | `decode(encode(x)) == x` | Serialization |
-| Idempotence | `f(f(x)) == f(x)` | Normalization |
-| Invariant | `property(f(x))` holds | Any transformation, smart contracts |
-| Commutativity | `f(a,b) == f(b,a)` | Binary operations |
-| Oracle | `new(x) == reference(x)` | Refactoring |
+| Roundtrip | `decode(encode(x)) === x` | Serialization, undo |
+| Idempotence | `f(f(x)) === f(x)` | Normalization, reorder-with-same-order |
+| Invariant | `property(f(x))` holds | `SceneGraph` ops, variable-store mutations |
+| Commutativity | `f(a,b) === f(b,a)` | Binary operations |
+| Oracle | `newImpl(x) === referenceImpl(x)` | Refactoring |
