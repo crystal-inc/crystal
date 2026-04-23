@@ -10,10 +10,9 @@ import {
   applyVariableBinding,
   removeVariableBinding,
 } from '@/features/editor/core/operations/variables';
-import { useSceneStore } from '@/features/editor/core/stores/scene';
+import { useSceneStore, requireGraph } from '@/features/editor/core/stores/scene';
 import { useSelectedIds } from '@/features/editor/core/hooks';
-import { useWorkspaceStore } from '@/features/editor/core/stores/workspace';
-import { getHistoryManager } from '@/shared/history/useHistory';
+import { useWorkspaceDoc } from '@/features/editor/core/workspace/WorkspaceDocContext';
 
 export interface ApplyResult {
   applied: number;
@@ -44,6 +43,7 @@ export interface ApplyOptions {
  */
 export function useApplyVariable() {
   const selectedIds = useSelectedIds();
+  const doc = useWorkspaceDoc();
   return useCallback((
     variable: { name: string; type: VariableType },
     opts?: ApplyOptions,
@@ -51,9 +51,8 @@ export function useApplyVariable() {
     const ids = Array.from(selectedIds);
     if (ids.length === 0) return { applied: 0, skipped: 0, total: 0, toggledOff: false };
 
-    const ws = useWorkspaceStore.getState().workspace;
-    if (!ws) return { applied: 0, skipped: 0, total: 0, toggledOff: false };
-    const graph = useSceneStore.getState().graph;
+    const graph = requireGraph();
+    if (!graph) return { applied: 0, skipped: 0, total: 0, toggledOff: false };
     const resolveTarget = opts?.target ?? ((node: BaseNode) => defaultTargetForVariable(node, variable.type));
 
     const targets: Array<{ nodeId: string; target: BindingTarget }> = [];
@@ -74,23 +73,18 @@ export function useApplyVariable() {
       return existing?.variablePath === variable.name;
     });
 
-    getHistoryManager().capture(allBound ? `Unbind ${variable.name}` : `Apply ${variable.name}`);
-
-    // Delegate to the shared operations that ALSO write the resolved value
-    // onto the node property and sync the scene store — without this the
-    // binding would exist but the canvas wouldn't reflect the change until
-    // something else triggered propagation.
-    if (allBound) {
-      for (const { nodeId, target } of targets) {
-        removeVariableBinding(nodeId, target);
+    const label = allBound ? `Unbind ${variable.name}` : `Apply ${variable.name}`;
+    doc.labeledTransact(label, () => {
+      if (allBound) {
+        for (const { nodeId, target } of targets) {
+          removeVariableBinding(nodeId, target);
+        }
+      } else {
+        for (const { nodeId, target } of targets) {
+          applyVariableBinding(nodeId, target, variable.name);
+        }
       }
-    } else {
-      for (const { nodeId, target } of targets) {
-        applyVariableBinding(nodeId, target, variable.name);
-      }
-    }
-
-    useWorkspaceStore.setState((s) => ({ wsVersion: s.wsVersion + 1 }));
+    });
 
     return {
       applied: targets.length,
@@ -98,5 +92,5 @@ export function useApplyVariable() {
       total: ids.length,
       toggledOff: allBound,
     };
-  }, [selectedIds]);
+  }, [selectedIds, doc]);
 }
