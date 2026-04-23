@@ -6,8 +6,10 @@
  *   - Undo (Y.UndoManager with all relevant maps in scope)
  *   - Persistence (optional y-indexeddb binding)
  *
- * The `WorkspaceDoc` instance itself is passed as the transaction origin,
- * so the UndoManager tracks all local writes (§4.6).
+ * The `WorkspaceDoc` instance itself is passed as the default transaction
+ * origin, so the UndoManager tracks all local writes. Writes that should
+ * appear as a single named item in the undo stack go through
+ * `labeledTransact(label, fn)` which carries a structured `LocalOrigin`.
  */
 
 import * as Y from 'yjs';
@@ -19,7 +21,7 @@ import { Undo } from './Undo';
 import { VariableStore } from './VariableStore';
 import { WorkspacePage } from './WorkspacePage';
 import type { VariableUIProvider } from './types';
-import { transact } from './transact';
+import { transact, type LocalOrigin } from './transact';
 import { indexAfter } from './FractionalIndex';
 import { NODES, SYS_ID, SYS_INDEX, SYS_NAME, SYS_VERSION } from './sceneKeys';
 
@@ -41,7 +43,7 @@ export interface WorkspaceDocOptions {
   uiProvider: VariableUIProvider;
 }
 
-const BOOTSTRAP_ORIGIN = 'workspace-bootstrap';
+const BOOTSTRAP_ORIGIN: LocalOrigin = { kind: 'bootstrap' };
 
 export class WorkspaceDoc {
   readonly ydoc: Y.Doc;
@@ -152,6 +154,33 @@ export class WorkspaceDoc {
 
   hasPersistence(): boolean {
     return !!this.persistence;
+  }
+
+  /**
+   * Run a write that should appear as a single labeled entry in the undo
+   * stack. Builds a transient `LocalOrigin` carrying the label, registers
+   * it with the UndoManager so the transaction is tracked, runs `fn`, then
+   * unregisters the origin. The stack-item-added handler reads the label
+   * off the origin and stamps it onto `stackItem.meta`.
+   *
+   * Industry-standard pattern (CodeMirror/ProseMirror transaction meta).
+   * A step boundary is forced via `stopCapturing()` so this mutation
+   * doesn't coalesce with whatever was captured immediately before.
+   */
+  labeledTransact<T>(label: string, fn: () => T): T {
+    const origin: LocalOrigin = { kind: 'local', label, host: this };
+    const undo = this.undo;
+    undo.stopCapturing();
+    undo.addTrackedOrigin(origin);
+    let out!: T;
+    try {
+      transact(this.ydoc, origin, () => {
+        out = fn();
+      });
+    } finally {
+      undo.removeTrackedOrigin(origin);
+    }
+    return out;
   }
 
   // --- Pages ---
@@ -302,4 +331,3 @@ function mergeHooks(a: NodeLifecycleHooks, b: NodeLifecycleHooks): NodeLifecycle
     },
   };
 }
-

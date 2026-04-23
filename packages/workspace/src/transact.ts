@@ -8,7 +8,41 @@ import type * as Y from 'yjs';
  * Y.UndoManager uses this to distinguish tracked local edits from other
  * sources. Yjs natively flattens nested `transact` calls into the outer
  * transaction; callers may nest freely.
+ *
+ * For labeled writes (entries that should appear as a single named item in
+ * the undo stack), prefer `WorkspaceDoc.labeledTransact` — it wraps this
+ * helper with a structured `LocalOrigin` object so observers can read the
+ * label off the transaction origin.
  */
 export function transact(ydoc: Y.Doc, origin: unknown, fn: () => void): void {
   ydoc.transact(fn, origin);
+}
+
+/**
+ * Discriminator for structured transaction origins.
+ *
+ * - `local`   — user-initiated local write (tracked by UndoManager).
+ * - `bootstrap` — seeding writes that must not be undoable.
+ * - `undo`    — writes produced by `UndoManager.undo/redo`.
+ * - `remote`  — writes applied from a peer (future multiplayer hook).
+ */
+export type LocalOriginKind = 'local' | 'bootstrap' | 'undo' | 'remote';
+
+/**
+ * Structured transaction origin. Observers can discriminate on `kind` and
+ * read the optional `label` off the Y.Doc transaction's `origin` — this is
+ * the Yjs-idiomatic way to attach step metadata without stateful side
+ * channels (cf. CodeMirror/ProseMirror transaction meta).
+ *
+ * `host` carries the original identity object (usually the `WorkspaceDoc`)
+ * so code that matches origins by reference (e.g. a `trackedOrigins` Set
+ * keyed on the WorkspaceDoc instance) can still do so via `origin.host`
+ * when the top-level origin is a `LocalOrigin`.
+ */
+export interface LocalOrigin {
+  kind: LocalOriginKind;
+  /** Human-readable label attached to the resulting undo stack item. */
+  label?: string;
+  /** Original identity object — typically the `WorkspaceDoc`. */
+  host?: unknown;
 }

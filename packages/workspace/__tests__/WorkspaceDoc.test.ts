@@ -83,21 +83,49 @@ describe('WorkspaceDoc', () => {
     doc.destroy();
   });
 
-  it('undo labels attach via pushLabel', () => {
+  it('labeledTransact attaches a label to the next undo entry', () => {
     const doc = new WorkspaceDoc({ workspaceId: 'w1', uiProvider: makeProvider() });
     const page = doc.getPages()[0]!;
-    doc.undo.pushLabel('Add rect');
-    page.sceneGraph.addNode({
-      id: 'n1', type: 'rect', name: 'R', parentId: null,
-      components: {
-        transform: { x: 0, y: 0, width: 10, height: 10, rotation: 0 },
-        appearance: { opacity: 1, visible: true, locked: false, blendMode: 'normal' },
-      },
+    doc.labeledTransact('Add rect', () => {
+      page.sceneGraph.addNode({
+        id: 'n1', type: 'rect', name: 'R', parentId: null,
+        components: {
+          transform: { x: 0, y: 0, width: 10, height: 10, rotation: 0 },
+          appearance: { opacity: 1, visible: true, locked: false, blendMode: 'normal' },
+        },
+      });
     });
-    // Peek at the manager's last entry — meta is accessible from the stack.
-    // We won't assert exact value (Undo is a thin wrapper); just that the
-    // label didn't crash the capture path.
     expect(doc.undo.canUndo()).toBe(true);
+    expect(doc.undo.peekUndoLabel()).toBe('Add rect');
+    doc.destroy();
+  });
+
+  it('labeledTransact forces a coalesce boundary between calls', () => {
+    const doc = new WorkspaceDoc({ workspaceId: 'w1', uiProvider: makeProvider() });
+    const page = doc.getPages()[0]!;
+    doc.labeledTransact('first', () => {
+      page.sceneGraph.addNode({
+        id: 'a', type: 'rect', name: 'R', parentId: null,
+        components: {
+          transform: { x: 0, y: 0, width: 10, height: 10, rotation: 0 },
+          appearance: { opacity: 1, visible: true, locked: false, blendMode: 'normal' },
+        },
+      });
+    });
+    doc.labeledTransact('second', () => {
+      page.sceneGraph.addNode({
+        id: 'b', type: 'rect', name: 'R', parentId: null,
+        components: {
+          transform: { x: 0, y: 0, width: 10, height: 10, rotation: 0 },
+          appearance: { opacity: 1, visible: true, locked: false, blendMode: 'normal' },
+        },
+      });
+    });
+    doc.undo.undo();
+    expect(page.sceneGraph.getNode('b')).toBeUndefined();
+    expect(page.sceneGraph.getNode('a')).toBeDefined();
+    doc.undo.undo();
+    expect(page.sceneGraph.getNode('a')).toBeUndefined();
     doc.destroy();
   });
 });
