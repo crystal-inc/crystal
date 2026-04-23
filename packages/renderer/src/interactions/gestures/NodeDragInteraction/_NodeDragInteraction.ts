@@ -21,7 +21,8 @@
  */
 import { getParentWorldOffset, getNodeWorldBounds, type Bounds, type Point } from '@repo/engine/geometry';
 import { hitTest, findDropTargetFrame, resolveComponentHitTarget, type SceneGraphLike } from '@repo/engine/scene';
-import type { TransformComponent } from '@repo/engine/nodes';
+import { hasComponent, type TransformComponent } from '@repo/engine/nodes';
+import type { LayoutConfig } from '@repo/engine/layout';
 import type { EngineContext } from '../../../core/EnginePlugin';
 import type { CanvasStateProvider } from '../../../types';
 import type { CanvasInteraction } from '../../CanvasInteraction';
@@ -57,7 +58,17 @@ interface MoveState {
   currentParentId: string | null;
   /** Pre-drag snapshot of every affected node for revert on pointerup/cancel. */
   preDragSnapshot: DragNodeSnapshot[];
+  /**
+   * Pre-drag sibling order for every parent that contains a dragged node.
+   * Auto-layout reorder mutates childrenIds during pointermove; without this
+   * the revert-then-reapply pair leaves siblings in their mid-drag order
+   * and undo wouldn't actually undo the reorder. Keyed by parent id with
+   * `'__root__'` standing in for the page root (null parent).
+   */
+  preDragSiblingOrder: Map<string, readonly string[]>;
 }
+
+const ROOT_PARENT_KEY = '__root__';
 
 function newGestureId(): string {
   return `drag_${Math.random().toString(36).slice(2, 10)}`;
@@ -74,12 +85,42 @@ function snapshotNode(graph: SceneGraphLike, id: string): DragNodeSnapshot | nul
 }
 
 /**
+ * Capture the current child order of every parent that contains any of
+ * `nodeIds`. Used at pointerdown so the pointerup revert can restore the
+ * original sibling order — auto-layout reorder mutates this per-tick.
+ */
+function snapshotSiblingOrder(
+  graph: SceneGraphLike,
+  nodeIds: readonly string[],
+): Map<string, readonly string[]> {
+  const result = new Map<string, readonly string[]>();
+  const seenParents = new Set<string | null>();
+  for (const id of nodeIds) {
+    const node = graph.getNode(id);
+    if (!node) continue;
+    if (seenParents.has(node.parentId)) continue;
+    seenParents.add(node.parentId);
+    if (node.parentId === null) {
+      result.set(ROOT_PARENT_KEY, [...graph.getRootIds()]);
+    } else {
+      result.set(node.parentId, graph.getChildren(node.parentId).map((c) => c.id));
+    }
+  }
+  return result;
+}
+
+/**
  * Apply a drag snapshot back to the graph. Used for both the ephemeral
  * revert (pointerup / pointercancel) and the tracked reapply (pointerup).
- * Reparents only if the current parent differs — avoids spurious moveNode
- * calls that would clobber sibling order when no reparent actually happened.
+ * Restores three things: each dragged node's parent, its transform, and
+ * — critically for auto-layout — the original sibling order of every
+ * affected parent.
  */
-function applySnapshot(state: CanvasStateProvider, snapshot: readonly DragNodeSnapshot[]): void {
+function applySnapshot(
+  state: CanvasStateProvider,
+  snapshot: readonly DragNodeSnapshot[],
+  siblingOrder: Map<string, readonly string[]>,
+): void {
   const graph = state.getGraph();
   for (const entry of snapshot) {
     const current = graph.getNode(entry.id);
@@ -88,6 +129,19 @@ function applySnapshot(state: CanvasStateProvider, snapshot: readonly DragNodeSn
       state.moveNode(entry.id, entry.parentId);
     }
     state.updateComponent(entry.id, 'transform', entry.transform);
+  }
+  // Restore sibling order per affected parent. `reorderChildren` only
+  // accepts a non-null parent id; for the root we fall back to explicit
+  // `moveNode(id, null, i)` which re-computes each node's sys:index.
+  for (const [parentKey, order] of siblingOrder) {
+    if (parentKey === ROOT_PARENT_KEY) {
+      for (let i = 0; i < order.length; i++) {
+        const id = order[i]!;
+        if (graph.getNode(id)?.parentId === null) state.moveNode(id, null, i);
+      }
+    } else {
+      state.reorderChildren(parentKey, order);
+    }
   }
 }
 
@@ -192,6 +246,19 @@ export class NodeDragInteraction implements CanvasInteraction {
       this.snap.clearGuides();
     }
 
+    // Auto-layout fast path: when the node's parent is an auto-layout
+    // frame, drag reorders siblings along the layout axis instead of
+    // free-positioning. The reorder runs inside `commitEphemeral` so
+    // pointermove ticks stay out of the undo stack; pointerup's
+    // revert-then-reapply still produces a single undo entry.
+    const parentNode = node.parentId ? graph.getNode(node.parentId) : null;
+    const parentLayout = parentNode?.components.children?.layout;
+    if (parentLayout) {
+      state.commitEphemeral(() => {
+        this.reorderInAutoLayout(nodeId, targetWorldX, targetWorldY, node.parentId!, parentLayout, graph, state);
+      });
+      return;
+    }
     const t = node.components.transform;
     const draggedBounds: Bounds = { x: targetWorldX, y: targetWorldY, width: t.width, height: t.height };
     const candidateParentId = this.findDropTarget(draggedBounds, excludeIds);
@@ -251,7 +318,9 @@ export class NodeDragInteraction implements CanvasInteraction {
     // lands in the undo stack; the scene snaps back to pre-drag.
     if (e.type === 'pointercancel') {
       this.dwell.cancel();
-      state.commitEphemeral(() => applySnapshot(state, this.moveState!.preDragSnapshot));
+      state.commitEphemeral(() =>
+        applySnapshot(state, this.moveState!.preDragSnapshot, this.moveState!.preDragSiblingOrder),
+      );
       this.cleanup();
       return;
     }
@@ -276,9 +345,14 @@ export class NodeDragInteraction implements CanvasInteraction {
     const postDragSnapshot = draggedIds
       .map((id) => snapshotNode(graph, id))
       .filter((s): s is DragNodeSnapshot => s !== null);
+    // Capture post-drag sibling order for every affected parent (drag may
+    // have moved nodes into new frames, so use post-drag parents here).
+    const postDragSiblingOrder = snapshotSiblingOrder(graph, draggedIds);
 
-    state.commitEphemeral(() => applySnapshot(state, this.moveState!.preDragSnapshot));
-    state.commit('Move', () => applySnapshot(state, postDragSnapshot));
+    state.commitEphemeral(() =>
+      applySnapshot(state, this.moveState!.preDragSnapshot, this.moveState!.preDragSiblingOrder),
+    );
+    state.commit('Move', () => applySnapshot(state, postDragSnapshot, postDragSiblingOrder));
 
     state.tryReleaseLock(this.moveState.nodeId);
     this.cleanup();
@@ -287,6 +361,52 @@ export class NodeDragInteraction implements CanvasInteraction {
   destroy(): void {
     this.dwell.cancel();
     this.cleanup();
+  }
+
+  private reorderInAutoLayout(
+    nodeId: string,
+    worldX: number,
+    worldY: number,
+    parentId: string,
+    layout: LayoutConfig,
+    graph: ReturnType<EngineContext['state']['getGraph']>,
+    state: EngineContext['state'],
+  ): void {
+    const parent = graph.getNode(parentId);
+    if (!parent || !hasComponent(parent, 'children')) return;
+
+    const siblings = parent.components.children.childrenIds;
+    const isHorizontal = layout.mode === 'horizontal';
+    const parentOffset = getParentWorldOffset(graph, parentId);
+
+    // Convert world position to parent-local
+    const localPos = isHorizontal
+      ? worldX - parentOffset.x
+      : worldY - parentOffset.y;
+
+    // Find insertion index based on sibling midpoints
+    let newIndex = siblings.length;
+    for (let i = 0; i < siblings.length; i++) {
+      const sibId = siblings[i]!;
+      if (sibId === nodeId) continue;
+      const sib = graph.getNode(sibId);
+      if (!sib) continue;
+      const t = sib.components.transform;
+      const mid = isHorizontal ? t.x + t.width / 2 : t.y + t.height / 2;
+      if (localPos < mid) {
+        newIndex = i;
+        break;
+      }
+    }
+
+    // Reorder if position changed
+    const currentIndex = siblings.indexOf(nodeId);
+    if (currentIndex !== newIndex && currentIndex !== newIndex - 1) {
+      const newOrder = siblings.filter((id) => id !== nodeId);
+      const insertAt = Math.min(newIndex, newOrder.length);
+      newOrder.splice(insertAt, 0, nodeId);
+      state.reorderChildren(parentId, newOrder);
+    }
   }
 
   private cleanup(): void {
@@ -328,6 +448,7 @@ export class NodeDragInteraction implements CanvasInteraction {
     const preDragSnapshot = draggedIds
       .map((id) => snapshotNode(graph, id))
       .filter((s): s is DragNodeSnapshot => s !== null);
+    const preDragSiblingOrder = snapshotSiblingOrder(graph, draggedIds);
 
     this.moveState = {
       gestureId: newGestureId(),
@@ -339,6 +460,7 @@ export class NodeDragInteraction implements CanvasInteraction {
       lastTargetY: worldPos.y,
       currentParentId: node?.parentId ?? null,
       preDragSnapshot,
+      preDragSiblingOrder,
     };
 
     this.cursor.begin(worldPoint);

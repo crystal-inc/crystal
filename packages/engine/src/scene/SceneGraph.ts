@@ -251,14 +251,14 @@ export class SceneGraph {
     this.bumpStructural();
   }
 
-  reorderChildren(parentId: string, newOrder: string[]): void {
+  reorderChildren(parentId: string, newOrder: readonly string[]): void {
     const parent = this.nodes.get(parentId);
     if (!parent || !hasComponent(parent, 'children')) return;
     this.nodes.set(parentId, {
       ...parent,
       components: {
         ...parent.components,
-        children: { ...parent.components.children, childrenIds: newOrder },
+        children: { ...parent.components.children, childrenIds: [...newOrder] },
       },
     });
     this.changedNodeIds.add('__all__');

@@ -113,4 +113,10 @@ export function getNodeDefaults(type: string): Partial<NodeComponents> {
   }
 }
 
-export { DEFAULT_TRANSFORM, DEFAULT_APPEARANCE };
+const DEFAULT_LAYOUT_CHILD = {
+  sizingAlongPrimary: 'fixed' as const,
+  sizingAlongCross: 'fixed' as const,
+  isAbsolute: false,
+};
+
+export { DEFAULT_TRANSFORM, DEFAULT_APPEARANCE, DEFAULT_LAYOUT_CHILD };

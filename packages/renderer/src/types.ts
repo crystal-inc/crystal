@@ -59,7 +59,7 @@ export interface CanvasStateProvider {
   addNode(node: BaseNode, parentId?: string | null, index?: number): void;
   removeNode(nodeId: string): void;
   moveNode(nodeId: string, newParentId: string | null, index?: number): void;
-  reorderChildren(parentId: string, newOrder: string[]): void;
+  reorderChildren(parentId: string, newOrder: readonly string[]): void;
   updateNode(nodeId: string, partial: Partial<Pick<BaseNode, 'name'>>): void;
   updateComponent<K extends keyof NodeComponents>(
     nodeId: string,
@@ -137,6 +137,9 @@ export interface CanvasStateProvider {
   createComponentFromSelection(): void;
   createInstance(componentSetId: string, position: { x: number; y: number }, variantId?: string): string | null;
   removeComponent<K extends OptionalComponentKey>(nodeId: string, key: K): void;
+
+  // Auto-layout
+  toggleAutoLayoutOnSelection(): void;
 
   // Editing
   getEditingState(): EditingState;
