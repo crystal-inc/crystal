@@ -13,7 +13,7 @@ import type {
   VariableSet,
   VariableType,
   ModeSetConfig,
-} from '@repo/engine/variables';
+} from './types';
 import {
   COLLECTION_MODE_IDS,
   MODE_GROUP,

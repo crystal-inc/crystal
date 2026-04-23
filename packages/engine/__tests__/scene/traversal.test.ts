@@ -1,5 +1,6 @@
 import { describe, it, expect, beforeEach } from 'vitest';
-import { SceneGraph } from '../../src/scene/SceneGraph';
+import type { SceneGraph } from '../../src/scene';
+import { createStandaloneSceneGraph } from '../../src/testing';
 import { hitTest } from '../../src/scene/traversal';
 import { createNode } from '../../src/nodes/factory';
 import { setIdGenerator } from '@repo/shared/utils/id';
@@ -13,7 +14,7 @@ beforeEach(() => {
 
 describe('hitTest', () => {
   it('returns the deepest node at a point', () => {
-    const g = new SceneGraph();
+    const g = createStandaloneSceneGraph();
     const frame = createNode('frame', {
       x: 0,
       y: 0,
@@ -48,7 +49,7 @@ describe('hitTest', () => {
   });
 
   it('skips invisible nodes', () => {
-    const g = new SceneGraph();
+    const g = createStandaloneSceneGraph();
     const rect = createNode('rect', {
       x: 0,
       y: 0,

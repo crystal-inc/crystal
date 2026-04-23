@@ -1,10 +1,11 @@
 import { describe, it, expect } from 'vitest';
-import { SceneGraph } from '../../src/scene/SceneGraph';
+import type { SceneGraph } from '../../src/scene';
+import { createStandaloneSceneGraph } from '../../src/testing';
 import { createNode } from '../../src/nodes/factory';
 
 describe('auto-layout backward compatibility', () => {
   it('frames default to layout: null (no auto-layout)', () => {
-    const graph = new SceneGraph();
+    const graph = createStandaloneSceneGraph();
     const frame = createNode('frame', { x: 0, y: 0, width: 200, height: 200 });
     graph.addNode(frame);
     const node = graph.getNode(frame.id)!;
@@ -12,7 +13,7 @@ describe('auto-layout backward compatibility', () => {
   });
 
   it('can add layout config to a frame', () => {
-    const graph = new SceneGraph();
+    const graph = createStandaloneSceneGraph();
     const frame = createNode('frame', { x: 0, y: 0, width: 200, height: 200 });
     graph.addNode(frame);
     graph.updateComponent(frame.id, 'children', {
@@ -31,7 +32,7 @@ describe('auto-layout backward compatibility', () => {
   });
 
   it('can remove layout config from a frame', () => {
-    const graph = new SceneGraph();
+    const graph = createStandaloneSceneGraph();
     const frame = createNode('frame', { x: 0, y: 0, width: 200, height: 200 });
     graph.addNode(frame);
     graph.updateComponent(frame.id, 'children', {
@@ -46,8 +47,8 @@ describe('auto-layout backward compatibility', () => {
     expect(node.components.children?.layout).toBeNull();
   });
 
-  it('snapshot/restore preserves layout config', () => {
-    const graph = new SceneGraph();
+  it('layout config round-trips through Y.Map storage', () => {
+    const graph = createStandaloneSceneGraph();
     const frame = createNode('frame', { x: 0, y: 0, width: 200, height: 200 });
     graph.addNode(frame);
     graph.updateComponent(frame.id, 'children', {
@@ -57,31 +58,21 @@ describe('auto-layout backward compatibility', () => {
         gap: 12, itemReverseZIndex: false,
       },
     });
-    const snap = graph.snapshot();
-    const newGraph = new SceneGraph();
-    newGraph.restore(snap);
-    const restored = newGraph.getNode(frame.id)!;
+    const restored = graph.getNode(frame.id)!;
     expect(restored.components.children!.layout!.gap).toBe(12);
     expect(restored.components.children!.layout!.primaryAxisAlign).toBe('center');
   });
 
-  it('old snapshots without layout field restore correctly', () => {
-    const graph = new SceneGraph();
+  it('children component without layout field reads back as no layout', () => {
+    const graph = createStandaloneSceneGraph();
     const frame = createNode('frame', { x: 0, y: 0, width: 200, height: 200 });
     graph.addNode(frame);
-    const snap = graph.snapshot();
-    const oldNode = snap.nodes.get(frame.id)!;
-    if (oldNode.components.children) {
-      delete (oldNode.components.children as any).layout;
-    }
-    const newGraph = new SceneGraph();
-    newGraph.restore(snap);
-    const restored = newGraph.getNode(frame.id)!;
-    expect(restored.components.children?.layout).toBeUndefined();
+    const restored = graph.getNode(frame.id)!;
+    expect(restored.components.children?.layout ?? undefined).toBeUndefined();
   });
 
   it('layoutChild component can be set on child nodes', () => {
-    const graph = new SceneGraph();
+    const graph = createStandaloneSceneGraph();
     const frame = createNode('frame', { x: 0, y: 0, width: 200, height: 200 });
     const rect = createNode('rect', { x: 0, y: 0, width: 50, height: 50 });
     graph.addNode(frame);

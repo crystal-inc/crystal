@@ -65,7 +65,7 @@ export function ColorModifierEditor({ value, onChange, onRemove }: ColorModifier
       ...value,
       operation: {
         ...op,
-        amount: { kind: 'raw', value: n, expectedType: 'number' },
+        amount: { kind: 'raw', value: n },
       },
     });
   }
@@ -170,7 +170,7 @@ function MixWithField({
         size={18}
         onClick={(e) => setAnchorRect((e.currentTarget as HTMLElement).getBoundingClientRect())}
       />
-      {value.kind !== 'raw' && (
+      {(value.kind === 'reference' || value.kind === 'expression') && (
         <span className="text-[10px] text-[var(--foreground-muted)] truncate">
           {value.kind === 'reference' ? `{${value.path}}` : value.expr}
         </span>

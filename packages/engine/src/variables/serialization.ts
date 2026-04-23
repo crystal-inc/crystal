@@ -1,5 +1,6 @@
 import { isRGBA, rgbaToHex, rgbaToHex8, hexToRgba } from '@repo/paint';
-import { VariableStore } from './VariableStore';
+import type { VariableStore } from './VariableStore';
+import { specializeDTCGDimension } from './dtcg-import';
 import {
   isCompositeType,
   type TypedValue,
@@ -600,11 +601,22 @@ export function serializeVariableStore(store: VariableStore): SerializedVariable
   return result;
 }
 
-export function deserializeVariableStore(data: SerializedVariableStore): VariableStore {
-  const store = new VariableStore();
-
+/**
+ * Apply a `SerializedVariableStore` payload into the provided store. The caller
+ * constructs the store (e.g. the live `WorkspaceDoc` store, or a standalone
+ * store from `@repo/engine/testing`) and is responsible for wrapping this call
+ * in a transaction if the writes should be undoable.
+ */
+export function deserializeIntoVariableStore(
+  store: VariableStore,
+  data: SerializedVariableStore,
+): void {
   for (const [id, setData] of Object.entries(data.sets)) {
-    const variables = flattenDTCG(setData.variables);
+    const flat = flattenDTCG(setData.variables);
+    const variables: Record<string, Variable> = {};
+    for (const [path, variable] of Object.entries(flat)) {
+      variables[path] = specializeDTCGDimension(variable);
+    }
     const set: VariableSet = { id, name: setData.name, variables };
     store.addSet(set);
   }
@@ -624,12 +636,4 @@ export function deserializeVariableStore(data: SerializedVariableStore): Variabl
   if (typeof data.metadata?.baseFontSize === 'number') {
     store.setBaseFontSize(data.metadata.baseFontSize);
   }
-
-  // Migrate legacy `dimension` variables to specific subtypes. Without graph
-  // context, binding hints are empty — the scope-tag path works; other
-  // variables fall back to `spacing`. The web app calls the fuller
-  // `store.migrateLegacyDimensions(getBindingHints)` during workspace load.
-  store.migrateLegacyDimensions(() => []);
-
-  return store;
 }

@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
-import { SceneGraph } from '../../src/scene/SceneGraph';
+import type { SceneGraph } from '../../src/scene';
+import { createStandaloneSceneGraph } from '../../src/testing';
 import { createNode } from '../../src/nodes/factory';
 import { applyAutoLayout as resolveAutoLayout } from '../../src/layout/applyAutoLayout';
 import type { LayoutConfig } from '../../src/layout/types';
@@ -50,7 +51,7 @@ function applyAutoLayout(graph: SceneGraph, frameId: string): void {
 
 describe('auto-layout integration', () => {
   it('lays out three rects horizontally with padding and gap', () => {
-    const graph = new SceneGraph();
+    const graph = createStandaloneSceneGraph();
     const frame = createNode('frame', { x: 0, y: 0, width: 400, height: 200 });
     graph.addNode(frame);
 
@@ -85,7 +86,7 @@ describe('auto-layout integration', () => {
   });
 
   it('fill child expands to remaining space', () => {
-    const graph = new SceneGraph();
+    const graph = createStandaloneSceneGraph();
     const frame = createNode('frame', { x: 0, y: 0, width: 300, height: 100 });
     graph.addNode(frame);
 
@@ -116,7 +117,7 @@ describe('auto-layout integration', () => {
   });
 
   it('frame hugs to fit children when no FILL child is present', () => {
-    const graph = new SceneGraph();
+    const graph = createStandaloneSceneGraph();
     // Over-sized frame — should shrink to fit
     const frame = createNode('frame', { x: 0, y: 0, width: 800, height: 400 });
     graph.addNode(frame);
@@ -141,7 +142,7 @@ describe('auto-layout integration', () => {
   });
 
   it('widthSizing=fixed keeps frame width even without FILL children', () => {
-    const graph = new SceneGraph();
+    const graph = createStandaloneSceneGraph();
     const frame = createNode('frame', { x: 0, y: 0, width: 500, height: 120 });
     graph.addNode(frame);
 
@@ -167,7 +168,7 @@ describe('auto-layout integration', () => {
   });
 
   it('missing sizing fields default to hug (backward compat with old snapshots)', () => {
-    const graph = new SceneGraph();
+    const graph = createStandaloneSceneGraph();
     const frame = createNode('frame', { x: 0, y: 0, width: 999, height: 999 });
     graph.addNode(frame);
 
@@ -190,7 +191,7 @@ describe('auto-layout integration', () => {
   });
 
   it('frame hugs cross axis but keeps primary size when a FILL child is present', () => {
-    const graph = new SceneGraph();
+    const graph = createStandaloneSceneGraph();
     const frame = createNode('frame', { x: 0, y: 0, width: 300, height: 400 });
     graph.addNode(frame);
 

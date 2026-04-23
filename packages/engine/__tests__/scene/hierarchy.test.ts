@@ -1,5 +1,6 @@
 import { describe, it, expect, beforeEach } from 'vitest';
-import { SceneGraph } from '../../src/scene/SceneGraph';
+import type { SceneGraph } from '../../src/scene';
+import { createStandaloneSceneGraph } from '../../src/testing';
 import {
   findFrameAtPoint,
   findDropTargetFrame,
@@ -15,7 +16,7 @@ beforeEach(() => {
 
 describe('findFrameAtPoint', () => {
   it('finds the deepest frame at a point', () => {
-    const g = new SceneGraph();
+    const g = createStandaloneSceneGraph();
     const outer = createNode('frame', {
       x: 0,
       y: 0,
@@ -37,7 +38,7 @@ describe('findFrameAtPoint', () => {
   });
 
   it('returns null for non-frame nodes', () => {
-    const g = new SceneGraph();
+    const g = createStandaloneSceneGraph();
     const rect = createNode('rect', {
       x: 0,
       y: 0,
@@ -51,7 +52,7 @@ describe('findFrameAtPoint', () => {
 
 describe('findDropTargetFrame', () => {
   it('finds a frame that overlaps the dragged bounds', () => {
-    const g = new SceneGraph();
+    const g = createStandaloneSceneGraph();
     const frame = createNode('frame', {
       x: 0,
       y: 0,
@@ -67,7 +68,7 @@ describe('findDropTargetFrame', () => {
   });
 
   it('excludes excluded ids', () => {
-    const g = new SceneGraph();
+    const g = createStandaloneSceneGraph();
     const frame = createNode('frame', {
       x: 0,
       y: 0,

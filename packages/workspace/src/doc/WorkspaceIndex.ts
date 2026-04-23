@@ -10,9 +10,9 @@
 
 import * as Y from 'yjs';
 import { Persistence } from '../persistence/Persistence';
-import { indexAfter, sortedEntriesBySysIndex } from '../fractional/FractionalIndex';
-import { SYS_ID, SYS_INDEX, SYS_NAME } from '../scene/keys';
-import { transact } from '../transact/transact';
+import { indexAfter, sortedEntriesBySysIndex } from '@repo/engine/scene';
+import { SYS_ID, SYS_INDEX, SYS_NAME } from '@repo/engine/scene';
+import { transact } from '@repo/engine/scene';
 
 const WORKSPACES = 'workspaces';
 const LAST_OPENED = 'lastOpened';

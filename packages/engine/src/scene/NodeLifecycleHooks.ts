@@ -1,4 +1,4 @@
-import type { BaseNode, NodeComponents } from '@repo/engine/nodes';
+import type { BaseNode, NodeComponents } from '../nodes/types';
 
 /**
  * Callbacks fired by `SceneGraph` during its observer fan-out. Kept narrow

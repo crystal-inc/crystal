@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { collectReferencedPaths, computeUsageIndex } from '../../src/variables/usage';
-import { VariableStore } from '../../src/variables/VariableStore';
-import { SceneGraph } from '../../src/scene/SceneGraph';
+import type { SceneGraph } from '../../src/scene';
+import { createStandaloneSceneGraph, createStandaloneVariableStore } from '../../src/testing';
 import { createNode } from '../../src/nodes/factory';
 import type { Variable } from '../../src/variables/types';
 
@@ -51,7 +51,7 @@ describe('collectReferencedPaths', () => {
 
 describe('computeUsageIndex', () => {
   function makeStore() {
-    const s = new VariableStore();
+    const s = createStandaloneVariableStore();
     s.addSet({
       id: 's1',
       name: 'primitives',
@@ -73,7 +73,7 @@ describe('computeUsageIndex', () => {
 
   it('counts node bindings (single graph)', () => {
     const store = makeStore();
-    const graph = new SceneGraph();
+    const graph = createStandaloneSceneGraph();
     const rect = createNode('rect', { x: 0, y: 0, width: 100, height: 100 });
     graph.addNode(rect);
     graph.updateComponent(rect.id, 'variableBindings', {
@@ -93,7 +93,7 @@ describe('computeUsageIndex', () => {
   });
 
   it('self-reference is ignored (would be a cycle)', () => {
-    const s = new VariableStore();
+    const s = createStandaloneVariableStore();
     s.addSet({
       id: 's',
       name: 't',
@@ -107,8 +107,8 @@ describe('computeUsageIndex', () => {
 
   it('multi-page walk', () => {
     const store = makeStore();
-    const g1 = new SceneGraph();
-    const g2 = new SceneGraph();
+    const g1 = createStandaloneSceneGraph();
+    const g2 = createStandaloneSceneGraph();
     const r1 = createNode('rect', { x: 0, y: 0, width: 10, height: 10 });
     const r2 = createNode('rect', { x: 0, y: 0, width: 10, height: 10 });
     g1.addNode(r1);

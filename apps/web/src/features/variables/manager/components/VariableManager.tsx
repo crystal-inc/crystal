@@ -21,7 +21,7 @@ import { useWorkspaceDoc } from '@/features/editor/core/workspace/WorkspaceDocCo
 type ManagerTab = 'list' | 'json';
 
 export function VariableManager() {
-  const { open, minimized, anchor, close, minimize, expand } = useVariableManagerVisibility();
+  const { open, minimized, anchor, close } = useVariableManagerVisibility();
 
   return (
     <Dialog

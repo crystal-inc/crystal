@@ -123,7 +123,9 @@ function PropertyRow({
       <ReferenceInput
         referencePath={isRef ? typedValue.path : null}
         expectedType={expectedType}
-        onSetReference={(path) => onChangeValue({ kind: 'reference', path, expectedType })}
+        onSetReference={(path) =>
+          onChangeValue({ kind: 'reference', path, expectedType } as TypedValue<VariableType>)
+        }
         onClearReference={() => onChangeValue(getDefaultValue(expectedType))}
       >
         <RawValueField

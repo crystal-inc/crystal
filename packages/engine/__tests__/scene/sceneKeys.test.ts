@@ -8,7 +8,7 @@ import {
   BINDINGS,
   CORNER_RADIUS,
   EXT,
-} from '../src/scene/keys';
+} from '../../src/scene/keys';
 
 describe('sceneKeys', () => {
   it('exposes stable key constants', () => {

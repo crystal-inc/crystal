@@ -1,13 +1,11 @@
 export * from './types';
 export { resolveValue, resolveFromContext, resolveComposite, evaluateExpression, applyColorOperation } from './resolution';
+export { VariableStore } from './VariableStore';
 export {
-  VariableStore,
   rewriteRefsInTypedValue,
   rewriteExpression,
-  type RemapGraph,
-  type RemapOptions,
   type RemapReport,
-} from './VariableStore';
+} from './rename';
 export * from './binding';
 export {
   flattenDTCG,
@@ -15,9 +13,9 @@ export {
   serializeTypedValue,
   parseTypedValue,
   serializeVariableStore,
-  deserializeVariableStore,
+  deserializeIntoVariableStore,
 } from './serialization';
-export { promoteLegacyDimension } from './migration';
+export { specializeDTCGDimension } from './dtcg-import';
 export { parseGradientCss, serializeGradientCss } from './gradient-css';
 export {
   computeUsageIndex,

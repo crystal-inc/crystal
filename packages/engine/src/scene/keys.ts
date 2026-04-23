@@ -7,7 +7,7 @@
  * hatch `ext`.
  */
 
-import type { NodeComponents } from '@repo/engine/nodes';
+import type { NodeComponents } from '../nodes/types';
 
 // --- Identity / hierarchy ---
 

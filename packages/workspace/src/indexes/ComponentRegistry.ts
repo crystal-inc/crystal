@@ -1,8 +1,8 @@
 import type { BaseNode } from '@repo/engine/nodes';
 import { hasComponent } from '@repo/engine/nodes';
-import type { NodeLifecycleHooks } from '../hooks/NodeLifecycleHooks';
-import type { SceneGraph } from '../scene/SceneGraph';
-import { getOrCreateSet } from '../utils/collection';
+import type { NodeLifecycleHooks } from '@repo/engine/scene';
+import type { SceneGraph } from '@repo/engine/scene';
+import { getOrCreateSet } from '@repo/engine/scene';
 
 /**
  * Auto-maintained index of componentSet nodes per page.

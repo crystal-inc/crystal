@@ -44,7 +44,7 @@ export function ColorValueInput({ value, onChange }: Props) {
             base: value,
             operation: {
               type: 'lighten',
-              amount: { kind: 'raw', value: 0.2, expectedType: 'number' },
+              amount: { kind: 'raw', value: 0.2 },
               space: 'srgb',
             },
           });

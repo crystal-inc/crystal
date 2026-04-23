@@ -1,317 +1,364 @@
+/**
+ * Yjs-backed SceneGraph adapter. Public API matches the prior
+ * `@repo/engine/scene/SceneGraph` closely so consumers (renderer, hooks)
+ * don't see the switch.
+ *
+ * Backing store: `ydoc.getMap<Y.Map<unknown>>(nodesMapName)` — one Y.Map per
+ * node with prefixed keys (§3.4). POJO shadow cache (§4.3) keyed by node id
+ * with structural sharing across component slots (§4.3.1).
+ *
+ * Observer pipeline (§4.5): single `observeDeep` on the nodes map; phase-1
+ * rebuild shadows and byParent index; phase-2 fire lifecycle hooks; phase-3
+ * fan out to subscribers. `isNotifying` guards against synchronous
+ * re-entrant writes from hooks.
+ */
+
+import * as Y from 'yjs';
 import type { BaseNode, NodeComponents, OptionalComponentKey } from '../nodes/types';
 import type { CollectionKey, CollectionItem } from './SceneGraphLike';
-import { hasComponent, canAcceptChild } from '../nodes/guards';
-import { roundTransform } from '../nodes/roundTransform';
-import { cloneNode } from '../nodes/clone';
-import { migrateFill, migrateStroke, migrateEffect } from '@repo/paint';
+import type { NodeLifecycleHooks } from './NodeLifecycleHooks';
+import { transact } from '../crdt/transact';
+import { rebuildShadow } from './shadow';
+import {
+  APPEARANCE_BLEND_MODE,
+  APPEARANCE_LOCKED,
+  APPEARANCE_OPACITY,
+  APPEARANCE_VISIBLE,
+  ARROWHEADS_END,
+  ARROWHEADS_START,
+  BINDINGS,
+  CHILDREN_CLIP,
+  CHILDREN_LAYOUT,
+  LAYOUT_CHILD,
+  COMPONENT_IS_COMPONENT,
+  COMPONENT_SET_DEFAULT_VARIANT_ID,
+  CORNER_RADIUS,
+  CORNER_SMOOTHING,
+  EFFECTS,
+  FILLS,
+  IMAGE_FIT,
+  IMAGE_SRC,
+  INSTANCE_ACTIVE_VARIANT_ID,
+  INSTANCE_MAIN_COMPONENT_ID,
+  MODE_OVERRIDES,
+  PATH,
+  POINTS,
+  STROKES,
+  SYS_ID,
+  SYS_INDEX,
+  SYS_NAME,
+  SYS_PARENT_ID,
+  SYS_TYPE,
+  SYS_VERSION,
+  TEXT_ALIGN,
+  TEXT_AUTO_RESIZE,
+  TEXT_CONTENT,
+  TEXT_DECORATION,
+  TEXT_FONT_FAMILY,
+  TEXT_FONT_SIZE,
+  TEXT_FONT_WEIGHT,
+  TEXT_LETTER_SPACING,
+  TEXT_LINE_HEIGHT,
+  TEXT_PARAGRAPH_SPACING,
+  TEXT_TRANSFORM,
+  TEXT_VERTICAL_ALIGN,
+  TRANSFORM_HEIGHT,
+  TRANSFORM_ROTATION,
+  TRANSFORM_WIDTH,
+  TRANSFORM_X,
+  TRANSFORM_Y,
+  componentPrefixOf,
+} from './keys';
+import type {
+  ArrowheadComponent,
+  ChildrenComponent,
+  ImageComponent,
+  PathComponent,
+  PointsComponent,
+  TextComponent,
+  VariableBindingsComponent,
+  VariableModeOverridesComponent,
+} from '../nodes/types';
+import { compareIndices, indexAfter, indexBetween, sortedArrayEntriesBySysIndex } from '../crdt/FractionalIndex';
+import { IS_DEV } from '../utils/env';
+import { assertNever } from '../utils/assert';
+import { deepClone } from '../utils/clone';
+import { shallowEqual } from '../utils/equality';
+import { getOrCreateSet } from '../utils/collection';
+import { safeCall, safeEmit } from '../crdt/observerDispatch';
 
-/**
- * Lifecycle hooks invoked by the in-memory SceneGraph. Kept local to the
- * engine scene module now that `@repo/engine/workspace` is gone; the
- * Y-backed `@repo/workspace` ships its own identical interface. Both hook
- * shapes are intentionally kept in sync so callers that work against either
- * graph can share hook implementations.
- */
-export interface NodeLifecycleHooks {
-  onNodeAdded?(node: BaseNode): void;
-  onNodeRemoved?(id: string, node: BaseNode): void;
-  onComponentChanged?<K extends keyof NodeComponents>(id: string, key: K): void;
-}
+export type NodeListener = (node: BaseNode | undefined) => void;
+export type ChildrenListener = (childIds: readonly string[]) => void;
+export type StructureListener = (change: { added: string[]; removed: string[] }) => void;
+export type AllListener = (dirtyIds: ReadonlySet<string>) => void;
 
-export interface SceneSnapshot {
-  nodes: Map<string, BaseNode>;
-  rootIds: string[];
-}
+const COLLECTION_KEYS: Record<CollectionKey, string> = {
+  fills: FILLS,
+  strokes: STROKES,
+  effects: EFFECTS,
+};
 
 export class SceneGraph {
-  private nodes = new Map<string, BaseNode>();
-  private version = 0;
-  private structuralVersion = 0;
-  private nodeVersions = new Map<string, number>();
-  private rootIds: string[] = [];
+  private readonly ydoc: Y.Doc;
+  private readonly yNodes: Y.Map<Y.Map<unknown>>;
+  private readonly origin: unknown;
+
+  private readonly shadow = new Map<string, BaseNode>();
+  private readonly byParent = new Map<string | null, Set<string>>();
+  private readonly removedShadows = new Map<string, BaseNode>();
+
+  private readonly nodeListeners = new Map<string, Set<NodeListener>>();
+  private readonly childrenListeners = new Map<string | null, Set<ChildrenListener>>();
+  private readonly structureListeners = new Set<StructureListener>();
+  private readonly allListeners = new Set<AllListener>();
+
+  /**
+   * Ids touched during the CURRENT observer batch. Reset in
+   * `handleObserver.finally`. Consumed by the batch's own `fanOut` step
+   * (`subscribeAll` callbacks receive a snapshot of this set).
+   */
   private changedNodeIds = new Set<string>();
+  /**
+   * Ids accumulated across observer batches since the last
+   * `getRecentChangedNodeIds()` call. Polling consumers (e.g. the renderer's
+   * `DirtyTracker`, which runs on the next rAF tick) drain this set —
+   * it survives the observer's `finally` clear of `changedNodeIds`.
+   */
+  private pendingChangedNodeIds = new Set<string>();
+  private versionCounter = 0;
+  private structuralCounter = 0;
+  private isNotifying = false;
+  private destroyed = false;
+
+  private allNodesCache: ReadonlyMap<string, BaseNode> | null = null;
+  private readonly sortedChildrenCache = new Map<string | null, readonly string[]>();
+
   private hooks?: NodeLifecycleHooks;
-  private _batchDepth = 0;
-  private _batchDirty = false;
-  private _batchStructuralDirty = false;
+  private readonly observerCallback: (events: Y.YEvent<Y.AbstractType<unknown>>[]) => void;
+
+  constructor(ydoc: Y.Doc, yNodes: Y.Map<Y.Map<unknown>>, origin: unknown) {
+    this.ydoc = ydoc;
+    this.yNodes = yNodes;
+    this.origin = origin;
+    this.byParent.set(null, new Set());
+
+    for (const [id, yNode] of this.yNodes) {
+      const node = rebuildShadow(yNode);
+      if (!node) continue;
+      this.shadow.set(id, node);
+      this.indexAdd(id, node.parentId ?? null);
+    }
+
+    // Stored as a bound field so `destroy()` can detach it via unobserveDeep.
+    this.observerCallback = (events) => this.handleObserver(events);
+    this.yNodes.observeDeep(this.observerCallback);
+  }
+
+  /** Detach the Yjs observer and clear all listeners, shadows, and caches.
+   *  Call when the owning page is removed so the SceneGraph can be GC'd. */
+  destroy(): void {
+    this.destroyed = true;
+    this.yNodes.unobserveDeep(this.observerCallback);
+    this.nodeListeners.clear();
+    this.childrenListeners.clear();
+    this.structureListeners.clear();
+    this.allListeners.clear();
+    this.shadow.clear();
+    this.byParent.clear();
+    this.removedShadows.clear();
+    this.sortedChildrenCache.clear();
+    this.allNodesCache = null;
+    this.hooks = undefined;
+  }
+
+  // --- Lifecycle hooks ---
 
   setHooks(hooks: NodeLifecycleHooks): void {
     this.hooks = hooks;
   }
 
-  batchUpdate(fn: () => void): void {
-    this._batchDepth++;
-    try {
-      fn();
-    } finally {
-      this._batchDepth--;
-      if (this._batchDepth === 0) {
-        if (this._batchStructuralDirty) this.structuralVersion++;
-        if (this._batchDirty) this.version++;
-        this._batchDirty = false;
-        this._batchStructuralDirty = false;
-      }
+  // --- Reads ---
+
+  getNode(id: string): BaseNode | undefined {
+    return this.shadow.get(id);
+  }
+
+  getAllNodes(): ReadonlyMap<string, BaseNode> {
+    if (!this.allNodesCache) {
+      this.allNodesCache = new Map(this.shadow);
     }
+    return this.allNodesCache;
   }
 
-  private bumpVersion(): void {
-    if (this._batchDepth > 0) this._batchDirty = true;
-    else this.version++;
+  getRootIds(): readonly string[] {
+    return this.getChildIds(null);
   }
 
-  private bumpNodeVersion(nodeId: string): void {
-    this.nodeVersions.set(nodeId, (this.nodeVersions.get(nodeId) ?? 0) + 1);
+  /** Reference-stable id array; cached until structural change. Use for React `useSyncExternalStore`. */
+  getChildIds(parentId: string | null): readonly string[] {
+    return this.sortedChildIdsOf(parentId);
   }
 
-  private bumpStructural(): void {
-    if (this._batchDepth > 0) {
-      this._batchStructuralDirty = true;
-      this._batchDirty = true;
-    } else {
-      this.structuralVersion++;
-      this.version++;
+  getChildren(parentId: string): BaseNode[] {
+    return this.sortedChildIdsOf(parentId)
+      .map((id) => this.shadow.get(id))
+      .filter((n): n is BaseNode => !!n);
+  }
+
+  getParent(id: string): BaseNode | null {
+    const node = this.shadow.get(id);
+    if (!node?.parentId) return null;
+    return this.shadow.get(node.parentId) ?? null;
+  }
+
+  /** Nearest-first chain of parents up to the root. */
+  getAncestors(id: string): BaseNode[] {
+    const ancestors: BaseNode[] = [];
+    let current = this.shadow.get(id);
+    while (current?.parentId) {
+      const parent = this.shadow.get(current.parentId);
+      if (!parent) break;
+      ancestors.push(parent);
+      current = parent;
     }
+    return ancestors;
   }
 
-  // --- CRUD ---
-
-  addNode(node: BaseNode, parentId?: string | null, index?: number): void {
-    parentId = this.resolveValidParent(parentId, node);
-
-    const newNode = {
-      ...node,
-      parentId: parentId ?? null,
-      components: {
-        ...node.components,
-        transform: roundTransform(node.components.transform),
-      },
-    };
-    this.nodes.set(node.id, newNode);
-    this.hooks?.onNodeAdded?.(newNode);
-
-    if (parentId) {
-      const parent = this.nodes.get(parentId);
-      if (parent && hasComponent(parent, 'children')) {
-        const childrenIds = [...parent.components.children.childrenIds];
-        if (index !== undefined) {
-          childrenIds.splice(index, 0, node.id);
-        } else {
-          childrenIds.push(node.id);
-        }
-        this.nodes.set(parentId, {
-          ...parent,
-          components: {
-            ...parent.components,
-            children: { ...parent.components.children, childrenIds },
-          },
-        });
-      } else {
-        // Parent missing or can't accept children — fall back to root
-        newNode.parentId = null;
-        if (index !== undefined) {
-          this.rootIds = [
-            ...this.rootIds.slice(0, index), node.id, ...this.rootIds.slice(index),
-          ];
-        } else {
-          this.rootIds = [...this.rootIds, node.id];
-        }
-      }
-    } else {
-      if (index !== undefined) {
-        this.rootIds = [
-          ...this.rootIds.slice(0, index), node.id, ...this.rootIds.slice(index),
-        ];
-      } else {
-        this.rootIds = [...this.rootIds, node.id];
-      }
-    }
-    this.changedNodeIds.add('__all__');
-    this.bumpStructural();
-  }
-
-  removeNode(id: string): void {
-    const node = this.nodes.get(id);
-    if (!node) return;
-
-    // Collect descendants
-    const toRemove: string[] = [id];
+  /** Depth-first descendants under `id` (excluding the node itself). */
+  getDescendants(id: string): BaseNode[] {
+    const out: BaseNode[] = [];
     const walk = (nodeId: string) => {
-      const n = this.nodes.get(nodeId);
-      if (!n || !hasComponent(n, 'children')) return;
-      for (const childId of n.components.children.childrenIds) {
-        toRemove.push(childId);
+      const children = this.sortedChildIdsOf(nodeId);
+      for (const childId of children) {
+        const child = this.shadow.get(childId);
+        if (!child) continue;
+        out.push(child);
         walk(childId);
       }
     };
     walk(id);
+    return out;
+  }
 
-    // Remove from parent
-    if (node.parentId) {
-      const parent = this.nodes.get(node.parentId);
-      if (parent && hasComponent(parent, 'children')) {
-        this.nodes.set(node.parentId, {
-          ...parent,
-          components: {
-            ...parent.components,
-            children: {
-              ...parent.components.children,
-              childrenIds: parent.components.children.childrenIds.filter(
-                (cid) => cid !== id,
-              ),
-            },
-          },
-        });
+  getVersion(): number {
+    return this.versionCounter;
+  }
+
+  getStructuralVersion(): number {
+    return this.structuralCounter;
+  }
+
+  /**
+   * Drains the set of ids changed since the last call. Accumulates across
+   * observer batches so a polling consumer (e.g. the renderer's
+   * `DirtyTracker`, which runs on the next rAF tick) sees every mutation
+   * even if several batches fired between polls.
+   */
+  getRecentChangedNodeIds(): ReadonlySet<string> {
+    const out = this.pendingChangedNodeIds;
+    this.pendingChangedNodeIds = new Set();
+    return out;
+  }
+
+  // --- Writes ---
+
+  batchUpdate(fn: () => void): void {
+    this.assertNotNotifying('batchUpdate');
+    transact(this.ydoc, this.origin, fn);
+  }
+
+  addNode(node: BaseNode, parentId?: string | null, index?: number): void {
+    this.assertNotNotifying('addNode');
+    if (this.yNodes.has(node.id)) {
+      if (IS_DEV) throw new Error(`SceneGraph.addNode: node id "${node.id}" already exists`);
+      return;
+    }
+    transact(this.ydoc, this.origin, () => {
+      const yNode = this.buildYMapFromNode(node, parentId ?? null, index);
+      this.yNodes.set(node.id, yNode);
+    });
+  }
+
+  removeNode(id: string): void {
+    this.assertNotNotifying('removeNode');
+    transact(this.ydoc, this.origin, () => {
+      const victims = this.collectDescendants(id);
+      victims.push(id);
+      for (const vid of victims) {
+        if (this.yNodes.has(vid)) this.yNodes.delete(vid);
       }
-    }
-
-    for (const removeId of toRemove) {
-      const removed = this.nodes.get(removeId);
-      this.nodes.delete(removeId);
-      if (removed) this.hooks?.onNodeRemoved?.(removeId, removed);
-    }
-
-    const idx = this.rootIds.indexOf(id);
-    if (idx !== -1) {
-      this.rootIds = this.rootIds.filter((rid) => rid !== id);
-    }
-
-    this.changedNodeIds.add('__all__');
-    this.bumpStructural();
+    });
   }
 
   moveNode(id: string, newParentId: string | null, index?: number): void {
-    const node = this.nodes.get(id);
-    if (!node) return;
-
-    // Remove from old parent
-    if (node.parentId) {
-      const oldParent = this.nodes.get(node.parentId);
-      if (oldParent && hasComponent(oldParent, 'children')) {
-        this.nodes.set(node.parentId, {
-          ...oldParent,
-          components: {
-            ...oldParent.components,
-            children: {
-              ...oldParent.components.children,
-              childrenIds: oldParent.components.children.childrenIds.filter(
-                (cid) => cid !== id,
-              ),
-            },
-          },
-        });
-      }
-    } else {
-      const idx = this.rootIds.indexOf(id);
-      if (idx !== -1) {
-        this.rootIds = this.rootIds.filter((rid) => rid !== id);
-      }
-    }
-
-    let resolvedParentId = this.resolveValidParent(newParentId, node);
-
-    if (resolvedParentId) {
-      const newParent = this.nodes.get(resolvedParentId);
-      if (newParent && hasComponent(newParent, 'children')) {
-        const childrenIds = [...newParent.components.children.childrenIds];
-        if (index !== undefined) {
-          childrenIds.splice(index, 0, id);
-        } else {
-          childrenIds.push(id);
-        }
-        this.nodes.set(resolvedParentId, {
-          ...newParent,
-          components: {
-            ...newParent.components,
-            children: { ...newParent.components.children, childrenIds },
-          },
-        });
-      } else {
-        // Target parent missing or can't accept children — fall back to root
-        resolvedParentId = null;
-        if (index !== undefined) {
-          this.rootIds = [
-            ...this.rootIds.slice(0, index), id, ...this.rootIds.slice(index),
-          ];
-        } else {
-          this.rootIds = [...this.rootIds, id];
-        }
-      }
-    } else {
-      if (index !== undefined) {
-        this.rootIds = [
-          ...this.rootIds.slice(0, index), id, ...this.rootIds.slice(index),
-        ];
-      } else {
-        this.rootIds = [...this.rootIds, id];
-      }
-    }
-
-    this.nodes.set(id, { ...node, parentId: resolvedParentId });
-    this.changedNodeIds.add('__all__');
-    this.bumpStructural();
+    this.assertNotNotifying('moveNode');
+    transact(this.ydoc, this.origin, () => {
+      const yNode = this.yNodes.get(id);
+      if (!yNode) return;
+      yNode.set(SYS_PARENT_ID, newParentId);
+      yNode.set(SYS_INDEX, this.computeIndexAt(newParentId, index));
+    });
   }
 
   reorderChildren(parentId: string, newOrder: readonly string[]): void {
-    const parent = this.nodes.get(parentId);
-    if (!parent || !hasComponent(parent, 'children')) return;
-    this.nodes.set(parentId, {
-      ...parent,
-      components: {
-        ...parent.components,
-        children: { ...parent.components.children, childrenIds: [...newOrder] },
-      },
+    this.assertNotNotifying('reorderChildren');
+    let writes = 0;
+    transact(this.ydoc, this.origin, () => {
+      let prev: string | null = null;
+      for (const id of newOrder) {
+        const yNode = this.yNodes.get(id);
+        if (!yNode) continue;
+        if (yNode.get(SYS_PARENT_ID) !== parentId) continue; // validate parent
+        const next = indexAfter(prev);
+        yNode.set(SYS_INDEX, next);
+        prev = next;
+        writes++;
+      }
     });
-    this.changedNodeIds.add('__all__');
-    this.bumpStructural();
-  }
-
-  reorderRootIds(newOrder: string[]): void {
-    this.rootIds = [...newOrder];
-    this.changedNodeIds.add('__all__');
-    this.bumpStructural();
+    if (IS_DEV && writes === 0 && newOrder.length > 0) {
+      console.warn(
+        `[SceneGraph] reorderChildren('${parentId}'): no matching children written; newOrder had ${newOrder.length} ids but none belonged to this parent`,
+      );
+    }
   }
 
   updateNode(id: string, partial: Partial<Pick<BaseNode, 'name'>>): void {
-    const node = this.nodes.get(id);
-    if (!node) return;
-    Object.assign(node, partial);
-    this.changedNodeIds.add(id);
-    this.bumpNodeVersion(id);
-    this.bumpVersion();
+    this.assertNotNotifying('updateNode');
+    transact(this.ydoc, this.origin, () => {
+      const yNode = this.yNodes.get(id);
+      if (!yNode) return;
+      if (partial.name !== undefined) yNode.set(SYS_NAME, partial.name);
+    });
   }
 
   updateComponent<K extends keyof NodeComponents>(
-    nodeId: string,
+    id: string,
     key: K,
     partial: Partial<NonNullable<NodeComponents[K]>>,
   ): void {
-    const node = this.nodes.get(nodeId);
-    if (!node) return;
-    const value = key === 'transform' ? roundTransform(partial) : partial;
-    const existing = node.components[key];
-    if (existing) {
-      Object.assign(existing, value);
-    } else {
-      (node.components as any)[key] = { ...value };
-    }
-    this.hooks?.onComponentChanged?.(nodeId, key);
-    this.changedNodeIds.add(nodeId);
-    this.bumpNodeVersion(nodeId);
-    this.bumpVersion();
+    this.assertNotNotifying('updateComponent');
+    transact(this.ydoc, this.origin, () => {
+      const yNode = this.yNodes.get(id);
+      if (!yNode) return;
+      writeComponentPartial(yNode, key, partial);
+    });
   }
 
-  removeComponent<K extends OptionalComponentKey>(nodeId: string, key: K): void {
-    const node = this.nodes.get(nodeId);
-    if (!node) return;
-    const { [key]: _removed, ...rest } = node.components;
-    this.nodes.set(nodeId, {
-      ...node,
-      components: rest as NodeComponents,
+  removeComponent(id: string, key: OptionalComponentKey): void {
+    this.assertNotNotifying('removeComponent');
+    if (IS_DEV && key === 'children') {
+      const kids = this.byParent.get(id);
+      if (kids && kids.size > 0) {
+        throw new Error(
+          `SceneGraph.removeComponent('${id}', 'children'): parent still has ${kids.size} child(ren); move or remove them first.`,
+        );
+      }
+    }
+    transact(this.ydoc, this.origin, () => {
+      const yNode = this.yNodes.get(id);
+      if (!yNode) return;
+      clearComponent(yNode, key);
     });
-    this.hooks?.onComponentChanged?.(nodeId, key);
-    this.changedNodeIds.add('__all__');
-    this.bumpNodeVersion(nodeId);
-    this.bumpVersion();
   }
 
   updateCollectionItem<K extends CollectionKey>(
@@ -320,10 +367,15 @@ export class SceneGraph {
     index: number,
     partial: Partial<CollectionItem<K>>,
   ): void {
-    const items = this.readCollection(nodeId, collection);
-    if (!items || index < 0 || index >= items.length) return;
-    const next = items.map((item, i) => (i === index ? { ...item, ...partial } : item));
-    this.writeCollection(nodeId, collection, next);
+    this.assertNotNotifying('updateCollectionItem');
+    transact(this.ydoc, this.origin, () => {
+      const ym = this.getCollectionItemAt(nodeId, collection, index);
+      if (!ym) return;
+      for (const [k, v] of Object.entries(partial as Record<string, unknown>)) {
+        if (v === undefined) continue;
+        if (!shallowEqual(ym.get(k), v)) ym.set(k, deepClone(v) as unknown);
+      }
+    });
   }
 
   insertCollectionItem<K extends CollectionKey>(
@@ -332,10 +384,26 @@ export class SceneGraph {
     item: CollectionItem<K>,
     index?: number,
   ): void {
-    const items = this.readCollection(nodeId, collection) ?? [];
-    const insertAt = index === undefined ? items.length : Math.max(0, Math.min(index, items.length));
-    const next = [...items.slice(0, insertAt), item, ...items.slice(insertAt)];
-    this.writeCollection(nodeId, collection, next);
+    this.assertNotNotifying('insertCollectionItem');
+    transact(this.ydoc, this.origin, () => {
+      const yNode = this.yNodes.get(nodeId);
+      if (!yNode) return;
+      const yKey = COLLECTION_KEYS[collection];
+      let arr = yNode.get(yKey) as Y.Array<Y.Map<unknown>> | undefined;
+      if (!arr) {
+        arr = new Y.Array<Y.Map<unknown>>();
+        yNode.set(yKey, arr);
+      }
+      const sorted = sortedArrayEntriesBySysIndex(arr);
+      const insertAt = index === undefined ? sorted.length : Math.max(0, Math.min(index, sorted.length));
+      const prev = insertAt > 0 ? (sorted[insertAt - 1]![1].get(SYS_INDEX) as string | undefined) : null;
+      const next = insertAt < sorted.length ? (sorted[insertAt]![1].get(SYS_INDEX) as string | undefined) : null;
+      const sysIndex = indexBetween(prev ?? null, next ?? null);
+      const ym = new Y.Map<unknown>();
+      for (const [k, v] of Object.entries(item as unknown as Record<string, unknown>)) ym.set(k, deepClone(v));
+      ym.set(SYS_INDEX, sysIndex);
+      arr.push([ym]);
+    });
   }
 
   removeCollectionItem<K extends CollectionKey>(
@@ -343,182 +411,835 @@ export class SceneGraph {
     collection: K,
     index: number,
   ): void {
-    const items = this.readCollection(nodeId, collection);
-    if (!items || index < 0 || index >= items.length) return;
-    const next = items.filter((_, i) => i !== index);
-    this.writeCollection(nodeId, collection, next);
+    this.assertNotNotifying('removeCollectionItem');
+    transact(this.ydoc, this.origin, () => {
+      const yNode = this.yNodes.get(nodeId);
+      if (!yNode) return;
+      const yKey = COLLECTION_KEYS[collection];
+      const arr = yNode.get(yKey) as Y.Array<Y.Map<unknown>> | undefined;
+      if (!arr) return;
+      const sorted = sortedArrayEntriesBySysIndex(arr);
+      if (index < 0 || index >= sorted.length) return;
+      const target = sorted[index]![1];
+      // `sortedEntriesBySysIndex` returns raw Y.Array positions as the key;
+      // use that to delete the matching entry directly.
+      const rawIdx = sorted[index]![0];
+      arr.delete(rawIdx, 1);
+      void target;
+    });
   }
 
-  private readCollection<K extends CollectionKey>(
+  private getCollectionItemAt(
     nodeId: string,
-    collection: K,
-  ): ReadonlyArray<CollectionItem<K>> | undefined {
-    const node = this.nodes.get(nodeId);
-    if (!node) return undefined;
-    if (collection === 'fills') return node.components.fills?.fills as ReadonlyArray<CollectionItem<K>> | undefined;
-    if (collection === 'strokes') return node.components.strokes?.strokes as ReadonlyArray<CollectionItem<K>> | undefined;
-    return node.components.effects?.effects as ReadonlyArray<CollectionItem<K>> | undefined;
+    collection: CollectionKey,
+    index: number,
+  ): Y.Map<unknown> | undefined {
+    const yNode = this.yNodes.get(nodeId);
+    if (!yNode) return undefined;
+    const arr = yNode.get(COLLECTION_KEYS[collection]) as Y.Array<Y.Map<unknown>> | undefined;
+    if (!arr) return undefined;
+    const sorted = sortedArrayEntriesBySysIndex(arr);
+    return sorted[index]?.[1];
   }
 
-  private writeCollection<K extends CollectionKey>(
-    nodeId: string,
-    collection: K,
-    items: ReadonlyArray<CollectionItem<K>>,
-  ): void {
-    const node = this.nodes.get(nodeId);
-    if (!node) return;
-    const components = node.components as NodeComponents;
-    if (collection === 'fills') {
-      (components.fills as { fills: ReadonlyArray<CollectionItem<K>> } | undefined) = { fills: items };
-    } else if (collection === 'strokes') {
-      (components.strokes as { strokes: ReadonlyArray<CollectionItem<K>> } | undefined) = { strokes: items };
-    } else {
-      (components.effects as { effects: ReadonlyArray<CollectionItem<K>> } | undefined) = { effects: items };
+  // --- Subscriptions ---
+
+  subscribeNode(nodeId: string, cb: NodeListener): () => void {
+    const set = getOrCreateSet(this.nodeListeners, nodeId);
+    set.add(cb);
+    return () => set.delete(cb);
+  }
+
+  subscribeChildren(parentId: string | null, cb: ChildrenListener): () => void {
+    const set = getOrCreateSet(this.childrenListeners, parentId);
+    set.add(cb);
+    return () => set.delete(cb);
+  }
+
+  subscribeStructure(cb: StructureListener): () => void {
+    this.structureListeners.add(cb);
+    return () => this.structureListeners.delete(cb);
+  }
+
+  subscribeAll(cb: AllListener): () => void {
+    this.allListeners.add(cb);
+    return () => this.allListeners.delete(cb);
+  }
+
+  // --- Internals ---
+
+  private sortedChildIdsOf(parentId: string | null): readonly string[] {
+    const cached = this.sortedChildrenCache.get(parentId);
+    if (cached) return cached;
+    const set = this.byParent.get(parentId);
+    if (!set || set.size === 0) {
+      const empty: readonly string[] = [];
+      this.sortedChildrenCache.set(parentId, empty);
+      return empty;
     }
-    this.hooks?.onComponentChanged?.(nodeId, collection);
-    this.changedNodeIds.add(nodeId);
-    this.bumpNodeVersion(nodeId);
-    this.bumpVersion();
-  }
-
-  // --- Reads ---
-
-  getNode(id: string): BaseNode | undefined {
-    return this.nodes.get(id);
-  }
-
-  getParent(id: string): BaseNode | null {
-    const node = this.nodes.get(id);
-    if (!node || !node.parentId) return null;
-    return this.nodes.get(node.parentId) ?? null;
-  }
-
-  getRootIds(): readonly string[] {
-    return this.rootIds;
-  }
-
-  getAllNodes(): ReadonlyMap<string, BaseNode> {
-    return this.nodes;
-  }
-
-  getVersion(): number {
-    return this.version;
-  }
-
-  getStructuralVersion(): number {
-    return this.structuralVersion;
-  }
-
-  getNodeVersion(id: string): number {
-    return this.nodeVersions.get(id) ?? 0;
-  }
-
-  /** Returns the ids changed during the most recent observer batch.
-   *  Auto-cleared at the end of fan-out; calling outside a batch returns empty. */
-  getRecentChangedNodeIds(): ReadonlySet<string> {
-    const result = this.changedNodeIds;
-    this.changedNodeIds = new Set();
-    return result;
-  }
-
-  /** Walk up from parentId until a parent that accepts the child is found. Returns null for root. */
-  resolveValidParent(parentId: string | null | undefined, child: BaseNode): string | null {
-    let id = parentId ?? null;
-    while (id) {
-      const parent = this.nodes.get(id);
-      if (!parent) return null;
-      const currentId = id;
-      if (canAcceptChild(
-        parent,
-        child,
-        () => this.getAncestors(currentId),
-        (nid) => this.getDescendants(nid),
-      )) return id;
-      id = parent.parentId;
+    // Pre-extract `[id, sys:index]` tuples so the comparator doesn't
+    // re-read from Y.Map on every pair — O(N) reads instead of O(N log N).
+    const entries: Array<readonly [string, string | undefined]> = [];
+    for (const id of set) {
+      entries.push([id, this.yNodes.get(id)?.get(SYS_INDEX) as string | undefined]);
     }
-    return null;
+    entries.sort((a, b) => {
+      const cmp = compareIndices(a[1], b[1]);
+      if (cmp !== 0) return cmp;
+      return a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0;
+    });
+    const sorted = entries.map(([id]) => id);
+    this.sortedChildrenCache.set(parentId, sorted);
+    return sorted;
   }
 
-  getChildren(id: string): BaseNode[] {
-    const node = this.nodes.get(id);
-    if (!node || !hasComponent(node, 'children')) return [];
-    return node.components.children.childrenIds
-      .map((childId) => this.nodes.get(childId))
-      .filter((n): n is BaseNode => n !== undefined);
+  private indexAdd(nodeId: string, parentId: string | null): void {
+    getOrCreateSet(this.byParent, parentId).add(nodeId);
   }
 
-  getAncestors(id: string): BaseNode[] {
-    const ancestors: BaseNode[] = [];
-    let current = this.nodes.get(id);
-    while (current?.parentId) {
-      const parent = this.nodes.get(current.parentId);
-      if (!parent) break;
-      ancestors.push(parent);
-      current = parent;
-    }
-    return ancestors;
+  private indexRemove(nodeId: string, parentId: string | null): void {
+    const set = this.byParent.get(parentId);
+    if (!set) return;
+    set.delete(nodeId);
+    // Keep the root (null) set allocated — it's re-used on every new root
+    // node; drop empty per-parent sets to avoid unbounded Map growth.
+    if (set.size === 0 && parentId !== null) this.byParent.delete(parentId);
   }
 
-  getDescendants(id: string): BaseNode[] {
-    const descendants: BaseNode[] = [];
-    const walk = (nodeId: string) => {
-      const node = this.nodes.get(nodeId);
-      if (!node || !hasComponent(node, 'children')) return;
-      for (const childId of node.components.children.childrenIds) {
-        const child = this.nodes.get(childId);
-        if (child) {
-          descendants.push(child);
-          walk(childId);
-        }
+  private indexMove(nodeId: string, from: string | null, to: string | null): void {
+    this.indexRemove(nodeId, from);
+    this.indexAdd(nodeId, to);
+  }
+
+  private collectDescendants(id: string): string[] {
+    const out: string[] = [];
+    const walk = (nid: string) => {
+      const kids = this.byParent.get(nid);
+      if (!kids) return;
+      for (const kid of kids) {
+        out.push(kid);
+        walk(kid);
       }
     };
     walk(id);
-    return descendants;
+    return out;
   }
 
-  // --- Snapshot ---
-
-  snapshot(): SceneSnapshot {
-    const clonedNodes = new Map<string, BaseNode>();
-    for (const [id, node] of this.nodes) {
-      clonedNodes.set(id, cloneNode(node));
+  private computeIndexAt(parentId: string | null, index: number | undefined): string {
+    const siblings = this.sortedChildIdsOf(parentId);
+    if (siblings.length === 0 || index === undefined || index >= siblings.length) {
+      const lastId = siblings[siblings.length - 1];
+      const last = lastId ? (this.yNodes.get(lastId)?.get(SYS_INDEX) as string | undefined) : undefined;
+      return indexAfter(last ?? null);
     }
+    const prevId = siblings[index - 1];
+    const nextId = siblings[index];
+    const prev = prevId ? (this.yNodes.get(prevId)?.get(SYS_INDEX) as string | undefined) : undefined;
+    const next = nextId ? (this.yNodes.get(nextId)?.get(SYS_INDEX) as string | undefined) : undefined;
+    return indexBetween(prev ?? null, next ?? null);
+  }
+
+  private buildYMapFromNode(
+    node: BaseNode,
+    parentId: string | null,
+    index: number | undefined,
+  ): Y.Map<unknown> {
+    const yNode = new Y.Map<unknown>();
+    yNode.set(SYS_ID, node.id);
+    yNode.set(SYS_TYPE, node.type);
+    yNode.set(SYS_NAME, node.name);
+    yNode.set(SYS_PARENT_ID, parentId);
+    yNode.set(SYS_INDEX, this.computeIndexAt(parentId, index));
+    yNode.set(SYS_VERSION, 1);
+    writeTransform(yNode, node.components.transform);
+    writeAppearance(yNode, node.components.appearance);
+    if (node.components.cornerRadius) {
+      yNode.set(CORNER_RADIUS, node.components.cornerRadius.cornerRadius);
+    }
+    if (node.components.cornerSmoothing) {
+      yNode.set(CORNER_SMOOTHING, node.components.cornerSmoothing.cornerSmoothing);
+    }
+    if (node.components.children) {
+      yNode.set(CHILDREN_CLIP, node.components.children.clipContent ?? false);
+      if (node.components.children.layout) {
+        yNode.set(CHILDREN_LAYOUT, deepClone(node.components.children.layout));
+      }
+    }
+    if (node.components.layoutChild) {
+      yNode.set(LAYOUT_CHILD, deepClone(node.components.layoutChild));
+    }
+    if (node.components.text) writeText(yNode, node.components.text);
+    if (node.components.image) writeImage(yNode, node.components.image);
+    if (node.components.points) yNode.set(POINTS, deepClone(node.components.points.points));
+    if (node.components.arrowheads) writeArrowheads(yNode, node.components.arrowheads);
+    if (node.components.path) yNode.set(PATH, deepClone(node.components.path));
+    if (node.components.component?.isComponent) yNode.set(COMPONENT_IS_COMPONENT, true);
+    if (node.components.componentSet) {
+      yNode.set(COMPONENT_SET_DEFAULT_VARIANT_ID, node.components.componentSet.defaultVariantId);
+    }
+    if (node.components.instance) {
+      yNode.set(INSTANCE_MAIN_COMPONENT_ID, node.components.instance.mainComponentId);
+      yNode.set(INSTANCE_ACTIVE_VARIANT_ID, node.components.instance.activeVariantId);
+    }
+    if (node.components.fills) writeArrayCollection(yNode, FILLS, node.components.fills.fills);
+    if (node.components.strokes) writeArrayCollection(yNode, STROKES, node.components.strokes.strokes);
+    if (node.components.effects) writeArrayCollection(yNode, EFFECTS, node.components.effects.effects);
+    if (node.components.variableBindings) writeBindings(yNode, node.components.variableBindings);
+    if (node.components.variableModeOverrides) writeModeOverrides(yNode, node.components.variableModeOverrides);
+    return yNode;
+  }
+
+  private assertNotNotifying(method: string): void {
+    if (IS_DEV && this.isNotifying) {
+      throw new Error(
+        `SceneGraph.${method}() called from inside an observer/hook. ` +
+          `Hooks must not synchronously mutate the graph. Defer via queueMicrotask().`,
+      );
+    }
+  }
+
+  // --- Observer pipeline (§4.5) ---
+
+  private handleObserver(events: Y.YEvent<Y.AbstractType<unknown>>[]): void {
+    // A hook or subscriber in the current batch may have called `destroy()`;
+    // Yjs can still deliver queued nested events for the same batch. Bail out
+    // so we don't operate on cleared shadow/listener state.
+    if (this.destroyed) return;
+    const batch = this.scanEvents(events);
+    if (batch.empty) return;
+
+    this.isNotifying = true;
+    try {
+      this.applyShadowChanges(batch);
+      this.invalidateCaches(batch);
+      this.fireHooks(batch);
+      this.fanOut(batch);
+    } finally {
+      // Auto-clear changedNodeIds so the set doesn't grow across batches.
+      // Consumers that need it read it inside their subscribeAll callback.
+      this.changedNodeIds = new Set();
+      this.removedShadows.clear();
+      this.isNotifying = false;
+    }
+  }
+
+  /**
+   * Classify raw Yjs events into a unified `ObserverBatch`. Each node key that
+   * appeared in the top-map changes gets a single `NodeOp`:
+   *   - 'added'     — add on top-map
+   *   - 'removed'   — delete on top-map
+   *   - 'recreated' — Yjs `update` action (delete+set same key in one txn)
+   *   - 'touched'   — nested event only, no top-map entry
+   */
+  private scanEvents(events: Y.YEvent<Y.AbstractType<unknown>>[]): ObserverBatch {
+    // Sort so the top-map classification runs before nested touches (required
+    // to distinguish 'recreated' from 'touched'). Skip the allocation when
+    // there's only one event (common on single-key writes).
+    const sorted = events.length > 1
+      ? [...events].sort((a, b) => a.path.length - b.path.length)
+      : events;
+    const nodeOps = new Map<string, NodeOp>();
+    const touched = new Map<string, Set<keyof NodeComponents>>();
+    const parentChanges = new Set<string>();
+    const parentsWithReorder = new Set<string | null>();
+    const parentsAffected = new Set<string | null>();
+
+    for (const event of sorted) {
+      if (event.target === this.yNodes) {
+        for (const [key, change] of event.changes.keys) {
+          if (change.action === 'add') {
+            nodeOps.set(key, 'added');
+            // New parent: read from the freshly-set yNode (shadow isn't
+            // populated yet — that happens in Phase 1).
+            const yNode = this.yNodes.get(key);
+            parentsAffected.add((yNode?.get(SYS_PARENT_ID) as string | null | undefined) ?? null);
+          } else if (change.action === 'update') {
+            // Y.Map reports delete+set of the same key in one txn as `update`.
+            nodeOps.set(key, 'recreated');
+            // Old parent: pre-batch shadow still holds it.
+            parentsAffected.add(this.shadow.get(key)?.parentId ?? null);
+            // New parent: freshly-set yNode.
+            const yNode = this.yNodes.get(key);
+            parentsAffected.add((yNode?.get(SYS_PARENT_ID) as string | null | undefined) ?? null);
+          } else if (change.action === 'delete') {
+            nodeOps.set(key, 'removed');
+            parentsAffected.add(this.shadow.get(key)?.parentId ?? null);
+          }
+        }
+        continue;
+      }
+
+      const nodeId = String(event.path[0]);
+      const op = nodeOps.get(nodeId);
+      // Pure removal — nested events are meaningless once the node is gone.
+      // Recreation keeps them: the fresh Y.Map's nested events carry component
+      // data the top-level `rebuildShadow(yNode)` already captures, but we
+      // still want to collect touched prefixes/parent-ordering hints.
+      if (op === 'removed') continue;
+
+      const prefixes = touched.get(nodeId) ?? new Set<keyof NodeComponents>();
+      for (const key of event.changes.keys.keys()) {
+        if (key === SYS_PARENT_ID || key === SYS_INDEX) {
+          parentChanges.add(nodeId);
+          // Old parent: pre-batch shadow. New parent: freshly-written yNode.
+          const oldParent = this.shadow.get(nodeId)?.parentId ?? null;
+          parentsAffected.add(oldParent);
+          const yNode = this.yNodes.get(nodeId);
+          parentsAffected.add((yNode?.get(SYS_PARENT_ID) as string | null | undefined) ?? null);
+        }
+        if (key === SYS_INDEX) {
+          // Track the parent whose child ordering is affected. The shadow
+          // still holds the pre-batch parentId (rebuild runs below), which
+          // is exactly the parent whose sorted-children list is stale.
+          parentsWithReorder.add(this.shadow.get(nodeId)?.parentId ?? null);
+        }
+        const p = componentPrefixOf(key);
+        if (p) prefixes.add(p);
+      }
+      if (event.path.length >= 2) {
+        const p = componentPrefixOf(String(event.path[1]));
+        if (p) prefixes.add(p);
+      }
+      touched.set(nodeId, prefixes);
+      // If the node had no top-map classification yet, it's a pure touch.
+      if (!op) nodeOps.set(nodeId, 'touched');
+    }
+
     return {
-      nodes: clonedNodes,
-      rootIds: [...this.rootIds],
+      nodeOps,
+      touched,
+      parentChanges,
+      parentsWithReorder,
+      parentsAffected,
+      empty: nodeOps.size === 0 && touched.size === 0,
     };
   }
 
-  restore(snapshot: SceneSnapshot, options?: { skipMigration?: boolean }): void {
-    const clonedNodes = new Map<string, BaseNode>();
-    for (const [id, node] of snapshot.nodes) {
-      clonedNodes.set(id, cloneNode(node));
+  /** Phase 1 — rebuild shadow cache + byParent index per NodeOp. */
+  private applyShadowChanges(batch: ObserverBatch): void {
+    for (const [id, op] of batch.nodeOps) {
+      switch (op) {
+        case 'removed': {
+          const prev = this.shadow.get(id);
+          if (prev) {
+            this.removedShadows.set(id, prev);
+            this.indexRemove(id, prev.parentId ?? null);
+          }
+          this.shadow.delete(id);
+          this.changedNodeIds.add(id);
+          this.pendingChangedNodeIds.add(id);
+          break;
+        }
+        case 'recreated': {
+          const prev = this.shadow.get(id);
+          if (prev) {
+            this.removedShadows.set(id, prev);
+            this.indexRemove(id, prev.parentId ?? null);
+          }
+          this.shadow.delete(id);
+          const yNode = this.yNodes.get(id);
+          if (!yNode) {
+            this.changedNodeIds.add(id);
+            this.pendingChangedNodeIds.add(id);
+            break;
+          }
+          const node = rebuildShadow(yNode);
+          if (!node) {
+            this.changedNodeIds.add(id);
+            this.pendingChangedNodeIds.add(id);
+            break;
+          }
+          this.shadow.set(id, node);
+          this.indexAdd(id, node.parentId ?? null);
+          this.changedNodeIds.add(id);
+          this.pendingChangedNodeIds.add(id);
+          // Fresh sys:index written; invalidate parent's sort cache.
+          batch.parentsWithReorder.add(node.parentId ?? null);
+          break;
+        }
+        case 'added': {
+          const yNode = this.yNodes.get(id);
+          if (!yNode) continue;
+          const node = rebuildShadow(yNode);
+          if (!node) continue;
+          this.shadow.set(id, node);
+          this.indexAdd(id, node.parentId ?? null);
+          this.changedNodeIds.add(id);
+          this.pendingChangedNodeIds.add(id);
+          // Fresh sys:index written; invalidate parent's sort cache.
+          batch.parentsWithReorder.add(node.parentId ?? null);
+          break;
+        }
+        case 'touched': {
+          const yNode = this.yNodes.get(id);
+          if (!yNode) continue;
+          const prev = this.shadow.get(id);
+          const prefixes = batch.touched.get(id);
+          const next = rebuildShadow(yNode, prev, prefixes);
+          if (!next) continue;
+          this.shadow.set(id, next);
+          if (prev && prev.parentId !== next.parentId) {
+            this.indexMove(id, prev.parentId ?? null, next.parentId ?? null);
+          }
+          this.changedNodeIds.add(id);
+          this.pendingChangedNodeIds.add(id);
+          break;
+        }
+        default:
+          assertNever(op);
+      }
     }
-    this.nodes = clonedNodes;
 
-    if (!options?.skipMigration) {
-      for (const [, node] of this.nodes) {
-        if (node.components.fills) {
-          node.components.fills.fills = node.components.fills.fills.map(
-            (f) => migrateFill(f)
-          );
-        }
-        if (node.components.strokes) {
-          node.components.strokes.strokes = node.components.strokes.strokes.map(
-            (s) => migrateStroke(s)
-          );
-        }
-        if (node.components.effects) {
-          node.components.effects.effects = node.components.effects.effects.map(
-            (e) => migrateEffect(e)
+    // Post-process: for each parent whose child list shifted, re-project its
+    // shadow's `children.childrenIds` from the authoritative `byParent`
+    // index. The component is stored in Y.Doc only as `clipContent` + the
+    // fact that `nodes:children` key exists; children are derived from each
+    // child's `sys:parentId` + `sys:index`. Consumers (layers tree, variant
+    // traversal, renderer clip-region hierarchy) read `childrenIds` directly,
+    // so the shadow must mirror the index on every structural mutation.
+    //
+    // `sortedChildIdsOf` caches per-parent arrays; by this point the cache
+    // entries for affected parents are stale (Phase 1b's invalidateCaches
+    // hasn't run yet). Drop them first so the re-projection reads fresh.
+    for (const parentId of batch.parentsAffected) {
+      this.sortedChildrenCache.delete(parentId);
+    }
+    for (const parentId of batch.parentsWithReorder) {
+      this.sortedChildrenCache.delete(parentId);
+    }
+    for (const parentId of batch.parentsAffected) {
+      if (parentId === null) continue;
+      const parentShadow = this.shadow.get(parentId);
+      if (!parentShadow?.components.children) continue;
+      const freshIds = this.sortedChildIdsOf(parentId);
+      const existing = parentShadow.components.children;
+      if (sameOrder(existing.childrenIds, freshIds)) continue;
+      const updated: BaseNode = {
+        ...parentShadow,
+        components: {
+          ...parentShadow.components,
+          children: { ...existing, childrenIds: [...freshIds] },
+        },
+      };
+      this.shadow.set(parentId, updated);
+      this.changedNodeIds.add(parentId);
+      this.pendingChangedNodeIds.add(parentId);
+    }
+  }
+
+  /** Phase 1b — bump counters, drop stale caches. parentsAffected is computed
+   *  up front in `scanEvents` (phase purity: scan computes, apply applies). */
+  private invalidateCaches(batch: ObserverBatch): void {
+    this.versionCounter++;
+    let structural = 0;
+    for (const op of batch.nodeOps.values()) {
+      if (op === 'added' || op === 'removed' || op === 'recreated') structural++;
+    }
+    if (structural > 0 || batch.parentChanges.size) {
+      this.structuralCounter++;
+    }
+
+    // Invalidate cached views before fan-out.
+    this.allNodesCache = null;
+    for (const pid of batch.parentsAffected) this.sortedChildrenCache.delete(pid);
+    for (const pid of batch.parentsWithReorder) this.sortedChildrenCache.delete(pid);
+  }
+
+  /** Phase 2 — fire lifecycle hooks. */
+  private fireHooks(batch: ObserverBatch): void {
+    const hooks = this.hooks;
+    if (!hooks) return;
+    // Order matters for index-maintaining hooks (e.g. BindingIndex): for a
+    // `recreated` node, the fresh shadow has the new bindings and the
+    // removedShadow has the old. If `onNodeAdded` fires first (tracking new)
+    // and `onNodeRemoved` fires second (untracking old), the common case of
+    // "same paths before+after" produces track→untrack = empty index. Fire
+    // removes first so a recreated node ends up net-tracked.
+    for (const [id, op] of batch.nodeOps) {
+      if (op === 'removed' || op === 'recreated') {
+        const prev = this.removedShadows.get(id);
+        if (prev) {
+          safeCall(`[SceneGraph] onNodeRemoved hook failed for ${id}`, () =>
+            hooks.onNodeRemoved?.(id, prev),
           );
         }
       }
     }
+    for (const [id, op] of batch.nodeOps) {
+      if (op === 'added' || op === 'recreated') {
+        const n = this.shadow.get(id);
+        if (n) {
+          safeCall(`[SceneGraph] onNodeAdded hook failed for ${id}`, () => hooks.onNodeAdded?.(n));
+        }
+      }
+    }
+    for (const [id, prefixes] of batch.touched) {
+      // Recreated/added nodes get a full rebuild via onNodeAdded above; skip
+      // component callbacks for them (the fresh node is fully new to subscribers).
+      const op = batch.nodeOps.get(id);
+      if (op === 'recreated' || op === 'added') continue;
+      for (const p of prefixes) {
+        safeCall(`[SceneGraph] onComponentChanged hook failed for ${id}.${p}`, () =>
+          hooks.onComponentChanged?.(id, p),
+        );
+      }
+    }
+  }
 
-    this.rootIds = [...(snapshot.rootIds ?? [])];
-    this.nodeVersions.clear();
-    this.changedNodeIds.add('__all__');
-    this.bumpStructural();
+  /** Phase 3 — fan out to subscribers. */
+  private fanOut(batch: ObserverBatch): void {
+    const dirty = this.changedNodeIds;
+    for (const id of dirty) {
+      const subs = this.nodeListeners.get(id);
+      if (subs) {
+        const node = this.shadow.get(id);
+        safeEmit(subs, node, `[SceneGraph] node subscriber failed for ${id}`);
+      }
+    }
+
+    for (const pid of batch.parentsAffected) {
+      const subs = this.childrenListeners.get(pid);
+      if (subs) {
+        const ids = this.sortedChildIdsOf(pid);
+        safeEmit(subs, ids, `[SceneGraph] children subscriber failed for parent ${pid}`);
+      }
+    }
+
+    const addedIds: string[] = [];
+    const removedIds: string[] = [];
+    for (const [id, op] of batch.nodeOps) {
+      if (op === 'added' || op === 'recreated') addedIds.push(id);
+      if (op === 'removed' || op === 'recreated') removedIds.push(id);
+    }
+    if (addedIds.length || removedIds.length) {
+      safeEmit(
+        this.structureListeners,
+        { added: addedIds, removed: removedIds },
+        '[SceneGraph] structure subscriber failed',
+      );
+    }
+
+    safeEmit(this.allListeners, dirty, '[SceneGraph] all-subscriber failed');
   }
 }
+
+type NodeOp = 'added' | 'removed' | 'recreated' | 'touched';
+
+interface ObserverBatch {
+  readonly nodeOps: Map<string, NodeOp>;
+  readonly touched: Map<string, Set<keyof NodeComponents>>;
+  readonly parentChanges: Set<string>;
+  readonly parentsWithReorder: Set<string | null>;
+  readonly parentsAffected: Set<string | null>;
+  readonly empty: boolean;
+}
+
+// ---------------------------------------------------------------------------
+// Y-write helpers
+// ---------------------------------------------------------------------------
+
+function writeTransform(
+  yNode: Y.Map<unknown>,
+  t: NodeComponents['transform'],
+): void {
+  yNode.set(TRANSFORM_X, t.x);
+  yNode.set(TRANSFORM_Y, t.y);
+  yNode.set(TRANSFORM_WIDTH, t.width);
+  yNode.set(TRANSFORM_HEIGHT, t.height);
+  yNode.set(TRANSFORM_ROTATION, t.rotation);
+}
+
+function writeAppearance(
+  yNode: Y.Map<unknown>,
+  a: NodeComponents['appearance'],
+): void {
+  yNode.set(APPEARANCE_OPACITY, a.opacity);
+  yNode.set(APPEARANCE_VISIBLE, a.visible);
+  yNode.set(APPEARANCE_LOCKED, a.locked);
+  yNode.set(APPEARANCE_BLEND_MODE, a.blendMode);
+}
+
+function writeComponentPartial<K extends keyof NodeComponents>(
+  yNode: Y.Map<unknown>,
+  key: K,
+  partial: Partial<NonNullable<NodeComponents[K]>>,
+): void {
+  switch (key) {
+    case 'transform':
+      writeTransformPartial(yNode, partial as Partial<NodeComponents['transform']>);
+      return;
+    case 'appearance':
+      writeAppearancePartial(yNode, partial as Partial<NodeComponents['appearance']>);
+      return;
+    case 'cornerRadius': {
+      const p = partial as Partial<NonNullable<NodeComponents['cornerRadius']>>;
+      if (p.cornerRadius !== undefined) yNode.set(CORNER_RADIUS, p.cornerRadius);
+      return;
+    }
+    case 'cornerSmoothing': {
+      const p = partial as Partial<NonNullable<NodeComponents['cornerSmoothing']>>;
+      if (p.cornerSmoothing !== undefined) yNode.set(CORNER_SMOOTHING, p.cornerSmoothing);
+      return;
+    }
+    case 'children': {
+      const p = partial as Partial<ChildrenComponent>;
+      if (p.clipContent !== undefined) yNode.set(CHILDREN_CLIP, p.clipContent);
+      if (p.layout !== undefined) {
+        if (p.layout === null) yNode.delete(CHILDREN_LAYOUT);
+        else yNode.set(CHILDREN_LAYOUT, deepClone(p.layout));
+      }
+      return;
+    }
+    case 'layoutChild': {
+      yNode.set(LAYOUT_CHILD, deepClone(partial));
+      return;
+    }
+    case 'text': {
+      writeTextPartial(yNode, partial as Partial<TextComponent>);
+      return;
+    }
+    case 'image': {
+      const p = partial as Partial<ImageComponent>;
+      if (p.src !== undefined) yNode.set(IMAGE_SRC, p.src);
+      if (p.fit !== undefined) yNode.set(IMAGE_FIT, p.fit);
+      return;
+    }
+    case 'points': {
+      const p = partial as Partial<PointsComponent>;
+      if (p.points !== undefined) yNode.set(POINTS, deepClone(p.points));
+      return;
+    }
+    case 'arrowheads': {
+      const p = partial as Partial<ArrowheadComponent>;
+      if (p.startArrowhead !== undefined) yNode.set(ARROWHEADS_START, p.startArrowhead);
+      if (p.endArrowhead !== undefined) yNode.set(ARROWHEADS_END, p.endArrowhead);
+      return;
+    }
+    case 'path': {
+      const p = partial as Partial<PathComponent>;
+      // Path is stored as a single JSON blob; merge partial into current value.
+      const cur = (yNode.get(PATH) as PathComponent | undefined) ?? {
+        subPaths: [], fillRule: 'nonzero' as const,
+      };
+      yNode.set(PATH, deepClone({ ...cur, ...p }));
+      return;
+    }
+    case 'component': {
+      const p = partial as Partial<NonNullable<NodeComponents['component']>>;
+      if (p.isComponent !== undefined) yNode.set(COMPONENT_IS_COMPONENT, p.isComponent);
+      return;
+    }
+    case 'componentSet': {
+      const p = partial as Partial<NonNullable<NodeComponents['componentSet']>>;
+      if (p.defaultVariantId !== undefined) yNode.set(COMPONENT_SET_DEFAULT_VARIANT_ID, p.defaultVariantId);
+      return;
+    }
+    case 'instance': {
+      const p = partial as Partial<NonNullable<NodeComponents['instance']>>;
+      if (p.mainComponentId !== undefined) yNode.set(INSTANCE_MAIN_COMPONENT_ID, p.mainComponentId);
+      if (p.activeVariantId !== undefined) yNode.set(INSTANCE_ACTIVE_VARIANT_ID, p.activeVariantId);
+      return;
+    }
+    case 'fills':
+    case 'strokes':
+    case 'effects':
+      // Array collections cannot be patch-updated via generic
+      // `updateComponent` — Y.Array needs individual element edits to
+      // preserve CRDT semantics (concurrent peer edits must not be
+      // clobbered by wipe-and-refill). Callers MUST use the dedicated
+      // methods `updateCollectionItem` / `insertCollectionItem` /
+      // `removeCollectionItem` instead. We log a dev-only warning here
+      // so accidental calls surface loudly.
+      if (IS_DEV) {
+        // eslint-disable-next-line no-console
+        console.warn(
+          `[SceneGraph] updateComponent('${key}', ...) is a no-op. Use updateCollectionItem/insertCollectionItem/removeCollectionItem.`,
+        );
+      }
+      return;
+    case 'variableBindings':
+      writeBindings(yNode, partial as Partial<VariableBindingsComponent>);
+      return;
+    case 'variableModeOverrides':
+      writeModeOverrides(yNode, partial as Partial<VariableModeOverridesComponent>);
+      return;
+    default: {
+      // Exhaustive via the `never` type of `key`; the custom message carries
+      // the node id so production logs point at the offending write target.
+      const _exhaustive: never = key;
+      const nodeId = yNode.get(SYS_ID);
+      throw new Error(
+        `writeComponentPartial: unhandled component key '${String(_exhaustive)}' on node '${String(nodeId)}'`,
+      );
+    }
+  }
+}
+
+function writeTransformPartial(
+  yNode: Y.Map<unknown>,
+  p: Partial<NodeComponents['transform']>,
+): void {
+  if (p.x !== undefined) yNode.set(TRANSFORM_X, p.x);
+  if (p.y !== undefined) yNode.set(TRANSFORM_Y, p.y);
+  if (p.width !== undefined) yNode.set(TRANSFORM_WIDTH, p.width);
+  if (p.height !== undefined) yNode.set(TRANSFORM_HEIGHT, p.height);
+  if (p.rotation !== undefined) yNode.set(TRANSFORM_ROTATION, p.rotation);
+}
+
+function writeAppearancePartial(
+  yNode: Y.Map<unknown>,
+  p: Partial<NodeComponents['appearance']>,
+): void {
+  if (p.opacity !== undefined) yNode.set(APPEARANCE_OPACITY, p.opacity);
+  if (p.visible !== undefined) yNode.set(APPEARANCE_VISIBLE, p.visible);
+  if (p.locked !== undefined) yNode.set(APPEARANCE_LOCKED, p.locked);
+  if (p.blendMode !== undefined) yNode.set(APPEARANCE_BLEND_MODE, p.blendMode);
+}
+
+function clearComponent(yNode: Y.Map<unknown>, key: OptionalComponentKey): void {
+  switch (key) {
+    case 'cornerRadius':        yNode.delete(CORNER_RADIUS); return;
+    case 'cornerSmoothing':     yNode.delete(CORNER_SMOOTHING); return;
+    case 'children':            yNode.delete(CHILDREN_CLIP); yNode.delete(CHILDREN_LAYOUT); return;
+    case 'layoutChild':         yNode.delete(LAYOUT_CHILD); return;
+    case 'text':
+      yNode.delete(TEXT_CONTENT);
+      yNode.delete(TEXT_FONT_SIZE); yNode.delete(TEXT_FONT_FAMILY); yNode.delete(TEXT_FONT_WEIGHT);
+      yNode.delete(TEXT_LINE_HEIGHT); yNode.delete(TEXT_LETTER_SPACING); yNode.delete(TEXT_PARAGRAPH_SPACING);
+      yNode.delete(TEXT_ALIGN); yNode.delete(TEXT_VERTICAL_ALIGN); yNode.delete(TEXT_AUTO_RESIZE);
+      yNode.delete(TEXT_DECORATION); yNode.delete(TEXT_TRANSFORM);
+      return;
+    case 'image':               yNode.delete(IMAGE_SRC); yNode.delete(IMAGE_FIT); return;
+    case 'points':              yNode.delete(POINTS); return;
+    case 'arrowheads':          yNode.delete(ARROWHEADS_START); yNode.delete(ARROWHEADS_END); return;
+    case 'path':                yNode.delete(PATH); return;
+    case 'component':           yNode.delete(COMPONENT_IS_COMPONENT); return;
+    case 'componentSet':        yNode.delete(COMPONENT_SET_DEFAULT_VARIANT_ID); return;
+    case 'instance':
+      yNode.delete(INSTANCE_MAIN_COMPONENT_ID);
+      yNode.delete(INSTANCE_ACTIVE_VARIANT_ID);
+      return;
+    case 'fills':               yNode.delete(FILLS); return;
+    case 'strokes':             yNode.delete(STROKES); return;
+    case 'effects':             yNode.delete(EFFECTS); return;
+    case 'variableBindings':    yNode.delete(BINDINGS); return;
+    case 'variableModeOverrides': yNode.delete(MODE_OVERRIDES); return;
+    default: {
+      const _exhaustive: never = key;
+      const nodeId = yNode.get(SYS_ID);
+      throw new Error(
+        `clearComponent: unhandled component key '${String(_exhaustive)}' on node '${String(nodeId)}'`,
+      );
+    }
+  }
+}
+
+function writeText(yNode: Y.Map<unknown>, t: TextComponent): void {
+  yNode.set(TEXT_CONTENT, new Y.Text(t.content));
+  yNode.set(TEXT_FONT_SIZE, t.fontSize);
+  yNode.set(TEXT_FONT_FAMILY, t.fontFamily);
+  yNode.set(TEXT_FONT_WEIGHT, t.fontWeight);
+  yNode.set(TEXT_LINE_HEIGHT, t.lineHeight);
+  yNode.set(TEXT_LETTER_SPACING, t.letterSpacing);
+  yNode.set(TEXT_PARAGRAPH_SPACING, t.paragraphSpacing);
+  yNode.set(TEXT_ALIGN, t.textAlign);
+  yNode.set(TEXT_VERTICAL_ALIGN, t.verticalAlign);
+  yNode.set(TEXT_AUTO_RESIZE, t.autoResize);
+  yNode.set(TEXT_DECORATION, t.textDecoration);
+  yNode.set(TEXT_TRANSFORM, t.textTransform);
+}
+
+function writeTextPartial(yNode: Y.Map<unknown>, p: Partial<TextComponent>): void {
+  if (p.content !== undefined) {
+    const existing = yNode.get(TEXT_CONTENT) as Y.Text | undefined;
+    if (existing) {
+      existing.delete(0, existing.length);
+      existing.insert(0, p.content);
+    } else {
+      yNode.set(TEXT_CONTENT, new Y.Text(p.content));
+    }
+  }
+  if (p.fontSize !== undefined) yNode.set(TEXT_FONT_SIZE, p.fontSize);
+  if (p.fontFamily !== undefined) yNode.set(TEXT_FONT_FAMILY, p.fontFamily);
+  if (p.fontWeight !== undefined) yNode.set(TEXT_FONT_WEIGHT, p.fontWeight);
+  if (p.lineHeight !== undefined) yNode.set(TEXT_LINE_HEIGHT, p.lineHeight);
+  if (p.letterSpacing !== undefined) yNode.set(TEXT_LETTER_SPACING, p.letterSpacing);
+  if (p.paragraphSpacing !== undefined) yNode.set(TEXT_PARAGRAPH_SPACING, p.paragraphSpacing);
+  if (p.textAlign !== undefined) yNode.set(TEXT_ALIGN, p.textAlign);
+  if (p.verticalAlign !== undefined) yNode.set(TEXT_VERTICAL_ALIGN, p.verticalAlign);
+  if (p.autoResize !== undefined) yNode.set(TEXT_AUTO_RESIZE, p.autoResize);
+  if (p.textDecoration !== undefined) yNode.set(TEXT_DECORATION, p.textDecoration);
+  if (p.textTransform !== undefined) yNode.set(TEXT_TRANSFORM, p.textTransform);
+}
+
+function writeImage(yNode: Y.Map<unknown>, i: ImageComponent): void {
+  yNode.set(IMAGE_SRC, i.src);
+  yNode.set(IMAGE_FIT, i.fit);
+}
+
+function writeArrowheads(yNode: Y.Map<unknown>, a: ArrowheadComponent): void {
+  yNode.set(ARROWHEADS_START, a.startArrowhead);
+  yNode.set(ARROWHEADS_END, a.endArrowhead);
+}
+
+function writeBindings(yNode: Y.Map<unknown>, b: Partial<VariableBindingsComponent>): void {
+  if (!b.bindings) return;
+  let yMap = yNode.get(BINDINGS) as Y.Map<unknown> | undefined;
+  if (!yMap) {
+    yMap = new Y.Map<unknown>();
+    yNode.set(BINDINGS, yMap);
+  }
+  // Diff-based update — wipe-and-refill loses concurrent edits in yjs.
+  const nextKeys = new Set(Object.keys(b.bindings));
+  for (const k of [...yMap.keys()]) {
+    if (!nextKeys.has(k)) yMap.delete(k);
+  }
+  for (const [k, v] of Object.entries(b.bindings)) {
+    const cur = yMap.get(k);
+    if (!shallowEqual(cur, v)) yMap.set(k, v);
+  }
+}
+
+function writeModeOverrides(yNode: Y.Map<unknown>, m: Partial<VariableModeOverridesComponent>): void {
+  if (!m.overrides) return;
+  let yMap = yNode.get(MODE_OVERRIDES) as Y.Map<string> | undefined;
+  if (!yMap) {
+    yMap = new Y.Map<string>();
+    yNode.set(MODE_OVERRIDES, yMap);
+  }
+  // Diff-based update — wipe-and-refill loses concurrent edits in yjs.
+  const nextKeys = new Set(Object.keys(m.overrides));
+  for (const k of [...yMap.keys()]) {
+    if (!nextKeys.has(k)) yMap.delete(k);
+  }
+  for (const [k, v] of Object.entries(m.overrides)) {
+    if (yMap.get(k) !== v) yMap.set(k, v);
+  }
+}
+
+function writeArrayCollection<T extends object>(
+  yNode: Y.Map<unknown>,
+  key: string,
+  items: ReadonlyArray<T>,
+): void {
+  const arr = new Y.Array<Y.Map<unknown>>();
+  yNode.set(key, arr);
+  const yMaps: Y.Map<unknown>[] = [];
+  let prev: string | null = null;
+  for (const item of items) {
+    const ym = new Y.Map<unknown>();
+    for (const [k, v] of Object.entries(item)) ym.set(k, deepClone(v));
+    const idx = indexAfter(prev);
+    ym.set(SYS_INDEX, idx);
+    prev = idx;
+    yMaps.push(ym);
+  }
+  if (yMaps.length) arr.push(yMaps);
+}
+
+function sameOrder(a: readonly string[], b: readonly string[]): boolean {
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false;
+  return true;
+}
+
