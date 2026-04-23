@@ -3,7 +3,6 @@ import { Container, Graphics } from 'pixi.js';
 import type { EngineContext } from '../core/EnginePlugin';
 import { BaseRenderer } from './RenderingLayer';
 import type { DirtyFlags } from '../types';
-import { computeCombinedBounds } from '@repo/engine/geometry';
 import type { Point, HandlePosition } from '@repo/engine/geometry';
 import type { BaseNode } from '@repo/engine/nodes';
 import type { SceneGraph } from '@repo/engine/scene';
@@ -12,6 +11,7 @@ import {
   SELECTION_ROTATE_ZONE,
 } from '../config';
 import { SizeLabel } from './helpers/SizeLabel';
+import { getEffectiveLocalSize, getEffectiveWorldTransform } from '../core/effectiveTransform';
 
 export interface HandleHit {
   type: 'handle';
@@ -55,7 +55,7 @@ export class SelectionRenderer extends BaseRenderer {
   }
 
   shouldUpdate(dirty: DirtyFlags): boolean {
-    return dirty.selection || dirty.viewport || dirty.nodes.size > 0 || dirty.background;
+    return dirty.selection || dirty.viewport || dirty.nodes.size > 0 || dirty.background || dirty.presence;
   }
 
   update(_dirty: DirtyFlags): void {
@@ -90,11 +90,12 @@ export class SelectionRenderer extends BaseRenderer {
     const node = graph.getNode(frameId);
     if (!node) return;
 
-    const world = this.context.worldTransformCache.get(graph, frameId);
+    const world = getEffectiveWorldTransform(graph, this.context.worldTransformCache, this.context.presence, frameId);
+    const size = getEffectiveLocalSize(graph, this.context.presence, frameId) ?? node.components.transform;
     const sx = world.x * viewport.scale + viewport.x;
     const sy = world.y * viewport.scale + viewport.y;
-    const sw = node.components.transform.width * viewport.scale;
-    const sh = node.components.transform.height * viewport.scale;
+    const sw = size.width * viewport.scale;
+    const sh = size.height * viewport.scale;
 
     this.boundaryGraphics.rect(sx, sy, sw, sh);
     this.boundaryGraphics.stroke({ color: selectionColor, width: 2 });
@@ -110,8 +111,9 @@ export class SelectionRenderer extends BaseRenderer {
     const node = graph.getNode(id);
     if (!node) return;
 
-    const { width, height } = node.components.transform;
-    const world = this.context.worldTransformCache.get(graph, id);
+    const size = getEffectiveLocalSize(graph, this.context.presence, id) ?? node.components.transform;
+    const { width, height } = size;
+    const world = getEffectiveWorldTransform(graph, this.context.worldTransformCache, this.context.presence, id);
     const cx = (world.x + width / 2) * viewport.scale + viewport.x;
     const cy = (world.y + height / 2) * viewport.scale + viewport.y;
     const w = width * viewport.scale;
@@ -173,12 +175,18 @@ export class SelectionRenderer extends BaseRenderer {
     viewport: { x: number; y: number; scale: number },
     selectionColor: number,
   ): void {
+    // Compute effective AABB in world space, using presence overrides where
+    // applicable. Each per-node outline is drawn from the same effective data
+    // so selection stays in sync with NodeSyncRenderer during gestures.
+    let worldMinX = Infinity, worldMinY = Infinity, worldMaxX = -Infinity, worldMaxY = -Infinity;
+
     for (const id of selectedIds) {
       const node = graph.getNode(id);
       if (!node) continue;
 
-      const { width, height } = node.components.transform;
-      const world = this.context.worldTransformCache.get(graph, id);
+      const size = getEffectiveLocalSize(graph, this.context.presence, id) ?? node.components.transform;
+      const { width, height } = size;
+      const world = getEffectiveWorldTransform(graph, this.context.worldTransformCache, this.context.presence, id);
       const cx = (world.x + width / 2) * viewport.scale + viewport.x;
       const cy = (world.y + height / 2) * viewport.scale + viewport.y;
       const w = width * viewport.scale;
@@ -192,9 +200,29 @@ export class SelectionRenderer extends BaseRenderer {
       }
       this.boundaryGraphics.closePath();
       this.boundaryGraphics.stroke({ color: selectionColor, width: 1 });
+
+      // Accumulate world-space AABB from the same rotated corners.
+      const cosA = Math.cos(rad);
+      const sinA = Math.sin(rad);
+      const hw = width / 2;
+      const hh = height / 2;
+      const wcx = world.x + width / 2;
+      const wcy = world.y + height / 2;
+      const worldCorners: Point[] = [
+        { x: wcx + (-hw) * cosA - (-hh) * sinA, y: wcy + (-hw) * sinA + (-hh) * cosA },
+        { x: wcx + hw * cosA - (-hh) * sinA, y: wcy + hw * sinA + (-hh) * cosA },
+        { x: wcx + hw * cosA - hh * sinA, y: wcy + hw * sinA + hh * cosA },
+        { x: wcx + (-hw) * cosA - hh * sinA, y: wcy + (-hw) * sinA + hh * cosA },
+      ];
+      for (const c of worldCorners) {
+        if (c.x < worldMinX) worldMinX = c.x;
+        if (c.y < worldMinY) worldMinY = c.y;
+        if (c.x > worldMaxX) worldMaxX = c.x;
+        if (c.y > worldMaxY) worldMaxY = c.y;
+      }
     }
 
-    const bounds = computeCombinedBounds(graph, selectedIds);
+    const bounds = { x: worldMinX, y: worldMinY, width: worldMaxX - worldMinX, height: worldMaxY - worldMinY };
     const sx = bounds.x * viewport.scale + viewport.x;
     const sy = bounds.y * viewport.scale + viewport.y;
     const sw = bounds.width * viewport.scale;
