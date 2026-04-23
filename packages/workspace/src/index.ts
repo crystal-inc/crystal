@@ -15,6 +15,7 @@ export type {
 export { VariableStore } from './VariableStore';
 export {
   WorkspaceDoc,
+  workspaceDbName,
   type WorkspaceDocOptions,
   type CanvasBackground,
   type CanvasBackgroundPattern,

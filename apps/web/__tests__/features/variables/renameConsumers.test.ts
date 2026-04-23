@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { WorkspaceDoc } from '@repo/workspace';
+import { WorkspaceTesting } from '@repo/workspace/testing';
 import type { Variable, VariableSet } from '@repo/engine/variables';
 import { renameVariableWithConsumers } from '@/features/variables/shared/operations/renameConsumers';
 
@@ -8,8 +8,8 @@ function makeSet(id: string, variables: Record<string, Variable>): VariableSet {
 }
 
 describe('renameVariableWithConsumers', () => {
-  it('rewrites expression references in other variables and bindings on nodes', () => {
-    const doc = new WorkspaceDoc({ workspaceId: 'w1' });
+  it('rewrites expression references in other variables and bindings on nodes', async () => {
+    const doc = await WorkspaceTesting.open({ workspaceId: 'w1' });
 
     // A set with `colors.primary` (raw color) + `colors.background`
     // (expression that references `{colors.primary}`).
@@ -86,8 +86,8 @@ describe('renameVariableWithConsumers', () => {
     doc.destroy();
   });
 
-  it('updateConsumers=false leaves references pointing at old path', () => {
-    const doc = new WorkspaceDoc({ workspaceId: 'w1' });
+  it('updateConsumers=false leaves references pointing at old path', async () => {
+    const doc = await WorkspaceTesting.open({ workspaceId: 'w1' });
     const background: Variable = {
       name: 'colors.background',
       type: 'color',
@@ -120,8 +120,8 @@ describe('renameVariableWithConsumers', () => {
     doc.destroy();
   });
 
-  it('returns conflict=true without mutating when newPath exists', () => {
-    const doc = new WorkspaceDoc({ workspaceId: 'w1' });
+  it('returns conflict=true without mutating when newPath exists', async () => {
+    const doc = await WorkspaceTesting.open({ workspaceId: 'w1' });
     const a: Variable = {
       name: 'a',
       type: 'number',

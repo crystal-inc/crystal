@@ -68,6 +68,15 @@ export interface WorkspaceDocOptions {
   workspaceName?: string;
 }
 
+/**
+ * Canonical IndexedDB database name for a workspace id. Centralised so web
+ * consumers that need to directly drop the db (e.g. "delete workspace" UX)
+ * don't duplicate the naming convention.
+ */
+export function workspaceDbName(workspaceId: string): string {
+  return `designer-workspace-${workspaceId}`;
+}
+
 const BOOTSTRAP_ORIGIN: LocalOrigin = { kind: 'bootstrap' };
 
 export class WorkspaceDoc {
@@ -113,7 +122,54 @@ export class WorkspaceDoc {
   private sortedPagesCache: readonly WorkspacePage[] | null = null;
   private readonly pageListListeners = new Set<() => void>();
 
-  constructor(opts: WorkspaceDocOptions) {
+  /**
+   * Open a `WorkspaceDoc` backed by y-indexeddb. This is the canonical entry
+   * point for production — persistence is always attached, the initial sync
+   * is awaited, and the doc is seeded with a default page ONLY when the
+   * underlying IDB is empty.
+   *
+   * Sequencing guarantee: construct → attach → wait for sync → seed-if-empty.
+   * This prevents the duplicate-page bug where a constructor-time seed would
+   * collide with persisted state on subsequent visits (amplified 2× under
+   * React StrictMode effects).
+   *
+   * Tests that want an isolated, in-memory doc should use
+   * `WorkspaceTesting.open(...)` from `@repo/workspace/testing`.
+   */
+  static async open(opts: WorkspaceDocOptions): Promise<WorkspaceDoc> {
+    const doc = new WorkspaceDoc(opts);
+    await doc.attachPersistence(workspaceDbName(opts.workspaceId));
+    return doc;
+  }
+
+  /**
+   * @internal
+   *
+   * Test-only factory. Attaches NO persistence — state lives in memory for
+   * the instance's lifetime. Exposed publicly on the class solely because
+   * it needs access to the private constructor; production code must NEVER
+   * call this (it silently drops all user data on refresh).
+   *
+   * Import `WorkspaceTesting` from `@repo/workspace/testing` and call its
+   * `.open(...)` — the subpath export keeps test-only usage visible in
+   * imports and lintable.
+   */
+  static async __openInMemoryForTesting(opts: WorkspaceDocOptions): Promise<WorkspaceDoc> {
+    const doc = new WorkspaceDoc(opts);
+    doc.bootstrapIfEmpty();
+    return doc;
+  }
+
+  /**
+   * Low-level constructor. Prefer `WorkspaceDoc.open(...)` — it handles
+   * seeding and persistence lifecycle correctly.
+   *
+   * Direct construction yields an un-seeded doc; callers must invoke
+   * `bootstrapIfEmpty()` (cold start) or `attachPersistence()` (hot start)
+   * before reading pages. This constructor remains exposed only for tests
+   * that need to observe the pre-seed state.
+   */
+  private constructor(opts: WorkspaceDocOptions) {
     this.ydoc = new Y.Doc();
     this.workspaceId = opts.workspaceId;
     this.workspaceName = opts.workspaceName ?? 'Untitled';
@@ -186,16 +242,28 @@ export class WorkspaceDoc {
     ];
     this._undo = new Undo(scope, this);
 
-    // Seed the doc (meta + default page) only if it's genuinely empty.
-    // Writes use a dedicated origin so Y.UndoManager (trackedOrigin = this)
-    // skips them — user's first undo won't revert seeding.
-    this.bootstrapIfEmpty();
+    // IMPORTANT: we do NOT seed the doc in the constructor. Seeding must
+    // happen AFTER `attachPersistence` has synced the IndexedDB state, so
+    // that constructor-time seeding doesn't collide with persisted pages
+    // and produce duplicates on subsequent visits (each visit would add a
+    // fresh seed page UUID on top of the persisted ones, then Yjs merges
+    // both, leading to N+1 pages per visit — plus 2× under React StrictMode).
+    //
+    // Cold-start callers that don't use persistence must call
+    // `bootstrapIfEmpty()` explicitly right after construction.
+    // `attachPersistence()` calls it automatically once the sync resolves.
   }
 
-  /** Bind an IndexedDB provider. Resolves when initial sync is done.
-   *  Failures (private browsing, quota, unsupported) are logged and the doc
-   *  continues to run without a local cache. */
-  async attachPersistence(dbName: string): Promise<void> {
+  /**
+   * Bind an IndexedDB provider. Resolves when initial sync is done.
+   * Failures (private browsing, quota, unsupported) are logged and the doc
+   * continues to run without a local cache.
+   *
+   * Private — call `WorkspaceDoc.open({ ..., persistence: { dbName } })`
+   * instead. The open-time factory guarantees correct sequencing of
+   * construct → attach → sync → seed.
+   */
+  private async attachPersistence(dbName: string): Promise<void> {
     if (this.destroyed) return;
     if (this.persistence) return;
     try {
@@ -445,10 +513,10 @@ export class WorkspaceDoc {
 
   /**
    * Seeds meta + a default page if (and only if) the underlying Y.Doc is
-   * empty. Safe to call twice:
-   *   1. at end of constructor (cold start, no persistence)
-   *   2. after `attachPersistence` sync (hot start — guard skips seeding when
-   *      persisted content already exists)
+   * empty. Idempotent — no-op when pages or meta already exist.
+   *
+   * Private — triggered from `open()` (cold start) or `attachPersistence()`
+   * (hot start). External callers should use `WorkspaceDoc.open(...)`.
    *
    * Writes use a dedicated `BOOTSTRAP_ORIGIN` so `Y.UndoManager` (trackedOrigin
    * is `this`) skips them — user's first undo can't revert seeding.

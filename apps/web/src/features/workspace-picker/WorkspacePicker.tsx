@@ -1,4 +1,5 @@
 import { useRef, useState } from 'react';
+import { workspaceDbName } from '@repo/workspace';
 import { useWorkspaceIndex } from '@/features/editor/core/hooks/useWorkspace';
 import { useNavigation } from '@/app/router';
 import { importFigFile } from '@/features/figma-import';
@@ -42,7 +43,7 @@ export function WorkspacePicker() {
     // next open. `indexedDB.deleteDatabase` is best-effort — y-indexeddb
     // holds no lock outside the active doc, which we never opened here.
     try {
-      indexedDB.deleteDatabase(`designer-workspace-${id}`);
+      indexedDB.deleteDatabase(workspaceDbName(id));
     } catch {
       // Non-fatal: the doc will just take up space until the user clears
       // site data. Worth logging for debugging but not user-facing.
