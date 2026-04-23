@@ -169,6 +169,36 @@ describe('VariableStore', () => {
       expect(store.getSetStatus('s')).toBe('source');
     });
 
+    it('getContextWithOverrides substitutes per-collection mode for status derivation', () => {
+      const { store } = freshStore();
+      // Two sets: one per mode.
+      store.addSet({ id: 'light-set', name: 'Light', variables: {} });
+      store.addSet({ id: 'dark-set', name: 'Dark', variables: {} });
+      store.setVariable('light-set', 'bg', { name: 'bg', type: 'color', value: { kind: 'raw', value: { r: 1, g: 1, b: 1, a: 1 } } });
+      store.setVariable('dark-set', 'bg', { name: 'bg', type: 'color', value: { kind: 'raw', value: { r: 0, g: 0, b: 0, a: 1 } } });
+      // Two modes: Light enables light-set, Dark enables dark-set.
+      store.addVariableMode({
+        id: 'light', name: 'Light', group: 'Color',
+        selectedSets: [{ setId: 'light-set', status: 'enabled' }, { setId: 'dark-set', status: 'disabled' }],
+      });
+      store.addVariableMode({
+        id: 'dark', name: 'Dark', group: 'Color',
+        selectedSets: [{ setId: 'dark-set', status: 'enabled' }, { setId: 'light-set', status: 'disabled' }],
+      });
+      store.addVariableCollection({ id: 'col', name: 'Color', modeIds: ['light', 'dark'] });
+      store.setActiveVariableMode('col', 'light');
+
+      // Global: Light is active, light-set 'bg' resolves white.
+      expect((store.resolve('bg') as { r: number }).r).toBe(1);
+
+      // With Dark override → dark-set wins.
+      const scoped = store.getContextWithOverrides({ col: 'dark' });
+      const v = scoped.flatContext.get('bg');
+      expect(v).toBeDefined();
+      expect((v!.value as { value: { r: number } }).value.r).toBe(0);
+      expect(scoped.enabledPaths.has('bg')).toBe(true);
+    });
+
     it('flatContext reflects enabled sets', () => {
       const { store } = freshStore();
       store.addSet({ id: 's', name: 'S', variables: {} });
