@@ -6,11 +6,14 @@
  * targets from the dragged nodes must merge overrides to stay in sync with
  * what `NodeSyncRenderer` is actually drawing.
  *
- * These helpers mirror `NodeSyncRenderer.getEffectiveNode` so selection,
- * snap, and other presentation-layer code agree with the rendered shape.
+ * Presence override x/y are LOCAL (parent-relative) — they replace
+ * `node.components.transform.x/y` verbatim. `width`/`height` are also local.
+ * `rotation` matches the node's local rotation field. These helpers convert
+ * those into effective world-space values by adding the parent's world
+ * offset, mirroring how the renderer ends up placing the shape on screen.
  */
 import type { SceneGraph } from '@repo/engine/scene';
-import type { WorldTransformCache } from '@repo/engine/geometry';
+import { getParentWorldOffset, type WorldTransformCache } from '@repo/engine/geometry';
 import type { PresenceProvider } from './PresenceProvider';
 
 export interface EffectiveWorldTransform {
@@ -28,8 +31,8 @@ export interface EffectiveLocalSize {
  * Returns the effective world transform for a node, merging any local
  * presence override on top of the cached graph world transform.
  *
- * The presence override stores world x/y directly (not parent-relative),
- * so if override.x is set we use it as the world x — no parent offset math.
+ * Presence x/y are local — we add the parent's world offset so callers can
+ * consume the result as a proper world-space transform.
  */
 export function getEffectiveWorldTransform(
   graph: SceneGraph,
@@ -40,11 +43,18 @@ export function getEffectiveWorldTransform(
   const world = worldTransformCache.get(graph, nodeId);
   const override = presence.getLocalPresence()?.overrides.get(nodeId);
   if (!override) return { x: world.x, y: world.y, rotation: world.rotation };
-  return {
-    x: override.x ?? world.x,
-    y: override.y ?? world.y,
-    rotation: override.rotation ?? world.rotation,
-  };
+
+  let x = world.x;
+  let y = world.y;
+  if (override.x !== undefined || override.y !== undefined) {
+    const node = graph.getNode(nodeId);
+    const parentOffset = node
+      ? getParentWorldOffset(graph, node.parentId)
+      : { x: 0, y: 0 };
+    if (override.x !== undefined) x = override.x + parentOffset.x;
+    if (override.y !== undefined) y = override.y + parentOffset.y;
+  }
+  return { x, y, rotation: override.rotation ?? world.rotation };
 }
 
 /**

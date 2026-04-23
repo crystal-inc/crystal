@@ -176,10 +176,16 @@ export class NodeDragInteraction implements CanvasInteraction {
     const correctedDx = targetWorldX - nodeStartWorldX;
     const correctedDy = targetWorldY - nodeStartWorldY;
 
-    // Write presence overrides for every dragged node (primary + others).
+    // Presence overrides store LOCAL x/y (replacing node.components.transform.x).
+    // During the gesture the node stays under its original parent in the scene
+    // graph — we only reparent on commit — so local = worldTarget - parentOffset.
+    const primaryParentOffset = getParentWorldOffset(graph, node.parentId);
     const overrides = new Map<string, NodeTransformOverride>();
-    overrides.set(nodeId, { x: targetWorldX, y: targetWorldY });
-    this.multiSelect.collectOverrides(correctedDx, correctedDy, overrides);
+    overrides.set(nodeId, {
+      x: targetWorldX - primaryParentOffset.x,
+      y: targetWorldY - primaryParentOffset.y,
+    });
+    this.multiSelect.collectOverrides(correctedDx, correctedDy, overrides, graph);
 
     const nodeIds = [nodeId, ...this.multiSelect.getOtherDraggedIds()];
     this.context.presence.setLocalPresence({

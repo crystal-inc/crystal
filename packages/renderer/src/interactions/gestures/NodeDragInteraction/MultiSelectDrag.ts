@@ -32,12 +32,24 @@ export class MultiSelectDrag {
   }
 
   /**
-   * Write presence overrides (world-space x/y) for every non-primary dragged
-   * node. The caller handles the primary node separately.
+   * Write presence overrides (local x/y — presence overrides replace
+   * node.components.transform.x which is parent-relative) for every
+   * non-primary dragged node. The caller handles the primary node separately.
    */
-  collectOverrides(dx: number, dy: number, overrides: Map<string, NodeTransformOverride>): void {
+  collectOverrides(
+    dx: number,
+    dy: number,
+    overrides: Map<string, NodeTransformOverride>,
+    graph: SceneGraph,
+  ): void {
     for (const [id, startWorld] of this.startPositions) {
-      overrides.set(id, { x: startWorld.x + dx, y: startWorld.y + dy });
+      const node = graph.getNode(id);
+      if (!node) continue;
+      const parentOffset = getParentWorldOffset(graph, node.parentId);
+      overrides.set(id, {
+        x: startWorld.x + dx - parentOffset.x,
+        y: startWorld.y + dy - parentOffset.y,
+      });
     }
   }
 
