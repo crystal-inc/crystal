@@ -165,16 +165,19 @@ describe('DirtyTracker', () => {
     let version = 0;
     const changedIds = new Set<string>();
 
-    const provider = mockProvider({
-      getGraph: () => ({
-        getVersion: () => version,
-        getRecentChangedNodeIds: () => {
-          const result = new Set(changedIds);
-          changedIds.clear();
-          return result;
-        },
-      }) as any,
-    });
+    // Stable graph reference — DirtyTracker uses reference inequality on
+    // getGraph() as a page-switch signal that forces __all__. Returning a
+    // fresh object per call would mask the "specific-ids" path being tested.
+    const graph = {
+      getVersion: () => version,
+      getRecentChangedNodeIds: () => {
+        const result = new Set(changedIds);
+        changedIds.clear();
+        return result;
+      },
+    };
+
+    const provider = mockProvider({ getGraph: () => graph as any });
 
     const dt = new DirtyTracker(provider);
 
