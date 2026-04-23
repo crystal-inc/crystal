@@ -693,6 +693,42 @@ export class SceneGraph {
           assertNever(op);
       }
     }
+
+    // Post-process: for each parent whose child list shifted, re-project its
+    // shadow's `children.childrenIds` from the authoritative `byParent`
+    // index. The component is stored in Y.Doc only as `clipContent` + the
+    // fact that `nodes:children` key exists; children are derived from each
+    // child's `sys:parentId` + `sys:index`. Consumers (layers tree, variant
+    // traversal, renderer clip-region hierarchy) read `childrenIds` directly,
+    // so the shadow must mirror the index on every structural mutation.
+    //
+    // `sortedChildIdsOf` caches per-parent arrays; by this point the cache
+    // entries for affected parents are stale (Phase 1b's invalidateCaches
+    // hasn't run yet). Drop them first so the re-projection reads fresh.
+    for (const parentId of batch.parentsAffected) {
+      this.sortedChildrenCache.delete(parentId);
+    }
+    for (const parentId of batch.parentsWithReorder) {
+      this.sortedChildrenCache.delete(parentId);
+    }
+    for (const parentId of batch.parentsAffected) {
+      if (parentId === null) continue;
+      const parentShadow = this.shadow.get(parentId);
+      if (!parentShadow?.components.children) continue;
+      const freshIds = this.sortedChildIdsOf(parentId);
+      const existing = parentShadow.components.children;
+      if (sameOrder(existing.childrenIds, freshIds)) continue;
+      const updated: BaseNode = {
+        ...parentShadow,
+        components: {
+          ...parentShadow.components,
+          children: { ...existing, childrenIds: [...freshIds] },
+        },
+      };
+      this.shadow.set(parentId, updated);
+      this.changedNodeIds.add(parentId);
+      this.pendingChangedNodeIds.add(parentId);
+    }
   }
 
   /** Phase 1b — bump counters, drop stale caches. parentsAffected is computed
@@ -1087,5 +1123,11 @@ function writeArrayCollection<T extends object>(
     yMaps.push(ym);
   }
   if (yMaps.length) arr.push(yMaps);
+}
+
+function sameOrder(a: readonly string[], b: readonly string[]): boolean {
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false;
+  return true;
 }
 

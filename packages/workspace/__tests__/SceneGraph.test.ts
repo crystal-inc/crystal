@@ -43,6 +43,20 @@ function makeRect(id: string, parentId: string | null = null): BaseNode {
   };
 }
 
+function makeFrame(id: string, parentId: string | null = null): BaseNode {
+  return {
+    id,
+    type: 'frame',
+    name: 'Frame',
+    parentId,
+    components: {
+      transform: { x: 0, y: 0, width: 200, height: 200, rotation: 0 },
+      appearance: { opacity: 1, visible: true, locked: false, blendMode: 'normal' },
+      children: { childrenIds: [], clipContent: false, layout: null },
+    },
+  };
+}
+
 describe('SceneGraph MVP', () => {
   describe('addNode / getNode', () => {
     it('stores and retrieves a node via shadow', () => {
@@ -141,6 +155,42 @@ describe('SceneGraph MVP', () => {
       expect(graph.getParent('c')?.id).toBe('b');
       expect(graph.getChildren('a')).toHaveLength(0);
       expect(graph.getChildren('b').map((n) => n.id)).toEqual(['c']);
+    });
+  });
+
+  describe('frame.components.children.childrenIds mirrors byParent index', () => {
+    // Consumers — the layers tree, variant traversal, renderer clip-region
+    // hierarchy — read `childrenIds` directly from the frame's children
+    // component. They don't call `getChildren()`. The Yjs-backed scene graph
+    // stores hierarchy only via `sys:parentId + sys:index` on each child, so
+    // the shadow must project those back onto every affected frame after
+    // every structural mutation.
+    it('populates childrenIds on initial add under a frame', () => {
+      const { graph } = freshGraph();
+      graph.addNode(makeFrame('f'));
+      graph.addNode(makeRect('a'), 'f');
+      graph.addNode(makeRect('b'), 'f');
+      const frame = graph.getNode('f')!;
+      expect(frame.components.children?.childrenIds).toEqual(['a', 'b']);
+    });
+
+    it('updates the source frame on reparent (child removed from old parent)', () => {
+      const { graph } = freshGraph();
+      graph.addNode(makeFrame('src'));
+      graph.addNode(makeFrame('dst'));
+      graph.addNode(makeRect('a'), 'src');
+      graph.moveNode('a', 'dst');
+      expect(graph.getNode('src')!.components.children?.childrenIds).toEqual([]);
+      expect(graph.getNode('dst')!.components.children?.childrenIds).toEqual(['a']);
+    });
+
+    it('removes ids when a child is deleted', () => {
+      const { graph } = freshGraph();
+      graph.addNode(makeFrame('f'));
+      graph.addNode(makeRect('a'), 'f');
+      graph.addNode(makeRect('b'), 'f');
+      graph.removeNode('a');
+      expect(graph.getNode('f')!.components.children?.childrenIds).toEqual(['b']);
     });
   });
 

@@ -161,16 +161,21 @@ export class NodeSyncRenderer extends BaseRenderer {
       const shape = group.shapes.get(id);
 
       if (node && shape) {
+        // If the node was reparented (parentId changed), its PIXI container
+        // must also migrate to the new parent's child container. Otherwise
+        // the shape renders under the old parent with its new local-space
+        // transform — appearing "stuck" outside the frame it was dropped
+        // into, and catching no pointer events.
+        const expectedContainer = this.expectedParentContainer(node, group);
+        if (shape.container.parent !== expectedContainer) {
+          expectedContainer.addChild(shape.container);
+        }
         shape.update(this.getEffectiveNode(node));
         continue;
       }
 
       if (node && !shape) {
-        const parent = node.parentId ? group.shapes.get(node.parentId) : null;
-        const parentContainer = parent
-          ? (this.getChildContainer(parent) ?? parent.container)
-          : group.container;
-        this.syncTree(id, allNodes, parentContainer, group, new Set<string>());
+        this.syncTree(id, allNodes, this.expectedParentContainer(node, group), group, new Set<string>());
         continue;
       }
 
@@ -178,6 +183,20 @@ export class NodeSyncRenderer extends BaseRenderer {
         this.removeShapeFromGroup(group, id);
       }
     }
+  }
+
+  /**
+   * Resolve the PIXI container that a node SHOULD be parented under given
+   * its current `parentId`. For a rooted node that's the page group's
+   * container; for a node inside a frame it's that frame's child container
+   * (the clipped region). Falls back to the frame's own container if the
+   * parent shape hasn't registered a child container yet.
+   */
+  private expectedParentContainer(node: BaseNode, group: PageGroup): Container {
+    if (!node.parentId) return group.container;
+    const parentShape = group.shapes.get(node.parentId);
+    if (!parentShape) return group.container;
+    return this.getChildContainer(parentShape) ?? parentShape.container;
   }
 
   private syncTree(
