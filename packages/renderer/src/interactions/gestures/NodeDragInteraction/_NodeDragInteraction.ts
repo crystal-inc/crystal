@@ -6,10 +6,17 @@
  * - Snaps to siblings using combined bounds of all dragged nodes
  * - Detects drop target frames with dwell-based absorption
  * - Alt+drag duplicates the node (or creates instance for components)
+ *
+ * Transform state flow:
+ * - pointerdown: capture start transforms, assign gestureId, seed presence
+ * - pointermove: recompute targets, update presence (no graph writes)
+ * - pointerup: commit one transaction with final transforms + reparent
+ * - pointercancel: clear presence, no commit (gesture discarded)
  */
 import { getParentWorldOffset, getNodeWorldBounds, type Bounds, type Point } from '@repo/engine/geometry';
 import { hitTest, findDropTargetFrame, resolveComponentHitTarget } from '@repo/engine/scene';
 import type { EngineContext } from '../../../core/EnginePlugin';
+import type { NodeTransformOverride } from '../../../core/PresenceProvider';
 import type { CanvasInteraction } from '../../CanvasInteraction';
 import { FrameEnterDwell } from './FrameEnterDwell';
 import { DropHighlight } from './DropHighlight';
@@ -21,10 +28,22 @@ import { hasMod } from '../../../shortcuts/matching';
 import { FRAME_ENTER_DELAY, DROP_OVERLAP_THRESHOLD } from '../../../config';
 
 interface MoveState {
+  gestureId: string;
   nodeId: string;
   nodeStartWorldX: number;
   nodeStartWorldY: number;
   excludeIds: Set<string>;
+  /** Target world x/y computed on the last pointermove. Read on pointerup to commit. */
+  lastTargetX: number;
+  lastTargetY: number;
+  /** Frame we intend to reparent into on pointerup (after dwell fires or on commit). */
+  pendingReparentId: string | null;
+  /** True once the dwell timer fired, so pointerup should commit the reparent. */
+  dwellFired: boolean;
+}
+
+function newGestureId(): string {
+  return `drag_${Math.random().toString(36).slice(2, 10)}`;
 }
 
 export class NodeDragInteraction implements CanvasInteraction {
@@ -43,11 +62,13 @@ export class NodeDragInteraction implements CanvasInteraction {
     this.multiSelect = new MultiSelectDrag();
     this.snap = new DragSnapHelper(context);
     this.altDuplicate = new AltDragDuplicator(context);
-    this.dwell = new FrameEnterDwell(
-      context,
-      FRAME_ENTER_DELAY,
-      (bounds, excludeIds) => this.findDropTarget(bounds, excludeIds),
-    );
+    this.dwell = new FrameEnterDwell(FRAME_ENTER_DELAY, (frameId) => {
+      // Dwell fired — mark as eligible for commit and highlight. No graph writes.
+      if (!this.moveState) return;
+      this.moveState.pendingReparentId = frameId;
+      this.moveState.dwellFired = true;
+      this.dropHighlight.set(frameId);
+    });
   }
 
   private findDropTarget(draggedBounds: Bounds, excludeIds: Set<string>): string | null {
@@ -87,6 +108,9 @@ export class NodeDragInteraction implements CanvasInteraction {
     if (!this.moveState) return;
 
     // Resolve pending alt-drag duplication once the pointer crosses threshold.
+    // This is a one-shot side effect (clones nodes, creates instances) that
+    // must still hit the graph mid-gesture — presence overrides only cover
+    // continuous transform state, not creation.
     if (this.altDuplicate.isPending) {
       const newId = this.altDuplicate.tryConsume(worldPoint);
       if (newId) this.swapDragTarget(newId, worldPoint);
@@ -118,51 +142,118 @@ export class NodeDragInteraction implements CanvasInteraction {
       this.snap.clearGuides();
     }
 
-    // Apply position to primary node + handle drop target / reparent
     const t = node.components.transform;
     const draggedBounds: Bounds = { x: targetWorldX, y: targetWorldY, width: t.width, height: t.height };
     const candidateParentId = this.findDropTarget(draggedBounds, excludeIds);
     const currentParentId = node.parentId;
 
+    // Track dwell for frame-entry absorption. Leaving a frame (candidate !==
+    // current parent) is not immediate any more — we just mark pendingReparent
+    // and let pointerup commit it.
     if (candidateParentId !== null && candidateParentId !== currentParentId) {
-      this.dwell.schedule(candidateParentId, { nodeId, excludeIds });
-      const parentOffset = getParentWorldOffset(graph, currentParentId);
-      state.updateComponent(nodeId, 'transform', { x: targetWorldX - parentOffset.x, y: targetWorldY - parentOffset.y });
-    } else {
+      this.dwell.schedule(candidateParentId);
+      // Show highlight on pending candidate so users see the target as they hover.
+      this.dropHighlight.set(candidateParentId);
+      this.moveState.pendingReparentId = candidateParentId;
+    } else if (candidateParentId === null && currentParentId !== null) {
+      // Leaving current parent to root — commit on up.
       this.dwell.cancel();
-      const { isEnterLocked } = state.getLocks();
-      const enterLocked = candidateParentId !== currentParentId
-        && currentParentId !== null
-        && isEnterLocked(nodeId, currentParentId);
-      const effectiveParentId = enterLocked ? currentParentId : candidateParentId;
-      const parentOffset = getParentWorldOffset(graph, effectiveParentId);
-      state.updateComponent(nodeId, 'transform', { x: targetWorldX - parentOffset.x, y: targetWorldY - parentOffset.y });
-      if (candidateParentId !== currentParentId && !enterLocked) {
-        state.moveNode(nodeId, candidateParentId);
-      }
+      this.dropHighlight.set(null);
+      this.moveState.pendingReparentId = null;
+      this.moveState.dwellFired = true;
+    } else {
+      // candidate === current parent — staying put.
+      this.dwell.cancel();
+      this.dropHighlight.set(null);
+      this.moveState.pendingReparentId = currentParentId;
+      this.moveState.dwellFired = false;
     }
+
+    this.moveState.lastTargetX = targetWorldX;
+    this.moveState.lastTargetY = targetWorldY;
 
     // Move other selected nodes by the same snap-corrected delta
     const correctedDx = targetWorldX - nodeStartWorldX;
     const correctedDy = targetWorldY - nodeStartWorldY;
-    this.multiSelect.move(correctedDx, correctedDy, state);
+
+    // Write presence overrides for every dragged node (primary + others).
+    const overrides = new Map<string, NodeTransformOverride>();
+    overrides.set(nodeId, { x: targetWorldX, y: targetWorldY });
+    this.multiSelect.collectOverrides(correctedDx, correctedDy, overrides);
+
+    const nodeIds = [nodeId, ...this.multiSelect.getOtherDraggedIds()];
+    this.context.presence.setLocalPresence({
+      gestureId: this.moveState.gestureId,
+      kind: 'drag',
+      nodeIds,
+      overrides,
+    });
   }
 
-  onPointerUp(_e: PointerEvent): void {
-    if (this.moveState) {
-      this.dwell.flush();
-      this.context.state.tryReleaseLock(this.moveState.nodeId);
+  onPointerUp(e: PointerEvent): void {
+    if (!this.moveState) {
+      this.cleanup();
+      return;
     }
+
+    // Pointer cancel — discard gesture, no commit.
+    if (e.type === 'pointercancel') {
+      this.context.presence.setLocalPresence(null);
+      this.dwell.cancel();
+      this.cleanup();
+      return;
+    }
+
+    const { nodeId, nodeStartWorldX, nodeStartWorldY, lastTargetX, lastTargetY, pendingReparentId, dwellFired } = this.moveState;
+
+    // Dwell may still be pending — if so, commit into that frame anyway.
+    const flushedFrame = this.dwell.flush();
+    const reparentTarget = dwellFired || flushedFrame !== null ? (flushedFrame ?? pendingReparentId) : null;
+
+    const state = this.context.state;
+    const graph = state.getGraph();
+    const node = graph.getNode(nodeId);
+
+    const dx = lastTargetX - nodeStartWorldX;
+    const dy = lastTargetY - nodeStartWorldY;
+    const hasMoved = dx !== 0 || dy !== 0;
+
+    if (node && (hasMoved || reparentTarget !== null)) {
+      state.commit('Move', () => {
+        // Primary node
+        if (reparentTarget !== null && node.parentId !== reparentTarget) {
+          const parentOffset = getParentWorldOffset(graph, reparentTarget);
+          state.updateComponent(nodeId, 'transform', {
+            x: lastTargetX - parentOffset.x,
+            y: lastTargetY - parentOffset.y,
+          });
+          state.moveNode(nodeId, reparentTarget);
+        } else {
+          const parentOffset = getParentWorldOffset(graph, node.parentId);
+          state.updateComponent(nodeId, 'transform', {
+            x: lastTargetX - parentOffset.x,
+            y: lastTargetY - parentOffset.y,
+          });
+        }
+
+        // Other selected nodes — commit their final world positions.
+        this.multiSelect.commitMove(dx, dy, state);
+      });
+    }
+
+    state.tryReleaseLock(nodeId);
+    this.context.presence.setLocalPresence(null);
     this.cleanup();
   }
 
   destroy(): void {
     this.dwell.cancel();
+    this.context.presence.setLocalPresence(null);
     this.cleanup();
   }
 
   private cleanup(): void {
-    this.dropHighlight.stop();
+    this.dropHighlight.set(null);
     this.snap.clearGuides();
     this.multiSelect.clear();
     this.altDuplicate.clear();
@@ -177,20 +268,36 @@ export class NodeDragInteraction implements CanvasInteraction {
     const descendants = graph.getDescendants(nodeId);
 
     this.moveState = {
+      gestureId: newGestureId(),
       nodeId,
       nodeStartWorldX: worldPos.x,
       nodeStartWorldY: worldPos.y,
       excludeIds: new Set([nodeId, ...descendants.map((d) => d.id)]),
+      lastTargetX: worldPos.x,
+      lastTargetY: worldPos.y,
+      pendingReparentId: null,
+      dwellFired: false,
     };
 
     this.cursor.begin(worldPoint);
     this.multiSelect.init(nodeId, worldPoint, this.context.state);
-    this.dropHighlight.start(nodeId);
+    this.dropHighlight.set(null);
+
+    // Seed presence so the renderer can immediately preview the dragged set
+    // (useful when nothing has moved yet but other plugins want the gesture
+    // to be visible).
+    const nodeIds = [nodeId, ...this.multiSelect.getOtherDraggedIds()];
+    this.context.presence.setLocalPresence({
+      gestureId: this.moveState.gestureId,
+      kind: 'drag',
+      nodeIds,
+      overrides: new Map(),
+    });
   }
 
   /** Swap the dragged node mid-gesture (used after alt-drag duplication). */
   private swapDragTarget(newNodeId: string, worldPoint: Point): void {
-    this.dropHighlight.stop();
+    this.dropHighlight.set(null);
     this.beginDrag(newNodeId, worldPoint);
   }
 

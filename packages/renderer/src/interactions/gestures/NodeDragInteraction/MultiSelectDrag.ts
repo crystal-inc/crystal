@@ -1,10 +1,14 @@
 import { getWorldTransform, getParentWorldOffset, type Point } from '@repo/engine/geometry';
 import type { SceneGraph } from '@repo/engine/scene';
 import type { CanvasStateProvider } from '../../../types';
+import type { NodeTransformOverride } from '../../../core/PresenceProvider';
 
 /**
  * Tracks and moves other selected nodes during multi-selection drag.
  * Caches world-space start positions on init, applies cursor delta on move.
+ *
+ * During an in-flight gesture positions are written to presence overrides;
+ * only on commit (pointerup) are they flushed to the SceneGraph.
  */
 export class MultiSelectDrag {
   private startPositions = new Map<string, { x: number; y: number }>();
@@ -27,8 +31,21 @@ export class MultiSelectDrag {
     }
   }
 
-  /** Move all other selected nodes by the given world-space delta. */
-  move(dx: number, dy: number, state: CanvasStateProvider): void {
+  /**
+   * Write presence overrides (world-space x/y) for every non-primary dragged
+   * node. The caller handles the primary node separately.
+   */
+  collectOverrides(dx: number, dy: number, overrides: Map<string, NodeTransformOverride>): void {
+    for (const [id, startWorld] of this.startPositions) {
+      overrides.set(id, { x: startWorld.x + dx, y: startWorld.y + dy });
+    }
+  }
+
+  /**
+   * Flush the final drag delta to the graph. Call inside a commit() for all
+   * non-primary dragged nodes (primary is handled by the caller).
+   */
+  commitMove(dx: number, dy: number, state: CanvasStateProvider): void {
     const graph = state.getGraph();
 
     for (const [id, startWorld] of this.startPositions) {
@@ -82,6 +99,11 @@ export class MultiSelectDrag {
   /** All dragged node IDs (primary + others). */
   getAllDraggedIds(): string[] {
     return [this.primaryId, ...this.startPositions.keys()];
+  }
+
+  /** Non-primary dragged IDs. */
+  getOtherDraggedIds(): string[] {
+    return [...this.startPositions.keys()];
   }
 
   clear(): void {
