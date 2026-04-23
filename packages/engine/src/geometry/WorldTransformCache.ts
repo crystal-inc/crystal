@@ -1,4 +1,4 @@
-import type { SceneGraph } from '../scene/SceneGraph';
+import type { SceneGraphLike } from "../scene/SceneGraphLike";
 import type { WorldTransform } from './types';
 import { getWorldTransform } from './worldTransform';
 
@@ -6,7 +6,7 @@ export class WorldTransformCache {
   private cache = new Map<string, WorldTransform>();
   private cachedVersion = -1;
 
-  get(graph: SceneGraph, id: string): WorldTransform {
+  get(graph: SceneGraphLike, id: string): WorldTransform {
     const v = graph.getVersion();
     if (v !== this.cachedVersion) {
       this.cache.clear();

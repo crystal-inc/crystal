@@ -187,6 +187,35 @@ export class SceneGraph {
     return this.shadow.get(node.parentId) ?? null;
   }
 
+  /** Nearest-first chain of parents up to the root. */
+  getAncestors(id: string): BaseNode[] {
+    const ancestors: BaseNode[] = [];
+    let current = this.shadow.get(id);
+    while (current?.parentId) {
+      const parent = this.shadow.get(current.parentId);
+      if (!parent) break;
+      ancestors.push(parent);
+      current = parent;
+    }
+    return ancestors;
+  }
+
+  /** Depth-first descendants under `id` (excluding the node itself). */
+  getDescendants(id: string): BaseNode[] {
+    const out: BaseNode[] = [];
+    const walk = (nodeId: string) => {
+      const children = this.sortedChildIdsOf(nodeId);
+      for (const childId of children) {
+        const child = this.shadow.get(childId);
+        if (!child) continue;
+        out.push(child);
+        walk(childId);
+      }
+    };
+    walk(id);
+    return out;
+  }
+
   getVersion(): number {
     return this.versionCounter;
   }
