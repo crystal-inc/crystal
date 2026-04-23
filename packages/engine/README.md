@@ -1,25 +1,61 @@
 # @repo/engine
 
-Pure TypeScript domain model for the design tool. Zero framework dependencies. Every export is either a type, a pure function, or a small stateful class that takes its dependencies as arguments.
+Document model for the design tool: nodes, the Yjs-backed `SceneGraph` and `VariableStore`, geometry, paths, layout, snapping, and the variable resolver. The consuming layers (`@repo/workspace`, `@repo/renderer`, `apps/web`) compose these pieces — nothing domain-specific lives above this package.
 
-**Dependencies:** `@repo/paint` (colors, fills/strokes/effects), `@repo/shared` (id generation).
+**Dependencies:** `@repo/paint`, `@repo/shared`, `yjs`, `jittered-fractional-indexing`, `expr-eval`, `polyclip-ts`.
 
 ## Entry points (subpath exports)
 
 ```
 @repo/engine/nodes       — BaseNode, components, guards, factory, clone, presets
-@repo/engine/scene       — SceneGraph + traversal + hierarchy + serialization
+@repo/engine/scene       — SceneGraph + queries (hierarchy, traversal, componentHelpers)
 @repo/engine/geometry    — Point, Bounds, transforms, coordinates, resize/rotate/scale
 @repo/engine/paths       — bezier paths (boolean ops, smoothing, conversion)
 @repo/engine/snapping    — snap targets + snap computation
-@repo/engine/variables   — variable types + resolver + binding + migration
+@repo/engine/layout      — auto-layout (LayoutConfig, LayoutChildConfig, applyAutoLayout)
+@repo/engine/variables   — VariableStore + types + resolver + binding + DTCG import
+@repo/engine/testing     — factories for standalone scene graph / variable store (tests only)
 ```
 
-No top-level barrel (`@repo/engine`). Always import from a subpath.
+No top-level barrel — always import from a subpath.
+
+## Folder layout
+
+```
+src/
+├── crdt/                  — Yjs plumbing shared by scene + variables (internal)
+│   ├── transact.ts        — transact() helper + LocalOrigin types
+│   ├── FractionalIndex.ts — jittered-fractional-indexing wrapper
+│   └── observerDispatch.ts — safeCall/safeEmit helpers for observer fan-out
+├── nodes/                 — BaseNode + components + factory + guards
+├── scene/                 — SceneGraph class + queries
+│   ├── SceneGraph.ts          — CRDT-backed graph; CRUD + subscriptions
+│   ├── SceneGraphLike.ts      — structural read-only interface
+│   ├── NodeLifecycleHooks.ts  — per-graph hook contract (index maintenance)
+│   ├── shadow.ts              — POJO rebuild from Y.Map with structural sharing
+│   ├── keys.ts                — Y.Map key constants (sys:*, transform:*, fills, …)
+│   ├── componentHelpers.ts    — resolveChildrenIds, deepCloneSubtree, …
+│   ├── hierarchy.ts           — findFrameAtPoint, findDropTargetFrame
+│   └── traversal.ts           — hitTest
+├── variables/             — VariableStore + types + resolver + serialization
+│   ├── VariableStore.ts       — CRDT-backed variable store
+│   ├── keys.ts, shadow.ts     — Yjs key constants + POJO rebuild
+│   ├── types.ts               — Variable, TypedValue<T>, VariableMode, …
+│   ├── resolution/            — resolveFromContext, expressions, modifiers, composites
+│   ├── binding/               — BindingTarget + canBindVariable + writeResolvedValue
+│   ├── serialization.ts       — DTCG JSON ↔ internal format
+│   ├── dtcg-import/           — specializeDTCGDimension (Token Studio compat)
+│   ├── rename.ts              — rewriteRefsInTypedValue/rewriteExpression + RemapReport
+│   ├── usage.ts, apply.ts, validation.ts, gradient-css.ts, narrowing.ts
+├── geometry/, layout/, paths/, snapping/
+├── utils/                 — deepClone, shallowEqual, assertNever, getOrCreateSet, env
+├── testing.ts             — createStandaloneSceneGraph, createStandaloneVariableStore
+└── index.ts               — barrel (re-exports the subpath exports)
+```
 
 ## Node component model
 
-Every shape is a `BaseNode` with a `components` bag. Two components are always present; others are attached as needed.
+Every shape is a `BaseNode` with a `components` bag. Two components are always present; others are attached per shape type.
 
 ```ts
 interface BaseNode {
@@ -38,7 +74,7 @@ interface NodeComponents {
   // optional — attached per shape type
   fills?: FillComponent;
   strokes?: StrokeComponent;
-  cornerRadius?: CornerRadiusComponent;      // number | [tl, tr, br, bl]
+  cornerRadius?: CornerRadiusComponent;
   cornerSmoothing?: CornerSmoothingComponent;
   children?: ChildrenComponent;              // frames only
   text?: TextComponent;
@@ -49,17 +85,20 @@ interface NodeComponents {
   path?: PathComponent;
 
   // figma-like components (flags on frames, not separate types)
-  component?: ComponentComponent;             // { isComponent: true } — marks a variant
-  componentSet?: ComponentSetComponent;       // { defaultVariantId } — marks a set
-  instance?: InstanceComponent;               // { mainComponentId, activeVariantId }
+  component?: ComponentComponent;             // marks a variant
+  componentSet?: ComponentSetComponent;       // marks a set
+  instance?: InstanceComponent;               // read-only instance of a component
 
   // variables
   variableBindings?: VariableBindingsComponent;
   variableModeOverrides?: VariableModeOverridesComponent;
+
+  // auto-layout
+  layoutChild?: LayoutChildComponent;         // per-child overrides when the parent has layout
 }
 ```
 
-Components and instances are flags on existing `frame` nodes, not distinct `type` values. Detection via `hasComponent`:
+Detection via `hasComponent`:
 
 ```ts
 hasComponent(node, 'fills')          // type-narrows to node with fills
@@ -71,14 +110,17 @@ hasComponent(node, 'instance')       // read-only instance of a component
 
 Type-narrowed aliases in `nodes/aliases.ts`: `FrameNode`, `RectNode`, `EllipseNode`, `TextNode`, `LineNode`, `ArrowNode`, `ImageNode`.
 
-Factory: `createNode(type, partial)` in `nodes/factory.ts` returns a `BaseNode` with sensible defaults for each type. `createImageNode(src, naturalW, naturalH, x, y, maxSize)` for async image creation.
+Factory: `createNode(type, partial)` returns a `BaseNode` with sensible defaults. `createImageNode(src, naturalW, naturalH, x, y, maxSize)` for async image creation.
 
 ## SceneGraph
 
-The only stateful class in the package. All CRUD, hierarchy, and snapshot/restore logic lives here. Geometry, traversal, snapping are pure functions that take a `SceneGraph`.
+The `SceneGraph` class in `scene/SceneGraph.ts` is a CRDT adapter over a `Y.Map<nodeId, Y.Map<key, value>>`. Public API matches the shape legacy callers used; the Yjs backing is transparent.
 
 ```ts
-const graph = new SceneGraph();
+// construction — production callers go through `@repo/workspace`. Tests use:
+import { createStandaloneSceneGraph } from '@repo/engine/testing';
+
+const graph = createStandaloneSceneGraph();
 
 // CRUD
 graph.addNode(node, parentId?, index?)
@@ -89,6 +131,11 @@ graph.updateNode(id, { name })
 graph.updateComponent(id, 'transform', { x: 50 })
 graph.removeComponent(id, key)               // only OptionalComponentKey
 
+// Collection items (fills / strokes / effects) — CRDT-friendly reordering
+graph.insertCollectionItem(id, 'fills', item, index?)
+graph.updateCollectionItem(id, 'fills', index, partial)
+graph.removeCollectionItem(id, 'fills', index)
+
 // Reads
 graph.getNode(id)             // BaseNode | undefined
 graph.getParent(id)           // BaseNode | null
@@ -97,16 +144,83 @@ graph.getAncestors(id)        // BaseNode[] (up to root)
 graph.getDescendants(id)      // BaseNode[] (recursive)
 graph.getRootIds()            // readonly string[]
 graph.getAllNodes()           // ReadonlyMap<string, BaseNode>
-graph.getVersion()            // number (increments on mutation)
+graph.getVersion()            // number (bumps on every batch)
+graph.getRecentChangedNodeIds()  // ids touched since last call — drives DirtyTracker
 
-// Snapshot
-graph.snapshot()              // deep clone for tests / in-memory undo
-graph.restore(snap)
+// Lifecycle / subscription
+graph.subscribeNode(id, cb)
+graph.subscribeChildren(parentId, cb)
+graph.subscribeStructure(cb)       // root adds/removes
+graph.subscribeAll(cb)             // any batch
+graph.setHooks(hooks)              // NodeLifecycleHooks — index maintenance
+graph.destroy()
 ```
 
-`SceneGraphLike` is a structural interface (`scene/SceneGraphLike.ts`) — geometry/snapping functions accept any object with a matching shape so the Yjs-backed `SceneGraph` from `@repo/workspace` is a drop-in.
+`SceneGraphLike` in `scene/SceneGraphLike.ts` is a structural interface — geometry/snapping/hit-testing functions accept any object that satisfies it.
 
-`version` increments on every mutation. Reactivity layers (Zustand selectors, `DirtyTracker`) read it as a cheap change signal.
+### Observer pipeline
+
+`SceneGraph` attaches one `observeDeep` on the `yNodes` map. Each batch goes through five named phases:
+
+1. **scanEvents** — build an `ObserverBatch` with a unified `nodeOps: Map<id, NodeOp>` (`'added' | 'removed' | 'recreated' | 'touched'`), a per-node `touched: Set<componentKey>`, and `parentsAffected` / `parentsWithReorder` sets.
+2. **applyShadowChanges** — rebuild POJO shadows. Structural sharing: unchanged component slots are reused by reference from the previous shadow, so `Object.is` comparisons stay cheap.
+3. **invalidateCaches** — drop `getAllNodes()` cache + per-parent `sortedChildrenCache` entries.
+4. **fireHooks** — run `onNodeRemoved` BEFORE `onNodeAdded` for `recreated` nodes so index-keeping hooks don't retrack-then-untrack the fresh bindings.
+5. **fanOut** — notify node / children / structure / all subscribers. Each callback wrapped in `safeCall` so a throwing subscriber doesn't break the batch.
+
+Re-entrance is asserted in dev — hooks must not synchronously mutate the graph. Defer with `queueMicrotask()` if you must.
+
+## VariableStore
+
+CRDT-backed variable store in `variables/VariableStore.ts`. Mirrors the `SceneGraph` approach — five top-level Y.Maps (`sets`, `modes`, `collections`, `activeModes`, `setStatuses`) with per-record shallow Y.Maps.
+
+```ts
+// Tests:
+import { createStandaloneVariableStore } from '@repo/engine/testing';
+const store = createStandaloneVariableStore();
+
+// Sets CRUD
+store.addSet(set) / updateSet(id, partial) / removeSet(id)
+store.getSet(id) / getSets() / getSetOrder() / reorderSets(newOrder)
+store.getSetStatus(id) / setSetStatus(id, status)
+
+// Variables inside a set
+store.setVariable(setId, path, variable)
+store.removeVariable(setId, path)
+store.getVariable(setId, path)
+store.renameVariable(setId, oldPath, newPath)   // returns { conflict }
+
+// Modes + collections + active modes
+store.addVariableMode(m) / updateVariableMode(id, p) / removeVariableMode(id)
+store.addVariableCollection(c) / updateVariableCollection(id, p) / removeVariableCollection(id)
+store.setActiveVariableMode(collectionId, modeId)
+
+// Resolution
+store.getFlatContext()                              // cached — global context
+store.getContextWithOverrides({ [collectionId]: modeId })  // per-node scope
+store.resolve(path)                                 // convenience
+```
+
+Renaming a variable across consumers (other variables' refs + node bindings) isn't on the store — it's a caller-coordinated operation (see `apps/web/.../renameConsumers.ts`) that uses the pure helpers `rewriteRefsInTypedValue`, `rewriteExpression` and the `RemapReport` type from `variables/rename.ts`.
+
+### Variable resolution
+
+Three paths, all land in `variables/resolution/`:
+
+1. `variableStore.getFlatContext()` — path → Variable map, built from active modes across non-disabled sets. Cached; invalidated on each observer tick.
+2. `variableStore.getContextWithOverrides(overrides)` — a node with a `variableModeOverrides` component resolves in a different scope. Not cached.
+3. `resolveFromContext(path, context)` — the pure resolver. Handles `raw` / `reference` (with cycle detection) / `expression` (via `expr-eval` + `$refs` / `{refs}`) / `modifier` (color ops) / composite types.
+
+### DTCG / Token Studio import
+
+`variables/dtcg-import/` specializes the DTCG-generic `dimension` type into our concrete subtypes (`fontSize`, `borderRadius`, `sizing`, …) using Figma-style scope tags (`FONT_SIZE`, `BORDER_RADIUS`, `WIDTH_HEIGHT`, …). Called from `deserializeIntoVariableStore` — imports from Token Studio arrive tagged, internal storage always uses the specific types.
+
+### Serialization
+
+`variables/serialization.ts`:
+
+- `serializeVariableStore(store)` → `SerializedVariableStore` (DTCG-flavoured JSON).
+- `deserializeIntoVariableStore(store, data)` — mutating: caller provides the destination store. The production caller (`apps/web/.../importExport.ts`) wraps this in a `doc.labeledTransact('Import variables', …)` so the whole import is one undo entry.
 
 ## Hierarchy validation
 
@@ -123,7 +237,7 @@ Screen ↔ world coordinates, world transforms through nested frames, world-spac
 ```ts
 screenToWorld(clientX, clientY, viewport)
 worldToScreen(worldPoint, viewport)
-getWorldTransform(graph, nodeId)              // { x, y, rotation } accumulated through frames
+getWorldTransform(graph, nodeId)              // accumulated through frames
 getNodeWorldBounds(graph, nodeId)             // world-space AABB
 computeCombinedBounds(graph, ids)             // AABB of a selection
 
@@ -142,11 +256,16 @@ overlapsFrame(item, frame, threshold)         // drop-target helper
 hitTest(graph, worldPoint, getWorldBounds)    // depth-first; respects isInertContainer
 findFrameAtPoint(graph, worldX, worldY)
 findDropTargetFrame(graph, bounds, excludeIds, threshold)
+resolveComponentHitTarget(graph, nodeId)      // bubble up hits to the nearest variant
 ```
+
+## Layout (`@repo/engine/layout`)
+
+Auto-layout on a frame: stacked direction, padding, gap, alignment. `applyAutoLayout(frame, graph)` computes and writes child transforms based on the parent's `children.layout` config.
 
 ## Paths (`@repo/engine/paths`)
 
-Bezier paths with boolean operations (union, difference, intersect, exclude), curve smoothing, and conversion helpers between point arrays and SVG-like representations. Used by pen/pencil tools and any shape whose geometry needs direct bezier editing.
+Bezier paths with boolean operations (union, difference, intersect, exclude), curve smoothing, and conversions between point arrays and SVG-like representations. Used by pen/pencil tools and any shape whose geometry needs direct bezier editing.
 
 ## Snapping (`@repo/engine/snapping`)
 
@@ -157,25 +276,26 @@ getSnapTargets(graph, excludeIds)    // returns cached targets; skips inert cont
 computeSnap(movingBounds, targets, threshold, modifiers)
 ```
 
-## Variables (`@repo/engine/variables`)
+## Writes (CRDT plumbing)
 
-Type system + resolver for design tokens. Owns:
+All writes route through `transact(ydoc, origin, fn)` from `crdt/transact.ts`. `origin` is how `Y.UndoManager` decides what to track:
 
-- **Types** (`types.ts`) — `Variable`, `VariableSet`, `VariableMode`, `VariableCollection`, `TypedValue<T>` union (raw / reference / expression / modifier / composite), 12 atomic + 5 composite types.
-- **Resolution** (`resolution/`) — `resolveFromContext`, `resolveValue`. Handles references (with cycle detection), math expressions (roundTo/min/max/+-*÷), modifiers (color operations), composite types.
-- **Binding** (`binding/`) — `BindingTarget` type + `parseBindingTargetKey`, `writeResolvedValue`, `canBindVariable` (type + scope checks).
-- **Migration** (`migration/`) — upgrades older stored variable shapes.
+- **WorkspaceDoc instance** (`this`) — tracked by undo. Default for user-driven mutations.
+- **`LocalOrigin` with `{ kind: 'local', label, host }`** — carries a label onto the stack item. Used by `doc.labeledTransact(label, fn)`.
+- **`{ kind: 'bootstrap' }`** — NOT tracked by undo. Used by `bootstrapIfEmpty()` in the workspace.
+- **`{ kind: 'ephemeral', host }`** — NOT tracked by undo. Used for live-preview gesture writes that get rolled back and committed as a single labeled transaction on release.
 
-The CRDT-backed storage lives in `@repo/workspace/variables`. This package owns the value semantics.
+Gotcha: **never attach `observeDeep` on an ancestor of `yNodes`**. Yjs delivers event paths relative to the outermost observed ancestor, which poisons SceneGraph's path semantics. Shallow `observe` on the parent map + per-entity observers is the correct split.
 
-## Design principles
+## House rules
 
-- Zero framework dependencies. No React, no Zustand, no Yjs.
-- `SceneGraph` is the only stateful class. Everything else is a function taking a graph as parameter.
-- Guards + `hasComponent` narrow types instead of inheritance. No class-per-shape.
-- Reactivity is opt-in — engine exposes `getVersion()`; consumers build their own subscription system (see `@repo/renderer` `DirtyTracker` and `@repo/workspace` `SceneGraph`).
-- `deepCloneSubtree` returns clones with empty `childrenIds` — hierarchy is rebuilt from `parentId` on `addNode`. Avoids double-registration.
-- Every insertion path routes through `canAcceptChild`. Don't reimplement the rules.
+- **Always import from a subpath.** No top-level barrel.
+- **`SceneGraph` and `VariableStore` are the stateful classes.** Everything else is a function that takes them (or a `SceneGraphLike`) as an argument.
+- **Guards + `hasComponent` narrow types** instead of inheritance. No class-per-shape.
+- **`deepCloneSubtree` returns clones with empty `childrenIds`** — hierarchy is rebuilt from `parentId` on `addNode`. Avoids double-registration.
+- **Every insertion path routes through `canAcceptChild`** — don't reimplement the rules.
+- **Hooks must not mutate synchronously.** Defer with `queueMicrotask()` if you must.
+- **Never import `@repo/engine/testing` from production code** — the subpath export exists so test-only usage stays visible in imports.
 
 ## Testing
 
