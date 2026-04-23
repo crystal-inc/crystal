@@ -1,4 +1,4 @@
-import type { SceneGraph } from '@repo/engine/scene';
+import type { SceneGraphLike } from '@repo/engine/scene';
 import { hasComponent } from '@repo/engine/nodes';
 
 /**
@@ -8,7 +8,7 @@ import { hasComponent } from '@repo/engine/nodes';
  * is removed entirely from the node.
  */
 export function unbindVariable(
-  graph: SceneGraph,
+  graph: SceneGraphLike,
   nodeId: string,
   bindingKey: string,
 ): void {

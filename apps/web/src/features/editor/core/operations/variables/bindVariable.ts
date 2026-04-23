@@ -1,4 +1,4 @@
-import type { SceneGraph } from '@repo/engine/scene';
+import type { SceneGraphLike } from '@repo/engine/scene';
 import type { BindingTarget } from '@repo/engine/variables';
 import { bindingTargetKey, expectedTypeForTarget } from '@repo/engine/variables';
 import { hasComponent, generateId } from '@repo/engine/nodes';
@@ -11,7 +11,7 @@ import type { VariableBinding } from '@repo/engine/nodes';
  * `referenceId` (generates one lazily if missing).
  */
 export function bindVariable(
-  graph: SceneGraph,
+  graph: SceneGraphLike,
   nodeId: string,
   target: BindingTarget,
   variablePath: string,
@@ -44,7 +44,7 @@ export function bindVariable(
  * has a `referenceId`. If it doesn't, generate one and write it back.
  */
 function ensureReferenceId(
-  graph: SceneGraph,
+  graph: SceneGraphLike,
   nodeId: string,
   target: BindingTarget,
 ): void {
