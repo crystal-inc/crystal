@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
-import { WorkspaceDoc } from '../src/WorkspaceDoc';
 import { UNDO_STACK_LIMIT } from '../src/Undo';
+import { WorkspaceTesting } from '../src/testing';
 import type { BaseNode } from '@repo/engine/nodes';
 
 function rect(id: string): BaseNode {
@@ -17,8 +17,8 @@ function rect(id: string): BaseNode {
 }
 
 describe('Undo', () => {
-  it('stack cap trims the oldest entries at UNDO_STACK_LIMIT', () => {
-    const doc = new WorkspaceDoc({ workspaceId: 'w1' });
+  it('stack cap trims the oldest entries at UNDO_STACK_LIMIT', async () => {
+    const doc = await WorkspaceTesting.open({ workspaceId: 'w1' });
     const page = doc.getPages()[0]!;
     // `labeledTransact` forces a step boundary per call, so entries don't
     // coalesce and each add produces its own stack item.
@@ -30,11 +30,11 @@ describe('Undo', () => {
     }
     const manager = (doc.undo as unknown as { manager: { undoStack: unknown[] } }).manager;
     expect(manager.undoStack.length).toBe(UNDO_STACK_LIMIT);
-    doc.destroy();
+    await doc.destroy();
   });
 
-  it('labeledTransact forces a step boundary so mutations don\'t coalesce', () => {
-    const doc = new WorkspaceDoc({ workspaceId: 'w1' });
+  it('labeledTransact forces a step boundary so mutations don\'t coalesce', async () => {
+    const doc = await WorkspaceTesting.open({ workspaceId: 'w1' });
     const page = doc.getPages()[0]!;
     doc.labeledTransact('first', () => {
       page.sceneGraph.addNode(rect('n1'));
@@ -53,14 +53,14 @@ describe('Undo', () => {
 
     doc.undo.undo();
     expect(page.sceneGraph.getNode('n1')).toBeUndefined();
-    doc.destroy();
+    await doc.destroy();
   });
 
-  it('addToScope covers newly-created pages so node adds there are undoable', () => {
+  it('addToScope covers newly-created pages so node adds there are undoable', async () => {
     // `bootstrapPage` wires `undo.addToScope(page.yNodes)` when a page is
     // added at runtime (via `reconcilePages`). Without it, the UndoManager
     // wouldn't track node mutations on pages created after construction.
-    const doc = new WorkspaceDoc({ workspaceId: 'w1' });
+    const doc = await WorkspaceTesting.open({ workspaceId: 'w1' });
     const newPageId = doc.addPage('Extra');
     const page = doc.getPage(newPageId)!;
     doc.labeledTransact('add-node-on-new-page', () => {
@@ -70,11 +70,11 @@ describe('Undo', () => {
 
     doc.undo.undo();
     expect(page.sceneGraph.getNode('n1')).toBeUndefined();
-    doc.destroy();
+    await doc.destroy();
   });
 
-  it('peekUndoLabel returns label of top stack item', () => {
-    const doc = new WorkspaceDoc({ workspaceId: 'w1' });
+  it('peekUndoLabel returns label of top stack item', async () => {
+    const doc = await WorkspaceTesting.open({ workspaceId: 'w1' });
     const page = doc.getPages()[0]!;
     doc.labeledTransact('First', () => page.sceneGraph.addNode(rect('n1')));
     doc.labeledTransact('Second', () => page.sceneGraph.addNode(rect('n2')));
@@ -82,6 +82,6 @@ describe('Undo', () => {
     doc.undo.undo();
     expect(doc.undo.peekUndoLabel()).toBe('First');
     expect(doc.undo.peekRedoLabel()).toBe('Second');
-    doc.destroy();
+    await doc.destroy();
   });
 });

@@ -32,11 +32,6 @@ type BootState =
   | { state: 'ready'; doc: WorkspaceDoc }
   | { state: 'error'; doc: null; error: string };
 
-/** y-indexeddb database names are derived from the workspace id. */
-function dbNameForWorkspace(workspaceId: string): string {
-  return `designer-workspace-${workspaceId}`;
-}
-
 export function useBootstrapWorkspace(workspaceId: string): BootState {
   const [result, setResult] = useState<BootState>({ state: 'loading', doc: null });
   // Track the most recent requested workspace id so a stale resolution
@@ -54,8 +49,7 @@ export function useBootstrapWorkspace(workspaceId: string): BootState {
     (async () => {
       setResult({ state: 'loading', doc: null });
       try {
-        doc = new WorkspaceDoc({ workspaceId });
-        await doc.attachPersistence(dbNameForWorkspace(workspaceId));
+        doc = await WorkspaceDoc.open({ workspaceId });
         if (cancelled || latestIdRef.current !== workspaceId) {
           await doc?.destroy();
           return;

@@ -33,8 +33,7 @@ export async function importFigFile(file: File): Promise<FigmaImportResult> {
   const workspaceId = crypto.randomUUID();
   const workspaceName = file.name.replace(/\.fig$/i, '');
 
-  const doc = new WorkspaceDoc({ workspaceId, workspaceName });
-  await doc.attachPersistence(`designer-workspace-${workspaceId}`);
+  const doc = await WorkspaceDoc.open({ workspaceId, workspaceName });
 
   doc.labeledTransact('Import Figma file', () => {
     // The doc bootstraps with a default "Page 1". Repurpose it for the first

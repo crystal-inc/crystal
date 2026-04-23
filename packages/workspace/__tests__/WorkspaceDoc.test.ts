@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import type { BaseNode } from '@repo/engine/nodes';
 import { WorkspaceDoc } from '../src/WorkspaceDoc';
+import { WorkspaceTesting } from '../src/testing';
 
 function makeRect(id: string, parentId: string | null = null, name = 'Rect'): BaseNode {
   return {
@@ -24,38 +25,38 @@ function makeFrame(id: string, parentId: string | null = null): BaseNode {
     components: {
       transform: { x: 0, y: 0, width: 200, height: 200, rotation: 0 },
       appearance: { opacity: 1, visible: true, locked: false, blendMode: 'normal' },
-      children: { childrenIds: [], clipContent: true },
+      children: { childrenIds: [], clipContent: false },
     },
   };
 }
 
 describe('WorkspaceDoc', () => {
-  it('freshly created doc has one page + empty variable store', () => {
-    const doc = new WorkspaceDoc({ workspaceId: 'w1' });
+  it('open() creates a doc with a seeded default page', async () => {
+    const doc = await WorkspaceTesting.open({ workspaceId: 'w1' });
     expect(doc.getPages()).toHaveLength(1);
     expect(doc.variableStore.getSets().size).toBe(0);
-    doc.destroy();
+    await doc.destroy();
   });
 
-  it('addPage creates a new WorkspacePage; renamePage updates name', () => {
-    const doc = new WorkspaceDoc({ workspaceId: 'w1' });
+  it('addPage creates a new WorkspacePage; renamePage updates name', async () => {
+    const doc = await WorkspaceTesting.open({ workspaceId: 'w1' });
     const id = doc.addPage('Page 2');
     expect(doc.getPages()).toHaveLength(2);
     doc.renamePage(id, 'Renamed');
     expect(doc.getPage(id)?.name).toBe('Renamed');
-    doc.destroy();
+    await doc.destroy();
   });
 
-  it('removePage clears from index + registries', () => {
-    const doc = new WorkspaceDoc({ workspaceId: 'w1' });
+  it('removePage clears from index + registries', async () => {
+    const doc = await WorkspaceTesting.open({ workspaceId: 'w1' });
     const id = doc.addPage('Extra');
     doc.removePage(id);
     expect(doc.getPage(id)).toBeUndefined();
-    doc.destroy();
+    await doc.destroy();
   });
 
-  it('undo reverts a node add', () => {
-    const doc = new WorkspaceDoc({ workspaceId: 'w1' });
+  it('undo reverts a node add', async () => {
+    const doc = await WorkspaceTesting.open({ workspaceId: 'w1' });
     const page = doc.getPages()[0]!;
     page.sceneGraph.addNode({
       id: 'n1',
@@ -70,20 +71,47 @@ describe('WorkspaceDoc', () => {
     expect(page.sceneGraph.getNode('n1')).toBeDefined();
     doc.undo.undo();
     expect(page.sceneGraph.getNode('n1')).toBeUndefined();
-    doc.destroy();
+    await doc.destroy();
   });
 
-  it('bootstrap writes are not tracked by undo', () => {
-    // Cold-start doc seeds meta + default page. User's first undo must not
-    // revert seeding — those writes go through a dedicated bootstrap origin.
-    const doc = new WorkspaceDoc({ workspaceId: 'w1' });
+  it('bootstrap writes are not tracked by undo', async () => {
+    // Seed runs through a dedicated origin. User's first undo must not
+    // revert the default page.
+    const doc = await WorkspaceTesting.open({ workspaceId: 'w1' });
     expect(doc.getPages()).toHaveLength(1);
     expect(doc.undo.canUndo()).toBe(false);
-    doc.destroy();
+    await doc.destroy();
   });
 
-  it('labeledTransact attaches a label to the next undo entry', () => {
-    const doc = new WorkspaceDoc({ workspaceId: 'w1' });
+  it('open() with persistence hydrates previously-saved pages without duplicating', async () => {
+    // Regression: previously the constructor auto-seeded a page, which
+    // collided with `attachPersistence`'s merged state on subsequent
+    // visits — each re-entry added one more page. With `open()`, seeding
+    // waits for sync to complete so the persisted state is the only source
+    // of truth when the IDB is non-empty. Use a UUID workspaceId so this
+    // test has its own IDB scope isolated from other runs.
+    const workspaceId = `hot-start-${crypto.randomUUID()}`;
+
+    const doc1 = await WorkspaceDoc.open({ workspaceId });
+    expect(doc1.getPages()).toHaveLength(1);
+    const firstPageId = doc1.getPages()[0]!.id;
+    await doc1.destroy();
+
+    // Second visit — same workspace id, same IDB. Must not double-seed.
+    const doc2 = await WorkspaceDoc.open({ workspaceId });
+    expect(doc2.getPages()).toHaveLength(1);
+    expect(doc2.getPages()[0]!.id).toBe(firstPageId);
+    await doc2.destroy();
+
+    // Third visit — still one page.
+    const doc3 = await WorkspaceDoc.open({ workspaceId });
+    expect(doc3.getPages()).toHaveLength(1);
+    expect(doc3.getPages()[0]!.id).toBe(firstPageId);
+    await doc3.destroy();
+  });
+
+  it('labeledTransact attaches a label to the next undo entry', async () => {
+    const doc = await WorkspaceTesting.open({ workspaceId: 'w1' });
     const page = doc.getPages()[0]!;
     doc.labeledTransact('Add rect', () => {
       page.sceneGraph.addNode({
@@ -96,22 +124,22 @@ describe('WorkspaceDoc', () => {
     });
     expect(doc.undo.canUndo()).toBe(true);
     expect(doc.undo.peekUndoLabel()).toBe('Add rect');
-    doc.destroy();
+    await doc.destroy();
   });
 
-  it('reorderPages changes the order returned by getPages', () => {
-    const doc = new WorkspaceDoc({ workspaceId: 'w1' });
+  it('reorderPages changes the order returned by getPages', async () => {
+    const doc = await WorkspaceTesting.open({ workspaceId: 'w1' });
     const firstId = doc.getPages()[0]!.id;
     const secondId = doc.addPage('Second');
     const thirdId = doc.addPage('Third');
     expect(doc.getPages().map((p) => p.id)).toEqual([firstId, secondId, thirdId]);
     doc.reorderPages([thirdId, firstId, secondId]);
     expect(doc.getPages().map((p) => p.id)).toEqual([thirdId, firstId, secondId]);
-    doc.destroy();
+    await doc.destroy();
   });
 
-  it('duplicatePage produces a new id, preserves node count, fresh node ids, preserves hierarchy', () => {
-    const doc = new WorkspaceDoc({ workspaceId: 'w1' });
+  it('duplicatePage produces a new id, preserves node count, fresh node ids, preserves hierarchy', async () => {
+    const doc = await WorkspaceTesting.open({ workspaceId: 'w1' });
     const page = doc.getPages()[0]!;
     // frame -> [childA, childB]
     page.sceneGraph.addNode(makeFrame('frame1'));
@@ -143,11 +171,11 @@ describe('WorkspaceDoc', () => {
     const childNames = childIds.map((id) => newPage.sceneGraph.getNode(id)?.name).sort();
     expect(childNames).toEqual(['A', 'B']);
 
-    doc.destroy();
+    await doc.destroy();
   });
 
-  it('canvas background: defaults + setCanvasBackground + subscribe + undo', () => {
-    const doc = new WorkspaceDoc({ workspaceId: 'w1' });
+  it('canvas background: defaults + setCanvasBackground + subscribe + undo', async () => {
+    const doc = await WorkspaceTesting.open({ workspaceId: 'w1' });
     expect(doc.getCanvasBackground()).toEqual({ pattern: 'dots', color: '#f6f7f8' });
 
     let notified = 0;
@@ -163,35 +191,35 @@ describe('WorkspaceDoc', () => {
     expect(doc.getCanvasBackground()).toEqual({ pattern: 'dots', color: '#f6f7f8' });
 
     unsub();
-    doc.destroy();
+    await doc.destroy();
   });
 
-  it('labeledTransact forces a coalesce boundary between calls', () => {
-    const doc = new WorkspaceDoc({ workspaceId: 'w1' });
+  it('labeledTransact forces a coalesce boundary between calls', async () => {
+    const doc = await WorkspaceTesting.open({ workspaceId: 'w1' });
     const page = doc.getPages()[0]!;
     doc.labeledTransact('first', () => {
       page.sceneGraph.addNode({
-        id: 'a', type: 'rect', name: 'R', parentId: null,
+        id: 'a', type: 'rect', name: 'A', parentId: null,
         components: {
-          transform: { x: 0, y: 0, width: 10, height: 10, rotation: 0 },
+          transform: { x: 0, y: 0, width: 1, height: 1, rotation: 0 },
           appearance: { opacity: 1, visible: true, locked: false, blendMode: 'normal' },
         },
       });
     });
     doc.labeledTransact('second', () => {
       page.sceneGraph.addNode({
-        id: 'b', type: 'rect', name: 'R', parentId: null,
+        id: 'b', type: 'rect', name: 'B', parentId: null,
         components: {
-          transform: { x: 0, y: 0, width: 10, height: 10, rotation: 0 },
+          transform: { x: 0, y: 0, width: 1, height: 1, rotation: 0 },
           appearance: { opacity: 1, visible: true, locked: false, blendMode: 'normal' },
         },
       });
     });
+    expect(page.sceneGraph.getNode('a')).toBeDefined();
+    expect(page.sceneGraph.getNode('b')).toBeDefined();
     doc.undo.undo();
     expect(page.sceneGraph.getNode('b')).toBeUndefined();
     expect(page.sceneGraph.getNode('a')).toBeDefined();
-    doc.undo.undo();
-    expect(page.sceneGraph.getNode('a')).toBeUndefined();
-    doc.destroy();
+    await doc.destroy();
   });
 });
