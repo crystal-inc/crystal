@@ -1,204 +1,226 @@
 # Generating Property-Based Tests
 
-How to create complete, runnable property-based tests.
+How to create complete, runnable property-based tests in this monorepo.
+
+Stack: **`fast-check` + `vitest`**, using raw `fc.assert(fc.property(...))`. See [libraries.md](libraries.md) for why we don't use `@fast-check/vitest`.
 
 ## Process
 
 ### 1. Analyze Target Function
 
-- Read function signature, types, and docstrings
-- Understand input types and constraints
+- Read function signature, types, and TSDoc
+- Understand input types and constraints (TS types already document most of it)
 - Identify output type and expected behavior
 - Note preconditions or invariants
 - Check existing example-based tests as hints
 
-### 2. Design Input Strategies
+### 2. Design Input Arbitraries
 
-Create appropriate generator strategies for each input parameter.
+Create appropriate fast-check arbitraries for each input parameter.
 
 **Principles**:
-- Build constraints INTO the strategy, not via `assume()`
-- Use realistic size limits to prevent slow tests
-- Match real-world constraints
+- Build constraints INTO the arbitrary, not via `.filter(...)` (high rejection rate is slow and shrinks poorly)
+- Use realistic size limits (`maxLength`, `max`) to prevent slow tests
+- Match real-world constraints — don't generate inputs the function will never see
 
 ### 3. Identify Applicable Properties
 
 | Property | When to Use | Test Pattern |
 |----------|-------------|--------------|
-| Roundtrip | encode/decode pairs | `assert decode(encode(x)) == x` |
-| Idempotence | normalization, sorting | `assert f(f(x)) == f(x)` |
-| Invariant | any transformation | `assert invariant(f(x))` |
-| No exception | all functions (weak) | Function completes without raising |
-| Type preservation | typed functions | `assert isinstance(f(x), ExpectedType)` |
-| Length preservation | collections | `assert len(f(xs)) == len(xs)` |
-| Element preservation | sorting, shuffling | `assert set(f(xs)) == set(xs)` |
-| Ordering | sorting | `assert all(f(xs)[i] <= f(xs)[i+1] ...)` |
-| Oracle | when reference exists | `assert f(x) == reference_impl(x)` |
-| Commutativity | binary ops | `assert f(a, b) == f(b, a)` |
+| Roundtrip | encode/decode pairs | `expect(decode(encode(x))).toEqual(x)` |
+| Idempotence | normalization, sorting | `expect(f(f(x))).toEqual(f(x))` |
+| Invariant | any transformation | `assertInvariants(f(x))` |
+| No exception | all functions (weak) | `expect(() => f(x)).not.toThrow()` |
+| Type preservation | typed functions | use TS — if it typechecks, the type is preserved |
+| Length preservation | collections | `expect(f(xs).length).toBe(xs.length)` |
+| Element preservation | sorting, shuffling | `expect(new Set(f(xs))).toEqual(new Set(xs))` |
+| Ordering | sorting | `for (i) expect(f(xs)[i] <= f(xs)[i+1])` |
+| Oracle | when reference exists | `expect(f(x)).toEqual(referenceImpl(x))` |
+| Commutativity | binary ops | `expect(f(a, b)).toEqual(f(b, a))` |
 
 ### 4. Generate Test Code
 
 Create test functions with:
-- Clear docstrings explaining what each property verifies
-- Appropriate `@settings` for the context
-- `@example` decorators for critical edge cases
+- Descriptive titles — the title IS the property ("I-H4: frame.childrenIds mirrors getChildIds(frame.id)")
+- Appropriate `numRuns` for the context
+- Explicit example tests alongside the property for critical edge cases
 
 ### 5. Include Edge Cases
 
-Always add explicit examples:
-```python
-@example([])           # Empty
-@example([1])          # Single element
-@example([1, 1, 1])    # Duplicates
-@example("")           # Empty string
-@example(0)            # Zero
-@example(-1)           # Negative
+fast-check biases toward small values automatically, but always add explicit examples as normal `it(...)` tests:
+```ts
+it('edge: empty array', () => expect(sort([])).toEqual([]));
+it('edge: single element', () => expect(sort([1])).toEqual([1]));
+it('edge: duplicates', () => expect(sort([1, 1, 1])).toEqual([1, 1, 1]));
 ```
 
 ## Settings Recommendations
 
-```python
-# Development (fast feedback)
-@settings(max_examples=10)
+```ts
+// Dev (fast feedback) — defaults (100) are usually fine.
 
-# CI (thorough)
-@settings(max_examples=200)
+// CI (thorough)
+fc.assert(fc.property(...), { numRuns: 200 });
 
-# Nightly/Release (exhaustive)
-@settings(max_examples=1000, deadline=None)
+// Nightly / release (exhaustive)
+fc.assert(fc.property(...), { numRuns: 1000 });
+
+// Slow arbitraries (e.g. stateful op sequences) — keep lower
+fc.assert(fc.property(fc.commands([arbCommand], { maxCommands: 50 }), ...), {
+  numRuns: 50,
+});
 ```
 
 ## Example Test Patterns
 
 ### Roundtrip (Encode/Decode)
 
-```python
-@given(valid_messages())
-def test_roundtrip(msg):
-    """Encoding then decoding returns original."""
-    assert decode(encode(msg)) == msg
+```ts
+import fc from 'fast-check';
+import { describe, expect, it } from 'vitest';
+import { serializeVariableStore, deserializeVariableStore } from '@repo/engine/variables';
+
+it('roundtrip: deserialize(serialize(store)) === store', () => {
+  fc.assert(
+    fc.property(arbVariableStore(), (store) => {
+      const serialized = serializeVariableStore(store);
+      const back = deserializeVariableStore(serialized);
+      expect(back).toEqual(store);
+    }),
+  );
+});
 ```
 
 ### Idempotence
 
-```python
-@given(st.text())
-def test_normalize_idempotent(s):
-    """Normalizing twice equals normalizing once."""
-    assert normalize(normalize(s)) == normalize(s)
+```ts
+it('reorderChildren with same order is a no-op', () => {
+  fc.assert(
+    fc.property(arbFrameWithNKids({ min: 2, max: 8 }), ({ graph, parentId }) => {
+      const order = graph.getChildIds(parentId);
+      graph.reorderChildren(parentId, [...order]);
+      graph.reorderChildren(parentId, [...order]);
+      expect(graph.getChildIds(parentId)).toEqual(order);
+    }),
+  );
+});
 ```
 
-### Sorting Properties
+### Invariant After Random Op Sequence
 
-```python
-@given(st.lists(st.integers()))
-@example([])
-@example([1])
-@example([1, 1, 1])
-def test_sort(xs):
-    result = sort(xs)
-    # Length preserved
-    assert len(result) == len(xs)
-    # Elements preserved
-    assert sorted(result) == sorted(xs)
-    # Ordered
-    assert all(result[i] <= result[i+1] for i in range(len(result)-1))
-    # Idempotent
-    assert sort(result) == result
+The bread-and-butter pattern in this monorepo — generate a sequence of ops, apply to a fresh `SceneGraph`, assert invariants.
+
+```ts
+import fc from 'fast-check';
+import { describe, expect, it } from 'vitest';
+import { applyOps, arbOpSequence, freshGraph } from './_arbitraries';
+import { assertHierarchyInvariants } from './_invariantChecks';
+
+it('applyOps(fresh, ops) preserves I-H1..I-H7, I-I1..I-I2, I-C1', () => {
+  fc.assert(
+    fc.property(arbOpSequence(30), (ops) => {
+      const { graph } = freshGraph();
+      applyOps(graph, ops);
+      assertHierarchyInvariants(graph);
+    }),
+  );
+});
 ```
 
-### Validator + Normalizer
+### Stateful (`fc.commands`)
 
-```python
-@given(valid_inputs())
-def test_normalized_is_valid(x):
-    """Normalized inputs pass validation."""
-    assert is_valid(normalize(x))
+For stateful systems where the order of operations matters and bugs surface mid-sequence, use `fc.commands` + `fc.modelRun`. See [scene-graph-patterns.md](scene-graph-patterns.md) for the full pattern.
+
+```ts
+it('random Add/Remove/Move/Reorder preserves invariants at every step', () => {
+  fc.assert(
+    fc.property(fc.commands([arbCommand], { maxCommands: 50 }), (cmds) => {
+      const setup = () => ({ model: freshModel(), real: freshGraph().graph });
+      fc.modelRun(setup, cmds);
+    }),
+    { numRuns: 50 },
+  );
+});
 ```
 
-## Complete Example (Python/Hypothesis)
+## Complete Example: BaseNode factory
 
-```python
-"""Property-based tests for message_codec module."""
-from hypothesis import given, strategies as st, settings, example
-import pytest
+```ts
+// _arbitraries.ts
+import fc from 'fast-check';
+import type { BaseNode } from '@repo/engine/nodes';
 
-from myapp.codec import encode_message, decode_message, Message, DecodeError
+export const arbRect = fc
+  .record({
+    id: fc.string({ minLength: 1, maxLength: 6 }),
+    x: fc.integer({ min: -1000, max: 1000 }),
+    y: fc.integer({ min: -1000, max: 1000 }),
+    width: fc.integer({ min: 1, max: 1000 }),
+    height: fc.integer({ min: 1, max: 1000 }),
+  })
+  .map(
+    ({ id, x, y, width, height }): BaseNode => ({
+      id,
+      type: 'rect',
+      name: `Rect-${id}`,
+      parentId: null,
+      components: {
+        transform: { x, y, width, height, rotation: 0 },
+        appearance: { opacity: 1, visible: true, locked: false, blendMode: 'normal' },
+      },
+    }),
+  );
 
-# Custom strategy for Message objects
-messages = st.builds(
-    Message,
-    id=st.uuids(),
-    content=st.text(max_size=1000),
-    priority=st.integers(min_value=1, max_value=10),
-    tags=st.lists(st.text(max_size=50), max_size=20),
-)
-
-
-class TestMessageCodecProperties:
-    """Property-based tests for message encoding/decoding."""
-
-    @given(messages)
-    def test_roundtrip(self, msg: Message):
-        """Encoding then decoding returns the original message."""
-        encoded = encode_message(msg)
-        decoded = decode_message(encoded)
-        assert decoded == msg
-
-    @given(messages)
-    def test_encode_deterministic(self, msg: Message):
-        """Same message always encodes to same bytes."""
-        assert encode_message(msg) == encode_message(msg)
-
-    @given(messages)
-    def test_encoded_is_bytes(self, msg: Message):
-        """Encoding produces bytes."""
-        assert isinstance(encode_message(msg), bytes)
-
-    @given(st.binary())
-    def test_decode_invalid_raises_or_succeeds(self, data: bytes):
-        """Random bytes either decode or raise DecodeError."""
-        try:
-            decode_message(data)
-        except DecodeError:
-            pass  # Expected for invalid input
+// graph.test.ts
+it('addNode then removeNode restores the empty graph', () => {
+  fc.assert(
+    fc.property(arbRect, (node) => {
+      const { graph } = freshGraph();
+      graph.addNode(node);
+      graph.removeNode(node.id);
+      expect(graph.getAllNodes().size).toBe(0);
+    }),
+  );
+});
 ```
 
 ## Running Tests
 
 ```bash
-# Run all property tests
-pytest test_file.py -v
+# Run all invariant tests in a package
+pnpm --filter=@repo/workspace test
 
-# Run with more examples (CI)
-pytest test_file.py --hypothesis-seed=0 -v
+# Watch mode
+pnpm workspace:test:watch
 
-# Run with statistics
-pytest test_file.py --hypothesis-show-statistics
+# From the root
+pnpm test
 ```
+
+fast-check automatically prints a `seed` and `path` on failure — copy them into a regression test to reproduce. See [interpreting-failures.md](interpreting-failures.md).
 
 ## Checklist Before Finishing
 
 - [ ] Tests are not tautological (don't reimplement the function)
 - [ ] At least one strong property (not just "no crash")
-- [ ] Edge cases covered with `@example` decorators
-- [ ] Strategy constraints are realistic, not over-filtered
-- [ ] Settings appropriate for context (dev vs CI)
-- [ ] Docstrings explain what each property verifies
-- [ ] Tests actually run and pass (or fail for expected reasons)
+- [ ] Edge cases covered with explicit `it(...)` alongside the property
+- [ ] Arbitraries are not over-filtered with `.filter(...)` — constraints built in
+- [ ] `numRuns` appropriate for context (50 for stateful, 100 default, 200+ for CI)
+- [ ] Titles describe the property ("I-H4: ..." not "test sort")
+- [ ] Tests actually run and pass (or fail for a documented reason with `it.fails(...)`)
 
 ## Red Flags
 
-- **Reimplementing the function**: If your assertion contains the same logic as the function under test, you've written a tautology
-  ```python
-  # BAD - this tests nothing
-  assert add(a, b) == a + b
+- **Reimplementing the function under test**:
+  ```ts
+  // BAD — tests nothing
+  expect(add(a, b)).toBe(a + b);
   ```
-- **Only testing "no crash"**: This is the weakest property - always look for stronger ones first
-- **Overly constrained strategies**: If you're using multiple `assume()` calls, redesign the strategy instead
-- **Missing edge cases**: No `@example` decorators for empty, single-element, or boundary values
-- **No settings**: Missing `@settings` for CI - tests may be too slow or not thorough enough
+- **Only testing "no crash"**: the weakest property. Always look for stronger ones first.
+- **Overly filtered arbitraries**: if you're using `.filter(...)` in several places, redesign the arbitrary instead — `fc.integer({ min, max })` beats `fc.integer().filter(...)`.
+- **No edge cases**: fast-check biases small values but can't guess domain edges. Add `it('edge: empty')`, `it('edge: single')` etc.
+- **Running with default `numRuns` for stateful tests**: default of 100 is often too many for `fc.commands`-based tests with `maxCommands: 50`. Explicit `{ numRuns: 50 }` keeps CI time reasonable.
 
 ## When Tests Fail
 
-See [{baseDir}/references/interpreting-failures.md]({baseDir}/references/interpreting-failures.md) for how to interpret failures and determine if they represent genuine bugs vs test errors vs ambiguous specifications.
+See [interpreting-failures.md](interpreting-failures.md) for how to interpret failures and determine if they represent genuine bugs vs test errors vs ambiguous specifications.

@@ -1,239 +1,223 @@
 # Interpreting Property-Based Test Failures
 
-How to analyze failures and determine if they represent genuine bugs.
+How to analyze fast-check failures and determine if they represent genuine bugs.
 
 ## The Self-Reflection Problem
 
 Property-based testing generates many failing examples. Not all failures are bugs:
-- **Test bugs**: Property is wrong, strategy generates invalid inputs
-- **Ambiguous specs**: Behavior undefined for edge cases
-- **Genuine bugs**: Code violates documented guarantees
+- **Test bugs**: property is wrong, arbitrary generates invalid inputs
+- **Ambiguous specs**: behavior undefined for edge cases
+- **Genuine bugs**: code violates a documented guarantee
 
 Before reporting a bug, **validate the failure** through systematic analysis.
 
-## Failure Analysis Workflow
+## fast-check Failure Output
 
-### 1. Reproduce with Minimal Example
+A typical failure looks like:
 
-Start with the shrunk failing input from the test output.
+```
+Property failed after 12 tests
+{ seed: -1743210188, path: "11:2:1:0", endOnFailure: true }
+Counterexample: [[ {kind:"addRect",id:"r-a",parentHint:null},
+                   {kind:"remove",targetHint:0} ]]
+Shrunk 6 time(s)
 
-```python
-# Hypothesis provides the minimal failing case
-# Falsifying example: test_normalize(s='\x00')
-
-# Create standalone reproducer
-def test_reproduce():
-    s = '\x00'
-    result = normalize(normalize(s))
-    assert result == normalize(s)  # Fails
+Got error: Error: I-H4: frame 'src' shadow childrenIds ["a"] != authoritative []
 ```
 
-Verify the failure is consistent, not flaky.
+The important pieces:
+
+- **`seed`** and **`path`** — paste these into `fc.assert(..., { seed, path })` to re-run exactly this failing case during debugging. fast-check shrinks before replaying, so `path` pins the already-minimised counterexample.
+- **Counterexample** — the shrunk input. For `fc.commands`, each command's `toString()` is printed (e.g. `AddRect('r-a', parent#root) Remove(#0)`), so naming commands clearly pays off.
+- **Error message** — the message from `expect(...)` or a thrown `Error`. Our `assertHierarchyInvariants` prefixes invariant IDs (`I-H4: …`) so a failure immediately tells you which rule broke.
+
+## Failure Analysis Workflow
+
+### 1. Reproduce with the Seed
+
+Paste `seed` and `path` into a regression test:
+
+```ts
+import fc from 'fast-check';
+
+it('regression: I-H4 violated by add-then-remove (seed -1743210188)', () => {
+  fc.assert(
+    fc.property(arbOpSequence(30), (ops) => {
+      const { graph } = freshGraph();
+      applyOps(graph, ops);
+      assertHierarchyInvariants(graph);
+    }),
+    { seed: -1743210188, path: '11:2:1:0', endOnFailure: true },
+  );
+});
+```
+
+This re-runs the *exact* shrunk counterexample. Keep it while you debug. Once the bug is fixed, delete the `{ seed, path }` options so the test returns to random sampling.
+
+If the seed reproduces reliably, the failure is deterministic (good — not flakiness).
 
 ### 2. Ground the Property
 
 Before assuming a bug, verify your property against authoritative sources:
 
-| Source | What It Tells You |
+| Source | What it tells you |
 |--------|-------------------|
-| **Type annotations** | Return type constraints, nullability |
-| **Docstrings** | Explicit guarantees, preconditions |
-| **Function name** | Semantic expectations (e.g., `sort` implies ordering) |
-| **Error handling** | What inputs should raise vs handle |
-| **Existing unit tests** | Implicit contracts maintainers expect |
-| **External docs/specs** | Protocol specs, format definitions |
+| **Type signatures** | Return type, nullability, narrowing guards (`hasComponent`) |
+| **TSDoc** | Explicit guarantees, preconditions |
+| **Function / invariant name** | `canAcceptChild` implies yes/no, nothing more |
+| **Error handling** | What inputs should throw vs be accepted silently |
+| **Existing unit tests** | Implicit contracts — if `scene-graph.test.ts` already covers `moveNode(id, id)` and expects `void`, your property should not assume it throws |
+| **Architecture docs** | `.oneagent/rules/packages-engine-architecture.md` etc. — these are auto-synced from package READMEs |
 
-**Example grounding check:**
-```python
-def normalize(s: str) -> str:
-    """Normalize a string to NFC form.
+**Example**: you write `expect(graph.getNode(removedId)).toBeUndefined()` and it fails. Before reporting: `SceneGraph.removeNode` TSDoc says "recursive — removes descendants". Does the counterexample hit a removed descendant? Yes → property is correct, report bug. Descendants were NOT in the subtree of `removedId`? Your property mis-reads the spec.
 
-    Args:
-        s: Input string (any unicode)
+### 3. Check Arbitrary Realism
 
-    Returns:
-        NFC-normalized string
-    """
-```
+Does the arbitrary generate inputs the function should actually handle?
 
-The docstring says "any unicode" - so null bytes should be valid input. The property is correctly grounded.
+**Red flags**:
+- Generating `BaseNode` shapes without required components (`transform`, `appearance`) — our tests always use `makeRect`/`makeFrame` factories that build valid nodes
+- Floats outside a realistic range (`rotation: 1e308`)
+- Op sequences that reference ids which never existed — our "hint modulo live list" pattern avoids this; if your arbitrary hardcodes ids, double-check
 
-### 3. Check Strategy Realism
-
-Does the strategy generate inputs the function should actually handle?
-
-**Red flags:**
-- Generating inputs outside documented domain
-- Missing constraints that real callers would have
-- Overly aggressive size/complexity
-
-**Questions to ask:**
-- Would real code pass this input?
-- Does the docstring exclude this case?
+**Questions to ask**:
+- Would production code ever pass this input?
+- Does the TSDoc exclude this case?
 - Is this a precondition violation, not a bug?
 
 ### 4. Classify the Failure
 
-| Symptom | Likely Cause | Action |
+| Symptom | Likely cause | Action |
 |---------|--------------|--------|
-| Fails on edge case not mentioned in spec | Ambiguous specification | Clarify with maintainer before reporting |
-| Fails on input that violates documented preconditions | Over-constrained strategy | Fix the strategy |
-| Property contradicts docstring or type hints | Wrong property | Fix the property |
-| Clear violation of documented guarantee | Genuine bug | Report with evidence |
-| Behavior differs from similar functions | Possible inconsistency | Investigate further |
+| Fails on an edge case not mentioned in TSDoc | Ambiguous spec | Clarify with a teammate / open discussion |
+| Fails on input that violates documented preconditions | Over-constrained arbitrary | Fix the arbitrary |
+| Property contradicts type signature or TSDoc | Wrong property | Fix the property |
+| Clear violation of documented guarantee | Genuine bug | Fix it, or mark with `it.fails(...)` if a fix is out of scope |
+| Behavior differs from a sibling function | Possible inconsistency | Investigate — might be a design decision |
 
 ### 5. Decide Action
 
-- **Test bug** → Fix the property or strategy, don't report
-- **Ambiguous spec** → Open discussion issue, not bug report
-- **Genuine bug** → Report with minimal reproducer and evidence
+- **Test bug** → fix the property or arbitrary; don't open an issue
+- **Ambiguous spec** → discuss and update the docstring / invariants list
+- **Genuine bug + can fix now** → fix and remove the regression repro's `{ seed, path }`
+- **Genuine bug + can't fix in this pass** → convert to `it.fails(...)` (see below) so it documents itself
+
+## Marking Known Bugs with `it.fails(...)`
+
+**Pattern**: vitest's `it.fails(name, fn)` passes iff the body throws. Use it to capture invariants that are currently violated by production code.
+
+```ts
+// Live example from apps/web/__tests__/invariants/selection.invariants.test.ts
+it.fails(
+  'I-Sel1: after removeNode, the removed id is NOT in selectedIds (EXPECTED FAIL — prune hook missing)',
+  () => {
+    graph.addNode(makeRect('a'));
+    useSelectionStore.getState().setSelection(['a']);
+    graph.removeNode('a');
+    expect([...useSelectionStore.getState().selectedIds]).not.toContain('a');
+  },
+);
+```
+
+Why this is better than a TODO or a commented-out test:
+- The bug is visible in the test run output (`✓ 1 expected to fail`)
+- The second someone fixes the prune hook, the body stops throwing → `.fails()` inverts → the test FAILS the build → the committer is forced to flip `.fails` back to `.it`
+- No silent regression window
+
+**Convention** — include "(EXPECTED FAIL — \<cause\>)" in the title so future maintainers don't misread it.
 
 ## Property Grounding Checklist
 
-Before reporting a failure as a bug, verify:
+Before reporting a failure as a genuine bug, verify:
 
-- [ ] Property matches documented return type
-- [ ] Property matches docstring guarantees
-- [ ] Input is within documented domain (preconditions met)
-- [ ] No `assume()` filtering out the failing case inappropriately
+- [ ] Property matches the documented return type
+- [ ] Property matches TSDoc guarantees
+- [ ] Input is within the documented domain (preconditions met)
+- [ ] No `.filter(...)` unintentionally generates the failing case
 - [ ] Checked existing tests don't contradict your property
-- [ ] Behavior contradicts docs, not just expectations
+- [ ] Behavior contradicts docs, not just personal expectations
+- [ ] You can reproduce with the printed `{ seed, path }`
 
 ## Bug Report Template
 
-When confident the failure is a genuine bug:
-
 ```markdown
 ## Summary
-[One-line description of the bug]
+[One-line description]
 
-## Minimal Reproducing Example
-```python
-# Shrunk by Hypothesis
-from mylib import affected_function
+## Minimal Reproducer
+```ts
+import fc from 'fast-check';
+import { freshGraph, makeRect } from './path/_arbitraries';
 
-def test_bug():
-    # Minimal failing input
-    result = affected_function('\x00')
-    # Expected vs actual
-    assert result >= 0  # Fails: got -1
+it('regression: I-H4 violated by …', () => {
+  fc.assert(
+    fc.property(arbOpSequence(30), (ops) => {
+      // ...
+    }),
+    { seed: -1743210188, path: '11:2:1:0' },
+  );
+});
 ```
 
-## Expected Behavior
-According to [docstring/spec/docs], the function should:
-- [Specific guarantee that was violated]
+## Expected
+According to [TSDoc / invariant spec / architecture doc], `<function>` must [specific guarantee].
 
-## Actual Behavior
-- [What actually happened]
+## Actual
+`<error message from expect()>`
 
 ## Evidence
-- Docstring states: "[relevant quote]"
-- Type signature promises: `-> PositiveInt`
+- TSDoc: "[relevant quote]"
+- Invariant list: `I-H4` in `_invariantChecks.ts`
 
 ## Environment
-- Library version: X.Y.Z
-- Python version: 3.X
-- Platform: [OS]
+- Package: `@repo/workspace`
+- Vitest version: X.Y
+- Node version: X.Y
 ```
 
 ## Real-World Failure Patterns
 
-### Numerical Instability
+### Observer-pipeline drain race (I-O family)
 
-**Symptom**: Distribution function returns negative probability.
+Property: `getRecentChangedNodeIds` returns all nodes modified since the last drain.
 
-```python
-@given(st.floats(min_value=0, max_value=1e308))
-def test_probability_non_negative(x):
-    prob = compute_probability(x)
-    assert prob >= 0  # Fails for x=1e-320
-```
+Observed failure: after adding a node and immediately polling, the id is missing. Grounding: the observer's `finally` clears `changedNodeIds` before the DirtyTracker polls. Fix: introduce a `pendingChangedNodeIds` accumulator that survives the finally. See regression test `regression: getRecentChangedNodeIds survives observer clear (pending accumulator)` in `scene-graph.invariants.test.ts`.
 
-**Grounding check**: Docstring says "returns probability in [0, 1]".
+### Shadow / index disagreement (I-H4)
 
-**Classification**: Genuine bug - documented guarantee violated.
+Property: `frame.components.children.childrenIds === graph.getChildIds(frame.id)`.
 
-### Iterator Off-by-One
+Observed failure: after `moveNode(a, dst)`, `src.children.childrenIds` still contains `a`. Grounding: Yjs-backed hierarchy uses `parentId + sys:index`; the shadow `childrenIds` on the frame must be re-projected on every mutation. Fix: re-project on add/move/remove. Regression test: `regression: moveNode updates old AND new parent childrenIds in one batch`.
 
-**Symptom**: Iterator skips elements or yields extra.
+### Selection-prune on delete (I-Sel1)
 
-```python
-@given(st.lists(st.integers()))
-def test_iterator_yields_all(xs):
-    result = list(custom_iterator(xs))
-    assert result == xs  # Fails: missing last element
-```
+Property: `selectedIds ⊆ existingNodeIds`.
 
-**Grounding check**: Iterator should yield all elements based on name/docs.
+Observed failure: after `removeNode(selected)`, the id lingers in `selectedIds`. Grounding: the selection store has no subscription to node removal. Status: currently marked `it.fails(...)` — the missing prune hook is a known open bug.
 
-**Classification**: Genuine bug if documented to iterate fully.
+### Roundtrip on edge cases
 
-### Hash/Equality Inconsistency
+Property: `deserialize(serialize(store)) === store`.
 
-**Symptom**: Equal objects have different hashes.
-
-```python
-@given(valid_objects())
-def test_hash_equality(obj):
-    obj2 = create_equal_copy(obj)
-    assert obj == obj2
-    assert hash(obj) == hash(obj2)  # Fails
-```
-
-**Grounding check**: Python requires `a == b` implies `hash(a) == hash(b)`.
-
-**Classification**: Genuine bug - violates language contract.
-
-### Roundtrip Failure on Edge Cases
-
-**Symptom**: Encode/decode doesn't preserve input.
-
-```python
-@given(st.text())
-def test_roundtrip(s):
-    assert decode(encode(s)) == s  # Fails for s='\uD800'
-```
-
-**Grounding check**: Is `'\uD800'` (lone surrogate) valid input?
-
-**Classification**:
-- If docs say "valid UTF-8 only" → Strategy bug, fix filter
-- If docs say "any string" → Genuine bug, report it
-
-### Format String Errors
-
-**Symptom**: String formatting crashes on certain inputs.
-
-```python
-@given(st.text())
-def test_format_safe(template):
-    format_message(template)  # Raises on '{unclosed'
-```
-
-**Grounding check**: Does function claim to handle arbitrary strings?
-
-**Classification**:
-- If user-facing, should handle gracefully → Genuine bug
-- If internal API with preconditions → Check preconditions met
+Observed failure: a `TypedValue<'color'>` with `{ kind: 'expression', expr: '' }` roundtrips to `undefined`. Grounding: DTCG format requires non-empty expressions — empty strings should be rejected at construction. Action: either tighten the arbitrary (`fc.string({ minLength: 1 })`) if the domain forbids empty expressions, or fix serialize to preserve them.
 
 ## When NOT to Report
 
 Do not report as bugs:
 
-1. **Precondition violations**: If docs say "positive integers only" and you passed -1
-2. **Undefined behavior**: Spec explicitly says behavior is undefined
-3. **Implementation details**: Relying on undocumented internal behavior
-4. **Platform-specific**: Bug only on unusual platform/version
-5. **Test artifact**: Failure disappears with realistic constraints
+1. **Precondition violations**: if TSDoc says "positive integer" and your arbitrary yielded `-1`
+2. **Undefined behavior**: spec explicitly says "result undefined when `clipContent: false` and descendants extend outside bounds"
+3. **Implementation details**: relying on undocumented internal behavior (ordering of map iteration, etc.)
+4. **Flakiness disappears with a realistic arbitrary**: probably a test-only artifact
 
 ## Confidence Threshold
 
 Report only when you can answer YES to all:
 
-1. Did you reproduce with a minimal example?
-2. Did you verify the property against docs/types/docstrings?
-3. Can you point to a specific documented guarantee that's violated?
+1. Did you reproduce with the printed `{ seed, path }`?
+2. Did you verify the property against types / TSDoc / architecture docs?
+3. Can you cite a specific documented guarantee that's violated?
 4. Is the failing input within the documented domain?
-5. Have you ruled out test bugs and ambiguous specs?
+5. Have you ruled out arbitrary bugs and ambiguous specs?
 
-If uncertain on any point, open a discussion first, not a bug report.
+If uncertain on any point, open a discussion or mark the test `it.fails(...)` with a clear "(EXPECTED FAIL — why)" — don't file a ghost bug.

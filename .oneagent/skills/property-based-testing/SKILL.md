@@ -1,42 +1,44 @@
 ---
 name: property-based-testing
-description: Provides guidance for property-based testing across multiple languages and smart contracts. Use when writing tests, reviewing code with serialization/validation/parsing patterns, designing features, or when property-based testing would provide stronger coverage than example-based tests.
+description: Provides guidance for property-based testing in this TypeScript monorepo using fast-check + vitest. Use when writing tests, reviewing code with serialization/validation/parsing patterns, designing features, or when property-based testing would provide stronger coverage than example-based tests.
 ---
 
 # Property-Based Testing Guide
 
 Use this skill proactively during development when you encounter patterns where PBT provides stronger coverage than example-based tests.
 
+**This monorepo's stack: `fast-check` + `vitest` + raw `fc.assert(fc.property(...))`.** See [references/libraries.md]({baseDir}/references/libraries.md) for why we don't use `@fast-check/vitest`.
+
 ## When to Invoke (Automatic Detection)
 
 **Invoke this skill when you detect:**
 
-- **Serialization pairs**: `encode`/`decode`, `serialize`/`deserialize`, `toJSON`/`fromJSON`, `pack`/`unpack`
-- **Parsers**: URL parsing, config parsing, protocol parsing, string-to-structured-data
-- **Normalization**: `normalize`, `sanitize`, `clean`, `canonicalize`, `format`
-- **Validators**: `is_valid`, `validate`, `check_*` (especially with normalizers)
-- **Data structures**: Custom collections with `add`/`remove`/`get` operations
-- **Mathematical/algorithmic**: Pure functions, sorting, ordering, comparators
-- **Smart contracts**: Solidity/Vyper contracts, token operations, state invariants, access control
+- **Serialization pairs**: `encode`/`decode`, `serialize`/`deserialize`, `toJSON`/`fromJSON`, `pack`/`unpack` (e.g. `serializeVariableStore` / `deserializeVariableStore`, `graph.snapshot()` / `graph.restore()`)
+- **Parsers**: expression parsers, DTCG flattening/unflattening, color space conversion
+- **Normalization**: `normalize`, `sanitize`, `canonicalize`, `format`
+- **Validators**: `canAcceptChild`, `canBindVariable`, `isInertContainer`, `hasComponent`
+- **Data structures**: `SceneGraph` CRUD, `VariableStore` mutations, observer pipelines
+- **Geometry / algorithms**: `computeResize`, `computeRotate`, `hitTest`, `findFrameAtPoint`, coordinate conversions
+- **State machines**: any stateful object with invariants (`SceneGraph`, selection store, renderer shape map)
 
 **Priority by pattern:**
 
 | Pattern | Property | Priority |
 |---------|----------|----------|
-| encode/decode pair | Roundtrip | HIGH |
-| Pure function | Multiple | HIGH |
-| Validator | Valid after normalize | MEDIUM |
-| Sorting/ordering | Idempotence + ordering | MEDIUM |
-| Normalization | Idempotence | MEDIUM |
-| Builder/factory | Output invariants | LOW |
-| Smart contract | State invariants | HIGH |
+| encode/decode pair (`serialize`/`deserialize`, snapshot/restore) | Roundtrip | HIGH |
+| Pure function (geometry, coordinate conversion) | Multiple | HIGH |
+| Stateful mutation sequence (`SceneGraph` ops, `VariableStore`) | Invariants after every step | HIGH |
+| Validator (`canAcceptChild`, `canBindVariable`) | Monotone / composable | MEDIUM |
+| Sorting / reorder | Idempotence + membership preservation | MEDIUM |
+| Normalization (color spaces, path resolution) | Idempotence | MEDIUM |
+| Factory (`createNode`, `createInstance`) | Output invariants | LOW |
 
 ## When NOT to Use
 
 Do NOT use this skill for:
-- Simple CRUD operations without transformation logic
+- Simple getters/setters without transformation logic
 - One-off scripts or throwaway code
-- Code with side effects that cannot be isolated (network calls, database writes)
+- Side-effectful code that cannot be isolated (PIXI rendering into a real GPU context, network calls)
 - Tests where specific example cases are sufficient and edge cases are well-understood
 - Integration or end-to-end testing (PBT is best for unit/component testing)
 
@@ -44,16 +46,16 @@ Do NOT use this skill for:
 
 | Property | Formula | When to Use |
 |----------|---------|-------------|
-| **Roundtrip** | `decode(encode(x)) == x` | Serialization, conversion pairs |
-| **Idempotence** | `f(f(x)) == f(x)` | Normalization, formatting, sorting |
-| **Invariant** | Property holds before/after | Any transformation |
-| **Commutativity** | `f(a, b) == f(b, a)` | Binary/set operations |
-| **Associativity** | `f(f(a,b), c) == f(a, f(b,c))` | Combining operations |
-| **Identity** | `f(x, identity) == x` | Operations with neutral element |
-| **Inverse** | `f(g(x)) == x` | encrypt/decrypt, compress/decompress |
-| **Oracle** | `new_impl(x) == reference(x)` | Optimization, refactoring |
-| **Easy to Verify** | `is_sorted(sort(x))` | Complex algorithms |
-| **No Exception** | No crash on valid input | Baseline property |
+| **Roundtrip** | `decode(encode(x)) === x` | `graph.snapshot()`/`graph.restore()`, DTCG serialization, undo |
+| **Idempotence** | `f(f(x)) === f(x)` | Normalization, `reorderChildren` with same order, `normalize` |
+| **Invariant** | Property holds before/after | Any `SceneGraph` op sequence |
+| **Commutativity** | `f(a, b) === f(b, a)` | Binary/set operations |
+| **Associativity** | `f(f(a,b), c) === f(a, f(b,c))` | Combining transforms |
+| **Identity** | `f(x, identity) === x` | Operations with neutral element |
+| **Inverse** | `f(g(x)) === x` | `worldToScreen`/`screenToWorld`, `rgbaToHsva`/`hsvaToRgba` |
+| **Oracle** | `newImpl(x) === referenceImpl(x)` | Refactoring, optimizations |
+| **Easy to Verify** | `isSorted(sort(x))` | Complex algorithms |
+| **No Exception** | No throw on valid input | Baseline — weakest property |
 
 **Strength hierarchy** (weakest to strongest):
 No Exception → Type Preservation → Invariant → Idempotence → Roundtrip
@@ -77,47 +79,43 @@ TASK: Reviewing existing PBT tests
   → Read [{baseDir}/references/reviewing.md]({baseDir}/references/reviewing.md) (quality checklist and anti-patterns)
 
 TASK: Test failed, need to interpret
-  → Read [{baseDir}/references/interpreting-failures.md]({baseDir}/references/interpreting-failures.md) (failure analysis and bug classification)
+  → Read [{baseDir}/references/interpreting-failures.md]({baseDir}/references/interpreting-failures.md) (failure analysis, reproducing with seed + path)
+
+TASK: Canvas / scene-graph / renderer / selection invariants
+  → Read [{baseDir}/references/scene-graph-patterns.md]({baseDir}/references/scene-graph-patterns.md) (monorepo-specific patterns with live references)
 
 TASK: Need library reference
-  → Read [{baseDir}/references/libraries.md]({baseDir}/references/libraries.md) (PBT libraries by language, includes smart contract tools)
+  → Read [{baseDir}/references/libraries.md]({baseDir}/references/libraries.md) (fast-check + vitest; why no `@fast-check/vitest`)
 ```
 
 ## How to Suggest PBT
 
 When you detect a high-value pattern while writing tests, **offer PBT as an option**:
 
-> "I notice `encode_message`/`decode_message` is a serialization pair. Property-based testing with a roundtrip property would provide stronger coverage than example tests. Want me to use that approach?"
+> "I notice `serializeVariableStore` / `deserializeVariableStore` is a serialization pair. Property-based testing with a roundtrip property would provide stronger coverage than example tests. Want me to use that approach?"
 
-**If codebase already uses a PBT library** (Hypothesis, fast-check, proptest, Echidna), be more direct:
+**This codebase already uses fast-check** — be direct rather than asking:
 
-> "This codebase uses Hypothesis. I'll write property-based tests for this serialization pair using a roundtrip property."
+> "This codebase uses fast-check. I'll write property-based tests for this pair using a roundtrip property, following the pattern in `packages/workspace/__tests__/invariants/`."
 
 **If user declines**, write good example-based tests without further prompting.
-
-## When NOT to Use PBT
-
-- Simple CRUD without complex validation
-- UI/presentation logic
-- Integration tests requiring complex external setup
-- Prototyping where requirements are fluid
-- User explicitly requests example-based tests only
 
 ## Red Flags
 
 - Recommending trivial getters/setters
 - Missing paired operations (encode without decode)
-- Ignoring type hints (well-typed = easier to test)
-- Overwhelming user with candidates (limit to top 5-10)
+- Ignoring types — in TS the strategies write themselves from the signature
+- Overwhelming the user with candidates (limit to top 5–10)
 - Being pushy after user declines
 
 ## Rationalizations to Reject
 
 Do not accept these shortcuts:
 
-- **"Example tests are good enough"** - If serialization/parsing/normalization is involved, PBT finds edge cases examples miss
-- **"The function is simple"** - Simple functions with complex input domains (strings, floats, nested structures) benefit most from PBT
-- **"We don't have time"** - PBT tests are often shorter than comprehensive example suites
-- **"It's too hard to write generators"** - Most PBT libraries have excellent built-in strategies; custom generators are rarely needed
-- **"The test failed, so it's a bug"** - Failures require validation; see [interpreting-failures.md]({baseDir}/references/interpreting-failures.md)
-- **"No crash means it works"** - "No exception" is the weakest property; always push for stronger guarantees
+- **"Example tests are good enough"** — if serialization/parsing/normalization is involved, PBT finds edge cases examples miss
+- **"The function is simple"** — simple functions with complex input domains (strings, floats, nested `BaseNode`s) benefit most from PBT
+- **"We don't have time"** — PBT tests are often shorter than comprehensive example suites, and `fc.commands` lets a single ~30-line property replace dozens of scenarios
+- **"It's too hard to write generators"** — fast-check has excellent built-in arbitraries; our `_arbitraries.ts` files are ~200 lines and cover a whole surface
+- **"The test failed, so it's a bug"** — failures require validation; see [interpreting-failures.md]({baseDir}/references/interpreting-failures.md)
+- **"No crash means it works"** — "no exception" is the weakest property; always push for stronger guarantees
+- **"We'll fix the bug later"** — mark it with `it.fails(...)` so the moment it's fixed the test forces you to upgrade back to `it(...)`. See [scene-graph-patterns.md]({baseDir}/references/scene-graph-patterns.md).
