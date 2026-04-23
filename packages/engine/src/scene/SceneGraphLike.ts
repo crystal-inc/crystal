@@ -28,6 +28,8 @@ export interface SceneGraphLike {
   getRootIds(): readonly string[];
   getAllNodes(): ReadonlyMap<string, BaseNode>;
   getVersion(): number;
+  /** Ids changed during the most recent observer batch. Empty outside a batch. */
+  getRecentChangedNodeIds(): ReadonlySet<string>;
 
   // --- Writes ---
   addNode(node: BaseNode, parentId?: string | null, index?: number): void;

@@ -21,7 +21,7 @@ export function createStateProvider(): CanvasStateProvider {
   return {
     // Scene reads
     getScene: () => {
-      const { graph } = useSceneStore.getState();
+      const graph = requireGraph();
       return { nodes: graph.getAllNodes(), rootIds: graph.getRootIds() };
     },
     getGraph: () => requireGraph(),

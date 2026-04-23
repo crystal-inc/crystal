@@ -5,7 +5,7 @@ import { BaseRenderer } from './RenderingLayer';
 import type { DirtyFlags } from '../types';
 import type { Point, HandlePosition } from '@repo/engine/geometry';
 import type { BaseNode } from '@repo/engine/nodes';
-import type { SceneGraph } from '@repo/engine/scene';
+import type { SceneGraphLike } from '@repo/engine/scene';
 import {
   SELECTION_HANDLE_SIZE,
   SELECTION_ROTATE_ZONE,
@@ -83,7 +83,7 @@ export class SelectionRenderer extends BaseRenderer {
 
   private drawDropTarget(
     frameId: string,
-    graph: SceneGraph,
+    graph: SceneGraphLike,
     viewport: { x: number; y: number; scale: number },
     selectionColor: number,
   ): void {
@@ -103,7 +103,7 @@ export class SelectionRenderer extends BaseRenderer {
 
   private drawSingleSelection(
     selectedIds: Set<string>,
-    graph: SceneGraph,
+    graph: SceneGraphLike,
     viewport: { x: number; y: number; scale: number },
     selectionColor: number,
   ): void {
@@ -171,7 +171,7 @@ export class SelectionRenderer extends BaseRenderer {
 
   private drawMultiSelection(
     selectedIds: Set<string>,
-    graph: SceneGraph,
+    graph: SceneGraphLike,
     viewport: { x: number; y: number; scale: number },
     selectionColor: number,
   ): void {
