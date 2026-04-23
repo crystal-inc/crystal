@@ -1,69 +1,121 @@
 # @repo/ui-kit
 
-Shared React component library for design tool UI. Purely presentational — no state management, all data flows via props and callbacks.
+Shared React component library for the editor. Purely presentational — data in through props, events out through callbacks. No state management, no domain logic, no imports from `@repo/engine` or `@repo/workspace`.
 
-**Dependencies:** `@repo/paint` (color types/conversions), `lucide-react` (icons), `clsx` (class names)
+**Dependencies:** `@repo/paint` (color types + conversions), `lucide-react` (icons), `clsx` (class names), React 19.
 
-## Architecture
-
-### Granular Path Exports
-
-No top-level barrel — each component is exported individually via `package.json` exports. Import paths mirror the directory structure:
-
-```ts
-import { cn } from '@repo/ui-kit/utils/cn'
-import { IconButton } from '@repo/ui-kit/buttons/IconButton'
-import { Panel } from '@repo/ui-kit/containers/Panel'
-import { ScrubInput } from '@repo/ui-kit/inputs/ScrubInput'
-import { Section } from '@repo/ui-kit/layout/Section'
-import { ColorPickerPopover, ColorSwatch, GradientPanel } from '@repo/ui-kit/color'
-import { DragProvider, useDraggable } from '@repo/ui-kit/list/drag'
-```
-
-### CSS Variable Theming
-
-All components use CSS custom properties — no hardcoded colors:
-
-- Glass morphism: `--glass-bg`, `--glass-blur`, `--glass-border`, `--glass-shadow`
-- Inputs: `--panel-input-bg`, `--panel-separator`
-- Text: `--foreground`, `--foreground-muted`, `--foreground-secondary`
-- Surfaces: `--color-surface-tertiary`
-
-## Structure
+## Folder layout
 
 ```
 src/
-  utils/              — cn() class name helper (clsx wrapper)
-  buttons/            — icon buttons with variant support
-  containers/         — glass morphism containers (Panel, Pill, Popover)
-  inputs/             — numeric scrub input, hex input, select, color picker
-  layout/             — Row, Section (collapsible), PropertyGrid, PropertyStack
-  color/              — full color picker system (barrel export)
-  list/drag/          — framework-agnostic drag system + React bindings
+├── utils/
+│   └── cn.ts                   — clsx wrapper
+├── hooks/                      — reusable React hooks (pointer tracking, portals, etc.)
+├── icons/                      — inline SVG icons (beyond lucide)
+├── buttons/
+│   └── IconButton.tsx          — variant-aware icon button
+├── containers/                 — glass morphism surfaces
+│   ├── Glass.tsx               — applies styling to child via cloneElement (no wrapper div)
+│   ├── Panel.tsx
+│   ├── Pill.tsx
+│   ├── Popover.tsx
+│   └── Dialog.tsx
+├── inputs/
+│   ├── Input/                  — base text input (folder for variants)
+│   ├── HexInput.tsx
+│   ├── Select.tsx
+│   ├── InputRow.tsx
+│   └── ColorPicker.tsx         — inline picker (non-popover)
+├── layout/
+│   ├── Row.tsx                 — labeled row primitive
+│   ├── Section.tsx             — collapsible section
+│   └── PropertyGrid.tsx
+├── overlays/
+│   └── context-menu/           — portal-based menus
+├── color/                      — full color picker system
+│   ├── ColorPickerPopover.tsx  — top-level entry (tabbed solid/gradient picker)
+│   ├── ColorSwatch.tsx
+│   ├── SaturationBrightnessArea.tsx
+│   ├── HueSlider.tsx, AlphaSlider.tsx
+│   ├── GradientPanel.tsx, GradientStopBar.tsx
+│   ├── ColorInputs.tsx         — hex / R / G / B / A fields
+│   ├── paintToCss.ts           — Paint → CSS gradient string for DOM preview
+│   └── checkerboard.ts         — alpha-channel preview background
+└── list/
+    └── drag/                   — framework-agnostic drag system + React bindings
+        ├── DragManager.ts      — core (no React)
+        ├── DragProvider.tsx
+        └── useDraggable.ts
 ```
 
-## Key Patterns
+## Imports (granular subpaths)
 
-### Glass Morphism via `cloneElement`
+No top-level barrel. Each component is exported under its own path:
 
-`Glass` applies CSS variable styling directly onto its child element — no extra wrapper div. `Panel`, `Pill`, and `Popover` compose it for different shapes.
+```ts
+import { cn } from '@repo/ui-kit/utils/cn';
+import { IconButton } from '@repo/ui-kit/buttons/IconButton';
+import { Panel } from '@repo/ui-kit/containers/Panel';
+import { ScrubInput } from '@repo/ui-kit/inputs/ScrubInput';
+import { Row, Section } from '@repo/ui-kit/layout';
+import { ColorPickerPopover, ColorSwatch, GradientPanel } from '@repo/ui-kit/color';
+import { DragProvider, useDraggable } from '@repo/ui-kit/list/drag';
+```
 
-### Color System
+Benefits: explicit imports mirror the directory structure, tree-shaking works per component, and renaming a file surfaces as a broken import (not a silent barrel change).
 
-Full-featured color picker built on `@repo/paint` for all conversions (RGBA, HSVA, HSLA, Hex, CSS). Supports solid colors and gradient types (linear, radial, angular, diamond). Main entry point is `ColorPickerPopover` — portal-based popover with tab interface.
+## Key patterns
 
-### Drag-and-Drop System
+### Glass morphism via `cloneElement`
 
-Framework-agnostic core (`DragManager`) + thin React bindings (`DragProvider`, `useDraggable`). Used for layer tree reordering.
+`Glass` applies styling directly to its child element using `cloneElement` — no extra wrapper `div`. `Panel`, `Pill`, `Popover` compose it for their shapes. CSS variables drive the look: `--glass-bg`, `--glass-blur`, `--glass-border`, `--glass-shadow`.
 
-- Activation distance threshold prevents accidental drags
-- `getDragGroup` callback resolves which items move together
-- No built-in reordering logic — consumer implements drop behavior
-- `callbacksRef` pattern keeps fresh callbacks without recreating DragManager
+### CSS variable theming
 
-## Design Decisions
+Every component reads from CSS custom properties — zero hardcoded colors. The consuming app sets the variables (light/dark modes); components adapt without code changes.
 
-- **No state management** — purely presentational, ready for any React app
-- **Pointer Events API** — not Mouse API, for better multi-touch support
-- **Pointer capture** — smooth dragging that works outside element bounds
-- **Granular exports** — tree-shakeable, explicit imports mirror directory structure
+Common variable groups:
+- **Glass** — `--glass-bg`, `--glass-blur`, `--glass-border`, `--glass-shadow`
+- **Inputs** — `--panel-input-bg`, `--panel-separator`
+- **Text** — `--foreground`, `--foreground-muted`, `--foreground-secondary`
+- **Surfaces** — `--color-surface-tertiary`
+
+### Color picker system
+
+`ColorPickerPopover` is the top-level entry. Portal-based popover with tabs for solid vs gradient. Built on `@repo/paint` for all conversions (`rgbaToHsva`, `hsvaToRgba`, `rgbaToHex`, `hexToRgba`). Gradient editor lets users add/remove/reorder stops via `GradientStopBar`.
+
+Everything below the popover is a pure controlled component — props-in (`paint`, `onChange`), callback-out. No internal state beyond picker-local interaction (e.g., which stop is being dragged).
+
+### Drag system
+
+Framework-agnostic `DragManager` handles the raw pointer events, distance threshold, and pointer-capture. `DragProvider` + `useDraggable` are thin React bindings on top. Consumers register via `useDraggable({ id, getDragGroup, onDrop })`.
+
+- Activation distance threshold prevents accidental drags.
+- `getDragGroup(id)` callback resolves which items move together (used by the layer-panel multi-select).
+- No built-in reordering logic — the consumer implements drop behavior in `onDrop`.
+- `callbacksRef` pattern keeps callbacks fresh across renders without recreating the `DragManager`.
+
+Used by the layer tree in `apps/web`.
+
+### Numeric `ScrubInput`
+
+Numeric input that supports drag-to-change. Holds focus for keyboard typing, switches to `pointerdown`-drag when the user grabs the field. Used for every numeric property in the inspector (x/y/w/h/rotation, opacity, font size, etc.). Includes alt-for-fine and shift-for-coarse multipliers.
+
+### Dialogs & popovers
+
+`Dialog` and `Popover` render through portals with their own `IntersectionObserver`-based repositioning. `Popover` accepts an anchor rect; `ColorPickerPopover` computes one from the click target.
+
+## Design rules
+
+- **No state management library** — purely presentational, ready for any React app.
+- **Pointer Events API** everywhere, not Mouse API. Multi-touch works without extra glue.
+- **Pointer capture** on drag so tracking continues outside the element bounds.
+- **Granular exports** — tree-shakeable, imports mirror folder structure.
+- **No domain imports** — ui-kit depends on `@repo/paint` for color types; never on `@repo/engine` or higher.
+
+## Testing
+
+```bash
+pnpm ui-kit:test
+pnpm ui-kit:test:watch
+```

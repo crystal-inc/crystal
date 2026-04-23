@@ -1,48 +1,93 @@
 # @repo/renderer
 
-PixiJS-based canvas rendering engine for a design tool. Plugin-based architecture with dependency inversion — no direct state management imports.
+PixiJS rendering engine for the design tool. Plugin-based, dependency-inverted — the renderer never imports stores, frameworks, or the document layer. Everything it needs arrives through two injected providers.
 
-**Dependencies:** `@repo/engine` (domain model), `pixi.js` (rendering)
+**Dependencies:** `@repo/engine` (domain types, geometry, snapping), `@repo/paint` (colors), `pixi.js`.
 
-## Architecture
-
-### Dependency Inversion via CanvasStateProvider
-
-The renderer never imports Zustand or any state management library. All reads and writes go through the `CanvasStateProvider` interface — the consuming app (e.g., `apps/web`) provides an adapter that bridges its state stores to this interface.
+## Dependency inversion
 
 ```
-apps/web (Zustand stores)
-    └── stateProvider.ts  ← implements CanvasStateProvider
-            └── @repo/renderer  ← reads/writes via interface
-                    └── @repo/engine   ← domain model
+apps/web (Zustand stores + WorkspaceDoc)
+    └── core/engine/stateProvider.ts     ← implements CanvasStateProvider
+    └── core/engine/presenceProvider.ts  ← implements PresenceProvider
+            └── @repo/renderer
+                    └── @repo/engine
 ```
 
-### Plugin-Based Three-Layer Architecture
+Two interfaces consumers must implement:
 
-All extensions implement `EnginePlugin` (name + init + destroy). The engine has three layers:
+- **`CanvasStateProvider`** — read/write access to the scene, selection, viewport, theme, active tool, editing state, variable store, canvas background. Plus `commit(label, fn)` for labeled write batches.
+- **`PresenceProvider`** — ephemeral per-user gesture overlays (drag, resize, rotate, corner-radius). Read + write local presence, subscribe to remote presences (multiplayer-ready).
+
+The renderer reads both on every frame via the `DirtyTracker` poll loop.
+
+## Folder layout
 
 ```
-CanvasEngine
-├── SystemLayer      — per-frame logic (viewport sync, cursor)
-├── InteractionLayer — priority-based input routing (pointer, keyboard)
-└── RenderingLayer   — conditional rendering based on DirtyFlags
+src/
+├── core/                       — engine orchestration
+│   ├── EnginePlugin.ts         — EngineContext + base EnginePlugin interface
+│   ├── EngineLayer.ts          — generic plugin container (register/init/destroy)
+│   ├── DirtyTracker.ts         — per-frame state diffing → DirtyFlags
+│   ├── PresenceProvider.ts     — gesture presence interface + types
+│   ├── effectiveTransform.ts   — merge presence overrides with committed transforms
+│   └── KeyboardEmitter.ts      — shared keyboard event bus
+├── systems/                    — per-frame derived-state maintenance
+│   ├── ViewportManager.ts
+│   ├── CursorManager.ts
+│   └── ComponentSetResizer.ts
+├── interactions/               — input routing
+│   ├── InteractionLayer.ts     — priority-based handler dispatch
+│   ├── CanvasInteraction.ts    — gesture interface (world-space coords)
+│   ├── TextEditingManager.ts
+│   ├── EyedropperHandler.ts
+│   ├── handlers/               — top-level InputHandlers (navigation, selection, creation, keyboard, clipboard)
+│   ├── gestures/               — world-space gestures (drag, transform, corner-radius, marquee, path-edit, creation)
+│   └── helpers/                — DragTracker and gesture-local utilities
+├── rendering/                  — renderers (produce PixiJS display objects)
+│   ├── RenderingLayer.ts
+│   ├── NodeSyncRenderer.ts     — mirrors scene graph → shapes
+│   ├── SelectionRenderer.ts
+│   ├── BackgroundRenderer.ts
+│   ├── CornerRadiusRenderer.ts
+│   ├── MarqueeRenderer.ts
+│   ├── InstanceRenderer.ts     — texture-snapshot instance rendering
+│   ├── SnapRenderer.ts
+│   ├── PathEditRenderer.ts
+│   ├── PenPreviewRenderer.ts, PencilPreviewRenderer.ts
+│   ├── GradientPatternCache.ts
+│   └── helpers/                — SizeLabel and draw helpers
+├── shapes/                     — per-node-type display object builders
+│   ├── BaseShape.ts            — template-method base (applyTransform, drawFills, drawStrokes, effects)
+│   ├── RectShape.ts, EllipseShape.ts, FrameShape.ts, TextShape.ts,
+│   ├── LineShape.ts, ArrowShape.ts, ImageShape.ts, PathShape.ts
+│   ├── ShapeFactory.ts         — nodeType → constructor registry
+│   ├── TextMeasurer.ts, textAlign.ts, applyEffects.ts, helpers.ts
+├── traits/                     — reusable shape mixins
+│   ├── ClipRegion.ts           — child container + mask for clipContent frames
+│   ├── ImageLoader.ts          — async texture loading
+│   └── DashedBorder.ts
+├── shortcuts/                  — declarative keyboard shortcuts
+├── config.ts                   — canvas constants (SELECTION_HANDLE_SIZE, MIN_SCALE, …)
+└── types.ts                    — CanvasStateProvider, DirtyFlags, shape traits
 ```
 
-### CanvasEngine Orchestrator
+## Orchestration
 
-Thin orchestrator that:
-1. Creates PixiJS Application with 3 Container layers (background, content, ui)
-2. Initializes DirtyTracker + EngineContext
-3. Calls `initAll()` on all three layers
-4. Runs a manual rAF loop: `poll() → flush() → systems.update() → rendering.render(dirty)`
-5. Routes pointer events to InteractionLayer
+`CanvasEngine` (in `core/EnginePlugin.ts`) is a thin orchestrator:
+
+1. Creates a PixiJS `Application` with three `Container` layers: **background** (dot grid, bg color), **content** (scene nodes, affected by viewport transform), **ui** (selection handles, labels, snap guides — screen-space).
+2. Builds an `EngineContext` with references to those layers, the state provider, the presence provider, and the `DirtyTracker`.
+3. Calls `initAll()` on `systems`, `interactions`, `rendering` layers in order.
+4. Runs a rAF loop: `dirtyTracker.poll()` → `flush()` → `systems.update(dirty)` → `rendering.render(dirty)`.
+5. Routes pointer events to `InteractionLayer`.
 
 ```ts
 const engine = new CanvasEngine();
 engine.systems.register(new ViewportManager());
 engine.rendering.register(new NodeSyncRenderer(shapeFactory));
 engine.interactions.register(new NavigationHandler());
-await engine.init(containerDiv, stateProvider);
+await engine.init(containerDiv, stateProvider, presenceProvider);
 // ...
 engine.destroy();
 ```
@@ -53,18 +98,15 @@ Every plugin receives this on `init()`:
 
 ```ts
 interface EngineContext {
-  app: Application;              // PixiJS app
+  app: Application;
   canvas: HTMLCanvasElement;
-  layers: {
-    background: Container;       // dot grid, bg color
-    content: Container;          // scene nodes (affected by viewport transform)
-    ui: Container;               // selection handles, labels (screen-space)
-  };
-  state: CanvasStateProvider;    // all state reads/writes
+  layers: { background: Container; content: Container; ui: Container };
+  state: CanvasStateProvider;
+  presence: PresenceProvider;
   dirtyTracker: {
     flush(): DirtyFlags;
     markAll(): void;
-    markNode(id: string): void;  // targeted re-render
+    markNode(id: string): void;
   };
   getRenderer<T>(name: string): T | undefined;  // cross-plugin access
 }
@@ -72,183 +114,78 @@ interface EngineContext {
 
 ## DirtyTracker
 
-Poll-based change detection. Compares SceneGraph version, viewport, selection, tool, and theme snapshots each frame.
+Polls state + presence each frame, diffs against a snapshot, emits a compact `DirtyFlags`:
 
 ```ts
 interface DirtyFlags {
   isEmpty: boolean;
-  nodes: Set<string>;    // dirty node IDs, '__all__' = full sync
+  nodes: Set<string>;           // dirty node ids; '__all__' = full sync
   viewport: boolean;
   selection: boolean;
   background: boolean;
   cursor: boolean;
+  editing: boolean;
+  variables: boolean;
+  presence: boolean;
 }
 ```
 
-- `poll()` — diffs current state vs snapshot, sets flags
-- `flush()` — returns flags and resets
-- `markNode(id)` — targeted dirty marking from interactions
-- `markAll()` — force full repaint
+Page switch (new `SceneGraph` reference) triggers `__all__`. Per-node changes populate `nodes` precisely via `graph.getRecentChangedNodeIds()`. Renderers gate their work with `shouldUpdate(dirty)` and skip when their inputs are unchanged.
 
-## Systems
+## Presence (gesture preview)
 
-Implement `EngineSystem` (EnginePlugin + `update()`). Called every frame.
-
-| System | Responsibility |
-|--------|---------------|
-| `ViewportManager` | Syncs viewport state (x, y, scale) to content layer transform |
-| `CursorManager` | Maps active tool to CSS cursor. Supports temporary cursor override |
-| `ComponentSetResizer` | Auto-resizes ComponentSet to fit variant children + padding. Skips when graph version unchanged |
-
-## Components & Instances (Rendering)
-
-### InstanceRenderer
-
-Separate rendering plugin (registered after `NodeSyncRenderer`). Instances have no children in the scene graph — `InstanceRenderer` mirrors variant content via texture snapshots:
-
-1. After `NodeSyncRenderer` updates variant shapes, `InstanceRenderer` runs
-2. For each instance: finds the active variant's shape, calls `renderer.generateTexture(container)` to create a GPU texture
-3. Creates a `Sprite(texture)` in the instance's child container
-4. Textures are **cached per variant** — multiple instances of the same variant share one texture
-5. Regeneration only happens when the variant or its descendants are in `DirtyFlags`
-
-### DashedBorder trait
-
-Renders the ComponentSet outline as a dashed border. When >1 variant:
-
-- Computes **rectilinear union** of variant rects (with padding) — produces an L/staircase shape
-- Groups bands with similar edges (threshold-based) to avoid notches between aligned variants
-- Draws dashed lines along straight segments, solid rounded arcs at corners
-- When only 1 variant: no border shown
-
-### ComponentSetResizer system
-
-Runs every frame (when graph version changed). For each ComponentSet:
-- Computes local bounding box of variant children + padding (`COMPONENT_SET_PADDING`)
-- Adjusts ComponentSet position and size, shifts variant local coords to keep world positions stable
-
-### Interaction helpers
-
-| Helper | Purpose |
-|--------|---------|
-| `DuplicateOnDrag` | Alt+drag: variant → create instance, ComponentSet → deep clone, regular node → deep clone |
-| `MultiSelectDrag` | Caches start positions of all selected nodes, moves them by same delta |
-| `DragSnapHelper` | Computes snap on combined bounding box of all dragged nodes |
-
-### Keyboard shortcuts (`shortcuts/`)
-
-Declarative shortcut system. `shortcuts.ts` defines array of `{ key, modifiers, action }`. `KeyboardHandler` dispatches matches. Key matching uses `e.code` as fallback for `e.key` (macOS Alt changes key to special characters).
-
-### isInertContainer
-
-ComponentSets are invisible to snapping, drop targets, and hit testing (via `isInertContainer` guard in engine). `hitTest` skips them as targets but traverses their children. `getSnapTargets` excludes them from snap targets and parent snapping.
-
-## Interactions
-
-### InteractionLayer
-
-Priority-based routing. On `pointerdown`, iterates handlers by priority (highest first), calls `canHandle()`, routes to the first match. Tracks active handler for `pointermove`/`pointerup`.
-
-### Handlers vs Gestures
-
-```
-interactions/
-├── InteractionLayer.ts       — routing + InputHandler interface
-├── CanvasInteraction.ts      — gesture interface (world-space coords)
-├── handlers/                 — top-level InputHandler implementations
-│   ├── NavigationHandler     — pan/zoom (priority 100)
-│   ├── CreationHandler       — draw new shapes (priority 75)
-│   ├── SelectionHandler      — bridges to gesture chain (priority 50)
-│   ├── KeyboardHandler       — delete/backspace (priority 0)
-│   └── ClipboardHandler      — paste/drop images (priority 0)
-├── gestures/                 — CanvasInteraction implementations
-│   ├── CornerRadiusInteraction
-│   ├── TransformInteraction  — resize/rotate/scale handles
-│   ├── NodeDragInteraction/  — co-located folder: main file + its internal pieces
-│   │   ├── _NodeDragInteraction  — the gesture (coordinator)
-│   │   ├── MultiSelectDrag       — start positions + move others by delta
-│   │   ├── DragSnapHelper        — snap on combined bounding box
-│   │   ├── DropHighlight         — frame highlight during drag
-│   │   ├── FrameEnterDwell       — dwell timer before reparent
-│   │   ├── AltDragDuplicator     — deferred alt-drag duplication
-│   │   └── DuplicateOnDrag       — clone / createInstance dispatch
-│   └── MarqueeInteraction    — rubber-band selection
-└── helpers/
-    └── DragTracker           — generic pointer tracker (start + delta + threshold)
-```
-
-**Handlers** receive raw `(PointerEvent, HTMLCanvasElement)`.
-**Gestures** receive `(PointerEvent, worldPoint: Point, canvasRect: DOMRect)`.
-**SelectionHandler** bridges between them — converts screen coords to world coords via `screenToWorld()`, then chains gestures: CornerRadius → Transform → NodeDrag → Marquee.
-
-## Rendering
-
-### BaseRenderer
+Transform gestures — `NodeDragInteraction`, `TransformInteraction`, `CornerRadiusInteraction` — DO NOT write to the scene graph during the drag. They write to `presence` every frame:
 
 ```ts
-abstract class BaseRenderer implements EnginePlugin {
-  abstract shouldUpdate(dirty: DirtyFlags): boolean;  // check if this renderer needs work
-  abstract update(dirty: DirtyFlags): void;           // do the work
-}
+ctx.presence.setLocalPresence({
+  gestureId,
+  kind: 'drag' | 'resize' | 'rotate' | 'scale' | 'corner-radius',
+  nodeIds: [...],
+  overrides: new Map([[id, { x, y, width, height, rotation, cornerRadius }]]),
+});
 ```
 
-### Renderers
+`NodeSyncRenderer`, `SelectionRenderer`, `CornerRadiusRenderer` merge overrides with committed transforms via `effectiveTransform.ts` helpers (`getEffectiveWorldTransform`, `getEffectiveLocalSize`). On `pointerup` the gesture commits once:
 
-| Renderer | Layer | Triggers on |
-|----------|-------|-------------|
-| `BackgroundRenderer` | background | viewport, background |
-| `NodeSyncRenderer` | content | nodes |
-| `SelectionRenderer` | ui | selection, nodes, viewport |
-| `MarqueeRenderer` | ui | imperative (setMarquee) |
-| `CornerRadiusRenderer` | ui | selection, nodes, viewport |
-| `CreationPreviewRenderer` | ui | imperative (setPreview) |
-| `helpers/SizeLabel` | — | helper used by SelectionRenderer |
+```ts
+ctx.state.commit('Move', () => {
+  for (const id of selectedIds) {
+    ctx.state.graph.updateComponent(id, 'transform', { x: finalX, y: finalY });
+  }
+});
+ctx.presence.setLocalPresence(null);
+```
 
-### NodeSyncRenderer
+This produces exactly one undo stack entry per gesture and keeps the architecture ready for multiplayer `y-protocols/awareness` sync (remote peers' `getRemotePresences()` map renders as ghost previews).
 
-The core renderer. Maintains a `Map<string, BaseShape>` mirroring the SceneGraph:
-- Creates shapes via `ShapeFactory` for new nodes
-- Calls `shape.update(node)` for changed nodes
-- Destroys shapes for removed nodes
-- Traverses rootIds → children recursively, mounting shapes to correct parent containers
-- FrameShape exposes `getChildContainer()` for nesting children under clip mask
+**Override coordinates are LOCAL (parent-relative), not world.** Drag keeps each node under its original parent until commit, so local-space overrides are correct.
 
-## Shapes
+## Handlers vs gestures
 
-### BaseShape (Template Method Pattern)
+- **Handlers** (`interactions/handlers/`) receive raw `(PointerEvent, HTMLCanvasElement)`. Priority-sorted, the first matching one wins.
+- **Gestures** (`interactions/gestures/`) receive `(PointerEvent, worldPoint, canvasRect)`.
+- `SelectionHandler` bridges them: converts screen coords to world, then tries gestures in order: `CornerRadius → Transform → NodeDrag → Marquee`.
+
+Gesture lifecycle: `pointerdown` caches start state → `pointermove` writes presence → `pointerup` commits + clears presence → `pointercancel` clears presence without commit.
+
+## Shapes (template-method pattern)
 
 ```ts
 abstract class BaseShape {
-  container: Container;       // root container for this shape
+  container: Container;
 
-  init()                      // applyTransform → onCreate → applyEffects
-  update(node)                // applyTransform → onUpdate → applyEffects
-  destroy()                   // onDestroy → container.destroy
+  init()        // applyTransform → onCreate → applyEffects
+  update(node)  // applyTransform → onUpdate → applyEffects
+  destroy()
 
-  protected redraw()          // graphics.clear → drawFills → drawStrokes
-  protected drawFills()       // iterates fills[], calls drawShape(g) per fill
-  protected drawStrokes()     // iterates strokes[], calls drawShape(g, inset) per stroke
-  protected abstract drawShape(g: Graphics, inset?: number): void;  // geometry only
+  protected redraw()         // graphics.clear → drawFills → drawStrokes
+  protected drawFills()      // iterate fills → drawShape(g) per fill
+  protected drawStrokes()    // iterate strokes → drawShape(g, inset) per stroke
+  protected abstract drawShape(g: Graphics, inset?: number): void;
 }
 ```
 
-Subclasses implement **only** `drawShape()` with the geometry. BaseShape handles transforms, fills, strokes, and effects.
-
-### Shape Classes
-
-| Shape | Notes |
-|-------|-------|
-| `RectShape` | drawRoundedRect with corner radius + inset |
-| `EllipseShape` | g.ellipse with inset-adjusted radii |
-| `FrameShape` | ClipRegion trait for child clipping + Text label |
-| `TextShape` | PixiJS Text child, drawShape is no-op |
-| `LineShape` | Overrides redraw (strokes only, no fills) |
-| `ArrowShape` | Custom drawArrow with arrowhead geometry |
-| `ImageShape` | ImageLoader trait for async texture loading |
-
-### ShapeFactory
-
-Registry pattern. `apps/web` registers all shape constructors during engine setup:
+Subclasses only implement geometry (`drawShape`). Transforms, fills, strokes, and effects are handled by the base. Registered in `ShapeFactory`:
 
 ```ts
 const factory = new ShapeFactory();
@@ -257,20 +194,36 @@ factory.register('frame', FrameShape);
 // ...
 ```
 
-### Traits
+Traits (`ClipRegion`, `ImageLoader`, `DashedBorder`) are mixins shapes opt into.
 
-- **ClipRegion** — manages child container + Graphics mask for `clipContent` frames
-- **ImageLoader** — async texture loading, sprite creation, fit modes (fill/contain/cover)
+## Components & instances rendering
 
-## Config
+`NodeSyncRenderer` handles regular nodes. `InstanceRenderer` runs after it and handles `instance` nodes separately:
 
-All canvas constants live in `config.ts` — exported via `@repo/renderer/config`:
+1. For each instance, find the active variant's shape.
+2. Generate a GPU texture via `renderer.generateTexture(container)`.
+3. Create a `Sprite(texture)` inside the instance's container.
+4. Cache textures per variant — multiple instances of the same variant share one.
+5. Regenerate only when the variant (or its descendants) appears in `DirtyFlags`.
 
-`DOT_SPACING`, `SELECTION_HANDLE_SIZE`, `CORNER_RADIUS_*`, `MIN_SCALE`, `MAX_SCALE`, `ZOOM_SENSITIVITY`, `MIN_DRAG_THRESHOLD`, `DROP_OVERLAP_THRESHOLD`, `FRAME_ENTER_DELAY`, `PANEL_WIDTH`, etc.
+ComponentSets are inert containers (skipped by hit testing and snap targets) but their variants are hittable. `DashedBorder` trait draws the component-set outline as a rectilinear union of variant rects.
 
-## Tests
+## Config (`src/config.ts`)
+
+All canvas constants live here — `DOT_SPACING`, `SELECTION_HANDLE_SIZE`, `CORNER_RADIUS_*`, `MIN_SCALE`, `MAX_SCALE`, `ZOOM_SENSITIVITY`, `MIN_DRAG_THRESHOLD`, `DROP_OVERLAP_THRESHOLD`, `FRAME_ENTER_DELAY`, `PANEL_WIDTH`, etc. Never hardcode these in individual plugins.
+
+## House rules
+
+- Renderer code never imports `zustand`, `@repo/workspace`, or any store directly. Always go through `CanvasStateProvider`.
+- Writes to the scene graph happen inside `ctx.state.commit(label, fn)` so the consuming app can wrap them in a labeled undo transaction.
+- Per-frame gesture updates write to presence, never to the graph.
+- New gestures live in `interactions/gestures/`. New renderers in `rendering/`. New shape types in `shapes/` + register with the factory.
+- Renderers must implement `shouldUpdate(dirty)` and short-circuit when nothing relevant changed.
+
+## Testing
 
 ```bash
-pnpm test        # run once
-pnpm test:watch  # watch mode
+pnpm renderer:test
+pnpm renderer:test:watch
+pnpm renderer:check-types
 ```

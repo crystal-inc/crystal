@@ -1,87 +1,112 @@
 # Designer
 
-Design tool — monorepo with pnpm workspaces + Turborepo.
+A design tool built as a monorepo. Pure TypeScript domain model, CRDT-backed document with real-time persistence, PixiJS canvas, React 19 editor.
 
-## Architecture
-
-Three-layer architecture with dependency inversion:
+## Layer cake
 
 ```
-@repo/paint          — pure TypeScript color/style types (zero deps)
-    ↑
-@repo/engine         — pure TypeScript domain model (nodes, scene graph, geometry, paths)
-    ↑
-@repo/renderer       — PixiJS rendering engine (plugin-based, reads state via interface)
-    ↑
-@repo/ui-kit         — shared React UI primitives (Glass, Pill, ScrubInput, ColorPicker...)
-    ↑
-apps/web             — React editor app (Zustand stores, compound components, templates)
-apps/desktop         — Electron wrapper
+apps/web              React editor — composes everything into the user-facing app
+apps/desktop          Electron wrapper for the web app
+
+@repo/workspace       Yjs-backed document layer (CRDT, persistence, undo, variables)
+@repo/renderer        PixiJS rendering engine (plugin-based, reads state via interface)
+@repo/engine          Pure domain model (nodes, geometry, scene, paths, variables)
+@repo/ui-kit          Shared React UI primitives (glass containers, inputs, color picker)
+@repo/paint           Color + style types
+@repo/shared          Small shared utilities
+
+@repo/typescript-config  Shared tsconfig
+@repo/eslint-config      Shared ESLint config
 ```
 
-No package imports upward. `@repo/engine` never imports from renderer or web. `@repo/renderer` never imports Zustand — all state flows through the `CanvasStateProvider` interface.
+Dependencies flow downward. No package imports upward. `@repo/engine` has zero framework dependencies. `@repo/renderer` never knows Zustand or Yjs exists — it reads state through narrow interfaces. `@repo/workspace` owns the document lifecycle and all CRDT concerns. `apps/web` wires everything together.
 
-## Packages
+## What each layer owns
 
-| Package | Purpose | Dependencies |
-|---------|---------|-------------|
-| `@repo/paint` | Color types (RGBA, Paint, gradients), style types (Fill, Stroke, Effect, BlendMode), conversions, gradient sampling | none |
-| `@repo/engine` | Domain model: nodes, SceneGraph, geometry (transforms, bounds, coordinates), paths (bezier, boolean ops) | `@repo/paint` |
-| `@repo/renderer` | PixiJS rendering: plugin-based engine with systems, interactions, renderers, shapes | `@repo/engine`, `@repo/paint` |
-| `@repo/ui-kit` | Shared React components: Glass, Pill, Popover, ScrubInput, ColorPicker, DragProvider | `@repo/paint` |
-| `@repo/typescript-config` | Shared tsconfig | — |
-| `@repo/eslint-config` | Shared ESLint config | — |
+| Layer | Owns |
+|-------|------|
+| `@repo/paint` | Color types (RGBA, HSVA, HSLA), paint model (solid + gradients), style types (Fill, Stroke, Effect, BlendMode), color conversions. |
+| `@repo/engine` | `BaseNode` with component bags, `SceneGraph` class, geometry (transforms, bounds, resize/rotate/scale), bezier paths, snapping, variable types + resolver. |
+| `@repo/workspace` | `WorkspaceDoc` (Yjs-backed), CRDT scene graph with POJO shadow cache, CRDT variable store, `Y.UndoManager` wrapper with labeled stack items, `y-indexeddb` persistence, cross-page indexes (binding, component-set). |
+| `@repo/renderer` | `CanvasEngine` orchestrator, plugin-based systems/interactions/renderers, per-node-type shape classes, `DirtyTracker` polling, `PresenceProvider` for gesture previews. |
+| `@repo/ui-kit` | Glass morphism containers, scrub input, color picker, drag system. Pure presentational — no state management. |
+| `apps/web` | Three-layer UI architecture (core hooks / compound components / templates), Zustand stores for per-user session state, React context for the `WorkspaceDoc`, variables UI, workspace picker. |
 
-## Apps
+## Key architectural patterns
 
-| App | Purpose |
-|-----|---------|
-| `apps/web` | React 19 + Vite editor with compound component architecture, Zustand stores, swappable layout templates |
-| `apps/desktop` | Electron wrapper for web app |
+### Dependency inversion at the renderer boundary
+
+The renderer never imports stores or the document. Two interfaces (`CanvasStateProvider`, `PresenceProvider`) are implemented by `apps/web` and injected. This keeps the canvas reusable and testable.
+
+### Document state vs. session state
+
+`@repo/workspace`'s `WorkspaceDoc` owns the **document** — scene graph, variables, undo history, canvas background, page list. Shared between collaborators (multiplayer-ready).
+
+`apps/web` Zustand stores own **session state** — selection, viewport, active tool, hover, editing caret, theme. Per-user, never persisted to the document.
+
+### Gestures commit once
+
+Transform gestures (drag, resize, rotate, corner-radius) write to `PresenceProvider` every frame instead of the scene graph. On `pointerup` they commit once via `state.commit(label, fn)` which routes to `doc.labeledTransact(...)`. Result: one undo entry per gesture, and the architecture is ready for `y-protocols/awareness` once multiplayer ships.
+
+### Labeled undo via structured origin
+
+Every undoable write goes through `doc.labeledTransact('Action name', fn)`. The label rides on the Yjs transaction `origin` as a `LocalOrigin` object (`{ kind: 'local', label, host }`). The `stack-item-added` handler reads the label and writes it to `stackItem.meta`. Selection + editing caret are carried alongside via a sidecar so Cmd+Z restores the exact UI state.
+
+### Async doc factory
+
+`WorkspaceDoc.open(...)` is the only way to create a doc. It constructs, attaches persistence, awaits the initial sync, and seeds defaults only if the underlying IDB is empty — preventing duplicate-page accumulation on re-entry. Private constructor, public factory. A separate `@repo/workspace/testing` subpath provides `WorkspaceTesting.open(...)` for in-memory unit tests.
 
 ## Stack
 
-- **Runtime:** React 19, TypeScript 5.9, Vite
-- **State:** Zustand (apps/web only)
-- **Canvas:** PixiJS 8 (renderer only)
-- **Styling:** Tailwind CSS 4
-- **Testing:** Vitest
-- **Build:** pnpm workspaces + Turborepo
+React 19 · TypeScript 5.9 · Vite · Zustand (web only) · PixiJS 8 · Yjs + y-indexeddb · Tailwind CSS 4 · Vitest · pnpm + Turborepo
 
 ## Development
 
+All-at-once commands run via Turborepo:
+
 ```bash
-pnpm install          # install all dependencies
-pnpm dev              # dev server (all apps)
-pnpm web:dev          # dev server (web only)
-pnpm test             # run all tests
-pnpm test:watch       # watch mode (all packages)
-pnpm web:test         # web tests only
-pnpm engine:test      # engine tests only
-pnpm renderer:test    # renderer tests only
-pnpm build            # build all
-pnpm lint             # lint all
-pnpm check-types      # type check all
+pnpm install          # install everything
+pnpm dev              # start all dev servers
+pnpm test             # run every test suite
+pnpm check-types      # typecheck the whole monorepo
+pnpm lint             # lint everything
+pnpm build            # build all packages and apps
 ```
 
-## Package Documentation
+Per-package aliases (skip having to remember `pnpm --filter=...`):
 
-Each package has a technical README:
+```bash
+pnpm web:dev                pnpm web:test                pnpm web:check-types
+pnpm desktop:dev
+pnpm engine:test            pnpm engine:test:watch       pnpm engine:check-types
+pnpm workspace:test         pnpm workspace:test:watch    pnpm workspace:check-types
+pnpm renderer:test          pnpm renderer:test:watch     pnpm renderer:check-types
+pnpm paint:test             pnpm paint:test:watch
+pnpm ui-kit:test            pnpm ui-kit:test:watch
+pnpm shared:test
+```
 
-- [`packages/engine/README.md`](packages/engine/README.md) — ECS-inspired node model, SceneGraph, geometry, paths
-- [`packages/renderer/README.md`](packages/renderer/README.md) — plugin-based engine, shapes, handlers, renderers
-- [`apps/web/README.md`](apps/web/README.md) — compound component architecture, core/ui/templates structure, stores, hooks
+## Per-package docs
 
-## Guidelines
+Each package has a technical README with folder layout, public API, and house rules:
 
-- Use composition over inheritance
-- Keep components small and focused
-- `@repo/paint` has zero dependencies — pure TypeScript types and conversions
-- `@repo/engine` must remain pure TypeScript — no framework imports
-- `@repo/renderer` must never import Zustand — use `CanvasStateProvider` interface
-- `@repo/ui-kit` depends on `@repo/paint` (not engine) for color types
-- Compound components = UI structure only, zero domain logic — `{ state, actions, meta }` context pattern
-- Domain hooks (`core/hooks/`) wrap Zustand stores — components never import stores directly
-- Templates (`templates/`) compose shared compounds into layouts — swapping template = swapping UI style
-- React 19 patterns: `use()` instead of `useContext()`, ref as regular prop, no `forwardRef`
-- No re-exports between packages — every import is direct from the package where the code lives
+- [`packages/paint`](packages/paint/README.md)
+- [`packages/engine`](packages/engine/README.md)
+- [`packages/workspace`](packages/workspace/README.md)
+- [`packages/renderer`](packages/renderer/README.md)
+- [`packages/ui-kit`](packages/ui-kit/README.md)
+- [`packages/shared`](packages/shared/README.md)
+- [`apps/web`](apps/web/README.md)
+- [`apps/desktop`](apps/desktop/README.md)
+
+## House rules
+
+- **No upward imports.** Lower layers never import from higher ones.
+- **No re-export bridges between packages.** Import from the owner — `BaseNode` from `@repo/engine/nodes`, `SceneGraph` from `@repo/workspace`, `RGBA` from `@repo/paint`.
+- **`@repo/engine` stays pure TypeScript.** No React, no Zustand, no Yjs.
+- **`@repo/renderer` stays Zustand-free.** State arrives through `CanvasStateProvider` and `PresenceProvider` interfaces.
+- **Never call `new WorkspaceDoc(...)`.** Use `WorkspaceDoc.open(...)` (production) or `WorkspaceTesting.open(...)` (tests).
+- **Every undoable write uses `doc.labeledTransact('Label', fn)`.** Unlabeled writes produce unlabeled undo entries.
+- **Gestures write to presence per-frame, commit once on pointerup.** Don't mutate the scene graph inside `pointermove`.
+- **React 19 conventions.** Use `use()` for context, ref as a regular prop, no `forwardRef`.
+- **Compound UI in `apps/web`** carries zero domain logic — render what hooks hand you.

@@ -121,7 +121,11 @@ export function rebuildShadow(
     components: components as NodeComponents,
   };
 
-  return IS_DEV ? Object.freeze(node) : node;
+  // Shallow-freeze the top-level POJO in both dev and prod. Cost is negligible
+  // (a single hidden-class transition per node) and it guarantees that dev and
+  // prod behave identically — a mutation that would throw in dev must also
+  // throw in prod, so bugs surface the same way in either build.
+  return Object.freeze(node);
 }
 
 /** Read one component's POJO from its Y.Map keys into the passed slot. */
