@@ -70,6 +70,7 @@ export class WorkspaceDoc {
   private persistence?: Persistence;
   private destroyed = false;
   private sortedPagesCache: readonly WorkspacePage[] | null = null;
+  private readonly pageListListeners = new Set<() => void>();
 
   constructor(opts: WorkspaceDocOptions) {
     this.ydoc = new Y.Doc();
@@ -113,9 +114,14 @@ export class WorkspaceDoc {
       this.bootstrapPage(id, yPage);
     });
 
-    // Observe page add/remove.
-    this.pageObserver = () => this.reconcilePages(yPages);
-    yPages.observe(this.pageObserver);
+    // Observe page add/remove + per-page name/index changes. `observeDeep`
+    // fires once per transaction covering both the top-level key changes
+    // (add/remove) and nested field writes (rename, reorder).
+    this.pageObserver = () => {
+      this.reconcilePages(yPages);
+      this.notifyPageListListeners();
+    };
+    yPages.observeDeep(this.pageObserver);
 
     // UndoManager scope covers everything in the doc. Y.UndoManager accepts
     // heterogeneous AbstractType instances; we widen to AbstractType<unknown>
@@ -233,12 +239,22 @@ export class WorkspaceDoc {
     });
   }
 
+  /**
+   * Subscribe to page-list changes (add/remove/rename). Fires after the
+   * internal reconcile has processed the Y.Doc event, so
+   * `getPages()` already reflects the new state.
+   */
+  subscribePages(cb: () => void): () => void {
+    this.pageListListeners.add(cb);
+    return () => this.pageListListeners.delete(cb);
+  }
+
   // --- Teardown ---
 
   async destroy(): Promise<void> {
     if (this.destroyed) return;
     this.destroyed = true;
-    this.ydoc.getMap<Y.Map<unknown>>(PAGES).unobserve(this.pageObserver);
+    this.ydoc.getMap<Y.Map<unknown>>(PAGES).unobserveDeep(this.pageObserver);
     for (const page of this.pages.values()) page.destroy();
     this.pages.clear();
     this._undo?.destroy();
@@ -297,6 +313,12 @@ export class WorkspaceDoc {
     // Rebuild indexes against any pre-existing content (cold-loaded pages).
     this.bindingIndex.rebuildPage(id, page.sceneGraph);
     this.componentRegistry.rebuildPage(id, page.sceneGraph);
+  }
+
+  private notifyPageListListeners(): void {
+    // Invalidate sort cache — rename or reorder can change the order.
+    this.sortedPagesCache = null;
+    for (const cb of [...this.pageListListeners]) cb();
   }
 
   private reconcilePages(yPages: Y.Map<Y.Map<unknown>>): void {
