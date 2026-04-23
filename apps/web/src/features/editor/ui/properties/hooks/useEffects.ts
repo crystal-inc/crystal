@@ -16,7 +16,9 @@ function makeDefaultEffect(type: Effect['type']): Effect {
 }
 
 export function useEffects(nodeId: string) {
-  const updateComponent = useSceneStore((s) => s.updateComponent);
+  const insertItem = useSceneStore((s) => s.insertCollectionItem);
+  const removeItem = useSceneStore((s) => s.removeCollectionItem);
+  const updateItem = useSceneStore((s) => s.updateCollectionItem);
   const nodeVersion = useSceneStore((s) => s.getNodeVersion(nodeId));
 
   const effects = useMemo(() => {
@@ -26,14 +28,13 @@ export function useEffects(nodeId: string) {
   return {
     effects,
     addEffect: (type: Effect['type']) => {
-      updateComponent(nodeId, 'effects', { effects: [...effects, makeDefaultEffect(type)] });
+      insertItem(nodeId, 'effects', makeDefaultEffect(type));
     },
     removeEffect: (index: number) => {
-      updateComponent(nodeId, 'effects', { effects: effects.filter((_, i) => i !== index) });
+      removeItem(nodeId, 'effects', index);
     },
     updateEffect: (index: number, patch: Partial<Effect>) => {
-      const next = effects.map((e, i) => (i === index ? { ...e, ...patch } as Effect : e));
-      updateComponent(nodeId, 'effects', { effects: next });
+      updateItem(nodeId, 'effects', index, patch);
     },
   };
 }

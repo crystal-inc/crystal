@@ -49,6 +49,28 @@ export function compareIndices(a: string | null | undefined, b: string | null | 
 }
 
 /**
+ * Sort the positions of a `Y.Array<Y.Map>` by their `sys:index` field,
+ * returning `[rawArrayIndex, yMap]` tuples in fractional-index order.
+ * The raw array index is preserved so callers can target the right slot
+ * for `Y.Array.delete(i)` operations after resolving a logical position.
+ * Used by fills / strokes / effects collection updates.
+ */
+export function sortedArrayEntriesBySysIndex<V extends Y.Map<unknown>>(
+  yArray: Y.Array<V>,
+): Array<[number, V]> {
+  const entries: Array<[number, V]> = [];
+  for (let i = 0; i < yArray.length; i++) entries.push([i, yArray.get(i) as V]);
+  entries.sort((a, b) => {
+    const ai = (a[1].get(SYS_INDEX) as string | undefined) ?? '';
+    const bi = (b[1].get(SYS_INDEX) as string | undefined) ?? '';
+    if (ai < bi) return -1;
+    if (ai > bi) return 1;
+    return a[0] - b[0];
+  });
+  return entries;
+}
+
+/**
  * Sort the entries of a `Y.Map` whose values carry a `sys:index` field,
  * returning `[id, yMap]` tuples in fractional-index order with `(index, id)`
  * tiebreak. Used by sibling orderings (sets, pages, workspace-index entries).

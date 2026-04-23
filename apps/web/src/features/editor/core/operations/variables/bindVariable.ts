@@ -53,41 +53,42 @@ function ensureReferenceId(
 
   if (target.kind === 'fill' && hasComponent(node, 'fills')) {
     const fills = node.components.fills.fills;
-    const fill = fills.find((f) => f.referenceId === target.fillKey);
-    if (!fill) {
-      // No fill with that referenceId — assign it to the first fill without one,
-      // or to the first fill if all have referenceIds already
-      const candidate = fills.find((f) => !f.referenceId) ?? fills[0];
-      if (candidate && !candidate.referenceId) {
-        candidate.referenceId = target.fillKey || generateId();
-        graph.updateComponent(nodeId, 'fills', { fills: [...fills] });
-      }
+    if (fills.some((f) => f.referenceId === target.fillKey)) return;
+    const candidateIdx = fills.findIndex((f) => !f.referenceId);
+    const idx = candidateIdx >= 0 ? candidateIdx : 0;
+    const candidate = fills[idx];
+    if (candidate && !candidate.referenceId) {
+      graph.updateCollectionItem(nodeId, 'fills', idx, {
+        referenceId: target.fillKey || generateId(),
+      });
     }
     return;
   }
 
   if (target.kind === 'stroke' && hasComponent(node, 'strokes')) {
     const strokes = node.components.strokes.strokes;
-    const stroke = strokes.find((s) => s.referenceId === target.strokeKey);
-    if (!stroke) {
-      const candidate = strokes.find((s) => !s.referenceId) ?? strokes[0];
-      if (candidate && !candidate.referenceId) {
-        candidate.referenceId = target.strokeKey || generateId();
-        graph.updateComponent(nodeId, 'strokes', { strokes: [...strokes] });
-      }
+    if (strokes.some((s) => s.referenceId === target.strokeKey)) return;
+    const candidateIdx = strokes.findIndex((s) => !s.referenceId);
+    const idx = candidateIdx >= 0 ? candidateIdx : 0;
+    const candidate = strokes[idx];
+    if (candidate && !candidate.referenceId) {
+      graph.updateCollectionItem(nodeId, 'strokes', idx, {
+        referenceId: target.strokeKey || generateId(),
+      });
     }
     return;
   }
 
   if (target.kind === 'effect' && hasComponent(node, 'effects')) {
     const effects = node.components.effects.effects;
-    const effect = effects.find((e) => e.referenceId === target.effectKey);
-    if (!effect) {
-      const candidate = effects.find((e) => !e.referenceId) ?? effects[0];
-      if (candidate && !candidate.referenceId) {
-        candidate.referenceId = target.effectKey || generateId();
-        graph.updateComponent(nodeId, 'effects', { effects: [...effects] });
-      }
+    if (effects.some((e) => e.referenceId === target.effectKey)) return;
+    const candidateIdx = effects.findIndex((e) => !e.referenceId);
+    const idx = candidateIdx >= 0 ? candidateIdx : 0;
+    const candidate = effects[idx];
+    if (candidate && !candidate.referenceId) {
+      graph.updateCollectionItem(nodeId, 'effects', idx, {
+        referenceId: target.effectKey || generateId(),
+      });
     }
   }
 }

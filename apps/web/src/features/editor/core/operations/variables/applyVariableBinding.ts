@@ -18,10 +18,8 @@ export function applyVariableBinding(
   const doc = getCurrentDoc();
   const variableStore = doc?.variableStore;
 
-  // 1. Create the binding on the node
   bindVariable(graph, nodeId, target, variablePath, subField);
 
-  // 2. Resolve variable and write value to the property
   if (variableStore) {
     const resolved = variableStore.resolve(variablePath);
     if (resolved !== undefined) {

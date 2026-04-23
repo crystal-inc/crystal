@@ -105,6 +105,12 @@ export function createStateProvider(): CanvasStateProvider {
     updateNode: (id, partial) => useSceneStore.getState().updateNode(id, partial),
     updateComponent: (id, key, partial) =>
       useSceneStore.getState().updateComponent(id, key, partial as any),
+    updateCollectionItem: (nodeId, collection, index, partial) =>
+      requireGraph().updateCollectionItem(nodeId, collection, index, partial),
+    insertCollectionItem: (nodeId, collection, item, index) =>
+      requireGraph().insertCollectionItem(nodeId, collection, item, index),
+    removeCollectionItem: (nodeId, collection, index) =>
+      requireGraph().removeCollectionItem(nodeId, collection, index),
 
     // Labeled gesture commit — routes through the active WorkspaceDoc so
     // the whole `fn()` body lands in a single undo stack entry carrying

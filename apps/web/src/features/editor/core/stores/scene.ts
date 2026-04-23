@@ -14,6 +14,7 @@
 import { create } from 'zustand';
 import type { SceneGraph } from '@repo/workspace';
 import type { BaseNode, NodeComponents, OptionalComponentKey } from '@repo/engine/nodes';
+import type { CollectionKey, CollectionItem } from '@repo/engine/scene';
 
 interface SceneState {
   /**
@@ -52,6 +53,25 @@ interface SceneState {
     partial: Partial<NonNullable<NodeComponents[K]>>,
   ) => void;
   removeComponent: <K extends OptionalComponentKey>(id: string, key: K) => void;
+
+  // --- Collection writes (fills/strokes/effects) ---
+  updateCollectionItem: <K extends CollectionKey>(
+    nodeId: string,
+    collection: K,
+    index: number,
+    partial: Partial<CollectionItem<K>>,
+  ) => void;
+  insertCollectionItem: <K extends CollectionKey>(
+    nodeId: string,
+    collection: K,
+    item: CollectionItem<K>,
+    index?: number,
+  ) => void;
+  removeCollectionItem: <K extends CollectionKey>(
+    nodeId: string,
+    collection: K,
+    index: number,
+  ) => void;
 }
 
 const EMPTY_MAP = new Map<string, BaseNode>();
@@ -90,6 +110,16 @@ export const useSceneStore = create<SceneState>((_set, get) => ({
   },
   removeComponent: (id, key) => {
     get().graph?.removeComponent(id, key);
+  },
+
+  updateCollectionItem: (nodeId, collection, index, partial) => {
+    get().graph?.updateCollectionItem(nodeId, collection, index, partial);
+  },
+  insertCollectionItem: (nodeId, collection, item, index) => {
+    get().graph?.insertCollectionItem(nodeId, collection, item, index);
+  },
+  removeCollectionItem: (nodeId, collection, index) => {
+    get().graph?.removeCollectionItem(nodeId, collection, index);
   },
 }));
 
