@@ -26,9 +26,9 @@ import type {
   VariableBinding,
   VariableBindingsComponent,
   VariableModeOverridesComponent,
-} from '@repo/engine/nodes';
+} from '../nodes/types';
 import type { Fill, Stroke, Effect } from '@repo/paint';
-import type { LayoutChildConfig, LayoutConfig } from '@repo/engine/layout';
+import type { LayoutChildConfig, LayoutConfig } from '../layout/types';
 import {
   APPEARANCE_BLEND_MODE,
   APPEARANCE_LOCKED,

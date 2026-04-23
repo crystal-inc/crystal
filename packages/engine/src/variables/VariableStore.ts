@@ -1,641 +1,611 @@
-import { resolveFromContext } from './resolution';
-import { promoteLegacyDimension } from './migration';
-import { collectReferencedPaths } from './usage';
-import type { BindingTarget } from './binding/targets';
-import type { BaseNode } from '../nodes/types';
+/**
+ * Yjs-backed VariableStore adapter. Mirrors the prior engine VariableStore
+ * public API. Backing: five top-level Y.Maps — `sets`, `modes`, `collections`,
+ * `activeModes` (collectionId → modeId), and `setStatuses` (setId → status).
+ * Each record is a shallow Y.Map with `sys:*` identity + one bare JSON body
+ * field per domain concept (see §3.7 of the spec).
+ *
+ * `activeModes` and `setStatuses` live inside the Y.Doc (shared across
+ * clients) — matches Figma/Penpot behavior where theme context is part of
+ * the document, not per-user UI state.
+ *
+ * Resolver cache: `flatContext` + `enabledPaths` are lazily rebuilt and
+ * invalidated on any observer tick. Cheap for typical workspaces.
+ */
+
+import * as Y from 'yjs';
 import type {
-  Variable,
-  VariableSet,
-  VariableMode,
-  VariableCollection,
-  VariableStoreSnapshot,
   ResolvedValue,
   SetStatus,
+  Variable,
+  VariableCollection,
+  VariableMode,
+  VariableSet,
 } from './types';
+import { resolveFromContext } from './resolution';
+import { transact } from '../crdt/transact';
+import {
+  COLLECTION_MODE_IDS,
+  MODE_GROUP,
+  MODE_SELECTED_SETS,
+  SET_VARIABLES,
+  SYS_ID,
+  SYS_INDEX,
+  SYS_NAME,
+  SYS_VERSION,
+  VAR_DESCRIPTION,
+  VAR_SCOPES,
+  VAR_TYPE,
+  VAR_VALUE,
+} from './keys';
+import {
+  rebuildCollectionShadow,
+  rebuildModeShadow,
+  rebuildSetShadow,
+} from './shadow';
+import { indexAfter, sortedEntriesBySysIndex } from '../crdt/FractionalIndex';
+import { deepClone } from '../utils/clone';
+import { shallowEqual } from '../utils/equality';
 
-export interface RemapGraph {
-  getAllNodes(): ReadonlyMap<string, BaseNode>;
-  updateComponent(id: string, key: 'variableBindings', partial: { bindings: Record<string, { variablePath: string; expectedType: string; subField?: string }> }): void;
-}
-
-export interface RemapOptions {
-  /** When true, rewrite every consumer (other variables + node bindings). */
-  updateConsumers: boolean;
-  /** Optional graph for rewriting node bindings. When omitted, only variable-to-variable refs are rewritten. */
-  graph?: RemapGraph;
-  /** Multi-page version — when provided, used instead of `graph`. */
-  pages?: Iterable<{ id: string; graph: RemapGraph }>;
-}
-
-export interface RemapReport {
-  oldPath: string;
-  newPath: string;
-  variablesUpdated: string[]; // dot-paths of variables whose TypedValue was rewritten
-  nodesUpdated: string[]; // node IDs whose variableBindings were rewritten
-  conflict: boolean; // true if newPath already existed in the same set
-}
-
-/**
- * Deep-clone a TypedValue (or any plain object/array), rewriting every
- * reference to `oldPath` into `newPath`. Handles raw/reference/expression/
- * modifier kinds, recurses into composite sub-fields and arrays.
- */
-function rewriteRefsInTypedValue(value: unknown, oldPath: string, newPath: string): unknown {
-  if (value === null || typeof value !== 'object') return value;
-  if ('kind' in value) {
-    const tv = value as Record<string, unknown> & { kind: string };
-    switch (tv.kind) {
-      case 'raw': {
-        const next = rewriteRefsInTypedValue(tv.value, oldPath, newPath);
-        return next === tv.value ? tv : { ...tv, value: next };
-      }
-      case 'reference':
-        return tv.path === oldPath ? { ...tv, path: newPath } : tv;
-      case 'expression': {
-        const nextExpr = rewriteExpression(tv.expr as string, oldPath, newPath);
-        return nextExpr === tv.expr ? tv : { ...tv, expr: nextExpr };
-      }
-      case 'modifier': {
-        const base = rewriteRefsInTypedValue(tv.base, oldPath, newPath);
-        const mixWith = rewriteRefsInTypedValue(tv.mixWith, oldPath, newPath);
-        return base === tv.base && mixWith === tv.mixWith ? tv : { ...tv, base, mixWith };
-      }
-      default:
-        return tv;
-    }
-  }
-  if (Array.isArray(value)) {
-    let changed = false;
-    const next = value.map((v) => {
-      const r = rewriteRefsInTypedValue(v, oldPath, newPath);
-      if (r !== v) changed = true;
-      return r;
-    });
-    return changed ? next : value;
-  }
-  let changed = false;
-  const out: Record<string, unknown> = {};
-  for (const k of Object.keys(value)) {
-    const prev = (value as Record<string, unknown>)[k];
-    const next = rewriteRefsInTypedValue(prev, oldPath, newPath);
-    if (next !== prev) changed = true;
-    out[k] = next;
-  }
-  return changed ? out : value;
-}
-
-function rewriteExpression(expr: string, oldPath: string, newPath: string): string {
-  // Replace both {oldPath} and $oldPath forms.
-  const escaped = oldPath.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  return expr
-    .replace(new RegExp(`\\{${escaped}\\}`, 'g'), `{${newPath}}`)
-    .replace(new RegExp(`\\$${escaped}(?=\\W|$)`, 'g'), `$${newPath}`);
-}
-
-export { rewriteRefsInTypedValue, rewriteExpression };
+type Listener = () => void;
 
 export class VariableStore {
-  private sets = new Map<string, VariableSet>();
-  private modes = new Map<string, VariableMode>();
-  private collections = new Map<string, VariableCollection>();
-  private activeModes = new Map<string, string>(); // collectionId → modeId
+  private readonly ydoc: Y.Doc;
+  private readonly ySets: Y.Map<Y.Map<unknown>>;
+  private readonly yModes: Y.Map<Y.Map<unknown>>;
+  private readonly yCollections: Y.Map<Y.Map<unknown>>;
+  private readonly yActiveModes: Y.Map<string>;
+  private readonly ySetStatuses: Y.Map<string>;
+  private readonly origin: unknown;
 
-  private setOrder: string[] = [];
-  private setStatuses = new Map<string, SetStatus>();
+  private readonly setShadow = new Map<string, VariableSet>();
+  private readonly modeShadow = new Map<string, VariableMode>();
+  private readonly collectionShadow = new Map<string, VariableCollection>();
 
-  /** Base font size (px) used by rem-unit resolution. Defaults to 16. */
+  private flatContext: Map<string, Variable> | null = null;
+  private enabledPaths: Set<string> | null = null;
+  private setOrderCache: readonly string[] | null = null;
+
   private baseFontSize = 16;
+  private versionCounter = 0;
 
-  private flatContext = new Map<string, Variable>();
-  /**
-   * Paths whose WINNING cascade source is an `enabled` (Active) set. Paths
-   * from `source` (Reference) sets stay in `flatContext` so `{refs}` resolve,
-   * but aren't in this set — direct node bindings to such paths are treated
-   * as unresolved by `propagation.ts`.
-   */
-  private enabledPaths = new Set<string>();
-  private contextCache = new Map<string, Map<string, Variable>>();
-  private version = 0;
+  private readonly listeners = new Set<Listener>();
 
-  // --- Sets CRUD ---
+  private readonly setsObserver: (events: Y.YEvent<Y.AbstractType<unknown>>[]) => void;
+  private readonly modesObserver: () => void;
+  private readonly collectionsObserver: () => void;
+  private readonly activeModesObserver: () => void;
+  private readonly setStatusesObserver: () => void;
 
-  addSet(set: VariableSet): void {
-    const isNew = !this.sets.has(set.id);
-    this.sets.set(set.id, set);
-    if (isNew) {
-      this.setOrder.push(set.id);
-      // setStatuses default = 'enabled' (implied by getSetStatus fallback)
-    }
-    this.version++;
-    this.invalidateAndRebuild();
+  constructor(
+    ydoc: Y.Doc,
+    ySets: Y.Map<Y.Map<unknown>>,
+    yModes: Y.Map<Y.Map<unknown>>,
+    yCollections: Y.Map<Y.Map<unknown>>,
+    yActiveModes: Y.Map<string>,
+    ySetStatuses: Y.Map<string>,
+    origin: unknown,
+  ) {
+    this.ydoc = ydoc;
+    this.ySets = ySets;
+    this.yModes = yModes;
+    this.yCollections = yCollections;
+    this.yActiveModes = yActiveModes;
+    this.ySetStatuses = ySetStatuses;
+    this.origin = origin;
+
+    this.ySets.forEach((yMap, id) => this.setShadow.set(id, rebuildSetShadow(yMap)));
+    this.yModes.forEach((yMap, id) => this.modeShadow.set(id, rebuildModeShadow(yMap)));
+    this.yCollections.forEach((yMap, id) => this.collectionShadow.set(id, rebuildCollectionShadow(yMap)));
+
+    this.setsObserver = (events) => this.onSetsChanged(events);
+    this.modesObserver = () => this.onModesChanged();
+    this.collectionsObserver = () => this.onCollectionsChanged();
+    this.activeModesObserver = () => this.onActiveModesChanged();
+    this.setStatusesObserver = () => this.onSetStatusesChanged();
+
+    this.ySets.observeDeep(this.setsObserver);
+    this.yModes.observeDeep(this.modesObserver);
+    this.yCollections.observeDeep(this.collectionsObserver);
+    this.yActiveModes.observe(this.activeModesObserver);
+    this.ySetStatuses.observe(this.setStatusesObserver);
   }
 
-  updateSet(id: string, partial: Partial<Omit<VariableSet, 'id'>>): void {
-    const set = this.sets.get(id);
-    if (!set) return;
-    Object.assign(set, partial);
-    this.version++;
-    this.invalidateAndRebuild();
+  destroy(): void {
+    this.ySets.unobserveDeep(this.setsObserver);
+    this.yModes.unobserveDeep(this.modesObserver);
+    this.yCollections.unobserveDeep(this.collectionsObserver);
+    this.yActiveModes.unobserve(this.activeModesObserver);
+    this.ySetStatuses.unobserve(this.setStatusesObserver);
   }
 
-  removeSet(id: string): void {
-    if (!this.sets.has(id)) return;
-    this.sets.delete(id);
-    this.setOrder = this.setOrder.filter((sid) => sid !== id);
-    this.setStatuses.delete(id);
-    this.version++;
-    this.invalidateAndRebuild();
+  // --- Version / subscribe ---
+
+  getVersion(): number {
+    return this.versionCounter;
+  }
+
+  subscribe(cb: Listener): () => void {
+    this.listeners.add(cb);
+    return () => this.listeners.delete(cb);
+  }
+
+  // --- Sets ---
+
+  getSets(): ReadonlyMap<string, VariableSet> {
+    return this.setShadow;
   }
 
   getSet(id: string): VariableSet | undefined {
-    return this.sets.get(id);
+    return this.setShadow.get(id);
   }
-
-  getSets(): ReadonlyMap<string, VariableSet> {
-    return this.sets;
-  }
-
-  // --- Set order + status ---
 
   getSetOrder(): readonly string[] {
-    return this.setOrder;
+    if (!this.setOrderCache) {
+      this.setOrderCache = sortedEntriesBySysIndex(this.ySets).map(([id]) => id);
+    }
+    return this.setOrderCache;
   }
 
-  reorderSets(newOrder: string[]): void {
-    if (newOrder.length !== this.setOrder.length) {
-      throw new Error(`reorderSets: expected ${this.setOrder.length} IDs, got ${newOrder.length}`);
-    }
-    const seen = new Set<string>();
-    for (const id of newOrder) {
-      if (seen.has(id)) throw new Error(`reorderSets: duplicate ID ${id}`);
-      if (!this.sets.has(id)) throw new Error(`reorderSets: unknown ID ${id}`);
-      seen.add(id);
-    }
-    this.setOrder = [...newOrder];
-    this.version++;
-    this.invalidateAndRebuild();
+  addSet(set: VariableSet): void {
+    transact(this.ydoc, this.origin, () => {
+      if (this.ySets.has(set.id)) return;
+      const yMap = new Y.Map<unknown>();
+      yMap.set(SYS_ID, set.id);
+      yMap.set(SYS_NAME, set.name);
+      yMap.set(SYS_VERSION, 1);
+      yMap.set(SYS_INDEX, indexAfter(this.lastSetIndex()));
+      const yVars = new Y.Map<Y.Map<unknown>>();
+      for (const [path, variable] of Object.entries(set.variables)) {
+        yVars.set(path, this.buildVariableYMap(variable));
+      }
+      yMap.set(SET_VARIABLES, yVars);
+      this.ySets.set(set.id, yMap);
+    });
+  }
+
+  updateSet(id: string, partial: Partial<Omit<VariableSet, 'id'>>): void {
+    transact(this.ydoc, this.origin, () => {
+      const yMap = this.ySets.get(id);
+      if (!yMap) return;
+      if (partial.name !== undefined) yMap.set(SYS_NAME, partial.name);
+    });
+  }
+
+  removeSet(id: string): void {
+    transact(this.ydoc, this.origin, () => {
+      this.ySets.delete(id);
+      this.ySetStatuses.delete(id);
+    });
+  }
+
+  reorderSets(newOrder: readonly string[]): void {
+    transact(this.ydoc, this.origin, () => {
+      let prev: string | null = null;
+      for (const id of newOrder) {
+        const yMap = this.ySets.get(id);
+        if (!yMap) continue;
+        const next = indexAfter(prev);
+        yMap.set(SYS_INDEX, next);
+        prev = next;
+      }
+    });
   }
 
   getSetStatus(id: string): SetStatus {
-    return this.setStatuses.get(id) ?? 'enabled';
+    return (this.ySetStatuses.get(id) as SetStatus | undefined) ?? 'enabled';
   }
 
   setSetStatus(id: string, status: SetStatus): void {
-    if (!this.sets.has(id)) return;
-    this.setStatuses.set(id, status);
-    this.version++;
-    this.invalidateAndRebuild();
+    if (!this.ySets.has(id)) return;
+    // Manual override: capture the current per-set statuses, clear active
+    // mode selections (since we no longer derive statuses from a mode), and
+    // write statuses back with the override applied.
+    transact(this.ydoc, this.origin, () => {
+      const statuses = new Map<string, SetStatus>();
+      for (const sid of this.setShadow.keys()) {
+        statuses.set(sid, this.getSetStatus(sid));
+      }
+      statuses.set(id, status);
+      this.yActiveModes.clear();
+      this.writeSetStatuses(statuses);
+    });
   }
 
-  // --- Variables within sets ---
+  // --- Variables inside a set ---
+
+  getVariable(setId: string, path: string): Variable | undefined {
+    return this.setShadow.get(setId)?.variables[path];
+  }
 
   setVariable(setId: string, path: string, variable: Variable): void {
     if (!path.trim()) return;
-    const set = this.sets.get(setId);
-    if (!set) return;
-    set.variables[path] = variable;
-    this.version++;
-    this.invalidateAndRebuild();
+    transact(this.ydoc, this.origin, () => {
+      const ySet = this.ySets.get(setId);
+      if (!ySet) return;
+      let yVars = ySet.get(SET_VARIABLES) as Y.Map<Y.Map<unknown>> | undefined;
+      if (!yVars) {
+        yVars = new Y.Map<Y.Map<unknown>>();
+        ySet.set(SET_VARIABLES, yVars);
+      }
+      const existing = yVars.get(path);
+      if (existing) {
+        patchVariableFields(existing, variable);
+      } else {
+        yVars.set(path, this.buildVariableYMap(variable));
+      }
+    });
   }
 
   removeVariable(setId: string, path: string): void {
-    const set = this.sets.get(setId);
-    if (!set) return;
-    delete set.variables[path];
-    this.version++;
-    this.invalidateAndRebuild();
-  }
-
-  getVariable(setId: string, path: string): Variable | undefined {
-    return this.sets.get(setId)?.variables[path];
+    transact(this.ydoc, this.origin, () => {
+      const ySet = this.ySets.get(setId);
+      const yVars = ySet?.get(SET_VARIABLES) as Y.Map<Y.Map<unknown>> | undefined;
+      yVars?.delete(path);
+    });
   }
 
   /**
-   * Atomically rename a variable within a set and optionally rewrite every
-   * consumer (other variables + node bindings + gradient refs + modifier bases).
-   *
-   * Cross-set references to the renamed path are ALWAYS rewritten — the path
-   * string is global across the store. Only the leaf `setId` is where the
-   * variable lives, but `{colors.brand.primary}` refs from any set resolve
-   * globally via cascade.
-   *
-   * Returns a report of what changed. If `newPath` already exists in the same
-   * set → { conflict: true }, nothing mutated, caller should block and report
-   * duplicate error to the user.
+   * Minimal rename — moves the Y.Map entry to a new key. Consumer rewriting
+   * (other variables' `{refs}` and node bindings) lives in pure engine
+   * helpers and is invoked by higher-level store actions, not by this
+   * method.
    */
-  renameVariable(
-    setId: string,
-    oldPath: string,
-    newPath: string,
-    opts: RemapOptions,
-  ): RemapReport {
-    const set = this.sets.get(setId);
-    if (!set) {
-      return { oldPath, newPath, variablesUpdated: [], nodesUpdated: [], conflict: false };
-    }
-    const variable = set.variables[oldPath];
-    if (!variable) {
-      return { oldPath, newPath, variablesUpdated: [], nodesUpdated: [], conflict: false };
-    }
-    if (oldPath !== newPath && set.variables[newPath]) {
-      return { oldPath, newPath, variablesUpdated: [], nodesUpdated: [], conflict: true };
-    }
-
-    // Step 1: move the variable inside its set.
-    delete set.variables[oldPath];
-    set.variables[newPath] = { ...variable, name: newPath };
-
-    const variablesUpdated: string[] = [];
-    const nodesUpdated: string[] = [];
-
-    if (opts.updateConsumers && oldPath !== newPath) {
-      // Step 2: rewrite other variables (every set) that reference oldPath.
-      for (const s of this.sets.values()) {
-        for (const [path, v] of Object.entries(s.variables)) {
-          const refs = collectReferencedPaths(v.value);
-          if (!refs.includes(oldPath)) continue;
-          s.variables[path] = {
-            ...v,
-            value: rewriteRefsInTypedValue(v.value, oldPath, newPath) as typeof v.value,
-          };
-          variablesUpdated.push(path);
-        }
-      }
-
-      // Step 3: rewrite node bindings.
-      const rewriteGraph = (g: RemapGraph): void => {
-        for (const [, node] of g.getAllNodes()) {
-          const bindings = node.components.variableBindings?.bindings;
-          if (!bindings) continue;
-          let mutated = false;
-          const next: Record<string, { variablePath: string; expectedType: string; subField?: string }> = {};
-          for (const [key, binding] of Object.entries(bindings)) {
-            if (binding.variablePath === oldPath) {
-              next[key] = { ...binding, variablePath: newPath };
-              mutated = true;
-            } else {
-              next[key] = binding;
-            }
-          }
-          if (mutated) {
-            g.updateComponent(node.id, 'variableBindings', { bindings: next });
-            nodesUpdated.push(node.id);
-          }
-        }
-      };
-      if (opts.pages) {
-        for (const page of opts.pages) rewriteGraph(page.graph);
-      } else if (opts.graph) {
-        rewriteGraph(opts.graph);
-      }
-    }
-
-    this.version++;
-    this.invalidateAndRebuild();
-
-    return {
-      oldPath,
-      newPath,
-      variablesUpdated,
-      nodesUpdated,
-      conflict: false,
-    };
+  renameVariable(setId: string, oldPath: string, newPath: string): { conflict: boolean } {
+    if (oldPath === newPath) return { conflict: false };
+    let conflict = false;
+    transact(this.ydoc, this.origin, () => {
+      const ySet = this.ySets.get(setId);
+      const yVars = ySet?.get(SET_VARIABLES) as Y.Map<Y.Map<unknown>> | undefined;
+      if (!yVars) return;
+      if (yVars.has(newPath)) { conflict = true; return; }
+      const existing = yVars.get(oldPath);
+      if (!existing) return;
+      const clone = cloneYMap(existing);
+      yVars.delete(oldPath);
+      yVars.set(newPath, clone);
+    });
+    return { conflict };
   }
 
-  // --- Variable Modes CRUD ---
-
-  addVariableMode(mode: VariableMode): void {
-    this.modes.set(mode.id, mode);
-    this.version++;
-    this.invalidateAndRebuild();
-  }
-
-  updateVariableMode(id: string, partial: Partial<Omit<VariableMode, 'id'>>): void {
-    const mode = this.modes.get(id);
-    if (!mode) return;
-    Object.assign(mode, partial);
-    this.version++;
-    this.invalidateAndRebuild();
-  }
-
-  removeVariableMode(id: string): void {
-    if (!this.modes.has(id)) return;
-    this.modes.delete(id);
-    this.version++;
-    this.invalidateAndRebuild();
-  }
+  // --- Modes ---
 
   getVariableMode(id: string): VariableMode | undefined {
-    return this.modes.get(id);
+    return this.modeShadow.get(id);
   }
 
   getVariableModes(): ReadonlyMap<string, VariableMode> {
-    return this.modes;
+    return this.modeShadow;
   }
 
-  // --- Variable Collections ---
-
-  addVariableCollection(collection: VariableCollection): void {
-    this.collections.set(collection.id, collection);
-    this.version++;
+  addVariableMode(mode: VariableMode): void {
+    transact(this.ydoc, this.origin, () => {
+      if (this.yModes.has(mode.id)) return;
+      const yMap = new Y.Map<unknown>();
+      yMap.set(SYS_ID, mode.id);
+      yMap.set(SYS_NAME, mode.name);
+      yMap.set(SYS_VERSION, 1);
+      yMap.set(MODE_GROUP, mode.group);
+      yMap.set(MODE_SELECTED_SETS, [...mode.selectedSets]);
+      this.yModes.set(mode.id, yMap);
+    });
   }
 
-  updateVariableCollection(id: string, partial: Partial<Omit<VariableCollection, 'id'>>): void {
-    const collection = this.collections.get(id);
-    if (!collection) return;
-    Object.assign(collection, partial);
-    this.version++;
+  updateVariableMode(id: string, partial: Partial<Omit<VariableMode, 'id'>>): void {
+    transact(this.ydoc, this.origin, () => {
+      const yMap = this.yModes.get(id);
+      if (!yMap) return;
+      if (partial.name !== undefined) yMap.set(SYS_NAME, partial.name);
+      if (partial.group !== undefined) yMap.set(MODE_GROUP, partial.group);
+      if (partial.selectedSets !== undefined) {
+        yMap.set(MODE_SELECTED_SETS, deepClone(partial.selectedSets));
+      }
+    });
   }
 
-  removeVariableCollection(id: string): void {
-    if (!this.collections.has(id)) return;
-    this.collections.delete(id);
-    this.version++;
+  removeVariableMode(id: string): void {
+    transact(this.ydoc, this.origin, () => {
+      this.yModes.delete(id);
+    });
   }
+
+  // --- Collections ---
 
   getVariableCollection(id: string): VariableCollection | undefined {
-    return this.collections.get(id);
+    return this.collectionShadow.get(id);
   }
 
   getVariableCollections(): ReadonlyMap<string, VariableCollection> {
-    return this.collections;
+    return this.collectionShadow;
   }
 
-  // --- Active variable mode management ---
-
-  setActiveVariableMode(collectionId: string, modeId: string): void {
-    this.activeModes.set(collectionId, modeId);
-    this.version++;
-    this.invalidateAndRebuild();
+  addVariableCollection(collection: VariableCollection): void {
+    transact(this.ydoc, this.origin, () => {
+      if (this.yCollections.has(collection.id)) return;
+      const yMap = new Y.Map<unknown>();
+      yMap.set(SYS_ID, collection.id);
+      yMap.set(SYS_NAME, collection.name);
+      yMap.set(SYS_VERSION, 1);
+      yMap.set(COLLECTION_MODE_IDS, [...collection.modeIds]);
+      this.yCollections.set(collection.id, yMap);
+    });
   }
 
-  /** Clear the active mode for a collection (no mode applied for it). */
-  clearActiveVariableMode(collectionId: string): void {
-    if (!this.activeModes.has(collectionId)) return;
-    this.activeModes.delete(collectionId);
-    this.version++;
-    this.invalidateAndRebuild();
+  updateVariableCollection(id: string, partial: Partial<Omit<VariableCollection, 'id'>>): void {
+    transact(this.ydoc, this.origin, () => {
+      const yMap = this.yCollections.get(id);
+      if (!yMap) return;
+      if (partial.name !== undefined) yMap.set(SYS_NAME, partial.name);
+      if (partial.modeIds !== undefined) {
+        yMap.set(COLLECTION_MODE_IDS, [...partial.modeIds]);
+      }
+    });
   }
 
-  /** Clear EVERY collection's active mode in one pass. Used when the user
-   *  manually overrides set statuses — exits theme context the moment any
-   *  set is toggled. */
-  clearAllActiveVariableModes(): void {
-    if (this.activeModes.size === 0) return;
-    this.activeModes.clear();
-    this.version++;
-    this.invalidateAndRebuild();
+  removeVariableCollection(id: string): void {
+    transact(this.ydoc, this.origin, () => {
+      this.yCollections.delete(id);
+      this.yActiveModes.delete(id);
+    });
   }
+
+  // --- Active modes (shared in Y.Doc) ---
 
   getActiveVariableModes(): ReadonlyMap<string, string> {
-    return this.activeModes;
+    const out = new Map<string, string>();
+    this.yActiveModes.forEach((modeId, collectionId) => out.set(collectionId, modeId));
+    return out;
+  }
+
+  setActiveVariableMode(collectionId: string, modeId: string): void {
+    transact(this.ydoc, this.origin, () => {
+      this.yActiveModes.set(collectionId, modeId);
+      this.applySetStatusesFromActiveModes();
+    });
+  }
+
+  clearActiveVariableMode(collectionId: string): void {
+    transact(this.ydoc, this.origin, () => {
+      this.yActiveModes.delete(collectionId);
+      this.applySetStatusesFromActiveModes();
+    });
+  }
+
+  clearAllActiveVariableModes(): void {
+    transact(this.ydoc, this.origin, () => {
+      this.yActiveModes.clear();
+      this.applySetStatusesFromActiveModes();
+    });
   }
 
   /**
-   * Recompute every live set status from the currently active modes: first
-   * disable every set, then re-enable (or mark as `source`) the ones listed
-   * by any active mode. Later active modes override earlier ones for the
-   * same set.
-   *
-   * Callers should invoke this right after `setActiveVariableMode` or
-   * `clearActiveVariableMode` so that activating a theme disables sets it
-   * doesn't list (instead of leaving them on from the prior cascade). When
-   * no modes are active, every set ends up disabled — "no theme context
-   * means nothing is selected by a theme."
-   *
-   * Writes the `setStatuses` Map directly and triggers ONE cache
-   * invalidation at the end, to avoid the O(N) rebuilds that would occur
-   * if we routed every write through `setSetStatus`.
+   * Reapply `setStatuses` from the union of active modes' `selectedSets`.
+   * Any set not covered by an active mode falls back to `disabled`.
+   * Disabled-in-mode entries force disabled. Call inside a transaction.
    */
   applySetStatusesFromActiveModes(): void {
-    for (const setId of this.setOrder) {
-      this.setStatuses.set(setId, 'disabled');
-    }
-    for (const modeId of this.activeModes.values()) {
-      const mode = this.modes.get(modeId);
-      if (!mode) continue;
-      for (const cfg of mode.selectedSets) {
-        if (cfg.status === 'disabled') continue;
-        if (!this.sets.has(cfg.setId)) continue;
-        this.setStatuses.set(cfg.setId, cfg.status);
-      }
-    }
-    this.version++;
-    this.invalidateAndRebuild();
+    const next = new Map<string, SetStatus>();
+    for (const id of this.setShadow.keys()) next.set(id, 'disabled');
+    this.yActiveModes.forEach((modeId) => {
+      const mode = this.modeShadow.get(modeId);
+      if (!mode) return;
+      for (const cfg of mode.selectedSets) next.set(cfg.setId, cfg.status);
+    });
+    this.writeSetStatuses(next);
   }
 
-  // --- Resolution ---
-
-  resolve(path: string): ResolvedValue | undefined {
-    return resolveFromContext(path, this.flatContext);
-  }
-
-  resolveWithOverrides(
-    path: string,
-    overrides: Record<string, string>,
-  ): ResolvedValue | undefined {
-    const cacheKey = this.buildCacheKey(overrides);
-    let context = this.contextCache.get(cacheKey);
-
-    if (!context) {
-      const mergedActiveModes = new Map(this.activeModes);
-      for (const [collectionId, modeId] of Object.entries(overrides)) {
-        mergedActiveModes.set(collectionId, modeId);
-      }
-      context = this.buildFlatContext(mergedActiveModes);
-      this.contextCache.set(cacheKey, context);
-    }
-
-    return resolveFromContext(path, context);
-  }
-
-  /**
-   * Get the flat context for a given set of per-node mode overrides.
-   * Used by propagation when a node or its ancestors have VariableModeOverridesComponent.
-   * Cached — same overrides combo returns the same map.
-   */
-  getContextWithOverrides(overrides: Record<string, string>): Map<string, Variable> {
-    const cacheKey = this.buildCacheKey(overrides);
-    let context = this.contextCache.get(cacheKey);
-
-    if (!context) {
-      const mergedActiveModes = new Map(this.activeModes);
-      for (const [collectionId, modeId] of Object.entries(overrides)) {
-        mergedActiveModes.set(collectionId, modeId);
-      }
-      context = this.buildFlatContext(mergedActiveModes);
-      this.contextCache.set(cacheKey, context);
-    }
-
-    return context;
-  }
-
-  // --- Flat context ---
+  // --- Resolver views ---
 
   getFlatContext(): ReadonlyMap<string, Variable> {
-    return this.flatContext;
+    if (this.flatContext) return this.flatContext;
+    return this.rebuildCaches().flatContext;
+  }
+
+  getEnabledPaths(): ReadonlySet<string> {
+    if (this.enabledPaths) return this.enabledPaths;
+    return this.rebuildCaches().enabledPaths;
+  }
+
+  resolve(path: string): ResolvedValue | undefined {
+    return resolveFromContext(path, this.getFlatContext());
   }
 
   /**
-   * Paths directly resolvable for node bindings (winning cascade source is
-   * `enabled` / Active). `source` (Reference) sets contribute to `flatContext`
-   * for `{refs}` but NOT to this set.
+   * Per-node context for variables resolution where the caller provides a map
+   * of `collectionId → modeId` overrides that take precedence over the global
+   * active modes. Used by propagation when a node (or an ancestor frame) has
+   * a `variableModeOverrides` component scoping that subtree to specific modes.
+   *
+   * Not cached — call sites are expected to be per-node and infrequent; a
+   * worker-level cache on `overrides` signature would be premature here.
+   *
+   * If `overrides` is empty, returns the same shape as `getFlatContext()` /
+   * `getEnabledPaths()` would (use those directly for that case).
    */
-  getEnabledPaths(): ReadonlySet<string> {
-    return this.enabledPaths;
+  getContextWithOverrides(overrides: Record<string, string>): {
+    flatContext: ReadonlyMap<string, Variable>;
+    enabledPaths: ReadonlySet<string>;
+  } {
+    // 1. Compute effective active modes: global overlaid with per-node overrides.
+    const effectiveModes = new Map<string, string>();
+    this.yActiveModes.forEach((modeId, collectionId) => {
+      effectiveModes.set(collectionId, modeId);
+    });
+    for (const [collectionId, modeId] of Object.entries(overrides)) {
+      effectiveModes.set(collectionId, modeId);
+    }
+
+    // 2. Derive per-set status from effectiveModes (mirrors
+    //    applySetStatusesFromActiveModes, but without touching the Y.Doc).
+    const effectiveStatuses = new Map<string, SetStatus>();
+    for (const id of this.setShadow.keys()) effectiveStatuses.set(id, 'disabled');
+    for (const modeId of effectiveModes.values()) {
+      const mode = this.modeShadow.get(modeId);
+      if (!mode) continue;
+      for (const cfg of mode.selectedSets) effectiveStatuses.set(cfg.setId, cfg.status);
+    }
+
+    // 3. Walk sets in order, building the flat context (mirrors rebuildCaches).
+    const context = new Map<string, Variable>();
+    const enabled = new Set<string>();
+    for (const setId of this.getSetOrder()) {
+      const status = effectiveStatuses.get(setId) ?? 'disabled';
+      if (status === 'disabled') continue;
+      const set = this.setShadow.get(setId);
+      if (!set) continue;
+      for (const [path, variable] of Object.entries(set.variables)) {
+        context.set(path, variable);
+        if (status === 'enabled') enabled.add(path);
+        else enabled.delete(path);
+      }
+    }
+    return { flatContext: context, enabledPaths: enabled };
   }
 
-  rebuildFlatContext(): void {
-    const { context, enabledPaths } = this.buildFlatContextAndEnabled(this.activeModes);
-    this.flatContext = context;
-    this.enabledPaths = enabledPaths;
-  }
-
-  // --- Base font size (rem-unit resolution) ---
+  // --- Base font size ---
 
   getBaseFontSize(): number {
     return this.baseFontSize;
   }
 
-  setBaseFontSize(value: number): void {
-    if (!Number.isFinite(value) || value <= 0) return;
-    this.baseFontSize = value;
-    this.version++;
-    this.invalidateAndRebuild();
+  setBaseFontSize(v: number): void {
+    if (!Number.isFinite(v) || v <= 0) return;
+    this.baseFontSize = v;
+    this.invalidateCache();
+    this.bumpAndNotify();
   }
 
-  // --- Version ---
+  // --- Internals ---
 
-  getVersion(): number {
-    return this.version;
+  private lastSetIndex(): string | null {
+    const entries = sortedEntriesBySysIndex(this.ySets);
+    const last = entries[entries.length - 1];
+    return last ? (last[1].get(SYS_INDEX) as string | undefined) ?? null : null;
   }
 
-  // --- Snapshot ---
-
-  snapshot(): VariableStoreSnapshot {
-    return {
-      sets: structuredClone(this.sets),
-      modes: structuredClone(this.modes),
-      collections: structuredClone(this.collections),
-      activeModes: new Map(this.activeModes),
-      setOrder: [...this.setOrder],
-      setStatuses: new Map(this.setStatuses),
-      baseFontSize: this.baseFontSize,
-    };
+  private buildVariableYMap(variable: Variable): Y.Map<unknown> {
+    const yVar = new Y.Map<unknown>();
+    yVar.set(VAR_TYPE, variable.type);
+    if (variable.description !== undefined) yVar.set(VAR_DESCRIPTION, variable.description);
+    if (variable.scopes !== undefined) yVar.set(VAR_SCOPES, [...variable.scopes]);
+    yVar.set(VAR_VALUE, deepClone(variable.value));
+    return yVar;
   }
 
-  restore(snapshot: VariableStoreSnapshot): void {
-    this.sets = structuredClone(snapshot.sets);
-    this.modes = structuredClone(snapshot.modes);
-    this.collections = structuredClone(snapshot.collections);
-    this.activeModes = new Map(snapshot.activeModes);
-    this.setOrder = [...(snapshot.setOrder ?? Array.from(this.sets.keys()))];
-    this.setStatuses = new Map(snapshot.setStatuses ?? []);
-    this.baseFontSize = snapshot.baseFontSize ?? 16;
-    this.rebuildFlatContext();
-    this.contextCache.clear();
-    this.version++;
+  private writeSetStatuses(next: ReadonlyMap<string, SetStatus>): void {
+    // Prune entries that no longer appear, then upsert the rest. Idempotent
+    // writes to unchanged keys are cheap — Y.Map compares values.
+    const keep = new Set(next.keys());
+    this.ySetStatuses.forEach((_v, k) => {
+      if (!keep.has(k)) this.ySetStatuses.delete(k);
+    });
+    for (const [k, v] of next) {
+      if (this.ySetStatuses.get(k) !== v) this.ySetStatuses.set(k, v);
+    }
   }
 
-  // --- Migration ---
-
-  /**
-   * Promote every `dimension`-typed variable in this store to a specific
-   * subtype, using the caller-provided binding hints. The hints callback
-   * receives a variable path and returns all BindingTargets currently bound
-   * to that variable across the workspace.
-   */
-  migrateLegacyDimensions(getBindingHints: (path: string) => BindingTarget[]): void {
-    let mutated = false;
-    for (const set of this.sets.values()) {
-      for (const [path, variable] of Object.entries(set.variables)) {
-        if (variable.type !== 'dimension') continue;
-        const hints = getBindingHints(path);
-        const promoted = promoteLegacyDimension(variable, hints);
-        if (promoted !== variable) {
-          set.variables[path] = promoted;
-          mutated = true;
+  private onSetsChanged(events: Y.YEvent<Y.AbstractType<unknown>>[]): void {
+    const changedSetIds = new Set<string>();
+    for (const event of events) {
+      if (event.target === this.ySets) {
+        for (const [key, change] of event.changes.keys) {
+          if (change.action === 'delete') this.setShadow.delete(key);
+          else changedSetIds.add(key);
         }
+      } else {
+        const setId = String(event.path[0]);
+        changedSetIds.add(setId);
       }
     }
-    if (mutated) {
-      this.version++;
-      this.invalidateAndRebuild();
+    for (const setId of changedSetIds) {
+      const ySet = this.ySets.get(setId);
+      if (ySet) this.setShadow.set(setId, rebuildSetShadow(ySet));
     }
+    // `observeDeep` fires for both set-level changes (add/remove, sys:index)
+    // and variable-level changes. Invalidate set-order + caches on every tick.
+    this.setOrderCache = null;
+    this.invalidateCache();
+    this.bumpAndNotify();
   }
 
-  // --- Private ---
-
-  private invalidateAndRebuild(): void {
-    this.contextCache.clear();
-    this.rebuildFlatContext();
+  private onModesChanged(): void {
+    this.modeShadow.clear();
+    this.yModes.forEach((yMap, id) => this.modeShadow.set(id, rebuildModeShadow(yMap)));
+    this.invalidateCache();
+    this.bumpAndNotify();
   }
 
-  private buildFlatContext(activeModes: ReadonlyMap<string, string>): Map<string, Variable> {
-    return this.buildFlatContextAndEnabled(activeModes).context;
+  private onCollectionsChanged(): void {
+    this.collectionShadow.clear();
+    this.yCollections.forEach((yMap, id) => this.collectionShadow.set(id, rebuildCollectionShadow(yMap)));
+    // Collections don't alter cascade — no cache invalidation (§5.1).
+    this.bumpAndNotify();
   }
 
-  /**
-   * Walk every non-disabled set and build:
-   *  - `context`: path → Variable from the WINNING (latest-in-order) set,
-   *    including both `enabled` and `source` sets. Used by reference
-   *    resolution so `{refs}` work.
-   *  - `enabledPaths`: subset of the above whose winning set is `enabled`.
-   *    Used by binding resolution — paths only winning via `source` don't
-   *    feed node properties directly.
-   */
-  private buildFlatContextAndEnabled(
-    activeModes: ReadonlyMap<string, string>,
-  ): { context: Map<string, Variable>; enabledPaths: Set<string> } {
+  private onActiveModesChanged(): void {
+    this.invalidateCache();
+    this.bumpAndNotify();
+  }
+
+  private onSetStatusesChanged(): void {
+    this.invalidateCache();
+    this.bumpAndNotify();
+  }
+
+  private invalidateCache(): void {
+    this.flatContext = null;
+    this.enabledPaths = null;
+  }
+
+  private rebuildCaches(): { flatContext: Map<string, Variable>; enabledPaths: Set<string> } {
     const context = new Map<string, Variable>();
-    const enabledPaths = new Set<string>();
-
-    const apply = (setId: string, status: SetStatus) => {
-      if (status === 'disabled') return;
-      const set = this.sets.get(setId);
-      if (!set) return;
+    const enabled = new Set<string>();
+    for (const setId of this.getSetOrder()) {
+      const status = this.getSetStatus(setId);
+      if (status === 'disabled') continue;
+      const set = this.setShadow.get(setId);
+      if (!set) continue;
       for (const [path, variable] of Object.entries(set.variables)) {
         context.set(path, variable);
-        if (status === 'enabled') {
-          enabledPaths.add(path);
-        } else {
-          // Later winning source set overrides any earlier enabled definition
-          // of the same path for the *direct* binding purpose.
-          enabledPaths.delete(path);
-        }
-      }
-    };
-
-    if (activeModes.size === 0) {
-      for (const setId of this.setOrder) {
-        apply(setId, this.getSetStatus(setId));
-      }
-    } else {
-      for (const [, modeId] of activeModes) {
-        const mode = this.modes.get(modeId);
-        if (!mode) continue;
-        for (const setConfig of mode.selectedSets) {
-          apply(setConfig.setId, setConfig.status);
-        }
+        if (status === 'enabled') enabled.add(path);
+        else enabled.delete(path);
       }
     }
-
-    return { context, enabledPaths };
+    this.flatContext = context;
+    this.enabledPaths = enabled;
+    return { flatContext: context, enabledPaths: enabled };
   }
 
-  private buildCacheKey(overrides: Record<string, string>): string {
-    const parts: string[] = [];
-    // Include global active modes
-    for (const [collectionId, modeId] of this.activeModes) {
-      if (!(collectionId in overrides)) {
-        parts.push(`${collectionId}:${modeId}`);
-      }
-    }
-    // Include overrides
-    for (const [collectionId, modeId] of Object.entries(overrides)) {
-      parts.push(`${collectionId}:${modeId}`);
-    }
-    parts.sort();
-    return parts.join('|');
+  private bumpAndNotify(): void {
+    this.versionCounter++;
+    for (const cb of [...this.listeners]) cb();
+  }
+}
+
+// ---------------------------------------------------------------------------
+
+function cloneYMap(src: Y.Map<unknown>): Y.Map<unknown> {
+  const dst = new Y.Map<unknown>();
+  src.forEach((v, k) => dst.set(k, v));
+  return dst;
+}
+
+/**
+ * Patch an existing variable Y.Map in place — only writes fields whose
+ * incoming value differs from the current one. Preserves CRDT history on
+ * unchanged fields and avoids bumping the Y.Map version for no-op edits.
+ */
+function patchVariableFields(yMap: Y.Map<unknown>, v: Variable): void {
+  if (yMap.get(VAR_TYPE) !== v.type) yMap.set(VAR_TYPE, v.type);
+  if (!shallowEqual(yMap.get(VAR_VALUE), v.value)) {
+    yMap.set(VAR_VALUE, deepClone(v.value));
+  }
+  if (yMap.get(VAR_DESCRIPTION) !== v.description) {
+    if (v.description === undefined) yMap.delete(VAR_DESCRIPTION);
+    else yMap.set(VAR_DESCRIPTION, v.description);
+  }
+  if (!shallowEqual(yMap.get(VAR_SCOPES), v.scopes)) {
+    if (v.scopes === undefined) yMap.delete(VAR_SCOPES);
+    else yMap.set(VAR_SCOPES, [...v.scopes]);
   }
 }

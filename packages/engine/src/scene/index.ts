@@ -1,7 +1,30 @@
-export { SceneGraph } from './SceneGraph';
-export type { SceneSnapshot } from './SceneGraph';
+export {
+  SceneGraph,
+  type NodeListener,
+  type ChildrenListener,
+  type StructureListener,
+  type AllListener,
+} from './SceneGraph';
 export type { SceneGraphLike, CollectionKey, CollectionItem } from './SceneGraphLike';
+export type { NodeLifecycleHooks } from './NodeLifecycleHooks';
+export { transact, type LocalOrigin, type LocalOriginKind } from '../crdt/transact';
+export { rebuildShadow } from './shadow';
+// Key constants + fractional-index helpers — re-exported so `@repo/workspace`
+// (VariableStore, WorkspaceIndex, WorkspaceDoc) can share the same Y.Map
+// conventions without reaching into engine internals via relative paths.
+export * from './keys';
+export {
+  indexAfter,
+  indexBefore,
+  indexBetween,
+  indicesBetween,
+  compareIndices,
+  sortedEntriesBySysIndex,
+  sortedArrayEntriesBySysIndex,
+} from '../crdt/FractionalIndex';
+export { deepClone } from '../utils/clone';
+export { shallowEqual } from '../utils/equality';
+export { getOrCreateSet } from '../utils/collection';
 export { hitTest } from './traversal';
 export { findFrameAtPoint, findDropTargetFrame } from './hierarchy';
 export { resolveChildrenIds, isInsideComponent, deepCloneSubtree, resolveComponentHitTarget } from './componentHelpers';
-export { serializeSnapshot, deserializeSnapshot, deserializePageFromLegacy, type SerializedSceneSnapshot } from './serialization';

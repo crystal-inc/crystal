@@ -11,8 +11,8 @@
  */
 
 import * as Y from 'yjs';
+import { SceneGraph } from '@repo/engine/scene';
 import { WorkspaceDoc, type WorkspaceDocOptions } from './doc/WorkspaceDoc';
-import { SceneGraph } from './scene/SceneGraph';
 
 /**
  * Testing factory for `WorkspaceDoc`. Namespace sibling to

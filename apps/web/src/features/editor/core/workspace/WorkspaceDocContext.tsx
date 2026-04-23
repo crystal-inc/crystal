@@ -9,7 +9,9 @@
 
 import { createContext, use, useSyncExternalStore, type ReactNode } from 'react';
 import type { BaseNode } from '@repo/engine/nodes';
-import type { WorkspaceDoc, SceneGraph, VariableStore } from '@repo/workspace';
+import type { SceneGraph } from '@repo/engine/scene';
+import type { VariableStore } from '@repo/engine/variables';
+import type { WorkspaceDoc } from '@repo/workspace';
 
 const WorkspaceDocCtx = createContext<WorkspaceDoc | null>(null);
 

@@ -5,9 +5,9 @@
  */
 
 import * as Y from 'yjs';
-import type { NodeLifecycleHooks } from '../hooks/NodeLifecycleHooks';
-import { SceneGraph } from '../scene/SceneGraph';
-import { NODES, SYS_ID, SYS_INDEX, SYS_NAME } from '../scene/keys';
+import type { NodeLifecycleHooks } from '@repo/engine/scene';
+import { SceneGraph } from '@repo/engine/scene';
+import { NODES, SYS_ID, SYS_INDEX, SYS_NAME } from '@repo/engine/scene';
 
 export class WorkspacePage {
   readonly id: string;

@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import * as Y from 'yjs';
 import { VariableBindingIndex } from '../src/indexes/BindingIndex';
-import { SceneGraph } from '../src/scene/SceneGraph';
+import { SceneGraph } from '@repo/engine/scene';
 import type { BaseNode } from '@repo/engine/nodes';
 
 const ORIGIN = Symbol('test-origin');

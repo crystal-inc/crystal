@@ -9,9 +9,9 @@ interface Props {
 }
 
 const DEFAULT: TransitionValue = {
-  duration: { kind: 'raw', value: 150, expectedType: 'duration' },
-  timingFunction: { kind: 'raw', value: [0.4, 0, 0.2, 1], expectedType: 'cubicBezier' },
-  delay: { kind: 'raw', value: 0, expectedType: 'duration' },
+  duration: { kind: 'raw', value: 150 },
+  timingFunction: { kind: 'raw', value: [0.4, 0, 0.2, 1] },
+  delay: { kind: 'raw', value: 0 },
 };
 
 /**

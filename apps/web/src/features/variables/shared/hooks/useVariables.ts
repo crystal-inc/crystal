@@ -21,7 +21,8 @@ import type {
   RemapReport,
 } from '@repo/engine/variables';
 import { useWorkspaceDoc } from '@/features/editor/core/workspace/WorkspaceDocContext';
-import type { WorkspaceDoc, VariableStore } from '@repo/workspace';
+import type { VariableStore } from '@repo/engine/variables';
+import type { WorkspaceDoc } from '@repo/workspace';
 import {
   propagateVariableChange,
   propagateVariableModeChange,

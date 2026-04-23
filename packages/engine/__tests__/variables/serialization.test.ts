@@ -5,9 +5,10 @@ import {
   flattenDTCG,
   unflattenToJSON,
   serializeVariableStore,
-  deserializeVariableStore,
+  deserializeIntoVariableStore,
 } from '../../src/variables/serialization';
-import { VariableStore } from '../../src/variables/VariableStore';
+import type { VariableStore } from '../../src/variables/VariableStore';
+import { createStandaloneVariableStore } from '../../src/testing';
 import type { Variable, TypedValue, VariableType } from '../../src/variables/types';
 
 // --- serializeTypedValue ---
@@ -463,7 +464,7 @@ describe('unflattenToJSON', () => {
 
 describe('serializeVariableStore / deserializeVariableStore', () => {
   function createPopulatedStore(): VariableStore {
-    const store = new VariableStore();
+    const store = createStandaloneVariableStore();
 
     store.addSet({
       id: 'set1',
@@ -507,12 +508,13 @@ describe('serializeVariableStore / deserializeVariableStore', () => {
   it('deserializes back to VariableStore', () => {
     const store = createPopulatedStore();
     const serialized = serializeVariableStore(store);
-    const restored = deserializeVariableStore(serialized);
+    const restored = createStandaloneVariableStore();
+    deserializeIntoVariableStore(restored, serialized);
 
     expect(restored.getSet('set1')?.name).toBe('global');
     expect(restored.getVariable('set1', 'color.blue.500')?.type).toBe('color');
-    // Legacy `dimension` is promoted during deserialize; with no binding
-    // hints and no scope tags, it falls back to `spacing`.
+    // DTCG generic `dimension` is specialized during deserialize; with no
+    // scope tags, it falls back to `spacing`.
     expect(restored.getVariable('set1', 'spacing.base')?.type).toBe('spacing');
     expect(restored.getVariableMode('t1')?.name).toBe('Light');
     expect(restored.getVariableCollection('g1')?.name).toBe('Color');
@@ -522,21 +524,23 @@ describe('serializeVariableStore / deserializeVariableStore', () => {
   it('round-trips resolution correctly', () => {
     const store = createPopulatedStore();
     const serialized = serializeVariableStore(store);
-    const restored = deserializeVariableStore(serialized);
+    const restored = createStandaloneVariableStore();
+    deserializeIntoVariableStore(restored, serialized);
 
     const resolved = restored.resolve('spacing.base');
     expect(resolved).toBe(8);
   });
 
   it('handles empty store', () => {
-    const store = new VariableStore();
+    const store = createStandaloneVariableStore();
     const serialized = serializeVariableStore(store);
     expect(serialized.sets).toEqual({});
     expect(serialized.modes).toEqual({});
     expect(serialized.collections).toEqual({});
     expect(serialized.activeModes).toEqual({});
 
-    const restored = deserializeVariableStore(serialized);
+    const restored = createStandaloneVariableStore();
+    deserializeIntoVariableStore(restored, serialized);
     expect(restored.getSets().size).toBe(0);
   });
 });
@@ -763,10 +767,10 @@ describe('DTCG plural↔singular type mapping', () => {
   });
 });
 
-// --- deserializeVariableStore — legacy dimension migration ---
+// --- deserializeIntoVariableStore — DTCG dimension specialization ---
 
-describe('deserializeVariableStore — legacy dimension migration', () => {
-  it('promotes dimension variables without binding info (fallback to spacing)', () => {
+describe('deserializeIntoVariableStore — DTCG dimension specialization', () => {
+  it('falls back to spacing when no scope tags are present', () => {
     const data = {
       sets: {
         's1': {
@@ -778,11 +782,12 @@ describe('deserializeVariableStore — legacy dimension migration', () => {
       },
       collections: {}, modes: {}, activeModes: {},
     };
-    const store = deserializeVariableStore(data as any);
+    const store = createStandaloneVariableStore();
+    deserializeIntoVariableStore(store, data as any);
     expect(store.getVariable('s1', 'gap')!.type).toBe('spacing');
   });
 
-  it('promotes via explicit scope tag', () => {
+  it('specializes via explicit scope tag', () => {
     const data = {
       sets: {
         's1': {
@@ -794,7 +799,8 @@ describe('deserializeVariableStore — legacy dimension migration', () => {
       },
       collections: {}, modes: {}, activeModes: {},
     };
-    const store = deserializeVariableStore(data as any);
+    const store = createStandaloneVariableStore();
+    deserializeIntoVariableStore(store, data as any);
     expect(store.getVariable('s1', 'leading')!.type).toBe('lineHeight');
   });
 });

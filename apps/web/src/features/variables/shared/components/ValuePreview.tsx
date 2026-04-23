@@ -18,6 +18,10 @@ export function ValuePreview({ variable }: ValuePreviewProps) {
     return <ExpressionPreview variable={variable} />;
   }
 
+  if (value.kind === 'modifier') {
+    return <span className="text-[10px] text-[var(--foreground-muted)]">modifier</span>;
+  }
+
   const raw = value.value;
 
   if (type === 'color' && isRGBA(raw)) {

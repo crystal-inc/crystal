@@ -9,11 +9,9 @@
  * properties" composition is a consumer concern.
  */
 
-import type {
-  SceneGraph,
-  VariableStore,
-  WorkspaceDoc,
-} from '@repo/workspace';
+import type { SceneGraph } from '@repo/engine/scene';
+import type { VariableStore } from '@repo/engine/variables';
+import type { WorkspaceDoc } from '@repo/workspace';
 import {
   parseBindingTargetKey,
   writeResolvedValue,

@@ -5,14 +5,21 @@
  * package-private.
  */
 
-export { SceneGraph } from './scene/SceneGraph';
-export type {
-  NodeListener,
-  ChildrenListener,
-  StructureListener,
-  AllListener,
-} from './scene/SceneGraph';
-export { VariableStore } from './variables/VariableStore';
+// SceneGraph and its observer/transact plumbing live in `@repo/engine/scene`
+// — workspace re-exports them so the existing `@repo/workspace` import
+// surface stays stable for downstream consumers.
+export {
+  SceneGraph,
+  transact,
+  type NodeListener,
+  type ChildrenListener,
+  type StructureListener,
+  type AllListener,
+  type LocalOrigin,
+  type LocalOriginKind,
+  type NodeLifecycleHooks,
+} from '@repo/engine/scene';
+
 export {
   WorkspaceDoc,
   workspaceDbName,
@@ -37,6 +44,3 @@ export {
   type WorkspaceIndex,
   type WorkspaceIndexEntry,
 } from './doc/WorkspaceIndex';
-export { transact } from './transact/transact';
-export type { LocalOrigin, LocalOriginKind } from './transact/transact';
-export type { NodeLifecycleHooks } from './hooks/NodeLifecycleHooks';

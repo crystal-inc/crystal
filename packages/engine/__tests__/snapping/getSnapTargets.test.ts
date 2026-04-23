@@ -1,5 +1,6 @@
 import { describe, it, expect, beforeEach } from 'vitest';
-import { SceneGraph } from '../../src/scene/SceneGraph';
+import type { SceneGraph } from '../../src/scene';
+import { createStandaloneSceneGraph } from '../../src/testing';
 import { createNode } from '../../src/nodes/factory';
 import { setIdGenerator } from '@repo/shared/utils/id';
 import { getSnapTargets } from '../../src/snapping/getSnapTargets';
@@ -11,7 +12,7 @@ beforeEach(() => {
 });
 
 function makeGraph(): SceneGraph {
-  return new SceneGraph();
+  return createStandaloneSceneGraph();
 }
 
 describe('getSnapTargets', () => {

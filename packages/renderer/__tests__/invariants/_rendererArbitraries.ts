@@ -17,6 +17,7 @@ import { vi } from 'vitest';
 
 import type { BaseNode } from '@repo/engine/nodes';
 import { SceneGraph } from '@repo/engine/scene';
+import { createStandaloneSceneGraph } from '@repo/engine/testing';
 
 import type { CanvasStateProvider } from '../../src/types';
 import type { GesturePresence, NodeTransformOverride, PresenceProvider } from '../../src/core/PresenceProvider';
@@ -199,11 +200,9 @@ export function makeGesturePresence(
  * Every production verb (select, setHovered, setViewport, etc.) is a no-op —
  * only `getGraph()` and `getActivePageId()` matter for the renderer tests.
  *
- * We use `@repo/engine`'s in-memory SceneGraph rather than the Yjs-backed one
- * from `@repo/workspace` because the renderer's only requirement is
- * `SceneGraphLike` — both classes satisfy it — and the engine one has no
- * transitive dependency on `yjs`, which keeps `@repo/renderer`'s devDeps
- * unchanged.
+ * We target the production Yjs-backed `SceneGraph` from `@repo/engine/scene`
+ * via `createStandaloneSceneGraph()` — tests exercise the same
+ * implementation the app runs, not a parallel in-memory stub.
  */
 export function freshRendererHarness(): {
   graph: SceneGraph;
@@ -212,7 +211,7 @@ export function freshRendererHarness(): {
   context: EngineContext;
   layers: { background: FakeContainer; content: FakeContainer; ui: FakeContainer };
 } {
-  const graph = new SceneGraph();
+  const graph = createStandaloneSceneGraph();
 
   const provider: CanvasStateProvider = {
     getScene: () => ({ nodes: graph.getAllNodes(), rootIds: graph.getRootIds() }),

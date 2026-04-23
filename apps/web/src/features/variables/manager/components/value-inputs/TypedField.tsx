@@ -57,7 +57,9 @@ export function TypedField({
       <ReferenceInput
         referencePath={isRef ? typedValue.path : null}
         expectedType={expectedType}
-        onSetReference={(path) => onChange({ kind: 'reference', path, expectedType })}
+        onSetReference={(path) =>
+          onChange({ kind: 'reference', path, expectedType } as TypedValue<VariableType>)
+        }
         onClearReference={() => onChange(getDefaultValue(expectedType))}
       >
         {expectedType === 'color' ? (

@@ -18,7 +18,7 @@
  */
 
 import * as Y from 'yjs';
-import type { LocalOrigin } from '../transact/transact';
+import type { LocalOrigin } from '@repo/engine/scene';
 
 export const UNDO_STACK_LIMIT = 100;
 const CAPTURE_TIMEOUT = 500;

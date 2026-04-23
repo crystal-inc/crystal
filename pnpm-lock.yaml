@@ -235,9 +235,15 @@ importers:
       expr-eval:
         specifier: ^2
         version: 2.0.2
+      jittered-fractional-indexing:
+        specifier: ^1.0.1
+        version: 1.0.1
       polyclip-ts:
         specifier: ^0.16.8
         version: 0.16.8
+      yjs:
+        specifier: ^13.6.30
+        version: 13.6.30
     devDependencies:
       '@repo/typescript-config':
         specifier: workspace:*
