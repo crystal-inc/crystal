@@ -74,6 +74,15 @@ export interface CanvasStateProvider {
    */
   commit(label: string, fn: () => void): void;
 
+  /**
+   * Run `fn` as an ephemeral (non-undoable) write batch. Used by gestures
+   * during pointermove to mutate the scene graph every frame without
+   * polluting history. The gesture pairs this with a single `commit(label, …)`
+   * on pointerup (revert-then-reapply) so the whole gesture lands as one
+   * undo entry.
+   */
+  commitEphemeral(fn: () => void): void;
+
   // Selection mutations
   select(ids: string[]): void;
   deselect(id: string): void;

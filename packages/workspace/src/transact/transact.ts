@@ -25,8 +25,12 @@ export function transact(ydoc: Y.Doc, origin: unknown, fn: () => void): void {
  * - `bootstrap` — seeding writes that must not be undoable.
  * - `undo`    — writes produced by `UndoManager.undo/redo`.
  * - `remote`  — writes applied from a peer (future multiplayer hook).
+ * - `drag`    — live-preview writes during a drag/resize gesture. UndoManager
+ *               does not track this origin — the gesture's pointerup handler
+ *               runs a revert-then-tracked-reapply pair so the whole gesture
+ *               lands as a single labeled undo entry (A→B net delta).
  */
-export type LocalOriginKind = 'local' | 'bootstrap' | 'undo' | 'remote';
+export type LocalOriginKind = 'local' | 'bootstrap' | 'undo' | 'remote' | 'drag';
 
 /**
  * Structured transaction origin. Observers can discriminate on `kind` and

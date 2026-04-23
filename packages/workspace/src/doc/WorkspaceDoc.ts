@@ -78,6 +78,7 @@ export function workspaceDbName(workspaceId: string): string {
 }
 
 const BOOTSTRAP_ORIGIN: LocalOrigin = { kind: 'bootstrap' };
+const DRAG_ORIGIN: LocalOrigin = { kind: 'drag' };
 
 /**
  * Doc pool — coalesces concurrent `WorkspaceDoc.open()` calls for the same
@@ -360,6 +361,24 @@ export class WorkspaceDoc {
       undo.removeTrackedOrigin(origin);
     }
     return out;
+  }
+
+  /**
+   * Run a write that should NOT appear in the undo stack. Used by live-preview
+   * gesture ticks (drag/resize) to mutate the scene graph every frame without
+   * polluting history — the `drag` origin is never added to UndoManager's
+   * tracked set, so the manager skips these transactions.
+   *
+   * On `pointerup`, the gesture pairs one `ephemeralTransact(revert)` with
+   * one `labeledTransact('Move', reapply)` to land the whole gesture as a
+   * single A→B stack item.
+   *
+   * Yjs flattens nested transactions — inner `SceneGraph` mutations (which
+   * themselves call `transact(ydoc, workspaceDoc, …)`) inherit the outermost
+   * origin, so the `drag` tag propagates without the engine needing to know.
+   */
+  ephemeralTransact(fn: () => void): void {
+    transact(this.ydoc, DRAG_ORIGIN, fn);
   }
 
   // --- Pages ---

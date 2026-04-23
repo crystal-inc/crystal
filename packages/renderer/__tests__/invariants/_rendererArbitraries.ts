@@ -240,6 +240,7 @@ export function freshRendererHarness(): {
     updateNode: (id, partial) => graph.updateNode(id, partial),
     updateComponent: (id, key, partial) => graph.updateComponent(id, key, partial),
     commit: (_label, fn) => fn(),
+    commitEphemeral: (fn) => fn(),
     select: vi.fn(),
     deselect: vi.fn(),
     toggleSelect: vi.fn(),

@@ -21,9 +21,13 @@ export class FrameEnterDwell {
     this.onFire = onFire;
   }
 
-  /** Start (or restart) the dwell timer for the given frame. */
+  /**
+   * Start (or restart) the dwell timer for the given frame. Every call
+   * resets the countdown — the timer only fires if the pointer stays
+   * still for `delay` ms. Quick pass-throughs (continuous pointermove)
+   * therefore never trigger entry, matching the "pause to enter" UX.
+   */
   schedule(frameId: string): void {
-    if (this.frameId === frameId && this.timer !== null) return;
     this.cancel();
     this.frameId = frameId;
     this.timer = setTimeout(() => {

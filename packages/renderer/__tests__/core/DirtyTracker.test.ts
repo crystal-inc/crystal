@@ -18,6 +18,7 @@ function mockProvider(overrides: Partial<CanvasStateProvider> = {}): CanvasState
     addNode: vi.fn(), removeNode: vi.fn(), moveNode: vi.fn(),
     reorderChildren: vi.fn(), updateNode: vi.fn(), updateComponent: vi.fn(),
     commit: (_label: string, fn: () => void) => fn(),
+    commitEphemeral: (fn: () => void) => fn(),
     select: vi.fn(), deselect: vi.fn(), toggleSelect: vi.fn(),
     clearSelection: vi.fn(), setHovered: vi.fn(), setDropTargetFrame: vi.fn(),
     setViewport: vi.fn(), setActiveTool: vi.fn(), setActiveSubTool: vi.fn(),

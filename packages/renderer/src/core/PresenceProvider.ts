@@ -20,9 +20,10 @@ export type GestureKind =
 export interface NodeTransformOverride {
   /**
    * Local (parent-relative) position. Replaces node.components.transform.(x,y)
-   * when rendering — the node keeps its original parent in the SceneGraph
-   * during the gesture, so these values are interpreted in that parent's
-   * coordinate space, matching how the renderer positions the shape.
+   * when rendering — the node's parent in the SceneGraph is the reference
+   * frame. Used by `resize`/`rotate`/`corner-radius` gestures which never
+   * reparent; `drag` mutates the graph live with an ephemeral origin and
+   * does NOT write to presence.
    */
   x?: number;
   y?: number;

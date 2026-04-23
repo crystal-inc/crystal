@@ -117,6 +117,16 @@ export function createStateProvider(): CanvasStateProvider {
       else fn();
     },
 
+    // Live-preview writes from a gesture (pointermove). Not tracked by
+    // undo; the gesture's pointerup pairs this with a single `commit(label)`
+    // so the whole gesture is one undo entry. Falls back to running `fn`
+    // directly in test setups where the doc hasn't mounted yet.
+    commitEphemeral: (fn) => {
+      const doc = getCurrentDoc();
+      if (doc) doc.ephemeralTransact(fn);
+      else fn();
+    },
+
     // Selection mutations
     select: (ids) => useSelectionStore.getState().setSelection(ids),
     deselect: (id) => useSelectionStore.getState().deselect(id),
