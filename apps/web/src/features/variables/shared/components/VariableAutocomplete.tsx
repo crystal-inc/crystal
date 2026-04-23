@@ -1,6 +1,6 @@
 import { useState, useRef, useMemo, useEffect } from 'react';
 import { useVariableSets, useVariableVersion } from '../hooks';
-import { useWorkspaceStore } from '@/features/editor/core/stores/workspace';
+import { useWorkspaceDoc } from '@/features/editor/core/workspace/WorkspaceDocContext';
 import type { VariableType } from '@repo/engine/variables';
 import { MAX_AUTOCOMPLETE_SUGGESTIONS } from '../constants';
 import { filterVariables } from '../domain/filter';
@@ -55,9 +55,10 @@ export function VariableAutocomplete({
 }: VariableAutocompleteProps) {
   const inputRef = useRef<HTMLInputElement>(null);
   const [showSuggestions, setShowSuggestions] = useState(false);
-  const blurTimeoutRef = useRef<ReturnType<typeof setTimeout>>();
+  const blurTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const sets = useVariableSets();
   const wsVersion = useVariableVersion();
+  const doc = useWorkspaceDoc();
 
   useEffect(() => () => {
     if (blurTimeoutRef.current) clearTimeout(blurTimeoutRef.current);
@@ -77,10 +78,10 @@ export function VariableAutocomplete({
 
   // Resolve the current text to show a preview hint
   const resolvedHint = useMemo(() => {
-    const context = useWorkspaceStore.getState().workspace?.variableStore.getFlatContext();
-    if (!context) return null;
+    const context = doc.variableStore.getFlatContext();
     return tryResolveText(text, variableType, context);
-  }, [text, variableType, wsVersion]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [text, variableType, wsVersion, doc]);
 
   function handleSelect(path: string) {
     const lastOpen = text.lastIndexOf('{');

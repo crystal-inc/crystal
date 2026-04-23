@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import { X } from 'lucide-react';
 import { Dialog } from '@repo/ui-kit/containers/Dialog';
-import { useWorkspaceStore } from '@/features/editor/core/stores/workspace';
+import { useWorkspaceDoc } from '@/features/editor/core/workspace/WorkspaceDocContext';
 import { useVariableActions, useVariableVersion } from '../../shared/hooks';
 
 interface GroupRenameDialogProps {
@@ -25,19 +25,18 @@ export function GroupRenameDialog({
   const [newPrefix, setNewPrefix] = useState(oldPrefix);
   const [error, setError] = useState<string | null>(null);
   const { renameVariableGroup } = useVariableActions();
+  const doc = useWorkspaceDoc();
 
   // Count matching variables to display to the user — re-reads on wsVersion.
   const v = useVariableVersion();
   const matchCount = useMemo(() => {
-    const ws = useWorkspaceStore.getState().workspace;
-    if (!ws) return 0;
-    const variableSet = ws.variableStore.getSet(setId);
+    const variableSet = doc.variableStore.getSet(setId);
     if (!variableSet) return 0;
     return Object.keys(variableSet.variables).filter(
       (p) => p === oldPrefix || p.startsWith(oldPrefix + '.'),
     ).length;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [setId, oldPrefix, v]);
+  }, [setId, oldPrefix, v, doc]);
 
   function handleCommit() {
     const trimmed = newPrefix.trim();
@@ -47,8 +46,7 @@ export function GroupRenameDialog({
     }
     // Guard against collisions with existing paths that don't belong to the
     // group being renamed.
-    const ws = useWorkspaceStore.getState().workspace;
-    const variableSet = ws?.variableStore.getSet(setId);
+    const variableSet = doc.variableStore.getSet(setId);
     if (variableSet) {
       const wouldCollide = Object.keys(variableSet.variables).some((p) => {
         const inOldGroup = p === oldPrefix || p.startsWith(oldPrefix + '.');

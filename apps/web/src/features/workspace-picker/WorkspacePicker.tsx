@@ -1,28 +1,17 @@
-import { useState, useEffect, useRef } from 'react';
-import { storage } from '@/features/editor/core/storage';
-import { useWorkspace } from '@/features/editor/core/hooks/useWorkspace';
+import { useRef, useState } from 'react';
+import { useWorkspaceIndex } from '@/features/editor/core/hooks/useWorkspace';
 import { useNavigation } from '@/app/router';
-import type { WorkspaceMetadata } from '@repo/engine/workspace';
 import { importFigFile } from '@/features/figma-import';
 
 export function WorkspacePicker() {
-  const [workspaces, setWorkspaces] = useState<WorkspaceMetadata[]>([]);
-  const [loading, setLoading] = useState(true);
+  const { entries, createWorkspace, removeWorkspace } = useWorkspaceIndex();
   const [importing, setImporting] = useState(false);
   const [importError, setImportError] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
-  const { createWorkspace } = useWorkspace();
   const { navigate } = useNavigation();
 
   const openEditor = (id: string) =>
     navigate({ screen: 'editor', workspaceId: id });
-
-  useEffect(() => {
-    storage.listWorkspaces().then((list) => {
-      setWorkspaces(list);
-      setLoading(false);
-    });
-  }, []);
 
   const handleCreate = async () => {
     const id = await createWorkspace('Untitled');
@@ -35,12 +24,8 @@ export function WorkspacePicker() {
     setImporting(true);
     setImportError(null);
     try {
-      const { workspace, pages } = await importFigFile(file);
-      await storage.saveWorkspace(workspace);
-      for (const page of pages) {
-        await storage.savePage(page);
-      }
-      openEditor(workspace.id);
+      const { workspaceId } = await importFigFile(file);
+      openEditor(workspaceId);
     } catch (err) {
       console.error('Figma import error:', err);
       setImportError(err instanceof Error ? err.message : 'Import failed');
@@ -51,10 +36,17 @@ export function WorkspacePicker() {
   };
 
   const handleDelete = async (id: string) => {
-    if (!window.confirm('Delete this workspace? This cannot be undone.'))
-      return;
-    await storage.deleteWorkspace(id);
-    setWorkspaces((prev) => prev.filter((ws) => ws.id !== id));
+    if (!window.confirm('Delete this workspace? This cannot be undone.')) return;
+    await removeWorkspace(id);
+    // Also wipe the associated IndexedDB so a stale id isn't re-listed on
+    // next open. `indexedDB.deleteDatabase` is best-effort — y-indexeddb
+    // holds no lock outside the active doc, which we never opened here.
+    try {
+      indexedDB.deleteDatabase(`designer-workspace-${id}`);
+    } catch {
+      // Non-fatal: the doc will just take up space until the user clears
+      // site data. Worth logging for debugging but not user-facing.
+    }
   };
 
   const formatDate = (timestamp: number) => {
@@ -66,6 +58,9 @@ export function WorkspacePicker() {
       minute: '2-digit',
     });
   };
+
+  const loading = entries === null;
+  const workspaces = entries ?? [];
 
   return (
     <div className='min-h-screen bg-background flex flex-col items-center pt-20 px-4'>
@@ -125,8 +120,7 @@ export function WorkspacePicker() {
                     {ws.name}
                   </span>
                   <span className='text-xs text-foreground-muted'>
-                    {formatDate(ws.updatedAt)} · {ws.pageCount}{' '}
-                    {ws.pageCount === 1 ? 'page' : 'pages'}
+                    {formatDate(ws.lastOpened)}
                   </span>
                 </div>
                 <button

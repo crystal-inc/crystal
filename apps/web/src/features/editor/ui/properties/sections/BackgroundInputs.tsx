@@ -2,15 +2,15 @@ import { useState } from 'react';
 import { Sun, Moon, Grid3X3, Square } from 'lucide-react';
 import { hexToRgba, rgbaToHex, type Paint } from '@repo/paint';
 import { useTheme } from '@/features/editor/core/hooks';
-import { useWorkspaceStore } from '@/features/editor/core/stores/workspace';
+import { useCanvasBackgroundStore } from '@/features/editor/core/stores/canvasBackground';
 import { IconButton } from '@repo/ui-kit/buttons/IconButton';
 import { ColorSwatch, ColorPickerPopover } from '@repo/ui-kit/color';
 import { Properties } from '../index';
 
 export function BackgroundInputs() {
   const { theme, toggleTheme } = useTheme();
-  const canvasBg = useWorkspaceStore((s) => s.getCanvasBackground());
-  const setCanvasBackground = useWorkspaceStore((s) => s.setCanvasBackground);
+  const canvasBg = useCanvasBackgroundStore((s) => s.background);
+  const setCanvasBackground = useCanvasBackgroundStore((s) => s.setBackground);
   const [anchorRect, setAnchorRect] = useState<DOMRect | null>(null);
 
   const paint: Paint = { type: 'solid', color: hexToRgba(canvasBg.color) };

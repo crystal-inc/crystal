@@ -10,7 +10,7 @@ import {
   applyVariableBinding,
   removeVariableBinding,
 } from '@/features/editor/core/operations/variables';
-import { useSceneStore, requireGraph } from '@/features/editor/core/stores/scene';
+import { requireGraph } from '@/features/editor/core/stores/scene';
 import { useSelectedIds } from '@/features/editor/core/hooks';
 import { useWorkspaceDoc } from '@/features/editor/core/workspace/WorkspaceDocContext';
 

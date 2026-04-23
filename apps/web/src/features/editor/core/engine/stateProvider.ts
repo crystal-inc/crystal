@@ -5,7 +5,8 @@ import { useViewportStore } from '@/features/editor/core/stores/viewport';
 import { useToolStore } from '@/features/editor/core/stores/tools';
 import { useAppThemeStore } from '@/shared/stores/theme';
 import { useFrameLockStore } from '@/features/editor/core/stores/frameLock';
-import { useWorkspaceStore } from '@/features/editor/core/stores/workspace';
+import { useCanvasBackgroundStore } from '@/features/editor/core/stores/canvasBackground';
+import { useActivePageStore } from '@/features/editor/core/stores/activePage';
 import { useEditingStore } from '@/features/editor/core/stores/editing';
 import { tryReleaseFrameLock } from '@/features/editor/core/operations/locks';
 import { createComponent } from '@/features/editor/core/operations/component-nodes/createComponent';
@@ -54,7 +55,7 @@ export function createStateProvider(): CanvasStateProvider {
 
     getTheme: () => {
       const { theme } = useAppThemeStore.getState();
-      const canvasBg = useWorkspaceStore.getState().getCanvasBackground();
+      const canvasBg = useCanvasBackgroundStore.getState().background;
       const cacheKey = `${theme}|${canvasBg.pattern}|${canvasBg.color}`;
       if (cachedTheme === cacheKey && cachedThemeResult) return cachedThemeResult;
 
@@ -85,16 +86,13 @@ export function createStateProvider(): CanvasStateProvider {
         useFrameLockStore.getState().isEnterLocked(nodeId, frameId),
     }),
 
-    // Page reads — sourced from workspace store (single source of truth for pages)
+    // Page reads — sourced from the live doc + the per-user active-page store.
     getPages: () => {
-      const { workspace } = useWorkspaceStore.getState();
-      if (!workspace) return [];
-      return workspace.getPages().map((p) => ({ id: p.id, name: p.name }));
+      const doc = getCurrentDoc();
+      if (!doc) return [];
+      return doc.getPages().map((p) => ({ id: p.id, name: p.name }));
     },
-    getActivePageId: () => {
-      const { workspace } = useWorkspaceStore.getState();
-      return workspace?.getActivePageId() ?? '';
-    },
+    getActivePageId: () => useActivePageStore.getState().activePageId ?? '',
 
     // Scene mutations
     addNode: (node, parentId, index) =>
@@ -153,7 +151,8 @@ export function createStateProvider(): CanvasStateProvider {
     setEditingPathId: (id) => useSelectionStore.getState().setEditingPathId(id),
 
     // Page mutations
-    setActivePage: (pageId: string) => useWorkspaceStore.getState().switchPage(pageId),
+    setActivePage: (pageId: string) =>
+      useActivePageStore.getState().setActivePageId(pageId),
 
     // Editing
     getEditingState: () => {
@@ -180,11 +179,11 @@ export function createStateProvider(): CanvasStateProvider {
 
     // Variables
     getVariableStore: () => {
-      const ws = useWorkspaceStore.getState().workspace;
-      return ws?.variableStore ?? null;
+      const doc = getCurrentDoc();
+      return doc?.variableStore ?? null;
     },
 
-    // Observation
+    // Observation — re-run whenever any contributing store mutates.
     subscribe: (listener) => {
       const unsubs = [
         useSceneStore.subscribe(listener),
@@ -193,7 +192,8 @@ export function createStateProvider(): CanvasStateProvider {
         useToolStore.subscribe(listener),
         useAppThemeStore.subscribe(listener),
         useFrameLockStore.subscribe(listener),
-        useWorkspaceStore.subscribe(listener),
+        useCanvasBackgroundStore.subscribe(listener),
+        useActivePageStore.subscribe(listener),
         useEditingStore.subscribe(listener),
       ];
       return () => unsubs.forEach((u) => u());

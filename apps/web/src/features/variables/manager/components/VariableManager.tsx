@@ -16,6 +16,7 @@ import { RenameDialog } from './RenameDialog';
 import { GroupRenameDialog } from './GroupRenameDialog';
 import { BulkRemapModal } from './BulkRemapModal';
 import { exportVariables, importVariables } from '../../shared/operations/importExport';
+import { useWorkspaceDoc } from '@/features/editor/core/workspace/WorkspaceDocContext';
 
 type ManagerTab = 'list' | 'json';
 
@@ -61,6 +62,7 @@ function MinimizedHeader() {
 
 function ExpandedContent() {
   const { close, minimize } = useVariableManagerVisibility();
+  const doc = useWorkspaceDoc();
   const [activeSetId, setActiveSetId] = useState<string | null>(null);
   const [editingPath, setEditingPath] = useState<string | null>(null);
   const [creatingType, setCreatingType] = useState<VariableType | null>(null);
@@ -193,7 +195,7 @@ function ExpandedContent() {
             onChange={(e) => {
               const file = e.target.files?.[0];
               if (file) {
-                void importVariables(file).then((result) => {
+                void importVariables(doc, file).then((result) => {
                   if (!result.ok) alert(result.error);
                 });
                 e.target.value = '';
@@ -203,7 +205,7 @@ function ExpandedContent() {
           <HeaderButton title="Import" onClick={() => fileInputRef.current?.click()}>
             <Upload size={14} />
           </HeaderButton>
-          <HeaderButton title="Export" onClick={exportVariables}>
+          <HeaderButton title="Export" onClick={() => exportVariables(doc)}>
             <Download size={14} />
           </HeaderButton>
           <HeaderButton title="Minimize" onClick={minimize}>

@@ -20,23 +20,25 @@ export function useComponentSection(nodeId: string) {
   // OTHER nodes (the set's childrenIds, each variant's name). Returns a
   // string so Zustand compares by value — re-renders only on real changes.
   useSceneStore((s) => {
-    const n = s.graph.getNode(nodeId)
+    const g = s.graph
+    if (!g) return ''
+    const n = g.getNode(nodeId)
     if (!n) return ''
     const setNode = hasComponent(n, 'instance')
-      ? s.graph.getNode(n.components.instance.mainComponentId) ?? null
+      ? g.getNode(n.components.instance.mainComponentId) ?? null
       : hasComponent(n, 'componentSet') ? n : null
     if (!setNode || !hasComponent(setNode, 'children')) return ''
     const parts = [setNode.name]
     for (const id of setNode.components.children.childrenIds) {
-      const v = s.graph.getNode(id)
+      const v = g.getNode(id)
       if (v && hasComponent(v, 'component')) parts.push(`${v.id}:${v.name}`)
     }
     return parts.join('|')
   })
 
-  const graph = useSceneStore((s) => s.graph)
-
   if (!node) return null
+
+  const graph = requireGraph()
 
   if (hasComponent(node, 'instance')) {
     const setNode = graph.getNode(node.components.instance.mainComponentId)

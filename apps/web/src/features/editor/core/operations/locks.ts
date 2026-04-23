@@ -20,7 +20,7 @@
  */
 
 import { useFrameLockStore } from '@/features/editor/core/stores/frameLock';
-import { useSceneStore, requireGraph } from '@/features/editor/core/stores/scene';
+import { requireGraph } from '@/features/editor/core/stores/scene';
 import { getNodeWorldBounds, overlapsFrame } from '@repo/engine/geometry';
 import { DROP_OVERLAP_THRESHOLD } from '@repo/renderer/config';
 
