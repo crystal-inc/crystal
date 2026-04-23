@@ -26,5 +26,4 @@ export {
 } from './WorkspaceIndex';
 export { transact } from './transact';
 export type { LocalOrigin, LocalOriginKind } from './transact';
-export type { VariableUIProvider } from './types';
 export type { NodeLifecycleHooks } from './NodeLifecycleHooks';
