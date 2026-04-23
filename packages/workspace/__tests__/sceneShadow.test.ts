@@ -64,13 +64,17 @@ describe('rebuildShadow', () => {
     });
   });
 
-  it('returns a frozen object in dev', () => {
+  it('returns a plain POJO (no runtime freeze)', () => {
+    // Shallow freeze was removed: it didn't guard nested mutations
+    // (`node.components.transform.x = 5` still worked) and dev/prod freeze
+    // divergence created behavior drift. Consumers go through SceneGraph
+    // mutations; direct shadow mutations aren't an API path we defend.
     const doc = new Y.Doc();
     const nodes = doc.getMap<Y.Map<unknown>>('nodes');
     doc.transact(() => nodes.set('n1', makeNode()));
 
     const node = rebuildShadow(nodes.get('n1')!)!;
-    expect(Object.isFrozen(node)).toBe(true);
+    expect(Object.isFrozen(node)).toBe(false);
   });
 
   it('reads optional cornerRadius when present', () => {
