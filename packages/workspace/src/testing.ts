@@ -10,7 +10,9 @@
  * visible in grep/lint and easy to prohibit outside `__tests__/**`.
  */
 
+import * as Y from 'yjs';
 import { WorkspaceDoc, type WorkspaceDocOptions } from './doc/WorkspaceDoc';
+import { SceneGraph } from './scene/SceneGraph';
 
 /**
  * Testing factory for `WorkspaceDoc`. Namespace sibling to
@@ -31,5 +33,18 @@ export const WorkspaceTesting = {
    */
   open(opts: WorkspaceDocOptions): Promise<WorkspaceDoc> {
     return WorkspaceDoc.__openInMemoryForTesting(opts);
+  },
+
+  /**
+   * Build a standalone `SceneGraph` backed by a throwaway Y.Doc. Useful for
+   * invariant suites that want synchronous setup without spinning up a full
+   * `WorkspaceDoc`. Writes still flow through the observer + shadow cache,
+   * so `subscribeStructure` / `subscribeAll` / `subscribeNode` fire exactly
+   * like production.
+   */
+  createStandaloneSceneGraph(): SceneGraph {
+    const ydoc = new Y.Doc();
+    const yNodes = ydoc.getMap<Y.Map<unknown>>('nodes');
+    return new SceneGraph(ydoc, yNodes, { kind: 'test' });
   },
 } as const;

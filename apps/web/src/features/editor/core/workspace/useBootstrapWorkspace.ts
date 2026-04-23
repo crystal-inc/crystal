@@ -26,6 +26,7 @@ import {
 import { setCurrentDoc } from '../engine/currentDoc';
 import { attachSceneGraph } from '../stores/scene';
 import { useActivePageStore } from '../stores/activePage';
+import { attachSelectionPruning } from './selectionPruning';
 
 type BootState =
   | { state: 'loading'; doc: null }
@@ -45,6 +46,13 @@ export function useBootstrapWorkspace(workspaceId: string): BootState {
     let doc: WorkspaceDoc | null = null;
     let sceneUnsubscribe: (() => void) | null = null;
     let activePageUnsubscribe: (() => void) | null = null;
+    /**
+     * Pruning subscriptions per page — removed nodes must also disappear
+     * from per-user selection / hover / editing stores. Map kept so we can
+     * detach cleanly when a page is removed and re-attach when one is added.
+     */
+    const pruningByPageId = new Map<string, () => void>();
+    let pagesUnsubscribe: (() => void) | null = null;
 
     (async () => {
       setResult({ state: 'loading', doc: null });
@@ -81,6 +89,27 @@ export function useBootstrapWorkspace(workspaceId: string): BootState {
         useActivePageStore.getState().setActivePageId(firstPage.id);
         sceneUnsubscribe = attachSceneGraph(firstPage.sceneGraph);
 
+        // Attach selection pruning to every existing page's scene graph and
+        // keep the set in sync with doc-level page adds/removes.
+        for (const page of doc.getPages()) {
+          pruningByPageId.set(page.id, attachSelectionPruning(page.sceneGraph));
+        }
+        pagesUnsubscribe = doc.subscribePages(() => {
+          if (!doc) return;
+          const liveIds = new Set(doc.getPages().map((p) => p.id));
+          for (const [id, unsub] of pruningByPageId) {
+            if (!liveIds.has(id)) {
+              unsub();
+              pruningByPageId.delete(id);
+            }
+          }
+          for (const page of doc.getPages()) {
+            if (!pruningByPageId.has(page.id)) {
+              pruningByPageId.set(page.id, attachSelectionPruning(page.sceneGraph));
+            }
+          }
+        });
+
         // When the user switches page, re-point the shim. The active page
         // id lives in Zustand; we subscribe to it and re-attach.
         activePageUnsubscribe = useActivePageStore.subscribe((state, prev) => {
@@ -110,6 +139,9 @@ export function useBootstrapWorkspace(workspaceId: string): BootState {
       cancelled = true;
       sceneUnsubscribe?.();
       activePageUnsubscribe?.();
+      pagesUnsubscribe?.();
+      for (const unsub of pruningByPageId.values()) unsub();
+      pruningByPageId.clear();
       setCurrentDoc(null);
       useActivePageStore.getState().setActivePageId(null);
       if (doc) {

@@ -83,16 +83,12 @@ describe('Selection invariants (I-Sel*)', () => {
     resetSelection()
   })
 
-  // NOTE: `it.fails(...)` captures a CURRENTLY-UNMET invariant. The test
-  // passes only while the body still throws — when the underlying fix
-  // lands (selection pruning hook on node removal), the body will start
-  // succeeding and `.fails()` will flip to FAIL, forcing us to remove
-  // `.fails` and convert it back to a normal `it(...)`.
-  //
-  // This documents the blind spot IN the test harness rather than in a
-  // TODO file, so the fix can't regress silently.
-  it.fails(
-    'I-Sel1: after removeNode, the removed id is NOT in selectedIds (EXPECTED FAIL — prune hook missing)',
+  // The prune hook attached in `installFreshGraph` mirrors production's
+  // `attachSelectionPruning` — removed node ids are pruned from
+  // `selectedIds`, `hoveredId`, `editingPathId`, and editing.nodeId in the
+  // same synchronous structure-event batch that fires on `removeNode`.
+  it(
+    'I-Sel1: after removeNode, the removed id is NOT in selectedIds',
     () => {
       graph.addNode(makeRect('a'))
       graph.addNode(makeRect('b'))
@@ -108,8 +104,8 @@ describe('Selection invariants (I-Sel*)', () => {
     },
   )
 
-  it.fails(
-    'I-Sel1: select(removed-id) followed by removeNode leaves empty selection (EXPECTED FAIL)',
+  it(
+    'I-Sel1: select(removed-id) followed by removeNode leaves empty selection',
     () => {
       graph.addNode(makeRect('a'))
       useSelectionStore.getState().select('a')
@@ -129,8 +125,8 @@ describe('Selection invariants (I-Sel*)', () => {
     expect(selectedIds.size).toBe(1)
   })
 
-  it.fails(
-    'I-Sel3: hoveredId is null when the hovered node is removed (EXPECTED FAIL — prune hook missing)',
+  it(
+    'I-Sel3: hoveredId is null when the hovered node is removed',
     () => {
       graph.addNode(makeRect('a'))
       useSelectionStore.getState().setHovered('a')
@@ -141,8 +137,8 @@ describe('Selection invariants (I-Sel*)', () => {
     },
   )
 
-  it.fails(
-    'I-Sel4: editingPathId is null when the editing node is removed (EXPECTED FAIL — prune hook missing)',
+  it(
+    'I-Sel4: editingPathId is null when the editing node is removed',
     () => {
       graph.addNode(makeRect('a'))
       useSelectionStore.getState().setEditingPathId('a')
@@ -189,21 +185,12 @@ function living(graph: SceneGraph): boolean {
 // ---------------------------------------------------------------------------
 
 describe('Property: selection invariants hold after any op sequence', () => {
-  // This property stays green today because `applyAppOps` never selects an
-  // id that doesn't exist — so the only way for I-Sel1 to fail is a
-  // prune-on-remove miss. Once the prune hook lands, this property will
-  // also catch ops that rely on it, and we can tighten `applyAppOps` to
-  // feed in more realistic (possibly-stale) ids.
-  it('applyAppOps preserves I-Sel1..I-Sel4 at every step (no pre-remove selection)', () => {
+  it('applyAppOps preserves I-Sel1..I-Sel4 at every step (full op set)', () => {
     fc.assert(
       fc.property(arbAppOpSequence(30), (ops) => {
         const graph = installFreshGraph()
         resetSelection()
-        // Filter to ops that NEVER exercise the missing prune — i.e. no
-        // `remove` of a selected id. This keeps the property achievable
-        // today while still exercising randomised sequences.
-        const safeOps = ops.filter((o) => o.kind !== 'remove')
-        for (const op of safeOps) {
+        for (const op of ops) {
           applyAppOps(graph, [op])
           assertSelectionInvariants(graph)
         }
@@ -211,28 +198,11 @@ describe('Property: selection invariants hold after any op sequence', () => {
       { numRuns: 50 },
     )
   })
-
-  it.fails(
-    'applyAppOps preserves I-Sel1..I-Sel4 at every step (FULL ops — EXPECTED FAIL until prune hook lands)',
-    () => {
-      fc.assert(
-        fc.property(arbAppOpSequence(30), (ops) => {
-          const graph = installFreshGraph()
-          resetSelection()
-          for (const op of ops) {
-            applyAppOps(graph, [op])
-            assertSelectionInvariants(graph)
-          }
-        }),
-        { numRuns: 50 },
-      )
-    },
-  )
 })
 
 describe('Property: setSelection then mutate graph — selection stays a valid subset', () => {
-  it.fails(
-    'after any setSelection + removeNode, selection ⊆ living ids (EXPECTED FAIL — prune hook missing)',
+  it(
+    'after any setSelection + removeNode, selection ⊆ living ids',
     () => {
       fc.assert(
         fc.property(
@@ -298,8 +268,8 @@ describe('Regression tests', () => {
     resetSelection()
   })
 
-  it.fails(
-    'regression: after removeNode, selection excludes the removed id (EXPECTED FAIL)',
+  it(
+    'regression: after removeNode, selection excludes the removed id',
     () => {
       const graph = installFreshGraph()
       resetSelection()
@@ -314,8 +284,8 @@ describe('Regression tests', () => {
     },
   )
 
-  it.fails(
-    'regression: removing the only selected node clears the set (EXPECTED FAIL)',
+  it(
+    'regression: removing the only selected node clears the set',
     () => {
       const graph = installFreshGraph()
       resetSelection()
