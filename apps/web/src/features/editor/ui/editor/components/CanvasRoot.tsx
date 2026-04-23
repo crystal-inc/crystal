@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, useMemo, type ReactNode } from 'react';
 import { createEngine } from '@/features/editor/core/engine/setupEngine';
 import { createStateProvider } from '@/features/editor/core/engine/stateProvider';
+import { presenceProvider } from '@/features/editor/core/engine/presenceProvider';
 import { CanvasContext, type CanvasContextValue } from '../canvas/CanvasContext';
 import { loadGoogleFont } from '@/features/editor/core/fonts/loadFont';
 
@@ -22,7 +23,7 @@ export function EditorCanvasRoot({ children }: { children?: ReactNode }) {
     const engine = createEngine();
     const provider = createStateProvider();
 
-    engine.init(container, provider).then(() => {
+    engine.init(container, provider, presenceProvider).then(() => {
       if (cancelled) {
         engine.destroy();
       }
