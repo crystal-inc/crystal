@@ -25,7 +25,7 @@ import {
   VAR_SCOPES,
   VAR_TYPE,
   VAR_VALUE,
-} from './variableKeys';
+} from './keys';
 
 export function rebuildSetShadow(ySet: Y.Map<unknown>): VariableSet {
   const ySetVars = ySet.get(SET_VARIABLES) as Y.Map<Y.Map<unknown>> | undefined;

@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { UNDO_STACK_LIMIT } from '../src/Undo';
+import { UNDO_STACK_LIMIT } from '../src/undo/Undo';
 import { WorkspaceTesting } from '../src/testing';
 import type { BaseNode } from '@repo/engine/nodes';
 

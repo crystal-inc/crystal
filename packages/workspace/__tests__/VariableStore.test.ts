@@ -1,6 +1,6 @@
 import { describe, it, expect, vi } from 'vitest';
 import * as Y from 'yjs';
-import { VariableStore } from '../src/VariableStore';
+import { VariableStore } from '../src/variables/VariableStore';
 
 const ORIGIN = Symbol('test');
 

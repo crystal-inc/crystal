@@ -10,7 +10,7 @@
  * visible in grep/lint and easy to prohibit outside `__tests__/**`.
  */
 
-import { WorkspaceDoc, type WorkspaceDocOptions } from './WorkspaceDoc';
+import { WorkspaceDoc, type WorkspaceDocOptions } from './doc/WorkspaceDoc';
 
 /**
  * Testing factory for `WorkspaceDoc`. Namespace sibling to

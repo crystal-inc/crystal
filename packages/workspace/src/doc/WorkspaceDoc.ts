@@ -13,15 +13,15 @@
  */
 
 import * as Y from 'yjs';
-import type { NodeLifecycleHooks } from './NodeLifecycleHooks';
-import { VariableBindingIndex } from './BindingIndex';
-import { ComponentRegistry } from './ComponentRegistry';
-import { Persistence } from './Persistence';
-import { Undo } from './Undo';
-import { VariableStore } from './VariableStore';
+import type { NodeLifecycleHooks } from '../hooks/NodeLifecycleHooks';
+import { VariableBindingIndex } from '../indexes/BindingIndex';
+import { ComponentRegistry } from '../indexes/ComponentRegistry';
+import { Persistence } from '../persistence/Persistence';
+import { Undo } from '../undo/Undo';
+import { VariableStore } from '../variables/VariableStore';
 import { WorkspacePage } from './WorkspacePage';
-import { transact, type LocalOrigin } from './transact';
-import { indexAfter } from './FractionalIndex';
+import { transact, type LocalOrigin } from '../transact/transact';
+import { indexAfter } from '../fractional/FractionalIndex';
 import {
   COMPONENT_SET_DEFAULT_VARIANT_ID,
   INSTANCE_ACTIVE_VARIANT_ID,
@@ -32,7 +32,7 @@ import {
   SYS_NAME,
   SYS_PARENT_ID,
   SYS_VERSION,
-} from './sceneKeys';
+} from '../scene/keys';
 
 const META = 'meta';
 const PAGES = 'pages';

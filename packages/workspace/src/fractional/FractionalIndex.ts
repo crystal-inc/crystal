@@ -3,7 +3,7 @@ import {
   generateNKeysBetween,
 } from 'jittered-fractional-indexing';
 import type * as Y from 'yjs';
-import { SYS_INDEX } from './sceneKeys';
+import { SYS_INDEX } from '../scene/keys';
 
 /**
  * Fractional-index helpers used wherever siblings need a reorder-safe order:

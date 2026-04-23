@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import * as Y from 'yjs';
-import { ComponentRegistry } from '../src/ComponentRegistry';
-import { SceneGraph } from '../src/SceneGraph';
+import { ComponentRegistry } from '../src/indexes/ComponentRegistry';
+import { SceneGraph } from '../src/scene/SceneGraph';
 import type { BaseNode } from '@repo/engine/nodes';
 
 const ORIGIN = Symbol('test-origin');

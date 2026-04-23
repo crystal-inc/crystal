@@ -23,7 +23,7 @@ import type {
   VariableSet,
 } from '@repo/engine/variables';
 import { resolveFromContext } from '@repo/engine/variables';
-import { transact } from './transact';
+import { transact } from '../transact/transact';
 import {
   COLLECTION_MODE_IDS,
   MODE_GROUP,
@@ -37,14 +37,15 @@ import {
   VAR_SCOPES,
   VAR_TYPE,
   VAR_VALUE,
-} from './variableKeys';
+} from './keys';
 import {
   rebuildCollectionShadow,
   rebuildModeShadow,
   rebuildSetShadow,
-} from './variableShadow';
-import { indexAfter, sortedEntriesBySysIndex } from './FractionalIndex';
-import { deepClone, shallowEqual } from './utils';
+} from './shadow';
+import { indexAfter, sortedEntriesBySysIndex } from '../fractional/FractionalIndex';
+import { deepClone } from '../utils/clone';
+import { shallowEqual } from '../utils/equality';
 
 type Listener = () => void;
 

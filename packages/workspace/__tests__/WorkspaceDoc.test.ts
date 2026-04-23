@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import type { BaseNode } from '@repo/engine/nodes';
-import { WorkspaceDoc } from '../src/WorkspaceDoc';
+import { WorkspaceDoc } from '../src/doc/WorkspaceDoc';
 import { WorkspaceTesting } from '../src/testing';
 
 function makeRect(id: string, parentId: string | null = null, name = 'Rect'): BaseNode {

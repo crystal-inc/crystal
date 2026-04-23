@@ -5,24 +5,24 @@
  * package-private.
  */
 
-export { SceneGraph } from './SceneGraph';
+export { SceneGraph } from './scene/SceneGraph';
 export type {
   NodeListener,
   ChildrenListener,
   StructureListener,
   AllListener,
-} from './SceneGraph';
-export { VariableStore } from './VariableStore';
+} from './scene/SceneGraph';
+export { VariableStore } from './variables/VariableStore';
 export {
   WorkspaceDoc,
   workspaceDbName,
   type WorkspaceDocOptions,
   type CanvasBackground,
   type CanvasBackgroundPattern,
-} from './WorkspaceDoc';
-export { WorkspacePage } from './WorkspacePage';
-export { VariableBindingIndex, type BoundNodeRef } from './BindingIndex';
-export { ComponentRegistry } from './ComponentRegistry';
+} from './doc/WorkspaceDoc';
+export { WorkspacePage } from './doc/WorkspacePage';
+export { VariableBindingIndex, type BoundNodeRef } from './indexes/BindingIndex';
+export { ComponentRegistry } from './indexes/ComponentRegistry';
 export {
   Undo,
   UNDO_STACK_LIMIT,
@@ -30,13 +30,13 @@ export {
   type UndoEventHandler,
   type UndoEventType,
   type UndoStackItem,
-} from './Undo';
-export { Persistence } from './Persistence';
+} from './undo/Undo';
+export { Persistence } from './persistence/Persistence';
 export {
   createWorkspaceIndex,
   type WorkspaceIndex,
   type WorkspaceIndexEntry,
-} from './WorkspaceIndex';
-export { transact } from './transact';
-export type { LocalOrigin, LocalOriginKind } from './transact';
-export type { NodeLifecycleHooks } from './NodeLifecycleHooks';
+} from './doc/WorkspaceIndex';
+export { transact } from './transact/transact';
+export type { LocalOrigin, LocalOriginKind } from './transact/transact';
+export type { NodeLifecycleHooks } from './hooks/NodeLifecycleHooks';
