@@ -1,6 +1,6 @@
 import { describe, it, expect, vi } from 'vitest';
 import * as Y from 'yjs';
-import { SceneGraph } from '../src/SceneGraph';
+import { SceneGraph } from '../src/scene/SceneGraph';
 import type { BaseNode } from '@repo/engine/nodes';
 import {
   APPEARANCE_BLEND_MODE,
@@ -18,8 +18,8 @@ import {
   TRANSFORM_WIDTH,
   TRANSFORM_X,
   TRANSFORM_Y,
-} from '../src/sceneKeys';
-import { indexAfter } from '../src/FractionalIndex';
+} from '../src/scene/keys';
+import { indexAfter } from '../src/fractional/FractionalIndex';
 
 const ORIGIN = Symbol('test-origin');
 

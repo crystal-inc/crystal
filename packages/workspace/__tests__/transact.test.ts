@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import * as Y from 'yjs';
-import { transact } from '../src/transact';
+import { transact } from '../src/transact/transact';
 
 describe('transact', () => {
   it('runs fn inside a Y.Doc transaction and records origin', () => {

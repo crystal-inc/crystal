@@ -1,6 +1,6 @@
-import type { NodeLifecycleHooks } from './NodeLifecycleHooks';
-import type { SceneGraph } from './SceneGraph';
-import { getOrCreateSet } from './utils';
+import type { NodeLifecycleHooks } from '../hooks/NodeLifecycleHooks';
+import type { SceneGraph } from '../scene/SceneGraph';
+import { getOrCreateSet } from '../utils/collection';
 
 export interface BoundNodeRef {
   pageId: string;

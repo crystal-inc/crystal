@@ -15,9 +15,9 @@
 
 import * as Y from 'yjs';
 import type { BaseNode, NodeComponents, OptionalComponentKey } from '@repo/engine/nodes';
-import type { NodeLifecycleHooks } from './NodeLifecycleHooks';
-import { transact } from './transact';
-import { rebuildShadow } from './sceneShadow';
+import type { NodeLifecycleHooks } from '../hooks/NodeLifecycleHooks';
+import { transact } from '../transact/transact';
+import { rebuildShadow } from './shadow';
 import {
   APPEARANCE_BLEND_MODE,
   APPEARANCE_LOCKED,
@@ -65,7 +65,7 @@ import {
   TRANSFORM_X,
   TRANSFORM_Y,
   componentPrefixOf,
-} from './sceneKeys';
+} from './keys';
 import type {
   ArrowheadComponent,
   ChildrenComponent,
@@ -76,10 +76,13 @@ import type {
   VariableBindingsComponent,
   VariableModeOverridesComponent,
 } from '@repo/engine/nodes';
-import { compareIndices, indexAfter, indexBetween } from './FractionalIndex';
-import { IS_DEV } from './env';
-import { assertNever, deepClone, getOrCreateSet, shallowEqual } from './utils';
-import { safeCall, safeEmit } from './observerDispatch';
+import { compareIndices, indexAfter, indexBetween } from '../fractional/FractionalIndex';
+import { IS_DEV } from '../utils/env';
+import { assertNever } from '../utils/assert';
+import { deepClone } from '../utils/clone';
+import { shallowEqual } from '../utils/equality';
+import { getOrCreateSet } from '../utils/collection';
+import { safeCall, safeEmit } from '../observer/observerDispatch';
 
 export type NodeListener = (node: BaseNode | undefined) => void;
 export type ChildrenListener = (childIds: readonly string[]) => void;

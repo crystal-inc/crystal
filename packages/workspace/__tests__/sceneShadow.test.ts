@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import * as Y from 'yjs';
-import { rebuildShadow } from '../src/sceneShadow';
+import { rebuildShadow } from '../src/scene/shadow';
 import {
   APPEARANCE_BLEND_MODE,
   APPEARANCE_LOCKED,
@@ -17,7 +17,7 @@ import {
   TRANSFORM_WIDTH,
   TRANSFORM_X,
   TRANSFORM_Y,
-} from '../src/sceneKeys';
+} from '../src/scene/keys';
 
 function makeNode(type = 'rect', parentId: string | null = null) {
   const yNode = new Y.Map<unknown>();

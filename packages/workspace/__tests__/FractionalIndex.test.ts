@@ -5,7 +5,7 @@ import {
   indexBetween,
   indicesBetween,
   compareIndices,
-} from '../src/FractionalIndex';
+} from '../src/fractional/FractionalIndex';
 
 describe('FractionalIndex', () => {
   it('indexAfter(null) produces a valid first key', () => {
