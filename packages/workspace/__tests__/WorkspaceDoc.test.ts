@@ -1,5 +1,33 @@
 import { describe, it, expect } from 'vitest';
+import type { BaseNode } from '@repo/engine/nodes';
 import { WorkspaceDoc } from '../src/WorkspaceDoc';
+
+function makeRect(id: string, parentId: string | null = null, name = 'Rect'): BaseNode {
+  return {
+    id,
+    type: 'rect',
+    name,
+    parentId,
+    components: {
+      transform: { x: 0, y: 0, width: 100, height: 50, rotation: 0 },
+      appearance: { opacity: 1, visible: true, locked: false, blendMode: 'normal' },
+    },
+  };
+}
+
+function makeFrame(id: string, parentId: string | null = null): BaseNode {
+  return {
+    id,
+    type: 'frame',
+    name: 'Frame',
+    parentId,
+    components: {
+      transform: { x: 0, y: 0, width: 200, height: 200, rotation: 0 },
+      appearance: { opacity: 1, visible: true, locked: false, blendMode: 'normal' },
+      children: { childrenIds: [], clipContent: true },
+    },
+  };
+}
 
 describe('WorkspaceDoc', () => {
   it('freshly created doc has one page + empty variable store', () => {
@@ -68,6 +96,53 @@ describe('WorkspaceDoc', () => {
     });
     expect(doc.undo.canUndo()).toBe(true);
     expect(doc.undo.peekUndoLabel()).toBe('Add rect');
+    doc.destroy();
+  });
+
+  it('reorderPages changes the order returned by getPages', () => {
+    const doc = new WorkspaceDoc({ workspaceId: 'w1' });
+    const firstId = doc.getPages()[0]!.id;
+    const secondId = doc.addPage('Second');
+    const thirdId = doc.addPage('Third');
+    expect(doc.getPages().map((p) => p.id)).toEqual([firstId, secondId, thirdId]);
+    doc.reorderPages([thirdId, firstId, secondId]);
+    expect(doc.getPages().map((p) => p.id)).toEqual([thirdId, firstId, secondId]);
+    doc.destroy();
+  });
+
+  it('duplicatePage produces a new id, preserves node count, fresh node ids, preserves hierarchy', () => {
+    const doc = new WorkspaceDoc({ workspaceId: 'w1' });
+    const page = doc.getPages()[0]!;
+    // frame -> [childA, childB]
+    page.sceneGraph.addNode(makeFrame('frame1'));
+    page.sceneGraph.addNode(makeRect('childA', 'frame1', 'A'), 'frame1');
+    page.sceneGraph.addNode(makeRect('childB', 'frame1', 'B'), 'frame1');
+    const originalIds = [...page.sceneGraph.getAllNodes().keys()].sort();
+
+    const newId = doc.duplicatePage(page.id);
+    expect(newId).not.toBe(page.id);
+
+    const newPage = doc.getPage(newId)!;
+    expect(newPage).toBeDefined();
+    const newIds = [...newPage.sceneGraph.getAllNodes().keys()].sort();
+
+    // Same number of nodes.
+    expect(newIds.length).toBe(originalIds.length);
+    // All fresh ids — zero overlap with source.
+    for (const id of newIds) {
+      expect(originalIds).not.toContain(id);
+    }
+
+    // Hierarchy preserved: exactly one root frame with two children.
+    const rootIds = newPage.sceneGraph.getRootIds();
+    expect(rootIds).toHaveLength(1);
+    const rootFrame = newPage.sceneGraph.getNode(rootIds[0]!);
+    expect(rootFrame?.type).toBe('frame');
+    const childIds = newPage.sceneGraph.getChildIds(rootIds[0]!);
+    expect(childIds).toHaveLength(2);
+    const childNames = childIds.map((id) => newPage.sceneGraph.getNode(id)?.name).sort();
+    expect(childNames).toEqual(['A', 'B']);
+
     doc.destroy();
   });
 

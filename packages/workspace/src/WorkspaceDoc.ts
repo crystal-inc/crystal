@@ -22,7 +22,17 @@ import { VariableStore } from './VariableStore';
 import { WorkspacePage } from './WorkspacePage';
 import { transact, type LocalOrigin } from './transact';
 import { indexAfter } from './FractionalIndex';
-import { NODES, SYS_ID, SYS_INDEX, SYS_NAME, SYS_VERSION } from './sceneKeys';
+import {
+  COMPONENT_SET_DEFAULT_VARIANT_ID,
+  INSTANCE_ACTIVE_VARIANT_ID,
+  INSTANCE_MAIN_COMPONENT_ID,
+  NODES,
+  SYS_ID,
+  SYS_INDEX,
+  SYS_NAME,
+  SYS_PARENT_ID,
+  SYS_VERSION,
+} from './sceneKeys';
 
 const META = 'meta';
 const PAGES = 'pages';
@@ -240,6 +250,100 @@ export class WorkspaceDoc {
   }
 
   /**
+   * Reassign fractional `SYS_INDEX` values for each page in the given order.
+   * Pages not present in `newOrder` keep their existing index. Mirrors
+   * `SceneGraph.reorderChildren`.
+   */
+  reorderPages(newOrder: readonly string[]): void {
+    transact(this.ydoc, this, () => {
+      const yPages = this.ydoc.getMap<Y.Map<unknown>>(PAGES);
+      let prev: string | null = null;
+      for (const id of newOrder) {
+        const yPage = yPages.get(id);
+        if (!yPage) continue;
+        const next = indexAfter(prev);
+        yPage.set(SYS_INDEX, next);
+        prev = next;
+      }
+    });
+  }
+
+  /**
+   * Deep-clone a page with fresh node ids. Walks every entry in the source
+   * page's `yNodes` and rebuilds each node Y.Map by copying primitives and
+   * recreating nested Y-types (Y.Map, Y.Array, Y.Text) — nested Y-types
+   * cannot be attached to two parents.
+   *
+   * Node ids are regenerated via `crypto.randomUUID()` and `SYS_PARENT_ID`
+   * plus any cross-node references (`componentSet.defaultVariantId`,
+   * `instance.mainComponentId` / `activeVariantId`) are remapped through the
+   * `oldId → newId` map so the new page's hierarchy is self-contained.
+   *
+   * Returns the new page id.
+   */
+  duplicatePage(id: string, newName?: string): string {
+    const newPageId = `page-${crypto.randomUUID()}`;
+    transact(this.ydoc, this, () => {
+      const yPages = this.ydoc.getMap<Y.Map<unknown>>(PAGES);
+      const source = yPages.get(id);
+      if (!source) return;
+
+      const sourceNodes = source.get(NODES) as Y.Map<Y.Map<unknown>> | undefined;
+      const sourceName = (source.get(SYS_NAME) as string | undefined) ?? 'Untitled';
+
+      // Pre-compute id remap so parent/ref rewrites can be done in a single pass.
+      const idMap = new Map<string, string>();
+      if (sourceNodes) {
+        for (const oldId of sourceNodes.keys()) {
+          idMap.set(oldId, crypto.randomUUID());
+        }
+      }
+
+      const newYNodes = new Y.Map<Y.Map<unknown>>();
+      const yPage = new Y.Map<unknown>();
+      yPage.set(SYS_ID, newPageId);
+      yPage.set(SYS_NAME, newName ?? `${sourceName} copy`);
+      yPage.set(SYS_INDEX, indexAfter(this.lastPageIndex()));
+      yPage.set(SYS_VERSION, 1);
+      yPage.set(NODES, newYNodes);
+      // Attach to the doc first so subsequent nested sets have a live parent.
+      yPages.set(newPageId, yPage);
+
+      if (sourceNodes) {
+        sourceNodes.forEach((yNode, oldId) => {
+          const newId = idMap.get(oldId)!;
+          // Read remap-relevant fields from the SOURCE before cloning — the
+          // cloned Y.Map must be attached to its parent before any reads/writes
+          // on it, so we gather the remap inputs from the source first.
+          const oldParent = yNode.get(SYS_PARENT_ID) as string | null | undefined;
+          const oldDefaultVariant = yNode.get(COMPONENT_SET_DEFAULT_VARIANT_ID) as string | undefined;
+          const oldMainComponent = yNode.get(INSTANCE_MAIN_COMPONENT_ID) as string | undefined;
+          const oldActiveVariant = yNode.get(INSTANCE_ACTIVE_VARIANT_ID) as string | undefined;
+
+          const cloned = deepCloneYMap(yNode);
+          // Attach before mutating to ensure Y-internal state is valid.
+          newYNodes.set(newId, cloned);
+
+          cloned.set(SYS_ID, newId);
+          cloned.set(SYS_PARENT_ID, oldParent ? idMap.get(oldParent) ?? oldParent : null);
+          if (oldDefaultVariant !== undefined) {
+            cloned.set(COMPONENT_SET_DEFAULT_VARIANT_ID, idMap.get(oldDefaultVariant) ?? oldDefaultVariant);
+          }
+          if (oldMainComponent !== undefined) {
+            // Instances may point at a component in another page — only remap
+            // when the target was inside the duplicated page.
+            cloned.set(INSTANCE_MAIN_COMPONENT_ID, idMap.get(oldMainComponent) ?? oldMainComponent);
+          }
+          if (oldActiveVariant !== undefined) {
+            cloned.set(INSTANCE_ACTIVE_VARIANT_ID, idMap.get(oldActiveVariant) ?? oldActiveVariant);
+          }
+        });
+      }
+    });
+    return newPageId;
+  }
+
+  /**
    * Subscribe to page-list changes (add/remove/rename). Fires after the
    * internal reconcile has processed the Y.Doc event, so
    * `getPages()` already reflects the new state.
@@ -343,6 +447,41 @@ export class WorkspaceDoc {
     const pages = this.getPages();
     return pages.length > 0 ? pages[pages.length - 1]!.index || null : null;
   }
+}
+
+/**
+ * Deep-clone a Y.Map, recreating any nested Y.Map / Y.Array / Y.Text values.
+ * Plain JSON values are copied via structured-clone (JSON round-trip is used
+ * as a safe universal fallback since Y stored values are always JSON-shaped).
+ *
+ * A Y-type cannot be attached to two parents, so we cannot just re-set the
+ * original child on a new map — we have to reconstruct each nested type.
+ */
+function deepCloneYMap(src: Y.Map<unknown>): Y.Map<unknown> {
+  const dst = new Y.Map<unknown>();
+  src.forEach((value, key) => {
+    dst.set(key, cloneYValue(value));
+  });
+  return dst;
+}
+
+function cloneYValue(value: unknown): unknown {
+  if (value instanceof Y.Map) {
+    return deepCloneYMap(value as Y.Map<unknown>);
+  }
+  if (value instanceof Y.Array) {
+    const out = new Y.Array<unknown>();
+    const items: unknown[] = [];
+    for (const item of value as Y.Array<unknown>) items.push(cloneYValue(item));
+    if (items.length) out.push(items);
+    return out;
+  }
+  if (value instanceof Y.Text) {
+    return new Y.Text(value.toString());
+  }
+  if (value === null || typeof value !== 'object') return value;
+  // Plain JSON-shaped value (array of primitives, object, etc.).
+  return JSON.parse(JSON.stringify(value));
 }
 
 function mergeHooks(a: NodeLifecycleHooks, b: NodeLifecycleHooks): NodeLifecycleHooks {
