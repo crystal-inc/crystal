@@ -7,100 +7,200 @@ applyTo: "packages/workspace/**"
 
 # @repo/workspace
 
-Yjs-backed CRDT foundation for the design tool. Owns persistence, observer reactivity, undo/redo, variables, and cross-page indexes.
+Yjs-backed document layer. Owns the runtime state of an open workspace: scene graphs, variables, undo history, IndexedDB persistence, and the canvas-background shared doc state.
 
-**Dependencies:** `@repo/engine` (node type definitions, variable types), `@repo/paint` (color types), `yjs`, `y-indexeddb`
+**Dependencies:** `@repo/engine` (domain types), `@repo/paint`, `yjs`, `y-indexeddb`.
 
-## Architecture
-
-### Composition
+## Folder layout
 
 ```
-WorkspaceDoc  — owns the single Y.Doc; composes everything below
-├── WorkspacePage[]   — per-page (owns its SceneGraph)
-│     └── SceneGraph  — Y.Map<Y.Map<unknown>> of nodes + POJO shadow cache
-├── VariableStore     — sets / modes / collections (Yjs-backed)
-├── VariableBindingIndex  — variablePath → {pageId, nodeId}[] (auto-maintained)
-├── ComponentRegistry — componentSet node index per page (auto-maintained)
-├── Undo              — Y.UndoManager wrapper (stack-cap 100, labels, scope)
-└── Persistence       — optional y-indexeddb binding
+src/
+├── index.ts                 — public barrel
+├── testing.ts               — @repo/workspace/testing subpath export
+│
+├── doc/                     — top-level composition (3 classes)
+│   ├── WorkspaceDoc.ts      — one open workspace (owns Y.Doc + everything below)
+│   ├── WorkspacePage.ts     — per-page wrapper (owns one SceneGraph)
+│   └── WorkspaceIndex.ts    — separate Y.Doc listing all workspaces
+│
+├── scene/                   — CRDT scene graph adapter
+│   ├── SceneGraph.ts        — CRUD + subscription API; mirrors @repo/engine's SceneGraph shape
+│   ├── keys.ts              — Y.Map key constants (sys:*, transform:*, fills, bindings, ...)
+│   └── shadow.ts            — POJO rebuild from Y.Map with structural sharing
+│
+├── variables/               — CRDT variable store
+│   ├── VariableStore.ts     — sets, modes, collections, active modes, set statuses
+│   ├── keys.ts
+│   └── shadow.ts
+│
+├── indexes/                 — cross-page lookup indexes, kept in sync via hooks
+│   ├── BindingIndex.ts      — variablePath → BoundNodeRef[]
+│   └── ComponentRegistry.ts — componentSet ids per page
+│
+├── undo/Undo.ts             — Y.UndoManager wrapper with labeled stack items
+├── persistence/Persistence.ts — y-indexeddb wrapper with StrictMode safety
+├── transact/transact.ts     — transact() helper + LocalOrigin types
+├── fractional/FractionalIndex.ts — jittered-fractional-indexing wrapper
+├── hooks/NodeLifecycleHooks.ts — per-page hook interface
+├── observer/observerDispatch.ts — safeCall + safeEmit helpers for fan-out
+│
+└── utils/                   — generic primitives (one concern per file)
+    ├── env.ts               — IS_DEV flag
+    ├── clone.ts             — deepClone (structuredClone-based)
+    ├── equality.ts          — shallowEqual
+    ├── assert.ts            — assertNever (exhaustiveness)
+    └── collection.ts        — getOrCreateSet
 ```
 
-The `WorkspaceDoc` instance itself is passed as the transaction `origin`, so `Y.UndoManager` (with `trackedOrigins: new Set([this])`) tracks only local user writes. Bootstrap / seed writes use a dedicated `BOOTSTRAP_ORIGIN` string so the first undo never reverts seeding.
+## Public API
 
-### Storage shape
+Canonical production entry point is the async factory:
 
-Flat per-node `Y.Map` with prefixed keys (BlockSuite-style):
+```ts
+import { WorkspaceDoc } from '@repo/workspace';
 
-- `sys:id`, `sys:type`, `sys:name`, `sys:parentId`, `sys:index`, `sys:version` — identity / hierarchy
-- `transform:x`, `appearance:opacity`, … — ECS component fields
-- `cornerRadius`, `points`, `path`, `fills`, `strokes`, `effects`, `bindings`, `modeOverrides` — nested values or arrays
-- `sys:index` is a fractional index (jittered-fractional-indexing) so inserts never need to rewrite siblings
-
-Child lists are derived from `sys:parentId` — no authoritative `childrenIds` stored. `SceneGraph` keeps a `byParent: Map<parentId | null, Set<nodeId>>` index and a sorted-children cache keyed on parent id, both invalidated by the observer pipeline.
-
-### Shadow cache
-
-Every node has a POJO mirror in `SceneGraph.shadow: Map<id, BaseNode>`. Reads never hit Y.Map on the hot path. Writes go through `transact()` → Yjs observer → phased rebuild.
-
-Structural sharing: when a `touched` op only changes a single component slot, `rebuildShadow(yNode, prev, prefixes)` reuses unchanged component objects by reference. Consumers comparing slots with `Object.is` avoid unnecessary re-renders.
-
-### Observer pipeline (§4.5)
-
-Single `observeDeep` on the nodes Y.Map. Each batch runs four phases:
-
-1. **`scanEvents`** — classify events into a `nodeOps: Map<id, 'added'|'removed'|'recreated'|'touched'>` plus `touched: Map<id, Set<component>>`, `parentChanges`, `parentsWithReorder`, `parentsAffected`. No mutations — pure compute from pre-batch shadow + raw Y state.
-2. **`applyShadowChanges`** — rebuild shadow entries and `byParent` index per op. Preserves `removedShadows` for Phase 2.
-3. **`invalidateCaches`** — bump `versionCounter` / `structuralCounter`, drop `allNodesCache`, evict affected entries from the sorted-children cache.
-4. **`fireHooks`** — fire `onNodeRemoved` (for removed + recreated), then `onNodeAdded` (for added + recreated), then `onComponentChanged` (for touched only). **Order matters for index-maintaining hooks**: if add fired first for a recreated node, index hooks that untrack-in-remove would leave the fresh node net-untracked.
-5. **`fanOut`** — emit to node listeners, children listeners, structure listeners, and the all-listener with dirty ids.
-
-Re-entrant writes from hooks are guarded by `isNotifying` + `assertNotNotifying` — hooks must not synchronously mutate the graph (deferred via `queueMicrotask`).
-
-### Transactions (`transact.ts`)
-
-All writes route through `transact(ydoc, origin, fn)`. The helper no-ops re-entrant calls so compound operations can nest without breaking undo batching. `origin` is always the `WorkspaceDoc` instance (tracked) or `BOOTSTRAP_ORIGIN` (explicitly skipped by undo).
-
-### Lifecycle hooks
-
-`NodeLifecycleHooks` is owned by this package (not `@repo/engine`). `WorkspaceDoc` merges per-page hooks from `VariableBindingIndex.createHooksForPage` + `ComponentRegistry.createHooksForPage` and feeds them to each `SceneGraph.setHooks()`.
-
-Hooks diff-update rather than wipe-and-rebuild:
-- `BindingIndex.onComponentChanged` computes `(oldPaths, newPaths)` from its reverse map + the fresh node and applies only the delta.
-- `ComponentRegistry.onComponentChanged` adds or removes a single entry depending on `hasComponent(node, 'componentSet')`.
-
-### Undo
-
-`Undo` wraps `Y.UndoManager`:
-- Stack capped at `UNDO_STACK_LIMIT = 100` (splice trim in `stack-item-added`)
-- `pushLabel(label)` forces a step boundary via `stopCapturing` so labeled mutations don't coalesce with prior writes; the label is attached to the next captured entry
-- `addToScope(yType)` exposed so newly-added pages can be undone atomically
-- `captureTimeout = 500ms`
-
-## Entry Points
-
-```
-@repo/workspace
-├── WorkspaceDoc         — top-level owner (ctor seeds meta + first page)
-├── WorkspacePage        — per-page wrapper (owns SceneGraph)
-├── SceneGraph           — main API surface for node CRUD + subscriptions
-├── VariableStore        — variable sets, modes, collections
-├── VariableBindingIndex — reverse index for variable → nodes
-├── ComponentRegistry    — componentSet index per page
-├── Undo / UNDO_STACK_LIMIT
-├── Persistence          — y-indexeddb binding
-├── createWorkspaceIndex — workspace-list indexing
-└── NodeLifecycleHooks (type)
+const doc = await WorkspaceDoc.open({
+  workspaceId: 'w1',
+  workspaceName?: 'My workspace',
+});
+// → y-indexeddb attached, initial sync awaited, default page seeded if empty
 ```
 
-## React integration
+The sequencing guarantee is critical: **construct → attach → await sync → seed only if empty**. Never call `new WorkspaceDoc(...)` directly — the constructor is private. Seeding in the constructor would collide with persistence loading previously-saved state and cause duplicate-page accumulation on every re-entry (amplified 2× under React StrictMode).
 
-The web app exposes a React context + hooks (`WorkspaceDocContext`, `useWorkspaceDoc`, `useSceneGraph(pageId)`, `useNode`, `useChildren`, `useVariableStore`) that subscribe via `SceneGraph.subscribeNode / subscribeChildren / subscribeAll` and `useSyncExternalStore`. These live in `apps/web` — not in this package.
+Barrel exports from `./src/index.ts`:
 
-## Tests
+| Export | Purpose |
+|--------|---------|
+| `WorkspaceDoc`, `WorkspaceDocOptions` | top-level composition |
+| `workspaceDbName(id)` | canonical IDB database name — `designer-workspace-${id}` |
+| `WorkspacePage` | per-page wrapper |
+| `SceneGraph` | CRDT scene graph |
+| `NodeListener`, `ChildrenListener`, `StructureListener`, `AllListener` | subscription callback types |
+| `VariableStore` | variables + modes + collections + statuses |
+| `VariableBindingIndex`, `BoundNodeRef` | reverse index: variablePath → nodes |
+| `ComponentRegistry` | componentSet nodes per page |
+| `Undo`, `UNDO_STACK_LIMIT`, `UndoEvent`, `UndoEventHandler`, `UndoEventType`, `UndoStackItem` | undo manager |
+| `Persistence` | y-indexeddb wrapper |
+| `createWorkspaceIndex`, `WorkspaceIndex`, `WorkspaceIndexEntry` | cross-workspace listing |
+| `transact`, `LocalOrigin`, `LocalOriginKind` | transaction helper + structured origin |
+| `NodeLifecycleHooks` (type) | cross-page hook contract |
+| `CanvasBackground`, `CanvasBackgroundPattern` | shared canvas background state |
+
+## Testing subpath
+
+```ts
+import { WorkspaceTesting } from '@repo/workspace/testing';
+
+const doc = await WorkspaceTesting.open({ workspaceId: 'w1' });
+// → in-memory, no persistence, seeded synchronously
+```
+
+Lives in `src/testing.ts` behind the `./testing` subpath export. Tests that need the persistence path use the regular `WorkspaceDoc.open()` with a unique `workspaceId` per test (IDB name is derived from the id, so distinct ids stay isolated).
+
+Never import `@repo/workspace/testing` from production code.
+
+## Data model
+
+### Y.Doc layout
+
+```
+ydoc
+├── meta               Y.Map<string, unknown>   — workspaceId, workspaceName, createdAt, updatedAt, storeVersion, baseFontSize
+├── pages              Y.Map<pageId, Y.Map>
+│     └── <pageId>     Y.Map                   — sys:id, sys:name, sys:index, sys:version, nodes
+│           └── nodes  Y.Map<nodeId, Y.Map>
+│                 └── <nodeId>  Y.Map          — sys:id, sys:type, sys:name, sys:parentId, sys:index, transform:x, transform:y, ..., fills (Y.Array), bindings (Y.Map), ...
+├── sets               Y.Map<setId, Y.Map>     — variable sets
+├── modes              Y.Map<modeId, Y.Map>    — variable modes
+├── collections        Y.Map<collectionId, Y.Map>
+├── activeModes        Y.Map<collectionId, modeId>   — shared theme context
+├── setStatuses        Y.Map<setId, 'enabled' | 'source' | 'disabled'>
+└── canvasBackground   Y.Map                   — { pattern, color }
+```
+
+### Node layout inside `yNodes.get(nodeId)`
+
+Keys are prefixed. `sys:*` is identity + hierarchy + ordering. Per-component prefixes (`transform:`, `appearance:`, `text:`, …) carry scalar fields. Bare keys (`fills`, `strokes`, `effects`, `points`, `path`, `bindings`, `variableModeOverrides`) carry nested Y types.
+
+Fills/strokes/effects are `Y.Array<Y.Map>` with each entry carrying its own `sys:index` for CRDT-friendly reordering. Bindings and mode overrides are `Y.Map<key, value>`.
+
+See `src/scene/keys.ts` for the exact constants and `componentPrefixOf(key)` helper that maps a key back to its `NodeComponents` prefix.
+
+## Observer pipeline
+
+`SceneGraph` attaches ONE `observeDeep` on its `yNodes` map. Each batch goes through five named phases:
+
+1. **scanEvents** — build an `ObserverBatch` with a unified `nodeOps: Map<id, NodeOp>` (`'added' | 'removed' | 'recreated' | 'touched'`), a per-node `touched: Set<componentKey>`, and `parentsAffected`/`parentsWithReorder` sets.
+2. **applyShadowChanges** — rebuild POJO shadows. Structural sharing: unchanged component slots are reused by reference from the previous shadow, so `Object.is` comparisons stay cheap.
+3. **invalidateCaches** — drop `getAllNodes()` cache + per-parent `sortedChildrenCache` entries.
+4. **fireHooks** — run `onNodeRemoved` BEFORE `onNodeAdded` for `recreated` nodes so index-keeping hooks (BindingIndex) don't retrack-then-untrack the fresh bindings.
+5. **fanOut** — notify node / children / structure / all subscribers. Each callback wrapped in `safeCall` so a throwing subscriber doesn't break the batch.
+
+Re-entrance is asserted in dev via `assertNotNotifying` — hooks must not synchronously call `graph.updateComponent` and friends. `batchUpdate` also asserts to guard against nested write storms.
+
+**Gotcha:** never attach `observeDeep` on `yPages` (or any ancestor of `yNodes`). It poisons SceneGraph's path semantics — Yjs delivers event paths relative to the outermost observed ancestor. Shallow `observe` on `yPages` + per-yPage `observe` for rename/reorder is the correct split.
+
+## Writes
+
+All writes go through `transact(ydoc, origin, fn)` from `src/transact/transact.ts`. Origin is how `Y.UndoManager` decides what to track. Three origin kinds:
+
+- **WorkspaceDoc instance** (`this`) — tracked by undo. Default for all user-driven mutations.
+- **`LocalOrigin` with `{ kind: 'local', label, host: this }`** — carries a label onto the stack item. Used by `doc.labeledTransact(label, fn)`. The `stack-item-added` handler reads `origin.label` and stamps `stackItem.meta.set('label', label)`.
+- **`BOOTSTRAP_ORIGIN`** (`{ kind: 'bootstrap' }`) — NOT tracked by undo. Used by `bootstrapIfEmpty()` so the initial page seed can't be reverted by the user's first Cmd+Z.
+
+```ts
+// Single labeled gesture:
+doc.labeledTransact('Move', () => {
+  for (const id of selectedIds) {
+    page.sceneGraph.updateComponent(id, 'transform', { x: newX, y: newY });
+  }
+});
+// → one stack entry labeled "Move"
+```
+
+`doc.labeledTransact` forces a step boundary via `stopCapturing()` so adjacent labeled transactions don't coalesce.
+
+## Undo
+
+Wraps `Y.UndoManager` with a stack cap (`UNDO_STACK_LIMIT = 100`) and a labeled-origin protocol. `peekUndoLabel()` / `peekRedoLabel()` return the top stack item's label for UI display. `on('stack-item-added' | 'stack-item-popped', cb)` for external subscribers.
+
+Per-user state like selection and editing caret is NOT in the Y.Doc. The web app attaches a sidecar in `useUndoSelectionSidecar` that snapshots `selectedIds` + `editingPathId` + caret into `stackItem.meta` on every add and restores on every pop — a workaround for `yjs#611` where meta isn't auto-carried when an item moves between stacks.
+
+## Cross-page indexes
+
+Kept in sync via per-page `NodeLifecycleHooks`:
+
+- **`VariableBindingIndex`** — `variablePath → BoundNodeRef[]`. Used by variable propagation and rename-with-consumers. Maintains a reverse index `pageId:nodeId → Set<variablePath>` so `onNodeRemoved` is O(k) instead of O(all paths).
+- **`ComponentRegistry`** — `pageId → Set<componentSetId>`. Used by the renderer's `ComponentSetResizer` system.
+
+Both are wired in `WorkspaceDoc.bootstrapPage`: each page gets merged hooks from both indexes, attached via `SceneGraph.setHooks`. On page removal, both indexes drop the page's entries.
+
+## Variable resolution
+
+Three resolution paths:
+
+1. `variableStore.getFlatContext()` — global context using active modes. Cached.
+2. `variableStore.getContextWithOverrides(overrides)` — per-node context where a map of `collectionId → modeId` overrides the globals. Used by nodes with `variableModeOverrides` component. Not cached (per-node call site).
+3. `variableStore.resolve(path)` — convenience for `resolveFromContext(path, getFlatContext())`.
+
+The actual type-narrowing and expression evaluation lives in `@repo/engine/variables`. This package owns storage + indexing + propagation; engine owns the value types + resolver.
+
+## House rules for contributors
+
+- **Every mutation goes through `transact(...)`**. Use `doc.labeledTransact` for user-visible actions so the undo label is set.
+- **Never attach `observeDeep` on an ancestor of `yNodes`** — use shallow `observe` + per-entity observers.
+- **Hooks must not mutate synchronously**. Defer with `queueMicrotask()` if you must.
+- **Respect the constructor's privacy** — go through `WorkspaceDoc.open()` (production) or `WorkspaceTesting.open()` (tests).
+- **Shadow cache is reference-stable across unchanged slots**. When writing consumers, lean on `Object.is` comparisons.
+- **Y.Map entries inside fills/strokes/effects carry `sys:index`**. Use `sortedEntriesBySysIndex` from `src/fractional/FractionalIndex.ts` to read them in order.
+
+## Testing
 
 ```bash
-pnpm --filter=@repo/workspace test
-pnpm --filter=@repo/workspace test:watch
-pnpm --filter=@repo/workspace check-types
+pnpm workspace:test
+pnpm workspace:test:watch
+pnpm workspace:check-types
 ```
+
+Tests use `WorkspaceTesting.open(...)` for ephemeral in-memory docs; the one persistence-regression test uses a UUID-prefixed `workspaceId` to isolate its IDB scope.
