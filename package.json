@@ -32,6 +32,8 @@
     "postinstall": "pnpm run sync:rules"
   },
   "devDependencies": {
+    "@fast-check/vitest": "^0.4.0",
+    "fast-check": "^4.7.0",
     "prettier": "^3.7.4",
     "turbo": "^2.8.17",
     "typescript": "5.9.2"
