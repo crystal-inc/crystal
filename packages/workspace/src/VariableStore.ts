@@ -409,6 +409,58 @@ export class VariableStore {
     return resolveFromContext(path, this.getFlatContext());
   }
 
+  /**
+   * Per-node context for variables resolution where the caller provides a map
+   * of `collectionId → modeId` overrides that take precedence over the global
+   * active modes. Used by propagation when a node (or an ancestor frame) has
+   * a `variableModeOverrides` component scoping that subtree to specific modes.
+   *
+   * Not cached — call sites are expected to be per-node and infrequent; a
+   * worker-level cache on `overrides` signature would be premature here.
+   *
+   * If `overrides` is empty, returns the same shape as `getFlatContext()` /
+   * `getEnabledPaths()` would (use those directly for that case).
+   */
+  getContextWithOverrides(overrides: Record<string, string>): {
+    flatContext: ReadonlyMap<string, Variable>;
+    enabledPaths: ReadonlySet<string>;
+  } {
+    // 1. Compute effective active modes: global overlaid with per-node overrides.
+    const effectiveModes = new Map<string, string>();
+    this.yActiveModes.forEach((modeId, collectionId) => {
+      effectiveModes.set(collectionId, modeId);
+    });
+    for (const [collectionId, modeId] of Object.entries(overrides)) {
+      effectiveModes.set(collectionId, modeId);
+    }
+
+    // 2. Derive per-set status from effectiveModes (mirrors
+    //    applySetStatusesFromActiveModes, but without touching the Y.Doc).
+    const effectiveStatuses = new Map<string, SetStatus>();
+    for (const id of this.setShadow.keys()) effectiveStatuses.set(id, 'disabled');
+    for (const modeId of effectiveModes.values()) {
+      const mode = this.modeShadow.get(modeId);
+      if (!mode) continue;
+      for (const cfg of mode.selectedSets) effectiveStatuses.set(cfg.setId, cfg.status);
+    }
+
+    // 3. Walk sets in order, building the flat context (mirrors rebuildCaches).
+    const context = new Map<string, Variable>();
+    const enabled = new Set<string>();
+    for (const setId of this.getSetOrder()) {
+      const status = effectiveStatuses.get(setId) ?? 'disabled';
+      if (status === 'disabled') continue;
+      const set = this.setShadow.get(setId);
+      if (!set) continue;
+      for (const [path, variable] of Object.entries(set.variables)) {
+        context.set(path, variable);
+        if (status === 'enabled') enabled.add(path);
+        else enabled.delete(path);
+      }
+    }
+    return { flatContext: context, enabledPaths: enabled };
+  }
+
   // --- Base font size ---
 
   getBaseFontSize(): number {
