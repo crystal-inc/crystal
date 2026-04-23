@@ -26,6 +26,7 @@ import {
   propagateVariableChange,
   propagateVariableModeChange,
 } from '../operations/propagation';
+import { renameVariableWithConsumers } from '../operations/renameConsumers';
 
 export type SetStatus = EngineSetStatus;
 
@@ -92,13 +93,8 @@ export function useVariableActions() {
         setId: string,
         oldPath: string,
         newPath: string,
-        _opts: { updateConsumers: boolean },
+        opts: { updateConsumers: boolean },
       ): RemapReport => {
-        // New VariableStore's `renameVariable` is minimal (just moves the
-        // Y.Map entry). Consumer rewriting (refs in other variables + node
-        // bindings) isn't yet implemented against the Y.Doc. Report the
-        // minimal shape so UI can show conflict state; full remap is a
-        // follow-up.
         let report: RemapReport = {
           oldPath,
           newPath,
@@ -107,9 +103,8 @@ export function useVariableActions() {
           conflict: false,
         };
         transact('Rename variable', () => {
-          const { conflict } = store.renameVariable(setId, oldPath, newPath);
-          report = { ...report, conflict };
-          if (!conflict) {
+          report = renameVariableWithConsumers(doc, setId, oldPath, newPath, opts);
+          if (!report.conflict) {
             propagateVariableChange(doc, new Set([oldPath, newPath]));
           }
         });
