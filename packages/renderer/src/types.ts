@@ -67,6 +67,13 @@ export interface CanvasStateProvider {
     partial: Partial<NonNullable<NodeComponents[K]>>,
   ): void;
 
+  /**
+   * Run `fn` as a single labeled write batch. All mutations inside appear as
+   * one entry in the undo stack with the given label. Used by gestures on
+   * pointerup to commit the accumulated drag/resize state atomically.
+   */
+  commit(label: string, fn: () => void): void;
+
   // Selection mutations
   select(ids: string[]): void;
   deselect(id: string): void;
