@@ -107,6 +107,14 @@ export function createStateProvider(): CanvasStateProvider {
     updateComponent: (id, key, partial) =>
       useSceneStore.getState().updateComponent(id, key, partial as any),
 
+    // TODO(Batch 4): wire this to WorkspaceDoc.labeledTransact(label, fn) once
+    // WorkspaceDocProvider exposes the active doc here. Until then, run fn
+    // synchronously — nested graph.updateComponent calls still produce correct
+    // writes, just without a single labeled origin in the undo stack.
+    commit: (_label, fn) => {
+      fn();
+    },
+
     // Selection mutations
     select: (ids) => useSelectionStore.getState().setSelection(ids),
     deselect: (id) => useSelectionStore.getState().deselect(id),
