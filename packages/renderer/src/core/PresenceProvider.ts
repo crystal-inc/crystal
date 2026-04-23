@@ -18,7 +18,12 @@ export type GestureKind =
 
 /** Per-node override written during a gesture. */
 export interface NodeTransformOverride {
-  /** World-space position. Overrides node.components.transform.(x,y) when rendering. */
+  /**
+   * Local (parent-relative) position. Replaces node.components.transform.(x,y)
+   * when rendering — the node keeps its original parent in the SceneGraph
+   * during the gesture, so these values are interpreted in that parent's
+   * coordinate space, matching how the renderer positions the shape.
+   */
   x?: number;
   y?: number;
   /** Local dimensions. Overrides node.components.transform.(width,height). */
