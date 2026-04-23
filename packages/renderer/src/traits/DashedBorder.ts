@@ -1,6 +1,6 @@
 import { Container, Graphics } from 'pixi.js';
 import { hasComponent, type BaseNode } from '@repo/engine/nodes';
-import type { SceneGraph } from '@repo/engine/scene';
+import type { SceneGraphLike } from '@repo/engine/scene';
 import { COMPONENT_SET_PADDING } from '../config';
 
 const DASH_COLOR = 0x9747FF;
@@ -17,7 +17,7 @@ export class DashedBorder {
     this.parent = parent;
   }
 
-  update(node: BaseNode, graph?: SceneGraph): void {
+  update(node: BaseNode, graph?: SceneGraphLike): void {
     const isComponentSet = hasComponent(node, 'componentSet');
     const childCount = node.components.children?.childrenIds.length ?? 0;
     const shouldShow = isComponentSet && childCount > 1;

@@ -1,5 +1,5 @@
 import { getWorldTransform, getParentWorldOffset, type Point } from '@repo/engine/geometry';
-import type { SceneGraph } from '@repo/engine/scene';
+import type { SceneGraphLike } from '@repo/engine/scene';
 import type { CanvasStateProvider } from '../../../types';
 import type { NodeTransformOverride } from '../../../core/PresenceProvider';
 
@@ -8,7 +8,7 @@ import type { NodeTransformOverride } from '../../../core/PresenceProvider';
  * Caches world-space start positions on init, applies cursor delta on move.
  *
  * During an in-flight gesture positions are written to presence overrides;
- * only on commit (pointerup) are they flushed to the SceneGraph.
+ * only on commit (pointerup) are they flushed to the SceneGraphLike.
  */
 export class MultiSelectDrag {
   private startPositions = new Map<string, { x: number; y: number }>();
@@ -40,7 +40,7 @@ export class MultiSelectDrag {
     dx: number,
     dy: number,
     overrides: Map<string, NodeTransformOverride>,
-    graph: SceneGraph,
+    graph: SceneGraphLike,
   ): void {
     for (const [id, startWorld] of this.startPositions) {
       const node = graph.getNode(id);
@@ -75,7 +75,7 @@ export class MultiSelectDrag {
   computeCombinedBounds(
     primaryStartWorld: { x: number; y: number },
     cursor: Point,
-    graph: SceneGraph,
+    graph: SceneGraphLike,
   ): { x: number; y: number; width: number; height: number } {
     const dx = cursor.x - this.cursorStartX;
     const dy = cursor.y - this.cursorStartY;

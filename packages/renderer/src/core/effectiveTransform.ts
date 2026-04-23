@@ -1,7 +1,7 @@
 /**
  * Helpers for reading node transforms with local presence overrides layered
  * on top. During a gesture the dragged nodes' real transforms in the
- * SceneGraph are stale — the in-flight values live in `PresenceProvider`.
+ * SceneGraphLike are stale — the in-flight values live in `PresenceProvider`.
  * Renderers and helpers that compute handles, selection bounds, or snap
  * targets from the dragged nodes must merge overrides to stay in sync with
  * what `NodeSyncRenderer` is actually drawing.
@@ -12,7 +12,7 @@
  * those into effective world-space values by adding the parent's world
  * offset, mirroring how the renderer ends up placing the shape on screen.
  */
-import type { SceneGraph } from '@repo/engine/scene';
+import type { SceneGraphLike } from '@repo/engine/scene';
 import { getParentWorldOffset, type WorldTransformCache } from '@repo/engine/geometry';
 import type { PresenceProvider } from './PresenceProvider';
 
@@ -35,7 +35,7 @@ export interface EffectiveLocalSize {
  * consume the result as a proper world-space transform.
  */
 export function getEffectiveWorldTransform(
-  graph: SceneGraph,
+  graph: SceneGraphLike,
   worldTransformCache: WorldTransformCache,
   presence: PresenceProvider,
   nodeId: string,
@@ -62,7 +62,7 @@ export function getEffectiveWorldTransform(
  * width/height directly (local dimensions).
  */
 export function getEffectiveLocalSize(
-  graph: SceneGraph,
+  graph: SceneGraphLike,
   presence: PresenceProvider,
   nodeId: string,
 ): EffectiveLocalSize | null {

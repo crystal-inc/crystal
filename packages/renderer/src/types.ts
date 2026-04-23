@@ -1,7 +1,7 @@
 // packages/renderer/src/types.ts
 import type { BaseNode, NodeComponents, OptionalComponentKey } from '@repo/engine/nodes';
 import type { ViewportState } from '@repo/engine/geometry';
-import type { SceneGraph } from '@repo/engine/scene';
+import type { SceneGraphLike } from '@repo/engine/scene';
 import type { RGBA } from '@repo/paint';
 
 export interface PendingImage {
@@ -24,7 +24,7 @@ export interface EditingState {
 export interface CanvasStateProvider {
   // Scene reads
   getScene(): { nodes: ReadonlyMap<string, BaseNode>; rootIds: readonly string[] };
-  getGraph(): SceneGraph;
+  getGraph(): SceneGraphLike;
 
   // Selection reads
   getSelection(): {

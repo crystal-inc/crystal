@@ -35,6 +35,8 @@ interface SceneState {
   getNodeVersion: (id: string) => number;
   getChildren: (id: string) => BaseNode[];
   getParent: (id: string) => BaseNode | null;
+  getAncestors: (id: string) => BaseNode[];
+  getDescendants: (id: string) => BaseNode[];
   getRootIds: () => readonly string[];
   getAllNodes: () => ReadonlyMap<string, BaseNode>;
 
@@ -63,6 +65,8 @@ export const useSceneStore = create<SceneState>((set, get) => ({
   getNodeVersion: (_id) => get().version,
   getChildren: (id) => get().graph?.getChildren(id) ?? [],
   getParent: (id) => get().graph?.getParent(id) ?? null,
+  getAncestors: (id) => get().graph?.getAncestors(id) ?? [],
+  getDescendants: (id) => get().graph?.getDescendants(id) ?? [],
   getRootIds: () => get().graph?.getRootIds() ?? [],
   getAllNodes: () => get().graph?.getAllNodes() ?? EMPTY_MAP,
 
