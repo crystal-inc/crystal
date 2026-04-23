@@ -121,4 +121,5 @@ export interface DirtyFlags {
   readonly cursor: boolean;
   readonly editing: boolean;
   readonly variables: boolean;
+  readonly presence: boolean;
 }

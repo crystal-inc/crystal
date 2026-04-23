@@ -79,7 +79,7 @@ export class CanvasEngine {
     const uiLayer = new Container();
     app.stage.addChild(backgroundLayer, contentLayer, uiLayer);
 
-    this.dirtyTracker = new DirtyTracker(stateProvider, app);
+    this.dirtyTracker = new DirtyTracker(stateProvider, app, presence);
 
     const keyboard = new KeyboardEmitter();
     keyboard.start();
