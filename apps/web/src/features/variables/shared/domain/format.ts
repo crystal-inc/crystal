@@ -5,6 +5,7 @@ import { parseBindingTargetKey, type TypedValue, type VariableType, type Resolve
 export function typedValueToText(value: TypedValue<VariableType>): string {
   if (value.kind === 'reference') return `{${value.path}}`;
   if (value.kind === 'expression') return value.expr;
+  if (value.kind === 'modifier') return `${value.operation.type}(${typedValueToText(value.base)})`;
   return String(value.value);
 }
 

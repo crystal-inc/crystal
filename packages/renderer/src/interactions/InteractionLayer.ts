@@ -28,11 +28,8 @@ export abstract class BaseInputHandler implements InputHandler {
 export class InteractionLayer extends EngineLayer {
   private mode: InteractionMode = 'select';
   private activeHandler: InputHandler | null = null;
-  // @ts-expect-error kept for possible use
-  private context!: EngineContext;
 
   initAll(context: EngineContext): void {
-    this.context = context;
     this.plugins.sort((a, b) => (b as InputHandler).priority - (a as InputHandler).priority);
     super.initAll(context);
   }
