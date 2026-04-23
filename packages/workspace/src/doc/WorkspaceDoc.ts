@@ -79,6 +79,52 @@ export function workspaceDbName(workspaceId: string): string {
 
 const BOOTSTRAP_ORIGIN: LocalOrigin = { kind: 'bootstrap' };
 
+/**
+ * Doc pool — coalesces concurrent `WorkspaceDoc.open()` calls for the same
+ * workspace id into a single shared doc with a holder count. React 19
+ * StrictMode double-mounts effects in dev, so `useBootstrapWorkspace` fires
+ * `open()` twice in parallel; without this, each call created its own
+ * `IndexeddbPersistence` + ran `bootstrapIfEmpty` independently, both seeded
+ * a page, and every refresh leaked an extra page.
+ *
+ * `acquire` returns an existing in-flight doc (bumping the holder count) or
+ * starts a new one. `release` runs the `teardown` callback only on the last
+ * release. Tests that bypass the pool (`WorkspaceTesting.open`) never
+ * register a holder, so `release` returns `true` and the caller runs
+ * teardown immediately.
+ */
+const docPool = new Map<string, { promise: Promise<WorkspaceDoc>; holders: number }>();
+
+function acquireSharedDoc(
+  id: string,
+  factory: () => Promise<WorkspaceDoc>,
+): Promise<WorkspaceDoc> {
+  const existing = docPool.get(id);
+  if (existing) {
+    existing.holders += 1;
+    return existing.promise;
+  }
+  const promise = factory();
+  docPool.set(id, { promise, holders: 1 });
+  // If the factory rejects, evict the entry so the next `open()` retries
+  // instead of permanently returning the rejected promise.
+  promise.catch(() => {
+    const entry = docPool.get(id);
+    if (entry?.promise === promise) docPool.delete(id);
+  });
+  return promise;
+}
+
+/** Returns true iff the caller should proceed with real teardown. */
+function releaseSharedDoc(id: string): boolean {
+  const entry = docPool.get(id);
+  if (!entry) return true;
+  entry.holders -= 1;
+  if (entry.holders > 0) return false;
+  docPool.delete(id);
+  return true;
+}
+
 export class WorkspaceDoc {
   readonly ydoc: Y.Doc;
   readonly bindingIndex: VariableBindingIndex;
@@ -136,10 +182,12 @@ export class WorkspaceDoc {
    * Tests that want an isolated, in-memory doc should use
    * `WorkspaceTesting.open(...)` from `@repo/workspace/testing`.
    */
-  static async open(opts: WorkspaceDocOptions): Promise<WorkspaceDoc> {
-    const doc = new WorkspaceDoc(opts);
-    await doc.attachPersistence(workspaceDbName(opts.workspaceId));
-    return doc;
+  static open(opts: WorkspaceDocOptions): Promise<WorkspaceDoc> {
+    return acquireSharedDoc(opts.workspaceId, async () => {
+      const doc = new WorkspaceDoc(opts);
+      await doc.attachPersistence(workspaceDbName(opts.workspaceId));
+      return doc;
+    });
   }
 
   /**
@@ -493,6 +541,7 @@ export class WorkspaceDoc {
 
   async destroy(): Promise<void> {
     if (this.destroyed) return;
+    if (!releaseSharedDoc(this.workspaceId)) return;
     this.destroyed = true;
     this.ydoc.getMap<Y.Map<unknown>>(PAGES).unobserve(this.pageObserver);
     this.yCanvasBackground.unobserve(this.canvasBackgroundObserver);

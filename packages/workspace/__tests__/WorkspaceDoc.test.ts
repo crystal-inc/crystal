@@ -110,6 +110,40 @@ describe('WorkspaceDoc', () => {
     await doc3.destroy();
   });
 
+  it('open() twice concurrently on the same workspaceId does not double-seed pages', async () => {
+    // Regression for a StrictMode-driven bug: React 19 StrictMode mounts an
+    // effect, unmounts, and remounts in dev — so `useBootstrapWorkspace`
+    // fires `WorkspaceDoc.open({ workspaceId })` twice, in parallel, both
+    // against the same IDB database. Before this was fixed, each parallel
+    // open ran `bootstrapIfEmpty` independently: both saw an empty IDB,
+    // both seeded a fresh page, and both persisted. On the next visit, the
+    // user saw N+1 pages.
+    //
+    // With the open-time coalescing fix, concurrent opens share a single
+    // in-flight doc, so only ONE seed occurs.
+    const workspaceId = `concurrent-${crypto.randomUUID()}`;
+
+    const [doc1, doc2] = await Promise.all([
+      WorkspaceDoc.open({ workspaceId }),
+      WorkspaceDoc.open({ workspaceId }),
+    ]);
+
+    expect(doc1.getPages()).toHaveLength(1);
+    expect(doc2.getPages()).toHaveLength(1);
+
+    // First mount destroys its doc (StrictMode cleanup); second mount keeps
+    // using its doc. The persisted state must still be exactly one page.
+    await doc1.destroy();
+    await doc2.destroy();
+
+    const doc3 = await WorkspaceDoc.open({ workspaceId });
+    expect(
+      doc3.getPages(),
+      `expected exactly 1 persisted page, got ${doc3.getPages().length}`,
+    ).toHaveLength(1);
+    await doc3.destroy();
+  });
+
   it('labeledTransact attaches a label to the next undo entry', async () => {
     const doc = await WorkspaceTesting.open({ workspaceId: 'w1' });
     const page = doc.getPages()[0]!;
