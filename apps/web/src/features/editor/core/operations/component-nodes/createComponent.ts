@@ -1,4 +1,4 @@
-import { useSceneStore } from '@/features/editor/core/stores/scene';
+import { useSceneStore, requireGraph } from '@/features/editor/core/stores/scene';
 import { useSelectionStore } from '@/features/editor/core/stores/selection';
 import { hasComponent } from '@repo/engine/nodes';
 import { isInsideComponent } from '@repo/engine/scene';
@@ -7,7 +7,7 @@ import { wrapInFrame } from '@/features/editor/core/operations/wrapInFrame';
 export function createComponent(): void {
   const scene = useSceneStore.getState();
   const selection = useSelectionStore.getState();
-  const graph = scene.graph;
+  const graph = requireGraph();
 
   const selectedIds = [...selection.selectedIds];
   if (selectedIds.length === 0) return;

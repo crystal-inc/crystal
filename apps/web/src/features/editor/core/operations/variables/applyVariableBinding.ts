@@ -1,4 +1,4 @@
-import { useSceneStore } from '../../stores/scene';
+import { useSceneStore, requireGraph } from '../../stores/scene';
 import { useWorkspaceStore } from '../../stores/workspace';
 import { bindVariable } from './bindVariable';
 import { unbindVariable } from './unbindVariable';
@@ -14,7 +14,7 @@ export function applyVariableBinding(
   variablePath: string,
   subField?: string,
 ): void {
-  const graph = useSceneStore.getState().graph;
+  const graph = requireGraph();
   const variableStore = useWorkspaceStore.getState().workspace?.variableStore;
 
   // 1. Create the binding on the node
@@ -39,7 +39,7 @@ export function removeVariableBinding(
   nodeId: string,
   target: BindingTarget,
 ): void {
-  const graph = useSceneStore.getState().graph;
+  const graph = requireGraph();
   unbindVariable(graph, nodeId, bindingTargetKey(target));
 
   // Sync scene store so React property hooks re-render

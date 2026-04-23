@@ -16,6 +16,13 @@ import type { SceneGraph } from '@repo/workspace';
 import type { BaseNode, NodeComponents, OptionalComponentKey } from '@repo/engine/nodes';
 
 interface SceneState {
+  /**
+   * Live reference to the active page's SceneGraph. `null` during the
+   * brief window between app mount and `attachSceneGraph` running for
+   * the first page — after that, always a real graph until the doc is
+   * torn down. Callers reading imperatively may use `requireGraph()` as
+   * a non-null shorthand.
+   */
   graph: SceneGraph | null;
   version: number;
   structuralVersion: number;
@@ -81,6 +88,17 @@ export const useSceneStore = create<SceneState>((set, get) => ({
     get().graph?.removeComponent(id, key);
   },
 }));
+
+/**
+ * Non-null imperative accessor for the active SceneGraph. Throws if no
+ * graph is mounted — callers running outside the editor (picker, boot
+ * screen) should never reach this path.
+ */
+export function requireGraph(): SceneGraph {
+  const graph = useSceneStore.getState().graph;
+  if (!graph) throw new Error('requireGraph: no active SceneGraph');
+  return graph;
+}
 
 /**
  * Called by the workspace bootstrap after mounting a `WorkspaceDoc`.

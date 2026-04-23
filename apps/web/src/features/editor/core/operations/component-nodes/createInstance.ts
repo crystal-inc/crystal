@@ -1,4 +1,4 @@
-import { useSceneStore } from '@/features/editor/core/stores/scene';
+import { useSceneStore, requireGraph } from '@/features/editor/core/stores/scene';
 import { useSelectionStore } from '@/features/editor/core/stores/selection';
 import { createNode, hasComponent } from '@repo/engine/nodes';
 import { findFrameAtPoint, isInsideComponent } from '@repo/engine/scene';
@@ -11,7 +11,7 @@ export function createInstance(
 ): string | null {
   const scene = useSceneStore.getState();
   const selection = useSelectionStore.getState();
-  const graph = scene.graph;
+  const graph = requireGraph();
 
   const setNode = graph.getNode(componentSetId);
   if (!setNode || !hasComponent(setNode, 'componentSet')) return null;

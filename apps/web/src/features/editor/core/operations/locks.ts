@@ -20,7 +20,7 @@
  */
 
 import { useFrameLockStore } from '@/features/editor/core/stores/frameLock';
-import { useSceneStore } from '@/features/editor/core/stores/scene';
+import { useSceneStore, requireGraph } from '@/features/editor/core/stores/scene';
 import { getNodeWorldBounds, overlapsFrame } from '@repo/engine/geometry';
 import { DROP_OVERLAP_THRESHOLD } from '@repo/renderer/config';
 
@@ -35,7 +35,7 @@ export { useFrameLockStore };
  * Call after reparenting a node away from a frame via the layers panel.
  */
 export function trySetEscapeLock(sourceId: string, frameId: string): void {
-  const graph = useSceneStore.getState().graph;
+  const graph = requireGraph();
   const itemBounds = getNodeWorldBounds(graph, sourceId);
   const frameBounds = getNodeWorldBounds(graph, frameId);
 
@@ -53,7 +53,7 @@ export function trySetEscapeLock(sourceId: string, frameId: string): void {
  * Call after reparenting a node into a frame via the layers panel.
  */
 export function trySetEnterLock(sourceId: string, frameId: string): void {
-  const graph = useSceneStore.getState().graph;
+  const graph = requireGraph();
   const itemBounds = getNodeWorldBounds(graph, sourceId);
   const frameBounds = getNodeWorldBounds(graph, frameId);
 
@@ -76,7 +76,7 @@ export function tryReleaseFrameLock(nodeId: string): void {
   const lock = lockStore.locks.get(nodeId);
   if (!lock) return;
 
-  const graph = useSceneStore.getState().graph;
+  const graph = requireGraph();
   if (!graph.getNode(lock.frameId) || !graph.getNode(nodeId)) {
     lockStore.clearLock(nodeId);
     return;

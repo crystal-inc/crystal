@@ -8,7 +8,7 @@ import {
   type UsageInfo,
 } from '@repo/engine/variables';
 import { ContextMenu } from '@repo/ui-kit/overlays/ContextMenu';
-import { useSceneStore } from '@/features/editor/core/stores/scene';
+import { useSceneStore, requireGraph } from '@/features/editor/core/stores/scene';
 import { useSelectedIds } from '@/features/editor/core/hooks';
 import { useUsageCount } from '../hooks/useUsageCount';
 import { useApplyVariable } from '../hooks/useApplyVariable';
@@ -145,7 +145,7 @@ export function VariableRow({
   const nodeVersion = useSceneStore((s) => s.version);
   const applyTargets = useMemo<BindingTarget[]>(() => {
     if (selectedIds.size === 0) return [];
-    const graph = useSceneStore.getState().graph;
+    const graph = requireGraph();
     const firstId = selectedIds.values().next().value;
     if (!firstId) return [];
     const node = graph.getNode(firstId);

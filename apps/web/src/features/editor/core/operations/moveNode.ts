@@ -1,4 +1,4 @@
-import { useSceneStore } from '@/features/editor/core/stores/scene';
+import { useSceneStore, requireGraph } from '@/features/editor/core/stores/scene';
 import { getWorldTransform, getParentWorldOffset } from '@repo/engine/geometry';
 
 export function moveNodePreservingWorldPosition(
@@ -7,7 +7,7 @@ export function moveNodePreservingWorldPosition(
   index?: number,
 ): void {
   const state = useSceneStore.getState();
-  const graph = state.graph;
+  const graph = requireGraph();
   const node = graph.getNode(nodeId);
   if (!node) return;
 

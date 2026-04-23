@@ -1,5 +1,5 @@
 import { useMemo } from 'react';
-import { useSceneStore } from '@/features/editor/core/stores/scene';
+import { useSceneStore, requireGraph } from '@/features/editor/core/stores/scene';
 import { BLACK, type Effect } from '@repo/paint';
 
 function makeDefaultEffect(type: Effect['type']): Effect {
@@ -20,7 +20,7 @@ export function useEffects(nodeId: string) {
   const nodeVersion = useSceneStore((s) => s.getNodeVersion(nodeId));
 
   const effects = useMemo(() => {
-    return useSceneStore.getState().graph.getNode(nodeId)?.components.effects?.effects ?? [];
+    return requireGraph().getNode(nodeId)?.components.effects?.effects ?? [];
   }, [nodeId, nodeVersion]);
 
   return {

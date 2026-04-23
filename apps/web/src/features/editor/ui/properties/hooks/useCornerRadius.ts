@@ -1,16 +1,16 @@
 import { useMemo } from 'react';
-import { useSceneStore } from '@/features/editor/core/stores/scene';
+import { useSceneStore, requireGraph } from '@/features/editor/core/stores/scene';
 
 export function useCornerRadius(nodeId: string) {
   const updateComponent = useSceneStore((s) => s.updateComponent);
   const nodeVersion = useSceneStore((s) => s.getNodeVersion(nodeId));
 
   const cr = useMemo(() => {
-    return useSceneStore.getState().graph.getNode(nodeId)?.components.cornerRadius?.cornerRadius ?? 0;
+    return requireGraph().getNode(nodeId)?.components.cornerRadius?.cornerRadius ?? 0;
   }, [nodeId, nodeVersion]);
 
   const cs = useMemo(() => {
-    return useSceneStore.getState().graph.getNode(nodeId)?.components.cornerSmoothing?.cornerSmoothing ?? 0;
+    return requireGraph().getNode(nodeId)?.components.cornerSmoothing?.cornerSmoothing ?? 0;
   }, [nodeId, nodeVersion]);
   const perCorner = Array.isArray(cr);
   const values: [number, number, number, number] = perCorner ? cr : [cr, cr, cr, cr];
