@@ -10,7 +10,7 @@ function mockProvider(overrides: Partial<CanvasStateProvider> = {}): CanvasState
     getSelection: () => ({ selectedIds: new Set(), hoveredId: null, dropTargetFrameId: null }),
     getViewport: () => ({ x: 0, y: 0, scale: 1 }),
     getActiveTool: () => ({ activeTool: 'move', activeSubTool: 'move', pendingImage: null }),
-    getTheme: () => ({ theme: 'light' as const, dotColor: 0xcccccc, background: 0xf5f5f5, primaryColor: 0x4f6ef7, selectionColor: 0x4f6ef7 }),
+    getTheme: () => ({ theme: 'light' as const, dotColor: 0xcccccc, background: 0xf5f5f5, primaryColor: 0x4f6ef7, selectionColor: 0x4f6ef7, backgroundPattern: 'dots' as const, canvasColor: '#f5f5f5' }),
     getLocks: () => ({ isEscapeLocked: () => false, isEnterLocked: () => false }),
     getPages: () => [{ id: 'page_1', name: 'Page 1' }],
     getActivePageId: () => 'page_1',
@@ -28,6 +28,9 @@ function mockProvider(overrides: Partial<CanvasStateProvider> = {}): CanvasState
     setEditingPathId: vi.fn(),
     getEditingState: () => ({ nodeId: null, cursorPos: 0, selectionStart: null, selectionEnd: null, cursorVisible: true }),
     enterEditing: vi.fn(), exitEditing: vi.fn(), updateEditingCursor: vi.fn(), setCursorVisible: vi.fn(),
+    createComponentFromSelection: vi.fn(),
+    createInstance: vi.fn().mockReturnValue(null),
+    removeComponent: vi.fn(),
     ...overrides,
   };
 }
