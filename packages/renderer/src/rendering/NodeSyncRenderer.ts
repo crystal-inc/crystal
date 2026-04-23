@@ -138,6 +138,16 @@ export class NodeSyncRenderer extends BaseRenderer {
    * which routes to syncAll() instead. Therefore this method can safely assume that
    * every dirty node ID already has a corresponding shape in the active page group.
    */
+  /**
+   * Fast path: reconcile only the dirty ids without a full tree sync.
+   *
+   * Handles three per-id cases:
+   *   - node exists + shape exists → update in place (hot path)
+   *   - node exists, shape missing → structural add: recurse via `syncTree`
+   *     under the node's parent container so the new subtree lands with
+   *     correct parent/child nesting in one pass
+   *   - node missing, shape exists → structural remove: destroy + unlink
+   */
   private syncTargeted(dirtyIds: Set<string>): void {
     if (!this.activePageId) return;
     const group = this.pageGroups.get(this.activePageId);
@@ -149,8 +159,23 @@ export class NodeSyncRenderer extends BaseRenderer {
     for (const id of dirtyIds) {
       const node = allNodes.get(id);
       const shape = group.shapes.get(id);
+
       if (node && shape) {
         shape.update(this.getEffectiveNode(node));
+        continue;
+      }
+
+      if (node && !shape) {
+        const parent = node.parentId ? group.shapes.get(node.parentId) : null;
+        const parentContainer = parent
+          ? (this.getChildContainer(parent) ?? parent.container)
+          : group.container;
+        this.syncTree(id, allNodes, parentContainer, group, new Set<string>());
+        continue;
+      }
+
+      if (!node && shape) {
+        this.removeShapeFromGroup(group, id);
       }
     }
   }

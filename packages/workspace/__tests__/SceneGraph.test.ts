@@ -168,7 +168,7 @@ describe('SceneGraph MVP', () => {
   });
 
   describe('getRecentChangedNodeIds', () => {
-    it('auto-clears after observer fan-out; subscribeAll receives dirty ids', () => {
+    it('subscribeAll callback receives the batch-local dirty ids', () => {
       const { graph } = freshGraph();
       let dirtyAtCallback: ReadonlySet<string> | undefined;
       graph.subscribeAll((dirty) => {
@@ -176,8 +176,19 @@ describe('SceneGraph MVP', () => {
       });
       graph.addNode(makeRect('a'));
       expect([...(dirtyAtCallback ?? [])]).toContain('a');
-      // After fan-out the set has been cleared — reads outside a batch return empty.
-      expect(graph.getRecentChangedNodeIds().size).toBe(0);
+    });
+
+    it('ids survive the observer fan-out so a polling consumer can read them', () => {
+      // The renderer's DirtyTracker polls getRecentChangedNodeIds() on the
+      // next rAF tick — AFTER the observer has fired. The set must still
+      // carry the ids added during the batch; otherwise the renderer never
+      // notices a new node and no shape is created.
+      const { graph } = freshGraph();
+      graph.addNode(makeRect('a'));
+      graph.addNode(makeRect('b'));
+      const seen = new Set(graph.getRecentChangedNodeIds());
+      expect(seen.has('a')).toBe(true);
+      expect(seen.has('b')).toBe(true);
     });
   });
 

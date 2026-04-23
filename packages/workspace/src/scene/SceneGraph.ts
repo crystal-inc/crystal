@@ -103,7 +103,19 @@ export class SceneGraph {
   private readonly structureListeners = new Set<StructureListener>();
   private readonly allListeners = new Set<AllListener>();
 
+  /**
+   * Ids touched during the CURRENT observer batch. Reset in
+   * `handleObserver.finally`. Consumed by the batch's own `fanOut` step
+   * (`subscribeAll` callbacks receive a snapshot of this set).
+   */
   private changedNodeIds = new Set<string>();
+  /**
+   * Ids accumulated across observer batches since the last
+   * `getRecentChangedNodeIds()` call. Polling consumers (e.g. the renderer's
+   * `DirtyTracker`, which runs on the next rAF tick) drain this set —
+   * it survives the observer's `finally` clear of `changedNodeIds`.
+   */
+  private pendingChangedNodeIds = new Set<string>();
   private versionCounter = 0;
   private structuralCounter = 0;
   private isNotifying = false;
@@ -227,10 +239,16 @@ export class SceneGraph {
     return this.structuralCounter;
   }
 
-  /** Returns the ids changed during the most recent observer batch.
-   *  Auto-cleared at the end of fan-out; calling outside a batch returns empty. */
+  /**
+   * Drains the set of ids changed since the last call. Accumulates across
+   * observer batches so a polling consumer (e.g. the renderer's
+   * `DirtyTracker`, which runs on the next rAF tick) sees every mutation
+   * even if several batches fired between polls.
+   */
   getRecentChangedNodeIds(): ReadonlySet<string> {
-    return this.changedNodeIds;
+    const out = this.pendingChangedNodeIds;
+    this.pendingChangedNodeIds = new Set();
+    return out;
   }
 
   // --- Writes ---
@@ -613,6 +631,7 @@ export class SceneGraph {
           }
           this.shadow.delete(id);
           this.changedNodeIds.add(id);
+          this.pendingChangedNodeIds.add(id);
           break;
         }
         case 'recreated': {
@@ -625,16 +644,19 @@ export class SceneGraph {
           const yNode = this.yNodes.get(id);
           if (!yNode) {
             this.changedNodeIds.add(id);
+            this.pendingChangedNodeIds.add(id);
             break;
           }
           const node = rebuildShadow(yNode);
           if (!node) {
             this.changedNodeIds.add(id);
+            this.pendingChangedNodeIds.add(id);
             break;
           }
           this.shadow.set(id, node);
           this.indexAdd(id, node.parentId ?? null);
           this.changedNodeIds.add(id);
+          this.pendingChangedNodeIds.add(id);
           // Fresh sys:index written; invalidate parent's sort cache.
           batch.parentsWithReorder.add(node.parentId ?? null);
           break;
@@ -647,6 +669,7 @@ export class SceneGraph {
           this.shadow.set(id, node);
           this.indexAdd(id, node.parentId ?? null);
           this.changedNodeIds.add(id);
+          this.pendingChangedNodeIds.add(id);
           // Fresh sys:index written; invalidate parent's sort cache.
           batch.parentsWithReorder.add(node.parentId ?? null);
           break;
@@ -663,6 +686,7 @@ export class SceneGraph {
             this.indexMove(id, prev.parentId ?? null, next.parentId ?? null);
           }
           this.changedNodeIds.add(id);
+          this.pendingChangedNodeIds.add(id);
           break;
         }
         default:
