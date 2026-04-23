@@ -5,7 +5,6 @@ import { useViewportStore } from '@/features/editor/core/stores/viewport';
 import { useToolStore } from '@/features/editor/core/stores/tools';
 import { useAppThemeStore } from '@/shared/stores/theme';
 import { useFrameLockStore } from '@/features/editor/core/stores/frameLock';
-import { useCanvasBackgroundStore } from '@/features/editor/core/stores/canvasBackground';
 import { useActivePageStore } from '@/features/editor/core/stores/activePage';
 import { useEditingStore } from '@/features/editor/core/stores/editing';
 import { tryReleaseFrameLock } from '@/features/editor/core/operations/locks';
@@ -55,7 +54,8 @@ export function createStateProvider(): CanvasStateProvider {
 
     getTheme: () => {
       const { theme } = useAppThemeStore.getState();
-      const canvasBg = useCanvasBackgroundStore.getState().background;
+      const doc = getCurrentDoc();
+      const canvasBg = doc?.getCanvasBackground() ?? { pattern: 'dots' as const, color: '#f6f7f8' };
       const cacheKey = `${theme}|${canvasBg.pattern}|${canvasBg.color}`;
       if (cachedTheme === cacheKey && cachedThemeResult) return cachedThemeResult;
 
@@ -185,6 +185,7 @@ export function createStateProvider(): CanvasStateProvider {
 
     // Observation — re-run whenever any contributing store mutates.
     subscribe: (listener) => {
+      const doc = getCurrentDoc();
       const unsubs = [
         useSceneStore.subscribe(listener),
         useSelectionStore.subscribe(listener),
@@ -192,9 +193,9 @@ export function createStateProvider(): CanvasStateProvider {
         useToolStore.subscribe(listener),
         useAppThemeStore.subscribe(listener),
         useFrameLockStore.subscribe(listener),
-        useCanvasBackgroundStore.subscribe(listener),
         useActivePageStore.subscribe(listener),
         useEditingStore.subscribe(listener),
+        doc ? doc.subscribeCanvasBackground(listener) : () => {},
       ];
       return () => unsubs.forEach((u) => u());
     },

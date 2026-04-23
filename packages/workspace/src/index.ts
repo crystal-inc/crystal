@@ -13,7 +13,12 @@ export type {
   AllListener,
 } from './SceneGraph';
 export { VariableStore } from './VariableStore';
-export { WorkspaceDoc, type WorkspaceDocOptions } from './WorkspaceDoc';
+export {
+  WorkspaceDoc,
+  type WorkspaceDocOptions,
+  type CanvasBackground,
+  type CanvasBackgroundPattern,
+} from './WorkspaceDoc';
 export { WorkspacePage } from './WorkspacePage';
 export { VariableBindingIndex, type BoundNodeRef } from './BindingIndex';
 export { ComponentRegistry } from './ComponentRegistry';
