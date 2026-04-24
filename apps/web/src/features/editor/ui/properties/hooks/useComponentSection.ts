@@ -17,7 +17,7 @@ export function useComponentSection(nodeId: string) {
   )
 
   // Extra signature subscription for variant list changes that happen on
-  // OTHER nodes (the set's childrenIds, each variant's name). Returns a
+  // OTHER nodes (the set's child list, each variant's name). Returns a
   // string so Zustand compares by value — re-renders only on real changes.
   useSceneStore((s) => {
     const g = s.graph
@@ -29,7 +29,7 @@ export function useComponentSection(nodeId: string) {
       : hasComponent(n, 'componentSet') ? n : null
     if (!setNode || !hasComponent(setNode, 'children')) return ''
     const parts = [setNode.name]
-    for (const id of setNode.components.children.childrenIds) {
+    for (const id of g.getChildIds(setNode.id)) {
       const v = g.getNode(id)
       if (v && hasComponent(v, 'component')) parts.push(`${v.id}:${v.name}`)
     }
@@ -44,7 +44,7 @@ export function useComponentSection(nodeId: string) {
     const setNode = graph.getNode(node.components.instance.mainComponentId)
     const activeVariantId = node.components.instance.activeVariantId
 
-    const variants = (setNode?.components.children?.childrenIds ?? [])
+    const variants = (setNode ? graph.getChildIds(setNode.id) : [])
       .map((id) => graph.getNode(id))
       .filter((n) => n && hasComponent(n, 'component'))
       .map((n) => ({ id: n!.id, name: n!.name }))
@@ -62,7 +62,7 @@ export function useComponentSection(nodeId: string) {
   }
 
   if (hasComponent(node, 'componentSet')) {
-    const variants = (node.components.children?.childrenIds ?? [])
+    const variants = graph.getChildIds(nodeId)
       .map((id) => graph.getNode(id))
       .filter((n) => n && hasComponent(n, 'component'))
       .map((n) => ({ id: n!.id, name: n!.name }))

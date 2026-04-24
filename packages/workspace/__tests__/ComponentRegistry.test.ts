@@ -22,7 +22,7 @@ function frameWithComponentSet(id: string, defaultVariantId: string): BaseNode {
     components: {
       transform: { x: 0, y: 0, width: 100, height: 50, rotation: 0 },
       appearance: { opacity: 1, visible: true, locked: false, blendMode: 'normal' },
-      children: { childrenIds: [], clipContent: false, layout: null },
+      children: { clipContent: false, layout: null },
       componentSet: { defaultVariantId },
     },
   };

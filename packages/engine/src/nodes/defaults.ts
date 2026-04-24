@@ -57,7 +57,7 @@ export function getNodeDefaults(type: string): Partial<NodeComponents> {
         strokes: { strokes: [] },
         cornerRadius: DEFAULT_CORNER_RADIUS,
         cornerSmoothing: DEFAULT_CORNER_SMOOTHING,
-        children: { childrenIds: [], clipContent: true, layout: null },
+        children: { clipContent: true, layout: null },
         effects: { effects: [] },
       };
     case 'text':

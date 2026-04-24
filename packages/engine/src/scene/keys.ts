@@ -45,7 +45,8 @@ export const CORNER_RADIUS = 'cornerRadius';
 
 export const CORNER_SMOOTHING = 'cornerSmoothing:cornerSmoothing';
 
-// --- Children (frames only; childrenIds derived from parent-link) ---
+// --- Children (frames only; the child set is derived from each child's
+//     `sys:parentId` + `sys:index` — read via `graph.getChildIds(parentId)`). ---
 
 export const CHILDREN_CLIP = 'children:clip';
 /** Auto-layout config JSON blob (or absent when the frame is free-form). */

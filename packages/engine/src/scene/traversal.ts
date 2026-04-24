@@ -31,7 +31,7 @@ function hitTestNode(
 
   // Check children first (depth-first, reverse order = top-most first)
   if (hasComponent(node, 'children')) {
-    const children = node.components.children.childrenIds;
+    const children = graph.getChildIds(id);
     for (let i = children.length - 1; i >= 0; i--) {
       const hit = hitTestNode(graph, children[i]!, worldPoint, getWorldBounds);
       if (hit) return hit;

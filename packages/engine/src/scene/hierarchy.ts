@@ -27,7 +27,7 @@ export function findFrameAtPoint(
     const ny = offsetY + t.y;
 
     if (hasComponent(n, 'children')) {
-      const children = n.components.children.childrenIds;
+      const children = graph.getChildIds(id);
       for (let i = children.length - 1; i >= 0; i--) {
         const hit = search(children[i]!, nx, ny);
         if (hit) return hit;
@@ -82,7 +82,7 @@ export function findDropTargetFrame(
     const worldY = parentWorldY + t.y;
 
     if (hasComponent(node, 'children')) {
-      const children = node.components.children.childrenIds;
+      const children = graph.getChildIds(id);
       for (let i = children.length - 1; i >= 0; i--) {
         const result = search(children[i]!, worldX, worldY);
         if (result) return result;

@@ -375,7 +375,7 @@ export class NodeDragInteraction implements CanvasInteraction {
     const parent = graph.getNode(parentId);
     if (!parent || !hasComponent(parent, 'children')) return;
 
-    const siblings = parent.components.children.childrenIds;
+    const siblings = graph.getChildIds(parentId);
     const isHorizontal = layout.mode === 'horizontal';
     const parentOffset = getParentWorldOffset(graph, parentId);
 

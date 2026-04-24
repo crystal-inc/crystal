@@ -14,13 +14,14 @@ function applyAutoLayout(graph: SceneGraph, frameId: string): void {
   if (!frame || !frame.components.children?.layout) return;
 
   const layout = frame.components.children.layout as LayoutConfig;
-  const childInputs = frame.components.children.childrenIds
+  const childInputs = graph
+    .getChildIds(frameId)
     .map((id) => graph.getNode(id))
-    .filter(Boolean)
+    .filter((child): child is NonNullable<typeof child> => !!child)
     .map((child) => ({
-      id: child!.id,
-      transform: child!.components.transform,
-      layoutChild: child!.components.layoutChild,
+      id: child.id,
+      transform: child.components.transform,
+      layoutChild: child.components.layoutChild,
     }));
 
   const { frameSize, children: results } = resolveAutoLayout(

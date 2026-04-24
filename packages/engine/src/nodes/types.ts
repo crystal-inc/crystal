@@ -45,7 +45,6 @@ export interface CornerSmoothingComponent {
 }
 
 export interface ChildrenComponent {
-  childrenIds: string[];
   clipContent?: boolean;
   layout?: LayoutConfig | null;
 }

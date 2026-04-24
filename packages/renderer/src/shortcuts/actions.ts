@@ -47,10 +47,10 @@ export function handleDelete(context: EngineContext): void {
 
   // Remove empty ComponentSets (no variants left)
   for (const setId of parentSetsToCheck) {
-    const setNode = context.state.getGraph().getNode(setId);
+    const graph = context.state.getGraph();
+    const setNode = graph.getNode(setId);
     if (setNode && hasComponent(setNode, 'children')) {
-      const remainingChildren = setNode.components.children.childrenIds.length;
-      if (remainingChildren === 0) {
+      if (graph.getChildIds(setId).length === 0) {
         context.state.removeNode(setId);
       }
     }

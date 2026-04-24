@@ -38,7 +38,7 @@ export function cloneNode(node: BaseNode): BaseNode {
     components.cornerSmoothing = { ...c.cornerSmoothing };
   }
   if (c.children) {
-    components.children = { ...c.children, childrenIds: [...c.children.childrenIds] };
+    components.children = { ...c.children };
   }
   if (c.text) {
     components.text = { ...c.text };

@@ -491,7 +491,7 @@ describe('Regression tests', () => {
     expect(rectShape.container.parent).toBe(dstShape.childContainer!);
   });
 
-  it("regression: after drag-to-frame, frame.children.childrenIds includes the moved id (layers-hierarchy bug)", async () => {
+  it('regression: after drag-to-frame, the moved id is listed under the target frame (layers-hierarchy bug)', async () => {
     const h = mountRenderer();
     h.graph.addNode(makeFrame('f'));
     h.graph.addNode(makeRect('a'));
@@ -500,8 +500,7 @@ describe('Regression tests', () => {
     // "Drag into frame" via reparenting.
     h.graph.moveNode('a', 'f');
 
-    const frame = h.graph.getNode('f')!;
-    expect(frame.components.children?.childrenIds).toEqual(['a']);
+    expect([...h.graph.getChildIds('f')]).toEqual(['a']);
     // Renderer view also reflects the move after the flush.
     flush(h.renderer, h.graph.getRecentChangedNodeIds());
     const frameShape = h.renderer.getShape('f') as unknown as FakeShape;

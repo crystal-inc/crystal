@@ -447,7 +447,7 @@ export function collectDescendantSnapshots(
   const walk = (id: string) => {
     const node = graph.getNode(id);
     if (!node || !hasComponent(node, 'children')) return;
-    for (const childId of node.components.children.childrenIds) {
+    for (const childId of graph.getChildIds(id)) {
       const child = graph.getNode(childId);
       if (!child) continue;
       const t = child.components.transform;

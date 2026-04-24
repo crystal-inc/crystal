@@ -25,7 +25,7 @@ function makeFrame(id: string, parentId: string | null = null): BaseNode {
     components: {
       transform: { x: 0, y: 0, width: 200, height: 200, rotation: 0 },
       appearance: { opacity: 1, visible: true, locked: false, blendMode: 'normal' },
-      children: { childrenIds: [], clipContent: false },
+      children: { clipContent: false },
     },
   };
 }

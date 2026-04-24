@@ -13,7 +13,6 @@ import type {
   AppearanceComponent,
   ArrowheadComponent,
   BaseNode,
-  ChildrenComponent,
   CornerRadiusComponent,
   EffectsComponent,
   FillComponent,
@@ -168,12 +167,10 @@ function assignComponent(
       }
       return;
     case 'children':
-      // `childrenIds` is injected by SceneGraph (parent-link index).
       if (yNode.has(CHILDREN_CLIP)) {
         const clipContent = yNode.get(CHILDREN_CLIP) as boolean;
         const layout = (yNode.get(CHILDREN_LAYOUT) as LayoutConfig | null | undefined) ?? null;
-        const existing: ChildrenComponent = components.children ?? { childrenIds: [], clipContent, layout };
-        components.children = { ...existing, clipContent, layout };
+        components.children = { clipContent, layout };
       } else {
         delete components.children;
       }

@@ -76,7 +76,7 @@ interface NodeComponents {
   strokes?: StrokeComponent;
   cornerRadius?: CornerRadiusComponent;
   cornerSmoothing?: CornerSmoothingComponent;
-  children?: ChildrenComponent;              // frames only
+  children?: ChildrenComponent;              // frames only — { clipContent, layout }
   text?: TextComponent;
   points?: PointsComponent;                  // lines, arrows
   arrowheads?: ArrowheadComponent;
@@ -114,7 +114,9 @@ Factory: `createNode(type, partial)` returns a `BaseNode` with sensible defaults
 
 ## SceneGraph
 
-The `SceneGraph` class in `scene/SceneGraph.ts` is a CRDT adapter over a `Y.Map<nodeId, Y.Map<key, value>>`. Public API matches the shape legacy callers used; the Yjs backing is transparent.
+The `SceneGraph` class in `scene/SceneGraph.ts` is a CRDT adapter over a `Y.Map<nodeId, Y.Map<key, value>>`.
+
+**Parent-link model.** Hierarchy is stored exclusively as each node's `sys:parentId` + `sys:index` (fractional). The graph maintains a live `byParent` index and exposes it through `graph.getChildIds(parentId)` — cached, sorted, reference-stable. There is **no denormalized child list** on the parent: the `ChildrenComponent` only holds `clipContent` and an optional auto-layout config. This keeps the CRDT shape minimal and rules out a class of sync bugs where a cached child list could drift from the authoritative parent-link index.
 
 ```ts
 // construction — production callers go through `@repo/workspace`. Tests use:
@@ -140,9 +142,10 @@ graph.removeCollectionItem(id, 'fills', index)
 graph.getNode(id)             // BaseNode | undefined
 graph.getParent(id)           // BaseNode | null
 graph.getChildren(id)         // BaseNode[]
+graph.getChildIds(parentId)   // readonly string[] — reference-stable, sorted by sys:index
 graph.getAncestors(id)        // BaseNode[] (up to root)
 graph.getDescendants(id)      // BaseNode[] (recursive)
-graph.getRootIds()            // readonly string[]
+graph.getRootIds()            // readonly string[] — equivalent to getChildIds(null)
 graph.getAllNodes()           // ReadonlyMap<string, BaseNode>
 graph.getVersion()            // number (bumps on every batch)
 graph.getRecentChangedNodeIds()  // ids touched since last call — drives DirtyTracker
@@ -292,7 +295,7 @@ Gotcha: **never attach `observeDeep` on an ancestor of `yNodes`**. Yjs delivers 
 - **Always import from a subpath.** No top-level barrel.
 - **`SceneGraph` and `VariableStore` are the stateful classes.** Everything else is a function that takes them (or a `SceneGraphLike`) as an argument.
 - **Guards + `hasComponent` narrow types** instead of inheritance. No class-per-shape.
-- **`deepCloneSubtree` returns clones with empty `childrenIds`** — hierarchy is rebuilt from `parentId` on `addNode`. Avoids double-registration.
+- **`deepCloneSubtree` returns clones with `parentId` links only** — the scene graph derives each parent's child list from those links. Callers pass the clones through `addNode(clone, clone.parentId)` and the `byParent` index is populated by the graph itself.
 - **Every insertion path routes through `canAcceptChild`** — don't reimplement the rules.
 - **Hooks must not mutate synchronously.** Defer with `queueMicrotask()` if you must.
 - **Never import `@repo/engine/testing` from production code** — the subpath export exists so test-only usage stays visible in imports.

@@ -98,30 +98,9 @@ describe('Hierarchy invariants (I-H*)', () => {
     }
   });
 
-  it('I-H4: frame.components.children.childrenIds === getChildIds(frame.id)', () => {
-    // THE REGRESSION BUG. After every structural mutation the shadow's
-    // projected list must mirror the authoritative byParent index.
-    const { graph } = freshGraph();
-    graph.addNode(makeFrame('f'));
-    graph.addNode(makeRect('a'), 'f');
-    graph.addNode(makeRect('b'), 'f');
-    graph.addNode(makeRect('c'), 'f');
-
-    const checkFrame = (id: string) => {
-      const frame = graph.getNode(id)!;
-      const projected = frame.components.children?.childrenIds ?? [];
-      const authoritative = graph.getChildIds(id);
-      expect(projected).toEqual([...authoritative]);
-    };
-
-    checkFrame('f');
-    graph.removeNode('b');
-    checkFrame('f');
-    graph.addNode(makeFrame('f2'));
-    graph.moveNode('a', 'f2');
-    checkFrame('f');
-    checkFrame('f2');
-  });
+  // I-H4 (shadow `childrenIds` mirrors byParent) is gone — the shadow no
+  // longer projects a child list onto the parent's `children` component. The
+  // parent-link index (`graph.getChildIds(id)`) is the single source of truth.
 
   it('I-H5: getRootIds() === all nodes with parentId === null', () => {
     const { graph } = freshGraph();
@@ -161,11 +140,8 @@ describe('Hierarchy invariants (I-H*)', () => {
 
     graph.moveNode('a', 'dst');
     expect(graph.getParent('a')?.id).toBe('dst');
-    expect(graph.getChildIds('dst').includes('a')).toBe(true);
-    expect(graph.getChildIds('src').includes('a')).toBe(false);
-    // Shadow frames also in sync (I-H4).
-    expect(graph.getNode('src')!.components.children?.childrenIds).toEqual([]);
-    expect(graph.getNode('dst')!.components.children?.childrenIds).toEqual(['a']);
+    expect(graph.getChildIds('dst')).toEqual(['a']);
+    expect(graph.getChildIds('src')).toEqual([]);
   });
 });
 
@@ -567,36 +543,31 @@ describe('Regression tests', () => {
     expect(dirty.has('a')).toBe(true);
   });
 
-  it('regression: moveNode updates old AND new parent childrenIds in one batch', () => {
+  it('regression: moveNode reflects new parent in byParent and old parent loses the child', () => {
     // Bug: a reparented shape stayed in its old parent container because
-    // `syncTargeted` didn't reparent on `parentId` change — the shadow of
-    // the OLD parent still listed the child under its `childrenIds`.
+    // `syncTargeted` didn't reparent on `parentId` change. The byParent
+    // index must stay authoritative across parentId writes.
     const { graph } = freshGraph();
     graph.addNode(makeFrame('src'));
     graph.addNode(makeFrame('dst'));
     graph.addNode(makeRect('a'), 'src');
 
     graph.moveNode('a', 'dst');
-    expect(graph.getNode('src')!.components.children?.childrenIds).toEqual([]);
-    expect(graph.getNode('dst')!.components.children?.childrenIds).toEqual(['a']);
     expect(graph.getChildIds('src')).toEqual([]);
     expect(graph.getChildIds('dst')).toEqual(['a']);
   });
 
-  it('regression: addNode under a frame populates frame.children.childrenIds immediately', () => {
-    // Bug: Yjs stored hierarchy via `parentId + sys:index`; the shadow's
-    // `childrenIds` was never re-projected on add, so consumers that read it
-    // directly (layers tree, renderer clip) saw an empty list. Fix was to
-    // project from `byParent` into the shadow after every structural change.
+  it('regression: addNode under a frame is visible via getChildIds immediately', () => {
+    // Bug: on initial hydrate from a persisted Y.Doc the shadow seed did not
+    // populate parent childrenIds, so consumers saw empty lists under newly
+    // added parents. Authoritative source is now `graph.getChildIds(id)`;
+    // the parent-link index is populated synchronously inside `addNode`.
     const { graph } = freshGraph();
     graph.addNode(makeFrame('f'));
     graph.addNode(makeRect('a'), 'f');
     graph.addNode(makeRect('b'), 'f');
     graph.addNode(makeRect('c'), 'f');
 
-    const frame = graph.getNode('f')!;
-    expect(frame.components.children?.childrenIds).toEqual(['a', 'b', 'c']);
-    // And the projection matches the authoritative index order.
-    expect(frame.components.children?.childrenIds).toEqual([...graph.getChildIds('f')]);
+    expect([...graph.getChildIds('f')]).toEqual(['a', 'b', 'c']);
   });
 });

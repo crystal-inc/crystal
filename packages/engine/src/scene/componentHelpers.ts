@@ -27,10 +27,6 @@ export function deepCloneSubtree(graph: SceneGraphLike, rootId: string): BaseNod
 
   for (const clone of clones) {
     clone.parentId = clone.parentId ? (idMap.get(clone.parentId) ?? null) : null;
-    // Clear childrenIds — callers use addNode(clone, clone.parentId) which rebuilds them
-    if (hasComponent(clone, 'children')) {
-      clone.components.children.childrenIds = [];
-    }
   }
 
   clones[0]!.parentId = null;
@@ -55,14 +51,14 @@ export function resolveComponentHitTarget(graph: SceneGraphLike, nodeId: string)
   return nodeId;
 }
 
-export function resolveChildrenIds(graph: SceneGraphLike, node: BaseNode): string[] {
+export function resolveChildrenIds(graph: SceneGraphLike, node: BaseNode): readonly string[] {
   if (hasComponent(node, 'instance')) {
     const variant = graph.getNode(node.components.instance.activeVariantId);
     if (!variant || !hasComponent(variant, 'children')) return [];
-    return variant.components.children.childrenIds;
+    return graph.getChildIds(variant.id);
   }
   if (hasComponent(node, 'children')) {
-    return node.components.children.childrenIds;
+    return graph.getChildIds(node.id);
   }
   return [];
 }
