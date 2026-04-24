@@ -134,11 +134,10 @@ describe('deepCloneSubtree', () => {
     expect(clonedFrame.id).not.toBe(frame.id);
     expect(clonedChild1.id).not.toBe(child1.id);
 
-    // parentIds are remapped to new IDs
+    // parentIds are remapped to new IDs — the child list is derived from
+    // these when the clones are added via addNode, nothing extra needed.
     expect(clonedChild1.parentId).toBe(clonedFrame.id);
     expect(clonedChild2.parentId).toBe(clonedFrame.id);
-    // childrenIds are cleared — callers use addNode which rebuilds them
-    expect(clonedFrame.components.children!.childrenIds).toEqual([]);
   });
 
   it('returns empty array for missing node', () => {

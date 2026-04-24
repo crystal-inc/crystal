@@ -47,7 +47,7 @@ function findComponentSet(graph: SceneGraph): string | undefined {
 function findVariants(graph: SceneGraph, setId: string): string[] {
   const set = graph.getNode(setId)
   if (!set?.components.children) return []
-  return [...set.components.children.childrenIds]
+  return [...graph.getChildIds(setId)]
 }
 
 function findInstances(graph: SceneGraph): string[] {
@@ -106,7 +106,7 @@ function assertComponentSystemInvariants(graph: SceneGraph): void {
 
     // I-CS5: componentSet.children are all variants (have `component` flag).
     if (isSet && hasComponent(node, 'children')) {
-      for (const cid of node.components.children.childrenIds) {
+      for (const cid of graph.getChildIds(node.id)) {
         const c = graph.getNode(cid)
         expect(
           c && hasComponent(c, 'component'),
@@ -238,7 +238,7 @@ describe('Component-system invariants (I-CS*)', () => {
     ).toBe(false)
     expect(hasComponent(detached, 'children')).toBe(true)
     // One child cloned from the variant's rect.
-    expect(detached.components.children!.childrenIds.length).toBe(1)
+    expect(graph.getChildIds(detached.id).length).toBe(1)
     assertComponentSystemInvariants(graph)
   })
 })
@@ -385,6 +385,6 @@ describe('Regression tests', () => {
 
     const detached = graph.getNode(instId)!
     expect(hasComponent(detached, 'instance')).toBe(false)
-    expect(detached.components.children!.childrenIds.length).toBe(1)
+    expect(graph.getChildIds(detached.id).length).toBe(1)
   })
 })

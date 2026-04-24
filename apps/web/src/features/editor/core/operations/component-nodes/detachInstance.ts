@@ -12,12 +12,11 @@ export function detachInstance(instanceId: string): void {
   const variant = graph.getNode(variantId);
   if (!variant || !hasComponent(variant, 'children')) return;
 
-  const variantChildrenIds = [...variant.components.children.childrenIds];
+  const variantChildrenIds = [...graph.getChildIds(variantId)];
 
   // Give the node a children bag so it can act as a regular frame.
   if (!hasComponent(graph.getNode(instanceId)!, 'children')) {
     scene.updateComponent(instanceId, 'children', {
-      childrenIds: [],
       clipContent: true,
     });
   }

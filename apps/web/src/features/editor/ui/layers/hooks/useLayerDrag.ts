@@ -18,7 +18,7 @@ function applyIntent(
     case 'into': {
       const frame = graph.getNode(intent.frameId)
       if (!frame) return
-      const childrenIds = frame.components.children?.childrenIds ?? []
+      const childrenIds = graph.getChildIds(intent.frameId)
       moveNodePreservingWorldPosition(sourceId, intent.frameId, childrenIds.length)
       setCollapsedIds((prev) => {
         const n = new Set(prev)
@@ -29,10 +29,7 @@ function applyIntent(
     }
     case 'before':
     case 'after': {
-      const parentNode = intent.newParentId ? graph.getNode(intent.newParentId) : null
-      const siblings = intent.newParentId
-        ? (parentNode?.components.children?.childrenIds ?? [])
-        : [...graph.getRootIds()]
+      const siblings = graph.getChildIds(intent.newParentId ?? null)
       const targetIdx = siblings.indexOf(intent.targetId)
       if (targetIdx === -1) return
 

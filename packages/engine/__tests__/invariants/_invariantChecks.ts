@@ -79,20 +79,9 @@ export function assertHierarchyInvariants(graph: SceneGraph): void {
     ).toBe(true);
   }
 
-  // I-H4: for every frame, frame.components.children.childrenIds === getChildIds(frame.id).
-  // This is the regression-bug invariant — the shadow's projected list must
-  // mirror the authoritative byParent index AFTER every structural mutation.
-  for (const node of all.values()) {
-    const children = node.components.children;
-    if (!children) continue;
-    const projected = graph.getChildIds(node.id);
-    expect(
-      children.childrenIds,
-      `I-H4: frame '${node.id}' shadow childrenIds ${JSON.stringify(
-        children.childrenIds,
-      )} != authoritative ${JSON.stringify([...projected])}`,
-    ).toEqual([...projected]);
-  }
+  // (I-H4 was the "shadow childrenIds mirrors byParent" invariant — obsolete
+  // after removing `childrenIds` from the `children` component. The parent-link
+  // index is now the only source of truth; `graph.getChildIds(id)` reads it.)
 
   // I-H5: getRootIds === getChildIds(null) === all nodes with parentId===null.
   const rootIds = graph.getRootIds();

@@ -30,7 +30,6 @@ describe('createNode', () => {
     const node = createNode('frame');
     expect(hasComponent(node, 'children')).toBe(true);
     if (hasComponent(node, 'children')) {
-      expect(node.components.children.childrenIds).toEqual([]);
       expect(node.components.children.clipContent).toBe(true);
     }
   });

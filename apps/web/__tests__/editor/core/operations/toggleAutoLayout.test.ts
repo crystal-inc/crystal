@@ -96,7 +96,7 @@ describe('toggleAutoLayoutOnSelection', () => {
     const wrapper = useSceneStore.getState().graph.getNode(wrapperId)!;
     expect(wrapper.type).toBe('frame');
     expect(wrapper.components.children!.layout).toBeTruthy();
-    expect(wrapper.components.children!.childrenIds).toEqual([rect.id]);
+    expect([...useSceneStore.getState().graph.getChildIds(wrapper.id)]).toEqual([rect.id]);
     expect(wrapper.components.transform).toMatchObject({ x: 10, y: 20, width: 100, height: 50 });
 
     expect(useSelectionStore.getState().selectedIds.has(wrapperId)).toBe(true);
@@ -122,7 +122,7 @@ describe('toggleAutoLayoutOnSelection', () => {
     expect(layout.mode).toBe('horizontal');
     expect(layout.gap).toBe(20);
     expect(layout.crossAxisAlign).toBe('min');
-    expect(wrapper.components.children!.childrenIds).toEqual([r2.id, r3.id, r1.id]);
+    expect([...useSceneStore.getState().graph.getChildIds(wrapper.id)]).toEqual([r2.id, r3.id, r1.id]);
   });
 
   it('multi-selection of vertically-arranged rects → vertical layout', () => {
@@ -158,7 +158,7 @@ describe('toggleAutoLayoutOnSelection', () => {
     const rootIds = useSceneStore.getState().graph.getRootIds();
     expect(rootIds).toHaveLength(1);
     const wrapper = useSceneStore.getState().graph.getNode(rootIds[0]!)!;
-    expect(wrapper.components.children!.childrenIds).toHaveLength(3);
+    expect(useSceneStore.getState().graph.getChildIds(wrapper.id)).toHaveLength(3);
   });
 
   it('multi-selection with child of selected parent → only wraps top-level', () => {
@@ -177,9 +177,10 @@ describe('toggleAutoLayoutOnSelection', () => {
     const rootIds = useSceneStore.getState().graph.getRootIds();
     expect(rootIds).toHaveLength(1);
     const wrapper = useSceneStore.getState().graph.getNode(rootIds[0]!)!;
-    expect(wrapper.components.children!.childrenIds).toHaveLength(2);
-    expect(wrapper.components.children!.childrenIds).toContain(parent.id);
-    expect(wrapper.components.children!.childrenIds).toContain(sibling.id);
+    const wrapperChildren = useSceneStore.getState().graph.getChildIds(wrapper.id);
+    expect(wrapperChildren).toHaveLength(2);
+    expect(wrapperChildren).toContain(parent.id);
+    expect(wrapperChildren).toContain(sibling.id);
   });
 
   it('infers cross-axis center alignment when items are vertically centered in horizontal layout', () => {

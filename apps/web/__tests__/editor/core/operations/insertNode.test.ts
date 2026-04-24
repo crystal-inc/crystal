@@ -28,7 +28,6 @@ function makeNode(overrides: Partial<BaseNode> = {}): BaseNode {
     type: 'rect',
     name: 'Rectangle',
     parentId: null,
-    childrenIds: [],
     components: {
       transform: { x: 200, y: 150, width: 100, height: 80, rotation: 0 },
       fills: [],

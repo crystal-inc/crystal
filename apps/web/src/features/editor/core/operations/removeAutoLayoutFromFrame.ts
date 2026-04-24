@@ -12,7 +12,7 @@ export function removeAutoLayoutFromFrame(frameId: string): void {
   const node = graph.getNode(frameId);
   if (!node?.components.children) return;
 
-  for (const childId of node.components.children.childrenIds) {
+  for (const childId of graph.getChildIds(frameId)) {
     const child = graph.getNode(childId);
     if (child?.components.layoutChild) {
       scene.removeComponent(childId, 'layoutChild');

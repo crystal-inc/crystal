@@ -52,7 +52,7 @@ function makeFrame(id: string, parentId: string | null = null): BaseNode {
     components: {
       transform: { x: 0, y: 0, width: 200, height: 200, rotation: 0 },
       appearance: { opacity: 1, visible: true, locked: false, blendMode: 'normal' },
-      children: { childrenIds: [], clipContent: false, layout: null },
+      children: { clipContent: false, layout: null },
     },
   };
 }
@@ -158,20 +158,16 @@ describe('SceneGraph MVP', () => {
     });
   });
 
-  describe('frame.components.children.childrenIds mirrors byParent index', () => {
-    // Consumers — the layers tree, variant traversal, renderer clip-region
-    // hierarchy — read `childrenIds` directly from the frame's children
-    // component. They don't call `getChildren()`. The Yjs-backed scene graph
-    // stores hierarchy only via `sys:parentId + sys:index` on each child, so
-    // the shadow must project those back onto every affected frame after
-    // every structural mutation.
-    it('populates childrenIds on initial add under a frame', () => {
+  describe('getChildIds reflects the authoritative parent-link index', () => {
+    // Hierarchy is stored only via `sys:parentId + sys:index` on each child.
+    // `graph.getChildIds(parentId)` sorts the live `byParent` index; every
+    // structural mutation must keep that index consistent.
+    it('populates children on initial add under a frame', () => {
       const { graph } = freshGraph();
       graph.addNode(makeFrame('f'));
       graph.addNode(makeRect('a'), 'f');
       graph.addNode(makeRect('b'), 'f');
-      const frame = graph.getNode('f')!;
-      expect(frame.components.children?.childrenIds).toEqual(['a', 'b']);
+      expect([...graph.getChildIds('f')]).toEqual(['a', 'b']);
     });
 
     it('updates the source frame on reparent (child removed from old parent)', () => {
@@ -180,8 +176,8 @@ describe('SceneGraph MVP', () => {
       graph.addNode(makeFrame('dst'));
       graph.addNode(makeRect('a'), 'src');
       graph.moveNode('a', 'dst');
-      expect(graph.getNode('src')!.components.children?.childrenIds).toEqual([]);
-      expect(graph.getNode('dst')!.components.children?.childrenIds).toEqual(['a']);
+      expect([...graph.getChildIds('src')]).toEqual([]);
+      expect([...graph.getChildIds('dst')]).toEqual(['a']);
     });
 
     it('removes ids when a child is deleted', () => {
@@ -190,7 +186,7 @@ describe('SceneGraph MVP', () => {
       graph.addNode(makeRect('a'), 'f');
       graph.addNode(makeRect('b'), 'f');
       graph.removeNode('a');
-      expect(graph.getNode('f')!.components.children?.childrenIds).toEqual(['b']);
+      expect([...graph.getChildIds('f')]).toEqual(['b']);
     });
   });
 
@@ -426,7 +422,7 @@ describe('SceneGraph MVP', () => {
         components: {
           transform: { x: 0, y: 0, width: 100, height: 50, rotation: 0 },
           appearance: { opacity: 1, visible: true, locked: false, blendMode: 'normal' },
-          children: { childrenIds: [], clipContent: false },
+          children: { clipContent: false },
         },
       });
       graph.addNode(makeRect('child'), 'frame');
@@ -443,7 +439,7 @@ describe('SceneGraph MVP', () => {
         components: {
           transform: { x: 0, y: 0, width: 100, height: 50, rotation: 0 },
           appearance: { opacity: 1, visible: true, locked: false, blendMode: 'normal' },
-          children: { childrenIds: [], clipContent: false },
+          children: { clipContent: false },
         },
       });
       expect(() => graph.removeComponent('frame', 'children')).not.toThrow();

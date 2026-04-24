@@ -227,11 +227,12 @@ export class NodeSyncRenderer extends BaseRenderer {
     if (hasComponent(node, 'children')) {
       const shape = group.shapes.get(id);
       const childContainer = this.getChildContainer(shape) ?? parentContainer;
-      const { childrenIds } = node.components.children;
+      const graph = this.context.state.getGraph();
+      const childrenIds = graph.getChildIds(id);
       for (const childId of childrenIds) {
         this.syncTree(childId, allNodes, childContainer, group, visited);
       }
-      // Reconcile Pixi display order to match childrenIds
+      // Reconcile Pixi display order to match the sorted child list
       for (let i = 0; i < childrenIds.length; i++) {
         const childShape = group.shapes.get(childrenIds[i]!);
         if (childShape && i < childContainer.children.length && childShape.container.parent === childContainer && childContainer.children[i] !== childShape.container) {

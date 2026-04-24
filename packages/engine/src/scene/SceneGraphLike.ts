@@ -13,28 +13,23 @@ export type CollectionItem<K extends CollectionKey> =
   never;
 
 /**
- * Structural scene-graph interface that every package can target without
- * coupling to a specific implementation.
+ * Structural scene-graph interface used by helpers that don't need the
+ * concrete `SceneGraph` class. Engine helpers (`getNodeWorldBounds`,
+ * `hitTest`, `resolveChildrenIds`, …) accept this so callers can in
+ * principle plug in a different graph implementation (test doubles, etc.).
  *
- * Two classes satisfy it today:
- *   - `SceneGraph` in `@repo/engine/scene` — legacy in-memory owner used
- *     by tests and the figma importer.
- *   - `SceneGraph` in `@repo/workspace` — Yjs-backed, owned by a
- *     `WorkspaceDoc`.
- *
- * Engine helpers (`getNodeWorldBounds`, `hitTest`, `getAncestors`, …)
- * accept this interface instead of a concrete class so the same helper
- * works against whichever graph the caller holds.
- *
- * The interface lists only the read-side surface plus the handful of
- * write verbs the helpers invoke. Callers that need richer APIs should
- * keep using the concrete class type.
+ * Lists only the read-side surface plus the handful of write verbs the
+ * helpers invoke. Callers that need the richer subscription API should
+ * use the concrete `SceneGraph` type.
  */
 export interface SceneGraphLike {
   // --- Reads ---
   getNode(id: string): BaseNode | undefined;
   getParent(id: string): BaseNode | null;
   getChildren(id: string): BaseNode[];
+  /** Reference-stable id array; cached until the parent's child set changes.
+   *  Pass `null` for the root list (equivalent to `getRootIds()`). */
+  getChildIds(parentId: string | null): readonly string[];
   getAncestors(id: string): BaseNode[];
   getDescendants(id: string): BaseNode[];
   getRootIds(): readonly string[];

@@ -194,18 +194,15 @@ function processNode(
     }
   }
 
-  // Frame-like: recurse children
+  // Frame-like: recurse children. Each child's parentId is set inside
+  // processNode; the scene graph resolves the child list from parent links,
+  // so we only need to record clipContent + layout on the parent.
   if (node.components.children) {
-    const childIds: string[] = [];
     for (const child of treeNode.children) {
-      const childId = processNode(child, node.id, blobs, zipImages, allNodes);
-      if (childId) {
-        childIds.push(childId);
-      }
+      processNode(child, node.id, blobs, zipImages, allNodes);
     }
     const layout = convertLayout(nc);
     node.components.children = {
-      childrenIds: childIds,
       clipContent: nc.frameMaskDisabled !== true,
       layout: layout ?? null,
     };
