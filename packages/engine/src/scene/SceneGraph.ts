@@ -1057,7 +1057,6 @@ function writeComponentPartial<K extends keyof NodeComponents>(
       // `removeCollectionItem` instead. We log a dev-only warning here
       // so accidental calls surface loudly.
       if (IS_DEV) {
-        // eslint-disable-next-line no-console
         console.warn(
           `[SceneGraph] updateComponent('${key}', ...) is a no-op. Use updateCollectionItem/insertCollectionItem/removeCollectionItem.`,
         );

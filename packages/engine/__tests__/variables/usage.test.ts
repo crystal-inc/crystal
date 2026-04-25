@@ -1,6 +1,5 @@
 import { describe, it, expect } from 'vitest';
 import { collectReferencedPaths, computeUsageIndex } from '../../src/variables/usage';
-import type { SceneGraph } from '../../src/scene';
 import { createStandaloneSceneGraph, createStandaloneVariableStore } from '../../src/testing';
 import { createNode } from '../../src/nodes/factory';
 import type { Variable } from '../../src/variables/types';

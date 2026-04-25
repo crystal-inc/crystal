@@ -1,5 +1,5 @@
 import { useKeyDown } from '@/shared/hooks/useKeyDown'
-import { SHORTCUTS } from '@/features/editor/core/constants/shortcuts'
+import { SHORTCUTS } from '@/features/editor/core/constants'
 import { matchesShortcut, isKey } from '@/shared/utils/keyboard'
 import { useActiveTool } from './useTool'
 

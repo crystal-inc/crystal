@@ -109,7 +109,7 @@ export class CanvasEngine {
 
     // Collect named plugins for getPlugin lookup
     for (const layer of [this.systems, this.interactions, this.rendering]) {
-      for (const plugin of (layer as any).plugins) {
+      for (const plugin of layer.getPlugins()) {
         this.plugins.set(plugin.name, plugin);
       }
     }

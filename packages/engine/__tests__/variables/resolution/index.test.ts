@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { resolveValue, resolveFromContext, resolveComposite } from '../../../src/variables/resolution';
-import type { Variable, TypedValue, TypographyValue, BoxShadowValue, BorderValue, TransitionValue, VariableType } from '../../../src/variables/types';
+import type { Variable, TypographyValue, BoxShadowValue, BorderValue, TransitionValue, VariableType } from '../../../src/variables/types';
 
 function makeContext(vars: Record<string, Variable>): Map<string, Variable> {
   return new Map(Object.entries(vars));

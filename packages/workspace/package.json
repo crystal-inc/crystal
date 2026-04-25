@@ -22,9 +22,7 @@
   },
   "dependencies": {
     "@repo/engine": "workspace:*",
-    "@repo/paint": "workspace:*",
     "@repo/shared": "workspace:*",
-    "jittered-fractional-indexing": "^1.0.1",
     "y-indexeddb": "^9.0.12",
     "yjs": "^13.6.30"
   }

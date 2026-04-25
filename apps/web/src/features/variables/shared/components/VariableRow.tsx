@@ -10,9 +10,7 @@ import {
 import { ContextMenu } from '@repo/ui-kit/overlays/ContextMenu';
 import { useSceneStore, requireGraph } from '@/features/editor/core/stores/scene';
 import { useSelectedIds } from '@/features/editor/core/hooks';
-import { useUsageCount } from '../hooks/useUsageCount';
-import { useApplyVariable } from '../hooks/useApplyVariable';
-import { useResolvedValue } from '../hooks/useResolvedValue';
+import { useUsageCount, useApplyVariable, useResolvedValue } from '../hooks';
 import { typedValueToText } from '../domain/format';
 import { getLeafName, getParentPath } from '../domain/pathUtils';
 import { ValuePreview } from './ValuePreview';

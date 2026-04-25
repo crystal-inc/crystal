@@ -15,7 +15,7 @@ export interface InputContextValue {
     commitEdit: (raw: string) => void;
     cancelEdit: () => void;
   };
-  meta: {};
+  meta: Record<string, never>;
 }
 
 export const InputContext = createContext<InputContextValue | null>(null);

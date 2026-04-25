@@ -1,6 +1,6 @@
 import { useRef, useState } from 'react';
 import { workspaceDbName } from '@repo/workspace';
-import { useWorkspaceIndex } from '@/features/editor/core/hooks/useWorkspace';
+import { useWorkspaceIndex } from '@/features/editor/core/hooks';
 import { useNavigation } from '@/app/router';
 import { importFigFile } from '@/features/figma-import';
 

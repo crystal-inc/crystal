@@ -1,5 +1,4 @@
 import { describe, it, expect, beforeEach } from 'vitest';
-import type { SceneGraph } from '../../src/scene';
 import { createStandaloneSceneGraph } from '../../src/testing';
 import {
   getWorldTransform,
