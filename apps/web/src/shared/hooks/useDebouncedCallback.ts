@@ -1,4 +1,5 @@
-import { useEffect, useRef, useCallback } from 'react';
+import { useRef, useCallback } from 'react';
+import { useMountEffect } from './useMountEffect';
 
 export function useDebouncedCallback(callback: () => void, delay: number) {
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -18,11 +19,9 @@ export function useDebouncedCallback(callback: () => void, delay: number) {
     timerRef.current = setTimeout(flush, delay);
   }, [flush, delay]);
 
-  useEffect(() => {
-    return () => {
-      if (timerRef.current) clearTimeout(timerRef.current);
-    };
-  }, []);
+  useMountEffect(() => () => {
+    if (timerRef.current) clearTimeout(timerRef.current);
+  });
 
   return { trigger, flush };
 }

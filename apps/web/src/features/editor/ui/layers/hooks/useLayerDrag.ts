@@ -1,4 +1,4 @@
-import { useState, useMemo, useCallback, useEffect } from 'react'
+import { useState, useMemo, useCallback } from 'react'
 import { useWindowEvent } from '@repo/ui-kit/hooks'
 import type { DragEndEvent } from '@repo/ui-kit/list/drag'
 import { useSceneStore, requireGraph } from '@/features/editor/core/stores/scene'
@@ -88,12 +88,6 @@ export function useLayerDrag(setCollapsedIds: (fn: (prev: Set<string>) => Set<st
 
   useWindowEvent('pointermove', handlePointerMove, !!draggingId)
 
-  useEffect(() => {
-    if (!draggingId) return
-    controller.start(draggingId)
-    return () => controller.cancel()
-  }, [draggingId, controller])
-
   const handleDragEnd = useCallback(
     (event: DragEndEvent) => {
       setDraggingId(null)
@@ -115,8 +109,11 @@ export function useLayerDrag(setCollapsedIds: (fn: (prev: Set<string>) => Set<st
   }, [])
 
   const handleDragStart = useCallback(
-    ({ sourceId }: { sourceId: string }) => setDraggingId(sourceId),
-    [],
+    ({ sourceId }: { sourceId: string }) => {
+      setDraggingId(sourceId)
+      controller.start(sourceId)
+    },
+    [controller],
   )
 
   return { draggingId, intent, handleDragEnd, getDragGroup, handleDragStart }

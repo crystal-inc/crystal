@@ -1,4 +1,5 @@
-import { createContext, useState, useEffect, useCallback, use, type ReactNode } from 'react';
+import { createContext, useState, useCallback, use, type ReactNode } from 'react';
+import { useMountEffect } from '@/shared/hooks/useMountEffect';
 
 // ── Route definitions ──────────────────────────────────────────────
 // Add new screens here — define a route entry + its path pattern.
@@ -64,13 +65,13 @@ export function RouterProvider({ children }: { children: ReactNode }) {
     setRoute(next);
   }, []);
 
-  useEffect(() => {
+  useMountEffect(() => {
     const handlePopState = () => {
       setRoute(parseRoute(window.location.pathname));
     };
     window.addEventListener('popstate', handlePopState);
     return () => window.removeEventListener('popstate', handlePopState);
-  }, []);
+  });
 
   return (
     <RouterContext value={{ route, navigate }}>

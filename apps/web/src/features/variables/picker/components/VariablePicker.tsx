@@ -1,4 +1,5 @@
-import { useEffect, useRef } from 'react';
+import { useRef } from 'react';
+import { useMountEffect } from '@/shared/hooks/useMountEffect';
 import { createPortal } from 'react-dom';
 import { Search } from 'lucide-react';
 import type { BindingTarget } from '@repo/engine/variables';
@@ -25,13 +26,13 @@ export function VariablePicker({
   const ref = useRef<HTMLDivElement>(null);
   const { groups, search, setSearch } = usePickerFilter(target);
 
-  useEffect(() => {
+  useMountEffect(() => {
     const handleKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') onClose();
     };
     window.addEventListener('keydown', handleKey);
     return () => window.removeEventListener('keydown', handleKey);
-  }, [onClose]);
+  });
 
   const left = Math.max(8, anchorRect.left - 240 - 12);
   const top = Math.max(8, Math.min(anchorRect.top, window.innerHeight - 300));

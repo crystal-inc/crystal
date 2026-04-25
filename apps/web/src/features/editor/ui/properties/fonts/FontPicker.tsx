@@ -1,6 +1,8 @@
-import { useState, useRef, useEffect, useCallback } from 'react';
+import { useState, useRef } from 'react';
 import { FONT_LIST, FONT_CATEGORIES, type FontCategory } from '@/features/editor/core/fonts/fontList';
 import { loadGoogleFont, loadGoogleFontPreview } from '@/features/editor/core/fonts/loadFont';
+import { useClickOutside } from '@/shared/hooks/useClickOutside';
+import { useMountEffect } from '@/shared/hooks/useMountEffect';
 
 interface FontPickerProps {
   value: string;
@@ -13,24 +15,7 @@ export function FontPicker({ value, onChange }: FontPickerProps) {
   const [activeCategory, setActiveCategory] = useState<FontCategory | null>(null);
   const containerRef = useRef<HTMLDivElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
-  const searchRef = useRef<HTMLInputElement>(null);
-
-  useEffect(() => {
-    if (open && searchRef.current) {
-      searchRef.current.focus();
-    }
-  }, [open]);
-
-  useEffect(() => {
-    if (!open) return;
-    function onClickOutside(e: MouseEvent) {
-      if (containerRef.current && !containerRef.current.contains(e.target as Node)) {
-        setOpen(false);
-      }
-    }
-    document.addEventListener('mousedown', onClickOutside);
-    return () => document.removeEventListener('mousedown', onClickOutside);
-  }, [open]);
+  useClickOutside(containerRef, () => setOpen(false), open);
 
   const filtered = FONT_LIST.filter((f) => {
     const matchesSearch = !search || f.family.toLowerCase().includes(search.toLowerCase());
@@ -60,7 +45,7 @@ export function FontPicker({ value, onChange }: FontPickerProps) {
         <div className="absolute top-8 left-0 z-50 w-64 rounded-lg shadow-lg border border-border overflow-hidden" style={{ background: 'var(--panel-bg)' }}>
           <div className="p-2 border-b border-border">
             <input
-              ref={searchRef}
+              autoFocus
               type="text"
               placeholder="Search fonts..."
               value={search}
@@ -148,11 +133,7 @@ function FontOption({
 }) {
   const ref = useRef<HTMLButtonElement>(null);
 
-  const loadPreview = useCallback(() => {
-    loadGoogleFontPreview(family);
-  }, [family]);
-
-  useEffect(() => {
+  useMountEffect(() => {
     const el = ref.current;
     const root = listRef.current;
     if (!el || !root) return;
@@ -160,7 +141,7 @@ function FontOption({
     const observer = new IntersectionObserver(
       ([entry]) => {
         if (entry?.isIntersecting) {
-          loadPreview();
+          loadGoogleFontPreview(family);
           observer.disconnect();
         }
       },
@@ -168,7 +149,7 @@ function FontOption({
     );
     observer.observe(el);
     return () => observer.disconnect();
-  }, [loadPreview, listRef]);
+  });
 
   return (
     <button

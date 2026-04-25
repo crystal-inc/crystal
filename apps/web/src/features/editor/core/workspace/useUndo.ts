@@ -25,7 +25,8 @@
  * of the undo-visible UX.
  */
 
-import { useEffect, useSyncExternalStore, useMemo, useRef } from 'react';
+import { useSyncExternalStore, useMemo, useRef } from 'react';
+import { useMountEffect } from '@/shared/hooks/useMountEffect';
 import type { WorkspaceDoc, UndoEvent } from '@repo/workspace';
 import { useSelectionStore } from '../stores/selection';
 import { useEditingStore } from '../stores/editing';
@@ -161,7 +162,7 @@ export function useUndo(doc: WorkspaceDoc): {
  */
 export function useUndoSelectionSidecar(doc: WorkspaceDoc): void {
   const undoManager = doc.undo;
-  useEffect(() => {
+  useMountEffect(() => {
     const onAdded = (event: UndoEvent) => {
       // Snapshot the current selection so it's restored when this stack
       // item is later popped. Re-snapshotting on every add works around
@@ -181,5 +182,5 @@ export function useUndoSelectionSidecar(doc: WorkspaceDoc): void {
       offAdded();
       offPopped();
     };
-  }, [undoManager]);
+  });
 }

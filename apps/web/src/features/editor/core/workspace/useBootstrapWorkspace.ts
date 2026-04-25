@@ -12,17 +12,23 @@
  * branches on `state` — rendering `<WorkspaceDocProvider value={doc}>`
  * under the `'ready'` branch.
  *
+ * Lifecycle: the `workspaceId` is treated as immutable for the lifetime of
+ * this hook — the consumer (`<PrimaryLayout key={workspaceId} />`) forces a
+ * full remount when the user navigates to a different workspace, so the
+ * mount-effect runs once per id without dependency-array choreography.
+ *
  * Workspace Index integration: stamps `lastOpened` on the index entry.
  * Creates an entry if none exists (matches the picker's "new workspace"
  * flow but works via URL deep-link too).
  */
 
-import { useEffect, useRef, useState } from 'react';
+import { useState } from 'react';
 import {
   WorkspaceDoc,
   createWorkspaceIndex,
   type WorkspaceIndex,
 } from '@repo/workspace';
+import { useMountEffect } from '@/shared/hooks/useMountEffect';
 import { setCurrentDoc } from '../engine/currentDoc';
 import { attachSceneGraph } from '../stores/scene';
 import { useActivePageStore } from '../stores/activePage';
@@ -35,13 +41,8 @@ type BootState =
 
 export function useBootstrapWorkspace(workspaceId: string): BootState {
   const [result, setResult] = useState<BootState>({ state: 'loading', doc: null });
-  // Track the most recent requested workspace id so a stale resolution
-  // (e.g. user switched workspaces mid-boot) doesn't clobber the current
-  // state.
-  const latestIdRef = useRef(workspaceId);
-  latestIdRef.current = workspaceId;
 
-  useEffect(() => {
+  useMountEffect(() => {
     let cancelled = false;
     let doc: WorkspaceDoc | null = null;
     let sceneUnsubscribe: (() => void) | null = null;
@@ -55,10 +56,9 @@ export function useBootstrapWorkspace(workspaceId: string): BootState {
     let pagesUnsubscribe: (() => void) | null = null;
 
     (async () => {
-      setResult({ state: 'loading', doc: null });
       try {
         doc = await WorkspaceDoc.open({ workspaceId });
-        if (cancelled || latestIdRef.current !== workspaceId) {
+        if (cancelled) {
           await doc?.destroy();
           return;
         }
@@ -152,7 +152,7 @@ export function useBootstrapWorkspace(workspaceId: string): BootState {
         );
       }
     };
-  }, [workspaceId]);
+  });
 
   return result;
 }
