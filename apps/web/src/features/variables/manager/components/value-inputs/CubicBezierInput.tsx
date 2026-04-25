@@ -1,5 +1,5 @@
 import type { TypedValue, VariableType } from '@repo/engine/variables';
-import { VARIABLE_INPUT_CLASS } from '@/features/variables/shared/constants';
+import { VariableInput } from './VariableInput';
 
 interface Props {
   value: TypedValue<VariableType>;
@@ -24,9 +24,9 @@ export function CubicBezierInput({ value, onChange }: Props) {
   return (
     <div className="grid grid-cols-4 gap-1">
       {tuple.map((v, i) => (
-        <input
+        <VariableInput
           key={i}
-          className={`${VARIABLE_INPUT_CLASS} font-mono text-center`}
+          className="text-center"
           value={v}
           onChange={(e) => handleIndex(i, e.target.value)}
         />

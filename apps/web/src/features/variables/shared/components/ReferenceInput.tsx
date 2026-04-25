@@ -2,7 +2,7 @@ import { useState, useRef, useMemo } from 'react';
 import { useVariableSets } from '../hooks';
 import { Braces } from 'lucide-react';
 import type { VariableType } from '@repo/engine/variables';
-import { MAX_AUTOCOMPLETE_SUGGESTIONS } from '../constants';
+import { MAX_AUTOCOMPLETE_SUGGESTIONS } from './VariableAutocomplete';
 import { filterVariables } from '../domain/filter';
 
 interface ReferenceInputProps {

@@ -2,9 +2,9 @@ import type { TypedValue, VariableType } from '@repo/engine/variables';
 import { getDefaultValue } from '@repo/engine/variables';
 import { rgbaToHex, hexToRgba, rgbaToCss, isRGBA, BLACK } from '@repo/paint';
 import { ReferenceInput } from '@/features/variables/shared/components/ReferenceInput';
-import { VARIABLE_INPUT_CLASS } from '@/features/variables/shared/constants';
+import { VariableInput } from './VariableInput';
 
-const inputClass = `${VARIABLE_INPUT_CLASS} font-mono flex-1 min-w-0`;
+const fieldClass = 'flex-1 min-w-0';
 
 export function ColorField({
   typedValue,
@@ -22,8 +22,8 @@ export function ColorField({
         className="w-5 h-5 rounded border border-[var(--panel-separator)] shrink-0"
         style={{ backgroundColor: rgbaToCss(rgba) }}
       />
-      <input
-        className={inputClass}
+      <VariableInput
+        className={fieldClass}
         value={hex}
         onChange={(e) => {
           const parsed = hexToRgba(e.target.value);
@@ -68,8 +68,8 @@ export function TypedField({
             onChange={onChange as (tv: TypedValue<'color'>) => void}
           />
         ) : isNumeric ? (
-          <input
-            className={inputClass}
+          <VariableInput
+            className={fieldClass}
             type="number"
             value={raw}
             onChange={(e) => {
@@ -78,8 +78,8 @@ export function TypedField({
             }}
           />
         ) : (
-          <input
-            className={inputClass}
+          <VariableInput
+            className={fieldClass}
             value={raw}
             onChange={(e) => onChange({ kind: 'raw', value: e.target.value })}
           />

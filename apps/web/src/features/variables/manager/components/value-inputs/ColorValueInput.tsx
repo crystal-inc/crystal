@@ -2,15 +2,13 @@ import { useState } from 'react';
 import { rgbaToHex, hexToRgba, isRGBA, type Paint, type RGBA } from '@repo/paint';
 import { ColorSwatch, ColorPickerPopover } from '@repo/ui-kit/color';
 import type { TypedValue } from '@repo/engine/variables';
-import { VARIABLE_INPUT_CLASS } from '@/features/variables/shared/constants';
 import { ColorModifierEditor } from './ColorModifierEditor';
+import { VariableInput } from './VariableInput';
 
 interface Props {
   value: TypedValue<'color'>;
   onChange: (value: TypedValue<'color'>) => void;
 }
-
-const inputClass = `${VARIABLE_INPUT_CLASS} font-mono`;
 
 export function ColorValueInput({ value, onChange }: Props) {
   // Modifier wraps another color TypedValue — render the base editor recursively,
@@ -63,8 +61,7 @@ function renderBaseEditor(
 ) {
   if (value.kind === 'reference') {
     return (
-      <input
-        className={inputClass}
+      <VariableInput
         value={value.path}
         onChange={(e) =>
           onChange({ kind: 'reference', path: e.target.value, expectedType: 'color' })
@@ -75,8 +72,7 @@ function renderBaseEditor(
 
   if (value.kind === 'expression') {
     return (
-      <input
-        className={inputClass}
+      <VariableInput
         value={value.expr}
         onChange={(e) =>
           onChange({ kind: 'expression', expr: e.target.value, expectedType: 'color' })
@@ -113,8 +109,8 @@ function RawColorEditor({
         size={24}
         onClick={(e) => setAnchorRect((e.currentTarget as HTMLElement).getBoundingClientRect())}
       />
-      <input
-        className={`${inputClass} flex-1`}
+      <VariableInput
+        className="flex-1"
         value={hex}
         onChange={(e) => {
           const parsed = hexToRgba(e.target.value);
