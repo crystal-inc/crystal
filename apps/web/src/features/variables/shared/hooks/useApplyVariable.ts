@@ -1,14 +1,11 @@
 import { useCallback } from 'react';
-import {
-  bindingTargetKey,
-  defaultTargetForVariable,
-  type BindingTarget,
-  type VariableType,
-} from '@repo/engine/variables';
+import type { BindingTarget, VariableType } from '@repo/engine/variables';
 import type { BaseNode } from '@repo/engine/nodes';
 import {
-  applyVariableBinding,
-  removeVariableBinding,
+  applyVariable,
+  removeVariable,
+  isVariableApplied,
+  canApplyVariable,
 } from '@/features/editor/core/operations/variables';
 import { requireGraph } from '@/features/editor/core/stores/scene';
 import { useSelectedIds } from '@/features/editor/core/hooks';
@@ -23,23 +20,25 @@ export interface ApplyResult {
 
 export interface ApplyOptions {
   /**
-   * Resolve which binding target on `node` should receive the variable. When
-   * omitted, falls back to `defaultTargetForVariable(node, variable.type)` —
-   * the first-match heuristic. Pass an explicit builder to target a specific
-   * fill/stroke/etc. (e.g. from an "Apply as..." submenu).
+   * Override the default binding target for atomic variable types. Ignored
+   * for composite types (typography, border, boxShadow), which fan out to
+   * fixed sub-field targets. Use to surface an "Apply as..." submenu where
+   * the user picks a specific fill/stroke/etc. on a node with several.
    */
   target?: (node: BaseNode) => BindingTarget | undefined;
 }
 
 /**
- * Apply a variable to every selected node whose type accepts it.
+ * Apply a variable to every selected node whose shape accepts it.
  *
- * Toggle semantics: if every applicable target already holds the same
- * binding → unbind them all. Otherwise → extend the binding to every
- * applicable target that doesn't already have it.
+ * Routes through the unified `applyVariable` entry point — atomic vs
+ * composite dispatch is internal. Toggle semantics:
+ *  - If every applicable node is already bound to this variable → unbind
+ *    all (composite: removes every sub-binding).
+ *  - Otherwise → bind every applicable node that isn't yet bound.
  *
- * Returns counts for toast display. Returns `{ applied: 0, ... }` when
- * no selection or no compatible nodes exist (caller can show a hint).
+ * Returns counts for toast display. Returns `{ applied: 0, ... }` when no
+ * selection or no compatible nodes exist (caller can show a hint).
  */
 export function useApplyVariable() {
   const selectedIds = useSelectedIds();
@@ -53,42 +52,41 @@ export function useApplyVariable() {
 
     const graph = requireGraph();
     if (!graph) return { applied: 0, skipped: 0, total: 0, toggledOff: false };
-    const resolveTarget = opts?.target ?? ((node: BaseNode) => defaultTargetForVariable(node, variable.type));
 
-    const targets: Array<{ nodeId: string; target: BindingTarget }> = [];
+    // Filter the selection to nodes that can carry this variable.
+    // For atomic types: a default target (or override) must exist.
+    // For composite types: the per-type plan must be non-empty (e.g.
+    // typography needs a text node, border needs at least one stroke).
+    const explicitTarget = opts?.target;
+    const applicable: Array<{ nodeId: string; targetOverride: ReturnType<NonNullable<typeof explicitTarget>> | undefined }> = [];
     for (const nodeId of ids) {
       const node = graph.getNode(nodeId);
       if (!node) continue;
-      const target = resolveTarget(node);
-      if (target) targets.push({ nodeId, target });
+      const targetOverride = explicitTarget?.(node);
+      if (canApplyVariable(nodeId, variable, { target: targetOverride })) {
+        applicable.push({ nodeId, targetOverride });
+      }
     }
 
-    if (targets.length === 0) {
+    if (applicable.length === 0) {
       return { applied: 0, skipped: ids.length, total: ids.length, toggledOff: false };
     }
 
-    const allBound = targets.every(({ nodeId, target }) => {
-      const node = graph.getNode(nodeId);
-      const existing = node?.components.variableBindings?.bindings?.[bindingTargetKey(target)];
-      return existing?.variablePath === variable.name;
-    });
+    const allBound = applicable.every(({ nodeId, targetOverride }) =>
+      isVariableApplied(nodeId, variable, { target: targetOverride }),
+    );
 
     const label = allBound ? `Unbind ${variable.name}` : `Apply ${variable.name}`;
     doc.labeledTransact(label, () => {
-      if (allBound) {
-        for (const { nodeId, target } of targets) {
-          removeVariableBinding(nodeId, target);
-        }
-      } else {
-        for (const { nodeId, target } of targets) {
-          applyVariableBinding(nodeId, target, variable.name);
-        }
+      for (const { nodeId, targetOverride } of applicable) {
+        if (allBound) removeVariable(nodeId, variable, { target: targetOverride });
+        else applyVariable(nodeId, variable, { target: targetOverride });
       }
     });
 
     return {
-      applied: targets.length,
-      skipped: ids.length - targets.length,
+      applied: applicable.length,
+      skipped: ids.length - applicable.length,
       total: ids.length,
       toggledOff: allBound,
     };

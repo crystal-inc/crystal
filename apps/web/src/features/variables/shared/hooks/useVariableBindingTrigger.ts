@@ -1,6 +1,6 @@
 import { useCallback, useState, type MouseEvent } from 'react';
-import type { BindingTarget } from '@repo/engine/variables';
-import { applyVariableBinding, removeVariableBinding } from '@/features/editor/core/operations/variables';
+import type { BindingTarget, VariableType } from '@repo/engine/variables';
+import { applyVariable, clearBindingAt } from '@/features/editor/core/operations/variables';
 import { useWorkspaceDoc } from '@/features/editor/core/workspace/WorkspaceDocContext';
 import { useNodeBindings, getBindingForTarget } from './useNodeBindings';
 
@@ -33,10 +33,10 @@ export function useVariableBindingTrigger(
   const closePicker = useCallback(() => setAnchorRect(null), []);
 
   const bind = useCallback(
-    (variablePath: string) => {
+    (variable: { name: string; type: VariableType }) => {
       if (nodeId && target) {
         doc.labeledTransact('Bind variable', () => {
-          applyVariableBinding(nodeId, target, variablePath);
+          applyVariable(nodeId, variable, { target });
         });
       }
       setAnchorRect(null);
@@ -47,7 +47,7 @@ export function useVariableBindingTrigger(
   const detach = useCallback(() => {
     if (nodeId && target) {
       doc.labeledTransact('Unbind variable', () => {
-        removeVariableBinding(nodeId, target);
+        clearBindingAt(nodeId, target);
       });
     }
     setAnchorRect(null);
