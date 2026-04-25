@@ -1,18 +1,6 @@
 import type { SceneGraphLike } from '@repo/engine/scene';
-import type { CompositeVariableType, BindingTarget } from '@repo/engine/variables';
+import { TYPOGRAPHY_FIELDS, type CompositeVariableType } from '@repo/engine/variables';
 import { bindVariable } from './bindVariable';
-
-/** Sub-fields for each composite variable type and their corresponding BindingTargets */
-const TYPOGRAPHY_FIELDS: Array<BindingTarget & { kind: 'text' }> = [
-  { kind: 'text', field: 'fontSize' },
-  { kind: 'text', field: 'fontFamily' },
-  { kind: 'text', field: 'fontWeight' },
-  { kind: 'text', field: 'lineHeight' },
-  { kind: 'text', field: 'letterSpacing' },
-  { kind: 'text', field: 'paragraphSpacing' },
-  { kind: 'text', field: 'textCase' },
-  { kind: 'text', field: 'textDecoration' },
-];
 
 /**
  * Expand a composite variable into N atomic bindings on a node.

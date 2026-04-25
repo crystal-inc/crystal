@@ -2,6 +2,7 @@ import { generateId } from '@repo/shared/utils/id';
 import type { VariableType } from './types';
 import type { BaseNode } from '../nodes/types';
 import type { BindingTarget } from './binding/targets';
+import { TEXT_FIELD_FOR_VARIABLE_TYPE } from './binding/textFields';
 
 /**
  * Returns the best-match binding target on a node for a given variable type.
@@ -62,15 +63,10 @@ export function compatibleTargetsForVariable(
         field: 'width' as const,
       }));
     }
-    case 'fontSize':         return node.type === 'text' ? [{ kind: 'text', field: 'fontSize' }] : [];
-    case 'lineHeight':       return node.type === 'text' ? [{ kind: 'text', field: 'lineHeight' }] : [];
-    case 'letterSpacing':    return node.type === 'text' ? [{ kind: 'text', field: 'letterSpacing' }] : [];
-    case 'paragraphSpacing': return node.type === 'text' ? [{ kind: 'text', field: 'paragraphSpacing' }] : [];
-    case 'fontFamily':       return node.type === 'text' ? [{ kind: 'text', field: 'fontFamily' }] : [];
-    case 'fontWeight':       return node.type === 'text' ? [{ kind: 'text', field: 'fontWeight' }] : [];
-    case 'textCase':         return node.type === 'text' ? [{ kind: 'text', field: 'textCase' }] : [];
-    case 'textDecoration':   return node.type === 'text' ? [{ kind: 'text', field: 'textDecoration' }] : [];
-    default:
+    default: {
+      const textField = TEXT_FIELD_FOR_VARIABLE_TYPE[variableType];
+      if (textField && node.type === 'text') return [{ kind: 'text', field: textField }];
       return [];
+    }
   }
 }

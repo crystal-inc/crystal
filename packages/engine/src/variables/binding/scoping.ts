@@ -1,5 +1,6 @@
 import { isDimensionSubtype, type Variable } from '../types';
 import type { BindingTarget } from './targets';
+import { EXPECTED_TYPE_FOR_TEXT_FIELD } from './textFields';
 
 /** Returns the variable type required for a given binding target */
 export function expectedTypeForTarget(target: BindingTarget): string {
@@ -17,19 +18,7 @@ export function expectedTypeForTarget(target: BindingTarget): string {
       return target.field === 'color' ? 'color' : 'spacing';
     case 'cornerRadius': return 'borderRadius';
     case 'text':
-      switch (target.field) {
-        case 'content': return 'string';
-        case 'fontFamily': return 'fontFamily';
-        case 'fontWeight': return 'fontWeight';
-        case 'fontSize': return 'fontSize';
-        case 'lineHeight': return 'lineHeight';
-        case 'letterSpacing': return 'letterSpacing';
-        case 'paragraphSpacing': return 'paragraphSpacing';
-        case 'textCase': return 'textCase';
-        case 'textDecoration': return 'textDecoration';
-        default:
-          throw new Error(`Unhandled text binding field: ${JSON.stringify(target)}`);
-      }
+      return EXPECTED_TYPE_FOR_TEXT_FIELD[target.field];
   }
 }
 
