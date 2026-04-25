@@ -1,3 +1,5 @@
+import { TEXT_FIELD_SCHEMA, type TextField } from './textFields';
+
 export type BindingTarget =
   | { kind: 'transform'; field: 'width' | 'height' | 'x' | 'y' }
   | { kind: 'appearance'; field: 'opacity' }
@@ -6,7 +8,7 @@ export type BindingTarget =
   | { kind: 'stroke'; strokeKey: string; field: 'paint' | 'opacity' | 'width' }
   | { kind: 'effect'; effectKey: string; field: 'color' | 'radius' | 'offsetX' | 'offsetY' | 'spread' }
   | { kind: 'cornerRadius'; field: 'all' | 'topLeft' | 'topRight' | 'bottomRight' | 'bottomLeft' }
-  | { kind: 'text'; field: 'content' | 'fontSize' | 'fontWeight' | 'lineHeight' | 'letterSpacing' | 'fontFamily' | 'textCase' | 'textDecoration' | 'paragraphSpacing' };
+  | { kind: 'text'; field: TextField };
 
 export function bindingTargetKey(target: BindingTarget): string {
   switch (target.kind) {
@@ -29,7 +31,6 @@ type FillField = BindingTarget & { kind: 'fill' } extends { field: infer F } ? F
 type StrokeField = BindingTarget & { kind: 'stroke' } extends { field: infer F } ? F : never;
 type EffectField = BindingTarget & { kind: 'effect' } extends { field: infer F } ? F : never;
 type CornerRadiusField = BindingTarget & { kind: 'cornerRadius' } extends { field: infer F } ? F : never;
-type TextField = BindingTarget & { kind: 'text' } extends { field: infer F } ? F : never;
 
 const TRANSFORM_FIELDS = new Set<TransformField>(['width', 'height', 'x', 'y']);
 const APPEARANCE_FIELDS = new Set<AppearanceField>(['opacity']);
@@ -37,7 +38,7 @@ const FILL_FIELDS = new Set<FillField>(['paint', 'opacity']);
 const STROKE_FIELDS = new Set<StrokeField>(['paint', 'opacity', 'width']);
 const EFFECT_FIELDS = new Set<EffectField>(['color', 'radius', 'offsetX', 'offsetY', 'spread']);
 const CORNER_RADIUS_FIELDS = new Set<CornerRadiusField>(['all', 'topLeft', 'topRight', 'bottomRight', 'bottomLeft']);
-const TEXT_FIELDS = new Set<TextField>(['content', 'fontSize', 'fontWeight', 'lineHeight', 'letterSpacing', 'fontFamily', 'textCase', 'textDecoration', 'paragraphSpacing']);
+const TEXT_FIELDS = new Set<TextField>(Object.keys(TEXT_FIELD_SCHEMA) as TextField[]);
 
 function validateField<T extends string>(value: string | undefined, valid: Set<T>, kind: string): T {
   if (value !== undefined && valid.has(value as T)) return value as T;
