@@ -32,7 +32,7 @@ src/
 │   ├── editor/
 │   │   ├── core/                   — ALL shared logic, state, infrastructure (no UI)
 │   │   │   ├── workspace/          — WorkspaceDoc integration
-│   │   │   │   ├── WorkspaceDocContext.tsx   — React context + useWorkspaceDoc / useSceneGraph / useNode / useChildren / useVariableStore
+│   │   │   │   ├── WorkspaceDocContext.tsx   — React context + useWorkspaceDoc / useVariableStore (reactive node access goes through the scene-store shim's useSceneNode)
 │   │   │   │   ├── useBootstrapWorkspace.ts  — WorkspaceDoc.open() + scene shim wiring
 │   │   │   │   ├── useUndo.ts                — reactive undo state + selection sidecar
 │   │   │   │   └── useUndoKeyboard.ts        — Cmd+Z / Cmd+Shift+Z / Cmd+Y
@@ -216,7 +216,7 @@ All variable writes route through `doc.labeledTransact(...)` so rename/bind/unbi
 - Components never import from `core/stores/` directly — use a hook in `core/hooks/` (or the property hooks in `ui/properties/hooks/`).
 - Writes that should be undoable go through `doc.labeledTransact('Action name', fn)`. Don't write directly to `sceneGraph.updateComponent` without a label — that produces unlabeled undo items.
 - Gestures write to presence during drag, commit on pointerup via `state.commit(label, fn)`. Don't write to the graph per frame.
-- No re-export bridges between packages. Import `BaseNode` from `@repo/engine/nodes`, `SceneGraph` from `@repo/workspace`, `RGBA` from `@repo/paint`.
+- No re-export bridges between packages. Import `BaseNode` from `@repo/engine/nodes`, `SceneGraph` from `@repo/engine/scene`, `RGBA` from `@repo/paint`.
 - Compound namespaces are the import surface for UI code (`Editor.Shell`, `Toolbar.Button`) — avoid pulling internals (`editor/components/Shell.tsx`) directly.
 - React 19 conventions: `use()` for context, ref as a regular prop, no `forwardRef`.
 

@@ -57,8 +57,7 @@ interface RadialGradientPaint {
   type: 'radial-gradient';
   stops: ColorStop[];
   center: Point;
-  radiusX: number;
-  radiusY: number;
+  radius: { x: number; y: number };
 }
 
 interface AngularGradientPaint {
@@ -72,8 +71,7 @@ interface DiamondGradientPaint {
   type: 'diamond-gradient';
   stops: ColorStop[];
   center: Point;
-  radiusX: number;
-  radiusY: number;
+  radius: { x: number; y: number };
 }
 
 interface ColorStop { position: number /* 0–1 */; color: RGBA; }

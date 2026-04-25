@@ -9,7 +9,7 @@ applyTo: "packages/workspace/**"
 
 Orchestration layer around `@repo/engine`. Composes the domain model into a concrete, openable workspace: a Y.Doc with pages, variables, undo history, IndexedDB persistence, cross-page indexes, and the workspace-picker's index of all workspaces.
 
-**Dependencies:** `@repo/engine` (SceneGraph, VariableStore, CRDT plumbing), `@repo/paint`, `yjs`, `y-indexeddb`.
+**Dependencies:** `@repo/engine` (SceneGraph, VariableStore, CRDT plumbing), `@repo/shared` (ref-counted pool), `yjs`, `y-indexeddb`.
 
 ## What lives here vs. in engine
 
