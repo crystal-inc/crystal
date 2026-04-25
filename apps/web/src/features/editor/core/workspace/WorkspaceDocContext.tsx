@@ -4,8 +4,9 @@
  * subscriptions go through the scene-store shim (`useSceneNode`, etc.) —
  * the shim handles page switches automatically.
  *
- * Bootstrap lives in `apps/web/src/app/main.tsx`: create the doc once,
- * attach persistence, then render `<WorkspaceDocProvider value={doc}>`.
+ * Bootstrap lives in `PrimaryLayout` via `useBootstrapWorkspace`: open the
+ * doc, await IDB sync, then render `<WorkspaceDocProvider value={doc}>`
+ * around the editor tree.
  */
 
 import { createContext, use, type ReactNode } from 'react';

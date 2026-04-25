@@ -6,6 +6,7 @@ export interface FilteredVariable {
 }
 
 export interface FilteredVariableGroup {
+  setId: string;
   setName: string;
   variables: FilteredVariable[];
 }

@@ -28,7 +28,12 @@ export function useConfirmDialog() {
   const [pending, setPending] = useState<Pending | null>(null);
 
   const confirm = useCallback((options: ConfirmOptions): Promise<boolean> => {
-    return new Promise((resolve) => setPending({ options, resolve }));
+    return new Promise((resolve) => {
+      setPending((current) => {
+        current?.resolve(false);
+        return { options, resolve };
+      });
+    });
   }, []);
 
   const close = useCallback((ok: boolean) => {
