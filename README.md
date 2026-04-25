@@ -26,8 +26,8 @@ Dependencies flow downward. No package imports upward. `@repo/engine` has zero f
 | Layer | Owns |
 |-------|------|
 | `@repo/paint` | Color types (RGBA, HSVA, HSLA), paint model (solid + gradients), style types (Fill, Stroke, Effect, BlendMode), color conversions. |
-| `@repo/engine` | `BaseNode` with component bags, `SceneGraph` class, geometry (transforms, bounds, resize/rotate/scale), bezier paths, snapping, variable types + resolver. |
-| `@repo/workspace` | `WorkspaceDoc` (Yjs-backed), CRDT scene graph with POJO shadow cache, CRDT variable store, `Y.UndoManager` wrapper with labeled stack items, `y-indexeddb` persistence, cross-page indexes (binding, component-set). |
+| `@repo/engine` | `BaseNode` with component bags, `SceneGraph` and `VariableStore` classes (Yjs-backed, with POJO shadow caches), CRDT plumbing (`transact`, fractional indices, observer dispatch), geometry (transforms, bounds, resize/rotate/scale), bezier paths, snapping, variable resolver + binding. |
+| `@repo/workspace` | `WorkspaceDoc` factory (Y.Doc + pages), composes engine's `SceneGraph`/`VariableStore` per page, `Y.UndoManager` wrapper with labeled stack items, `y-indexeddb` persistence with StrictMode safety, cross-page indexes (binding, component-set), workspace-picker index. |
 | `@repo/renderer` | `CanvasEngine` orchestrator, plugin-based systems/interactions/renderers, per-node-type shape classes, `DirtyTracker` polling, `PresenceProvider` for gesture previews. |
 | `@repo/ui-kit` | Glass morphism containers, scrub input, color picker, drag system. Pure presentational — no state management. |
 | `apps/web` | Three-layer UI architecture (core hooks / compound components / templates), Zustand stores for per-user session state, React context for the `WorkspaceDoc`, variables UI, workspace picker. |

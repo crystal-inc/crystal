@@ -38,6 +38,7 @@ src/
 │   ├── Section.tsx             — collapsible section
 │   └── PropertyGrid.tsx
 ├── overlays/
+│   ├── Portal.tsx              — react-dom createPortal wrapper
 │   └── context-menu/           — portal-based menus
 ├── color/                      — full color picker system
 │   ├── ColorPickerPopover.tsx  — top-level entry (tabbed solid/gradient picker)
@@ -63,7 +64,7 @@ No top-level barrel. Each component is exported under its own path:
 import { cn } from '@repo/ui-kit/utils/cn';
 import { IconButton } from '@repo/ui-kit/buttons/IconButton';
 import { Panel } from '@repo/ui-kit/containers/Panel';
-import { ScrubInput } from '@repo/ui-kit/inputs/ScrubInput';
+import { Input } from '@repo/ui-kit/inputs/Input';
 import { Row, Section } from '@repo/ui-kit/layout';
 import { ColorPickerPopover, ColorSwatch, GradientPanel } from '@repo/ui-kit/color';
 import { DragProvider, useDraggable } from '@repo/ui-kit/list/drag';
@@ -104,9 +105,9 @@ Framework-agnostic `DragManager` handles the raw pointer events, distance thresh
 
 Used by the layer tree in `apps/web`.
 
-### Numeric `ScrubInput`
+### `Input` compound (incl. numeric scrub)
 
-Numeric input that supports drag-to-change. Holds focus for keyboard typing, switches to `pointerdown`-drag when the user grabs the field. Used for every numeric property in the inspector (x/y/w/h/rotation, opacity, font size, etc.). Includes alt-for-fine and shift-for-coarse multipliers.
+`Input` is a compound family (`Input.Provider`, `Input.Root`, `Input.Value`, `Input.DragLabel`, `Input.Action`, `Input.Suffix`, …) that powers every text and numeric field in the inspector. The numeric variant supports drag-to-change via `Input.DragLabel`: holds focus for keyboard typing, switches to `pointerdown`-drag when the user grabs the label slot. Includes alt-for-fine and shift-for-coarse multipliers, used by x/y/w/h/rotation, opacity, font size, etc.
 
 ### Dialogs & popovers
 
