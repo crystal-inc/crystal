@@ -1,7 +1,6 @@
-import { useDraggable } from '@repo/ui-kit/list/drag';
 import { ContextMenu } from '@repo/ui-kit/overlays/ContextMenu';
+import { DraggableRow } from '@/shared/components/DraggableRow';
 import { PageRow } from './PageRow';
-import { DropLine } from './DropLine';
 
 interface DraggablePageRowProps {
   pageId: string;
@@ -34,15 +33,14 @@ export function DraggablePageRow({
   insertLineBefore,
   insertLineAfter,
 }: DraggablePageRowProps) {
-  const { ref, isDragging } = useDraggable(pageId);
-
   return (
-    <div
-      ref={ref}
-      data-page-id={pageId}
-      className={`relative mx-2 ${isDragging ? 'opacity-40' : ''}`}
+    <DraggableRow
+      id={pageId}
+      dataAttribute="data-page-id"
+      className="mx-2"
+      insertLineBefore={insertLineBefore}
+      insertLineAfter={insertLineAfter}
     >
-      {insertLineBefore && <DropLine position="top" />}
       <ContextMenu>
         <ContextMenu.Trigger>
           <PageRow
@@ -64,7 +62,6 @@ export function DraggablePageRow({
           </ContextMenu.Item>
         </ContextMenu.Content>
       </ContextMenu>
-      {insertLineAfter && <DropLine position="bottom" />}
-    </div>
+    </DraggableRow>
   );
 }
