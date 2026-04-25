@@ -8,6 +8,11 @@ export abstract class EngineLayer implements Disposable {
     this.plugins.push(plugin);
   }
 
+  /** Read-only view of registered plugins, e.g. for cross-layer name lookup. */
+  getPlugins(): readonly EnginePlugin[] {
+    return this.plugins;
+  }
+
   initAll(context: EngineContext): void {
     for (const plugin of this.plugins) {
       plugin.init(context);

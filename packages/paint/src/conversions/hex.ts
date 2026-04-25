@@ -1,32 +1,45 @@
+import { formatHex, formatHex8, parse, rgb } from 'culori';
 import type { RGBA } from '../types/rgba';
 
-function clamp01(v: number): number {
-  return Math.max(0, Math.min(1, v));
-}
-
-function round255(v: number): number {
-  return Math.round(clamp01(v) * 255);
-}
-
-function toHex2(n: number): string {
-  return n.toString(16).padStart(2, '0');
-}
+const clamp01 = (v: number) => Math.max(0, Math.min(1, v));
 
 export function rgbaToHex(rgba: RGBA): string {
-  return `#${toHex2(round255(rgba.r))}${toHex2(round255(rgba.g))}${toHex2(round255(rgba.b))}`;
+  return formatHex({ mode: 'rgb', r: clamp01(rgba.r), g: clamp01(rgba.g), b: clamp01(rgba.b) });
 }
 
 export function rgbaToHex8(rgba: RGBA): string {
-  return `${rgbaToHex(rgba)}${toHex2(round255(rgba.a))}`;
+  return formatHex8({
+    mode: 'rgb',
+    r: clamp01(rgba.r),
+    g: clamp01(rgba.g),
+    b: clamp01(rgba.b),
+    alpha: clamp01(rgba.a),
+  });
 }
 
 export function hexToRgba(hex: string, a?: number): RGBA {
-  let h = hex.startsWith('#') ? hex.slice(1) : hex;
-  if (h.length === 3) { h = h.charAt(0) + h.charAt(0) + h.charAt(1) + h.charAt(1) + h.charAt(2) + h.charAt(2); }
-  const hasAlpha = h.length === 8;
-  const r = parseInt(h.slice(0, 2), 16) / 255;
-  const g = parseInt(h.slice(2, 4), 16) / 255;
-  const b = parseInt(h.slice(4, 6), 16) / 255;
-  const parsedA = hasAlpha ? parseInt(h.slice(6, 8), 16) / 255 : 1;
-  return { r, g, b, a: a ?? parsedA };
+  const parsed = rgb(parse(hex));
+  if (!parsed) return { r: 0, g: 0, b: 0, a: a ?? 1 };
+  return {
+    r: parsed.r ?? 0,
+    g: parsed.g ?? 0,
+    b: parsed.b ?? 0,
+    a: a ?? parsed.alpha ?? 1,
+  };
+}
+
+/**
+ * Parse any CSS color string (hex, rgb/rgba, hsl, named colors, oklch, ...)
+ * into RGBA. Returns undefined when the string isn't a recognised color
+ * — use this when the caller needs to distinguish "not a color" from "opaque black".
+ */
+export function cssToRgba(css: string): RGBA | undefined {
+  const parsed = rgb(parse(css));
+  if (!parsed) return undefined;
+  return {
+    r: parsed.r ?? 0,
+    g: parsed.g ?? 0,
+    b: parsed.b ?? 0,
+    a: parsed.alpha ?? 1,
+  };
 }

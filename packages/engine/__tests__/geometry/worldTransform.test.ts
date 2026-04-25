@@ -1,11 +1,12 @@
 import { describe, it, expect, beforeEach } from 'vitest';
-import { SceneGraph } from '../../src/scene/SceneGraph';
+import { createStandaloneSceneGraph } from '../../src/testing';
 import {
   getWorldTransform,
   getParentWorldOffset,
 } from '../../src/geometry/worldTransform';
 import { WorldTransformCache } from '../../src/geometry/WorldTransformCache';
-import { createNode, setIdGenerator } from '../../src/nodes/factory';
+import { createNode } from '../../src/nodes/factory';
+import { setIdGenerator } from '@repo/shared/utils/id';
 
 let counter = 0;
 beforeEach(() => {
@@ -15,7 +16,7 @@ beforeEach(() => {
 
 describe('getWorldTransform', () => {
   it('returns local coords for root nodes', () => {
-    const g = new SceneGraph();
+    const g = createStandaloneSceneGraph();
     const node = createNode('rect', { x: 10, y: 20, rotation: 45 });
     g.addNode(node);
     const wt = getWorldTransform(g, node.id);
@@ -25,7 +26,7 @@ describe('getWorldTransform', () => {
   });
 
   it('accumulates parent offsets', () => {
-    const g = new SceneGraph();
+    const g = createStandaloneSceneGraph();
     const frame = createNode('frame', { x: 100, y: 200 });
     g.addNode(frame);
     const rect = createNode('rect', { x: 10, y: 20 });
@@ -38,7 +39,7 @@ describe('getWorldTransform', () => {
 
 describe('WorldTransformCache', () => {
   it('caches results for same version', () => {
-    const graph = new SceneGraph();
+    const graph = createStandaloneSceneGraph();
     const frame = createNode('frame', { x: 100, y: 100, width: 500, height: 500 });
     const child = createNode('rect', { x: 10, y: 20, width: 50, height: 50 });
     graph.addNode(frame);
@@ -51,7 +52,7 @@ describe('WorldTransformCache', () => {
   });
 
   it('invalidates on version change', () => {
-    const graph = new SceneGraph();
+    const graph = createStandaloneSceneGraph();
     const node = createNode('rect', { x: 10, y: 20, width: 50, height: 50 });
     graph.addNode(node);
 
@@ -65,7 +66,7 @@ describe('WorldTransformCache', () => {
   });
 
   it('clear resets cache', () => {
-    const graph = new SceneGraph();
+    const graph = createStandaloneSceneGraph();
     const node = createNode('rect', { x: 10, y: 20, width: 50, height: 50 });
     graph.addNode(node);
 
@@ -80,12 +81,12 @@ describe('WorldTransformCache', () => {
 
 describe('getParentWorldOffset', () => {
   it('returns 0,0 for null parent', () => {
-    const g = new SceneGraph();
+    const g = createStandaloneSceneGraph();
     expect(getParentWorldOffset(g, null)).toEqual({ x: 0, y: 0 });
   });
 
   it('returns parent world transform', () => {
-    const g = new SceneGraph();
+    const g = createStandaloneSceneGraph();
     const frame = createNode('frame', { x: 50, y: 60 });
     g.addNode(frame);
     expect(getParentWorldOffset(g, frame.id)).toEqual({ x: 50, y: 60 });

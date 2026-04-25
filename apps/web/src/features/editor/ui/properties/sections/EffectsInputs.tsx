@@ -1,17 +1,11 @@
-import { useState, useEffect, useRef } from 'react';
+import { useState, useRef } from 'react';
 import { Plus } from 'lucide-react';
 import { useEffects } from '../hooks/useEffects';
 import { Properties } from '../index';
 import { IconButton } from '@repo/ui-kit/buttons/IconButton';
+import { useClickOutside } from '@/shared/hooks/useClickOutside';
 import type { Effect } from '@repo/paint';
-import { EffectRow } from './EffectRow';
-
-const EFFECT_LABELS: Record<Effect['type'], string> = {
-  dropShadow: 'Drop Shadow',
-  innerShadow: 'Inner Shadow',
-  blur: 'Blur',
-  backgroundBlur: 'Background Blur',
-};
+import { EffectRow, EFFECT_LABELS } from './EffectRow';
 
 const EFFECT_TYPES: Effect['type'][] = ['dropShadow', 'innerShadow', 'blur', 'backgroundBlur'];
 
@@ -20,17 +14,7 @@ export function EffectsInputs({ nodeId }: { nodeId: string }) {
   const { effects, addEffect, removeEffect, updateEffect } = useEffects(nodeId);
   const [showPicker, setShowPicker] = useState(false);
   const pickerRef = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    if (!showPicker) return;
-    const handler = (e: MouseEvent) => {
-      if (pickerRef.current && !pickerRef.current.contains(e.target as Node)) {
-        setShowPicker(false);
-      }
-    };
-    document.addEventListener('pointerdown', handler);
-    return () => document.removeEventListener('pointerdown', handler);
-  }, [showPicker]);
+  useClickOutside(pickerRef, () => setShowPicker(false), showPicker);
 
   return (
     <Properties.Section
@@ -62,7 +46,8 @@ export function EffectsInputs({ nodeId }: { nodeId: string }) {
       <div className="flex flex-col gap-2 pt-1.5">
         {effects.map((effect, i) => (
           <EffectRow
-            key={i}
+            key={effect.referenceId ?? i}
+            nodeId={nodeId}
             effect={effect}
             onUpdate={(patch) => updateEffect(i, patch)}
             onRemove={() => removeEffect(i)}

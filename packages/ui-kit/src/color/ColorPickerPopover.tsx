@@ -20,7 +20,7 @@ const TABS: { value: PaintTab; label: string }[] = [
 interface ColorPickerPopoverProps {
   paint: Paint;
   opacity: number;
-  onChange: (paint: Paint, opacity: number, styleId?: string) => void;
+  onChange: (paint: Paint, opacity: number) => void;
   onClose: () => void;
   anchorRect: DOMRect;
   solidOnly?: boolean;

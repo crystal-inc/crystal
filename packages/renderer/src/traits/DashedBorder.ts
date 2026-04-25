@@ -1,6 +1,6 @@
 import { Container, Graphics } from 'pixi.js';
 import { hasComponent, type BaseNode } from '@repo/engine/nodes';
-import type { SceneGraph } from '@repo/engine/scene';
+import type { SceneGraphLike } from '@repo/engine/scene';
 import { COMPONENT_SET_PADDING } from '../config';
 
 const DASH_COLOR = 0x9747FF;
@@ -17,10 +17,10 @@ export class DashedBorder {
     this.parent = parent;
   }
 
-  update(node: BaseNode, graph?: SceneGraph): void {
+  update(node: BaseNode, graph: SceneGraphLike): void {
     const isComponentSet = hasComponent(node, 'componentSet');
-    const childCount = node.components.children?.childrenIds.length ?? 0;
-    const shouldShow = isComponentSet && childCount > 1;
+    const childIds = hasComponent(node, 'children') ? graph.getChildIds(node.id) : [];
+    const shouldShow = isComponentSet && childIds.length > 1;
 
     if (!shouldShow) {
       if (this.graphics) {
@@ -37,28 +37,20 @@ export class DashedBorder {
     this.graphics.clear();
     this.graphics.setStrokeStyle({ width: DASH_WIDTH, color: DASH_COLOR });
 
-    if (graph && hasComponent(node, 'children')) {
-      const p = COMPONENT_SET_PADDING;
-      const rects = node.components.children.childrenIds
-        .map((id) => graph.getNode(id))
-        .filter((n) => n != null)
-        .map((n) => {
-          const t = n.components.transform;
-          return { x: t.x - p, y: t.y - p, w: t.width + p * 2, h: t.height + p * 2 };
-        });
+    const p = COMPONENT_SET_PADDING;
+    const rects = childIds
+      .map((id) => graph.getNode(id))
+      .filter((n) => n != null)
+      .map((n) => {
+        const t = n.components.transform;
+        return { x: t.x - p, y: t.y - p, w: t.width + p * 2, h: t.height + p * 2 };
+      });
 
-      const outline = computeUnionOutline(rects);
-      // Offset by 0.5 so the 1px stroke lands on a full pixel instead of
-      // straddling two pixels (classic crisp-line trick for integer coords).
-      const snapped = outline.map((pt) => ({ x: pt.x + 0.5, y: pt.y + 0.5 }));
-      this.drawDashedPath(this.graphics, snapped);
-    } else {
-      const { width, height } = node.components.transform;
-      this.drawDashedPath(this.graphics, [
-        { x: 0.5, y: 0.5 }, { x: width - 0.5, y: 0.5 },
-        { x: width - 0.5, y: height - 0.5 }, { x: 0.5, y: height - 0.5 },
-      ]);
-    }
+    const outline = computeUnionOutline(rects);
+    // Offset by 0.5 so the 1px stroke lands on a full pixel instead of
+    // straddling two pixels (classic crisp-line trick for integer coords).
+    const snapped = outline.map((pt) => ({ x: pt.x + 0.5, y: pt.y + 0.5 }));
+    this.drawDashedPath(this.graphics, snapped);
 
     this.graphics.visible = true;
   }

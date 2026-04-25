@@ -1,7 +1,7 @@
 // packages/renderer/src/types.ts
 import type { BaseNode, NodeComponents, OptionalComponentKey } from '@repo/engine/nodes';
 import type { ViewportState } from '@repo/engine/geometry';
-import type { SceneGraph } from '@repo/engine/scene';
+import type { SceneGraphLike, CollectionKey, CollectionItem } from '@repo/engine/scene';
 import type { RGBA } from '@repo/paint';
 
 export interface PendingImage {
@@ -24,7 +24,7 @@ export interface EditingState {
 export interface CanvasStateProvider {
   // Scene reads
   getScene(): { nodes: ReadonlyMap<string, BaseNode>; rootIds: readonly string[] };
-  getGraph(): SceneGraph;
+  getGraph(): SceneGraphLike;
 
   // Selection reads
   getSelection(): {
@@ -59,13 +59,57 @@ export interface CanvasStateProvider {
   addNode(node: BaseNode, parentId?: string | null, index?: number): void;
   removeNode(nodeId: string): void;
   moveNode(nodeId: string, newParentId: string | null, index?: number): void;
-  reorderChildren(parentId: string, newOrder: string[]): void;
+  reorderChildren(parentId: string, newOrder: readonly string[]): void;
   updateNode(nodeId: string, partial: Partial<Pick<BaseNode, 'name'>>): void;
   updateComponent<K extends keyof NodeComponents>(
     nodeId: string,
     key: K,
     partial: Partial<NonNullable<NodeComponents[K]>>,
   ): void;
+
+  /**
+   * Patch a single item in an array-backed component (`fills`/`strokes`/
+   * `effects`) by its sort-order index. Preserves CRDT semantics: only
+   * the touched fields are mutated, concurrent peer edits to other items
+   * or other fields merge cleanly.
+   *
+   * `updateComponent(nodeId, 'fills'|'strokes'|'effects', ...)` is a NO-OP
+   * in the Yjs-backed SceneGraph — callers must use these collection
+   * methods instead.
+   */
+  updateCollectionItem<K extends CollectionKey>(
+    nodeId: string,
+    collection: K,
+    index: number,
+    partial: Partial<CollectionItem<K>>,
+  ): void;
+  insertCollectionItem<K extends CollectionKey>(
+    nodeId: string,
+    collection: K,
+    item: CollectionItem<K>,
+    index?: number,
+  ): void;
+  removeCollectionItem<K extends CollectionKey>(
+    nodeId: string,
+    collection: K,
+    index: number,
+  ): void;
+
+  /**
+   * Run `fn` as a single labeled write batch. All mutations inside appear as
+   * one entry in the undo stack with the given label. Used by gestures on
+   * pointerup to commit the accumulated drag/resize state atomically.
+   */
+  commit(label: string, fn: () => void): void;
+
+  /**
+   * Run `fn` as an ephemeral (non-undoable) write batch. Used by gestures
+   * during pointermove to mutate the scene graph every frame without
+   * polluting history. The gesture pairs this with a single `commit(label, …)`
+   * on pointerup (revert-then-reapply) so the whole gesture lands as one
+   * undo entry.
+   */
+  commitEphemeral(fn: () => void): void;
 
   // Selection mutations
   select(ids: string[]): void;
@@ -110,6 +154,9 @@ export interface CanvasStateProvider {
   // Eyedropper
   startEyedropper?(onPick: (color: RGBA) => void, onCancel: () => void): void;
   stopEyedropper?(): void;
+
+  // Variables
+  getVariableStore?(): { getVersion(): number } | null;
 }
 
 export interface DirtyFlags {
@@ -120,4 +167,6 @@ export interface DirtyFlags {
   readonly background: boolean;
   readonly cursor: boolean;
   readonly editing: boolean;
+  readonly variables: boolean;
+  readonly presence: boolean;
 }

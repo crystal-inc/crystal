@@ -13,3 +13,5 @@ export const Panel = {
   Tabs: PanelTabs,
   Tab: PanelTab,
 } as const
+
+export { usePanelResize } from './hooks/usePanelResize'

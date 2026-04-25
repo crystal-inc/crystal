@@ -1,9 +1,12 @@
-import { useSceneStore } from '@/features/editor/core/stores/scene';
+import { useMemo } from 'react';
+import { useSceneStore, useSceneNode } from '@/features/editor/core/stores/scene';
 
 export function useTransform(nodeId: string) {
   const updateComponent = useSceneStore((s) => s.updateComponent);
-  const transform = useSceneStore((s) => s.getNode(nodeId)?.components.transform);
-  const nodeType = useSceneStore((s) => s.getNode(nodeId)?.type);
+  const node = useSceneNode(nodeId);
+
+  const transform = useMemo(() => node?.components.transform, [node]);
+  const nodeType = useMemo(() => node?.type, [node]);
 
   const isLineOrArrow = nodeType === 'line' || nodeType === 'arrow';
 

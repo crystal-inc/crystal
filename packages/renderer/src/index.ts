@@ -2,6 +2,12 @@
 // Types
 export type { CanvasStateProvider, DirtyFlags, PendingImage, InteractionMode, EditingState } from './types';
 export type { Disposable, EnginePlugin, EngineContext } from './core/EnginePlugin';
+export type {
+  PresenceProvider,
+  GesturePresence,
+  GestureKind,
+  NodeTransformOverride,
+} from './core/PresenceProvider';
 export type { InputHandler } from './interactions/InteractionLayer';
 export type { EngineSystem } from './systems/SystemLayer';
 

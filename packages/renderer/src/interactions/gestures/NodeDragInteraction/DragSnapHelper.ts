@@ -1,5 +1,5 @@
 import { computeSnap, getSnapTargets, SNAP_THRESHOLD } from '@repo/engine/snapping';
-import type { SceneGraph } from '@repo/engine/scene';
+import type { SceneGraphLike } from '@repo/engine/scene';
 import type { EngineContext } from '../../../core/EnginePlugin';
 import type { SnapRenderer } from '../../../rendering/SnapRenderer';
 
@@ -21,7 +21,7 @@ export class DragSnapHelper {
   computeSnap(
     movingBounds: { x: number; y: number; width: number; height: number },
     draggedIds: string[],
-    graph: SceneGraph,
+    graph: SceneGraphLike,
   ): { dx: number; dy: number } {
     const siblings = getSnapTargets(graph, draggedIds);
     const viewport = this.context.state.getViewport();

@@ -5,7 +5,7 @@ import { applyTransform, drawFills, drawStrokes, type PatternFillOptions } from 
 import { applyEffects } from './applyEffects';
 import { GradientPatternCache } from '../rendering/GradientPatternCache';
 
-let sharedPatternCache = new GradientPatternCache();
+const sharedPatternCache = new GradientPatternCache();
 
 /** Clear the shared gradient pattern texture cache. Call on engine destroy. */
 export function clearPatternCache(): void {

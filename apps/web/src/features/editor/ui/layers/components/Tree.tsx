@@ -1,9 +1,9 @@
 import { useMemo } from 'react'
 import { DragProvider } from '@repo/ui-kit/list/drag'
 import { hasComponent, type BaseNode } from '@repo/engine/nodes';
-import { resolveChildrenIds, type SceneGraph } from '@repo/engine/scene';
+import { resolveChildrenIds, type SceneGraphLike } from '@repo/engine/scene';
 import { useSceneWithStructure } from '@/features/editor/core/hooks'
-import { useSceneStore } from '@/features/editor/core/stores/scene'
+import { useSceneStore, requireGraph } from '@/features/editor/core/stores/scene'
 import { useLayersContext } from '../context/LayersContext'
 import { useLayerDrag } from '../hooks/useLayerDrag'
 import { LayersDragRow } from './DragRow'
@@ -14,7 +14,7 @@ function buildFlatItems(
   rootIds: readonly string[],
   nodes: ReadonlyMap<string, BaseNode>,
   collapsed: Set<string>,
-  graph: SceneGraph,
+  graph: SceneGraphLike,
 ): FlatItem[] {
   const items: FlatItem[] = []
   // keyPrefix propagates through the subtree — all descendants of an instance
@@ -53,14 +53,15 @@ export function LayersTree() {
     actions: { setCollapsedIds },
   } = useLayersContext()
   const { getRootIds, getAllNodes, structuralVersion } = useSceneWithStructure()
-  const graph = useSceneStore((s) => s.graph)
 
   // Targeted subscription: only re-renders when an instance's activeVariantId
   // changes. structuralVersion handles add/remove/move, but switching variant
   // is a non-structural updateComponent that only bumps `version`.
   const instanceVariantSig = useSceneStore((s) => {
+    const g = s.graph
+    if (!g) return ''
     const parts: string[] = []
-    for (const [id, node] of s.graph.getAllNodes()) {
+    for (const [id, node] of g.getAllNodes()) {
       if (hasComponent(node, 'instance')) {
         parts.push(`${id}:${node.components.instance.activeVariantId}`)
       }
@@ -74,7 +75,8 @@ export function LayersTree() {
   const { intent, handleDragEnd, getDragGroup, handleDragStart } = useLayerDrag(setCollapsedIds)
 
   const flatItems = useMemo(
-    () => buildFlatItems(rootIds, allNodes, collapsedIds, graph),
+    () => buildFlatItems(rootIds, allNodes, collapsedIds, requireGraph()),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
     [structuralVersion, collapsedIds, instanceVariantSig],
   )
 

@@ -1,15 +1,19 @@
 import type { Point } from '@repo/engine/geometry';
 import type { EngineContext } from '../../core/EnginePlugin';
+import type { NodeTransformOverride } from '../../core/PresenceProvider';
 import type { CanvasInteraction } from '../CanvasInteraction';
 import type { CornerIndex, CornerRadiusHit } from '../../rendering/CornerRadiusRenderer';
 
 interface CornerRadiusState {
+  gestureId: string;
   nodeId: string;
   cornerIndex: CornerIndex;
   startRadius: number | [number, number, number, number];
   cornerScreen: Point;
   diagNorm: Point;
   perCorner: boolean;
+  /** Radius computed on the last pointermove — committed on pointerup. */
+  lastRadius: number | [number, number, number, number];
 }
 
 /** Corner positions as fractions of (width, height): TL, TR, BR, BL */
@@ -19,6 +23,10 @@ const CORNER_FRACS: [Point, Point, Point, Point] = [
   { x: 1, y: 1 },
   { x: 0, y: 1 },
 ];
+
+function newGestureId(): string {
+  return `cornerRadius_${Math.random().toString(36).slice(2, 10)}`;
+}
 
 export class CornerRadiusInteraction implements CanvasInteraction {
   private state: CornerRadiusState | null = null;
@@ -75,15 +83,25 @@ export class CornerRadiusInteraction implements CanvasInteraction {
     const currentRadius = node.components.cornerRadius?.cornerRadius ?? 0;
     const perCorner = e.altKey || Array.isArray(currentRadius);
 
+    const gestureId = newGestureId();
     this.state = {
+      gestureId,
       nodeId,
       cornerIndex: hit.cornerIndex,
       startRadius: currentRadius,
       cornerScreen: { x: cornerScreenX, y: cornerScreenY },
       diagNorm: { x: dx / len, y: dy / len },
       perCorner,
+      lastRadius: currentRadius,
     };
     this.isActive = true;
+
+    this.context.presence.setLocalPresence({
+      gestureId,
+      kind: 'corner-radius',
+      nodeIds: [nodeId],
+      overrides: new Map(),
+    });
     return true;
   }
 
@@ -110,19 +128,56 @@ export class CornerRadiusInteraction implements CanvasInteraction {
     const worldRadius = Math.max(0, Math.min(projected / (Math.SQRT2 * viewport.scale), maxRadius));
     const rounded = Math.round(worldRadius);
 
+    let nextRadius: number | [number, number, number, number];
     if (perCorner) {
       const current = node.components.cornerRadius?.cornerRadius ?? 0;
       const arr: [number, number, number, number] = Array.isArray(current)
         ? [...current]
         : [current, current, current, current];
       arr[cornerIndex] = rounded;
-      this.context.state.updateComponent(nodeId, 'cornerRadius', { cornerRadius: arr });
+      nextRadius = arr;
     } else {
-      this.context.state.updateComponent(nodeId, 'cornerRadius', { cornerRadius: rounded });
+      nextRadius = rounded;
     }
+
+    this.state.lastRadius = nextRadius;
+
+    const override: NodeTransformOverride = { cornerRadius: nextRadius };
+    this.context.presence.setLocalPresence({
+      gestureId: this.state.gestureId,
+      kind: 'corner-radius',
+      nodeIds: [nodeId],
+      overrides: new Map([[nodeId, override]]),
+    });
   }
 
-  onPointerUp(): void {
+  onPointerUp(e: PointerEvent): void {
+    if (!this.state) {
+      this.isActive = false;
+      return;
+    }
+
+    // Pointer cancel — discard, no commit.
+    if (e.type === 'pointercancel') {
+      this.context.presence.setLocalPresence(null);
+      this.state = null;
+      this.isActive = false;
+      return;
+    }
+
+    const { nodeId, lastRadius, startRadius } = this.state;
+    const changed = Array.isArray(lastRadius) || Array.isArray(startRadius)
+      ? JSON.stringify(lastRadius) !== JSON.stringify(startRadius)
+      : lastRadius !== startRadius;
+
+    if (changed) {
+      const state = this.context.state;
+      state.commit('Corner radius', () => {
+        state.updateComponent(nodeId, 'cornerRadius', { cornerRadius: lastRadius });
+      });
+    }
+
+    this.context.presence.setLocalPresence(null);
     this.state = null;
     this.isActive = false;
   }
@@ -145,6 +200,7 @@ export class CornerRadiusInteraction implements CanvasInteraction {
   }
 
   destroy(): void {
+    this.context.presence.setLocalPresence(null);
     this.state = null;
     this.isActive = false;
   }

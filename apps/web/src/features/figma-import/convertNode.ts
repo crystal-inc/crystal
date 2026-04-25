@@ -1,4 +1,4 @@
-import { nanoid } from 'nanoid';
+import { generateId } from '@repo/shared/utils/id';
 import type { FigmaBlob, FigmaNodeChange as NodeChange } from './parseFigFile';
 import type { FigmaTreeNode } from './buildTree';
 import { convertTransform } from './convertTransform';
@@ -134,7 +134,7 @@ function processNode(
   const node = createNode(nodeType, transform);
 
   // Override id and set metadata
-  node.id = nanoid();
+  node.id = generateId();
   node.name = nc.name ?? nodeType;
   node.parentId = parentId;
 
@@ -194,18 +194,15 @@ function processNode(
     }
   }
 
-  // Frame-like: recurse children
+  // Frame-like: recurse children. Each child's parentId is set inside
+  // processNode; the scene graph resolves the child list from parent links,
+  // so we only need to record clipContent + layout on the parent.
   if (node.components.children) {
-    const childIds: string[] = [];
     for (const child of treeNode.children) {
-      const childId = processNode(child, node.id, blobs, zipImages, allNodes);
-      if (childId) {
-        childIds.push(childId);
-      }
+      processNode(child, node.id, blobs, zipImages, allNodes);
     }
     const layout = convertLayout(nc);
     node.components.children = {
-      childrenIds: childIds,
       clipContent: nc.frameMaskDisabled !== true,
       layout: layout ?? null,
     };

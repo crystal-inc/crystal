@@ -1,8 +1,8 @@
-import { useSceneStore } from '@/features/editor/core/stores/scene';
+import { requireGraph } from '@/features/editor/core/stores/scene';
 import { useSelectionStore } from '@/features/editor/core/stores/selection';
 import { hasComponent } from '@repo/engine/nodes';
 import { getNodeWorldBounds } from '@repo/engine/geometry';
-import type { SceneGraph } from '@repo/engine/scene';
+import type { SceneGraphLike } from '@repo/engine/scene';
 import {
   inferLayoutFromBounds,
   sortByPrimaryAxis,
@@ -24,7 +24,7 @@ import { removeAutoLayoutFromFrame } from '@/features/editor/core/operations/rem
  */
 export function toggleAutoLayoutOnSelection(): void {
   const selection = useSelectionStore.getState();
-  const graph = useSceneStore.getState().graph;
+  const graph = requireGraph();
 
   const selectedIds = [...selection.selectedIds];
   if (selectedIds.length === 0) return;
@@ -70,7 +70,7 @@ function toggleOnFrame(nodeId: string, currentLayout: unknown): void {
 }
 
 /** Sort selected ids along the inferred primary axis and return the matching layout. */
-function sortAndInfer(graph: SceneGraph, ids: string[]) {
+function sortAndInfer(graph: SceneGraphLike, ids: string[]) {
   const bounds = ids.map((id) => getNodeWorldBounds(graph, id));
   const layout = inferLayoutFromBounds(bounds);
   const sorted = sortByPrimaryAxis(ids, (id) => getNodeWorldBounds(graph, id), layout.mode);

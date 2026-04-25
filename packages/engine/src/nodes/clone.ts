@@ -38,7 +38,7 @@ export function cloneNode(node: BaseNode): BaseNode {
     components.cornerSmoothing = { ...c.cornerSmoothing };
   }
   if (c.children) {
-    components.children = { ...c.children, childrenIds: [...c.children.childrenIds] };
+    components.children = { ...c.children };
   }
   if (c.text) {
     components.text = { ...c.text };
@@ -76,6 +76,27 @@ export function cloneNode(node: BaseNode): BaseNode {
         })),
       })),
       fillRule: c.path.fillRule,
+    };
+  }
+  if (c.component) {
+    components.component = { ...c.component };
+  }
+  if (c.componentSet) {
+    components.componentSet = { ...c.componentSet };
+  }
+  if (c.instance) {
+    components.instance = { ...c.instance };
+  }
+  if (c.variableBindings) {
+    const clonedBindings: Record<string, typeof c.variableBindings.bindings[string]> = {};
+    for (const [key, binding] of Object.entries(c.variableBindings.bindings)) {
+      clonedBindings[key] = { ...binding };
+    }
+    components.variableBindings = { bindings: clonedBindings };
+  }
+  if (c.variableModeOverrides) {
+    components.variableModeOverrides = {
+      overrides: { ...c.variableModeOverrides.overrides },
     };
   }
 

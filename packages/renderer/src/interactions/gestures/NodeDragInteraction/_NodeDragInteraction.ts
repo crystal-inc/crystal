@@ -6,12 +6,25 @@
  * - Snaps to siblings using combined bounds of all dragged nodes
  * - Detects drop target frames with dwell-based absorption
  * - Alt+drag duplicates the node (or creates instance for components)
+ *
+ * Transform state flow (graph-mutation model):
+ * - pointerdown: snapshot pre-drag state of every dragged node
+ * - pointermove: mutate the SceneGraph live via `state.commitEphemeral` —
+ *   writes use the 'drag' origin, which `Y.UndoManager` does NOT track.
+ *   All consumers (canvas, layer tree, property panel, instance renderer)
+ *   see the gesture in real time because the graph IS the truth.
+ * - pointerup: take a post-drag snapshot, ephemeral-revert to the pre-drag
+ *   snapshot, then `state.commit('Move', …)` reapplying the post-drag
+ *   snapshot — so the whole gesture lands as a single labeled undo entry.
+ * - pointercancel: ephemeral-revert only — no tracked commit, nothing in
+ *   the undo stack.
  */
 import { getParentWorldOffset, getNodeWorldBounds, type Bounds, type Point } from '@repo/engine/geometry';
-import { hitTest, findDropTargetFrame, resolveComponentHitTarget } from '@repo/engine/scene';
-import { hasComponent } from '@repo/engine/nodes';
+import { hitTest, findDropTargetFrame, resolveComponentHitTarget, type SceneGraphLike } from '@repo/engine/scene';
+import { hasComponent, type TransformComponent } from '@repo/engine/nodes';
 import type { LayoutConfig } from '@repo/engine/layout';
 import type { EngineContext } from '../../../core/EnginePlugin';
+import type { CanvasStateProvider } from '../../../types';
 import type { CanvasInteraction } from '../../CanvasInteraction';
 import { FrameEnterDwell } from './FrameEnterDwell';
 import { DropHighlight } from './DropHighlight';
@@ -22,11 +35,114 @@ import { DragTracker } from '../../helpers/DragTracker';
 import { hasMod } from '../../../shortcuts/matching';
 import { FRAME_ENTER_DELAY, DROP_OVERLAP_THRESHOLD } from '../../../config';
 
+/**
+ * Per-node state captured at pointerdown (and re-captured at pointerup as
+ * the post-drag snapshot). Used by `applySnapshot` to revert/reapply.
+ */
+interface DragNodeSnapshot {
+  id: string;
+  parentId: string | null;
+  transform: TransformComponent;
+}
+
 interface MoveState {
+  gestureId: string;
   nodeId: string;
   nodeStartWorldX: number;
   nodeStartWorldY: number;
   excludeIds: Set<string>;
+  /** Target world x/y computed on the last pointermove. */
+  lastTargetX: number;
+  lastTargetY: number;
+  /** Current preview parent for the primary dragged node (mirrors graph). */
+  currentParentId: string | null;
+  /** Pre-drag snapshot of every affected node for revert on pointerup/cancel. */
+  preDragSnapshot: DragNodeSnapshot[];
+  /**
+   * Pre-drag sibling order for every parent that contains a dragged node.
+   * Auto-layout reorder mutates childrenIds during pointermove; without this
+   * the revert-then-reapply pair leaves siblings in their mid-drag order
+   * and undo wouldn't actually undo the reorder. Keyed by parent id with
+   * `'__root__'` standing in for the page root (null parent).
+   */
+  preDragSiblingOrder: Map<string, readonly string[]>;
+}
+
+const ROOT_PARENT_KEY = '__root__';
+
+function newGestureId(): string {
+  return `drag_${Math.random().toString(36).slice(2, 10)}`;
+}
+
+function snapshotNode(graph: SceneGraphLike, id: string): DragNodeSnapshot | null {
+  const node = graph.getNode(id);
+  if (!node) return null;
+  return {
+    id,
+    parentId: node.parentId,
+    transform: { ...node.components.transform },
+  };
+}
+
+/**
+ * Capture the current child order of every parent that contains any of
+ * `nodeIds`. Used at pointerdown so the pointerup revert can restore the
+ * original sibling order — auto-layout reorder mutates this per-tick.
+ */
+function snapshotSiblingOrder(
+  graph: SceneGraphLike,
+  nodeIds: readonly string[],
+): Map<string, readonly string[]> {
+  const result = new Map<string, readonly string[]>();
+  const seenParents = new Set<string | null>();
+  for (const id of nodeIds) {
+    const node = graph.getNode(id);
+    if (!node) continue;
+    if (seenParents.has(node.parentId)) continue;
+    seenParents.add(node.parentId);
+    if (node.parentId === null) {
+      result.set(ROOT_PARENT_KEY, [...graph.getRootIds()]);
+    } else {
+      result.set(node.parentId, graph.getChildren(node.parentId).map((c) => c.id));
+    }
+  }
+  return result;
+}
+
+/**
+ * Apply a drag snapshot back to the graph. Used for both the ephemeral
+ * revert (pointerup / pointercancel) and the tracked reapply (pointerup).
+ * Restores three things: each dragged node's parent, its transform, and
+ * — critically for auto-layout — the original sibling order of every
+ * affected parent.
+ */
+function applySnapshot(
+  state: CanvasStateProvider,
+  snapshot: readonly DragNodeSnapshot[],
+  siblingOrder: Map<string, readonly string[]>,
+): void {
+  const graph = state.getGraph();
+  for (const entry of snapshot) {
+    const current = graph.getNode(entry.id);
+    if (!current) continue;
+    if (current.parentId !== entry.parentId) {
+      state.moveNode(entry.id, entry.parentId);
+    }
+    state.updateComponent(entry.id, 'transform', entry.transform);
+  }
+  // Restore sibling order per affected parent. `reorderChildren` only
+  // accepts a non-null parent id; for the root we fall back to explicit
+  // `moveNode(id, null, i)` which re-computes each node's sys:index.
+  for (const [parentKey, order] of siblingOrder) {
+    if (parentKey === ROOT_PARENT_KEY) {
+      for (let i = 0; i < order.length; i++) {
+        const id = order[i]!;
+        if (graph.getNode(id)?.parentId === null) state.moveNode(id, null, i);
+      }
+    } else {
+      state.reorderChildren(parentKey, order);
+    }
+  }
 }
 
 export class NodeDragInteraction implements CanvasInteraction {
@@ -45,11 +161,20 @@ export class NodeDragInteraction implements CanvasInteraction {
     this.multiSelect = new MultiSelectDrag();
     this.snap = new DragSnapHelper(context);
     this.altDuplicate = new AltDragDuplicator(context);
-    this.dwell = new FrameEnterDwell(
-      context,
-      FRAME_ENTER_DELAY,
-      (bounds, excludeIds) => this.findDropTarget(bounds, excludeIds),
-    );
+    this.dwell = new FrameEnterDwell(FRAME_ENTER_DELAY, (frameId) => {
+      // Dwell fired — absorb the primary node into `frameId`. Live graph
+      // mutation via ephemeral origin: every downstream consumer
+      // (renderer, layer tree, instance cache, property panel) reacts
+      // as if the node really moved, but UndoManager sees nothing.
+      const ms = this.moveState;
+      if (!ms) return;
+      this.context.state.commitEphemeral(() => {
+        this.context.state.moveNode(ms.nodeId, frameId);
+        this.writePrimaryTransform(frameId);
+      });
+      ms.currentParentId = frameId;
+      this.dropHighlight.set(frameId);
+    });
   }
 
   private findDropTarget(draggedBounds: Bounds, excludeIds: Set<string>): string | null {
@@ -89,10 +214,11 @@ export class NodeDragInteraction implements CanvasInteraction {
     if (!this.moveState) return;
 
     // Resolve pending alt-drag duplication once the pointer crosses threshold.
+    // This creates new nodes — has to hit the graph with a normal tracked
+    // origin so the duplication itself is undoable independent of the drag.
     if (this.altDuplicate.isPending) {
       const newId = this.altDuplicate.tryConsume(worldPoint);
       if (newId) this.swapDragTarget(newId, worldPoint);
-      // If still pending (below threshold), skip move work this frame.
       if (this.altDuplicate.isPending) return;
     }
 
@@ -108,7 +234,7 @@ export class NodeDragInteraction implements CanvasInteraction {
     const node = graph.getNode(nodeId);
     if (!node) return;
 
-    // Snap using combined bounds of all dragged nodes
+    // Snap using combined bounds of all dragged nodes.
     if (!hasMod(e)) {
       const combinedBounds = this.multiSelect.computeCombinedBounds(
         { x: nodeStartWorldX, y: nodeStartWorldY }, worldPoint, graph,
@@ -120,49 +246,115 @@ export class NodeDragInteraction implements CanvasInteraction {
       this.snap.clearGuides();
     }
 
-    // Inside auto-layout: reorder instead of free-position
+    // Auto-layout fast path: when the node's parent is an auto-layout
+    // frame, drag reorders siblings along the layout axis instead of
+    // free-positioning. The reorder runs inside `commitEphemeral` so
+    // pointermove ticks stay out of the undo stack; pointerup's
+    // revert-then-reapply still produces a single undo entry.
     const parentNode = node.parentId ? graph.getNode(node.parentId) : null;
     const parentLayout = parentNode?.components.children?.layout;
     if (parentLayout) {
-      this.reorderInAutoLayout(nodeId, targetWorldX, targetWorldY, node.parentId!, parentLayout, graph, state);
+      state.commitEphemeral(() => {
+        this.reorderInAutoLayout(nodeId, targetWorldX, targetWorldY, node.parentId!, parentLayout, graph, state);
+      });
       return;
     }
-
-    // Apply position to primary node + handle drop target / reparent
     const t = node.components.transform;
     const draggedBounds: Bounds = { x: targetWorldX, y: targetWorldY, width: t.width, height: t.height };
     const candidateParentId = this.findDropTarget(draggedBounds, excludeIds);
-    const currentParentId = node.parentId;
 
-    if (candidateParentId !== null && candidateParentId !== currentParentId) {
-      this.dwell.schedule(candidateParentId, { nodeId, excludeIds });
-      const parentOffset = getParentWorldOffset(graph, currentParentId);
-      state.updateComponent(nodeId, 'transform', { x: targetWorldX - parentOffset.x, y: targetWorldY - parentOffset.y });
-    } else {
+    this.moveState.lastTargetX = targetWorldX;
+    this.moveState.lastTargetY = targetWorldY;
+
+    // Dwell state machine — three cases, keyed on the relationship
+    // between the pointer's candidate frame and the current graph parent.
+    const current = this.moveState.currentParentId;
+    if (candidateParentId === null && current !== null) {
+      // Leaving the current frame to empty canvas — immediate reparent.
+      // Entering takes dwell, leaving is instant (original UX).
       this.dwell.cancel();
-      const { isEnterLocked } = state.getLocks();
-      const enterLocked = candidateParentId !== currentParentId
-        && currentParentId !== null
-        && isEnterLocked(nodeId, currentParentId);
-      const effectiveParentId = enterLocked ? currentParentId : candidateParentId;
-      const parentOffset = getParentWorldOffset(graph, effectiveParentId);
-      state.updateComponent(nodeId, 'transform', { x: targetWorldX - parentOffset.x, y: targetWorldY - parentOffset.y });
-      if (candidateParentId !== currentParentId && !enterLocked) {
-        state.moveNode(nodeId, candidateParentId);
-      }
+      state.commitEphemeral(() => {
+        state.moveNode(nodeId, null);
+        this.writePrimaryTransform(null);
+      });
+      this.moveState.currentParentId = null;
+      this.dropHighlight.set(null);
+    } else if (candidateParentId !== null && candidateParentId !== current) {
+      // Over a frame we're not currently inside — start/restart its dwell.
+      // `schedule` cancels any prior timer, so the pointer has to sit
+      // still for FRAME_ENTER_DELAY ms before the callback fires and
+      // flips the parent. Quick pass-throughs never absorb.
+      this.dwell.schedule(candidateParentId);
+      // Still write live position under the current parent — the node
+      // doesn't "enter" the candidate until dwell fires.
+      state.commitEphemeral(() => this.writePrimaryTransform(current));
+    } else {
+      // Hovering within the current frame (or idling at root) — no new
+      // candidate. Kill any leftover timer and update position in place.
+      this.dwell.cancel();
+      state.commitEphemeral(() => this.writePrimaryTransform(current));
     }
 
-    // Move other selected nodes by the same snap-corrected delta
+    // Secondary selected nodes track the primary's delta. They never
+    // reparent; only their transforms move.
     const correctedDx = targetWorldX - nodeStartWorldX;
     const correctedDy = targetWorldY - nodeStartWorldY;
-    this.multiSelect.move(correctedDx, correctedDy, state);
+    if (this.multiSelect.getOtherDraggedIds().length > 0) {
+      state.commitEphemeral(() => {
+        this.multiSelect.commitMove(correctedDx, correctedDy, state);
+      });
+    }
   }
 
-  onPointerUp(_e: PointerEvent): void {
-    if (this.moveState) {
-      this.dwell.flush();
-      this.context.state.tryReleaseLock(this.moveState.nodeId);
+  onPointerUp(e: PointerEvent): void {
+    if (!this.moveState) {
+      this.cleanup();
+      return;
     }
+
+    const state = this.context.state;
+
+    // pointercancel — revert ephemeral-only, no tracked commit. Nothing
+    // lands in the undo stack; the scene snaps back to pre-drag.
+    if (e.type === 'pointercancel') {
+      this.dwell.cancel();
+      state.commitEphemeral(() =>
+        applySnapshot(state, this.moveState!.preDragSnapshot, this.moveState!.preDragSiblingOrder),
+      );
+      this.cleanup();
+      return;
+    }
+
+    // If a dwell is still counting when the pointer lifts, fire it so
+    // releasing the mouse inside a frame still absorbs into it.
+    const flushedFrame = this.dwell.flush();
+    if (flushedFrame !== null) {
+      state.commitEphemeral(() => {
+        state.moveNode(this.moveState!.nodeId, flushedFrame);
+        this.writePrimaryTransform(flushedFrame);
+      });
+      this.moveState.currentParentId = flushedFrame;
+    }
+
+    // Snapshot the post-drag graph, then revert → reapply. The revert is
+    // ephemeral (UndoManager ignores it); the reapply is tracked + labeled,
+    // so UndoManager captures a single A→B delta representing the whole
+    // gesture.
+    const draggedIds = this.multiSelect.getAllDraggedIds();
+    const graph = state.getGraph();
+    const postDragSnapshot = draggedIds
+      .map((id) => snapshotNode(graph, id))
+      .filter((s): s is DragNodeSnapshot => s !== null);
+    // Capture post-drag sibling order for every affected parent (drag may
+    // have moved nodes into new frames, so use post-drag parents here).
+    const postDragSiblingOrder = snapshotSiblingOrder(graph, draggedIds);
+
+    state.commitEphemeral(() =>
+      applySnapshot(state, this.moveState!.preDragSnapshot, this.moveState!.preDragSiblingOrder),
+    );
+    state.commit('Move', () => applySnapshot(state, postDragSnapshot, postDragSiblingOrder));
+
+    state.tryReleaseLock(this.moveState.nodeId);
     this.cleanup();
   }
 
@@ -183,7 +375,7 @@ export class NodeDragInteraction implements CanvasInteraction {
     const parent = graph.getNode(parentId);
     if (!parent || !hasComponent(parent, 'children')) return;
 
-    const siblings = parent.components.children.childrenIds;
+    const siblings = graph.getChildIds(parentId);
     const isHorizontal = layout.mode === 'horizontal';
     const parentOffset = getParentWorldOffset(graph, parentId);
 
@@ -218,7 +410,7 @@ export class NodeDragInteraction implements CanvasInteraction {
   }
 
   private cleanup(): void {
-    this.dropHighlight.stop();
+    this.dropHighlight.set(null);
     this.snap.clearGuides();
     this.multiSelect.clear();
     this.altDuplicate.clear();
@@ -226,27 +418,58 @@ export class NodeDragInteraction implements CanvasInteraction {
     this.moveState = null;
   }
 
+  /**
+   * Write the primary node's live transform under the given parent. The
+   * local coords are computed against that parent's world offset so the
+   * node lands at the cursor-target world position regardless of where
+   * it currently sits in the hierarchy. Called from inside an ephemeral
+   * transact (caller wraps).
+   */
+  private writePrimaryTransform(parentId: string | null): void {
+    const ms = this.moveState;
+    if (!ms) return;
+    const graph = this.context.state.getGraph();
+    const offset = getParentWorldOffset(graph, parentId);
+    this.context.state.updateComponent(ms.nodeId, 'transform', {
+      x: ms.lastTargetX - offset.x,
+      y: ms.lastTargetY - offset.y,
+    });
+  }
+
   /** Set up moveState + helpers for dragging a given node from a pointer position. */
   private beginDrag(nodeId: string, worldPoint: Point): void {
     const graph = this.context.state.getGraph();
+    const node = graph.getNode(nodeId);
     const worldPos = this.context.worldTransformCache.get(graph, nodeId);
     const descendants = graph.getDescendants(nodeId);
 
+    this.multiSelect.init(nodeId, worldPoint, this.context.state);
+    const draggedIds = [nodeId, ...this.multiSelect.getOtherDraggedIds()];
+    const preDragSnapshot = draggedIds
+      .map((id) => snapshotNode(graph, id))
+      .filter((s): s is DragNodeSnapshot => s !== null);
+    const preDragSiblingOrder = snapshotSiblingOrder(graph, draggedIds);
+
     this.moveState = {
+      gestureId: newGestureId(),
       nodeId,
       nodeStartWorldX: worldPos.x,
       nodeStartWorldY: worldPos.y,
       excludeIds: new Set([nodeId, ...descendants.map((d) => d.id)]),
+      lastTargetX: worldPos.x,
+      lastTargetY: worldPos.y,
+      currentParentId: node?.parentId ?? null,
+      preDragSnapshot,
+      preDragSiblingOrder,
     };
 
     this.cursor.begin(worldPoint);
-    this.multiSelect.init(nodeId, worldPoint, this.context.state);
-    this.dropHighlight.start(nodeId);
+    this.dropHighlight.set(null);
   }
 
   /** Swap the dragged node mid-gesture (used after alt-drag duplication). */
   private swapDragTarget(newNodeId: string, worldPoint: Point): void {
-    this.dropHighlight.stop();
+    this.dropHighlight.set(null);
     this.beginDrag(newNodeId, worldPoint);
   }
 

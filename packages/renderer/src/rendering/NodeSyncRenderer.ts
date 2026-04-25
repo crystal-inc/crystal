@@ -2,6 +2,7 @@
 import { Container } from 'pixi.js';
 import { hasComponent, type BaseNode } from '@repo/engine/nodes';
 import type { EngineContext } from '../core/EnginePlugin';
+import type { NodeTransformOverride } from '../core/PresenceProvider';
 import { BaseRenderer } from './RenderingLayer';
 import type { DirtyFlags } from '../types';
 import type { BaseShape } from '../shapes/BaseShape';
@@ -22,6 +23,13 @@ export class NodeSyncRenderer extends BaseRenderer {
   private pageGroups = new Map<string, PageGroup>();
   private activePageId: string | null = null;
   private shapeFactory: ShapeFactory;
+  /**
+   * Node ids whose transforms were overridden by a local presence on the
+   * previous frame. When a gesture ends the presence clears but these nodes
+   * must be re-synced to their real SceneGraph transforms, so we remember
+   * the ids here and feed them into the next targeted sync.
+   */
+  private prevLocalPresenceIds: readonly string[] = [];
 
   constructor(shapeFactory: ShapeFactory) {
     super();
@@ -34,15 +42,28 @@ export class NodeSyncRenderer extends BaseRenderer {
   }
 
   shouldUpdate(dirty: DirtyFlags): boolean {
-    return dirty.nodes.size > 0;
+    return dirty.nodes.size > 0 || dirty.presence;
   }
 
   update(dirty: DirtyFlags): void {
     if (dirty.nodes.has('__all__')) {
       this.syncAll();
-    } else {
-      this.syncTargeted(dirty.nodes);
+      return;
     }
+
+    // Build the merged dirty set: graph-change ids + current presence ids +
+    // previous presence ids (so gesture-end reverts to the real transform).
+    const targeted = new Set<string>(dirty.nodes);
+    const localPresence = this.context.presence.getLocalPresence();
+    const currentIds = localPresence?.nodeIds ?? [];
+    for (const id of currentIds) targeted.add(id);
+    for (const id of this.prevLocalPresenceIds) targeted.add(id);
+
+    if (targeted.size > 0) {
+      this.syncTargeted(targeted);
+    }
+
+    this.prevLocalPresenceIds = currentIds;
   }
 
   /** Look up a shape by node ID in the active page. */
@@ -117,6 +138,16 @@ export class NodeSyncRenderer extends BaseRenderer {
    * which routes to syncAll() instead. Therefore this method can safely assume that
    * every dirty node ID already has a corresponding shape in the active page group.
    */
+  /**
+   * Fast path: reconcile only the dirty ids without a full tree sync.
+   *
+   * Handles three per-id cases:
+   *   - node exists + shape exists → update in place (hot path)
+   *   - node exists, shape missing → structural add: recurse via `syncTree`
+   *     under the node's parent container so the new subtree lands with
+   *     correct parent/child nesting in one pass
+   *   - node missing, shape exists → structural remove: destroy + unlink
+   */
   private syncTargeted(dirtyIds: Set<string>): void {
     if (!this.activePageId) return;
     const group = this.pageGroups.get(this.activePageId);
@@ -128,10 +159,46 @@ export class NodeSyncRenderer extends BaseRenderer {
     for (const id of dirtyIds) {
       const node = allNodes.get(id);
       const shape = group.shapes.get(id);
+
       if (node && shape) {
-        shape.update(node);
+        // If the node was reparented (parentId changed), its PIXI container
+        // must also migrate to the new parent's child container. Otherwise
+        // the shape renders under the old parent with its new local-space
+        // transform — appearing "stuck" outside the frame it was dropped
+        // into, and catching no pointer events. Presence may override the
+        // expected parent during a drag (preview reparent) — renderer
+        // follows it, SceneGraph reparent still waits for commit.
+        const expectedContainer = this.expectedParentContainer(node, group);
+        if (shape.container.parent !== expectedContainer) {
+          expectedContainer.addChild(shape.container);
+        }
+        shape.update(this.getEffectiveNode(node));
+        continue;
+      }
+
+      if (node && !shape) {
+        this.syncTree(id, allNodes, this.expectedParentContainer(node, group), group, new Set<string>());
+        continue;
+      }
+
+      if (!node && shape) {
+        this.removeShapeFromGroup(group, id);
       }
     }
+  }
+
+  /**
+   * Resolve the PIXI container that a node SHOULD be parented under given
+   * its current `parentId`. For a rooted node that's the page group's
+   * container; for a node inside a frame it's that frame's child container
+   * (the clipped region). Falls back to the frame's own container if the
+   * parent shape hasn't registered a child container yet.
+   */
+  private expectedParentContainer(node: BaseNode, group: PageGroup): Container {
+    if (!node.parentId) return group.container;
+    const parentShape = group.shapes.get(node.parentId);
+    if (!parentShape) return group.container;
+    return this.getChildContainer(parentShape) ?? parentShape.container;
   }
 
   private syncTree(
@@ -154,17 +221,18 @@ export class NodeSyncRenderer extends BaseRenderer {
       if (shape.container.parent !== parentContainer) {
         parentContainer.addChild(shape.container);
       }
-      shape.update(node);
+      shape.update(this.getEffectiveNode(node));
     }
 
     if (hasComponent(node, 'children')) {
       const shape = group.shapes.get(id);
       const childContainer = this.getChildContainer(shape) ?? parentContainer;
-      const { childrenIds } = node.components.children;
+      const graph = this.context.state.getGraph();
+      const childrenIds = graph.getChildIds(id);
       for (const childId of childrenIds) {
         this.syncTree(childId, allNodes, childContainer, group, visited);
       }
-      // Reconcile Pixi display order to match childrenIds
+      // Reconcile Pixi display order to match the sorted child list
       for (let i = 0; i < childrenIds.length; i++) {
         const childShape = group.shapes.get(childrenIds[i]!);
         if (childShape && i < childContainer.children.length && childShape.container.parent === childContainer && childContainer.children[i] !== childShape.container) {
@@ -177,7 +245,7 @@ export class NodeSyncRenderer extends BaseRenderer {
   private createShape(node: BaseNode, parentContainer: Container, group: PageGroup): void {
     if (!this.shapeFactory.has(node.type)) return;
 
-    const shape = this.shapeFactory.create(node, this.context);
+    const shape = this.shapeFactory.create(this.getEffectiveNode(node), this.context);
     shape.container.interactive = true;
     shape.container.cursor = 'default';
     parentContainer.addChild(shape.container);
@@ -189,6 +257,40 @@ export class NodeSyncRenderer extends BaseRenderer {
     if (!shape) return;
     shape.destroy();
     group.shapes.delete(id);
+  }
+
+  /**
+   * If the local presence has an override for this node, return a shallow
+   * clone with the transform (and optional cornerRadius) merged on top of
+   * the real node. Remote presences are rendered by a dedicated
+   * RemotePresenceRenderer plugin and are intentionally ignored here so
+   * this renderer stays a single-user view of the document.
+   */
+  private getEffectiveNode(node: BaseNode): BaseNode {
+    const override = this.context.presence.getLocalPresence()?.overrides.get(node.id);
+    if (!override) return node;
+    return this.applyOverride(node, override);
+  }
+
+  private applyOverride(node: BaseNode, override: NodeTransformOverride): BaseNode {
+    const t = node.components.transform;
+    const merged: BaseNode = {
+      ...node,
+      components: {
+        ...node.components,
+        transform: {
+          x: override.x ?? t.x,
+          y: override.y ?? t.y,
+          width: override.width ?? t.width,
+          height: override.height ?? t.height,
+          rotation: override.rotation ?? t.rotation,
+        },
+      },
+    };
+    if (override.cornerRadius !== undefined && hasComponent(node, 'cornerRadius')) {
+      merged.components.cornerRadius = { cornerRadius: override.cornerRadius };
+    }
+    return merged;
   }
 
   private getChildContainer(shape: BaseShape | undefined): Container | null {

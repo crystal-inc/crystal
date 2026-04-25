@@ -1,4 +1,4 @@
-import type { SceneGraph } from '../scene/SceneGraph';
+import type { SceneGraphLike } from "../scene/SceneGraphLike";
 import type { SnapTarget } from './types';
 import { getNodeWorldBounds } from '../geometry/bounds';
 import { isInertContainer } from '../nodes/guards';
@@ -7,7 +7,7 @@ import { isInertContainer } from '../nodes/guards';
  * Collects snap targets for given node IDs: siblings + parent frame.
  * Excludes the nodes themselves and inert containers from results.
  */
-export function getSnapTargets(graph: SceneGraph, nodeIds: string[]): SnapTarget[] {
+export function getSnapTargets(graph: SceneGraphLike, nodeIds: string[]): SnapTarget[] {
   const excludeSet = new Set(nodeIds);
   const targets: SnapTarget[] = [];
   const seenIds = new Set<string>();

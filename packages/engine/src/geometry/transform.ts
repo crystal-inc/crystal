@@ -7,11 +7,11 @@ import type {
   TransformSnapshot,
 } from './types';
 import { getWorldTransform } from './worldTransform';
-import type { SceneGraph } from '../scene/SceneGraph';
+import type { SceneGraphLike } from "../scene/SceneGraphLike";
 import { hasComponent } from '../nodes/guards';
 
 export function computeCombinedBounds(
-  graph: SceneGraph,
+  graph: SceneGraphLike,
   ids: Set<string>,
 ): Bounds {
   let minX = Infinity;
@@ -439,7 +439,7 @@ export function computeScale(
 }
 
 export function collectDescendantSnapshots(
-  graph: SceneGraph,
+  graph: SceneGraphLike,
   selectedIds: Set<string>,
 ): Map<string, TransformSnapshot> {
   const result = new Map<string, TransformSnapshot>();
@@ -447,7 +447,7 @@ export function collectDescendantSnapshots(
   const walk = (id: string) => {
     const node = graph.getNode(id);
     if (!node || !hasComponent(node, 'children')) return;
-    for (const childId of node.components.children.childrenIds) {
+    for (const childId of graph.getChildIds(id)) {
       const child = graph.getNode(childId);
       if (!child) continue;
       const t = child.components.transform;

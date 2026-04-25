@@ -1,0 +1,14 @@
+export { type BindingTarget, bindingTargetKey, parseBindingTargetKey } from './targets';
+export { canBindVariable, expectedTypeForTarget } from './scoping';
+export { writeResolvedValue } from './writeBack';
+export {
+  targetCollectionLocator,
+  readCollection,
+} from './collection';
+export {
+  TEXT_FIELD_SCHEMA,
+  EXPECTED_TYPE_FOR_TEXT_FIELD,
+  TEXT_FIELD_FOR_VARIABLE_TYPE,
+  TYPOGRAPHY_FIELDS,
+  type TextField,
+} from './textFields';

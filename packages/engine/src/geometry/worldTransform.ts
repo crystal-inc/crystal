@@ -1,8 +1,8 @@
-import type { SceneGraph } from '../scene/SceneGraph';
+import type { SceneGraphLike } from "../scene/SceneGraphLike";
 import type { WorldTransform } from './types';
 
 export function getWorldTransform(
-  graph: SceneGraph,
+  graph: SceneGraphLike,
   id: string,
 ): WorldTransform {
   let x = 0;
@@ -26,7 +26,7 @@ export function getWorldTransform(
 }
 
 export function getParentWorldOffset(
-  graph: SceneGraph,
+  graph: SceneGraphLike,
   parentId: string | null,
 ): { x: number; y: number } {
   if (!parentId) return { x: 0, y: 0 };

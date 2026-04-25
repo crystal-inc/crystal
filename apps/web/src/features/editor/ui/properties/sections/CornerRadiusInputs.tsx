@@ -1,6 +1,6 @@
 import { useCornerRadius } from '../hooks/useCornerRadius';
 import { Properties } from '../index';
-import { ScrubInput } from '@repo/ui-kit/inputs/ScrubInput';
+import { PropertyInput } from '../inputs';
 import {
   CornerRadiusIcon,
   UniformRadiusIcon,
@@ -19,16 +19,31 @@ export function CornerRadiusInputs({ nodeId }: { nodeId: string }) {
           {perCorner ? (
             <Properties.Grid>
               {([
-                { corner: 'tl' as const, index: 0 },
-                { corner: 'tr' as const, index: 1 },
-                { corner: 'bl' as const, index: 3 },
-                { corner: 'br' as const, index: 2 },
-              ]).map(({ corner, index }) => (
-                <ScrubInput key={corner} label={<CornerRadiusIcon corner={corner} />} value={values[index]} onChange={(v) => setCorner(index, v)} min={0} />
+                { corner: 'tl' as const, field: 'topLeft' as const, index: 0 },
+                { corner: 'tr' as const, field: 'topRight' as const, index: 1 },
+                { corner: 'bl' as const, field: 'bottomLeft' as const, index: 3 },
+                { corner: 'br' as const, field: 'bottomRight' as const, index: 2 },
+              ]).map(({ corner, field, index }) => (
+                <PropertyInput
+                  key={corner}
+                  nodeId={nodeId}
+                  target={{ kind: 'cornerRadius', field }}
+                  label={<CornerRadiusIcon corner={corner} />}
+                  value={values[index]}
+                  onChange={(v) => setCorner(index, v)}
+                  min={0}
+                />
               ))}
             </Properties.Grid>
           ) : (
-            <ScrubInput label={<UniformRadiusIcon />} value={uniformValue} onChange={setUniform} min={0} />
+            <PropertyInput
+              nodeId={nodeId}
+              target={{ kind: 'cornerRadius', field: 'all' }}
+              label={<UniformRadiusIcon />}
+              value={uniformValue}
+              onChange={setUniform}
+              min={0}
+            />
           )}
         </div>
         <button
@@ -41,7 +56,7 @@ export function CornerRadiusInputs({ nodeId }: { nodeId: string }) {
         </button>
       </div>
       {hasRadius && (
-        <ScrubInput
+        <PropertyInput
           label={<SmoothingIcon />}
           value={Math.round(smoothing * 100)}
           onChange={setSmoothing}

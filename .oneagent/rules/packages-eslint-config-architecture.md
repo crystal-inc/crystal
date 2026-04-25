@@ -5,6 +5,52 @@ globs: "packages/eslint-config/**"
 applyTo: "packages/eslint-config/**"
 ---
 
-# `@turbo/eslint-config`
+# @repo/eslint-config
 
-Collection of internal eslint configurations.
+Shared ESLint configuration used across the monorepo. Three flavors covering
+the use cases that exist today:
+
+| Variant | Use for | Layered on top of |
+|---------|---------|--------------------|
+| `base` | Pure-TS packages (`engine`, `renderer`, `workspace`) | `@eslint/js` recommended + `typescript-eslint` recommended + `eslint-config-prettier` + Turbo env-vars rule |
+| `react-internal` | React component libraries (`ui-kit`) | `base` + `eslint-plugin-react` + `eslint-plugin-react-hooks` |
+| `next-js` | Next.js apps (none yet) | `base` + Next.js plugin |
+
+Each variant is exported as a named `config` array so flat-config consumers can
+spread or re-export it directly.
+
+## Usage
+
+Re-export, no per-package overrides unless there's a specific reason:
+
+```js
+// packages/<name>/eslint.config.js
+export { config as default } from '@repo/eslint-config/base';
+```
+
+For React libraries:
+
+```js
+export { config as default } from '@repo/eslint-config/react-internal';
+```
+
+## Conventions baked into `base`
+
+- **`@typescript-eslint/no-unused-vars`** ignores `^_`-prefixed args / vars /
+  caught errors. The `_inset` / `_event` / `_canvas` style is the project
+  convention for intentionally-ignored parameters in abstract-method overrides.
+- **`@typescript-eslint/no-explicit-any`** is **disabled inside `__tests__/**`
+  and `*.test.{ts,tsx}`** — fixture flexibility wins over strict typing in
+  test code. Production code still gets the warning.
+- **`turbo/no-undeclared-env-vars`** stays on. Add new env vars to
+  `turbo.json#globalEnv` rather than disabling the rule.
+- **`only-warn`** flips every rule to `"warn"` — combined with
+  `--max-warnings 0` in each package's `lint` script, every warning still
+  fails CI but you can see all of them at once.
+
+## Adding rules
+
+Per-package `eslint.config.js` should stay a one-line re-export. If a rule
+genuinely needs to differ for a package, add an override block locally — but
+prefer pushing the change into `@repo/eslint-config/base` so every package
+gets it.

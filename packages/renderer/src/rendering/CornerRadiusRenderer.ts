@@ -9,6 +9,7 @@ import {
   CORNER_RADIUS_HANDLE_HIT,
   CORNER_RADIUS_MIN_SIZE,
 } from '../config';
+import { getEffectiveLocalSize, getEffectiveWorldTransform } from '../core/effectiveTransform';
 
 export type CornerIndex = 0 | 1 | 2 | 3;
 
@@ -57,7 +58,7 @@ export class CornerRadiusRenderer extends BaseRenderer {
   }
 
   shouldUpdate(dirty: DirtyFlags): boolean {
-    return dirty.selection || dirty.viewport || dirty.nodes.size > 0 || dirty.background;
+    return dirty.selection || dirty.viewport || dirty.nodes.size > 0 || dirty.background || dirty.presence;
   }
 
   update(_dirty: DirtyFlags): void {
@@ -83,21 +84,25 @@ export class CornerRadiusRenderer extends BaseRenderer {
     const node = graph.getNode(id);
     if (!node || (node.type !== 'rect' && node.type !== 'frame')) return;
 
-    const { width, height } = node.components.transform;
+    const size = getEffectiveLocalSize(graph, this.context.presence, id) ?? node.components.transform;
+    const { width, height } = size;
     const viewport = this.context.state.getViewport();
     const { selectionColor } = this.context.state.getTheme();
     const screenW = width * viewport.scale;
     const screenH = height * viewport.scale;
     if (screenW < CORNER_RADIUS_MIN_SIZE || screenH < CORNER_RADIUS_MIN_SIZE) return;
 
-    const world = this.context.worldTransformCache.get(graph, id);
+    const world = getEffectiveWorldTransform(graph, this.context.worldTransformCache, this.context.presence, id);
     const cx = (world.x + width / 2) * viewport.scale + viewport.x;
     const cy = (world.y + height / 2) * viewport.scale + viewport.y;
     const rad = (world.rotation * Math.PI) / 180;
     const cos = Math.cos(rad);
     const sin = Math.sin(rad);
 
-    const cr = node.components.cornerRadius?.cornerRadius ?? 0;
+    const presenceOverride = this.context.presence.getLocalPresence()?.overrides.get(id);
+    const cr = presenceOverride?.cornerRadius
+      ?? node.components.cornerRadius?.cornerRadius
+      ?? 0;
     const radii: [number, number, number, number] = Array.isArray(cr)
       ? cr
       : [cr, cr, cr, cr];

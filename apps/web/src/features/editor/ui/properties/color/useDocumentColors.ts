@@ -13,6 +13,7 @@ export function useDocumentColors(): RGBA[] {
 
   return useMemo(() => {
     const colorCounts = new Map<string, { color: RGBA; count: number }>();
+    if (!graph) return [];
 
     for (const [, node] of graph.getAllNodes()) {
       const fills = node.components.fills?.fills ?? [];

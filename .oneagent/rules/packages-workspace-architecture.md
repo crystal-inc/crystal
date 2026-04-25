@@ -1,0 +1,174 @@
+---
+name: "@repo/workspace architecture"
+description: "Architecture and API docs for @repo/workspace"
+globs: "packages/workspace/**"
+applyTo: "packages/workspace/**"
+---
+
+# @repo/workspace
+
+Orchestration layer around `@repo/engine`. Composes the domain model into a concrete, openable workspace: a Y.Doc with pages, variables, undo history, IndexedDB persistence, cross-page indexes, and the workspace-picker's index of all workspaces.
+
+**Dependencies:** `@repo/engine` (SceneGraph, VariableStore, CRDT plumbing), `@repo/shared` (ref-counted pool), `yjs`, `y-indexeddb`.
+
+## What lives here vs. in engine
+
+- **Engine** owns the Yjs-backed `SceneGraph` and `VariableStore`, the observer pipeline, the `transact()` helper, and the node/variable/geometry/layout types.
+- **Workspace** stitches those classes onto a concrete Y.Doc, adds IndexedDB persistence + StrictMode safety, wires labeled undo, keeps cross-page indexes in sync via hooks, and publishes a cross-workspace listing.
+
+Put differently: engine is a set of reusable document-model primitives. Workspace is a specific product-shaped document built from them.
+
+## Folder layout
+
+```
+src/
+├── index.ts                  — public barrel
+├── testing.ts                — @repo/workspace/testing subpath export
+│
+├── doc/                      — top-level composition (3 classes)
+│   ├── WorkspaceDoc.ts       — one open workspace (owns Y.Doc + everything below)
+│   ├── WorkspacePage.ts      — per-page wrapper (owns one SceneGraph)
+│   └── WorkspaceIndex.ts     — separate Y.Doc listing all workspaces
+│
+├── indexes/                  — cross-page lookup indexes, kept in sync via NodeLifecycleHooks
+│   ├── BindingIndex.ts       — variablePath → BoundNodeRef[]
+│   └── ComponentRegistry.ts  — componentSet ids per page
+│
+├── undo/Undo.ts              — Y.UndoManager wrapper with labeled stack items
+└── persistence/Persistence.ts — y-indexeddb wrapper with StrictMode safety
+```
+
+The CRDT primitives (`SceneGraph`, `VariableStore`, `transact`, `FractionalIndex`, observer helpers, `NodeLifecycleHooks`) live in `@repo/engine` and are used directly.
+
+## Public API
+
+Canonical production entry point is the async factory:
+
+```ts
+import { WorkspaceDoc } from '@repo/workspace';
+
+const doc = await WorkspaceDoc.open({
+  workspaceId: 'w1',
+  workspaceName: 'My workspace',
+});
+// → y-indexeddb attached, initial sync awaited, default page seeded if empty
+```
+
+The sequencing guarantee is critical: **construct → attach → await sync → seed only if empty**. Never call `new WorkspaceDoc(...)` directly — the constructor is private. Seeding in the constructor would collide with persistence loading previously-saved state and cause duplicate-page accumulation on every re-entry (amplified 2× under React StrictMode). A concurrent-open coalescer ensures parallel `open()` calls on the same `workspaceId` share the same in-flight boot.
+
+Barrel exports from `./src/index.ts`:
+
+| Export | Purpose |
+|--------|---------|
+| `WorkspaceDoc`, `WorkspaceDocOptions` | top-level composition |
+| `workspaceDbName(id)` | canonical IDB database name — `designer-workspace-${id}` |
+| `WorkspacePage` | per-page wrapper |
+| `VariableBindingIndex`, `BoundNodeRef` | reverse index: variablePath → nodes |
+| `ComponentRegistry` | componentSet nodes per page |
+| `Undo`, `UNDO_STACK_LIMIT`, `UndoEvent`, `UndoEventHandler`, `UndoEventType`, `UndoStackItem` | undo manager |
+| `Persistence` | y-indexeddb wrapper |
+| `createWorkspaceIndex`, `WorkspaceIndex`, `WorkspaceIndexEntry` | cross-workspace listing |
+| `CanvasBackground`, `CanvasBackgroundPattern` | shared canvas background state |
+
+`SceneGraph`, `VariableStore`, `transact`, `NodeLifecycleHooks`, and the subscription listener types come from `@repo/engine/scene` / `@repo/engine/variables` directly — consumers import them from there, not from this barrel. The barrel currently also re-exports `SceneGraph` + `transact` + listener types for transitional compatibility; new code should import from engine.
+
+## Testing subpath
+
+```ts
+import { WorkspaceTesting } from '@repo/workspace/testing';
+
+const doc = await WorkspaceTesting.open({ workspaceId: 'w1' });
+// → in-memory, no persistence, seeded synchronously
+```
+
+Lives in `src/testing.ts` behind the `./testing` subpath export. Tests that need the persistence path use the regular `WorkspaceDoc.open()` with a unique `workspaceId` per test (IDB name is derived from the id, so distinct ids stay isolated).
+
+Never import `@repo/workspace/testing` from production code.
+
+## Data model
+
+### Y.Doc layout
+
+```
+ydoc
+├── meta               Y.Map<string, unknown>   — workspaceId, workspaceName, createdAt, updatedAt, storeVersion, baseFontSize
+├── pages              Y.Map<pageId, Y.Map>
+│     └── <pageId>     Y.Map                   — sys:id, sys:name, sys:index, sys:version, nodes
+│           └── nodes  Y.Map<nodeId, Y.Map>    — managed by engine's SceneGraph
+├── sets               Y.Map<setId, Y.Map>     — variable sets
+├── modes              Y.Map<modeId, Y.Map>    — variable modes
+├── collections        Y.Map<collectionId, Y.Map>
+├── activeModes        Y.Map<collectionId, modeId>   — shared theme context
+├── setStatuses        Y.Map<setId, 'enabled' | 'source' | 'disabled'>
+└── canvasBackground   Y.Map                   — { pattern, color }
+```
+
+Each page gets its own `SceneGraph` instance scoped to `page.nodes`. The variable store reads the five top-level Y.Maps (`sets` / `modes` / `collections` / `activeModes` / `setStatuses`).
+
+Node layout inside `yNodes.get(nodeId)` is documented in `@repo/engine/scene/keys.ts` — `sys:*` for identity + ordering, per-component prefixes (`transform:`, `appearance:`, `text:`, …) for scalars, bare keys (`fills`, `strokes`, `effects`, `points`, `path`, `bindings`, `variableModeOverrides`) for nested Y types.
+
+## Writes
+
+Every mutation goes through `transact(ydoc, origin, fn)` from `@repo/engine/scene`. The `WorkspaceDoc` exposes two wrappers that stamp the right origin for you:
+
+```ts
+// User-visible gesture — one labeled undo stack entry.
+doc.labeledTransact('Move', () => {
+  for (const id of selectedIds) {
+    page.sceneGraph.updateComponent(id, 'transform', { x: newX, y: newY });
+  }
+});
+
+// Live-preview gesture (pointermove). NOT tracked by undo. Paired with a
+// single labeledTransact on pointerup.
+doc.ephemeralTransact(() => {
+  page.sceneGraph.updateComponent(id, 'transform', { x, y });
+});
+```
+
+`labeledTransact` forces a step boundary via `stopCapturing()` so adjacent labeled transactions don't coalesce.
+
+## Undo
+
+Wraps `Y.UndoManager` with a stack cap (`UNDO_STACK_LIMIT = 100`) and a labeled-origin protocol. `peekUndoLabel()` / `peekRedoLabel()` return the top stack item's label for UI display. `on('stack-item-added' | 'stack-item-popped', cb)` for external subscribers.
+
+Per-user state like selection and editing caret is NOT in the Y.Doc. The web app attaches a sidecar in `useUndoSelectionSidecar` that snapshots `selectedIds` + `editingPathId` + caret into `stackItem.meta` on every add and restores on every pop — a workaround for `yjs#611` where meta isn't auto-carried when an item moves between stacks.
+
+Bootstrap writes (first-page seed) use a dedicated `{ kind: 'bootstrap' }` origin that the UndoManager is configured to ignore, so the initial page can't be reverted by the user's first Cmd+Z.
+
+## Cross-page indexes
+
+Kept in sync via per-page `NodeLifecycleHooks` (hook contract defined in `@repo/engine/scene`):
+
+- **`VariableBindingIndex`** — `variablePath → BoundNodeRef[]`. Used by variable propagation and rename-with-consumers. Maintains a reverse index `pageId:nodeId → Set<variablePath>` so `onNodeRemoved` is O(k) instead of O(all paths).
+- **`ComponentRegistry`** — `pageId → Set<componentSetId>`. Used by the renderer's `ComponentSetResizer` system.
+
+Both are wired in `WorkspaceDoc.bootstrapPage`: each page gets merged hooks from both indexes, attached via `SceneGraph.setHooks`. On page removal, both indexes drop the page's entries.
+
+## Persistence
+
+`Persistence` wraps `y-indexeddb` with two pieces of glue:
+
+- **StrictMode safety** — `attach()` is idempotent and returns the same whenSynced promise on a second invocation so React 19 double-mount doesn't double-hydrate.
+- **Canonical DB name** — `workspaceDbName(id)` derives the IndexedDB database name from the workspace id, so distinct workspaces get isolated stores.
+
+The `WorkspaceDoc.open()` factory attaches persistence and awaits `whenSynced` before handing the doc out — hooks and seeding run on a hydrated document, never a half-loaded one.
+
+## House rules
+
+- **Every mutation goes through `transact(...)`** (or `doc.labeledTransact` / `doc.ephemeralTransact`). Use a labeled transaction for user-visible actions so the undo label is set.
+- **Never attach `observeDeep` on an ancestor of `yNodes`** — use shallow `observe` + per-entity observers. (See the engine README's observer pipeline notes for why.)
+- **Hooks must not mutate synchronously**. Defer with `queueMicrotask()` if you must.
+- **Respect the constructor's privacy** — go through `WorkspaceDoc.open()` (production) or `WorkspaceTesting.open()` (tests).
+- **Shadow cache is reference-stable across unchanged slots** (managed by engine). When writing consumers, lean on `Object.is` comparisons.
+- **`Y.Array` entries inside fills/strokes/effects carry `sys:index`**. Use `sortedArrayEntriesBySysIndex` from `@repo/engine/scene` to read them in order.
+
+## Testing
+
+```bash
+pnpm workspace:test
+pnpm workspace:test:watch
+pnpm workspace:check-types
+```
+
+Tests use `WorkspaceTesting.open(...)` for ephemeral in-memory docs; the one persistence-regression test uses a UUID-prefixed `workspaceId` to isolate its IDB scope.

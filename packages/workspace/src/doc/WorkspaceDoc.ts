@@ -1,0 +1,705 @@
+/**
+ * Top-level composition. Owns the Y.Doc for one workspace. Composes:
+ *   - WorkspacePage per page (each wraps a SceneGraph)
+ *   - VariableStore (sets/modes/collections/activeModes/setStatuses)
+ *   - BindingIndex + ComponentRegistry (cross-page via per-page hooks)
+ *   - Undo (Y.UndoManager with all relevant maps in scope)
+ *   - Persistence (optional y-indexeddb binding)
+ *
+ * The `WorkspaceDoc` instance itself is passed as the default transaction
+ * origin, so the UndoManager tracks all local writes. Writes that should
+ * appear as a single named item in the undo stack go through
+ * `labeledTransact(label, fn)` which carries a structured `LocalOrigin`.
+ */
+
+import * as Y from 'yjs';
+import type { NodeLifecycleHooks } from '@repo/engine/scene';
+import { VariableBindingIndex } from '../indexes/BindingIndex';
+import { ComponentRegistry } from '../indexes/ComponentRegistry';
+import { Persistence } from '../persistence/Persistence';
+import { Undo } from '../undo/Undo';
+import { VariableStore } from '@repo/engine/variables';
+import { WorkspacePage } from './WorkspacePage';
+import { createRefCountedPool } from '@repo/shared/utils/refCountedPool';
+import { transact, type LocalOrigin } from '@repo/engine/scene';
+import { indexAfter } from '@repo/engine/scene';
+import {
+  COMPONENT_SET_DEFAULT_VARIANT_ID,
+  INSTANCE_ACTIVE_VARIANT_ID,
+  INSTANCE_MAIN_COMPONENT_ID,
+  NODES,
+  SYS_ID,
+  SYS_INDEX,
+  SYS_NAME,
+  SYS_PARENT_ID,
+  SYS_VERSION,
+} from '@repo/engine/scene';
+
+const META = 'meta';
+const PAGES = 'pages';
+const SETS = 'sets';
+const MODES = 'modes';
+const COLLECTIONS = 'collections';
+const ACTIVE_MODES = 'activeModes';
+const SET_STATUSES = 'setStatuses';
+const CANVAS_BACKGROUND = 'canvasBackground';
+const CANVAS_BG_PATTERN = 'pattern';
+const CANVAS_BG_COLOR = 'color';
+const META_WORKSPACE_ID = 'workspaceId';
+const META_WORKSPACE_NAME = 'workspaceName';
+const META_UPDATED_AT = 'updatedAt';
+const META_CREATED_AT = 'createdAt';
+const META_STORE_VERSION = 'storeVersion';
+const META_BASE_FONT_SIZE = 'baseFontSize';
+
+export type CanvasBackgroundPattern = 'dots' | 'plain';
+
+export interface CanvasBackground {
+  pattern: CanvasBackgroundPattern;
+  color: string;
+}
+
+const DEFAULT_CANVAS_BACKGROUND: CanvasBackground = {
+  pattern: 'dots',
+  color: '#f6f7f8',
+};
+
+export interface WorkspaceDocOptions {
+  workspaceId: string;
+  workspaceName?: string;
+}
+
+/**
+ * Canonical IndexedDB database name for a workspace id. Centralised so web
+ * consumers that need to directly drop the db (e.g. "delete workspace" UX)
+ * don't duplicate the naming convention.
+ */
+export function workspaceDbName(workspaceId: string): string {
+  return `designer-workspace-${workspaceId}`;
+}
+
+const BOOTSTRAP_ORIGIN: LocalOrigin = { kind: 'bootstrap' };
+const DRAG_ORIGIN: LocalOrigin = { kind: 'drag' };
+
+/**
+ * Coalesces concurrent `WorkspaceDoc.open()` calls for the same workspace
+ * id into one shared instance. React 19 StrictMode double-mounts effects
+ * in dev, so `useBootstrapWorkspace` fires `open()` twice in parallel;
+ * without coalescing, each call would build its own `IndexeddbPersistence`,
+ * run `bootstrapIfEmpty` independently, and seed a duplicate page on
+ * every refresh.
+ *
+ * The pool also defers teardown briefly so a release-then-reacquire (the
+ * StrictMode unmount→remount sequence even when destroy fires before the
+ * second open) reuses the same instance — preventing the worse failure
+ * mode where UI hooks bind to one graph while writes land on another.
+ */
+const docPool = createRefCountedPool<WorkspaceDoc>();
+
+export class WorkspaceDoc {
+  readonly ydoc: Y.Doc;
+  readonly bindingIndex: VariableBindingIndex;
+  readonly componentRegistry: ComponentRegistry;
+  readonly variableStore: VariableStore;
+
+  private _undo: Undo | null = null;
+  /** Y.UndoManager wrapper. Available after the constructor returns; during
+   *  bootstrap (before the manager is built), reads throw. */
+  get undo(): Undo {
+    if (!this._undo) {
+      throw new Error('WorkspaceDoc.undo accessed before initialization');
+    }
+    return this._undo;
+  }
+
+  private readonly pages = new Map<string, WorkspacePage>();
+  private readonly pageObserver: () => void;
+  /**
+   * Per-page shallow observers for SYS_NAME / SYS_INDEX changes. Attached in
+   * `bootstrapPage`, detached in `reconcilePages` when a page is removed.
+   * Must be `observe` (not `observeDeep`) on each yPage — using `observeDeep`
+   * on the yPages registry poisons the SceneGraph's `yNodes.observeDeep` by
+   * turning its event paths into absolute paths (Yjs quirk: when an ancestor
+   * is observeDeep, inner observers receive paths relative to the ancestor
+   * instead of relative to themselves).
+   */
+  private readonly pageMetaObservers = new Map<string, () => void>();
+  private readonly yMeta: Y.Map<unknown>;
+  private readonly yPages: Y.Map<Y.Map<unknown>>;
+  private readonly yCanvasBackground: Y.Map<unknown>;
+  private readonly canvasBackgroundListeners = new Set<() => void>();
+  private readonly canvasBackgroundObserver: () => void;
+  /** Reference-stable snapshot of the canvas background; invalidated by the
+   *  Y observer so `useSyncExternalStore` consumers don't loop. */
+  private canvasBackgroundCache: CanvasBackground | null = null;
+  private readonly workspaceId: string;
+  private readonly workspaceName: string;
+  private persistence?: Persistence;
+  private destroyed = false;
+  private sortedPagesCache: readonly WorkspacePage[] | null = null;
+  private readonly pageListListeners = new Set<() => void>();
+
+  /**
+   * Open a `WorkspaceDoc` backed by y-indexeddb. This is the canonical entry
+   * point for production — persistence is always attached, the initial sync
+   * is awaited, and the doc is seeded with a default page ONLY when the
+   * underlying IDB is empty.
+   *
+   * Sequencing guarantee: construct → attach → wait for sync → seed-if-empty.
+   * This prevents the duplicate-page bug where a constructor-time seed would
+   * collide with persisted state on subsequent visits (amplified 2× under
+   * React StrictMode effects).
+   *
+   * Tests that want an isolated, in-memory doc should use
+   * `WorkspaceTesting.open(...)` from `@repo/workspace/testing`.
+   */
+  static open(opts: WorkspaceDocOptions): Promise<WorkspaceDoc> {
+    return docPool.acquire(opts.workspaceId, async () => {
+      const doc = new WorkspaceDoc(opts);
+      await doc.attachPersistence(workspaceDbName(opts.workspaceId));
+      return doc;
+    });
+  }
+
+  /**
+   * @internal
+   *
+   * Test-only factory. Attaches NO persistence — state lives in memory for
+   * the instance's lifetime. Exposed publicly on the class solely because
+   * it needs access to the private constructor; production code must NEVER
+   * call this (it silently drops all user data on refresh).
+   *
+   * Import `WorkspaceTesting` from `@repo/workspace/testing` and call its
+   * `.open(...)` — the subpath export keeps test-only usage visible in
+   * imports and lintable.
+   */
+  static async __openInMemoryForTesting(opts: WorkspaceDocOptions): Promise<WorkspaceDoc> {
+    const doc = new WorkspaceDoc(opts);
+    doc.bootstrapIfEmpty();
+    return doc;
+  }
+
+  /**
+   * Low-level constructor. Prefer `WorkspaceDoc.open(...)` — it handles
+   * seeding and persistence lifecycle correctly.
+   *
+   * Direct construction yields an un-seeded doc; callers must invoke
+   * `bootstrapIfEmpty()` (cold start) or `attachPersistence()` (hot start)
+   * before reading pages. This constructor remains exposed only for tests
+   * that need to observe the pre-seed state.
+   */
+  private constructor(opts: WorkspaceDocOptions) {
+    this.ydoc = new Y.Doc();
+    this.workspaceId = opts.workspaceId;
+    this.workspaceName = opts.workspaceName ?? 'Untitled';
+
+    // Initialize top-level maps (cold docs).
+    const yMeta = this.ydoc.getMap<unknown>(META);
+    const yPages = this.ydoc.getMap<Y.Map<unknown>>(PAGES);
+    const ySets = this.ydoc.getMap<Y.Map<unknown>>(SETS);
+    const yModes = this.ydoc.getMap<Y.Map<unknown>>(MODES);
+    const yCollections = this.ydoc.getMap<Y.Map<unknown>>(COLLECTIONS);
+    // Per-collection active mode selection and derived per-set status. Shared
+    // across clients — matches Figma/Penpot behavior where theme context is
+    // part of the document, not per-user UI state.
+    const yActiveModes = this.ydoc.getMap<string>(ACTIVE_MODES);
+    const ySetStatuses = this.ydoc.getMap<string>(SET_STATUSES);
+    const yCanvasBackground = this.ydoc.getMap<unknown>(CANVAS_BACKGROUND);
+    this.yMeta = yMeta;
+    this.yPages = yPages;
+    this.yCanvasBackground = yCanvasBackground;
+
+    this.bindingIndex = new VariableBindingIndex();
+    this.componentRegistry = new ComponentRegistry();
+
+    this.variableStore = new VariableStore(
+      this.ydoc,
+      ySets,
+      yModes,
+      yCollections,
+      yActiveModes,
+      ySetStatuses,
+      this,
+    );
+
+    // Bootstrap any pre-existing pages in the empty doc. For cold-start with
+    // no persistence, `bootstrapIfEmpty` below will seed meta + default page;
+    // the post-seed observer fires `reconcilePages` which bootstraps the new
+    // page. For hot-start with persistence, the persisted pages get bootstrapped
+    // by a second `bootstrapIfEmpty` call after sync (it no-ops on seeding and
+    // `reconcilePages` picks up the loaded pages).
+    yPages.forEach((yPage, id) => {
+      this.bootstrapPage(id, yPage);
+    });
+
+    // Observe page add/remove at the registry level ONLY. Per-page name/index
+    // changes are observed via shallow `observe` on each individual yPage
+    // (wired in `bootstrapPage`). Using `observeDeep` here would pollute
+    // SceneGraph's own `yNodes.observeDeep` path semantics (Yjs delivers
+    // paths relative to the outermost observed ancestor).
+    this.pageObserver = () => {
+      this.reconcilePages(yPages);
+      this.notifyPageListListeners();
+    };
+    yPages.observe(this.pageObserver);
+
+    this.canvasBackgroundObserver = () => this.notifyCanvasBackgroundListeners();
+    this.yCanvasBackground.observe(this.canvasBackgroundObserver);
+
+    // UndoManager scope covers everything in the doc. Y.UndoManager accepts
+    // heterogeneous AbstractType instances; we widen to AbstractType<unknown>
+    // because the different Y.Map value types don't unify otherwise.
+    const scope: Y.AbstractType<unknown>[] = [
+      ...[...this.pages.values()].map((p) => p.yNodes as Y.AbstractType<unknown>),
+      ySets as Y.AbstractType<unknown>,
+      yModes as Y.AbstractType<unknown>,
+      yCollections as Y.AbstractType<unknown>,
+      yActiveModes as Y.AbstractType<unknown>,
+      ySetStatuses as Y.AbstractType<unknown>,
+      yMeta as Y.AbstractType<unknown>,
+      yCanvasBackground as Y.AbstractType<unknown>,
+    ];
+    this._undo = new Undo(scope, this);
+
+    // IMPORTANT: we do NOT seed the doc in the constructor. Seeding must
+    // happen AFTER `attachPersistence` has synced the IndexedDB state, so
+    // that constructor-time seeding doesn't collide with persisted pages
+    // and produce duplicates on subsequent visits (each visit would add a
+    // fresh seed page UUID on top of the persisted ones, then Yjs merges
+    // both, leading to N+1 pages per visit — plus 2× under React StrictMode).
+    //
+    // Cold-start callers that don't use persistence must call
+    // `bootstrapIfEmpty()` explicitly right after construction.
+    // `attachPersistence()` calls it automatically once the sync resolves.
+  }
+
+  /**
+   * Bind an IndexedDB provider. Resolves when initial sync is done.
+   * Failures (private browsing, quota, unsupported) are logged and the doc
+   * continues to run without a local cache.
+   *
+   * Private — call `WorkspaceDoc.open({ ..., persistence: { dbName } })`
+   * instead. The open-time factory guarantees correct sequencing of
+   * construct → attach → sync → seed.
+   */
+  private async attachPersistence(dbName: string): Promise<void> {
+    if (this.destroyed) return;
+    if (this.persistence) return;
+    try {
+      this.persistence = new Persistence(dbName, this.ydoc);
+      await this.persistence.whenSynced();
+      if (this.destroyed) {
+        await this.persistence.destroy();
+        return;
+      }
+      // Post-sync: if the persisted doc was empty, seed defaults. If it had
+      // content, the guard skips seeding and the loaded pages are already
+      // bootstrapped via the pages observer.
+      this.bootstrapIfEmpty();
+    } catch (err) {
+      console.error('[WorkspaceDoc] Persistence failed; continuing without local cache', err);
+      this.persistence = undefined;
+    }
+  }
+
+  hasPersistence(): boolean {
+    return !!this.persistence;
+  }
+
+  /**
+   * Run a write that should appear as a single labeled entry in the undo
+   * stack. Builds a transient `LocalOrigin` carrying the label, registers
+   * it with the UndoManager so the transaction is tracked, runs `fn`, then
+   * unregisters the origin. The stack-item-added handler reads the label
+   * off the origin and stamps it onto `stackItem.meta`.
+   *
+   * Industry-standard pattern (CodeMirror/ProseMirror transaction meta).
+   * A step boundary is forced via `stopCapturing()` so this mutation
+   * doesn't coalesce with whatever was captured immediately before.
+   */
+  labeledTransact<T>(label: string, fn: () => T): T {
+    const origin: LocalOrigin = { kind: 'local', label, host: this };
+    const undo = this.undo;
+    undo.stopCapturing();
+    undo.addTrackedOrigin(origin);
+    let out!: T;
+    try {
+      transact(this.ydoc, origin, () => {
+        out = fn();
+      });
+    } finally {
+      undo.removeTrackedOrigin(origin);
+    }
+    return out;
+  }
+
+  /**
+   * Run a write that should NOT appear in the undo stack. Used by live-preview
+   * gesture ticks (drag/resize) to mutate the scene graph every frame without
+   * polluting history — the `drag` origin is never added to UndoManager's
+   * tracked set, so the manager skips these transactions.
+   *
+   * On `pointerup`, the gesture pairs one `ephemeralTransact(revert)` with
+   * one `labeledTransact('Move', reapply)` to land the whole gesture as a
+   * single A→B stack item.
+   *
+   * Yjs flattens nested transactions — inner `SceneGraph` mutations (which
+   * themselves call `transact(ydoc, workspaceDoc, …)`) inherit the outermost
+   * origin, so the `drag` tag propagates without the engine needing to know.
+   */
+  ephemeralTransact(fn: () => void): void {
+    transact(this.ydoc, DRAG_ORIGIN, fn);
+  }
+
+  // --- Pages ---
+
+  getPages(): readonly WorkspacePage[] {
+    if (this.sortedPagesCache) return this.sortedPagesCache;
+    const sorted = [...this.pages.values()].sort((a, b) =>
+      a.index < b.index ? -1 : a.index > b.index ? 1 : 0,
+    );
+    this.sortedPagesCache = sorted;
+    return sorted;
+  }
+
+  getPage(id: string): WorkspacePage | undefined {
+    return this.pages.get(id);
+  }
+
+  addPage(name: string): string {
+    const id = `page-${crypto.randomUUID()}`;
+    transact(this.ydoc, this, () => {
+      const yPage = new Y.Map<unknown>();
+      yPage.set(SYS_ID, id);
+      yPage.set(SYS_NAME, name);
+      yPage.set(SYS_INDEX, indexAfter(this.lastPageIndex()));
+      yPage.set(SYS_VERSION, 1);
+      yPage.set(NODES, new Y.Map<Y.Map<unknown>>());
+      this.ydoc.getMap<Y.Map<unknown>>(PAGES).set(id, yPage);
+    });
+    return id;
+  }
+
+  removePage(id: string): void {
+    transact(this.ydoc, this, () => {
+      this.ydoc.getMap<Y.Map<unknown>>(PAGES).delete(id);
+    });
+  }
+
+  renamePage(id: string, name: string): void {
+    transact(this.ydoc, this, () => {
+      const yPage = this.ydoc.getMap<Y.Map<unknown>>(PAGES).get(id);
+      yPage?.set(SYS_NAME, name);
+    });
+  }
+
+  /**
+   * Reassign fractional `SYS_INDEX` values for each page in the given order.
+   * Pages not present in `newOrder` keep their existing index. Mirrors
+   * `SceneGraph.reorderChildren`.
+   */
+  reorderPages(newOrder: readonly string[]): void {
+    transact(this.ydoc, this, () => {
+      const yPages = this.ydoc.getMap<Y.Map<unknown>>(PAGES);
+      let prev: string | null = null;
+      for (const id of newOrder) {
+        const yPage = yPages.get(id);
+        if (!yPage) continue;
+        const next = indexAfter(prev);
+        yPage.set(SYS_INDEX, next);
+        prev = next;
+      }
+    });
+  }
+
+  /**
+   * Deep-clone a page with fresh node ids. Walks every entry in the source
+   * page's `yNodes` and rebuilds each node Y.Map by copying primitives and
+   * recreating nested Y-types (Y.Map, Y.Array, Y.Text) — nested Y-types
+   * cannot be attached to two parents.
+   *
+   * Node ids are regenerated via `crypto.randomUUID()` and `SYS_PARENT_ID`
+   * plus any cross-node references (`componentSet.defaultVariantId`,
+   * `instance.mainComponentId` / `activeVariantId`) are remapped through the
+   * `oldId → newId` map so the new page's hierarchy is self-contained.
+   *
+   * Returns the new page id.
+   */
+  duplicatePage(id: string, newName?: string): string {
+    const newPageId = `page-${crypto.randomUUID()}`;
+    transact(this.ydoc, this, () => {
+      const yPages = this.ydoc.getMap<Y.Map<unknown>>(PAGES);
+      const source = yPages.get(id);
+      if (!source) return;
+
+      const sourceNodes = source.get(NODES) as Y.Map<Y.Map<unknown>> | undefined;
+      const sourceName = (source.get(SYS_NAME) as string | undefined) ?? 'Untitled';
+
+      // Pre-compute id remap so parent/ref rewrites can be done in a single pass.
+      const idMap = new Map<string, string>();
+      if (sourceNodes) {
+        for (const oldId of sourceNodes.keys()) {
+          idMap.set(oldId, crypto.randomUUID());
+        }
+      }
+
+      const newYNodes = new Y.Map<Y.Map<unknown>>();
+      const yPage = new Y.Map<unknown>();
+      yPage.set(SYS_ID, newPageId);
+      yPage.set(SYS_NAME, newName ?? `${sourceName} copy`);
+      yPage.set(SYS_INDEX, indexAfter(this.lastPageIndex()));
+      yPage.set(SYS_VERSION, 1);
+      yPage.set(NODES, newYNodes);
+      // Attach to the doc first so subsequent nested sets have a live parent.
+      yPages.set(newPageId, yPage);
+
+      if (sourceNodes) {
+        sourceNodes.forEach((yNode, oldId) => {
+          const newId = idMap.get(oldId)!;
+          // Read remap-relevant fields from the SOURCE before cloning — the
+          // cloned Y.Map must be attached to its parent before any reads/writes
+          // on it, so we gather the remap inputs from the source first.
+          const oldParent = yNode.get(SYS_PARENT_ID) as string | null | undefined;
+          const oldDefaultVariant = yNode.get(COMPONENT_SET_DEFAULT_VARIANT_ID) as string | undefined;
+          const oldMainComponent = yNode.get(INSTANCE_MAIN_COMPONENT_ID) as string | undefined;
+          const oldActiveVariant = yNode.get(INSTANCE_ACTIVE_VARIANT_ID) as string | undefined;
+
+          const cloned = deepCloneYMap(yNode);
+          // Attach before mutating to ensure Y-internal state is valid.
+          newYNodes.set(newId, cloned);
+
+          cloned.set(SYS_ID, newId);
+          cloned.set(SYS_PARENT_ID, oldParent ? idMap.get(oldParent) ?? oldParent : null);
+          if (oldDefaultVariant !== undefined) {
+            cloned.set(COMPONENT_SET_DEFAULT_VARIANT_ID, idMap.get(oldDefaultVariant) ?? oldDefaultVariant);
+          }
+          if (oldMainComponent !== undefined) {
+            // Instances may point at a component in another page — only remap
+            // when the target was inside the duplicated page.
+            cloned.set(INSTANCE_MAIN_COMPONENT_ID, idMap.get(oldMainComponent) ?? oldMainComponent);
+          }
+          if (oldActiveVariant !== undefined) {
+            cloned.set(INSTANCE_ACTIVE_VARIANT_ID, idMap.get(oldActiveVariant) ?? oldActiveVariant);
+          }
+        });
+      }
+    });
+    return newPageId;
+  }
+
+  /**
+   * Subscribe to page-list changes (add/remove/rename). Fires after the
+   * internal reconcile has processed the Y.Doc event, so
+   * `getPages()` already reflects the new state.
+   */
+  subscribePages(cb: () => void): () => void {
+    this.pageListListeners.add(cb);
+    return () => this.pageListListeners.delete(cb);
+  }
+
+  // --- Canvas background (shared doc state) ---
+
+  getCanvasBackground(): CanvasBackground {
+    if (this.canvasBackgroundCache) return this.canvasBackgroundCache;
+    const pattern = this.yCanvasBackground.get(CANVAS_BG_PATTERN) as CanvasBackgroundPattern | undefined;
+    const color = this.yCanvasBackground.get(CANVAS_BG_COLOR) as string | undefined;
+    this.canvasBackgroundCache = {
+      pattern: pattern ?? DEFAULT_CANVAS_BACKGROUND.pattern,
+      color: color ?? DEFAULT_CANVAS_BACKGROUND.color,
+    };
+    return this.canvasBackgroundCache;
+  }
+
+  setCanvasBackground(partial: Partial<CanvasBackground>): void {
+    transact(this.ydoc, this, () => {
+      if (partial.pattern !== undefined) {
+        this.yCanvasBackground.set(CANVAS_BG_PATTERN, partial.pattern);
+      }
+      if (partial.color !== undefined) {
+        this.yCanvasBackground.set(CANVAS_BG_COLOR, partial.color);
+      }
+    });
+  }
+
+  subscribeCanvasBackground(cb: () => void): () => void {
+    this.canvasBackgroundListeners.add(cb);
+    return () => this.canvasBackgroundListeners.delete(cb);
+  }
+
+  // --- Teardown ---
+
+  destroy(): Promise<void> {
+    if (this.destroyed) return Promise.resolve();
+    return docPool.release(this.workspaceId, () => this.teardown());
+  }
+
+  private async teardown(): Promise<void> {
+    if (this.destroyed) return;
+    this.destroyed = true;
+    this.yPages.unobserve(this.pageObserver);
+    this.yCanvasBackground.unobserve(this.canvasBackgroundObserver);
+    for (const [id, observer] of this.pageMetaObservers) {
+      this.yPages.get(id)?.unobserve(observer);
+    }
+    this.pageMetaObservers.clear();
+    for (const page of this.pages.values()) page.destroy();
+    this.pages.clear();
+    this._undo?.destroy();
+    this.variableStore.destroy();
+    await this.persistence?.destroy();
+    this.ydoc.destroy();
+  }
+
+  // --- Internals ---
+
+  /**
+   * Seeds meta + a default page if (and only if) the underlying Y.Doc is
+   * empty. Idempotent — no-op when pages or meta already exist.
+   *
+   * Private — triggered from `open()` (cold start) or `attachPersistence()`
+   * (hot start). External callers should use `WorkspaceDoc.open(...)`.
+   *
+   * Writes use a dedicated `BOOTSTRAP_ORIGIN` so `Y.UndoManager` (trackedOrigin
+   * is `this`) skips them — user's first undo can't revert seeding.
+   */
+  private bootstrapIfEmpty(): void {
+    if (this.destroyed) return;
+    if (this.yMeta.size > 0 || this.yPages.size > 0) return;
+    const pageId = `page-${crypto.randomUUID()}`;
+    transact(this.ydoc, BOOTSTRAP_ORIGIN, () => {
+      this.yMeta.set(META_WORKSPACE_ID, this.workspaceId);
+      this.yMeta.set(META_WORKSPACE_NAME, this.workspaceName);
+      this.yMeta.set(META_CREATED_AT, Date.now());
+      this.yMeta.set(META_UPDATED_AT, Date.now());
+      this.yMeta.set(META_STORE_VERSION, 1);
+      this.yMeta.set(META_BASE_FONT_SIZE, 16);
+      const yPage = new Y.Map<unknown>();
+      yPage.set(SYS_ID, pageId);
+      yPage.set(SYS_NAME, 'Page 1');
+      yPage.set(SYS_INDEX, indexAfter(null));
+      yPage.set(SYS_VERSION, 1);
+      yPage.set(NODES, new Y.Map<Y.Map<unknown>>());
+      this.yPages.set(pageId, yPage);
+      if (this.yCanvasBackground.size === 0) {
+        this.yCanvasBackground.set(CANVAS_BG_PATTERN, DEFAULT_CANVAS_BACKGROUND.pattern);
+        this.yCanvasBackground.set(CANVAS_BG_COLOR, DEFAULT_CANVAS_BACKGROUND.color);
+      }
+    });
+  }
+
+  private bootstrapPage(id: string, yPage: Y.Map<unknown>): void {
+    const page = new WorkspacePage(this.ydoc, yPage, this);
+    this.pages.set(id, page);
+    // Register the page's yNodes as an undo scope before any hooks run. For
+    // the constructor path, `this._undo` isn't assigned yet — initial pages
+    // are instead scoped via the `scope` array passed to `new Undo(...)`. For
+    // `reconcilePages` (runtime page add), the UndoManager exists and accepts
+    // scope additions mid-transaction per Yjs docs — this ensures node adds
+    // in the same transaction that created the page are tracked.
+    if (this._undo) this._undo.addToScope(page.yNodes as Y.AbstractType<unknown>);
+    // Shallow observer: sys:name / sys:index changes on this yPage trigger a
+    // page-list re-sort and listener fan-out. Must be `observe` (not
+    // `observeDeep`) to avoid polluting SceneGraph's nested path semantics.
+    const metaObserver = () => this.notifyPageListListeners();
+    yPage.observe(metaObserver);
+    this.pageMetaObservers.set(id, metaObserver);
+    // Merge per-page hooks from both cross-page indexes.
+    const bindingHooks = this.bindingIndex.createHooksForPage(id, () => page.sceneGraph);
+    const registryHooks = this.componentRegistry.createHooksForPage(id, () => page.sceneGraph);
+    page.setHooks(mergeHooks(bindingHooks, registryHooks));
+    // Rebuild indexes against any pre-existing content (cold-loaded pages).
+    this.bindingIndex.rebuildPage(id, page.sceneGraph);
+    this.componentRegistry.rebuildPage(id, page.sceneGraph);
+  }
+
+  private notifyPageListListeners(): void {
+    // Invalidate sort cache — rename or reorder can change the order.
+    this.sortedPagesCache = null;
+    for (const cb of [...this.pageListListeners]) cb();
+  }
+
+  private notifyCanvasBackgroundListeners(): void {
+    this.canvasBackgroundCache = null;
+    for (const cb of [...this.canvasBackgroundListeners]) cb();
+  }
+
+  private reconcilePages(yPages: Y.Map<Y.Map<unknown>>): void {
+    const liveIds = new Set([...yPages.keys()]);
+    for (const id of this.pages.keys()) {
+      if (!liveIds.has(id)) {
+        this.bindingIndex.removePage(id);
+        this.componentRegistry.removePage(id);
+        const observer = this.pageMetaObservers.get(id);
+        if (observer) {
+          // The yPage is already detached; unobserve is a no-op but safe.
+          this.pageMetaObservers.delete(id);
+        }
+        this.pages.get(id)!.destroy();
+        this.pages.delete(id);
+      }
+    }
+    yPages.forEach((yPage, id) => {
+      if (!this.pages.has(id)) {
+        this.bootstrapPage(id, yPage);
+      }
+    });
+    this.sortedPagesCache = null;
+  }
+
+  private lastPageIndex(): string | null {
+    const pages = this.getPages();
+    return pages.length > 0 ? pages[pages.length - 1]!.index || null : null;
+  }
+}
+
+/**
+ * Deep-clone a Y.Map, recreating any nested Y.Map / Y.Array / Y.Text values.
+ * Plain JSON values are copied via structured-clone (JSON round-trip is used
+ * as a safe universal fallback since Y stored values are always JSON-shaped).
+ *
+ * A Y-type cannot be attached to two parents, so we cannot just re-set the
+ * original child on a new map — we have to reconstruct each nested type.
+ */
+function deepCloneYMap(src: Y.Map<unknown>): Y.Map<unknown> {
+  const dst = new Y.Map<unknown>();
+  src.forEach((value, key) => {
+    dst.set(key, cloneYValue(value));
+  });
+  return dst;
+}
+
+function cloneYValue(value: unknown): unknown {
+  if (value instanceof Y.Map) {
+    return deepCloneYMap(value as Y.Map<unknown>);
+  }
+  if (value instanceof Y.Array) {
+    const out = new Y.Array<unknown>();
+    const items: unknown[] = [];
+    for (const item of value as Y.Array<unknown>) items.push(cloneYValue(item));
+    if (items.length) out.push(items);
+    return out;
+  }
+  if (value instanceof Y.Text) {
+    return new Y.Text(value.toString());
+  }
+  if (value === null || typeof value !== 'object') return value;
+  // Plain JSON-shaped value (array of primitives, object, etc.).
+  return JSON.parse(JSON.stringify(value));
+}
+
+function mergeHooks(a: NodeLifecycleHooks, b: NodeLifecycleHooks): NodeLifecycleHooks {
+  return {
+    onNodeAdded: (node) => {
+      a.onNodeAdded?.(node);
+      b.onNodeAdded?.(node);
+    },
+    onNodeRemoved: (id, node) => {
+      a.onNodeRemoved?.(id, node);
+      b.onNodeRemoved?.(id, node);
+    },
+    onComponentChanged: (id, key) => {
+      a.onComponentChanged?.(id, key);
+      b.onComponentChanged?.(id, key);
+    },
+  };
+}

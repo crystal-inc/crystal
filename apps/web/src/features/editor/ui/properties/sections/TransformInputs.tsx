@@ -1,10 +1,10 @@
 import type { ReactNode } from 'react';
 import { RotateCw } from 'lucide-react';
-import { ScrubInput } from '@repo/ui-kit/inputs/ScrubInput';
 import type { ContainerSizingMode } from '@repo/engine/layout';
 import { useTransform } from '../hooks/useTransform';
 import { useAutoLayout } from '../hooks/useAutoLayout';
 import { Properties } from '../index';
+import { PropertyInput } from '../inputs';
 import { HugIcon } from './icons/HugIcon';
 import { FixedIcon } from './icons/FixedIcon';
 
@@ -72,12 +72,12 @@ export function TransformInputs({ nodeId }: { nodeId: string }) {
     <Properties.Section label='Position'>
       <Properties.Stack>
         <Properties.Grid>
-          <ScrubInput label='X' value={x} onChange={setX} />
-          <ScrubInput label='Y' value={y} onChange={setY} />
-          <ScrubInput label={wLabel} value={width} onChange={setWidth} readOnly={isLineOrArrow} min={1} />
-          <ScrubInput label={hLabel} value={height} onChange={setHeight} readOnly={isLineOrArrow} min={1} />
+          <PropertyInput nodeId={nodeId} target={{ kind: 'transform', field: 'x' }} label='X' value={x} onChange={setX} />
+          <PropertyInput nodeId={nodeId} target={{ kind: 'transform', field: 'y' }} label='Y' value={y} onChange={setY} />
+          <PropertyInput nodeId={nodeId} target={{ kind: 'transform', field: 'width' }} label={wLabel} value={width} onChange={setWidth} readOnly={isLineOrArrow} min={1} />
+          <PropertyInput nodeId={nodeId} target={{ kind: 'transform', field: 'height' }} label={hLabel} value={height} onChange={setHeight} readOnly={isLineOrArrow} min={1} />
         </Properties.Grid>
-        <ScrubInput label={<RotateCw size={12} />} value={rotation} onChange={setRotation} suffix='°' />
+        <PropertyInput label={<RotateCw size={12} />} value={rotation} onChange={setRotation} suffix='°' />
       </Properties.Stack>
     </Properties.Section>
   );

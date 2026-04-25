@@ -1,0 +1,337 @@
+import type { RGBA, GradientPaint } from '@repo/paint';
+
+// --- Variable type discriminants ---
+
+export type AtomicVariableType =
+  | 'color' | 'number' | 'boolean' | 'string'
+  | 'dimension' | 'opacity'
+  | 'sizing' | 'spacing'
+  | 'borderRadius' | 'borderWidth'
+  | 'fontSize' | 'lineHeight' | 'letterSpacing' | 'paragraphSpacing'
+  | 'fontFamily' | 'fontWeight'
+  | 'textCase' | 'textDecoration'
+  | 'duration' | 'cubicBezier'
+  | 'asset' | 'other';
+
+export type CompositeVariableType =
+  | 'typography' | 'boxShadow' | 'border' | 'composition' | 'gradient' | 'transition';
+
+export type VariableType = AtomicVariableType | CompositeVariableType;
+
+// --- TypedValue<T> — type-safe variable values ---
+
+/**
+ * Color space used by ColorOperation. `srgb`/`hsl`/`lch` map to culori
+ * native modes; `p3` round-trips through culori's `p3` mode for mix.
+ *
+ * NOTE: lighten/darken always use OKLCH internally (perceptually uniform —
+ * produces better-looking results across the board) and ignore `space`.
+ * Only `mix` honours the requested space via culori.interpolate. This is
+ * documented in applyColorOperation.
+ */
+export type ColorSpace = 'srgb' | 'hsl' | 'lch' | 'p3';
+
+/**
+ * A post-processing operation applied to a base color TypedValue to produce
+ * a derived color. Matches Tokens Studio's `$extensions.studio.tokens.modify`
+ * convention on export.
+ *
+ * `amount` is itself a `TypedValue<'number'>` so modifiers can reference
+ * other variables (e.g. a "hover" alpha variable).
+ */
+export type ColorOperation =
+  | { type: 'lighten'; amount: TypedValue<'number'>; space: ColorSpace }
+  | { type: 'darken'; amount: TypedValue<'number'>; space: ColorSpace }
+  | { type: 'alpha'; amount: TypedValue<'number'>; space: ColorSpace }
+  | { type: 'mix'; amount: TypedValue<'number'>; space: ColorSpace; mixWith: TypedValue<'color'> };
+
+export type TypedValue<T extends VariableType> = T extends 'color'
+  ? (
+      | { kind: 'raw'; value: ResolvedValueFor<T> }
+      | { kind: 'reference'; path: string; expectedType: T }
+      | { kind: 'expression'; expr: string; expectedType: T }
+      | { kind: 'modifier'; base: TypedValue<'color'>; operation: ColorOperation }
+    )
+  : (
+      | { kind: 'raw'; value: ResolvedValueFor<T> }
+      | { kind: 'reference'; path: string; expectedType: T }
+      | { kind: 'expression'; expr: string; expectedType: T }
+    );
+
+// Maps variable type → concrete raw value type
+// For composites: raw = AUTHORING format (with nested TypedValue fields)
+// Resolution produces separate RESOLVED types
+export type ResolvedValueFor<T extends VariableType> =
+  T extends 'color' ? RGBA :
+  T extends 'dimension' | 'sizing' | 'spacing' | 'borderRadius' | 'borderWidth' | 'fontSize' | 'lineHeight' | 'letterSpacing' | 'paragraphSpacing' ? number :
+  T extends 'number' ? number :
+  T extends 'opacity' ? number :
+  T extends 'boolean' ? boolean :
+  T extends 'string' ? string :
+  T extends 'fontFamily' ? string | string[] :
+  T extends 'fontWeight' ? number | string :
+  T extends 'textCase' ? 'none' | 'uppercase' | 'lowercase' | 'capitalize' :
+  T extends 'textDecoration' ? 'none' | 'underline' | 'strikethrough' :
+  T extends 'asset' ? string :
+  T extends 'other' ? string :
+  T extends 'duration' ? number :
+  T extends 'cubicBezier' ? [number, number, number, number] :
+  T extends 'typography' ? TypographyValue :
+  T extends 'boxShadow' ? BoxShadowValue | BoxShadowValue[] :
+  T extends 'border' ? BorderValue :
+  T extends 'composition' ? CompositionValue :
+  T extends 'gradient' ? GradientValue :
+  T extends 'transition' ? TransitionValue :
+  never;
+
+// Union of all possible RESOLVED values (output of resolution)
+export type ResolvedValue =
+  | RGBA | number | boolean | string | string[]
+  | ResolvedTypographyValue | ResolvedBoxShadowValue | ResolvedBoxShadowValue[]
+  | ResolvedBorderValue | ResolvedCompositionValue | GradientPaint
+  | ResolvedTransitionValue
+  | readonly [number, number, number, number];
+
+// Indirection interface to break the circularity in ResolvedValue
+export interface ResolvedCompositionValue {
+  [propertyKey: string]: ResolvedValue;
+}
+
+// --- Resolved composite types (OUTPUT of resolution — concrete values) ---
+
+export interface ResolvedTypographyValue {
+  fontFamily: string | string[];
+  fontSize: number;
+  fontWeight: number | string;
+  lineHeight: number;
+  letterSpacing: number;
+  paragraphSpacing?: number;
+  textCase?: 'none' | 'uppercase' | 'lowercase' | 'capitalize';
+  textDecoration?: 'none' | 'underline' | 'strikethrough';
+}
+
+export interface ResolvedBoxShadowValue {
+  x: number;
+  y: number;
+  blur: number;
+  spread: number;
+  color: RGBA;
+  type: 'dropShadow' | 'innerShadow';
+}
+
+export interface ResolvedBorderValue {
+  color: RGBA;
+  width: number;
+  style: 'solid' | 'dashed' | 'dotted';
+}
+
+export interface ResolvedTransitionValue {
+  duration: number;
+  timingFunction: readonly [number, number, number, number];
+  delay: number;
+}
+
+// --- Authoring composite types (INPUT/storage — fields are TypedValue<T>) ---
+
+export interface TypographyValue {
+  fontFamily: TypedValue<'fontFamily'>;
+  fontSize: TypedValue<'dimension'>;
+  fontWeight: TypedValue<'fontWeight'>;
+  lineHeight: TypedValue<'dimension'>;
+  letterSpacing: TypedValue<'dimension'>;
+  paragraphSpacing?: TypedValue<'dimension'>;
+  textCase?: TypedValue<'textCase'>;
+  textDecoration?: TypedValue<'textDecoration'>;
+}
+
+export interface BoxShadowValue {
+  x: TypedValue<'dimension'>;
+  y: TypedValue<'dimension'>;
+  blur: TypedValue<'dimension'>;
+  spread: TypedValue<'dimension'>;
+  color: TypedValue<'color'>;
+  type: 'dropShadow' | 'innerShadow';
+}
+
+export interface BorderValue {
+  color: TypedValue<'color'>;
+  width: TypedValue<'dimension'>;
+  style: 'solid' | 'dashed' | 'dotted';
+}
+
+export interface CompositionValue {
+  [propertyKey: string]: TypedValue<VariableType>;
+}
+
+export interface GradientValue {
+  type: 'linear' | 'radial' | 'angular' | 'diamond';
+  stops: Array<{ color: TypedValue<'color'>; position: number }>;
+  angle?: number;
+  center?: { x: number; y: number };
+  radiusX?: number;
+  radiusY?: number;
+}
+
+export interface TransitionValue {
+  duration: TypedValue<'duration'>;
+  timingFunction: TypedValue<'cubicBezier'>;
+  delay: TypedValue<'duration'>;
+}
+
+// --- Variable ---
+
+export interface Variable {
+  name: string;
+  value: TypedValue<VariableType>;
+  type: VariableType;
+  description?: string;
+  scopes?: string[];
+}
+
+// --- Variable Set ---
+
+export interface VariableSet {
+  id: string;
+  name: string;
+  variables: Record<string, Variable>;
+}
+
+// --- Modes ---
+
+export interface ModeSetConfig {
+  setId: string;
+  status: 'enabled' | 'source' | 'disabled';
+}
+
+export interface VariableMode {
+  id: string;
+  name: string;
+  group: string;
+  selectedSets: ModeSetConfig[];
+}
+
+export interface VariableCollection {
+  id: string;
+  name: string;
+  modeIds: string[];
+}
+
+// --- Set status ---
+
+export type SetStatus = 'enabled' | 'source' | 'disabled';
+
+// --- Snapshot ---
+
+export interface VariableStoreSnapshot {
+  sets: Map<string, VariableSet>;
+  modes: Map<string, VariableMode>;
+  collections: Map<string, VariableCollection>;
+  activeModes: Map<string, string>;
+  setOrder: string[];
+  setStatuses: Map<string, SetStatus>;
+  /** Base font size (px) used by rem-unit resolution. Defaults to 16. */
+  baseFontSize?: number;
+}
+
+// --- Scoping ---
+
+export type DimensionScope =
+  | 'FONT_SIZE' | 'LINE_HEIGHT' | 'LETTER_SPACING' | 'PARAGRAPH_SPACING'
+  | 'SPACING' | 'GAP' | 'PADDING'
+  | 'SIZING' | 'WIDTH_HEIGHT'
+  | 'BORDER_RADIUS' | 'BORDER_WIDTH'
+  | 'EFFECT_DIMENSION';
+
+export type ColorScope =
+  | 'ALL_FILLS' | 'FRAME_FILL' | 'SHAPE_FILL' | 'TEXT_FILL'
+  | 'STROKE_COLOR' | 'EFFECT_COLOR';
+
+// --- Defaults ---
+
+/** Default TypedValue for each variable type. */
+export function getDefaultValue(type: VariableType): TypedValue<VariableType> {
+  switch (type) {
+    case 'color':
+      return { kind: 'raw', value: { r: 0, g: 0, b: 0, a: 1 } };
+    case 'dimension':
+    case 'number':
+    case 'opacity':
+    case 'duration':
+      return { kind: 'raw', value: 0 };
+    case 'boolean':
+      return { kind: 'raw', value: false };
+    case 'string':
+    case 'fontFamily':
+    case 'asset':
+    case 'other':
+      return { kind: 'raw', value: '' };
+    case 'fontWeight':
+      return { kind: 'raw', value: 400 };
+    case 'textCase':
+      return { kind: 'raw', value: 'none' };
+    case 'textDecoration':
+      return { kind: 'raw', value: 'none' };
+    case 'cubicBezier':
+      return { kind: 'raw', value: [0, 0, 1, 1] };
+    case 'transition':
+      return {
+        kind: 'raw',
+        value: {
+          duration: { kind: 'raw', value: 150 },
+          timingFunction: { kind: 'raw', value: [0.4, 0, 0.2, 1] },
+          delay: { kind: 'raw', value: 0 },
+        },
+      } as TypedValue<VariableType>;
+    default:
+      return { kind: 'raw', value: {} };
+  }
+}
+
+// --- Composite type detection ---
+
+/** Set of composite variable types. */
+export const COMPOSITE_VARIABLE_TYPES: ReadonlySet<VariableType> = new Set<CompositeVariableType>([
+  'typography', 'boxShadow', 'border', 'composition', 'gradient', 'transition',
+]);
+
+/** Type guard for composite variable types. */
+export function isCompositeType(type: VariableType): type is CompositeVariableType {
+  return COMPOSITE_VARIABLE_TYPES.has(type);
+}
+
+// --- Type guards ---
+
+/** Check if a value is a TypedValue (has kind: 'raw' | 'reference' | 'expression' | 'modifier'). */
+export function isTypedValue(v: unknown): v is TypedValue<VariableType> {
+  if (typeof v !== 'object' || v === null || !('kind' in v)) return false;
+  const kind = (v as { kind: unknown }).kind;
+  return kind === 'raw' || kind === 'reference' || kind === 'expression' || kind === 'modifier';
+}
+
+/** All dimension-family subtypes (and the legacy umbrella) treated uniformly by numeric resolvers. */
+export const DIMENSION_SUBTYPES = [
+  'dimension',
+  'sizing', 'spacing',
+  'borderRadius', 'borderWidth',
+  'fontSize', 'lineHeight', 'letterSpacing', 'paragraphSpacing',
+] as const;
+
+export type DimensionSubtype = typeof DIMENSION_SUBTYPES[number];
+
+export function isDimensionSubtype(type: string): type is DimensionSubtype {
+  return (DIMENSION_SUBTYPES as readonly string[]).includes(type);
+}
+
+// --- Serialized format (for workspace persistence) ---
+
+export interface SerializedVariableStore {
+  sets: Record<string, { name: string; variables: object }>;  // setId → { name, variables: DTCG JSON }
+  modes: Record<string, VariableMode>;
+  collections: Record<string, VariableCollection>;
+  activeModes: Record<string, string>;  // collectionId → modeId
+  /** Tokens Studio-style metadata carried through export/import. */
+  metadata?: {
+    /** Base font size (px) for rem-unit resolution. Defaults to 16. */
+    baseFontSize?: number;
+  };
+}

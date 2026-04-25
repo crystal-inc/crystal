@@ -11,6 +11,7 @@ import {
 import type { Point, HandlePosition, TransformSnapshot } from '@repo/engine/geometry';
 import { computeResizeSnap, getFreeEdges, getSnapTargets, SNAP_THRESHOLD } from '@repo/engine/snapping';
 import type { EngineContext } from '../../core/EnginePlugin';
+import type { NodeTransformOverride } from '../../core/PresenceProvider';
 import type { CanvasInteraction } from '../CanvasInteraction';
 import type { SelectionHit } from '../../rendering/SelectionRenderer';
 import type { SnapRenderer } from '../../rendering/SnapRenderer';
@@ -19,6 +20,7 @@ import { isKey, hasMod } from '../../shortcuts/matching';
 type TransformMode = 'resize' | 'scale' | 'rotate';
 
 interface TransformState {
+  gestureId: string;
   mode: TransformMode;
   handle: HandlePosition | null;
   startWorldCursor: Point;
@@ -27,6 +29,10 @@ interface TransformState {
   startBounds: { x: number; y: number; width: number; height: number };
   startCenter: Point;
   startAngle: number;
+  /** Final updates map from the last pointermove — committed on pointerup. */
+  lastUpdates: Map<string, Partial<TransformSnapshot>>;
+  /** Stable set of node ids touched by this gesture (for presence.nodeIds). */
+  nodeIds: string[];
 }
 
 const HANDLE_CURSORS: Record<HandlePosition, string> = {
@@ -39,6 +45,10 @@ const HANDLE_CURSORS: Record<HandlePosition, string> = {
   sw: 'nesw-resize',
   w: 'ew-resize',
 };
+
+function newGestureId(mode: TransformMode): string {
+  return `${mode}_${Math.random().toString(36).slice(2, 10)}`;
+}
 
 /** Returns the first entry. Caller must ensure map is non-empty. */
 function firstEntry<K, V>(map: Map<K, V>): [K, V] {
@@ -120,7 +130,10 @@ export class TransformInteraction implements CanvasInteraction {
       handle = hit.position;
     }
 
+    const nodeIds = [...startNodes.keys(), ...startDescendants.keys()];
+
     this.state = {
+      gestureId: newGestureId(mode),
       mode,
       handle,
       startWorldCursor: worldPoint,
@@ -129,11 +142,22 @@ export class TransformInteraction implements CanvasInteraction {
       startBounds,
       startCenter,
       startAngle,
+      lastUpdates: new Map(),
+      nodeIds,
     };
     this.lastWorldPoint = worldPoint;
     this.isActive = true;
     this.unsubKeyDown = this.context.keyboard.onKeydown(this.onKeyChange);
     this.unsubKeyUp = this.context.keyboard.onKeyup(this.onKeyChange);
+
+    // Seed presence so observers see the gesture is in-flight even before
+    // the first pointermove.
+    this.context.presence.setLocalPresence({
+      gestureId: this.state.gestureId,
+      kind: mode,
+      nodeIds,
+      overrides: new Map(),
+    });
     return true;
   }
 
@@ -267,79 +291,133 @@ export class TransformInteraction implements CanvasInteraction {
       this.context.getPlugin<SnapRenderer>('snap')?.clearGuides();
     }
 
-    // Filter out resize on axes controlled by auto-layout
-    const graphForFilter = this.context.state.getGraph();
+    // Auto-layout: strip resize on axes the parent's layout owns. Fill
+    // sizing is driven by the layout engine, so a manual drag on those
+    // axes would be overwritten by the next AutoLayoutSystem tick.
+    const graph = this.context.state.getGraph();
     for (const [id, partial] of updates) {
-      const node = graphForFilter.getNode(id);
+      const node = graph.getNode(id);
       if (!node) continue;
-
-      const parentNode = node.parentId ? graphForFilter.getNode(node.parentId) : null;
+      const parentNode = node.parentId ? graph.getNode(node.parentId) : null;
       const parentLayout = parentNode?.components.children?.layout;
       if (!parentLayout) continue;
-
       const lc = node.components.layoutChild;
       if (!lc) continue;
-
       const isHorizontal = parentLayout.mode === 'horizontal';
-
       if (lc.sizingAlongPrimary === 'fill') {
         if (isHorizontal) delete partial.width;
         else delete partial.height;
       }
-
       if (lc.sizingAlongCross === 'fill') {
         if (isHorizontal) delete partial.height;
         else delete partial.width;
       }
     }
 
-    const state = this.context.state;
-    const graph = state.getGraph();
+    this.state.lastUpdates = updates;
+
+    // Write presence overrides (local x/y — subtract parent offset for selected
+    // nodes whose updates are in world space; descendants' partials are already
+    // in local space so no offset math).
+    const overrides = new Map<string, NodeTransformOverride>();
     for (const [id, partial] of updates) {
       const node = graph.getNode(id);
       if (!node) continue;
 
-      const offset = startNodes.has(id)
+      const inWorldSpace = startNodes.has(id);
+      const offset = inWorldSpace
         ? getParentWorldOffset(graph, node.parentId)
         : { x: 0, y: 0 };
 
-      state.updateComponent(id, 'transform', {
-        ...(partial.x !== undefined && { x: partial.x - offset.x }),
-        ...(partial.y !== undefined && { y: partial.y - offset.y }),
-        ...(partial.width !== undefined && { width: partial.width }),
-        ...(partial.height !== undefined && { height: partial.height }),
-        ...(partial.rotation !== undefined && { rotation: partial.rotation }),
-      });
-
-      // If the user manually resized an auto-layout frame, the affected axes
-      // switch to 'fixed' — otherwise the next AutoLayoutSystem tick would
-      // immediately hug the size back, ignoring the drag.
-      const layout = node.components.children?.layout;
-      if (layout) {
-        const patch: Record<string, 'fixed'> = {};
-        if (partial.width !== undefined && (layout.widthSizing ?? 'hug') !== 'fixed') {
-          patch.widthSizing = 'fixed';
-        }
-        if (partial.height !== undefined && (layout.heightSizing ?? 'hug') !== 'fixed') {
-          patch.heightSizing = 'fixed';
-        }
-        if (Object.keys(patch).length > 0) {
-          state.updateComponent(id, 'children', { layout: { ...layout, ...patch } });
-        }
-      }
+      const override: NodeTransformOverride = {};
+      if (partial.x !== undefined) override.x = partial.x - offset.x;
+      if (partial.y !== undefined) override.y = partial.y - offset.y;
+      if (partial.width !== undefined) override.width = partial.width;
+      if (partial.height !== undefined) override.height = partial.height;
+      if (partial.rotation !== undefined) override.rotation = partial.rotation;
+      overrides.set(id, override);
     }
+
+    this.context.presence.setLocalPresence({
+      gestureId: this.state.gestureId,
+      kind: mode,
+      nodeIds: this.state.nodeIds,
+      overrides,
+    });
   }
 
-  onPointerUp(): void {
-    if (this.state) {
-      this.applyTextAutoResizeTransition();
+  onPointerUp(e: PointerEvent): void {
+    if (!this.state) {
+      this.cleanupListeners();
+      return;
     }
+
+    // Pointer cancel — discard gesture, no commit.
+    if (e.type === 'pointercancel') {
+      this.context.presence.setLocalPresence(null);
+      this.cleanupState();
+      return;
+    }
+
+    const { mode, startNodes, lastUpdates } = this.state;
+    const label = mode === 'resize' ? 'Resize' : mode === 'rotate' ? 'Rotate' : 'Scale';
+
+    if (lastUpdates.size > 0) {
+      const state = this.context.state;
+      const graph = state.getGraph();
+      state.commit(label, () => {
+        for (const [id, partial] of lastUpdates) {
+          const node = graph.getNode(id);
+          if (!node) continue;
+
+          const offset = startNodes.has(id)
+            ? getParentWorldOffset(graph, node.parentId)
+            : { x: 0, y: 0 };
+
+          state.updateComponent(id, 'transform', {
+            ...(partial.x !== undefined && { x: partial.x - offset.x }),
+            ...(partial.y !== undefined && { y: partial.y - offset.y }),
+            ...(partial.width !== undefined && { width: partial.width }),
+            ...(partial.height !== undefined && { height: partial.height }),
+            ...(partial.rotation !== undefined && { rotation: partial.rotation }),
+          });
+
+          // Manual resize of an auto-layout frame switches the affected
+          // axes to 'fixed' — otherwise the next AutoLayoutSystem tick
+          // would hug the size back and ignore the user's drag.
+          const layout = node.components.children?.layout;
+          if (layout) {
+            const patch: Partial<typeof layout> = {};
+            if (partial.width !== undefined && (layout.widthSizing ?? 'hug') !== 'fixed') {
+              patch.widthSizing = 'fixed';
+            }
+            if (partial.height !== undefined && (layout.heightSizing ?? 'hug') !== 'fixed') {
+              patch.heightSizing = 'fixed';
+            }
+            if (Object.keys(patch).length > 0) {
+              state.updateComponent(id, 'children', { layout: { ...layout, ...patch } });
+            }
+          }
+        }
+      });
+    }
+
+    this.applyTextAutoResizeTransition();
+    this.context.presence.setLocalPresence(null);
+    this.cleanupState();
+  }
+
+  private cleanupListeners(): void {
     this.removeKeyListeners();
     this.context.getPlugin<SnapRenderer>('snap')?.clearGuides();
-    this.state = null;
-    this.isActive = false;
     this.getCursorManager()?.resetTemporary();
     this.cursorSet = false;
+  }
+
+  private cleanupState(): void {
+    this.cleanupListeners();
+    this.state = null;
+    this.isActive = false;
   }
 
   private applyTextAutoResizeTransition(): void {
@@ -399,9 +477,8 @@ export class TransformInteraction implements CanvasInteraction {
   }
 
   destroy(): void {
-    this.removeKeyListeners();
-    this.state = null;
-    this.isActive = false;
+    this.context.presence.setLocalPresence(null);
+    this.cleanupState();
   }
 
   private removeKeyListeners(): void {

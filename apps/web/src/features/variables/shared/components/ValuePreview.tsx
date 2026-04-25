@@ -1,0 +1,82 @@
+import { rgbaToCss, isRGBA, rgbaToHex } from '@repo/paint';
+import type { Variable } from '@repo/engine/variables';
+import { useResolvedValue } from '../hooks';
+
+interface ValuePreviewProps {
+  variable: Variable;
+}
+
+/** Compact value preview for a variable — color swatch, number, ref arrow, etc. */
+export function ValuePreview({ variable }: ValuePreviewProps) {
+  const { value, type } = variable;
+
+  if (value.kind === 'reference') {
+    return <ReferencePreview path={value.path} variable={variable} />;
+  }
+
+  if (value.kind === 'expression') {
+    return <ExpressionPreview variable={variable} />;
+  }
+
+  if (value.kind === 'modifier') {
+    return <span className="text-[10px] text-[var(--foreground-muted)]">modifier</span>;
+  }
+
+  const raw = value.value;
+
+  if (type === 'color' && isRGBA(raw)) {
+    return (
+      <span className="flex items-center gap-1.5">
+        <span
+          className="w-3 h-3 rounded-sm border border-[var(--panel-separator)] shrink-0"
+          style={{ backgroundColor: rgbaToCss(raw) }}
+        />
+        <span className="text-[10px] font-mono text-[var(--foreground-muted)]">{rgbaToHex(raw)}</span>
+      </span>
+    );
+  }
+
+  if ((type === 'dimension' || type === 'number' || type === 'opacity') && typeof raw === 'number') {
+    return <span className="text-[10px] font-mono text-[var(--foreground-muted)]">{raw}</span>;
+  }
+
+  if (type === 'boolean' && typeof raw === 'boolean') {
+    return <span className="text-[10px] text-[var(--foreground-muted)]">{raw ? 'true' : 'false'}</span>;
+  }
+
+  return (
+    <span className="text-[10px] text-[var(--foreground-muted)] truncate max-w-[140px]">
+      {String(raw)}
+    </span>
+  );
+}
+
+function ResolvedBadge({ resolved }: { resolved: { text: string; error: boolean } }) {
+  return (
+    <span className={`font-mono shrink-0 flex items-center gap-1 ${resolved.error ? 'text-red-400/70' : 'opacity-60'}`}>
+      {resolved.error && <span className="w-1.5 h-1.5 rounded-full bg-red-400 shrink-0" />}
+      = {resolved.text}
+    </span>
+  );
+}
+
+function ReferencePreview({ path, variable }: { path: string; variable: Variable }) {
+  const resolved = useResolvedValue(variable.value);
+  return (
+    <span className="flex items-center gap-1.5 text-[10px] text-[var(--foreground-muted)] truncate max-w-[180px]">
+      <span className="truncate">→ {path}</span>
+      {resolved && <ResolvedBadge resolved={resolved} />}
+    </span>
+  );
+}
+
+function ExpressionPreview({ variable }: { variable: Variable }) {
+  const resolved = useResolvedValue(variable.value);
+  const expr = variable.value.kind === 'expression' ? variable.value.expr : '';
+  return (
+    <span className="flex items-center gap-1.5 text-[10px] text-[var(--foreground-muted)] truncate max-w-[180px]">
+      <span className="font-mono truncate">{expr}</span>
+      {resolved && <ResolvedBadge resolved={resolved} />}
+    </span>
+  );
+}

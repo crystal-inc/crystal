@@ -1,0 +1,45 @@
+import { useModeOverrides } from '@/features/variables/shared/hooks';
+import { Properties } from '../index';
+import type { VariableMode } from '@repo/engine/variables';
+
+interface ModeOverrideSectionProps {
+  nodeId: string;
+}
+
+export function ModeOverrideSection({ nodeId }: ModeOverrideSectionProps) {
+  const { overrides, collections, modes, setOverride } = useModeOverrides(nodeId);
+
+  if (collections.size === 0) return null;
+
+  return (
+    <Properties.Section label="Mode Overrides">
+      <div className="flex flex-col gap-1 px-3 pb-2">
+        {[...collections.values()].map((collection) => {
+          const collectionModes = collection.modeIds
+            .map((id) => modes.get(id))
+            .filter((t): t is VariableMode => t !== undefined);
+
+          return (
+            <div key={collection.id} className="flex items-center gap-2">
+              <span className="text-[11px] text-[var(--foreground-muted)] w-20 shrink-0 truncate">
+                {collection.name}
+              </span>
+              <select
+                value={overrides[collection.id] ?? ''}
+                onChange={(e) => setOverride(collection.id, e.target.value || null)}
+                className="flex-1 text-[11px] bg-[var(--panel-input-bg)] text-[var(--foreground)] rounded px-1.5 py-1 border border-[var(--panel-separator)] outline-none"
+              >
+                <option value="">Inherit</option>
+                {collectionModes.map((mode) => (
+                  <option key={mode.id} value={mode.id}>
+                    {mode.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+          );
+        })}
+      </div>
+    </Properties.Section>
+  );
+}

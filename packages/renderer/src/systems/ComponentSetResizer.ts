@@ -25,7 +25,7 @@ export class ComponentSetResizer implements EngineSystem {
     for (const [, node] of graph.getAllNodes()) {
       if (!hasComponent(node, 'componentSet') || !hasComponent(node, 'children')) continue;
 
-      const { childrenIds } = node.components.children;
+      const childrenIds = graph.getChildIds(node.id);
       if (childrenIds.length === 0) continue;
 
       const localBounds = this.computeChildrenLocalBounds(childrenIds, graph);
@@ -65,7 +65,7 @@ export class ComponentSetResizer implements EngineSystem {
   }
 
   private computeChildrenLocalBounds(
-    childrenIds: string[],
+    childrenIds: readonly string[],
     graph: ReturnType<EngineContext['state']['getGraph']>,
   ) {
     let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;

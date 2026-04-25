@@ -1,28 +1,39 @@
-import { useEffect, useRef, useCallback } from 'react';
+import { useRef, useCallback } from 'react';
+import { useMountEffect } from './useMountEffect';
 
+/**
+ * Returns `{ trigger, flush, cancel }` for managing a single debounced
+ * timer over a stable callback. The latest callback closure is always
+ * invoked (no stale-callback risk), and the pending timer is cleared on
+ * unmount.
+ *
+ *   - `trigger()` — (re)schedule. Each call resets the countdown.
+ *   - `flush()` — fire immediately, clearing any pending timer.
+ *   - `cancel()` — clear pending timer without firing.
+ */
 export function useDebouncedCallback(callback: () => void, delay: number) {
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const callbackRef = useRef(callback);
   callbackRef.current = callback;
 
-  const flush = useCallback(() => {
+  const cancel = useCallback(() => {
     if (timerRef.current) {
       clearTimeout(timerRef.current);
       timerRef.current = null;
     }
-    callbackRef.current();
   }, []);
+
+  const flush = useCallback(() => {
+    cancel();
+    callbackRef.current();
+  }, [cancel]);
 
   const trigger = useCallback(() => {
-    if (timerRef.current) clearTimeout(timerRef.current);
+    cancel();
     timerRef.current = setTimeout(flush, delay);
-  }, [flush, delay]);
+  }, [cancel, flush, delay]);
 
-  useEffect(() => {
-    return () => {
-      if (timerRef.current) clearTimeout(timerRef.current);
-    };
-  }, []);
+  useMountEffect(() => cancel);
 
-  return { trigger, flush };
+  return { trigger, flush, cancel };
 }

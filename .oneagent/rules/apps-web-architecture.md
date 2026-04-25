@@ -7,189 +7,228 @@ applyTo: "apps/web/**"
 
 # apps/web
 
-Vite + React single-page editor application. Orchestrates `@repo/engine` (domain model), `@repo/renderer` (PixiJS rendering), and `@repo/paint` (color/style types) through Zustand state stores.
+Vite + React 19 editor application. Composes `@repo/workspace` (document), `@repo/renderer` (PixiJS canvas), `@repo/engine` (domain types), `@repo/paint` (colors), and `@repo/ui-kit` (presentational components) into the user-facing editor.
 
-**Dependencies:** `@repo/engine`, `@repo/renderer`, `@repo/paint`, `@repo/ui-kit`, React 19, Zustand, Tailwind CSS
-
-## Architecture
-
-### Directory Structure
+## Three-layer UI architecture
 
 ```
-features/editor/
-  core/                    — ALL shared logic, state, and infrastructure
-    hooks/                 — React hooks wrapping stores (useTool, useSelection, etc.)
-    stores/                — ALL Zustand stores (scene, selection, tools, viewport, theme, frameLock)
-    constants/             — shared constants (tools, shortcuts, elementSections, blendOptions)
-    operations/            — imperative scene operations (insertNode, moveNode, locks)
-    engine/                — PixiJS bridge (setupEngine, stateProvider)
-    utils/                 — shared utilities (imagePicker, image, createFrameFromPreset)
-    types/                 — shared TypeScript types (tools, theme)
-
-  ui/                      — compound component families (zero domain logic)
-    editor/                — Editor.Provider, Shell, TopBar, Content, Canvas
-      components/          — compound sub-components
-      canvas/              — canvas UI (DropOverlay, ImagePlacer, CanvasContext)
-    toolbar/               — Toolbar.Provider, Bar, Group, Button, Menu, Separator
-      components/          — compound sub-components
-      tools/               — shared tool buttons (MoveTool, PenTool, etc.)
-      triggers/            — menu trigger icons (MoveMenuTrigger, etc.)
-      hooks/               — toolbar-specific hooks
-    panel/                 — Panel.Provider, Root, Header, Body, Tabs, Tab
-    layers/                — Layers.Provider, Tree, Row, DragRow, Pages
-    properties/            — Properties.Section, Grid, Stack, Row
-      sections/            — shared property inputs (FillInputs, TransformInputs, etc.)
-      hooks/               — property hooks (useFill, useTransform, etc.)
-      color/               — domain color components (DocumentColors, ColorStylesPanel)
-
-  templates/               — layout compositions (one per UI style)
-    primary/               — default layout (PrimaryLayout)
+Layer 1 — Core hooks        Domain logic + reactive bindings to the document / stores
+Layer 2 — Compound UI       React component families with zero domain logic
+Layer 3 — Templates         Layout compositions built from compounds
 ```
 
-### What goes where
+Swap the template, keep everything else, get a differently-styled editor. Core hooks never change with layout. Compounds don't know which template renders them. Templates contain only light wiring logic (which section shows when which node is selected) — never define new domain behavior.
 
-**`core/`** is the single source of truth for all shared logic and state. Everything a UI component needs to function — stores, hooks, operations, constants, utilities, engine infrastructure — lives here. No UI code. No React components (except hooks). If it's logic, data, or infrastructure, it goes in `core/`.
-
-- **`core/stores/`** — ALL Zustand stores. One file per store. This is the only place Zustand is imported as `create()`.
-- **`core/hooks/`** — React hooks that wrap stores and provide clean interfaces. Components import hooks, not stores directly. Exception: property hooks in `ui/properties/hooks/` use granular store selectors for performance.
-- **`core/operations/`** — Imperative functions that mutate stores outside React render cycle. Used by drag handlers, keyboard shortcuts, canvas interactions.
-- **`core/engine/`** — PixiJS infrastructure. `setupEngine.ts` assembles the CanvasEngine with all plugins. `stateProvider.ts` bridges Zustand stores to the renderer's `CanvasStateProvider` interface. This is the only place that legitimately imports all stores at once.
-- **`core/constants/`** — Shared config: tool definitions, keyboard shortcuts, node-type-to-section mappings, blend mode options.
-- **`core/utils/`** — Pure utility functions. No store imports (or imperative `getState()` only).
-- **`core/types/`** — Shared TypeScript type definitions.
-
-**`ui/`** contains compound component families. Zero domain logic — purely structural UI containers with React Context. Each family has its own `context/`, `components/`, and optionally `hooks/` directories. Exported as namespace objects (`Editor`, `Toolbar`, `Panel`, `Layers`, `Properties`).
-
-- **`ui/editor/`** — Shell layout for the viewport. `Editor.Canvas` is a fully composed compound that includes the PixiJS canvas, drop overlay, and image placer.
-- **`ui/toolbar/`** — Tool buttons, menus with long-press dropdown, keyboard shortcut badges. `tools/` and `triggers/` are shared across all templates.
-- **`ui/panel/`** — Generic collapsible/resizable panel container.
-- **`ui/layers/`** — Hierarchical layer tree with drag-and-drop.
-- **`ui/properties/`** — Property section layout primitives + shared input sections + property hooks. The `color/` subdirectory has domain components that import stores (DocumentColors, ColorStylesPanel).
-
-**`templates/`** compose shared compounds into a specific layout. Switching UI style = swapping one template. Templates can contain light wiring logic (reading selection state to decide which sections to show) but never define new domain logic.
-
-### Three-Layer UI Architecture
+## Directory layout
 
 ```
-Layer 1: Core Hooks    — 100% shared, all domain logic (wraps Zustand stores)
-Layer 2: Compounds     — shared UI structure API (zero domain logic, React Context)
-Layer 3: Templates     — pure layout composition (one per design tool style)
+src/
+├── app/                            — Vite entry, router, top-level providers
+│   ├── main.tsx                    — root mount
+│   ├── router.tsx                  — URL ↔ screen mapping
+│   └── App.tsx
+│
+├── features/
+│   ├── editor/
+│   │   ├── core/                   — ALL shared logic, state, infrastructure (no UI)
+│   │   │   ├── workspace/          — WorkspaceDoc integration
+│   │   │   │   ├── WorkspaceDocContext.tsx   — React context + useWorkspaceDoc / useVariableStore (reactive node access goes through the scene-store shim's useSceneNode)
+│   │   │   │   ├── useBootstrapWorkspace.ts  — WorkspaceDoc.open() + scene shim wiring
+│   │   │   │   ├── useUndo.ts                — reactive undo state + selection sidecar
+│   │   │   │   └── useUndoKeyboard.ts        — Cmd+Z / Cmd+Shift+Z / Cmd+Y
+│   │   │   ├── stores/             — session-local Zustand stores (per-user, transient)
+│   │   │   │   ├── scene.ts        — thin reactive shim over the active page's SceneGraph
+│   │   │   │   ├── selection.ts    — selectedIds, hoveredId, editingPathId, dropTargetFrameId
+│   │   │   │   ├── editing.ts      — text editing caret + selection range
+│   │   │   │   ├── tools.ts        — activeTool, activeSubTools, pendingImage
+│   │   │   │   ├── viewport.ts     — pan/zoom (persisted to localStorage)
+│   │   │   │   ├── frameLock.ts    — escape/enter locks for drag reparenting
+│   │   │   │   └── activePage.ts   — per-user active page id
+│   │   │   ├── hooks/              — domain hooks (components never import stores directly)
+│   │   │   │   ├── useSelection.ts, useTool.ts, useViewport.ts, useTheme.ts
+│   │   │   │   ├── usePage.ts      — page CRUD via doc.labeledTransact
+│   │   │   │   ├── useWorkspace.ts, useWorkspaceIndex.ts
+│   │   │   │   └── useLayers.ts, useLayerCollapse.ts, ...
+│   │   │   ├── operations/         — imperative scene ops invoked from gestures + shortcuts
+│   │   │   │   ├── insertNode.ts, moveNode.ts, wrapInFrame.ts, groupSelection.ts
+│   │   │   │   ├── locks.ts        — frame lock helpers
+│   │   │   │   ├── component-nodes/       — createComponent, addVariant, createInstance, detachInstance
+│   │   │   │   └── variables/             — bind/unbind, apply
+│   │   │   ├── engine/             — PixiJS bridge
+│   │   │   │   ├── setupEngine.ts  — assembles CanvasEngine with all plugins
+│   │   │   │   ├── stateProvider.ts        — CanvasStateProvider impl
+│   │   │   │   ├── presenceProvider.ts     — PresenceProvider impl (in-memory)
+│   │   │   │   └── currentDoc.ts           — module-level WorkspaceDoc pointer for commit()
+│   │   │   ├── constants/          — tool definitions, shortcuts, element sections, blend options
+│   │   │   ├── utils/              — pure utilities (imagePicker, createFrameFromPreset, …)
+│   │   │   ├── types/              — shared TS types
+│   │   │   └── fonts/              — font loading + caching
+│   │   │
+│   │   ├── ui/                     — compound component families (zero domain logic)
+│   │   │   ├── editor/             — Editor.Provider, Shell, TopBar, Content, Canvas
+│   │   │   ├── toolbar/            — Toolbar.Provider, Bar, Group, Button, Menu, Separator + tools/ + triggers/
+│   │   │   ├── panel/              — Panel.Provider, Root, Header, Body, Tabs, Tab
+│   │   │   ├── layers/             — Layers.Provider, Tree, Row, DragRow, Pages
+│   │   │   └── properties/         — Properties.Section, Grid, Stack, Row + sections/ + color/ + fonts/ + inputs/
+│   │   │
+│   │   └── templates/              — layout compositions (one per UI style)
+│   │       └── primary/            — PrimaryLayout (default)
+│   │
+│   ├── variables/                  — variables UI (cross-links into features/editor/)
+│   │   ├── manager/                — Variable Manager dialog (list + inspect + json tabs)
+│   │   ├── picker/                 — variable binding popover
+│   │   ├── modes/                  — mode management modal
+│   │   ├── mode-switcher/          — persistent bar above canvas
+│   │   └── shared/                 — hooks, components, domain helpers, operations used by all of the above
+│   │
+│   ├── figma-import/               — .fig file parser → WorkspaceDoc construction
+│   └── workspace-picker/           — multi-workspace landing UI (WorkspaceIndex)
+│
+└── shared/                         — cross-feature utilities
+    ├── stores/theme.ts             — light/dark theme (persisted)
+    ├── components/                 — reusable shared-scope components
+    ├── hooks/                      — shared hooks
+    ├── utils/
+    └── types/
 ```
 
-### Compound Component Pattern
+## What goes where
 
-Each compound family follows the same pattern:
+**`core/`** owns ALL shared logic, state, and infrastructure. No UI. No React components (except hooks). Stores, hooks, operations, constants, engine infra all live here.
 
-- Single context per family with `{ state, actions, meta }` shape (`null` default)
-- Explicit `.Provider` component separate from root DOM component
-- Guarded hook with descriptive error: `useXContext()` throws if used outside Provider
-- React 19: `use()` instead of `useContext()`, ref as regular prop
-- Namespace export: `export const Editor = { Provider, Shell, ... } as const`
+- **`core/workspace/`** — the `WorkspaceDoc` integration layer. React context, boot hook, undo + keyboard. Consumers should reach for these before reaching into stores.
+- **`core/stores/`** — Zustand is imported as `create()` only in this folder. Stores are session-local (per-user). Document state does NOT live in Zustand — it lives in the `WorkspaceDoc`.
+- **`core/hooks/`** — wraps stores and the doc for components. Components never import stores directly. Exception: property-panel hooks in `ui/properties/hooks/` use granular store selectors for re-render performance.
+- **`core/operations/`** — imperative functions invoked by gestures, keyboard shortcuts, and canvas interactions. Not called from React render.
+- **`core/engine/`** — the only place that legitimately imports "everything at once" to wire it into the PixiJS engine.
 
-### Scene Hooks (granular subscriptions)
+**`ui/`** contains compound families. Each has `context/`, `components/`, optionally `hooks/`. Exported as namespace objects (`Editor`, `Toolbar`, `Panel`, `Layers`, `Properties`). Zero domain logic — renders whatever hooks hand them.
+
+**`templates/`** composes shared compounds into a specific layout. Switching template = swapping UI style. Templates can read selection state to decide which sections to show, but never define new domain behavior.
+
+**`features/variables/`** is organized like a mini-app. `shared/` holds cross-cutting code used by manager + picker + modes + mode-switcher. Operations that mutate only the `VariableStore` (import/export) live in `shared/operations/`. Operations that mutate node bindings live in `editor/core/operations/variables/`.
+
+## Compound component pattern
+
+Each compound family follows the same shape:
+
+- **Single context per family** with `{ state, actions, meta }` value (`null` default).
+- **Explicit `.Provider`** component separate from the root DOM component.
+- **Guarded hook** with a descriptive error: `useXContext()` throws if used outside `Provider`.
+- **React 19 patterns**: `use()` instead of `useContext()`, ref as a regular prop, no `forwardRef`.
+- **Namespace export**: `export const Editor = { Provider, Shell, ... } as const;`
+
+Templates consume the namespace:
+
+```tsx
+<Editor.Provider>
+  <Editor.Shell>
+    <Editor.TopBar>...</Editor.TopBar>
+    <Editor.Content>
+      <Layers.Provider>...</Layers.Provider>
+      <Editor.Canvas />
+      <Properties.Section>...</Properties.Section>
+    </Editor.Content>
+  </Editor.Shell>
+</Editor.Provider>
+```
+
+## State sources of truth
+
+Two separate worlds:
+
+1. **The document (`WorkspaceDoc`)** — scene graph, variables, undo history, canvas background, page list, workspace name. Shared across collaborators (when multiplayer ships). Persisted via y-indexeddb.
+2. **Session-local Zustand stores** — per-user, transient: selection, hover, viewport pan/zoom, active tool, editing caret, theme, frame locks, active page id.
+
+Rule of thumb: if another user should see your change, it goes in the document. If it's "what I'm currently doing in my tab," it goes in Zustand.
+
+## Canvas integration
 
 ```
-useSceneActions()         — stable function refs, zero re-renders
-useSceneWithStructure()   — actions + re-renders on add/remove/reparent
-useSceneWithVersion()     — actions + re-renders on every change (use sparingly)
+Zustand stores + WorkspaceDoc
+            │
+            ▼
+   stateProvider.ts   ← CanvasStateProvider (core/engine/stateProvider.ts)
+   presenceProvider   ← PresenceProvider    (core/engine/presenceProvider.ts)
+            │
+            ▼
+    @repo/renderer  ──►  @repo/engine types
 ```
 
-### Zustand Stores
+`stateProvider.getGraph()` returns the active page's SceneGraph (from the `core/stores/scene.ts` shim, which re-points on page switch). Writes flow back through `stateProvider.commit(label, fn)` which routes to `doc.labeledTransact(...)` via `currentDoc.ts`. `core/engine/currentDoc.ts` is a module-level `WorkspaceDoc | null` set during bootstrap.
 
-All stores live in `core/stores/`. Six independent stores:
+## Undo with selection sidecar
 
-| Store | File | Hook | Purpose |
-|-------|------|------|---------|
-| Scene | `scene.ts` | `useSceneActions()` | SceneGraph wrapper, node CRUD, colorStyles |
-| Selection | `selection.ts` | `useSelection()` | selectedIds, hoveredId, editingPathId |
-| Tools | `tools.ts` | `useTool()` | activeTool, activeSubTools, pendingImage |
-| Viewport | `viewport.ts` | `useViewport()` | pan/zoom (persisted to localStorage) |
-| Theme | `theme.ts` | `useTheme()` | light/dark, background pattern/color (persisted) |
-| Frame Lock | `frameLock.ts` | — | escape/enter lock constraints for drag |
+Y.UndoManager tracks CRDT mutations on the document. Per-user state (selection, editing caret) is NOT in the document. `useUndoSelectionSidecar` (mounted once in the editor root) attaches:
 
-### Canvas ↔ Store Bridge
+- On `stack-item-added` → snapshot `{ selectedIds, hoveredId, editingPathId, editing: { nodeId, cursorPos, selectionStart, selectionEnd } }` into `stackItem.meta`.
+- On `stack-item-popped` → restore from the popped item's meta.
+- Re-snapshots on every add to work around `yjs#611` (meta isn't auto-carried when an item moves between stacks).
 
+Viewport pan/zoom, active tool, theme, frame-locks are NOT in the sidecar — they're session-local, not history-worthy.
+
+## Gestures commit once
+
+Transform gestures (drag, resize, rotate, corner-radius) write to `presenceProvider` every frame during the drag. The scene graph is untouched. On `pointerup`:
+
+```ts
+ctx.state.commit('Move', () => {
+  for (const id of selectedIds) {
+    ctx.state.graph.updateComponent(id, 'transform', { x, y });
+  }
+});
+ctx.presence.setLocalPresence(null);
 ```
-core/stores/ (Zustand)
-    └── core/engine/stateProvider.ts  ← implements CanvasStateProvider
-            └── @repo/renderer  ← reads/writes via interface
-                    └── @repo/engine   ← domain model
-```
 
-### Data Flow
+Result: exactly one undo entry per gesture. Pointercancel clears presence without committing (gesture is abandoned, node snaps back to its pre-drag position).
 
-1. Canvas engine polls stores via `CanvasStateProvider` each frame
-2. Interactions mutate stores through the provider
-3. React components subscribe to store changes via core hooks (Zustand selectors internally)
-4. Property panel edits → hook setters → store updates → engine picks up on next frame
+## Components & variants
 
-### Frame Locks (`core/operations/locks.ts`)
+Figma-like components. Detection via `hasComponent` guards (`@repo/engine/nodes`):
 
-Prevents unwanted reparenting during drag:
-- **Escape lock:** node dragged OUT of frame via layers → canvas drag won't re-absorb
-- **Enter lock:** node dragged INTO frame via layers → canvas drag won't pull out
-- **Release:** `tryReleaseLock` conditionally clears based on overlap
+- ComponentSet = frame with `componentSet` + `component` flags.
+- Variant = frame inside a ComponentSet, with `component` but not `componentSet`.
+- Instance = frame with `instance` flag, no `children` (rendered as a texture snapshot of the active variant).
 
-## Components & Variants
+Operations in `core/operations/component-nodes/`:
 
-### Operations (`core/operations/component-nodes/`)
+- `createComponent()` (⌥⌘K) — frame-or-wrapper → in-place, primitive → wrapped in a transparent frame, multi-selection → always wrapped.
+- `addVariant(setId)` — deep-clones last variant, positioned next to it.
+- `createInstance(setId, position, variantId?)` — creates instance frame.
+- `detachInstance(instanceId)` — clones active variant's children into the instance, removes the `instance` component.
 
-| Operation | Trigger | Behavior |
-|-----------|---------|----------|
-| `createComponent()` | `⌥⌘K` shortcut | **Frame/wrapper → in-place** (no new wrapper, frame becomes variant directly). **Primitive → wrapped** in transparent frame. **Multi-selection → always wrapped**. Result is always placed inside a ComponentSet. Blocked if selection is already a component or inside one. |
-| `addVariant(setId)` | "Add Variant" button | Deep clones last variant, positions it next to the original. ComponentSetResizer auto-adjusts set size. |
-| `createInstance(setId, position, variantId?)` | Alt+drag, copy-paste | Creates frame with `InstanceComponent`. Optional `variantId` sets active variant (defaults to `defaultVariantId`). Skips insertion inside any component. |
-| `detachInstance(instanceId)` | "Detach Instance" button | Clones active variant's children into instance, removes `InstanceComponent`. Becomes regular frame. |
+Copy-paste: variant → instance, ComponentSet → deep clone, regular node → deep clone. Selection: single click selects variant (bubbles up via `resolveComponentHitTarget`); double click enters the component.
 
-### Copy-paste & duplication behavior
+## Variables UI
 
-| Source | ⌘C+⌘V / Alt+drag |
-|--------|-------------------|
-| Variant | Creates instance with that variant active |
-| ComponentSet (from layers) | Deep clones entire set |
-| Regular node | Deep clones |
+`features/variables/` is split by surface:
 
-### Selection behavior
+- **manager/** — dialog with list + inspect + json tabs, per-type value editors (color, number, typography, box-shadow, border, gradient, composition).
+- **picker/** — popover to bind a variable to a property.
+- **modes/** — create/edit modes + collections.
+- **mode-switcher/** — persistent bar above the canvas.
+- **shared/** — hooks (`useVariables`, `useNodeBindings`, `useAutoDetach`, `useModeOverrides`), components, domain helpers, operations.
 
-- **Single click** on canvas → selects variant (not ComponentSet). `resolveComponentHitTarget` bubbles up to nearest variant.
-- **Double click** → enters component, selects child directly.
-- **ComponentSet** is only selectable via the layers panel.
-- If ComponentSet is selected (from layers) and user clicks on a variant → drags the whole set (ancestor check in `NodeDragInteraction`).
+All variable writes route through `doc.labeledTransact(...)` so rename/bind/unbind become single undo steps. The `rename-with-consumers` operation (`shared/operations/renameConsumers.ts`) rewrites every `{ref}` expression AND every node binding inside one transaction.
 
-### Properties panel
+## House rules
 
-`useComponentSection` hook uses a Zustand selector that returns `componentType` string (`'none' | 'instance' | 'componentSet' | 'component'`). Re-renders only when the type changes — avoids `useSceneStore(s => s.version)` pattern which React can optimize away as unused.
-
-Shows different UI per type:
-- **Instance** → variant dropdown, "Detach Instance", "Go to Component"
-- **ComponentSet** → variant list, "Add Variant"
-- **Variant** → "Add Variant"
-
-### Layers panel
-
-- `buildFlatItems` uses `resolveChildrenIds` — instances show variant's children (read-only).
-- Keys are prefixed with `instanceId:` (propagated through entire subtree) to avoid React key collisions with real variant nodes.
-- Collapse state uses node ID (not prefixed key).
-- Icons: `Component` (Lucide) for ComponentSet, `Diamond` (filled) for variant, `Diamond` (outline) for instance.
-
-### Delete behavior
-
-Deleting the last variant (or all selected variants) automatically removes the parent ComponentSet.
-
-### CanvasStateProvider bridge
-
-Added methods: `createComponentFromSelection()`, `createInstance(setId, position, variantId?)`, `removeComponent(nodeId, key)`.
-
-## Entry Point
-
-```
-index.html → main.tsx → App.tsx → PrimaryLayout (from templates/primary/)
-```
+- Components never import from `core/stores/` directly — use a hook in `core/hooks/` (or the property hooks in `ui/properties/hooks/`).
+- Writes that should be undoable go through `doc.labeledTransact('Action name', fn)`. Don't write directly to `sceneGraph.updateComponent` without a label — that produces unlabeled undo items.
+- Gestures write to presence during drag, commit on pointerup via `state.commit(label, fn)`. Don't write to the graph per frame.
+- No re-export bridges between packages. Import `BaseNode` from `@repo/engine/nodes`, `SceneGraph` from `@repo/engine/scene`, `RGBA` from `@repo/paint`.
+- Compound namespaces are the import surface for UI code (`Editor.Shell`, `Toolbar.Button`) — avoid pulling internals (`editor/components/Shell.tsx`) directly.
+- React 19 conventions: `use()` for context, ref as a regular prop, no `forwardRef`.
 
 ## Development
 
+From the monorepo root:
+
 ```bash
-pnpm dev        # Vite dev server
-pnpm test       # run tests
-pnpm test:watch # watch mode
+pnpm web:dev            # Vite dev server
+pnpm web:test           # vitest run
+pnpm web:test:watch
+pnpm web:check-types    # tsc -b --noEmit
 ```
+
+Or from inside `apps/web/`: `pnpm dev`, `pnpm test`, `pnpm build`, `pnpm lint`.

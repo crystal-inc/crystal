@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { GradientPatternCache } from '../../src/rendering/GradientPatternCache';
-import type { AngularGradientPaint } from '@repo/engine';
+import type { AngularGradientPaint } from '@repo/paint';
 
 describe('GradientPatternCache', () => {
   it('creates a cache instance', () => {

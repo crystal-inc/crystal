@@ -1,0 +1,103 @@
+import type { Fill, Stroke, Effect } from '@repo/paint';
+import type { BaseNode, NodeComponents, OptionalComponentKey } from '../nodes/types';
+
+/** Array-backed components on a node. Individual entries must be edited
+ *  through the dedicated `*CollectionItem` methods — generic
+ *  `updateComponent` does NOT patch these. */
+export type CollectionKey = 'fills' | 'strokes' | 'effects';
+
+export type CollectionItem<K extends CollectionKey> =
+  K extends 'fills' ? Fill :
+  K extends 'strokes' ? Stroke :
+  K extends 'effects' ? Effect :
+  never;
+
+/**
+ * Structural scene-graph interface used by helpers that don't need the
+ * concrete `SceneGraph` class. Engine helpers (`getNodeWorldBounds`,
+ * `hitTest`, `resolveChildrenIds`, …) accept this so callers can in
+ * principle plug in a different graph implementation (test doubles, etc.).
+ *
+ * Lists only the read-side surface plus the handful of write verbs the
+ * helpers invoke. Callers that need the richer subscription API should
+ * use the concrete `SceneGraph` type.
+ */
+export interface SceneGraphLike {
+  // --- Reads ---
+  getNode(id: string): BaseNode | undefined;
+  getParent(id: string): BaseNode | null;
+  getChildren(id: string): BaseNode[];
+  /** Reference-stable id array; cached until the parent's child set changes.
+   *  Pass `null` for the root list (equivalent to `getRootIds()`). */
+  getChildIds(parentId: string | null): readonly string[];
+  getAncestors(id: string): BaseNode[];
+  getDescendants(id: string): BaseNode[];
+  getRootIds(): readonly string[];
+  getAllNodes(): ReadonlyMap<string, BaseNode>;
+  getVersion(): number;
+  /** Ids changed during the most recent observer batch. Empty outside a batch. */
+  getRecentChangedNodeIds(): ReadonlySet<string>;
+
+  // --- Writes ---
+  addNode(node: BaseNode, parentId?: string | null, index?: number): void;
+  removeNode(id: string): void;
+  moveNode(id: string, newParentId: string | null, index?: number): void;
+  reorderChildren(parentId: string, newOrder: readonly string[]): void;
+  updateNode(id: string, partial: Partial<Pick<BaseNode, 'name'>>): void;
+  updateComponent<K extends keyof NodeComponents>(
+    id: string,
+    key: K,
+    partial: Partial<NonNullable<NodeComponents[K]>>,
+  ): void;
+  removeComponent<K extends OptionalComponentKey>(id: string, key: K): void;
+
+  /**
+   * Patch a single item inside an array-backed component (fills, strokes,
+   * effects). `index` refers to the item's position in sort order.
+   * Individual-field updates preserve CRDT semantics — concurrent peer
+   * edits to other items / other fields of the same item merge cleanly.
+   */
+  updateCollectionItem<K extends CollectionKey>(
+    nodeId: string,
+    collection: K,
+    index: number,
+    partial: Partial<CollectionItem<K>>,
+  ): void;
+  /** Insert a new item into an array-backed component. When `index` is
+   *  omitted, the item is appended at the end. */
+  insertCollectionItem<K extends CollectionKey>(
+    nodeId: string,
+    collection: K,
+    item: CollectionItem<K>,
+    index?: number,
+  ): void;
+  /** Remove an item from an array-backed component by sort-order index. */
+  removeCollectionItem<K extends CollectionKey>(
+    nodeId: string,
+    collection: K,
+    index: number,
+  ): void;
+  /** Delete a single optional field from a collection item (the field
+   *  disappears rather than being set to `undefined`). */
+  clearCollectionItemField<K extends CollectionKey>(
+    nodeId: string,
+    collection: K,
+    index: number,
+    field: keyof CollectionItem<K> & string,
+  ): void;
+  /**
+   * Find a collection item's sort-order index by its `referenceId`. Reads
+   * directly from the CRDT state — safe to call within a nested Yjs
+   * transaction before the shadow has rebuilt (where shadow-based lookups
+   * would miss items just-stamped in the same transaction). Returns `-1`
+   * when the collection is absent or no item carries that key.
+   */
+  findCollectionItemIndex<K extends CollectionKey>(
+    nodeId: string,
+    collection: K,
+    itemKey: string,
+  ): number;
+
+  // --- Batching ---
+  batchUpdate(fn: () => void): void;
+}

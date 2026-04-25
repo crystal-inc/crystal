@@ -1,6 +1,6 @@
 import { ChevronDown, Square, Circle, Type, Minus, ArrowRight, LayoutGrid, Component, Diamond, type LucideIcon, type LucideProps } from 'lucide-react';
 import { useSceneActions } from '@/features/editor/core/hooks'
-import { useSceneStore } from '@/features/editor/core/stores/scene'
+import { requireGraph } from '@/features/editor/core/stores/scene'
 import { useSelectionStore } from '@/features/editor/core/stores/selection'
 import { useLayersContext } from '../context/LayersContext'
 import { hasComponent, type BaseNode } from '@repo/engine/nodes';
@@ -40,7 +40,6 @@ export function LayersRow({ nodeId, depth, isDropTarget }: LayersRowProps) {
   const toggleSelect = useSelectionStore((s) => s.toggleSelect);
   const setHovered = useSelectionStore((s) => s.setHovered);
   const { getNode } = useSceneActions()
-  const graph = useSceneStore((s) => s.graph)
   const {
     state: { collapsedIds },
     actions: { toggleCollapse },
@@ -49,7 +48,7 @@ export function LayersRow({ nodeId, depth, isDropTarget }: LayersRowProps) {
   const node = getNode(nodeId)
   const nodeName = node?.name
   const nodeType = node?.type ?? ''
-  const hasChildren = node ? resolveChildrenIds(graph, node).length > 0 : false
+  const hasChildren = node ? resolveChildrenIds(requireGraph(), node).length > 0 : false
   const isVisible = node?.components.appearance.visible ?? true
   const isCollapsed = collapsedIds.has(nodeId)
   const isSelected = selectedIds.has(nodeId)

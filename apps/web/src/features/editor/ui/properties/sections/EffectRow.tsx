@@ -1,32 +1,39 @@
 import { useState } from 'react';
 import { Eye, EyeOff, X, ChevronDown } from 'lucide-react';
-import { rgbaToHex, BLACK, type Effect } from '@repo/paint';
+import { BLACK, type Effect } from '@repo/paint';
+import type { BindingTarget } from '@repo/engine/variables';
+import { useBindingTargetKey } from '@/features/variables/shared/hooks';
 import { Properties } from '../index';
-import { ScrubInput } from '@repo/ui-kit/inputs/ScrubInput';
+import { PropertyInput, ColorInput } from '../inputs';
 import { IconButton } from '@repo/ui-kit/buttons/IconButton';
-import { ColorSwatch, ColorPickerPopover } from '@repo/ui-kit/color';
 
-const EFFECT_LABELS: Record<Effect['type'], string> = {
+export const EFFECT_LABELS: Record<Effect['type'], string> = {
   dropShadow: 'Drop Shadow',
   innerShadow: 'Inner Shadow',
   blur: 'Blur',
   backgroundBlur: 'Background Blur',
 };
 
+type EffectField = 'color' | 'radius' | 'offsetX' | 'offsetY' | 'spread';
+
 /** Renders a single effect row with expand/collapse, visibility toggle, and type-specific parameter inputs. */
 export function EffectRow({
+  nodeId,
   effect,
   onUpdate,
   onRemove,
 }: {
+  nodeId: string;
   effect: Effect;
   onUpdate: (patch: Partial<Effect>) => void;
   onRemove: () => void;
 }) {
   const [expanded, setExpanded] = useState(false);
-  const [colorPickerRect, setColorPickerRect] = useState<DOMRect | null>(null);
   const isShadow = effect.type === 'dropShadow' || effect.type === 'innerShadow';
   const effectColor = effect.color ?? BLACK;
+
+  const effectKey = useBindingTargetKey(effect.referenceId);
+  const target = (field: EffectField): BindingTarget => ({ kind: 'effect', effectKey, field });
 
   return (
     <Properties.Stack gap="1">
@@ -50,37 +57,26 @@ export function EffectRow({
           {isShadow && (
             <>
               <div className="flex items-center gap-1.5">
-                <ColorSwatch
+                <ColorInput
                   paint={{ type: 'solid', color: effectColor }}
-                  size={20}
-                  onClick={(e) => setColorPickerRect((e.currentTarget as HTMLElement).getBoundingClientRect())}
+                  opacity={1}
+                  onPaintChange={(paint) => {
+                    if (paint.type === 'solid') onUpdate({ color: paint.color });
+                  }}
+                  nodeId={nodeId}
+                  target={target('color')}
                 />
-                {colorPickerRect && (
-                  <ColorPickerPopover
-                    paint={{ type: 'solid', color: effectColor }}
-                    opacity={1}
-                    onChange={(paint) => {
-                      if (paint.type === 'solid') onUpdate({ color: paint.color });
-                    }}
-                    onClose={() => setColorPickerRect(null)}
-                    anchorRect={colorPickerRect}
-                    solidOnly
-                  />
-                )}
-                <span className="flex-1 text-[11px] text-foreground font-mono truncate">
-                  {rgbaToHex(effectColor)}
-                </span>
               </div>
               <Properties.Grid>
-                <ScrubInput label="X" value={effect.offset?.x ?? 0} onChange={(v) => onUpdate({ offset: { x: v, y: effect.offset?.y ?? 0 } })} />
-                <ScrubInput label="Y" value={effect.offset?.y ?? 0} onChange={(v) => onUpdate({ offset: { x: effect.offset?.x ?? 0, y: v } })} />
-                <ScrubInput label="B" value={effect.radius} onChange={(v) => onUpdate({ radius: v })} min={0} />
-                <ScrubInput label="S" value={effect.spread ?? 0} onChange={(v) => onUpdate({ spread: v })} min={0} />
+                <PropertyInput label="X" value={effect.offset?.x ?? 0} onChange={(v) => onUpdate({ offset: { x: v, y: effect.offset?.y ?? 0 } })} nodeId={nodeId} target={target('offsetX')} />
+                <PropertyInput label="Y" value={effect.offset?.y ?? 0} onChange={(v) => onUpdate({ offset: { x: effect.offset?.x ?? 0, y: v } })} nodeId={nodeId} target={target('offsetY')} />
+                <PropertyInput label="B" value={effect.radius} onChange={(v) => onUpdate({ radius: v })} min={0} nodeId={nodeId} target={target('radius')} />
+                <PropertyInput label="S" value={effect.spread ?? 0} onChange={(v) => onUpdate({ spread: v })} min={0} nodeId={nodeId} target={target('spread')} />
               </Properties.Grid>
             </>
           )}
           {!isShadow && (
-            <ScrubInput label="B" value={effect.radius} onChange={(v) => onUpdate({ radius: v })} min={0} />
+            <PropertyInput label="B" value={effect.radius} onChange={(v) => onUpdate({ radius: v })} min={0} nodeId={nodeId} target={target('radius')} />
           )}
         </Properties.Stack>
       )}

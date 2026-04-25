@@ -7,7 +7,7 @@ import {
   AlignVerticalSpaceBetween,
   type LucideProps,
 } from 'lucide-react';
-import { ScrubInput } from '@repo/ui-kit/inputs/ScrubInput';
+import { PropertyInput } from '../inputs';
 import { useAutoLayout } from '../hooks/useAutoLayout';
 import { Properties } from '../index';
 import { AlignmentGrid } from './AlignmentGrid';
@@ -114,7 +114,7 @@ export function AutoLayoutSection({ nodeId }: { nodeId: string }) {
               }
             />
             <div className='flex-1 flex flex-col justify-around'>
-              <ScrubInput
+              <PropertyInput
                 label='Gap'
                 value={layout!.gap}
                 onChange={setGap}
@@ -148,25 +148,25 @@ export function AutoLayoutSection({ nodeId }: { nodeId: string }) {
 
           {/* Padding */}
           <Properties.Grid>
-            <ScrubInput
+            <PropertyInput
               label='T'
               value={layout!.paddingTop}
               onChange={setPaddingTop}
               min={0}
             />
-            <ScrubInput
+            <PropertyInput
               label='R'
               value={layout!.paddingRight}
               onChange={setPaddingRight}
               min={0}
             />
-            <ScrubInput
+            <PropertyInput
               label='B'
               value={layout!.paddingBottom}
               onChange={setPaddingBottom}
               min={0}
             />
-            <ScrubInput
+            <PropertyInput
               label='L'
               value={layout!.paddingLeft}
               onChange={setPaddingLeft}

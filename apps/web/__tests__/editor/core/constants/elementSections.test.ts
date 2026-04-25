@@ -12,7 +12,7 @@ import {
 } from '@/features/editor/core/constants/elementSections'
 
 function fakeNode(type: string): BaseNode {
-  return { id: 'test', type, name: 'Test', parentId: null, childrenIds: [], components: {} } as BaseNode
+  return { id: 'test', type, name: 'Test', parentId: null, components: {} } as BaseNode
 }
 
 describe('ELEMENT_SECTIONS', () => {

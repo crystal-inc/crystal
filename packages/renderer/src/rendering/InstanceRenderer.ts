@@ -11,7 +11,10 @@ const ALL_SENTINEL = '__all__';
  * Renders component instances by mirroring variant content as a texture snapshot.
  *
  * Textures are cached per variant and only regenerated when the variant or its
- * subtree is marked dirty. Each instance displays the cached texture as a Sprite.
+ * subtree is dirty. Drag gestures mutate the SceneGraph live (with an
+ * ephemeral origin), so variants and their descendants naturally land in
+ * `dirty.nodes` and their instance textures refresh every frame — no
+ * presence-aware hookup needed in this renderer.
  *
  * Must be registered AFTER NodeSyncRenderer so variant shapes are up-to-date.
  */

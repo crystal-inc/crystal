@@ -45,7 +45,7 @@ describe('migrateFill', () => {
       opacity: 1, visible: true,
     };
     const result = migrateFill(newFill);
-    expect(result).toEqual(newFill);
+    expect(result).toBe(newFill);
   });
 });
 
@@ -98,11 +98,12 @@ describe('migrateEffect', () => {
       offset: { x: 0, y: 2 }, radius: 4, spread: 0,
     };
     const result = migrateEffect(effect);
+    expect(result).toBe(effect);
     expect(result.color).toEqual({ r: 0, g: 0, b: 0, a: 0.5 });
   });
   it('passes through blur effects unchanged', () => {
     const effect = { type: 'blur' as const, visible: true, radius: 4 };
     const result = migrateEffect(effect);
-    expect(result).toEqual(effect);
+    expect(result).toBe(effect);
   });
 });
