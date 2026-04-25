@@ -1,16 +1,17 @@
 import { useMemo } from 'react';
-import { useSceneStore, requireGraph } from '@/features/editor/core/stores/scene';
+import { useSceneStore, useSceneNode } from '@/features/editor/core/stores/scene';
 import { BLACK, type Stroke } from '@repo/paint';
 
 export function useStroke(nodeId: string) {
   const insertItem = useSceneStore((s) => s.insertCollectionItem);
   const removeItem = useSceneStore((s) => s.removeCollectionItem);
   const updateItem = useSceneStore((s) => s.updateCollectionItem);
-  const nodeVersion = useSceneStore((s) => s.getNodeVersion(nodeId));
+  const node = useSceneNode(nodeId);
 
-  const strokes = useMemo(() => {
-    return requireGraph().getNode(nodeId)?.components.strokes?.strokes ?? [];
-  }, [nodeId, nodeVersion]);
+  const strokes = useMemo(
+    () => node?.components.strokes?.strokes ?? [],
+    [node],
+  );
 
   return {
     strokes,

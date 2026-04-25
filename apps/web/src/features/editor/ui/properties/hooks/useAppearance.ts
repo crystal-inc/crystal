@@ -1,14 +1,12 @@
 import { useMemo } from 'react';
-import { useSceneStore, requireGraph } from '@/features/editor/core/stores/scene';
+import { useSceneStore, useSceneNode } from '@/features/editor/core/stores/scene';
 import type { BlendMode } from '@repo/paint';
 
 export function useAppearance(nodeId: string) {
   const updateComponent = useSceneStore((s) => s.updateComponent);
-  const nodeVersion = useSceneStore((s) => s.getNodeVersion(nodeId));
+  const node = useSceneNode(nodeId);
 
-  const appearance = useMemo(() => {
-    return requireGraph().getNode(nodeId)?.components.appearance;
-  }, [nodeId, nodeVersion]);
+  const appearance = useMemo(() => node?.components.appearance, [node]);
 
   return {
     exists: !!appearance,

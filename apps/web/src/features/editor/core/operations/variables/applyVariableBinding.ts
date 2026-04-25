@@ -1,12 +1,17 @@
-import { useSceneStore, requireGraph } from '../../stores/scene';
+import { requireGraph } from '../../stores/scene';
 import { getCurrentDoc } from '../../engine/currentDoc';
 import { bindVariable } from './bindVariable';
 import { unbindVariable } from './unbindVariable';
 import { writeResolvedValue, bindingTargetKey, type BindingTarget } from '@repo/engine/variables';
 
 /**
- * Bind a variable to a node property: create binding + resolve + apply value + sync store.
- * This is the UI-level operation that property sections should call.
+ * Bind a variable to a node property: create binding + resolve + apply value.
+ *
+ * Scene-store version updates are handled by `attachSceneGraph`'s
+ * `subscribeAll` listener, which fires after the Yjs observer commits the
+ * batch. Calling `setState({ version: graph.getVersion() })` here would set
+ * the OLD version (we are still inside the transact, version hasn't
+ * bumped yet) and is a no-op at best, source-of-confusion at worst.
  */
 export function applyVariableBinding(
   nodeId: string,
@@ -26,21 +31,14 @@ export function applyVariableBinding(
       writeResolvedValue(graph, nodeId, target, resolved);
     }
   }
-
-  // 3. Sync scene store so React property hooks re-render
-  useSceneStore.setState({ version: graph.getVersion() });
 }
 
-/**
- * Remove a variable binding from a node property + sync store.
- */
+/** Remove a variable binding from a node property. See note on
+ *  `applyVariableBinding` re: scene-store version updates. */
 export function removeVariableBinding(
   nodeId: string,
   target: BindingTarget,
 ): void {
   const graph = requireGraph();
   unbindVariable(graph, nodeId, bindingTargetKey(target));
-
-  // Sync scene store so React property hooks re-render
-  useSceneStore.setState({ version: graph.getVersion() });
 }

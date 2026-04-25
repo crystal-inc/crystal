@@ -13,11 +13,14 @@ import { Persistence } from '../persistence/Persistence';
 import { indexAfter, sortedEntriesBySysIndex } from '@repo/engine/scene';
 import { SYS_ID, SYS_INDEX, SYS_NAME } from '@repo/engine/scene';
 import { transact } from '@repo/engine/scene';
+import { createRefCountedPool } from '@repo/shared/utils/refCountedPool';
 
 const WORKSPACES = 'workspaces';
 const LAST_OPENED = 'lastOpened';
 const THUMBNAIL = 'thumbnail';
 const WORKSPACE_INDEX_DB = 'workspace-index';
+/** Single fixed key — there's only ever one workspace index per device. */
+const INDEX_KEY = '__workspace-index__';
 
 export interface WorkspaceIndexEntry {
   id: string;
@@ -35,12 +38,16 @@ export interface WorkspaceIndex {
   destroy(): Promise<void>;
 }
 
-let _indexSingleton: Promise<WorkspaceIndex> | null = null;
+/**
+ * Coalesces concurrent `createWorkspaceIndex()` callers into one shared
+ * instance. Mirrors the `WorkspaceDoc` pool — keeps the index alive across
+ * a React StrictMode unmount→remount and absorbs duplicate `destroy()`
+ * calls without leaving a torn-down promise cached.
+ */
+const indexPool = createRefCountedPool<WorkspaceIndex>();
 
 export function createWorkspaceIndex(): Promise<WorkspaceIndex> {
-  if (_indexSingleton) return _indexSingleton;
-  _indexSingleton = buildWorkspaceIndex();
-  return _indexSingleton;
+  return indexPool.acquire(INDEX_KEY, buildWorkspaceIndex);
 }
 
 async function buildWorkspaceIndex(): Promise<WorkspaceIndex> {
@@ -53,6 +60,15 @@ async function buildWorkspaceIndex(): Promise<WorkspaceIndex> {
   const notify = () => listeners.forEach((cb) => cb());
 
   yWorkspaces.observeDeep(notify);
+
+  let destroyed = false;
+  const teardown = async () => {
+    if (destroyed) return;
+    destroyed = true;
+    yWorkspaces.unobserveDeep(notify);
+    await persistence.destroy();
+    ydoc.destroy();
+  };
 
   const index: WorkspaceIndex = {
     listWorkspaces(): readonly WorkspaceIndexEntry[] {
@@ -88,11 +104,8 @@ async function buildWorkspaceIndex(): Promise<WorkspaceIndex> {
       listeners.add(cb);
       return () => listeners.delete(cb);
     },
-    async destroy() {
-      yWorkspaces.unobserveDeep(notify);
-      await persistence.destroy();
-      ydoc.destroy();
-      _indexSingleton = null;
+    destroy() {
+      return indexPool.release(INDEX_KEY, teardown);
     },
   };
   return index;

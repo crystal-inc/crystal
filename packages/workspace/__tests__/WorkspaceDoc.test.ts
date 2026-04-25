@@ -144,6 +144,23 @@ describe('WorkspaceDoc', () => {
     await doc3.destroy();
   });
 
+  it('open → destroy → open within the StrictMode defer window returns the same doc', async () => {
+    // Regression: in React 19 StrictMode the effect cleanup of mount #1
+    // runs before mount #2's setup. If destroy() tore down synchronously,
+    // mount #2's open() would create a brand-new WorkspaceDoc (and
+    // SceneGraph) — leaving UI hooks attached to one graph while writes
+    // landed on another. The doc-pool defers teardown so mount #2 reuses
+    // the existing instance.
+    const workspaceId = `defer-${crypto.randomUUID()}`;
+    const doc1 = await WorkspaceDoc.open({ workspaceId });
+    // Fire-and-forget like useBootstrapWorkspace's cleanup does — the
+    // teardown is scheduled but won't run for ~100ms.
+    void doc1.destroy();
+    const doc2 = await WorkspaceDoc.open({ workspaceId });
+    expect(doc2, 'mount #2 must reuse mount #1 within defer window').toBe(doc1);
+    await doc2.destroy();
+  });
+
   it('labeledTransact attaches a label to the next undo entry', async () => {
     const doc = await WorkspaceTesting.open({ workspaceId: 'w1' });
     const page = doc.getPages()[0]!;

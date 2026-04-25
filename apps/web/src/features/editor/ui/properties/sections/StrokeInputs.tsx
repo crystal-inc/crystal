@@ -1,6 +1,5 @@
 import { Plus } from 'lucide-react';
-import { type Stroke, type BlendMode } from '@repo/paint';
-import { generateId } from '@repo/shared/utils/id';
+import type { Stroke, BlendMode, RGBA } from '@repo/paint';
 import { useStroke } from '../hooks/useStroke';
 import { Properties } from '../index';
 import { PropertyInput, PaintRow } from '../inputs';
@@ -10,6 +9,7 @@ import { InputRow } from '@repo/ui-kit/inputs/InputRow';
 import { StrokeWidthIcon } from '@repo/ui-kit/icons';
 import { DocumentColors } from '@/features/editor/ui/properties/color';
 import { BLEND_OPTIONS } from '@/features/editor/core/constants';
+import { useBindingTargetKey } from '@/features/variables/shared/hooks';
 import type { BindingTarget } from '@repo/engine/variables';
 
 const POSITION_OPTIONS = [
@@ -17,10 +17,6 @@ const POSITION_OPTIONS = [
   { value: 'center', label: 'Center' },
   { value: 'outside', label: 'Outside' },
 ];
-
-function strokeTarget(stroke: { referenceId?: string }, field: 'paint' | 'opacity' | 'width'): BindingTarget {
-  return { kind: 'stroke', strokeKey: stroke.referenceId ?? generateId(), field };
-}
 
 export function StrokeInputs({ nodeId }: { nodeId: string }) {
   const { strokes, addStroke, removeStroke, updateStroke, toggleStrokeVisibility } = useStroke(nodeId);
@@ -32,49 +28,96 @@ export function StrokeInputs({ nodeId }: { nodeId: string }) {
     >
       <Properties.Stack gap="1.5">
         {strokes.map((stroke, i) => (
-          <Properties.Stack key={i}>
-            <PaintRow
-              nodeId={nodeId}
-              paint={stroke.paint}
-              opacity={stroke.opacity}
-              visible={stroke.visible}
-              paintTarget={strokeTarget(stroke, 'paint')}
-              opacityTarget={strokeTarget(stroke, 'opacity')}
-              onPaintChange={(paint, opacity) => updateStroke(i, { paint, opacity })}
-              onOpacityChange={(opacity) => updateStroke(i, { opacity })}
-              onToggleVisibility={() => toggleStrokeVisibility(i)}
-              onRemove={() => removeStroke(i)}
-              extraPickerTabs={
-                <DocumentColors onSelect={(color) => updateStroke(i, { paint: { type: 'solid', color } })} />
-              }
-            />
-            <InputRow className="group">
-              <PropertyInput
-                nodeId={nodeId}
-                target={strokeTarget(stroke, 'width')}
-                label={<StrokeWidthIcon />}
-                value={stroke.width}
-                onChange={(v) => updateStroke(i, { width: v })}
-                min={0}
-                variant="inline"
-                className="!w-14 !px-1"
-              />
-              <Select value={stroke.position} onChange={(v) => updateStroke(i, { position: v as Stroke['position'] })} options={POSITION_OPTIONS} className="flex-1" />
-            </InputRow>
-            {stroke.blendMode && stroke.blendMode !== 'normal' && (
-              <InputRow>
-                <Select
-                  value={stroke.blendMode}
-                  onChange={(v) => updateStroke(i, { blendMode: v as BlendMode })}
-                  options={BLEND_OPTIONS}
-                  className="text-[10px] flex-1"
-                />
-              </InputRow>
-            )}
-          </Properties.Stack>
+          <StrokeRow
+            key={i}
+            nodeId={nodeId}
+            stroke={stroke}
+            onPaintChange={(paint, opacity) => updateStroke(i, { paint, opacity })}
+            onOpacityChange={(opacity) => updateStroke(i, { opacity })}
+            onWidthChange={(width) => updateStroke(i, { width })}
+            onPositionChange={(position) => updateStroke(i, { position })}
+            onBlendModeChange={(blendMode) => updateStroke(i, { blendMode })}
+            onToggleVisibility={() => toggleStrokeVisibility(i)}
+            onRemove={() => removeStroke(i)}
+            onPickColor={(color) => updateStroke(i, { paint: { type: 'solid', color } })}
+          />
         ))}
-        {strokes.length === 0 && <span className="text-[11px] text-foreground-muted italic opacity-60">No strokes</span>}
+        {strokes.length === 0 && (
+          <span className="text-[11px] text-foreground-muted italic opacity-60">No strokes</span>
+        )}
       </Properties.Stack>
     </Properties.Section>
+  );
+}
+
+/**
+ * Per-stroke row. Extracted so `useBindingTargetKey` runs once per stroke
+ * (see `FillInputs` for the same pattern).
+ */
+function StrokeRow({
+  nodeId, stroke,
+  onPaintChange, onOpacityChange, onWidthChange, onPositionChange, onBlendModeChange,
+  onToggleVisibility, onRemove, onPickColor,
+}: {
+  nodeId: string;
+  stroke: Stroke;
+  onPaintChange: (paint: Stroke['paint'], opacity: number) => void;
+  onOpacityChange: (opacity: number) => void;
+  onWidthChange: (width: number) => void;
+  onPositionChange: (position: Stroke['position']) => void;
+  onBlendModeChange: (blendMode: BlendMode) => void;
+  onToggleVisibility: () => void;
+  onRemove: () => void;
+  onPickColor: (color: RGBA) => void;
+}) {
+  const strokeKey = useBindingTargetKey(stroke.referenceId);
+  const paintTarget: BindingTarget = { kind: 'stroke', strokeKey, field: 'paint' };
+  const opacityTarget: BindingTarget = { kind: 'stroke', strokeKey, field: 'opacity' };
+  const widthTarget: BindingTarget = { kind: 'stroke', strokeKey, field: 'width' };
+
+  return (
+    <Properties.Stack>
+      <PaintRow
+        nodeId={nodeId}
+        paint={stroke.paint}
+        opacity={stroke.opacity}
+        visible={stroke.visible}
+        paintTarget={paintTarget}
+        opacityTarget={opacityTarget}
+        onPaintChange={onPaintChange}
+        onOpacityChange={onOpacityChange}
+        onToggleVisibility={onToggleVisibility}
+        onRemove={onRemove}
+        extraPickerTabs={<DocumentColors onSelect={onPickColor} />}
+      />
+      <InputRow className="group">
+        <PropertyInput
+          nodeId={nodeId}
+          target={widthTarget}
+          label={<StrokeWidthIcon />}
+          value={stroke.width}
+          onChange={onWidthChange}
+          min={0}
+          variant="inline"
+          className="!w-14 !px-1"
+        />
+        <Select
+          value={stroke.position}
+          onChange={(v) => onPositionChange(v as Stroke['position'])}
+          options={POSITION_OPTIONS}
+          className="flex-1"
+        />
+      </InputRow>
+      {stroke.blendMode && stroke.blendMode !== 'normal' && (
+        <InputRow>
+          <Select
+            value={stroke.blendMode}
+            onChange={(v) => onBlendModeChange(v as BlendMode)}
+            options={BLEND_OPTIONS}
+            className="text-[10px] flex-1"
+          />
+        </InputRow>
+      )}
+    </Properties.Stack>
   );
 }

@@ -20,6 +20,7 @@ import { Persistence } from '../persistence/Persistence';
 import { Undo } from '../undo/Undo';
 import { VariableStore } from '@repo/engine/variables';
 import { WorkspacePage } from './WorkspacePage';
+import { createRefCountedPool } from '@repo/shared/utils/refCountedPool';
 import { transact, type LocalOrigin } from '@repo/engine/scene';
 import { indexAfter } from '@repo/engine/scene';
 import {
@@ -81,50 +82,19 @@ const BOOTSTRAP_ORIGIN: LocalOrigin = { kind: 'bootstrap' };
 const DRAG_ORIGIN: LocalOrigin = { kind: 'drag' };
 
 /**
- * Doc pool — coalesces concurrent `WorkspaceDoc.open()` calls for the same
- * workspace id into a single shared doc with a holder count. React 19
- * StrictMode double-mounts effects in dev, so `useBootstrapWorkspace` fires
- * `open()` twice in parallel; without this, each call created its own
- * `IndexeddbPersistence` + ran `bootstrapIfEmpty` independently, both seeded
- * a page, and every refresh leaked an extra page.
+ * Coalesces concurrent `WorkspaceDoc.open()` calls for the same workspace
+ * id into one shared instance. React 19 StrictMode double-mounts effects
+ * in dev, so `useBootstrapWorkspace` fires `open()` twice in parallel;
+ * without coalescing, each call would build its own `IndexeddbPersistence`,
+ * run `bootstrapIfEmpty` independently, and seed a duplicate page on
+ * every refresh.
  *
- * `acquire` returns an existing in-flight doc (bumping the holder count) or
- * starts a new one. `release` runs the `teardown` callback only on the last
- * release. Tests that bypass the pool (`WorkspaceTesting.open`) never
- * register a holder, so `release` returns `true` and the caller runs
- * teardown immediately.
+ * The pool also defers teardown briefly so a release-then-reacquire (the
+ * StrictMode unmount→remount sequence even when destroy fires before the
+ * second open) reuses the same instance — preventing the worse failure
+ * mode where UI hooks bind to one graph while writes land on another.
  */
-const docPool = new Map<string, { promise: Promise<WorkspaceDoc>; holders: number }>();
-
-function acquireSharedDoc(
-  id: string,
-  factory: () => Promise<WorkspaceDoc>,
-): Promise<WorkspaceDoc> {
-  const existing = docPool.get(id);
-  if (existing) {
-    existing.holders += 1;
-    return existing.promise;
-  }
-  const promise = factory();
-  docPool.set(id, { promise, holders: 1 });
-  // If the factory rejects, evict the entry so the next `open()` retries
-  // instead of permanently returning the rejected promise.
-  promise.catch(() => {
-    const entry = docPool.get(id);
-    if (entry?.promise === promise) docPool.delete(id);
-  });
-  return promise;
-}
-
-/** Returns true iff the caller should proceed with real teardown. */
-function releaseSharedDoc(id: string): boolean {
-  const entry = docPool.get(id);
-  if (!entry) return true;
-  entry.holders -= 1;
-  if (entry.holders > 0) return false;
-  docPool.delete(id);
-  return true;
-}
+const docPool = createRefCountedPool<WorkspaceDoc>();
 
 export class WorkspaceDoc {
   readonly ydoc: Y.Doc;
@@ -184,7 +154,7 @@ export class WorkspaceDoc {
    * `WorkspaceTesting.open(...)` from `@repo/workspace/testing`.
    */
   static open(opts: WorkspaceDocOptions): Promise<WorkspaceDoc> {
-    return acquireSharedDoc(opts.workspaceId, async () => {
+    return docPool.acquire(opts.workspaceId, async () => {
       const doc = new WorkspaceDoc(opts);
       await doc.attachPersistence(workspaceDbName(opts.workspaceId));
       return doc;
@@ -558,22 +528,25 @@ export class WorkspaceDoc {
 
   // --- Teardown ---
 
-  async destroy(): Promise<void> {
+  destroy(): Promise<void> {
+    if (this.destroyed) return Promise.resolve();
+    return docPool.release(this.workspaceId, () => this.teardown());
+  }
+
+  private async teardown(): Promise<void> {
     if (this.destroyed) return;
-    if (!releaseSharedDoc(this.workspaceId)) return;
     this.destroyed = true;
-    this.ydoc.getMap<Y.Map<unknown>>(PAGES).unobserve(this.pageObserver);
+    this.yPages.unobserve(this.pageObserver);
     this.yCanvasBackground.unobserve(this.canvasBackgroundObserver);
-    for (const [id, unobserve] of this.pageMetaObservers) {
-      const yPage = this.yPages.get(id);
-      if (yPage) yPage.unobserve(unobserve);
+    for (const [id, observer] of this.pageMetaObservers) {
+      this.yPages.get(id)?.unobserve(observer);
     }
     this.pageMetaObservers.clear();
     for (const page of this.pages.values()) page.destroy();
     this.pages.clear();
     this._undo?.destroy();
     this.variableStore.destroy();
-    if (this.persistence) await this.persistence.destroy();
+    await this.persistence?.destroy();
     this.ydoc.destroy();
   }
 

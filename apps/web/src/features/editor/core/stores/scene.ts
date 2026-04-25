@@ -11,6 +11,7 @@
  * this store entirely.
  */
 
+import { useCallback, useSyncExternalStore } from 'react';
 import { create } from 'zustand';
 import type { SceneGraph } from '@repo/workspace';
 import type { BaseNode, NodeComponents, OptionalComponentKey } from '@repo/engine/nodes';
@@ -30,10 +31,6 @@ interface SceneState {
 
   // --- Reads (delegate to graph) ---
   getNode: (id: string) => BaseNode | undefined;
-  /**
-   * @deprecated Use `useNode(graph, id)` from `core/workspace/WorkspaceDocContext` for per-node reactivity.
-   */
-  getNodeVersion: (id: string) => number;
   getChildren: (id: string) => BaseNode[];
   getParent: (id: string) => BaseNode | null;
   getAncestors: (id: string) => BaseNode[];
@@ -82,7 +79,6 @@ export const useSceneStore = create<SceneState>((_set, get) => ({
   structuralVersion: 0,
 
   getNode: (id) => get().graph?.getNode(id),
-  getNodeVersion: (_id) => get().version,
   getChildren: (id) => get().graph?.getChildren(id) ?? [],
   getParent: (id) => get().graph?.getParent(id) ?? null,
   getAncestors: (id) => get().graph?.getAncestors(id) ?? [],
@@ -132,6 +128,31 @@ export function requireGraph(): SceneGraph {
   const graph = useSceneStore.getState().graph;
   if (!graph) throw new Error('requireGraph: no active SceneGraph');
   return graph;
+}
+
+/**
+ * Surgical per-node subscription via SceneGraph's native `subscribeNode`.
+ * Bypasses the Zustand `version` selector which interacts poorly with
+ * React Compiler's auto-memoization (selector is stable, primitive number
+ * may be cached, downstream hooks can miss updates). Direct subscription
+ * fires only when THIS node changes — no spurious re-renders for sibling
+ * node mutations either.
+ *
+ * Use this instead of subscribing to a global version selector — that
+ * pattern interacts poorly with React Compiler's auto-memoization (the
+ * primitive snapshot may be cached across version bumps, causing the
+ * component to render with stale data).
+ */
+const NOOP_UNSUB = () => {};
+export function useSceneNode(nodeId: string): BaseNode | undefined {
+  const graph = useSceneStore((s) => s.graph);
+  return useSyncExternalStore(
+    useCallback(
+      (cb) => (graph ? graph.subscribeNode(nodeId, cb) : NOOP_UNSUB),
+      [graph, nodeId],
+    ),
+    useCallback(() => graph?.getNode(nodeId), [graph, nodeId]),
+  );
 }
 
 /**

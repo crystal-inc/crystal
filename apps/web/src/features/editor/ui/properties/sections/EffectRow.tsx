@@ -1,8 +1,8 @@
 import { useState } from 'react';
 import { Eye, EyeOff, X, ChevronDown } from 'lucide-react';
 import { BLACK, type Effect } from '@repo/paint';
-import { generateId } from '@repo/shared/utils/id';
 import type { BindingTarget } from '@repo/engine/variables';
+import { useBindingTargetKey } from '@/features/variables/shared/hooks';
 import { Properties } from '../index';
 import { PropertyInput, ColorInput } from '../inputs';
 import { IconButton } from '@repo/ui-kit/buttons/IconButton';
@@ -14,12 +14,7 @@ export const EFFECT_LABELS: Record<Effect['type'], string> = {
   backgroundBlur: 'Background Blur',
 };
 
-function effectTarget(
-  effect: { referenceId?: string },
-  field: 'color' | 'radius' | 'offsetX' | 'offsetY' | 'spread',
-): BindingTarget {
-  return { kind: 'effect', effectKey: effect.referenceId ?? generateId(), field };
-}
+type EffectField = 'color' | 'radius' | 'offsetX' | 'offsetY' | 'spread';
 
 /** Renders a single effect row with expand/collapse, visibility toggle, and type-specific parameter inputs. */
 export function EffectRow({
@@ -36,6 +31,9 @@ export function EffectRow({
   const [expanded, setExpanded] = useState(false);
   const isShadow = effect.type === 'dropShadow' || effect.type === 'innerShadow';
   const effectColor = effect.color ?? BLACK;
+
+  const effectKey = useBindingTargetKey(effect.referenceId);
+  const target = (field: EffectField): BindingTarget => ({ kind: 'effect', effectKey, field });
 
   return (
     <Properties.Stack gap="1">
@@ -66,19 +64,19 @@ export function EffectRow({
                     if (paint.type === 'solid') onUpdate({ color: paint.color });
                   }}
                   nodeId={nodeId}
-                  target={effectTarget(effect, 'color')}
+                  target={target('color')}
                 />
               </div>
               <Properties.Grid>
-                <PropertyInput label="X" value={effect.offset?.x ?? 0} onChange={(v) => onUpdate({ offset: { x: v, y: effect.offset?.y ?? 0 } })} nodeId={nodeId} target={effectTarget(effect, 'offsetX')} />
-                <PropertyInput label="Y" value={effect.offset?.y ?? 0} onChange={(v) => onUpdate({ offset: { x: effect.offset?.x ?? 0, y: v } })} nodeId={nodeId} target={effectTarget(effect, 'offsetY')} />
-                <PropertyInput label="B" value={effect.radius} onChange={(v) => onUpdate({ radius: v })} min={0} nodeId={nodeId} target={effectTarget(effect, 'radius')} />
-                <PropertyInput label="S" value={effect.spread ?? 0} onChange={(v) => onUpdate({ spread: v })} min={0} nodeId={nodeId} target={effectTarget(effect, 'spread')} />
+                <PropertyInput label="X" value={effect.offset?.x ?? 0} onChange={(v) => onUpdate({ offset: { x: v, y: effect.offset?.y ?? 0 } })} nodeId={nodeId} target={target('offsetX')} />
+                <PropertyInput label="Y" value={effect.offset?.y ?? 0} onChange={(v) => onUpdate({ offset: { x: effect.offset?.x ?? 0, y: v } })} nodeId={nodeId} target={target('offsetY')} />
+                <PropertyInput label="B" value={effect.radius} onChange={(v) => onUpdate({ radius: v })} min={0} nodeId={nodeId} target={target('radius')} />
+                <PropertyInput label="S" value={effect.spread ?? 0} onChange={(v) => onUpdate({ spread: v })} min={0} nodeId={nodeId} target={target('spread')} />
               </Properties.Grid>
             </>
           )}
           {!isShadow && (
-            <PropertyInput label="B" value={effect.radius} onChange={(v) => onUpdate({ radius: v })} min={0} nodeId={nodeId} target={effectTarget(effect, 'radius')} />
+            <PropertyInput label="B" value={effect.radius} onChange={(v) => onUpdate({ radius: v })} min={0} nodeId={nodeId} target={target('radius')} />
           )}
         </Properties.Stack>
       )}

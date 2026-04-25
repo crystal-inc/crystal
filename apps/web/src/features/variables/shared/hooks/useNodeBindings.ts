@@ -1,18 +1,18 @@
 import { useMemo } from 'react';
-import { useSceneStore, requireGraph } from '@/features/editor/core/stores/scene';
+import { useSceneNode } from '@/features/editor/core/stores/scene';
 import type { VariableBinding } from '@repo/engine/nodes';
 import { bindingTargetKey, type BindingTarget } from '@repo/engine/variables';
 
 /**
- * Returns the variable bindings for a node.
- * Subscribes to per-node version for surgical re-renders.
+ * Returns the variable bindings for a node. Subscribes directly to the
+ * SceneGraph node — fires only on this node's changes.
  */
 export function useNodeBindings(nodeId: string): Record<string, VariableBinding> {
-  const nodeVersion = useSceneStore((s) => s.getNodeVersion(nodeId));
-  return useMemo(() => {
-    const node = requireGraph().getNode(nodeId);
-    return node?.components.variableBindings?.bindings ?? {};
-  }, [nodeId, nodeVersion]);
+  const node = useSceneNode(nodeId);
+  return useMemo(
+    () => node?.components.variableBindings?.bindings ?? {},
+    [node],
+  );
 }
 
 /**

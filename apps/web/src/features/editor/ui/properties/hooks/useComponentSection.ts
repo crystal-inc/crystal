@@ -1,5 +1,4 @@
-import { useMemo } from 'react'
-import { useSceneStore, requireGraph } from '@/features/editor/core/stores/scene'
+import { useSceneStore, requireGraph, useSceneNode } from '@/features/editor/core/stores/scene'
 import { hasComponent } from '@repo/engine/nodes'
 import { addVariant } from '@/features/editor/core/operations/component-nodes/addVariant'
 import { detachInstance } from '@/features/editor/core/operations/component-nodes/detachInstance'
@@ -8,13 +7,7 @@ export function useComponentSection(nodeId: string) {
   const updateComponent = useSceneStore((s) => s.updateComponent)
   const updateNode = useSceneStore((s) => s.updateNode)
 
-  // Per-node version for this node's own changes
-  const nodeVersion = useSceneStore((s) => s.getNodeVersion(nodeId))
-
-  const node = useMemo(
-    () => requireGraph().getNode(nodeId),
-    [nodeId, nodeVersion],
-  )
+  const node = useSceneNode(nodeId)
 
   // Extra signature subscription for variant list changes that happen on
   // OTHER nodes (the set's child list, each variant's name). Returns a

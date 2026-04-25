@@ -1,14 +1,12 @@
 import { useMemo } from 'react';
-import { useSceneStore, requireGraph } from '@/features/editor/core/stores/scene';
+import { useSceneStore, useSceneNode } from '@/features/editor/core/stores/scene';
 import type { ArrowheadComponent } from '@repo/engine/nodes';
 
 export function useArrowheads(nodeId: string) {
   const updateComponent = useSceneStore((s) => s.updateComponent);
-  const nodeVersion = useSceneStore((s) => s.getNodeVersion(nodeId));
+  const node = useSceneNode(nodeId);
 
-  const arrowheads = useMemo(() => {
-    return requireGraph().getNode(nodeId)?.components.arrowheads;
-  }, [nodeId, nodeVersion]);
+  const arrowheads = useMemo(() => node?.components.arrowheads, [node]);
 
   return {
     exists: !!arrowheads,
