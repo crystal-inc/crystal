@@ -77,6 +77,26 @@ export interface SceneGraphLike {
     collection: K,
     index: number,
   ): void;
+  /** Delete a single optional field from a collection item (the field
+   *  disappears rather than being set to `undefined`). */
+  clearCollectionItemField<K extends CollectionKey>(
+    nodeId: string,
+    collection: K,
+    index: number,
+    field: keyof CollectionItem<K> & string,
+  ): void;
+  /**
+   * Find a collection item's sort-order index by its `referenceId`. Reads
+   * directly from the CRDT state — safe to call within a nested Yjs
+   * transaction before the shadow has rebuilt (where shadow-based lookups
+   * would miss items just-stamped in the same transaction). Returns `-1`
+   * when the collection is absent or no item carries that key.
+   */
+  findCollectionItemIndex<K extends CollectionKey>(
+    nodeId: string,
+    collection: K,
+    itemKey: string,
+  ): number;
 
   // --- Batching ---
   batchUpdate(fn: () => void): void;

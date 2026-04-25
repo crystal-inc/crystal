@@ -4,6 +4,16 @@ import type { ResolvedValue } from '../types';
 import { hasComponent } from '../../nodes/guards';
 import { narrowNumber, narrowBoolean, narrowRGBA } from '../narrowing';
 
+/**
+ * Write a resolved variable value into the node property addressed by
+ * `target`.
+ *
+ * Collection-item lookups (fill/stroke/effect) go through
+ * `graph.findCollectionItemIndex`, which reads the live CRDT state instead
+ * of the POJO shadow — correct even when called inside the same Yjs
+ * transaction that just stamped a `referenceId` (the shadow hasn't rebuilt
+ * yet at that point).
+ */
 export function writeResolvedValue(
   graph: SceneGraphLike,
   nodeId: string,
@@ -28,7 +38,7 @@ export function writeResolvedValue(
 
     case 'fill': {
       if (!hasComponent(node, 'fills')) break;
-      const idx = node.components.fills.fills.findIndex((f) => f.referenceId === target.fillKey);
+      const idx = graph.findCollectionItemIndex(nodeId, 'fills', target.fillKey);
       if (idx < 0) break;
       if (target.field === 'paint') {
         graph.updateCollectionItem(nodeId, 'fills', idx, {
@@ -42,7 +52,7 @@ export function writeResolvedValue(
 
     case 'stroke': {
       if (!hasComponent(node, 'strokes')) break;
-      const idx = node.components.strokes.strokes.findIndex((s) => s.referenceId === target.strokeKey);
+      const idx = graph.findCollectionItemIndex(nodeId, 'strokes', target.strokeKey);
       if (idx < 0) break;
       if (target.field === 'paint') {
         graph.updateCollectionItem(nodeId, 'strokes', idx, {
@@ -58,9 +68,14 @@ export function writeResolvedValue(
 
     case 'effect': {
       if (!hasComponent(node, 'effects')) break;
-      const idx = node.components.effects.effects.findIndex((e) => e.referenceId === target.effectKey);
+      const idx = graph.findCollectionItemIndex(nodeId, 'effects', target.effectKey);
       if (idx < 0) break;
-      const cur = node.components.effects.effects[idx]!;
+      // `cur.offset` is read from the shadow to preserve the untouched axis
+      // on offsetX/offsetY writes. Safe here because this write only mutates
+      // the effect's own fields — no other write in the same transaction
+      // touches `offset`, so the shadow's value is still current.
+      const cur = node.components.effects.effects[idx];
+      if (!cur) break;
       switch (target.field) {
         case 'color':
           graph.updateCollectionItem(nodeId, 'effects', idx, { color: narrowRGBA(value) });

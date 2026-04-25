@@ -1,3 +1,4 @@
+import { generateId } from '@repo/shared/utils/id';
 import type { VariableType } from './types';
 import type { BaseNode } from '../nodes/types';
 import type { BindingTarget } from './binding/targets';
@@ -36,14 +37,14 @@ export function compatibleTargetsForVariable(
     case 'color': {
       const fills = node.components.fills?.fills;
       if (fills) {
-        for (const [i, f] of fills.entries()) {
-          results.push({ kind: 'fill', fillKey: f.referenceId ?? String(i), field: 'paint' });
+        for (const f of fills) {
+          results.push({ kind: 'fill', fillKey: f.referenceId ?? generateId(), field: 'paint' });
         }
       }
       const strokes = node.components.strokes?.strokes;
       if (strokes) {
-        for (const [i, s] of strokes.entries()) {
-          results.push({ kind: 'stroke', strokeKey: s.referenceId ?? String(i), field: 'paint' });
+        for (const s of strokes) {
+          results.push({ kind: 'stroke', strokeKey: s.referenceId ?? generateId(), field: 'paint' });
         }
       }
       return results;
@@ -55,9 +56,9 @@ export function compatibleTargetsForVariable(
     case 'borderWidth': {
       const strokes = node.components.strokes?.strokes;
       if (!strokes) return [];
-      return strokes.map((s, i) => ({
+      return strokes.map((s) => ({
         kind: 'stroke' as const,
-        strokeKey: s.referenceId ?? String(i),
+        strokeKey: s.referenceId ?? generateId(),
         field: 'width' as const,
       }));
     }

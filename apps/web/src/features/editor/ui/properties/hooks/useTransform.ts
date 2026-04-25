@@ -1,17 +1,12 @@
 import { useMemo } from 'react';
-import { useSceneStore, requireGraph } from '@/features/editor/core/stores/scene';
+import { useSceneStore, useSceneNode } from '@/features/editor/core/stores/scene';
 
 export function useTransform(nodeId: string) {
   const updateComponent = useSceneStore((s) => s.updateComponent);
-  const nodeVersion = useSceneStore((s) => s.getNodeVersion(nodeId));
+  const node = useSceneNode(nodeId);
 
-  const transform = useMemo(() => {
-    return requireGraph().getNode(nodeId)?.components.transform;
-  }, [nodeId, nodeVersion]);
-
-  const nodeType = useMemo(() => {
-    return requireGraph().getNode(nodeId)?.type;
-  }, [nodeId, nodeVersion]);
+  const transform = useMemo(() => node?.components.transform, [node]);
+  const nodeType = useMemo(() => node?.type, [node]);
 
   const isLineOrArrow = nodeType === 'line' || nodeType === 'arrow';
 

@@ -1,17 +1,17 @@
 import { useMemo } from 'react';
-import { useSceneStore, requireGraph } from '@/features/editor/core/stores/scene';
+import { useSceneStore, useSceneNode } from '@/features/editor/core/stores/scene';
 import type { Fill } from '@repo/paint';
 
 export function useFill(nodeId: string) {
   const insertItem = useSceneStore((s) => s.insertCollectionItem);
   const removeItem = useSceneStore((s) => s.removeCollectionItem);
   const updateItem = useSceneStore((s) => s.updateCollectionItem);
-  const nodeVersion = useSceneStore((s) => s.getNodeVersion(nodeId));
+  const node = useSceneNode(nodeId);
 
-  const fills = useMemo(() => {
-    const node = requireGraph().getNode(nodeId);
-    return node?.components.fills?.fills ?? [];
-  }, [nodeId, nodeVersion]);
+  const fills = useMemo(
+    () => node?.components.fills?.fills ?? [],
+    [node],
+  );
 
   return {
     fills,

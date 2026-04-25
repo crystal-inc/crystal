@@ -378,6 +378,47 @@ export class SceneGraph {
     });
   }
 
+  /**
+   * Delete a single field from a collection item. Use this when an optional
+   * field should physically disappear from the Y.Map (vs. `updateCollectionItem`
+   * which skips undefined values to preserve omit-this-key semantics).
+   */
+  clearCollectionItemField<K extends CollectionKey>(
+    nodeId: string,
+    collection: K,
+    index: number,
+    field: keyof CollectionItem<K> & string,
+  ): void {
+    this.assertNotNotifying('clearCollectionItemField');
+    transact(this.ydoc, this.origin, () => {
+      const ym = this.getCollectionItemAt(nodeId, collection, index);
+      if (!ym || !ym.has(field)) return;
+      ym.delete(field);
+    });
+  }
+
+  /**
+   * Find a collection item's sort-order index by its `referenceId`. Reads
+   * directly from the Y.Map CRDT state (not the POJO shadow), so it sees
+   * writes queued in the current Yjs transaction. Use this inside a
+   * transaction where the shadow hasn't rebuilt yet.
+   */
+  findCollectionItemIndex<K extends CollectionKey>(
+    nodeId: string,
+    collection: K,
+    itemKey: string,
+  ): number {
+    const yNode = this.yNodes.get(nodeId);
+    if (!yNode) return -1;
+    const arr = yNode.get(COLLECTION_KEYS[collection]) as Y.Array<Y.Map<unknown>> | undefined;
+    if (!arr) return -1;
+    const sorted = sortedArrayEntriesBySysIndex(arr);
+    for (let i = 0; i < sorted.length; i++) {
+      if (sorted[i]![1].get('referenceId') === itemKey) return i;
+    }
+    return -1;
+  }
+
   insertCollectionItem<K extends CollectionKey>(
     nodeId: string,
     collection: K,

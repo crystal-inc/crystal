@@ -1,5 +1,5 @@
 import { useMemo } from 'react';
-import { useSceneStore, requireGraph } from '@/features/editor/core/stores/scene';
+import { useSceneStore, useSceneNode } from '@/features/editor/core/stores/scene';
 import { useVariableCollections, useVariableModes } from './useVariables';
 import type { VariableMode, VariableCollection } from '@repo/engine/variables';
 
@@ -13,17 +13,17 @@ interface ModeOverridesResult {
 /**
  * Returns the per-node mode overrides for a node, along with
  * available collections/modes and a setter.
- * Subscribes to per-node version for surgical re-renders.
+ * Subscribes per-node via `useSceneNode` for surgical re-renders.
  */
 export function useModeOverrides(nodeId: string): ModeOverridesResult {
-  const nodeVersion = useSceneStore((s) => s.getNodeVersion(nodeId));
+  const node = useSceneNode(nodeId);
   const collections = useVariableCollections();
   const modes = useVariableModes();
 
-  const overrides = useMemo(() => {
-    const node = requireGraph().getNode(nodeId);
-    return node?.components.variableModeOverrides?.overrides ?? {};
-  }, [nodeId, nodeVersion]);
+  const overrides = useMemo(
+    () => node?.components.variableModeOverrides?.overrides ?? {},
+    [node],
+  );
 
   const setOverride = useMemo(() => {
     return (collectionId: string, modeId: string | null) => {
