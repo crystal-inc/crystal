@@ -26,7 +26,7 @@ export function usePickerFilter(target: BindingTarget) {
         variables.push({ path: key, variable });
       }
       if (variables.length > 0) {
-        result.push({ setName: set.name, variables });
+        result.push({ setId, setName: set.name, variables });
       }
     }
     return result;
