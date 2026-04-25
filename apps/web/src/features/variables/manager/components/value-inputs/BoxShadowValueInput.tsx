@@ -3,14 +3,12 @@ import { BLACK } from '@repo/paint';
 import { ChevronDown, ChevronRight, Plus, Trash2 } from 'lucide-react';
 import { useState } from 'react';
 import { TypedField } from './TypedField';
-import { VARIABLE_INPUT_CLASS } from '@/features/variables/shared/constants';
+import { VariableSelect } from './VariableInput';
 
 interface Props {
   value: TypedValue<VariableType>;
   onChange: (value: TypedValue<VariableType>) => void;
 }
-
-const inputClass = `${VARIABLE_INPUT_CLASS} font-mono flex-1 min-w-0`;
 
 const SHADOW_TYPES = ['dropShadow', 'innerShadow'] as const;
 
@@ -69,15 +67,15 @@ function ShadowEntry({
         <div className="flex flex-col gap-1.5 p-2">
           <div className="flex items-center gap-2">
             <span className="text-[10px] text-[var(--foreground-muted)] w-16 shrink-0">Type</span>
-            <select
-              className={inputClass}
+            <VariableSelect
+              className="flex-1 min-w-0"
               value={shadow.type}
               onChange={(e) => onChange({ ...shadow, type: e.target.value as BoxShadowValue['type'] })}
             >
               {SHADOW_TYPES.map((t) => (
                 <option key={t} value={t}>{t}</option>
               ))}
-            </select>
+            </VariableSelect>
           </div>
           <TypedField label="X" labelWidth="w-16" typedValue={shadow.x} expectedType="dimension" onChange={(tv) => updateField('x', tv)} />
           <TypedField label="Y" labelWidth="w-16" typedValue={shadow.y} expectedType="dimension" onChange={(tv) => updateField('y', tv)} />

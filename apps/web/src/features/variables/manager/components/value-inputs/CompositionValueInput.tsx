@@ -4,14 +4,14 @@ import { ReferenceInput } from '@/features/variables/shared/components/Reference
 import { Plus, Trash2 } from 'lucide-react';
 import { useState } from 'react';
 import { ColorField } from './TypedField';
-import { VARIABLE_INPUT_CLASS } from '@/features/variables/shared/constants';
+import { VariableInput } from './VariableInput';
 
 interface Props {
   value: TypedValue<VariableType>;
   onChange: (value: TypedValue<VariableType>) => void;
 }
 
-const inputClass = `${VARIABLE_INPUT_CLASS} font-mono flex-1 min-w-0`;
+const fieldClass = 'flex-1 min-w-0';
 
 /** Well-known composition keys and their expected types. */
 const KNOWN_KEYS: Record<string, VariableType> = {
@@ -64,8 +64,8 @@ function RawValueField({
 
   if (expectedType === 'dimension' || expectedType === 'number' || expectedType === 'opacity') {
     return (
-      <input
-        className={inputClass}
+      <VariableInput
+        className={fieldClass}
         type="number"
         step={expectedType === 'opacity' ? 0.01 : 1}
         min={expectedType === 'opacity' ? 0 : undefined}
@@ -80,8 +80,8 @@ function RawValueField({
   }
 
   return (
-    <input
-      className={inputClass}
+    <VariableInput
+      className={fieldClass}
       value={typedValue.kind === 'raw' ? String(typedValue.value) : ''}
       onChange={(e) => onChange({ kind: 'raw', value: e.target.value })}
     />

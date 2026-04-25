@@ -3,9 +3,10 @@ import { useDebouncedCallback } from '@/shared/hooks/useDebouncedCallback';
 import { useVariableSets, useVariableVersion } from '../hooks';
 import { useWorkspaceDoc } from '@/features/editor/core/workspace/WorkspaceDocContext';
 import type { VariableType } from '@repo/engine/variables';
-import { MAX_AUTOCOMPLETE_SUGGESTIONS } from '../constants';
 import { filterVariables } from '../domain/filter';
 import { tryResolveText } from '../domain/resolve';
+
+export const MAX_AUTOCOMPLETE_SUGGESTIONS = 5;
 
 interface VariableAutocompleteProps {
   /** Current text value of the input */

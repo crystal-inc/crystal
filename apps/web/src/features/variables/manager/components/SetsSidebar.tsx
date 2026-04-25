@@ -1,8 +1,8 @@
 import { useCallback, useMemo, useRef, useState } from 'react';
 import { useMountEffect } from '@/shared/hooks/useMountEffect';
 import { Plus, ChevronDown, ChevronRight, Check, Minus } from 'lucide-react';
-import { ContextMenu } from '@repo/ui-kit/overlays/ContextMenu';
 import { DragProvider } from '@repo/ui-kit/list/drag';
+import { RenameDuplicateDeleteMenu } from '@/shared/components/RenameDuplicateDeleteMenu';
 import { generateId } from '@repo/shared/utils/id';
 import {
   useVariableSets,
@@ -196,36 +196,31 @@ export function SetsSidebar({ activeSetId, onActiveSetChange, searchMatches }: S
                 insertLineBefore={intent?.type === 'before' && intent.targetId === set.id}
                 insertLineAfter={intent?.type === 'after' && intent.targetId === set.id}
               >
-                <ContextMenu>
-                  <ContextMenu.Trigger>
-                    <SetRow
-                      name={node.label}
-                      level={node.level}
-                      selected={set.id === activeSetId}
-                      isRenaming={renamingSetId === set.id}
-                      renameValue={renameValue}
-                      onRenameChange={setRenameValue}
-                      onRenameCommit={commitRename}
-                      onRenameCancel={() => {
-                        setRenamingSetId(null);
-                        setRenameValue('');
-                      }}
-                      onClick={() => onActiveSetChange(set.id)}
-                      badge={searchMatches ? String(searchMatches.get(set.id) ?? 0) : undefined}
-                      status={setStatuses.get(set.id)}
-                      onStatusChange={(next) => setVariableSetStatus(set.id, next)}
-                      draggable
-                    />
-                  </ContextMenu.Trigger>
-                  <ContextMenu.Content>
-                    <ContextMenu.Item onSelect={() => handleRename(set.id)}>Rename</ContextMenu.Item>
-                    <ContextMenu.Item onSelect={() => handleDuplicate(set.id)}>Duplicate</ContextMenu.Item>
-                    <ContextMenu.Separator />
-                    <ContextMenu.Item onSelect={() => handleDelete(set.id)} destructive disabled={sets.size <= 1}>
-                      Delete
-                    </ContextMenu.Item>
-                  </ContextMenu.Content>
-                </ContextMenu>
+                <RenameDuplicateDeleteMenu
+                  onRename={() => handleRename(set.id)}
+                  onDuplicate={() => handleDuplicate(set.id)}
+                  onDelete={() => handleDelete(set.id)}
+                  disableDelete={sets.size <= 1}
+                >
+                  <SetRow
+                    name={node.label}
+                    level={node.level}
+                    selected={set.id === activeSetId}
+                    isRenaming={renamingSetId === set.id}
+                    renameValue={renameValue}
+                    onRenameChange={setRenameValue}
+                    onRenameCommit={commitRename}
+                    onRenameCancel={() => {
+                      setRenamingSetId(null);
+                      setRenameValue('');
+                    }}
+                    onClick={() => onActiveSetChange(set.id)}
+                    badge={searchMatches ? String(searchMatches.get(set.id) ?? 0) : undefined}
+                    status={setStatuses.get(set.id)}
+                    onStatusChange={(next) => setVariableSetStatus(set.id, next)}
+                    draggable
+                  />
+                </RenameDuplicateDeleteMenu>
               </DraggableRow>
             );
           })}

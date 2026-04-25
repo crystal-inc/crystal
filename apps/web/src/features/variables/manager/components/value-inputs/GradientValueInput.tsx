@@ -3,14 +3,14 @@ import { getDefaultValue } from '@repo/engine/variables';
 import { rgbaToHex, hexToRgba, rgbaToCss, isRGBA, BLACK, WHITE } from '@repo/paint';
 import { ReferenceInput } from '@/features/variables/shared/components/ReferenceInput';
 import { Plus, Trash2 } from 'lucide-react';
-import { VARIABLE_INPUT_CLASS } from '@/features/variables/shared/constants';
+import { VariableInput, VariableSelect } from './VariableInput';
 
 interface Props {
   value: TypedValue<VariableType>;
   onChange: (value: TypedValue<VariableType>) => void;
 }
 
-const inputClass = `${VARIABLE_INPUT_CLASS} font-mono flex-1 min-w-0`;
+const fieldClass = 'flex-1 min-w-0';
 
 const GRADIENT_TYPES = ['linear', 'radial', 'angular', 'diamond'] as const;
 
@@ -46,8 +46,8 @@ function ColorStopField({
           className="w-5 h-5 rounded border border-[var(--panel-separator)] shrink-0"
           style={{ backgroundColor: rgbaToCss(rgba) }}
         />
-        <input
-          className={inputClass}
+        <VariableInput
+          className={fieldClass}
           value={hex}
           onChange={(e) => {
             const parsed = hexToRgba(e.target.value);
@@ -97,23 +97,23 @@ export function GradientValueInput({ value, onChange }: Props) {
       {/* Type selector */}
       <div className="flex items-center gap-2">
         <span className="text-[10px] text-[var(--foreground-muted)] w-16 shrink-0">Type</span>
-        <select
-          className={inputClass}
+        <VariableSelect
+          className={fieldClass}
           value={gradient.type}
           onChange={(e) => update({ type: e.target.value as GradientValue['type'] })}
         >
           {GRADIENT_TYPES.map((t) => (
             <option key={t} value={t}>{t}</option>
           ))}
-        </select>
+        </VariableSelect>
       </div>
 
       {/* Angle (for linear) */}
       {gradient.type === 'linear' && (
         <div className="flex items-center gap-2">
           <span className="text-[10px] text-[var(--foreground-muted)] w-16 shrink-0">Angle</span>
-          <input
-            className={inputClass}
+          <VariableInput
+            className={fieldClass}
             type="number"
             value={gradient.angle ?? 0}
             onChange={(e) => {

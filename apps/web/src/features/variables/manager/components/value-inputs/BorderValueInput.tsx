@@ -1,14 +1,12 @@
 import type { TypedValue, VariableType, BorderValue } from '@repo/engine/variables';
 import { BLACK } from '@repo/paint';
 import { TypedField } from './TypedField';
-import { VARIABLE_INPUT_CLASS } from '@/features/variables/shared/constants';
+import { VariableSelect } from './VariableInput';
 
 interface Props {
   value: TypedValue<VariableType>;
   onChange: (value: TypedValue<VariableType>) => void;
 }
-
-const inputClass = `${VARIABLE_INPUT_CLASS} font-mono flex-1 min-w-0`;
 
 const BORDER_STYLES = ['solid', 'dashed', 'dotted'] as const;
 
@@ -45,15 +43,15 @@ export function BorderValueInput({ value, onChange }: Props) {
       />
       <div className="flex items-center gap-2">
         <span className="text-[10px] text-[var(--foreground-muted)] w-24 shrink-0">Style</span>
-        <select
-          className={inputClass}
+        <VariableSelect
+          className="flex-1 min-w-0"
           value={border.style}
           onChange={(e) => update({ style: e.target.value as BorderValue['style'] })}
         >
           {BORDER_STYLES.map((s) => (
             <option key={s} value={s}>{s}</option>
           ))}
-        </select>
+        </VariableSelect>
       </div>
     </div>
   );

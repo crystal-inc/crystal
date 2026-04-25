@@ -3,7 +3,7 @@ import { isRGBA, type Paint, type RGBA } from '@repo/paint';
 import type { TypedValue, ColorOperation, ColorSpace } from '@repo/engine/variables';
 import { Select } from '@repo/ui-kit/inputs/Select';
 import { ColorSwatch, ColorPickerPopover } from '@repo/ui-kit/color';
-import { VARIABLE_INPUT_CLASS } from '@/features/variables/shared/constants';
+import { VariableInput } from './VariableInput';
 
 type ColorModifierValue = {
   kind: 'modifier';
@@ -109,14 +109,14 @@ export function ColorModifierEditor({ value, onChange, onRemove }: ColorModifier
 
       <label className="flex items-center gap-2 text-[11px]">
         <span className="w-16 shrink-0 text-[var(--foreground-muted)]">Amount</span>
-        <input
+        <VariableInput
           type="number"
           min={0}
           max={1}
           step={0.05}
           value={amountValue}
           onChange={(e) => setAmount(parseFloat(e.target.value) || 0)}
-          className={`${VARIABLE_INPUT_CLASS} w-24`}
+          className="w-24"
         />
       </label>
 
