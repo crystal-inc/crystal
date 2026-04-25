@@ -1,7 +1,6 @@
 import { memo } from 'react'
-import { useDraggable } from '@repo/ui-kit/list/drag'
+import { DraggableRow } from '@/shared/components/DraggableRow'
 import { LayersRow } from './Row'
-import { DropLine } from './DropLine'
 
 export interface LayersDragRowProps {
   nodeId: string
@@ -11,7 +10,11 @@ export interface LayersDragRowProps {
   insertLineAfter?: boolean
 }
 
-/** Draggable wrapper around LayersRow with drop indicator lines. */
+/**
+ * Memo'd, scalar-props façade so the layer tree skips re-rendering
+ * untouched rows on every drag tick. Composes the shared `DraggableRow`
+ * (drag wiring + drop-line) with a `LayersRow` body.
+ */
 export const LayersDragRow = memo(function LayersDragRow({
   nodeId,
   depth,
@@ -19,17 +22,15 @@ export const LayersDragRow = memo(function LayersDragRow({
   insertLineBefore,
   insertLineAfter,
 }: LayersDragRowProps) {
-  const { ref, isDragging, isGroupMember } = useDraggable(nodeId)
-
   return (
-    <div
-      ref={ref}
-      data-layer-id={nodeId}
-      className={`relative ${isDragging || isGroupMember ? 'opacity-40' : ''}`}
+    <DraggableRow
+      id={nodeId}
+      dataAttribute="data-layer-id"
+      depth={depth}
+      insertLineBefore={insertLineBefore}
+      insertLineAfter={insertLineAfter}
     >
-      {insertLineBefore && <DropLine depth={depth} position="top" />}
       <LayersRow nodeId={nodeId} depth={depth} isDropTarget={isDropTarget} />
-      {insertLineAfter && <DropLine depth={depth} position="bottom" />}
-    </div>
+    </DraggableRow>
   )
 })

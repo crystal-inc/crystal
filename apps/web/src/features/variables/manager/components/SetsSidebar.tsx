@@ -13,7 +13,7 @@ import {
   type SetStatus,
 } from '../../shared/hooks';
 import { SetRow } from './SetRow';
-import { DraggableSetRow } from './DraggableSetRow';
+import { DraggableRow } from '@/shared/components/DraggableRow';
 import { useSetsDrag } from '../hooks/useSetsDrag';
 import { buildSetsTree, type SetsTreeNode } from '../../shared/setsTree';
 import { hasCollapsedAncestor, matchesPrefix } from '../../shared/domain/pathUtils';
@@ -189,9 +189,10 @@ export function SetsSidebar({ activeSetId, onActiveSetChange, searchMatches }: S
             const set = sets.get(node.setId);
             if (!set) return null;
             return (
-              <DraggableSetRow
+              <DraggableRow
                 key={set.id}
-                setId={set.id}
+                id={set.id}
+                dataAttribute="data-set-id"
                 insertLineBefore={intent?.type === 'before' && intent.targetId === set.id}
                 insertLineAfter={intent?.type === 'after' && intent.targetId === set.id}
               >
@@ -225,7 +226,7 @@ export function SetsSidebar({ activeSetId, onActiveSetChange, searchMatches }: S
                     </ContextMenu.Item>
                   </ContextMenu.Content>
                 </ContextMenu>
-              </DraggableSetRow>
+              </DraggableRow>
             );
           })}
         </DragProvider>
