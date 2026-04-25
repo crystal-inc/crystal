@@ -35,7 +35,10 @@ export function compatibleTargetsForVariable(
   const results: BindingTarget[] = [];
 
   switch (variableType) {
-    case 'color': {
+    case 'color':
+    case 'gradient': {
+      // Gradient resolves to a Paint just like color — both bind to fill/stroke
+      // paint slots. The renderer's writeResolvedValue handles either shape.
       const fills = node.components.fills?.fills;
       if (fills) {
         for (const f of fills) {
@@ -63,6 +66,16 @@ export function compatibleTargetsForVariable(
         field: 'width' as const,
       }));
     }
+    case 'sizing':
+      return [
+        { kind: 'transform', field: 'width' },
+        { kind: 'transform', field: 'height' },
+      ];
+    case 'spacing':
+      return [
+        { kind: 'transform', field: 'x' },
+        { kind: 'transform', field: 'y' },
+      ];
     default: {
       const textField = TEXT_FIELD_FOR_VARIABLE_TYPE[variableType];
       if (textField && node.type === 'text') return [{ kind: 'text', field: textField }];

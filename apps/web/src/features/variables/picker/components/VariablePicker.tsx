@@ -2,7 +2,7 @@ import { useRef } from 'react';
 import { useMountEffect } from '@/shared/hooks/useMountEffect';
 import { createPortal } from 'react-dom';
 import { Search } from 'lucide-react';
-import type { BindingTarget } from '@repo/engine/variables';
+import type { BindingTarget, VariableType } from '@repo/engine/variables';
 import { usePickerFilter } from '../hooks/usePickerFilter';
 import { PickerVariableList } from './PickerVariableList';
 
@@ -10,7 +10,7 @@ interface VariablePickerProps {
   target: BindingTarget;
   anchorRect: DOMRect;
   currentBinding?: string;
-  onBind: (variablePath: string) => void;
+  onBind: (variable: { name: string; type: VariableType }) => void;
   onDetach: () => void;
   onClose: () => void;
 }

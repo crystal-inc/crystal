@@ -1,5 +1,5 @@
 import { useCallback } from 'react';
-import { removeVariableBinding } from '@/features/editor/core/operations/variables';
+import { clearBindingAt } from '@/features/editor/core/operations/variables';
 import { useWorkspaceDoc } from '@/features/editor/core/workspace/WorkspaceDocContext';
 import { useNodeBindings, getBindingForTarget } from './useNodeBindings';
 import type { BindingTarget } from '@repo/engine/variables';
@@ -28,7 +28,7 @@ export function useDetachOnEdit(nodeId: string) {
     (target: BindingTarget) => {
       if (getBindingForTarget(bindings, target)) {
         doc.labeledTransact('Unbind variable', () => {
-          removeVariableBinding(nodeId, target);
+          clearBindingAt(nodeId, target);
         });
       }
     },

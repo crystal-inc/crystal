@@ -1,4 +1,9 @@
-export { bindVariable } from './bindVariable';
-export { unbindVariable } from './unbindVariable';
-export { bindCompositeVariable } from './bindCompositeVariable';
-export { applyVariableBinding, removeVariableBinding } from './applyVariableBinding';
+export {
+  applyVariable,
+  removeVariable,
+  clearBindingAt,
+  isVariableApplied,
+  canApplyVariable,
+  type ApplyOptions,
+} from './apply';
+export { planCompositeBindings, type CompositeBindingLeg } from './composite';

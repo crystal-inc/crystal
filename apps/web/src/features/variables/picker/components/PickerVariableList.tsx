@@ -1,9 +1,10 @@
+import type { VariableType } from '@repo/engine/variables';
 import type { FilteredVariableGroup } from '../../shared/types';
 import { VariableRow } from '../../shared/components/VariableRow';
 
 interface PickerVariableListProps {
   groups: FilteredVariableGroup[];
-  onSelect: (path: string) => void;
+  onSelect: (variable: { name: string; type: VariableType }) => void;
 }
 
 export function PickerVariableList({ groups, onSelect }: PickerVariableListProps) {
@@ -28,7 +29,7 @@ export function PickerVariableList({ groups, onSelect }: PickerVariableListProps
               path={path}
               variable={variable}
               variant="row"
-              onClick={() => onSelect(path)}
+              onClick={() => onSelect({ name: path, type: variable.type })}
             />
           ))}
         </div>

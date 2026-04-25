@@ -2,7 +2,7 @@ import type { SceneGraphLike } from '../../scene/SceneGraphLike';
 import type { BindingTarget } from './targets';
 import type { ResolvedValue } from '../types';
 import { hasComponent } from '../../nodes/guards';
-import { narrowNumber, narrowBoolean, narrowRGBA } from '../narrowing';
+import { narrowNumber, narrowBoolean, narrowRGBA, narrowPaint } from '../narrowing';
 
 /**
  * Write a resolved variable value into the node property addressed by
@@ -41,9 +41,7 @@ export function writeResolvedValue(
       const idx = graph.findCollectionItemIndex(nodeId, 'fills', target.fillKey);
       if (idx < 0) break;
       if (target.field === 'paint') {
-        graph.updateCollectionItem(nodeId, 'fills', idx, {
-          paint: { type: 'solid', color: narrowRGBA(value) },
-        });
+        graph.updateCollectionItem(nodeId, 'fills', idx, { paint: narrowPaint(value) });
       } else {
         graph.updateCollectionItem(nodeId, 'fills', idx, { opacity: narrowNumber(value) });
       }
@@ -55,9 +53,7 @@ export function writeResolvedValue(
       const idx = graph.findCollectionItemIndex(nodeId, 'strokes', target.strokeKey);
       if (idx < 0) break;
       if (target.field === 'paint') {
-        graph.updateCollectionItem(nodeId, 'strokes', idx, {
-          paint: { type: 'solid', color: narrowRGBA(value) },
-        });
+        graph.updateCollectionItem(nodeId, 'strokes', idx, { paint: narrowPaint(value) });
       } else if (target.field === 'width') {
         graph.updateCollectionItem(nodeId, 'strokes', idx, { width: narrowNumber(value) });
       } else {
