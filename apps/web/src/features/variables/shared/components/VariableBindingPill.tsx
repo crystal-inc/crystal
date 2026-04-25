@@ -1,4 +1,4 @@
-import { useBindingUnresolved } from '../hooks/useVariables';
+import { useBindingUnresolved } from '../hooks';
 
 /**
  * Compact `{dot.path}` pill shown anywhere a node property is bound to a

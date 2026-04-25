@@ -1,5 +1,4 @@
 import { describe, it, expect } from 'vitest';
-import type { SceneGraph } from '../../src/scene';
 import { createStandaloneSceneGraph } from '../../src/testing';
 import { createNode } from '../../src/nodes/factory';
 

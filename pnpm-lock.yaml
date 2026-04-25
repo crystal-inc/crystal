@@ -144,9 +144,6 @@ importers:
       pako:
         specifier: ^2.1.0
         version: 2.1.0
-      pixi.js:
-        specifier: ^8.17.1
-        version: 8.17.1
       react:
         specifier: ^19.2.4
         version: 19.2.4
@@ -160,9 +157,6 @@ importers:
       '@babel/core':
         specifier: ^7.29.0
         version: 7.29.0
-      '@electron-toolkit/preload':
-        specifier: ^3.0.2
-        version: 3.0.2(electron@39.8.2)
       '@eslint/js':
         specifier: ^9.39.4
         version: 9.39.4
@@ -202,9 +196,6 @@ importers:
       eslint-plugin-react-refresh:
         specifier: ^0.5.2
         version: 0.5.2(eslint@9.39.4(jiti@2.6.1))
-      fake-indexeddb:
-        specifier: ^6.2.5
-        version: 6.2.5
       globals:
         specifier: ^17.4.0
         version: 17.4.0
@@ -245,6 +236,9 @@ importers:
         specifier: ^13.6.30
         version: 13.6.30
     devDependencies:
+      '@repo/eslint-config':
+        specifier: workspace:*
+        version: link:../eslint-config
       '@repo/typescript-config':
         specifier: workspace:*
         version: link:../typescript-config
@@ -325,6 +319,9 @@ importers:
         specifier: ^8.9.2
         version: 8.17.1
     devDependencies:
+      '@repo/eslint-config':
+        specifier: workspace:*
+        version: link:../eslint-config
       '@repo/typescript-config':
         specifier: workspace:*
         version: link:../typescript-config
@@ -397,15 +394,9 @@ importers:
       '@repo/engine':
         specifier: workspace:*
         version: link:../engine
-      '@repo/paint':
-        specifier: workspace:*
-        version: link:../paint
       '@repo/shared':
         specifier: workspace:*
         version: link:../shared
-      jittered-fractional-indexing:
-        specifier: ^1.0.1
-        version: 1.0.1
       y-indexeddb:
         specifier: ^9.0.12
         version: 9.0.12(yjs@13.6.30)

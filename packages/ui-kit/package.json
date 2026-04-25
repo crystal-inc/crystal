@@ -3,6 +3,7 @@
   "sideEffects": false,
   "version": "0.0.0",
   "private": true,
+  "type": "module",
   "exports": {
     "./utils/cn": "./src/utils/cn.ts",
     "./containers/Panel": "./src/containers/Panel.tsx",

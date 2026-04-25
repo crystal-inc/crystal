@@ -1,6 +1,6 @@
 import { rgbaToCss, isRGBA, rgbaToHex } from '@repo/paint';
 import type { Variable } from '@repo/engine/variables';
-import { useResolvedValue } from '../hooks/useResolvedValue';
+import { useResolvedValue } from '../hooks';
 
 interface ValuePreviewProps {
   variable: Variable;

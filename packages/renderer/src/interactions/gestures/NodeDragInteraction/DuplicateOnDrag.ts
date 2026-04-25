@@ -9,7 +9,7 @@ import type { EngineContext } from '../../../core/EnginePlugin';
  * ComponentSet or regular nodes → deep clone.
  * Returns the new node ID, or null if duplication was not possible.
  */
-export function duplicateForDrag(context: EngineContext, nodeId: string): string | null {
+function duplicateForDrag(context: EngineContext, nodeId: string): string | null {
   const graph = context.state.getGraph();
   const node = graph.getNode(nodeId);
   if (!node) return null;

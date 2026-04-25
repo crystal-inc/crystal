@@ -1,8 +1,7 @@
 import { useState, useMemo, useCallback } from 'react';
 import { Plus, ChevronDown, ChevronRight } from 'lucide-react';
 import type { Variable, VariableType } from '@repo/engine/variables';
-import { useVariableSet } from '../../shared/hooks';
-import { useUsageIndex } from '../../shared/hooks/useUsageCount';
+import { useVariableSet, useUsageIndex } from '../../shared/hooks';
 import { VARIABLE_TYPE_ORDER, VARIABLE_TYPE_LABELS } from '../../shared/constants';
 import { VariableGroupHeader } from './VariableGroupHeader';
 import { VariableRow } from '../../shared/components/VariableRow';

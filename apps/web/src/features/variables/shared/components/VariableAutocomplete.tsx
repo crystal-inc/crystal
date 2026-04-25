@@ -1,5 +1,5 @@
 import { useState, useRef, useMemo } from 'react';
-import { useMountEffect } from '@/shared/hooks/useMountEffect';
+import { useDebouncedCallback } from '@/shared/hooks/useDebouncedCallback';
 import { useVariableSets, useVariableVersion } from '../hooks';
 import { useWorkspaceDoc } from '@/features/editor/core/workspace/WorkspaceDocContext';
 import type { VariableType } from '@repo/engine/variables';
@@ -56,14 +56,17 @@ export function VariableAutocomplete({
 }: VariableAutocompleteProps) {
   const inputRef = useRef<HTMLInputElement>(null);
   const [showSuggestions, setShowSuggestions] = useState(false);
-  const blurTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const sets = useVariableSets();
   const wsVersion = useVariableVersion();
   const doc = useWorkspaceDoc();
 
-  useMountEffect(() => () => {
-    if (blurTimeoutRef.current) clearTimeout(blurTimeoutRef.current);
-  });
+  // Closing the dropdown via blur is delayed so the user can click a
+  // suggestion (mousedown on a suggestion fires before blur completes).
+  // Re-focusing within the window cancels the close.
+  const closeAfterBlur = useDebouncedCallback(() => {
+    setShowSuggestions(false);
+    onCommit(text);
+  }, 150);
 
   const partialRef = showSuggestions ? extractPartialRef(text) : null;
 
@@ -95,15 +98,12 @@ export function VariableAutocomplete({
   }
 
   function handleFocus() {
-    if (blurTimeoutRef.current) clearTimeout(blurTimeoutRef.current);
+    closeAfterBlur.cancel();
     setShowSuggestions(extractPartialRef(text) !== null);
   }
 
   function handleBlur() {
-    blurTimeoutRef.current = setTimeout(() => {
-      setShowSuggestions(false);
-      onCommit(text);
-    }, 150);
+    closeAfterBlur.trigger();
   }
 
   function handleChange(newText: string) {

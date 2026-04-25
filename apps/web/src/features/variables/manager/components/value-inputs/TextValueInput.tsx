@@ -1,7 +1,7 @@
 import type { TypedValue, VariableType } from '@repo/engine/variables';
 import { parseTypedValue } from '@repo/engine/variables';
 import { VariableAutocomplete } from '@/features/variables/shared/components/VariableAutocomplete';
-import { useSyncedText } from '@/features/variables/shared/hooks/useSyncedText';
+import { useSyncedText } from '@/features/variables/shared/hooks';
 import { typedValueToText } from '@/features/variables/shared/domain/format';
 
 /** All numeric-resolving types -- shown as autocomplete suggestions in number inputs. */

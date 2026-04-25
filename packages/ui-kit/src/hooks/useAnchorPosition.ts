@@ -43,7 +43,7 @@ export function useAnchorPosition(
     el.style.left = `${left}px`;
     el.style.top = `${top}px`;
     el.style.visibility = 'visible';
-  }, [anchor?.x, anchor?.y, active]);
+  }, [anchor, active]);
 
   const ref = useCallback(
     (el: HTMLDivElement | null) => {

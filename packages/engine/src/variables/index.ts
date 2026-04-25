@@ -14,6 +14,8 @@ export {
   parseTypedValue,
   serializeVariableStore,
   deserializeIntoVariableStore,
+  dtcgToInternalType,
+  internalToDtcgType,
 } from './serialization';
 export { specializeDTCGDimension } from './dtcg-import';
 export { parseGradientCss, serializeGradientCss } from './gradient-css';
