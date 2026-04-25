@@ -1,9 +1,6 @@
 import { describe, it, expect, beforeEach } from 'vitest';
-import {
-  createNode,
-  createImageNode,
-  setIdGenerator,
-} from '../../src/nodes/factory';
+import { createNode, createImageNode } from '../../src/nodes/factory';
+import { setIdGenerator } from '@repo/shared/utils/id';
 import { hasComponent } from '../../src/nodes/guards';
 
 describe('createNode', () => {
@@ -33,7 +30,6 @@ describe('createNode', () => {
     const node = createNode('frame');
     expect(hasComponent(node, 'children')).toBe(true);
     if (hasComponent(node, 'children')) {
-      expect(node.components.children.childrenIds).toEqual([]);
       expect(node.components.children.clipContent).toBe(true);
     }
   });

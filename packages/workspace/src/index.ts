@@ -1,0 +1,46 @@
+/**
+ * Public barrel for `@repo/workspace`. Only types + stateful classes that
+ * consumers (`apps/web`, renderer adapter) talk to. Internal helpers
+ * (transact, sceneKeys, sceneShadow, variableShadow, variableKeys) stay
+ * package-private.
+ */
+
+// SceneGraph and its observer/transact plumbing live in `@repo/engine/scene`
+// — workspace re-exports them so the existing `@repo/workspace` import
+// surface stays stable for downstream consumers.
+export {
+  SceneGraph,
+  transact,
+  type NodeListener,
+  type ChildrenListener,
+  type StructureListener,
+  type AllListener,
+  type LocalOrigin,
+  type LocalOriginKind,
+  type NodeLifecycleHooks,
+} from '@repo/engine/scene';
+
+export {
+  WorkspaceDoc,
+  workspaceDbName,
+  type WorkspaceDocOptions,
+  type CanvasBackground,
+  type CanvasBackgroundPattern,
+} from './doc/WorkspaceDoc';
+export { WorkspacePage } from './doc/WorkspacePage';
+export { VariableBindingIndex, type BoundNodeRef } from './indexes/BindingIndex';
+export { ComponentRegistry } from './indexes/ComponentRegistry';
+export {
+  Undo,
+  UNDO_STACK_LIMIT,
+  type UndoEvent,
+  type UndoEventHandler,
+  type UndoEventType,
+  type UndoStackItem,
+} from './undo/Undo';
+export { Persistence } from './persistence/Persistence';
+export {
+  createWorkspaceIndex,
+  type WorkspaceIndex,
+  type WorkspaceIndexEntry,
+} from './doc/WorkspaceIndex';

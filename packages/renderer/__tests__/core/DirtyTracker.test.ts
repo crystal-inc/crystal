@@ -6,17 +6,21 @@ import type { CanvasStateProvider } from '../../src/types';
 function mockProvider(overrides: Partial<CanvasStateProvider> = {}): CanvasStateProvider {
   return {
     getScene: () => ({ nodes: new Map(), rootIds: [] }),
-    getGraph: () => ({ getVersion: () => 0, flushChangedNodeIds: () => new Set<string>() }) as any,
+    getGraph: () => ({ getVersion: () => 0, getRecentChangedNodeIds: () => new Set<string>() }) as any,
     getSelection: () => ({ selectedIds: new Set(), hoveredId: null, dropTargetFrameId: null }),
     getViewport: () => ({ x: 0, y: 0, scale: 1 }),
     getActiveTool: () => ({ activeTool: 'move', activeSubTool: 'move', pendingImage: null }),
-    getTheme: () => ({ theme: 'light' as const, dotColor: 0xcccccc, background: 0xf5f5f5, primaryColor: 0x4f6ef7, selectionColor: 0x4f6ef7 }),
+    getTheme: () => ({ theme: 'light' as const, dotColor: 0xcccccc, background: 0xf5f5f5, primaryColor: 0x4f6ef7, selectionColor: 0x4f6ef7, backgroundPattern: 'dots' as const, canvasColor: '#f5f5f5' }),
     getLocks: () => ({ isEscapeLocked: () => false, isEnterLocked: () => false }),
     getPages: () => [{ id: 'page_1', name: 'Page 1' }],
     getActivePageId: () => 'page_1',
     subscribe: () => () => {},
     addNode: vi.fn(), removeNode: vi.fn(), moveNode: vi.fn(),
     reorderChildren: vi.fn(), updateNode: vi.fn(), updateComponent: vi.fn(),
+    updateCollectionItem: vi.fn(), insertCollectionItem: vi.fn(), removeCollectionItem: vi.fn(),
+    toggleAutoLayoutOnSelection: vi.fn(),
+    commit: (_label: string, fn: () => void) => fn(),
+    commitEphemeral: (fn: () => void) => fn(),
     select: vi.fn(), deselect: vi.fn(), toggleSelect: vi.fn(),
     clearSelection: vi.fn(), setHovered: vi.fn(), setDropTargetFrame: vi.fn(),
     setViewport: vi.fn(), setActiveTool: vi.fn(), setActiveSubTool: vi.fn(),
@@ -27,6 +31,9 @@ function mockProvider(overrides: Partial<CanvasStateProvider> = {}): CanvasState
     setEditingPathId: vi.fn(),
     getEditingState: () => ({ nodeId: null, cursorPos: 0, selectionStart: null, selectionEnd: null, cursorVisible: true }),
     enterEditing: vi.fn(), exitEditing: vi.fn(), updateEditingCursor: vi.fn(), setCursorVisible: vi.fn(),
+    createComponentFromSelection: vi.fn(),
+    createInstance: vi.fn().mockReturnValue(null),
+    removeComponent: vi.fn(),
     ...overrides,
   };
 }
@@ -64,7 +71,7 @@ describe('DirtyTracker', () => {
     const provider = mockProvider({
       getGraph: () => ({
         getVersion: () => version,
-        flushChangedNodeIds: () => {
+        getRecentChangedNodeIds: () => {
           const result = new Set(changedIds);
           changedIds.clear();
           return result;
@@ -164,16 +171,19 @@ describe('DirtyTracker', () => {
     let version = 0;
     const changedIds = new Set<string>();
 
-    const provider = mockProvider({
-      getGraph: () => ({
-        getVersion: () => version,
-        flushChangedNodeIds: () => {
-          const result = new Set(changedIds);
-          changedIds.clear();
-          return result;
-        },
-      }) as any,
-    });
+    // Stable graph reference — DirtyTracker uses reference inequality on
+    // getGraph() as a page-switch signal that forces __all__. Returning a
+    // fresh object per call would mask the "specific-ids" path being tested.
+    const graph = {
+      getVersion: () => version,
+      getRecentChangedNodeIds: () => {
+        const result = new Set(changedIds);
+        changedIds.clear();
+        return result;
+      },
+    };
+
+    const provider = mockProvider({ getGraph: () => graph as any });
 
     const dt = new DirtyTracker(provider);
 
@@ -195,7 +205,7 @@ describe('DirtyTracker', () => {
     const provider = mockProvider({
       getGraph: () => ({
         getVersion: () => version,
-        flushChangedNodeIds: () => {
+        getRecentChangedNodeIds: () => {
           const result = new Set(changedIds);
           changedIds.clear();
           return result;

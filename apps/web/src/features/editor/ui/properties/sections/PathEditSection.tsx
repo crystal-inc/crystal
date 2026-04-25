@@ -1,7 +1,7 @@
-import { useState, useEffect } from 'react'
+import { useState } from 'react'
 import { useEditingPathId, useSelectionActions, useSceneActions } from '@/features/editor/core/hooks'
 import { Properties } from '../index'
-import { ScrubInput } from '@repo/ui-kit/inputs/ScrubInput'
+import { PropertyInput } from '../inputs'
 import type { VertexType } from '@repo/engine/nodes'
 
 const VERTEX_TYPES: { value: VertexType; label: string }[] = [
@@ -11,20 +11,26 @@ const VERTEX_TYPES: { value: VertexType; label: string }[] = [
   { value: 'disconnected', label: 'Disconnected' },
 ]
 
-/** Path vertex editing panel — shown when in path edit mode. */
+/**
+ * Path vertex editing panel — shown when in path edit mode. Mount the
+ * inner body with `key={editingPathId}` so per-path local state (like
+ * the selected vertex) resets cleanly when the user enters a different
+ * path — no useEffect reset needed.
+ */
 export default function PathEditSection() {
   const editingPathId = useEditingPathId()
+  if (!editingPathId) return null
+  return <PathEditBody key={editingPathId} editingPathId={editingPathId} />
+}
+
+function PathEditBody({ editingPathId }: { editingPathId: string }) {
   const { setEditingPathId } = useSelectionActions()
   const { getNode, updateComponent } = useSceneActions()
-  const node = editingPathId ? getNode(editingPathId) : undefined
+  const node = getNode(editingPathId)
 
   const [selectedVertex, setSelectedVertex] = useState<{ si: number; vi: number } | null>(null)
 
-  useEffect(() => {
-    setSelectedVertex(null)
-  }, [editingPathId])
-
-  if (!editingPathId || !node || !node.components.path) return null
+  if (!node || !node.components.path) return null
 
   const pathComp = node.components.path
   const subPaths = pathComp.subPaths
@@ -112,8 +118,8 @@ export default function PathEditSection() {
         {sel && currentVertex && (
           <>
             <Properties.Grid>
-              <ScrubInput label="X" value={currentVertex.x} onChange={(v) => updateVertex(sel.si, sel.vi, { x: v })} />
-              <ScrubInput label="Y" value={currentVertex.y} onChange={(v) => updateVertex(sel.si, sel.vi, { y: v })} />
+              <PropertyInput label="X" value={currentVertex.x} onChange={(v) => updateVertex(sel.si, sel.vi, { x: v })} />
+              <PropertyInput label="Y" value={currentVertex.y} onChange={(v) => updateVertex(sel.si, sel.vi, { y: v })} />
             </Properties.Grid>
 
             <div className="flex items-center gap-2">

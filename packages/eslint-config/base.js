@@ -19,6 +19,25 @@ export const config = [
     },
     rules: {
       "turbo/no-undeclared-env-vars": "warn",
+      // Allow intentionally-unused parameters/vars/caught errors via the
+      // `_` prefix convention. Used heavily for abstract-method overrides
+      // and discarded destructured values.
+      "@typescript-eslint/no-unused-vars": [
+        "warn",
+        {
+          argsIgnorePattern: "^_",
+          varsIgnorePattern: "^_",
+          caughtErrorsIgnorePattern: "^_",
+        },
+      ],
+    },
+  },
+  {
+    // Tests favour fixture flexibility over strict typing — `any` is fine
+    // for shaping mock data and asserting structural matches.
+    files: ["**/__tests__/**", "**/*.test.{ts,tsx}"],
+    rules: {
+      "@typescript-eslint/no-explicit-any": "off",
     },
   },
   {

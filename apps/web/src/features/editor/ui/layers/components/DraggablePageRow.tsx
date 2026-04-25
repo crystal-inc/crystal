@@ -1,7 +1,6 @@
-import { useDraggable } from '@repo/ui-kit/list/drag';
-import { ContextMenu } from '@repo/ui-kit/overlays/ContextMenu';
+import { DraggableRow } from '@/shared/components/DraggableRow';
+import { RenameDuplicateDeleteMenu } from '@/shared/components/RenameDuplicateDeleteMenu';
 import { PageRow } from './PageRow';
-import { DropLine } from './DropLine';
 
 interface DraggablePageRowProps {
   pageId: string;
@@ -34,37 +33,30 @@ export function DraggablePageRow({
   insertLineBefore,
   insertLineAfter,
 }: DraggablePageRowProps) {
-  const { ref, isDragging } = useDraggable(pageId);
-
   return (
-    <div
-      ref={ref}
-      data-page-id={pageId}
-      className={`relative mx-2 ${isDragging ? 'opacity-40' : ''}`}
+    <DraggableRow
+      id={pageId}
+      dataAttribute="data-page-id"
+      className="mx-2"
+      insertLineBefore={insertLineBefore}
+      insertLineAfter={insertLineAfter}
     >
-      {insertLineBefore && <DropLine position="top" />}
-      <ContextMenu>
-        <ContextMenu.Trigger>
-          <PageRow
-            name={name}
-            isActive={isActive}
-            isEditing={isEditing}
-            onActivate={onActivate}
-            onStartRename={onStartRename}
-            onRename={onRename}
-            onEditComplete={onEditComplete}
-          />
-        </ContextMenu.Trigger>
-        <ContextMenu.Content>
-          <ContextMenu.Item onSelect={onStartRename}>Rename</ContextMenu.Item>
-          <ContextMenu.Item onSelect={onDuplicate}>Duplicate</ContextMenu.Item>
-          <ContextMenu.Separator />
-          <ContextMenu.Item onSelect={onDelete} destructive disabled={isLastPage}>
-            Delete
-          </ContextMenu.Item>
-        </ContextMenu.Content>
-      </ContextMenu>
-      {insertLineAfter && <DropLine position="bottom" />}
-    </div>
+      <RenameDuplicateDeleteMenu
+        onRename={onStartRename}
+        onDuplicate={onDuplicate}
+        onDelete={onDelete}
+        disableDelete={isLastPage}
+      >
+        <PageRow
+          name={name}
+          isActive={isActive}
+          isEditing={isEditing}
+          onActivate={onActivate}
+          onStartRename={onStartRename}
+          onRename={onRename}
+          onEditComplete={onEditComplete}
+        />
+      </RenameDuplicateDeleteMenu>
+    </DraggableRow>
   );
 }

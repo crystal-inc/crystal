@@ -1,4 +1,4 @@
-import { useSceneStore } from '@/features/editor/core/stores/scene';
+import { useSceneStore, requireGraph } from '@/features/editor/core/stores/scene';
 import { createNode } from '@repo/engine/nodes';
 import { computeCombinedBounds, getWorldTransform, getParentWorldOffset } from '@repo/engine/geometry';
 
@@ -27,7 +27,7 @@ export function wrapInFrame(nodeIds: string[]): string | null {
   if (nodeIds.length === 0) return null;
 
   const scene = useSceneStore.getState();
-  const graph = scene.graph;
+  const graph = requireGraph();
 
   const bounds = computeCombinedBounds(graph, new Set(nodeIds));
   const parentId = graph.getNode(nodeIds[0]!)?.parentId ?? null;

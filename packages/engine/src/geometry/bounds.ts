@@ -1,5 +1,5 @@
 import type { Bounds } from './types';
-import type { SceneGraph } from '../scene/SceneGraph';
+import type { SceneGraphLike } from "../scene/SceneGraphLike";
 import { getWorldTransform } from './worldTransform';
 
 export function overlapsFrame(
@@ -28,7 +28,7 @@ export function getIntersectionArea(a: Bounds, b: Bounds): number {
   return x2 > x && y2 > y ? (x2 - x) * (y2 - y) : 0;
 }
 
-export function getNodeWorldBounds(graph: SceneGraph, id: string): Bounds {
+export function getNodeWorldBounds(graph: SceneGraphLike, id: string): Bounds {
   const node = graph.getNode(id);
   if (!node) return { x: 0, y: 0, width: 0, height: 0 };
   const { x, y } = getWorldTransform(graph, id);

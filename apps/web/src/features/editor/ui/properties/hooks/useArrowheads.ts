@@ -1,9 +1,12 @@
-import { useSceneStore } from '@/features/editor/core/stores/scene';
+import { useMemo } from 'react';
+import { useSceneStore, useSceneNode } from '@/features/editor/core/stores/scene';
 import type { ArrowheadComponent } from '@repo/engine/nodes';
 
 export function useArrowheads(nodeId: string) {
   const updateComponent = useSceneStore((s) => s.updateComponent);
-  const arrowheads = useSceneStore((s) => s.getNode(nodeId)?.components.arrowheads);
+  const node = useSceneNode(nodeId);
+
+  const arrowheads = useMemo(() => node?.components.arrowheads, [node]);
 
   return {
     exists: !!arrowheads,

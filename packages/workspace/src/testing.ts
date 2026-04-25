@@ -1,0 +1,50 @@
+/**
+ * Test-only helpers for `@repo/workspace`. Import via:
+ *
+ *   import { WorkspaceTesting } from '@repo/workspace/testing';
+ *   const doc = await WorkspaceTesting.open({ workspaceId: 'w1' });
+ *
+ * Anything exported here bypasses persistence, uses non-canonical origins,
+ * or otherwise deviates from production semantics. NEVER import this module
+ * from production code — the subpath export exists specifically so it's
+ * visible in grep/lint and easy to prohibit outside `__tests__/**`.
+ */
+
+import * as Y from 'yjs';
+import { SceneGraph } from '@repo/engine/scene';
+import { WorkspaceDoc, type WorkspaceDocOptions } from './doc/WorkspaceDoc';
+
+/**
+ * Testing factory for `WorkspaceDoc`. Namespace sibling to
+ * `WorkspaceDoc.open(...)` — the `.open` shape mirrors production so test
+ * call sites read naturally.
+ */
+export const WorkspaceTesting = {
+  /**
+   * Open a `WorkspaceDoc` without attaching persistence. State lives only
+   * in memory for the instance's lifetime — all writes are lost when the
+   * instance is destroyed. Suited for unit/integration tests that need a
+   * working doc without coordinating fake-indexeddb cleanup.
+   *
+   * For tests that SHOULD exercise the persistence path, use the regular
+   * `WorkspaceDoc.open(...)` with a unique `workspaceId` per test — the
+   * IDB database name is derived from the id, so distinct ids stay
+   * isolated.
+   */
+  open(opts: WorkspaceDocOptions): Promise<WorkspaceDoc> {
+    return WorkspaceDoc.__openInMemoryForTesting(opts);
+  },
+
+  /**
+   * Build a standalone `SceneGraph` backed by a throwaway Y.Doc. Useful for
+   * invariant suites that want synchronous setup without spinning up a full
+   * `WorkspaceDoc`. Writes still flow through the observer + shadow cache,
+   * so `subscribeStructure` / `subscribeAll` / `subscribeNode` fire exactly
+   * like production.
+   */
+  createStandaloneSceneGraph(): SceneGraph {
+    const ydoc = new Y.Doc();
+    const yNodes = ydoc.getMap<Y.Map<unknown>>('nodes');
+    return new SceneGraph(ydoc, yNodes, { kind: 'test' });
+  },
+} as const;

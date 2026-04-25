@@ -1,0 +1,241 @@
+import { useMemo, useState } from 'react';
+import { X } from 'lucide-react';
+import { Dialog } from '@repo/ui-kit/containers/Dialog';
+import {
+  getDefaultValue,
+  validateValue,
+  validateName,
+  type Variable,
+  type VariableType,
+  type TypedValue,
+} from '@repo/engine/variables';
+import { useVariableSet, useVariableActions } from '../../shared/hooks';
+import { VARIABLE_TYPE_GROUPS, VARIABLE_TYPE_LABELS } from '../../shared/constants';
+import { ValueInputSwitch } from './ValueInputSwitch';
+
+const SCOPES_BY_TYPE: Partial<Record<VariableType, { value: string; label: string }[]>> = {
+  color: [
+    { value: 'ALL_FILLS', label: 'All Fills' },
+    { value: 'FRAME_FILL', label: 'Frame Fill' },
+    { value: 'SHAPE_FILL', label: 'Shape Fill' },
+    { value: 'TEXT_FILL', label: 'Text Fill' },
+    { value: 'STROKE_COLOR', label: 'Stroke Color' },
+    { value: 'EFFECT_COLOR', label: 'Effect Color' },
+  ],
+  dimension: [
+    { value: 'FONT_SIZE', label: 'Font Size' },
+    { value: 'LINE_HEIGHT', label: 'Line Height' },
+    { value: 'LETTER_SPACING', label: 'Letter Spacing' },
+    { value: 'PARAGRAPH_SPACING', label: 'Paragraph Spacing' },
+    { value: 'SPACING', label: 'Spacing' },
+    { value: 'GAP', label: 'Gap' },
+    { value: 'PADDING', label: 'Padding' },
+    { value: 'SIZING', label: 'Sizing' },
+    { value: 'WIDTH_HEIGHT', label: 'Width / Height' },
+    { value: 'BORDER_RADIUS', label: 'Border Radius' },
+    { value: 'BORDER_WIDTH', label: 'Border Width' },
+    { value: 'EFFECT_DIMENSION', label: 'Effect Dimension' },
+  ],
+};
+
+interface EditVariableModalProps {
+  setId: string;
+  editPath: string | null;
+  defaultType: VariableType | null;
+  onClose: () => void;
+}
+
+export function EditVariableModal({ setId, editPath, defaultType, onClose }: EditVariableModalProps) {
+  const variableSet = useVariableSet(setId);
+  const { setVariable, updateVariableAtomic } = useVariableActions();
+
+  const existing = editPath ? variableSet?.variables[editPath] : undefined;
+  const isEditMode = editPath !== null && existing !== undefined;
+
+  const [name, setName] = useState(existing?.name ?? editPath ?? '');
+  const [type, setType] = useState<VariableType>(existing?.type ?? defaultType ?? 'color');
+  const [value, setValue] = useState<TypedValue<VariableType>>(
+    existing?.value ?? getDefaultValue(type),
+  );
+  const [description, setDescription] = useState(existing?.description ?? '');
+  const [scopes, setScopes] = useState<string[]>(existing?.scopes ?? []);
+
+  const isEmpty = name.trim() === '';
+  const isDuplicate = !isEmpty && name !== editPath && name in (variableSet?.variables ?? {});
+
+  // Run engine validators on the typed value + name. Only raw values get
+  // range-checked — references and expressions resolve at display time
+  // and surface errors via the broken-ref badge.
+  const validationError = useMemo<string | null>(() => {
+    if (isEmpty) return null;
+    const nameCheck = validateName(name);
+    if (!nameCheck.ok) return nameCheck.reason;
+    if (value.kind === 'raw') {
+      const valueCheck = validateValue(type, value.value);
+      if (!valueCheck.ok) return valueCheck.reason;
+    }
+    return null;
+  }, [name, type, value, isEmpty]);
+
+  const canSave = !isEmpty && !isDuplicate && !validationError;
+
+  function handleTypeChange(newType: VariableType) {
+    setType(newType);
+    setValue(getDefaultValue(newType));
+    setScopes([]);
+  }
+
+  function toggleScope(scope: string) {
+    setScopes((prev) =>
+      prev.includes(scope) ? prev.filter((s) => s !== scope) : [...prev, scope],
+    );
+  }
+
+  function handleSave() {
+    if (!canSave) return;
+
+    const nextVariable: Variable = {
+      name,
+      type,
+      value,
+      description: description.trim() || undefined,
+      scopes: scopes.length > 0 ? scopes : undefined,
+    };
+
+    if (isEditMode && editPath !== null) {
+      // Rename (if path changed) + field update in ONE history entry.
+      const result = updateVariableAtomic(setId, editPath, name, nextVariable);
+      if (result.conflict) return;
+    } else {
+      setVariable(setId, name, nextVariable);
+    }
+    onClose();
+  }
+
+  return (
+    <Dialog open onClose={onClose} closeOnOutsideClick glass={false} className="w-[360px] p-0">
+      {/* Header */}
+      <div className="flex items-center justify-between px-4 py-3 border-b border-[var(--panel-separator)]">
+        <span className="text-sm font-medium text-[var(--foreground)]">
+          {isEditMode ? 'Edit Variable' : 'New Variable'}
+        </span>
+        <button
+          type="button"
+          className="p-1 rounded-md hover:bg-[var(--surface-hover)] text-[var(--foreground-muted)] transition-colors"
+          onClick={onClose}
+        >
+          <X size={14} />
+        </button>
+      </div>
+
+      {/* Body */}
+      <div className="flex flex-col gap-3 px-4 py-3">
+        {/* Name */}
+        <fieldset className="flex flex-col gap-1">
+          <label className="text-[11px] text-[var(--foreground-muted)]">Name</label>
+          <input
+            className={`h-7 w-full px-2 rounded-md text-[11px] bg-[var(--panel-input-bg)] text-[var(--foreground)] border-none outline-none ${isDuplicate ? 'ring-1 ring-red-400/50' : ''}`}
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+            placeholder="e.g. color.primary"
+            autoFocus
+          />
+          {isDuplicate ? (
+            <span className="text-[10px] text-red-400/80">A variable with this name already exists</span>
+          ) : (
+            <span className="text-[10px] text-[var(--foreground-muted)]">
+              Use <code className="px-1 rounded bg-[var(--panel-input-bg)] text-[var(--foreground)]">.</code> to group variables — e.g.{' '}
+              <code className="px-1 rounded bg-[var(--panel-input-bg)] text-[var(--foreground)]">color.primary</code> and{' '}
+              <code className="px-1 rounded bg-[var(--panel-input-bg)] text-[var(--foreground)]">color.secondary</code> share a{' '}
+              <code className="px-1 rounded bg-[var(--panel-input-bg)] text-[var(--foreground)]">color</code> group.
+            </span>
+          )}
+        </fieldset>
+
+        {/* Type */}
+        <fieldset className="flex flex-col gap-1">
+          <label className="text-[11px] text-[var(--foreground-muted)]">Type</label>
+          <select
+            className="h-7 w-full px-2 rounded-md text-[11px] bg-[var(--panel-input-bg)] text-[var(--foreground)] border-none outline-none"
+            value={type}
+            onChange={(e) => handleTypeChange(e.target.value as VariableType)}
+            disabled={isEditMode}
+          >
+            {VARIABLE_TYPE_GROUPS.map((group) => (
+              <optgroup key={group.label} label={group.label}>
+                {group.types.map((t) => (
+                  <option key={t} value={t}>{VARIABLE_TYPE_LABELS[t]}</option>
+                ))}
+              </optgroup>
+            ))}
+          </select>
+        </fieldset>
+
+        {/* Value */}
+        <fieldset className="flex flex-col gap-1">
+          <label className="text-[11px] text-[var(--foreground-muted)]">Value</label>
+          <ValueInputSwitch type={type} value={value} onChange={setValue} editingPath={editPath ?? undefined} />
+        </fieldset>
+
+        {/* Description */}
+        <fieldset className="flex flex-col gap-1">
+          <label className="text-[11px] text-[var(--foreground-muted)]">Description</label>
+          <input
+            className="h-7 w-full px-2 rounded-md text-[11px] bg-[var(--panel-input-bg)] text-[var(--foreground)] border-none outline-none"
+            value={description}
+            onChange={(e) => setDescription(e.target.value)}
+            placeholder="Optional"
+          />
+        </fieldset>
+
+        {/* Scoping */}
+        {SCOPES_BY_TYPE[type] && (
+          <fieldset className="flex flex-col gap-1">
+            <label className="text-[11px] text-[var(--foreground-muted)]">Scoping</label>
+            <div className="flex flex-wrap gap-1">
+              {SCOPES_BY_TYPE[type]?.map((scope) => {
+                const active = scopes.includes(scope.value);
+                return (
+                  <button
+                    key={scope.value}
+                    type="button"
+                    className={`h-6 px-2 rounded-md text-[10px] transition-colors ${
+                      active
+                        ? 'bg-[var(--foreground)] text-[var(--panel-bg)]'
+                        : 'bg-[var(--panel-input-bg)] text-[var(--foreground-muted)] hover:bg-[var(--surface-hover)]'
+                    }`}
+                    onClick={() => toggleScope(scope.value)}
+                  >
+                    {scope.label}
+                  </button>
+                );
+              })}
+            </div>
+          </fieldset>
+        )}
+      </div>
+
+      {/* Footer */}
+      <div className="flex items-center justify-end gap-2 px-4 py-3 border-t border-[var(--panel-separator)]">
+        <button
+          type="button"
+          className="h-7 px-3 rounded-md text-[11px] text-[var(--foreground-muted)] hover:bg-[var(--surface-hover)] transition-colors"
+          onClick={onClose}
+        >
+          Cancel
+        </button>
+        <button
+          type="button"
+          className="h-7 px-3 rounded-md text-[11px] bg-[var(--foreground)] text-[var(--panel-bg)] font-medium transition-colors"
+          onClick={handleSave}
+          disabled={!canSave}
+        >
+          Save
+        </button>
+      </div>
+      {validationError && !isDuplicate && !isEmpty && (
+        <div className="px-4 pb-3 text-[10px] text-red-400/80">{validationError}</div>
+      )}
+    </Dialog>
+  );
+}

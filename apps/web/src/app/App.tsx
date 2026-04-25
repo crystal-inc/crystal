@@ -7,7 +7,11 @@ function AppRoutes() {
 
   switch (route.screen) {
     case 'editor':
-      return <PrimaryLayout workspaceId={route.workspaceId} />;
+      // `key` forces a clean remount when the user navigates to a
+      // different workspace — `useBootstrapWorkspace` then runs its
+      // mount-effect for the new id without per-effect dependency
+      // choreography.
+      return <PrimaryLayout key={route.workspaceId} workspaceId={route.workspaceId} />;
     case 'picker':
       return <WorkspacePicker />;
   }

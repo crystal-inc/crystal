@@ -1,14 +1,14 @@
 import type { BaseNode } from '../nodes/types';
 import { hasComponent } from '../nodes/guards';
-import { generateId } from '../nodes/factory';
-import type { SceneGraph } from './SceneGraph';
+import { generateId } from '@repo/shared/utils/id';
+import type { SceneGraphLike } from "./SceneGraphLike";
 
-export function isInsideComponent(graph: SceneGraph, nodeId: string): boolean {
+export function isInsideComponent(graph: SceneGraphLike, nodeId: string): boolean {
   const ancestors = graph.getAncestors(nodeId);
   return ancestors.some((a) => hasComponent(a, 'component'));
 }
 
-export function deepCloneSubtree(graph: SceneGraph, rootId: string): BaseNode[] {
+export function deepCloneSubtree(graph: SceneGraphLike, rootId: string): BaseNode[] {
   const root = graph.getNode(rootId);
   if (!root) return [];
 
@@ -27,10 +27,6 @@ export function deepCloneSubtree(graph: SceneGraph, rootId: string): BaseNode[] 
 
   for (const clone of clones) {
     clone.parentId = clone.parentId ? (idMap.get(clone.parentId) ?? null) : null;
-    // Clear childrenIds — callers use addNode(clone, clone.parentId) which rebuilds them
-    if (hasComponent(clone, 'children')) {
-      clone.components.children.childrenIds = [];
-    }
   }
 
   clones[0]!.parentId = null;
@@ -43,7 +39,7 @@ export function deepCloneSubtree(graph: SceneGraph, rootId: string): BaseNode[] 
  * Single click on anything inside a component selects the variant, not the set.
  * ComponentSet is only selectable via the layers panel.
  */
-export function resolveComponentHitTarget(graph: SceneGraph, nodeId: string): string {
+export function resolveComponentHitTarget(graph: SceneGraphLike, nodeId: string): string {
   let result = nodeId;
   const ancestors = graph.getAncestors(nodeId);
   for (const ancestor of ancestors) {
@@ -55,14 +51,14 @@ export function resolveComponentHitTarget(graph: SceneGraph, nodeId: string): st
   return nodeId;
 }
 
-export function resolveChildrenIds(graph: SceneGraph, node: BaseNode): string[] {
+export function resolveChildrenIds(graph: SceneGraphLike, node: BaseNode): readonly string[] {
   if (hasComponent(node, 'instance')) {
     const variant = graph.getNode(node.components.instance.activeVariantId);
     if (!variant || !hasComponent(variant, 'children')) return [];
-    return variant.components.children.childrenIds;
+    return graph.getChildIds(variant.id);
   }
   if (hasComponent(node, 'children')) {
-    return node.components.children.childrenIds;
+    return graph.getChildIds(node.id);
   }
   return [];
 }

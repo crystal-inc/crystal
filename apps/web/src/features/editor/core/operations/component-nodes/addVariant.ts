@@ -1,14 +1,14 @@
-import { useSceneStore } from '@/features/editor/core/stores/scene';
+import { useSceneStore, requireGraph } from '@/features/editor/core/stores/scene';
 import { hasComponent } from '@repo/engine/nodes';
 import { deepCloneSubtree } from '@repo/engine/scene';
 
 export function addVariant(componentSetId: string): void {
   const scene = useSceneStore.getState();
-  const graph = scene.graph;
+  const graph = requireGraph();
   const setNode = graph.getNode(componentSetId);
   if (!setNode || !hasComponent(setNode, 'componentSet') || !hasComponent(setNode, 'children')) return;
 
-  const variantIds = setNode.components.children.childrenIds;
+  const variantIds = graph.getChildIds(componentSetId);
   const lastVariantId = variantIds[variantIds.length - 1];
   if (!lastVariantId) return;
 

@@ -1,12 +1,15 @@
 import { useMemo } from 'react';
 import { useText } from '../hooks/useText';
 import { Properties } from '../index';
-import { ScrubInput } from '@repo/ui-kit/inputs/ScrubInput';
+import { PropertyInput } from '../inputs';
 import { Select } from '@repo/ui-kit/inputs/Select';
 import { InputRow } from '@repo/ui-kit/inputs/InputRow';
 import { TextAlignButtons } from './TextAlignButtons';
 import { FontPicker } from '../fonts/FontPicker';
 import { FONT_LIST } from '@/features/editor/core/fonts/fontList';
+import { useNodeBindings, getBindingForTarget, useDetachOnEdit } from '@/features/variables/shared/hooks';
+import { VariableBindTrigger } from '@/features/variables/shared/components/VariableBindTrigger';
+import type { BindingTarget } from '@repo/engine/variables';
 
 const TEXT_DECORATION_OPTIONS = [
   { value: 'none', label: 'None' },
@@ -39,6 +42,8 @@ const WEIGHT_OPTIONS = [
   { value: '900', label: 'Black' },
 ];
 
+const LINE_HEIGHT_TARGET: BindingTarget = { kind: 'text', field: 'lineHeight' };
+
 /** Displays font family, size, weight, and line height inputs for a text node. */
 export function TextInputs({ nodeId }: { nodeId: string }) {
   const {
@@ -47,6 +52,8 @@ export function TextInputs({ nodeId }: { nodeId: string }) {
     setFontFamily, setFontSize, setFontWeight, setLineHeight, setTextAlign, setVerticalAlign, setAutoResize,
     setLetterSpacing, setParagraphSpacing, setTextDecoration, setTextTransform,
   } = useText(nodeId);
+  const bindings = useNodeBindings(nodeId);
+  const detach = useDetachOnEdit(nodeId);
   const weightOptions = useMemo(() => {
     const entry = FONT_LIST.find((f) => f.family === fontFamily);
     if (!entry) return WEIGHT_OPTIONS;
@@ -60,24 +67,33 @@ export function TextInputs({ nodeId }: { nodeId: string }) {
       <Properties.Stack>
         <FontPicker value={fontFamily} onChange={setFontFamily} />
         <Properties.Grid>
-          <ScrubInput label="Size" value={fontSize} onChange={setFontSize} min={1} />
+          <PropertyInput
+            nodeId={nodeId}
+            target={{ kind: 'text', field: 'fontSize' }}
+            label="Size"
+            value={fontSize}
+            onChange={setFontSize}
+            min={1}
+          />
           <Select
             value={String(fontWeight)}
             onChange={(v) => setFontWeight(Number(v))}
             options={weightOptions}
           />
         </Properties.Grid>
-        <InputRow>
+        <InputRow className="group">
           <input
             type="text"
             value={lineHeight === 'auto' ? 'auto' : lineHeight}
             onChange={(e) => {
               const v = e.target.value;
+              detach(LINE_HEIGHT_TARGET);
               setLineHeight(v === 'auto' ? 'auto' : Math.max(0, Number(v)) || 'auto');
             }}
             placeholder="Line height"
             className="flex-1 min-w-0 text-[11px] text-foreground-secondary bg-transparent border-none focus:outline-none"
           />
+          <VariableBindTrigger nodeId={nodeId} target={LINE_HEIGHT_TARGET} binding={getBindingForTarget(bindings, LINE_HEIGHT_TARGET)} />
         </InputRow>
         <TextAlignButtons
           textAlign={textAlign}
@@ -86,8 +102,21 @@ export function TextInputs({ nodeId }: { nodeId: string }) {
           onVerticalAlignChange={setVerticalAlign}
         />
         <Properties.Grid>
-          <ScrubInput label="Letter" value={letterSpacing} onChange={setLetterSpacing} />
-          <ScrubInput label="Paragraph" value={paragraphSpacing} onChange={setParagraphSpacing} min={0} />
+          <PropertyInput
+            nodeId={nodeId}
+            target={{ kind: 'text', field: 'letterSpacing' }}
+            label="Letter"
+            value={letterSpacing}
+            onChange={setLetterSpacing}
+          />
+          <PropertyInput
+            nodeId={nodeId}
+            target={{ kind: 'text', field: 'paragraphSpacing' }}
+            label="Paragraph"
+            value={paragraphSpacing}
+            onChange={setParagraphSpacing}
+            min={0}
+          />
         </Properties.Grid>
         <Properties.Grid>
           <Select

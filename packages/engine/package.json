@@ -12,7 +12,8 @@
     "./paths": "./src/paths/index.ts",
     "./scene": "./src/scene/index.ts",
     "./snapping": "./src/snapping/index.ts",
-    "./workspace": "./src/workspace/index.ts"
+    "./testing": "./src/testing.ts",
+    "./variables": "./src/variables/index.ts"
   },
   "scripts": {
     "test": "vitest run",
@@ -21,12 +22,17 @@
     "lint": "eslint . --max-warnings 0"
   },
   "devDependencies": {
+    "@repo/eslint-config": "workspace:*",
     "@repo/typescript-config": "workspace:*",
     "typescript": "5.9.2",
     "vitest": "^3.2.1"
   },
   "dependencies": {
     "@repo/paint": "workspace:*",
-    "polyclip-ts": "^0.16.8"
+    "@repo/shared": "workspace:*",
+    "expr-eval": "^2",
+    "jittered-fractional-indexing": "^1.0.1",
+    "polyclip-ts": "^0.16.8",
+    "yjs": "^13.6.30"
   }
 }

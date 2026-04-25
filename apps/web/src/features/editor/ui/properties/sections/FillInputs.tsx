@@ -1,34 +1,18 @@
-import { useState } from 'react';
-import { Eye, EyeOff, Plus, Minus } from 'lucide-react';
-import { rgbaToHex, type Paint, type BlendMode } from '@repo/paint';
+import { Plus } from 'lucide-react';
+import type { Fill, BlendMode, RGBA } from '@repo/paint';
 import { useFill } from '../hooks/useFill';
 import { Properties } from '../index';
-import { ScrubInput } from '@repo/ui-kit/inputs/ScrubInput';
+import { PaintRow } from '../inputs';
 import { IconButton } from '@repo/ui-kit/buttons/IconButton';
 import { InputRow } from '@repo/ui-kit/inputs/InputRow';
 import { Select } from '@repo/ui-kit/inputs/Select';
-import { ColorSwatch, ColorPickerPopover } from '@repo/ui-kit/color';
-import { DocumentColors, ColorStylesPanel } from '@/features/editor/ui/properties/color';
+import { DocumentColors } from '@/features/editor/ui/properties/color';
 import { BLEND_OPTIONS } from '@/features/editor/core/constants';
+import { useBindingTargetKey } from '@/features/variables/shared/hooks';
+import type { BindingTarget } from '@repo/engine/variables';
 
 export function FillInputs({ nodeId }: { nodeId: string }) {
   const { fills, addFill, removeFill, updateFill, toggleFillVisibility } = useFill(nodeId);
-  const [pickerIndex, setPickerIndex] = useState<number | null>(null);
-  const [anchorRect, setAnchorRect] = useState<DOMRect | null>(null);
-
-  function openPicker(index: number, e: React.MouseEvent) {
-    setPickerIndex(index);
-    setAnchorRect((e.currentTarget as HTMLElement).getBoundingClientRect());
-  }
-
-  function closePicker() {
-    setPickerIndex(null);
-    setAnchorRect(null);
-  }
-
-  function handlePaintChange(index: number, paint: Paint, opacity: number, styleId?: string) {
-    updateFill(index, { paint, opacity, ...(styleId ? { styleId } : {}) });
-  }
 
   return (
     <Properties.Section
@@ -37,56 +21,74 @@ export function FillInputs({ nodeId }: { nodeId: string }) {
     >
       <Properties.Stack gap="1">
         {fills.map((fill, i) => (
-          <Properties.Stack key={i} gap="0.5">
-            <InputRow className="group">
-              <ColorSwatch paint={fill.paint} size={18} onClick={(e) => openPicker(i, e)} />
-              {pickerIndex === i && anchorRect && (
-                <ColorPickerPopover
-                  paint={fill.paint}
-                  opacity={fill.opacity}
-                  onChange={(paint, opacity, styleId) => handlePaintChange(i, paint, opacity, styleId)}
-                  onClose={closePicker}
-                  anchorRect={anchorRect}
-                  extraTabs={
-                    <>
-                      <DocumentColors onSelect={(color) => updateFill(i, { paint: { type: 'solid', color } })} />
-                      <ColorStylesPanel
-                        currentPaint={fill.paint}
-                        onApplyStyle={(paint, styleId) => updateFill(i, { paint, styleId })}
-                      />
-                    </>
-                  }
-                />
-              )}
-              <span className="flex-1 text-[11px] text-foreground font-mono truncate">
-                {fill.paint.type === 'solid' ? rgbaToHex(fill.paint.color) : fill.paint.type}
-              </span>
-              <ScrubInput
-                value={Math.round(fill.opacity * 100)}
-                onChange={(v) => updateFill(i, { opacity: v / 100 })}
-                suffix="%"
-                min={0}
-                max={100}
-                transparent
-                className="!w-16 !px-1"
-              />
-              <IconButton icon={fill.visible ? Eye : EyeOff} variant="compact" className="opacity-60 group-hover:opacity-100 transition-opacity" onClick={() => toggleFillVisibility(i)} />
-              <IconButton icon={Minus} variant="compact" onClick={() => removeFill(i)} />
-            </InputRow>
-            {fill.blendMode && fill.blendMode !== 'normal' && (
-              <InputRow>
-                <Select
-                  value={fill.blendMode}
-                  onChange={(v) => updateFill(i, { blendMode: v as BlendMode })}
-                  options={BLEND_OPTIONS}
-                  className="text-[10px] flex-1"
-                />
-              </InputRow>
-            )}
-          </Properties.Stack>
+          <FillRow
+            key={i}
+            nodeId={nodeId}
+            fill={fill}
+            onPaintChange={(paint, opacity) => updateFill(i, { paint, opacity })}
+            onOpacityChange={(opacity) => updateFill(i, { opacity })}
+            onBlendModeChange={(blendMode) => updateFill(i, { blendMode })}
+            onToggleVisibility={() => toggleFillVisibility(i)}
+            onRemove={() => removeFill(i)}
+            onPickColor={(color) => updateFill(i, { paint: { type: 'solid', color } })}
+          />
         ))}
-        {fills.length === 0 && <span className="text-[11px] text-foreground-muted italic opacity-60">No fills</span>}
+        {fills.length === 0 && (
+          <span className="text-[11px] text-foreground-muted italic opacity-60">No fills</span>
+        )}
       </Properties.Stack>
     </Properties.Section>
+  );
+}
+
+/**
+ * Per-fill row. Extracted so `useBindingTargetKey` runs once per fill and
+ * produces a render-stable binding key even when the fill has no
+ * `referenceId` yet (cached fallback id).
+ */
+function FillRow({
+  nodeId, fill,
+  onPaintChange, onOpacityChange, onBlendModeChange,
+  onToggleVisibility, onRemove, onPickColor,
+}: {
+  nodeId: string;
+  fill: Fill;
+  onPaintChange: (paint: Fill['paint'], opacity: number) => void;
+  onOpacityChange: (opacity: number) => void;
+  onBlendModeChange: (blendMode: BlendMode) => void;
+  onToggleVisibility: () => void;
+  onRemove: () => void;
+  onPickColor: (color: RGBA) => void;
+}) {
+  const fillKey = useBindingTargetKey(fill.referenceId);
+  const paintTarget: BindingTarget = { kind: 'fill', fillKey, field: 'paint' };
+  const opacityTarget: BindingTarget = { kind: 'fill', fillKey, field: 'opacity' };
+
+  return (
+    <Properties.Stack gap="0.5">
+      <PaintRow
+        nodeId={nodeId}
+        paint={fill.paint}
+        opacity={fill.opacity}
+        visible={fill.visible}
+        paintTarget={paintTarget}
+        opacityTarget={opacityTarget}
+        onPaintChange={onPaintChange}
+        onOpacityChange={onOpacityChange}
+        onToggleVisibility={onToggleVisibility}
+        onRemove={onRemove}
+        extraPickerTabs={<DocumentColors onSelect={onPickColor} />}
+      />
+      {fill.blendMode && fill.blendMode !== 'normal' && (
+        <InputRow>
+          <Select
+            value={fill.blendMode}
+            onChange={(v) => onBlendModeChange(v as BlendMode)}
+            options={BLEND_OPTIONS}
+            className="text-[10px] flex-1"
+          />
+        </InputRow>
+      )}
+    </Properties.Stack>
   );
 }

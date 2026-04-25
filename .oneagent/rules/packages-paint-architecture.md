@@ -7,84 +7,152 @@ applyTo: "packages/paint/**"
 
 # @repo/paint
 
-Pure TypeScript color types, style definitions, and conversion utilities. Zero runtime dependencies.
+Color types, style definitions, and conversions. Pure TypeScript, zero runtime dependencies. Single source of truth for everything color-related across the monorepo — engine, renderer, ui-kit, and web app all import directly.
 
-## Purpose
-
-Single source of truth for color and style types used across the entire monorepo — engine, renderer, ui-kit, and web app all import from `@repo/paint` directly. No re-exports.
-
-## Structure
+## Folder layout
 
 ```
 src/
-  types/              — color type definitions
-    rgba.ts           — RGBA, HSVA, HSLA (normalized 0-1 floats)
-    paint.ts          — ColorStop, SolidPaint, LinearGradientPaint, RadialGradientPaint,
-                        AngularGradientPaint, DiamondGradientPaint, GradientPaint, Paint
-    style.ts          — ColorStyle (id + name + paint, for document color library)
-    constants.ts      — BLACK, WHITE (frozen RGBA constants)
-
-  styles/             — node style definitions
-    blend.ts          — BlendMode (16 CSS blend modes)
-    fill.ts           — Fill (paint + opacity + visibility + blendMode + styleId)
-    stroke.ts         — Stroke (paint + width + opacity + position + visibility + blendMode)
-    effect.ts         — Effect (dropShadow, innerShadow, blur, backgroundBlur)
-    defaults.ts       — createDefaultFill(), createDefaultStroke()
-
-  conversions/        — color space conversions
-    hex.ts            — rgbaToHex, rgbaToHex8, hexToRgba
-    hsv.ts            — rgbaToHsva, hsvaToRgba
-    hsl.ts            — rgbaToHsla, hslaToRgba
-    output.ts         — rgbaToPixi (0xRRGGBB), rgbaToCss (rgba string), cssToPixi (CSS → PixiJS int)
-
-  gradient.ts         — interpolateColor, sampleGradient (gradient stop interpolation)
-  migration.ts        — migrateFill, migrateStroke, migrateEffect (legacy hex → Paint/RGBA)
+├── types/                  — color + paint + style type definitions
+│   ├── rgba.ts             — RGBA, HSVA, HSLA (normalized 0-1)
+│   ├── paint.ts            — ColorStop, SolidPaint, gradient paints, Paint
+│   ├── style.ts            — ColorStyle (id + name + paint, for color library)
+│   └── constants.ts        — BLACK, WHITE (frozen RGBA)
+├── styles/                 — node-level style types
+│   ├── blend.ts            — BlendMode (16 CSS blend modes)
+│   ├── fill.ts             — Fill { paint, opacity, visible, blendMode, styleId? }
+│   ├── stroke.ts           — Stroke { paint, width, opacity, position, visible, blendMode }
+│   ├── effect.ts           — Effect (dropShadow, innerShadow, blur, backgroundBlur)
+│   └── defaults.ts         — createDefaultFill(), createDefaultStroke()
+├── conversions/
+│   ├── hex.ts              — rgbaToHex, rgbaToHex8, hexToRgba
+│   ├── hsv.ts              — rgbaToHsva, hsvaToRgba
+│   ├── hsl.ts              — rgbaToHsla, hslaToRgba
+│   └── output.ts           — rgbaToPixi (0xRRGGBB), rgbaToCss, cssToPixi
+├── gradient.ts             — interpolateColor, sampleGradient
+└── migration.ts            — migrateFill, migrateStroke, migrateEffect (legacy → Paint)
 ```
+
+## Color spaces
+
+| Format | Shape | Range | Used for |
+|--------|-------|-------|----------|
+| **RGBA** | `{ r, g, b, a }` | 0–1 | Primary internal format. Node components. Math. |
+| **HSVA** | `{ h, s, v, a }` | h: 0–360, s/v/a: 0–1 | Color picker (primary color space) |
+| **HSLA** | `{ h, s, l, a }` | h: 0–360, s/l/a: 0–1 | Color input fields |
+| **Hex** | `#RRGGBB` / `#RRGGBBAA` | — | Display, legacy storage |
+| **PixiJS int** | `0xRRGGBB` | — | Renderer fills/strokes |
+| **CSS string** | `rgba(r, g, b, a)` (0–255) | — | CSS style attributes |
+
+## Paint model
+
+```ts
+type Paint = SolidPaint | GradientPaint;
+
+interface SolidPaint          { type: 'solid'; color: RGBA; }
+
+type GradientPaint = LinearGradientPaint | RadialGradientPaint
+                  | AngularGradientPaint | DiamondGradientPaint;
+
+interface LinearGradientPaint {
+  type: 'linear-gradient';
+  stops: ColorStop[];
+  angle: number;               // degrees
+}
+
+interface RadialGradientPaint {
+  type: 'radial-gradient';
+  stops: ColorStop[];
+  center: Point;
+  radius: { x: number; y: number };
+}
+
+interface AngularGradientPaint {
+  type: 'angular-gradient';
+  stops: ColorStop[];
+  center: Point;
+  angle: number;
+}
+
+interface DiamondGradientPaint {
+  type: 'diamond-gradient';
+  stops: ColorStop[];
+  center: Point;
+  radius: { x: number; y: number };
+}
+
+interface ColorStop { position: number /* 0–1 */; color: RGBA; }
+```
+
+`sampleGradient(stops, t)` returns the interpolated `RGBA` at `t ∈ [0, 1]`. Used by gradient previews and renderer fills.
+
+## Style components (used by `@repo/engine` nodes)
+
+```ts
+interface Fill {
+  paint: Paint;
+  opacity: number;              // 0-1
+  visible: boolean;
+  blendMode: BlendMode;
+  styleId?: string;             // reference to a named ColorStyle
+}
+
+interface Stroke {
+  paint: Paint;
+  width: number;
+  opacity: number;
+  position: 'center' | 'inside' | 'outside';
+  visible: boolean;
+  blendMode: BlendMode;
+  styleId?: string;
+}
+
+interface Effect {
+  type: 'drop-shadow' | 'inner-shadow' | 'layer-blur' | 'background-blur';
+  color?: RGBA;                 // shadow types only
+  offset?: Point;               // shadow types
+  blur: number;
+  spread?: number;              // shadow types
+  visible: boolean;
+}
+
+type BlendMode = 'normal' | 'multiply' | 'screen' | 'overlay' | 'darken' | 'lighten'
+               | 'color-dodge' | 'color-burn' | 'hard-light' | 'soft-light'
+               | 'difference' | 'exclusion' | 'hue' | 'saturation' | 'color' | 'luminosity';
+```
+
+`ColorStyle` is a named paint — used by the document-level color library (`{ id, name, paint }`). Fills/strokes reference a style via `styleId`.
 
 ## Usage
 
 ```ts
-import { RGBA, Paint, SolidPaint, BLACK, WHITE } from '@repo/paint'
-import { Fill, Stroke, Effect, BlendMode } from '@repo/paint'
-import { rgbaToHex, hexToRgba, rgbaToPixi, cssToPixi } from '@repo/paint'
-import { sampleGradient } from '@repo/paint'
+import { RGBA, Paint, SolidPaint, BLACK, WHITE } from '@repo/paint';
+import { Fill, Stroke, Effect, BlendMode } from '@repo/paint';
+import { rgbaToHex, hexToRgba, rgbaToPixi, cssToPixi } from '@repo/paint';
+import { sampleGradient } from '@repo/paint';
 ```
+
+No subpath exports — everything comes from the top-level barrel.
 
 ## Who imports this
 
 | Package | What it uses |
-|---------|-------------|
-| `@repo/engine` | Fill, Stroke, Effect types in node components; ColorStyle in SceneGraph; migration on restore |
-| `@repo/renderer` | rgbaToPixi, rgbaToCss for rendering; gradient types for fill/stroke drawing; RGBA for effects |
-| `@repo/ui-kit` | Paint, RGBA, HSVA for color picker components; rgbaToHex, hexToRgba for inputs |
-| `apps/web` | Paint, RGBA for property hooks; rgbaToHex for labels; ColorStyle for color library; BlendMode for dropdowns |
+|---------|--------------|
+| `@repo/engine` | `Fill`, `Stroke`, `Effect` types on node components; `ColorStyle` for the document color library; migration helpers on restore |
+| `@repo/renderer` | `rgbaToPixi`, `rgbaToCss` for drawing; gradient types for fill/stroke rendering; `RGBA` for effects |
+| `@repo/ui-kit` | `Paint`, `RGBA`, `HSVA` for color picker components; `rgbaToHex`, `hexToRgba` for input fields |
+| `apps/web` | `Paint`, `RGBA` for property hooks; `BlendMode` for dropdowns; `ColorStyle` for the color library UI |
 
-## Color Spaces
+## Conventions
 
-- **RGBA** — `{ r, g, b, a }` normalized 0-1. Primary internal format.
-- **HSVA** — `{ h, s, v, a }` where h is 0-360, rest 0-1. Used by color picker.
-- **HSLA** — `{ h, s, l, a }` same ranges. Used by color input fields.
-- **Hex** — `#RRGGBB` or `#RRGGBBAA` strings. Used for display and legacy data.
-- **PixiJS** — `0xRRGGBB` integer. Used by renderer for fill/stroke colors.
-- **CSS** — `rgba(r, g, b, a)` string with 0-255 channels. Used for CSS style attributes.
-
-## Paint Model
-
-```
-Paint = SolidPaint | GradientPaint
-
-SolidPaint        = { type: 'solid', color: RGBA }
-GradientPaint     = Linear | Radial | Angular | Diamond
-
-LinearGradientPaint  = { type: 'linear-gradient', stops: ColorStop[], angle: number }
-RadialGradientPaint  = { type: 'radial-gradient', stops: ColorStop[], center, radiusX, radiusY }
-AngularGradientPaint = { type: 'angular-gradient', stops: ColorStop[], center, angle }
-DiamondGradientPaint = { type: 'diamond-gradient', stops: ColorStop[], center, radiusX, radiusY }
-```
+- RGBA is the internal format. Convert to HSVA/HSLA only at picker/input boundaries.
+- Anything writing to a PixiJS shape uses `rgbaToPixi` (24-bit int) and a separate alpha channel.
+- CSS strings (`rgbaToCss`) are for CSS-driven UI, not for renderer.
+- Legacy hex-string storage is migrated to `Paint` via `migration.ts` on restore.
 
 ## Testing
 
 ```bash
-pnpm --filter=@repo/paint test
-pnpm --filter=@repo/paint test:watch  # watch mode
+pnpm paint:test
+pnpm paint:test:watch
 ```

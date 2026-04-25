@@ -13,6 +13,7 @@ import {
   hasArrowheads,
   hasImage,
 } from '@/features/editor/core/constants';
+import { hasComponent } from '@repo/engine/nodes';
 import { Properties } from '@/features/editor/ui/properties';
 import {
   NodeNameInput,
@@ -30,6 +31,7 @@ import {
   BackgroundInputs,
   PathEditSection,
   ComponentSection,
+  ModeOverrideSection,
   AutoLayoutSection,
   LayoutChildInputs,
 } from '@/features/editor/ui/properties/sections'
@@ -88,6 +90,7 @@ export function PrimaryPropertiesPanel() {
       {hasCornerRadius(node) && <CornerRadiusInputs nodeId={node.id} />}
       {hasText(node) && <TextInputs nodeId={node.id} />}
       {hasEffects(node) && <EffectsInputs nodeId={node.id} />}
+      {hasComponent(node, 'children') && <ModeOverrideSection nodeId={node.id} />}
       <AppearanceInputs nodeId={node.id} />
       {hasArrowheads(node) && <ArrowheadInputs nodeId={node.id} />}
       {hasImage(node) && <ImageInputs nodeId={node.id} />}

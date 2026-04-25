@@ -1,4 +1,4 @@
-import type { SceneGraph } from './SceneGraph';
+import type { SceneGraphLike } from "./SceneGraphLike";
 import type { Bounds } from '../geometry/types';
 import { hasComponent, isInertContainer, canAcceptChild } from '../nodes/guards';
 import { overlapsFrame } from '../geometry/bounds';
@@ -8,7 +8,7 @@ import { overlapsFrame } from '../geometry/bounds';
  * Traverses with accumulated parent offsets so nested frames work correctly.
  */
 export function findFrameAtPoint(
-  graph: SceneGraph,
+  graph: SceneGraphLike,
   worldX: number,
   worldY: number,
 ): string | null {
@@ -27,7 +27,7 @@ export function findFrameAtPoint(
     const ny = offsetY + t.y;
 
     if (hasComponent(n, 'children')) {
-      const children = n.components.children.childrenIds;
+      const children = graph.getChildIds(id);
       for (let i = children.length - 1; i >= 0; i--) {
         const hit = search(children[i]!, nx, ny);
         if (hit) return hit;
@@ -57,7 +57,7 @@ export function findFrameAtPoint(
  * Returns the deepest frame that the dragged bounds overlap.
  */
 export function findDropTargetFrame(
-  graph: SceneGraph,
+  graph: SceneGraphLike,
   draggedBounds: Bounds,
   excludeIds: Set<string>,
   overlapThreshold: number,
@@ -82,7 +82,7 @@ export function findDropTargetFrame(
     const worldY = parentWorldY + t.y;
 
     if (hasComponent(node, 'children')) {
-      const children = node.components.children.childrenIds;
+      const children = graph.getChildIds(id);
       for (let i = children.length - 1; i >= 0; i--) {
         const result = search(children[i]!, worldX, worldY);
         if (result) return result;

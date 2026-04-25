@@ -1,0 +1,276 @@
+import { describe, it, expect } from 'vitest';
+import type { BaseNode } from '@repo/engine/nodes';
+import { WorkspaceDoc } from '../src/doc/WorkspaceDoc';
+import { WorkspaceTesting } from '../src/testing';
+
+function makeRect(id: string, parentId: string | null = null, name = 'Rect'): BaseNode {
+  return {
+    id,
+    type: 'rect',
+    name,
+    parentId,
+    components: {
+      transform: { x: 0, y: 0, width: 100, height: 50, rotation: 0 },
+      appearance: { opacity: 1, visible: true, locked: false, blendMode: 'normal' },
+    },
+  };
+}
+
+function makeFrame(id: string, parentId: string | null = null): BaseNode {
+  return {
+    id,
+    type: 'frame',
+    name: 'Frame',
+    parentId,
+    components: {
+      transform: { x: 0, y: 0, width: 200, height: 200, rotation: 0 },
+      appearance: { opacity: 1, visible: true, locked: false, blendMode: 'normal' },
+      children: { clipContent: false },
+    },
+  };
+}
+
+describe('WorkspaceDoc', () => {
+  it('open() creates a doc with a seeded default page', async () => {
+    const doc = await WorkspaceTesting.open({ workspaceId: 'w1' });
+    expect(doc.getPages()).toHaveLength(1);
+    expect(doc.variableStore.getSets().size).toBe(0);
+    await doc.destroy();
+  });
+
+  it('addPage creates a new WorkspacePage; renamePage updates name', async () => {
+    const doc = await WorkspaceTesting.open({ workspaceId: 'w1' });
+    const id = doc.addPage('Page 2');
+    expect(doc.getPages()).toHaveLength(2);
+    doc.renamePage(id, 'Renamed');
+    expect(doc.getPage(id)?.name).toBe('Renamed');
+    await doc.destroy();
+  });
+
+  it('removePage clears from index + registries', async () => {
+    const doc = await WorkspaceTesting.open({ workspaceId: 'w1' });
+    const id = doc.addPage('Extra');
+    doc.removePage(id);
+    expect(doc.getPage(id)).toBeUndefined();
+    await doc.destroy();
+  });
+
+  it('undo reverts a node add', async () => {
+    const doc = await WorkspaceTesting.open({ workspaceId: 'w1' });
+    const page = doc.getPages()[0]!;
+    page.sceneGraph.addNode({
+      id: 'n1',
+      type: 'rect',
+      name: 'Rect',
+      parentId: null,
+      components: {
+        transform: { x: 0, y: 0, width: 100, height: 50, rotation: 0 },
+        appearance: { opacity: 1, visible: true, locked: false, blendMode: 'normal' },
+      },
+    });
+    expect(page.sceneGraph.getNode('n1')).toBeDefined();
+    doc.undo.undo();
+    expect(page.sceneGraph.getNode('n1')).toBeUndefined();
+    await doc.destroy();
+  });
+
+  it('bootstrap writes are not tracked by undo', async () => {
+    // Seed runs through a dedicated origin. User's first undo must not
+    // revert the default page.
+    const doc = await WorkspaceTesting.open({ workspaceId: 'w1' });
+    expect(doc.getPages()).toHaveLength(1);
+    expect(doc.undo.canUndo()).toBe(false);
+    await doc.destroy();
+  });
+
+  it('open() with persistence hydrates previously-saved pages without duplicating', async () => {
+    // Regression: previously the constructor auto-seeded a page, which
+    // collided with `attachPersistence`'s merged state on subsequent
+    // visits — each re-entry added one more page. With `open()`, seeding
+    // waits for sync to complete so the persisted state is the only source
+    // of truth when the IDB is non-empty. Use a UUID workspaceId so this
+    // test has its own IDB scope isolated from other runs.
+    const workspaceId = `hot-start-${crypto.randomUUID()}`;
+
+    const doc1 = await WorkspaceDoc.open({ workspaceId });
+    expect(doc1.getPages()).toHaveLength(1);
+    const firstPageId = doc1.getPages()[0]!.id;
+    await doc1.destroy();
+
+    // Second visit — same workspace id, same IDB. Must not double-seed.
+    const doc2 = await WorkspaceDoc.open({ workspaceId });
+    expect(doc2.getPages()).toHaveLength(1);
+    expect(doc2.getPages()[0]!.id).toBe(firstPageId);
+    await doc2.destroy();
+
+    // Third visit — still one page.
+    const doc3 = await WorkspaceDoc.open({ workspaceId });
+    expect(doc3.getPages()).toHaveLength(1);
+    expect(doc3.getPages()[0]!.id).toBe(firstPageId);
+    await doc3.destroy();
+  });
+
+  it('open() twice concurrently on the same workspaceId does not double-seed pages', async () => {
+    // Regression for a StrictMode-driven bug: React 19 StrictMode mounts an
+    // effect, unmounts, and remounts in dev — so `useBootstrapWorkspace`
+    // fires `WorkspaceDoc.open({ workspaceId })` twice, in parallel, both
+    // against the same IDB database. Before this was fixed, each parallel
+    // open ran `bootstrapIfEmpty` independently: both saw an empty IDB,
+    // both seeded a fresh page, and both persisted. On the next visit, the
+    // user saw N+1 pages.
+    //
+    // With the open-time coalescing fix, concurrent opens share a single
+    // in-flight doc, so only ONE seed occurs.
+    const workspaceId = `concurrent-${crypto.randomUUID()}`;
+
+    const [doc1, doc2] = await Promise.all([
+      WorkspaceDoc.open({ workspaceId }),
+      WorkspaceDoc.open({ workspaceId }),
+    ]);
+
+    expect(doc1.getPages()).toHaveLength(1);
+    expect(doc2.getPages()).toHaveLength(1);
+
+    // First mount destroys its doc (StrictMode cleanup); second mount keeps
+    // using its doc. The persisted state must still be exactly one page.
+    await doc1.destroy();
+    await doc2.destroy();
+
+    const doc3 = await WorkspaceDoc.open({ workspaceId });
+    expect(
+      doc3.getPages(),
+      `expected exactly 1 persisted page, got ${doc3.getPages().length}`,
+    ).toHaveLength(1);
+    await doc3.destroy();
+  });
+
+  it('open → destroy → open within the StrictMode defer window returns the same doc', async () => {
+    // Regression: in React 19 StrictMode the effect cleanup of mount #1
+    // runs before mount #2's setup. If destroy() tore down synchronously,
+    // mount #2's open() would create a brand-new WorkspaceDoc (and
+    // SceneGraph) — leaving UI hooks attached to one graph while writes
+    // landed on another. The doc-pool defers teardown so mount #2 reuses
+    // the existing instance.
+    const workspaceId = `defer-${crypto.randomUUID()}`;
+    const doc1 = await WorkspaceDoc.open({ workspaceId });
+    // Fire-and-forget like useBootstrapWorkspace's cleanup does — the
+    // teardown is scheduled but won't run for ~100ms.
+    void doc1.destroy();
+    const doc2 = await WorkspaceDoc.open({ workspaceId });
+    expect(doc2, 'mount #2 must reuse mount #1 within defer window').toBe(doc1);
+    await doc2.destroy();
+  });
+
+  it('labeledTransact attaches a label to the next undo entry', async () => {
+    const doc = await WorkspaceTesting.open({ workspaceId: 'w1' });
+    const page = doc.getPages()[0]!;
+    doc.labeledTransact('Add rect', () => {
+      page.sceneGraph.addNode({
+        id: 'n1', type: 'rect', name: 'R', parentId: null,
+        components: {
+          transform: { x: 0, y: 0, width: 10, height: 10, rotation: 0 },
+          appearance: { opacity: 1, visible: true, locked: false, blendMode: 'normal' },
+        },
+      });
+    });
+    expect(doc.undo.canUndo()).toBe(true);
+    expect(doc.undo.peekUndoLabel()).toBe('Add rect');
+    await doc.destroy();
+  });
+
+  it('reorderPages changes the order returned by getPages', async () => {
+    const doc = await WorkspaceTesting.open({ workspaceId: 'w1' });
+    const firstId = doc.getPages()[0]!.id;
+    const secondId = doc.addPage('Second');
+    const thirdId = doc.addPage('Third');
+    expect(doc.getPages().map((p) => p.id)).toEqual([firstId, secondId, thirdId]);
+    doc.reorderPages([thirdId, firstId, secondId]);
+    expect(doc.getPages().map((p) => p.id)).toEqual([thirdId, firstId, secondId]);
+    await doc.destroy();
+  });
+
+  it('duplicatePage produces a new id, preserves node count, fresh node ids, preserves hierarchy', async () => {
+    const doc = await WorkspaceTesting.open({ workspaceId: 'w1' });
+    const page = doc.getPages()[0]!;
+    // frame -> [childA, childB]
+    page.sceneGraph.addNode(makeFrame('frame1'));
+    page.sceneGraph.addNode(makeRect('childA', 'frame1', 'A'), 'frame1');
+    page.sceneGraph.addNode(makeRect('childB', 'frame1', 'B'), 'frame1');
+    const originalIds = [...page.sceneGraph.getAllNodes().keys()].sort();
+
+    const newId = doc.duplicatePage(page.id);
+    expect(newId).not.toBe(page.id);
+
+    const newPage = doc.getPage(newId)!;
+    expect(newPage).toBeDefined();
+    const newIds = [...newPage.sceneGraph.getAllNodes().keys()].sort();
+
+    // Same number of nodes.
+    expect(newIds.length).toBe(originalIds.length);
+    // All fresh ids — zero overlap with source.
+    for (const id of newIds) {
+      expect(originalIds).not.toContain(id);
+    }
+
+    // Hierarchy preserved: exactly one root frame with two children.
+    const rootIds = newPage.sceneGraph.getRootIds();
+    expect(rootIds).toHaveLength(1);
+    const rootFrame = newPage.sceneGraph.getNode(rootIds[0]!);
+    expect(rootFrame?.type).toBe('frame');
+    const childIds = newPage.sceneGraph.getChildIds(rootIds[0]!);
+    expect(childIds).toHaveLength(2);
+    const childNames = childIds.map((id) => newPage.sceneGraph.getNode(id)?.name).sort();
+    expect(childNames).toEqual(['A', 'B']);
+
+    await doc.destroy();
+  });
+
+  it('canvas background: defaults + setCanvasBackground + subscribe + undo', async () => {
+    const doc = await WorkspaceTesting.open({ workspaceId: 'w1' });
+    expect(doc.getCanvasBackground()).toEqual({ pattern: 'dots', color: '#f6f7f8' });
+
+    let notified = 0;
+    const unsub = doc.subscribeCanvasBackground(() => { notified++; });
+
+    doc.labeledTransact('Canvas background', () => {
+      doc.setCanvasBackground({ pattern: 'plain', color: '#000000' });
+    });
+    expect(doc.getCanvasBackground()).toEqual({ pattern: 'plain', color: '#000000' });
+    expect(notified).toBeGreaterThan(0);
+
+    doc.undo.undo();
+    expect(doc.getCanvasBackground()).toEqual({ pattern: 'dots', color: '#f6f7f8' });
+
+    unsub();
+    await doc.destroy();
+  });
+
+  it('labeledTransact forces a coalesce boundary between calls', async () => {
+    const doc = await WorkspaceTesting.open({ workspaceId: 'w1' });
+    const page = doc.getPages()[0]!;
+    doc.labeledTransact('first', () => {
+      page.sceneGraph.addNode({
+        id: 'a', type: 'rect', name: 'A', parentId: null,
+        components: {
+          transform: { x: 0, y: 0, width: 1, height: 1, rotation: 0 },
+          appearance: { opacity: 1, visible: true, locked: false, blendMode: 'normal' },
+        },
+      });
+    });
+    doc.labeledTransact('second', () => {
+      page.sceneGraph.addNode({
+        id: 'b', type: 'rect', name: 'B', parentId: null,
+        components: {
+          transform: { x: 0, y: 0, width: 1, height: 1, rotation: 0 },
+          appearance: { opacity: 1, visible: true, locked: false, blendMode: 'normal' },
+        },
+      });
+    });
+    expect(page.sceneGraph.getNode('a')).toBeDefined();
+    expect(page.sceneGraph.getNode('b')).toBeDefined();
+    doc.undo.undo();
+    expect(page.sceneGraph.getNode('b')).toBeUndefined();
+    expect(page.sceneGraph.getNode('a')).toBeDefined();
+    await doc.destroy();
+  });
+});

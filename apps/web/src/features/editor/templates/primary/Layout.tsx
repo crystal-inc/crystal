@@ -3,22 +3,24 @@ import { Panel } from '@/features/editor/ui/panel';
 import { PrimaryLayersPanel } from './LayersPanel';
 import { PrimaryPropertiesPanel } from './PropertiesPanel';
 import { PrimaryToolbar } from './Toolbar';
-import { useAutoSave } from '@/features/editor/core/hooks/useAutoSave';
-import { useLoadWorkspace } from '@/features/editor/core/hooks/useLoadWorkspace';
+import { useBootstrapWorkspace } from '@/features/editor/core/workspace/useBootstrapWorkspace';
+import { WorkspaceDocProvider } from '@/features/editor/core/workspace/WorkspaceDocContext';
 import { useNavigation } from '@/app/router';
+import { ModeSwitcher } from '@/features/variables/mode-switcher/components/ModeSwitcher';
 
 interface PrimaryLayoutProps {
   workspaceId: string;
 }
 
 export function PrimaryLayout({ workspaceId }: PrimaryLayoutProps) {
-  const state = useLoadWorkspace(workspaceId);
+  const boot = useBootstrapWorkspace(workspaceId);
   const { navigate } = useNavigation();
 
-  if (state === 'error') {
+  if (boot.state === 'error') {
     return (
       <div className="min-h-screen bg-background flex flex-col items-center justify-center gap-4">
-        <p className="text-foreground-muted text-sm">Workspace not found</p>
+        <p className="text-foreground-muted text-sm">Workspace failed to load</p>
+        <p className="text-foreground-muted text-xs">{boot.error}</p>
         <button
           type="button"
           onClick={() => navigate({ screen: 'picker' })}
@@ -30,7 +32,7 @@ export function PrimaryLayout({ workspaceId }: PrimaryLayoutProps) {
     );
   }
 
-  if (state === 'loading') {
+  if (boot.state === 'loading') {
     return (
       <div className="min-h-screen bg-background flex items-center justify-center">
         <p className="text-foreground-muted text-sm">Loading...</p>
@@ -38,13 +40,15 @@ export function PrimaryLayout({ workspaceId }: PrimaryLayoutProps) {
     );
   }
 
-  return <PrimaryEditor />;
+  return (
+    <WorkspaceDocProvider value={boot.doc}>
+      <PrimaryEditor />
+    </WorkspaceDocProvider>
+  );
 }
 
-/** Inner component — only mounts after workspace is loaded, so useAutoSave is safe. */
+/** Inner component — only mounts after the doc is ready. */
 function PrimaryEditor() {
-  useAutoSave();
-
   return (
     <Editor.Provider>
       <Editor.Shell>
@@ -54,7 +58,12 @@ function PrimaryEditor() {
               <PrimaryLayersPanel />
             </Panel.Root>
           </Panel.Provider>
-          <Editor.Canvas />
+          <div className="flex flex-col flex-1 min-w-0">
+            <ModeSwitcher />
+            <div className="relative flex-1">
+              <Editor.Canvas />
+            </div>
+          </div>
           <Panel.Provider side="right" defaultWidth={300}>
             <Panel.Root>
               <PrimaryPropertiesPanel />

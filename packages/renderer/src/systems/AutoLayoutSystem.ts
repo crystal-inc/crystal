@@ -66,7 +66,7 @@ export class AutoLayoutSystem implements EngineSystem {
       if (!frame || !hasComponent(frame, 'children')) continue;
 
       const layout = frame.components.children.layout as LayoutConfig;
-      const childrenIds = frame.components.children.childrenIds;
+      const childrenIds = graph.getChildIds(frameId);
       if (childrenIds.length === 0) continue;
 
       // Build children input

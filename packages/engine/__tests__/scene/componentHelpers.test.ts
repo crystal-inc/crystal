@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeEach } from 'vitest';
-import { SceneGraph } from '../../src/scene/SceneGraph';
-import { createNode, setIdGenerator } from '../../src/nodes/factory';
+import { createStandaloneSceneGraph } from '../../src/testing';
+import { createNode } from '../../src/nodes/factory';
+import { setIdGenerator } from '@repo/shared/utils/id';
 import { resolveChildrenIds, isInsideComponent, deepCloneSubtree } from '../../src/scene/componentHelpers';
 
 let counter = 0;
@@ -11,7 +12,7 @@ beforeEach(() => {
 
 describe('resolveChildrenIds', () => {
   it('returns childrenIds for regular frame', () => {
-    const g = new SceneGraph();
+    const g = createStandaloneSceneGraph();
     const frame = createNode('frame');
     g.addNode(frame);
     const child = createNode('rect');
@@ -21,14 +22,14 @@ describe('resolveChildrenIds', () => {
   });
 
   it('returns empty array for node without children', () => {
-    const g = new SceneGraph();
+    const g = createStandaloneSceneGraph();
     const rect = createNode('rect');
     g.addNode(rect);
     expect(resolveChildrenIds(g, g.getNode(rect.id)!)).toEqual([]);
   });
 
   it('returns variant children for instance node', () => {
-    const g = new SceneGraph();
+    const g = createStandaloneSceneGraph();
     const componentSet = createNode('frame');
     g.addNode(componentSet);
     const variant = createNode('frame');
@@ -52,7 +53,7 @@ describe('resolveChildrenIds', () => {
   });
 
   it('returns empty array for instance with missing variant', () => {
-    const g = new SceneGraph();
+    const g = createStandaloneSceneGraph();
     const instance = createNode('frame');
     g.addNode(instance);
     g.updateComponent(instance.id, 'instance', {
@@ -65,14 +66,14 @@ describe('resolveChildrenIds', () => {
 
 describe('isInsideComponent', () => {
   it('returns false for root node', () => {
-    const g = new SceneGraph();
+    const g = createStandaloneSceneGraph();
     const rect = createNode('rect');
     g.addNode(rect);
     expect(isInsideComponent(g, rect.id)).toBe(false);
   });
 
   it('returns true for child of component', () => {
-    const g = new SceneGraph();
+    const g = createStandaloneSceneGraph();
     const comp = createNode('frame');
     g.addNode(comp);
     g.updateComponent(comp.id, 'component', { isComponent: true });
@@ -82,7 +83,7 @@ describe('isInsideComponent', () => {
   });
 
   it('returns true for nested component', () => {
-    const g = new SceneGraph();
+    const g = createStandaloneSceneGraph();
     const outer = createNode('frame');
     g.addNode(outer);
     g.updateComponent(outer.id, 'component', { isComponent: true });
@@ -93,7 +94,7 @@ describe('isInsideComponent', () => {
   });
 
   it('returns false for top-level component', () => {
-    const g = new SceneGraph();
+    const g = createStandaloneSceneGraph();
     const comp = createNode('frame');
     g.addNode(comp);
     g.updateComponent(comp.id, 'component', { isComponent: true });
@@ -103,7 +104,7 @@ describe('isInsideComponent', () => {
 
 describe('deepCloneSubtree', () => {
   it('clones a single node with fresh ID', () => {
-    const g = new SceneGraph();
+    const g = createStandaloneSceneGraph();
     const rect = createNode('rect');
     g.addNode(rect);
     const clones = deepCloneSubtree(g, rect.id);
@@ -114,7 +115,7 @@ describe('deepCloneSubtree', () => {
   });
 
   it('clones a frame with children, preserving hierarchy', () => {
-    const g = new SceneGraph();
+    const g = createStandaloneSceneGraph();
     const frame = createNode('frame');
     g.addNode(frame);
     const child1 = createNode('rect');
@@ -132,15 +133,14 @@ describe('deepCloneSubtree', () => {
     expect(clonedFrame.id).not.toBe(frame.id);
     expect(clonedChild1.id).not.toBe(child1.id);
 
-    // parentIds are remapped to new IDs
+    // parentIds are remapped to new IDs — the child list is derived from
+    // these when the clones are added via addNode, nothing extra needed.
     expect(clonedChild1.parentId).toBe(clonedFrame.id);
     expect(clonedChild2.parentId).toBe(clonedFrame.id);
-    // childrenIds are cleared — callers use addNode which rebuilds them
-    expect(clonedFrame.components.children!.childrenIds).toEqual([]);
   });
 
   it('returns empty array for missing node', () => {
-    const g = new SceneGraph();
+    const g = createStandaloneSceneGraph();
     expect(deepCloneSubtree(g, 'missing')).toEqual([]);
   });
 });

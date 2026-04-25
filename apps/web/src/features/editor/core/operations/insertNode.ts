@@ -1,14 +1,14 @@
-import { useSceneStore } from '@/features/editor/core/stores/scene';
+import { useSceneStore, requireGraph } from '@/features/editor/core/stores/scene';
 import { findFrameAtPoint } from '@repo/engine/scene';
 import { getParentWorldOffset } from '@repo/engine/geometry';
 import type { BaseNode } from '@repo/engine/nodes';
 
 export function insertNode(node: BaseNode, startX: number, startY: number): void {
   const state = useSceneStore.getState();
-  const frameId = findFrameAtPoint(state.graph, startX, startY);
+  const frameId = findFrameAtPoint(requireGraph(), startX, startY);
 
   if (frameId) {
-    const offset = getParentWorldOffset(state.graph, frameId);
+    const offset = getParentWorldOffset(requireGraph(), frameId);
     const t = node.components.transform;
     const adjusted: BaseNode = {
       ...node,

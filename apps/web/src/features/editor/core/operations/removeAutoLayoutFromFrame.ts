@@ -1,4 +1,4 @@
-import { useSceneStore } from '@/features/editor/core/stores/scene';
+import { requireGraph, useSceneStore } from '@/features/editor/core/stores/scene';
 
 /**
  * Removes the LayoutConfig from a frame and strips per-child `layoutChild`
@@ -7,12 +7,13 @@ import { useSceneStore } from '@/features/editor/core/stores/scene';
  * auto-layout frame.
  */
 export function removeAutoLayoutFromFrame(frameId: string): void {
+  const graph = requireGraph();
   const scene = useSceneStore.getState();
-  const node = scene.graph.getNode(frameId);
+  const node = graph.getNode(frameId);
   if (!node?.components.children) return;
 
-  for (const childId of node.components.children.childrenIds) {
-    const child = scene.graph.getNode(childId);
+  for (const childId of graph.getChildIds(frameId)) {
+    const child = graph.getNode(childId);
     if (child?.components.layoutChild) {
       scene.removeComponent(childId, 'layoutChild');
     }

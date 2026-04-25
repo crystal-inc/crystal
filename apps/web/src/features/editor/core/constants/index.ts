@@ -4,4 +4,3 @@ export {
   hasFill, hasStroke, hasCornerRadius, hasText, hasEffects, hasArrowheads, hasImage,
 } from './elementSections';
 export { SHORTCUTS, SHORTCUT_KEYS } from './shortcuts';
-export { TOOL_GROUPS } from './tools';

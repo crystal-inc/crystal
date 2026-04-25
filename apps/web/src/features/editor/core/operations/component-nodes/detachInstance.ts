@@ -1,10 +1,10 @@
-import { useSceneStore } from '@/features/editor/core/stores/scene';
+import { useSceneStore, requireGraph } from '@/features/editor/core/stores/scene';
 import { hasComponent } from '@repo/engine/nodes';
 import { deepCloneSubtree } from '@repo/engine/scene';
 
 export function detachInstance(instanceId: string): void {
   const scene = useSceneStore.getState();
-  const graph = scene.graph;
+  const graph = requireGraph();
   const instance = graph.getNode(instanceId);
   if (!instance || !hasComponent(instance, 'instance')) return;
 
@@ -12,12 +12,11 @@ export function detachInstance(instanceId: string): void {
   const variant = graph.getNode(variantId);
   if (!variant || !hasComponent(variant, 'children')) return;
 
-  const variantChildrenIds = [...variant.components.children.childrenIds];
+  const variantChildrenIds = [...graph.getChildIds(variantId)];
 
   // Give the node a children bag so it can act as a regular frame.
   if (!hasComponent(graph.getNode(instanceId)!, 'children')) {
     scene.updateComponent(instanceId, 'children', {
-      childrenIds: [],
       clipContent: true,
     });
   }

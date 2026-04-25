@@ -1,6 +1,6 @@
 import { useAppearance } from '../hooks/useAppearance';
 import { Properties } from '../index';
-import { ScrubInput } from '@repo/ui-kit/inputs/ScrubInput';
+import { PropertyInput } from '../inputs';
 import { Select } from '@repo/ui-kit/inputs/Select';
 import type { BlendMode } from '@repo/paint';
 import { BLEND_OPTIONS } from '@/features/editor/core/constants';
@@ -8,12 +8,15 @@ import { Blend } from 'lucide-react';
 
 export function AppearanceInputs({ nodeId }: { nodeId: string }) {
   const { exists, opacity, blendMode, setOpacity, setBlendMode } = useAppearance(nodeId);
+
   if (!exists) return null;
 
   return (
     <Properties.Section label="Appearance">
       <Properties.Grid>
-        <ScrubInput
+        <PropertyInput
+          nodeId={nodeId}
+          target={{ kind: 'appearance', field: 'opacity' }}
           label={<Blend size={12} />}
           value={Math.round(opacity * 100)}
           onChange={(v) => setOpacity(v / 100)}

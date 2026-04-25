@@ -1,0 +1,197 @@
+/**
+ * Boot a `WorkspaceDoc` for a given workspace id:
+ *  1. Construct the doc (starts empty, seeded synchronously).
+ *  2. Attach y-indexeddb persistence — resolves when the persisted state has
+ *     hydrated into the doc.
+ *  3. Publish the doc through `setCurrentDoc` so the `stateProvider` can
+ *     route labeled transactions.
+ *  4. Pick the first page as active, wire its SceneGraph into the scene
+ *     store shim, and subscribe so page switches re-point the shim.
+ *
+ * Returns `{ state: 'loading' | 'ready' | 'error', doc, error }`. Caller
+ * branches on `state` — rendering `<WorkspaceDocProvider value={doc}>`
+ * under the `'ready'` branch.
+ *
+ * Lifecycle: the `workspaceId` is treated as immutable for the lifetime of
+ * this hook — the consumer (`<PrimaryLayout key={workspaceId} />`) forces a
+ * full remount when the user navigates to a different workspace, so the
+ * mount-effect runs once per id without dependency-array choreography.
+ *
+ * Workspace Index integration: stamps `lastOpened` on the index entry.
+ * Creates an entry if none exists (matches the picker's "new workspace"
+ * flow but works via URL deep-link too).
+ */
+
+import { useState } from 'react';
+import {
+  WorkspaceDoc,
+  WorkspacePage,
+  createWorkspaceIndex,
+} from '@repo/workspace';
+import { useMountEffect } from '@/shared/hooks/useMountEffect';
+import { setCurrentDoc } from '../engine/currentDoc';
+import { attachSceneGraph } from '../stores/scene';
+import { useActivePageStore } from '../stores/activePage';
+import { attachSelectionPruning } from './selectionPruning';
+
+type BootState =
+  | { state: 'loading'; doc: null }
+  | { state: 'ready'; doc: WorkspaceDoc }
+  | { state: 'error'; doc: null; error: string };
+
+interface BootContext {
+  doc: WorkspaceDoc;
+  dispose: () => void;
+}
+
+export function useBootstrapWorkspace(workspaceId: string): BootState {
+  const [result, setResult] = useState<BootState>({ state: 'loading', doc: null });
+
+  useMountEffect(() => {
+    let cancelled = false;
+    let dispose: (() => void) | null = null;
+
+    bootstrapWorkspace(workspaceId)
+      .then((boot) => {
+        if (cancelled) {
+          boot.dispose();
+          return;
+        }
+        dispose = boot.dispose;
+        setResult({ state: 'ready', doc: boot.doc });
+      })
+      .catch((err) => {
+        console.error('[useBootstrapWorkspace] boot failed', err);
+        if (!cancelled) {
+          setResult({
+            state: 'error',
+            doc: null,
+            error: err instanceof Error ? err.message : 'Bootstrap failed',
+          });
+        }
+      });
+
+    return () => {
+      cancelled = true;
+      dispose?.();
+    };
+  });
+
+  return result;
+}
+
+/**
+ * Open the doc, register it as current, wire scene + pruning subscriptions,
+ * and return a `dispose` that tears everything down. If any sync setup step
+ * after `WorkspaceDoc.open()` fails, the doc is destroyed before re-throwing
+ * so we don't leak a half-bootstrapped workspace.
+ */
+async function bootstrapWorkspace(workspaceId: string): Promise<BootContext> {
+  const doc = await WorkspaceDoc.open({ workspaceId });
+
+  try {
+    setCurrentDoc(doc);
+
+    // Best-effort — the editor is still fully functional if this fails.
+    await stampWorkspaceIndex(workspaceId);
+
+    const firstPage = doc.getPages()[0];
+    if (!firstPage) throw new Error('WorkspaceDoc bootstrap produced no pages');
+
+    useActivePageStore.getState().setActivePageId(firstPage.id);
+
+    const sceneSync = attachActivePageScene(doc, firstPage);
+    const pruningSync = attachPagesPruning(doc);
+
+    return {
+      doc,
+      dispose: () => {
+        sceneSync();
+        pruningSync();
+        setCurrentDoc(null);
+        useActivePageStore.getState().setActivePageId(null);
+        // Fire-and-forget: IDB teardown is async but we don't need to block
+        // the effect cleanup on it.
+        doc.destroy().catch((err) =>
+          console.warn('[useBootstrapWorkspace] doc destroy failed', err),
+        );
+      },
+    };
+  } catch (err) {
+    setCurrentDoc(null);
+    await doc.destroy().catch(() => {});
+    throw err;
+  }
+}
+
+/** Stamp the workspace index entry (created if missing). Best-effort. */
+async function stampWorkspaceIndex(workspaceId: string): Promise<void> {
+  try {
+    const index = await createWorkspaceIndex();
+    const existing = index.listWorkspaces().find((e) => e.id === workspaceId);
+    if (existing) {
+      index.updateWorkspace(workspaceId, { lastOpened: Date.now() });
+    } else {
+      index.addWorkspace({ id: workspaceId, name: 'Untitled' });
+    }
+  } catch (err) {
+    console.warn('[useBootstrapWorkspace] index update failed', err);
+  }
+}
+
+/**
+ * Wire the active page's SceneGraph into the scene store shim and re-point it
+ * whenever the user switches page. Returns a teardown that detaches both.
+ */
+function attachActivePageScene(doc: WorkspaceDoc, firstPage: WorkspacePage): () => void {
+  let sceneUnsub = attachSceneGraph(firstPage.sceneGraph);
+
+  const activePageUnsub = useActivePageStore.subscribe((state, prev) => {
+    if (state.activePageId === prev.activePageId) return;
+    const id = state.activePageId;
+    const nextPage = id ? doc.getPage(id) : undefined;
+    if (!nextPage) return;
+    sceneUnsub();
+    sceneUnsub = attachSceneGraph(nextPage.sceneGraph);
+  });
+
+  return () => {
+    sceneUnsub();
+    activePageUnsub();
+  };
+}
+
+/**
+ * Attach selection pruning to every page's SceneGraph and keep the set in
+ * sync with doc-level page adds/removes. Removed nodes must also disappear
+ * from per-user selection / hover / editing stores. Returns a teardown that
+ * detaches every per-page pruner and the page-list subscription.
+ */
+function attachPagesPruning(doc: WorkspaceDoc): () => void {
+  const pruningByPageId = new Map<string, () => void>();
+
+  for (const page of doc.getPages()) {
+    pruningByPageId.set(page.id, attachSelectionPruning(page.sceneGraph));
+  }
+
+  const pagesUnsub = doc.subscribePages(() => {
+    const liveIds = new Set(doc.getPages().map((p) => p.id));
+    for (const [id, unsub] of pruningByPageId) {
+      if (!liveIds.has(id)) {
+        unsub();
+        pruningByPageId.delete(id);
+      }
+    }
+    for (const page of doc.getPages()) {
+      if (!pruningByPageId.has(page.id)) {
+        pruningByPageId.set(page.id, attachSelectionPruning(page.sceneGraph));
+      }
+    }
+  });
+
+  return () => {
+    pagesUnsub();
+    for (const unsub of pruningByPageId.values()) unsub();
+    pruningByPageId.clear();
+  };
+}

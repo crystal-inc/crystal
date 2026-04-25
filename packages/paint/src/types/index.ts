@@ -1,4 +1,4 @@
-export type { RGBA, HSVA, HSLA } from './rgba';
+export { isRGBA, type RGBA, type HSVA, type HSLA } from './rgba';
 export type {
   ColorStop,
   SolidPaint,
@@ -9,7 +9,6 @@ export type {
   GradientPaint,
   Paint,
 } from './paint';
-export type { ColorStyle } from './style';
 export type { BlendMode } from './blend';
 export type { Fill } from './fill';
 export type { Stroke } from './stroke';

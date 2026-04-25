@@ -37,7 +37,9 @@ export function isStrokeLegacy(stroke: unknown): stroke is LegacyStroke {
 }
 
 export function migrateFill(fill: unknown): Fill {
-  if (!isFillLegacy(fill)) return fill as Fill;
+  if (!isFillLegacy(fill)) {
+    return fill as Fill;
+  }
   return {
     paint: { type: 'solid', color: hexToRgba(fill.color) },
     opacity: fill.opacity,
@@ -46,7 +48,9 @@ export function migrateFill(fill: unknown): Fill {
 }
 
 export function migrateStroke(stroke: unknown): Stroke {
-  if (!isStrokeLegacy(stroke)) return stroke as Stroke;
+  if (!isStrokeLegacy(stroke)) {
+    return stroke as Stroke;
+  }
   return {
     paint: { type: 'solid', color: hexToRgba(stroke.color) },
     width: stroke.width,
@@ -66,7 +70,9 @@ export function isEffectLegacy(effect: unknown): boolean {
 }
 
 export function migrateEffect(effect: unknown): Effect {
-  if (!isEffectLegacy(effect)) return effect as Effect;
+  if (!isEffectLegacy(effect)) {
+    return effect as Effect;
+  }
   const legacy = effect as Record<string, unknown>;
   return {
     type: legacy.type as Effect['type'],

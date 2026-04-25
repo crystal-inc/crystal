@@ -1,15 +1,16 @@
 import type { CanvasStateProvider } from '@repo/renderer';
-import { useSceneStore } from '@/features/editor/core/stores/scene';
+import { useSceneStore, requireGraph } from '@/features/editor/core/stores/scene';
 import { useSelectionStore } from '@/features/editor/core/stores/selection';
 import { useViewportStore } from '@/features/editor/core/stores/viewport';
 import { useToolStore } from '@/features/editor/core/stores/tools';
 import { useAppThemeStore } from '@/shared/stores/theme';
 import { useFrameLockStore } from '@/features/editor/core/stores/frameLock';
-import { useWorkspaceStore } from '@/features/editor/core/stores/workspace';
+import { useActivePageStore } from '@/features/editor/core/stores/activePage';
 import { useEditingStore } from '@/features/editor/core/stores/editing';
 import { tryReleaseFrameLock } from '@/features/editor/core/operations/locks';
 import { createComponent } from '@/features/editor/core/operations/component-nodes/createComponent';
 import { createInstance as createInstanceOp } from '@/features/editor/core/operations/component-nodes/createInstance';
+import { getCurrentDoc } from './currentDoc';
 import { toggleAutoLayoutOnSelection } from '@/features/editor/core/operations/toggleAutoLayout';
 
 import { cssToPixi } from '@repo/paint';
@@ -21,10 +22,10 @@ export function createStateProvider(): CanvasStateProvider {
   return {
     // Scene reads
     getScene: () => {
-      const { graph } = useSceneStore.getState();
+      const graph = requireGraph();
       return { nodes: graph.getAllNodes(), rootIds: graph.getRootIds() };
     },
-    getGraph: () => useSceneStore.getState().graph,
+    getGraph: () => requireGraph(),
 
     // Selection reads
     getSelection: () => {
@@ -54,7 +55,8 @@ export function createStateProvider(): CanvasStateProvider {
 
     getTheme: () => {
       const { theme } = useAppThemeStore.getState();
-      const canvasBg = useWorkspaceStore.getState().getCanvasBackground();
+      const doc = getCurrentDoc();
+      const canvasBg = doc?.getCanvasBackground() ?? { pattern: 'dots' as const, color: '#f6f7f8' };
       const cacheKey = `${theme}|${canvasBg.pattern}|${canvasBg.color}`;
       if (cachedTheme === cacheKey && cachedThemeResult) return cachedThemeResult;
 
@@ -85,18 +87,13 @@ export function createStateProvider(): CanvasStateProvider {
         useFrameLockStore.getState().isEnterLocked(nodeId, frameId),
     }),
 
-    // Page reads — sourced from workspace store (single source of truth for pages)
+    // Page reads — sourced from the live doc + the per-user active-page store.
     getPages: () => {
-      const { workspace, pages } = useWorkspaceStore.getState();
-      if (!workspace) return [];
-      return workspace.pageIds
-        .map((id) => {
-          const p = pages.get(id);
-          return p ? { id: p.id, name: p.name } : null;
-        })
-        .filter((p): p is { id: string; name: string } => p !== null);
+      const doc = getCurrentDoc();
+      if (!doc) return [];
+      return doc.getPages().map((p) => ({ id: p.id, name: p.name }));
     },
-    getActivePageId: () => useWorkspaceStore.getState().activePageId ?? '',
+    getActivePageId: () => useActivePageStore.getState().activePageId ?? '',
 
     // Scene mutations
     addNode: (node, parentId, index) =>
@@ -109,6 +106,33 @@ export function createStateProvider(): CanvasStateProvider {
     updateNode: (id, partial) => useSceneStore.getState().updateNode(id, partial),
     updateComponent: (id, key, partial) =>
       useSceneStore.getState().updateComponent(id, key, partial as any),
+    updateCollectionItem: (nodeId, collection, index, partial) =>
+      requireGraph().updateCollectionItem(nodeId, collection, index, partial),
+    insertCollectionItem: (nodeId, collection, item, index) =>
+      requireGraph().insertCollectionItem(nodeId, collection, item, index),
+    removeCollectionItem: (nodeId, collection, index) =>
+      requireGraph().removeCollectionItem(nodeId, collection, index),
+
+    // Labeled gesture commit — routes through the active WorkspaceDoc so
+    // the whole `fn()` body lands in a single undo stack entry carrying
+    // `label`. Falls back to running `fn` directly if the doc hasn't been
+    // mounted yet (shouldn't happen at runtime; guards against initialization
+    // races in tests).
+    commit: (label, fn) => {
+      const doc = getCurrentDoc();
+      if (doc) doc.labeledTransact(label, fn);
+      else fn();
+    },
+
+    // Live-preview writes from a gesture (pointermove). Not tracked by
+    // undo; the gesture's pointerup pairs this with a single `commit(label)`
+    // so the whole gesture is one undo entry. Falls back to running `fn`
+    // directly in test setups where the doc hasn't mounted yet.
+    commitEphemeral: (fn) => {
+      const doc = getCurrentDoc();
+      if (doc) doc.ephemeralTransact(fn);
+      else fn();
+    },
 
     // Selection mutations
     select: (ids) => useSelectionStore.getState().setSelection(ids),
@@ -144,7 +168,8 @@ export function createStateProvider(): CanvasStateProvider {
     setEditingPathId: (id) => useSelectionStore.getState().setEditingPathId(id),
 
     // Page mutations
-    setActivePage: (pageId: string) => useWorkspaceStore.getState().switchPage(pageId),
+    setActivePage: (pageId: string) =>
+      useActivePageStore.getState().setActivePageId(pageId),
 
     // Editing
     getEditingState: () => {
@@ -169,11 +194,18 @@ export function createStateProvider(): CanvasStateProvider {
     removeComponent: (nodeId, key) =>
       useSceneStore.getState().removeComponent(nodeId, key),
 
+    // Variables
+    getVariableStore: () => {
+      const doc = getCurrentDoc();
+      return doc?.variableStore ?? null;
+    },
+
     // Auto-layout
     toggleAutoLayoutOnSelection: () => toggleAutoLayoutOnSelection(),
 
-    // Observation
+    // Observation — re-run whenever any contributing store mutates.
     subscribe: (listener) => {
+      const doc = getCurrentDoc();
       const unsubs = [
         useSceneStore.subscribe(listener),
         useSelectionStore.subscribe(listener),
@@ -181,8 +213,9 @@ export function createStateProvider(): CanvasStateProvider {
         useToolStore.subscribe(listener),
         useAppThemeStore.subscribe(listener),
         useFrameLockStore.subscribe(listener),
-        useWorkspaceStore.subscribe(listener),
+        useActivePageStore.subscribe(listener),
         useEditingStore.subscribe(listener),
+        doc ? doc.subscribeCanvasBackground(listener) : () => {},
       ];
       return () => unsubs.forEach((u) => u());
     },
