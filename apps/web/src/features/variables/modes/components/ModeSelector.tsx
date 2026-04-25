@@ -1,4 +1,4 @@
-import { useState, useRef, useEffect } from 'react';
+import { useState, useRef } from 'react';
 import { ChevronDown } from 'lucide-react';
 import {
   useVariableModes,
@@ -6,6 +6,7 @@ import {
   useActiveVariableModes,
   useVariableActions,
 } from '../../shared/hooks';
+import { useClickOutside } from '@/shared/hooks/useClickOutside';
 import { ManageModesModal } from './ManageModesModal';
 
 export function ModeSelector() {
@@ -17,18 +18,7 @@ export function ModeSelector() {
   const [dropdownOpen, setDropdownOpen] = useState(false);
   const [manageOpen, setManageOpen] = useState(false);
   const wrapperRef = useRef<HTMLDivElement>(null);
-
-  // Close dropdown on outside click
-  useEffect(() => {
-    if (!dropdownOpen) return;
-    function handlePointerDown(e: PointerEvent) {
-      if (wrapperRef.current && !wrapperRef.current.contains(e.target as Node)) {
-        setDropdownOpen(false);
-      }
-    }
-    document.addEventListener('pointerdown', handlePointerDown);
-    return () => document.removeEventListener('pointerdown', handlePointerDown);
-  }, [dropdownOpen]);
+  useClickOutside(wrapperRef, () => setDropdownOpen(false), dropdownOpen);
 
   if (collections.size === 0) {
     return (

@@ -1,8 +1,9 @@
-import { useState, useEffect, useRef } from 'react';
+import { useState, useRef } from 'react';
 import { Plus } from 'lucide-react';
 import { useEffects } from '../hooks/useEffects';
 import { Properties } from '../index';
 import { IconButton } from '@repo/ui-kit/buttons/IconButton';
+import { useClickOutside } from '@/shared/hooks/useClickOutside';
 import type { Effect } from '@repo/paint';
 import { EffectRow, EFFECT_LABELS } from './EffectRow';
 
@@ -13,17 +14,7 @@ export function EffectsInputs({ nodeId }: { nodeId: string }) {
   const { effects, addEffect, removeEffect, updateEffect } = useEffects(nodeId);
   const [showPicker, setShowPicker] = useState(false);
   const pickerRef = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    if (!showPicker) return;
-    const handler = (e: MouseEvent) => {
-      if (pickerRef.current && !pickerRef.current.contains(e.target as Node)) {
-        setShowPicker(false);
-      }
-    };
-    document.addEventListener('pointerdown', handler);
-    return () => document.removeEventListener('pointerdown', handler);
-  }, [showPicker]);
+  useClickOutside(pickerRef, () => setShowPicker(false), showPicker);
 
   return (
     <Properties.Section

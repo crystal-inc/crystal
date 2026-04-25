@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useMemo, useRef, useState } from 'react';
+import { useMountEffect } from '@/shared/hooks/useMountEffect';
 import { Plus, ChevronDown, ChevronRight, Check, Minus } from 'lucide-react';
 import { ContextMenu } from '@repo/ui-kit/overlays/ContextMenu';
 import { DragProvider } from '@repo/ui-kit/list/drag';
@@ -52,11 +53,11 @@ export function SetsSidebar({ activeSetId, onActiveSetChange, searchMatches }: S
   );
 
   // Auto-select first set on initial mount only
-  useEffect(() => {
+  useMountEffect(() => {
     if (activeSetId) return;
     const firstId = sets.keys().next().value;
     if (firstId) onActiveSetChange(firstId);
-  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  });
 
   function handleRename(setId: string) {
     const set = sets.get(setId);

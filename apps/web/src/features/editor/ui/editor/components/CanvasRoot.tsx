@@ -1,9 +1,10 @@
-import { useEffect, useRef, useState, useMemo, type ReactNode } from 'react';
+import { useRef, useState, useMemo, type ReactNode } from 'react';
 import { createEngine } from '@/features/editor/core/engine/setupEngine';
 import { createStateProvider } from '@/features/editor/core/engine/stateProvider';
 import { presenceProvider } from '@/features/editor/core/engine/presenceProvider';
 import { CanvasContext, type CanvasContextValue } from '../canvas/CanvasContext';
 import { loadGoogleFont } from '@/features/editor/core/fonts/loadFont';
+import { useMountEffect } from '@/shared/hooks/useMountEffect';
 
 /** PixiJS canvas container — engine lifecycle, drag detection, provides CanvasContext. */
 export function EditorCanvasRoot({ children }: { children?: ReactNode }) {
@@ -11,11 +12,11 @@ export function EditorCanvasRoot({ children }: { children?: ReactNode }) {
   const dragDepth = useRef(0);
   const [isDraggingImage, setIsDraggingImage] = useState(false);
 
-  useEffect(() => {
+  useMountEffect(() => {
     loadGoogleFont('Inter', [100, 200, 300, 400, 500, 600, 700, 800, 900]);
-  }, []);
+  });
 
-  useEffect(() => {
+  useMountEffect(() => {
     const container = containerRef.current;
     if (!container) return;
 
@@ -35,7 +36,7 @@ export function EditorCanvasRoot({ children }: { children?: ReactNode }) {
       cancelled = true;
       engine.destroy();
     };
-  }, []);
+  });
 
   function hasImageFile(e: React.DragEvent) {
     return Array.from(e.dataTransfer.items).some((i) => i.type.startsWith('image/'));

@@ -7,11 +7,11 @@
  * panel keeps native undo.
  */
 
-import { useEffect } from 'react';
 import type { WorkspaceDoc } from '@repo/workspace';
+import { useMountEffect } from '@/shared/hooks/useMountEffect';
 
 export function useUndoKeyboard(doc: WorkspaceDoc): void {
-  useEffect(() => {
+  useMountEffect(() => {
     const handler = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement | null;
       if (
@@ -34,5 +34,5 @@ export function useUndoKeyboard(doc: WorkspaceDoc): void {
     };
     window.addEventListener('keydown', handler);
     return () => window.removeEventListener('keydown', handler);
-  }, [doc]);
+  });
 }

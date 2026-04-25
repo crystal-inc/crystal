@@ -1,4 +1,3 @@
-import { useEffect, useRef } from 'react';
 import { ChevronDown, GripVertical } from 'lucide-react';
 import type { SetStatus } from '../../shared/hooks';
 
@@ -126,16 +125,9 @@ export function SetRow({
   draggable,
   level = 0,
 }: SetRowProps) {
-  const inputRef = useRef<HTMLInputElement>(null);
-
-  useEffect(() => {
-    if (isRenaming) inputRef.current?.select();
-  }, [isRenaming]);
-
   if (isRenaming) {
     return (
       <input
-        ref={inputRef}
         className="w-full h-7 px-3 py-1.5 text-[11px] rounded-md bg-[var(--panel-input-bg)] text-[var(--foreground)] border-none outline-none"
         value={renameValue}
         onChange={(e) => onRenameChange(e.target.value)}
@@ -145,6 +137,7 @@ export function SetRow({
         }}
         onBlur={onRenameCommit}
         autoFocus
+        onFocus={(e) => e.currentTarget.select()}
       />
     );
   }

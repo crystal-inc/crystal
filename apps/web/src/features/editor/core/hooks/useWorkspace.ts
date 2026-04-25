@@ -8,38 +8,72 @@
  * mounts for that id.
  */
 
-import { useCallback, useEffect, useState } from 'react';
-import { createWorkspaceIndex, type WorkspaceIndexEntry } from '@repo/workspace';
+import { useCallback, useSyncExternalStore } from 'react';
+import {
+  createWorkspaceIndex,
+  type WorkspaceIndex,
+  type WorkspaceIndexEntry,
+} from '@repo/workspace';
+
+// ---------------------------------------------------------------------------
+// Module-level lazy singleton
+// ---------------------------------------------------------------------------
+//
+// `WorkspaceIndex` is a process-wide singleton (the underlying y-indexeddb
+// doc only opens once). We load it on the first `useWorkspaceIndex` mount
+// and cache the resolved instance. `useSyncExternalStore` then subscribes
+// directly to the index — React handles per-mount lifecycle, no manual
+// cancellation flag or `useEffect` needed.
+
+let indexInstance: WorkspaceIndex | null = null;
+let indexPromise: Promise<WorkspaceIndex> | null = null;
+let cachedSnapshot: readonly WorkspaceIndexEntry[] | null = null;
+const listeners = new Set<() => void>();
+
+function notify(): void {
+  cachedSnapshot = null;
+  for (const cb of listeners) cb();
+}
+
+function ensureLoaded(): void {
+  if (indexInstance || indexPromise) return;
+  indexPromise = createWorkspaceIndex()
+    .then((idx) => {
+      indexInstance = idx;
+      idx.subscribe(notify);
+      notify();
+      return idx;
+    })
+    .catch((err) => {
+      console.error('[useWorkspaceIndex] failed to load index', err);
+      notify();
+      throw err;
+    });
+}
+
+const subscribe = (cb: () => void): (() => void) => {
+  ensureLoaded();
+  listeners.add(cb);
+  return () => {
+    listeners.delete(cb);
+  };
+};
+
+const getSnapshot = (): readonly WorkspaceIndexEntry[] | null => {
+  if (cachedSnapshot !== null) return cachedSnapshot;
+  if (!indexInstance) return null;
+  cachedSnapshot = indexInstance.listWorkspaces();
+  return cachedSnapshot;
+};
 
 /**
  * Returns workspace-index helpers. Re-renders on add/remove/rename.
  *
- * The singleton index is lazily loaded — consumers should render a
- * `loading` state while `index === null`.
+ * `entries === null` while the index is loading — consumers branch on it
+ * to render a loading state.
  */
 export function useWorkspaceIndex() {
-  const [entries, setEntries] = useState<readonly WorkspaceIndexEntry[] | null>(null);
-
-  useEffect(() => {
-    let cancelled = false;
-    let unsub: (() => void) | null = null;
-    (async () => {
-      const index = await createWorkspaceIndex();
-      if (cancelled) return;
-      const refresh = () => {
-        if (!cancelled) setEntries(index.listWorkspaces());
-      };
-      refresh();
-      unsub = index.subscribe(refresh);
-    })().catch((err) => {
-      console.error('[useWorkspaceIndex] failed to load index', err);
-      if (!cancelled) setEntries([]);
-    });
-    return () => {
-      cancelled = true;
-      unsub?.();
-    };
-  }, []);
+  const entries = useSyncExternalStore(subscribe, getSnapshot);
 
   const createWorkspace = useCallback(async (name: string): Promise<string> => {
     const index = await createWorkspaceIndex();

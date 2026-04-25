@@ -1,4 +1,5 @@
-import { useState, useRef, useMemo, useEffect } from 'react';
+import { useState, useRef, useMemo } from 'react';
+import { useMountEffect } from '@/shared/hooks/useMountEffect';
 import { useVariableSets, useVariableVersion } from '../hooks';
 import { useWorkspaceDoc } from '@/features/editor/core/workspace/WorkspaceDocContext';
 import type { VariableType } from '@repo/engine/variables';
@@ -60,9 +61,9 @@ export function VariableAutocomplete({
   const wsVersion = useVariableVersion();
   const doc = useWorkspaceDoc();
 
-  useEffect(() => () => {
+  useMountEffect(() => () => {
     if (blurTimeoutRef.current) clearTimeout(blurTimeoutRef.current);
-  }, []);
+  });
 
   const partialRef = showSuggestions ? extractPartialRef(text) : null;
 
