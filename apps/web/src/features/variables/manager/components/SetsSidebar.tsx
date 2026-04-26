@@ -278,7 +278,7 @@ function SidebarFolderRow({ label, level, collapsed, onToggle, aggregate }: Side
 
 /**
  * Small indicator shown on folder rows that summarises the statuses of
- * descendant leaves. Visual mirrors Tokens Studio's sidebar:
+ * descendant leaves:
  *   - all Active     → filled square with Check
  *   - all Library    → outlined square with Minus
  *   - all Off        → dimmed outline

@@ -6,8 +6,7 @@
  * field per domain concept (see §3.7 of the spec).
  *
  * `activeModes` and `setStatuses` live inside the Y.Doc (shared across
- * clients) — matches Figma/Penpot behavior where theme context is part of
- * the document, not per-user UI state.
+ * clients) — theme context is part of the document, not per-user UI state.
  *
  * Resolver cache: `flatContext` + `enabledPaths` are lazily rebuilt and
  * invalidated on any observer tick. Cheap for typical workspaces.
