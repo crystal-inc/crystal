@@ -127,7 +127,7 @@ function resolveAndWriteBindings(
       if (binding.subField) {
         const compositeResolved = resolveFromContext(binding.variablePath, context);
         if (compositeResolved && typeof compositeResolved === 'object' && !Array.isArray(compositeResolved)) {
-          const subFieldValue = (compositeResolved as Record<string, unknown>)[binding.subField];
+          const subFieldValue = (compositeResolved as unknown as Record<string, unknown>)[binding.subField];
           if (subFieldValue !== undefined) {
             if (isTypedValue(subFieldValue)) {
               resolved = resolveValue(subFieldValue, context);
