@@ -4,7 +4,8 @@ export type DimensionSubtype = Extract<
   AtomicVariableType,
   | 'sizing' | 'spacing'
   | 'borderRadius' | 'borderWidth'
-  | 'fontSize' | 'lineHeight' | 'letterSpacing' | 'paragraphSpacing'
+  | 'fontSize' | 'lineHeight' | 'letterSpacing'
+  | 'paragraphSpacing' | 'paragraphIndent'
 >;
 
 const SCOPE_MAP: Record<string, DimensionSubtype> = {
@@ -12,6 +13,7 @@ const SCOPE_MAP: Record<string, DimensionSubtype> = {
   LINE_HEIGHT: 'lineHeight',
   LETTER_SPACING: 'letterSpacing',
   PARAGRAPH_SPACING: 'paragraphSpacing',
+  PARAGRAPH_INDENT: 'paragraphIndent',
   BORDER_RADIUS: 'borderRadius',
   BORDER_WIDTH: 'borderWidth',
   WIDTH_HEIGHT: 'sizing',

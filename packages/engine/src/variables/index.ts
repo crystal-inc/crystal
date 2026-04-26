@@ -16,9 +16,10 @@ export {
   deserializeIntoVariableStore,
   dtcgToInternalType,
   internalToDtcgType,
+  type FlattenResult,
 } from './serialization';
 export { specializeDTCGDimension } from './dtcg-import';
-export { parseGradientCss, serializeGradientCss } from './gradient-css';
+export { SET_VARIABLES } from './keys';
 export {
   computeUsageIndex,
   collectReferencedPaths,

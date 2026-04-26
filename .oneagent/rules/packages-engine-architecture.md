@@ -53,7 +53,7 @@ src/
 │   ├── serialization.ts       — DTCG JSON ↔ internal format
 │   ├── dtcg-import/           — specializeDTCGDimension (Token Studio compat)
 │   ├── rename.ts              — rewriteRefsInTypedValue/rewriteExpression + RemapReport
-│   ├── usage.ts, apply.ts, validation.ts, gradient-css.ts, narrowing.ts
+│   ├── usage.ts, apply.ts, validation.ts, narrowing.ts
 ├── geometry/, layout/, paths/, snapping/
 ├── utils/                 — deepClone, shallowEqual, assertNever, getOrCreateSet, env
 ├── testing.ts             — createStandaloneSceneGraph, createStandaloneVariableStore

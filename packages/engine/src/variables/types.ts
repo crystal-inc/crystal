@@ -1,4 +1,4 @@
-import type { RGBA, GradientPaint } from '@repo/paint';
+import type { RGBA } from '@repo/paint';
 
 // --- Variable type discriminants ---
 
@@ -7,14 +7,14 @@ export type AtomicVariableType =
   | 'dimension' | 'opacity'
   | 'sizing' | 'spacing'
   | 'borderRadius' | 'borderWidth'
-  | 'fontSize' | 'lineHeight' | 'letterSpacing' | 'paragraphSpacing'
+  | 'fontSize' | 'lineHeight' | 'letterSpacing'
+  | 'paragraphSpacing' | 'paragraphIndent'
   | 'fontFamily' | 'fontWeight'
   | 'textCase' | 'textDecoration'
-  | 'duration' | 'cubicBezier'
   | 'asset' | 'other';
 
 export type CompositeVariableType =
-  | 'typography' | 'boxShadow' | 'border' | 'composition' | 'gradient' | 'transition';
+  | 'typography' | 'boxShadow' | 'border';
 
 export type VariableType = AtomicVariableType | CompositeVariableType;
 
@@ -63,7 +63,7 @@ export type TypedValue<T extends VariableType> = T extends 'color'
 // Resolution produces separate RESOLVED types
 export type ResolvedValueFor<T extends VariableType> =
   T extends 'color' ? RGBA :
-  T extends 'dimension' | 'sizing' | 'spacing' | 'borderRadius' | 'borderWidth' | 'fontSize' | 'lineHeight' | 'letterSpacing' | 'paragraphSpacing' ? number :
+  T extends 'dimension' | 'sizing' | 'spacing' | 'borderRadius' | 'borderWidth' | 'fontSize' | 'lineHeight' | 'letterSpacing' | 'paragraphSpacing' | 'paragraphIndent' ? number :
   T extends 'number' ? number :
   T extends 'opacity' ? number :
   T extends 'boolean' ? boolean :
@@ -74,28 +74,16 @@ export type ResolvedValueFor<T extends VariableType> =
   T extends 'textDecoration' ? 'none' | 'underline' | 'strikethrough' :
   T extends 'asset' ? string :
   T extends 'other' ? string :
-  T extends 'duration' ? number :
-  T extends 'cubicBezier' ? [number, number, number, number] :
   T extends 'typography' ? TypographyValue :
   T extends 'boxShadow' ? BoxShadowValue | BoxShadowValue[] :
   T extends 'border' ? BorderValue :
-  T extends 'composition' ? CompositionValue :
-  T extends 'gradient' ? GradientValue :
-  T extends 'transition' ? TransitionValue :
   never;
 
 // Union of all possible RESOLVED values (output of resolution)
 export type ResolvedValue =
   | RGBA | number | boolean | string | string[]
   | ResolvedTypographyValue | ResolvedBoxShadowValue | ResolvedBoxShadowValue[]
-  | ResolvedBorderValue | ResolvedCompositionValue | GradientPaint
-  | ResolvedTransitionValue
-  | readonly [number, number, number, number];
-
-// Indirection interface to break the circularity in ResolvedValue
-export interface ResolvedCompositionValue {
-  [propertyKey: string]: ResolvedValue;
-}
+  | ResolvedBorderValue;
 
 // --- Resolved composite types (OUTPUT of resolution — concrete values) ---
 
@@ -125,12 +113,6 @@ export interface ResolvedBorderValue {
   style: 'solid' | 'dashed' | 'dotted';
 }
 
-export interface ResolvedTransitionValue {
-  duration: number;
-  timingFunction: readonly [number, number, number, number];
-  delay: number;
-}
-
 // --- Authoring composite types (INPUT/storage — fields are TypedValue<T>) ---
 
 export interface TypographyValue {
@@ -157,25 +139,6 @@ export interface BorderValue {
   color: TypedValue<'color'>;
   width: TypedValue<'dimension'>;
   style: 'solid' | 'dashed' | 'dotted';
-}
-
-export interface CompositionValue {
-  [propertyKey: string]: TypedValue<VariableType>;
-}
-
-export interface GradientValue {
-  type: 'linear' | 'radial' | 'angular' | 'diamond';
-  stops: Array<{ color: TypedValue<'color'>; position: number }>;
-  angle?: number;
-  center?: { x: number; y: number };
-  radiusX?: number;
-  radiusY?: number;
-}
-
-export interface TransitionValue {
-  duration: TypedValue<'duration'>;
-  timingFunction: TypedValue<'cubicBezier'>;
-  delay: TypedValue<'duration'>;
 }
 
 // --- Variable ---
@@ -236,7 +199,8 @@ export interface VariableStoreSnapshot {
 // --- Scoping ---
 
 export type DimensionScope =
-  | 'FONT_SIZE' | 'LINE_HEIGHT' | 'LETTER_SPACING' | 'PARAGRAPH_SPACING'
+  | 'FONT_SIZE' | 'LINE_HEIGHT' | 'LETTER_SPACING'
+  | 'PARAGRAPH_SPACING' | 'PARAGRAPH_INDENT'
   | 'SPACING' | 'GAP' | 'PADDING'
   | 'SIZING' | 'WIDTH_HEIGHT'
   | 'BORDER_RADIUS' | 'BORDER_WIDTH'
@@ -256,7 +220,15 @@ export function getDefaultValue(type: VariableType): TypedValue<VariableType> {
     case 'dimension':
     case 'number':
     case 'opacity':
-    case 'duration':
+    case 'sizing':
+    case 'spacing':
+    case 'borderRadius':
+    case 'borderWidth':
+    case 'fontSize':
+    case 'lineHeight':
+    case 'letterSpacing':
+    case 'paragraphSpacing':
+    case 'paragraphIndent':
       return { kind: 'raw', value: 0 };
     case 'boolean':
       return { kind: 'raw', value: false };
@@ -271,19 +243,45 @@ export function getDefaultValue(type: VariableType): TypedValue<VariableType> {
       return { kind: 'raw', value: 'none' };
     case 'textDecoration':
       return { kind: 'raw', value: 'none' };
-    case 'cubicBezier':
-      return { kind: 'raw', value: [0, 0, 1, 1] };
-    case 'transition':
+    case 'typography':
       return {
         kind: 'raw',
         value: {
-          duration: { kind: 'raw', value: 150 },
-          timingFunction: { kind: 'raw', value: [0.4, 0, 0.2, 1] },
-          delay: { kind: 'raw', value: 0 },
+          fontFamily: { kind: 'raw', value: 'Inter' },
+          fontSize: { kind: 'raw', value: 16 },
+          fontWeight: { kind: 'raw', value: 400 },
+          lineHeight: { kind: 'raw', value: 24 },
+          letterSpacing: { kind: 'raw', value: 0 },
+        },
+      } as TypedValue<VariableType>;
+    case 'boxShadow':
+      return {
+        kind: 'raw',
+        value: {
+          x: { kind: 'raw', value: 0 },
+          y: { kind: 'raw', value: 4 },
+          blur: { kind: 'raw', value: 8 },
+          spread: { kind: 'raw', value: 0 },
+          color: { kind: 'raw', value: { r: 0, g: 0, b: 0, a: 0.25 } },
+          type: 'dropShadow',
+        },
+      } as TypedValue<VariableType>;
+    case 'border':
+      return {
+        kind: 'raw',
+        value: {
+          color: { kind: 'raw', value: { r: 0, g: 0, b: 0, a: 1 } },
+          width: { kind: 'raw', value: 1 },
+          style: 'solid',
         },
       } as TypedValue<VariableType>;
     default:
-      return { kind: 'raw', value: {} };
+      // Defensive fallback — TS narrows `type` to `never` here, but legacy
+      // workspaces may have stored variables whose `type` field is a string
+      // we no longer carry (e.g. 'composition'). Returning a benign empty
+      // string keeps the editor mountable instead of crashing on
+      // `getDefaultValue(legacyType)` paths.
+      return { kind: 'raw', value: '' } as TypedValue<VariableType>;
   }
 }
 
@@ -291,7 +289,7 @@ export function getDefaultValue(type: VariableType): TypedValue<VariableType> {
 
 /** Set of composite variable types. */
 export const COMPOSITE_VARIABLE_TYPES: ReadonlySet<VariableType> = new Set<CompositeVariableType>([
-  'typography', 'boxShadow', 'border', 'composition', 'gradient', 'transition',
+  'typography', 'boxShadow', 'border',
 ]);
 
 /** Type guard for composite variable types. */
@@ -313,13 +311,45 @@ export const DIMENSION_SUBTYPES = [
   'dimension',
   'sizing', 'spacing',
   'borderRadius', 'borderWidth',
-  'fontSize', 'lineHeight', 'letterSpacing', 'paragraphSpacing',
+  'fontSize', 'lineHeight', 'letterSpacing',
+  'paragraphSpacing', 'paragraphIndent',
 ] as const;
 
 export type DimensionSubtype = typeof DIMENSION_SUBTYPES[number];
 
 export function isDimensionSubtype(type: string): type is DimensionSubtype {
   return (DIMENSION_SUBTYPES as readonly string[]).includes(type);
+}
+
+// --- Import report (DTCG / Tokens Studio import) ---
+//
+// Some legacy / unsupported token types surface when importing files written
+// for Tokens Studio or W3C DTCG. The importer skips them or migrates them to
+// the closest current type, and reports back so the UI can surface what was
+// dropped or changed. See `flattenDTCG` / `deserializeIntoVariableStore`.
+
+export interface ImportSkippedEntry {
+  /** Dotted token path inside the source set. */
+  path: string;
+  /** The original `$type` string from the source file. */
+  type: string;
+  /** Human-readable reason — surfaced verbatim in the import dialog. */
+  reason: string;
+}
+
+export interface ImportMigratedEntry {
+  path: string;
+  /** Original `$type` from the source file. */
+  fromType: string;
+  /** What we converted it to — always a currently-supported VariableType. */
+  toType: VariableType;
+  /** Optional human-readable note (e.g. which composition fields matched). */
+  note?: string;
+}
+
+export interface ImportReport {
+  skipped: ImportSkippedEntry[];
+  migrated: ImportMigratedEntry[];
 }
 
 // --- Serialized format (for workspace persistence) ---

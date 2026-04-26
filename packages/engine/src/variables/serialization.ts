@@ -12,11 +12,11 @@ import {
   type TypographyValue,
   type BoxShadowValue,
   type BorderValue,
-  type GradientValue,
-  type CompositionValue,
-  type TransitionValue,
   type ColorOperation,
   type ColorSpace,
+  type ImportReport,
+  type ImportSkippedEntry,
+  type ImportMigratedEntry,
 } from './types';
 
 // --- DTCG/TS ↔ internal type mapping ---
@@ -25,6 +25,10 @@ import {
 // `lineHeights`, etc.) plus a few legacy aliases (`text`). Our internal
 // `VariableType` uses singular. These two helpers translate both ways so the
 // rest of the serializer operates on the canonical internal names.
+//
+// W3C DTCG calls the shadow type `shadow` while Tokens Studio uses
+// `boxShadow` — we accept either on import and emit `boxShadow` to keep
+// round-trips with Tokens Studio clean.
 
 /** DTCG/TS $type → our internal VariableType. */
 const DTCG_TO_INTERNAL: Record<string, VariableType> = {
@@ -33,6 +37,7 @@ const DTCG_TO_INTERNAL: Record<string, VariableType> = {
   fontFamilies: 'fontFamily',
   fontWeights: 'fontWeight',
   text: 'string',
+  shadow: 'boxShadow',
 };
 
 /** Our internal VariableType → DTCG/TS $type. */
@@ -42,6 +47,16 @@ const INTERNAL_TO_DTCG: Partial<Record<VariableType, string>> = {
   fontFamily: 'fontFamilies',
   fontWeight: 'fontWeights',
 };
+
+/**
+ * Token types we don't carry. Surfaced through `ImportReport.skipped` so the
+ * UI can show the user exactly what was dropped from a Tokens Studio / DTCG
+ * import. Includes both currently-removed atomics (`duration`, `cubicBezier`)
+ * and composites (`transition`, `gradient`) plus the legacy `composition`
+ * type — composition is migrated when its shape matches typography / border /
+ * boxShadow, and skipped otherwise.
+ */
+const SKIPPED_DTCG_TYPES = new Set(['duration', 'cubicBezier', 'transition', 'gradient']);
 
 export function dtcgToInternalType(dtcgType: string): VariableType {
   return DTCG_TO_INTERNAL[dtcgType] ?? (dtcgType as VariableType);
@@ -59,11 +74,9 @@ function asRecord(v: unknown): Record<string, unknown> {
   return {};
 }
 
-const COLOR_COMPOSITION_KEYS = new Set(['fill', 'borderColor']);
-
 /** Types where `{ref} + expr` is parsed as a math expression. String-like types skip this. */
 const NUMERIC_EXPRESSION_TYPES = new Set<string>([
-  'number', 'dimension', 'opacity', 'duration', 'fontWeight', 'cubicBezier',
+  'number', 'dimension', 'opacity', 'fontWeight',
 ]);
 
 // --- Regex patterns ---
@@ -178,48 +191,6 @@ function parseBorderValue(obj: Record<string, unknown>): BorderValue {
   };
 }
 
-function parseGradientValue(obj: Record<string, unknown>): GradientValue {
-  const validTypes = ['linear', 'radial', 'angular', 'diamond'];
-  const gradType = typeof obj.type === 'string' && validTypes.includes(obj.type)
-    ? obj.type as GradientValue['type']
-    : 'linear';
-  const stops = Array.isArray(obj.stops)
-    ? obj.stops.map((stop: { color: unknown; position: number }) => ({
-        color: parseTypedValue(stop.color, 'color'),
-        position: stop.position,
-      }))
-    : [];
-
-  const result: GradientValue = { type: gradType, stops };
-  if (typeof obj.angle === 'number') result.angle = obj.angle;
-  if (typeof obj.center === 'object' && obj.center !== null) result.center = obj.center as { x: number; y: number };
-  if (typeof obj.radiusX === 'number') result.radiusX = obj.radiusX;
-  if (typeof obj.radiusY === 'number') result.radiusY = obj.radiusY;
-  return result;
-}
-
-function inferCompositionFieldType(key: string): VariableType {
-  if (COLOR_COMPOSITION_KEYS.has(key)) return 'color';
-  if (key === 'opacity') return 'opacity';
-  return 'dimension';
-}
-
-function parseTransitionValue(obj: Record<string, unknown>): TransitionValue {
-  return {
-    duration: parseTypedValue(obj.duration, 'duration'),
-    timingFunction: parseTypedValue(obj.timingFunction, 'cubicBezier'),
-    delay: parseTypedValue(obj.delay ?? 0, 'duration'),
-  };
-}
-
-function parseCompositionValue(obj: Record<string, unknown>): CompositionValue {
-  const result: Record<string, TypedValue<VariableType>> = {};
-  for (const [key, val] of Object.entries(obj)) {
-    result[key] = parseTypedValue(val, inferCompositionFieldType(key));
-  }
-  return result;
-}
-
 // TypedValue construction boundary — `as TypedValue<VariableType>` is needed because
 // composite raw values (TypographyValue, etc.) aren't in ResolvedValueFor<T>.
 function parseCompositeValue(
@@ -234,12 +205,6 @@ function parseCompositeValue(
       return { kind: 'raw', value: parseBoxShadowValue(value) } as TypedValue<VariableType>;
     case 'border':
       return { kind: 'raw', value: parseBorderValue(obj) } as TypedValue<VariableType>;
-    case 'gradient':
-      return { kind: 'raw', value: parseGradientValue(obj) } as TypedValue<VariableType>;
-    case 'composition':
-      return { kind: 'raw', value: parseCompositionValue(obj) } as TypedValue<VariableType>;
-    case 'transition':
-      return { kind: 'raw', value: parseTransitionValue(obj) } as TypedValue<VariableType>;
   }
 }
 
@@ -266,12 +231,6 @@ function serializeCompositeValue(tv: TypedValue<VariableType>, type: CompositeVa
     }
     case 'border':
       return serializeBorderValue(rawValue as BorderValue);
-    case 'gradient':
-      return serializeGradientValue(rawValue as GradientValue);
-    case 'composition':
-      return serializeCompositionValueObj(rawValue as CompositionValue);
-    case 'transition':
-      return serializeTransitionValue(rawValue as TransitionValue);
   }
 }
 
@@ -305,36 +264,6 @@ function serializeBorderValue(val: BorderValue): Record<string, unknown> {
     width: serializeTypedValue(val.width, 'dimension'),
     style: val.style,
   };
-}
-
-function serializeTransitionValue(val: TransitionValue): Record<string, unknown> {
-  return {
-    duration: serializeTypedValue(val.duration, 'duration'),
-    timingFunction: serializeTypedValue(val.timingFunction, 'cubicBezier'),
-    delay: serializeTypedValue(val.delay, 'duration'),
-  };
-}
-
-function serializeGradientValue(val: GradientValue): Record<string, unknown> {
-  const result: Record<string, unknown> = {};
-  result.type = val.type;
-  result.stops = val.stops.map((stop) => ({
-    color: serializeTypedValue(stop.color, 'color'),
-    position: stop.position,
-  }));
-  if (val.angle !== undefined) result.angle = val.angle;
-  if (val.center !== undefined) result.center = val.center;
-  if (val.radiusX !== undefined) result.radiusX = val.radiusX;
-  if (val.radiusY !== undefined) result.radiusY = val.radiusY;
-  return result;
-}
-
-function serializeCompositionValueObj(val: CompositionValue): Record<string, unknown> {
-  const result: Record<string, unknown> = {};
-  for (const [key, field] of Object.entries(val)) {
-    result[key] = serializeTypedValue(field, inferCompositionFieldType(key));
-  }
-  return result;
 }
 
 // --- Color modifier (studio.tokens.modify) ---
@@ -449,10 +378,103 @@ function isDTCGEntry(obj: Record<string, unknown>): obj is Record<string, unknow
   return '$value' in obj && '$type' in obj && typeof obj.$type === 'string';
 }
 
+// --- Composition migration ---
+//
+// Tokens Studio's `composition` type is a free-form bag — `{ fontSize, color,
+// padding, … }`. It's marked as legacy in TS docs and we don't carry it as
+// a first-class type. On import we try to recognise the three current
+// composite shapes (`typography` / `border` / `boxShadow`); if the bag fits
+// any of them, the token is migrated and a row is added to the import
+// report. Anything else is skipped with the offending keys reported back.
+
+// Allowed key sets — used to gate the *shape* of a composition bag against
+// the target composite. Migration also enforces a per-target REQUIRED key
+// subset below, so an under-populated shape (e.g. `{ color }` alone) doesn't
+// produce a half-built token with `undefined` sub-values.
+const TYPOGRAPHY_KEYS = new Set([
+  'fontFamily', 'fontSize', 'fontWeight', 'lineHeight', 'letterSpacing',
+  'paragraphSpacing', 'textCase', 'textDecoration',
+]);
+const BORDER_KEYS = new Set(['color', 'width', 'style']);
+const BOX_SHADOW_KEYS = new Set(['x', 'y', 'blur', 'spread', 'color', 'type']);
+
+// Required-key floors per composite. Mirrors the non-optional fields on
+// `TypographyValue` / `BorderValue` / `BoxShadowValue` — the parser would
+// otherwise silently fall back to `parseTypedValue(undefined, …)` and emit
+// `{ kind: 'raw', value: undefined }`, which the resolver can't handle.
+const TYPOGRAPHY_REQUIRED = ['fontFamily', 'fontSize', 'fontWeight', 'lineHeight', 'letterSpacing'] as const;
+const BORDER_REQUIRED = ['color', 'width'] as const; // style has a 'solid' default
+const BOX_SHADOW_REQUIRED = ['x', 'y', 'blur', 'spread', 'color'] as const;
+
+interface CompositionMigration {
+  /** The current composite type the composition fits, or null if no match. */
+  type: CompositeVariableType | null;
+  /** Reason returned to the import report when migration is rejected. */
+  reason?: string;
+}
+
+function detectCompositionMigration(value: unknown): CompositionMigration {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+    return { type: null };
+  }
+  const keys = Object.keys(value as Record<string, unknown>);
+  if (keys.length === 0) return { type: null };
+
+  const allIn = (allowed: ReadonlySet<string>): boolean => keys.every((k) => allowed.has(k));
+  const hasAll = (required: readonly string[]): boolean => required.every((k) => keys.includes(k));
+  const missing = (required: readonly string[]): string[] => required.filter((k) => !keys.includes(k));
+
+  // boxShadow: keys ⊂ allowed AND every required field present.
+  if (allIn(BOX_SHADOW_KEYS)) {
+    if (hasAll(BOX_SHADOW_REQUIRED)) return { type: 'boxShadow' };
+    return {
+      type: null,
+      reason: `Composition has shadow-shaped keys but is missing required field(s): ${missing(BOX_SHADOW_REQUIRED).join(', ')}.`,
+    };
+  }
+
+  // border: keys ⊂ allowed AND every required field present.
+  if (allIn(BORDER_KEYS)) {
+    if (hasAll(BORDER_REQUIRED)) return { type: 'border' };
+    return {
+      type: null,
+      reason: `Composition has border-shaped keys but is missing required field(s): ${missing(BORDER_REQUIRED).join(', ')}.`,
+    };
+  }
+
+  // typography: keys ⊂ allowed AND every required field present.
+  if (allIn(TYPOGRAPHY_KEYS)) {
+    if (hasAll(TYPOGRAPHY_REQUIRED)) return { type: 'typography' };
+    return {
+      type: null,
+      reason: `Composition has typography-shaped keys but is missing required field(s): ${missing(TYPOGRAPHY_REQUIRED).join(', ')}.`,
+    };
+  }
+
+  return { type: null };
+}
+
 // --- flattenDTCG ---
 
-export function flattenDTCG(json: object): Record<string, Variable> {
-  const result: Record<string, Variable> = {};
+/**
+ * Result of flattening a DTCG / Tokens Studio JSON tree. The map of variables
+ * is the importable payload; the report carries diagnostics for token types
+ * we no longer carry (`composition`, `transition`, `gradient`, `duration`,
+ * `cubicBezier`) so callers can surface what was migrated or skipped.
+ */
+export interface FlattenResult {
+  variables: Record<string, Variable>;
+  report: ImportReport;
+}
+
+function emptyReport(): ImportReport {
+  return { skipped: [], migrated: [] };
+}
+
+export function flattenDTCG(json: object): FlattenResult {
+  const variables: Record<string, Variable> = {};
+  const skipped: ImportSkippedEntry[] = [];
+  const migrated: ImportMigratedEntry[] = [];
 
   function walk(obj: Record<string, unknown>, prefix: string): void {
     for (const [key, val] of Object.entries(obj)) {
@@ -465,9 +487,59 @@ export function flattenDTCG(json: object): Record<string, Variable> {
 
         if (isDTCGEntry(child)) {
           // child is now narrowed to DTCGEntry — direct property access.
-          // Translate plural/legacy DTCG aliases (`fontSizes`, `text`) to
-          // the canonical internal VariableType before any downstream parsing.
-          const type = dtcgToInternalType(child.$type);
+          const sourceType = child.$type;
+
+          // Token types we deliberately don't carry — record + skip.
+          if (SKIPPED_DTCG_TYPES.has(sourceType)) {
+            skipped.push({
+              path,
+              type: sourceType,
+              reason: `'${sourceType}' tokens aren't supported — token skipped on import.`,
+            });
+            continue;
+          }
+
+          // `composition` is legacy in Tokens Studio. Try to migrate the
+          // bag to typography / border / boxShadow if its keys match.
+          if (sourceType === 'composition') {
+            const migration = detectCompositionMigration(child.$value);
+            if (migration.type === null) {
+              const compKeys = (typeof child.$value === 'object' && child.$value !== null && !Array.isArray(child.$value))
+                ? Object.keys(child.$value as Record<string, unknown>).join(', ')
+                : '';
+              const fallbackReason = compKeys
+                ? `Composition with keys [${compKeys}] doesn't match typography/border/boxShadow — token skipped.`
+                : `Empty or invalid composition — token skipped.`;
+              skipped.push({
+                path,
+                type: 'composition',
+                reason: migration.reason ?? fallbackReason,
+              });
+              continue;
+            }
+
+            const value = parseCompositeValue(child.$value, migration.type);
+            const variable: Variable = { name: key, type: migration.type, value };
+            if (typeof child.$description === 'string') variable.description = child.$description;
+            variables[path] = variable;
+            migrated.push({
+              path,
+              fromType: 'composition',
+              toType: migration.type,
+            });
+            continue;
+          }
+
+          // Translate plural/legacy DTCG aliases (`fontSizes`, `text`,
+          // `shadow`) to the canonical internal VariableType before any
+          // downstream parsing.
+          const type = dtcgToInternalType(sourceType);
+
+          // Track when we needed to alias the source type so callers can
+          // display "imported as X" in the report.
+          if (sourceType === 'shadow') {
+            migrated.push({ path, fromType: 'shadow', toType: 'boxShadow' });
+          }
 
           // Check for a studio.tokens.modify extension on color tokens — if
           // present, wrap the parsed base in a modifier TypedValue.
@@ -502,7 +574,7 @@ export function flattenDTCG(json: object): Record<string, Variable> {
             variable.scopes = scopes as string[];
           }
 
-          result[path] = variable;
+          variables[path] = variable;
         } else {
           // This is a group — recurse
           walk(child, path);
@@ -512,7 +584,7 @@ export function flattenDTCG(json: object): Record<string, Variable> {
   }
 
   walk(json as Record<string, unknown>, '');
-  return result;
+  return { variables, report: { skipped, migrated } };
 }
 
 // --- unflattenToJSON ---
@@ -606,19 +678,28 @@ export function serializeVariableStore(store: VariableStore): SerializedVariable
  * constructs the store (e.g. the live `WorkspaceDoc` store, or a standalone
  * store from `@repo/engine/testing`) and is responsible for wrapping this call
  * in a transaction if the writes should be undoable.
+ *
+ * Returns an aggregated `ImportReport` over every set in the payload —
+ * captures legacy/unsupported token types that were migrated to a current
+ * type or skipped. UI surfaces this so the user knows what changed during
+ * import.
  */
 export function deserializeIntoVariableStore(
   store: VariableStore,
   data: SerializedVariableStore,
-): void {
+): ImportReport {
+  const report = emptyReport();
+
   for (const [id, setData] of Object.entries(data.sets)) {
     const flat = flattenDTCG(setData.variables);
     const variables: Record<string, Variable> = {};
-    for (const [path, variable] of Object.entries(flat)) {
+    for (const [path, variable] of Object.entries(flat.variables)) {
       variables[path] = specializeDTCGDimension(variable);
     }
     const set: VariableSet = { id, name: setData.name, variables };
     store.addSet(set);
+    report.skipped.push(...flat.report.skipped);
+    report.migrated.push(...flat.report.migrated);
   }
 
   for (const [, collection] of Object.entries(data.collections)) {
@@ -636,4 +717,6 @@ export function deserializeIntoVariableStore(
   if (typeof data.metadata?.baseFontSize === 'number') {
     store.setBaseFontSize(data.metadata.baseFontSize);
   }
+
+  return report;
 }

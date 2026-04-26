@@ -19,8 +19,8 @@ describe('validateValue', () => {
   });
 
   // --------------------------------------------------- non-negative numbers
-  describe('sizing / spacing / borderRadius / borderWidth / paragraphSpacing', () => {
-    const types = ['sizing', 'spacing', 'borderRadius', 'borderWidth', 'paragraphSpacing'] as const;
+  describe('sizing / spacing / borderRadius / borderWidth / paragraphSpacing / paragraphIndent', () => {
+    const types = ['sizing', 'spacing', 'borderRadius', 'borderWidth', 'paragraphSpacing', 'paragraphIndent'] as const;
     for (const t of types) {
       it(`${t} accepts 0 and positive`, () => {
         expect(validateValue(t, 0)).toEqual({ ok: true });
@@ -173,49 +173,9 @@ describe('validateValue', () => {
     });
   });
 
-  // --------------------------------------------------------------- duration
-  describe('duration', () => {
-    it('accepts 0 and positive', () => {
-      expect(validateValue('duration', 0)).toEqual({ ok: true });
-      expect(validateValue('duration', 250)).toEqual({ ok: true });
-    });
-    it('rejects negative', () => {
-      expect(validateValue('duration', -1).ok).toBe(false);
-    });
-    it('rejects Infinity', () => {
-      expect(validateValue('duration', Infinity).ok).toBe(false);
-    });
-  });
-
-  // ----------------------------------------------------------- cubicBezier
-  describe('cubicBezier', () => {
-    it('accepts [0,0,1,1]', () => {
-      expect(validateValue('cubicBezier', [0, 0, 1, 1])).toEqual({ ok: true });
-    });
-    it('accepts out-of-range y values', () => {
-      expect(validateValue('cubicBezier', [0.5, -0.5, 0.5, 1.5])).toEqual({ ok: true });
-    });
-    it('rejects x1 > 1', () => {
-      expect(validateValue('cubicBezier', [1.1, 0, 1, 1]).ok).toBe(false);
-    });
-    it('rejects x2 < 0', () => {
-      expect(validateValue('cubicBezier', [0, 0, -0.1, 1]).ok).toBe(false);
-    });
-    it('rejects wrong length', () => {
-      expect(validateValue('cubicBezier', [0, 0, 1]).ok).toBe(false);
-      expect(validateValue('cubicBezier', [0, 0, 1, 1, 0]).ok).toBe(false);
-    });
-    it('rejects non-number entry', () => {
-      expect(validateValue('cubicBezier', [0, 0, '1', 1]).ok).toBe(false);
-    });
-    it('rejects non-array', () => {
-      expect(validateValue('cubicBezier', { 0: 0, 1: 0, 2: 1, 3: 1 }).ok).toBe(false);
-    });
-  });
-
   // ---------------------------------------------------- composites (objects)
   describe('composite types', () => {
-    const types = ['typography', 'boxShadow', 'border', 'gradient', 'composition'] as const;
+    const types = ['typography', 'boxShadow', 'border'] as const;
     for (const t of types) {
       it(`${t} accepts any object`, () => {
         expect(validateValue(t, {})).toEqual({ ok: true });
