@@ -2,7 +2,6 @@ import type { LucideProps } from 'lucide-react';
 
 /**
  * Frame with 4 floating dots — represents "frame without auto-layout".
- * Mirrors Figma's Layout panel icon for the "no layout" mode.
  *
  * Accepts the Lucide-compatible prop shape so it slots into anywhere a
  * `LucideIcon` is expected (notably `<Icon size={…} />`).

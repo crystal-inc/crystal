@@ -18,8 +18,7 @@ import type { CompositeBindingLeg } from './types';
  *               binding — set on the effect at apply time, not via binding)
  *
  * Multi-shadow values (`BoxShadowValue[]`) collapse to the first entry —
- * Tokens Studio creates one effect per shadow in the array, but our
- * effects collection isn't grown by binding (consistent with border's
+ * our effects collection isn't grown by binding (consistent with border's
  * "first item only" model). Multi-effect support would require auto-
  * inserting effect rows from the resolved array — open question, deferred.
  *

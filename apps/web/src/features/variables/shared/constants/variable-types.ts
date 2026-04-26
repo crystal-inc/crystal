@@ -10,7 +10,6 @@ export const VARIABLE_TYPE_GROUPS: { label: string; types: VariableType[] }[] = 
 
 /**
  * Flat display order for Variable Manager sections.
- * Mirrors Tokens Studio's `config/tokenType.defs.json` section order.
  * The legacy `dimension` umbrella section is kept at the end so any
  * un-migrated variables still render during transition; once migration
  * is validated in the field, it can be removed.

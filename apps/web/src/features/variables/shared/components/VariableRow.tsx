@@ -123,7 +123,7 @@ export function VariableRow({
   // Click-to-apply: when the user has a canvas selection, clicking the row
   // applies this variable to the selection via the best-match binding target.
   // With no selection, falls back to the provided `onClick` (typically opens
-  // edit form). Matches Tokens Studio's primary click interaction.
+  // edit form).
   const selectedIds = useSelectedIds();
   const applyVariable = useApplyVariable();
   const handleClick = () => {
@@ -177,9 +177,9 @@ export function VariableRow({
       );
     }
 
-    // Color pills render as compact round swatches (no name visible) — mirrors
-    // Tokens Studio's grid display mode for color tokens. Name is shown on hover
-    // via the title attribute + in the tooltip. No usage badge (no room).
+    // Color pills render as compact round swatches (no name visible) — name
+    // is shown on hover via the title attribute + in the tooltip. No usage
+    // badge (no room).
     if (variable.type === 'color' && variable.value.kind === 'raw' && isRGBA(variable.value.value)) {
       return (
         <button

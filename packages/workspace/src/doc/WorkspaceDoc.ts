@@ -200,8 +200,8 @@ export class WorkspaceDoc {
     const yModes = this.ydoc.getMap<Y.Map<unknown>>(MODES);
     const yCollections = this.ydoc.getMap<Y.Map<unknown>>(COLLECTIONS);
     // Per-collection active mode selection and derived per-set status. Shared
-    // across clients — matches Figma/Penpot behavior where theme context is
-    // part of the document, not per-user UI state.
+    // across clients — theme context is part of the document, not per-user
+    // UI state.
     const yActiveModes = this.ydoc.getMap<string>(ACTIVE_MODES);
     const ySetStatuses = this.ydoc.getMap<string>(SET_STATUSES);
     const yCanvasBackground = this.ydoc.getMap<unknown>(CANVAS_BACKGROUND);
