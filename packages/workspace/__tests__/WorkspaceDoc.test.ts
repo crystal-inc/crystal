@@ -31,10 +31,12 @@ function makeFrame(id: string, parentId: string | null = null): BaseNode {
 }
 
 describe('WorkspaceDoc', () => {
-  it('open() creates a doc with a seeded default page', async () => {
+  it('open() creates a doc with a seeded default page and a default global variable set', async () => {
     const doc = await WorkspaceTesting.open({ workspaceId: 'w1' });
     expect(doc.getPages()).toHaveLength(1);
-    expect(doc.variableStore.getSets().size).toBe(0);
+    const sets = [...doc.variableStore.getSets().values()];
+    expect(sets).toHaveLength(1);
+    expect(sets[0]?.name).toBe('global');
     await doc.destroy();
   });
 
