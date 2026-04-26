@@ -1,11 +1,28 @@
 import type { VariableType } from '@repo/engine/variables';
 
-/** Grouped variable types — ordered by popularity within each group. */
+/**
+ * Grouped variable types for the create / edit picker.
+ *
+ * Mirrors Tokens Studio's "type families" UI:
+ *   - Color family: color + opacity (appearance-related atoms).
+ *   - Dimension family: every length-shaped atom (sizing, spacing, border
+ *     radius, border width) plus the umbrella `dimension`. Tokens Studio
+ *     uses `dimension` as the W3C-canonical type and the rest are
+ *     scope-tagged subtypes that map back to it on export.
+ *   - Typography family: the nine text-styling atoms that compose the
+ *     `typography` composite.
+ *   - Composite: composed types (typography, border, boxShadow).
+ *   - Other: type-less primitives (asset, boolean, number, text, other).
+ *
+ * Each token's behaviour is determined by its concrete type; these groups
+ * are purely organisational and only influence the picker UI.
+ */
 export const VARIABLE_TYPE_GROUPS: { label: string; types: VariableType[] }[] = [
-  { label: 'Basic', types: ['color', 'number', 'string', 'boolean', 'opacity', 'asset', 'other'] },
-  { label: 'Dimension', types: ['sizing', 'spacing', 'borderRadius', 'borderWidth', 'fontSize', 'lineHeight', 'letterSpacing', 'paragraphSpacing', 'paragraphIndent', 'dimension'] },
-  { label: 'Typography', types: ['fontFamily', 'fontWeight', 'textCase', 'textDecoration'] },
-  { label: 'Composite', types: ['typography', 'boxShadow', 'border'] },
+  { label: 'Color', types: ['color', 'opacity'] },
+  { label: 'Dimension', types: ['sizing', 'spacing', 'borderRadius', 'borderWidth', 'dimension'] },
+  { label: 'Typography', types: ['fontFamily', 'fontWeight', 'fontSize', 'lineHeight', 'letterSpacing', 'paragraphSpacing', 'paragraphIndent', 'textCase', 'textDecoration'] },
+  { label: 'Composite', types: ['typography', 'border', 'boxShadow'] },
+  { label: 'Other', types: ['asset', 'boolean', 'number', 'string', 'other'] },
 ];
 
 /**
