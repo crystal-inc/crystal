@@ -8,10 +8,6 @@ import {
   TypographyValueInput,
   BoxShadowValueInput,
   BorderValueInput,
-  GradientValueInput,
-  CompositionValueInput,
-  CubicBezierInput,
-  TransitionValueInput,
 } from './value-inputs';
 
 interface Props {
@@ -30,10 +26,6 @@ export function ValueInputSwitch({ type, value, onChange, editingPath }: Props) 
       return <BoxShadowValueInput value={value} onChange={onChange} />;
     case 'border':
       return <BorderValueInput value={value} onChange={onChange} />;
-    case 'gradient':
-      return <GradientValueInput value={value} onChange={onChange} />;
-    case 'composition':
-      return <CompositionValueInput value={value} onChange={onChange} />;
 
     case 'color':
       return (
@@ -52,9 +44,9 @@ export function ValueInputSwitch({ type, value, onChange, editingPath }: Props) 
     case 'lineHeight':
     case 'letterSpacing':
     case 'paragraphSpacing':
+    case 'paragraphIndent':
     case 'number':
     case 'opacity':
-    case 'duration':
     case 'fontWeight':
       return <TextValueInput value={value} onChange={onChange} variableType={type} excludePath={editingPath} numeric />;
 
@@ -78,20 +70,7 @@ export function ValueInputSwitch({ type, value, onChange, editingPath }: Props) 
     case 'textDecoration':
       return <SelectValueInput value={value} onChange={onChange} options={TEXT_DECORATION_OPTIONS} />;
 
-    case 'cubicBezier':
-      return <CubicBezierInput value={value} onChange={onChange} />;
-
-    case 'transition':
-      return (
-        <TransitionValueInput
-          value={value as TypedValue<'transition'>}
-          onChange={onChange as (v: TypedValue<'transition'>) => void}
-          excludePath={editingPath}
-        />
-      );
-
     default:
       return null;
   }
 }
-

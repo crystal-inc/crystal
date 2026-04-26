@@ -5,7 +5,7 @@ import { useSyncedText } from '@/features/variables/shared/hooks';
 import { typedValueToText } from '@/features/variables/shared/domain/format';
 
 /** All numeric-resolving types -- shown as autocomplete suggestions in number inputs. */
-const NUMERIC_TYPES: VariableType[] = ['number', 'dimension', 'opacity', 'duration', 'fontWeight'];
+const NUMERIC_TYPES: VariableType[] = ['number', 'dimension', 'opacity', 'fontWeight'];
 
 interface TextValueInputProps {
   value: TypedValue<VariableType>;

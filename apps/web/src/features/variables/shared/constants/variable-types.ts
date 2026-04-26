@@ -3,10 +3,9 @@ import type { VariableType } from '@repo/engine/variables';
 /** Grouped variable types — ordered by popularity within each group. */
 export const VARIABLE_TYPE_GROUPS: { label: string; types: VariableType[] }[] = [
   { label: 'Basic', types: ['color', 'number', 'string', 'boolean', 'opacity', 'asset', 'other'] },
-  { label: 'Dimension', types: ['sizing', 'spacing', 'borderRadius', 'borderWidth', 'fontSize', 'lineHeight', 'letterSpacing', 'paragraphSpacing', 'dimension'] },
+  { label: 'Dimension', types: ['sizing', 'spacing', 'borderRadius', 'borderWidth', 'fontSize', 'lineHeight', 'letterSpacing', 'paragraphSpacing', 'paragraphIndent', 'dimension'] },
   { label: 'Typography', types: ['fontFamily', 'fontWeight', 'textCase', 'textDecoration'] },
-  { label: 'Composite', types: ['typography', 'boxShadow', 'border', 'gradient', 'composition'] },
-  { label: 'Animation', types: ['duration', 'cubicBezier', 'transition'] },
+  { label: 'Composite', types: ['typography', 'boxShadow', 'border'] },
 ];
 
 /**
@@ -32,15 +31,11 @@ export const VARIABLE_TYPE_ORDER: VariableType[] = [
   'fontSize',
   'letterSpacing',
   'paragraphSpacing',
+  'paragraphIndent',
   'textCase',
   'textDecoration',
-  'composition',
   'asset',
-  'gradient',
   'dimension',
-  'duration',
-  'cubicBezier',
-  'transition',
   'boolean',
   'string',
   'number',
@@ -58,6 +53,7 @@ export const VARIABLE_TYPE_LABELS: Record<VariableType, string> = {
   lineHeight: 'Line Height',
   letterSpacing: 'Letter Spacing',
   paragraphSpacing: 'Paragraph Spacing',
+  paragraphIndent: 'Paragraph Indent',
   dimension: 'Dimension',
   number: 'Number',
   string: 'Text',
@@ -70,11 +66,6 @@ export const VARIABLE_TYPE_LABELS: Record<VariableType, string> = {
   typography: 'Typography',
   boxShadow: 'Box Shadow',
   border: 'Border',
-  gradient: 'Gradient',
-  composition: 'Composition',
   asset: 'Asset',
   other: 'Other',
-  duration: 'Duration',
-  cubicBezier: 'Cubic Bezier',
-  transition: 'Transition',
 };
