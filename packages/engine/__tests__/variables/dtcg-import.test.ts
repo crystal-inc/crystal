@@ -18,6 +18,7 @@ describe('specializeDTCGDimension — scope-tag priority', () => {
   it('LINE_HEIGHT → lineHeight', () => expect(specializeDTCGDimension(dim(['LINE_HEIGHT'])).type).toBe('lineHeight'));
   it('LETTER_SPACING → letterSpacing', () => expect(specializeDTCGDimension(dim(['LETTER_SPACING'])).type).toBe('letterSpacing'));
   it('PARAGRAPH_SPACING → paragraphSpacing', () => expect(specializeDTCGDimension(dim(['PARAGRAPH_SPACING'])).type).toBe('paragraphSpacing'));
+  it('PARAGRAPH_INDENT → paragraphIndent', () => expect(specializeDTCGDimension(dim(['PARAGRAPH_INDENT'])).type).toBe('paragraphIndent'));
   it('BORDER_RADIUS → borderRadius', () => expect(specializeDTCGDimension(dim(['BORDER_RADIUS'])).type).toBe('borderRadius'));
   it('BORDER_WIDTH → borderWidth', () => expect(specializeDTCGDimension(dim(['BORDER_WIDTH'])).type).toBe('borderWidth'));
   it('WIDTH_HEIGHT → sizing', () => expect(specializeDTCGDimension(dim(['WIDTH_HEIGHT'])).type).toBe('sizing'));

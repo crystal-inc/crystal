@@ -35,10 +35,7 @@ export function compatibleTargetsForVariable(
   const results: BindingTarget[] = [];
 
   switch (variableType) {
-    case 'color':
-    case 'gradient': {
-      // Gradient resolves to a Paint just like color — both bind to fill/stroke
-      // paint slots. The renderer's writeResolvedValue handles either shape.
+    case 'color': {
       const fills = node.components.fills?.fills;
       if (fills) {
         for (const f of fills) {

@@ -25,6 +25,7 @@ export function validateValue(type: VariableType, raw: unknown): ValidationResul
     case 'borderRadius':
     case 'borderWidth':
     case 'paragraphSpacing':
+    case 'paragraphIndent':
       return typeof raw === 'number' && Number.isFinite(raw) && raw >= 0
         ? { ok: true }
         : { ok: false, reason: 'Must be a non-negative number' };
@@ -82,37 +83,11 @@ export function validateValue(type: VariableType, raw: unknown): ValidationResul
         ? { ok: true }
         : { ok: false, reason: 'Must be none/underline/strikethrough' };
 
-    case 'duration':
-      return typeof raw === 'number' && Number.isFinite(raw) && raw >= 0
-        ? { ok: true }
-        : { ok: false, reason: 'Duration must be non-negative' };
-
-    case 'cubicBezier':
-      if (!Array.isArray(raw) || raw.length !== 4) {
-        return { ok: false, reason: 'Must be [x1, y1, x2, y2]' };
-      }
-      for (let i = 0; i < 4; i++) {
-        if (typeof raw[i] !== 'number' || !Number.isFinite(raw[i])) {
-          return { ok: false, reason: 'All 4 values must be numbers' };
-        }
-      }
-      // x components clamped to [0,1] per CSS spec; y unbounded but warn on extremes.
-      if ((raw[0] as number) < 0 || (raw[0] as number) > 1) {
-        return { ok: false, reason: 'x1 must be in [0, 1]' };
-      }
-      if ((raw[2] as number) < 0 || (raw[2] as number) > 1) {
-        return { ok: false, reason: 'x2 must be in [0, 1]' };
-      }
-      return { ok: true };
-
     // Composites: validation-per-field happens at input time; the composite
     // itself just needs to be an object.
     case 'typography':
     case 'boxShadow':
     case 'border':
-    case 'gradient':
-    case 'composition':
-    case 'transition':
       return typeof raw === 'object' && raw !== null
         ? { ok: true }
         : { ok: false, reason: `${type} must be an object` };

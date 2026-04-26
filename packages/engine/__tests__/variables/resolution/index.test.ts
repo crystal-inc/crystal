@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { resolveValue, resolveFromContext, resolveComposite } from '../../../src/variables/resolution';
-import type { Variable, TypographyValue, BoxShadowValue, BorderValue, TransitionValue, VariableType } from '../../../src/variables/types';
+import type { Variable, TypographyValue, BoxShadowValue, BorderValue, VariableType } from '../../../src/variables/types';
 
 function makeContext(vars: Record<string, Variable>): Map<string, Variable> {
   return new Map(Object.entries(vars));
@@ -204,118 +204,6 @@ describe('resolveComposite — border', () => {
   });
 });
 
-describe('resolveComposite — composition', () => {
-  it('resolves composition bag', () => {
-    const comp = {
-      fill: { kind: 'raw' as const, value: { r: 1, g: 0, b: 0, a: 1 } },
-      borderRadius: { kind: 'raw' as const, value: 8 },
-    };
-    const result = resolveComposite('composition', comp, new Map());
-    expect(result).toEqual({ fill: { r: 1, g: 0, b: 0, a: 1 }, borderRadius: 8 });
-  });
-});
-
-describe('resolveComposite — gradient', () => {
-  it('resolves linear gradient', () => {
-    const grad = {
-      type: 'linear' as const,
-      stops: [
-        { color: { kind: 'raw' as const, value: { r: 1, g: 0, b: 0, a: 1 } }, position: 0 },
-        { color: { kind: 'raw' as const, value: { r: 0, g: 0, b: 1, a: 1 } }, position: 1 },
-      ],
-      angle: 90,
-    };
-    const result = resolveComposite('gradient', grad, new Map());
-    expect(result).toEqual({
-      type: 'linear-gradient',
-      stops: [
-        { color: { r: 1, g: 0, b: 0, a: 1 }, position: 0 },
-        { color: { r: 0, g: 0, b: 1, a: 1 }, position: 1 },
-      ],
-      angle: 90,
-    });
-  });
-
-  it('resolves gradient with color references', () => {
-    const ctx = makeContext({
-      'brand.red': colorVar('brand.red', { r: 1, g: 0, b: 0, a: 1 }),
-      'brand.blue': colorVar('brand.blue', { r: 0, g: 0, b: 1, a: 1 }),
-    });
-    const grad = {
-      type: 'linear' as const,
-      stops: [
-        { color: { kind: 'reference' as const, path: 'brand.red', expectedType: 'color' as const }, position: 0 },
-        { color: { kind: 'reference' as const, path: 'brand.blue', expectedType: 'color' as const }, position: 1 },
-      ],
-      angle: 45,
-    };
-    const result = resolveComposite('gradient', grad, ctx);
-    expect(result).toEqual({
-      type: 'linear-gradient',
-      stops: [
-        { color: { r: 1, g: 0, b: 0, a: 1 }, position: 0 },
-        { color: { r: 0, g: 0, b: 1, a: 1 }, position: 1 },
-      ],
-      angle: 45,
-    });
-  });
-
-  it('resolves radial gradient', () => {
-    const grad = {
-      type: 'radial' as const,
-      stops: [
-        { color: { kind: 'raw' as const, value: { r: 1, g: 1, b: 1, a: 1 } }, position: 0 },
-        { color: { kind: 'raw' as const, value: { r: 0, g: 0, b: 0, a: 1 } }, position: 1 },
-      ],
-      center: { x: 0.5, y: 0.5 },
-      radiusX: 1,
-      radiusY: 1,
-    };
-    const result = resolveComposite('gradient', grad, new Map());
-    expect(result).toEqual({
-      type: 'radial-gradient',
-      stops: [
-        { color: { r: 1, g: 1, b: 1, a: 1 }, position: 0 },
-        { color: { r: 0, g: 0, b: 0, a: 1 }, position: 1 },
-      ],
-      center: { x: 0.5, y: 0.5 },
-      radius: { x: 1, y: 1 },
-    });
-  });
-});
-
-describe('resolveComposite — transition', () => {
-  it('resolves transition with raw values', () => {
-    const t: TransitionValue = {
-      duration: { kind: 'raw', value: 150 },
-      timingFunction: { kind: 'raw', value: [0.4, 0, 0.2, 1] },
-      delay: { kind: 'raw', value: 0 },
-    };
-    const result = resolveComposite('transition', t, new Map());
-    expect(result).toEqual({
-      duration: 150,
-      timingFunction: [0.4, 0, 0.2, 1],
-      delay: 0,
-    });
-  });
-
-  it('resolves transition with references', () => {
-    const ctx = makeContext({
-      'dur.md': { name: 'dur.md', type: 'duration', value: { kind: 'raw', value: 300 } },
-    });
-    const t: TransitionValue = {
-      duration: { kind: 'reference', path: 'dur.md', expectedType: 'duration' },
-      timingFunction: { kind: 'raw', value: [0, 0, 1, 1] },
-      delay: { kind: 'raw', value: 0 },
-    };
-    expect(resolveComposite('transition', t, ctx)).toEqual({
-      duration: 300,
-      timingFunction: [0, 0, 1, 1],
-      delay: 0,
-    });
-  });
-});
-
 describe('cycle-detection is per-branch, not per-tree', () => {
   // Regression: siblings sharing a reference used to mutate a shared
   // `visited` Set, triggering a false cycle on every sibling after the
@@ -342,25 +230,30 @@ describe('cycle-detection is per-branch, not per-tree', () => {
     });
   });
 
-  it('gradient with multiple stops pointing at the same color resolves all', () => {
+  it('boxShadow array with multiple shadows sharing the same color resolves all', () => {
     const ctx = makeContext({
       'brand.red': colorVar('brand.red', { r: 1, g: 0, b: 0, a: 1 }),
     });
+    const dim = (v: number) => ({ kind: 'raw' as const, value: v });
     const result = resolveComposite(
-      'gradient',
-      {
-        type: 'linear',
-        angle: 0,
-        stops: [
-          { position: 0, color: { kind: 'reference', path: 'brand.red', expectedType: 'color' } },
-          { position: 1, color: { kind: 'reference', path: 'brand.red', expectedType: 'color' } },
-        ],
-      },
+      'boxShadow',
+      [
+        {
+          x: dim(0), y: dim(2), blur: dim(4), spread: dim(0),
+          color: { kind: 'reference', path: 'brand.red', expectedType: 'color' },
+          type: 'dropShadow',
+        },
+        {
+          x: dim(0), y: dim(8), blur: dim(16), spread: dim(0),
+          color: { kind: 'reference', path: 'brand.red', expectedType: 'color' },
+          type: 'dropShadow',
+        },
+      ] satisfies BoxShadowValue[],
       ctx,
-    ) as { stops: Array<{ color: { r: number } }> };
-    expect(result.stops).toHaveLength(2);
-    expect(result.stops[0]!.color.r).toBe(1);
-    expect(result.stops[1]!.color.r).toBe(1);
+    ) as Array<{ color: { r: number } }>;
+    expect(result).toHaveLength(2);
+    expect(result[0]!.color.r).toBe(1);
+    expect(result[1]!.color.r).toBe(1);
   });
 
   it('genuine cycle (a → b → a) is still detected', () => {

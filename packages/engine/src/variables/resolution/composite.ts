@@ -1,4 +1,3 @@
-import type { RGBA, GradientPaint } from '@repo/paint';
 import type {
   Variable,
   CompositeVariableType,
@@ -6,14 +5,9 @@ import type {
   ResolvedTypographyValue,
   ResolvedBoxShadowValue,
   ResolvedBorderValue,
-  ResolvedCompositionValue,
-  ResolvedTransitionValue,
   TypographyValue,
   BoxShadowValue,
   BorderValue,
-  CompositionValue,
-  GradientValue,
-  TransitionValue,
 } from '../types';
 import { narrowNumber, narrowRGBA, narrowStringOrArray, narrowNumberOrString } from '../narrowing';
 import { resolveValue } from './references';
@@ -37,12 +31,6 @@ export function resolveComposite(
       return resolveBoxShadow(value as BoxShadowValue | BoxShadowValue[], context, visited);
     case 'border':
       return resolveBorder(value as BorderValue, context, visited);
-    case 'composition':
-      return resolveComposition(value as CompositionValue, context, visited);
-    case 'gradient':
-      return resolveGradient(value as GradientValue, context, visited);
-    case 'transition':
-      return resolveTransition(value as TransitionValue, context, visited);
     default:
       return undefined;
   }
@@ -159,92 +147,5 @@ function resolveBorder(
     color: narrowRGBA(color),
     width: narrowNumber(width),
     style: border.style,
-  };
-}
-
-function resolveComposition(
-  comp: CompositionValue,
-  context: ReadonlyMap<string, Variable>,
-  visited?: Set<string>,
-): ResolvedCompositionValue | undefined {
-  const result: ResolvedCompositionValue = {};
-
-  for (const [key, typedValue] of Object.entries(comp)) {
-    const resolved = resolveValue(typedValue, context, visited);
-    if (resolved === undefined) return undefined;
-    result[key] = resolved;
-  }
-
-  return result;
-}
-
-const GRADIENT_TYPE_MAP: Record<GradientValue['type'], GradientPaint['type']> = {
-  linear: 'linear-gradient',
-  radial: 'radial-gradient',
-  angular: 'angular-gradient',
-  diamond: 'diamond-gradient',
-};
-
-function resolveGradient(
-  grad: GradientValue,
-  context: ReadonlyMap<string, Variable>,
-  visited?: Set<string>,
-): GradientPaint | undefined {
-  const resolvedStops: Array<{ color: RGBA; position: number }> = [];
-
-  for (const stop of grad.stops) {
-    const color = resolveValue(stop.color, context, visited);
-    if (color === undefined) return undefined;
-    resolvedStops.push({ color: narrowRGBA(color), position: stop.position });
-  }
-
-  const paintType = GRADIENT_TYPE_MAP[grad.type];
-
-  switch (grad.type) {
-    case 'linear':
-      return {
-        type: paintType as 'linear-gradient',
-        stops: resolvedStops,
-        angle: grad.angle ?? 0,
-      };
-    case 'radial':
-      return {
-        type: paintType as 'radial-gradient',
-        stops: resolvedStops,
-        center: grad.center ?? { x: 0.5, y: 0.5 },
-        radius: { x: grad.radiusX ?? 1, y: grad.radiusY ?? 1 },
-      };
-    case 'angular':
-      return {
-        type: paintType as 'angular-gradient',
-        stops: resolvedStops,
-        center: grad.center ?? { x: 0.5, y: 0.5 },
-        angle: grad.angle ?? 0,
-      };
-    case 'diamond':
-      return {
-        type: paintType as 'diamond-gradient',
-        stops: resolvedStops,
-        center: grad.center ?? { x: 0.5, y: 0.5 },
-        radius: { x: grad.radiusX ?? 1, y: grad.radiusY ?? 1 },
-      };
-    default:
-      return undefined;
-  }
-}
-
-function resolveTransition(
-  t: TransitionValue,
-  context: ReadonlyMap<string, Variable>,
-  visited?: Set<string>,
-): ResolvedTransitionValue | undefined {
-  const duration = resolveValue(t.duration, context, visited);
-  const timingFunction = resolveValue(t.timingFunction, context, visited);
-  const delay = resolveValue(t.delay, context, visited);
-  if (duration === undefined || timingFunction === undefined || delay === undefined) return undefined;
-  return {
-    duration: narrowNumber(duration),
-    timingFunction: timingFunction as readonly [number, number, number, number],
-    delay: narrowNumber(delay),
   };
 }
