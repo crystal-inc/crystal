@@ -22,6 +22,8 @@ interface DialogProps {
    * surface over a glass parent.
    */
   glass?: boolean;
+  /** Surface alpha override (only when `glass` is true) — see `Glass`. */
+  opacity?: number;
   className?: string;
   children: ReactNode;
 }
@@ -36,12 +38,12 @@ const plainStyle: CSSProperties = {
 
 /** Portal-based dialog with glass morphism styling, Escape-to-close.
  *  Pass `anchor` to open at a specific position and enable dragging. */
-export function Dialog({ open, onClose, anchor, closeOnOutsideClick = false, glass = true, className, children }: DialogProps): JSX.Element | null {
+export function Dialog({ open, onClose, anchor, closeOnOutsideClick = false, glass = true, opacity, className, children }: DialogProps): JSX.Element | null {
   if (!open) return null;
 
   const isAnchored = !!anchor;
   const content = <div className={cn('relative rounded-xl', className)}>{children}</div>;
-  const wrapped = glass ? <Glass>{content}</Glass> : <div style={plainStyle} className="rounded-xl">{content}</div>;
+  const wrapped = glass ? <Glass opacity={opacity}>{content}</Glass> : <div style={plainStyle} className="rounded-xl">{content}</div>;
 
   return createPortal(
     <div
@@ -62,7 +64,7 @@ export function Dialog({ open, onClose, anchor, closeOnOutsideClick = false, gla
       ref={(el) => el?.focus()}
     >
       {isAnchored ? (
-        <DraggableContent anchor={anchor} className={className} glass={glass}>
+        <DraggableContent anchor={anchor} className={className} glass={glass} opacity={opacity}>
           {children}
         </DraggableContent>
       ) : (
@@ -77,11 +79,13 @@ function DraggableContent({
   anchor,
   className,
   glass = true,
+  opacity,
   children,
 }: {
   anchor: AnchorPoint;
   className?: string;
   glass?: boolean;
+  opacity?: number;
   children: ReactNode;
 }) {
   const containerRef = useRef<HTMLDivElement | null>(null);
@@ -135,7 +139,7 @@ function DraggableContent({
       onPointerUp={handlePointerUp}
     >
       {glass ? (
-        <Glass>
+        <Glass opacity={opacity}>
           <div className={cn('relative rounded-xl', className)}>{children}</div>
         </Glass>
       ) : (

@@ -28,6 +28,7 @@ export function VariableManager() {
       open={open}
       onClose={close}
       anchor={anchor}
+      opacity={0.92}
       className={cn('p-0', minimized ? 'w-[200px]' : 'w-[560px] h-[480px] flex flex-col')}
     >
       {minimized ? (
