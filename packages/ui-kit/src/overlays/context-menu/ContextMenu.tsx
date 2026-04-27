@@ -198,6 +198,16 @@ function SubTrigger({ children }: { children: ReactNode }): JSX.Element {
         }, SUBMENU_HOVER_OPEN_DELAY_MS);
       }}
       onMouseLeave={clearHoverTimer}
+      onKeyDown={(e) => {
+        if (e.key === 'ArrowRight') {
+          // Don't let this bubble to the window-level root handler (which
+          // would treat it as a no-op but still consume the event).
+          e.preventDefault();
+          e.stopPropagation();
+          clearHoverTimer();
+          sub.setOpen(true);
+        }
+      }}
       tabIndex={-1}
     >
       <span>{children}</span>
@@ -208,9 +218,39 @@ function SubTrigger({ children }: { children: ReactNode }): JSX.Element {
 
 function SubContent({ children }: { children: ReactNode }): JSX.Element | null {
   const sub = useSubCtx();
+  const contentRef = useRef<HTMLDivElement | null>(null);
+
+  // After opening, move focus to the first non-disabled item inside the
+  // submenu so ArrowDown / ArrowUp cycle within it via the existing
+  // window-level handler (which scopes off menuRef and finds the focused
+  // item via document.activeElement-relative logic).
+  useEffect(() => {
+    if (!sub.open) return;
+    const first = contentRef.current?.querySelector(
+      '[data-menu-item]:not([data-disabled])',
+    ) as HTMLElement | null;
+    first?.focus();
+  }, [sub.open]);
+
   if (!sub.open) return null;
   return (
-    <div role="menu" data-submenu-content>
+    <div
+      ref={contentRef}
+      role="menu"
+      data-submenu-content
+      onKeyDown={(e) => {
+        if (e.key === 'ArrowLeft') {
+          // Close the submenu and return focus to the parent SubTrigger.
+          // Stop propagation so the root window-level handler doesn't react.
+          e.preventDefault();
+          e.stopPropagation();
+          sub.setOpen(false);
+          sub.triggerRef.current?.focus();
+        }
+        // Escape: intentionally NOT stopped — the root window-level handler
+        // in useContextMenu closes the whole menu.
+      }}
+    >
       {children}
     </div>
   );
