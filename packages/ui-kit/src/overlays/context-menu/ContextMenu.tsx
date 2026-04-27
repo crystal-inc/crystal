@@ -2,6 +2,7 @@ import {
   createContext,
   use,
   useEffect,
+  useLayoutEffect,
   useRef,
   useState,
   type ReactNode,
@@ -12,6 +13,8 @@ import { Portal } from '../Portal';
 import { useContextMenu } from './useContextMenu';
 import { useAnchorPosition } from '../../hooks/useAnchorPosition';
 import { cn } from '../../utils/cn';
+
+const SUBMENU_MIN_WIDTH = 200;
 
 interface ContextMenuContextValue {
   state: {
@@ -219,6 +222,47 @@ function SubTrigger({ children }: { children: ReactNode }): JSX.Element {
 function SubContent({ children }: { children: ReactNode }): JSX.Element | null {
   const sub = useSubCtx();
   const contentRef = useRef<HTMLDivElement | null>(null);
+  const [pos, setPos] = useState<{ left: number; top: number } | null>(null);
+
+  // Compute portal position from the trigger's bounding rect. Default opens
+  // to the right of the trigger; flips to the left if the right edge would
+  // overflow the viewport.
+  useLayoutEffect(() => {
+    if (!sub.open) {
+      setPos(null);
+      return;
+    }
+    const updatePos = () => {
+      const trigger = sub.triggerRef.current;
+      if (!trigger) return;
+      const r = trigger.getBoundingClientRect();
+      let left = r.right;
+      const top = r.top;
+      if (left + SUBMENU_MIN_WIDTH > window.innerWidth) {
+        left = r.left - SUBMENU_MIN_WIDTH;
+      }
+      setPos({ left, top });
+    };
+    updatePos();
+  }, [sub.open, sub.triggerRef]);
+
+  // Recompute on viewport resize while the submenu is open.
+  useEffect(() => {
+    if (!sub.open) return;
+    const updatePos = () => {
+      const trigger = sub.triggerRef.current;
+      if (!trigger) return;
+      const r = trigger.getBoundingClientRect();
+      let left = r.right;
+      const top = r.top;
+      if (left + SUBMENU_MIN_WIDTH > window.innerWidth) {
+        left = r.left - SUBMENU_MIN_WIDTH;
+      }
+      setPos({ left, top });
+    };
+    window.addEventListener('resize', updatePos);
+    return () => window.removeEventListener('resize', updatePos);
+  }, [sub.open, sub.triggerRef]);
 
   // After opening, move focus to the first non-disabled item inside the
   // submenu so ArrowDown / ArrowUp cycle within it via the existing
@@ -232,27 +276,40 @@ function SubContent({ children }: { children: ReactNode }): JSX.Element | null {
     first?.focus();
   }, [sub.open]);
 
-  if (!sub.open) return null;
+  if (!sub.open || !pos) return null;
   return (
-    <div
-      ref={contentRef}
-      role="menu"
-      data-submenu-content
-      onKeyDown={(e) => {
-        if (e.key === 'ArrowLeft') {
-          // Close the submenu and return focus to the parent SubTrigger.
-          // Stop propagation so the root window-level handler doesn't react.
-          e.preventDefault();
-          e.stopPropagation();
-          sub.setOpen(false);
-          sub.triggerRef.current?.focus();
-        }
-        // Escape: intentionally NOT stopped — the root window-level handler
-        // in useContextMenu closes the whole menu.
-      }}
-    >
-      {children}
-    </div>
+    <Portal>
+      <div
+        ref={contentRef}
+        role="menu"
+        data-submenu-content
+        className="fixed z-50 py-1 rounded-lg"
+        style={{
+          left: pos.left,
+          top: pos.top,
+          minWidth: SUBMENU_MIN_WIDTH,
+          background: 'var(--glass-bg)',
+          backdropFilter: 'blur(var(--glass-blur)) saturate(180%)',
+          WebkitBackdropFilter: 'blur(var(--glass-blur)) saturate(180%)',
+          border: '0.5px solid var(--glass-border)',
+          boxShadow: 'var(--glass-shadow)',
+        }}
+        onKeyDown={(e) => {
+          if (e.key === 'ArrowLeft') {
+            // Close the submenu and return focus to the parent SubTrigger.
+            // Stop propagation so the root window-level handler doesn't react.
+            e.preventDefault();
+            e.stopPropagation();
+            sub.setOpen(false);
+            sub.triggerRef.current?.focus();
+          }
+          // Escape: intentionally NOT stopped — the root window-level handler
+          // in useContextMenu closes the whole menu.
+        }}
+      >
+        {children}
+      </div>
+    </Portal>
   );
 }
 

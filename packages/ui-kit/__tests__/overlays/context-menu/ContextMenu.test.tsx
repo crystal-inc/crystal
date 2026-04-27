@@ -292,3 +292,44 @@ describe('ContextMenu submenu keyboard nav', () => {
     expect(document.body.textContent).not.toContain('Width');
   });
 });
+
+describe('ContextMenu submenu portal target', () => {
+  function keyDown(target: Element, key: string) {
+    const event = new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true });
+    act(() => {
+      target.dispatchEvent(event);
+    });
+  }
+
+  it('renders SubContent into document.body via portal, outside the root menu Content', () => {
+    mount(
+      <ContextMenu>
+        <ContextMenu.Trigger>
+          <div data-testid="trigger">right-click me</div>
+        </ContextMenu.Trigger>
+        <ContextMenu.Content>
+          <ContextMenu.Sub>
+            <ContextMenu.SubTrigger>Sizing</ContextMenu.SubTrigger>
+            <ContextMenu.SubContent>
+              <ContextMenu.Item onSelect={() => {}}>Width</ContextMenu.Item>
+            </ContextMenu.SubContent>
+          </ContextMenu.Sub>
+        </ContextMenu.Content>
+      </ContextMenu>,
+    );
+
+    rightClick(document.querySelector('[data-testid="trigger"]')!);
+    const subTrigger = document.querySelector('[data-submenu-trigger]') as HTMLElement;
+    subTrigger.focus();
+    keyDown(subTrigger, 'ArrowRight');
+
+    const subContent = document.body.querySelector(
+      '[role="menu"][data-submenu-content]',
+    ) as HTMLElement | null;
+    expect(subContent).not.toBeNull();
+
+    // The SubContent should be a direct portal target on document.body, not
+    // nested inside the SubTrigger (which lives inside the root menu Content).
+    expect(subTrigger.contains(subContent)).toBe(false);
+  });
+});
