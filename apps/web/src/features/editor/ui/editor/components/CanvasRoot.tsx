@@ -4,7 +4,7 @@ import { createStateProvider } from '@/features/editor/core/engine/stateProvider
 import { presenceProvider } from '@/features/editor/core/engine/presenceProvider';
 import { CanvasContext, type CanvasContextValue } from '../canvas/CanvasContext';
 import { loadGoogleFont } from '@/features/editor/core/fonts/loadFont';
-import { useMountEffect } from '@repo/shared/react/useMountEffect';
+import { useMountEffect } from '@repo/shared/react';
 
 /** PixiJS canvas container — engine lifecycle, drag detection, provides CanvasContext. */
 export function EditorCanvasRoot({ children }: { children?: ReactNode }) {

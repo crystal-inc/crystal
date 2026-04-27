@@ -10,11 +10,10 @@ import {
   type JSX,
 } from 'react';
 import { ChevronRight } from 'lucide-react';
-import { useDebouncedCallback } from '@repo/shared/react/useDebouncedCallback';
+import { useDebouncedCallback, useWindowEvent } from '@repo/shared/react';
 import { Portal } from '../Portal';
 import { useContextMenu } from './useContextMenu';
 import { useAnchorPosition } from '../../hooks/useAnchorPosition';
-import { useWindowEvent } from '../../hooks';
 import { cn } from '../../utils/cn';
 
 const SUBMENU_MIN_WIDTH = 200;

@@ -20,7 +20,7 @@ import { Persistence } from '../persistence/Persistence';
 import { Undo } from '../undo/Undo';
 import { VariableStore, SET_VARIABLES } from '@repo/engine/variables';
 import { WorkspacePage } from './WorkspacePage';
-import { createRefCountedPool } from '@repo/shared/utils/refCountedPool';
+import { createRefCountedPool } from '@repo/shared';
 import { transact, type LocalOrigin } from '@repo/engine/scene';
 import { indexAfter } from '@repo/engine/scene';
 import {

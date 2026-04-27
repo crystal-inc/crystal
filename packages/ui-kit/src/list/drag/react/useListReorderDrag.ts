@@ -1,5 +1,5 @@
 import { useState, useMemo, useCallback, useEffect } from 'react';
-import { useWindowEvent } from '../../../hooks';
+import { useWindowEvent } from '@repo/shared/react';
 import { ListReorderController, type ReorderDropIntent } from '../core/ListReorderController';
 import type { DragEndEvent } from '../core/types';
 

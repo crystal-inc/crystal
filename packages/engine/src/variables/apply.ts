@@ -1,4 +1,4 @@
-import { generateId } from '@repo/shared/utils/id';
+import { generateId } from '@repo/shared';
 import type { VariableType } from './types';
 import type { BaseNode } from '../nodes/types';
 import type { BindingTarget } from './binding/targets';

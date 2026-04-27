@@ -1,4 +1,4 @@
-import { generateId } from '@repo/shared/utils/id';
+import { generateId } from '@repo/shared';
 import type { BaseNode } from '@repo/engine/nodes';
 import { hasComponent } from '@repo/engine/nodes';
 import type { CompositeBindingLeg } from './types';

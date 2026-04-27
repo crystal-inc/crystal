@@ -18,7 +18,7 @@ import {
   type SerializedVariableStore,
   type ImportReport,
 } from '@repo/engine/variables';
-import { generateId } from '@repo/shared/utils/id';
+import { generateId } from '@repo/shared';
 import type { WorkspaceDoc } from '@repo/workspace';
 import { propagateVariableModeChange } from './propagation';
 

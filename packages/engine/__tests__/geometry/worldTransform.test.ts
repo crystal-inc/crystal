@@ -6,7 +6,7 @@ import {
 } from '../../src/geometry/worldTransform';
 import { WorldTransformCache } from '../../src/geometry/WorldTransformCache';
 import { createNode } from '../../src/nodes/factory';
-import { setIdGenerator } from '@repo/shared/utils/id';
+import { setIdGenerator } from '@repo/shared';
 
 let counter = 0;
 beforeEach(() => {

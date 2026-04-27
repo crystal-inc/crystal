@@ -28,7 +28,7 @@ import {
   WorkspacePage,
   createWorkspaceIndex,
 } from '@repo/workspace';
-import { useMountEffect } from '@repo/shared/react/useMountEffect';
+import { useMountEffect } from '@repo/shared/react';
 import { setCurrentDoc } from '../engine/currentDoc';
 import { attachSceneGraph } from '../stores/scene';
 import { useActivePageStore } from '../stores/activePage';

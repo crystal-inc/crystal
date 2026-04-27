@@ -1,4 +1,4 @@
-import { generateId } from '@repo/shared/utils/id';
+import { generateId } from '@repo/shared';
 import type { FigmaBlob, FigmaNodeChange as NodeChange } from './parseFigFile';
 import type { FigmaTreeNode } from './buildTree';
 import { convertTransform } from './convertTransform';
