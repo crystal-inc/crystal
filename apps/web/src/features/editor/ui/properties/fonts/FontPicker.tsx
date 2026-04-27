@@ -2,7 +2,7 @@ import { useState, useRef } from 'react';
 import { FONT_LIST, FONT_CATEGORIES, type FontCategory } from '@/features/editor/core/fonts/fontList';
 import { loadGoogleFont, loadGoogleFontPreview } from '@/features/editor/core/fonts/loadFont';
 import { useClickOutside } from '@/shared/hooks/useClickOutside';
-import { useMountEffect } from '@/shared/hooks/useMountEffect';
+import { useMountEffect } from '@repo/shared/react/useMountEffect';
 
 interface FontPickerProps {
   value: string;

@@ -26,7 +26,7 @@
  */
 
 import { useSyncExternalStore, useMemo, useRef } from 'react';
-import { useMountEffect } from '@/shared/hooks/useMountEffect';
+import { useMountEffect } from '@repo/shared/react/useMountEffect';
 import type { WorkspaceDoc, UndoEvent } from '@repo/workspace';
 import { useSelectionStore } from '../stores/selection';
 import { useEditingStore } from '../stores/editing';

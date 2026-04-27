@@ -1,5 +1,5 @@
 import { useRef } from 'react';
-import { useMountEffect } from '@/shared/hooks/useMountEffect';
+import { useMountEffect } from '@repo/shared/react/useMountEffect';
 import { createPortal } from 'react-dom';
 import { Search } from 'lucide-react';
 import type { BindingTarget, VariableType } from '@repo/engine/variables';
