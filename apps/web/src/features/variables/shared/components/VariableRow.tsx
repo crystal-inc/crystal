@@ -81,6 +81,14 @@ const EFFECT_FIELD_LABEL: Record<string, string> = {
   spread: 'Shadow Spread',
 };
 
+const LAYOUT_FIELD_LABEL: Record<string, string> = {
+  paddingTop: 'Padding Top',
+  paddingRight: 'Padding Right',
+  paddingBottom: 'Padding Bottom',
+  paddingLeft: 'Padding Left',
+  gap: 'Gap',
+};
+
 /**
  * Builds human labels for every applicable target. Numbers fills / strokes
  * / effects when there's more than one of the same kind so the menu reads
@@ -124,6 +132,10 @@ function buildTargetLabels(targets: readonly BindingTarget[]): string[] {
         return TEXT_FIELD_LABEL[target.field] ?? target.field;
       case 'transform':
         return TRANSFORM_FIELD_LABEL[target.field] ?? target.field;
+      case 'layout':
+        return LAYOUT_FIELD_LABEL[target.field] ?? target.field;
+      case 'borderSide':
+        return `Border ${target.side} ${target.aspect}`;
     }
   });
 }
