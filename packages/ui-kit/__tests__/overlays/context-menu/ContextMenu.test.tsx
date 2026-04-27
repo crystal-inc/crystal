@@ -301,3 +301,82 @@ describe('ContextMenu submenu portal target', () => {
     expect(subTrigger.contains(subContent)).toBe(false);
   });
 });
+
+describe('ContextMenu submenu nesting', () => {
+  it('supports 3-level nesting via React context shadowing — each level has independent open state', () => {
+    render(
+      <ContextMenu>
+        <ContextMenu.Trigger>
+          <div data-testid="trigger">right-click me</div>
+        </ContextMenu.Trigger>
+        <ContextMenu.Content>
+          <ContextMenu.Sub>
+            <ContextMenu.SubTrigger>Lvl1</ContextMenu.SubTrigger>
+            <ContextMenu.SubContent>
+              <ContextMenu.Sub>
+                <ContextMenu.SubTrigger>Lvl2</ContextMenu.SubTrigger>
+                <ContextMenu.SubContent>
+                  <ContextMenu.Sub>
+                    <ContextMenu.SubTrigger>Lvl3</ContextMenu.SubTrigger>
+                    <ContextMenu.SubContent>
+                      <ContextMenu.Item onSelect={() => {}}>Leaf</ContextMenu.Item>
+                    </ContextMenu.SubContent>
+                  </ContextMenu.Sub>
+                </ContextMenu.SubContent>
+              </ContextMenu.Sub>
+            </ContextMenu.SubContent>
+          </ContextMenu.Sub>
+        </ContextMenu.Content>
+      </ContextMenu>,
+    );
+
+    // Right-click to open root menu.
+    fireEvent.contextMenu(screen.getByTestId('trigger'));
+    expect(screen.getByText('Lvl1')).toBeDefined();
+    // Lvl2 / Lvl3 / Leaf NOT yet visible — only Lvl1 SubTrigger is in root.
+    expect(screen.queryByText('Lvl2')).toBeNull();
+    expect(screen.queryByText('Lvl3')).toBeNull();
+    expect(screen.queryByText('Leaf')).toBeNull();
+
+    // Open Lvl1 by ArrowRight on its trigger.
+    const lvl1Trigger = document.querySelector('[data-submenu-trigger]') as HTMLElement;
+    lvl1Trigger.focus();
+    fireEvent.keyDown(lvl1Trigger, { key: 'ArrowRight' });
+    expect(screen.getByText('Lvl2')).toBeDefined();
+    expect(screen.queryByText('Lvl3')).toBeNull();
+    expect(screen.queryByText('Leaf')).toBeNull();
+
+    // Open Lvl2.
+    // Two SubTriggers exist now (Lvl1 and Lvl2). The newest is the
+    // most-recently rendered Lvl2 trigger; pick by text content.
+    const triggers = Array.from(document.querySelectorAll('[data-submenu-trigger]')) as HTMLElement[];
+    const lvl2Trigger = triggers.find((el) => el.textContent?.includes('Lvl2'))!;
+    lvl2Trigger.focus();
+    fireEvent.keyDown(lvl2Trigger, { key: 'ArrowRight' });
+    expect(screen.getByText('Lvl3')).toBeDefined();
+    expect(screen.queryByText('Leaf')).toBeNull();
+
+    // Open Lvl3.
+    const triggers2 = Array.from(document.querySelectorAll('[data-submenu-trigger]')) as HTMLElement[];
+    const lvl3Trigger = triggers2.find((el) => el.textContent?.includes('Lvl3'))!;
+    lvl3Trigger.focus();
+    fireEvent.keyDown(lvl3Trigger, { key: 'ArrowRight' });
+    expect(screen.getByText('Leaf')).toBeDefined();
+
+    // Three independent SubContent panels are now open (Lvl1, Lvl2, Lvl3
+    // SubContents). React's context shadowing means each <Sub> has its own
+    // open-state context; closing the deepest one leaves the rest open.
+    const subContents = document.querySelectorAll('[data-submenu-content]');
+    expect(subContents.length).toBe(3);
+
+    // Close Lvl3 with ArrowLeft from inside its SubContent.
+    const lvl3Content = Array.from(subContents).find((el) => el.textContent?.includes('Leaf'))!;
+    fireEvent.keyDown(lvl3Content, { key: 'ArrowLeft' });
+
+    expect(screen.queryByText('Leaf')).toBeNull();
+    // Lvl2 + Lvl1 panels remain open — proves independent open state.
+    expect(screen.getByText('Lvl3')).toBeDefined();
+    expect(screen.getByText('Lvl2')).toBeDefined();
+    expect(screen.getByText('Lvl1')).toBeDefined();
+  });
+});
