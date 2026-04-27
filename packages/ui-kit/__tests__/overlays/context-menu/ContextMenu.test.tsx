@@ -1,72 +1,14 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { act } from 'react';
-import { createRoot, type Root } from 'react-dom/client';
+import { act, fireEvent, render, screen } from '@testing-library/react';
 import { ContextMenu } from '../../../src/overlays/context-menu/ContextMenu';
 
-let container: HTMLDivElement | null = null;
-let root: Root | null = null;
-
 afterEach(() => {
-  if (root) {
-    act(() => {
-      root!.unmount();
-    });
-    root = null;
-  }
-  if (container) {
-    container.remove();
-    container = null;
-  }
+  // RTL auto-cleans up between tests, but be explicit about timer state.
 });
-
-function mount(element: React.ReactNode) {
-  container = document.createElement('div');
-  document.body.appendChild(container);
-  root = createRoot(container);
-  act(() => {
-    root!.render(element);
-  });
-}
-
-function rightClick(target: Element) {
-  const event = new MouseEvent('contextmenu', {
-    bubbles: true,
-    cancelable: true,
-    clientX: 50,
-    clientY: 50,
-  });
-  act(() => {
-    target.dispatchEvent(event);
-  });
-}
-
-// React maps onMouseEnter / onMouseLeave to native mouseover / mouseout with a
-// `relatedTarget` outside the element. Synthesize that here.
-function mouseEnter(target: Element) {
-  const event = new MouseEvent('mouseover', {
-    bubbles: true,
-    cancelable: true,
-    relatedTarget: document.body,
-  });
-  act(() => {
-    target.dispatchEvent(event);
-  });
-}
-
-function mouseLeave(target: Element) {
-  const event = new MouseEvent('mouseout', {
-    bubbles: true,
-    cancelable: true,
-    relatedTarget: document.body,
-  });
-  act(() => {
-    target.dispatchEvent(event);
-  });
-}
 
 describe('ContextMenu submenu compound parts', () => {
   it('renders SubTrigger when menu is open and keeps SubContent hidden initially', () => {
-    mount(
+    render(
       <ContextMenu>
         <ContextMenu.Trigger>
           <div data-testid="trigger">right-click me</div>
@@ -84,16 +26,15 @@ describe('ContextMenu submenu compound parts', () => {
       </ContextMenu>,
     );
 
-    const trigger = document.querySelector('[data-testid="trigger"]');
-    expect(trigger).not.toBeNull();
-    rightClick(trigger!);
+    const trigger = screen.getByTestId('trigger');
+    fireEvent.contextMenu(trigger);
 
     // Root menu should now be open and contain the SubTrigger label.
-    expect(document.body.textContent).toContain('Sizing');
+    expect(screen.getByText('Sizing')).toBeDefined();
 
     // SubContent items must NOT be in the DOM yet (closed state).
-    expect(document.body.textContent).not.toContain('Width');
-    expect(document.body.textContent).not.toContain('Height');
+    expect(screen.queryByText('Width')).toBeNull();
+    expect(screen.queryByText('Height')).toBeNull();
   });
 });
 
@@ -107,7 +48,7 @@ describe('ContextMenu submenu hover-open', () => {
   });
 
   it('opens SubContent 150ms after mouseEnter on SubTrigger', () => {
-    mount(
+    render(
       <ContextMenu>
         <ContextMenu.Trigger>
           <div data-testid="trigger">right-click me</div>
@@ -124,35 +65,33 @@ describe('ContextMenu submenu hover-open', () => {
       </ContextMenu>,
     );
 
-    const trigger = document.querySelector('[data-testid="trigger"]');
-    expect(trigger).not.toBeNull();
-    rightClick(trigger!);
+    fireEvent.contextMenu(screen.getByTestId('trigger'));
 
     // Root menu open, SubTrigger present.
     const subTrigger = document.querySelector('[data-submenu-trigger]') as HTMLElement | null;
     expect(subTrigger).not.toBeNull();
 
     // Hover starts the open timer but submenu stays closed immediately.
-    mouseEnter(subTrigger!);
-    expect(document.body.textContent).not.toContain('Width');
-    expect(document.body.textContent).not.toContain('Height');
+    fireEvent.mouseEnter(subTrigger!);
+    expect(screen.queryByText('Width')).toBeNull();
+    expect(screen.queryByText('Height')).toBeNull();
 
     // Advance just under 150ms — still closed.
     act(() => {
       vi.advanceTimersByTime(149);
     });
-    expect(document.body.textContent).not.toContain('Width');
+    expect(screen.queryByText('Width')).toBeNull();
 
     // Cross the 150ms threshold — submenu opens.
     act(() => {
       vi.advanceTimersByTime(1);
     });
-    expect(document.body.textContent).toContain('Width');
-    expect(document.body.textContent).toContain('Height');
+    expect(screen.getByText('Width')).toBeDefined();
+    expect(screen.getByText('Height')).toBeDefined();
   });
 
   it('mouseLeave before 150ms cancels the pending open', () => {
-    mount(
+    render(
       <ContextMenu>
         <ContextMenu.Trigger>
           <div data-testid="trigger">right-click me</div>
@@ -168,33 +107,26 @@ describe('ContextMenu submenu hover-open', () => {
       </ContextMenu>,
     );
 
-    rightClick(document.querySelector('[data-testid="trigger"]')!);
+    fireEvent.contextMenu(screen.getByTestId('trigger'));
     const subTrigger = document.querySelector('[data-submenu-trigger]') as HTMLElement;
 
-    mouseEnter(subTrigger);
+    fireEvent.mouseEnter(subTrigger);
     act(() => {
       vi.advanceTimersByTime(100);
     });
-    mouseLeave(subTrigger);
+    fireEvent.mouseLeave(subTrigger);
     act(() => {
       vi.advanceTimersByTime(500);
     });
 
     // Submenu should never have opened.
-    expect(document.body.textContent).not.toContain('Width');
+    expect(screen.queryByText('Width')).toBeNull();
   });
 });
 
 describe('ContextMenu submenu keyboard nav', () => {
-  function keyDown(target: Element, key: string) {
-    const event = new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true });
-    act(() => {
-      target.dispatchEvent(event);
-    });
-  }
-
   it('opens submenu on ArrowRight when SubTrigger is focused', () => {
-    mount(
+    render(
       <ContextMenu>
         <ContextMenu.Trigger>
           <div data-testid="trigger">right-click me</div>
@@ -211,20 +143,20 @@ describe('ContextMenu submenu keyboard nav', () => {
       </ContextMenu>,
     );
 
-    rightClick(document.querySelector('[data-testid="trigger"]')!);
+    fireEvent.contextMenu(screen.getByTestId('trigger'));
     const subTrigger = document.querySelector('[data-submenu-trigger]') as HTMLElement;
     expect(subTrigger).not.toBeNull();
 
     // Focus the SubTrigger and press ArrowRight.
     subTrigger.focus();
-    keyDown(subTrigger, 'ArrowRight');
+    fireEvent.keyDown(subTrigger, { key: 'ArrowRight' });
 
-    expect(document.body.textContent).toContain('Width');
-    expect(document.body.textContent).toContain('Height');
+    expect(screen.getByText('Width')).toBeDefined();
+    expect(screen.getByText('Height')).toBeDefined();
   });
 
   it('closes submenu on ArrowLeft from inside SubContent', () => {
-    mount(
+    render(
       <ContextMenu>
         <ContextMenu.Trigger>
           <div data-testid="trigger">right-click me</div>
@@ -241,27 +173,27 @@ describe('ContextMenu submenu keyboard nav', () => {
       </ContextMenu>,
     );
 
-    rightClick(document.querySelector('[data-testid="trigger"]')!);
+    fireEvent.contextMenu(screen.getByTestId('trigger'));
     const subTrigger = document.querySelector('[data-submenu-trigger]') as HTMLElement;
     subTrigger.focus();
-    keyDown(subTrigger, 'ArrowRight');
+    fireEvent.keyDown(subTrigger, { key: 'ArrowRight' });
 
     const subContent = document.querySelector('[data-submenu-content]') as HTMLElement;
     expect(subContent).not.toBeNull();
-    expect(document.body.textContent).toContain('Width');
+    expect(screen.getByText('Width')).toBeDefined();
 
     // ArrowLeft inside SubContent — submenu closes, focus returns to SubTrigger.
-    keyDown(subContent, 'ArrowLeft');
+    fireEvent.keyDown(subContent, { key: 'ArrowLeft' });
 
-    expect(document.body.textContent).not.toContain('Width');
-    expect(document.body.textContent).not.toContain('Height');
+    expect(screen.queryByText('Width')).toBeNull();
+    expect(screen.queryByText('Height')).toBeNull();
     expect(document.activeElement).toBe(subTrigger);
     // Root menu must still be open.
-    expect(document.body.textContent).toContain('Sizing');
+    expect(screen.getByText('Sizing')).toBeDefined();
   });
 
   it('Escape from submenu closes the whole menu (root + sub)', () => {
-    mount(
+    render(
       <ContextMenu>
         <ContextMenu.Trigger>
           <div data-testid="trigger">right-click me</div>
@@ -277,33 +209,26 @@ describe('ContextMenu submenu keyboard nav', () => {
       </ContextMenu>,
     );
 
-    rightClick(document.querySelector('[data-testid="trigger"]')!);
+    fireEvent.contextMenu(screen.getByTestId('trigger'));
     const subTrigger = document.querySelector('[data-submenu-trigger]') as HTMLElement;
     subTrigger.focus();
-    keyDown(subTrigger, 'ArrowRight');
+    fireEvent.keyDown(subTrigger, { key: 'ArrowRight' });
 
     const subContent = document.querySelector('[data-submenu-content]') as HTMLElement;
     expect(subContent).not.toBeNull();
 
     // Escape from inside the submenu should close BOTH (it bubbles to window-level handler).
-    keyDown(subContent, 'Escape');
+    fireEvent.keyDown(subContent, { key: 'Escape' });
 
-    expect(document.body.textContent).not.toContain('Sizing');
-    expect(document.body.textContent).not.toContain('Width');
+    expect(screen.queryByText('Sizing')).toBeNull();
+    expect(screen.queryByText('Width')).toBeNull();
   });
 });
 
 describe('ContextMenu submenu mouse selection', () => {
-  function keyDown(target: Element, key: string) {
-    const event = new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true });
-    act(() => {
-      target.dispatchEvent(event);
-    });
-  }
-
   it('fires onSelect and closes when a portalled SubContent item is clicked with the mouse', () => {
     const onWidth = vi.fn();
-    mount(
+    render(
       <ContextMenu>
         <ContextMenu.Trigger>
           <div data-testid="trigger">right-click me</div>
@@ -320,10 +245,10 @@ describe('ContextMenu submenu mouse selection', () => {
       </ContextMenu>,
     );
 
-    rightClick(document.querySelector('[data-testid="trigger"]')!);
+    fireEvent.contextMenu(screen.getByTestId('trigger'));
     const subTrigger = document.querySelector('[data-submenu-trigger]') as HTMLElement;
     subTrigger.focus();
-    keyDown(subTrigger, 'ArrowRight');
+    fireEvent.keyDown(subTrigger, { key: 'ArrowRight' });
 
     // Submenu is open and Width item exists in the portal.
     const widthItem = Array.from(
@@ -333,32 +258,19 @@ describe('ContextMenu submenu mouse selection', () => {
 
     // Simulate the real browser sequence: pointerdown (which used to trigger
     // outside-click → close), then click (which fires onSelect).
-    act(() => {
-      widthItem!.dispatchEvent(
-        new PointerEvent('pointerdown', { bubbles: true, cancelable: true }),
-      );
-    });
-    act(() => {
-      widthItem!.click();
-    });
+    fireEvent.pointerDown(widthItem!);
+    fireEvent.click(widthItem!);
 
     expect(onWidth).toHaveBeenCalledTimes(1);
     // After selection, the whole menu should be closed.
-    expect(document.body.textContent).not.toContain('Sizing');
-    expect(document.body.textContent).not.toContain('Width');
+    expect(screen.queryByText('Sizing')).toBeNull();
+    expect(screen.queryByText('Width')).toBeNull();
   });
 });
 
 describe('ContextMenu submenu portal target', () => {
-  function keyDown(target: Element, key: string) {
-    const event = new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true });
-    act(() => {
-      target.dispatchEvent(event);
-    });
-  }
-
   it('renders SubContent into document.body via portal, outside the root menu Content', () => {
-    mount(
+    render(
       <ContextMenu>
         <ContextMenu.Trigger>
           <div data-testid="trigger">right-click me</div>
@@ -374,10 +286,10 @@ describe('ContextMenu submenu portal target', () => {
       </ContextMenu>,
     );
 
-    rightClick(document.querySelector('[data-testid="trigger"]')!);
+    fireEvent.contextMenu(screen.getByTestId('trigger'));
     const subTrigger = document.querySelector('[data-submenu-trigger]') as HTMLElement;
     subTrigger.focus();
-    keyDown(subTrigger, 'ArrowRight');
+    fireEvent.keyDown(subTrigger, { key: 'ArrowRight' });
 
     const subContent = document.body.querySelector(
       '[role="menu"][data-submenu-content]',
