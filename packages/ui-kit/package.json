@@ -46,6 +46,7 @@
   },
   "dependencies": {
     "@repo/paint": "workspace:*",
+    "@repo/shared": "workspace:*",
     "clsx": "^2.1.1",
     "lucide-react": "^0.577.0",
     "react": "^19.2.0",

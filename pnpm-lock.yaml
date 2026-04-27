@@ -357,6 +357,9 @@ importers:
       '@repo/paint':
         specifier: workspace:*
         version: link:../paint
+      '@repo/shared':
+        specifier: workspace:*
+        version: link:../shared
       clsx:
         specifier: ^2.1.1
         version: 2.1.1
