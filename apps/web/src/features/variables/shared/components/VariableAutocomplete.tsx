@@ -1,5 +1,5 @@
 import { useState, useRef, useMemo } from 'react';
-import { useDebouncedCallback } from '@repo/shared/react/useDebouncedCallback';
+import { useDebouncedCallback } from '@repo/shared/react';
 import { useVariableSets, useVariableVersion } from '../hooks';
 import { useWorkspaceDoc } from '@/features/editor/core/workspace/WorkspaceDocContext';
 import type { VariableType } from '@repo/engine/variables';

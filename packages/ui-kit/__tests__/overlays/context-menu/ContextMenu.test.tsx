@@ -2,10 +2,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { ContextMenu } from '../../../src/overlays/context-menu/ContextMenu';
 
-afterEach(() => {
-  // RTL auto-cleans up between tests, but be explicit about timer state.
-});
-
 describe('ContextMenu submenu compound parts', () => {
   it('renders SubTrigger when menu is open and keeps SubContent hidden initially', () => {
     render(

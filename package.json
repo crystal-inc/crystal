@@ -32,6 +32,8 @@
     "postinstall": "pnpm run sync:rules"
   },
   "devDependencies": {
+    "@testing-library/dom": "^10.4.0",
+    "@testing-library/react": "^16.1.0",
     "fast-check": "^4.7.0",
     "prettier": "^3.7.4",
     "turbo": "^2.8.17",

@@ -1,9 +1,9 @@
 import { useCallback, useMemo, useRef, useState } from 'react';
-import { useMountEffect } from '@repo/shared/react/useMountEffect';
+import { useMountEffect } from '@repo/shared/react';
 import { Plus, ChevronDown, ChevronRight } from 'lucide-react';
 import { DragProvider } from '@repo/ui-kit/list/drag';
 import { RenameDuplicateDeleteMenu } from '@/shared/components/RenameDuplicateDeleteMenu';
-import { generateId } from '@repo/shared/utils/id';
+import { generateId } from '@repo/shared';
 import {
   useVariableSets,
   useVariableActions,

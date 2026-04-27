@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach } from 'vitest';
 import { createNode, createImageNode } from '../../src/nodes/factory';
-import { setIdGenerator } from '@repo/shared/utils/id';
+import { setIdGenerator } from '@repo/shared';
 import { hasComponent } from '../../src/nodes/guards';
 
 describe('createNode', () => {

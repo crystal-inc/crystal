@@ -6,10 +6,7 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
-    "./utils/id": "./src/utils/id.ts",
-    "./utils/refCountedPool": "./src/utils/refCountedPool.ts",
-    "./react/useMountEffect": "./src/react/useMountEffect.ts",
-    "./react/useDebouncedCallback": "./src/react/useDebouncedCallback.ts"
+    "./react": "./src/react/index.ts"
   },
   "scripts": {
     "test": "vitest run --passWithNoTests",

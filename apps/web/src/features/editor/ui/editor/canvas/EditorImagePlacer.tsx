@@ -4,7 +4,7 @@ import { registerImagePickerInput } from '@/features/editor/core/utils/imagePick
 import { readFileAsDataURL, getImageDimensions } from '@/shared/utils/image';
 import { toWorldPoint, buildImageNode } from './imageNode';
 import { insertNode } from '@/features/editor/core/operations/insertNode';
-import { useKeyDown } from '@/shared/hooks/useKeyDown';
+import { useKeyDown } from '@repo/shared/react';
 
 /** Image placement overlay — shown after selecting an image file. */
 /** Image placement workflow — file picker + click-to-place. */

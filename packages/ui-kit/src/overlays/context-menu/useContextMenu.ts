@@ -1,5 +1,5 @@
 import { useState, useCallback, useRef } from 'react';
-import { useWindowEvent } from '../../hooks/useWindowEvent';
+import { useWindowEvent } from '@repo/shared/react';
 
 interface ContextMenuState {
   isOpen: boolean;

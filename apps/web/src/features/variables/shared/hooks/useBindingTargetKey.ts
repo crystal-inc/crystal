@@ -1,5 +1,5 @@
 import { useRef } from 'react';
-import { generateId } from '@repo/shared/utils/id';
+import { generateId } from '@repo/shared';
 
 /**
  * Stable item-key for a collection item (fill / stroke / effect) that may

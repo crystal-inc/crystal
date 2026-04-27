@@ -5,7 +5,7 @@ import {
   findDropTargetFrame,
 } from '../../src/scene/hierarchy';
 import { createNode } from '../../src/nodes/factory';
-import { setIdGenerator } from '@repo/shared/utils/id';
+import { setIdGenerator } from '@repo/shared';
 
 let counter = 0;
 beforeEach(() => {
