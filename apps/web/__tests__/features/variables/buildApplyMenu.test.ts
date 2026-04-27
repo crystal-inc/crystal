@@ -1,0 +1,161 @@
+import { describe, expect, it } from 'vitest';
+import type { BindingTarget } from '@repo/engine/variables';
+import {
+  buildApplyMenu,
+  type ApplyMenuNode,
+} from '@/features/variables/shared/components/buildApplyMenu';
+
+/** Convenience finder — recursive search by exact label. */
+function findByLabel(nodes: ApplyMenuNode[], label: string): ApplyMenuNode | undefined {
+  for (const n of nodes) {
+    if (n.label === label) return n;
+    if (n.kind === 'sub') {
+      const inner = findByLabel(n.children, label);
+      if (inner) return inner;
+    }
+  }
+  return undefined;
+}
+
+describe('buildApplyMenu', () => {
+  describe('flat (color)', () => {
+    it('returns one item per fill, numbered when there are multiple', () => {
+      const targets: BindingTarget[] = [
+        { kind: 'fill', fillKey: 'a', field: 'paint' },
+        { kind: 'fill', fillKey: 'b', field: 'paint' },
+        { kind: 'stroke', strokeKey: 'c', field: 'paint' },
+      ];
+      const menu = buildApplyMenu('color', targets);
+      expect(menu).toEqual([
+        { kind: 'item', label: 'Fill 1', target: targets[0] },
+        { kind: 'item', label: 'Fill 2', target: targets[1] },
+        { kind: 'item', label: 'Stroke', target: targets[2] },
+      ]);
+    });
+
+    it('flat list — no submenu wrappers', () => {
+      const targets: BindingTarget[] = [
+        { kind: 'fill', fillKey: 'a', field: 'paint' },
+      ];
+      const menu = buildApplyMenu('color', targets);
+      expect(menu.every((n) => n.kind === 'item')).toBe(true);
+    });
+  });
+
+  describe('dimension umbrella', () => {
+    it('groups paddings under a Spacing submenu with All / Horizontal / Vertical aggregates', () => {
+      const top: BindingTarget = { kind: 'layout', field: 'paddingTop' };
+      const right: BindingTarget = { kind: 'layout', field: 'paddingRight' };
+      const bottom: BindingTarget = { kind: 'layout', field: 'paddingBottom' };
+      const left: BindingTarget = { kind: 'layout', field: 'paddingLeft' };
+      const gap: BindingTarget = { kind: 'layout', field: 'gap' };
+
+      const menu = buildApplyMenu('dimension', [top, right, bottom, left, gap]);
+      const spacing = menu.find((n) => n.kind === 'sub' && n.label === 'Spacing');
+      expect(spacing).toBeDefined();
+      expect(spacing!.kind).toBe('sub');
+
+      const all = findByLabel(menu, 'All');
+      expect(all).toBeDefined();
+      expect(all!.kind).toBe('item');
+      // "All" inside Spacing submenu fans out to all 4 paddings (NOT gap).
+      expect((all as Extract<ApplyMenuNode, { kind: 'item' }>).fanout).toEqual([
+        top,
+        right,
+        bottom,
+        left,
+      ]);
+
+      const horizontal = findByLabel(menu, 'Horizontal');
+      expect(horizontal).toBeDefined();
+      expect((horizontal as Extract<ApplyMenuNode, { kind: 'item' }>).fanout).toEqual([
+        left,
+        right,
+      ]);
+
+      const vertical = findByLabel(menu, 'Vertical');
+      expect(vertical).toBeDefined();
+      expect((vertical as Extract<ApplyMenuNode, { kind: 'item' }>).fanout).toEqual([
+        top,
+        bottom,
+      ]);
+    });
+
+    it('groups width/height under Sizing submenu with All aggregate', () => {
+      const w: BindingTarget = { kind: 'transform', field: 'width' };
+      const h: BindingTarget = { kind: 'transform', field: 'height' };
+      const menu = buildApplyMenu('dimension', [w, h]);
+      const sizing = menu.find((n) => n.kind === 'sub' && n.label === 'Sizing');
+      expect(sizing).toBeDefined();
+      const all = findByLabel(menu, 'All');
+      expect(all).toBeDefined();
+      expect((all as Extract<ApplyMenuNode, { kind: 'item' }>).fanout).toEqual([w, h]);
+      // Plus individual Width / Height entries
+      expect(findByLabel(menu, 'Width')).toBeDefined();
+      expect(findByLabel(menu, 'Height')).toBeDefined();
+    });
+
+    it('groups corner radius variants under Border radius submenu', () => {
+      const tl: BindingTarget = { kind: 'cornerRadius', field: 'topLeft' };
+      const tr: BindingTarget = { kind: 'cornerRadius', field: 'topRight' };
+      const all: BindingTarget = { kind: 'cornerRadius', field: 'all' };
+      const menu = buildApplyMenu('dimension', [all, tl, tr]);
+      const sub = menu.find((n) => n.kind === 'sub' && n.label === 'Border radius');
+      expect(sub).toBeDefined();
+      expect(sub!.kind).toBe('sub');
+      const subNode = sub as Extract<ApplyMenuNode, { kind: 'sub' }>;
+      const labels = subNode.children.map((c) => c.label);
+      expect(labels).toEqual(['All', 'Top Left', 'Top Right']);
+    });
+  });
+
+  describe('Border width', () => {
+    it('single stroke width collapses to a flat top-level item', () => {
+      const w: BindingTarget = { kind: 'stroke', strokeKey: 's1', field: 'width' };
+      const menu = buildApplyMenu('dimension', [w]);
+      const item = menu.find((n) => n.label === 'Border width');
+      expect(item).toBeDefined();
+      expect(item!.kind).toBe('item');
+      expect((item as Extract<ApplyMenuNode, { kind: 'item' }>).target).toBe(w);
+    });
+
+    it('multiple stroke widths produce a submenu with numbered children', () => {
+      const w1: BindingTarget = { kind: 'stroke', strokeKey: 's1', field: 'width' };
+      const w2: BindingTarget = { kind: 'stroke', strokeKey: 's2', field: 'width' };
+      const menu = buildApplyMenu('dimension', [w1, w2]);
+      const sub = menu.find((n) => n.label === 'Border width');
+      expect(sub).toBeDefined();
+      expect(sub!.kind).toBe('sub');
+      const subNode = sub as Extract<ApplyMenuNode, { kind: 'sub' }>;
+      expect(subNode.children.map((c) => c.label)).toEqual([
+        'Stroke 1 width',
+        'Stroke 2 width',
+      ]);
+    });
+  });
+
+  describe('number umbrella', () => {
+    it('includes Rotation as flat item', () => {
+      const rot: BindingTarget = { kind: 'transform', field: 'rotation' };
+      const menu = buildApplyMenu('number', [rot]);
+      expect(menu).toEqual([{ kind: 'item', label: 'Rotation', target: rot }]);
+    });
+
+    it('dimension umbrella does NOT surface rotation', () => {
+      const rot: BindingTarget = { kind: 'transform', field: 'rotation' };
+      const menu = buildApplyMenu('dimension', [rot]);
+      expect(menu).toEqual([]);
+    });
+  });
+
+  describe('miscellaneous flat items', () => {
+    it('background blur, X, Y appear as top-level flat items', () => {
+      const bgBlur: BindingTarget = { kind: 'effect', effectKey: 'e1', field: 'radius' };
+      const x: BindingTarget = { kind: 'transform', field: 'x' };
+      const y: BindingTarget = { kind: 'transform', field: 'y' };
+      const menu = buildApplyMenu('dimension', [bgBlur, x, y]);
+      expect(menu.map((n) => n.label)).toEqual(['Background blur', 'X', 'Y']);
+      expect(menu.every((n) => n.kind === 'item')).toBe(true);
+    });
+  });
+});
