@@ -184,3 +184,111 @@ describe('ContextMenu submenu hover-open', () => {
     expect(document.body.textContent).not.toContain('Width');
   });
 });
+
+describe('ContextMenu submenu keyboard nav', () => {
+  function keyDown(target: Element, key: string) {
+    const event = new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true });
+    act(() => {
+      target.dispatchEvent(event);
+    });
+  }
+
+  it('opens submenu on ArrowRight when SubTrigger is focused', () => {
+    mount(
+      <ContextMenu>
+        <ContextMenu.Trigger>
+          <div data-testid="trigger">right-click me</div>
+        </ContextMenu.Trigger>
+        <ContextMenu.Content>
+          <ContextMenu.Sub>
+            <ContextMenu.SubTrigger>Sizing</ContextMenu.SubTrigger>
+            <ContextMenu.SubContent>
+              <ContextMenu.Item onSelect={() => {}}>Width</ContextMenu.Item>
+              <ContextMenu.Item onSelect={() => {}}>Height</ContextMenu.Item>
+            </ContextMenu.SubContent>
+          </ContextMenu.Sub>
+        </ContextMenu.Content>
+      </ContextMenu>,
+    );
+
+    rightClick(document.querySelector('[data-testid="trigger"]')!);
+    const subTrigger = document.querySelector('[data-submenu-trigger]') as HTMLElement;
+    expect(subTrigger).not.toBeNull();
+
+    // Focus the SubTrigger and press ArrowRight.
+    subTrigger.focus();
+    keyDown(subTrigger, 'ArrowRight');
+
+    expect(document.body.textContent).toContain('Width');
+    expect(document.body.textContent).toContain('Height');
+  });
+
+  it('closes submenu on ArrowLeft from inside SubContent', () => {
+    mount(
+      <ContextMenu>
+        <ContextMenu.Trigger>
+          <div data-testid="trigger">right-click me</div>
+        </ContextMenu.Trigger>
+        <ContextMenu.Content>
+          <ContextMenu.Sub>
+            <ContextMenu.SubTrigger>Sizing</ContextMenu.SubTrigger>
+            <ContextMenu.SubContent>
+              <ContextMenu.Item onSelect={() => {}}>Width</ContextMenu.Item>
+              <ContextMenu.Item onSelect={() => {}}>Height</ContextMenu.Item>
+            </ContextMenu.SubContent>
+          </ContextMenu.Sub>
+        </ContextMenu.Content>
+      </ContextMenu>,
+    );
+
+    rightClick(document.querySelector('[data-testid="trigger"]')!);
+    const subTrigger = document.querySelector('[data-submenu-trigger]') as HTMLElement;
+    subTrigger.focus();
+    keyDown(subTrigger, 'ArrowRight');
+
+    const subContent = document.querySelector('[data-submenu-content]') as HTMLElement;
+    expect(subContent).not.toBeNull();
+    expect(document.body.textContent).toContain('Width');
+
+    // ArrowLeft inside SubContent — submenu closes, focus returns to SubTrigger.
+    keyDown(subContent, 'ArrowLeft');
+
+    expect(document.body.textContent).not.toContain('Width');
+    expect(document.body.textContent).not.toContain('Height');
+    expect(document.activeElement).toBe(subTrigger);
+    // Root menu must still be open.
+    expect(document.body.textContent).toContain('Sizing');
+  });
+
+  it('Escape from submenu closes the whole menu (root + sub)', () => {
+    mount(
+      <ContextMenu>
+        <ContextMenu.Trigger>
+          <div data-testid="trigger">right-click me</div>
+        </ContextMenu.Trigger>
+        <ContextMenu.Content>
+          <ContextMenu.Sub>
+            <ContextMenu.SubTrigger>Sizing</ContextMenu.SubTrigger>
+            <ContextMenu.SubContent>
+              <ContextMenu.Item onSelect={() => {}}>Width</ContextMenu.Item>
+            </ContextMenu.SubContent>
+          </ContextMenu.Sub>
+        </ContextMenu.Content>
+      </ContextMenu>,
+    );
+
+    rightClick(document.querySelector('[data-testid="trigger"]')!);
+    const subTrigger = document.querySelector('[data-submenu-trigger]') as HTMLElement;
+    subTrigger.focus();
+    keyDown(subTrigger, 'ArrowRight');
+
+    const subContent = document.querySelector('[data-submenu-content]') as HTMLElement;
+    expect(subContent).not.toBeNull();
+
+    // Escape from inside the submenu should close BOTH (it bubbles to window-level handler).
+    keyDown(subContent, 'Escape');
+
+    expect(document.body.textContent).not.toContain('Sizing');
+    expect(document.body.textContent).not.toContain('Width');
+  });
+});
