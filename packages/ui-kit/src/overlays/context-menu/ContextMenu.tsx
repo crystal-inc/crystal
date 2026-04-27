@@ -1,6 +1,7 @@
 import {
   createContext,
   use,
+  useEffect,
   useRef,
   useState,
   type ReactNode,
@@ -158,8 +159,22 @@ function Sub({ children }: { children: ReactNode }): JSX.Element {
   return <SubCtx value={{ open, setOpen, triggerRef }}>{children}</SubCtx>;
 }
 
+const SUBMENU_HOVER_OPEN_DELAY_MS = 150;
+
 function SubTrigger({ children }: { children: ReactNode }): JSX.Element {
   const sub = useSubCtx();
+  const hoverTimerRef = useRef<number | null>(null);
+
+  const clearHoverTimer = () => {
+    if (hoverTimerRef.current !== null) {
+      window.clearTimeout(hoverTimerRef.current);
+      hoverTimerRef.current = null;
+    }
+  };
+
+  // Cancel any pending open if SubTrigger unmounts mid-hover.
+  useEffect(() => clearHoverTimer, []);
+
   return (
     <button
       ref={sub.triggerRef}
@@ -172,8 +187,17 @@ function SubTrigger({ children }: { children: ReactNode }): JSX.Element {
       )}
       onClick={(e) => {
         e.preventDefault();
+        clearHoverTimer();
         sub.setOpen(!sub.open);
       }}
+      onMouseEnter={() => {
+        clearHoverTimer();
+        hoverTimerRef.current = window.setTimeout(() => {
+          hoverTimerRef.current = null;
+          sub.setOpen(true);
+        }, SUBMENU_HOVER_OPEN_DELAY_MS);
+      }}
+      onMouseLeave={clearHoverTimer}
       tabIndex={-1}
     >
       <span>{children}</span>

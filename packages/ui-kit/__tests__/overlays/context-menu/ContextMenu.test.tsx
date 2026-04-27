@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { ContextMenu } from '../../../src/overlays/context-menu/ContextMenu';
@@ -40,6 +40,30 @@ function rightClick(target: Element) {
   });
 }
 
+// React maps onMouseEnter / onMouseLeave to native mouseover / mouseout with a
+// `relatedTarget` outside the element. Synthesize that here.
+function mouseEnter(target: Element) {
+  const event = new MouseEvent('mouseover', {
+    bubbles: true,
+    cancelable: true,
+    relatedTarget: document.body,
+  });
+  act(() => {
+    target.dispatchEvent(event);
+  });
+}
+
+function mouseLeave(target: Element) {
+  const event = new MouseEvent('mouseout', {
+    bubbles: true,
+    cancelable: true,
+    relatedTarget: document.body,
+  });
+  act(() => {
+    target.dispatchEvent(event);
+  });
+}
+
 describe('ContextMenu submenu compound parts', () => {
   it('renders SubTrigger when menu is open and keeps SubContent hidden initially', () => {
     mount(
@@ -70,5 +94,93 @@ describe('ContextMenu submenu compound parts', () => {
     // SubContent items must NOT be in the DOM yet (closed state).
     expect(document.body.textContent).not.toContain('Width');
     expect(document.body.textContent).not.toContain('Height');
+  });
+});
+
+describe('ContextMenu submenu hover-open', () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it('opens SubContent 150ms after mouseEnter on SubTrigger', () => {
+    mount(
+      <ContextMenu>
+        <ContextMenu.Trigger>
+          <div data-testid="trigger">right-click me</div>
+        </ContextMenu.Trigger>
+        <ContextMenu.Content>
+          <ContextMenu.Sub>
+            <ContextMenu.SubTrigger>Sizing</ContextMenu.SubTrigger>
+            <ContextMenu.SubContent>
+              <ContextMenu.Item onSelect={() => {}}>Width</ContextMenu.Item>
+              <ContextMenu.Item onSelect={() => {}}>Height</ContextMenu.Item>
+            </ContextMenu.SubContent>
+          </ContextMenu.Sub>
+        </ContextMenu.Content>
+      </ContextMenu>,
+    );
+
+    const trigger = document.querySelector('[data-testid="trigger"]');
+    expect(trigger).not.toBeNull();
+    rightClick(trigger!);
+
+    // Root menu open, SubTrigger present.
+    const subTrigger = document.querySelector('[data-submenu-trigger]') as HTMLElement | null;
+    expect(subTrigger).not.toBeNull();
+
+    // Hover starts the open timer but submenu stays closed immediately.
+    mouseEnter(subTrigger!);
+    expect(document.body.textContent).not.toContain('Width');
+    expect(document.body.textContent).not.toContain('Height');
+
+    // Advance just under 150ms — still closed.
+    act(() => {
+      vi.advanceTimersByTime(149);
+    });
+    expect(document.body.textContent).not.toContain('Width');
+
+    // Cross the 150ms threshold — submenu opens.
+    act(() => {
+      vi.advanceTimersByTime(1);
+    });
+    expect(document.body.textContent).toContain('Width');
+    expect(document.body.textContent).toContain('Height');
+  });
+
+  it('mouseLeave before 150ms cancels the pending open', () => {
+    mount(
+      <ContextMenu>
+        <ContextMenu.Trigger>
+          <div data-testid="trigger">right-click me</div>
+        </ContextMenu.Trigger>
+        <ContextMenu.Content>
+          <ContextMenu.Sub>
+            <ContextMenu.SubTrigger>Sizing</ContextMenu.SubTrigger>
+            <ContextMenu.SubContent>
+              <ContextMenu.Item onSelect={() => {}}>Width</ContextMenu.Item>
+            </ContextMenu.SubContent>
+          </ContextMenu.Sub>
+        </ContextMenu.Content>
+      </ContextMenu>,
+    );
+
+    rightClick(document.querySelector('[data-testid="trigger"]')!);
+    const subTrigger = document.querySelector('[data-submenu-trigger]') as HTMLElement;
+
+    mouseEnter(subTrigger);
+    act(() => {
+      vi.advanceTimersByTime(100);
+    });
+    mouseLeave(subTrigger);
+    act(() => {
+      vi.advanceTimersByTime(500);
+    });
+
+    // Submenu should never have opened.
+    expect(document.body.textContent).not.toContain('Width');
   });
 });
