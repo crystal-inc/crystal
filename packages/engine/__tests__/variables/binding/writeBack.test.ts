@@ -1,8 +1,9 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { writeResolvedValue } from '../../../src/variables/binding/writeBack';
 import type { SceneGraph } from '../../../src/scene';
 import { createStandaloneSceneGraph } from '../../../src/testing';
 import { createNode } from '../../../src/nodes/factory';
+import { DEFAULT_LAYOUT_CONFIG } from '../../../src/layout/defaults';
 import type { Fill, Stroke, Effect, RGBA } from '@repo/paint';
 
 /**
@@ -289,6 +290,120 @@ describe('writeResolvedValue', () => {
       const id = addText(graph);
       writeResolvedValue(graph, id, { kind: 'text', field: 'fontFamily' }, 'Roboto');
       expect(graph.getNode(id)?.components.text?.fontFamily).toBe('Roboto');
+    });
+  });
+
+  describe('layout', () => {
+    function addFrameWithLayout(graph: SceneGraph) {
+      const node = createNode('frame', { x: 0, y: 0, width: 200, height: 200 });
+      graph.addNode(node);
+      graph.updateComponent(node.id, 'children', {
+        layout: { ...DEFAULT_LAYOUT_CONFIG, mode: 'horizontal' },
+      });
+      return node.id;
+    }
+
+    it('writes layout.paddingTop into ChildrenComponent.layout', () => {
+      const graph = createStandaloneSceneGraph();
+      const id = addFrameWithLayout(graph);
+      writeResolvedValue(graph, id, { kind: 'layout', field: 'paddingTop' }, 16);
+      expect(graph.getNode(id)?.components.children?.layout?.paddingTop).toBe(16);
+    });
+
+    it('writes all 5 layout fields', () => {
+      const fields = ['paddingTop', 'paddingRight', 'paddingBottom', 'paddingLeft', 'gap'] as const;
+      for (const [i, field] of fields.entries()) {
+        const graph = createStandaloneSceneGraph();
+        const id = addFrameWithLayout(graph);
+        const value = (i + 1) * 4;
+        writeResolvedValue(graph, id, { kind: 'layout', field }, value);
+        expect(graph.getNode(id)?.components.children?.layout?.[field]).toBe(value);
+      }
+    });
+
+    it('preserves other layout fields when writing one', () => {
+      const graph = createStandaloneSceneGraph();
+      const id = addFrameWithLayout(graph);
+      writeResolvedValue(graph, id, { kind: 'layout', field: 'gap' }, 12);
+      const layout = graph.getNode(id)?.components.children?.layout;
+      expect(layout?.gap).toBe(12);
+      expect(layout?.mode).toBe('horizontal');
+      expect(layout?.paddingTop).toBe(0);
+    });
+
+    it('layout writeBack no-ops when frame has no auto-layout', () => {
+      const graph = createStandaloneSceneGraph();
+      const node = createNode('frame', { x: 0, y: 0, width: 200, height: 200 });
+      graph.addNode(node);
+      const v = graph.getVersion();
+
+      writeResolvedValue(graph, node.id, { kind: 'layout', field: 'paddingTop' }, 16);
+
+      expect(graph.getVersion()).toBe(v);
+      expect(graph.getNode(node.id)?.components.children?.layout).toBeFalsy();
+    });
+
+    it('layout writeBack no-ops on a node without children component', () => {
+      const graph = createStandaloneSceneGraph();
+      const node = createNode('rect', { x: 0, y: 0, width: 100, height: 50 });
+      graph.addNode(node);
+      const v = graph.getVersion();
+
+      writeResolvedValue(graph, node.id, { kind: 'layout', field: 'gap' }, 8);
+
+      expect(graph.getVersion()).toBe(v);
+    });
+  });
+
+  describe('borderSide (scaffold)', () => {
+    it('borderSide writeBack is a no-op and warns', () => {
+      const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      const graph = createStandaloneSceneGraph();
+      const id = addRect(graph);
+      const v = graph.getVersion();
+
+      writeResolvedValue(
+        graph,
+        id,
+        { kind: 'borderSide', side: 'top', aspect: 'width' },
+        2,
+      );
+
+      expect(graph.getVersion()).toBe(v);
+      expect(warnSpy).toHaveBeenCalled();
+      warnSpy.mockRestore();
+    });
+  });
+
+  describe('transform.rotation + min/max scaffold', () => {
+    it('writes transform.rotation', () => {
+      const graph = createStandaloneSceneGraph();
+      const id = addRect(graph);
+      writeResolvedValue(graph, id, { kind: 'transform', field: 'rotation' }, 45);
+      expect(graph.getNode(id)?.components.transform.rotation).toBe(45);
+    });
+
+    it('transform.minWidth does not throw (scene model gap)', () => {
+      const graph = createStandaloneSceneGraph();
+      const id = addRect(graph);
+      const before = graph.getNode(id)?.components.transform;
+      expect(() =>
+        writeResolvedValue(graph, id, { kind: 'transform', field: 'minWidth' }, 50),
+      ).not.toThrow();
+      // Existing transform fields must remain intact regardless of whether the
+      // unknown key is silently dropped or stored.
+      const after = graph.getNode(id)?.components.transform;
+      expect(after?.x).toBe(before?.x);
+      expect(after?.width).toBe(before?.width);
+      expect(after?.height).toBe(before?.height);
+    });
+
+    it('transform.maxHeight does not throw (scene model gap)', () => {
+      const graph = createStandaloneSceneGraph();
+      const id = addRect(graph);
+      expect(() =>
+        writeResolvedValue(graph, id, { kind: 'transform', field: 'maxHeight' }, 500),
+      ).not.toThrow();
     });
   });
 
