@@ -7,15 +7,27 @@
   "exports": {
     ".": "./src/index.ts",
     "./utils/id": "./src/utils/id.ts",
-    "./utils/refCountedPool": "./src/utils/refCountedPool.ts"
+    "./utils/refCountedPool": "./src/utils/refCountedPool.ts",
+    "./react/useMountEffect": "./src/react/useMountEffect.ts",
+    "./react/useDebouncedCallback": "./src/react/useDebouncedCallback.ts"
   },
   "scripts": {
     "test": "vitest run --passWithNoTests",
     "test:watch": "vitest --watch",
     "check-types": "tsc --noEmit"
   },
+  "peerDependencies": {
+    "react": "^19.0.0"
+  },
+  "peerDependenciesMeta": {
+    "react": {
+      "optional": true
+    }
+  },
   "devDependencies": {
     "@repo/typescript-config": "workspace:*",
+    "@types/react": "19.2.2",
+    "react": "^19.2.0",
     "typescript": "5.9.2",
     "vitest": "^3.2.1"
   }
