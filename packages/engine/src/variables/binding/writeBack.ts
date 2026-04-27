@@ -25,6 +25,10 @@ export function writeResolvedValue(
 
   switch (target.kind) {
     case 'transform':
+      // Generic dispatch for x/y/width/height/rotation. Min/max width/height
+      // are scaffolded — TransformComponent doesn't carry those fields yet,
+      // so updateComponent silently drops unknown keys until the scene model
+      // + auto-layout sizing constraints land.
       graph.updateComponent(nodeId, 'transform', { [target.field]: narrowNumber(value) });
       break;
 
@@ -116,5 +120,22 @@ export function writeResolvedValue(
       graph.updateComponent(nodeId, 'text', { [engineField]: value });
       break;
     }
+
+    case 'layout': {
+      if (!hasComponent(node, 'children') || !node.components.children.layout) break;
+      const cur = node.components.children.layout;
+      graph.updateComponent(nodeId, 'children', {
+        layout: { ...cur, [target.field]: narrowNumber(value) },
+      });
+      break;
+    }
+
+    case 'borderSide':
+      // TODO: scene model has flat Stroke[] without per-side semantics. When
+      // per-side stroke support lands (T/R/B/L colors and widths), wire here.
+      // Until then this is a typed contract no-op so the contract exists for
+      // future implementation without crashing existing flows.
+      console.warn('borderSide binding not yet supported by scene model', target);
+      break;
   }
 }
