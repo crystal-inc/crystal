@@ -283,6 +283,7 @@ function SubContent({ children }: { children: ReactNode }): JSX.Element | null {
         ref={contentRef}
         role="menu"
         data-submenu-content
+        data-context-menu-portal=""
         className="fixed z-50 py-1 rounded-lg"
         style={{
           left: pos.left,

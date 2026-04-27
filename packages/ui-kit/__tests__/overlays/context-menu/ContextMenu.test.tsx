@@ -293,6 +293,62 @@ describe('ContextMenu submenu keyboard nav', () => {
   });
 });
 
+describe('ContextMenu submenu mouse selection', () => {
+  function keyDown(target: Element, key: string) {
+    const event = new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true });
+    act(() => {
+      target.dispatchEvent(event);
+    });
+  }
+
+  it('fires onSelect and closes when a portalled SubContent item is clicked with the mouse', () => {
+    const onWidth = vi.fn();
+    mount(
+      <ContextMenu>
+        <ContextMenu.Trigger>
+          <div data-testid="trigger">right-click me</div>
+        </ContextMenu.Trigger>
+        <ContextMenu.Content>
+          <ContextMenu.Sub>
+            <ContextMenu.SubTrigger>Sizing</ContextMenu.SubTrigger>
+            <ContextMenu.SubContent>
+              <ContextMenu.Item onSelect={onWidth}>Width</ContextMenu.Item>
+              <ContextMenu.Item onSelect={() => {}}>Height</ContextMenu.Item>
+            </ContextMenu.SubContent>
+          </ContextMenu.Sub>
+        </ContextMenu.Content>
+      </ContextMenu>,
+    );
+
+    rightClick(document.querySelector('[data-testid="trigger"]')!);
+    const subTrigger = document.querySelector('[data-submenu-trigger]') as HTMLElement;
+    subTrigger.focus();
+    keyDown(subTrigger, 'ArrowRight');
+
+    // Submenu is open and Width item exists in the portal.
+    const widthItem = Array.from(
+      document.querySelectorAll('[data-submenu-content] [data-menu-item]'),
+    ).find((el) => el.textContent === 'Width') as HTMLElement | undefined;
+    expect(widthItem).toBeDefined();
+
+    // Simulate the real browser sequence: pointerdown (which used to trigger
+    // outside-click → close), then click (which fires onSelect).
+    act(() => {
+      widthItem!.dispatchEvent(
+        new PointerEvent('pointerdown', { bubbles: true, cancelable: true }),
+      );
+    });
+    act(() => {
+      widthItem!.click();
+    });
+
+    expect(onWidth).toHaveBeenCalledTimes(1);
+    // After selection, the whole menu should be closed.
+    expect(document.body.textContent).not.toContain('Sizing');
+    expect(document.body.textContent).not.toContain('Width');
+  });
+});
+
 describe('ContextMenu submenu portal target', () => {
   function keyDown(target: Element, key: string) {
     const event = new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true });
