@@ -1,9 +1,12 @@
 import {
   createContext,
   use,
+  useRef,
+  useState,
   type ReactNode,
   type JSX,
 } from 'react';
+import { ChevronRight } from 'lucide-react';
 import { Portal } from '../Portal';
 import { useContextMenu } from './useContextMenu';
 import { useAnchorPosition } from '../../hooks/useAnchorPosition';
@@ -132,6 +135,63 @@ function Separator(): JSX.Element {
   return <div className="my-1 h-px bg-foreground/8" />;
 }
 
+// --- Sub / SubTrigger / SubContent ---
+
+interface SubContextValue {
+  open: boolean;
+  setOpen: (open: boolean) => void;
+  triggerRef: React.RefObject<HTMLButtonElement | null>;
+}
+
+const SubCtx = createContext<SubContextValue | null>(null);
+
+function useSubCtx() {
+  const ctx = use(SubCtx);
+  if (!ctx)
+    throw new Error('ContextMenu.SubTrigger / SubContent must be used within <ContextMenu.Sub>');
+  return ctx;
+}
+
+function Sub({ children }: { children: ReactNode }): JSX.Element {
+  const [open, setOpen] = useState(false);
+  const triggerRef = useRef<HTMLButtonElement | null>(null);
+  return <SubCtx value={{ open, setOpen, triggerRef }}>{children}</SubCtx>;
+}
+
+function SubTrigger({ children }: { children: ReactNode }): JSX.Element {
+  const sub = useSubCtx();
+  return (
+    <button
+      ref={sub.triggerRef}
+      type="button"
+      data-menu-item
+      data-submenu-trigger
+      className={cn(
+        'flex w-full items-center justify-between px-3 py-1.5 text-[11px] text-left outline-none',
+        'text-foreground hover:bg-foreground/8 focus:bg-foreground/8 cursor-default',
+      )}
+      onClick={(e) => {
+        e.preventDefault();
+        sub.setOpen(!sub.open);
+      }}
+      tabIndex={-1}
+    >
+      <span>{children}</span>
+      <ChevronRight size={12} className="ml-2 opacity-60" aria-hidden />
+    </button>
+  );
+}
+
+function SubContent({ children }: { children: ReactNode }): JSX.Element | null {
+  const sub = useSubCtx();
+  if (!sub.open) return null;
+  return (
+    <div role="menu" data-submenu-content>
+      {children}
+    </div>
+  );
+}
+
 // --- Export ---
 
 export const ContextMenu = Object.assign(Root, {
@@ -139,4 +199,7 @@ export const ContextMenu = Object.assign(Root, {
   Content,
   Item,
   Separator,
+  Sub,
+  SubTrigger,
+  SubContent,
 });
