@@ -1,6 +1,7 @@
 import {
   createContext,
   use,
+  useCallback,
   useEffect,
   useLayoutEffect,
   useRef,
@@ -9,9 +10,11 @@ import {
   type JSX,
 } from 'react';
 import { ChevronRight } from 'lucide-react';
+import { useDebouncedCallback } from '@repo/shared/react/useDebouncedCallback';
 import { Portal } from '../Portal';
 import { useContextMenu } from './useContextMenu';
 import { useAnchorPosition } from '../../hooks/useAnchorPosition';
+import { useWindowEvent } from '../../hooks';
 import { cn } from '../../utils/cn';
 
 const SUBMENU_MIN_WIDTH = 200;
@@ -166,17 +169,7 @@ const SUBMENU_HOVER_OPEN_DELAY_MS = 150;
 
 function SubTrigger({ children }: { children: ReactNode }): JSX.Element {
   const sub = useSubCtx();
-  const hoverTimerRef = useRef<number | null>(null);
-
-  const clearHoverTimer = () => {
-    if (hoverTimerRef.current !== null) {
-      window.clearTimeout(hoverTimerRef.current);
-      hoverTimerRef.current = null;
-    }
-  };
-
-  // Cancel any pending open if SubTrigger unmounts mid-hover.
-  useEffect(() => clearHoverTimer, []);
+  const hoverOpen = useDebouncedCallback(() => sub.setOpen(true), SUBMENU_HOVER_OPEN_DELAY_MS);
 
   return (
     <button
@@ -190,24 +183,18 @@ function SubTrigger({ children }: { children: ReactNode }): JSX.Element {
       )}
       onClick={(e) => {
         e.preventDefault();
-        clearHoverTimer();
+        hoverOpen.cancel();
         sub.setOpen(!sub.open);
       }}
-      onMouseEnter={() => {
-        clearHoverTimer();
-        hoverTimerRef.current = window.setTimeout(() => {
-          hoverTimerRef.current = null;
-          sub.setOpen(true);
-        }, SUBMENU_HOVER_OPEN_DELAY_MS);
-      }}
-      onMouseLeave={clearHoverTimer}
+      onMouseEnter={hoverOpen.trigger}
+      onMouseLeave={hoverOpen.cancel}
       onKeyDown={(e) => {
         if (e.key === 'ArrowRight') {
           // Don't let this bubble to the window-level root handler (which
           // would treat it as a no-op but still consume the event).
           e.preventDefault();
           e.stopPropagation();
-          clearHoverTimer();
+          hoverOpen.cancel();
           sub.setOpen(true);
         }
       }}
@@ -227,47 +214,37 @@ function SubContent({ children }: { children: ReactNode }): JSX.Element | null {
   // Compute portal position from the trigger's bounding rect. Default opens
   // to the right of the trigger; flips to the left if the right edge would
   // overflow the viewport.
+  const updatePos = useCallback(() => {
+    const trigger = sub.triggerRef.current;
+    if (!trigger) return;
+    const r = trigger.getBoundingClientRect();
+    let left = r.right;
+    const top = r.top;
+    if (left + SUBMENU_MIN_WIDTH > window.innerWidth) {
+      left = r.left - SUBMENU_MIN_WIDTH;
+    }
+    setPos({ left, top });
+  }, [sub.triggerRef]);
+
   useLayoutEffect(() => {
     if (!sub.open) {
       setPos(null);
       return;
     }
-    const updatePos = () => {
-      const trigger = sub.triggerRef.current;
-      if (!trigger) return;
-      const r = trigger.getBoundingClientRect();
-      let left = r.right;
-      const top = r.top;
-      if (left + SUBMENU_MIN_WIDTH > window.innerWidth) {
-        left = r.left - SUBMENU_MIN_WIDTH;
-      }
-      setPos({ left, top });
-    };
     updatePos();
-  }, [sub.open, sub.triggerRef]);
+  }, [sub.open, updatePos]);
 
   // Recompute on viewport resize while the submenu is open.
-  useEffect(() => {
-    if (!sub.open) return;
-    const updatePos = () => {
-      const trigger = sub.triggerRef.current;
-      if (!trigger) return;
-      const r = trigger.getBoundingClientRect();
-      let left = r.right;
-      const top = r.top;
-      if (left + SUBMENU_MIN_WIDTH > window.innerWidth) {
-        left = r.left - SUBMENU_MIN_WIDTH;
-      }
-      setPos({ left, top });
-    };
-    window.addEventListener('resize', updatePos);
-    return () => window.removeEventListener('resize', updatePos);
-  }, [sub.open, sub.triggerRef]);
+  useWindowEvent('resize', updatePos, sub.open);
 
   // After opening, move focus to the first non-disabled item inside the
   // submenu so ArrowDown / ArrowUp cycle within it via the existing
   // window-level handler (which scopes off menuRef and finds the focused
-  // item via document.activeElement-relative logic).
+  // item via document.activeElement-relative logic). Not mount-only (runs
+  // on every open transition), not derivable (DOM ref read), so the
+  // no-useEffect rule's useMountEffect / event-handler / derived-state
+  // escape hatches don't apply — keep useEffect.
+  // eslint-disable-next-line no-restricted-syntax
   useEffect(() => {
     if (!sub.open) return;
     const first = contentRef.current?.querySelector(
