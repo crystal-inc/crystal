@@ -197,18 +197,52 @@ export interface VariableStoreSnapshot {
 }
 
 // --- Scoping ---
+//
+// Scopes restrict where a variable shows up in the canvas-side picker.
+// The strings are also what `.tokens.json` files carry inside
+// `$extensions.scopes` — same vocabulary across import / export.
+//
+// `ALL_FILLS` and `ALL_STROKES` are aggregate aliases that subsume the
+// individual fill / stroke scopes; `ALL_SCOPES` means "every applicable
+// slot"; `NONE` collapses to an empty scope list (= unrestricted) on
+// export.
 
+/** Numeric scopes — apply to FLOAT-resolved variables (dimension family, opacity, fontWeight). */
 export type DimensionScope =
-  | 'FONT_SIZE' | 'LINE_HEIGHT' | 'LETTER_SPACING'
-  | 'PARAGRAPH_SPACING' | 'PARAGRAPH_INDENT'
-  | 'SPACING' | 'GAP' | 'PADDING'
-  | 'SIZING' | 'WIDTH_HEIGHT'
-  | 'BORDER_RADIUS' | 'BORDER_WIDTH'
-  | 'EFFECT_DIMENSION';
+  | 'CORNER_RADIUS'
+  | 'WIDTH_HEIGHT'
+  | 'GAP'
+  | 'OPACITY'
+  | 'STROKE_FLOAT'
+  | 'EFFECT_FLOAT'
+  | 'FONT_WEIGHT'
+  | 'FONT_SIZE'
+  | 'LINE_HEIGHT'
+  | 'LETTER_SPACING'
+  | 'PARAGRAPH_SPACING'
+  | 'PARAGRAPH_INDENT';
 
+/** Color scopes — apply to COLOR-resolved variables. */
 export type ColorScope =
-  | 'ALL_FILLS' | 'FRAME_FILL' | 'SHAPE_FILL' | 'TEXT_FILL'
-  | 'STROKE_COLOR' | 'EFFECT_COLOR';
+  | 'ALL_FILLS'
+  | 'FRAME_FILL'
+  | 'SHAPE_FILL'
+  | 'TEXT_FILL'
+  | 'ALL_STROKES'
+  | 'STROKE_COLOR'
+  | 'EFFECT_COLOR';
+
+/** String scopes — apply to STRING-resolved variables. */
+export type StringScope =
+  | 'TEXT_CONTENT'
+  | 'FONT_FAMILY'
+  | 'FONT_STYLE';
+
+/** Generic scopes — apply across resolved-types. */
+export type GeneralScope = 'ALL_SCOPES' | 'NONE';
+
+/** Every scope string a variable can carry. */
+export type VariableScope = DimensionScope | ColorScope | StringScope | GeneralScope;
 
 // --- Defaults ---
 

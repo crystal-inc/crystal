@@ -2,13 +2,13 @@ import type { Variable } from '../types';
 import { inferFromScopes, DEFAULT_SUBTYPE } from './dimension-split';
 
 /**
- * DTCG / Tokens Studio represents every length with the generic type
- * `dimension`, relying on scope tags (`FONT_SIZE`, `BORDER_RADIUS`, …) to
- * tell consumers what the value is for. Our internal variable system has
- * first-class subtypes instead (`fontSize`, `borderRadius`, …). When
- * importing a DTCG file, this helper promotes each generic `dimension`
- * variable to the matching subtype based on its scope tags — falling back
- * to `spacing` when no tag is present.
+ * DTCG files represent every length with the generic type `dimension`,
+ * relying on scope tags (`FONT_SIZE`, `CORNER_RADIUS`, …) to tell
+ * consumers what the value is for. Our internal variable system has
+ * first-class subtypes instead (`fontSize`, `borderRadius`, …). On
+ * import this helper promotes each generic `dimension` variable to the
+ * matching subtype based on its scope tags — falling back to `spacing`
+ * when no tag is present.
  *
  * Non-dimension variables pass through unchanged. Scope tags are stripped
  * from the output — the subtype now carries the semantic.
