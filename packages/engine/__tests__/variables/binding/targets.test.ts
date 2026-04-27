@@ -46,3 +46,52 @@ describe('bindingTargetKey / parseBindingTargetKey', () => {
     expect(() => parseBindingTargetKey('unknown:foo')).toThrow();
   });
 });
+
+describe('BindingTarget round-trip', () => {
+  // Task 2.1
+  it('transform.rotation', () => {
+    const t = { kind: 'transform' as const, field: 'rotation' as const };
+    expect(parseBindingTargetKey(bindingTargetKey(t))).toEqual(t);
+  });
+  it('transform.minWidth scaffold', () => {
+    const t = { kind: 'transform' as const, field: 'minWidth' as const };
+    expect(parseBindingTargetKey(bindingTargetKey(t))).toEqual(t);
+  });
+  it('transform min/max all 4 round-trip', () => {
+    for (const field of ['minWidth', 'maxWidth', 'minHeight', 'maxHeight'] as const) {
+      const t = { kind: 'transform' as const, field };
+      expect(parseBindingTargetKey(bindingTargetKey(t))).toEqual(t);
+    }
+  });
+
+  // Task 2.2
+  it('layout.paddingTop / Right / Bottom / Left / gap', () => {
+    for (const field of ['paddingTop', 'paddingRight', 'paddingBottom', 'paddingLeft', 'gap'] as const) {
+      const t = { kind: 'layout' as const, field };
+      expect(parseBindingTargetKey(bindingTargetKey(t))).toEqual(t);
+    }
+  });
+
+  // Task 2.3
+  it('borderSide all 8 combinations', () => {
+    for (const side of ['top', 'right', 'bottom', 'left'] as const) {
+      for (const aspect of ['color', 'width'] as const) {
+        const t = { kind: 'borderSide' as const, side, aspect };
+        expect(parseBindingTargetKey(bindingTargetKey(t))).toEqual(t);
+      }
+    }
+  });
+
+  it('rejects invalid transform field', () => {
+    expect(() => parseBindingTargetKey('transform:bogus')).toThrow();
+  });
+  it('rejects invalid layout field', () => {
+    expect(() => parseBindingTargetKey('layout:bogus')).toThrow();
+  });
+  it('rejects invalid borderSide side', () => {
+    expect(() => parseBindingTargetKey('borderSide:bogus:color')).toThrow();
+  });
+  it('rejects invalid borderSide aspect', () => {
+    expect(() => parseBindingTargetKey('borderSide:top:bogus')).toThrow();
+  });
+});
