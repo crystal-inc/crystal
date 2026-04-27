@@ -1,18 +1,24 @@
 import { useMemo, type ReactNode } from 'react';
 import { rgbaToCss, isRGBA } from '@repo/paint';
 import {
-  bindingTargetKey,
   compatibleTargetsForVariable,
   type BindingTarget,
   type Variable,
+  type VariableType,
 } from '@repo/engine/variables';
 import { ContextMenu } from '@repo/ui-kit/overlays/ContextMenu';
 import { useSceneStore, requireGraph } from '@/features/editor/core/stores/scene';
 import { useSelectedIds } from '@/features/editor/core/hooks';
+import {
+  applyVariable as applyVariableOp,
+  canApplyVariable,
+} from '@/features/editor/core/operations/variables';
+import { useWorkspaceDoc } from '@/features/editor/core/workspace/WorkspaceDocContext';
 import { useApplyVariable, useResolvedValue } from '../hooks';
 import { typedValueToText } from '../domain/format';
 import { getLeafName, getParentPath } from '../domain/pathUtils';
 import { ValuePreview } from './ValuePreview';
+import { buildApplyMenu, type ApplyMenuNode } from './buildApplyMenu';
 
 export interface VariableRowContextMenuHandlers {
   onRename?: (path: string) => void;
@@ -52,92 +58,42 @@ function useRowTooltip(path: string, variable: Variable): { tooltip: string; unr
   }, [path, variable, resolved]);
 }
 
-/** Friendly label for a single text-component field. */
-const TEXT_FIELD_LABEL: Record<string, string> = {
-  fontFamily: 'Font Family',
-  fontSize: 'Font Size',
-  fontWeight: 'Font Weight',
-  lineHeight: 'Line Height',
-  letterSpacing: 'Letter Spacing',
-  paragraphSpacing: 'Paragraph Spacing',
-  textCase: 'Text Case',
-  textDecoration: 'Text Decoration',
-  content: 'Text Content',
-};
-
-const TRANSFORM_FIELD_LABEL: Record<string, string> = {
-  x: 'X',
-  y: 'Y',
-  width: 'Width',
-  height: 'Height',
-  rotation: 'Rotation',
-};
-
-const EFFECT_FIELD_LABEL: Record<string, string> = {
-  color: 'Shadow Color',
-  offsetX: 'Shadow Offset X',
-  offsetY: 'Shadow Offset Y',
-  radius: 'Shadow Blur',
-  spread: 'Shadow Spread',
-};
-
-const LAYOUT_FIELD_LABEL: Record<string, string> = {
-  paddingTop: 'Padding Top',
-  paddingRight: 'Padding Right',
-  paddingBottom: 'Padding Bottom',
-  paddingLeft: 'Padding Left',
-  gap: 'Gap',
-};
-
-/**
- * Builds human labels for every applicable target. Numbers fills / strokes
- * / effects when there's more than one of the same kind so the menu reads
- * "Fill 1 / Fill 2" rather than "Fill (abc-123) / Fill (def-456)".
- */
-function buildTargetLabels(targets: readonly BindingTarget[]): string[] {
-  const fillCount = targets.filter((t) => t.kind === 'fill').length;
-  const strokeCount = targets.filter((t) => t.kind === 'stroke').length;
-  const effectCount = targets.filter((t) => t.kind === 'effect').length;
-  let fillSeen = 0;
-  let strokeSeen = 0;
-  let effectSeen = 0;
-
-  return targets.map((target) => {
-    switch (target.kind) {
-      case 'fill': {
-        fillSeen += 1;
-        const suffix = fillCount > 1 ? ` ${fillSeen}` : '';
-        return target.field === 'paint' ? `Fill${suffix}` : `Fill${suffix} Opacity`;
-      }
-      case 'stroke': {
-        strokeSeen += 1;
-        const suffix = strokeCount > 1 ? ` ${strokeSeen}` : '';
-        if (target.field === 'paint') return `Stroke${suffix}`;
-        if (target.field === 'width') return `Stroke${suffix} Width`;
-        return `Stroke${suffix} Opacity`;
-      }
-      case 'effect': {
-        effectSeen += 1;
-        const suffix = effectCount > 1 ? ` ${effectSeen}` : '';
-        const field = EFFECT_FIELD_LABEL[target.field] ?? target.field;
-        return `${field}${suffix}`;
-      }
-      case 'cornerRadius':
-        return 'Corner Radius';
-      case 'appearance':
-        return 'Opacity';
-      case 'appearance-visibility':
-        return 'Visibility';
-      case 'text':
-        return TEXT_FIELD_LABEL[target.field] ?? target.field;
-      case 'transform':
-        return TRANSFORM_FIELD_LABEL[target.field] ?? target.field;
-      case 'layout':
-        return LAYOUT_FIELD_LABEL[target.field] ?? target.field;
-      case 'borderSide':
-        return `Border ${target.side} ${target.aspect}`;
-    }
-  });
+/** Recursively render a single ApplyMenuNode to ContextMenu primitives. */
+function renderMenuNode(
+  node: ApplyMenuNode,
+  applyFanout: (legs: BindingTarget[]) => void,
+  applyVariable: ReturnType<typeof useApplyVariable>,
+  variable: { name: string; type: VariableType },
+  keyPrefix: string,
+): ReactNode {
+  const key = `${keyPrefix}/${node.label}`;
+  if (node.kind === 'sub') {
+    return (
+      <ContextMenu.Sub key={key}>
+        <ContextMenu.SubTrigger>{node.label}</ContextMenu.SubTrigger>
+        <ContextMenu.SubContent>
+          {node.children.map((c) =>
+            renderMenuNode(c, applyFanout, applyVariable, variable, key),
+          )}
+        </ContextMenu.SubContent>
+      </ContextMenu.Sub>
+    );
+  }
+  return (
+    <ContextMenu.Item
+      key={key}
+      onSelect={() => {
+        if (node.fanout) {
+          applyFanout(node.fanout);
+        } else if (node.target) {
+          const target = node.target;
+          applyVariable(variable, { target: () => target });
+        }
+      }}
+    >
+      Apply to {node.label}
+    </ContextMenu.Item>
+  );
 }
 
 export function VariableRow({
@@ -163,6 +119,31 @@ export function VariableRow({
   // edit form).
   const selectedIds = useSelectedIds();
   const applyVariable = useApplyVariable();
+  const doc = useWorkspaceDoc();
+  // Inline fanout for "All paddings", "Horizontal", "Sizing All" etc. — apply
+  // a variable to several explicit targets in ONE labeled transaction. Each
+  // target is checked for compatibility per node; incompatible legs are
+  // silently skipped, the rest still apply. No toggle semantics — fanout
+  // always applies, never unbinds.
+  const applyVariableFanout = (
+    v: { name: string; type: VariableType },
+    targets: BindingTarget[],
+  ) => {
+    if (selectedIds.size === 0 || targets.length === 0) return;
+    const ids = Array.from(selectedIds);
+    const graph = requireGraph();
+    if (!graph) return;
+    doc.labeledTransact(`Apply ${v.name} (multi)`, () => {
+      for (const target of targets) {
+        for (const nodeId of ids) {
+          if (!graph.getNode(nodeId)) continue;
+          if (canApplyVariable(nodeId, v, { target })) {
+            applyVariableOp(nodeId, v, { target });
+          }
+        }
+      }
+    });
+  };
   const handleClick = () => {
     if (selectedIds.size > 0) {
       applyVariable({ name: path, type: variable.type });
@@ -188,7 +169,10 @@ export function VariableRow({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selectedIds, variable.type, nodeVersion]);
 
-  const applyTargetLabels = useMemo(() => buildTargetLabels(applyTargets), [applyTargets]);
+  const applyMenu = useMemo(
+    () => buildApplyMenu(variable.type, applyTargets),
+    [variable.type, applyTargets],
+  );
 
   const button = (() => {
     if (variant === 'row') {
@@ -260,21 +244,17 @@ export function VariableRow({
     <ContextMenu>
       <ContextMenu.Trigger>{button}</ContextMenu.Trigger>
       <ContextMenu.Content>
-        {applyTargets.length > 0 && (
+        {applyMenu.length > 0 && (
           <>
-            {applyTargets.map((t, i) => (
-              <ContextMenu.Item
-                key={bindingTargetKey(t)}
-                onSelect={() => {
-                  applyVariable(
-                    { name: path, type: variable.type },
-                    { target: () => t },
-                  );
-                }}
-              >
-                Apply to {applyTargetLabels[i]}
-              </ContextMenu.Item>
-            ))}
+            {applyMenu.map((n) =>
+              renderMenuNode(
+                n,
+                (legs) => applyVariableFanout({ name: path, type: variable.type }, legs),
+                applyVariable,
+                { name: path, type: variable.type },
+                'apply',
+              ),
+            )}
             <ContextMenu.Separator />
           </>
         )}
