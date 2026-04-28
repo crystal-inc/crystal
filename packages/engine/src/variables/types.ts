@@ -416,6 +416,32 @@ export type CompositeToken<T extends CompositeVariableType> = {
   | { parts: PartsFor<T>; source?: never }
 );
 
+export type AnyToken =
+  | PrimitiveToken<'color'>
+  | PrimitiveToken<'dimension'>
+  | PrimitiveToken<'sizing'>
+  | PrimitiveToken<'spacing'>
+  | PrimitiveToken<'borderRadius'>
+  | PrimitiveToken<'borderWidth'>
+  | PrimitiveToken<'fontSize'>
+  | PrimitiveToken<'lineHeight'>
+  | PrimitiveToken<'letterSpacing'>
+  | PrimitiveToken<'paragraphSpacing'>
+  | PrimitiveToken<'paragraphIndent'>
+  | PrimitiveToken<'fontFamily'>
+  | PrimitiveToken<'fontWeight'>
+  | PrimitiveToken<'textCase'>
+  | PrimitiveToken<'textDecoration'>
+  | PrimitiveToken<'opacity'>
+  | PrimitiveToken<'number'>
+  | PrimitiveToken<'boolean'>
+  | PrimitiveToken<'string'>
+  | PrimitiveToken<'asset'>
+  | PrimitiveToken<'other'>
+  | CompositeToken<'typography'>
+  | CompositeToken<'border'>
+  | CompositeToken<'boxShadow'>;
+
 // --- Import report (DTCG / Tokens Studio import) ---
 //
 // Some legacy / unsupported token types surface when importing files written
