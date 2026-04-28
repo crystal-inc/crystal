@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { parseCssShorthand } from '@repo/ui-kit/inputs/parseCssShorthand';
+import { useBaseFontSize } from '@/features/variables/shared/hooks';
 import { useCornerRadius } from '../hooks/useCornerRadius';
 import { Properties } from '../index';
 import { PropertyInput } from '../inputs';
@@ -78,12 +79,13 @@ interface CornerRadiusShorthandInputProps {
  * (TL / TR=BL / BR for 3, TL / TR / BR / BL for 4) — see expandShorthandToCorners.
  */
 function CornerRadiusShorthandInput({ uniformValue, onCommit }: CornerRadiusShorthandInputProps) {
+  const [baseFontSize] = useBaseFontSize();
   const [draft, setDraft] = useState<string | null>(null);
   const display = draft ?? String(uniformValue);
 
   const commit = () => {
     if (draft === null) return;
-    const result = parseCssShorthand(draft);
+    const result = parseCssShorthand(draft, { baseFontSize });
     if ('values' in result) onCommit(result.values);
     setDraft(null);
   };

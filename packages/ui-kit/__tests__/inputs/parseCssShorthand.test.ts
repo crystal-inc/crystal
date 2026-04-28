@@ -38,8 +38,18 @@ describe('parseCssShorthand', () => {
     expect(parseCssShorthand('16px 23px')).toEqual({ values: [16, 23] });
   });
 
-  it('rem suffix: "1rem 0.5rem" → [1, 0.5]', () => {
-    expect(parseCssShorthand('1rem 0.5rem')).toEqual({ values: [1, 0.5] });
+  it('rem suffix multiplies by default baseFontSize=16', () => {
+    expect(parseCssShorthand('1rem 0.5rem')).toEqual({ values: [16, 8] });
+  });
+
+  it('rem suffix uses provided baseFontSize', () => {
+    expect(parseCssShorthand('1rem 0.5rem', { baseFontSize: 20 })).toEqual({
+      values: [20, 10],
+    });
+  });
+
+  it('mixed px + rem in one shorthand', () => {
+    expect(parseCssShorthand('16px 1rem')).toEqual({ values: [16, 16] });
   });
 
   it('5 values → error mentioning "1 to 4"', () => {

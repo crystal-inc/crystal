@@ -1,8 +1,17 @@
 export type ParseShorthandResult = { values: number[] } | { error: string };
 
-const UNIT_SUFFIX = /(px|rem)$/;
+const UNIT_RE = /^(\d+\.?\d*|\.\d+)(px|rem)?$/;
 
-export function parseCssShorthand(input: string): ParseShorthandResult {
+export interface ParseCssShorthandOptions {
+  /** Multiplier for `rem` suffix. Defaults to 16 (CSS standard). Pass the
+   *  document's configured base font size when available. */
+  baseFontSize?: number;
+}
+
+export function parseCssShorthand(
+  input: string,
+  { baseFontSize = 16 }: ParseCssShorthandOptions = {},
+): ParseShorthandResult {
   const trimmed = input.trim();
   if (!trimmed) return { error: 'Empty input' };
 
@@ -13,11 +22,12 @@ export function parseCssShorthand(input: string): ParseShorthandResult {
 
   const values: number[] = [];
   for (const part of parts) {
-    const stripped = part.replace(UNIT_SUFFIX, '');
-    const n = Number(stripped);
+    if (part.startsWith('-')) return { error: 'Values must be non-negative' };
+    const match = part.match(UNIT_RE);
+    if (!match) return { error: `Invalid number: ${part}` };
+    const n = Number(match[1]);
     if (!Number.isFinite(n)) return { error: `Invalid number: ${part}` };
-    if (n < 0) return { error: 'Values must be non-negative' };
-    values.push(n);
+    values.push(match[2] === 'rem' ? n * baseFontSize : n);
   }
   return { values };
 }

@@ -12,6 +12,7 @@ import {
   expandShorthandToSides,
 } from '@repo/ui-kit/inputs/parseCssShorthand';
 import type { LayoutConfig } from '@repo/engine/layout';
+import { useBaseFontSize } from '@/features/variables/shared/hooks';
 import { PropertyInput } from '../inputs';
 import { useAutoLayout } from '../hooks/useAutoLayout';
 import { Properties } from '../index';
@@ -204,12 +205,13 @@ interface PaddingShorthandInputProps {
 }
 
 function PaddingShorthandInput({ layout, onCommit }: PaddingShorthandInputProps) {
+  const [baseFontSize] = useBaseFontSize();
   const [draft, setDraft] = useState<string | null>(null);
   const display = draft ?? paddingsToShorthand(layout);
 
   const commit = () => {
     if (draft === null) return;
-    const result = parseCssShorthand(draft);
+    const result = parseCssShorthand(draft, { baseFontSize });
     if ('values' in result) {
       const sides = expandShorthandToSides(result.values);
       onCommit({
