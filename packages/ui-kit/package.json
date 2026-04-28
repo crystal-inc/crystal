@@ -19,6 +19,7 @@
     "./inputs/Select": "./src/inputs/Select.tsx",
     "./inputs/Input": "./src/inputs/Input/index.ts",
     "./inputs/InputRow": "./src/inputs/InputRow.tsx",
+    "./inputs/parseCssShorthand": "./src/inputs/parseCssShorthand.ts",
     "./layout/PropertyGrid": "./src/layout/PropertyGrid.tsx",
     "./list/drag": "./src/list/drag/index.ts",
     "./color": "./src/color/index.ts",

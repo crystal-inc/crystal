@@ -42,7 +42,7 @@ src/
 │   ├── keys.ts, shadow.ts     — Yjs key constants + POJO rebuild
 │   ├── types.ts               — Variable, TypedValue<T>, VariableMode, …
 │   ├── resolution/            — resolveFromContext, expressions, modifiers, composites
-│   ├── binding/               — BindingTarget + canBindVariable + writeResolvedValue + textFields (TEXT_FIELD_SCHEMA single source of truth)
+│   ├── binding/               — BindingTarget (transform/appearance/appearance-visibility/fill/stroke/effect/cornerRadius/text/layout + borderSide scaffold) + canBindVariable + writeResolvedValue + textFields
 │   ├── serialization.ts       — DTCG JSON ↔ internal format
 │   ├── dtcg-import/           — specializeDTCGDimension (Token Studio compat)
 │   ├── rename.ts              — rewriteRefsInTypedValue/rewriteExpression + RemapReport

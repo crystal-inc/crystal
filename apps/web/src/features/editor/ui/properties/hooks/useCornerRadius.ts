@@ -1,4 +1,5 @@
 import { useMemo } from 'react';
+import { expandShorthandToCorners } from '@repo/ui-kit/inputs/parseCssShorthand';
 import { useSceneStore, useSceneNode } from '@/features/editor/core/stores/scene';
 
 export function useCornerRadius(nodeId: string) {
@@ -33,6 +34,18 @@ export function useCornerRadius(nodeId: string) {
     },
     setUniform: (v: number) => {
       updateComponent(nodeId, 'cornerRadius', { cornerRadius: v });
+    },
+    /** Apply a CSS-style shorthand (1/2/3/4 values). 1 value → uniform scalar;
+     *  2-4 values → expanded tuple per CSS border-radius rules. */
+    setShorthand: (parsed: number[]) => {
+      if (parsed.length === 1) {
+        updateComponent(nodeId, 'cornerRadius', { cornerRadius: parsed[0]! });
+        return;
+      }
+      const c = expandShorthandToCorners(parsed);
+      updateComponent(nodeId, 'cornerRadius', {
+        cornerRadius: [c.topLeft, c.topRight, c.bottomRight, c.bottomLeft],
+      });
     },
     setCorner: (index: number, v: number) => {
       const next = [values[0], values[1], values[2], values[3]] as [number, number, number, number];
