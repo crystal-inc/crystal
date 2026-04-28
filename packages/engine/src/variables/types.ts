@@ -355,6 +355,14 @@ export function isDimensionSubtype(type: string): type is DimensionSubtype {
   return (DIMENSION_SUBTYPES as readonly string[]).includes(type);
 }
 
+// --- New Token model (source-as-string AST) ---
+
+export type ColorModifier =
+  | { type: 'lighten'; value: string; space: ColorSpace }
+  | { type: 'darken';  value: string; space: ColorSpace }
+  | { type: 'alpha';   value: string; space: ColorSpace }
+  | { type: 'mix';     value: string; space: ColorSpace; color: string };
+
 // --- Import report (DTCG / Tokens Studio import) ---
 //
 // Some legacy / unsupported token types surface when importing files written
