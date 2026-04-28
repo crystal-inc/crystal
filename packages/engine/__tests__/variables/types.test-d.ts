@@ -10,9 +10,11 @@ import type {
 
 expectTypeOf<ColorSpace>().toEqualTypeOf<'lch' | 'srgb' | 'p3' | 'hsl'>();
 
-expectTypeOf<ColorModifier>().toMatchTypeOf<
-  | { type: 'lighten' | 'darken' | 'alpha'; value: string; space: ColorSpace }
-  | { type: 'mix'; value: string; space: ColorSpace; color: string }
+expectTypeOf<ColorModifier>().toEqualTypeOf<
+  | { type: 'lighten'; value: string; space: ColorSpace }
+  | { type: 'darken';  value: string; space: ColorSpace }
+  | { type: 'alpha';   value: string; space: ColorSpace }
+  | { type: 'mix';     value: string; space: ColorSpace; color: string }
 >();
 
 // dimension token: source only, no modifier field allowed
@@ -34,6 +36,14 @@ expectTypeOf({} as CompositeToken<'typography'>).toMatchTypeOf<
   | { type: 'typography'; parts: TypographyParts; source?: never }
   | { type: 'typography'; source: string; parts?: never }
 >();
+
+// Mutual exclusion: source and parts cannot coexist
+// @ts-expect-error both source and parts must not coexist
+const bothSourceAndParts: CompositeToken<'typography'> = {
+  type: 'typography',
+  source: 'x',
+  parts: { fontSize: '16px' },
+};
 
 // composite parts are FLAT STRINGS (not nested Tokens)
 expectTypeOf({} as TypographyParts['fontSize']).toEqualTypeOf<string | undefined>();
