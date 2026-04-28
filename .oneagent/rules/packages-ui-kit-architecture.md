@@ -32,7 +32,8 @@ src/
 │   ├── HexInput.tsx
 │   ├── Select.tsx
 │   ├── InputRow.tsx
-│   └── ColorPicker.tsx         — inline picker (non-popover)
+│   ├── ColorPicker.tsx         — inline picker (non-popover)
+│   └── parseCssShorthand.ts    — pure parser + expandShorthandToSides/Corners helpers (1/2/3/4-value CSS-spec rules)
 ├── layout/
 │   ├── Row.tsx                 — labeled row primitive
 │   ├── Section.tsx             — collapsible section

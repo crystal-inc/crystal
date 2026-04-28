@@ -1,3 +1,5 @@
+import { useState } from 'react';
+import { parseCssShorthand } from '@repo/ui-kit/inputs/parseCssShorthand';
 import { useCornerRadius } from '../hooks/useCornerRadius';
 import { Properties } from '../index';
 import { PropertyInput } from '../inputs';
@@ -10,7 +12,7 @@ import {
 } from '@repo/ui-kit/icons';
 
 export function CornerRadiusInputs({ nodeId }: { nodeId: string }) {
-  const { perCorner, values, uniformValue, hasRadius, smoothing, toggleMode, setUniform, setCorner, setSmoothing } = useCornerRadius(nodeId);
+  const { perCorner, values, uniformValue, hasRadius, smoothing, toggleMode, setShorthand, setCorner, setSmoothing } = useCornerRadius(nodeId);
 
   return (
     <Properties.Section label="Corner Radius">
@@ -36,13 +38,9 @@ export function CornerRadiusInputs({ nodeId }: { nodeId: string }) {
               ))}
             </Properties.Grid>
           ) : (
-            <PropertyInput
-              nodeId={nodeId}
-              target={{ kind: 'cornerRadius', field: 'all' }}
-              label={<UniformRadiusIcon />}
-              value={uniformValue}
-              onChange={setUniform}
-              min={0}
+            <CornerRadiusShorthandInput
+              uniformValue={uniformValue}
+              onCommit={setShorthand}
             />
           )}
         </div>
@@ -66,5 +64,49 @@ export function CornerRadiusInputs({ nodeId }: { nodeId: string }) {
         />
       )}
     </Properties.Section>
+  );
+}
+
+interface CornerRadiusShorthandInputProps {
+  uniformValue: number;
+  onCommit: (parsed: number[]) => void;
+}
+
+/**
+ * Uniform-mode corner-radius input that accepts CSS-style shorthand. A single
+ * value writes a scalar; 2/3/4 values fan out to per-corner via CSS rules
+ * (TL / TR=BL / BR for 3, TL / TR / BR / BL for 4) — see expandShorthandToCorners.
+ */
+function CornerRadiusShorthandInput({ uniformValue, onCommit }: CornerRadiusShorthandInputProps) {
+  const [draft, setDraft] = useState<string | null>(null);
+  const display = draft ?? String(uniformValue);
+
+  const commit = () => {
+    if (draft === null) return;
+    const result = parseCssShorthand(draft);
+    if ('values' in result) onCommit(result.values);
+    setDraft(null);
+  };
+
+  return (
+    <div className="flex items-center h-7 rounded-md px-2 gap-1.5 text-[11px]"
+         style={{ background: 'var(--panel-input-bg)', border: '0.5px solid rgba(0,0,0,0.03)' }}>
+      <UniformRadiusIcon />
+      <input
+        type="text"
+        title='Corner radius shorthand — 1/2/3/4 values like "8" or "8 4"'
+        value={display}
+        onChange={(e) => setDraft(e.target.value)}
+        onBlur={commit}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter') (e.currentTarget as HTMLInputElement).blur();
+          if (e.key === 'Escape') {
+            setDraft(null);
+            (e.currentTarget as HTMLInputElement).blur();
+          }
+        }}
+        className="flex-1 bg-transparent text-foreground focus:outline-none"
+      />
+    </div>
   );
 }
