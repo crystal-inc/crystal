@@ -5,6 +5,7 @@ import type {
   PrimitiveToken,
   CompositeToken,
   TypographyParts,
+  AnyToken,
 } from '../../src/variables/types';
 
 expectTypeOf<ColorSpace>().toEqualTypeOf<'lch' | 'srgb' | 'p3' | 'hsl'>();
@@ -36,3 +37,8 @@ expectTypeOf({} as CompositeToken<'typography'>).toMatchTypeOf<
 
 // composite parts are FLAT STRINGS (not nested Tokens)
 expectTypeOf({} as TypographyParts['fontSize']).toEqualTypeOf<string | undefined>();
+
+const dim: AnyToken = { type: 'dimension', source: '16px' };
+const colour: AnyToken = { type: 'color', source: '#fff', modifier: { type: 'darken', value: '0.1', space: 'lch' } };
+const typo: AnyToken = { type: 'typography', parts: { fontSize: '16px' } };
+const typoRef: AnyToken = { type: 'typography', source: '{some.typo}' };
