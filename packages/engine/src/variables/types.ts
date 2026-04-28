@@ -375,6 +375,47 @@ export type PrimitiveToken<T extends PrimitiveTokenType> =
     ? { type: T; source: string; modifier?: ModifierFor<T> }
     : { type: T; source: string; modifier?: never };
 
+export type TypographyParts = {
+  fontFamily?: string;
+  fontSize?: string;
+  fontWeight?: string;
+  lineHeight?: string;
+  letterSpacing?: string;
+  paragraphSpacing?: string;
+  paragraphIndent?: string;
+  textCase?: string;
+  textDecoration?: string;
+};
+
+export type BorderParts = {
+  color?: string;
+  width?: string;
+  style?: string;
+};
+
+export type BoxShadowPart = {
+  type: 'innerShadow' | 'dropShadow';
+  color: string;
+  x: string;
+  y: string;
+  blur: string;
+  spread: string;
+  blendMode?: string;
+};
+
+export type PartsFor<T extends CompositeVariableType> =
+  T extends 'typography' ? TypographyParts
+  : T extends 'border'   ? BorderParts
+  : T extends 'boxShadow' ? BoxShadowPart | BoxShadowPart[]
+  : never;
+
+export type CompositeToken<T extends CompositeVariableType> = {
+  type: T;
+} & (
+  | { source: string; parts?: never }
+  | { parts: PartsFor<T>; source?: never }
+);
+
 // --- Import report (DTCG / Tokens Studio import) ---
 //
 // Some legacy / unsupported token types surface when importing files written

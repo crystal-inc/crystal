@@ -3,6 +3,8 @@ import type {
   ColorModifier,
   ColorSpace,
   PrimitiveToken,
+  CompositeToken,
+  TypographyParts,
 } from '../../src/variables/types';
 
 expectTypeOf<ColorSpace>().toEqualTypeOf<'lch' | 'srgb' | 'p3' | 'hsl'>();
@@ -25,3 +27,12 @@ expectTypeOf({} as PrimitiveToken<'color'>).toEqualTypeOf<{
   source: string;
   modifier?: ColorModifier;
 }>();
+
+// inline composite OR composite-as-reference
+expectTypeOf({} as CompositeToken<'typography'>).toMatchTypeOf<
+  | { type: 'typography'; parts: TypographyParts; source?: never }
+  | { type: 'typography'; source: string; parts?: never }
+>();
+
+// composite parts are FLAT STRINGS (not nested Tokens)
+expectTypeOf({} as TypographyParts['fontSize']).toEqualTypeOf<string | undefined>();
