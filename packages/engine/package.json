@@ -22,10 +22,12 @@
     "lint": "eslint . --max-warnings 0"
   },
   "devDependencies": {
+    "@fast-check/vitest": "catalog:testing",
     "@repo/eslint-config": "workspace:*",
     "@repo/typescript-config": "workspace:*",
-    "typescript": "5.9.2",
-    "vitest": "^3.2.1"
+    "fast-check": "catalog:testing",
+    "typescript": "catalog:typescript-5",
+    "vitest": "catalog:testing"
   },
   "dependencies": {
     "@repo/paint": "workspace:*",

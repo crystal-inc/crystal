@@ -36,20 +36,22 @@
   "devDependencies": {
     "@repo/eslint-config": "workspace:*",
     "@repo/typescript-config": "workspace:*",
+    "@testing-library/dom": "catalog:testing",
+    "@testing-library/react": "catalog:testing",
     "@types/node": "^22.15.3",
-    "@types/react": "19.2.2",
-    "@types/react-dom": "19.2.2",
-    "eslint": "^9.39.1",
-    "jsdom": "^29.0.1",
-    "typescript": "5.9.2",
-    "vitest": "^3.2.1"
+    "@types/react": "catalog:react-19",
+    "@types/react-dom": "catalog:react-19",
+    "eslint": "catalog:eslint-9",
+    "jsdom": "catalog:testing",
+    "typescript": "catalog:typescript-5",
+    "vitest": "catalog:testing"
   },
   "dependencies": {
     "@repo/paint": "workspace:*",
     "@repo/shared": "workspace:*",
     "clsx": "^2.1.1",
-    "lucide-react": "^0.577.0",
-    "react": "^19.2.0",
-    "react-dom": "^19.2.0"
+    "lucide-react": "catalog:",
+    "react": "catalog:react-19",
+    "react-dom": "catalog:react-19"
   }
 }
