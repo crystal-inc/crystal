@@ -363,6 +363,18 @@ export type ColorModifier =
   | { type: 'alpha';   value: string; space: ColorSpace }
   | { type: 'mix';     value: string; space: ColorSpace; color: string };
 
+export type ModifiableType = 'color';
+
+export type ModifierFor<T extends ModifiableType> =
+  T extends 'color' ? ColorModifier : never;
+
+export type PrimitiveTokenType = Exclude<VariableType, CompositeVariableType>;
+
+export type PrimitiveToken<T extends PrimitiveTokenType> =
+  T extends ModifiableType
+    ? { type: T; source: string; modifier?: ModifierFor<T> }
+    : { type: T; source: string; modifier?: never };
+
 // --- Import report (DTCG / Tokens Studio import) ---
 //
 // Some legacy / unsupported token types surface when importing files written
