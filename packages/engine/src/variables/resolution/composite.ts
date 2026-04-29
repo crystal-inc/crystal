@@ -14,6 +14,7 @@ import type { EvalContext } from '../source/evalSource';
 import { resolveTokenSource, literalToResolvedValue } from './references';
 import { makeEvalContext } from './context';
 import { parseSource } from '../source/parseSource';
+import { hasSource, hasParts, isMultiShadow } from '../predicates';
 
 /**
  * Resolve a composite token (typography/border/boxShadow) against a context.
@@ -30,12 +31,10 @@ export function resolveCompositeVariableValue(
   context: ReadonlyMap<string, Variable>,
   visited: Set<string>,
 ): ResolvedValue | undefined {
-  const v = compositeValue as { type: CompositeVariableType; source?: string; parts?: unknown };
-
-  if (v.source !== undefined) {
+  if (hasSource(compositeValue)) {
     // Composite-as-reference: the source is "{path}" or similar.
     // Resolve by looking up the referenced variable.
-    const ast = parseSource(v.source, 'string');
+    const ast = parseSource(compositeValue.source, 'string');
     if (ast.kind !== 'reference') return undefined;
     const refPath = ast.path as string;
     if (visited.has(refPath)) return undefined;
@@ -46,19 +45,18 @@ export function resolveCompositeVariableValue(
     return resolveCompositeVariableValue(refVar.value, type, context, branch);
   }
 
-  if (v.parts === undefined) return undefined;
+  if (!hasParts(compositeValue)) return undefined;
+  const parts = (compositeValue as { parts: unknown }).parts;
 
   const ctx = makeEvalContext(context, visited);
 
   switch (type) {
     case 'typography':
-      return resolveTypographyParts(v.parts as TypographyParts, ctx);
-    case 'boxShadow': {
-      const parts = v.parts as BoxShadowPart | BoxShadowPart[];
-      return resolveBoxShadowParts(parts, ctx);
-    }
+      return resolveTypographyParts(parts as TypographyParts, ctx);
+    case 'boxShadow':
+      return resolveBoxShadowParts(parts as BoxShadowPart | BoxShadowPart[], ctx);
     case 'border':
-      return resolveBorderParts(v.parts as BorderParts, ctx);
+      return resolveBorderParts(parts as BorderParts, ctx);
     default:
       return undefined;
   }
@@ -207,7 +205,7 @@ function resolveBoxShadowParts(
   parts: BoxShadowPart | BoxShadowPart[],
   ctx: EvalContext,
 ): ResolvedBoxShadowValue | ResolvedBoxShadowValue[] | undefined {
-  if (Array.isArray(parts)) {
+  if (isMultiShadow(parts)) {
     const results: ResolvedBoxShadowValue[] = [];
     for (const part of parts) {
       const resolved = resolveSingleBoxShadowPart(part, ctx);

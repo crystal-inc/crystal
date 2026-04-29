@@ -1,4 +1,12 @@
-import type { CompositeVariableValue, TypographyParts, PrimitiveVariableValue, PrimitiveVariableType, AnyVariableValue } from '@repo/engine/variables';
+import {
+  type CompositeVariableValue,
+  type TypographyParts,
+  type PrimitiveVariableValue,
+  type PrimitiveVariableType,
+  type AnyVariableValue,
+  hasParts,
+  hasSource,
+} from '@repo/engine/variables';
 import { TypedField } from './TypedField';
 
 interface Props {
@@ -16,7 +24,7 @@ const DEFAULT_PARTS: TypographyParts = {
 
 export function TypographyValueInput({ value, onChange }: Props) {
   // If the token has a whole-composite source (reference), show a text input
-  if ('source' in value && value.source !== undefined) {
+  if (hasSource(value)) {
     return (
       <input
         className="h-7 w-full px-2 rounded-md text-[11px] bg-[var(--panel-input-bg)] text-[var(--foreground)] border-none outline-none font-mono"
@@ -27,7 +35,7 @@ export function TypographyValueInput({ value, onChange }: Props) {
     );
   }
 
-  const parts: TypographyParts = ('parts' in value && value.parts) ? value.parts as TypographyParts : DEFAULT_PARTS;
+  const parts: TypographyParts = hasParts(value) ? value.parts : DEFAULT_PARTS;
 
   function update(field: keyof TypographyParts, value: PrimitiveVariableValue<PrimitiveVariableType>) {
     const next: TypographyParts = { ...parts, [field]: (value as AnyVariableValue & { source: string }).source };

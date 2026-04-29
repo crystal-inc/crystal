@@ -1,5 +1,6 @@
 import type { Variable } from '../types';
 import type { EvalContext } from '../source/evalSource';
+import { hasSource } from '../predicates';
 
 /**
  * Build an EvalContext from a flat variable context map.
@@ -15,11 +16,7 @@ export function makeEvalContext(
     lookup: (path: string): string | null => {
       const v = context.get(path);
       if (!v) return null;
-      // For primitive tokens: return the source string directly
-      if ('source' in v.value && typeof (v.value as { source?: unknown }).source === 'string') {
-        return (v.value as { source: string }).source;
-      }
-      return null;
+      return hasSource(v.value) ? v.value.source : null;
     },
     visited,
   };

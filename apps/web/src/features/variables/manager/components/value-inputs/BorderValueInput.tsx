@@ -1,4 +1,12 @@
-import type { CompositeVariableValue, PrimitiveVariableValue, PrimitiveVariableType, BorderParts, AnyVariableValue } from '@repo/engine/variables';
+import {
+  type CompositeVariableValue,
+  type PrimitiveVariableValue,
+  type PrimitiveVariableType,
+  type BorderParts,
+  type AnyVariableValue,
+  hasParts,
+  hasSource,
+} from '@repo/engine/variables';
 import { TypedField } from './TypedField';
 import { VariableSelect } from './VariableInput';
 
@@ -17,7 +25,7 @@ const DEFAULT_PARTS: BorderParts = {
 
 export function BorderValueInput({ value, onChange }: Props) {
   // If the token has a whole-composite source (reference), show a text input
-  if ('source' in value && value.source !== undefined) {
+  if (hasSource(value)) {
     return (
       <input
         className="h-7 w-full px-2 rounded-md text-[11px] bg-[var(--panel-input-bg)] text-[var(--foreground)] border-none outline-none font-mono"
@@ -28,7 +36,7 @@ export function BorderValueInput({ value, onChange }: Props) {
     );
   }
 
-  const parts: BorderParts = ('parts' in value && value.parts) ? value.parts as BorderParts : DEFAULT_PARTS;
+  const parts: BorderParts = hasParts(value) ? value.parts : DEFAULT_PARTS;
 
   function update(partial: Partial<BorderParts>) {
     const next = { ...parts, ...partial };

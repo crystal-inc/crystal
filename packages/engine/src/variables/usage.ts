@@ -1,6 +1,8 @@
 import type { BaseNode } from '../nodes/types';
-import type { VariableSet } from './types';
+import type { AnyVariableValue, VariableSet } from './types';
 import { asPureReference, findReferences } from './source/references';
+import { forEachSource } from './walk';
+import { hasSource, hasParts } from './predicates';
 
 /** Minimal store surface consumed by `computeUsageIndex`. Compatible with
  *  both the legacy engine VariableStore and the Y-backed @repo/workspace one. */
@@ -30,75 +32,14 @@ export interface UsageInfo {
 
 // --- Reference extraction ---
 
-function extractSourceRefs(src: string): string[] {
-  return findReferences(src);
-}
-
 /**
  * Extract every variable path referenced by an AnyVariableValue.
  * Walks source strings for references, composite parts, and modifier values.
  */
-export function collectReferencedPaths(value: unknown): string[] {
+export function collectReferencedPaths(value: AnyVariableValue): string[] {
   const out: string[] = [];
-  walk(value);
+  forEachSource(value, (src) => out.push(...findReferences(src)));
   return out;
-
-  function walkSource(src: string): void {
-    out.push(...extractSourceRefs(src));
-  }
-
-  function walk(v: unknown): void {
-    if (v === null || typeof v !== 'object') return;
-
-    const obj = v as Record<string, unknown>;
-
-    // Token shape: has `type` and either `source` or `parts`
-    if ('type' in obj && typeof obj.type === 'string') {
-      // Primitive token: { type, source, modifier? }
-      if ('source' in obj && typeof obj.source === 'string') {
-        walkSource(obj.source);
-        // Walk modifier if present (only color tokens have modifiers)
-        if ('modifier' in obj && obj.modifier && typeof obj.modifier === 'object') {
-          const mod = obj.modifier as Record<string, unknown>;
-          // modifier.value is the amount source string
-          if (typeof mod.value === 'string') walkSource(mod.value);
-          // modifier.color (for mix) is also a source string
-          if (typeof mod.color === 'string') walkSource(mod.color);
-        }
-        return;
-      }
-      // Composite token: { type, parts } or { type, source }
-      if ('parts' in obj && obj.parts) {
-        walkParts(obj.parts);
-        return;
-      }
-      return;
-    }
-
-    // Plain object / array — walk children
-    if (Array.isArray(v)) {
-      for (const item of v) walk(item);
-      return;
-    }
-    for (const key of Object.keys(obj)) {
-      walk(obj[key]);
-    }
-  }
-
-  function walkParts(parts: unknown): void {
-    if (!parts || typeof parts !== 'object') return;
-    if (Array.isArray(parts)) {
-      for (const part of parts) walkParts(part);
-      return;
-    }
-    const obj = parts as Record<string, unknown>;
-    for (const key of Object.keys(obj)) {
-      // Skip the `type` discriminant field ('dropShadow'/'innerShadow')
-      if (key === 'type') continue;
-      const val = obj[key];
-      if (typeof val === 'string') walkSource(val);
-    }
-  }
 }
 
 // --- Main index builder ---
@@ -106,17 +47,13 @@ export function collectReferencedPaths(value: unknown): string[] {
 /**
  * Classify the top-level kind of a token for usage categorization.
  */
-function classifyTokenKind(value: unknown): 'reference' | 'expression' | 'composite-field' {
-  if (!value || typeof value !== 'object') return 'composite-field';
-  const obj = value as Record<string, unknown>;
-
-  if ('type' in obj && 'source' in obj && typeof obj.source === 'string') {
-    if (asPureReference(obj.source) !== null) return 'reference';
-    if (findReferences(obj.source).length > 0) return 'expression';
+function classifyTokenKind(value: AnyVariableValue): 'reference' | 'expression' | 'composite-field' {
+  if (hasSource(value)) {
+    if (asPureReference(value.source) !== null) return 'reference';
+    if (findReferences(value.source).length > 0) return 'expression';
     return 'composite-field';
   }
-  if ('type' in obj && 'parts' in obj) return 'composite-field';
-
+  if (hasParts(value)) return 'composite-field';
   return 'composite-field';
 }
 

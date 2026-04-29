@@ -1,5 +1,12 @@
 import { rgbaToCss, rgbaToHex, cssToRgba } from '@repo/paint';
-import { type AnyVariableValue, type Variable, asPureReference, containsReference } from '@repo/engine/variables';
+import {
+  type AnyVariableValue,
+  type Variable,
+  asPureReference,
+  containsReference,
+  hasParts,
+  hasSource,
+} from '@repo/engine/variables';
 import { useResolvedValue } from '../hooks';
 
 interface ValuePreviewProps {
@@ -7,12 +14,12 @@ interface ValuePreviewProps {
 }
 
 function isReference(value: AnyVariableValue): string | null {
-  if (!('source' in value) || !value.source) return null;
+  if (!hasSource(value) || !value.source) return null;
   return asPureReference(value.source);
 }
 
 function isExpression(value: AnyVariableValue): boolean {
-  if (!('source' in value) || !value.source) return false;
+  if (!hasSource(value) || !value.source) return false;
   return containsReference(value.source) && asPureReference(value.source) === null;
 }
 
@@ -21,7 +28,7 @@ export function ValuePreview({ variable }: ValuePreviewProps) {
   const { value, type } = variable;
 
   // Composite with source = whole-composite reference
-  if ('source' in value && value.source) {
+  if (hasSource(value) && value.source) {
     const refPath = isReference(value);
     if (refPath) return <ReferencePreview path={refPath} value={value} />;
     if (isExpression(value)) return <ExpressionPreview source={value.source} value={value} />;
@@ -33,28 +40,28 @@ export function ValuePreview({ variable }: ValuePreviewProps) {
   }
 
   // Primitive reference or expression
-  if ('source' in value) {
+  if (hasSource(value)) {
     const refPath = isReference(value);
     if (refPath) return <ReferencePreview path={refPath} value={value} />;
     if (isExpression(value)) {
-      const src = ('source' in value ? value.source : undefined) ?? '';
-      return <ExpressionPreview source={src} value={value} />;
+      return <ExpressionPreview source={value.source} value={value} />;
     }
   }
 
   // Composite with inline parts
-  if ('parts' in value && value.parts) {
+  if (hasParts(value)) {
+    const parts = (value as { parts: unknown }).parts;
     return (
       <span className="text-[10px] text-[var(--foreground-muted)] truncate max-w-[140px]">
-        {Array.isArray(value.parts)
-          ? `${(value.parts as unknown[]).length} shadow${(value.parts as unknown[]).length === 1 ? '' : 's'}`
-          : Object.keys(value.parts as object).slice(0, 3).join(', ')}
+        {Array.isArray(parts)
+          ? `${parts.length} shadow${parts.length === 1 ? '' : 's'}`
+          : Object.keys(parts as object).slice(0, 3).join(', ')}
       </span>
     );
   }
 
   // Literal source value
-  if ('source' in value) {
+  if (hasSource(value)) {
     const src = value.source;
 
     if (type === 'color') {

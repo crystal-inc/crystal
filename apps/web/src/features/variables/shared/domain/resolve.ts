@@ -1,5 +1,7 @@
 import {
   resolveVariableValue,
+  hasParts,
+  hasSource,
   type AnyVariableValue,
   type VariableType,
   type Variable,
@@ -16,12 +18,8 @@ export interface ResolveResult {
  * meaning it needs resolution to display a concrete value.
  */
 function valueNeedsResolution(value: AnyVariableValue): boolean {
-  // Composite with inline parts — no external resolution needed
-  if ('parts' in value && value.parts !== undefined) return false;
-  // Primitive or composite-with-source: check if source has refs/expressions
-  if ('source' in value && value.source !== undefined) {
-    return hasRefOrExpression(value.source);
-  }
+  if (hasParts(value)) return false;
+  if (hasSource(value)) return hasRefOrExpression(value.source);
   return false;
 }
 

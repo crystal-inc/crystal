@@ -1,4 +1,13 @@
-import type { CompositeVariableValue, BoxShadowPart, PrimitiveVariableValue, PrimitiveVariableType, AnyVariableValue } from '@repo/engine/variables';
+import {
+  type CompositeVariableValue,
+  type BoxShadowPart,
+  type PrimitiveVariableValue,
+  type PrimitiveVariableType,
+  type AnyVariableValue,
+  hasParts,
+  hasSource,
+  isMultiShadow,
+} from '@repo/engine/variables';
 import { ChevronDown, ChevronRight, Plus, Trash2 } from 'lucide-react';
 import { useState } from 'react';
 import { TypedField } from './TypedField';
@@ -89,7 +98,7 @@ function ShadowEntry({
 
 export function BoxShadowValueInput({ value, onChange }: Props) {
   // If the token has a whole-composite source (reference), show a text input
-  if ('source' in value && value.source !== undefined) {
+  if (hasSource(value)) {
     return (
       <input
         className="h-7 w-full px-2 rounded-md text-[11px] bg-[var(--panel-input-bg)] text-[var(--foreground)] border-none outline-none font-mono"
@@ -101,11 +110,11 @@ export function BoxShadowValueInput({ value, onChange }: Props) {
   }
 
   // Normalize parts to array
-  const rawParts = ('parts' in value && value.parts) ? value.parts : null;
+  const rawParts = hasParts(value) ? value.parts : null;
   const shadows: BoxShadowPart[] =
     rawParts === null ? [createDefaultShadow()] :
-    Array.isArray(rawParts) ? (rawParts as BoxShadowPart[]) :
-    [rawParts as BoxShadowPart];
+    isMultiShadow(rawParts) ? rawParts :
+    [rawParts];
 
   function updateShadows(next: BoxShadowPart[]) {
     const parts = next.length === 1 ? next[0]! : next;
