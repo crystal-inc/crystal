@@ -9,7 +9,7 @@ import { InputRow } from '@repo/ui-kit/inputs/InputRow';
 import { StrokeWidthIcon } from '@repo/ui-kit/icons';
 import { DocumentColors } from '@/features/editor/ui/properties/color';
 import { BLEND_OPTIONS } from '@/features/editor/core/constants';
-import { useBindingTargetKey } from '@/features/variables/shared/hooks';
+import { useStableTargetKey } from '@/features/variables/shared/hooks';
 import type { BindingTarget } from '@repo/engine/variables';
 
 const POSITION_OPTIONS = [
@@ -51,7 +51,7 @@ export function StrokeInputs({ nodeId }: { nodeId: string }) {
 }
 
 /**
- * Per-stroke row. Extracted so `useBindingTargetKey` runs once per stroke
+ * Per-stroke row. Extracted so `useStableTargetKey` runs once per stroke
  * (see `FillInputs` for the same pattern).
  */
 function StrokeRow({
@@ -70,7 +70,7 @@ function StrokeRow({
   onRemove: () => void;
   onPickColor: (color: RGBA) => void;
 }) {
-  const strokeKey = useBindingTargetKey(stroke.referenceId);
+  const strokeKey = useStableTargetKey(stroke.referenceId);
   const paintTarget: BindingTarget = { kind: 'stroke', strokeKey, field: 'paint' };
   const opacityTarget: BindingTarget = { kind: 'stroke', strokeKey, field: 'opacity' };
   const widthTarget: BindingTarget = { kind: 'stroke', strokeKey, field: 'width' };

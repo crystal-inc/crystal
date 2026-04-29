@@ -21,4 +21,4 @@ export { useUsageIndex, useUsageCount } from './useUsageCount';
 export { useApplyVariable, type ApplyResult } from './useApplyVariable';
 export { useVariablePicker } from './useVariablePicker';
 export { useResolvedValue } from './useResolvedValue';
-export { useBindingTargetKey } from './useBindingTargetKey';
+export { useStableTargetKey } from './useStableTargetKey';
