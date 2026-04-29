@@ -14,7 +14,7 @@ export {
   type SetStatus,
 } from './useVariables';
 export { useNodeBindings, getBindingForTarget } from './useNodeBindings';
-export { useDetachOnEdit } from './useAutoDetach';
+export { useDetachOnEdit } from './useDetachOnEdit';
 export { useModeOverrides } from './useModeOverrides';
 export { useSyncedText } from './useSyncedText';
 export { useUsageIndex, useUsageCount } from './useUsageCount';
