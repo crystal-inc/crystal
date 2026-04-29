@@ -1,4 +1,4 @@
-import type { VariableType, TypedValue } from '@repo/engine/variables';
+import type { VariableType, AnyToken, PrimitiveToken, CompositeToken } from '@repo/engine/variables';
 import { TEXT_CASE_OPTIONS, TEXT_DECORATION_OPTIONS } from '../../shared/constants';
 import {
   ColorValueInput,
@@ -12,8 +12,8 @@ import {
 
 interface Props {
   type: VariableType;
-  value: TypedValue<VariableType>;
-  onChange: (value: TypedValue<VariableType>) => void;
+  value: AnyToken;
+  onChange: (value: AnyToken) => void;
   /** Path of the variable being edited — excluded from autocomplete to prevent self-reference. */
   editingPath?: string;
 }
@@ -21,17 +21,32 @@ interface Props {
 export function ValueInputSwitch({ type, value, onChange, editingPath }: Props) {
   switch (type) {
     case 'typography':
-      return <TypographyValueInput value={value} onChange={onChange} />;
+      return (
+        <TypographyValueInput
+          value={value as CompositeToken<'typography'>}
+          onChange={onChange as (v: CompositeToken<'typography'>) => void}
+        />
+      );
     case 'boxShadow':
-      return <BoxShadowValueInput value={value} onChange={onChange} />;
+      return (
+        <BoxShadowValueInput
+          value={value as CompositeToken<'boxShadow'>}
+          onChange={onChange as (v: CompositeToken<'boxShadow'>) => void}
+        />
+      );
     case 'border':
-      return <BorderValueInput value={value} onChange={onChange} />;
+      return (
+        <BorderValueInput
+          value={value as CompositeToken<'border'>}
+          onChange={onChange as (v: CompositeToken<'border'>) => void}
+        />
+      );
 
     case 'color':
       return (
         <ColorValueInput
-          value={value as TypedValue<'color'>}
-          onChange={onChange as (v: TypedValue<'color'>) => void}
+          value={value as PrimitiveToken<'color'>}
+          onChange={onChange as (v: PrimitiveToken<'color'>) => void}
         />
       );
 
@@ -59,8 +74,8 @@ export function ValueInputSwitch({ type, value, onChange, editingPath }: Props) 
     case 'boolean':
       return (
         <BooleanValueInput
-          value={value as TypedValue<'boolean'>}
-          onChange={onChange as (v: TypedValue<'boolean'>) => void}
+          value={value as PrimitiveToken<'boolean'>}
+          onChange={onChange as (v: PrimitiveToken<'boolean'>) => void}
         />
       );
 

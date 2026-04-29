@@ -1,12 +1,27 @@
 import { isRGBA, rgbaToHex } from '@repo/paint';
-import { parseBindingTargetKey, type TypedValue, type VariableType, type ResolvedValue } from '@repo/engine/variables';
+import { parseBindingTargetKey, type AnyToken, type ResolvedValue } from '@repo/engine/variables';
 
-/** Convert a TypedValue to its text representation for editing. */
-export function typedValueToText(value: TypedValue<VariableType>): string {
-  if (value.kind === 'reference') return `{${value.path}}`;
-  if (value.kind === 'expression') return value.expr;
-  if (value.kind === 'modifier') return `${value.operation.type}(${typedValueToText(value.base)})`;
-  return String(value.value);
+/** Convert an AnyToken to its source text representation for editing. */
+export function tokenToSourceText(token: AnyToken): string {
+  // Primitive token: always has source
+  if ('source' in token && token.source !== undefined) return token.source;
+  // Composite token with whole-composite reference
+  if ('parts' in token && token.parts !== undefined) {
+    const parts = token.parts;
+    if (Array.isArray(parts)) {
+      return `${parts.length} shadow${parts.length === 1 ? '' : 's'}`;
+    }
+    return Object.entries(parts as Record<string, unknown>)
+      .filter(([, v]) => v !== undefined)
+      .map(([k, v]) => `${k}: ${v}`)
+      .join(', ');
+  }
+  return '';
+}
+
+/** @deprecated Use tokenToSourceText instead. */
+export function typedValueToText(token: AnyToken): string {
+  return tokenToSourceText(token);
 }
 
 /** Format a resolved value for display (numbers, colors, booleans, strings). */

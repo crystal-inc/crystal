@@ -1,61 +1,70 @@
-import type { TypedValue, VariableType, TypographyValue } from '@repo/engine/variables';
+import type { CompositeToken, TypographyParts, PrimitiveToken, PrimitiveTokenType, AnyToken } from '@repo/engine/variables';
 import { TypedField } from './TypedField';
 
 interface Props {
-  value: TypedValue<VariableType>;
-  onChange: (value: TypedValue<VariableType>) => void;
+  value: CompositeToken<'typography'>;
+  onChange: (value: CompositeToken<'typography'>) => void;
 }
 
-const DEFAULT_TYPOGRAPHY: TypographyValue = {
-  fontFamily: { kind: 'raw', value: 'Inter' },
-  fontSize: { kind: 'raw', value: 16 },
-  fontWeight: { kind: 'raw', value: 400 },
-  lineHeight: { kind: 'raw', value: 1.5 },
-  letterSpacing: { kind: 'raw', value: 0 },
+const DEFAULT_PARTS: TypographyParts = {
+  fontFamily: 'Inter',
+  fontSize: '16',
+  fontWeight: '400',
+  lineHeight: '24',
+  letterSpacing: '0',
 };
 
 export function TypographyValueInput({ value, onChange }: Props) {
-  const typo: TypographyValue =
-    value.kind === 'raw' && typeof value.value === 'object' && value.value !== null
-      ? (value.value as TypographyValue)
-      : DEFAULT_TYPOGRAPHY;
+  // If the token has a whole-composite source (reference), show a text input
+  if ('source' in value && value.source !== undefined) {
+    return (
+      <input
+        className="h-7 w-full px-2 rounded-md text-[11px] bg-[var(--panel-input-bg)] text-[var(--foreground)] border-none outline-none font-mono"
+        value={value.source}
+        onChange={(e) => onChange({ type: 'typography', source: e.target.value })}
+        placeholder="{variable.reference}"
+      />
+    );
+  }
 
-  function update(field: keyof TypographyValue, tv: TypedValue<VariableType>) {
-    const next = { ...typo, [field]: tv };
-    onChange({ kind: 'raw', value: next });
+  const parts: TypographyParts = ('parts' in value && value.parts) ? value.parts as TypographyParts : DEFAULT_PARTS;
+
+  function update(field: keyof TypographyParts, token: PrimitiveToken<PrimitiveTokenType>) {
+    const next: TypographyParts = { ...parts, [field]: (token as AnyToken & { source: string }).source };
+    onChange({ type: 'typography', parts: next });
   }
 
   return (
     <div className="flex flex-col gap-1.5">
       <TypedField
         label="Font Family"
-        typedValue={typo.fontFamily}
+        token={{ type: 'fontFamily', source: parts.fontFamily ?? '' }}
         expectedType="fontFamily"
-        onChange={(tv) => update('fontFamily', tv)}
+        onChange={(t) => update('fontFamily', t)}
       />
       <TypedField
         label="Font Size"
-        typedValue={typo.fontSize}
+        token={{ type: 'dimension', source: parts.fontSize ?? '16' }}
         expectedType="dimension"
-        onChange={(tv) => update('fontSize', tv)}
+        onChange={(t) => update('fontSize', t)}
       />
       <TypedField
         label="Font Weight"
-        typedValue={typo.fontWeight}
+        token={{ type: 'fontWeight', source: parts.fontWeight ?? '400' }}
         expectedType="fontWeight"
-        onChange={(tv) => update('fontWeight', tv)}
+        onChange={(t) => update('fontWeight', t)}
       />
       <TypedField
         label="Line Height"
-        typedValue={typo.lineHeight}
+        token={{ type: 'dimension', source: parts.lineHeight ?? '24' }}
         expectedType="dimension"
-        onChange={(tv) => update('lineHeight', tv)}
+        onChange={(t) => update('lineHeight', t)}
       />
       <TypedField
         label="Letter Spacing"
-        typedValue={typo.letterSpacing}
+        token={{ type: 'dimension', source: parts.letterSpacing ?? '0' }}
         expectedType="dimension"
-        onChange={(tv) => update('letterSpacing', tv)}
+        onChange={(t) => update('letterSpacing', t)}
       />
     </div>
   );

@@ -33,6 +33,7 @@ import {
   defaultTargetForVariable,
   isCompositeType,
   writeResolvedValue,
+  resolvedValueToParsedLiteral,
   type BindingTarget,
   type ResolvedValue,
   type VariableType,
@@ -159,7 +160,8 @@ export function applyVariable(
     for (const leg of otherLegs) {
       const subValue = compositeRecord?.[leg.subField];
       if (subValue !== undefined) {
-        writeResolvedValue(graph, nodeId, leg.target, subValue as ResolvedValue);
+        const literal = resolvedValueToParsedLiteral(subValue as ResolvedValue);
+        if (literal !== null) writeResolvedValue(graph, nodeId, leg.target, literal);
       }
     }
     return true;
@@ -171,7 +173,10 @@ export function applyVariable(
 
   writeBindingEntry(graph, nodeId, target, variable.name);
   const resolved = getCurrentDoc()?.variableStore?.resolve(variable.name);
-  if (resolved !== undefined) writeResolvedValue(graph, nodeId, target, resolved);
+  if (resolved !== undefined) {
+    const literal = resolvedValueToParsedLiteral(resolved);
+    if (literal !== null) writeResolvedValue(graph, nodeId, target, literal);
+  }
   return true;
 }
 

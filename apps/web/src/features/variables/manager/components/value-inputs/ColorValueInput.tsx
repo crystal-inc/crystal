@@ -1,50 +1,58 @@
 import { useState } from 'react';
-import { rgbaToHex, hexToRgba, isRGBA, type Paint, type RGBA } from '@repo/paint';
+import { rgbaToHex8, hexToRgba, cssToRgba, type Paint, type RGBA } from '@repo/paint';
 import { ColorSwatch, ColorPickerPopover } from '@repo/ui-kit/color';
-import type { TypedValue } from '@repo/engine/variables';
+import type { PrimitiveToken } from '@repo/engine/variables';
 import { ColorModifierEditor } from './ColorModifierEditor';
 import { VariableInput } from './VariableInput';
 
 interface Props {
-  value: TypedValue<'color'>;
-  onChange: (value: TypedValue<'color'>) => void;
+  value: PrimitiveToken<'color'>;
+  onChange: (value: PrimitiveToken<'color'>) => void;
 }
 
+const PURE_REF_RE = /^\{([^{}]+)\}$/;
+const HAS_BRACE_RE = /\{/;
+
 export function ColorValueInput({ value, onChange }: Props) {
-  // Modifier wraps another color TypedValue — render the base editor recursively,
-  // then the modifier controls below.
-  if (value.kind === 'modifier') {
+  // Token with modifier — render base editor + modifier controls
+  if (value.modifier) {
     return (
       <div className="flex flex-col gap-2">
         <ColorValueInput
-          value={value.base}
-          onChange={(nextBase) => onChange({ ...value, base: nextBase })}
+          value={{ type: 'color', source: value.source }}
+          onChange={(nextBase) => onChange({ ...value, source: nextBase.source })}
         />
         <ColorModifierEditor
-          value={value}
-          onChange={onChange}
-          onRemove={() => onChange(value.base)}
+          modifier={value.modifier}
+          onChange={(mod) => onChange({ ...value, modifier: mod })}
+          onRemove={() => onChange({ type: 'color', source: value.source })}
         />
       </div>
     );
   }
 
-  const baseEditor = renderBaseEditor(value, onChange);
+  const isRef = PURE_REF_RE.test(value.source);
+  const isExpr = !isRef && HAS_BRACE_RE.test(value.source);
+
+  if (isRef || isExpr) {
+    return (
+      <VariableInput
+        value={value.source}
+        onChange={(e) => onChange({ type: 'color', source: e.target.value })}
+      />
+    );
+  }
 
   return (
     <div className="flex flex-col gap-2">
-      {baseEditor}
+      <RawColorEditor value={value} onChange={onChange} />
       <button
         type="button"
         onClick={() => {
           onChange({
-            kind: 'modifier',
-            base: value,
-            operation: {
-              type: 'lighten',
-              amount: { kind: 'raw', value: 0.2 },
-              space: 'srgb',
-            },
+            type: 'color',
+            source: value.source,
+            modifier: { type: 'lighten', value: '0.2', space: 'srgb' },
           });
         }}
         className="self-start text-[10px] text-[var(--foreground-muted)] hover:text-[var(--foreground)]"
@@ -55,51 +63,22 @@ export function ColorValueInput({ value, onChange }: Props) {
   );
 }
 
-function renderBaseEditor(
-  value: Exclude<TypedValue<'color'>, { kind: 'modifier' }>,
-  onChange: (value: TypedValue<'color'>) => void,
-) {
-  if (value.kind === 'reference') {
-    return (
-      <VariableInput
-        value={value.path}
-        onChange={(e) =>
-          onChange({ kind: 'reference', path: e.target.value, expectedType: 'color' })
-        }
-      />
-    );
-  }
-
-  if (value.kind === 'expression') {
-    return (
-      <VariableInput
-        value={value.expr}
-        onChange={(e) =>
-          onChange({ kind: 'expression', expr: e.target.value, expectedType: 'color' })
-        }
-      />
-    );
-  }
-
-  return <RawColorEditor value={value} onChange={onChange} />;
-}
-
-/** Swatch + hex input for a raw color TypedValue. Clicking the swatch opens the shared ColorPickerPopover. */
+/** Swatch + hex input for a literal color token. Clicking the swatch opens the shared ColorPickerPopover. */
 function RawColorEditor({
   value,
   onChange,
 }: {
-  value: { kind: 'raw'; value: unknown };
-  onChange: (value: TypedValue<'color'>) => void;
+  value: PrimitiveToken<'color'>;
+  onChange: (value: PrimitiveToken<'color'>) => void;
 }) {
   const [anchorRect, setAnchorRect] = useState<DOMRect | null>(null);
-  const rgba: RGBA = isRGBA(value.value) ? value.value : { r: 0, g: 0, b: 0, a: 1 };
+  const rgba: RGBA = cssToRgba(value.source) ?? { r: 0, g: 0, b: 0, a: 1 };
   const paint: Paint = { type: 'solid', color: rgba };
-  const hex = rgbaToHex(rgba);
+  const hex = rgbaToHex8(rgba);
 
   function handleChange(nextPaint: Paint) {
     if (nextPaint.type !== 'solid') return;
-    onChange({ kind: 'raw', value: nextPaint.color });
+    onChange({ type: 'color', source: rgbaToHex8(nextPaint.color) });
   }
 
   return (
@@ -114,7 +93,7 @@ function RawColorEditor({
         value={hex}
         onChange={(e) => {
           const parsed = hexToRgba(e.target.value);
-          if (parsed) onChange({ kind: 'raw', value: parsed });
+          if (parsed) onChange({ type: 'color', source: rgbaToHex8(parsed) });
         }}
       />
       {anchorRect && (

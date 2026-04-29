@@ -77,7 +77,7 @@ describe('applyVariable — atomic color → fill paint', () => {
     addVariable(doc, 'colors', {
       name: 'brand.primary',
       type: 'color',
-      value: { kind: 'raw', value: { r: 0.2, g: 0.4, b: 0.8, a: 1 } } as Variable['value'],
+      value: { type: 'color', source: '#ff0000ff' } as Variable['value'],
     });
 
     doc.labeledTransact('apply', () =>
@@ -91,7 +91,7 @@ describe('applyVariable — atomic color → fill paint', () => {
     );
     // Resolved RGBA written to the fill's paint.
     const paint = updated.components.fills!.fills[0]!.paint;
-    expect(paint).toEqual({ type: 'solid', color: { r: 0.2, g: 0.4, b: 0.8, a: 1 } });
+    expect(paint).toEqual({ type: 'solid', color: { r: 1, g: 0, b: 0, a: 1 } });
   });
 
   it('isVariableApplied / canApplyVariable behave correctly across the apply → remove cycle', async () => {
@@ -113,7 +113,7 @@ describe('applyVariable — atomic color → fill paint', () => {
     addVariable(doc, 'colors', {
       name: 'c.x',
       type: 'color',
-      value: { kind: 'raw', value: { r: 0, g: 0, b: 0, a: 1 } } as Variable['value'],
+      value: { type: 'color', source: '#000000ff' } as Variable['value'],
     });
     const ref = { name: 'c.x', type: 'color' } as const;
 
@@ -139,16 +139,16 @@ describe('applyVariable — typography (composite fanout)', () => {
       name: 'typo.heading',
       type: 'typography',
       value: {
-        kind: 'raw',
-        value: {
-          fontFamily: { kind: 'raw', value: 'Inter' },
-          fontSize: { kind: 'raw', value: 32 },
-          fontWeight: { kind: 'raw', value: 700 },
-          lineHeight: { kind: 'raw', value: 40 },
-          letterSpacing: { kind: 'raw', value: 0.5 },
-          paragraphSpacing: { kind: 'raw', value: 12 },
-          textCase: { kind: 'raw', value: 'uppercase' },
-          textDecoration: { kind: 'raw', value: 'none' },
+        type: 'typography',
+        parts: {
+          fontFamily: 'Inter',
+          fontSize: '32',
+          fontWeight: '700',
+          lineHeight: '40',
+          letterSpacing: '0.5',
+          paragraphSpacing: '12',
+          textCase: 'uppercase',
+          textDecoration: 'none',
         },
       } as Variable['value'],
     });
@@ -196,13 +196,13 @@ describe('applyVariable — typography (composite fanout)', () => {
       name: 't.x',
       type: 'typography',
       value: {
-        kind: 'raw',
-        value: {
-          fontFamily: { kind: 'raw', value: 'Inter' },
-          fontSize: { kind: 'raw', value: 16 },
-          fontWeight: { kind: 'raw', value: 400 },
-          lineHeight: { kind: 'raw', value: 20 },
-          letterSpacing: { kind: 'raw', value: 0 },
+        type: 'typography',
+        parts: {
+          fontFamily: 'Inter',
+          fontSize: '16',
+          fontWeight: '400',
+          lineHeight: '20',
+          letterSpacing: '0',
         },
       } as Variable['value'],
     });
@@ -240,10 +240,10 @@ describe('applyVariable — border (composite fanout to first stroke)', () => {
       name: 'border.thick',
       type: 'border',
       value: {
-        kind: 'raw',
-        value: {
-          color: { kind: 'raw', value: { r: 1, g: 0, b: 0, a: 1 } },
-          width: { kind: 'raw', value: 4 },
+        type: 'border',
+        parts: {
+          color: '#ff0000ff',
+          width: '4',
           style: 'solid',
         },
       } as Variable['value'],
@@ -294,14 +294,14 @@ describe('applyVariable — boxShadow (composite fanout to first effect)', () =>
       name: 'sh.lg',
       type: 'boxShadow',
       value: {
-        kind: 'raw',
-        value: {
-          x: { kind: 'raw', value: 2 },
-          y: { kind: 'raw', value: 6 },
-          blur: { kind: 'raw', value: 12 },
-          spread: { kind: 'raw', value: 1 },
-          color: { kind: 'raw', value: { r: 0, g: 0, b: 0, a: 0.4 } },
+        type: 'boxShadow',
+        parts: {
           type: 'dropShadow',
+          x: '2',
+          y: '6',
+          blur: '12',
+          spread: '1',
+          color: '#00000066',
         },
       } as Variable['value'],
     });
@@ -338,7 +338,7 @@ describe('clearBindingAt — atomic single-target detach', () => {
     addVariable(doc, 'colors', {
       name: 'c.x',
       type: 'color',
-      value: { kind: 'raw', value: { r: 0, g: 0, b: 0, a: 1 } } as Variable['value'],
+      value: { type: 'color', source: '#000000ff' } as Variable['value'],
     });
     doc.labeledTransact('apply', () => applyVariable(node.id, { name: 'c.x', type: 'color' }));
     expect(graph.getNode(node.id)!.components.variableBindings?.bindings['fill:fill-A:paint']).toBeDefined();

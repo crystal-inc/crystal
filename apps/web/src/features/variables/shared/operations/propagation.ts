@@ -16,8 +16,7 @@ import {
   parseBindingTargetKey,
   writeResolvedValue,
   resolveFromContext,
-  resolveValue,
-  isTypedValue,
+  resolvedValueToParsedLiteral,
   type ResolvedValue,
   type Variable,
 } from '@repo/engine/variables';
@@ -129,11 +128,7 @@ function resolveAndWriteBindings(
         if (compositeResolved && typeof compositeResolved === 'object' && !Array.isArray(compositeResolved)) {
           const subFieldValue = (compositeResolved as unknown as Record<string, unknown>)[binding.subField];
           if (subFieldValue !== undefined) {
-            if (isTypedValue(subFieldValue)) {
-              resolved = resolveValue(subFieldValue, context);
-            } else {
-              resolved = subFieldValue as ResolvedValue;
-            }
+            resolved = subFieldValue as ResolvedValue;
           }
         }
       } else {
@@ -142,7 +137,10 @@ function resolveAndWriteBindings(
     }
 
     if (resolved !== undefined) {
-      writeResolvedValue(graph, nodeId, target, resolved);
+      const literal = resolvedValueToParsedLiteral(resolved);
+      if (literal !== null) {
+        writeResolvedValue(graph, nodeId, target, literal);
+      }
     }
   }
 }

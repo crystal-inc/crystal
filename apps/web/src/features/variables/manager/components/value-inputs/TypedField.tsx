@@ -1,19 +1,21 @@
-import type { TypedValue, VariableType } from '@repo/engine/variables';
-import { getDefaultValue } from '@repo/engine/variables';
-import { rgbaToHex, hexToRgba, rgbaToCss, isRGBA, BLACK } from '@repo/paint';
+import type { PrimitiveToken, PrimitiveTokenType } from '@repo/engine/variables';
+import { getDefaultToken } from '@repo/engine/variables';
+import { rgbaToCss, cssToRgba, rgbaToHex, BLACK } from '@repo/paint';
 import { ReferenceInput } from '@/features/variables/shared/components/ReferenceInput';
 import { VariableInput } from './VariableInput';
 
 const fieldClass = 'flex-1 min-w-0';
 
+const PURE_REF_RE = /^\{([^{}]+)\}$/;
+
 export function ColorField({
-  typedValue,
+  token,
   onChange,
 }: {
-  typedValue: TypedValue<'color'>;
-  onChange: (tv: TypedValue<'color'>) => void;
+  token: PrimitiveToken<'color'>;
+  onChange: (t: PrimitiveToken<'color'>) => void;
 }) {
-  const rgba = typedValue.kind === 'raw' && isRGBA(typedValue.value) ? typedValue.value : BLACK;
+  const rgba = cssToRgba(token.source) ?? BLACK;
   const hex = rgbaToHex(rgba);
 
   return (
@@ -26,8 +28,8 @@ export function ColorField({
         className={fieldClass}
         value={hex}
         onChange={(e) => {
-          const parsed = hexToRgba(e.target.value);
-          if (parsed) onChange({ kind: 'raw', value: parsed });
+          const parsed = cssToRgba(e.target.value);
+          if (parsed) onChange({ type: 'color', source: rgbaToHex(parsed) });
         }}
       />
     </div>
@@ -37,51 +39,52 @@ export function ColorField({
 export function TypedField({
   label,
   labelWidth = 'w-24',
-  typedValue,
+  token,
   expectedType,
   onChange,
 }: {
   label: string;
   labelWidth?: string;
-  typedValue: TypedValue<VariableType>;
-  expectedType: VariableType;
-  onChange: (tv: TypedValue<VariableType>) => void;
+  token: PrimitiveToken<PrimitiveTokenType>;
+  expectedType: PrimitiveTokenType;
+  onChange: (t: PrimitiveToken<PrimitiveTokenType>) => void;
 }) {
-  const isRef = typedValue.kind === 'reference';
-  const raw = typedValue.kind === 'raw' ? String(typedValue.value) : '';
+  const refMatch = token.source.match(PURE_REF_RE);
+  const isRef = !!refMatch;
   const isNumeric = expectedType === 'dimension' || expectedType === 'number' || expectedType === 'fontWeight';
 
   return (
     <div className="flex items-center gap-2">
       <span className={`text-[10px] text-[var(--foreground-muted)] ${labelWidth} shrink-0`}>{label}</span>
       <ReferenceInput
-        referencePath={isRef ? typedValue.path : null}
+        referencePath={isRef ? refMatch![1]! : null}
         expectedType={expectedType}
         onSetReference={(path) =>
-          onChange({ kind: 'reference', path, expectedType } as TypedValue<VariableType>)
+          onChange({ type: expectedType, source: `{${path}}` } as PrimitiveToken<PrimitiveTokenType>)
         }
-        onClearReference={() => onChange(getDefaultValue(expectedType))}
+        onClearReference={() => onChange(getDefaultToken(expectedType) as PrimitiveToken<PrimitiveTokenType>)}
       >
         {expectedType === 'color' ? (
           <ColorField
-            typedValue={typedValue as TypedValue<'color'>}
-            onChange={onChange as (tv: TypedValue<'color'>) => void}
+            token={token as PrimitiveToken<'color'>}
+            onChange={onChange as (t: PrimitiveToken<'color'>) => void}
           />
         ) : isNumeric ? (
           <VariableInput
             className={fieldClass}
             type="number"
-            value={raw}
-            onChange={(e) => {
-              const num = Number(e.target.value);
-              if (!Number.isNaN(num)) onChange({ kind: 'raw', value: num });
-            }}
+            value={token.source}
+            onChange={(e) =>
+              onChange({ type: expectedType, source: e.target.value } as PrimitiveToken<PrimitiveTokenType>)
+            }
           />
         ) : (
           <VariableInput
             className={fieldClass}
-            value={raw}
-            onChange={(e) => onChange({ kind: 'raw', value: e.target.value })}
+            value={token.source}
+            onChange={(e) =>
+              onChange({ type: expectedType, source: e.target.value } as PrimitiveToken<PrimitiveTokenType>)
+            }
           />
         )}
       </ReferenceInput>
