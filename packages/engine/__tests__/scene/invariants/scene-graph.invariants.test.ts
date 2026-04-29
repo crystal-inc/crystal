@@ -49,7 +49,7 @@ import {
   assertIdUniqueness,
   assertRequiredComponents,
 } from './_invariantChecks';
-import { SceneGraph } from '../../src/scene/SceneGraph';
+import { SceneGraph } from '../../../src/scene/SceneGraph';
 
 // ---------------------------------------------------------------------------
 // Explicit invariant tests — one `it` per rule, scenarios chosen to force the

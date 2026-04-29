@@ -82,7 +82,7 @@ vi.mock('pixi.js', () => {
 // satisfy the same structural shape — tests dedup on `.parent`/.children
 // and never rely on `instanceof`.
 
-import { NodeSyncRenderer } from '../../src/rendering/NodeSyncRenderer';
+import { NodeSyncRenderer } from '../../../src/rendering/NodeSyncRenderer';
 import {
   AddFrameCommand,
   AddRectCommand,

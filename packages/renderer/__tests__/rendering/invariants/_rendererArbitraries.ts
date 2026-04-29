@@ -19,9 +19,9 @@ import type { BaseNode } from '@repo/engine/nodes';
 import { SceneGraph } from '@repo/engine/scene';
 import { createStandaloneSceneGraph } from '@repo/engine/testing';
 
-import type { CanvasStateProvider } from '../../src/types';
-import type { GesturePresence, NodeTransformOverride, PresenceProvider } from '../../src/core/PresenceProvider';
-import type { EngineContext } from '../../src/core/EnginePlugin';
+import type { CanvasStateProvider } from '../../../src/types';
+import type { GesturePresence, NodeTransformOverride, PresenceProvider } from '../../../src/core/PresenceProvider';
+import type { EngineContext } from '../../../src/core/EnginePlugin';
 
 // ---------------------------------------------------------------------------
 // Fake PIXI Container

@@ -7,7 +7,7 @@
  * regular `it(...)` assertions.
  */
 import { expect } from 'vitest';
-import type { SceneGraph } from '../../src/scene/SceneGraph';
+import type { SceneGraph } from '../../../src/scene/SceneGraph';
 
 /** I-H1..I-H5 + I-C1 + I-I1 + I-I2. Holds at every quiescent state. */
 export function assertHierarchyInvariants(graph: SceneGraph): void {

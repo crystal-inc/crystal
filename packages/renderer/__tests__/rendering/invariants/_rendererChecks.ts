@@ -9,7 +9,7 @@ import { expect } from 'vitest';
 
 import type { SceneGraph } from '@repo/engine/scene';
 
-import type { NodeSyncRenderer } from '../../src/rendering/NodeSyncRenderer';
+import type { NodeSyncRenderer } from '../../../src/rendering/NodeSyncRenderer';
 import type { FakeContainer, FakeShape } from './_rendererArbitraries';
 
 /**
