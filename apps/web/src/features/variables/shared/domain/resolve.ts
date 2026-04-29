@@ -36,8 +36,8 @@ export function resolveToDisplay(
   return { text: formatResolved(result), error: false };
 }
 
-/** Try resolving raw text (with potential {refs}) for preview hints. */
-export function tryResolveText(
+/** Resolve raw text (with potential {refs}) for preview hints. Returns null if no resolution needed. */
+export function resolveRawTextToDisplay(
   text: string,
   variableType: VariableType,
   context: ReadonlyMap<string, Variable>,
