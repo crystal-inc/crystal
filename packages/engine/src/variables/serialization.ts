@@ -18,6 +18,8 @@ import {
   type ColorSpace,
 } from './types';
 
+const PURE_REF_RE = /^\{[^{}]+\}$/;
+
 // --- DTCG/TS ↔ internal type mapping ---
 //
 // Some DTCG dialects use plural type names (`fontSizes`, `lineHeights`, etc.)
@@ -94,7 +96,7 @@ export function serializeToken(token: AnyToken, type: VariableType): unknown {
   if (!source) return source;
 
   // Reference: pass through as-is
-  if (/^\{[^}]+\}$/.test(source.trim())) return source;
+  if (PURE_REF_RE.test(source.trim())) return source;
 
   // Color: parse & re-serialize to hex for canonical output
   if (type === 'color') {
@@ -189,21 +191,21 @@ function serializeBorderParts(parts: BorderParts): Record<string, unknown> {
 }
 
 function serializeColorSource(src: string): unknown {
-  if (/^\{[^}]+\}$/.test(src.trim())) return src;
+  if (PURE_REF_RE.test(src.trim())) return src;
   const rgba = hexToRgba(src);
   if (rgba) return rgba.a < 1 ? rgbaToHex8(rgba) : rgbaToHex(rgba);
   return src;
 }
 
 function serializeDimensionSource(src: string): unknown {
-  if (/^\{[^}]+\}$/.test(src.trim())) return src;
+  if (PURE_REF_RE.test(src.trim())) return src;
   const n = Number(src);
   if (Number.isFinite(n)) return n;
   return src;
 }
 
 function serializeFontWeightSource(src: string): unknown {
-  if (/^\{[^}]+\}$/.test(src.trim())) return src;
+  if (PURE_REF_RE.test(src.trim())) return src;
   const n = Number(src);
   if (Number.isFinite(n)) return n;
   return src; // keyword like "bold"
@@ -374,7 +376,7 @@ function colorModifierToModify(mod: import('./types').ColorModifier): StudioToke
   // Emit the value as a number when it's a pure numeric string (e.g. "0.2" → 0.2)
   // so that round-trips through DTCG JSON preserve the original numeric type.
   // Reference strings (e.g. "{motion.hoverShift}") are kept as strings.
-  const valueOut: unknown = /^\{[^}]+\}$/.test(mod.value.trim()) ? mod.value : (
+  const valueOut: unknown = PURE_REF_RE.test(mod.value.trim()) ? mod.value : (
     Number.isFinite(Number(mod.value)) ? Number(mod.value) : mod.value
   );
   const base: StudioTokensModify = {

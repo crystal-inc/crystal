@@ -1,6 +1,8 @@
 import type { BaseNode } from '../nodes/types';
 import type { VariableSet } from './types';
 
+const PURE_REF_RE = /^\{[^{}]+\}$/;
+
 /** Minimal store surface consumed by `computeUsageIndex`. Compatible with
  *  both the legacy engine VariableStore and the Y-backed @repo/workspace one. */
 interface VariableStoreLike {
@@ -125,7 +127,7 @@ function classifyTokenKind(token: unknown): 'reference' | 'expression' | 'compos
 
   if ('type' in obj && 'source' in obj && typeof obj.source === 'string') {
     const src = obj.source.trim();
-    if (/^\{[^}]+\}$/.test(src)) return 'reference';
+    if (PURE_REF_RE.test(src)) return 'reference';
     if (/\{/.test(src) || /\$/.test(src)) return 'expression';
     return 'composite-field';
   }
