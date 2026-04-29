@@ -1,0 +1,35 @@
+{
+  "$metadata": { "tokenSetOrder": ["global"] },
+  "global": {
+    "space": {
+      "base": { "$type": "dimension", "$value": 16 },
+      "lg": { "$type": "dimension", "$value": "{space.base} * 2" }
+    },
+    "color": {
+      "red": { "$type": "color", "$value": "#ff0000" },
+      "redDark": {
+        "$type": "color",
+        "$value": "{color.red}",
+        "$extensions": {
+          "studio.tokens": { "modify": { "type": "darken", "value": 0.1, "space": "lch" } }
+        }
+      }
+    },
+    "typo": {
+      "body": {
+        "$type": "typography",
+        "$value": {
+          "fontFamily": "Inter",
+          "fontSize": 16,
+          "fontWeight": 400,
+          "lineHeight": 1.5,
+          "letterSpacing": 0
+        }
+      },
+      "heading": {
+        "$type": "typography",
+        "$value": "{typo.body}"
+      }
+    }
+  }
+}
