@@ -4,14 +4,12 @@ import { ColorSwatch, ColorPickerPopover } from '@repo/ui-kit/color';
 import type { PrimitiveToken } from '@repo/engine/variables';
 import { ColorModifierEditor } from './ColorModifierEditor';
 import { VariableInput } from './VariableInput';
+import { PURE_REF_RE, HAS_BRACE_RE } from '@/features/variables/shared/constants/refPatterns';
 
 interface Props {
   value: PrimitiveToken<'color'>;
   onChange: (value: PrimitiveToken<'color'>) => void;
 }
-
-const PURE_REF_RE = /^\{([^{}]+)\}$/;
-const HAS_BRACE_RE = /\{/;
 
 export function ColorValueInput({ value, onChange }: Props) {
   // Token with modifier — render base editor + modifier controls
