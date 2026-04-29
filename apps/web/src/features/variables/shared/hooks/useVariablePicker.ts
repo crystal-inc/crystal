@@ -17,7 +17,7 @@ import { getBindingForTarget } from '../domain/bindings';
  * Returning `undefined` binding when either `nodeId` or `target` is absent
  * keeps the call sites' conditional rendering tidy.
  */
-export function useVariableBindingTrigger(
+export function useVariablePicker(
   nodeId: string | undefined,
   target: BindingTarget | undefined,
 ) {

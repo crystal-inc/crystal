@@ -2,7 +2,7 @@ import { type ReactNode } from 'react';
 import { Braces } from 'lucide-react';
 import type { BindingTarget } from '@repo/engine/variables';
 import type { VariableBinding } from '@repo/engine/nodes';
-import { useVariableBindingTrigger } from '../hooks/useVariableBindingTrigger';
+import { useVariablePicker } from '../hooks/useVariablePicker';
 import { VariableBindingPill } from './VariableBindingPill';
 import { VariablePicker } from '../../picker/components/VariablePicker';
 
@@ -20,7 +20,7 @@ interface VariableBindTriggerProps {
  * - When unbound: shows fallback content + small {x} icon on hover
  */
 export function VariableBindTrigger({ nodeId, target, binding, fallback }: VariableBindTriggerProps) {
-  const { anchorRect, openPicker, closePicker, bind, detach } = useVariableBindingTrigger(
+  const { anchorRect, openPicker, closePicker, bind, detach } = useVariablePicker(
     nodeId,
     target,
   );
