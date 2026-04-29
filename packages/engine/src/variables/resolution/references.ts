@@ -5,7 +5,8 @@ import { evalSource, type EvalContext } from '../source/evalSource';
 import type { ParsedLiteral } from '../source/literalParsers';
 import { isRGBA } from '@repo/paint';
 import { resolveCompositeVariableValue } from './composite';
-import { applyColorModifier, makeEvalContext } from './modifier';
+import { applyColorModifier } from './modifier';
+import { makeEvalContext } from './context';
 
 /**
  * Result of resolving a token — either a concrete ParsedLiteral (for
@@ -133,6 +134,4 @@ export function resolvedValueToParsedLiteral(value: ResolvedValue): ParsedLitera
   return null; // composite / string[] — not writable as a single literal
 }
 
-// Re-export makeEvalContext for use from composite.ts
-export { makeEvalContext };
 

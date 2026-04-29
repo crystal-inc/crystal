@@ -1,5 +1,5 @@
 import { mixColorsInSpace, oklchToRgba, rgbaToOklch, type RGBA } from '@repo/paint';
-import type { ColorModifier, Variable } from '../types';
+import type { ColorModifier } from '../types';
 import { parseSource } from '../source/parseSource';
 import { evalSource, type EvalContext } from '../source/evalSource';
 import type { ParsedLiteral } from '../source/literalParsers';
@@ -88,28 +88,6 @@ function adjustLightnessOklch(rgba: RGBA, delta: number): RGBA {
     ...oklch,
     l: clamp01(oklch.l + delta),
   });
-}
-
-/**
- * Build an EvalContext from a flat context map (for use in modifier resolution).
- * Looks up the token's source string for each path.
- */
-export function makeEvalContext(
-  context: ReadonlyMap<string, Variable>,
-  visited: Set<string>,
-): EvalContext {
-  return {
-    lookup: (path: string): string | null => {
-      const v = context.get(path);
-      if (!v) return null;
-      // For primitive tokens: return the source string directly
-      if ('source' in v.value && typeof (v.value as { source?: unknown }).source === 'string') {
-        return (v.value as { source: string }).source;
-      }
-      return null;
-    },
-    visited,
-  };
 }
 
 export type { ParsedLiteral };
