@@ -1,10 +1,10 @@
-import type { CompositeToken, PrimitiveToken, PrimitiveTokenType, BorderParts, AnyToken } from '@repo/engine/variables';
+import type { CompositeVariableValue, PrimitiveVariableValue, PrimitiveVariableType, BorderParts, AnyVariableValue } from '@repo/engine/variables';
 import { TypedField } from './TypedField';
 import { VariableSelect } from './VariableInput';
 
 interface Props {
-  value: CompositeToken<'border'>;
-  onChange: (value: CompositeToken<'border'>) => void;
+  value: CompositeVariableValue<'border'>;
+  onChange: (value: CompositeVariableValue<'border'>) => void;
 }
 
 const BORDER_STYLES = ['solid', 'dashed', 'dotted'] as const;
@@ -35,22 +35,22 @@ export function BorderValueInput({ value, onChange }: Props) {
     onChange({ type: 'border', parts: next });
   }
 
-  const colorToken: PrimitiveToken<PrimitiveTokenType> = { type: 'color', source: parts.color ?? '#000000ff' };
-  const widthToken: PrimitiveToken<PrimitiveTokenType> = { type: 'dimension', source: parts.width ?? '1' };
+  const colorToken: PrimitiveVariableValue<PrimitiveVariableType> = { type: 'color', source: parts.color ?? '#000000ff' };
+  const widthToken: PrimitiveVariableValue<PrimitiveVariableType> = { type: 'dimension', source: parts.width ?? '1' };
 
   return (
     <div className="flex flex-col gap-1.5">
       <TypedField
         label="Color"
-        token={colorToken}
+        value={colorToken}
         expectedType="color"
-        onChange={(t) => update({ color: (t as AnyToken & { source: string }).source })}
+        onChange={(t) => update({ color: (t as AnyVariableValue & { source: string }).source })}
       />
       <TypedField
         label="Width"
-        token={widthToken}
+        value={widthToken}
         expectedType="dimension"
-        onChange={(t) => update({ width: (t as AnyToken & { source: string }).source })}
+        onChange={(t) => update({ width: (t as AnyVariableValue & { source: string }).source })}
       />
       <div className="flex items-center gap-2">
         <span className="text-[10px] text-[var(--foreground-muted)] w-24 shrink-0">Style</span>

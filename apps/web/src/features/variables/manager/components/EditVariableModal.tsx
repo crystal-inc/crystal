@@ -2,12 +2,12 @@ import { useMemo, useState } from 'react';
 import { X } from 'lucide-react';
 import { Dialog } from '@repo/ui-kit/containers/Dialog';
 import {
-  getDefaultToken,
-  validateToken,
+  getDefaultVariableValue,
+  validateVariableValue,
   validateName,
   type Variable,
   type VariableType,
-  type AnyToken,
+  type AnyVariableValue,
 } from '@repo/engine/variables';
 import { useVariableSet, useVariableActions } from '../../shared/hooks';
 import { VARIABLE_TYPE_GROUPS, VARIABLE_TYPE_LABELS } from '../../shared/constants';
@@ -84,8 +84,8 @@ export function EditVariableModal({ setId, editPath, defaultType, onClose }: Edi
 
   const [name, setName] = useState(existing?.name ?? editPath ?? '');
   const [type, setType] = useState<VariableType>(existing?.type ?? defaultType ?? 'color');
-  const [value, setValue] = useState<AnyToken>(
-    existing?.value ?? getDefaultToken(type),
+  const [value, setValue] = useState<AnyVariableValue>(
+    existing?.value ?? getDefaultVariableValue(type),
   );
   const [description, setDescription] = useState(existing?.description ?? '');
   const [scopes, setScopes] = useState<string[]>(existing?.scopes ?? []);
@@ -100,7 +100,7 @@ export function EditVariableModal({ setId, editPath, defaultType, onClose }: Edi
     if (isEmpty) return null;
     const nameCheck = validateName(name);
     if (!nameCheck.ok) return nameCheck.reason;
-    const tokenCheck = validateToken(type, value);
+    const tokenCheck = validateVariableValue(type, value);
     if (!tokenCheck.ok) return tokenCheck.reason;
     return null;
   }, [name, type, value, isEmpty]);
@@ -109,7 +109,7 @@ export function EditVariableModal({ setId, editPath, defaultType, onClose }: Edi
 
   function handleTypeChange(newType: VariableType) {
     setType(newType);
-    setValue(getDefaultToken(newType));
+    setValue(getDefaultVariableValue(newType));
     setScopes([]);
   }
 

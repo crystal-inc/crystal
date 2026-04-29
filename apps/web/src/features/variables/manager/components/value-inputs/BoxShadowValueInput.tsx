@@ -1,12 +1,12 @@
-import type { CompositeToken, BoxShadowPart, PrimitiveToken, PrimitiveTokenType, AnyToken } from '@repo/engine/variables';
+import type { CompositeVariableValue, BoxShadowPart, PrimitiveVariableValue, PrimitiveVariableType, AnyVariableValue } from '@repo/engine/variables';
 import { ChevronDown, ChevronRight, Plus, Trash2 } from 'lucide-react';
 import { useState } from 'react';
 import { TypedField } from './TypedField';
 import { VariableSelect } from './VariableInput';
 
 interface Props {
-  value: CompositeToken<'boxShadow'>;
-  onChange: (value: CompositeToken<'boxShadow'>) => void;
+  value: CompositeVariableValue<'boxShadow'>;
+  onChange: (value: CompositeVariableValue<'boxShadow'>) => void;
 }
 
 const SHADOW_TYPES = ['dropShadow', 'innerShadow'] as const;
@@ -37,8 +37,8 @@ function ShadowEntry({
 }) {
   const [expanded, setExpanded] = useState(true);
 
-  function updateField(field: keyof BoxShadowPart, token: PrimitiveToken<PrimitiveTokenType>) {
-    onChange({ ...shadow, [field]: (token as AnyToken & { source: string }).source });
+  function updateField(field: keyof BoxShadowPart, value: PrimitiveVariableValue<PrimitiveVariableType>) {
+    onChange({ ...shadow, [field]: (value as AnyVariableValue & { source: string }).source });
   }
 
   return (
@@ -76,11 +76,11 @@ function ShadowEntry({
               ))}
             </VariableSelect>
           </div>
-          <TypedField label="X" labelWidth="w-16" token={{ type: 'dimension', source: shadow.x }} expectedType="dimension" onChange={(t) => updateField('x', t)} />
-          <TypedField label="Y" labelWidth="w-16" token={{ type: 'dimension', source: shadow.y }} expectedType="dimension" onChange={(t) => updateField('y', t)} />
-          <TypedField label="Blur" labelWidth="w-16" token={{ type: 'dimension', source: shadow.blur }} expectedType="dimension" onChange={(t) => updateField('blur', t)} />
-          <TypedField label="Spread" labelWidth="w-16" token={{ type: 'dimension', source: shadow.spread }} expectedType="dimension" onChange={(t) => updateField('spread', t)} />
-          <TypedField label="Color" labelWidth="w-16" token={{ type: 'color', source: shadow.color }} expectedType="color" onChange={(t) => updateField('color', t)} />
+          <TypedField label="X" labelWidth="w-16" value={{ type: 'dimension', source: shadow.x }} expectedType="dimension" onChange={(t) => updateField('x', t)} />
+          <TypedField label="Y" labelWidth="w-16" value={{ type: 'dimension', source: shadow.y }} expectedType="dimension" onChange={(t) => updateField('y', t)} />
+          <TypedField label="Blur" labelWidth="w-16" value={{ type: 'dimension', source: shadow.blur }} expectedType="dimension" onChange={(t) => updateField('blur', t)} />
+          <TypedField label="Spread" labelWidth="w-16" value={{ type: 'dimension', source: shadow.spread }} expectedType="dimension" onChange={(t) => updateField('spread', t)} />
+          <TypedField label="Color" labelWidth="w-16" value={{ type: 'color', source: shadow.color }} expectedType="color" onChange={(t) => updateField('color', t)} />
         </div>
       )}
     </div>

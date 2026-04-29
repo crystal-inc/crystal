@@ -82,8 +82,8 @@ function asRecord(v: unknown): Record<string, unknown> {
  * - Composite with parts: emit as object (recursively).
  * - Composite with source: emit as reference string.
  */
-export function serializeVariableValue(token: AnyVariableValue, type: VariableType): unknown {
-  const t = token as Record<string, unknown>;
+export function serializeVariableValue(value: AnyVariableValue, type: VariableType): unknown {
+  const t = value as Record<string, unknown>;
 
   if (isCompositeType(type)) {
     if (typeof t.source === 'string') return t.source; // reference

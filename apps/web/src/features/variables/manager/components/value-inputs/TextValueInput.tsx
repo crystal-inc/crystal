@@ -1,14 +1,14 @@
-import type { AnyToken, VariableType } from '@repo/engine/variables';
+import type { AnyVariableValue, VariableType } from '@repo/engine/variables';
 import { VariableAutocomplete } from '@/features/variables/shared/components/VariableAutocomplete';
 import { useSyncedText } from '@/features/variables/shared/hooks';
-import { tokenToSourceText } from '@/features/variables/shared/domain/format';
+import { variableValueToSourceText } from '@/features/variables/shared/domain/format';
 
 /** All numeric-resolving types -- shown as autocomplete suggestions in number inputs. */
 const NUMERIC_TYPES: VariableType[] = ['number', 'dimension', 'opacity', 'fontWeight'];
 
 interface TextValueInputProps {
-  value: AnyToken;
-  onChange: (value: AnyToken) => void;
+  value: AnyVariableValue;
+  onChange: (value: AnyVariableValue) => void;
   /** Actual variable type -- used for expectedType on references. */
   variableType?: VariableType;
   /** Path of the variable being edited -- excluded from autocomplete. */
@@ -24,7 +24,7 @@ export function TextValueInput({
   excludePath,
   numeric = false,
 }: TextValueInputProps) {
-  const { text, setText, focusedRef } = useSyncedText(tokenToSourceText(value));
+  const { text, setText, focusedRef } = useSyncedText(variableValueToSourceText(value));
   const effectiveType = variableType ?? (numeric ? 'number' : 'string');
 
   function handleCommit(committed: string) {
@@ -32,10 +32,10 @@ export function TextValueInput({
 
     if (numeric) {
       const source = trimmed || '0';
-      onChange({ ...value, source } as AnyToken);
+      onChange({ ...value, source } as AnyVariableValue);
       setText(source);
     } else {
-      onChange({ ...value, source: committed } as AnyToken);
+      onChange({ ...value, source: committed } as AnyVariableValue);
       setText(committed);
     }
   }
@@ -47,7 +47,7 @@ export function TextValueInput({
         focusedRef.current = true;
         setText(t);
         if (!numeric) {
-          onChange({ ...value, source: t } as AnyToken);
+          onChange({ ...value, source: t } as AnyVariableValue);
         }
       }}
       onCommit={(t) => {

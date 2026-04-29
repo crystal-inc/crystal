@@ -1,6 +1,6 @@
 import {
-  resolveToken,
-  type AnyToken,
+  resolveVariableValue,
+  type AnyVariableValue,
   type VariableType,
   type Variable,
 } from '@repo/engine/variables';
@@ -15,23 +15,23 @@ export interface ResolveResult {
  * Return true when a token has a source that contains references or expressions,
  * meaning it needs resolution to display a concrete value.
  */
-function tokenNeedsResolution(token: AnyToken): boolean {
+function valueNeedsResolution(value: AnyVariableValue): boolean {
   // Composite with inline parts — no external resolution needed
-  if ('parts' in token && token.parts !== undefined) return false;
+  if ('parts' in value && value.parts !== undefined) return false;
   // Primitive or composite-with-source: check if source has refs/expressions
-  if ('source' in token && token.source !== undefined) {
-    return hasRefOrExpression(token.source);
+  if ('source' in value && value.source !== undefined) {
+    return hasRefOrExpression(value.source);
   }
   return false;
 }
 
-/** Resolve an AnyToken for display. Returns formatted text + error flag, or null if no resolution needed. */
+/** Resolve an AnyVariableValue for display. Returns formatted text + error flag, or null if no resolution needed. */
 export function resolveToDisplay(
-  token: AnyToken,
+  value: AnyVariableValue,
   context: ReadonlyMap<string, Variable>,
 ): ResolveResult | null {
-  if (!tokenNeedsResolution(token)) return null;
-  const result = resolveToken(token, token.type, context);
+  if (!valueNeedsResolution(value)) return null;
+  const result = resolveVariableValue(value, value.type, context);
   if (result === undefined) return { text: 'unresolved', error: true };
   return { text: formatResolved(result), error: false };
 }
@@ -44,9 +44,9 @@ export function resolveRawTextToDisplay(
 ): ResolveResult | null {
   if (!hasRefOrExpression(text)) return null;
 
-  // Build a synthetic token for the text and attempt resolution
-  const syntheticToken = { type: variableType, source: text } as AnyToken;
-  const result = resolveToken(syntheticToken, variableType, context);
+  // Build a synthetic value for the text and attempt resolution
+  const syntheticValue = { type: variableType, source: text } as AnyVariableValue;
+  const result = resolveVariableValue(syntheticValue, variableType, context);
   if (result === undefined) return { text: 'unresolved', error: true };
 
   return { text: formatResolved(result), error: false };

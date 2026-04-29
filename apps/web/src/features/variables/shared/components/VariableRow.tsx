@@ -15,7 +15,7 @@ import {
 } from '@/features/editor/core/operations/variables';
 import { useWorkspaceDoc } from '@/features/editor/core/workspace/WorkspaceDocContext';
 import { useApplyVariable, useResolvedValue } from '../hooks';
-import { tokenToSourceText } from '../domain/format';
+import { variableValueToSourceText } from '../domain/format';
 import { getLeafName, getParentPath } from '../domain/pathUtils';
 import { ValuePreview } from './ValuePreview';
 import { buildApplyMenu, type ApplyMenuNode } from './buildApplyMenu';
@@ -46,7 +46,7 @@ interface VariableRowProps extends VariableRowContextMenuHandlers {
 function useRowTooltip(path: string, variable: Variable): { tooltip: string; unresolved: boolean } {
   const resolved = useResolvedValue(variable.value);
   return useMemo(() => {
-    const stored = tokenToSourceText(variable.value);
+    const stored = variableValueToSourceText(variable.value);
     const lines = [path];
     if (stored && stored !== path) {
       lines.push(`Value: ${stored}`);

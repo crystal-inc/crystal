@@ -53,9 +53,9 @@ function extractSourceRefs(src: string): string[] {
  * Extract every variable path referenced by an AnyVariableValue.
  * Walks source strings for references, composite parts, and modifier values.
  */
-export function collectReferencedPaths(token: unknown): string[] {
+export function collectReferencedPaths(value: unknown): string[] {
   const out: string[] = [];
-  walk(token);
+  walk(value);
   return out;
 
   function walkSource(src: string): void {
@@ -121,9 +121,9 @@ export function collectReferencedPaths(token: unknown): string[] {
 /**
  * Classify the top-level kind of a token for usage categorization.
  */
-function classifyTokenKind(token: unknown): 'reference' | 'expression' | 'composite-field' {
-  if (!token || typeof token !== 'object') return 'composite-field';
-  const obj = token as Record<string, unknown>;
+function classifyTokenKind(value: unknown): 'reference' | 'expression' | 'composite-field' {
+  if (!value || typeof value !== 'object') return 'composite-field';
+  const obj = value as Record<string, unknown>;
 
   if ('type' in obj && 'source' in obj && typeof obj.source === 'string') {
     const src = obj.source.trim();
