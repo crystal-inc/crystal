@@ -3,6 +3,7 @@ import type { ParsedLiteral } from './literalParsers';
 import type { ParsedSource } from './parseSource';
 import { parseSource } from './parseSource';
 import { substituteReferences } from './references';
+import { narrowDimension } from '../narrowing';
 import type { VariableType } from '../types';
 
 export type EvalContext = {
@@ -45,7 +46,9 @@ export function evalSource(ast: ParsedSource, type: VariableType, ctx: EvalConte
           const sub = evalSource(parseSource(subSrc, 'number'), 'number', ctx);
           if (!sub.ok) throw new Error(sub.error);
           if (sub.value.type !== 'dimension') throw new Error(`expected number, got ${sub.value.type}`);
-          return String(sub.value.value);
+          // Apply unit (rem/em → ×base, % → ÷100) before substituting into
+          // the expression so arithmetic works in px space.
+          return String(narrowDimension(sub.value));
         });
         const result = parser.evaluate(substituted) as unknown;
         if (typeof result !== 'number' || !Number.isFinite(result)) {

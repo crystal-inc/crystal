@@ -15,6 +15,7 @@ import { resolveTokenSource, literalToResolvedValue } from './references';
 import { makeEvalContext } from './context';
 import { parseSource } from '../source/parseSource';
 import { hasSource, hasParts, isMultiShadow } from '../predicates';
+import { narrowDimension } from '../narrowing';
 
 /**
  * Resolve a composite token (typography/border/boxShadow) against a context.
@@ -74,7 +75,7 @@ function resolvePartAsNumber(
   if (!result.ok) return undefined;
   const lit = result.literal;
   if (lit.type !== 'dimension') return undefined;
-  return lit.value;
+  return narrowDimension(lit);
 }
 
 function resolvePartAsString(
@@ -109,7 +110,7 @@ function resolvePartAsNumberOrString(
   const result = resolveTokenSource(src, type, ctx);
   if (!result.ok) return undefined;
   const lit = result.literal;
-  if (lit.type === 'dimension') return lit.value;
+  if (lit.type === 'dimension') return narrowDimension(lit);
   if (lit.type === 'fontWeight') return lit.value;
   if (lit.type === 'string') return lit.value;
   return undefined;
