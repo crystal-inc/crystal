@@ -61,7 +61,15 @@ export function Dialog({ open, onClose, anchor, closeOnOutsideClick = false, gla
         }
       }}
       tabIndex={-1}
-      ref={(el) => el?.focus()}
+      ref={(el) => {
+        // Focus the overlay so Escape works without a prior click — but
+        // only when nothing inside the dialog already owns focus. Without
+        // this guard the ref callback (which fires on every render) steals
+        // focus from any input mid-typing, truncating input to a single
+        // character per re-render.
+        if (!el || el.contains(el.ownerDocument.activeElement)) return;
+        el.focus();
+      }}
     >
       {isAnchored ? (
         <DraggableContent anchor={anchor} className={className} glass={glass} opacity={opacity}>
