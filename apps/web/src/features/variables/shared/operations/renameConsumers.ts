@@ -12,8 +12,7 @@
 import type { WorkspaceDoc } from '@repo/workspace';
 import type { RemapReport } from '@repo/engine/variables';
 import {
-  rewriteExpression,
-  rewriteRefsInTypedValue,
+  rewriteRefsInToken,
 } from '@repo/engine/variables';
 
 export function renameVariableWithConsumers(
@@ -45,33 +44,9 @@ export function renameVariableWithConsumers(
   // Step 2: rewrite references in every variable (across every set).
   for (const [otherSetId, set] of store.getSets()) {
     for (const [path, variable] of Object.entries(set.variables)) {
-      const nextValue = rewriteRefsInTypedValue(variable.value, oldPath, newPath);
-      // Expression strings may also carry literal `$path` / `{path}` tokens —
-      // `rewriteRefsInTypedValue` already handles the `kind: 'expression'`
-      // case but defensively re-run on any raw expression string field.
-      let changed = nextValue !== variable.value;
-      let nextVariable = variable;
-      if (changed) {
-        nextVariable = { ...variable, value: nextValue as typeof variable.value };
-      }
-      // Handle bare-string expressions (rare; most live inside TypedValue).
-      if (
-        nextVariable.value &&
-        typeof nextVariable.value === 'object' &&
-        (nextVariable.value as { kind?: string }).kind === 'expression'
-      ) {
-        const expr = (nextVariable.value as { expr: string }).expr;
-        const nextExpr = rewriteExpression(expr, oldPath, newPath);
-        if (nextExpr !== expr) {
-          nextVariable = {
-            ...nextVariable,
-            value: { ...nextVariable.value, expr: nextExpr } as typeof nextVariable.value,
-          };
-          changed = true;
-        }
-      }
-      if (changed) {
-        store.setVariable(otherSetId, path, nextVariable);
+      const nextValue = rewriteRefsInToken(variable.value, oldPath, newPath);
+      if (nextValue !== variable.value) {
+        store.setVariable(otherSetId, path, { ...variable, value: nextValue });
         report.variablesUpdated.push(path);
       }
     }

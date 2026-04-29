@@ -1,24 +1,17 @@
 import { useState } from 'react';
-import { isRGBA, type Paint, type RGBA } from '@repo/paint';
-import type { TypedValue, ColorOperation, ColorSpace } from '@repo/engine/variables';
+import { cssToRgba, rgbaToHex8, type Paint, type RGBA } from '@repo/paint';
+import type { ColorModifier, ColorSpace } from '@repo/engine/variables';
 import { Select } from '@repo/ui-kit/inputs/Select';
 import { ColorSwatch, ColorPickerPopover } from '@repo/ui-kit/color';
 import { VariableInput } from './VariableInput';
 
-type ColorModifierValue = {
-  kind: 'modifier';
-  base: TypedValue<'color'>;
-  operation: ColorOperation;
-};
-
 interface ColorModifierEditorProps {
-  /** Full modifier TypedValue. */
-  value: ColorModifierValue;
-  onChange: (next: ColorModifierValue) => void;
+  modifier: ColorModifier;
+  onChange: (next: ColorModifier) => void;
   onRemove: () => void;
 }
 
-const OPERATION_OPTIONS: Array<{ value: ColorOperation['type']; label: string }> = [
+const OPERATION_OPTIONS: Array<{ value: ColorModifier['type']; label: string }> = [
   { value: 'lighten', label: 'Lighten' },
   { value: 'darken', label: 'Darken' },
   { value: 'alpha', label: 'Alpha' },
@@ -32,54 +25,35 @@ const SPACE_OPTIONS: Array<{ value: ColorSpace; label: string }> = [
   { value: 'p3', label: 'P3' },
 ];
 
-const WHITE: RGBA = { r: 1, g: 1, b: 1, a: 1 };
+const WHITE_HEX = '#ffffffff';
 
-export function ColorModifierEditor({ value, onChange, onRemove }: ColorModifierEditorProps) {
-  const op = value.operation;
-  const amountValue = op.amount.kind === 'raw' ? (op.amount.value as number) : 0.2;
+export function ColorModifierEditor({ modifier, onChange, onRemove }: ColorModifierEditorProps) {
+  const amountNum = parseFloat(modifier.value) || 0.2;
 
-  function setOperationType(type: ColorOperation['type']) {
+  function setOperationType(type: ColorModifier['type']) {
     if (type === 'mix') {
       onChange({
-        ...value,
-        operation: {
-          type: 'mix',
-          amount: op.amount,
-          space: op.space,
-          mixWith:
-            op.type === 'mix'
-              ? op.mixWith
-              : { kind: 'raw', value: WHITE },
-        },
+        type: 'mix',
+        value: modifier.value,
+        space: modifier.space,
+        color: modifier.type === 'mix' ? modifier.color : WHITE_HEX,
       });
     } else {
-      onChange({
-        ...value,
-        operation: { type, amount: op.amount, space: op.space },
-      });
+      onChange({ type, value: modifier.value, space: modifier.space });
     }
   }
 
   function setAmount(n: number) {
-    onChange({
-      ...value,
-      operation: {
-        ...op,
-        amount: { kind: 'raw', value: n },
-      },
-    });
+    onChange({ ...modifier, value: String(n) });
   }
 
   function setSpace(space: ColorSpace) {
-    onChange({ ...value, operation: { ...op, space } });
+    onChange({ ...modifier, space });
   }
 
-  function setMixWith(mixWith: TypedValue<'color'>) {
-    if (op.type !== 'mix') return;
-    onChange({
-      ...value,
-      operation: { ...op, mixWith },
-    });
+  function setMixColor(colorSource: string) {
+    if (modifier.type !== 'mix') return;
+    onChange({ ...modifier, color: colorSource });
   }
 
   return (
@@ -101,9 +75,9 @@ export function ColorModifierEditor({ value, onChange, onRemove }: ColorModifier
       <label className="flex items-center gap-2 text-[11px]">
         <span className="w-16 shrink-0 text-[var(--foreground-muted)]">Operation</span>
         <Select
-          value={op.type}
+          value={modifier.type}
           options={OPERATION_OPTIONS}
-          onChange={(v) => setOperationType(v as ColorOperation['type'])}
+          onChange={(v) => setOperationType(v as ColorModifier['type'])}
         />
       </label>
 
@@ -114,7 +88,7 @@ export function ColorModifierEditor({ value, onChange, onRemove }: ColorModifier
           min={0}
           max={1}
           step={0.05}
-          value={amountValue}
+          value={amountNum}
           onChange={(e) => setAmount(parseFloat(e.target.value) || 0)}
           className="w-24"
         />
@@ -123,14 +97,14 @@ export function ColorModifierEditor({ value, onChange, onRemove }: ColorModifier
       <label className="flex items-center gap-2 text-[11px]">
         <span className="w-16 shrink-0 text-[var(--foreground-muted)]">Space</span>
         <Select
-          value={op.space}
+          value={modifier.space}
           options={SPACE_OPTIONS}
           onChange={(v) => setSpace(v as ColorSpace)}
         />
       </label>
 
-      {op.type === 'mix' && (
-        <MixWithField value={op.mixWith} onChange={setMixWith} />
+      {modifier.type === 'mix' && (
+        <MixWithField colorSource={modifier.color} onChange={setMixColor} />
       )}
     </div>
   );
@@ -140,26 +114,21 @@ export function ColorModifierEditor({ value, onChange, onRemove }: ColorModifier
 // Mix-with color picker
 // ---------------------------------------------------------------------------
 
-/**
- * Color swatch + ColorPickerPopover for the `mixWith` field of a mix
- * modifier. Raw RGBA only — references/expressions stay editable via the
- * JSON tab until there's a picker for referenced colors.
- */
 function MixWithField({
-  value,
+  colorSource,
   onChange,
 }: {
-  value: TypedValue<'color'>;
-  onChange: (next: TypedValue<'color'>) => void;
+  colorSource: string;
+  onChange: (source: string) => void;
 }) {
   const [anchorRect, setAnchorRect] = useState<DOMRect | null>(null);
 
-  const rawColor: RGBA = value.kind === 'raw' && isRGBA(value.value) ? value.value : WHITE;
+  const rawColor: RGBA = cssToRgba(colorSource) ?? { r: 1, g: 1, b: 1, a: 1 };
   const paint: Paint = { type: 'solid', color: rawColor };
 
   function handleChange(nextPaint: Paint) {
     if (nextPaint.type !== 'solid') return;
-    onChange({ kind: 'raw', value: nextPaint.color });
+    onChange(rgbaToHex8(nextPaint.color));
   }
 
   return (
@@ -170,11 +139,6 @@ function MixWithField({
         size={18}
         onClick={(e) => setAnchorRect((e.currentTarget as HTMLElement).getBoundingClientRect())}
       />
-      {(value.kind === 'reference' || value.kind === 'expression') && (
-        <span className="text-[10px] text-[var(--foreground-muted)] truncate">
-          {value.kind === 'reference' ? `{${value.path}}` : value.expr}
-        </span>
-      )}
       {anchorRect && (
         <ColorPickerPopover
           paint={paint}

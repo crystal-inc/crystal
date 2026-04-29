@@ -1,5 +1,5 @@
 import { useMemo, type ReactNode } from 'react';
-import { rgbaToCss, isRGBA } from '@repo/paint';
+import { rgbaToCss, cssToRgba } from '@repo/paint';
 import {
   compatibleTargetsForVariable,
   type BindingTarget,
@@ -15,7 +15,7 @@ import {
 } from '@/features/editor/core/operations/variables';
 import { useWorkspaceDoc } from '@/features/editor/core/workspace/WorkspaceDocContext';
 import { useApplyVariable, useResolvedValue } from '../hooks';
-import { typedValueToText } from '../domain/format';
+import { tokenToSourceText } from '../domain/format';
 import { getLeafName, getParentPath } from '../domain/pathUtils';
 import { ValuePreview } from './ValuePreview';
 import { buildApplyMenu, type ApplyMenuNode } from './buildApplyMenu';
@@ -46,9 +46,9 @@ interface VariableRowProps extends VariableRowContextMenuHandlers {
 function useRowTooltip(path: string, variable: Variable): { tooltip: string; unresolved: boolean } {
   const resolved = useResolvedValue(variable.value);
   return useMemo(() => {
-    const stored = typedValueToText(variable.value);
+    const stored = tokenToSourceText(variable.value);
     const lines = [path];
-    if (variable.value.kind !== 'raw' || stored !== path) {
+    if (stored && stored !== path) {
       lines.push(`Value: ${stored}`);
     }
     if (resolved) {
@@ -200,7 +200,11 @@ export function VariableRow({
 
     // Color pills render as compact round swatches (no name visible) — name
     // is shown on hover via the title attribute + in the tooltip.
-    if (variable.type === 'color' && variable.value.kind === 'raw' && isRGBA(variable.value.value)) {
+    const colorLiteralRgba =
+      variable.type === 'color' && 'source' in variable.value && variable.value.source
+        ? cssToRgba(variable.value.source)
+        : null;
+    if (colorLiteralRgba) {
       return (
         <button
           type="button"
@@ -208,7 +212,7 @@ export function VariableRow({
           className={`relative w-6 h-6 rounded-full border hover:ring-2 hover:ring-[var(--foreground-muted)] transition-all shrink-0 ${
             unresolved ? 'border-red-400/60' : 'border-[var(--panel-separator)]'
           }`}
-          style={{ backgroundColor: rgbaToCss(variable.value.value) }}
+          style={{ backgroundColor: rgbaToCss(colorLiteralRgba) }}
           onClick={handleClick}
         >
           {unresolved && (
