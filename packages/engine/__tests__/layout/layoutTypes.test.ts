@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest';
 import { createStandaloneSceneGraph } from '../../src/testing';
 import { createNode } from '../../src/nodes/factory';
 
-describe('auto-layout backward compatibility', () => {
+describe('auto-layout config storage', () => {
   it('frames default to layout: null (no auto-layout)', () => {
     const graph = createStandaloneSceneGraph();
     const frame = createNode('frame', { x: 0, y: 0, width: 200, height: 200 });
@@ -23,6 +23,7 @@ describe('auto-layout backward compatibility', () => {
         paddingTop: 10, paddingRight: 10, paddingBottom: 10, paddingLeft: 10,
         gap: 8,
         itemReverseZIndex: false,
+        widthSizing: 'hug', heightSizing: 'hug',
       },
     });
     const node = graph.getNode(frame.id)!;
@@ -39,6 +40,7 @@ describe('auto-layout backward compatibility', () => {
         mode: 'vertical', primaryAxisAlign: 'min', crossAxisAlign: 'min',
         paddingTop: 0, paddingRight: 0, paddingBottom: 0, paddingLeft: 0,
         gap: 0, itemReverseZIndex: false,
+        widthSizing: 'hug', heightSizing: 'hug',
       },
     });
     graph.updateComponent(frame.id, 'children', { layout: null });
@@ -55,6 +57,7 @@ describe('auto-layout backward compatibility', () => {
         mode: 'horizontal', primaryAxisAlign: 'center', crossAxisAlign: 'center',
         paddingTop: 16, paddingRight: 16, paddingBottom: 16, paddingLeft: 16,
         gap: 12, itemReverseZIndex: false,
+        widthSizing: 'fixed', heightSizing: 'fixed',
       },
     });
     const restored = graph.getNode(frame.id)!;

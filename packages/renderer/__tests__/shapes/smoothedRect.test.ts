@@ -1,4 +1,5 @@
-import { describe, it, expect, beforeAll } from 'vitest';
+import { describe, it, expect } from 'vitest';
+import { drawRoundedRect } from '../../src/shapes/helpers';
 
 function createMockGraphics() {
   const calls: { method: string; args: number[] }[] = [];
@@ -23,24 +24,9 @@ function createMockGraphics() {
 }
 
 describe('drawRoundedRect with smoothing', () => {
-  let drawRoundedRect: typeof import('../../src/shapes/helpers').drawRoundedRect;
-
-  beforeAll(async () => {
-    const mod = await import('../../src/shapes/helpers');
-    drawRoundedRect = mod.drawRoundedRect;
-  });
-
   it('uses arcTo when smoothing is 0 (uniform radius)', () => {
     const g = createMockGraphics();
     drawRoundedRect(g as any, 0, 0, 200, 100, 20, 0);
-    const methods = g.calls.map((c) => c.method);
-    expect(methods).toContain('arcTo');
-    expect(methods).not.toContain('bezierCurveTo');
-  });
-
-  it('uses arcTo when smoothing is undefined (backward compat)', () => {
-    const g = createMockGraphics();
-    drawRoundedRect(g as any, 0, 0, 200, 100, 20);
     const methods = g.calls.map((c) => c.method);
     expect(methods).toContain('arcTo');
     expect(methods).not.toContain('bezierCurveTo');

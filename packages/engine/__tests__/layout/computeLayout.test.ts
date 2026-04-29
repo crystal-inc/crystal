@@ -14,6 +14,8 @@ function makeLayout(overrides: Partial<LayoutConfig> = {}): LayoutConfig {
     paddingLeft: 0,
     gap: 0,
     itemReverseZIndex: false,
+    widthSizing: 'hug',
+    heightSizing: 'hug',
     ...overrides,
   };
 }
