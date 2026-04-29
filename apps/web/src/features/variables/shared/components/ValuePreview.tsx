@@ -1,7 +1,6 @@
 import { rgbaToCss, rgbaToHex, cssToRgba } from '@repo/paint';
-import type { AnyVariableValue, Variable } from '@repo/engine/variables';
+import { type AnyVariableValue, type Variable, PURE_REF_RE, HAS_BRACE_RE } from '@repo/engine/variables';
 import { useResolvedValue } from '../hooks';
-import { PURE_REF_RE, HAS_BRACE_RE } from '../constants/refPatterns';
 
 interface ValuePreviewProps {
   variable: Variable;
