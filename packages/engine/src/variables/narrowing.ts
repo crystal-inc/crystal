@@ -34,11 +34,6 @@ export function narrowString(literal: ParsedLiteral): string {
   return literal.value;
 }
 
-export function narrowFontWeight(literal: ParsedLiteral): number {
-  if (literal.type !== 'fontWeight') throw new Error(`narrowFontWeight: got ${literal.type}`);
-  return literal.value;
-}
-
 /**
  * Narrow a parsed literal to a number. Handles dimension (with optional
  * baseFontSize for rem/em) and fontWeight literals.
@@ -47,26 +42,6 @@ export function narrowNumber(literal: ParsedLiteral, baseFontSize = 16): number 
   if (literal.type === 'dimension') return narrowDimension(literal, baseFontSize);
   if (literal.type === 'fontWeight') return literal.value;
   throw new Error(`narrowNumber: got ${literal.type}`);
-}
-
-/**
- * Narrow a parsed literal to number | string. Used for fontWeight (which
- * can be a keyword string or a numeric value).
- */
-export function narrowNumberOrString(literal: ParsedLiteral): number | string {
-  if (literal.type === 'dimension') return literal.value;
-  if (literal.type === 'fontWeight') return literal.value;
-  if (literal.type === 'string') return literal.value;
-  throw new Error(`narrowNumberOrString: got ${literal.type}`);
-}
-
-/**
- * Narrow a parsed literal to string | string[]. Used for fontFamily
- * which can be a single string or an array.
- */
-export function narrowStringOrArray(literal: ParsedLiteral): string | string[] {
-  if (literal.type === 'string') return literal.value;
-  throw new Error(`narrowStringOrArray: got ${literal.type}`);
 }
 
 export function narrowRGBA(literal: ParsedLiteral): RGBA {

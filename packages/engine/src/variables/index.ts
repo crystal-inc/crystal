@@ -5,7 +5,6 @@ export { type ParsedLiteral } from './source/literalParsers';
 export { VariableStore } from './VariableStore';
 export {
   rewriteRefsInToken,
-  rewriteExpression,
   type RemapReport,
 } from './rename';
 export * from './binding';
@@ -24,9 +23,8 @@ export { specializeDTCGDimension } from './dtcg-import';
 export { SET_VARIABLES } from './keys';
 export {
   computeUsageIndex,
-  collectReferencedPaths,
   type UsageInfo,
   type UsageLocation,
 } from './usage';
-export { validateValue, validateToken, validateName, type ValidationResult } from './validation';
+export { validateToken, validateName, type ValidationResult } from './validation';
 export { defaultTargetForVariable, compatibleTargetsForVariable } from './apply';

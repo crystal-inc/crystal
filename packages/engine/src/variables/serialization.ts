@@ -464,10 +464,6 @@ export interface FlattenResult {
   report: ImportReport;
 }
 
-function emptyReport(): ImportReport {
-  return { skipped: [], migrated: [] };
-}
-
 export function flattenDTCG(json: object): FlattenResult {
   const variables: Record<string, Variable> = {};
   const skipped: ImportSkippedEntry[] = [];
@@ -659,7 +655,7 @@ export function deserializeIntoVariableStore(
   store: VariableStore,
   data: SerializedVariableStore,
 ): ImportReport {
-  const report = emptyReport();
+  const report: ImportReport = { skipped: [], migrated: [] };
 
   for (const [id, setData] of Object.entries(data.sets)) {
     const flat = flattenDTCG(setData.variables);
