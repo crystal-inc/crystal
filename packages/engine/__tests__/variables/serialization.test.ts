@@ -10,6 +10,7 @@ import {
 import type { VariableStore } from '../../src/variables/VariableStore';
 import { createStandaloneVariableStore } from '../../src/testing';
 import type { Variable } from '../../src/variables/types';
+import tokensStudioFixture from './fixtures/tokens-studio-export.json';
 
 // --- serializeTypedValue ---
 //
@@ -938,5 +939,98 @@ describe('deserializeIntoVariableStore — DTCG dimension specialization', () =>
     const store = createStandaloneVariableStore();
     deserializeIntoVariableStore(store, data as any);
     expect(store.getVariable('s1', 'leading')!.type).toBe('lineHeight');
+  });
+});
+
+// --- Tokens Studio fixture round-trip ---
+//
+// This test uses a real-world-shaped Tokens Studio export fixture and verifies
+// that every token type survives a flattenDTCG → unflattenToJSON cycle intact.
+//
+// NOTE: The round-trip operates on the DTCG JSON layer (flattenDTCG /
+// unflattenToJSON), NOT through the VariableStore. The VariableStore path
+// specialises generic `dimension` tokens into subtypes (e.g. `spacing`,
+// `lineHeight`) as part of import — that is intentional lossy normalisation
+// and is NOT expected to be byte-identical on re-export.
+//
+// The fixture also contains a `$metadata` key (Tokens Studio multi-set
+// envelope). `flattenDTCG` skips `$`-prefixed keys, so the re-exported JSON
+// omits it. We compare only the token-bearing `global` section.
+
+describe('Tokens Studio fixture round-trip', () => {
+  // Strip the `$metadata` envelope so we compare only the token data.
+  const { $metadata: _meta, ...tokenSections } = tokensStudioFixture;
+
+  it('round-trips all token sections (primitives, references, expressions, composites)', () => {
+    const { variables } = flattenDTCG(tokenSections);
+    const reExported = unflattenToJSON(variables);
+    expect(reExported).toEqual(tokenSections);
+  });
+
+  it('color primitive survives import + export', () => {
+    const { variables } = flattenDTCG(tokenSections);
+    const red = variables['global.color.red'];
+    expect(red?.type).toBe('color');
+    expect((red?.value as any).source).toBe('#ff0000');
+  });
+
+  it('color with darken modifier survives import + export', () => {
+    const { variables } = flattenDTCG(tokenSections);
+    const redDark = variables['global.color.redDark'];
+    expect(redDark?.type).toBe('color');
+    const tok = redDark?.value as any;
+    expect(tok.source).toBe('{color.red}');
+    expect(tok.modifier).toEqual({ type: 'darken', value: '0.1', space: 'lch' });
+
+    // Re-export restores the $extensions.studio.tokens.modify shape.
+    const reExported = unflattenToJSON(variables) as any;
+    const exported = reExported.global.color.redDark;
+    expect(exported.$value).toBe('{color.red}');
+    expect(exported.$extensions['studio.tokens'].modify).toEqual({
+      type: 'darken',
+      value: 0.1,
+      space: 'lch',
+    });
+  });
+
+  it('dimension expression (reference * scalar) survives import + export', () => {
+    const { variables } = flattenDTCG(tokenSections);
+    const lg = variables['global.space.lg'];
+    expect(lg?.type).toBe('dimension');
+    expect((lg?.value as any).source).toBe('{space.base} * 2');
+  });
+
+  it('typography composite with raw parts survives import + export', () => {
+    const { variables } = flattenDTCG(tokenSections);
+    const body = variables['global.typo.body'];
+    expect(body?.type).toBe('typography');
+    const parts = (body?.value as any).parts;
+    expect(parts.fontFamily).toBe('Inter');
+    expect(parts.fontSize).toBe('16');
+    expect(parts.fontWeight).toBe('400');
+    expect(parts.lineHeight).toBe('1.5');
+    expect(parts.letterSpacing).toBe('0');
+  });
+
+  it('typography composite reference survives import + export', () => {
+    const { variables } = flattenDTCG(tokenSections);
+    const heading = variables['global.typo.heading'];
+    expect(heading?.type).toBe('typography');
+    expect((heading?.value as any).source).toBe('{typo.body}');
+  });
+
+  it('modifier value is stored as string internally, emitted as number on export', () => {
+    // Tokens Studio stores modifier amounts as numbers in JSON (0.1).
+    // Internally we keep them as strings ("0.1") so that variable references
+    // (e.g. "{motion.hoverShift}") fit in the same field without boxing.
+    // On export we convert numeric strings back to numbers to preserve JSON shape.
+    const { variables } = flattenDTCG(tokenSections);
+    const tok = variables['global.color.redDark']?.value as any;
+    expect(tok.modifier.value).toBe('0.1'); // string internally
+
+    const reExported = unflattenToJSON(variables) as any;
+    const modifyValue = reExported.global.color.redDark.$extensions['studio.tokens'].modify.value;
+    expect(modifyValue).toBe(0.1); // number in JSON
+    expect(typeof modifyValue).toBe('number');
   });
 });
