@@ -287,7 +287,7 @@ describe('writeResolvedValue', () => {
       const graph = createStandaloneSceneGraph();
       const id = addText(graph);
       writeResolvedValue(graph, id, { kind: 'text', field: 'fontSize' }, dim(24));
-      expect(graph.getNode(id)?.components.text?.fontSize).toBe('24');
+      expect(graph.getNode(id)?.components.text?.fontSize).toBe(24);
     });
 
     it('writes content', () => {

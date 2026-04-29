@@ -1,5 +1,5 @@
 import type { BaseNode } from '../nodes/types';
-import type { AnyToken, VariableSet } from './types';
+import type { VariableSet } from './types';
 
 /** Minimal store surface consumed by `computeUsageIndex`. Compatible with
  *  both the legacy engine VariableStore and the Y-backed @repo/workspace one. */

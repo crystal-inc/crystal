@@ -227,7 +227,7 @@ function parsePrimitiveToken(value: unknown, type: VariableType): AnyToken {
   return { type, source } as AnyToken;
 }
 
-function valueToSource(value: unknown, type: VariableType): string {
+function valueToSource(value: unknown, _type: VariableType): string {
   if (typeof value === 'string') return value; // reference, expression, or string literal
   if (typeof value === 'number') return String(value);
   if (typeof value === 'boolean') return String(value);
