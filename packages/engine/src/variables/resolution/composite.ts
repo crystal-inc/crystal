@@ -11,7 +11,8 @@ import type {
   BoxShadowPart,
 } from '../types';
 import type { EvalContext } from '../source/evalSource';
-import { resolveTokenSource, makeEvalContext, literalToResolvedValue } from './references';
+import { resolveTokenSource, literalToResolvedValue } from './references';
+import { makeEvalContext } from './context';
 import { parseSource } from '../source/parseSource';
 
 /**
