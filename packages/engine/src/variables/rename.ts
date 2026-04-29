@@ -34,15 +34,6 @@ export function rewriteRefsInToken(token: AnyToken, oldPath: string, newPath: st
   return result as AnyToken;
 }
 
-/**
- * Rewrite references within any token-shaped value (recurses into parts,
- * modifier.value, modifier.color). Used by `rewriteRefsInToken` and also
- * callable directly when the caller doesn't know the static type.
- */
-export function rewriteRefsInTypedValue(value: unknown, oldPath: string, newPath: string): unknown {
-  return rewriteInValue(value, oldPath, newPath);
-}
-
 function rewriteInValue(value: unknown, oldPath: string, newPath: string): unknown {
   if (value === null || typeof value !== 'object') return value;
 
@@ -69,30 +60,6 @@ function rewriteInValue(value: unknown, oldPath: string, newPath: string): unkno
       return { ...obj, parts: newParts };
     }
     return value;
-  }
-
-  // Legacy TypedValue shape: has `kind`
-  if ('kind' in obj && typeof obj.kind === 'string') {
-    const tv = obj;
-    switch (tv.kind) {
-      case 'raw': {
-        const next = rewriteInValue(tv.value, oldPath, newPath);
-        return next === tv.value ? tv : { ...tv, value: next };
-      }
-      case 'reference':
-        return tv.path === oldPath ? { ...tv, path: newPath } : tv;
-      case 'expression': {
-        const nextExpr = rewriteExpression(tv.expr as string, oldPath, newPath);
-        return nextExpr === tv.expr ? tv : { ...tv, expr: nextExpr };
-      }
-      case 'modifier': {
-        const base = rewriteInValue(tv.base, oldPath, newPath);
-        const mixWith = rewriteInValue(tv.mixWith, oldPath, newPath);
-        return base === tv.base && mixWith === tv.mixWith ? tv : { ...tv, base, mixWith };
-      }
-      default:
-        return tv;
-    }
   }
 
   // Plain array

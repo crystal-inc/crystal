@@ -54,8 +54,8 @@ export function applyColorModifier(
 }
 
 /**
- * Legacy direct apply — used when amount and mixWith are pre-resolved.
- * Kept for backward-compatible call sites in tests.
+ * Direct apply — used when the amount and mixWith are already pre-resolved
+ * to concrete values rather than source strings.
  */
 export function applyColorModifierDirect(
   base: RGBA,
@@ -110,16 +110,6 @@ export function makeEvalContext(
     },
     visited,
   };
-}
-
-// Keep old name as alias for backward compat with tests
-export function applyColorOperation(
-  base: RGBA,
-  operation: { type: 'lighten' | 'darken' | 'alpha' | 'mix'; space: import('../types').ColorSpace },
-  amount: number,
-  mixWith?: RGBA,
-): RGBA {
-  return applyColorModifierDirect(base, operation.type, operation.space, amount, mixWith);
 }
 
 export type { ParsedLiteral };

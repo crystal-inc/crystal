@@ -1,11 +1,10 @@
 export * from './types';
-export { resolveValue, resolveToken, resolveFromContext, resolveComposite, evaluateExpression, applyColorModifier, applyColorOperation, literalToResolvedValue, resolvedValueToParsedLiteral } from './resolution';
+export { resolveToken, resolveFromContext, resolveCompositeToken, evaluateExpression, applyColorModifier, applyColorModifierDirect, literalToResolvedValue, resolvedValueToParsedLiteral } from './resolution';
 export { parseSource, type ParsedSource } from './source/parseSource';
 export { type ParsedLiteral } from './source/literalParsers';
 export { VariableStore } from './VariableStore';
 export {
   rewriteRefsInToken,
-  rewriteRefsInTypedValue,
   rewriteExpression,
   type RemapReport,
 } from './rename';

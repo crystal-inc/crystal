@@ -232,18 +232,3 @@ function resolveBorderParts(
   return { color, width, style };
 }
 
-// Legacy API compat — old callers that pass composite parts via the old
-// TypedValue-based interface. These are kept for backward compat and
-// delegate to the new Token-based paths.
-
-export function resolveComposite(
-  type: CompositeVariableType,
-  value: unknown,
-  context: ReadonlyMap<string, Variable>,
-  visited?: Set<string>,
-): ResolvedValue | undefined {
-  // In the new system, composites are stored as tokens with `parts`.
-  // Build a fake token to reuse the Token resolution path.
-  const token = { type, parts: value } as unknown as AnyToken;
-  return resolveCompositeToken(token, type, context, visited ?? new Set());
-}

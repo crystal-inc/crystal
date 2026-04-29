@@ -5,46 +5,39 @@ import { createNode } from '../../src/nodes/factory';
 import type { Variable } from '../../src/variables/types';
 
 describe('collectReferencedPaths', () => {
-  it('reference token', () => {
-    expect(collectReferencedPaths({ kind: 'reference', path: 'a.b' })).toEqual(['a.b']);
+  it('reference token (pure reference source)', () => {
+    expect(collectReferencedPaths({ type: 'color', source: '{a.b}' })).toEqual(['a.b']);
   });
   it('expression token — curly refs', () => {
-    expect(collectReferencedPaths({ kind: 'expression', expr: '{x} + {y.z} * 2' })).toEqual(['x', 'y.z']);
+    expect(collectReferencedPaths({ type: 'number', source: '{x} + {y.z} * 2' })).toEqual(['x', 'y.z']);
   });
   it('expression token — dollar refs', () => {
-    expect(collectReferencedPaths({ kind: 'expression', expr: '$foo + $bar.baz' })).toEqual(['foo', 'bar.baz']);
+    expect(collectReferencedPaths({ type: 'number', source: '$foo + $bar.baz' })).toEqual(['foo', 'bar.baz']);
   });
-  it('raw value with nested tokens (composite)', () => {
-    const composite = {
-      kind: 'raw',
-      value: {
-        color: { kind: 'reference', path: 'colors.red' },
-        width: { kind: 'raw', value: 2 },
+  it('modifier token walks source + modifier.value + modifier.color', () => {
+    const token = {
+      type: 'color',
+      source: '{colors.base}',
+      modifier: { type: 'mix', value: '0.5', space: 'srgb', color: '{colors.overlay}' },
+    };
+    expect(collectReferencedPaths(token)).toEqual(['colors.base', 'colors.overlay']);
+  });
+  it('composite token with parts walks each part source string', () => {
+    const token = {
+      type: 'typography',
+      parts: {
+        fontFamily: '{font.sans}',
+        fontSize: '16',
       },
     };
-    expect(collectReferencedPaths(composite)).toEqual(['colors.red']);
+    expect(collectReferencedPaths(token)).toEqual(['font.sans']);
   });
-  it('array of tokens (multi-shadow)', () => {
-    const value = [
-      { color: { kind: 'reference', path: 'shadow.1' } },
-      { color: { kind: 'reference', path: 'shadow.2' } },
-    ];
-    expect(collectReferencedPaths(value)).toEqual(['shadow.1', 'shadow.2']);
+  it('literal source returns empty', () => {
+    expect(collectReferencedPaths({ type: 'number', source: '42' })).toEqual([]);
   });
-  it('raw non-object value', () => {
-    expect(collectReferencedPaths({ kind: 'raw', value: 42 })).toEqual([]);
-  });
-  it('ignores unknown kind', () => {
-    expect(collectReferencedPaths({ kind: 'mystery', payload: 'x' })).toEqual([]);
-  });
-  it('modifier token walks base + mixWith', () => {
-    const modifier = {
-      kind: 'modifier',
-      base: { kind: 'reference', path: 'colors.base' },
-      mixWith: { kind: 'reference', path: 'colors.overlay' },
-      operation: { type: 'mix', amount: 0.5 },
-    };
-    expect(collectReferencedPaths(modifier)).toEqual(['colors.base', 'colors.overlay']);
+  it('non-token plain value returns empty', () => {
+    expect(collectReferencedPaths(null)).toEqual([]);
+    expect(collectReferencedPaths(42)).toEqual([]);
   });
 });
 
