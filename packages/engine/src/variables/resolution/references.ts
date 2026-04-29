@@ -11,7 +11,7 @@ import { applyColorModifier, makeEvalContext } from './modifier';
  * Result of resolving a token — either a concrete ParsedLiteral (for
  * primitive tokens) or a composite resolved value.
  */
-export type TokenResolveResult =
+type TokenResolveResult =
   | { ok: true; literal: ParsedLiteral }
   | { ok: false; error: string };
 
@@ -77,7 +77,7 @@ export function resolveToken(
   // Primitive token
   const primitiveToken = token as { type: VariableType; source: string; modifier?: unknown };
 
-  const evalCtx = makeEvalContextFromMap(context, branch);
+  const evalCtx = makeEvalContext(context, branch);
   const result = resolveTokenSource(primitiveToken.source, type, evalCtx);
   if (!result.ok) return undefined;
 
@@ -86,7 +86,7 @@ export function resolveToken(
   // Apply color modifier if present
   if (primitiveToken.modifier && type === 'color' && literal.type === 'color') {
     const colorMod = primitiveToken.modifier as import('../types').ColorModifier;
-    const modCtx = makeEvalContextFromMap(context, branch);
+    const modCtx = makeEvalContext(context, branch);
     const modified = applyColorModifier(literal.rgba, colorMod, modCtx);
     return modified;
   }
@@ -131,13 +131,6 @@ export function resolvedValueToParsedLiteral(value: ResolvedValue): ParsedLitera
   if (typeof value === 'boolean') return { type: 'boolean', value };
   if (typeof value === 'string') return { type: 'string', value };
   return null; // composite / string[] — not writable as a single literal
-}
-
-function makeEvalContextFromMap(
-  context: ReadonlyMap<string, Variable>,
-  visited: Set<string>,
-): EvalContext {
-  return makeEvalContext(context, visited);
 }
 
 // Re-export makeEvalContext for use from composite.ts
