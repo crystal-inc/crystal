@@ -38,10 +38,8 @@ export function applyAutoLayout(
     (c) => !c.layoutChild?.isAbsolute && c.layoutChild?.sizingAlongCross === 'fill',
   );
 
-  const widthSizing = layout.widthSizing ?? 'hug';
-  const heightSizing = layout.heightSizing ?? 'hug';
-  const hugWidth = widthSizing === 'hug' && !(isHorizontal ? hasFillPrimary : hasFillCross);
-  const hugHeight = heightSizing === 'hug' && !(isHorizontal ? hasFillCross : hasFillPrimary);
+  const hugWidth = layout.widthSizing === 'hug' && !(isHorizontal ? hasFillPrimary : hasFillCross);
+  const hugHeight = layout.heightSizing === 'hug' && !(isHorizontal ? hasFillCross : hasFillPrimary);
 
   const hug = computeHugSize(layout, childInputs);
   const frameSize = {

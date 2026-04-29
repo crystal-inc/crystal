@@ -26,12 +26,11 @@ export interface LayoutConfig {
   itemReverseZIndex: boolean;
   /**
    * Container sizing along X. 'hug' resizes frame to fit children + padding;
-   * 'fixed' keeps the user-set width. Defaults to 'hug' on creation.
-   * Optional for backward compatibility with older snapshots; missing is treated as 'hug'.
+   * 'fixed' keeps the user-set width.
    */
-  widthSizing?: ContainerSizingMode;
+  widthSizing: ContainerSizingMode;
   /** Container sizing along Y. See widthSizing. */
-  heightSizing?: ContainerSizingMode;
+  heightSizing: ContainerSizingMode;
 }
 
 /** Per-child layout properties stored on each child node */
