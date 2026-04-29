@@ -2,7 +2,8 @@ import { useCallback, useState, type MouseEvent } from 'react';
 import type { BindingTarget, VariableType } from '@repo/engine/variables';
 import { applyVariable, clearBindingAt } from '@/features/editor/core/operations/variables';
 import { useWorkspaceDoc } from '@/features/editor/core/workspace/WorkspaceDocContext';
-import { useNodeBindings, getBindingForTarget } from './useNodeBindings';
+import { useNodeBindings } from './useNodeBindings';
+import { getBindingForTarget } from '../domain/bindings';
 
 /**
  * State machine shared by every input that surfaces a `{variable}` pill +

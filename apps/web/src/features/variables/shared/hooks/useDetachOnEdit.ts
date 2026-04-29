@@ -1,7 +1,8 @@
 import { useCallback } from 'react';
 import { clearBindingAt } from '@/features/editor/core/operations/variables';
 import { useWorkspaceDoc } from '@/features/editor/core/workspace/WorkspaceDocContext';
-import { useNodeBindings, getBindingForTarget } from './useNodeBindings';
+import { useNodeBindings } from './useNodeBindings';
+import { getBindingForTarget } from '../domain/bindings';
 import type { BindingTarget } from '@repo/engine/variables';
 
 /**
