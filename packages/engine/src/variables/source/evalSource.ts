@@ -9,7 +9,7 @@ export type EvalContext = {
   visited: Set<string>;
 };
 
-export type EvalResult =
+type EvalResult =
   | { ok: true; value: ParsedLiteral }
   | { ok: false; error: string };
 
