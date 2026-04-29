@@ -7,7 +7,7 @@ import { InputRow } from '@repo/ui-kit/inputs/InputRow';
 import { TextAlignButtons } from './TextAlignButtons';
 import { FontPicker } from '../fonts/FontPicker';
 import { FONT_LIST } from '@/features/editor/core/fonts/fontList';
-import { useNodeBindings, useDetachOnEdit } from '@/features/variables/shared/hooks';
+import { useNodeVariableBindings, useDetachOnEdit } from '@/features/variables/shared/hooks';
 import { getBindingForTarget } from '@/features/variables/shared/domain';
 import { VariableBindTrigger } from '@/features/variables/shared/components/VariableBindTrigger';
 import type { BindingTarget } from '@repo/engine/variables';
@@ -53,7 +53,7 @@ export function TextInputs({ nodeId }: { nodeId: string }) {
     setFontFamily, setFontSize, setFontWeight, setLineHeight, setTextAlign, setVerticalAlign, setAutoResize,
     setLetterSpacing, setParagraphSpacing, setTextDecoration, setTextTransform,
   } = useText(nodeId);
-  const bindings = useNodeBindings(nodeId);
+  const bindings = useNodeVariableBindings(nodeId);
   const detach = useDetachOnEdit(nodeId);
   const weightOptions = useMemo(() => {
     const entry = FONT_LIST.find((f) => f.family === fontFamily);

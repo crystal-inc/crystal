@@ -13,7 +13,7 @@ export {
   useBaseFontSize,
   type SetStatus,
 } from './useVariables';
-export { useNodeBindings } from './useNodeBindings';
+export { useNodeVariableBindings } from './useNodeVariableBindings';
 export { useDetachOnEdit } from './useDetachOnEdit';
 export { useModeOverrides } from './useModeOverrides';
 export { useSyncedText } from './useSyncedText';

@@ -2,7 +2,7 @@ import { useCallback, useState, type MouseEvent } from 'react';
 import type { BindingTarget, VariableType } from '@repo/engine/variables';
 import { applyVariable, clearBindingAt } from '@/features/editor/core/operations/variables';
 import { useWorkspaceDoc } from '@/features/editor/core/workspace/WorkspaceDocContext';
-import { useNodeBindings } from './useNodeBindings';
+import { useNodeVariableBindings } from './useNodeVariableBindings';
 import { getBindingForTarget } from '../domain/bindings';
 
 /**
@@ -21,7 +21,7 @@ export function useVariableBindingTrigger(
   nodeId: string | undefined,
   target: BindingTarget | undefined,
 ) {
-  const bindings = useNodeBindings(nodeId ?? '');
+  const bindings = useNodeVariableBindings(nodeId ?? '');
   const doc = useWorkspaceDoc();
   const [anchorRect, setAnchorRect] = useState<DOMRect | null>(null);
 
