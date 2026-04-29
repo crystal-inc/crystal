@@ -1,24 +1,16 @@
 import { rgbaToHex, rgbaToHex8, hexToRgba } from '@repo/paint';
-import type { VariableStore } from './VariableStore';
-import { specializeDTCGDimension } from './dtcg-import';
 import {
   type VariableType,
   type CompositeVariableType,
-  type Variable,
-  type VariableSet,
-  type SerializedVariableStore,
   type AnyVariableValue,
   type TypographyParts,
   type BoxShadowPart,
   type BorderParts,
-  type ImportReport,
-  type ImportSkippedEntry,
-  type ImportMigratedEntry,
   type ColorSpace,
-} from './types';
-import { isCompositeType } from './helpers';
+} from '../types';
+import { isCompositeType } from '../helpers';
 
-const PURE_REF_RE = /^\{[^{}]+\}$/;
+export const PURE_REF_RE = /^\{[^{}]+\}$/;
 
 // --- DTCG/TS ↔ internal type mapping ---
 //
@@ -50,10 +42,10 @@ const INTERNAL_TO_DTCG: Partial<Record<VariableType, string>> = {
 };
 
 /**
- * Token types we don't carry. Surfaced through `ImportReport.skipped` so the
+ * Variable value types we don't carry. Surfaced through `ImportReport.skipped` so the
  * UI can show the user exactly what was dropped from a DTCG import.
  */
-const SKIPPED_DTCG_TYPES = new Set(['duration', 'cubicBezier', 'transition', 'gradient']);
+export const SKIPPED_DTCG_TYPES = new Set(['duration', 'cubicBezier', 'transition', 'gradient']);
 
 export function dtcgToInternalType(dtcgType: string): VariableType {
   return DTCG_TO_INTERNAL[dtcgType] ?? (dtcgType as VariableType);
@@ -66,12 +58,12 @@ export function internalToDtcgType(internalType: VariableType): string {
 // --- Runtime type helpers ---
 
 /** Narrow unknown to Record<string, unknown> with runtime check. */
-function asRecord(v: unknown): Record<string, unknown> {
+export function asRecord(v: unknown): Record<string, unknown> {
   if (typeof v === 'object' && v !== null && !Array.isArray(v)) return v as Record<string, unknown>;
   return {};
 }
 
-// --- Token serialization / parsing ---
+// --- Value serialization ---
 
 /**
  * Serialize an AnyVariableValue's source (or parts for composites) into a DTCG-compatible $value.
@@ -211,7 +203,7 @@ function serializeFontWeightSource(src: string): unknown {
   return src; // keyword like "bold"
 }
 
-// --- Token parsing (JSON → AnyVariableValue) ---
+// --- Value parsing (JSON → AnyVariableValue) ---
 
 /**
  * Parse a DTCG $value + type into an AnyVariableValue.
@@ -237,7 +229,7 @@ function valueToSource(value: unknown, _type: VariableType): string {
 }
 
 function parseCompositeVariableValue(value: unknown, type: CompositeVariableType): AnyVariableValue {
-  // A string value means it's a reference to another composite token
+  // A string value means it's a reference to another composite variable value
   if (typeof value === 'string') {
     return { type, source: value } as AnyVariableValue;
   }
@@ -313,8 +305,8 @@ function parseBorderParts(obj: Record<string, unknown>): BorderParts {
 // color (raw / reference / expression) and the extension carries the operation
 // so that tooling ignorant of modifiers still sees a plausible base color.
 //
-// On import: when a `color` token has a modify extension, set modifier on the token.
-// On export: when the token has a modifier, emit the operation under the extension.
+// On import: when a `color` variable has a modify extension, set modifier on the value.
+// On export: when the value has a modifier, emit the operation under the extension.
 
 const VALID_COLOR_OPERATION_TYPES = new Set(['lighten', 'darken', 'alpha', 'mix']);
 const VALID_COLOR_SPACES = new Set<ColorSpace>(['srgb', 'hsl', 'lch', 'p3']);
@@ -326,7 +318,7 @@ interface StudioTokensModify {
   color?: unknown;      // mixWith (only for type: "mix")
 }
 
-function extractModify(extensions: unknown): StudioTokensModify | undefined {
+export function extractModify(extensions: unknown): StudioTokensModify | undefined {
   if (typeof extensions !== 'object' || extensions === null) return undefined;
   const bag = extensions as Record<string, unknown>;
   const studio = bag['studio.tokens'];
@@ -350,7 +342,7 @@ function extractModify(extensions: unknown): StudioTokensModify | undefined {
   };
 }
 
-function modifyToColorModifier(modify: StudioTokensModify): import('./types').ColorModifier | undefined {
+export function modifyToColorModifier(modify: StudioTokensModify): import('../types').ColorModifier | undefined {
   const valueStr = modifyValueToSource(modify.value);
   const space = modify.space ?? 'srgb';
   switch (modify.type) {
@@ -372,7 +364,7 @@ function modifyValueToSource(raw: unknown): string {
   return '0';
 }
 
-function colorModifierToModify(mod: import('./types').ColorModifier): StudioTokensModify {
+export function colorModifierToModify(mod: import('../types').ColorModifier): StudioTokensModify {
   // Emit the value as a number when it's a pure numeric string (e.g. "0.2" → 0.2)
   // so that round-trips through DTCG JSON preserve the original numeric type.
   // Reference strings (e.g. "{motion.hoverShift}") are kept as strings.
@@ -392,14 +384,14 @@ function colorModifierToModify(mod: import('./types').ColorModifier): StudioToke
 
 // --- DTCG entry ---
 
-interface DTCGEntry {
+export interface DTCGEntry {
   $type: string;
   $value: unknown;
   $description?: string;
   $extensions?: Record<string, unknown>;
 }
 
-function isDTCGEntry(obj: Record<string, unknown>): obj is Record<string, unknown> & DTCGEntry {
+export function isDTCGEntry(obj: Record<string, unknown>): obj is Record<string, unknown> & DTCGEntry {
   return '$value' in obj && '$type' in obj && typeof obj.$type === 'string';
 }
 
@@ -416,12 +408,12 @@ const TYPOGRAPHY_REQUIRED = ['fontFamily', 'fontSize', 'fontWeight', 'lineHeight
 const BORDER_REQUIRED = ['color', 'width'] as const;
 const BOX_SHADOW_REQUIRED = ['x', 'y', 'blur', 'spread', 'color'] as const;
 
-interface CompositionMigration {
+export interface CompositionMigration {
   type: CompositeVariableType | null;
   reason?: string;
 }
 
-function detectCompositionMigration(value: unknown): CompositionMigration {
+export function detectCompositionMigration(value: unknown): CompositionMigration {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) {
     return { type: null };
   }
@@ -458,235 +450,3 @@ function detectCompositionMigration(value: unknown): CompositionMigration {
 
   return { type: null };
 }
-
-// --- flattenDTCG ---
-
-export interface FlattenResult {
-  variables: Record<string, Variable>;
-  report: ImportReport;
-}
-
-export function flattenDTCG(json: object): FlattenResult {
-  const variables: Record<string, Variable> = {};
-  const skipped: ImportSkippedEntry[] = [];
-  const migrated: ImportMigratedEntry[] = [];
-
-  function walk(obj: Record<string, unknown>, prefix: string): void {
-    for (const [key, val] of Object.entries(obj)) {
-      if (key.startsWith('$')) continue;
-
-      if (val !== null && typeof val === 'object' && !Array.isArray(val)) {
-        const child = val as Record<string, unknown>;
-        const path = prefix ? `${prefix}.${key}` : key;
-
-        if (isDTCGEntry(child)) {
-          const sourceType = child.$type;
-
-          if (SKIPPED_DTCG_TYPES.has(sourceType)) {
-            skipped.push({
-              path,
-              type: sourceType,
-              reason: `'${sourceType}' tokens aren't supported — token skipped on import.`,
-            });
-            continue;
-          }
-
-          if (sourceType === 'composition') {
-            const migration = detectCompositionMigration(child.$value);
-            if (migration.type === null) {
-              const compKeys = (typeof child.$value === 'object' && child.$value !== null && !Array.isArray(child.$value))
-                ? Object.keys(child.$value as Record<string, unknown>).join(', ')
-                : '';
-              const fallbackReason = compKeys
-                ? `Composition with keys [${compKeys}] doesn't match typography/border/boxShadow — token skipped.`
-                : `Empty or invalid composition — token skipped.`;
-              skipped.push({
-                path,
-                type: 'composition',
-                reason: migration.reason ?? fallbackReason,
-              });
-              continue;
-            }
-
-            const value = parseVariableValue(child.$value, migration.type);
-            const variable: Variable = { name: key, type: migration.type, value };
-            if (typeof child.$description === 'string') variable.description = child.$description;
-            variables[path] = variable;
-            migrated.push({
-              path,
-              fromType: 'composition',
-              toType: migration.type,
-            });
-            continue;
-          }
-
-          const type = dtcgToInternalType(sourceType);
-
-          if (sourceType === 'shadow') {
-            migrated.push({ path, fromType: 'shadow', toType: 'boxShadow' });
-          }
-
-          let value: AnyVariableValue;
-          if (type === 'color') {
-            const modify = extractModify(child.$extensions);
-            const baseToken = parsePrimitiveVariableValue(child.$value, 'color') as import('./types').PrimitiveVariableValue<'color'>;
-            if (modify) {
-              const modifier = modifyToColorModifier(modify);
-              if (modifier) {
-                value = { ...baseToken, modifier };
-              } else {
-                value = baseToken;
-              }
-            } else {
-              value = baseToken;
-            }
-          } else {
-            value = parseVariableValue(child.$value, type);
-          }
-
-          const variable: Variable = { name: key, type, value };
-
-          if (typeof child.$description === 'string') {
-            variable.description = child.$description;
-          }
-
-          const scopes = child.$extensions && (child.$extensions as Record<string, unknown>).scopes;
-          if (Array.isArray(scopes)) {
-            variable.scopes = scopes as string[];
-          }
-
-          variables[path] = variable;
-        } else {
-          walk(child, path);
-        }
-      }
-    }
-  }
-
-  walk(json as Record<string, unknown>, '');
-  return { variables, report: { skipped, migrated } };
-}
-
-// --- unflattenToJSON ---
-
-export function unflattenToJSON(variables: Record<string, Variable>): object {
-  const root: Record<string, unknown> = {};
-
-  for (const [path, variable] of Object.entries(variables)) {
-    const parts = path.split('.');
-    let current = root;
-
-    for (let i = 0; i < parts.length - 1; i++) {
-      const part = parts[i]!;
-      if (!(part in current) || typeof current[part] !== 'object') {
-        current[part] = {};
-      }
-      current = current[part] as Record<string, unknown>;
-    }
-
-    const entry: Record<string, unknown> = {
-      $value: serializeVariableValue(variable.value, variable.type),
-      $type: internalToDtcgType(variable.type),
-    };
-
-    if (variable.description) {
-      entry.$description = variable.description;
-    }
-
-    const extensions: Record<string, unknown> = {};
-    if (variable.scopes && variable.scopes.length > 0) {
-      extensions.scopes = variable.scopes;
-    }
-
-    // Emit color modifier as studio.tokens.modify extension
-    const tok = variable.value as Record<string, unknown>;
-    if (variable.type === 'color' && tok.modifier) {
-      const mod = tok.modifier as import('./types').ColorModifier;
-      extensions['studio.tokens'] = { modify: colorModifierToModify(mod) };
-    }
-
-    if (Object.keys(extensions).length > 0) {
-      entry.$extensions = extensions;
-    }
-
-    const lastPart = parts[parts.length - 1]!;
-    current[lastPart] = entry;
-  }
-
-  return root;
-}
-
-// --- VariableStore serialization ---
-
-export function serializeVariableStore(store: VariableStore): SerializedVariableStore {
-  const sets: SerializedVariableStore['sets'] = {};
-  for (const [id, set] of store.getSets()) {
-    sets[id] = {
-      name: set.name,
-      variables: unflattenToJSON(set.variables),
-    };
-  }
-
-  const modes: SerializedVariableStore['modes'] = {};
-  for (const [id, mode] of store.getVariableModes()) {
-    modes[id] = structuredClone(mode);
-  }
-
-  const collections: SerializedVariableStore['collections'] = {};
-  for (const [id, collection] of store.getVariableCollections()) {
-    collections[id] = structuredClone(collection);
-  }
-
-  const activeModes: Record<string, string> = {};
-  for (const [collectionId, modeId] of store.getActiveVariableModes()) {
-    activeModes[collectionId] = modeId;
-  }
-
-  const result: SerializedVariableStore = { sets, modes, collections, activeModes };
-  const baseFontSize = store.getBaseFontSize();
-  if (baseFontSize !== 16) {
-    result.metadata = { baseFontSize };
-  }
-  return result;
-}
-
-/**
- * Apply a `SerializedVariableStore` payload into the provided store.
- */
-export function deserializeIntoVariableStore(
-  store: VariableStore,
-  data: SerializedVariableStore,
-): ImportReport {
-  const report: ImportReport = { skipped: [], migrated: [] };
-
-  for (const [id, setData] of Object.entries(data.sets)) {
-    const flat = flattenDTCG(setData.variables);
-    const variables: Record<string, Variable> = {};
-    for (const [path, variable] of Object.entries(flat.variables)) {
-      variables[path] = specializeDTCGDimension(variable);
-    }
-    const set: VariableSet = { id, name: setData.name, variables };
-    store.addSet(set);
-    report.skipped.push(...flat.report.skipped);
-    report.migrated.push(...flat.report.migrated);
-  }
-
-  for (const [, collection] of Object.entries(data.collections)) {
-    store.addVariableCollection(structuredClone(collection));
-  }
-
-  for (const [, mode] of Object.entries(data.modes)) {
-    store.addVariableMode(structuredClone(mode));
-  }
-
-  for (const [collectionId, modeId] of Object.entries(data.activeModes)) {
-    store.setActiveVariableMode(collectionId, modeId);
-  }
-
-  if (typeof data.metadata?.baseFontSize === 'number') {
-    store.setBaseFontSize(data.metadata.baseFontSize);
-  }
-
-  return report;
-}
-
