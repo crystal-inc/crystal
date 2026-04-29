@@ -4,6 +4,7 @@ import {
   containsReference,
   asPureReference,
   replaceReference,
+  substituteReferences,
 } from '../../../src/variables/source/references';
 
 describe('findReferences', () => {
@@ -120,3 +121,38 @@ describe('replaceReference', () => {
     expect(replaceReference(source, oldPath, newPath)).toBe(expected);
   });
 });
+
+describe('substituteReferences', () => {
+  it('substitutes braced references with the callback result', () => {
+    const out = substituteReferences('{a} + {b}', (path) => path.toUpperCase());
+    expect(out).toBe('A + B');
+  });
+
+  it('substitutes dollar references too', () => {
+    const out = substituteReferences('$a + $b.c', (path) => path.toUpperCase());
+    expect(out).toBe('A + B.C');
+  });
+
+  it('substitutes mixed forms in one pass', () => {
+    const out = substituteReferences('{x} + $y', (path) => 'V');
+    expect(out).toBe('V + V');
+  });
+
+  it('preserves non-reference text', () => {
+    const out = substituteReferences('rgba({c}, 0.5)', () => 'COLOR');
+    expect(out).toBe('rgba(COLOR, 0.5)');
+  });
+
+  it('passes the bare path (no braces, no dollar) to the callback', () => {
+    const seen: string[] = [];
+    substituteReferences('{a.b} + $c.d', (p) => { seen.push(p); return ''; });
+    expect(seen).toEqual(['a.b', 'c.d']);
+  });
+
+  it('handles whitespace inside braces by trimming the path', () => {
+    const seen: string[] = [];
+    substituteReferences('{ x.y }', (p) => { seen.push(p); return ''; });
+    expect(seen).toEqual(['x.y']);
+  });
+});
+

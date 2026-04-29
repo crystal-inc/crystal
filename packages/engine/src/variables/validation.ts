@@ -1,4 +1,5 @@
 import type { VariableType, AnyVariableValue } from './types';
+import { hasSource, hasParts } from './predicates';
 
 export type ValidationResult = { ok: true } | { ok: false; reason: string };
 
@@ -10,33 +11,28 @@ export type ValidationResult = { ok: true } | { ok: false; reason: string };
  * - Source strings must be non-empty.
  */
 export function validateVariableValue(type: VariableType, value: AnyVariableValue): ValidationResult {
-  const t = value as Record<string, unknown>;
-
-  // Type must match
-  if (t.type !== type) {
-    return { ok: false, reason: `Token type '${t.type as string}' does not match variable type '${type}'` };
+  if (value.type !== type) {
+    return { ok: false, reason: `Token type '${value.type}' does not match variable type '${type}'` };
   }
 
-  // Composite types
   if (type === 'typography' || type === 'boxShadow' || type === 'border') {
-    const hasSource = 'source' in t && t.source !== undefined;
-    const hasParts = 'parts' in t && t.parts !== undefined;
-    if (hasSource && hasParts) {
+    const withSource = hasSource(value);
+    const withParts = hasParts(value);
+    if (withSource && withParts) {
       return { ok: false, reason: 'Composite token must have either source or parts, not both' };
     }
-    if (!hasSource && !hasParts) {
+    if (!withSource && !withParts) {
       return { ok: false, reason: 'Composite token must have either source or parts' };
     }
     return { ok: true };
   }
 
-  // Primitive types: must have source string
-  if (!('source' in t) || typeof t.source !== 'string') {
+  if (!hasSource(value)) {
     return { ok: false, reason: 'Primitive token must have a source string' };
   }
 
-  // Modifier only allowed on color
-  if ('modifier' in t && t.modifier !== undefined && type !== 'color') {
+  const modifier = (value as { modifier?: unknown }).modifier;
+  if (modifier !== undefined && type !== 'color') {
     return { ok: false, reason: `Modifier is only allowed on color tokens, not '${type}'` };
   }
 
