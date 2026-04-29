@@ -13,7 +13,7 @@
 import fc from 'fast-check';
 import * as Y from 'yjs';
 import type { BaseNode } from '@repo/engine/nodes';
-import { SceneGraph } from '../../src/scene/SceneGraph';
+import { SceneGraph } from '../../../src/scene/SceneGraph';
 
 export const TEST_ORIGIN = Symbol('invariant-test-origin');
 

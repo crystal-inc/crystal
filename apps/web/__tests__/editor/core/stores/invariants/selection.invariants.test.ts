@@ -29,7 +29,7 @@ import {
   makeFrame,
   makeRect,
   resetSelection,
-} from '../../../_appArbitraries'
+} from '../../../../invariants/_appArbitraries'
 
 // ---------------------------------------------------------------------------
 // Invariant helpers
