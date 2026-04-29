@@ -4,7 +4,7 @@ import { useVariableSets, useVariableVersion } from '../hooks';
 import { useWorkspaceDoc } from '@/features/editor/core/workspace/WorkspaceDocContext';
 import type { VariableType } from '@repo/engine/variables';
 import { filterVariables } from '../domain/filter';
-import { tryResolveText } from '../domain/resolve';
+import { resolveRawTextToDisplay } from '../domain/resolve';
 
 export const MAX_AUTOCOMPLETE_SUGGESTIONS = 5;
 
@@ -84,7 +84,7 @@ export function VariableAutocomplete({
   // Resolve the current text to show a preview hint
   const resolvedHint = useMemo(() => {
     const context = doc.variableStore.getFlatContext();
-    return tryResolveText(text, variableType, context);
+    return resolveRawTextToDisplay(text, variableType, context);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [text, variableType, wsVersion, doc]);
 
