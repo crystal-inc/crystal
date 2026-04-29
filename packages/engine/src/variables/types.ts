@@ -200,19 +200,6 @@ export interface VariableCollection {
 
 export type SetStatus = 'enabled' | 'source' | 'disabled';
 
-// --- Snapshot ---
-
-export interface VariableStoreSnapshot {
-  sets: Map<string, VariableSet>;
-  modes: Map<string, VariableMode>;
-  collections: Map<string, VariableCollection>;
-  activeModes: Map<string, string>;
-  setOrder: string[];
-  setStatuses: Map<string, SetStatus>;
-  /** Base font size (px) used by rem-unit resolution. Defaults to 16. */
-  baseFontSize?: number;
-}
-
 // --- Scoping ---
 //
 // Scopes restrict where a variable shows up in the canvas-side picker.

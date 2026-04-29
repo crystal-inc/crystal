@@ -383,7 +383,7 @@ export function colorModifierToModify(mod: import('../types').ColorModifier): St
 
 // --- DTCG entry ---
 
-export interface DTCGEntry {
+interface DTCGEntry {
   $type: string;
   $value: unknown;
   $description?: string;
@@ -407,7 +407,7 @@ const TYPOGRAPHY_REQUIRED = ['fontFamily', 'fontSize', 'fontWeight', 'lineHeight
 const BORDER_REQUIRED = ['color', 'width'] as const;
 const BOX_SHADOW_REQUIRED = ['x', 'y', 'blur', 'spread', 'color'] as const;
 
-export interface CompositionMigration {
+interface CompositionMigration {
   type: CompositeVariableType | null;
   reason?: string;
 }
