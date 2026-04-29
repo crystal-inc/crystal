@@ -9,7 +9,7 @@ export {
   useActiveVariableModes,
   useSetOrder,
   useSetStatuses,
-  useBindingUnresolved,
+  useNodeHasUnresolvedBinding,
   useBaseFontSize,
   type SetStatus,
 } from './useVariables';

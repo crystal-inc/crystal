@@ -356,7 +356,7 @@ export function useSetStatuses(): ReadonlyMap<string, SetStatus> {
   return useVariableSnapshot(selectSetStatuses);
 }
 
-export function useBindingUnresolved(path: string | undefined): boolean {
+export function useNodeHasUnresolvedBinding(path: string | undefined): boolean {
   const selector = useCallback(
     (store: VariableStore) => (path ? !store.getEnabledPaths().has(path) : false),
     [path],

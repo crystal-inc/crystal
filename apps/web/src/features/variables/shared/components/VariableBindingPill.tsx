@@ -1,4 +1,4 @@
-import { useBindingUnresolved } from '../hooks';
+import { useNodeHasUnresolvedBinding } from '../hooks';
 
 /**
  * Compact `{dot.path}` pill shown anywhere a node property is bound to a
@@ -17,7 +17,7 @@ interface VariableBindingPillProps {
 }
 
 export function VariableBindingPill({ path, className, showDot = true }: VariableBindingPillProps) {
-  const unresolved = useBindingUnresolved(path);
+  const unresolved = useNodeHasUnresolvedBinding(path);
   return (
     <span
       className="flex items-center gap-1 min-w-0 overflow-hidden"
