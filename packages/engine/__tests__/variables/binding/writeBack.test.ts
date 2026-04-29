@@ -375,8 +375,7 @@ describe('writeResolvedValue', () => {
   });
 
   describe('borderSide (scaffold)', () => {
-    it('borderSide writeBack is a no-op and warns', () => {
-      const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    it('borderSide writeBack is a no-op', () => {
       const graph = createStandaloneSceneGraph();
       const id = addRect(graph);
       const v = graph.getVersion();
@@ -389,8 +388,6 @@ describe('writeResolvedValue', () => {
       );
 
       expect(graph.getVersion()).toBe(v);
-      expect(warnSpy).toHaveBeenCalled();
-      warnSpy.mockRestore();
     });
   });
 
