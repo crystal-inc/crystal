@@ -17,7 +17,7 @@ import { generateId } from '@repo/shared';
  * because it uses `useRef` — calling it in a loop over an array breaks
  * React's rules of hooks.
  */
-export function useBindingTargetKey(referenceId: string | undefined): string {
+export function useStableTargetKey(referenceId: string | undefined): string {
   const fallbackRef = useRef<string | null>(null);
   if (referenceId) {
     // Real id took over — drop any cached fallback so a later unbind
