@@ -158,7 +158,6 @@ export function writeResolvedValue(
       // per-side stroke support lands (T/R/B/L colors and widths), wire here.
       // Until then this is a typed contract no-op so the contract exists for
       // future implementation without crashing existing flows.
-      console.warn('borderSide binding not yet supported by scene model', target);
       break;
   }
 }
