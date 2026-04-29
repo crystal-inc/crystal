@@ -9,109 +9,95 @@ import {
 } from '../../src/variables/serialization';
 import type { VariableStore } from '../../src/variables/VariableStore';
 import { createStandaloneVariableStore } from '../../src/testing';
-import type { Variable, TypedValue, VariableType } from '../../src/variables/types';
+import type { Variable } from '../../src/variables/types';
 
 // --- serializeTypedValue ---
+//
+// serializeTypedValue(token: AnyToken, type) → DTCG $value (unknown)
 
 describe('serializeTypedValue', () => {
-  it('raw opaque color → #rrggbb', () => {
-    const tv: TypedValue<'color'> = { kind: 'raw', value: { r: 1, g: 0, b: 0, a: 1 } };
-    expect(serializeTypedValue(tv, 'color')).toBe('#ff0000');
+  it('color token → hex string', () => {
+    expect(serializeTypedValue({ type: 'color', source: '#ff0000' }, 'color')).toBe('#ff0000');
   });
 
-  it('raw color with alpha → #rrggbbaa', () => {
-    const tv: TypedValue<'color'> = { kind: 'raw', value: { r: 0, g: 0, b: 1, a: 0.5 } };
-    const result = serializeTypedValue(tv, 'color');
+  it('color token with alpha → #rrggbbaa', () => {
+    const result = serializeTypedValue({ type: 'color', source: '#0000ff80' }, 'color');
     expect(result).toMatch(/^#[0-9a-f]{8}$/);
     expect(result).toBe('#0000ff80');
   });
 
-  it('raw number → as-is', () => {
-    const tv: TypedValue<'dimension'> = { kind: 'raw', value: 16 };
-    expect(serializeTypedValue(tv, 'dimension')).toBe(16);
+  it('dimension token with number source → number', () => {
+    expect(serializeTypedValue({ type: 'dimension', source: '16' }, 'dimension')).toBe(16);
   });
 
-  it('raw boolean → as-is', () => {
-    const tv: TypedValue<'boolean'> = { kind: 'raw', value: true };
-    expect(serializeTypedValue(tv, 'boolean')).toBe(true);
+  it('boolean token → boolean', () => {
+    expect(serializeTypedValue({ type: 'boolean', source: 'true' }, 'boolean')).toBe(true);
   });
 
-  it('raw string → as-is', () => {
-    const tv: TypedValue<'fontFamily'> = { kind: 'raw', value: 'Inter' };
-    expect(serializeTypedValue(tv, 'fontFamily')).toBe('Inter');
+  it('fontFamily token → string', () => {
+    expect(serializeTypedValue({ type: 'fontFamily', source: 'Inter' }, 'fontFamily')).toBe('Inter');
   });
 
-  it('raw string array → as-is', () => {
-    const tv: TypedValue<'fontFamily'> = { kind: 'raw', value: ['Inter', 'Helvetica'] };
-    expect(serializeTypedValue(tv, 'fontFamily')).toEqual(['Inter', 'Helvetica']);
+  it('reference token → {path}', () => {
+    expect(serializeTypedValue({ type: 'color', source: '{color.blue.500}' }, 'color')).toBe('{color.blue.500}');
   });
 
-  it('reference → {path}', () => {
-    const tv: TypedValue<'color'> = { kind: 'reference', path: 'color.blue.500', expectedType: 'color' };
-    expect(serializeTypedValue(tv, 'color')).toBe('{color.blue.500}');
-  });
-
-  it('expression → string as-is', () => {
-    const tv: TypedValue<'dimension'> = { kind: 'expression', expr: '{spacing.base} * 2', expectedType: 'dimension' };
-    expect(serializeTypedValue(tv, 'dimension')).toBe('{spacing.base} * 2');
+  it('expression token → string as-is', () => {
+    expect(serializeTypedValue({ type: 'dimension', source: '{spacing.base} * 2' }, 'dimension')).toBe('{spacing.base} * 2');
   });
 });
 
 // --- parseTypedValue ---
+//
+// parseTypedValue(dtcgValue, type) → AnyToken
 
 describe('parseTypedValue', () => {
-  it('hex string → raw color RGBA', () => {
+  it('hex string → color token with source', () => {
     const result = parseTypedValue('#ff0000', 'color');
-    expect(result.kind).toBe('raw');
-    if (result.kind === 'raw') {
-      expect(result.value).toEqual({ r: 1, g: 0, b: 0, a: 1 });
-    }
+    expect(result.type).toBe('color');
+    expect((result as any).source).toBe('#ff0000');
   });
 
-  it('hex8 string → raw color with alpha', () => {
+  it('hex8 string → color token', () => {
     const result = parseTypedValue('#0000ff80', 'color');
-    expect(result.kind).toBe('raw');
-    if (result.kind === 'raw') {
-      expect(result.value.r).toBeCloseTo(0, 2);
-      expect(result.value.g).toBeCloseTo(0, 2);
-      expect(result.value.b).toBeCloseTo(1, 2);
-      expect(result.value.a).toBeCloseTo(0.502, 1);
-    }
+    expect(result.type).toBe('color');
+    expect((result as any).source).toBe('#0000ff80');
   });
 
-  it('number → raw dimension', () => {
+  it('number → dimension token with source string', () => {
     const result = parseTypedValue(16, 'dimension');
-    expect(result).toEqual({ kind: 'raw', value: 16 });
+    expect(result.type).toBe('dimension');
+    expect((result as any).source).toBe('16');
   });
 
-  it('boolean → raw', () => {
+  it('boolean → boolean token', () => {
     const result = parseTypedValue(true, 'boolean');
-    expect(result).toEqual({ kind: 'raw', value: true });
+    expect(result.type).toBe('boolean');
+    expect((result as any).source).toBe('true');
   });
 
-  it('string → raw fontFamily', () => {
+  it('string → fontFamily token', () => {
     const result = parseTypedValue('Inter', 'fontFamily');
-    expect(result).toEqual({ kind: 'raw', value: 'Inter' });
+    expect(result.type).toBe('fontFamily');
+    expect((result as any).source).toBe('Inter');
   });
 
-  it('{color.blue.500} → reference', () => {
+  it('{color.blue.500} → color token with reference source', () => {
     const result = parseTypedValue('{color.blue.500}', 'color');
-    expect(result).toEqual({ kind: 'reference', path: 'color.blue.500', expectedType: 'color' });
+    expect(result.type).toBe('color');
+    expect((result as any).source).toBe('{color.blue.500}');
   });
 
-  it('{spacing.base} * 2 → expression', () => {
+  it('{spacing.base} * 2 → dimension token with expression source', () => {
     const result = parseTypedValue('{spacing.base} * 2', 'dimension');
-    expect(result).toEqual({ kind: 'expression', expr: '{spacing.base} * 2', expectedType: 'dimension' });
+    expect(result.type).toBe('dimension');
+    expect((result as any).source).toBe('{spacing.base} * 2');
   });
 
-  it('{a} + {b} → expression', () => {
+  it('{a} + {b} → dimension token with expression source', () => {
     const result = parseTypedValue('{a} + {b}', 'dimension');
-    expect(result).toEqual({ kind: 'expression', expr: '{a} + {b}', expectedType: 'dimension' });
-  });
-
-  it('string array → raw fontFamily', () => {
-    const result = parseTypedValue(['Inter', 'Helvetica'], 'fontFamily');
-    expect(result).toEqual({ kind: 'raw', value: ['Inter', 'Helvetica'] });
+    expect(result.type).toBe('dimension');
+    expect((result as any).source).toBe('{a} + {b}');
   });
 });
 
@@ -141,7 +127,7 @@ describe('flattenDTCG', () => {
     const blue500 = variables['color.blue.500'];
     expect(blue500?.name).toBe('500');
     expect(blue500?.type).toBe('color');
-    expect(blue500?.value.kind).toBe('raw');
+    expect((blue500?.value as any).source).toBe('#3b82f6');
 
     const blue700 = variables['color.blue.700'];
     expect(blue700?.description).toBe('Dark blue');
@@ -159,11 +145,8 @@ describe('flattenDTCG', () => {
 
     const { variables } = flattenDTCG(json);
     const lg = variables['spacing.lg'];
-    expect(lg?.value).toEqual({
-      kind: 'expression',
-      expr: '{spacing.base} * 2',
-      expectedType: 'dimension',
-    });
+    expect(lg?.type).toBe('dimension');
+    expect((lg?.value as any).source).toBe('{spacing.base} * 2');
   });
 
   it('typography composite with raw sub-fields', () => {
@@ -185,13 +168,12 @@ describe('flattenDTCG', () => {
     const { variables } = flattenDTCG(json);
     const heading = variables['typography.heading'];
     expect(heading?.type).toBe('typography');
-    expect(heading?.value.kind).toBe('raw');
-    if (heading?.value.kind === 'raw') {
-      const val = heading.value.value as unknown as Record<string, TypedValue<VariableType>>;
-      expect(val.fontFamily).toEqual({ kind: 'raw', value: 'Inter' });
-      expect(val.fontSize).toEqual({ kind: 'raw', value: 24 });
-      expect(val.fontWeight).toEqual({ kind: 'raw', value: 700 });
-    }
+    const val = heading?.value as any;
+    expect(val.type).toBe('typography');
+    expect(val.parts).toBeDefined();
+    expect(val.parts.fontFamily).toBe('Inter');
+    expect(val.parts.fontSize).toBe('24');
+    expect(val.parts.fontWeight).toBe('700');
   });
 
   it('typography with references in sub-fields', () => {
@@ -212,13 +194,11 @@ describe('flattenDTCG', () => {
 
     const { variables } = flattenDTCG(json);
     const body = variables['typography.body'];
-    if (body?.value.kind === 'raw') {
-      const val = body.value.value as unknown as Record<string, TypedValue<VariableType>>;
-      expect(val.fontFamily).toEqual({ kind: 'reference', path: 'fonts.body', expectedType: 'fontFamily' });
-      expect(val.fontSize).toEqual({ kind: 'reference', path: 'sizing.body', expectedType: 'dimension' });
-      expect(val.fontWeight).toEqual({ kind: 'raw', value: 400 });
-      expect(val.lineHeight).toEqual({ kind: 'reference', path: 'sizing.body-lh', expectedType: 'dimension' });
-    }
+    const parts = (body?.value as any).parts;
+    expect(parts.fontFamily).toBe('{fonts.body}');
+    expect(parts.fontSize).toBe('{sizing.body}');
+    expect(parts.fontWeight).toBe('400');
+    expect(parts.lineHeight).toBe('{sizing.body-lh}');
   });
 
   it('boxShadow composite', () => {
@@ -241,13 +221,11 @@ describe('flattenDTCG', () => {
     const { variables } = flattenDTCG(json);
     const md = variables['shadow.md'];
     expect(md?.type).toBe('boxShadow');
-    if (md?.value.kind === 'raw') {
-      const val = md.value.value as unknown as Record<string, unknown>;
-      expect((val.x as TypedValue<'dimension'>)).toEqual({ kind: 'raw', value: 0 });
-      expect((val.y as TypedValue<'dimension'>)).toEqual({ kind: 'raw', value: 4 });
-      expect((val.color as TypedValue<'color'>).kind).toBe('raw');
-      expect(val.type).toBe('dropShadow');
-    }
+    const parts = (md?.value as any).parts;
+    expect(parts.x).toBe('0');
+    expect(parts.y).toBe('4');
+    expect(parts.color).toBeDefined();
+    expect(parts.type).toBe('dropShadow');
   });
 
   it('boxShadow with array value (multiple shadows)', () => {
@@ -265,12 +243,9 @@ describe('flattenDTCG', () => {
 
     const { variables } = flattenDTCG(json);
     const complex = variables['shadow.complex'];
-    expect(complex?.value.kind).toBe('raw');
-    if (complex?.value.kind === 'raw') {
-      const val = complex.value.value;
-      expect(Array.isArray(val)).toBe(true);
-      expect((val as unknown[]).length).toBe(2);
-    }
+    const parts = (complex?.value as any).parts;
+    expect(Array.isArray(parts)).toBe(true);
+    expect((parts as unknown[]).length).toBe(2);
   });
 
   it('border composite', () => {
@@ -290,12 +265,10 @@ describe('flattenDTCG', () => {
     const { variables } = flattenDTCG(json);
     const thin = variables['border.thin'];
     expect(thin?.type).toBe('border');
-    if (thin?.value.kind === 'raw') {
-      const val = thin.value.value as unknown as Record<string, unknown>;
-      expect((val.color as TypedValue<'color'>).kind).toBe('raw');
-      expect((val.width as TypedValue<'dimension'>)).toEqual({ kind: 'raw', value: 1 });
-      expect(val.style).toBe('solid');
-    }
+    const parts = (thin?.value as any).parts;
+    expect(parts.color).toBeDefined();
+    expect(parts.width).toBe('1');
+    expect(parts.style).toBe('solid');
   });
 
   it('scopes from $extensions', () => {
@@ -332,12 +305,12 @@ describe('unflattenToJSON', () => {
       'color.blue.500': {
         name: '500',
         type: 'color',
-        value: { kind: 'raw', value: { r: 0.231, g: 0.51, b: 0.965, a: 1 } },
+        value: { type: 'color', source: '#3b82f6' },
       },
       'spacing.base': {
         name: 'base',
         type: 'dimension',
-        value: { kind: 'raw', value: 8 },
+        value: { type: 'dimension', source: '8' },
       },
     };
 
@@ -360,7 +333,7 @@ describe('unflattenToJSON', () => {
       'color.primary': {
         name: 'primary',
         type: 'color',
-        value: { kind: 'reference', path: 'color.blue.500', expectedType: 'color' },
+        value: { type: 'color', source: '{color.blue.500}' },
       },
     };
 
@@ -375,7 +348,7 @@ describe('unflattenToJSON', () => {
       'spacing.lg': {
         name: 'lg',
         type: 'dimension',
-        value: { kind: 'expression', expr: '{spacing.base} * 2', expectedType: 'dimension' },
+        value: { type: 'dimension', source: '{spacing.base} * 2' },
       },
     };
 
@@ -390,7 +363,7 @@ describe('unflattenToJSON', () => {
       'spacing.base': {
         name: 'base',
         type: 'dimension',
-        value: { kind: 'raw', value: 8 },
+        value: { type: 'dimension', source: '8' },
         scopes: ['SPACING', 'GAP'],
       },
     };
@@ -406,7 +379,7 @@ describe('unflattenToJSON', () => {
       'color.red': {
         name: 'red',
         type: 'color',
-        value: { kind: 'raw', value: { r: 1, g: 0, b: 0, a: 1 } },
+        value: { type: 'color', source: '#ff0000' },
         description: 'Primary red',
       },
     };
@@ -466,12 +439,12 @@ describe('serializeVariableStore / deserializeVariableStore', () => {
         'color.blue.500': {
           name: 'color.blue.500',
           type: 'color',
-          value: { kind: 'raw', value: { r: 0, g: 0.4, b: 1, a: 1 } },
+          value: { type: 'color', source: '#0066ff' },
         },
         'spacing.base': {
           name: 'spacing.base',
           type: 'dimension',
-          value: { kind: 'raw', value: 8 },
+          value: { type: 'dimension', source: '8' },
         },
       },
     });
@@ -541,7 +514,7 @@ describe('serializeVariableStore / deserializeVariableStore', () => {
 // --- Color modifier ($extensions.studio.tokens.modify) ---
 
 describe('color modifier round-trip', () => {
-  it('imports lighten modifier with raw base and numeric amount', () => {
+  it('imports lighten modifier with reference base', () => {
     const json = {
       brand: {
         hover: {
@@ -559,19 +532,14 @@ describe('color modifier round-trip', () => {
     const { variables } = flattenDTCG(json);
     const hover = variables['brand.hover'];
     expect(hover).toBeDefined();
-    expect(hover!.value.kind).toBe('modifier');
-    if (hover!.value.kind === 'modifier') {
-      expect(hover!.value.base).toEqual({
-        kind: 'reference',
-        path: 'brand.base',
-        expectedType: 'color',
-      });
-      expect(hover!.value.operation.type).toBe('lighten');
-      expect(hover!.value.operation.space).toBe('srgb');
-      // Plain numeric strings like "0.2" are coerced to raw numbers so the
-      // resolver doesn't have to run the expression evaluator for every modifier.
-      expect(hover!.value.operation.amount).toEqual({ kind: 'raw', value: 0.2 });
-    }
+    // New AnyToken shape: source is the base, modifier holds the operation
+    const token = hover!.value as any;
+    expect(token.type).toBe('color');
+    expect(token.source).toBe('{brand.base}');
+    expect(token.modifier).toBeDefined();
+    expect(token.modifier.type).toBe('lighten');
+    expect(token.modifier.space).toBe('srgb');
+    expect(token.modifier.value).toBe('0.2');
   });
 
   it('exports lighten modifier back to the same shape', () => {
@@ -580,14 +548,10 @@ describe('color modifier round-trip', () => {
         name: 'hover',
         type: 'color',
         value: {
-          kind: 'modifier',
-          base: { kind: 'reference', path: 'brand.base', expectedType: 'color' },
-          operation: {
-            type: 'lighten',
-            amount: { kind: 'raw', value: 0.2 },
-            space: 'srgb',
-          },
-        } as Variable['value'],
+          type: 'color',
+          source: '{brand.base}',
+          modifier: { type: 'lighten', value: '0.2', space: 'srgb' },
+        },
       },
     };
 
@@ -658,13 +622,8 @@ describe('color modifier round-trip', () => {
 
     const flat = flattenDTCG(original);
     const hover = flat.variables['hover'];
-    if (hover!.value.kind === 'modifier') {
-      expect(hover!.value.operation.amount).toEqual({
-        kind: 'reference',
-        path: 'motion.hoverShift',
-        expectedType: 'number',
-      });
-    }
+    const token = hover!.value as any;
+    expect(token.modifier.value).toBe('{motion.hoverShift}');
 
     const back = unflattenToJSON(flat.variables);
     expect(back).toEqual(original);
@@ -681,8 +640,10 @@ describe('color modifier round-trip', () => {
       },
     };
     const flat = flattenDTCG(json);
-    // Falls back to the raw base color without modifier wrapping.
-    expect(flat.variables['weird']!.value.kind).toBe('raw');
+    // Falls back to the raw base color without modifier.
+    const token = flat.variables['weird']!.value as any;
+    expect(token.modifier).toBeUndefined();
+    expect(token.source).toBe('#ff0000');
   });
 
   it('preserves both scopes and modify on the same token', () => {
@@ -692,14 +653,10 @@ describe('color modifier round-trip', () => {
         type: 'color',
         scopes: ['ALL_FILLS'],
         value: {
-          kind: 'modifier',
-          base: { kind: 'raw', value: { r: 1, g: 0, b: 0, a: 1 } },
-          operation: {
-            type: 'darken',
-            amount: { kind: 'raw', value: 0.1 },
-            space: 'srgb',
-          },
-        } as Variable['value'],
+          type: 'color',
+          source: '#ff0000',
+          modifier: { type: 'darken', value: '0.1', space: 'srgb' },
+        },
       },
     };
 
@@ -745,7 +702,7 @@ describe('DTCG plural↔singular type mapping', () => {
       heading: {
         name: 'heading',
         type: 'fontSize' as const,
-        value: { kind: 'raw' as const, value: 24 },
+        value: { type: 'fontSize' as const, source: '24' },
       },
     };
     const json = unflattenToJSON(variables) as Record<string, { $type?: string }>;
@@ -874,9 +831,6 @@ describe('flattenDTCG — import report', () => {
   });
 
   it('skips boxShadow-shaped composition that is missing required fields', () => {
-    // Has `color` and `type` (allowed BOX_SHADOW_KEYS) but is missing
-    // x / y / blur / spread — migrating would produce a token whose nested
-    // TypedValues have `value: undefined`, which the resolver can't handle.
     const json = {
       cards: {
         elev: {

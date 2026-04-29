@@ -1,8 +1,14 @@
 import type { SceneGraphLike } from '../../scene/SceneGraphLike';
 import type { BindingTarget } from './targets';
-import type { ResolvedValue } from '../types';
+import type { ParsedLiteral } from '../source/literalParsers';
 import { hasComponent } from '../../nodes/guards';
-import { narrowNumber, narrowBoolean, narrowRGBA, narrowPaint } from '../narrowing';
+import {
+  narrowNumber,
+  narrowBoolean,
+  narrowRGBA,
+  narrowPaint,
+  narrowString,
+} from '../narrowing';
 
 /**
  * Write a resolved variable value into the node property addressed by
@@ -13,12 +19,16 @@ import { narrowNumber, narrowBoolean, narrowRGBA, narrowPaint } from '../narrowi
  * of the POJO shadow — correct even when called inside the same Yjs
  * transaction that just stamped a `referenceId` (the shadow hasn't rebuilt
  * yet at that point).
+ *
+ * `baseFontSize` is used for rem→px conversion when narrowing dimension
+ * literals. Defaults to 16 for backward compat.
  */
 export function writeResolvedValue(
   graph: SceneGraphLike,
   nodeId: string,
   target: BindingTarget,
-  value: ResolvedValue,
+  literal: ParsedLiteral,
+  baseFontSize = 16,
 ): void {
   const node = graph.getNode(nodeId);
   if (!node) return;
@@ -29,15 +39,15 @@ export function writeResolvedValue(
       // are scaffolded — TransformComponent doesn't carry those fields yet,
       // so updateComponent silently drops unknown keys until the scene model
       // + auto-layout sizing constraints land.
-      graph.updateComponent(nodeId, 'transform', { [target.field]: narrowNumber(value) });
+      graph.updateComponent(nodeId, 'transform', { [target.field]: narrowNumber(literal, baseFontSize) });
       break;
 
     case 'appearance':
-      graph.updateComponent(nodeId, 'appearance', { [target.field]: narrowNumber(value) });
+      graph.updateComponent(nodeId, 'appearance', { [target.field]: narrowNumber(literal, baseFontSize) });
       break;
 
     case 'appearance-visibility':
-      graph.updateComponent(nodeId, 'appearance', { visible: narrowBoolean(value) });
+      graph.updateComponent(nodeId, 'appearance', { visible: narrowBoolean(literal) });
       break;
 
     case 'fill': {
@@ -45,9 +55,9 @@ export function writeResolvedValue(
       const idx = graph.findCollectionItemIndex(nodeId, 'fills', target.fillKey);
       if (idx < 0) break;
       if (target.field === 'paint') {
-        graph.updateCollectionItem(nodeId, 'fills', idx, { paint: narrowPaint(value) });
+        graph.updateCollectionItem(nodeId, 'fills', idx, { paint: narrowPaint(literal) });
       } else {
-        graph.updateCollectionItem(nodeId, 'fills', idx, { opacity: narrowNumber(value) });
+        graph.updateCollectionItem(nodeId, 'fills', idx, { opacity: narrowNumber(literal, baseFontSize) });
       }
       break;
     }
@@ -57,11 +67,11 @@ export function writeResolvedValue(
       const idx = graph.findCollectionItemIndex(nodeId, 'strokes', target.strokeKey);
       if (idx < 0) break;
       if (target.field === 'paint') {
-        graph.updateCollectionItem(nodeId, 'strokes', idx, { paint: narrowPaint(value) });
+        graph.updateCollectionItem(nodeId, 'strokes', idx, { paint: narrowPaint(literal) });
       } else if (target.field === 'width') {
-        graph.updateCollectionItem(nodeId, 'strokes', idx, { width: narrowNumber(value) });
+        graph.updateCollectionItem(nodeId, 'strokes', idx, { width: narrowNumber(literal, baseFontSize) });
       } else {
-        graph.updateCollectionItem(nodeId, 'strokes', idx, { opacity: narrowNumber(value) });
+        graph.updateCollectionItem(nodeId, 'strokes', idx, { opacity: narrowNumber(literal, baseFontSize) });
       }
       break;
     }
@@ -78,23 +88,23 @@ export function writeResolvedValue(
       if (!cur) break;
       switch (target.field) {
         case 'color':
-          graph.updateCollectionItem(nodeId, 'effects', idx, { color: narrowRGBA(value) });
+          graph.updateCollectionItem(nodeId, 'effects', idx, { color: narrowRGBA(literal) });
           break;
         case 'radius':
-          graph.updateCollectionItem(nodeId, 'effects', idx, { radius: narrowNumber(value) });
+          graph.updateCollectionItem(nodeId, 'effects', idx, { radius: narrowNumber(literal, baseFontSize) });
           break;
         case 'offsetX':
           graph.updateCollectionItem(nodeId, 'effects', idx, {
-            offset: { ...(cur.offset ?? { x: 0, y: 0 }), x: narrowNumber(value) },
+            offset: { ...(cur.offset ?? { x: 0, y: 0 }), x: narrowNumber(literal, baseFontSize) },
           });
           break;
         case 'offsetY':
           graph.updateCollectionItem(nodeId, 'effects', idx, {
-            offset: { ...(cur.offset ?? { x: 0, y: 0 }), y: narrowNumber(value) },
+            offset: { ...(cur.offset ?? { x: 0, y: 0 }), y: narrowNumber(literal, baseFontSize) },
           });
           break;
         case 'spread':
-          graph.updateCollectionItem(nodeId, 'effects', idx, { spread: narrowNumber(value) });
+          graph.updateCollectionItem(nodeId, 'effects', idx, { spread: narrowNumber(literal, baseFontSize) });
           break;
       }
       break;
@@ -102,13 +112,13 @@ export function writeResolvedValue(
 
     case 'cornerRadius': {
       if (target.field === 'all') {
-        graph.updateComponent(nodeId, 'cornerRadius', { cornerRadius: narrowNumber(value) });
+        graph.updateComponent(nodeId, 'cornerRadius', { cornerRadius: narrowNumber(literal, baseFontSize) });
       } else {
         const existing = node.components.cornerRadius?.cornerRadius ?? 0;
         const tuple: [number, number, number, number] =
           typeof existing === 'number' ? [existing, existing, existing, existing] : [...existing];
         const idx = { topLeft: 0, topRight: 1, bottomRight: 2, bottomLeft: 3 }[target.field];
-        tuple[idx] = narrowNumber(value);
+        tuple[idx] = narrowNumber(literal, baseFontSize);
         graph.updateComponent(nodeId, 'cornerRadius', { cornerRadius: tuple });
       }
       break;
@@ -117,7 +127,14 @@ export function writeResolvedValue(
     case 'text': {
       if (!hasComponent(node, 'text')) break;
       const engineField = target.field === 'textCase' ? 'textTransform' : target.field;
-      graph.updateComponent(nodeId, 'text', { [engineField]: value });
+      // For text fields, use string value from literal
+      const strValue = literal.type === 'string' ? literal.value
+        : literal.type === 'boolean' ? String(literal.value)
+        : literal.type === 'dimension' ? String(literal.value)
+        : literal.type === 'fontWeight' ? String(literal.value)
+        : literal.type === 'color' ? String(literal.rgba)
+        : String(literal);
+      graph.updateComponent(nodeId, 'text', { [engineField]: strValue });
       break;
     }
 
@@ -125,7 +142,7 @@ export function writeResolvedValue(
       if (!hasComponent(node, 'children') || !node.components.children.layout) break;
       const cur = node.components.children.layout;
       graph.updateComponent(nodeId, 'children', {
-        layout: { ...cur, [target.field]: narrowNumber(value) },
+        layout: { ...cur, [target.field]: narrowNumber(literal, baseFontSize) },
       });
       break;
     }

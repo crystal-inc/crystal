@@ -64,7 +64,7 @@ describe('VariableStore', () => {
       store.setVariable('s', 'color.primary', {
         name: 'color.primary',
         type: 'color',
-        value: { kind: 'raw', value: { r: 1, g: 0, b: 0, a: 1 } },
+        value: { type: 'color', source: '#ff0000' },
       });
       const v = store.getVariable('s', 'color.primary');
       expect(v?.type).toBe('color');
@@ -75,7 +75,7 @@ describe('VariableStore', () => {
       store.addSet({ id: 's', name: 'S', variables: {} });
       store.setVariable('s', 'old.path', {
         name: 'old.path', type: 'number',
-        value: { kind: 'raw', value: 10 },
+        value: { type: 'number', source: '10' },
       });
       const r = store.renameVariable('s', 'old.path', 'new.path');
       expect(r.conflict).toBe(false);
@@ -86,7 +86,7 @@ describe('VariableStore', () => {
     it('renameVariable detects conflict', () => {
       const { store } = freshStore();
       store.addSet({ id: 's', name: 'S', variables: {} });
-      const v = { name: 'x', type: 'number' as const, value: { kind: 'raw' as const, value: 1 } };
+      const v = { name: 'x', type: 'number' as const, value: { type: 'number' as const, source: '1' } };
       store.setVariable('s', 'a', v);
       store.setVariable('s', 'b', v);
       const r = store.renameVariable('s', 'a', 'b');
@@ -174,8 +174,8 @@ describe('VariableStore', () => {
       // Two sets: one per mode.
       store.addSet({ id: 'light-set', name: 'Light', variables: {} });
       store.addSet({ id: 'dark-set', name: 'Dark', variables: {} });
-      store.setVariable('light-set', 'bg', { name: 'bg', type: 'color', value: { kind: 'raw', value: { r: 1, g: 1, b: 1, a: 1 } } });
-      store.setVariable('dark-set', 'bg', { name: 'bg', type: 'color', value: { kind: 'raw', value: { r: 0, g: 0, b: 0, a: 1 } } });
+      store.setVariable('light-set', 'bg', { name: 'bg', type: 'color', value: { type: 'color', source: '#ffffff' } });
+      store.setVariable('dark-set', 'bg', { name: 'bg', type: 'color', value: { type: 'color', source: '#000000' } });
       // Two modes: Light enables light-set, Dark enables dark-set.
       store.addVariableMode({
         id: 'light', name: 'Light', group: 'Color',
@@ -195,7 +195,8 @@ describe('VariableStore', () => {
       const scoped = store.getContextWithOverrides({ col: 'dark' });
       const v = scoped.flatContext.get('bg');
       expect(v).toBeDefined();
-      expect((v!.value as { value: { r: number } }).value.r).toBe(0);
+      // Dark set has bg = #000000; source should reflect that.
+      expect((v!.value as any).source).toBe('#000000');
       expect(scoped.enabledPaths.has('bg')).toBe(true);
     });
 
@@ -204,7 +205,7 @@ describe('VariableStore', () => {
       store.addSet({ id: 's', name: 'S', variables: {} });
       store.setVariable('s', 'a', {
         name: 'a', type: 'number',
-        value: { kind: 'raw', value: 5 },
+        value: { type: 'number', source: '5' },
       });
       // New sets default to status 'enabled' (no status row written yet).
       const ctx = store.getFlatContext();

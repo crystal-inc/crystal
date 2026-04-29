@@ -55,9 +55,9 @@ describe('computeUsageIndex', () => {
       id: 's1',
       name: 'primitives',
       variables: {
-        'base.gap': { name: 'base.gap', type: 'spacing', value: { kind: 'raw', value: 8 } },
-        'semantic.gap': { name: 'semantic.gap', type: 'spacing', value: { kind: 'reference', path: 'base.gap', expectedType: 'spacing' } },
-        'semantic.double': { name: 'semantic.double', type: 'spacing', value: { kind: 'expression', expr: '{base.gap} * 2', expectedType: 'spacing' } },
+        'base.gap': { name: 'base.gap', type: 'spacing', value: { type: 'spacing', source: '8' } },
+        'semantic.gap': { name: 'semantic.gap', type: 'spacing', value: { type: 'spacing', source: '{base.gap}' } },
+        'semantic.double': { name: 'semantic.double', type: 'spacing', value: { type: 'spacing', source: '{base.gap} * 2' } },
       } as Record<string, Variable>,
     });
     return s;
@@ -97,7 +97,7 @@ describe('computeUsageIndex', () => {
       id: 's',
       name: 't',
       variables: {
-        'a': { name: 'a', type: 'number', value: { kind: 'expression', expr: '{a} + 1', expectedType: 'number' } },
+        'a': { name: 'a', type: 'number', value: { type: 'number', source: '{a} + 1' } },
       } as Record<string, Variable>,
     });
     const idx = computeUsageIndex(s);
