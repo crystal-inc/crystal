@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { rgbaToHex8, hexToRgba, cssToRgba, type Paint, type RGBA } from '@repo/paint';
 import { ColorSwatch, ColorPickerPopover } from '@repo/ui-kit/color';
-import { type PrimitiveVariableValue, PURE_REF_RE, HAS_BRACE_RE } from '@repo/engine/variables';
+import { type PrimitiveVariableValue, asPureReference, containsReference } from '@repo/engine/variables';
 import { ColorModifierEditor } from './ColorModifierEditor';
 import { VariableInput } from './VariableInput';
 
@@ -28,8 +28,8 @@ export function ColorValueInput({ value, onChange }: Props) {
     );
   }
 
-  const isRef = PURE_REF_RE.test(value.source);
-  const isExpr = !isRef && HAS_BRACE_RE.test(value.source);
+  const isRef = asPureReference(value.source) !== null;
+  const isExpr = !isRef && containsReference(value.source);
 
   if (isRef || isExpr) {
     return (

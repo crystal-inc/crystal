@@ -1,5 +1,5 @@
 import { rgbaToCss, rgbaToHex, cssToRgba } from '@repo/paint';
-import { type AnyVariableValue, type Variable, PURE_REF_RE, HAS_BRACE_RE } from '@repo/engine/variables';
+import { type AnyVariableValue, type Variable, asPureReference, containsReference } from '@repo/engine/variables';
 import { useResolvedValue } from '../hooks';
 
 interface ValuePreviewProps {
@@ -7,14 +7,13 @@ interface ValuePreviewProps {
 }
 
 function isReference(value: AnyVariableValue): string | null {
-  if (!("source" in value) || !value.source) return null;
-  const m = value.source.match(PURE_REF_RE);
-  return m ? m[1]! : null;
+  if (!('source' in value) || !value.source) return null;
+  return asPureReference(value.source);
 }
 
 function isExpression(value: AnyVariableValue): boolean {
-  if (!("source" in value) || !value.source) return false;
-  return HAS_BRACE_RE.test(value.source) && !PURE_REF_RE.test(value.source);
+  if (!('source' in value) || !value.source) return false;
+  return containsReference(value.source) && asPureReference(value.source) === null;
 }
 
 /** Compact value preview for a variable — color swatch, number, ref arrow, etc. */

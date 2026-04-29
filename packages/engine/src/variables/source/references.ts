@@ -1,0 +1,77 @@
+/**
+ * Reference handling — the single surface for detecting, extracting, and
+ * rewriting variable references in a source string. Both `{path}` and
+ * `$path` syntaxes are accepted everywhere, in line with the DTCG ecosystem.
+ *
+ * Consumers SHOULD NOT use the raw `REFERENCE_RE` regex directly — go
+ * through these helpers. They handle whitespace, mixed syntaxes, and the
+ * pure-vs-embedded distinction in one place.
+ */
+
+import { REFERENCE_RE } from './refPatterns';
+
+/**
+ * All reference paths in a source string, in textual order. Both `{path}`
+ * and `$path` are extracted as bare paths (without braces or `$`).
+ *
+ * Examples:
+ *   findReferences('{a} + $b')           → ['a', 'b']
+ *   findReferences('rgba({color}, 0.5)') → ['color']
+ *   findReferences('mix({a}, {b}, 0.5)') → ['a', 'b']
+ *   findReferences('plain text')         → []
+ */
+export function findReferences(source: string): string[] {
+  const out: string[] = [];
+  for (const match of source.matchAll(REFERENCE_RE)) {
+    const path = (match[1] ?? match[2])?.trim();
+    if (path) out.push(path);
+  }
+  return out;
+}
+
+/**
+ * Quick check — does the source contain any reference start? Cheaper than
+ * `findReferences` for hot paths where you only need yes/no.
+ */
+export function containsReference(source: string): boolean {
+  return findReferences(source).length > 0;
+}
+
+/**
+ * Returns the path if the trimmed source is exactly ONE reference and
+ * nothing else; null otherwise. Used by parser/serializer to detect
+ * "this whole thing is a pointer to another variable".
+ *
+ * Examples:
+ *   asPureReference('{a.b}')   → 'a.b'
+ *   asPureReference('  $x  ')  → 'x'
+ *   asPureReference('{a} + 1') → null     // not pure
+ *   asPureReference('hello')   → null
+ */
+export function asPureReference(source: string): string | null {
+  const trimmed = source.trim();
+  if (!trimmed) return null;
+  const refs = findReferences(trimmed);
+  if (refs.length !== 1) return null;
+  const path = refs[0]!;
+  // The trimmed source must match the canonical wrapper for that path.
+  if (trimmed === `{${path}}` || trimmed === `$${path}`) return path;
+  return null;
+}
+
+/**
+ * Replace every occurrence of `oldPath` in source string references with
+ * `newPath`. Preserves the original syntax form per occurrence (a `{old}`
+ * stays braced, a `$old` stays dollar-prefixed).
+ *
+ * Examples:
+ *   replaceReference('{a.b} + $a.b', 'a.b', 'x.y') → '{x.y} + $x.y'
+ *   replaceReference('rgba({color})', 'color', 'tone') → 'rgba({tone})'
+ */
+export function replaceReference(source: string, oldPath: string, newPath: string): string {
+  return source.replace(REFERENCE_RE, (raw, bracedPath, dollarPath) => {
+    const path = (bracedPath ?? dollarPath)?.trim();
+    if (path !== oldPath) return raw;
+    return bracedPath !== undefined ? `{${newPath}}` : `$${newPath}`;
+  });
+}

@@ -1,6 +1,6 @@
 import type { BaseNode } from '../nodes/types';
 import type { VariableSet } from './types';
-import { PURE_REF_RE, REF_IN_SOURCE_RE } from './source/refPatterns';
+import { asPureReference, findReferences } from './source/references';
 
 /** Minimal store surface consumed by `computeUsageIndex`. Compatible with
  *  both the legacy engine VariableStore and the Y-backed @repo/workspace one. */
@@ -30,18 +30,8 @@ export interface UsageInfo {
 
 // --- Reference extraction ---
 
-// `$dot.path` syntax fallback used in some expression strings (no enclosing braces)
-const DOLLAR_REF_RE = /\$([A-Za-z_][\w-]*(?:\.[A-Za-z_][\w-]*)*)/g;
-
 function extractSourceRefs(src: string): string[] {
-  const paths: string[] = [];
-  for (const match of src.matchAll(REF_IN_SOURCE_RE)) {
-    paths.push(match[1]!.trim());
-  }
-  for (const match of src.matchAll(DOLLAR_REF_RE)) {
-    paths.push(match[1]!.trim());
-  }
-  return paths;
+  return findReferences(src);
 }
 
 /**
@@ -121,9 +111,8 @@ function classifyTokenKind(value: unknown): 'reference' | 'expression' | 'compos
   const obj = value as Record<string, unknown>;
 
   if ('type' in obj && 'source' in obj && typeof obj.source === 'string') {
-    const src = obj.source.trim();
-    if (PURE_REF_RE.test(src)) return 'reference';
-    if (/\{/.test(src) || /\$/.test(src)) return 'expression';
+    if (asPureReference(obj.source) !== null) return 'reference';
+    if (findReferences(obj.source).length > 0) return 'expression';
     return 'composite-field';
   }
   if ('type' in obj && 'parts' in obj) return 'composite-field';
