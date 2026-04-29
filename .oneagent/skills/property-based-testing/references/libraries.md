@@ -18,13 +18,19 @@ it('property name', () => {
 });
 ```
 
-That's the shape of every property test in the repo — see `packages/workspace/__tests__/invariants/scene-graph.invariants.test.ts`, `packages/renderer/__tests__/invariants/node-sync.invariants.test.ts`, `apps/web/__tests__/invariants/selection.invariants.test.ts`.
+That's the shape of every property test in the repo — see `packages/engine/__tests__/scene/scene-graph.invariants.test.ts`, `packages/renderer/__tests__/rendering/node-sync.invariants.test.ts`, `apps/web/__tests__/editor/core/stores/selection.invariants.test.ts`.
 
-## Why no `@fast-check/vitest`?
+## When to reach for `@fast-check/vitest`
 
-The `@fast-check/vitest` helper (provides `test.prop([...])` sugar) declares `vitest ^4.1.0` as a peer dependency and imports internals (`TestRunner`) that don't exist in the 3.x line. This workspace pins Vitest 3.x, so the helper throws at import time. Vanilla `fc.assert(fc.property(...))` gives us the same semantics — arbitrary generation, shrinking, seeded reproduction — without the version clash.
+We have `@fast-check/vitest@^0.3.0` available — it adds `it.prop([...])` /
+`test.prop` sugar over plain `fc.assert(fc.property(...))`. The 0.3.x line
+declares vitest peer dependency `^1 || ^2 || ^3 || ^4`, so it works with our
+vitest 3.x. The 0.4.0 release tightened the peer to `^4.1.0` only, which
+would break us — but we're pinned to 0.3.0.
 
-Leave `@fast-check/vitest` in `devDependencies` for now (install side-effects are harmless); do not import from it.
+Both styles are accepted; existing tests use plain `fc.assert` for stability
+and explicit shrink/seed control. New tests are free to use `it.prop` when
+the sugar simplifies the call site.
 
 ## When to Use `fc.commands` (Stateful / Model-Based)
 
@@ -34,7 +40,7 @@ Reach for `fc.commands` + `fc.modelRun` when:
 - Bugs surface **mid-sequence**, not just on final state
 - You want a lightweight `Model` that tracks only enough to *know* which ops are legal, letting the shrinker work effectively
 
-Live example: `packages/workspace/__tests__/invariants/_arbitraries.ts` — each command class (`AddRectCommand`, `RemoveCommand`, `MoveCommand`, `ReorderCommand`, `UpdateTransformCommand`) implements `fc.Command<Model, SceneGraph>`:
+Live example: `packages/engine/__tests__/scene/_arbitraries.ts` — each command class (`AddRectCommand`, `RemoveCommand`, `MoveCommand`, `ReorderCommand`, `UpdateTransformCommand`) implements `fc.Command<Model, SceneGraph>`:
 
 - `check(model)` — is this command legal in the current model state? (Keeps the shrinker from wasting time on impossible ops.)
 - `run(model, real)` — apply to both; property assertions run inside `run`.
@@ -111,7 +117,7 @@ Already installed. Root `package.json`:
 
 ```json
 "devDependencies": {
-  "@fast-check/vitest": "^0.4.0",
+  "@fast-check/vitest": "^0.3.0",
   "fast-check": "^4.7.0",
   ...
 }
