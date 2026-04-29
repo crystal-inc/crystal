@@ -1,7 +1,8 @@
 export * from './types';
-export { resolveValue, resolveFromContext, resolveComposite, evaluateExpression, applyColorOperation } from './resolution';
+export { resolveValue, resolveToken, resolveFromContext, resolveComposite, evaluateExpression, applyColorModifier, applyColorOperation } from './resolution';
 export { VariableStore } from './VariableStore';
 export {
+  rewriteRefsInToken,
   rewriteRefsInTypedValue,
   rewriteExpression,
   type RemapReport,
@@ -10,6 +11,8 @@ export * from './binding';
 export {
   flattenDTCG,
   unflattenToJSON,
+  serializeToken,
+  parseTokenValue,
   serializeTypedValue,
   parseTypedValue,
   serializeVariableStore,
@@ -26,5 +29,5 @@ export {
   type UsageInfo,
   type UsageLocation,
 } from './usage';
-export { validateValue, validateName, type ValidationResult } from './validation';
+export { validateValue, validateToken, validateName, type ValidationResult } from './validation';
 export { defaultTargetForVariable, compatibleTargetsForVariable } from './apply';

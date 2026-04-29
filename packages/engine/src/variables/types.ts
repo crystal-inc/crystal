@@ -18,73 +18,6 @@ export type CompositeVariableType =
 
 export type VariableType = AtomicVariableType | CompositeVariableType;
 
-// --- TypedValue<T> — type-safe variable values ---
-
-/**
- * Color space used by ColorOperation. `srgb`/`hsl`/`lch` map to culori
- * native modes; `p3` round-trips through culori's `p3` mode for mix.
- *
- * NOTE: lighten/darken always use OKLCH internally (perceptually uniform —
- * produces better-looking results across the board) and ignore `space`.
- * Only `mix` honours the requested space via culori.interpolate. This is
- * documented in applyColorOperation.
- */
-export type ColorSpace = 'srgb' | 'hsl' | 'lch' | 'p3';
-
-/**
- * A post-processing operation applied to a base color TypedValue to produce
- * a derived color. Matches Tokens Studio's `$extensions.studio.tokens.modify`
- * convention on export.
- *
- * `amount` is itself a `TypedValue<'number'>` so modifiers can reference
- * other variables (e.g. a "hover" alpha variable).
- */
-export type ColorOperation =
-  | { type: 'lighten'; amount: TypedValue<'number'>; space: ColorSpace }
-  | { type: 'darken'; amount: TypedValue<'number'>; space: ColorSpace }
-  | { type: 'alpha'; amount: TypedValue<'number'>; space: ColorSpace }
-  | { type: 'mix'; amount: TypedValue<'number'>; space: ColorSpace; mixWith: TypedValue<'color'> };
-
-export type TypedValue<T extends VariableType> = T extends 'color'
-  ? (
-      | { kind: 'raw'; value: ResolvedValueFor<T> }
-      | { kind: 'reference'; path: string; expectedType: T }
-      | { kind: 'expression'; expr: string; expectedType: T }
-      | { kind: 'modifier'; base: TypedValue<'color'>; operation: ColorOperation }
-    )
-  : (
-      | { kind: 'raw'; value: ResolvedValueFor<T> }
-      | { kind: 'reference'; path: string; expectedType: T }
-      | { kind: 'expression'; expr: string; expectedType: T }
-    );
-
-// Maps variable type → concrete raw value type
-// For composites: raw = AUTHORING format (with nested TypedValue fields)
-// Resolution produces separate RESOLVED types
-export type ResolvedValueFor<T extends VariableType> =
-  T extends 'color' ? RGBA :
-  T extends 'dimension' | 'sizing' | 'spacing' | 'borderRadius' | 'borderWidth' | 'fontSize' | 'lineHeight' | 'letterSpacing' | 'paragraphSpacing' | 'paragraphIndent' ? number :
-  T extends 'number' ? number :
-  T extends 'opacity' ? number :
-  T extends 'boolean' ? boolean :
-  T extends 'string' ? string :
-  T extends 'fontFamily' ? string | string[] :
-  T extends 'fontWeight' ? number | string :
-  T extends 'textCase' ? 'none' | 'uppercase' | 'lowercase' | 'capitalize' :
-  T extends 'textDecoration' ? 'none' | 'underline' | 'strikethrough' :
-  T extends 'asset' ? string :
-  T extends 'other' ? string :
-  T extends 'typography' ? TypographyValue :
-  T extends 'boxShadow' ? BoxShadowValue | BoxShadowValue[] :
-  T extends 'border' ? BorderValue :
-  never;
-
-// Union of all possible RESOLVED values (output of resolution)
-export type ResolvedValue =
-  | RGBA | number | boolean | string | string[]
-  | ResolvedTypographyValue | ResolvedBoxShadowValue | ResolvedBoxShadowValue[]
-  | ResolvedBorderValue;
-
 // --- Resolved composite types (OUTPUT of resolution — concrete values) ---
 
 export interface ResolvedTypographyValue {
@@ -113,39 +46,123 @@ export interface ResolvedBorderValue {
   style: 'solid' | 'dashed' | 'dotted';
 }
 
-// --- Authoring composite types (INPUT/storage — fields are TypedValue<T>) ---
+// Union of all possible RESOLVED values (output of resolution)
+export type ResolvedValue =
+  | RGBA | number | boolean | string | string[]
+  | ResolvedTypographyValue | ResolvedBoxShadowValue | ResolvedBoxShadowValue[]
+  | ResolvedBorderValue;
 
-export interface TypographyValue {
-  fontFamily: TypedValue<'fontFamily'>;
-  fontSize: TypedValue<'dimension'>;
-  fontWeight: TypedValue<'fontWeight'>;
-  lineHeight: TypedValue<'dimension'>;
-  letterSpacing: TypedValue<'dimension'>;
-  paragraphSpacing?: TypedValue<'dimension'>;
-  textCase?: TypedValue<'textCase'>;
-  textDecoration?: TypedValue<'textDecoration'>;
-}
+// --- Token model (source-as-string AST) ---
 
-export interface BoxShadowValue {
-  x: TypedValue<'dimension'>;
-  y: TypedValue<'dimension'>;
-  blur: TypedValue<'dimension'>;
-  spread: TypedValue<'dimension'>;
-  color: TypedValue<'color'>;
-  type: 'dropShadow' | 'innerShadow';
-}
+/**
+ * Color space for color modifiers. `srgb`/`hsl`/`lch` map to culori
+ * native modes; `p3` round-trips through culori's `p3` mode for mix.
+ *
+ * NOTE: lighten/darken always use OKLCH internally (perceptually uniform —
+ * produces better-looking results across the board) and ignore `space`.
+ * Only `mix` honours the requested space via culori.interpolate.
+ */
+export type ColorSpace = 'srgb' | 'hsl' | 'lch' | 'p3';
 
-export interface BorderValue {
-  color: TypedValue<'color'>;
-  width: TypedValue<'dimension'>;
-  style: 'solid' | 'dashed' | 'dotted';
-}
+/**
+ * A post-processing modifier applied to a base color token to produce a
+ * derived color. Matches Tokens Studio's `$extensions.studio.tokens.modify`
+ * convention on export.
+ *
+ * `value` is itself a source string so modifiers can reference other
+ * variables (e.g. a "hover" alpha variable: `{opacity.hover}`).
+ * `color` (for `mix`) is a source string for the mix color.
+ */
+export type ColorModifier =
+  | { type: 'lighten'; value: string; space: ColorSpace }
+  | { type: 'darken';  value: string; space: ColorSpace }
+  | { type: 'alpha';   value: string; space: ColorSpace }
+  | { type: 'mix';     value: string; space: ColorSpace; color: string };
+
+export type ModifiableType = 'color';
+
+export type ModifierFor<T extends ModifiableType> =
+  T extends 'color' ? ColorModifier : never;
+
+export type PrimitiveTokenType = Exclude<VariableType, CompositeVariableType>;
+
+export type PrimitiveToken<T extends PrimitiveTokenType> =
+  T extends ModifiableType
+    ? { type: T; source: string; modifier?: ModifierFor<T> }
+    : { type: T; source: string; modifier?: never };
+
+export type TypographyParts = {
+  fontFamily?: string;
+  fontSize?: string;
+  fontWeight?: string;
+  lineHeight?: string;
+  letterSpacing?: string;
+  paragraphSpacing?: string;
+  paragraphIndent?: string;
+  textCase?: string;
+  textDecoration?: string;
+};
+
+export type BorderParts = {
+  color?: string;
+  width?: string;
+  style?: string;
+};
+
+export type BoxShadowPart = {
+  type: 'innerShadow' | 'dropShadow';
+  color: string;
+  x: string;
+  y: string;
+  blur: string;
+  spread: string;
+  blendMode?: string;
+};
+
+export type PartsFor<T extends CompositeVariableType> =
+  T extends 'typography' ? TypographyParts
+  : T extends 'border'   ? BorderParts
+  : T extends 'boxShadow' ? BoxShadowPart | BoxShadowPart[]
+  : never;
+
+export type CompositeToken<T extends CompositeVariableType> = {
+  type: T;
+} & (
+  | { source: string; parts?: never }
+  | { parts: PartsFor<T>; source?: never }
+);
+
+export type AnyToken =
+  | PrimitiveToken<'color'>
+  | PrimitiveToken<'dimension'>
+  | PrimitiveToken<'sizing'>
+  | PrimitiveToken<'spacing'>
+  | PrimitiveToken<'borderRadius'>
+  | PrimitiveToken<'borderWidth'>
+  | PrimitiveToken<'fontSize'>
+  | PrimitiveToken<'lineHeight'>
+  | PrimitiveToken<'letterSpacing'>
+  | PrimitiveToken<'paragraphSpacing'>
+  | PrimitiveToken<'paragraphIndent'>
+  | PrimitiveToken<'fontFamily'>
+  | PrimitiveToken<'fontWeight'>
+  | PrimitiveToken<'textCase'>
+  | PrimitiveToken<'textDecoration'>
+  | PrimitiveToken<'opacity'>
+  | PrimitiveToken<'number'>
+  | PrimitiveToken<'boolean'>
+  | PrimitiveToken<'string'>
+  | PrimitiveToken<'asset'>
+  | PrimitiveToken<'other'>
+  | CompositeToken<'typography'>
+  | CompositeToken<'border'>
+  | CompositeToken<'boxShadow'>;
 
 // --- Variable ---
 
 export interface Variable {
   name: string;
-  value: TypedValue<VariableType>;
+  value: AnyToken;
   type: VariableType;
   description?: string;
   scopes?: string[];
@@ -246,14 +263,12 @@ export type VariableScope = DimensionScope | ColorScope | StringScope | GeneralS
 
 // --- Defaults ---
 
-/** Default TypedValue for each variable type. */
-export function getDefaultValue(type: VariableType): TypedValue<VariableType> {
+/** Default AnyToken for each variable type. */
+export function getDefaultToken(type: VariableType): AnyToken {
   switch (type) {
     case 'color':
-      return { kind: 'raw', value: { r: 0, g: 0, b: 0, a: 1 } };
+      return { type: 'color', source: '#000000ff' };
     case 'dimension':
-    case 'number':
-    case 'opacity':
     case 'sizing':
     case 'spacing':
     case 'borderRadius':
@@ -263,59 +278,41 @@ export function getDefaultValue(type: VariableType): TypedValue<VariableType> {
     case 'letterSpacing':
     case 'paragraphSpacing':
     case 'paragraphIndent':
-      return { kind: 'raw', value: 0 };
+    case 'opacity':
+    case 'number':
+      return { type, source: '0' };
     case 'boolean':
-      return { kind: 'raw', value: false };
+      return { type: 'boolean', source: 'false' };
     case 'string':
     case 'fontFamily':
     case 'asset':
     case 'other':
-      return { kind: 'raw', value: '' };
+      return { type, source: '' };
     case 'fontWeight':
-      return { kind: 'raw', value: 400 };
+      return { type: 'fontWeight', source: '400' };
     case 'textCase':
-      return { kind: 'raw', value: 'none' };
+      return { type: 'textCase', source: 'none' };
     case 'textDecoration':
-      return { kind: 'raw', value: 'none' };
+      return { type: 'textDecoration', source: 'none' };
     case 'typography':
       return {
-        kind: 'raw',
-        value: {
-          fontFamily: { kind: 'raw', value: 'Inter' },
-          fontSize: { kind: 'raw', value: 16 },
-          fontWeight: { kind: 'raw', value: 400 },
-          lineHeight: { kind: 'raw', value: 24 },
-          letterSpacing: { kind: 'raw', value: 0 },
-        },
-      } as TypedValue<VariableType>;
+        type: 'typography',
+        parts: { fontFamily: 'Inter', fontSize: '16', fontWeight: '400', lineHeight: '24', letterSpacing: '0' },
+      };
     case 'boxShadow':
       return {
-        kind: 'raw',
-        value: {
-          x: { kind: 'raw', value: 0 },
-          y: { kind: 'raw', value: 4 },
-          blur: { kind: 'raw', value: 8 },
-          spread: { kind: 'raw', value: 0 },
-          color: { kind: 'raw', value: { r: 0, g: 0, b: 0, a: 0.25 } },
-          type: 'dropShadow',
-        },
-      } as TypedValue<VariableType>;
+        type: 'boxShadow',
+        parts: { type: 'dropShadow', color: '#00000040', x: '0', y: '4', blur: '8', spread: '0' },
+      };
     case 'border':
       return {
-        kind: 'raw',
-        value: {
-          color: { kind: 'raw', value: { r: 0, g: 0, b: 0, a: 1 } },
-          width: { kind: 'raw', value: 1 },
-          style: 'solid',
-        },
-      } as TypedValue<VariableType>;
+        type: 'border',
+        parts: { color: '#000000ff', width: '1', style: 'solid' },
+      };
     default:
-      // Defensive fallback — TS narrows `type` to `never` here, but legacy
-      // workspaces may have stored variables whose `type` field is a string
-      // we no longer carry (e.g. 'composition'). Returning a benign empty
-      // string keeps the editor mountable instead of crashing on
-      // `getDefaultValue(legacyType)` paths.
-      return { kind: 'raw', value: '' } as TypedValue<VariableType>;
+      // Defensive fallback — legacy workspaces may have stored variables
+      // with a type field no longer carried. Return a benign empty string token.
+      return { type: 'string', source: '' } as AnyToken;
   }
 }
 
@@ -329,15 +326,6 @@ export const COMPOSITE_VARIABLE_TYPES: ReadonlySet<VariableType> = new Set<Compo
 /** Type guard for composite variable types. */
 export function isCompositeType(type: VariableType): type is CompositeVariableType {
   return COMPOSITE_VARIABLE_TYPES.has(type);
-}
-
-// --- Type guards ---
-
-/** Check if a value is a TypedValue (has kind: 'raw' | 'reference' | 'expression' | 'modifier'). */
-export function isTypedValue(v: unknown): v is TypedValue<VariableType> {
-  if (typeof v !== 'object' || v === null || !('kind' in v)) return false;
-  const kind = (v as { kind: unknown }).kind;
-  return kind === 'raw' || kind === 'reference' || kind === 'expression' || kind === 'modifier';
 }
 
 /** All dimension-family subtypes (and the legacy umbrella) treated uniformly by numeric resolvers. */
@@ -354,93 +342,6 @@ export type DimensionSubtype = typeof DIMENSION_SUBTYPES[number];
 export function isDimensionSubtype(type: string): type is DimensionSubtype {
   return (DIMENSION_SUBTYPES as readonly string[]).includes(type);
 }
-
-// --- New Token model (source-as-string AST) ---
-
-export type ColorModifier =
-  | { type: 'lighten'; value: string; space: ColorSpace }
-  | { type: 'darken';  value: string; space: ColorSpace }
-  | { type: 'alpha';   value: string; space: ColorSpace }
-  | { type: 'mix';     value: string; space: ColorSpace; color: string };
-
-export type ModifiableType = 'color';
-
-export type ModifierFor<T extends ModifiableType> =
-  T extends 'color' ? ColorModifier : never;
-
-export type PrimitiveTokenType = Exclude<VariableType, CompositeVariableType>;
-
-export type PrimitiveToken<T extends PrimitiveTokenType> =
-  T extends ModifiableType
-    ? { type: T; source: string; modifier?: ModifierFor<T> }
-    : { type: T; source: string; modifier?: never };
-
-export type TypographyParts = {
-  fontFamily?: string;
-  fontSize?: string;
-  fontWeight?: string;
-  lineHeight?: string;
-  letterSpacing?: string;
-  paragraphSpacing?: string;
-  paragraphIndent?: string;
-  textCase?: string;
-  textDecoration?: string;
-};
-
-export type BorderParts = {
-  color?: string;
-  width?: string;
-  style?: string;
-};
-
-export type BoxShadowPart = {
-  type: 'innerShadow' | 'dropShadow';
-  color: string;
-  x: string;
-  y: string;
-  blur: string;
-  spread: string;
-  blendMode?: string;
-};
-
-export type PartsFor<T extends CompositeVariableType> =
-  T extends 'typography' ? TypographyParts
-  : T extends 'border'   ? BorderParts
-  : T extends 'boxShadow' ? BoxShadowPart | BoxShadowPart[]
-  : never;
-
-export type CompositeToken<T extends CompositeVariableType> = {
-  type: T;
-} & (
-  | { source: string; parts?: never }
-  | { parts: PartsFor<T>; source?: never }
-);
-
-export type AnyToken =
-  | PrimitiveToken<'color'>
-  | PrimitiveToken<'dimension'>
-  | PrimitiveToken<'sizing'>
-  | PrimitiveToken<'spacing'>
-  | PrimitiveToken<'borderRadius'>
-  | PrimitiveToken<'borderWidth'>
-  | PrimitiveToken<'fontSize'>
-  | PrimitiveToken<'lineHeight'>
-  | PrimitiveToken<'letterSpacing'>
-  | PrimitiveToken<'paragraphSpacing'>
-  | PrimitiveToken<'paragraphIndent'>
-  | PrimitiveToken<'fontFamily'>
-  | PrimitiveToken<'fontWeight'>
-  | PrimitiveToken<'textCase'>
-  | PrimitiveToken<'textDecoration'>
-  | PrimitiveToken<'opacity'>
-  | PrimitiveToken<'number'>
-  | PrimitiveToken<'boolean'>
-  | PrimitiveToken<'string'>
-  | PrimitiveToken<'asset'>
-  | PrimitiveToken<'other'>
-  | CompositeToken<'typography'>
-  | CompositeToken<'border'>
-  | CompositeToken<'boxShadow'>;
 
 // --- Import report (DTCG / Tokens Studio import) ---
 //

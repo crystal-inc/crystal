@@ -5,7 +5,7 @@ import type { Variable } from '../../src/variables/types';
 const dim = (scopes?: string[]): Variable => ({
   name: 'v',
   type: 'dimension',
-  value: { kind: 'raw', value: 16 },
+  value: { type: 'dimension', source: '16' },
   ...(scopes ? { scopes } : {}),
 });
 
@@ -30,7 +30,7 @@ describe('specializeDTCGDimension — fallback', () => {
     expect(specializeDTCGDimension(dim()).type).toBe('spacing');
   });
   it('non-dimension variable is returned untouched', () => {
-    const color: Variable = { name: 'c', type: 'color', value: { kind: 'raw', value: { r: 1, g: 0, b: 0, a: 1 } } };
+    const color: Variable = { name: 'c', type: 'color', value: { type: 'color', source: '#ff0000' } };
     expect(specializeDTCGDimension(color)).toBe(color);
   });
   it('strips scope tags from promoted variable', () => {

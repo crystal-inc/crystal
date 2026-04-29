@@ -1,22 +1,21 @@
-import { isRGBA, rgbaToHex, rgbaToHex8, hexToRgba } from '@repo/paint';
+import { rgbaToHex, rgbaToHex8, hexToRgba } from '@repo/paint';
 import type { VariableStore } from './VariableStore';
 import { specializeDTCGDimension } from './dtcg-import';
 import {
   isCompositeType,
-  type TypedValue,
   type VariableType,
   type CompositeVariableType,
   type Variable,
   type VariableSet,
   type SerializedVariableStore,
-  type TypographyValue,
-  type BoxShadowValue,
-  type BorderValue,
-  type ColorOperation,
-  type ColorSpace,
+  type AnyToken,
+  type TypographyParts,
+  type BoxShadowPart,
+  type BorderParts,
   type ImportReport,
   type ImportSkippedEntry,
   type ImportMigratedEntry,
+  type ColorSpace,
 } from './types';
 
 // --- DTCG/TS ↔ internal type mapping ---
@@ -51,10 +50,7 @@ const INTERNAL_TO_DTCG: Partial<Record<VariableType, string>> = {
 /**
  * Token types we don't carry. Surfaced through `ImportReport.skipped` so the
  * UI can show the user exactly what was dropped from a Tokens Studio / DTCG
- * import. Includes both currently-removed atomics (`duration`, `cubicBezier`)
- * and composites (`transition`, `gradient`) plus the legacy `composition`
- * type — composition is migrated when its shape matches typography / border /
- * boxShadow, and skipped otherwise.
+ * import.
  */
 const SKIPPED_DTCG_TYPES = new Set(['duration', 'cubicBezier', 'transition', 'gradient']);
 
@@ -74,196 +70,239 @@ function asRecord(v: unknown): Record<string, unknown> {
   return {};
 }
 
-/** Types where `{ref} + expr` is parsed as a math expression. String-like types skip this. */
-const NUMERIC_EXPRESSION_TYPES = new Set<string>([
-  'number', 'dimension', 'opacity', 'fontWeight',
-]);
+// --- Token serialization / parsing ---
 
-// --- Regex patterns ---
+/**
+ * Serialize an AnyToken's source (or parts for composites) into a DTCG-compatible $value.
+ *
+ * - Primitive with source `{path}`: emit as `{path}` reference string.
+ * - Primitive with raw literal source: emit the raw value (number, boolean, etc.)
+ * - Color: emit as hex string.
+ * - Composite with parts: emit as object (recursively).
+ * - Composite with source: emit as reference string.
+ */
+export function serializeToken(token: AnyToken, type: VariableType): unknown {
+  const t = token as Record<string, unknown>;
 
-const PURE_REF_REGEX = /^\{([^}]+)\}$/;
-const HAS_REF_REGEX = /\{[^}]+\}/;
-const HAS_ARITHMETIC_REGEX = /[+\-*/]/;
-
-// --- serializeTypedValue ---
-
-export function serializeTypedValue(tv: TypedValue<VariableType>, type: VariableType): unknown {
-  switch (tv.kind) {
-    case 'raw':
-      if (type === 'color' && isRGBA(tv.value)) {
-        return tv.value.a < 1 ? rgbaToHex8(tv.value) : rgbaToHex(tv.value);
-      }
-      return tv.value;
-    case 'reference':
-      return `{${tv.path}}`;
-    case 'expression':
-      return tv.expr;
-    case 'modifier':
-      // The `$value` of a modifier is the serialized base. The operation
-      // itself is emitted via `$extensions.studio.tokens.modify`
-      // (see serializeModifyExtension / buildDTCGEntry below).
-      return serializeTypedValue(tv.base, 'color');
+  if (isCompositeType(type)) {
+    if (typeof t.source === 'string') return t.source; // reference
+    if (t.parts) return serializeCompositeParts(t.parts, type);
+    return undefined;
   }
+
+  // Primitive
+  const source = t.source as string;
+  if (!source) return source;
+
+  // Reference: pass through as-is
+  if (/^\{[^}]+\}$/.test(source.trim())) return source;
+
+  // Color: parse & re-serialize to hex for canonical output
+  if (type === 'color') {
+    const rgba = hexToRgba(source);
+    if (rgba) return rgba.a < 1 ? rgbaToHex8(rgba) : rgbaToHex(rgba);
+    return source; // reference or expression — pass through
+  }
+
+  // Numeric-ish types: try to parse as number for canonical output
+  if (isNumericType(type)) {
+    const n = Number(source);
+    if (Number.isFinite(n)) return n;
+    return source; // expression or reference — pass through
+  }
+
+  // Boolean
+  if (type === 'boolean') {
+    if (source === 'true') return true;
+    if (source === 'false') return false;
+    return source;
+  }
+
+  return source;
 }
 
-// --- parseTypedValue ---
+function isNumericType(type: VariableType): boolean {
+  return (
+    type === 'number' || type === 'opacity' ||
+    type === 'fontSize' || type === 'lineHeight' ||
+    type === 'letterSpacing' || type === 'paragraphSpacing' ||
+    type === 'paragraphIndent' || type === 'dimension' ||
+    type === 'sizing' || type === 'spacing' ||
+    type === 'borderRadius' || type === 'borderWidth'
+  );
+}
 
-// TypedValue<T> construction boundary — TS can't infer generic conditional types,
-// so `as TypedValue<T>` casts at return points are justified here.
-export function parseTypedValue<T extends VariableType>(
-  value: unknown,
-  type: T,
-): TypedValue<T> {
+/**
+ * Serialize composite parts to a plain JSON-compatible object.
+ */
+function serializeCompositeParts(parts: unknown, type: CompositeVariableType): unknown {
+  if (!parts || typeof parts !== 'object') return parts;
+
+  if (type === 'boxShadow') {
+    if (Array.isArray(parts)) {
+      return (parts as BoxShadowPart[]).map(serializeSingleBoxShadowPart);
+    }
+    return serializeSingleBoxShadowPart(parts as BoxShadowPart);
+  }
+
+  if (type === 'typography') {
+    return serializeTypographyParts(parts as TypographyParts);
+  }
+
+  if (type === 'border') {
+    return serializeBorderParts(parts as BorderParts);
+  }
+
+  return parts;
+}
+
+function serializeSingleBoxShadowPart(part: BoxShadowPart): Record<string, unknown> {
+  const out: Record<string, unknown> = { type: part.type };
+  out.color = serializeColorSource(part.color);
+  out.x = serializeDimensionSource(part.x);
+  out.y = serializeDimensionSource(part.y);
+  out.blur = serializeDimensionSource(part.blur);
+  out.spread = serializeDimensionSource(part.spread);
+  if (part.blendMode !== undefined) out.blendMode = part.blendMode;
+  return out;
+}
+
+function serializeTypographyParts(parts: TypographyParts): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  if (parts.fontFamily !== undefined) out.fontFamily = parts.fontFamily;
+  if (parts.fontSize !== undefined) out.fontSize = serializeDimensionSource(parts.fontSize);
+  if (parts.fontWeight !== undefined) out.fontWeight = serializeFontWeightSource(parts.fontWeight);
+  if (parts.lineHeight !== undefined) out.lineHeight = serializeDimensionSource(parts.lineHeight);
+  if (parts.letterSpacing !== undefined) out.letterSpacing = serializeDimensionSource(parts.letterSpacing);
+  if (parts.paragraphSpacing !== undefined) out.paragraphSpacing = serializeDimensionSource(parts.paragraphSpacing);
+  if (parts.paragraphIndent !== undefined) out.paragraphIndent = serializeDimensionSource(parts.paragraphIndent);
+  if (parts.textCase !== undefined) out.textCase = parts.textCase;
+  if (parts.textDecoration !== undefined) out.textDecoration = parts.textDecoration;
+  return out;
+}
+
+function serializeBorderParts(parts: BorderParts): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  if (parts.color !== undefined) out.color = serializeColorSource(parts.color);
+  if (parts.width !== undefined) out.width = serializeDimensionSource(parts.width);
+  if (parts.style !== undefined) out.style = parts.style;
+  return out;
+}
+
+function serializeColorSource(src: string): unknown {
+  if (/^\{[^}]+\}$/.test(src.trim())) return src;
+  const rgba = hexToRgba(src);
+  if (rgba) return rgba.a < 1 ? rgbaToHex8(rgba) : rgbaToHex(rgba);
+  return src;
+}
+
+function serializeDimensionSource(src: string): unknown {
+  if (/^\{[^}]+\}$/.test(src.trim())) return src;
+  const n = Number(src);
+  if (Number.isFinite(n)) return n;
+  return src;
+}
+
+function serializeFontWeightSource(src: string): unknown {
+  if (/^\{[^}]+\}$/.test(src.trim())) return src;
+  const n = Number(src);
+  if (Number.isFinite(n)) return n;
+  return src; // keyword like "bold"
+}
+
+// --- Token parsing (JSON → AnyToken) ---
+
+/**
+ * Parse a DTCG $value + type into an AnyToken.
+ */
+export function parseTokenValue(value: unknown, type: VariableType): AnyToken {
+  if (isCompositeType(type)) {
+    return parseCompositeToken(value, type);
+  }
+  return parsePrimitiveToken(value, type);
+}
+
+function parsePrimitiveToken(value: unknown, type: VariableType): AnyToken {
+  const source = valueToSource(value, type);
+  return { type, source } as AnyToken;
+}
+
+function valueToSource(value: unknown, type: VariableType): string {
+  if (typeof value === 'string') return value; // reference, expression, or string literal
+  if (typeof value === 'number') return String(value);
+  if (typeof value === 'boolean') return String(value);
+  // null/undefined/object → empty string (fallback)
+  return '';
+}
+
+function parseCompositeToken(value: unknown, type: CompositeVariableType): AnyToken {
+  // A string value means it's a reference to another composite token
   if (typeof value === 'string') {
-    // Pure reference: exactly {path} with no extra content
-    const refMatch = value.match(PURE_REF_REGEX);
-    if (refMatch) {
-      return { kind: 'reference', path: refMatch[1], expectedType: type } as TypedValue<T>;
-    }
-
-    // Expression: contains {ref} AND arithmetic operators outside braces.
-    // Only for numeric types — string types with {ref} in URLs (e.g., {host}/path) must not be parsed as expressions.
-    if (NUMERIC_EXPRESSION_TYPES.has(type) && HAS_REF_REGEX.test(value)) {
-      const withoutRefs = value.replace(/\{[^}]+\}/g, '');
-      if (HAS_ARITHMETIC_REGEX.test(withoutRefs)) {
-        return { kind: 'expression', expr: value, expectedType: type } as TypedValue<T>;
-      }
-    }
-
-    // Color type → parse hex
-    if (type === 'color') {
-      return { kind: 'raw', value: hexToRgba(value) } as TypedValue<T>;
-    }
-
-    // Plain string
-    return { kind: 'raw', value } as TypedValue<T>;
+    return { type, source: value } as AnyToken;
   }
 
-  // Pass through non-string values as raw
-  return { kind: 'raw', value } as TypedValue<T>;
+  if (type === 'typography') {
+    const obj = asRecord(value);
+    const parts = parseTypographyParts(obj);
+    return { type: 'typography', parts } as AnyToken;
+  }
+
+  if (type === 'boxShadow') {
+    const parts = parseBoxShadowParts(value);
+    return { type: 'boxShadow', parts } as AnyToken;
+  }
+
+  if (type === 'border') {
+    const obj = asRecord(value);
+    const parts = parseBorderParts(obj);
+    return { type: 'border', parts } as AnyToken;
+  }
+
+  return { type, source: '' } as AnyToken;
 }
 
-// --- Composite parsing helpers ---
-
-function parseTypographyValue(obj: Record<string, unknown>): TypographyValue {
-  const result: TypographyValue = {
-    fontFamily: parseTypedValue(obj.fontFamily, 'fontFamily'),
-    fontSize: parseTypedValue(obj.fontSize, 'dimension'),
-    fontWeight: parseTypedValue(obj.fontWeight, 'fontWeight'),
-    lineHeight: parseTypedValue(obj.lineHeight, 'dimension'),
-    letterSpacing: parseTypedValue(obj.letterSpacing, 'dimension'),
-  };
-  if (obj.paragraphSpacing !== undefined) result.paragraphSpacing = parseTypedValue(obj.paragraphSpacing, 'dimension');
-  if (obj.textCase !== undefined) result.textCase = parseTypedValue(obj.textCase, 'textCase');
-  if (obj.textDecoration !== undefined) result.textDecoration = parseTypedValue(obj.textDecoration, 'textDecoration');
-  return result;
+function parseTypographyParts(obj: Record<string, unknown>): TypographyParts {
+  const parts: TypographyParts = {};
+  if (obj.fontFamily !== undefined) parts.fontFamily = valueToSource(obj.fontFamily, 'fontFamily');
+  if (obj.fontSize !== undefined) parts.fontSize = valueToSource(obj.fontSize, 'fontSize');
+  if (obj.fontWeight !== undefined) parts.fontWeight = valueToSource(obj.fontWeight, 'fontWeight');
+  if (obj.lineHeight !== undefined) parts.lineHeight = valueToSource(obj.lineHeight, 'lineHeight');
+  if (obj.letterSpacing !== undefined) parts.letterSpacing = valueToSource(obj.letterSpacing, 'letterSpacing');
+  if (obj.paragraphSpacing !== undefined) parts.paragraphSpacing = valueToSource(obj.paragraphSpacing, 'paragraphSpacing');
+  if (obj.paragraphIndent !== undefined) parts.paragraphIndent = valueToSource(obj.paragraphIndent, 'paragraphIndent');
+  if (obj.textCase !== undefined) parts.textCase = valueToSource(obj.textCase, 'textCase');
+  if (obj.textDecoration !== undefined) parts.textDecoration = valueToSource(obj.textDecoration, 'textDecoration');
+  return parts;
 }
 
-function parseSingleBoxShadow(obj: Record<string, unknown>): BoxShadowValue {
+function parseSingleBoxShadowPart(obj: Record<string, unknown>): BoxShadowPart {
   const shadowType = typeof obj.type === 'string' && (obj.type === 'dropShadow' || obj.type === 'innerShadow')
-    ? obj.type
+    ? obj.type as 'dropShadow' | 'innerShadow'
     : 'dropShadow';
   return {
-    x: parseTypedValue(obj.x, 'dimension'),
-    y: parseTypedValue(obj.y, 'dimension'),
-    blur: parseTypedValue(obj.blur, 'dimension'),
-    spread: parseTypedValue(obj.spread, 'dimension'),
-    color: parseTypedValue(obj.color, 'color'),
     type: shadowType,
+    color: valueToSource(obj.color, 'color'),
+    x: valueToSource(obj.x, 'dimension'),
+    y: valueToSource(obj.y, 'dimension'),
+    blur: valueToSource(obj.blur, 'dimension'),
+    spread: valueToSource(obj.spread, 'dimension'),
+    ...(obj.blendMode !== undefined ? { blendMode: valueToSource(obj.blendMode, 'string') } : {}),
   };
 }
 
-function parseBoxShadowValue(value: unknown): BoxShadowValue | BoxShadowValue[] {
+function parseBoxShadowParts(value: unknown): BoxShadowPart | BoxShadowPart[] {
   if (Array.isArray(value)) {
-    return value.map((item) => parseSingleBoxShadow(asRecord(item)));
+    return value.map((item) => parseSingleBoxShadowPart(asRecord(item)));
   }
-  return parseSingleBoxShadow(asRecord(value));
+  return parseSingleBoxShadowPart(asRecord(value));
 }
 
-function parseBorderValue(obj: Record<string, unknown>): BorderValue {
-  const style = typeof obj.style === 'string' && (obj.style === 'solid' || obj.style === 'dashed' || obj.style === 'dotted')
-    ? obj.style
-    : 'solid';
-  return {
-    color: parseTypedValue(obj.color, 'color'),
-    width: parseTypedValue(obj.width, 'dimension'),
-    style,
-  };
-}
-
-// TypedValue construction boundary — `as TypedValue<VariableType>` is needed because
-// composite raw values (TypographyValue, etc.) aren't in ResolvedValueFor<T>.
-function parseCompositeValue(
-  value: unknown,
-  type: CompositeVariableType,
-): TypedValue<VariableType> {
-  const obj = asRecord(value);
-  switch (type) {
-    case 'typography':
-      return { kind: 'raw', value: parseTypographyValue(obj) } as TypedValue<VariableType>;
-    case 'boxShadow':
-      return { kind: 'raw', value: parseBoxShadowValue(value) } as TypedValue<VariableType>;
-    case 'border':
-      return { kind: 'raw', value: parseBorderValue(obj) } as TypedValue<VariableType>;
-  }
-}
-
-// --- Composite serialization helpers ---
-
-// Composite serialization switch — `tv.value` is typed as ResolvedValueFor<VariableType>
-// but holds authoring composite types. The switch on `type` ensures correct narrowing.
-function serializeCompositeValue(tv: TypedValue<VariableType>, type: CompositeVariableType): unknown {
-  // References and expressions serialize the same way
-  if (tv.kind === 'reference') return `{${tv.path}}`;
-  if (tv.kind === 'expression') return tv.expr;
-  // `modifier` is only defined on color TypedValues, not composites — but TS
-  // widens `tv` to the whole color-union here, so guard for exhaustiveness.
-  if (tv.kind !== 'raw') return undefined;
-
-  const rawValue = tv.value;
-  switch (type) {
-    case 'typography':
-      return serializeTypographyValue(rawValue as TypographyValue);
-    case 'boxShadow': {
-      const val = rawValue as BoxShadowValue | BoxShadowValue[];
-      if (Array.isArray(val)) return val.map(serializeSingleBoxShadow);
-      return serializeSingleBoxShadow(val);
-    }
-    case 'border':
-      return serializeBorderValue(rawValue as BorderValue);
-  }
-}
-
-function serializeTypographyValue(val: TypographyValue): Record<string, unknown> {
-  const result: Record<string, unknown> = {};
-  result.fontFamily = serializeTypedValue(val.fontFamily, 'fontFamily');
-  result.fontSize = serializeTypedValue(val.fontSize, 'dimension');
-  result.fontWeight = serializeTypedValue(val.fontWeight, 'fontWeight');
-  result.lineHeight = serializeTypedValue(val.lineHeight, 'dimension');
-  result.letterSpacing = serializeTypedValue(val.letterSpacing, 'dimension');
-  if (val.paragraphSpacing !== undefined) result.paragraphSpacing = serializeTypedValue(val.paragraphSpacing, 'dimension');
-  if (val.textCase !== undefined) result.textCase = serializeTypedValue(val.textCase, 'textCase');
-  if (val.textDecoration !== undefined) result.textDecoration = serializeTypedValue(val.textDecoration, 'textDecoration');
-  return result;
-}
-
-function serializeSingleBoxShadow(val: BoxShadowValue): Record<string, unknown> {
-  return {
-    x: serializeTypedValue(val.x, 'dimension'),
-    y: serializeTypedValue(val.y, 'dimension'),
-    blur: serializeTypedValue(val.blur, 'dimension'),
-    spread: serializeTypedValue(val.spread, 'dimension'),
-    color: serializeTypedValue(val.color, 'color'),
-    type: val.type,
-  };
-}
-
-function serializeBorderValue(val: BorderValue): Record<string, unknown> {
-  return {
-    color: serializeTypedValue(val.color, 'color'),
-    width: serializeTypedValue(val.width, 'dimension'),
-    style: val.style,
-  };
+function parseBorderParts(obj: Record<string, unknown>): BorderParts {
+  const parts: BorderParts = {};
+  if (obj.color !== undefined) parts.color = valueToSource(obj.color, 'color');
+  if (obj.width !== undefined) parts.width = valueToSource(obj.width, 'borderWidth');
+  if (obj.style !== undefined) parts.style = valueToSource(obj.style, 'string');
+  return parts;
 }
 
 // --- Color modifier (studio.tokens.modify) ---
@@ -274,10 +313,8 @@ function serializeBorderValue(val: BorderValue): Record<string, unknown> {
 // operation so that tooling ignorant of modifiers still sees a plausible
 // base color.
 //
-// On import: when a `color` token has a modify extension, wrap the parsed
-// base in a `{ kind: 'modifier', base, operation }` TypedValue.
-// On export: when the TypedValue is a modifier, emit the base under $value
-// and the operation under the extension.
+// On import: when a `color` token has a modify extension, set modifier on the token.
+// On export: when the token has a modifier, emit the operation under the extension.
 
 const VALID_COLOR_OPERATION_TYPES = new Set(['lighten', 'darken', 'alpha', 'mix']);
 const VALID_COLOR_SPACES = new Set<ColorSpace>(['srgb', 'hsl', 'lch', 'p3']);
@@ -289,11 +326,6 @@ interface StudioTokensModify {
   color?: unknown;      // mixWith (only for type: "mix")
 }
 
-/**
- * Pull a StudioTokensModify out of an arbitrary `$extensions` bag, if one
- * exists and is well-formed. Unknown operation types or missing `value`
- * return undefined so the caller falls back to the raw base color.
- */
 function extractModify(extensions: unknown): StudioTokensModify | undefined {
   if (typeof extensions !== 'object' || extensions === null) return undefined;
   const bag = extensions as Record<string, unknown>;
@@ -318,54 +350,47 @@ function extractModify(extensions: unknown): StudioTokensModify | undefined {
   };
 }
 
-/**
- * Parse a `modify.value` field (the modifier amount) into a TypedValue<'number'>.
- * Tokens Studio commonly stores amounts as strings ("0.2") — coerce plain
- * numeric strings to raw numbers so downstream resolution works without an
- * expression evaluator.
- */
-function parseModifyAmount(raw: unknown): TypedValue<'number'> {
-  if (typeof raw === 'string') {
-    const trimmed = raw.trim();
-    // Plain numeric literal: "0.2", "-1", "1e-3" etc.
-    if (/^-?\d+(\.\d+)?([eE][-+]?\d+)?$/.test(trimmed)) {
-      return { kind: 'raw', value: Number(trimmed) };
-    }
-  }
-  return parseTypedValue(raw, 'number');
-}
-
-/** Build a ColorOperation from a StudioTokensModify record. */
-function modifyToOperation(modify: StudioTokensModify): ColorOperation | undefined {
-  const amount = parseModifyAmount(modify.value);
+function modifyToColorModifier(modify: StudioTokensModify): import('./types').ColorModifier | undefined {
+  const valueStr = modifyValueToSource(modify.value);
   const space = modify.space ?? 'srgb';
   switch (modify.type) {
     case 'lighten':
     case 'darken':
     case 'alpha':
-      return { type: modify.type, amount, space };
+      return { type: modify.type, value: valueStr, space };
     case 'mix': {
       if (modify.color === undefined) return undefined;
-      const mixWith = parseTypedValue(modify.color, 'color');
-      return { type: 'mix', amount, space, mixWith };
+      const colorStr = typeof modify.color === 'string' ? modify.color : String(modify.color);
+      return { type: 'mix', value: valueStr, space, color: colorStr };
     }
   }
 }
 
-/** Serialize a ColorOperation back into a StudioTokensModify record. */
-function operationToModify(op: ColorOperation): StudioTokensModify {
+function modifyValueToSource(raw: unknown): string {
+  if (typeof raw === 'string') return raw;
+  if (typeof raw === 'number') return String(raw);
+  return '0';
+}
+
+function colorModifierToModify(mod: import('./types').ColorModifier): StudioTokensModify {
+  // Emit the value as a number when it's a pure numeric string (e.g. "0.2" → 0.2)
+  // so that round-trips through DTCG JSON preserve the original numeric type.
+  // Reference strings (e.g. "{motion.hoverShift}") are kept as strings.
+  const valueOut: unknown = /^\{[^}]+\}$/.test(mod.value.trim()) ? mod.value : (
+    Number.isFinite(Number(mod.value)) ? Number(mod.value) : mod.value
+  );
   const base: StudioTokensModify = {
-    type: op.type,
-    value: serializeTypedValue(op.amount, 'number'),
-    space: op.space,
+    type: mod.type,
+    value: valueOut,
+    space: mod.space,
   };
-  if (op.type === 'mix') {
-    base.color = serializeTypedValue(op.mixWith, 'color');
+  if (mod.type === 'mix') {
+    base.color = mod.color;
   }
   return base;
 }
 
-// --- DTCG type mapping ---
+// --- DTCG entry ---
 
 interface DTCGEntry {
   $type: string;
@@ -379,18 +404,7 @@ function isDTCGEntry(obj: Record<string, unknown>): obj is Record<string, unknow
 }
 
 // --- Composition migration ---
-//
-// Tokens Studio's `composition` type is a free-form bag — `{ fontSize, color,
-// padding, … }`. It's marked as legacy in TS docs and we don't carry it as
-// a first-class type. On import we try to recognise the three current
-// composite shapes (`typography` / `border` / `boxShadow`); if the bag fits
-// any of them, the token is migrated and a row is added to the import
-// report. Anything else is skipped with the offending keys reported back.
 
-// Allowed key sets — used to gate the *shape* of a composition bag against
-// the target composite. Migration also enforces a per-target REQUIRED key
-// subset below, so an under-populated shape (e.g. `{ color }` alone) doesn't
-// produce a half-built token with `undefined` sub-values.
 const TYPOGRAPHY_KEYS = new Set([
   'fontFamily', 'fontSize', 'fontWeight', 'lineHeight', 'letterSpacing',
   'paragraphSpacing', 'textCase', 'textDecoration',
@@ -398,18 +412,12 @@ const TYPOGRAPHY_KEYS = new Set([
 const BORDER_KEYS = new Set(['color', 'width', 'style']);
 const BOX_SHADOW_KEYS = new Set(['x', 'y', 'blur', 'spread', 'color', 'type']);
 
-// Required-key floors per composite. Mirrors the non-optional fields on
-// `TypographyValue` / `BorderValue` / `BoxShadowValue` — the parser would
-// otherwise silently fall back to `parseTypedValue(undefined, …)` and emit
-// `{ kind: 'raw', value: undefined }`, which the resolver can't handle.
 const TYPOGRAPHY_REQUIRED = ['fontFamily', 'fontSize', 'fontWeight', 'lineHeight', 'letterSpacing'] as const;
-const BORDER_REQUIRED = ['color', 'width'] as const; // style has a 'solid' default
+const BORDER_REQUIRED = ['color', 'width'] as const;
 const BOX_SHADOW_REQUIRED = ['x', 'y', 'blur', 'spread', 'color'] as const;
 
 interface CompositionMigration {
-  /** The current composite type the composition fits, or null if no match. */
   type: CompositeVariableType | null;
-  /** Reason returned to the import report when migration is rejected. */
   reason?: string;
 }
 
@@ -424,7 +432,6 @@ function detectCompositionMigration(value: unknown): CompositionMigration {
   const hasAll = (required: readonly string[]): boolean => required.every((k) => keys.includes(k));
   const missing = (required: readonly string[]): string[] => required.filter((k) => !keys.includes(k));
 
-  // boxShadow: keys ⊂ allowed AND every required field present.
   if (allIn(BOX_SHADOW_KEYS)) {
     if (hasAll(BOX_SHADOW_REQUIRED)) return { type: 'boxShadow' };
     return {
@@ -433,7 +440,6 @@ function detectCompositionMigration(value: unknown): CompositionMigration {
     };
   }
 
-  // border: keys ⊂ allowed AND every required field present.
   if (allIn(BORDER_KEYS)) {
     if (hasAll(BORDER_REQUIRED)) return { type: 'border' };
     return {
@@ -442,7 +448,6 @@ function detectCompositionMigration(value: unknown): CompositionMigration {
     };
   }
 
-  // typography: keys ⊂ allowed AND every required field present.
   if (allIn(TYPOGRAPHY_KEYS)) {
     if (hasAll(TYPOGRAPHY_REQUIRED)) return { type: 'typography' };
     return {
@@ -456,12 +461,6 @@ function detectCompositionMigration(value: unknown): CompositionMigration {
 
 // --- flattenDTCG ---
 
-/**
- * Result of flattening a DTCG / Tokens Studio JSON tree. The map of variables
- * is the importable payload; the report carries diagnostics for token types
- * we no longer carry (`composition`, `transition`, `gradient`, `duration`,
- * `cubicBezier`) so callers can surface what was migrated or skipped.
- */
 export interface FlattenResult {
   variables: Record<string, Variable>;
   report: ImportReport;
@@ -478,7 +477,6 @@ export function flattenDTCG(json: object): FlattenResult {
 
   function walk(obj: Record<string, unknown>, prefix: string): void {
     for (const [key, val] of Object.entries(obj)) {
-      // Skip DTCG meta keys
       if (key.startsWith('$')) continue;
 
       if (val !== null && typeof val === 'object' && !Array.isArray(val)) {
@@ -486,10 +484,8 @@ export function flattenDTCG(json: object): FlattenResult {
         const path = prefix ? `${prefix}.${key}` : key;
 
         if (isDTCGEntry(child)) {
-          // child is now narrowed to DTCGEntry — direct property access.
           const sourceType = child.$type;
 
-          // Token types we deliberately don't carry — record + skip.
           if (SKIPPED_DTCG_TYPES.has(sourceType)) {
             skipped.push({
               path,
@@ -499,8 +495,6 @@ export function flattenDTCG(json: object): FlattenResult {
             continue;
           }
 
-          // `composition` is legacy in Tokens Studio. Try to migrate the
-          // bag to typography / border / boxShadow if its keys match.
           if (sourceType === 'composition') {
             const migration = detectCompositionMigration(child.$value);
             if (migration.type === null) {
@@ -518,7 +512,7 @@ export function flattenDTCG(json: object): FlattenResult {
               continue;
             }
 
-            const value = parseCompositeValue(child.$value, migration.type);
+            const value = parseTokenValue(child.$value, migration.type);
             const variable: Variable = { name: key, type: migration.type, value };
             if (typeof child.$description === 'string') variable.description = child.$description;
             variables[path] = variable;
@@ -530,37 +524,28 @@ export function flattenDTCG(json: object): FlattenResult {
             continue;
           }
 
-          // Translate plural/legacy DTCG aliases (`fontSizes`, `text`,
-          // `shadow`) to the canonical internal VariableType before any
-          // downstream parsing.
           const type = dtcgToInternalType(sourceType);
 
-          // Track when we needed to alias the source type so callers can
-          // display "imported as X" in the report.
           if (sourceType === 'shadow') {
             migrated.push({ path, fromType: 'shadow', toType: 'boxShadow' });
           }
 
-          // Check for a studio.tokens.modify extension on color tokens — if
-          // present, wrap the parsed base in a modifier TypedValue.
-          let value: Variable['value'];
+          let value: AnyToken;
           if (type === 'color') {
             const modify = extractModify(child.$extensions);
+            const baseToken = parsePrimitiveToken(child.$value, 'color') as import('./types').PrimitiveToken<'color'>;
             if (modify) {
-              const base = parseTypedValue(child.$value, 'color');
-              const operation = modifyToOperation(modify);
-              if (operation) {
-                value = { kind: 'modifier', base, operation } as Variable['value'];
+              const modifier = modifyToColorModifier(modify);
+              if (modifier) {
+                value = { ...baseToken, modifier };
               } else {
-                value = base as Variable['value'];
+                value = baseToken;
               }
             } else {
-              value = parseTypedValue(child.$value, 'color') as Variable['value'];
+              value = baseToken;
             }
-          } else if (isCompositeType(type)) {
-            value = parseCompositeValue(child.$value, type);
           } else {
-            value = parseTypedValue(child.$value, type);
+            value = parseTokenValue(child.$value, type);
           }
 
           const variable: Variable = { name: key, type, value };
@@ -576,7 +561,6 @@ export function flattenDTCG(json: object): FlattenResult {
 
           variables[path] = variable;
         } else {
-          // This is a group — recurse
           walk(child, path);
         }
       }
@@ -596,7 +580,6 @@ export function unflattenToJSON(variables: Record<string, Variable>): object {
     const parts = path.split('.');
     let current = root;
 
-    // Create nested group objects for all parts except the last
     for (let i = 0; i < parts.length - 1; i++) {
       const part = parts[i]!;
       if (!(part in current) || typeof current[part] !== 'object') {
@@ -605,13 +588,8 @@ export function unflattenToJSON(variables: Record<string, Variable>): object {
       current = current[part] as Record<string, unknown>;
     }
 
-    // Build the DTCG entry — isCompositeType narrows variable.type to CompositeVariableType.
-    // Emit the DTCG-conventional plural name (`fontSizes`) so Tokens Studio
-    // round-trips cleanly; non-mapped types pass through unchanged.
     const entry: Record<string, unknown> = {
-      $value: isCompositeType(variable.type)
-        ? serializeCompositeValue(variable.value, variable.type)
-        : serializeTypedValue(variable.value, variable.type),
+      $value: serializeToken(variable.value, variable.type),
       $type: internalToDtcgType(variable.type),
     };
 
@@ -619,15 +597,18 @@ export function unflattenToJSON(variables: Record<string, Variable>): object {
       entry.$description = variable.description;
     }
 
-    // Collect $extensions. Color modifiers emit `studio.tokens.modify`
-    // alongside the regular `scopes` extension.
     const extensions: Record<string, unknown> = {};
     if (variable.scopes && variable.scopes.length > 0) {
       extensions.scopes = variable.scopes;
     }
-    if (variable.type === 'color' && variable.value.kind === 'modifier') {
-      extensions['studio.tokens'] = { modify: operationToModify(variable.value.operation) };
+
+    // Emit color modifier as studio.tokens.modify extension
+    const tok = variable.value as Record<string, unknown>;
+    if (variable.type === 'color' && tok.modifier) {
+      const mod = tok.modifier as import('./types').ColorModifier;
+      extensions['studio.tokens'] = { modify: colorModifierToModify(mod) };
     }
+
     if (Object.keys(extensions).length > 0) {
       entry.$extensions = extensions;
     }
@@ -674,15 +655,7 @@ export function serializeVariableStore(store: VariableStore): SerializedVariable
 }
 
 /**
- * Apply a `SerializedVariableStore` payload into the provided store. The caller
- * constructs the store (e.g. the live `WorkspaceDoc` store, or a standalone
- * store from `@repo/engine/testing`) and is responsible for wrapping this call
- * in a transaction if the writes should be undoable.
- *
- * Returns an aggregated `ImportReport` over every set in the payload —
- * captures legacy/unsupported token types that were migrated to a current
- * type or skipped. UI surfaces this so the user knows what changed during
- * import.
+ * Apply a `SerializedVariableStore` payload into the provided store.
  */
 export function deserializeIntoVariableStore(
   store: VariableStore,
@@ -719,4 +692,15 @@ export function deserializeIntoVariableStore(
   }
 
   return report;
+}
+
+// Legacy compat exports used by web app (parseTypedValue / serializeTypedValue)
+// These bridge the old TypedValue serialization format to the new Token format.
+
+export function parseTypedValue(value: unknown, type: VariableType): AnyToken {
+  return parseTokenValue(value, type);
+}
+
+export function serializeTypedValue(token: AnyToken, type: VariableType): unknown {
+  return serializeToken(token, type);
 }

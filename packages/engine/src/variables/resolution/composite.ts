@@ -5,49 +5,137 @@ import type {
   ResolvedTypographyValue,
   ResolvedBoxShadowValue,
   ResolvedBorderValue,
-  TypographyValue,
-  BoxShadowValue,
-  BorderValue,
+  AnyToken,
+  TypographyParts,
+  BorderParts,
+  BoxShadowPart,
 } from '../types';
-import { narrowNumber, narrowRGBA, narrowStringOrArray, narrowNumberOrString } from '../narrowing';
-import { resolveValue } from './references';
+import type { EvalContext } from '../source/evalSource';
+import { resolveTokenSource, makeEvalContext, literalToResolvedValue } from './references';
 
 /**
- * Resolve a composite authoring value into a concrete resolved value.
+ * Resolve a composite token (typography/border/boxShadow) against a context.
  *
- * Each composite type has its own shape — this function switches on `type`
- * and resolves the nested TypedValue fields within each composite.
+ * Two shapes:
+ * 1. `{ source: "{path}" }` — the whole composite is a reference. Resolve the
+ *    source first (must be a reference to another composite of the same type),
+ *    then use that variable's parts.
+ * 2. `{ parts: { ... } }` — flat string parts, each part resolved independently.
  */
-export function resolveComposite(
+export function resolveCompositeToken(
+  token: AnyToken,
   type: CompositeVariableType,
-  value: unknown,
   context: ReadonlyMap<string, Variable>,
-  visited?: Set<string>,
+  visited: Set<string>,
 ): ResolvedValue | undefined {
+  const compositeToken = token as { type: CompositeVariableType; source?: string; parts?: unknown };
+
+  if (compositeToken.source !== undefined) {
+    // Composite-as-reference: the source is "{path}" or similar.
+    // Resolve by looking up the referenced variable.
+    const ast = require('../source/parseSource').parseSource(compositeToken.source, 'string');
+    if (ast.kind !== 'reference') return undefined;
+    const refPath = ast.path as string;
+    if (visited.has(refPath)) return undefined;
+    const branch = new Set(visited);
+    branch.add(refPath);
+    const refVar = context.get(refPath);
+    if (!refVar || refVar.type !== type) return undefined;
+    return resolveCompositeToken(refVar.value, type, context, branch);
+  }
+
+  if (compositeToken.parts === undefined) return undefined;
+
+  const ctx = makeEvalContext(context, visited);
+
   switch (type) {
     case 'typography':
-      return resolveTypography(value as TypographyValue, context, visited);
-    case 'boxShadow':
-      return resolveBoxShadow(value as BoxShadowValue | BoxShadowValue[], context, visited);
+      return resolveTypographyParts(compositeToken.parts as TypographyParts, ctx);
+    case 'boxShadow': {
+      const parts = compositeToken.parts as BoxShadowPart | BoxShadowPart[];
+      return resolveBoxShadowParts(parts, ctx);
+    }
     case 'border':
-      return resolveBorder(value as BorderValue, context, visited);
+      return resolveBorderParts(compositeToken.parts as BorderParts, ctx);
     default:
       return undefined;
   }
 }
 
-// --- Composite resolvers ---
+// --- Part resolvers ---
 
-function resolveTypography(
-  typo: TypographyValue,
-  context: ReadonlyMap<string, Variable>,
-  visited?: Set<string>,
+function resolvePartAsNumber(
+  src: string | undefined,
+  type: import('../types').VariableType,
+  ctx: EvalContext,
+): number | undefined {
+  if (src === undefined) return undefined;
+  const result = resolveTokenSource(src, type, ctx);
+  if (!result.ok) return undefined;
+  const lit = result.literal;
+  if (lit.type !== 'dimension') return undefined;
+  return lit.value;
+}
+
+function resolvePartAsString(
+  src: string | undefined,
+  type: import('../types').VariableType,
+  ctx: EvalContext,
+): string | undefined {
+  if (src === undefined) return undefined;
+  const result = resolveTokenSource(src, type, ctx);
+  if (!result.ok) return undefined;
+  const resolved = literalToResolvedValue(result.literal);
+  return typeof resolved === 'string' ? resolved : String(resolved);
+}
+
+function resolvePartAsColor(
+  src: string | undefined,
+  ctx: EvalContext,
+): import('@repo/paint').RGBA | undefined {
+  if (src === undefined) return undefined;
+  const result = resolveTokenSource(src, 'color', ctx);
+  if (!result.ok) return undefined;
+  if (result.literal.type !== 'color') return undefined;
+  return result.literal.rgba;
+}
+
+function resolvePartAsNumberOrString(
+  src: string | undefined,
+  type: import('../types').VariableType,
+  ctx: EvalContext,
+): number | string | undefined {
+  if (src === undefined) return undefined;
+  const result = resolveTokenSource(src, type, ctx);
+  if (!result.ok) return undefined;
+  const lit = result.literal;
+  if (lit.type === 'dimension') return lit.value;
+  if (lit.type === 'fontWeight') return lit.value;
+  if (lit.type === 'string') return lit.value;
+  return undefined;
+}
+
+function resolvePartAsStringOrArray(
+  src: string | undefined,
+  ctx: EvalContext,
+): string | string[] | undefined {
+  if (src === undefined) return undefined;
+  const result = resolveTokenSource(src, 'fontFamily', ctx);
+  if (!result.ok) return undefined;
+  const lit = result.literal;
+  if (lit.type === 'string') return lit.value;
+  return undefined;
+}
+
+function resolveTypographyParts(
+  parts: TypographyParts,
+  ctx: EvalContext,
 ): ResolvedTypographyValue | undefined {
-  const fontFamily = resolveValue(typo.fontFamily, context, visited);
-  const fontSize = resolveValue(typo.fontSize, context, visited);
-  const fontWeight = resolveValue(typo.fontWeight, context, visited);
-  const lineHeight = resolveValue(typo.lineHeight, context, visited);
-  const letterSpacing = resolveValue(typo.letterSpacing, context, visited);
+  const fontFamily = resolvePartAsStringOrArray(parts.fontFamily, ctx);
+  const fontSize = resolvePartAsNumber(parts.fontSize, 'fontSize', ctx);
+  const fontWeight = resolvePartAsNumberOrString(parts.fontWeight, 'fontWeight', ctx);
+  const lineHeight = resolvePartAsNumber(parts.lineHeight, 'lineHeight', ctx);
+  const letterSpacing = resolvePartAsNumber(parts.letterSpacing, 'letterSpacing', ctx);
 
   if (
     fontFamily === undefined ||
@@ -60,41 +148,38 @@ function resolveTypography(
   }
 
   const result: ResolvedTypographyValue = {
-    fontFamily: narrowStringOrArray(fontFamily),
-    fontSize: narrowNumber(fontSize),
-    fontWeight: narrowNumberOrString(fontWeight),
-    lineHeight: narrowNumber(lineHeight),
-    letterSpacing: narrowNumber(letterSpacing),
+    fontFamily,
+    fontSize,
+    fontWeight,
+    lineHeight,
+    letterSpacing,
   };
 
-  if (typo.paragraphSpacing) {
-    const v = resolveValue(typo.paragraphSpacing, context, visited);
-    if (v !== undefined) result.paragraphSpacing = narrowNumber(v);
+  if (parts.paragraphSpacing !== undefined) {
+    const v = resolvePartAsNumber(parts.paragraphSpacing, 'paragraphSpacing', ctx);
+    if (v !== undefined) result.paragraphSpacing = v;
   }
-  if (typo.textCase) {
-    const v = resolveValue(typo.textCase, context, visited);
-    // textCase raw values are validated string literals from TypedValue<'textCase'>
+  if (parts.textCase !== undefined) {
+    const v = resolvePartAsString(parts.textCase, 'textCase', ctx);
     if (v !== undefined) result.textCase = v as ResolvedTypographyValue['textCase'];
   }
-  if (typo.textDecoration) {
-    const v = resolveValue(typo.textDecoration, context, visited);
-    // textDecoration raw values are validated string literals from TypedValue<'textDecoration'>
+  if (parts.textDecoration !== undefined) {
+    const v = resolvePartAsString(parts.textDecoration, 'textDecoration', ctx);
     if (v !== undefined) result.textDecoration = v as ResolvedTypographyValue['textDecoration'];
   }
 
   return result;
 }
 
-function resolveSingleBoxShadow(
-  shadow: BoxShadowValue,
-  context: ReadonlyMap<string, Variable>,
-  visited?: Set<string>,
+function resolveSingleBoxShadowPart(
+  part: BoxShadowPart,
+  ctx: EvalContext,
 ): ResolvedBoxShadowValue | undefined {
-  const x = resolveValue(shadow.x, context, visited);
-  const y = resolveValue(shadow.y, context, visited);
-  const blur = resolveValue(shadow.blur, context, visited);
-  const spread = resolveValue(shadow.spread, context, visited);
-  const color = resolveValue(shadow.color, context, visited);
+  const x = resolvePartAsNumber(part.x, 'dimension', ctx);
+  const y = resolvePartAsNumber(part.y, 'dimension', ctx);
+  const blur = resolvePartAsNumber(part.blur, 'dimension', ctx);
+  const spread = resolvePartAsNumber(part.spread, 'dimension', ctx);
+  const color = resolvePartAsColor(part.color, ctx);
 
   if (
     x === undefined ||
@@ -107,45 +192,57 @@ function resolveSingleBoxShadow(
   }
 
   return {
-    x: narrowNumber(x),
-    y: narrowNumber(y),
-    blur: narrowNumber(blur),
-    spread: narrowNumber(spread),
-    color: narrowRGBA(color),
-    type: shadow.type,
+    x,
+    y,
+    blur,
+    spread,
+    color,
+    type: part.type,
   };
 }
 
-function resolveBoxShadow(
-  value: BoxShadowValue | BoxShadowValue[],
-  context: ReadonlyMap<string, Variable>,
-  visited?: Set<string>,
+function resolveBoxShadowParts(
+  parts: BoxShadowPart | BoxShadowPart[],
+  ctx: EvalContext,
 ): ResolvedBoxShadowValue | ResolvedBoxShadowValue[] | undefined {
-  if (Array.isArray(value)) {
+  if (Array.isArray(parts)) {
     const results: ResolvedBoxShadowValue[] = [];
-    for (const shadow of value) {
-      const resolved = resolveSingleBoxShadow(shadow, context, visited);
+    for (const part of parts) {
+      const resolved = resolveSingleBoxShadowPart(part, ctx);
       if (resolved === undefined) return undefined;
       results.push(resolved);
     }
     return results;
   }
-  return resolveSingleBoxShadow(value, context, visited);
+  return resolveSingleBoxShadowPart(parts, ctx);
 }
 
-function resolveBorder(
-  border: BorderValue,
-  context: ReadonlyMap<string, Variable>,
-  visited?: Set<string>,
+function resolveBorderParts(
+  parts: BorderParts,
+  ctx: EvalContext,
 ): ResolvedBorderValue | undefined {
-  const color = resolveValue(border.color, context, visited);
-  const width = resolveValue(border.width, context, visited);
+  const color = resolvePartAsColor(parts.color, ctx);
+  const width = resolvePartAsNumber(parts.width, 'borderWidth', ctx);
 
   if (color === undefined || width === undefined) return undefined;
 
-  return {
-    color: narrowRGBA(color),
-    width: narrowNumber(width),
-    style: border.style,
-  };
+  const style = (parts.style ?? 'solid') as 'solid' | 'dashed' | 'dotted';
+
+  return { color, width, style };
+}
+
+// Legacy API compat — old callers that pass composite parts via the old
+// TypedValue-based interface. These are kept for backward compat and
+// delegate to the new Token-based paths.
+
+export function resolveComposite(
+  type: CompositeVariableType,
+  value: unknown,
+  context: ReadonlyMap<string, Variable>,
+  visited?: Set<string>,
+): ResolvedValue | undefined {
+  // In the new system, composites are stored as tokens with `parts`.
+  // Build a fake token to reuse the Token resolution path.
+  const token = { type, parts: value } as unknown as AnyToken;
+  return resolveCompositeToken(token, type, context, visited ?? new Set());
 }
