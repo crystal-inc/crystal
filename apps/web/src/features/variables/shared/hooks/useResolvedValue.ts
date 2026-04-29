@@ -2,7 +2,7 @@ import { useMemo } from 'react';
 import type { AnyToken } from '@repo/engine/variables';
 import { useWorkspaceDoc } from '@/features/editor/core/workspace/WorkspaceDocContext';
 import { useVariableVersion } from './useVariables';
-import { tryResolveToDisplay, type ResolveResult } from '../domain/resolve';
+import { resolveToDisplay, type ResolveResult } from '../domain/resolve';
 
 /**
  * Resolves an AnyToken against the current flat context. Returns `null` for
@@ -18,7 +18,7 @@ export function useResolvedValue(token: AnyToken): ResolveResult | null {
   const v = useVariableVersion();
   return useMemo(() => {
     const context = doc.variableStore.getFlatContext();
-    return tryResolveToDisplay(token, context);
+    return resolveToDisplay(token, context);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [token, v, doc]);
 }

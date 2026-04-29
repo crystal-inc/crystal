@@ -25,8 +25,8 @@ function tokenNeedsResolution(token: AnyToken): boolean {
   return false;
 }
 
-/** Try resolving an AnyToken. Returns formatted text + error flag. */
-export function tryResolveToDisplay(
+/** Resolve an AnyToken for display. Returns formatted text + error flag, or null if no resolution needed. */
+export function resolveToDisplay(
   token: AnyToken,
   context: ReadonlyMap<string, Variable>,
 ): ResolveResult | null {
