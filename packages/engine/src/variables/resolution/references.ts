@@ -1,8 +1,9 @@
-import type { Variable, VariableType, AnyToken } from '../types';
+import type { Variable, VariableType, AnyToken, ResolvedValue } from '../types';
 import { isCompositeType } from '../types';
 import { parseSource } from '../source/parseSource';
 import { evalSource, type EvalContext } from '../source/evalSource';
 import type { ParsedLiteral } from '../source/literalParsers';
+import { isRGBA } from '@repo/paint';
 import { resolveCompositeToken } from './composite';
 import { applyColorModifier, makeEvalContext } from './modifier';
 
@@ -114,6 +115,22 @@ export function literalToResolvedValue(
     case 'string':
       return literal.value;
   }
+}
+
+/**
+ * Convert a primitive ResolvedValue back to a ParsedLiteral for writing to
+ * the scene graph. Composite / array values return `null` — only primitive
+ * scalars (number, boolean, RGBA, string) are supported.
+ *
+ * Numbers are wrapped as dimension literals with `unit: 'px'` since by the
+ * time `resolve*` returns a number it has already been converted to px.
+ */
+export function resolvedValueToParsedLiteral(value: ResolvedValue): ParsedLiteral | null {
+  if (isRGBA(value)) return { type: 'color', rgba: value };
+  if (typeof value === 'number') return { type: 'dimension', value, unit: 'px' };
+  if (typeof value === 'boolean') return { type: 'boolean', value };
+  if (typeof value === 'string') return { type: 'string', value };
+  return null; // composite / string[] — not writable as a single literal
 }
 
 function makeEvalContextFromMap(

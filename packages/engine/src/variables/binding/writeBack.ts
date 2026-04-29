@@ -7,7 +7,6 @@ import {
   narrowBoolean,
   narrowRGBA,
   narrowPaint,
-  narrowString,
 } from '../narrowing';
 
 /**
@@ -127,14 +126,21 @@ export function writeResolvedValue(
     case 'text': {
       if (!hasComponent(node, 'text')) break;
       const engineField = target.field === 'textCase' ? 'textTransform' : target.field;
-      // For text fields, use string value from literal
-      const strValue = literal.type === 'string' ? literal.value
-        : literal.type === 'boolean' ? String(literal.value)
-        : literal.type === 'dimension' ? String(literal.value)
-        : literal.type === 'fontWeight' ? String(literal.value)
-        : literal.type === 'color' ? String(literal.rgba)
-        : String(literal);
-      graph.updateComponent(nodeId, 'text', { [engineField]: strValue });
+      // Numeric text fields (fontSize, fontWeight, lineHeight, etc.) must be
+      // written as numbers; string/boolean/enum fields as strings.
+      let fieldValue: string | number;
+      if (literal.type === 'dimension') {
+        fieldValue = narrowNumber(literal, baseFontSize);
+      } else if (literal.type === 'fontWeight') {
+        fieldValue = literal.value;
+      } else if (literal.type === 'string') {
+        fieldValue = literal.value;
+      } else if (literal.type === 'boolean') {
+        fieldValue = String(literal.value);
+      } else {
+        fieldValue = String(literal);
+      }
+      graph.updateComponent(nodeId, 'text', { [engineField]: fieldValue });
       break;
     }
 
