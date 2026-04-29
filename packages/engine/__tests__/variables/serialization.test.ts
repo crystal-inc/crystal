@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import {
-  serializeTypedValue,
-  parseTypedValue,
+  serializeToken,
+  parseTokenValue,
   flattenDTCG,
   unflattenToJSON,
   serializeVariableStore,
@@ -10,93 +10,93 @@ import {
 import type { VariableStore } from '../../src/variables/VariableStore';
 import { createStandaloneVariableStore } from '../../src/testing';
 import type { Variable } from '../../src/variables/types';
-import tokensStudioFixture from './fixtures/tokens-studio-export.json';
+import dtcgFixture from './fixtures/dtcg-export-roundtrip.json';
 
-// --- serializeTypedValue ---
+// --- serializeToken ---
 //
-// serializeTypedValue(token: AnyToken, type) → DTCG $value (unknown)
+// serializeToken(token: AnyToken, type) → DTCG $value (unknown)
 
-describe('serializeTypedValue', () => {
+describe('serializeToken', () => {
   it('color token → hex string', () => {
-    expect(serializeTypedValue({ type: 'color', source: '#ff0000' }, 'color')).toBe('#ff0000');
+    expect(serializeToken({ type: 'color', source: '#ff0000' }, 'color')).toBe('#ff0000');
   });
 
   it('color token with alpha → #rrggbbaa', () => {
-    const result = serializeTypedValue({ type: 'color', source: '#0000ff80' }, 'color');
+    const result = serializeToken({ type: 'color', source: '#0000ff80' }, 'color');
     expect(result).toMatch(/^#[0-9a-f]{8}$/);
     expect(result).toBe('#0000ff80');
   });
 
   it('dimension token with number source → number', () => {
-    expect(serializeTypedValue({ type: 'dimension', source: '16' }, 'dimension')).toBe(16);
+    expect(serializeToken({ type: 'dimension', source: '16' }, 'dimension')).toBe(16);
   });
 
   it('boolean token → boolean', () => {
-    expect(serializeTypedValue({ type: 'boolean', source: 'true' }, 'boolean')).toBe(true);
+    expect(serializeToken({ type: 'boolean', source: 'true' }, 'boolean')).toBe(true);
   });
 
   it('fontFamily token → string', () => {
-    expect(serializeTypedValue({ type: 'fontFamily', source: 'Inter' }, 'fontFamily')).toBe('Inter');
+    expect(serializeToken({ type: 'fontFamily', source: 'Inter' }, 'fontFamily')).toBe('Inter');
   });
 
   it('reference token → {path}', () => {
-    expect(serializeTypedValue({ type: 'color', source: '{color.blue.500}' }, 'color')).toBe('{color.blue.500}');
+    expect(serializeToken({ type: 'color', source: '{color.blue.500}' }, 'color')).toBe('{color.blue.500}');
   });
 
   it('expression token → string as-is', () => {
-    expect(serializeTypedValue({ type: 'dimension', source: '{spacing.base} * 2' }, 'dimension')).toBe('{spacing.base} * 2');
+    expect(serializeToken({ type: 'dimension', source: '{spacing.base} * 2' }, 'dimension')).toBe('{spacing.base} * 2');
   });
 });
 
-// --- parseTypedValue ---
+// --- parseTokenValue ---
 //
-// parseTypedValue(dtcgValue, type) → AnyToken
+// parseTokenValue(dtcgValue, type) → AnyToken
 
-describe('parseTypedValue', () => {
+describe('parseTokenValue', () => {
   it('hex string → color token with source', () => {
-    const result = parseTypedValue('#ff0000', 'color');
+    const result = parseTokenValue('#ff0000', 'color');
     expect(result.type).toBe('color');
     expect((result as any).source).toBe('#ff0000');
   });
 
   it('hex8 string → color token', () => {
-    const result = parseTypedValue('#0000ff80', 'color');
+    const result = parseTokenValue('#0000ff80', 'color');
     expect(result.type).toBe('color');
     expect((result as any).source).toBe('#0000ff80');
   });
 
   it('number → dimension token with source string', () => {
-    const result = parseTypedValue(16, 'dimension');
+    const result = parseTokenValue(16, 'dimension');
     expect(result.type).toBe('dimension');
     expect((result as any).source).toBe('16');
   });
 
   it('boolean → boolean token', () => {
-    const result = parseTypedValue(true, 'boolean');
+    const result = parseTokenValue(true, 'boolean');
     expect(result.type).toBe('boolean');
     expect((result as any).source).toBe('true');
   });
 
   it('string → fontFamily token', () => {
-    const result = parseTypedValue('Inter', 'fontFamily');
+    const result = parseTokenValue('Inter', 'fontFamily');
     expect(result.type).toBe('fontFamily');
     expect((result as any).source).toBe('Inter');
   });
 
   it('{color.blue.500} → color token with reference source', () => {
-    const result = parseTypedValue('{color.blue.500}', 'color');
+    const result = parseTokenValue('{color.blue.500}', 'color');
     expect(result.type).toBe('color');
     expect((result as any).source).toBe('{color.blue.500}');
   });
 
   it('{spacing.base} * 2 → dimension token with expression source', () => {
-    const result = parseTypedValue('{spacing.base} * 2', 'dimension');
+    const result = parseTokenValue('{spacing.base} * 2', 'dimension');
     expect(result.type).toBe('dimension');
     expect((result as any).source).toBe('{spacing.base} * 2');
   });
 
   it('{a} + {b} → dimension token with expression source', () => {
-    const result = parseTypedValue('{a} + {b}', 'dimension');
+    const result = parseTokenValue('{a} + {b}', 'dimension');
     expect(result.type).toBe('dimension');
     expect((result as any).source).toBe('{a} + {b}');
   });
@@ -942,9 +942,9 @@ describe('deserializeIntoVariableStore — DTCG dimension specialization', () =>
   });
 });
 
-// --- Tokens Studio fixture round-trip ---
+// --- DTCG fixture round-trip ---
 //
-// This test uses a real-world-shaped Tokens Studio export fixture and verifies
+// This test uses a real-world-shaped DTCG export fixture and verifies
 // that every token type survives a flattenDTCG → unflattenToJSON cycle intact.
 //
 // NOTE: The round-trip operates on the DTCG JSON layer (flattenDTCG /
@@ -953,13 +953,13 @@ describe('deserializeIntoVariableStore — DTCG dimension specialization', () =>
 // `lineHeight`) as part of import — that is intentional lossy normalisation
 // and is NOT expected to be byte-identical on re-export.
 //
-// The fixture also contains a `$metadata` key (Tokens Studio multi-set
-// envelope). `flattenDTCG` skips `$`-prefixed keys, so the re-exported JSON
-// omits it. We compare only the token-bearing `global` section.
+// The fixture also contains a `$metadata` key (multi-set envelope used by
+// some DTCG tooling). `flattenDTCG` skips `$`-prefixed keys, so the
+// re-exported JSON omits it. We compare only the token-bearing `global` section.
 
-describe('Tokens Studio fixture round-trip', () => {
+describe('DTCG fixture round-trip', () => {
   // Strip the `$metadata` envelope so we compare only the token data.
-  const { $metadata: _meta, ...tokenSections } = tokensStudioFixture;
+  const { $metadata: _meta, ...tokenSections } = dtcgFixture;
 
   it('round-trips all token sections (primitives, references, expressions, composites)', () => {
     const { variables } = flattenDTCG(tokenSections);
@@ -1020,7 +1020,7 @@ describe('Tokens Studio fixture round-trip', () => {
   });
 
   it('modifier value is stored as string internally, emitted as number on export', () => {
-    // Tokens Studio stores modifier amounts as numbers in JSON (0.1).
+    // DTCG ecosystem tooling stores modifier amounts as numbers in JSON (0.1).
     // Internally we keep them as strings ("0.1") so that variable references
     // (e.g. "{motion.hoverShift}") fit in the same field without boxing.
     // On export we convert numeric strings back to numbers to preserve JSON shape.

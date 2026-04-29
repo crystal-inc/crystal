@@ -9,8 +9,8 @@ interface ImportReportDialogProps {
 }
 
 /**
- * Surfaces tokens we couldn't import 1:1 — Tokens Studio's legacy
- * `composition` (migrated when its keys match typography/border/boxShadow,
+ * Surfaces tokens we couldn't import 1:1 — the ecosystem legacy
+ * `composition` type (migrated when its keys match typography/border/boxShadow,
  * skipped otherwise) and DTCG types we don't carry (`transition`,
  * `gradient`, `duration`, `cubicBezier`). The variable manager opens this
  * after a successful import only when the report has any rows.

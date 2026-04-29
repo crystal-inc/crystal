@@ -12,6 +12,7 @@ import type {
 } from '../types';
 import type { EvalContext } from '../source/evalSource';
 import { resolveTokenSource, makeEvalContext, literalToResolvedValue } from './references';
+import { parseSource } from '../source/parseSource';
 
 /**
  * Resolve a composite token (typography/border/boxShadow) against a context.
@@ -33,7 +34,7 @@ export function resolveCompositeToken(
   if (compositeToken.source !== undefined) {
     // Composite-as-reference: the source is "{path}" or similar.
     // Resolve by looking up the referenced variable.
-    const ast = require('../source/parseSource').parseSource(compositeToken.source, 'string');
+    const ast = parseSource(compositeToken.source, 'string');
     if (ast.kind !== 'reference') return undefined;
     const refPath = ast.path as string;
     if (visited.has(refPath)) return undefined;

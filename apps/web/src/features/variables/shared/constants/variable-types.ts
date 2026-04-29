@@ -3,7 +3,7 @@ import type { VariableType } from '@repo/engine/variables';
 /**
  * Grouped variable types for the create / edit picker.
  *
- * Type families mirror Tokens Studio's UI groupings:
+ * Type families follow common design-token UI groupings:
  *   - Color family: color + opacity (appearance-related atoms).
  *   - Dimension family: every length-shaped atom (sizing, spacing, border
  *     radius, border width) plus the umbrella `dimension`. The unofficial
