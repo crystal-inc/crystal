@@ -1,13 +1,13 @@
 import { isRGBA, rgbaToHex } from '@repo/paint';
-import { type AnyToken, type ResolvedValue } from '@repo/engine/variables';
+import { type AnyVariableValue, type ResolvedValue } from '@repo/engine/variables';
 
-/** Convert an AnyToken to its source text representation for editing. */
-export function tokenToSourceText(token: AnyToken): string {
-  // Primitive token: always has source
-  if ('source' in token && token.source !== undefined) return token.source;
-  // Composite token with whole-composite reference
-  if ('parts' in token && token.parts !== undefined) {
-    const parts = token.parts;
+/** Convert an AnyVariableValue to its source text representation for editing. */
+export function variableValueToSourceText(value: AnyVariableValue): string {
+  // Primitive value: always has source
+  if ('source' in value && value.source !== undefined) return value.source;
+  // Composite value with whole-composite reference
+  if ('parts' in value && value.parts !== undefined) {
+    const parts = value.parts;
     if (Array.isArray(parts)) {
       return `${parts.length} shadow${parts.length === 1 ? '' : 's'}`;
     }

@@ -1,14 +1,14 @@
 import { useState } from 'react';
 import { rgbaToHex8, hexToRgba, cssToRgba, type Paint, type RGBA } from '@repo/paint';
 import { ColorSwatch, ColorPickerPopover } from '@repo/ui-kit/color';
-import type { PrimitiveToken } from '@repo/engine/variables';
+import type { PrimitiveVariableValue } from '@repo/engine/variables';
 import { ColorModifierEditor } from './ColorModifierEditor';
 import { VariableInput } from './VariableInput';
 import { PURE_REF_RE, HAS_BRACE_RE } from '@/features/variables/shared/constants/refPatterns';
 
 interface Props {
-  value: PrimitiveToken<'color'>;
-  onChange: (value: PrimitiveToken<'color'>) => void;
+  value: PrimitiveVariableValue<'color'>;
+  onChange: (value: PrimitiveVariableValue<'color'>) => void;
 }
 
 export function ColorValueInput({ value, onChange }: Props) {
@@ -66,8 +66,8 @@ function RawColorEditor({
   value,
   onChange,
 }: {
-  value: PrimitiveToken<'color'>;
-  onChange: (value: PrimitiveToken<'color'>) => void;
+  value: PrimitiveVariableValue<'color'>;
+  onChange: (value: PrimitiveVariableValue<'color'>) => void;
 }) {
   const [anchorRect, setAnchorRect] = useState<DOMRect | null>(null);
   const rgba: RGBA = cssToRgba(value.source) ?? { r: 0, g: 0, b: 0, a: 1 };

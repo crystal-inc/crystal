@@ -1,9 +1,9 @@
-import type { CompositeToken, TypographyParts, PrimitiveToken, PrimitiveTokenType, AnyToken } from '@repo/engine/variables';
+import type { CompositeVariableValue, TypographyParts, PrimitiveVariableValue, PrimitiveVariableType, AnyVariableValue } from '@repo/engine/variables';
 import { TypedField } from './TypedField';
 
 interface Props {
-  value: CompositeToken<'typography'>;
-  onChange: (value: CompositeToken<'typography'>) => void;
+  value: CompositeVariableValue<'typography'>;
+  onChange: (value: CompositeVariableValue<'typography'>) => void;
 }
 
 const DEFAULT_PARTS: TypographyParts = {
@@ -29,8 +29,8 @@ export function TypographyValueInput({ value, onChange }: Props) {
 
   const parts: TypographyParts = ('parts' in value && value.parts) ? value.parts as TypographyParts : DEFAULT_PARTS;
 
-  function update(field: keyof TypographyParts, token: PrimitiveToken<PrimitiveTokenType>) {
-    const next: TypographyParts = { ...parts, [field]: (token as AnyToken & { source: string }).source };
+  function update(field: keyof TypographyParts, value: PrimitiveVariableValue<PrimitiveVariableType>) {
+    const next: TypographyParts = { ...parts, [field]: (value as AnyVariableValue & { source: string }).source };
     onChange({ type: 'typography', parts: next });
   }
 
@@ -38,31 +38,31 @@ export function TypographyValueInput({ value, onChange }: Props) {
     <div className="flex flex-col gap-1.5">
       <TypedField
         label="Font Family"
-        token={{ type: 'fontFamily', source: parts.fontFamily ?? '' }}
+        value={{ type: 'fontFamily', source: parts.fontFamily ?? '' }}
         expectedType="fontFamily"
         onChange={(t) => update('fontFamily', t)}
       />
       <TypedField
         label="Font Size"
-        token={{ type: 'dimension', source: parts.fontSize ?? '16' }}
+        value={{ type: 'dimension', source: parts.fontSize ?? '16' }}
         expectedType="dimension"
         onChange={(t) => update('fontSize', t)}
       />
       <TypedField
         label="Font Weight"
-        token={{ type: 'fontWeight', source: parts.fontWeight ?? '400' }}
+        value={{ type: 'fontWeight', source: parts.fontWeight ?? '400' }}
         expectedType="fontWeight"
         onChange={(t) => update('fontWeight', t)}
       />
       <TypedField
         label="Line Height"
-        token={{ type: 'dimension', source: parts.lineHeight ?? '24' }}
+        value={{ type: 'dimension', source: parts.lineHeight ?? '24' }}
         expectedType="dimension"
         onChange={(t) => update('lineHeight', t)}
       />
       <TypedField
         label="Letter Spacing"
-        token={{ type: 'dimension', source: parts.letterSpacing ?? '0' }}
+        value={{ type: 'dimension', source: parts.letterSpacing ?? '0' }}
         expectedType="dimension"
         onChange={(t) => update('letterSpacing', t)}
       />

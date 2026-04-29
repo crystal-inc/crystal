@@ -12,7 +12,7 @@
 import type { WorkspaceDoc } from '@repo/workspace';
 import type { RemapReport } from '@repo/engine/variables';
 import {
-  rewriteRefsInToken,
+  rewriteRefsInVariableValue,
 } from '@repo/engine/variables';
 
 export function renameVariableWithConsumers(
@@ -44,7 +44,7 @@ export function renameVariableWithConsumers(
   // Step 2: rewrite references in every variable (across every set).
   for (const [otherSetId, set] of store.getSets()) {
     for (const [path, variable] of Object.entries(set.variables)) {
-      const nextValue = rewriteRefsInToken(variable.value, oldPath, newPath);
+      const nextValue = rewriteRefsInVariableValue(variable.value, oldPath, newPath);
       if (nextValue !== variable.value) {
         store.setVariable(otherSetId, path, { ...variable, value: nextValue });
         report.variablesUpdated.push(path);
