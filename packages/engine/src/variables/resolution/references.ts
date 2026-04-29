@@ -1,5 +1,5 @@
 import type { Variable, VariableType, AnyVariableValue, ResolvedValue } from '../types';
-import { isCompositeType } from '../types';
+import { isCompositeType } from '../helpers';
 import { parseSource } from '../source/parseSource';
 import { evalSource, type EvalContext } from '../source/evalSource';
 import type { ParsedLiteral } from '../source/literalParsers';

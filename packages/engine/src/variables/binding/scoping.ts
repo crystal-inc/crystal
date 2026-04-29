@@ -1,4 +1,5 @@
-import { isDimensionSubtype, type Variable } from '../types';
+import type { Variable } from '../types';
+import { isDimensionSubtype } from '../helpers';
 import type { BindingTarget } from './targets';
 import { EXPECTED_TYPE_FOR_TEXT_FIELD } from './textFields';
 

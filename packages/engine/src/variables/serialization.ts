@@ -2,7 +2,6 @@ import { rgbaToHex, rgbaToHex8, hexToRgba } from '@repo/paint';
 import type { VariableStore } from './VariableStore';
 import { specializeDTCGDimension } from './dtcg-import';
 import {
-  isCompositeType,
   type VariableType,
   type CompositeVariableType,
   type Variable,
@@ -17,6 +16,7 @@ import {
   type ImportMigratedEntry,
   type ColorSpace,
 } from './types';
+import { isCompositeType } from './helpers';
 
 const PURE_REF_RE = /^\{[^{}]+\}$/;
 
