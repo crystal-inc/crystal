@@ -9,7 +9,7 @@ import {
   type ColorSpace,
 } from '../types';
 import { isCompositeType } from '../helpers';
-import { PURE_REF_RE } from '../source/refPatterns';
+import { asPureReference } from '../source/references';
 
 // --- DTCG/TS ↔ internal type mapping ---
 //
@@ -87,7 +87,7 @@ export function serializeVariableValue(value: AnyVariableValue, type: VariableTy
   if (!source) return source;
 
   // Reference: pass through as-is
-  if (PURE_REF_RE.test(source.trim())) return source;
+  if (asPureReference(source) !== null) return source;
 
   // Color: parse & re-serialize to hex for canonical output
   if (type === 'color') {
@@ -182,21 +182,21 @@ function serializeBorderParts(parts: BorderParts): Record<string, unknown> {
 }
 
 function serializeColorSource(src: string): unknown {
-  if (PURE_REF_RE.test(src.trim())) return src;
+  if (asPureReference(src) !== null) return src;
   const rgba = hexToRgba(src);
   if (rgba) return rgba.a < 1 ? rgbaToHex8(rgba) : rgbaToHex(rgba);
   return src;
 }
 
 function serializeDimensionSource(src: string): unknown {
-  if (PURE_REF_RE.test(src.trim())) return src;
+  if (asPureReference(src) !== null) return src;
   const n = Number(src);
   if (Number.isFinite(n)) return n;
   return src;
 }
 
 function serializeFontWeightSource(src: string): unknown {
-  if (PURE_REF_RE.test(src.trim())) return src;
+  if (asPureReference(src) !== null) return src;
   const n = Number(src);
   if (Number.isFinite(n)) return n;
   return src; // keyword like "bold"
@@ -367,7 +367,7 @@ export function colorModifierToModify(mod: import('../types').ColorModifier): St
   // Emit the value as a number when it's a pure numeric string (e.g. "0.2" → 0.2)
   // so that round-trips through DTCG JSON preserve the original numeric type.
   // Reference strings (e.g. "{motion.hoverShift}") are kept as strings.
-  const valueOut: unknown = PURE_REF_RE.test(mod.value.trim()) ? mod.value : (
+  const valueOut: unknown = asPureReference(mod.value) !== null ? mod.value : (
     Number.isFinite(Number(mod.value)) ? Number(mod.value) : mod.value
   );
   const base: StudioTokensModify = {

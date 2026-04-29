@@ -1,4 +1,5 @@
 import { Parser } from 'expr-eval';
+import { REFERENCE_RE } from '../source/refPatterns';
 
 /**
  * Whitelisted math functions. Any un-whitelisted function call
@@ -116,11 +117,14 @@ for (const name of DISALLOWED_BUILTINS) {
 }
 
 /**
- * Normalise `$foo.bar` references into `{foo.bar}` so that both
- * syntaxes are accepted. `$` followed by an identifier chain.
+ * Normalise references into the `{path}` form that expr-eval understands.
+ * `$path` occurrences become `{path}`; `{path}` occurrences pass through.
  */
-function normaliseDollarAliases(expr: string): string {
-  return expr.replace(/\$([A-Za-z_][\w-]*(?:\.[A-Za-z_][\w-]*)*)/g, '{$1}');
+function normaliseReferences(expr: string): string {
+  return expr.replace(REFERENCE_RE, (raw, bracedPath, dollarPath) => {
+    if (bracedPath !== undefined) return raw;
+    return `{${dollarPath}}`;
+  });
 }
 
 /**
@@ -137,7 +141,7 @@ export function evaluateExpression(
   const trimmed = expr.trim();
   if (trimmed.length === 0) return undefined;
 
-  const normalised = normaliseDollarAliases(trimmed);
+  const normalised = normaliseReferences(trimmed);
 
   // Substitute {path} references with unique placeholders that expr-eval
   // will treat as variable names. Track placeholder→value in a map.

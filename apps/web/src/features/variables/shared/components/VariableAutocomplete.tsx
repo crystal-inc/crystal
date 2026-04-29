@@ -25,13 +25,29 @@ interface VariableAutocompleteProps {
   placeholder?: string;
 }
 
-/** Extract the partial path after the last unclosed `{`. Returns null if no open brace. */
-function extractPartialRef(text: string): string | null {
-  const lastOpen = text.lastIndexOf('{');
-  if (lastOpen === -1) return null;
-  const afterOpen = text.slice(lastOpen + 1);
-  if (afterOpen.includes('}')) return null;
-  return afterOpen;
+/**
+ * Extract the partial path after the last open `{` or `$`. Both reference
+ * syntaxes are supported in the input. Returns null when no open trigger.
+ */
+function extractPartialRef(
+  text: string,
+): { prefix: '{' | '$'; partial: string } | null {
+  const lastBrace = text.lastIndexOf('{');
+  const lastDollar = text.lastIndexOf('$');
+  // The later trigger wins; whitespace/comma/closing-brace after a trigger
+  // means the user has moved on, so we ignore it.
+  if (lastBrace > lastDollar) {
+    const after = text.slice(lastBrace + 1);
+    if (after.includes('}')) return null;
+    return { prefix: '{', partial: after };
+  }
+  if (lastDollar > -1) {
+    const after = text.slice(lastDollar + 1);
+    // `$path` is a "word" — break at whitespace, comma, or closing brace.
+    if (/[\s,}]/.test(after)) return null;
+    return { prefix: '$', partial: after };
+  }
+  return null;
 }
 
 /**
@@ -74,7 +90,7 @@ export function VariableAutocomplete({
   const suggestions = useMemo(() => {
     if (partialRef === null) return [];
     return filterVariables(sets, {
-      query: partialRef,
+      query: partialRef.partial,
       compatibleTypes,
       excludePath,
       limit: MAX_AUTOCOMPLETE_SUGGESTIONS,
@@ -89,9 +105,14 @@ export function VariableAutocomplete({
   }, [text, variableType, wsVersion, doc]);
 
   function handleSelect(path: string) {
-    const lastOpen = text.lastIndexOf('{');
+    if (partialRef === null) return;
+    // Cut the partial ref the user was typing, replace with the completed
+    // reference. Preserve the original prefix (`{` or `$`) so users that
+    // started typing in one syntax don't get switched to the other.
+    const triggerChar = partialRef.prefix;
+    const lastOpen = text.lastIndexOf(triggerChar);
     const before = text.slice(0, lastOpen);
-    const completed = `${before}{${path}}`;
+    const completed = triggerChar === '{' ? `${before}{${path}}` : `${before}$${path}`;
     onTextChange(completed);
     onCommit(completed);
     setShowSuggestions(false);

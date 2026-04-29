@@ -1,5 +1,5 @@
 import { isRGBA, rgbaToHex } from '@repo/paint';
-import { type AnyVariableValue, type ResolvedValue, HAS_BRACE_RE } from '@repo/engine/variables';
+import { type AnyVariableValue, type ResolvedValue, containsReference } from '@repo/engine/variables';
 
 /** Convert an AnyVariableValue to its source text representation for editing. */
 export function variableValueToSourceText(value: AnyVariableValue): string {
@@ -28,8 +28,8 @@ export function formatResolved(value: ResolvedValue): string {
   return String(value);
 }
 
-/** Returns true if text contains a `{reference}` pattern. */
+/** Returns true if text contains a `{reference}` or `$reference` pattern. */
 export function hasRefOrExpression(text: string): boolean {
-  return HAS_BRACE_RE.test(text);
+  return containsReference(text);
 }
 

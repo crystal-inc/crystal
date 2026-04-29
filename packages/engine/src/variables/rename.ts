@@ -7,6 +7,7 @@
  */
 
 import type { AnyVariableValue } from './types';
+import { replaceReference } from './source/references';
 
 /**
  * Report returned by a rename-with-consumers operation.
@@ -129,8 +130,5 @@ function rewriteParts(parts: unknown, oldPath: string, newPath: string): unknown
 }
 
 export function rewriteExpression(expr: string, oldPath: string, newPath: string): string {
-  const escaped = oldPath.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  return expr
-    .replace(new RegExp(`\\{${escaped}\\}`, 'g'), `{${newPath}}`)
-    .replace(new RegExp(`\\$${escaped}(?=\\W|$)`, 'g'), `$${newPath}`);
+  return replaceReference(expr, oldPath, newPath);
 }

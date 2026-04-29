@@ -2,7 +2,7 @@ import {
   type PrimitiveVariableValue,
   type PrimitiveVariableType,
   getDefaultVariableValue,
-  PURE_REF_RE,
+  asPureReference,
 } from '@repo/engine/variables';
 import { rgbaToCss, cssToRgba, rgbaToHex, BLACK } from '@repo/paint';
 import { ReferenceInput } from '@/features/variables/shared/components/ReferenceInput';
@@ -51,15 +51,14 @@ export function TypedField({
   expectedType: PrimitiveVariableType;
   onChange: (t: PrimitiveVariableValue<PrimitiveVariableType>) => void;
 }) {
-  const refMatch = value.source.match(PURE_REF_RE);
-  const isRef = !!refMatch;
+  const refPath = asPureReference(value.source);
   const isNumeric = expectedType === 'dimension' || expectedType === 'number' || expectedType === 'fontWeight';
 
   return (
     <div className="flex items-center gap-2">
       <span className={`text-[10px] text-[var(--foreground-muted)] ${labelWidth} shrink-0`}>{label}</span>
       <ReferenceInput
-        referencePath={isRef ? refMatch![1]! : null}
+        referencePath={refPath}
         expectedType={expectedType}
         onSetReference={(path) =>
           onChange({ type: expectedType, source: `{${path}}` } as PrimitiveVariableValue<PrimitiveVariableType>)

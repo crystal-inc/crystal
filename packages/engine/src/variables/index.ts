@@ -2,7 +2,12 @@ export * from './types';
 export { resolveVariableValue, resolveFromContext, resolveCompositeVariableValue, evaluateExpression, applyColorModifier, applyColorModifierDirect, literalToResolvedValue, resolvedValueToParsedLiteral } from './resolution';
 export { parseSource, type ParsedSource } from './source/parseSource';
 export { type ParsedLiteral } from './source/literalParsers';
-export { PURE_REF_RE, HAS_BRACE_RE, REF_IN_SOURCE_RE } from './source/refPatterns';
+export {
+  findReferences,
+  containsReference,
+  asPureReference,
+  replaceReference,
+} from './source/references';
 export { VariableStore } from './VariableStore';
 export {
   rewriteRefsInVariableValue,
