@@ -143,15 +143,3 @@ function makeEvalContextFromMap(
 // Re-export makeEvalContext for use from composite.ts
 export { makeEvalContext };
 
-// Keep old name for backward compat — delegates to resolveToken
-export function resolveValue(
-  token: AnyToken,
-  context: ReadonlyMap<string, Variable>,
-  visited?: Set<string>,
-): import('../types').ResolvedValue | undefined {
-  // This is tricky — resolveValue used to take TypedValue which had `kind`,
-  // but now takes AnyToken which has `type` + `source`. We need to know the
-  // type to dispatch correctly. Infer from token.type.
-  const type = token.type;
-  return resolveToken(token, type, context, visited);
-}

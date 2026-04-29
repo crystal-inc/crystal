@@ -19,11 +19,6 @@ export function tokenToSourceText(token: AnyToken): string {
   return '';
 }
 
-/** @deprecated Use tokenToSourceText instead. */
-export function typedValueToText(token: AnyToken): string {
-  return tokenToSourceText(token);
-}
-
 /** Format a resolved value for display (numbers, colors, booleans, strings). */
 export function formatResolved(value: ResolvedValue): string {
   if (typeof value === 'number') return String(Math.round(value * 1000) / 1000);

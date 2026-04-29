@@ -1,15 +1,15 @@
 import { describe, it, expect } from 'vitest';
 import type { RGBA } from '@repo/paint';
-import { applyColorOperation, resolveToken } from '../../../src/variables/resolution';
-import type { Variable, AnyToken, ColorModifier, ColorSpace } from '../../../src/variables/types';
+import { applyColorModifierDirect, resolveToken } from '../../../src/variables/resolution';
+import type { Variable, AnyToken } from '../../../src/variables/types';
 
 const RED: RGBA = { r: 1, g: 0, b: 0, a: 1 };
 const BLUE: RGBA = { r: 0, g: 0, b: 1, a: 1 };
 const WHITE: RGBA = { r: 1, g: 1, b: 1, a: 1 };
 
-describe('applyColorOperation', () => {
+describe('applyColorModifierDirect', () => {
   it('alpha sets the a channel and ignores space', () => {
-    const out = applyColorOperation(RED, { type: 'alpha', space: 'srgb' }, 0.3);
+    const out = applyColorModifierDirect(RED, 'alpha', 'srgb', 0.3);
     expect(out.r).toBeCloseTo(1, 5);
     expect(out.g).toBeCloseTo(0, 5);
     expect(out.b).toBeCloseTo(0, 5);
@@ -17,12 +17,12 @@ describe('applyColorOperation', () => {
   });
 
   it('alpha clamps to [0, 1]', () => {
-    expect(applyColorOperation(RED, { type: 'alpha', space: 'srgb' }, -1).a).toBe(0);
-    expect(applyColorOperation(RED, { type: 'alpha', space: 'srgb' }, 2).a).toBe(1);
+    expect(applyColorModifierDirect(RED, 'alpha', 'srgb', -1).a).toBe(0);
+    expect(applyColorModifierDirect(RED, 'alpha', 'srgb', 2).a).toBe(1);
   });
 
   it('lighten raises OKLCH lightness', () => {
-    const out = applyColorOperation(RED, { type: 'lighten', space: 'srgb' }, 0.2);
+    const out = applyColorModifierDirect(RED, 'lighten', 'srgb', 0.2);
     // Lightened red should be perceptually brighter — simple sanity check:
     // its linear luma (r*.2126 + g*.7152 + b*.0722) should exceed plain red's.
     const lumaIn = RED.r * 0.2126 + RED.g * 0.7152 + RED.b * 0.0722;
@@ -31,26 +31,24 @@ describe('applyColorOperation', () => {
   });
 
   it('darken lowers OKLCH lightness', () => {
-    const out = applyColorOperation(RED, { type: 'darken', space: 'srgb' }, 0.2);
+    const out = applyColorModifierDirect(RED, 'darken', 'srgb', 0.2);
     const lumaIn = RED.r * 0.2126 + RED.g * 0.7152 + RED.b * 0.0722;
     const lumaOut = out.r * 0.2126 + out.g * 0.7152 + out.b * 0.0722;
     expect(lumaOut).toBeLessThan(lumaIn);
   });
 
   it('mix with t=0 returns base, t=1 returns mixWith', () => {
-    const op = { type: 'mix' as const, space: 'srgb' as const };
-    const atZero = applyColorOperation(RED, op, 0, BLUE);
+    const atZero = applyColorModifierDirect(RED, 'mix', 'srgb', 0, BLUE);
     expect(atZero.r).toBeCloseTo(1, 3);
     expect(atZero.b).toBeCloseTo(0, 3);
 
-    const atOne = applyColorOperation(RED, op, 1, BLUE);
+    const atOne = applyColorModifierDirect(RED, 'mix', 'srgb', 1, BLUE);
     expect(atOne.r).toBeCloseTo(0, 3);
     expect(atOne.b).toBeCloseTo(1, 3);
   });
 
   it('mix at t=0.5 in sRGB sits between endpoints', () => {
-    const op = { type: 'mix' as const, space: 'srgb' as const };
-    const out = applyColorOperation(RED, op, 0.5, BLUE);
+    const out = applyColorModifierDirect(RED, 'mix', 'srgb', 0.5, BLUE);
     expect(out.r).toBeGreaterThan(0);
     expect(out.r).toBeLessThan(1);
     expect(out.b).toBeGreaterThan(0);
@@ -58,15 +56,13 @@ describe('applyColorOperation', () => {
   });
 
   it('mix without mixWith returns base unchanged', () => {
-    const op = { type: 'mix' as const, space: 'srgb' as const };
-    const out = applyColorOperation(RED, op, 0.5);
+    const out = applyColorModifierDirect(RED, 'mix', 'srgb', 0.5);
     expect(out).toEqual(RED);
   });
 
   it('mix in different spaces produces different colors', () => {
-    const mkOp = (space: 'srgb' | 'lch') => ({ type: 'mix' as const, space });
-    const srgb = applyColorOperation(RED, mkOp('srgb'), 0.5, BLUE);
-    const lch = applyColorOperation(RED, mkOp('lch'), 0.5, BLUE);
+    const srgb = applyColorModifierDirect(RED, 'mix', 'srgb', 0.5, BLUE);
+    const lch = applyColorModifierDirect(RED, 'mix', 'lch', 0.5, BLUE);
     // sRGB midpoint gives ~(0.5, 0, 0.5); LCH midpoint traces a different arc.
     const distance = Math.hypot(srgb.r - lch.r, srgb.g - lch.g, srgb.b - lch.b);
     expect(distance).toBeGreaterThan(0.01);

@@ -65,7 +65,7 @@ export function collectReferencedPaths(token: unknown): string[] {
 
     const obj = v as Record<string, unknown>;
 
-    // New Token shape: has `type` and either `source` or `parts`
+    // Token shape: has `type` and either `source` or `parts`
     if ('type' in obj && typeof obj.type === 'string') {
       // Primitive token: { type, source, modifier? }
       if ('source' in obj && typeof obj.source === 'string') {
@@ -86,31 +86,6 @@ export function collectReferencedPaths(token: unknown): string[] {
         return;
       }
       return;
-    }
-
-    // Legacy TypedValue shape: has `kind` — kept for backward compat during
-    // transition period (usage.ts is called from web app which may pass old values)
-    if ('kind' in obj && typeof obj.kind === 'string') {
-      const kind = obj.kind;
-      switch (kind) {
-        case 'raw':
-          walk(obj.value);
-          return;
-        case 'reference':
-          if (typeof obj.path === 'string') out.push(obj.path);
-          return;
-        case 'expression':
-          if (typeof obj.expr === 'string') {
-            out.push(...extractSourceRefs(obj.expr));
-          }
-          return;
-        case 'modifier':
-          walk(obj.base);
-          walk(obj.mixWith);
-          return;
-        default:
-          return;
-      }
     }
 
     // Plain object / array — walk children
@@ -148,7 +123,6 @@ function classifyTokenKind(token: unknown): 'reference' | 'expression' | 'compos
   if (!token || typeof token !== 'object') return 'composite-field';
   const obj = token as Record<string, unknown>;
 
-  // New Token shape
   if ('type' in obj && 'source' in obj && typeof obj.source === 'string') {
     const src = obj.source.trim();
     if (/^\{[^}]+\}$/.test(src)) return 'reference';
@@ -156,14 +130,6 @@ function classifyTokenKind(token: unknown): 'reference' | 'expression' | 'compos
     return 'composite-field';
   }
   if ('type' in obj && 'parts' in obj) return 'composite-field';
-
-  // Legacy TypedValue shape
-  if ('kind' in obj) {
-    const kind = obj.kind;
-    if (kind === 'reference') return 'reference';
-    if (kind === 'expression') return 'expression';
-    return 'composite-field';
-  }
 
   return 'composite-field';
 }

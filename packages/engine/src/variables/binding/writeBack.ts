@@ -20,7 +20,7 @@ import {
  * yet at that point).
  *
  * `baseFontSize` is used for rem→px conversion when narrowing dimension
- * literals. Defaults to 16 for backward compat.
+ * literals. Defaults to 16 (the CSS browser default).
  */
 export function writeResolvedValue(
   graph: SceneGraphLike,
