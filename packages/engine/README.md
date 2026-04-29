@@ -40,12 +40,13 @@ src/
 ├── variables/             — VariableStore + types + resolver + serialization
 │   ├── VariableStore.ts       — CRDT-backed variable store
 │   ├── keys.ts, shadow.ts     — Yjs key constants + POJO rebuild
-│   ├── types.ts               — Variable, TypedValue<T>, VariableMode, …
+│   ├── types.ts               — Variable, AnyToken, Token<T>, VariableMode, …
 │   ├── resolution/            — resolveFromContext, expressions, modifiers, composites
-│   ├── binding/               — BindingTarget (transform/appearance/appearance-visibility/fill/stroke/effect/cornerRadius/text/layout + borderSide scaffold) + canBindVariable + writeResolvedValue + textFields
+│   ├── source/                — source-as-string AST (parseSource, literalParsers, evalSource, compositePartTypes)
+│   ├── binding/               — BindingTarget + canBindVariable + writeResolvedValue + textFields (TEXT_FIELD_SCHEMA single source of truth)
 │   ├── serialization.ts       — DTCG JSON ↔ internal format
-│   ├── dtcg-import/           — specializeDTCGDimension (Token Studio compat)
-│   ├── rename.ts              — rewriteRefsInTypedValue/rewriteExpression + RemapReport
+│   ├── dtcg-import/           — specializeDTCGDimension (DTCG ecosystem compat)
+│   ├── rename.ts              — rewriteRefsInToken/rewriteExpression + RemapReport
 │   ├── usage.ts, apply.ts, validation.ts, narrowing.ts
 ├── geometry/, layout/, paths/, snapping/
 ├── utils/                 — deepClone, shallowEqual, assertNever, getOrCreateSet, env
@@ -204,7 +205,7 @@ store.getContextWithOverrides({ [collectionId]: modeId })  // per-node scope
 store.resolve(path)                                 // convenience
 ```
 
-Renaming a variable across consumers (other variables' refs + node bindings) isn't on the store — it's a caller-coordinated operation (see `apps/web/.../renameConsumers.ts`) that uses the pure helpers `rewriteRefsInTypedValue`, `rewriteExpression` and the `RemapReport` type from `variables/rename.ts`.
+Renaming a variable across consumers (other variables' refs + node bindings) isn't on the store — it's a caller-coordinated operation (see `apps/web/.../renameConsumers.ts`) that uses the pure helpers `rewriteRefsInToken`, `rewriteExpression` and the `RemapReport` type from `variables/rename.ts`.
 
 ### Variable resolution
 
@@ -212,11 +213,11 @@ Three paths, all land in `variables/resolution/`:
 
 1. `variableStore.getFlatContext()` — path → Variable map, built from active modes across non-disabled sets. Cached; invalidated on each observer tick.
 2. `variableStore.getContextWithOverrides(overrides)` — a node with a `variableModeOverrides` component resolves in a different scope. Not cached.
-3. `resolveFromContext(path, context)` — the pure resolver. Handles `raw` / `reference` (with cycle detection) / `expression` (via `expr-eval` + `$refs` / `{refs}`) / `modifier` (color ops) / composite types.
+3. `resolveToken(token, type, context)` — the pure resolver. Handles source-as-string AST (`raw` / `reference` / `expression` via `expr-eval`) and `modifier` (color ops) / composite types. Source strings like `"{spacing.base} * 2"` are parsed by `parseSource()` from `variables/source/` to determine resolution strategy without a full eval pass.
 
-### DTCG / Token Studio import
+### DTCG import
 
-`variables/dtcg-import/` specializes the DTCG-generic `dimension` type into our concrete subtypes (`fontSize`, `borderRadius`, `sizing`, …) using Figma-style scope tags (`FONT_SIZE`, `BORDER_RADIUS`, `WIDTH_HEIGHT`, …). Called from `deserializeIntoVariableStore` — imports from Token Studio arrive tagged, internal storage always uses the specific types.
+`variables/dtcg-import/` specializes the DTCG-generic `dimension` type into our concrete subtypes (`fontSize`, `borderRadius`, `sizing`, …) using Figma-style scope tags (`FONT_SIZE`, `BORDER_RADIUS`, `WIDTH_HEIGHT`, …). Called from `deserializeIntoVariableStore` — DTCG dimension tokens arrive tagged, internal storage always uses the specific types.
 
 ### Serialization
 
