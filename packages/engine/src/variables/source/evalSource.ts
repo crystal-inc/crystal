@@ -2,6 +2,7 @@ import { Parser } from 'expr-eval';
 import type { ParsedLiteral } from './literalParsers';
 import type { ParsedSource } from './parseSource';
 import { parseSource } from './parseSource';
+import { substituteReferences } from './references';
 import type { VariableType } from '../types';
 
 export type EvalContext = {
@@ -38,7 +39,7 @@ export function evalSource(ast: ParsedSource, type: VariableType, ctx: EvalConte
       // This is provisional — handles dimension/number expressions only.
       // Color expressions (darken/mix/etc.) will be broadened in Phase 3.
       try {
-        const substituted = ast.expr.replace(/\{([^{}]+)\}/g, (_, path: string) => {
+        const substituted = substituteReferences(ast.expr, (path) => {
           const subSrc = ctx.lookup(path);
           if (subSrc === null) throw new Error(`unresolved: ${path}`);
           const sub = evalSource(parseSource(subSrc, 'number'), 'number', ctx);

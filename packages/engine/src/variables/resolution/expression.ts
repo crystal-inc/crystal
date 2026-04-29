@@ -1,5 +1,5 @@
 import { Parser } from 'expr-eval';
-import { REFERENCE_RE } from '../source/refPatterns';
+import { substituteReferences } from '../source/references';
 
 /**
  * Whitelisted math functions. Any un-whitelisted function call
@@ -117,17 +117,6 @@ for (const name of DISALLOWED_BUILTINS) {
 }
 
 /**
- * Normalise references into the `{path}` form that expr-eval understands.
- * `$path` occurrences become `{path}`; `{path}` occurrences pass through.
- */
-function normaliseReferences(expr: string): string {
-  return expr.replace(REFERENCE_RE, (raw, bracedPath, dollarPath) => {
-    if (bracedPath !== undefined) return raw;
-    return `{${dollarPath}}`;
-  });
-}
-
-/**
  * Evaluate a math expression with variable references.
  *
  * - References: `{dot.path}` or `$dot.path` — resolved via `resolve` callback.
@@ -141,24 +130,21 @@ export function evaluateExpression(
   const trimmed = expr.trim();
   if (trimmed.length === 0) return undefined;
 
-  const normalised = normaliseReferences(trimmed);
-
-  // Substitute {path} references with unique placeholders that expr-eval
-  // will treat as variable names. Track placeholder→value in a map.
+  // Replace each reference with a unique identifier expr-eval treats as a
+  // variable. Track placeholder→value in a map.
   const variables: Record<string, number> = {};
   let placeholderIdx = 0;
   const placeholderByPath = new Map<string, string>();
   const UNRESOLVED = '__UNRESOLVED_REF__';
 
   let unresolved = false;
-  const substituted = normalised.replace(/\{([^}]+)\}/g, (_, path: string) => {
-    const trimmedPath = path.trim();
-    let placeholder = placeholderByPath.get(trimmedPath);
+  const substituted = substituteReferences(trimmed, (path) => {
+    let placeholder = placeholderByPath.get(path);
     if (!placeholder) {
       placeholder = `__ref_${placeholderIdx++}`;
-      placeholderByPath.set(trimmedPath, placeholder);
+      placeholderByPath.set(path, placeholder);
     }
-    const value = resolve(trimmedPath);
+    const value = resolve(path);
     if (value === undefined) {
       unresolved = true;
       return UNRESOLVED;

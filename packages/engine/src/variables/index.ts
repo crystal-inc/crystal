@@ -7,6 +7,7 @@ export {
   containsReference,
   asPureReference,
   replaceReference,
+  substituteReferences,
 } from './source/references';
 export { VariableStore } from './VariableStore';
 export {

@@ -101,6 +101,13 @@ describe('resolveFromContext', () => {
     expect(resolveFromContext('x', withExpr)).toBe(16);
   });
 
+  it('resolves expression with $path syntax', () => {
+    const ctx = makeContext({ 'base': dimVar('base', 8) });
+    const variable: Variable = { name: 'x', type: 'dimension', value: { type: 'dimension', source: '$base * 2' } };
+    const withExpr = new Map([...ctx, ['x', variable]]);
+    expect(resolveFromContext('x', withExpr)).toBe(16);
+  });
+
   it('resolves expression with cycle detection', () => {
     const ctx = makeContext({
       'a': exprVar('a', '{b} + 1'),

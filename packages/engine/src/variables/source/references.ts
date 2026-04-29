@@ -75,3 +75,24 @@ export function replaceReference(source: string, oldPath: string, newPath: strin
     return bracedPath !== undefined ? `{${newPath}}` : `$${newPath}`;
   });
 }
+
+/**
+ * Replace every reference (in either `{path}` or `$path` form) with the
+ * string returned by `resolve(path)`. The path passed to `resolve` is the
+ * bare, trimmed path — without braces or `$`. Non-reference text passes
+ * through untouched.
+ *
+ * Examples:
+ *   substituteReferences('{a} + $b', p => p.toUpperCase()) → 'A + B'
+ *   substituteReferences('rgba({c}, 0.5)', () => '#fff')   → 'rgba(#fff, 0.5)'
+ */
+export function substituteReferences(
+  source: string,
+  resolve: (path: string) => string,
+): string {
+  return source.replace(REFERENCE_RE, (raw, bracedPath, dollarPath) => {
+    const path = (bracedPath ?? dollarPath)?.trim();
+    if (!path) return raw;
+    return resolve(path);
+  });
+}
