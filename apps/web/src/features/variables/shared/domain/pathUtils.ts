@@ -16,11 +16,6 @@ export function getParentPath(path: string, delimiter = '.'): string | null {
   return idx === -1 ? null : path.slice(0, idx);
 }
 
-/** Returns true if `path` is exactly `prefix` or a descendant of it. */
-export function matchesPrefix(path: string, prefix: string, delimiter = '.'): boolean {
-  return path === prefix || path.startsWith(prefix + delimiter);
-}
-
 /**
  * Returns true if any STRICT ancestor of `path` (i.e. excluding `path` itself)
  * is present in `ancestorSet`. Used by tree renderers to hide rows whose

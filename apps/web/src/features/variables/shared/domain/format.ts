@@ -1,5 +1,5 @@
 import { isRGBA, rgbaToHex } from '@repo/paint';
-import { parseBindingTargetKey, type AnyToken, type ResolvedValue } from '@repo/engine/variables';
+import { type AnyToken, type ResolvedValue } from '@repo/engine/variables';
 
 /** Convert an AnyToken to its source text representation for editing. */
 export function tokenToSourceText(token: AnyToken): string {
@@ -33,22 +33,3 @@ export function hasRefOrExpression(text: string): boolean {
   return /\{[^}]+\}/.test(text);
 }
 
-/** Convert a binding target key to a human-readable label. */
-export function targetKeyToLabel(key: string): string {
-  try {
-    const target = parseBindingTargetKey(key);
-    switch (target.kind) {
-      case 'fill': return `Fill ${target.field}`;
-      case 'stroke': return `Stroke ${target.field}`;
-      case 'effect': return `Effect ${target.field}`;
-      case 'transform': return target.field;
-      case 'appearance': return 'Opacity';
-      case 'appearance-visibility': return 'Visibility';
-      case 'cornerRadius': return `Corner ${target.field}`;
-      case 'text': return `Text ${target.field}`;
-      default: return key;
-    }
-  } catch {
-    return key;
-  }
-}
