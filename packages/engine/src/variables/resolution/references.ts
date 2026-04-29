@@ -1,17 +1,17 @@
-import type { Variable, VariableType, AnyToken, ResolvedValue } from '../types';
+import type { Variable, VariableType, AnyVariableValue, ResolvedValue } from '../types';
 import { isCompositeType } from '../types';
 import { parseSource } from '../source/parseSource';
 import { evalSource, type EvalContext } from '../source/evalSource';
 import type { ParsedLiteral } from '../source/literalParsers';
 import { isRGBA } from '@repo/paint';
-import { resolveCompositeToken } from './composite';
+import { resolveCompositeVariableValue } from './composite';
 import { applyColorModifier, makeEvalContext } from './modifier';
 
 /**
  * Result of resolving a token — either a concrete ParsedLiteral (for
  * primitive tokens) or a composite resolved value.
  */
-type TokenResolveResult =
+type VariableValueResolveResult =
   | { ok: true; literal: ParsedLiteral }
   | { ok: false; error: string };
 
@@ -25,7 +25,7 @@ export function resolveTokenSource(
   source: string,
   type: VariableType,
   ctx: EvalContext,
-): TokenResolveResult {
+): VariableValueResolveResult {
   const ast = parseSource(source, type);
   const result = evalSource(ast, type, ctx);
   if (!result.ok) return { ok: false, error: result.error };
@@ -36,7 +36,7 @@ export function resolveTokenSource(
  * Resolve a variable path from a flat context map.
  *
  * Handles cycle detection via a `visited` set. For composite tokens with
- * `parts`, delegates to `resolveCompositeToken`. For composite tokens with
+ * `parts`, delegates to `resolveCompositeVariableValue`. For composite tokens with
  * a `source`, resolves the source first then delegates.
  *
  * Returns undefined on cycle, missing path, or resolution failure.
@@ -53,17 +53,17 @@ export function resolveFromContext(
   const variable = context.get(path);
   if (!variable) return undefined;
 
-  return resolveToken(variable.value, variable.type, context, branch);
+  return resolveVariableValue(variable.value, variable.type, context, branch);
 }
 
 /**
- * Resolve an AnyToken against a flat variable context.
+ * Resolve an AnyVariableValue against a flat variable context.
  *
- * For composite tokens: dispatch to resolveCompositeToken.
+ * For composite tokens: dispatch to resolveCompositeVariableValue.
  * For primitive tokens: use parseSource + evalSource, then apply modifier if present.
  */
-export function resolveToken(
-  token: AnyToken,
+export function resolveVariableValue(
+  value: AnyVariableValue,
   type: VariableType,
   context: ReadonlyMap<string, Variable>,
   visited?: Set<string>,
@@ -71,11 +71,11 @@ export function resolveToken(
   const branch = visited ?? new Set<string>();
 
   if (isCompositeType(type)) {
-    return resolveCompositeToken(token, type, context, branch);
+    return resolveCompositeVariableValue(value, type, context, branch);
   }
 
-  // Primitive token
-  const primitiveToken = token as { type: VariableType; source: string; modifier?: unknown };
+  // Primitive value
+  const primitiveToken = value as { type: VariableType; source: string; modifier?: unknown };
 
   const evalCtx = makeEvalContext(context, branch);
   const result = resolveTokenSource(primitiveToken.source, type, evalCtx);

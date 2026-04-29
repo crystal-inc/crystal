@@ -6,7 +6,7 @@
  * wrap the whole rewrite in a single labeled undo transaction.
  */
 
-import type { AnyToken } from './types';
+import type { AnyVariableValue } from './types';
 
 /**
  * Report returned by a rename-with-consumers operation.
@@ -23,15 +23,15 @@ export interface RemapReport {
 }
 
 /**
- * Rewrite every reference to `oldPath` into `newPath` within an AnyToken's
+ * Rewrite every reference to `oldPath` into `newPath` within an AnyVariableValue's
  * source strings (and composite parts and modifier value/color strings).
  *
  * Returns a new token object if any reference was changed, or the same
  * object reference if nothing changed (identity-stable for cheap diffing).
  */
-export function rewriteRefsInToken(token: AnyToken, oldPath: string, newPath: string): AnyToken {
-  const result = rewriteInValue(token, oldPath, newPath);
-  return result as AnyToken;
+export function rewriteRefsInVariableValue(value: AnyVariableValue, oldPath: string, newPath: string): AnyVariableValue {
+  const result = rewriteInValue(value, oldPath, newPath);
+  return result as AnyVariableValue;
 }
 
 function rewriteInValue(value: unknown, oldPath: string, newPath: string): unknown {

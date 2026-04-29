@@ -50,7 +50,7 @@ function extractSourceRefs(src: string): string[] {
 }
 
 /**
- * Extract every variable path referenced by an AnyToken.
+ * Extract every variable path referenced by an AnyVariableValue.
  * Walks source strings for references, composite parts, and modifier values.
  */
 export function collectReferencedPaths(token: unknown): string[] {

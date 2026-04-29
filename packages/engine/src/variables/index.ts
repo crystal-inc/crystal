@@ -1,18 +1,18 @@
 export * from './types';
-export { resolveToken, resolveFromContext, resolveCompositeToken, evaluateExpression, applyColorModifier, applyColorModifierDirect, literalToResolvedValue, resolvedValueToParsedLiteral } from './resolution';
+export { resolveVariableValue, resolveFromContext, resolveCompositeVariableValue, evaluateExpression, applyColorModifier, applyColorModifierDirect, literalToResolvedValue, resolvedValueToParsedLiteral } from './resolution';
 export { parseSource, type ParsedSource } from './source/parseSource';
 export { type ParsedLiteral } from './source/literalParsers';
 export { VariableStore } from './VariableStore';
 export {
-  rewriteRefsInToken,
+  rewriteRefsInVariableValue,
   type RemapReport,
 } from './rename';
 export * from './binding';
 export {
   flattenDTCG,
   unflattenToJSON,
-  serializeToken,
-  parseTokenValue,
+  serializeVariableValue,
+  parseVariableValue,
   serializeVariableStore,
   deserializeIntoVariableStore,
   dtcgToInternalType,
@@ -26,5 +26,5 @@ export {
   type UsageInfo,
   type UsageLocation,
 } from './usage';
-export { validateToken, validateName, type ValidationResult } from './validation';
+export { validateVariableValue, validateName, type ValidationResult } from './validation';
 export { defaultTargetForVariable, compatibleTargetsForVariable } from './apply';

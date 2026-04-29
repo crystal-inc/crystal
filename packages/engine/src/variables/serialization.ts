@@ -8,7 +8,7 @@ import {
   type Variable,
   type VariableSet,
   type SerializedVariableStore,
-  type AnyToken,
+  type AnyVariableValue,
   type TypographyParts,
   type BoxShadowPart,
   type BorderParts,
@@ -74,7 +74,7 @@ function asRecord(v: unknown): Record<string, unknown> {
 // --- Token serialization / parsing ---
 
 /**
- * Serialize an AnyToken's source (or parts for composites) into a DTCG-compatible $value.
+ * Serialize an AnyVariableValue's source (or parts for composites) into a DTCG-compatible $value.
  *
  * - Primitive with source `{path}`: emit as `{path}` reference string.
  * - Primitive with raw literal source: emit the raw value (number, boolean, etc.)
@@ -82,7 +82,7 @@ function asRecord(v: unknown): Record<string, unknown> {
  * - Composite with parts: emit as object (recursively).
  * - Composite with source: emit as reference string.
  */
-export function serializeToken(token: AnyToken, type: VariableType): unknown {
+export function serializeVariableValue(token: AnyVariableValue, type: VariableType): unknown {
   const t = token as Record<string, unknown>;
 
   if (isCompositeType(type)) {
@@ -211,21 +211,21 @@ function serializeFontWeightSource(src: string): unknown {
   return src; // keyword like "bold"
 }
 
-// --- Token parsing (JSON → AnyToken) ---
+// --- Token parsing (JSON → AnyVariableValue) ---
 
 /**
- * Parse a DTCG $value + type into an AnyToken.
+ * Parse a DTCG $value + type into an AnyVariableValue.
  */
-export function parseTokenValue(value: unknown, type: VariableType): AnyToken {
+export function parseVariableValue(value: unknown, type: VariableType): AnyVariableValue {
   if (isCompositeType(type)) {
-    return parseCompositeToken(value, type);
+    return parseCompositeVariableValue(value, type);
   }
-  return parsePrimitiveToken(value, type);
+  return parsePrimitiveVariableValue(value, type);
 }
 
-function parsePrimitiveToken(value: unknown, type: VariableType): AnyToken {
+function parsePrimitiveVariableValue(value: unknown, type: VariableType): AnyVariableValue {
   const source = valueToSource(value, type);
-  return { type, source } as AnyToken;
+  return { type, source } as AnyVariableValue;
 }
 
 function valueToSource(value: unknown, _type: VariableType): string {
@@ -236,30 +236,30 @@ function valueToSource(value: unknown, _type: VariableType): string {
   return '';
 }
 
-function parseCompositeToken(value: unknown, type: CompositeVariableType): AnyToken {
+function parseCompositeVariableValue(value: unknown, type: CompositeVariableType): AnyVariableValue {
   // A string value means it's a reference to another composite token
   if (typeof value === 'string') {
-    return { type, source: value } as AnyToken;
+    return { type, source: value } as AnyVariableValue;
   }
 
   if (type === 'typography') {
     const obj = asRecord(value);
     const parts = parseTypographyParts(obj);
-    return { type: 'typography', parts } as AnyToken;
+    return { type: 'typography', parts } as AnyVariableValue;
   }
 
   if (type === 'boxShadow') {
     const parts = parseBoxShadowParts(value);
-    return { type: 'boxShadow', parts } as AnyToken;
+    return { type: 'boxShadow', parts } as AnyVariableValue;
   }
 
   if (type === 'border') {
     const obj = asRecord(value);
     const parts = parseBorderParts(obj);
-    return { type: 'border', parts } as AnyToken;
+    return { type: 'border', parts } as AnyVariableValue;
   }
 
-  return { type, source: '' } as AnyToken;
+  return { type, source: '' } as AnyVariableValue;
 }
 
 function parseTypographyParts(obj: Record<string, unknown>): TypographyParts {
@@ -508,7 +508,7 @@ export function flattenDTCG(json: object): FlattenResult {
               continue;
             }
 
-            const value = parseTokenValue(child.$value, migration.type);
+            const value = parseVariableValue(child.$value, migration.type);
             const variable: Variable = { name: key, type: migration.type, value };
             if (typeof child.$description === 'string') variable.description = child.$description;
             variables[path] = variable;
@@ -526,10 +526,10 @@ export function flattenDTCG(json: object): FlattenResult {
             migrated.push({ path, fromType: 'shadow', toType: 'boxShadow' });
           }
 
-          let value: AnyToken;
+          let value: AnyVariableValue;
           if (type === 'color') {
             const modify = extractModify(child.$extensions);
-            const baseToken = parsePrimitiveToken(child.$value, 'color') as import('./types').PrimitiveToken<'color'>;
+            const baseToken = parsePrimitiveVariableValue(child.$value, 'color') as import('./types').PrimitiveVariableValue<'color'>;
             if (modify) {
               const modifier = modifyToColorModifier(modify);
               if (modifier) {
@@ -541,7 +541,7 @@ export function flattenDTCG(json: object): FlattenResult {
               value = baseToken;
             }
           } else {
-            value = parseTokenValue(child.$value, type);
+            value = parseVariableValue(child.$value, type);
           }
 
           const variable: Variable = { name: key, type, value };
@@ -585,7 +585,7 @@ export function unflattenToJSON(variables: Record<string, Variable>): object {
     }
 
     const entry: Record<string, unknown> = {
-      $value: serializeToken(variable.value, variable.type),
+      $value: serializeVariableValue(variable.value, variable.type),
       $type: internalToDtcgType(variable.type),
     };
 

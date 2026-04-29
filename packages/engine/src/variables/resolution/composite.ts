@@ -5,7 +5,7 @@ import type {
   ResolvedTypographyValue,
   ResolvedBoxShadowValue,
   ResolvedBorderValue,
-  AnyToken,
+  AnyVariableValue,
   TypographyParts,
   BorderParts,
   BoxShadowPart,
@@ -23,18 +23,18 @@ import { parseSource } from '../source/parseSource';
  *    then use that variable's parts.
  * 2. `{ parts: { ... } }` — flat string parts, each part resolved independently.
  */
-export function resolveCompositeToken(
-  token: AnyToken,
+export function resolveCompositeVariableValue(
+  compositeValue: AnyVariableValue,
   type: CompositeVariableType,
   context: ReadonlyMap<string, Variable>,
   visited: Set<string>,
 ): ResolvedValue | undefined {
-  const compositeToken = token as { type: CompositeVariableType; source?: string; parts?: unknown };
+  const v = compositeValue as { type: CompositeVariableType; source?: string; parts?: unknown };
 
-  if (compositeToken.source !== undefined) {
+  if (v.source !== undefined) {
     // Composite-as-reference: the source is "{path}" or similar.
     // Resolve by looking up the referenced variable.
-    const ast = parseSource(compositeToken.source, 'string');
+    const ast = parseSource(v.source, 'string');
     if (ast.kind !== 'reference') return undefined;
     const refPath = ast.path as string;
     if (visited.has(refPath)) return undefined;
@@ -42,22 +42,22 @@ export function resolveCompositeToken(
     branch.add(refPath);
     const refVar = context.get(refPath);
     if (!refVar || refVar.type !== type) return undefined;
-    return resolveCompositeToken(refVar.value, type, context, branch);
+    return resolveCompositeVariableValue(refVar.value, type, context, branch);
   }
 
-  if (compositeToken.parts === undefined) return undefined;
+  if (v.parts === undefined) return undefined;
 
   const ctx = makeEvalContext(context, visited);
 
   switch (type) {
     case 'typography':
-      return resolveTypographyParts(compositeToken.parts as TypographyParts, ctx);
+      return resolveTypographyParts(v.parts as TypographyParts, ctx);
     case 'boxShadow': {
-      const parts = compositeToken.parts as BoxShadowPart | BoxShadowPart[];
+      const parts = v.parts as BoxShadowPart | BoxShadowPart[];
       return resolveBoxShadowParts(parts, ctx);
     }
     case 'border':
-      return resolveBorderParts(compositeToken.parts as BorderParts, ctx);
+      return resolveBorderParts(v.parts as BorderParts, ctx);
     default:
       return undefined;
   }
