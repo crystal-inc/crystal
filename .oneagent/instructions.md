@@ -14,6 +14,21 @@ apps/web          — React UI + Zustand stores (orchestrator)
 
 `@repo/engine` has zero framework dependencies. `@repo/renderer` never imports Zustand — all state flows through the `CanvasStateProvider` interface. `apps/web` provides the adapter bridging its stores to this interface.
 
+## Agent config sync
+
+Two scripts keep AI-agent integrations (`.claude/`, `.cursor/`, `.windsurf/`, etc.) in sync with the single source of truth in `.oneagent/`:
+
+| When you change… | Run |
+|---|---|
+| Any package's `README.md` (architecture rules are generated from READMEs) | `pnpm sync:rules` (regenerates `.oneagent/rules/*-architecture.md` and fans out to all integrations) |
+| `pnpm-workspace.yaml` (added/removed a workspace glob) | `pnpm sync:rules` |
+| Any file under `.oneagent/rules/` (manually-authored rules like `testing-conventions.md`, `import-hygiene.md`) | `pnpm sync:agents` (fanout only) |
+| Any file under `.oneagent/skills/` | `pnpm sync:agents` (fanout only) |
+
+`pnpm sync:rules` chains into `sync:agents`, so you never need to call both manually. `postinstall` runs `sync:rules` automatically after `pnpm install`.
+
+For deeper context on how rules, skills, and instructions are authored and propagated across agent integrations, see the `oneagent` skill in `.oneagent/skills/oneagent/`.
+
 ## Package Documentation
 
 Each package has a dedicated architecture rule (auto-generated from READMEs via `pnpm sync:rules`), loaded automatically when editing files in that package:

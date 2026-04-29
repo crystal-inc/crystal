@@ -28,7 +28,8 @@
     "ui-kit:test": "pnpm --filter=@repo/ui-kit test",
     "ui-kit:test:watch": "pnpm --filter=@repo/ui-kit test:watch",
     "shared:test": "pnpm --filter=@repo/shared test",
-    "sync:rules": "pnpm dlx tsx scripts/sync-readme-rules.ts && pnpm dlx oneagent@latest generate -y",
+    "sync:agents": "pnpm dlx oneagent@latest generate -y",
+    "sync:rules": "pnpm dlx tsx scripts/sync-readme-rules.ts && pnpm sync:agents",
     "postinstall": "pnpm run sync:rules"
   },
   "devDependencies": {
