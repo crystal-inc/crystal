@@ -160,14 +160,16 @@ export function EditVariableModal({ setId, editPath, defaultType, onClose }: Edi
       <div className="flex flex-col gap-3 px-4 py-3">
         {/* Name */}
         <fieldset className="flex flex-col gap-1">
-          <label className="text-[11px] text-[var(--foreground-muted)]">Name</label>
-          <input
-            className={`h-7 w-full px-2 rounded-md text-[11px] bg-[var(--panel-input-bg)] text-[var(--foreground)] border-none outline-none ${isDuplicate ? 'ring-1 ring-red-400/50' : ''}`}
-            value={name}
-            onChange={(e) => setName(e.target.value)}
-            placeholder="e.g. color.primary"
-            autoFocus
-          />
+          <label className="flex flex-col gap-1">
+            <span className="text-[11px] text-[var(--foreground-muted)]">Name</span>
+            <input
+              className={`h-7 w-full px-2 rounded-md text-[11px] bg-[var(--panel-input-bg)] text-[var(--foreground)] border-none outline-none ${isDuplicate ? 'ring-1 ring-red-400/50' : ''}`}
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              placeholder="e.g. color.primary"
+              autoFocus
+            />
+          </label>
           {isDuplicate ? (
             <span className="text-[10px] text-red-400/80">A variable with this name already exists</span>
           ) : (
@@ -182,38 +184,44 @@ export function EditVariableModal({ setId, editPath, defaultType, onClose }: Edi
 
         {/* Type */}
         <fieldset className="flex flex-col gap-1">
-          <label className="text-[11px] text-[var(--foreground-muted)]">Type</label>
-          <select
-            className="h-7 w-full px-2 rounded-md text-[11px] bg-[var(--panel-input-bg)] text-[var(--foreground)] border-none outline-none"
-            value={type}
-            onChange={(e) => handleTypeChange(e.target.value as VariableType)}
-            disabled={isEditMode}
-          >
-            {VARIABLE_TYPE_GROUPS.map((group) => (
-              <optgroup key={group.label} label={group.label}>
-                {group.types.map((t) => (
-                  <option key={t} value={t}>{VARIABLE_TYPE_LABELS[t]}</option>
-                ))}
-              </optgroup>
-            ))}
-          </select>
+          <label className="flex flex-col gap-1">
+            <span className="text-[11px] text-[var(--foreground-muted)]">Type</span>
+            <select
+              className="h-7 w-full px-2 rounded-md text-[11px] bg-[var(--panel-input-bg)] text-[var(--foreground)] border-none outline-none"
+              value={type}
+              onChange={(e) => handleTypeChange(e.target.value as VariableType)}
+              disabled={isEditMode}
+            >
+              {VARIABLE_TYPE_GROUPS.map((group) => (
+                <optgroup key={group.label} label={group.label}>
+                  {group.types.map((t) => (
+                    <option key={t} value={t}>{VARIABLE_TYPE_LABELS[t]}</option>
+                  ))}
+                </optgroup>
+              ))}
+            </select>
+          </label>
         </fieldset>
 
         {/* Value */}
         <fieldset className="flex flex-col gap-1">
-          <label className="text-[11px] text-[var(--foreground-muted)]">Value</label>
-          <ValueInputSwitch type={type} value={value} onChange={setValue} editingPath={editPath ?? undefined} />
+          <label className="flex flex-col gap-1">
+            <span className="text-[11px] text-[var(--foreground-muted)]">Value</span>
+            <ValueInputSwitch type={type} value={value} onChange={setValue} editingPath={editPath ?? undefined} />
+          </label>
         </fieldset>
 
         {/* Description */}
         <fieldset className="flex flex-col gap-1">
-          <label className="text-[11px] text-[var(--foreground-muted)]">Description</label>
-          <input
-            className="h-7 w-full px-2 rounded-md text-[11px] bg-[var(--panel-input-bg)] text-[var(--foreground)] border-none outline-none"
-            value={description}
-            onChange={(e) => setDescription(e.target.value)}
-            placeholder="Optional"
-          />
+          <label className="flex flex-col gap-1">
+            <span className="text-[11px] text-[var(--foreground-muted)]">Description</span>
+            <input
+              className="h-7 w-full px-2 rounded-md text-[11px] bg-[var(--panel-input-bg)] text-[var(--foreground)] border-none outline-none"
+              value={description}
+              onChange={(e) => setDescription(e.target.value)}
+              placeholder="Optional"
+            />
+          </label>
         </fieldset>
 
         {/* Scoping */}
