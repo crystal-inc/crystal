@@ -7,6 +7,7 @@ import { isRGBA } from '@repo/paint';
 import { resolveCompositeVariableValue } from './composite';
 import { applyColorModifier } from './modifier';
 import { makeEvalContext } from './context';
+import { narrowDimension } from '../narrowing';
 
 /**
  * Result of resolving a token — either a concrete ParsedLiteral (for
@@ -106,7 +107,8 @@ export function literalToResolvedValue(
 ): import('../types').ResolvedValue {
   switch (literal.type) {
     case 'dimension':
-      return literal.value;
+      // rem/em → multiply by baseFontSize, % → divide by 100, px/null → as-is.
+      return narrowDimension(literal);
     case 'color':
       return literal.rgba;
     case 'boolean':
