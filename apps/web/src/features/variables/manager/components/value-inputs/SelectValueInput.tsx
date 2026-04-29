@@ -1,4 +1,4 @@
-import type { AnyVariableValue } from '@repo/engine/variables';
+import { type AnyVariableValue, hasSource } from '@repo/engine/variables';
 import { VariableSelect } from './VariableInput';
 
 interface Props {
@@ -8,7 +8,7 @@ interface Props {
 }
 
 export function SelectValueInput({ value, onChange, options }: Props) {
-  const current = 'source' in value ? value.source : (options[0] ?? '');
+  const current = hasSource(value) ? value.source : (options[0] ?? '');
 
   return (
     <VariableSelect

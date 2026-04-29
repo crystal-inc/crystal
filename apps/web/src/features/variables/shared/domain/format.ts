@@ -1,13 +1,17 @@
 import { isRGBA, rgbaToHex } from '@repo/paint';
-import { type AnyVariableValue, type ResolvedValue, containsReference } from '@repo/engine/variables';
+import {
+  type AnyVariableValue,
+  type ResolvedValue,
+  containsReference,
+  hasParts,
+  hasSource,
+} from '@repo/engine/variables';
 
 /** Convert an AnyVariableValue to its source text representation for editing. */
 export function variableValueToSourceText(value: AnyVariableValue): string {
-  // Primitive value: always has source
-  if ('source' in value && value.source !== undefined) return value.source;
-  // Composite value with whole-composite reference
-  if ('parts' in value && value.parts !== undefined) {
-    const parts = value.parts;
+  if (hasSource(value)) return value.source;
+  if (hasParts(value)) {
+    const parts = (value as { parts: unknown }).parts;
     if (Array.isArray(parts)) {
       return `${parts.length} shadow${parts.length === 1 ? '' : 's'}`;
     }

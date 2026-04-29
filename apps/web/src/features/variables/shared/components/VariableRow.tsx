@@ -2,6 +2,7 @@ import { useMemo, type ReactNode } from 'react';
 import { rgbaToCss, cssToRgba } from '@repo/paint';
 import {
   compatibleTargetsForVariable,
+  hasSource,
   type BindingTarget,
   type Variable,
   type VariableType,
@@ -201,7 +202,7 @@ export function VariableRow({
     // Color pills render as compact round swatches (no name visible) — name
     // is shown on hover via the title attribute + in the tooltip.
     const colorLiteralRgba =
-      variable.type === 'color' && 'source' in variable.value && variable.value.source
+      variable.type === 'color' && hasSource(variable.value) && variable.value.source
         ? cssToRgba(variable.value.source)
         : null;
     if (colorLiteralRgba) {

@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest';
 import { collectReferencedPaths, computeUsageIndex } from '../../src/variables/usage';
 import { createStandaloneSceneGraph, createStandaloneVariableStore } from '../../src/testing';
 import { createNode } from '../../src/nodes/factory';
-import type { Variable } from '../../src/variables/types';
+import type { AnyVariableValue, Variable } from '../../src/variables/types';
 
 describe('collectReferencedPaths', () => {
   it('reference token (pure reference source)', () => {
@@ -15,7 +15,7 @@ describe('collectReferencedPaths', () => {
     expect(collectReferencedPaths({ type: 'number', source: '$foo + $bar.baz' })).toEqual(['foo', 'bar.baz']);
   });
   it('modifier token walks source + modifier.value + modifier.color', () => {
-    const token = {
+    const token: AnyVariableValue = {
       type: 'color',
       source: '{colors.base}',
       modifier: { type: 'mix', value: '0.5', space: 'srgb', color: '{colors.overlay}' },
@@ -23,7 +23,7 @@ describe('collectReferencedPaths', () => {
     expect(collectReferencedPaths(token)).toEqual(['colors.base', 'colors.overlay']);
   });
   it('composite token with parts walks each part source string', () => {
-    const token = {
+    const token: AnyVariableValue = {
       type: 'typography',
       parts: {
         fontFamily: '{font.sans}',
@@ -34,10 +34,6 @@ describe('collectReferencedPaths', () => {
   });
   it('literal source returns empty', () => {
     expect(collectReferencedPaths({ type: 'number', source: '42' })).toEqual([]);
-  });
-  it('non-token plain value returns empty', () => {
-    expect(collectReferencedPaths(null)).toEqual([]);
-    expect(collectReferencedPaths(42)).toEqual([]);
   });
 });
 
