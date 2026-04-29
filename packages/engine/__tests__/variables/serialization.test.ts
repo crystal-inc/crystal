@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import {
-  serializeToken,
-  parseTokenValue,
+  serializeVariableValue,
+  parseVariableValue,
   flattenDTCG,
   unflattenToJSON,
   serializeVariableStore,
@@ -12,91 +12,91 @@ import { createStandaloneVariableStore } from '../../src/testing';
 import type { Variable } from '../../src/variables/types';
 import dtcgFixture from './fixtures/dtcg-export-roundtrip.json';
 
-// --- serializeToken ---
+// --- serializeVariableValue ---
 //
-// serializeToken(token: AnyToken, type) → DTCG $value (unknown)
+// serializeVariableValue(token: AnyVariableValue, type) → DTCG $value (unknown)
 
-describe('serializeToken', () => {
+describe('serializeVariableValue', () => {
   it('color token → hex string', () => {
-    expect(serializeToken({ type: 'color', source: '#ff0000' }, 'color')).toBe('#ff0000');
+    expect(serializeVariableValue({ type: 'color', source: '#ff0000' }, 'color')).toBe('#ff0000');
   });
 
   it('color token with alpha → #rrggbbaa', () => {
-    const result = serializeToken({ type: 'color', source: '#0000ff80' }, 'color');
+    const result = serializeVariableValue({ type: 'color', source: '#0000ff80' }, 'color');
     expect(result).toMatch(/^#[0-9a-f]{8}$/);
     expect(result).toBe('#0000ff80');
   });
 
   it('dimension token with number source → number', () => {
-    expect(serializeToken({ type: 'dimension', source: '16' }, 'dimension')).toBe(16);
+    expect(serializeVariableValue({ type: 'dimension', source: '16' }, 'dimension')).toBe(16);
   });
 
   it('boolean token → boolean', () => {
-    expect(serializeToken({ type: 'boolean', source: 'true' }, 'boolean')).toBe(true);
+    expect(serializeVariableValue({ type: 'boolean', source: 'true' }, 'boolean')).toBe(true);
   });
 
   it('fontFamily token → string', () => {
-    expect(serializeToken({ type: 'fontFamily', source: 'Inter' }, 'fontFamily')).toBe('Inter');
+    expect(serializeVariableValue({ type: 'fontFamily', source: 'Inter' }, 'fontFamily')).toBe('Inter');
   });
 
   it('reference token → {path}', () => {
-    expect(serializeToken({ type: 'color', source: '{color.blue.500}' }, 'color')).toBe('{color.blue.500}');
+    expect(serializeVariableValue({ type: 'color', source: '{color.blue.500}' }, 'color')).toBe('{color.blue.500}');
   });
 
   it('expression token → string as-is', () => {
-    expect(serializeToken({ type: 'dimension', source: '{spacing.base} * 2' }, 'dimension')).toBe('{spacing.base} * 2');
+    expect(serializeVariableValue({ type: 'dimension', source: '{spacing.base} * 2' }, 'dimension')).toBe('{spacing.base} * 2');
   });
 });
 
-// --- parseTokenValue ---
+// --- parseVariableValue ---
 //
-// parseTokenValue(dtcgValue, type) → AnyToken
+// parseVariableValue(dtcgValue, type) → AnyVariableValue
 
-describe('parseTokenValue', () => {
+describe('parseVariableValue', () => {
   it('hex string → color token with source', () => {
-    const result = parseTokenValue('#ff0000', 'color');
+    const result = parseVariableValue('#ff0000', 'color');
     expect(result.type).toBe('color');
     expect((result as any).source).toBe('#ff0000');
   });
 
   it('hex8 string → color token', () => {
-    const result = parseTokenValue('#0000ff80', 'color');
+    const result = parseVariableValue('#0000ff80', 'color');
     expect(result.type).toBe('color');
     expect((result as any).source).toBe('#0000ff80');
   });
 
   it('number → dimension token with source string', () => {
-    const result = parseTokenValue(16, 'dimension');
+    const result = parseVariableValue(16, 'dimension');
     expect(result.type).toBe('dimension');
     expect((result as any).source).toBe('16');
   });
 
   it('boolean → boolean token', () => {
-    const result = parseTokenValue(true, 'boolean');
+    const result = parseVariableValue(true, 'boolean');
     expect(result.type).toBe('boolean');
     expect((result as any).source).toBe('true');
   });
 
   it('string → fontFamily token', () => {
-    const result = parseTokenValue('Inter', 'fontFamily');
+    const result = parseVariableValue('Inter', 'fontFamily');
     expect(result.type).toBe('fontFamily');
     expect((result as any).source).toBe('Inter');
   });
 
   it('{color.blue.500} → color token with reference source', () => {
-    const result = parseTokenValue('{color.blue.500}', 'color');
+    const result = parseVariableValue('{color.blue.500}', 'color');
     expect(result.type).toBe('color');
     expect((result as any).source).toBe('{color.blue.500}');
   });
 
   it('{spacing.base} * 2 → dimension token with expression source', () => {
-    const result = parseTokenValue('{spacing.base} * 2', 'dimension');
+    const result = parseVariableValue('{spacing.base} * 2', 'dimension');
     expect(result.type).toBe('dimension');
     expect((result as any).source).toBe('{spacing.base} * 2');
   });
 
   it('{a} + {b} → dimension token with expression source', () => {
-    const result = parseTokenValue('{a} + {b}', 'dimension');
+    const result = parseVariableValue('{a} + {b}', 'dimension');
     expect(result.type).toBe('dimension');
     expect((result as any).source).toBe('{a} + {b}');
   });
@@ -533,7 +533,7 @@ describe('color modifier round-trip', () => {
     const { variables } = flattenDTCG(json);
     const hover = variables['brand.hover'];
     expect(hover).toBeDefined();
-    // New AnyToken shape: source is the base, modifier holds the operation
+    // New AnyVariableValue shape: source is the base, modifier holds the operation
     const token = hover!.value as any;
     expect(token.type).toBe('color');
     expect(token.source).toBe('{brand.base}');

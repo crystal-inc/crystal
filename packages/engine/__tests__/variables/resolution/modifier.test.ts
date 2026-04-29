@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import type { RGBA } from '@repo/paint';
-import { applyColorModifierDirect, resolveToken } from '../../../src/variables/resolution';
-import type { Variable, AnyToken } from '../../../src/variables/types';
+import { applyColorModifierDirect, resolveVariableValue } from '../../../src/variables/resolution';
+import type { Variable, AnyVariableValue } from '../../../src/variables/types';
 
 const RED: RGBA = { r: 1, g: 0, b: 0, a: 1 };
 const BLUE: RGBA = { r: 0, g: 0, b: 1, a: 1 };
@@ -69,14 +69,14 @@ describe('applyColorModifierDirect', () => {
   });
 });
 
-describe('resolveToken — color with modifier', () => {
+describe('resolveVariableValue — color with modifier', () => {
   it('resolves a color token with alpha modifier (literal source)', () => {
-    const token: AnyToken = {
+    const token: AnyVariableValue = {
       type: 'color',
       source: '#ff0000',
       modifier: { type: 'alpha', value: '0.5', space: 'srgb' },
     };
-    const resolved = resolveToken(token, 'color', new Map());
+    const resolved = resolveVariableValue(token, 'color', new Map());
     expect(resolved).toEqual({ r: 1, g: 0, b: 0, a: 0.5 });
   });
 
@@ -88,13 +88,13 @@ describe('resolveToken — color with modifier', () => {
       value: { type: 'color', source: '#ff0000' },
     });
 
-    const token: AnyToken = {
+    const token: AnyVariableValue = {
       type: 'color',
       source: '{brand.primary}',
       modifier: { type: 'alpha', value: '0.4', space: 'srgb' },
     };
 
-    const resolved = resolveToken(token, 'color', ctx);
+    const resolved = resolveVariableValue(token, 'color', ctx);
     expect(resolved).toEqual({ r: 1, g: 0, b: 0, a: 0.4 });
   });
 
@@ -106,13 +106,13 @@ describe('resolveToken — color with modifier', () => {
       value: { type: 'number', source: '0.7' },
     });
 
-    const token: AnyToken = {
+    const token: AnyVariableValue = {
       type: 'color',
       source: '#ff0000',
       modifier: { type: 'alpha', value: '{alpha.hover}', space: 'srgb' },
     };
 
-    const resolved = resolveToken(token, 'color', ctx);
+    const resolved = resolveVariableValue(token, 'color', ctx);
     expect(resolved).toEqual({ r: 1, g: 0, b: 0, a: 0.7 });
   });
 
@@ -124,13 +124,13 @@ describe('resolveToken — color with modifier', () => {
       value: { type: 'color', source: '#ffffff' },
     });
 
-    const token: AnyToken = {
+    const token: AnyVariableValue = {
       type: 'color',
       source: '#ff0000',
       modifier: { type: 'mix', value: '0.5', space: 'srgb', color: '{palette.white}' },
     };
 
-    const resolved = resolveToken(token, 'color', ctx) as RGBA;
+    const resolved = resolveVariableValue(token, 'color', ctx) as RGBA;
     // Mixing red with white at 0.5 — red stays at 1, green/blue rise.
     expect(resolved.r).toBeCloseTo(1, 3);
     expect(resolved.g).toBeGreaterThan(0);
@@ -138,29 +138,29 @@ describe('resolveToken — color with modifier', () => {
   });
 
   it('returns undefined when source fails to resolve', () => {
-    const token: AnyToken = {
+    const token: AnyVariableValue = {
       type: 'color',
       source: '{missing}',
       modifier: { type: 'alpha', value: '0.5', space: 'srgb' },
     };
-    expect(resolveToken(token, 'color', new Map())).toBeUndefined();
+    expect(resolveVariableValue(token, 'color', new Map())).toBeUndefined();
   });
 
   it('returns undefined when modifier amount fails to resolve', () => {
-    const token: AnyToken = {
+    const token: AnyVariableValue = {
       type: 'color',
       source: '#ff0000',
       modifier: { type: 'alpha', value: '{missing}', space: 'srgb' },
     };
-    expect(resolveToken(token, 'color', new Map())).toBeUndefined();
+    expect(resolveVariableValue(token, 'color', new Map())).toBeUndefined();
   });
 
   it('returns undefined when mix color fails to resolve', () => {
-    const token: AnyToken = {
+    const token: AnyVariableValue = {
       type: 'color',
       source: '#ff0000',
       modifier: { type: 'mix', value: '0.5', space: 'srgb', color: '{missing}' },
     };
-    expect(resolveToken(token, 'color', new Map())).toBeUndefined();
+    expect(resolveVariableValue(token, 'color', new Map())).toBeUndefined();
   });
 });

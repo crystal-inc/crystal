@@ -1,16 +1,16 @@
-import type { VariableType, AnyToken } from './types';
+import type { VariableType, AnyVariableValue } from './types';
 
 export type ValidationResult = { ok: true } | { ok: false; reason: string };
 
 /**
- * Validate an AnyToken about to be assigned to a variable of the given type.
+ * Validate an AnyVariableValue about to be assigned to a variable of the given type.
  * Checks structural invariants:
  * - Modifier only allowed on color tokens.
  * - Composite tokens must have either `source` or `parts`, not both.
  * - Source strings must be non-empty.
  */
-export function validateToken(type: VariableType, token: AnyToken): ValidationResult {
-  const t = token as Record<string, unknown>;
+export function validateVariableValue(type: VariableType, value: AnyVariableValue): ValidationResult {
+  const t = value as Record<string, unknown>;
 
   // Type must match
   if (t.type !== type) {

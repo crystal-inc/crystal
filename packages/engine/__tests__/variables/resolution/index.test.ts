@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
-import { resolveToken, resolveFromContext, resolveCompositeToken } from '../../../src/variables/resolution';
-import type { Variable, TypographyParts, BoxShadowPart, BorderParts, VariableType, AnyToken, CompositeVariableType } from '../../../src/variables/types';
+import { resolveVariableValue, resolveFromContext, resolveCompositeVariableValue } from '../../../src/variables/resolution';
+import type { Variable, TypographyParts, BoxShadowPart, BorderParts, VariableType, AnyVariableValue, CompositeVariableType } from '../../../src/variables/types';
 
 function makeContext(vars: Record<string, Variable>): Map<string, Variable> {
   return new Map(Object.entries(vars));
@@ -17,35 +17,35 @@ function colorVar(name: string, rgba: { r: number; g: number; b: number; a: numb
 }
 
 function refVar(name: string, type: VariableType, path: string): Variable {
-  return { name, type, value: { type, source: `{${path}}` } as AnyToken };
+  return { name, type, value: { type, source: `{${path}}` } as AnyVariableValue };
 }
 
 function exprVar(name: string, expr: string): Variable {
   return { name, type: 'dimension', value: { type: 'dimension', source: expr } };
 }
 
-describe('resolveToken', () => {
+describe('resolveVariableValue', () => {
   it('resolves dimension literal', () => {
-    const token: AnyToken = { type: 'dimension', source: '16' };
-    const result = resolveToken(token, 'dimension', new Map());
+    const token: AnyVariableValue = { type: 'dimension', source: '16' };
+    const result = resolveVariableValue(token, 'dimension', new Map());
     expect(result).toBe(16);
   });
 
   it('resolves color literal', () => {
-    const token: AnyToken = { type: 'color', source: '#ff0000' };
-    const result = resolveToken(token, 'color', new Map());
+    const token: AnyVariableValue = { type: 'color', source: '#ff0000' };
+    const result = resolveVariableValue(token, 'color', new Map());
     expect(result).toMatchObject({ r: 1, g: 0, b: 0, a: 1 });
   });
 
   it('resolves boolean literal', () => {
-    const token: AnyToken = { type: 'boolean', source: 'true' };
-    const result = resolveToken(token, 'boolean', new Map());
+    const token: AnyVariableValue = { type: 'boolean', source: 'true' };
+    const result = resolveVariableValue(token, 'boolean', new Map());
     expect(result).toBe(true);
   });
 
   it('resolves string literal', () => {
-    const token: AnyToken = { type: 'string', source: 'Inter' };
-    const result = resolveToken(token, 'string', new Map());
+    const token: AnyVariableValue = { type: 'string', source: 'Inter' };
+    const result = resolveVariableValue(token, 'string', new Map());
     expect(result).toBe('Inter');
   });
 });
@@ -120,7 +120,7 @@ describe('resolveFromContext', () => {
   });
 });
 
-describe('resolveCompositeToken — typography', () => {
+describe('resolveCompositeVariableValue — typography', () => {
   it('resolves typography with all literal values', () => {
     const parts: TypographyParts = {
       fontFamily: 'Inter',
@@ -129,8 +129,8 @@ describe('resolveCompositeToken — typography', () => {
       lineHeight: '24',
       letterSpacing: '0',
     };
-    const token: AnyToken = { type: 'typography', parts };
-    const result = resolveCompositeToken(token, 'typography', new Map(), new Set());
+    const token: AnyVariableValue = { type: 'typography', parts };
+    const result = resolveCompositeVariableValue(token, 'typography', new Map(), new Set());
     expect(result).toEqual({
       fontFamily: 'Inter', fontSize: 16, fontWeight: 400,
       lineHeight: 24, letterSpacing: 0,
@@ -149,8 +149,8 @@ describe('resolveCompositeToken — typography', () => {
       lineHeight: '{size.md} * 1.5',
       letterSpacing: '0',
     };
-    const token: AnyToken = { type: 'typography', parts };
-    const result = resolveCompositeToken(token, 'typography', ctx, new Set());
+    const token: AnyVariableValue = { type: 'typography', parts };
+    const result = resolveCompositeVariableValue(token, 'typography', ctx, new Set());
     expect(result).toEqual({
       fontFamily: 'Inter', fontSize: 16, fontWeight: 400,
       lineHeight: 24, letterSpacing: 0,
@@ -167,13 +167,13 @@ describe('resolveCompositeToken — typography', () => {
       textCase: 'uppercase',
       textDecoration: 'underline',
     };
-    const token: AnyToken = { type: 'typography', parts };
-    const result = resolveCompositeToken(token, 'typography', new Map(), new Set());
+    const token: AnyVariableValue = { type: 'typography', parts };
+    const result = resolveCompositeVariableValue(token, 'typography', new Map(), new Set());
     expect(result).toMatchObject({ textCase: 'uppercase', textDecoration: 'underline' });
   });
 });
 
-describe('resolveCompositeToken — boxShadow', () => {
+describe('resolveCompositeVariableValue — boxShadow', () => {
   it('resolves single shadow', () => {
     const part: BoxShadowPart = {
       type: 'dropShadow',
@@ -183,8 +183,8 @@ describe('resolveCompositeToken — boxShadow', () => {
       spread: '0',
       color: '#00000033',
     };
-    const token: AnyToken = { type: 'boxShadow', parts: part };
-    const result = resolveCompositeToken(token, 'boxShadow', new Map(), new Set());
+    const token: AnyVariableValue = { type: 'boxShadow', parts: part };
+    const result = resolveCompositeVariableValue(token, 'boxShadow', new Map(), new Set());
     expect(result).toMatchObject({
       x: 0, y: 4, blur: 8, spread: 0, type: 'dropShadow',
     });
@@ -196,22 +196,22 @@ describe('resolveCompositeToken — boxShadow', () => {
       { type: 'dropShadow', x: '0', y: '2', blur: '4', spread: '0', color: '#0000001a' },
       { type: 'dropShadow', x: '0', y: '4', blur: '8', spread: '0', color: '#00000033' },
     ];
-    const token: AnyToken = { type: 'boxShadow', parts };
-    const result = resolveCompositeToken(token, 'boxShadow', new Map(), new Set());
+    const token: AnyVariableValue = { type: 'boxShadow', parts };
+    const result = resolveCompositeVariableValue(token, 'boxShadow', new Map(), new Set());
     expect(Array.isArray(result)).toBe(true);
     expect((result as unknown[]).length).toBe(2);
   });
 });
 
-describe('resolveCompositeToken — border', () => {
+describe('resolveCompositeVariableValue — border', () => {
   it('resolves border', () => {
     const parts: BorderParts = {
       color: '#000000ff',
       width: '1',
       style: 'solid',
     };
-    const token: AnyToken = { type: 'border', parts };
-    const result = resolveCompositeToken(token, 'border', new Map(), new Set());
+    const token: AnyVariableValue = { type: 'border', parts };
+    const result = resolveCompositeVariableValue(token, 'border', new Map(), new Set());
     expect(result).toMatchObject({ width: 1, style: 'solid' });
     expect((result as any).color).toMatchObject({ r: 0, g: 0, b: 0, a: 1 });
   });
@@ -234,8 +234,8 @@ describe('cycle-detection is per-branch, not per-tree', () => {
       lineHeight: '{size.md}',
       letterSpacing: '0',
     };
-    const token: AnyToken = { type: 'typography', parts };
-    expect(resolveCompositeToken(token, 'typography', ctx, new Set())).toEqual({
+    const token: AnyVariableValue = { type: 'typography', parts };
+    expect(resolveCompositeVariableValue(token, 'typography', ctx, new Set())).toEqual({
       fontFamily: 'Inter',
       fontSize: 16,
       fontWeight: 400,
@@ -252,8 +252,8 @@ describe('cycle-detection is per-branch, not per-tree', () => {
       { type: 'dropShadow', x: '0', y: '2', blur: '4', spread: '0', color: '{brand.red}' },
       { type: 'dropShadow', x: '0', y: '8', blur: '16', spread: '0', color: '{brand.red}' },
     ];
-    const token: AnyToken = { type: 'boxShadow', parts };
-    const result = resolveCompositeToken(token, 'boxShadow', ctx, new Set()) as Array<{ color: { r: number } }>;
+    const token: AnyVariableValue = { type: 'boxShadow', parts };
+    const result = resolveCompositeVariableValue(token, 'boxShadow', ctx, new Set()) as Array<{ color: { r: number } }>;
     expect(result).toHaveLength(2);
     expect(result[0]!.color.r).toBeCloseTo(1, 2);
     expect(result[1]!.color.r).toBeCloseTo(1, 2);

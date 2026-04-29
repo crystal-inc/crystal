@@ -84,9 +84,9 @@ export type ModifiableType = 'color';
 export type ModifierFor<T extends ModifiableType> =
   T extends 'color' ? ColorModifier : never;
 
-export type PrimitiveTokenType = Exclude<VariableType, CompositeVariableType>;
+export type PrimitiveVariableType = Exclude<VariableType, CompositeVariableType>;
 
-export type PrimitiveToken<T extends PrimitiveTokenType> =
+export type PrimitiveVariableValue<T extends PrimitiveVariableType> =
   T extends ModifiableType
     ? { type: T; source: string; modifier?: ModifierFor<T> }
     : { type: T; source: string; modifier?: never };
@@ -125,44 +125,44 @@ export type PartsFor<T extends CompositeVariableType> =
   : T extends 'boxShadow' ? BoxShadowPart | BoxShadowPart[]
   : never;
 
-export type CompositeToken<T extends CompositeVariableType> = {
+export type CompositeVariableValue<T extends CompositeVariableType> = {
   type: T;
 } & (
   | { source: string; parts?: never }
   | { parts: PartsFor<T>; source?: never }
 );
 
-export type AnyToken =
-  | PrimitiveToken<'color'>
-  | PrimitiveToken<'dimension'>
-  | PrimitiveToken<'sizing'>
-  | PrimitiveToken<'spacing'>
-  | PrimitiveToken<'borderRadius'>
-  | PrimitiveToken<'borderWidth'>
-  | PrimitiveToken<'fontSize'>
-  | PrimitiveToken<'lineHeight'>
-  | PrimitiveToken<'letterSpacing'>
-  | PrimitiveToken<'paragraphSpacing'>
-  | PrimitiveToken<'paragraphIndent'>
-  | PrimitiveToken<'fontFamily'>
-  | PrimitiveToken<'fontWeight'>
-  | PrimitiveToken<'textCase'>
-  | PrimitiveToken<'textDecoration'>
-  | PrimitiveToken<'opacity'>
-  | PrimitiveToken<'number'>
-  | PrimitiveToken<'boolean'>
-  | PrimitiveToken<'string'>
-  | PrimitiveToken<'asset'>
-  | PrimitiveToken<'other'>
-  | CompositeToken<'typography'>
-  | CompositeToken<'border'>
-  | CompositeToken<'boxShadow'>;
+export type AnyVariableValue =
+  | PrimitiveVariableValue<'color'>
+  | PrimitiveVariableValue<'dimension'>
+  | PrimitiveVariableValue<'sizing'>
+  | PrimitiveVariableValue<'spacing'>
+  | PrimitiveVariableValue<'borderRadius'>
+  | PrimitiveVariableValue<'borderWidth'>
+  | PrimitiveVariableValue<'fontSize'>
+  | PrimitiveVariableValue<'lineHeight'>
+  | PrimitiveVariableValue<'letterSpacing'>
+  | PrimitiveVariableValue<'paragraphSpacing'>
+  | PrimitiveVariableValue<'paragraphIndent'>
+  | PrimitiveVariableValue<'fontFamily'>
+  | PrimitiveVariableValue<'fontWeight'>
+  | PrimitiveVariableValue<'textCase'>
+  | PrimitiveVariableValue<'textDecoration'>
+  | PrimitiveVariableValue<'opacity'>
+  | PrimitiveVariableValue<'number'>
+  | PrimitiveVariableValue<'boolean'>
+  | PrimitiveVariableValue<'string'>
+  | PrimitiveVariableValue<'asset'>
+  | PrimitiveVariableValue<'other'>
+  | CompositeVariableValue<'typography'>
+  | CompositeVariableValue<'border'>
+  | CompositeVariableValue<'boxShadow'>;
 
 // --- Variable ---
 
 export interface Variable {
   name: string;
-  value: AnyToken;
+  value: AnyVariableValue;
   type: VariableType;
   description?: string;
   scopes?: string[];
@@ -263,8 +263,8 @@ export type VariableScope = DimensionScope | ColorScope | StringScope | GeneralS
 
 // --- Defaults ---
 
-/** Default AnyToken for each variable type. */
-export function getDefaultToken(type: VariableType): AnyToken {
+/** Default AnyVariableValue for each variable type. */
+export function getDefaultVariableValue(type: VariableType): AnyVariableValue {
   switch (type) {
     case 'color':
       return { type: 'color', source: '#000000ff' };
@@ -312,7 +312,7 @@ export function getDefaultToken(type: VariableType): AnyToken {
     default:
       // Defensive fallback — legacy workspaces may have stored variables
       // with a type field no longer carried. Return a benign empty string token.
-      return { type: 'string', source: '' } as AnyToken;
+      return { type: 'string', source: '' } as AnyVariableValue;
   }
 }
 
