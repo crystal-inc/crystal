@@ -15,8 +15,6 @@ export {
   unflattenToJSON,
   serializeToken,
   parseTokenValue,
-  serializeTypedValue,
-  parseTypedValue,
   serializeVariableStore,
   deserializeIntoVariableStore,
   dtcgToInternalType,

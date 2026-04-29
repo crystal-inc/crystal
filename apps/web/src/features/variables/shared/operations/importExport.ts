@@ -4,7 +4,7 @@
  * Export serializes the active doc's VariableStore to DTCG JSON and
  * streams the file to the user's downloads. Import parses either a
  * full serialized-variable-store shape (older exports) or a DTCG token
- * tree (Tokens Studio format) and writes it into the doc.
+ * tree (DTCG nested format) and writes it into the doc.
  *
  * Imports wipe any existing sets/modes/collections and replace them with
  * the imported contents inside a single labeled transaction so Cmd+Z

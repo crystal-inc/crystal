@@ -14,8 +14,8 @@ interface SetRowProps {
   badge?: string;
   /**
    * Per-set status from VariableStore. When undefined, no indicator is shown.
-   * Renders a Tokens-Studio-style icon: Check (enabled), horizontal Minus
-   * (source), dimmed empty (disabled).
+   * Renders a status icon: Check (enabled), horizontal Minus (source),
+   * dimmed empty (disabled).
    */
   status?: SetStatus;
   /**

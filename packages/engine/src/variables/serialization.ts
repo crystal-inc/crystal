@@ -20,14 +20,14 @@ import {
 
 // --- DTCG/TS ↔ internal type mapping ---
 //
-// Tokens Studio and some DTCG dialects use plural type names (`fontSizes`,
-// `lineHeights`, etc.) plus a few legacy aliases (`text`). Our internal
-// `VariableType` uses singular. These two helpers translate both ways so the
-// rest of the serializer operates on the canonical internal names.
+// Some DTCG dialects use plural type names (`fontSizes`, `lineHeights`, etc.)
+// plus a few legacy aliases (`text`). Our internal `VariableType` uses
+// singular. These two helpers translate both ways so the rest of the
+// serializer operates on the canonical internal names.
 //
-// W3C DTCG calls the shadow type `shadow` while Tokens Studio uses
-// `boxShadow` — we accept either on import and emit `boxShadow` to keep
-// round-trips with Tokens Studio clean.
+// W3C DTCG calls the shadow type `shadow` while some DTCG dialects use
+// `boxShadow` — we accept either on import and emit `boxShadow` for
+// ecosystem compatibility.
 
 /** DTCG/TS $type → our internal VariableType. */
 const DTCG_TO_INTERNAL: Record<string, VariableType> = {
@@ -49,8 +49,7 @@ const INTERNAL_TO_DTCG: Partial<Record<VariableType, string>> = {
 
 /**
  * Token types we don't carry. Surfaced through `ImportReport.skipped` so the
- * UI can show the user exactly what was dropped from a Tokens Studio / DTCG
- * import.
+ * UI can show the user exactly what was dropped from a DTCG import.
  */
 const SKIPPED_DTCG_TYPES = new Set(['duration', 'cubicBezier', 'transition', 'gradient']);
 
@@ -305,13 +304,12 @@ function parseBorderParts(obj: Record<string, unknown>): BorderParts {
   return parts;
 }
 
-// --- Color modifier (studio.tokens.modify) ---
+// --- Color modifier ($extensions.studio.tokens.modify) ---
 //
-// Tokens Studio stores post-processing color operations (lighten/darken/
-// alpha/mix) at `$extensions.studio.tokens.modify`. The `$value` holds the
-// base color (raw / reference / expression) and the extension carries the
-// operation so that tooling ignorant of modifiers still sees a plausible
-// base color.
+// The DTCG `$extensions.studio.tokens.modify` field stores post-processing
+// color operations (lighten/darken/alpha/mix). The `$value` holds the base
+// color (raw / reference / expression) and the extension carries the operation
+// so that tooling ignorant of modifiers still sees a plausible base color.
 //
 // On import: when a `color` token has a modify extension, set modifier on the token.
 // On export: when the token has a modifier, emit the operation under the extension.
@@ -694,13 +692,3 @@ export function deserializeIntoVariableStore(
   return report;
 }
 
-// Legacy compat exports used by web app (parseTypedValue / serializeTypedValue)
-// These bridge the old TypedValue serialization format to the new Token format.
-
-export function parseTypedValue(value: unknown, type: VariableType): AnyToken {
-  return parseTokenValue(value, type);
-}
-
-export function serializeTypedValue(token: AnyToken, type: VariableType): unknown {
-  return serializeToken(token, type);
-}

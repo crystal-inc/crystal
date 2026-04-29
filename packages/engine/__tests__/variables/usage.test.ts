@@ -5,16 +5,16 @@ import { createNode } from '../../src/nodes/factory';
 import type { Variable } from '../../src/variables/types';
 
 describe('collectReferencedPaths', () => {
-  it('reference TypedValue', () => {
+  it('reference token', () => {
     expect(collectReferencedPaths({ kind: 'reference', path: 'a.b' })).toEqual(['a.b']);
   });
-  it('expression TypedValue — curly refs', () => {
+  it('expression token — curly refs', () => {
     expect(collectReferencedPaths({ kind: 'expression', expr: '{x} + {y.z} * 2' })).toEqual(['x', 'y.z']);
   });
-  it('expression TypedValue — dollar refs', () => {
+  it('expression token — dollar refs', () => {
     expect(collectReferencedPaths({ kind: 'expression', expr: '$foo + $bar.baz' })).toEqual(['foo', 'bar.baz']);
   });
-  it('raw value with nested TypedValues (composite)', () => {
+  it('raw value with nested tokens (composite)', () => {
     const composite = {
       kind: 'raw',
       value: {
@@ -24,7 +24,7 @@ describe('collectReferencedPaths', () => {
     };
     expect(collectReferencedPaths(composite)).toEqual(['colors.red']);
   });
-  it('array of TypedValues (multi-shadow)', () => {
+  it('array of tokens (multi-shadow)', () => {
     const value = [
       { color: { kind: 'reference', path: 'shadow.1' } },
       { color: { kind: 'reference', path: 'shadow.2' } },
@@ -37,7 +37,7 @@ describe('collectReferencedPaths', () => {
   it('ignores unknown kind', () => {
     expect(collectReferencedPaths({ kind: 'mystery', payload: 'x' })).toEqual([]);
   });
-  it('modifier TypedValue walks base + mixWith', () => {
+  it('modifier token walks base + mixWith', () => {
     const modifier = {
       kind: 'modifier',
       base: { kind: 'reference', path: 'colors.base' },

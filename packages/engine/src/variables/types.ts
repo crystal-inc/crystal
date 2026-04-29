@@ -66,7 +66,7 @@ export type ColorSpace = 'srgb' | 'hsl' | 'lch' | 'p3';
 
 /**
  * A post-processing modifier applied to a base color token to produce a
- * derived color. Matches Tokens Studio's `$extensions.studio.tokens.modify`
+ * derived color. Matches the DTCG `$extensions.studio.tokens.modify`
  * convention on export.
  *
  * `value` is itself a source string so modifiers can reference other
@@ -343,12 +343,12 @@ export function isDimensionSubtype(type: string): type is DimensionSubtype {
   return (DIMENSION_SUBTYPES as readonly string[]).includes(type);
 }
 
-// --- Import report (DTCG / Tokens Studio import) ---
+// --- Import report (DTCG import) ---
 //
-// Some legacy / unsupported token types surface when importing files written
-// for Tokens Studio or W3C DTCG. The importer skips them or migrates them to
-// the closest current type, and reports back so the UI can surface what was
-// dropped or changed. See `flattenDTCG` / `deserializeIntoVariableStore`.
+// Some legacy / unsupported token types surface when importing DTCG files.
+// The importer skips them or migrates them to the closest current type, and
+// reports back so the UI can surface what was dropped or changed.
+// See `flattenDTCG` / `deserializeIntoVariableStore`.
 
 export interface ImportSkippedEntry {
   /** Dotted token path inside the source set. */
@@ -381,7 +381,7 @@ export interface SerializedVariableStore {
   modes: Record<string, VariableMode>;
   collections: Record<string, VariableCollection>;
   activeModes: Record<string, string>;  // collectionId → modeId
-  /** Tokens Studio-style metadata carried through export/import. */
+  /** DTCG metadata carried through export/import. */
   metadata?: {
     /** Base font size (px) for rem-unit resolution. Defaults to 16. */
     baseFontSize?: number;
