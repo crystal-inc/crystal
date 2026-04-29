@@ -1,10 +1,9 @@
 import { useState } from 'react';
 import { rgbaToHex8, hexToRgba, cssToRgba, type Paint, type RGBA } from '@repo/paint';
 import { ColorSwatch, ColorPickerPopover } from '@repo/ui-kit/color';
-import type { PrimitiveVariableValue } from '@repo/engine/variables';
+import { type PrimitiveVariableValue, PURE_REF_RE, HAS_BRACE_RE } from '@repo/engine/variables';
 import { ColorModifierEditor } from './ColorModifierEditor';
 import { VariableInput } from './VariableInput';
-import { PURE_REF_RE, HAS_BRACE_RE } from '@/features/variables/shared/constants/refPatterns';
 
 interface Props {
   value: PrimitiveVariableValue<'color'>;

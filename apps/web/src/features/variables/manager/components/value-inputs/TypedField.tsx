@@ -1,9 +1,12 @@
-import type { PrimitiveVariableValue, PrimitiveVariableType } from '@repo/engine/variables';
-import { getDefaultVariableValue } from '@repo/engine/variables';
+import {
+  type PrimitiveVariableValue,
+  type PrimitiveVariableType,
+  getDefaultVariableValue,
+  PURE_REF_RE,
+} from '@repo/engine/variables';
 import { rgbaToCss, cssToRgba, rgbaToHex, BLACK } from '@repo/paint';
 import { ReferenceInput } from '@/features/variables/shared/components/ReferenceInput';
 import { VariableInput } from './VariableInput';
-import { PURE_REF_RE } from '@/features/variables/shared/constants/refPatterns';
 
 const fieldClass = 'flex-1 min-w-0';
 

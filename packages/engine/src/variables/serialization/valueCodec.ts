@@ -9,8 +9,7 @@ import {
   type ColorSpace,
 } from '../types';
 import { isCompositeType } from '../helpers';
-
-export const PURE_REF_RE = /^\{[^{}]+\}$/;
+import { PURE_REF_RE } from '../source/refPatterns';
 
 // --- DTCG/TS ↔ internal type mapping ---
 //

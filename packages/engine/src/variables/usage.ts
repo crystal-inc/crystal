@@ -1,7 +1,6 @@
 import type { BaseNode } from '../nodes/types';
 import type { VariableSet } from './types';
-
-const PURE_REF_RE = /^\{[^{}]+\}$/;
+import { PURE_REF_RE, REF_IN_SOURCE_RE } from './source/refPatterns';
 
 /** Minimal store surface consumed by `computeUsageIndex`. Compatible with
  *  both the legacy engine VariableStore and the Y-backed @repo/workspace one. */
@@ -31,11 +30,7 @@ export interface UsageInfo {
 
 // --- Reference extraction ---
 
-// Matches `{dot.path}` — dots, underscores, hyphens, and digits are
-// allowed in segments (must start with a letter/underscore).
-const REF_IN_SOURCE_RE = /\{([^}]+)\}/g;
-
-// Also matches `$dot.path` syntax in expression strings
+// `$dot.path` syntax fallback used in some expression strings (no enclosing braces)
 const DOLLAR_REF_RE = /\$([A-Za-z_][\w-]*(?:\.[A-Za-z_][\w-]*)*)/g;
 
 function extractSourceRefs(src: string): string[] {
