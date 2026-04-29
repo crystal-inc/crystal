@@ -3,10 +3,9 @@ import { getDefaultToken } from '@repo/engine/variables';
 import { rgbaToCss, cssToRgba, rgbaToHex, BLACK } from '@repo/paint';
 import { ReferenceInput } from '@/features/variables/shared/components/ReferenceInput';
 import { VariableInput } from './VariableInput';
+import { PURE_REF_RE } from '@/features/variables/shared/constants/refPatterns';
 
 const fieldClass = 'flex-1 min-w-0';
-
-const PURE_REF_RE = /^\{([^{}]+)\}$/;
 
 export function ColorField({
   token,

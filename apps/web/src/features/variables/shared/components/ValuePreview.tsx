@@ -1,13 +1,11 @@
 import { rgbaToCss, rgbaToHex, cssToRgba } from '@repo/paint';
 import type { AnyToken, Variable } from '@repo/engine/variables';
 import { useResolvedValue } from '../hooks';
+import { PURE_REF_RE, HAS_BRACE_RE } from '../constants/refPatterns';
 
 interface ValuePreviewProps {
   variable: Variable;
 }
-
-const PURE_REF_RE = /^\{([^{}]+)\}$/;
-const HAS_BRACE_RE = /\{/;
 
 function isReference(token: AnyToken): string | null {
   if (!('source' in token) || !token.source) return null;
