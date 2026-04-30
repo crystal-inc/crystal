@@ -13,12 +13,44 @@ import { hasComponent } from '../nodes/guards';
  * (else stroke); fontSize/lineHeight/etc. → text fields only; borderWidth →
  * stroke.width (requires a stroke to exist). Equivalent to the first element
  * of `compatibleTargetsForVariable(node, type)`.
+ *
+ * Use {@link defaultTargetsForVariable} when the caller wants the full
+ * left-click default (fan-outs for `sizing` / `borderWidth`).
  */
 export function defaultTargetForVariable(
   node: BaseNode,
   variableType: VariableType,
 ): BindingTarget | undefined {
   return compatibleTargetsForVariable(node, variableType)[0];
+}
+
+/**
+ * Returns the targets that a click-without-explicit-target apply should
+ * fan out to. Mirrors Tokens Studio's behaviour:
+ *
+ *   - `sizing`      → both `transform.width` AND `transform.height` (TS "all")
+ *   - `borderWidth` → every stroke's `width` (TS "all sides" — one binding per stroke)
+ *   - everything else → a single-element array carrying the heuristic default
+ *     (or `[]` when no compatible target exists on this node)
+ *
+ * Right-click "Apply as …" overrides bypass this and pass an explicit
+ * `target` to `applyVariable`.
+ */
+export function defaultTargetsForVariable(
+  node: BaseNode,
+  variableType: VariableType,
+): BindingTarget[] {
+  if (variableType === 'sizing') {
+    return [
+      { kind: 'transform', field: 'width' },
+      { kind: 'transform', field: 'height' },
+    ];
+  }
+  if (variableType === 'borderWidth') {
+    return compatibleTargetsForVariable(node, variableType);
+  }
+  const first = compatibleTargetsForVariable(node, variableType)[0];
+  return first ? [first] : [];
 }
 
 /**

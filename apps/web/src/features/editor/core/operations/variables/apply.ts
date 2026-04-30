@@ -29,7 +29,7 @@ import { hasComponent } from '@repo/engine/nodes';
 import type { BaseNode } from '@repo/engine/nodes';
 import {
   bindingTargetKey,
-  defaultTargetForVariable,
+  defaultTargetsForVariable,
   isCompositeType,
   writeResolvedValue,
   resolvedValueToParsedLiteral,
@@ -39,7 +39,6 @@ import {
   type VariableType,
 } from '@repo/engine/variables';
 import {
-  writeBindingEntry,
   writeBindingEntries,
   clearBindingEntry,
   clearBindingEntries,
@@ -176,15 +175,27 @@ export function applyVariable(
     return true;
   }
 
-  // Atomic.
-  const target = options?.target ?? defaultTargetForVariable(node, variable.type);
-  if (!target) return false;
+  // Atomic. Without an explicit `target` the apply fans out to every
+  // default target (e.g. `sizing` → width AND height; `borderWidth` → every
+  // stroke). With an explicit target we honour the right-click "Apply as …"
+  // selection and bind that single slot.
+  const targets = options?.target ? [options.target] : defaultTargetsForVariable(node, variable.type);
+  if (targets.length === 0) return false;
 
-  writeBindingEntry(graph, nodeId, target, variable.name);
+  writeBindingEntries(
+    graph,
+    nodeId,
+    targets.map((target) => ({ target, variablePath: variable.name })),
+  );
+
   const resolved = ctx.variableStore.resolve(variable.name);
   if (resolved !== undefined) {
     const literal = resolvedValueToParsedLiteral(resolved);
-    if (literal !== null) writeResolvedValue(graph, nodeId, target, literal);
+    if (literal !== null) {
+      for (const target of targets) {
+        writeResolvedValue(graph, nodeId, target, literal);
+      }
+    }
   }
   return true;
 }
@@ -210,9 +221,12 @@ export function removeVariable(
     return true;
   }
 
-  const target = options?.target ?? defaultTargetForVariable(node, variable.type);
-  if (!target) return false;
-  clearBindingEntry(graph, nodeId, bindingTargetKey(target));
+  // Multi-default atomic types (sizing → W+H, borderWidth → every stroke)
+  // need every default target's binding cleared in one batch — clearing
+  // only the first would leave the variable applied to the rest.
+  const targets = options?.target ? [options.target] : defaultTargetsForVariable(node, variable.type);
+  if (targets.length === 0) return false;
+  clearBindingEntries(graph, nodeId, targets.map(bindingTargetKey));
   return true;
 }
 
@@ -249,8 +263,8 @@ export function canApplyVariable(
     return planForVariable(node, variable).length > 0;
   }
 
-  const target = options?.target ?? defaultTargetForVariable(node, variable.type);
-  return target !== undefined;
+  if (options?.target) return true;
+  return defaultTargetsForVariable(node, variable.type).length > 0;
 }
 
 /**
@@ -283,7 +297,12 @@ export function isVariableApplied(
     );
   }
 
-  const target = options?.target ?? defaultTargetForVariable(node, variable.type);
-  if (!target) return false;
-  return bindings[bindingTargetKey(target)]?.variablePath === variable.name;
+  // Multi-default atomic: ALL fan-out targets must be bound for the toggle
+  // to consider the variable "applied" (otherwise click again should bind
+  // the missing slot, not unbind the present one).
+  const targets = options?.target ? [options.target] : defaultTargetsForVariable(node, variable.type);
+  if (targets.length === 0) return false;
+  return targets.every(
+    (target) => bindings[bindingTargetKey(target)]?.variablePath === variable.name,
+  );
 }

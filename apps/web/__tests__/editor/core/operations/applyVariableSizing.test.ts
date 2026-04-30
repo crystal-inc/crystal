@@ -129,4 +129,21 @@ describe('applyVariable — sizing/color parity', () => {
       expect(page.sceneGraph.getNode(rect.id)?.components.transform.width).toBe(expectedPx);
     });
   });
+
+  // Tokens-Studio parity: left-click apply (no explicit target) for `sizing`
+  // fans out to BOTH transform.width AND transform.height.
+  it('sizing default apply binds both width AND height', () => {
+    const page = doc.getPages()[0]!;
+    const rect = createNode('rect', { x: 0, y: 0, width: 50, height: 50 });
+    page.sceneGraph.addNode(rect);
+
+    applyVariable(rect.id, { name: 'size.lg', type: 'sizing' }, { variableStore: doc.variableStore });
+
+    const stored = page.sceneGraph.getNode(rect.id);
+    expect(stored?.components.transform.width).toBe(120);
+    expect(stored?.components.transform.height).toBe(120);
+    const bindings = stored?.components.variableBindings?.bindings ?? {};
+    expect(bindings['transform:width']?.variablePath).toBe('size.lg');
+    expect(bindings['transform:height']?.variablePath).toBe('size.lg');
+  });
 });

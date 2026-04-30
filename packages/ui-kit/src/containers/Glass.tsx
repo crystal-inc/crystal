@@ -36,6 +36,6 @@ export function Glass({ children, style, opacity }: GlassProps) {
       : undefined;
 
   return cloneElement(children, {
-    style: { ...glassStyle, ...opacityOverride, ...childStyle, ...style },
+    style: { ...glassStyle, ...childStyle, ...style, ...opacityOverride },
   } as Record<string, unknown>);
 }

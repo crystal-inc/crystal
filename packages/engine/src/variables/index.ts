@@ -34,6 +34,6 @@ export {
   type UsageLocation,
 } from './usage';
 export { validateVariableValue, validateName, type ValidationResult } from './validation';
-export { defaultTargetForVariable, compatibleTargetsForVariable } from './apply';
+export { defaultTargetForVariable, defaultTargetsForVariable, compatibleTargetsForVariable } from './apply';
 export { hasSource, hasParts, isMultiShadow } from './predicates';
 export { forEachSource, mapSources } from './walk';
