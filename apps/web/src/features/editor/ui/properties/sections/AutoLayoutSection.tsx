@@ -1,4 +1,4 @@
-import { useState, type ComponentType } from 'react';
+import { type ComponentType } from 'react';
 import {
   Rows3,
   Columns3,
@@ -7,13 +7,8 @@ import {
   AlignVerticalSpaceBetween,
   type LucideProps,
 } from 'lucide-react';
-import {
-  parseCssShorthand,
-  expandShorthandToSides,
-} from '@repo/ui-kit/inputs/parseCssShorthand';
-import type { LayoutConfig } from '@repo/engine/layout';
-import { useBaseFontSize } from '@/features/variables/shared/hooks';
 import { PropertyInput } from '../inputs';
+import { PaddingShorthandInput } from '../inputs/PaddingShorthandInput';
 import { useAutoLayout } from '../hooks/useAutoLayout';
 import { Properties } from '../index';
 import { AlignmentGrid } from './AlignmentGrid';
@@ -186,63 +181,3 @@ export function AutoLayoutSection({ nodeId }: { nodeId: string }) {
   );
 }
 
-/**
- * Compact preview of the 4 paddings as a CSS-style shorthand string. Collapses
- * to "T", "T R", or "T R B" when sides are symmetric — same rules the parser
- * accepts on commit, so what the user sees is what they can type back.
- */
-function paddingsToShorthand(layout: LayoutConfig): string {
-  const { paddingTop: t, paddingRight: r, paddingBottom: b, paddingLeft: l } = layout;
-  if (t === r && r === b && b === l) return String(t);
-  if (t === b && l === r) return `${t} ${r}`;
-  if (l === r) return `${t} ${r} ${b}`;
-  return `${t} ${r} ${b} ${l}`;
-}
-
-interface PaddingShorthandInputProps {
-  layout: LayoutConfig;
-  onCommit: (partial: Partial<LayoutConfig>) => void;
-}
-
-function PaddingShorthandInput({ layout, onCommit }: PaddingShorthandInputProps) {
-  const [baseFontSize] = useBaseFontSize();
-  const [draft, setDraft] = useState<string | null>(null);
-  const display = draft ?? paddingsToShorthand(layout);
-
-  const commit = () => {
-    if (draft === null) return;
-    const result = parseCssShorthand(draft, { baseFontSize });
-    if ('values' in result) {
-      const sides = expandShorthandToSides(result.values);
-      onCommit({
-        paddingTop: sides.top,
-        paddingRight: sides.right,
-        paddingBottom: sides.bottom,
-        paddingLeft: sides.left,
-      });
-    }
-    setDraft(null);
-  };
-
-  return (
-    <input
-      type="text"
-      title='Padding shorthand — 1/2/3/4 values like "16" or "16 8 4"'
-      value={display}
-      onChange={(e) => setDraft(e.target.value)}
-      onBlur={commit}
-      onKeyDown={(e) => {
-        if (e.key === 'Enter') (e.currentTarget as HTMLInputElement).blur();
-        if (e.key === 'Escape') {
-          setDraft(null);
-          (e.currentTarget as HTMLInputElement).blur();
-        }
-      }}
-      className="flex items-center h-7 rounded-md px-2 text-[11px] text-foreground w-full focus:outline-none focus:ring-1 focus:ring-primary"
-      style={{
-        background: 'var(--panel-input-bg)',
-        border: '0.5px solid rgba(0,0,0,0.03)',
-      }}
-    />
-  );
-}

@@ -18,11 +18,14 @@ const aliasResolve = {
 
 /**
  * Two projects so the DOM environment is assigned by file-name pattern,
- * without needing a `// @vitest-environment happy-dom` directive at the top
+ * without needing a `// @vitest-environment jsdom` directive at the top
  * of every DOM test file.
  *
  *   - `unit`    → node env, everything except `*.dom.test.tsx`
- *   - `dom`     → happy-dom env, only `*.dom.test.tsx`
+ *   - `dom`     → jsdom env, only `*.dom.test.tsx`
+ *
+ * jsdom (not happy-dom): happy-dom drops keystrokes from
+ * `@testing-library/user-event` on React 19 controlled inputs.
  *
  * (Replaces the deprecated `environmentMatchGlobs` option.)
  */
