@@ -37,7 +37,7 @@ export function useVariablePicker(
     (variable: { name: string; type: VariableType }) => {
       if (nodeId && target) {
         doc.labeledTransact('Bind variable', () => {
-          applyVariable(nodeId, variable, { target });
+          applyVariable(nodeId, variable, { variableStore: doc.variableStore }, { target });
         });
       }
       setAnchorRect(null);

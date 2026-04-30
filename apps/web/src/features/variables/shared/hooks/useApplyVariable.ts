@@ -80,7 +80,7 @@ export function useApplyVariable() {
     doc.labeledTransact(label, () => {
       for (const { nodeId, targetOverride } of applicable) {
         if (allBound) removeVariable(nodeId, variable, { target: targetOverride });
-        else applyVariable(nodeId, variable, { target: targetOverride });
+        else applyVariable(nodeId, variable, { variableStore: doc.variableStore }, { target: targetOverride });
       }
     });
 

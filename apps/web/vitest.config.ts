@@ -7,7 +7,14 @@ const include = [
   'src/**/__tests__/**/*.test.{ts,tsx}',
 ];
 
-const aliasResolve = { alias: { '@': resolve(__dirname, 'src') } };
+const aliasResolve = {
+  alias: {
+    '@': resolve(__dirname, 'src'),
+    // Allow web tests to reuse engine __tests__ helpers (shared cases tables,
+    // arbitraries) without a brittle relative climb across the monorepo.
+    '@engine-test': resolve(__dirname, '../../packages/engine/__tests__'),
+  },
+};
 
 /**
  * Two projects so the DOM environment is assigned by file-name pattern,
