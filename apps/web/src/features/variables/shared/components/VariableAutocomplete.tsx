@@ -5,6 +5,7 @@ import { useWorkspaceDoc } from '@/features/editor/core/workspace/WorkspaceDocCo
 import type { VariableType } from '@repo/engine/variables';
 import { filterVariables } from '../domain/filter';
 import { resolveRawTextToDisplay } from '../domain/resolve';
+import { extractPartialRef } from '../domain/extractPartialRef';
 
 export const MAX_AUTOCOMPLETE_SUGGESTIONS = 5;
 
@@ -25,30 +26,6 @@ interface VariableAutocompleteProps {
   placeholder?: string;
 }
 
-/**
- * Extract the partial path after the last open `{` or `$`. Both reference
- * syntaxes are supported in the input. Returns null when no open trigger.
- */
-function extractPartialRef(
-  text: string,
-): { prefix: '{' | '$'; partial: string } | null {
-  const lastBrace = text.lastIndexOf('{');
-  const lastDollar = text.lastIndexOf('$');
-  // The later trigger wins; whitespace/comma/closing-brace after a trigger
-  // means the user has moved on, so we ignore it.
-  if (lastBrace > lastDollar) {
-    const after = text.slice(lastBrace + 1);
-    if (after.includes('}')) return null;
-    return { prefix: '{', partial: after };
-  }
-  if (lastDollar > -1) {
-    const after = text.slice(lastDollar + 1);
-    // `$path` is a "word" — break at whitespace, comma, or closing brace.
-    if (/[\s,}]/.test(after)) return null;
-    return { prefix: '$', partial: after };
-  }
-  return null;
-}
 
 /**
  * Text input with inline variable autocomplete and resolved value preview.
