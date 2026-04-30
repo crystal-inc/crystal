@@ -81,7 +81,7 @@ describe('applyVariable — atomic color → fill paint', () => {
     });
 
     doc.labeledTransact('apply', () =>
-      expect(applyVariable(node.id, { name: 'brand.primary', type: 'color' })).toBe(true),
+      expect(applyVariable(node.id, { name: 'brand.primary', type: 'color' }, { variableStore: doc.variableStore })).toBe(true),
     );
 
     const updated = graph.getNode(node.id)!;
@@ -120,7 +120,7 @@ describe('applyVariable — atomic color → fill paint', () => {
     expect(canApplyVariable(node.id, ref)).toBe(true);
     expect(isVariableApplied(node.id, ref)).toBe(false);
 
-    doc.labeledTransact('apply', () => applyVariable(node.id, ref));
+    doc.labeledTransact('apply', () => applyVariable(node.id, ref, { variableStore: doc.variableStore }));
     expect(isVariableApplied(node.id, ref)).toBe(true);
 
     doc.labeledTransact('remove', () => removeVariable(node.id, ref));
@@ -154,7 +154,7 @@ describe('applyVariable — typography (composite fanout)', () => {
     });
     const ref = { name: 'typo.heading', type: 'typography' } as const;
 
-    doc.labeledTransact('apply', () => expect(applyVariable(node.id, ref)).toBe(true));
+    doc.labeledTransact('apply', () => expect(applyVariable(node.id, ref, { variableStore: doc.variableStore })).toBe(true));
 
     const updated = graph.getNode(node.id)!;
     const bindings = updated.components.variableBindings!.bindings;
@@ -208,7 +208,7 @@ describe('applyVariable — typography (composite fanout)', () => {
     });
     const ref = { name: 't.x', type: 'typography' } as const;
 
-    doc.labeledTransact('apply', () => applyVariable(node.id, ref));
+    doc.labeledTransact('apply', () => applyVariable(node.id, ref, { variableStore: doc.variableStore }));
     expect(isVariableApplied(node.id, ref)).toBe(true);
 
     doc.labeledTransact('remove', () => removeVariable(node.id, ref));
@@ -250,7 +250,7 @@ describe('applyVariable — border (composite fanout to first stroke)', () => {
     });
 
     doc.labeledTransact('apply', () =>
-      expect(applyVariable(node.id, { name: 'border.thick', type: 'border' })).toBe(true),
+      expect(applyVariable(node.id, { name: 'border.thick', type: 'border' }, { variableStore: doc.variableStore })).toBe(true),
     );
 
     const stroke = graph.getNode(node.id)!.components.strokes!.strokes[0]!;
@@ -307,7 +307,7 @@ describe('applyVariable — boxShadow (composite fanout to first effect)', () =>
     });
 
     doc.labeledTransact('apply', () =>
-      applyVariable(node.id, { name: 'sh.lg', type: 'boxShadow' }),
+      applyVariable(node.id, { name: 'sh.lg', type: 'boxShadow' }, { variableStore: doc.variableStore }),
     );
 
     const effect = graph.getNode(node.id)!.components.effects!.effects[0]!;
@@ -340,7 +340,7 @@ describe('clearBindingAt — atomic single-target detach', () => {
       type: 'color',
       value: { type: 'color', source: '#000000ff' } as Variable['value'],
     });
-    doc.labeledTransact('apply', () => applyVariable(node.id, { name: 'c.x', type: 'color' }));
+    doc.labeledTransact('apply', () => applyVariable(node.id, { name: 'c.x', type: 'color' }, { variableStore: doc.variableStore }));
     expect(graph.getNode(node.id)!.components.variableBindings?.bindings['fill:fill-A:paint']).toBeDefined();
 
     doc.labeledTransact('clear', () =>

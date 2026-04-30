@@ -25,7 +25,6 @@
  */
 
 import { requireGraph } from '../../stores/scene';
-import { getCurrentDoc } from '../../engine/currentDoc';
 import { hasComponent } from '@repo/engine/nodes';
 import type { BaseNode } from '@repo/engine/nodes';
 import {
@@ -36,6 +35,7 @@ import {
   resolvedValueToParsedLiteral,
   type BindingTarget,
   type ResolvedValue,
+  type VariableStore,
   type VariableType,
 } from '@repo/engine/variables';
 import {
@@ -54,6 +54,14 @@ export interface ApplyOptions {
    * fill/stroke/etc. on a node with several.
    */
   target?: BindingTarget;
+}
+
+interface ApplyContext {
+  /** Resolves the bound variable's value at apply time. Required so the
+   *  initial `transform.width` (etc.) write fires the moment the binding
+   *  lands — without it the binding entry exists but the property keeps
+   *  its pre-binding value. */
+  variableStore: VariableStore;
 }
 
 interface VariableRef {
@@ -101,6 +109,7 @@ function findCompositeSubBindingKeys(node: BaseNode, variablePath: string): stri
 export function applyVariable(
   nodeId: string,
   variable: VariableRef,
+  ctx: ApplyContext,
   options?: ApplyOptions,
 ): boolean {
   const graph = requireGraph();
@@ -111,7 +120,7 @@ export function applyVariable(
     const plan = planForVariable(node, variable);
     if (plan.length === 0) return false;
 
-    const compositeRecord = asRecord(getCurrentDoc()?.variableStore?.resolve(variable.name));
+    const compositeRecord = asRecord(ctx.variableStore.resolve(variable.name));
 
     // ─── Write all binding entries in ONE updateComponent ────────────────
     // Sequential single-entry writes inside one transaction would each
@@ -172,7 +181,7 @@ export function applyVariable(
   if (!target) return false;
 
   writeBindingEntry(graph, nodeId, target, variable.name);
-  const resolved = getCurrentDoc()?.variableStore?.resolve(variable.name);
+  const resolved = ctx.variableStore.resolve(variable.name);
   if (resolved !== undefined) {
     const literal = resolvedValueToParsedLiteral(resolved);
     if (literal !== null) writeResolvedValue(graph, nodeId, target, literal);

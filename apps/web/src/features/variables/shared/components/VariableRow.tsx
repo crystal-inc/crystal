@@ -139,7 +139,7 @@ export function VariableRow({
         for (const nodeId of ids) {
           if (!graph.getNode(nodeId)) continue;
           if (canApplyVariable(nodeId, v, { target })) {
-            applyVariableOp(nodeId, v, { target });
+            applyVariableOp(nodeId, v, { variableStore: doc.variableStore }, { target });
           }
         }
       }
