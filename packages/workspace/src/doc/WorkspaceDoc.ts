@@ -553,7 +553,7 @@ export class WorkspaceDoc {
   // --- Internals ---
 
   /**
-   * Seeds meta + a default page + a default `Global` variable set if (and
+   * Seeds meta + a default page + a default `global` variable set if (and
    * only if) the underlying Y.Doc is empty. Idempotent — no-op when pages
    * or meta already exist.
    *
@@ -587,7 +587,7 @@ export class WorkspaceDoc {
         this.yCanvasBackground.set(CANVAS_BG_PATTERN, DEFAULT_CANVAS_BACKGROUND.pattern);
         this.yCanvasBackground.set(CANVAS_BG_COLOR, DEFAULT_CANVAS_BACKGROUND.color);
       }
-      // Default `Global` variable set — gives the variable manager a target
+      // Default `global` variable set — gives the variable manager a target
       // to add tokens to without forcing the user to create a set first.
       // Guarded so that hot-start (which goes through the same bootstrap
       // path post-sync) doesn't double-seed when sets already exist.
