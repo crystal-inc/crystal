@@ -60,8 +60,17 @@ describe('defaultTargetsForVariable', () => {
     expect(targets).toEqual([{ kind: 'fill', fillKey: 'fill-A', field: 'paint' }]);
   });
 
-  it('returns [] when no target exists (e.g. typography on a non-text node)', () => {
+  it('returns [] when no target exists (e.g. fontSize on a non-text node)', () => {
     const rect = createNode('rect', { x: 0, y: 0, width: 50, height: 50 });
     expect(defaultTargetsForVariable(rect, 'fontSize')).toEqual([]);
+    expect(defaultTargetsForVariable(rect, 'lineHeight')).toEqual([]);
+    expect(defaultTargetsForVariable(rect, 'letterSpacing')).toEqual([]);
+  });
+
+  it('opacity defaults to layer opacity (any node)', () => {
+    const rect = createNode('rect', { x: 0, y: 0, width: 50, height: 50 });
+    expect(defaultTargetsForVariable(rect, 'opacity')).toEqual([
+      { kind: 'appearance', field: 'opacity' },
+    ]);
   });
 });
