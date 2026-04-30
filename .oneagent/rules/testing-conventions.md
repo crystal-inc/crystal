@@ -112,3 +112,84 @@ it.prop([fc.integer(), fc.integer()])('addition is commutative', (a, b) => {
 Use plain `fc.assert(fc.property(...))` only when you need explicit shrink configuration, custom seed handling, or stateful command runs that don't fit the `it.prop` shape.
 
 For deeper guidance on arbitraries, shrinking, seed-based reproduction, and stateful command testing, see the `property-based-testing` skill in `.oneagent/skills/`.
+
+## DOM tests (`*.dom.test.tsx`)
+
+### Use `userEvent`, not `fireEvent`
+
+Always reach for `@testing-library/user-event` (`v14+`). `fireEvent` dispatches a single low-level DOM event — `userEvent.type` simulates the full keyboard sequence (`keyDown` → `keyPress` → `input` → `keyUp`) per character, mirroring what a real user does. Tests built on `fireEvent` regularly pass while the same flow is broken in the browser, because the component never sees `keyDown`/`keyUp` and skips logic that depends on them.
+
+```ts
+// Bad — single event, easy to write tests that pass on broken UI
+fireEvent.change(input, { target: { value: '10' } });
+
+// Good — full keystroke sequence, matches real user behaviour
+const user = userEvent.setup();
+await user.click(input);
+await user.clear(input);
+await user.type(input, '10');
+```
+
+`fireEvent` stays valid for the rare cases where you need to dispatch a specific synthetic event that `userEvent` doesn't model (custom events, scroll, programmatic submit). Reserve it for those — start every test with `userEvent`.
+
+### Query priority — no `data-testid` in production
+
+```
+1. getByRole({ name })           ← preferred
+2. getByLabelText                ← form fields
+3. getByPlaceholderText
+4. getByText
+5. getByDisplayValue             ← avoid as primary (couples to current state)
+6. getByAltText / getByTitle
+7. getByTestId                   ← LAST RESORT
+```
+
+Do **not** add `data-testid` attributes (or `id`/`aria-label` props existing only for tests) to production components. If a component cannot be queried by role or label, fix the component — almost always the missing piece is a real accessibility gap.
+
+The idiomatic way to give an input an accessible name without a prop API is to wrap the input in a `<label>` at the call site:
+
+```tsx
+// In the component or modal
+<label className="...">
+  <span>Value</span>
+  <ValueInputSwitch ... />
+</label>
+
+// In the test
+const input = screen.getByLabelText('Value');
+```
+
+HTML implicitly associates the wrapped input with the label — RTL's `getByLabelText` finds it. No prop pollution, full a11y win.
+
+### Custom render with providers
+
+Each `apps/web` DOM test goes through a `renderWithDoc` helper in `apps/web/__tests__/_test-utils.tsx`. It opens a fresh in-memory `WorkspaceDoc`, wraps the UI in `WorkspaceDocProvider`, returns the underlying `doc` plus a pre-configured `userEvent` instance. The `setup` callback seeds sets/modes before render.
+
+```tsx
+const { user, doc } = await renderWithDoc(<EditVariableModal ... />, {
+  setup: (doc) => doc.variableStore.addSet({ id: 's', name: 'X', variables: {} }),
+});
+```
+
+### `findBy` for appearance, `waitFor + getBy` for state changes
+
+`findBy*` is `getBy* + waitFor` for "wait until it appears". Use it when an element doesn't exist yet. For an element that's already in the DOM and you're waiting for it to change (gain a `disabled` attribute, change text), use `waitFor(() => expect(...))` with `getBy*` — `findBy*` resolves on appearance, not on state changes.
+
+### Vitest setup
+
+DOM tests run under `jsdom`, not `happy-dom`. happy-dom drops keystroke events when combined with `@testing-library/user-event` + React 19 controlled inputs (only the first character lands), making it unusable for typing-into-input flows.
+
+In `apps/web/vitest.config.ts` we use the `projects` API to assign `environment: 'jsdom'` for files matching `*.dom.test.tsx`, leaving everything else on `node`. (Replaces the deprecated `environmentMatchGlobs`, removed in vitest 4.)
+
+```ts
+test: {
+  projects: [
+    { test: { name: 'unit', environment: 'node', exclude: ['**/*.dom.test.tsx'], ... } },
+    { test: { name: 'dom',  environment: 'jsdom', include: ['**/*.dom.test.tsx'] } },
+  ],
+}
+```
+
+### What to test (Trophy, not Pyramid)
+
+Lean on **integration-style** DOM tests over isolated component tests: render a full feature (modal, panel, picker) with a real `WorkspaceDoc`, drive it the way a user does (click/type/Enter), assert against the resulting store state. These catch the broadest range of bugs — focus traps, controlled-input ordering, debounce races, provider wiring — that pure unit tests miss. Keep mocks minimal; mock only at I/O boundaries (network, Figma plugin bridge), never internal modules of the feature you're testing.
