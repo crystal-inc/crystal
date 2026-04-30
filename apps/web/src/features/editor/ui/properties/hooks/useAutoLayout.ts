@@ -48,10 +48,8 @@ export function useAutoLayout(nodeId: string) {
     setPaddingRight: (v: number) => setLayoutProp('paddingRight', v),
     setPaddingBottom: (v: number) => setLayoutProp('paddingBottom', v),
     setPaddingLeft: (v: number) => setLayoutProp('paddingLeft', v),
-    setWidthSizing: (v: NonNullable<LayoutConfig['widthSizing']>) =>
-      setLayoutProp('widthSizing', v),
-    setHeightSizing: (v: NonNullable<LayoutConfig['heightSizing']>) =>
-      setLayoutProp('heightSizing', v),
+    setWidthSizing: (v: LayoutConfig['widthSizing']) => setLayoutProp('widthSizing', v),
+    setHeightSizing: (v: LayoutConfig['heightSizing']) => setLayoutProp('heightSizing', v),
     patchLayout,
     setUniformPadding: (v: number) => {
       if (!layout) return;

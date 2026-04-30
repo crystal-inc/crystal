@@ -28,6 +28,7 @@ import type {
 } from '../nodes/types';
 import type { Fill, Stroke, Effect } from '@repo/paint';
 import type { LayoutChildConfig, LayoutConfig } from '../layout/types';
+import { DEFAULT_LAYOUT_CONFIG } from '../layout/defaults';
 import {
   APPEARANCE_BLEND_MODE,
   APPEARANCE_LOCKED,
@@ -169,7 +170,11 @@ function assignComponent(
     case 'children':
       if (yNode.has(CHILDREN_CLIP)) {
         const clipContent = yNode.get(CHILDREN_CLIP) as boolean;
-        const layout = (yNode.get(CHILDREN_LAYOUT) as LayoutConfig | null | undefined) ?? null;
+        const stored = yNode.get(CHILDREN_LAYOUT) as Partial<LayoutConfig> | null | undefined;
+        // Backfill defaults for `widthSizing`/`heightSizing` so legacy persisted
+        // docs (predating these required keys) don't surface as runtime
+        // `undefined` despite the type contract.
+        const layout: LayoutConfig | null = stored ? { ...DEFAULT_LAYOUT_CONFIG, ...stored } : null;
         components.children = { clipContent, layout };
       } else {
         delete components.children;

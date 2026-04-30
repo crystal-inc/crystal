@@ -388,10 +388,10 @@ export class TransformInteraction implements CanvasInteraction {
           const layout = node.components.children?.layout;
           if (layout) {
             const patch: Partial<typeof layout> = {};
-            if (partial.width !== undefined && (layout.widthSizing ?? 'hug') !== 'fixed') {
+            if (partial.width !== undefined && layout.widthSizing !== 'fixed') {
               patch.widthSizing = 'fixed';
             }
-            if (partial.height !== undefined && (layout.heightSizing ?? 'hug') !== 'fixed') {
+            if (partial.height !== undefined && layout.heightSizing !== 'fixed') {
               patch.heightSizing = 'fixed';
             }
             if (Object.keys(patch).length > 0) {
