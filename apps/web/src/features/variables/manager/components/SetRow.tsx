@@ -1,14 +1,16 @@
 import { ChevronDown, GripVertical } from 'lucide-react';
+import { useDraftEditor } from '@repo/ui-kit/hooks';
 import type { SetStatus } from '../../shared/hooks';
 
 interface SetRowProps {
   name: string;
   selected: boolean;
   isRenaming: boolean;
-  renameValue: string;
-  onRenameChange: (value: string) => void;
-  onRenameCommit: () => void;
-  onRenameCancel: () => void;
+  /** Called with the trimmed new name when the user commits the rename.
+   *  Empty/whitespace commits a no-op (only `onRenameDone` fires). */
+  onRename: (next: string) => void;
+  /** Called after a commit or Escape to close the rename UI. */
+  onRenameDone: () => void;
   onClick: () => void;
   /** Optional badge text (e.g., search match count). */
   badge?: string;
@@ -114,10 +116,8 @@ export function SetRow({
   name,
   selected,
   isRenaming,
-  renameValue,
-  onRenameChange,
-  onRenameCommit,
-  onRenameCancel,
+  onRename,
+  onRenameDone,
   onClick,
   badge,
   status,
@@ -127,17 +127,12 @@ export function SetRow({
 }: SetRowProps) {
   if (isRenaming) {
     return (
-      <input
-        className="w-full h-7 px-3 py-1.5 text-[11px] rounded-md bg-[var(--panel-input-bg)] text-[var(--foreground)] border-none outline-none"
-        value={renameValue}
-        onChange={(e) => onRenameChange(e.target.value)}
-        onKeyDown={(e) => {
-          if (e.key === 'Enter') onRenameCommit();
-          if (e.key === 'Escape') onRenameCancel();
+      <RenameInput
+        name={name}
+        onCommit={(next) => {
+          if (next) onRename(next);
+          onRenameDone();
         }}
-        onBlur={onRenameCommit}
-        autoFocus
-        onFocus={(e) => e.currentTarget.select()}
       />
     );
   }
@@ -180,5 +175,27 @@ export function SetRow({
         </div>
       )}
     </div>
+  );
+}
+
+function RenameInput({
+  name,
+  onCommit,
+}: {
+  name: string;
+  onCommit: (next: string) => void;
+}) {
+  const { bindings } = useDraftEditor<string>({
+    external: name,
+    onCommit: (next) => onCommit(next.trim()),
+  });
+
+  return (
+    <input
+      className="w-full h-7 px-3 py-1.5 text-[11px] rounded-md bg-[var(--panel-input-bg)] text-[var(--foreground)] border-none outline-none"
+      autoFocus
+      onFocus={(e) => e.currentTarget.select()}
+      {...bindings}
+    />
   );
 }
