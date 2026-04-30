@@ -1,4 +1,5 @@
 import { useMemo } from 'react';
+import { useDraftEditor, type ParseResult } from '@repo/ui-kit/hooks';
 import { useText } from '../hooks/useText';
 import { Properties } from '../index';
 import { PropertyInput } from '../inputs';
@@ -83,16 +84,12 @@ export function TextInputs({ nodeId }: { nodeId: string }) {
           />
         </Properties.Grid>
         <InputRow className="group">
-          <input
-            type="text"
-            value={lineHeight === 'auto' ? 'auto' : lineHeight}
-            onChange={(e) => {
-              const v = e.target.value;
+          <LineHeightInput
+            lineHeight={lineHeight}
+            onCommit={(next) => {
               detach(LINE_HEIGHT_TARGET);
-              setLineHeight(v === 'auto' ? 'auto' : Math.max(0, Number(v)) || 'auto');
+              setLineHeight(next);
             }}
-            placeholder="Line height"
-            className="flex-1 min-w-0 text-[11px] text-foreground-secondary bg-transparent border-none focus:outline-none"
           />
           <VariableBindTrigger nodeId={nodeId} target={LINE_HEIGHT_TARGET} binding={getBindingForTarget(bindings, LINE_HEIGHT_TARGET)} />
         </InputRow>
@@ -138,5 +135,38 @@ export function TextInputs({ nodeId }: { nodeId: string }) {
         />
       </Properties.Stack>
     </Properties.Section>
+  );
+}
+
+/** Line-height accepts a non-negative number (px) or the literal `"auto"`.
+ *  Parses with a single `useDraftEditor` so transient garbage (`"1."`, `"1.x"`)
+ *  doesn't snap the field to "auto" mid-typing — and so binding detach fires
+ *  exactly once on commit instead of per keystroke. */
+function LineHeightInput({
+  lineHeight,
+  onCommit,
+}: {
+  lineHeight: number | 'auto';
+  onCommit: (next: number | 'auto') => void;
+}) {
+  const { bindings } = useDraftEditor<number | 'auto', number | 'auto'>({
+    external: lineHeight,
+    format: (v) => (v === 'auto' ? 'auto' : String(v)),
+    parse: (input): ParseResult<number | 'auto'> => {
+      const trimmed = input.trim().toLowerCase();
+      if (trimmed === '' || trimmed === 'auto') return { ok: true, value: 'auto' };
+      const n = Number(trimmed);
+      if (!Number.isFinite(n) || n < 0) return { ok: false, error: `Expected a non-negative number or "auto"` };
+      return { ok: true, value: n };
+    },
+    onCommit,
+  });
+  return (
+    <input
+      type="text"
+      placeholder="Line height"
+      {...bindings}
+      className="flex-1 min-w-0 text-[11px] text-foreground-secondary bg-transparent border-none focus:outline-none"
+    />
   );
 }
