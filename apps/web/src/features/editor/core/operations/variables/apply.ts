@@ -5,9 +5,10 @@
  *
  *  - `applyVariable(nodeId, variable, opts?)` — bind + write resolved value.
  *    Auto-routes:
- *      • atomic types → single binding via `defaultTargetForVariable`, or
- *        the explicit `opts.target` (used by the picker UX where the user
- *        already chose a specific fill/stroke/etc.)
+ *      • atomic types → fan-out to `defaultTargetsForVariable` (sizing →
+ *        width AND height, borderWidth → every stroke, everything else
+ *        a single target), or the explicit `opts.target` (used by the
+ *        right-click "Apply as …" menu where the user picked one slot)
  *      • composite types (typography, border, boxShadow) → fanout to
  *        per-sub-field bindings via `planCompositeBindings`, with each
  *        sub-value written into the matching slot

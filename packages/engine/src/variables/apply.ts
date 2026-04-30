@@ -6,27 +6,9 @@ import { TEXT_FIELD_FOR_VARIABLE_TYPE } from './binding/textFields';
 import { hasComponent } from '../nodes/guards';
 
 /**
- * Returns the best-match binding target on a node for a given variable type.
- * Returns undefined when no compatible target exists on this node.
- *
- * Heuristic: picks the first viable target in a canonical order. Color → fill
- * (else stroke); fontSize/lineHeight/etc. → text fields only; borderWidth →
- * stroke.width (requires a stroke to exist). Equivalent to the first element
- * of `compatibleTargetsForVariable(node, type)`.
- *
- * Use {@link defaultTargetsForVariable} when the caller wants the full
- * left-click default (fan-outs for `sizing` / `borderWidth`).
- */
-export function defaultTargetForVariable(
-  node: BaseNode,
-  variableType: VariableType,
-): BindingTarget | undefined {
-  return compatibleTargetsForVariable(node, variableType)[0];
-}
-
-/**
  * Returns the targets that a click-without-explicit-target apply should
- * fan out to. Mirrors Tokens Studio's behaviour:
+ * fan out to. **The single source of truth for left-click defaults** —
+ * mirrors Tokens Studio's behaviour:
  *
  *   - `sizing`      → both `transform.width` AND `transform.height` (TS "all")
  *   - `borderWidth` → every stroke's `width` (TS "all sides" — one binding per stroke)
@@ -34,7 +16,8 @@ export function defaultTargetForVariable(
  *     (or `[]` when no compatible target exists on this node)
  *
  * Right-click "Apply as …" overrides bypass this and pass an explicit
- * `target` to `applyVariable`.
+ * `target` to `applyVariable`. Callers wanting the canonical scalar
+ * default can read `defaultTargetsForVariable(...)[0]`.
  */
 export function defaultTargetsForVariable(
   node: BaseNode,
@@ -119,12 +102,12 @@ function collectDimensionTargets(node: BaseNode): BindingTarget[] {
 }
 
 /**
- * All binding targets on a node compatible with the given variable type.
- * Returned as an ordered array — the first element matches what
- * `defaultTargetForVariable` returns, i.e. the best-match heuristic target.
+ * All binding targets on a node compatible with the given variable type,
+ * in canonical order — the first element is the heuristic best-match target.
  *
  * Callers (e.g. right-click "Apply as..." submenu) walk the list when the
- * user wants to pick an explicit target instead of the default.
+ * user wants to pick an explicit target instead of the default. The
+ * left-click default itself is computed by `defaultTargetsForVariable`.
  */
 export function compatibleTargetsForVariable(
   node: BaseNode,
