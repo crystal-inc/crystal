@@ -3,6 +3,7 @@ import type { ColorModifier } from '../types';
 import { parseSource } from '../source/parseSource';
 import { evalSource, type EvalContext } from '../source/evalSource';
 import type { ParsedLiteral } from '../source/literalParsers';
+import { narrowDimension } from '../narrowing';
 
 /**
  * Apply a ColorModifier to a base RGBA using the specified color space.
@@ -26,13 +27,15 @@ export function applyColorModifier(
   mod: ColorModifier,
   ctx: EvalContext,
 ): RGBA | undefined {
-  // Resolve amount as a number literal
+  // Resolve amount as a number literal. `narrowDimension` applies the unit
+  // rules (rem/em → ×base, % → ÷100) — without it `50%` would be treated as
+  // 50 and silently saturate alpha or overshoot lighten/darken.
   const amountAst = parseSource(mod.value, 'number');
   const amountResult = evalSource(amountAst, 'number', ctx);
   if (!amountResult.ok) return undefined;
   const amountLiteral = amountResult.value;
   if (amountLiteral.type !== 'dimension') return undefined;
-  const amount = amountLiteral.value;
+  const amount = narrowDimension(amountLiteral);
 
   if (mod.type === 'alpha') {
     return { ...base, a: clamp01(amount) };

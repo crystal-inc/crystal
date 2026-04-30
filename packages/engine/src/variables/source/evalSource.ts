@@ -1,8 +1,8 @@
-import { Parser } from 'expr-eval';
 import type { ParsedLiteral } from './literalParsers';
 import type { ParsedSource } from './parseSource';
 import { parseSource } from './parseSource';
 import { substituteReferences } from './references';
+import { hardenedParser, EXPRESSION_WHITELIST } from './hardenedParser';
 import { narrowDimension } from '../narrowing';
 import type { VariableType } from '../types';
 
@@ -14,8 +14,6 @@ export type EvalContext = {
 type EvalResult =
   | { ok: true; value: ParsedLiteral }
   | { ok: false; error: string };
-
-const parser = new Parser();
 
 export function evalSource(ast: ParsedSource, type: VariableType, ctx: EvalContext): EvalResult {
   switch (ast.kind) {
@@ -50,7 +48,18 @@ export function evalSource(ast: ParsedSource, type: VariableType, ctx: EvalConte
           // the expression so arithmetic works in px space.
           return String(narrowDimension(sub.value));
         });
-        const result = parser.evaluate(substituted) as unknown;
+        // Hardened parser rejects non-whitelisted built-ins (`sqrt`, `random`,
+        // trig, etc.) at parse time. Belt-and-braces: walk the AST after
+        // parse and reject any identifier outside the whitelist that isn't
+        // also a numeric literal context — catches edge cases where the
+        // parser would otherwise resolve via `Math.*` reflection.
+        const parsed = hardenedParser.parse(substituted);
+        for (const sym of parsed.symbols({ withMembers: false })) {
+          if (!EXPRESSION_WHITELIST.has(sym)) {
+            return { ok: false, error: `Unknown identifier in expression: ${sym}` };
+          }
+        }
+        const result = parsed.evaluate({}) as unknown;
         if (typeof result !== 'number' || !Number.isFinite(result)) {
           return { ok: false, error: 'Expression did not evaluate to a finite number' };
         }
