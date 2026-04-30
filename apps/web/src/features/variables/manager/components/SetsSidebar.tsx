@@ -38,7 +38,6 @@ export function SetsSidebar({ activeSetId, onActiveSetChange, searchMatches }: S
   } = useVariableActions();
   const [isCreating, setIsCreating] = useState(false);
   const [renamingSetId, setRenamingSetId] = useState<string | null>(null);
-  const [renameValue, setRenameValue] = useState('');
 
   // Stable getter for current order — read via ref so drag callback isn't
   // rebuilt on every order change.
@@ -59,19 +58,8 @@ export function SetsSidebar({ activeSetId, onActiveSetChange, searchMatches }: S
   });
 
   function handleRename(setId: string) {
-    const set = sets.get(setId);
-    if (!set) return;
+    if (!sets.get(setId)) return;
     setRenamingSetId(setId);
-    setRenameValue(set.name);
-  }
-
-  function commitRename() {
-    if (!renamingSetId) return;
-    if (renameValue.trim()) {
-      updateVariableSet(renamingSetId, { name: renameValue });
-    }
-    setRenamingSetId(null);
-    setRenameValue('');
   }
 
   function handleDuplicate(setId: string) {
@@ -176,13 +164,8 @@ export function SetsSidebar({ activeSetId, onActiveSetChange, searchMatches }: S
                     level={node.level}
                     selected={set.id === activeSetId}
                     isRenaming={renamingSetId === set.id}
-                    renameValue={renameValue}
-                    onRenameChange={setRenameValue}
-                    onRenameCommit={commitRename}
-                    onRenameCancel={() => {
-                      setRenamingSetId(null);
-                      setRenameValue('');
-                    }}
+                    onRename={(next) => updateVariableSet(set.id, { name: next })}
+                    onRenameDone={() => setRenamingSetId(null)}
                     onClick={() => onActiveSetChange(set.id)}
                     badge={searchMatches ? String(searchMatches.get(set.id) ?? 0) : undefined}
                     status={setStatuses.get(set.id)}

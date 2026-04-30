@@ -5,19 +5,27 @@
  *
  * Parse errors keep the draft text so the user can fix the typo —
  * surfaced via tooltip text + a red focus ring rather than silently
- * snapping back to the previous value.
+ * snapping back to the previous value. The draft / commit / cancel /
+ * error machinery lives in the shared {@link useDraftEditor} hook.
  */
-import { useRef, useState } from 'react';
 import {
   parseCssShorthand,
   expandShorthandToSides,
 } from '@repo/ui-kit/inputs/parseCssShorthand';
+import { useDraftEditor, type ParseResult } from '@repo/ui-kit/hooks';
 import type { LayoutConfig } from '@repo/engine/layout';
 import { useBaseFontSize } from '@/features/variables/shared/hooks';
 
 interface PaddingShorthandInputProps {
   layout: LayoutConfig;
   onCommit: (partial: Partial<LayoutConfig>) => void;
+}
+
+interface Sides {
+  top: number;
+  right: number;
+  bottom: number;
+  left: number;
 }
 
 /** Compact preview of the 4 paddings as a CSS-style shorthand. Collapses
@@ -33,42 +41,25 @@ export function paddingsToShorthand(layout: LayoutConfig): string {
 
 export function PaddingShorthandInput({ layout, onCommit }: PaddingShorthandInputProps) {
   const [baseFontSize] = useBaseFontSize();
-  const [draft, setDraft] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  // Escape calls cancel() then synchronously blurs the input. The state
-  // update queued by setDraft(null) hasn't flushed by the time the onBlur
-  // commit() callback reads `draft` from closure — so it would re-commit
-  // the discarded value. The ref short-circuits that one synchronous blur.
-  const skipNextCommitRef = useRef(false);
-  const display = draft ?? paddingsToShorthand(layout);
 
-  const commit = () => {
-    if (skipNextCommitRef.current) {
-      skipNextCommitRef.current = false;
-      return;
-    }
-    if (draft === null) return;
-    const result = parseCssShorthand(draft, { baseFontSize });
-    if ('values' in result) {
-      const sides = expandShorthandToSides(result.values);
+  const { error, bindings } = useDraftEditor<LayoutConfig, Sides>({
+    external: layout,
+    format: paddingsToShorthand,
+    parse: (input): ParseResult<Sides> => {
+      const result = parseCssShorthand(input, { baseFontSize });
+      if ('values' in result) {
+        return { ok: true, value: expandShorthandToSides(result.values) };
+      }
+      return { ok: false, error: result.error };
+    },
+    onCommit: (sides) =>
       onCommit({
         paddingTop: sides.top,
         paddingRight: sides.right,
         paddingBottom: sides.bottom,
         paddingLeft: sides.left,
-      });
-      setDraft(null);
-      setError(null);
-      return;
-    }
-    setError(result.error);
-  };
-
-  const cancel = () => {
-    skipNextCommitRef.current = true;
-    setDraft(null);
-    setError(null);
-  };
+      }),
+  });
 
   return (
     <input
@@ -76,19 +67,7 @@ export function PaddingShorthandInput({ layout, onCommit }: PaddingShorthandInpu
       aria-label="Padding shorthand"
       title={error ?? 'Padding shorthand — 1/2/3/4 values like "16" or "16 8 4"'}
       aria-invalid={error !== null || undefined}
-      value={display}
-      onChange={(e) => {
-        setDraft(e.target.value);
-        if (error) setError(null);
-      }}
-      onBlur={commit}
-      onKeyDown={(e) => {
-        if (e.key === 'Enter') (e.currentTarget as HTMLInputElement).blur();
-        if (e.key === 'Escape') {
-          cancel();
-          (e.currentTarget as HTMLInputElement).blur();
-        }
-      }}
+      {...bindings}
       className={`flex items-center h-7 rounded-md px-2 text-[11px] text-foreground w-full focus:outline-none ${
         error
           ? 'ring-1 ring-red-400/60 focus:ring-red-400'

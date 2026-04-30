@@ -39,6 +39,7 @@
     "@repo/typescript-config": "workspace:*",
     "@testing-library/dom": "catalog:testing",
     "@testing-library/react": "catalog:testing",
+    "@testing-library/user-event": "catalog:testing",
     "@types/node": "^22.15.3",
     "@types/react": "catalog:react-19",
     "@types/react-dom": "catalog:react-19",

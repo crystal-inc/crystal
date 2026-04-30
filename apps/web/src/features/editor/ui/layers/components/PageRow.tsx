@@ -1,6 +1,5 @@
-import { useState, useCallback } from 'react';
 import { cn } from '@repo/ui-kit/utils/cn';
-import { useRenameKeyDown } from '@/features/editor/core/hooks/useRenameKeyDown';
+import { useDraftEditor } from '@repo/ui-kit/hooks';
 
 interface PageRowProps {
   name: string;
@@ -22,17 +21,13 @@ export function PageRow({
   onEditComplete,
 }: PageRowProps) {
   if (isEditing) {
-    // `key={name}` forces a fresh mount whenever the upstream name changes
-    // so the local input value stays in sync — no useEffect reset needed.
     return (
       <RenameInput
-        key={name}
-        initialValue={name}
+        name={name}
         onCommit={(next) => {
           if (next && next !== name) onRename(next);
           onEditComplete();
         }}
-        onCancel={onEditComplete}
       />
     );
   }
@@ -56,32 +51,22 @@ export function PageRow({
 }
 
 function RenameInput({
-  initialValue,
+  name,
   onCommit,
-  onCancel,
 }: {
-  initialValue: string;
+  name: string;
   onCommit: (value: string) => void;
-  onCancel: () => void;
 }) {
-  const [value, setValue] = useState(initialValue);
-
-  const commit = useCallback(() => onCommit(value.trim()), [value, onCommit]);
-  const cancel = useCallback(() => {
-    setValue(initialValue);
-    onCancel();
-  }, [initialValue, onCancel]);
-
-  const handleKeyDown = useRenameKeyDown(commit, cancel);
+  const { bindings } = useDraftEditor<string>({
+    external: name,
+    onCommit: (next) => onCommit(next.trim()),
+  });
 
   return (
     <input
       autoFocus
       onFocus={(e) => e.currentTarget.select()}
-      value={value}
-      onChange={(e) => setValue(e.target.value)}
-      onBlur={commit}
-      onKeyDown={handleKeyDown}
+      {...bindings}
       className="w-full py-1 px-2 rounded-md text-[11px] bg-primary/8 text-foreground font-medium outline-none"
     />
   );
