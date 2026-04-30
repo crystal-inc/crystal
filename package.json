@@ -25,9 +25,13 @@
     "renderer:check-types": "pnpm --filter=@repo/renderer check-types",
     "paint:test": "pnpm --filter=@repo/paint test",
     "paint:test:watch": "pnpm --filter=@repo/paint test:watch",
+    "paint:check-types": "pnpm --filter=@repo/paint check-types",
     "ui-kit:test": "pnpm --filter=@repo/ui-kit test",
     "ui-kit:test:watch": "pnpm --filter=@repo/ui-kit test:watch",
+    "ui-kit:check-types": "pnpm --filter=@repo/ui-kit check-types",
     "shared:test": "pnpm --filter=@repo/shared test",
+    "shared:test:watch": "pnpm --filter=@repo/shared test:watch",
+    "shared:check-types": "pnpm --filter=@repo/shared check-types",
     "sync:agents": "pnpm dlx oneagent@latest generate -y",
     "sync:rules": "pnpm dlx tsx scripts/sync-readme-rules.ts && pnpm sync:agents",
     "postinstall": "pnpm run sync:rules"
