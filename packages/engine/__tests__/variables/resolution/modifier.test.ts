@@ -164,3 +164,38 @@ describe('resolveVariableValue — color with modifier', () => {
     expect(resolveVariableValue(token, 'color', new Map())).toBeUndefined();
   });
 });
+
+// Coverage matrix for the modifier-amount unit conversion bug — alpha "50%"
+// must mean 0.5, not 50 (which then clamps to max alpha). Same fix-once-and-everywhere
+// rule that already covers primitive resolve, composite parts, and expression refs.
+describe('modifier amount applies unit conversion (rem/em/% → number)', () => {
+  it.each([
+    ['0.5',  0.5],
+    ['50%',  0.5],
+    ['100%', 1],
+    ['0%',   0],
+  ])('alpha source "%s" → final alpha %j', (source, expectedAlpha) => {
+    const token: AnyVariableValue = {
+      type: 'color',
+      source: '#ff0000',
+      modifier: { type: 'alpha', value: source, space: 'srgb' },
+    };
+    const result = resolveVariableValue(token, 'color', new Map()) as RGBA | undefined;
+    expect(result?.a).toBeCloseTo(expectedAlpha, 5);
+  });
+
+  it('lighten "50%" shifts by 0.5 in OKLCH (not 50, which would saturate to white)', () => {
+    const token: AnyVariableValue = {
+      type: 'color',
+      source: '#000000',
+      modifier: { type: 'lighten', value: '50%', space: 'srgb' },
+    };
+    const result = resolveVariableValue(token, 'color', new Map()) as RGBA | undefined;
+    // With the bug (amount=50 instead of 0.5), the OKLCH lightness saturates
+    // and produces pure white. With the fix, lightness = 0 + 0.5 = mid-gray.
+    expect(result).toBeDefined();
+    expect(result!.r).toBeLessThan(1);
+    expect(result!.g).toBeLessThan(1);
+    expect(result!.b).toBeLessThan(1);
+  });
+});
