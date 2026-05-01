@@ -3,6 +3,7 @@ export {
   parseVariableValue,
   dtcgToInternalType,
   internalToDtcgType,
+  COLOR_MODIFY_EXTENSION_KEY,
 } from './valueCodec';
 export {
   flattenDTCG,

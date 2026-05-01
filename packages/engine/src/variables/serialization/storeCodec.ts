@@ -5,6 +5,8 @@ import {
   type VariableSet,
   type SerializedVariableStore,
   type AnyVariableValue,
+  type PrimitiveVariableValue,
+  type ColorModifier,
   type ImportReport,
   type ImportSkippedEntry,
   type ImportMigratedEntry,
@@ -18,6 +20,7 @@ import {
   modifyToColorModifier,
   extractModify,
   isDTCGEntry,
+  COLOR_MODIFY_EXTENSION_KEY,
   detectCompositionMigration,
   SKIPPED_DTCG_TYPES,
 } from './valueCodec';
@@ -90,7 +93,7 @@ export function flattenDTCG(json: object): FlattenResult {
           let value: AnyVariableValue;
           if (type === 'color') {
             const modify = extractModify(child.$extensions);
-            const baseToken = parseVariableValue(child.$value, 'color') as import('../types').PrimitiveVariableValue<'color'>;
+            const baseToken = parseVariableValue(child.$value, 'color') as PrimitiveVariableValue<'color'>;
             if (modify) {
               const modifier = modifyToColorModifier(modify);
               if (modifier) {
@@ -159,11 +162,11 @@ export function unflattenToJSON(variables: Record<string, Variable>): object {
       extensions.scopes = variable.scopes;
     }
 
-    // Emit color modifier as studio.tokens.modify extension
+    // Emit color modifier under the DTCG color-modify extension.
     const tok = variable.value as Record<string, unknown>;
     if (variable.type === 'color' && tok.modifier) {
-      const mod = tok.modifier as import('../types').ColorModifier;
-      extensions['studio.tokens'] = { modify: colorModifierToModify(mod) };
+      const mod = tok.modifier as ColorModifier;
+      extensions[COLOR_MODIFY_EXTENSION_KEY] = { modify: colorModifierToModify(mod) };
     }
 
     if (Object.keys(extensions).length > 0) {

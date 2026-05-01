@@ -7,6 +7,7 @@ import {
   type BoxShadowPart,
   type BorderParts,
   type ColorSpace,
+  type ColorModifier,
 } from '../types';
 import { isCompositeType } from '../helpers';
 import { asPureReference } from '../source/references';
@@ -297,30 +298,44 @@ function parseBorderParts(obj: Record<string, unknown>): BorderParts {
   return parts;
 }
 
-// --- Color modifier ($extensions.studio.tokens.modify) ---
+// --- Color modify extension ---
 //
-// The DTCG `$extensions.studio.tokens.modify` field stores post-processing
-// color operations (lighten/darken/alpha/mix). The `$value` holds the base
-// color (raw / reference / expression) and the extension carries the operation
-// so that tooling ignorant of modifiers still sees a plausible base color.
+// DTCG `$value` for a color token holds only the base color — there is no
+// standard slot for post-processing operations like lighten / darken / alpha /
+// mix. We carry those under `$extensions[KEY].modify`: the `$value` holds the
+// base (raw / reference / expression), the extension carries the operation,
+// and tooling that doesn't know about modifiers still sees a plausible base.
 //
-// On import: when a `color` variable has a modify extension, set modifier on the value.
-// On export: when the value has a modifier, emit the operation under the extension.
+// On import: when a `color` variable carries the extension, hydrate it as
+// a `modifier` on the variable value.
+// On export: when the variable has a modifier, write it back under the
+// extension key.
 
 const VALID_COLOR_OPERATION_TYPES = new Set(['lighten', 'darken', 'alpha', 'mix']);
 const VALID_COLOR_SPACES = new Set<ColorSpace>(['srgb', 'hsl', 'lch', 'p3']);
 
-interface StudioTokensModify {
+/**
+ * Wire-format key for the color modify extension under DTCG `$extensions`.
+ *
+ * TODO: rename to the app's final marketing name once it lands. Switching
+ * the key is a one-line change here; older JSON files written under the
+ * previous key will not auto-migrate, so the rename should ship with an
+ * import-compat shim that also reads the previous key.
+ */
+export const COLOR_MODIFY_EXTENSION_KEY = 'designer';
+
+/** Wire-format shape of the color modify extension (DTCG ecosystem). */
+interface ColorModifyExtension {
   type: 'lighten' | 'darken' | 'alpha' | 'mix';
   value: unknown;       // amount — number, "0.2", "{ref}", or "{ref} + 1"
   space?: ColorSpace;
   color?: unknown;      // mixWith (only for type: "mix")
 }
 
-export function extractModify(extensions: unknown): StudioTokensModify | undefined {
+export function extractModify(extensions: unknown): ColorModifyExtension | undefined {
   if (typeof extensions !== 'object' || extensions === null) return undefined;
   const bag = extensions as Record<string, unknown>;
-  const studio = bag['studio.tokens'];
+  const studio = bag[COLOR_MODIFY_EXTENSION_KEY];
   if (typeof studio !== 'object' || studio === null) return undefined;
   const modify = (studio as Record<string, unknown>).modify;
   if (typeof modify !== 'object' || modify === null) return undefined;
@@ -334,14 +349,14 @@ export function extractModify(extensions: unknown): StudioTokensModify | undefin
     : 'srgb';
 
   return {
-    type: m.type as StudioTokensModify['type'],
+    type: m.type as ColorModifyExtension['type'],
     value: m.value,
     space,
     color: m.color,
   };
 }
 
-export function modifyToColorModifier(modify: StudioTokensModify): import('../types').ColorModifier | undefined {
+export function modifyToColorModifier(modify: ColorModifyExtension): ColorModifier | undefined {
   const valueStr = modifyValueToSource(modify.value);
   const space = modify.space ?? 'srgb';
   switch (modify.type) {
@@ -363,14 +378,14 @@ function modifyValueToSource(raw: unknown): string {
   return '0';
 }
 
-export function colorModifierToModify(mod: import('../types').ColorModifier): StudioTokensModify {
+export function colorModifierToModify(mod: ColorModifier): ColorModifyExtension {
   // Emit the value as a number when it's a pure numeric string (e.g. "0.2" → 0.2)
   // so that round-trips through DTCG JSON preserve the original numeric type.
   // Reference strings (e.g. "{motion.hoverShift}") are kept as strings.
   const valueOut: unknown = asPureReference(mod.value) !== null ? mod.value : (
     Number.isFinite(Number(mod.value)) ? Number(mod.value) : mod.value
   );
-  const base: StudioTokensModify = {
+  const base: ColorModifyExtension = {
     type: mod.type,
     value: valueOut,
     space: mod.space,

@@ -11,7 +11,7 @@
         "$type": "color",
         "$value": "{color.red}",
         "$extensions": {
-          "studio.tokens": { "modify": { "type": "darken", "value": 0.1, "space": "lch" } }
+          "designer": { "modify": { "type": "darken", "value": 0.1, "space": "lch" } }
         }
       }
     },
