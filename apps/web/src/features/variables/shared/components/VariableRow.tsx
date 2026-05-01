@@ -1,19 +1,25 @@
 import { useMemo, type ReactNode } from 'react';
-import { rgbaToCss, isRGBA } from '@repo/paint';
+import { rgbaToCss, cssToRgba } from '@repo/paint';
 import {
-  bindingTargetKey,
   compatibleTargetsForVariable,
+  hasSource,
   type BindingTarget,
   type Variable,
-  type UsageInfo,
+  type VariableType,
 } from '@repo/engine/variables';
 import { ContextMenu } from '@repo/ui-kit/overlays/ContextMenu';
 import { useSceneStore, requireGraph } from '@/features/editor/core/stores/scene';
 import { useSelectedIds } from '@/features/editor/core/hooks';
-import { useUsageCount, useApplyVariable, useResolvedValue } from '../hooks';
-import { typedValueToText } from '../domain/format';
+import {
+  applyVariable as applyVariableOp,
+  canApplyVariable,
+} from '@/features/editor/core/operations/variables';
+import { useWorkspaceDoc } from '@/features/editor/core/workspace/WorkspaceDocContext';
+import { useApplyVariable, useResolvedValue } from '../hooks';
+import { variableValueToSourceText } from '../domain/format';
 import { getLeafName, getParentPath } from '../domain/pathUtils';
 import { ValuePreview } from './ValuePreview';
+import { buildApplyMenu, type ApplyMenuNode } from './buildApplyMenu';
 
 export interface VariableRowContextMenuHandlers {
   onRename?: (path: string) => void;
@@ -41,9 +47,9 @@ interface VariableRowProps extends VariableRowContextMenuHandlers {
 function useRowTooltip(path: string, variable: Variable): { tooltip: string; unresolved: boolean } {
   const resolved = useResolvedValue(variable.value);
   return useMemo(() => {
-    const stored = typedValueToText(variable.value);
+    const stored = variableValueToSourceText(variable.value);
     const lines = [path];
-    if (variable.value.kind !== 'raw' || stored !== path) {
+    if (stored && stored !== path) {
       lines.push(`Value: ${stored}`);
     }
     if (resolved) {
@@ -53,52 +59,42 @@ function useRowTooltip(path: string, variable: Variable): { tooltip: string; unr
   }, [path, variable, resolved]);
 }
 
-/**
- * Compact count badge rendered next to a variable's name to show how many
- * consumers reference it (nodes + other variables). Tooltip breaks down the
- * count by category.
- */
-function UsageBadge({ usage }: { usage: UsageInfo }) {
-  const { nodeCount, variableRefCount, variableExpressionCount, compositeFieldCount } =
-    usage.byCategory;
-  const varRefs = variableRefCount + variableExpressionCount + compositeFieldCount;
-  const tooltip = `${nodeCount} node${nodeCount === 1 ? '' : 's'}, ${varRefs} variable reference${varRefs === 1 ? '' : 's'}`;
-  return (
-    <span
-      className="text-[9px] leading-none text-[var(--foreground-muted)] px-1 py-0.5 rounded bg-[var(--panel-bg,#1e1e1e)] shrink-0"
-      title={tooltip}
-    >
-      {usage.total}
-    </span>
-  );
-}
-
-/**
- * Human label for a binding target, shown in the "Apply as ..." submenu.
- * Keep concise — the submenu is for quick picking between alternatives, so
- * "Fill #1 paint" would be overkill.
- */
-function formatTargetLabel(target: BindingTarget): string {
-  switch (target.kind) {
-    case 'fill':
-      return target.field === 'paint' ? `Fill (${target.fillKey})` : `Fill opacity (${target.fillKey})`;
-    case 'stroke':
-      if (target.field === 'paint') return `Stroke (${target.strokeKey})`;
-      if (target.field === 'width') return `Stroke width (${target.strokeKey})`;
-      return `Stroke opacity (${target.strokeKey})`;
-    case 'cornerRadius':
-      return 'Corner Radius';
-    case 'appearance':
-      return 'Opacity';
-    case 'appearance-visibility':
-      return 'Visibility';
-    case 'text':
-      return `Text ${target.field}`;
-    case 'transform':
-      return target.field;
-    case 'effect':
-      return `Effect ${target.field}`;
+/** Recursively render a single ApplyMenuNode to ContextMenu primitives. */
+function renderMenuNode(
+  node: ApplyMenuNode,
+  applyFanout: (legs: BindingTarget[]) => void,
+  applyVariable: ReturnType<typeof useApplyVariable>,
+  variable: { name: string; type: VariableType },
+  keyPrefix: string,
+): ReactNode {
+  const key = `${keyPrefix}/${node.label}`;
+  if (node.kind === 'sub') {
+    return (
+      <ContextMenu.Sub key={key}>
+        <ContextMenu.SubTrigger>{node.label}</ContextMenu.SubTrigger>
+        <ContextMenu.SubContent>
+          {node.children.map((c) =>
+            renderMenuNode(c, applyFanout, applyVariable, variable, key),
+          )}
+        </ContextMenu.SubContent>
+      </ContextMenu.Sub>
+    );
   }
+  return (
+    <ContextMenu.Item
+      key={key}
+      onSelect={() => {
+        if (node.fanout) {
+          applyFanout(node.fanout);
+        } else if (node.target) {
+          const target = node.target;
+          applyVariable(variable, { target: () => target });
+        }
+      }}
+    >
+      Apply to {node.label}
+    </ContextMenu.Item>
+  );
 }
 
 export function VariableRow({
@@ -117,15 +113,38 @@ export function VariableRow({
 }: VariableRowProps) {
   const leafName = getLeafName(path);
   const { tooltip, unresolved } = useRowTooltip(path, variable);
-  const usage = useUsageCount(path);
-  const usageBadge = usage && usage.total > 0 ? <UsageBadge usage={usage} /> : null;
 
   // Click-to-apply: when the user has a canvas selection, clicking the row
   // applies this variable to the selection via the best-match binding target.
   // With no selection, falls back to the provided `onClick` (typically opens
-  // edit form). Matches Tokens Studio's primary click interaction.
+  // edit form).
   const selectedIds = useSelectedIds();
   const applyVariable = useApplyVariable();
+  const doc = useWorkspaceDoc();
+  // Inline fanout for "All paddings", "Horizontal", "Sizing All" etc. — apply
+  // a variable to several explicit targets in ONE labeled transaction. Each
+  // target is checked for compatibility per node; incompatible legs are
+  // silently skipped, the rest still apply. No toggle semantics — fanout
+  // always applies, never unbinds.
+  const applyVariableFanout = (
+    v: { name: string; type: VariableType },
+    targets: BindingTarget[],
+  ) => {
+    if (selectedIds.size === 0 || targets.length === 0) return;
+    const ids = Array.from(selectedIds);
+    const graph = requireGraph();
+    if (!graph) return;
+    doc.labeledTransact(`Apply ${v.name} (multi)`, () => {
+      for (const target of targets) {
+        for (const nodeId of ids) {
+          if (!graph.getNode(nodeId)) continue;
+          if (canApplyVariable(nodeId, v, { target })) {
+            applyVariableOp(nodeId, v, { variableStore: doc.variableStore }, { target });
+          }
+        }
+      }
+    });
+  };
   const handleClick = () => {
     if (selectedIds.size > 0) {
       applyVariable({ name: path, type: variable.type });
@@ -134,12 +153,11 @@ export function VariableRow({
     }
   };
 
-  // "Apply as ..." submenu targets. We only surface when the first selected
-  // node has >1 compatible target for this variable type (e.g. a color on a
-  // node with both fill and stroke). Single-target case relies on the
-  // primary click — first-match heuristic already does the right thing.
-  // Uses the first selected node as the reference; applying still iterates
-  // the whole selection via `useApplyVariable`.
+  // "Apply to ..." menu — every applicable target on the first selected
+  // node is offered explicitly, even when there's only one. Right-click
+  // intent is "pick a slot", so listing the single option is still useful
+  // confirmation. Uses the first selected node as the reference; applying
+  // still iterates the whole selection via `useApplyVariable`.
   const nodeVersion = useSceneStore((s) => s.version);
   const applyTargets = useMemo<BindingTarget[]>(() => {
     if (selectedIds.size === 0) return [];
@@ -151,6 +169,11 @@ export function VariableRow({
     return compatibleTargetsForVariable(node, variable.type);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selectedIds, variable.type, nodeVersion]);
+
+  const applyMenu = useMemo(
+    () => buildApplyMenu(variable.type, applyTargets),
+    [variable.type, applyTargets],
+  );
 
   const button = (() => {
     if (variant === 'row') {
@@ -170,17 +193,19 @@ export function VariableRow({
             {unresolved && <span className="w-1.5 h-1.5 rounded-full bg-red-400 shrink-0" />}
           </span>
           <span className="flex items-center gap-1.5">
-            {usageBadge}
             <ValuePreview variable={variable} />
           </span>
         </button>
       );
     }
 
-    // Color pills render as compact round swatches (no name visible) — mirrors
-    // Tokens Studio's grid display mode for color tokens. Name is shown on hover
-    // via the title attribute + in the tooltip. No usage badge (no room).
-    if (variable.type === 'color' && variable.value.kind === 'raw' && isRGBA(variable.value.value)) {
+    // Color pills render as compact round swatches (no name visible) — name
+    // is shown on hover via the title attribute + in the tooltip.
+    const colorLiteralRgba =
+      variable.type === 'color' && hasSource(variable.value) && variable.value.source
+        ? cssToRgba(variable.value.source)
+        : null;
+    if (colorLiteralRgba) {
       return (
         <button
           type="button"
@@ -188,7 +213,7 @@ export function VariableRow({
           className={`relative w-6 h-6 rounded-full border hover:ring-2 hover:ring-[var(--foreground-muted)] transition-all shrink-0 ${
             unresolved ? 'border-red-400/60' : 'border-[var(--panel-separator)]'
           }`}
-          style={{ backgroundColor: rgbaToCss(variable.value.value) }}
+          style={{ backgroundColor: rgbaToCss(colorLiteralRgba) }}
           onClick={handleClick}
         >
           {unresolved && (
@@ -209,7 +234,6 @@ export function VariableRow({
       >
         {icon}
         {leafName}
-        {usageBadge}
         {unresolved && (
           <span className="absolute -top-0.5 -right-0.5 w-1.5 h-1.5 rounded-full bg-red-400" />
         )}
@@ -225,21 +249,17 @@ export function VariableRow({
     <ContextMenu>
       <ContextMenu.Trigger>{button}</ContextMenu.Trigger>
       <ContextMenu.Content>
-        {applyTargets.length > 1 && (
+        {applyMenu.length > 0 && (
           <>
-            {applyTargets.map((t) => (
-              <ContextMenu.Item
-                key={bindingTargetKey(t)}
-                onSelect={() => {
-                  applyVariable(
-                    { name: path, type: variable.type },
-                    { target: () => t },
-                  );
-                }}
-              >
-                Apply as {formatTargetLabel(t)}
-              </ContextMenu.Item>
-            ))}
+            {applyMenu.map((n) =>
+              renderMenuNode(
+                n,
+                (legs) => applyVariableFanout({ name: path, type: variable.type }, legs),
+                applyVariable,
+                { name: path, type: variable.type },
+                'apply',
+              ),
+            )}
             <ContextMenu.Separator />
           </>
         )}

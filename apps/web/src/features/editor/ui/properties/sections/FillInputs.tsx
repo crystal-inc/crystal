@@ -8,7 +8,7 @@ import { InputRow } from '@repo/ui-kit/inputs/InputRow';
 import { Select } from '@repo/ui-kit/inputs/Select';
 import { DocumentColors } from '@/features/editor/ui/properties/color';
 import { BLEND_OPTIONS } from '@/features/editor/core/constants';
-import { useBindingTargetKey } from '@/features/variables/shared/hooks';
+import { useStableTargetKey } from '@/features/variables/shared/hooks';
 import type { BindingTarget } from '@repo/engine/variables';
 
 export function FillInputs({ nodeId }: { nodeId: string }) {
@@ -42,7 +42,7 @@ export function FillInputs({ nodeId }: { nodeId: string }) {
 }
 
 /**
- * Per-fill row. Extracted so `useBindingTargetKey` runs once per fill and
+ * Per-fill row. Extracted so `useStableTargetKey` runs once per fill and
  * produces a render-stable binding key even when the fill has no
  * `referenceId` yet (cached fallback id).
  */
@@ -60,7 +60,7 @@ function FillRow({
   onRemove: () => void;
   onPickColor: (color: RGBA) => void;
 }) {
-  const fillKey = useBindingTargetKey(fill.referenceId);
+  const fillKey = useStableTargetKey(fill.referenceId);
   const paintTarget: BindingTarget = { kind: 'fill', fillKey, field: 'paint' };
   const opacityTarget: BindingTarget = { kind: 'fill', fillKey, field: 'opacity' };
 

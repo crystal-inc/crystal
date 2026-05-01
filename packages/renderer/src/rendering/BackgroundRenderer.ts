@@ -1,5 +1,6 @@
 import { Graphics } from 'pixi.js';
 import { BaseRenderer } from './RenderingLayer';
+import type { EngineContext } from '../core/EnginePlugin';
 import type { DirtyFlags } from '../types';
 import {
   DOT_SPACING, DOT_RADIUS, DOT_LOD_THRESHOLD, DOT_MIN_SPACING,
@@ -10,7 +11,7 @@ export class BackgroundRenderer extends BaseRenderer {
   readonly name = 'background';
   private graphics!: Graphics;
 
-  init(context: import('../core/EnginePlugin').EngineContext): void {
+  init(context: EngineContext): void {
     super.init(context);
     this.graphics = new Graphics();
     context.layers.background.addChild(this.graphics);

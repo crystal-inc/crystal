@@ -1,54 +1,105 @@
-import { rgbaToCss, isRGBA, rgbaToHex } from '@repo/paint';
-import type { Variable } from '@repo/engine/variables';
+import { rgbaToCss, rgbaToHex, cssToRgba } from '@repo/paint';
+import {
+  type AnyVariableValue,
+  type Variable,
+  asPureReference,
+  containsReference,
+  hasParts,
+  hasSource,
+} from '@repo/engine/variables';
 import { useResolvedValue } from '../hooks';
 
 interface ValuePreviewProps {
   variable: Variable;
 }
 
+function isReference(value: AnyVariableValue): string | null {
+  if (!hasSource(value) || !value.source) return null;
+  return asPureReference(value.source);
+}
+
+function isExpression(value: AnyVariableValue): boolean {
+  if (!hasSource(value) || !value.source) return false;
+  return containsReference(value.source) && asPureReference(value.source) === null;
+}
+
 /** Compact value preview for a variable — color swatch, number, ref arrow, etc. */
 export function ValuePreview({ variable }: ValuePreviewProps) {
   const { value, type } = variable;
 
-  if (value.kind === 'reference') {
-    return <ReferencePreview path={value.path} variable={variable} />;
+  // Composite with source = whole-composite reference
+  if (hasSource(value) && value.source) {
+    const refPath = isReference(value);
+    if (refPath) return <ReferencePreview path={refPath} value={value} />;
+    if (isExpression(value)) return <ExpressionPreview source={value.source} value={value} />;
   }
 
-  if (value.kind === 'expression') {
-    return <ExpressionPreview variable={variable} />;
-  }
-
-  if (value.kind === 'modifier') {
+  // Primitive with modifier (color token with modifier)
+  if (type === 'color' && 'modifier' in value && value.modifier) {
     return <span className="text-[10px] text-[var(--foreground-muted)]">modifier</span>;
   }
 
-  const raw = value.value;
+  // Primitive reference or expression
+  if (hasSource(value)) {
+    const refPath = isReference(value);
+    if (refPath) return <ReferencePreview path={refPath} value={value} />;
+    if (isExpression(value)) {
+      return <ExpressionPreview source={value.source} value={value} />;
+    }
+  }
 
-  if (type === 'color' && isRGBA(raw)) {
+  // Composite with inline parts
+  if (hasParts(value)) {
+    const parts = (value as { parts: unknown }).parts;
     return (
-      <span className="flex items-center gap-1.5">
-        <span
-          className="w-3 h-3 rounded-sm border border-[var(--panel-separator)] shrink-0"
-          style={{ backgroundColor: rgbaToCss(raw) }}
-        />
-        <span className="text-[10px] font-mono text-[var(--foreground-muted)]">{rgbaToHex(raw)}</span>
+      <span className="text-[10px] text-[var(--foreground-muted)] truncate max-w-[140px]">
+        {Array.isArray(parts)
+          ? `${parts.length} shadow${parts.length === 1 ? '' : 's'}`
+          : Object.keys(parts as object).slice(0, 3).join(', ')}
       </span>
     );
   }
 
-  if ((type === 'dimension' || type === 'number' || type === 'opacity') && typeof raw === 'number') {
-    return <span className="text-[10px] font-mono text-[var(--foreground-muted)]">{raw}</span>;
+  // Literal source value
+  if (hasSource(value)) {
+    const src = value.source;
+
+    if (type === 'color') {
+      const rgba = cssToRgba(src);
+      if (rgba) {
+        return (
+          <span className="flex items-center gap-1.5">
+            <span
+              className="w-3 h-3 rounded-sm border border-[var(--panel-separator)] shrink-0"
+              style={{ backgroundColor: rgbaToCss(rgba) }}
+            />
+            <span className="text-[10px] font-mono text-[var(--foreground-muted)]">{rgbaToHex(rgba)}</span>
+          </span>
+        );
+      }
+    }
+
+    if (type === 'boolean') {
+      return (
+        <span className="text-[10px] text-[var(--foreground-muted)]">
+          {src === 'true' ? 'true' : 'false'}
+        </span>
+      );
+    }
+
+    const num = parseFloat(src);
+    if (!Number.isNaN(num) && (type === 'dimension' || type === 'number' || type === 'opacity')) {
+      return <span className="text-[10px] font-mono text-[var(--foreground-muted)]">{src}</span>;
+    }
+
+    return (
+      <span className="text-[10px] text-[var(--foreground-muted)] truncate max-w-[140px]">
+        {src}
+      </span>
+    );
   }
 
-  if (type === 'boolean' && typeof raw === 'boolean') {
-    return <span className="text-[10px] text-[var(--foreground-muted)]">{raw ? 'true' : 'false'}</span>;
-  }
-
-  return (
-    <span className="text-[10px] text-[var(--foreground-muted)] truncate max-w-[140px]">
-      {String(raw)}
-    </span>
-  );
+  return null;
 }
 
 function ResolvedBadge({ resolved }: { resolved: { text: string; error: boolean } }) {
@@ -60,8 +111,8 @@ function ResolvedBadge({ resolved }: { resolved: { text: string; error: boolean 
   );
 }
 
-function ReferencePreview({ path, variable }: { path: string; variable: Variable }) {
-  const resolved = useResolvedValue(variable.value);
+function ReferencePreview({ path, value }: { path: string; value: AnyVariableValue }) {
+  const resolved = useResolvedValue(value);
   return (
     <span className="flex items-center gap-1.5 text-[10px] text-[var(--foreground-muted)] truncate max-w-[180px]">
       <span className="truncate">→ {path}</span>
@@ -70,12 +121,11 @@ function ReferencePreview({ path, variable }: { path: string; variable: Variable
   );
 }
 
-function ExpressionPreview({ variable }: { variable: Variable }) {
-  const resolved = useResolvedValue(variable.value);
-  const expr = variable.value.kind === 'expression' ? variable.value.expr : '';
+function ExpressionPreview({ source, value }: { source: string; value: AnyVariableValue }) {
+  const resolved = useResolvedValue(value);
   return (
     <span className="flex items-center gap-1.5 text-[10px] text-[var(--foreground-muted)] truncate max-w-[180px]">
-      <span className="font-mono truncate">{expr}</span>
+      <span className="font-mono truncate">{source}</span>
       {resolved && <ResolvedBadge resolved={resolved} />}
     </span>
   );

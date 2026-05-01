@@ -2,7 +2,7 @@ import type { LucideProps } from 'lucide-react';
 
 /**
  * Square content with corner brackets pointing inward — represents
- * "container hugs its contents". Mirrors Figma's W/H sizing chip.
+ * "container hugs its contents".
  */
 export function HugIcon({ size = 12, ...rest }: LucideProps) {
   return (

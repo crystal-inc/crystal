@@ -362,7 +362,7 @@ export function drawRoundedRect(
   w: number,
   h: number,
   radii: number | [number, number, number, number],
-  smoothing?: number,
+  smoothing: number,
 ): void {
   // Normalize to per-corner array
   const arr: [number, number, number, number] = Array.isArray(radii)
@@ -375,19 +375,17 @@ export function drawRoundedRect(
   const br = mapped[2] ?? 0;
   const bl = mapped[3] ?? 0;
 
-  const s = smoothing ?? 0;
-
-  if (s > 0) {
+  if (smoothing > 0) {
     // Budget per corner on each adjacent edge (proportional to radius)
     const edgeBudget = (r1: number, r2: number, len: number) => {
       const total = r1 + r2;
       return total <= 0 ? len / 2 : (r1 / total) * len;
     };
 
-    const trParams = computeCornerParams(tr, s, Math.min(edgeBudget(tr, tl, w), edgeBudget(tr, br, h)));
-    const brParams = computeCornerParams(br, s, Math.min(edgeBudget(br, tr, h), edgeBudget(br, bl, w)));
-    const blParams = computeCornerParams(bl, s, Math.min(edgeBudget(bl, br, w), edgeBudget(bl, tl, h)));
-    const tlParams = computeCornerParams(tl, s, Math.min(edgeBudget(tl, bl, h), edgeBudget(tl, tr, w)));
+    const trParams = computeCornerParams(tr, smoothing, Math.min(edgeBudget(tr, tl, w), edgeBudget(tr, br, h)));
+    const brParams = computeCornerParams(br, smoothing, Math.min(edgeBudget(br, tr, h), edgeBudget(br, bl, w)));
+    const blParams = computeCornerParams(bl, smoothing, Math.min(edgeBudget(bl, br, w), edgeBudget(bl, tl, h)));
+    const tlParams = computeCornerParams(tl, smoothing, Math.min(edgeBudget(tl, bl, h), edgeBudget(tl, tr, w)));
 
     g.moveTo(x + tlParams.p, y);
 

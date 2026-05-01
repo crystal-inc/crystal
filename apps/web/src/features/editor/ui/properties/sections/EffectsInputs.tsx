@@ -3,7 +3,7 @@ import { Plus } from 'lucide-react';
 import { useEffects } from '../hooks/useEffects';
 import { Properties } from '../index';
 import { IconButton } from '@repo/ui-kit/buttons/IconButton';
-import { useClickOutside } from '@/shared/hooks/useClickOutside';
+import { useClickOutside } from '@repo/shared/react';
 import type { Effect } from '@repo/paint';
 import { EffectRow, EFFECT_LABELS } from './EffectRow';
 

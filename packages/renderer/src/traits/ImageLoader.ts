@@ -30,7 +30,7 @@ export class ImageLoader {
     const { width, height } = node.components.transform;
     const cr = node.components.cornerRadius?.cornerRadius ?? 0;
 
-    drawRoundedRect(this.graphics, 0, 0, width, height, cr);
+    drawRoundedRect(this.graphics, 0, 0, width, height, cr, 0);
     this.graphics.fill({ color: '#E8E8E8' });
 
     const cx = width / 2;
@@ -65,7 +65,7 @@ export class ImageLoader {
     this.graphics.clear();
     const { width, height } = node.components.transform;
     const cr = node.components.cornerRadius?.cornerRadius ?? 0;
-    drawRoundedRect(this.graphics, 0, 0, width, height, cr);
+    drawRoundedRect(this.graphics, 0, 0, width, height, cr, 0);
     this.graphics.fill({ color: '#E8E8E8' });
     this.graphics.visible = true;
 
@@ -101,7 +101,7 @@ export class ImageLoader {
         this.graphics.clear();
         const { width, height } = node.components.transform;
         const cr = node.components.cornerRadius?.cornerRadius ?? 0;
-        drawRoundedRect(this.graphics, 0, 0, width, height, cr);
+        drawRoundedRect(this.graphics, 0, 0, width, height, cr, 0);
         this.graphics.fill({ color: '#E8E8E8' });
 
         const cx = width / 2;
@@ -187,7 +187,7 @@ export class ImageLoader {
     const { width, height } = node.components.transform;
     const cr = node.components.cornerRadius?.cornerRadius ?? 0;
     this.mask.clear();
-    drawRoundedRect(this.mask, 0, 0, width, height, cr);
+    drawRoundedRect(this.mask, 0, 0, width, height, cr, 0);
     this.mask.fill({ color: 0xffffff });
     this.container.mask = this.mask;
   }

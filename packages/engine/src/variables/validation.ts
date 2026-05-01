@@ -1,127 +1,42 @@
-import type { VariableType } from './types';
+import type { VariableType, AnyVariableValue } from './types';
+import { hasSource, hasParts } from './predicates';
 
 export type ValidationResult = { ok: true } | { ok: false; reason: string };
 
 /**
- * Validate a raw value about to be assigned to a variable of the given type.
- * Parse-or-bust: callers pre-parse string inputs into their typed shape
- * before calling this. We validate ranges + invariants, not string→typed
- * conversion.
+ * Validate an AnyVariableValue about to be assigned to a variable of the given type.
+ * Checks structural invariants:
+ * - Modifier only allowed on color tokens.
+ * - Composite tokens must have either `source` or `parts`, not both.
+ * - Source strings must be non-empty.
  */
-export function validateValue(type: VariableType, raw: unknown): ValidationResult {
-  switch (type) {
-    case 'color':
-      return typeof raw === 'object' &&
-        raw !== null &&
-        'r' in raw &&
-        'g' in raw &&
-        'b' in raw &&
-        'a' in raw
-        ? { ok: true }
-        : { ok: false, reason: 'Expected RGBA object' };
-
-    case 'sizing':
-    case 'spacing':
-    case 'borderRadius':
-    case 'borderWidth':
-    case 'paragraphSpacing':
-      return typeof raw === 'number' && Number.isFinite(raw) && raw >= 0
-        ? { ok: true }
-        : { ok: false, reason: 'Must be a non-negative number' };
-
-    case 'fontSize':
-      return typeof raw === 'number' && Number.isFinite(raw) && raw > 0
-        ? { ok: true }
-        : { ok: false, reason: 'Font size must be positive' };
-
-    case 'lineHeight':
-    case 'letterSpacing':
-    case 'dimension':
-      return typeof raw === 'number' && Number.isFinite(raw)
-        ? { ok: true }
-        : { ok: false, reason: 'Must be a finite number' };
-
-    case 'number':
-      return typeof raw === 'number' && Number.isFinite(raw)
-        ? { ok: true }
-        : { ok: false, reason: 'Must be a finite number' };
-
-    case 'opacity':
-      return typeof raw === 'number' && Number.isFinite(raw) && raw >= 0 && raw <= 1
-        ? { ok: true }
-        : { ok: false, reason: 'Opacity must be in [0, 1]' };
-
-    case 'boolean':
-      return typeof raw === 'boolean'
-        ? { ok: true }
-        : { ok: false, reason: 'Must be true or false' };
-
-    case 'string':
-    case 'fontFamily':
-    case 'asset':
-    case 'other':
-      return typeof raw === 'string'
-        ? { ok: true }
-        : { ok: false, reason: 'Must be a string' };
-
-    case 'fontWeight':
-      if (typeof raw === 'number' && Number.isFinite(raw) && raw >= 1 && raw <= 1000) {
-        return { ok: true };
-      }
-      if (typeof raw === 'string' && raw.length > 0) return { ok: true }; // keywords
-      return { ok: false, reason: 'Must be 1-1000 or a keyword' };
-
-    case 'textCase':
-      return typeof raw === 'string' &&
-        ['none', 'uppercase', 'lowercase', 'capitalize'].includes(raw)
-        ? { ok: true }
-        : { ok: false, reason: 'Must be none/uppercase/lowercase/capitalize' };
-
-    case 'textDecoration':
-      return typeof raw === 'string' && ['none', 'underline', 'strikethrough'].includes(raw)
-        ? { ok: true }
-        : { ok: false, reason: 'Must be none/underline/strikethrough' };
-
-    case 'duration':
-      return typeof raw === 'number' && Number.isFinite(raw) && raw >= 0
-        ? { ok: true }
-        : { ok: false, reason: 'Duration must be non-negative' };
-
-    case 'cubicBezier':
-      if (!Array.isArray(raw) || raw.length !== 4) {
-        return { ok: false, reason: 'Must be [x1, y1, x2, y2]' };
-      }
-      for (let i = 0; i < 4; i++) {
-        if (typeof raw[i] !== 'number' || !Number.isFinite(raw[i])) {
-          return { ok: false, reason: 'All 4 values must be numbers' };
-        }
-      }
-      // x components clamped to [0,1] per CSS spec; y unbounded but warn on extremes.
-      if ((raw[0] as number) < 0 || (raw[0] as number) > 1) {
-        return { ok: false, reason: 'x1 must be in [0, 1]' };
-      }
-      if ((raw[2] as number) < 0 || (raw[2] as number) > 1) {
-        return { ok: false, reason: 'x2 must be in [0, 1]' };
-      }
-      return { ok: true };
-
-    // Composites: validation-per-field happens at input time; the composite
-    // itself just needs to be an object.
-    case 'typography':
-    case 'boxShadow':
-    case 'border':
-    case 'gradient':
-    case 'composition':
-    case 'transition':
-      return typeof raw === 'object' && raw !== null
-        ? { ok: true }
-        : { ok: false, reason: `${type} must be an object` };
-
-    default:
-      // Exhaustiveness — if a new type is added without a case, this returns ok
-      // so adding types doesn't break validation. Add a case when you can.
-      return { ok: true };
+export function validateVariableValue(type: VariableType, value: AnyVariableValue): ValidationResult {
+  if (value.type !== type) {
+    return { ok: false, reason: `Token type '${value.type}' does not match variable type '${type}'` };
   }
+
+  if (type === 'typography' || type === 'boxShadow' || type === 'border') {
+    const withSource = hasSource(value);
+    const withParts = hasParts(value);
+    if (withSource && withParts) {
+      return { ok: false, reason: 'Composite token must have either source or parts, not both' };
+    }
+    if (!withSource && !withParts) {
+      return { ok: false, reason: 'Composite token must have either source or parts' };
+    }
+    return { ok: true };
+  }
+
+  if (!hasSource(value)) {
+    return { ok: false, reason: 'Primitive token must have a source string' };
+  }
+
+  const modifier = (value as { modifier?: unknown }).modifier;
+  if (modifier !== undefined && type !== 'color') {
+    return { ok: false, reason: `Modifier is only allowed on color tokens, not '${type}'` };
+  }
+
+  return { ok: true };
 }
 
 /**

@@ -2,7 +2,7 @@ import { describe, it, expect, beforeEach } from 'vitest';
 import { createStandaloneSceneGraph } from '../../src/testing';
 import { hitTest } from '../../src/scene/traversal';
 import { createNode } from '../../src/nodes/factory';
-import { setIdGenerator } from '@repo/shared/utils/id';
+import { setIdGenerator } from '@repo/shared';
 import type { Bounds } from '../../src/geometry/types';
 
 let counter = 0;

@@ -61,6 +61,7 @@ describe('auto-layout integration', () => {
         mode: 'horizontal', primaryAxisAlign: 'min', crossAxisAlign: 'min',
         paddingTop: 10, paddingRight: 10, paddingBottom: 10, paddingLeft: 10,
         gap: 8, itemReverseZIndex: false,
+        widthSizing: 'hug', heightSizing: 'hug',
       },
     });
 
@@ -96,6 +97,7 @@ describe('auto-layout integration', () => {
         mode: 'horizontal', primaryAxisAlign: 'min', crossAxisAlign: 'min',
         paddingTop: 0, paddingRight: 0, paddingBottom: 0, paddingLeft: 0,
         gap: 10, itemReverseZIndex: false,
+        widthSizing: 'hug', heightSizing: 'hug',
       },
     });
 
@@ -128,6 +130,7 @@ describe('auto-layout integration', () => {
         mode: 'horizontal', primaryAxisAlign: 'min', crossAxisAlign: 'min',
         paddingTop: 0, paddingRight: 0, paddingBottom: 0, paddingLeft: 0,
         gap: 10, itemReverseZIndex: false,
+        widthSizing: 'hug', heightSizing: 'hug',
       },
     });
 
@@ -168,29 +171,6 @@ describe('auto-layout integration', () => {
     expect(t.height).toBe(50);
   });
 
-  it('missing sizing fields default to hug (backward compat with old snapshots)', () => {
-    const graph = createStandaloneSceneGraph();
-    const frame = createNode('frame', { x: 0, y: 0, width: 999, height: 999 });
-    graph.addNode(frame);
-
-    graph.updateComponent(frame.id, 'children', {
-      layout: {
-        mode: 'horizontal', primaryAxisAlign: 'min', crossAxisAlign: 'min',
-        paddingTop: 0, paddingRight: 0, paddingBottom: 0, paddingLeft: 0,
-        gap: 0, itemReverseZIndex: false,
-        // no widthSizing, no heightSizing — represents old snapshot
-      },
-    });
-
-    graph.addNode(createNode('rect', { x: 0, y: 0, width: 40, height: 30 }), frame.id);
-
-    applyAutoLayout(graph, frame.id);
-
-    const t = graph.getNode(frame.id)!.components.transform;
-    expect(t.width).toBe(40);
-    expect(t.height).toBe(30);
-  });
-
   it('frame hugs cross axis but keeps primary size when a FILL child is present', () => {
     const graph = createStandaloneSceneGraph();
     const frame = createNode('frame', { x: 0, y: 0, width: 300, height: 400 });
@@ -201,6 +181,7 @@ describe('auto-layout integration', () => {
         mode: 'horizontal', primaryAxisAlign: 'min', crossAxisAlign: 'min',
         paddingTop: 0, paddingRight: 0, paddingBottom: 0, paddingLeft: 0,
         gap: 0, itemReverseZIndex: false,
+        widthSizing: 'hug', heightSizing: 'hug',
       },
     });
 

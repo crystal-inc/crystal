@@ -1,6 +1,6 @@
 import type { BaseNode } from '../nodes/types';
 import { hasComponent } from '../nodes/guards';
-import { generateId } from '@repo/shared/utils/id';
+import { generateId } from '@repo/shared';
 import type { SceneGraphLike } from "./SceneGraphLike";
 
 export function isInsideComponent(graph: SceneGraphLike, nodeId: string): boolean {

@@ -4,7 +4,7 @@
  * missing parents (e.g. `colors/light` when no literal `colors` set exists).
  *
  * Returns a depth-first flat list — each entry knows its `level` for
- * rendering indentation (Tokens Studio convention: 5px per level).
+ * rendering indentation (5px per level).
  *
  * Tree ORDER follows the input order: leaves keep their original position;
  * folder headers appear immediately above the first leaf that needs them.

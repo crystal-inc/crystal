@@ -1,0 +1,58 @@
+import { useCallback, useState, type MouseEvent } from 'react';
+import type { BindingTarget, VariableType } from '@repo/engine/variables';
+import { applyVariable, clearBindingAt } from '@/features/editor/core/operations/variables';
+import { useWorkspaceDoc } from '@/features/editor/core/workspace/WorkspaceDocContext';
+import { useNodeVariableBindings } from './useNodeVariableBindings';
+import { getBindingForTarget } from '../domain/bindings';
+
+/**
+ * State machine shared by every input that surfaces a `{variable}` pill +
+ * picker popover — ColorInput, PropertyInput, VariableBindTrigger, etc. The
+ * hook wraps:
+ *
+ *  - looking up the current binding for `(nodeId, target)`
+ *  - tracking the anchor rect so callers can position a VariablePicker
+ *  - bind / detach actions that also close the popover
+ *
+ * Returning `undefined` binding when either `nodeId` or `target` is absent
+ * keeps the call sites' conditional rendering tidy.
+ */
+export function useVariablePicker(
+  nodeId: string | undefined,
+  target: BindingTarget | undefined,
+) {
+  const bindings = useNodeVariableBindings(nodeId ?? '');
+  const doc = useWorkspaceDoc();
+  const [anchorRect, setAnchorRect] = useState<DOMRect | null>(null);
+
+  const binding = nodeId && target ? getBindingForTarget(bindings, target) : undefined;
+
+  const openPicker = useCallback((e: MouseEvent) => {
+    setAnchorRect((e.currentTarget as HTMLElement).getBoundingClientRect());
+  }, []);
+
+  const closePicker = useCallback(() => setAnchorRect(null), []);
+
+  const bind = useCallback(
+    (variable: { name: string; type: VariableType }) => {
+      if (nodeId && target) {
+        doc.labeledTransact('Bind variable', () => {
+          applyVariable(nodeId, variable, { variableStore: doc.variableStore }, { target });
+        });
+      }
+      setAnchorRect(null);
+    },
+    [nodeId, target, doc],
+  );
+
+  const detach = useCallback(() => {
+    if (nodeId && target) {
+      doc.labeledTransact('Unbind variable', () => {
+        clearBindingAt(nodeId, target);
+      });
+    }
+    setAnchorRect(null);
+  }, [nodeId, target, doc]);
+
+  return { binding, anchorRect, openPicker, closePicker, bind, detach };
+}

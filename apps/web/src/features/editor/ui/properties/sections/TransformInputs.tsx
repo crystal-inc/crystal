@@ -43,26 +43,23 @@ function SizingToggle({
 export function TransformInputs({ nodeId }: { nodeId: string }) {
   const { x, y, width, height, rotation, isLineOrArrow, exists, setX, setY, setWidth, setHeight, setRotation } =
     useTransform(nodeId);
-  const { hasAutoLayout, layout, setWidthSizing, setHeightSizing } = useAutoLayout(nodeId);
+  const { layout, setWidthSizing, setHeightSizing } = useAutoLayout(nodeId);
   if (!exists) return null;
 
-  const widthSizing: ContainerSizingMode = layout?.widthSizing ?? 'hug';
-  const heightSizing: ContainerSizingMode = layout?.heightSizing ?? 'hug';
-
-  const wLabel = hasAutoLayout ? (
+  const wLabel = layout ? (
     <SizingToggle
       axis='W'
-      mode={widthSizing}
-      onCycle={() => setWidthSizing(widthSizing === 'hug' ? 'fixed' : 'hug')}
+      mode={layout.widthSizing}
+      onCycle={() => setWidthSizing(layout.widthSizing === 'hug' ? 'fixed' : 'hug')}
     />
   ) : (
     'W'
   );
-  const hLabel = hasAutoLayout ? (
+  const hLabel = layout ? (
     <SizingToggle
       axis='H'
-      mode={heightSizing}
-      onCycle={() => setHeightSizing(heightSizing === 'hug' ? 'fixed' : 'hug')}
+      mode={layout.heightSizing}
+      onCycle={() => setHeightSizing(layout.heightSizing === 'hug' ? 'fixed' : 'hug')}
     />
   ) : (
     'H'

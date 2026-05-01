@@ -1,25 +1,33 @@
-import type { TypedValue, VariableType, BoxShadowValue } from '@repo/engine/variables';
-import { BLACK } from '@repo/paint';
+import {
+  type CompositeVariableValue,
+  type BoxShadowPart,
+  type PrimitiveVariableValue,
+  type PrimitiveVariableType,
+  type AnyVariableValue,
+  hasParts,
+  hasSource,
+  isMultiShadow,
+} from '@repo/engine/variables';
 import { ChevronDown, ChevronRight, Plus, Trash2 } from 'lucide-react';
 import { useState } from 'react';
 import { TypedField } from './TypedField';
 import { VariableSelect } from './VariableInput';
 
 interface Props {
-  value: TypedValue<VariableType>;
-  onChange: (value: TypedValue<VariableType>) => void;
+  value: CompositeVariableValue<'boxShadow'>;
+  onChange: (value: CompositeVariableValue<'boxShadow'>) => void;
 }
 
 const SHADOW_TYPES = ['dropShadow', 'innerShadow'] as const;
 
-function createDefaultShadow(): BoxShadowValue {
+function createDefaultShadow(): BoxShadowPart {
   return {
-    x: { kind: 'raw', value: 0 },
-    y: { kind: 'raw', value: 4 },
-    blur: { kind: 'raw', value: 8 },
-    spread: { kind: 'raw', value: 0 },
-    color: { kind: 'raw', value: { ...BLACK, a: 0.25 } },
     type: 'dropShadow',
+    color: '#00000040',
+    x: '0',
+    y: '4',
+    blur: '8',
+    spread: '0',
   };
 }
 
@@ -30,16 +38,16 @@ function ShadowEntry({
   onChange,
   onRemove,
 }: {
-  shadow: BoxShadowValue;
+  shadow: BoxShadowPart;
   index: number;
   canRemove: boolean;
-  onChange: (s: BoxShadowValue) => void;
+  onChange: (s: BoxShadowPart) => void;
   onRemove: () => void;
 }) {
   const [expanded, setExpanded] = useState(true);
 
-  function updateField(field: keyof BoxShadowValue, tv: TypedValue<VariableType>) {
-    onChange({ ...shadow, [field]: tv });
+  function updateField(field: keyof BoxShadowPart, value: PrimitiveVariableValue<PrimitiveVariableType>) {
+    onChange({ ...shadow, [field]: (value as AnyVariableValue & { source: string }).source });
   }
 
   return (
@@ -70,18 +78,18 @@ function ShadowEntry({
             <VariableSelect
               className="flex-1 min-w-0"
               value={shadow.type}
-              onChange={(e) => onChange({ ...shadow, type: e.target.value as BoxShadowValue['type'] })}
+              onChange={(e) => onChange({ ...shadow, type: e.target.value as BoxShadowPart['type'] })}
             >
               {SHADOW_TYPES.map((t) => (
                 <option key={t} value={t}>{t}</option>
               ))}
             </VariableSelect>
           </div>
-          <TypedField label="X" labelWidth="w-16" typedValue={shadow.x} expectedType="dimension" onChange={(tv) => updateField('x', tv)} />
-          <TypedField label="Y" labelWidth="w-16" typedValue={shadow.y} expectedType="dimension" onChange={(tv) => updateField('y', tv)} />
-          <TypedField label="Blur" labelWidth="w-16" typedValue={shadow.blur} expectedType="dimension" onChange={(tv) => updateField('blur', tv)} />
-          <TypedField label="Spread" labelWidth="w-16" typedValue={shadow.spread} expectedType="dimension" onChange={(tv) => updateField('spread', tv)} />
-          <TypedField label="Color" labelWidth="w-16" typedValue={shadow.color} expectedType="color" onChange={(tv) => updateField('color', tv)} />
+          <TypedField label="X" labelWidth="w-16" value={{ type: 'dimension', source: shadow.x }} expectedType="dimension" onChange={(t) => updateField('x', t)} />
+          <TypedField label="Y" labelWidth="w-16" value={{ type: 'dimension', source: shadow.y }} expectedType="dimension" onChange={(t) => updateField('y', t)} />
+          <TypedField label="Blur" labelWidth="w-16" value={{ type: 'dimension', source: shadow.blur }} expectedType="dimension" onChange={(t) => updateField('blur', t)} />
+          <TypedField label="Spread" labelWidth="w-16" value={{ type: 'dimension', source: shadow.spread }} expectedType="dimension" onChange={(t) => updateField('spread', t)} />
+          <TypedField label="Color" labelWidth="w-16" value={{ type: 'color', source: shadow.color }} expectedType="color" onChange={(t) => updateField('color', t)} />
         </div>
       )}
     </div>
@@ -89,19 +97,31 @@ function ShadowEntry({
 }
 
 export function BoxShadowValueInput({ value, onChange }: Props) {
-  const raw = value.kind === 'raw' ? value.value : null;
-
-  // Normalize to array
-  const shadows: BoxShadowValue[] =
-    raw === null ? [createDefaultShadow()] :
-    Array.isArray(raw) ? (raw as BoxShadowValue[]) :
-    [raw as BoxShadowValue];
-
-  function updateShadows(next: BoxShadowValue[]) {
-    onChange({ kind: 'raw', value: next.length === 1 ? next[0]! : next });
+  // If the token has a whole-composite source (reference), show a text input
+  if (hasSource(value)) {
+    return (
+      <input
+        className="h-7 w-full px-2 rounded-md text-[11px] bg-[var(--panel-input-bg)] text-[var(--foreground)] border-none outline-none font-mono"
+        value={value.source}
+        onChange={(e) => onChange({ type: 'boxShadow', source: e.target.value })}
+        placeholder="{variable.reference}"
+      />
+    );
   }
 
-  function handleChange(index: number, shadow: BoxShadowValue) {
+  // Normalize parts to array
+  const rawParts = hasParts(value) ? value.parts : null;
+  const shadows: BoxShadowPart[] =
+    rawParts === null ? [createDefaultShadow()] :
+    isMultiShadow(rawParts) ? rawParts :
+    [rawParts];
+
+  function updateShadows(next: BoxShadowPart[]) {
+    const parts = next.length === 1 ? next[0]! : next;
+    onChange({ type: 'boxShadow', parts });
+  }
+
+  function handleChange(index: number, shadow: BoxShadowPart) {
     const next = [...shadows];
     next[index] = shadow;
     updateShadows(next);

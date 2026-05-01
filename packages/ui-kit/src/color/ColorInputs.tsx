@@ -1,5 +1,6 @@
-import { useState, useCallback, useEffect } from 'react';
+import { useState, useCallback } from 'react';
 import { rgbaToHex, hexToRgba, rgbaToHsva, hsvaToRgba, rgbaToHsla, hslaToRgba, type HSVA, type RGBA } from '@repo/paint';
+import { useDraftEditor, type ParseResult } from '../hooks';
 
 type InputMode = 'hex' | 'rgb' | 'hsl';
 
@@ -70,47 +71,42 @@ export function ColorInputs({ hsva, onChange }: ColorInputsProps) {
   );
 }
 
+const HEX_RE = /^#?[0-9a-fA-F]{3}$|^#?[0-9a-fA-F]{6}$/;
+
+function parseHex(input: string): ParseResult<string> {
+  if (!HEX_RE.test(input)) return { ok: false, error: `Invalid hex: ${input}` };
+  return { ok: true, value: input.startsWith('#') ? input : `#${input}` };
+}
+
 function HexField({ value, onChange }: { value: string; onChange: (v: string) => void }) {
-  const [local, setLocal] = useState(value);
-  const [focused, setFocused] = useState(false);
-  useEffect(() => { if (!focused) setLocal(value); }, [value, focused]);
-  const commit = () => {
-    const hex = local.startsWith('#') ? local : `#${local}`;
-    if (/^#[0-9a-fA-F]{6}$/.test(hex) || /^#[0-9a-fA-F]{3}$/.test(hex)) {
-      onChange(hex);
-    } else {
-      setLocal(value);
-    }
-  };
+  const { bindings } = useDraftEditor<string, string>({
+    external: value,
+    parse: parseHex,
+    onCommit: onChange,
+  });
   return (
     <input
       className="bg-surface-secondary text-foreground text-xs font-mono px-1.5 py-0.5 rounded w-full"
-      value={local}
-      onChange={(e) => setLocal(e.target.value)}
-      onFocus={() => setFocused(true)}
-      onBlur={() => { setFocused(false); commit(); }}
-      onKeyDown={(e) => e.key === 'Enter' && commit()}
+      {...bindings}
     />
   );
 }
 
 function NumberField({ value, onChange, min, max }: { value: number; onChange: (v: number) => void; min: number; max: number }) {
-  const [local, setLocal] = useState(String(value));
-  const [focused, setFocused] = useState(false);
-  useEffect(() => { if (!focused) setLocal(String(value)); }, [value, focused]);
-  const commit = () => {
-    const n = parseInt(local, 10);
-    if (!isNaN(n)) onChange(Math.max(min, Math.min(max, n)));
-    else setLocal(String(value));
-  };
+  const { bindings } = useDraftEditor<number, number>({
+    external: value,
+    format: (n) => String(n),
+    parse: (input): ParseResult<number> => {
+      const n = parseInt(input, 10);
+      if (!Number.isFinite(n)) return { ok: false, error: `Not a number: ${input}` };
+      return { ok: true, value: Math.max(min, Math.min(max, n)) };
+    },
+    onCommit: onChange,
+  });
   return (
     <input
       className="bg-surface-secondary text-foreground text-xs font-mono px-1.5 py-0.5 rounded w-full text-center"
-      value={local}
-      onChange={(e) => setLocal(e.target.value)}
-      onFocus={() => setFocused(true)}
-      onBlur={() => { setFocused(false); commit(); }}
-      onKeyDown={(e) => e.key === 'Enter' && commit()}
+      {...bindings}
     />
   );
 }

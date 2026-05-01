@@ -77,11 +77,11 @@ describe('applyVariable — atomic color → fill paint', () => {
     addVariable(doc, 'colors', {
       name: 'brand.primary',
       type: 'color',
-      value: { kind: 'raw', value: { r: 0.2, g: 0.4, b: 0.8, a: 1 } } as Variable['value'],
+      value: { type: 'color', source: '#ff0000ff' } as Variable['value'],
     });
 
     doc.labeledTransact('apply', () =>
-      expect(applyVariable(node.id, { name: 'brand.primary', type: 'color' })).toBe(true),
+      expect(applyVariable(node.id, { name: 'brand.primary', type: 'color' }, { variableStore: doc.variableStore })).toBe(true),
     );
 
     const updated = graph.getNode(node.id)!;
@@ -91,7 +91,7 @@ describe('applyVariable — atomic color → fill paint', () => {
     );
     // Resolved RGBA written to the fill's paint.
     const paint = updated.components.fills!.fills[0]!.paint;
-    expect(paint).toEqual({ type: 'solid', color: { r: 0.2, g: 0.4, b: 0.8, a: 1 } });
+    expect(paint).toEqual({ type: 'solid', color: { r: 1, g: 0, b: 0, a: 1 } });
   });
 
   it('isVariableApplied / canApplyVariable behave correctly across the apply → remove cycle', async () => {
@@ -113,62 +113,20 @@ describe('applyVariable — atomic color → fill paint', () => {
     addVariable(doc, 'colors', {
       name: 'c.x',
       type: 'color',
-      value: { kind: 'raw', value: { r: 0, g: 0, b: 0, a: 1 } } as Variable['value'],
+      value: { type: 'color', source: '#000000ff' } as Variable['value'],
     });
     const ref = { name: 'c.x', type: 'color' } as const;
 
     expect(canApplyVariable(node.id, ref)).toBe(true);
     expect(isVariableApplied(node.id, ref)).toBe(false);
 
-    doc.labeledTransact('apply', () => applyVariable(node.id, ref));
+    doc.labeledTransact('apply', () => applyVariable(node.id, ref, { variableStore: doc.variableStore }));
     expect(isVariableApplied(node.id, ref)).toBe(true);
 
     doc.labeledTransact('remove', () => removeVariable(node.id, ref));
     expect(isVariableApplied(node.id, ref)).toBe(false);
     // Binding component is dropped entirely once the last entry goes.
     expect(graph.getNode(node.id)!.components.variableBindings).toBeUndefined();
-  });
-});
-
-describe('applyVariable — gradient → fill paint (passes GradientPaint through)', () => {
-  it('writes the resolved GradientPaint into the fill (not wrapped as solid)', async () => {
-    const { doc, graph } = await setup();
-    const node = createNode('rect', undefined, {
-      fills: {
-        fills: [
-          {
-            referenceId: 'fill-A',
-            paint: { type: 'solid', color: { r: 1, g: 1, b: 1, a: 1 } },
-            opacity: 1,
-            visible: true,
-            blendMode: 'normal',
-          },
-        ],
-      },
-    });
-    doc.labeledTransact('add node', () => graph.addNode(node));
-    addVariable(doc, 'gradients', {
-      name: 'grad.sunset',
-      type: 'gradient',
-      value: {
-        kind: 'raw',
-        value: {
-          type: 'linear',
-          stops: [
-            { color: { kind: 'raw', value: { r: 1, g: 0, b: 0, a: 1 } }, position: 0 },
-            { color: { kind: 'raw', value: { r: 0, g: 0, b: 1, a: 1 } }, position: 1 },
-          ],
-          angle: 90,
-        },
-      } as Variable['value'],
-    });
-
-    doc.labeledTransact('apply', () =>
-      applyVariable(node.id, { name: 'grad.sunset', type: 'gradient' }),
-    );
-
-    const paint = graph.getNode(node.id)!.components.fills!.fills[0]!.paint;
-    expect(paint.type).toBe('linear-gradient');
   });
 });
 
@@ -181,22 +139,22 @@ describe('applyVariable — typography (composite fanout)', () => {
       name: 'typo.heading',
       type: 'typography',
       value: {
-        kind: 'raw',
-        value: {
-          fontFamily: { kind: 'raw', value: 'Inter' },
-          fontSize: { kind: 'raw', value: 32 },
-          fontWeight: { kind: 'raw', value: 700 },
-          lineHeight: { kind: 'raw', value: 40 },
-          letterSpacing: { kind: 'raw', value: 0.5 },
-          paragraphSpacing: { kind: 'raw', value: 12 },
-          textCase: { kind: 'raw', value: 'uppercase' },
-          textDecoration: { kind: 'raw', value: 'none' },
+        type: 'typography',
+        parts: {
+          fontFamily: 'Inter',
+          fontSize: '32',
+          fontWeight: '700',
+          lineHeight: '40',
+          letterSpacing: '0.5',
+          paragraphSpacing: '12',
+          textCase: 'uppercase',
+          textDecoration: 'none',
         },
       } as Variable['value'],
     });
     const ref = { name: 'typo.heading', type: 'typography' } as const;
 
-    doc.labeledTransact('apply', () => expect(applyVariable(node.id, ref)).toBe(true));
+    doc.labeledTransact('apply', () => expect(applyVariable(node.id, ref, { variableStore: doc.variableStore })).toBe(true));
 
     const updated = graph.getNode(node.id)!;
     const bindings = updated.components.variableBindings!.bindings;
@@ -238,19 +196,19 @@ describe('applyVariable — typography (composite fanout)', () => {
       name: 't.x',
       type: 'typography',
       value: {
-        kind: 'raw',
-        value: {
-          fontFamily: { kind: 'raw', value: 'Inter' },
-          fontSize: { kind: 'raw', value: 16 },
-          fontWeight: { kind: 'raw', value: 400 },
-          lineHeight: { kind: 'raw', value: 20 },
-          letterSpacing: { kind: 'raw', value: 0 },
+        type: 'typography',
+        parts: {
+          fontFamily: 'Inter',
+          fontSize: '16',
+          fontWeight: '400',
+          lineHeight: '20',
+          letterSpacing: '0',
         },
       } as Variable['value'],
     });
     const ref = { name: 't.x', type: 'typography' } as const;
 
-    doc.labeledTransact('apply', () => applyVariable(node.id, ref));
+    doc.labeledTransact('apply', () => applyVariable(node.id, ref, { variableStore: doc.variableStore }));
     expect(isVariableApplied(node.id, ref)).toBe(true);
 
     doc.labeledTransact('remove', () => removeVariable(node.id, ref));
@@ -282,17 +240,17 @@ describe('applyVariable — border (composite fanout to first stroke)', () => {
       name: 'border.thick',
       type: 'border',
       value: {
-        kind: 'raw',
-        value: {
-          color: { kind: 'raw', value: { r: 1, g: 0, b: 0, a: 1 } },
-          width: { kind: 'raw', value: 4 },
+        type: 'border',
+        parts: {
+          color: '#ff0000ff',
+          width: '4',
           style: 'solid',
         },
       } as Variable['value'],
     });
 
     doc.labeledTransact('apply', () =>
-      expect(applyVariable(node.id, { name: 'border.thick', type: 'border' })).toBe(true),
+      expect(applyVariable(node.id, { name: 'border.thick', type: 'border' }, { variableStore: doc.variableStore })).toBe(true),
     );
 
     const stroke = graph.getNode(node.id)!.components.strokes!.strokes[0]!;
@@ -336,20 +294,20 @@ describe('applyVariable — boxShadow (composite fanout to first effect)', () =>
       name: 'sh.lg',
       type: 'boxShadow',
       value: {
-        kind: 'raw',
-        value: {
-          x: { kind: 'raw', value: 2 },
-          y: { kind: 'raw', value: 6 },
-          blur: { kind: 'raw', value: 12 },
-          spread: { kind: 'raw', value: 1 },
-          color: { kind: 'raw', value: { r: 0, g: 0, b: 0, a: 0.4 } },
+        type: 'boxShadow',
+        parts: {
           type: 'dropShadow',
+          x: '2',
+          y: '6',
+          blur: '12',
+          spread: '1',
+          color: '#00000066',
         },
       } as Variable['value'],
     });
 
     doc.labeledTransact('apply', () =>
-      applyVariable(node.id, { name: 'sh.lg', type: 'boxShadow' }),
+      applyVariable(node.id, { name: 'sh.lg', type: 'boxShadow' }, { variableStore: doc.variableStore }),
     );
 
     const effect = graph.getNode(node.id)!.components.effects!.effects[0]!;
@@ -357,96 +315,6 @@ describe('applyVariable — boxShadow (composite fanout to first effect)', () =>
     expect(effect.radius).toBe(12);
     expect(effect.spread).toBe(1);
     expect(effect.color).toEqual({ r: 0, g: 0, b: 0, a: 0.4 });
-  });
-});
-
-describe('applyVariable — composition (dynamic key-aware fanout)', () => {
-  it('maps known keys to atomic targets and skips unknown ones', async () => {
-    const { doc, graph } = await setup();
-    const node = createNode('rect', undefined, {
-      fills: {
-        fills: [
-          {
-            referenceId: 'fill-A',
-            paint: { type: 'solid', color: { r: 1, g: 1, b: 1, a: 1 } },
-            opacity: 1,
-            visible: true,
-            blendMode: 'normal',
-          },
-        ],
-      },
-      cornerRadius: { cornerRadius: 0 },
-    });
-    doc.labeledTransact('add node', () => graph.addNode(node));
-    addVariable(doc, 'comp', {
-      name: 'card.style',
-      type: 'composition',
-      value: {
-        kind: 'raw',
-        value: {
-          fill: { kind: 'raw', value: { r: 0.9, g: 0.9, b: 0.9, a: 1 } },
-          opacity: { kind: 'raw', value: 0.8 },
-          borderRadius: { kind: 'raw', value: 12 },
-          mysteryProp: { kind: 'raw', value: 999 }, // unknown — skipped
-        },
-      } as Variable['value'],
-    });
-
-    doc.labeledTransact('apply', () =>
-      expect(applyVariable(node.id, { name: 'card.style', type: 'composition' })).toBe(true),
-    );
-
-    const updated = graph.getNode(node.id)!;
-    expect(updated.components.fills!.fills[0]!.paint).toEqual({
-      type: 'solid',
-      color: { r: 0.9, g: 0.9, b: 0.9, a: 1 },
-    });
-    expect(updated.components.appearance.opacity).toBe(0.8);
-    expect(updated.components.cornerRadius!.cornerRadius).toBe(12);
-
-    const bindings = updated.components.variableBindings!.bindings;
-    // 3 known keys bound, mysteryProp skipped.
-    expect(Object.keys(bindings).filter((k) => bindings[k]!.variablePath === 'card.style')).toHaveLength(3);
-    expect(bindings['fill:fill-A:paint']?.subField).toBe('fill');
-    expect(bindings['appearance:opacity']?.subField).toBe('opacity');
-    expect(bindings['cornerRadius:all']?.subField).toBe('borderRadius');
-  });
-
-  it('removeVariable cleans up every composition sub-binding (no value lookup needed)', async () => {
-    const { doc, graph } = await setup();
-    const node = createNode('rect', undefined, {
-      fills: {
-        fills: [
-          {
-            referenceId: 'fill-A',
-            paint: { type: 'solid', color: { r: 1, g: 1, b: 1, a: 1 } },
-            opacity: 1,
-            visible: true,
-            blendMode: 'normal',
-          },
-        ],
-      },
-    });
-    doc.labeledTransact('add node', () => graph.addNode(node));
-    addVariable(doc, 'comp', {
-      name: 'c.x',
-      type: 'composition',
-      value: {
-        kind: 'raw',
-        value: {
-          fill: { kind: 'raw', value: { r: 0, g: 0, b: 0, a: 1 } },
-          opacity: { kind: 'raw', value: 0.5 },
-        },
-      } as Variable['value'],
-    });
-    const ref = { name: 'c.x', type: 'composition' } as const;
-
-    doc.labeledTransact('apply', () => applyVariable(node.id, ref));
-    expect(isVariableApplied(node.id, ref)).toBe(true);
-
-    doc.labeledTransact('remove', () => removeVariable(node.id, ref));
-    expect(isVariableApplied(node.id, ref)).toBe(false);
-    expect(graph.getNode(node.id)!.components.variableBindings).toBeUndefined();
   });
 });
 
@@ -470,9 +338,9 @@ describe('clearBindingAt — atomic single-target detach', () => {
     addVariable(doc, 'colors', {
       name: 'c.x',
       type: 'color',
-      value: { kind: 'raw', value: { r: 0, g: 0, b: 0, a: 1 } } as Variable['value'],
+      value: { type: 'color', source: '#000000ff' } as Variable['value'],
     });
-    doc.labeledTransact('apply', () => applyVariable(node.id, { name: 'c.x', type: 'color' }));
+    doc.labeledTransact('apply', () => applyVariable(node.id, { name: 'c.x', type: 'color' }, { variableStore: doc.variableStore }));
     expect(graph.getNode(node.id)!.components.variableBindings?.bindings['fill:fill-A:paint']).toBeDefined();
 
     doc.labeledTransact('clear', () =>

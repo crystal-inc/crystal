@@ -1,12 +1,15 @@
 import { mixColorsInSpace, oklchToRgba, rgbaToOklch, type RGBA } from '@repo/paint';
-import type { ColorOperation } from '../types';
+import type { ColorModifier, ColorSpace } from '../types';
+import { parseSource } from '../source/parseSource';
+import { evalSource, type EvalContext } from '../source/evalSource';
+import type { ParsedLiteral } from '../source/literalParsers';
+import { narrowDimension } from '../narrowing';
 
 /**
- * Apply a color operation to a base RGBA using the specified color space.
+ * Apply a ColorModifier to a base RGBA using the specified color space.
  *
- * Pure — does not resolve references itself. The caller must resolve the
- * base color, the operation's `amount`, and (for `mix`) the `mixWith`
- * color upstream before invoking this.
+ * Pure — resolves the modifier's `value` (amount) and optional `color`
+ * (for mix) from the provided context, then applies the operation.
  *
  * NOTE on the `space` parameter:
  * - `mix` honours the requested space by interpolating via culori
@@ -16,25 +19,64 @@ import type { ColorOperation } from '../types';
  *   adjustment across the board, so we normalise here instead of dispatching
  *   on `space`.
  * - `alpha` is colorspace-agnostic.
+ *
+ * Returns undefined when the modifier's amount or mixWith can't be resolved.
  */
-export function applyColorOperation(
+export function applyColorModifier(
   base: RGBA,
-  operation: ColorOperation,
-  amount: number,
-  mixWith?: RGBA,
-): RGBA {
-  if (operation.type === 'alpha') {
-    // Alpha operation is colorspace-agnostic.
+  mod: ColorModifier,
+  ctx: EvalContext,
+): RGBA | undefined {
+  // Resolve amount as a number literal. `narrowDimension` applies the unit
+  // rules (rem/em → ×base, % → ÷100) — without it `50%` would be treated as
+  // 50 and silently saturate alpha or overshoot lighten/darken.
+  const amountAst = parseSource(mod.value, 'number');
+  const amountResult = evalSource(amountAst, 'number', ctx);
+  if (!amountResult.ok) return undefined;
+  const amountLiteral = amountResult.value;
+  if (amountLiteral.type !== 'dimension') return undefined;
+  const amount = narrowDimension(amountLiteral);
+
+  if (mod.type === 'alpha') {
     return { ...base, a: clamp01(amount) };
   }
 
-  if (operation.type === 'mix') {
-    if (!mixWith) return base;
-    return mixColorsInSpace(base, mixWith, amount, operation.space);
+  if (mod.type === 'mix') {
+    // Resolve the mix color
+    const mixAst = parseSource(mod.color, 'color');
+    const mixResult = evalSource(mixAst, 'color', ctx);
+    if (!mixResult.ok) return undefined;
+    const mixLiteral = mixResult.value;
+    if (mixLiteral.type !== 'color') return undefined;
+    return mixColorsInSpace(base, mixLiteral.rgba, amount, mod.space);
   }
 
   // lighten / darken — shift OKLCH lightness (perceptually uniform).
-  const delta = operation.type === 'lighten' ? amount : -amount;
+  const delta = mod.type === 'lighten' ? amount : -amount;
+  return adjustLightnessOklch(base, delta);
+}
+
+/**
+ * Direct apply — used when the amount and mixWith are already pre-resolved
+ * to concrete values rather than source strings.
+ */
+export function applyColorModifierDirect(
+  base: RGBA,
+  modType: 'lighten' | 'darken' | 'alpha' | 'mix',
+  space: ColorSpace,
+  amount: number,
+  mixWith?: RGBA,
+): RGBA {
+  if (modType === 'alpha') {
+    return { ...base, a: clamp01(amount) };
+  }
+
+  if (modType === 'mix') {
+    if (!mixWith) return base;
+    return mixColorsInSpace(base, mixWith, amount, space);
+  }
+
+  const delta = modType === 'lighten' ? amount : -amount;
   return adjustLightnessOklch(base, delta);
 }
 
@@ -50,3 +92,5 @@ function adjustLightnessOklch(rgba: RGBA, delta: number): RGBA {
     l: clamp01(oklch.l + delta),
   });
 }
+
+export type { ParsedLiteral };

@@ -1,4 +1,4 @@
-import type { VariableType, TypedValue } from '@repo/engine/variables';
+import type { VariableType, AnyVariableValue, PrimitiveVariableValue, CompositeVariableValue } from '@repo/engine/variables';
 import { TEXT_CASE_OPTIONS, TEXT_DECORATION_OPTIONS } from '../../shared/constants';
 import {
   ColorValueInput,
@@ -8,16 +8,12 @@ import {
   TypographyValueInput,
   BoxShadowValueInput,
   BorderValueInput,
-  GradientValueInput,
-  CompositionValueInput,
-  CubicBezierInput,
-  TransitionValueInput,
 } from './value-inputs';
 
 interface Props {
   type: VariableType;
-  value: TypedValue<VariableType>;
-  onChange: (value: TypedValue<VariableType>) => void;
+  value: AnyVariableValue;
+  onChange: (value: AnyVariableValue) => void;
   /** Path of the variable being edited — excluded from autocomplete to prevent self-reference. */
   editingPath?: string;
 }
@@ -25,21 +21,32 @@ interface Props {
 export function ValueInputSwitch({ type, value, onChange, editingPath }: Props) {
   switch (type) {
     case 'typography':
-      return <TypographyValueInput value={value} onChange={onChange} />;
+      return (
+        <TypographyValueInput
+          value={value as CompositeVariableValue<'typography'>}
+          onChange={onChange as (v: CompositeVariableValue<'typography'>) => void}
+        />
+      );
     case 'boxShadow':
-      return <BoxShadowValueInput value={value} onChange={onChange} />;
+      return (
+        <BoxShadowValueInput
+          value={value as CompositeVariableValue<'boxShadow'>}
+          onChange={onChange as (v: CompositeVariableValue<'boxShadow'>) => void}
+        />
+      );
     case 'border':
-      return <BorderValueInput value={value} onChange={onChange} />;
-    case 'gradient':
-      return <GradientValueInput value={value} onChange={onChange} />;
-    case 'composition':
-      return <CompositionValueInput value={value} onChange={onChange} />;
+      return (
+        <BorderValueInput
+          value={value as CompositeVariableValue<'border'>}
+          onChange={onChange as (v: CompositeVariableValue<'border'>) => void}
+        />
+      );
 
     case 'color':
       return (
         <ColorValueInput
-          value={value as TypedValue<'color'>}
-          onChange={onChange as (v: TypedValue<'color'>) => void}
+          value={value as PrimitiveVariableValue<'color'>}
+          onChange={onChange as (v: PrimitiveVariableValue<'color'>) => void}
         />
       );
 
@@ -52,9 +59,9 @@ export function ValueInputSwitch({ type, value, onChange, editingPath }: Props) 
     case 'lineHeight':
     case 'letterSpacing':
     case 'paragraphSpacing':
+    case 'paragraphIndent':
     case 'number':
     case 'opacity':
-    case 'duration':
     case 'fontWeight':
       return <TextValueInput value={value} onChange={onChange} variableType={type} excludePath={editingPath} numeric />;
 
@@ -67,8 +74,8 @@ export function ValueInputSwitch({ type, value, onChange, editingPath }: Props) 
     case 'boolean':
       return (
         <BooleanValueInput
-          value={value as TypedValue<'boolean'>}
-          onChange={onChange as (v: TypedValue<'boolean'>) => void}
+          value={value as PrimitiveVariableValue<'boolean'>}
+          onChange={onChange as (v: PrimitiveVariableValue<'boolean'>) => void}
         />
       );
 
@@ -78,20 +85,7 @@ export function ValueInputSwitch({ type, value, onChange, editingPath }: Props) 
     case 'textDecoration':
       return <SelectValueInput value={value} onChange={onChange} options={TEXT_DECORATION_OPTIONS} />;
 
-    case 'cubicBezier':
-      return <CubicBezierInput value={value} onChange={onChange} />;
-
-    case 'transition':
-      return (
-        <TransitionValueInput
-          value={value as TypedValue<'transition'>}
-          onChange={onChange as (v: TypedValue<'transition'>) => void}
-          excludePath={editingPath}
-        />
-      );
-
     default:
       return null;
   }
 }
-

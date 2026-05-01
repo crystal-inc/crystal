@@ -1,5 +1,5 @@
 import { useMemo } from 'react';
-import { generateId } from '@repo/shared/utils/id';
+import { generateId } from '@repo/shared';
 import type { ModeSetConfig } from '@repo/engine/variables';
 import {
   useVariableModes,

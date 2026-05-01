@@ -12,15 +12,14 @@ import { addAutoLayoutToFrame } from '@/features/editor/core/operations/addAutoL
 import { removeAutoLayoutFromFrame } from '@/features/editor/core/operations/removeAutoLayoutFromFrame';
 
 /**
- * Figma-style Shift+A behavior:
+ * Shift+A behavior:
  * - empty selection                → no-op
  * - single frame (has children)    → toggle auto-layout on/off in place
  * - single primitive               → wrap in new auto-layout frame
  * - multi-selection                → wrap in new auto-layout frame, direction
  *                                    and gap inferred from spatial arrangement
  *
- * Component instances are read-only — Shift+A on an instance is a no-op,
- * matching Figma.
+ * Component instances are read-only — Shift+A on an instance is a no-op.
  */
 export function toggleAutoLayoutOnSelection(): void {
   const selection = useSelectionStore.getState();

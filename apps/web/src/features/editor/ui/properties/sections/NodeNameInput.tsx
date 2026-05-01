@@ -8,6 +8,7 @@ import {
   LayoutGrid,
 } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
+import { useDraftEditor } from '@repo/ui-kit/hooks';
 import { useSceneStore } from '@/features/editor/core/stores/scene';
 
 const TYPE_ICONS: Record<string, LucideIcon> = {
@@ -25,7 +26,6 @@ export function NodeNameInput({ nodeId }: { nodeId: string }) {
   const updateNode = useSceneStore((s) => s.updateNode);
 
   const [isEditing, setIsEditing] = useState(false);
-  const [editValue, setEditValue] = useState('');
   const inputRef = useRef<HTMLInputElement>(null);
 
   if (nodeName == null) return null;
@@ -33,28 +33,8 @@ export function NodeNameInput({ nodeId }: { nodeId: string }) {
   const Icon = nodeType ? TYPE_ICONS[nodeType] : undefined;
 
   const handleStartEdit = () => {
-    setEditValue(nodeName);
     setIsEditing(true);
-    requestAnimationFrame(() => {
-      inputRef.current?.select();
-    });
-  };
-
-  const handleCommit = () => {
-    updateNode(nodeId, { name: editValue });
-    setIsEditing(false);
-  };
-
-  const handleCancel = () => {
-    setIsEditing(false);
-  };
-
-  const handleKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
-    if (e.key === 'Enter') {
-      handleCommit();
-    } else if (e.key === 'Escape') {
-      handleCancel();
-    }
+    requestAnimationFrame(() => inputRef.current?.select());
   };
 
   return (
@@ -64,14 +44,13 @@ export function NodeNameInput({ nodeId }: { nodeId: string }) {
     >
       {Icon && <Icon size={14} className='text-foreground-muted shrink-0' />}
       {isEditing ? (
-        <input
-          ref={inputRef}
-          type='text'
-          value={editValue}
-          onChange={(e) => setEditValue(e.target.value)}
-          onBlur={handleCommit}
-          onKeyDown={handleKeyDown}
-          className='text-[13px] font-medium text-foreground bg-transparent border-none focus:outline-none flex-1 min-w-0'
+        <NameInput
+          inputRef={inputRef}
+          name={nodeName}
+          onCommit={(next) => {
+            updateNode(nodeId, { name: next });
+            setIsEditing(false);
+          }}
         />
       ) : (
         <span
@@ -82,5 +61,29 @@ export function NodeNameInput({ nodeId }: { nodeId: string }) {
         </span>
       )}
     </div>
+  );
+}
+
+function NameInput({
+  inputRef,
+  name,
+  onCommit,
+}: {
+  inputRef: React.RefObject<HTMLInputElement | null>;
+  name: string;
+  onCommit: (next: string) => void;
+}) {
+  const { bindings } = useDraftEditor<string>({
+    external: name,
+    onCommit,
+  });
+
+  return (
+    <input
+      ref={inputRef}
+      type='text'
+      {...bindings}
+      className='text-[13px] font-medium text-foreground bg-transparent border-none focus:outline-none flex-1 min-w-0'
+    />
   );
 }

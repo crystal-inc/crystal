@@ -2,7 +2,7 @@ import { useState, useCallback, useRef, useMemo, useDeferredValue } from 'react'
 import { X, Upload, Download, Minimize2, Maximize2, Braces, Replace } from 'lucide-react';
 import { cn } from '@repo/ui-kit/utils/cn';
 import { Dialog } from '@repo/ui-kit/containers/Dialog';
-import type { VariableType } from '@repo/engine/variables';
+import type { VariableType, ImportReport } from '@repo/engine/variables';
 import { useVariableManagerVisibility } from '../hooks/useVariableManagerVisibility';
 import { useConfirmDialog } from '@/shared/components/ConfirmDialog';
 import { useVariableSets, useVariableActions, useBaseFontSize, useUsageIndex } from '../../shared/hooks';
@@ -14,6 +14,7 @@ import { JsonView } from './JsonView';
 import { RenameDialog } from './RenameDialog';
 import { GroupRenameDialog } from './GroupRenameDialog';
 import { BulkRemapModal } from './BulkRemapModal';
+import { ImportReportDialog } from './ImportReportDialog';
 import { exportVariables, importVariables } from '../../shared/operations/importExport';
 import { useWorkspaceDoc } from '@/features/editor/core/workspace/WorkspaceDocContext';
 
@@ -27,6 +28,7 @@ export function VariableManager() {
       open={open}
       onClose={close}
       anchor={anchor}
+      opacity={0.92}
       className={cn('p-0', minimized ? 'w-[200px]' : 'w-[560px] h-[480px] flex flex-col')}
     >
       {minimized ? (
@@ -71,6 +73,7 @@ function ExpandedContent() {
   const [activeTab, setActiveTab] = useState<ManagerTab>('list');
   const [unusedFilter, setUnusedFilter] = useState(false);
   const [showBulkRemap, setShowBulkRemap] = useState(false);
+  const [importReport, setImportReport] = useState<ImportReport | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const sets = useVariableSets();
@@ -195,7 +198,13 @@ function ExpandedContent() {
               const file = e.target.files?.[0];
               if (file) {
                 void importVariables(doc, file).then((result) => {
-                  if (!result.ok) alert(result.error);
+                  if (!result.ok) {
+                    alert(result.error);
+                    return;
+                  }
+                  if (result.report.skipped.length > 0 || result.report.migrated.length > 0) {
+                    setImportReport(result.report);
+                  }
                 });
                 e.target.value = '';
               }
@@ -328,6 +337,12 @@ function ExpandedContent() {
           onClose={() => setShowBulkRemap(false)}
         />
       )}
+
+      <ImportReportDialog
+        open={importReport !== null}
+        report={importReport}
+        onClose={() => setImportReport(null)}
+      />
 
       {confirmDialog}
     </>

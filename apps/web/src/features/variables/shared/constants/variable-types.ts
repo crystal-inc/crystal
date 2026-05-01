@@ -1,17 +1,7 @@
 import type { VariableType } from '@repo/engine/variables';
 
-/** Grouped variable types — ordered by popularity within each group. */
-export const VARIABLE_TYPE_GROUPS: { label: string; types: VariableType[] }[] = [
-  { label: 'Basic', types: ['color', 'number', 'string', 'boolean', 'opacity', 'asset', 'other'] },
-  { label: 'Dimension', types: ['sizing', 'spacing', 'borderRadius', 'borderWidth', 'fontSize', 'lineHeight', 'letterSpacing', 'paragraphSpacing', 'dimension'] },
-  { label: 'Typography', types: ['fontFamily', 'fontWeight', 'textCase', 'textDecoration'] },
-  { label: 'Composite', types: ['typography', 'boxShadow', 'border', 'gradient', 'composition'] },
-  { label: 'Animation', types: ['duration', 'cubicBezier', 'transition'] },
-];
-
 /**
  * Flat display order for Variable Manager sections.
- * Mirrors Tokens Studio's `config/tokenType.defs.json` section order.
  * The legacy `dimension` umbrella section is kept at the end so any
  * un-migrated variables still render during transition; once migration
  * is validated in the field, it can be removed.
@@ -34,13 +24,8 @@ export const VARIABLE_TYPE_ORDER: VariableType[] = [
   'paragraphSpacing',
   'textCase',
   'textDecoration',
-  'composition',
   'asset',
-  'gradient',
   'dimension',
-  'duration',
-  'cubicBezier',
-  'transition',
   'boolean',
   'string',
   'number',
@@ -58,6 +43,7 @@ export const VARIABLE_TYPE_LABELS: Record<VariableType, string> = {
   lineHeight: 'Line Height',
   letterSpacing: 'Letter Spacing',
   paragraphSpacing: 'Paragraph Spacing',
+  paragraphIndent: 'Paragraph Indent',
   dimension: 'Dimension',
   number: 'Number',
   string: 'Text',
@@ -70,11 +56,6 @@ export const VARIABLE_TYPE_LABELS: Record<VariableType, string> = {
   typography: 'Typography',
   boxShadow: 'Box Shadow',
   border: 'Border',
-  gradient: 'Gradient',
-  composition: 'Composition',
   asset: 'Asset',
   other: 'Other',
-  duration: 'Duration',
-  cubicBezier: 'Cubic Bezier',
-  transition: 'Transition',
 };

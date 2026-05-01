@@ -13,7 +13,7 @@ import { Persistence } from '../persistence/Persistence';
 import { indexAfter, sortedEntriesBySysIndex } from '@repo/engine/scene';
 import { SYS_ID, SYS_INDEX, SYS_NAME } from '@repo/engine/scene';
 import { transact } from '@repo/engine/scene';
-import { createRefCountedPool } from '@repo/shared/utils/refCountedPool';
+import { createRefCountedPool } from '@repo/shared';
 
 const WORKSPACES = 'workspaces';
 const LAST_OPENED = 'lastOpened';

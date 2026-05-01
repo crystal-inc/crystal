@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { Eye, EyeOff, X, ChevronDown } from 'lucide-react';
 import { BLACK, type Effect } from '@repo/paint';
 import type { BindingTarget } from '@repo/engine/variables';
-import { useBindingTargetKey } from '@/features/variables/shared/hooks';
+import { useStableTargetKey } from '@/features/variables/shared/hooks';
 import { Properties } from '../index';
 import { PropertyInput, ColorInput } from '../inputs';
 import { IconButton } from '@repo/ui-kit/buttons/IconButton';
@@ -32,7 +32,7 @@ export function EffectRow({
   const isShadow = effect.type === 'dropShadow' || effect.type === 'innerShadow';
   const effectColor = effect.color ?? BLACK;
 
-  const effectKey = useBindingTargetKey(effect.referenceId);
+  const effectKey = useStableTargetKey(effect.referenceId);
   const target = (field: EffectField): BindingTarget => ({ kind: 'effect', effectKey, field });
 
   return (

@@ -1,29 +1,39 @@
 export * from './types';
-export { resolveValue, resolveFromContext, resolveComposite, evaluateExpression, applyColorOperation } from './resolution';
+export { resolveVariableValue, resolveFromContext, resolveCompositeVariableValue, evaluateExpression, applyColorModifier, applyColorModifierDirect, literalToResolvedValue, resolvedValueToParsedLiteral } from './resolution';
+export { parseSource, type ParsedSource } from './source/parseSource';
+export { type ParsedLiteral } from './source/literalParsers';
+export {
+  findReferences,
+  containsReference,
+  asPureReference,
+  replaceReference,
+  substituteReferences,
+} from './source/references';
 export { VariableStore } from './VariableStore';
 export {
-  rewriteRefsInTypedValue,
-  rewriteExpression,
+  rewriteRefsInVariableValue,
   type RemapReport,
 } from './rename';
 export * from './binding';
 export {
   flattenDTCG,
   unflattenToJSON,
-  serializeTypedValue,
-  parseTypedValue,
+  serializeVariableValue,
+  parseVariableValue,
   serializeVariableStore,
   deserializeIntoVariableStore,
   dtcgToInternalType,
   internalToDtcgType,
+  type FlattenResult,
 } from './serialization';
 export { specializeDTCGDimension } from './dtcg-import';
-export { parseGradientCss, serializeGradientCss } from './gradient-css';
+export { SET_VARIABLES } from './keys';
 export {
   computeUsageIndex,
-  collectReferencedPaths,
   type UsageInfo,
   type UsageLocation,
 } from './usage';
-export { validateValue, validateName, type ValidationResult } from './validation';
-export { defaultTargetForVariable, compatibleTargetsForVariable } from './apply';
+export { validateVariableValue, validateName, type ValidationResult } from './validation';
+export { defaultTargetsForVariable, compatibleTargetsForVariable } from './apply';
+export { hasSource, hasParts, isMultiShadow } from './predicates';
+export { forEachSource, mapSources } from './walk';

@@ -1,5 +1,5 @@
 import { useState, useCallback, useRef } from 'react';
-import { useWindowEvent } from '../../hooks/useWindowEvent';
+import { useWindowEvent } from '@repo/shared/react';
 
 interface ContextMenuState {
   isOpen: boolean;
@@ -26,9 +26,18 @@ export function useContextMenu() {
 
   const handlePointerDown = useCallback(
     (e: PointerEvent) => {
-      if (menuRef.current && !menuRef.current.contains(e.target as Node)) {
-        close();
+      const target = e.target as Node | null;
+      if (!target) return;
+      if (menuRef.current?.contains(target)) return;
+      // Allow clicks inside portalled menu content (lives outside menuRef
+      // but is logically part of the menu — e.g. SubContent).
+      if (
+        target.nodeType === 1 &&
+        (target as Element).closest('[data-context-menu-portal]')
+      ) {
+        return;
       }
+      close();
     },
     [close],
   );
@@ -65,9 +74,16 @@ export function useContextMenu() {
   const handleBlur = useCallback(() => close(), [close]);
   const handleContextMenu = useCallback(
     (e: MouseEvent) => {
-      if (menuRef.current && !menuRef.current.contains(e.target as Node)) {
-        close();
+      const target = e.target as Node | null;
+      if (!target) return;
+      if (menuRef.current?.contains(target)) return;
+      if (
+        target.nodeType === 1 &&
+        (target as Element).closest('[data-context-menu-portal]')
+      ) {
+        return;
       }
+      close();
     },
     [close],
   );

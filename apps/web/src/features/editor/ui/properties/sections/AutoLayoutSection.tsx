@@ -1,4 +1,4 @@
-import type { ComponentType } from 'react';
+import { type ComponentType } from 'react';
 import {
   Rows3,
   Columns3,
@@ -8,6 +8,7 @@ import {
   type LucideProps,
 } from 'lucide-react';
 import { PropertyInput } from '../inputs';
+import { PaddingShorthandInput } from '../inputs/PaddingShorthandInput';
 import { useAutoLayout } from '../hooks/useAutoLayout';
 import { Properties } from '../index';
 import { AlignmentGrid } from './AlignmentGrid';
@@ -146,7 +147,8 @@ export function AutoLayoutSection({ nodeId }: { nodeId: string }) {
             </div>
           </div>
 
-          {/* Padding */}
+          {/* Padding — combined shorthand (1/2/3/4 values) above per-side. */}
+          <PaddingShorthandInput layout={layout!} onCommit={patchLayout} />
           <Properties.Grid>
             <PropertyInput
               label='T'
@@ -178,3 +180,4 @@ export function AutoLayoutSection({ nodeId }: { nodeId: string }) {
     </Properties.Section>
   );
 }
+

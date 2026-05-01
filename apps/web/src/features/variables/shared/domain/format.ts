@@ -1,12 +1,26 @@
 import { isRGBA, rgbaToHex } from '@repo/paint';
-import { parseBindingTargetKey, type TypedValue, type VariableType, type ResolvedValue } from '@repo/engine/variables';
+import {
+  type AnyVariableValue,
+  type ResolvedValue,
+  containsReference,
+  hasParts,
+  hasSource,
+} from '@repo/engine/variables';
 
-/** Convert a TypedValue to its text representation for editing. */
-export function typedValueToText(value: TypedValue<VariableType>): string {
-  if (value.kind === 'reference') return `{${value.path}}`;
-  if (value.kind === 'expression') return value.expr;
-  if (value.kind === 'modifier') return `${value.operation.type}(${typedValueToText(value.base)})`;
-  return String(value.value);
+/** Convert an AnyVariableValue to its source text representation for editing. */
+export function variableValueToSourceText(value: AnyVariableValue): string {
+  if (hasSource(value)) return value.source;
+  if (hasParts(value)) {
+    const parts = (value as { parts: unknown }).parts;
+    if (Array.isArray(parts)) {
+      return `${parts.length} shadow${parts.length === 1 ? '' : 's'}`;
+    }
+    return Object.entries(parts as Record<string, unknown>)
+      .filter(([, v]) => v !== undefined)
+      .map(([k, v]) => `${k}: ${v}`)
+      .join(', ');
+  }
+  return '';
 }
 
 /** Format a resolved value for display (numbers, colors, booleans, strings). */
@@ -18,27 +32,8 @@ export function formatResolved(value: ResolvedValue): string {
   return String(value);
 }
 
-/** Returns true if text contains a `{reference}` pattern. */
+/** Returns true if text contains a `{reference}` or `$reference` pattern. */
 export function hasRefOrExpression(text: string): boolean {
-  return /\{[^}]+\}/.test(text);
+  return containsReference(text);
 }
 
-/** Convert a binding target key to a human-readable label. */
-export function targetKeyToLabel(key: string): string {
-  try {
-    const target = parseBindingTargetKey(key);
-    switch (target.kind) {
-      case 'fill': return `Fill ${target.field}`;
-      case 'stroke': return `Stroke ${target.field}`;
-      case 'effect': return `Effect ${target.field}`;
-      case 'transform': return target.field;
-      case 'appearance': return 'Opacity';
-      case 'appearance-visibility': return 'Visibility';
-      case 'cornerRadius': return `Corner ${target.field}`;
-      case 'text': return `Text ${target.field}`;
-      default: return key;
-    }
-  } catch {
-    return key;
-  }
-}

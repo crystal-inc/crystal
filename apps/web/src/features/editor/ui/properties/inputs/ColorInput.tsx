@@ -6,7 +6,7 @@ import { Input } from '@repo/ui-kit/inputs/Input';
 import type { BindingTarget } from '@repo/engine/variables';
 import {
   useDetachOnEdit,
-  useVariableBindingTrigger,
+  useVariablePicker,
 } from '@/features/variables/shared/hooks';
 import { VariableBindingPill } from '@/features/variables/shared/components/VariableBindingPill';
 import { VariablePicker } from '@/features/variables/picker/components/VariablePicker';
@@ -26,7 +26,7 @@ export function ColorInput({
   const detach = useDetachOnEdit(nodeId ?? '');
   const [colorRect, setColorRect] = useState<DOMRect | null>(null);
   const { binding, anchorRect, openPicker, closePicker, bind, detach: detachBinding } =
-    useVariableBindingTrigger(nodeId, target);
+    useVariablePicker(nodeId, target);
 
   const hasBinding = !!(nodeId && target);
 
