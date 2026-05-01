@@ -1,5 +1,5 @@
 import { mixColorsInSpace, oklchToRgba, rgbaToOklch, type RGBA } from '@repo/paint';
-import type { ColorModifier } from '../types';
+import type { ColorModifier, ColorSpace } from '../types';
 import { parseSource } from '../source/parseSource';
 import { evalSource, type EvalContext } from '../source/evalSource';
 import type { ParsedLiteral } from '../source/literalParsers';
@@ -63,7 +63,7 @@ export function applyColorModifier(
 export function applyColorModifierDirect(
   base: RGBA,
   modType: 'lighten' | 'darken' | 'alpha' | 'mix',
-  space: import('../types').ColorSpace,
+  space: ColorSpace,
   amount: number,
   mixWith?: RGBA,
 ): RGBA {

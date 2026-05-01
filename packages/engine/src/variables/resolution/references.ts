@@ -1,4 +1,4 @@
-import type { Variable, VariableType, AnyVariableValue, ResolvedValue } from '../types';
+import type { Variable, VariableType, AnyVariableValue, ResolvedValue, ColorModifier } from '../types';
 import { isCompositeType } from '../helpers';
 import { parseSource } from '../source/parseSource';
 import { evalSource, type EvalContext } from '../source/evalSource';
@@ -47,7 +47,7 @@ export function resolveFromContext(
   path: string,
   context: ReadonlyMap<string, Variable>,
   visited?: Set<string>,
-): import('../types').ResolvedValue | undefined {
+): ResolvedValue | undefined {
   if (visited?.has(path)) return undefined; // genuine cycle detected
   const branch = new Set(visited);
   branch.add(path);
@@ -69,7 +69,7 @@ export function resolveVariableValue(
   type: VariableType,
   context: ReadonlyMap<string, Variable>,
   visited?: Set<string>,
-): import('../types').ResolvedValue | undefined {
+): ResolvedValue | undefined {
   const branch = visited ?? new Set<string>();
 
   if (isCompositeType(type)) {
@@ -87,7 +87,7 @@ export function resolveVariableValue(
 
   // Apply color modifier if present
   if (primitiveToken.modifier && type === 'color' && literal.type === 'color') {
-    const colorMod = primitiveToken.modifier as import('../types').ColorModifier;
+    const colorMod = primitiveToken.modifier as ColorModifier;
     const modCtx = makeEvalContext(context, branch);
     const modified = applyColorModifier(literal.rgba, colorMod, modCtx);
     return modified;
@@ -104,7 +104,7 @@ export function resolveVariableValue(
  */
 export function literalToResolvedValue(
   literal: ParsedLiteral,
-): import('../types').ResolvedValue {
+): ResolvedValue {
   switch (literal.type) {
     case 'dimension':
       // rem/em → multiply by baseFontSize, % → divide by 100, px/null → as-is.

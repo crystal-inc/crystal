@@ -1,5 +1,6 @@
 import type {
   Variable,
+  VariableType,
   CompositeVariableType,
   ResolvedValue,
   ResolvedTypographyValue,
@@ -10,6 +11,7 @@ import type {
   BorderParts,
   BoxShadowPart,
 } from '../types';
+import type { RGBA } from '@repo/paint';
 import type { EvalContext } from '../source/evalSource';
 import { resolveTokenSource, literalToResolvedValue } from './references';
 import { makeEvalContext } from './context';
@@ -67,7 +69,7 @@ export function resolveCompositeVariableValue(
 
 function resolvePartAsNumber(
   src: string | undefined,
-  type: import('../types').VariableType,
+  type: VariableType,
   ctx: EvalContext,
 ): number | undefined {
   if (src === undefined) return undefined;
@@ -80,7 +82,7 @@ function resolvePartAsNumber(
 
 function resolvePartAsString(
   src: string | undefined,
-  type: import('../types').VariableType,
+  type: VariableType,
   ctx: EvalContext,
 ): string | undefined {
   if (src === undefined) return undefined;
@@ -93,7 +95,7 @@ function resolvePartAsString(
 function resolvePartAsColor(
   src: string | undefined,
   ctx: EvalContext,
-): import('@repo/paint').RGBA | undefined {
+): RGBA | undefined {
   if (src === undefined) return undefined;
   const result = resolveTokenSource(src, 'color', ctx);
   if (!result.ok) return undefined;
@@ -103,7 +105,7 @@ function resolvePartAsColor(
 
 function resolvePartAsNumberOrString(
   src: string | undefined,
-  type: import('../types').VariableType,
+  type: VariableType,
   ctx: EvalContext,
 ): number | string | undefined {
   if (src === undefined) return undefined;

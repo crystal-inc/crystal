@@ -7,8 +7,11 @@
 import { describe, expect, it, afterEach } from 'vitest';
 import React from 'react';
 import { screen, cleanup } from '@testing-library/react';
+import type userEvent from '@testing-library/user-event';
 import { EditVariableModal } from '@/features/variables/manager/components/EditVariableModal';
 import { renderWithDoc } from '../../_test-utils';
+
+type UserEvent = ReturnType<typeof userEvent.setup>;
 
 const SET_ID = 'test-set';
 
@@ -28,11 +31,7 @@ function openModal() {
   );
 }
 
-async function fillAndSave(
-  user: ReturnType<typeof import('@testing-library/user-event').default.setup>,
-  name: string,
-  value: string,
-) {
+async function fillAndSave(user: UserEvent, name: string, value: string) {
   const nameInput = screen.getByLabelText('Name') as HTMLInputElement;
   await user.click(nameInput);
   await user.clear(nameInput);

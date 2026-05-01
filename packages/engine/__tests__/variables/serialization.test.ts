@@ -6,6 +6,7 @@ import {
   unflattenToJSON,
   serializeVariableStore,
   deserializeIntoVariableStore,
+  COLOR_MODIFY_EXTENSION_KEY as MOD_KEY,
 } from '../../src/variables/serialization';
 import type { VariableStore } from '../../src/variables/VariableStore';
 import { createStandaloneVariableStore } from '../../src/testing';
@@ -512,7 +513,7 @@ describe('serializeVariableStore / deserializeVariableStore', () => {
   });
 });
 
-// --- Color modifier ($extensions.studio.tokens.modify) ---
+// --- Color modifier ($extensions[KEY].modify) ---
 
 describe('color modifier round-trip', () => {
   it('imports lighten modifier with reference base', () => {
@@ -522,7 +523,7 @@ describe('color modifier round-trip', () => {
           $type: 'color',
           $value: '{brand.base}',
           $extensions: {
-            'studio.tokens': {
+            [MOD_KEY]: {
               modify: { type: 'lighten', value: '0.2', space: 'srgb' },
             },
           },
@@ -561,7 +562,7 @@ describe('color modifier round-trip', () => {
     expect(hover.$type).toBe('color');
     expect(hover.$value).toBe('{brand.base}');
     const ext = hover.$extensions as Record<string, unknown>;
-    const studio = ext['studio.tokens'] as Record<string, unknown>;
+    const studio = ext[MOD_KEY] as Record<string, unknown>;
     expect(studio.modify).toEqual({ type: 'lighten', value: 0.2, space: 'srgb' });
   });
 
@@ -572,7 +573,7 @@ describe('color modifier round-trip', () => {
           $type: 'color',
           $value: '{button.base}',
           $extensions: {
-            'studio.tokens': {
+            [MOD_KEY]: {
               modify: { type: 'alpha', value: 0.4, space: 'srgb' },
             },
           },
@@ -591,7 +592,7 @@ describe('color modifier round-trip', () => {
           $type: 'color',
           $value: '{brand.base}',
           $extensions: {
-            'studio.tokens': {
+            [MOD_KEY]: {
               modify: {
                 type: 'mix',
                 value: 0.3,
@@ -614,7 +615,7 @@ describe('color modifier round-trip', () => {
         $type: 'color',
         $value: '{brand.base}',
         $extensions: {
-          'studio.tokens': {
+          [MOD_KEY]: {
             modify: { type: 'lighten', value: '{motion.hoverShift}', space: 'srgb' },
           },
         },
@@ -636,7 +637,7 @@ describe('color modifier round-trip', () => {
         $type: 'color',
         $value: '#ff0000',
         $extensions: {
-          'studio.tokens': { modify: { type: 'unknown-op', value: 0.1, space: 'srgb' } },
+          [MOD_KEY]: { modify: { type: 'unknown-op', value: 0.1, space: 'srgb' } },
         },
       },
     };
@@ -665,7 +666,7 @@ describe('color modifier round-trip', () => {
     const hover = (json.brand as Record<string, unknown>).hover as Record<string, unknown>;
     const ext = hover.$extensions as Record<string, unknown>;
     expect(ext.scopes).toEqual(['ALL_FILLS']);
-    expect(ext['studio.tokens']).toBeDefined();
+    expect(ext[MOD_KEY]).toBeDefined();
   });
 });
 
@@ -982,11 +983,11 @@ describe('DTCG fixture round-trip', () => {
     expect(tok.source).toBe('{color.red}');
     expect(tok.modifier).toEqual({ type: 'darken', value: '0.1', space: 'lch' });
 
-    // Re-export restores the $extensions.studio.tokens.modify shape.
+    // Re-export restores the $extensions[KEY].modify shape.
     const reExported = unflattenToJSON(variables) as any;
     const exported = reExported.global.color.redDark;
     expect(exported.$value).toBe('{color.red}');
-    expect(exported.$extensions['studio.tokens'].modify).toEqual({
+    expect(exported.$extensions[MOD_KEY].modify).toEqual({
       type: 'darken',
       value: 0.1,
       space: 'lch',
@@ -1029,7 +1030,7 @@ describe('DTCG fixture round-trip', () => {
     expect(tok.modifier.value).toBe('0.1'); // string internally
 
     const reExported = unflattenToJSON(variables) as any;
-    const modifyValue = reExported.global.color.redDark.$extensions['studio.tokens'].modify.value;
+    const modifyValue = reExported.global.color.redDark.$extensions[MOD_KEY].modify.value;
     expect(modifyValue).toBe(0.1); // number in JSON
     expect(typeof modifyValue).toBe('number');
   });

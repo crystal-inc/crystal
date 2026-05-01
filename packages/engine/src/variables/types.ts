@@ -66,8 +66,9 @@ export type ColorSpace = 'srgb' | 'hsl' | 'lch' | 'p3';
 
 /**
  * A post-processing modifier applied to a base color token to produce a
- * derived color. Matches the DTCG `$extensions.studio.tokens.modify`
- * convention on export.
+ * derived color. Serialised under the DTCG `$extensions[KEY].modify`
+ * convention — see `COLOR_MODIFY_EXTENSION_KEY` for the current wire-format
+ * key.
  *
  * `value` is itself a source string so modifiers can reference other
  * variables (e.g. a "hover" alpha variable: `{opacity.hover}`).
