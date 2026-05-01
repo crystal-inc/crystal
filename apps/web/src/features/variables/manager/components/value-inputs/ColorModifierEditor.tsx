@@ -1,8 +1,10 @@
 import { useState } from 'react';
 import { cssToRgba, rgbaToHex8, type Paint, type RGBA } from '@repo/paint';
-import type { ColorModifier, ColorSpace } from '@repo/engine/variables';
+import { containsReference, type ColorModifier, type ColorSpace } from '@repo/engine/variables';
 import { Select } from '@repo/ui-kit/inputs/Select';
 import { ColorSwatch, ColorPickerPopover } from '@repo/ui-kit/color';
+import { useDraftEditor, type ParseResult } from '@repo/ui-kit/hooks';
+import { cn } from '@repo/ui-kit/utils/cn';
 import { VariableInput } from './VariableInput';
 
 interface ColorModifierEditorProps {
@@ -28,8 +30,6 @@ const SPACE_OPTIONS: Array<{ value: ColorSpace; label: string }> = [
 const WHITE_HEX = '#ffffffff';
 
 export function ColorModifierEditor({ modifier, onChange, onRemove }: ColorModifierEditorProps) {
-  const amountNum = parseFloat(modifier.value) || 0.2;
-
   function setOperationType(type: ColorModifier['type']) {
     if (type === 'mix') {
       onChange({
@@ -43,8 +43,8 @@ export function ColorModifierEditor({ modifier, onChange, onRemove }: ColorModif
     }
   }
 
-  function setAmount(n: number) {
-    onChange({ ...modifier, value: String(n) });
+  function setAmountSource(source: string) {
+    onChange({ ...modifier, value: source });
   }
 
   function setSpace(space: ColorSpace) {
@@ -55,6 +55,12 @@ export function ColorModifierEditor({ modifier, onChange, onRemove }: ColorModif
     if (modifier.type !== 'mix') return;
     onChange({ ...modifier, color: colorSource });
   }
+
+  const { error, bindings } = useDraftEditor<string>({
+    external: modifier.value,
+    parse: parseAmount,
+    onCommit: setAmountSource,
+  });
 
   return (
     <div className="flex flex-col gap-2 p-2 rounded-md border border-[var(--panel-separator)]">
@@ -84,13 +90,10 @@ export function ColorModifierEditor({ modifier, onChange, onRemove }: ColorModif
       <label className="flex items-center gap-2 text-[11px]">
         <span className="w-16 shrink-0 text-[var(--foreground-muted)]">Amount</span>
         <VariableInput
-          type="number"
-          min={0}
-          max={1}
-          step={0.05}
-          value={amountNum}
-          onChange={(e) => setAmount(parseFloat(e.target.value) || 0)}
-          className="w-24"
+          {...bindings}
+          aria-invalid={error !== null || undefined}
+          title={error ?? 'Amount — number 0–1 or {variable} reference'}
+          className={cn('w-24', error && 'ring-1 ring-red-400/60 focus:ring-red-400')}
         />
       </label>
 
@@ -108,6 +111,24 @@ export function ColorModifierEditor({ modifier, onChange, onRemove }: ColorModif
       )}
     </div>
   );
+}
+
+// ---------------------------------------------------------------------------
+// Amount parsing
+// ---------------------------------------------------------------------------
+
+/**
+ * Accepts a literal number in [0, 1] or a `{variable}`/`$variable` reference.
+ * Engine resolves the source string later — the picker only needs to confirm
+ * shape so we don't store junk like "abc" as the modifier amount.
+ */
+function parseAmount(input: string): ParseResult<string> {
+  const trimmed = input.trim();
+  if (!trimmed) return { ok: false, error: 'Amount cannot be empty' };
+  if (containsReference(trimmed)) return { ok: true, value: trimmed };
+  const n = Number(trimmed);
+  if (Number.isFinite(n) && n >= 0 && n <= 1) return { ok: true, value: trimmed };
+  return { ok: false, error: 'Expected a number in 0–1 or a {variable} reference' };
 }
 
 // ---------------------------------------------------------------------------
