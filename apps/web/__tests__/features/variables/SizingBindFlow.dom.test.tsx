@@ -1,9 +1,9 @@
 /**
- * Reproduces the user-reported flow: bind a `sizing` variable (e.g.
- * "asd.d" = 102px) to a node's width via the picker, expect the node's
- * `transform.width` to update to 102. The screenshot shows W=109 (original)
- * even though the binding pill renders {asd.d} — proves the value-write
- * arm of `applyVariable` did not fire even though the binding-entry arm did.
+ * Full flow: bind a `sizing` variable (e.g. "asd.d" = 102px) to a node's
+ * width via the picker, expect `transform.width` to update to 102.
+ * Guards both arms of `applyVariable`: the binding-entry write AND the
+ * resolved-value write must fire — a regression that wrote only the
+ * binding entry would leave the original width in place.
  */
 import { describe, expect, it, afterEach } from 'vitest';
 import React from 'react';
@@ -49,8 +49,8 @@ describe('binding sizing variable to a node width — full flow', () => {
     expect(stored?.components.variableBindings?.bindings).toMatchObject({
       'transform:width': { variablePath: 'asd.d' },
     });
-    // And the resolved value must land — this is the failure mode that
-    // matches the user-reported screenshot (W=109 with binding pill set).
+    // And the resolved value must land — the failure mode is W stays at
+    // its original value while the binding pill renders.
     expect(stored?.components.transform.width).toBe(102);
   });
 

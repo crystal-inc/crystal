@@ -5,7 +5,7 @@
  * these tests cover the one thing that's easy to break without noticing:
  * `shouldUpdate` must treat live presence as a trigger. Without that, a drag
  * inside a variant freezes every instance on its pre-drag cached texture
- * until `pointerup` — which is exactly the bug this commit fixes.
+ * until `pointerup`.
  */
 
 import { describe, it, expect, vi } from 'vitest';
