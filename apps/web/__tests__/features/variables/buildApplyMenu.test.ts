@@ -42,6 +42,37 @@ describe('buildApplyMenu', () => {
     });
   });
 
+  describe('flat (borderRadius)', () => {
+    it('labels each corner by its slot — not generic "Corner Radius" five times', () => {
+      const targets: BindingTarget[] = [
+        { kind: 'cornerRadius', field: 'all' },
+        { kind: 'cornerRadius', field: 'topLeft' },
+        { kind: 'cornerRadius', field: 'topRight' },
+        { kind: 'cornerRadius', field: 'bottomRight' },
+        { kind: 'cornerRadius', field: 'bottomLeft' },
+      ];
+      const menu = buildApplyMenu('borderRadius', targets);
+      expect(menu.map((n) => n.label)).toEqual([
+        'All',
+        'Top Left',
+        'Top Right',
+        'Bottom Right',
+        'Bottom Left',
+      ]);
+    });
+  });
+
+  describe('flat (borderWidth standalone)', () => {
+    it('numbers stroke widths when more than one', () => {
+      const targets: BindingTarget[] = [
+        { kind: 'stroke', strokeKey: 'a', field: 'width' },
+        { kind: 'stroke', strokeKey: 'b', field: 'width' },
+      ];
+      const menu = buildApplyMenu('borderWidth', targets);
+      expect(menu.map((n) => n.label)).toEqual(['Stroke 1 Width', 'Stroke 2 Width']);
+    });
+  });
+
   describe('dimension umbrella', () => {
     it('groups paddings under a Spacing submenu with All / Horizontal / Vertical aggregates', () => {
       const top: BindingTarget = { kind: 'layout', field: 'paddingTop' };
