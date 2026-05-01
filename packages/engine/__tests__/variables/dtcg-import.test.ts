@@ -5,7 +5,7 @@ import type { Variable } from '../../src/variables/types';
 const dim = (scopes?: string[]): Variable => ({
   name: 'v',
   type: 'dimension',
-  value: { kind: 'raw', value: 16 },
+  value: { type: 'dimension', source: '16' },
   ...(scopes ? { scopes } : {}),
 });
 
@@ -18,10 +18,11 @@ describe('specializeDTCGDimension — scope-tag priority', () => {
   it('LINE_HEIGHT → lineHeight', () => expect(specializeDTCGDimension(dim(['LINE_HEIGHT'])).type).toBe('lineHeight'));
   it('LETTER_SPACING → letterSpacing', () => expect(specializeDTCGDimension(dim(['LETTER_SPACING'])).type).toBe('letterSpacing'));
   it('PARAGRAPH_SPACING → paragraphSpacing', () => expect(specializeDTCGDimension(dim(['PARAGRAPH_SPACING'])).type).toBe('paragraphSpacing'));
-  it('BORDER_RADIUS → borderRadius', () => expect(specializeDTCGDimension(dim(['BORDER_RADIUS'])).type).toBe('borderRadius'));
-  it('BORDER_WIDTH → borderWidth', () => expect(specializeDTCGDimension(dim(['BORDER_WIDTH'])).type).toBe('borderWidth'));
+  it('PARAGRAPH_INDENT → paragraphIndent', () => expect(specializeDTCGDimension(dim(['PARAGRAPH_INDENT'])).type).toBe('paragraphIndent'));
+  it('CORNER_RADIUS → borderRadius', () => expect(specializeDTCGDimension(dim(['CORNER_RADIUS'])).type).toBe('borderRadius'));
+  it('STROKE_FLOAT → borderWidth', () => expect(specializeDTCGDimension(dim(['STROKE_FLOAT'])).type).toBe('borderWidth'));
   it('WIDTH_HEIGHT → sizing', () => expect(specializeDTCGDimension(dim(['WIDTH_HEIGHT'])).type).toBe('sizing'));
-  it('SPACING → spacing', () => expect(specializeDTCGDimension(dim(['SPACING'])).type).toBe('spacing'));
+  it('GAP → spacing', () => expect(specializeDTCGDimension(dim(['GAP'])).type).toBe('spacing'));
 });
 
 describe('specializeDTCGDimension — fallback', () => {
@@ -29,7 +30,7 @@ describe('specializeDTCGDimension — fallback', () => {
     expect(specializeDTCGDimension(dim()).type).toBe('spacing');
   });
   it('non-dimension variable is returned untouched', () => {
-    const color: Variable = { name: 'c', type: 'color', value: { kind: 'raw', value: { r: 1, g: 0, b: 0, a: 1 } } };
+    const color: Variable = { name: 'c', type: 'color', value: { type: 'color', source: '#ff0000' } };
     expect(specializeDTCGDimension(color)).toBe(color);
   });
   it('strips scope tags from promoted variable', () => {

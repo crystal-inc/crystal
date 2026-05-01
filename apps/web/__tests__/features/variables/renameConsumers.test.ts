@@ -11,24 +11,17 @@ describe('renameVariableWithConsumers', () => {
   it('rewrites expression references in other variables and bindings on nodes', async () => {
     const doc = await WorkspaceTesting.open({ workspaceId: 'w1' });
 
-    // A set with `colors.primary` (raw color) + `colors.background`
-    // (expression that references `{colors.primary}`).
+    // A set with `colors.primary` (literal color token) + `colors.background`
+    // (reference token that references `{colors.primary}`).
     const primary: Variable = {
       name: 'colors.primary',
       type: 'color',
-      value: {
-        kind: 'raw',
-        value: { r: 1, g: 0, b: 0, a: 1 },
-      } as Variable['value'],
+      value: { type: 'color', source: '#ff0000' },
     };
     const background: Variable = {
       name: 'colors.background',
       type: 'color',
-      value: {
-        kind: 'expression',
-        expr: '{colors.primary}',
-        expectedType: 'color',
-      } as Variable['value'],
+      value: { type: 'color', source: '{colors.primary}' },
     };
     doc.labeledTransact('seed variables', () => {
       doc.variableStore.addSet(
@@ -69,10 +62,10 @@ describe('renameVariableWithConsumers', () => {
       });
     });
 
-    // Assert — background expression is rewritten.
+    // Assert — background source is rewritten.
     const bgAfter = doc.variableStore.getVariable('colors', 'colors.background');
     expect(bgAfter).toBeDefined();
-    expect((bgAfter!.value as { expr: string }).expr).toBe('{colors.brand.primary}');
+    expect((bgAfter!.value as { source: string }).source).toBe('{colors.brand.primary}');
 
     // Primary moved to the new path.
     expect(doc.variableStore.getVariable('colors', 'colors.primary')).toBeUndefined();
@@ -91,16 +84,12 @@ describe('renameVariableWithConsumers', () => {
     const background: Variable = {
       name: 'colors.background',
       type: 'color',
-      value: {
-        kind: 'expression',
-        expr: '{colors.primary}',
-        expectedType: 'color',
-      } as Variable['value'],
+      value: { type: 'color', source: '{colors.primary}' },
     };
     const primary: Variable = {
       name: 'colors.primary',
       type: 'color',
-      value: { kind: 'raw', value: { r: 1, g: 0, b: 0, a: 1 } } as Variable['value'],
+      value: { type: 'color', source: '#ff0000' },
     };
     doc.labeledTransact('seed', () => {
       doc.variableStore.addSet(
@@ -116,7 +105,7 @@ describe('renameVariableWithConsumers', () => {
       });
     });
     const bg = doc.variableStore.getVariable('s', 'colors.background');
-    expect((bg!.value as { expr: string }).expr).toBe('{colors.primary}');
+    expect((bg!.value as { source: string }).source).toBe('{colors.primary}');
     doc.destroy();
   });
 
@@ -125,12 +114,12 @@ describe('renameVariableWithConsumers', () => {
     const a: Variable = {
       name: 'a',
       type: 'number',
-      value: { kind: 'raw', value: 1 } as Variable['value'],
+      value: { type: 'number', source: '1' },
     };
     const b: Variable = {
       name: 'b',
       type: 'number',
-      value: { kind: 'raw', value: 2 } as Variable['value'],
+      value: { type: 'number', source: '2' },
     };
     doc.labeledTransact('seed', () => {
       doc.variableStore.addSet(makeSet('s', { a, b }));

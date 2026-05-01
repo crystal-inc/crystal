@@ -8,7 +8,7 @@
  */
 
 import type { WorkspaceDoc } from '@repo/workspace';
-import { useMountEffect } from '@/shared/hooks/useMountEffect';
+import { useMountEffect } from '@repo/shared/react';
 
 export function useUndoKeyboard(doc: WorkspaceDoc): void {
   useMountEffect(() => {

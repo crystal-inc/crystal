@@ -19,6 +19,7 @@
     "./inputs/Select": "./src/inputs/Select.tsx",
     "./inputs/Input": "./src/inputs/Input/index.ts",
     "./inputs/InputRow": "./src/inputs/InputRow.tsx",
+    "./inputs/parseCssShorthand": "./src/inputs/parseCssShorthand.ts",
     "./layout/PropertyGrid": "./src/layout/PropertyGrid.tsx",
     "./list/drag": "./src/list/drag/index.ts",
     "./color": "./src/color/index.ts",
@@ -29,22 +30,30 @@
   },
   "scripts": {
     "lint": "eslint . --max-warnings 0",
-    "check-types": "tsc --noEmit"
+    "check-types": "tsc --noEmit",
+    "test": "vitest run",
+    "test:watch": "vitest --watch"
   },
   "devDependencies": {
     "@repo/eslint-config": "workspace:*",
     "@repo/typescript-config": "workspace:*",
+    "@testing-library/dom": "catalog:testing",
+    "@testing-library/react": "catalog:testing",
+    "@testing-library/user-event": "catalog:testing",
     "@types/node": "^22.15.3",
-    "@types/react": "19.2.2",
-    "@types/react-dom": "19.2.2",
-    "eslint": "^9.39.1",
-    "typescript": "5.9.2"
+    "@types/react": "catalog:react-19",
+    "@types/react-dom": "catalog:react-19",
+    "eslint": "catalog:eslint-9",
+    "jsdom": "catalog:testing",
+    "typescript": "catalog:typescript-5",
+    "vitest": "catalog:testing"
   },
   "dependencies": {
     "@repo/paint": "workspace:*",
+    "@repo/shared": "workspace:*",
     "clsx": "^2.1.1",
-    "lucide-react": "^0.577.0",
-    "react": "^19.2.0",
-    "react-dom": "^19.2.0"
+    "lucide-react": "catalog:",
+    "react": "catalog:react-19",
+    "react-dom": "catalog:react-19"
   }
 }

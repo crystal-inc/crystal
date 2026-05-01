@@ -41,7 +41,9 @@ export function VariableList({
   const usageIndex = useUsageIndex();
   const [collapsedTypes, setCollapsedTypes] = useState<Set<string>>(() => new Set());
   const [collapsedFolders, setCollapsedFolders] = useState<Set<string>>(() => new Set());
-  const [showEmpty, setShowEmpty] = useState(false);
+  // Default to showing every type group — user can hide empty ones via the
+  // footer toggle if they want a tighter view.
+  const [showEmpty, setShowEmpty] = useState(true);
 
   const lowerQuery = searchQuery.toLowerCase();
 
@@ -108,7 +110,11 @@ export function VariableList({
     });
   };
 
-  if (orderedTypes.length === 0) {
+  const visibleTypes = showEmpty ? [...orderedTypes, ...emptyTypes] : orderedTypes;
+
+  // Only the "hide empty groups" mode can land here with nothing to render —
+  // the default mode always has every type group visible.
+  if (visibleTypes.length === 0) {
     return (
       <div className="flex flex-col items-center justify-center h-full gap-2">
         <span className="text-[11px] text-[var(--foreground-muted)]">No variables in this set</span>
@@ -123,8 +129,6 @@ export function VariableList({
       </div>
     );
   }
-
-  const visibleTypes = showEmpty ? [...orderedTypes, ...emptyTypes] : orderedTypes;
 
   return (
     <div className="flex flex-col h-full">

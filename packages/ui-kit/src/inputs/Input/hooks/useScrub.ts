@@ -1,5 +1,5 @@
 import { useState, useRef, useCallback, type PointerEvent } from 'react';
-import { useWindowEvent } from '../../../hooks/useWindowEvent';
+import { useWindowEvent } from '@repo/shared/react';
 
 interface UseScrubOptions {
   value: number;

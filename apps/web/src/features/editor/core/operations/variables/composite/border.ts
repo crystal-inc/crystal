@@ -1,4 +1,4 @@
-import { generateId } from '@repo/shared/utils/id';
+import { generateId } from '@repo/shared';
 import type { BaseNode } from '@repo/engine/nodes';
 import { hasComponent } from '@repo/engine/nodes';
 import type { CompositeBindingLeg } from './types';
@@ -6,9 +6,9 @@ import type { CompositeBindingLeg } from './types';
 /**
  * Border composite — fans out to the FIRST stroke's color + width slots.
  *
- * Tokens Studio caveat: Figma can't store independent stroke colors per
- * side, and applying multiple border tokens to a single layer makes the
- * last applied win. We mirror the simpler "first stroke" model.
+ * Strokes don't carry independent per-side colors, and applying multiple
+ * border tokens to a layer makes the last applied win. We use the simpler
+ * "first stroke" model.
  *
  *   Sub-field → target
  *   ─────────────────────────────────────
@@ -18,8 +18,8 @@ import type { CompositeBindingLeg } from './types';
  *               extending BindingTarget with a `style` field)
  *
  * Returns an empty plan when the node has no stroke. We don't auto-create
- * a stroke — match Tokens Studio's "apply only what already exists" feel
- * and keep the operation undoable as a single labeled transaction.
+ * a stroke — apply only to slots that already exist, keeping the operation
+ * undoable as a single labeled transaction.
  */
 export function planBorderBindings(node: BaseNode): CompositeBindingLeg[] {
   if (!hasComponent(node, 'strokes')) return [];

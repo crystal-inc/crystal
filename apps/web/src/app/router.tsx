@@ -1,5 +1,5 @@
 import { createContext, useState, useCallback, use, type ReactNode } from 'react';
-import { useMountEffect } from '@/shared/hooks/useMountEffect';
+import { useMountEffect } from '@repo/shared/react';
 
 // ── Route definitions ──────────────────────────────────────────────
 // Add new screens here — define a route entry + its path pattern.

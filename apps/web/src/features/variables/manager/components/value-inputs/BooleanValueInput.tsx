@@ -1,12 +1,12 @@
-import type { TypedValue } from '@repo/engine/variables';
+import type { PrimitiveVariableValue } from '@repo/engine/variables';
 
 interface Props {
-  value: TypedValue<'boolean'>;
-  onChange: (value: TypedValue<'boolean'>) => void;
+  value: PrimitiveVariableValue<'boolean'>;
+  onChange: (value: PrimitiveVariableValue<'boolean'>) => void;
 }
 
 export function BooleanValueInput({ value, onChange }: Props) {
-  const checked = value.kind === 'raw' && value.value === true;
+  const checked = value.source === 'true';
 
   return (
     <label className="flex items-center gap-2 h-7 cursor-pointer">
@@ -14,7 +14,7 @@ export function BooleanValueInput({ value, onChange }: Props) {
         type="checkbox"
         className="accent-[var(--foreground)]"
         checked={checked}
-        onChange={(e) => onChange({ kind: 'raw', value: e.target.checked })}
+        onChange={(e) => onChange({ type: 'boolean', source: e.target.checked ? 'true' : 'false' })}
       />
       <span className="text-[11px] text-[var(--foreground-muted)]">
         {checked ? 'true' : 'false'}

@@ -6,7 +6,7 @@ import {
   useActiveVariableModes,
   useVariableActions,
 } from '../../shared/hooks';
-import { useClickOutside } from '@/shared/hooks/useClickOutside';
+import { useClickOutside } from '@repo/shared/react';
 import { ManageModesModal } from './ManageModesModal';
 
 export function ModeSelector() {

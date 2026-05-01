@@ -5,15 +5,13 @@
  *
  *  - `applyVariable(nodeId, variable, opts?)` — bind + write resolved value.
  *    Auto-routes:
- *      • atomic types → single binding via `defaultTargetForVariable`, or
- *        the explicit `opts.target` (used by the picker UX where the user
- *        already chose a specific fill/stroke/etc.)
- *      • composite types (typography, border, boxShadow, composition) →
- *        fanout to per-sub-field bindings via `planCompositeBindings`,
- *        with each sub-value written into the matching slot
- *      • `gradient` → single binding (resolves to a Paint, goes through the
- *        atomic fill/stroke-paint path)
- *      • `transition` → no plan, returns `false`
+ *      • atomic types → fan-out to `defaultTargetsForVariable` (sizing →
+ *        width AND height, borderWidth → every stroke, everything else
+ *        a single target), or the explicit `opts.target` (used by the
+ *        right-click "Apply as …" menu where the user picked one slot)
+ *      • composite types (typography, border, boxShadow) → fanout to
+ *        per-sub-field bindings via `planCompositeBindings`, with each
+ *        sub-value written into the matching slot
  *  - `removeVariable(nodeId, variable, opts?)` — inverse. Composite finds
  *    every existing sub-binding of this variable on the node and clears
  *    them; atomic clears the default-target binding (or `opts.target`).
@@ -28,20 +26,20 @@
  */
 
 import { requireGraph } from '../../stores/scene';
-import { getCurrentDoc } from '../../engine/currentDoc';
 import { hasComponent } from '@repo/engine/nodes';
 import type { BaseNode } from '@repo/engine/nodes';
 import {
   bindingTargetKey,
-  defaultTargetForVariable,
+  defaultTargetsForVariable,
   isCompositeType,
   writeResolvedValue,
+  resolvedValueToParsedLiteral,
   type BindingTarget,
   type ResolvedValue,
+  type VariableStore,
   type VariableType,
 } from '@repo/engine/variables';
 import {
-  writeBindingEntry,
   writeBindingEntries,
   clearBindingEntry,
   clearBindingEntries,
@@ -58,14 +56,17 @@ export interface ApplyOptions {
   target?: BindingTarget;
 }
 
+interface ApplyContext {
+  /** Resolves the bound variable's value at apply time. Required so the
+   *  initial `transform.width` (etc.) write fires the moment the binding
+   *  lands — without it the binding entry exists but the property keeps
+   *  its pre-binding value. */
+  variableStore: VariableStore;
+}
+
 interface VariableRef {
   name: string;
   type: VariableType;
-}
-
-/** True for composite types we fan out via `planCompositeBindings`. */
-function isFanoutComposite(type: VariableType): boolean {
-  return isCompositeType(type) && type !== 'gradient';
 }
 
 function asRecord(value: unknown): Record<string, unknown> | null {
@@ -74,29 +75,21 @@ function asRecord(value: unknown): Record<string, unknown> | null {
     : null;
 }
 
-/**
- * Plan the composite fanout for a variable. Resolves the variable value
- * for composition (whose plan depends on which keys the value carries);
- * other composites ignore the value.
- */
+/** Plan the composite fanout for a variable. */
 function planForVariable(node: BaseNode, variable: VariableRef): CompositeBindingLeg[] {
-  if (!isFanoutComposite(variable.type)) return [];
-  const value =
-    variable.type === 'composition'
-      ? asRecord(getCurrentDoc()?.variableStore?.resolve(variable.name))
-      : undefined;
-  return planCompositeBindings(node, variable.type, value);
+  if (!isCompositeType(variable.type)) return [];
+  return planCompositeBindings(node, variable.type);
 }
 
 /**
  * Find every existing sub-binding on `node` that points at `variablePath`.
  * Returns the binding-key strings — feed them straight to `clearBindingEntry`.
  *
- * Uniform for all composite types: typography/border/boxShadow/composition
- * legs all carry `subField` on the binding entry, so the discriminator is
- * "matching `variablePath` AND has `subField`". Survives node-shape changes
- * after the original apply (e.g. user removed a stroke after binding a
- * border token — the orphan binding still cleans up here).
+ * Uniform for all composite types: typography/border/boxShadow legs all
+ * carry `subField` on the binding entry, so the discriminator is "matching
+ * `variablePath` AND has `subField`". Survives node-shape changes after the
+ * original apply (e.g. user removed a stroke after binding a border token —
+ * the orphan binding still cleans up here).
  */
 function findCompositeSubBindingKeys(node: BaseNode, variablePath: string): string[] {
   if (!hasComponent(node, 'variableBindings')) return [];
@@ -116,17 +109,18 @@ function findCompositeSubBindingKeys(node: BaseNode, variablePath: string): stri
 export function applyVariable(
   nodeId: string,
   variable: VariableRef,
+  ctx: ApplyContext,
   options?: ApplyOptions,
 ): boolean {
   const graph = requireGraph();
   const node = graph.getNode(nodeId);
   if (!node) return false;
 
-  if (isFanoutComposite(variable.type)) {
+  if (isCompositeType(variable.type)) {
     const plan = planForVariable(node, variable);
     if (plan.length === 0) return false;
 
-    const compositeRecord = asRecord(getCurrentDoc()?.variableStore?.resolve(variable.name));
+    const compositeRecord = asRecord(ctx.variableStore.resolve(variable.name));
 
     // ─── Write all binding entries in ONE updateComponent ────────────────
     // Sequential single-entry writes inside one transaction would each
@@ -175,27 +169,42 @@ export function applyVariable(
     for (const leg of otherLegs) {
       const subValue = compositeRecord?.[leg.subField];
       if (subValue !== undefined) {
-        writeResolvedValue(graph, nodeId, leg.target, subValue as ResolvedValue);
+        const literal = resolvedValueToParsedLiteral(subValue as ResolvedValue);
+        if (literal !== null) writeResolvedValue(graph, nodeId, leg.target, literal);
       }
     }
     return true;
   }
 
-  // Atomic (incl. gradient).
-  const target = options?.target ?? defaultTargetForVariable(node, variable.type);
-  if (!target) return false;
+  // Atomic. Without an explicit `target` the apply fans out to every
+  // default target (e.g. `sizing` → width AND height; `borderWidth` → every
+  // stroke). With an explicit target we honour the right-click "Apply as …"
+  // selection and bind that single slot.
+  const targets = options?.target ? [options.target] : defaultTargetsForVariable(node, variable.type);
+  if (targets.length === 0) return false;
 
-  writeBindingEntry(graph, nodeId, target, variable.name);
-  const resolved = getCurrentDoc()?.variableStore?.resolve(variable.name);
-  if (resolved !== undefined) writeResolvedValue(graph, nodeId, target, resolved);
+  writeBindingEntries(
+    graph,
+    nodeId,
+    targets.map((target) => ({ target, variablePath: variable.name })),
+  );
+
+  const resolved = ctx.variableStore.resolve(variable.name);
+  if (resolved !== undefined) {
+    const literal = resolvedValueToParsedLiteral(resolved);
+    if (literal !== null) {
+      for (const target of targets) {
+        writeResolvedValue(graph, nodeId, target, literal);
+      }
+    }
+  }
   return true;
 }
 
 /**
  * Inverse of `applyVariable`. For composite, clears every existing
- * sub-binding of this variable on the node — works without knowing the
- * current composition shape. For atomic, removes the default-target
- * binding (or `options.target` if provided).
+ * sub-binding of this variable on the node. For atomic, removes the
+ * default-target binding (or `options.target` if provided).
  */
 export function removeVariable(
   nodeId: string,
@@ -206,16 +215,19 @@ export function removeVariable(
   const node = graph.getNode(nodeId);
   if (!node) return false;
 
-  if (isFanoutComposite(variable.type)) {
+  if (isCompositeType(variable.type)) {
     const keys = findCompositeSubBindingKeys(node, variable.name);
     if (keys.length === 0) return false;
     clearBindingEntries(graph, nodeId, keys);
     return true;
   }
 
-  const target = options?.target ?? defaultTargetForVariable(node, variable.type);
-  if (!target) return false;
-  clearBindingEntry(graph, nodeId, bindingTargetKey(target));
+  // Multi-default atomic types (sizing → W+H, borderWidth → every stroke)
+  // need every default target's binding cleared in one batch — clearing
+  // only the first would leave the variable applied to the rest.
+  const targets = options?.target ? [options.target] : defaultTargetsForVariable(node, variable.type);
+  if (targets.length === 0) return false;
+  clearBindingEntries(graph, nodeId, targets.map(bindingTargetKey));
   return true;
 }
 
@@ -232,9 +244,8 @@ export function clearBindingAt(nodeId: string, target: BindingTarget): void {
 /**
  * Predicate: does this node have a target shape that can carry this
  * variable? For composite, the plan must be non-empty (e.g. typography
- * needs a text node, border needs a stroke, composition needs at least
- * one mapped key). For atomic, a default target (or explicit override)
- * must exist.
+ * needs a text node, border needs a stroke). For atomic, a default
+ * target (or explicit override) must exist.
  *
  * Returns `false` for nodes where `applyVariable` would also return
  * `false`. Used by toggle UX to filter the selection before computing
@@ -249,12 +260,12 @@ export function canApplyVariable(
   const node = graph.getNode(nodeId);
   if (!node) return false;
 
-  if (isFanoutComposite(variable.type)) {
+  if (isCompositeType(variable.type)) {
     return planForVariable(node, variable).length > 0;
   }
 
-  const target = options?.target ?? defaultTargetForVariable(node, variable.type);
-  return target !== undefined;
+  if (options?.target) return true;
+  return defaultTargetsForVariable(node, variable.type).length > 0;
 }
 
 /**
@@ -279,7 +290,7 @@ export function isVariableApplied(
 
   const bindings = node.components.variableBindings.bindings;
 
-  if (isFanoutComposite(variable.type)) {
+  if (isCompositeType(variable.type)) {
     const plan = planForVariable(node, variable);
     if (plan.length === 0) return false;
     return plan.every(
@@ -287,7 +298,12 @@ export function isVariableApplied(
     );
   }
 
-  const target = options?.target ?? defaultTargetForVariable(node, variable.type);
-  if (!target) return false;
-  return bindings[bindingTargetKey(target)]?.variablePath === variable.name;
+  // Multi-default atomic: ALL fan-out targets must be bound for the toggle
+  // to consider the variable "applied" (otherwise click again should bind
+  // the missing slot, not unbind the present one).
+  const targets = options?.target ? [options.target] : defaultTargetsForVariable(node, variable.type);
+  if (targets.length === 0) return false;
+  return targets.every(
+    (target) => bindings[bindingTargetKey(target)]?.variablePath === variable.name,
+  );
 }

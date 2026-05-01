@@ -1,0 +1,110 @@
+/**
+ * Verifies that `borderRadius` variables can bind to BOTH:
+ *   - uniform target `cornerRadius:all` (one value writes scalar — drives the
+ *     `cornerRadius.cornerRadius: number` shape)
+ *   - per-corner targets (`topLeft`/`topRight`/`bottomRight`/`bottomLeft`)
+ *     individually (each writes one slot of the `[number, number, number, number]`
+ *     tuple)
+ *
+ * Regression guard for the refactor that replaced the custom shorthand
+ * input with `PropertyInput` — the uniform mode now goes through the same
+ * binding pipeline as per-corner.
+ */
+import { describe, expect, it, beforeEach } from 'vitest';
+import { WorkspaceTesting } from '@repo/workspace/testing';
+import type { WorkspaceDoc } from '@repo/workspace';
+import { createNode } from '@repo/engine/nodes';
+import { setCurrentDoc } from '@/features/editor/core/engine/currentDoc';
+import { applyVariable } from '@/features/editor/core/operations/variables/apply';
+import { propagateVariableChange } from '@/features/variables/shared/operations/propagation';
+import { attachSceneGraph } from '@/features/editor/core/stores/scene';
+import { DIMENSION_CASES } from '@engine-test/variables/_dimensionCases';
+
+describe('borderRadius variable binding — uniform & per-corner', () => {
+  let doc: WorkspaceDoc;
+
+  beforeEach(async () => {
+    doc = await WorkspaceTesting.open({ workspaceId: `cr-${crypto.randomUUID()}` });
+    setCurrentDoc(doc);
+    const page = doc.getPages()[0]!;
+    attachSceneGraph(page.sceneGraph);
+
+    doc.variableStore.addSet({
+      id: 's',
+      name: 'Radii',
+      variables: {
+        'radius.lg': { name: 'radius.lg', type: 'borderRadius', value: { type: 'borderRadius', source: '12' } },
+      },
+    });
+  });
+
+  it('uniform bind writes a scalar cornerRadius and records the binding', () => {
+    const page = doc.getPages()[0]!;
+    const rect = createNode('rect', { x: 0, y: 0, width: 50, height: 50 });
+    rect.components.cornerRadius = { cornerRadius: 0 };
+    page.sceneGraph.addNode(rect);
+
+    applyVariable(rect.id, { name: 'radius.lg', type: 'borderRadius' }, { variableStore: doc.variableStore });
+
+    const stored = page.sceneGraph.getNode(rect.id);
+    expect(stored?.components.cornerRadius?.cornerRadius).toBe(12);
+    expect(stored?.components.variableBindings?.bindings['cornerRadius:all']?.variablePath).toBe('radius.lg');
+  });
+
+  it('per-corner bind writes only the targeted corner slot', () => {
+    const page = doc.getPages()[0]!;
+    const rect = createNode('rect', { x: 0, y: 0, width: 50, height: 50 });
+    rect.components.cornerRadius = { cornerRadius: [0, 0, 0, 0] };
+    page.sceneGraph.addNode(rect);
+
+    applyVariable(
+      rect.id,
+      { name: 'radius.lg', type: 'borderRadius' },
+      { variableStore: doc.variableStore },
+      { target: { kind: 'cornerRadius', field: 'topLeft' } },
+    );
+
+    const stored = page.sceneGraph.getNode(rect.id);
+    expect(stored?.components.cornerRadius?.cornerRadius).toEqual([12, 0, 0, 0]);
+    expect(stored?.components.variableBindings?.bindings['cornerRadius:topLeft']?.variablePath).toBe('radius.lg');
+  });
+
+  it('uniform binding propagates value changes', () => {
+    const page = doc.getPages()[0]!;
+    const rect = createNode('rect', { x: 0, y: 0, width: 50, height: 50 });
+    rect.components.cornerRadius = { cornerRadius: 0 };
+    page.sceneGraph.addNode(rect);
+
+    applyVariable(rect.id, { name: 'radius.lg', type: 'borderRadius' }, { variableStore: doc.variableStore });
+    expect(page.sceneGraph.getNode(rect.id)?.components.cornerRadius?.cornerRadius).toBe(12);
+
+    doc.variableStore.setVariable('s', 'radius.lg', {
+      name: 'radius.lg',
+      type: 'borderRadius',
+      value: { type: 'borderRadius', source: '24' },
+    });
+    propagateVariableChange(doc, new Set(['radius.lg']));
+
+    expect(page.sceneGraph.getNode(rect.id)?.components.cornerRadius?.cornerRadius).toBe(24);
+  });
+
+  // Coverage matrix: every supported source shape (px / rem / em / % / negatives)
+  // must round-trip through a uniform binding to a node's cornerRadius.
+  describe.each(DIMENSION_CASES)('uniform bind with source "$source"', ({ source, expectedPx }) => {
+    it(`writes cornerRadius=${expectedPx}`, () => {
+      const page = doc.getPages()[0]!;
+      doc.variableStore.setVariable('s', 'r', {
+        name: 'r',
+        type: 'borderRadius',
+        value: { type: 'borderRadius', source },
+      });
+      const rect = createNode('rect', { x: 0, y: 0, width: 50, height: 50 });
+      rect.components.cornerRadius = { cornerRadius: 0 };
+      page.sceneGraph.addNode(rect);
+
+      applyVariable(rect.id, { name: 'r', type: 'borderRadius' }, { variableStore: doc.variableStore });
+
+      expect(page.sceneGraph.getNode(rect.id)?.components.cornerRadius?.cornerRadius).toBe(expectedPx);
+    });
+  });
+});

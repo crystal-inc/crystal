@@ -84,6 +84,10 @@
 
   /* Glass */
   --glass-bg: rgba(255, 255, 255, 0.45);
+  /* RGB triplet (space-separated, no commas) of the glass surface — used by
+     the `<Glass opacity={…}>` prop to override the alpha at the callsite via
+     `rgb(var(--glass-surface-rgb) / <opacity>)`. */
+  --glass-surface-rgb: 255 255 255;
   --glass-border: rgba(255, 255, 255, 0.6);
   --glass-shadow:
     0 1px 2px rgba(0, 0, 0, 0.06), 0 4px 16px rgba(0, 0, 0, 0.04),
@@ -157,6 +161,8 @@
 
   /* Glass */
   --glass-bg: rgba(255, 255, 255, 0.08);
+  /* See light-theme block for what this drives. */
+  --glass-surface-rgb: 255 255 255;
   --glass-border: rgba(255, 255, 255, 0.12);
   --glass-shadow:
     0 1px 2px rgba(0, 0, 0, 0.2), 0 4px 16px rgba(0, 0, 0, 0.12),

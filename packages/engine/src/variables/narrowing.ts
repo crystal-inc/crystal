@@ -1,60 +1,49 @@
-import { isRGBA, type RGBA, type Paint } from '@repo/paint';
-import type { ResolvedValue } from './types';
+import type { RGBA, Paint } from '@repo/paint';
+import type { ParsedLiteral } from './source/literalParsers';
 
-const GRADIENT_PAINT_TYPES = new Set([
-  'linear-gradient',
-  'radial-gradient',
-  'angular-gradient',
-  'diamond-gradient',
-]);
-
-export function narrowNumber(value: ResolvedValue): number {
-  if (typeof value !== 'number') throw new Error(`Expected number, got ${typeof value}`);
-  return value;
+/**
+ * Convert a parsed dimension literal to a px number.
+ * rem/em multiply by baseFontSize. % divides by 100.
+ */
+export function narrowDimension(literal: ParsedLiteral, baseFontSize = 16): number {
+  if (literal.type !== 'dimension') throw new Error(`narrowDimension: got ${literal.type}`);
+  if (literal.unit === 'rem' || literal.unit === 'em') return literal.value * baseFontSize;
+  if (literal.unit === '%') return literal.value / 100;
+  return literal.value;
 }
 
-export function narrowBoolean(value: ResolvedValue): boolean {
-  if (typeof value !== 'boolean') throw new Error(`Expected boolean, got ${typeof value}`);
-  return value;
-}
-
-export function narrowRGBA(value: ResolvedValue): RGBA {
-  if (!isRGBA(value)) throw new Error('Expected RGBA color value');
-  return value;
+export function narrowColor(literal: ParsedLiteral): RGBA {
+  if (literal.type !== 'color') throw new Error(`narrowColor: got ${literal.type}`);
+  return literal.rgba;
 }
 
 /**
- * Narrow a resolved variable value to a `Paint`. Accepts RGBA (wrapped as
- * SolidPaint) or any GradientPaint variant (passed through). Used by
- * `writeResolvedValue` so a single fill/stroke paint slot accepts both
- * `color` and `gradient` variable types.
+ * Narrow a resolved color literal to a `Paint`.
  */
-export function narrowPaint(value: ResolvedValue): Paint {
-  if (isRGBA(value)) return { type: 'solid', color: value };
-  if (
-    typeof value === 'object' &&
-    value !== null &&
-    'type' in value &&
-    typeof value.type === 'string' &&
-    GRADIENT_PAINT_TYPES.has(value.type)
-  ) {
-    return value as Paint;
-  }
-  throw new Error('Expected RGBA or GradientPaint');
+export function narrowPaint(literal: ParsedLiteral): Paint {
+  return { type: 'solid', color: narrowColor(literal) };
 }
 
-export function narrowString(value: ResolvedValue): string {
-  if (typeof value !== 'string') throw new Error(`Expected string, got ${typeof value}`);
-  return value;
+export function narrowBoolean(literal: ParsedLiteral): boolean {
+  if (literal.type !== 'boolean') throw new Error(`narrowBoolean: got ${literal.type}`);
+  return literal.value;
 }
 
-export function narrowStringOrArray(value: ResolvedValue): string | string[] {
-  if (typeof value === 'string') return value;
-  if (Array.isArray(value) && value.every((v) => typeof v === 'string')) return value;
-  throw new Error('Expected string or string array');
+export function narrowString(literal: ParsedLiteral): string {
+  if (literal.type !== 'string') throw new Error(`narrowString: got ${literal.type}`);
+  return literal.value;
 }
 
-export function narrowNumberOrString(value: ResolvedValue): number | string {
-  if (typeof value === 'number' || typeof value === 'string') return value;
-  throw new Error(`Expected number or string, got ${typeof value}`);
+/**
+ * Narrow a parsed literal to a number. Handles dimension (with optional
+ * baseFontSize for rem/em) and fontWeight literals.
+ */
+export function narrowNumber(literal: ParsedLiteral, baseFontSize = 16): number {
+  if (literal.type === 'dimension') return narrowDimension(literal, baseFontSize);
+  if (literal.type === 'fontWeight') return literal.value;
+  throw new Error(`narrowNumber: got ${literal.type}`);
+}
+
+export function narrowRGBA(literal: ParsedLiteral): RGBA {
+  return narrowColor(literal);
 }

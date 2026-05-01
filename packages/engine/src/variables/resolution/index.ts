@@ -1,4 +1,4 @@
-export { resolveValue, resolveFromContext } from './references';
-export { resolveComposite } from './composite';
+export { resolveVariableValue, resolveFromContext, literalToResolvedValue, resolvedValueToParsedLiteral } from './references';
+export { resolveCompositeVariableValue } from './composite';
 export { evaluateExpression } from './expression';
-export { applyColorOperation } from './modifier';
+export { applyColorModifier, applyColorModifierDirect } from './modifier';

@@ -1,11 +1,12 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest'
+import type * as SceneModule from '@repo/engine/scene'
 import { useSceneStore } from '@/features/editor/core/stores/scene'
 
 let frameAtPoint: string | null = null
 let parentOffsets: Record<string, { x: number; y: number }> = {}
 
 vi.mock('@repo/engine/scene', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('@repo/engine/scene')>()
+  const actual = await importOriginal<typeof SceneModule>()
   return {
     ...actual,
     findFrameAtPoint: vi.fn(() => frameAtPoint),

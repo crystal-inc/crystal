@@ -1,15 +1,14 @@
-import type { TypedValue, VariableType } from '@repo/engine/variables';
-import { parseTypedValue } from '@repo/engine/variables';
+import type { AnyVariableValue, VariableType } from '@repo/engine/variables';
 import { VariableAutocomplete } from '@/features/variables/shared/components/VariableAutocomplete';
 import { useSyncedText } from '@/features/variables/shared/hooks';
-import { typedValueToText } from '@/features/variables/shared/domain/format';
+import { variableValueToSourceText } from '@/features/variables/shared/domain/format';
 
 /** All numeric-resolving types -- shown as autocomplete suggestions in number inputs. */
-const NUMERIC_TYPES: VariableType[] = ['number', 'dimension', 'opacity', 'duration', 'fontWeight'];
+const NUMERIC_TYPES: VariableType[] = ['number', 'dimension', 'opacity', 'fontWeight'];
 
 interface TextValueInputProps {
-  value: TypedValue<VariableType>;
-  onChange: (value: TypedValue<VariableType>) => void;
+  value: AnyVariableValue;
+  onChange: (value: AnyVariableValue) => void;
   /** Actual variable type -- used for expectedType on references. */
   variableType?: VariableType;
   /** Path of the variable being edited -- excluded from autocomplete. */
@@ -25,40 +24,19 @@ export function TextValueInput({
   excludePath,
   numeric = false,
 }: TextValueInputProps) {
-  const { text, setText, focusedRef } = useSyncedText(typedValueToText(value));
+  const { text, setText, focusedRef } = useSyncedText(variableValueToSourceText(value));
+  const effectiveType = variableType ?? (numeric ? 'number' : 'string');
 
   function handleCommit(committed: string) {
     const trimmed = committed.trim();
-    const effectiveType = variableType ?? (numeric ? 'number' : 'string');
 
     if (numeric) {
-      if (!trimmed) {
-        onChange({ kind: 'raw', value: 0 });
-        setText('0');
-        return;
-      }
-
-      const parsed = parseTypedValue(trimmed, effectiveType);
-
-      if (parsed.kind !== 'raw') {
-        onChange(parsed);
-        setText(typedValueToText(parsed));
-        return;
-      }
-
-      const num = typeof parsed.value === 'number' ? parsed.value : Number(parsed.value);
-      if (!Number.isFinite(num)) {
-        onChange({ kind: 'raw', value: 0 });
-        setText('0');
-        return;
-      }
-
-      onChange({ kind: 'raw', value: num });
-      setText(String(num));
+      const source = trimmed || '0';
+      onChange({ ...value, source } as AnyVariableValue);
+      setText(source);
     } else {
-      const parsed = parseTypedValue(committed, effectiveType);
-      onChange(parsed);
-      setText(typedValueToText(parsed));
+      onChange({ ...value, source: committed } as AnyVariableValue);
+      setText(committed);
     }
   }
 
@@ -69,7 +47,7 @@ export function TextValueInput({
         focusedRef.current = true;
         setText(t);
         if (!numeric) {
-          onChange({ kind: 'raw', value: t });
+          onChange({ ...value, source: t } as AnyVariableValue);
         }
       }}
       onCommit={(t) => {
@@ -77,7 +55,7 @@ export function TextValueInput({
         handleCommit(t);
       }}
       compatibleTypes={numeric ? NUMERIC_TYPES : undefined}
-      variableType={variableType ?? (numeric ? 'number' : 'string')}
+      variableType={effectiveType}
       excludePath={excludePath}
       className={`h-7 w-full px-2 rounded-md text-[11px] bg-[var(--panel-input-bg)] text-[var(--foreground)] border-none outline-none${numeric ? ' font-mono' : ''}`}
       placeholder={numeric ? '0' : undefined}

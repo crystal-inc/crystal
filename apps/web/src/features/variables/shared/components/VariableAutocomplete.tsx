@@ -1,10 +1,11 @@
 import { useState, useRef, useMemo } from 'react';
-import { useDebouncedCallback } from '@/shared/hooks/useDebouncedCallback';
+import { useDebouncedCallback } from '@repo/shared/react';
 import { useVariableSets, useVariableVersion } from '../hooks';
 import { useWorkspaceDoc } from '@/features/editor/core/workspace/WorkspaceDocContext';
 import type { VariableType } from '@repo/engine/variables';
 import { filterVariables } from '../domain/filter';
-import { tryResolveText } from '../domain/resolve';
+import { resolveRawTextToDisplay } from '../domain/resolve';
+import { extractPartialRef } from '../domain/extractPartialRef';
 
 export const MAX_AUTOCOMPLETE_SUGGESTIONS = 5;
 
@@ -25,14 +26,6 @@ interface VariableAutocompleteProps {
   placeholder?: string;
 }
 
-/** Extract the partial path after the last unclosed `{`. Returns null if no open brace. */
-function extractPartialRef(text: string): string | null {
-  const lastOpen = text.lastIndexOf('{');
-  if (lastOpen === -1) return null;
-  const afterOpen = text.slice(lastOpen + 1);
-  if (afterOpen.includes('}')) return null;
-  return afterOpen;
-}
 
 /**
  * Text input with inline variable autocomplete and resolved value preview.
@@ -74,7 +67,7 @@ export function VariableAutocomplete({
   const suggestions = useMemo(() => {
     if (partialRef === null) return [];
     return filterVariables(sets, {
-      query: partialRef,
+      query: partialRef.partial,
       compatibleTypes,
       excludePath,
       limit: MAX_AUTOCOMPLETE_SUGGESTIONS,
@@ -84,14 +77,19 @@ export function VariableAutocomplete({
   // Resolve the current text to show a preview hint
   const resolvedHint = useMemo(() => {
     const context = doc.variableStore.getFlatContext();
-    return tryResolveText(text, variableType, context);
+    return resolveRawTextToDisplay(text, variableType, context);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [text, variableType, wsVersion, doc]);
 
   function handleSelect(path: string) {
-    const lastOpen = text.lastIndexOf('{');
+    if (partialRef === null) return;
+    // Cut the partial ref the user was typing, replace with the completed
+    // reference. Preserve the original prefix (`{` or `$`) so users that
+    // started typing in one syntax don't get switched to the other.
+    const triggerChar = partialRef.prefix;
+    const lastOpen = text.lastIndexOf(triggerChar);
     const before = text.slice(0, lastOpen);
-    const completed = `${before}{${path}}`;
+    const completed = triggerChar === '{' ? `${before}{${path}}` : `${before}$${path}`;
     onTextChange(completed);
     onCommit(completed);
     setShowSuggestions(false);

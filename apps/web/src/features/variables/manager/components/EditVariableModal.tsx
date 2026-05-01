@@ -2,40 +2,69 @@ import { useMemo, useState } from 'react';
 import { X } from 'lucide-react';
 import { Dialog } from '@repo/ui-kit/containers/Dialog';
 import {
-  getDefaultValue,
-  validateValue,
+  getDefaultVariableValue,
+  validateVariableValue,
   validateName,
   type Variable,
   type VariableType,
-  type TypedValue,
+  type AnyVariableValue,
 } from '@repo/engine/variables';
 import { useVariableSet, useVariableActions } from '../../shared/hooks';
-import { VARIABLE_TYPE_GROUPS, VARIABLE_TYPE_LABELS } from '../../shared/constants';
 import { ValueInputSwitch } from './ValueInputSwitch';
 
+/**
+ * Per-type scope lists. Every entry leads with `NONE` (= "no restriction
+ * expressed") and `ALL_SCOPES` (= "every applicable slot"); the rest
+ * narrows by type so the picker only surfaces scopes that match.
+ */
+
+const SCOPE_LABELS: Record<string, string> = {
+  NONE: 'None',
+  ALL_SCOPES: 'Show in all supported properties',
+  TEXT_CONTENT: 'Text content',
+  CORNER_RADIUS: 'Corner radius',
+  WIDTH_HEIGHT: 'Width and height',
+  GAP: 'Gap',
+  STROKE_FLOAT: 'Stroke',
+  OPACITY: 'Layer opacity',
+  EFFECT_FLOAT: 'Effects',
+  FONT_WEIGHT: 'Font weight',
+  FONT_SIZE: 'Font size',
+  LINE_HEIGHT: 'Line height',
+  LETTER_SPACING: 'Letter spacing',
+  PARAGRAPH_SPACING: 'Paragraph spacing',
+  PARAGRAPH_INDENT: 'Paragraph indent',
+  ALL_FILLS: 'Fill',
+  FRAME_FILL: 'Frame',
+  SHAPE_FILL: 'Shape',
+  TEXT_FILL: 'Text',
+  STROKE_COLOR: 'Stroke',
+  EFFECT_COLOR: 'Effects',
+  FONT_FAMILY: 'Font family',
+  FONT_STYLE: 'Font style',
+};
+
+function scopes(...values: string[]) {
+  return values.map((value) => ({ value, label: SCOPE_LABELS[value] ?? value }));
+}
+
 const SCOPES_BY_TYPE: Partial<Record<VariableType, { value: string; label: string }[]>> = {
-  color: [
-    { value: 'ALL_FILLS', label: 'All Fills' },
-    { value: 'FRAME_FILL', label: 'Frame Fill' },
-    { value: 'SHAPE_FILL', label: 'Shape Fill' },
-    { value: 'TEXT_FILL', label: 'Text Fill' },
-    { value: 'STROKE_COLOR', label: 'Stroke Color' },
-    { value: 'EFFECT_COLOR', label: 'Effect Color' },
-  ],
-  dimension: [
-    { value: 'FONT_SIZE', label: 'Font Size' },
-    { value: 'LINE_HEIGHT', label: 'Line Height' },
-    { value: 'LETTER_SPACING', label: 'Letter Spacing' },
-    { value: 'PARAGRAPH_SPACING', label: 'Paragraph Spacing' },
-    { value: 'SPACING', label: 'Spacing' },
-    { value: 'GAP', label: 'Gap' },
-    { value: 'PADDING', label: 'Padding' },
-    { value: 'SIZING', label: 'Sizing' },
-    { value: 'WIDTH_HEIGHT', label: 'Width / Height' },
-    { value: 'BORDER_RADIUS', label: 'Border Radius' },
-    { value: 'BORDER_WIDTH', label: 'Border Width' },
-    { value: 'EFFECT_DIMENSION', label: 'Effect Dimension' },
-  ],
+  color:            scopes('NONE', 'ALL_SCOPES', 'ALL_FILLS', 'FRAME_FILL', 'SHAPE_FILL', 'TEXT_FILL', 'STROKE_COLOR', 'EFFECT_COLOR'),
+  borderRadius:     scopes('NONE', 'ALL_SCOPES', 'CORNER_RADIUS'),
+  sizing:           scopes('NONE', 'ALL_SCOPES', 'WIDTH_HEIGHT', 'GAP'),
+  spacing:          scopes('NONE', 'ALL_SCOPES', 'WIDTH_HEIGHT', 'GAP'),
+  dimension:        scopes('NONE', 'ALL_SCOPES', 'WIDTH_HEIGHT', 'GAP', 'CORNER_RADIUS'),
+  borderWidth:      scopes('NONE', 'ALL_SCOPES', 'STROKE_FLOAT'),
+  opacity:          scopes('NONE', 'ALL_SCOPES', 'OPACITY'),
+  fontFamily:       scopes('NONE', 'ALL_SCOPES', 'FONT_FAMILY'),
+  fontWeight:       scopes('NONE', 'ALL_SCOPES', 'FONT_WEIGHT'),
+  fontSize:         scopes('NONE', 'ALL_SCOPES', 'FONT_SIZE'),
+  lineHeight:       scopes('NONE', 'ALL_SCOPES', 'LINE_HEIGHT'),
+  letterSpacing:    scopes('NONE', 'ALL_SCOPES', 'LETTER_SPACING'),
+  paragraphSpacing: scopes('NONE', 'ALL_SCOPES', 'PARAGRAPH_SPACING'),
+  string:           scopes('NONE', 'ALL_SCOPES', 'TEXT_CONTENT', 'FONT_FAMILY', 'FONT_STYLE', 'FONT_WEIGHT'),
+  boolean:          scopes('NONE'),
+  number:           scopes('NONE', 'ALL_SCOPES', 'TEXT_CONTENT', 'WIDTH_HEIGHT', 'GAP', 'CORNER_RADIUS', 'STROKE_FLOAT', 'EFFECT_FLOAT', 'OPACITY', 'FONT_WEIGHT', 'FONT_SIZE', 'LINE_HEIGHT', 'LETTER_SPACING', 'PARAGRAPH_SPACING', 'PARAGRAPH_INDENT'),
 };
 
 interface EditVariableModalProps {
@@ -52,10 +81,14 @@ export function EditVariableModal({ setId, editPath, defaultType, onClose }: Edi
   const existing = editPath ? variableSet?.variables[editPath] : undefined;
   const isEditMode = editPath !== null && existing !== undefined;
 
+  // Type is fixed for the lifetime of the modal — edit takes it from the
+  // existing variable, create takes it from the category plus-button. The
+  // user can't change it from inside the modal.
+  const type: VariableType = existing?.type ?? defaultType ?? 'color';
+
   const [name, setName] = useState(existing?.name ?? editPath ?? '');
-  const [type, setType] = useState<VariableType>(existing?.type ?? defaultType ?? 'color');
-  const [value, setValue] = useState<TypedValue<VariableType>>(
-    existing?.value ?? getDefaultValue(type),
+  const [value, setValue] = useState<AnyVariableValue>(
+    existing?.value ?? getDefaultVariableValue(type),
   );
   const [description, setDescription] = useState(existing?.description ?? '');
   const [scopes, setScopes] = useState<string[]>(existing?.scopes ?? []);
@@ -70,20 +103,12 @@ export function EditVariableModal({ setId, editPath, defaultType, onClose }: Edi
     if (isEmpty) return null;
     const nameCheck = validateName(name);
     if (!nameCheck.ok) return nameCheck.reason;
-    if (value.kind === 'raw') {
-      const valueCheck = validateValue(type, value.value);
-      if (!valueCheck.ok) return valueCheck.reason;
-    }
+    const tokenCheck = validateVariableValue(type, value);
+    if (!tokenCheck.ok) return tokenCheck.reason;
     return null;
   }, [name, type, value, isEmpty]);
 
   const canSave = !isEmpty && !isDuplicate && !validationError;
-
-  function handleTypeChange(newType: VariableType) {
-    setType(newType);
-    setValue(getDefaultValue(newType));
-    setScopes([]);
-  }
 
   function toggleScope(scope: string) {
     setScopes((prev) =>
@@ -132,14 +157,16 @@ export function EditVariableModal({ setId, editPath, defaultType, onClose }: Edi
       <div className="flex flex-col gap-3 px-4 py-3">
         {/* Name */}
         <fieldset className="flex flex-col gap-1">
-          <label className="text-[11px] text-[var(--foreground-muted)]">Name</label>
-          <input
-            className={`h-7 w-full px-2 rounded-md text-[11px] bg-[var(--panel-input-bg)] text-[var(--foreground)] border-none outline-none ${isDuplicate ? 'ring-1 ring-red-400/50' : ''}`}
-            value={name}
-            onChange={(e) => setName(e.target.value)}
-            placeholder="e.g. color.primary"
-            autoFocus
-          />
+          <label className="flex flex-col gap-1">
+            <span className="text-[11px] text-[var(--foreground-muted)]">Name</span>
+            <input
+              className={`h-7 w-full px-2 rounded-md text-[11px] bg-[var(--panel-input-bg)] text-[var(--foreground)] border-none outline-none ${isDuplicate ? 'ring-1 ring-red-400/50' : ''}`}
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              placeholder="e.g. color.primary"
+              autoFocus
+            />
+          </label>
           {isDuplicate ? (
             <span className="text-[10px] text-red-400/80">A variable with this name already exists</span>
           ) : (
@@ -152,40 +179,25 @@ export function EditVariableModal({ setId, editPath, defaultType, onClose }: Edi
           )}
         </fieldset>
 
-        {/* Type */}
-        <fieldset className="flex flex-col gap-1">
-          <label className="text-[11px] text-[var(--foreground-muted)]">Type</label>
-          <select
-            className="h-7 w-full px-2 rounded-md text-[11px] bg-[var(--panel-input-bg)] text-[var(--foreground)] border-none outline-none"
-            value={type}
-            onChange={(e) => handleTypeChange(e.target.value as VariableType)}
-            disabled={isEditMode}
-          >
-            {VARIABLE_TYPE_GROUPS.map((group) => (
-              <optgroup key={group.label} label={group.label}>
-                {group.types.map((t) => (
-                  <option key={t} value={t}>{VARIABLE_TYPE_LABELS[t]}</option>
-                ))}
-              </optgroup>
-            ))}
-          </select>
-        </fieldset>
-
         {/* Value */}
         <fieldset className="flex flex-col gap-1">
-          <label className="text-[11px] text-[var(--foreground-muted)]">Value</label>
-          <ValueInputSwitch type={type} value={value} onChange={setValue} editingPath={editPath ?? undefined} />
+          <label className="flex flex-col gap-1">
+            <span className="text-[11px] text-[var(--foreground-muted)]">Value</span>
+            <ValueInputSwitch type={type} value={value} onChange={setValue} editingPath={editPath ?? undefined} />
+          </label>
         </fieldset>
 
         {/* Description */}
         <fieldset className="flex flex-col gap-1">
-          <label className="text-[11px] text-[var(--foreground-muted)]">Description</label>
-          <input
-            className="h-7 w-full px-2 rounded-md text-[11px] bg-[var(--panel-input-bg)] text-[var(--foreground)] border-none outline-none"
-            value={description}
-            onChange={(e) => setDescription(e.target.value)}
-            placeholder="Optional"
-          />
+          <label className="flex flex-col gap-1">
+            <span className="text-[11px] text-[var(--foreground-muted)]">Description</span>
+            <input
+              className="h-7 w-full px-2 rounded-md text-[11px] bg-[var(--panel-input-bg)] text-[var(--foreground)] border-none outline-none"
+              value={description}
+              onChange={(e) => setDescription(e.target.value)}
+              placeholder="Optional"
+            />
+          </label>
         </fieldset>
 
         {/* Scoping */}

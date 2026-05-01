@@ -1,5 +1,8 @@
 import type { BaseNode } from '../nodes/types';
-import type { VariableSet } from './types';
+import type { AnyVariableValue, VariableSet } from './types';
+import { asPureReference, findReferences } from './source/references';
+import { forEachSource } from './walk';
+import { hasSource, hasParts } from './predicates';
 
 /** Minimal store surface consumed by `computeUsageIndex`. Compatible with
  *  both the legacy engine VariableStore and the Y-backed @repo/workspace one. */
@@ -27,79 +30,32 @@ export interface UsageInfo {
   };
 }
 
-// --- Expression reference extraction ---
-
-// Matches `{dot.path}` OR `$dot.path` — dots, underscores, hyphens, and digits are
-// allowed in segments (must start with a letter/underscore).
-const REF_REGEX = /\{([^}]+)\}|\$([A-Za-z_][\w-]*(?:\.[A-Za-z_][\w-]*)*)/g;
-
-function extractExprRefs(expr: string): string[] {
-  const paths: string[] = [];
-  for (const match of expr.matchAll(REF_REGEX)) {
-    paths.push((match[1] ?? match[2]!).trim());
-  }
-  return paths;
-}
-
-// --- TypedValue walker ---
+// --- Reference extraction ---
 
 /**
- * Extract every variable path referenced by a single TypedValue.
- * Recurses into composite values. Pure, graph-agnostic.
+ * Extract every variable path referenced by an AnyVariableValue.
+ * Walks source strings for references, composite parts, and modifier values.
  */
-export function collectReferencedPaths(value: unknown): string[] {
+export function collectReferencedPaths(value: AnyVariableValue): string[] {
   const out: string[] = [];
-  walk(value);
+  forEachSource(value, (src) => out.push(...findReferences(src)));
   return out;
-
-  function walk(v: unknown): void {
-    if (v === null || typeof v !== 'object') return;
-
-    // TypedValue shapes — dispatch by `kind`.
-    if ('kind' in v) {
-      const tv = v as {
-        kind: string;
-        path?: string;
-        expr?: string;
-        base?: unknown;
-        mixWith?: unknown;
-        value?: unknown;
-      };
-      switch (tv.kind) {
-        case 'raw':
-          walk(tv.value);
-          return;
-        case 'reference':
-          if (tv.path) out.push(tv.path);
-          return;
-        case 'expression':
-          if (tv.expr) out.push(...extractExprRefs(tv.expr));
-          return;
-        case 'modifier':
-          // Phase 5 addition — walk base + optional mixWith colour TypedValues.
-          walk(tv.base);
-          walk(tv.mixWith);
-          return;
-        default:
-          // Unknown kind — ignore. Forward-compatible hook for new TypedValue
-          // variants introduced by later phases.
-          return;
-      }
-    }
-
-    // Plain object / array — walk children to reach nested TypedValues
-    // (composite sub-fields, gradient stops, composition entries).
-    if (Array.isArray(v)) {
-      for (const item of v) walk(item);
-      return;
-    }
-    for (const key of Object.keys(v)) {
-      walk((v as Record<string, unknown>)[key]);
-    }
-  }
 }
 
 // --- Main index builder ---
+
+/**
+ * Classify the top-level kind of a token for usage categorization.
+ */
+function classifyTokenKind(value: AnyVariableValue): 'reference' | 'expression' | 'composite-field' {
+  if (hasSource(value)) {
+    if (asPureReference(value.source) !== null) return 'reference';
+    if (findReferences(value.source).length > 0) return 'expression';
+    return 'composite-field';
+  }
+  if (hasParts(value)) return 'composite-field';
+  return 'composite-field';
+}
 
 /**
  * Walks all nodes in every page of the graph AND all variables in every set
@@ -141,13 +97,8 @@ export function computeUsageIndex(
     for (const [varPath, variable] of Object.entries(set.variables)) {
       const referenced = collectReferencedPaths(variable.value);
       if (referenced.length === 0) continue;
-      // Classify based on where we found the ref — straight reference vs
-      // nested (expression / composite).
-      const topKind = (variable.value as { kind?: string } | undefined)?.kind;
-      const kind: 'reference' | 'expression' | 'composite-field' =
-        topKind === 'reference' ? 'reference' :
-        topKind === 'expression' ? 'expression' :
-        'composite-field';
+
+      const kind = classifyTokenKind(variable.value);
 
       for (const ref of referenced) {
         if (ref === varPath) continue; // don't count self-refs (cycle)

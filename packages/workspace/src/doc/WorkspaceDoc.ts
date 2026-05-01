@@ -18,9 +18,9 @@ import { VariableBindingIndex } from '../indexes/BindingIndex';
 import { ComponentRegistry } from '../indexes/ComponentRegistry';
 import { Persistence } from '../persistence/Persistence';
 import { Undo } from '../undo/Undo';
-import { VariableStore } from '@repo/engine/variables';
+import { VariableStore, SET_VARIABLES } from '@repo/engine/variables';
 import { WorkspacePage } from './WorkspacePage';
-import { createRefCountedPool } from '@repo/shared/utils/refCountedPool';
+import { createRefCountedPool } from '@repo/shared';
 import { transact, type LocalOrigin } from '@repo/engine/scene';
 import { indexAfter } from '@repo/engine/scene';
 import {
@@ -200,8 +200,8 @@ export class WorkspaceDoc {
     const yModes = this.ydoc.getMap<Y.Map<unknown>>(MODES);
     const yCollections = this.ydoc.getMap<Y.Map<unknown>>(COLLECTIONS);
     // Per-collection active mode selection and derived per-set status. Shared
-    // across clients — matches Figma/Penpot behavior where theme context is
-    // part of the document, not per-user UI state.
+    // across clients — theme context is part of the document, not per-user
+    // UI state.
     const yActiveModes = this.ydoc.getMap<string>(ACTIVE_MODES);
     const ySetStatuses = this.ydoc.getMap<string>(SET_STATUSES);
     const yCanvasBackground = this.ydoc.getMap<unknown>(CANVAS_BACKGROUND);
@@ -553,8 +553,9 @@ export class WorkspaceDoc {
   // --- Internals ---
 
   /**
-   * Seeds meta + a default page if (and only if) the underlying Y.Doc is
-   * empty. Idempotent — no-op when pages or meta already exist.
+   * Seeds meta + a default page + a default `global` variable set if (and
+   * only if) the underlying Y.Doc is empty. Idempotent — no-op when pages
+   * or meta already exist.
    *
    * Private — triggered from `open()` (cold start) or `attachPersistence()`
    * (hot start). External callers should use `WorkspaceDoc.open(...)`.
@@ -566,6 +567,8 @@ export class WorkspaceDoc {
     if (this.destroyed) return;
     if (this.yMeta.size > 0 || this.yPages.size > 0) return;
     const pageId = `page-${crypto.randomUUID()}`;
+    const setId = `set-${crypto.randomUUID()}`;
+    const ySets = this.ydoc.getMap<Y.Map<unknown>>(SETS);
     transact(this.ydoc, BOOTSTRAP_ORIGIN, () => {
       this.yMeta.set(META_WORKSPACE_ID, this.workspaceId);
       this.yMeta.set(META_WORKSPACE_NAME, this.workspaceName);
@@ -583,6 +586,19 @@ export class WorkspaceDoc {
       if (this.yCanvasBackground.size === 0) {
         this.yCanvasBackground.set(CANVAS_BG_PATTERN, DEFAULT_CANVAS_BACKGROUND.pattern);
         this.yCanvasBackground.set(CANVAS_BG_COLOR, DEFAULT_CANVAS_BACKGROUND.color);
+      }
+      // Default `global` variable set — gives the variable manager a target
+      // to add tokens to without forcing the user to create a set first.
+      // Guarded so that hot-start (which goes through the same bootstrap
+      // path post-sync) doesn't double-seed when sets already exist.
+      if (ySets.size === 0) {
+        const yGlobalSet = new Y.Map<unknown>();
+        yGlobalSet.set(SYS_ID, setId);
+        yGlobalSet.set(SYS_NAME, 'global');
+        yGlobalSet.set(SYS_VERSION, 1);
+        yGlobalSet.set(SYS_INDEX, indexAfter(null));
+        yGlobalSet.set(SET_VARIABLES, new Y.Map<Y.Map<unknown>>());
+        ySets.set(setId, yGlobalSet);
       }
     });
   }
