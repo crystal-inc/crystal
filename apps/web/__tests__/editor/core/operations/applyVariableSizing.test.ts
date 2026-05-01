@@ -1,7 +1,6 @@
 /**
- * Probe: binding a sizing variable to a node should set its transform.width
- * (or height). Mirrors the user-reported "color works but width/height
- * don't" scenario via the same code path the UI uses.
+ * Binding a sizing variable to a node sets its transform.width (or height)
+ * via the same code path the UI uses.
  */
 import { describe, expect, it, beforeEach } from 'vitest';
 import { WorkspaceTesting } from '@repo/workspace/testing';
@@ -108,8 +107,7 @@ describe('applyVariable — sizing/color parity', () => {
   });
 
   // Coverage matrix: every dimension source × bind to width → transform.width
-  // ends up in px. Reproduces the user-reported "binding to width doesn't
-  // update the value" via the same code path the picker uses.
+  // ends up in px via the same code path the picker uses.
   describe.each(DIMENSION_CASES)('binding sizing source "$source" → transform.width', ({ source, expectedPx }) => {
     it(`writes ${expectedPx} to width`, () => {
       const page = doc.getPages()[0]!;

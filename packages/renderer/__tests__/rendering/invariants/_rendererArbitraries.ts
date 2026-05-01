@@ -9,7 +9,7 @@
  * The goal is to exercise `NodeSyncRenderer` against a REAL `SceneGraph` (from
  * `@repo/workspace`) but with a fake PIXI surface — that gives us the highest
  * integration fidelity at the "which shape is parented where" layer, which is
- * exactly where the user-visible canvas bugs live.
+ * where canvas bugs surface.
  */
 
 import fc from 'fast-check';

@@ -10,7 +10,6 @@ import {
   type AnyVariableValue,
 } from '@repo/engine/variables';
 import { useVariableSet, useVariableActions } from '../../shared/hooks';
-import { VARIABLE_TYPE_GROUPS, VARIABLE_TYPE_LABELS } from '../../shared/constants';
 import { ValueInputSwitch } from './ValueInputSwitch';
 
 /**
@@ -82,8 +81,12 @@ export function EditVariableModal({ setId, editPath, defaultType, onClose }: Edi
   const existing = editPath ? variableSet?.variables[editPath] : undefined;
   const isEditMode = editPath !== null && existing !== undefined;
 
+  // Type is fixed for the lifetime of the modal — edit takes it from the
+  // existing variable, create takes it from the category plus-button. The
+  // user can't change it from inside the modal.
+  const type: VariableType = existing?.type ?? defaultType ?? 'color';
+
   const [name, setName] = useState(existing?.name ?? editPath ?? '');
-  const [type, setType] = useState<VariableType>(existing?.type ?? defaultType ?? 'color');
   const [value, setValue] = useState<AnyVariableValue>(
     existing?.value ?? getDefaultVariableValue(type),
   );
@@ -106,12 +109,6 @@ export function EditVariableModal({ setId, editPath, defaultType, onClose }: Edi
   }, [name, type, value, isEmpty]);
 
   const canSave = !isEmpty && !isDuplicate && !validationError;
-
-  function handleTypeChange(newType: VariableType) {
-    setType(newType);
-    setValue(getDefaultVariableValue(newType));
-    setScopes([]);
-  }
 
   function toggleScope(scope: string) {
     setScopes((prev) =>
@@ -180,27 +177,6 @@ export function EditVariableModal({ setId, editPath, defaultType, onClose }: Edi
               <code className="px-1 rounded bg-[var(--panel-input-bg)] text-[var(--foreground)]">color</code> group.
             </span>
           )}
-        </fieldset>
-
-        {/* Type */}
-        <fieldset className="flex flex-col gap-1">
-          <label className="flex flex-col gap-1">
-            <span className="text-[11px] text-[var(--foreground-muted)]">Type</span>
-            <select
-              className="h-7 w-full px-2 rounded-md text-[11px] bg-[var(--panel-input-bg)] text-[var(--foreground)] border-none outline-none"
-              value={type}
-              onChange={(e) => handleTypeChange(e.target.value as VariableType)}
-              disabled={isEditMode}
-            >
-              {VARIABLE_TYPE_GROUPS.map((group) => (
-                <optgroup key={group.label} label={group.label}>
-                  {group.types.map((t) => (
-                    <option key={t} value={t}>{VARIABLE_TYPE_LABELS[t]}</option>
-                  ))}
-                </optgroup>
-              ))}
-            </select>
-          </label>
         </fieldset>
 
         {/* Value */}

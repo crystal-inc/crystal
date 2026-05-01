@@ -1,9 +1,8 @@
 /**
- * Integration test — drives the full Edit Variable modal exactly the way a
- * user does: types into Name + Value fields, picks the type, clicks Save,
- * then asserts that the variable landed in the WorkspaceDoc's variable
- * store. Reproduces the user-reported "typing 10 saves 0" flow at the
- * level the bug would actually manifest.
+ * Integration test — drives the full Edit Variable modal: types into Name +
+ * Value fields, clicks Save, asserts the variable landed in the
+ * WorkspaceDoc's variable store. The type comes from `defaultType` (set by
+ * the category plus-button); the modal does not expose a type picker.
  */
 import { describe, expect, it, afterEach } from 'vitest';
 import React from 'react';

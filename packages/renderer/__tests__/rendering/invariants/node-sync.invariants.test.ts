@@ -7,13 +7,13 @@
  * renderer processes a dirty flush, regardless of the exact command sequence
  * that produced the graph state.
  *
- * Four real user-visible bugs motivate this file:
+ * Failure modes guarded by these invariants:
  *
- *   1. "New frame is empty / not colored" until page switch — new shape
+ *   1. New frame stays empty / uncolored until page switch — new shape
  *      never created on the syncTargeted fast path.
- *   2. "Deleted node still visible on canvas" — shape not destroyed.
- *   3. "Dragged rect stuck outside frame" — PIXI container not reparented.
- *   4. "Layers menu loses hierarchy after drag-to-frame" — covered by the
+ *   2. Deleted node still visible on canvas — shape not destroyed.
+ *   3. Dragged rect stuck outside frame — PIXI container not reparented.
+ *   4. Layers menu loses hierarchy after drag-to-frame — covered by the
  *      workspace I-H4 invariant; here we make sure the RENDERER's view of
  *      the parent/child container tree also mirrors the graph.
  *
