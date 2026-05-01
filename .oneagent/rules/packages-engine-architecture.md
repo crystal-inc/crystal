@@ -47,14 +47,18 @@ src/
 ├── variables/             — VariableStore + types + resolver + serialization
 │   ├── VariableStore.ts       — CRDT-backed variable store
 │   ├── keys.ts, shadow.ts     — Yjs key constants + POJO rebuild
-│   ├── types.ts               — Variable, AnyToken, Token<T>, VariableMode, …
-│   ├── resolution/            — resolveFromContext, expressions, modifiers, composites
-│   ├── source/                — source-as-string AST (parseSource, literalParsers, evalSource, compositePartTypes)
-│   ├── binding/               — BindingTarget + canBindVariable + writeResolvedValue + textFields (TEXT_FIELD_SCHEMA single source of truth)
-│   ├── serialization.ts       — DTCG JSON ↔ internal format
+│   ├── types.ts               — Variable, AnyVariableValue, PrimitiveVariableValue<T>, CompositeVariableValue<T>, ColorModifier, VariableMode, …
+│   ├── helpers.ts             — getDefaultVariableValue, isCompositeType, DIMENSION_SUBTYPES (runtime helpers split from types.ts)
+│   ├── predicates.ts          — hasSource / hasParts / isMultiShadow type guards
+│   ├── walk.ts                — forEachSource / mapSources tree traversal over variable values
+│   ├── resolution/            — resolveVariableValue, resolveFromContext, expressions, modifiers, composites, units (rem/em → px), context
+│   ├── source/                — source-as-string AST (parseSource, literalParsers, evalSource, refPatterns + references, hardenedParser, compositePartTypes)
+│   ├── binding/               — BindingTarget + canBindVariable + writeResolvedValue + textFields (TEXT_FIELD_SCHEMA single source of truth) + collection
+│   ├── serialization/         — valueCodec (per-value DTCG ↔ internal) + storeCodec (full store + flattenDTCG / unflattenToJSON) + COLOR_MODIFY_EXTENSION_KEY
 │   ├── dtcg-import/           — specializeDTCGDimension (DTCG ecosystem compat)
-│   ├── rename.ts              — rewriteRefsInToken/rewriteExpression + RemapReport
-│   ├── usage.ts, apply.ts, validation.ts, narrowing.ts
+│   ├── rename.ts              — rewriteRefsInVariableValue / rewriteExpression + RemapReport
+│   ├── apply.ts               — defaultTargetsForVariable / compatibleTargetsForVariable (single source of truth for left-click apply fan-out)
+│   ├── usage.ts, validation.ts, narrowing.ts
 ├── geometry/, layout/, paths/, snapping/
 ├── utils/                 — deepClone, shallowEqual, assertNever, getOrCreateSet, env
 ├── testing.ts             — createStandaloneSceneGraph, createStandaloneVariableStore
@@ -212,7 +216,13 @@ store.getContextWithOverrides({ [collectionId]: modeId })  // per-node scope
 store.resolve(path)                                 // convenience
 ```
 
-Renaming a variable across consumers (other variables' refs + node bindings) isn't on the store — it's a caller-coordinated operation (see `apps/web/.../renameConsumers.ts`) that uses the pure helpers `rewriteRefsInToken`, `rewriteExpression` and the `RemapReport` type from `variables/rename.ts`.
+Renaming a variable across consumers (other variables' refs + node bindings) isn't on the store — it's a caller-coordinated operation (see `apps/web/.../renameConsumers.ts`) that uses the pure helpers `rewriteRefsInVariableValue`, `rewriteExpression` and the `RemapReport` type from `variables/rename.ts`.
+
+### Variable values: source-as-string AST
+
+Every primitive variable value is `{ type, source: string, modifier? }` — a single string holds the literal, the reference, or the arithmetic expression. `parseSource(source, type)` from `variables/source/` returns a `ParsedSource` discriminant (`'literal' | 'reference' | 'expression'`) plus the parsed payload. Source strings mirror the Tokens Studio / DTCG ecosystem so round-tripping is lossless: `"16"`, `"16px"`, `"1rem"`, `"50%"`, `"{spacing.base}"`, `"$spacing.base"`, `"{spacing.base} * 2"`, `"rgba({brand}, 0.5)"`. Both `{path}` and `$path` reference syntaxes are accepted everywhere — see `source/refPatterns.ts` (single source of truth for the regex) and `source/references.ts` (`findReferences`, `containsReference`, `asPureReference`, `replaceReference`, `substituteReferences`). Composite values store either `{ source: "{path}" }` (whole-token reference) or `{ parts: { fontFamily, fontSize, … } }` with each part as its own source string resolved independently.
+
+`source/hardenedParser.ts` is the shared `expr-eval` instance with a whitelist of operators/functions — never `new Parser()` directly.
 
 ### Variable resolution
 
@@ -220,18 +230,22 @@ Three paths, all land in `variables/resolution/`:
 
 1. `variableStore.getFlatContext()` — path → Variable map, built from active modes across non-disabled sets. Cached; invalidated on each observer tick.
 2. `variableStore.getContextWithOverrides(overrides)` — a node with a `variableModeOverrides` component resolves in a different scope. Not cached.
-3. `resolveToken(token, type, context)` — the pure resolver. Handles source-as-string AST (`raw` / `reference` / `expression` via `expr-eval`) and `modifier` (color ops) / composite types. Source strings like `"{spacing.base} * 2"` are parsed by `parseSource()` from `variables/source/` to determine resolution strategy without a full eval pass.
+3. `resolveVariableValue(value, type, context)` — the pure resolver. Dispatches on `parseSource()`, applies `narrowDimension` for unit conversion (`rem/em` → `× baseFontSize`, `%` → `÷ 100`, `px`/unitless → as-is), then applies `modifier` (color ops) for `'color'` types. Composite types fan out to `resolveCompositeVariableValue` which recursively resolves each part's source string.
 
 ### DTCG import
 
 `variables/dtcg-import/` specializes the DTCG-generic `dimension` type into our concrete subtypes (`fontSize`, `borderRadius`, `sizing`, …) using Figma-style scope tags (`FONT_SIZE`, `BORDER_RADIUS`, `WIDTH_HEIGHT`, …). Called from `deserializeIntoVariableStore` — DTCG dimension tokens arrive tagged, internal storage always uses the specific types.
 
+Color modifiers ride on a vendor extension at `$extensions[COLOR_MODIFY_EXTENSION_KEY].modify` (key currently `'designer'`; consolidated in one constant in `serialization/valueCodec.ts`). Migration: `composition` tokens auto-detect to typography / border / boxShadow on import; `shadow` rewrites to `boxShadow`; tokens we don't carry (`transition`, `gradient`, `duration`, `cubicBezier`) get reported in the `ImportReport.skipped` list with a reason.
+
 ### Serialization
 
-`variables/serialization.ts`:
+`variables/serialization/`:
 
 - `serializeVariableStore(store)` → `SerializedVariableStore` (DTCG-flavoured JSON).
-- `deserializeIntoVariableStore(store, data)` — mutating: caller provides the destination store. The production caller (`apps/web/.../importExport.ts`) wraps this in a `doc.labeledTransact('Import variables', …)` so the whole import is one undo entry.
+- `deserializeIntoVariableStore(store, data)` — mutating: caller provides the destination store. The production caller (`apps/web/.../importExport.ts`) wraps this in a `doc.labeledTransact('Import variables', …)` so the whole import is one undo entry. Returns an `ImportReport` of skipped + migrated entries.
+- `valueCodec.ts` — per-value codec (`serializeVariableValue` / `parseVariableValue` / `dtcgToInternalType` / `internalToDtcgType` / `COLOR_MODIFY_EXTENSION_KEY`).
+- `storeCodec.ts` — `flattenDTCG`, `unflattenToJSON`, store-level helpers.
 
 ## Hierarchy validation
 
