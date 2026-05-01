@@ -203,13 +203,15 @@ Copy-paste: variant → instance, ComponentSet → deep clone, regular node → 
 
 `features/variables/` is split by surface:
 
-- **manager/** — dialog with list + inspect + json tabs, per-type value editors (color, number, typography, box-shadow, border, gradient, composition).
-- **picker/** — popover to bind a variable to a property.
+- **manager/** — dialog with list + inspect + json tabs, per-type value editors (color + color modifier, number, boolean, text, select, typography, box-shadow, border). Composition and gradient are not first-class types — DTCG `composition` migrates to typography/border/boxShadow on import; gradient/transition/duration/cubicBezier are reported as skipped in the post-import dialog.
+- **picker/** — popover to bind a variable to a property. Left-click fans the variable out to **all default targets** for the slot (e.g. binding a `sizing` token from the W field also writes the H slot; binding a `borderWidth` from the stroke side writes every stroke). Right-click reveals the per-target submenu (`@repo/ui-kit/overlays/context-menu` Sub) for explicit selection.
 - **modes/** — create/edit modes + collections.
-- **mode-switcher/** — persistent bar above the canvas.
-- **shared/** — hooks (`useVariables`, `useNodeBindings`, `useAutoDetach`, `useModeOverrides`), components, domain helpers, operations.
+- **mode-switcher/** — persistent bar above the canvas, switches active mode per collection.
+- **shared/** — hooks (`useVariables`, `useNodeVariableBindings`, `useDetachOnEdit`, `useModeOverrides`, `useApplyVariable`, `useStableTargetKey`, `useVariablePicker`), components, domain helpers, operations. Variable values store source strings (engine: `AnyVariableValue` / `PrimitiveVariableValue<T>`), so editors send raw strings — `parseSource` dispatches at resolve time and `narrowDimension` handles `rem`/`em`/`%` unit conversion downstream.
 
-All variable writes route through `doc.labeledTransact(...)` so rename/bind/unbind become single undo steps. The `rename-with-consumers` operation (`shared/operations/renameConsumers.ts`) rewrites every `{ref}` expression AND every node binding inside one transaction.
+All variable writes route through `doc.labeledTransact(...)` so rename/bind/unbind become single undo steps. The `rename-with-consumers` operation (`shared/operations/renameConsumers.ts`) rewrites every `{ref}` and `$ref` reference in other variables AND every node binding inside one transaction (delegates to engine's `rewriteRefsInVariableValue`).
+
+Type vocabulary in the picker is grouped: **Color**, **Dimension** (sizing / spacing / borderRadius / borderWidth / dimension), **Typography** (fontSize / lineHeight / letterSpacing / paragraphSpacing / paragraphIndent / fontFamily / fontWeight / textCase / textDecoration), **Composite** (typography / boxShadow / border), **Other** (string / number / boolean / opacity / asset). Scope picker is per-type — only scopes the engine recognises for the type appear, with `NONE` (no restriction) and `ALL_SCOPES` (every applicable slot) leading the list.
 
 ## House rules
 
@@ -219,6 +221,12 @@ All variable writes route through `doc.labeledTransact(...)` so rename/bind/unbi
 - No re-export bridges between packages. Import `BaseNode` from `@repo/engine/nodes`, `SceneGraph` from `@repo/engine/scene`, `RGBA` from `@repo/paint`.
 - Compound namespaces are the import surface for UI code (`Editor.Shell`, `Toolbar.Button`) — avoid pulling internals (`editor/components/Shell.tsx`) directly.
 - React 19 conventions: `use()` for context, ref as a regular prop, no `forwardRef`.
+
+## Testing
+
+Unit + invariant tests run under `node`; component DOM tests run under `jsdom`. Vitest's `projects` API splits the two by file glob (`*.dom.test.tsx` → jsdom). The DOM project uses `@testing-library/user-event` v14+, never `fireEvent` — happy-dom is unusable here because it drops keystrokes when combined with userEvent + React 19 controlled inputs.
+
+`apps/web/__tests__/_test-utils.tsx` exports `renderWithDoc(ui, { setup })` — opens a fresh in-memory `WorkspaceDoc` via `WorkspaceTesting`, wraps the UI in `WorkspaceDocProvider`, returns the `doc` plus a pre-configured `userEvent` instance. Tests assert against `doc.variableStore` / `doc.scene...` rather than callback spies — the integration-style flow (Trophy, not Pyramid). See `.oneagent/rules/testing-conventions.md` for query priority and folder layout.
 
 ## Development
 

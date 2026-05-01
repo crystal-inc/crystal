@@ -9,7 +9,7 @@ applyTo: "packages/ui-kit/**"
 
 Shared React component library for the editor. Purely presentational — data in through props, events out through callbacks. No state management, no domain logic, no imports from `@repo/engine` or `@repo/workspace`.
 
-**Dependencies:** `@repo/paint` (color types + conversions), `lucide-react` (icons), `clsx` (class names), React 19.
+**Dependencies:** `@repo/paint` (color types + conversions), `@repo/shared` (`useMountEffect`, `useDebouncedCallback`, `useWindowEvent`, …), `lucide-react` (icons), `clsx` (class names), React 19.
 
 ## Folder layout
 
@@ -17,7 +17,7 @@ Shared React component library for the editor. Purely presentational — data in
 src/
 ├── utils/
 │   └── cn.ts                   — clsx wrapper
-├── hooks/                      — reusable React hooks (pointer tracking, portals, etc.)
+├── hooks/                      — useAnchorPosition, useDraftEditor (draft + commit-on-Enter/blur + cancel-on-Escape + parse-error machinery)
 ├── icons/                      — inline SVG icons (beyond lucide)
 ├── buttons/
 │   └── IconButton.tsx          — variant-aware icon button
@@ -40,7 +40,7 @@ src/
 │   └── PropertyGrid.tsx
 ├── overlays/
 │   ├── Portal.tsx              — react-dom createPortal wrapper
-│   └── context-menu/           — portal-based menus
+│   └── context-menu/           — portal-based menus with hover-delayed Sub/SubTrigger/SubContent submenus + edge-flip + arrow-key nav
 ├── color/                      — full color picker system
 │   ├── ColorPickerPopover.tsx  — top-level entry (tabbed solid/gradient picker)
 │   ├── ColorSwatch.tsx
@@ -110,9 +110,21 @@ Used by the layer tree in `apps/web`.
 
 `Input` is a compound family (`Input.Provider`, `Input.Root`, `Input.Value`, `Input.DragLabel`, `Input.Action`, `Input.Suffix`, …) that powers every text and numeric field in the inspector. The numeric variant supports drag-to-change via `Input.DragLabel`: holds focus for keyboard typing, switches to `pointerdown`-drag when the user grabs the label slot. Includes alt-for-fine and shift-for-coarse multipliers, used by x/y/w/h/rotation, opacity, font size, etc.
 
+### `useDraftEditor` (draft / commit / cancel / parse-error)
+
+Generic controller for text inputs that need to validate before committing. Mirrors external state when idle, holds a draft while the user types, runs `parse(draft)` on Enter / blur, surfaces a parse error without snapping back. Used everywhere the input persists structured values: padding shorthand, hex colors, RGBA channels, line-height, page name, set name, color-modifier amount, etc. The returned `bindings` (`value` / `onChange` / `onBlur` / `onKeyDown`) spread directly onto the `<input>` — spread first so explicit props override.
+
+### CSS shorthand utilities
+
+`inputs/parseCssShorthand.ts` parses 1/2/3/4-value CSS shorthands respecting `baseFontSize` (so `1rem` matches `16` when base is 16). Two expanders — `expandShorthandToSides` (top/right/bottom/left) and `expandShorthandToCorners` — turn the parsed values into named slots. Backs the auto-layout padding shorthand and the corner-radius shorthand inputs.
+
+### Context-menu submenus
+
+`ContextMenu.Sub` / `Sub.Trigger` / `Sub.Content` render nested menus through a portal with edge-flipping (auto-positions left when right edge is clipped). Hover-delayed open (150 ms), arrow-key navigation (`→` opens, `←` / `Esc` closes). Submenus are render-only — state lives in the `useContextMenu` hook above them.
+
 ### Dialogs & popovers
 
-`Dialog` and `Popover` render through portals with their own `IntersectionObserver`-based repositioning. `Popover` accepts an anchor rect; `ColorPickerPopover` computes one from the click target.
+`Dialog` and `Popover` render through portals with their own `IntersectionObserver`-based repositioning. `Popover` accepts an anchor rect; `ColorPickerPopover` computes one from the click target. Both `Glass` and `Dialog` accept an `opacity` prop for when the surface needs to sit lighter on top of busy content (variable manager dialog uses `opacity={0.92}`).
 
 ## Design rules
 
