@@ -81,6 +81,7 @@ function ExpandedContent() {
     removeVariable,
     duplicateVariableGroup,
     deleteVariableGroup,
+    renameVariableGroup,
   } = useVariableActions();
   const showEditModal = editingPath !== null || creatingType !== null;
 
@@ -291,7 +292,7 @@ function ExpandedContent() {
                 onCreateVariable={setCreatingType}
                 onRenameVariable={setRenamingPath}
                 onDeleteVariable={handleDeleteVariable}
-                onRenameGroup={(prefix) => setGroupRename({ prefix })}
+                onRenameGroup={(oldPath, newPath) => activeSetId && renameVariableGroup(activeSetId, oldPath, newPath)}
                 onDuplicateGroup={handleDuplicateGroup}
                 onDeleteGroup={handleDeleteGroup}
                 searchQuery={deferredQuery}

@@ -1,6 +1,8 @@
 import { useState, useMemo, useCallback } from 'react';
 import { Plus, ChevronDown, ChevronRight } from 'lucide-react';
 import type { Variable, VariableType } from '@repo/engine/variables';
+import { useDraftEditor } from '@repo/ui-kit/hooks';
+import { RenameDuplicateDeleteMenu } from '@/shared/components/RenameDuplicateDeleteMenu';
 import { useVariableSet, useUsageIndex } from '../../shared/hooks';
 import { VARIABLE_TYPE_ORDER, VARIABLE_TYPE_LABELS } from '../../shared/constants';
 import { VariableGroupHeader } from './VariableGroupHeader';
@@ -14,12 +16,47 @@ interface VariableListProps {
   onCreateVariable?: (type: VariableType) => void;
   onRenameVariable?: (path: string) => void;
   onDeleteVariable?: (path: string) => void;
-  onRenameGroup?: (prefix: string) => void;
+  onRenameGroup?: (oldPath: string, newPath: string) => void;
   onDuplicateGroup?: (prefix: string) => void;
   onDeleteGroup?: (prefix: string) => void;
   searchQuery?: string;
   /** When true, only zero-usage variables are shown. */
   onlyUnused?: boolean;
+}
+
+/**
+ * Inline rename input for a folder row. Mirrors `SetRow.tsx`'s in-place
+ * rename pattern: `useDraftEditor` handles Enter→commit + blur→commit +
+ * Escape→cancel; we wrap onKeyDown to also bubble Escape so the parent can
+ * tear down the editing state.
+ */
+function FolderRenameInput({
+  currentPath,
+  onCommit,
+  onCancel,
+}: {
+  currentPath: string;
+  onCommit: (newPath: string) => void;
+  onCancel: () => void;
+}) {
+  const { bindings } = useDraftEditor<string>({
+    external: currentPath,
+    onCommit,
+  });
+  return (
+    <label className="flex items-center gap-1.5 w-full pr-3 py-1 text-[11px]">
+      <span className="sr-only">New name</span>
+      <input
+        autoFocus
+        {...bindings}
+        onKeyDown={(e) => {
+          bindings.onKeyDown(e);
+          if (e.key === 'Escape') onCancel();
+        }}
+        className="h-5 w-full px-1 rounded text-[11px] bg-[var(--panel-input-bg)] text-[var(--foreground)] border-none outline-none"
+      />
+    </label>
+  );
 }
 
 const INDENT_BASE = 12;
@@ -196,7 +233,7 @@ interface TreeRowsProps {
   onEditVariable?: (path: string) => void;
   onRenameVariable?: (path: string) => void;
   onDeleteVariable?: (path: string) => void;
-  onRenameGroup?: (prefix: string) => void;
+  onRenameGroup?: (oldPath: string, newPath: string) => void;
   onDuplicateGroup?: (prefix: string) => void;
   onDeleteGroup?: (prefix: string) => void;
 }
@@ -213,6 +250,7 @@ function TreeRows({
   onDuplicateGroup,
   onDeleteGroup,
 }: TreeRowsProps) {
+  const [renamingFolder, setRenamingFolder] = useState<string | null>(null);
   // A node is hidden when any strict ancestor folder is collapsed. Folder keys
   // are scoped by type so collapse state doesn't leak across type sections
   // that happen to share a path prefix.
@@ -242,20 +280,41 @@ function TreeRows({
     <div className="py-1">
       {visible.map((node) => {
         if (node.kind === 'folder') {
+          if (renamingFolder === node.path) {
+            return (
+              <FolderRenameInput
+                key={`folder-rename:${node.path}`}
+                currentPath={node.path}
+                onCommit={(newPath) => {
+                  if (newPath !== node.path && newPath.length > 0) {
+                    onRenameGroup?.(node.path, newPath);
+                  }
+                  setRenamingFolder(null);
+                }}
+                onCancel={() => setRenamingFolder(null)}
+              />
+            );
+          }
           const key = folderKey(node.path);
           const isCollapsed = collapsedFolders.has(key);
           const Chevron = isCollapsed ? ChevronRight : ChevronDown;
           return (
-            <button
+            <RenameDuplicateDeleteMenu
               key={`folder:${node.path}`}
-              type="button"
-              onClick={() => onToggleFolder(key)}
-              style={{ paddingLeft: INDENT_BASE + INDENT_STEP * node.level }}
-              className="flex items-center gap-1.5 w-full pr-3 py-1 text-[11px] text-[var(--foreground-muted)] hover:bg-[var(--surface-hover)] transition-colors text-left"
+              onRename={() => setRenamingFolder(node.path)}
+              onDuplicate={() => onDuplicateGroup?.(node.path)}
+              onDelete={() => onDeleteGroup?.(node.path)}
             >
-              <Chevron size={10} />
-              <span className="truncate">{node.label}</span>
-            </button>
+              <button
+                type="button"
+                onClick={() => onToggleFolder(key)}
+                style={{ paddingLeft: INDENT_BASE + INDENT_STEP * node.level }}
+                className="flex items-center gap-1.5 w-full pr-3 py-1 text-[11px] text-[var(--foreground-muted)] hover:bg-[var(--surface-hover)] transition-colors text-left"
+              >
+                <Chevron size={10} />
+                <span className="truncate">{node.label}</span>
+              </button>
+            </RenameDuplicateDeleteMenu>
           );
         }
 
@@ -270,7 +329,6 @@ function TreeRows({
             withContextMenu
             onRename={onRenameVariable}
             onDelete={onDeleteVariable}
-            onRenameGroup={onRenameGroup}
             onDuplicateGroup={onDuplicateGroup}
             onDeleteGroup={onDeleteGroup}
           />
