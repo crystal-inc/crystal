@@ -86,7 +86,8 @@ export function EditVariableModal({ setId, editPath, defaultType, onClose }: Edi
   // user can't change it from inside the modal.
   const type: VariableType = existing?.type ?? defaultType ?? 'color';
 
-  const [name, setName] = useState(existing?.name ?? editPath ?? '');
+  const initialName = existing?.name ?? editPath ?? '';
+  const [name, setName] = useState(initialName);
   const [value, setValue] = useState<AnyVariableValue>(
     existing?.value ?? getDefaultVariableValue(type),
   );
@@ -97,7 +98,7 @@ export function EditVariableModal({ setId, editPath, defaultType, onClose }: Edi
   // Surface "Update X usages" only when this is a real rename (path changed
   // on an existing variable) AND there are consumers to migrate.
   const usage = useUsageCount(editPath ?? '');
-  const hasNameChanged = isEditMode && editPath !== null && name !== editPath;
+  const hasNameChanged = isEditMode && name !== initialName;
   const usageTotal = usage?.total ?? 0;
   const showConsentRow = hasNameChanged && usageTotal > 0;
 
