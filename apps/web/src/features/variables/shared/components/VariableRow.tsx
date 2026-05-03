@@ -21,14 +21,11 @@ import { getLeafName } from '../domain/pathUtils';
 import { ValuePreview } from './ValuePreview';
 import { buildApplyMenu, type ApplyMenuNode } from './buildApplyMenu';
 
-export interface VariableRowContextMenuHandlers {
-  onEdit?: () => void;
-  onDelete?: (path: string) => void;
-}
-
-interface VariableRowProps extends VariableRowContextMenuHandlers {
+interface VariableRowProps {
   path: string;
   variable: Variable;
+  onEdit?: () => void;
+  onDelete?: (path: string) => void;
   /** Optional left-click handler — fired only when there's no canvas
    *  selection (selection mode click-to-apply takes precedence). The Picker
    *  uses this for "select to apply"; the Manager omits it because the row

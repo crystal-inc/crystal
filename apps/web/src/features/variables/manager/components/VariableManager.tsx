@@ -129,6 +129,14 @@ function ExpandedContent() {
     [activeSetId, removeVariable, confirm],
   );
 
+  const handleRenameGroup = useCallback(
+    (oldPath: string, newPath: string) => {
+      if (!activeSetId) return;
+      renameVariableGroup(activeSetId, oldPath, newPath);
+    },
+    [activeSetId, renameVariableGroup],
+  );
+
   const handleDuplicateGroup = useCallback(
     (prefix: string) => {
       if (!activeSetId) return;
@@ -287,7 +295,7 @@ function ExpandedContent() {
                 onEditVariable={setEditingPath}
                 onCreateVariable={setCreatingType}
                 onDeleteVariable={handleDeleteVariable}
-                onRenameGroup={(oldPath, newPath) => activeSetId && renameVariableGroup(activeSetId, oldPath, newPath)}
+                onRenameGroup={handleRenameGroup}
                 onDuplicateGroup={handleDuplicateGroup}
                 onDeleteGroup={handleDeleteGroup}
                 searchQuery={deferredQuery}
