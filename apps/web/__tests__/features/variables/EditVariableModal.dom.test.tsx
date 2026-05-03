@@ -97,7 +97,8 @@ describe('EditVariableModal — rename consumer consent', () => {
     await user.clear(nameInput);
     await user.type(nameInput, 'primary');
 
-    expect((screen.getByLabelText(/Update 2 usages/i) as HTMLInputElement).checked).toBe(true);
+    const checkbox = screen.getByRole<HTMLInputElement>('checkbox', { name: /Update 2 usages/i });
+    expect(checkbox.checked).toBe(true);
 
     await user.click(screen.getByRole('button', { name: 'Save' }));
 
@@ -120,7 +121,8 @@ describe('EditVariableModal — rename consumer consent', () => {
     await user.clear(nameInput);
     await user.type(nameInput, 'primary');
 
-    await user.click(screen.getByLabelText(/Update 2 usages/i));
+    const checkbox = screen.getByRole<HTMLInputElement>('checkbox', { name: /Update 2 usages/i });
+    await user.click(checkbox);
     await user.click(screen.getByRole('button', { name: 'Save' }));
 
     const set = doc.variableStore.getSet(COLORS_SET);

@@ -122,18 +122,10 @@ export function useVariableActions() {
         let conflict = false;
         transact('Edit variable', () => {
           if (oldPath !== newPath) {
-            if (opts.updateConsumers) {
-              const report = renameVariableWithConsumers(doc, setId, oldPath, newPath, opts);
-              if (report.conflict) {
-                conflict = true;
-                return;
-              }
-            } else {
-              const { conflict: c } = store.renameVariable(setId, oldPath, newPath);
-              if (c) {
-                conflict = true;
-                return;
-              }
+            const report = renameVariableWithConsumers(doc, setId, oldPath, newPath, opts);
+            if (report.conflict) {
+              conflict = true;
+              return;
             }
           }
           store.setVariable(setId, newPath, variable);
