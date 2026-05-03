@@ -17,26 +17,27 @@ import {
 import { useWorkspaceDoc } from '@/features/editor/core/workspace/WorkspaceDocContext';
 import { useApplyVariable, useResolvedValue } from '../hooks';
 import { variableValueToSourceText } from '../domain/format';
-import { getLeafName, getParentPath } from '../domain/pathUtils';
+import { getLeafName } from '../domain/pathUtils';
 import { ValuePreview } from './ValuePreview';
 import { buildApplyMenu, type ApplyMenuNode } from './buildApplyMenu';
 
 export interface VariableRowContextMenuHandlers {
-  onRename?: (path: string) => void;
+  onEdit?: () => void;
   onDelete?: (path: string) => void;
-  onRenameGroup?: (prefix: string) => void;
-  onDuplicateGroup?: (prefix: string) => void;
-  onDeleteGroup?: (prefix: string) => void;
 }
 
 interface VariableRowProps extends VariableRowContextMenuHandlers {
   path: string;
   variable: Variable;
-  onClick: () => void;
+  /** Optional left-click handler — fired only when there's no canvas
+   *  selection (selection mode click-to-apply takes precedence). The Picker
+   *  uses this for "select to apply"; the Manager omits it because the row
+   *  no longer opens the edit modal on click — Edit is in the context menu. */
+  onClick?: () => void;
   icon?: ReactNode;
   /** 'chip' = compact pill (for grid), 'row' = full-width row with value preview (for lists). Default: 'chip'. */
   variant?: 'chip' | 'row';
-  /** When true, wraps the row in a ContextMenu exposing rename/delete + group operations. */
+  /** When true, wraps the row in a ContextMenu exposing apply / edit / delete. */
   withContextMenu?: boolean;
   /** Pixel left padding for the `row` variant — used by tree rendering to
    *  express nesting depth. Ignored for `chip`. */
@@ -104,11 +105,8 @@ export function VariableRow({
   icon,
   variant = 'chip',
   withContextMenu = false,
-  onRename,
+  onEdit,
   onDelete,
-  onRenameGroup,
-  onDuplicateGroup,
-  onDeleteGroup,
   paddingLeft,
 }: VariableRowProps) {
   const leafName = getLeafName(path);
@@ -148,7 +146,7 @@ export function VariableRow({
   const handleClick = () => {
     if (selectedIds.size > 0) {
       applyVariable({ name: path, type: variable.type });
-    } else {
+    } else if (onClick) {
       onClick();
     }
   };
@@ -243,8 +241,6 @@ export function VariableRow({
 
   if (!withContextMenu) return button;
 
-  const parentGroup = getParentPath(path);
-
   return (
     <ContextMenu>
       <ContextMenu.Trigger>{button}</ContextMenu.Trigger>
@@ -263,32 +259,10 @@ export function VariableRow({
             <ContextMenu.Separator />
           </>
         )}
-        {onRename && (
-          <ContextMenu.Item onSelect={() => onRename(path)}>Rename&hellip;</ContextMenu.Item>
-        )}
-        {parentGroup && (
-          <>
-            <ContextMenu.Separator />
-            {onRenameGroup && (
-              <ContextMenu.Item onSelect={() => onRenameGroup(parentGroup)}>
-                Rename group &ldquo;{parentGroup}&rdquo;&hellip;
-              </ContextMenu.Item>
-            )}
-            {onDuplicateGroup && (
-              <ContextMenu.Item onSelect={() => onDuplicateGroup(parentGroup)}>
-                Duplicate group
-              </ContextMenu.Item>
-            )}
-            {onDeleteGroup && (
-              <ContextMenu.Item onSelect={() => onDeleteGroup(parentGroup)} destructive>
-                Delete group&hellip;
-              </ContextMenu.Item>
-            )}
-          </>
-        )}
+        {onEdit && <ContextMenu.Item onSelect={onEdit}>Edit&hellip;</ContextMenu.Item>}
         {onDelete && (
           <>
-            <ContextMenu.Separator />
+            {onEdit && <ContextMenu.Separator />}
             <ContextMenu.Item onSelect={() => onDelete(path)} destructive>
               Delete variable
             </ContextMenu.Item>

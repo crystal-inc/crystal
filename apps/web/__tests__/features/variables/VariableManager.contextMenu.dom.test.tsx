@@ -191,3 +191,53 @@ describe('VariableManager — folder row context menu', () => {
     expect(Object.keys(stored).sort()).toEqual(['brand.primary', 'tone.primary']);
   });
 });
+
+describe('VariableManager — variable row context menu', () => {
+  afterEach(() => cleanup());
+
+  it('shows Edit and Delete only — no Rename / group items', async () => {
+    const { user } = await openManagerWithBrandFolder();
+
+    // The variable row's accessible name is the leaf segment ("primary") plus
+    // its ValuePreview text (color hex). Matching on the leaf segment with a
+    // word boundary excludes "secondary".
+    const row = await screen.findByRole('button', { name: /\bprimary\b/ });
+    await user.pointer({ keys: '[MouseRight]', target: row });
+
+    const editItem = await screen.findByRole('button', { name: /^Edit/ });
+    expect(editItem).toBeTruthy();
+
+    const deleteItem = await screen.findByRole('button', { name: /Delete variable/ });
+    expect(deleteItem).toBeTruthy();
+
+    // These items must be gone from the variable row's menu.
+    expect(screen.queryByRole('button', { name: /^Rename$/ })).toBeNull();
+    expect(screen.queryByRole('button', { name: /Rename group/ })).toBeNull();
+    expect(screen.queryByRole('button', { name: /Duplicate group/ })).toBeNull();
+    expect(screen.queryByRole('button', { name: /^Delete group/ })).toBeNull();
+  });
+
+  it('Edit menu item opens the EditVariableModal', async () => {
+    const { user } = await openManagerWithBrandFolder();
+
+    const row = await screen.findByRole('button', { name: /\bprimary\b/ });
+    await user.pointer({ keys: '[MouseRight]', target: row });
+    await user.click(await screen.findByRole('button', { name: /^Edit/ }));
+
+    // Modal opens — the Name input is in the DOM with the variable's current
+    // (leaf) name. The exact content isn't load-bearing here, only that the
+    // modal opened in edit mode for this variable.
+    const nameInput = (await screen.findByLabelText('Name')) as HTMLInputElement;
+    expect(nameInput.value).toBe('primary');
+  });
+
+  it('left-click on a variable row in the manager does NOT open the modal', async () => {
+    const { user } = await openManagerWithBrandFolder();
+
+    const row = await screen.findByRole('button', { name: /\bprimary\b/ });
+    await user.click(row);
+
+    // No modal — Name field is not in the DOM.
+    expect(screen.queryByLabelText('Name')).toBeNull();
+  });
+});

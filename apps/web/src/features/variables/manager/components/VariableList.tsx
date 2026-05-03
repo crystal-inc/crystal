@@ -32,7 +32,9 @@ export function VariableList({
   setId,
   onEditVariable,
   onCreateVariable,
-  onRenameVariable,
+  // `onRenameVariable` is still on the prop interface (Task 4 sweeps it
+  // alongside the standalone rename dialog) but isn't read here anymore —
+  // the variable row's right-click menu no longer surfaces "Rename".
   onDeleteVariable,
   onRenameGroup,
   onDuplicateGroup,
@@ -158,7 +160,6 @@ export function VariableList({
                   collapsedFolders={collapsedFolders}
                   onToggleFolder={toggleFolder}
                   onEditVariable={onEditVariable}
-                  onRenameVariable={onRenameVariable}
                   onDeleteVariable={onDeleteVariable}
                   onRenameGroup={onRenameGroup}
                   onDuplicateGroup={onDuplicateGroup}
@@ -218,7 +219,6 @@ function TreeRows({
   collapsedFolders,
   onToggleFolder,
   onEditVariable,
-  onRenameVariable,
   onDeleteVariable,
   onRenameGroup,
   onDuplicateGroup,
@@ -325,12 +325,9 @@ function TreeRows({
             variable={node.variable}
             variant="row"
             paddingLeft={INDENT_BASE + INDENT_STEP * node.level + 10}
-            onClick={() => onEditVariable?.(node.path)}
+            onEdit={() => onEditVariable?.(node.path)}
             withContextMenu
-            onRename={onRenameVariable}
             onDelete={onDeleteVariable}
-            onDuplicateGroup={onDuplicateGroup}
-            onDeleteGroup={onDeleteGroup}
           />
         );
       })}
