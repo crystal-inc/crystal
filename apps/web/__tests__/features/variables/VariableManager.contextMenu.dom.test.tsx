@@ -105,4 +105,89 @@ describe('VariableManager — folder row context menu', () => {
     const stored = doc.variableStore.getSet(SET_ID)?.variables ?? {};
     expect(Object.keys(stored)).toEqual([]);
   });
+
+  it('Rename: Escape cancels without committing — input disappears, store untouched', async () => {
+    const { user, doc } = await openManagerWithBrandFolder();
+
+    const folderRow = await screen.findByRole('button', { name: /^brand$/ });
+    await user.pointer({ keys: '[MouseRight]', target: folderRow });
+
+    const renameItem = await screen.findByRole('button', { name: 'Rename' });
+    await user.click(renameItem);
+
+    const input = await screen.findByLabelText('New name');
+    await user.clear(input);
+    await user.keyboard('something-else');
+    await user.keyboard('{Escape}');
+
+    // Input is gone, folder row is back.
+    expect(screen.queryByLabelText('New name')).toBeNull();
+    await screen.findByRole('button', { name: /^brand$/ });
+
+    // Store is untouched.
+    const stored = doc.variableStore.getSet(SET_ID)?.variables ?? {};
+    expect(Object.keys(stored).sort()).toEqual(['brand.primary', 'brand.secondary']);
+  });
+
+  it('Duplicate: right-click brand folder, click Duplicate — adds copies under "brand-copy"', async () => {
+    const { user, doc } = await openManagerWithBrandFolder();
+
+    const folderRow = await screen.findByRole('button', { name: /^brand$/ });
+    await user.pointer({ keys: '[MouseRight]', target: folderRow });
+
+    const duplicateItem = await screen.findByRole('button', { name: 'Duplicate' });
+    await user.click(duplicateItem);
+
+    const stored = doc.variableStore.getSet(SET_ID)?.variables ?? {};
+    expect(Object.keys(stored).sort()).toEqual([
+      'brand-copy.primary',
+      'brand-copy.secondary',
+      'brand.primary',
+      'brand.secondary',
+    ]);
+  });
+
+  it('Rename: collision with another folder is rejected — originals untouched, error visible', async () => {
+    const { user, doc } = await renderWithDoc(<ManagerHarness />, {
+      setup: (doc) => {
+        doc.variableStore.addSet({
+          id: SET_ID,
+          name: SET_NAME,
+          variables: {
+            'brand.primary': {
+              name: 'brand.primary',
+              type: 'color',
+              value: { type: 'color', source: '#ff0000' },
+            },
+            'tone.primary': {
+              name: 'tone.primary',
+              type: 'color',
+              value: { type: 'color', source: '#0000ff' },
+            },
+          },
+        });
+      },
+    });
+
+    const sidebarRow = screen.queryByRole('button', { name: new RegExp(SET_NAME, 'i') });
+    if (sidebarRow) await user.click(sidebarRow);
+
+    const folderRow = await screen.findByRole('button', { name: /^brand$/ });
+    await user.pointer({ keys: '[MouseRight]', target: folderRow });
+
+    const renameItem = await screen.findByRole('button', { name: 'Rename' });
+    await user.click(renameItem);
+
+    const input = await screen.findByLabelText('New name');
+    await user.clear(input);
+    await user.keyboard('tone');
+    await user.keyboard('{Enter}');
+
+    // Error surface is visible inline.
+    await screen.findByText(/already exist/i);
+
+    // Original variables both still present — no half-rename.
+    const stored = doc.variableStore.getSet(SET_ID)?.variables ?? {};
+    expect(Object.keys(stored).sort()).toEqual(['brand.primary', 'tone.primary']);
+  });
 });
