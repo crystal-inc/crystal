@@ -11,8 +11,6 @@ import { ModeSelector } from '../../modes/components/ModeSelector';
 import { VariableList } from './VariableList';
 import { EditVariableModal } from './EditVariableModal';
 import { JsonView } from './JsonView';
-import { RenameDialog } from './RenameDialog';
-import { GroupRenameDialog } from './GroupRenameDialog';
 import { BulkRemapModal } from './BulkRemapModal';
 import { ImportReportDialog } from './ImportReportDialog';
 import { exportVariables, importVariables } from '../../shared/operations/importExport';
@@ -67,8 +65,6 @@ function ExpandedContent() {
   const [activeSetId, setActiveSetId] = useState<string | null>(null);
   const [editingPath, setEditingPath] = useState<string | null>(null);
   const [creatingType, setCreatingType] = useState<VariableType | null>(null);
-  const [renamingPath, setRenamingPath] = useState<string | null>(null);
-  const [groupRename, setGroupRename] = useState<{ prefix: string } | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
   const [activeTab, setActiveTab] = useState<ManagerTab>('list');
   const [unusedFilter, setUnusedFilter] = useState(false);
@@ -290,7 +286,6 @@ function ExpandedContent() {
                 setId={activeSetId}
                 onEditVariable={setEditingPath}
                 onCreateVariable={setCreatingType}
-                onRenameVariable={setRenamingPath}
                 onDeleteVariable={handleDeleteVariable}
                 onRenameGroup={(oldPath, newPath) => activeSetId && renameVariableGroup(activeSetId, oldPath, newPath)}
                 onDuplicateGroup={handleDuplicateGroup}
@@ -310,24 +305,6 @@ function ExpandedContent() {
           editPath={editingPath}
           defaultType={creatingType}
           onClose={handleCloseEdit}
-        />
-      )}
-
-      {renamingPath !== null && activeSetId && (
-        <RenameDialog
-          open
-          setId={activeSetId}
-          oldPath={renamingPath}
-          onClose={() => setRenamingPath(null)}
-        />
-      )}
-
-      {groupRename && activeSetId && (
-        <GroupRenameDialog
-          open
-          setId={activeSetId}
-          oldPrefix={groupRename.prefix}
-          onClose={() => setGroupRename(null)}
         />
       )}
 

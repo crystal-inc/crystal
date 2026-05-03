@@ -10,12 +10,6 @@ export function getLeafName(path: string, delimiter = '.'): string {
   return idx === -1 ? path : path.slice(idx + delimiter.length);
 }
 
-/** Prefix before the last delimiter, or null when the path is a single segment. */
-export function getParentPath(path: string, delimiter = '.'): string | null {
-  const idx = path.lastIndexOf(delimiter);
-  return idx === -1 ? null : path.slice(0, idx);
-}
-
 /**
  * Returns true if any STRICT ancestor of `path` (i.e. excluding `path` itself)
  * is present in `ancestorSet`. Used by tree renderers to hide rows whose

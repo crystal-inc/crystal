@@ -15,7 +15,6 @@ interface VariableListProps {
   setId: string | null;
   onEditVariable?: (path: string) => void;
   onCreateVariable?: (type: VariableType) => void;
-  onRenameVariable?: (path: string) => void;
   onDeleteVariable?: (path: string) => void;
   onRenameGroup?: (oldPath: string, newPath: string) => void;
   onDuplicateGroup?: (prefix: string) => void;
@@ -32,9 +31,6 @@ export function VariableList({
   setId,
   onEditVariable,
   onCreateVariable,
-  // `onRenameVariable` is still on the prop interface (Task 4 sweeps it
-  // alongside the standalone rename dialog) but isn't read here anymore —
-  // the variable row's right-click menu no longer surfaces "Rename".
   onDeleteVariable,
   onRenameGroup,
   onDuplicateGroup,
@@ -205,7 +201,6 @@ interface TreeRowsProps {
   collapsedFolders: Set<string>;
   onToggleFolder: (key: string) => void;
   onEditVariable?: (path: string) => void;
-  onRenameVariable?: (path: string) => void;
   onDeleteVariable?: (path: string) => void;
   onRenameGroup?: (oldPath: string, newPath: string) => void;
   onDuplicateGroup?: (prefix: string) => void;
