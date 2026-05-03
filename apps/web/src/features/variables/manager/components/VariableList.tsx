@@ -1,11 +1,12 @@
 import { useState, useMemo, useCallback } from 'react';
 import { Plus, ChevronDown, ChevronRight } from 'lucide-react';
 import type { Variable, VariableType } from '@repo/engine/variables';
-import { useDraftEditor } from '@repo/ui-kit/hooks';
+import type { ParseResult } from '@repo/ui-kit/hooks';
 import { RenameDuplicateDeleteMenu } from '@/shared/components/RenameDuplicateDeleteMenu';
 import { useVariableSet, useUsageIndex } from '../../shared/hooks';
 import { VARIABLE_TYPE_ORDER, VARIABLE_TYPE_LABELS } from '../../shared/constants';
 import { VariableGroupHeader } from './VariableGroupHeader';
+import { FolderRenameInput } from './FolderRenameInput';
 import { VariableRow } from '../../shared/components/VariableRow';
 import { hasCollapsedAncestor } from '../../shared/domain/pathUtils';
 import { buildVariablesTree, type VariablesTreeNode } from './variablesTree';
@@ -22,41 +23,6 @@ interface VariableListProps {
   searchQuery?: string;
   /** When true, only zero-usage variables are shown. */
   onlyUnused?: boolean;
-}
-
-/**
- * Inline rename input for a folder row. Mirrors `SetRow.tsx`'s in-place
- * rename pattern: `useDraftEditor` handles Enter→commit + blur→commit +
- * Escape→cancel; we wrap onKeyDown to also bubble Escape so the parent can
- * tear down the editing state.
- */
-function FolderRenameInput({
-  currentPath,
-  onCommit,
-  onCancel,
-}: {
-  currentPath: string;
-  onCommit: (newPath: string) => void;
-  onCancel: () => void;
-}) {
-  const { bindings } = useDraftEditor<string>({
-    external: currentPath,
-    onCommit,
-  });
-  return (
-    <label className="flex items-center gap-1.5 w-full pr-3 py-1 text-[11px]">
-      <span className="sr-only">New name</span>
-      <input
-        autoFocus
-        {...bindings}
-        onKeyDown={(e) => {
-          bindings.onKeyDown(e);
-          if (e.key === 'Escape') onCancel();
-        }}
-        className="h-5 w-full px-1 rounded text-[11px] bg-[var(--panel-input-bg)] text-[var(--foreground)] border-none outline-none"
-      />
-    </label>
-  );
 }
 
 const INDENT_BASE = 12;
@@ -188,6 +154,7 @@ export function VariableList({
                 <TreeRows
                   type={type}
                   nodes={tree}
+                  allPaths={set.variables}
                   collapsedFolders={collapsedFolders}
                   onToggleFolder={toggleFolder}
                   onEditVariable={onEditVariable}
@@ -228,6 +195,12 @@ export function VariableList({
 interface TreeRowsProps {
   type: VariableType;
   nodes: VariablesTreeNode[];
+  /**
+   * The full `setId`-scoped variables map. Used to validate folder rename
+   * commits against collisions — paths outside the renamed group that would
+   * collide with the new prefix abort the commit with an inline error.
+   */
+  allPaths: Record<string, Variable>;
   collapsedFolders: Set<string>;
   onToggleFolder: (key: string) => void;
   onEditVariable?: (path: string) => void;
@@ -241,6 +214,7 @@ interface TreeRowsProps {
 function TreeRows({
   type,
   nodes,
+  allPaths,
   collapsedFolders,
   onToggleFolder,
   onEditVariable,
@@ -281,13 +255,39 @@ function TreeRows({
       {visible.map((node) => {
         if (node.kind === 'folder') {
           if (renamingFolder === node.path) {
+            const oldPath = node.path;
+            const parse: (input: string) => ParseResult<string> = (input) => {
+              const trimmed = input.trim();
+              // Empty is rejected — surface inline so the user can fix it.
+              if (trimmed.length === 0) {
+                return { ok: false, error: 'Name cannot be empty' };
+              }
+              // No-op rename — accept silently; the commit guard below
+              // skips the actual rename when newPath === oldPath.
+              if (trimmed === oldPath) return { ok: true, value: trimmed };
+              // Collision: any existing path NOT in the renamed group that
+              // would land in the new group's namespace.
+              const wouldCollide = Object.keys(allPaths).some((p) => {
+                const inOldGroup = p === oldPath || p.startsWith(oldPath + '.');
+                if (inOldGroup) return false;
+                return p === trimmed || p.startsWith(trimmed + '.');
+              });
+              if (wouldCollide) {
+                return {
+                  ok: false,
+                  error: `Variables already exist under "${trimmed}"`,
+                };
+              }
+              return { ok: true, value: trimmed };
+            };
             return (
               <FolderRenameInput
-                key={`folder-rename:${node.path}`}
-                currentPath={node.path}
+                key={`folder-rename:${oldPath}`}
+                currentPath={oldPath}
+                parse={parse}
                 onCommit={(newPath) => {
-                  if (newPath !== node.path && newPath.length > 0) {
-                    onRenameGroup?.(node.path, newPath);
+                  if (newPath !== oldPath) {
+                    onRenameGroup?.(oldPath, newPath);
                   }
                   setRenamingFolder(null);
                 }}
