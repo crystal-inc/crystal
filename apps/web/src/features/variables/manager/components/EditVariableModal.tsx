@@ -9,7 +9,7 @@ import {
   type VariableType,
   type AnyVariableValue,
 } from '@repo/engine/variables';
-import { useVariableSet, useVariableActions } from '../../shared/hooks';
+import { useVariableSet, useVariableActions, useUsageCount } from '../../shared/hooks';
 import { ValueInputSwitch } from './ValueInputSwitch';
 
 /**
@@ -86,12 +86,21 @@ export function EditVariableModal({ setId, editPath, defaultType, onClose }: Edi
   // user can't change it from inside the modal.
   const type: VariableType = existing?.type ?? defaultType ?? 'color';
 
-  const [name, setName] = useState(existing?.name ?? editPath ?? '');
+  const initialName = existing?.name ?? editPath ?? '';
+  const [name, setName] = useState(initialName);
   const [value, setValue] = useState<AnyVariableValue>(
     existing?.value ?? getDefaultVariableValue(type),
   );
   const [description, setDescription] = useState(existing?.description ?? '');
   const [scopes, setScopes] = useState<string[]>(existing?.scopes ?? []);
+  const [updateConsumers, setUpdateConsumers] = useState(true);
+
+  // Surface "Update X usages" only when this is a real rename (path changed
+  // on an existing variable) AND there are consumers to migrate.
+  const usage = useUsageCount(editPath ?? '');
+  const hasNameChanged = isEditMode && name !== initialName;
+  const usageTotal = usage?.total ?? 0;
+  const showConsentRow = hasNameChanged && usageTotal > 0;
 
   const isEmpty = name.trim() === '';
   const isDuplicate = !isEmpty && name !== editPath && name in (variableSet?.variables ?? {});
@@ -128,8 +137,10 @@ export function EditVariableModal({ setId, editPath, defaultType, onClose }: Edi
     };
 
     if (isEditMode && editPath !== null) {
-      // Rename (if path changed) + field update in ONE history entry.
-      const result = updateVariableAtomic(setId, editPath, name, nextVariable);
+      // Rename (if path changed) + field update in ONE history entry. The
+      // consent flag controls whether other variables' refs and node
+      // bindings get rewritten to the new path.
+      const result = updateVariableAtomic(setId, editPath, name, nextVariable, { updateConsumers });
       if (result.conflict) return;
     } else {
       setVariable(setId, name, nextVariable);
@@ -178,6 +189,20 @@ export function EditVariableModal({ setId, editPath, defaultType, onClose }: Edi
             </span>
           )}
         </fieldset>
+
+        {/* Rename-consumer consent — only shown when this is a rename
+            (existing variable, name changed) AND there are consumers to
+            migrate. Default-checked: refs follow the renamed variable. */}
+        {showConsentRow && (
+          <label className="flex items-center gap-2 text-[11px] text-[var(--foreground-muted)]">
+            <input
+              type="checkbox"
+              checked={updateConsumers}
+              onChange={(e) => setUpdateConsumers(e.target.checked)}
+            />
+            <span>Update {usageTotal} usages across the workspace</span>
+          </label>
+        )}
 
         {/* Value */}
         <fieldset className="flex flex-col gap-1">
