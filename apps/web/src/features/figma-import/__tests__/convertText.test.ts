@@ -1,0 +1,33 @@
+import { describe, it, expect } from 'vitest';
+import { convertText } from '../convertText';
+import type { FigmaNodeChange } from '../parseFigFile';
+
+function makeTextNode(overrides: Partial<FigmaNodeChange> = {}): FigmaNodeChange {
+  return {
+    textData: { characters: 'hello' },
+    fontSize: 16,
+    fontName: { family: 'Inter', style: 'Regular', postscript: 'Inter-Regular' },
+    ...overrides,
+  };
+}
+
+describe('convertText — lineHeight', () => {
+  it('returns "auto" when lineHeight is missing', () => {
+    expect(convertText(makeTextNode()).lineHeight).toBe('auto');
+  });
+
+  it('returns "auto" when units is AUTO', () => {
+    const nc = makeTextNode({ lineHeight: { value: 0, units: 'AUTO' } });
+    expect(convertText(nc).lineHeight).toBe('auto');
+  });
+
+  it('returns numeric pixel value when units is PIXELS', () => {
+    const nc = makeTextNode({ lineHeight: { value: 24, units: 'PIXELS' } });
+    expect(convertText(nc).lineHeight).toBe(24);
+  });
+
+  it('returns "auto" when units is PERCENT (engine has no relative line-height)', () => {
+    const nc = makeTextNode({ lineHeight: { value: 150, units: 'PERCENT' } });
+    expect(convertText(nc).lineHeight).toBe('auto');
+  });
+});
