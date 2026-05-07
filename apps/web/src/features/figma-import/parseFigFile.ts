@@ -127,6 +127,7 @@ export interface FigmaNodeChange {
   textAutoResize?: string;
   lineHeight?: FigmaNumberValue;
   letterSpacing?: FigmaNumberValue;
+  paragraphSpacing?: number;
   frameMaskDisabled?: boolean;
   // Auto-layout (stack) fields
   stackMode?: string;

@@ -65,3 +65,13 @@ describe('convertText — verticalAlign', () => {
     expect(convertText(makeTextNode({ textAlignVertical: 'TOP' })).verticalAlign).toBe('top');
   });
 });
+
+describe('convertText — paragraphSpacing', () => {
+  it('defaults to 0 when paragraphSpacing is missing', () => {
+    expect(convertText(makeTextNode()).paragraphSpacing).toBe(0);
+  });
+
+  it('returns the numeric value when present', () => {
+    expect(convertText(makeTextNode({ paragraphSpacing: 12 })).paragraphSpacing).toBe(12);
+  });
+});
