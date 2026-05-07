@@ -9,6 +9,8 @@ import { convertBlendMode } from './convertBlendMode';
 import { convertLayout, convertLayoutChild } from './convertLayout';
 import { createNode, type BaseNode, type NodeType } from '@repo/engine/nodes';
 
+// figma variables not yet imported
+
 export interface ConvertResult {
   nodes: BaseNode[];
   rootIds: string[];
@@ -28,8 +30,10 @@ const FRAME_TYPES = new Set([
 const SKIP_TYPES = new Set(['SLICE', 'CONNECTOR', 'NONE']);
 
 function mapNodeType(figmaType: string, nc: NodeChange, hasChildren: boolean): NodeType | null {
+  // SLICE / CONNECTOR / NONE: engine has no equivalent
   if (SKIP_TYPES.has(figmaType)) return null;
 
+  // COMPONENT / COMPONENT_SET / INSTANCE: component metadata not yet imported
   if (FRAME_TYPES.has(figmaType)) return 'frame';
 
   // Any non-frame node carrying children is promoted to a frame — otherwise
@@ -44,8 +48,11 @@ function mapNodeType(figmaType: string, nc: NodeChange, hasChildren: boolean): N
   if (figmaType === 'ELLIPSE') return 'ellipse';
   if (figmaType === 'TEXT') return 'text';
   if (figmaType === 'LINE') return 'line';
+  // node.startArrowhead/endArrowhead not decoded by parseFigFile
 
-  // Vector-like types become rect placeholder
+  // VECTOR geometry not yet decoded by parseFigFile
+  // STAR / REGULAR_POLYGON: parametric shape, not decoded by parseFigFile
+  // BOOLEAN_OPERATION: boolean ops not stored in engine; flattening would require polyclip evaluation
   if (
     figmaType === 'VECTOR' ||
     figmaType === 'STAR' ||
