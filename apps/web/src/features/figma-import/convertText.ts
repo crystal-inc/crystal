@@ -64,6 +64,14 @@ function convertLetterSpacing(ls: NodeChange['letterSpacing']): number {
   return 0; // PERCENT — engine has no relative letter-spacing
 }
 
+function convertTextDecoration(d: string | undefined): TextComponent['textDecoration'] {
+  switch (d) {
+    case 'UNDERLINE': return 'underline';
+    case 'STRIKETHROUGH': return 'strikethrough';
+    default: return 'none';
+  }
+}
+
 export function convertText(node: NodeChange): TextComponent {
   return {
     content: node.textData?.characters ?? '',
@@ -76,8 +84,7 @@ export function convertText(node: NodeChange): TextComponent {
     textAlign: convertTextAlign(node.textAlignHorizontal),
     verticalAlign: convertVerticalAlign(node.textAlignVertical),
     autoResize: convertAutoResize(node.textAutoResize),
-    // not decoded by parseFigFile
-    textDecoration: 'none',
+    textDecoration: convertTextDecoration(node.textDecoration),
     // not decoded by parseFigFile (Figma: textCase)
     textTransform: 'none',
   };

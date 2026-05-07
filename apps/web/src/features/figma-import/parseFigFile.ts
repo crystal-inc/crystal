@@ -128,6 +128,7 @@ export interface FigmaNodeChange {
   lineHeight?: FigmaNumberValue;
   letterSpacing?: FigmaNumberValue;
   paragraphSpacing?: number;
+  textDecoration?: string; // 'NONE' | 'UNDERLINE' | 'STRIKETHROUGH'
   frameMaskDisabled?: boolean;
   // Auto-layout (stack) fields
   stackMode?: string;
