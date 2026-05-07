@@ -75,3 +75,21 @@ describe('convertText — paragraphSpacing', () => {
     expect(convertText(makeTextNode({ paragraphSpacing: 12 })).paragraphSpacing).toBe(12);
   });
 });
+
+describe('convertText — textDecoration', () => {
+  it('defaults to "none"', () => {
+    expect(convertText(makeTextNode()).textDecoration).toBe('none');
+  });
+
+  it('maps UNDERLINE to "underline"', () => {
+    expect(convertText(makeTextNode({ textDecoration: 'UNDERLINE' })).textDecoration).toBe('underline');
+  });
+
+  it('maps STRIKETHROUGH to "strikethrough"', () => {
+    expect(convertText(makeTextNode({ textDecoration: 'STRIKETHROUGH' })).textDecoration).toBe('strikethrough');
+  });
+
+  it('maps unknown values to "none"', () => {
+    expect(convertText(makeTextNode({ textDecoration: 'WAVY' })).textDecoration).toBe('none');
+  });
+});
