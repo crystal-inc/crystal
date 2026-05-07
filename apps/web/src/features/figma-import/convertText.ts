@@ -44,6 +44,14 @@ function convertAutoResize(resize: string | undefined): TextComponent['autoResiz
   }
 }
 
+function convertVerticalAlign(v: string | undefined): TextComponent['verticalAlign'] {
+  switch (v) {
+    case 'CENTER': return 'center';
+    case 'BOTTOM': return 'bottom';
+    default: return 'top';
+  }
+}
+
 function convertLineHeight(lh: NodeChange['lineHeight']): number | 'auto' {
   if (!lh) return 'auto';
   if (lh.units === 'PIXELS') return lh.value;
@@ -67,8 +75,7 @@ export function convertText(node: NodeChange): TextComponent {
     // not decoded by parseFigFile
     paragraphSpacing: 0,
     textAlign: convertTextAlign(node.textAlignHorizontal),
-    // node.textAlignVertical available in parser, not yet mapped
-    verticalAlign: 'top',
+    verticalAlign: convertVerticalAlign(node.textAlignVertical),
     autoResize: convertAutoResize(node.textAutoResize),
     // not decoded by parseFigFile
     textDecoration: 'none',

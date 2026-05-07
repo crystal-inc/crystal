@@ -47,3 +47,21 @@ describe('convertText — letterSpacing', () => {
     expect(convertText(nc).letterSpacing).toBe(0);
   });
 });
+
+describe('convertText — verticalAlign', () => {
+  it('defaults to "top" when textAlignVertical is missing', () => {
+    expect(convertText(makeTextNode()).verticalAlign).toBe('top');
+  });
+
+  it('maps CENTER to "center"', () => {
+    expect(convertText(makeTextNode({ textAlignVertical: 'CENTER' })).verticalAlign).toBe('center');
+  });
+
+  it('maps BOTTOM to "bottom"', () => {
+    expect(convertText(makeTextNode({ textAlignVertical: 'BOTTOM' })).verticalAlign).toBe('bottom');
+  });
+
+  it('maps TOP to "top"', () => {
+    expect(convertText(makeTextNode({ textAlignVertical: 'TOP' })).verticalAlign).toBe('top');
+  });
+});
