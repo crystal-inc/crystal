@@ -31,3 +31,19 @@ describe('convertText — lineHeight', () => {
     expect(convertText(nc).lineHeight).toBe('auto');
   });
 });
+
+describe('convertText — letterSpacing', () => {
+  it('returns 0 when letterSpacing is missing', () => {
+    expect(convertText(makeTextNode()).letterSpacing).toBe(0);
+  });
+
+  it('returns numeric pixel value when units is PIXELS', () => {
+    const nc = makeTextNode({ letterSpacing: { value: 2.5, units: 'PIXELS' } });
+    expect(convertText(nc).letterSpacing).toBe(2.5);
+  });
+
+  it('returns 0 when units is PERCENT (engine has no relative letter-spacing)', () => {
+    const nc = makeTextNode({ letterSpacing: { value: 10, units: 'PERCENT' } });
+    expect(convertText(nc).letterSpacing).toBe(0);
+  });
+});
