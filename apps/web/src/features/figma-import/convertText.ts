@@ -72,6 +72,15 @@ function convertTextDecoration(d: string | undefined): TextComponent['textDecora
   }
 }
 
+function convertTextCase(c: string | undefined): TextComponent['textTransform'] {
+  switch (c) {
+    case 'UPPER': return 'uppercase';
+    case 'LOWER': return 'lowercase';
+    case 'TITLE': return 'capitalize';
+    default: return 'none'; // ORIGINAL, SMALL_CAPS, SMALL_CAPS_FORCED — engine has no small-caps
+  }
+}
+
 export function convertText(node: NodeChange): TextComponent {
   return {
     content: node.textData?.characters ?? '',
@@ -85,7 +94,6 @@ export function convertText(node: NodeChange): TextComponent {
     verticalAlign: convertVerticalAlign(node.textAlignVertical),
     autoResize: convertAutoResize(node.textAutoResize),
     textDecoration: convertTextDecoration(node.textDecoration),
-    // not decoded by parseFigFile (Figma: textCase)
-    textTransform: 'none',
+    textTransform: convertTextCase(node.textCase),
   };
 }
