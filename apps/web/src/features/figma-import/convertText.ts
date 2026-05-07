@@ -72,8 +72,7 @@ export function convertText(node: NodeChange): TextComponent {
     fontWeight: parseFontWeight(node.fontName?.style),
     lineHeight: convertLineHeight(node.lineHeight),
     letterSpacing: convertLetterSpacing(node.letterSpacing),
-    // not decoded by parseFigFile
-    paragraphSpacing: 0,
+    paragraphSpacing: node.paragraphSpacing ?? 0,
     textAlign: convertTextAlign(node.textAlignHorizontal),
     verticalAlign: convertVerticalAlign(node.textAlignVertical),
     autoResize: convertAutoResize(node.textAutoResize),
