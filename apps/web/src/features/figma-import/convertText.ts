@@ -50,6 +50,12 @@ function convertLineHeight(lh: NodeChange['lineHeight']): number | 'auto' {
   return 'auto'; // AUTO or PERCENT — engine has no relative line-height
 }
 
+function convertLetterSpacing(ls: NodeChange['letterSpacing']): number {
+  if (!ls) return 0;
+  if (ls.units === 'PIXELS') return ls.value;
+  return 0; // PERCENT — engine has no relative letter-spacing
+}
+
 export function convertText(node: NodeChange): TextComponent {
   return {
     content: node.textData?.characters ?? '',
@@ -57,8 +63,7 @@ export function convertText(node: NodeChange): TextComponent {
     fontFamily: node.fontName?.family ?? 'Inter',
     fontWeight: parseFontWeight(node.fontName?.style),
     lineHeight: convertLineHeight(node.lineHeight),
-    // node.letterSpacing available in parser, not yet mapped
-    letterSpacing: 0,
+    letterSpacing: convertLetterSpacing(node.letterSpacing),
     // not decoded by parseFigFile
     paragraphSpacing: 0,
     textAlign: convertTextAlign(node.textAlignHorizontal),
