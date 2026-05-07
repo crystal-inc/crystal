@@ -86,6 +86,17 @@ export interface FigmaTextData {
   characters?: string;
 }
 
+export interface FigmaVectorData {
+  vertices?: Array<{ x: number; y: number }>;
+  segments?: Array<{
+    start: number;
+    end: number;
+    tangentStart?: { x: number; y: number };
+    tangentEnd?: { x: number; y: number };
+  }>;
+  regions?: Array<{ loops: number[][]; windingRule?: string }>;
+}
+
 export interface FigmaNumberValue {
   value: number;
   units: string;
@@ -147,6 +158,7 @@ export interface FigmaNodeChange {
   stackPositioning?: string;
   stackChildPrimaryGrow?: number;
   stackChildAlignSelf?: string;
+  vectorData?: FigmaVectorData;
   // Many more fields exist but we only type what we use
   [key: string]: unknown;
 }

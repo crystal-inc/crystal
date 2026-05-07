@@ -7,6 +7,7 @@ import { convertEffects } from './convertEffects';
 import { convertText } from './convertText';
 import { convertBlendMode } from './convertBlendMode';
 import { convertLayout, convertLayoutChild } from './convertLayout';
+import { convertPath } from './convertPath';
 import { createNode, type BaseNode, type NodeType } from '@repo/engine/nodes';
 
 // figma variables not yet imported
@@ -50,11 +51,11 @@ function mapNodeType(figmaType: string, nc: NodeChange, hasChildren: boolean): N
   if (figmaType === 'LINE') return 'line';
   // node.startArrowhead/endArrowhead not decoded by parseFigFile
 
-  // VECTOR geometry not yet decoded by parseFigFile
+  if (figmaType === 'VECTOR') return 'path';
+
   // STAR / REGULAR_POLYGON: parametric shape, not decoded by parseFigFile
   // BOOLEAN_OPERATION: boolean ops not stored in engine; flattening would require polyclip evaluation
   if (
-    figmaType === 'VECTOR' ||
     figmaType === 'STAR' ||
     figmaType === 'REGULAR_POLYGON' ||
     figmaType === 'BOOLEAN_OPERATION'
@@ -199,6 +200,11 @@ function processNode(
     if (src) {
       node.components.image = { src, fit: 'fill' };
     }
+  }
+
+  // Path geometry
+  if (nodeType === 'path') {
+    node.components.path = convertPath(nc.vectorData);
   }
 
   // Frame-like: recurse children. Each child's parentId is set inside
