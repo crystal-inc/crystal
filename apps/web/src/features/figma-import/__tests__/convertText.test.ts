@@ -93,3 +93,25 @@ describe('convertText — textDecoration', () => {
     expect(convertText(makeTextNode({ textDecoration: 'WAVY' })).textDecoration).toBe('none');
   });
 });
+
+describe('convertText — textTransform (Figma textCase)', () => {
+  it('defaults to "none"', () => {
+    expect(convertText(makeTextNode()).textTransform).toBe('none');
+  });
+
+  it('maps UPPER to "uppercase"', () => {
+    expect(convertText(makeTextNode({ textCase: 'UPPER' })).textTransform).toBe('uppercase');
+  });
+
+  it('maps LOWER to "lowercase"', () => {
+    expect(convertText(makeTextNode({ textCase: 'LOWER' })).textTransform).toBe('lowercase');
+  });
+
+  it('maps TITLE to "capitalize"', () => {
+    expect(convertText(makeTextNode({ textCase: 'TITLE' })).textTransform).toBe('capitalize');
+  });
+
+  it('maps SMALL_CAPS to "none" (engine has no small-caps)', () => {
+    expect(convertText(makeTextNode({ textCase: 'SMALL_CAPS' })).textTransform).toBe('none');
+  });
+});

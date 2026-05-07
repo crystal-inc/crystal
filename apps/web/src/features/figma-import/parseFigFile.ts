@@ -129,6 +129,7 @@ export interface FigmaNodeChange {
   letterSpacing?: FigmaNumberValue;
   paragraphSpacing?: number;
   textDecoration?: string; // 'NONE' | 'UNDERLINE' | 'STRIKETHROUGH'
+  textCase?: string; // 'ORIGINAL' | 'UPPER' | 'LOWER' | 'TITLE' | 'SMALL_CAPS' | 'SMALL_CAPS_FORCED'
   frameMaskDisabled?: boolean;
   // Auto-layout (stack) fields
   stackMode?: string;
