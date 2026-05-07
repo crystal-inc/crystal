@@ -159,6 +159,8 @@ export interface FigmaNodeChange {
   stackChildPrimaryGrow?: number;
   stackChildAlignSelf?: string;
   vectorData?: FigmaVectorData;
+  startArrowhead?: string;
+  endArrowhead?: string;
   // Many more fields exist but we only type what we use
   [key: string]: unknown;
 }
