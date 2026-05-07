@@ -8,6 +8,7 @@ import { convertText } from './convertText';
 import { convertBlendMode } from './convertBlendMode';
 import { convertLayout, convertLayoutChild } from './convertLayout';
 import { convertPath } from './convertPath';
+import { convertArrowheads } from './convertArrowheads';
 import { createNode, type BaseNode, type NodeType } from '@repo/engine/nodes';
 
 // figma variables not yet imported
@@ -49,7 +50,6 @@ function mapNodeType(figmaType: string, nc: NodeChange, hasChildren: boolean): N
   if (figmaType === 'ELLIPSE') return 'ellipse';
   if (figmaType === 'TEXT') return 'text';
   if (figmaType === 'LINE') return 'line';
-  // node.startArrowhead/endArrowhead not decoded by parseFigFile
 
   if (figmaType === 'VECTOR') return 'path';
 
@@ -205,6 +205,14 @@ function processNode(
   // Path geometry
   if (nodeType === 'path') {
     node.components.path = convertPath(nc.vectorData);
+  }
+
+  // Arrowheads (line nodes)
+  if (nodeType === 'line') {
+    const arrowheads = convertArrowheads(nc);
+    if (arrowheads) {
+      node.components.arrowheads = arrowheads;
+    }
   }
 
   // Frame-like: recurse children. Each child's parentId is set inside
