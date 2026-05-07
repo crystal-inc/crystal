@@ -1,6 +1,7 @@
 import type { FigmaEffect } from './parseFigFile';
 import type { Effect, EffectType, RGBA } from '@repo/paint';
 
+// engine supports exactly these 4 effect types
 const effectTypeMap: Record<string, EffectType> = {
   DROP_SHADOW: 'dropShadow',
   INNER_SHADOW: 'innerShadow',

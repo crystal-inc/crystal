@@ -31,7 +31,7 @@ function convertTextAlign(align: string | undefined): TextComponent['textAlign']
     case 'CENTER': return 'center';
     case 'RIGHT': return 'right';
     case 'LEFT':
-    case 'JUSTIFIED':
+    case 'JUSTIFIED': // engine has no justified alignment
     default: return 'left';
   }
 }
@@ -50,13 +50,19 @@ export function convertText(node: NodeChange): TextComponent {
     fontSize: node.fontSize ?? 14,
     fontFamily: node.fontName?.family ?? 'Inter',
     fontWeight: parseFontWeight(node.fontName?.style),
+    // node.lineHeight available in parser, not yet mapped
     lineHeight: 'auto',
+    // node.letterSpacing available in parser, not yet mapped
     letterSpacing: 0,
+    // not decoded by parseFigFile
     paragraphSpacing: 0,
     textAlign: convertTextAlign(node.textAlignHorizontal),
+    // node.textAlignVertical available in parser, not yet mapped
     verticalAlign: 'top',
     autoResize: convertAutoResize(node.textAutoResize),
+    // not decoded by parseFigFile
     textDecoration: 'none',
+    // not decoded by parseFigFile (Figma: textCase)
     textTransform: 'none',
   };
 }
