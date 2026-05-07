@@ -44,14 +44,19 @@ function convertAutoResize(resize: string | undefined): TextComponent['autoResiz
   }
 }
 
+function convertLineHeight(lh: NodeChange['lineHeight']): number | 'auto' {
+  if (!lh) return 'auto';
+  if (lh.units === 'PIXELS') return lh.value;
+  return 'auto'; // AUTO or PERCENT — engine has no relative line-height
+}
+
 export function convertText(node: NodeChange): TextComponent {
   return {
     content: node.textData?.characters ?? '',
     fontSize: node.fontSize ?? 14,
     fontFamily: node.fontName?.family ?? 'Inter',
     fontWeight: parseFontWeight(node.fontName?.style),
-    // node.lineHeight available in parser, not yet mapped
-    lineHeight: 'auto',
+    lineHeight: convertLineHeight(node.lineHeight),
     // node.letterSpacing available in parser, not yet mapped
     letterSpacing: 0,
     // not decoded by parseFigFile
