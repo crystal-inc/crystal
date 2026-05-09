@@ -1,4 +1,4 @@
-import type { FigmaNodeChange as NodeChange } from './parseFigFile';
+import type { FigmaNodeChange as NodeChange, FigmaNumberValue } from './parseFigFile';
 import type { TextComponent } from '@repo/engine/nodes';
 
 const fontWeightMap: Record<string, number> = {
@@ -52,16 +52,11 @@ function convertVerticalAlign(v: string | undefined): TextComponent['verticalAli
   }
 }
 
-function convertLineHeight(lh: NodeChange['lineHeight']): number | 'auto' {
-  if (!lh) return 'auto';
-  if (lh.units === 'PIXELS') return lh.value;
-  return 'auto'; // AUTO or PERCENT — engine has no relative line-height
-}
-
-function convertLetterSpacing(ls: NodeChange['letterSpacing']): number {
-  if (!ls) return 0;
-  if (ls.units === 'PIXELS') return ls.value;
-  return 0; // PERCENT — engine has no relative letter-spacing
+// Resolves a Figma sized number to a concrete engine value. Only PIXELS
+// units are honored today; AUTO and PERCENT have no engine representation,
+// so the caller's fallback wins.
+function convertFigmaNumber<F>(nv: FigmaNumberValue | undefined, fallback: F): number | F {
+  return nv?.units === 'PIXELS' ? nv.value : fallback;
 }
 
 function convertTextDecoration(d: string | undefined): TextComponent['textDecoration'] {
@@ -87,8 +82,8 @@ export function convertText(node: NodeChange): TextComponent {
     fontSize: node.fontSize ?? 14,
     fontFamily: node.fontName?.family ?? 'Inter',
     fontWeight: parseFontWeight(node.fontName?.style),
-    lineHeight: convertLineHeight(node.lineHeight),
-    letterSpacing: convertLetterSpacing(node.letterSpacing),
+    lineHeight: convertFigmaNumber(node.lineHeight, 'auto'),
+    letterSpacing: convertFigmaNumber(node.letterSpacing, 0),
     paragraphSpacing: node.paragraphSpacing ?? 0,
     textAlign: convertTextAlign(node.textAlignHorizontal),
     verticalAlign: convertVerticalAlign(node.textAlignVertical),
