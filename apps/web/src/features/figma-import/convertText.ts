@@ -1,18 +1,20 @@
 import type { FigmaNodeChange as NodeChange, FigmaNumberValue } from './parseFigFile';
 import type { TextComponent } from '@repo/engine/nodes';
 
+// Order matters: substring matching means longer/more-specific keys must come
+// first so e.g. "ExtraBold" doesn't get short-circuited by "Bold".
 const fontWeightMap: Record<string, number> = {
-  Thin: 100,
   ExtraLight: 200,
   UltraLight: 200,
+  ExtraBold: 800,
+  UltraBold: 800,
+  SemiBold: 600,
+  DemiBold: 600,
+  Thin: 100,
   Light: 300,
   Regular: 400,
   Medium: 500,
-  SemiBold: 600,
-  DemiBold: 600,
   Bold: 700,
-  ExtraBold: 800,
-  UltraBold: 800,
   Black: 900,
   Heavy: 900,
 };
