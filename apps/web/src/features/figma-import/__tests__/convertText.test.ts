@@ -115,3 +115,37 @@ describe('convertText — textTransform (Figma textCase)', () => {
     expect(convertText(makeTextNode({ textCase: 'SMALL_CAPS' })).textTransform).toBe('none');
   });
 });
+
+describe('convertText — fontWeight (substring matching order)', () => {
+  function withStyle(style: string): Partial<FigmaNodeChange> {
+    return { fontName: { family: 'Inter', style, postscript: `Inter-${style}` } };
+  }
+
+  it('Regular → 400', () => {
+    expect(convertText(makeTextNode(withStyle('Regular'))).fontWeight).toBe(400);
+  });
+
+  it('Bold → 700', () => {
+    expect(convertText(makeTextNode(withStyle('Bold'))).fontWeight).toBe(700);
+  });
+
+  it('ExtraBold → 800 (must not short-circuit on "Bold")', () => {
+    expect(convertText(makeTextNode(withStyle('ExtraBold'))).fontWeight).toBe(800);
+  });
+
+  it('UltraBold → 800', () => {
+    expect(convertText(makeTextNode(withStyle('UltraBold'))).fontWeight).toBe(800);
+  });
+
+  it('SemiBold Italic → 600 (composite style)', () => {
+    expect(convertText(makeTextNode(withStyle('SemiBold Italic'))).fontWeight).toBe(600);
+  });
+
+  it('ExtraLight → 200 (must not short-circuit on "Light")', () => {
+    expect(convertText(makeTextNode(withStyle('ExtraLight'))).fontWeight).toBe(200);
+  });
+
+  it('unknown style → 400', () => {
+    expect(convertText(makeTextNode(withStyle('Foo'))).fontWeight).toBe(400);
+  });
+});
