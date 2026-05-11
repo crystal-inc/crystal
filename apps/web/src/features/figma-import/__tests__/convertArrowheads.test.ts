@@ -1,53 +1,46 @@
 import { describe, it, expect } from 'vitest';
 import { convertArrowheads } from '../convertArrowheads';
-import type { FigmaNodeChange } from '../parseFigFile';
-
-function lineNode(overrides: Partial<FigmaNodeChange> = {}): FigmaNodeChange {
-  return { ...overrides };
-}
 
 describe('convertArrowheads', () => {
   it('returns null when neither arrowhead is set', () => {
-    expect(convertArrowheads(lineNode())).toBeNull();
+    expect(convertArrowheads({})).toBeNull();
   });
 
   it('returns null when both arrowheads are NONE', () => {
-    expect(convertArrowheads(lineNode({ startArrowhead: 'NONE', endArrowhead: 'NONE' }))).toBeNull();
+    expect(convertArrowheads({ startArrowhead: 'NONE', endArrowhead: 'NONE' })).toBeNull();
   });
 
   it('maps ARROW_LINES to "arrow"', () => {
-    const r = convertArrowheads(lineNode({ endArrowhead: 'ARROW_LINES' }));
-    expect(r).toEqual({ startArrowhead: 'none', endArrowhead: 'arrow' });
+    expect(convertArrowheads({ endArrowhead: 'ARROW_LINES' })).toEqual({
+      startArrowhead: 'none',
+      endArrowhead: 'arrow',
+    });
   });
 
   it('maps TRIANGLE_FILLED to "arrow"', () => {
-    const r = convertArrowheads(lineNode({ endArrowhead: 'TRIANGLE_FILLED' }));
-    expect(r?.endArrowhead).toBe('arrow');
+    expect(convertArrowheads({ endArrowhead: 'TRIANGLE_FILLED' })?.endArrowhead).toBe('arrow');
   });
 
   it('maps CIRCLE_FILLED to "circle"', () => {
-    const r = convertArrowheads(lineNode({ startArrowhead: 'CIRCLE_FILLED' }));
-    expect(r?.startArrowhead).toBe('circle');
+    expect(convertArrowheads({ startArrowhead: 'CIRCLE_FILLED' })?.startArrowhead).toBe('circle');
   });
 
   it('handles arrow on both ends', () => {
-    const r = convertArrowheads(lineNode({
+    expect(convertArrowheads({
       startArrowhead: 'ARROW_LINES',
       endArrowhead: 'ARROW_EQUILATERAL',
-    }));
-    expect(r).toEqual({ startArrowhead: 'arrow', endArrowhead: 'arrow' });
+    })).toEqual({ startArrowhead: 'arrow', endArrowhead: 'arrow' });
   });
 
   it('returns null when an unknown variant is the only value (both ends resolve to none)', () => {
-    expect(convertArrowheads(lineNode({ endArrowhead: 'SOMETHING_NEW' }))).toBeNull();
+    expect(convertArrowheads({ endArrowhead: 'SOMETHING_NEW' })).toBeNull();
   });
 
   it('maps unknown values to "none" while keeping a known sibling', () => {
-    const r = convertArrowheads(lineNode({
+    expect(convertArrowheads({
       startArrowhead: 'ARROW_LINES',
       endArrowhead: 'SOMETHING_NEW',
-    }));
-    expect(r).toEqual({ startArrowhead: 'arrow', endArrowhead: 'none' });
+    })).toEqual({ startArrowhead: 'arrow', endArrowhead: 'none' });
   });
 });
 
