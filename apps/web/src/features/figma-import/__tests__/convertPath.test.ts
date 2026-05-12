@@ -66,27 +66,21 @@ describe('convertPath', () => {
 });
 
 import { convertFigmaTree } from '../convertNode';
-import type { FigmaTreeNode } from '../buildTree';
+import { treeNode } from './_fixtures';
 
 describe('convertPath — node routing', () => {
   it('VECTOR without children becomes a path node with subPaths', () => {
-    const vector: FigmaTreeNode = {
-      type: 'VECTOR',
-      node: {
-        name: 'Icon',
-        transform: { m00: 1, m01: 0, m02: 0, m10: 0, m11: 1, m12: 0 },
-        size: { x: 24, y: 24 },
-        vectorData: {
-          vertices: [{ x: 0, y: 0 }, { x: 24, y: 0 }, { x: 12, y: 24 }],
-          segments: [
-            { start: 0, end: 1 },
-            { start: 1, end: 2 },
-            { start: 2, end: 0 },
-          ],
-        },
-      } as FigmaTreeNode['node'],
-      children: [],
-    };
+    const vector = treeNode('VECTOR', 'Icon', {
+      size: { x: 24, y: 24 },
+      vectorData: {
+        vertices: [{ x: 0, y: 0 }, { x: 24, y: 0 }, { x: 12, y: 24 }],
+        segments: [
+          { start: 0, end: 1 },
+          { start: 1, end: 2 },
+          { start: 2, end: 0 },
+        ],
+      },
+    });
 
     const { nodes } = convertFigmaTree([vector], [], new Map());
     const pathNode = nodes.find((n) => n.type === 'path');
