@@ -45,20 +45,14 @@ describe('convertArrowheads', () => {
 });
 
 import { convertFigmaTree } from '../convertNode';
-import type { FigmaTreeNode } from '../buildTree';
+import { treeNode } from './_fixtures';
 
 describe('convertArrowheads — node routing', () => {
   it('attaches arrowheads to a LINE node when present', () => {
-    const line: FigmaTreeNode = {
-      type: 'LINE',
-      node: {
-        name: 'Arrow',
-        transform: { m00: 1, m01: 0, m02: 0, m10: 0, m11: 1, m12: 0 },
-        size: { x: 100, y: 0 },
-        endArrowhead: 'ARROW_LINES',
-      } as FigmaTreeNode['node'],
-      children: [],
-    };
+    const line = treeNode('LINE', 'Arrow', {
+      size: { x: 100, y: 0 },
+      endArrowhead: 'ARROW_LINES',
+    });
 
     const { nodes } = convertFigmaTree([line], [], new Map());
     const lineNode = nodes.find((n) => n.type === 'line');
@@ -69,15 +63,7 @@ describe('convertArrowheads — node routing', () => {
   });
 
   it('leaves LINE without arrowheads when neither is set', () => {
-    const line: FigmaTreeNode = {
-      type: 'LINE',
-      node: {
-        name: 'Plain',
-        transform: { m00: 1, m01: 0, m02: 0, m10: 0, m11: 1, m12: 0 },
-        size: { x: 100, y: 0 },
-      } as FigmaTreeNode['node'],
-      children: [],
-    };
+    const line = treeNode('LINE', 'Plain', { size: { x: 100, y: 0 } });
 
     const { nodes } = convertFigmaTree([line], [], new Map());
     const lineNode = nodes.find((n) => n.type === 'line');
