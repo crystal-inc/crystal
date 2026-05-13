@@ -1,5 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { convertArrowheads } from '../convertArrowheads';
+import { convertFigmaTree } from '../convertNode';
+import { treeNode } from './_fixtures';
 
 describe('convertArrowheads', () => {
   it('returns null when neither arrowhead is set', () => {
@@ -43,9 +45,6 @@ describe('convertArrowheads', () => {
     })).toEqual({ startArrowhead: 'arrow', endArrowhead: 'none' });
   });
 });
-
-import { convertFigmaTree } from '../convertNode';
-import { treeNode } from './_fixtures';
 
 describe('convertArrowheads — node routing', () => {
   it('attaches arrowheads to a LINE node when present', () => {

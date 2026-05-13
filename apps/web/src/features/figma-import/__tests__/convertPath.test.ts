@@ -1,6 +1,8 @@
 import { describe, it, expect } from 'vitest';
 import { convertPath } from '../convertPath';
+import { convertFigmaTree } from '../convertNode';
 import type { FigmaVectorData } from '../parseFigFile';
+import { treeNode } from './_fixtures';
 
 describe('convertPath', () => {
   it('returns empty subPaths when vectorData is missing', () => {
@@ -64,9 +66,6 @@ describe('convertPath', () => {
     expect(result.subPaths.every((sp) => !sp.closed)).toBe(true);
   });
 });
-
-import { convertFigmaTree } from '../convertNode';
-import { treeNode } from './_fixtures';
 
 describe('convertPath — node routing', () => {
   it('VECTOR without children becomes a path node with subPaths', () => {
