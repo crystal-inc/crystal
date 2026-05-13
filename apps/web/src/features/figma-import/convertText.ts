@@ -61,6 +61,17 @@ function convertFigmaNumber<F>(nv: FigmaNumberValue | undefined, fallback: F): n
   return nv?.units === 'PIXELS' ? nv.value : fallback;
 }
 
+// Engine renders numeric lineHeight as a multiplier of fontSize
+// (TextShape: text.lineHeight * text.fontSize). Figma's PIXELS lineHeight
+// is absolute, so we divide at import to preserve the authored height.
+function convertLineHeight(
+  lh: FigmaNumberValue | undefined,
+  fontSize: number,
+): number | 'auto' {
+  if (lh?.units === 'PIXELS' && fontSize > 0) return lh.value / fontSize;
+  return 'auto';
+}
+
 function convertTextDecoration(d: string | undefined): TextComponent['textDecoration'] {
   switch (d) {
     case 'UNDERLINE': return 'underline';
@@ -79,12 +90,13 @@ function convertTextCase(c: string | undefined): TextComponent['textTransform'] 
 }
 
 export function convertText(node: NodeChange): TextComponent {
+  const fontSize = node.fontSize ?? 14;
   return {
     content: node.textData?.characters ?? '',
-    fontSize: node.fontSize ?? 14,
+    fontSize,
     fontFamily: node.fontName?.family ?? 'Inter',
     fontWeight: parseFontWeight(node.fontName?.style),
-    lineHeight: convertFigmaNumber(node.lineHeight, 'auto'),
+    lineHeight: convertLineHeight(node.lineHeight, fontSize),
     letterSpacing: convertFigmaNumber(node.letterSpacing, 0),
     paragraphSpacing: node.paragraphSpacing ?? 0,
     textAlign: convertTextAlign(node.textAlignHorizontal),
