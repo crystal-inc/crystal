@@ -27,9 +27,17 @@ export function convertPath(vd: FigmaVectorData | undefined): PathComponent {
 function buildSubPaths(vertices: Vertex[], segments: Segment[]): SubPath[] {
   if (vertices.length === 0 || segments.length === 0) return [];
 
+  // Drop segments that reference out-of-range vertex indices. Without this
+  // guard, vertices[bad] is undefined and we'd push { x: undefined, y: undefined }
+  // into the engine model — downstream renderer would emit NaN paths.
+  const validSegments = segments.filter(
+    (s) => vertices[s.start] !== undefined && vertices[s.end] !== undefined,
+  );
+  if (validSegments.length === 0) return [];
+
   const used = new Set<number>();
   const segsByStart = new Map<number, number[]>();
-  segments.forEach((seg, i) => {
+  validSegments.forEach((seg, i) => {
     const list = segsByStart.get(seg.start) ?? [];
     list.push(i);
     segsByStart.set(seg.start, list);
@@ -37,16 +45,16 @@ function buildSubPaths(vertices: Vertex[], segments: Segment[]): SubPath[] {
 
   const result: SubPath[] = [];
 
-  for (let seed = 0; seed < segments.length; seed++) {
+  for (let seed = 0; seed < validSegments.length; seed++) {
     if (used.has(seed)) continue;
 
     const chain: PathVertex[] = [];
-    const firstVertex = segments[seed].start;
+    const firstVertex = validSegments[seed].start;
     let segIdx = seed;
     let pendingHandleIn: { x: number; y: number } | null = null;
 
     while (true) {
-      const seg = segments[segIdx];
+      const seg = validSegments[segIdx];
       used.add(segIdx);
       const v = vertices[seg.start];
       chain.push({

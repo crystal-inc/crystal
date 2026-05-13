@@ -65,6 +65,42 @@ describe('convertPath', () => {
     expect(result.subPaths).toHaveLength(2);
     expect(result.subPaths.every((sp) => !sp.closed)).toBe(true);
   });
+
+  it('drops segments referencing out-of-range vertex indices (start overshoot)', () => {
+    const vd: FigmaVectorData = {
+      vertices: [{ x: 0, y: 0 }, { x: 1, y: 0 }],
+      segments: [
+        { start: 5, end: 1 }, // start out of range — drop
+        { start: 0, end: 1 }, // valid
+      ],
+    };
+    const result = convertPath(vd);
+    expect(result.subPaths).toHaveLength(1);
+    expect(result.subPaths[0].vertices.every((v) => Number.isFinite(v.x) && Number.isFinite(v.y))).toBe(true);
+  });
+
+  it('drops segments with negative vertex indices', () => {
+    const vd: FigmaVectorData = {
+      vertices: [{ x: 0, y: 0 }, { x: 1, y: 0 }],
+      segments: [
+        { start: -1, end: 0 }, // negative — drop
+        { start: 0, end: 1 }, // valid
+      ],
+    };
+    const result = convertPath(vd);
+    expect(result.subPaths).toHaveLength(1);
+  });
+
+  it('returns empty result when every segment is out of range', () => {
+    const vd: FigmaVectorData = {
+      vertices: [{ x: 0, y: 0 }],
+      segments: [
+        { start: 5, end: 7 },
+        { start: 10, end: 12 },
+      ],
+    };
+    expect(convertPath(vd).subPaths).toEqual([]);
+  });
 });
 
 describe('convertPath — node routing', () => {
