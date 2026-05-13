@@ -49,7 +49,10 @@ function mapNodeType(figmaType: string, nc: NodeChange, hasChildren: boolean): N
   if (figmaType === 'RECTANGLE' || figmaType === 'ROUNDED_RECTANGLE') return 'rect';
   if (figmaType === 'ELLIPSE') return 'ellipse';
   if (figmaType === 'TEXT') return 'text';
-  if (figmaType === 'LINE') return 'line';
+  // Engine renders arrowheads only on 'arrow' nodes (LineShape ignores them).
+  // convertArrowheads is the single source of truth: non-null = there is
+  // something visible to render.
+  if (figmaType === 'LINE') return convertArrowheads(nc) ? 'arrow' : 'line';
 
   if (figmaType === 'VECTOR') return 'path';
 
@@ -207,8 +210,9 @@ function processNode(
     node.components.path = convertPath(nc.vectorData);
   }
 
-  // Arrowheads (line nodes)
-  if (nodeType === 'line') {
+  // Arrowheads (arrow nodes — mapNodeType promotes LINE to 'arrow' when there
+  // is anything to render).
+  if (nodeType === 'arrow') {
     const arrowheads = convertArrowheads(nc);
     if (arrowheads) {
       node.components.arrowheads = arrowheads;

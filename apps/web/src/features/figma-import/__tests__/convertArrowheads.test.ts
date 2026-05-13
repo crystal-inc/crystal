@@ -47,25 +47,40 @@ describe('convertArrowheads', () => {
 });
 
 describe('convertArrowheads — node routing', () => {
-  it('attaches arrowheads to a LINE node when present', () => {
+  it('promotes LINE with arrowheads to an "arrow" node and attaches the component', () => {
     const line = treeNode('LINE', 'Arrow', {
       size: { x: 100, y: 0 },
       endArrowhead: 'ARROW_LINES',
     });
 
     const { nodes } = convertFigmaTree([line], [], new Map());
-    const lineNode = nodes.find((n) => n.type === 'line');
-    expect(lineNode?.components.arrowheads).toEqual({
+    const arrow = nodes.find((n) => n.type === 'arrow');
+    expect(arrow, 'LINE with arrowheads must produce an arrow node').toBeDefined();
+    expect(arrow?.components.arrowheads).toEqual({
       startArrowhead: 'none',
       endArrowhead: 'arrow',
     });
+    expect(nodes.find((n) => n.type === 'line'), 'LINE must not also produce a line node').toBeUndefined();
   });
 
-  it('leaves LINE without arrowheads when neither is set', () => {
+  it('keeps a plain LINE as a "line" node when neither arrowhead is set', () => {
     const line = treeNode('LINE', 'Plain', { size: { x: 100, y: 0 } });
 
     const { nodes } = convertFigmaTree([line], [], new Map());
     const lineNode = nodes.find((n) => n.type === 'line');
+    expect(lineNode, 'plain LINE must remain a line node').toBeDefined();
     expect(lineNode?.components.arrowheads).toBeUndefined();
+  });
+
+  it('keeps LINE as "line" when both ends are explicit NONE', () => {
+    const line = treeNode('LINE', 'NoneNone', {
+      size: { x: 100, y: 0 },
+      startArrowhead: 'NONE',
+      endArrowhead: 'NONE',
+    });
+
+    const { nodes } = convertFigmaTree([line], [], new Map());
+    expect(nodes.find((n) => n.type === 'line')).toBeDefined();
+    expect(nodes.find((n) => n.type === 'arrow')).toBeUndefined();
   });
 });
