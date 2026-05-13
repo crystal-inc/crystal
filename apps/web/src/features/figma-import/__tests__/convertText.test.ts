@@ -21,13 +21,24 @@ describe('convertText — lineHeight', () => {
     expect(convertText(nc).lineHeight).toBe('auto');
   });
 
-  it('returns numeric pixel value when units is PIXELS', () => {
+  it('returns ratio when units is PIXELS (engine renders lineHeight as fontSize multiplier)', () => {
+    // fontSize defaults to 16 in makeTextNode; 24px / 16px = 1.5
     const nc = makeTextNode({ lineHeight: { value: 24, units: 'PIXELS' } });
-    expect(convertText(nc).lineHeight).toBe(24);
+    expect(convertText(nc).lineHeight).toBe(1.5);
+  });
+
+  it('returns ratio relative to the imported fontSize, not the default', () => {
+    const nc = makeTextNode({ fontSize: 12, lineHeight: { value: 18, units: 'PIXELS' } });
+    expect(convertText(nc).lineHeight).toBe(1.5);
   });
 
   it('returns "auto" when units is PERCENT (engine has no relative line-height)', () => {
     const nc = makeTextNode({ lineHeight: { value: 150, units: 'PERCENT' } });
+    expect(convertText(nc).lineHeight).toBe('auto');
+  });
+
+  it('returns "auto" when fontSize is 0 (avoid divide-by-zero)', () => {
+    const nc = makeTextNode({ fontSize: 0, lineHeight: { value: 24, units: 'PIXELS' } });
     expect(convertText(nc).lineHeight).toBe('auto');
   });
 });
