@@ -52,6 +52,15 @@ const CHILD_RULES: ChildRule[] = [
     block: ({ parent }) => hasComponent(parent, 'instance'),
   },
   {
+    reason: 'Slice cannot accept children',
+    block: ({ parent }) => parent.type === 'slice',
+  },
+  {
+    reason: 'Slice can only be parented to a container (frame/component) or root',
+    block: ({ parent, child }) =>
+      child.type === 'slice' && !hasComponent(parent, 'children'),
+  },
+  {
     reason: 'Node (or its descendants) containing an instance cannot be inserted inside that instances source ComponentSet tree',
     block: ({ parent, child, getAncestors, getDescendants }) => {
       // Collect all ComponentSet IDs referenced by instances in child + descendants
