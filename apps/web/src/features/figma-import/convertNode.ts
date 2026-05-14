@@ -35,7 +35,8 @@ function mapNodeType(figmaType: string, nc: NodeChange, hasChildren: boolean): N
   // SLICE / CONNECTOR / NONE: engine has no equivalent
   if (SKIP_TYPES.has(figmaType)) return null;
 
-  // COMPONENT / COMPONENT_SET / INSTANCE: component metadata not yet imported
+  // INSTANCE: instance metadata filled in by Pass 2 (resolveInstances).
+  // COMPONENT / COMPONENT_SET / SYMBOL: flags applied below in processNode.
   if (FRAME_TYPES.has(figmaType)) return 'frame';
 
   // Any non-frame node carrying children is promoted to a frame — otherwise
@@ -217,6 +218,18 @@ function processNode(
     if (arrowheads) {
       node.components.arrowheads = arrowheads;
     }
+  }
+
+  // Component / ComponentSet flags. ComponentSet also gets the component
+  // flag (matches the editor's createComponent invariant: an outer Set is
+  // itself a component). INSTANCE handled in Pass 2.
+  const figmaType = treeNode.type;
+  if (figmaType === 'COMPONENT_SET') {
+    node.components.componentSet = { defaultVariantId: '' }; // filled by Pass 3
+    node.components.component = { isComponent: true };
+  }
+  if (figmaType === 'COMPONENT' || figmaType === 'SYMBOL') {
+    node.components.component = { isComponent: true };
   }
 
   // Frame-like: recurse children. Each child's parentId is set inside
