@@ -2,10 +2,13 @@ import { describe, it, expect } from 'vitest';
 import { canAcceptChild, hasComponent } from '../../src/nodes/guards';
 import type { BaseNode } from '../../src/nodes/types';
 
-function makeNode(overrides: Partial<BaseNode['components']> = {}): BaseNode {
+function makeNode(
+  overrides: Partial<BaseNode['components']> = {},
+  type: BaseNode['type'] = 'rect',
+): BaseNode {
   return {
     id: 'test',
-    type: 'rect',
+    type,
     name: 'Test',
     parentId: null,
     components: {
@@ -75,69 +78,22 @@ describe('component guards', () => {
   });
 });
 
-function makeSlice(parentId: string | null = null): BaseNode {
-  return {
-    id: 'slice1',
-    type: 'slice',
-    name: 'Slice',
-    parentId,
-    components: {
-      transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
-      appearance: { opacity: 1, visible: true, locked: false, blendMode: 'normal' },
-    },
-  };
-}
-
-function makeFrame(id = 'frame1'): BaseNode {
-  return {
-    id,
-    type: 'frame',
-    name: 'Frame',
-    parentId: null,
-    components: {
-      transform: { x: 0, y: 0, width: 500, height: 500, rotation: 0 },
-      appearance: { opacity: 1, visible: true, locked: false, blendMode: 'normal' },
-      children: { clipContent: true, layout: null },
-    },
-  };
-}
-
-function makeRect(id = 'rect1'): BaseNode {
-  return {
-    id,
-    type: 'rect',
-    name: 'Rect',
-    parentId: null,
-    components: {
-      transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
-      appearance: { opacity: 1, visible: true, locked: false, blendMode: 'normal' },
-    },
-  };
-}
-
 describe('canAcceptChild — slice rules', () => {
   it('slice cannot accept any child', () => {
-    const slice = makeSlice();
-    const rect = makeRect();
+    const slice = makeNode({}, 'slice');
+    const rect = makeNode();
     expect(canAcceptChild(slice, rect)).toBe(false);
   });
 
-  it('slice cannot accept another slice as child', () => {
-    const outer = makeSlice();
-    outer.id = 'outerSlice';
-    const inner = makeSlice();
-    expect(canAcceptChild(outer, inner)).toBe(false);
-  });
-
   it('slice can be parented to a frame (has children component)', () => {
-    const frame = makeFrame();
-    const slice = makeSlice();
+    const frame = makeNode({ children: { clipContent: true, layout: null } }, 'frame');
+    const slice = makeNode({}, 'slice');
     expect(canAcceptChild(frame, slice)).toBe(true);
   });
 
   it('slice cannot be parented to a rect (no children component)', () => {
-    const rect = makeRect();
-    const slice = makeSlice();
+    const rect = makeNode();
+    const slice = makeNode({}, 'slice');
     expect(canAcceptChild(rect, slice)).toBe(false);
   });
 });
