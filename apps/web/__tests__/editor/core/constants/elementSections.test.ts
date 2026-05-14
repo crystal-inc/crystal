@@ -17,7 +17,7 @@ function fakeNode(type: string): BaseNode {
 
 describe('ELEMENT_SECTIONS', () => {
   it('defines sections for all node types', () => {
-    const expectedTypes = ['rect', 'ellipse', 'frame', 'text', 'line', 'arrow', 'image']
+    const expectedTypes = ['rect', 'ellipse', 'frame', 'text', 'line', 'arrow', 'image', 'slice']
     for (const type of expectedTypes) {
       expect(ELEMENT_SECTIONS[type as keyof typeof ELEMENT_SECTIONS]).toBeDefined()
     }
