@@ -1,5 +1,6 @@
 import type { BaseNode } from '@repo/engine/nodes';
 import { hasComponent } from '@repo/engine/nodes';
+import { findEnclosingComponentSet } from '@/features/editor/core/operations/component-nodes/findEnclosingComponentSet';
 import type { FigmaGUID, FigmaNodeChange } from './parseFigFile';
 
 export function guidKey(guid: FigmaGUID | undefined): string | null {
@@ -31,17 +32,11 @@ export function resolveInstances(
     const variantId = guidMap.get(targetKey);
     if (!variantId) continue;
 
-    let current: BaseNode | undefined = byId.get(variantId);
-    let setId: string | null = null;
-    while (current) {
-      if (hasComponent(current, 'componentSet')) {
-        setId = current.id;
-        break;
-      }
-      current = current.parentId ? byId.get(current.parentId) : undefined;
-    }
-    if (!setId) continue;
+    const variant = byId.get(variantId);
+    if (!variant) continue;
+    const set = findEnclosingComponentSet(variant, byId);
+    if (!set) continue;
 
-    node.components.instance = { mainComponentId: setId, activeVariantId: variantId };
+    node.components.instance = { mainComponentId: set.id, activeVariantId: variantId };
   }
 }
