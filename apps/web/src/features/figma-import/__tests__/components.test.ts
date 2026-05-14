@@ -19,7 +19,6 @@ describe('component flag routing (task 1)', () => {
     expect(setNode, 'set must be present').toBeDefined();
     expect(hasComponent(setNode!, 'componentSet')).toBe(true);
     expect(hasComponent(setNode!, 'component')).toBe(true);
-    expect(setNode!.components.componentSet!.defaultVariantId).toBe(''); // resolved in task 4
   });
 
   it('marks COMPONENT children of a COMPONENT_SET with the component flag', () => {
@@ -164,5 +163,34 @@ describe('instance resolution (task 3)', () => {
     const { nodes } = convertFigmaTree([instance], [], new Map());
     const inst = nodes.find((n) => n.name === 'Stranger')!;
     expect(inst.components.instance).toEqual({ mainComponentId: '', activeVariantId: '' });
+  });
+});
+
+describe('default variant resolution (task 4)', () => {
+  it('sets defaultVariantId to the first variant in document order', () => {
+    const set = treeNode('COMPONENT_SET', 'Button', {}, [
+      treeNode('COMPONENT', 'Primary'),
+      treeNode('COMPONENT', 'Secondary'),
+      treeNode('COMPONENT', 'Tertiary'),
+    ]);
+    const { nodes } = convertFigmaTree([set], [], new Map());
+    const setNode = nodes.find((n) => n.name === 'Button')!;
+    const primary = nodes.find((n) => n.name === 'Primary')!;
+    expect(setNode.components.componentSet!.defaultVariantId).toBe(primary.id);
+  });
+
+  it('leaves defaultVariantId empty when a COMPONENT_SET has no variant children', () => {
+    const set = treeNode('COMPONENT_SET', 'Empty');
+    const { nodes } = convertFigmaTree([set], [], new Map());
+    const setNode = nodes.find((n) => n.name === 'Empty')!;
+    expect(setNode.components.componentSet!.defaultVariantId).toBe('');
+  });
+
+  it('does not touch synthetic Sets (their defaultVariantId is already populated)', () => {
+    const standalone = treeNode('COMPONENT', 'Card');
+    const { nodes } = convertFigmaTree([standalone], [], new Map());
+    const synthetic = nodes.find((n) => n.name === 'variant-set')!;
+    const variant = nodes.find((n) => n.name === 'Card')!;
+    expect(synthetic.components.componentSet!.defaultVariantId).toBe(variant.id);
   });
 });

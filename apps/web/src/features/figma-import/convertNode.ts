@@ -11,6 +11,7 @@ import { convertPath } from './convertPath';
 import { convertArrowheads } from './convertArrowheads';
 import { wrapStandaloneComponent } from './wrapStandaloneComponent';
 import { resolveInstances, guidKey } from './resolveInstances';
+import { resolveDefaultVariants } from './resolveDefaultVariants';
 import { createNode, type BaseNode, type NodeType } from '@repo/engine/nodes';
 
 // figma variables not yet imported
@@ -300,6 +301,7 @@ export function convertFigmaTree(
   }
 
   resolveInstances(nodes, guidMap, ncMap);
+  resolveDefaultVariants(nodes);
 
   return { nodes, rootIds };
 }
