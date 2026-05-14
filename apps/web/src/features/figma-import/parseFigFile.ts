@@ -108,6 +108,7 @@ export interface FigmaBlob {
 
 export interface FigmaNodeChange {
   guid?: FigmaGUID;
+  componentID?: FigmaGUID;
   parentIndex?: FigmaParentIndex;
   type?: string;
   name?: string;
