@@ -6,6 +6,7 @@ export {
   overlapsFrame,
   getIntersectionArea,
   getNodeWorldBounds,
+  marqueeOverlapsOutline,
 } from './bounds';
 export { screenToWorld, screenDistanceToWorld } from './coordinates';
 export {
