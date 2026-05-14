@@ -1,7 +1,30 @@
-import type { BaseNode } from '../nodes/types';
+import type { BaseNode, NodeComponents } from '../nodes/types';
 import { hasComponent } from '../nodes/guards';
 import { generateId } from '@repo/shared';
 import type { SceneGraphLike } from "./SceneGraphLike";
+
+/**
+ * Applies the canonical engine flags that turn a (set, variant) frame pair
+ * into a ComponentSet wrapping a variant. The flag set itself is identical
+ * across contexts — what differs is how the mutation is routed (in-place
+ * BaseNode mutation vs scene-store updateComponent). Callers supply a
+ * `setComponent` callback that knows how to apply a single mutation in
+ * their context.
+ */
+export function applyComponentSetWrap(
+  setId: string,
+  variantId: string,
+  setComponent: <K extends keyof NodeComponents>(
+    nodeId: string,
+    key: K,
+    value: NonNullable<NodeComponents[K]>,
+  ) => void,
+): void {
+  setComponent(setId, 'children', { clipContent: false });
+  setComponent(setId, 'componentSet', { defaultVariantId: variantId });
+  setComponent(setId, 'component', { isComponent: true });
+  setComponent(variantId, 'component', { isComponent: true });
+}
 
 export function isInsideComponent(graph: SceneGraphLike, nodeId: string): boolean {
   const ancestors = graph.getAncestors(nodeId);

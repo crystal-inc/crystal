@@ -1,4 +1,5 @@
 import { createNode, type BaseNode } from '@repo/engine/nodes';
+import { applyComponentSetWrap } from '@repo/engine/scene';
 import type { SceneState } from '@/features/editor/core/stores/scene';
 
 /**
@@ -22,9 +23,15 @@ export function wrapVariantInComponentSet(variant: BaseNode): BaseNode {
   });
   synthetic.name = 'variant-set';
   synthetic.parentId = variant.parentId;
-  synthetic.components.componentSet = { defaultVariantId: variant.id };
-  synthetic.components.component = { isComponent: true };
-  synthetic.components.children = { clipContent: false };
+
+  const nodesById: Record<string, BaseNode> = {
+    [synthetic.id]: synthetic,
+    [variant.id]: variant,
+  };
+  applyComponentSetWrap(synthetic.id, variant.id, (id, key, value) => {
+    const node = nodesById[id];
+    if (node) node.components[key] = value;
+  });
 
   variant.parentId = synthetic.id;
   variant.components.transform = { ...t, x: 0, y: 0 };
@@ -34,8 +41,8 @@ export function wrapVariantInComponentSet(variant: BaseNode): BaseNode {
 
 /**
  * Applies the engine flags that turn an existing (set, variant) frame pair
- * into a ComponentSet wrapping a variant — the same set of flags that
- * `wrapVariantInComponentSet` would write, but routed through scene-store
+ * into a ComponentSet wrapping a variant — the same flags that
+ * `wrapVariantInComponentSet` writes, but routed through scene-store
  * mutations so undo/CRDT/observers see the change.
  *
  * Used by `createComponent` after `wrapInFrame` has produced the outer frame.
@@ -45,8 +52,5 @@ export function applyComponentSetWrapFlags(
   setId: string,
   variantId: string,
 ): void {
-  scene.updateComponent(setId, 'children', { clipContent: false });
-  scene.updateComponent(setId, 'componentSet', { defaultVariantId: variantId });
-  scene.updateComponent(setId, 'component', { isComponent: true });
-  scene.updateComponent(variantId, 'component', { isComponent: true });
+  applyComponentSetWrap(setId, variantId, (id, key, value) => scene.updateComponent(id, key, value));
 }
