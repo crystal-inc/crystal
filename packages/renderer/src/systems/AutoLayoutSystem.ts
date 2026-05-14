@@ -74,6 +74,7 @@ export class AutoLayoutSystem implements EngineSystem {
       for (const childId of childrenIds) {
         const child = graph.getNode(childId);
         if (!child) continue;
+        if (child.type === 'slice') continue;
         childInputs.push({
           id: childId,
           transform: child.components.transform,

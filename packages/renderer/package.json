@@ -22,6 +22,7 @@
   "devDependencies": {
     "@fast-check/vitest": "catalog:testing",
     "@repo/eslint-config": "workspace:*",
+    "@repo/shared": "workspace:*",
     "@repo/typescript-config": "workspace:*",
     "fast-check": "catalog:testing",
     "jsdom": "catalog:testing",
