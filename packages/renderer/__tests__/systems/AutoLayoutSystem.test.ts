@@ -1,14 +1,7 @@
-import { describe, it, expect, beforeEach } from 'vitest';
+import { describe, it, expect } from 'vitest';
 import { createStandaloneSceneGraph } from '@repo/engine/testing';
 import { createNode } from '@repo/engine/nodes';
-import { setIdGenerator } from '@repo/shared';
 import { DEFAULT_LAYOUT_CONFIG } from '@repo/engine/layout';
-
-let counter = 0;
-beforeEach(() => {
-  counter = 0;
-  setIdGenerator(() => `n${++counter}`);
-});
 
 describe('AutoLayoutSystem — slice children', () => {
   it('does not include slice children in layout flow', () => {
