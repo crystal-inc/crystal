@@ -1,7 +1,5 @@
 import { createNode, type BaseNode } from '@repo/engine/nodes';
-import type { useSceneStore } from '@/features/editor/core/stores/scene';
-
-type SceneStore = ReturnType<typeof useSceneStore.getState>;
+import type { SceneState } from '@/features/editor/core/stores/scene';
 
 /**
  * Wraps a variant `BaseNode` in a synthetic engine ComponentSet — matches the
@@ -43,7 +41,7 @@ export function wrapVariantInComponentSet(variant: BaseNode): BaseNode {
  * Used by `createComponent` after `wrapInFrame` has produced the outer frame.
  */
 export function applyComponentSetWrapFlags(
-  scene: SceneStore,
+  scene: SceneState,
   setId: string,
   variantId: string,
 ): void {
