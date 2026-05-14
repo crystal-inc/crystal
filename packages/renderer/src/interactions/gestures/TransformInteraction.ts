@@ -7,6 +7,7 @@ import {
   computeScaleSingle,
   computeRotate,
   collectDescendantSnapshots,
+  screenDistanceToWorld,
 } from '@repo/engine/geometry';
 import type { Point, HandlePosition, TransformSnapshot } from '@repo/engine/geometry';
 import { computeResizeSnap, getFreeEdges, getSnapTargets, SNAP_THRESHOLD } from '@repo/engine/snapping';
@@ -217,7 +218,7 @@ export class TransformInteraction implements CanvasInteraction {
           const graph = this.context.state.getGraph();
           const targets = getSnapTargets(graph, [firstId!]);
           const viewport = this.context.state.getViewport();
-          const threshold = SNAP_THRESHOLD / viewport.scale;
+          const threshold = screenDistanceToWorld(SNAP_THRESHOLD, viewport);
           const snapResult = computeResizeSnap(resizedBounds, freeEdges, targets, threshold);
 
           updates.set(firstId!, {
@@ -258,7 +259,7 @@ export class TransformInteraction implements CanvasInteraction {
         const selectedIds = [...startNodes.keys()];
         const targets = getSnapTargets(graph, selectedIds);
         const viewport = this.context.state.getViewport();
-        const threshold = SNAP_THRESHOLD / viewport.scale;
+        const threshold = screenDistanceToWorld(SNAP_THRESHOLD, viewport);
         const snapResult = computeResizeSnap(resizedBounds, freeEdges, targets, threshold);
 
         // Recompute proportional positions if snap adjusted the AABB

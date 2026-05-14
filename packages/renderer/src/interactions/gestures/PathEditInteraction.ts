@@ -1,4 +1,4 @@
-import type { Point } from '@repo/engine/geometry';
+import { screenDistanceToWorld, type Point } from '@repo/engine/geometry';
 import type { PathVertex } from '@repo/engine/nodes';
 import type { EngineContext } from '../../core/EnginePlugin';
 import type { CanvasInteraction } from '../CanvasInteraction';
@@ -137,7 +137,7 @@ export class PathEditInteraction implements CanvasInteraction {
 
     // Hit-test vertices and handles (in world space, zoom-adjusted)
     const viewport = this.context.state.getViewport();
-    const hitRadius = HIT_RADIUS_PX / viewport.scale;
+    const hitRadius = screenDistanceToWorld(HIT_RADIUS_PX, viewport);
     for (let si = 0; si < pathComp.subPaths.length; si++) {
       const subPath = pathComp.subPaths[si]!;
       for (let vi = 0; vi < subPath.vertices.length; vi++) {
