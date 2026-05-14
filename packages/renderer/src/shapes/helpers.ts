@@ -454,3 +454,55 @@ export function drawNodeRect(g: Graphics, node: BaseNode): void {
   const cs = node.components.cornerSmoothing?.cornerSmoothing ?? 0;
   drawRoundedRect(g, 0, 0, width, height, cr, cs);
 }
+
+export interface DashedRectOptions {
+  dash: number;
+  gap: number;
+  color: number;
+  thickness: number;
+}
+
+/**
+ * Strokes the perimeter of an axis-aligned rectangle with a dashed pattern.
+ * Iterates each edge, emitting alternating dash/gap segments. Final dash on
+ * each edge is clipped to the remaining edge length so the corner stays sharp.
+ */
+export function drawDashedRect(
+  g: Graphics,
+  x: number,
+  y: number,
+  width: number,
+  height: number,
+  opts: DashedRectOptions,
+): void {
+  if (width <= 0 || height <= 0) return;
+
+  const { dash, gap, color, thickness } = opts;
+  const step = dash + gap;
+
+  const drawEdge = (
+    startX: number,
+    startY: number,
+    dx: number,
+    dy: number,
+    length: number,
+  ) => {
+    let pos = 0;
+    while (pos < length) {
+      const segLen = Math.min(dash, length - pos);
+      const sx = startX + dx * pos;
+      const sy = startY + dy * pos;
+      const ex = startX + dx * (pos + segLen);
+      const ey = startY + dy * (pos + segLen);
+      g.moveTo(sx, sy).lineTo(ex, ey);
+      pos += step;
+    }
+  };
+
+  drawEdge(x, y, 1, 0, width);
+  drawEdge(x + width, y, 0, 1, height);
+  drawEdge(x + width, y + height, -1, 0, width);
+  drawEdge(x, y + height, 0, -1, height);
+
+  g.stroke({ color, width: thickness });
+}
