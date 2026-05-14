@@ -9,13 +9,10 @@ export function guidKey(guid: FigmaGUID | undefined): string | null {
 }
 
 /**
- * Pass 2 — fill `instance.mainComponentId` + `activeVariantId` by looking up
- * the Figma componentID guid in the guid map, then walking up parentId from
- * the variant to the enclosing ComponentSet.
- *
- * Instances whose componentID is missing or unknown stay dangling (empty
- * refs); the upstream consumer can either fall back to a frame or surface
- * the broken link.
+ * Fills `instance.mainComponentId` + `activeVariantId` on every node carrying
+ * the `instance` component, using the supplied guid map to resolve the
+ * Figma `componentID` reference to an engine variant id. Instances whose
+ * reference is missing or unresolvable stay dangling (empty refs).
  */
 export function resolveInstances(
   nodes: BaseNode[],

@@ -293,6 +293,8 @@ export function convertFigmaTree(
   const guidMap = new Map<string, string>();
   const ncMap = new Map<string, NodeChange>();
 
+  // Pass 1 — build engine nodes, register Figma guids against engine ids,
+  // synthetically wrap standalone COMPONENT/SYMBOL in a ComponentSet.
   for (const child of canvasChildren) {
     const id = processNode(child, null, null, blobs, zipImages, nodes, guidMap, ncMap);
     if (id) {
@@ -300,7 +302,12 @@ export function convertFigmaTree(
     }
   }
 
+  // Pass 2 — resolve INSTANCE.mainComponentId/activeVariantId by walking
+  // from the variant up to its enclosing ComponentSet.
   resolveInstances(nodes, guidMap, ncMap);
+
+  // Pass 3 — fill defaultVariantId on real ComponentSets (synthetic Sets
+  // already had it set during Pass 1's wrap step).
   resolveDefaultVariants(nodes);
 
   return { nodes, rootIds };
