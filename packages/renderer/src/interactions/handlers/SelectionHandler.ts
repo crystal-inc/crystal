@@ -1,4 +1,4 @@
-import { screenToWorld } from '@repo/engine/geometry';
+import { screenToWorld, screenDistanceToWorld } from '@repo/engine/geometry';
 import { hitTest, resolveComponentHitTarget } from '@repo/engine/scene';
 import { getNodeWorldBounds } from '@repo/engine/geometry';
 import { hasComponent } from '@repo/engine/nodes';
@@ -58,7 +58,7 @@ export class SelectionHandler extends BaseInputHandler {
 
     // Hit test — raw hit is deepest node, resolved bubbles up to ComponentSet
     const graph = this.context.state.getGraph();
-    const sliceTolerance = SLICE_OUTLINE_HIT_PX / Math.max(viewport.scale, 0.0001);
+    const sliceTolerance = screenDistanceToWorld(SLICE_OUTLINE_HIT_PX, viewport);
     const rawHitId = hitTest(
       graph,
       worldPoint,

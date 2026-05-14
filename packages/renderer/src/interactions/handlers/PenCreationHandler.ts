@@ -1,4 +1,4 @@
-import { screenToWorld, getParentWorldOffset } from '@repo/engine/geometry';
+import { screenToWorld, getParentWorldOffset, screenDistanceToWorld } from '@repo/engine/geometry';
 import { findFrameAtPoint } from '@repo/engine/scene';
 import { createNode, type PathVertex } from '@repo/engine/nodes';
 import { computeVertexBounds, normalizeVertices } from '@repo/engine/paths';
@@ -77,7 +77,7 @@ export class PenCreationHandler extends BaseInputHandler {
     const localY = worldPoint.y - this.parentOffset.y;
 
     const viewport = this.context.state.getViewport();
-    const connectDist = CONNECT_DIST / viewport.scale;
+    const connectDist = screenDistanceToWorld(CONNECT_DIST, viewport);
     const hit = this.findHitVertex((v) => Math.hypot(localX - v.x, localY - v.y) < connectDist);
 
     if (hit && this.currentVertices.length >= 1) {

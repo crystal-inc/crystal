@@ -1,4 +1,4 @@
-import { screenToWorld, getParentWorldOffset } from '@repo/engine/geometry';
+import { screenToWorld, getParentWorldOffset, screenDistanceToWorld } from '@repo/engine/geometry';
 import { findFrameAtPoint } from '@repo/engine/scene';
 import { createImageNode } from '@repo/engine/nodes';
 import type { EngineContext } from '../../core/EnginePlugin';
@@ -101,8 +101,8 @@ export class ClipboardHandler extends BaseInputHandler {
       getImageDimensions(file),
     ]);
 
-    const { scale } = state.getViewport();
-    const maxSize = DEFAULT_IMAGE_SIZE_PX / scale;
+    const viewport = state.getViewport();
+    const maxSize = screenDistanceToWorld(DEFAULT_IMAGE_SIZE_PX, viewport);
     const node = createImageNode(src, naturalWidth, naturalHeight, worldX, worldY, maxSize);
 
     // Insert into frame if applicable
