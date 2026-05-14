@@ -33,7 +33,7 @@ import { MultiSelectDrag } from './MultiSelectDrag';
 import { DragSnapHelper } from './DragSnapHelper';
 import { DragTracker } from '../../helpers/DragTracker';
 import { hasMod } from '../../../shortcuts/matching';
-import { FRAME_ENTER_DELAY, DROP_OVERLAP_THRESHOLD } from '../../../config';
+import { FRAME_ENTER_DELAY, DROP_OVERLAP_THRESHOLD, SLICE_OUTLINE_HIT_PX } from '../../../config';
 
 /**
  * Per-node state captured at pointerdown (and re-captured at pointerup as
@@ -193,7 +193,14 @@ export class NodeDragInteraction implements CanvasInteraction {
     const state = this.context.state;
     const graph = state.getGraph();
 
-    const rawHitId = hitTest(graph, worldPoint, (id) => getNodeWorldBounds(graph, id));
+    const viewport = this.context.state.getViewport();
+    const sliceTolerance = SLICE_OUTLINE_HIT_PX / Math.max(viewport.scale, 0.0001);
+    const rawHitId = hitTest(
+      graph,
+      worldPoint,
+      (id) => getNodeWorldBounds(graph, id),
+      sliceTolerance,
+    );
     if (!rawHitId) return false;
 
     const nodeId = this.resolveDragTarget(e, rawHitId, graph, state);

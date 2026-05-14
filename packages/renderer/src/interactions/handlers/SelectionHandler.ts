@@ -11,7 +11,7 @@ import { CornerRadiusInteraction } from '../gestures/CornerRadiusInteraction';
 import { TransformInteraction } from '../gestures/TransformInteraction';
 import { NodeDragInteraction } from '../gestures/NodeDragInteraction/_NodeDragInteraction';
 import { MarqueeInteraction, type MarqueeState } from '../gestures/MarqueeInteraction';
-import { DOUBLE_CLICK_THRESHOLD } from '../../config';
+import { DOUBLE_CLICK_THRESHOLD, SLICE_OUTLINE_HIT_PX } from '../../config';
 
 export class SelectionHandler extends BaseInputHandler {
   readonly name = 'selection';
@@ -58,7 +58,13 @@ export class SelectionHandler extends BaseInputHandler {
 
     // Hit test — raw hit is deepest node, resolved bubbles up to ComponentSet
     const graph = this.context.state.getGraph();
-    const rawHitId = hitTest(graph, worldPoint, (id) => getNodeWorldBounds(graph, id));
+    const sliceTolerance = SLICE_OUTLINE_HIT_PX / Math.max(viewport.scale, 0.0001);
+    const rawHitId = hitTest(
+      graph,
+      worldPoint,
+      (id) => getNodeWorldBounds(graph, id),
+      sliceTolerance,
+    );
     const resolvedHitId = rawHitId ? resolveComponentHitTarget(graph, rawHitId) : null;
 
     // Track click count for double/triple click (based on resolved ID for consistency)
