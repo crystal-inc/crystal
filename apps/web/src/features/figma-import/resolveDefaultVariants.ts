@@ -1,5 +1,6 @@
 import type { BaseNode } from '@repo/engine/nodes';
 import { hasComponent } from '@repo/engine/nodes';
+import { getVariantsOf } from '@repo/engine/scene';
 
 /**
  * For every ComponentSet whose `defaultVariantId` is still empty, picks the
@@ -12,11 +13,11 @@ export function resolveDefaultVariants(nodes: BaseNode[]): void {
     if (!hasComponent(set, 'componentSet')) continue;
     if (set.components.componentSet.defaultVariantId !== '') continue;
 
-    const firstVariant = nodes.find(
-      (n) => n.parentId === set.id && hasComponent(n, 'component'),
+    const variants = getVariantsOf(set.id, (parentId) =>
+      nodes.filter((n) => n.parentId === parentId),
     );
-    if (firstVariant) {
-      set.components.componentSet = { defaultVariantId: firstVariant.id };
+    if (variants.length > 0) {
+      set.components.componentSet = { defaultVariantId: variants[0]!.id };
     }
   }
 }

@@ -1,7 +1,16 @@
 import { useSceneStore, requireGraph, useSceneNode } from '@/features/editor/core/stores/scene'
+import type { BaseNode } from '@repo/engine/nodes'
 import { hasComponent } from '@repo/engine/nodes'
+import type { SceneGraphLike } from '@repo/engine/scene'
+import { getVariantsOf } from '@repo/engine/scene'
 import { addVariant } from '@/features/editor/core/operations/component-nodes/addVariant'
 import { detachInstance } from '@/features/editor/core/operations/component-nodes/detachInstance'
+
+function graphChildren(graph: SceneGraphLike, parentId: string): BaseNode[] {
+  return graph.getChildIds(parentId)
+    .map((id) => graph.getNode(id))
+    .filter((n): n is BaseNode => !!n)
+}
 
 export function useComponentSection(nodeId: string) {
   const updateComponent = useSceneStore((s) => s.updateComponent)
@@ -22,9 +31,8 @@ export function useComponentSection(nodeId: string) {
       : hasComponent(n, 'componentSet') ? n : null
     if (!setNode || !hasComponent(setNode, 'children')) return ''
     const parts = [setNode.name]
-    for (const id of g.getChildIds(setNode.id)) {
-      const v = g.getNode(id)
-      if (v && hasComponent(v, 'component')) parts.push(`${v.id}:${v.name}`)
+    for (const v of getVariantsOf(setNode.id, (id) => graphChildren(g, id))) {
+      parts.push(`${v.id}:${v.name}`)
     }
     return parts.join('|')
   })
@@ -37,10 +45,9 @@ export function useComponentSection(nodeId: string) {
     const setNode = graph.getNode(node.components.instance.mainComponentId)
     const activeVariantId = node.components.instance.activeVariantId
 
-    const variants = (setNode ? graph.getChildIds(setNode.id) : [])
-      .map((id) => graph.getNode(id))
-      .filter((n) => n && hasComponent(n, 'component'))
-      .map((n) => ({ id: n!.id, name: n!.name }))
+    const variants = setNode
+      ? getVariantsOf(setNode.id, (id) => graphChildren(graph, id)).map((n) => ({ id: n.id, name: n.name }))
+      : []
 
     return {
       type: 'instance' as const,
@@ -55,10 +62,8 @@ export function useComponentSection(nodeId: string) {
   }
 
   if (hasComponent(node, 'componentSet')) {
-    const variants = graph.getChildIds(nodeId)
-      .map((id) => graph.getNode(id))
-      .filter((n) => n && hasComponent(n, 'component'))
-      .map((n) => ({ id: n!.id, name: n!.name }))
+    const variants = getVariantsOf(nodeId, (id) => graphChildren(graph, id))
+      .map((n) => ({ id: n.id, name: n.name }))
 
     return {
       type: 'componentSet' as const,

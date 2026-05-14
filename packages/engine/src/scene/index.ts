@@ -27,4 +27,4 @@ export { shallowEqual } from '../utils/equality';
 export { getOrCreateSet } from '../utils/collection';
 export { hitTest } from './traversal';
 export { findFrameAtPoint, findDropTargetFrame } from './hierarchy';
-export { resolveChildrenIds, isInsideComponent, deepCloneSubtree, resolveComponentHitTarget, findEnclosingComponentSet, applyComponentSetWrap } from './componentHelpers';
+export { resolveChildrenIds, isInsideComponent, deepCloneSubtree, resolveComponentHitTarget, findEnclosingComponentSet, applyComponentSetWrap, getVariantsOf } from './componentHelpers';

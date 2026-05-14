@@ -58,6 +58,23 @@ export function deepCloneSubtree(graph: SceneGraphLike, rootId: string): BaseNod
 }
 
 /**
+ * Returns the variant children of a ComponentSet — every child carrying the
+ * `component` flag. Children are looked up via the caller-supplied callback,
+ * so this works equally well over a live `SceneGraph` and a plain
+ * `BaseNode[]` snapshot (Figma import path).
+ */
+export function getVariantsOf(
+  setId: string,
+  getChildren: (parentId: string) => Iterable<BaseNode>,
+): BaseNode[] {
+  const variants: BaseNode[] = [];
+  for (const child of getChildren(setId)) {
+    if (hasComponent(child, 'component')) variants.push(child);
+  }
+  return variants;
+}
+
+/**
  * Walks up from `start` (via the caller-supplied parent lookup) and stops at
  * the nearest enclosing ComponentSet. Returns both the Set and the variant
  * (the last node visited before the Set match, which equals `start` when
