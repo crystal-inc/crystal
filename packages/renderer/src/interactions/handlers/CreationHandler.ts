@@ -17,7 +17,9 @@ interface ElementConfig {
 function getElementConfig(tool: string, subTool?: string): ElementConfig | null {
   switch (tool) {
     case 'frame':
-      return { type: 'frame', mode: 'drag' };
+      return subTool === 'slice'
+        ? { type: 'slice', mode: 'drag' }
+        : { type: 'frame', mode: 'drag' };
     case 'shapes':
       switch (subTool) {
         case 'rectangle':
