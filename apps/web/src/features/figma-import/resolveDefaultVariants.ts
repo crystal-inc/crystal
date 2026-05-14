@@ -2,13 +2,10 @@ import type { BaseNode } from '@repo/engine/nodes';
 import { hasComponent } from '@repo/engine/nodes';
 
 /**
- * Pass 3 — for every ComponentSet whose `defaultVariantId` is still empty,
- * pick the first child carrying the `component` flag (in document order).
- * Synthetic Sets are already populated during Pass 1's wrap step and skip
- * this pass.
- *
- * Document order = order nodes were pushed into the array by `processNode`,
- * which matches the recursion order (depth-first).
+ * For every ComponentSet whose `defaultVariantId` is still empty, picks the
+ * first child carrying the `component` flag (in array order). Sets that
+ * already have a default — e.g. those built explicitly during creation —
+ * are skipped.
  */
 export function resolveDefaultVariants(nodes: BaseNode[]): void {
   for (const set of nodes) {
