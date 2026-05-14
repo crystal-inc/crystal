@@ -2,6 +2,11 @@ import { describe, it, expect } from 'vitest';
 import { convertFigmaTree } from '../convertNode';
 import { treeNode } from './_fixtures';
 import { hasComponent } from '@repo/engine/nodes';
+import type { FigmaGUID } from '../parseFigFile';
+
+function makeGuid(localID: number): FigmaGUID {
+  return { sessionID: 0, localID };
+}
 
 describe('component flag routing (task 1)', () => {
   it('marks a COMPONENT_SET with both componentSet and component flags', () => {
@@ -107,5 +112,57 @@ describe('synthetic ComponentSet wrap (task 2)', () => {
     const variant = nodes.find((n) => n.name === 'Card')!;
     const label = nodes.find((n) => n.name === 'label')!;
     expect(label.parentId).toBe(variant.id);
+  });
+});
+
+describe('instance resolution (task 3)', () => {
+  it('links an INSTANCE to the engine Set + variant for a real COMPONENT_SET', () => {
+    const variantGuid = makeGuid(1);
+    const set = treeNode('COMPONENT_SET', 'Button', { guid: makeGuid(10) }, [
+      treeNode('COMPONENT', 'Primary', { guid: variantGuid }),
+      treeNode('COMPONENT', 'Secondary', { guid: makeGuid(2) }),
+    ]);
+    const instance = treeNode('INSTANCE', 'PrimaryUse', { componentID: variantGuid });
+    const { nodes } = convertFigmaTree([set, instance], [], new Map());
+
+    const setNode = nodes.find((n) => n.name === 'Button')!;
+    const variantNode = nodes.find((n) => n.name === 'Primary')!;
+    const instanceNode = nodes.find((n) => n.name === 'PrimaryUse')!;
+
+    expect(hasComponent(instanceNode, 'instance')).toBe(true);
+    expect(instanceNode.components.instance).toEqual({
+      mainComponentId: setNode.id,
+      activeVariantId: variantNode.id,
+    });
+  });
+
+  it('links an INSTANCE pointing at a standalone COMPONENT to its synthetic Set', () => {
+    const variantGuid = makeGuid(1);
+    const standalone = treeNode('COMPONENT', 'Card', { guid: variantGuid });
+    const instance = treeNode('INSTANCE', 'Use', { componentID: variantGuid });
+    const { nodes } = convertFigmaTree([standalone, instance], [], new Map());
+
+    const variant = nodes.find((n) => n.name === 'Card')!;
+    const synthetic = nodes.find((n) => n.name === 'variant-set')!;
+    const inst = nodes.find((n) => n.name === 'Use')!;
+
+    expect(inst.components.instance).toEqual({
+      mainComponentId: synthetic.id,
+      activeVariantId: variant.id,
+    });
+  });
+
+  it('leaves INSTANCE dangling (empty refs) when componentID is missing', () => {
+    const instance = treeNode('INSTANCE', 'Orphan');
+    const { nodes } = convertFigmaTree([instance], [], new Map());
+    const inst = nodes.find((n) => n.name === 'Orphan')!;
+    expect(inst.components.instance).toEqual({ mainComponentId: '', activeVariantId: '' });
+  });
+
+  it('leaves INSTANCE dangling when componentID points at a guid not in the imported tree', () => {
+    const instance = treeNode('INSTANCE', 'Stranger', { componentID: makeGuid(999) });
+    const { nodes } = convertFigmaTree([instance], [], new Map());
+    const inst = nodes.find((n) => n.name === 'Stranger')!;
+    expect(inst.components.instance).toEqual({ mainComponentId: '', activeVariantId: '' });
   });
 });

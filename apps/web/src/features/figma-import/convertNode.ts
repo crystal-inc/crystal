@@ -10,6 +10,7 @@ import { convertLayout, convertLayoutChild } from './convertLayout';
 import { convertPath } from './convertPath';
 import { convertArrowheads } from './convertArrowheads';
 import { wrapStandaloneComponent } from './wrapStandaloneComponent';
+import { resolveInstances, guidKey } from './resolveInstances';
 import { createNode, type BaseNode, type NodeType } from '@repo/engine/nodes';
 
 // figma variables not yet imported
@@ -139,6 +140,8 @@ function processNode(
   blobs: FigmaBlob[],
   zipImages: Map<string, Uint8Array>,
   allNodes: BaseNode[],
+  guidMap: Map<string, string>,
+  ncMap: Map<string, NodeChange>,
 ): string | null {
   const nc = treeNode.node;
   const nodeType = mapNodeType(treeNode.type, nc, treeNode.children.length > 0);
@@ -151,6 +154,10 @@ function processNode(
   node.id = generateId();
   node.name = nc.name ?? nodeType;
   node.parentId = parentId;
+
+  ncMap.set(node.id, nc);
+  const ownKey = guidKey(nc.guid);
+  if (ownKey) guidMap.set(ownKey, node.id);
 
   // Appearance
   node.components.appearance = {
@@ -233,13 +240,17 @@ function processNode(
   if (figmaType === 'COMPONENT' || figmaType === 'SYMBOL') {
     node.components.component = { isComponent: true };
   }
+  if (figmaType === 'INSTANCE') {
+    // Pass 2 (resolveInstances) fills these with real ids.
+    node.components.instance = { mainComponentId: '', activeVariantId: '' };
+  }
 
   // Frame-like: recurse children. Each child's parentId is set inside
   // processNode; the scene graph resolves the child list from parent links,
   // so we only need to record clipContent + layout on the parent.
   if (node.components.children) {
     for (const child of treeNode.children) {
-      processNode(child, node.id, treeNode.type, blobs, zipImages, allNodes);
+      processNode(child, node.id, treeNode.type, blobs, zipImages, allNodes, guidMap, ncMap);
     }
     const layout = convertLayout(nc);
     node.components.children = {
@@ -278,13 +289,17 @@ export function convertFigmaTree(
 ): ConvertResult {
   const nodes: BaseNode[] = [];
   const rootIds: string[] = [];
+  const guidMap = new Map<string, string>();
+  const ncMap = new Map<string, NodeChange>();
 
   for (const child of canvasChildren) {
-    const id = processNode(child, null, null, blobs, zipImages, nodes);
+    const id = processNode(child, null, null, blobs, zipImages, nodes, guidMap, ncMap);
     if (id) {
       rootIds.push(id);
     }
   }
+
+  resolveInstances(nodes, guidMap, ncMap);
 
   return { nodes, rootIds };
 }
