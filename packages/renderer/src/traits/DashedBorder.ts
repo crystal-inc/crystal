@@ -2,6 +2,7 @@ import { Container, Graphics } from 'pixi.js';
 import { hasComponent, type BaseNode } from '@repo/engine/nodes';
 import type { SceneGraphLike } from '@repo/engine/scene';
 import { COMPONENT_SET_PADDING } from '../config';
+import { drawDashedSegment } from '../shapes/helpers';
 
 const DASH_COLOR = 0x9747FF;
 const DASH_LENGTH = 8;
@@ -110,29 +111,7 @@ export class DashedBorder {
   }
 
   private drawDashedLine(g: Graphics, x1: number, y1: number, x2: number, y2: number): void {
-    const dx = x2 - x1;
-    const dy = y2 - y1;
-    const dist = Math.sqrt(dx * dx + dy * dy);
-    if (dist < 1) return;
-    const ux = dx / dist;
-    const uy = dy / dist;
-    const stepLen = DASH_LENGTH + GAP_LENGTH;
-    const steps = Math.floor(dist / stepLen);
-
-    for (let i = 0; i < steps; i++) {
-      const sx = x1 + ux * i * stepLen;
-      const sy = y1 + uy * i * stepLen;
-      g.moveTo(sx, sy);
-      g.lineTo(sx + ux * DASH_LENGTH, sy + uy * DASH_LENGTH);
-    }
-    // Draw remaining partial dash to fill the gap
-    const remaining = dist - steps * stepLen;
-    if (remaining > 0) {
-      const sx = x1 + ux * steps * stepLen;
-      const sy = y1 + uy * steps * stepLen;
-      g.moveTo(sx, sy);
-      g.lineTo(sx + ux * Math.min(DASH_LENGTH, remaining), sy + uy * Math.min(DASH_LENGTH, remaining));
-    }
+    drawDashedSegment(g, x1, y1, x2, y2, DASH_LENGTH, GAP_LENGTH);
     g.stroke();
   }
 
