@@ -35,20 +35,40 @@ export function deepCloneSubtree(graph: SceneGraphLike, rootId: string): BaseNod
 }
 
 /**
+ * Walks up from `start` (via the caller-supplied parent lookup) and stops at
+ * the nearest enclosing ComponentSet. Returns both the Set and the variant
+ * (the last node visited before the Set match, which equals `start` when
+ * `start` is a direct child of the Set or when the Set match is `start` itself).
+ *
+ * Parent lookup is abstracted via callback so this works equally well over a
+ * live `SceneGraph` (callback wraps `graph.getParent`) and over a plain
+ * `Map<id, BaseNode>` snapshot (callback dereferences `node.parentId`). The
+ * Figma importer uses the latter pre-graph-construction.
+ */
+export function findEnclosingComponentSet(
+  start: BaseNode,
+  getParent: (node: BaseNode) => BaseNode | null,
+): { set: BaseNode; variant: BaseNode } | null {
+  let variant: BaseNode = start;
+  let current: BaseNode | null = start;
+  while (current) {
+    if (hasComponent(current, 'componentSet')) return { set: current, variant };
+    variant = current;
+    current = getParent(current);
+  }
+  return null;
+}
+
+/**
  * Bubble up a hit-tested node to the nearest variant (direct child of ComponentSet).
  * Single click on anything inside a component selects the variant, not the set.
  * ComponentSet is only selectable via the layers panel.
  */
 export function resolveComponentHitTarget(graph: SceneGraphLike, nodeId: string): string {
-  let result = nodeId;
-  const ancestors = graph.getAncestors(nodeId);
-  for (const ancestor of ancestors) {
-    if (hasComponent(ancestor, 'componentSet')) {
-      return result; // return the child just below the set (= the variant)
-    }
-    result = ancestor.id;
-  }
-  return nodeId;
+  const start = graph.getNode(nodeId);
+  if (!start) return nodeId;
+  const found = findEnclosingComponentSet(start, (n) => graph.getParent(n.id));
+  return found ? found.variant.id : nodeId;
 }
 
 export function resolveChildrenIds(graph: SceneGraphLike, node: BaseNode): readonly string[] {
