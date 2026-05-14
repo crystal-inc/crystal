@@ -9,7 +9,7 @@ import { convertBlendMode } from './convertBlendMode';
 import { convertLayout, convertLayoutChild } from './convertLayout';
 import { convertPath } from './convertPath';
 import { convertArrowheads } from './convertArrowheads';
-import { wrapStandaloneComponent } from './wrapStandaloneComponent';
+import { wrapVariantInComponentSet } from '@/features/editor/core/operations/component-nodes/wrapVariantInComponentSet';
 import { resolveInstances, guidKey } from './resolveInstances';
 import { resolveDefaultVariants } from './resolveDefaultVariants';
 import { createNode, type BaseNode, type NodeType } from '@repo/engine/nodes';
@@ -273,7 +273,7 @@ function processNode(
     parentFigmaType !== 'COMPONENT_SET';
 
   if (isStandaloneComponent) {
-    const synthetic = wrapStandaloneComponent(node);
+    const synthetic = wrapVariantInComponentSet(node);
     allNodes.push(node);
     allNodes.push(synthetic);
     return synthetic.id;
