@@ -463,6 +463,36 @@ export interface DashedRectOptions {
 }
 
 /**
+ * Emit a dashed line from (x1,y1) to (x2,y2) into the graphics path. Does
+ * NOT call `g.stroke()` — caller is responsible so multiple segments can
+ * share a single stroke call. Final dash is clipped to the remaining edge.
+ */
+export function drawDashedSegment(
+  g: Graphics,
+  x1: number,
+  y1: number,
+  x2: number,
+  y2: number,
+  dash: number,
+  gap: number,
+): void {
+  const dx = x2 - x1;
+  const dy = y2 - y1;
+  const dist = Math.sqrt(dx * dx + dy * dy);
+  if (dist < 1) return;
+  const ux = dx / dist;
+  const uy = dy / dist;
+  const step = dash + gap;
+  let pos = 0;
+  while (pos < dist) {
+    const segLen = Math.min(dash, dist - pos);
+    g.moveTo(x1 + ux * pos, y1 + uy * pos);
+    g.lineTo(x1 + ux * (pos + segLen), y1 + uy * (pos + segLen));
+    pos += step;
+  }
+}
+
+/**
  * Strokes the perimeter of an axis-aligned rectangle with a dashed pattern.
  * Iterates each edge, emitting alternating dash/gap segments. Final dash on
  * each edge is clipped to the remaining edge length so the corner stays sharp.
@@ -476,33 +506,12 @@ export function drawDashedRect(
   opts: DashedRectOptions,
 ): void {
   if (width <= 0 || height <= 0) return;
-
   const { dash, gap, color, thickness } = opts;
-  const step = dash + gap;
 
-  const drawEdge = (
-    startX: number,
-    startY: number,
-    dx: number,
-    dy: number,
-    length: number,
-  ) => {
-    let pos = 0;
-    while (pos < length) {
-      const segLen = Math.min(dash, length - pos);
-      const sx = startX + dx * pos;
-      const sy = startY + dy * pos;
-      const ex = startX + dx * (pos + segLen);
-      const ey = startY + dy * (pos + segLen);
-      g.moveTo(sx, sy).lineTo(ex, ey);
-      pos += step;
-    }
-  };
-
-  drawEdge(x, y, 1, 0, width);
-  drawEdge(x + width, y, 0, 1, height);
-  drawEdge(x + width, y + height, -1, 0, width);
-  drawEdge(x, y + height, 0, -1, height);
+  drawDashedSegment(g, x, y, x + width, y, dash, gap);
+  drawDashedSegment(g, x + width, y, x + width, y + height, dash, gap);
+  drawDashedSegment(g, x + width, y + height, x, y + height, dash, gap);
+  drawDashedSegment(g, x, y + height, x, y, dash, gap);
 
   g.stroke({ color, width: thickness });
 }
