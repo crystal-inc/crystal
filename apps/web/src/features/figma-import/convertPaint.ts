@@ -13,6 +13,7 @@ function convertStops(stops: Array<{ color: { r: number; g: number; b: number; a
   }));
 }
 
+// engine has no gradient transform; gradient stops use angle/center only
 function convertPaintType(paint: FigmaPaint): Paint | undefined {
   const type = paint.type;
 
@@ -68,6 +69,7 @@ export function convertFills(paints: FigmaPaint[] | undefined): Fill[] {
 
   const fills: Fill[] = [];
   for (const p of paints) {
+    // image fills handled via node type promotion, see convertNode
     if (p.type === 'IMAGE' || p.type === 'EMOJI') continue;
 
     const paint = convertPaintType(p);
