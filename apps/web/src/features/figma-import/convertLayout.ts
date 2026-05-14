@@ -21,7 +21,7 @@ export function convertLayout(nc: NodeChange): LayoutConfig | null {
   let primaryAxisAlign: LayoutConfig['primaryAxisAlign'] = 'min';
   if (primary === 'CENTER') primaryAxisAlign = 'center';
   else if (primary === 'MAX') primaryAxisAlign = 'max';
-  else if (primary === 'SPACE_EVENLY') primaryAxisAlign = 'space-between';
+  else if (primary === 'SPACE_EVENLY') primaryAxisAlign = 'space-between'; // engine has no space-around/space-evenly
 
   // Cross axis alignment
   const cross = nc.stackCounterAlignItems ?? nc.stackAlign;
@@ -63,6 +63,7 @@ export function convertLayout(nc: NodeChange): LayoutConfig | null {
  */
 export function convertLayoutChild(nc: NodeChange): LayoutChildConfig | null {
   const isAbsolute = nc.stackPositioning === 'ABSOLUTE';
+  // engine sizing is fill|fixed|hug, no numeric flex-grow
   const sizingAlongPrimary = (nc.stackChildPrimaryGrow && nc.stackChildPrimaryGrow > 0) ? 'fill' as const : 'fixed' as const;
   const sizingAlongCross = nc.stackChildAlignSelf === 'STRETCH' ? 'fill' as const : 'fixed' as const;
 

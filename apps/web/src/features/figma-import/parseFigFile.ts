@@ -86,6 +86,17 @@ export interface FigmaTextData {
   characters?: string;
 }
 
+export interface FigmaVectorData {
+  vertices?: Array<{ x: number; y: number }>;
+  segments?: Array<{
+    start: number;
+    end: number;
+    tangentStart?: { x: number; y: number };
+    tangentEnd?: { x: number; y: number };
+  }>;
+  regions?: Array<{ loops: number[][]; windingRule?: string }>;
+}
+
 export interface FigmaNumberValue {
   value: number;
   units: string;
@@ -97,6 +108,7 @@ export interface FigmaBlob {
 
 export interface FigmaNodeChange {
   guid?: FigmaGUID;
+  componentID?: FigmaGUID;
   parentIndex?: FigmaParentIndex;
   type?: string;
   name?: string;
@@ -127,6 +139,9 @@ export interface FigmaNodeChange {
   textAutoResize?: string;
   lineHeight?: FigmaNumberValue;
   letterSpacing?: FigmaNumberValue;
+  paragraphSpacing?: number;
+  textDecoration?: string; // 'NONE' | 'UNDERLINE' | 'STRIKETHROUGH'
+  textCase?: string; // 'ORIGINAL' | 'UPPER' | 'LOWER' | 'TITLE' | 'SMALL_CAPS' | 'SMALL_CAPS_FORCED'
   frameMaskDisabled?: boolean;
   // Auto-layout (stack) fields
   stackMode?: string;
@@ -144,6 +159,9 @@ export interface FigmaNodeChange {
   stackPositioning?: string;
   stackChildPrimaryGrow?: number;
   stackChildAlignSelf?: string;
+  vectorData?: FigmaVectorData;
+  startArrowhead?: string;
+  endArrowhead?: string;
   // Many more fields exist but we only type what we use
   [key: string]: unknown;
 }
