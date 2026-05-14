@@ -9,6 +9,7 @@ import { convertBlendMode } from './convertBlendMode';
 import { convertLayout, convertLayoutChild } from './convertLayout';
 import { convertPath } from './convertPath';
 import { convertArrowheads } from './convertArrowheads';
+import { wrapStandaloneComponent } from './wrapStandaloneComponent';
 import { createNode, type BaseNode, type NodeType } from '@repo/engine/nodes';
 
 // figma variables not yet imported
@@ -134,6 +135,7 @@ function resolveImageSrc(nc: NodeChange, blobs: FigmaBlob[], zipImages: Map<stri
 function processNode(
   treeNode: FigmaTreeNode,
   parentId: string | null,
+  parentFigmaType: string | null,
   blobs: FigmaBlob[],
   zipImages: Map<string, Uint8Array>,
   allNodes: BaseNode[],
@@ -237,7 +239,7 @@ function processNode(
   // so we only need to record clipContent + layout on the parent.
   if (node.components.children) {
     for (const child of treeNode.children) {
-      processNode(child, node.id, blobs, zipImages, allNodes);
+      processNode(child, node.id, treeNode.type, blobs, zipImages, allNodes);
     }
     const layout = convertLayout(nc);
     node.components.children = {
@@ -250,6 +252,19 @@ function processNode(
   const layoutChild = convertLayoutChild(nc);
   if (layoutChild) {
     node.components.layoutChild = layoutChild;
+  }
+
+  // Standalone COMPONENT/SYMBOL: wrap in synthetic ComponentSet so engine
+  // invariant ("every variant lives inside a Set") holds.
+  const isStandaloneComponent =
+    (figmaType === 'COMPONENT' || figmaType === 'SYMBOL') &&
+    parentFigmaType !== 'COMPONENT_SET';
+
+  if (isStandaloneComponent) {
+    const synthetic = wrapStandaloneComponent(node);
+    allNodes.push(node);
+    allNodes.push(synthetic);
+    return synthetic.id;
   }
 
   allNodes.push(node);
@@ -265,7 +280,7 @@ export function convertFigmaTree(
   const rootIds: string[] = [];
 
   for (const child of canvasChildren) {
-    const id = processNode(child, null, blobs, zipImages, nodes);
+    const id = processNode(child, null, null, blobs, zipImages, nodes);
     if (id) {
       rootIds.push(id);
     }
