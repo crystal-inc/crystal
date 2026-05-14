@@ -9,7 +9,8 @@ export type NodeType =
   | 'line'
   | 'arrow'
   | 'image'
-  | 'path';
+  | 'path'
+  | 'slice';
 
 // --- Component interfaces ---
 
