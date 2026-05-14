@@ -25,7 +25,7 @@ const FRAME_TYPES = new Set([
   'SECTION_OVERLAY',
 ]);
 
-const SKIP_TYPES = new Set(['SLICE', 'CONNECTOR', 'NONE']);
+const SKIP_TYPES = new Set(['CONNECTOR', 'NONE']);
 
 function mapNodeType(figmaType: string, nc: NodeChange, hasChildren: boolean): NodeType | null {
   if (SKIP_TYPES.has(figmaType)) return null;
@@ -39,6 +39,8 @@ function mapNodeType(figmaType: string, nc: NodeChange, hasChildren: boolean): N
   if (hasChildren) return 'frame';
 
   if (hasImageFill(nc.fillPaints) || hasImageFill(nc.backgroundPaints)) return 'image';
+
+  if (figmaType === 'SLICE') return 'slice';
 
   if (figmaType === 'RECTANGLE' || figmaType === 'ROUNDED_RECTANGLE') return 'rect';
   if (figmaType === 'ELLIPSE') return 'ellipse';
