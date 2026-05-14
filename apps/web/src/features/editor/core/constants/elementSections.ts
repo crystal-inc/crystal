@@ -70,6 +70,10 @@ export const ELEMENT_SECTIONS: Record<NodeType, SectionConfig[]> = {
     { type: 'image' },
     { type: 'appearance' },
   ],
+  slice: [
+    { type: 'transform' },
+    { type: 'appearance' },
+  ],
 };
 
 function hasSection(node: BaseNode, section: SectionType): boolean {
