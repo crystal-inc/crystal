@@ -71,3 +71,60 @@ describe('hitTest', () => {
     expect(hitTest(g, { x: 50, y: 50 }, getWorldBounds)).toBeNull();
   });
 });
+
+describe('hitTest — slice outline', () => {
+  function bounds(g: ReturnType<typeof createStandaloneSceneGraph>) {
+    return (id: string): Bounds => {
+      const n = g.getNode(id)!;
+      return {
+        x: n.components.transform.x,
+        y: n.components.transform.y,
+        width: n.components.transform.width,
+        height: n.components.transform.height,
+      };
+    };
+  }
+
+  it('returns null for a click in the slice interior', () => {
+    const g = createStandaloneSceneGraph();
+    const slice = createNode('slice', { x: 0, y: 0, width: 100, height: 100 });
+    g.addNode(slice);
+
+    expect(hitTest(g, { x: 50, y: 50 }, bounds(g), 6)).toBeNull();
+  });
+
+  it('returns slice id for a click on the outline (inside tolerance band)', () => {
+    const g = createStandaloneSceneGraph();
+    const slice = createNode('slice', { x: 0, y: 0, width: 100, height: 100 });
+    g.addNode(slice);
+
+    expect(hitTest(g, { x: 50, y: 2 }, bounds(g), 6)).toBe(slice.id);
+    expect(hitTest(g, { x: 50, y: -2 }, bounds(g), 6)).toBe(slice.id);
+    expect(hitTest(g, { x: 99, y: 50 }, bounds(g), 6)).toBe(slice.id);
+  });
+
+  it('returns null far outside the slice', () => {
+    const g = createStandaloneSceneGraph();
+    const slice = createNode('slice', { x: 0, y: 0, width: 100, height: 100 });
+    g.addNode(slice);
+    expect(hitTest(g, { x: 200, y: 200 }, bounds(g), 6)).toBeNull();
+  });
+
+  it('with tolerance 0, only the exact outline is hit', () => {
+    const g = createStandaloneSceneGraph();
+    const slice = createNode('slice', { x: 0, y: 0, width: 100, height: 100 });
+    g.addNode(slice);
+    expect(hitTest(g, { x: 1, y: 50 }, bounds(g), 0)).toBeNull();
+  });
+
+  it('click through slice picks the node beneath when present', () => {
+    const g = createStandaloneSceneGraph();
+    const rect = createNode('rect', { x: 0, y: 0, width: 100, height: 100 });
+    g.addNode(rect);
+    const slice = createNode('slice', { x: 0, y: 0, width: 100, height: 100 });
+    g.addNode(slice);
+
+    expect(hitTest(g, { x: 50, y: 50 }, bounds(g), 6)).toBe(rect.id);
+    expect(hitTest(g, { x: 50, y: 2 }, bounds(g), 6)).toBe(slice.id);
+  });
+});

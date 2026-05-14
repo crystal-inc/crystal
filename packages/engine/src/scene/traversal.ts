@@ -5,16 +5,20 @@ import { hasComponent, isInertContainer } from '../nodes/guards';
 /**
  * Depth-first hit test. Returns the deepest visible node at the given point.
  * Locked nodes ARE hit-testable (preserving existing behavior).
+ *
+ * `sliceOutlineTolerance` (world space, default 0): width of the outline band
+ * along which a slice is considered hit. Slice interiors are click-through.
  */
 export function hitTest(
   graph: SceneGraphLike,
   worldPoint: Point,
   getWorldBounds: (id: string) => Bounds,
+  sliceOutlineTolerance = 0,
 ): string | null {
   const rootIds = graph.getRootIds();
 
   for (let i = rootIds.length - 1; i >= 0; i--) {
-    const hit = hitTestNode(graph, rootIds[i]!, worldPoint, getWorldBounds);
+    const hit = hitTestNode(graph, rootIds[i]!, worldPoint, getWorldBounds, sliceOutlineTolerance);
     if (hit) return hit;
   }
   return null;
@@ -25,25 +29,36 @@ function hitTestNode(
   id: string,
   worldPoint: Point,
   getWorldBounds: (id: string) => Bounds,
+  sliceOutlineTolerance: number,
 ): string | null {
   const node = graph.getNode(id);
   if (!node || !node.components.appearance.visible) return null;
 
-  // Check children first (depth-first, reverse order = top-most first)
   if (hasComponent(node, 'children')) {
     const children = graph.getChildIds(id);
     for (let i = children.length - 1; i >= 0; i--) {
-      const hit = hitTestNode(graph, children[i]!, worldPoint, getWorldBounds);
+      const hit = hitTestNode(graph, children[i]!, worldPoint, getWorldBounds, sliceOutlineTolerance);
       if (hit) return hit;
     }
   }
 
-  // Inert containers (ComponentSet) are not directly selectable on canvas
   if (isInertContainer(node)) return null;
 
-  // Check self
   const bounds = getWorldBounds(id);
   const { x, y } = worldPoint;
+
+  if (node.type === 'slice') {
+    const t = sliceOutlineTolerance;
+    const inOuter =
+      x >= bounds.x - t && x <= bounds.x + bounds.width + t &&
+      y >= bounds.y - t && y <= bounds.y + bounds.height + t;
+    if (!inOuter) return null;
+    const inInterior =
+      x > bounds.x + t && x < bounds.x + bounds.width - t &&
+      y > bounds.y + t && y < bounds.y + bounds.height - t;
+    return inInterior ? null : id;
+  }
+
   if (
     x >= bounds.x &&
     x <= bounds.x + bounds.width &&
