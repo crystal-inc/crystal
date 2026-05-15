@@ -1,7 +1,7 @@
 import type { SceneGraphLike } from "../scene/SceneGraphLike";
 import type { SnapTarget } from './types';
 import { getNodeWorldBounds } from '../geometry/bounds';
-import { isInertContainer } from '../nodes/guards';
+import { isInertContainer } from '../nodes/typeConfig';
 
 /**
  * Collects snap targets for given node IDs: siblings + parent frame.

@@ -8,7 +8,7 @@
  * on SelectionHandler.
  */
 import { getIntersectionArea, getNodeWorldBounds, marqueeOverlapsOutline, type Bounds, type Point } from '@repo/engine/geometry';
-import { hasOutlineOnlyHit } from '@repo/engine/nodes';
+import { getHitTestConfig } from '@repo/engine/nodes';
 import type { EngineContext } from '../../core/EnginePlugin';
 import type { CanvasInteraction } from '../CanvasInteraction';
 import { MIN_DRAG_THRESHOLD } from '../../config';
@@ -95,7 +95,7 @@ export class MarqueeInteraction implements CanvasInteraction {
 
     for (const [id, node] of allNodes) {
       const nodeBounds = getNodeWorldBounds(graph, id);
-      const selected = hasOutlineOnlyHit(node)
+      const selected = getHitTestConfig(node).outlineOnly
         ? marqueeOverlapsOutline(nodeBounds, marqueeBounds)
         : getIntersectionArea(nodeBounds, marqueeBounds) > 0;
       if (selected) intersecting.push(id);
