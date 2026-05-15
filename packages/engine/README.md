@@ -242,7 +242,7 @@ Color modifiers ride on a vendor extension at `$extensions[COLOR_MODIFY_EXTENSIO
 
 ## Hierarchy validation
 
-`canAcceptChild(parent, child, getAncestors?, getDescendants?)` in `nodes/typeConfig/accessors.ts` is the single source of truth for **where a node can be placed**. Rules live in a declarative `CHILD_RULES` array in `nodes/typeConfig/childRules.ts` — new constraints go there, callers don't change.
+`canAcceptChild(parent, child, getAncestors?, getDescendants?)` in `nodes/typeConfig/accessors.ts` is the single source of truth for **where a node can be placed**. Rules are declarative: type-static flags live on each entry of `NODE_TYPE_CONFIG` (`nodes/typeConfig/typeRegistry.ts`), component-anchored flags on each entry of `COMPONENT_CONFIG` (`nodes/typeConfig/componentRegistry.ts`). For rare relational checks (e.g. cycle prevention), the component config carries an optional `validate` callback. Callers don't change.
 
 Enforced inside `SceneGraph.addNode`, `SceneGraph.moveNode`, and `SceneGraph.resolveValidParent` (walks up to the nearest valid ancestor if the requested parent rejects the child). Also used by the renderer's `findDropTargetFrame`.
 
