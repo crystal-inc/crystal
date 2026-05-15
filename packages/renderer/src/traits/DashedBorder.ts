@@ -2,7 +2,7 @@ import { Container, Graphics } from 'pixi.js';
 import { hasComponent, type BaseNode } from '@repo/engine/nodes';
 import type { SceneGraphLike } from '@repo/engine/scene';
 import { COMPONENT_SET_PADDING } from '../config';
-import { drawDashedSegment } from '../shapes/helpers';
+import { drawDashedRoundedPath } from '../shapes/helpers';
 
 const DASH_COLOR = 0x9747FF;
 const DASH_LENGTH = 8;
@@ -36,7 +36,6 @@ export class DashedBorder {
     }
 
     this.graphics.clear();
-    this.graphics.setStrokeStyle({ width: DASH_WIDTH, color: DASH_COLOR });
 
     const p = COMPONENT_SET_PADDING;
     const rects = childIds
@@ -51,68 +50,15 @@ export class DashedBorder {
     // Offset by 0.5 so the 1px stroke lands on a full pixel instead of
     // straddling two pixels (classic crisp-line trick for integer coords).
     const snapped = outline.map((pt) => ({ x: pt.x + 0.5, y: pt.y + 0.5 }));
-    this.drawDashedPath(this.graphics, snapped);
+    drawDashedRoundedPath(this.graphics, snapped, {
+      dash: DASH_LENGTH,
+      gap: GAP_LENGTH,
+      cornerRadius: CORNER_RADIUS,
+      color: DASH_COLOR,
+      thickness: DASH_WIDTH,
+    });
 
     this.graphics.visible = true;
-  }
-
-  private drawDashedPath(g: Graphics, points: Pt[]): void {
-    if (points.length < 3) return;
-    const r = CORNER_RADIUS;
-    const n = points.length;
-
-    // Precompute arc start/end for each corner
-    const arcStart: Pt[] = [];
-    const arcEnd: Pt[] = [];
-
-    for (let i = 0; i < n; i++) {
-      const prev = points[(i - 1 + n) % n]!;
-      const curr = points[i]!;
-      const next = points[(i + 1) % n]!;
-
-      const lenIn = Math.abs(curr.x - prev.x) + Math.abs(curr.y - prev.y);
-      const lenOut = Math.abs(next.x - curr.x) + Math.abs(next.y - curr.y);
-      const cr = Math.min(r, lenIn / 2, lenOut / 2);
-
-      const dxIn = curr.x - prev.x;
-      const dyIn = curr.y - prev.y;
-      const dxOut = next.x - curr.x;
-      const dyOut = next.y - curr.y;
-
-      arcStart.push({
-        x: curr.x - (dxIn / lenIn) * cr,
-        y: curr.y - (dyIn / lenIn) * cr,
-      });
-      arcEnd.push({
-        x: curr.x + (dxOut / lenOut) * cr,
-        y: curr.y + (dyOut / lenOut) * cr,
-      });
-    }
-
-    // Draw: for each edge, dashed line between arc endpoints, then solid arc at corner
-    for (let i = 0; i < n; i++) {
-      const nextI = (i + 1) % n;
-
-      // Dashed straight segment: from arcEnd[i] to arcStart[nextI]
-      this.drawDashedLine(g, arcEnd[i]!.x, arcEnd[i]!.y, arcStart[nextI]!.x, arcStart[nextI]!.y);
-
-      // Solid rounded corner at points[nextI]
-      const prev = points[i]!;
-      const corner = points[nextI]!;
-      const after = points[(nextI + 1) % n]!;
-      const lenIn = Math.abs(corner.x - prev.x) + Math.abs(corner.y - prev.y);
-      const lenOut = Math.abs(after.x - corner.x) + Math.abs(after.y - corner.y);
-      const cr = Math.min(r, lenIn / 2, lenOut / 2);
-
-      g.moveTo(arcStart[nextI]!.x, arcStart[nextI]!.y);
-      g.arcTo(corner.x, corner.y, arcEnd[nextI]!.x, arcEnd[nextI]!.y, cr);
-      g.stroke();
-    }
-  }
-
-  private drawDashedLine(g: Graphics, x1: number, y1: number, x2: number, y2: number): void {
-    drawDashedSegment(g, x1, y1, x2, y2, DASH_LENGTH, GAP_LENGTH);
-    g.stroke();
   }
 
   destroy(): void {

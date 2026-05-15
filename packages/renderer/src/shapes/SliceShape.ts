@@ -2,18 +2,18 @@ import { Graphics } from 'pixi.js';
 import type { BaseNode } from '@repo/engine/nodes';
 import type { EngineContext } from '../core/EnginePlugin';
 import { BaseShape } from './BaseShape';
-import { drawDashedRect } from './helpers';
+import { drawDashedRoundedPath } from './helpers';
 
 /** Figma slice orange (#FF7262). */
 const SLICE_OUTLINE_COLOR = 0xff7262;
 const SLICE_DASH = 4;
 const SLICE_GAP = 4;
 const SLICE_THICKNESS = 1;
+const SLICE_CORNER_RADIUS = 4;
 
 /**
- * Renders a slice as a dashed-outline-only rectangle. No fills, no strokes,
- * no effects. `redraw()` is overridden to bypass BaseShape's default
- * fill/stroke pipeline entirely.
+ * Renders a slice as a dashed-outline-only rectangle with rounded corners.
+ * `redraw()` overrides the default BaseShape fill/stroke pipeline.
  */
 export class SliceShape extends BaseShape {
   constructor(node: BaseNode, context: EngineContext) {
@@ -23,12 +23,24 @@ export class SliceShape extends BaseShape {
   protected redraw(): void {
     this.graphics.clear();
     const { width, height } = this.node.components.transform;
-    drawDashedRect(this.graphics, 0, 0, width, height, {
-      dash: SLICE_DASH,
-      gap: SLICE_GAP,
-      color: SLICE_OUTLINE_COLOR,
-      thickness: SLICE_THICKNESS,
-    });
+    if (width <= 0 || height <= 0) return;
+
+    drawDashedRoundedPath(
+      this.graphics,
+      [
+        { x: 0, y: 0 },
+        { x: width, y: 0 },
+        { x: width, y: height },
+        { x: 0, y: height },
+      ],
+      {
+        dash: SLICE_DASH,
+        gap: SLICE_GAP,
+        cornerRadius: SLICE_CORNER_RADIUS,
+        color: SLICE_OUTLINE_COLOR,
+        thickness: SLICE_THICKNESS,
+      },
+    );
   }
 
   protected drawShape(g: Graphics, _inset = 0): void {
