@@ -1,6 +1,7 @@
 import { screenToWorld, getParentWorldOffset } from '@repo/engine/geometry';
 import { findFrameAtPoint } from '@repo/engine/scene';
 import { canAcceptChild, createNode as engineCreateNode, getCreationConfig, getEditingConfigByType, type NodeType } from '@repo/engine/nodes';
+import { absorbOverlappingNodes } from '@repo/engine/operations';
 import type { InteractionMode } from '../../types';
 import { BaseInputHandler } from '../InteractionLayer';
 import { MIN_SIZE } from '../../config';
@@ -31,6 +32,7 @@ function resolveNodeType(tool: string, subTool?: string): NodeType | null {
         case 'arrow':     return 'arrow';
         default:          return null;
       }
+    case 'section': return 'section';
     case 'text': return 'text';
     default: return null;
   }
@@ -257,6 +259,10 @@ export class CreationHandler extends BaseInputHandler {
 
   private finalize(): void {
     if (!this.createdNodeId) return;
+    if (this.config?.type === 'section') {
+      const graph = this.context.state.getGraph();
+      absorbOverlappingNodes(graph, this.createdNodeId);
+    }
     this.context.state.select([this.createdNodeId]);
     this.context.state.setActiveTool('move');
   }
