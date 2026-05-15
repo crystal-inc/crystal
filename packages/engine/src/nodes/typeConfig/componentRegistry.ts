@@ -49,14 +49,10 @@ export const COMPONENT_CONFIG: Record<keyof NodeComponents, ComponentConfig> = {
     },
   }),
   instance: defineComponent({
-    // Instances are read-only — never accept children. Plus cycle prevention:
-    // a subtree containing instance(s) cannot enter its source componentSet's
-    // tree.
+    acceptsChildren: 'none',
+    // Cycle prevention: a subtree containing instance(s) cannot enter
+    // its source componentSet's tree.
     validate: ({ parent, child, getAncestors, getDescendants }) => {
-      // Rule 1: read-only — block any child when parent has instance marker.
-      if (hasComponent(parent, 'instance')) return true;
-
-      // Rule 2: cycle prevention.
       const referencedSetIds = new Set<string>();
       if (hasComponent(child, 'instance')) {
         referencedSetIds.add(child.components.instance.mainComponentId);
@@ -86,6 +82,10 @@ const ALL_KEYS = Object.keys(COMPONENT_CONFIG) as (keyof NodeComponents)[];
 /** Keys that make a node inert (snap, hit-test, drop-target skip). */
 export const INERT_COMPONENTS: ReadonlyArray<keyof NodeComponents> =
   ALL_KEYS.filter((key) => COMPONENT_CONFIG[key].inertContainer);
+
+/** Components whose presence on the parent fully blocks any children (read-only). */
+export const PARENT_RESTRICTING_COMPONENTS: ReadonlyArray<keyof NodeComponents> =
+  ALL_KEYS.filter((key) => COMPONENT_CONFIG[key].acceptsChildren === 'none');
 
 /** Keys whose config carries a custom validator (relational/bilateral checks
  *  that the declarative fields can't express). Iterated by canAcceptChild. */
