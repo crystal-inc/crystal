@@ -24,6 +24,7 @@ export const SHORTCUTS: Shortcut[] = [
   { key: 'p', modifiers: ['shift'], tool: 'pen', subTool: 'pencil' },
   { key: 'c', tool: 'comment' },
   { key: 'k', modifiers: ['ctrl', 'shift'], tool: 'shapes', subTool: 'image', onSelect: openImagePicker, action: true },
+  { key: 's', modifiers: ['shift'], tool: 'section' },
 ];
 
 /** Shortcut display keys indexed by tool/subTool ID — e.g. SHORTCUT_KEYS['rectangle'] → ['R'] */
