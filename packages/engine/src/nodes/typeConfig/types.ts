@@ -1,4 +1,4 @@
-import type { BaseNode } from '../types';
+import type { BaseNode, NodeType } from '../types';
 
 // ── Per-node-type config ────────────────────────────────────────
 
@@ -13,6 +13,13 @@ export interface ParentingConfig {
   acceptsChildren: boolean;
   /** Type must live at the document root. */
   rootOnly: boolean;
+  /** If non-null, this node may only be placed under parents whose `type` is in
+   *  the list. The page root (no parent) is always allowed regardless.
+   *  null = no restriction. */
+  allowedParentTypes: NodeType[] | null;
+  /** When this container resizes, do its descendants scale with the new bounds?
+   *  Frames: true (default). Sections: false. */
+  scalesDescendants: boolean;
 }
 
 export interface GeometryConfig {

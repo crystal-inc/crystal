@@ -7,6 +7,8 @@ export const DEFAULT_NODE_TYPE_CONFIG: NodeTypeConfig = {
   parenting: {
     acceptsChildren: false,
     rootOnly: false,
+    allowedParentTypes: null,
+    scalesDescendants: true,
   },
   geometry: {
     primitive: 'rect',
