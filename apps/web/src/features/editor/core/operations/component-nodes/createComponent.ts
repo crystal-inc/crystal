@@ -29,7 +29,7 @@ export function createComponent(): void {
   });
 
   // A single frame/wrapper becomes a component in place — no extra wrapping.
-  // Everything else (primitives, multi-selection) is wrapped via wrapInFrame.
+  // Everything else (primitives, multi-selection) is wrapped via wrapInContainer.
   const singleFrame = topLevel.length === 1 && hasComponent(graph.getNode(topLevel[0]!)!, 'children');
   const componentNodeId = singleFrame ? topLevel[0]! : wrapInContainer(graph, topLevel, 'frame')!;
   const componentName = graph.getNode(componentNodeId)!.name;
