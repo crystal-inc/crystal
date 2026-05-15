@@ -34,8 +34,9 @@ export const COMPONENT_CONFIG: Record<keyof NodeComponents, ComponentConfig> = {
     // Variant marker: must live inside a componentSet, UNLESS this node IS a
     // componentSet (which carries both markers — `component` + `componentSet`).
     validate: ({ parent, child }) => {
+      if (!hasComponent(child, 'component')) return false;       // gate: only variants are constrained
       if (hasComponent(child, 'componentSet')) return false;     // self is a componentSet → OK
-      if (!hasComponent(parent, 'componentSet')) return true;     // parent lacks componentSet → block
+      if (!hasComponent(parent, 'componentSet')) return true;    // parent lacks componentSet → block
       return false;
     },
   }),
