@@ -1,6 +1,7 @@
 export {
   getHitTestConfig,
   getParentingConfig,
+  getParentingConfigByType,
   getGeometryConfig,
   getAutoLayoutConfig,
   getCreationConfig,

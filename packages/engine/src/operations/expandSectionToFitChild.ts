@@ -4,21 +4,26 @@ import { computeCombinedBounds } from '../geometry/transform';
 import { getParentWorldOffset } from '../geometry/worldTransform';
 
 /**
- * Grows the section's bounding box to fit a child whose bounds extend
- * outside. Never shrinks. Child positions are preserved by shifting them
- * inversely when the section's origin moves outward.
+ * Grows the section's bounding box to encompass a given node's bounds.
+ * Never shrinks. Child positions are preserved by shifting them inversely
+ * when the section's origin moves outward.
+ *
+ * `boundingNodeId` need not be a direct tree child of `sectionId` — it may be
+ * any descendant (or even a nested section) whose world bounds the section
+ * must cover. The name "child" was retired to avoid implying a strict
+ * parent–child relationship.
  */
 export function expandSectionToFitChild(
   graph: SceneGraphLike,
   sectionId: string,
-  childId: string,
+  boundingNodeId: string,
 ): void {
   const section = graph.getNode(sectionId);
-  const child = graph.getNode(childId);
+  const child = graph.getNode(boundingNodeId);
   if (!section || !child) return;
 
   const sectionBounds = getNodeWorldBounds(graph, sectionId);
-  const combined = computeCombinedBounds(graph, new Set([sectionId, childId]));
+  const combined = computeCombinedBounds(graph, new Set([sectionId, boundingNodeId]));
 
   // No-shrink: take the union of the current section bounds with the
   // combined (section + child) bounds.

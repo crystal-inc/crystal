@@ -39,6 +39,12 @@ export function unwrapContainer(graph: SceneGraphLike, containerId: string): boo
   // are safe here because the container is still present until all moves
   // complete, and each move's world-position computation only depends on the
   // container's own transform (which is stable throughout).
+  //
+  // IMPORTANT FUTURE-MAINTAINER NOTE: this relies on `moveNodePreservingWorldPosition`
+  // issuing separate transactions for `moveNode` and `updateComponent`. If that
+  // function is ever refactored to use a single batchUpdate internally (or any
+  // batching is added at the lower level), this unwrap logic MUST be revisited —
+  // the byParent shadow staleness will resurface.
   for (const childId of childIds) {
     moveNodePreservingWorldPosition(graph, childId, parentId);
   }
