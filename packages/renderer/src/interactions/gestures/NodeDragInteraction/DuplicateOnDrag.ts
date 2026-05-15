@@ -1,6 +1,7 @@
-import { hasComponent } from '@repo/engine/nodes';
+import { hasComponent, getParentingConfig } from '@repo/engine/nodes';
 import { deepCloneSubtree } from '@repo/engine/scene';
 import { getWorldTransform } from '@repo/engine/geometry';
+import { absorbOverlappingNodes } from '@repo/engine/operations';
 import type { EngineContext } from '../../../core/EnginePlugin';
 
 /**
@@ -31,6 +32,13 @@ function duplicateForDrag(context: EngineContext, nodeId: string): string | null
   context.state.addNode(clones[0]!, parentId);
   for (let i = 1; i < clones.length; i++) {
     context.state.addNode(clones[i]!, clones[i]!.parentId);
+  }
+
+  // If the cloned top-level node absorbs siblings on place (e.g. a section),
+  // sweep its new siblings so nearby nodes are pulled in.
+  const clone = graph.getNode(clones[0]!.id);
+  if (clone && getParentingConfig(clone).absorbsSiblingsOnPlace) {
+    absorbOverlappingNodes(graph, clone.id);
   }
 
   return clones[0]!.id;
