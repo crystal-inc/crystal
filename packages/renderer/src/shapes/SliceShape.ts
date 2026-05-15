@@ -6,18 +6,25 @@ import { drawDashedRoundedPath } from './helpers';
 
 /** Figma slice orange (#FF7262). */
 const SLICE_OUTLINE_COLOR = 0xff7262;
-const SLICE_DASH = 10;
-const SLICE_GAP = 5;
-const SLICE_THICKNESS = 1;
-const SLICE_CORNER_RADIUS = 6;
+/** Screen-px sizes — converted to world units in redraw via viewport.scale. */
+const SLICE_DASH_PX = 10;
+const SLICE_GAP_PX = 5;
+const SLICE_THICKNESS_PX = 1;
+const SLICE_CORNER_RADIUS_PX = 6;
 
 /**
- * Renders a slice as a dashed-outline-only rectangle with rounded corners.
- * `redraw()` overrides the default BaseShape fill/stroke pipeline.
+ * Renders a slice as a screen-stable dashed-outline rectangle with rounded
+ * corners — outline thickness, dash, gap, and corner radius all stay at the
+ * same visual size regardless of zoom level (NodeSyncRenderer triggers a
+ * redraw whenever `viewport.scale` changes).
  */
 export class SliceShape extends BaseShape {
   constructor(node: BaseNode, context: EngineContext) {
     super(node, context);
+  }
+
+  override isViewportScaleDependent(): boolean {
+    return true;
   }
 
   protected redraw(): void {
@@ -25,6 +32,7 @@ export class SliceShape extends BaseShape {
     const { width, height } = this.node.components.transform;
     if (width <= 0 || height <= 0) return;
 
+    const viewport = this.context.state.getViewport();
     drawDashedRoundedPath(
       this.graphics,
       [
@@ -34,11 +42,12 @@ export class SliceShape extends BaseShape {
         { x: 0, y: height },
       ],
       {
-        dash: SLICE_DASH,
-        gap: SLICE_GAP,
-        cornerRadius: SLICE_CORNER_RADIUS,
+        dash: SLICE_DASH_PX,
+        gap: SLICE_GAP_PX,
+        cornerRadius: SLICE_CORNER_RADIUS_PX,
         color: SLICE_OUTLINE_COLOR,
-        thickness: SLICE_THICKNESS,
+        thickness: SLICE_THICKNESS_PX,
+        viewportScale: viewport.scale,
       },
     );
   }

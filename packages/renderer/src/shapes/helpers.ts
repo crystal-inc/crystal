@@ -461,6 +461,14 @@ export interface DashedRoundedPathOptions {
   cornerRadius: number;
   color: number;
   thickness: number;
+  /**
+   * When set, `dash`, `gap`, `cornerRadius` and `thickness` are treated as
+   * screen-space pixels and divided by this scale internally to produce
+   * world-space units. Pass `viewport.scale` to make the outline keep a
+   * constant visual size across zoom levels. Without it (default), values are
+   * interpreted as world units.
+   */
+  viewportScale?: number;
 }
 
 function drawDashedSegment(
@@ -527,7 +535,11 @@ export function drawDashedRoundedPath(
 ): void {
   const n = points.length;
   if (n < 3) return;
-  const { dash, gap, cornerRadius, color, thickness } = opts;
+  const { color, viewportScale = 1 } = opts;
+  const dash = opts.dash / viewportScale;
+  const gap = opts.gap / viewportScale;
+  const cornerRadius = opts.cornerRadius / viewportScale;
+  const thickness = opts.thickness / viewportScale;
 
   // Precompute every corner's arc endpoints + radius. Each edge connects two
   // consecutive corners, so all arcs must be known before any edge can be emitted.
