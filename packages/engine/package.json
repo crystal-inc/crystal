@@ -9,11 +9,11 @@
     "./geometry": "./src/geometry/index.ts",
     "./layout": "./src/layout/index.ts",
     "./nodes": "./src/nodes/index.ts",
+    "./operations": "./src/operations/index.ts",
     "./paths": "./src/paths/index.ts",
     "./scene": "./src/scene/index.ts",
     "./snapping": "./src/snapping/index.ts",
     "./testing": "./src/testing.ts",
-    "./operations": "./src/operations/index.ts",
     "./variables": "./src/variables/index.ts"
   },
   "scripts": {
