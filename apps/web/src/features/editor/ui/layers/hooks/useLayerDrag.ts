@@ -4,7 +4,7 @@ import type { DragEndEvent } from '@repo/ui-kit/list/drag'
 import { canAcceptChild } from '@repo/engine/nodes'
 import { useSceneStore, requireGraph } from '@/features/editor/core/stores/scene'
 import { trySetEscapeLock, trySetEnterLock } from '@/features/editor/core/operations/locks'
-import { moveNodePreservingWorldPosition } from '@/features/editor/core/operations/moveNode'
+import { moveNodePreservingWorldPosition } from '@repo/engine/operations'
 import { LayerDragController, type DropIntent } from '@/features/editor/core/utils/LayerDragController';
 
 function applyIntent(
@@ -20,7 +20,7 @@ function applyIntent(
       const frame = graph.getNode(intent.frameId)
       if (!frame) return
       const childrenIds = graph.getChildIds(intent.frameId)
-      moveNodePreservingWorldPosition(sourceId, intent.frameId, childrenIds.length)
+      moveNodePreservingWorldPosition(graph, sourceId, intent.frameId, childrenIds.length)
       setCollapsedIds((prev) => {
         const n = new Set(prev)
         n.delete(intent.frameId)
@@ -40,7 +40,7 @@ function applyIntent(
       if (srcIdx !== -1 && srcIdx < insertIdx) insertIdx--
       if (insertIdx === srcIdx) return
 
-      moveNodePreservingWorldPosition(sourceId, intent.newParentId, insertIdx)
+      moveNodePreservingWorldPosition(graph, sourceId, intent.newParentId, insertIdx)
       break
     }
   }
