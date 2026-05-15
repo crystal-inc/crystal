@@ -11,6 +11,13 @@ import { moveNodePreservingWorldPosition } from './moveNode';
  * (e.g., a section nested in a frame cannot be promoted to that frame's
  * parent if the parent rejects sections). Aborting is safer than a partial
  * unwrap that would leave children orphaned or misplaced.
+ *
+ * @remarks
+ * Atomicity is the caller's responsibility. When called outside any wrapping
+ * `labeledTransact`/`batchUpdate`, each child reparent is its own Yjs
+ * transaction, producing multiple undo entries. Callers that want a single
+ * undo step (e.g., the canvas context menu) must wrap this call in
+ * `doc.labeledTransact(...)` themselves.
  */
 export function unwrapContainer(graph: SceneGraphLike, containerId: string): boolean {
   const container = graph.getNode(containerId);
