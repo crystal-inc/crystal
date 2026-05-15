@@ -94,6 +94,16 @@ describe('convertFigmaTree — orphaned children on non-frame shapes', () => {
     expect(result.rootIds).toContain(section.id);
   });
 
+  it("imports a section's backgroundPaints as fills", () => {
+    const tree = treeNode('SECTION', 'S', {
+      size: { x: 100, y: 100 },
+      backgroundPaints: [{ type: 'SOLID', color: { r: 1, g: 0, b: 0, a: 1 } }] as never,
+    });
+    const result = convertFigmaTree([tree], [], new Map());
+    const section = result.nodes.find(n => n.type === 'section')!;
+    expect(section.components.fills?.fills).toHaveLength(1);
+  });
+
   it('imports a SLICE node as a slice (not skipped)', () => {
     const slice = treeNode('SLICE', 'Export Slice');
     const { nodes, rootIds } = convertFigmaTree([slice], [], new Map());
