@@ -25,6 +25,7 @@
     "./color": "./src/color/index.ts",
     "./overlays/Portal": "./src/overlays/Portal.tsx",
     "./overlays/ContextMenu": "./src/overlays/context-menu/ContextMenu.tsx",
+    "./overlays/useContextMenu": "./src/overlays/context-menu/useContextMenu.ts",
     "./hooks": "./src/hooks/index.ts",
     "./icons": "./src/icons/index.tsx"
   },
