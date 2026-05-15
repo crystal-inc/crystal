@@ -494,12 +494,23 @@ function drawDashedSegment(
 }
 
 /**
- * Strokes a closed polygon with dashed straight edges joined by solid rounded
- * corners. Each corner's radius is clamped to half the shorter of its two
- * adjacent edges. Strokes once at the end with `color` and `thickness`.
+ * KAPPA = 4/3 · tan(π/8) — standard cubic-Bezier control-point offset for a
+ * mathematically near-perfect 90° quarter-circle. Used in lieu of `arcTo`
+ * (which tessellates with visible faceting at thin strokes / small radii).
  *
- * Edge-length math uses Euclidean distance, so the helper works for any
- * polygon (not just rectilinear).
+ * Optimized for 90° corners; both consumers (slice rect + component-set
+ * union outline) are rectilinear so this is exact. For arbitrary corner
+ * angles use 4/3 · tan(arcAngle / 4).
+ */
+const QUARTER_ARC_KAPPA = (4 / 3) * Math.tan(Math.PI / 8);
+
+/**
+ * Strokes a closed polygon with dashed straight edges joined by smooth
+ * rounded corners (cubic Bezier). Each corner's radius is clamped to half the
+ * shorter of its two adjacent edges. Strokes once at the end.
+ *
+ * Edge math is Euclidean so non-rectilinear polygons work too, but corner
+ * smoothness is exact only for 90° corners (see `QUARTER_ARC_KAPPA`).
  */
 export function drawDashedRoundedPath(
   g: Graphics,
@@ -535,18 +546,18 @@ export function drawDashedRoundedPath(
     drawDashedSegment(g, arcEnd[i]!.x, arcEnd[i]!.y, arcStart[nextI]!.x, arcStart[nextI]!.y, dash, gap);
 
     const corner = points[nextI]!;
-    const prev = points[i]!;
-    const after = points[(nextI + 1) % n]!;
-    const dxIn = corner.x - prev.x;
-    const dyIn = corner.y - prev.y;
-    const dxOut = after.x - corner.x;
-    const dyOut = after.y - corner.y;
-    const lenIn = Math.sqrt(dxIn * dxIn + dyIn * dyIn);
-    const lenOut = Math.sqrt(dxOut * dxOut + dyOut * dyOut);
-    const cr = Math.min(cornerRadius, lenIn / 2, lenOut / 2);
+    const start = arcStart[nextI]!;
+    const end = arcEnd[nextI]!;
 
-    g.moveTo(arcStart[nextI]!.x, arcStart[nextI]!.y);
-    g.arcTo(corner.x, corner.y, arcEnd[nextI]!.x, arcEnd[nextI]!.y, cr);
+    g.moveTo(start.x, start.y);
+    g.bezierCurveTo(
+      start.x + (corner.x - start.x) * QUARTER_ARC_KAPPA,
+      start.y + (corner.y - start.y) * QUARTER_ARC_KAPPA,
+      end.x + (corner.x - end.x) * QUARTER_ARC_KAPPA,
+      end.y + (corner.y - end.y) * QUARTER_ARC_KAPPA,
+      end.x,
+      end.y,
+    );
   }
 
   g.stroke({ color, width: thickness });
