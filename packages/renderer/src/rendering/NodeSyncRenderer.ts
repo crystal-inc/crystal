@@ -12,10 +12,16 @@ import type { ShapeFactory } from '../shapes/ShapeFactory';
  * Per-page group holding a container and its shapes. Inactive groups have
  * their container detached from the content layer (not destroyed), so
  * switching pages is O(1) visually — no destroy/create cascade.
+ *
+ * `viewportScaleDependentIds` mirrors `shapes` but only holds the subset that
+ * reports `isViewportScaleDependent() === true`. Maintained on create/destroy
+ * so viewport updates can fan out to just these shapes instead of iterating
+ * the full per-page shape map.
  */
 interface PageGroup {
   container: Container;
   shapes: Map<string, BaseShape>;
+  viewportScaleDependentIds: Set<string>;
 }
 
 export class NodeSyncRenderer extends BaseRenderer {
@@ -42,7 +48,14 @@ export class NodeSyncRenderer extends BaseRenderer {
   }
 
   shouldUpdate(dirty: DirtyFlags): boolean {
-    return dirty.nodes.size > 0 || dirty.presence;
+    if (dirty.nodes.size > 0 || dirty.presence) return true;
+    if (dirty.viewport && this.activePageHasViewportDependentShapes()) return true;
+    return false;
+  }
+
+  private activePageHasViewportDependentShapes(): boolean {
+    if (!this.activePageId) return false;
+    return (this.pageGroups.get(this.activePageId)?.viewportScaleDependentIds.size ?? 0) > 0;
   }
 
   update(dirty: DirtyFlags): void {
@@ -58,6 +71,16 @@ export class NodeSyncRenderer extends BaseRenderer {
     const currentIds = localPresence?.nodeIds ?? [];
     for (const id of currentIds) targeted.add(id);
     for (const id of this.prevLocalPresenceIds) targeted.add(id);
+
+    // Viewport changes (pan/zoom/screen resize) re-trigger redraw on shapes
+    // whose rendering depends on viewport.scale (e.g. SliceShape uses screen-
+    // px dash/gap/thickness). Skips work entirely when no such shapes exist.
+    if (dirty.viewport && this.activePageId) {
+      const group = this.pageGroups.get(this.activePageId);
+      if (group) {
+        for (const id of group.viewportScaleDependentIds) targeted.add(id);
+      }
+    }
 
     if (targeted.size > 0) {
       this.syncTargeted(targeted);
@@ -75,7 +98,7 @@ export class NodeSyncRenderer extends BaseRenderer {
   private getOrCreateGroup(pageId: string): PageGroup {
     let group = this.pageGroups.get(pageId);
     if (!group) {
-      group = { container: new Container(), shapes: new Map() };
+      group = { container: new Container(), shapes: new Map(), viewportScaleDependentIds: new Set() };
       this.pageGroups.set(pageId, group);
     }
     return group;
@@ -250,6 +273,9 @@ export class NodeSyncRenderer extends BaseRenderer {
     shape.container.cursor = 'default';
     parentContainer.addChild(shape.container);
     group.shapes.set(node.id, shape);
+    if (shape.isViewportScaleDependent()) {
+      group.viewportScaleDependentIds.add(node.id);
+    }
   }
 
   private removeShapeFromGroup(group: PageGroup, id: string): void {
@@ -257,6 +283,7 @@ export class NodeSyncRenderer extends BaseRenderer {
     if (!shape) return;
     shape.destroy();
     group.shapes.delete(id);
+    group.viewportScaleDependentIds.delete(id);
   }
 
   /**
@@ -306,6 +333,7 @@ export class NodeSyncRenderer extends BaseRenderer {
         shape.destroy();
       }
       group.shapes.clear();
+      group.viewportScaleDependentIds.clear();
       try {
         group.container.destroy({ children: true });
       } catch {

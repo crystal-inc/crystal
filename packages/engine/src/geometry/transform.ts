@@ -9,6 +9,7 @@ import type {
 import { getWorldTransform } from './worldTransform';
 import type { SceneGraphLike } from "../scene/SceneGraphLike";
 import { hasComponent } from '../nodes/guards';
+import { getParentingConfig } from '../nodes/typeConfig';
 
 export function computeCombinedBounds(
   graph: SceneGraphLike,
@@ -464,7 +465,7 @@ export function collectDescendantSnapshots(
 
   for (const id of selectedIds) {
     const node = graph.getNode(id);
-    if (node?.type === 'frame') walk(id);
+    if (node && getParentingConfig(node).acceptsChildren) walk(id);
   }
 
   return result;

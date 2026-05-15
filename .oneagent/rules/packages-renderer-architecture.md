@@ -67,7 +67,7 @@ src/
 ├── shapes/                     — per-node-type display object builders
 │   ├── BaseShape.ts            — template-method base (applyTransform, drawFills, drawStrokes, effects)
 │   ├── RectShape.ts, EllipseShape.ts, FrameShape.ts, TextShape.ts,
-│   ├── LineShape.ts, ArrowShape.ts, ImageShape.ts, PathShape.ts
+│   ├── LineShape.ts, ArrowShape.ts, ImageShape.ts, PathShape.ts, SliceShape.ts
 │   ├── ShapeFactory.ts         — nodeType → constructor registry
 │   ├── TextMeasurer.ts, textAlign.ts, applyEffects.ts, helpers.ts
 ├── traits/                     — reusable shape mixins
@@ -175,6 +175,24 @@ This produces exactly one undo stack entry per gesture and keeps the architectur
 
 Gesture lifecycle: `pointerdown` caches start state → `pointermove` writes presence → `pointerup` commits + clears presence → `pointercancel` clears presence without commit.
 
+## Per-type behavior (read from `@repo/engine/nodes`)
+
+Renderer plugins never branch on `node.type` directly. Per-type knobs come from the engine's `typeConfig` accessors:
+
+```ts
+import {
+  getHitTestConfig,    // outlineOnly → slice/component-set dashed outline interaction
+  getParentingConfig,  // acceptsChildren → drop-target detection (FrameShape clip region)
+  getGeometryConfig,   // primitive → drawShadowShape switch, sub-path conversion
+  getAutoLayoutConfig, // participates → AutoLayoutSystem skips
+  getCreationConfig,   // mode → CreationHandler dispatches drag / point-to-point / click
+  getEditingConfig,    // textEditable → SelectionHandler double-click enters text editing
+  isInertContainer,    // snap targets, hit testing, drop-target detection exclude
+} from '@repo/engine/nodes';
+```
+
+When you need new per-type behavior, add a field to `NodeTypeConfig` in the engine and read it through the matching accessor. Don't add a `switch (node.type)` here.
+
 ## Shapes (template-method pattern)
 
 ```ts
@@ -215,9 +233,13 @@ Traits (`ClipRegion`, `ImageLoader`, `DashedBorder`) are mixins shapes opt into.
 
 ComponentSets are inert containers (skipped by hit testing and snap targets) but their variants are hittable. `DashedBorder` trait draws the component-set outline as a rectilinear union of variant rects.
 
+## Outline-only types (slice)
+
+`SliceShape` is a marker-only shape: no fills/strokes/effects, just a dashed rectangular outline. The interior is click-transparent — `hitTest` reads `getHitTestConfig(node).outlineOnly` and matches only points near the outline (tolerance `SLICE_OUTLINE_HIT_PX` in screen pixels, converted to world via `screenDistanceToWorld`). When the slice is already selected, the full bounds become hittable so the user can drag it from inside (`SelectionHandler` passes the selection into `hitTest` as the `fullHitIds` set). The dashed outline is rendered screen-stable: dash length is computed against the current viewport scale, with cubic-Bezier corner segments (KAPPA quarter-circle approximation) and short tangent tails to mask sub-pixel seams between dashes and curves.
+
 ## Config (`src/config.ts`)
 
-All canvas constants live here — `DOT_SPACING`, `SELECTION_HANDLE_SIZE`, `CORNER_RADIUS_*`, `MIN_SCALE`, `MAX_SCALE`, `ZOOM_SENSITIVITY`, `MIN_DRAG_THRESHOLD`, `DROP_OVERLAP_THRESHOLD`, `FRAME_ENTER_DELAY`, `PANEL_WIDTH`, etc. Never hardcode these in individual plugins.
+All canvas constants live here — `DOT_SPACING`, `SELECTION_HANDLE_SIZE`, `CORNER_RADIUS_*`, `MIN_SCALE`, `MAX_SCALE`, `ZOOM_SENSITIVITY`, `MIN_DRAG_THRESHOLD`, `DROP_OVERLAP_THRESHOLD`, `FRAME_ENTER_DELAY`, `SLICE_OUTLINE_HIT_PX`, `PANEL_WIDTH`, etc. Never hardcode these in individual plugins.
 
 ## House rules
 
@@ -226,6 +248,7 @@ All canvas constants live here — `DOT_SPACING`, `SELECTION_HANDLE_SIZE`, `CORN
 - Per-frame gesture updates write to presence, never to the graph.
 - New gestures live in `interactions/gestures/`. New renderers in `rendering/`. New shape types in `shapes/` + register with the factory.
 - Renderers must implement `shouldUpdate(dirty)` and short-circuit when nothing relevant changed.
+- Don't branch on `node.type` for per-type behavior. Read it from the engine's `typeConfig` accessors (`getHitTestConfig`, `getGeometryConfig`, `getCreationConfig`, `getEditingConfig`, `isInertContainer`, …). If the field doesn't exist yet, add it to `NodeTypeConfig` in the engine — don't fork a switch here.
 
 ## Testing
 

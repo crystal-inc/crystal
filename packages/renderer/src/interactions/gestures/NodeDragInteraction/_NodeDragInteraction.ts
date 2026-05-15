@@ -19,7 +19,7 @@
  * - pointercancel: ephemeral-revert only — no tracked commit, nothing in
  *   the undo stack.
  */
-import { getParentWorldOffset, getNodeWorldBounds, type Bounds, type Point } from '@repo/engine/geometry';
+import { getParentWorldOffset, getNodeWorldBounds, screenDistanceToWorld, type Bounds, type Point } from '@repo/engine/geometry';
 import { hitTest, findDropTargetFrame, resolveComponentHitTarget, type SceneGraphLike } from '@repo/engine/scene';
 import { hasComponent, type TransformComponent } from '@repo/engine/nodes';
 import type { LayoutConfig } from '@repo/engine/layout';
@@ -33,7 +33,7 @@ import { MultiSelectDrag } from './MultiSelectDrag';
 import { DragSnapHelper } from './DragSnapHelper';
 import { DragTracker } from '../../helpers/DragTracker';
 import { hasMod } from '../../../shortcuts/matching';
-import { FRAME_ENTER_DELAY, DROP_OVERLAP_THRESHOLD } from '../../../config';
+import { FRAME_ENTER_DELAY, DROP_OVERLAP_THRESHOLD, SLICE_OUTLINE_HIT_PX } from '../../../config';
 
 /**
  * Per-node state captured at pointerdown (and re-captured at pointerup as
@@ -193,7 +193,18 @@ export class NodeDragInteraction implements CanvasInteraction {
     const state = this.context.state;
     const graph = state.getGraph();
 
-    const rawHitId = hitTest(graph, worldPoint, (id) => getNodeWorldBounds(graph, id));
+    const viewport = this.context.state.getViewport();
+    const sliceTolerance = screenDistanceToWorld(SLICE_OUTLINE_HIT_PX, viewport);
+    // A selected slice should be grabbable from its interior, not just its
+    // dashed outline — pass the selection as `fullHitIds`.
+    const { selectedIds } = state.getSelection();
+    const rawHitId = hitTest(
+      graph,
+      worldPoint,
+      (id) => getNodeWorldBounds(graph, id),
+      sliceTolerance,
+      selectedIds,
+    );
     if (!rawHitId) return false;
 
     const nodeId = this.resolveDragTarget(e, rawHitId, graph, state);

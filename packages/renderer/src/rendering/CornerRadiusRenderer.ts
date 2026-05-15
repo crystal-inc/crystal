@@ -3,7 +3,7 @@ import { Container, Graphics } from 'pixi.js';
 import type { EngineContext } from '../core/EnginePlugin';
 import { BaseRenderer } from './RenderingLayer';
 import type { DirtyFlags } from '../types';
-import type { Point } from '@repo/engine/geometry';
+import { screenDistanceToWorld, type Point } from '@repo/engine/geometry';
 import {
   CORNER_RADIUS_HANDLE_RADIUS,
   CORNER_RADIUS_HANDLE_HIT,
@@ -110,7 +110,7 @@ export class CornerRadiusRenderer extends BaseRenderer {
 
     for (let i = 0; i < 4; i++) {
       const r = Math.min(radii[i as CornerIndex], maxRadius);
-      const offset = Math.max(r, MIN_HANDLE_OFFSET / viewport.scale);
+      const offset = Math.max(r, screenDistanceToWorld(MIN_HANDLE_OFFSET, viewport));
 
       const cornerFrac = CORNER_FRACS[i]!;
       const inwardDir = INWARD_DIRS[i]!;

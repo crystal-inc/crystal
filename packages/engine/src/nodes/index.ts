@@ -3,6 +3,7 @@ export * from './aliases';
 export * from './guards';
 export * from './defaults';
 export * from './presets';
+export * from './typeConfig';
 export { createNode, createImageNode } from './factory';
 export { setIdGenerator, generateId } from '@repo/shared';
 export { roundTransform } from './roundTransform';

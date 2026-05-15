@@ -15,6 +15,7 @@ export const SHORTCUTS: Shortcut[] = [
   { key: 'v', tool: 'move', subTool: 'move' },
   { key: 'h', tool: 'move', subTool: 'hand' },
   { key: 'f', tool: 'frame' },
+  { key: 's', tool: 'frame', subTool: 'slice' },
   { key: 'r', tool: 'shapes', subTool: 'rectangle' },
   { key: 'o', tool: 'shapes', subTool: 'ellipse' },
   { key: 'l', tool: 'shapes', subTool: 'line' },
