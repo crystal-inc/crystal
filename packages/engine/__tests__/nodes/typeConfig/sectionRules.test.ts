@@ -52,6 +52,18 @@ describe('parenting.absorbsSiblingsOnPlace', () => {
   });
 });
 
+describe('parenting.clearsFillsWhenUsedAsWrapper', () => {
+  it('defaults to false', () => {
+    expect(DEFAULT_NODE_TYPE_CONFIG.parenting.clearsFillsWhenUsedAsWrapper).toBe(false);
+  });
+  it('is true for frame', () => {
+    expect(NODE_TYPE_CONFIG.frame.parenting.clearsFillsWhenUsedAsWrapper).toBe(true);
+  });
+  it('is false for section', () => {
+    expect(NODE_TYPE_CONFIG.section.parenting.clearsFillsWhenUsedAsWrapper).toBe(false);
+  });
+});
+
 describe('NODE_TYPE_CONFIG.section', () => {
   it('accepts children', () => {
     expect(NODE_TYPE_CONFIG.section.parenting.acceptsChildren).toBe(true);
