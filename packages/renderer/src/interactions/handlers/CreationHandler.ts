@@ -1,6 +1,6 @@
 import { screenToWorld, getParentWorldOffset } from '@repo/engine/geometry';
 import { findFrameAtPoint } from '@repo/engine/scene';
-import { canAcceptChild, createNode as engineCreateNode, type NodeType } from '@repo/engine/nodes';
+import { canAcceptChild, createNode as engineCreateNode, getCreationConfig, getEditingConfigByType, type NodeType } from '@repo/engine/nodes';
 import type { InteractionMode } from '../../types';
 import { BaseInputHandler } from '../InteractionLayer';
 import { MIN_SIZE } from '../../config';
@@ -15,28 +15,24 @@ interface ElementConfig {
 }
 
 function getElementConfig(tool: string, subTool?: string): ElementConfig | null {
+  const type = resolveNodeType(tool, subTool);
+  if (!type) return null;
+  return { type, mode: getCreationConfig(type).mode };
+}
+
+function resolveNodeType(tool: string, subTool?: string): NodeType | null {
   switch (tool) {
-    case 'frame':
-      return subTool === 'slice'
-        ? { type: 'slice', mode: 'drag' }
-        : { type: 'frame', mode: 'drag' };
+    case 'frame': return subTool === 'slice' ? 'slice' : 'frame';
     case 'shapes':
       switch (subTool) {
-        case 'rectangle':
-          return { type: 'rect', mode: 'drag' };
-        case 'ellipse':
-          return { type: 'ellipse', mode: 'drag' };
-        case 'line':
-          return { type: 'line', mode: 'point-to-point' };
-        case 'arrow':
-          return { type: 'arrow', mode: 'point-to-point' };
-        default:
-          return null;
+        case 'rectangle': return 'rect';
+        case 'ellipse':   return 'ellipse';
+        case 'line':      return 'line';
+        case 'arrow':     return 'arrow';
+        default:          return null;
       }
-    case 'text':
-      return { type: 'text', mode: 'drag' };
-    default:
-      return null;
+    case 'text': return 'text';
+    default: return null;
   }
 }
 
@@ -154,7 +150,7 @@ export class CreationHandler extends BaseInputHandler {
     // Text tool: click-to-create auto-width text at the click point and enter editing.
     // Everything else: do nothing (click creates nothing — threshold wasn't crossed).
     if (!this.createdNodeId) {
-      if (this.config.type === 'text') {
+      if (getEditingConfigByType(this.config.type).textEditable) {
         const fontSize = 16;
         const lineHeight = fontSize * 1.2;
         this.insertNode(this.startX, this.startY, 1, lineHeight);
@@ -169,7 +165,7 @@ export class CreationHandler extends BaseInputHandler {
 
     // Drag happened — finalize. The drag threshold already guaranteed a real
     // drag (not a click), so no size check is needed.
-    if (this.config.type === 'text') {
+    if (getEditingConfigByType(this.config.type).textEditable) {
       this.context.state.updateComponent(this.createdNodeId, 'text', { autoResize: 'height' });
       this.finalizeText();
     } else {
@@ -194,11 +190,11 @@ export class CreationHandler extends BaseInputHandler {
     const graph = state.getGraph();
     let node;
 
-    if (this.config.type === 'line' || this.config.type === 'arrow') {
+    if (getCreationConfig(this.config.type).mode === 'point-to-point') {
       node = engineCreateNode(this.config.type, { x: 0, y: 0, width: 0, height: 0 }, {
         points: { points: [[this.startX, this.startY], [this.startX, this.startY]] },
       });
-    } else if (this.config.type === 'text') {
+    } else if (getEditingConfigByType(this.config.type).textEditable) {
       node = engineCreateNode('text', { x: worldX, y: worldY, width, height }, {
         text: {
           content: '',
