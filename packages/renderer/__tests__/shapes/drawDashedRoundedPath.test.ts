@@ -20,13 +20,13 @@ describe('drawDashedRoundedPath', () => {
     expect(strokeSpy.mock.calls[0]?.[0]).toMatchObject({ color: 0xff7262, width: 1 });
   });
 
-  it('emits one arcTo per corner', () => {
+  it('emits one bezierCurveTo per corner', () => {
     const g = new Graphics();
-    const arcSpy = vi.spyOn(g, 'arcTo');
+    const bezierSpy = vi.spyOn(g, 'bezierCurveTo');
     drawDashedRoundedPath(g, RECT_CORNERS, {
       dash: 4, gap: 4, cornerRadius: 4, color: 0xff7262, thickness: 1,
     });
-    expect(arcSpy).toHaveBeenCalledTimes(RECT_CORNERS.length);
+    expect(bezierSpy).toHaveBeenCalledTimes(RECT_CORNERS.length);
   });
 
   it('returns early without stroking when fewer than 3 points', () => {
