@@ -31,25 +31,32 @@ export const COMPONENT_CONFIG: Record<keyof NodeComponents, ComponentConfig> = {
 
   // ── Behavioral markers ──
   component: defineComponent({
-    // Variant marker: must live inside a ComponentSet, unless this node IS
-    // a componentSet (which carries both markers — `component` + `componentSet`).
+    // Variant marker: must live inside a componentSet, UNLESS this node IS a
+    // componentSet (which carries both markers — `component` + `componentSet`).
     validate: ({ parent, child }) => {
-      if (hasComponent(child, 'componentSet')) return false;     // exception: self is a componentSet
-      if (!hasComponent(parent, 'componentSet')) return true;     // block: parent lacks componentSet
+      if (hasComponent(child, 'componentSet')) return false;     // self is a componentSet → OK
+      if (!hasComponent(parent, 'componentSet')) return true;     // parent lacks componentSet → block
       return false;
     },
   }),
   componentSet: defineComponent({
     inertContainer: true,
-    acceptsChildren: 'own-variants',
+    // Accepts only nodes that are ALREADY its variants (parentId === own id).
+    // Prevents external drops; existing variants pass through.
+    validate: ({ parent, child }) => {
+      if (hasComponent(parent, 'componentSet') && child.parentId !== parent.id) return true;
+      return false;
+    },
   }),
   instance: defineComponent({
-    acceptsChildren: 'none',
+    // Instances are read-only — never accept children. Plus cycle prevention:
+    // a subtree containing instance(s) cannot enter its source componentSet's
+    // tree.
     validate: ({ parent, child, getAncestors, getDescendants }) => {
-      // Cycle prevention: a subtree containing an instance cannot be inserted
-      // inside that instance's source ComponentSet tree.
+      // Rule 1: read-only — block any child when parent has instance marker.
+      if (hasComponent(parent, 'instance')) return true;
 
-      // Collect all ComponentSet IDs referenced by instances in child + descendants
+      // Rule 2: cycle prevention.
       const referencedSetIds = new Set<string>();
       if (hasComponent(child, 'instance')) {
         referencedSetIds.add(child.components.instance.mainComponentId);
@@ -61,10 +68,7 @@ export const COMPONENT_CONFIG: Record<keyof NodeComponents, ComponentConfig> = {
           }
         }
       }
-
       if (referencedSetIds.size === 0) return false;
-
-      // Check if parent or any ancestor is a referenced ComponentSet
       if (referencedSetIds.has(parent.id)) return true;
       const ancestors = getAncestors?.();
       if (ancestors) {
@@ -78,10 +82,6 @@ export const COMPONENT_CONFIG: Record<keyof NodeComponents, ComponentConfig> = {
 };
 
 const ALL_KEYS = Object.keys(COMPONENT_CONFIG) as (keyof NodeComponents)[];
-
-/** Keys whose entries restrict what children the parent accepts. */
-export const PARENT_RESTRICTING_COMPONENTS: ReadonlyArray<keyof NodeComponents> =
-  ALL_KEYS.filter((key) => COMPONENT_CONFIG[key].acceptsChildren !== 'any');
 
 /** Keys that make a node inert (snap, hit-test, drop-target skip). */
 export const INERT_COMPONENTS: ReadonlyArray<keyof NodeComponents> =
