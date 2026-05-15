@@ -31,6 +31,14 @@ export function unwrapContainer(graph: SceneGraphLike, containerId: string): boo
     }
   }
 
+  // Intentionally NOT wrapped in a single batchUpdate. Each move is its own
+  // transaction so the byParent shadow index is rebuilt between calls.
+  // Batching all moves + removeNode into one transaction causes removeNode to
+  // see stale index state (children still under the container), deleting the
+  // already-moved children along with the container. Sequential transactions
+  // are safe here because the container is still present until all moves
+  // complete, and each move's world-position computation only depends on the
+  // container's own transform (which is stable throughout).
   for (const childId of childIds) {
     moveNodePreservingWorldPosition(graph, childId, parentId);
   }
