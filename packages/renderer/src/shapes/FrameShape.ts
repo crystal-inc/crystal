@@ -6,9 +6,9 @@ import { drawRoundedRect, insetRadii } from './helpers';
 import { ClipRegion } from '../traits/ClipRegion';
 import { DashedBorder } from '../traits/DashedBorder';
 import {
-  FRAME_LABEL_OFFSET_Y,
-  FRAME_LABEL_FONT_SIZE,
-  FRAME_LABEL_COLOR,
+  CONTAINER_LABEL_OFFSET_Y,
+  CONTAINER_LABEL_FONT_SIZE,
+  CONTAINER_LABEL_COLOR,
 } from '../config';
 
 export class FrameShape extends BaseShape {
@@ -26,12 +26,12 @@ export class FrameShape extends BaseShape {
     this.label = new Text({
       text: node.name,
       style: {
-        fontSize: FRAME_LABEL_FONT_SIZE,
-        fill: FRAME_LABEL_COLOR,
+        fontSize: CONTAINER_LABEL_FONT_SIZE,
+        fill: CONTAINER_LABEL_COLOR,
         fontFamily: 'Inter, sans-serif',
       },
     });
-    this.label.y = FRAME_LABEL_OFFSET_Y;
+    this.label.y = CONTAINER_LABEL_OFFSET_Y;
     this.container.addChild(this.label);
 
     this.clipRegion = new ClipRegion(this.container);
