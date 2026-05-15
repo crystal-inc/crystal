@@ -32,6 +32,19 @@ describe('absorbOverlappingNodes', () => {
     expect(graph.getNode(slice.id)!.parentId).toBeNull();
   });
 
+  it('does not absorb siblings when section has zero width or height (degenerate bounds)', () => {
+    const graph = createStandaloneSceneGraph();
+    const section = createNode('section', { x: 0, y: 0, width: 0, height: 100 });
+    const sibling = createNode('rect', { x: 0, y: 50, width: 10, height: 10 });
+    graph.addNode(section);
+    graph.addNode(sibling);
+
+    absorbOverlappingNodes(graph, section.id);
+
+    // width === 0 triggers the early-return guard before any sibling iteration.
+    expect(graph.getNode(sibling.id)!.parentId).toBeNull();
+  });
+
   it('preserves absolute positions of absorbed siblings', () => {
     const graph = createStandaloneSceneGraph();
     const section = createNode('section', { x: 100, y: 100, width: 200, height: 200 });
