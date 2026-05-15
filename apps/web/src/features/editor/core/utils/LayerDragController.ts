@@ -8,6 +8,13 @@ export interface LayerDragControllerOptions {
   getNodeType(id: string): string | undefined;
   getNodeParentId(id: string): string | null | undefined;
   getDescendantIds(id: string): string[];
+  /**
+   * Returns whether `sourceId` may be re-parented to `newParentId` (null = root).
+   * Hook this up to the engine's `canAcceptChild` so layer-panel drops respect
+   * the same guard rules as canvas drops — e.g. slice nodes refuse any parent.
+   * If undefined, all drops are allowed (back-compat).
+   */
+  canDrop?(sourceId: string, newParentId: string | null): boolean;
   /** e.g. 'data-layer-id' */
   rowAttribute: string;
   onIntentChange(intent: DropIntent): void;
@@ -81,21 +88,31 @@ export class LayerDragController {
     const rect = rowEl.getBoundingClientRect();
     const zone = (clientY - rect.top) / rect.height;
 
+    let intent: DropIntent;
     if (nodeType === 'frame') {
       if (zone < 0.25) {
-        return { type: 'before', targetId, newParentId: parentId };
+        intent = { type: 'before', targetId, newParentId: parentId };
       } else if (zone > 0.75) {
-        return { type: 'after', targetId, newParentId: parentId };
+        intent = { type: 'after', targetId, newParentId: parentId };
       } else {
-        return { type: 'into', frameId: targetId };
+        intent = { type: 'into', frameId: targetId };
       }
     } else {
       if (zone < 0.5) {
-        return { type: 'before', targetId, newParentId: parentId };
+        intent = { type: 'before', targetId, newParentId: parentId };
       } else {
-        return { type: 'after', targetId, newParentId: parentId };
+        intent = { type: 'after', targetId, newParentId: parentId };
       }
     }
+
+    // Reject intents that would reparent in a way the engine's guard rules
+    // forbid — same `canAcceptChild` check the canvas drag path uses, so layer-
+    // panel and canvas behave consistently (e.g. slice nodes refuse any parent).
+    if (this.options.canDrop) {
+      const newParentId = intent.type === 'into' ? intent.frameId : intent.newParentId;
+      if (!this.options.canDrop(this.sourceId, newParentId)) return null;
+    }
+    return intent;
   }
 
   private _intentEqual(a: DropIntent, b: DropIntent): boolean {
