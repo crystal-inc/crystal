@@ -4,7 +4,6 @@ import {
   COMPONENT_CONFIG,
   COMPONENTS_WITH_VALIDATORS,
   INERT_COMPONENTS,
-  PARENT_RESTRICTING_COMPONENTS,
 } from './componentRegistry';
 import { NODE_TYPE_CONFIG } from './typeRegistry';
 import type {
@@ -65,15 +64,7 @@ export function canAcceptChild(
   if (!getParentingConfig(parent).acceptsChildren) return false;
   if (getParentingConfig(child).rootOnly) return false;
 
-  // 2. Parent-side component rules (inertContainer, acceptsChildren)
-  for (const key of PARENT_RESTRICTING_COMPONENTS) {
-    if (!hasComponent(parent, key)) continue;
-    const cc = COMPONENT_CONFIG[key];
-    if (cc.acceptsChildren === 'none') return false;
-    if (cc.acceptsChildren === 'own-variants' && child.parentId !== parent.id) return false;
-  }
-
-  // 3. Component-anchored validators (relational checks like cycle prevention)
+  // 2. Component-anchored validators (insertion rules + relational checks)
   for (const key of COMPONENTS_WITH_VALIDATORS) {
     if (COMPONENT_CONFIG[key].validate!({ parent, child, getAncestors, getDescendants })) {
       return false;

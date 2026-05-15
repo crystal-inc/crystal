@@ -57,14 +57,8 @@ export interface ComponentConfig {
   /** When this component is on a node, the node is "inert" — skipped by snap
    *  targeting, hit-testing bubbles through, drop-target detection excludes it. */
   inertContainer: boolean;
-  /** What children the node accepts when this component is on it.
-   *  - 'any':           no restriction (defer to other rules)
-   *  - 'own-variants':  only nodes whose parentId already equals this node's id
-   *  - 'none':          nothing accepted (read-only) */
-  acceptsChildren: 'any' | 'own-variants' | 'none';
-  /** Custom validator for relational checks the declarative fields can't
-   *  express (graph traversal, multi-component conditions). Fired during
-   *  canAcceptChild — implementation decides scope by walking ancestors /
-   *  descendants. Return true to block insertion. */
+  /** Custom validator for canAcceptChild rules this component imposes.
+   *  Fired during canAcceptChild — implementation decides scope by walking
+   *  ancestors / descendants. Return true to block insertion. */
   validate: ValidatorFn | null;
 }
