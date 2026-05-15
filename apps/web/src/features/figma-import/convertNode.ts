@@ -27,7 +27,6 @@ const FRAME_TYPES = new Set([
   'COMPONENT',
   'INSTANCE',
   'SYMBOL',
-  'SECTION',
   'COMPONENT_SET',
   'SECTION_OVERLAY',
 ]);
@@ -40,6 +39,7 @@ function mapNodeType(figmaType: string, nc: NodeChange, hasChildren: boolean): N
 
   // INSTANCE: instance metadata filled in by Pass 2 (resolveInstances).
   // COMPONENT / COMPONENT_SET / SYMBOL: flags applied below in processNode.
+  if (figmaType === 'SECTION') return 'section';
   if (FRAME_TYPES.has(figmaType)) return 'frame';
 
   // Any non-frame node carrying children is promoted to a frame — otherwise
