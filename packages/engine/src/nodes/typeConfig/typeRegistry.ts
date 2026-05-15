@@ -24,4 +24,11 @@ export const NODE_TYPE_CONFIG: Record<NodeType, NodeTypeConfig> = {
     geometry: { primitive: 'none' },
     autoLayout: { participates: false },
   }),
+  section: defineNodeType({
+    parenting: {
+      acceptsChildren: true,
+      allowedParentTypes: ['section'],
+      scalesDescendants: false,
+    },
+  }),
 };
