@@ -124,6 +124,7 @@ function resolveImageSrc(nc: NodeChange, blobs: FigmaBlob[], zipImages: Map<stri
 function processNode(
   treeNode: FigmaTreeNode,
   parentId: string | null,
+  parentWorldOffset: { x: number; y: number },
   blobs: FigmaBlob[],
   zipImages: Map<string, Uint8Array>,
   allNodes: BaseNode[],
@@ -138,7 +139,20 @@ function processNode(
   // Override id and set metadata
   node.id = generateId();
   node.name = nc.name ?? nodeType;
-  node.parentId = parentId;
+
+  // Slice must live at the document root — promote out of any Figma parent and
+  // convert its local transform to absolute world coords using the accumulated
+  // parent offset. Other node types keep their parent-relative position.
+  if (nodeType === 'slice') {
+    node.parentId = null;
+    node.components.transform = {
+      ...node.components.transform,
+      x: transform.x + parentWorldOffset.x,
+      y: transform.y + parentWorldOffset.y,
+    };
+  } else {
+    node.parentId = parentId;
+  }
 
   // Appearance
   node.components.appearance = {
@@ -200,8 +214,12 @@ function processNode(
   // processNode; the scene graph resolves the child list from parent links,
   // so we only need to record clipContent + layout on the parent.
   if (node.components.children) {
+    const childWorldOffset = {
+      x: parentWorldOffset.x + transform.x,
+      y: parentWorldOffset.y + transform.y,
+    };
     for (const child of treeNode.children) {
-      processNode(child, node.id, blobs, zipImages, allNodes);
+      processNode(child, node.id, childWorldOffset, blobs, zipImages, allNodes);
     }
     const layout = convertLayout(nc);
     node.components.children = {
@@ -229,9 +247,20 @@ export function convertFigmaTree(
   const rootIds: string[] = [];
 
   for (const child of canvasChildren) {
-    const id = processNode(child, null, blobs, zipImages, nodes);
+    const id = processNode(child, null, { x: 0, y: 0 }, blobs, zipImages, nodes);
     if (id) {
       rootIds.push(id);
+    }
+  }
+
+  // Slices that were nested in Figma are flattened to root inside processNode
+  // (parentId = null + absolute transform). Append their ids to rootIds so the
+  // scene-graph loader actually inserts them — `importFigFile.ts` traverses
+  // starting from rootIds, and `id` returned by a recursive processNode call
+  // wasn't surfaced here.
+  for (const node of nodes) {
+    if (node.type === 'slice' && !rootIds.includes(node.id)) {
+      rootIds.push(node.id);
     }
   }
 
