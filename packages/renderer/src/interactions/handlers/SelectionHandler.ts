@@ -56,14 +56,20 @@ export class SelectionHandler extends BaseInputHandler {
     const textEditing = this.context.textEditing;
     const editingState = this.context.state.getEditingState();
 
-    // Hit test — raw hit is deepest node, resolved bubbles up to ComponentSet
+    // Hit test — raw hit is deepest node, resolved bubbles up to ComponentSet.
+    // Pass the current selection as `fullHitIds` so an already-selected slice
+    // counts as fully hittable: a click anywhere inside its bounds keeps it
+    // selected (and lets NodeDragInteraction grab it for a move) instead of
+    // falling through to the underlying node.
     const graph = this.context.state.getGraph();
     const sliceTolerance = screenDistanceToWorld(SLICE_OUTLINE_HIT_PX, viewport);
+    const { selectedIds } = this.context.state.getSelection();
     const rawHitId = hitTest(
       graph,
       worldPoint,
       (id) => getNodeWorldBounds(graph, id),
       sliceTolerance,
+      selectedIds,
     );
     const resolvedHitId = rawHitId ? resolveComponentHitTarget(graph, rawHitId) : null;
 

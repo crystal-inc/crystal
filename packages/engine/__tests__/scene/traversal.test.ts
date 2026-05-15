@@ -127,4 +127,30 @@ describe('hitTest — slice outline', () => {
     expect(hitTest(g, { x: 50, y: 50 }, bounds(g), 6)).toBe(rect.id);
     expect(hitTest(g, { x: 50, y: 2 }, bounds(g), 6)).toBe(slice.id);
   });
+
+  it('fullHitIds promotes a slice interior to a hit target (selected-drag case)', () => {
+    const g = createStandaloneSceneGraph();
+    const rect = createNode('rect', { x: 0, y: 0, width: 100, height: 100 });
+    g.addNode(rect);
+    const slice = createNode('slice', { x: 0, y: 0, width: 100, height: 100 });
+    g.addNode(slice);
+
+    // Without selection — interior click falls through to rect (existing behavior)
+    expect(hitTest(g, { x: 50, y: 50 }, bounds(g), 6)).toBe(rect.id);
+
+    // With slice in fullHitIds — interior click resolves to the slice
+    expect(hitTest(g, { x: 50, y: 50 }, bounds(g), 6, new Set([slice.id]))).toBe(slice.id);
+  });
+
+  it('fullHitIds does not affect unselected slices', () => {
+    const g = createStandaloneSceneGraph();
+    const sliceA = createNode('slice', { x: 0, y: 0, width: 100, height: 100 });
+    g.addNode(sliceA);
+    const sliceB = createNode('slice', { x: 50, y: 50, width: 100, height: 100 });
+    g.addNode(sliceB);
+
+    // Only sliceB is in fullHitIds. Point (75,75) is in both slices' interiors.
+    // sliceB wins (it's on top and is in fullHitIds). sliceA stays click-through.
+    expect(hitTest(g, { x: 75, y: 75 }, bounds(g), 6, new Set([sliceB.id]))).toBe(sliceB.id);
+  });
 });
