@@ -50,3 +50,28 @@ describe('canAcceptChild — allowedParentTypes', () => {
     expect(canAcceptChild(frame, rect)).toBe(true);
   });
 });
+
+describe('NODE_TYPE_CONFIG.section', () => {
+  it('accepts children', () => {
+    expect(NODE_TYPE_CONFIG.section.parenting.acceptsChildren).toBe(true);
+  });
+  it('only allows section parents', () => {
+    expect(NODE_TYPE_CONFIG.section.parenting.allowedParentTypes).toEqual(['section']);
+  });
+  it('does not scale descendants on resize', () => {
+    expect(NODE_TYPE_CONFIG.section.parenting.scalesDescendants).toBe(false);
+  });
+  it('canAcceptChild allows section-in-section and rejects section-in-frame', () => {
+    const outerSection = createNode('section');
+    const innerSection = createNode('section');
+    const frame = createNode('frame');
+    expect(canAcceptChild(outerSection, innerSection)).toBe(true);
+    expect(canAcceptChild(frame, innerSection)).toBe(false);
+  });
+  it('section accepts any non-rootOnly child type', () => {
+    const section = createNode('section');
+    expect(canAcceptChild(section, createNode('rect'))).toBe(true);
+    expect(canAcceptChild(section, createNode('frame'))).toBe(true);
+    expect(canAcceptChild(section, createNode('text'))).toBe(true);
+  });
+});
