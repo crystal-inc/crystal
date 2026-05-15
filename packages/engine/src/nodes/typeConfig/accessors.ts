@@ -64,6 +64,8 @@ export function canAcceptChild(
   // 1. Type-static rules (NodeTypeConfig)
   if (!getParentingConfig(parent).acceptsChildren) return false;
   if (getParentingConfig(child).rootOnly) return false;
+  const allowed = getParentingConfig(child).allowedParentTypes;
+  if (allowed !== null && !allowed.includes(parent.type)) return false;
 
   // 2. Parent-side component flags (acceptsChildren: 'none' = read-only)
   for (const key of PARENT_RESTRICTING_COMPONENTS) {
