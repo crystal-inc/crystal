@@ -1,4 +1,4 @@
-import { createNode, hasComponent, type SubPath } from '@repo/engine/nodes';
+import { createNode, getEditingConfig, hasComponent, type SubPath } from '@repo/engine/nodes';
 import {
   booleanUnion, booleanSubtract, booleanIntersect, booleanExclude,
   nodeToSubPaths, computeSubPathsBounds, normalizeSubPaths,
@@ -16,7 +16,7 @@ export function handleEnterEditing(context: EngineContext): void {
   if (selectedIds.size !== 1) return;
   const nodeId = selectedIds.values().next().value as string;
   const node = context.state.getGraph().getNode(nodeId);
-  if (node?.type === 'text' && context.textEditing) {
+  if (node && getEditingConfig(node).textEditable && context.textEditing) {
     context.textEditing.enterEditing(nodeId);
   }
 }
