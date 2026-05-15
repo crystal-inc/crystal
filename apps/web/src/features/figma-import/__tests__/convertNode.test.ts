@@ -85,6 +85,15 @@ describe('convertFigmaTree — orphaned children on non-frame shapes', () => {
     expect(innerNode.components.transform.x).toBe(20);
   });
 
+  it('promoted sections appear in rootIds', () => {
+    const child = treeNode('SECTION', 'Nested', { size: { x: 100, y: 100 } });
+    const parent = treeNode('FRAME', 'Frame', { size: { x: 500, y: 500 } }, [child]);
+
+    const result = convertFigmaTree([parent], [], new Map());
+    const section = result.nodes.find(n => n.type === 'section')!;
+    expect(result.rootIds).toContain(section.id);
+  });
+
   it('imports a SLICE node as a slice (not skipped)', () => {
     const slice = treeNode('SLICE', 'Export Slice');
     const { nodes, rootIds } = convertFigmaTree([slice], [], new Map());

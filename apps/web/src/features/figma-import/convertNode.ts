@@ -335,12 +335,17 @@ export function convertFigmaTree(
     }
   }
 
-  // Pass 1 cleanup — slices that were nested in Figma got flattened to root
-  // inside processNode (parentId = null + absolute transform). Their ids
-  // weren't surfaced via processNode's return (the recursive call discards it),
-  // so collect them here. importFigFile.ts traverses starting from rootIds.
+  // Pass 1 cleanup — slices and promoted sections that were nested in Figma
+  // got flattened to root inside processNode (parentId = null + absolute
+  // transform). Their ids weren't surfaced via processNode's return (the
+  // recursive call discards it), so collect them here.
+  // importFigFile.ts traverses starting from rootIds.
   for (const node of nodes) {
-    if (node.type === 'slice' && !rootIds.includes(node.id)) {
+    if (
+      (node.type === 'slice' || node.type === 'section') &&
+      node.parentId === null &&
+      !rootIds.includes(node.id)
+    ) {
       rootIds.push(node.id);
     }
   }
