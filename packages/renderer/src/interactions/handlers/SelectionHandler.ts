@@ -1,7 +1,7 @@
 import { screenToWorld, screenDistanceToWorld } from '@repo/engine/geometry';
 import { hitTest, resolveComponentHitTarget } from '@repo/engine/scene';
 import { getNodeWorldBounds } from '@repo/engine/geometry';
-import { hasComponent } from '@repo/engine/nodes';
+import { getEditingConfig, hasComponent } from '@repo/engine/nodes';
 import type { EngineContext } from '../../core/EnginePlugin';
 import type { InteractionMode } from '../../types';
 import { BaseInputHandler } from '../InteractionLayer';
@@ -110,7 +110,7 @@ export class SelectionHandler extends BaseInputHandler {
       this.context.state.select([hitNodeId]);
 
       const node = graph.getNode(hitNodeId);
-      if (node?.type === 'text' && textEditing) {
+      if (node && getEditingConfig(node).textEditable && textEditing) {
         textEditing.enterEditing(hitNodeId);
         return;
       }
