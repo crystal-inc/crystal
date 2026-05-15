@@ -5,7 +5,6 @@ import {
   COMPONENTS_WITH_VALIDATORS,
   INERT_COMPONENTS,
   PARENT_RESTRICTING_COMPONENTS,
-  PARENT_REQUIRING_COMPONENTS,
 } from './componentRegistry';
 import { NODE_TYPE_CONFIG } from './typeRegistry';
 import type {
@@ -74,15 +73,7 @@ export function canAcceptChild(
     if (cc.acceptsChildren === 'own-variants' && child.parentId !== parent.id) return false;
   }
 
-  // 3. Child-side component rules (requiresParent + skipIfSelfHas exception)
-  for (const key of PARENT_REQUIRING_COMPONENTS) {
-    if (!hasComponent(child, key)) continue;
-    const req = COMPONENT_CONFIG[key].requiresParent!;
-    const exceptionApplies = !!req.skipIfSelfHas && hasComponent(child, req.skipIfSelfHas);
-    if (!exceptionApplies && !hasComponent(parent, req.hasComponent)) return false;
-  }
-
-  // 4. Component-anchored validators (relational checks like cycle prevention)
+  // 3. Component-anchored validators (relational checks like cycle prevention)
   for (const key of COMPONENTS_WITH_VALIDATORS) {
     if (COMPONENT_CONFIG[key].validate!({ parent, child, getAncestors, getDescendants })) {
       return false;
