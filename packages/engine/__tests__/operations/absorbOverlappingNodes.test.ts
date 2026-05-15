@@ -1,0 +1,36 @@
+import { describe, expect, it } from 'vitest';
+import { createStandaloneSceneGraph } from '../../src/testing';
+import { createNode } from '../../src/nodes/factory';
+import { absorbOverlappingNodes } from '../../src/operations/absorbOverlappingNodes';
+
+describe('absorbOverlappingNodes', () => {
+  it('absorbs siblings whose center falls inside the section bounds', () => {
+    const graph = createStandaloneSceneGraph();
+    const section = createNode('section', { x: 0, y: 0, width: 200, height: 200 });
+    const inside = createNode('rect', { x: 50, y: 50, width: 20, height: 20 });
+    const outside = createNode('rect', { x: 300, y: 300, width: 20, height: 20 });
+    graph.addNode(section);
+    graph.addNode(inside);
+    graph.addNode(outside);
+
+    absorbOverlappingNodes(graph, section.id);
+
+    expect(graph.getNode(inside.id)!.parentId).toBe(section.id);
+    expect(graph.getNode(outside.id)!.parentId).toBeNull();
+  });
+
+  it('preserves absolute positions of absorbed siblings', () => {
+    const graph = createStandaloneSceneGraph();
+    const section = createNode('section', { x: 100, y: 100, width: 200, height: 200 });
+    const child = createNode('rect', { x: 150, y: 150, width: 10, height: 10 });
+    graph.addNode(section);
+    graph.addNode(child);
+
+    absorbOverlappingNodes(graph, section.id);
+
+    const absorbed = graph.getNode(child.id)!;
+    expect(absorbed.parentId).toBe(section.id);
+    expect(absorbed.components.transform.x).toBe(50);
+    expect(absorbed.components.transform.y).toBe(50);
+  });
+});
