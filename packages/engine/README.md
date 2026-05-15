@@ -242,11 +242,11 @@ Color modifiers ride on a vendor extension at `$extensions[COLOR_MODIFY_EXTENSIO
 
 ## Hierarchy validation
 
-`canAcceptChild(parent, child, getAncestors?, getDescendants?)` in `nodes/guards.ts` is the single source of truth for **where a node can be placed**. Rules live in a declarative `CHILD_RULES` array — new constraints go there, callers don't change.
+`canAcceptChild(parent, child, getAncestors?, getDescendants?)` in `nodes/typeConfig/accessors.ts` is the single source of truth for **where a node can be placed**. Rules live in a declarative `CHILD_RULES` array in `nodes/typeConfig/childRules.ts` — new constraints go there, callers don't change.
 
 Enforced inside `SceneGraph.addNode`, `SceneGraph.moveNode`, and `SceneGraph.resolveValidParent` (walks up to the nearest valid ancestor if the requested parent rejects the child). Also used by the renderer's `findDropTargetFrame`.
 
-`isInertContainer(node)` — currently `componentSet`. Inert containers are skipped by hit testing, snap targeting, and drop-target resolution, but their children are still reachable.
+`isInertContainer(node)` in `nodes/typeConfig/accessors.ts` — currently `componentSet`. Inert containers are skipped by hit testing, snap targeting, and drop-target resolution, but their children are still reachable.
 
 ## Geometry (`@repo/engine/geometry`)
 
