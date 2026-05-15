@@ -529,14 +529,11 @@ export function drawDashedRoundedPath(
   if (n < 3) return;
   const { dash, gap, cornerRadius, color, thickness } = opts;
 
-  const arcStart: { x: number; y: number }[] = [];
-  const arcEnd: { x: number; y: number }[] = [];
-
-  for (let i = 0; i < n; i++) {
+  // Precompute every corner's arc endpoints + radius. Each edge connects two
+  // consecutive corners, so all arcs must be known before any edge can be emitted.
+  const arcs = points.map((curr, i) => {
     const prev = points[(i - 1 + n) % n]!;
-    const curr = points[i]!;
     const next = points[(i + 1) % n]!;
-
     const dxIn = curr.x - prev.x;
     const dyIn = curr.y - prev.y;
     const dxOut = next.x - curr.x;
@@ -544,33 +541,46 @@ export function drawDashedRoundedPath(
     const lenIn = Math.sqrt(dxIn * dxIn + dyIn * dyIn);
     const lenOut = Math.sqrt(dxOut * dxOut + dyOut * dyOut);
     const cr = Math.min(cornerRadius, lenIn / 2, lenOut / 2);
+    return {
+      start: { x: curr.x - (dxIn / lenIn) * cr, y: curr.y - (dyIn / lenIn) * cr },
+      end: { x: curr.x + (dxOut / lenOut) * cr, y: curr.y + (dyOut / lenOut) * cr },
+      cr,
+    };
+  });
 
-    arcStart.push({ x: curr.x - (dxIn / lenIn) * cr, y: curr.y - (dyIn / lenIn) * cr });
-    arcEnd.push({ x: curr.x + (dxOut / lenOut) * cr, y: curr.y + (dyOut / lenOut) * cr });
-  }
-
+  // Each corner sub-path is: tangent tail → bezier curve → tangent tail. Tails
+  // extend by `tail` (thickness/2) along the adjacent edge direction, so they
+  // overlap geometrically with the butt-capped half-dashes that meet the
+  // corner. The overlap is collinear with the dash, so it merges invisibly
+  // and there's no sideways protrusion — which is why this works where a
+  // `cap: 'square'` on the entire stroke doesn't.
+  const tail = thickness / 2;
   for (let i = 0; i < n; i++) {
-    const nextI = (i + 1) % n;
-    drawDashedSegment(g, arcEnd[i]!.x, arcEnd[i]!.y, arcStart[nextI]!.x, arcStart[nextI]!.y, dash, gap);
+    const corner = points[i]!;
+    const arc = arcs[i]!;
+    const nextArc = arcs[(i + 1) % n]!;
+    const tailRatio = tail / arc.cr;
 
-    const corner = points[nextI]!;
-    const start = arcStart[nextI]!;
-    const end = arcEnd[nextI]!;
-
-    g.moveTo(start.x, start.y);
-    g.bezierCurveTo(
-      start.x + (corner.x - start.x) * QUARTER_ARC_KAPPA,
-      start.y + (corner.y - start.y) * QUARTER_ARC_KAPPA,
-      end.x + (corner.x - end.x) * QUARTER_ARC_KAPPA,
-      end.y + (corner.y - end.y) * QUARTER_ARC_KAPPA,
-      end.x,
-      end.y,
+    g.moveTo(
+      arc.start.x - tailRatio * (corner.x - arc.start.x),
+      arc.start.y - tailRatio * (corner.y - arc.start.y),
     );
+    g.lineTo(arc.start.x, arc.start.y);
+    g.bezierCurveTo(
+      arc.start.x + (corner.x - arc.start.x) * QUARTER_ARC_KAPPA,
+      arc.start.y + (corner.y - arc.start.y) * QUARTER_ARC_KAPPA,
+      arc.end.x + (corner.x - arc.end.x) * QUARTER_ARC_KAPPA,
+      arc.end.y + (corner.y - arc.end.y) * QUARTER_ARC_KAPPA,
+      arc.end.x,
+      arc.end.y,
+    );
+    g.lineTo(
+      arc.end.x + tailRatio * (arc.end.x - corner.x),
+      arc.end.y + tailRatio * (arc.end.y - corner.y),
+    );
+
+    drawDashedSegment(g, arc.end.x, arc.end.y, nextArc.start.x, nextArc.start.y, dash, gap);
   }
 
-  // `cap: 'round'` extends each sub-path's ends by thickness/2 with a
-  // semicircle. Adjacent sub-paths (dashed segment ↔ corner bezier) share an
-  // endpoint, so the caps overlap and close the sub-pixel antialias seam that
-  // would otherwise show as a hairline gap.
-  g.stroke({ color, width: thickness, cap: 'round' });
+  g.stroke({ color, width: thickness });
 }
