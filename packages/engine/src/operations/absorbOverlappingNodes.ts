@@ -16,6 +16,7 @@ export function absorbOverlappingNodes(
   if (!section) return;
 
   const sectionBounds = getNodeWorldBounds(graph, sectionId);
+  if (sectionBounds.width <= 0 || sectionBounds.height <= 0) return;
   const siblingIds = [...graph.getChildIds(section.parentId)];
 
   const toAbsorb: string[] = [];

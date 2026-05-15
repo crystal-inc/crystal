@@ -19,8 +19,16 @@ export function wrapInContainer(
 ): string | null {
   if (nodeIds.length === 0) return null;
 
+  // Pre-validate: all nodes must share the same parent.
+  const firstNode = graph.getNode(nodeIds[0]!);
+  if (!firstNode) return null;
+  const sharedParentId = firstNode.parentId ?? null;
+  for (const id of nodeIds) {
+    if ((graph.getNode(id)?.parentId ?? null) !== sharedParentId) return null;
+  }
+
   const bounds = computeCombinedBounds(graph, new Set(nodeIds));
-  const parentId = graph.getNode(nodeIds[0]!)?.parentId ?? null;
+  const parentId = sharedParentId;
   const parentOffset = getParentWorldOffset(graph, parentId);
 
   const overrides = getParentingConfigByType(type).clearsFillsWhenUsedAsWrapper

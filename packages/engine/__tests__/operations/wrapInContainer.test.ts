@@ -57,6 +57,22 @@ describe('wrapInContainer', () => {
     expect(frame.components.fills?.fills).toEqual([]);
   });
 
+  it('aborts (returns null) when nodes come from different parents', () => {
+    const graph = createStandaloneSceneGraph();
+    const frame = createNode('frame', { x: 0, y: 0, width: 500, height: 500 });
+    const rootRect = createNode('rect', { x: 0, y: 0, width: 50, height: 50 });
+    const childRect = createNode('rect', { x: 0, y: 0, width: 50, height: 50 });
+    graph.addNode(frame);
+    graph.addNode(rootRect);
+    graph.addNode(childRect, frame.id);
+
+    const result = wrapInContainer(graph, [rootRect.id, childRect.id], 'frame');
+    expect(result).toBeNull();
+    // Both nodes remain at their original parents
+    expect(graph.getNode(rootRect.id)!.parentId).toBeNull();
+    expect(graph.getNode(childRect.id)!.parentId).toBe(frame.id);
+  });
+
   it('aborts (returns null) when any node fails canAcceptChild', () => {
     const graph = createStandaloneSceneGraph();
     const slice = createNode('slice', { x: 0, y: 0, width: 10, height: 10 });
