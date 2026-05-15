@@ -43,6 +43,14 @@ describe('convertFigmaTree — orphaned children on non-frame shapes', () => {
     expect(nodes.find((n) => n.type === 'text')).toBeDefined();
   });
 
+  it('maps a Figma SECTION node to internal type "section"', () => {
+    const tree = treeNode('SECTION', 'My Section', { size: { x: 200, y: 200 } });
+    const result = convertFigmaTree([tree], [], new Map());
+    const section = result.nodes.find(n => n.type === 'section');
+    expect(section).toBeDefined();
+    expect(section!.name).toBe('My Section');
+  });
+
   it('imports a SLICE node as a slice (not skipped)', () => {
     const slice = treeNode('SLICE', 'Export Slice');
     const { nodes, rootIds } = convertFigmaTree([slice], [], new Map());
