@@ -4,8 +4,8 @@ import type { EngineContext } from '../core/EnginePlugin';
 import { BaseShape } from './BaseShape';
 import { drawDashedRoundedPath } from './helpers';
 
-/** Figma slice orange (#FF7262). */
-const SLICE_OUTLINE_COLOR = 0xff7262;
+/** Subtle gray — readable but unobtrusive on the default canvas (#f6f7f8). */
+const SLICE_OUTLINE_COLOR = 0xbbbbbb;
 /** Screen-px sizes — converted to world units in redraw via viewport.scale. */
 const SLICE_DASH_PX = 10;
 const SLICE_GAP_PX = 5;
