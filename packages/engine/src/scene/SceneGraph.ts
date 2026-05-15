@@ -15,6 +15,7 @@
 
 import * as Y from 'yjs';
 import type { BaseNode, NodeComponents, OptionalComponentKey } from '../nodes/types';
+import { roundTransform } from '../nodes/roundTransform';
 import type { CollectionKey, CollectionItem } from './SceneGraphLike';
 import type { NodeLifecycleHooks } from './NodeLifecycleHooks';
 import { transact } from '../crdt/transact';
@@ -948,11 +949,12 @@ function writeTransform(
   yNode: Y.Map<unknown>,
   t: NodeComponents['transform'],
 ): void {
-  yNode.set(TRANSFORM_X, t.x);
-  yNode.set(TRANSFORM_Y, t.y);
-  yNode.set(TRANSFORM_WIDTH, t.width);
-  yNode.set(TRANSFORM_HEIGHT, t.height);
-  yNode.set(TRANSFORM_ROTATION, t.rotation);
+  const r = roundTransform(t);
+  yNode.set(TRANSFORM_X, r.x);
+  yNode.set(TRANSFORM_Y, r.y);
+  yNode.set(TRANSFORM_WIDTH, r.width);
+  yNode.set(TRANSFORM_HEIGHT, r.height);
+  yNode.set(TRANSFORM_ROTATION, r.rotation);
 }
 
 function writeAppearance(
@@ -1084,11 +1086,12 @@ function writeTransformPartial(
   yNode: Y.Map<unknown>,
   p: Partial<NodeComponents['transform']>,
 ): void {
-  if (p.x !== undefined) yNode.set(TRANSFORM_X, p.x);
-  if (p.y !== undefined) yNode.set(TRANSFORM_Y, p.y);
-  if (p.width !== undefined) yNode.set(TRANSFORM_WIDTH, p.width);
-  if (p.height !== undefined) yNode.set(TRANSFORM_HEIGHT, p.height);
-  if (p.rotation !== undefined) yNode.set(TRANSFORM_ROTATION, p.rotation);
+  const r = roundTransform(p);
+  if (r.x !== undefined) yNode.set(TRANSFORM_X, r.x);
+  if (r.y !== undefined) yNode.set(TRANSFORM_Y, r.y);
+  if (r.width !== undefined) yNode.set(TRANSFORM_WIDTH, r.width);
+  if (r.height !== undefined) yNode.set(TRANSFORM_HEIGHT, r.height);
+  if (r.rotation !== undefined) yNode.set(TRANSFORM_ROTATION, r.rotation);
 }
 
 function writeAppearancePartial(

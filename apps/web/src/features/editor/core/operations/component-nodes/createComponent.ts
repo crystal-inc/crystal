@@ -3,6 +3,7 @@ import { useSelectionStore } from '@/features/editor/core/stores/selection';
 import { hasComponent } from '@repo/engine/nodes';
 import { isInsideComponent } from '@repo/engine/scene';
 import { wrapInFrame } from '@/features/editor/core/operations/wrapInFrame';
+import { applyComponentSetWrapFlags } from '@/features/editor/core/operations/component-nodes/wrapVariantInComponentSet';
 
 export function createComponent(): void {
   const scene = useSceneStore.getState();
@@ -38,12 +39,7 @@ export function createComponent(): void {
   // ComponentSet" blocks the moveNode inside wrapInFrame (the wrapper doesn't
   // have `componentSet` flag at that point).
   const setId = wrapInFrame([componentNodeId])!;
-  scene.updateComponent(setId, 'children', { clipContent: false });
-  scene.updateComponent(setId, 'componentSet', { defaultVariantId: componentNodeId });
-  scene.updateComponent(setId, 'component', { isComponent: true });
-
-  // NOW mark the inner node as a variant — it's safely inside the set.
-  scene.updateComponent(componentNodeId, 'component', { isComponent: true });
+  applyComponentSetWrapFlags(scene, setId, componentNodeId);
 
   scene.updateNode(componentNodeId, { name: 'Default' });
   scene.updateNode(setId, { name: componentName !== 'frame' ? componentName : 'Component' });
