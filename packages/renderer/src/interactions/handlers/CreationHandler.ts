@@ -1,6 +1,6 @@
 import { screenToWorld, getParentWorldOffset } from '@repo/engine/geometry';
 import { findFrameAtPoint } from '@repo/engine/scene';
-import { createNode as engineCreateNode, type NodeType } from '@repo/engine/nodes';
+import { canAcceptChild, createNode as engineCreateNode, type NodeType } from '@repo/engine/nodes';
 import type { InteractionMode } from '../../types';
 import { BaseInputHandler } from '../InteractionLayer';
 import { MIN_SIZE } from '../../config';
@@ -219,8 +219,12 @@ export class CreationHandler extends BaseInputHandler {
       node = engineCreateNode(this.config.type, { x: worldX, y: worldY, width, height });
     }
 
-    // Check if we're inside a frame
-    this.parentFrameId = findFrameAtPoint(graph, this.startX, this.startY);
+    // Check if we're inside a frame, but only parent into it when the guard
+    // rules allow this child type there (e.g. slice must live at root).
+    const candidateParentId = findFrameAtPoint(graph, this.startX, this.startY);
+    const candidateParent = candidateParentId ? graph.getNode(candidateParentId) : null;
+    this.parentFrameId =
+      candidateParent && canAcceptChild(candidateParent, node) ? candidateParentId : null;
 
     if (this.parentFrameId) {
       this.parentOffset = getParentWorldOffset(graph, this.parentFrameId);

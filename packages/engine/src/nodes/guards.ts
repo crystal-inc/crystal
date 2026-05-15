@@ -66,9 +66,8 @@ const CHILD_RULES: ChildRule[] = [
     block: ({ parent }) => parent.type === 'slice',
   },
   {
-    reason: 'Slice can only be parented to a container (frame/component) or root',
-    block: ({ parent, child }) =>
-      child.type === 'slice' && !hasComponent(parent, 'children'),
+    reason: 'Slice must live at the document root',
+    block: ({ child }) => child.type === 'slice',
   },
   {
     reason: 'Node (or its descendants) containing an instance cannot be inserted inside that instances source ComponentSet tree',

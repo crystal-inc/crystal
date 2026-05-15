@@ -85,13 +85,13 @@ describe('canAcceptChild — slice rules', () => {
     expect(canAcceptChild(slice, rect)).toBe(false);
   });
 
-  it('slice can be parented to a frame (has children component)', () => {
+  it('slice cannot be parented to a frame (root-only)', () => {
     const frame = makeNode({ children: { clipContent: true, layout: null } }, 'frame');
     const slice = makeNode({}, 'slice');
-    expect(canAcceptChild(frame, slice)).toBe(true);
+    expect(canAcceptChild(frame, slice)).toBe(false);
   });
 
-  it('slice cannot be parented to a rect (no children component)', () => {
+  it('slice cannot be parented to a rect either', () => {
     const rect = makeNode();
     const slice = makeNode({}, 'slice');
     expect(canAcceptChild(rect, slice)).toBe(false);
