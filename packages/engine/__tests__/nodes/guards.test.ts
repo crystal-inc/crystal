@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
-import { canAcceptChild, hasComponent } from '../../src/nodes/guards';
+import { hasComponent } from '../../src/nodes/guards';
+import { canAcceptChild } from '../../src/nodes/typeConfig';
 import type { BaseNode } from '../../src/nodes/types';
 
 function makeNode(

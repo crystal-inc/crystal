@@ -1,6 +1,7 @@
 import type { SceneGraphLike } from "./SceneGraphLike";
 import type { Bounds } from '../geometry/types';
-import { hasComponent, isInertContainer, canAcceptChild } from '../nodes/guards';
+import { hasComponent } from '../nodes/guards';
+import { canAcceptChild, isInertContainer } from '../nodes/typeConfig';
 import { overlapsFrame } from '../geometry/bounds';
 
 /**
