@@ -2,6 +2,7 @@ import { ContextMenu } from '@repo/ui-kit/overlays/ContextMenu';
 import { wrapInContainer, unwrapContainer } from '@repo/engine/operations';
 import { useSelectionStore } from '@/features/editor/core/stores/selection';
 import { useSceneStore } from '@/features/editor/core/stores/scene';
+import { useWorkspaceDoc } from '@/features/editor/core/workspace/WorkspaceDocContext';
 import type { ReactNode } from 'react';
 
 interface Props {
@@ -20,6 +21,7 @@ export function EditorCanvasContextMenu({ children }: Props) {
   const setSelection = useSelectionStore((s) => s.setSelection);
   // Subscribe to graph + structural version so node type lookups stay reactive.
   const graph = useSceneStore((s) => s.graph);
+  const doc = useWorkspaceDoc();
 
   const ids = [...selectedIds];
   const hasSelection = ids.length > 0;
@@ -29,8 +31,10 @@ export function EditorCanvasContextMenu({ children }: Props) {
 
   function handleWrap() {
     if (!graph) return;
-    const newId = wrapInContainer(graph, ids, 'section');
-    if (newId) setSelection([newId]);
+    doc.labeledTransact('Wrap in section', () => {
+      const newId = wrapInContainer(graph, ids, 'section');
+      if (newId) setSelection([newId]);
+    });
   }
 
   function handleUnwrap() {
@@ -38,9 +42,11 @@ export function EditorCanvasContextMenu({ children }: Props) {
     const id = ids[0]!;
     const parentId = graph.getNode(id)?.parentId ?? null;
     const siblingIdsBefore = new Set(graph.getChildIds(parentId));
-    unwrapContainer(graph, id);
-    const promoted = graph.getChildIds(parentId).filter((cid) => !siblingIdsBefore.has(cid));
-    if (promoted.length > 0) setSelection(promoted);
+    doc.labeledTransact('Unwrap section', () => {
+      unwrapContainer(graph, id);
+      const promoted = graph.getChildIds(parentId).filter((cid) => !siblingIdsBefore.has(cid));
+      if (promoted.length > 0) setSelection(promoted);
+    });
   }
 
   return (
