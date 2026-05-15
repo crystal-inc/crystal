@@ -1,6 +1,6 @@
 import type { SceneGraphLike } from "./SceneGraphLike";
 import type { Point, Bounds } from '../geometry/types';
-import { hasComponent, isInertContainer } from '../nodes/guards';
+import { hasComponent, hasOutlineOnlyHit, isInertContainer } from '../nodes/guards';
 
 /**
  * Depth-first hit test. Returns the deepest visible node at the given point.
@@ -47,7 +47,7 @@ function hitTestNode(
   const bounds = getWorldBounds(id);
   const { x, y } = worldPoint;
 
-  if (node.type === 'slice') {
+  if (hasOutlineOnlyHit(node)) {
     const t = sliceOutlineTolerance;
     const inOuter =
       x >= bounds.x - t && x <= bounds.x + bounds.width + t &&
