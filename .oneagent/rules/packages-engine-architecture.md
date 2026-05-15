@@ -44,7 +44,7 @@ src/
 │       ├── types.ts               — NodeTypeConfig (hitTest, parenting, geometry, autoLayout, creation, editing) + ComponentConfig (inertContainer, acceptsChildren, validate)
 │       ├── defaults.ts            — DEFAULT_NODE_TYPE_CONFIG, DEFAULT_COMPONENT_CONFIG
 │       ├── typeRegistry.ts        — NODE_TYPE_CONFIG (per NodeType) + defineNodeType helper
-│       ├── componentRegistry.ts   — COMPONENT_CONFIG (per component key) + defineComponent + precomputed indices (INERT_COMPONENTS, PARENT_RESTRICTING_COMPONENTS, COMPONENTS_WITH_VALIDATORS)
+│       ├── componentRegistry.ts   — COMPONENT_CONFIG (per component key, data-carriers share DEFAULT ref, behavioral entries spread + override) + precomputed indices (INERT_COMPONENTS, PARENT_RESTRICTING_COMPONENTS, COMPONENTS_WITH_VALIDATORS)
 │       └── accessors.ts           — getHitTestConfig / getParentingConfig / getGeometryConfig / getAutoLayoutConfig / getCreationConfig / getEditingConfig + isInertContainer + canAcceptChild
 ├── scene/                 — SceneGraph class + queries
 │   ├── SceneGraph.ts          — CRDT-backed graph; CRUD + subscriptions

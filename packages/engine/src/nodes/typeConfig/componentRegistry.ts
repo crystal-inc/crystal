@@ -1,58 +1,45 @@
-import { deepClone } from '../../utils/clone';
-import { deepAssign, type DeepPartial } from '../../utils/merge';
 import { hasComponent } from '../guards';
 import type { NodeComponents } from '../types';
 import { DEFAULT_COMPONENT_CONFIG } from './defaults';
 import type { ComponentConfig } from './types';
 
-export function defineComponent(overrides: DeepPartial<ComponentConfig> = {}): ComponentConfig {
-  const base = deepClone(DEFAULT_COMPONENT_CONFIG) as ComponentConfig;
-  return deepAssign(base, overrides);
-}
+const DEFAULT = DEFAULT_COMPONENT_CONFIG;
 
 export const COMPONENT_CONFIG: Record<keyof NodeComponents, ComponentConfig> = {
-  // ── Data carriers (no behavior — all defaults) ──
-  transform:             defineComponent({}),
-  appearance:            defineComponent({}),
-  fills:                 defineComponent({}),
-  strokes:               defineComponent({}),
-  effects:               defineComponent({}),
-  cornerRadius:          defineComponent({}),
-  cornerSmoothing:       defineComponent({}),
-  children:              defineComponent({}),
-  text:                  defineComponent({}),
-  image:                 defineComponent({}),
-  points:                defineComponent({}),
-  arrowheads:            defineComponent({}),
-  path:                  defineComponent({}),
-  layoutChild:           defineComponent({}),
-  variableBindings:      defineComponent({}),
-  variableModeOverrides: defineComponent({}),
+  // ── Data carriers (no behavior — all share the default reference) ──
+  transform: DEFAULT, appearance: DEFAULT, fills: DEFAULT, strokes: DEFAULT,
+  effects: DEFAULT, cornerRadius: DEFAULT, cornerSmoothing: DEFAULT,
+  children: DEFAULT, text: DEFAULT, image: DEFAULT, points: DEFAULT,
+  arrowheads: DEFAULT, path: DEFAULT, layoutChild: DEFAULT,
+  variableBindings: DEFAULT, variableModeOverrides: DEFAULT,
 
   // ── Behavioral markers ──
-  component: defineComponent({
-    // Variant marker: must live inside a componentSet, UNLESS this node IS a
-    // componentSet (which carries both markers — `component` + `componentSet`).
+  // Variant marker: must live inside a componentSet, UNLESS this node IS a
+  // componentSet (which carries both markers — `component` + `componentSet`).
+  component: {
+    ...DEFAULT,
     validate: ({ parent, child }) => {
       if (!hasComponent(child, 'component')) return false;       // gate: only variants are constrained
       if (hasComponent(child, 'componentSet')) return false;     // self is a componentSet → OK
       if (!hasComponent(parent, 'componentSet')) return true;    // parent lacks componentSet → block
       return false;
     },
-  }),
-  componentSet: defineComponent({
+  },
+  // Accepts only nodes that are ALREADY its variants (parentId === own id).
+  // Prevents external drops; existing variants pass through.
+  componentSet: {
+    ...DEFAULT,
     inertContainer: true,
-    // Accepts only nodes that are ALREADY its variants (parentId === own id).
-    // Prevents external drops; existing variants pass through.
     validate: ({ parent, child }) => {
       if (hasComponent(parent, 'componentSet') && child.parentId !== parent.id) return true;
       return false;
     },
-  }),
-  instance: defineComponent({
+  },
+  // Cycle prevention: a subtree containing instance(s) cannot enter
+  // its source componentSet's tree.
+  instance: {
+    ...DEFAULT,
     acceptsChildren: 'none',
-    // Cycle prevention: a subtree containing instance(s) cannot enter
-    // its source componentSet's tree.
     validate: ({ parent, child, getAncestors, getDescendants }) => {
       const referencedSetIds = new Set<string>();
       if (hasComponent(child, 'instance')) {
@@ -75,7 +62,7 @@ export const COMPONENT_CONFIG: Record<keyof NodeComponents, ComponentConfig> = {
       }
       return false;
     },
-  }),
+  },
 };
 
 const ALL_KEYS = Object.keys(COMPONENT_CONFIG) as (keyof NodeComponents)[];
