@@ -22,6 +22,7 @@
 import { getParentWorldOffset, getNodeWorldBounds, screenDistanceToWorld, type Bounds, type Point } from '@repo/engine/geometry';
 import { hitTest, findDropTargetFrame, resolveComponentHitTarget, type SceneGraphLike } from '@repo/engine/scene';
 import { hasComponent, type TransformComponent } from '@repo/engine/nodes';
+import { absorbOverlappingNodes } from '@repo/engine/operations';
 import type { LayoutConfig } from '@repo/engine/layout';
 import type { EngineContext } from '../../../core/EnginePlugin';
 import type { CanvasStateProvider } from '../../../types';
@@ -364,6 +365,11 @@ export class NodeDragInteraction implements CanvasInteraction {
       applySnapshot(state, this.moveState!.preDragSnapshot, this.moveState!.preDragSiblingOrder),
     );
     state.commit('Move', () => applySnapshot(state, postDragSnapshot, postDragSiblingOrder));
+
+    const draggedNode = state.getGraph().getNode(this.moveState.nodeId);
+    if (draggedNode?.type === 'section') {
+      absorbOverlappingNodes(state.getGraph(), this.moveState.nodeId);
+    }
 
     state.tryReleaseLock(this.moveState.nodeId);
     this.cleanup();
