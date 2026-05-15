@@ -475,13 +475,21 @@ function drawDashedSegment(
   if (dist < 1) return;
   const ux = dx / dist;
   const uy = dy / dist;
-  const step = dash + gap;
-  let pos = 0;
-  while (pos < dist) {
-    const segLen = Math.min(dash, dist - pos);
-    g.moveTo(x1 + ux * pos, y1 + uy * pos);
-    g.lineTo(x1 + ux * (pos + segLen), y1 + uy * (pos + segLen));
-    pos += step;
+
+  // Distribute the pattern so the segment starts AND ends with a dash —
+  // otherwise the trailing gap leaves a visible hole before the next path
+  // element (e.g. a rounded corner arc). Solve N*dash + (N-1)*gap = dist for
+  // integer N, then scale dash & gap uniformly to fit exactly.
+  const period = dash + gap;
+  const N = Math.max(1, Math.round((dist + gap) / period));
+  const scale = dist / (N * dash + (N - 1) * gap);
+  const d = dash * scale;
+  const step = period * scale;
+
+  for (let i = 0; i < N; i++) {
+    const start = i * step;
+    g.moveTo(x1 + ux * start, y1 + uy * start);
+    g.lineTo(x1 + ux * (start + d), y1 + uy * (start + d));
   }
 }
 

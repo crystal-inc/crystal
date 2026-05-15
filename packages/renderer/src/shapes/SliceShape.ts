@@ -6,10 +6,10 @@ import { drawDashedRoundedPath } from './helpers';
 
 /** Figma slice orange (#FF7262). */
 const SLICE_OUTLINE_COLOR = 0xff7262;
-const SLICE_DASH = 4;
-const SLICE_GAP = 4;
+const SLICE_DASH = 10;
+const SLICE_GAP = 5;
 const SLICE_THICKNESS = 1;
-const SLICE_CORNER_RADIUS = 4;
+const SLICE_CORNER_RADIUS = 6;
 
 /**
  * Renders a slice as a dashed-outline-only rectangle with rounded corners.
