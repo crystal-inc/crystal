@@ -107,9 +107,12 @@ describe('applyVariable — sizing/color parity', () => {
   });
 
   // Coverage matrix: every dimension source × bind to width → transform.width
-  // ends up in px via the same code path the picker uses.
+  // ends up in px via the same code path the picker uses. SceneGraph pixel-snaps
+  // transform writes (roundTransform), so the stored width is Math.round(expectedPx)
+  // — sub-pixel resolutions like "50%" → 0.5 land as 1.
   describe.each(DIMENSION_CASES)('binding sizing source "$source" → transform.width', ({ source, expectedPx }) => {
-    it(`writes ${expectedPx} to width`, () => {
+    const expectedWidth = Math.round(expectedPx);
+    it(`writes ${expectedWidth} to width`, () => {
       const page = doc.getPages()[0]!;
       doc.variableStore.setVariable('s', 'width.token', {
         name: 'width.token',
@@ -124,7 +127,7 @@ describe('applyVariable — sizing/color parity', () => {
         target: { kind: 'transform', field: 'width' },
       });
 
-      expect(page.sceneGraph.getNode(rect.id)?.components.transform.width).toBe(expectedPx);
+      expect(page.sceneGraph.getNode(rect.id)?.components.transform.width).toBe(expectedWidth);
     });
   });
 
