@@ -41,6 +41,14 @@ export interface SceneGraphLike {
   // --- Writes ---
   addNode(node: BaseNode, parentId?: string | null, index?: number): void;
   removeNode(id: string): void;
+  /**
+   * Delete only this node's own Y.Map entry — does NOT traverse or delete
+   * descendants. Safe to call when all children have already been moved away
+   * (e.g. inside `unwrapContainer`), including inside an outer Yjs transaction
+   * where the `byParent` shadow index is stale and `removeNode` would
+   * incorrectly collect already-reparented children.
+   */
+  removeNodeOnly(id: string): void;
   moveNode(id: string, newParentId: string | null, index?: number): void;
   reorderChildren(parentId: string, newOrder: readonly string[]): void;
   updateNode(id: string, partial: Partial<Pick<BaseNode, 'name'>>): void;

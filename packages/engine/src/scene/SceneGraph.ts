@@ -299,6 +299,20 @@ export class SceneGraph {
     });
   }
 
+  /**
+   * Delete only this node's own Y.Map entry without traversing descendants.
+   * Use this in place of `removeNode` when all children have already been
+   * moved away (e.g. `unwrapContainer`) — especially when running inside an
+   * outer Yjs transaction where the `byParent` shadow index hasn't been
+   * rebuilt yet and `collectDescendants` would return stale results.
+   */
+  removeNodeOnly(id: string): void {
+    this.assertNotNotifying('removeNodeOnly');
+    transact(this.ydoc, this.origin, () => {
+      if (this.yNodes.has(id)) this.yNodes.delete(id);
+    });
+  }
+
   moveNode(id: string, newParentId: string | null, index?: number): void {
     this.assertNotNotifying('moveNode');
     transact(this.ydoc, this.origin, () => {
