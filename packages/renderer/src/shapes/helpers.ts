@@ -560,5 +560,9 @@ export function drawDashedRoundedPath(
     );
   }
 
-  g.stroke({ color, width: thickness });
+  // `cap: 'round'` extends each sub-path's ends by thickness/2 with a
+  // semicircle. Adjacent sub-paths (dashed segment ↔ corner bezier) share an
+  // endpoint, so the caps overlap and close the sub-pixel antialias seam that
+  // would otherwise show as a hairline gap.
+  g.stroke({ color, width: thickness, cap: 'round' });
 }
