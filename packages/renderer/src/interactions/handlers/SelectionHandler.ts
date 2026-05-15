@@ -1,7 +1,7 @@
-import { screenToWorld } from '@repo/engine/geometry';
+import { screenToWorld, screenDistanceToWorld } from '@repo/engine/geometry';
 import { hitTest, resolveComponentHitTarget } from '@repo/engine/scene';
 import { getNodeWorldBounds } from '@repo/engine/geometry';
-import { hasComponent } from '@repo/engine/nodes';
+import { getEditingConfig, hasComponent } from '@repo/engine/nodes';
 import type { EngineContext } from '../../core/EnginePlugin';
 import type { InteractionMode } from '../../types';
 import { BaseInputHandler } from '../InteractionLayer';
@@ -11,7 +11,7 @@ import { CornerRadiusInteraction } from '../gestures/CornerRadiusInteraction';
 import { TransformInteraction } from '../gestures/TransformInteraction';
 import { NodeDragInteraction } from '../gestures/NodeDragInteraction/_NodeDragInteraction';
 import { MarqueeInteraction, type MarqueeState } from '../gestures/MarqueeInteraction';
-import { DOUBLE_CLICK_THRESHOLD } from '../../config';
+import { DOUBLE_CLICK_THRESHOLD, SLICE_OUTLINE_HIT_PX } from '../../config';
 
 export class SelectionHandler extends BaseInputHandler {
   readonly name = 'selection';
@@ -56,9 +56,21 @@ export class SelectionHandler extends BaseInputHandler {
     const textEditing = this.context.textEditing;
     const editingState = this.context.state.getEditingState();
 
-    // Hit test — raw hit is deepest node, resolved bubbles up to ComponentSet
+    // Hit test — raw hit is deepest node, resolved bubbles up to ComponentSet.
+    // Pass the current selection as `fullHitIds` so an already-selected slice
+    // counts as fully hittable: a click anywhere inside its bounds keeps it
+    // selected (and lets NodeDragInteraction grab it for a move) instead of
+    // falling through to the underlying node.
     const graph = this.context.state.getGraph();
-    const rawHitId = hitTest(graph, worldPoint, (id) => getNodeWorldBounds(graph, id));
+    const sliceTolerance = screenDistanceToWorld(SLICE_OUTLINE_HIT_PX, viewport);
+    const { selectedIds } = this.context.state.getSelection();
+    const rawHitId = hitTest(
+      graph,
+      worldPoint,
+      (id) => getNodeWorldBounds(graph, id),
+      sliceTolerance,
+      selectedIds,
+    );
     const resolvedHitId = rawHitId ? resolveComponentHitTarget(graph, rawHitId) : null;
 
     // Track click count for double/triple click (based on resolved ID for consistency)
@@ -98,7 +110,7 @@ export class SelectionHandler extends BaseInputHandler {
       this.context.state.select([hitNodeId]);
 
       const node = graph.getNode(hitNodeId);
-      if (node?.type === 'text' && textEditing) {
+      if (node && getEditingConfig(node).textEditable && textEditing) {
         textEditing.enterEditing(hitNodeId);
         return;
       }

@@ -91,6 +91,11 @@ export type PathNode = BaseNode & {
   };
 };
 
+export type SliceNode = BaseNode & {
+  type: 'slice';
+  components: NodeComponents;
+};
+
 export type SceneNode =
   | FrameNode
   | RectNode
@@ -99,4 +104,5 @@ export type SceneNode =
   | LineNode
   | ArrowNode
   | ImageNode
-  | PathNode;
+  | PathNode
+  | SliceNode;

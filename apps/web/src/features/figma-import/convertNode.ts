@@ -32,10 +32,10 @@ const FRAME_TYPES = new Set([
   'SECTION_OVERLAY',
 ]);
 
-const SKIP_TYPES = new Set(['SLICE', 'CONNECTOR', 'NONE']);
+const SKIP_TYPES = new Set(['CONNECTOR', 'NONE']);
 
 function mapNodeType(figmaType: string, nc: NodeChange, hasChildren: boolean): NodeType | null {
-  // SLICE / CONNECTOR / NONE: engine has no equivalent
+  // CONNECTOR / NONE: engine has no equivalent
   if (SKIP_TYPES.has(figmaType)) return null;
 
   // INSTANCE: instance metadata filled in by Pass 2 (resolveInstances).
@@ -49,6 +49,8 @@ function mapNodeType(figmaType: string, nc: NodeChange, hasChildren: boolean): N
   if (hasChildren) return 'frame';
 
   if (hasImageFill(nc.fillPaints) || hasImageFill(nc.backgroundPaints)) return 'image';
+
+  if (figmaType === 'SLICE') return 'slice';
 
   if (figmaType === 'RECTANGLE' || figmaType === 'ROUNDED_RECTANGLE') return 'rect';
   if (figmaType === 'ELLIPSE') return 'ellipse';
@@ -137,6 +139,7 @@ function resolveImageSrc(nc: NodeChange, blobs: FigmaBlob[], zipImages: Map<stri
 function processNode(
   treeNode: FigmaTreeNode,
   parentId: string | null,
+  parentWorldOffset: { x: number; y: number },
   parentFigmaType: string | null,
   blobs: FigmaBlob[],
   zipImages: Map<string, Uint8Array>,
@@ -154,7 +157,20 @@ function processNode(
   // Override id and set metadata
   node.id = generateId();
   node.name = nc.name ?? nodeType;
-  node.parentId = parentId;
+
+  // Slice must live at the document root — promote out of any Figma parent and
+  // convert its local transform to absolute world coords using the accumulated
+  // parent offset. Other node types keep their parent-relative position.
+  if (nodeType === 'slice') {
+    node.parentId = null;
+    node.components.transform = {
+      ...node.components.transform,
+      x: transform.x + parentWorldOffset.x,
+      y: transform.y + parentWorldOffset.y,
+    };
+  } else {
+    node.parentId = parentId;
+  }
 
   ncMap.set(node.id, nc);
   const ownKey = guidKey(nc.guid);
@@ -250,8 +266,12 @@ function processNode(
   // processNode; the scene graph resolves the child list from parent links,
   // so we only need to record clipContent + layout on the parent.
   if (node.components.children) {
+    const childWorldOffset = {
+      x: parentWorldOffset.x + transform.x,
+      y: parentWorldOffset.y + transform.y,
+    };
     for (const child of treeNode.children) {
-      processNode(child, node.id, treeNode.type, blobs, zipImages, allNodes, guidMap, ncMap);
+      processNode(child, node.id, childWorldOffset, treeNode.type, blobs, zipImages, allNodes, guidMap, ncMap);
     }
     const layout = convertLayout(nc);
     node.components.children = {
@@ -296,9 +316,19 @@ export function convertFigmaTree(
   // Pass 1 — build engine nodes, register Figma guids against engine ids,
   // synthetically wrap standalone COMPONENT/SYMBOL in a ComponentSet.
   for (const child of canvasChildren) {
-    const id = processNode(child, null, null, blobs, zipImages, nodes, guidMap, ncMap);
+    const id = processNode(child, null, { x: 0, y: 0 }, null, blobs, zipImages, nodes, guidMap, ncMap);
     if (id) {
       rootIds.push(id);
+    }
+  }
+
+  // Pass 1 cleanup — slices that were nested in Figma got flattened to root
+  // inside processNode (parentId = null + absolute transform). Their ids
+  // weren't surfaced via processNode's return (the recursive call discards it),
+  // so collect them here. importFigFile.ts traverses starting from rootIds.
+  for (const node of nodes) {
+    if (node.type === 'slice' && !rootIds.includes(node.id)) {
+      rootIds.push(node.id);
     }
   }
 

@@ -11,6 +11,9 @@ export const PIXEL_GRID_MIN_SPACING = 8;
 export const SELECTION_HANDLE_SIZE = 8;
 export const SELECTION_ROTATE_ZONE = 20;
 
+/** Screen-space tolerance (px) for hit-testing a slice's dashed outline. */
+export const SLICE_OUTLINE_HIT_PX = 6;
+
 // Corner radius
 export const CORNER_RADIUS_HANDLE_RADIUS = 3.5;
 export const CORNER_RADIUS_HANDLE_HIT = 6;

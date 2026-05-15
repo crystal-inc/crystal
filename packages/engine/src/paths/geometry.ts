@@ -1,5 +1,6 @@
 import type { PathVertex, SubPath, BaseNode } from '../nodes/types';
 import { hasComponent } from '../nodes/guards';
+import { getGeometryConfig } from '../nodes/typeConfig';
 import { rectToSubPath, ellipseToSubPath, lineToSubPath } from './conversion';
 
 export interface PathBounds {
@@ -70,19 +71,13 @@ export function normalizeSubPaths(subPaths: SubPath[], bounds: PathBounds): void
 
 /** Extract SubPaths from any node type (path, rect, ellipse, line, arrow) */
 export function nodeToSubPaths(node: BaseNode): SubPath[] {
-  if (hasComponent(node, 'path')) {
-    return node.components.path.subPaths;
-  }
   const t = node.components.transform;
   const rect = { x: 0, y: 0, width: t.width, height: t.height };
-  if (node.type === 'rect' || node.type === 'frame') {
-    return [rectToSubPath(rect)];
+  switch (getGeometryConfig(node).primitive) {
+    case 'rect':     return [rectToSubPath(rect)];
+    case 'ellipse':  return [ellipseToSubPath(rect)];
+    case 'polyline': return hasComponent(node, 'points') ? [lineToSubPath(node.components.points.points)] : [];
+    case 'path':     return hasComponent(node, 'path') ? node.components.path.subPaths : [];
+    case 'none':     return [];
   }
-  if (node.type === 'ellipse') {
-    return [ellipseToSubPath(rect)];
-  }
-  if (hasComponent(node, 'points')) {
-    return [lineToSubPath(node.components.points.points)];
-  }
-  return [];
 }

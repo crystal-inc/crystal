@@ -1,5 +1,6 @@
 import { Graphics } from 'pixi.js';
 import type { PathVertex } from '@repo/engine/nodes';
+import { screenDistanceToWorld } from '@repo/engine/geometry';
 import type { EngineContext } from '../core/EnginePlugin';
 import type { DirtyFlags } from '../types';
 import { BaseRenderer } from './RenderingLayer';
@@ -149,8 +150,8 @@ export class PenPreviewRenderer extends BaseRenderer {
         x: cursorWorld.x - parentOffset.x,
         y: cursorWorld.y - parentOffset.y,
       };
-      const hintDist = HINT_DIST / viewport.scale;
-      const connectDist = CONNECT_DIST / viewport.scale;
+      const hintDist = screenDistanceToWorld(HINT_DIST, viewport);
+      const connectDist = screenDistanceToWorld(CONNECT_DIST, viewport);
       for (const v of allVertices) {
         const dist = Math.hypot(cursorLocal.x - v.x, cursorLocal.y - v.y);
         if (dist < hintDist) {

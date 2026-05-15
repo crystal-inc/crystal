@@ -454,3 +454,145 @@ export function drawNodeRect(g: Graphics, node: BaseNode): void {
   const cs = node.components.cornerSmoothing?.cornerSmoothing ?? 0;
   drawRoundedRect(g, 0, 0, width, height, cr, cs);
 }
+
+export interface DashedRoundedPathOptions {
+  dash: number;
+  gap: number;
+  cornerRadius: number;
+  color: number;
+  thickness: number;
+  /**
+   * When set, `dash`, `gap`, `cornerRadius` and `thickness` are treated as
+   * screen-space pixels and divided by this scale internally to produce
+   * world-space units. Pass `viewport.scale` to make the outline keep a
+   * constant visual size across zoom levels. Without it (default), values are
+   * interpreted as world units.
+   */
+  viewportScale?: number;
+}
+
+function drawDashedSegment(
+  g: Graphics,
+  x1: number, y1: number,
+  x2: number, y2: number,
+  dash: number, gap: number,
+): void {
+  const dx = x2 - x1;
+  const dy = y2 - y1;
+  const dist = Math.sqrt(dx * dx + dy * dy);
+  if (dist < 1) return;
+  const ux = dx / dist;
+  const uy = dy / dist;
+
+  // Pattern: half-dash · gap · full-dash · gap · … · gap · half-dash
+  // Two half-dashes equal one full dash → total = (N+1)·(dash+gap) scaled to
+  // fit `dist`. Tapered ends keep the dashes near corner arcs visually small
+  // so the corner reads as the dominant rounded shape.
+  const period = dash + gap;
+  const N = Math.max(0, Math.round(dist / period) - 1);
+  const scale = dist / ((N + 1) * period);
+  const fullDash = dash * scale;
+  const halfDash = fullDash / 2;
+  const gapLen = gap * scale;
+
+  g.moveTo(x1, y1);
+  g.lineTo(x1 + ux * halfDash, y1 + uy * halfDash);
+
+  let pos = halfDash + gapLen;
+  for (let i = 0; i < N; i++) {
+    g.moveTo(x1 + ux * pos, y1 + uy * pos);
+    g.lineTo(x1 + ux * (pos + fullDash), y1 + uy * (pos + fullDash));
+    pos += fullDash + gapLen;
+  }
+
+  g.moveTo(x1 + ux * (dist - halfDash), y1 + uy * (dist - halfDash));
+  g.lineTo(x2, y2);
+}
+
+/**
+ * KAPPA = 4/3 · tan(π/8) — standard cubic-Bezier control-point offset for a
+ * mathematically near-perfect 90° quarter-circle. Used in lieu of `arcTo`
+ * (which tessellates with visible faceting at thin strokes / small radii).
+ *
+ * Optimized for 90° corners; both consumers (slice rect + component-set
+ * union outline) are rectilinear so this is exact. For arbitrary corner
+ * angles use 4/3 · tan(arcAngle / 4).
+ */
+const QUARTER_ARC_KAPPA = (4 / 3) * Math.tan(Math.PI / 8);
+
+/**
+ * Strokes a closed polygon with dashed straight edges joined by smooth
+ * rounded corners (cubic Bezier). Each corner's radius is clamped to half the
+ * shorter of its two adjacent edges. Strokes once at the end.
+ *
+ * Edge math is Euclidean so non-rectilinear polygons work too, but corner
+ * smoothness is exact only for 90° corners (see `QUARTER_ARC_KAPPA`).
+ */
+export function drawDashedRoundedPath(
+  g: Graphics,
+  points: { x: number; y: number }[],
+  opts: DashedRoundedPathOptions,
+): void {
+  const n = points.length;
+  if (n < 3) return;
+  const { color, viewportScale = 1 } = opts;
+  const dash = opts.dash / viewportScale;
+  const gap = opts.gap / viewportScale;
+  const cornerRadius = opts.cornerRadius / viewportScale;
+  const thickness = opts.thickness / viewportScale;
+
+  // Precompute every corner's arc endpoints + radius. Each edge connects two
+  // consecutive corners, so all arcs must be known before any edge can be emitted.
+  const arcs = points.map((curr, i) => {
+    const prev = points[(i - 1 + n) % n]!;
+    const next = points[(i + 1) % n]!;
+    const dxIn = curr.x - prev.x;
+    const dyIn = curr.y - prev.y;
+    const dxOut = next.x - curr.x;
+    const dyOut = next.y - curr.y;
+    const lenIn = Math.sqrt(dxIn * dxIn + dyIn * dyIn);
+    const lenOut = Math.sqrt(dxOut * dxOut + dyOut * dyOut);
+    const cr = Math.min(cornerRadius, lenIn / 2, lenOut / 2);
+    return {
+      start: { x: curr.x - (dxIn / lenIn) * cr, y: curr.y - (dyIn / lenIn) * cr },
+      end: { x: curr.x + (dxOut / lenOut) * cr, y: curr.y + (dyOut / lenOut) * cr },
+      cr,
+    };
+  });
+
+  // Each corner sub-path is: tangent tail → bezier curve → tangent tail. Tails
+  // extend by `tail` (thickness/2) along the adjacent edge direction, so they
+  // overlap geometrically with the butt-capped half-dashes that meet the
+  // corner. The overlap is collinear with the dash, so it merges invisibly
+  // and there's no sideways protrusion — which is why this works where a
+  // `cap: 'square'` on the entire stroke doesn't.
+  const tail = thickness / 2;
+  for (let i = 0; i < n; i++) {
+    const corner = points[i]!;
+    const arc = arcs[i]!;
+    const nextArc = arcs[(i + 1) % n]!;
+    const tailRatio = tail / arc.cr;
+
+    g.moveTo(
+      arc.start.x - tailRatio * (corner.x - arc.start.x),
+      arc.start.y - tailRatio * (corner.y - arc.start.y),
+    );
+    g.lineTo(arc.start.x, arc.start.y);
+    g.bezierCurveTo(
+      arc.start.x + (corner.x - arc.start.x) * QUARTER_ARC_KAPPA,
+      arc.start.y + (corner.y - arc.start.y) * QUARTER_ARC_KAPPA,
+      arc.end.x + (corner.x - arc.end.x) * QUARTER_ARC_KAPPA,
+      arc.end.y + (corner.y - arc.end.y) * QUARTER_ARC_KAPPA,
+      arc.end.x,
+      arc.end.y,
+    );
+    g.lineTo(
+      arc.end.x + tailRatio * (arc.end.x - corner.x),
+      arc.end.y + tailRatio * (arc.end.y - corner.y),
+    );
+
+    drawDashedSegment(g, arc.end.x, arc.end.y, nextArc.start.x, nextArc.start.y, dash, gap);
+  }
+
+  g.stroke({ color, width: thickness });
+}

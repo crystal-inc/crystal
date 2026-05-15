@@ -1,11 +1,15 @@
 import { describe, it, expect } from 'vitest';
 import { hasComponent } from '../../src/nodes/guards';
+import { canAcceptChild } from '../../src/nodes/typeConfig';
 import type { BaseNode } from '../../src/nodes/types';
 
-function makeNode(overrides: Partial<BaseNode['components']> = {}): BaseNode {
+function makeNode(
+  overrides: Partial<BaseNode['components']> = {},
+  type: BaseNode['type'] = 'rect',
+): BaseNode {
   return {
     id: 'test',
-    type: 'rect',
+    type,
     name: 'Test',
     parentId: null,
     components: {
@@ -72,5 +76,168 @@ describe('component guards', () => {
     expect(hasComponent(node, 'component')).toBe(false);
     expect(hasComponent(node, 'componentSet')).toBe(false);
     expect(hasComponent(node, 'instance')).toBe(false);
+  });
+});
+
+describe('canAcceptChild — slice rules', () => {
+  it('slice cannot accept any child', () => {
+    const slice = makeNode({}, 'slice');
+    const rect = makeNode();
+    expect(canAcceptChild(slice, rect)).toBe(false);
+  });
+
+  it('slice cannot be parented to a frame (root-only)', () => {
+    const frame = makeNode({ children: { clipContent: true, layout: null } }, 'frame');
+    const slice = makeNode({}, 'slice');
+    expect(canAcceptChild(frame, slice)).toBe(false);
+  });
+
+  it('slice cannot be parented to a rect either', () => {
+    const rect = makeNode();
+    const slice = makeNode({}, 'slice');
+    expect(canAcceptChild(rect, slice)).toBe(false);
+  });
+});
+
+describe('canAcceptChild — frame happy paths', () => {
+  function makeFrame(id = 'frame'): BaseNode {
+    return {
+      ...makeNode({ children: { clipContent: true, layout: null } }, 'frame'),
+      id,
+    };
+  }
+
+  it('frame accepts a plain rect', () => {
+    expect(canAcceptChild(makeFrame(), makeNode())).toBe(true);
+  });
+
+  it('frame accepts a nested frame', () => {
+    expect(canAcceptChild(makeFrame('outer'), makeFrame('inner'))).toBe(true);
+  });
+});
+
+describe('canAcceptChild — component/variant rules', () => {
+  function makeFrame(id = 'frame'): BaseNode {
+    return {
+      ...makeNode({ children: { clipContent: true, layout: null } }, 'frame'),
+      id,
+    };
+  }
+
+  function makeComponentSet(id: string): BaseNode {
+    return {
+      ...makeNode(
+        {
+          children: { clipContent: true, layout: null },
+          component: { isComponent: true },
+          componentSet: { defaultVariantId: 'v1' },
+        },
+        'frame',
+      ),
+      id,
+    };
+  }
+
+  function makeVariant(id: string, parentId: string): BaseNode {
+    return {
+      ...makeNode(
+        { children: { clipContent: true, layout: null }, component: { isComponent: true } },
+        'frame',
+      ),
+      id,
+      parentId,
+    };
+  }
+
+  it('componentSet accepts its own variant (parentId === set.id)', () => {
+    const set = makeComponentSet('set-1');
+    const variant = makeVariant('v1', 'set-1');
+    expect(canAcceptChild(set, variant)).toBe(true);
+  });
+
+  it('componentSet rejects a foreign variant', () => {
+    const set = makeComponentSet('set-1');
+    const foreign = makeVariant('v2', 'set-2');
+    expect(canAcceptChild(set, foreign)).toBe(false);
+  });
+
+  it('frame rejects a bare variant (variants must live inside a componentSet)', () => {
+    const variant = makeVariant('v1', 'set-1');
+    expect(canAcceptChild(makeFrame(), variant)).toBe(false);
+  });
+
+  it('frame accepts a componentSet (carries both markers but is a top-level container)', () => {
+    expect(canAcceptChild(makeFrame(), makeComponentSet('set-1'))).toBe(true);
+  });
+});
+
+describe('canAcceptChild — instance rules', () => {
+  function makeFrame(id = 'frame'): BaseNode {
+    return {
+      ...makeNode({ children: { clipContent: true, layout: null } }, 'frame'),
+      id,
+    };
+  }
+
+  // Production: instances are frame-type nodes with the `instance` component.
+  function makeInstance(id: string, mainComponentId: string): BaseNode {
+    return {
+      ...makeNode(
+        { instance: { mainComponentId, activeVariantId: 'v1' } },
+        'frame',
+      ),
+      id,
+    };
+  }
+
+  it('instance is read-only (cannot accept any child) — blocked by acceptsChildren:none on the instance component', () => {
+    const inst = makeInstance('i1', 'set-1');
+    expect(canAcceptChild(inst, makeNode())).toBe(false);
+  });
+
+  it('frame accepts an instance referencing an unrelated set', () => {
+    const frame = makeFrame('frame');
+    const inst = makeInstance('i1', 'set-1');
+    expect(canAcceptChild(frame, inst)).toBe(true);
+  });
+
+  it('cycle prevention: instance cannot be dropped into a descendant of its own source set', () => {
+    // Layout:  set-1 (componentSet) > inner-frame
+    // Try to drop an instance of set-1 into inner-frame — must be blocked
+    // even though inner-frame itself is just a plain frame.
+    const inner = makeFrame('inner-frame');
+    const set: BaseNode = {
+      ...makeNode(
+        {
+          children: { clipContent: true, layout: null },
+          component: { isComponent: true },
+          componentSet: { defaultVariantId: 'v1' },
+        },
+        'frame',
+      ),
+      id: 'set-1',
+    };
+    const inst = makeInstance('i1', 'set-1');
+    const getAncestors = (): BaseNode[] => [set];
+    expect(canAcceptChild(inner, inst, getAncestors)).toBe(false);
+  });
+
+  it('cycle prevention: instance whose source is referenced only by a descendant is blocked', () => {
+    // Child wraps an instance whose source set is the parent we're dropping into.
+    const set: BaseNode = {
+      ...makeNode(
+        {
+          children: { clipContent: true, layout: null },
+          component: { isComponent: true },
+          componentSet: { defaultVariantId: 'v1' },
+        },
+        'frame',
+      ),
+      id: 'set-1',
+    };
+    const wrapper = makeFrame('wrapper');
+    const descendant = makeInstance('desc', 'set-1');
+    const getDescendants = (_id: string): BaseNode[] => [descendant];
+    expect(canAcceptChild(set, wrapper, undefined, getDescendants)).toBe(false);
   });
 });

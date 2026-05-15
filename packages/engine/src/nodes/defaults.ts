@@ -108,6 +108,8 @@ export function getNodeDefaults(type: string): Partial<NodeComponents> {
         image: { src: '', fit: 'fill' },
         effects: { effects: [] },
       };
+    case 'slice':
+      return {};
     default:
       return {};
   }

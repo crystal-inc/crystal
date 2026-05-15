@@ -1,5 +1,5 @@
 import { BlurFilter, Container, Graphics, type Filter } from 'pixi.js';
-import type { BaseNode } from '@repo/engine/nodes';
+import { getGeometryConfig, type BaseNode } from '@repo/engine/nodes';
 import { rgbaToPixi, BLACK, WHITE, type RGBA, type Effect } from '@repo/paint';
 import { drawRoundedRect } from './helpers';
 
@@ -11,20 +11,22 @@ function drawShadowShape(g: Graphics, node: BaseNode, color: RGBA): void {
   g.clear();
   const { width: w, height: h } = node.components.transform;
 
-  switch (node.type) {
+  switch (getGeometryConfig(node).primitive) {
     case 'ellipse': {
       const rx = w / 2;
       const ry = h / 2;
       g.ellipse(rx, ry, rx, ry);
       break;
     }
-    case 'rect':
-    case 'frame': {
+    case 'rect': {
       const cr = node.components.cornerRadius?.cornerRadius ?? 0;
       const cs = node.components.cornerSmoothing?.cornerSmoothing ?? 0;
       drawRoundedRect(g, 0, 0, w, h, cr, cs);
       break;
     }
+    case 'polyline':
+    case 'path':
+    case 'none':
     default: {
       g.rect(0, 0, w, h);
       break;

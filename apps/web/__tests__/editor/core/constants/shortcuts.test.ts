@@ -21,6 +21,7 @@ describe('SHORTCUTS', () => {
     expect(toolIds).toContain('text')
     expect(toolIds).toContain('pen')
     expect(toolIds).toContain('comment')
+    expect(toolIds).toContain('slice')
   })
 })
 
@@ -35,6 +36,7 @@ describe('SHORTCUT_KEYS', () => {
     expect(SHORTCUT_KEYS['text']).toEqual(['T'])
     expect(SHORTCUT_KEYS['pen']).toEqual(['P'])
     expect(SHORTCUT_KEYS['comment']).toEqual(['C'])
+    expect(SHORTCUT_KEYS['slice']).toEqual(['S'])
   })
 
   it('includes modifiers for image shortcut', () => {

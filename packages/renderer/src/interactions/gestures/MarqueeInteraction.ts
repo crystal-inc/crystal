@@ -7,7 +7,8 @@
  * The rectangle itself is rendered by RenderLoop via the `marquee` getter
  * on SelectionHandler.
  */
-import { getIntersectionArea, getNodeWorldBounds, type Bounds, type Point } from '@repo/engine/geometry';
+import { getIntersectionArea, getNodeWorldBounds, marqueeOverlapsOutline, type Bounds, type Point } from '@repo/engine/geometry';
+import { getHitTestConfig } from '@repo/engine/nodes';
 import type { EngineContext } from '../../core/EnginePlugin';
 import type { CanvasInteraction } from '../CanvasInteraction';
 import { MIN_DRAG_THRESHOLD } from '../../config';
@@ -92,10 +93,12 @@ export class MarqueeInteraction implements CanvasInteraction {
     const marqueeBounds: Bounds = { x: mx, y: my, width: mw, height: mh };
     const intersecting: string[] = [];
 
-    for (const [id] of allNodes) {
-      if (getIntersectionArea(getNodeWorldBounds(graph, id), marqueeBounds) > 0) {
-        intersecting.push(id);
-      }
+    for (const [id, node] of allNodes) {
+      const nodeBounds = getNodeWorldBounds(graph, id);
+      const selected = getHitTestConfig(node).outlineOnly
+        ? marqueeOverlapsOutline(nodeBounds, marqueeBounds)
+        : getIntersectionArea(nodeBounds, marqueeBounds) > 0;
+      if (selected) intersecting.push(id);
     }
 
     const merged = new Set(this.previousSelection);

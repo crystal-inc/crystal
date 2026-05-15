@@ -1,3 +1,4 @@
+import { getParentingConfig } from '@repo/engine/nodes';
 import type { EngineContext } from '../../../core/EnginePlugin';
 
 /**
@@ -19,7 +20,7 @@ export class DropHighlight {
       return;
     }
     const node = this.context.state.getGraph().getNode(frameId);
-    this.context.state.setDropTargetFrame(node?.type === 'frame' ? frameId : null);
+    this.context.state.setDropTargetFrame(node && getParentingConfig(node).acceptsChildren ? frameId : null);
   }
 
   destroy(): void {

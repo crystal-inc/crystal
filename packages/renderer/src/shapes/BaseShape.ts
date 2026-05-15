@@ -52,6 +52,15 @@ export abstract class BaseShape {
     }
   }
 
+  /**
+   * Subclasses return `true` if their rendering depends on `viewport.scale` —
+   * e.g. screen-stable outlines that must redraw when the user zooms. Default
+   * `false` lets pure world-space shapes skip the extra work.
+   */
+  isViewportScaleDependent(): boolean {
+    return false;
+  }
+
   protected onCreate(): void { this.redraw(); }
   protected onUpdate(): void { this.redraw(); }
   protected onDestroy(): void {}

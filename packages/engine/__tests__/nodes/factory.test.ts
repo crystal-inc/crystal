@@ -123,3 +123,27 @@ describe('createImageNode', () => {
     expect(node.components.transform.height).toBe(400);
   });
 });
+
+describe('createNode("slice")', () => {
+  it('creates a slice with only transform + appearance components', () => {
+    const slice = createNode('slice', { x: 10, y: 20, width: 100, height: 50 });
+    expect(slice.type).toBe('slice');
+    expect(slice.name).toBe('slice');
+    expect(slice.components.transform).toEqual({
+      x: 10, y: 20, width: 100, height: 50, rotation: 0,
+    });
+    expect(slice.components.appearance).toEqual({
+      opacity: 1, visible: true, locked: false, blendMode: 'normal',
+    });
+    expect(slice.components.fills).toBeUndefined();
+    expect(slice.components.strokes).toBeUndefined();
+    expect(slice.components.cornerRadius).toBeUndefined();
+    expect(slice.components.children).toBeUndefined();
+    expect(slice.components.effects).toBeUndefined();
+  });
+
+  it('default parentId is null', () => {
+    const slice = createNode('slice');
+    expect(slice.parentId).toBeNull();
+  });
+});

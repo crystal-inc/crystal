@@ -130,6 +130,10 @@ export class FakeShape {
     this.destroyCount++;
     this.container.destroy({ children: true });
   }
+
+  isViewportScaleDependent(): boolean {
+    return false;
+  }
 }
 
 /**

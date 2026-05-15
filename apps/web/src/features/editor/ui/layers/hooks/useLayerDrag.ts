@@ -1,6 +1,7 @@
 import { useState, useMemo, useCallback } from 'react'
 import { useWindowEvent } from '@repo/shared/react'
 import type { DragEndEvent } from '@repo/ui-kit/list/drag'
+import { canAcceptChild } from '@repo/engine/nodes'
 import { useSceneStore, requireGraph } from '@/features/editor/core/stores/scene'
 import { trySetEscapeLock, trySetEnterLock } from '@/features/editor/core/operations/locks'
 import { moveNodePreservingWorldPosition } from '@/features/editor/core/operations/moveNode'
@@ -75,6 +76,19 @@ export function useLayerDrag(setCollapsedIds: (fn: (prev: Set<string>) => Set<st
         getNodeParentId: (id) => requireGraph().getNode(id)?.parentId ?? null,
         getDescendantIds: (id) =>
           useSceneStore.getState().getDescendants(id).map((d) => d.id),
+        canDrop: (sourceId, newParentId) => {
+          if (newParentId === null) return true; // root always accepts
+          const graph = requireGraph();
+          const source = graph.getNode(sourceId);
+          const parent = graph.getNode(newParentId);
+          if (!source || !parent) return false;
+          return canAcceptChild(
+            parent,
+            source,
+            () => graph.getAncestors(newParentId),
+            (id) => graph.getDescendants(id),
+          );
+        },
         rowAttribute: 'data-layer-id',
         onIntentChange: setIntent,
       }),

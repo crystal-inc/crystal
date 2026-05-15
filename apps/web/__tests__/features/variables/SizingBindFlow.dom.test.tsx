@@ -54,8 +54,11 @@ describe('binding sizing variable to a node width — full flow', () => {
     expect(stored?.components.transform.width).toBe(102);
   });
 
+  // SceneGraph pixel-snaps transform writes (roundTransform), so sub-pixel
+  // resolutions like "50%" → 0.5 land as Math.round(expectedPx) = 1.
   for (const { source, expectedPx } of DIMENSION_CASES) {
-    it(`source "${source}" lands as transform.width=${expectedPx}`, async () => {
+    const expectedWidth = Math.round(expectedPx);
+    it(`source "${source}" lands as transform.width=${expectedWidth}`, async () => {
       const { doc } = await renderWithDoc(<div />, {
         setup: (doc) => {
           doc.variableStore.addSet({
@@ -84,7 +87,7 @@ describe('binding sizing variable to a node width — full flow', () => {
       });
 
       const stored = page.sceneGraph.getNode(rect.id);
-      expect(stored?.components.transform.width).toBe(expectedPx);
+      expect(stored?.components.transform.width).toBe(expectedWidth);
       expect(stored?.components.variableBindings?.bindings).toMatchObject({
         'transform:width': { variablePath: 'asd.d' },
       });

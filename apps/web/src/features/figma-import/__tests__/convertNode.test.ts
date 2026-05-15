@@ -43,6 +43,14 @@ describe('convertFigmaTree — orphaned children on non-frame shapes', () => {
     expect(nodes.find((n) => n.type === 'text')).toBeDefined();
   });
 
+  it('imports a SLICE node as a slice (not skipped)', () => {
+    const slice = treeNode('SLICE', 'Export Slice');
+    const { nodes, rootIds } = convertFigmaTree([slice], [], new Map());
+    expect(rootIds).toHaveLength(1);
+    expect(nodes).toHaveLength(1);
+    expect(nodes[0].type).toBe('slice');
+  });
+
   it('preserves text children of an image-filled RECTANGLE (regression)', () => {
     // Image fill normally promotes the node to 'image', which has no
     // `children` component — children would be silently dropped. The

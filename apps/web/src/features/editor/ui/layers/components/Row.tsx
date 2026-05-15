@@ -1,4 +1,4 @@
-import { ChevronDown, Square, Circle, Type, Minus, ArrowRight, LayoutGrid, Component, Diamond, type LucideIcon, type LucideProps } from 'lucide-react';
+import { ChevronDown, Square, Circle, Type, Minus, ArrowRight, LayoutGrid, Component, Diamond, Scissors, type LucideIcon, type LucideProps } from 'lucide-react';
 import { useSceneActions } from '@/features/editor/core/hooks'
 import { requireGraph } from '@/features/editor/core/stores/scene'
 import { useSelectionStore } from '@/features/editor/core/stores/selection'
@@ -13,6 +13,7 @@ const TYPE_ICONS: Record<string, LucideIcon> = {
   text: Type,
   line: Minus,
   arrow: ArrowRight,
+  slice: Scissors,
 }
 
 interface NodeIcon {

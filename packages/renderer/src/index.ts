@@ -62,3 +62,4 @@ export { LineShape } from './shapes/LineShape';
 export { ArrowShape } from './shapes/ArrowShape';
 export { ImageShape } from './shapes/ImageShape';
 export { PathShape } from './shapes/PathShape';
+export { SliceShape } from './shapes/SliceShape';

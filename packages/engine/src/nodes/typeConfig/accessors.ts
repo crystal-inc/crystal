@@ -1,0 +1,80 @@
+import { hasComponent } from '../guards';
+import type { BaseNode, NodeType } from '../types';
+import {
+  COMPONENT_CONFIG,
+  COMPONENTS_WITH_VALIDATORS,
+  INERT_COMPONENTS,
+  PARENT_RESTRICTING_COMPONENTS,
+} from './componentRegistry';
+import { NODE_TYPE_CONFIG } from './typeRegistry';
+import type {
+  AutoLayoutConfig,
+  CreationConfig,
+  EditingConfig,
+  GeometryConfig,
+  HitTestConfig,
+  ParentingConfig,
+} from './types';
+
+// ── NodeTypeConfig accessors ────────────────────────────────────
+
+export function getHitTestConfig(node: BaseNode): HitTestConfig {
+  return NODE_TYPE_CONFIG[node.type].hitTest;
+}
+
+export function getParentingConfig(node: BaseNode): ParentingConfig {
+  return NODE_TYPE_CONFIG[node.type].parenting;
+}
+
+export function getGeometryConfig(node: BaseNode): GeometryConfig {
+  return NODE_TYPE_CONFIG[node.type].geometry;
+}
+
+export function getAutoLayoutConfig(node: BaseNode): AutoLayoutConfig {
+  return NODE_TYPE_CONFIG[node.type].autoLayout;
+}
+
+export function getCreationConfig(type: NodeType): CreationConfig {
+  return NODE_TYPE_CONFIG[type].creation;
+}
+
+export function getEditingConfig(node: BaseNode): EditingConfig {
+  return NODE_TYPE_CONFIG[node.type].editing;
+}
+
+export function getEditingConfigByType(type: NodeType): EditingConfig {
+  return NODE_TYPE_CONFIG[type].editing;
+}
+
+// ── Derived predicates ──────────────────────────────────────────
+
+export function isInertContainer(node: BaseNode): boolean {
+  for (const key of INERT_COMPONENTS) {
+    if (hasComponent(node, key)) return true;
+  }
+  return false;
+}
+
+export function canAcceptChild(
+  parent: BaseNode,
+  child: BaseNode,
+  getAncestors?: () => BaseNode[],
+  getDescendants?: (id: string) => BaseNode[],
+): boolean {
+  // 1. Type-static rules (NodeTypeConfig)
+  if (!getParentingConfig(parent).acceptsChildren) return false;
+  if (getParentingConfig(child).rootOnly) return false;
+
+  // 2. Parent-side component flags (acceptsChildren: 'none' = read-only)
+  for (const key of PARENT_RESTRICTING_COMPONENTS) {
+    if (hasComponent(parent, key)) return false;
+  }
+
+  // 3. Component-anchored validators (insertion rules + relational checks)
+  for (const key of COMPONENTS_WITH_VALIDATORS) {
+    if (COMPONENT_CONFIG[key].validate!({ parent, child, getAncestors, getDescendants })) {
+      return false;
+    }
+  }
+  return true;
+}
