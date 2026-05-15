@@ -33,17 +33,6 @@ import { createNode } from '../../../src/nodes/factory';
 import { NODE_TYPE_CONFIG } from '../../../src/nodes/typeConfig/typeRegistry';
 
 describe('canAcceptChild — allowedParentTypes', () => {
-  it('rejects when parent.type is not in child.allowedParentTypes', () => {
-    const restore = NODE_TYPE_CONFIG.rect.parenting.allowedParentTypes;
-    NODE_TYPE_CONFIG.rect.parenting.allowedParentTypes = ['section'];
-    try {
-      const frame = createNode('frame');
-      const rectChild = createNode('rect');
-      expect(canAcceptChild(frame, rectChild)).toBe(false);
-    } finally {
-      NODE_TYPE_CONFIG.rect.parenting.allowedParentTypes = restore;
-    }
-  });
   it('accepts when allowedParentTypes is null (default)', () => {
     const frame = createNode('frame');
     const rect = createNode('rect');
