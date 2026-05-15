@@ -1,10 +1,10 @@
-import { createNode, getEditingConfig, getParentingConfig, hasComponent, type SubPath } from '@repo/engine/nodes';
+import { createNode, getEditingConfig, hasComponent, type SubPath } from '@repo/engine/nodes';
 import {
   booleanUnion, booleanSubtract, booleanIntersect, booleanExclude,
   nodeToSubPaths, computeSubPathsBounds, normalizeSubPaths,
 } from '@repo/engine/paths';
 import { deepCloneSubtree } from '@repo/engine/scene';
-import { absorbOverlappingNodes } from '@repo/engine/operations';
+import { maybeAbsorbAfterPlace } from '@repo/engine/operations';
 
 import type { EngineContext } from '../core/EnginePlugin';
 
@@ -145,10 +145,7 @@ export function handlePaste(context: EngineContext): void {
 
     // If the pasted top-level clone absorbs siblings on place (e.g. a section),
     // sweep its new siblings so nearby nodes are pulled in.
-    const pastedNode = context.state.getGraph().getNode(clones[0]!.id);
-    if (pastedNode && getParentingConfig(pastedNode).absorbsSiblingsOnPlace) {
-      absorbOverlappingNodes(context.state.getGraph(), pastedNode.id);
-    }
+    maybeAbsorbAfterPlace(context.state.getGraph(), clones[0]!.id);
   }
 
   if (newIds.length > 0) {
