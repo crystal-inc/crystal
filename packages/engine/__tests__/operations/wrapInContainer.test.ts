@@ -35,4 +35,25 @@ describe('wrapInContainer', () => {
     const result = wrapInContainer(graph, [], 'frame');
     expect(result).toBeNull();
   });
+
+  it('preserves section default fill when wrapping (does not override)', () => {
+    const graph = createStandaloneSceneGraph();
+    const a = createNode('rect', { x: 0, y: 0, width: 50, height: 50 });
+    graph.addNode(a);
+
+    const sectionId = wrapInContainer(graph, [a.id], 'section');
+    const section = graph.getNode(sectionId!)!;
+    expect(section.components.fills?.fills).toHaveLength(1);
+    expect(section.components.fills?.fills[0]?.opacity).toBeLessThan(0.2);
+  });
+
+  it('clears default fills when wrapping into a frame (preserves existing wrap behavior)', () => {
+    const graph = createStandaloneSceneGraph();
+    const a = createNode('rect', { x: 0, y: 0, width: 50, height: 50 });
+    graph.addNode(a);
+
+    const frameId = wrapInContainer(graph, [a.id], 'frame');
+    const frame = graph.getNode(frameId!)!;
+    expect(frame.components.fills?.fills).toEqual([]);
+  });
 });
