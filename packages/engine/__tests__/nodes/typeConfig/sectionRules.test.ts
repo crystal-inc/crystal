@@ -40,6 +40,18 @@ describe('canAcceptChild — allowedParentTypes', () => {
   });
 });
 
+describe('parenting.absorbsSiblingsOnPlace', () => {
+  it('defaults to false', () => {
+    expect(DEFAULT_NODE_TYPE_CONFIG.parenting.absorbsSiblingsOnPlace).toBe(false);
+  });
+  it('is true for section', () => {
+    expect(NODE_TYPE_CONFIG.section.parenting.absorbsSiblingsOnPlace).toBe(true);
+  });
+  it('is false for frame', () => {
+    expect(NODE_TYPE_CONFIG.frame.parenting.absorbsSiblingsOnPlace).toBe(false);
+  });
+});
+
 describe('NODE_TYPE_CONFIG.section', () => {
   it('accepts children', () => {
     expect(NODE_TYPE_CONFIG.section.parenting.acceptsChildren).toBe(true);

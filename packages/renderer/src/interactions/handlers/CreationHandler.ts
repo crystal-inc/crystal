@@ -1,6 +1,6 @@
 import { screenToWorld, getParentWorldOffset } from '@repo/engine/geometry';
 import { findFrameAtPoint } from '@repo/engine/scene';
-import { canAcceptChild, createNode as engineCreateNode, getCreationConfig, getEditingConfigByType, type NodeType } from '@repo/engine/nodes';
+import { canAcceptChild, createNode as engineCreateNode, getCreationConfig, getEditingConfigByType, getParentingConfig, type NodeType } from '@repo/engine/nodes';
 import { absorbOverlappingNodes } from '@repo/engine/operations';
 import type { InteractionMode } from '../../types';
 import { BaseInputHandler } from '../InteractionLayer';
@@ -259,8 +259,9 @@ export class CreationHandler extends BaseInputHandler {
 
   private finalize(): void {
     if (!this.createdNodeId) return;
-    if (this.config?.type === 'section') {
-      const graph = this.context.state.getGraph();
+    const graph = this.context.state.getGraph();
+    const createdNode = graph.getNode(this.createdNodeId);
+    if (createdNode && getParentingConfig(createdNode).absorbsSiblingsOnPlace) {
       absorbOverlappingNodes(graph, this.createdNodeId);
     }
     this.context.state.select([this.createdNodeId]);

@@ -20,6 +20,10 @@ export interface ParentingConfig {
   /** When this container resizes, do its descendants scale with the new bounds?
    *  Frames: true (default). Sections: false. */
   scalesDescendants: boolean;
+  /** After this node is placed (created via drag, or moved to a new location),
+   *  the engine sweeps its new siblings and absorbs any whose center falls
+   *  inside this node's bounds. Used by Section to capture content on draw/drop. */
+  absorbsSiblingsOnPlace: boolean;
 }
 
 export interface GeometryConfig {
