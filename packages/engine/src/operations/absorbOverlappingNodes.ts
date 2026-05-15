@@ -1,0 +1,38 @@
+import type { SceneGraphLike } from '../scene/SceneGraphLike';
+import { getNodeWorldBounds } from '../geometry/bounds';
+import { canAcceptChild } from '../nodes/typeConfig/accessors';
+import { moveNodePreservingWorldPosition } from './moveNode';
+
+/**
+ * Absorb sibling nodes whose center falls inside the section's bounds.
+ * Absorbed nodes keep their absolute world positions. Skips siblings
+ * rejected by canAcceptChild.
+ */
+export function absorbOverlappingNodes(
+  graph: SceneGraphLike,
+  sectionId: string,
+): void {
+  const section = graph.getNode(sectionId);
+  if (!section) return;
+
+  const sectionBounds = getNodeWorldBounds(graph, sectionId);
+  const siblingIds = [...graph.getChildIds(section.parentId)];
+
+  for (const siblingId of siblingIds) {
+    if (siblingId === sectionId) continue;
+    const sibling = graph.getNode(siblingId);
+    if (!sibling) continue;
+
+    const sb = getNodeWorldBounds(graph, siblingId);
+    const cx = sb.x + sb.width / 2;
+    const cy = sb.y + sb.height / 2;
+
+    const inside =
+      cx >= sectionBounds.x && cx <= sectionBounds.x + sectionBounds.width &&
+      cy >= sectionBounds.y && cy <= sectionBounds.y + sectionBounds.height;
+    if (!inside) continue;
+
+    if (!canAcceptChild(section, sibling)) continue;
+    moveNodePreservingWorldPosition(graph, siblingId, sectionId);
+  }
+}
