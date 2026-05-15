@@ -43,7 +43,8 @@ export function EditorCanvasContextMenu({ children }: Props) {
     const parentId = graph.getNode(id)?.parentId ?? null;
     const siblingIdsBefore = new Set(graph.getChildIds(parentId));
     doc.labeledTransact('Unwrap section', () => {
-      unwrapContainer(graph, id);
+      const didUnwrap = unwrapContainer(graph, id);
+      if (!didUnwrap) return;
       const promoted = graph.getChildIds(parentId).filter((cid) => !siblingIdsBefore.has(cid));
       if (promoted.length > 0) setSelection(promoted);
     });

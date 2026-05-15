@@ -18,6 +18,8 @@ export function absorbOverlappingNodes(
   const sectionBounds = getNodeWorldBounds(graph, sectionId);
   const siblingIds = [...graph.getChildIds(section.parentId)];
 
+  const toAbsorb: string[] = [];
+
   for (const siblingId of siblingIds) {
     if (siblingId === sectionId) continue;
     const sibling = graph.getNode(siblingId);
@@ -33,6 +35,14 @@ export function absorbOverlappingNodes(
     if (!inside) continue;
 
     if (!canAcceptChild(section, sibling)) continue;
-    moveNodePreservingWorldPosition(graph, siblingId, sectionId);
+    toAbsorb.push(siblingId);
   }
+
+  if (toAbsorb.length === 0) return;
+
+  graph.batchUpdate(() => {
+    for (const siblingId of toAbsorb) {
+      moveNodePreservingWorldPosition(graph, siblingId, sectionId);
+    }
+  });
 }

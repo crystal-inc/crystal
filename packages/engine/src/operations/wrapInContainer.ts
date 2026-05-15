@@ -1,5 +1,6 @@
 import type { SceneGraphLike } from '../scene/SceneGraphLike';
 import { createNode } from '../nodes/factory';
+import { canAcceptChild } from '../nodes/typeConfig/accessors';
 import { computeCombinedBounds, getWorldTransform, getParentWorldOffset } from '../geometry';
 import type { NodeType } from '../nodes/types';
 
@@ -29,16 +30,25 @@ export function wrapInContainer(
     width: bounds.width,
     height: bounds.height,
   }, overrides);
-  graph.addNode(wrapper, parentId);
 
+  // Pre-validate: abort atomically if any node would be an illegal child.
   for (const id of nodeIds) {
-    const world = getWorldTransform(graph, id);
-    graph.moveNode(id, wrapper.id);
-    graph.updateComponent(id, 'transform', {
-      x: world.x - bounds.x,
-      y: world.y - bounds.y,
-    });
+    const node = graph.getNode(id);
+    if (!node) return null;
+    if (!canAcceptChild(wrapper, node)) return null;
   }
+
+  graph.batchUpdate(() => {
+    graph.addNode(wrapper, parentId);
+    for (const id of nodeIds) {
+      const world = getWorldTransform(graph, id);
+      graph.moveNode(id, wrapper.id);
+      graph.updateComponent(id, 'transform', {
+        x: world.x - bounds.x,
+        y: world.y - bounds.y,
+      });
+    }
+  });
 
   return wrapper.id;
 }

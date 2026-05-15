@@ -56,4 +56,15 @@ describe('wrapInContainer', () => {
     const frame = graph.getNode(frameId!)!;
     expect(frame.components.fills?.fills).toEqual([]);
   });
+
+  it('aborts (returns null) when any node fails canAcceptChild', () => {
+    const graph = createStandaloneSceneGraph();
+    const slice = createNode('slice', { x: 0, y: 0, width: 10, height: 10 });
+    graph.addNode(slice);
+    // slice is rootOnly — cannot be a child of a frame wrapper
+    const result = wrapInContainer(graph, [slice.id], 'frame');
+    expect(result).toBeNull();
+    // graph is unchanged — slice still at root, no wrapper exists
+    expect(graph.getNode(slice.id)?.parentId).toBeNull();
+  });
 });

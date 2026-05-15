@@ -1,19 +1,39 @@
 import type { SceneGraphLike } from '../scene/SceneGraphLike';
+import { canAcceptChild } from '../nodes/typeConfig/accessors';
 import { moveNodePreservingWorldPosition } from './moveNode';
 
 /**
  * Promotes a container's children up to its parent (preserving absolute
  * world positions) then removes the container.
+ *
+ * Returns `true` if the unwrap succeeded, `false` if it was aborted because
+ * one or more children cannot be legally placed at the grandparent level
+ * (e.g., a section nested in a frame cannot be promoted to that frame's
+ * parent if the parent rejects sections). Aborting is safer than a partial
+ * unwrap that would leave children orphaned or misplaced.
  */
-export function unwrapContainer(graph: SceneGraphLike, containerId: string): void {
+export function unwrapContainer(graph: SceneGraphLike, containerId: string): boolean {
   const container = graph.getNode(containerId);
-  if (!container) return;
+  if (!container) return false;
 
   const parentId = container.parentId;
+  const parent = parentId != null ? graph.getNode(parentId) : null;
   const childIds = [...graph.getChildIds(containerId)];
+
+  // Validate: all children must be accepted by the grandparent.
+  // When parentId is null (root), there is no parent node to restrict children,
+  // so any node type is valid at root level.
+  if (parent != null) {
+    for (const childId of childIds) {
+      const child = graph.getNode(childId);
+      if (!child) continue;
+      if (!canAcceptChild(parent, child)) return false;
+    }
+  }
 
   for (const childId of childIds) {
     moveNodePreservingWorldPosition(graph, childId, parentId);
   }
   graph.removeNode(containerId);
+  return true;
 }
