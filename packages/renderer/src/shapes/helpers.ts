@@ -2,6 +2,11 @@ import { Container, FillGradient, Graphics, Text, type BLEND_MODES } from 'pixi.
 import { hasComponent, type BaseNode } from '@repo/engine/nodes';
 import { rgbaToPixi, type Fill, type Stroke, type LinearGradientPaint, type RadialGradientPaint, type ColorStop } from '@repo/paint';
 import type { GradientPatternCache } from '../rendering/GradientPatternCache';
+import {
+  CONTAINER_LABEL_OFFSET_Y,
+  CONTAINER_LABEL_FONT_SIZE,
+  CONTAINER_LABEL_COLOR,
+} from '../config';
 
 /**
  * Group fills/strokes by blendMode so each group can be drawn into a
@@ -596,12 +601,6 @@ export function drawDashedRoundedPath(
 
   g.stroke({ color, width: thickness });
 }
-
-import {
-  CONTAINER_LABEL_OFFSET_Y,
-  CONTAINER_LABEL_FONT_SIZE,
-  CONTAINER_LABEL_COLOR,
-} from '../config';
 
 /**
  * Build the container label Text node, position it above the bounding box,
