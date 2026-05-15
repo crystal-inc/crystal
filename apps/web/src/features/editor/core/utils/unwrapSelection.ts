@@ -3,6 +3,37 @@ import { getParentingConfig } from '@repo/engine/nodes';
 import { requireGraph } from '@/features/editor/core/stores/scene';
 import { useSelectionStore } from '@/features/editor/core/stores/selection';
 import { getCurrentDoc } from '@/features/editor/core/engine/currentDoc';
+import type { SceneGraphLike } from '@repo/engine/scene';
+import type { WorkspaceDoc } from '@repo/workspace';
+
+/**
+ * Core unwrap logic shared by the keyboard-shortcut path and the context-menu
+ * path. Takes resolved dependencies so either caller can supply them however
+ * it likes (imperatively via store singletons, or reactively via hooks).
+ */
+export function unwrapSection(
+  doc: WorkspaceDoc,
+  graph: SceneGraphLike,
+  id: string,
+  setSelection: (ids: string[]) => void,
+): void {
+  const node = graph.getNode(id);
+  if (!node) return;
+  if (!getParentingConfig(node).absorbsSiblingsOnPlace) return;
+
+  const parentId = node.parentId ?? null;
+  const siblingIdsBefore = new Set(graph.getChildIds(parentId));
+
+  let didUnwrap = false;
+  doc.labeledTransact('Unwrap section', () => {
+    didUnwrap = unwrapContainer(graph, id);
+  });
+
+  if (!didUnwrap) return;
+
+  const promoted = graph.getChildIds(parentId).filter((cid) => !siblingIdsBefore.has(cid));
+  if (promoted.length > 0) setSelection(promoted);
+}
 
 /**
  * Imperative action: unwrap the currently-selected section (if exactly one
@@ -17,20 +48,8 @@ export function unwrapSelectedSection(): void {
 
   const id = [...selectedIds][0]!;
   const graph = requireGraph();
-  const node = graph.getNode(id);
-  if (!node) return;
-  if (!getParentingConfig(node).absorbsSiblingsOnPlace) return;
-
   const doc = getCurrentDoc();
   if (!doc) return;
 
-  const parentId = node.parentId ?? null;
-  const siblingIdsBefore = new Set(graph.getChildIds(parentId));
-
-  doc.labeledTransact('Unwrap section', () => {
-    const didUnwrap = unwrapContainer(graph, id);
-    if (!didUnwrap) return;
-    const promoted = graph.getChildIds(parentId).filter((cid) => !siblingIdsBefore.has(cid));
-    if (promoted.length > 0) setSelection(promoted);
-  });
+  unwrapSection(doc, graph, id, (ids) => setSelection(ids));
 }

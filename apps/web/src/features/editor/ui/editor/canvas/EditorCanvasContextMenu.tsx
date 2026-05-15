@@ -1,9 +1,10 @@
 import { ContextMenu } from '@repo/ui-kit/overlays/ContextMenu';
-import { wrapInContainer, unwrapContainer } from '@repo/engine/operations';
+import { wrapInContainer } from '@repo/engine/operations';
 import { getParentingConfig } from '@repo/engine/nodes';
 import { useSelectionStore } from '@/features/editor/core/stores/selection';
 import { useSceneStore } from '@/features/editor/core/stores/scene';
 import { useWorkspaceDoc } from '@/features/editor/core/workspace/WorkspaceDocContext';
+import { unwrapSection } from '@/features/editor/core/utils/unwrapSelection';
 import type { ReactNode } from 'react';
 
 interface Props {
@@ -41,15 +42,7 @@ export function EditorCanvasContextMenu({ children }: Props) {
 
   function handleUnwrap() {
     if (!graph) return;
-    const id = ids[0]!;
-    const parentId = graph.getNode(id)?.parentId ?? null;
-    const siblingIdsBefore = new Set(graph.getChildIds(parentId));
-    doc.labeledTransact('Unwrap section', () => {
-      const didUnwrap = unwrapContainer(graph, id);
-      if (!didUnwrap) return;
-      const promoted = graph.getChildIds(parentId).filter((cid) => !siblingIdsBefore.has(cid));
-      if (promoted.length > 0) setSelection(promoted);
-    });
+    unwrapSection(doc, graph, ids[0]!, setSelection);
   }
 
   return (
