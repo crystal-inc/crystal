@@ -1,4 +1,4 @@
-import type { BaseNode, NodeComponents } from '../types';
+import type { BaseNode } from '../types';
 
 // ── Per-node-type config ────────────────────────────────────────
 
@@ -44,15 +44,6 @@ export interface NodeTypeConfig {
 
 // ── Per-component config ────────────────────────────────────────
 
-export interface ParentRequirement {
-  /** Parent must carry this component. */
-  hasComponent: keyof NodeComponents;
-  /** Exception: skip the requirement if SELF (the child) also has this component.
-   *  Lets `component` marker require `componentSet` parent UNLESS the node
-   *  itself is a componentSet (which has both markers). */
-  skipIfSelfHas?: keyof NodeComponents;
-}
-
 export interface ValidatorContext {
   parent: BaseNode;
   child: BaseNode;
@@ -71,8 +62,6 @@ export interface ComponentConfig {
    *  - 'own-variants':  only nodes whose parentId already equals this node's id
    *  - 'none':          nothing accepted (read-only) */
   acceptsChildren: 'any' | 'own-variants' | 'none';
-  /** Constraint enforced when this component is on the CHILD. */
-  requiresParent: ParentRequirement | null;
   /** Custom validator for relational checks the declarative fields can't
    *  express (graph traversal, multi-component conditions). Fired during
    *  canAcceptChild — implementation decides scope by walking ancestors /

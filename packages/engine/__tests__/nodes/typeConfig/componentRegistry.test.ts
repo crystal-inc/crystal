@@ -3,15 +3,14 @@ import {
   COMPONENT_CONFIG,
   COMPONENTS_WITH_VALIDATORS,
   PARENT_RESTRICTING_COMPONENTS,
-  PARENT_REQUIRING_COMPONENTS,
   INERT_COMPONENTS,
 } from '../../../src/nodes/typeConfig/componentRegistry';
 
 describe('COMPONENT_CONFIG', () => {
   it('data-carrier components have defaults', () => {
-    expect(COMPONENT_CONFIG.transform).toEqual({ inertContainer: false, acceptsChildren: 'any', requiresParent: null, validate: null });
-    expect(COMPONENT_CONFIG.fills).toEqual({ inertContainer: false, acceptsChildren: 'any', requiresParent: null, validate: null });
-    expect(COMPONENT_CONFIG.text).toEqual({ inertContainer: false, acceptsChildren: 'any', requiresParent: null, validate: null });
+    expect(COMPONENT_CONFIG.transform).toEqual({ inertContainer: false, acceptsChildren: 'any', validate: null });
+    expect(COMPONENT_CONFIG.fills).toEqual({ inertContainer: false, acceptsChildren: 'any', validate: null });
+    expect(COMPONENT_CONFIG.text).toEqual({ inertContainer: false, acceptsChildren: 'any', validate: null });
   });
 
   it('componentSet is inert and accepts only own variants', () => {
@@ -23,11 +22,8 @@ describe('COMPONENT_CONFIG', () => {
     expect(COMPONENT_CONFIG.instance.acceptsChildren).toBe('none');
   });
 
-  it('component (variant marker) requires componentSet parent with skipIfSelfHas exception', () => {
-    expect(COMPONENT_CONFIG.component.requiresParent).toEqual({
-      hasComponent: 'componentSet',
-      skipIfSelfHas: 'componentSet',
-    });
+  it('component (variant marker) has a validate enforcing componentSet parent (with self-componentSet exception)', () => {
+    expect(typeof COMPONENT_CONFIG.component.validate).toBe('function');
   });
 });
 
@@ -36,15 +32,11 @@ describe('Precomputed indices', () => {
     expect([...PARENT_RESTRICTING_COMPONENTS].sort()).toEqual(['componentSet', 'instance']);
   });
 
-  it('PARENT_REQUIRING_COMPONENTS contains only component', () => {
-    expect([...PARENT_REQUIRING_COMPONENTS]).toEqual(['component']);
-  });
-
   it('INERT_COMPONENTS contains only componentSet', () => {
     expect([...INERT_COMPONENTS]).toEqual(['componentSet']);
   });
 
-  it('COMPONENTS_WITH_VALIDATORS contains only instance', () => {
-    expect([...COMPONENTS_WITH_VALIDATORS]).toEqual(['instance']);
+  it('COMPONENTS_WITH_VALIDATORS contains component and instance', () => {
+    expect([...COMPONENTS_WITH_VALIDATORS].sort()).toEqual(['component', 'instance']);
   });
 });

@@ -31,7 +31,13 @@ export const COMPONENT_CONFIG: Record<keyof NodeComponents, ComponentConfig> = {
 
   // ── Behavioral markers ──
   component: defineComponent({
-    requiresParent: { hasComponent: 'componentSet', skipIfSelfHas: 'componentSet' },
+    // Variant marker: must live inside a ComponentSet, unless this node IS
+    // a componentSet (which carries both markers — `component` + `componentSet`).
+    validate: ({ parent, child }) => {
+      if (hasComponent(child, 'componentSet')) return false;     // exception: self is a componentSet
+      if (!hasComponent(parent, 'componentSet')) return true;     // block: parent lacks componentSet
+      return false;
+    },
   }),
   componentSet: defineComponent({
     inertContainer: true,
@@ -76,10 +82,6 @@ const ALL_KEYS = Object.keys(COMPONENT_CONFIG) as (keyof NodeComponents)[];
 /** Keys whose entries restrict what children the parent accepts. */
 export const PARENT_RESTRICTING_COMPONENTS: ReadonlyArray<keyof NodeComponents> =
   ALL_KEYS.filter((key) => COMPONENT_CONFIG[key].acceptsChildren !== 'any');
-
-/** Keys whose entries impose constraints on the parent of a node. */
-export const PARENT_REQUIRING_COMPONENTS: ReadonlyArray<keyof NodeComponents> =
-  ALL_KEYS.filter((key) => COMPONENT_CONFIG[key].requiresParent !== null);
 
 /** Keys that make a node inert (snap, hit-test, drop-target skip). */
 export const INERT_COMPONENTS: ReadonlyArray<keyof NodeComponents> =
