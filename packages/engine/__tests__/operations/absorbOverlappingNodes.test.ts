@@ -19,6 +19,19 @@ describe('absorbOverlappingNodes', () => {
     expect(graph.getNode(outside.id)!.parentId).toBeNull();
   });
 
+  it('skips siblings rejected by canAcceptChild (e.g., a slice which is rootOnly)', () => {
+    const graph = createStandaloneSceneGraph();
+    const section = createNode('section', { x: 0, y: 0, width: 200, height: 200 });
+    const slice = createNode('slice', { x: 50, y: 50, width: 20, height: 20 });
+    graph.addNode(section);
+    graph.addNode(slice);
+
+    absorbOverlappingNodes(graph, section.id);
+
+    // Slice is rootOnly — must stay at root, not absorbed.
+    expect(graph.getNode(slice.id)!.parentId).toBeNull();
+  });
+
   it('preserves absolute positions of absorbed siblings', () => {
     const graph = createStandaloneSceneGraph();
     const section = createNode('section', { x: 100, y: 100, width: 200, height: 200 });

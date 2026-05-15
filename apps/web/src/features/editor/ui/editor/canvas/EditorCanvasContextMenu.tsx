@@ -54,15 +54,15 @@ export function EditorCanvasContextMenu({ children }: Props) {
       <ContextMenu.Trigger className="absolute inset-0">
         {children}
       </ContextMenu.Trigger>
-      <ContextMenu.Content>
-        {hasSelection && (
-          isSingleSection ? (
+      {hasSelection && (
+        <ContextMenu.Content>
+          {isSingleSection ? (
             <ContextMenu.Item onSelect={handleUnwrap}>Unwrap</ContextMenu.Item>
           ) : (
             <ContextMenu.Item onSelect={handleWrap}>Wrap in section</ContextMenu.Item>
-          )
-        )}
-      </ContextMenu.Content>
+          )}
+        </ContextMenu.Content>
+      )}
     </ContextMenu>
   );
 }
