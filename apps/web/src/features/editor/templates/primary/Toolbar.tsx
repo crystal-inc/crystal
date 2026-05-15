@@ -1,7 +1,7 @@
 import { useToolShortcuts, useActiveTool } from '@/features/editor/core/hooks'
 import { Toolbar } from '@/features/editor/ui/toolbar'
 import {
-  MoveTool, HandTool, FrameTool, SliceTool,
+  MoveTool, HandTool, FrameTool, SliceTool, SectionTool,
   RectangleTool, EllipseTool, LineTool, ArrowTool, ImageTool,
   PenTool, PencilTool, TextTool, CommentTool, ComponentsTool,
 } from '@/features/editor/ui/toolbar/tools'
@@ -32,6 +32,7 @@ export function PrimaryToolbar() {
             <Toolbar.Menu.Items>
               <FrameTool />
               <SliceTool />
+              <SectionTool />
             </Toolbar.Menu.Items>
           </Toolbar.Menu>
           <Toolbar.Menu active={activeTool === 'shapes'} onPrimaryClick={() => setTool('shapes')}>
