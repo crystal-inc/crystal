@@ -1,0 +1,31 @@
+import type { ComponentConfig, NodeTypeConfig } from './types';
+
+export const DEFAULT_NODE_TYPE_CONFIG: NodeTypeConfig = {
+  hitTest: {
+    outlineOnly: false,
+    interiorGrabbableWhenSelected: false,
+    marqueeRequiresOutlineOverlap: false,
+  },
+  parenting: {
+    acceptsChildren: false,
+    rootOnly: false,
+  },
+  geometry: {
+    primitive: 'rect',
+  },
+  autoLayout: {
+    participates: true,
+  },
+  creation: {
+    mode: 'drag',
+  },
+  editing: {
+    textEditable: false,
+  },
+};
+
+export const DEFAULT_COMPONENT_CONFIG: ComponentConfig = {
+  inertContainer: false,
+  acceptsChildren: 'any',
+  requiresParent: null,
+};
