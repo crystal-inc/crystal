@@ -1,4 +1,4 @@
-import type { BaseNode, NodeComponents, OptionalComponentKey } from './types';
+import type { BaseNode, NodeComponents, NodeType, OptionalComponentKey } from './types';
 
 export function hasComponent<K extends keyof NodeComponents>(
   node: BaseNode,
@@ -15,6 +15,16 @@ const INERT_COMPONENT_KEYS: OptionalComponentKey[] = ['componentSet'];
 
 export function isInertContainer(node: BaseNode): boolean {
   return INERT_COMPONENT_KEYS.some((key) => hasComponent(node, key));
+}
+
+/**
+ * Node types whose interiors are click-transparent — only their outline is a
+ * hit target (for point hit-tests and marquee selection). Add new types here.
+ */
+const OUTLINE_ONLY_HIT_TYPES: ReadonlySet<NodeType> = new Set<NodeType>(['slice']);
+
+export function hasOutlineOnlyHit(node: BaseNode): boolean {
+  return OUTLINE_ONLY_HIT_TYPES.has(node.type);
 }
 
 type ChildRuleContext = {
