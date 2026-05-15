@@ -31,23 +31,25 @@ export function unwrapContainer(graph: SceneGraphLike, containerId: string): boo
     }
   }
 
-  // Intentionally NOT wrapped in a single batchUpdate. Each move is its own
-  // transaction so the byParent shadow index is rebuilt between calls.
-  // Batching all moves + removeNode into one transaction causes removeNode to
-  // see stale index state (children still under the container), deleting the
-  // already-moved children along with the container. Sequential transactions
-  // are safe here because the container is still present until all moves
-  // complete, and each move's world-position computation only depends on the
-  // container's own transform (which is stable throughout).
+  // Move all children to the grandparent first, then remove only the
+  // container node itself.
   //
-  // IMPORTANT FUTURE-MAINTAINER NOTE: this relies on `moveNodePreservingWorldPosition`
-  // issuing separate transactions for `moveNode` and `updateComponent`. If that
-  // function is ever refactored to use a single batchUpdate internally (or any
-  // batching is added at the lower level), this unwrap logic MUST be revisited —
-  // the byParent shadow staleness will resurface.
+  // We use `removeNodeOnly` (not `removeNode`) to avoid the Yjs transaction-
+  // coalescing trap: when this function is called inside an outer transaction
+  // (e.g. `labeledTransact`), ALL inner `transact` calls — including the ones
+  // issued by `moveNodePreservingWorldPosition` — are folded into that outer
+  // transaction. The Yjs observer fires only when the outer transaction
+  // commits, so the `byParent` shadow index is NOT rebuilt between moves.
+  // If `removeNode` were used here, its `collectDescendants` call would read
+  // the stale `byParent` and find the already-reparented children still listed
+  // under the container, deleting them along with the container (data loss).
+  //
+  // `removeNodeOnly` skips descendant collection entirely — it is correct
+  // here because we've already moved every child away in the loop above, so
+  // no descendants remain to be cleaned up.
   for (const childId of childIds) {
     moveNodePreservingWorldPosition(graph, childId, parentId);
   }
-  graph.removeNode(containerId);
+  graph.removeNodeOnly(containerId);
   return true;
 }

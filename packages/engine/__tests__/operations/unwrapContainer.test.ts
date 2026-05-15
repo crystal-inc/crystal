@@ -39,6 +39,31 @@ describe('unwrapContainer', () => {
     expect(newChild.components.transform.y).toBe(60);
   });
 
+  it('preserves children when called inside a wrapping transaction (regression: labeledTransact coalescing)', () => {
+    // Mirrors the real call path: EditorCanvasContextMenu wraps unwrapContainer
+    // inside doc.labeledTransact(), which opens an outer Yjs transaction.
+    // All inner transact() calls are coalesced — the observer (which rebuilds
+    // the byParent shadow index) fires only once at the end. Without the fix,
+    // removeNode's collectDescendants reads stale byParent and deletes the
+    // already-moved children together with the container.
+    const graph = createStandaloneSceneGraph();
+    const outer = createNode('frame', { x: 0, y: 0, width: 500, height: 500 });
+    const section = createNode('section', { x: 100, y: 100, width: 200, height: 200 });
+    const child = createNode('rect', { x: 50, y: 50, width: 20, height: 20 });
+    graph.addNode(outer);
+    graph.addNode(section, outer.id);
+    graph.addNode(child, section.id);
+
+    // batchUpdate mirrors the outer transaction opened by labeledTransact.
+    graph.batchUpdate(() => {
+      unwrapContainer(graph, section.id);
+    });
+
+    expect(graph.getNode(section.id)).toBeUndefined();
+    expect(graph.getNode(child.id)).toBeDefined();
+    expect(graph.getNode(child.id)!.parentId).toBe(outer.id);
+  });
+
   it('aborts (returns false) when a child cannot be accepted by the grandparent', () => {
     // Setup: outer frame > inner section > nested section
     // Unwrapping inner section would try to move nested section into outer frame,
