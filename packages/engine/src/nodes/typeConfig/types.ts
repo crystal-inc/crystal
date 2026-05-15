@@ -53,6 +53,15 @@ export interface ParentRequirement {
   skipIfSelfHas?: keyof NodeComponents;
 }
 
+export interface ValidatorContext {
+  parent: BaseNode;
+  child: BaseNode;
+  getAncestors?: () => BaseNode[];
+  getDescendants?: (id: string) => BaseNode[];
+}
+
+export type ValidatorFn = (ctx: ValidatorContext) => boolean;
+
 export interface ComponentConfig {
   /** When this component is on a node, the node is "inert" — skipped by snap
    *  targeting, hit-testing bubbles through, drop-target detection excludes it. */
@@ -64,19 +73,9 @@ export interface ComponentConfig {
   acceptsChildren: 'any' | 'own-variants' | 'none';
   /** Constraint enforced when this component is on the CHILD. */
   requiresParent: ParentRequirement | null;
-}
-
-// ── Relational rules (graph-traversing predicates) ──────────────
-
-export interface ChildRuleContext {
-  parent: BaseNode;
-  child: BaseNode;
-  getAncestors?: () => BaseNode[];
-  getDescendants?: (id: string) => BaseNode[];
-}
-
-export interface ChildRule {
-  reason: string;
-  /** Return true to block the insertion. */
-  block: (ctx: ChildRuleContext) => boolean;
+  /** Custom validator for relational checks the declarative fields can't
+   *  express (graph traversal, multi-component conditions). Fired during
+   *  canAcceptChild — implementation decides scope by walking ancestors /
+   *  descendants. Return true to block insertion. */
+  validate: ValidatorFn | null;
 }

@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import {
   COMPONENT_CONFIG,
+  COMPONENTS_WITH_VALIDATORS,
   PARENT_RESTRICTING_COMPONENTS,
   PARENT_REQUIRING_COMPONENTS,
   INERT_COMPONENTS,
@@ -8,9 +9,9 @@ import {
 
 describe('COMPONENT_CONFIG', () => {
   it('data-carrier components have defaults', () => {
-    expect(COMPONENT_CONFIG.transform).toEqual({ inertContainer: false, acceptsChildren: 'any', requiresParent: null });
-    expect(COMPONENT_CONFIG.fills).toEqual({ inertContainer: false, acceptsChildren: 'any', requiresParent: null });
-    expect(COMPONENT_CONFIG.text).toEqual({ inertContainer: false, acceptsChildren: 'any', requiresParent: null });
+    expect(COMPONENT_CONFIG.transform).toEqual({ inertContainer: false, acceptsChildren: 'any', requiresParent: null, validate: null });
+    expect(COMPONENT_CONFIG.fills).toEqual({ inertContainer: false, acceptsChildren: 'any', requiresParent: null, validate: null });
+    expect(COMPONENT_CONFIG.text).toEqual({ inertContainer: false, acceptsChildren: 'any', requiresParent: null, validate: null });
   });
 
   it('componentSet is inert and accepts only own variants', () => {
@@ -41,5 +42,9 @@ describe('Precomputed indices', () => {
 
   it('INERT_COMPONENTS contains only componentSet', () => {
     expect([...INERT_COMPONENTS]).toEqual(['componentSet']);
+  });
+
+  it('COMPONENTS_WITH_VALIDATORS contains only instance', () => {
+    expect([...COMPONENTS_WITH_VALIDATORS]).toEqual(['instance']);
   });
 });
