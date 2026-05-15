@@ -45,12 +45,14 @@ src/
 │   │   │   │   ├── frameLock.ts    — escape/enter locks for drag reparenting
 │   │   │   │   └── activePage.ts   — per-user active page id
 │   │   │   ├── hooks/              — domain hooks (components never import stores directly)
-│   │   │   │   ├── useSelection.ts, useTool.ts, useViewport.ts, useTheme.ts
+│   │   │   │   ├── useSelection.ts, useTool.ts, useToolShortcuts.ts, useViewport.ts, useTheme.ts
+│   │   │   │   ├── useScene.ts     — useSceneActions / useSceneWithStructure / useSceneWithVersion
 │   │   │   │   ├── usePage.ts      — page CRUD via doc.labeledTransact
-│   │   │   │   ├── useWorkspace.ts, useWorkspaceIndex.ts
-│   │   │   │   └── useLayers.ts, useLayerCollapse.ts, ...
+│   │   │   │   ├── useEditing.ts   — text-editing state hooks
+│   │   │   │   └── useWorkspace.ts — workspace + cross-workspace index
 │   │   │   ├── operations/         — imperative scene ops invoked from gestures + shortcuts
-│   │   │   │   ├── insertNode.ts, moveNode.ts, wrapInFrame.ts, groupSelection.ts
+│   │   │   │   ├── insertNode.ts, moveNode.ts, wrapInFrame.ts
+│   │   │   │   ├── addAutoLayoutToFrame.ts, removeAutoLayoutFromFrame.ts, toggleAutoLayout.ts
 │   │   │   │   ├── locks.ts        — frame lock helpers
 │   │   │   │   ├── component-nodes/       — createComponent, addVariant, createInstance, detachInstance
 │   │   │   │   └── variables/             — bind/unbind, apply
@@ -72,7 +74,7 @@ src/
 │   │   │   └── properties/         — Properties.Section, Grid, Stack, Row + sections/ + color/ + fonts/ + inputs/
 │   │   │
 │   │   └── templates/              — layout compositions (one per UI style)
-│   │       └── primary/            — PrimaryLayout (default)
+│   │       └── primary/            — Layout + Toolbar + LayersPanel + PropertiesPanel (default)
 │   │
 │   ├── variables/                  — variables UI (cross-links into features/editor/)
 │   │   ├── manager/                — Variable Manager dialog (list + inspect + json tabs)
@@ -198,6 +200,10 @@ Operations in `core/operations/component-nodes/`:
 - `detachInstance(instanceId)` — clones active variant's children into the instance, removes the `instance` component.
 
 Copy-paste: variant → instance, ComponentSet → deep clone, regular node → deep clone. Selection: single click selects variant (bubbles up via `resolveComponentHitTarget`); double click enters the component.
+
+## Slice tool
+
+The frame tool has a `slice` sub-tool (`S` shortcut) that draws a marker-only node — a screen-stable dashed outline used for designating export regions. Slice is `rootOnly` in the engine's `NODE_TYPE_CONFIG`, so the layers-panel drag controller, `CreationHandler`, and figma-import all refuse to parent it under anything other than the document root. Its interior is click-transparent (engine `getHitTestConfig` → `outlineOnly`), so a click inside the slice falls through to the node underneath — unless the slice is already selected, in which case the full bounds become hittable so the user can drag the slice from its interior.
 
 ## Variables UI
 
