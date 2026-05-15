@@ -28,8 +28,8 @@ export class SectionShape extends BaseShape {
     this.redraw();
   }
 
-  protected drawShape(g: Graphics, _inset = 0): void {
+  protected drawShape(g: Graphics, inset = 0): void {
     const { width, height } = this.node.components.transform;
-    g.rect(0, 0, width, height);
+    g.rect(inset, inset, width - inset * 2, height - inset * 2);
   }
 }
