@@ -179,14 +179,18 @@ describe('canAcceptChild — instance rules', () => {
     };
   }
 
+  // Production: instances are frame-type nodes with the `instance` component.
   function makeInstance(id: string, mainComponentId: string): BaseNode {
     return {
-      ...makeNode({ instance: { mainComponentId, activeVariantId: 'v1' } }),
+      ...makeNode(
+        { instance: { mainComponentId, activeVariantId: 'v1' } },
+        'frame',
+      ),
       id,
     };
   }
 
-  it('instance is read-only (cannot accept any child)', () => {
+  it('instance is read-only (cannot accept any child) — blocked by acceptsChildren:none on the instance component', () => {
     const inst = makeInstance('i1', 'set-1');
     expect(canAcceptChild(inst, makeNode())).toBe(false);
   });
@@ -197,7 +201,11 @@ describe('canAcceptChild — instance rules', () => {
     expect(canAcceptChild(frame, inst)).toBe(true);
   });
 
-  it('cycle prevention: cannot drop instance into its own source set', () => {
+  it('cycle prevention: instance cannot be dropped into a descendant of its own source set', () => {
+    // Layout:  set-1 (componentSet) > inner-frame
+    // Try to drop an instance of set-1 into inner-frame — must be blocked
+    // even though inner-frame itself is just a plain frame.
+    const inner = makeFrame('inner-frame');
     const set: BaseNode = {
       ...makeNode(
         {
@@ -210,6 +218,26 @@ describe('canAcceptChild — instance rules', () => {
       id: 'set-1',
     };
     const inst = makeInstance('i1', 'set-1');
-    expect(canAcceptChild(set, inst)).toBe(false);
+    const getAncestors = (): BaseNode[] => [set];
+    expect(canAcceptChild(inner, inst, getAncestors)).toBe(false);
+  });
+
+  it('cycle prevention: instance whose source is referenced only by a descendant is blocked', () => {
+    // Child wraps an instance whose source set is the parent we're dropping into.
+    const set: BaseNode = {
+      ...makeNode(
+        {
+          children: { clipContent: true, layout: null },
+          component: { isComponent: true },
+          componentSet: { defaultVariantId: 'v1' },
+        },
+        'frame',
+      ),
+      id: 'set-1',
+    };
+    const wrapper = makeFrame('wrapper');
+    const descendant = makeInstance('desc', 'set-1');
+    const getDescendants = (_id: string): BaseNode[] => [descendant];
+    expect(canAcceptChild(set, wrapper, undefined, getDescendants)).toBe(false);
   });
 });
