@@ -199,7 +199,7 @@ function processNode(
 
   // Fills: frames use backgroundPaints, other shapes use fillPaints
   if (nodeType !== 'image' && nodeType !== 'line') {
-    const paintSource = (nodeType === 'frame' && nc.backgroundPaints?.length)
+    const paintSource = ((nodeType === 'frame' || nodeType === 'section') && nc.backgroundPaints?.length)
       ? nc.backgroundPaints
       : nc.fillPaints;
     const fills = convertFills(paintSource);
