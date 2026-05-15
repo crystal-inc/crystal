@@ -3,9 +3,9 @@ import type { BaseNode, NodeComponents } from '../types';
 // ── Per-node-type config ────────────────────────────────────────
 
 export interface HitTestConfig {
+  /** Interior is click-through and marquee-transparent — only the outline is
+   *  a hit target. Slice is the canonical case. */
   outlineOnly: boolean;
-  interiorGrabbableWhenSelected: boolean;
-  marqueeRequiresOutlineOverlap: boolean;
 }
 
 export interface ParentingConfig {

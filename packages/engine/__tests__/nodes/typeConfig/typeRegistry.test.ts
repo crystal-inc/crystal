@@ -9,8 +9,6 @@ describe('NODE_TYPE_CONFIG', () => {
 
   it('slice has full outline-only + root-only + no auto-layout participation', () => {
     expect(NODE_TYPE_CONFIG.slice.hitTest.outlineOnly).toBe(true);
-    expect(NODE_TYPE_CONFIG.slice.hitTest.interiorGrabbableWhenSelected).toBe(true);
-    expect(NODE_TYPE_CONFIG.slice.hitTest.marqueeRequiresOutlineOverlap).toBe(true);
     expect(NODE_TYPE_CONFIG.slice.parenting.rootOnly).toBe(true);
     expect(NODE_TYPE_CONFIG.slice.parenting.acceptsChildren).toBe(false);
     expect(NODE_TYPE_CONFIG.slice.geometry.primitive).toBe('none');
