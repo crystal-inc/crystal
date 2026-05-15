@@ -16,3 +16,14 @@ describe('SectionNode alias', () => {
     expect(node.type).toBe('section');
   });
 });
+
+import { DEFAULT_NODE_TYPE_CONFIG } from '../../../src/nodes/typeConfig/defaults';
+
+describe('ParentingConfig defaults', () => {
+  it('defaults allowedParentTypes to null', () => {
+    expect(DEFAULT_NODE_TYPE_CONFIG.parenting.allowedParentTypes).toBeNull();
+  });
+  it('defaults scalesDescendants to true', () => {
+    expect(DEFAULT_NODE_TYPE_CONFIG.parenting.scalesDescendants).toBe(true);
+  });
+});
