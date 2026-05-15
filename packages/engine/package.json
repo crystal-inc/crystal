@@ -13,6 +13,7 @@
     "./scene": "./src/scene/index.ts",
     "./snapping": "./src/snapping/index.ts",
     "./testing": "./src/testing.ts",
+    "./operations": "./src/operations/index.ts",
     "./variables": "./src/variables/index.ts"
   },
   "scripts": {
