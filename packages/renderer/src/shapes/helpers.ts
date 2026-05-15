@@ -455,26 +455,19 @@ export function drawNodeRect(g: Graphics, node: BaseNode): void {
   drawRoundedRect(g, 0, 0, width, height, cr, cs);
 }
 
-export interface DashedRectOptions {
+export interface DashedRoundedPathOptions {
   dash: number;
   gap: number;
+  cornerRadius: number;
   color: number;
   thickness: number;
 }
 
-/**
- * Emit a dashed line from (x1,y1) to (x2,y2) into the graphics path. Does
- * NOT call `g.stroke()` — caller is responsible so multiple segments can
- * share a single stroke call. Final dash is clipped to the remaining edge.
- */
-export function drawDashedSegment(
+function drawDashedSegment(
   g: Graphics,
-  x1: number,
-  y1: number,
-  x2: number,
-  y2: number,
-  dash: number,
-  gap: number,
+  x1: number, y1: number,
+  x2: number, y2: number,
+  dash: number, gap: number,
 ): void {
   const dx = x2 - x1;
   const dy = y2 - y1;
@@ -493,25 +486,60 @@ export function drawDashedSegment(
 }
 
 /**
- * Strokes the perimeter of an axis-aligned rectangle with a dashed pattern.
- * Iterates each edge, emitting alternating dash/gap segments. Final dash on
- * each edge is clipped to the remaining edge length so the corner stays sharp.
+ * Strokes a closed polygon with dashed straight edges joined by solid rounded
+ * corners. Each corner's radius is clamped to half the shorter of its two
+ * adjacent edges. Strokes once at the end with `color` and `thickness`.
+ *
+ * Edge-length math uses Euclidean distance, so the helper works for any
+ * polygon (not just rectilinear).
  */
-export function drawDashedRect(
+export function drawDashedRoundedPath(
   g: Graphics,
-  x: number,
-  y: number,
-  width: number,
-  height: number,
-  opts: DashedRectOptions,
+  points: { x: number; y: number }[],
+  opts: DashedRoundedPathOptions,
 ): void {
-  if (width <= 0 || height <= 0) return;
-  const { dash, gap, color, thickness } = opts;
+  const n = points.length;
+  if (n < 3) return;
+  const { dash, gap, cornerRadius, color, thickness } = opts;
 
-  drawDashedSegment(g, x, y, x + width, y, dash, gap);
-  drawDashedSegment(g, x + width, y, x + width, y + height, dash, gap);
-  drawDashedSegment(g, x + width, y + height, x, y + height, dash, gap);
-  drawDashedSegment(g, x, y + height, x, y, dash, gap);
+  const arcStart: { x: number; y: number }[] = [];
+  const arcEnd: { x: number; y: number }[] = [];
+
+  for (let i = 0; i < n; i++) {
+    const prev = points[(i - 1 + n) % n]!;
+    const curr = points[i]!;
+    const next = points[(i + 1) % n]!;
+
+    const dxIn = curr.x - prev.x;
+    const dyIn = curr.y - prev.y;
+    const dxOut = next.x - curr.x;
+    const dyOut = next.y - curr.y;
+    const lenIn = Math.sqrt(dxIn * dxIn + dyIn * dyIn);
+    const lenOut = Math.sqrt(dxOut * dxOut + dyOut * dyOut);
+    const cr = Math.min(cornerRadius, lenIn / 2, lenOut / 2);
+
+    arcStart.push({ x: curr.x - (dxIn / lenIn) * cr, y: curr.y - (dyIn / lenIn) * cr });
+    arcEnd.push({ x: curr.x + (dxOut / lenOut) * cr, y: curr.y + (dyOut / lenOut) * cr });
+  }
+
+  for (let i = 0; i < n; i++) {
+    const nextI = (i + 1) % n;
+    drawDashedSegment(g, arcEnd[i]!.x, arcEnd[i]!.y, arcStart[nextI]!.x, arcStart[nextI]!.y, dash, gap);
+
+    const corner = points[nextI]!;
+    const prev = points[i]!;
+    const after = points[(nextI + 1) % n]!;
+    const dxIn = corner.x - prev.x;
+    const dyIn = corner.y - prev.y;
+    const dxOut = after.x - corner.x;
+    const dyOut = after.y - corner.y;
+    const lenIn = Math.sqrt(dxIn * dxIn + dyIn * dyIn);
+    const lenOut = Math.sqrt(dxOut * dxOut + dyOut * dyOut);
+    const cr = Math.min(cornerRadius, lenIn / 2, lenOut / 2);
+
+    g.moveTo(arcStart[nextI]!.x, arcStart[nextI]!.y);
+    g.arcTo(corner.x, corner.y, arcEnd[nextI]!.x, arcEnd[nextI]!.y, cr);
+  }
 
   g.stroke({ color, width: thickness });
 }
