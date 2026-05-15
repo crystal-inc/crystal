@@ -19,7 +19,7 @@ export const NODE_TYPE_CONFIG: Record<NodeType, NodeTypeConfig> = {
   image:   defineNodeType({}),
   path:    defineNodeType({ geometry: { primitive: 'path' } }),
   slice:   defineNodeType({
-    hitTest: { outlineOnly: true, interiorGrabbableWhenSelected: true, marqueeRequiresOutlineOverlap: true },
+    hitTest: { outlineOnly: true },
     parenting: { rootOnly: true },
     geometry: { primitive: 'none' },
     autoLayout: { participates: false },

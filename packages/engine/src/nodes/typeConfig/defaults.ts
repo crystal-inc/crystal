@@ -3,8 +3,6 @@ import type { ComponentConfig, NodeTypeConfig } from './types';
 export const DEFAULT_NODE_TYPE_CONFIG: NodeTypeConfig = {
   hitTest: {
     outlineOnly: false,
-    interiorGrabbableWhenSelected: false,
-    marqueeRequiresOutlineOverlap: false,
   },
   parenting: {
     acceptsChildren: false,
