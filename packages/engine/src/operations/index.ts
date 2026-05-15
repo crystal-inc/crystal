@@ -1,2 +1,3 @@
 export { moveNodePreservingWorldPosition } from './moveNode';
 export { wrapInContainer } from './wrapInContainer';
+export { unwrapContainer } from './unwrapContainer';
