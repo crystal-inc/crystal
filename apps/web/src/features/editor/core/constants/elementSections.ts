@@ -76,6 +76,7 @@ export const ELEMENT_SECTIONS: Record<NodeType, SectionConfig[]> = {
   ],
   section: [
     { type: 'transform' },
+    { type: 'fill' },
     { type: 'appearance' },
   ],
 };
