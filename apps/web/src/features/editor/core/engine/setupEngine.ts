@@ -32,6 +32,7 @@ import {
   ImageShape,
   PathShape,
   SliceShape,
+  SectionShape,
 } from '@repo/renderer';
 
 export function createEngine(): CanvasEngine {
@@ -54,6 +55,7 @@ export function createEngine(): CanvasEngine {
   shapeFactory.register('image', ImageShape);
   shapeFactory.register('path', PathShape);
   shapeFactory.register('slice', SliceShape);
+  shapeFactory.register('section', SectionShape);
 
   // Renderers
   engine.rendering.register(new BackgroundRenderer());
