@@ -476,21 +476,29 @@ function drawDashedSegment(
   const ux = dx / dist;
   const uy = dy / dist;
 
-  // Distribute the pattern so the segment starts AND ends with a dash —
-  // otherwise the trailing gap leaves a visible hole before the next path
-  // element (e.g. a rounded corner arc). Solve N*dash + (N-1)*gap = dist for
-  // integer N, then scale dash & gap uniformly to fit exactly.
+  // Pattern: half-dash · gap · full-dash · gap · … · gap · half-dash
+  // Two half-dashes equal one full dash → total = (N+1)·(dash+gap) scaled to
+  // fit `dist`. Tapered ends keep the dashes near corner arcs visually small
+  // so the corner reads as the dominant rounded shape.
   const period = dash + gap;
-  const N = Math.max(1, Math.round((dist + gap) / period));
-  const scale = dist / (N * dash + (N - 1) * gap);
-  const d = dash * scale;
-  const step = period * scale;
+  const N = Math.max(0, Math.round(dist / period) - 1);
+  const scale = dist / ((N + 1) * period);
+  const fullDash = dash * scale;
+  const halfDash = fullDash / 2;
+  const gapLen = gap * scale;
 
+  g.moveTo(x1, y1);
+  g.lineTo(x1 + ux * halfDash, y1 + uy * halfDash);
+
+  let pos = halfDash + gapLen;
   for (let i = 0; i < N; i++) {
-    const start = i * step;
-    g.moveTo(x1 + ux * start, y1 + uy * start);
-    g.lineTo(x1 + ux * (start + d), y1 + uy * (start + d));
+    g.moveTo(x1 + ux * pos, y1 + uy * pos);
+    g.lineTo(x1 + ux * (pos + fullDash), y1 + uy * (pos + fullDash));
+    pos += fullDash + gapLen;
   }
+
+  g.moveTo(x1 + ux * (dist - halfDash), y1 + uy * (dist - halfDash));
+  g.lineTo(x2, y2);
 }
 
 /**
