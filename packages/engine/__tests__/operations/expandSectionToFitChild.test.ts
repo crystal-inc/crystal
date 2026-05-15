@@ -32,6 +32,28 @@ describe('SceneGraph auto-grow integration', () => {
   });
 });
 
+describe('SceneGraph nested-section auto-grow', () => {
+  it('expands BOTH outer and inner sections when a deep child grows beyond inner bounds', () => {
+    const graph = createStandaloneSceneGraph();
+    const outer = createNode('section', { x: 0, y: 0, width: 200, height: 200 });
+    const inner = createNode('section', { x: 10, y: 10, width: 50, height: 50 });
+    const child = createNode('rect', { x: 5, y: 5, width: 10, height: 10 });
+    graph.addNode(outer);
+    graph.addNode(inner, outer.id);
+    graph.addNode(child, inner.id);
+
+    // Move child beyond inner's bounds AND beyond outer's bounds.
+    graph.updateComponent(child.id, 'transform', { x: 500, y: 500 });
+
+    const outerT = graph.getNode(outer.id)!.components.transform;
+    // Outer section must have grown to fit: without the Set-based guard the
+    // boolean flag is still true when maybeExpandParentSection recurses for
+    // the outer section, causing outer to stay at width=200.
+    expect(outerT.width).toBeGreaterThan(200);
+    expect(outerT.height).toBeGreaterThan(200);
+  });
+});
+
 describe('expandSectionToFitChild', () => {
   it('grows the section bounding box when a child sits outside current bounds', () => {
     const graph = createStandaloneSceneGraph();

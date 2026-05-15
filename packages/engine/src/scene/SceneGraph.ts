@@ -131,9 +131,11 @@ export class SceneGraph {
   private structuralCounter = 0;
   private isNotifying = false;
   private destroyed = false;
-  /** Re-entrance guard: set while `expandSectionToFitChild` is running so
-   *  inner `updateComponent` / `addNode` calls don't trigger another expand. */
-  private isAutoExpanding = false;
+  /** Per-section re-entrance guard: tracks which section IDs are currently
+   *  being auto-expanded so that nested sections can still propagate upward
+   *  independently (a plain boolean would suppress outer expansion once the
+   *  inner one fires). */
+  private autoExpandingSectionIds = new Set<string>();
 
   private allNodesCache: ReadonlyMap<string, BaseNode> | null = null;
   private readonly sortedChildrenCache = new Map<string | null, readonly string[]>();
@@ -639,19 +641,29 @@ export class SceneGraph {
   }
 
   /** If `nodeId`'s parent is a section, expand the section to fit the node.
-   *  No-ops when the guard is active (prevents recursive expansion). */
+   *  Guards per-section so that nested sections can still propagate upward
+   *  independently. After expanding a section, propagates further upward so
+   *  that grandparent sections (and beyond) also expand to accommodate the
+   *  newly grown child section. The shadow is fully updated after the
+   *  batchUpdate inside `expandSectionToFitChild` returns, so the upward
+   *  propagation step sees the correct new bounds. */
   private maybeExpandParentSection(nodeId: string): void {
-    if (this.isAutoExpanding) return;
     const node = this.shadow.get(nodeId);
     if (!node?.parentId) return;
     const parent = this.shadow.get(node.parentId);
     if (!parent || parent.type !== 'section') return;
-    this.isAutoExpanding = true;
+    // Re-entrance guard per-section so we don't re-expand a section
+    // that is already mid-expansion.
+    if (this.autoExpandingSectionIds.has(parent.id)) return;
+    this.autoExpandingSectionIds.add(parent.id);
     try {
       expandSectionToFitChild(this, parent.id, nodeId);
     } finally {
-      this.isAutoExpanding = false;
+      this.autoExpandingSectionIds.delete(parent.id);
     }
+    // After the section's batchUpdate commits, propagate upward: if parent
+    // itself grew, its own parent section (if any) must also expand.
+    this.maybeExpandParentSection(parent.id);
   }
 
   private assertNotNotifying(method: string): void {
