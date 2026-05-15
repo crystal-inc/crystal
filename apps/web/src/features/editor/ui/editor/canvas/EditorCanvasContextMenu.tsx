@@ -1,5 +1,6 @@
 import { ContextMenu } from '@repo/ui-kit/overlays/ContextMenu';
 import { wrapInContainer, unwrapContainer } from '@repo/engine/operations';
+import { getParentingConfig } from '@repo/engine/nodes';
 import { useSelectionStore } from '@/features/editor/core/stores/selection';
 import { useSceneStore } from '@/features/editor/core/stores/scene';
 import { useWorkspaceDoc } from '@/features/editor/core/workspace/WorkspaceDocContext';
@@ -27,7 +28,8 @@ export function EditorCanvasContextMenu({ children }: Props) {
   const hasSelection = ids.length > 0;
 
   const singleNode = graph && ids.length === 1 ? graph.getNode(ids[0]!) : null;
-  const isSingleSection = singleNode?.type === 'section';
+  const isSingleUnwrappableContainer =
+    singleNode != null && getParentingConfig(singleNode).absorbsSiblingsOnPlace;
 
   function handleWrap() {
     if (!graph) return;
@@ -57,7 +59,7 @@ export function EditorCanvasContextMenu({ children }: Props) {
       </ContextMenu.Trigger>
       {hasSelection && (
         <ContextMenu.Content>
-          {isSingleSection ? (
+          {isSingleUnwrappableContainer ? (
             <ContextMenu.Item onSelect={handleUnwrap}>Unwrap</ContextMenu.Item>
           ) : (
             <ContextMenu.Item onSelect={handleWrap}>Wrap in section</ContextMenu.Item>
