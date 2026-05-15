@@ -1,8 +1,8 @@
 import { hasComponent } from '../guards';
 import type { BaseNode, NodeType } from '../types';
-import { CHILD_RULES } from './childRules';
 import {
   COMPONENT_CONFIG,
+  COMPONENTS_WITH_VALIDATORS,
   INERT_COMPONENTS,
   PARENT_RESTRICTING_COMPONENTS,
   PARENT_REQUIRING_COMPONENTS,
@@ -82,6 +82,11 @@ export function canAcceptChild(
     if (!exceptionApplies && !hasComponent(parent, req.hasComponent)) return false;
   }
 
-  // 4. Relational rules (cycle prevention — walks graph)
-  return !CHILD_RULES.some((r) => r.block({ parent, child, getAncestors, getDescendants }));
+  // 4. Component-anchored validators (relational checks like cycle prevention)
+  for (const key of COMPONENTS_WITH_VALIDATORS) {
+    if (COMPONENT_CONFIG[key].validate!({ parent, child, getAncestors, getDescendants })) {
+      return false;
+    }
+  }
+  return true;
 }

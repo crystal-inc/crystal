@@ -26,4 +26,5 @@ export const DEFAULT_COMPONENT_CONFIG: ComponentConfig = {
   inertContainer: false,
   acceptsChildren: 'any',
   requiresParent: null,
+  validate: null,
 };

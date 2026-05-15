@@ -1,5 +1,6 @@
 import { deepClone } from '../../utils/clone';
 import { deepAssign, type DeepPartial } from '../../utils/merge';
+import { hasComponent } from '../guards';
 import type { NodeComponents } from '../types';
 import { DEFAULT_COMPONENT_CONFIG } from './defaults';
 import type { ComponentConfig } from './types';
@@ -38,6 +39,35 @@ export const COMPONENT_CONFIG: Record<keyof NodeComponents, ComponentConfig> = {
   }),
   instance: defineComponent({
     acceptsChildren: 'none',
+    validate: ({ parent, child, getAncestors, getDescendants }) => {
+      // Cycle prevention: a subtree containing an instance cannot be inserted
+      // inside that instance's source ComponentSet tree.
+
+      // Collect all ComponentSet IDs referenced by instances in child + descendants
+      const referencedSetIds = new Set<string>();
+      if (hasComponent(child, 'instance')) {
+        referencedSetIds.add(child.components.instance.mainComponentId);
+      }
+      if (getDescendants) {
+        for (const desc of getDescendants(child.id)) {
+          if (hasComponent(desc, 'instance')) {
+            referencedSetIds.add(desc.components.instance.mainComponentId);
+          }
+        }
+      }
+
+      if (referencedSetIds.size === 0) return false;
+
+      // Check if parent or any ancestor is a referenced ComponentSet
+      if (referencedSetIds.has(parent.id)) return true;
+      const ancestors = getAncestors?.();
+      if (ancestors) {
+        for (const ancestor of ancestors) {
+          if (referencedSetIds.has(ancestor.id)) return true;
+        }
+      }
+      return false;
+    },
   }),
 };
 
@@ -54,3 +84,8 @@ export const PARENT_REQUIRING_COMPONENTS: ReadonlyArray<keyof NodeComponents> =
 /** Keys that make a node inert (snap, hit-test, drop-target skip). */
 export const INERT_COMPONENTS: ReadonlyArray<keyof NodeComponents> =
   ALL_KEYS.filter((key) => COMPONENT_CONFIG[key].inertContainer);
+
+/** Keys whose config carries a custom validator (relational/bilateral checks
+ *  that the declarative fields can't express). Iterated by canAcceptChild. */
+export const COMPONENTS_WITH_VALIDATORS: ReadonlyArray<keyof NodeComponents> =
+  ALL_KEYS.filter((key) => COMPONENT_CONFIG[key].validate !== null);
