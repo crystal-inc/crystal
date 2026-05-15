@@ -7,7 +7,7 @@ Document model for the design tool: nodes, the Yjs-backed `SceneGraph` and `Vari
 ## Entry points (subpath exports)
 
 ```
-@repo/engine/nodes       — BaseNode, components, guards, factory, clone, presets
+@repo/engine/nodes       — BaseNode, components, factory, clone, presets, typeConfig (per-type behavior)
 @repo/engine/scene       — SceneGraph + queries (hierarchy, traversal, componentHelpers)
 @repo/engine/geometry    — Point, Bounds, transforms, coordinates, resize/rotate/scale
 @repo/engine/paths       — bezier paths (boolean ops, smoothing, conversion)
@@ -27,7 +27,18 @@ src/
 │   ├── transact.ts        — transact() helper + LocalOrigin types
 │   ├── FractionalIndex.ts — jittered-fractional-indexing wrapper
 │   └── observerDispatch.ts — safeCall/safeEmit helpers for observer fan-out
-├── nodes/                 — BaseNode + components + factory + guards
+├── nodes/                 — BaseNode + components + factory + per-type behavior
+│   ├── types.ts               — NodeType union, component interfaces, BaseNode
+│   ├── aliases.ts             — type-narrowed aliases (FrameNode, RectNode, …)
+│   ├── factory.ts             — createNode, createImageNode
+│   ├── clone.ts               — cloneNode, clonePaint
+│   ├── guards.ts              — hasComponent (the only generic runtime guard)
+│   └── typeConfig/            — declarative per-type + per-component behavior
+│       ├── types.ts               — NodeTypeConfig (hitTest, parenting, geometry, autoLayout, creation, editing) + ComponentConfig (inertContainer, acceptsChildren, validate)
+│       ├── defaults.ts            — DEFAULT_NODE_TYPE_CONFIG, DEFAULT_COMPONENT_CONFIG
+│       ├── typeRegistry.ts        — NODE_TYPE_CONFIG (per NodeType) + defineNodeType helper
+│       ├── componentRegistry.ts   — COMPONENT_CONFIG (per component key) + defineComponent + precomputed indices (INERT_COMPONENTS, PARENT_RESTRICTING_COMPONENTS, COMPONENTS_WITH_VALIDATORS)
+│       └── accessors.ts           — getHitTestConfig / getParentingConfig / getGeometryConfig / getAutoLayoutConfig / getCreationConfig / getEditingConfig + isInertContainer + canAcceptChild
 ├── scene/                 — SceneGraph class + queries
 │   ├── SceneGraph.ts          — CRDT-backed graph; CRUD + subscriptions
 │   ├── SceneGraphLike.ts      — structural read-only interface
@@ -65,7 +76,7 @@ Every shape is a `BaseNode` with a `components` bag. Two components are always p
 ```ts
 interface BaseNode {
   id: string;
-  type: NodeType;         // 'frame' | 'rect' | 'ellipse' | 'text' | 'line' | 'arrow' | 'image'
+  type: NodeType;         // 'frame' | 'rect' | 'ellipse' | 'text' | 'line' | 'arrow' | 'image' | 'path' | 'slice'
   name: string;
   parentId: string | null;
   components: NodeComponents;
@@ -113,7 +124,7 @@ hasComponent(node, 'component') && !hasComponent(node, 'componentSet')
 hasComponent(node, 'instance')       // read-only instance of a component
 ```
 
-Type-narrowed aliases in `nodes/aliases.ts`: `FrameNode`, `RectNode`, `EllipseNode`, `TextNode`, `LineNode`, `ArrowNode`, `ImageNode`.
+Type-narrowed aliases in `nodes/aliases.ts`: `FrameNode`, `RectNode`, `EllipseNode`, `TextNode`, `LineNode`, `ArrowNode`, `ImageNode`, `PathNode`, `SliceNode`. The `SceneNode` union covers all of them.
 
 Factory: `createNode(type, partial)` returns a `BaseNode` with sensible defaults. `createImageNode(src, naturalW, naturalH, x, y, maxSize)` for async image creation.
 
@@ -240,13 +251,82 @@ Color modifiers ride on a vendor extension at `$extensions[COLOR_MODIFY_EXTENSIO
 - `valueCodec.ts` — per-value codec (`serializeVariableValue` / `parseVariableValue` / `dtcgToInternalType` / `internalToDtcgType` / `COLOR_MODIFY_EXTENSION_KEY`).
 - `storeCodec.ts` — `flattenDTCG`, `unflattenToJSON`, store-level helpers.
 
-## Hierarchy validation
+## Per-type behavior (`nodes/typeConfig/`)
 
-`canAcceptChild(parent, child, getAncestors?, getDescendants?)` in `nodes/typeConfig/accessors.ts` is the single source of truth for **where a node can be placed**. Rules are declarative: type-static flags live on each entry of `NODE_TYPE_CONFIG` (`nodes/typeConfig/typeRegistry.ts`), component-anchored flags on each entry of `COMPONENT_CONFIG` (`nodes/typeConfig/componentRegistry.ts`). For rare relational checks (e.g. cycle prevention), the component config carries an optional `validate` callback. Callers don't change.
+Per-node-type and per-component behavior is declarative — two registries plus accessor functions, no scattered switch statements or `node.type === '…'` checks in callers.
 
-Enforced inside `SceneGraph.addNode`, `SceneGraph.moveNode`, and `SceneGraph.resolveValidParent` (walks up to the nearest valid ancestor if the requested parent rejects the child). Also used by the renderer's `findDropTargetFrame`.
+**`NODE_TYPE_CONFIG: Record<NodeType, NodeTypeConfig>`** (`typeRegistry.ts`) — keyed by `NodeType`. Six groups:
 
-`isInertContainer(node)` in `nodes/typeConfig/accessors.ts` — currently `componentSet`. Inert containers are skipped by hit testing, snap targeting, and drop-target resolution, but their children are still reachable.
+| Group | Field | Meaning |
+|-------|-------|---------|
+| `hitTest`    | `outlineOnly`     | Interior is click-through; only the outline is hittable (slice). |
+| `parenting`  | `acceptsChildren` | Data-model capability to hold children (currently `frame` only). |
+| `parenting`  | `rootOnly`        | Must live at the document root (slice). |
+| `geometry`   | `primitive`       | `'rect' \| 'ellipse' \| 'polyline' \| 'path' \| 'none'` — drives shadow shape, snapping, sub-paths. |
+| `autoLayout` | `participates`    | Counts in flex-style auto-layout flow when nested in a flow frame. |
+| `creation`   | `mode`            | `'drag' \| 'point-to-point' \| 'click'` — how `CreationHandler` builds it. |
+| `editing`    | `textEditable`    | Double-click enters text editing. |
+
+Defaults live in `defaults.ts` (`DEFAULT_NODE_TYPE_CONFIG`). Each entry uses `defineNodeType({ … })` which deep-merges overrides onto the default, so registry entries only spell out what differs:
+
+```ts
+slice: defineNodeType({
+  hitTest:    { outlineOnly: true },
+  parenting:  { rootOnly: true },
+  geometry:   { primitive: 'none' },
+  autoLayout: { participates: false },
+}),
+```
+
+**`COMPONENT_CONFIG: Record<keyof NodeComponents, ComponentConfig>`** (`componentRegistry.ts`) — keyed by component key. Three fields:
+
+- `inertContainer` — when this component is on a node, the node is skipped by snap targeting, hit-testing bubbles through it, and drop-target detection excludes it (currently `componentSet`).
+- `acceptsChildren: 'any' | 'none'` — coarse parent policy. `'none'` makes the parent read-only (currently `instance`).
+- `validate: ValidatorFn | null` — relational/bilateral checks the declarative fields can't express. Receives `{ parent, child, getAncestors?, getDescendants? }`, returns `true` to **block** insertion.
+
+Three components carry validators: `component` (variants must live inside a componentSet, gated on the child actually being a variant), `componentSet` (only the set's own variants pass through; foreign drops blocked), `instance` (cycle prevention — a subtree containing instance(s) cannot enter its source set's tree).
+
+**Precomputed indices** (built once from `COMPONENT_CONFIG`):
+
+- `INERT_COMPONENTS` — keys where `inertContainer === true`.
+- `PARENT_RESTRICTING_COMPONENTS` — keys where `acceptsChildren === 'none'`.
+- `COMPONENTS_WITH_VALIDATORS` — keys whose `validate !== null`. `canAcceptChild` iterates these in order.
+
+### Accessors
+
+Always read through the accessors in `accessors.ts`. Never branch on `node.type` directly in callers — add a field to `NodeTypeConfig` instead.
+
+```ts
+import {
+  getHitTestConfig, getParentingConfig, getGeometryConfig,
+  getAutoLayoutConfig, getCreationConfig, getEditingConfig,
+  isInertContainer, canAcceptChild,
+} from '@repo/engine/nodes';
+
+getHitTestConfig(node).outlineOnly            // slice
+getParentingConfig(node).acceptsChildren      // frame
+getGeometryConfig(node).primitive             // dispatch shape rendering
+getAutoLayoutConfig(node).participates        // auto-layout skip
+getCreationConfig(type).mode                  // CreationHandler dispatch
+getEditingConfig(node).textEditable           // double-click → edit
+isInertContainer(node)                        // any inertContainer flag set
+```
+
+### `canAcceptChild` — three-layer evaluation
+
+`canAcceptChild(parent, child, getAncestors?, getDescendants?)` is the single source of truth for **where a node can be placed**. It checks, in order:
+
+1. **Type-static** (NodeTypeConfig) — `parent.parenting.acceptsChildren` and `child.parenting.rootOnly`.
+2. **Parent-restricting components** — any component on the parent whose `acceptsChildren === 'none'` blocks (`instance`).
+3. **Component validators** — every component in `COMPONENTS_WITH_VALIDATORS` runs its `validate` callback; the first to return `true` blocks.
+
+Enforced inside `SceneGraph.addNode`, `SceneGraph.moveNode`, and `SceneGraph.resolveValidParent` (walks up to the nearest valid ancestor if the requested parent rejects the child). Also used by the renderer's `findDropTargetFrame` and the layers-panel drag controller.
+
+### Adding new behavior
+
+- **New node type:** add the variant to `NodeType` in `nodes/types.ts`, add an entry to `NODE_TYPE_CONFIG` with only the fields that differ from defaults, and (renderer side) register a `Shape` in `ShapeFactory`.
+- **New per-type knob:** add the field to the relevant config group in `typeConfig/types.ts`, set its default in `defaults.ts`, override per type as needed. Callers read through the matching accessor.
+- **New component-anchored rule:** add a `validate` callback (or `inertContainer` / `acceptsChildren: 'none'` flag) on the component's `COMPONENT_CONFIG` entry. The precomputed indices pick it up automatically; no caller changes needed.
 
 ## Geometry (`@repo/engine/geometry`)
 
@@ -309,7 +389,8 @@ Gotcha: **never attach `observeDeep` on an ancestor of `yNodes`**. Yjs delivers 
 
 - **Always import from a subpath.** No top-level barrel.
 - **`SceneGraph` and `VariableStore` are the stateful classes.** Everything else is a function that takes them (or a `SceneGraphLike`) as an argument.
-- **Guards + `hasComponent` narrow types** instead of inheritance. No class-per-shape.
+- **`hasComponent` narrows types** instead of inheritance. No class-per-shape. `guards.ts` carries this one generic runtime check; everything else moves to `typeConfig/`.
+- **Never branch on `node.type` in callers.** Read through `getHitTestConfig`/`getParentingConfig`/`getGeometryConfig`/`getAutoLayoutConfig`/`getCreationConfig`/`getEditingConfig`. If the answer isn't in the config, add a field to `NodeTypeConfig` and set it.
 - **`deepCloneSubtree` returns clones with `parentId` links only** — the scene graph derives each parent's child list from those links. Callers pass the clones through `addNode(clone, clone.parentId)` and the `byParent` index is populated by the graph itself.
 - **Every insertion path routes through `canAcceptChild`** — don't reimplement the rules.
 - **Hooks must not mutate synchronously.** Defer with `queueMicrotask()` if you must.

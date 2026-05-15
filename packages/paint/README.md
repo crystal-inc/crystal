@@ -6,16 +6,16 @@ Color types, style definitions, and conversions. Pure TypeScript, zero runtime d
 
 ```
 src/
-├── types/                  — color + paint + style type definitions
-│   ├── rgba.ts             — RGBA, HSVA, HSLA (normalized 0-1)
+├── types/                  — all type definitions (no runtime)
+│   ├── rgba.ts             — RGBA, HSVA, HSLA (normalized 0-1) + isRGBA guard
 │   ├── paint.ts            — ColorStop, SolidPaint, gradient paints, Paint
-│   ├── style.ts            — ColorStyle (id + name + paint, for color library)
-│   └── constants.ts        — BLACK, WHITE (frozen RGBA)
-├── styles/                 — node-level style types
 │   ├── blend.ts            — BlendMode (16 CSS blend modes)
-│   ├── fill.ts             — Fill { paint, opacity, visible, blendMode, styleId? }
-│   ├── stroke.ts           — Stroke { paint, width, opacity, position, visible, blendMode }
-│   ├── effect.ts           — Effect (dropShadow, innerShadow, blur, backgroundBlur)
+│   ├── fill.ts             — Fill { paint, opacity, visible, blendMode?, referenceId? }
+│   ├── stroke.ts           — Stroke { paint, width, opacity, position, visible, blendMode?, referenceId? }
+│   └── effect.ts           — Effect + EffectType ('dropShadow' | 'innerShadow' | 'blur' | 'backgroundBlur')
+├── constants/
+│   └── colors.ts           — BLACK, WHITE (frozen RGBA)
+├── styles/
 │   └── defaults.ts         — createDefaultFill(), createDefaultStroke()
 ├── conversions/
 │   ├── hex.ts              — rgbaToHex, rgbaToHex8, hexToRgba
@@ -86,27 +86,28 @@ interface Fill {
   paint: Paint;
   opacity: number;              // 0-1
   visible: boolean;
-  blendMode: BlendMode;
-  styleId?: string;             // reference to a named ColorStyle
+  blendMode?: BlendMode;
+  referenceId?: string;         // lazy stable handle for variable binding etc.
 }
 
 interface Stroke {
   paint: Paint;
   width: number;
   opacity: number;
-  position: 'center' | 'inside' | 'outside';
+  position: 'inside' | 'outside' | 'center';
   visible: boolean;
-  blendMode: BlendMode;
-  styleId?: string;
+  blendMode?: BlendMode;
+  referenceId?: string;
 }
 
 interface Effect {
-  type: 'drop-shadow' | 'inner-shadow' | 'layer-blur' | 'background-blur';
-  color?: RGBA;                 // shadow types only
-  offset?: Point;               // shadow types
-  blur: number;
-  spread?: number;              // shadow types
+  type: EffectType;             // 'dropShadow' | 'innerShadow' | 'blur' | 'backgroundBlur'
   visible: boolean;
+  color?: RGBA;                 // shadow types only
+  offset?: { x: number; y: number };
+  radius: number;               // blur amount
+  spread?: number;              // shadow types
+  referenceId?: string;
 }
 
 type BlendMode = 'normal' | 'multiply' | 'screen' | 'overlay' | 'darken' | 'lighten'
@@ -114,15 +115,16 @@ type BlendMode = 'normal' | 'multiply' | 'screen' | 'overlay' | 'darken' | 'ligh
                | 'difference' | 'exclusion' | 'hue' | 'saturation' | 'color' | 'luminosity';
 ```
 
-`ColorStyle` is a named paint — used by the document-level color library (`{ id, name, paint }`). Fills/strokes reference a style via `styleId`.
+`referenceId` is a lazy handle generated when an external system (variable binding, animation, component override) first needs to refer to this specific fill/stroke/effect inside its parent's array. It's not entity identity — moving the fill to a different node keeps the same handle.
 
 ## Usage
 
 ```ts
-import { RGBA, Paint, SolidPaint, BLACK, WHITE } from '@repo/paint';
-import { Fill, Stroke, Effect, BlendMode } from '@repo/paint';
+import { type RGBA, type Paint, type SolidPaint, BLACK, WHITE } from '@repo/paint';
+import { type Fill, type Stroke, type Effect, type EffectType, type BlendMode } from '@repo/paint';
 import { rgbaToHex, hexToRgba, rgbaToPixi, cssToPixi } from '@repo/paint';
 import { sampleGradient } from '@repo/paint';
+import { createDefaultFill, createDefaultStroke } from '@repo/paint';
 ```
 
 No subpath exports — everything comes from the top-level barrel.
@@ -131,10 +133,10 @@ No subpath exports — everything comes from the top-level barrel.
 
 | Package | What it uses |
 |---------|--------------|
-| `@repo/engine` | `Fill`, `Stroke`, `Effect` types on node components; `ColorStyle` for the document color library; migration helpers on restore |
-| `@repo/renderer` | `rgbaToPixi`, `rgbaToCss` for drawing; gradient types for fill/stroke rendering; `RGBA` for effects |
+| `@repo/engine` | `Fill`, `Stroke`, `Effect` types on node components; `createDefaultFill`/`createDefaultStroke` for factory defaults; migration helpers on restore |
+| `@repo/renderer` | `rgbaToPixi`, `rgbaToCss` for drawing; gradient types for fill/stroke rendering; `RGBA` + `BLACK`/`WHITE` for effects |
 | `@repo/ui-kit` | `Paint`, `RGBA`, `HSVA` for color picker components; `rgbaToHex`, `hexToRgba` for input fields |
-| `apps/web` | `Paint`, `RGBA` for property hooks; `BlendMode` for dropdowns; `ColorStyle` for the color library UI |
+| `apps/web` | `Paint`, `RGBA` for property hooks; `BlendMode` for dropdowns |
 
 ## Conventions
 
