@@ -82,6 +82,7 @@ import type {
   VariableModeOverridesComponent,
 } from '../nodes/types';
 import { compareIndices, indexAfter, indexBetween, sortedArrayEntriesBySysIndex } from '../crdt/FractionalIndex';
+import { getParentingConfig } from '../nodes/typeConfig/accessors';
 import { IS_DEV } from '../utils/env';
 import { assertNever } from '../utils/assert';
 import { deepClone } from '../utils/clone';
@@ -651,7 +652,9 @@ export class SceneGraph {
     const node = this.shadow.get(nodeId);
     if (!node?.parentId) return;
     const parent = this.shadow.get(node.parentId);
-    if (!parent || parent.type !== 'section') return;
+    if (!parent) return;
+    const parenting = getParentingConfig(parent);
+    if (!parenting.acceptsChildren || parenting.scalesDescendants) return;
     // Re-entrance guard per-section so we don't re-expand a section
     // that is already mid-expansion.
     if (this.autoExpandingSectionIds.has(parent.id)) return;

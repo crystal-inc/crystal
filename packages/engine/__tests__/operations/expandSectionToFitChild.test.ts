@@ -54,6 +54,31 @@ describe('SceneGraph nested-section auto-grow', () => {
   });
 });
 
+describe('SceneGraph 3-level nested-section auto-grow', () => {
+  it('expands all three sections when a deep child grows beyond all nested bounds', () => {
+    const graph = createStandaloneSceneGraph();
+    const outer = createNode('section', { x: 0, y: 0, width: 200, height: 200 });
+    const mid = createNode('section', { x: 10, y: 10, width: 100, height: 100 });
+    const inner = createNode('section', { x: 5, y: 5, width: 50, height: 50 });
+    const child = createNode('rect', { x: 5, y: 5, width: 10, height: 10 });
+    graph.addNode(outer);
+    graph.addNode(mid, outer.id);
+    graph.addNode(inner, mid.id);
+    graph.addNode(child, inner.id);
+
+    // Move child to a deeply-out-of-bounds position.
+    graph.updateComponent(child.id, 'transform', { x: 500, y: 500 });
+
+    const outerT = graph.getNode(outer.id)!.components.transform;
+    const midT = graph.getNode(mid.id)!.components.transform;
+    const innerT = graph.getNode(inner.id)!.components.transform;
+    // All three should have grown beyond their original bounds.
+    expect(outerT.width).toBeGreaterThan(200);
+    expect(midT.width).toBeGreaterThan(100);
+    expect(innerT.width).toBeGreaterThan(50);
+  });
+});
+
 describe('expandSectionToFitChild', () => {
   it('grows the section bounding box when a child sits outside current bounds', () => {
     const graph = createStandaloneSceneGraph();

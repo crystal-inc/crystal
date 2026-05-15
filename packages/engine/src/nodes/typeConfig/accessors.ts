@@ -46,6 +46,10 @@ export function getEditingConfigByType(type: NodeType): EditingConfig {
   return NODE_TYPE_CONFIG[type].editing;
 }
 
+export function getParentingConfigByType(type: NodeType): ParentingConfig {
+  return NODE_TYPE_CONFIG[type].parenting;
+}
+
 // ── Derived predicates ──────────────────────────────────────────
 
 export function isInertContainer(node: BaseNode): boolean {
