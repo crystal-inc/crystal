@@ -20,6 +20,7 @@ import type { CollectionKey, CollectionItem } from './SceneGraphLike';
 import type { NodeLifecycleHooks } from './NodeLifecycleHooks';
 import { transact } from '../crdt/transact';
 import { rebuildShadow } from './shadow';
+import { expandSectionToFitChild } from '../operations/expandSectionToFitChild';
 import {
   APPEARANCE_BLEND_MODE,
   APPEARANCE_LOCKED,
@@ -130,6 +131,9 @@ export class SceneGraph {
   private structuralCounter = 0;
   private isNotifying = false;
   private destroyed = false;
+  /** Re-entrance guard: set while `expandSectionToFitChild` is running so
+   *  inner `updateComponent` / `addNode` calls don't trigger another expand. */
+  private isAutoExpanding = false;
 
   private allNodesCache: ReadonlyMap<string, BaseNode> | null = null;
   private readonly sortedChildrenCache = new Map<string | null, readonly string[]>();
@@ -278,6 +282,7 @@ export class SceneGraph {
       const yNode = this.buildYMapFromNode(node, parentId ?? null, index);
       this.yNodes.set(node.id, yNode);
     });
+    this.maybeExpandParentSection(node.id);
   }
 
   removeNode(id: string): void {
@@ -299,6 +304,7 @@ export class SceneGraph {
       yNode.set(SYS_PARENT_ID, newParentId);
       yNode.set(SYS_INDEX, this.computeIndexAt(newParentId, index));
     });
+    this.maybeExpandParentSection(id);
   }
 
   reorderChildren(parentId: string, newOrder: readonly string[]): void {
@@ -343,6 +349,7 @@ export class SceneGraph {
       if (!yNode) return;
       writeComponentPartial(yNode, key, partial);
     });
+    if (key === 'transform') this.maybeExpandParentSection(id);
   }
 
   removeComponent(id: string, key: OptionalComponentKey): void {
@@ -629,6 +636,22 @@ export class SceneGraph {
     if (node.components.variableBindings) writeBindings(yNode, node.components.variableBindings);
     if (node.components.variableModeOverrides) writeModeOverrides(yNode, node.components.variableModeOverrides);
     return yNode;
+  }
+
+  /** If `nodeId`'s parent is a section, expand the section to fit the node.
+   *  No-ops when the guard is active (prevents recursive expansion). */
+  private maybeExpandParentSection(nodeId: string): void {
+    if (this.isAutoExpanding) return;
+    const node = this.shadow.get(nodeId);
+    if (!node?.parentId) return;
+    const parent = this.shadow.get(node.parentId);
+    if (!parent || parent.type !== 'section') return;
+    this.isAutoExpanding = true;
+    try {
+      expandSectionToFitChild(this, parent.id, nodeId);
+    } finally {
+      this.isAutoExpanding = false;
+    }
   }
 
   private assertNotNotifying(method: string): void {
