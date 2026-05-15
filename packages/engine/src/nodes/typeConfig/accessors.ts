@@ -1,5 +1,5 @@
 import { hasComponent } from '../guards';
-import type { BaseNode, NodeComponents, NodeType } from '../types';
+import type { BaseNode, NodeType } from '../types';
 import { CHILD_RULES } from './childRules';
 import {
   COMPONENT_CONFIG,
@@ -10,24 +10,14 @@ import {
 import { NODE_TYPE_CONFIG } from './typeRegistry';
 import type {
   AutoLayoutConfig,
-  ComponentConfig,
   CreationConfig,
   EditingConfig,
   GeometryConfig,
   HitTestConfig,
-  NodeTypeConfig,
   ParentingConfig,
 } from './types';
 
 // ── NodeTypeConfig accessors ────────────────────────────────────
-
-export function getNodeConfig(node: BaseNode): NodeTypeConfig {
-  return NODE_TYPE_CONFIG[node.type];
-}
-
-export function getNodeConfigByType(type: NodeType): NodeTypeConfig {
-  return NODE_TYPE_CONFIG[type];
-}
 
 export function getHitTestConfig(node: BaseNode): HitTestConfig {
   return NODE_TYPE_CONFIG[node.type].hitTest;
@@ -55,12 +45,6 @@ export function getEditingConfig(node: BaseNode): EditingConfig {
 
 export function getEditingConfigByType(type: NodeType): EditingConfig {
   return NODE_TYPE_CONFIG[type].editing;
-}
-
-// ── ComponentConfig accessor ───────────────────────────────────
-
-export function getComponentConfig(key: keyof NodeComponents): ComponentConfig {
-  return COMPONENT_CONFIG[key];
 }
 
 // ── Derived predicates ──────────────────────────────────────────
