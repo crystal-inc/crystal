@@ -24,5 +24,6 @@ export const DEFAULT_NODE_TYPE_CONFIG: NodeTypeConfig = {
 
 export const DEFAULT_COMPONENT_CONFIG: ComponentConfig = {
   inertContainer: false,
+  acceptsChildren: 'any',
   validate: null,
 };

@@ -57,8 +57,11 @@ export interface ComponentConfig {
   /** When this component is on a node, the node is "inert" — skipped by snap
    *  targeting, hit-testing bubbles through, drop-target detection excludes it. */
   inertContainer: boolean;
+  /** Coarse policy for children when this component is on the parent:
+   *  - 'any':  no blanket restriction (specific rules may still apply via validate)
+   *  - 'none': read-only — no children accepted at all */
+  acceptsChildren: 'any' | 'none';
   /** Custom validator for canAcceptChild rules this component imposes.
-   *  Fired during canAcceptChild — implementation decides scope by walking
-   *  ancestors / descendants. Return true to block insertion. */
+   *  Return true to block insertion. */
   validate: ValidatorFn | null;
 }
