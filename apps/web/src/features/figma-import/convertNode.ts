@@ -7,7 +7,14 @@ import { convertEffects } from './convertEffects';
 import { convertText } from './convertText';
 import { convertBlendMode } from './convertBlendMode';
 import { convertLayout, convertLayoutChild } from './convertLayout';
+import { convertPath } from './convertPath';
+import { convertArrowheads } from './convertArrowheads';
+import { wrapVariantInComponentSet } from '@/features/editor/core/operations/component-nodes/wrapVariantInComponentSet';
+import { resolveInstances, guidKey } from './resolveInstances';
+import { resolveDefaultVariants } from './resolveDefaultVariants';
 import { createNode, type BaseNode, type NodeType } from '@repo/engine/nodes';
+
+// figma variables not yet imported
 
 export interface ConvertResult {
   nodes: BaseNode[];
@@ -28,8 +35,11 @@ const FRAME_TYPES = new Set([
 const SKIP_TYPES = new Set(['CONNECTOR', 'NONE']);
 
 function mapNodeType(figmaType: string, nc: NodeChange, hasChildren: boolean): NodeType | null {
+  // CONNECTOR / NONE: engine has no equivalent
   if (SKIP_TYPES.has(figmaType)) return null;
 
+  // INSTANCE: instance metadata filled in by Pass 2 (resolveInstances).
+  // COMPONENT / COMPONENT_SET / SYMBOL: flags applied below in processNode.
   if (FRAME_TYPES.has(figmaType)) return 'frame';
 
   // Any non-frame node carrying children is promoted to a frame — otherwise
@@ -45,11 +55,16 @@ function mapNodeType(figmaType: string, nc: NodeChange, hasChildren: boolean): N
   if (figmaType === 'RECTANGLE' || figmaType === 'ROUNDED_RECTANGLE') return 'rect';
   if (figmaType === 'ELLIPSE') return 'ellipse';
   if (figmaType === 'TEXT') return 'text';
-  if (figmaType === 'LINE') return 'line';
+  // Engine renders arrowheads only on 'arrow' nodes (LineShape ignores them).
+  // convertArrowheads is the single source of truth: non-null = there is
+  // something visible to render.
+  if (figmaType === 'LINE') return convertArrowheads(nc) ? 'arrow' : 'line';
 
-  // Vector-like types become rect placeholder
+  if (figmaType === 'VECTOR') return 'path';
+
+  // STAR / REGULAR_POLYGON: parametric shape, not decoded by parseFigFile
+  // BOOLEAN_OPERATION: boolean ops not stored in engine; flattening would require polyclip evaluation
   if (
-    figmaType === 'VECTOR' ||
     figmaType === 'STAR' ||
     figmaType === 'REGULAR_POLYGON' ||
     figmaType === 'BOOLEAN_OPERATION'
@@ -125,9 +140,12 @@ function processNode(
   treeNode: FigmaTreeNode,
   parentId: string | null,
   parentWorldOffset: { x: number; y: number },
+  parentFigmaType: string | null,
   blobs: FigmaBlob[],
   zipImages: Map<string, Uint8Array>,
   allNodes: BaseNode[],
+  guidMap: Map<string, string>,
+  ncMap: Map<string, NodeChange>,
 ): string | null {
   const nc = treeNode.node;
   const nodeType = mapNodeType(treeNode.type, nc, treeNode.children.length > 0);
@@ -153,6 +171,10 @@ function processNode(
   } else {
     node.parentId = parentId;
   }
+
+  ncMap.set(node.id, nc);
+  const ownKey = guidKey(nc.guid);
+  if (ownKey) guidMap.set(ownKey, node.id);
 
   // Appearance
   node.components.appearance = {
@@ -210,6 +232,36 @@ function processNode(
     }
   }
 
+  // Path geometry
+  if (nodeType === 'path') {
+    node.components.path = convertPath(nc.vectorData);
+  }
+
+  // Arrowheads (arrow nodes — mapNodeType promotes LINE to 'arrow' when there
+  // is anything to render).
+  if (nodeType === 'arrow') {
+    const arrowheads = convertArrowheads(nc);
+    if (arrowheads) {
+      node.components.arrowheads = arrowheads;
+    }
+  }
+
+  // Component / ComponentSet flags. ComponentSet also gets the component
+  // flag (matches the editor's createComponent invariant: an outer Set is
+  // itself a component). INSTANCE handled in Pass 2.
+  const figmaType = treeNode.type;
+  if (figmaType === 'COMPONENT_SET') {
+    node.components.componentSet = { defaultVariantId: '' }; // filled by Pass 3
+    node.components.component = { isComponent: true };
+  }
+  if (figmaType === 'COMPONENT' || figmaType === 'SYMBOL') {
+    node.components.component = { isComponent: true };
+  }
+  if (figmaType === 'INSTANCE') {
+    // Pass 2 (resolveInstances) fills these with real ids.
+    node.components.instance = { mainComponentId: '', activeVariantId: '' };
+  }
+
   // Frame-like: recurse children. Each child's parentId is set inside
   // processNode; the scene graph resolves the child list from parent links,
   // so we only need to record clipContent + layout on the parent.
@@ -219,7 +271,7 @@ function processNode(
       y: parentWorldOffset.y + transform.y,
     };
     for (const child of treeNode.children) {
-      processNode(child, node.id, childWorldOffset, blobs, zipImages, allNodes);
+      processNode(child, node.id, childWorldOffset, treeNode.type, blobs, zipImages, allNodes, guidMap, ncMap);
     }
     const layout = convertLayout(nc);
     node.components.children = {
@@ -234,6 +286,19 @@ function processNode(
     node.components.layoutChild = layoutChild;
   }
 
+  // Standalone COMPONENT/SYMBOL: wrap in synthetic ComponentSet so engine
+  // invariant ("every variant lives inside a Set") holds.
+  const isStandaloneComponent =
+    (figmaType === 'COMPONENT' || figmaType === 'SYMBOL') &&
+    parentFigmaType !== 'COMPONENT_SET';
+
+  if (isStandaloneComponent) {
+    const synthetic = wrapVariantInComponentSet(node);
+    allNodes.push(node);
+    allNodes.push(synthetic);
+    return synthetic.id;
+  }
+
   allNodes.push(node);
   return node.id;
 }
@@ -245,24 +310,35 @@ export function convertFigmaTree(
 ): ConvertResult {
   const nodes: BaseNode[] = [];
   const rootIds: string[] = [];
+  const guidMap = new Map<string, string>();
+  const ncMap = new Map<string, NodeChange>();
 
+  // Pass 1 — build engine nodes, register Figma guids against engine ids,
+  // synthetically wrap standalone COMPONENT/SYMBOL in a ComponentSet.
   for (const child of canvasChildren) {
-    const id = processNode(child, null, { x: 0, y: 0 }, blobs, zipImages, nodes);
+    const id = processNode(child, null, { x: 0, y: 0 }, null, blobs, zipImages, nodes, guidMap, ncMap);
     if (id) {
       rootIds.push(id);
     }
   }
 
-  // Slices that were nested in Figma are flattened to root inside processNode
-  // (parentId = null + absolute transform). Append their ids to rootIds so the
-  // scene-graph loader actually inserts them — `importFigFile.ts` traverses
-  // starting from rootIds, and `id` returned by a recursive processNode call
-  // wasn't surfaced here.
+  // Pass 1 cleanup — slices that were nested in Figma got flattened to root
+  // inside processNode (parentId = null + absolute transform). Their ids
+  // weren't surfaced via processNode's return (the recursive call discards it),
+  // so collect them here. importFigFile.ts traverses starting from rootIds.
   for (const node of nodes) {
     if (node.type === 'slice' && !rootIds.includes(node.id)) {
       rootIds.push(node.id);
     }
   }
+
+  // Pass 2 — resolve INSTANCE.mainComponentId/activeVariantId by walking
+  // from the variant up to its enclosing ComponentSet.
+  resolveInstances(nodes, guidMap, ncMap);
+
+  // Pass 3 — fill defaultVariantId on real ComponentSets (synthetic Sets
+  // already had it set during Pass 1's wrap step).
+  resolveDefaultVariants(nodes);
 
   return { nodes, rootIds };
 }

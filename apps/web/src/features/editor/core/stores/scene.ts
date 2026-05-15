@@ -17,7 +17,7 @@ import type { SceneGraph } from '@repo/workspace';
 import type { BaseNode, NodeComponents, OptionalComponentKey } from '@repo/engine/nodes';
 import type { CollectionKey, CollectionItem } from '@repo/engine/scene';
 
-interface SceneState {
+export interface SceneState {
   /**
    * Live reference to the active page's SceneGraph. `null` during the
    * brief window between app mount and `attachSceneGraph` running for
