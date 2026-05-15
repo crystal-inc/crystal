@@ -8,17 +8,23 @@ import { hasComponent, hasOutlineOnlyHit, isInertContainer } from '../nodes/guar
  *
  * `sliceOutlineTolerance` (world space, default 0): width of the outline band
  * along which a slice is considered hit. Slice interiors are click-through.
+ *
+ * `fullHitIds` (optional): nodes whose outline-only hit semantics are bypassed
+ * for this call — the full bounds are hittable. Pass the current selection set
+ * so an already-selected slice stays the hit target when the user clicks or
+ * starts a drag inside its interior (lets them move it from anywhere).
  */
 export function hitTest(
   graph: SceneGraphLike,
   worldPoint: Point,
   getWorldBounds: (id: string) => Bounds,
   sliceOutlineTolerance = 0,
+  fullHitIds?: ReadonlySet<string>,
 ): string | null {
   const rootIds = graph.getRootIds();
 
   for (let i = rootIds.length - 1; i >= 0; i--) {
-    const hit = hitTestNode(graph, rootIds[i]!, worldPoint, getWorldBounds, sliceOutlineTolerance);
+    const hit = hitTestNode(graph, rootIds[i]!, worldPoint, getWorldBounds, sliceOutlineTolerance, fullHitIds);
     if (hit) return hit;
   }
   return null;
@@ -30,6 +36,7 @@ function hitTestNode(
   worldPoint: Point,
   getWorldBounds: (id: string) => Bounds,
   sliceOutlineTolerance: number,
+  fullHitIds?: ReadonlySet<string>,
 ): string | null {
   const node = graph.getNode(id);
   if (!node || !node.components.appearance.visible) return null;
@@ -37,7 +44,7 @@ function hitTestNode(
   if (hasComponent(node, 'children')) {
     const children = graph.getChildIds(id);
     for (let i = children.length - 1; i >= 0; i--) {
-      const hit = hitTestNode(graph, children[i]!, worldPoint, getWorldBounds, sliceOutlineTolerance);
+      const hit = hitTestNode(graph, children[i]!, worldPoint, getWorldBounds, sliceOutlineTolerance, fullHitIds);
       if (hit) return hit;
     }
   }
@@ -47,7 +54,7 @@ function hitTestNode(
   const bounds = getWorldBounds(id);
   const { x, y } = worldPoint;
 
-  if (hasOutlineOnlyHit(node)) {
+  if (hasOutlineOnlyHit(node) && !fullHitIds?.has(id)) {
     const t = sliceOutlineTolerance;
     const inOuter =
       x >= bounds.x - t && x <= bounds.x + bounds.width + t &&

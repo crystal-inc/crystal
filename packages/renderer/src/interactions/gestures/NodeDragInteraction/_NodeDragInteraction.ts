@@ -195,11 +195,15 @@ export class NodeDragInteraction implements CanvasInteraction {
 
     const viewport = this.context.state.getViewport();
     const sliceTolerance = screenDistanceToWorld(SLICE_OUTLINE_HIT_PX, viewport);
+    // A selected slice should be grabbable from its interior, not just its
+    // dashed outline — pass the selection as `fullHitIds`.
+    const { selectedIds } = state.getSelection();
     const rawHitId = hitTest(
       graph,
       worldPoint,
       (id) => getNodeWorldBounds(graph, id),
       sliceTolerance,
+      selectedIds,
     );
     if (!rawHitId) return false;
 
