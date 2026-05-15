@@ -4,7 +4,7 @@ import type { DragEndEvent } from '@repo/ui-kit/list/drag'
 import { canAcceptChild, getParentingConfig } from '@repo/engine/nodes'
 import { useSceneStore, requireGraph } from '@/features/editor/core/stores/scene'
 import { trySetEscapeLock, trySetEnterLock } from '@/features/editor/core/operations/locks'
-import { moveNodePreservingWorldPosition } from '@repo/engine/operations'
+import { moveNodePreservingWorldPosition, maybeAbsorbAfterPlace } from '@repo/engine/operations'
 import { LayerDragController, type DropIntent } from '@/features/editor/core/utils/LayerDragController';
 
 function applyIntent(
@@ -19,8 +19,12 @@ function applyIntent(
     case 'into': {
       const frame = graph.getNode(intent.frameId)
       if (!frame) return
+      const source = graph.getNode(sourceId)
+      if (!source) return
+      if (!canAcceptChild(frame, source, () => graph.getAncestors(intent.frameId), (id) => graph.getDescendants(id))) return
       const childrenIds = graph.getChildIds(intent.frameId)
       moveNodePreservingWorldPosition(graph, sourceId, intent.frameId, childrenIds.length)
+      maybeAbsorbAfterPlace(graph, sourceId)
       setCollapsedIds((prev) => {
         const n = new Set(prev)
         n.delete(intent.frameId)
@@ -30,6 +34,11 @@ function applyIntent(
     }
     case 'before':
     case 'after': {
+      const newParent = intent.newParentId != null ? graph.getNode(intent.newParentId) : null
+      const source = graph.getNode(sourceId)
+      if (!source) return
+      if (newParent != null && !canAcceptChild(newParent, source, () => graph.getAncestors(intent.newParentId!), (id) => graph.getDescendants(id))) return
+
       const siblings = graph.getChildIds(intent.newParentId ?? null)
       const targetIdx = siblings.indexOf(intent.targetId)
       if (targetIdx === -1) return
@@ -41,6 +50,7 @@ function applyIntent(
       if (insertIdx === srcIdx) return
 
       moveNodePreservingWorldPosition(graph, sourceId, intent.newParentId, insertIdx)
+      maybeAbsorbAfterPlace(graph, sourceId)
       break
     }
   }
