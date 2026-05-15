@@ -1,4 +1,4 @@
-import { hasComponent } from '@repo/engine/nodes';
+import { getAutoLayoutConfig, hasComponent } from '@repo/engine/nodes';
 import { applyAutoLayout, type LayoutChildInput } from '@repo/engine/layout';
 import type { LayoutConfig } from '@repo/engine/layout';
 import type { EngineContext } from '../core/EnginePlugin';
@@ -74,7 +74,7 @@ export class AutoLayoutSystem implements EngineSystem {
       for (const childId of childrenIds) {
         const child = graph.getNode(childId);
         if (!child) continue;
-        if (child.type === 'slice') continue;
+        if (!getAutoLayoutConfig(child).participates) continue;
         childInputs.push({
           id: childId,
           transform: child.components.transform,
