@@ -158,16 +158,29 @@ function processNode(
   node.id = generateId();
   node.name = nc.name ?? nodeType;
 
-  // Slice must live at the document root — promote out of any Figma parent and
-  // convert its local transform to absolute world coords using the accumulated
-  // parent offset. Other node types keep their parent-relative position.
-  if (nodeType === 'slice') {
+  // Promote node to document root with absolute world coords.
+  function promoteToRoot(): void {
     node.parentId = null;
     node.components.transform = {
       ...node.components.transform,
       x: transform.x + parentWorldOffset.x,
       y: transform.y + parentWorldOffset.y,
     };
+  }
+
+  // Slice must live at the document root — promote out of any Figma parent and
+  // convert its local transform to absolute world coords using the accumulated
+  // parent offset. Other node types keep their parent-relative position.
+  if (nodeType === 'slice') {
+    promoteToRoot();
+  } else if (nodeType === 'section') {
+    if (parentFigmaType === 'SECTION') {
+      // Nested section — keep inside its section parent with parent-relative transform.
+      node.parentId = parentId;
+    } else {
+      // Section inside a non-section Figma parent — promote to root with absolute coords.
+      promoteToRoot();
+    }
   } else {
     node.parentId = parentId;
   }

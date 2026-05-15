@@ -51,6 +51,40 @@ describe('convertFigmaTree — orphaned children on non-frame shapes', () => {
     expect(section!.name).toBe('My Section');
   });
 
+  it('promotes a section nested in a Figma frame to root with absolute coords', () => {
+    const child = treeNode('SECTION', 'Nested', {
+      size: { x: 100, y: 100 },
+      transform: { m00: 1, m01: 0, m02: 50, m10: 0, m11: 1, m12: 50 },
+    });
+    const parent = treeNode('FRAME', 'Frame', {
+      size: { x: 500, y: 500 },
+      transform: { m00: 1, m01: 0, m02: 200, m10: 0, m11: 1, m12: 200 },
+    }, [child]);
+
+    const result = convertFigmaTree([parent], [], new Map());
+    const section = result.nodes.find(n => n.type === 'section')!;
+    expect(section.parentId).toBeNull();
+    expect(section.components.transform.x).toBe(250);
+    expect(section.components.transform.y).toBe(250);
+  });
+
+  it('keeps a section nested inside another section', () => {
+    const inner = treeNode('SECTION', 'Inner', {
+      size: { x: 50, y: 50 },
+      transform: { m00: 1, m01: 0, m02: 20, m10: 0, m11: 1, m12: 20 },
+    });
+    const outer = treeNode('SECTION', 'Outer', {
+      size: { x: 200, y: 200 },
+      transform: { m00: 1, m01: 0, m02: 100, m10: 0, m11: 1, m12: 100 },
+    }, [inner]);
+
+    const result = convertFigmaTree([outer], [], new Map());
+    const innerNode = result.nodes.find(n => n.name === 'Inner')!;
+    const outerNode = result.nodes.find(n => n.name === 'Outer')!;
+    expect(innerNode.parentId).toBe(outerNode.id);
+    expect(innerNode.components.transform.x).toBe(20);
+  });
+
   it('imports a SLICE node as a slice (not skipped)', () => {
     const slice = treeNode('SLICE', 'Export Slice');
     const { nodes, rootIds } = convertFigmaTree([slice], [], new Map());
