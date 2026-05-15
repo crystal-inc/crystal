@@ -10,7 +10,7 @@ const RECT_CORNERS = [
 ];
 
 describe('drawDashedRoundedPath', () => {
-  it('strokes once with the supplied color and thickness', () => {
+  it('strokes once with default butt caps; tangent tails handle the seams', () => {
     const g = new Graphics();
     const strokeSpy = vi.spyOn(g, 'stroke');
     drawDashedRoundedPath(g, RECT_CORNERS, {
@@ -18,6 +18,7 @@ describe('drawDashedRoundedPath', () => {
     });
     expect(strokeSpy).toHaveBeenCalledTimes(1);
     expect(strokeSpy.mock.calls[0]?.[0]).toMatchObject({ color: 0xff7262, width: 1 });
+    expect(strokeSpy.mock.calls[0]?.[0]).not.toHaveProperty('cap');
   });
 
   it('emits one bezierCurveTo per corner', () => {
@@ -37,6 +38,7 @@ describe('drawDashedRoundedPath', () => {
     });
     expect(strokeSpy).not.toHaveBeenCalled();
   });
+
 
   it('does not throw on cornerRadius = 0 (sharp corners)', () => {
     const g = new Graphics();
