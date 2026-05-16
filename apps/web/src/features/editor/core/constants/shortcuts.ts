@@ -17,7 +17,7 @@ export const SHORTCUTS: Shortcut[] = [
   { key: 'h', tool: 'move', subTool: 'hand' },
   { key: 'f', tool: 'frame' },
   { key: 's', tool: 'frame', subTool: 'slice' },
-  { key: 'r', tool: 'shapes', subTool: 'rectangle' },
+  { key: 'r', tool: 'shapes', subTool: 'rect' },
   { key: 'o', tool: 'shapes', subTool: 'ellipse' },
   { key: 'l', tool: 'shapes', subTool: 'line' },
   { key: 't', tool: 'text' },
@@ -29,7 +29,7 @@ export const SHORTCUTS: Shortcut[] = [
   { key: 'backspace', modifiers: ['ctrl'], tool: 'move', subTool: 'unwrap-section', onSelect: unwrapSelectedContainer, action: true },
 ];
 
-/** Shortcut display keys indexed by tool/subTool ID — e.g. SHORTCUT_KEYS['rectangle'] → ['R'] */
+/** Shortcut display keys indexed by tool/subTool ID — e.g. SHORTCUT_KEYS['rect'] → ['R'] */
 export const SHORTCUT_KEYS: Record<string, string[]> = Object.fromEntries(
   SHORTCUTS.map((s) => {
     const id = s.subTool ?? s.tool;

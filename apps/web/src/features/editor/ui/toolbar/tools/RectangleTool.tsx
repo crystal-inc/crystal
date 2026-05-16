@@ -5,10 +5,10 @@ import { Toolbar } from '../index'
 
 export function RectangleTool() {
   const { activeTool, activeSubTools, setSubTool } = useActiveTool()
-  const isActive = activeTool === 'shapes' && (activeSubTools['shapes'] ?? 'rectangle') === 'rectangle'
+  const isActive = activeTool === 'shapes' && (activeSubTools['shapes'] ?? 'rect') === 'rect'
   const Icon = NODE_TYPE_ICONS.rect
   return (
-    <Toolbar.Button active={isActive} onClick={() => setSubTool('shapes', 'rectangle')} label="Rectangle" shortcut={SHORTCUT_KEYS['rectangle']}>
+    <Toolbar.Button active={isActive} onClick={() => setSubTool('shapes', 'rect')} label="Rectangle" shortcut={SHORTCUT_KEYS['rect']}>
       <Icon size={16} />
     </Toolbar.Button>
   )
