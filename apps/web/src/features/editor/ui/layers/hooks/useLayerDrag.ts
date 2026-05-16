@@ -3,7 +3,7 @@ import { useWindowEvent } from '@repo/shared/react'
 import type { DragEndEvent } from '@repo/ui-kit/list/drag'
 import { canAcceptChild } from '@repo/engine/nodes'
 import { useSceneStore, requireGraph } from '@/features/editor/core/stores/scene'
-import { trySetEscapeLock, trySetEnterLock } from '@/features/editor/core/operations/locks'
+import { setEscapeLock, setEnterLock } from '@/features/editor/core/operations/locks'
 import { moveNode } from '@/features/editor/core/operations/moveNode'
 import { LayerDragController, type DropIntent } from '@/features/editor/core/utils/LayerDragController';
 
@@ -52,7 +52,7 @@ async function applyIntent(
     graph.getNode(oldParentId)?.type === 'frame' &&
     newParentId !== oldParentId
   ) {
-    trySetEscapeLock(sourceId, oldParentId)
+    void setEscapeLock({ nodeId: sourceId, parentId: oldParentId })
   }
 
   if (
@@ -60,7 +60,7 @@ async function applyIntent(
     requireGraph().getNode(newParentId)?.type === 'frame' &&
     newParentId !== oldParentId
   ) {
-    trySetEnterLock(sourceId, newParentId)
+    void setEnterLock({ nodeId: sourceId, parentId: newParentId })
   }
 }
 
