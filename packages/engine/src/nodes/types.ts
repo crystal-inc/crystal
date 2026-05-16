@@ -181,6 +181,9 @@ export type OptionalComponentKey = {
 
 // --- Base node ---
 
+/** Identifier of a node within a SceneGraph. Alias for the string used in `BaseNode.id`. */
+export type NodeId = string;
+
 export interface BaseNode {
   id: string;
   type: NodeType;
