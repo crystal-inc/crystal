@@ -336,12 +336,13 @@ export class SceneGraph {
     }
   }
 
-  updateNode(id: string, partial: Partial<Pick<BaseNode, 'name'>>): void {
+  updateNode(id: string, partial: Partial<Pick<BaseNode, 'name' | 'type'>>): void {
     this.assertNotNotifying('updateNode');
     transact(this.ydoc, this.origin, () => {
       const yNode = this.yNodes.get(id);
       if (!yNode) return;
       if (partial.name !== undefined) yNode.set(SYS_NAME, partial.name);
+      if (partial.type !== undefined) yNode.set(SYS_TYPE, partial.type);
     });
   }
 
@@ -581,16 +582,27 @@ export class SceneGraph {
   }
 
   private computeIndexAt(parentId: string | null, index: number | undefined): string {
-    const siblings = this.sortedChildIdsOf(parentId);
+    // Read siblings directly from Y.Map rather than the `byParent` shadow.
+    // Shadow + `sortedChildrenCache` are only rebuilt at observer time, so
+    // consecutive `addNode`/`moveNode` calls inside the same `batchUpdate`
+    // would otherwise see stale (pre-batch) siblings and produce colliding
+    // `sys:index` values — making child order in the batched subtree
+    // non-deterministic (the canonical case: `wrapInContainer` moving N
+    // pre-sorted ids into a freshly added wrapper).
+    const siblings: { sysIndex: string }[] = [];
+    for (const [, yNode] of this.yNodes) {
+      if (yNode.get(SYS_PARENT_ID) === parentId) {
+        siblings.push({ sysIndex: yNode.get(SYS_INDEX) as string });
+      }
+    }
+    siblings.sort((a, b) => (a.sysIndex < b.sysIndex ? -1 : a.sysIndex > b.sysIndex ? 1 : 0));
+
     if (siblings.length === 0 || index === undefined || index >= siblings.length) {
-      const lastId = siblings[siblings.length - 1];
-      const last = lastId ? (this.yNodes.get(lastId)?.get(SYS_INDEX) as string | undefined) : undefined;
+      const last = siblings[siblings.length - 1]?.sysIndex;
       return indexAfter(last ?? null);
     }
-    const prevId = siblings[index - 1];
-    const nextId = siblings[index];
-    const prev = prevId ? (this.yNodes.get(prevId)?.get(SYS_INDEX) as string | undefined) : undefined;
-    const next = nextId ? (this.yNodes.get(nextId)?.get(SYS_INDEX) as string | undefined) : undefined;
+    const prev = siblings[index - 1]?.sysIndex;
+    const next = siblings[index]?.sysIndex;
     return indexBetween(prev ?? null, next ?? null);
   }
 
