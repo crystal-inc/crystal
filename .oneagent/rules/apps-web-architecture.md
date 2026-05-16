@@ -56,8 +56,8 @@ src/
 │   │   │   │   ├── locks.ts        — frame lock helpers
 │   │   │   │   ├── component-nodes/       — createComponent, addVariant, createInstance, detachInstance
 │   │   │   │   └── variables/             — bind/unbind, apply
-│   │   │   ├── utils/              — pure utilities (imagePicker, createFrameFromPreset, unwrapSelection, …)
-│   │   │   │   └── unwrapSelection.ts     — unwrapContainer (shared by context menu + keyboard) + unwrapSelectedContainer (shortcut handler)
+│   │   │   ├── utils/              — pure utilities (imagePicker, createFrameFromPreset, ungroupSelection, …)
+│   │   │   │   └── ungroupSelection.ts    — ungroup (generic, used by context menu) + ungroupSelection (shortcut handler reads selection then calls ungroup)
 │   │   │   ├── engine/             — PixiJS bridge
 │   │   │   │   ├── setupEngine.ts  — assembles CanvasEngine with all plugins
 │   │   │   │   ├── stateProvider.ts        — CanvasStateProvider impl
