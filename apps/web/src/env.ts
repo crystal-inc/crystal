@@ -1,0 +1,40 @@
+/**
+ * Typed, validated environment access for apps/web.
+ *
+ * Built on @t3-oss/env-core:
+ *   - `client` block lists every `VITE_`-prefixed var the app reads at runtime.
+ *   - `shared` block exposes Vite's built-in MODE so consumers don't have to
+ *     reach into `import.meta.env` directly.
+ *   - `clientPrefix: 'VITE_'` enforces that anything bundled into the browser
+ *     bundle MUST be `VITE_`-prefixed (Vite's safety convention).
+ *   - `emptyStringAsUndefined` makes blank `.env` entries behave like absent
+ *     ones, so `z.string().optional()` works as expected.
+ *
+ * Usage:
+ *   import { env } from '@/env';
+ *   env.VITE_MOONSHOT_API_KEY    //  string | undefined
+ *   env.MODE !== 'production'    //  dev-only feature gates
+ */
+import { createEnv } from '@t3-oss/env-core';
+import { z } from 'zod';
+
+export const env = createEnv({
+  clientPrefix: 'VITE_',
+  client: {
+    // AI experiment platform — provider keys. All optional: when absent the
+    // provider is simply not registered with installAi.
+    VITE_MOONSHOT_API_KEY:  z.string().min(1).optional(),
+    VITE_ANTHROPIC_API_KEY: z.string().min(1).optional(),
+    VITE_OPENAI_API_KEY:    z.string().min(1).optional(),
+    VITE_GOOGLE_API_KEY:    z.string().min(1).optional(),
+  },
+  shared: {
+    // Vite's built-in. 'development' under `vite dev`, 'production' under
+    // `vite build`, or whatever `--mode <name>` was passed.
+    MODE: z.string(),
+  },
+  runtimeEnv: import.meta.env,
+  emptyStringAsUndefined: true,
+});
+
+export type Env = typeof env;
