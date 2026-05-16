@@ -1,4 +1,4 @@
-import { Square, Circle, Type, Minus, ArrowRight, LayoutGrid, Group, Scissors } from 'lucide-react';
+import { Square, Circle, Type, Minus, ArrowRight, LayoutGrid, Group, Scissors, PenTool, ImageIcon } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import type { NodeType } from '@repo/engine/nodes';
 
@@ -9,8 +9,8 @@ export const NODE_TYPE_ICONS: Record<NodeType, LucideIcon> = {
   line: Minus,
   arrow: ArrowRight,
   frame: LayoutGrid,
-  image: Square,
-  path: Square,
+  image: ImageIcon,
+  path: PenTool,
   slice: Scissors,
   section: Group,
 };
