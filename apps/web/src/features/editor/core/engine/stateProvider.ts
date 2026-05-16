@@ -8,7 +8,7 @@ import { useFrameLockStore } from '@/features/editor/core/stores/frameLock';
 import { useActivePageStore } from '@/features/editor/core/stores/activePage';
 import { useEditingStore } from '@/features/editor/core/stores/editing';
 import { tryReleaseFrameLock } from '@/features/editor/core/operations/locks';
-import { createComponent } from '@/features/editor/core/operations/component-nodes/createComponent';
+import { createComponentFromSelection } from '@/features/editor/core/operations/interactive/createComponentFromSelection';
 import { createInstance as createInstanceOp } from '@/features/editor/core/operations/component-nodes/createInstance';
 import { getCurrentDoc } from './currentDoc';
 import { toggleAutoLayoutOnSelection } from '@/features/editor/core/operations/interactive/toggleAutoLayoutOnSelection';
@@ -189,8 +189,11 @@ export function createStateProvider(): CanvasStateProvider {
     setCursorVisible: (visible: boolean) => useEditingStore.getState().setCursorVisible(visible),
 
     // Component operations
-    createComponentFromSelection: () => createComponent(),
-    createInstance: (componentSetId, position, variantId) => createInstanceOp(componentSetId, position, variantId),
+    createComponentFromSelection: () => createComponentFromSelection(),
+    createInstance: (componentSetId, position, variantId) => {
+      const result = createInstanceOp({ componentSetId, position, variantId });
+      return result.ok ? result.data!.instanceId : null;
+    },
     removeComponent: (nodeId, key) =>
       useSceneStore.getState().removeComponent(nodeId, key),
 
