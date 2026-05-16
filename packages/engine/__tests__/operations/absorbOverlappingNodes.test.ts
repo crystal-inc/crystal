@@ -45,6 +45,25 @@ describe('absorbOverlappingNodes', () => {
     expect(graph.getNode(sibling.id)!.parentId).toBeNull();
   });
 
+  it('skips siblings larger than the container in either dimension', () => {
+    const graph = createStandaloneSceneGraph();
+    const section = createNode('section', { x: 0, y: 0, width: 100, height: 100 });
+    const wider = createNode('rect', { x: -50, y: 25, width: 200, height: 50 });
+    const taller = createNode('rect', { x: 25, y: -50, width: 50, height: 200 });
+    const smaller = createNode('rect', { x: 25, y: 25, width: 50, height: 50 });
+    graph.addNode(section);
+    graph.addNode(wider);
+    graph.addNode(taller);
+    graph.addNode(smaller);
+
+    absorbOverlappingNodes(graph, section.id);
+
+    // Larger-than-container siblings stay put; only the truly contained one is absorbed.
+    expect(graph.getNode(wider.id)!.parentId).toBeNull();
+    expect(graph.getNode(taller.id)!.parentId).toBeNull();
+    expect(graph.getNode(smaller.id)!.parentId).toBe(section.id);
+  });
+
   it('preserves absolute positions of absorbed siblings', () => {
     const graph = createStandaloneSceneGraph();
     const section = createNode('section', { x: 100, y: 100, width: 200, height: 200 });
