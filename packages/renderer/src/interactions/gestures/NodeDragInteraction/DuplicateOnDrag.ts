@@ -1,7 +1,6 @@
 import { hasComponent } from '@repo/engine/nodes';
 import { deepCloneSubtree } from '@repo/engine/scene';
 import { getWorldTransform } from '@repo/engine/geometry';
-import { maybeAbsorbAfterPlace } from '@repo/engine/operations';
 import type { EngineContext } from '../../../core/EnginePlugin';
 
 /**
@@ -33,10 +32,6 @@ function duplicateForDrag(context: EngineContext, nodeId: string): string | null
   for (let i = 1; i < clones.length; i++) {
     context.state.addNode(clones[i]!, clones[i]!.parentId);
   }
-
-  // If the cloned top-level node absorbs siblings on place (e.g. a section),
-  // sweep its new siblings so nearby nodes are pulled in.
-  maybeAbsorbAfterPlace(graph, clones[0]!.id);
 
   return clones[0]!.id;
 }

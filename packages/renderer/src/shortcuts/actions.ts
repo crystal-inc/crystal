@@ -4,7 +4,6 @@ import {
   nodeToSubPaths, computeSubPathsBounds, normalizeSubPaths,
 } from '@repo/engine/paths';
 import { deepCloneSubtree } from '@repo/engine/scene';
-import { maybeAbsorbAfterPlace } from '@repo/engine/operations';
 
 import type { EngineContext } from '../core/EnginePlugin';
 
@@ -142,10 +141,6 @@ export function handlePaste(context: EngineContext): void {
     for (let i = 1; i < clones.length; i++) {
       context.state.addNode(clones[i]!, clones[i]!.parentId);
     }
-
-    // If the pasted top-level clone absorbs siblings on place (e.g. a section),
-    // sweep its new siblings so nearby nodes are pulled in.
-    maybeAbsorbAfterPlace(context.state.getGraph(), clones[0]!.id);
   }
 
   if (newIds.length > 0) {
