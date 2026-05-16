@@ -11,6 +11,10 @@ SYMLINK_TARGET="../.private/designer-ai/packages/ai"
 
 cd "$(git rev-parse --show-toplevel)"
 
+# 0. Local git config: prevent recursive submodule operations (AI repo has a back-submodule
+#    to designer for standalone use; we don't want that initialized inside designer's context).
+git config submodule.recurse false
+
 # 1. Add submodule at .private/designer-ai if not present
 if [ ! -f .gitmodules ] || ! grep -q "$SUBMODULE_PATH" .gitmodules 2>/dev/null; then
   echo "→ Adding submodule at $SUBMODULE_PATH"
@@ -19,6 +23,12 @@ if [ ! -f .gitmodules ] || ! grep -q "$SUBMODULE_PATH" .gitmodules 2>/dev/null; 
 else
   echo "✓ Submodule already exists at $SUBMODULE_PATH"
 fi
+
+# 1b. Set ignore=dirty so submodule's working tree changes (e.g. deleted nested
+#     back-submodule, intermediate file edits) don't show in designer's git status.
+#     Only commit-SHA changes will be reported.
+git config -f .gitmodules submodule."$SUBMODULE_PATH".ignore dirty
+git config submodule."$SUBMODULE_PATH".ignore dirty
 
 # 2. Initialize/update submodule (NOT --recursive — we don't want AI's nested back-submodule
 #    to be cloned locally; designer is already available as the superproject)
@@ -63,27 +73,40 @@ else
   echo "✓ Symlink already exists at $SYMLINK_PATH"
 fi
 
-# 5. Install auto-bump git hook in the submodule's gitdir
+# 5. Install auto-bump git hook in the submodule's gitdir.
+#    The hook fires when a commit lands in the AI submodule, then creates a "bump"
+#    commit in designer (the superproject) to advance the submodule pointer.
 HOOK_DIR="$(cd "$SUBMODULE_PATH" && git rev-parse --absolute-git-dir)/hooks"
 HOOK_PATH="$HOOK_DIR/post-commit"
 
-if [ ! -f "$HOOK_PATH" ]; then
-  echo "→ Installing post-commit auto-bump hook at $HOOK_PATH"
-  mkdir -p "$HOOK_DIR"
-  cat > "$HOOK_PATH" <<'EOF'
+# Always overwrite — keeps the hook in sync with the script's current version.
+echo "→ Installing post-commit auto-bump hook at $HOOK_PATH"
+mkdir -p "$HOOK_DIR"
+cat > "$HOOK_PATH" <<'EOF'
 #!/usr/bin/env bash
+# Auto-bump submodule pointer in superproject when this submodule receives a commit.
+#
+# CRITICAL: unset GIT_DIR/GIT_WORK_TREE/etc inherited from the submodule's gitdir
+# environment. Without this, subsequent `git` commands operate on the submodule
+# (creating a recursive loop), not the superproject.
+
 SUPER="$(git rev-parse --show-superproject-working-tree)"
 [ -z "$SUPER" ] && exit 0
+
+unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_PREFIX
+
 cd "$SUPER"
 git add .private/designer-ai
+
+# Skip if nothing actually changed (no need for empty bump commits — and this is
+# an additional safety net against recursion).
+git diff --cached --quiet -- .private/designer-ai && exit 0
+
 SHA="$(cd .private/designer-ai && git rev-parse --short HEAD)"
-MSG="$(cd .private/designer-ai && git log -1 --pretty=%s)"
-git commit -m "bump ai submodule: $SHA ($MSG)" --allow-empty 2>/dev/null || true
+MSG="$(cd .private/designer-ai && git log -1 --pretty=%s | head -c 100)"
+git commit -m "bump ai submodule: $SHA ($MSG)" 2>/dev/null || true
 EOF
-  chmod +x "$HOOK_PATH"
-else
-  echo "✓ post-commit hook already installed at $HOOK_PATH"
-fi
+chmod +x "$HOOK_PATH"
 
 # 6. pnpm install — designer's packages/* glob follows the symlink to find @repo/ai
 echo "→ Running pnpm install"
