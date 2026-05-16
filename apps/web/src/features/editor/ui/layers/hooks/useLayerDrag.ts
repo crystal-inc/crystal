@@ -1,7 +1,7 @@
 import { useState, useMemo, useCallback } from 'react'
 import { useWindowEvent } from '@repo/shared/react'
 import type { DragEndEvent } from '@repo/ui-kit/list/drag'
-import { canAcceptChild, getParentingConfig } from '@repo/engine/nodes'
+import { canAcceptChildInGraph, getParentingConfig } from '@repo/engine/nodes'
 import { useSceneStore, requireGraph } from '@/features/editor/core/stores/scene'
 import { trySetEscapeLock, trySetEnterLock } from '@/features/editor/core/operations/locks'
 import { moveNodePreservingWorldPosition, maybeAbsorbAfterPlace } from '@repo/engine/operations'
@@ -21,7 +21,7 @@ function applyIntent(
       if (!frame) return
       const source = graph.getNode(sourceId)
       if (!source) return
-      if (!canAcceptChild(frame, source, () => graph.getAncestors(intent.frameId), (id) => graph.getDescendants(id))) return
+      if (!canAcceptChildInGraph(graph, frame, source)) return
       const childrenIds = graph.getChildIds(intent.frameId)
       moveNodePreservingWorldPosition(graph, sourceId, intent.frameId, childrenIds.length)
       maybeAbsorbAfterPlace(graph, sourceId)
@@ -37,7 +37,7 @@ function applyIntent(
       const newParent = intent.newParentId != null ? graph.getNode(intent.newParentId) : null
       const source = graph.getNode(sourceId)
       if (!source) return
-      if (newParent != null && !canAcceptChild(newParent, source, () => graph.getAncestors(intent.newParentId!), (id) => graph.getDescendants(id))) return
+      if (newParent != null && !canAcceptChildInGraph(graph, newParent, source)) return
 
       const siblings = graph.getChildIds(intent.newParentId ?? null)
       const targetIdx = siblings.indexOf(intent.targetId)
@@ -95,12 +95,7 @@ export function useLayerDrag(setCollapsedIds: (fn: (prev: Set<string>) => Set<st
           const source = graph.getNode(sourceId);
           const parent = graph.getNode(newParentId);
           if (!source || !parent) return false;
-          return canAcceptChild(
-            parent,
-            source,
-            () => graph.getAncestors(newParentId),
-            (id) => graph.getDescendants(id),
-          );
+          return canAcceptChildInGraph(graph, parent, source);
         },
         rowAttribute: 'data-layer-id',
         onIntentChange: setIntent,

@@ -1,6 +1,6 @@
 import { screenToWorld, getParentWorldOffset } from '@repo/engine/geometry';
 import { findFrameAtPoint } from '@repo/engine/scene';
-import { canAcceptChild, createNode as engineCreateNode, getCreationConfigByType, getEditingConfigByType, type NodeType } from '@repo/engine/nodes';
+import { canAcceptChildInGraph, createNode as engineCreateNode, getCreationConfigByType, getEditingConfigByType, type NodeType } from '@repo/engine/nodes';
 import type { InteractionMode } from '../../types';
 import { BaseInputHandler } from '../InteractionLayer';
 import { MIN_SIZE } from '../../config';
@@ -221,7 +221,7 @@ export class CreationHandler extends BaseInputHandler {
     const candidateParentId = findFrameAtPoint(graph, this.startX, this.startY);
     const candidateParent = candidateParentId ? graph.getNode(candidateParentId) : null;
     this.parentFrameId =
-      candidateParent && canAcceptChild(candidateParent, node) ? candidateParentId : null;
+      candidateParent && canAcceptChildInGraph(graph, candidateParent, node) ? candidateParentId : null;
 
     if (this.parentFrameId) {
       this.parentOffset = getParentWorldOffset(graph, this.parentFrameId);

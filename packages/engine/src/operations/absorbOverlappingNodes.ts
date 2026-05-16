@@ -1,6 +1,6 @@
 import type { SceneGraphLike } from '../scene/SceneGraphLike';
 import { getNodeWorldBounds } from '../geometry/bounds';
-import { canAcceptChild, getParentingConfig } from '../nodes/typeConfig/accessors';
+import { canAcceptChildInGraph, getParentingConfig } from '../nodes/typeConfig/accessors';
 import { moveNodePreservingWorldPosition } from './moveNode';
 
 /**
@@ -35,7 +35,7 @@ export function absorbOverlappingNodes(
       cy >= sectionBounds.y && cy <= sectionBounds.y + sectionBounds.height;
     if (!inside) continue;
 
-    if (!canAcceptChild(section, sibling)) continue;
+    if (!canAcceptChildInGraph(graph, section, sibling)) continue;
     toAbsorb.push(siblingId);
   }
 

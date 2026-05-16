@@ -1,6 +1,6 @@
 import type { SceneGraphLike } from '../scene/SceneGraphLike';
 import { createNode } from '../nodes/factory';
-import { canAcceptChild, getCreationConfigByType } from '../nodes/typeConfig/accessors';
+import { canAcceptChildInGraph, getCreationConfigByType } from '../nodes/typeConfig/accessors';
 import { computeCombinedBounds, getWorldTransform, getParentWorldOffset } from '../geometry';
 import type { NodeType } from '../nodes/types';
 
@@ -45,7 +45,7 @@ export function wrapInContainer(
   for (const id of nodeIds) {
     const node = graph.getNode(id);
     if (!node) return null;
-    if (!canAcceptChild(wrapper, node)) return null;
+    if (!canAcceptChildInGraph(graph, wrapper, node)) return null;
   }
 
   // NOTE: cannot use `moveNodePreservingWorldPosition` here because the wrapper

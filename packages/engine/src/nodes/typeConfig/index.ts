@@ -9,4 +9,5 @@ export {
   getEditingConfigByType,
   isInertContainer,
   canAcceptChild,
+  canAcceptChildInGraph,
 } from './accessors';
