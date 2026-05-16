@@ -1,10 +1,11 @@
 import type { CommandEvent, SubscriptionOptions } from '@repo/workspace/surface';
 import { makeStream } from './scene';
 
-const target = new EventTarget();
-
+// Commands are routed via window-level CustomEvents (ai:<name>) so that
+// @repo/ai's devHook.emit() — which also dispatches on window — is picked up
+// without a direct dependency between the packages.
 export function emitCommand(name: string, payload?: unknown): void {
-  target.dispatchEvent(new CustomEvent(`ai:${name}`, { detail: { name, payload } }));
+  window.dispatchEvent(new CustomEvent(`ai:${name}`, { detail: { name, payload } }));
 }
 
 export function createCommandEvents() {
@@ -15,8 +16,8 @@ export function createCommandEvents() {
           const detail = (e as CustomEvent).detail;
           push({ kind: 'command', name: detail.name, payload: detail.payload });
         };
-        target.addEventListener(`ai:${name}`, handler);
-        return () => target.removeEventListener(`ai:${name}`, handler);
+        window.addEventListener(`ai:${name}`, handler);
+        return () => window.removeEventListener(`ai:${name}`, handler);
       });
     },
   };
