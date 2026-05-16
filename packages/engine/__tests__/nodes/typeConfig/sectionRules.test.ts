@@ -32,8 +32,8 @@ describe('parenting.unwrappable', () => {
   it('is true for section', () => {
     expect(NODE_TYPE_CONFIG.section.parenting.unwrappable).toBe(true);
   });
-  it('is false for frame', () => {
-    expect(NODE_TYPE_CONFIG.frame.parenting.unwrappable).toBe(false);
+  it('is true for frame', () => {
+    expect(NODE_TYPE_CONFIG.frame.parenting.unwrappable).toBe(true);
   });
 });
 
