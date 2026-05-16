@@ -1,7 +1,7 @@
 import type { OperationResult, InsertNodeInput, MoveNodeInput, WrapInFrameInput, NodeId } from '@repo/ai/bridge';
 import { createNode } from '@repo/engine/nodes';
 import { useSceneStore } from '@/features/editor/core/stores/scene';
-import { moveNodePreservingWorldPosition } from '@/features/editor/core/operations/moveNode';
+import { moveNode as moveNodeOp } from '@/features/editor/core/operations/moveNode';
 import { wrapInFrame as opWrapInFrame } from '@/features/editor/core/operations/wrapInFrame';
 import { trySetEscapeLock, trySetEnterLock, clearFrameLockForNode } from '@/features/editor/core/operations/locks';
 
@@ -36,12 +36,7 @@ export function createNodeOps() {
     },
 
     async moveNode(input: MoveNodeInput): Promise<OperationResult> {
-      try {
-        moveNodePreservingWorldPosition(input.nodeId, input.newParentId, input.index);
-        return ok();
-      } catch (e) {
-        return fail('move-failed', e instanceof Error ? e.message : String(e));
-      }
+      return moveNodeOp({ nodeId: input.nodeId, newParentId: input.newParentId, index: input.index });
     },
 
     async wrapInFrame(input: WrapInFrameInput): Promise<OperationResult<{ frameId: NodeId }>> {
