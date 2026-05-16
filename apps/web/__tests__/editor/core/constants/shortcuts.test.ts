@@ -15,7 +15,7 @@ describe('SHORTCUTS', () => {
     expect(toolIds).toContain('move')
     expect(toolIds).toContain('hand')
     expect(toolIds).toContain('frame')
-    expect(toolIds).toContain('rectangle')
+    expect(toolIds).toContain('rect')
     expect(toolIds).toContain('ellipse')
     expect(toolIds).toContain('line')
     expect(toolIds).toContain('text')
@@ -29,7 +29,7 @@ describe('SHORTCUT_KEYS', () => {
   it('maps tool IDs to display key arrays', () => {
     expect(SHORTCUT_KEYS['move']).toEqual(['V'])
     expect(SHORTCUT_KEYS['hand']).toEqual(['H'])
-    expect(SHORTCUT_KEYS['rectangle']).toEqual(['R'])
+    expect(SHORTCUT_KEYS['rect']).toEqual(['R'])
     expect(SHORTCUT_KEYS['ellipse']).toEqual(['O'])
     expect(SHORTCUT_KEYS['line']).toEqual(['L'])
     expect(SHORTCUT_KEYS['frame']).toEqual(['F'])

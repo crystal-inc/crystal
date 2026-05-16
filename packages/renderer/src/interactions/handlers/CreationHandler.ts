@@ -25,11 +25,11 @@ function resolveNodeType(tool: string, subTool?: string): NodeType | null {
     case 'frame': return subTool === 'slice' ? 'slice' : 'frame';
     case 'shapes':
       switch (subTool) {
-        case 'rectangle': return 'rect';
-        case 'ellipse':   return 'ellipse';
-        case 'line':      return 'line';
-        case 'arrow':     return 'arrow';
-        default:          return null;
+        case 'rect':    return 'rect';
+        case 'ellipse': return 'ellipse';
+        case 'line':    return 'line';
+        case 'arrow':   return 'arrow';
+        default:        return null;
       }
     case 'section': return 'section';
     case 'text': return 'text';
