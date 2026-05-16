@@ -34,7 +34,9 @@ import { presenceProvider } from '../engine/presenceProvider';
 import { attachSceneGraph } from '../stores/scene';
 import { useActivePageStore } from '../stores/activePage';
 import { attachSelectionPruning } from './selectionPruning';
-import { setupAiBridge } from '@/features/ai-bridge';
+import { installAi, type AiProviders } from '@repo/ai';
+import { createWorkspaceSurface } from '@/features/workspace-surface';
+import { env } from '@/env';
 
 type BootState =
   | { state: 'loading'; doc: null }
@@ -95,9 +97,22 @@ async function bootstrapWorkspace(workspaceId: string): Promise<BootContext> {
     setCurrentDoc(doc);
 
     // Wire the AI bridge — best-effort; editor works without it.
-    await setupAiBridge(doc, presenceProvider).catch((err) =>
-      console.warn('[useBootstrapWorkspace] AI bridge setup failed', err),
-    );
+    if (env.MODE !== 'production') {
+      try {
+        const workspaceController = new AbortController();
+        const surface = createWorkspaceSurface(doc, presenceProvider, workspaceController.signal);
+        const providers: AiProviders = {};
+        if (env.VITE_MOONSHOT_API_KEY)  providers.moonshot  = { apiKey: env.VITE_MOONSHOT_API_KEY };
+        if (env.VITE_ANTHROPIC_API_KEY) providers.anthropic = { apiKey: env.VITE_ANTHROPIC_API_KEY };
+        if (env.VITE_OPENAI_API_KEY)    providers.openai    = { apiKey: env.VITE_OPENAI_API_KEY };
+        if (env.VITE_GOOGLE_API_KEY)    providers.google    = { apiKey: env.VITE_GOOGLE_API_KEY };
+        if (Object.values(providers).some(Boolean)) {
+          installAi(surface, { providers });
+        }
+      } catch (err) {
+        console.warn('[useBootstrapWorkspace] AI bridge setup failed', err);
+      }
+    }
 
     // Best-effort — the editor is still fully functional if this fails.
     await stampWorkspaceIndex(workspaceId);
