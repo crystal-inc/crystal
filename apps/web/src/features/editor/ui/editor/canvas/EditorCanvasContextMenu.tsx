@@ -4,7 +4,7 @@ import { getParentingConfig } from '@repo/engine/nodes';
 import { useSelectionStore } from '@/features/editor/core/stores/selection';
 import { useSceneStore } from '@/features/editor/core/stores/scene';
 import { useWorkspaceDoc } from '@/features/editor/core/workspace/WorkspaceDocContext';
-import { unwrapSection } from '@/features/editor/core/utils/unwrapSelection';
+import { unwrapNode } from '@/features/editor/core/utils/unwrapSelection';
 import type { ReactNode } from 'react';
 
 interface Props {
@@ -29,7 +29,7 @@ export function EditorCanvasContextMenu({ children }: Props) {
 
   const singleNode = graph && ids.length === 1 ? graph.getNode(ids[0]!) : null;
   const isSingleUnwrappableContainer =
-    singleNode != null && getParentingConfig(singleNode).absorbsSiblingsOnPlace;
+    singleNode != null && getParentingConfig(singleNode).unwrappable;
 
   function handleWrap() {
     if (!graph) return;
@@ -41,7 +41,7 @@ export function EditorCanvasContextMenu({ children }: Props) {
 
   function handleUnwrap() {
     if (!graph) return;
-    unwrapSection(doc, graph, ids[0]!, setSelection);
+    unwrapNode(doc, graph, ids[0]!, setSelection);
   }
 
   return (

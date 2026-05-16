@@ -30,6 +30,7 @@ export const NODE_TYPE_CONFIG: Record<NodeType, NodeTypeConfig> = {
       allowedParentTypes: ['section'],
       scalesDescendants: false,
       absorbsSiblingsOnPlace: true,
+      unwrappable: true,
     },
   }),
 };
