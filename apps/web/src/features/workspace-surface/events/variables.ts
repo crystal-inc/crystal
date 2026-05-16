@@ -1,5 +1,5 @@
 import type { WorkspaceDoc } from '@repo/workspace';
-import type { VariableChangedEvent, SubscriptionOptions } from '@repo/ai/bridge';
+import type { VariableChangedEvent, SubscriptionOptions } from '@repo/workspace/surface';
 import { makeStream } from './scene';
 
 export function createVariableEvents(doc: WorkspaceDoc) {

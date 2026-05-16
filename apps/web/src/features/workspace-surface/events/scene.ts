@@ -1,15 +1,15 @@
 import type { WorkspaceDoc } from '@repo/workspace';
 import { hasComponent } from '@repo/engine/nodes';
+import type { BaseNode } from '@repo/engine/nodes';
 import type {
   NodeAddedEvent,
   NodeChangedEvent,
   NodeRemovedEvent,
   NodeFilter,
   SubscriptionOptions,
-  NodeView,
-} from '@repo/ai/bridge';
+} from '@repo/workspace/surface';
 
-function matchesFilter(node: NodeView, filter?: NodeFilter): boolean {
+function matchesFilter(node: BaseNode, filter?: NodeFilter): boolean {
   if (!filter) return true;
 
   if (filter.type) {
@@ -34,23 +34,44 @@ export function createSceneEvents(doc: WorkspaceDoc) {
     nodeAdded(filter?: NodeFilter, opts: SubscriptionOptions = {}): AsyncIterable<NodeAddedEvent> {
       return makeStream<NodeAddedEvent>(opts.signal, (push) => {
         const page = doc.getPages()[0]!;
-        return page.sceneGraph.subscribeStructure((event) => {
-          for (const id of event.added) {
+        // Snapshot existing ids — anything not in here is "new". subscribeAll
+        // + diff against knownIds gives correct "added" semantics anywhere in
+        // the tree (subscribeStructure only catches root-level adds).
+        const knownIds = new Set<string>(page.sceneGraph.getAllNodes().keys());
+        // Track which IDs we've already pushed for. Operations like
+        // createComponent may attach components in a follow-up batch — so a
+        // node can be "new" at batch N (filter fails) and then "qualifying"
+        // at batch N+1 once its components show up. We re-check on every
+        // batch until the filter passes, then push exactly once.
+        const pushedIds = new Set<string>();
+
+        // eslint-disable-next-line no-console
+        console.info('[ai-bridge/scene] nodeAdded subscribed', { filter, knownSize: knownIds.size });
+
+        return page.sceneGraph.subscribeAll((dirtyIds) => {
+          // eslint-disable-next-line no-console
+          console.info('[ai-bridge/scene] batch', { dirtyCount: dirtyIds.size });
+          for (const id of dirtyIds) {
             const node = page.sceneGraph.getNode(id);
             if (!node) continue;
 
-            let pass = matchesFilter(node, filter);
-            if (pass && filter?.isFirstVariant && node.parentId) {
-              const parent = page.sceneGraph.getNode(node.parentId);
-              if (!parent || !hasComponent(parent, 'componentSet')) {
-                pass = false;
-              } else {
-                const variants = page.sceneGraph.getChildIds(node.parentId);
-                if (variants.length !== 1 || variants[0] !== id) pass = false;
-              }
-            }
+            const isNew = !knownIds.has(id);
+            if (isNew) knownIds.add(id);
 
-            if (pass) push({ kind: 'nodeAdded', nodeId: id, node });
+            if (pushedIds.has(id)) continue;
+            const matches = matchesFilter(node, filter);
+            // eslint-disable-next-line no-console
+            console.info('[ai-bridge/scene] node touched', {
+              id,
+              isNew,
+              type: node.type,
+              components: Object.keys(node.components),
+              matches,
+            });
+            if (matches) {
+              pushedIds.add(id);
+              push({ kind: 'nodeAdded', nodeId: id, node });
+            }
           }
         });
       });

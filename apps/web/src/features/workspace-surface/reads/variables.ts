@@ -1,5 +1,5 @@
 import type { WorkspaceDoc } from '@repo/workspace';
-import type { VariableView, ModeView } from '@repo/ai/bridge';
+import type { VariableView, ModeView } from '@repo/workspace/surface';
 
 export function createVariableReads(doc: WorkspaceDoc) {
   const store = () => doc.variableStore;

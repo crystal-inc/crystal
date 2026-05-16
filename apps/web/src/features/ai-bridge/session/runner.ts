@@ -1,7 +1,7 @@
 import type { WorkspaceDoc } from '@repo/workspace';
 import type { SessionAPI } from '@repo/ai/bridge';
 import { createOperationsAPI } from '../write';
-import { createSceneReads } from '../read/scene';
+import { createSceneReads } from '@/features/workspace-surface/reads/scene';
 
 const baseOps = createOperationsAPI();
 

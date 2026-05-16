@@ -1,5 +1,6 @@
-import type { BridgeEvents } from '@repo/ai/bridge';
+import type { WorkspaceEvents } from '@repo/workspace/surface';
 import type { WorkspaceDoc } from '@repo/workspace';
+import type { PresenceProvider } from '@repo/renderer';
 import { createSceneEvents } from './scene';
 import { createVariableEvents } from './variables';
 import { createSelectionEvents } from './selection';
@@ -11,7 +12,7 @@ import { createCommandEvents, emitCommand } from './commands';
 
 export { emitCommand };
 
-export function createBridgeEvents(doc: WorkspaceDoc): BridgeEvents {
+export function createWorkspaceEvents(doc: WorkspaceDoc, _presence: PresenceProvider): WorkspaceEvents {
   return {
     ...createSceneEvents(doc),
     ...createVariableEvents(doc),

@@ -1,4 +1,4 @@
-import type { RemoteAwarenessEvent, SubscriptionOptions } from '@repo/ai/bridge';
+import type { RemoteAwarenessEvent, SubscriptionOptions } from '@repo/workspace/surface';
 import { presenceProvider } from '@/features/editor/core/engine/presenceProvider';
 import { makeStream } from './scene';
 

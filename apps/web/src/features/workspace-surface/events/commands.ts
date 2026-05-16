@@ -1,4 +1,4 @@
-import type { CommandEvent, SubscriptionOptions } from '@repo/ai/bridge';
+import type { CommandEvent, SubscriptionOptions } from '@repo/workspace/surface';
 import { makeStream } from './scene';
 
 const target = new EventTarget();

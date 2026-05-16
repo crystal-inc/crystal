@@ -1,4 +1,4 @@
-import type { ToolChangedEvent, SubscriptionOptions } from '@repo/ai/bridge';
+import type { ToolChangedEvent, SubscriptionOptions } from '@repo/workspace/surface';
 import { useToolStore } from '@/features/editor/core/stores/tools';
 import { makeStream } from './scene';
 

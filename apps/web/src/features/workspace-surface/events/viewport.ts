@@ -1,4 +1,4 @@
-import type { ViewportChangedEvent, SubscriptionOptions } from '@repo/ai/bridge';
+import type { ViewportChangedEvent, SubscriptionOptions } from '@repo/workspace/surface';
 import { useViewportStore } from '@/features/editor/core/stores/viewport';
 import { makeStream } from './scene';
 
