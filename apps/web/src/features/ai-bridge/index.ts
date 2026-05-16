@@ -16,6 +16,19 @@ export async function setupAiBridge(
   const bridge = createBridge(doc, presence, controller.signal);
   setBridge(bridge);
 
+  // Try to wire a real model client from env. If VITE_MOONSHOT_API_KEY is set,
+  // install the Kimi adapter; otherwise leave the throwing nullClient as default
+  // so experiments fail loudly with a clear message.
+  const moonshotKey = import.meta.env.VITE_MOONSHOT_API_KEY as string | undefined;
+  if (moonshotKey) {
+    const { createMoonshotClient, setModelClient } = await import('@repo/ai/features/llm');
+    const moonshotModel = (import.meta.env.VITE_MOONSHOT_MODEL as string | undefined) ?? 'kimi-k2.5';
+    setModelClient(createMoonshotClient({ apiKey: moonshotKey, model: moonshotModel }));
+    console.info(`[ai-bridge] Moonshot client active (model: ${moonshotModel}).`);
+  } else {
+    console.info('[ai-bridge] No VITE_MOONSHOT_API_KEY in env — experiments will hit nullClient (throws "not configured").');
+  }
+
   // Try to load experiments from @repo/ai (no-op if missing — AI submodule
   // may not have shipped them yet during early dev). The import path is
   // a subpath export declared in packages/ai/package.json.
