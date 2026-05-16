@@ -1,7 +1,7 @@
 import type { SceneGraphLike } from "./SceneGraphLike";
 import type { Bounds } from '../geometry/types';
 import { hasComponent } from '../nodes/guards';
-import { canAcceptChild, getParentingConfig, isInertContainer } from '../nodes/typeConfig';
+import { canAcceptChildInGraph, getParentingConfig, isInertContainer } from '../nodes/typeConfig';
 import { overlapsFrame } from '../geometry/bounds';
 
 /**
@@ -95,12 +95,7 @@ export function findDropTargetContainer(
     if (lockedNodeId) {
       const draggedNode = graph.getNode(lockedNodeId);
       if (draggedNode) {
-        if (!canAcceptChild(
-          node,
-          draggedNode,
-          () => graph.getAncestors(id),
-          (nid) => graph.getDescendants(nid),
-        )) return null;
+        if (!canAcceptChildInGraph(graph, node, draggedNode)) return null;
       }
     }
     return overlapsFrame(

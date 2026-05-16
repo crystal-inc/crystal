@@ -59,6 +59,26 @@ export function isInertContainer(node: BaseNode): boolean {
   return false;
 }
 
+/**
+ * Convenience wrapper around `canAcceptChild` that wires the graph as the
+ * source of ancestor + descendant getters. Prefer this over `canAcceptChild`
+ * whenever you have a graph in scope — it ensures cycle-prevention and other
+ * relational validators run correctly. Plain `canAcceptChild` is for callers
+ * that intentionally skip relational checks (rare).
+ */
+export function canAcceptChildInGraph(
+  graph: { getAncestors(id: string): BaseNode[]; getDescendants(id: string): BaseNode[] },
+  parent: BaseNode,
+  child: BaseNode,
+): boolean {
+  return canAcceptChild(
+    parent,
+    child,
+    () => graph.getAncestors(parent.id),
+    (id) => graph.getDescendants(id),
+  );
+}
+
 export function canAcceptChild(
   parent: BaseNode,
   child: BaseNode,

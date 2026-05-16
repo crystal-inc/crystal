@@ -1,5 +1,5 @@
 import type { SceneGraphLike } from '../scene/SceneGraphLike';
-import { canAcceptChild } from '../nodes/typeConfig/accessors';
+import { canAcceptChildInGraph } from '../nodes/typeConfig/accessors';
 import { moveNodePreservingWorldPosition } from './moveNode';
 
 /**
@@ -35,7 +35,7 @@ export function unwrapContainer(graph: SceneGraphLike, containerId: string): str
     for (const childId of childIds) {
       const child = graph.getNode(childId);
       if (!child) continue;
-      if (!canAcceptChild(parent, child)) return null;
+      if (!canAcceptChildInGraph(graph, parent, child)) return null;
     }
   }
 
