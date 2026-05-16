@@ -1,24 +1,39 @@
-import { useSceneStore, requireGraph } from '@/features/editor/core/stores/scene';
-import { findFrameAtPoint } from '@repo/engine/scene';
-import { getParentWorldOffset } from '@repo/engine/geometry';
-import type { BaseNode } from '@repo/engine/nodes';
+import type { InsertNodeInput, OperationResult } from '@repo/workspace/surface';
+import type { NodeId } from '@repo/engine/nodes';
+import { createNode } from '@repo/engine/nodes';
+import { useSceneStore } from '@/features/editor/core/stores/scene';
 
-export function insertNode(node: BaseNode, startX: number, startY: number): void {
-  const state = useSceneStore.getState();
-  const frameId = findFrameAtPoint(requireGraph(), startX, startY);
-
-  if (frameId) {
-    const offset = getParentWorldOffset(requireGraph(), frameId);
-    const t = node.components.transform;
-    const adjusted: BaseNode = {
-      ...node,
-      components: {
-        ...node.components,
-        transform: { ...t, x: t.x - offset.x, y: t.y - offset.y },
-      },
+/**
+ * Canonical insertNode — explicit typed input, OperationResult envelope.
+ * Reads no app state (no coord-based parent finding). For drag/click flows
+ * that need coord-based parent finding, use
+ * `core/operations/interactive/insertNodeAtCursor`.
+ */
+export async function insertNode(
+  input: InsertNodeInput,
+): Promise<OperationResult<{ nodeId: NodeId }>> {
+  try {
+    const scene = useSceneStore.getState();
+    const tx = input.node.components?.transform;
+    const node = createNode(input.node.type, {
+      x: tx?.x,
+      y: tx?.y,
+      width: tx?.width,
+      height: tx?.height,
+    });
+    if (input.node.name) node.name = input.node.name;
+    if (input.node.components) {
+      for (const [key, val] of Object.entries(input.node.components)) {
+        if (key === 'transform' || key === 'appearance') continue;
+        (node.components as unknown as Record<string, unknown>)[key] = val;
+      }
+    }
+    scene.addNode(node, input.parentId ?? undefined, input.index);
+    return { ok: true, data: { nodeId: node.id as NodeId } };
+  } catch (e) {
+    return {
+      ok: false,
+      error: { code: 'insert-failed', message: e instanceof Error ? e.message : String(e) },
     };
-    state.addNode(adjusted, frameId);
-  } else {
-    state.addNode(node);
   }
 }
