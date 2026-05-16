@@ -20,6 +20,8 @@ export {
   type NodeLifecycleHooks,
 } from '@repo/engine/scene';
 
+export type { UserId } from './types';
+
 export {
   WorkspaceDoc,
   workspaceDbName,
