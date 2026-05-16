@@ -8,13 +8,13 @@ describe('createNode("section")', () => {
     expect(node.components.transform).toBeDefined();
     expect(node.components.appearance).toBeDefined();
   });
-  it('has a fills component with one dark-grey low-opacity fill', () => {
+  it('has a fills component with one subtle light-grey solid fill at full opacity', () => {
     const node = createNode('section');
     expect(node.components.fills).toBeDefined();
     expect(node.components.fills!.fills).toHaveLength(1);
     const fill = node.components.fills!.fills[0]!;
     expect(fill.paint.type).toBe('solid');
-    expect(fill.opacity).toBeLessThan(0.2);
+    expect(fill.opacity).toBe(1);
   });
   it('has a white 10% opacity 1px stroke by default', () => {
     const node = createNode('section');
