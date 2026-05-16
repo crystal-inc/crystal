@@ -7,7 +7,7 @@
  * The rectangle itself is rendered by RenderLoop via the `marquee` getter
  * on SelectionHandler.
  */
-import { getIntersectionArea, getNodeWorldBounds, marqueeOverlapsOutline, type Bounds, type Point } from '@repo/engine/geometry';
+import { getIntersectionArea, getNodeVisualBounds, marqueeOverlapsOutline, type Bounds, type Point } from '@repo/engine/geometry';
 import { getHitTestConfig } from '@repo/engine/nodes';
 import type { EngineContext } from '../../core/EnginePlugin';
 import type { CanvasInteraction } from '../CanvasInteraction';
@@ -94,7 +94,7 @@ export class MarqueeInteraction implements CanvasInteraction {
     const intersecting: string[] = [];
 
     for (const [id, node] of allNodes) {
-      const nodeBounds = getNodeWorldBounds(graph, id);
+      const nodeBounds = getNodeVisualBounds(graph, id);
       const selected = getHitTestConfig(node).outlineOnly
         ? marqueeOverlapsOutline(nodeBounds, marqueeBounds)
         : getIntersectionArea(nodeBounds, marqueeBounds) > 0;
