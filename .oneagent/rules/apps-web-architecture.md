@@ -205,7 +205,7 @@ Copy-paste: variant → instance, ComponentSet → deep clone, regular node → 
 
 ## Section tool
 
-`Shift+S` activates the section tool (`ui/toolbar/tools/SectionTool.tsx`). Sections are top-level grouping containers: they never clip content, do not scale descendants on resize, and automatically absorb overlapping siblings on any placement (`absorbsSiblingsOnPlace`). This fires on creation (draw, paste, duplicate, programmatic insert) and on move (canvas drag-end, layer-panel reparent) — a newly drawn or pasted section sweeps up whatever it overlaps immediately. Sections may be nested inside other sections but not inside frames.
+`Shift+S` activates the section tool (`ui/toolbar/tools/SectionTool.tsx`). Sections are non-clipping grouping containers: they never clip content, do not scale descendants on resize, and automatically absorb overlapping siblings on any placement (`absorbsSiblingsOnPlace`). This fires on creation (draw, paste, duplicate, programmatic insert) and on move (canvas drag-end, layer-panel reparent) — a newly drawn or pasted section sweeps up whatever it overlaps immediately. Sections may be nested inside other sections but not inside frames.
 
 Right-clicking a single section opens the canvas context menu with **Wrap in frame**, **Convert to frame**, and **Ungroup** actions (see Canvas context menu below).
 
