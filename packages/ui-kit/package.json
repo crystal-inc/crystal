@@ -23,9 +23,7 @@
     "./layout/PropertyGrid": "./src/layout/PropertyGrid.tsx",
     "./list/drag": "./src/list/drag/index.ts",
     "./color": "./src/color/index.ts",
-    "./overlays/Portal": "./src/overlays/Portal.tsx",
-    "./overlays/ContextMenu": "./src/overlays/context-menu/ContextMenu.tsx",
-    "./overlays/useContextMenu": "./src/overlays/context-menu/useContextMenu.ts",
+    "./overlays": "./src/overlays/index.ts",
     "./hooks": "./src/hooks/index.ts",
     "./icons": "./src/icons/index.tsx"
   },
