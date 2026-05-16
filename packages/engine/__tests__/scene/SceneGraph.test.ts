@@ -178,6 +178,27 @@ describe('SceneGraph MVP', () => {
 
       expect(graph.getChildIds('wrapper')).toEqual(['b', 'c', 'a']);
     });
+
+    it('preserves order across consecutive moves wrapped by an external ydoc.transact (no batchUpdate)', () => {
+      // Same stale-shadow problem also fires when callers open an outer
+      // transaction outside SceneGraph (e.g. `doc.labeledTransact`) and do
+      // multiple graph writes inside without calling `graph.batchUpdate`.
+      // `runNested` detects the active transaction via `ydoc._transaction`
+      // and switches `computeIndexAt` to its live-yNodes scan.
+      const { ydoc, graph } = freshGraph();
+      graph.addNode(makeRect('a'));
+      graph.addNode(makeRect('b'));
+      graph.addNode(makeRect('c'));
+      graph.addNode(makeFrame('wrapper'));
+
+      ydoc.transact(() => {
+        graph.moveNode('b', 'wrapper');
+        graph.moveNode('c', 'wrapper');
+        graph.moveNode('a', 'wrapper');
+      });
+
+      expect(graph.getChildIds('wrapper')).toEqual(['b', 'c', 'a']);
+    });
   });
 
   describe('getChildIds reflects the authoritative parent-link index', () => {
