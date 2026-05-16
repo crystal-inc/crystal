@@ -3,6 +3,14 @@ import type { SceneGraphLike } from "../scene/SceneGraphLike";
 import { getWorldTransform } from './worldTransform';
 import { hasComponent, type BaseNode } from '../nodes';
 
+/**
+ * Default overlap ratio used to decide whether an element "fits" inside a
+ * container — used by both drop-target detection (frame drag-over) and
+ * section sibling absorption. The same predicate (`overlapsFrame`) is called
+ * with this constant so the geometric criterion is uniform across gestures.
+ */
+export const DROP_OVERLAP_THRESHOLD = 0.55;
+
 export function overlapsFrame(
   item: Bounds,
   frame: Bounds,
