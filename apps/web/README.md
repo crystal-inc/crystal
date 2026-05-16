@@ -61,7 +61,7 @@ src/
 │   │   │   └── fonts/              — font loading + caching
 │   │   │
 │   │   ├── ui/                     — compound component families (zero domain logic)
-│   │   │   ├── editor/             — Editor.Provider, Shell, TopBar, Content, Canvas, EditorCanvasContextMenu
+│   │   │   ├── editor/             — Editor.Provider, Shell, TopBar, Content, Canvas + canvas/canvas-context-menu/ (compound: Root, Trigger, Content, WrapInFrameItem, ConvertToSectionItem, ConvertToFrameItem, UngroupItem)
 │   │   │   ├── shared/             — nodeTypeIcons.ts (NODE_TYPE_ICONS — single source of truth for per-type Lucide icons)
 │   │   │   ├── toolbar/            — Toolbar.Provider, Bar, Group, Button, Menu, Separator + tools/ + triggers/
 │   │   │   ├── panel/              — Panel.Provider, Root, Header, Body, Tabs, Tab
@@ -200,7 +200,7 @@ Copy-paste: variant → instance, ComponentSet → deep clone, regular node → 
 
 `Shift+S` activates the section tool (`ui/toolbar/tools/SectionTool.tsx`). Sections are top-level grouping containers: they never clip content, do not scale descendants on resize, and automatically absorb overlapping siblings on any placement (`absorbsSiblingsOnPlace`). This fires on creation (draw, paste, duplicate, programmatic insert) and on move (canvas drag-end, layer-panel reparent) — a newly drawn or pasted section sweeps up whatever it overlaps immediately. Sections may be nested inside other sections but not inside frames.
 
-Right-clicking a section (or any selection containing an unwrappable node) opens the canvas context menu with **Wrap in section** and **Unwrap** actions (see Canvas context menu below).
+Right-clicking a single section opens the canvas context menu with **Wrap in frame**, **Convert to frame**, and **Ungroup** actions (see Canvas context menu below).
 
 Property panel sections for a selected section: `transform`, `fill`, `appearance` (defined in `core/constants/elementSections.ts`).
 
@@ -212,14 +212,16 @@ The frame tool has a `slice` sub-tool (`S` shortcut) that draws a marker-only no
 
 ## Canvas context menu
 
-`ui/editor/canvas/EditorCanvasContextMenu.tsx` handles right-click on the canvas. Based on the current selection it offers:
+`ui/editor/canvas/canvas-context-menu/` is a compound component (`CanvasContextMenu.Root`, `.Trigger`, `.Content`, plus per-action items) wired by `ui/editor/components/Canvas.tsx`. The provider derives `state`, `actions`, and `meta` from the current selection — each action item self-gates on its eligibility flag in `meta`. Every action operates on the full multi-selection (not just a single node), and shows when every selected node satisfies its predicate:
 
-- **Wrap in section** — calls `wrapInContainer(graph, [...selectedIds], 'section')` inside a `doc.labeledTransact` (single undo step).
-- **Unwrap** — available when exactly one node is selected and `getParentingConfig(node).unwrappable === true` (currently: section). Delegates to `unwrapContainer` in `core/utils/unwrapSelection.ts` (the web wrapper that adds `labeledTransact` + selection update on top of the engine primitive of the same name).
+- **Wrap in frame** — no `rootOnly` nodes in the selection (slice excluded). Calls `wrapInContainer(graph, [...selectedIds], 'frame')` inside a `doc.labeledTransact`.
+- **Convert to section** — every selected node is a frame AND every conversion is parent-legal (section's `allowedParentTypes: ['section']`). Flips `type: 'frame' → 'section'` in place via `convertNodeType` — all components (fills, strokes, transform, …) are preserved.
+- **Convert to frame** — every selected node is a section. Inverse of the above.
+- **Ungroup** — every selected node is `unwrappable` (frame or section). Delegates to the generic `ungroup(doc, graph, ids, setSelection)` helper in `core/utils/ungroupSelection.ts`, which loops `unwrapContainer` from the engine and wraps the whole batch in a single `labeledTransact`. Empty containers unwrap to nothing — they just disappear.
 
-Right-clicking with an empty selection suppresses the browser default context menu but opens nothing. The context menu uses `@repo/ui-kit/overlays`.
+When no action is eligible, the right-click is intercepted in the capture phase (`Trigger`'s `onContextMenuCapture`) so the empty menu never opens.
 
-**Keyboard:** `Cmd/Ctrl+Backspace` triggers `unwrapSelectedContainer()` (same guard: one unwrappable node selected). Both paths share the `unwrapContainer(doc, graph, id, setSelection)` helper in `core/utils/unwrapSelection.ts`.
+**Keyboard:** `Cmd/Ctrl+Backspace` triggers `ungroupSelection()` — the imperative wrapper that pulls selection from the store and calls `ungroup(...)`. Same multi-selection semantics as the menu.
 
 ## NODE_TYPE_ICONS — single source of truth
 
