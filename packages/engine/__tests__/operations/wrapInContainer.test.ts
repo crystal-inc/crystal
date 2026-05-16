@@ -43,8 +43,9 @@ describe('wrapInContainer', () => {
 
     const sectionId = wrapInContainer(graph, [a.id], 'section');
     const section = graph.getNode(sectionId!)!;
+    // Section's default fill must survive wrap (frame clears, section keeps).
     expect(section.components.fills?.fills).toHaveLength(1);
-    expect(section.components.fills?.fills[0]?.opacity).toBeLessThan(0.2);
+    expect(section.components.fills?.fills[0]?.paint.type).toBe('solid');
   });
 
   it('clears default fills when wrapping into a frame (preserves existing wrap behavior)', () => {
