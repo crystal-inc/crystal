@@ -20,7 +20,7 @@ import { SceneGraph } from '@repo/engine/scene';
 import { createStandaloneSceneGraph } from '@repo/engine/testing';
 
 import type { CanvasStateProvider } from '../../../src/types';
-import type { GesturePresence, NodeTransformOverride, PresenceProvider } from '../../../src/core/PresenceProvider';
+import type { GesturePresence, KeyedPresence, NodeTransformOverride, PresenceProvider } from '../../../src/core/PresenceProvider';
 import type { EngineContext } from '../../../src/core/EnginePlugin';
 
 // ---------------------------------------------------------------------------
@@ -164,6 +164,11 @@ export class FakePresenceProvider implements PresenceProvider {
   private local: GesturePresence | null = null;
   private remote: ReadonlyMap<number, GesturePresence> = new Map();
   private readonly listeners = new Set<() => void>();
+  private readonly keyedData = new Map<string, Map<string, unknown>>();
+  private readonly keyedSubscribers = new Set<{
+    pattern: string;
+    cb: (userId: string, key: string, value: unknown) => void;
+  }>();
 
   getLocalPresence(): GesturePresence | null {
     return this.local;
@@ -181,6 +186,31 @@ export class FakePresenceProvider implements PresenceProvider {
   subscribe(cb: () => void): () => void {
     this.listeners.add(cb);
     return () => this.listeners.delete(cb);
+  }
+
+  setLocalKey<T>(_key: string, _value: T | null): void {
+    // no-op in fake — local-only channel
+  }
+
+  setSharedKey<T>(_key: string, _value: T | null): void {
+    // no-op in fake
+  }
+
+  getKeyedPresences(): ReadonlyMap<string, KeyedPresence> {
+    const result = new Map<string, KeyedPresence>();
+    for (const [userId, keys] of this.keyedData) {
+      result.set(userId, Object.fromEntries(keys));
+    }
+    return result;
+  }
+
+  subscribeKeyed(
+    pattern: string,
+    cb: (userId: string, key: string, value: unknown) => void,
+  ): () => void {
+    const sub = { pattern, cb };
+    this.keyedSubscribers.add(sub);
+    return () => this.keyedSubscribers.delete(sub);
   }
 }
 
