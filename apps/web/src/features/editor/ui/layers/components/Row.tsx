@@ -5,7 +5,7 @@ import { useSelectionStore } from '@/features/editor/core/stores/selection'
 import { useLayersContext } from '../context/LayersContext'
 import { hasComponent, type BaseNode } from '@repo/engine/nodes';
 import { resolveChildrenIds } from '@repo/engine/scene'
-import { NODE_TYPE_ICONS } from '../../shared/nodeTypeIcons'
+import { NODE_TYPE_ICONS, type NodeTypeIconKey } from '../../shared/nodeTypeIcons'
 
 interface NodeIcon {
   icon: LucideIcon
@@ -16,7 +16,7 @@ function getNodeIcon(nodeType: string, node: BaseNode | undefined): NodeIcon {
   if (node && hasComponent(node, 'instance')) return { icon: Diamond }
   if (node && hasComponent(node, 'componentSet')) return { icon: Component }
   if (node && hasComponent(node, 'component')) return { icon: Diamond, props: { fill: 'currentColor' } }
-  return { icon: NODE_TYPE_ICONS[nodeType as keyof typeof NODE_TYPE_ICONS] ?? Square }
+  return { icon: NODE_TYPE_ICONS[nodeType as NodeTypeIconKey] ?? Square }
 }
 
 export interface LayersRowProps {

@@ -14,3 +14,7 @@ export const NODE_TYPE_ICONS: Record<NodeType, LucideIcon> = {
   slice: Scissors,
   section: Group,
 };
+
+/** Key type for the `NODE_TYPE_ICONS` map. Use at call sites that index the
+ *  record with a value not already narrowed to `NodeType`. */
+export type NodeTypeIconKey = keyof typeof NODE_TYPE_ICONS;

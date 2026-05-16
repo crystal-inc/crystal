@@ -1,7 +1,7 @@
 import { useRef, useState } from 'react';
 import { useDraftEditor } from '@repo/ui-kit/hooks';
 import { useSceneStore } from '@/features/editor/core/stores/scene';
-import { NODE_TYPE_ICONS } from '../../shared/nodeTypeIcons';
+import { NODE_TYPE_ICONS, type NodeTypeIconKey } from '../../shared/nodeTypeIcons';
 
 export function NodeNameInput({ nodeId }: { nodeId: string }) {
   const nodeName = useSceneStore((s) => s.getNode(nodeId)?.name);
@@ -13,7 +13,7 @@ export function NodeNameInput({ nodeId }: { nodeId: string }) {
 
   if (nodeName == null) return null;
 
-  const Icon = nodeType ? NODE_TYPE_ICONS[nodeType as keyof typeof NODE_TYPE_ICONS] : undefined;
+  const Icon = nodeType ? NODE_TYPE_ICONS[nodeType as NodeTypeIconKey] : undefined;
 
   const handleStartEdit = () => {
     setIsEditing(true);
