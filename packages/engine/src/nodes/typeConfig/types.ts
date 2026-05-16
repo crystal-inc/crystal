@@ -28,9 +28,8 @@ export interface ParentingConfig {
   absorbsSiblingsOnMove: boolean;
   /** Right-click "Unwrap" / Cmd+Backspace shortcut removes this node and
    *  promotes its children to the grandparent (positions preserved). True
-   *  for sections (Figma parity). False for frames (Figma does not unwrap
-   *  frames with Cmd+Backspace). Can be flipped on for any container type
-   *  whose UX should support this gesture. */
+   *  for sections; false for frames. Can be flipped on for any container
+   *  type whose UX should support this gesture. */
   unwrappable: boolean;
 }
 
