@@ -271,7 +271,7 @@ Per-node-type and per-component behavior is declarative — two registries plus 
 | `parenting`  | `rootOnly`                    | Must live at the document root (slice). |
 | `parenting`  | `allowedParentTypes`          | `NodeType[] \| null` — child whitelists parent types it may live under (root always allowed regardless). `null` = no restriction. Section restricts to `['section']` — sections may only be nested inside other sections or at root. |
 | `parenting`  | `scalesDescendants`           | When this container resizes, do descendants scale? Frame: true. Section: false. |
-| `parenting`  | `absorbsSiblingsOnPlace`      | After placement (draw, drag, paste, duplicate, layer-drop, programmatic insert), the engine sweeps siblings and absorbs those whose center falls inside this node's bounds. Section: true. |
+| `parenting`  | `absorbsSiblingsOnMove`       | When an existing node is MOVED to a new location (canvas drag-end, layer-panel reparent), the engine sweeps siblings and absorbs those whose center falls inside this node's bounds. Does NOT fire on initial placement (creation, paste, duplicate, insertNode). Section: true. |
 | `parenting`  | `unwrappable`                 | "Unwrap" UX gesture (Cmd+Backspace) is offered: removes the node and promotes children to grandparent with positions preserved. Section: true. |
 | `geometry`   | `primitive`                   | `'rect' \| 'ellipse' \| 'polyline' \| 'path' \| 'none'` — drives shadow shape, snapping, sub-paths. |
 | `autoLayout` | `participates`                | Counts in flex-style auto-layout flow when nested in a flow frame. |
@@ -294,7 +294,7 @@ section: defineNodeType({
     acceptsChildren: true,
     allowedParentTypes: ['section'],
     scalesDescendants: false,
-    absorbsSiblingsOnPlace: true,
+    absorbsSiblingsOnMove: true,
     unwrappable: true,
   },
 }),
@@ -328,7 +328,7 @@ import {
 
 getHitTestConfig(node).outlineOnly                  // slice
 getParentingConfig(node).acceptsChildren            // frame, section
-getParentingConfig(node).absorbsSiblingsOnPlace     // section
+getParentingConfig(node).absorbsSiblingsOnMove      // section
 getParentingConfig(node).unwrappable                // section
 getParentingConfigByType(type).scalesDescendants    // by-type variant (no node needed)
 getGeometryConfig(node).primitive                   // dispatch shape rendering
@@ -359,7 +359,7 @@ Enforced inside `SceneGraph.addNode`, `SceneGraph.moveNode`, and `SceneGraph.res
 
 When introducing per-type behavior, pick the pattern based on how generic the concept is:
 
-- **typeConfig field** (e.g., `parenting.acceptsChildren`, `parenting.unwrappable`, `parenting.absorbsSiblingsOnPlace`) — use when the concept is generic enough that multiple types could plausibly opt in. Even if only one type sets it `true` today, the field is justified if you can imagine another container/marker type legitimately wanting it (e.g., `unwrap` makes sense for section now, could make sense for frame ungroup or a future Board type tomorrow). Default to the safe baseline; opt in per type via `defineNodeType`. A field with one current consumer is fine when the semantic is reusable.
+- **typeConfig field** (e.g., `parenting.acceptsChildren`, `parenting.unwrappable`, `parenting.absorbsSiblingsOnMove`) — use when the concept is generic enough that multiple types could plausibly opt in. Even if only one type sets it `true` today, the field is justified if you can imagine another container/marker type legitimately wanting it (e.g., `unwrap` makes sense for section now, could make sense for frame ungroup or a future Board type tomorrow). Default to the safe baseline; opt in per type via `defineNodeType`. A field with one current consumer is fine when the semantic is reusable.
 - **Validator callback on a component** (e.g., `COMPONENT_CONFIG.instance.validate`, `componentSet.validate`, `component.validate`) — use when the rule is niche and tied to a specific component's invariants (variants must live inside a componentSet, instances cannot reference their own subtree, etc.). The callback receives `{ parent, child, getAncestors?, getDescendants? }` and returns `true` to block insertion. Lives on the COMPONENT registry, not on `NodeTypeConfig`.
 
 Rule of thumb: if you can ask "could another type want this?" and answer "plausibly yes" → field. Otherwise → validator.
@@ -429,9 +429,11 @@ unwrapContainer(graph, id)  // → string[] | null
 // reparents them in. Zero-size guard — no-ops on empty sections.
 absorbOverlappingNodes(graph, sectionId)
 
-// Called from every placement path (creation, drag-end, paste, duplicate,
-// layer-drop, insertNode). If the placed node has absorbsSiblingsOnPlace === true
-// (currently: section), calls absorbOverlappingNodes automatically.
+// Called from MOVE paths only (canvas drag-end, layer-panel reparent).
+// If the moved node has absorbsSiblingsOnMove === true (currently: section),
+// calls absorbOverlappingNodes automatically. NOT called on creation, paste,
+// duplicate, or insertNode — users must explicitly drag items into a
+// freshly-created container.
 maybeAbsorbAfterPlace(graph, nodeId)
 ```
 
