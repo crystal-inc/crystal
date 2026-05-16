@@ -271,7 +271,7 @@ Per-node-type and per-component behavior is declarative — two registries plus 
 | `parenting`  | `rootOnly`                    | Must live at the document root (slice). |
 | `parenting`  | `allowedParentTypes`          | `NodeType[] \| null` — child whitelists parent types it may live under (root always allowed regardless). `null` = no restriction. Section restricts to `['section']` — sections may only be nested inside other sections or at root. |
 | `parenting`  | `scalesDescendants`           | When this container resizes, do descendants scale? Frame: true. Section: false. |
-| `parenting`  | `absorbsSiblingsOnPlace`      | On any placement — creation (draw, paste, duplicate, programmatic insert) or move (canvas drag-end, layer-panel reparent) — the engine sweeps siblings and absorbs those that pass the `overlapsFrame` threshold check. Section: true. |
+| `parenting`  | `absorbsSiblingsOnPlace`      | On any placement — creation (draw, paste, duplicate, programmatic insert) or move (canvas drag-end, layer-panel reparent) — the engine sweeps siblings and absorbs those that pass the `overlapsFrame` threshold check AND fit inside the container in both dimensions (a section dropped onto a larger rectangle leaves the rectangle alone). Section: true. |
 | `parenting`  | `unwrappable`                 | "Unwrap" UX gesture (Cmd+Backspace) is offered: removes the node and promotes children to grandparent with positions preserved. Section: true. |
 | `geometry`   | `primitive`                   | `'rect' \| 'ellipse' \| 'polyline' \| 'path' \| 'none'` — drives shadow shape, snapping, sub-paths. |
 | `autoLayout` | `participates`                | Counts in flex-style auto-layout flow when nested in a flow frame. |
@@ -398,7 +398,7 @@ resolveComponentHitTarget(graph, nodeId)      // bubble up hits to the nearest v
 
 ## Operations (`@repo/engine/operations`)
 
-Higher-level scene mutations composed from `SceneGraph` primitives. All operations are atomic — they use `batchUpdate` / `labeledTransact` internally so each is a single undo step.
+Higher-level scene mutations composed from `SceneGraph` primitives. `wrapInContainer` and `absorbOverlappingNodes` wrap their multi-write work in `graph.batchUpdate(...)` so they emit a single shadow rebuild. `unwrapContainer` and `moveNodePreservingWorldPosition` do NOT batch internally — the caller is expected to wrap them in `doc.labeledTransact(...)` (or another outer `batchUpdate`) when single-undo-step semantics are needed.
 
 ```ts
 import {
@@ -424,9 +424,13 @@ wrapInContainer(graph, nodeIds, type)   // type: 'frame' | 'section'
 // null if the grandparent rejects any child via canAcceptChild.
 unwrapContainer(graph, id)  // → string[] | null
 
-// Absorb overlapping siblings into a section: sweeps siblings whose center
-// falls inside the section's bounds and passes canAcceptChild, then
-// reparents them in. Zero-size guard — no-ops on empty sections.
+// Absorb overlapping siblings into a section: sweeps siblings that pass the
+// `overlapsFrame(siblingBounds, sectionBounds, DROP_OVERLAP_THRESHOLD)` ratio
+// check (the same predicate the renderer uses for drop-target detection)
+// AND pass canAcceptChild, then reparents them in. Siblings larger than the
+// container in either dimension are skipped — dropping the container onto a
+// bigger element is "placed over/under" not "dropped into". Zero-size guard
+// — no-ops on empty sections.
 absorbOverlappingNodes(graph, sectionId)
 
 // Called after any placement — creation, paste, duplicate, move (drag-end,

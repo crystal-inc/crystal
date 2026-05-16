@@ -23,7 +23,10 @@ export interface ParentingConfig {
   /** When this node is placed in a new location — creation (draw, programmatic
    *  insert, paste, duplicate) or move (canvas drag-end, layer-panel reparent)
    *  — the engine sweeps its new siblings and absorbs any that pass the
-   *  `overlapsFrame(siblingBounds, thisBounds, DROP_OVERLAP_THRESHOLD)` check.
+   *  `overlapsFrame(siblingBounds, thisBounds, DROP_OVERLAP_THRESHOLD)` check
+   *  AND fit inside this node in both width and height (dropping the
+   *  container onto a larger element leaves it alone — that's "placed
+   *  over/under", not "dropped into").
    *  Used by section to capture content the user drew/dropped over. */
   absorbsSiblingsOnPlace: boolean;
   /** Right-click "Unwrap" / Cmd+Backspace shortcut removes this node and

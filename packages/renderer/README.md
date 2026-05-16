@@ -246,7 +246,7 @@ The label constants `CONTAINER_LABEL_OFFSET_Y`, `CONTAINER_LABEL_FONT_SIZE`, `CO
 
 ## Hit-testing and visual bounds
 
-Interactions that need to match what the user sees (`DropHighlight`, `NodeDragInteraction`, `CreationHandler`, `SelectionHandler`, `MarqueeInteraction`) use `getNodeVisualBounds` from `@repo/engine/geometry` instead of the raw transform bounds. `getNodeVisualBounds` extends world bounds by the node's stroke outset (`getNodeStrokeOutset`), so a node with a thick `outside` stroke is hittable across its full painted extent.
+Hit-testing (`SelectionHandler` and `NodeDragInteraction` when picking the grabbed node) and marquee selection (`MarqueeInteraction`) use `getNodeVisualBounds` from `@repo/engine/geometry` instead of the raw transform bounds. `getNodeVisualBounds` extends world bounds by the node's stroke outset (`getNodeStrokeOutset`), so a node with a thick `outside` stroke is hittable across its full painted extent. Drop-target detection (`findDropTargetContainer`) still uses raw transform bounds — the dragged rectangle is the node's transform box, matching the snapping/alignment math.
 
 ## Config (`src/config.ts`)
 
