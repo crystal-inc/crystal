@@ -4,14 +4,14 @@ import type { DragEndEvent } from '@repo/ui-kit/list/drag'
 import { canAcceptChild } from '@repo/engine/nodes'
 import { useSceneStore, requireGraph } from '@/features/editor/core/stores/scene'
 import { trySetEscapeLock, trySetEnterLock } from '@/features/editor/core/operations/locks'
-import { moveNodePreservingWorldPosition } from '@/features/editor/core/operations/moveNode'
+import { moveNode } from '@/features/editor/core/operations/moveNode'
 import { LayerDragController, type DropIntent } from '@/features/editor/core/utils/LayerDragController';
 
-function applyIntent(
+async function applyIntent(
   sourceId: string,
   intent: NonNullable<DropIntent>,
   setCollapsedIds: (fn: (prev: Set<string>) => Set<string>) => void,
-): void {
+): Promise<void> {
   const graph = requireGraph()
   const oldParentId = graph.getNode(sourceId)?.parentId ?? null
 
@@ -20,7 +20,7 @@ function applyIntent(
       const frame = graph.getNode(intent.frameId)
       if (!frame) return
       const childrenIds = graph.getChildIds(intent.frameId)
-      moveNodePreservingWorldPosition(sourceId, intent.frameId, childrenIds.length)
+      await moveNode({ nodeId: sourceId, newParentId: intent.frameId, index: childrenIds.length })
       setCollapsedIds((prev) => {
         const n = new Set(prev)
         n.delete(intent.frameId)
@@ -40,7 +40,7 @@ function applyIntent(
       if (srcIdx !== -1 && srcIdx < insertIdx) insertIdx--
       if (insertIdx === srcIdx) return
 
-      moveNodePreservingWorldPosition(sourceId, intent.newParentId, insertIdx)
+      await moveNode({ nodeId: sourceId, newParentId: intent.newParentId, index: insertIdx })
       break
     }
   }
@@ -112,7 +112,7 @@ export function useLayerDrag(setCollapsedIds: (fn: (prev: Set<string>) => Set<st
       }
 
       const committed = controller.end()
-      if (committed) applyIntent(event.sourceId, committed, setCollapsedIds)
+      if (committed) void applyIntent(event.sourceId, committed, setCollapsedIds)
     },
     [controller, setCollapsedIds],
   )
