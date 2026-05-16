@@ -1,6 +1,6 @@
 import type { SceneGraphLike } from '../scene/SceneGraphLike';
 import { createNode } from '../nodes/factory';
-import { canAcceptChild, getParentingConfigByType } from '../nodes/typeConfig/accessors';
+import { canAcceptChild, getCreationConfigByType } from '../nodes/typeConfig/accessors';
 import { computeCombinedBounds, getWorldTransform, getParentWorldOffset } from '../geometry';
 import type { NodeType } from '../nodes/types';
 
@@ -31,7 +31,7 @@ export function wrapInContainer(
   const parentId = sharedParentId;
   const parentOffset = getParentWorldOffset(graph, parentId);
 
-  const overrides = getParentingConfigByType(type).clearsFillsWhenUsedAsWrapper
+  const overrides = getCreationConfigByType(type).clearsFillsWhenUsedAsWrapper
     ? { fills: { fills: [] } }
     : undefined;
   const wrapper = createNode(type, {

@@ -24,11 +24,6 @@ export interface ParentingConfig {
    *  the engine sweeps its new siblings and absorbs any whose center falls
    *  inside this node's bounds. Used by Section to capture content on draw/drop. */
   absorbsSiblingsOnPlace: boolean;
-  /** When this type is used as a wrapper container (via `wrapInContainer`),
-   *  clear the default fills so the wrapper is transparent around its
-   *  contents. Frames default to a white fill that would obscure wrapped
-   *  children; sections keep their subtle background. */
-  clearsFillsWhenUsedAsWrapper: boolean;
 }
 
 export interface GeometryConfig {
@@ -43,6 +38,11 @@ export interface AutoLayoutConfig {
 
 export interface CreationConfig {
   mode: 'drag' | 'point-to-point' | 'click';
+  /** When this type is used as a wrapper container (via `wrapInContainer`),
+   *  clear the default fills so the wrapper is transparent around its
+   *  contents. Frames default to a white fill that would obscure wrapped
+   *  children; sections keep their subtle background. */
+  clearsFillsWhenUsedAsWrapper: boolean;
 }
 
 export interface EditingConfig {

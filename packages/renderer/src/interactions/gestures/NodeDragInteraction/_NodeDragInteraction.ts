@@ -20,7 +20,7 @@
  *   the undo stack.
  */
 import { getParentWorldOffset, getNodeWorldBounds, screenDistanceToWorld, type Bounds, type Point } from '@repo/engine/geometry';
-import { hitTest, findDropTargetFrame, resolveComponentHitTarget, type SceneGraphLike } from '@repo/engine/scene';
+import { hitTest, findDropTargetContainer, resolveComponentHitTarget, type SceneGraphLike } from '@repo/engine/scene';
 import { hasComponent, type TransformComponent } from '@repo/engine/nodes';
 import { maybeAbsorbAfterPlace } from '@repo/engine/operations';
 import type { LayoutConfig } from '@repo/engine/layout';
@@ -182,7 +182,7 @@ export class NodeDragInteraction implements CanvasInteraction {
     const graph = this.context.state.getGraph();
     const { isEscapeLocked } = this.context.state.getLocks();
     const nodeId = this.moveState?.nodeId;
-    return findDropTargetFrame(
+    return findDropTargetContainer(
       graph, draggedBounds, excludeIds, DROP_OVERLAP_THRESHOLD, isEscapeLocked, nodeId,
     );
   }

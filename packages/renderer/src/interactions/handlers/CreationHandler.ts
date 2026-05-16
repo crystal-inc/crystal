@@ -1,6 +1,6 @@
 import { screenToWorld, getParentWorldOffset } from '@repo/engine/geometry';
 import { findFrameAtPoint } from '@repo/engine/scene';
-import { canAcceptChild, createNode as engineCreateNode, getCreationConfig, getEditingConfigByType, type NodeType } from '@repo/engine/nodes';
+import { canAcceptChild, createNode as engineCreateNode, getCreationConfigByType, getEditingConfigByType, type NodeType } from '@repo/engine/nodes';
 import { maybeAbsorbAfterPlace } from '@repo/engine/operations';
 import type { InteractionMode } from '../../types';
 import { BaseInputHandler } from '../InteractionLayer';
@@ -18,7 +18,7 @@ interface ElementConfig {
 function getElementConfig(tool: string, subTool?: string): ElementConfig | null {
   const type = resolveNodeType(tool, subTool);
   if (!type) return null;
-  return { type, mode: getCreationConfig(type).mode };
+  return { type, mode: getCreationConfigByType(type).mode };
 }
 
 function resolveNodeType(tool: string, subTool?: string): NodeType | null {
@@ -192,7 +192,7 @@ export class CreationHandler extends BaseInputHandler {
     const graph = state.getGraph();
     let node;
 
-    if (getCreationConfig(this.config.type).mode === 'point-to-point') {
+    if (getCreationConfigByType(this.config.type).mode === 'point-to-point') {
       node = engineCreateNode(this.config.type, { x: 0, y: 0, width: 0, height: 0 }, {
         points: { points: [[this.startX, this.startY], [this.startX, this.startY]] },
       });
