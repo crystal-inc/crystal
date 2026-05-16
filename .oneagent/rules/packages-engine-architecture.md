@@ -279,7 +279,7 @@ Per-node-type and per-component behavior is declarative — two registries plus 
 | `parenting`  | `allowedParentTypes`          | `NodeType[] \| null` — child whitelists parent types it may live under (root always allowed regardless). `null` = no restriction. Section restricts to `['section']` — sections may only be nested inside other sections or at root. |
 | `parenting`  | `scalesDescendants`           | When this container resizes, do descendants scale? Frame: true. Section: false. |
 | `parenting`  | `absorbsSiblingsOnPlace`      | On any placement — creation (draw, paste, duplicate, programmatic insert) or move (canvas drag-end, layer-panel reparent) — the engine sweeps siblings and absorbs those that pass the `overlapsFrame` threshold check AND fit inside the container in both dimensions (a section dropped onto a larger rectangle leaves the rectangle alone). Section: true. |
-| `parenting`  | `unwrappable`                 | "Unwrap" UX gesture (Cmd+Backspace) is offered: removes the node and promotes children to grandparent with positions preserved. Section: true. |
+| `parenting`  | `unwrappable`                 | "Ungroup" UX gesture (Cmd+Backspace) is offered: removes the node and promotes children to grandparent with positions preserved. Frame: true. Section: true. |
 | `geometry`   | `primitive`                   | `'rect' \| 'ellipse' \| 'polyline' \| 'path' \| 'none'` — drives shadow shape, snapping, sub-paths. |
 | `autoLayout` | `participates`                | Counts in flex-style auto-layout flow when nested in a flow frame. |
 | `creation`   | `mode`                        | `'drag' \| 'point-to-point' \| 'click'` — how `CreationHandler` builds it. |
@@ -336,7 +336,7 @@ import {
 getHitTestConfig(node).outlineOnly                  // slice
 getParentingConfig(node).acceptsChildren            // frame, section
 getParentingConfig(node).absorbsSiblingsOnPlace     // section
-getParentingConfig(node).unwrappable                // section
+getParentingConfig(node).unwrappable                // frame, section
 getParentingConfigByType(type).scalesDescendants    // by-type variant (no node needed)
 getGeometryConfig(node).primitive                   // dispatch shape rendering
 getAutoLayoutConfig(node).participates              // auto-layout skip
@@ -414,6 +414,8 @@ import {
   unwrapContainer,
   absorbOverlappingNodes,
   maybeAbsorbAfterPlace,
+  convertNodeType,
+  canConvertNodeType,
 } from '@repo/engine/operations';
 
 // Reparent a node while keeping its visual world position.
@@ -445,6 +447,15 @@ absorbOverlappingNodes(graph, sectionId)
 // absorbsSiblingsOnPlace === true (currently: section), calls
 // absorbOverlappingNodes automatically. No-op for all other node types.
 maybeAbsorbAfterPlace(graph, nodeId)
+
+// Change a node's `type` in-place. All components (fills, strokes, transform,
+// children, …) are preserved — only the type field flips. Returns false when
+// the conversion would violate the current parent's `canAcceptChild` rules
+// (e.g. frame → section while the parent is a non-section frame: section's
+// `allowedParentTypes: ['section']` would reject it). `canConvertNodeType`
+// runs the same predicate without mutating, so UI can hide the action.
+convertNodeType(graph, id, newType)         // → boolean
+canConvertNodeType(graph, id, newType)      // → boolean
 ```
 
 ## Layout (`@repo/engine/layout`)

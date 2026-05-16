@@ -1,7 +1,7 @@
 import type { ToolId } from '@/features/editor/core/types/tools';
 import type { ModifierKey } from '@/shared/utils/keyboard';
 import { openImagePicker } from '@/features/editor/core/utils/imagePicker';
-import { unwrapSelectedContainer } from '@/features/editor/core/utils/unwrapSelection';
+import { ungroupSelection } from '@/features/editor/core/utils/ungroupSelection';
 
 export interface Shortcut {
   key: string;
@@ -26,7 +26,7 @@ export const SHORTCUTS: Shortcut[] = [
   { key: 'c', tool: 'comment' },
   { key: 'k', modifiers: ['ctrl', 'shift'], tool: 'shapes', subTool: 'image', onSelect: openImagePicker, action: true },
   { key: 's', modifiers: ['shift'], tool: 'section' },
-  { key: 'backspace', modifiers: ['ctrl'], tool: 'move', subTool: 'unwrap-section', onSelect: unwrapSelectedContainer, action: true },
+  { key: 'backspace', modifiers: ['ctrl'], tool: 'move', subTool: 'ungroup', onSelect: ungroupSelection, action: true },
 ];
 
 /** Shortcut display keys indexed by tool/subTool ID — e.g. SHORTCUT_KEYS['rect'] → ['R'] */
