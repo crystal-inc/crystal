@@ -1,7 +1,6 @@
 import { screenToWorld, getParentWorldOffset } from '@repo/engine/geometry';
 import { findFrameAtPoint } from '@repo/engine/scene';
 import { canAcceptChild, createNode as engineCreateNode, getCreationConfigByType, getEditingConfigByType, type NodeType } from '@repo/engine/nodes';
-import { maybeAbsorbAfterPlace } from '@repo/engine/operations';
 import type { InteractionMode } from '../../types';
 import { BaseInputHandler } from '../InteractionLayer';
 import { MIN_SIZE } from '../../config';
@@ -259,8 +258,6 @@ export class CreationHandler extends BaseInputHandler {
 
   private finalize(): void {
     if (!this.createdNodeId) return;
-    const graph = this.context.state.getGraph();
-    maybeAbsorbAfterPlace(graph, this.createdNodeId);
     this.context.state.select([this.createdNodeId]);
     this.context.state.setActiveTool('move');
   }
