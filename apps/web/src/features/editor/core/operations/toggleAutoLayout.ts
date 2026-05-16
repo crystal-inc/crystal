@@ -1,77 +1,37 @@
-import { requireGraph } from '@/features/editor/core/stores/scene';
-import { useSelectionStore } from '@/features/editor/core/stores/selection';
+import type { OperationResult } from '@repo/workspace/surface';
+import type { NodeId } from '@repo/engine/nodes';
 import { hasComponent } from '@repo/engine/nodes';
-import { getNodeWorldBounds } from '@repo/engine/geometry';
-import type { SceneGraphLike } from '@repo/engine/scene';
-import {
-  inferLayoutFromBounds,
-  sortByPrimaryAxis,
-} from '@repo/engine/layout';
-import { wrapInFrame } from '@/features/editor/core/operations/wrapInFrame';
+import { requireGraph } from '@/features/editor/core/stores/scene';
 import { addAutoLayoutToFrame } from '@/features/editor/core/operations/addAutoLayoutToFrame';
 import { removeAutoLayoutFromFrame } from '@/features/editor/core/operations/removeAutoLayoutFromFrame';
 
 /**
- * Shift+A behavior:
- * - empty selection                → no-op
- * - single frame (has children)    → toggle auto-layout on/off in place
- * - single primitive               → wrap in new auto-layout frame
- * - multi-selection                → wrap in new auto-layout frame, direction
- *                                    and gap inferred from spatial arrangement
+ * Canonical toggleAutoLayout — explicit typed input, OperationResult envelope.
+ * Reads no app selection state. Checks whether the frame currently has a
+ * LayoutConfig and flips the state. Delegates to the canonical add/remove ops.
  *
- * Component instances are read-only — Shift+A on an instance is a no-op.
+ * For the keyboard-shortcut flow that reads from the selection store and
+ * supports wrap-in-frame for primitive / multi-selection, use the interactive
+ * wrapper `interactive/toggleAutoLayoutOnSelection`.
  */
-export async function toggleAutoLayoutOnSelection(): Promise<void> {
-  const selection = useSelectionStore.getState();
-  const graph = requireGraph();
-
-  const selectedIds = [...selection.selectedIds];
-  if (selectedIds.length === 0) return;
-
-  const topLevel = selectedIds.filter((id) => {
-    const node = graph.getNode(id);
-    if (!node || !node.parentId) return true;
-    return !selection.selectedIds.has(node.parentId);
-  });
-  if (topLevel.length === 0) return;
-
-  if (topLevel.length === 1) {
-    const onlyId = topLevel[0]!;
-    const node = graph.getNode(onlyId);
-    if (!node) return;
-    if (hasComponent(node, 'instance')) return;
-
-    if (hasComponent(node, 'children')) {
-      toggleOnFrame(onlyId, node.components.children.layout);
-      return;
+export async function toggleAutoLayout(input: { frameId: NodeId }): Promise<OperationResult> {
+  try {
+    const graph = requireGraph();
+    const node = graph.getNode(input.frameId);
+    if (!node) {
+      return { ok: false, error: { code: 'no-node', message: `Node ${input.frameId} not found` } };
     }
-
-    const wrapResult = await wrapInFrame({ nodeIds: [onlyId] });
-    if (!wrapResult.ok) return;
-    addAutoLayoutToFrame(wrapResult.data!.frameId);
-    selection.setSelection([wrapResult.data!.frameId]);
-    return;
+    if (!hasComponent(node, 'children')) {
+      return { ok: false, error: { code: 'auto-layout-failed', message: `Node ${input.frameId} is not a frame` } };
+    }
+    if (node.components.children.layout) {
+      return removeAutoLayoutFromFrame(input);
+    }
+    return addAutoLayoutToFrame({ frameId: input.frameId });
+  } catch (e) {
+    return {
+      ok: false,
+      error: { code: 'auto-layout-failed', message: e instanceof Error ? e.message : String(e) },
+    };
   }
-
-  const { ids, layout } = sortAndInfer(graph, topLevel);
-  const wrapResult = await wrapInFrame({ nodeIds: ids });
-  if (!wrapResult.ok) return;
-  addAutoLayoutToFrame(wrapResult.data!.frameId, layout);
-  selection.setSelection([wrapResult.data!.frameId]);
-}
-
-function toggleOnFrame(nodeId: string, currentLayout: unknown): void {
-  if (currentLayout) {
-    removeAutoLayoutFromFrame(nodeId);
-    return;
-  }
-  addAutoLayoutToFrame(nodeId);
-}
-
-/** Sort selected ids along the inferred primary axis and return the matching layout. */
-function sortAndInfer(graph: SceneGraphLike, ids: string[]) {
-  const bounds = ids.map((id) => getNodeWorldBounds(graph, id));
-  const layout = inferLayoutFromBounds(bounds);
-  const sorted = sortByPrimaryAxis(ids, (id) => getNodeWorldBounds(graph, id), layout.mode);
-  return { ids: sorted, layout };
 }

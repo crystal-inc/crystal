@@ -13,9 +13,9 @@ export function useAutoLayout(nodeId: string) {
   const getNode = useSceneStore((s) => s.getNode);
 
   const addAutoLayout = (mode?: LayoutConfig['mode']) =>
-    addAutoLayoutToFrame(nodeId, mode ? { mode } : undefined);
+    addAutoLayoutToFrame({ frameId: nodeId, ...(mode ? { config: { mode } } : {}) });
 
-  const removeAutoLayout = () => removeAutoLayoutFromFrame(nodeId);
+  const removeAutoLayout = () => removeAutoLayoutFromFrame({ frameId: nodeId });
 
   const setLayoutProp = <K extends keyof LayoutConfig>(key: K, value: LayoutConfig[K]) => {
     if (!layout) return;
