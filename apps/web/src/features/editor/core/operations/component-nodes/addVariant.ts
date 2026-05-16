@@ -4,9 +4,9 @@ import { useSceneStore, requireGraph } from '@/features/editor/core/stores/scene
 import { hasComponent } from '@repo/engine/nodes';
 import { deepCloneSubtree } from '@repo/engine/scene';
 
-export function addVariant(
+export async function addVariant(
   input: { setId: NodeId },
-): OperationResult<{ variantId: NodeId }> {
+): Promise<OperationResult<{ variantId: NodeId }>> {
   try {
     const scene = useSceneStore.getState();
     const graph = requireGraph();

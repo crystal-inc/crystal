@@ -67,7 +67,7 @@ describe('component-nodes (canonical)', () => {
     const c = await createComponent({ nodeIds: [f.data!.nodeId] });
     expect(c.ok).toBe(true);
 
-    const v = addVariant({ setId: c.data!.setId });
+    const v = await addVariant({ setId: c.data!.setId });
     expect(v.ok).toBe(true);
     expect(v.data?.variantId).toBeDefined();
     expect(page.sceneGraph.getChildIds(c.data!.setId).length).toBe(2);
@@ -88,7 +88,7 @@ describe('component-nodes (canonical)', () => {
     const c = await createComponent({ nodeIds: [f.data!.nodeId] });
     expect(c.ok).toBe(true);
 
-    const inst = createInstance({ componentSetId: c.data!.setId, position: { x: 200, y: 200 } });
+    const inst = await createInstance({ componentSetId: c.data!.setId, position: { x: 200, y: 200 } });
     expect(inst.ok).toBe(true);
     expect(inst.data?.instanceId).toBeDefined();
 
@@ -109,10 +109,10 @@ describe('component-nodes (canonical)', () => {
       } as never,
     });
     const c = await createComponent({ nodeIds: [f.data!.nodeId] });
-    const inst = createInstance({ componentSetId: c.data!.setId, position: { x: 200, y: 200 } });
+    const inst = await createInstance({ componentSetId: c.data!.setId, position: { x: 200, y: 200 } });
     expect(inst.ok).toBe(true);
 
-    const det = detachInstance({ instanceId: inst.data!.instanceId });
+    const det = await detachInstance({ instanceId: inst.data!.instanceId });
     expect(det.ok).toBe(true);
 
     const detachedNode = page.sceneGraph.getNode(inst.data!.instanceId)!;
@@ -133,7 +133,7 @@ describe('component-nodes (canonical)', () => {
       } as never,
     });
 
-    const det = detachInstance({ instanceId: f.data!.nodeId });
+    const det = await detachInstance({ instanceId: f.data!.nodeId });
     expect(det.ok).toBe(false);
     expect(det.error?.code).toBe('not-instance');
   });
