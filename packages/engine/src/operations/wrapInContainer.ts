@@ -48,6 +48,10 @@ export function wrapInContainer(
     if (!canAcceptChild(wrapper, node)) return null;
   }
 
+  // NOTE: cannot use `moveNodePreservingWorldPosition` here because the wrapper
+  // is added in the same `batchUpdate` — Yjs defers the shadow rebuild, so
+  // `getParentWorldOffset(wrapper.id)` reads the pre-batch state (no wrapper)
+  // and returns (0,0). We use the wrapper's known world bounds directly.
   graph.batchUpdate(() => {
     graph.addNode(wrapper, parentId);
     for (const id of nodeIds) {
