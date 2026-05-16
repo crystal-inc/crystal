@@ -4,6 +4,7 @@ import {
   nodeToSubPaths, computeSubPathsBounds, normalizeSubPaths,
 } from '@repo/engine/paths';
 import { deepCloneSubtree } from '@repo/engine/scene';
+import { maybeAbsorbAfterPlace } from '@repo/engine/operations';
 
 import type { EngineContext } from '../core/EnginePlugin';
 
@@ -137,6 +138,7 @@ export function handlePaste(context: EngineContext): void {
     const parentId = node.parentId;
     context.state.addNode(clones[0]!, parentId);
     newIds.push(clones[0]!.id);
+    maybeAbsorbAfterPlace(context.state.getGraph(), clones[0]!.id);
 
     for (let i = 1; i < clones.length; i++) {
       context.state.addNode(clones[i]!, clones[i]!.parentId);

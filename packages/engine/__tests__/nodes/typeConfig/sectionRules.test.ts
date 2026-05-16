@@ -13,15 +13,15 @@ describe('ParentingConfig defaults', () => {
   });
 });
 
-describe('parenting.absorbsSiblingsOnMove', () => {
+describe('parenting.absorbsSiblingsOnPlace', () => {
   it('defaults to false', () => {
-    expect(DEFAULT_NODE_TYPE_CONFIG.parenting.absorbsSiblingsOnMove).toBe(false);
+    expect(DEFAULT_NODE_TYPE_CONFIG.parenting.absorbsSiblingsOnPlace).toBe(false);
   });
   it('is true for section', () => {
-    expect(NODE_TYPE_CONFIG.section.parenting.absorbsSiblingsOnMove).toBe(true);
+    expect(NODE_TYPE_CONFIG.section.parenting.absorbsSiblingsOnPlace).toBe(true);
   });
   it('is false for frame', () => {
-    expect(NODE_TYPE_CONFIG.frame.parenting.absorbsSiblingsOnMove).toBe(false);
+    expect(NODE_TYPE_CONFIG.frame.parenting.absorbsSiblingsOnPlace).toBe(false);
   });
 });
 
