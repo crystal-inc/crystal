@@ -3,7 +3,7 @@ import { createNode } from '@repo/engine/nodes';
 import { useSceneStore } from '@/features/editor/core/stores/scene';
 import { moveNode as moveNodeOp } from '@/features/editor/core/operations/moveNode';
 import { wrapInFrame as opWrapInFrame } from '@/features/editor/core/operations/wrapInFrame';
-import { trySetEscapeLock, trySetEnterLock, clearFrameLockForNode } from '@/features/editor/core/operations/locks';
+import { setEscapeLock as opSetEscapeLock, setEnterLock as opSetEnterLock, clearLocks as opClearLocks } from '@/features/editor/core/operations/locks';
 
 function ok<T>(data?: T): OperationResult<T> {
   return { ok: true, data };
@@ -44,30 +44,15 @@ export function createNodeOps() {
     },
 
     async setEscapeLock(input: { nodeId: NodeId; parentId: NodeId }): Promise<OperationResult> {
-      try {
-        trySetEscapeLock(input.nodeId, input.parentId);
-        return ok();
-      } catch (e) {
-        return fail('lock-failed', e instanceof Error ? e.message : String(e));
-      }
+      return opSetEscapeLock(input);
     },
 
     async setEnterLock(input: { nodeId: NodeId; parentId: NodeId }): Promise<OperationResult> {
-      try {
-        trySetEnterLock(input.nodeId, input.parentId);
-        return ok();
-      } catch (e) {
-        return fail('lock-failed', e instanceof Error ? e.message : String(e));
-      }
+      return opSetEnterLock(input);
     },
 
     async clearLocks(input: { nodeId: NodeId }): Promise<OperationResult> {
-      try {
-        clearFrameLockForNode(input.nodeId);
-        return ok();
-      } catch (e) {
-        return fail('lock-failed', e instanceof Error ? e.message : String(e));
-      }
+      return opClearLocks(input);
     },
   };
 }
