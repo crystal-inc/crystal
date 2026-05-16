@@ -6,7 +6,13 @@ import { createNode, hasComponent } from '@repo/engine/nodes';
 import { findFrameAtPoint, isInsideComponent } from '@repo/engine/scene';
 import { getParentWorldOffset } from '@repo/engine/geometry';
 
-export function createInstance(
+/**
+ * Synchronous core — all the actual work is synchronous store mutations.
+ * Exported for the renderer's `CanvasStateProvider.createInstance` adapter
+ * which must satisfy a synchronous interface. The canonical async wrapper
+ * below delegates here.
+ */
+export function createInstanceSync(
   input: CreateInstanceInput,
 ): OperationResult<{ instanceId: NodeId }> {
   try {
@@ -70,4 +76,15 @@ export function createInstance(
       error: { code: 'create-instance-failed', message: e instanceof Error ? e.message : String(e) },
     };
   }
+}
+
+/**
+ * Canonical createInstance — typed surface input, OperationResult envelope.
+ * Async to satisfy `WorkspaceActions`; delegates to the sync core since all
+ * mutations are synchronous store writes.
+ */
+export async function createInstance(
+  input: CreateInstanceInput,
+): Promise<OperationResult<{ instanceId: NodeId }>> {
+  return createInstanceSync(input);
 }

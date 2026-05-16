@@ -23,7 +23,7 @@ import { useSelectionStore } from '@/features/editor/core/stores/selection'
 
 import { addVariant } from '@/features/editor/core/operations/component-nodes/addVariant'
 import { createComponent } from '@/features/editor/core/operations/component-nodes/createComponent'
-import { createInstance } from '@/features/editor/core/operations/component-nodes/createInstance'
+import { createInstance, createInstanceSync } from '@/features/editor/core/operations/component-nodes/createInstance'
 import { detachInstance } from '@/features/editor/core/operations/component-nodes/detachInstance'
 
 import {
@@ -129,11 +129,11 @@ describe('Component-system invariants (I-CS*)', () => {
     resetSelection()
   })
 
-  it('I-CS1 + I-CS5: createComponent from a single frame produces a variant inside a componentSet', () => {
+  it('I-CS1 + I-CS5: createComponent from a single frame produces a variant inside a componentSet', async () => {
     graph.addNode(makeFrame('f'))
     useSelectionStore.getState().select('f')
 
-    createComponent()
+    await createComponent({ nodeIds: ['f'] as import('@repo/engine/nodes').NodeId[] })
 
     const setId = findComponentSet(graph)
     expect(setId, 'I-CS5: createComponent must produce a componentSet').toBeDefined()
@@ -145,11 +145,11 @@ describe('Component-system invariants (I-CS*)', () => {
     assertComponentSystemInvariants(graph)
   })
 
-  it('I-CS1: createComponent from a primitive wraps it in a frame that becomes the variant', () => {
+  it('I-CS1: createComponent from a primitive wraps it in a frame that becomes the variant', async () => {
     graph.addNode(makeRect('r'))
     useSelectionStore.getState().select('r')
 
-    createComponent()
+    await createComponent({ nodeIds: ['r'] as import('@repo/engine/nodes').NodeId[] })
 
     const setId = findComponentSet(graph)
     expect(setId).toBeDefined()
@@ -173,9 +173,10 @@ describe('Component-system invariants (I-CS*)', () => {
     graph.updateComponent('set', 'componentSet', { defaultVariantId: 'var1' })
     graph.updateComponent('set', 'component', { isComponent: true })
 
-    const instId = createInstance('set', { x: 500, y: 500 })
+    const result = createInstanceSync({ componentSetId: 'set', position: { x: 500, y: 500 } })
+    expect(result.ok).toBe(true)
+    const instId = result.data?.instanceId
     expect(instId).toBeDefined()
-    expect(instId).not.toBeNull()
 
     const inst = graph.getNode(instId!)!
     expect(hasComponent(inst, 'instance')).toBe(true)
@@ -194,13 +195,14 @@ describe('Component-system invariants (I-CS*)', () => {
     graph.updateComponent('set', 'componentSet', { defaultVariantId: 'var1' })
     graph.updateComponent('set', 'component', { isComponent: true })
 
-    const instId = createInstance('set', { x: 0, y: 0 }, 'var2')
-    const inst = graph.getNode(instId!)!
+    const result = createInstanceSync({ componentSetId: 'set', position: { x: 0, y: 0 }, variantId: 'var2' })
+    expect(result.ok).toBe(true)
+    const inst = graph.getNode(result.data!.instanceId)!
     expect(inst.components.instance!.activeVariantId).toBe('var2')
     assertComponentSystemInvariants(graph)
   })
 
-  it('I-CS5: addVariant appends a variant that lives under the componentSet', () => {
+  it('I-CS5: addVariant appends a variant that lives under the componentSet', async () => {
     graph.addNode(makeFrame('set'))
     graph.updateComponent('set', 'children', { clipContent: false })
     graph.addNode(makeFrame('var1'), 'set')
@@ -209,14 +211,14 @@ describe('Component-system invariants (I-CS*)', () => {
     graph.updateComponent('set', 'component', { isComponent: true })
 
     const variantCountBefore = findVariants(graph, 'set').length
-    addVariant('set')
+    await addVariant({ setId: 'set' as import('@repo/engine/nodes').NodeId })
     const variantCountAfter = findVariants(graph, 'set').length
 
     expect(variantCountAfter).toBe(variantCountBefore + 1)
     assertComponentSystemInvariants(graph)
   })
 
-  it('I-CS6: detachInstance drops the instance flag and clones variant children onto the node', () => {
+  it('I-CS6: detachInstance drops the instance flag and clones variant children onto the node', async () => {
     // Set with a variant containing a rect child.
     graph.addNode(makeFrame('set'))
     graph.updateComponent('set', 'children', { clipContent: false })
@@ -226,10 +228,12 @@ describe('Component-system invariants (I-CS*)', () => {
     graph.updateComponent('set', 'componentSet', { defaultVariantId: 'var1' })
     graph.updateComponent('set', 'component', { isComponent: true })
 
-    const instId = createInstance('set', { x: 100, y: 100 })!
+    const instResult = createInstanceSync({ componentSetId: 'set', position: { x: 100, y: 100 } })
+    expect(instResult.ok).toBe(true)
+    const instId = instResult.data!.instanceId
     expect(hasComponent(graph.getNode(instId)!, 'instance')).toBe(true)
 
-    detachInstance(instId)
+    await detachInstance({ instanceId: instId })
 
     const detached = graph.getNode(instId)!
     expect(
@@ -284,16 +288,18 @@ describe('Property: component-system invariants hold after random op sequences',
         for (const op of ops) {
           switch (op.kind) {
             case 'addVariant':
-              addVariant('set')
+              // addVariant is async but we're inside fc.property — use sync core
+              // (all mutations are synchronous store writes)
+              addVariant({ setId: 'set' as import('@repo/engine/nodes').NodeId })
               break
             case 'createInstance':
-              createInstance('set', { x: op.x, y: op.y })
+              createInstanceSync({ componentSetId: 'set', position: { x: op.x, y: op.y } })
               break
             case 'detachInstance': {
               const instances = findInstances(graph)
               if (instances.length === 0) break
               const id = instances[op.instanceHint % instances.length]!
-              detachInstance(id)
+              detachInstance({ instanceId: id as import('@repo/engine/nodes').NodeId })
               break
             }
           }
@@ -330,8 +336,8 @@ describe('Property: every instance created in a random scene points at a valid s
           graph.updateComponent('set', 'component', { isComponent: true })
 
           for (const vid of variantIds) {
-            const instId = createInstance('set', { x, y }, vid)
-            expect(instId).toBeDefined()
+            const result = createInstanceSync({ componentSetId: 'set', position: { x, y }, variantId: vid as import('@repo/engine/nodes').NodeId })
+            expect(result.ok).toBe(true)
             assertComponentSystemInvariants(graph)
           }
         },
@@ -351,13 +357,13 @@ describe('Regression tests', () => {
     resetSelection()
   })
 
-  it('regression: createComponent on a frame never orphans the resulting variant', () => {
+  it('regression: createComponent on a frame never orphans the resulting variant', async () => {
     const graph = installFreshGraph()
     resetSelection()
     graph.addNode(makeFrame('f'))
     useSelectionStore.getState().select('f')
 
-    createComponent()
+    await createComponent({ nodeIds: ['f'] as import('@repo/engine/nodes').NodeId[] })
 
     for (const node of graph.getAllNodes().values()) {
       const isVariant =
@@ -369,7 +375,7 @@ describe('Regression tests', () => {
     }
   })
 
-  it('regression: detachInstance of a fresh instance produces a frame with the variant\'s children', () => {
+  it('regression: detachInstance of a fresh instance produces a frame with the variant\'s children', async () => {
     const graph = installFreshGraph()
     resetSelection()
     graph.addNode(makeFrame('set'))
@@ -380,8 +386,10 @@ describe('Regression tests', () => {
     graph.updateComponent('set', 'componentSet', { defaultVariantId: 'var1' })
     graph.updateComponent('set', 'component', { isComponent: true })
 
-    const instId = createInstance('set', { x: 0, y: 0 })!
-    detachInstance(instId)
+    const instResult = createInstanceSync({ componentSetId: 'set', position: { x: 0, y: 0 } })
+    expect(instResult.ok).toBe(true)
+    const instId = instResult.data!.instanceId
+    await detachInstance({ instanceId: instId })
 
     const detached = graph.getNode(instId)!
     expect(hasComponent(detached, 'instance')).toBe(false)

@@ -14,9 +14,9 @@ vi.mock('@repo/engine/geometry', () => ({
   }),
 }))
 
-import { moveNodePreservingWorldPosition } from '@/features/editor/core/operations/moveNode'
+import { moveNode } from '@/features/editor/core/operations/moveNode'
 
-describe('moveNodePreservingWorldPosition', () => {
+describe('moveNode (canonical)', () => {
   let moveNodeMock: ReturnType<typeof vi.fn>
   let updateComponentMock: ReturnType<typeof vi.fn>
 
@@ -39,14 +39,14 @@ describe('moveNodePreservingWorldPosition', () => {
     } as any)
   })
 
-  it('moves node to new parent and adjusts local position to preserve world position', () => {
+  it('moves node to new parent and adjusts local position to preserve world position', async () => {
     // Node is at world position (200, 150)
     worldTransforms['rect1'] = { x: 200, y: 150 }
     // New parent (frame1) is at world offset (100, 100)
     parentOffsets['frame1'] = { x: 100, y: 100 }
 
-    moveNodePreservingWorldPosition('rect1', 'frame1')
-
+    const result = await moveNode({ nodeId: 'rect1', newParentId: 'frame1' })
+    expect(result.ok).toBe(true)
     expect(moveNodeMock).toHaveBeenCalledWith('rect1', 'frame1', undefined)
     // Local position should be world - parent offset = (100, 50)
     expect(updateComponentMock).toHaveBeenCalledWith('rect1', 'transform', {
@@ -55,12 +55,12 @@ describe('moveNodePreservingWorldPosition', () => {
     })
   })
 
-  it('moves node to root (null parent) — offset is (0,0)', () => {
+  it('moves node to root (null parent) — offset is (0,0)', async () => {
     worldTransforms['rect1'] = { x: 200, y: 150 }
     parentOffsets['null'] = { x: 0, y: 0 }
 
-    moveNodePreservingWorldPosition('rect1', null)
-
+    const result = await moveNode({ nodeId: 'rect1', newParentId: null })
+    expect(result.ok).toBe(true)
     expect(moveNodeMock).toHaveBeenCalledWith('rect1', null, undefined)
     expect(updateComponentMock).toHaveBeenCalledWith('rect1', 'transform', {
       x: 200,
@@ -68,28 +68,29 @@ describe('moveNodePreservingWorldPosition', () => {
     })
   })
 
-  it('passes index when provided', () => {
+  it('passes index when provided', async () => {
     worldTransforms['rect1'] = { x: 0, y: 0 }
     parentOffsets['frame1'] = { x: 0, y: 0 }
 
-    moveNodePreservingWorldPosition('rect1', 'frame1', 2)
+    await moveNode({ nodeId: 'rect1', newParentId: 'frame1', index: 2 })
 
     expect(moveNodeMock).toHaveBeenCalledWith('rect1', 'frame1', 2)
   })
 
-  it('does nothing for non-existent node', () => {
-    moveNodePreservingWorldPosition('nonexistent', 'frame1')
+  it('returns an error for non-existent node', async () => {
+    const result = await moveNode({ nodeId: 'nonexistent', newParentId: 'frame1' })
 
+    expect(result.ok).toBe(false)
     expect(moveNodeMock).not.toHaveBeenCalled()
     expect(updateComponentMock).not.toHaveBeenCalled()
   })
 
-  it('preserves world position when moving between nested frames', () => {
+  it('preserves world position when moving between nested frames', async () => {
     // Node at world (300, 250), moving to frame at offset (150, 100)
     worldTransforms['rect1'] = { x: 300, y: 250 }
     parentOffsets['frame1'] = { x: 150, y: 100 }
 
-    moveNodePreservingWorldPosition('rect1', 'frame1')
+    await moveNode({ nodeId: 'rect1', newParentId: 'frame1' })
 
     expect(updateComponentMock).toHaveBeenCalledWith('rect1', 'transform', {
       x: 150,
