@@ -20,12 +20,12 @@ export interface ParentingConfig {
   /** When this container resizes, do its descendants scale with the new bounds?
    *  Frames: true (default). Sections: false. */
   scalesDescendants: boolean;
-  /** When this node is MOVED to a new location (canvas drag-end, layer-panel
-   *  reparent), the engine sweeps its new siblings and absorbs any whose
-   *  center falls inside this node's bounds. Does NOT fire on initial
-   *  placement (creation, paste, duplicate, insertNode) — users must
-   *  explicitly drag items into a freshly-created container. */
-  absorbsSiblingsOnMove: boolean;
+  /** When this node is placed in a new location — creation (draw, programmatic
+   *  insert, paste, duplicate) or move (canvas drag-end, layer-panel reparent)
+   *  — the engine sweeps its new siblings and absorbs any that pass the
+   *  `overlapsFrame(siblingBounds, thisBounds, DROP_OVERLAP_THRESHOLD)` check.
+   *  Used by section to capture content the user drew/dropped over. */
+  absorbsSiblingsOnPlace: boolean;
   /** Right-click "Unwrap" / Cmd+Backspace shortcut removes this node and
    *  promotes its children to the grandparent (positions preserved). True
    *  for sections; false for frames. Can be flipped on for any container

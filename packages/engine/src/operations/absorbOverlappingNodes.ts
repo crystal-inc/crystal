@@ -49,13 +49,14 @@ export function absorbOverlappingNodes(
 
 /**
  * Conditionally runs `absorbOverlappingNodes` if the node's type config opts
- * in via `parenting.absorbsSiblingsOnMove`. Call only from MOVE paths
- * (canvas drag-end, layer-panel reparent). Do NOT call from creation,
- * paste, duplicate, or programmatic insertNode paths.
+ * in via `parenting.absorbsSiblingsOnPlace`. Call after any placement —
+ * creation (draw, paste, duplicate, programmatic insert), move (canvas
+ * drag-end, layer-panel reparent). The helper is a no-op for nodes whose
+ * type doesn't opt in (currently: everything except section).
  */
 export function maybeAbsorbAfterPlace(graph: SceneGraphLike, nodeId: string): void {
   const node = graph.getNode(nodeId);
   if (!node) return;
-  if (!getParentingConfig(node).absorbsSiblingsOnMove) return;
+  if (!getParentingConfig(node).absorbsSiblingsOnPlace) return;
   absorbOverlappingNodes(graph, nodeId);
 }

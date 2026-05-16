@@ -29,7 +29,7 @@ export const NODE_TYPE_CONFIG: Record<NodeType, NodeTypeConfig> = {
       acceptsChildren: true,
       allowedParentTypes: ['section'],
       scalesDescendants: false,
-      absorbsSiblingsOnMove: true,
+      absorbsSiblingsOnPlace: true,
       unwrappable: true,
     },
   }),

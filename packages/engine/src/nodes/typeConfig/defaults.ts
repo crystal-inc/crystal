@@ -9,7 +9,7 @@ export const DEFAULT_NODE_TYPE_CONFIG: NodeTypeConfig = {
     rootOnly: false,
     allowedParentTypes: null,
     scalesDescendants: true,
-    absorbsSiblingsOnMove: false,
+    absorbsSiblingsOnPlace: false,
     unwrappable: false,
   },
   geometry: {
