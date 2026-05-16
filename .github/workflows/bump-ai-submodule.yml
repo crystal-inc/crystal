@@ -34,7 +34,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           submodules: false
-          token: ${{ secrets.AI_REPO_TOKEN }}
+          token: ${{ secrets.DESIGNER_REPO_TOKEN }}
           fetch-depth: 0
 
       - name: Configure git identity
@@ -44,7 +44,7 @@ jobs:
 
       - name: Initialize AI submodule (non-recursive)
         env:
-          AI_TOKEN: ${{ secrets.AI_REPO_TOKEN }}
+          AI_TOKEN: ${{ secrets.DESIGNER_REPO_TOKEN }}
         run: |
           git config submodule.recurse false
           git -c "url.https://x-access-token:${AI_TOKEN}@github.com/.insteadOf=git@github.com:" \
@@ -52,7 +52,7 @@ jobs:
 
       - name: Point submodule at new SHA
         env:
-          AI_TOKEN: ${{ secrets.AI_REPO_TOKEN }}
+          AI_TOKEN: ${{ secrets.DESIGNER_REPO_TOKEN }}
         run: |
           cd .private/designer-ai
           git -c "url.https://x-access-token:${AI_TOKEN}@github.com/.insteadOf=git@github.com:" \

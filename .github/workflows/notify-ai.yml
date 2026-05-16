@@ -19,7 +19,7 @@ jobs:
       - name: Dispatch designer-updated event to designer-ai
         uses: peter-evans/repository-dispatch@v3
         with:
-          token: ${{ secrets.AI_REPO_TOKEN }}
+          token: ${{ secrets.DESIGNER_REPO_TOKEN }}
           repository: moskalakamil/designer-ai
           event-type: designer-updated
           client-payload: |
