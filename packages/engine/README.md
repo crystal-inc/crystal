@@ -106,7 +106,7 @@ interface NodeComponents {
   effects?: EffectsComponent;
   path?: PathComponent;
 
-  // figma-like components (flags on frames, not separate types)
+  // component-system markers (flags on frames, not separate types)
   component?: ComponentComponent;             // marks a variant
   componentSet?: ComponentSetComponent;       // marks a set
   instance?: InstanceComponent;               // read-only instance of a component

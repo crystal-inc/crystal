@@ -181,7 +181,7 @@ Result: exactly one undo entry per gesture. Pointercancel clears presence withou
 
 ## Components & variants
 
-Figma-like components. Detection via `hasComponent` guards (`@repo/engine/nodes`):
+Component-system markers. Detection via `hasComponent` guards (`@repo/engine/nodes`):
 
 - ComponentSet = frame with `componentSet` + `component` flags.
 - Variant = frame inside a ComponentSet, with `component` but not `componentSet`.
