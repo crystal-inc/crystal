@@ -1,0 +1,3 @@
+[submodule ".private/designer-ai"]
+	path = .private/designer-ai
+	url = git@github.com:moskalakamil/designer-ai
