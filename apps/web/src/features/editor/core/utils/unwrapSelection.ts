@@ -1,4 +1,4 @@
-import { unwrapContainer } from '@repo/engine/operations';
+import { unwrapContainer as engineUnwrapContainer } from '@repo/engine/operations';
 import { getParentingConfig } from '@repo/engine/nodes';
 import { requireGraph } from '@/features/editor/core/stores/scene';
 import { useSelectionStore } from '@/features/editor/core/stores/selection';
@@ -7,16 +7,15 @@ import type { SceneGraphLike } from '@repo/engine/scene';
 import type { WorkspaceDoc } from '@repo/workspace';
 
 /**
- * Core unwrap logic shared by the keyboard-shortcut path and the context-menu
- * path. Takes resolved dependencies so either caller can supply them however
- * it likes (imperatively via store singletons, or reactively via hooks).
+ * High-level unwrap: wraps the engine's `unwrapContainer` primitive with
+ * `doc.labeledTransact` for one-step undo and updates selection to the
+ * promoted children. Shared by the keyboard-shortcut path and the
+ * canvas-context-menu path.
  *
  * Guards on `parenting.unwrappable` — only node types that explicitly opt in
- * (currently: section) support this gesture. Decoupled from
- * `absorbsSiblingsOnPlace`, which governs sibling-capture on placement and is
- * a distinct concept.
+ * (currently: section) support this gesture.
  */
-export function unwrapNode(
+export function unwrapContainer(
   doc: WorkspaceDoc,
   graph: SceneGraphLike,
   id: string,
@@ -28,7 +27,7 @@ export function unwrapNode(
 
   let promoted: string[] | null = null;
   doc.labeledTransact('Unwrap', () => {
-    promoted = unwrapContainer(graph, id);
+    promoted = engineUnwrapContainer(graph, id);
   });
 
   if (!promoted) return;
@@ -40,12 +39,11 @@ export function unwrapNode(
 
 /**
  * Imperative action: unwrap the currently-selected node (if exactly one
- * unwrappable node is selected). Mirrors `EditorCanvasContextMenu.handleUnwrap`.
- *
- * Safe to call from a module-level shortcut handler — reads graph, doc, and
- * selection imperatively via their singletons/stores.
+ * unwrappable node is selected). Reads graph, doc, and selection
+ * imperatively via their singletons/stores — safe to call from a
+ * module-level shortcut handler.
  */
-export function unwrapSelectedNode(): void {
+export function unwrapSelectedContainer(): void {
   const { selectedIds, setSelection } = useSelectionStore.getState();
   if (selectedIds.size !== 1) return;
 
@@ -54,5 +52,5 @@ export function unwrapSelectedNode(): void {
   const doc = getCurrentDoc();
   if (!doc) return;
 
-  unwrapNode(doc, graph, id, (ids) => setSelection(ids));
+  unwrapContainer(doc, graph, id, (ids) => setSelection(ids));
 }

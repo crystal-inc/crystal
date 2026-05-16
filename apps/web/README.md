@@ -50,7 +50,7 @@ src/
 │   │   │   │   ├── component-nodes/       — createComponent, addVariant, createInstance, detachInstance
 │   │   │   │   └── variables/             — bind/unbind, apply
 │   │   │   ├── utils/              — pure utilities (imagePicker, createFrameFromPreset, unwrapSelection, …)
-│   │   │   │   └── unwrapSelection.ts     — unwrapNode (shared by context menu + keyboard) + unwrapSelectedNode (shortcut handler)
+│   │   │   │   └── unwrapSelection.ts     — unwrapContainer (shared by context menu + keyboard) + unwrapSelectedContainer (shortcut handler)
 │   │   │   ├── engine/             — PixiJS bridge
 │   │   │   │   ├── setupEngine.ts  — assembles CanvasEngine with all plugins
 │   │   │   │   ├── stateProvider.ts        — CanvasStateProvider impl
@@ -215,11 +215,11 @@ The frame tool has a `slice` sub-tool (`S` shortcut) that draws a marker-only no
 `ui/editor/canvas/EditorCanvasContextMenu.tsx` handles right-click on the canvas. Based on the current selection it offers:
 
 - **Wrap in section** — calls `wrapInContainer(graph, [...selectedIds], 'section')` inside a `doc.labeledTransact` (single undo step).
-- **Unwrap** — available when exactly one node is selected and `getParentingConfig(node).unwrappable === true` (currently: section). Delegates to `unwrapNode` in `core/utils/unwrapSelection.ts`.
+- **Unwrap** — available when exactly one node is selected and `getParentingConfig(node).unwrappable === true` (currently: section). Delegates to `unwrapContainer` in `core/utils/unwrapSelection.ts` (the web wrapper that adds `labeledTransact` + selection update on top of the engine primitive of the same name).
 
 Right-clicking with an empty selection suppresses the browser default context menu but opens nothing. The context menu uses `@repo/ui-kit/overlays/context-menu`.
 
-**Keyboard:** `Cmd/Ctrl+Backspace` triggers `unwrapSelectedNode()` (same guard: one unwrappable node selected). Both paths share the `unwrapNode(doc, graph, id, setSelection)` helper in `core/utils/unwrapSelection.ts`.
+**Keyboard:** `Cmd/Ctrl+Backspace` triggers `unwrapSelectedContainer()` (same guard: one unwrappable node selected). Both paths share the `unwrapContainer(doc, graph, id, setSelection)` helper in `core/utils/unwrapSelection.ts`.
 
 ## NODE_TYPE_ICONS — single source of truth
 
