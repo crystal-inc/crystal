@@ -51,7 +51,7 @@ export interface SceneGraphLike {
   removeNodeOnly(id: string): void;
   moveNode(id: string, newParentId: string | null, index?: number): void;
   reorderChildren(parentId: string, newOrder: readonly string[]): void;
-  updateNode(id: string, partial: Partial<Pick<BaseNode, 'name'>>): void;
+  updateNode(id: string, partial: Partial<Pick<BaseNode, 'name' | 'type'>>): void;
   updateComponent<K extends keyof NodeComponents>(
     id: string,
     key: K,
