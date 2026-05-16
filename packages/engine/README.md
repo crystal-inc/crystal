@@ -328,6 +328,15 @@ Enforced inside `SceneGraph.addNode`, `SceneGraph.moveNode`, and `SceneGraph.res
 - **New per-type knob:** add the field to the relevant config group in `typeConfig/types.ts`, set its default in `defaults.ts`, override per type as needed. Callers read through the matching accessor.
 - **New component-anchored rule:** add a `validate` callback (or `inertContainer` / `acceptsChildren: 'none'` flag) on the component's `COMPONENT_CONFIG` entry. The precomputed indices pick it up automatically; no caller changes needed.
 
+### Field vs. validator — which to use
+
+When introducing per-type behavior, pick the pattern based on how generic the concept is:
+
+- **typeConfig field** (e.g., `parenting.acceptsChildren`, `parenting.unwrappable`, `parenting.absorbsSiblingsOnPlace`) — use when the concept is generic enough that multiple types could plausibly opt in. Even if only one type sets it `true` today, the field is justified if you can imagine another container/marker type legitimately wanting it (e.g., `unwrap` makes sense for section now, could make sense for frame ungroup or a future Board type tomorrow). Default to the safe baseline; opt in per type via `defineNodeType`. A field with one current consumer is fine when the semantic is reusable.
+- **Validator callback on a component** (e.g., `COMPONENT_CONFIG.instance.validate`, `componentSet.validate`, `component.validate`) — use when the rule is niche and tied to a specific component's invariants (variants must live inside a componentSet, instances cannot reference their own subtree, etc.). The callback receives `{ parent, child, getAncestors?, getDescendants? }` and returns `true` to block insertion. Lives on the COMPONENT registry, not on `NodeTypeConfig`.
+
+Rule of thumb: if you can ask "could another type want this?" and answer "plausibly yes" → field. Otherwise → validator.
+
 ## Geometry (`@repo/engine/geometry`)
 
 Screen ↔ world coordinates, world transforms through nested frames, world-space AABB for rotated nodes, combined bounds for multi-selection, resize/rotate/scale with multi-node and modifier-key behavior (shift = proportional, alt = symmetric).
