@@ -10,8 +10,13 @@ import type { WorkspaceDoc } from '@repo/workspace';
  * Core unwrap logic shared by the keyboard-shortcut path and the context-menu
  * path. Takes resolved dependencies so either caller can supply them however
  * it likes (imperatively via store singletons, or reactively via hooks).
+ *
+ * Guards on `parenting.unwrappable` — only node types that explicitly opt in
+ * (currently: section) support this gesture. Decoupled from
+ * `absorbsSiblingsOnPlace`, which governs sibling-capture on placement and is
+ * a distinct concept.
  */
-export function unwrapSection(
+export function unwrapNode(
   doc: WorkspaceDoc,
   graph: SceneGraphLike,
   id: string,
@@ -19,10 +24,10 @@ export function unwrapSection(
 ): void {
   const node = graph.getNode(id);
   if (!node) return;
-  if (!getParentingConfig(node).absorbsSiblingsOnPlace) return;
+  if (!getParentingConfig(node).unwrappable) return;
 
   let promoted: string[] | null = null;
-  doc.labeledTransact('Unwrap section', () => {
+  doc.labeledTransact('Unwrap', () => {
     promoted = unwrapContainer(graph, id);
   });
 
@@ -34,13 +39,13 @@ export function unwrapSection(
 }
 
 /**
- * Imperative action: unwrap the currently-selected section (if exactly one
- * section is selected). Mirrors `EditorCanvasContextMenu.handleUnwrap`.
+ * Imperative action: unwrap the currently-selected node (if exactly one
+ * unwrappable node is selected). Mirrors `EditorCanvasContextMenu.handleUnwrap`.
  *
  * Safe to call from a module-level shortcut handler — reads graph, doc, and
  * selection imperatively via their singletons/stores.
  */
-export function unwrapSelectedSection(): void {
+export function unwrapSelectedNode(): void {
   const { selectedIds, setSelection } = useSelectionStore.getState();
   if (selectedIds.size !== 1) return;
 
@@ -49,5 +54,5 @@ export function unwrapSelectedSection(): void {
   const doc = getCurrentDoc();
   if (!doc) return;
 
-  unwrapSection(doc, graph, id, (ids) => setSelection(ids));
+  unwrapNode(doc, graph, id, (ids) => setSelection(ids));
 }

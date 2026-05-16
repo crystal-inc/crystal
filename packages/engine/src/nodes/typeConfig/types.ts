@@ -24,6 +24,12 @@ export interface ParentingConfig {
    *  the engine sweeps its new siblings and absorbs any whose center falls
    *  inside this node's bounds. Used by Section to capture content on draw/drop. */
   absorbsSiblingsOnPlace: boolean;
+  /** Right-click "Unwrap" / Cmd+Backspace shortcut removes this node and
+   *  promotes its children to the grandparent (positions preserved). True
+   *  for sections (Figma parity). False for frames (Figma does not unwrap
+   *  frames with Cmd+Backspace). Can be flipped on for any container type
+   *  whose UX should support this gesture. */
+  unwrappable: boolean;
 }
 
 export interface GeometryConfig {
