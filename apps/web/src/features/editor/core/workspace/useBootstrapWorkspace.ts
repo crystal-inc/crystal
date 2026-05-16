@@ -30,9 +30,11 @@ import {
 } from '@repo/workspace';
 import { useMountEffect } from '@repo/shared/react';
 import { setCurrentDoc } from '../engine/currentDoc';
+import { presenceProvider } from '../engine/presenceProvider';
 import { attachSceneGraph } from '../stores/scene';
 import { useActivePageStore } from '../stores/activePage';
 import { attachSelectionPruning } from './selectionPruning';
+import { setupAiBridge } from '@/features/ai-bridge';
 
 type BootState =
   | { state: 'loading'; doc: null }
@@ -91,6 +93,11 @@ async function bootstrapWorkspace(workspaceId: string): Promise<BootContext> {
 
   try {
     setCurrentDoc(doc);
+
+    // Wire the AI bridge — best-effort; editor works without it.
+    await setupAiBridge(doc, presenceProvider).catch((err) =>
+      console.warn('[useBootstrapWorkspace] AI bridge setup failed', err),
+    );
 
     // Best-effort — the editor is still fully functional if this fails.
     await stampWorkspaceIndex(workspaceId);
