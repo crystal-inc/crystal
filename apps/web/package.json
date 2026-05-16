@@ -15,6 +15,7 @@
   "dependencies": {
     "@repo/ai": "workspace:*",
     "@repo/engine": "workspace:*",
+    "@t3-oss/env-core": "^0.13.0",
     "@repo/paint": "workspace:*",
     "@repo/renderer": "workspace:*",
     "@repo/shared": "workspace:*",
@@ -28,6 +29,7 @@
     "pako": "^2.1.0",
     "react": "catalog:react-19",
     "react-dom": "catalog:react-19",
+    "zod": "^3.23.0",
     "zustand": "^5.0.12"
   },
   "devDependencies": {
