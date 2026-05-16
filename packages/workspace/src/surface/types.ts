@@ -1,0 +1,160 @@
+/**
+ * WorkspaceSurface contract — what apps/web (host) exposes to plugins (@repo/ai
+ * and others). Pure types, no runtime. Zero AI vocabulary.
+ *
+ * The surface has five fields:
+ *   - events     : AsyncIterable streams of workspace deltas
+ *   - reads      : current state snapshots
+ *   - awareness  : keyed per-user presence (generic, not preview-specific)
+ *   - actions    : typed mutation methods (single source of truth for ops)
+ *   - transact   : labeled undo grouping
+ *   plus a lifecycle `signal` that fires when the workspace exits.
+ */
+import type { BaseNode, NodeId } from '@repo/engine/nodes';
+import type { UserId } from '@repo/workspace';
+
+// ── Subscriptions ───────────────────────────────────────────────
+export interface SubscriptionOptions { signal?: AbortSignal }
+
+export interface NodeFilter {
+  type?: BaseNode['type'] | BaseNode['type'][];
+  hasComponent?: keyof BaseNode['components'] | (keyof BaseNode['components'])[];
+  custom?: (node: BaseNode) => boolean;
+}
+
+// ── Event shapes ────────────────────────────────────────────────
+export interface NodeAddedEvent { kind: 'nodeAdded'; nodeId: NodeId; node: BaseNode }
+export interface NodeChangedEvent { kind: 'nodeChanged'; nodeId: NodeId; changedKeys: readonly string[] }
+export interface NodeRemovedEvent { kind: 'nodeRemoved'; nodeId: NodeId }
+export interface SelectionChangedEvent { kind: 'selectionChanged'; selectedIds: readonly NodeId[]; hoveredId: NodeId | null }
+export interface ViewportChangedEvent { kind: 'viewportChanged'; viewport: { x: number; y: number; scale: number } }
+export interface ToolChangedEvent { kind: 'toolChanged'; tool: { activeTool: string; activeSubTool: string | null } }
+export interface PageChangedEvent { kind: 'pageChanged'; activePageId: string }
+export interface VariableChangedEvent { kind: 'variableChanged'; setId: string; path: string; changeType: 'added' | 'changed' | 'removed' }
+export interface CommandEvent { kind: 'command'; name: string; payload?: unknown; userId?: UserId }
+export interface RemoteAwarenessEvent { kind: 'awareness'; userId: UserId; key: string; value: unknown }
+
+export interface WorkspaceEvents {
+  nodeAdded(filter?: NodeFilter, opts?: SubscriptionOptions): AsyncIterable<NodeAddedEvent>;
+  nodeChanged(filter?: NodeFilter, opts?: SubscriptionOptions): AsyncIterable<NodeChangedEvent>;
+  nodeRemoved(filter?: NodeFilter, opts?: SubscriptionOptions): AsyncIterable<NodeRemovedEvent>;
+  selectionChanged(opts?: SubscriptionOptions): AsyncIterable<SelectionChangedEvent>;
+  viewportChanged(opts?: SubscriptionOptions): AsyncIterable<ViewportChangedEvent>;
+  toolChanged(opts?: SubscriptionOptions): AsyncIterable<ToolChangedEvent>;
+  pageChanged(opts?: SubscriptionOptions): AsyncIterable<PageChangedEvent>;
+  variableChanged(opts?: SubscriptionOptions): AsyncIterable<VariableChangedEvent>;
+  command(name: string, opts?: SubscriptionOptions): AsyncIterable<CommandEvent>;
+  awareness(keyPattern: string, opts?: SubscriptionOptions): AsyncIterable<RemoteAwarenessEvent>;
+}
+
+// ── Read shapes (current state snapshots) ───────────────────────
+export interface SceneSnapshot {
+  nodes: ReadonlyMap<NodeId, BaseNode>;
+  rootIds: readonly NodeId[];
+}
+export interface VariableView { setId: string; path: string; name: string; type: string; value: unknown }
+export interface ModeView { id: string; collectionId: string; name: string }
+export interface ViewportState { x: number; y: number; scale: number }
+export interface PageMeta { id: string; name: string }
+export interface WorkspaceMeta { workspaceId: string; workspaceName: string; baseFontSize: number }
+
+// NOTE: getActiveTool() returns an anonymous shape rather than a named
+// ToolState — tool is an editor UI concept, not a workspace concept. apps/web
+// keeps its own named ToolState type next to the tool store; it satisfies the
+// anonymous shape structurally.
+
+export interface WorkspaceReads {
+  snapshot(): Promise<SceneSnapshot>;
+  getNode(id: NodeId): Promise<BaseNode | null>;
+  getSiblings(id: NodeId): Promise<BaseNode[]>;
+  getDescendants(id: NodeId): Promise<BaseNode[]>;
+  getAncestors(id: NodeId): Promise<BaseNode[]>;
+  getVariables(setId?: string): Promise<VariableView[]>;
+  getVariable(setId: string, path: string): Promise<VariableView | null>;
+  getModes(): Promise<ModeView[]>;
+  getActiveModes(): Promise<Record<string, string>>;
+  getSelection(): Promise<NodeId[]>;
+  getHovered(): Promise<NodeId | null>;
+  getViewport(): Promise<ViewportState>;
+  getActiveTool(): Promise<{ activeTool: string; activeSubTool: string | null }>;
+  getActivePage(): Promise<string>;
+  getPages(): Promise<PageMeta[]>;
+  getTheme(): Promise<'light' | 'dark'>;
+  getWorkspaceMeta(): Promise<WorkspaceMeta>;
+}
+
+// ── Awareness (keyed presence, generic) ─────────────────────────
+export interface WorkspaceAwareness {
+  set<T>(key: string, value: T | null): void;
+  setLocal<T>(key: string, value: T | null): void;
+  read(): Map<UserId, Record<string, unknown>>;
+}
+
+// ── Mutations (canonical typed surface) ─────────────────────────
+export interface OperationResult<T = unknown> {
+  ok: boolean;
+  data?: T;
+  error?: { code: string; message: string };
+}
+
+export interface InsertNodeInput {
+  parentId: string | null;
+  node: Partial<BaseNode> & { type: BaseNode['type'] };
+  index?: number;
+}
+export interface MoveNodeInput { nodeId: NodeId; newParentId: string | null; index?: number }
+export interface WrapInFrameInput { nodeIds: readonly NodeId[] }
+export interface AutoLayoutInput { frameId: NodeId; config?: Record<string, unknown> }
+export interface CreateComponentInput { nodeIds: readonly NodeId[] }
+export interface CreateInstanceInput { componentSetId: NodeId; position: { x: number; y: number }; variantId?: NodeId }
+export interface ApplyVariableInput {
+  nodeId: NodeId; variablePath: string; variableSetId: string;
+  target?: { kind: string; field?: string };
+}
+export interface ClearBindingInput { nodeId: NodeId; target: { kind: string; field?: string } }
+
+export type Operation =
+  | { kind: 'insertNode'; input: InsertNodeInput }
+  | { kind: 'moveNode'; input: MoveNodeInput }
+  | { kind: 'wrapInFrame'; input: WrapInFrameInput }
+  | { kind: 'addAutoLayoutToFrame'; input: AutoLayoutInput }
+  | { kind: 'removeAutoLayoutFromFrame'; input: { frameId: NodeId } }
+  | { kind: 'toggleAutoLayout'; input: { frameId: NodeId } }
+  | { kind: 'setEscapeLock'; input: { nodeId: NodeId; parentId: NodeId } }
+  | { kind: 'setEnterLock'; input: { nodeId: NodeId; parentId: NodeId } }
+  | { kind: 'clearLocks'; input: { nodeId: NodeId } }
+  | { kind: 'createComponent'; input: CreateComponentInput }
+  | { kind: 'addVariant'; input: { setId: NodeId } }
+  | { kind: 'createInstance'; input: CreateInstanceInput }
+  | { kind: 'detachInstance'; input: { instanceId: NodeId } }
+  | { kind: 'applyVariable'; input: ApplyVariableInput }
+  | { kind: 'clearVariableBinding'; input: ClearBindingInput };
+
+export interface WorkspaceActions {
+  insertNode(input: InsertNodeInput): Promise<OperationResult<{ nodeId: NodeId }>>;
+  moveNode(input: MoveNodeInput): Promise<OperationResult>;
+  wrapInFrame(input: WrapInFrameInput): Promise<OperationResult<{ frameId: NodeId }>>;
+  addAutoLayoutToFrame(input: AutoLayoutInput): Promise<OperationResult>;
+  removeAutoLayoutFromFrame(input: { frameId: NodeId }): Promise<OperationResult>;
+  toggleAutoLayout(input: { frameId: NodeId }): Promise<OperationResult>;
+  setEscapeLock(input: { nodeId: NodeId; parentId: NodeId }): Promise<OperationResult>;
+  setEnterLock(input: { nodeId: NodeId; parentId: NodeId }): Promise<OperationResult>;
+  clearLocks(input: { nodeId: NodeId }): Promise<OperationResult>;
+  createComponent(input: CreateComponentInput): Promise<OperationResult<{ setId: NodeId; variantIds: NodeId[] }>>;
+  addVariant(input: { setId: NodeId }): Promise<OperationResult<{ variantId: NodeId }>>;
+  createInstance(input: CreateInstanceInput): Promise<OperationResult<{ instanceId: NodeId }>>;
+  detachInstance(input: { instanceId: NodeId }): Promise<OperationResult>;
+  applyVariable(input: ApplyVariableInput): Promise<OperationResult>;
+  clearVariableBinding(input: ClearBindingInput): Promise<OperationResult>;
+  dispatch(op: Operation): Promise<OperationResult>;
+}
+
+// ── The full surface ─────────────────────────────────────────────
+export interface WorkspaceSurface {
+  events: WorkspaceEvents;
+  reads: WorkspaceReads;
+  awareness: WorkspaceAwareness;
+  actions: WorkspaceActions;
+  transact<T>(label: string, fn: (actions: WorkspaceActions) => Promise<T>): Promise<T>;
+  signal: AbortSignal;
+}
