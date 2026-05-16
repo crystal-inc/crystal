@@ -34,6 +34,11 @@ export function absorbOverlappingNodes(
     const siblingBounds = getNodeWorldBounds(graph, siblingId);
     if (!overlapsFrame(siblingBounds, sectionBounds, DROP_OVERLAP_THRESHOLD)) continue;
 
+    // Skip siblings larger than the container in either dimension. Absorb fires
+    // when the container is placed (not the child) — dropping a section onto a
+    // bigger rectangle is "I placed it over/under" not "I dropped it into".
+    if (siblingBounds.width > sectionBounds.width || siblingBounds.height > sectionBounds.height) continue;
+
     if (!canAcceptChildInGraph(graph, section, sibling)) continue;
     toAbsorb.push(siblingId);
   }
