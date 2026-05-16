@@ -19,7 +19,7 @@
  * - pointercancel: ephemeral-revert only — no tracked commit, nothing in
  *   the undo stack.
  */
-import { getParentWorldOffset, getNodeWorldBounds, screenDistanceToWorld, type Bounds, type Point } from '@repo/engine/geometry';
+import { getParentWorldOffset, getNodeVisualBounds, screenDistanceToWorld, type Bounds, type Point } from '@repo/engine/geometry';
 import { hitTest, findDropTargetContainer, resolveComponentHitTarget, type SceneGraphLike } from '@repo/engine/scene';
 import { hasComponent, type TransformComponent } from '@repo/engine/nodes';
 import { maybeAbsorbAfterPlace } from '@repo/engine/operations';
@@ -202,7 +202,7 @@ export class NodeDragInteraction implements CanvasInteraction {
     const rawHitId = hitTest(
       graph,
       worldPoint,
-      (id) => getNodeWorldBounds(graph, id),
+      (id) => getNodeVisualBounds(graph, id),
       sliceTolerance,
       selectedIds,
     );
