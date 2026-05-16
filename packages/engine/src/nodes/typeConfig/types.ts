@@ -29,10 +29,10 @@ export interface ParentingConfig {
    *  over/under", not "dropped into").
    *  Used by section to capture content the user drew/dropped over. */
   absorbsSiblingsOnPlace: boolean;
-  /** Right-click "Unwrap" / Cmd+Backspace shortcut removes this node and
+  /** Right-click "Ungroup" / Cmd+Backspace shortcut removes this node and
    *  promotes its children to the grandparent (positions preserved). True
-   *  for sections; false for frames. Can be flipped on for any container
-   *  type whose UX should support this gesture. */
+   *  for frames and sections. Can be flipped on for any container type
+   *  whose UX should support this gesture. */
   unwrappable: boolean;
 }
 
