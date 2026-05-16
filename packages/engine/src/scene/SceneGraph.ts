@@ -20,7 +20,6 @@ import type { CollectionKey, CollectionItem } from './SceneGraphLike';
 import type { NodeLifecycleHooks } from './NodeLifecycleHooks';
 import { transact } from '../crdt/transact';
 import { rebuildShadow } from './shadow';
-import { expandSectionToFitChild } from '../operations/expandSectionToFitChild';
 import {
   APPEARANCE_BLEND_MODE,
   APPEARANCE_LOCKED,
@@ -82,7 +81,6 @@ import type {
   VariableModeOverridesComponent,
 } from '../nodes/types';
 import { compareIndices, indexAfter, indexBetween, sortedArrayEntriesBySysIndex } from '../crdt/FractionalIndex';
-import { getParentingConfig } from '../nodes/typeConfig/accessors';
 import { IS_DEV } from '../utils/env';
 import { assertNever } from '../utils/assert';
 import { deepClone } from '../utils/clone';
@@ -132,12 +130,6 @@ export class SceneGraph {
   private structuralCounter = 0;
   private isNotifying = false;
   private destroyed = false;
-  /** Per-section re-entrance guard: tracks which section IDs are currently
-   *  being auto-expanded so that nested sections can still propagate upward
-   *  independently (a plain boolean would suppress outer expansion once the
-   *  inner one fires). */
-  private autoExpandingSectionIds = new Set<string>();
-
   private allNodesCache: ReadonlyMap<string, BaseNode> | null = null;
   private readonly sortedChildrenCache = new Map<string | null, readonly string[]>();
 
@@ -285,7 +277,6 @@ export class SceneGraph {
       const yNode = this.buildYMapFromNode(node, parentId ?? null, index);
       this.yNodes.set(node.id, yNode);
     });
-    this.maybeExpandParentSection(node.id);
   }
 
   removeNode(id: string): void {
@@ -321,7 +312,6 @@ export class SceneGraph {
       yNode.set(SYS_PARENT_ID, newParentId);
       yNode.set(SYS_INDEX, this.computeIndexAt(newParentId, index));
     });
-    this.maybeExpandParentSection(id);
   }
 
   reorderChildren(parentId: string, newOrder: readonly string[]): void {
@@ -366,7 +356,6 @@ export class SceneGraph {
       if (!yNode) return;
       writeComponentPartial(yNode, key, partial);
     });
-    if (key === 'transform') this.maybeExpandParentSection(id);
   }
 
   removeComponent(id: string, key: OptionalComponentKey): void {
@@ -653,34 +642,6 @@ export class SceneGraph {
     if (node.components.variableBindings) writeBindings(yNode, node.components.variableBindings);
     if (node.components.variableModeOverrides) writeModeOverrides(yNode, node.components.variableModeOverrides);
     return yNode;
-  }
-
-  /** If `nodeId`'s parent is a section, expand the section to fit the node.
-   *  Guards per-section so that nested sections can still propagate upward
-   *  independently. After expanding a section, propagates further upward so
-   *  that grandparent sections (and beyond) also expand to accommodate the
-   *  newly grown child section. The shadow is fully updated after the
-   *  batchUpdate inside `expandSectionToFitChild` returns, so the upward
-   *  propagation step sees the correct new bounds. */
-  private maybeExpandParentSection(nodeId: string): void {
-    const node = this.shadow.get(nodeId);
-    if (!node?.parentId) return;
-    const parent = this.shadow.get(node.parentId);
-    if (!parent) return;
-    const parenting = getParentingConfig(parent);
-    if (!parenting.acceptsChildren || parenting.scalesDescendants) return;
-    // Re-entrance guard per-section so we don't re-expand a section
-    // that is already mid-expansion.
-    if (this.autoExpandingSectionIds.has(parent.id)) return;
-    this.autoExpandingSectionIds.add(parent.id);
-    try {
-      expandSectionToFitChild(this, parent.id, nodeId);
-    } finally {
-      this.autoExpandingSectionIds.delete(parent.id);
-    }
-    // After the section's batchUpdate commits, propagate upward: if parent
-    // itself grew, its own parent section (if any) must also expand.
-    this.maybeExpandParentSection(parent.id);
   }
 
   private assertNotNotifying(method: string): void {
