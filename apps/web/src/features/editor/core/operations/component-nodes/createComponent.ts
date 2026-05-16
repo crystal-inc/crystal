@@ -5,7 +5,7 @@ import { isInsideComponent } from '@repo/engine/scene';
 import { wrapInFrame } from '@/features/editor/core/operations/wrapInFrame';
 import { applyComponentSetWrapFlags } from '@/features/editor/core/operations/component-nodes/wrapVariantInComponentSet';
 
-export function createComponent(): void {
+export async function createComponent(): Promise<void> {
   const scene = useSceneStore.getState();
   const selection = useSelectionStore.getState();
   const graph = requireGraph();
@@ -31,14 +31,23 @@ export function createComponent(): void {
   // A single frame/wrapper becomes a component in place — no extra wrapping.
   // Everything else (primitives, multi-selection) is wrapped via wrapInFrame.
   const singleFrame = topLevel.length === 1 && hasComponent(graph.getNode(topLevel[0]!)!, 'children');
-  const componentNodeId = singleFrame ? topLevel[0]! : wrapInFrame(topLevel)!;
+  let componentNodeId: string;
+  if (singleFrame) {
+    componentNodeId = topLevel[0]!;
+  } else {
+    const wrapResult = await wrapInFrame({ nodeIds: topLevel });
+    if (!wrapResult.ok) return;
+    componentNodeId = wrapResult.data!.frameId;
+  }
   const componentName = graph.getNode(componentNodeId)!.name;
 
   // Wrap in a ComponentSet FIRST — the variant must NOT have its `component`
   // flag yet, otherwise the hierarchy rule "variants can only live inside a
   // ComponentSet" blocks the moveNode inside wrapInFrame (the wrapper doesn't
   // have `componentSet` flag at that point).
-  const setId = wrapInFrame([componentNodeId])!;
+  const setResult = await wrapInFrame({ nodeIds: [componentNodeId] });
+  if (!setResult.ok) return;
+  const setId = setResult.data!.frameId;
   applyComponentSetWrapFlags(scene, setId, componentNodeId);
 
   scene.updateNode(componentNodeId, { name: 'Default' });
