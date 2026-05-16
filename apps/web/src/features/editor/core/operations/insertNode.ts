@@ -1,6 +1,7 @@
 import { useSceneStore, requireGraph } from '@/features/editor/core/stores/scene';
 import { findFrameAtPoint } from '@repo/engine/scene';
 import { getParentWorldOffset } from '@repo/engine/geometry';
+import { maybeAbsorbAfterPlace } from '@repo/engine/operations';
 import type { BaseNode } from '@repo/engine/nodes';
 
 export function insertNode(node: BaseNode, startX: number, startY: number): void {
@@ -21,4 +22,5 @@ export function insertNode(node: BaseNode, startX: number, startY: number): void
   } else {
     state.addNode(node);
   }
+  maybeAbsorbAfterPlace(requireGraph(), node.id);
 }

@@ -16,12 +16,11 @@ interface Props {
  * Items are driven by the current selection:
  *   - Single section selected → "Unwrap"
  *   - Any other non-empty selection → "Wrap in section"
- *   - Empty selection → no menu shown (right-click still suppresses browser default)
+ *   - Empty selection → right-click suppresses browser default but does not open the menu
  */
 export function EditorCanvasContextMenu({ children }: Props) {
   const selectedIds = useSelectionStore((s) => s.selectedIds);
   const setSelection = useSelectionStore((s) => s.setSelection);
-  // Subscribe to graph + structural version so node type lookups stay reactive.
   const graph = useSceneStore((s) => s.graph);
   const doc = useWorkspaceDoc();
 
@@ -47,9 +46,25 @@ export function EditorCanvasContextMenu({ children }: Props) {
 
   return (
     <ContextMenu>
-      <ContextMenu.Trigger className="absolute inset-0">
-        {children}
-      </ContextMenu.Trigger>
+      {/* Capture-phase gate: when there is no selection, absorb the right-click
+          event before it reaches the Trigger (which would open the menu and
+          attach window listeners). e.preventDefault() suppresses the browser
+          default; e.stopPropagation() prevents the Trigger from seeing the
+          event. The Trigger is still rendered so it keeps its absolute-inset
+          layout role. */}
+      <div
+        className="absolute inset-0"
+        onContextMenuCapture={(e) => {
+          if (!hasSelection) {
+            e.preventDefault();
+            e.stopPropagation();
+          }
+        }}
+      >
+        <ContextMenu.Trigger className="absolute inset-0">
+          {children}
+        </ContextMenu.Trigger>
+      </div>
       {hasSelection && (
         <ContextMenu.Content>
           {isSingleUnwrappableContainer ? (
