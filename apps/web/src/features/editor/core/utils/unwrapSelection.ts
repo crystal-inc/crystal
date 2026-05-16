@@ -21,17 +21,12 @@ export function unwrapSection(
   if (!node) return;
   if (!getParentingConfig(node).absorbsSiblingsOnPlace) return;
 
-  const parentId = node.parentId ?? null;
-  const siblingIdsBefore = new Set(graph.getChildIds(parentId));
-
-  let didUnwrap = false;
+  let promoted: string[] | null = null;
   doc.labeledTransact('Unwrap section', () => {
-    didUnwrap = unwrapContainer(graph, id);
+    promoted = unwrapContainer(graph, id);
   });
 
-  if (!didUnwrap) return;
-
-  const promoted = graph.getChildIds(parentId).filter((cid) => !siblingIdsBefore.has(cid));
+  if (!promoted) return;
   if (promoted.length > 0) setSelection(promoted);
 }
 

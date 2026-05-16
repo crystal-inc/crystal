@@ -15,7 +15,7 @@ describe('unwrapContainer', () => {
 
     const result = unwrapContainer(graph, container.id);
 
-    expect(result).toBe(true);
+    expect(result).toEqual([child.id]);
     expect(graph.getNode(container.id)).toBeUndefined();
     const newChild = graph.getNode(child.id)!;
     expect(newChild.parentId).toBe(outer.id);
@@ -32,7 +32,7 @@ describe('unwrapContainer', () => {
 
     const result = unwrapContainer(graph, container.id);
 
-    expect(result).toBe(true);
+    expect(result).toEqual([child.id]);
     const newChild = graph.getNode(child.id)!;
     expect(newChild.parentId).toBeNull();
     expect(newChild.components.transform.x).toBe(60);
@@ -64,7 +64,7 @@ describe('unwrapContainer', () => {
     expect(graph.getNode(child.id)!.parentId).toBe(outer.id);
   });
 
-  it('aborts (returns false) when a child cannot be accepted by the grandparent', () => {
+  it('aborts (returns null) when a child cannot be accepted by the grandparent', () => {
     // Setup: outer frame > inner section > nested section
     // Unwrapping inner section would try to move nested section into outer frame,
     // but sections can only be children of other sections — reject.
@@ -79,7 +79,7 @@ describe('unwrapContainer', () => {
     const result = unwrapContainer(graph, innerSection.id);
 
     // Unwrap must be rejected — nested section cannot live in a frame
-    expect(result).toBe(false);
+    expect(result).toBeNull();
     // Graph unchanged
     expect(graph.getNode(innerSection.id)).toBeDefined();
     expect(graph.getNode(nestedSection.id)?.parentId).toBe(innerSection.id);
