@@ -7,7 +7,7 @@
  * --- Escape Lock (kind='escape') ---
  * Node dragged OUT of a frame via layers panel → canvas drag must not re-absorb it.
  *   Set:     trySetEscapeLock(sourceId, frameId) — if node still overlaps frame
- *   Check:   findDropTargetFrame skips frames where isBlocked() is true
+ *   Check:   findDropTargetContainer skips frames where isBlocked() is true
  *   Release: tryReleaseFrameLock(nodeId) on pointer-up — clears when node no longer overlaps
  *
  * --- Enter Lock (kind='enter') ---

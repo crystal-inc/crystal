@@ -55,9 +55,9 @@ export function findFrameAtPoint(
 }
 
 /**
- * Returns the deepest frame that the dragged bounds overlap.
+ * Returns the deepest container that the dragged bounds overlap.
  */
-export function findDropTargetFrame(
+export function findDropTargetContainer(
   graph: SceneGraphLike,
   draggedBounds: Bounds,
   excludeIds: Set<string>,

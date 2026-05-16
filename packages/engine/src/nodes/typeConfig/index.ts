@@ -4,7 +4,7 @@ export {
   getParentingConfigByType,
   getGeometryConfig,
   getAutoLayoutConfig,
-  getCreationConfig,
+  getCreationConfigByType,
   getEditingConfig,
   getEditingConfigByType,
   isInertContainer,
