@@ -10,6 +10,7 @@ Document model for the design tool: nodes, the Yjs-backed `SceneGraph` and `Vari
 @repo/engine/nodes       — BaseNode, components, factory, clone, presets, typeConfig (per-type behavior)
 @repo/engine/scene       — SceneGraph + queries (hierarchy, traversal, componentHelpers)
 @repo/engine/geometry    — Point, Bounds, transforms, coordinates, resize/rotate/scale
+@repo/engine/operations  — higher-level atomic scene mutations (wrap, unwrap, absorb, move-preserving-world-pos)
 @repo/engine/paths       — bezier paths (boolean ops, smoothing, conversion)
 @repo/engine/snapping    — snap targets + snap computation
 @repo/engine/layout      — auto-layout (LayoutConfig, LayoutChildConfig, applyAutoLayout)
@@ -38,7 +39,7 @@ src/
 │       ├── defaults.ts            — DEFAULT_NODE_TYPE_CONFIG, DEFAULT_COMPONENT_CONFIG
 │       ├── typeRegistry.ts        — NODE_TYPE_CONFIG (per NodeType) + defineNodeType helper
 │       ├── componentRegistry.ts   — COMPONENT_CONFIG (per component key, data-carriers share DEFAULT ref, behavioral entries spread + override) + precomputed indices (INERT_COMPONENTS, PARENT_RESTRICTING_COMPONENTS, COMPONENTS_WITH_VALIDATORS)
-│       └── accessors.ts           — getHitTestConfig / getParentingConfig / getGeometryConfig / getAutoLayoutConfig / getCreationConfig / getEditingConfig + isInertContainer + canAcceptChild
+│       └── accessors.ts           — getHitTestConfig / getParentingConfig / getParentingConfigByType / getGeometryConfig / getAutoLayoutConfig / getCreationConfigByType / getEditingConfig + isInertContainer + canAcceptChild
 ├── scene/                 — SceneGraph class + queries
 │   ├── SceneGraph.ts          — CRDT-backed graph; CRUD + subscriptions
 │   ├── SceneGraphLike.ts      — structural read-only interface
@@ -46,7 +47,7 @@ src/
 │   ├── shadow.ts              — POJO rebuild from Y.Map with structural sharing
 │   ├── keys.ts                — Y.Map key constants (sys:*, transform:*, fills, …)
 │   ├── componentHelpers.ts    — resolveChildrenIds, deepCloneSubtree, …
-│   ├── hierarchy.ts           — findFrameAtPoint, findDropTargetFrame
+│   ├── hierarchy.ts           — findFrameAtPoint, findDropTargetContainer
 │   └── traversal.ts           — hitTest
 ├── variables/             — VariableStore + types + resolver + serialization
 │   ├── VariableStore.ts       — CRDT-backed variable store
@@ -63,6 +64,11 @@ src/
 │   ├── rename.ts              — rewriteRefsInVariableValue / rewriteExpression + RemapReport
 │   ├── apply.ts               — defaultTargetsForVariable / compatibleTargetsForVariable (single source of truth for left-click apply fan-out)
 │   ├── usage.ts, validation.ts, narrowing.ts
+├── operations/            — higher-level atomic scene mutations
+│   ├── moveNode.ts            — moveNodePreservingWorldPosition
+│   ├── wrapInContainer.ts     — wrapInContainer (frame or section wrapper)
+│   ├── unwrapContainer.ts     — unwrapContainer (promote children, remove node)
+│   └── absorbOverlappingNodes.ts — absorbOverlappingNodes, maybeAbsorbAfterPlace
 ├── geometry/, layout/, paths/, snapping/
 ├── utils/                 — deepClone, shallowEqual, assertNever, getOrCreateSet, env
 ├── testing.ts             — createStandaloneSceneGraph, createStandaloneVariableStore
@@ -76,7 +82,7 @@ Every shape is a `BaseNode` with a `components` bag. Two components are always p
 ```ts
 interface BaseNode {
   id: string;
-  type: NodeType;         // 'frame' | 'rect' | 'ellipse' | 'text' | 'line' | 'arrow' | 'image' | 'path' | 'slice'
+  type: NodeType;         // 'frame' | 'rect' | 'ellipse' | 'text' | 'line' | 'arrow' | 'image' | 'path' | 'slice' | 'section'
   name: string;
   parentId: string | null;
   components: NodeComponents;
@@ -92,7 +98,7 @@ interface NodeComponents {
   strokes?: StrokeComponent;
   cornerRadius?: CornerRadiusComponent;
   cornerSmoothing?: CornerSmoothingComponent;
-  children?: ChildrenComponent;              // frames only — { clipContent, layout }
+  children?: ChildrenComponent;              // frames and sections — { clipContent, layout }; sections always have clipContent: false
   text?: TextComponent;
   points?: PointsComponent;                  // lines, arrows
   arrowheads?: ArrowheadComponent;
@@ -124,7 +130,7 @@ hasComponent(node, 'component') && !hasComponent(node, 'componentSet')
 hasComponent(node, 'instance')       // read-only instance of a component
 ```
 
-Type-narrowed aliases in `nodes/aliases.ts`: `FrameNode`, `RectNode`, `EllipseNode`, `TextNode`, `LineNode`, `ArrowNode`, `ImageNode`, `PathNode`, `SliceNode`. The `SceneNode` union covers all of them.
+Type-narrowed aliases in `nodes/aliases.ts`: `FrameNode`, `RectNode`, `EllipseNode`, `TextNode`, `LineNode`, `ArrowNode`, `ImageNode`, `PathNode`, `SliceNode`, `SectionNode`. The `SceneNode` union covers all of them.
 
 Factory: `createNode(type, partial)` returns a `BaseNode` with sensible defaults. `createImageNode(src, naturalW, naturalH, x, y, maxSize)` for async image creation.
 
@@ -143,6 +149,7 @@ const graph = createStandaloneSceneGraph();
 // CRUD
 graph.addNode(node, parentId?, index?)
 graph.removeNode(id)                         // recursive — descendants go too
+graph.removeNodeOnly(id)                     // deletes this node's Y.Map entry only; does NOT traverse descendants
 graph.moveNode(id, newParentId, index?)
 graph.reorderChildren(parentId, newOrder)
 graph.updateNode(id, { name })
@@ -259,13 +266,18 @@ Per-node-type and per-component behavior is declarative — two registries plus 
 
 | Group | Field | Meaning |
 |-------|-------|---------|
-| `hitTest`    | `outlineOnly`     | Interior is click-through; only the outline is hittable (slice). |
-| `parenting`  | `acceptsChildren` | Data-model capability to hold children (currently `frame` only). |
-| `parenting`  | `rootOnly`        | Must live at the document root (slice). |
-| `geometry`   | `primitive`       | `'rect' \| 'ellipse' \| 'polyline' \| 'path' \| 'none'` — drives shadow shape, snapping, sub-paths. |
-| `autoLayout` | `participates`    | Counts in flex-style auto-layout flow when nested in a flow frame. |
-| `creation`   | `mode`            | `'drag' \| 'point-to-point' \| 'click'` — how `CreationHandler` builds it. |
-| `editing`    | `textEditable`    | Double-click enters text editing. |
+| `hitTest`    | `outlineOnly`                 | Interior is click-through; only the outline is hittable (slice). |
+| `parenting`  | `acceptsChildren`             | Data-model capability to hold children (frame, section). |
+| `parenting`  | `rootOnly`                    | Must live at the document root (slice). |
+| `parenting`  | `allowedParentTypes`          | `NodeType[] \| null` — child whitelists parent types it may live under (root always allowed regardless). `null` = no restriction. Section restricts to `['section']` — sections may only be nested inside other sections or at root. |
+| `parenting`  | `scalesDescendants`           | When this container resizes, do descendants scale? Frame: true. Section: false. |
+| `parenting`  | `absorbsSiblingsOnPlace`      | After placement (draw, drag, paste, duplicate, layer-drop, programmatic insert), the engine sweeps siblings and absorbs those whose center falls inside this node's bounds. Section: true. |
+| `parenting`  | `unwrappable`                 | "Unwrap" UX gesture (Cmd+Backspace) is offered: removes the node and promotes children to grandparent with positions preserved. Section: true. |
+| `geometry`   | `primitive`                   | `'rect' \| 'ellipse' \| 'polyline' \| 'path' \| 'none'` — drives shadow shape, snapping, sub-paths. |
+| `autoLayout` | `participates`                | Counts in flex-style auto-layout flow when nested in a flow frame. |
+| `creation`   | `mode`                        | `'drag' \| 'point-to-point' \| 'click'` — how `CreationHandler` builds it. |
+| `creation`   | `clearsFillsWhenUsedAsWrapper`| When this type is created via `wrapInContainer`, clear its default fills so it's transparent around content. Frame: true (white fill would obscure wrapped children). Section: false (keeps its subtle background). |
+| `editing`    | `textEditable`                | Double-click enters text editing. |
 
 Defaults live in `defaults.ts` (`DEFAULT_NODE_TYPE_CONFIG`). Each entry uses `defineNodeType({ … })` which deep-merges overrides onto the default, so registry entries only spell out what differs:
 
@@ -275,6 +287,16 @@ slice: defineNodeType({
   parenting:  { rootOnly: true },
   geometry:   { primitive: 'none' },
   autoLayout: { participates: false },
+}),
+
+section: defineNodeType({
+  parenting: {
+    acceptsChildren: true,
+    allowedParentTypes: ['section'],
+    scalesDescendants: false,
+    absorbsSiblingsOnPlace: true,
+    unwrappable: true,
+  },
 }),
 ```
 
@@ -298,29 +320,34 @@ Always read through the accessors in `accessors.ts`. Never branch on `node.type`
 
 ```ts
 import {
-  getHitTestConfig, getParentingConfig, getGeometryConfig,
-  getAutoLayoutConfig, getCreationConfig, getEditingConfig,
+  getHitTestConfig, getParentingConfig, getParentingConfigByType,
+  getGeometryConfig, getAutoLayoutConfig,
+  getCreationConfigByType, getEditingConfig,
   isInertContainer, canAcceptChild,
 } from '@repo/engine/nodes';
 
-getHitTestConfig(node).outlineOnly            // slice
-getParentingConfig(node).acceptsChildren      // frame
-getGeometryConfig(node).primitive             // dispatch shape rendering
-getAutoLayoutConfig(node).participates        // auto-layout skip
-getCreationConfig(type).mode                  // CreationHandler dispatch
-getEditingConfig(node).textEditable           // double-click → edit
-isInertContainer(node)                        // any inertContainer flag set
+getHitTestConfig(node).outlineOnly                  // slice
+getParentingConfig(node).acceptsChildren            // frame, section
+getParentingConfig(node).absorbsSiblingsOnPlace     // section
+getParentingConfig(node).unwrappable                // section
+getParentingConfigByType(type).scalesDescendants    // by-type variant (no node needed)
+getGeometryConfig(node).primitive                   // dispatch shape rendering
+getAutoLayoutConfig(node).participates              // auto-layout skip
+getCreationConfigByType(type).mode                  // CreationHandler dispatch (renamed from getCreationConfig)
+getCreationConfigByType(type).clearsFillsWhenUsedAsWrapper
+getEditingConfig(node).textEditable                 // double-click → edit
+isInertContainer(node)                              // any inertContainer flag set
 ```
 
 ### `canAcceptChild` — three-layer evaluation
 
 `canAcceptChild(parent, child, getAncestors?, getDescendants?)` is the single source of truth for **where a node can be placed**. It checks, in order:
 
-1. **Type-static** (NodeTypeConfig) — `parent.parenting.acceptsChildren` and `child.parenting.rootOnly`.
+1. **Type-static** (NodeTypeConfig) — `parent.parenting.acceptsChildren`, `child.parenting.rootOnly`, and `child.parenting.allowedParentTypes` (if non-null, the parent's type must be in the list; root is always allowed regardless).
 2. **Parent-restricting components** — any component on the parent whose `acceptsChildren === 'none'` blocks (`instance`).
 3. **Component validators** — every component in `COMPONENTS_WITH_VALIDATORS` runs its `validate` callback; the first to return `true` blocks.
 
-Enforced inside `SceneGraph.addNode`, `SceneGraph.moveNode`, and `SceneGraph.resolveValidParent` (walks up to the nearest valid ancestor if the requested parent rejects the child). Also used by the renderer's `findDropTargetFrame` and the layers-panel drag controller.
+Enforced inside `SceneGraph.addNode`, `SceneGraph.moveNode`, and `SceneGraph.resolveValidParent` (walks up to the nearest valid ancestor if the requested parent rejects the child). Also used by the renderer's `findDropTargetContainer` and the layers-panel drag controller.
 
 ### Adding new behavior
 
@@ -345,7 +372,10 @@ Screen ↔ world coordinates, world transforms through nested frames, world-spac
 screenToWorld(clientX, clientY, viewport)
 worldToScreen(worldPoint, viewport)
 getWorldTransform(graph, nodeId)              // accumulated through frames
-getNodeWorldBounds(graph, nodeId)             // world-space AABB
+getNodeWorldBounds(graph, nodeId)             // world-space AABB (geometry bounds only)
+getNodeStrokeOutset(node)                     // max world-units strokes extend outside transform box
+                                              //   inside→0, center→width/2, outside→width
+getNodeVisualBounds(graph, id)               // world bounds expanded by stroke outset; use for hit-test / selection
 computeCombinedBounds(graph, ids)             // AABB of a selection
 
 computeResize(startNodes, startBounds, handle, delta, modifiers)
@@ -362,8 +392,47 @@ overlapsFrame(item, frame, threshold)         // drop-target helper
 ```ts
 hitTest(graph, worldPoint, getWorldBounds)    // depth-first; respects isInertContainer
 findFrameAtPoint(graph, worldX, worldY)
-findDropTargetFrame(graph, bounds, excludeIds, threshold)
+findDropTargetContainer(graph, bounds, excludeIds, threshold)  // renamed from findDropTargetFrame; accepts any acceptsChildren node (frame or section)
 resolveComponentHitTarget(graph, nodeId)      // bubble up hits to the nearest variant
+```
+
+## Operations (`@repo/engine/operations`)
+
+Higher-level scene mutations composed from `SceneGraph` primitives. All operations are atomic — they use `batchUpdate` / `labeledTransact` internally so each is a single undo step.
+
+```ts
+import {
+  moveNodePreservingWorldPosition,
+  wrapInContainer,
+  unwrapContainer,
+  absorbOverlappingNodes,
+  maybeAbsorbAfterPlace,
+} from '@repo/engine/operations';
+
+// Reparent a node while keeping its visual world position.
+// Recomputes local offset relative to the new parent's world transform.
+moveNodePreservingWorldPosition(graph, id, newParentId, index?)
+
+// Wrap a set of nodes in a new 'frame' or 'section' container.
+// Aborts when: nodes have different parents, or canAcceptChild rejects the pair.
+// Frame wrappers clear their fills (see clearsFillsWhenUsedAsWrapper); sections keep theirs.
+wrapInContainer(graph, nodeIds, type)   // type: 'frame' | 'section'
+
+// Promote a container's children to its parent, then remove the container.
+// Uses removeNodeOnly (not removeNode) because the byParent index is stale
+// inside a coalescing labeledTransact. Returns the promoted child ids, or
+// null if the grandparent rejects any child via canAcceptChild.
+unwrapContainer(graph, id)  // → string[] | null
+
+// Absorb overlapping siblings into a section: sweeps siblings whose center
+// falls inside the section's bounds and passes canAcceptChild, then
+// reparents them in. Zero-size guard — no-ops on empty sections.
+absorbOverlappingNodes(graph, sectionId)
+
+// Called from every placement path (creation, drag-end, paste, duplicate,
+// layer-drop, insertNode). If the placed node has absorbsSiblingsOnPlace === true
+// (currently: section), calls absorbOverlappingNodes automatically.
+maybeAbsorbAfterPlace(graph, nodeId)
 ```
 
 ## Layout (`@repo/engine/layout`)

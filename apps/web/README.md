@@ -49,18 +49,20 @@ src/
 │   │   │   │   ├── locks.ts        — frame lock helpers
 │   │   │   │   ├── component-nodes/       — createComponent, addVariant, createInstance, detachInstance
 │   │   │   │   └── variables/             — bind/unbind, apply
+│   │   │   ├── utils/              — pure utilities (imagePicker, createFrameFromPreset, unwrapSelection, …)
+│   │   │   │   └── unwrapSelection.ts     — unwrapNode (shared by context menu + keyboard) + unwrapSelectedNode (shortcut handler)
 │   │   │   ├── engine/             — PixiJS bridge
 │   │   │   │   ├── setupEngine.ts  — assembles CanvasEngine with all plugins
 │   │   │   │   ├── stateProvider.ts        — CanvasStateProvider impl
 │   │   │   │   ├── presenceProvider.ts     — PresenceProvider impl (in-memory)
 │   │   │   │   └── currentDoc.ts           — module-level WorkspaceDoc pointer for commit()
 │   │   │   ├── constants/          — tool definitions, shortcuts, element sections, blend options
-│   │   │   ├── utils/              — pure utilities (imagePicker, createFrameFromPreset, …)
 │   │   │   ├── types/              — shared TS types
 │   │   │   └── fonts/              — font loading + caching
 │   │   │
 │   │   ├── ui/                     — compound component families (zero domain logic)
-│   │   │   ├── editor/             — Editor.Provider, Shell, TopBar, Content, Canvas
+│   │   │   ├── editor/             — Editor.Provider, Shell, TopBar, Content, Canvas, EditorCanvasContextMenu
+│   │   │   ├── shared/             — nodeTypeIcons.ts (NODE_TYPE_ICONS — single source of truth for per-type Lucide icons)
 │   │   │   ├── toolbar/            — Toolbar.Provider, Bar, Group, Button, Menu, Separator + tools/ + triggers/
 │   │   │   ├── panel/              — Panel.Provider, Root, Header, Body, Tabs, Tab
 │   │   │   ├── layers/             — Layers.Provider, Tree, Row, DragRow, Pages
@@ -194,9 +196,34 @@ Operations in `core/operations/component-nodes/`:
 
 Copy-paste: variant → instance, ComponentSet → deep clone, regular node → deep clone. Selection: single click selects variant (bubbles up via `resolveComponentHitTarget`); double click enters the component.
 
+## Section tool
+
+`Shift+S` activates the section tool (`ui/toolbar/tools/SectionTool.tsx`). Sections are top-level grouping containers: they never clip content, do not scale descendants on resize, and automatically absorb overlapping siblings when drawn or moved (`absorbsSiblingsOnPlace`). Sections may be nested inside other sections but not inside frames.
+
+Right-clicking a section (or any selection containing an unwrappable node) opens the canvas context menu with **Wrap in section** and **Unwrap** actions (see Canvas context menu below).
+
+Property panel sections for a selected section: `transform`, `fill`, `appearance` (defined in `core/constants/elementSections.ts`).
+
+Figma import: `'SECTION'` maps to internal `'section'`. A section nested in a non-section Figma parent is promoted to the document root with absolute coordinates preserved. A section nested inside another section stays nested. `'SECTION_OVERLAY'` (undocumented Figma internal type) maps to `'frame'`.
+
 ## Slice tool
 
 The frame tool has a `slice` sub-tool (`S` shortcut) that draws a marker-only node — a screen-stable dashed outline used for designating export regions. Slice is `rootOnly` in the engine's `NODE_TYPE_CONFIG`, so the layers-panel drag controller, `CreationHandler`, and figma-import all refuse to parent it under anything other than the document root. Its interior is click-transparent (engine `getHitTestConfig` → `outlineOnly`), so a click inside the slice falls through to the node underneath — unless the slice is already selected, in which case the full bounds become hittable so the user can drag the slice from its interior.
+
+## Canvas context menu
+
+`ui/editor/canvas/EditorCanvasContextMenu.tsx` handles right-click on the canvas. Based on the current selection it offers:
+
+- **Wrap in section** — calls `wrapInContainer(graph, [...selectedIds], 'section')` inside a `doc.labeledTransact` (single undo step).
+- **Unwrap** — available when exactly one node is selected and `getParentingConfig(node).unwrappable === true` (currently: section). Delegates to `unwrapNode` in `core/utils/unwrapSelection.ts`.
+
+Right-clicking with an empty selection suppresses the browser default context menu but opens nothing. The context menu uses `@repo/ui-kit/overlays/context-menu`.
+
+**Keyboard:** `Cmd/Ctrl+Backspace` triggers `unwrapSelectedNode()` (same guard: one unwrappable node selected). Both paths share the `unwrapNode(doc, graph, id, setSelection)` helper in `core/utils/unwrapSelection.ts`.
+
+## NODE_TYPE_ICONS — single source of truth
+
+`ui/shared/nodeTypeIcons.ts` exports `NODE_TYPE_ICONS: Record<NodeType, LucideIcon>`. All toolbar tool buttons, the layers panel row icons, and the property panel type indicator read from this map. Add the icon for a new node type here; it propagates everywhere automatically.
 
 ## Variables UI
 
