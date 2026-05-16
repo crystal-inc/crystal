@@ -333,7 +333,7 @@ getParentingConfig(node).unwrappable                // section
 getParentingConfigByType(type).scalesDescendants    // by-type variant (no node needed)
 getGeometryConfig(node).primitive                   // dispatch shape rendering
 getAutoLayoutConfig(node).participates              // auto-layout skip
-getCreationConfigByType(type).mode                  // CreationHandler dispatch (renamed from getCreationConfig)
+getCreationConfigByType(type).mode                  // CreationHandler dispatch
 getCreationConfigByType(type).clearsFillsWhenUsedAsWrapper
 getEditingConfig(node).textEditable                 // double-click → edit
 isInertContainer(node)                              // any inertContainer flag set
@@ -392,7 +392,7 @@ overlapsFrame(item, frame, threshold)         // drop-target helper
 ```ts
 hitTest(graph, worldPoint, getWorldBounds)    // depth-first; respects isInertContainer
 findFrameAtPoint(graph, worldX, worldY)
-findDropTargetContainer(graph, bounds, excludeIds, threshold)  // renamed from findDropTargetFrame; accepts any acceptsChildren node (frame or section)
+findDropTargetContainer(graph, bounds, excludeIds, threshold)  // any acceptsChildren node (frame or section)
 resolveComponentHitTarget(graph, nodeId)      // bubble up hits to the nearest variant
 ```
 
@@ -470,7 +470,7 @@ Gotcha: **never attach `observeDeep` on an ancestor of `yNodes`**. Yjs delivers 
 - **Always import from a subpath.** No top-level barrel.
 - **`SceneGraph` and `VariableStore` are the stateful classes.** Everything else is a function that takes them (or a `SceneGraphLike`) as an argument.
 - **`hasComponent` narrows types** instead of inheritance. No class-per-shape. `guards.ts` carries this one generic runtime check; everything else moves to `typeConfig/`.
-- **Never branch on `node.type` in callers.** Read through `getHitTestConfig`/`getParentingConfig`/`getGeometryConfig`/`getAutoLayoutConfig`/`getCreationConfig`/`getEditingConfig`. If the answer isn't in the config, add a field to `NodeTypeConfig` and set it.
+- **Never branch on `node.type` in callers.** Read through `getHitTestConfig`/`getParentingConfig`/`getParentingConfigByType`/`getGeometryConfig`/`getAutoLayoutConfig`/`getCreationConfigByType`/`getEditingConfig`. If the answer isn't in the config, add a field to `NodeTypeConfig` and set it.
 - **`deepCloneSubtree` returns clones with `parentId` links only** — the scene graph derives each parent's child list from those links. Callers pass the clones through `addNode(clone, clone.parentId)` and the `byParent` index is populated by the graph itself.
 - **Every insertion path routes through `canAcceptChild`** — don't reimplement the rules.
 - **Hooks must not mutate synchronously.** Defer with `queueMicrotask()` if you must.

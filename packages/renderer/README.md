@@ -242,7 +242,7 @@ Label helpers shared by `FrameShape` and `SectionShape` (in `shapes/helpers.ts`)
 - `attachContainerLabel(parent, node) → Text` — creates a `Text` node positioned `CONTAINER_LABEL_OFFSET_Y` above the shape, adds it to the parent container, and returns a reference for subsequent syncing.
 - `syncContainerLabel(label, node)` — updates the label text and visibility from current node state (hidden on `componentSet` nodes).
 
-The label constants in `config.ts` were renamed from `FRAME_LABEL_*` to `CONTAINER_LABEL_*` when they were generalized (`CONTAINER_LABEL_OFFSET_Y`, `CONTAINER_LABEL_FONT_SIZE`, `CONTAINER_LABEL_COLOR`).
+The label constants `CONTAINER_LABEL_OFFSET_Y`, `CONTAINER_LABEL_FONT_SIZE`, `CONTAINER_LABEL_COLOR` in `config.ts` are shared between Frame and Section labels.
 
 ## Hit-testing and visual bounds
 
@@ -259,7 +259,7 @@ All canvas constants live here — `DOT_SPACING`, `SELECTION_HANDLE_SIZE`, `CORN
 - Per-frame gesture updates write to presence, never to the graph.
 - New gestures live in `interactions/gestures/`. New renderers in `rendering/`. New shape types in `shapes/` + register with the factory.
 - Renderers must implement `shouldUpdate(dirty)` and short-circuit when nothing relevant changed.
-- Don't branch on `node.type` for per-type behavior. Read it from the engine's `typeConfig` accessors (`getHitTestConfig`, `getGeometryConfig`, `getCreationConfig`, `getEditingConfig`, `isInertContainer`, …). If the field doesn't exist yet, add it to `NodeTypeConfig` in the engine — don't fork a switch here.
+- Don't branch on `node.type` for per-type behavior. Read it from the engine's `typeConfig` accessors (`getHitTestConfig`, `getGeometryConfig`, `getCreationConfigByType`, `getEditingConfig`, `isInertContainer`, …). If the field doesn't exist yet, add it to `NodeTypeConfig` in the engine — don't fork a switch here.
 
 ## Testing
 
