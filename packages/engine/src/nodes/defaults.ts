@@ -119,7 +119,15 @@ export function getNodeDefaults(type: string): Partial<NodeComponents> {
             visible: true,
           }],
         },
-        strokes: { strokes: [] },
+        strokes: {
+          strokes: [{
+            paint: { type: 'solid', color: { r: 1, g: 1, b: 1, a: 1 } },
+            width: 1,
+            opacity: 0.1,
+            position: 'center',
+            visible: true,
+          }],
+        },
         children: { clipContent: false, layout: null },
       };
     default:

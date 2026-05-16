@@ -16,9 +16,16 @@ describe('createNode("section")', () => {
     expect(fill.paint.type).toBe('solid');
     expect(fill.opacity).toBeLessThan(0.2);
   });
-  it('has empty strokes by default', () => {
+  it('has a white 10% opacity 1px stroke by default', () => {
     const node = createNode('section');
-    expect(node.components.strokes?.strokes).toEqual([]);
+    expect(node.components.strokes).toBeDefined();
+    expect(node.components.strokes!.strokes).toHaveLength(1);
+    const stroke = node.components.strokes!.strokes[0]!;
+    expect(stroke.paint.type).toBe('solid');
+    expect((stroke.paint as { color: { r: number; g: number; b: number } }).color).toEqual({ r: 1, g: 1, b: 1, a: 1 });
+    expect(stroke.width).toBe(1);
+    expect(stroke.opacity).toBeCloseTo(0.1);
+    expect(stroke.position).toBe('center');
   });
   it('has children component with clipContent false', () => {
     const node = createNode('section');
