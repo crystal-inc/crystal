@@ -44,7 +44,7 @@ const CanvasContextMenuContext = createContext<ContextValue | null>(null);
 export function useCanvasContextMenu(): ContextValue {
   const ctx = use(CanvasContextMenuContext);
   if (!ctx) {
-    throw new Error('useCanvasContextMenu must be used inside <CanvasContextMenu.Provider>');
+    throw new Error('useCanvasContextMenu must be used inside <CanvasContextMenu.Root>');
   }
   return ctx;
 }
