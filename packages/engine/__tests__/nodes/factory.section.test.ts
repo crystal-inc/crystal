@@ -25,7 +25,7 @@ describe('createNode("section")', () => {
     expect((stroke.paint as { color: { r: number; g: number; b: number } }).color).toEqual({ r: 1, g: 1, b: 1, a: 1 });
     expect(stroke.width).toBe(1);
     expect(stroke.opacity).toBeCloseTo(0.1);
-    expect(stroke.position).toBe('center');
+    expect(stroke.position).toBe('inside');
   });
   it('has children component with clipContent false', () => {
     const node = createNode('section');
