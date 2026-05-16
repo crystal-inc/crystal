@@ -6,11 +6,12 @@ import { moveNodePreservingWorldPosition } from './moveNode';
  * Promotes a container's children up to its parent (preserving absolute
  * world positions) then removes the container.
  *
- * Returns `true` if the unwrap succeeded, `false` if it was aborted because
- * one or more children cannot be legally placed at the grandparent level
- * (e.g., a section nested in a frame cannot be promoted to that frame's
- * parent if the parent rejects sections). Aborting is safer than a partial
- * unwrap that would leave children orphaned or misplaced.
+ * Returns the array of promoted child ids on success, or `null` if the
+ * unwrap was aborted because one or more children cannot be legally placed
+ * at the grandparent level (e.g., a section nested in a frame cannot be
+ * promoted to that frame's parent if the parent rejects sections). Aborting
+ * is safer than a partial unwrap that would leave children orphaned or
+ * misplaced.
  *
  * @remarks
  * Atomicity is the caller's responsibility. When called outside any wrapping
@@ -19,9 +20,9 @@ import { moveNodePreservingWorldPosition } from './moveNode';
  * undo step (e.g., the canvas context menu) must wrap this call in
  * `doc.labeledTransact(...)` themselves.
  */
-export function unwrapContainer(graph: SceneGraphLike, containerId: string): boolean {
+export function unwrapContainer(graph: SceneGraphLike, containerId: string): string[] | null {
   const container = graph.getNode(containerId);
-  if (!container) return false;
+  if (!container) return null;
 
   const parentId = container.parentId;
   const parent = parentId != null ? graph.getNode(parentId) : null;
@@ -34,7 +35,7 @@ export function unwrapContainer(graph: SceneGraphLike, containerId: string): boo
     for (const childId of childIds) {
       const child = graph.getNode(childId);
       if (!child) continue;
-      if (!canAcceptChild(parent, child)) return false;
+      if (!canAcceptChild(parent, child)) return null;
     }
   }
 
@@ -58,5 +59,5 @@ export function unwrapContainer(graph: SceneGraphLike, containerId: string): boo
     moveNodePreservingWorldPosition(graph, childId, parentId);
   }
   graph.removeNodeOnly(containerId);
-  return true;
+  return childIds;
 }
