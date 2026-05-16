@@ -217,7 +217,7 @@ The frame tool has a `slice` sub-tool (`S` shortcut) that draws a marker-only no
 - **Wrap in section** — calls `wrapInContainer(graph, [...selectedIds], 'section')` inside a `doc.labeledTransact` (single undo step).
 - **Unwrap** — available when exactly one node is selected and `getParentingConfig(node).unwrappable === true` (currently: section). Delegates to `unwrapContainer` in `core/utils/unwrapSelection.ts` (the web wrapper that adds `labeledTransact` + selection update on top of the engine primitive of the same name).
 
-Right-clicking with an empty selection suppresses the browser default context menu but opens nothing. The context menu uses `@repo/ui-kit/overlays/context-menu`.
+Right-clicking with an empty selection suppresses the browser default context menu but opens nothing. The context menu uses `@repo/ui-kit/overlays`.
 
 **Keyboard:** `Cmd/Ctrl+Backspace` triggers `unwrapSelectedContainer()` (same guard: one unwrappable node selected). Both paths share the `unwrapContainer(doc, graph, id, setSelection)` helper in `core/utils/unwrapSelection.ts`.
 
@@ -230,7 +230,7 @@ Right-clicking with an empty selection suppresses the browser default context me
 `features/variables/` is split by surface:
 
 - **manager/** — dialog with list + inspect + json tabs, per-type value editors (color + color modifier, number, boolean, text, select, typography, box-shadow, border). Composition and gradient are not first-class types — DTCG `composition` migrates to typography/border/boxShadow on import; gradient/transition/duration/cubicBezier are reported as skipped in the post-import dialog.
-- **picker/** — popover to bind a variable to a property. Left-click fans the variable out to **all default targets** for the slot (e.g. binding a `sizing` token from the W field also writes the H slot; binding a `borderWidth` from the stroke side writes every stroke). Right-click reveals the per-target submenu (`@repo/ui-kit/overlays/context-menu` Sub) for explicit selection.
+- **picker/** — popover to bind a variable to a property. Left-click fans the variable out to **all default targets** for the slot (e.g. binding a `sizing` token from the W field also writes the H slot; binding a `borderWidth` from the stroke side writes every stroke). Right-click reveals the per-target submenu (`@repo/ui-kit/overlays` `ContextMenu.Sub`) for explicit selection.
 - **modes/** — create/edit modes + collections.
 - **mode-switcher/** — persistent bar above the canvas, switches active mode per collection.
 - **shared/** — hooks (`useVariables`, `useNodeVariableBindings`, `useDetachOnEdit`, `useModeOverrides`, `useApplyVariable`, `useStableTargetKey`, `useVariablePicker`), components, domain helpers, operations. Variable values store source strings (engine: `AnyVariableValue` / `PrimitiveVariableValue<T>`), so editors send raw strings — `parseSource` dispatches at resolve time and `narrowDimension` handles `rem`/`em`/`%` unit conversion downstream.

@@ -1,4 +1,4 @@
-import { ContextMenu } from '@repo/ui-kit/overlays/ContextMenu';
+import { ContextMenu } from '@repo/ui-kit/overlays';
 import { wrapInContainer } from '@repo/engine/operations';
 import { getParentingConfig } from '@repo/engine/nodes';
 import { useSelectionStore } from '@/features/editor/core/stores/selection';

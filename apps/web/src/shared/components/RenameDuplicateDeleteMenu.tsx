@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { ContextMenu } from '@repo/ui-kit/overlays/ContextMenu';
+import { ContextMenu } from '@repo/ui-kit/overlays';
 
 interface RenameDuplicateDeleteMenuProps {
   /** Row body — becomes the right-click trigger. */
