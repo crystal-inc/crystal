@@ -102,6 +102,36 @@ git commit -m "bump ai submodule: $SHA ($MSG)" 2>/dev/null || true
 EOF
 chmod +x "$HOOK_PATH"
 
+# Superproject hooks: re-run sync:rules whenever the AI submodule pointer moves
+# (post-merge after a `git pull`, post-checkout after a branch switch). Both
+# install into the common git dir so every worktree picks them up.
+SUPER_HOOK_DIR="$(git rev-parse --git-common-dir)/hooks"
+mkdir -p "$SUPER_HOOK_DIR"
+
+POST_MERGE_HOOK="$SUPER_HOOK_DIR/post-merge"
+echo "→ Installing post-merge hook at $POST_MERGE_HOOK"
+cat > "$POST_MERGE_HOOK" <<'EOF'
+#!/usr/bin/env bash
+# Managed by scripts/setup-ai-platform.sh — re-syncs rules when the AI submodule pointer moves.
+git diff-tree --name-only ORIG_HEAD HEAD 2>/dev/null | grep -q "^.private/designer-ai$" || exit 0
+echo "[ai-platform] AI submodule pointer changed — running pnpm sync:rules"
+pnpm sync:rules
+EOF
+chmod +x "$POST_MERGE_HOOK"
+
+POST_CHECKOUT_HOOK="$SUPER_HOOK_DIR/post-checkout"
+echo "→ Installing post-checkout hook at $POST_CHECKOUT_HOOK"
+cat > "$POST_CHECKOUT_HOOK" <<'EOF'
+#!/usr/bin/env bash
+# Managed by scripts/setup-ai-platform.sh — re-syncs rules when the AI submodule pointer moves.
+# $1=prev_HEAD $2=new_HEAD $3=branch_checkout_flag (1=branch, 0=file)
+[ "$3" = "1" ] || exit 0
+git diff-tree --name-only "$1" "$2" 2>/dev/null | grep -q "^.private/designer-ai$" || exit 0
+echo "[ai-platform] AI submodule pointer changed — running pnpm sync:rules"
+pnpm sync:rules
+EOF
+chmod +x "$POST_CHECKOUT_HOOK"
+
 # Wire everything via pnpm — designer's packages/* glob resolves the symlink
 # and finds @repo/ai. Symlinks @repo/typescript-config + @repo/eslint-config
 # into packages/ai/node_modules/@repo/ for AI's tsconfig + eslint config extends.
@@ -113,6 +143,8 @@ echo "✓ AI platform bootstrap complete."
 echo "  - Submodule: $SUBMODULE_PATH"
 echo "  - Symlink:   $SYMLINK_PATH → $SYMLINK_TARGET"
 echo "  - Package:   @repo/ai (resolved via symlink)"
-echo "  - Hook:      $HOOK_PATH"
+echo "  - Hooks:     $HOOK_PATH"
+echo "               $POST_MERGE_HOOK"
+echo "               $POST_CHECKOUT_HOOK"
 echo ""
 echo "Next: implement Task 2 (bridge types)."
