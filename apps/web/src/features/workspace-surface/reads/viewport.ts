@@ -1,4 +1,4 @@
-import type { ViewportState } from '@repo/ai/bridge';
+import type { ViewportState } from '@repo/workspace/surface';
 import { useViewportStore } from '@/features/editor/core/stores/viewport';
 
 export function createViewportReads() {

@@ -1,4 +1,4 @@
-import type { PageMeta } from '@repo/ai/bridge';
+import type { PageMeta } from '@repo/workspace/surface';
 import type { WorkspaceDoc } from '@repo/workspace';
 import { useActivePageStore } from '@/features/editor/core/stores/activePage';
 

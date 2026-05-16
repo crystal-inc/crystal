@@ -1,4 +1,4 @@
-import type { BridgeRead } from '@repo/ai/bridge';
+import type { WorkspaceReads } from '@repo/workspace/surface';
 import type { WorkspaceDoc } from '@repo/workspace';
 import { createSceneReads } from './scene';
 import { createVariableReads } from './variables';
@@ -7,9 +7,9 @@ import { createViewportReads } from './viewport';
 import { createToolReads } from './tool';
 import { createPageReads } from './page';
 import { createThemeReads } from './theme';
-import { createWorkspaceReads } from './workspace';
+import { createWorkspaceReads as createWorkspaceMetaReads } from './workspace';
 
-export function createBridgeRead(doc: WorkspaceDoc): BridgeRead {
+export function createWorkspaceReads(doc: WorkspaceDoc): WorkspaceReads {
   return {
     ...createSceneReads(doc),
     ...createVariableReads(doc),
@@ -18,6 +18,6 @@ export function createBridgeRead(doc: WorkspaceDoc): BridgeRead {
     ...createToolReads(),
     ...createPageReads(doc),
     ...createThemeReads(),
-    ...createWorkspaceReads(doc),
+    ...createWorkspaceMetaReads(doc),
   };
 }

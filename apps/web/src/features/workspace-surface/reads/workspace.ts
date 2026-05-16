@@ -1,4 +1,4 @@
-import type { WorkspaceMeta } from '@repo/ai/bridge';
+import type { WorkspaceMeta } from '@repo/workspace/surface';
 import type { WorkspaceDoc } from '@repo/workspace';
 
 export function createWorkspaceReads(doc: WorkspaceDoc) {

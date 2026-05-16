@@ -1,6 +1,6 @@
 import { listExperiments, listActiveRuns } from './registry';
 import { runExperiment, stopExperiment, stopAll } from './runner';
-import { emitCommand } from '../events/commands';
+import { emitCommand } from '@/features/workspace-surface/events/commands';
 
 export interface AiDevHook {
   run(name: string): Promise<string>;

@@ -1,4 +1,4 @@
-import type { PageChangedEvent, SubscriptionOptions } from '@repo/ai/bridge';
+import type { PageChangedEvent, SubscriptionOptions } from '@repo/workspace/surface';
 import { useActivePageStore } from '@/features/editor/core/stores/activePage';
 import { makeStream } from './scene';
 

@@ -1,4 +1,4 @@
-import type { NodeId } from '@repo/ai/bridge';
+import type { NodeId } from '@repo/engine/nodes';
 import { useSelectionStore } from '@/features/editor/core/stores/selection';
 
 export function createSelectionReads() {

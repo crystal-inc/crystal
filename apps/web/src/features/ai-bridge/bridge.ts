@@ -1,11 +1,11 @@
 import type { WorkspaceDoc } from '@repo/workspace';
 import type { BridgeImplementation } from '@repo/ai/bridge';
 import type { PresenceProvider } from '@repo/renderer';
-import { createBridgeEvents } from './events';
-import { createBridgeRead } from './read';
+import { createWorkspaceEvents } from '@/features/workspace-surface/events';
+import { createWorkspaceReads } from '@/features/workspace-surface/reads';
+import { createWorkspaceAwareness } from '@/features/workspace-surface/awareness';
 import { createTransact } from './transact';
 import { createSession } from './session';
-import { createAwarenessAPI } from './awareness';
 import { createPreview } from './preview';
 
 export function createBridge(
@@ -14,11 +14,11 @@ export function createBridge(
   workspaceSignal: AbortSignal,
 ): BridgeImplementation {
   return {
-    events: createBridgeEvents(doc),
-    read: createBridgeRead(doc),
+    events: createWorkspaceEvents(doc, presence),
+    read: createWorkspaceReads(doc),
     transact: createTransact(doc),
     session: createSession(doc),
-    awareness: createAwarenessAPI(presence),
+    awareness: createWorkspaceAwareness(presence),
     preview: createPreview(presence),
     workspaceSignal,
   };
