@@ -13,6 +13,7 @@
     "check-types": "tsc -b --noEmit"
   },
   "dependencies": {
+    "@repo/ai": "workspace:*",
     "@repo/engine": "workspace:*",
     "@repo/paint": "workspace:*",
     "@repo/renderer": "workspace:*",
