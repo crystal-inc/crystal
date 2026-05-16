@@ -46,3 +46,6 @@ docs
 .claude
 CLAUDE.md
 .playwright-mcp/
+
+# AI submodule rule — kept local.
+.oneagent/rules/packages-ai-architecture.md
