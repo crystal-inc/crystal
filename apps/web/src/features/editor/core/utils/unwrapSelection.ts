@@ -27,7 +27,10 @@ export function unwrapSection(
   });
 
   if (!promoted) return;
-  if (promoted.length > 0) setSelection(promoted);
+  // `promoted` is string[] here — TypeScript doesn't see through labeledTransact's
+  // synchronous callback, so we help the narrowing with an explicit cast.
+  const promotedIds = promoted as string[];
+  if (promotedIds.length > 0) setSelection(promotedIds);
 }
 
 /**
