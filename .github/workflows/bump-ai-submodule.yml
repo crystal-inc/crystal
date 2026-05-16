@@ -1,0 +1,97 @@
+name: Bump AI submodule pointer
+
+# Fires when designer-ai pushes to main (via repository_dispatch from notify-designer.yml).
+# Updates the .private/designer-ai submodule pointer and opens a PR.
+#
+# Idempotency: each bump uses a unique branch (bump-ai/<sha>). Before creating the new
+# PR, any existing open bump-ai/* PRs are closed (with their branches deleted), so only
+# the latest bump PR is alive at any time. User merges manually.
+
+on:
+  repository_dispatch:
+    types: [ai-updated]
+
+jobs:
+  bump:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - name: Validate payload + compute short SHA
+        env:
+          PAYLOAD_SHA: ${{ github.event.client_payload.sha }}
+        run: |
+          if [[ ! "$PAYLOAD_SHA" =~ ^[a-f0-9]{40}$ ]]; then
+            echo "✗ Invalid SHA in payload: $PAYLOAD_SHA"
+            exit 1
+          fi
+          echo "✓ SHA: $PAYLOAD_SHA"
+          echo "SHORT_SHA=${PAYLOAD_SHA:0:7}" >> "$GITHUB_ENV"
+          echo "FULL_SHA=$PAYLOAD_SHA" >> "$GITHUB_ENV"
+
+      - name: Checkout designer
+        uses: actions/checkout@v4
+        with:
+          submodules: false
+          token: ${{ secrets.AI_REPO_TOKEN }}
+          fetch-depth: 0
+
+      - name: Configure git identity
+        run: |
+          git config user.name "ai-submodule-bot[bot]"
+          git config user.email "ai-submodule-bot@users.noreply.github.com"
+
+      - name: Initialize AI submodule (non-recursive)
+        env:
+          AI_TOKEN: ${{ secrets.AI_REPO_TOKEN }}
+        run: |
+          git config submodule.recurse false
+          git -c "url.https://x-access-token:${AI_TOKEN}@github.com/.insteadOf=git@github.com:" \
+              submodule update --init .private/designer-ai
+
+      - name: Point submodule at new SHA
+        env:
+          AI_TOKEN: ${{ secrets.AI_REPO_TOKEN }}
+        run: |
+          cd .private/designer-ai
+          git -c "url.https://x-access-token:${AI_TOKEN}@github.com/.insteadOf=git@github.com:" \
+              fetch origin main
+          git checkout "$FULL_SHA"
+
+      - name: Close stale bump-ai PRs
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          mapfile -t prs < <(
+            gh pr list \
+              --state open \
+              --search "head:bump-ai/" \
+              --json number,headRefName \
+              --jq '.[].number'
+          )
+          for pr in "${prs[@]}"; do
+            echo "→ Closing stale bump-ai PR #$pr"
+            gh pr close "$pr" --delete-branch --comment "Superseded by newer AI submodule update."
+          done
+
+      - name: Create bump PR
+        uses: peter-evans/create-pull-request@v6
+        with:
+          token: ${{ secrets.GITHUB_TOKEN }}
+          branch: bump-ai/${{ env.SHORT_SHA }}
+          base: main
+          add-paths: .private/designer-ai
+          commit-message: "bump ai submodule to ${{ env.SHORT_SHA }}"
+          title: "bump ai submodule to ${{ env.SHORT_SHA }}"
+          body: |
+            Auto-generated PR. AI submodule pointer advanced to a new commit.
+
+            **New SHA**: `${{ env.FULL_SHA }}`
+            **AI repo**: https://github.com/moskalakamil/designer-ai/commit/${{ env.FULL_SHA }}
+
+            Triggered by push to `moskalakamil/designer-ai@main`.
+          labels: |
+            automated
+            bump-ai-submodule
+          delete-branch: true
