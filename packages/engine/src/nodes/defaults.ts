@@ -114,8 +114,8 @@ export function getNodeDefaults(type: string): Partial<NodeComponents> {
       return {
         fills: {
           fills: [{
-            paint: { type: 'solid', color: { r: 0.25, g: 0.25, b: 0.25, a: 1 } },
-            opacity: 0.05,
+            paint: { type: 'solid', color: { r: 0.667, g: 0.667, b: 0.667, a: 1 } },
+            opacity: 1,
             visible: true,
           }],
         },
