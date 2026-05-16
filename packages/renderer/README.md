@@ -61,6 +61,7 @@ src/
 │   ├── BaseShape.ts            — template-method base (applyTransform, drawFills, drawStrokes, effects)
 │   ├── RectShape.ts, EllipseShape.ts, FrameShape.ts, TextShape.ts,
 │   ├── LineShape.ts, ArrowShape.ts, ImageShape.ts, PathShape.ts, SliceShape.ts
+│   ├── SectionShape.ts         — plain rect + container label; no clip mask, honors stroke inset
 │   ├── ShapeFactory.ts         — nodeType → constructor registry
 │   ├── TextMeasurer.ts, textAlign.ts, applyEffects.ts, helpers.ts
 ├── traits/                     — reusable shape mixins
@@ -174,15 +175,17 @@ Renderer plugins never branch on `node.type` directly. Per-type knobs come from 
 
 ```ts
 import {
-  getHitTestConfig,    // outlineOnly → slice/component-set dashed outline interaction
-  getParentingConfig,  // acceptsChildren → drop-target detection (FrameShape clip region)
-  getGeometryConfig,   // primitive → drawShadowShape switch, sub-path conversion
-  getAutoLayoutConfig, // participates → AutoLayoutSystem skips
-  getCreationConfig,   // mode → CreationHandler dispatches drag / point-to-point / click
-  getEditingConfig,    // textEditable → SelectionHandler double-click enters text editing
-  isInertContainer,    // snap targets, hit testing, drop-target detection exclude
+  getHitTestConfig,        // outlineOnly → slice/component-set dashed outline interaction
+  getParentingConfig,      // acceptsChildren → drop-target detection; used by findDropTargetContainer
+  getGeometryConfig,       // primitive → drawShadowShape switch, sub-path conversion
+  getAutoLayoutConfig,     // participates → AutoLayoutSystem skips
+  getCreationConfigByType, // mode → CreationHandler dispatches drag / point-to-point / click
+  getEditingConfig,        // textEditable → SelectionHandler double-click enters text editing
+  isInertContainer,        // snap targets, hit testing, drop-target detection exclude
 } from '@repo/engine/nodes';
 ```
+
+After any placement action (draw, drag-end, paste, duplicate, layer-drop) the renderer calls `maybeAbsorbAfterPlace(graph, nodeId)` from `@repo/engine/operations` so sections automatically capture overlapping siblings without placement-site logic needing to know about section semantics.
 
 When you need new per-type behavior, add a field to `NodeTypeConfig` in the engine and read it through the matching accessor. Don't add a `switch (node.type)` here.
 
@@ -230,9 +233,24 @@ ComponentSets are inert containers (skipped by hit testing and snap targets) but
 
 `SliceShape` is a marker-only shape: no fills/strokes/effects, just a dashed rectangular outline. The interior is click-transparent — `hitTest` reads `getHitTestConfig(node).outlineOnly` and matches only points near the outline (tolerance `SLICE_OUTLINE_HIT_PX` in screen pixels, converted to world via `screenDistanceToWorld`). When the slice is already selected, the full bounds become hittable so the user can drag it from inside (`SelectionHandler` passes the selection into `hitTest` as the `fullHitIds` set). The dashed outline is rendered screen-stable: dash length is computed against the current viewport scale, with cubic-Bezier corner segments (KAPPA quarter-circle approximation) and short tangent tails to mask sub-pixel seams between dashes and curves.
 
+## SectionShape
+
+`SectionShape` (`shapes/SectionShape.ts`) renders a section node as a plain filled rect — no clip mask, because sections never clip their children (`clipContent` is always `false`). It attaches a container label above the bounding box and renders the section's stroke with proper inset handling.
+
+Label helpers shared by `FrameShape` and `SectionShape` (in `shapes/helpers.ts`):
+
+- `attachContainerLabel(parent, node) → Text` — creates a `Text` node positioned `CONTAINER_LABEL_OFFSET_Y` above the shape, adds it to the parent container, and returns a reference for subsequent syncing.
+- `syncContainerLabel(label, node)` — updates the label text and visibility from current node state (hidden on `componentSet` nodes).
+
+The label constants in `config.ts` were renamed from `FRAME_LABEL_*` to `CONTAINER_LABEL_*` when they were generalized (`CONTAINER_LABEL_OFFSET_Y`, `CONTAINER_LABEL_FONT_SIZE`, `CONTAINER_LABEL_COLOR`).
+
+## Hit-testing and visual bounds
+
+Interactions that need to match what the user sees (`DropHighlight`, `NodeDragInteraction`, `CreationHandler`, `SelectionHandler`, `MarqueeInteraction`) use `getNodeVisualBounds` from `@repo/engine/geometry` instead of the raw transform bounds. `getNodeVisualBounds` extends world bounds by the node's stroke outset (`getNodeStrokeOutset`), so a node with a thick `outside` stroke is hittable across its full painted extent.
+
 ## Config (`src/config.ts`)
 
-All canvas constants live here — `DOT_SPACING`, `SELECTION_HANDLE_SIZE`, `CORNER_RADIUS_*`, `MIN_SCALE`, `MAX_SCALE`, `ZOOM_SENSITIVITY`, `MIN_DRAG_THRESHOLD`, `DROP_OVERLAP_THRESHOLD`, `FRAME_ENTER_DELAY`, `SLICE_OUTLINE_HIT_PX`, `PANEL_WIDTH`, etc. Never hardcode these in individual plugins.
+All canvas constants live here — `DOT_SPACING`, `SELECTION_HANDLE_SIZE`, `CORNER_RADIUS_*`, `MIN_SCALE`, `MAX_SCALE`, `ZOOM_SENSITIVITY`, `MIN_DRAG_THRESHOLD`, `DROP_OVERLAP_THRESHOLD`, `FRAME_ENTER_DELAY`, `SLICE_OUTLINE_HIT_PX`, `PANEL_WIDTH`, `CONTAINER_LABEL_*`, etc. Never hardcode these in individual plugins.
 
 ## House rules
 
