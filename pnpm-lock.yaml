@@ -193,6 +193,9 @@ importers:
 
   apps/web:
     dependencies:
+      '@repo/ai':
+        specifier: workspace:*
+        version: link:../../packages/ai
       '@repo/engine':
         specifier: workspace:*
         version: link:../../packages/engine

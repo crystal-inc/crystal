@@ -1,0 +1,21 @@
+import type { ToolChangedEvent, SubscriptionOptions } from '@repo/ai/bridge';
+import { useToolStore } from '@/features/editor/core/stores/tools';
+import { makeStream } from './scene';
+
+export function createToolEvents() {
+  return {
+    toolChanged(opts: SubscriptionOptions = {}): AsyncIterable<ToolChangedEvent> {
+      return makeStream<ToolChangedEvent>(opts.signal, (push) => {
+        return useToolStore.subscribe((state) => {
+          push({
+            kind: 'toolChanged',
+            tool: {
+              activeTool: state.activeTool,
+              activeSubTool: state.activeSubTools[state.activeTool] ?? null,
+            },
+          });
+        });
+      });
+    },
+  };
+}
