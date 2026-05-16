@@ -44,7 +44,7 @@ src/
 │   │   │   │   ├── useEditing.ts   — text-editing state hooks
 │   │   │   │   └── useWorkspace.ts — workspace + cross-workspace index
 │   │   │   ├── operations/         — imperative scene ops invoked from gestures + shortcuts
-│   │   │   │   ├── insertNode.ts, moveNode.ts, wrapInFrame.ts
+│   │   │   │   ├── insertNode.ts            — wraps engine's createNode + addNode + maybeAbsorbAfterPlace
 │   │   │   │   ├── addAutoLayoutToFrame.ts, removeAutoLayoutFromFrame.ts, toggleAutoLayout.ts
 │   │   │   │   ├── locks.ts        — frame lock helpers
 │   │   │   │   ├── component-nodes/       — createComponent, addVariant, createInstance, detachInstance
