@@ -65,7 +65,11 @@ export function CanvasContextMenuProvider({ children }: { children: ReactNode })
   const nodes = graph ? ids.map((id) => graph.getNode(id)).filter((n) => n != null) : [];
   const hasSelection = nodes.length > 0;
 
-  const canWrap = hasSelection && nodes.every((n) => !getParentingConfig(n).rootOnly);
+  // `wrapInContainer` no-ops unless all wrapped nodes share the same parent,
+  // so the menu hides "Wrap in frame" when the selection crosses parents to
+  // avoid a click that would do nothing.
+  const sharedParent = hasSelection && nodes.every((n) => (n.parentId ?? null) === (nodes[0]!.parentId ?? null));
+  const canWrap = hasSelection && sharedParent && nodes.every((n) => !getParentingConfig(n).rootOnly);
   const canUngroup = hasSelection && nodes.every((n) => getParentingConfig(n).unwrappable);
   const canConvertToSection =
     hasSelection && graph != null && nodes.every((n) => n.type === 'frame' && canConvertNodeType(graph, n.id, 'section'));
