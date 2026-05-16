@@ -1,12 +1,17 @@
 import type { SceneGraphLike } from '../scene/SceneGraphLike';
-import { getNodeWorldBounds } from '../geometry/bounds';
+import { getNodeWorldBounds, overlapsFrame, DROP_OVERLAP_THRESHOLD } from '../geometry/bounds';
 import { canAcceptChildInGraph, getParentingConfig } from '../nodes/typeConfig/accessors';
 import { moveNodePreservingWorldPosition } from './moveNode';
 
 /**
- * Absorb sibling nodes whose center falls inside the section's bounds.
- * Absorbed nodes keep their absolute world positions. Skips siblings
- * rejected by canAcceptChild.
+ * Absorb sibling nodes that overlap the section's bounds by at least
+ * `DROP_OVERLAP_THRESHOLD`. Uses the same geometric predicate
+ * (`overlapsFrame`) as the frame drag-target detector — the criterion for
+ * "this element fits in this container" is uniform across gestures, only
+ * the direction differs (drag-into-frame vs section-sweeps-over-siblings).
+ *
+ * Absorbed nodes keep their absolute world positions. Siblings rejected by
+ * `canAcceptChild` (e.g., slice which is rootOnly) are skipped.
  */
 export function absorbOverlappingNodes(
   graph: SceneGraphLike,
@@ -26,14 +31,8 @@ export function absorbOverlappingNodes(
     const sibling = graph.getNode(siblingId);
     if (!sibling) continue;
 
-    const sb = getNodeWorldBounds(graph, siblingId);
-    const cx = sb.x + sb.width / 2;
-    const cy = sb.y + sb.height / 2;
-
-    const inside =
-      cx >= sectionBounds.x && cx <= sectionBounds.x + sectionBounds.width &&
-      cy >= sectionBounds.y && cy <= sectionBounds.y + sectionBounds.height;
-    if (!inside) continue;
+    const siblingBounds = getNodeWorldBounds(graph, siblingId);
+    if (!overlapsFrame(siblingBounds, sectionBounds, DROP_OVERLAP_THRESHOLD)) continue;
 
     if (!canAcceptChildInGraph(graph, section, sibling)) continue;
     toAbsorb.push(siblingId);

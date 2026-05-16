@@ -3,6 +3,7 @@ export { DEFAULT_VIEWPORT } from './defaults';
 export { getWorldTransform, getParentWorldOffset } from './worldTransform';
 export { WorldTransformCache } from './WorldTransformCache';
 export {
+  DROP_OVERLAP_THRESHOLD,
   overlapsFrame,
   getIntersectionArea,
   getNodeWorldBounds,

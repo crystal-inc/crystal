@@ -28,7 +28,7 @@ export const ZOOM_SENSITIVITY = 1.05;
 export const MIN_SIZE = 1;
 export const MIN_DRAG_THRESHOLD = 1;
 export const FRAME_ENTER_DELAY = 40;
-export const DROP_OVERLAP_THRESHOLD = 0.55;
+export { DROP_OVERLAP_THRESHOLD } from '@repo/engine/geometry';
 
 // Snapping
 export const SNAP_GUIDE_COLOR = 0xff3366;
