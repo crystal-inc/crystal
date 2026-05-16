@@ -3,7 +3,7 @@ import { createNode, hasComponent } from '@repo/engine/nodes';
 import { WorkspaceTesting } from '@repo/workspace/testing';
 import { useSceneStore } from '@/features/editor/core/stores/scene';
 import { useSelectionStore } from '@/features/editor/core/stores/selection';
-import { toggleAutoLayoutOnSelection } from '@/features/editor/core/operations/toggleAutoLayout';
+import { toggleAutoLayoutOnSelection } from '@/features/editor/core/operations/interactive/toggleAutoLayoutOnSelection';
 
 function resetStores() {
   // Install a fresh Y.Doc-backed SceneGraph before each test — production
@@ -23,19 +23,19 @@ describe('toggleAutoLayoutOnSelection', () => {
     resetStores();
   });
 
-  it('empty selection → no-op', () => {
+  it('empty selection → no-op', async () => {
     const before = useSceneStore.getState().graph.getVersion();
-    toggleAutoLayoutOnSelection();
+    await toggleAutoLayoutOnSelection();
     expect(useSceneStore.getState().graph.getVersion()).toBe(before);
   });
 
-  it('single frame without layout → adds default layout in place (no wrap)', () => {
+  it('single frame without layout → adds default layout in place (no wrap)', async () => {
     const scene = useSceneStore.getState();
     const frame = createNode('frame', { x: 0, y: 0, width: 200, height: 200 });
     scene.addNode(frame);
     useSelectionStore.getState().select(frame.id);
 
-    toggleAutoLayoutOnSelection();
+    await toggleAutoLayoutOnSelection();
 
     const after = useSceneStore.getState().graph.getNode(frame.id)!;
     expect(hasComponent(after, 'children')).toBe(true);
@@ -45,7 +45,7 @@ describe('toggleAutoLayoutOnSelection', () => {
     expect(useSceneStore.getState().graph.getRootIds()).toEqual([frame.id]);
   });
 
-  it('single frame with layout → removes layout and child configs', () => {
+  it('single frame with layout → removes layout and child configs', async () => {
     const scene = useSceneStore.getState();
     const frame = createNode('frame', { x: 0, y: 0, width: 200, height: 200 });
     scene.addNode(frame);
@@ -72,7 +72,7 @@ describe('toggleAutoLayoutOnSelection', () => {
     });
     useSelectionStore.getState().select(frame.id);
 
-    toggleAutoLayoutOnSelection();
+    await toggleAutoLayoutOnSelection();
 
     const after = useSceneStore.getState().graph.getNode(frame.id)!;
     expect(after.components.children!.layout).toBeNull();
@@ -80,13 +80,13 @@ describe('toggleAutoLayoutOnSelection', () => {
     expect(afterRect.components.layoutChild).toBeUndefined();
   });
 
-  it('single primitive → wraps in new frame with default auto-layout', () => {
+  it('single primitive → wraps in new frame with default auto-layout', async () => {
     const scene = useSceneStore.getState();
     const rect = createNode('rect', { x: 10, y: 20, width: 100, height: 50 });
     scene.addNode(rect);
     useSelectionStore.getState().select(rect.id);
 
-    toggleAutoLayoutOnSelection();
+    await toggleAutoLayoutOnSelection();
 
     const rootIds = useSceneStore.getState().graph.getRootIds();
     expect(rootIds).toHaveLength(1);
@@ -102,7 +102,7 @@ describe('toggleAutoLayoutOnSelection', () => {
     expect(useSelectionStore.getState().selectedIds.has(wrapperId)).toBe(true);
   });
 
-  it('multi-selection of horizontally-arranged rects → horizontal layout, gap inferred, children sorted by x', () => {
+  it('multi-selection of horizontally-arranged rects → horizontal layout, gap inferred, children sorted by x', async () => {
     const scene = useSceneStore.getState();
     const r1 = createNode('rect', { x: 240, y: 0, width: 100, height: 100 });
     const r2 = createNode('rect', { x: 0, y: 0, width: 100, height: 100 });
@@ -112,7 +112,7 @@ describe('toggleAutoLayoutOnSelection', () => {
     scene.addNode(r3);
     useSelectionStore.getState().setSelection([r1.id, r2.id, r3.id]);
 
-    toggleAutoLayoutOnSelection();
+    await toggleAutoLayoutOnSelection();
 
     const rootIds = useSceneStore.getState().graph.getRootIds();
     expect(rootIds).toHaveLength(1);
@@ -125,7 +125,7 @@ describe('toggleAutoLayoutOnSelection', () => {
     expect([...useSceneStore.getState().graph.getChildIds(wrapper.id)]).toEqual([r2.id, r3.id, r1.id]);
   });
 
-  it('multi-selection of vertically-arranged rects → vertical layout', () => {
+  it('multi-selection of vertically-arranged rects → vertical layout', async () => {
     const scene = useSceneStore.getState();
     const a = createNode('rect', { x: 0, y: 0, width: 50, height: 50 });
     const b = createNode('rect', { x: 0, y: 70, width: 50, height: 50 });
@@ -133,7 +133,7 @@ describe('toggleAutoLayoutOnSelection', () => {
     scene.addNode(b);
     useSelectionStore.getState().setSelection([a.id, b.id]);
 
-    toggleAutoLayoutOnSelection();
+    await toggleAutoLayoutOnSelection();
 
     const wrapper = useSceneStore
       .getState()
@@ -143,7 +143,7 @@ describe('toggleAutoLayoutOnSelection', () => {
     expect(layout.gap).toBe(20);
   });
 
-  it('multi-selection of mixed types (rect + text + ellipse) → wraps all', () => {
+  it('multi-selection of mixed types (rect + text + ellipse) → wraps all', async () => {
     const scene = useSceneStore.getState();
     const r = createNode('rect', { x: 0, y: 0, width: 50, height: 50 });
     const t = createNode('text', { x: 70, y: 0, width: 50, height: 50 });
@@ -153,7 +153,7 @@ describe('toggleAutoLayoutOnSelection', () => {
     scene.addNode(e);
     useSelectionStore.getState().setSelection([r.id, t.id, e.id]);
 
-    toggleAutoLayoutOnSelection();
+    await toggleAutoLayoutOnSelection();
 
     const rootIds = useSceneStore.getState().graph.getRootIds();
     expect(rootIds).toHaveLength(1);
@@ -161,7 +161,7 @@ describe('toggleAutoLayoutOnSelection', () => {
     expect(useSceneStore.getState().graph.getChildIds(wrapper.id)).toHaveLength(3);
   });
 
-  it('multi-selection with child of selected parent → only wraps top-level', () => {
+  it('multi-selection with child of selected parent → only wraps top-level', async () => {
     const scene = useSceneStore.getState();
     const parent = createNode('frame', { x: 0, y: 0, width: 200, height: 200 });
     scene.addNode(parent);
@@ -172,7 +172,7 @@ describe('toggleAutoLayoutOnSelection', () => {
 
     useSelectionStore.getState().setSelection([parent.id, child.id, sibling.id]);
 
-    toggleAutoLayoutOnSelection();
+    await toggleAutoLayoutOnSelection();
 
     const rootIds = useSceneStore.getState().graph.getRootIds();
     expect(rootIds).toHaveLength(1);
@@ -183,7 +183,7 @@ describe('toggleAutoLayoutOnSelection', () => {
     expect(wrapperChildren).toContain(sibling.id);
   });
 
-  it('infers cross-axis center alignment when items are vertically centered in horizontal layout', () => {
+  it('infers cross-axis center alignment when items are vertically centered in horizontal layout', async () => {
     const scene = useSceneStore.getState();
     const a = createNode('rect', { x: 0, y: 25, width: 50, height: 50 });
     const b = createNode('rect', { x: 70, y: 0, width: 50, height: 100 });
@@ -191,7 +191,7 @@ describe('toggleAutoLayoutOnSelection', () => {
     scene.addNode(b);
     useSelectionStore.getState().setSelection([a.id, b.id]);
 
-    toggleAutoLayoutOnSelection();
+    await toggleAutoLayoutOnSelection();
 
     const wrapper = useSceneStore
       .getState()
