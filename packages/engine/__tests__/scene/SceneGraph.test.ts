@@ -156,6 +156,28 @@ describe('SceneGraph MVP', () => {
       expect(graph.getChildren('a')).toHaveLength(0);
       expect(graph.getChildren('b').map((n) => n.id)).toEqual(['c']);
     });
+
+    it('preserves caller-provided order when several moves into a freshly added parent run inside one batchUpdate', () => {
+      // Regression: `byParent` shadow + `sortedChildrenCache` are only
+      // rebuilt at observer time, so within a single transaction
+      // `computeIndexAt` used to see stale (empty) siblings for each
+      // consecutive moveNode and assign colliding sys:index values — the
+      // final child order was effectively random. The canonical caller is
+      // `wrapInContainer`, which depends on the order of its input ids.
+      const { graph } = freshGraph();
+      graph.addNode(makeRect('a'));
+      graph.addNode(makeRect('b'));
+      graph.addNode(makeRect('c'));
+
+      graph.batchUpdate(() => {
+        graph.addNode(makeFrame('wrapper'));
+        graph.moveNode('b', 'wrapper');
+        graph.moveNode('c', 'wrapper');
+        graph.moveNode('a', 'wrapper');
+      });
+
+      expect(graph.getChildIds('wrapper')).toEqual(['b', 'c', 'a']);
+    });
   });
 
   describe('getChildIds reflects the authoritative parent-link index', () => {
