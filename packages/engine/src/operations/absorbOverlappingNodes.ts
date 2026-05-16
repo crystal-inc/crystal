@@ -50,12 +50,13 @@ export function absorbOverlappingNodes(
 
 /**
  * Conditionally runs `absorbOverlappingNodes` if the node's type config opts
- * in via `parenting.absorbsSiblingsOnPlace`. Use after any placement operation
- * (creation, drag-end, paste, duplicate) to centralise the absorb gate.
+ * in via `parenting.absorbsSiblingsOnMove`. Call only from MOVE paths
+ * (canvas drag-end, layer-panel reparent). Do NOT call from creation,
+ * paste, duplicate, or programmatic insertNode paths.
  */
 export function maybeAbsorbAfterPlace(graph: SceneGraphLike, nodeId: string): void {
   const node = graph.getNode(nodeId);
   if (!node) return;
-  if (!getParentingConfig(node).absorbsSiblingsOnPlace) return;
+  if (!getParentingConfig(node).absorbsSiblingsOnMove) return;
   absorbOverlappingNodes(graph, nodeId);
 }
