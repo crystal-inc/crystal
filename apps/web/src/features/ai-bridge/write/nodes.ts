@@ -40,13 +40,7 @@ export function createNodeOps() {
     },
 
     async wrapInFrame(input: WrapInFrameInput): Promise<OperationResult<{ frameId: NodeId }>> {
-      try {
-        const frameId = opWrapInFrame([...input.nodeIds]);
-        if (!frameId) return fail('wrap-failed', 'nodeIds is empty or wrap returned null');
-        return ok({ frameId });
-      } catch (e) {
-        return fail('wrap-failed', e instanceof Error ? e.message : String(e));
-      }
+      return opWrapInFrame(input);
     },
 
     async setEscapeLock(input: { nodeId: NodeId; parentId: NodeId }): Promise<OperationResult> {

@@ -32,7 +32,7 @@ export function createComponentOps() {
 
         const prevIds = [...selection.selectedIds];
         selection.setSelection(input.nodeIds);
-        opCreateComponent();
+        await opCreateComponent();
 
         // After createComponent, selection points at the newly-created variant.
         // Its parent is the ComponentSet — that's our setId.

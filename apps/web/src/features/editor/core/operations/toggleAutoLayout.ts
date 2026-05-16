@@ -21,7 +21,7 @@ import { removeAutoLayoutFromFrame } from '@/features/editor/core/operations/rem
  *
  * Component instances are read-only — Shift+A on an instance is a no-op.
  */
-export function toggleAutoLayoutOnSelection(): void {
+export async function toggleAutoLayoutOnSelection(): Promise<void> {
   const selection = useSelectionStore.getState();
   const graph = requireGraph();
 
@@ -46,18 +46,18 @@ export function toggleAutoLayoutOnSelection(): void {
       return;
     }
 
-    const wrapperId = wrapInFrame([onlyId]);
-    if (!wrapperId) return;
-    addAutoLayoutToFrame(wrapperId);
-    selection.setSelection([wrapperId]);
+    const wrapResult = await wrapInFrame({ nodeIds: [onlyId] });
+    if (!wrapResult.ok) return;
+    addAutoLayoutToFrame(wrapResult.data!.frameId);
+    selection.setSelection([wrapResult.data!.frameId]);
     return;
   }
 
   const { ids, layout } = sortAndInfer(graph, topLevel);
-  const wrapperId = wrapInFrame(ids);
-  if (!wrapperId) return;
-  addAutoLayoutToFrame(wrapperId, layout);
-  selection.setSelection([wrapperId]);
+  const wrapResult = await wrapInFrame({ nodeIds: ids });
+  if (!wrapResult.ok) return;
+  addAutoLayoutToFrame(wrapResult.data!.frameId, layout);
+  selection.setSelection([wrapResult.data!.frameId]);
 }
 
 function toggleOnFrame(nodeId: string, currentLayout: unknown): void {
