@@ -16,17 +16,14 @@
  *   env.MODE !== 'production'    //  dev-only feature gates
  */
 import { createEnv } from '@t3-oss/env-core';
+import { aiClientEnvSchema } from '@repo/ai/env';
 import { z } from 'zod';
 
 export const env = createEnv({
   clientPrefix: 'VITE_',
   client: {
-    // AI experiment platform — provider keys. All optional: when absent the
-    // provider is simply not registered with installAi.
-    VITE_MOONSHOT_API_KEY:  z.string().min(1).optional(),
-    VITE_ANTHROPIC_API_KEY: z.string().min(1).optional(),
-    VITE_OPENAI_API_KEY:    z.string().min(1).optional(),
-    VITE_GOOGLE_API_KEY:    z.string().min(1).optional(),
+    ...aiClientEnvSchema,
+    // app-specific client env vars (none for now)
   },
   shared: {
     // Vite's built-in. 'development' under `vite dev`, 'production' under
