@@ -10,20 +10,25 @@
  *   - `emptyStringAsUndefined` makes blank `.env` entries behave like absent
  *     ones, so `z.string().optional()` works as expected.
  *
+ * AI provider keys live here as part of apps/web's env surface. They are
+ * mapped to `@repo/ai`'s provider-key shape inside `useBootstrapWorkspace.ts`
+ * — the library never sees Vite-specific names.
+ *
  * Usage:
  *   import { env } from '@/env';
  *   env.VITE_MOONSHOT_API_KEY    //  string | undefined
  *   env.MODE !== 'production'    //  dev-only feature gates
  */
 import { createEnv } from '@t3-oss/env-core';
-import { aiClientEnvSchema } from '@repo/ai/env';
 import { z } from 'zod';
 
 export const env = createEnv({
   clientPrefix: 'VITE_',
   client: {
-    ...aiClientEnvSchema,
-    // app-specific client env vars (none for now)
+    VITE_MOONSHOT_API_KEY:  z.string().min(1).optional(),
+    VITE_ANTHROPIC_API_KEY: z.string().min(1).optional(),
+    VITE_OPENAI_API_KEY:    z.string().min(1).optional(),
+    VITE_GOOGLE_API_KEY:    z.string().min(1).optional(),
   },
   shared: {
     // Vite's built-in. 'development' under `vite dev`, 'production' under

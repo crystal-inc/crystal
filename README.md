@@ -21,7 +21,7 @@ apps/desktop          Electron wrapper for the web app
 @repo/ai              AI experiment platform — bridge, runtime (kinds/behaviors/store/commands),
                       dev panel, LLM adapters, Vite proxy. Lives in `.private/designer-ai` as
                       a separate sub-monorepo (private git submodule). Consumed by apps/web
-                      via installAiFromVite(surface). Workspace surface knows nothing about it.
+                      via installAi(surface, { providers }). Workspace surface knows nothing about it.
 ```
 
 Dependencies flow downward. No package imports upward. `@repo/engine` has zero framework dependencies. `@repo/renderer` never knows Zustand or Yjs exists — it reads state through narrow interfaces. `@repo/workspace` owns the document lifecycle and all CRDT concerns. `apps/web` wires everything together. `@repo/ai` consumes a `WorkspaceSurface` from `@repo/workspace` and is the only package allowed to know about AI providers.
@@ -36,7 +36,7 @@ Dependencies flow downward. No package imports upward. `@repo/engine` has zero f
 | `@repo/renderer` | `CanvasEngine` orchestrator, plugin-based systems/interactions/renderers, per-node-type shape classes, `DirtyTracker` polling, `PresenceProvider` for gesture previews. |
 | `@repo/ui-kit` | Glass morphism containers, scrub input, color picker, drag system. Pure presentational — no state management. |
 | `apps/web` | Three-layer UI architecture (core hooks / compound components / templates), Zustand stores for per-user session state, React context for the `WorkspaceDoc`, variables UI, workspace picker. |
-| `@repo/ai` | Bridge contract consuming a `WorkspaceSurface`, experiment runtime with the kind × behavior plugin framework (toggle + choice kinds, cache + fake behaviors, generic KV store, programmatic command channel), tabbed dev panel (Experiments / Active / Records / Commands), LLM adapters, `installAi` / `installAiFromVite` entry points, `aiProxy` Vite plugin. Lives in `.private/designer-ai`. |
+| `@repo/ai` | Bridge contract consuming a `WorkspaceSurface`, experiment runtime with the kind × behavior plugin framework (toggle + choice kinds, cache + fake behaviors, generic KV store, programmatic command channel), tabbed dev panel (Experiments / Active / Records / Commands), LLM adapters, `installAi(surface, { providers })` entry, `aiProxy` Vite plugin, `aiProviderKeysSchema` Zod helper for hosts that want a typed provider-key parse step. Lives in `.private/designer-ai`. |
 
 ## Key architectural patterns
 
@@ -64,7 +64,7 @@ Every undoable write goes through `doc.labeledTransact('Action name', fn)`. The 
 
 ### AI lives in a private sub-monorepo
 
-`@repo/ai` is a sub-monorepo in `.private/designer-ai` — its own pnpm workspace, its own Turborepo pipeline, its own README. It depends on `@repo/workspace`'s surface contract but the surface itself stays pure workspace-domain (scene / selection / viewport / page / tool / awareness / variables — no commands, no AI). `apps/web` wires the two together with one line at workspace bootstrap (`installAiFromVite(surface)`) and one conditional mount (`{env.MODE !== 'production' && <AiDevPanel />}`). A post-commit hook in this repo auto-bumps the submodule pointer whenever the AI side advances, so the host history stays in lock-step.
+`@repo/ai` is a sub-monorepo in `.private/designer-ai` — its own pnpm workspace, its own Turborepo pipeline, its own README. It depends on `@repo/workspace`'s surface contract but the surface itself stays pure workspace-domain (scene / selection / viewport / page / tool / awareness / variables — no commands, no AI). `apps/web` wires the two together at workspace bootstrap: a local `installAiFromEnv(surface)` helper maps `VITE_*_API_KEY` env vars to `@repo/ai`'s `AiProviders` shape and calls `installAi(surface, { providers })`. The library never sees Vite-specific names — apps can source keys from env, a server response, or a secrets manager. A conditional mount (`{env.MODE !== 'production' && <AiDevPanel />}`) renders the dev panel. A post-commit hook in this repo auto-bumps the submodule pointer whenever the AI side advances, so the host history stays in lock-step.
 
 ## Stack
 

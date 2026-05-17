@@ -34,7 +34,8 @@ import { presenceProvider } from '../engine/presenceProvider';
 import { attachSceneGraph } from '../stores/scene';
 import { useActivePageStore } from '../stores/activePage';
 import { attachSelectionPruning } from './selectionPruning';
-import { installAiFromVite } from '@repo/ai';
+import { installAi, type AiProviders } from '@repo/ai';
+import { env } from '@/env';
 import { createWorkspaceSurface } from '@/features/workspace-surface';
 
 type BootState =
@@ -97,7 +98,7 @@ async function bootstrapWorkspace(workspaceId: string): Promise<BootContext> {
 
     const workspaceController = new AbortController();
     const surface = createWorkspaceSurface(doc, presenceProvider, workspaceController.signal);
-    installAiFromVite(surface);
+    installAiFromEnv(surface);
 
     // Best-effort — the editor is still fully functional if this fails.
     await stampWorkspaceIndex(workspaceId);
@@ -129,6 +130,24 @@ async function bootstrapWorkspace(workspaceId: string): Promise<BootContext> {
     await doc.destroy().catch(() => {});
     throw err;
   }
+}
+
+/**
+ * Wire AI providers from apps/web's env. Library doesn't know what env vars
+ * exist or how they're sourced — apps/web maps `VITE_*_API_KEY` to the
+ * library's `AiProviders` shape and installs only when at least one key is
+ * present. In production builds Vite collapses `env.MODE` to `'production'`
+ * so the entire block tree-shakes out.
+ */
+function installAiFromEnv(surface: Parameters<typeof installAi>[0]): void {
+  if (env.MODE === 'production') return;
+  const providers: AiProviders = {};
+  if (env.VITE_MOONSHOT_API_KEY)  providers.moonshot  = { apiKey: env.VITE_MOONSHOT_API_KEY };
+  if (env.VITE_ANTHROPIC_API_KEY) providers.anthropic = { apiKey: env.VITE_ANTHROPIC_API_KEY };
+  if (env.VITE_OPENAI_API_KEY)    providers.openai    = { apiKey: env.VITE_OPENAI_API_KEY };
+  if (env.VITE_GOOGLE_API_KEY)    providers.google    = { apiKey: env.VITE_GOOGLE_API_KEY };
+  if (Object.keys(providers).length === 0) return;
+  installAi(surface, { providers });
 }
 
 /** Stamp the workspace index entry (created if missing). Best-effort. */
