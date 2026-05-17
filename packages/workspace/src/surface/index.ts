@@ -14,7 +14,6 @@ export type {
   ToolChangedEvent,
   PageChangedEvent,
   VariableChangedEvent,
-  CommandEvent,
   RemoteAwarenessEvent,
   SceneSnapshot,
   VariableView,

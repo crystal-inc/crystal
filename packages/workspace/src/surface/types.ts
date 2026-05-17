@@ -31,7 +31,6 @@ export interface ViewportChangedEvent { kind: 'viewportChanged'; viewport: { x: 
 export interface ToolChangedEvent { kind: 'toolChanged'; tool: { activeTool: string; activeSubTool: string | null } }
 export interface PageChangedEvent { kind: 'pageChanged'; activePageId: string }
 export interface VariableChangedEvent { kind: 'variableChanged'; setId: string; path: string; changeType: 'added' | 'changed' | 'removed' }
-export interface CommandEvent { kind: 'command'; name: string; payload?: unknown; userId?: UserId }
 export interface RemoteAwarenessEvent { kind: 'awareness'; userId: UserId; key: string; value: unknown }
 
 export interface WorkspaceEvents {
@@ -43,7 +42,6 @@ export interface WorkspaceEvents {
   toolChanged(opts?: SubscriptionOptions): AsyncIterable<ToolChangedEvent>;
   pageChanged(opts?: SubscriptionOptions): AsyncIterable<PageChangedEvent>;
   variableChanged(opts?: SubscriptionOptions): AsyncIterable<VariableChangedEvent>;
-  command(name: string, opts?: SubscriptionOptions): AsyncIterable<CommandEvent>;
   awareness(keyPattern: string, opts?: SubscriptionOptions): AsyncIterable<RemoteAwarenessEvent>;
 }
 
