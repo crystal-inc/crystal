@@ -95,14 +95,9 @@ async function bootstrapWorkspace(workspaceId: string): Promise<BootContext> {
   try {
     setCurrentDoc(doc);
 
-    // Wire the AI bridge — best-effort; editor works without it.
-    try {
-      const workspaceController = new AbortController();
-      const surface = createWorkspaceSurface(doc, presenceProvider, workspaceController.signal);
-      installAiFromVite(surface);
-    } catch (err) {
-      console.warn('[useBootstrapWorkspace] AI bridge setup failed', err);
-    }
+    const workspaceController = new AbortController();
+    const surface = createWorkspaceSurface(doc, presenceProvider, workspaceController.signal);
+    installAiFromVite(surface);
 
     // Best-effort — the editor is still fully functional if this fails.
     await stampWorkspaceIndex(workspaceId);
