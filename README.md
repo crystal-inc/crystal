@@ -17,9 +17,14 @@ apps/desktop          Electron wrapper for the web app
 
 @repo/typescript-config  Shared tsconfig
 @repo/eslint-config      Shared ESLint config
+
+@repo/ai              AI experiment platform — bridge, runtime (kinds/behaviors/store/commands),
+                      dev panel, LLM adapters, Vite proxy. Lives in `.private/designer-ai` as
+                      a separate sub-monorepo (private git submodule). Consumed by apps/web
+                      via installAiFromVite(surface). Workspace surface knows nothing about it.
 ```
 
-Dependencies flow downward. No package imports upward. `@repo/engine` has zero framework dependencies. `@repo/renderer` never knows Zustand or Yjs exists — it reads state through narrow interfaces. `@repo/workspace` owns the document lifecycle and all CRDT concerns. `apps/web` wires everything together.
+Dependencies flow downward. No package imports upward. `@repo/engine` has zero framework dependencies. `@repo/renderer` never knows Zustand or Yjs exists — it reads state through narrow interfaces. `@repo/workspace` owns the document lifecycle and all CRDT concerns. `apps/web` wires everything together. `@repo/ai` consumes a `WorkspaceSurface` from `@repo/workspace` and is the only package allowed to know about AI providers.
 
 ## What each layer owns
 
@@ -31,6 +36,7 @@ Dependencies flow downward. No package imports upward. `@repo/engine` has zero f
 | `@repo/renderer` | `CanvasEngine` orchestrator, plugin-based systems/interactions/renderers, per-node-type shape classes, `DirtyTracker` polling, `PresenceProvider` for gesture previews. |
 | `@repo/ui-kit` | Glass morphism containers, scrub input, color picker, drag system. Pure presentational — no state management. |
 | `apps/web` | Three-layer UI architecture (core hooks / compound components / templates), Zustand stores for per-user session state, React context for the `WorkspaceDoc`, variables UI, workspace picker. |
+| `@repo/ai` | Bridge contract consuming a `WorkspaceSurface`, experiment runtime with the kind × behavior plugin framework (toggle + choice kinds, cache + fake behaviors, generic KV store, programmatic command channel), tabbed dev panel (Experiments / Active / Records / Commands), LLM adapters, `installAi` / `installAiFromVite` entry points, `aiProxy` Vite plugin. Lives in `.private/designer-ai`. |
 
 ## Key architectural patterns
 
@@ -55,6 +61,10 @@ Every undoable write goes through `doc.labeledTransact('Action name', fn)`. The 
 ### Async doc factory
 
 `WorkspaceDoc.open(...)` is the only way to create a doc. It constructs, attaches persistence, awaits the initial sync, and seeds defaults only if the underlying IDB is empty — preventing duplicate-page accumulation on re-entry. Private constructor, public factory. A separate `@repo/workspace/testing` subpath provides `WorkspaceTesting.open(...)` for in-memory unit tests.
+
+### AI lives in a private sub-monorepo
+
+`@repo/ai` is a sub-monorepo in `.private/designer-ai` — its own pnpm workspace, its own Turborepo pipeline, its own README. It depends on `@repo/workspace`'s surface contract but the surface itself stays pure workspace-domain (scene / selection / viewport / page / tool / awareness / variables — no commands, no AI). `apps/web` wires the two together with one line at workspace bootstrap (`installAiFromVite(surface)`) and one conditional mount (`{env.MODE !== 'production' && <AiDevPanel />}`). A post-commit hook in this repo auto-bumps the submodule pointer whenever the AI side advances, so the host history stays in lock-step.
 
 ## Stack
 
@@ -98,6 +108,8 @@ Each package has a technical README with folder layout, public API, and house ru
 - [`packages/shared`](packages/shared/README.md)
 - [`apps/web`](apps/web/README.md)
 - [`apps/desktop`](apps/desktop/README.md)
+- [`.private/designer-ai`](.private/designer-ai/README.md) — AI sub-monorepo (`@repo/ai`)
+- [`.private/designer-ai/packages/ai`](.private/designer-ai/packages/ai/README.md) — `@repo/ai` package reference
 
 ## House rules
 
