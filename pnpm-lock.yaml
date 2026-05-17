@@ -335,6 +335,9 @@ importers:
       '@repo/engine':
         specifier: workspace:*
         version: link:../engine
+      '@repo/shared':
+        specifier: workspace:*
+        version: link:../shared
       '@repo/workspace':
         specifier: workspace:*
         version: link:../workspace
