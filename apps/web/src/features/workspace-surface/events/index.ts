@@ -8,9 +8,6 @@ import { createViewportEvents } from './viewport';
 import { createToolEvents } from './tool';
 import { createPageEvents } from './page';
 import { createAwarenessEvents } from './awareness';
-import { createCommandEvents, emitCommand } from './commands';
-
-export { emitCommand };
 
 export function createWorkspaceEvents(doc: WorkspaceDoc, _presence: PresenceProvider): WorkspaceEvents {
   return {
@@ -21,6 +18,5 @@ export function createWorkspaceEvents(doc: WorkspaceDoc, _presence: PresenceProv
     ...createToolEvents(),
     ...createPageEvents(),
     ...createAwarenessEvents(),
-    ...createCommandEvents(),
   };
 }
