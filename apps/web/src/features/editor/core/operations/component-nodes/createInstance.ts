@@ -8,10 +8,20 @@ import { findFrameAtPoint, isInsideComponent } from '@repo/engine/scene';
 import { getParentWorldOffset } from '@repo/engine/geometry';
 
 /**
- * Synchronous core — all the actual work is synchronous store mutations.
- * Exported for the renderer's `CanvasStateProvider.createInstance` adapter
- * which must satisfy a synchronous interface. The canonical async wrapper
- * below delegates here.
+ * Canonical createInstance — exported in TWO forms because the renderer's
+ * `CanvasStateProvider.createInstance` adapter (called from gesture handlers
+ * inside a `state.commit` atomic context) needs the sync version, while the
+ * surface contract (`WorkspaceActions.createInstance`) needs the async
+ * atomic-wrapped version for plugins.
+ *
+ * Logic lives in `createInstanceSync` (which IS the internal logic — it's
+ * exported because the renderer adapter needs it). `createInstance` is a
+ * thin async wrapper that adds the atomic boundary for plugin callers.
+ *
+ * No `_createInstance` underscore-internal helper — `createInstanceSync`
+ * already plays that role, just exported with `Sync` suffix for adapter
+ * discovery. This is the only op with this split; all others use the
+ * standard `_op` (internal) + `op` (atomic wrapper) convention.
  */
 export function createInstanceSync(
   input: CreateInstanceInput,
@@ -91,5 +101,5 @@ export async function createInstance(
   if (!doc) {
     return { ok: false, error: { code: 'no-doc', message: 'No active workspace document' } };
   }
-  return doc.atomic('Create instance', async () => createInstanceSync(input));
+  return doc.atomic('Create instance', () => createInstanceSync(input));
 }

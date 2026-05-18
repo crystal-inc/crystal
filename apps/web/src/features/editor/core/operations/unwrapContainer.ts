@@ -6,6 +6,26 @@ import { unwrapContainer as engineUnwrapContainer } from '@repo/engine/operation
 import { getParentingConfig } from '@repo/engine/nodes';
 
 /**
+ * Internal logic for unwrapContainer — pure work, no atomic boundary.
+ * Use `unwrapContainer` (without underscore) from external callers.
+ */
+async function _unwrapContainer(input: UnwrapContainerInput): Promise<OperationResult<{ childIds: NodeId[] }>> {
+  try {
+    const graph = requireGraph();
+    const promoted: NodeId[] = [];
+    for (const id of input.nodeIds) {
+      const node = graph.getNode(id);
+      if (!node || !getParentingConfig(node).unwrappable) continue;
+      const result = engineUnwrapContainer(graph, id);
+      if (result) promoted.push(...(result as NodeId[]));
+    }
+    return { ok: true, data: { childIds: promoted } };
+  } catch (e) {
+    return { ok: false, error: { code: 'unwrap-failed', message: e instanceof Error ? e.message : String(e) } };
+  }
+}
+
+/**
  * Canonical unwrapContainer — multi-target. For each given id, promotes the
  * container's children to its parent (preserving world positions) then removes
  * the container. Non-unwrappable nodes are skipped silently — callers gate
@@ -21,19 +41,5 @@ export async function unwrapContainer(input: UnwrapContainerInput): Promise<Oper
   if (!doc) {
     return { ok: false, error: { code: 'no-doc', message: 'No active workspace document' } };
   }
-  return doc.atomic('Ungroup', async () => {
-    try {
-      const graph = requireGraph();
-      const promoted: NodeId[] = [];
-      for (const id of input.nodeIds) {
-        const node = graph.getNode(id);
-        if (!node || !getParentingConfig(node).unwrappable) continue;
-        const result = engineUnwrapContainer(graph, id);
-        if (result) promoted.push(...(result as NodeId[]));
-      }
-      return { ok: true, data: { childIds: promoted } };
-    } catch (e) {
-      return { ok: false, error: { code: 'unwrap-failed', message: e instanceof Error ? e.message : String(e) } };
-    }
-  });
+  return doc.atomic('Ungroup', () => _unwrapContainer(input));
 }
