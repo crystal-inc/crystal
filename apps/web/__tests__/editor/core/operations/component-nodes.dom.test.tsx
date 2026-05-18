@@ -52,6 +52,59 @@ describe('component-nodes (canonical)', () => {
     expect(r.error?.code).toBe('no-selection');
   });
 
+  it('createComponent blocks a single section — sections are not componentable', async () => {
+    const { doc } = await renderWithDoc(<div />);
+    const page = doc.getPages()[0]!;
+    useSceneStore.setState({ graph: page.sceneGraph } as any);
+
+    const s = await insertNode({
+      parentId: null,
+      node: {
+        type: 'section',
+        components: { transform: { x: 0, y: 0, width: 400, height: 400, rotation: 0 } },
+      } as never,
+    });
+    expect(s.ok).toBe(true);
+
+    const r = await createComponent({ nodeIds: [s.data!.nodeId] });
+    expect(r.ok).toBe(false);
+    expect(r.error?.code).toBe('not-componentable');
+  });
+
+  it('createComponent blocks a mixed selection containing a section — atomic: whole op rejected', async () => {
+    const { doc } = await renderWithDoc(<div />);
+    const page = doc.getPages()[0]!;
+    useSceneStore.setState({ graph: page.sceneGraph } as any);
+
+    const f = await insertNode({
+      parentId: null,
+      node: {
+        type: 'frame',
+        components: { transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 } },
+      } as never,
+    });
+    const s = await insertNode({
+      parentId: null,
+      node: {
+        type: 'section',
+        components: { transform: { x: 200, y: 0, width: 400, height: 400, rotation: 0 } },
+      } as never,
+    });
+
+    const r = await createComponent({ nodeIds: [f.data!.nodeId, s.data!.nodeId] });
+    expect(r.ok).toBe(false);
+    expect(r.error?.code).toBe('not-componentable');
+
+    // Atomicity: frame must NOT have been wrapped into a componentSet — original
+    // root state preserved (both nodes still at root, no componentSet created).
+    const rootIds = page.sceneGraph.getRootIds();
+    expect(rootIds).toContain(f.data!.nodeId);
+    expect(rootIds).toContain(s.data!.nodeId);
+    const fNode = page.sceneGraph.getNode(f.data!.nodeId)!;
+    expect(hasComponent(fNode, 'component')).toBe(false);
+    expect(hasComponent(fNode, 'componentSet')).toBe(false);
+  });
+
   it('addVariant clones the last variant into the set', async () => {
     const { doc } = await renderWithDoc(<div />);
     const page = doc.getPages()[0]!;

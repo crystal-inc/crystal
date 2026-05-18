@@ -9,6 +9,7 @@ import {
 import { NODE_TYPE_CONFIG } from './typeRegistry';
 import type {
   AutoLayoutConfig,
+  ComponentSystemConfig,
   CreationConfig,
   EditingConfig,
   GeometryConfig,
@@ -48,6 +49,10 @@ export function getEditingConfigByType(type: NodeType): EditingConfig {
 
 export function getParentingConfigByType(type: NodeType): ParentingConfig {
   return NODE_TYPE_CONFIG[type].parenting;
+}
+
+export function getComponentSystemConfig(node: BaseNode): ComponentSystemConfig {
+  return NODE_TYPE_CONFIG[node.type].componentSystem;
 }
 
 // ── Derived predicates ──────────────────────────────────────────

@@ -286,6 +286,7 @@ Per-node-type and per-component behavior is declarative — two registries plus 
 | `creation`   | `mode`                        | `'drag' \| 'point-to-point' \| 'click'` — how `CreationHandler` builds it. |
 | `creation`   | `clearsFillsWhenUsedAsWrapper`| When this type is created via `wrapInContainer`, clear its default fills so it's transparent around content. Frame: true (white fill would obscure wrapped children). Section: false (keeps its subtle background). |
 | `editing`    | `textEditable`                | Double-click enters text editing. |
+| `componentSystem` | `componentable`          | Can this type be turned into a component via `createComponent`? Default: true. Section: false — the componentSet wrapper is always a frame, and section's `allowedParentTypes: ['section']` rejects frame parents, so the engine would fail mid-wrap anyway; this flag lets the surface op reject upfront with a clear error. |
 
 Defaults live in `defaults.ts` (`DEFAULT_NODE_TYPE_CONFIG`). Each entry uses `defineNodeType({ … })` which deep-merges overrides onto the default, so registry entries only spell out what differs:
 
@@ -305,6 +306,7 @@ section: defineNodeType({
     absorbsSiblingsOnPlace: true,
     unwrappable: true,
   },
+  componentSystem: { componentable: false },
 }),
 ```
 
@@ -331,6 +333,7 @@ import {
   getHitTestConfig, getParentingConfig, getParentingConfigByType,
   getGeometryConfig, getAutoLayoutConfig,
   getCreationConfigByType, getEditingConfig,
+  getComponentSystemConfig,
   isInertContainer, canAcceptChild,
 } from '@repo/engine/nodes';
 
@@ -344,6 +347,7 @@ getAutoLayoutConfig(node).participates              // auto-layout skip
 getCreationConfigByType(type).mode                  // CreationHandler dispatch
 getCreationConfigByType(type).clearsFillsWhenUsedAsWrapper
 getEditingConfig(node).textEditable                 // double-click → edit
+getComponentSystemConfig(node).componentable        // createComponent gate (section: false)
 isInertContainer(node)                              // any inertContainer flag set
 ```
 

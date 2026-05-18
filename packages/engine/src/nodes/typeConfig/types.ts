@@ -59,6 +59,17 @@ export interface EditingConfig {
   textEditable: boolean;
 }
 
+export interface ComponentSystemConfig {
+  /** Can this type be turned into a component via `createComponent`? Sections
+   *  are excluded because the engine wraps the component node inside a
+   *  componentSet frame, and section's `allowedParentTypes: ['section']`
+   *  rejects frame parents — making a section component would fail at the
+   *  parenting layer anyway. Surfacing this as an explicit flag lets the
+   *  surface op gate upfront with a clear error rather than failing inside
+   *  `wrapInContainer`. */
+  componentable: boolean;
+}
+
 export interface NodeTypeConfig {
   hitTest: HitTestConfig;
   parenting: ParentingConfig;
@@ -66,6 +77,7 @@ export interface NodeTypeConfig {
   autoLayout: AutoLayoutConfig;
   creation: CreationConfig;
   editing: EditingConfig;
+  componentSystem: ComponentSystemConfig;
 }
 
 // ── Per-component config ────────────────────────────────────────
