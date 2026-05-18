@@ -4,11 +4,42 @@ set -euo pipefail
 # Bootstrap AI experiment platform: submodule at .private/, symlink at packages/ai,
 # auto-bump git hook, pnpm install. Idempotent — safe to run multiple times.
 #
-# Requires AI_REPO_URL to be set — either as a shell env var or a GitHub Actions secret
-# mapped to the environment. Example: AI_REPO_URL=git@github.com:your-org/designer-ai.git
+# AI submodule URL is resolved (in priority order):
+#   1. $AI_REPO_URL environment variable (CI / one-off override)
+#   2. `gh variable get DESIGNER_AI_REPO_NAME` (zero setup once gh CLI is authed)
+# The script fails with instructions if neither is available.
 
-REPO_URL="${AI_REPO_URL:?Set AI_REPO_URL env var or a GitHub Actions secret to the submodule clone URL}"
 SUBMODULE_PATH=".private/designer-ai"
+
+# Resolve the AI submodule clone URL.
+REPO_URL=""
+
+if [ -n "${AI_REPO_URL:-}" ]; then
+  REPO_URL="$AI_REPO_URL"
+  echo "→ Using AI_REPO_URL from environment"
+elif command -v gh >/dev/null 2>&1; then
+  GH_VAR_OUTPUT="$(gh variable get DESIGNER_AI_REPO_NAME 2>/dev/null)" || true
+  if [ -n "$GH_VAR_OUTPUT" ]; then
+    REPO_URL="git@github.com:${GH_VAR_OUTPUT}.git"
+    echo "→ Resolved AI repo URL via gh variable: $REPO_URL"
+  fi
+fi
+
+if [ -z "$REPO_URL" ]; then
+  cat <<'EOF' >&2
+✗ Cannot determine the AI submodule URL.
+
+Either:
+  (a) Install gh CLI and authenticate — the script will read the
+      DESIGNER_AI_REPO_NAME variable from this repo's Actions settings:
+        brew install gh && gh auth login
+
+  (b) Set AI_REPO_URL explicitly before running:
+        export AI_REPO_URL=git@github.com:OWNER/REPO.git
+EOF
+  exit 1
+fi
+
 SYMLINK_PATH="packages/ai"
 SYMLINK_TARGET="../.private/designer-ai/packages/ai"
 
@@ -18,13 +49,18 @@ cd "$(git rev-parse --show-toplevel)"
 # for standalone use; we don't want that initialized inside designer's context.
 git config submodule.recurse false
 
-# Add submodule at .private/designer-ai if not present.
-if [ ! -f .gitmodules ] || ! grep -q "$SUBMODULE_PATH" .gitmodules 2>/dev/null; then
+# Add or initialize the submodule.
+if [ ! -f .gitmodules ] || ! grep -q "path = $SUBMODULE_PATH" .gitmodules 2>/dev/null; then
+  # No .gitmodules entry — fresh add.
   echo "→ Adding submodule at $SUBMODULE_PATH"
   mkdir -p .private
   git submodule add "$REPO_URL" "$SUBMODULE_PATH"
 else
-  echo "✓ Submodule already exists at $SUBMODULE_PATH"
+  # .gitmodules already lists the submodule (possibly with a PLACEHOLDER url).
+  # Override the URL in local git config and sync so `git submodule update` uses it.
+  echo "→ Pointing local submodule config at $REPO_URL"
+  git config "submodule.${SUBMODULE_PATH}.url" "$REPO_URL"
+  git submodule sync "$SUBMODULE_PATH"
 fi
 
 # Make git status ignore working tree changes inside the AI submodule — only SHA
