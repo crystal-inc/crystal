@@ -43,6 +43,11 @@ export class AtomicContext {
     readonly label: string,
     private readonly doc: WorkspaceDoc,
     broadcaster: OutboundUpdateBroadcaster | null = null,
+    /** Direct (un-patched) undo function. `attachAtomic` captures the base
+     *  method before monkey-patching `doc.undo.undo` for the queue, then
+     *  passes it here so rollback can undo synchronously without re-entering
+     *  the queue and causing an infinite loop. */
+    private readonly baseUndo: (() => void) | null = null,
   ) {
     this.localOrigin = { kind: 'local', label, host: doc };
     this.networkBuffer = new NetworkUpdateBuffer(doc.ydoc, broadcaster, doc);
@@ -80,8 +85,12 @@ export class AtomicContext {
     // Buffers stay active during undo() so inverse Yjs updates are captured
     // alongside the originals; both are discarded together so peers/IDB
     // never see any byte from the failed atomic.
+    // Use baseUndo (pre-patch) when available so the loop doesn't re-enter
+    // the ActionQueue — the queue-patched doc.undo.undo() is async and would
+    // cause undoStackLength to never decrease, producing an infinite loop.
+    const doUndo = this.baseUndo ?? (() => this.doc.undo.undo());
     while (this.doc.undo.undoStackLength > this.baselineUndoStackLen) {
-      this.doc.undo.undo();
+      doUndo();
     }
     this.doc.undo.clearRedo();
     this.networkBuffer.discard();

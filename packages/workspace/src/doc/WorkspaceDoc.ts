@@ -22,6 +22,7 @@ import { VariableStore, SET_VARIABLES } from '@repo/engine/variables';
 import { WorkspacePage } from './WorkspacePage';
 import { createRefCountedPool } from '@repo/shared';
 import { transact, type LocalOrigin } from '@repo/engine/scene';
+import { attachAtomic } from '../atomic/attachAtomic';
 import { indexAfter } from '@repo/engine/scene';
 import {
   COMPONENT_SET_DEFAULT_VARIANT_ID,
@@ -101,6 +102,10 @@ export class WorkspaceDoc {
   readonly bindingIndex: VariableBindingIndex;
   readonly componentRegistry: ComponentRegistry;
   readonly variableStore: VariableStore;
+
+  /** Run a labeled atomic action — see `src/atomic/attachAtomic.ts`. The
+   *  implementation is installed by `attachAtomic(this)` in the constructor. */
+  atomic!: <T>(label: string, fn: () => T | Promise<T>) => Promise<T>;
 
   private _undo: Undo | null = null;
   /** Y.UndoManager wrapper. Available after the constructor returns; during
@@ -260,6 +265,9 @@ export class WorkspaceDoc {
       yCanvasBackground as Y.AbstractType<unknown>,
     ];
     this._undo = new Undo(scope, this);
+
+    // Install `.atomic` and wrap `undo.undo` / `undo.redo` into the queue.
+    attachAtomic(this);
 
     // IMPORTANT: we do NOT seed the doc in the constructor. Seeding must
     // happen AFTER `attachPersistence` has synced the IndexedDB state, so
