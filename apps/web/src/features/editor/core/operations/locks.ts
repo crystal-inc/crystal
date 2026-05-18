@@ -19,7 +19,7 @@
  * Adding new locks: extend LockKind in store/frameLock.ts, add check sites as needed.
  */
 
-import type { OperationResult } from '@repo/workspace/surface';
+import type { OperationResult, NodeLockInput } from '@repo/workspace/surface';
 import type { NodeId } from '@repo/engine/nodes';
 import { useFrameLockStore } from '@/features/editor/core/stores/frameLock';
 import { requireGraph } from '@/features/editor/core/stores/scene';
@@ -36,7 +36,7 @@ export { useFrameLockStore };
  *
  * Call after reparenting a node away from a frame via the layers panel.
  */
-export async function setEscapeLock(input: { nodeId: NodeId; parentId: NodeId }): Promise<OperationResult> {
+export async function setEscapeLock(input: NodeLockInput): Promise<OperationResult> {
   try {
     const graph = requireGraph();
     const itemBounds = getNodeWorldBounds(graph, input.nodeId);
@@ -59,7 +59,7 @@ export async function setEscapeLock(input: { nodeId: NodeId; parentId: NodeId })
  *
  * Call after reparenting a node into a frame via the layers panel.
  */
-export async function setEnterLock(input: { nodeId: NodeId; parentId: NodeId }): Promise<OperationResult> {
+export async function setEnterLock(input: NodeLockInput): Promise<OperationResult> {
   try {
     const graph = requireGraph();
     const itemBounds = getNodeWorldBounds(graph, input.nodeId);
