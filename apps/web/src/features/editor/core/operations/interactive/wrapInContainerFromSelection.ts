@@ -7,7 +7,7 @@ import { wrapInContainer } from '@/features/editor/core/operations/wrapInContain
  * store and delegates to the canonical wrapInContainer op, then sets selection
  * to the new container.
  *
- * Note: not wrapped in `doc.labeledTransact` — see applyAutoLayoutFromSelection
+ * Note: not wrapped in `doc.labeledTransact` — see toggleAutoLayoutFromSelection
  * for the labeledTransact + async-fn limitation. Pre-existing pattern.
  */
 export async function wrapInContainerFromSelection(type: 'frame' | 'section' = 'frame'): Promise<void> {
