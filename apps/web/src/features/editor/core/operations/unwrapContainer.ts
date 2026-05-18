@@ -34,7 +34,7 @@ async function _unwrapContainer(input: UnwrapContainerInput): Promise<OperationR
  *
  * Returns the aggregated list of promoted child ids across all unwrapped
  * containers. Does NOT wrap in a transaction — callers (e.g. the
- * `unwrapContainerFromSelection` UI wrapper) own the labeledTransact boundary.
+ * `unwrapContainerFromSelection` UI wrapper) own the `doc.atomic` boundary.
  */
 export async function unwrapContainer(input: UnwrapContainerInput): Promise<OperationResult<{ childIds: NodeId[] }>> {
   const doc = getCurrentDoc();
