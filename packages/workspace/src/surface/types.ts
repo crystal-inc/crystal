@@ -105,7 +105,7 @@ export interface InsertNodeAtPointInput {
   worldY: number;
   node: Partial<BaseNode> & { type: BaseNode['type'] };
 }
-export interface CreateFrameWithPresetInput {
+export interface CreatePresetFrameInput {
   preset: { name: string; width: number; height: number };
   position: { x: number; y: number };
 }
@@ -127,19 +127,22 @@ export interface ConvertNodeTypeInput {
 export interface UnwrapContainerInput {
   readonly nodeIds: readonly NodeId[];
 }
+/** Shared by `setEscapeLock` / `setEnterLock` — the locked node and the frame
+ *  parent that holds the lock. */
+export interface NodeLockInput { nodeId: NodeId; parentId: NodeId }
 
 export type Operation =
   | { kind: 'insertNode'; input: InsertNodeInput }
   | { kind: 'insertNodeAtPoint'; input: InsertNodeAtPointInput }
-  | { kind: 'createFrameWithPreset'; input: CreateFrameWithPresetInput }
+  | { kind: 'createPresetFrame'; input: CreatePresetFrameInput }
   | { kind: 'moveNode'; input: MoveNodeInput }
   | { kind: 'wrapInContainer'; input: WrapInContainerInput }
   | { kind: 'unwrapContainer'; input: UnwrapContainerInput }
   | { kind: 'addAutoLayoutToFrame'; input: AutoLayoutInput }
   | { kind: 'removeAutoLayoutFromFrame'; input: { frameId: NodeId } }
   | { kind: 'toggleAutoLayout'; input: ToggleAutoLayoutInput }
-  | { kind: 'setEscapeLock'; input: { nodeId: NodeId; parentId: NodeId } }
-  | { kind: 'setEnterLock'; input: { nodeId: NodeId; parentId: NodeId } }
+  | { kind: 'setEscapeLock'; input: NodeLockInput }
+  | { kind: 'setEnterLock'; input: NodeLockInput }
   | { kind: 'clearLocks'; input: { nodeId: NodeId } }
   | { kind: 'createComponent'; input: CreateComponentInput }
   | { kind: 'addVariant'; input: { setId: NodeId } }
@@ -152,14 +155,14 @@ export type Operation =
 export interface WorkspaceActions {
   insertNode(input: InsertNodeInput): Promise<OperationResult<{ nodeId: NodeId }>>;
   insertNodeAtPoint(input: InsertNodeAtPointInput): Promise<OperationResult<{ nodeId: NodeId }>>;
-  createFrameWithPreset(input: CreateFrameWithPresetInput): Promise<OperationResult<{ frameId: NodeId }>>;
+  createPresetFrame(input: CreatePresetFrameInput): Promise<OperationResult<{ frameId: NodeId }>>;
   moveNode(input: MoveNodeInput): Promise<OperationResult>;
   wrapInContainer(input: WrapInContainerInput): Promise<OperationResult<{ containerId: NodeId }>>;
   addAutoLayoutToFrame(input: AutoLayoutInput): Promise<OperationResult>;
   removeAutoLayoutFromFrame(input: { frameId: NodeId }): Promise<OperationResult>;
   toggleAutoLayout(input: ToggleAutoLayoutInput): Promise<OperationResult<{ frameIds: NodeId[] }>>;
-  setEscapeLock(input: { nodeId: NodeId; parentId: NodeId }): Promise<OperationResult>;
-  setEnterLock(input: { nodeId: NodeId; parentId: NodeId }): Promise<OperationResult>;
+  setEscapeLock(input: NodeLockInput): Promise<OperationResult>;
+  setEnterLock(input: NodeLockInput): Promise<OperationResult>;
   clearLocks(input: { nodeId: NodeId }): Promise<OperationResult>;
   createComponent(input: CreateComponentInput): Promise<OperationResult<{ setId: NodeId; variantIds: NodeId[] }>>;
   addVariant(input: { setId: NodeId }): Promise<OperationResult<{ variantId: NodeId }>>;

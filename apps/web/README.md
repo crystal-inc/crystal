@@ -46,7 +46,7 @@ src/
 │   │   │   ├── operations/         — pure surface ops (typed input + OperationResult envelope, no UI state reads)
 │   │   │   │   ├── insertNode.ts                — pure (parentId, node)
 │   │   │   │   ├── insertNodeAtPoint.ts         — coord-based parent finder (drag-drop/paste/click)
-│   │   │   │   ├── createFrameWithPreset.ts     — preset → frame at explicit position
+│   │   │   │   ├── createPresetFrame.ts         — preset → frame at explicit position
 │   │   │   │   ├── wrapInContainer.ts, unwrapContainer.ts (multi-target nodeIds[])
 │   │   │   │   ├── toggleAutoLayout.ts          — Shift+A semantic (multi-target smart toggle; absorbs prior single-frame version)
 │   │   │   │   ├── convertNodeType.ts (multi-target)
@@ -55,7 +55,7 @@ src/
 │   │   │   │   ├── component-nodes/       — createComponent, addVariant, createInstance, detachInstance
 │   │   │   │   ├── variables/             — bind/unbind, apply
 │   │   │   │   └── interactive/           — THIN UI wrappers (read selection/viewport, delegate to surface op)
-│   │   │   │       ├── createFrameFromPreset.ts              — reads viewport, calls createFrameWithPreset
+│   │   │   │       ├── createPresetFrameFromViewport.ts      — reads viewport, calls createPresetFrame
 │   │   │   │       ├── createComponentFromSelection.ts       — ⌥⌘K
 │   │   │   │       ├── wrapInContainerFromSelection.ts       — canvas menu "Wrap in frame/section"
 │   │   │   │       ├── unwrapContainerFromSelection.ts       — Cmd+Backspace ungroup, canvas menu "Ungroup"

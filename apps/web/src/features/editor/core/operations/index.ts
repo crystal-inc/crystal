@@ -8,7 +8,7 @@ import type { Operation, OperationResult } from '@repo/workspace/surface';
 
 import { insertNode } from './insertNode';
 import { insertNodeAtPoint } from './insertNodeAtPoint';
-import { createFrameWithPreset } from './createFrameWithPreset';
+import { createPresetFrame } from './createPresetFrame';
 import { moveNode } from './moveNode';
 import { wrapInContainer } from './wrapInContainer';
 import { unwrapContainer } from './unwrapContainer';
@@ -28,7 +28,7 @@ async function dispatch(op: Operation): Promise<OperationResult> {
   switch (op.kind) {
     case 'insertNode': return insertNode(op.input);
     case 'insertNodeAtPoint': return insertNodeAtPoint(op.input);
-    case 'createFrameWithPreset': return createFrameWithPreset(op.input);
+    case 'createPresetFrame': return createPresetFrame(op.input);
     case 'moveNode': return moveNode(op.input);
     case 'wrapInContainer': return wrapInContainer(op.input);
     case 'unwrapContainer': return unwrapContainer(op.input);
@@ -55,7 +55,7 @@ async function dispatch(op: Operation): Promise<OperationResult> {
 export {
   insertNode,
   insertNodeAtPoint,
-  createFrameWithPreset,
+  createPresetFrame,
   moveNode,
   wrapInContainer,
   unwrapContainer,

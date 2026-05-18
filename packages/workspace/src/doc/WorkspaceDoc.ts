@@ -316,6 +316,18 @@ export class WorkspaceDoc {
    * Industry-standard pattern (CodeMirror/ProseMirror transaction meta).
    * A step boundary is forced via `stopCapturing()` so this mutation
    * doesn't coalesce with whatever was captured immediately before.
+   *
+   * TODO: make `labeledTransact` async-aware. Yjs `transact()` is sync and
+   * the origin is removed in `finally` immediately after the sync portion
+   * of `fn` returns — passing an `async` fn means only mutations BEFORE its
+   * first `await` are inside the Yjs transaction. Subsequent awaited writes
+   * end up in separate (unlabeled) transactions, breaking single-undo
+   * grouping for multi-step async ops. Today's interactive `*FromSelection`
+   * wrappers therefore SKIP labeledTransact wrapping (each sub-op creates
+   * its own Yjs txn, multi-step is multiple undo entries). Fix shape: keep
+   * `addTrackedOrigin` outside `transact()`, run async `fn`, remove origin
+   * on resolve — internal engine `transact(ydoc, origin, …)` calls still
+   * pick up the global tracking via UndoManager's set.
    */
   labeledTransact<T>(label: string, fn: () => T): T {
     const origin: LocalOrigin = { kind: 'local', label, host: this };

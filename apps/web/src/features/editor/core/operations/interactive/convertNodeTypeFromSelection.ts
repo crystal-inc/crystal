@@ -10,8 +10,8 @@ import { convertNodeType } from '@/features/editor/core/operations/convertNodeTy
  * Used by both "Convert to frame" and "Convert to section" menu items —
  * each passes its own target type.
  *
- * Note: not wrapped in `doc.labeledTransact` — see toggleAutoLayoutFromSelection
- * for the labeledTransact + async-fn limitation. Pre-existing pattern.
+ * Not wrapped in `doc.labeledTransact` — see the TODO on
+ * `WorkspaceDoc.labeledTransact` for the async-aware fix.
  */
 export async function convertNodeTypeFromSelection(targetType: BaseNode['type']): Promise<void> {
   const { selectedIds } = useSelectionStore.getState();
