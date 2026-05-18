@@ -45,7 +45,8 @@ src/
 │   │   │   │   └── useWorkspace.ts — workspace + cross-workspace index
 │   │   │   ├── operations/         — pure scene ops (typed input + OperationResult envelope, no Zustand reads)
 │   │   │   │   ├── insertNode.ts            — wraps engine's createNode + addNode + maybeAbsorbAfterPlace
-│   │   │   │   ├── wrapInContainer.ts, unwrapContainer.ts (multi-target nodeIds[])
+│   │   │   │   ├── wrapInContainer.ts, unwrapContainer.ts, wrapInAutoLayoutFrame.ts (multi-target nodeIds[])
+│   │   │   │   ├── convertNodeType.ts (multi-target)
 │   │   │   │   ├── addAutoLayoutToFrame.ts, removeAutoLayoutFromFrame.ts, toggleAutoLayout.ts
 │   │   │   │   ├── convertNodeType.ts, locks.ts
 │   │   │   │   ├── component-nodes/       — createComponent, addVariant, createInstance, detachInstance
@@ -56,8 +57,7 @@ src/
 │   │   │   │       ├── createComponentFromSelection.ts       — ⌥⌘K
 │   │   │   │       ├── wrapInContainerFromSelection.ts       — canvas menu "Wrap in frame/section"
 │   │   │   │       ├── unwrapContainerFromSelection.ts       — Cmd+Backspace ungroup, canvas menu "Ungroup"
-│   │   │   │       ├── convertSelectionToFrame.ts            — canvas menu "Convert to frame"
-│   │   │   │       ├── convertSelectionToSection.ts          — canvas menu "Convert to section"
+│   │   │   │       ├── convertNodeTypeFromSelection.ts       — canvas menu "Convert to frame/section" (single wrapper, type arg)
 │   │   │   │       └── toggleAutoLayoutFromSelection.ts      — Shift+A (single/multi + primitive wrapping + layout inference)
 │   │   │   ├── utils/              — pure utilities (imagePicker, LayerDragController)
 │   │   │   ├── engine/             — PixiJS bridge

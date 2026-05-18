@@ -9,6 +9,7 @@ import type { Operation, OperationResult } from '@repo/workspace/surface';
 import { insertNode } from './insertNode';
 import { moveNode } from './moveNode';
 import { wrapInContainer } from './wrapInContainer';
+import { wrapInAutoLayoutFrame } from './wrapInAutoLayoutFrame';
 import { unwrapContainer } from './unwrapContainer';
 import { addAutoLayoutToFrame } from './addAutoLayoutToFrame';
 import { removeAutoLayoutFromFrame } from './removeAutoLayoutFromFrame';
@@ -20,13 +21,14 @@ import { createInstance } from './component-nodes/createInstance';
 import { detachInstance } from './component-nodes/detachInstance';
 import { applyVariable } from './variables/applyVariable';
 import { clearVariableBinding } from './variables/clearVariableBinding';
-import { convertNodeType, canConvertNodeType } from './convertNodeType';
+import { convertNodeType } from './convertNodeType';
 
 async function dispatch(op: Operation): Promise<OperationResult> {
   switch (op.kind) {
     case 'insertNode': return insertNode(op.input);
     case 'moveNode': return moveNode(op.input);
     case 'wrapInContainer': return wrapInContainer(op.input);
+    case 'wrapInAutoLayoutFrame': return wrapInAutoLayoutFrame(op.input);
     case 'unwrapContainer': return unwrapContainer(op.input);
     case 'addAutoLayoutToFrame': return addAutoLayoutToFrame(op.input);
     case 'removeAutoLayoutFromFrame': return removeAutoLayoutFromFrame(op.input);
@@ -52,6 +54,7 @@ export {
   insertNode,
   moveNode,
   wrapInContainer,
+  wrapInAutoLayoutFrame,
   unwrapContainer,
   addAutoLayoutToFrame,
   removeAutoLayoutFromFrame,
@@ -66,6 +69,5 @@ export {
   applyVariable,
   clearVariableBinding,
   convertNodeType,
-  canConvertNodeType,
   dispatch,
 };

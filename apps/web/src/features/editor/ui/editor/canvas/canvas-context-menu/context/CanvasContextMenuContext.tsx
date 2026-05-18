@@ -6,8 +6,7 @@ import { useSelectionStore } from '@/features/editor/core/stores/selection';
 import { useSceneStore } from '@/features/editor/core/stores/scene';
 import { wrapInContainerFromSelection } from '@/features/editor/core/operations/interactive/wrapInContainerFromSelection';
 import { unwrapContainerFromSelection } from '@/features/editor/core/operations/interactive/unwrapContainerFromSelection';
-import { convertSelectionToFrame } from '@/features/editor/core/operations/interactive/convertSelectionToFrame';
-import { convertSelectionToSection } from '@/features/editor/core/operations/interactive/convertSelectionToSection';
+import { convertNodeTypeFromSelection } from '@/features/editor/core/operations/interactive/convertNodeTypeFromSelection';
 
 interface State {
   ids: readonly string[];
@@ -75,8 +74,8 @@ export function CanvasContextMenuProvider({ children }: { children: ReactNode })
 
   const actions: Actions = {
     wrapInContainer: () => wrapInContainerFromSelection('frame'),
-    convertToSection: () => convertSelectionToSection(),
-    convertToFrame: () => convertSelectionToFrame(),
+    convertToSection: () => convertNodeTypeFromSelection('section'),
+    convertToFrame: () => convertNodeTypeFromSelection('frame'),
     ungroup: () => unwrapContainerFromSelection(),
   };
 

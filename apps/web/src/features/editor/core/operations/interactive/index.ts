@@ -3,6 +3,5 @@ export { wrapInContainerFromSelection } from './wrapInContainerFromSelection';
 export { unwrapContainerFromSelection } from './unwrapContainerFromSelection';
 export { toggleAutoLayoutFromSelection } from './toggleAutoLayoutFromSelection';
 export { createComponentFromSelection } from './createComponentFromSelection';
-export { convertSelectionToFrame } from './convertSelectionToFrame';
-export { convertSelectionToSection } from './convertSelectionToSection';
+export { convertNodeTypeFromSelection } from './convertNodeTypeFromSelection';
 export { createFrameFromPreset } from './createFrameFromPreset';

@@ -25,6 +25,7 @@ export type {
   InsertNodeInput,
   MoveNodeInput,
   WrapInContainerInput,
+  WrapInAutoLayoutFrameInput,
   AutoLayoutInput,
   CreateComponentInput,
   CreateInstanceInput,
