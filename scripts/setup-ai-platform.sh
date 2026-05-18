@@ -97,7 +97,7 @@ fi
 if [ ! -f "$SUBMODULE_PATH/packages/ai/package.json" ]; then
   echo "✗ ERROR: Expected $SUBMODULE_PATH/packages/ai/package.json to exist."
   echo "  Did you complete Prerequisite #3 (User Action)?"
-  echo "  See plan: 'Initialize designer-ai as Turbo monorepo'"
+  echo "  See plan: 'Initialize the AI repo as a Turbo monorepo'"
   exit 1
 fi
 

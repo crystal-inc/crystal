@@ -1,7 +1,7 @@
-name: Notify designer-ai of new commit
+name: Notify AI repo of new commit
 
 # Fires on every push to designer's main. Sends a repository_dispatch event to
-# designer-ai so its `bump-designer-pointer.yml` workflow can update the
+# the AI repo so its `bump-designer-pointer.yml` workflow can update the
 # .private/designer back-submodule pointer.
 #
 # Skip condition: commit message starts with "bump" — those are auto-bumps from
@@ -16,7 +16,7 @@ jobs:
     if: "!startsWith(github.event.head_commit.message, 'bump')"
     runs-on: ubuntu-latest
     steps:
-      - name: Dispatch designer-updated event to designer-ai
+      - name: Dispatch designer-updated event to AI repo
         uses: peter-evans/repository-dispatch@v3
         with:
           token: ${{ secrets.DESIGNER_AI_REPO_TOKEN }}

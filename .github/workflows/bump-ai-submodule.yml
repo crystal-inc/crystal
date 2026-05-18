@@ -1,6 +1,6 @@
 name: Bump AI submodule pointer
 
-# Fires when designer-ai pushes to main (via repository_dispatch from notify-designer.yml).
+# Fires when the AI repo pushes to main (via repository_dispatch from notify-designer.yml).
 # Updates the .private/designer-ai submodule pointer and opens a PR.
 #
 # Idempotency: each bump uses a unique branch (bump-ai/<sha>). Before creating the new
