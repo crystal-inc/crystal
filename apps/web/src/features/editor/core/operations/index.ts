@@ -14,6 +14,7 @@ import { wrapInContainer } from './wrapInContainer';
 import { unwrapContainer } from './unwrapContainer';
 import { addAutoLayoutToFrame } from './addAutoLayoutToFrame';
 import { removeAutoLayoutFromFrame } from './removeAutoLayoutFromFrame';
+import { applyAutoLayout } from './applyAutoLayout';
 import { toggleAutoLayout } from './toggleAutoLayout';
 import { setEscapeLock, setEnterLock, clearLocks } from './locks';
 import { createComponent } from './component-nodes/createComponent';
@@ -34,6 +35,7 @@ async function dispatch(op: Operation): Promise<OperationResult> {
     case 'unwrapContainer': return unwrapContainer(op.input);
     case 'addAutoLayoutToFrame': return addAutoLayoutToFrame(op.input);
     case 'removeAutoLayoutFromFrame': return removeAutoLayoutFromFrame(op.input);
+    case 'applyAutoLayout': return applyAutoLayout(op.input);
     case 'toggleAutoLayout': return toggleAutoLayout(op.input);
     case 'setEscapeLock': return setEscapeLock(op.input);
     case 'setEnterLock': return setEnterLock(op.input);
@@ -61,6 +63,7 @@ export {
   unwrapContainer,
   addAutoLayoutToFrame,
   removeAutoLayoutFromFrame,
+  applyAutoLayout,
   toggleAutoLayout,
   setEscapeLock,
   setEnterLock,

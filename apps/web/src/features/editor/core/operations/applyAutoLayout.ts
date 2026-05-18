@@ -1,0 +1,87 @@
+import type { ApplyAutoLayoutInput, OperationResult } from '@repo/workspace/surface';
+import type { NodeId } from '@repo/engine/nodes';
+import { hasComponent } from '@repo/engine/nodes';
+import { getNodeWorldBounds } from '@repo/engine/geometry';
+import type { SceneGraphLike } from '@repo/engine/scene';
+import { inferLayoutFromBounds, sortByPrimaryAxis } from '@repo/engine/layout';
+import { requireGraph } from '@/features/editor/core/stores/scene';
+import { wrapInContainer } from './wrapInContainer';
+import { addAutoLayoutToFrame } from './addAutoLayoutToFrame';
+
+/**
+ * Canonical applyAutoLayout — pure ADD semantic. Ensures the given nodes
+ * participate in an auto-layout frame. NEVER removes layout.
+ *
+ * - empty nodeIds                 → no-op
+ * - any instance in the set       → skipped (read-only)
+ * - single frame WITH layout      → no-op (idempotent — already applied)
+ * - single frame WITHOUT layout   → adds layout in place
+ * - single primitive              → wraps in new auto-layout frame
+ * - multi-selection               → wraps ALL top-level non-instances in ONE
+ *                                   new auto-layout frame; layout direction +
+ *                                   gap inferred from spatial arrangement
+ *
+ * Returns the frameIds that ended up with auto-layout (existing frames left
+ * alone in idempotent case, or new wrappers).
+ *
+ * Use this when intent is "make these nodes auto-layouted". For toggle
+ * semantic (add ↔ remove based on current state), use `toggleAutoLayout`.
+ */
+export async function applyAutoLayout(input: ApplyAutoLayoutInput): Promise<OperationResult<{ frameIds: NodeId[] }>> {
+  try {
+    const graph = requireGraph();
+    const inputSet = new Set(input.nodeIds);
+
+    const topLevel = [...inputSet].filter((id) => {
+      const node = graph.getNode(id);
+      if (!node || !node.parentId) return true;
+      return !inputSet.has(node.parentId as NodeId);
+    });
+    if (topLevel.length === 0) return { ok: true, data: { frameIds: [] } };
+
+    // Single-node branching: idempotent ADD on framed-layout, in-place ADD on
+    // bare frame, wrap primitive, skip instance.
+    if (topLevel.length === 1) {
+      const onlyId = topLevel[0]!;
+      const node = graph.getNode(onlyId);
+      if (!node || hasComponent(node, 'instance')) return { ok: true, data: { frameIds: [] } };
+      if (hasComponent(node, 'children')) {
+        if (node.components.children.layout != null) {
+          // Idempotent: already auto-layouted.
+          return { ok: true, data: { frameIds: [onlyId as NodeId] } };
+        }
+        const r = await addAutoLayoutToFrame({ frameId: onlyId, config: input.config });
+        if (!r.ok) return { ok: false, error: r.error! };
+        return { ok: true, data: { frameIds: [onlyId as NodeId] } };
+      }
+      // single primitive → fall through to wrap branch
+    }
+
+    // Multi (or single primitive): wrap ALL top-level non-instances in one frame.
+    const wrappable = topLevel.filter((id) => {
+      const node = graph.getNode(id);
+      return node != null && !hasComponent(node, 'instance');
+    });
+    if (wrappable.length === 0) return { ok: true, data: { frameIds: [] } };
+
+    const { ids, layout } = sortAndInfer(graph, wrappable as NodeId[]);
+    const wrap = await wrapInContainer({ nodeIds: ids, type: 'frame' });
+    if (!wrap.ok) return { ok: false, error: wrap.error! };
+    const layoutResult = await addAutoLayoutToFrame({
+      frameId: wrap.data!.containerId,
+      config: input.config ?? (layout as unknown as Record<string, unknown>),
+    });
+    if (!layoutResult.ok) return { ok: false, error: layoutResult.error! };
+    return { ok: true, data: { frameIds: [wrap.data!.containerId] } };
+  } catch (e) {
+    return { ok: false, error: { code: 'apply-auto-layout-failed', message: e instanceof Error ? e.message : String(e) } };
+  }
+}
+
+/** Sort ids along the inferred primary axis and return the matching layout. */
+function sortAndInfer(graph: SceneGraphLike, ids: NodeId[]) {
+  const bounds = ids.map((id) => getNodeWorldBounds(graph, id));
+  const layout = inferLayoutFromBounds(bounds);
+  const sorted = sortByPrimaryAxis(ids, (id) => getNodeWorldBounds(graph, id), layout.mode);
+  return { ids: sorted as NodeId[], layout };
+}
