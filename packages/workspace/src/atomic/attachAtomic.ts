@@ -4,10 +4,9 @@ import { AtomicContext } from './AtomicContext';
 import { AtomicError } from './AtomicError';
 
 /**
- * Installs `.atomic(label, fn)` on a `WorkspaceDoc`. Wraps the existing
- * `doc.undo.undo` and `doc.undo.redo` so user undo/redo calls enter the
- * same queue as atomic actions — preventing races where Cmd+Z fires while
- * a long async atomic is still in flight.
+ * Installs `.atomic(label, fn)` on a `WorkspaceDoc`. Serializes top-level
+ * atomic actions via an `ActionQueue` so concurrent callers (e.g. via
+ * `Promise.all`) never overlap.
  *
  * Reentrant inner calls (atomic from within another atomic's fn) BYPASS the
  * queue and run `fn` directly; their writes flow into the outer atom under
@@ -17,8 +16,13 @@ export function attachAtomic(doc: WorkspaceDoc): void {
   let activeAtomic: AtomicContext | null = null;
   const queue = new ActionQueue();
 
+  // Capture the base undo before any future queue-patching. AtomicContext
+  // rollback() uses this directly so it can undo synchronously inside the
+  // already-running queue task without re-enqueueing and blocking itself.
+  const baseUndo = doc.undo.undo.bind(doc.undo);
+
   async function runAtomic<T>(label: string, fn: () => T | Promise<T>): Promise<T> {
-    const ctx = new AtomicContext(label, doc);
+    const ctx = new AtomicContext(label, doc, null, baseUndo);
     activeAtomic = ctx;
     ctx.open();
     try {
@@ -41,18 +45,5 @@ export function attachAtomic(doc: WorkspaceDoc): void {
       return Promise.resolve(fn());
     }
     return queue.enqueue(() => runAtomic(label, fn));
-  };
-
-  // Queue-wrap undo/redo so they never race against an in-flight atomic.
-  // We monkey-patch the existing methods rather than introducing new ones
-  // because every existing caller already uses `doc.undo.undo()` /
-  // `doc.undo.redo()`.
-  const baseUndo = doc.undo.undo.bind(doc.undo);
-  const baseRedo = doc.undo.redo.bind(doc.undo);
-  doc.undo.undo = (): void => {
-    void queue.enqueue(() => { baseUndo(); });
-  };
-  doc.undo.redo = (): void => {
-    void queue.enqueue(() => { baseRedo(); });
   };
 }

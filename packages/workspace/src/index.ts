@@ -46,3 +46,4 @@ export {
   type WorkspaceIndex,
   type WorkspaceIndexEntry,
 } from './doc/WorkspaceIndex';
+export { AtomicError } from './atomic/AtomicError';
