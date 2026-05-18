@@ -17,7 +17,7 @@ interface State {
 }
 
 interface Actions {
-  wrapInFrame: () => void;
+  wrapInContainer: () => void;
   convertToSection: () => void;
   convertToFrame: () => void;
   ungroup: () => void;
@@ -78,7 +78,7 @@ export function CanvasContextMenuProvider({ children }: { children: ReactNode })
   const hasAnyAction = canWrap || canUngroup || canConvertToSection || canConvertToFrame;
 
   const actions: Actions = {
-    wrapInFrame: () => {
+    wrapInContainer: () => {
       if (!graph) return;
       doc.labeledTransact('Wrap in frame', () => {
         const newId = wrapInContainer(graph, ids, 'frame');
