@@ -18,13 +18,13 @@ export function BackgroundInputs() {
 
   const paint: Paint = { type: 'solid', color: hexToRgba(canvasBg.color) };
 
-  function setCanvasBackground(partial: Parameters<typeof doc.setCanvasBackground>[0]) {
-    doc.labeledTransact('Canvas background', () => doc.setCanvasBackground(partial));
+  async function setCanvasBackground(partial: Parameters<typeof doc.setCanvasBackground>[0]) {
+    await doc.atomic('Canvas background', () => doc.setCanvasBackground(partial));
   }
 
-  function handleColorChange(newPaint: Paint) {
+  async function handleColorChange(newPaint: Paint) {
     if (newPaint.type === 'solid') {
-      setCanvasBackground({ color: rgbaToHex(newPaint.color) });
+      await setCanvasBackground({ color: rgbaToHex(newPaint.color) });
     }
   }
 
@@ -66,14 +66,14 @@ export function BackgroundInputs() {
           <IconButton
             icon={Grid3X3}
             active={canvasBg.pattern === 'dots'}
-            onClick={() => setCanvasBackground({ pattern: 'dots' })}
+            onClick={() => setCanvasBackground({ pattern: 'dots' }).catch(() => {})}
             title='Dotted'
             size={14}
           />
           <IconButton
             icon={Square}
             active={canvasBg.pattern === 'plain'}
-            onClick={() => setCanvasBackground({ pattern: 'plain' })}
+            onClick={() => setCanvasBackground({ pattern: 'plain' }).catch(() => {})}
             title='Plain'
             size={14}
           />
@@ -90,7 +90,7 @@ export function BackgroundInputs() {
           <ColorPickerPopover
             paint={paint}
             opacity={1}
-            onChange={(p) => handleColorChange(p)}
+            onChange={(p) => handleColorChange(p).catch(() => {})}
             onClose={() => setAnchorRect(null)}
             anchorRect={anchorRect}
           />
