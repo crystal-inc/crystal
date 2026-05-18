@@ -15,6 +15,7 @@ import { render, type RenderOptions } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { WorkspaceTesting } from '@repo/workspace/testing';
 import type { WorkspaceDoc } from '@repo/workspace';
+import { setCurrentDoc } from '@/features/editor/core/engine/currentDoc';
 import { WorkspaceDocProvider } from '@/features/editor/core/workspace/WorkspaceDocContext';
 
 interface RenderWithDocResult {
@@ -35,6 +36,7 @@ export async function renderWithDoc(
   options?: RenderWithDocOptions,
 ): Promise<RenderWithDocResult> {
   const doc = await WorkspaceTesting.open({ workspaceId: `test-${crypto.randomUUID()}` });
+  setCurrentDoc(doc);
   if (options?.setup) await options.setup(doc);
 
   const Wrapper = ({ children }: { children: ReactNode }) => (

@@ -1,29 +1,30 @@
 import { describe, it, expect, beforeEach } from 'vitest';
+import type { WorkspaceDoc } from '@repo/workspace';
 import { createNode, hasComponent } from '@repo/engine/nodes';
 import { WorkspaceTesting } from '@repo/workspace/testing';
-import { useSceneStore } from '@/features/editor/core/stores/scene';
+import { setCurrentDoc } from '@/features/editor/core/engine/currentDoc';
+import { attachSceneGraph, useSceneStore } from '@/features/editor/core/stores/scene';
 import { useSelectionStore } from '@/features/editor/core/stores/selection';
 import { applyAutoLayout } from '@/features/editor/core/operations/applyAutoLayout';
 import { toggleAutoLayout } from '@/features/editor/core/operations/toggleAutoLayout';
 // Setup helper: bootstrap a frame WITH layout via the public applyAutoLayout op.
 import { toggleAutoLayoutFromSelection } from '@/features/editor/core/operations/interactive/toggleAutoLayoutFromSelection';
 
-function resetStores() {
-  // Install a fresh Y.Doc-backed SceneGraph before each test — production
-  // `useSceneStore` starts with `graph: null` until `attachSceneGraph` fires
-  // from `useBootstrapWorkspace`, so direct-unit tests have to seed it.
-  const graph = WorkspaceTesting.createStandaloneSceneGraph();
-  useSceneStore.setState({
-    graph,
-    version: 0,
-    structuralVersion: 0,
-  });
+let doc: WorkspaceDoc;
+
+async function resetStores() {
+  // Install a fresh WorkspaceDoc-backed SceneGraph before each test.
+  // This is necessary for operations that use doc.atomic.
+  doc = await WorkspaceTesting.open({ workspaceId: `test-${crypto.randomUUID()}` });
+  setCurrentDoc(doc);
+  const page = doc.getPages()[0]!;
+  attachSceneGraph(page.sceneGraph);
   useSelectionStore.setState({ selectedIds: new Set() });
 }
 
 describe('toggleAutoLayoutFromSelection', () => {
-  beforeEach(() => {
-    resetStores();
+  beforeEach(async () => {
+    await resetStores();
   });
 
   it('empty selection → no-op', async () => {
@@ -206,8 +207,8 @@ describe('toggleAutoLayoutFromSelection', () => {
 // ─── applyAutoLayout (pure ADD semantic — never removes) ─────────────────────
 
 describe('applyAutoLayout (pure ADD)', () => {
-  beforeEach(() => {
-    resetStores();
+  beforeEach(async () => {
+    await resetStores();
   });
 
   it('empty nodeIds → no-op', async () => {
@@ -277,8 +278,8 @@ describe('applyAutoLayout (pure ADD)', () => {
 // ─── toggleAutoLayout (dispatcher — add ↔ remove based on state) ─────────────
 
 describe('toggleAutoLayout (dispatcher)', () => {
-  beforeEach(() => {
-    resetStores();
+  beforeEach(async () => {
+    await resetStores();
   });
 
   it('frame WITH layout → removes (toggle off)', async () => {
