@@ -20,7 +20,7 @@ jobs:
         uses: peter-evans/repository-dispatch@v3
         with:
           token: ${{ secrets.DESIGNER_AI_REPO_TOKEN }}
-          repository: moskalakamil/designer-ai
+          repository: ${{ vars.DESIGNER_AI_REPO_NAME }}
           event-type: designer-updated
           client-payload: |
             {

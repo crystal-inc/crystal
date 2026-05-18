@@ -3,8 +3,11 @@ set -euo pipefail
 
 # Bootstrap AI experiment platform: submodule at .private/, symlink at packages/ai,
 # auto-bump git hook, pnpm install. Idempotent — safe to run multiple times.
+#
+# Requires AI_REPO_URL to be set — either as a shell env var or a GitHub Actions secret
+# mapped to the environment. Example: AI_REPO_URL=git@github.com:your-org/designer-ai.git
 
-REPO_URL="git@github.com:moskalakamil/designer-ai.git"
+REPO_URL="${AI_REPO_URL:?Set AI_REPO_URL env var or a GitHub Actions secret to the submodule clone URL}"
 SUBMODULE_PATH=".private/designer-ai"
 SYMLINK_PATH="packages/ai"
 SYMLINK_TARGET="../.private/designer-ai/packages/ai"

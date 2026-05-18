@@ -1,4 +1,5 @@
+# URL placeholder — set the real URL after clone via: git config submodule.".private/designer-ai".url $AI_REPO_URL && git submodule sync
 [submodule ".private/designer-ai"]
 	path = .private/designer-ai
-	url = git@github.com:moskalakamil/designer-ai
+	url = git@github.com:PLACEHOLDER/designer-ai
 	ignore = dirty

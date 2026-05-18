@@ -88,9 +88,9 @@ jobs:
             Auto-generated PR. AI submodule pointer advanced to a new commit.
 
             **New SHA**: `${{ env.FULL_SHA }}`
-            **AI repo**: https://github.com/moskalakamil/designer-ai/commit/${{ env.FULL_SHA }}
+            **AI repo**: https://github.com/${{ vars.DESIGNER_AI_REPO_NAME }}/commit/${{ env.FULL_SHA }}
 
-            Triggered by push to `moskalakamil/designer-ai@main`.
+            Triggered by push to `${{ vars.DESIGNER_AI_REPO_NAME }}@main`.
           labels: |
             automated
             bump-ai-submodule

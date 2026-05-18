@@ -5,7 +5,7 @@ description: Manages AI agent configuration from a single source of truth. MUST 
 
 # oneagent — Single Source of Truth for AI Agents
 
-This project uses [oneagent](https://github.com/moskalakamil/oneagent) to manage AI agent configuration. All rules, skills, and instructions are maintained in `.oneagent/` and automatically distributed to configured agents (Claude, Cursor, Windsurf, OpenCode, Copilot).
+This project uses oneagent to manage AI agent configuration. All rules, skills, and instructions are maintained in `.oneagent/` and automatically distributed to configured agents (Claude, Cursor, Windsurf, OpenCode, Copilot).
 
 ## Why This Matters
 
