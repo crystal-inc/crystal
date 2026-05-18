@@ -151,7 +151,7 @@ export class CornerRadiusInteraction implements CanvasInteraction {
     });
   }
 
-  onPointerUp(e: PointerEvent): void {
+  async onPointerUp(e: PointerEvent): Promise<void> {
     if (!this.state) {
       this.isActive = false;
       return;
@@ -172,7 +172,7 @@ export class CornerRadiusInteraction implements CanvasInteraction {
 
     if (changed) {
       const state = this.context.state;
-      state.commit('Corner radius', () => {
+      await state.commit('Corner radius', () => {
         state.updateComponent(nodeId, 'cornerRadius', { cornerRadius: lastRadius });
       });
     }

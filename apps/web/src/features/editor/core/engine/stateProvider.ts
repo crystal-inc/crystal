@@ -118,9 +118,9 @@ export function createStateProvider(): CanvasStateProvider {
     // `label`. Falls back to running `fn` directly if the doc hasn't been
     // mounted yet (shouldn't happen at runtime; guards against initialization
     // races in tests).
-    commit: (label, fn) => {
+    commit: async (label, fn) => {
       const doc = getCurrentDoc();
-      if (doc) doc.labeledTransact(label, fn);
+      if (doc) await doc.atomic(label, fn);
       else fn();
     },
 
