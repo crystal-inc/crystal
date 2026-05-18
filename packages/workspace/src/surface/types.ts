@@ -114,11 +114,15 @@ export interface ConvertNodeTypeInput {
   readonly nodeId: NodeId;
   readonly targetType: BaseNode['type'];
 }
+export interface UnwrapContainerInput {
+  readonly nodeId: NodeId;
+}
 
 export type Operation =
   | { kind: 'insertNode'; input: InsertNodeInput }
   | { kind: 'moveNode'; input: MoveNodeInput }
   | { kind: 'wrapInContainer'; input: WrapInContainerInput }
+  | { kind: 'unwrapContainer'; input: UnwrapContainerInput }
   | { kind: 'addAutoLayoutToFrame'; input: AutoLayoutInput }
   | { kind: 'removeAutoLayoutFromFrame'; input: { frameId: NodeId } }
   | { kind: 'toggleAutoLayout'; input: { frameId: NodeId } }
@@ -149,6 +153,7 @@ export interface WorkspaceActions {
   detachInstance(input: { instanceId: NodeId }): Promise<OperationResult>;
   applyVariable(input: ApplyVariableInput): Promise<OperationResult>;
   clearVariableBinding(input: ClearBindingInput): Promise<OperationResult>;
+  unwrapContainer(input: UnwrapContainerInput): Promise<OperationResult<{ childIds: NodeId[] }>>;
   convertNodeType(input: ConvertNodeTypeInput): Promise<OperationResult>;
   canConvertNodeType(input: ConvertNodeTypeInput): Promise<OperationResult<{ allowed: boolean; reason?: string }>>;
   dispatch(op: Operation): Promise<OperationResult>;
