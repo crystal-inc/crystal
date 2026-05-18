@@ -1,11 +1,13 @@
 export {
   getHitTestConfig,
   getParentingConfig,
+  getParentingConfigByType,
   getGeometryConfig,
   getAutoLayoutConfig,
-  getCreationConfig,
+  getCreationConfigByType,
   getEditingConfig,
   getEditingConfigByType,
   isInertContainer,
   canAcceptChild,
+  canAcceptChildInGraph,
 } from './accessors';

@@ -26,5 +26,5 @@ export { deepClone } from '../utils/clone';
 export { shallowEqual } from '../utils/equality';
 export { getOrCreateSet } from '../utils/collection';
 export { hitTest } from './traversal';
-export { findFrameAtPoint, findDropTargetFrame } from './hierarchy';
+export { findFrameAtPoint, findDropTargetContainer } from './hierarchy';
 export { resolveChildrenIds, isInsideComponent, deepCloneSubtree, resolveComponentHitTarget, findEnclosingComponentSet, applyComponentSetWrap, getVariantsOf } from './componentHelpers';

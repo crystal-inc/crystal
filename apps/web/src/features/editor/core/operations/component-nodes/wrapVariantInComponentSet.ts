@@ -45,7 +45,7 @@ export function wrapVariantInComponentSet(variant: BaseNode): BaseNode {
  * `wrapVariantInComponentSet` writes, but routed through scene-store
  * mutations so undo/CRDT/observers see the change.
  *
- * Used by `createComponent` after `wrapInFrame` has produced the outer frame.
+ * Used by `createComponent` after `wrapInContainer` has produced the outer frame.
  */
 export function applyComponentSetWrapFlags(
   scene: SceneState,

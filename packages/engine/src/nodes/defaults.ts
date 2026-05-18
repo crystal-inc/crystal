@@ -110,6 +110,26 @@ export function getNodeDefaults(type: string): Partial<NodeComponents> {
       };
     case 'slice':
       return {};
+    case 'section':
+      return {
+        fills: {
+          fills: [{
+            paint: { type: 'solid', color: { r: 0.667, g: 0.667, b: 0.667, a: 1 } },
+            opacity: 1,
+            visible: true,
+          }],
+        },
+        strokes: {
+          strokes: [{
+            paint: { type: 'solid', color: { r: 1, g: 1, b: 1, a: 1 } },
+            width: 1,
+            opacity: 0.1,
+            position: 'inside',
+            visible: true,
+          }],
+        },
+        children: { clipContent: false, layout: null },
+      };
     default:
       return {};
   }

@@ -54,10 +54,10 @@ function Root({ children }: { children: ReactNode }): JSX.Element {
 
 // --- Trigger ---
 
-function Trigger({ children }: { children: ReactNode }): JSX.Element {
+function Trigger({ children, className }: { children: ReactNode; className?: string }): JSX.Element {
   const { actions } = useCtx();
   return (
-    <div onContextMenu={actions.open}>
+    <div className={className} onContextMenu={actions.open}>
       {children}
     </div>
   );

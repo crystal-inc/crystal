@@ -27,7 +27,6 @@ const FRAME_TYPES = new Set([
   'COMPONENT',
   'INSTANCE',
   'SYMBOL',
-  'SECTION',
   'COMPONENT_SET',
   'SECTION_OVERLAY',
 ]);
@@ -40,6 +39,7 @@ function mapNodeType(figmaType: string, nc: NodeChange, hasChildren: boolean): N
 
   // INSTANCE: instance metadata filled in by Pass 2 (resolveInstances).
   // COMPONENT / COMPONENT_SET / SYMBOL: flags applied below in processNode.
+  if (figmaType === 'SECTION') return 'section';
   if (FRAME_TYPES.has(figmaType)) return 'frame';
 
   // Any non-frame node carrying children is promoted to a frame — otherwise
@@ -158,16 +158,29 @@ function processNode(
   node.id = generateId();
   node.name = nc.name ?? nodeType;
 
-  // Slice must live at the document root — promote out of any Figma parent and
-  // convert its local transform to absolute world coords using the accumulated
-  // parent offset. Other node types keep their parent-relative position.
-  if (nodeType === 'slice') {
+  // Promote node to document root with absolute world coords.
+  function promoteToRoot(): void {
     node.parentId = null;
     node.components.transform = {
       ...node.components.transform,
       x: transform.x + parentWorldOffset.x,
       y: transform.y + parentWorldOffset.y,
     };
+  }
+
+  // Slice must live at the document root — promote out of any Figma parent and
+  // convert its local transform to absolute world coords using the accumulated
+  // parent offset. Other node types keep their parent-relative position.
+  if (nodeType === 'slice') {
+    promoteToRoot();
+  } else if (nodeType === 'section') {
+    if (parentFigmaType === 'SECTION') {
+      // Nested section — keep inside its section parent with parent-relative transform.
+      node.parentId = parentId;
+    } else {
+      // Section inside a non-section Figma parent — promote to root with absolute coords.
+      promoteToRoot();
+    }
   } else {
     node.parentId = parentId;
   }
@@ -186,7 +199,7 @@ function processNode(
 
   // Fills: frames use backgroundPaints, other shapes use fillPaints
   if (nodeType !== 'image' && nodeType !== 'line') {
-    const paintSource = (nodeType === 'frame' && nc.backgroundPaints?.length)
+    const paintSource = ((nodeType === 'frame' || nodeType === 'section') && nc.backgroundPaints?.length)
       ? nc.backgroundPaints
       : nc.fillPaints;
     const fills = convertFills(paintSource);
@@ -322,12 +335,17 @@ export function convertFigmaTree(
     }
   }
 
-  // Pass 1 cleanup — slices that were nested in Figma got flattened to root
-  // inside processNode (parentId = null + absolute transform). Their ids
-  // weren't surfaced via processNode's return (the recursive call discards it),
-  // so collect them here. importFigFile.ts traverses starting from rootIds.
+  // Pass 1 cleanup — slices and promoted sections that were nested in Figma
+  // got flattened to root inside processNode (parentId = null + absolute
+  // transform). Their ids weren't surfaced via processNode's return (the
+  // recursive call discards it), so collect them here.
+  // importFigFile.ts traverses starting from rootIds.
   for (const node of nodes) {
-    if (node.type === 'slice' && !rootIds.includes(node.id)) {
+    if (
+      (node.type === 'slice' || node.type === 'section') &&
+      node.parentId === null &&
+      !rootIds.includes(node.id)
+    ) {
       rootIds.push(node.id);
     }
   }

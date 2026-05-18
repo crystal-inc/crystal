@@ -3,7 +3,7 @@ import type { NodeId } from '@repo/engine/nodes';
 import { useSceneStore, requireGraph } from '@/features/editor/core/stores/scene';
 import { hasComponent } from '@repo/engine/nodes';
 import { isInsideComponent } from '@repo/engine/scene';
-import { wrapInFrame } from '@/features/editor/core/operations/wrapInFrame';
+import { wrapInContainer } from '@repo/engine/operations';
 import { applyComponentSetWrapFlags } from '@/features/editor/core/operations/component-nodes/wrapVariantInComponentSet';
 
 export async function createComponent(
@@ -37,29 +37,16 @@ export async function createComponent(
     });
 
     // A single frame/wrapper becomes a component in place — no extra wrapping.
-    // Everything else (primitives, multi-selection) is wrapped via wrapInFrame.
+    // Everything else (primitives, multi-selection) is wrapped via wrapInContainer.
     const singleFrame = topLevel.length === 1 && hasComponent(graph.getNode(topLevel[0]!)!, 'children');
-    let componentNodeId: string;
-    if (singleFrame) {
-      componentNodeId = topLevel[0]!;
-    } else {
-      const wrapResult = await wrapInFrame({ nodeIds: topLevel });
-      if (!wrapResult.ok) {
-        return { ok: false, error: wrapResult.error };
-      }
-      componentNodeId = wrapResult.data!.frameId;
-    }
+    const componentNodeId = singleFrame ? topLevel[0]! : wrapInContainer(graph, topLevel, 'frame')!;
     const componentName = graph.getNode(componentNodeId)!.name;
 
     // Wrap in a ComponentSet FIRST — the variant must NOT have its `component`
     // flag yet, otherwise the hierarchy rule "variants can only live inside a
-    // ComponentSet" blocks the moveNode inside wrapInFrame (the wrapper doesn't
+    // ComponentSet" blocks the moveNode inside wrapInContainer (the wrapper doesn't
     // have `componentSet` flag at that point).
-    const setResult = await wrapInFrame({ nodeIds: [componentNodeId] });
-    if (!setResult.ok) {
-      return { ok: false, error: setResult.error };
-    }
-    const setId = setResult.data!.frameId;
+    const setId = wrapInContainer(graph, [componentNodeId], 'frame')!;
     applyComponentSetWrapFlags(scene, setId, componentNodeId);
 
     scene.updateNode(componentNodeId, { name: 'Default' });

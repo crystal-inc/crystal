@@ -1,17 +1,10 @@
-import { Square, Circle, Minus, ArrowUpRight, ImageIcon } from 'lucide-react'
+import { NODE_TYPE_ICONS, type NodeTypeIconKey } from '../../shared/nodeTypeIcons'
 import { useActiveTool } from '@/features/editor/core/hooks'
-
-const ICONS: Record<string, typeof Square> = {
-  rectangle: Square,
-  ellipse: Circle,
-  line: Minus,
-  arrow: ArrowUpRight,
-  image: ImageIcon,
-}
 
 /** Renders the active shape sub-tool icon for the menu trigger. */
 export function ShapeMenuTrigger() {
   const { activeSubTools } = useActiveTool()
-  const Icon = ICONS[activeSubTools['shapes'] ?? 'rectangle'] ?? Square
+  const sub = (activeSubTools['shapes'] ?? 'rect') as NodeTypeIconKey
+  const Icon = NODE_TYPE_ICONS[sub] ?? NODE_TYPE_ICONS.rect
   return <Icon size={16} />
 }

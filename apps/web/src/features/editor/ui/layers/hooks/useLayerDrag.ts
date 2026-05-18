@@ -1,7 +1,7 @@
 import { useState, useMemo, useCallback } from 'react'
 import { useWindowEvent } from '@repo/shared/react'
 import type { DragEndEvent } from '@repo/ui-kit/list/drag'
-import { canAcceptChild } from '@repo/engine/nodes'
+import { canAcceptChildInGraph, getParentingConfig } from '@repo/engine/nodes'
 import { useSceneStore, requireGraph } from '@/features/editor/core/stores/scene'
 import { setEscapeLock, setEnterLock } from '@/features/editor/core/operations/locks'
 import { moveNode } from '@/features/editor/core/operations/moveNode'
@@ -19,6 +19,9 @@ async function applyIntent(
     case 'into': {
       const frame = graph.getNode(intent.frameId)
       if (!frame) return
+      const source = graph.getNode(sourceId)
+      if (!source) return
+      if (!canAcceptChildInGraph(graph, frame, source)) return
       const childrenIds = graph.getChildIds(intent.frameId)
       await moveNode({ nodeId: sourceId, newParentId: intent.frameId, index: childrenIds.length })
       setCollapsedIds((prev) => {
@@ -30,6 +33,11 @@ async function applyIntent(
     }
     case 'before':
     case 'after': {
+      const newParent = intent.newParentId != null ? graph.getNode(intent.newParentId) : null
+      const source = graph.getNode(sourceId)
+      if (!source) return
+      if (newParent != null && !canAcceptChildInGraph(graph, newParent, source)) return
+
       const siblings = graph.getChildIds(intent.newParentId ?? null)
       const targetIdx = siblings.indexOf(intent.targetId)
       if (targetIdx === -1) return
@@ -72,7 +80,10 @@ export function useLayerDrag(setCollapsedIds: (fn: (prev: Set<string>) => Set<st
   const controller = useMemo(
     () =>
       new LayerDragController({
-        getNodeType: (id) => requireGraph().getNode(id)?.type,
+        nodeAcceptsChildren: (id) => {
+          const node = requireGraph().getNode(id);
+          return node != null && getParentingConfig(node).acceptsChildren;
+        },
         getNodeParentId: (id) => requireGraph().getNode(id)?.parentId ?? null,
         getDescendantIds: (id) =>
           useSceneStore.getState().getDescendants(id).map((d) => d.id),
@@ -82,12 +93,7 @@ export function useLayerDrag(setCollapsedIds: (fn: (prev: Set<string>) => Set<st
           const source = graph.getNode(sourceId);
           const parent = graph.getNode(newParentId);
           if (!source || !parent) return false;
-          return canAcceptChild(
-            parent,
-            source,
-            () => graph.getAncestors(newParentId),
-            (id) => graph.getDescendants(id),
-          );
+          return canAcceptChildInGraph(graph, parent, source);
         },
         rowAttribute: 'data-layer-id',
         onIntentChange: setIntent,

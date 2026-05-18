@@ -48,7 +48,7 @@ describe('insertNodeAtCursor', () => {
     parentOffsets = {}
 
     useSceneStore.setState({
-      graph: {} as any,
+      graph: { getNode: vi.fn(() => undefined) } as any,
       addNode: addNodeMock,
     } as any)
   })

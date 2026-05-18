@@ -74,6 +74,11 @@ export const ELEMENT_SECTIONS: Record<NodeType, SectionConfig[]> = {
     { type: 'transform' },
     { type: 'appearance' },
   ],
+  section: [
+    { type: 'transform' },
+    { type: 'fill' },
+    { type: 'appearance' },
+  ],
 };
 
 function hasSection(node: BaseNode, section: SectionType): boolean {

@@ -465,7 +465,11 @@ export function collectDescendantSnapshots(
 
   for (const id of selectedIds) {
     const node = graph.getNode(id);
-    if (node && getParentingConfig(node).acceptsChildren) walk(id);
+    if (!node) continue;
+    const parenting = getParentingConfig(node);
+    if (!parenting.acceptsChildren) continue;
+    if (!parenting.scalesDescendants) continue;
+    walk(id);
   }
 
   return result;

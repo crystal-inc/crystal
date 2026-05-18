@@ -21,7 +21,7 @@ export const useToolStore = create<ToolState>((set) => ({
   activeSubTools: {
     move: 'move',
     frame: 'frame',
-    shapes: 'rectangle',
+    shapes: 'rect',
     pen: 'pen',
   },
   pendingImage: null,

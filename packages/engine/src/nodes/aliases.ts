@@ -96,6 +96,15 @@ export type SliceNode = BaseNode & {
   components: NodeComponents;
 };
 
+export type SectionNode = BaseNode & {
+  type: 'section';
+  components: NodeComponents & {
+    fills: FillComponent;
+    strokes: StrokeComponent;
+    children: ChildrenComponent;
+  };
+};
+
 export type SceneNode =
   | FrameNode
   | RectNode
@@ -105,4 +114,5 @@ export type SceneNode =
   | ArrowNode
   | ImageNode
   | PathNode
-  | SliceNode;
+  | SliceNode
+  | SectionNode;
