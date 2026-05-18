@@ -31,7 +31,7 @@ describe('variables canonical ops', () => {
     });
 
     const setId = 'set-1';
-    doc.labeledTransact('seed', () => {
+    await doc.atomic('seed', () => {
       doc.variableStore.addSet({ id: setId, name: 'global', variables: {} });
       doc.variableStore.setVariable(setId, 'colors.primary', {
         name: 'colors.primary',
@@ -122,7 +122,7 @@ describe('variables canonical ops', () => {
     });
 
     const setId = 'set-2';
-    doc.labeledTransact('seed', () => {
+    await doc.atomic('seed', () => {
       doc.variableStore.addSet({ id: setId, name: 'tokens', variables: {} });
       doc.variableStore.setVariable(setId, 'spacing.md', {
         name: 'spacing.md',

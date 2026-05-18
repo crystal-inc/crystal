@@ -1,6 +1,6 @@
 /**
  * End-to-end test for the "click a variable to bind it" flow. Mirrors the
- * UI path: `doc.labeledTransact('Bind variable', () => graph.updateComponent(id, 'variableBindings', ...))`.
+ * UI path: `doc.atomic('Bind variable', () => graph.updateComponent(id, 'variableBindings', ...))`.
  *
  * Added after a user report that binding stopped working after the
  * ephemeralTransact / drag rewrite landed. Verifies the write path itself
@@ -25,13 +25,13 @@ function rect(id: string): BaseNode {
 }
 
 describe('variable binding flow (end-to-end)', () => {
-  it('labeledTransact + updateComponent(variableBindings) persists the binding', async () => {
+  it('atomic + updateComponent(variableBindings) persists the binding', async () => {
     const doc = await WorkspaceTesting.open({ workspaceId: 'w1' });
     const page = doc.getPages()[0]!;
     const graph = page.sceneGraph;
     graph.addNode(rect('n1'));
 
-    doc.labeledTransact('Bind variable', () => {
+    await doc.atomic('Bind variable', () => {
       graph.updateComponent('n1', 'variableBindings', {
         bindings: {
           'fill:paint': { variablePath: 'color.primary', expectedType: 'color' },
@@ -56,7 +56,7 @@ describe('variable binding flow (end-to-end)', () => {
     const graph = page.sceneGraph;
     graph.addNode(rect('n1'));
 
-    doc.labeledTransact('Bind variable', () => {
+    await doc.atomic('Bind variable', () => {
       graph.updateComponent('n1', 'variableBindings', {
         bindings: {
           'fill:paint': { variablePath: 'color.primary', expectedType: 'color' },
@@ -69,7 +69,7 @@ describe('variable binding flow (end-to-end)', () => {
     doc.ephemeralTransact(() => {
       graph.updateComponent('n1', 'transform', { x: 0, y: 0, width: 100, height: 50, rotation: 0 });
     });
-    doc.labeledTransact('Move', () => {
+    await doc.atomic('Move', () => {
       graph.updateComponent('n1', 'transform', { x: 0, y: 0, width: 100, height: 50, rotation: 0 });
     });
 
