@@ -40,8 +40,9 @@ describe('unwrapContainer', () => {
   });
 
   it('preserves children when called inside a wrapping transaction (regression: labeledTransact coalescing)', () => {
-    // Mirrors the real call path: EditorCanvasContextMenu wraps unwrapContainer
-    // inside doc.labeledTransact(), which opens an outer Yjs transaction.
+    // Mirrors the real call path: the web `ungroup` helper (canvas context
+    // menu + Cmd+Backspace) loops `unwrapContainer` inside a single
+    // `doc.labeledTransact()`, which opens an outer Yjs transaction.
     // All inner transact() calls are coalesced — the observer (which rebuilds
     // the byParent shadow index) fires only once at the end. Without the fix,
     // removeNode's collectDescendants reads stale byParent and deletes the
