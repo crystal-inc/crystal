@@ -70,37 +70,10 @@ else
   echo "✓ Symlink already exists at $SYMLINK_PATH"
 fi
 
-# Install the auto-bump hook. It fires when a commit lands in the AI submodule
-# and creates a follow-up "bump" commit in designer to advance the submodule pointer.
-# CRITICAL: the hook MUST unset GIT_DIR/GIT_WORK_TREE inherited from the submodule's
-# gitdir environment — otherwise subsequent `git` commands in the hook would still
-# operate on the submodule and create a recursive loop.
-HOOK_DIR="$(cd "$SUBMODULE_PATH" && git rev-parse --absolute-git-dir)/hooks"
-HOOK_PATH="$HOOK_DIR/post-commit"
-echo "→ Installing post-commit auto-bump hook at $HOOK_PATH"
-mkdir -p "$HOOK_DIR"
-cat > "$HOOK_PATH" <<'EOF'
-#!/usr/bin/env bash
-# Auto-bump submodule pointer in superproject when this submodule receives a commit.
-# Unsets inherited GIT_* env vars so subsequent `git` commands operate on the
-# superproject, not the submodule (preventing a recursive commit loop).
-
-SUPER="$(git rev-parse --show-superproject-working-tree)"
-[ -z "$SUPER" ] && exit 0
-
-unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_PREFIX
-
-cd "$SUPER"
-git add .private/designer-ai
-
-# Skip if nothing actually changed — additional safety net against recursion.
-git diff --cached --quiet -- .private/designer-ai && exit 0
-
-SHA="$(cd .private/designer-ai && git rev-parse --short HEAD)"
-MSG="$(cd .private/designer-ai && git log -1 --pretty=%s | head -c 100)"
-git commit -m "bump ai submodule: $SHA ($MSG)" 2>/dev/null || true
-EOF
-chmod +x "$HOOK_PATH"
+# No submodule post-commit hook is installed. The developer stages
+# `.private/designer-ai` manually whenever they want to fold the new pointer
+# into a host commit — working-tree status already shows the submodule as
+# modified.
 
 # Superproject hooks: re-run sync:rules whenever the AI submodule pointer moves
 # (post-merge after a `git pull`, post-checkout after a branch switch). Both
