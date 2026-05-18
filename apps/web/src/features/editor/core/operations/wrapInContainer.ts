@@ -23,9 +23,7 @@ export async function wrapInContainer(input: WrapInContainerInput): Promise<Oper
       return { ok: false, error: { code: 'wrap-failed', message: 'no nodes to wrap' } };
     }
 
-    if (input.type === 'section') {
-      maybeAbsorbAfterPlace(graph, containerId);
-    }
+    maybeAbsorbAfterPlace(graph, containerId);
 
     return { ok: true, data: { containerId: containerId as NodeId } };
   } catch (e) {
