@@ -4,6 +4,7 @@ import { hasComponent } from '@repo/engine/nodes';
 import { requireGraph } from '@/features/editor/core/stores/scene';
 import { applyAutoLayout } from './applyAutoLayout';
 import { removeAutoLayout } from './removeAutoLayout';
+import { filterToTopLevel } from './_topLevel';
 
 /**
  * Canonical toggleAutoLayout — Shift+A semantic. Thin dispatcher over
@@ -19,13 +20,7 @@ import { removeAutoLayout } from './removeAutoLayout';
 export async function toggleAutoLayout(input: ToggleAutoLayoutInput): Promise<OperationResult<{ frameIds: NodeId[] }>> {
   try {
     const graph = requireGraph();
-    const inputSet = new Set(input.nodeIds);
-
-    const topLevel = [...inputSet].filter((id) => {
-      const node = graph.getNode(id);
-      if (!node || !node.parentId) return true;
-      return !inputSet.has(node.parentId as NodeId);
-    });
+    const topLevel = filterToTopLevel(graph, input.nodeIds);
     if (topLevel.length === 0) return { ok: true, data: { frameIds: [] } };
 
     const toRemove: NodeId[] = [];
@@ -34,9 +29,9 @@ export async function toggleAutoLayout(input: ToggleAutoLayoutInput): Promise<Op
       const node = graph.getNode(id);
       if (!node || hasComponent(node, 'instance')) continue;
       if (hasComponent(node, 'children') && node.components.children.layout != null) {
-        toRemove.push(id as NodeId);
+        toRemove.push(id);
       } else {
-        toApply.push(id as NodeId);
+        toApply.push(id);
       }
     }
 
