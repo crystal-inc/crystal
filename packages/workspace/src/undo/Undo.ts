@@ -107,6 +107,11 @@ export class Undo {
     return this.manager.redoStack.length > 0;
   }
 
+  /** Current undo stack depth. Used as a baseline by atomic rollback. */
+  get undoStackLength(): number {
+    return this.manager.undoStack.length;
+  }
+
   /** Label of the item currently at the top of the undo stack, or
    *  `undefined` if none was attached. Useful for surfacing "Undo X" in UI. */
   peekUndoLabel(): string | undefined {
