@@ -22,8 +22,7 @@ src/
 │   ├── hsv.ts              — rgbaToHsva, hsvaToRgba
 │   ├── hsl.ts              — rgbaToHsla, hslaToRgba
 │   └── output.ts           — rgbaToPixi (0xRRGGBB), rgbaToCss, cssToPixi
-├── gradient.ts             — interpolateColor, sampleGradient
-└── migration.ts            — migrateFill, migrateStroke, migrateEffect (legacy → Paint)
+└── gradient.ts             — interpolateColor, sampleGradient
 ```
 
 ## Color spaces
@@ -133,7 +132,7 @@ No subpath exports — everything comes from the top-level barrel.
 
 | Package | What it uses |
 |---------|--------------|
-| `@repo/engine` | `Fill`, `Stroke`, `Effect` types on node components; `createDefaultFill`/`createDefaultStroke` for factory defaults; migration helpers on restore |
+| `@repo/engine` | `Fill`, `Stroke`, `Effect` types on node components; `createDefaultFill`/`createDefaultStroke` for factory defaults |
 | `@repo/renderer` | `rgbaToPixi`, `rgbaToCss` for drawing; gradient types for fill/stroke rendering; `RGBA` + `BLACK`/`WHITE` for effects |
 | `@repo/ui-kit` | `Paint`, `RGBA`, `HSVA` for color picker components; `rgbaToHex`, `hexToRgba` for input fields |
 | `apps/web` | `Paint`, `RGBA` for property hooks; `BlendMode` for dropdowns |
@@ -143,7 +142,6 @@ No subpath exports — everything comes from the top-level barrel.
 - RGBA is the internal format. Convert to HSVA/HSLA only at picker/input boundaries.
 - Anything writing to a PixiJS shape uses `rgbaToPixi` (24-bit int) and a separate alpha channel.
 - CSS strings (`rgbaToCss`) are for CSS-driven UI, not for renderer.
-- Legacy hex-string storage is migrated to `Paint` via `migration.ts` on restore.
 
 ## Testing
 
