@@ -114,4 +114,17 @@ describe('Undo', () => {
     expect(doc.undo.peekRedoLabel()).toBe('Second');
     await doc.destroy();
   });
+
+  it('undoStackLength reflects the current undo stack depth', async () => {
+    const doc = await WorkspaceTesting.open({ workspaceId: 'undo-len' });
+    const page = doc.getPages()[0]!;
+    expect(doc.undo.undoStackLength).toBe(0);
+    doc.labeledTransact('a', () => { page.sceneGraph.addNode(rect('n1')); });
+    expect(doc.undo.undoStackLength).toBe(1);
+    doc.labeledTransact('b', () => { page.sceneGraph.addNode(rect('n2')); });
+    expect(doc.undo.undoStackLength).toBe(2);
+    doc.undo.undo();
+    expect(doc.undo.undoStackLength).toBe(1);
+    await doc.destroy();
+  });
 });
