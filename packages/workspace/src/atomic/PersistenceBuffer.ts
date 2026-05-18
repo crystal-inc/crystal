@@ -1,6 +1,10 @@
 import type { BufferLifecycle } from './types';
 
 /**
+ * TODO(persistence-atomicity): replace this stub body with actual y-indexeddb
+ * interception (defer storeUpdate during atomic, flush merged update on commit).
+ * Needed for multiplayer atomicity and crash-recovery; not blocking single-user MVP.
+ *
  * MVP stub. The intent is to defer y-indexeddb writes until the atomic commits
  * so a crash mid-action leaves no half-applied state in IDB. Implementing
  * this properly requires intercepting `IndexeddbPersistence`'s internal
