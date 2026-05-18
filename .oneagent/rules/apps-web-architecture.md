@@ -55,9 +55,10 @@ src/
 │   │   │   │   ├── insertNodeAtPoint.ts         — coord-based parent finder (drag-drop/paste/click)
 │   │   │   │   ├── createPresetFrame.ts         — preset → frame at explicit position
 │   │   │   │   ├── wrapInContainer.ts, unwrapContainer.ts (multi-target nodeIds[])
-│   │   │   │   ├── toggleAutoLayout.ts          — Shift+A semantic (multi-target smart toggle; absorbs prior single-frame version)
+│   │   │   │   ├── applyAutoLayout.ts           — multi ADD: wrap primitives + addAutoLayout; idempotent on already-layouted frames; NEVER removes
+│   │   │   │   ├── toggleAutoLayout.ts          — thin dispatcher: per-node, hasLayout → remove, else → apply
 │   │   │   │   ├── convertNodeType.ts (multi-target)
-│   │   │   │   ├── addAutoLayoutToFrame.ts, removeAutoLayoutFromFrame.ts, toggleAutoLayout.ts
+│   │   │   │   ├── addAutoLayoutToFrame.ts, removeAutoLayoutFromFrame.ts — atomic single-frame add/remove (used by property panel + applyAutoLayout)
 │   │   │   │   ├── locks.ts
 │   │   │   │   ├── component-nodes/       — createComponent, addVariant, createInstance, detachInstance
 │   │   │   │   ├── variables/             — bind/unbind, apply

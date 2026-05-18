@@ -111,6 +111,7 @@ export interface CreatePresetFrameInput {
 }
 export interface MoveNodeInput { nodeId: NodeId; newParentId: string | null; index?: number }
 export interface WrapInContainerInput { nodeIds: readonly NodeId[]; type?: 'frame' | 'section' }
+export interface ApplyAutoLayoutInput { nodeIds: readonly NodeId[]; config?: Record<string, unknown> }
 export interface ToggleAutoLayoutInput { nodeIds: readonly NodeId[]; config?: Record<string, unknown> }
 export interface AutoLayoutInput { frameId: NodeId; config?: Record<string, unknown> }
 export interface CreateComponentInput { nodeIds: readonly NodeId[] }
@@ -140,6 +141,7 @@ export type Operation =
   | { kind: 'unwrapContainer'; input: UnwrapContainerInput }
   | { kind: 'addAutoLayoutToFrame'; input: AutoLayoutInput }
   | { kind: 'removeAutoLayoutFromFrame'; input: { frameId: NodeId } }
+  | { kind: 'applyAutoLayout'; input: ApplyAutoLayoutInput }
   | { kind: 'toggleAutoLayout'; input: ToggleAutoLayoutInput }
   | { kind: 'setEscapeLock'; input: NodeLockInput }
   | { kind: 'setEnterLock'; input: NodeLockInput }
@@ -160,6 +162,7 @@ export interface WorkspaceActions {
   wrapInContainer(input: WrapInContainerInput): Promise<OperationResult<{ containerId: NodeId }>>;
   addAutoLayoutToFrame(input: AutoLayoutInput): Promise<OperationResult>;
   removeAutoLayoutFromFrame(input: { frameId: NodeId }): Promise<OperationResult>;
+  applyAutoLayout(input: ApplyAutoLayoutInput): Promise<OperationResult<{ frameIds: NodeId[] }>>;
   toggleAutoLayout(input: ToggleAutoLayoutInput): Promise<OperationResult<{ frameIds: NodeId[] }>>;
   setEscapeLock(input: NodeLockInput): Promise<OperationResult>;
   setEnterLock(input: NodeLockInput): Promise<OperationResult>;
