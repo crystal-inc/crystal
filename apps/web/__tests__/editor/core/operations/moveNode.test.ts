@@ -1,4 +1,6 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest'
+import { WorkspaceTesting } from '@repo/workspace/testing'
+import { setCurrentDoc } from '@/features/editor/core/engine/currentDoc'
 import { useSceneStore } from '@/features/editor/core/stores/scene'
 
 vi.mock('@repo/engine/operations', () => ({
@@ -9,8 +11,11 @@ import { moveNodePreservingWorldPosition } from '@repo/engine/operations'
 import { moveNode } from '@/features/editor/core/operations/moveNode'
 
 describe('moveNode (canonical)', () => {
-  beforeEach(() => {
+  beforeEach(async () => {
     vi.mocked(moveNodePreservingWorldPosition).mockReset()
+
+    const doc = await WorkspaceTesting.open({ workspaceId: `test-${crypto.randomUUID()}` })
+    setCurrentDoc(doc)
 
     useSceneStore.setState({
       graph: {

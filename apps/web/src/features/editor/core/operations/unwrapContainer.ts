@@ -1,6 +1,7 @@
 import type { UnwrapContainerInput, OperationResult } from '@repo/workspace/surface';
 import type { NodeId } from '@repo/engine/nodes';
 import { requireGraph } from '@/features/editor/core/stores/scene';
+import { getCurrentDoc } from '@/features/editor/core/engine/currentDoc';
 import { unwrapContainer as engineUnwrapContainer } from '@repo/engine/operations';
 import { getParentingConfig } from '@repo/engine/nodes';
 
@@ -16,17 +17,23 @@ import { getParentingConfig } from '@repo/engine/nodes';
  * `unwrapContainerFromSelection` UI wrapper) own the labeledTransact boundary.
  */
 export async function unwrapContainer(input: UnwrapContainerInput): Promise<OperationResult<{ childIds: NodeId[] }>> {
-  try {
-    const graph = requireGraph();
-    const promoted: NodeId[] = [];
-    for (const id of input.nodeIds) {
-      const node = graph.getNode(id);
-      if (!node || !getParentingConfig(node).unwrappable) continue;
-      const result = engineUnwrapContainer(graph, id);
-      if (result) promoted.push(...(result as NodeId[]));
-    }
-    return { ok: true, data: { childIds: promoted } };
-  } catch (e) {
-    return { ok: false, error: { code: 'unwrap-failed', message: e instanceof Error ? e.message : String(e) } };
+  const doc = getCurrentDoc();
+  if (!doc) {
+    return { ok: false, error: { code: 'no-doc', message: 'No active workspace document' } };
   }
+  return doc.atomic('Ungroup', async () => {
+    try {
+      const graph = requireGraph();
+      const promoted: NodeId[] = [];
+      for (const id of input.nodeIds) {
+        const node = graph.getNode(id);
+        if (!node || !getParentingConfig(node).unwrappable) continue;
+        const result = engineUnwrapContainer(graph, id);
+        if (result) promoted.push(...(result as NodeId[]));
+      }
+      return { ok: true, data: { childIds: promoted } };
+    } catch (e) {
+      return { ok: false, error: { code: 'unwrap-failed', message: e instanceof Error ? e.message : String(e) } };
+    }
+  });
 }

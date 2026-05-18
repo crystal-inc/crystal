@@ -14,17 +14,24 @@ import type { BufferLifecycle, OutboundUpdateBroadcaster } from './types';
  * (no half-flushed bytes after a failed atomic).
  */
 export class NetworkUpdateBuffer implements BufferLifecycle {
+  private readonly ydoc: Y.Doc;
+  private readonly broadcaster: OutboundUpdateBroadcaster | null;
+  /** Reference object identifying "our" origin. Updates whose origin
+   *  equals this (or whose `origin.host` equals this) are buffered. */
+  private readonly localOrigin: unknown;
   private active = false;
   private buffer: Uint8Array[] = [];
   private listener: ((update: Uint8Array, origin: unknown) => void) | null = null;
 
   constructor(
-    private readonly ydoc: Y.Doc,
-    private readonly broadcaster: OutboundUpdateBroadcaster | null,
-    /** Reference object identifying "our" origin. Updates whose origin
-     *  equals this (or whose `origin.host` equals this) are buffered. */
-    private readonly localOrigin: unknown,
-  ) {}
+    ydoc: Y.Doc,
+    broadcaster: OutboundUpdateBroadcaster | null,
+    localOrigin: unknown,
+  ) {
+    this.ydoc = ydoc;
+    this.broadcaster = broadcaster;
+    this.localOrigin = localOrigin;
+  }
 
   open(): void {
     if (this.active) throw new Error('NetworkUpdateBuffer already open');

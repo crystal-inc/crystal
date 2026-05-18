@@ -28,6 +28,7 @@ import { detachInstance } from '@/features/editor/core/operations/component-node
 
 import {
   installFreshGraph,
+  installFreshDoc,
   makeFrame,
   makeRect,
   resetSelection,
@@ -124,8 +125,9 @@ function assertComponentSystemInvariants(graph: SceneGraph): void {
 describe('Component-system invariants (I-CS*)', () => {
   let graph: SceneGraph
 
-  beforeEach(() => {
-    graph = installFreshGraph()
+  beforeEach(async () => {
+    const fresh = await installFreshDoc()
+    graph = fresh.graph
     resetSelection()
   })
 
@@ -352,13 +354,13 @@ describe('Property: every instance created in a random scene points at a valid s
 // ---------------------------------------------------------------------------
 
 describe('Regression tests', () => {
-  beforeEach(() => {
-    installFreshGraph()
+  beforeEach(async () => {
+    await installFreshDoc()
     resetSelection()
   })
 
   it('regression: createComponent on a frame never orphans the resulting variant', async () => {
-    const graph = installFreshGraph()
+    const { graph } = await installFreshDoc()
     resetSelection()
     graph.addNode(makeFrame('f'))
     useSelectionStore.getState().select('f')
@@ -376,7 +378,7 @@ describe('Regression tests', () => {
   })
 
   it('regression: detachInstance of a fresh instance produces a frame with the variant\'s children', async () => {
-    const graph = installFreshGraph()
+    const { graph } = await installFreshDoc()
     resetSelection()
     graph.addNode(makeFrame('set'))
     graph.updateComponent('set', 'children', { clipContent: false })

@@ -23,6 +23,7 @@ import type { OperationResult, NodeLockInput } from '@repo/workspace/surface';
 import type { NodeId } from '@repo/engine/nodes';
 import { useFrameLockStore } from '@/features/editor/core/stores/frameLock';
 import { requireGraph } from '@/features/editor/core/stores/scene';
+import { getCurrentDoc } from '@/features/editor/core/engine/currentDoc';
 import { getNodeWorldBounds, overlapsFrame } from '@repo/engine/geometry';
 import { DROP_OVERLAP_THRESHOLD } from '@repo/renderer/config';
 
@@ -37,18 +38,24 @@ export { useFrameLockStore };
  * Call after reparenting a node away from a frame via the layers panel.
  */
 export async function setEscapeLock(input: NodeLockInput): Promise<OperationResult> {
-  try {
-    const graph = requireGraph();
-    const itemBounds = getNodeWorldBounds(graph, input.nodeId);
-    const frameBounds = getNodeWorldBounds(graph, input.parentId);
-
-    if (overlapsFrame(itemBounds, frameBounds, DROP_OVERLAP_THRESHOLD)) {
-      useFrameLockStore.getState().setLock(input.nodeId, input.parentId, 'escape');
-    }
-    return { ok: true };
-  } catch (e) {
-    return { ok: false, error: { code: 'lock-failed', message: e instanceof Error ? e.message : String(e) } };
+  const doc = getCurrentDoc();
+  if (!doc) {
+    return { ok: false, error: { code: 'no-doc', message: 'No active workspace document' } };
   }
+  return doc.atomic('Set escape lock', async () => {
+    try {
+      const graph = requireGraph();
+      const itemBounds = getNodeWorldBounds(graph, input.nodeId);
+      const frameBounds = getNodeWorldBounds(graph, input.parentId);
+
+      if (overlapsFrame(itemBounds, frameBounds, DROP_OVERLAP_THRESHOLD)) {
+        useFrameLockStore.getState().setLock(input.nodeId, input.parentId, 'escape');
+      }
+      return { ok: true };
+    } catch (e) {
+      return { ok: false, error: { code: 'lock-failed', message: e instanceof Error ? e.message : String(e) } };
+    }
+  });
 }
 
 // ─── Enter Lock ───────────────────────────────────────────────────────────────
@@ -60,18 +67,24 @@ export async function setEscapeLock(input: NodeLockInput): Promise<OperationResu
  * Call after reparenting a node into a frame via the layers panel.
  */
 export async function setEnterLock(input: NodeLockInput): Promise<OperationResult> {
-  try {
-    const graph = requireGraph();
-    const itemBounds = getNodeWorldBounds(graph, input.nodeId);
-    const frameBounds = getNodeWorldBounds(graph, input.parentId);
-
-    if (!overlapsFrame(itemBounds, frameBounds, DROP_OVERLAP_THRESHOLD)) {
-      useFrameLockStore.getState().setLock(input.nodeId, input.parentId, 'enter');
-    }
-    return { ok: true };
-  } catch (e) {
-    return { ok: false, error: { code: 'lock-failed', message: e instanceof Error ? e.message : String(e) } };
+  const doc = getCurrentDoc();
+  if (!doc) {
+    return { ok: false, error: { code: 'no-doc', message: 'No active workspace document' } };
   }
+  return doc.atomic('Set enter lock', async () => {
+    try {
+      const graph = requireGraph();
+      const itemBounds = getNodeWorldBounds(graph, input.nodeId);
+      const frameBounds = getNodeWorldBounds(graph, input.parentId);
+
+      if (!overlapsFrame(itemBounds, frameBounds, DROP_OVERLAP_THRESHOLD)) {
+        useFrameLockStore.getState().setLock(input.nodeId, input.parentId, 'enter');
+      }
+      return { ok: true };
+    } catch (e) {
+      return { ok: false, error: { code: 'lock-failed', message: e instanceof Error ? e.message : String(e) } };
+    }
+  });
 }
 
 // ─── Release (shared) ─────────────────────────────────────────────────────────
@@ -108,10 +121,16 @@ export function tryReleaseFrameLock(nodeId: string): void {
 
 /** Clears any lock for nodeId — call when the node is removed from the scene. */
 export async function clearLocks(input: { nodeId: NodeId }): Promise<OperationResult> {
-  try {
-    useFrameLockStore.getState().clearLock(input.nodeId);
-    return { ok: true };
-  } catch (e) {
-    return { ok: false, error: { code: 'lock-failed', message: e instanceof Error ? e.message : String(e) } };
+  const doc = getCurrentDoc();
+  if (!doc) {
+    return { ok: false, error: { code: 'no-doc', message: 'No active workspace document' } };
   }
+  return doc.atomic('Clear locks', async () => {
+    try {
+      useFrameLockStore.getState().clearLock(input.nodeId);
+      return { ok: true };
+    } catch (e) {
+      return { ok: false, error: { code: 'lock-failed', message: e instanceof Error ? e.message : String(e) } };
+    }
+  });
 }

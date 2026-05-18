@@ -33,22 +33,28 @@ import type { OutboundUpdateBroadcaster } from './types';
  * had no label).
  */
 export class AtomicContext {
+  readonly label: string;
   readonly localOrigin: LocalOrigin;
   baselineUndoStackLen = 0;
+  private readonly doc: WorkspaceDoc;
   private readonly networkBuffer: NetworkUpdateBuffer;
   private readonly persistenceBuffer: PersistenceBuffer;
+  private readonly baseUndo: (() => void) | null;
   private unsubscribeStackItem: (() => void) | null = null;
 
   constructor(
-    readonly label: string,
-    private readonly doc: WorkspaceDoc,
+    label: string,
+    doc: WorkspaceDoc,
     broadcaster: OutboundUpdateBroadcaster | null = null,
     /** Direct (un-patched) undo function. `attachAtomic` captures the base
      *  method before monkey-patching `doc.undo.undo` for the queue, then
      *  passes it here so rollback can undo synchronously without re-entering
      *  the queue and causing an infinite loop. */
-    private readonly baseUndo: (() => void) | null = null,
+    baseUndo: (() => void) | null = null,
   ) {
+    this.label = label;
+    this.doc = doc;
+    this.baseUndo = baseUndo;
     this.localOrigin = { kind: 'local', label, host: doc };
     this.networkBuffer = new NetworkUpdateBuffer(doc.ydoc, broadcaster, doc);
     this.persistenceBuffer = new PersistenceBuffer();
