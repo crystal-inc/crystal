@@ -50,22 +50,24 @@ src/
 │   │   │   │   ├── usePage.ts      — page CRUD via doc.labeledTransact
 │   │   │   │   ├── useEditing.ts   — text-editing state hooks
 │   │   │   │   └── useWorkspace.ts — workspace + cross-workspace index
-│   │   │   ├── operations/         — pure scene ops (typed input + OperationResult envelope, no Zustand reads)
-│   │   │   │   ├── insertNode.ts            — wraps engine's createNode + addNode + maybeAbsorbAfterPlace
-│   │   │   │   ├── wrapInContainer.ts, unwrapContainer.ts, wrapInAutoLayoutFrame.ts (multi-target nodeIds[])
+│   │   │   ├── operations/         — pure surface ops (typed input + OperationResult envelope, no UI state reads)
+│   │   │   │   ├── insertNode.ts                — pure (parentId, node)
+│   │   │   │   ├── insertNodeAtPoint.ts         — coord-based parent finder (drag-drop/paste/click)
+│   │   │   │   ├── createFrameWithPreset.ts     — preset → frame at explicit position
+│   │   │   │   ├── wrapInContainer.ts, unwrapContainer.ts (multi-target nodeIds[])
+│   │   │   │   ├── applyAutoLayout.ts           — Shift+A semantic (smart per-cardinality branching)
 │   │   │   │   ├── convertNodeType.ts (multi-target)
 │   │   │   │   ├── addAutoLayoutToFrame.ts, removeAutoLayoutFromFrame.ts, toggleAutoLayout.ts
-│   │   │   │   ├── convertNodeType.ts, locks.ts
+│   │   │   │   ├── locks.ts
 │   │   │   │   ├── component-nodes/       — createComponent, addVariant, createInstance, detachInstance
 │   │   │   │   ├── variables/             — bind/unbind, apply
-│   │   │   │   └── interactive/           — UI-triggered wrappers that read Zustand state
-│   │   │   │       ├── insertNodeAtPoint.ts                  — coord-based parent finder, used by drag-drop/paste/click-to-create
-│   │   │   │       ├── createFrameFromPreset.ts              — viewport-centered frame creation from preset
+│   │   │   │   └── interactive/           — THIN UI wrappers (read selection/viewport, delegate to surface op)
+│   │   │   │       ├── createFrameFromPreset.ts              — reads viewport, calls createFrameWithPreset
 │   │   │   │       ├── createComponentFromSelection.ts       — ⌥⌘K
 │   │   │   │       ├── wrapInContainerFromSelection.ts       — canvas menu "Wrap in frame/section"
 │   │   │   │       ├── unwrapContainerFromSelection.ts       — Cmd+Backspace ungroup, canvas menu "Ungroup"
-│   │   │   │       ├── convertNodeTypeFromSelection.ts       — canvas menu "Convert to frame/section" (single wrapper, type arg)
-│   │   │   │       └── toggleAutoLayoutFromSelection.ts      — Shift+A (single/multi + primitive wrapping + layout inference)
+│   │   │   │       ├── convertNodeTypeFromSelection.ts       — canvas menu "Convert to frame/section"
+│   │   │   │       └── applyAutoLayoutFromSelection.ts       — Shift+A
 │   │   │   ├── utils/              — pure utilities (imagePicker, LayerDragController)
 │   │   │   ├── engine/             — PixiJS bridge
 │   │   │   │   ├── setupEngine.ts  — assembles CanvasEngine with all plugins

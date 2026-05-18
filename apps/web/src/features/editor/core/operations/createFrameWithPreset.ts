@@ -1,0 +1,37 @@
+import type { CreateFrameWithPresetInput, OperationResult } from '@repo/workspace/surface';
+import type { NodeId } from '@repo/engine/nodes';
+import { createNode } from '@repo/engine/nodes';
+import { useSceneStore } from '@/features/editor/core/stores/scene';
+
+/**
+ * Canonical createFrameWithPreset — typed input, OperationResult envelope.
+ * Creates a frame at the given world position with the preset's dimensions,
+ * names it `<preset.name> <N>` where N is the next free index across all
+ * frames in the scene, and adds it at the document root.
+ *
+ * Pure surface op — no Zustand selection / viewport reads. UI wrapper
+ * (`createFrameFromPreset` in interactive/) computes the viewport-centered
+ * position and updates selection after.
+ */
+export async function createFrameWithPreset(
+  input: CreateFrameWithPresetInput,
+): Promise<OperationResult<{ frameId: NodeId }>> {
+  try {
+    const scene = useSceneStore.getState();
+    const existing = Array.from(scene.getAllNodes().values())
+      .filter((n) => n.type === 'frame').length;
+
+    const node = createNode('frame', {
+      x: input.position.x,
+      y: input.position.y,
+      width: input.preset.width,
+      height: input.preset.height,
+    });
+    const named = { ...node, name: `${input.preset.name} ${existing + 1}` };
+
+    scene.addNode(named);
+    return { ok: true, data: { frameId: named.id as NodeId } };
+  } catch (e) {
+    return { ok: false, error: { code: 'create-frame-failed', message: e instanceof Error ? e.message : String(e) } };
+  }
+}

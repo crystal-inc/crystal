@@ -10,7 +10,7 @@ import { useSceneStore } from '@/features/editor/core/stores/scene';
  *
  * Consumers:
  * - property panel "Add auto layout" button (via useAutoLayout hook)
- * - Shift+A toggle when the frame has no layout yet (via toggleAutoLayoutFromSelection)
+ * - Shift+A toggle when the frame has no layout yet (via applyAutoLayoutFromSelection)
  * - Shift+A wrap for primitive / multi-selection (overrides carry inferred
  *   mode/gap/cross-align from the selection's spatial arrangement)
  * - AI bridge (via autoLayout.ts pass-through)

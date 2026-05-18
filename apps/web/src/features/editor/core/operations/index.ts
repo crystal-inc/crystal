@@ -7,9 +7,11 @@
 import type { Operation, OperationResult } from '@repo/workspace/surface';
 
 import { insertNode } from './insertNode';
+import { insertNodeAtPoint } from './insertNodeAtPoint';
+import { createFrameWithPreset } from './createFrameWithPreset';
 import { moveNode } from './moveNode';
 import { wrapInContainer } from './wrapInContainer';
-import { wrapInAutoLayoutFrame } from './wrapInAutoLayoutFrame';
+import { applyAutoLayout } from './applyAutoLayout';
 import { unwrapContainer } from './unwrapContainer';
 import { addAutoLayoutToFrame } from './addAutoLayoutToFrame';
 import { removeAutoLayoutFromFrame } from './removeAutoLayoutFromFrame';
@@ -26,9 +28,11 @@ import { convertNodeType } from './convertNodeType';
 async function dispatch(op: Operation): Promise<OperationResult> {
   switch (op.kind) {
     case 'insertNode': return insertNode(op.input);
+    case 'insertNodeAtPoint': return insertNodeAtPoint(op.input);
+    case 'createFrameWithPreset': return createFrameWithPreset(op.input);
     case 'moveNode': return moveNode(op.input);
     case 'wrapInContainer': return wrapInContainer(op.input);
-    case 'wrapInAutoLayoutFrame': return wrapInAutoLayoutFrame(op.input);
+    case 'applyAutoLayout': return applyAutoLayout(op.input);
     case 'unwrapContainer': return unwrapContainer(op.input);
     case 'addAutoLayoutToFrame': return addAutoLayoutToFrame(op.input);
     case 'removeAutoLayoutFromFrame': return removeAutoLayoutFromFrame(op.input);
@@ -52,9 +56,11 @@ async function dispatch(op: Operation): Promise<OperationResult> {
 
 export {
   insertNode,
+  insertNodeAtPoint,
+  createFrameWithPreset,
   moveNode,
   wrapInContainer,
-  wrapInAutoLayoutFrame,
+  applyAutoLayout,
   unwrapContainer,
   addAutoLayoutToFrame,
   removeAutoLayoutFromFrame,

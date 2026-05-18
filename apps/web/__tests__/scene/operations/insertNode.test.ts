@@ -19,7 +19,7 @@ vi.mock('@repo/engine/geometry', () => ({
   }),
 }))
 
-import { insertNodeAtPoint } from '@/features/editor/core/operations/interactive/insertNodeAtPoint'
+import { insertNodeAtPoint } from '@/features/editor/core/operations/insertNodeAtPoint'
 import { findFrameAtPoint } from '@repo/engine/scene'
 import type { BaseNode } from '@repo/engine/nodes'
 
