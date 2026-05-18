@@ -45,9 +45,20 @@ export function createVariableEvents(doc: WorkspaceDoc) {
             }
           }
 
-          // Detect changed variables (path present in both, but version bumped)
-          // Since VariableStore only tells us "something changed" (no per-path diff),
-          // we emit 'changed' for all paths in sets that the store touched.
+          // Detect changed variables (path present in both, but version bumped).
+          //
+          // TODO(variable-events-precision): VariableStore currently only signals
+          // "something in this set changed" with no per-path diff. We compensate by
+          // emitting 'changed' for EVERY path in any set the store touched — which
+          // over-emits when only one path actually changed.
+          //
+          // Fix path: extend VariableStore (in @repo/engine/variables) to publish a
+          // per-transaction list of modified paths. Subscribers can then filter
+          // accurately and downstream consumers (plugins / agents listening via
+          // surface.events.variableChanged) won't get false positives.
+          //
+          // Until then, this loop emits 'changed' broadly — correct in the sense
+          // that "at least these paths might be affected", but noisy.
           for (const [setId, nextPaths] of nextSets) {
             const prevPaths = prevSets.get(setId) ?? new Set<string>();
             for (const path of nextPaths) {
