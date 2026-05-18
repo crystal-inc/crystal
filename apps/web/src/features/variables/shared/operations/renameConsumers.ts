@@ -3,7 +3,7 @@
  * `{ref}` / `$ref` / reference-kind values AND node `variableBindings`
  * across all pages in the workspace.
  *
- * Caller is responsible for wrapping in `doc.labeledTransact(...)` so the
+ * Caller is responsible for wrapping in `doc.atomic(...)` so the
  * whole rewrite lands as a single undo entry. The operation performs only
  * VariableStore + SceneGraph mutations; no propagation is triggered here —
  * callsites run `propagateVariableChange(doc, touched)` after returning.

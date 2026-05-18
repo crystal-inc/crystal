@@ -36,7 +36,7 @@ export function useVariablePicker(
   const bind = useCallback(
     (variable: { name: string; type: VariableType }) => {
       if (nodeId && target) {
-        doc.labeledTransact('Bind variable', () => {
+        doc.atomic('Bind variable', () => {
           applyVariable(nodeId, variable, { variableStore: doc.variableStore }, { target });
         });
       }
@@ -47,7 +47,7 @@ export function useVariablePicker(
 
   const detach = useCallback(() => {
     if (nodeId && target) {
-      doc.labeledTransact('Unbind variable', () => {
+      doc.atomic('Unbind variable', () => {
         clearBindingAt(nodeId, target);
       });
     }

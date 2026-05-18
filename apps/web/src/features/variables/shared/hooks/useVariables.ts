@@ -2,7 +2,7 @@
  * Variable store reactive hooks against `@repo/workspace`.
  *
  * Reads go through `useSyncExternalStore` subscribing to the store's own
- * listener. Writes are wrapped in `doc.labeledTransact(...)` so each named
+ * listener. Writes are wrapped in `doc.atomic(...)` so each named
  * action lands as one undo entry.
  *
  * Composite operations (bulk rename, group rename, etc.) are implemented
@@ -51,7 +51,7 @@ export function useVariableActions() {
   // object is stable per-doc.
   return useMemo(() => {
     const store = doc.variableStore;
-    const transact = (label: string, fn: () => void) => doc.labeledTransact(label, fn);
+    const transact = (label: string, fn: () => void) => doc.atomic(label, fn);
 
     return {
       addVariableSet: (variableSet: VariableSet) =>
@@ -95,22 +95,14 @@ export function useVariableActions() {
         oldPath: string,
         newPath: string,
         opts: { updateConsumers: boolean },
-      ): RemapReport => {
-        let report: RemapReport = {
-          oldPath,
-          newPath,
-          variablesUpdated: [],
-          nodesUpdated: [],
-          conflict: false,
-        };
-        transact('Rename variable', () => {
-          report = renameVariableWithConsumers(doc, setId, oldPath, newPath, opts);
+      ): Promise<RemapReport> =>
+        doc.atomic('Rename variable', () => {
+          const report = renameVariableWithConsumers(doc, setId, oldPath, newPath, opts);
           if (!report.conflict) {
             propagateVariableChange(doc, new Set([oldPath, newPath]));
           }
-        });
-        return report;
-      },
+          return report;
+        }),
 
       updateVariableAtomic: (
         setId: string,
@@ -118,36 +110,33 @@ export function useVariableActions() {
         newPath: string,
         variable: Variable,
         opts: { updateConsumers: boolean } = { updateConsumers: true },
-      ): { conflict: boolean } => {
-        let conflict = false;
-        transact('Edit variable', () => {
+      ): Promise<{ conflict: boolean }> =>
+        doc.atomic('Edit variable', () => {
           if (oldPath !== newPath) {
             const report = renameVariableWithConsumers(doc, setId, oldPath, newPath, opts);
             if (report.conflict) {
-              conflict = true;
-              return;
+              return { conflict: true };
             }
           }
           store.setVariable(setId, newPath, variable);
           propagateVariableChange(doc, new Set([oldPath, newPath]));
-        });
-        return { conflict };
-      },
+          return { conflict: false };
+        }),
 
       bulkRenameVariables: (
         setId: string,
         pairs: Array<{ oldPath: string; newPath: string }>,
-      ): {
+      ): Promise<{
         variablesUpdated: string[];
         nodesUpdated: string[];
         conflicts: Array<{ oldPath: string; newPath: string }>;
-      } => {
-        const result = {
-          variablesUpdated: [] as string[],
-          nodesUpdated: [] as string[],
-          conflicts: [] as Array<{ oldPath: string; newPath: string }>,
-        };
-        transact(`Bulk rename ${pairs.length} variables`, () => {
+      }> =>
+        doc.atomic(`Bulk rename ${pairs.length} variables`, () => {
+          const result = {
+            variablesUpdated: [] as string[],
+            nodesUpdated: [] as string[],
+            conflicts: [] as Array<{ oldPath: string; newPath: string }>,
+          };
           const touched = new Set<string>();
           for (const { oldPath, newPath } of pairs) {
             if (oldPath === newPath) continue;
@@ -160,19 +149,18 @@ export function useVariableActions() {
             touched.add(newPath);
           }
           propagateVariableChange(doc, touched);
-        });
-        return result;
-      },
+          return result;
+        }),
 
       renameVariableGroup: (
         setId: string,
         oldPrefix: string,
         newPrefix: string,
-      ): { variablesUpdated: string[]; nodesUpdated: string[] } => {
-        const out = { variablesUpdated: [] as string[], nodesUpdated: [] as string[] };
-        transact(`Rename group ${oldPrefix}`, () => {
+      ): Promise<{ variablesUpdated: string[]; nodesUpdated: string[] }> =>
+        doc.atomic(`Rename group ${oldPrefix}`, () => {
+          const out = { variablesUpdated: [] as string[], nodesUpdated: [] as string[] };
           const variableSet = store.getSet(setId);
-          if (!variableSet) return;
+          if (!variableSet) return out;
           const matching = Object.keys(variableSet.variables).filter(
             (p) => p === oldPrefix || p.startsWith(oldPrefix + '.'),
           );
@@ -187,9 +175,8 @@ export function useVariableActions() {
             }
           }
           propagateVariableChange(doc, touched);
-        });
-        return out;
-      },
+          return out;
+        }),
 
       duplicateVariableGroup: (setId: string, prefix: string) =>
         transact(`Duplicate group ${prefix}`, () => {

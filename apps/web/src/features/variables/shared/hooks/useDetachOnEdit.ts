@@ -18,7 +18,7 @@ import type { BindingTarget } from '@repo/engine/variables';
  * ```
  *
  * The detach + subsequent property edit are wrapped in a single labeled
- * undo entry via `doc.labeledTransact` — the caller only needs to fire
+ * undo entry via `doc.atomic` — the caller only needs to fire
  * the detach and then immediately write the new value.
  */
 export function useDetachOnEdit(nodeId: string) {
@@ -28,7 +28,7 @@ export function useDetachOnEdit(nodeId: string) {
   return useCallback(
     (target: BindingTarget) => {
       if (getBindingForTarget(bindings, target)) {
-        doc.labeledTransact('Unbind variable', () => {
+        doc.atomic('Unbind variable', () => {
           clearBindingAt(nodeId, target);
         });
       }
