@@ -348,7 +348,7 @@ export class TransformInteraction implements CanvasInteraction {
     });
   }
 
-  onPointerUp(e: PointerEvent): void {
+  async onPointerUp(e: PointerEvent): Promise<void> {
     if (!this.state) {
       this.cleanupListeners();
       return;
@@ -367,7 +367,7 @@ export class TransformInteraction implements CanvasInteraction {
     if (lastUpdates.size > 0) {
       const state = this.context.state;
       const graph = state.getGraph();
-      state.commit(label, () => {
+      await state.commit(label, () => {
         for (const [id, partial] of lastUpdates) {
           const node = graph.getNode(id);
           if (!node) continue;

@@ -318,7 +318,7 @@ export class NodeDragInteraction implements CanvasInteraction {
     }
   }
 
-  onPointerUp(e: PointerEvent): void {
+  async onPointerUp(e: PointerEvent): Promise<void> {
     if (!this.moveState) {
       this.cleanup();
       return;
@@ -364,7 +364,7 @@ export class NodeDragInteraction implements CanvasInteraction {
     state.commitEphemeral(() =>
       applySnapshot(state, this.moveState!.preDragSnapshot, this.moveState!.preDragSiblingOrder),
     );
-    state.commit('Move', () => applySnapshot(state, postDragSnapshot, postDragSiblingOrder));
+    await state.commit('Move', () => applySnapshot(state, postDragSnapshot, postDragSiblingOrder));
 
     maybeAbsorbAfterPlace(state.getGraph(), this.moveState.nodeId);
 
