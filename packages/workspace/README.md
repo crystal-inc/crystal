@@ -17,6 +17,7 @@ Put differently: engine is a set of reusable document-model primitives. Workspac
 src/
 ├── index.ts                  — public barrel
 ├── testing.ts                — @repo/workspace/testing subpath export
+├── types.ts                  — UserId
 │
 ├── doc/                      — top-level composition (3 classes)
 │   ├── WorkspaceDoc.ts       — one open workspace (owns Y.Doc + everything below)
@@ -26,6 +27,10 @@ src/
 ├── indexes/                  — cross-page lookup indexes, kept in sync via NodeLifecycleHooks
 │   ├── BindingIndex.ts       — variablePath → BoundNodeRef[]
 │   └── ComponentRegistry.ts  — componentSet ids per page
+│
+├── surface/                  — @repo/workspace/surface subpath export — types-only surface contract consumed by @repo/ai (WorkspaceSurface, events, reads, actions/operations)
+│   ├── index.ts              — barrel of all surface types
+│   └── types.ts              — WorkspaceSurface, WorkspaceEvents/Reads/Awareness/Actions, Operation inputs (InsertNodeInput, MoveNodeInput, WrapInContainerInput, …)
 │
 ├── undo/Undo.ts              — Y.UndoManager wrapper with labeled stack items
 └── persistence/Persistence.ts — y-indexeddb wrapper with StrictMode safety
@@ -145,10 +150,10 @@ Both are wired in `WorkspaceDoc.bootstrapPage`: each page gets merged hooks from
 
 `Persistence` wraps `y-indexeddb` with two pieces of glue:
 
-- **StrictMode safety** — `attach()` is idempotent and returns the same whenSynced promise on a second invocation so React 19 double-mount doesn't double-hydrate.
+- **StrictMode safety** — `destroy()` awaits the provider's in-flight `whenSynced` before tearing down so React 19's double-mount-then-unmount (yjs/y-indexeddb#20) doesn't truncate the IDB write.
 - **Canonical DB name** — `workspaceDbName(id)` derives the IndexedDB database name from the workspace id, so distinct workspaces get isolated stores.
 
-The `WorkspaceDoc.open()` factory attaches persistence and awaits `whenSynced` before handing the doc out — hooks and seeding run on a hydrated document, never a half-loaded one.
+The `WorkspaceDoc.open()` factory constructs `Persistence` and awaits `whenSynced()` before handing the doc out — hooks and seeding run on a hydrated document, never a half-loaded one.
 
 ## House rules
 
