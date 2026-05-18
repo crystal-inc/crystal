@@ -40,31 +40,34 @@ export function usePageActions() {
   );
 
   const removePage = useCallback(
-    async (id: string): Promise<void> => {
+    (id: string): void => {
       const activeId = useActivePageStore.getState().activePageId;
-      await doc.atomic('Remove page', () => doc.removePage(id));
-      // If we just deleted the active page, fall back to the first
-      // remaining page. The structuralVersion bump from removal triggers
-      // consumer re-renders; this keeps the scene shim pointed at a
-      // live page.
-      if (activeId === id) {
-        const next = doc.getPages()[0];
-        setActivePageId(next?.id ?? null);
-      }
+      // Post-action logic runs inside the atomic fn so we stay fire-and-forget.
+      void doc.atomic('Remove page', () => {
+        doc.removePage(id);
+        // If we just deleted the active page, fall back to the first
+        // remaining page. The structuralVersion bump from removal triggers
+        // consumer re-renders; this keeps the scene shim pointed at a
+        // live page.
+        if (activeId === id) {
+          const next = doc.getPages()[0];
+          setActivePageId(next?.id ?? null);
+        }
+      });
     },
     [doc, setActivePageId],
   );
 
   const renamePage = useCallback(
-    async (id: string, name: string): Promise<void> => {
-      await doc.atomic('Rename page', () => doc.renamePage(id, name));
+    (id: string, name: string): void => {
+      void doc.atomic('Rename page', () => doc.renamePage(id, name));
     },
     [doc],
   );
 
   const reorderPages = useCallback(
-    async (newOrder: readonly string[]): Promise<void> => {
-      await doc.atomic('Reorder pages', () => doc.reorderPages(newOrder));
+    (newOrder: readonly string[]): void => {
+      void doc.atomic('Reorder pages', () => doc.reorderPages(newOrder));
     },
     [doc],
   );
