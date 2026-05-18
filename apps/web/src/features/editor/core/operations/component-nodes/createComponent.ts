@@ -5,6 +5,7 @@ import { hasComponent, getComponentSystemConfig } from '@repo/engine/nodes';
 import { isInsideComponent } from '@repo/engine/scene';
 import { wrapInContainer } from '@repo/engine/operations';
 import { applyComponentSetWrapFlags } from '@/features/editor/core/operations/component-nodes/wrapVariantInComponentSet';
+import { filterToTopLevel } from '@/features/editor/core/operations/_topLevel';
 
 export async function createComponent(
   input: CreateComponentInput,
@@ -38,13 +39,7 @@ export async function createComponent(
       }
     }
 
-    // Filter to top-level selection (exclude children of selected parents)
-    const selectedSet = new Set(selectedIds);
-    const topLevel = selectedIds.filter((id) => {
-      const node = graph.getNode(id);
-      if (!node || !node.parentId) return true;
-      return !selectedSet.has(node.parentId);
-    });
+    const topLevel = filterToTopLevel(graph, selectedIds);
 
     // A single frame/wrapper becomes a component in place — no extra wrapping.
     // Everything else (primitives, multi-selection) is wrapped via wrapInContainer.

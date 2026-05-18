@@ -3,10 +3,15 @@ import type { NodeId } from '@repo/engine/nodes';
 import { hasComponent } from '@repo/engine/nodes';
 import { getNodeWorldBounds } from '@repo/engine/geometry';
 import type { SceneGraphLike } from '@repo/engine/scene';
-import type { LayoutConfig } from '@repo/engine/layout';
-import { DEFAULT_LAYOUT_CONFIG, inferLayoutFromBounds, sortByPrimaryAxis } from '@repo/engine/layout';
+import {
+  DEFAULT_LAYOUT_CONFIG,
+  inferLayoutFromBounds,
+  sortByPrimaryAxis,
+  type LayoutConfig,
+} from '@repo/engine/layout';
 import { requireGraph, useSceneStore } from '@/features/editor/core/stores/scene';
 import { wrapInContainer } from './wrapInContainer';
+import { filterToTopLevel } from './_topLevel';
 
 /**
  * Canonical applyAutoLayout — pure ADD semantic. Ensures the given nodes
@@ -31,13 +36,7 @@ import { wrapInContainer } from './wrapInContainer';
 export async function applyAutoLayout(input: ApplyAutoLayoutInput): Promise<OperationResult<{ frameIds: NodeId[] }>> {
   try {
     const graph = requireGraph();
-    const inputSet = new Set(input.nodeIds);
-
-    const topLevel = [...inputSet].filter((id) => {
-      const node = graph.getNode(id);
-      if (!node || !node.parentId) return true;
-      return !inputSet.has(node.parentId as NodeId);
-    });
+    const topLevel = filterToTopLevel(graph, input.nodeIds);
     if (topLevel.length === 0) return { ok: true, data: { frameIds: [] } };
 
     // Single-node branching: idempotent ADD on framed-layout, in-place ADD on
@@ -49,10 +48,10 @@ export async function applyAutoLayout(input: ApplyAutoLayoutInput): Promise<Oper
       if (hasComponent(node, 'children')) {
         if (node.components.children.layout != null) {
           // Idempotent: already auto-layouted.
-          return { ok: true, data: { frameIds: [onlyId as NodeId] } };
+          return { ok: true, data: { frameIds: [onlyId] } };
         }
         writeLayout(onlyId, input.config);
-        return { ok: true, data: { frameIds: [onlyId as NodeId] } };
+        return { ok: true, data: { frameIds: [onlyId] } };
       }
       // single primitive → fall through to wrap branch
     }
@@ -64,10 +63,10 @@ export async function applyAutoLayout(input: ApplyAutoLayoutInput): Promise<Oper
     });
     if (wrappable.length === 0) return { ok: true, data: { frameIds: [] } };
 
-    const { ids, layout } = sortAndInfer(graph, wrappable as NodeId[]);
+    const { ids, layout } = sortAndInfer(graph, wrappable);
     const wrap = await wrapInContainer({ nodeIds: ids, type: 'frame' });
     if (!wrap.ok) return { ok: false, error: wrap.error! };
-    writeLayout(wrap.data!.containerId, input.config ?? (layout as unknown as Record<string, unknown>));
+    writeLayout(wrap.data!.containerId, (input.config as Partial<LayoutConfig> | undefined) ?? layout);
     return { ok: true, data: { frameIds: [wrap.data!.containerId] } };
   } catch (e) {
     return { ok: false, error: { code: 'apply-auto-layout-failed', message: e instanceof Error ? e.message : String(e) } };
@@ -75,9 +74,9 @@ export async function applyAutoLayout(input: ApplyAutoLayoutInput): Promise<Oper
 }
 
 /** Write a `LayoutConfig` (defaults + overrides) onto a frame's `children` component. */
-function writeLayout(frameId: string, overrides?: Record<string, unknown>): void {
+function writeLayout(frameId: string, overrides?: Partial<LayoutConfig>): void {
   useSceneStore.getState().updateComponent(frameId, 'children', {
-    layout: { ...DEFAULT_LAYOUT_CONFIG, ...(overrides as Partial<LayoutConfig> | undefined) },
+    layout: { ...DEFAULT_LAYOUT_CONFIG, ...overrides },
   });
 }
 
