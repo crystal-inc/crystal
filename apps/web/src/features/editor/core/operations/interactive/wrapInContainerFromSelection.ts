@@ -5,10 +5,8 @@ import { wrapInContainer } from '@/features/editor/core/operations/wrapInContain
 /**
  * Interactive "Wrap in frame / section" behavior — reads from the selection
  * store and delegates to the canonical wrapInContainer op, then sets selection
- * to the new container.
- *
- * Not wrapped in `doc.labeledTransact` — see the TODO on
- * `WorkspaceDoc.labeledTransact` for the async-aware fix.
+ * to the new container. The canonical op wraps itself in `doc.atomic` so the
+ * resulting mutation lands as a single undo entry.
  */
 export async function wrapInContainerFromSelection(type: 'frame' | 'section' = 'frame'): Promise<void> {
   const { selectedIds, setSelection } = useSelectionStore.getState();
