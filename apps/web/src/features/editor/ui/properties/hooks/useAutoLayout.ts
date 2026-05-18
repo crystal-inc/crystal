@@ -1,7 +1,7 @@
 import { useSceneStore } from '@/features/editor/core/stores/scene';
 import type { LayoutConfig, LayoutChildConfig } from '@repo/engine/layout';
-import { applyAutoLayout } from '@/features/editor/core/operations/applyAutoLayout';
-import { removeAutoLayout } from '@/features/editor/core/operations/removeAutoLayout';
+import { applyAutoLayout as applyAutoLayoutOp } from '@/features/editor/core/operations/applyAutoLayout';
+import { removeAutoLayout as removeAutoLayoutOp } from '@/features/editor/core/operations/removeAutoLayout';
 import type { NodeId } from '@repo/engine/nodes';
 
 export function useAutoLayout(nodeId: string) {
@@ -9,14 +9,14 @@ export function useAutoLayout(nodeId: string) {
   const layout = useSceneStore(
     (s) => s.getNode(nodeId)?.components.children?.layout ?? null,
   );
-  const hasAutoLayout = layout !== null && layout !== undefined;
+  const hasAutoLayout = layout != null;
 
   const getNode = useSceneStore((s) => s.getNode);
 
   const addAutoLayout = (mode?: LayoutConfig['mode']) =>
-    applyAutoLayout({ nodeIds: [nodeId as NodeId], ...(mode ? { config: { mode } } : {}) });
+    applyAutoLayoutOp({ nodeIds: [nodeId as NodeId], ...(mode ? { config: { mode } } : {}) });
 
-  const removeLayout = () => removeAutoLayout({ nodeIds: [nodeId as NodeId] });
+  const removeAutoLayout = () => removeAutoLayoutOp({ nodeIds: [nodeId as NodeId] });
 
   const setLayoutProp = <K extends keyof LayoutConfig>(key: K, value: LayoutConfig[K]) => {
     if (!layout) return;
@@ -38,7 +38,7 @@ export function useAutoLayout(nodeId: string) {
     hasAutoLayout,
     layout,
     addAutoLayout,
-    removeAutoLayout: removeLayout,
+    removeAutoLayout,
     setMode: (mode: LayoutConfig['mode']) => setLayoutProp('mode', mode),
     setPrimaryAxisAlign: (align: LayoutConfig['primaryAxisAlign']) =>
       setLayoutProp('primaryAxisAlign', align),
