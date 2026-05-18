@@ -3,8 +3,8 @@ import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { renderWithDoc } from '../../../_test-utils';
 import { useSceneStore } from '@/features/editor/core/stores/scene';
 import { insertNode } from '@/features/editor/core/operations/insertNode';
-import { addAutoLayoutToFrame } from '@/features/editor/core/operations/addAutoLayoutToFrame';
-import { removeAutoLayoutFromFrame } from '@/features/editor/core/operations/removeAutoLayoutFromFrame';
+import { applyAutoLayout } from '@/features/editor/core/operations/applyAutoLayout';
+import { removeAutoLayout } from '@/features/editor/core/operations/removeAutoLayout';
 import { toggleAutoLayout } from '@/features/editor/core/operations/toggleAutoLayout';
 
 beforeEach(() => {
@@ -16,7 +16,7 @@ afterEach(() => {
 });
 
 describe('autoLayout (canonical)', () => {
-  it('addAutoLayoutToFrame attaches default layout config to a frame', async () => {
+  it('applyAutoLayout on a bare frame attaches default layout config', async () => {
     const { doc } = await renderWithDoc(<div />);
     const page = doc.getPages()[0]!;
     useSceneStore.setState({ graph: page.sceneGraph } as never);
@@ -27,7 +27,7 @@ describe('autoLayout (canonical)', () => {
     });
     expect(f.ok).toBe(true);
 
-    const result = await addAutoLayoutToFrame({ frameId: f.data!.nodeId });
+    const result = await applyAutoLayout({ nodeIds: [f.data!.nodeId] });
     expect(result.ok).toBe(true);
 
     const node = page.sceneGraph.getNode(f.data!.nodeId)!;
@@ -35,7 +35,7 @@ describe('autoLayout (canonical)', () => {
     expect(node.components.children?.layout?.mode).toBe('vertical');
   });
 
-  it('addAutoLayoutToFrame merges overrides from config', async () => {
+  it('applyAutoLayout merges overrides from config', async () => {
     const { doc } = await renderWithDoc(<div />);
     const page = doc.getPages()[0]!;
     useSceneStore.setState({ graph: page.sceneGraph } as never);
@@ -45,13 +45,13 @@ describe('autoLayout (canonical)', () => {
       node: { type: 'frame', components: { transform: { x: 0, y: 0, width: 200, height: 200, rotation: 0 } } } as never,
     });
 
-    await addAutoLayoutToFrame({ frameId: f.data!.nodeId, config: { mode: 'horizontal' } });
+    await applyAutoLayout({ nodeIds: [f.data!.nodeId], config: { mode: 'horizontal' } });
 
     const node = page.sceneGraph.getNode(f.data!.nodeId)!;
     expect(node.components.children?.layout?.mode).toBe('horizontal');
   });
 
-  it('removeAutoLayoutFromFrame strips layout config and layoutChild from children', async () => {
+  it('removeAutoLayout strips layout config and layoutChild from children', async () => {
     const { doc } = await renderWithDoc(<div />);
     const page = doc.getPages()[0]!;
     useSceneStore.setState({ graph: page.sceneGraph } as never);
@@ -66,14 +66,14 @@ describe('autoLayout (canonical)', () => {
     });
 
     // Add layout and a layoutChild component on the child
-    await addAutoLayoutToFrame({ frameId: f.data!.nodeId });
+    await applyAutoLayout({ nodeIds: [f.data!.nodeId] });
     page.sceneGraph.updateComponent(child.data!.nodeId, 'layoutChild', {
       sizingAlongPrimary: 'fill',
       sizingAlongCross: 'fixed',
       isAbsolute: false,
     });
 
-    const removeResult = await removeAutoLayoutFromFrame({ frameId: f.data!.nodeId });
+    const removeResult = await removeAutoLayout({ nodeIds: [f.data!.nodeId] });
     expect(removeResult.ok).toBe(true);
 
     const frameNode = page.sceneGraph.getNode(f.data!.nodeId)!;

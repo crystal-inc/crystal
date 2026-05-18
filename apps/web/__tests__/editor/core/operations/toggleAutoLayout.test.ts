@@ -5,7 +5,7 @@ import { useSceneStore } from '@/features/editor/core/stores/scene';
 import { useSelectionStore } from '@/features/editor/core/stores/selection';
 import { applyAutoLayout } from '@/features/editor/core/operations/applyAutoLayout';
 import { toggleAutoLayout } from '@/features/editor/core/operations/toggleAutoLayout';
-import { addAutoLayoutToFrame } from '@/features/editor/core/operations/addAutoLayoutToFrame';
+// Setup helper: bootstrap a frame WITH layout via the public applyAutoLayout op.
 import { toggleAutoLayoutFromSelection } from '@/features/editor/core/operations/interactive/toggleAutoLayoutFromSelection';
 
 function resetStores() {
@@ -232,7 +232,7 @@ describe('applyAutoLayout (pure ADD)', () => {
     const scene = useSceneStore.getState();
     const frame = createNode('frame', { x: 0, y: 0, width: 200, height: 200 });
     scene.addNode(frame);
-    await addAutoLayoutToFrame({ frameId: frame.id });
+    await applyAutoLayout({ nodeIds: [frame.id] });
     const layoutBefore = useSceneStore.getState().graph.getNode(frame.id)!.components.children!.layout;
 
     const r = await applyAutoLayout({ nodeIds: [frame.id] });
@@ -285,7 +285,7 @@ describe('toggleAutoLayout (dispatcher)', () => {
     const scene = useSceneStore.getState();
     const frame = createNode('frame', { x: 0, y: 0, width: 200, height: 200 });
     scene.addNode(frame);
-    await addAutoLayoutToFrame({ frameId: frame.id });
+    await applyAutoLayout({ nodeIds: [frame.id] });
     expect(useSceneStore.getState().graph.getNode(frame.id)!.components.children!.layout).toBeTruthy();
 
     const r = await toggleAutoLayout({ nodeIds: [frame.id] });
@@ -307,7 +307,7 @@ describe('toggleAutoLayout (dispatcher)', () => {
     const scene = useSceneStore.getState();
     const framedLayout = createNode('frame', { x: 0, y: 0, width: 200, height: 200 });
     scene.addNode(framedLayout);
-    await addAutoLayoutToFrame({ frameId: framedLayout.id });
+    await applyAutoLayout({ nodeIds: [framedLayout.id] });
     const rect = createNode('rect', { x: 300, y: 0, width: 50, height: 50 });
     scene.addNode(rect);
 
