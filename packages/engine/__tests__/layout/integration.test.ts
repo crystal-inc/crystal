@@ -9,7 +9,7 @@ import type { LayoutConfig } from '../../src/layout/types';
  * Simulates what AutoLayoutSystem does end-to-end against a SceneGraph:
  * delegate the pure resolve to the engine helper, then write the results.
  */
-function applyAutoLayout(graph: SceneGraph, frameId: string): void {
+function applyAutoLayoutToGraph(graph: SceneGraph, frameId: string): void {
   const frame = graph.getNode(frameId);
   if (!frame || !frame.components.children?.layout) return;
 
@@ -72,7 +72,7 @@ describe('auto-layout integration', () => {
     graph.addNode(r2, frame.id);
     graph.addNode(r3, frame.id);
 
-    applyAutoLayout(graph, frame.id);
+    applyAutoLayoutToGraph(graph, frame.id);
 
     const c1 = graph.getNode(r1.id)!.components.transform;
     const c2 = graph.getNode(r2.id)!.components.transform;
@@ -112,7 +112,7 @@ describe('auto-layout integration', () => {
       isAbsolute: false,
     });
 
-    applyAutoLayout(graph, frame.id);
+    applyAutoLayoutToGraph(graph, frame.id);
 
     const fillerT = graph.getNode(filler.id)!.components.transform;
     expect(fillerT.width).toBe(240); // 300 - 50 - 10
@@ -138,7 +138,7 @@ describe('auto-layout integration', () => {
     graph.addNode(createNode('rect', { x: 0, y: 0, width: 80, height: 80 }), frame.id);
     graph.addNode(createNode('rect', { x: 0, y: 0, width: 80, height: 80 }), frame.id);
 
-    applyAutoLayout(graph, frame.id);
+    applyAutoLayoutToGraph(graph, frame.id);
 
     const frameT = graph.getNode(frame.id)!.components.transform;
     expect(frameT.width).toBe(80 + 10 + 80 + 10 + 80); // 260
@@ -163,7 +163,7 @@ describe('auto-layout integration', () => {
     graph.addNode(createNode('rect', { x: 0, y: 0, width: 50, height: 50 }), frame.id);
     graph.addNode(createNode('rect', { x: 0, y: 0, width: 50, height: 50 }), frame.id);
 
-    applyAutoLayout(graph, frame.id);
+    applyAutoLayoutToGraph(graph, frame.id);
 
     const t = graph.getNode(frame.id)!.components.transform;
     // Width stays fixed, height hugs to 50
@@ -193,7 +193,7 @@ describe('auto-layout integration', () => {
       isAbsolute: false,
     });
 
-    applyAutoLayout(graph, frame.id);
+    applyAutoLayoutToGraph(graph, frame.id);
 
     const frameT = graph.getNode(frame.id)!.components.transform;
     // Primary axis (width) stays — FILL child would have no room if we hugged
