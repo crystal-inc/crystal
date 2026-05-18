@@ -1,5 +1,6 @@
 import type { EngineContext } from '../core/EnginePlugin';
 import type { CanvasStateProvider } from '../types';
+import { hasComponent } from '@repo/engine/nodes';
 import { TextMeasurer, type MeasuredText, type TextMeasureStyle } from '../shapes/TextMeasurer';
 import { CURSOR_BLINK_INTERVAL } from '../config';
 import { computeTextOffsets } from '../shapes/textAlign';
@@ -32,7 +33,7 @@ export class TextEditingManager {
         return;
       }
       const node = graph.getNode(id);
-      if (!node || node.type !== 'text' || !node.components.text) continue;
+      if (!node || !hasComponent(node, 'text')) continue;
       const current = node.components.text.autoResize;
       const prev = this.trackedAutoResize.get(id);
       this.trackedAutoResize.set(id, current);
@@ -47,7 +48,7 @@ export class TextEditingManager {
     const { nodes } = this.context.state.getScene();
     const toResize: string[] = [];
     for (const [id, node] of nodes) {
-      if (node.type !== 'text' || !node.components.text) continue;
+      if (!hasComponent(node, 'text')) continue;
       const current = node.components.text.autoResize;
       const prev = this.trackedAutoResize.get(id);
       this.trackedAutoResize.set(id, current);
@@ -108,7 +109,7 @@ export class TextEditingManager {
 
   enterEditing(nodeId: string): void {
     const node = this.state.getGraph().getNode(nodeId);
-    if (!node || node.type !== 'text') return;
+    if (!node || !hasComponent(node, 'text')) return;
 
     this.state.enterEditing(nodeId);
     this.state.select([nodeId]);
