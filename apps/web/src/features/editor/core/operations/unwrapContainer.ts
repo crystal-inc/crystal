@@ -2,20 +2,30 @@ import type { UnwrapContainerInput, OperationResult } from '@repo/workspace/surf
 import type { NodeId } from '@repo/engine/nodes';
 import { requireGraph } from '@/features/editor/core/stores/scene';
 import { unwrapContainer as engineUnwrapContainer } from '@repo/engine/operations';
+import { getParentingConfig } from '@repo/engine/nodes';
 
 /**
- * Canonical unwrapContainer — explicit typed input, OperationResult envelope.
- * Promotes a container's children to its parent (preserving world positions)
- * then removes the container. Delegates to the engine primitive.
+ * Canonical unwrapContainer — multi-target. For each given id, promotes the
+ * container's children to its parent (preserving world positions) then removes
+ * the container. Non-unwrappable nodes are skipped silently — callers gate
+ * upstream (canvas context menu hides the action when any non-unwrappable
+ * node is selected).
+ *
+ * Returns the aggregated list of promoted child ids across all unwrapped
+ * containers. Does NOT wrap in a transaction — callers (e.g. the
+ * `unwrapContainerFromSelection` UI wrapper) own the labeledTransact boundary.
  */
 export async function unwrapContainer(input: UnwrapContainerInput): Promise<OperationResult<{ childIds: NodeId[] }>> {
   try {
     const graph = requireGraph();
-    const childIds = engineUnwrapContainer(graph, input.nodeId);
-    if (childIds === null) {
-      return { ok: false, error: { code: 'unwrap-failed', message: 'one or more children cannot be placed at the grandparent level' } };
+    const promoted: NodeId[] = [];
+    for (const id of input.nodeIds) {
+      const node = graph.getNode(id);
+      if (!node || !getParentingConfig(node).unwrappable) continue;
+      const result = engineUnwrapContainer(graph, id);
+      if (result) promoted.push(...(result as NodeId[]));
     }
-    return { ok: true, data: { childIds: childIds as NodeId[] } };
+    return { ok: true, data: { childIds: promoted } };
   } catch (e) {
     return { ok: false, error: { code: 'unwrap-failed', message: e instanceof Error ? e.message : String(e) } };
   }

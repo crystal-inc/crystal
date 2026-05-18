@@ -3,7 +3,7 @@ import { usePendingImage, useSelectionActions, useViewport } from '@/features/ed
 import { registerImagePickerInput } from '@/features/editor/core/utils/imagePicker';
 import { readFileAsDataURL, getImageDimensions } from '@/shared/utils/image';
 import { toWorldPoint, buildImageNode } from './imageNode';
-import { insertNodeAtCursor } from '@/features/editor/core/operations/interactive/insertNodeAtCursor';
+import { insertNodeAtPoint } from '@/features/editor/core/operations/interactive/insertNodeAtPoint';
 import { useKeyDown } from '@repo/shared/react';
 
 /** Image placement overlay — shown after selecting an image file. */
@@ -32,7 +32,7 @@ export function EditorImagePlacer() {
     if (!pendingImage) return;
     const { x, y } = toWorldPoint(clientX, clientY, viewport);
     const node = buildImageNode(pendingImage.src, pendingImage.naturalWidth, pendingImage.naturalHeight, x, y, viewport.scale);
-    const result = await insertNodeAtCursor({ worldX: x, worldY: y, node });
+    const result = await insertNodeAtPoint({ worldX: x, worldY: y, node });
     if (result.ok) select(result.data!.nodeId);
     setPendingImage(null);
   }

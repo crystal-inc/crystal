@@ -19,7 +19,7 @@ vi.mock('@repo/engine/geometry', () => ({
   }),
 }))
 
-import { insertNodeAtCursor } from '@/features/editor/core/operations/interactive/insertNodeAtCursor'
+import { insertNodeAtPoint } from '@/features/editor/core/operations/interactive/insertNodeAtPoint'
 import { findFrameAtPoint } from '@repo/engine/scene'
 import type { BaseNode } from '@repo/engine/nodes'
 
@@ -39,7 +39,7 @@ function makeNode(overrides: Partial<BaseNode> = {}): BaseNode {
   } as BaseNode
 }
 
-describe('insertNodeAtCursor', () => {
+describe('insertNodeAtPoint', () => {
   let addNodeMock: ReturnType<typeof vi.fn>
 
   beforeEach(() => {
@@ -57,7 +57,7 @@ describe('insertNodeAtCursor', () => {
     frameAtPoint = null
     const node = makeNode()
 
-    await insertNodeAtCursor({ worldX: 200, worldY: 150, node })
+    await insertNodeAtPoint({ worldX: 200, worldY: 150, node })
 
     expect(addNodeMock).toHaveBeenCalledOnce()
     const call = addNodeMock.mock.calls[0]
@@ -69,7 +69,7 @@ describe('insertNodeAtCursor', () => {
     parentOffsets['frame1'] = { x: 100, y: 50 }
     const node = makeNode()
 
-    await insertNodeAtCursor({ worldX: 200, worldY: 150, node })
+    await insertNodeAtPoint({ worldX: 200, worldY: 150, node })
 
     // Node position should be adjusted: world - parent offset
     const insertedNode = addNodeMock.mock.calls[0][0] as BaseNode
@@ -84,7 +84,7 @@ describe('insertNodeAtCursor', () => {
     const node = makeNode()
     const originalX = node.components.transform.x
 
-    await insertNodeAtCursor({ worldX: 200, worldY: 150, node })
+    await insertNodeAtPoint({ worldX: 200, worldY: 150, node })
 
     // Original node should be untouched
     expect(node.components.transform.x).toBe(originalX)
@@ -95,7 +95,7 @@ describe('insertNodeAtCursor', () => {
     parentOffsets['frame1'] = { x: 0, y: 0 }
     const node = makeNode({ name: 'MyRect' })
 
-    await insertNodeAtCursor({ worldX: 200, worldY: 150, node })
+    await insertNodeAtPoint({ worldX: 200, worldY: 150, node })
 
     const insertedNode = addNodeMock.mock.calls[0][0] as BaseNode
     expect(insertedNode.name).toBe('MyRect')
@@ -108,7 +108,7 @@ describe('insertNodeAtCursor', () => {
     frameAtPoint = null
     const node = makeNode()
 
-    await insertNodeAtCursor({ worldX: 999, worldY: 999, node })
+    await insertNodeAtPoint({ worldX: 999, worldY: 999, node })
 
     expect(findFrameAtPoint).toHaveBeenCalledWith(expect.anything(), 999, 999)
   })

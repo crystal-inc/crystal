@@ -19,7 +19,7 @@ import { toggleAutoLayout } from '@/features/editor/core/operations/toggleAutoLa
  *
  * Component instances are read-only — Shift+A on an instance is a no-op.
  */
-export async function toggleAutoLayoutOnSelection(): Promise<OperationResult> {
+export async function toggleAutoLayoutFromSelection(): Promise<OperationResult> {
   const selection = useSelectionStore.getState();
   const graph = requireGraph();
 
