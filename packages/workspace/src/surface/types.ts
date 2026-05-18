@@ -100,9 +100,18 @@ export interface InsertNodeInput {
   node: Partial<BaseNode> & { type: BaseNode['type'] };
   index?: number;
 }
+export interface InsertNodeAtPointInput {
+  worldX: number;
+  worldY: number;
+  node: Partial<BaseNode> & { type: BaseNode['type'] };
+}
+export interface CreateFrameWithPresetInput {
+  preset: { name: string; width: number; height: number };
+  position: { x: number; y: number };
+}
 export interface MoveNodeInput { nodeId: NodeId; newParentId: string | null; index?: number }
 export interface WrapInContainerInput { nodeIds: readonly NodeId[]; type?: 'frame' | 'section' }
-export interface WrapInAutoLayoutFrameInput { nodeIds: readonly NodeId[]; config?: Record<string, unknown> }
+export interface ApplyAutoLayoutInput { nodeIds: readonly NodeId[]; config?: Record<string, unknown> }
 export interface AutoLayoutInput { frameId: NodeId; config?: Record<string, unknown> }
 export interface CreateComponentInput { nodeIds: readonly NodeId[] }
 export interface CreateInstanceInput { componentSetId: NodeId; position: { x: number; y: number }; variantId?: NodeId }
@@ -121,9 +130,11 @@ export interface UnwrapContainerInput {
 
 export type Operation =
   | { kind: 'insertNode'; input: InsertNodeInput }
+  | { kind: 'insertNodeAtPoint'; input: InsertNodeAtPointInput }
+  | { kind: 'createFrameWithPreset'; input: CreateFrameWithPresetInput }
   | { kind: 'moveNode'; input: MoveNodeInput }
   | { kind: 'wrapInContainer'; input: WrapInContainerInput }
-  | { kind: 'wrapInAutoLayoutFrame'; input: WrapInAutoLayoutFrameInput }
+  | { kind: 'applyAutoLayout'; input: ApplyAutoLayoutInput }
   | { kind: 'unwrapContainer'; input: UnwrapContainerInput }
   | { kind: 'addAutoLayoutToFrame'; input: AutoLayoutInput }
   | { kind: 'removeAutoLayoutFromFrame'; input: { frameId: NodeId } }
@@ -141,9 +152,11 @@ export type Operation =
 
 export interface WorkspaceActions {
   insertNode(input: InsertNodeInput): Promise<OperationResult<{ nodeId: NodeId }>>;
+  insertNodeAtPoint(input: InsertNodeAtPointInput): Promise<OperationResult<{ nodeId: NodeId }>>;
+  createFrameWithPreset(input: CreateFrameWithPresetInput): Promise<OperationResult<{ frameId: NodeId }>>;
   moveNode(input: MoveNodeInput): Promise<OperationResult>;
   wrapInContainer(input: WrapInContainerInput): Promise<OperationResult<{ containerId: NodeId }>>;
-  wrapInAutoLayoutFrame(input: WrapInAutoLayoutFrameInput): Promise<OperationResult<{ frameId: NodeId }>>;
+  applyAutoLayout(input: ApplyAutoLayoutInput): Promise<OperationResult<{ frameIds: NodeId[] }>>;
   addAutoLayoutToFrame(input: AutoLayoutInput): Promise<OperationResult>;
   removeAutoLayoutFromFrame(input: { frameId: NodeId }): Promise<OperationResult>;
   toggleAutoLayout(input: { frameId: NodeId }): Promise<OperationResult>;

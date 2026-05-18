@@ -1,0 +1,42 @@
+import type { InsertNodeAtPointInput, OperationResult } from '@repo/workspace/surface';
+import type { NodeId } from '@repo/engine/nodes';
+import { findFrameAtPoint } from '@repo/engine/scene';
+import { getParentWorldOffset } from '@repo/engine/geometry';
+import { requireGraph } from '@/features/editor/core/stores/scene';
+import { insertNode } from './insertNode';
+
+/**
+ * Coord-based insertion. Finds the frame under (worldX, worldY) and inserts
+ * inside it (or at root if no frame found). Adjusts the node's position by
+ * the parent frame's world offset so coordinates stay correct.
+ *
+ * Surface op — callable from UI flows (drag-and-drop, click-to-create,
+ * paste-at-cursor) and from the AI bridge (e.g. AI-driven inserts at a
+ * specific world point).
+ */
+export async function insertNodeAtPoint(input: InsertNodeAtPointInput): Promise<OperationResult<{ nodeId: NodeId }>> {
+  try {
+    const graph = requireGraph();
+    const frameId = findFrameAtPoint(graph, input.worldX, input.worldY);
+
+    if (frameId) {
+      const offset = getParentWorldOffset(graph, frameId);
+      const tx = input.node.components?.transform;
+      const adjustedTransform = tx
+        ? { ...tx, x: (tx.x ?? 0) - offset.x, y: (tx.y ?? 0) - offset.y }
+        : { x: input.worldX - offset.x, y: input.worldY - offset.y, width: 0, height: 0, rotation: 0 };
+      const adjustedNode: InsertNodeAtPointInput['node'] = {
+        ...input.node,
+        components: {
+          ...input.node.components,
+          transform: adjustedTransform,
+        } as InsertNodeAtPointInput['node']['components'],
+      };
+      return insertNode({ parentId: frameId, node: adjustedNode });
+    }
+
+    return insertNode({ parentId: null, node: input.node });
+  } catch (e) {
+    return { ok: false, error: { code: 'insert-at-point-failed', message: e instanceof Error ? e.message : String(e) } };
+  }
+}

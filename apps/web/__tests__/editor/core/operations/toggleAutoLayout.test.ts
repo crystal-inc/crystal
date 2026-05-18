@@ -3,7 +3,7 @@ import { createNode, hasComponent } from '@repo/engine/nodes';
 import { WorkspaceTesting } from '@repo/workspace/testing';
 import { useSceneStore } from '@/features/editor/core/stores/scene';
 import { useSelectionStore } from '@/features/editor/core/stores/selection';
-import { toggleAutoLayoutFromSelection } from '@/features/editor/core/operations/interactive/toggleAutoLayoutFromSelection';
+import { applyAutoLayoutFromSelection } from '@/features/editor/core/operations/interactive/applyAutoLayoutFromSelection';
 
 function resetStores() {
   // Install a fresh Y.Doc-backed SceneGraph before each test — production
@@ -18,14 +18,14 @@ function resetStores() {
   useSelectionStore.setState({ selectedIds: new Set() });
 }
 
-describe('toggleAutoLayoutFromSelection', () => {
+describe('applyAutoLayoutFromSelection', () => {
   beforeEach(() => {
     resetStores();
   });
 
   it('empty selection → no-op', async () => {
     const before = useSceneStore.getState().graph.getVersion();
-    await toggleAutoLayoutFromSelection();
+    await applyAutoLayoutFromSelection();
     expect(useSceneStore.getState().graph.getVersion()).toBe(before);
   });
 
@@ -35,7 +35,7 @@ describe('toggleAutoLayoutFromSelection', () => {
     scene.addNode(frame);
     useSelectionStore.getState().select(frame.id);
 
-    await toggleAutoLayoutFromSelection();
+    await applyAutoLayoutFromSelection();
 
     const after = useSceneStore.getState().graph.getNode(frame.id)!;
     expect(hasComponent(after, 'children')).toBe(true);
@@ -72,7 +72,7 @@ describe('toggleAutoLayoutFromSelection', () => {
     });
     useSelectionStore.getState().select(frame.id);
 
-    await toggleAutoLayoutFromSelection();
+    await applyAutoLayoutFromSelection();
 
     const after = useSceneStore.getState().graph.getNode(frame.id)!;
     expect(after.components.children!.layout).toBeNull();
@@ -86,7 +86,7 @@ describe('toggleAutoLayoutFromSelection', () => {
     scene.addNode(rect);
     useSelectionStore.getState().select(rect.id);
 
-    await toggleAutoLayoutFromSelection();
+    await applyAutoLayoutFromSelection();
 
     const rootIds = useSceneStore.getState().graph.getRootIds();
     expect(rootIds).toHaveLength(1);
@@ -112,7 +112,7 @@ describe('toggleAutoLayoutFromSelection', () => {
     scene.addNode(r3);
     useSelectionStore.getState().setSelection([r1.id, r2.id, r3.id]);
 
-    await toggleAutoLayoutFromSelection();
+    await applyAutoLayoutFromSelection();
 
     const rootIds = useSceneStore.getState().graph.getRootIds();
     expect(rootIds).toHaveLength(1);
@@ -133,7 +133,7 @@ describe('toggleAutoLayoutFromSelection', () => {
     scene.addNode(b);
     useSelectionStore.getState().setSelection([a.id, b.id]);
 
-    await toggleAutoLayoutFromSelection();
+    await applyAutoLayoutFromSelection();
 
     const wrapper = useSceneStore
       .getState()
@@ -153,7 +153,7 @@ describe('toggleAutoLayoutFromSelection', () => {
     scene.addNode(e);
     useSelectionStore.getState().setSelection([r.id, t.id, e.id]);
 
-    await toggleAutoLayoutFromSelection();
+    await applyAutoLayoutFromSelection();
 
     const rootIds = useSceneStore.getState().graph.getRootIds();
     expect(rootIds).toHaveLength(1);
@@ -172,7 +172,7 @@ describe('toggleAutoLayoutFromSelection', () => {
 
     useSelectionStore.getState().setSelection([parent.id, child.id, sibling.id]);
 
-    await toggleAutoLayoutFromSelection();
+    await applyAutoLayoutFromSelection();
 
     const rootIds = useSceneStore.getState().graph.getRootIds();
     expect(rootIds).toHaveLength(1);
@@ -191,7 +191,7 @@ describe('toggleAutoLayoutFromSelection', () => {
     scene.addNode(b);
     useSelectionStore.getState().setSelection([a.id, b.id]);
 
-    await toggleAutoLayoutFromSelection();
+    await applyAutoLayoutFromSelection();
 
     const wrapper = useSceneStore
       .getState()

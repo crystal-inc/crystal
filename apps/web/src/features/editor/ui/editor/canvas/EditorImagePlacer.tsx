@@ -3,7 +3,7 @@ import { usePendingImage, useSelectionActions, useViewport } from '@/features/ed
 import { registerImagePickerInput } from '@/features/editor/core/utils/imagePicker';
 import { readFileAsDataURL, getImageDimensions } from '@/shared/utils/image';
 import { toWorldPoint, buildImageNode } from './imageNode';
-import { insertNodeAtPoint } from '@/features/editor/core/operations/interactive/insertNodeAtPoint';
+import { insertNodeAtPoint } from '@/features/editor/core/operations/insertNodeAtPoint';
 import { useKeyDown } from '@repo/shared/react';
 
 /** Image placement overlay — shown after selecting an image file. */
