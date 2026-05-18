@@ -17,7 +17,7 @@ import { beforeEach, describe, expect, it } from 'vitest'
 import fc from 'fast-check'
 
 import type { SceneGraph } from '@repo/engine/scene'
-import { hasComponent } from '@repo/engine/nodes'
+import { hasComponent, type NodeId } from '@repo/engine/nodes'
 import { useSceneStore } from '@/features/editor/core/stores/scene'
 import { useSelectionStore } from '@/features/editor/core/stores/selection'
 
@@ -133,7 +133,7 @@ describe('Component-system invariants (I-CS*)', () => {
     graph.addNode(makeFrame('f'))
     useSelectionStore.getState().select('f')
 
-    await createComponent({ nodeIds: ['f'] as import('@repo/engine/nodes').NodeId[] })
+    await createComponent({ nodeIds: ['f'] as NodeId[] })
 
     const setId = findComponentSet(graph)
     expect(setId, 'I-CS5: createComponent must produce a componentSet').toBeDefined()
@@ -149,7 +149,7 @@ describe('Component-system invariants (I-CS*)', () => {
     graph.addNode(makeRect('r'))
     useSelectionStore.getState().select('r')
 
-    await createComponent({ nodeIds: ['r'] as import('@repo/engine/nodes').NodeId[] })
+    await createComponent({ nodeIds: ['r'] as NodeId[] })
 
     const setId = findComponentSet(graph)
     expect(setId).toBeDefined()
@@ -211,7 +211,7 @@ describe('Component-system invariants (I-CS*)', () => {
     graph.updateComponent('set', 'component', { isComponent: true })
 
     const variantCountBefore = findVariants(graph, 'set').length
-    await addVariant({ setId: 'set' as import('@repo/engine/nodes').NodeId })
+    await addVariant({ setId: 'set' as NodeId })
     const variantCountAfter = findVariants(graph, 'set').length
 
     expect(variantCountAfter).toBe(variantCountBefore + 1)
@@ -290,7 +290,7 @@ describe('Property: component-system invariants hold after random op sequences',
             case 'addVariant':
               // addVariant is async but we're inside fc.property — use sync core
               // (all mutations are synchronous store writes)
-              addVariant({ setId: 'set' as import('@repo/engine/nodes').NodeId })
+              addVariant({ setId: 'set' as NodeId })
               break
             case 'createInstance':
               createInstanceSync({ componentSetId: 'set', position: { x: op.x, y: op.y } })
@@ -299,7 +299,7 @@ describe('Property: component-system invariants hold after random op sequences',
               const instances = findInstances(graph)
               if (instances.length === 0) break
               const id = instances[op.instanceHint % instances.length]!
-              detachInstance({ instanceId: id as import('@repo/engine/nodes').NodeId })
+              detachInstance({ instanceId: id as NodeId })
               break
             }
           }
@@ -336,7 +336,7 @@ describe('Property: every instance created in a random scene points at a valid s
           graph.updateComponent('set', 'component', { isComponent: true })
 
           for (const vid of variantIds) {
-            const result = createInstanceSync({ componentSetId: 'set', position: { x, y }, variantId: vid as import('@repo/engine/nodes').NodeId })
+            const result = createInstanceSync({ componentSetId: 'set', position: { x, y }, variantId: vid as NodeId })
             expect(result.ok).toBe(true)
             assertComponentSystemInvariants(graph)
           }
@@ -363,7 +363,7 @@ describe('Regression tests', () => {
     graph.addNode(makeFrame('f'))
     useSelectionStore.getState().select('f')
 
-    await createComponent({ nodeIds: ['f'] as import('@repo/engine/nodes').NodeId[] })
+    await createComponent({ nodeIds: ['f'] as NodeId[] })
 
     for (const node of graph.getAllNodes().values()) {
       const isVariant =
