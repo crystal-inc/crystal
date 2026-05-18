@@ -17,7 +17,7 @@ describe('AtomicContext', () => {
   it('open captures the current undoStackLength as baseline', async () => {
     const doc = await WorkspaceTesting.open({ workspaceId: 'ac-baseline' });
     const page = doc.getPages()[0]!;
-    doc.labeledTransact('pre', () => { page.sceneGraph.addNode(rect('pre')); });
+    await doc.atomic('pre', () => { page.sceneGraph.addNode(rect('pre')); });
     expect(doc.undo.undoStackLength).toBe(1);
 
     const ctx = new AtomicContext('A', doc);

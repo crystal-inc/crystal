@@ -38,7 +38,7 @@ describe('binding sizing variable to a node width — full flow', () => {
     const rect = createNode('rect', { x: 0, y: 0, width: 109, height: 70 });
     page.sceneGraph.addNode(rect);
 
-    doc.labeledTransact('Bind variable', () => {
+    await doc.atomic('Bind variable', () => {
       applyVariable(rect.id, { name: 'asd.d', type: 'sizing' }, { variableStore: doc.variableStore }, {
         target: { kind: 'transform', field: 'width' },
       });
@@ -79,8 +79,8 @@ describe('binding sizing variable to a node width — full flow', () => {
       const rect = createNode('rect', { x: 0, y: 0, width: 109, height: 70 });
       page.sceneGraph.addNode(rect);
 
-      // Mirror useVariablePicker.bind: applyVariable inside labeledTransact.
-      doc.labeledTransact('Bind variable', () => {
+      // Mirror useVariablePicker.bind: applyVariable inside doc.atomic.
+      await doc.atomic('Bind variable', () => {
         applyVariable(rect.id, { name: 'asd.d', type: 'sizing' }, { variableStore: doc.variableStore }, {
           target: { kind: 'transform', field: 'width' },
         });

@@ -23,7 +23,7 @@ describe('renameVariableWithConsumers', () => {
       type: 'color',
       value: { type: 'color', source: '{colors.primary}' },
     };
-    doc.labeledTransact('seed variables', () => {
+    await doc.atomic('seed variables', () => {
       doc.variableStore.addSet(
         makeSet('colors', {
           'colors.primary': primary,
@@ -34,7 +34,7 @@ describe('renameVariableWithConsumers', () => {
 
     // A node on the default page with a variableBinding to colors.primary.
     const page = doc.getPages()[0]!;
-    doc.labeledTransact('seed node', () => {
+    await doc.atomic('seed node', () => {
       page.sceneGraph.addNode({
         id: 'rect1',
         type: 'rect',
@@ -56,7 +56,7 @@ describe('renameVariableWithConsumers', () => {
     });
 
     // Rename.
-    doc.labeledTransact('rename', () => {
+    await doc.atomic('rename', () => {
       renameVariableWithConsumers(doc, 'colors', 'colors.primary', 'colors.brand.primary', {
         updateConsumers: true,
       });
@@ -91,7 +91,7 @@ describe('renameVariableWithConsumers', () => {
       type: 'color',
       value: { type: 'color', source: '#ff0000' },
     };
-    doc.labeledTransact('seed', () => {
+    await doc.atomic('seed', () => {
       doc.variableStore.addSet(
         makeSet('s', {
           'colors.primary': primary,
@@ -99,7 +99,7 @@ describe('renameVariableWithConsumers', () => {
         }),
       );
     });
-    doc.labeledTransact('rename', () => {
+    await doc.atomic('rename', () => {
       renameVariableWithConsumers(doc, 's', 'colors.primary', 'colors.brand', {
         updateConsumers: false,
       });
@@ -121,10 +121,10 @@ describe('renameVariableWithConsumers', () => {
       type: 'number',
       value: { type: 'number', source: '2' },
     };
-    doc.labeledTransact('seed', () => {
+    await doc.atomic('seed', () => {
       doc.variableStore.addSet(makeSet('s', { a, b }));
     });
-    const report = doc.labeledTransact('rename', () =>
+    const report = await doc.atomic('rename', () =>
       renameVariableWithConsumers(doc, 's', 'a', 'b', { updateConsumers: true }),
     );
     expect(report.conflict).toBe(true);
