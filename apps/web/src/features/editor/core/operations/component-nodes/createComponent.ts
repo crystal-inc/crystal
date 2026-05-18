@@ -1,7 +1,7 @@
 import type { CreateComponentInput, OperationResult } from '@repo/workspace/surface';
 import type { NodeId } from '@repo/engine/nodes';
 import { useSceneStore, requireGraph } from '@/features/editor/core/stores/scene';
-import { hasComponent } from '@repo/engine/nodes';
+import { hasComponent, getComponentSystemConfig } from '@repo/engine/nodes';
 import { isInsideComponent } from '@repo/engine/scene';
 import { wrapInContainer } from '@repo/engine/operations';
 import { applyComponentSetWrapFlags } from '@/features/editor/core/operations/component-nodes/wrapVariantInComponentSet';
@@ -18,14 +18,24 @@ export async function createComponent(
       return { ok: false, error: { code: 'no-selection', message: 'no nodes selected' } };
     }
 
-    // Skip if any selected node is already a component, inside a component, or an instance
-    const blocked = selectedIds.some((id) => {
+    // Atomic gating: reject the WHOLE op if ANY selected node is ineligible.
+    // Partial component creation (some nodes wrapped, others skipped) would
+    // produce surprising results — better to fail upfront with a clear code.
+    for (const id of selectedIds) {
       const node = graph.getNode(id);
-      if (!node) return false;
-      return hasComponent(node, 'component') || hasComponent(node, 'componentSet') || hasComponent(node, 'instance') || isInsideComponent(graph, id);
-    });
-    if (blocked) {
-      return { ok: false, error: { code: 'blocked', message: 'selection contains component or instance nodes' } };
+      if (!node) continue;
+      if (!getComponentSystemConfig(node).componentable) {
+        return { ok: false, error: { code: 'not-componentable', message: `Node of type '${node.type}' cannot be a component` } };
+      }
+      if (hasComponent(node, 'component') || hasComponent(node, 'componentSet')) {
+        return { ok: false, error: { code: 'already-component', message: 'selection contains an existing component node' } };
+      }
+      if (hasComponent(node, 'instance')) {
+        return { ok: false, error: { code: 'is-instance', message: 'selection contains an instance' } };
+      }
+      if (isInsideComponent(graph, id)) {
+        return { ok: false, error: { code: 'inside-component', message: 'selection contains nodes inside a component' } };
+      }
     }
 
     // Filter to top-level selection (exclude children of selected parents)

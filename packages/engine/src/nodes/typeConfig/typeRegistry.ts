@@ -32,5 +32,8 @@ export const NODE_TYPE_CONFIG: Record<NodeType, NodeTypeConfig> = {
       absorbsSiblingsOnPlace: true,
       unwrappable: true,
     },
+    componentSystem: {
+      componentable: false,
+    },
   }),
 };
