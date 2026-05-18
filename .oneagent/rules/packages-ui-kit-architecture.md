@@ -52,9 +52,8 @@ src/
 │   └── checkerboard.ts         — alpha-channel preview background
 └── list/
     └── drag/                   — framework-agnostic drag system + React bindings
-        ├── DragManager.ts      — core (no React)
-        ├── DragProvider.tsx
-        └── useDraggable.ts
+        ├── core/               — no React (DragManager, ListReorderController, types)
+        └── react/              — React bindings (DragProvider, useDraggable, useListReorderDrag, context)
 ```
 
 ## Imports (granular subpaths)
@@ -66,7 +65,8 @@ import { cn } from '@repo/ui-kit/utils/cn';
 import { IconButton } from '@repo/ui-kit/buttons/IconButton';
 import { Panel } from '@repo/ui-kit/containers/Panel';
 import { Input } from '@repo/ui-kit/inputs/Input';
-import { Row, Section } from '@repo/ui-kit/layout';
+import { Row } from '@repo/ui-kit/layout/Row';
+import { Section } from '@repo/ui-kit/layout/Section';
 import { ColorPickerPopover, ColorSwatch, GradientPanel } from '@repo/ui-kit/color';
 import { DragProvider, useDraggable } from '@repo/ui-kit/list/drag';
 ```
