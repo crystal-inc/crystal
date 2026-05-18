@@ -12,7 +12,7 @@ import { removeAutoLayoutFromFrame } from '@/features/editor/core/operations/rem
  *
  * For the keyboard-shortcut flow that reads from the selection store and
  * supports wrap-in-frame for primitive / multi-selection, use the interactive
- * wrapper `interactive/toggleAutoLayoutOnSelection`.
+ * wrapper `interactive/toggleAutoLayoutFromSelection`.
  */
 export async function toggleAutoLayout(input: { frameId: NodeId }): Promise<OperationResult> {
   try {

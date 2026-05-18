@@ -43,14 +43,23 @@ src/
 │   │   │   │   ├── usePage.ts      — page CRUD via doc.labeledTransact
 │   │   │   │   ├── useEditing.ts   — text-editing state hooks
 │   │   │   │   └── useWorkspace.ts — workspace + cross-workspace index
-│   │   │   ├── operations/         — imperative scene ops invoked from gestures + shortcuts
+│   │   │   ├── operations/         — pure scene ops (typed input + OperationResult envelope, no Zustand reads)
 │   │   │   │   ├── insertNode.ts            — wraps engine's createNode + addNode + maybeAbsorbAfterPlace
+│   │   │   │   ├── wrapInContainer.ts, unwrapContainer.ts (multi-target nodeIds[])
 │   │   │   │   ├── addAutoLayoutToFrame.ts, removeAutoLayoutFromFrame.ts, toggleAutoLayout.ts
-│   │   │   │   ├── locks.ts        — frame lock helpers
+│   │   │   │   ├── convertNodeType.ts, locks.ts
 │   │   │   │   ├── component-nodes/       — createComponent, addVariant, createInstance, detachInstance
-│   │   │   │   └── variables/             — bind/unbind, apply
-│   │   │   ├── utils/              — pure utilities (imagePicker, createFrameFromPreset, ungroupSelection, …)
-│   │   │   │   └── ungroupSelection.ts    — ungroup (generic, used by context menu) + ungroupSelection (shortcut handler reads selection then calls ungroup)
+│   │   │   │   ├── variables/             — bind/unbind, apply
+│   │   │   │   └── interactive/           — UI-triggered wrappers that read Zustand state
+│   │   │   │       ├── insertNodeAtPoint.ts                  — coord-based parent finder, used by drag-drop/paste/click-to-create
+│   │   │   │       ├── createFrameFromPreset.ts              — viewport-centered frame creation from preset
+│   │   │   │       ├── createComponentFromSelection.ts       — ⌥⌘K
+│   │   │   │       ├── wrapInContainerFromSelection.ts       — canvas menu "Wrap in frame/section"
+│   │   │   │       ├── unwrapContainerFromSelection.ts       — Cmd+Backspace ungroup, canvas menu "Ungroup"
+│   │   │   │       ├── convertSelectionToFrame.ts            — canvas menu "Convert to frame"
+│   │   │   │       ├── convertSelectionToSection.ts          — canvas menu "Convert to section"
+│   │   │   │       └── toggleAutoLayoutFromSelection.ts      — Shift+A (single/multi + primitive wrapping + layout inference)
+│   │   │   ├── utils/              — pure utilities (imagePicker, LayerDragController)
 │   │   │   ├── engine/             — PixiJS bridge
 │   │   │   │   ├── setupEngine.ts  — assembles CanvasEngine with all plugins
 │   │   │   │   ├── stateProvider.ts        — CanvasStateProvider impl
@@ -217,11 +226,11 @@ The frame tool has a `slice` sub-tool (`S` shortcut) that draws a marker-only no
 - **Wrap in frame** — no `rootOnly` nodes in the selection (slice excluded). Calls `wrapInContainer(graph, [...selectedIds], 'frame')` inside a `doc.labeledTransact`.
 - **Convert to section** — every selected node is a frame AND every conversion is parent-legal (section's `allowedParentTypes: ['section']`). Flips `type: 'frame' → 'section'` in place via `convertNodeType` — all components (fills, strokes, transform, …) are preserved.
 - **Convert to frame** — every selected node is a section. Inverse of the above.
-- **Ungroup** — every selected node is `unwrappable` (frame or section). Delegates to the generic `ungroup(doc, graph, ids, setSelection)` helper in `core/utils/ungroupSelection.ts`, which loops `unwrapContainer` from the engine and wraps the whole batch in a single `labeledTransact`. Empty containers unwrap to nothing — they just disappear.
+- **Ungroup** — every selected node is `unwrappable` (frame or section). Delegates to `unwrapContainerFromSelection()` in `core/operations/interactive/`, which calls the canonical `unwrapContainer({ nodeIds })` surface op (multi-target: loops engine primitive + filters by `unwrappable`) inside a single `doc.labeledTransact('Ungroup', …)`. Empty containers unwrap to nothing — they just disappear.
 
 When no action is eligible, the right-click is intercepted in the capture phase (`Trigger`'s `onContextMenuCapture`) so the empty menu never opens.
 
-**Keyboard:** `Cmd/Ctrl+Backspace` triggers `ungroupSelection()` — the imperative wrapper that pulls selection from the store and calls `ungroup(...)`. Same multi-selection semantics as the menu.
+**Keyboard:** `Cmd/Ctrl+Backspace` triggers `unwrapContainerFromSelection()` — the same wrapper the context menu calls. Same multi-selection semantics.
 
 ## NODE_TYPE_ICONS — single source of truth
 

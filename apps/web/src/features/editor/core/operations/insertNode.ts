@@ -8,7 +8,7 @@ import { maybeAbsorbAfterPlace } from '@repo/engine/operations';
  * Canonical insertNode — explicit typed input, OperationResult envelope.
  * Reads no app state (no coord-based parent finding). For drag/click flows
  * that need coord-based parent finding, use
- * `core/operations/interactive/insertNodeAtCursor`.
+ * `core/operations/interactive/insertNodeAtPoint`.
  */
 export async function insertNode(
   input: InsertNodeInput,

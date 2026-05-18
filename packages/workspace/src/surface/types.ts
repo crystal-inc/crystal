@@ -115,7 +115,7 @@ export interface ConvertNodeTypeInput {
   readonly targetType: BaseNode['type'];
 }
 export interface UnwrapContainerInput {
-  readonly nodeId: NodeId;
+  readonly nodeIds: readonly NodeId[];
 }
 
 export type Operation =

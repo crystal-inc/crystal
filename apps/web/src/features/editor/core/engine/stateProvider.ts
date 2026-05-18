@@ -11,7 +11,7 @@ import { tryReleaseFrameLock } from '@/features/editor/core/operations/locks';
 import { createComponentFromSelection } from '@/features/editor/core/operations/interactive/createComponentFromSelection';
 import { createInstanceSync } from '@/features/editor/core/operations/component-nodes/createInstance';
 import { getCurrentDoc } from './currentDoc';
-import { toggleAutoLayoutOnSelection } from '@/features/editor/core/operations/interactive/toggleAutoLayoutOnSelection';
+import { toggleAutoLayoutFromSelection } from '@/features/editor/core/operations/interactive/toggleAutoLayoutFromSelection';
 
 import { cssToPixi } from '@repo/paint';
 
@@ -204,7 +204,7 @@ export function createStateProvider(): CanvasStateProvider {
     },
 
     // Auto-layout
-    toggleAutoLayoutOnSelection: () => toggleAutoLayoutOnSelection(),
+    toggleAutoLayoutOnSelection: () => toggleAutoLayoutFromSelection(),
 
     // Observation — re-run whenever any contributing store mutates.
     subscribe: (listener) => {

@@ -11,7 +11,7 @@ import { insertNode } from '../insertNode';
  * the parent frame's world offset so coordinates stay correct.
  * Used by drag-and-drop, click-to-create, paste-at-cursor flows.
  */
-export async function insertNodeAtCursor(input: {
+export async function insertNodeAtPoint(input: {
   worldX: number;
   worldY: number;
   node: InsertNodeInput['node'];

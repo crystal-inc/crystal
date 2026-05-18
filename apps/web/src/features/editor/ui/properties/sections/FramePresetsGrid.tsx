@@ -1,5 +1,5 @@
 import { FRAME_PRESETS } from '@repo/engine/nodes';
-import { createFrameFromPreset } from '@/features/editor/core/utils/createFrameFromPreset';
+import { createFrameFromPreset } from '@/features/editor/core/operations/interactive/createFrameFromPreset';
 import { Properties } from '../index';
 
 export function FramePresetsGrid() {
