@@ -1,3 +1,5 @@
+import '@repo/ai/experiments';
+
 import { RouterProvider, useNavigation } from './router';
 import { PrimaryLayout } from '@/features/editor/templates/primary';
 import { WorkspacePicker } from '@/features/workspace-picker';
