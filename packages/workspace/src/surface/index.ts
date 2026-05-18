@@ -24,7 +24,7 @@ export type {
   OperationResult,
   InsertNodeInput,
   InsertNodeAtPointInput,
-  CreateFrameWithPresetInput,
+  CreatePresetFrameInput,
   MoveNodeInput,
   WrapInContainerInput,
   ToggleAutoLayoutInput,
@@ -35,5 +35,6 @@ export type {
   ClearBindingInput,
   ConvertNodeTypeInput,
   UnwrapContainerInput,
+  NodeLockInput,
   Operation,
 } from './types';

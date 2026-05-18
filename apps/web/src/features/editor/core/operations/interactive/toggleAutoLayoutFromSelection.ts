@@ -10,6 +10,9 @@ import { toggleAutoLayout } from '@/features/editor/core/operations/toggleAutoLa
  * For programmatic use (AI bridge, tests), call `toggleAutoLayout({ nodeIds })`
  * directly — or `addAutoLayoutToFrame` / `removeAutoLayoutFromFrame` for pure
  * intent without toggling.
+ *
+ * Not wrapped in `doc.labeledTransact` — see the TODO on
+ * `WorkspaceDoc.labeledTransact` for the async-aware fix.
  */
 export async function toggleAutoLayoutFromSelection(): Promise<void> {
   const { selectedIds, setSelection } = useSelectionStore.getState();
