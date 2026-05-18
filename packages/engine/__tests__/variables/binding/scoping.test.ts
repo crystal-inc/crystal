@@ -45,9 +45,6 @@ describe('canBindVariable', () => {
   it('rejects color variable to transform width', () => {
     expect(canBindVariable(makeVar('color'), { kind: 'transform', field: 'width' })).toBe(false);
   });
-  it('allows dimension variable to transform width', () => {
-    expect(canBindVariable(makeVar('dimension'), { kind: 'transform', field: 'width' })).toBe(true);
-  });
   it('allows boolean variable to visibility', () => {
     expect(canBindVariable(makeVar('boolean'), { kind: 'appearance-visibility' })).toBe(true);
   });
@@ -55,23 +52,7 @@ describe('canBindVariable', () => {
     expect(canBindVariable(makeVar('string'), { kind: 'appearance-visibility' })).toBe(false);
   });
 
-  // Legacy dimension variables bind to any dimension-subtype target
-  it('legacy dimension variable can bind to any dimension-subtype target', () => {
-    expect(canBindVariable(makeVar('dimension'), { kind: 'text', field: 'fontSize' })).toBe(true);
-    expect(canBindVariable(makeVar('dimension'), { kind: 'cornerRadius', field: 'all' })).toBe(true);
-    expect(canBindVariable(makeVar('dimension'), { kind: 'transform', field: 'width' })).toBe(true);
-    expect(canBindVariable(makeVar('dimension'), { kind: 'stroke', strokeKey: 's1', field: 'width' })).toBe(true);
-    expect(canBindVariable(makeVar('dimension'), { kind: 'effect', effectKey: 'e1', field: 'radius' })).toBe(true);
-  });
-
-  // Legacy dimension does NOT match non-dimension expected types
-  it('legacy dimension variable does not bind to non-dimension targets', () => {
-    expect(canBindVariable(makeVar('dimension'), { kind: 'fill', fillKey: 'f1', field: 'paint' })).toBe(false);
-    expect(canBindVariable(makeVar('dimension'), { kind: 'appearance-visibility' })).toBe(false);
-    expect(canBindVariable(makeVar('dimension'), { kind: 'text', field: 'fontFamily' })).toBe(false);
-  });
-
-  // New dimension subtypes require exact match
+  // Dimension subtypes require exact match
   it('fontSize variable binds to text fontSize but not to cornerRadius', () => {
     expect(canBindVariable(makeVar('fontSize'), { kind: 'text', field: 'fontSize' })).toBe(true);
     expect(canBindVariable(makeVar('fontSize'), { kind: 'cornerRadius', field: 'all' })).toBe(false);
