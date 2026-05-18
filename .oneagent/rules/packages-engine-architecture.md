@@ -75,7 +75,8 @@ src/
 │   ├── moveNode.ts            — moveNodePreservingWorldPosition
 │   ├── wrapInContainer.ts     — wrapInContainer (frame or section wrapper)
 │   ├── unwrapContainer.ts     — unwrapContainer (promote children, remove node)
-│   └── absorbOverlappingNodes.ts — absorbOverlappingNodes, maybeAbsorbAfterPlace
+│   ├── absorbOverlappingNodes.ts — absorbOverlappingNodes, maybeAbsorbAfterPlace
+│   └── convertNodeType.ts     — convertNodeType, canConvertNodeType (in-place type flip)
 ├── geometry/, layout/, paths/, snapping/
 ├── utils/                 — deepClone, shallowEqual, assertNever, getOrCreateSet, env
 ├── testing.ts             — createStandaloneSceneGraph, createStandaloneVariableStore
@@ -238,7 +239,7 @@ Renaming a variable across consumers (other variables' refs + node bindings) isn
 
 ### Variable values: source-as-string AST
 
-Every primitive variable value is `{ type, source: string, modifier? }` — a single string holds the literal, the reference, or the arithmetic expression. `parseSource(source, type)` from `variables/source/` returns a `ParsedSource` discriminant (`'literal' | 'reference' | 'expression'`) plus the parsed payload. Source strings mirror the Tokens Studio / DTCG ecosystem so round-tripping is lossless: `"16"`, `"16px"`, `"1rem"`, `"50%"`, `"{spacing.base}"`, `"$spacing.base"`, `"{spacing.base} * 2"`, `"rgba({brand}, 0.5)"`. Both `{path}` and `$path` reference syntaxes are accepted everywhere — see `source/refPatterns.ts` (single source of truth for the regex) and `source/references.ts` (`findReferences`, `containsReference`, `asPureReference`, `replaceReference`, `substituteReferences`). Composite values store either `{ source: "{path}" }` (whole-token reference) or `{ parts: { fontFamily, fontSize, … } }` with each part as its own source string resolved independently.
+Every primitive variable value is `{ type, source: string, modifier? }` — a single string holds the literal, the reference, or the arithmetic expression. `parseSource(source, type)` from `variables/source/` returns a `ParsedSource` discriminant (`'literal' | 'reference' | 'expression'`) plus the parsed payload. Source strings mirror the DTCG ecosystem so round-tripping is lossless: `"16"`, `"16px"`, `"1rem"`, `"50%"`, `"{spacing.base}"`, `"$spacing.base"`, `"{spacing.base} * 2"`, `"rgba({brand}, 0.5)"`. Both `{path}` and `$path` reference syntaxes are accepted everywhere — see `source/refPatterns.ts` (single source of truth for the regex) and `source/references.ts` (`findReferences`, `containsReference`, `asPureReference`, `replaceReference`, `substituteReferences`). Composite values store either `{ source: "{path}" }` (whole-token reference) or `{ parts: { fontFamily, fontSize, … } }` with each part as its own source string resolved independently.
 
 `source/hardenedParser.ts` is the shared `expr-eval` instance with a whitelist of operators/functions — never `new Parser()` directly.
 
