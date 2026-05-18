@@ -127,4 +127,25 @@ describe('Undo', () => {
     expect(doc.undo.undoStackLength).toBe(1);
     await doc.destroy();
   });
+
+  it('clearRedo drops all redo entries without touching undo stack', async () => {
+    const doc = await WorkspaceTesting.open({ workspaceId: 'undo-clear-redo' });
+    const page = doc.getPages()[0]!;
+    // Add three items, undo the last two so the undo stack still has one
+    // and the redo stack has two. clearRedo must drop redo but keep undo.
+    doc.labeledTransact('a', () => { page.sceneGraph.addNode(rect('n1')); });
+    doc.labeledTransact('b', () => { page.sceneGraph.addNode(rect('n2')); });
+    doc.labeledTransact('c', () => { page.sceneGraph.addNode(rect('n3')); });
+    doc.undo.undo();
+    doc.undo.undo();
+    expect(doc.undo.canRedo()).toBe(true);
+    expect(doc.undo.undoStackLength).toBe(1);
+
+    doc.undo.clearRedo();
+
+    expect(doc.undo.canRedo()).toBe(false);
+    // Critical: undo stack must NOT be cleared by clearRedo.
+    expect(doc.undo.undoStackLength).toBe(1);
+    await doc.destroy();
+  });
 });

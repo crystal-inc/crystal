@@ -99,6 +99,14 @@ export class Undo {
     this.manager.redo();
   }
 
+  /** Drop all redo entries. Used by atomic rollback after the undo loop
+   *  to prevent the inverse operations from being redoable. */
+  clearRedo(): void {
+    // Yjs UndoManager.clear(clearUndoStack=true, clearRedoStack=true).
+    // We want to clear ONLY redo — explicitly pass false for undo.
+    this.manager.clear(false, true);
+  }
+
   canUndo(): boolean {
     return this.manager.undoStack.length > 0;
   }
