@@ -5,7 +5,7 @@ import type { SceneGraphLike } from '@repo/engine/scene';
 import { inferLayoutFromBounds, sortByPrimaryAxis } from '@repo/engine/layout';
 import { requireGraph } from '@/features/editor/core/stores/scene';
 import { useSelectionStore } from '@/features/editor/core/stores/selection';
-import { wrapInFrame } from '@/features/editor/core/operations/wrapInFrame';
+import { wrapInContainer } from '@/features/editor/core/operations/wrapInContainer';
 import { addAutoLayoutToFrame } from '@/features/editor/core/operations/addAutoLayoutToFrame';
 import { toggleAutoLayout } from '@/features/editor/core/operations/toggleAutoLayout';
 
@@ -47,18 +47,18 @@ export async function toggleAutoLayoutOnSelection(): Promise<OperationResult> {
       return toggleAutoLayout({ frameId: onlyId });
     }
 
-    const wrapResult = await wrapInFrame({ nodeIds: [onlyId] });
+    const wrapResult = await wrapInContainer({ nodeIds: [onlyId] });
     if (!wrapResult.ok) return wrapResult;
-    await addAutoLayoutToFrame({ frameId: wrapResult.data!.frameId });
-    selection.setSelection([wrapResult.data!.frameId]);
+    await addAutoLayoutToFrame({ frameId: wrapResult.data!.containerId });
+    selection.setSelection([wrapResult.data!.containerId]);
     return { ok: true };
   }
 
   const { ids, layout } = sortAndInfer(graph, topLevel);
-  const wrapResult = await wrapInFrame({ nodeIds: ids });
+  const wrapResult = await wrapInContainer({ nodeIds: ids });
   if (!wrapResult.ok) return wrapResult;
-  await addAutoLayoutToFrame({ frameId: wrapResult.data!.frameId, config: layout as unknown as Record<string, unknown> });
-  selection.setSelection([wrapResult.data!.frameId]);
+  await addAutoLayoutToFrame({ frameId: wrapResult.data!.containerId, config: layout as unknown as Record<string, unknown> });
+  selection.setSelection([wrapResult.data!.containerId]);
   return { ok: true };
 }
 
