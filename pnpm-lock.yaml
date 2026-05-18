@@ -341,6 +341,9 @@ importers:
       '@repo/workspace':
         specifier: workspace:*
         version: link:../workspace
+      '@standard-schema/spec':
+        specifier: ^1.0.0
+        version: 1.1.0
       ai:
         specifier: ^6.0.184
         version: 6.0.184(zod@3.25.76)
