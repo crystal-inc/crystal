@@ -31,5 +31,6 @@ export type {
   ApplyVariableInput,
   ClearBindingInput,
   ConvertNodeTypeInput,
+  UnwrapContainerInput,
   Operation,
 } from './types';

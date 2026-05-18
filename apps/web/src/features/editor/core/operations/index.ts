@@ -9,6 +9,7 @@ import type { Operation, OperationResult } from '@repo/workspace/surface';
 import { insertNode } from './insertNode';
 import { moveNode } from './moveNode';
 import { wrapInContainer } from './wrapInContainer';
+import { unwrapContainer } from './unwrapContainer';
 import { addAutoLayoutToFrame } from './addAutoLayoutToFrame';
 import { removeAutoLayoutFromFrame } from './removeAutoLayoutFromFrame';
 import { toggleAutoLayout } from './toggleAutoLayout';
@@ -26,6 +27,7 @@ async function dispatch(op: Operation): Promise<OperationResult> {
     case 'insertNode': return insertNode(op.input);
     case 'moveNode': return moveNode(op.input);
     case 'wrapInContainer': return wrapInContainer(op.input);
+    case 'unwrapContainer': return unwrapContainer(op.input);
     case 'addAutoLayoutToFrame': return addAutoLayoutToFrame(op.input);
     case 'removeAutoLayoutFromFrame': return removeAutoLayoutFromFrame(op.input);
     case 'toggleAutoLayout': return toggleAutoLayout(op.input);
@@ -50,6 +52,7 @@ export {
   insertNode,
   moveNode,
   wrapInContainer,
+  unwrapContainer,
   addAutoLayoutToFrame,
   removeAutoLayoutFromFrame,
   toggleAutoLayout,
