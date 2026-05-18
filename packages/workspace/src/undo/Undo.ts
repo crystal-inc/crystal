@@ -7,7 +7,7 @@
  * 2. Origin tracking — only tracks transactions whose origin is registered
  *    via `trackedOrigins` (§4.6). `WorkspaceDoc` passes itself in at
  *    construction; labeled transactions temporarily register a transient
- *    `LocalOrigin` object (see `WorkspaceDoc.labeledTransact`).
+ *    `LocalOrigin` object (see `WorkspaceDoc.atomic`).
  * 3. Metadata labels — the `stack-item-added` handler reads `origin.label`
  *    off `LocalOrigin`-shaped origins and writes it to `stackItem.meta` so
  *    the UI can surface per-step labels.
@@ -70,7 +70,7 @@ export class Undo {
 
   /** Register a transient origin with the UndoManager so a transaction using
    *  that origin is tracked as an undoable local edit. Used by
-   *  `WorkspaceDoc.labeledTransact` to pass a `LocalOrigin` through
+   *  `WorkspaceDoc.atomic` to pass a `LocalOrigin` through
    *  Y.Doc.transact while still being tracked. */
   addTrackedOrigin(origin: unknown): void {
     this.manager.trackedOrigins.add(origin);

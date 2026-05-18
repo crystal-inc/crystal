@@ -39,10 +39,10 @@ describe('unwrapContainer', () => {
     expect(newChild.components.transform.y).toBe(60);
   });
 
-  it('preserves children when called inside a wrapping transaction (regression: labeledTransact coalescing)', () => {
+  it('preserves children when called inside a wrapping transaction (regression: atomic coalescing)', () => {
     // Mirrors the real call path: the web `ungroup` helper (canvas context
     // menu + Cmd+Backspace) loops `unwrapContainer` inside a single
-    // `doc.labeledTransact()`, which opens an outer Yjs transaction.
+    // `doc.atomic()`, which opens an outer Yjs transaction.
     // All inner transact() calls are coalesced — the observer (which rebuilds
     // the byParent shadow index) fires only once at the end. Without the fix,
     // removeNode's collectDescendants reads stale byParent and deletes the
@@ -55,7 +55,7 @@ describe('unwrapContainer', () => {
     graph.addNode(section, outer.id);
     graph.addNode(child, section.id);
 
-    // batchUpdate mirrors the outer transaction opened by labeledTransact.
+    // batchUpdate mirrors the outer transaction opened by doc.atomic.
     graph.batchUpdate(() => {
       unwrapContainer(graph, section.id);
     });

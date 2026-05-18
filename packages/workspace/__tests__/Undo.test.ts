@@ -20,11 +20,11 @@ describe('Undo', () => {
   it('stack cap trims the oldest entries at UNDO_STACK_LIMIT', async () => {
     const doc = await WorkspaceTesting.open({ workspaceId: 'w1' });
     const page = doc.getPages()[0]!;
-    // `labeledTransact` forces a step boundary per call, so entries don't
+    // `atomic` forces a step boundary per call, so entries don't
     // coalesce and each add produces its own stack item.
     const pushes = UNDO_STACK_LIMIT + 20;
     for (let i = 0; i < pushes; i++) {
-      doc.labeledTransact(`step-${i}`, () => {
+      await doc.atomic(`step-${i}`, () => {
         page.sceneGraph.addNode(rect(`n${i}`));
       });
     }
@@ -33,13 +33,13 @@ describe('Undo', () => {
     await doc.destroy();
   });
 
-  it('labeledTransact forces a step boundary so mutations don\'t coalesce', async () => {
+  it('atomic forces a step boundary so mutations don\'t coalesce', async () => {
     const doc = await WorkspaceTesting.open({ workspaceId: 'w1' });
     const page = doc.getPages()[0]!;
-    doc.labeledTransact('first', () => {
+    await doc.atomic('first', () => {
       page.sceneGraph.addNode(rect('n1'));
     });
-    doc.labeledTransact('second', () => {
+    await doc.atomic('second', () => {
       page.sceneGraph.addNode(rect('n2'));
     });
 
@@ -63,7 +63,7 @@ describe('Undo', () => {
     const doc = await WorkspaceTesting.open({ workspaceId: 'w1' });
     const newPageId = doc.addPage('Extra');
     const page = doc.getPage(newPageId)!;
-    doc.labeledTransact('add-node-on-new-page', () => {
+    await doc.atomic('add-node-on-new-page', () => {
       page.sceneGraph.addNode(rect('n1'));
     });
     expect(page.sceneGraph.getNode('n1')).toBeDefined();
@@ -75,7 +75,7 @@ describe('Undo', () => {
 
   it('ephemeralTransact writes do NOT enter the undo stack', async () => {
     // Contract: gestures use `ephemeralTransact` for live-preview mutations
-    // (pointermove), pairing them with a single `labeledTransact` on
+    // (pointermove), pairing them with a single `doc.atomic` on
     // pointerup. Pressing undo after a gesture must revert the WHOLE
     // gesture to pre-drag state, never individual intermediate ticks.
     const doc = await WorkspaceTesting.open({ workspaceId: 'w1' });
@@ -95,7 +95,7 @@ describe('Undo', () => {
     expect(manager.undoStack.length).toBe(stackBefore);
 
     // Pointerup: labeled commit — this one DOES land in the stack.
-    doc.labeledTransact('Move', () => {
+    await doc.atomic('Move', () => {
       page.sceneGraph.updateComponent('n1', 'transform', { x: 100 });
     });
 
@@ -106,8 +106,8 @@ describe('Undo', () => {
   it('peekUndoLabel returns label of top stack item', async () => {
     const doc = await WorkspaceTesting.open({ workspaceId: 'w1' });
     const page = doc.getPages()[0]!;
-    doc.labeledTransact('First', () => page.sceneGraph.addNode(rect('n1')));
-    doc.labeledTransact('Second', () => page.sceneGraph.addNode(rect('n2')));
+    await doc.atomic('First', () => page.sceneGraph.addNode(rect('n1')));
+    await doc.atomic('Second', () => page.sceneGraph.addNode(rect('n2')));
     expect(doc.undo.peekUndoLabel()).toBe('Second');
     doc.undo.undo();
     expect(doc.undo.peekUndoLabel()).toBe('First');
@@ -119,9 +119,9 @@ describe('Undo', () => {
     const doc = await WorkspaceTesting.open({ workspaceId: 'undo-len' });
     const page = doc.getPages()[0]!;
     expect(doc.undo.undoStackLength).toBe(0);
-    doc.labeledTransact('a', () => { page.sceneGraph.addNode(rect('n1')); });
+    await doc.atomic('a', () => { page.sceneGraph.addNode(rect('n1')); });
     expect(doc.undo.undoStackLength).toBe(1);
-    doc.labeledTransact('b', () => { page.sceneGraph.addNode(rect('n2')); });
+    await doc.atomic('b', () => { page.sceneGraph.addNode(rect('n2')); });
     expect(doc.undo.undoStackLength).toBe(2);
     doc.undo.undo();
     expect(doc.undo.undoStackLength).toBe(1);
@@ -133,9 +133,9 @@ describe('Undo', () => {
     const page = doc.getPages()[0]!;
     // Add three items, undo the last two so the undo stack still has one
     // and the redo stack has two. clearRedo must drop redo but keep undo.
-    doc.labeledTransact('a', () => { page.sceneGraph.addNode(rect('n1')); });
-    doc.labeledTransact('b', () => { page.sceneGraph.addNode(rect('n2')); });
-    doc.labeledTransact('c', () => { page.sceneGraph.addNode(rect('n3')); });
+    await doc.atomic('a', () => { page.sceneGraph.addNode(rect('n1')); });
+    await doc.atomic('b', () => { page.sceneGraph.addNode(rect('n2')); });
+    await doc.atomic('c', () => { page.sceneGraph.addNode(rect('n3')); });
     doc.undo.undo();
     doc.undo.undo();
     expect(doc.undo.canRedo()).toBe(true);

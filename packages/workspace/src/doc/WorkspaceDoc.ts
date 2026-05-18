@@ -9,7 +9,7 @@
  * The `WorkspaceDoc` instance itself is passed as the default transaction
  * origin, so the UndoManager tracks all local writes. Writes that should
  * appear as a single named item in the undo stack go through
- * `labeledTransact(label, fn)` which carries a structured `LocalOrigin`.
+ * `atomic(label, fn)` which carries a structured `LocalOrigin`.
  */
 
 import * as Y from 'yjs';
@@ -315,52 +315,13 @@ export class WorkspaceDoc {
   }
 
   /**
-   * Run a write that should appear as a single labeled entry in the undo
-   * stack. Builds a transient `LocalOrigin` carrying the label, registers
-   * it with the UndoManager so the transaction is tracked, runs `fn`, then
-   * unregisters the origin. The stack-item-added handler reads the label
-   * off the origin and stamps it onto `stackItem.meta`.
-   *
-   * Industry-standard pattern (CodeMirror/ProseMirror transaction meta).
-   * A step boundary is forced via `stopCapturing()` so this mutation
-   * doesn't coalesce with whatever was captured immediately before.
-   *
-   * TODO: make `labeledTransact` async-aware. Yjs `transact()` is sync and
-   * the origin is removed in `finally` immediately after the sync portion
-   * of `fn` returns — passing an `async` fn means only mutations BEFORE its
-   * first `await` are inside the Yjs transaction. Subsequent awaited writes
-   * end up in separate (unlabeled) transactions, breaking single-undo
-   * grouping for multi-step async ops. Today's interactive `*FromSelection`
-   * wrappers therefore SKIP labeledTransact wrapping (each sub-op creates
-   * its own Yjs txn, multi-step is multiple undo entries). Fix shape: keep
-   * `addTrackedOrigin` outside `transact()`, run async `fn`, remove origin
-   * on resolve — internal engine `transact(ydoc, origin, …)` calls still
-   * pick up the global tracking via UndoManager's set.
-   */
-  labeledTransact<T>(label: string, fn: () => T): T {
-    const origin: LocalOrigin = { kind: 'local', label, host: this };
-    const undo = this.undo;
-    undo.stopCapturing();
-    undo.addTrackedOrigin(origin);
-    let out!: T;
-    try {
-      transact(this.ydoc, origin, () => {
-        out = fn();
-      });
-    } finally {
-      undo.removeTrackedOrigin(origin);
-    }
-    return out;
-  }
-
-  /**
    * Run a write that should NOT appear in the undo stack. Used by live-preview
    * gesture ticks (drag/resize) to mutate the scene graph every frame without
    * polluting history — the `drag` origin is never added to UndoManager's
    * tracked set, so the manager skips these transactions.
    *
    * On `pointerup`, the gesture pairs one `ephemeralTransact(revert)` with
-   * one `labeledTransact('Move', reapply)` to land the whole gesture as a
+   * one `doc.atomic('Move', reapply)` to land the whole gesture as a
    * single A→B stack item.
    *
    * Yjs flattens nested transactions — inner `SceneGraph` mutations (which
