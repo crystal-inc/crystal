@@ -8,8 +8,8 @@ import { toggleAutoLayout } from '@/features/editor/core/operations/toggleAutoLa
  * per-cardinality branching). Updates the selection to the resulting frame(s).
  *
  * For programmatic use (AI bridge, tests), call `toggleAutoLayout({ nodeIds })`
- * directly — or `addAutoLayoutToFrame` / `removeAutoLayoutFromFrame` for pure
- * intent without toggling.
+ * directly — or `applyAutoLayout` / `removeAutoLayout` for pure intent without
+ * toggling.
  *
  * Not wrapped in `doc.labeledTransact` — see the TODO on
  * `WorkspaceDoc.labeledTransact` for the async-aware fix.

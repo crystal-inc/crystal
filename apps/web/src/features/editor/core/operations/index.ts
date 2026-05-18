@@ -12,9 +12,8 @@ import { createPresetFrame } from './createPresetFrame';
 import { moveNode } from './moveNode';
 import { wrapInContainer } from './wrapInContainer';
 import { unwrapContainer } from './unwrapContainer';
-import { addAutoLayoutToFrame } from './addAutoLayoutToFrame';
-import { removeAutoLayoutFromFrame } from './removeAutoLayoutFromFrame';
 import { applyAutoLayout } from './applyAutoLayout';
+import { removeAutoLayout } from './removeAutoLayout';
 import { toggleAutoLayout } from './toggleAutoLayout';
 import { setEscapeLock, setEnterLock, clearLocks } from './locks';
 import { createComponent } from './component-nodes/createComponent';
@@ -33,9 +32,8 @@ async function dispatch(op: Operation): Promise<OperationResult> {
     case 'moveNode': return moveNode(op.input);
     case 'wrapInContainer': return wrapInContainer(op.input);
     case 'unwrapContainer': return unwrapContainer(op.input);
-    case 'addAutoLayoutToFrame': return addAutoLayoutToFrame(op.input);
-    case 'removeAutoLayoutFromFrame': return removeAutoLayoutFromFrame(op.input);
     case 'applyAutoLayout': return applyAutoLayout(op.input);
+    case 'removeAutoLayout': return removeAutoLayout(op.input);
     case 'toggleAutoLayout': return toggleAutoLayout(op.input);
     case 'setEscapeLock': return setEscapeLock(op.input);
     case 'setEnterLock': return setEnterLock(op.input);
@@ -61,9 +59,8 @@ export {
   moveNode,
   wrapInContainer,
   unwrapContainer,
-  addAutoLayoutToFrame,
-  removeAutoLayoutFromFrame,
   applyAutoLayout,
+  removeAutoLayout,
   toggleAutoLayout,
   setEscapeLock,
   setEnterLock,
