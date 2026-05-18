@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest';
 import type { SceneGraph } from '../../src/scene';
 import { createStandaloneSceneGraph } from '../../src/testing';
 import { createNode } from '../../src/nodes/factory';
-import { applyAutoLayout as resolveAutoLayout } from '../../src/layout/applyAutoLayout';
+import { resolveAutoLayout } from '../../src/layout/resolveAutoLayout';
 import type { LayoutConfig } from '../../src/layout/types';
 
 /**
