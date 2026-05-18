@@ -172,6 +172,7 @@ export class CornerRadiusInteraction implements CanvasInteraction {
 
     if (changed) {
       const state = this.context.state;
+      // await ensures the atomic commit lands before presence clears — prevents post-gesture flicker.
       await state.commit('Corner radius', () => {
         state.updateComponent(nodeId, 'cornerRadius', { cornerRadius: lastRadius });
       });

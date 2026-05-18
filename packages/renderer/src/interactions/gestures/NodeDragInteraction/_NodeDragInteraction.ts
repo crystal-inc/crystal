@@ -364,6 +364,7 @@ export class NodeDragInteraction implements CanvasInteraction {
     state.commitEphemeral(() =>
       applySnapshot(state, this.moveState!.preDragSnapshot, this.moveState!.preDragSiblingOrder),
     );
+    // await ensures the atomic commit lands before maybeAbsorbAfterPlace reads the updated graph — prevents post-gesture flicker.
     await state.commit('Move', () => applySnapshot(state, postDragSnapshot, postDragSiblingOrder));
 
     maybeAbsorbAfterPlace(state.getGraph(), this.moveState.nodeId);

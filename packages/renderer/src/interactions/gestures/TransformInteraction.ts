@@ -367,6 +367,7 @@ export class TransformInteraction implements CanvasInteraction {
     if (lastUpdates.size > 0) {
       const state = this.context.state;
       const graph = state.getGraph();
+      // await ensures the atomic commit lands before presence clears — prevents post-gesture flicker.
       await state.commit(label, () => {
         for (const [id, partial] of lastUpdates) {
           const node = graph.getNode(id);
