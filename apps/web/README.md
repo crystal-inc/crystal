@@ -48,7 +48,7 @@ src/
 │   │   │   │   ├── insertNodeAtPoint.ts         — coord-based parent finder (drag-drop/paste/click)
 │   │   │   │   ├── createFrameWithPreset.ts     — preset → frame at explicit position
 │   │   │   │   ├── wrapInContainer.ts, unwrapContainer.ts (multi-target nodeIds[])
-│   │   │   │   ├── applyAutoLayout.ts           — Shift+A semantic (smart per-cardinality branching)
+│   │   │   │   ├── toggleAutoLayout.ts          — Shift+A semantic (multi-target smart toggle; absorbs prior single-frame version)
 │   │   │   │   ├── convertNodeType.ts (multi-target)
 │   │   │   │   ├── addAutoLayoutToFrame.ts, removeAutoLayoutFromFrame.ts, toggleAutoLayout.ts
 │   │   │   │   ├── locks.ts
@@ -60,7 +60,7 @@ src/
 │   │   │   │       ├── wrapInContainerFromSelection.ts       — canvas menu "Wrap in frame/section"
 │   │   │   │       ├── unwrapContainerFromSelection.ts       — Cmd+Backspace ungroup, canvas menu "Ungroup"
 │   │   │   │       ├── convertNodeTypeFromSelection.ts       — canvas menu "Convert to frame/section"
-│   │   │   │       └── applyAutoLayoutFromSelection.ts       — Shift+A
+│   │   │   │       └── toggleAutoLayoutFromSelection.ts      — Shift+A
 │   │   │   ├── utils/              — pure utilities (imagePicker, LayerDragController)
 │   │   │   ├── engine/             — PixiJS bridge
 │   │   │   │   ├── setupEngine.ts  — assembles CanvasEngine with all plugins

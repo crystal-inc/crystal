@@ -7,7 +7,7 @@ import { unwrapContainer } from '@/features/editor/core/operations/unwrapContain
  * delegates to the canonical unwrapContainer op, then sets selection to the
  * promoted children.
  *
- * Note: not wrapped in `doc.labeledTransact` — see applyAutoLayoutFromSelection
+ * Note: not wrapped in `doc.labeledTransact` — see toggleAutoLayoutFromSelection
  * for the labeledTransact + async-fn limitation. Pre-existing pattern.
  */
 export async function unwrapContainerFromSelection(): Promise<void> {

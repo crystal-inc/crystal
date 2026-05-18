@@ -11,7 +11,6 @@ import { insertNodeAtPoint } from './insertNodeAtPoint';
 import { createFrameWithPreset } from './createFrameWithPreset';
 import { moveNode } from './moveNode';
 import { wrapInContainer } from './wrapInContainer';
-import { applyAutoLayout } from './applyAutoLayout';
 import { unwrapContainer } from './unwrapContainer';
 import { addAutoLayoutToFrame } from './addAutoLayoutToFrame';
 import { removeAutoLayoutFromFrame } from './removeAutoLayoutFromFrame';
@@ -32,7 +31,6 @@ async function dispatch(op: Operation): Promise<OperationResult> {
     case 'createFrameWithPreset': return createFrameWithPreset(op.input);
     case 'moveNode': return moveNode(op.input);
     case 'wrapInContainer': return wrapInContainer(op.input);
-    case 'applyAutoLayout': return applyAutoLayout(op.input);
     case 'unwrapContainer': return unwrapContainer(op.input);
     case 'addAutoLayoutToFrame': return addAutoLayoutToFrame(op.input);
     case 'removeAutoLayoutFromFrame': return removeAutoLayoutFromFrame(op.input);
@@ -60,7 +58,6 @@ export {
   createFrameWithPreset,
   moveNode,
   wrapInContainer,
-  applyAutoLayout,
   unwrapContainer,
   addAutoLayoutToFrame,
   removeAutoLayoutFromFrame,

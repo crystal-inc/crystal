@@ -27,7 +27,7 @@ export type {
   CreateFrameWithPresetInput,
   MoveNodeInput,
   WrapInContainerInput,
-  ApplyAutoLayoutInput,
+  ToggleAutoLayoutInput,
   AutoLayoutInput,
   CreateComponentInput,
   CreateInstanceInput,

@@ -83,7 +83,7 @@ describe('autoLayout (canonical)', () => {
     expect(childNode.components.layoutChild).toBeUndefined();
   });
 
-  it('toggleAutoLayout flips state on then off', async () => {
+  it('toggleAutoLayout flips state on then off (single frame)', async () => {
     const { doc } = await renderWithDoc(<div />);
     const page = doc.getPages()[0]!;
     useSceneStore.setState({ graph: page.sceneGraph } as never);
@@ -94,17 +94,17 @@ describe('autoLayout (canonical)', () => {
     });
 
     // Toggle on
-    const on = await toggleAutoLayout({ frameId: f.data!.nodeId });
+    const on = await toggleAutoLayout({ nodeIds: [f.data!.nodeId] });
     expect(on.ok).toBe(true);
     expect(page.sceneGraph.getNode(f.data!.nodeId)!.components.children?.layout).toBeDefined();
 
     // Toggle off
-    const off = await toggleAutoLayout({ frameId: f.data!.nodeId });
+    const off = await toggleAutoLayout({ nodeIds: [f.data!.nodeId] });
     expect(off.ok).toBe(true);
     expect(page.sceneGraph.getNode(f.data!.nodeId)!.components.children?.layout).toBeNull();
   });
 
-  it('toggleAutoLayout returns error for a non-frame node', async () => {
+  it('toggleAutoLayout wraps a single primitive in a new auto-layout frame', async () => {
     const { doc } = await renderWithDoc(<div />);
     const page = doc.getPages()[0]!;
     useSceneStore.setState({ graph: page.sceneGraph } as never);
@@ -114,16 +114,25 @@ describe('autoLayout (canonical)', () => {
       node: { type: 'rect', components: { transform: { x: 0, y: 0, width: 50, height: 50, rotation: 0 } } } as never,
     });
 
-    const result = await toggleAutoLayout({ frameId: r.data!.nodeId });
-    expect(result.ok).toBe(false);
-    expect(result.error?.code).toBe('auto-layout-failed');
+    const result = await toggleAutoLayout({ nodeIds: [r.data!.nodeId] });
+    expect(result.ok).toBe(true);
+    expect(result.data!.frameIds).toHaveLength(1);
+    const wrapper = page.sceneGraph.getNode(result.data!.frameIds[0]!)!;
+    expect(wrapper.type).toBe('frame');
+    expect(wrapper.components.children?.layout).toBeDefined();
   });
 
-  it('toggleAutoLayout returns error for an unknown nodeId', async () => {
-    await renderWithDoc(<div />);
-    useSceneStore.setState({ graph: null } as never);
-    // requireGraph will throw because graph is null
-    const result = await toggleAutoLayout({ frameId: 'nonexistent-id' });
-    expect(result.ok).toBe(false);
+  it('toggleAutoLayout no-ops on empty / unknown nodeIds', async () => {
+    const { doc } = await renderWithDoc(<div />);
+    const page = doc.getPages()[0]!;
+    useSceneStore.setState({ graph: page.sceneGraph } as never);
+
+    const empty = await toggleAutoLayout({ nodeIds: [] });
+    expect(empty.ok).toBe(true);
+    expect(empty.data!.frameIds).toHaveLength(0);
+
+    const unknown = await toggleAutoLayout({ nodeIds: ['nonexistent'] });
+    expect(unknown.ok).toBe(true);
+    expect(unknown.data!.frameIds).toHaveLength(0);
   });
 });
