@@ -114,7 +114,7 @@ Each package has a technical README with folder layout, public API, and house ru
 ## House rules
 
 - **No upward imports.** Lower layers never import from higher ones.
-- **No re-export bridges between packages.** Import from the owner — `BaseNode` from `@repo/engine/nodes`, `SceneGraph` from `@repo/workspace`, `RGBA` from `@repo/paint`.
+- **No re-export bridges between packages.** Import from the owner — `BaseNode` from `@repo/engine/nodes`, `SceneGraph` from `@repo/engine/scene`, `RGBA` from `@repo/paint`.
 - **`@repo/engine` stays pure TypeScript.** No React, no Zustand, no Yjs.
 - **`@repo/renderer` stays Zustand-free.** State arrives through `CanvasStateProvider` and `PresenceProvider` interfaces.
 - **Never call `new WorkspaceDoc(...)`.** Use `WorkspaceDoc.open(...)` (production) or `WorkspaceTesting.open(...)` (tests).
