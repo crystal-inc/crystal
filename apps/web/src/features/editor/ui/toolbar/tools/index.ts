@@ -2,6 +2,7 @@ export { MoveTool } from './MoveTool';
 export { HandTool } from './HandTool';
 export { FrameTool } from './FrameTool';
 export { SliceTool } from './SliceTool';
+export { SectionTool } from './SectionTool';
 export { RectangleTool } from './RectangleTool';
 export { EllipseTool } from './EllipseTool';
 export { LineTool } from './LineTool';

@@ -130,9 +130,15 @@ export class SceneGraph {
   private structuralCounter = 0;
   private isNotifying = false;
   private destroyed = false;
-
   private allNodesCache: ReadonlyMap<string, BaseNode> | null = null;
   private readonly sortedChildrenCache = new Map<string | null, readonly string[]>();
+  /** Depth counter for addNode/moveNode calls that entered while a Yjs
+   *  transaction was already active (i.e. nested inside a `batchUpdate`,
+   *  `labeledTransact`, or any other outer transact). When > 0, the shadow
+   *  index may be stale relative to prior writes in the same batch, so
+   *  `computeIndexAt` must scan live `yNodes` instead. Cleared by the same
+   *  helper that increments it (`runNested`). */
+  private nestedTxDepth = 0;
 
   private hooks?: NodeLifecycleHooks;
   private readonly observerCallback: (events: Y.YEvent<Y.AbstractType<unknown>>[]) => void;
@@ -274,9 +280,11 @@ export class SceneGraph {
       if (IS_DEV) throw new Error(`SceneGraph.addNode: node id "${node.id}" already exists`);
       return;
     }
-    transact(this.ydoc, this.origin, () => {
-      const yNode = this.buildYMapFromNode(node, parentId ?? null, index);
-      this.yNodes.set(node.id, yNode);
+    this.runNested(() => {
+      transact(this.ydoc, this.origin, () => {
+        const yNode = this.buildYMapFromNode(node, parentId ?? null, index);
+        this.yNodes.set(node.id, yNode);
+      });
     });
   }
 
@@ -291,13 +299,29 @@ export class SceneGraph {
     });
   }
 
+  /**
+   * Delete only this node's own Y.Map entry without traversing descendants.
+   * Use this in place of `removeNode` when all children have already been
+   * moved away (e.g. `unwrapContainer`) — especially when running inside an
+   * outer Yjs transaction where the `byParent` shadow index hasn't been
+   * rebuilt yet and `collectDescendants` would return stale results.
+   */
+  removeNodeOnly(id: string): void {
+    this.assertNotNotifying('removeNodeOnly');
+    transact(this.ydoc, this.origin, () => {
+      if (this.yNodes.has(id)) this.yNodes.delete(id);
+    });
+  }
+
   moveNode(id: string, newParentId: string | null, index?: number): void {
     this.assertNotNotifying('moveNode');
-    transact(this.ydoc, this.origin, () => {
-      const yNode = this.yNodes.get(id);
-      if (!yNode) return;
-      yNode.set(SYS_PARENT_ID, newParentId);
-      yNode.set(SYS_INDEX, this.computeIndexAt(newParentId, index));
+    this.runNested(() => {
+      transact(this.ydoc, this.origin, () => {
+        const yNode = this.yNodes.get(id);
+        if (!yNode) return;
+        yNode.set(SYS_PARENT_ID, newParentId);
+        yNode.set(SYS_INDEX, this.computeIndexAt(newParentId, index));
+      });
     });
   }
 
@@ -323,12 +347,13 @@ export class SceneGraph {
     }
   }
 
-  updateNode(id: string, partial: Partial<Pick<BaseNode, 'name'>>): void {
+  updateNode(id: string, partial: Partial<Pick<BaseNode, 'name' | 'type'>>): void {
     this.assertNotNotifying('updateNode');
     transact(this.ydoc, this.origin, () => {
       const yNode = this.yNodes.get(id);
       if (!yNode) return;
       if (partial.name !== undefined) yNode.set(SYS_NAME, partial.name);
+      if (partial.type !== undefined) yNode.set(SYS_TYPE, partial.type);
     });
   }
 
@@ -567,17 +592,60 @@ export class SceneGraph {
     return out;
   }
 
+  /**
+   * Run `fn` after checking whether a Yjs transaction was already active —
+   * if so, increment `nestedTxDepth` for its duration so `computeIndexAt`
+   * knows to bypass the shadow (which won't rebuild until the outer
+   * transact commits). For lone ops (`_transaction` was null at entry),
+   * `fn` runs without touching the depth and shadow reads stay on the
+   * fast path.
+   */
+  private runNested(fn: () => void): void {
+    const nested = this.ydoc._transaction != null;
+    if (nested) this.nestedTxDepth++;
+    try {
+      fn();
+    } finally {
+      if (nested) this.nestedTxDepth--;
+    }
+  }
+
   private computeIndexAt(parentId: string | null, index: number | undefined): string {
-    const siblings = this.sortedChildIdsOf(parentId);
+    // Fast path: outside any outer transaction the shadow reflects the
+    // pre-op state, which is exactly the input we want for one append.
+    // Slow path: nested inside a `batchUpdate` / external `labeledTransact`
+    // the shadow misses prior writes in the same batch — scan `yNodes`
+    // directly so consecutive moves to the same parent don't collide on
+    // `sys:index` (the canonical case: `wrapInContainer` moving N pre-
+    // sorted ids into a freshly added wrapper).
+    if (this.nestedTxDepth === 0) {
+      const siblings = this.sortedChildIdsOf(parentId);
+      if (siblings.length === 0 || index === undefined || index >= siblings.length) {
+        const lastId = siblings[siblings.length - 1];
+        const last = lastId ? (this.yNodes.get(lastId)?.get(SYS_INDEX) as string | undefined) : undefined;
+        return indexAfter(last ?? null);
+      }
+      const prevId = siblings[index - 1];
+      const nextId = siblings[index];
+      const prev = prevId ? (this.yNodes.get(prevId)?.get(SYS_INDEX) as string | undefined) : undefined;
+      const next = nextId ? (this.yNodes.get(nextId)?.get(SYS_INDEX) as string | undefined) : undefined;
+      return indexBetween(prev ?? null, next ?? null);
+    }
+
+    const siblings: { sysIndex: string }[] = [];
+    for (const [, yNode] of this.yNodes) {
+      if (yNode.get(SYS_PARENT_ID) === parentId) {
+        siblings.push({ sysIndex: yNode.get(SYS_INDEX) as string });
+      }
+    }
+    siblings.sort((a, b) => (a.sysIndex < b.sysIndex ? -1 : a.sysIndex > b.sysIndex ? 1 : 0));
+
     if (siblings.length === 0 || index === undefined || index >= siblings.length) {
-      const lastId = siblings[siblings.length - 1];
-      const last = lastId ? (this.yNodes.get(lastId)?.get(SYS_INDEX) as string | undefined) : undefined;
+      const last = siblings[siblings.length - 1]?.sysIndex;
       return indexAfter(last ?? null);
     }
-    const prevId = siblings[index - 1];
-    const nextId = siblings[index];
-    const prev = prevId ? (this.yNodes.get(prevId)?.get(SYS_INDEX) as string | undefined) : undefined;
-    const next = nextId ? (this.yNodes.get(nextId)?.get(SYS_INDEX) as string | undefined) : undefined;
+    const prev = siblings[index - 1]?.sysIndex;
+    const next = siblings[index]?.sysIndex;
     return indexBetween(prev ?? null, next ?? null);
   }
 

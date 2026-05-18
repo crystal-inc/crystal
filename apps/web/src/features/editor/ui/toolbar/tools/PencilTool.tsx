@@ -3,7 +3,11 @@ import { useActiveTool } from '@/features/editor/core/hooks'
 import { SHORTCUT_KEYS } from '@/features/editor/core/constants'
 import { Toolbar } from '../index'
 
-/** Toolbar button for pencil (freehand) sub-tool. */
+/** Toolbar button for pencil (freehand) sub-tool.
+ * Intentionally uses Pencil rather than NODE_TYPE_ICONS.path (PenTool): both pen and pencil
+ * sub-tools produce path nodes, so they must have distinct icons. Pencil is the natural
+ * differentiation for the freehand variant.
+ */
 export function PencilTool() {
   const { activeTool, activeSubTools, setSubTool } = useActiveTool()
   const isActive = activeTool === 'pen' && activeSubTools['pen'] === 'pencil'

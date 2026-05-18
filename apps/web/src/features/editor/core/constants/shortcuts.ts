@@ -1,6 +1,7 @@
 import type { ToolId } from '@/features/editor/core/types/tools';
 import type { ModifierKey } from '@/shared/utils/keyboard';
 import { openImagePicker } from '@/features/editor/core/utils/imagePicker';
+import { ungroupSelection } from '@/features/editor/core/utils/ungroupSelection';
 
 export interface Shortcut {
   key: string;
@@ -16,7 +17,7 @@ export const SHORTCUTS: Shortcut[] = [
   { key: 'h', tool: 'move', subTool: 'hand' },
   { key: 'f', tool: 'frame' },
   { key: 's', tool: 'frame', subTool: 'slice' },
-  { key: 'r', tool: 'shapes', subTool: 'rectangle' },
+  { key: 'r', tool: 'shapes', subTool: 'rect' },
   { key: 'o', tool: 'shapes', subTool: 'ellipse' },
   { key: 'l', tool: 'shapes', subTool: 'line' },
   { key: 't', tool: 'text' },
@@ -24,9 +25,11 @@ export const SHORTCUTS: Shortcut[] = [
   { key: 'p', modifiers: ['shift'], tool: 'pen', subTool: 'pencil' },
   { key: 'c', tool: 'comment' },
   { key: 'k', modifiers: ['ctrl', 'shift'], tool: 'shapes', subTool: 'image', onSelect: openImagePicker, action: true },
+  { key: 's', modifiers: ['shift'], tool: 'section' },
+  { key: 'backspace', modifiers: ['ctrl'], tool: 'move', subTool: 'ungroup', onSelect: ungroupSelection, action: true },
 ];
 
-/** Shortcut display keys indexed by tool/subTool ID — e.g. SHORTCUT_KEYS['rectangle'] → ['R'] */
+/** Shortcut display keys indexed by tool/subTool ID — e.g. SHORTCUT_KEYS['rect'] → ['R'] */
 export const SHORTCUT_KEYS: Record<string, string[]> = Object.fromEntries(
   SHORTCUTS.map((s) => {
     const id = s.subTool ?? s.tool;

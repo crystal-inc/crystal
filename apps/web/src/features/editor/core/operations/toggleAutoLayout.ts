@@ -7,7 +7,7 @@ import {
   inferLayoutFromBounds,
   sortByPrimaryAxis,
 } from '@repo/engine/layout';
-import { wrapInFrame } from '@/features/editor/core/operations/wrapInFrame';
+import { wrapInContainer } from '@repo/engine/operations';
 import { addAutoLayoutToFrame } from '@/features/editor/core/operations/addAutoLayoutToFrame';
 import { removeAutoLayoutFromFrame } from '@/features/editor/core/operations/removeAutoLayoutFromFrame';
 
@@ -46,7 +46,7 @@ export function toggleAutoLayoutOnSelection(): void {
       return;
     }
 
-    const wrapperId = wrapInFrame([onlyId]);
+    const wrapperId = wrapInContainer(graph, [onlyId], 'frame');
     if (!wrapperId) return;
     addAutoLayoutToFrame(wrapperId);
     selection.setSelection([wrapperId]);
@@ -54,7 +54,7 @@ export function toggleAutoLayoutOnSelection(): void {
   }
 
   const { ids, layout } = sortAndInfer(graph, topLevel);
-  const wrapperId = wrapInFrame(ids);
+  const wrapperId = wrapInContainer(graph, ids, 'frame');
   if (!wrapperId) return;
   addAutoLayoutToFrame(wrapperId, layout);
   selection.setSelection([wrapperId]);

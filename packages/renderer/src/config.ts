@@ -28,7 +28,7 @@ export const ZOOM_SENSITIVITY = 1.05;
 export const MIN_SIZE = 1;
 export const MIN_DRAG_THRESHOLD = 1;
 export const FRAME_ENTER_DELAY = 40;
-export const DROP_OVERLAP_THRESHOLD = 0.55;
+export { DROP_OVERLAP_THRESHOLD } from '@repo/engine/geometry';
 
 // Snapping
 export const SNAP_GUIDE_COLOR = 0xff3366;
@@ -41,10 +41,10 @@ export const SIZE_LABEL_BG_PADDING_X = 6;
 export const SIZE_LABEL_BG_PADDING_Y = 2;
 export const SIZE_LABEL_BG_RADIUS = 3;
 
-// Frame labels
-export const FRAME_LABEL_OFFSET_Y = -20;
-export const FRAME_LABEL_FONT_SIZE = 12;
-export const FRAME_LABEL_COLOR = 0x999999;
+// Container labels
+export const CONTAINER_LABEL_OFFSET_Y = -20;
+export const CONTAINER_LABEL_FONT_SIZE = 12;
+export const CONTAINER_LABEL_COLOR = 0x999999;
 export const MASK_FILL_COLOR = 0xffffff;
 
 // Components

@@ -1,6 +1,4 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest'
-import { useSceneStore } from '@/features/editor/core/stores/scene'
-import { moveNodePreservingWorldPosition } from '@/features/editor/core/operations/moveNode'
 
 // Track what getWorldTransform and getParentWorldOffset return
 let worldTransforms: Record<string, { x: number; y: number }> = {}
@@ -15,9 +13,12 @@ vi.mock('@repo/engine/geometry', () => ({
   }),
 }))
 
+import { moveNodePreservingWorldPosition } from '@repo/engine/operations'
+
 describe('moveNodePreservingWorldPosition', () => {
   let moveNodeMock: ReturnType<typeof vi.fn>
   let updateComponentMock: ReturnType<typeof vi.fn>
+  let graph: { getNode: ReturnType<typeof vi.fn>; moveNode: ReturnType<typeof vi.fn>; updateComponent: ReturnType<typeof vi.fn> }
 
   beforeEach(() => {
     moveNodeMock = vi.fn()
@@ -25,17 +26,15 @@ describe('moveNodePreservingWorldPosition', () => {
     worldTransforms = {}
     parentOffsets = {}
 
-    useSceneStore.setState({
-      graph: {
-        getNode: (id: string) => {
-          if (id === 'rect1') return { id: 'rect1', type: 'rect', components: { transform: { x: 50, y: 50 } } }
-          if (id === 'frame1') return { id: 'frame1', type: 'frame', components: { transform: { x: 100, y: 100 } } }
-          return undefined
-        },
-      } as any,
+    graph = {
+      getNode: vi.fn((id: string) => {
+        if (id === 'rect1') return { id: 'rect1', type: 'rect', components: { transform: { x: 50, y: 50 } } }
+        if (id === 'frame1') return { id: 'frame1', type: 'frame', components: { transform: { x: 100, y: 100 } } }
+        return undefined
+      }),
       moveNode: moveNodeMock,
       updateComponent: updateComponentMock,
-    } as any)
+    }
   })
 
   it('moves node to new parent and adjusts local position to preserve world position', () => {
@@ -44,7 +43,7 @@ describe('moveNodePreservingWorldPosition', () => {
     // New parent (frame1) is at world offset (100, 100)
     parentOffsets['frame1'] = { x: 100, y: 100 }
 
-    moveNodePreservingWorldPosition('rect1', 'frame1')
+    moveNodePreservingWorldPosition(graph as any, 'rect1', 'frame1')
 
     expect(moveNodeMock).toHaveBeenCalledWith('rect1', 'frame1', undefined)
     // Local position should be world - parent offset = (100, 50)
@@ -58,7 +57,7 @@ describe('moveNodePreservingWorldPosition', () => {
     worldTransforms['rect1'] = { x: 200, y: 150 }
     parentOffsets['null'] = { x: 0, y: 0 }
 
-    moveNodePreservingWorldPosition('rect1', null)
+    moveNodePreservingWorldPosition(graph as any, 'rect1', null)
 
     expect(moveNodeMock).toHaveBeenCalledWith('rect1', null, undefined)
     expect(updateComponentMock).toHaveBeenCalledWith('rect1', 'transform', {
@@ -71,13 +70,13 @@ describe('moveNodePreservingWorldPosition', () => {
     worldTransforms['rect1'] = { x: 0, y: 0 }
     parentOffsets['frame1'] = { x: 0, y: 0 }
 
-    moveNodePreservingWorldPosition('rect1', 'frame1', 2)
+    moveNodePreservingWorldPosition(graph as any, 'rect1', 'frame1', 2)
 
     expect(moveNodeMock).toHaveBeenCalledWith('rect1', 'frame1', 2)
   })
 
   it('does nothing for non-existent node', () => {
-    moveNodePreservingWorldPosition('nonexistent', 'frame1')
+    moveNodePreservingWorldPosition(graph as any, 'nonexistent', 'frame1')
 
     expect(moveNodeMock).not.toHaveBeenCalled()
     expect(updateComponentMock).not.toHaveBeenCalled()
@@ -88,7 +87,7 @@ describe('moveNodePreservingWorldPosition', () => {
     worldTransforms['rect1'] = { x: 300, y: 250 }
     parentOffsets['frame1'] = { x: 150, y: 100 }
 
-    moveNodePreservingWorldPosition('rect1', 'frame1')
+    moveNodePreservingWorldPosition(graph as any, 'rect1', 'frame1')
 
     expect(updateComponentMock).toHaveBeenCalledWith('rect1', 'transform', {
       x: 150,

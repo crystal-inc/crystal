@@ -1,31 +1,23 @@
-import { ChevronDown, Square, Circle, Type, Minus, ArrowRight, LayoutGrid, Component, Diamond, Scissors, type LucideIcon, type LucideProps } from 'lucide-react';
+import { ChevronDown, Square, Component, Diamond, type LucideIcon, type LucideProps } from 'lucide-react';
 import { useSceneActions } from '@/features/editor/core/hooks'
 import { requireGraph } from '@/features/editor/core/stores/scene'
 import { useSelectionStore } from '@/features/editor/core/stores/selection'
 import { useLayersContext } from '../context/LayersContext'
 import { hasComponent, type BaseNode } from '@repo/engine/nodes';
 import { resolveChildrenIds } from '@repo/engine/scene'
-
-const TYPE_ICONS: Record<string, LucideIcon> = {
-  frame: LayoutGrid,
-  rect: Square,
-  ellipse: Circle,
-  text: Type,
-  line: Minus,
-  arrow: ArrowRight,
-  slice: Scissors,
-}
+import { NODE_TYPE_ICONS } from '../../shared/nodeTypeIcons'
 
 interface NodeIcon {
   icon: LucideIcon
   props?: Partial<LucideProps>
 }
 
-function getNodeIcon(nodeType: string, node: BaseNode | undefined): NodeIcon {
-  if (node && hasComponent(node, 'instance')) return { icon: Diamond }
-  if (node && hasComponent(node, 'componentSet')) return { icon: Component }
-  if (node && hasComponent(node, 'component')) return { icon: Diamond, props: { fill: 'currentColor' } }
-  return { icon: TYPE_ICONS[nodeType] ?? Square }
+function getNodeIcon(node: BaseNode | undefined): NodeIcon {
+  if (!node) return { icon: Square }
+  if (hasComponent(node, 'instance')) return { icon: Diamond }
+  if (hasComponent(node, 'componentSet')) return { icon: Component }
+  if (hasComponent(node, 'component')) return { icon: Diamond, props: { fill: 'currentColor' } }
+  return { icon: NODE_TYPE_ICONS[node.type] ?? Square }
 }
 
 export interface LayersRowProps {
@@ -48,7 +40,6 @@ export function LayersRow({ nodeId, depth, isDropTarget }: LayersRowProps) {
 
   const node = getNode(nodeId)
   const nodeName = node?.name
-  const nodeType = node?.type ?? ''
   const hasChildren = node ? resolveChildrenIds(requireGraph(), node).length > 0 : false
   const isVisible = node?.components.appearance.visible ?? true
   const isCollapsed = collapsedIds.has(nodeId)
@@ -95,7 +86,7 @@ export function LayersRow({ nodeId, depth, isDropTarget }: LayersRowProps) {
         <span className="w-3.5 h-3.5 shrink-0" />
       )}
       {(() => {
-        const { icon: Icon, props: iconProps } = getNodeIcon(nodeType, node)
+        const { icon: Icon, props: iconProps } = getNodeIcon(node)
         return (
           <span className={`shrink-0 ${isSelected ? 'text-primary/60' : 'text-foreground-muted'}`}>
             <Icon size={12} {...iconProps} />
