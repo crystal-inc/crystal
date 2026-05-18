@@ -7,6 +7,10 @@ export const DEFAULT_NODE_TYPE_CONFIG: NodeTypeConfig = {
   parenting: {
     acceptsChildren: false,
     rootOnly: false,
+    allowedParentTypes: null,
+    scalesDescendants: true,
+    absorbsSiblingsOnPlace: false,
+    unwrappable: false,
   },
   geometry: {
     primitive: 'rect',
@@ -16,6 +20,7 @@ export const DEFAULT_NODE_TYPE_CONFIG: NodeTypeConfig = {
   },
   creation: {
     mode: 'drag',
+    clearsFillsWhenUsedAsWrapper: false,
   },
   editing: {
     textEditable: false,

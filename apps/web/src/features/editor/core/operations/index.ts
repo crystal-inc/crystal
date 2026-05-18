@@ -8,7 +8,7 @@ import type { Operation, OperationResult } from '@repo/workspace/surface';
 
 import { insertNode } from './insertNode';
 import { moveNode } from './moveNode';
-import { wrapInFrame } from './wrapInFrame';
+import { wrapInContainer } from './wrapInContainer';
 import { addAutoLayoutToFrame } from './addAutoLayoutToFrame';
 import { removeAutoLayoutFromFrame } from './removeAutoLayoutFromFrame';
 import { toggleAutoLayout } from './toggleAutoLayout';
@@ -19,12 +19,13 @@ import { createInstance } from './component-nodes/createInstance';
 import { detachInstance } from './component-nodes/detachInstance';
 import { applyVariable } from './variables/applyVariable';
 import { clearVariableBinding } from './variables/clearVariableBinding';
+import { convertNodeType, canConvertNodeType } from './convertNodeType';
 
 async function dispatch(op: Operation): Promise<OperationResult> {
   switch (op.kind) {
     case 'insertNode': return insertNode(op.input);
     case 'moveNode': return moveNode(op.input);
-    case 'wrapInFrame': return wrapInFrame(op.input);
+    case 'wrapInContainer': return wrapInContainer(op.input);
     case 'addAutoLayoutToFrame': return addAutoLayoutToFrame(op.input);
     case 'removeAutoLayoutFromFrame': return removeAutoLayoutFromFrame(op.input);
     case 'toggleAutoLayout': return toggleAutoLayout(op.input);
@@ -37,6 +38,7 @@ async function dispatch(op: Operation): Promise<OperationResult> {
     case 'detachInstance': return detachInstance(op.input);
     case 'applyVariable': return applyVariable(op.input);
     case 'clearVariableBinding': return clearVariableBinding(op.input);
+    case 'convertNodeType': return convertNodeType(op.input);
     default: {
       void (op as never);
       return { ok: false, error: { code: 'unknown-op', message: 'unknown op kind' } };
@@ -47,7 +49,7 @@ async function dispatch(op: Operation): Promise<OperationResult> {
 export {
   insertNode,
   moveNode,
-  wrapInFrame,
+  wrapInContainer,
   addAutoLayoutToFrame,
   removeAutoLayoutFromFrame,
   toggleAutoLayout,
@@ -60,5 +62,7 @@ export {
   detachInstance,
   applyVariable,
   clearVariableBinding,
+  convertNodeType,
+  canConvertNodeType,
   dispatch,
 };

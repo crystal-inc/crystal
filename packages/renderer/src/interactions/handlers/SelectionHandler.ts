@@ -1,6 +1,5 @@
-import { screenToWorld, screenDistanceToWorld } from '@repo/engine/geometry';
+import { screenToWorld, screenDistanceToWorld, getNodeVisualBounds } from '@repo/engine/geometry';
 import { hitTest, resolveComponentHitTarget } from '@repo/engine/scene';
-import { getNodeWorldBounds } from '@repo/engine/geometry';
 import { getEditingConfig, hasComponent } from '@repo/engine/nodes';
 import type { EngineContext } from '../../core/EnginePlugin';
 import type { InteractionMode } from '../../types';
@@ -67,7 +66,7 @@ export class SelectionHandler extends BaseInputHandler {
     const rawHitId = hitTest(
       graph,
       worldPoint,
-      (id) => getNodeWorldBounds(graph, id),
+      (id) => getNodeVisualBounds(graph, id),
       sliceTolerance,
       selectedIds,
     );

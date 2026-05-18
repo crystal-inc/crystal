@@ -10,7 +10,7 @@ export function defineNodeType(overrides: DeepPartial<NodeTypeConfig> = {}): Nod
 }
 
 export const NODE_TYPE_CONFIG: Record<NodeType, NodeTypeConfig> = {
-  frame:   defineNodeType({ parenting: { acceptsChildren: true } }),
+  frame:   defineNodeType({ parenting: { acceptsChildren: true, unwrappable: true }, creation: { clearsFillsWhenUsedAsWrapper: true } }),
   rect:    defineNodeType({}),
   ellipse: defineNodeType({ geometry: { primitive: 'ellipse' } }),
   text:    defineNodeType({ geometry: { primitive: 'none' }, editing: { textEditable: true } }),
@@ -23,5 +23,14 @@ export const NODE_TYPE_CONFIG: Record<NodeType, NodeTypeConfig> = {
     parenting: { rootOnly: true },
     geometry: { primitive: 'none' },
     autoLayout: { participates: false },
+  }),
+  section: defineNodeType({
+    parenting: {
+      acceptsChildren: true,
+      allowedParentTypes: ['section'],
+      scalesDescendants: false,
+      absorbsSiblingsOnPlace: true,
+      unwrappable: true,
+    },
   }),
 };

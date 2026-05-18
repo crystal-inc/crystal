@@ -7,7 +7,7 @@ import {
   type Variable,
   type VariableType,
 } from '@repo/engine/variables';
-import { ContextMenu } from '@repo/ui-kit/overlays/ContextMenu';
+import { ContextMenu } from '@repo/ui-kit/overlays';
 import { useSceneStore, requireGraph } from '@/features/editor/core/stores/scene';
 import { useSelectedIds } from '@/features/editor/core/hooks';
 import {

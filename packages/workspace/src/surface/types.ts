@@ -101,7 +101,7 @@ export interface InsertNodeInput {
   index?: number;
 }
 export interface MoveNodeInput { nodeId: NodeId; newParentId: string | null; index?: number }
-export interface WrapInFrameInput { nodeIds: readonly NodeId[] }
+export interface WrapInContainerInput { nodeIds: readonly NodeId[]; type?: 'frame' | 'section' }
 export interface AutoLayoutInput { frameId: NodeId; config?: Record<string, unknown> }
 export interface CreateComponentInput { nodeIds: readonly NodeId[] }
 export interface CreateInstanceInput { componentSetId: NodeId; position: { x: number; y: number }; variantId?: NodeId }
@@ -110,11 +110,15 @@ export interface ApplyVariableInput {
   target?: { kind: string; field?: string };
 }
 export interface ClearBindingInput { nodeId: NodeId; target: { kind: string; field?: string } }
+export interface ConvertNodeTypeInput {
+  readonly nodeId: NodeId;
+  readonly targetType: BaseNode['type'];
+}
 
 export type Operation =
   | { kind: 'insertNode'; input: InsertNodeInput }
   | { kind: 'moveNode'; input: MoveNodeInput }
-  | { kind: 'wrapInFrame'; input: WrapInFrameInput }
+  | { kind: 'wrapInContainer'; input: WrapInContainerInput }
   | { kind: 'addAutoLayoutToFrame'; input: AutoLayoutInput }
   | { kind: 'removeAutoLayoutFromFrame'; input: { frameId: NodeId } }
   | { kind: 'toggleAutoLayout'; input: { frameId: NodeId } }
@@ -126,12 +130,13 @@ export type Operation =
   | { kind: 'createInstance'; input: CreateInstanceInput }
   | { kind: 'detachInstance'; input: { instanceId: NodeId } }
   | { kind: 'applyVariable'; input: ApplyVariableInput }
-  | { kind: 'clearVariableBinding'; input: ClearBindingInput };
+  | { kind: 'clearVariableBinding'; input: ClearBindingInput }
+  | { kind: 'convertNodeType'; input: ConvertNodeTypeInput };
 
 export interface WorkspaceActions {
   insertNode(input: InsertNodeInput): Promise<OperationResult<{ nodeId: NodeId }>>;
   moveNode(input: MoveNodeInput): Promise<OperationResult>;
-  wrapInFrame(input: WrapInFrameInput): Promise<OperationResult<{ frameId: NodeId }>>;
+  wrapInContainer(input: WrapInContainerInput): Promise<OperationResult<{ containerId: NodeId }>>;
   addAutoLayoutToFrame(input: AutoLayoutInput): Promise<OperationResult>;
   removeAutoLayoutFromFrame(input: { frameId: NodeId }): Promise<OperationResult>;
   toggleAutoLayout(input: { frameId: NodeId }): Promise<OperationResult>;
@@ -144,6 +149,8 @@ export interface WorkspaceActions {
   detachInstance(input: { instanceId: NodeId }): Promise<OperationResult>;
   applyVariable(input: ApplyVariableInput): Promise<OperationResult>;
   clearVariableBinding(input: ClearBindingInput): Promise<OperationResult>;
+  convertNodeType(input: ConvertNodeTypeInput): Promise<OperationResult>;
+  canConvertNodeType(input: ConvertNodeTypeInput): Promise<OperationResult<{ allowed: boolean; reason?: string }>>;
   dispatch(op: Operation): Promise<OperationResult>;
 }
 

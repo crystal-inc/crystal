@@ -1,15 +1,10 @@
 import { Graphics, Text } from 'pixi.js';
-import { hasComponent, type BaseNode } from '@repo/engine/nodes';
+import type { BaseNode } from '@repo/engine/nodes';
 import type { EngineContext } from '../core/EnginePlugin';
 import { BaseShape } from './BaseShape';
-import { drawRoundedRect, insetRadii } from './helpers';
+import { drawRoundedRect, insetRadii, attachContainerLabel, syncContainerLabel } from './helpers';
 import { ClipRegion } from '../traits/ClipRegion';
 import { DashedBorder } from '../traits/DashedBorder';
-import {
-  FRAME_LABEL_OFFSET_Y,
-  FRAME_LABEL_FONT_SIZE,
-  FRAME_LABEL_COLOR,
-} from '../config';
 
 export class FrameShape extends BaseShape {
   private label: Text;
@@ -23,32 +18,21 @@ export class FrameShape extends BaseShape {
   constructor(node: BaseNode, context: EngineContext) {
     super(node, context);
 
-    this.label = new Text({
-      text: node.name,
-      style: {
-        fontSize: FRAME_LABEL_FONT_SIZE,
-        fill: FRAME_LABEL_COLOR,
-        fontFamily: 'Inter, sans-serif',
-      },
-    });
-    this.label.y = FRAME_LABEL_OFFSET_Y;
-    this.container.addChild(this.label);
+    this.label = attachContainerLabel(this.container, node);
 
     this.clipRegion = new ClipRegion(this.container);
     this.dashedBorder = new DashedBorder(this.container);
   }
 
   protected onCreate(): void {
-    this.label.text = this.node.name;
-    this.label.visible = !hasComponent(this.node, 'componentSet');
+    syncContainerLabel(this.label, this.node);
     this.redraw();
     this.clipRegion.updateClip(this.node);
     this.dashedBorder.update(this.node, this.context.state.getGraph());
   }
 
   protected onUpdate(): void {
-    this.label.text = this.node.name;
-    this.label.visible = !hasComponent(this.node, 'componentSet');
+    syncContainerLabel(this.label, this.node);
     this.redraw();
     this.clipRegion.updateClip(this.node);
     this.dashedBorder.update(this.node, this.context.state.getGraph());

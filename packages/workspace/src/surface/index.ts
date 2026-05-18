@@ -24,11 +24,12 @@ export type {
   OperationResult,
   InsertNodeInput,
   MoveNodeInput,
-  WrapInFrameInput,
+  WrapInContainerInput,
   AutoLayoutInput,
   CreateComponentInput,
   CreateInstanceInput,
   ApplyVariableInput,
   ClearBindingInput,
+  ConvertNodeTypeInput,
   Operation,
 } from './types';

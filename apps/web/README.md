@@ -44,23 +44,25 @@ src/
 │   │   │   │   ├── useEditing.ts   — text-editing state hooks
 │   │   │   │   └── useWorkspace.ts — workspace + cross-workspace index
 │   │   │   ├── operations/         — imperative scene ops invoked from gestures + shortcuts
-│   │   │   │   ├── insertNode.ts, moveNode.ts, wrapInFrame.ts
+│   │   │   │   ├── insertNode.ts            — wraps engine's createNode + addNode + maybeAbsorbAfterPlace
 │   │   │   │   ├── addAutoLayoutToFrame.ts, removeAutoLayoutFromFrame.ts, toggleAutoLayout.ts
 │   │   │   │   ├── locks.ts        — frame lock helpers
 │   │   │   │   ├── component-nodes/       — createComponent, addVariant, createInstance, detachInstance
 │   │   │   │   └── variables/             — bind/unbind, apply
+│   │   │   ├── utils/              — pure utilities (imagePicker, createFrameFromPreset, ungroupSelection, …)
+│   │   │   │   └── ungroupSelection.ts    — ungroup (generic, used by context menu) + ungroupSelection (shortcut handler reads selection then calls ungroup)
 │   │   │   ├── engine/             — PixiJS bridge
 │   │   │   │   ├── setupEngine.ts  — assembles CanvasEngine with all plugins
 │   │   │   │   ├── stateProvider.ts        — CanvasStateProvider impl
 │   │   │   │   ├── presenceProvider.ts     — PresenceProvider impl (in-memory)
 │   │   │   │   └── currentDoc.ts           — module-level WorkspaceDoc pointer for commit()
 │   │   │   ├── constants/          — tool definitions, shortcuts, element sections, blend options
-│   │   │   ├── utils/              — pure utilities (imagePicker, createFrameFromPreset, …)
 │   │   │   ├── types/              — shared TS types
 │   │   │   └── fonts/              — font loading + caching
 │   │   │
 │   │   ├── ui/                     — compound component families (zero domain logic)
-│   │   │   ├── editor/             — Editor.Provider, Shell, TopBar, Content, Canvas
+│   │   │   ├── editor/             — Editor.Provider, Shell, TopBar, Content, Canvas + canvas/canvas-context-menu/ (compound: Root, Trigger, Content, WrapInFrameItem, ConvertToSectionItem, ConvertToFrameItem, UngroupItem)
+│   │   │   ├── shared/             — nodeTypeIcons.ts (NODE_TYPE_ICONS — single source of truth for per-type Lucide icons)
 │   │   │   ├── toolbar/            — Toolbar.Provider, Bar, Group, Button, Menu, Separator + tools/ + triggers/
 │   │   │   ├── panel/              — Panel.Provider, Root, Header, Body, Tabs, Tab
 │   │   │   ├── layers/             — Layers.Provider, Tree, Row, DragRow, Pages
@@ -179,7 +181,7 @@ Result: exactly one undo entry per gesture. Pointercancel clears presence withou
 
 ## Components & variants
 
-Figma-like components. Detection via `hasComponent` guards (`@repo/engine/nodes`):
+Component-system markers. Detection via `hasComponent` guards (`@repo/engine/nodes`):
 
 - ComponentSet = frame with `componentSet` + `component` flags.
 - Variant = frame inside a ComponentSet, with `component` but not `componentSet`.
@@ -194,16 +196,43 @@ Operations in `core/operations/component-nodes/`:
 
 Copy-paste: variant → instance, ComponentSet → deep clone, regular node → deep clone. Selection: single click selects variant (bubbles up via `resolveComponentHitTarget`); double click enters the component.
 
+## Section tool
+
+`Shift+S` activates the section tool (`ui/toolbar/tools/SectionTool.tsx`). Sections are top-level grouping containers: they never clip content, do not scale descendants on resize, and automatically absorb overlapping siblings on any placement (`absorbsSiblingsOnPlace`). This fires on creation (draw, paste, duplicate, programmatic insert) and on move (canvas drag-end, layer-panel reparent) — a newly drawn or pasted section sweeps up whatever it overlaps immediately. Sections may be nested inside other sections but not inside frames.
+
+Right-clicking a single section opens the canvas context menu with **Wrap in frame**, **Convert to frame**, and **Ungroup** actions (see Canvas context menu below).
+
+Property panel sections for a selected section: `transform`, `fill`, `appearance` (defined in `core/constants/elementSections.ts`).
+
+Figma import: `'SECTION'` maps to internal `'section'`. A section nested in a non-section Figma parent is promoted to the document root with absolute coordinates preserved. A section nested inside another section stays nested. `'SECTION_OVERLAY'` (undocumented Figma internal type) maps to `'frame'`.
+
 ## Slice tool
 
 The frame tool has a `slice` sub-tool (`S` shortcut) that draws a marker-only node — a screen-stable dashed outline used for designating export regions. Slice is `rootOnly` in the engine's `NODE_TYPE_CONFIG`, so the layers-panel drag controller, `CreationHandler`, and figma-import all refuse to parent it under anything other than the document root. Its interior is click-transparent (engine `getHitTestConfig` → `outlineOnly`), so a click inside the slice falls through to the node underneath — unless the slice is already selected, in which case the full bounds become hittable so the user can drag the slice from its interior.
+
+## Canvas context menu
+
+`ui/editor/canvas/canvas-context-menu/` is a compound component (`CanvasContextMenu.Root`, `.Trigger`, `.Content`, plus per-action items) wired by `ui/editor/components/Canvas.tsx`. The provider derives `state`, `actions`, and `meta` from the current selection — each action item self-gates on its eligibility flag in `meta`. Every action operates on the full multi-selection (not just a single node), and shows when every selected node satisfies its predicate:
+
+- **Wrap in frame** — no `rootOnly` nodes in the selection (slice excluded). Calls `wrapInContainer(graph, [...selectedIds], 'frame')` inside a `doc.labeledTransact`.
+- **Convert to section** — every selected node is a frame AND every conversion is parent-legal (section's `allowedParentTypes: ['section']`). Flips `type: 'frame' → 'section'` in place via `convertNodeType` — all components (fills, strokes, transform, …) are preserved.
+- **Convert to frame** — every selected node is a section. Inverse of the above.
+- **Ungroup** — every selected node is `unwrappable` (frame or section). Delegates to the generic `ungroup(doc, graph, ids, setSelection)` helper in `core/utils/ungroupSelection.ts`, which loops `unwrapContainer` from the engine and wraps the whole batch in a single `labeledTransact`. Empty containers unwrap to nothing — they just disappear.
+
+When no action is eligible, the right-click is intercepted in the capture phase (`Trigger`'s `onContextMenuCapture`) so the empty menu never opens.
+
+**Keyboard:** `Cmd/Ctrl+Backspace` triggers `ungroupSelection()` — the imperative wrapper that pulls selection from the store and calls `ungroup(...)`. Same multi-selection semantics as the menu.
+
+## NODE_TYPE_ICONS — single source of truth
+
+`ui/shared/nodeTypeIcons.ts` exports `NODE_TYPE_ICONS: Record<NodeType, LucideIcon>`. All toolbar tool buttons, the layers panel row icons, and the property panel type indicator read from this map. Add the icon for a new node type here; it propagates everywhere automatically.
 
 ## Variables UI
 
 `features/variables/` is split by surface:
 
 - **manager/** — dialog with list + inspect + json tabs, per-type value editors (color + color modifier, number, boolean, text, select, typography, box-shadow, border). Composition and gradient are not first-class types — DTCG `composition` migrates to typography/border/boxShadow on import; gradient/transition/duration/cubicBezier are reported as skipped in the post-import dialog.
-- **picker/** — popover to bind a variable to a property. Left-click fans the variable out to **all default targets** for the slot (e.g. binding a `sizing` token from the W field also writes the H slot; binding a `borderWidth` from the stroke side writes every stroke). Right-click reveals the per-target submenu (`@repo/ui-kit/overlays/context-menu` Sub) for explicit selection.
+- **picker/** — popover to bind a variable to a property. Left-click fans the variable out to **all default targets** for the slot (e.g. binding a `sizing` token from the W field also writes the H slot; binding a `borderWidth` from the stroke side writes every stroke). Right-click reveals the per-target submenu (`@repo/ui-kit/overlays` `ContextMenu.Sub`) for explicit selection.
 - **modes/** — create/edit modes + collections.
 - **mode-switcher/** — persistent bar above the canvas, switches active mode per collection.
 - **shared/** — hooks (`useVariables`, `useNodeVariableBindings`, `useDetachOnEdit`, `useModeOverrides`, `useApplyVariable`, `useStableTargetKey`, `useVariablePicker`), components, domain helpers, operations. Variable values store source strings (engine: `AnyVariableValue` / `PrimitiveVariableValue<T>`), so editors send raw strings — `parseSource` dispatches at resolve time and `narrowDimension` handles `rem`/`em`/`%` unit conversion downstream.

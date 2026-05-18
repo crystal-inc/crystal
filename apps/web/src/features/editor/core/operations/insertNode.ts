@@ -1,7 +1,8 @@
 import type { InsertNodeInput, OperationResult } from '@repo/workspace/surface';
 import type { NodeId } from '@repo/engine/nodes';
 import { createNode } from '@repo/engine/nodes';
-import { useSceneStore } from '@/features/editor/core/stores/scene';
+import { useSceneStore, requireGraph } from '@/features/editor/core/stores/scene';
+import { maybeAbsorbAfterPlace } from '@repo/engine/operations';
 
 /**
  * Canonical insertNode — explicit typed input, OperationResult envelope.
@@ -29,6 +30,7 @@ export async function insertNode(
       }
     }
     scene.addNode(node, input.parentId ?? undefined, input.index);
+    maybeAbsorbAfterPlace(requireGraph(), node.id);
     return { ok: true, data: { nodeId: node.id as NodeId } };
   } catch (e) {
     return {

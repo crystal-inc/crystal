@@ -1,4 +1,4 @@
-import type { BaseNode } from '../types';
+import type { BaseNode, NodeType } from '../types';
 
 // ── Per-node-type config ────────────────────────────────────────
 
@@ -13,6 +13,27 @@ export interface ParentingConfig {
   acceptsChildren: boolean;
   /** Type must live at the document root. */
   rootOnly: boolean;
+  /** If non-null, this node may only be placed under parents whose `type` is in
+   *  the list. The page root (no parent) is always allowed regardless.
+   *  null = no restriction. */
+  allowedParentTypes: NodeType[] | null;
+  /** When this container resizes, do its descendants scale with the new bounds?
+   *  Frames: true (default). Sections: false. */
+  scalesDescendants: boolean;
+  /** When this node is placed in a new location — creation (draw, programmatic
+   *  insert, paste, duplicate) or move (canvas drag-end, layer-panel reparent)
+   *  — the engine sweeps its new siblings and absorbs any that pass the
+   *  `overlapsFrame(siblingBounds, thisBounds, DROP_OVERLAP_THRESHOLD)` check
+   *  AND fit inside this node in both width and height (dropping the
+   *  container onto a larger element leaves it alone — that's "placed
+   *  over/under", not "dropped into").
+   *  Used by section to capture content the user drew/dropped over. */
+  absorbsSiblingsOnPlace: boolean;
+  /** Right-click "Ungroup" / Cmd+Backspace shortcut removes this node and
+   *  promotes its children to the grandparent (positions preserved). True
+   *  for frames and sections. Can be flipped on for any container type
+   *  whose UX should support this gesture. */
+  unwrappable: boolean;
 }
 
 export interface GeometryConfig {
@@ -27,6 +48,11 @@ export interface AutoLayoutConfig {
 
 export interface CreationConfig {
   mode: 'drag' | 'point-to-point' | 'click';
+  /** When this type is used as a wrapper container (via `wrapInContainer`),
+   *  clear the default fills so the wrapper is transparent around its
+   *  contents. Frames default to a white fill that would obscure wrapped
+   *  children; sections keep their subtle background. */
+  clearsFillsWhenUsedAsWrapper: boolean;
 }
 
 export interface EditingConfig {
