@@ -1,4 +1,6 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest'
+import { WorkspaceTesting } from '@repo/workspace/testing'
+import { setCurrentDoc } from '@/features/editor/core/engine/currentDoc'
 import { useFrameLockStore } from '@/features/editor/core/stores/frameLock'
 import { useSceneStore } from '@/features/editor/core/stores/scene'
 
@@ -49,7 +51,9 @@ function mockGraph(nodes: string[]) {
 }
 
 describe('lock operations', () => {
-  beforeEach(() => {
+  beforeEach(async () => {
+    const doc = await WorkspaceTesting.open({ workspaceId: `test-${crypto.randomUUID()}` })
+    setCurrentDoc(doc)
     useFrameLockStore.setState({ locks: new Map() })
     useSceneStore.setState({ graph: mockGraph(['node1', 'nodeOutside', 'frame1']) as any })
     resetBounds()

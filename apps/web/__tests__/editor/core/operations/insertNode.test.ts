@@ -1,5 +1,7 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest'
 import type * as SceneModule from '@repo/engine/scene'
+import { WorkspaceTesting } from '@repo/workspace/testing'
+import { setCurrentDoc } from '@/features/editor/core/engine/currentDoc'
 import { useSceneStore } from '@/features/editor/core/stores/scene'
 
 let frameAtPoint: string | null = null
@@ -42,10 +44,13 @@ function makeNode(overrides: Partial<BaseNode> = {}): BaseNode {
 describe('insertNodeAtPoint', () => {
   let addNodeMock: ReturnType<typeof vi.fn>
 
-  beforeEach(() => {
+  beforeEach(async () => {
     addNodeMock = vi.fn()
     frameAtPoint = null
     parentOffsets = {}
+
+    const doc = await WorkspaceTesting.open({ workspaceId: `test-${crypto.randomUUID()}` })
+    setCurrentDoc(doc)
 
     useSceneStore.setState({
       graph: { getNode: vi.fn(() => undefined) } as any,

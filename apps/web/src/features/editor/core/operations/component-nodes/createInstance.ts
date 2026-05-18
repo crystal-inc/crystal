@@ -1,6 +1,7 @@
 import type { CreateInstanceInput, OperationResult } from '@repo/workspace/surface';
 import type { NodeId } from '@repo/engine/nodes';
 import { useSceneStore, requireGraph } from '@/features/editor/core/stores/scene';
+import { getCurrentDoc } from '@/features/editor/core/engine/currentDoc';
 import { useSelectionStore } from '@/features/editor/core/stores/selection';
 import { createNode, hasComponent } from '@repo/engine/nodes';
 import { findFrameAtPoint, isInsideComponent } from '@repo/engine/scene';
@@ -86,5 +87,9 @@ export function createInstanceSync(
 export async function createInstance(
   input: CreateInstanceInput,
 ): Promise<OperationResult<{ instanceId: NodeId }>> {
-  return createInstanceSync(input);
+  const doc = getCurrentDoc();
+  if (!doc) {
+    return { ok: false, error: { code: 'no-doc', message: 'No active workspace document' } };
+  }
+  return doc.atomic('Create instance', async () => createInstanceSync(input));
 }

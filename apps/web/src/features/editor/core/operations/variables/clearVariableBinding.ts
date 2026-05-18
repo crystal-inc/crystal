@@ -1,5 +1,6 @@
 import type { ClearBindingInput, OperationResult } from '@repo/workspace/surface';
 import type { BindingTarget } from '@repo/engine/variables';
+import { getCurrentDoc } from '@/features/editor/core/engine/currentDoc';
 import { clearBindingAt as opClearBindingAt } from './apply';
 
 /**
@@ -24,14 +25,20 @@ function toBindingTarget(raw: ClearBindingInput['target']): BindingTarget | null
  * variable was bound (used by auto-detach-on-edit flows and the AI bridge).
  */
 export async function clearVariableBinding(input: ClearBindingInput): Promise<OperationResult> {
-  try {
-    const target = toBindingTarget(input.target);
-    if (!target) {
-      return { ok: false, error: { code: 'clear-binding-failed', message: `Cannot map target kind "${input.target.kind}" to a BindingTarget without an item key` } };
-    }
-    opClearBindingAt(input.nodeId, target);
-    return { ok: true };
-  } catch (e) {
-    return { ok: false, error: { code: 'clear-binding-failed', message: e instanceof Error ? e.message : String(e) } };
+  const doc = getCurrentDoc();
+  if (!doc) {
+    return { ok: false, error: { code: 'no-doc', message: 'No active workspace document' } };
   }
+  return doc.atomic('Unbind variable', async () => {
+    try {
+      const target = toBindingTarget(input.target);
+      if (!target) {
+        return { ok: false, error: { code: 'clear-binding-failed', message: `Cannot map target kind "${input.target.kind}" to a BindingTarget without an item key` } };
+      }
+      opClearBindingAt(input.nodeId, target);
+      return { ok: true };
+    } catch (e) {
+      return { ok: false, error: { code: 'clear-binding-failed', message: e instanceof Error ? e.message : String(e) } };
+    }
+  });
 }

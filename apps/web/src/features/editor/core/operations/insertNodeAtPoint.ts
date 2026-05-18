@@ -3,6 +3,7 @@ import type { NodeId } from '@repo/engine/nodes';
 import { findFrameAtPoint } from '@repo/engine/scene';
 import { getParentWorldOffset } from '@repo/engine/geometry';
 import { requireGraph } from '@/features/editor/core/stores/scene';
+import { getCurrentDoc } from '@/features/editor/core/engine/currentDoc';
 import { insertNode } from './insertNode';
 
 /**
@@ -15,28 +16,34 @@ import { insertNode } from './insertNode';
  * specific world point).
  */
 export async function insertNodeAtPoint(input: InsertNodeAtPointInput): Promise<OperationResult<{ nodeId: NodeId }>> {
-  try {
-    const graph = requireGraph();
-    const frameId = findFrameAtPoint(graph, input.worldX, input.worldY);
-
-    if (frameId) {
-      const offset = getParentWorldOffset(graph, frameId);
-      const tx = input.node.components?.transform;
-      const adjustedTransform = tx
-        ? { ...tx, x: (tx.x ?? 0) - offset.x, y: (tx.y ?? 0) - offset.y }
-        : { x: input.worldX - offset.x, y: input.worldY - offset.y, width: 0, height: 0, rotation: 0 };
-      const adjustedNode: InsertNodeAtPointInput['node'] = {
-        ...input.node,
-        components: {
-          ...input.node.components,
-          transform: adjustedTransform,
-        } as InsertNodeAtPointInput['node']['components'],
-      };
-      return insertNode({ parentId: frameId, node: adjustedNode });
-    }
-
-    return insertNode({ parentId: null, node: input.node });
-  } catch (e) {
-    return { ok: false, error: { code: 'insert-at-point-failed', message: e instanceof Error ? e.message : String(e) } };
+  const doc = getCurrentDoc();
+  if (!doc) {
+    return { ok: false, error: { code: 'no-doc', message: 'No active workspace document' } };
   }
+  return doc.atomic('Insert node', async () => {
+    try {
+      const graph = requireGraph();
+      const frameId = findFrameAtPoint(graph, input.worldX, input.worldY);
+
+      if (frameId) {
+        const offset = getParentWorldOffset(graph, frameId);
+        const tx = input.node.components?.transform;
+        const adjustedTransform = tx
+          ? { ...tx, x: (tx.x ?? 0) - offset.x, y: (tx.y ?? 0) - offset.y }
+          : { x: input.worldX - offset.x, y: input.worldY - offset.y, width: 0, height: 0, rotation: 0 };
+        const adjustedNode: InsertNodeAtPointInput['node'] = {
+          ...input.node,
+          components: {
+            ...input.node.components,
+            transform: adjustedTransform,
+          } as InsertNodeAtPointInput['node']['components'],
+        };
+        return insertNode({ parentId: frameId, node: adjustedNode });
+      }
+
+      return insertNode({ parentId: null, node: input.node });
+    } catch (e) {
+      return { ok: false, error: { code: 'insert-at-point-failed', message: e instanceof Error ? e.message : String(e) } };
+    }
+  });
 }
