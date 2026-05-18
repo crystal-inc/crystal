@@ -1,6 +1,7 @@
 import { screenToWorld, getParentWorldOffset } from '@repo/engine/geometry';
 import { findFrameAtPoint } from '@repo/engine/scene';
-import { canAcceptChild, createNode as engineCreateNode, getCreationConfig, getEditingConfigByType, type NodeType } from '@repo/engine/nodes';
+import { canAcceptChildInGraph, createNode as engineCreateNode, getCreationConfigByType, getEditingConfigByType, type NodeType } from '@repo/engine/nodes';
+import { maybeAbsorbAfterPlace } from '@repo/engine/operations';
 import type { InteractionMode } from '../../types';
 import { BaseInputHandler } from '../InteractionLayer';
 import { MIN_SIZE } from '../../config';
@@ -17,7 +18,7 @@ interface ElementConfig {
 function getElementConfig(tool: string, subTool?: string): ElementConfig | null {
   const type = resolveNodeType(tool, subTool);
   if (!type) return null;
-  return { type, mode: getCreationConfig(type).mode };
+  return { type, mode: getCreationConfigByType(type).mode };
 }
 
 function resolveNodeType(tool: string, subTool?: string): NodeType | null {
@@ -25,12 +26,13 @@ function resolveNodeType(tool: string, subTool?: string): NodeType | null {
     case 'frame': return subTool === 'slice' ? 'slice' : 'frame';
     case 'shapes':
       switch (subTool) {
-        case 'rectangle': return 'rect';
-        case 'ellipse':   return 'ellipse';
-        case 'line':      return 'line';
-        case 'arrow':     return 'arrow';
-        default:          return null;
+        case 'rect':    return 'rect';
+        case 'ellipse': return 'ellipse';
+        case 'line':    return 'line';
+        case 'arrow':   return 'arrow';
+        default:        return null;
       }
+    case 'section': return 'section';
     case 'text': return 'text';
     default: return null;
   }
@@ -190,7 +192,7 @@ export class CreationHandler extends BaseInputHandler {
     const graph = state.getGraph();
     let node;
 
-    if (getCreationConfig(this.config.type).mode === 'point-to-point') {
+    if (getCreationConfigByType(this.config.type).mode === 'point-to-point') {
       node = engineCreateNode(this.config.type, { x: 0, y: 0, width: 0, height: 0 }, {
         points: { points: [[this.startX, this.startY], [this.startX, this.startY]] },
       });
@@ -220,7 +222,7 @@ export class CreationHandler extends BaseInputHandler {
     const candidateParentId = findFrameAtPoint(graph, this.startX, this.startY);
     const candidateParent = candidateParentId ? graph.getNode(candidateParentId) : null;
     this.parentFrameId =
-      candidateParent && canAcceptChild(candidateParent, node) ? candidateParentId : null;
+      candidateParent && canAcceptChildInGraph(graph, candidateParent, node) ? candidateParentId : null;
 
     if (this.parentFrameId) {
       this.parentOffset = getParentWorldOffset(graph, this.parentFrameId);
@@ -257,12 +259,14 @@ export class CreationHandler extends BaseInputHandler {
 
   private finalize(): void {
     if (!this.createdNodeId) return;
+    maybeAbsorbAfterPlace(this.context.state.getGraph(), this.createdNodeId);
     this.context.state.select([this.createdNodeId]);
     this.context.state.setActiveTool('move');
   }
 
   private finalizeText(): void {
     if (!this.createdNodeId) return;
+    maybeAbsorbAfterPlace(this.context.state.getGraph(), this.createdNodeId);
     this.context.state.select([this.createdNodeId]);
     this.context.state.setActiveTool('move');
     this.context.textEditing?.enterEditing(this.createdNodeId);

@@ -34,7 +34,7 @@ export function getAutoLayoutConfig(node: BaseNode): AutoLayoutConfig {
   return NODE_TYPE_CONFIG[node.type].autoLayout;
 }
 
-export function getCreationConfig(type: NodeType): CreationConfig {
+export function getCreationConfigByType(type: NodeType): CreationConfig {
   return NODE_TYPE_CONFIG[type].creation;
 }
 
@@ -46,6 +46,10 @@ export function getEditingConfigByType(type: NodeType): EditingConfig {
   return NODE_TYPE_CONFIG[type].editing;
 }
 
+export function getParentingConfigByType(type: NodeType): ParentingConfig {
+  return NODE_TYPE_CONFIG[type].parenting;
+}
+
 // ── Derived predicates ──────────────────────────────────────────
 
 export function isInertContainer(node: BaseNode): boolean {
@@ -55,6 +59,26 @@ export function isInertContainer(node: BaseNode): boolean {
   return false;
 }
 
+/**
+ * Convenience wrapper around `canAcceptChild` that wires the graph as the
+ * source of ancestor + descendant getters. Prefer this over `canAcceptChild`
+ * whenever you have a graph in scope — it ensures cycle-prevention and other
+ * relational validators run correctly. Plain `canAcceptChild` is for callers
+ * that intentionally skip relational checks (rare).
+ */
+export function canAcceptChildInGraph(
+  graph: { getAncestors(id: string): BaseNode[]; getDescendants(id: string): BaseNode[] },
+  parent: BaseNode,
+  child: BaseNode,
+): boolean {
+  return canAcceptChild(
+    parent,
+    child,
+    () => graph.getAncestors(parent.id),
+    (id) => graph.getDescendants(id),
+  );
+}
+
 export function canAcceptChild(
   parent: BaseNode,
   child: BaseNode,
@@ -62,8 +86,12 @@ export function canAcceptChild(
   getDescendants?: (id: string) => BaseNode[],
 ): boolean {
   // 1. Type-static rules (NodeTypeConfig)
-  if (!getParentingConfig(parent).acceptsChildren) return false;
-  if (getParentingConfig(child).rootOnly) return false;
+  const parentP = getParentingConfig(parent);
+  const childP = getParentingConfig(child);
+  if (!parentP.acceptsChildren) return false;
+  if (childP.rootOnly) return false;
+  const allowed = childP.allowedParentTypes;
+  if (allowed !== null && !allowed.includes(parent.type)) return false;
 
   // 2. Parent-side component flags (acceptsChildren: 'none' = read-only)
   for (const key of PARENT_RESTRICTING_COMPONENTS) {

@@ -1,6 +1,7 @@
 import { hasComponent } from '@repo/engine/nodes';
 import { deepCloneSubtree } from '@repo/engine/scene';
 import { getWorldTransform } from '@repo/engine/geometry';
+import { maybeAbsorbAfterPlace } from '@repo/engine/operations';
 import type { EngineContext } from '../../../core/EnginePlugin';
 
 /**
@@ -33,6 +34,7 @@ function duplicateForDrag(context: EngineContext, nodeId: string): string | null
     context.state.addNode(clones[i]!, clones[i]!.parentId);
   }
 
+  maybeAbsorbAfterPlace(context.state.getGraph(), clones[0]!.id);
   return clones[0]!.id;
 }
 

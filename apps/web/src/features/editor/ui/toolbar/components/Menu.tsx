@@ -9,7 +9,7 @@ import {
   type ReactNode,
   type ReactElement,
 } from 'react'
-import { Portal } from '@repo/ui-kit/overlays/Portal'
+import { Portal } from '@repo/ui-kit/overlays'
 import { ChevronDown } from 'lucide-react'
 import { Glass } from '@repo/ui-kit/containers/Glass'
 import { cn } from '@repo/ui-kit/utils/cn'

@@ -2,7 +2,7 @@ import { describe, it, expect, beforeEach } from 'vitest';
 import { createStandaloneSceneGraph } from '../../src/testing';
 import {
   findFrameAtPoint,
-  findDropTargetFrame,
+  findDropTargetContainer,
 } from '../../src/scene/hierarchy';
 import { createNode } from '../../src/nodes/factory';
 import { setIdGenerator } from '@repo/shared';
@@ -49,7 +49,7 @@ describe('findFrameAtPoint', () => {
   });
 });
 
-describe('findDropTargetFrame', () => {
+describe('findDropTargetContainer', () => {
   it('finds a frame that overlaps the dragged bounds', () => {
     const g = createStandaloneSceneGraph();
     const frame = createNode('frame', {
@@ -61,7 +61,7 @@ describe('findDropTargetFrame', () => {
     g.addNode(frame);
 
     const draggedBounds = { x: 10, y: 10, width: 50, height: 50 };
-    expect(findDropTargetFrame(g, draggedBounds, new Set(), 0.55)).toBe(
+    expect(findDropTargetContainer(g, draggedBounds, new Set(), 0.55)).toBe(
       frame.id,
     );
   });
@@ -78,7 +78,7 @@ describe('findDropTargetFrame', () => {
 
     const draggedBounds = { x: 10, y: 10, width: 50, height: 50 };
     expect(
-      findDropTargetFrame(g, draggedBounds, new Set([frame.id]), 0.55),
+      findDropTargetContainer(g, draggedBounds, new Set([frame.id]), 0.55),
     ).toBeNull();
   });
 });

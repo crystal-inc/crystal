@@ -5,7 +5,12 @@ export type DropIntent =
   | null;
 
 export interface LayerDragControllerOptions {
-  getNodeType(id: string): string | undefined;
+  /**
+   * Returns whether `id` can be a drop target for "into" (i.e. it accepts
+   * children). Driven by `getParentingConfig(node).acceptsChildren` in the
+   * caller so the check stays in the engine's type-config, not here.
+   */
+  nodeAcceptsChildren(id: string): boolean;
   getNodeParentId(id: string): string | null | undefined;
   getDescendantIds(id: string): string[];
   /**
@@ -82,14 +87,14 @@ export class LayerDragController {
     if (targetId === this.sourceId) return null;
     if (this.descendantIds.has(targetId)) return null;
 
-    const nodeType = this.options.getNodeType(targetId);
     const parentId = this.options.getNodeParentId(targetId) ?? null;
+    const acceptsChildren = this.options.nodeAcceptsChildren(targetId);
 
     const rect = rowEl.getBoundingClientRect();
     const zone = (clientY - rect.top) / rect.height;
 
     let intent: DropIntent;
-    if (nodeType === 'frame') {
+    if (acceptsChildren) {
       if (zone < 0.25) {
         intent = { type: 'before', targetId, newParentId: parentId };
       } else if (zone > 0.75) {

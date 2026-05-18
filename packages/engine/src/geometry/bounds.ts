@@ -1,6 +1,15 @@
 import type { Bounds } from './types';
 import type { SceneGraphLike } from "../scene/SceneGraphLike";
 import { getWorldTransform } from './worldTransform';
+import { hasComponent, type BaseNode } from '../nodes';
+
+/**
+ * Default overlap ratio used to decide whether an element "fits" inside a
+ * container — used by both drop-target detection (frame drag-over) and
+ * section sibling absorption. The same predicate (`overlapsFrame`) is called
+ * with this constant so the geometric criterion is uniform across gestures.
+ */
+export const DROP_OVERLAP_THRESHOLD = 0.55;
 
 export function overlapsFrame(
   item: Bounds,
@@ -53,5 +62,50 @@ export function getNodeWorldBounds(graph: SceneGraphLike, id: string): Bounds {
     y,
     width: node.components.transform.width,
     height: node.components.transform.height,
+  };
+}
+
+/**
+ * The maximum number of world-units a node's strokes extend OUTSIDE its
+ * transform bounding box. Use to compute visual hit-test bounds:
+ * { x: x - outset, y: y - outset, width: width + 2*outset, height: height + 2*outset }
+ *
+ * For each stroke:
+ *   - 'inside'   → 0
+ *   - 'center'   → width / 2
+ *   - 'outside'  → width
+ * Returns the max across all visible strokes. 0 if no strokes.
+ */
+export function getNodeStrokeOutset(node: BaseNode): number {
+  if (!hasComponent(node, 'strokes')) return 0;
+  let max = 0;
+  for (const stroke of node.components.strokes.strokes) {
+    if (!stroke.visible) continue;
+    const w = stroke.width ?? 0;
+    let outset = 0;
+    if (stroke.position === 'outside') outset = w;
+    else if (stroke.position === 'center') outset = w / 2;
+    else outset = 0; // 'inside' or other
+    if (outset > max) max = outset;
+  }
+  return max;
+}
+
+/**
+ * World-space bounds extended by stroke outset. Use for hit-testing,
+ * drag-target detection, marquee, and anywhere the user-visible shape
+ * matters more than the geometry bounds.
+ */
+export function getNodeVisualBounds(graph: SceneGraphLike, id: string): Bounds {
+  const node = graph.getNode(id);
+  if (!node) return { x: 0, y: 0, width: 0, height: 0 };
+  const t = node.components.transform;
+  const { x, y } = getWorldTransform(graph, id);
+  const outset = getNodeStrokeOutset(node);
+  return {
+    x: x - outset,
+    y: y - outset,
+    width: t.width + outset * 2,
+    height: t.height + outset * 2,
   };
 }

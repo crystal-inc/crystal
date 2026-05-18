@@ -1,24 +1,7 @@
 import { useRef, useState } from 'react';
-import {
-  Square,
-  Circle,
-  Type,
-  Minus,
-  ArrowRight,
-  LayoutGrid,
-} from 'lucide-react';
-import type { LucideIcon } from 'lucide-react';
 import { useDraftEditor } from '@repo/ui-kit/hooks';
 import { useSceneStore } from '@/features/editor/core/stores/scene';
-
-const TYPE_ICONS: Record<string, LucideIcon> = {
-  rect: Square,
-  ellipse: Circle,
-  text: Type,
-  line: Minus,
-  arrow: ArrowRight,
-  frame: LayoutGrid,
-};
+import { NODE_TYPE_ICONS } from '../../shared/nodeTypeIcons';
 
 export function NodeNameInput({ nodeId }: { nodeId: string }) {
   const nodeName = useSceneStore((s) => s.getNode(nodeId)?.name);
@@ -30,7 +13,7 @@ export function NodeNameInput({ nodeId }: { nodeId: string }) {
 
   if (nodeName == null) return null;
 
-  const Icon = nodeType ? TYPE_ICONS[nodeType] : undefined;
+  const Icon = nodeType ? NODE_TYPE_ICONS[nodeType] : undefined;
 
   const handleStartEdit = () => {
     setIsEditing(true);
