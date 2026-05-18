@@ -11,6 +11,7 @@ import {
 } from '@repo/engine/geometry';
 import type { Point, HandlePosition, TransformSnapshot } from '@repo/engine/geometry';
 import { computeResizeSnap, getFreeEdges, getSnapTargets, SNAP_THRESHOLD } from '@repo/engine/snapping';
+import { hasComponent } from '@repo/engine/nodes';
 import type { EngineContext } from '../../core/EnginePlugin';
 import type { NodeTransformOverride } from '../../core/PresenceProvider';
 import type { CanvasInteraction } from '../CanvasInteraction';
@@ -428,7 +429,7 @@ export class TransformInteraction implements CanvasInteraction {
 
     const [nodeId] = firstEntry(startNodes);
     const node = this.context.state.getGraph().getNode(nodeId);
-    if (!node || node.type !== 'text' || !node.components.text) return;
+    if (!node || !hasComponent(node, 'text')) return;
 
     const autoResize = node.components.text.autoResize;
     const isSide = handle === 'e' || handle === 'w';

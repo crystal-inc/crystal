@@ -1,4 +1,5 @@
 import type { BaseNode } from '@repo/engine/nodes';
+import { hasComponent } from '@repo/engine/nodes';
 import { TYPOGRAPHY_FIELDS } from '@repo/engine/variables';
 import type { CompositeBindingLeg } from './types';
 
@@ -12,6 +13,6 @@ import type { CompositeBindingLeg } from './types';
  * typography — it's text data, not styling.
  */
 export function planTypographyBindings(node: BaseNode): CompositeBindingLeg[] {
-  if (node.type !== 'text') return [];
+  if (!hasComponent(node, 'text')) return [];
   return TYPOGRAPHY_FIELDS.map((target) => ({ target, subField: target.field }));
 }

@@ -4,6 +4,7 @@ import type { EngineContext } from '../core/EnginePlugin';
 import { BaseRenderer } from './RenderingLayer';
 import type { DirtyFlags } from '../types';
 import { screenDistanceToWorld, type Point } from '@repo/engine/geometry';
+import { hasComponent } from '@repo/engine/nodes';
 import {
   CORNER_RADIUS_HANDLE_RADIUS,
   CORNER_RADIUS_HANDLE_HIT,
@@ -82,7 +83,7 @@ export class CornerRadiusRenderer extends BaseRenderer {
     const graph = this.context.state.getGraph();
     const id = selectedIds.values().next().value!;
     const node = graph.getNode(id);
-    if (!node || (node.type !== 'rect' && node.type !== 'frame')) return;
+    if (!node || !hasComponent(node, 'cornerRadius')) return;
 
     const size = getEffectiveLocalSize(graph, this.context.presence, id) ?? node.components.transform;
     const { width, height } = size;
