@@ -13,7 +13,7 @@ Document model for the design tool: nodes, the Yjs-backed `SceneGraph` and `Vari
 @repo/engine/operations  — higher-level atomic scene mutations (wrap, unwrap, absorb, move-preserving-world-pos)
 @repo/engine/paths       — bezier paths (boolean ops, smoothing, conversion)
 @repo/engine/snapping    — snap targets + snap computation
-@repo/engine/layout      — auto-layout (LayoutConfig, LayoutChildConfig, applyAutoLayout)
+@repo/engine/layout      — auto-layout (LayoutConfig, LayoutChildConfig, resolveAutoLayout)
 @repo/engine/variables   — VariableStore + types + resolver + binding + DTCG import
 @repo/engine/testing     — factories for standalone scene graph / variable store (tests only)
 ```
@@ -458,7 +458,7 @@ canConvertNodeType(graph, id, newType)      // → boolean
 
 ## Layout (`@repo/engine/layout`)
 
-Auto-layout on a frame: stacked direction, padding, gap, alignment. `applyAutoLayout(frame, graph)` computes and writes child transforms based on the parent's `children.layout` config.
+Auto-layout on a frame: stacked direction, padding, gap, alignment. `resolveAutoLayout(frameTransform, layout, childInputs)` is a **pure** compute pass — given the frame's transform, layout config, and children's `(transform, layoutChild)` inputs, returns `{ frameSize, children: Map<id, LayoutResult> }`. Caller writes the resolved transforms back to the graph (renderer's `AutoLayoutSystem` does this each frame).
 
 ## Paths (`@repo/engine/paths`)
 

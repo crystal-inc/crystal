@@ -7,7 +7,7 @@ import {
   type LayoutResult,
 } from './computeLayout';
 
-export interface AppliedLayout {
+export interface ResolvedLayout {
   /** Desired frame size after hug-resolution. Same as input when both axes are 'fixed'. */
   frameSize: { width: number; height: number };
   /** Map of childId → resolved local transform (position + size). */
@@ -25,11 +25,11 @@ export interface AppliedLayout {
  * the returned values via its own update mechanism (renderer system, test
  * helper, or any future consumer).
  */
-export function applyAutoLayout(
+export function resolveAutoLayout(
   frameTransform: TransformComponent,
   layout: LayoutConfig,
   childInputs: readonly LayoutChildInput[],
-): AppliedLayout {
+): ResolvedLayout {
   const isHorizontal = layout.mode === 'horizontal';
   const hasFillPrimary = childInputs.some(
     (c) => !c.layoutChild?.isAbsolute && c.layoutChild?.sizingAlongPrimary === 'fill',
