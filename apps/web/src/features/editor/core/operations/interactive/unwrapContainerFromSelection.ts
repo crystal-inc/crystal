@@ -5,10 +5,8 @@ import { unwrapContainer } from '@/features/editor/core/operations/unwrapContain
 /**
  * Interactive Cmd+Backspace behavior — reads from the selection store and
  * delegates to the canonical unwrapContainer op, then sets selection to the
- * promoted children.
- *
- * Not wrapped in `doc.labeledTransact` — see the TODO on
- * `WorkspaceDoc.labeledTransact` for the async-aware fix.
+ * promoted children. The canonical op wraps itself in `doc.atomic` so the
+ * resulting mutation lands as a single undo entry.
  */
 export async function unwrapContainerFromSelection(): Promise<void> {
   const { selectedIds, setSelection } = useSelectionStore.getState();
