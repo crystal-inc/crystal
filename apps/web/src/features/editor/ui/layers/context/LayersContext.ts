@@ -1,10 +1,18 @@
 import { createContext, use } from 'react'
 
 export interface LayersContextValue {
-  state: { collapsedIds: Set<string> }
+  state: {
+    collapsedIds: Set<string>
+    /** Id of the page currently in inline-rename mode, or `null`. Lifted up
+     *  to context so the `Section` header's `+` button can both insert a
+     *  fresh page and immediately put it in edit mode without `Pages` having
+     *  to expose imperative handles. */
+    editingPageId: string | null
+  }
   actions: {
     toggleCollapse: (id: string) => void
     setCollapsedIds: (fn: (prev: Set<string>) => Set<string>) => void
+    setEditingPageId: (id: string | null) => void
   }
   meta: {}
 }

@@ -1,14 +1,16 @@
-import { useState, useMemo, useCallback } from 'react';
+import { useMemo } from 'react';
 import { DragProvider } from '@repo/ui-kit/list/drag';
 import { usePages, usePageActions } from '@/features/editor/core/hooks';
 import { DraggablePageRow } from './DraggablePageRow';
 import { usePageDrag } from '../hooks/usePageDrag';
+import { useLayersContext } from '../context/LayersContext';
 
-/** Page list with drag reorder, inline rename, and context menu. */
+/** Page list with drag reorder, inline rename, and context menu. The
+ *  primary add-page entry-point lives on the section header (via
+ *  `Layers.AddPageButton`) — this component renders only the rows. */
 export function LayersPages() {
   const { pages, activePageId } = usePages();
   const {
-    addPage,
     removePage,
     renamePage,
     reorderPages,
@@ -17,7 +19,10 @@ export function LayersPages() {
     getPages,
   } = usePageActions();
 
-  const [editingPageId, setEditingPageId] = useState<string | null>(null);
+  const {
+    state: { editingPageId },
+    actions: { setEditingPageId },
+  } = useLayersContext();
 
   const pageList = useMemo(() => [...pages], [pages]);
 
@@ -26,23 +31,9 @@ export function LayersPages() {
     getPages,
   );
 
-  const handleAddPage = useCallback(() => {
-    addPage();
-    // addPage() is sync — read fresh pages list immediately via getter
-    const newPages = getPages();
-    const lastPage = newPages[newPages.length - 1];
-    if (lastPage) {
-      setActivePage(lastPage.id);
-      setEditingPageId(lastPage.id);
-    }
-  }, [addPage, setActivePage, getPages]);
-
   return (
-    <div className="flex flex-col gap-px">
-      <DragProvider
-        onDragStart={handleDragStart}
-        onDragEnd={handleDragEnd}
-      >
+    <div className='flex flex-col gap-0.5 px-3'>
+      <DragProvider onDragStart={handleDragStart} onDragEnd={handleDragEnd}>
         {pageList.map((page) => (
           <DraggablePageRow
             key={page.id}
@@ -66,14 +57,6 @@ export function LayersPages() {
           />
         ))}
       </DragProvider>
-
-      <button
-        type="button"
-        onClick={handleAddPage}
-        className="text-left py-1 px-2 mx-2 rounded-md text-[11px] text-foreground-muted cursor-pointer hover:bg-foreground/4"
-      >
-        + Add page
-      </button>
     </div>
   );
 }
