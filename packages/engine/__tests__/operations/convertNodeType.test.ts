@@ -6,7 +6,7 @@ import { canConvertNodeType, convertNodeType } from '../../src/operations/conver
 describe('convertNodeType', () => {
   it('converts frame → section at root and preserves components', () => {
     const graph = createStandaloneSceneGraph();
-    const frame = createNode('frame', { x: 10, y: 20, width: 100, height: 50 });
+    const frame = createNode('frame', { transform: { x: 10, y: 20, width: 100, height: 50 } });
     graph.addNode(frame);
 
     const ok = convertNodeType(graph, frame.id, 'section');
@@ -20,7 +20,7 @@ describe('convertNodeType', () => {
 
   it('converts section → frame and preserves components', () => {
     const graph = createStandaloneSceneGraph();
-    const section = createNode('section', { x: 0, y: 0, width: 200, height: 200 });
+    const section = createNode('section', { transform: { x: 0, y: 0, width: 200, height: 200 } });
     graph.addNode(section);
 
     const ok = convertNodeType(graph, section.id, 'frame');
@@ -34,8 +34,8 @@ describe('convertNodeType', () => {
 
   it('rejects frame → section when nested inside a non-section frame', () => {
     const graph = createStandaloneSceneGraph();
-    const outerFrame = createNode('frame', { x: 0, y: 0, width: 400, height: 400 });
-    const innerFrame = createNode('frame', { x: 10, y: 10, width: 100, height: 100 });
+    const outerFrame = createNode('frame', { transform: { x: 0, y: 0, width: 400, height: 400 } });
+    const innerFrame = createNode('frame', { transform: { x: 10, y: 10, width: 100, height: 100 } });
     graph.addNode(outerFrame);
     graph.addNode(innerFrame, outerFrame.id);
 
@@ -46,8 +46,8 @@ describe('convertNodeType', () => {
 
   it('allows frame → section when nested inside a section', () => {
     const graph = createStandaloneSceneGraph();
-    const outerSection = createNode('section', { x: 0, y: 0, width: 400, height: 400 });
-    const innerFrame = createNode('frame', { x: 10, y: 10, width: 100, height: 100 });
+    const outerSection = createNode('section', { transform: { x: 0, y: 0, width: 400, height: 400 } });
+    const innerFrame = createNode('frame', { transform: { x: 10, y: 10, width: 100, height: 100 } });
     graph.addNode(outerSection);
     graph.addNode(innerFrame, outerSection.id);
 

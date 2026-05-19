@@ -45,7 +45,7 @@ describe('cornerSmoothing component', () => {
   });
 
   it('accepts cornerSmoothing override', () => {
-    const node = createNode('rect', undefined, {
+    const node = createNode('rect', {
       cornerSmoothing: { cornerSmoothing: 0.6 },
     });
     if (hasComponent(node, 'cornerSmoothing')) {

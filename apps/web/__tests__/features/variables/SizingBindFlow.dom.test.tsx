@@ -35,7 +35,7 @@ describe('binding sizing variable to a node width — full flow', () => {
     const page = doc.getPages()[0]!;
     attachSceneGraph(page.sceneGraph);
 
-    const rect = createNode('rect', { x: 0, y: 0, width: 109, height: 70 });
+    const rect = createNode('rect', { transform: { x: 0, y: 0, width: 109, height: 70 } });
     page.sceneGraph.addNode(rect);
 
     await doc.atomic('Bind variable', () => {
@@ -76,7 +76,7 @@ describe('binding sizing variable to a node width — full flow', () => {
       const page = doc.getPages()[0]!;
       attachSceneGraph(page.sceneGraph);
 
-      const rect = createNode('rect', { x: 0, y: 0, width: 109, height: 70 });
+      const rect = createNode('rect', { transform: { x: 0, y: 0, width: 109, height: 70 } });
       page.sceneGraph.addNode(rect);
 
       // Mirror useVariablePicker.bind: applyVariable inside doc.atomic.

@@ -186,7 +186,7 @@ export class PenCreationHandler extends BaseInputHandler {
       this.parentOffset = { x: 0, y: 0 };
     }
 
-    const node = createNode('path', { x: 0, y: 0, width: 0, height: 0 });
+    const node = createNode('path', { transform: { x: 0, y: 0, width: 0, height: 0 } });
 
     if (this.parentFrameId) {
       state.addNode(node, this.parentFrameId);
