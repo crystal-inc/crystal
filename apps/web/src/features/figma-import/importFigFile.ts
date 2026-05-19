@@ -35,26 +35,26 @@ export async function importFigFile(file: File): Promise<FigmaImportResult> {
 
   const doc = await WorkspaceDoc.open({ workspaceId, workspaceName });
 
-  await doc.atomic('Import Figma file', () => {
-    // The doc bootstraps with a default "Page 1". Repurpose it for the first
-    // canvas, and add further pages for the rest.
-    const existingPages = doc.getPages();
-    const firstPageId = existingPages[0]!.id;
+  // Create + name pages BEFORE the atomic action. Yjs delivers the
+  // page-registry observer (which runs `bootstrapPage` → registers the page
+  // in the internal cache that `getPage(id)` reads from) only after the
+  // outermost transaction commits. Calling `doc.addPage(...)` inside the
+  // outer `doc.atomic` would leave `doc.getPage(newId)` returning
+  // undefined for every page after the first canvas.
+  const firstPageId = doc.getPages()[0]!.id;
+  const pageIds: string[] = [firstPageId];
+  for (let i = 1; i < canvasNodes.length; i++) {
+    const canvas = canvasNodes[i]!;
+    pageIds.push(doc.addPage(canvas.node.name ?? `Page ${i + 1}`));
+  }
+  const firstCanvasName = canvasNodes[0]!.node.name;
+  if (firstCanvasName) doc.renamePage(firstPageId, firstCanvasName);
 
+  await doc.atomic('Import Figma file', () => {
     for (let i = 0; i < canvasNodes.length; i++) {
       const canvas = canvasNodes[i]!;
       const { nodes, rootIds } = convertFigmaTree(canvas.children, blobs, zipImages);
-
-      const pageId =
-        i === 0
-          ? firstPageId
-          : doc.addPage(canvas.node.name ?? `Page ${i + 1}`);
-
-      if (i === 0 && canvas.node.name) {
-        doc.renamePage(pageId, canvas.node.name);
-      }
-
-      const page = doc.getPage(pageId)!;
+      const page = doc.getPage(pageIds[i]!)!;
       page.sceneGraph.batchUpdate(() => {
         // Insert nodes in dependency-respecting order: parents before
         // children. `convertFigmaTree` already returns them in this order;

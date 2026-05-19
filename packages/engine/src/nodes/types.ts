@@ -21,6 +21,8 @@ export interface TransformComponent {
   width: number;
   height: number;
   rotation: number;
+  flipHorizontal?: boolean;
+  flipVertical?: boolean;
 }
 
 export interface AppearanceComponent {

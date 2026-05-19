@@ -42,11 +42,11 @@ export function PaintRow({
         onChange={(v) => onOpacityChange(v / 100)}
         nodeId={nodeId}
         target={opacityTarget}
-        label="%"
+        suffix="%"
         min={0}
         max={100}
         variant="inline"
-        className="!w-16 !px-1"
+        className="!w-[72px] !px-1"
       />
       <IconButton
         icon={visible ? Eye : EyeOff}

@@ -1,15 +1,15 @@
 // packages/renderer/src/rendering/SelectionRenderer.ts
-import { Container, Graphics } from 'pixi.js';
+import { Container, Graphics, Text } from 'pixi.js';
 import type { EngineContext } from '../core/EnginePlugin';
 import { BaseRenderer } from './RenderingLayer';
 import type { DirtyFlags } from '../types';
 import type { Point, HandlePosition } from '@repo/engine/geometry';
-import type { BaseNode } from '@repo/engine/nodes';
-import { hasComponent } from '@repo/engine/nodes';
+import { hasComponent, type BaseNode } from '@repo/engine/nodes';
 import type { SceneGraphLike } from '@repo/engine/scene';
 import {
   SELECTION_HANDLE_SIZE,
   SELECTION_ROTATE_ZONE,
+  CONTAINER_LABEL_FONT_SIZE,
 } from '../config';
 import { SizeLabel } from './helpers/SizeLabel';
 import { getEffectiveLocalSize, getEffectiveWorldTransform } from '../core/effectiveTransform';
@@ -37,9 +37,13 @@ export class SelectionRenderer extends BaseRenderer {
   private boundaryGraphics!: Graphics;
   private handleGraphics!: Graphics;
   private sizeLabel!: SizeLabel;
+  private nameLabel!: Text;
   private handles: HandleInfo[] = [];
   /** Each corner with its outward direction (away from bounding box center) */
   private corners: { pos: Point; outX: number; outY: number }[] = [];
+  /** Last frame/section ids whose labels we tinted with the selection
+   *  color, so we can untint them on deselect. */
+  private prevLabelTintedIds = new Set<string>();
 
   init(context: EngineContext): void {
     super.init(context);
@@ -47,10 +51,19 @@ export class SelectionRenderer extends BaseRenderer {
     this.handleGraphics = new Graphics();
     this.sizeLabel = new SizeLabel();
     this.sizeLabel.init(context);
+    this.nameLabel = new Text({
+      text: '',
+      style: {
+        fontSize: CONTAINER_LABEL_FONT_SIZE,
+        fontFamily: 'Inter, sans-serif',
+      },
+    });
+    this.nameLabel.visible = false;
     this.container.addChild(this.boundaryGraphics);
     this.container.addChild(this.handleGraphics);
     this.container.addChild(this.sizeLabel.graphics);
     this.container.addChild(this.sizeLabel.text);
+    this.container.addChild(this.nameLabel);
     this.container.interactive = false;
     context.layers.ui.addChild(this.container);
   }
@@ -63,6 +76,7 @@ export class SelectionRenderer extends BaseRenderer {
     this.boundaryGraphics.clear();
     this.handleGraphics.clear();
     this.sizeLabel.hide();
+    this.nameLabel.visible = false;
     this.handles = [];
     this.corners = [];
 
@@ -70,6 +84,8 @@ export class SelectionRenderer extends BaseRenderer {
     const graph = this.context.state.getGraph();
     const viewport = this.context.state.getViewport();
     const { selectionColor, primaryColor } = this.context.state.getTheme();
+
+    this.syncContainerLabelTints(selectedIds, graph);
 
     if (dropTargetFrameId) {
       this.drawDropTarget(dropTargetFrameId, graph, viewport, primaryColor);
@@ -168,6 +184,38 @@ export class SelectionRenderer extends BaseRenderer {
 
     const bottomMid = midpoints[2];
     this.sizeLabel.update(bottomMid.x, bottomMid.y, width, height);
+    // Frame/section labels are owned by the shape itself and recolored by
+    // syncContainerLabelTints; no extra nameLabel needed here.
+  }
+
+  /**
+   * Tint container labels (frame, section) with the selection color while
+   * their node is selected, and revert previously-tinted labels back to the
+   * muted default when they're deselected. Other node types are no-ops via
+   * BaseShape.setLabelSelected.
+   */
+  private syncContainerLabelTints(
+    selectedIds: ReadonlySet<string>,
+    graph: SceneGraphLike,
+  ): void {
+    const nodeSync = this.context.getPlugin<{ getShape(id: string): { setLabelSelected(s: boolean): void } | undefined }>('nodeSync');
+    if (!nodeSync) return;
+
+    for (const id of this.prevLabelTintedIds) {
+      if (!selectedIds.has(id)) {
+        nodeSync.getShape(id)?.setLabelSelected(false);
+      }
+    }
+    this.prevLabelTintedIds.clear();
+
+    for (const id of selectedIds) {
+      const node = graph.getNode(id);
+      if (!node) continue;
+      if (node.type !== 'frame' && node.type !== 'section') continue;
+      if (hasComponent(node, 'componentSet')) continue;
+      nodeSync.getShape(id)?.setLabelSelected(true);
+      this.prevLabelTintedIds.add(id);
+    }
   }
 
   private drawMultiSelection(
@@ -341,6 +389,7 @@ export class SelectionRenderer extends BaseRenderer {
 
   destroy(): void {
     this.sizeLabel.destroy();
+    this.nameLabel.destroy();
     this.container.destroy({ children: true });
   }
 }

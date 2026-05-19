@@ -75,7 +75,7 @@ function StatusIndicator({ status, onChange }: StatusIndicatorProps) {
 
   const tone =
     status === 'enabled'
-      ? 'bg-[var(--foreground)] text-[var(--panel-bg,#1e1e1e)]'
+      ? 'text-[var(--primary)] bg-transparent'
       : status === 'source'
         ? 'border border-[var(--foreground-muted)] text-[var(--foreground-muted)] bg-transparent'
         : 'border border-[var(--panel-separator)] text-[var(--foreground-muted)] opacity-60 bg-transparent';

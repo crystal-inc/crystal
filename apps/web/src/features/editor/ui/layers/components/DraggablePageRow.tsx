@@ -37,7 +37,6 @@ export function DraggablePageRow({
     <DraggableRow
       id={pageId}
       dataAttribute="data-page-id"
-      className="mx-2"
       insertLineBefore={insertLineBefore}
       insertLineAfter={insertLineAfter}
     >
@@ -51,10 +50,12 @@ export function DraggablePageRow({
           name={name}
           isActive={isActive}
           isEditing={isEditing}
+          canDelete={!isLastPage}
           onActivate={onActivate}
           onStartRename={onStartRename}
           onRename={onRename}
           onEditComplete={onEditComplete}
+          onDelete={onDelete}
         />
       </RenameDuplicateDeleteMenu>
     </DraggableRow>

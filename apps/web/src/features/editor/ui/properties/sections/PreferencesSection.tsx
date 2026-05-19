@@ -1,0 +1,44 @@
+import { Sun, Moon, Type } from 'lucide-react';
+import { SegmentedControl } from '@repo/ui-kit/inputs/SegmentedControl';
+import { useTheme } from '@/features/editor/core/hooks';
+import { useBaseFontSize } from '@/features/variables/shared/hooks';
+import { Properties } from '../index';
+import { PropertyInput } from '../inputs';
+
+/** Empty-state right-panel section: editor-level prefs. Theme is per-user
+ *  (NOT per-doc), exposed for quick access. Base font size IS per-doc — it
+ *  resolves `rem` units inside variable values. Uses the same
+ *  SegmentedControl + PropertyInput vocabulary as Auto Layout selectors. */
+export function PreferencesSection() {
+  const { theme, setTheme } = useTheme();
+  const [baseFontSize, setBaseFontSize] = useBaseFontSize();
+
+  return (
+    <Properties.Section label='Preferences' defaultOpen={false}>
+      <Properties.Stack gap='2'>
+        <SegmentedControl<'light' | 'dark'>
+          value={theme}
+          onChange={setTheme}
+          options={[
+            { value: 'light', title: 'Light', content: <Sun size={14} /> },
+            { value: 'dark', title: 'Dark', content: <Moon size={14} /> },
+          ]}
+        />
+
+        <Properties.Grid>
+          <PropertyInput
+            label={<Type size={12} />}
+            value={baseFontSize}
+            onChange={(v) => {
+              if (Number.isFinite(v) && v > 0) setBaseFontSize(v);
+            }}
+            suffix='px'
+            min={1}
+            max={100}
+          />
+          <div />
+        </Properties.Grid>
+      </Properties.Stack>
+    </Properties.Section>
+  );
+}

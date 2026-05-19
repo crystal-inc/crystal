@@ -38,7 +38,7 @@ export function NodeNameInput({ nodeId }: { nodeId: string }) {
       ) : (
         <span
           onClick={handleStartEdit}
-          className='text-[13px] font-medium text-foreground cursor-text truncate flex-1 group-hover:border-b group-hover:border-foreground-muted/20'
+          className='text-[13px] font-semibold text-foreground cursor-text truncate flex-1 group-hover:border-b group-hover:border-foreground-muted/20'
         >
           {nodeName}
         </span>
@@ -66,7 +66,7 @@ function NameInput({
       ref={inputRef}
       type='text'
       {...bindings}
-      className='text-[13px] font-medium text-foreground bg-transparent border-none focus:outline-none flex-1 min-w-0'
+      className='text-[13px] font-semibold text-foreground bg-transparent border-none focus:outline-none flex-1 min-w-0'
     />
   );
 }

@@ -17,6 +17,7 @@ export const DEFAULT_NODE_TYPE_CONFIG: NodeTypeConfig = {
   },
   autoLayout: {
     participates: true,
+    hosts: false,
   },
   creation: {
     mode: 'drag',

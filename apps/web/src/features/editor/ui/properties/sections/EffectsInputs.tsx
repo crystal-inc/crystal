@@ -54,7 +54,7 @@ export function EffectsInputs({ nodeId }: { nodeId: string }) {
           />
         ))}
         {effects.length === 0 && (
-          <span className="text-[11px] text-foreground-muted italic opacity-60">No effects</span>
+          <div className="flex items-center h-7 text-[11px] text-foreground-muted italic opacity-60">No effects</div>
         )}
       </div>
     </Properties.Section>

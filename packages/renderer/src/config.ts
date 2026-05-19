@@ -1,8 +1,8 @@
 // packages/renderer/src/config.ts
 
 // Background
-export const DOT_SPACING = 128;
-export const DOT_RADIUS = 1.75;
+export const DOT_SPACING = 1;
+export const DOT_RADIUS = 1;
 export const DOT_LOD_THRESHOLD = 24;
 export const DOT_MIN_SPACING = 4;
 export const PIXEL_GRID_MIN_SPACING = 8;

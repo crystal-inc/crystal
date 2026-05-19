@@ -7,5 +7,5 @@ export interface PanelTabProps {
 
 /** Single tab pane rendered by PanelTabs when active. */
 export function PanelTab({ children }: PanelTabProps) {
-  return <>{children}</>
+  return <div className="flex flex-col flex-1 min-h-0">{children}</div>
 }

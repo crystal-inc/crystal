@@ -32,7 +32,7 @@ export function Value() {
           if (e.key === 'Enter') actions.commitEdit(editValue);
           if (e.key === 'Escape') actions.cancelEdit();
         }}
-        className="flex-1 min-w-0 bg-transparent border-none focus:outline-none text-foreground-secondary text-right text-[11px]"
+        className="flex-1 min-w-0 bg-transparent border-none focus:outline-none text-foreground-secondary text-right text-[11px] tabular-nums"
       />
     );
   }
@@ -47,7 +47,7 @@ export function Value() {
     <button
       type="button"
       onClick={startEditing}
-      className="flex-1 min-w-0 text-right text-foreground-secondary cursor-text truncate bg-transparent border-none text-[11px]"
+      className="flex-1 min-w-0 text-right text-foreground-secondary cursor-text truncate bg-transparent border-none text-[11px] tabular-nums"
     >
       {state.displayValue}
     </button>
