@@ -445,6 +445,7 @@ export function applyTransform(container: Container, node: BaseNode): void {
   container.pivot.set(t.width / 2, t.height / 2);
   container.position.set(t.x + t.width / 2, t.y + t.height / 2);
   container.rotation = (t.rotation * Math.PI) / 180;
+  container.scale.set(t.flipHorizontal ? -1 : 1, t.flipVertical ? -1 : 1);
   container.alpha = a.opacity;
   container.visible = a.visible;
   applyBlendMode(container, node);
