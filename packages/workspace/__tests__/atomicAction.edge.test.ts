@@ -624,4 +624,142 @@ describe('doc.atomic — Category F: ActionQueue stress', () => {
     }
     await doc.destroy();
   });
+
+  // ---------------------------------------------------------------------------
+  // Category G: distinct atomic actions never merge by time proximity (regression markers)
+  // ---------------------------------------------------------------------------
+  //
+  // User-reported bug: two consecutive drag commits collapse into one undo
+  // entry, so Cmd+Z reverts to the pre-FIRST-drag state instead of the post-
+  // first-drag state.
+  //
+  // Mechanism: Yjs UndoManager's captureTimeout (default 500 ms) merges
+  // consecutive tracked transactions by time. Production drag gestures
+  // (NodeDragInteraction) additionally write ephemeral Y.Map values during
+  // pointermove — those interact with undo in a separate Yjs-level issue
+  // documented in the .skip test below. See the two TODO blocks in
+  // `packages/workspace/src/undo/Undo.ts` for fix direction.
+  //
+  // For the SIMPLE case below (two atomic Moves, no ephemerals between),
+  // `AtomicContext.open` already calls `stopCapturing()` which forces a
+  // boundary regardless of captureTimeout — so two sequential atomics
+  // produce two separate stack items today. Keep this test green as a
+  // regression marker.
+
+  it('two consecutive atomic Moves produce two separate undo entries', async () => {
+    const doc = await WorkspaceTesting.open({ workspaceId: 'g-two-moves' });
+    const page = doc.getPages()[0]!;
+    await doc.atomic('seed', () => page.sceneGraph.addNode(rect('m1')));
+
+    // Two atomic commits back-to-back.
+    await doc.atomic('Move', () =>
+      page.sceneGraph.updateComponent('m1', 'transform', { x: 100, y: 0, width: 10, height: 10, rotation: 0 }),
+    );
+    await doc.atomic('Move', () =>
+      page.sceneGraph.updateComponent('m1', 'transform', { x: 200, y: 0, width: 10, height: 10, rotation: 0 }),
+    );
+
+    expect(doc.undo.undoStackLength).toBe(3); // seed + 2 moves
+    expect(page.sceneGraph.getNode('m1')!.components.transform.x).toBe(200);
+
+    doc.undo.undo();
+    expect(page.sceneGraph.getNode('m1')!.components.transform.x).toBe(100);
+
+    doc.undo.undo();
+    expect(page.sceneGraph.getNode('m1')!.components.transform.x).toBe(0);
+
+    await doc.destroy();
+  });
+
+  it('async atomic with multiple awaits collapses inner writes into one stack item', async () => {
+    const doc = await WorkspaceTesting.open({ workspaceId: 'g-async-merge' });
+    const page = doc.getPages()[0]!;
+    const baseline = doc.undo.undoStackLength;
+
+    await doc.atomic('multi-write async', async () => {
+      page.sceneGraph.addNode(rect('a1'));
+      await Promise.resolve();
+      page.sceneGraph.addNode(rect('a2'));
+      await Promise.resolve();
+      page.sceneGraph.addNode(rect('a3'));
+    });
+
+    // All three writes collapse into ONE stack item (the inner Yjs txns
+    // happen within the global captureTimeout window).
+    expect(doc.undo.undoStackLength).toBe(baseline + 1);
+
+    doc.undo.undo();
+    expect(page.sceneGraph.getNode('a1')).toBeUndefined();
+    expect(page.sceneGraph.getNode('a2')).toBeUndefined();
+    expect(page.sceneGraph.getNode('a3')).toBeUndefined();
+
+    await doc.destroy();
+  });
+
+  // KNOWN-LIMITATION DOCUMENTATION (test left skipped — see comment below):
+  //
+  // When ephemeralTransact writes interleave between two atomic Moves on the
+  // SAME field, Yjs's `popStackItem` may skip past the intended stack item.
+  // Mechanism: each ephemeral write creates a Y.Map Item that "shadows" the
+  // atomic's inserted Item. When undo tries to revert atomic-2, the inserted
+  // Item has been shadowed and its inverse has "no effect"; Yjs's loop
+  // `while (stack.length > 0 && currStackItem === null)` then pops the NEXT
+  // item (atomic-1, or earlier — even the seed) until something has an effect.
+  //
+  // This is a pre-existing Yjs-level interaction, NOT caused by `doc.atomic`.
+  // Production NodeDragInteraction does commitEphemeral(revert) before
+  // commit(reapply), which mitigates but doesn't fully eliminate the issue
+  // when fields are written many times during the live drag.
+  //
+  // Fix paths (none in scope here):
+  //   • Move drag preview from ephemeralTransact (Y.Map writes) to presence-
+  //     only overlays (no Y.Map writes during drag).
+  //   • Patch Yjs to NOT skip empty undo items.
+  //   • Snapshot+restore Y.Doc state at atomic boundaries (heavy).
+  //
+  // Remove `.skip` once one of the fix paths lands.
+  it.skip('KNOWN-LIMITATION: ephemeral writes between atomics may skip the intended atomic on undo (Yjs popStackItem behavior)', async () => {
+    const doc = await WorkspaceTesting.open({ workspaceId: 'g-eph-bleed' });
+    const page = doc.getPages()[0]!;
+    const g = page.sceneGraph;
+    await doc.atomic('seed', () => g.addNode(rect('e1')));
+
+    // Drag 1: x=0 → ephemeral 50, 80 → revert to 0 → atomic apply 100
+    doc.ephemeralTransact(() =>
+      g.updateComponent('e1', 'transform', { x: 50, y: 0, width: 10, height: 10, rotation: 0 }),
+    );
+    doc.ephemeralTransact(() =>
+      g.updateComponent('e1', 'transform', { x: 80, y: 0, width: 10, height: 10, rotation: 0 }),
+    );
+    doc.ephemeralTransact(() =>
+      g.updateComponent('e1', 'transform', { x: 0, y: 0, width: 10, height: 10, rotation: 0 }),
+    );
+    await doc.atomic('Move', () =>
+      g.updateComponent('e1', 'transform', { x: 100, y: 0, width: 10, height: 10, rotation: 0 }),
+    );
+
+    // Drag 2 immediately: x=100 → ephemeral 150, 180 → revert to 100 → atomic apply 200
+    doc.ephemeralTransact(() =>
+      g.updateComponent('e1', 'transform', { x: 150, y: 0, width: 10, height: 10, rotation: 0 }),
+    );
+    doc.ephemeralTransact(() =>
+      g.updateComponent('e1', 'transform', { x: 180, y: 0, width: 10, height: 10, rotation: 0 }),
+    );
+    doc.ephemeralTransact(() =>
+      g.updateComponent('e1', 'transform', { x: 100, y: 0, width: 10, height: 10, rotation: 0 }),
+    );
+    await doc.atomic('Move', () =>
+      g.updateComponent('e1', 'transform', { x: 200, y: 0, width: 10, height: 10, rotation: 0 }),
+    );
+
+    expect(g.getNode('e1')!.components.transform.x).toBe(200);
+
+    doc.undo.undo();
+    expect(g.getNode('e1')!.components.transform.x).toBe(100); // not 0, not 180
+
+    doc.undo.undo();
+    expect(g.getNode('e1')!.components.transform.x).toBe(0);
+
+    await doc.destroy();
+  });
 });
