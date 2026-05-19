@@ -29,7 +29,6 @@ import type {
 import type { Fill, Stroke, Effect } from '@repo/paint';
 import type { LayoutChildConfig, LayoutConfig } from '../layout/types';
 import { DEFAULT_LAYOUT_CONFIG } from '../layout/defaults';
-import { flipTransform } from '../geometry/flip';
 import {
   APPEARANCE_BLEND_MODE,
   APPEARANCE_LOCKED,
@@ -141,19 +140,23 @@ function assignComponent(
       const flipH = !!(yNode.get(TRANSFORM_FLIP_HORIZONTAL) as boolean | undefined);
       const flipV = !!(yNode.get(TRANSFORM_FLIP_VERTICAL) as boolean | undefined);
       const rotation = yNode.get(TRANSFORM_ROTATION) as number;
-      // Lazy migration: docs persisted prior to the canonical form stored a
-      // separate `flipVertical` bit. Normalize via flipTransform's identity
-      // `flipV = flipH ∘ rotation(180°)` so callers see only the new shape.
-      const norm = flipV
-        ? flipTransform({ flipHorizontal: flipH, rotation }, 'vertical')
-        : { flipHorizontal: flipH, rotation };
+      // Lazy migration: pre-canonical docs stored a separate `flipVertical`
+      // bit which the old renderer applied as `scale.y = -1`. The new model
+      // only carries `flipHorizontal`, with scale.y always 1. To preserve the
+      // legacy *render* (scale(-1,-1) = rotation(180°), scale(1,-1) =
+      // reflectX ∘ rotation(180°)), each legacy flipV=true is absorbed as
+      // `flipH ↦ !flipH, rotation += 180°`. This is the storage-preservation
+      // identity — NOT the user-clicks-flip-vertical visual op (which uses
+      // a different formula; see `flipTransform`).
+      const migratedFlipH = flipV ? !flipH : flipH;
+      const migratedRotation = flipV ? (((rotation + 180) % 360) + 360) % 360 : rotation;
       components.transform = {
         x: yNode.get(TRANSFORM_X) as number,
         y: yNode.get(TRANSFORM_Y) as number,
         width: yNode.get(TRANSFORM_WIDTH) as number,
         height: yNode.get(TRANSFORM_HEIGHT) as number,
-        rotation: norm.rotation,
-        ...(norm.flipHorizontal ? { flipHorizontal: true } : {}),
+        rotation: migratedRotation,
+        ...(migratedFlipH ? { flipHorizontal: true } : {}),
       };
       return;
     }

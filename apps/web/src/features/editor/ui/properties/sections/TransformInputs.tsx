@@ -26,6 +26,7 @@ function FlipButton({
     <button
       type='button'
       onClick={onClick}
+      onContextMenu={(e) => e.preventDefault()}
       title={title}
       className={`flex-1 flex items-center justify-center h-7 rounded-md transition-colors cursor-pointer ${
         active
