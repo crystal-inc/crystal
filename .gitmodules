@@ -1,4 +1,4 @@
-[submodule ".private/designer-ai"]
-	path = .private/designer-ai
-	url = git@github.com:moskalakamil/designer-ai
+[submodule ".private/glaze-ai"]
+	path = .private/glaze-ai
+	url = git@github.com:glaze-design/glaze-ai.git
 	ignore = dirty

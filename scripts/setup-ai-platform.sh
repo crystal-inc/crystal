@@ -4,9 +4,9 @@ set -euo pipefail
 # Bootstrap AI experiment platform: submodule at .private/, symlink at packages/ai,
 # auto-bump git hook, pnpm install. Idempotent — safe to run multiple times.
 
-SUBMODULE_PATH=".private/designer-ai"
+SUBMODULE_PATH=".private/glaze-ai"
 SYMLINK_PATH="packages/ai"
-SYMLINK_TARGET="../.private/designer-ai/packages/ai"
+SYMLINK_TARGET="../.private/glaze-ai/packages/ai"
 
 cd "$(git rev-parse --show-toplevel)"
 
@@ -25,11 +25,11 @@ git submodule update --init "$SUBMODULE_PATH"
 # Remove AI's nested back-submodule clone if it exists (e.g. from a previous
 # --recursive run). Designer IS the superproject, so AI's back-reference is
 # redundant locally.
-NESTED_BACKMODULE="$SUBMODULE_PATH/.private/designer"
+NESTED_BACKMODULE="$SUBMODULE_PATH/.private/glaze"
 if [ -d "$NESTED_BACKMODULE" ] || [ -L "$NESTED_BACKMODULE" ]; then
   echo "→ Removing AI's nested back-submodule clone at $NESTED_BACKMODULE"
   rm -rf "$NESTED_BACKMODULE"
-  (cd "$SUBMODULE_PATH" && git submodule deinit -f .private/designer 2>/dev/null) || true
+  (cd "$SUBMODULE_PATH" && git submodule deinit -f .private/glaze 2>/dev/null) || true
 fi
 
 # Sanity check: AI repo must have a @repo/ai package ready to symlink.
@@ -61,7 +61,7 @@ else
 fi
 
 # No submodule post-commit hook is installed. The developer stages
-# `.private/designer-ai` manually whenever they want to fold the new pointer
+# `.private/glaze-ai` manually whenever they want to fold the new pointer
 # into a host commit — working-tree status already shows the submodule as
 # modified.
 
@@ -76,7 +76,7 @@ echo "→ Installing post-merge hook at $POST_MERGE_HOOK"
 cat > "$POST_MERGE_HOOK" <<'EOF'
 #!/usr/bin/env bash
 # Managed by scripts/setup-ai-platform.sh — re-syncs rules when the AI submodule pointer moves.
-git diff-tree --name-only ORIG_HEAD HEAD 2>/dev/null | grep -qFx ".private/designer-ai" || exit 0
+git diff-tree --name-only ORIG_HEAD HEAD 2>/dev/null | grep -qFx ".private/glaze-ai" || exit 0
 echo "[ai-platform] AI submodule pointer changed — running pnpm sync:rules"
 pnpm sync:rules
 EOF
@@ -89,7 +89,7 @@ cat > "$POST_CHECKOUT_HOOK" <<'EOF'
 # Managed by scripts/setup-ai-platform.sh — re-syncs rules when the AI submodule pointer moves.
 # $1=prev_HEAD $2=new_HEAD $3=branch_checkout_flag (1=branch, 0=file)
 [ "$3" = "1" ] || exit 0
-git diff-tree --name-only "$1" "$2" 2>/dev/null | grep -qFx ".private/designer-ai" || exit 0
+git diff-tree --name-only "$1" "$2" 2>/dev/null | grep -qFx ".private/glaze-ai" || exit 0
 echo "[ai-platform] AI submodule pointer changed — running pnpm sync:rules"
 pnpm sync:rules
 EOF

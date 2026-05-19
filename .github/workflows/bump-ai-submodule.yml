@@ -1,7 +1,8 @@
 name: Bump AI submodule pointer
 
-# Fires when the AI repo pushes to main (via repository_dispatch from notify-designer.yml).
-# Updates the .private/designer-ai submodule pointer and opens a PR.
+# Fires when the glaze-ai repo pushes to main (via repository_dispatch from
+# notify-glaze.yml). Updates the .private/glaze-ai submodule pointer and
+# opens a PR.
 #
 # Idempotency: each bump uses a unique branch (bump-ai/<sha>). Before creating the new
 # PR, any existing open bump-ai/* PRs are closed (with their branches deleted), so only
@@ -9,7 +10,7 @@ name: Bump AI submodule pointer
 
 on:
   repository_dispatch:
-    types: [ai-updated]
+    types: [glaze-ai-updated]
 
 jobs:
   bump:
@@ -30,7 +31,7 @@ jobs:
           echo "SHORT_SHA=${PAYLOAD_SHA:0:7}" >> "$GITHUB_ENV"
           echo "FULL_SHA=$PAYLOAD_SHA" >> "$GITHUB_ENV"
 
-      - name: Checkout designer
+      - name: Checkout glaze
         uses: actions/checkout@v4
         with:
           submodules: false
@@ -39,23 +40,32 @@ jobs:
 
       - name: Configure git identity
         run: |
-          git config user.name "ai-submodule-bot[bot]"
-          git config user.email "ai-submodule-bot@users.noreply.github.com"
+          git config user.name "glaze-sync-bot[bot]"
+          git config user.email "glaze-sync-bot@users.noreply.github.com"
 
-      - name: Initialize AI submodule (non-recursive)
+      - name: Generate App token (for glaze-ai access)
+        id: app-token
+        uses: actions/create-github-app-token@v1
+        with:
+          app-id: ${{ secrets.GLAZE_SYNC_BOT_APP_ID }}
+          private-key: ${{ secrets.GLAZE_SYNC_BOT_APP_PRIVATE_KEY }}
+          owner: glaze-design
+          repositories: glaze-ai
+
+      - name: Initialize glaze-ai submodule (non-recursive)
         env:
-          AI_TOKEN: ${{ secrets.DESIGNER_AI_REPO_TOKEN }}
+          GLAZE_AI_TOKEN: ${{ steps.app-token.outputs.token }}
         run: |
           git config submodule.recurse false
-          git -c "url.https://x-access-token:${AI_TOKEN}@github.com/.insteadOf=git@github.com:" \
-              submodule update --init .private/designer-ai
+          git -c "url.https://x-access-token:${GLAZE_AI_TOKEN}@github.com/.insteadOf=git@github.com:" \
+              submodule update --init .private/glaze-ai
 
       - name: Point submodule at new SHA
         env:
-          AI_TOKEN: ${{ secrets.DESIGNER_AI_REPO_TOKEN }}
+          GLAZE_AI_TOKEN: ${{ steps.app-token.outputs.token }}
         run: |
-          cd .private/designer-ai
-          git -c "url.https://x-access-token:${AI_TOKEN}@github.com/.insteadOf=git@github.com:" \
+          cd .private/glaze-ai
+          git -c "url.https://x-access-token:${GLAZE_AI_TOKEN}@github.com/.insteadOf=git@github.com:" \
               fetch origin main
           git checkout "$FULL_SHA"
 
@@ -81,14 +91,14 @@ jobs:
           token: ${{ secrets.GITHUB_TOKEN }}
           branch: bump-ai/${{ env.SHORT_SHA }}
           base: main
-          add-paths: .private/designer-ai
+          add-paths: .private/glaze-ai
           commit-message: "bump ai submodule to ${{ env.SHORT_SHA }}"
           title: "bump ai submodule to ${{ env.SHORT_SHA }}"
           body: |
             Auto-generated PR. AI submodule pointer advanced to a new commit.
 
             **New SHA**: `${{ env.FULL_SHA }}`
-            **AI source**: [view code at this commit](https://github.com/${{ vars.DESIGNER_AI_REPO_NAME }}/tree/${{ env.FULL_SHA }})
+            **AI source**: [view code at this commit](https://github.com/${{ vars.GLAZE_AI_REPO_NAME }}/tree/${{ env.FULL_SHA }})
 
             Triggered by upstream main.
           labels: |
