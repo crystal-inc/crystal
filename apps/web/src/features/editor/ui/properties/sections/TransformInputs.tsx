@@ -77,7 +77,7 @@ function SizingToggle({
 
 export function TransformInputs({ nodeId }: { nodeId: string }) {
   const {
-    x, y, width, height, rotation, flipHorizontal, flipVertical, isLineOrArrow, exists,
+    x, y, width, height, rotation, flipHorizontal, isLineOrArrow, exists,
     setX, setY, setWidth, setHeight, setRotation, toggleFlipHorizontal, toggleFlipVertical,
   } = useTransform(nodeId);
   const { layout, setWidthSizing, setHeightSizing } = useAutoLayout(nodeId);
@@ -120,7 +120,7 @@ export function TransformInputs({ nodeId }: { nodeId: string }) {
               icon={<FlipHorizontal2 size={14} />}
             />
             <FlipButton
-              active={flipVertical}
+              active={false}
               onClick={toggleFlipVertical}
               title='Flip vertical'
               icon={<FlipVertical2 size={14} />}
