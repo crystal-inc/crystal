@@ -29,6 +29,7 @@ import type {
 import type { Fill, Stroke, Effect } from '@repo/paint';
 import type { LayoutChildConfig, LayoutConfig } from '../layout/types';
 import { DEFAULT_LAYOUT_CONFIG } from '../layout/defaults';
+import { flipTransform } from '../geometry/flip';
 import {
   APPEARANCE_BLEND_MODE,
   APPEARANCE_LOCKED,
@@ -137,16 +138,22 @@ function assignComponent(
 ): void {
   switch (prefix) {
     case 'transform': {
-      const flipH = yNode.get(TRANSFORM_FLIP_HORIZONTAL) as boolean | undefined;
-      const flipV = yNode.get(TRANSFORM_FLIP_VERTICAL) as boolean | undefined;
+      const flipH = !!(yNode.get(TRANSFORM_FLIP_HORIZONTAL) as boolean | undefined);
+      const flipV = !!(yNode.get(TRANSFORM_FLIP_VERTICAL) as boolean | undefined);
+      const rotation = yNode.get(TRANSFORM_ROTATION) as number;
+      // Lazy migration: docs persisted prior to the canonical form stored a
+      // separate `flipVertical` bit. Normalize via flipTransform's identity
+      // `flipV = flipH ∘ rotation(180°)` so callers see only the new shape.
+      const norm = flipV
+        ? flipTransform({ flipHorizontal: flipH, rotation }, 'vertical')
+        : { flipHorizontal: flipH, rotation };
       components.transform = {
         x: yNode.get(TRANSFORM_X) as number,
         y: yNode.get(TRANSFORM_Y) as number,
         width: yNode.get(TRANSFORM_WIDTH) as number,
         height: yNode.get(TRANSFORM_HEIGHT) as number,
-        rotation: yNode.get(TRANSFORM_ROTATION) as number,
-        ...(flipH ? { flipHorizontal: true } : {}),
-        ...(flipV ? { flipVertical: true } : {}),
+        rotation: norm.rotation,
+        ...(norm.flipHorizontal ? { flipHorizontal: true } : {}),
       };
       return;
     }

@@ -21,8 +21,10 @@ export interface TransformComponent {
   width: number;
   height: number;
   rotation: number;
+  /** Reflection across the vertical axis. The vertical-flip operation is
+   *  derivable (flipV = flipH ∘ rotation(180°)) and therefore not stored —
+   *  see `@repo/engine/geometry`'s `flipTransform()`. */
   flipHorizontal?: boolean;
-  flipVertical?: boolean;
 }
 
 export interface AppearanceComponent {

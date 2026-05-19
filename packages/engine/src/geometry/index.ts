@@ -22,3 +22,4 @@ export {
   computeRotate,
   collectDescendantSnapshots,
 } from './transform';
+export { flipTransform } from './flip';
