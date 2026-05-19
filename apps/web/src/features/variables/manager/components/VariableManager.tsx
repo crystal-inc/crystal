@@ -1,5 +1,5 @@
 import { useState, useCallback, useRef, useMemo, useDeferredValue } from 'react';
-import { X, Upload, Download, Minimize2, Maximize2, Braces, Replace } from 'lucide-react';
+import { X, Upload, Download, Minimize2, Maximize2, Braces, Replace, Search, EyeOff, Eye } from 'lucide-react';
 import { cn } from '@repo/ui-kit/utils/cn';
 import { Dialog } from '@repo/ui-kit/containers/Dialog';
 import type { VariableType, ImportReport } from '@repo/engine/variables';
@@ -26,7 +26,6 @@ export function VariableManager() {
       open={open}
       onClose={close}
       anchor={anchor}
-      opacity={0.92}
       className={cn('p-0', minimized ? 'w-[200px]' : 'w-[560px] h-[480px] flex flex-col')}
     >
       {minimized ? (
@@ -68,6 +67,7 @@ function ExpandedContent() {
   const [searchQuery, setSearchQuery] = useState('');
   const [activeTab, setActiveTab] = useState<ManagerTab>('list');
   const [unusedFilter, setUnusedFilter] = useState(false);
+  const [showEmptyGroups, setShowEmptyGroups] = useState(true);
   const [showBulkRemap, setShowBulkRemap] = useState(false);
   const [importReport, setImportReport] = useState<ImportReport | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -180,115 +180,127 @@ function ExpandedContent() {
 
   return (
     <>
-      {/* Header */}
-      <div data-dialog-header className="flex items-center justify-between px-4 py-3 border-b border-[var(--panel-separator)] cursor-grab active:cursor-grabbing shrink-0">
-        <span className="text-sm font-medium text-[var(--foreground)]">Variables</span>
-        <div className="flex items-center gap-1">
-          {activeSetId && (
-            <HeaderButton
-              title="Bulk remap — replace paths across the active set"
-              onClick={() => setShowBulkRemap(true)}
-            >
-              <Replace size={14} />
-            </HeaderButton>
-          )}
-          <ModeSelector />
-          <BaseFontSizeInput />
-          <input
-            ref={fileInputRef}
-            type="file"
-            accept=".json,.tokens,.tokens.json"
-            className="hidden"
-            onChange={(e) => {
-              const file = e.target.files?.[0];
-              if (file) {
-                void importVariables(doc, file).then((result) => {
-                  if (!result.ok) {
-                    alert(result.error);
-                    return;
-                  }
-                  if (result.report.skipped.length > 0 || result.report.migrated.length > 0) {
-                    setImportReport(result.report);
-                  }
-                });
-                e.target.value = '';
-              }
-            }}
-          />
-          <HeaderButton title="Import" onClick={() => fileInputRef.current?.click()}>
-            <Upload size={14} />
-          </HeaderButton>
-          <HeaderButton title="Export" onClick={() => exportVariables(doc)}>
-            <Download size={14} />
-          </HeaderButton>
-          <HeaderButton title="Minimize" onClick={minimize}>
-            <Minimize2 size={14} />
-          </HeaderButton>
-          <HeaderButton onClick={close}>
-            <X size={14} />
-          </HeaderButton>
-        </div>
-      </div>
+      {/* Header — title + domain tools (mode, base) + view toggle + chrome.
+       *  Opaque white "navbar" sitting over the glass body — iOS pattern of a
+       *  solid title bar above a frosted sheet. Rounded top corners match the
+       *  dialog shell. */}
+      <div
+        data-dialog-header
+        className="flex items-center gap-2 px-4 py-2.5 border-b border-[var(--panel-separator)] cursor-grab active:cursor-grabbing shrink-0 rounded-t-xl"
+        style={{ background: 'var(--white)' }}
+      >
+        <span className="text-sm font-medium text-[var(--foreground)] flex-1">Variables</span>
 
-      {/* Tab bar */}
-      <div className="flex gap-0 border-b border-[var(--panel-separator)] shrink-0">
-        {(['list', 'json'] as const).map((tab) => (
-          <button
-            key={tab}
-            type="button"
-            className={cn(
-              'px-3 py-1.5 text-[11px] capitalize',
-              activeTab === tab
-                ? 'text-[var(--foreground)] border-b-2 border-[var(--color-accent)]'
-                : 'text-[var(--foreground-muted)]',
-            )}
-            onClick={() => setActiveTab(tab)}
+        {/* Domain tools */}
+        <ModeSelector />
+        <BaseFontSizeInput />
+        {activeSetId && (
+          <HeaderButton
+            title="Bulk remap — replace paths across the active set"
+            onClick={() => setShowBulkRemap(true)}
           >
-            {tab}
-          </button>
-        ))}
+            <Replace size={14} />
+          </HeaderButton>
+        )}
+        <HeaderButton
+          title={activeTab === 'list' ? 'Show JSON' : 'Show list'}
+          active={activeTab === 'json'}
+          onClick={() => setActiveTab(activeTab === 'list' ? 'json' : 'list')}
+        >
+          <Braces size={14} />
+        </HeaderButton>
+
+        <span className="w-px h-4 bg-[var(--panel-separator)] mx-1" aria-hidden />
+
+        {/* Chrome */}
+        <input
+          ref={fileInputRef}
+          type="file"
+          accept=".json,.tokens,.tokens.json"
+          className="hidden"
+          onChange={(e) => {
+            const file = e.target.files?.[0];
+            if (file) {
+              void importVariables(doc, file).then((result) => {
+                if (!result.ok) {
+                  alert(result.error);
+                  return;
+                }
+                if (result.report.skipped.length > 0 || result.report.migrated.length > 0) {
+                  setImportReport(result.report);
+                }
+              });
+              e.target.value = '';
+            }
+          }}
+        />
+        <HeaderButton title="Import" onClick={() => fileInputRef.current?.click()}>
+          <Upload size={14} />
+        </HeaderButton>
+        <HeaderButton title="Export" onClick={() => exportVariables(doc)}>
+          <Download size={14} />
+        </HeaderButton>
+        <HeaderButton title="Minimize" onClick={minimize}>
+          <Minimize2 size={14} />
+        </HeaderButton>
+        <HeaderButton onClick={close}>
+          <X size={14} />
+        </HeaderButton>
       </div>
 
-      {/* Body */}
-      <div className="flex flex-1 min-h-0">
+      {/* Body — glass shows through the gap; lists sit on opaque white cards
+       *  so content reads cleanly regardless of canvas colour. iOS Settings
+       *  pattern (sidebar list + detail pane as separate inset cards). */}
+      <div className="flex flex-1 min-h-0 gap-2 p-2">
         <SetsSidebar activeSetId={activeSetId} onActiveSetChange={setActiveSetId} searchMatches={activeTab === 'list' ? searchMatches : undefined} />
 
-        <div className="flex-1 flex flex-col min-h-0">
+        <div
+          className="flex-1 flex flex-col min-h-0 rounded-lg overflow-hidden border border-[var(--panel-separator)]"
+          style={{ background: 'var(--white)' }}
+        >
           {activeTab === 'list' && (
             <>
-              <div className="flex items-stretch border-b border-[var(--panel-separator)]">
-                <input
-                  type="text"
-                  placeholder="Search variables..."
-                  onChange={(e) => setSearchQuery(e.target.value)}
-                  className="flex-1 px-3 py-1.5 text-[11px] bg-[var(--panel-input-bg)] text-[var(--foreground)] outline-none placeholder:text-[var(--foreground-muted)]"
-                />
+              <div className="flex items-center gap-1 px-3 py-2 border-b border-[var(--panel-separator)] shrink-0">
+                <div className="flex items-center gap-1.5 flex-1 px-2 h-7 rounded-md bg-[var(--panel-input-bg)]">
+                  <Search size={12} className="text-[var(--foreground-muted)] shrink-0" />
+                  <input
+                    type="text"
+                    placeholder="Search variables…"
+                    onChange={(e) => setSearchQuery(e.target.value)}
+                    className="flex-1 bg-transparent text-[11px] text-[var(--foreground)] outline-none placeholder:text-[var(--foreground-muted)]"
+                  />
+                </div>
                 {unusedCount > 0 && (
-                  <>
-                    <button
-                      type="button"
-                      onClick={() => setUnusedFilter((v) => !v)}
-                      title="Toggle unused-only filter"
-                      className={`px-2 text-[10px] shrink-0 transition-colors ${
-                        unusedFilter
-                          ? 'bg-yellow-400/20 text-yellow-500'
-                          : 'text-[var(--foreground-muted)] hover:bg-[var(--surface-hover)]'
-                      }`}
-                    >
-                      ⚠ {unusedCount} unused
-                    </button>
-                    {unusedFilter && (
-                      <button
-                        type="button"
-                        onClick={handleDeleteAllUnused}
-                        title={`Delete all ${unusedCount} unused variables`}
-                        className="px-2 text-[10px] shrink-0 text-red-400 hover:bg-red-500/10 transition-colors"
-                      >
-                        Delete all
-                      </button>
-                    )}
-                  </>
+                  <button
+                    type="button"
+                    onClick={() => setUnusedFilter((v) => !v)}
+                    title={`${unusedCount} unused variable${unusedCount === 1 ? '' : 's'} — click to toggle filter`}
+                    className={`h-7 px-2 text-[10px] rounded-md shrink-0 transition-colors ${
+                      unusedFilter
+                        ? 'bg-yellow-400/15 text-yellow-600'
+                        : 'text-[var(--foreground-muted)] hover:bg-[var(--surface-hover)]'
+                    }`}
+                  >
+                    {unusedCount} unused
+                  </button>
                 )}
+                {unusedFilter && (
+                  <button
+                    type="button"
+                    onClick={handleDeleteAllUnused}
+                    title={`Delete all ${unusedCount} unused variables`}
+                    className="h-7 px-2 text-[10px] rounded-md shrink-0 text-red-500 hover:bg-red-500/10 transition-colors"
+                  >
+                    Delete all
+                  </button>
+                )}
+                <HeaderButton
+                  title={showEmptyGroups ? 'Hide empty groups' : 'Show empty groups'}
+                  active={!showEmptyGroups}
+                  onClick={() => setShowEmptyGroups((v) => !v)}
+                >
+                  {showEmptyGroups ? <Eye size={14} /> : <EyeOff size={14} />}
+                </HeaderButton>
               </div>
               <VariableList
                 setId={activeSetId}
@@ -300,6 +312,7 @@ function ExpandedContent() {
                 onDeleteGroup={handleDeleteGroup}
                 searchQuery={deferredQuery}
                 onlyUnused={unusedFilter}
+                showEmptyGroups={showEmptyGroups}
               />
             </>
           )}
@@ -339,12 +352,18 @@ function ExpandedContent() {
 // Shared
 // ---------------------------------------------------------------------------
 
-function HeaderButton({ title, onClick, children }: { title?: string; onClick: () => void; children: React.ReactNode }) {
+function HeaderButton({ title, onClick, active = false, children }: { title?: string; onClick: () => void; active?: boolean; children: React.ReactNode }) {
   return (
     <button
       type="button"
       title={title}
-      className="p-1 rounded-md hover:bg-[var(--surface-hover)] text-[var(--foreground-muted)] transition-colors"
+      aria-pressed={active}
+      className={cn(
+        'p-1 rounded-md transition-colors',
+        active
+          ? 'bg-[var(--surface-hover)] text-[var(--foreground)]'
+          : 'text-[var(--foreground-muted)] hover:bg-[var(--surface-hover)] hover:text-[var(--foreground)]',
+      )}
       onClick={onClick}
     >
       {children}

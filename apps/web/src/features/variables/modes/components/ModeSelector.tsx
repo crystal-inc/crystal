@@ -59,7 +59,7 @@ export function ModeSelector() {
           <div className="absolute right-0 top-full mt-1 w-48 rounded-lg bg-[var(--glass-bg)] border border-[var(--glass-border)] shadow-lg backdrop-blur-[var(--glass-blur)] z-10 py-1">
             {[...collections.values()].map((collection) => (
               <div key={collection.id}>
-                <div className="px-3 pt-2 pb-1 text-[10px] font-medium text-[var(--foreground-muted)] uppercase tracking-wide">
+                <div className="px-3 pt-2 pb-1 text-[10px] font-medium text-[var(--foreground-muted)]">
                   {collection.name}
                 </div>
                 {collection.modeIds.map((modeId) => {
