@@ -1,5 +1,10 @@
 import type { BaseNode, NodeComponents, NodeType, TransformComponent } from './types';
-import { getNodeDefaults, DEFAULT_TRANSFORM, DEFAULT_APPEARANCE } from './defaults';
+import {
+  getNodeDefaults,
+  DEFAULT_TRANSFORM,
+  DEFAULT_APPEARANCE,
+  DEFAULT_NODE_NAMES,
+} from './defaults';
 import { roundTransform } from './roundTransform';
 import { generateId } from '@repo/shared';
 
@@ -11,7 +16,7 @@ export function createNode(
   return {
     id: generateId(),
     type,
-    name: type,
+    name: DEFAULT_NODE_NAMES[type],
     parentId: null,
     components: {
       transform: roundTransform({ ...DEFAULT_TRANSFORM, ...transform }),
