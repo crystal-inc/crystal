@@ -11,7 +11,7 @@
  * unrelated node change is cheap and strictly safe.
  */
 
-import { useCallback, useEffect, useSyncExternalStore } from 'react';
+import { useCallback, useSyncExternalStore } from 'react';
 import type { WorkspacePage } from '@repo/workspace';
 import { useWorkspaceDoc } from '../workspace/WorkspaceDocContext';
 import { useActivePageStore } from '../stores/activePage';
@@ -112,11 +112,12 @@ export function usePageActions() {
   };
 }
 
-/** Pages list + active page id. Re-renders on page add/remove/rename. */
+/** Pages list + active page id. Re-renders on page add/remove/rename.
+ *  Store-level validity is enforced by `attachActivePageGuard` (wired in
+ *  bootstrap) — the hook trusts the store and just reads it. */
 export function usePages() {
   const doc = useWorkspaceDoc();
   const activePageId = useActivePageStore((s) => s.activePageId);
-  const setActivePageId = useActivePageStore((s) => s.setActivePageId);
 
   // `getPages()` returns a cached array that's invalidated on every page
   // mutation by the doc. useSyncExternalStore's === comparison keeps
@@ -126,21 +127,7 @@ export function usePages() {
     useCallback(() => doc.getPages(), [doc]),
   );
 
-  // Self-correcting active page: if the stored id is null or stale (page
-  // removed, workspace switched), fall back to the first available page so
-  // the UI always shows one page as active. Bootstrap normally seeds this
-  // on mount, but HMR/StrictMode can momentarily desync the singleton store.
-  const firstId = pages[0]?.id ?? null;
-  const isStored = activePageId !== null && pages.some((p) => p.id === activePageId);
-  const effectiveId = isStored ? activePageId : firstId;
-
-  useEffect(() => {
-    if (effectiveId !== activePageId) {
-      setActivePageId(effectiveId);
-    }
-  }, [effectiveId, activePageId, setActivePageId]);
-
   // Map shadow shape to the plain PageInfo the UI expects. Re-wraps on
   // every render, but the shape is tiny and consumers memoize downstream.
-  return { pages: pages.map(pageInfo), activePageId: effectiveId };
+  return { pages: pages.map(pageInfo), activePageId };
 }

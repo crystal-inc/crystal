@@ -35,6 +35,10 @@ export function getAutoLayoutConfig(node: BaseNode): AutoLayoutConfig {
   return NODE_TYPE_CONFIG[node.type].autoLayout;
 }
 
+export function getAutoLayoutConfigByType(type: NodeType): AutoLayoutConfig {
+  return NODE_TYPE_CONFIG[type].autoLayout;
+}
+
 export function getCreationConfigByType(type: NodeType): CreationConfig {
   return NODE_TYPE_CONFIG[type].creation;
 }
