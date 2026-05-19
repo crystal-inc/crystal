@@ -1,6 +1,6 @@
 import type { InsertNodeInput, OperationResult } from '@repo/workspace/surface';
 import type { NodeId } from '@repo/engine/nodes';
-import { createNode } from '@repo/engine/nodes';
+import { createNode, DEFAULT_APPEARANCE } from '@repo/engine/nodes';
 import { useSceneStore, requireGraph } from '@/features/editor/core/stores/scene';
 import { getCurrentDoc } from '@/features/editor/core/engine/currentDoc';
 import { maybeAbsorbAfterPlace } from '@repo/engine/operations';
@@ -14,16 +14,26 @@ export async function _insertNode(
 ): Promise<OperationResult<{ nodeId: NodeId }>> {
   try {
     const scene = useSceneStore.getState();
-    const tx = input.node.components?.transform;
-    const node = createNode(input.node.type, {
-      x: tx?.x,
-      y: tx?.y,
-      width: tx?.width,
-      height: tx?.height,
-    });
+    // `transform` and `appearance` are the two always-required components on
+    // every BaseNode — they need merging-with-defaults rather than raw
+    // replacement so a caller-provided partial doesn't leave the node
+    // missing required fields.
+    //   • transform: forwarded to createNode's 2nd arg, which merges over
+    //     DEFAULT_TRANSFORM (previous version forwarded only x/y/width/height,
+    //     silently dropping rotation and any other transform field).
+    //   • appearance: explicit merge over DEFAULT_APPEARANCE (previous version
+    //     skipped it entirely, silently dropping caller-provided opacity /
+    //     visible / locked / blendMode).
+    // Other (optional) components: full replace — they're either present-and-
+    // complete or absent.
+    const c = input.node.components;
+    const node = createNode(input.node.type, c?.transform);
     if (input.node.name) node.name = input.node.name;
-    if (input.node.components) {
-      for (const [key, val] of Object.entries(input.node.components)) {
+    if (c) {
+      if (c.appearance) {
+        node.components.appearance = { ...DEFAULT_APPEARANCE, ...c.appearance };
+      }
+      for (const [key, val] of Object.entries(c)) {
         if (key === 'transform' || key === 'appearance') continue;
         (node.components as unknown as Record<string, unknown>)[key] = val;
       }
