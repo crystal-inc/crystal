@@ -1,8 +1,8 @@
-name: Bump AI submodule pointer
+name: Bump glaze-ai submodule
 
 # Fires when the glaze-ai repo pushes to main (via repository_dispatch from
-# notify-glaze.yml). Updates the .private/glaze-ai submodule pointer and
-# opens a PR.
+# notify-glaze.yml). Advances the .private/glaze-ai submodule pointer and
+# opens a PR with a compare-link + commit list for review.
 #
 # Idempotency: each bump uses a unique branch (bump-ai/<sha>). Before creating the new
 # PR, any existing open bump-ai/* PRs are closed (with their branches deleted), so only
@@ -38,6 +38,13 @@ jobs:
           token: ${{ secrets.GITHUB_TOKEN }}
           fetch-depth: 0
 
+      - name: Capture current submodule pointer (pre-bump)
+        id: old-sha
+        run: |
+          OLD=$(git rev-parse HEAD:.private/glaze-ai)
+          echo "sha=$OLD" >> "$GITHUB_OUTPUT"
+          echo "short=${OLD:0:7}" >> "$GITHUB_OUTPUT"
+
       - name: Configure git identity
         run: |
           git config user.name "glaze-sync-bot[bot]"
@@ -69,6 +76,24 @@ jobs:
               fetch origin main
           git checkout "$FULL_SHA"
 
+      - name: Compose commit list between old and new SHA
+        id: changelog
+        env:
+          OLD: ${{ steps.old-sha.outputs.sha }}
+          NEW: ${{ env.FULL_SHA }}
+        run: |
+          cd .private/glaze-ai
+          if log=$(git log --pretty=format:'- %h %s' "$OLD..$NEW" 2>/dev/null) && [ -n "$log" ]; then
+            :
+          else
+            log="_(commit list unavailable — pre-bump pointer not reachable from new tip)_"
+          fi
+          {
+            echo 'list<<EOF'
+            echo "$log"
+            echo 'EOF'
+          } >> "$GITHUB_OUTPUT"
+
       - name: Close stale bump-ai PRs
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -92,16 +117,20 @@ jobs:
           branch: bump-ai/${{ env.SHORT_SHA }}
           base: main
           add-paths: .private/glaze-ai
-          commit-message: "bump ai submodule to ${{ env.SHORT_SHA }}"
-          title: "bump ai submodule to ${{ env.SHORT_SHA }}"
+          commit-message: "chore(submodule): bump glaze-ai to ${{ env.SHORT_SHA }}"
+          title: "chore(submodule): bump glaze-ai to ${{ env.SHORT_SHA }}"
           body: |
-            Auto-generated PR. AI submodule pointer advanced to a new commit.
+            Auto-bump of `.private/glaze-ai` submodule pointer.
 
-            **New SHA**: `${{ env.FULL_SHA }}`
-            **AI source**: [view code at this commit](https://github.com/${{ vars.GLAZE_AI_REPO_NAME }}/tree/${{ env.FULL_SHA }})
+            **${{ steps.old-sha.outputs.short }} → ${{ env.SHORT_SHA }}** · [view diff](https://github.com/${{ vars.GLAZE_AI_REPO_NAME }}/compare/${{ steps.old-sha.outputs.sha }}...${{ env.FULL_SHA }})
 
-            Triggered by upstream main.
+            ### Commits in this bump
+
+            ${{ steps.changelog.outputs.list }}
+
+            ---
+            Triggered by push to `${{ vars.GLAZE_AI_REPO_NAME }}` main.
           labels: |
             automated
-            bump-ai-submodule
+            submodule-bump
           delete-branch: true
