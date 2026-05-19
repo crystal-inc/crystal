@@ -1,3 +1,4 @@
+import type * as Y from 'yjs';
 import type { Fill, Stroke, Effect, BlendMode } from '@repo/paint';
 import type { LayoutConfig, LayoutChildConfig } from '../layout/types';
 
@@ -52,18 +53,13 @@ export interface ChildrenComponent {
 }
 
 export interface TextComponent {
-  content: string;
-  fontSize: number;
-  fontFamily: string;
-  fontWeight: number;
-  lineHeight: number | 'auto';
-  letterSpacing: number;
-  paragraphSpacing: number;
-  textAlign: 'left' | 'center' | 'right';
-  verticalAlign: 'top' | 'center' | 'bottom';
-  autoResize: 'width' | 'height' | 'fixed';
-  textDecoration: 'none' | 'underline' | 'strikethrough';
-  textTransform: 'none' | 'uppercase' | 'lowercase' | 'capitalize';
+  // Container-level — applies to the whole bounding box, never per-range
+  autoResize: 'auto-width' | 'auto-height' | 'fixed';
+  verticalAlign: 'top' | 'middle' | 'bottom';
+  maxLines: number | null;
+
+  // PM document — paragraphs, lists, text-runs with marks
+  doc: Y.XmlFragment;
 }
 
 export interface PointsComponent {
