@@ -19,7 +19,7 @@ apps/desktop          Electron wrapper for the web app
 @repo/eslint-config      Shared ESLint config
 
 @repo/ai              AI experiment platform — bridge, runtime (kinds/behaviors/store/commands),
-                      dev panel, LLM adapters, Vite proxy. Lives in `.private/designer-ai` as
+                      dev panel, LLM adapters, Vite proxy. Lives in `.private/glaze-ai` as
                       a separate sub-monorepo (private git submodule). Consumed by apps/web
                       via installAi(surface, { providers }). Workspace surface knows nothing about it.
 ```
@@ -36,7 +36,7 @@ Dependencies flow downward. No package imports upward. `@repo/engine` has zero f
 | `@repo/renderer` | `CanvasEngine` orchestrator, plugin-based systems/interactions/renderers, per-node-type shape classes, `DirtyTracker` polling, `PresenceProvider` for gesture previews. |
 | `@repo/ui-kit` | Glass morphism containers, scrub input, color picker, drag system. Pure presentational — no state management. |
 | `apps/web` | Three-layer UI architecture (core hooks / compound components / templates), Zustand stores for per-user session state, React context for the `WorkspaceDoc`, variables UI, workspace picker. |
-| `@repo/ai` | Bridge contract consuming a `WorkspaceSurface`, experiment runtime with the kind × behavior plugin framework (toggle + choice kinds, cache + fake behaviors, generic KV store, programmatic command channel), tabbed dev panel (Experiments / Active / Records / Commands), LLM adapters, `installAi(surface, { providers })` entry, `aiProxy` Vite plugin, `aiProviderKeysSchema` Zod helper for hosts that want a typed provider-key parse step. Lives in `.private/designer-ai`. |
+| `@repo/ai` | Bridge contract consuming a `WorkspaceSurface`, experiment runtime with the kind × behavior plugin framework (toggle + choice kinds, cache + fake behaviors, generic KV store, programmatic command channel), tabbed dev panel (Experiments / Active / Records / Commands), LLM adapters, `installAi(surface, { providers })` entry, `aiProxy` Vite plugin, `aiProviderKeysSchema` Zod helper for hosts that want a typed provider-key parse step. Lives in `.private/glaze-ai`. |
 
 ## Key architectural patterns
 
@@ -64,7 +64,7 @@ Every undoable write goes through `await doc.atomic('Action name', fn)`. `fn` ca
 
 ### AI lives in a private sub-monorepo
 
-`@repo/ai` is a sub-monorepo in `.private/designer-ai` — its own pnpm workspace, its own Turborepo pipeline, its own README. It depends on `@repo/workspace`'s surface contract but the surface itself stays pure workspace-domain (scene / selection / viewport / page / tool / awareness / variables — no commands, no AI). `apps/web` wires the two together at workspace bootstrap: a local `installAiFromEnv(surface)` helper maps `VITE_*_API_KEY` env vars to `@repo/ai`'s `AiProviders` shape and calls `installAi(surface, { providers })`. The library never sees Vite-specific names — apps can source keys from env, a server response, or a secrets manager. A conditional mount (`{env.MODE !== 'production' && <AiDevPanel />}`) renders the dev panel. A post-commit hook in this repo auto-bumps the submodule pointer whenever the AI side advances, so the host history stays in lock-step.
+`@repo/ai` is a sub-monorepo in `.private/glaze-ai` — its own pnpm workspace, its own Turborepo pipeline, its own README. It depends on `@repo/workspace`'s surface contract but the surface itself stays pure workspace-domain (scene / selection / viewport / page / tool / awareness / variables — no commands, no AI). `apps/web` wires the two together at workspace bootstrap: a local `installAiFromEnv(surface)` helper maps `VITE_*_API_KEY` env vars to `@repo/ai`'s `AiProviders` shape and calls `installAi(surface, { providers })`. The library never sees Vite-specific names — apps can source keys from env, a server response, or a secrets manager. A conditional mount (`{env.MODE !== 'production' && <AiDevPanel />}`) renders the dev panel. A post-commit hook in this repo auto-bumps the submodule pointer whenever the AI side advances, so the host history stays in lock-step.
 
 ## Stack
 
@@ -108,8 +108,8 @@ Each package has a technical README with folder layout, public API, and house ru
 - [`packages/shared`](packages/shared/README.md)
 - [`apps/web`](apps/web/README.md)
 - [`apps/desktop`](apps/desktop/README.md)
-- [`.private/designer-ai`](.private/designer-ai/README.md) — AI sub-monorepo (`@repo/ai`)
-- [`.private/designer-ai/packages/ai`](.private/designer-ai/packages/ai/README.md) — `@repo/ai` package reference
+- [`.private/glaze-ai`](.private/glaze-ai/README.md) — AI sub-monorepo (`@repo/ai`)
+- [`.private/glaze-ai/packages/ai`](.private/glaze-ai/packages/ai/README.md) — `@repo/ai` package reference
 
 ## House rules
 
