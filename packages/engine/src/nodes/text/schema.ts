@@ -33,4 +33,20 @@ const baseNodes: Record<string, NodeSpec> = {
   },
 };
 
-export const textSchema = new Schema({ nodes: baseNodes });
+const markAttrs = (defaultValue: unknown) => ({
+  value: { default: defaultValue },
+  variableRef: { default: null as string | null },
+});
+
+const marks = {
+  fontSize:       { attrs: markAttrs(16) },
+  fontFamily:     { attrs: markAttrs('Inter') },
+  fontWeight:     { attrs: markAttrs(400) },
+  color:          { attrs: markAttrs('#000000') },
+  lineHeight:     { attrs: markAttrs('auto') },
+  letterSpacing:  { attrs: markAttrs(0) },
+  textDecoration: { attrs: markAttrs('none') },
+  textTransform:  { attrs: markAttrs('none') },
+};
+
+export const textSchema = new Schema({ nodes: baseNodes, marks });
