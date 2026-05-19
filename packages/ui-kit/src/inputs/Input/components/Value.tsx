@@ -1,9 +1,13 @@
-import { useState, useRef, useEffect } from 'react';
+import { useState, useRef, useEffect, type InputHTMLAttributes } from 'react';
 import { useInputContext } from '../context';
+import { Popover } from '../../../containers/Popover';
 
-export function Value() {
-  const { state, actions } = useInputContext();
+type ValueProps = Omit<InputHTMLAttributes<HTMLInputElement>, 'value' | 'onChange' | 'type'>;
+
+export function Value(props: ValueProps) {
+  const { state, actions, meta } = useInputContext();
   const [editValue, setEditValue] = useState('');
+  const [focused, setFocused] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
   const editValueRef = useRef(editValue);
   editValueRef.current = editValue;
@@ -20,9 +24,50 @@ export function Value() {
     return () => commitRef.current(editValueRef.current);
   }, [state.editing]);
 
+  if (state.mixed) {
+    return (
+      <>
+        <input
+          {...props}
+          ref={inputRef}
+          type="text"
+          value={editValue}
+          placeholder="Mixed"
+          onChange={(e) => setEditValue(e.target.value)}
+          onFocus={() => setFocused(true)}
+          onBlur={() => {
+            setFocused(false);
+            if (editValue !== '') {
+              actions.commitEdit(editValue);
+              setEditValue('');
+            }
+          }}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter') {
+              actions.commitEdit(editValue);
+              setEditValue('');
+              (e.currentTarget as HTMLInputElement).blur();
+            }
+            if (e.key === 'Escape') {
+              setEditValue('');
+              (e.currentTarget as HTMLInputElement).blur();
+            }
+          }}
+          className="flex-1 min-w-0 bg-transparent border-none focus:outline-none text-foreground-secondary text-right text-[11px] placeholder:text-foreground-muted"
+        />
+        {focused && meta.mixedDetails && inputRef.current ? (
+          <Popover anchor={inputRef.current} onClose={() => setFocused(false)} focusTransparent>
+            {meta.mixedDetails}
+          </Popover>
+        ) : null}
+      </>
+    );
+  }
+
   if (state.editing) {
     return (
       <input
+        {...props}
         ref={inputRef}
         type="text"
         value={editValue}
@@ -44,12 +89,17 @@ export function Value() {
   };
 
   return (
-    <button
-      type="button"
+    <input
+      {...props}
+      type="text"
+      readOnly
+      value={state.displayValue}
+      onFocus={startEditing}
       onClick={startEditing}
-      className="flex-1 min-w-0 text-right text-foreground-secondary cursor-text truncate bg-transparent border-none text-[11px] tabular-nums"
-    >
-      {state.displayValue}
-    </button>
+      onChange={() => {
+        /* read-only — intercepted into edit-mode via onFocus */
+      }}
+      className="flex-1 min-w-0 text-right text-foreground-secondary cursor-text truncate bg-transparent border-none text-[11px] tabular-nums focus:outline-none"
+    />
   );
 }
