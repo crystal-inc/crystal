@@ -59,14 +59,19 @@ export function LayersRow({ nodeId, depth, isDropTarget }: LayersRowProps) {
       onClick={handleClick}
       onMouseEnter={() => setHovered(nodeId)}
       onMouseLeave={() => setHovered(null)}
-      className={`flex items-center gap-1.5 w-full text-left py-1.5 px-2 rounded-lg cursor-pointer transition-all duration-150 text-[11px] ${
+      className={`flex items-center gap-1.5 w-full text-left h-7 pr-3 rounded-md cursor-pointer transition-colors text-[11px] text-foreground ${
         isDropTarget
           ? 'ring-1 ring-inset ring-primary bg-primary/8 text-primary'
           : isSelected
-            ? 'bg-primary/8 text-primary font-medium'
-            : 'text-foreground-secondary hover:bg-surface-hover hover:text-foreground'
+            ? ''
+            : 'hover:bg-foreground/4'
       } ${!isVisible ? 'opacity-50' : ''}`}
-      style={{ paddingLeft: `${depth * 16 + 8}px` }}
+      style={{
+        paddingLeft: `${depth * 16 + 12}px`,
+        ...(isSelected && !isDropTarget
+          ? { background: 'var(--panel-input-bg)', border: '0.5px solid rgba(0,0,0,0.03)' }
+          : null),
+      }}
     >
       {hasChildren ? (
         <span
@@ -79,7 +84,7 @@ export function LayersRow({ nodeId, depth, isDropTarget }: LayersRowProps) {
         >
           <ChevronDown
             size={9}
-            className={`text-foreground-muted transition-transform duration-150 ${isCollapsed ? '-rotate-90' : ''}`}
+            className={`transition-transform duration-150 ${isSelected ? '' : 'text-foreground-muted'} ${isCollapsed ? '-rotate-90' : ''}`}
           />
         </span>
       ) : (
@@ -88,7 +93,7 @@ export function LayersRow({ nodeId, depth, isDropTarget }: LayersRowProps) {
       {(() => {
         const { icon: Icon, props: iconProps } = getNodeIcon(node)
         return (
-          <span className={`shrink-0 ${isSelected ? 'text-primary/60' : 'text-foreground-muted'}`}>
+          <span className={`shrink-0 ${isSelected ? '' : 'text-foreground-muted'}`}>
             <Icon size={12} {...iconProps} />
           </span>
         )
