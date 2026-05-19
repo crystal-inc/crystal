@@ -10,12 +10,12 @@ SYMLINK_TARGET="../.private/glaze-ai/packages/ai"
 
 cd "$(git rev-parse --show-toplevel)"
 
-# Prevent recursive submodule operations. AI repo has a back-submodule to designer
-# for standalone use; we don't want that initialized inside designer's context.
+# Prevent recursive submodule operations. AI repo has a back-submodule to glaze
+# for standalone use; we don't want that initialized inside glaze's context.
 git config submodule.recurse false
 
 # Make git status ignore working tree changes inside the AI submodule — only SHA
-# changes (real pointer bumps) get reported in designer's status output.
+# changes (real pointer bumps) get reported in glaze's status output.
 git config -f .gitmodules submodule."$SUBMODULE_PATH".ignore dirty
 git config submodule."$SUBMODULE_PATH".ignore dirty
 
@@ -23,7 +23,7 @@ git config submodule."$SUBMODULE_PATH".ignore dirty
 git submodule update --init "$SUBMODULE_PATH"
 
 # Remove AI's nested back-submodule clone if it exists (e.g. from a previous
-# --recursive run). Designer IS the superproject, so AI's back-reference is
+# --recursive run). Glaze IS the superproject, so AI's back-reference is
 # redundant locally.
 NESTED_BACKMODULE="$SUBMODULE_PATH/.private/glaze"
 if [ -d "$NESTED_BACKMODULE" ] || [ -L "$NESTED_BACKMODULE" ]; then
@@ -46,7 +46,7 @@ if [ "$AI_PKG_NAME" != "@repo/ai" ]; then
   exit 1
 fi
 
-# Expose AI package to designer's workspace via a relative symlink (pnpm picks
+# Expose AI package to glaze's workspace via a relative symlink (pnpm picks
 # it up automatically through the existing 'packages/*' glob in pnpm-workspace.yaml).
 if [ ! -L "$SYMLINK_PATH" ]; then
   echo "→ Creating symlink $SYMLINK_PATH → $SYMLINK_TARGET"
@@ -95,7 +95,7 @@ pnpm sync:rules
 EOF
 chmod +x "$POST_CHECKOUT_HOOK"
 
-# Wire everything via pnpm — designer's packages/* glob resolves the symlink
+# Wire everything via pnpm — glaze's packages/* glob resolves the symlink
 # and finds @repo/ai. Symlinks @repo/typescript-config + @repo/eslint-config
 # into packages/ai/node_modules/@repo/ for AI's tsconfig + eslint config extends.
 echo "→ Running pnpm install"
