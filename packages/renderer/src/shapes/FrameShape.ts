@@ -1,15 +1,22 @@
-import { Graphics, Text } from 'pixi.js';
+import type { Graphics, Text } from 'pixi.js';
 import type { BaseNode } from '@repo/engine/nodes';
 import type { EngineContext } from '../core/EnginePlugin';
 import { BaseShape } from './BaseShape';
-import { drawRoundedRect, insetRadii, attachContainerLabel, syncContainerLabel } from './helpers';
+import {
+  attachContainerLabel,
+  drawRoundedRect,
+  insetRadii,
+  syncContainerLabel,
+  syncContainerLabelViewport,
+} from './helpers';
+import { CONTAINER_LABEL_COLOR } from '../config';
 import { ClipRegion } from '../traits/ClipRegion';
 import { DashedBorder } from '../traits/DashedBorder';
 
 export class FrameShape extends BaseShape {
-  private label: Text;
   private clipRegion: ClipRegion;
   private dashedBorder: DashedBorder;
+  private label: Text;
 
   get childContainer() {
     return this.clipRegion.childContainer;
@@ -18,24 +25,36 @@ export class FrameShape extends BaseShape {
   constructor(node: BaseNode, context: EngineContext) {
     super(node, context);
 
-    this.label = attachContainerLabel(this.container, node);
-
     this.clipRegion = new ClipRegion(this.container);
     this.dashedBorder = new DashedBorder(this.container);
+    this.label = attachContainerLabel(this.container, node);
+  }
+
+  override isViewportScaleDependent(): boolean {
+    return true;
   }
 
   protected onCreate(): void {
-    syncContainerLabel(this.label, this.node);
     this.redraw();
     this.clipRegion.updateClip(this.node);
     this.dashedBorder.update(this.node, this.context.state.getGraph());
+    syncContainerLabel(this.label, this.node);
+    syncContainerLabelViewport(this.label, this.context.state.getViewport().scale);
   }
 
   protected onUpdate(): void {
-    syncContainerLabel(this.label, this.node);
     this.redraw();
     this.clipRegion.updateClip(this.node);
     this.dashedBorder.update(this.node, this.context.state.getGraph());
+    syncContainerLabel(this.label, this.node);
+    syncContainerLabelViewport(this.label, this.context.state.getViewport().scale);
+  }
+
+  setLabelSelected(selected: boolean): void {
+    const color = selected
+      ? this.context.state.getTheme().selectionColor
+      : CONTAINER_LABEL_COLOR;
+    this.label.style.fill = color;
   }
 
   protected onDestroy(): void {

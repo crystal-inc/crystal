@@ -61,6 +61,15 @@ export abstract class BaseShape {
     return false;
   }
 
+  /**
+   * Override in container shapes that own a label (frame, section): switch
+   * the label's color between selection-accent and the muted default. No-op
+   * for shapes without a label.
+   */
+  setLabelSelected(_selected: boolean): void {
+    // default: no label, nothing to do
+  }
+
   protected onCreate(): void { this.redraw(); }
   protected onUpdate(): void { this.redraw(); }
   protected onDestroy(): void {}

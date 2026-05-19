@@ -627,3 +627,15 @@ export function syncContainerLabel(label: Text, node: BaseNode): void {
   label.text = node.name;
   label.visible = !hasComponent(node, 'componentSet');
 }
+
+/**
+ * Keep the container label at a constant screen size regardless of zoom.
+ * Both the font size and the offset above the bounding box are in world
+ * units in the source position; this counter-scales them by 1/viewport.scale
+ * so they project to fixed screen-pixel sizes.
+ */
+export function syncContainerLabelViewport(label: Text, viewportScale: number): void {
+  const inv = 1 / viewportScale;
+  label.scale.set(inv);
+  label.y = CONTAINER_LABEL_OFFSET_Y * inv;
+}
