@@ -103,7 +103,7 @@ jobs:
               --state open \
               --label submodule-bump \
               --json number,headRefName,files \
-              --jq --arg path "$SUBMODULE_PATH" '
+              | jq -r --arg path "$SUBMODULE_PATH" '
                 .[]
                 | select(.headRefName | startswith("submodule-bump/"))
                 | select(.files | length == 1 and .[0].path == $path)
