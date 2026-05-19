@@ -255,7 +255,7 @@ Color modifiers ride on a vendor extension at `$extensions[COLOR_MODIFY_EXTENSIO
 `variables/serialization/`:
 
 - `serializeVariableStore(store)` → `SerializedVariableStore` (DTCG-flavoured JSON).
-- `deserializeIntoVariableStore(store, data)` — mutating: caller provides the destination store. The production caller (`apps/web/.../importExport.ts`) wraps this in a `doc.labeledTransact('Import variables', …)` so the whole import is one undo entry. Returns an `ImportReport` of skipped + migrated entries.
+- `deserializeIntoVariableStore(store, data)` — mutating: caller provides the destination store. The production caller (`apps/web/.../importExport.ts`) wraps this in `await doc.atomic('Import variables', …)` so the whole import is one undo entry. Returns an `ImportReport` of skipped + migrated entries.
 - `valueCodec.ts` — per-value codec (`serializeVariableValue` / `parseVariableValue` / `dtcgToInternalType` / `internalToDtcgType` / `COLOR_MODIFY_EXTENSION_KEY`).
 - `storeCodec.ts` — `flattenDTCG`, `unflattenToJSON`, store-level helpers.
 
@@ -403,7 +403,7 @@ resolveComponentHitTarget(graph, nodeId)      // bubble up hits to the nearest v
 
 ## Operations (`@repo/engine/operations`)
 
-Higher-level scene mutations composed from `SceneGraph` primitives. `wrapInContainer` and `absorbOverlappingNodes` wrap their multi-write work in `graph.batchUpdate(...)` so they emit a single shadow rebuild. `unwrapContainer` and `moveNodePreservingWorldPosition` do NOT batch internally — the caller is expected to wrap them in `doc.labeledTransact(...)` (or another outer `batchUpdate`) when single-undo-step semantics are needed.
+Higher-level scene mutations composed from `SceneGraph` primitives. `wrapInContainer` and `absorbOverlappingNodes` wrap their multi-write work in `graph.batchUpdate(...)` so they emit a single shadow rebuild. `unwrapContainer` and `moveNodePreservingWorldPosition` do NOT batch internally — the caller is expected to wrap them in `await doc.atomic(...)` (or another outer `batchUpdate`) when single-undo-step semantics are needed.
 
 ```ts
 import {
@@ -427,7 +427,7 @@ wrapInContainer(graph, nodeIds, type)   // type: 'frame' | 'section'
 
 // Promote a container's children to its parent, then remove the container.
 // Uses removeNodeOnly (not removeNode) because the byParent index is stale
-// inside a coalescing labeledTransact. Returns the promoted child ids, or
+// inside a coalescing doc.atomic. Returns the promoted child ids, or
 // null if the grandparent rejects any child via canAcceptChild.
 unwrapContainer(graph, id)  // → string[] | null
 
@@ -478,7 +478,7 @@ computeSnap(movingBounds, targets, threshold, modifiers)
 All writes route through `transact(ydoc, origin, fn)` from `crdt/transact.ts`. `origin` is how `Y.UndoManager` decides what to track:
 
 - **WorkspaceDoc instance** (`this`) — tracked by undo. Default for user-driven mutations.
-- **`LocalOrigin` with `{ kind: 'local', label, host }`** — carries a label onto the stack item. Used by `doc.labeledTransact(label, fn)`.
+- **`LocalOrigin` with `{ kind: 'local', label, host }`** — carries a label onto the stack item. Used by `doc.atomic(label, fn)`.
 - **`{ kind: 'bootstrap' }`** — NOT tracked by undo. Used by `bootstrapIfEmpty()` in the workspace.
 - **`{ kind: 'ephemeral', host }`** — NOT tracked by undo. Used for live-preview gesture writes that get rolled back and committed as a single labeled transaction on release.
 

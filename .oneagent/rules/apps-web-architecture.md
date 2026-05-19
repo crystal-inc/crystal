@@ -47,7 +47,7 @@ src/
 │   │   │   ├── hooks/              — domain hooks (components never import stores directly)
 │   │   │   │   ├── useSelection.ts, useTool.ts, useToolShortcuts.ts, useViewport.ts, useTheme.ts
 │   │   │   │   ├── useScene.ts     — useSceneActions / useSceneWithStructure / useSceneWithVersion
-│   │   │   │   ├── usePage.ts      — page CRUD via doc.labeledTransact
+│   │   │   │   ├── usePage.ts      — page CRUD via doc.atomic
 │   │   │   │   ├── useEditing.ts   — text-editing state hooks
 │   │   │   │   └── useWorkspace.ts — workspace + cross-workspace index
 │   │   │   ├── operations/         — pure surface ops (typed input + OperationResult envelope, no UI state reads)
@@ -171,7 +171,7 @@ Zustand stores + WorkspaceDoc
     @repo/renderer  ──►  @repo/engine types
 ```
 
-`stateProvider.getGraph()` returns the active page's SceneGraph (from the `core/stores/scene.ts` shim, which re-points on page switch). Writes flow back through `stateProvider.commit(label, fn)` which routes to `doc.labeledTransact(...)` via `currentDoc.ts`. `core/engine/currentDoc.ts` is a module-level `WorkspaceDoc | null` set during bootstrap.
+`stateProvider.getGraph()` returns the active page's SceneGraph (from the `core/stores/scene.ts` shim, which re-points on page switch). Writes flow back through `stateProvider.commit(label, fn)` which routes to `doc.atomic(...)` via `currentDoc.ts`. `core/engine/currentDoc.ts` is a module-level `WorkspaceDoc | null` set during bootstrap.
 
 ## Undo with selection sidecar
 
@@ -233,10 +233,10 @@ The frame tool has a `slice` sub-tool (`S` shortcut) that draws a marker-only no
 
 `ui/editor/canvas/canvas-context-menu/` is a compound component (`CanvasContextMenu.Root`, `.Trigger`, `.Content`, plus per-action items) wired by `ui/editor/components/Canvas.tsx`. The provider derives `state`, `actions`, and `meta` from the current selection — each action item self-gates on its eligibility flag in `meta`. Every action operates on the full multi-selection (not just a single node), and shows when every selected node satisfies its predicate:
 
-- **Wrap in frame** — no `rootOnly` nodes in the selection (slice excluded). Calls `wrapInContainer(graph, [...selectedIds], 'frame')` inside a `doc.labeledTransact`.
+- **Wrap in frame** — no `rootOnly` nodes in the selection (slice excluded). Calls `wrapInContainer(graph, [...selectedIds], 'frame')` inside `await doc.atomic(...)`.
 - **Convert to section** — every selected node is a frame AND every conversion is parent-legal (section's `allowedParentTypes: ['section']`). Flips `type: 'frame' → 'section'` in place via `convertNodeType` — all components (fills, strokes, transform, …) are preserved.
 - **Convert to frame** — every selected node is a section. Inverse of the above.
-- **Ungroup** — every selected node is `unwrappable` (frame or section). Delegates to `unwrapContainerFromSelection()` in `core/operations/interactive/`, which calls the canonical `unwrapContainer({ nodeIds })` surface op (multi-target: loops engine primitive + filters by `unwrappable`) inside a single `doc.labeledTransact('Ungroup', …)`. Empty containers unwrap to nothing — they just disappear.
+- **Ungroup** — every selected node is `unwrappable` (frame or section). Delegates to `unwrapContainerFromSelection()` in `core/operations/interactive/`, which calls the canonical `unwrapContainer({ nodeIds })` surface op (multi-target: loops engine primitive + filters by `unwrappable`) inside `await doc.atomic('Ungroup', …)`. Empty containers unwrap to nothing — they just disappear.
 
 When no action is eligible, the right-click is intercepted in the capture phase (`Trigger`'s `onContextMenuCapture`) so the empty menu never opens.
 
@@ -256,18 +256,19 @@ When no action is eligible, the right-click is intercepted in the capture phase 
 - **mode-switcher/** — persistent bar above the canvas, switches active mode per collection.
 - **shared/** — hooks (`useVariables`, `useNodeVariableBindings`, `useDetachOnEdit`, `useModeOverrides`, `useApplyVariable`, `useStableTargetKey`, `useVariablePicker`), components, domain helpers, operations. Variable values store source strings (engine: `AnyVariableValue` / `PrimitiveVariableValue<T>`), so editors send raw strings — `parseSource` dispatches at resolve time and `narrowDimension` handles `rem`/`em`/`%` unit conversion downstream.
 
-All variable writes route through `doc.labeledTransact(...)` so rename/bind/unbind become single undo steps. The `rename-with-consumers` operation (`shared/operations/renameConsumers.ts`) rewrites every `{ref}` and `$ref` reference in other variables AND every node binding inside one transaction (delegates to engine's `rewriteRefsInVariableValue`).
+All variable writes route through `await doc.atomic(...)` so rename/bind/unbind become single undo steps. The `rename-with-consumers` operation (`shared/operations/renameConsumers.ts`) rewrites every `{ref}` and `$ref` reference in other variables AND every node binding inside one atomic action (delegates to engine's `rewriteRefsInVariableValue`).
 
 Type vocabulary in the picker is grouped: **Color**, **Dimension** (sizing / spacing / borderRadius / borderWidth / dimension), **Typography** (fontSize / lineHeight / letterSpacing / paragraphSpacing / paragraphIndent / fontFamily / fontWeight / textCase / textDecoration), **Composite** (typography / boxShadow / border), **Other** (string / number / boolean / opacity / asset). Scope picker is per-type — only scopes the engine recognises for the type appear, with `NONE` (no restriction) and `ALL_SCOPES` (every applicable slot) leading the list.
 
 ## House rules
 
 - Components never import from `core/stores/` directly — use a hook in `core/hooks/` (or the property hooks in `ui/properties/hooks/`).
-- Writes that should be undoable go through `doc.labeledTransact('Action name', fn)`. Don't write directly to `sceneGraph.updateComponent` without a label — that produces unlabeled undo items.
+- Writes that should be undoable go through `await doc.atomic('Action name', fn)`. Don't write directly to `sceneGraph.updateComponent` without a label — that produces unlabeled undo items.
 - Gestures write to presence during drag, commit on pointerup via `state.commit(label, fn)`. Don't write to the graph per frame.
 - No re-export bridges between packages. Import `BaseNode` from `@repo/engine/nodes`, `SceneGraph` from `@repo/engine/scene`, `RGBA` from `@repo/paint`.
 - Compound namespaces are the import surface for UI code (`Editor.Shell`, `Toolbar.Button`) — avoid pulling internals (`editor/components/Shell.tsx`) directly.
 - React 19 conventions: `use()` for context, ref as a regular prop, no `forwardRef`.
+- **`_op` / `op` convention for canonical operations** — each surface op in `core/operations/` is split into two exports: `_op(input)` (pure internal logic, may be imported by sibling operation files for composition) and `op(input)` (public entry point, wraps `_op` in `await doc.atomic(...)`). Exception: `createInstance.ts` keeps `createInstanceSync` (public sync) + `createInstance` (public async) because the renderer adapter requires the synchronous form.
 
 ## Testing
 
