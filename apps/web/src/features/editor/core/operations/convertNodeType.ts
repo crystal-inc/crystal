@@ -1,7 +1,10 @@
 import type { ConvertNodeTypeInput, OperationResult } from '@repo/workspace/surface';
 import { requireGraph } from '@/features/editor/core/stores/scene';
 import { getCurrentDoc } from '@/features/editor/core/engine/currentDoc';
-import { convertNodeType as engineConvertNodeType } from '@repo/engine/operations';
+import {
+  convertNodeType as engineConvertNodeType,
+  canConvertNodeType,
+} from '@repo/engine/operations';
 
 /**
  * Internal logic for convertNodeType — pure work, no atomic boundary.
@@ -10,10 +13,18 @@ import { convertNodeType as engineConvertNodeType } from '@repo/engine/operation
 async function _convertNodeType(input: ConvertNodeTypeInput): Promise<OperationResult> {
   try {
     const graph = requireGraph();
+    // Atomicity: pre-validate every id before mutating. Surface ops return
+    // OperationResult rather than throw, so a mid-loop `return { ok: false }`
+    // would NOT trigger the atomic's rollback — `attachAtomic` would see a
+    // resolved promise and commit the partial state. Validate-then-mutate
+    // makes "all-pass-or-no-mutate" hold without relying on rollback.
     for (const id of input.nodeIds) {
-      if (!engineConvertNodeType(graph, id, input.targetType)) {
+      if (!canConvertNodeType(graph, id, input.targetType)) {
         return { ok: false, error: { code: 'convert-failed', message: `Conversion of ${id} blocked by parent constraints` } };
       }
+    }
+    for (const id of input.nodeIds) {
+      engineConvertNodeType(graph, id, input.targetType);
     }
     return { ok: true };
   } catch (e) {
