@@ -28,11 +28,12 @@ import {
   AppearanceInputs,
   ArrowheadInputs,
   ImageInputs,
-  BackgroundInputs,
+  PageSection,
+  VariablesSection,
+  PreferencesSection,
   PathEditSection,
   ComponentSection,
   ModeOverrideSection,
-  AutoLayoutSection,
   LayoutChildInputs,
 } from '@/features/editor/ui/properties/sections'
 
@@ -57,10 +58,15 @@ export function PrimaryPropertiesPanel() {
           <FramePresetsGrid />
         </div>
       );
+    // Document-level inspector. Sections mirror the selected-node panel
+    // grammar (Section + chevron + optional action), so empty state and
+    // selected state feel like one coherent system.
     return (
-      <div className='pt-3'>
-        <BackgroundInputs />
-      </div>
+      <Properties.Stack>
+        <PageSection />
+        <VariablesSection />
+        <PreferencesSection />
+      </Properties.Stack>
     );
   }
 
@@ -84,7 +90,6 @@ export function PrimaryPropertiesPanel() {
       <ComponentSection nodeId={node.id} />
       <TransformInputs nodeId={node.id} />
       <LayoutChildInputs nodeId={node.id} />
-      {node.type === 'frame' && <AutoLayoutSection nodeId={node.id} />}
       {hasFill(node) && <FillInputs nodeId={node.id} />}
       {hasStroke(node) && <StrokeInputs nodeId={node.id} />}
       {hasCornerRadius(node) && <CornerRadiusInputs nodeId={node.id} />}

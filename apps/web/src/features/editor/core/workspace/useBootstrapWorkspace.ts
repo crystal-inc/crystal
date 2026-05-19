@@ -110,12 +110,14 @@ async function bootstrapWorkspace(workspaceId: string): Promise<BootContext> {
 
     const sceneSync = attachActivePageScene(doc, firstPage);
     const pruningSync = attachPagesPruning(doc);
+    const activePageGuard = attachActivePageGuard(doc);
 
     return {
       doc,
       dispose: () => {
         sceneSync();
         pruningSync();
+        activePageGuard();
         setCurrentDoc(null);
         useActivePageStore.getState().setActivePageId(null);
         // Fire-and-forget: IDB teardown is async but we don't need to block
@@ -220,4 +222,23 @@ function attachPagesPruning(doc: WorkspaceDoc): () => void {
     for (const unsub of pruningByPageId.values()) unsub();
     pruningByPageId.clear();
   };
+}
+
+/**
+ * Keep `useActivePageStore.activePageId` valid against the doc's live page
+ * list. Fires on any page add/remove: if the stored id no longer points at a
+ * real page (multiplayer deletion, undo bringing back a removal, etc.), falls
+ * back to the first available page. Centralizes the self-correcting logic
+ * here so consumers can read the store directly without each one having to
+ * defend against staleness via useEffect.
+ */
+function attachActivePageGuard(doc: WorkspaceDoc): () => void {
+  return doc.subscribePages(() => {
+    const pages = doc.getPages();
+    const { activePageId, setActivePageId } = useActivePageStore.getState();
+    const isValid = activePageId !== null && pages.some((p) => p.id === activePageId);
+    if (isValid) return;
+    const fallback = pages[0]?.id ?? null;
+    if (fallback !== activePageId) setActivePageId(fallback);
+  });
 }

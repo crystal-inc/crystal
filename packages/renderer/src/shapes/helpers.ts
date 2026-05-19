@@ -445,6 +445,7 @@ export function applyTransform(container: Container, node: BaseNode): void {
   container.pivot.set(t.width / 2, t.height / 2);
   container.position.set(t.x + t.width / 2, t.y + t.height / 2);
   container.rotation = (t.rotation * Math.PI) / 180;
+  container.scale.set(t.flipHorizontal ? -1 : 1, t.flipVertical ? -1 : 1);
   container.alpha = a.opacity;
   container.visible = a.visible;
   applyBlendMode(container, node);
@@ -625,4 +626,16 @@ export function attachContainerLabel(parent: Container, node: BaseNode): Text {
 export function syncContainerLabel(label: Text, node: BaseNode): void {
   label.text = node.name;
   label.visible = !hasComponent(node, 'componentSet');
+}
+
+/**
+ * Keep the container label at a constant screen size regardless of zoom.
+ * Both the font size and the offset above the bounding box are in world
+ * units in the source position; this counter-scales them by 1/viewport.scale
+ * so they project to fixed screen-pixel sizes.
+ */
+export function syncContainerLabelViewport(label: Text, viewportScale: number): void {
+  const inv = 1 / viewportScale;
+  label.scale.set(inv);
+  label.y = CONTAINER_LABEL_OFFSET_Y * inv;
 }

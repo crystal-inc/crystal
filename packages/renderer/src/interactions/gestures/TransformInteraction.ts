@@ -12,6 +12,7 @@ import {
 import type { Point, HandlePosition, TransformSnapshot } from '@repo/engine/geometry';
 import { computeResizeSnap, getFreeEdges, getSnapTargets, SNAP_THRESHOLD } from '@repo/engine/snapping';
 import { hasComponent } from '@repo/engine/nodes';
+import { getNodeAutoLayout } from '@repo/engine/layout';
 import type { EngineContext } from '../../core/EnginePlugin';
 import type { NodeTransformOverride } from '../../core/PresenceProvider';
 import type { CanvasInteraction } from '../CanvasInteraction';
@@ -301,7 +302,7 @@ export class TransformInteraction implements CanvasInteraction {
       const node = graph.getNode(id);
       if (!node) continue;
       const parentNode = node.parentId ? graph.getNode(node.parentId) : null;
-      const parentLayout = parentNode?.components.children?.layout;
+      const parentLayout = parentNode ? getNodeAutoLayout(parentNode) : null;
       if (!parentLayout) continue;
       const lc = node.components.layoutChild;
       if (!lc) continue;
@@ -393,7 +394,7 @@ export class TransformInteraction implements CanvasInteraction {
             // Manual resize of an auto-layout frame switches the affected
             // axes to 'fixed' — otherwise the next AutoLayoutSystem tick
             // would hug the size back and ignore the user's drag.
-            const layout = node.components.children?.layout;
+            const layout = getNodeAutoLayout(node);
             if (layout) {
               const patch: Partial<typeof layout> = {};
               if (partial.width !== undefined && layout.widthSizing !== 'fixed') {

@@ -63,6 +63,8 @@ import {
   TEXT_PARAGRAPH_SPACING,
   TEXT_TRANSFORM,
   TEXT_VERTICAL_ALIGN,
+  TRANSFORM_FLIP_HORIZONTAL,
+  TRANSFORM_FLIP_VERTICAL,
   TRANSFORM_HEIGHT,
   TRANSFORM_ROTATION,
   TRANSFORM_WIDTH,
@@ -1023,6 +1025,8 @@ function writeTransform(
   yNode.set(TRANSFORM_WIDTH, r.width);
   yNode.set(TRANSFORM_HEIGHT, r.height);
   yNode.set(TRANSFORM_ROTATION, r.rotation);
+  yNode.set(TRANSFORM_FLIP_HORIZONTAL, r.flipHorizontal ?? false);
+  yNode.set(TRANSFORM_FLIP_VERTICAL, r.flipVertical ?? false);
 }
 
 function writeAppearance(
@@ -1160,6 +1164,8 @@ function writeTransformPartial(
   if (r.width !== undefined) yNode.set(TRANSFORM_WIDTH, r.width);
   if (r.height !== undefined) yNode.set(TRANSFORM_HEIGHT, r.height);
   if (r.rotation !== undefined) yNode.set(TRANSFORM_ROTATION, r.rotation);
+  if (r.flipHorizontal !== undefined) yNode.set(TRANSFORM_FLIP_HORIZONTAL, r.flipHorizontal);
+  if (r.flipVertical !== undefined) yNode.set(TRANSFORM_FLIP_VERTICAL, r.flipVertical);
 }
 
 function writeAppearancePartial(

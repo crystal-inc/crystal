@@ -43,7 +43,7 @@ export function StrokeInputs({ nodeId }: { nodeId: string }) {
           />
         ))}
         {strokes.length === 0 && (
-          <span className="text-[11px] text-foreground-muted italic opacity-60">No strokes</span>
+          <div className="flex items-center h-7 text-[11px] text-foreground-muted italic opacity-60">No strokes</div>
         )}
       </Properties.Stack>
     </Properties.Section>

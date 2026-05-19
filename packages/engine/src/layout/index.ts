@@ -3,3 +3,4 @@ export * from './computeLayout';
 export * from './resolveAutoLayout';
 export * from './defaults';
 export * from './inference';
+export * from './access';

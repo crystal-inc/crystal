@@ -20,7 +20,7 @@ export function PickerVariableList({ groups, onSelect }: PickerVariableListProps
     <div className="overflow-y-auto max-h-[200px]">
       {groups.map((group) => (
         <div key={group.setId}>
-          <div className="px-3 py-1 text-[10px] font-medium text-[var(--foreground-muted)] uppercase tracking-wider">
+          <div className="px-3 py-1 text-[10px] font-medium text-[var(--foreground-muted)]">
             {group.setName}
           </div>
           {group.variables.map(({ path, variable }) => (

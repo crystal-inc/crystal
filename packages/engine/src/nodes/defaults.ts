@@ -1,4 +1,18 @@
-import type { NodeComponents } from './types';
+import type { NodeComponents, NodeType } from './types';
+
+/** Human-readable default names shown in the layers panel + property header. */
+export const DEFAULT_NODE_NAMES: Record<NodeType, string> = {
+  rect: 'Rectangle',
+  ellipse: 'Ellipse',
+  frame: 'Frame',
+  text: 'Text',
+  line: 'Line',
+  arrow: 'Arrow',
+  image: 'Image',
+  path: 'Path',
+  slice: 'Slice',
+  section: 'Section',
+};
 
 const DEFAULT_TRANSFORM = {
   x: 0,

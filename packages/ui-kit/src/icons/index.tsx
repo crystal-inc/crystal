@@ -55,6 +55,32 @@ export function SmoothingIcon(): JSX.Element {
   );
 }
 
+// --- Padding side icons (square outline + one bold side) ---
+
+type Side = 'top' | 'right' | 'bottom' | 'left';
+
+const SIDE_LINE: Record<Side, { x1: number; y1: number; x2: number; y2: number }> = {
+  top:    { x1: 4,  y1: 4,  x2: 20, y2: 4 },
+  right:  { x1: 20, y1: 4,  x2: 20, y2: 20 },
+  bottom: { x1: 4,  y1: 20, x2: 20, y2: 20 },
+  left:   { x1: 4,  y1: 4,  x2: 4,  y2: 20 },
+};
+
+function PaddingSideIcon({ side }: { side: Side }): JSX.Element {
+  const { x1, y1, x2, y2 } = SIDE_LINE[side];
+  return (
+    <svg width={12} height={12} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeLinecap="round">
+      <rect x="4" y="4" width="16" height="16" strokeWidth={1.25} opacity={0.35} />
+      <line x1={x1} y1={y1} x2={x2} y2={y2} strokeWidth={3} />
+    </svg>
+  );
+}
+
+export const PaddingTopIcon = (): JSX.Element => <PaddingSideIcon side="top" />;
+export const PaddingRightIcon = (): JSX.Element => <PaddingSideIcon side="right" />;
+export const PaddingBottomIcon = (): JSX.Element => <PaddingSideIcon side="bottom" />;
+export const PaddingLeftIcon = (): JSX.Element => <PaddingSideIcon side="left" />;
+
 // --- Stroke Icons ---
 
 export function StrokeWidthIcon(): JSX.Element {

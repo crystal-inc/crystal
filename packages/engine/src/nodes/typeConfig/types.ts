@@ -44,6 +44,11 @@ export interface GeometryConfig {
 export interface AutoLayoutConfig {
   /** Participates in flex-style auto-layout flow when nested in a flow frame. */
   participates: boolean;
+  /** This type can host an auto-layout configuration on itself
+   *  (i.e. `node.components.children.layout` may be written). Distinct from
+   *  `parenting.acceptsChildren` — section accepts children but does not host
+   *  auto-layout. Read via `getAutoLayoutConfig(node).hosts`. */
+  hosts: boolean;
 }
 
 export interface CreationConfig {

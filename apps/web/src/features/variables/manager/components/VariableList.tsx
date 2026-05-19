@@ -22,6 +22,10 @@ interface VariableListProps {
   searchQuery?: string;
   /** When true, only zero-usage variables are shown. */
   onlyUnused?: boolean;
+  /** When true, type groups with no variables are still rendered (with a
+   *  `+` action). When false, only non-empty groups appear. Controlled at
+   *  the manager-toolbar level. */
+  showEmptyGroups?: boolean;
 }
 
 const INDENT_BASE = 12;
@@ -37,14 +41,12 @@ export function VariableList({
   onDeleteGroup,
   searchQuery = '',
   onlyUnused = false,
+  showEmptyGroups = true,
 }: VariableListProps) {
   const set = useVariableSet(setId ?? '');
   const usageIndex = useUsageIndex();
   const [collapsedTypes, setCollapsedTypes] = useState<Set<string>>(() => new Set());
   const [collapsedFolders, setCollapsedFolders] = useState<Set<string>>(() => new Set());
-  // Default to showing every type group — user can hide empty ones via the
-  // footer toggle if they want a tighter view.
-  const [showEmpty, setShowEmpty] = useState(true);
 
   const lowerQuery = searchQuery.toLowerCase();
 
@@ -94,7 +96,7 @@ export function VariableList({
   const toggleType = (type: string, altKey: boolean) => {
     if (altKey) {
       setCollapsedTypes((prev) => {
-        const visible = showEmpty ? VARIABLE_TYPE_ORDER : nonEmptyTypes;
+        const visible = showEmptyGroups ? VARIABLE_TYPE_ORDER : nonEmptyTypes;
         const anyExpanded = visible.some((t) => !prev.has(t));
         return anyExpanded ? new Set(visible) : new Set();
       });
@@ -111,7 +113,7 @@ export function VariableList({
     });
   };
 
-  const visibleTypes = showEmpty ? [...orderedTypes, ...emptyTypes] : orderedTypes;
+  const visibleTypes = showEmptyGroups ? [...orderedTypes, ...emptyTypes] : orderedTypes;
 
   // Only the "hide empty groups" mode can land here with nothing to render —
   // the default mode always has every type group visible.
@@ -132,59 +134,38 @@ export function VariableList({
   }
 
   return (
-    <div className="flex flex-col h-full">
-      <div className="flex-1 overflow-y-auto">
-        {visibleTypes.map((type) => {
-          const tree = treesByType.get(type) ?? [];
-          const leafCount = tree.reduce((n, node) => (node.kind === 'leaf' ? n + 1 : n), 0);
-          const collapsed = collapsedTypes.has(type);
+    <div className="flex-1 overflow-y-auto">
+      {visibleTypes.map((type) => {
+        const tree = treesByType.get(type) ?? [];
+        const leafCount = tree.reduce((n, node) => (node.kind === 'leaf' ? n + 1 : n), 0);
+        const collapsed = collapsedTypes.has(type);
 
-          return (
-            <div key={type}>
-              <VariableGroupHeader
-                label={VARIABLE_TYPE_LABELS[type]}
-                count={leafCount}
-                collapsed={collapsed}
-                onToggle={(e) => toggleType(type, e.altKey)}
-                onAdd={() => onCreateVariable?.(type)}
+        return (
+          <div key={type}>
+            <VariableGroupHeader
+              label={VARIABLE_TYPE_LABELS[type]}
+              count={leafCount}
+              collapsed={collapsed}
+              onToggle={(e) => toggleType(type, e.altKey)}
+              onAdd={() => onCreateVariable?.(type)}
+            />
+            {!collapsed && tree.length > 0 && (
+              <TreeRows
+                type={type}
+                nodes={tree}
+                allPaths={set.variables}
+                collapsedFolders={collapsedFolders}
+                onToggleFolder={toggleFolder}
+                onEditVariable={onEditVariable}
+                onDeleteVariable={onDeleteVariable}
+                onRenameGroup={onRenameGroup}
+                onDuplicateGroup={onDuplicateGroup}
+                onDeleteGroup={onDeleteGroup}
               />
-              {!collapsed && tree.length > 0 && (
-                <TreeRows
-                  type={type}
-                  nodes={tree}
-                  allPaths={set.variables}
-                  collapsedFolders={collapsedFolders}
-                  onToggleFolder={toggleFolder}
-                  onEditVariable={onEditVariable}
-                  onDeleteVariable={onDeleteVariable}
-                  onRenameGroup={onRenameGroup}
-                  onDuplicateGroup={onDuplicateGroup}
-                  onDeleteGroup={onDeleteGroup}
-                />
-              )}
-            </div>
-          );
-        })}
-      </div>
-
-      {/* Footer */}
-      <div className="flex items-center justify-between px-3 py-2 border-t border-[var(--panel-separator)]">
-        <button
-          type="button"
-          onClick={() => onCreateVariable?.('color')}
-          className="flex items-center gap-1 px-2 py-1 text-[11px] text-[var(--foreground-muted)] hover:text-[var(--foreground)] hover:bg-[var(--surface-hover)] rounded-md transition-colors"
-        >
-          <Plus size={12} />
-          Add Variable
-        </button>
-        <button
-          type="button"
-          onClick={() => setShowEmpty((v) => !v)}
-          className="px-2 py-1 text-[10px] text-[var(--foreground-muted)] hover:text-[var(--foreground)] hover:bg-[var(--surface-hover)] rounded-md transition-colors"
-        >
-          {showEmpty ? 'Hide empty groups' : 'Show empty groups'}
-        </button>
-      </div>
+            )}
+          </div>
+        );
+      })}
     </div>
   );
 }
