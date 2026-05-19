@@ -11,7 +11,7 @@ export function DocumentColors({ onSelect }: DocumentColorsProps) {
 
   return (
     <div className="flex flex-col gap-1">
-      <span className="text-[10px] text-foreground-muted uppercase">Document colors</span>
+      <span className="text-[10px] text-foreground-muted">Document colors</span>
       <div className="flex flex-wrap gap-1">
         {colors.map((color) => (
           <button

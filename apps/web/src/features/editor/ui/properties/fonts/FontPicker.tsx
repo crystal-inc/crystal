@@ -72,7 +72,7 @@ export function FontPicker({ value, onChange }: FontPickerProps) {
           <div ref={listRef} className="max-h-72 overflow-y-auto">
             {grouped.map((group) => (
               <div key={group.value}>
-                <div className="px-3 py-1.5 text-[10px] text-foreground-tertiary font-medium uppercase tracking-wider">
+                <div className="px-3 py-1.5 text-[10px] text-foreground-tertiary font-medium">
                   {group.label}
                 </div>
                 {group.fonts.map((font) => (

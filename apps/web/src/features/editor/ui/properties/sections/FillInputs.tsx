@@ -34,7 +34,7 @@ export function FillInputs({ nodeId }: { nodeId: string }) {
           />
         ))}
         {fills.length === 0 && (
-          <span className="text-[11px] text-foreground-muted italic opacity-60">No fills</span>
+          <div className="flex items-center h-7 text-[11px] text-foreground-muted italic opacity-60">No fills</div>
         )}
       </Properties.Stack>
     </Properties.Section>
