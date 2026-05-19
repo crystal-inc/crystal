@@ -8,7 +8,8 @@ import type { PathComponent, PathVertex, SubPath } from '../nodes/types';
  * Pipeline: `.transform(t)` applies the SVG transform string,
  * `.abs()` makes commands absolute, `.unarc()` converts arcs to cubics,
  * `.unshort()` expands shorthand `S`/`T` to `C`/`Q`. After this, we only
- * see `M`, `L`, `Q`, `C`, `Z` (no `H`, `V`, `A`, `S`, `T`).
+ * see `M`, `L`, `Q`, `C`, `Z`, `H`, `V` — note that `.abs()` makes commands
+ * absolute but does NOT collapse `H`/`V` to `L`. We handle them explicitly.
  *
  * `Q` segments are converted to cubic for `PathComponent`'s cubic-only model.
  */
@@ -19,7 +20,6 @@ export function convertPathD(d: string, transformStr: string, fillRule: 'nonzero
   let current: PathVertex[] | null = null;
   let lastX = 0;
   let lastY = 0;
-  let pendingHandleOut: { x: number; y: number } | null = null;
 
   function pushVertex(x: number, y: number, handleIn: { x: number; y: number } | null) {
     current!.push({
@@ -40,15 +40,16 @@ export function convertPathD(d: string, transformStr: string, fillRule: 'nonzero
         subPaths.push({ vertices: current, closed: false });
       }
       current = [];
-      pendingHandleOut = null;
       pushVertex(seg[1] as number, seg[2] as number, null);
     } else if (cmd === 'L') {
       if (!current) return;
-      if (pendingHandleOut && current.length > 0) {
-        current[current.length - 1]!.handleOut = pendingHandleOut;
-      }
-      pendingHandleOut = null;
       pushVertex(seg[1] as number, seg[2] as number, null);
+    } else if (cmd === 'H') {
+      if (!current) return;
+      pushVertex(seg[1] as number, lastY, null);
+    } else if (cmd === 'V') {
+      if (!current) return;
+      pushVertex(lastX, seg[1] as number, null);
     } else if (cmd === 'C') {
       if (!current) return;
       const [, cp1x, cp1y, cp2x, cp2y, x, y] = seg as [string, number, number, number, number, number, number];
@@ -56,7 +57,6 @@ export function convertPathD(d: string, transformStr: string, fillRule: 'nonzero
         current[current.length - 1]!.handleOut = { x: cp1x - lastX, y: cp1y - lastY };
       }
       pushVertex(x, y, { x: cp2x - x, y: cp2y - y });
-      pendingHandleOut = null;
     } else if (cmd === 'Q') {
       if (!current) return;
       const [, qcx, qcy, x, y] = seg as [string, number, number, number, number];
@@ -68,15 +68,16 @@ export function convertPathD(d: string, transformStr: string, fillRule: 'nonzero
         current[current.length - 1]!.handleOut = { x: cp1x - lastX, y: cp1y - lastY };
       }
       pushVertex(x, y, { x: cp2x - x, y: cp2y - y });
-      pendingHandleOut = null;
     } else if (cmd === 'Z' || cmd === 'z') {
       if (!current) return;
       subPaths.push({ vertices: current, closed: true });
       current = null;
-      pendingHandleOut = null;
     }
   });
 
+  // TS narrows `current` to `never` at this point because it tracks all
+  // assignments inside the iterate callback statically. The cast re-widens to
+  // the actual runtime type, which is either the open sub-path array or null.
   const tail = current as PathVertex[] | null;
   if (tail && tail.length > 0) {
     subPaths.push({ vertices: tail, closed: false });
