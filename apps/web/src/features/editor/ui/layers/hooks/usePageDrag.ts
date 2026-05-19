@@ -8,7 +8,7 @@ interface PageInfo {
 
 /** Thin wrapper over `useListReorderDrag` that adapts the page-specific order getter. */
 export function usePageDrag(
-  reorderPages: (order: string[]) => void | Promise<void>,
+  reorderPages: (order: string[]) => void,
   getPages: () => readonly PageInfo[],
 ) {
   const getOrder = useCallback(() => getPages().map((p) => p.id), [getPages])
