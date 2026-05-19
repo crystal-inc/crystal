@@ -4,8 +4,12 @@ name: Notify AI repo of new commit
 # the glaze-ai repo so its `bump-glaze-pointer.yml` workflow can update the
 # .private/glaze back-submodule pointer.
 #
-# Skip condition: commit message starts with "bump" — those are auto-bumps from
-# the reverse workflow, and dispatching them would cause an infinite ping-pong.
+# Loop guard: a push that ONLY moves the .private/glaze-ai submodule pointer
+# (an auto-bump landing) carries no information glaze-ai doesn't already
+# have, and dispatching it would cause an infinite ping-pong. We detect this
+# by net-diffing before..after and skipping when the only changed path is
+# the submodule. Any push that also touches other files (real work, even
+# bundled with a bump) still fires.
 
 on:
   push:
@@ -13,10 +17,38 @@ on:
 
 jobs:
   notify:
-    if: "!startsWith(github.event.head_commit.message, 'bump')"
     runs-on: ubuntu-latest
     steps:
+      - name: Checkout (history needed for diff)
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Skip if push only moved the submodule pointer
+        id: gate
+        env:
+          BEFORE: ${{ github.event.before }}
+          AFTER: ${{ github.sha }}
+        run: |
+          # Branch-create / force-push-from-nothing: BEFORE is 40 zeros.
+          # Treat as a real change and dispatch.
+          if [ "$BEFORE" = "0000000000000000000000000000000000000000" ]; then
+            echo "skip=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          changed=$(git diff --name-only "$BEFORE" "$AFTER")
+          echo "Files changed in push:"
+          printf '%s\n' "$changed"
+          if [ "$changed" = ".private/glaze-ai" ]; then
+            echo "→ Only .private/glaze-ai changed; skipping dispatch to break ping-pong."
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "→ Non-submodule changes present; dispatching."
+            echo "skip=false" >> "$GITHUB_OUTPUT"
+          fi
+
       - name: Generate App token
+        if: steps.gate.outputs.skip != 'true'
         id: app-token
         uses: actions/create-github-app-token@v1
         with:
@@ -26,6 +58,7 @@ jobs:
           repositories: glaze-ai
 
       - name: Dispatch glaze-updated event to AI repo
+        if: steps.gate.outputs.skip != 'true'
         uses: peter-evans/repository-dispatch@v3
         with:
           token: ${{ steps.app-token.outputs.token }}
