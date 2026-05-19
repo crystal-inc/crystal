@@ -65,7 +65,7 @@ export function ColorModifierEditor({ modifier, onChange, onRemove }: ColorModif
   return (
     <div className="flex flex-col gap-2 p-2 rounded-md border border-[var(--panel-separator)]">
       <div className="flex items-center justify-between">
-        <span className="text-[10px] uppercase tracking-wide text-[var(--foreground-muted)]">
+        <span className="text-[10px] font-medium text-[var(--foreground-muted)]">
           Modify
         </span>
         <button
