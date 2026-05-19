@@ -28,7 +28,9 @@ import {
   AppearanceInputs,
   ArrowheadInputs,
   ImageInputs,
-  BackgroundInputs,
+  PageSection,
+  VariablesSection,
+  PreferencesSection,
   PathEditSection,
   ComponentSection,
   ModeOverrideSection,
@@ -56,10 +58,15 @@ export function PrimaryPropertiesPanel() {
           <FramePresetsGrid />
         </div>
       );
+    // Document-level inspector. Sections mirror the selected-node panel
+    // grammar (Section + chevron + optional action), so empty state and
+    // selected state feel like one coherent system.
     return (
-      <div className='pt-3'>
-        <BackgroundInputs />
-      </div>
+      <Properties.Stack>
+        <PageSection />
+        <VariablesSection />
+        <PreferencesSection />
+      </Properties.Stack>
     );
   }
 
