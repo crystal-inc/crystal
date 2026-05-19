@@ -1,10 +1,11 @@
 import type { ApplyAutoLayoutInput, OperationResult } from '@repo/workspace/surface';
 import type { NodeId } from '@repo/engine/nodes';
-import { hasComponent } from '@repo/engine/nodes';
+import { getAutoLayoutConfig, hasComponent } from '@repo/engine/nodes';
 import { getNodeWorldBounds } from '@repo/engine/geometry';
 import type { SceneGraphLike } from '@repo/engine/scene';
 import {
   DEFAULT_LAYOUT_CONFIG,
+  hasAutoLayout,
   inferLayoutFromBounds,
   sortByPrimaryAxis,
   type LayoutConfig,
@@ -30,15 +31,15 @@ export async function _applyAutoLayout(input: ApplyAutoLayoutInput): Promise<Ope
       const onlyId = topLevel[0]!;
       const node = graph.getNode(onlyId);
       if (!node || hasComponent(node, 'instance')) return { ok: true, data: { frameIds: [] } };
-      if (hasComponent(node, 'children')) {
-        if (node.components.children.layout != null) {
+      if (getAutoLayoutConfig(node).hosts) {
+        if (hasAutoLayout(node)) {
           // Idempotent: already auto-layouted.
           return { ok: true, data: { frameIds: [onlyId] } };
         }
         writeLayout(onlyId, input.config);
         return { ok: true, data: { frameIds: [onlyId] } };
       }
-      // single primitive → fall through to wrap branch
+      // single non-host (primitive, or container like section) → fall through to wrap branch
     }
 
     // Multi (or single primitive): wrap ALL top-level non-instances in one frame.
