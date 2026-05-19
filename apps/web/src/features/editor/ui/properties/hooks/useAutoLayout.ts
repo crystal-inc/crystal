@@ -1,24 +1,32 @@
 import { useSceneStore } from '@/features/editor/core/stores/scene';
-import type { LayoutConfig, LayoutChildConfig } from '@repo/engine/layout';
+import { getNodeAutoLayout, type LayoutConfig, type LayoutChildConfig } from '@repo/engine/layout';
 import { applyAutoLayout as applyAutoLayoutOp } from '@/features/editor/core/operations/applyAutoLayout';
 import { removeAutoLayout as removeAutoLayoutOp } from '@/features/editor/core/operations/removeAutoLayout';
 import type { NodeId } from '@repo/engine/nodes';
 
 export function useAutoLayout(nodeId: string) {
   const updateComponent = useSceneStore((s) => s.updateComponent);
-  const layout = useSceneStore(
-    (s) => s.getNode(nodeId)?.components.children?.layout ?? null,
-  );
+  const layout = useSceneStore((s) => {
+    const node = s.getNode(nodeId);
+    return node ? getNodeAutoLayout(node) : null;
+  });
   const hasAutoLayout = layout != null;
 
   const getNode = useSceneStore((s) => s.getNode);
 
   const addAutoLayout = (mode?: LayoutConfig['mode']) =>
-    applyAutoLayoutOp({ nodeIds: [nodeId as NodeId], ...(mode ? { config: { mode } } : {}) });
+    applyAutoLayoutOp({
+      nodeIds: [nodeId as NodeId],
+      ...(mode ? { config: { mode } } : {}),
+    });
 
-  const removeAutoLayout = () => removeAutoLayoutOp({ nodeIds: [nodeId as NodeId] });
+  const removeAutoLayout = () =>
+    removeAutoLayoutOp({ nodeIds: [nodeId as NodeId] });
 
-  const setLayoutProp = <K extends keyof LayoutConfig>(key: K, value: LayoutConfig[K]) => {
+  const setLayoutProp = <K extends keyof LayoutConfig>(
+    key: K,
+    value: LayoutConfig[K],
+  ) => {
     if (!layout) return;
     updateComponent(nodeId, 'children', {
       layout: { ...layout, [key]: value },
@@ -49,13 +57,21 @@ export function useAutoLayout(nodeId: string) {
     setPaddingRight: (v: number) => setLayoutProp('paddingRight', v),
     setPaddingBottom: (v: number) => setLayoutProp('paddingBottom', v),
     setPaddingLeft: (v: number) => setLayoutProp('paddingLeft', v),
-    setWidthSizing: (v: LayoutConfig['widthSizing']) => setLayoutProp('widthSizing', v),
-    setHeightSizing: (v: LayoutConfig['heightSizing']) => setLayoutProp('heightSizing', v),
+    setWidthSizing: (v: LayoutConfig['widthSizing']) =>
+      setLayoutProp('widthSizing', v),
+    setHeightSizing: (v: LayoutConfig['heightSizing']) =>
+      setLayoutProp('heightSizing', v),
     patchLayout,
     setUniformPadding: (v: number) => {
       if (!layout) return;
       updateComponent(nodeId, 'children', {
-        layout: { ...layout, paddingTop: v, paddingRight: v, paddingBottom: v, paddingLeft: v },
+        layout: {
+          ...layout,
+          paddingTop: v,
+          paddingRight: v,
+          paddingBottom: v,
+          paddingLeft: v,
+        },
       });
     },
   };
@@ -66,13 +82,15 @@ export function useLayoutChild(nodeId: string) {
   const parentId = useSceneStore((s) => s.getNode(nodeId)?.parentId ?? null);
   const parentLayout = useSceneStore((s) => {
     if (!parentId) return null;
-    return s.getNode(parentId)?.components.children?.layout ?? null;
+    const parent = s.getNode(parentId);
+    return parent ? getNodeAutoLayout(parent) : null;
   });
   const layoutChild = useSceneStore(
     (s) => s.getNode(nodeId)?.components.layoutChild ?? null,
   );
 
-  const isInsideAutoLayout = parentLayout !== null && parentLayout !== undefined;
+  const isInsideAutoLayout =
+    parentLayout !== null && parentLayout !== undefined;
 
   const setLayoutChild = (partial: Partial<LayoutChildConfig>) => {
     const current = layoutChild ?? {
