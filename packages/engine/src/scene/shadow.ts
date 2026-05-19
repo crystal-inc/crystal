@@ -72,6 +72,8 @@ import {
   TEXT_PARAGRAPH_SPACING,
   TEXT_TRANSFORM,
   TEXT_VERTICAL_ALIGN,
+  TRANSFORM_FLIP_HORIZONTAL,
+  TRANSFORM_FLIP_VERTICAL,
   TRANSFORM_HEIGHT,
   TRANSFORM_ROTATION,
   TRANSFORM_WIDTH,
@@ -134,15 +136,20 @@ function assignComponent(
   prefix: keyof NodeComponents,
 ): void {
   switch (prefix) {
-    case 'transform':
+    case 'transform': {
+      const flipH = yNode.get(TRANSFORM_FLIP_HORIZONTAL) as boolean | undefined;
+      const flipV = yNode.get(TRANSFORM_FLIP_VERTICAL) as boolean | undefined;
       components.transform = {
         x: yNode.get(TRANSFORM_X) as number,
         y: yNode.get(TRANSFORM_Y) as number,
         width: yNode.get(TRANSFORM_WIDTH) as number,
         height: yNode.get(TRANSFORM_HEIGHT) as number,
         rotation: yNode.get(TRANSFORM_ROTATION) as number,
+        ...(flipH ? { flipHorizontal: true } : {}),
+        ...(flipV ? { flipVertical: true } : {}),
       };
       return;
+    }
     case 'appearance':
       components.appearance = {
         opacity: yNode.get(APPEARANCE_OPACITY) as number,
