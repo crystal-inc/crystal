@@ -4,9 +4,10 @@ name: Bump glaze-ai submodule
 # notify-glaze.yml). Advances the .private/glaze-ai submodule pointer and
 # opens a PR with a compare-link + commit list for review.
 #
-# Idempotency: each bump uses a unique branch (bump-ai/<sha>). Before creating the new
-# PR, any existing open bump-ai/* PRs are closed (with their branches deleted), so only
-# the latest bump PR is alive at any time. User merges manually.
+# Idempotency: each bump uses a unique branch (submodule-bump/<sha>). Before
+# creating the new PR, any existing open submodule-bump/* PRs are closed (with
+# their branches deleted), so only the latest bump PR is alive at any time.
+# User merges manually.
 
 on:
   repository_dispatch:
@@ -89,18 +90,19 @@ jobs:
             echo 'EOF'
           } >> "$GITHUB_OUTPUT"
 
-      - name: Close stale bump-ai PRs
+      - name: Close stale submodule-bump PRs
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           mapfile -t prs < <(
             gh pr list \
               --state open \
+              --label submodule-bump \
               --json number,headRefName \
-              --jq '.[] | select(.headRefName | startswith("bump-ai/")) | .number'
+              --jq '.[] | select(.headRefName | startswith("submodule-bump/")) | .number'
           )
           for pr in "${prs[@]}"; do
-            echo "→ Closing stale bump-ai PR #$pr"
+            echo "→ Closing stale submodule-bump PR #$pr"
             gh pr close "$pr" --delete-branch --comment "Superseded by newer glaze-ai submodule update."
           done
 
@@ -108,7 +110,7 @@ jobs:
         uses: peter-evans/create-pull-request@v6
         with:
           token: ${{ secrets.GITHUB_TOKEN }}
-          branch: bump-ai/${{ env.SHORT_SHA }}
+          branch: submodule-bump/${{ env.SHORT_SHA }}
           base: main
           add-paths: .private/glaze-ai
           commit-message: "chore(submodule): bump glaze-ai to ${{ env.SHORT_SHA }}"
