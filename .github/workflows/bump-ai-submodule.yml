@@ -115,11 +115,9 @@ jobs:
           commit-message: "chore(submodule): bump glaze-ai to ${{ env.SHORT_SHA }}"
           title: "chore(submodule): bump glaze-ai to ${{ env.SHORT_SHA }}"
           body: |
-            Auto-bump of `.private/glaze-ai` submodule pointer.
-
             **${{ steps.old-sha.outputs.short }} → ${{ env.SHORT_SHA }}** · [view diff](https://github.com/${{ vars.GLAZE_AI_REPO_NAME }}/compare/${{ steps.old-sha.outputs.sha }}...${{ env.FULL_SHA }})
 
-            ### Commits in this bump
+            ### Included commits
 
             ${{ steps.changelog.outputs.list }}
 
