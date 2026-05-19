@@ -12,3 +12,51 @@ export const FRAME_PRESETS: FramePreset[] = [
   { name: 'Desktop', width: 1440, height: 900 },
   { name: 'MacBook Pro 14"', width: 1512, height: 982 },
 ];
+
+export interface TextPreset {
+  id: string;
+  name: string;
+  icon: string;
+
+  container: {
+    autoResize: 'auto-width' | 'auto-height' | 'fixed';
+    verticalAlign: 'top' | 'middle' | 'bottom';
+    maxLines: number | null;
+  };
+  paragraph: {
+    textAlign: 'left' | 'center' | 'right' | 'justify';
+    paragraphSpacing: number;
+  };
+  runs: {
+    fontSize: number;
+    fontFamily: string;
+    fontWeight: number;
+    color: string;
+    lineHeight: number | 'auto';
+    letterSpacing: number;
+    textDecoration: 'none' | 'underline' | 'strike' | 'underline-strike';
+    textTransform: 'none' | 'uppercase' | 'lowercase' | 'capitalize';
+  };
+}
+
+export const TEXT_PRESETS: TextPreset[] = [
+  {
+    id: 'body',
+    name: 'Body',
+    icon: 'text',
+    container: { autoResize: 'auto-width', verticalAlign: 'top', maxLines: null },
+    paragraph: { textAlign: 'left', paragraphSpacing: 0 },
+    runs: {
+      fontSize: 16,
+      fontFamily: 'Inter',
+      fontWeight: 400,
+      color: '#000000',
+      lineHeight: 'auto',
+      letterSpacing: 0,
+      textDecoration: 'none',
+      textTransform: 'none',
+    },
+  },
+];
+
+export const DEFAULT_TEXT_PRESET_ID = 'body';
