@@ -1,4 +1,7 @@
+import * as Y from 'yjs';
 import type { NodeComponents } from './types';
+import { TEXT_PRESETS, DEFAULT_TEXT_PRESET_ID } from './presets';
+import { createInitialTextDoc } from './text/createInitialTextDoc';
 
 const DEFAULT_TRANSFORM = {
   x: 0,
@@ -60,25 +63,28 @@ export function getNodeDefaults(type: string): Partial<NodeComponents> {
         children: { clipContent: true, layout: null },
         effects: { effects: [] },
       };
-    case 'text':
+    case 'text': {
+      const preset = TEXT_PRESETS.find(p => p.id === DEFAULT_TEXT_PRESET_ID);
+      if (!preset) throw new Error(`Missing default text preset "${DEFAULT_TEXT_PRESET_ID}"`);
+
+      // Defaults for component-bag creation use a detached Y.Doc; SceneGraph's
+      // writeText will round-trip the fragment's content into the workspace's
+      // Y.Doc on addNode (Task 1.8).
+      const tempDoc = new Y.Doc();
+      const fragment = tempDoc.get('text-doc', Y.XmlFragment);
+      createInitialTextDoc(preset, fragment);
+
       return {
         fills: { fills: [] },
         effects: { effects: [] },
         text: {
-          content: 'Lorem ipsum',
-          fontSize: 16,
-          fontFamily: 'Inter',
-          fontWeight: 400,
-          lineHeight: 'auto',
-          letterSpacing: 0,
-          paragraphSpacing: 0,
-          textAlign: 'left',
-          verticalAlign: 'top',
-          autoResize: 'width',
-          textDecoration: 'none',
-          textTransform: 'none',
+          autoResize: preset.container.autoResize,
+          verticalAlign: preset.container.verticalAlign,
+          maxLines: preset.container.maxLines,
+          doc: fragment,
         },
       };
+    }
     case 'line':
       return {
         strokes: { strokes: [makeStrokeLine()] },
