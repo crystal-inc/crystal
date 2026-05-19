@@ -30,7 +30,7 @@ export function useDetachOnEdit(nodeId: string) {
       if (getBindingForTarget(bindings, target)) {
         doc.atomic('Unbind variable', () => {
           clearBindingAt(nodeId, target);
-        });
+        }).catch((e) => console.error('Unbind variable failed:', e));
       }
     },
     [bindings, nodeId, doc],

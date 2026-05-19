@@ -38,7 +38,7 @@ export function useVariablePicker(
       if (nodeId && target) {
         doc.atomic('Bind variable', () => {
           applyVariable(nodeId, variable, { variableStore: doc.variableStore }, { target });
-        });
+        }).catch((e) => console.error('Bind variable failed:', e));
       }
       setAnchorRect(null);
     },
@@ -49,7 +49,7 @@ export function useVariablePicker(
     if (nodeId && target) {
       doc.atomic('Unbind variable', () => {
         clearBindingAt(nodeId, target);
-      });
+      }).catch((e) => console.error('Unbind variable failed:', e));
     }
     setAnchorRect(null);
   }, [nodeId, target, doc]);
