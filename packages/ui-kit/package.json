@@ -11,6 +11,7 @@
     "./containers/Popover": "./src/containers/Popover.tsx",
     "./containers/Dialog": "./src/containers/Dialog.tsx",
     "./containers/Glass": "./src/containers/Glass.tsx",
+    "./containers/ScrollArea": "./src/containers/ScrollArea.tsx",
     "./buttons/IconButton": "./src/buttons/IconButton.tsx",
     "./layout/Row": "./src/layout/Row.tsx",
     "./layout/Section": "./src/layout/Section.tsx",
