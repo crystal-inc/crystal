@@ -22,3 +22,35 @@ describe('textSchema', () => {
     expect(doc.firstChild?.type.name).toBe('paragraph');
   });
 });
+
+describe('textSchema lists', () => {
+  it('has bullet_list, ordered_list, list_item node types', () => {
+    expect(textSchema.nodes.bullet_list).toBeDefined();
+    expect(textSchema.nodes.ordered_list).toBeDefined();
+    expect(textSchema.nodes.list_item).toBeDefined();
+  });
+
+  it('bullet_list has bulletStyle attr with default "dot"', () => {
+    const list = textSchema.nodes.bullet_list.create();
+    expect(list.attrs.bulletStyle).toBe('dot');
+  });
+
+  it('ordered_list has order attr with default 1', () => {
+    const list = textSchema.nodes.ordered_list.create();
+    expect(list.attrs.order).toBe(1);
+  });
+
+  it('doc can hold paragraph + bullet_list mixed', () => {
+    const doc = textSchema.nodes.doc.create(null, [
+      textSchema.nodes.paragraph.create(),
+      textSchema.nodes.bullet_list.create(null, [
+        textSchema.nodes.list_item.create(null, [
+          textSchema.nodes.paragraph.create(),
+        ]),
+      ]),
+    ]);
+    expect(doc.childCount).toBe(2);
+    expect(doc.child(0).type.name).toBe('paragraph');
+    expect(doc.child(1).type.name).toBe('bullet_list');
+  });
+});
