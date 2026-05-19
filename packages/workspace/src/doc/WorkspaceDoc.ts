@@ -266,7 +266,9 @@ export class WorkspaceDoc {
     ];
     this._undo = new Undo(scope, this);
 
-    // Install `.atomic` and wrap `undo.undo` / `undo.redo` into the queue.
+    // Install `doc.atomic` — serializes top-level atomic actions through an
+    // ActionQueue. `doc.undo.undo` / `doc.undo.redo` currently bypass that
+    // queue (see TODO(queue-protect-undo) in attachAtomic.ts).
     attachAtomic(this);
 
     // IMPORTANT: we do NOT seed the doc in the constructor. Seeding must
