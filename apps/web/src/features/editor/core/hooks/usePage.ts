@@ -40,10 +40,10 @@ export function usePageActions() {
   );
 
   const removePage = useCallback(
-    (id: string): void => {
+    (id: string) => {
       const activeId = useActivePageStore.getState().activePageId;
       // Post-action logic runs inside the atomic fn so we stay fire-and-forget.
-      void doc.atomic('Remove page', () => {
+      doc.atomic('Remove page', () => {
         doc.removePage(id);
         // If we just deleted the active page, fall back to the first
         // remaining page. The structuralVersion bump from removal triggers
@@ -59,15 +59,15 @@ export function usePageActions() {
   );
 
   const renamePage = useCallback(
-    (id: string, name: string): void => {
-      void doc.atomic('Rename page', () => doc.renamePage(id, name));
+    (id: string, name: string) => {
+      doc.atomic('Rename page', () => doc.renamePage(id, name));
     },
     [doc],
   );
 
   const reorderPages = useCallback(
-    (newOrder: readonly string[]): void => {
-      void doc.atomic('Reorder pages', () => doc.reorderPages(newOrder));
+    (newOrder: readonly string[]) => {
+      doc.atomic('Reorder pages', () => doc.reorderPages(newOrder));
     },
     [doc],
   );
