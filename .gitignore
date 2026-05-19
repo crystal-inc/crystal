@@ -46,3 +46,8 @@ docs
 .claude
 CLAUDE.md
 .playwright-mcp/
+
+# Working design artifacts (Playwright extracts, in-flight design notes)
+/DESIGN.txt
+/design-extract*.json
+/*.png
