@@ -27,7 +27,7 @@ describe('flipTransform invariants', () => {
       fc.property(transformArb, (t) => {
         const twice = flipTransform(flipTransform(t, 'horizontal'), 'horizontal');
         expect(twice.flipHorizontal).toBe(t.flipHorizontal);
-        expect(twice.rotation).toBe(t.rotation);
+        expect(rotationsEquivalent(twice.rotation, t.rotation)).toBe(true);
       }),
     );
   });
@@ -42,22 +42,24 @@ describe('flipTransform invariants', () => {
     );
   });
 
-  it('I-F3: flipH ∘ flipV adds 180° (mod 360) and preserves flipHorizontal', () => {
+  it('I-F3: flipH ∘ flipV maps rotation θ → θ + 180° (mod 360) and preserves flipHorizontal', () => {
     fc.assert(
       fc.property(transformArb, (t) => {
+        // flipH negates rotation: θ → -θ
+        // flipV maps rotation: -θ → 180 - (-θ) = 180 + θ
+        // Both ops toggle flipH, so flipH ends back at start.
         const composed = flipTransform(flipTransform(t, 'horizontal'), 'vertical');
-        // flipH then flipV: first toggles, second toggles again → back to start.
         expect(composed.flipHorizontal).toBe(t.flipHorizontal);
         expect(rotationsEquivalent(composed.rotation, t.rotation + 180)).toBe(true);
       }),
     );
   });
 
-  it('I-F4: vertical flip output rotation always in [0, 360) — even for negative inputs', () => {
+  it('I-F4: output rotation always in [0, 360) — even for negative or out-of-range inputs', () => {
     const anyRotation = fc.integer({ min: -720, max: 720 });
     fc.assert(
-      fc.property(fc.boolean(), anyRotation, (flipHorizontal, rotation) => {
-        const out = flipTransform({ flipHorizontal, rotation }, 'vertical');
+      fc.property(fc.boolean(), anyRotation, fc.constantFrom('horizontal' as const, 'vertical' as const), (flipHorizontal, rotation, axis) => {
+        const out = flipTransform({ flipHorizontal, rotation }, axis);
         expect(out.rotation).toBeGreaterThanOrEqual(0);
         expect(out.rotation).toBeLessThan(360);
       }),
