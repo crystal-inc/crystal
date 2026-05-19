@@ -32,8 +32,8 @@ const DRAG_HANDLE = '[data-dialog-header]';
 
 const plainStyle: CSSProperties = {
   background: 'var(--panel-bg, #1e1e1e)',
-  border: '0.5px solid var(--panel-separator)',
-  boxShadow: '0 8px 32px rgba(0, 0, 0, 0.3)',
+  border: '0.5px solid var(--panel-border)',
+  boxShadow: 'var(--panel-shadow)',
 };
 
 /** Portal-based dialog with glass morphism styling, Escape-to-close.
