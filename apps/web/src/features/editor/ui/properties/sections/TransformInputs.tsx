@@ -1,12 +1,46 @@
 import type { ReactNode } from 'react';
-import { RotateCw } from 'lucide-react';
+import { RotateCw, FlipHorizontal2, FlipVertical2 } from 'lucide-react';
 import type { ContainerSizingMode } from '@repo/engine/layout';
+import { useSceneStore } from '@/features/editor/core/stores/scene';
 import { useTransform } from '../hooks/useTransform';
 import { useAutoLayout } from '../hooks/useAutoLayout';
 import { Properties } from '../index';
 import { PropertyInput } from '../inputs';
+import { AutoLayoutModeSelector, AutoLayoutDetails } from './AutoLayoutSection';
 import { HugIcon } from './icons/HugIcon';
 import { FixedIcon } from './icons/FixedIcon';
+
+function FlipButton({
+  active,
+  onClick,
+  title,
+  icon,
+}: {
+  active: boolean;
+  onClick: () => void;
+  title: string;
+  icon: ReactNode;
+}): ReactNode {
+  return (
+    <button
+      type='button'
+      onClick={onClick}
+      title={title}
+      className={`flex-1 flex items-center justify-center h-7 rounded-md transition-colors cursor-pointer ${
+        active
+          ? 'bg-primary/10 text-primary'
+          : 'text-foreground-muted hover:text-foreground hover:bg-surface-hover'
+      }`}
+      style={
+        active
+          ? undefined
+          : { background: 'var(--panel-input-bg)', border: '0.5px solid rgba(0,0,0,0.03)' }
+      }
+    >
+      {icon}
+    </button>
+  );
+}
 
 /**
  * Clickable sizing-mode toggle rendered inside a ScrubInput's label slot.
@@ -41,10 +75,15 @@ function SizingToggle({
 }
 
 export function TransformInputs({ nodeId }: { nodeId: string }) {
-  const { x, y, width, height, rotation, isLineOrArrow, exists, setX, setY, setWidth, setHeight, setRotation } =
-    useTransform(nodeId);
+  const {
+    x, y, width, height, rotation, flipHorizontal, flipVertical, isLineOrArrow, exists,
+    setX, setY, setWidth, setHeight, setRotation, toggleFlipHorizontal, toggleFlipVertical,
+  } = useTransform(nodeId);
   const { layout, setWidthSizing, setHeightSizing } = useAutoLayout(nodeId);
+  const nodeType = useSceneStore((s) => s.getNode(nodeId)?.type);
   if (!exists) return null;
+
+  const supportsAutoLayout = nodeType === 'frame';
 
   const wLabel = layout ? (
     <SizingToggle
@@ -66,16 +105,44 @@ export function TransformInputs({ nodeId }: { nodeId: string }) {
   );
 
   return (
-    <Properties.Section label='Position'>
-      <Properties.Stack>
+    <>
+      <Properties.Section label='Position'>
         <Properties.Grid>
           <PropertyInput nodeId={nodeId} target={{ kind: 'transform', field: 'x' }} label='X' value={x} onChange={setX} />
           <PropertyInput nodeId={nodeId} target={{ kind: 'transform', field: 'y' }} label='Y' value={y} onChange={setY} />
-          <PropertyInput nodeId={nodeId} target={{ kind: 'transform', field: 'width' }} label={wLabel} value={width} onChange={setWidth} readOnly={isLineOrArrow} min={1} />
-          <PropertyInput nodeId={nodeId} target={{ kind: 'transform', field: 'height' }} label={hLabel} value={height} onChange={setHeight} readOnly={isLineOrArrow} min={1} />
+          <PropertyInput label={<RotateCw size={12} />} value={rotation} onChange={setRotation} suffix='°' />
+          <div className='flex items-center gap-0.5'>
+            <FlipButton
+              active={flipHorizontal}
+              onClick={toggleFlipHorizontal}
+              title='Flip horizontal'
+              icon={<FlipHorizontal2 size={14} />}
+            />
+            <FlipButton
+              active={flipVertical}
+              onClick={toggleFlipVertical}
+              title='Flip vertical'
+              icon={<FlipVertical2 size={14} />}
+            />
+          </div>
         </Properties.Grid>
-        <PropertyInput label={<RotateCw size={12} />} value={rotation} onChange={setRotation} suffix='°' />
-      </Properties.Stack>
-    </Properties.Section>
+      </Properties.Section>
+      <Properties.Section label='Layout'>
+        <Properties.Stack>
+          {supportsAutoLayout && (
+            <div className='mb-2'>
+              <AutoLayoutModeSelector nodeId={nodeId} />
+            </div>
+          )}
+          <div className={supportsAutoLayout ? 'mb-2' : undefined}>
+            <Properties.Grid>
+              <PropertyInput nodeId={nodeId} target={{ kind: 'transform', field: 'width' }} label={wLabel} value={width} onChange={setWidth} readOnly={isLineOrArrow} min={1} />
+              <PropertyInput nodeId={nodeId} target={{ kind: 'transform', field: 'height' }} label={hLabel} value={height} onChange={setHeight} readOnly={isLineOrArrow} min={1} />
+            </Properties.Grid>
+          </div>
+          {supportsAutoLayout && <AutoLayoutDetails nodeId={nodeId} />}
+        </Properties.Stack>
+      </Properties.Section>
+    </>
   );
 }
