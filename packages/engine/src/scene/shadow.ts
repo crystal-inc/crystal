@@ -8,7 +8,7 @@
  * unrelated re-renders.
  */
 
-import type * as Y from 'yjs';
+import * as Y from 'yjs';
 import type {
   AppearanceComponent,
   ArrowheadComponent,
@@ -60,24 +60,13 @@ import {
   SYS_NAME,
   SYS_PARENT_ID,
   SYS_TYPE,
-  TEXT_ALIGN,
-  TEXT_AUTO_RESIZE,
-  TEXT_CONTENT,
-  TEXT_DECORATION,
-  TEXT_FONT_FAMILY,
-  TEXT_FONT_SIZE,
-  TEXT_FONT_WEIGHT,
-  TEXT_LETTER_SPACING,
-  TEXT_LINE_HEIGHT,
-  TEXT_PARAGRAPH_SPACING,
-  TEXT_TRANSFORM,
-  TEXT_VERTICAL_ALIGN,
   TRANSFORM_HEIGHT,
   TRANSFORM_ROTATION,
   TRANSFORM_WIDTH,
   TRANSFORM_X,
   TRANSFORM_Y,
 } from './keys';
+import { TEXT_AUTO_RESIZE, TEXT_DOC, TEXT_MAX_LINES, TEXT_VERTICAL_ALIGN } from './SceneGraph';
 import { IS_DEV } from '../utils/env';
 
 /**
@@ -200,7 +189,7 @@ function assignComponent(
       if (!components.effects) delete components.effects;
       return;
     case 'text':
-      if (yNode.has(TEXT_CONTENT)) components.text = readText(yNode);
+      if (yNode.has(TEXT_DOC)) components.text = readText(yNode);
       else delete components.text;
       return;
     case 'points':
@@ -304,26 +293,23 @@ function readSortedByIndex(arr: Y.Array<Y.Map<unknown>>): unknown[] {
 }
 
 function readText(yNode: Y.Map<unknown>): TextComponent {
-  const content = yNode.get(TEXT_CONTENT);
-  // Y.Text exposes a toString(); plain string is accepted as a fallback
-  // during shadow rehydration if something writes a string directly.
-  const text =
-    content != null && typeof (content as { toString: () => string }).toString === 'function'
-      ? (content as { toString: () => string }).toString()
-      : '';
+  const doc = yNode.get(TEXT_DOC) as Y.XmlFragment | undefined;
+  if (!doc) {
+    // Defensive — should never happen if writeText ran. If a stale node lacks
+    // the doc, return an empty fragment from a temp Y.Doc to keep the shape valid.
+    const tempDoc = new Y.Doc();
+    return {
+      autoResize: (yNode.get(TEXT_AUTO_RESIZE) as TextComponent['autoResize']) ?? 'auto-width',
+      verticalAlign: (yNode.get(TEXT_VERTICAL_ALIGN) as TextComponent['verticalAlign']) ?? 'top',
+      maxLines: (yNode.get(TEXT_MAX_LINES) as number | null) ?? null,
+      doc: tempDoc.get('text-doc', Y.XmlFragment),
+    };
+  }
   return {
-    content: text,
-    fontSize: yNode.get(TEXT_FONT_SIZE) as number,
-    fontFamily: yNode.get(TEXT_FONT_FAMILY) as string,
-    fontWeight: yNode.get(TEXT_FONT_WEIGHT) as number,
-    lineHeight: yNode.get(TEXT_LINE_HEIGHT) as TextComponent['lineHeight'],
-    letterSpacing: yNode.get(TEXT_LETTER_SPACING) as number,
-    paragraphSpacing: yNode.get(TEXT_PARAGRAPH_SPACING) as number,
-    textAlign: yNode.get(TEXT_ALIGN) as TextComponent['textAlign'],
-    verticalAlign: yNode.get(TEXT_VERTICAL_ALIGN) as TextComponent['verticalAlign'],
     autoResize: yNode.get(TEXT_AUTO_RESIZE) as TextComponent['autoResize'],
-    textDecoration: yNode.get(TEXT_DECORATION) as TextComponent['textDecoration'],
-    textTransform: yNode.get(TEXT_TRANSFORM) as TextComponent['textTransform'],
+    verticalAlign: yNode.get(TEXT_VERTICAL_ALIGN) as TextComponent['verticalAlign'],
+    maxLines: (yNode.get(TEXT_MAX_LINES) as number | null) ?? null,
+    doc,
   };
 }
 
