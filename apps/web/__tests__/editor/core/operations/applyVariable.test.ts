@@ -60,7 +60,7 @@ async function addVariable(doc: WorkspaceDoc, setId: string, variable: Variable)
 describe('applyVariable — atomic color → fill paint', () => {
   it('binds the fill paint and writes the resolved RGBA', async () => {
     const { doc, graph } = await setup();
-    const node = createNode('rect', undefined, {
+    const node = createNode('rect', {
       fills: {
         fills: [
           {
@@ -96,7 +96,7 @@ describe('applyVariable — atomic color → fill paint', () => {
 
   it('isVariableApplied / canApplyVariable behave correctly across the apply → remove cycle', async () => {
     const { doc, graph } = await setup();
-    const node = createNode('rect', undefined, {
+    const node = createNode('rect', {
       fills: {
         fills: [
           {
@@ -220,7 +220,7 @@ describe('applyVariable — typography (composite fanout)', () => {
 describe('applyVariable — border (composite fanout to first stroke)', () => {
   it('binds stroke paint + width and writes resolved values', async () => {
     const { doc, graph } = await setup();
-    const node = createNode('rect', undefined, {
+    const node = createNode('rect', {
       strokes: {
         strokes: [
           {
@@ -273,7 +273,7 @@ describe('applyVariable — border (composite fanout to first stroke)', () => {
 describe('applyVariable — boxShadow (composite fanout to first effect)', () => {
   it('binds 5 effect fields and writes resolved sub-values', async () => {
     const { doc, graph } = await setup();
-    const node = createNode('rect', undefined, {
+    const node = createNode('rect', {
       effects: {
         effects: [
           {
@@ -321,7 +321,7 @@ describe('applyVariable — boxShadow (composite fanout to first effect)', () =>
 describe('clearBindingAt — atomic single-target detach', () => {
   it('drops a single binding without needing variable info', async () => {
     const { doc, graph } = await setup();
-    const node = createNode('rect', undefined, {
+    const node = createNode('rect', {
       fills: {
         fills: [
           {

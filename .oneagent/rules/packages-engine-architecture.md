@@ -140,7 +140,7 @@ hasComponent(node, 'instance')       // read-only instance of a component
 
 Type-narrowed aliases in `nodes/aliases.ts`: `FrameNode`, `RectNode`, `EllipseNode`, `TextNode`, `LineNode`, `ArrowNode`, `ImageNode`, `PathNode`, `SliceNode`, `SectionNode`. The `SceneNode` union covers all of them.
 
-Factory: `createNode(type, partial)` returns a `BaseNode` with sensible defaults. `createImageNode(src, naturalW, naturalH, x, y, maxSize)` for async image creation.
+Factory: `createNode(type, init?)` returns a `BaseNode` with sensible defaults. `init` is a partial component bag — `transform` and `appearance` accept partials (merged with defaults), all other components are full replace. `createImageNode(src, naturalW, naturalH, x, y, maxSize)` for async image creation.
 
 ## SceneGraph
 

@@ -17,10 +17,12 @@ async function _createPresetFrame(
       .filter((n) => n.type === 'frame').length;
 
     const node = createNode('frame', {
-      x: input.position.x,
-      y: input.position.y,
-      width: input.preset.width,
-      height: input.preset.height,
+      transform: {
+        x: input.position.x,
+        y: input.position.y,
+        width: input.preset.width,
+        height: input.preset.height,
+      },
     });
     const named = { ...node, name: `${input.preset.name} ${existing + 1}` };
 

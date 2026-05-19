@@ -6,8 +6,8 @@ import { wrapInContainer } from '../../src/operations/wrapInContainer';
 describe('wrapInContainer', () => {
   it('wraps two nodes in a new frame and preserves their absolute positions', () => {
     const graph = createStandaloneSceneGraph();
-    const a = createNode('rect', { x: 100, y: 100, width: 50, height: 50 });
-    const b = createNode('rect', { x: 200, y: 100, width: 50, height: 50 });
+    const a = createNode('rect', { transform: { x: 100, y: 100, width: 50, height: 50 } });
+    const b = createNode('rect', { transform: { x: 200, y: 100, width: 50, height: 50 } });
     graph.addNode(a);
     graph.addNode(b);
 
@@ -23,7 +23,7 @@ describe('wrapInContainer', () => {
 
   it('also works for type="section"', () => {
     const graph = createStandaloneSceneGraph();
-    const a = createNode('rect', { x: 100, y: 100, width: 50, height: 50 });
+    const a = createNode('rect', { transform: { x: 100, y: 100, width: 50, height: 50 } });
     graph.addNode(a);
 
     const containerId = wrapInContainer(graph, [a.id], 'section');
@@ -38,7 +38,7 @@ describe('wrapInContainer', () => {
 
   it('preserves section default fill when wrapping (does not override)', () => {
     const graph = createStandaloneSceneGraph();
-    const a = createNode('rect', { x: 0, y: 0, width: 50, height: 50 });
+    const a = createNode('rect', { transform: { x: 0, y: 0, width: 50, height: 50 } });
     graph.addNode(a);
 
     const sectionId = wrapInContainer(graph, [a.id], 'section');
@@ -50,7 +50,7 @@ describe('wrapInContainer', () => {
 
   it('clears default fills when wrapping into a frame (preserves existing wrap behavior)', () => {
     const graph = createStandaloneSceneGraph();
-    const a = createNode('rect', { x: 0, y: 0, width: 50, height: 50 });
+    const a = createNode('rect', { transform: { x: 0, y: 0, width: 50, height: 50 } });
     graph.addNode(a);
 
     const frameId = wrapInContainer(graph, [a.id], 'frame');
@@ -60,9 +60,9 @@ describe('wrapInContainer', () => {
 
   it('aborts (returns null) when nodes come from different parents', () => {
     const graph = createStandaloneSceneGraph();
-    const frame = createNode('frame', { x: 0, y: 0, width: 500, height: 500 });
-    const rootRect = createNode('rect', { x: 0, y: 0, width: 50, height: 50 });
-    const childRect = createNode('rect', { x: 0, y: 0, width: 50, height: 50 });
+    const frame = createNode('frame', { transform: { x: 0, y: 0, width: 500, height: 500 } });
+    const rootRect = createNode('rect', { transform: { x: 0, y: 0, width: 50, height: 50 } });
+    const childRect = createNode('rect', { transform: { x: 0, y: 0, width: 50, height: 50 } });
     graph.addNode(frame);
     graph.addNode(rootRect);
     graph.addNode(childRect, frame.id);
@@ -76,7 +76,7 @@ describe('wrapInContainer', () => {
 
   it('aborts (returns null) when any node fails canAcceptChild', () => {
     const graph = createStandaloneSceneGraph();
-    const slice = createNode('slice', { x: 0, y: 0, width: 10, height: 10 });
+    const slice = createNode('slice', { transform: { x: 0, y: 0, width: 10, height: 10 } });
     graph.addNode(slice);
     // slice is rootOnly — cannot be a child of a frame wrapper
     const result = wrapInContainer(graph, [slice.id], 'frame');

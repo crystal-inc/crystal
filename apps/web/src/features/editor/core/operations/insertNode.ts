@@ -1,6 +1,6 @@
 import type { InsertNodeInput, OperationResult } from '@repo/workspace/surface';
 import type { NodeId } from '@repo/engine/nodes';
-import { createNode, DEFAULT_APPEARANCE } from '@repo/engine/nodes';
+import { createNode } from '@repo/engine/nodes';
 import { useSceneStore, requireGraph } from '@/features/editor/core/stores/scene';
 import { getCurrentDoc } from '@/features/editor/core/engine/currentDoc';
 import { maybeAbsorbAfterPlace } from '@repo/engine/operations';
@@ -14,25 +14,8 @@ export async function _insertNode(
 ): Promise<OperationResult<{ nodeId: NodeId }>> {
   try {
     const scene = useSceneStore.getState();
-    // `transform` and `appearance` are the two always-required components on
-    // every BaseNode — they need merging-with-defaults rather than raw
-    // replacement so a caller-provided partial doesn't leave the node
-    // missing required fields.
-    //   • transform: forwarded to createNode's 2nd arg, which merges over
-    //     DEFAULT_TRANSFORM (previous version forwarded only x/y/width/height,
-    //     silently dropping rotation and any other transform field).
-    //   • appearance: explicit merge over DEFAULT_APPEARANCE (previous version
-    //     skipped it entirely, silently dropping caller-provided opacity /
-    //     visible / locked / blendMode).
-    // Other (optional) components: full replace — they're either present-and-
-    // complete or absent.
-    const { transform, appearance, ...rest } = input.node.components ?? {};
-    const node = createNode(input.node.type, transform);
+    const node = createNode(input.node.type, input.node.components);
     if (input.node.name) node.name = input.node.name;
-    Object.assign(node.components, rest);
-    if (appearance) {
-      node.components.appearance = { ...DEFAULT_APPEARANCE, ...appearance };
-    }
     scene.addNode(node, input.parentId ?? undefined, input.index);
     maybeAbsorbAfterPlace(requireGraph(), node.id);
     return { ok: true, data: { nodeId: node.id as NodeId } };

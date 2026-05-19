@@ -45,11 +45,7 @@ export function createInstanceSync(
     const { width, height } = variant.components.transform;
 
     const instance = createNode('frame', {
-      x: input.position.x,
-      y: input.position.y,
-      width,
-      height,
-    }, {
+      transform: { x: input.position.x, y: input.position.y, width, height },
       fills: { fills: [] },
     });
 

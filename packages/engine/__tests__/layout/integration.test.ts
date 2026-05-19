@@ -53,7 +53,7 @@ function applyAutoLayoutToGraph(graph: SceneGraph, frameId: string): void {
 describe('auto-layout integration', () => {
   it('lays out three rects horizontally with padding and gap', () => {
     const graph = createStandaloneSceneGraph();
-    const frame = createNode('frame', { x: 0, y: 0, width: 400, height: 200 });
+    const frame = createNode('frame', { transform: { x: 0, y: 0, width: 400, height: 200 } });
     graph.addNode(frame);
 
     graph.updateComponent(frame.id, 'children', {
@@ -65,9 +65,9 @@ describe('auto-layout integration', () => {
       },
     });
 
-    const r1 = createNode('rect', { x: 50, y: 50, width: 60, height: 40 });
-    const r2 = createNode('rect', { x: 200, y: 200, width: 80, height: 50 });
-    const r3 = createNode('rect', { x: 0, y: 0, width: 40, height: 30 });
+    const r1 = createNode('rect', { transform: { x: 50, y: 50, width: 60, height: 40 } });
+    const r2 = createNode('rect', { transform: { x: 200, y: 200, width: 80, height: 50 } });
+    const r3 = createNode('rect', { transform: { x: 0, y: 0, width: 40, height: 30 } });
     graph.addNode(r1, frame.id);
     graph.addNode(r2, frame.id);
     graph.addNode(r3, frame.id);
@@ -89,7 +89,7 @@ describe('auto-layout integration', () => {
 
   it('fill child expands to remaining space', () => {
     const graph = createStandaloneSceneGraph();
-    const frame = createNode('frame', { x: 0, y: 0, width: 300, height: 100 });
+    const frame = createNode('frame', { transform: { x: 0, y: 0, width: 300, height: 100 } });
     graph.addNode(frame);
 
     graph.updateComponent(frame.id, 'children', {
@@ -101,8 +101,8 @@ describe('auto-layout integration', () => {
       },
     });
 
-    const fixed = createNode('rect', { x: 0, y: 0, width: 50, height: 40 });
-    const filler = createNode('rect', { x: 0, y: 0, width: 0, height: 40 });
+    const fixed = createNode('rect', { transform: { x: 0, y: 0, width: 50, height: 40 } });
+    const filler = createNode('rect', { transform: { x: 0, y: 0, width: 0, height: 40 } });
     graph.addNode(fixed, frame.id);
     graph.addNode(filler, frame.id);
 
@@ -122,7 +122,7 @@ describe('auto-layout integration', () => {
   it('frame hugs to fit children when no FILL child is present', () => {
     const graph = createStandaloneSceneGraph();
     // Over-sized frame — should shrink to fit
-    const frame = createNode('frame', { x: 0, y: 0, width: 800, height: 400 });
+    const frame = createNode('frame', { transform: { x: 0, y: 0, width: 800, height: 400 } });
     graph.addNode(frame);
 
     graph.updateComponent(frame.id, 'children', {
@@ -134,9 +134,9 @@ describe('auto-layout integration', () => {
       },
     });
 
-    graph.addNode(createNode('rect', { x: 0, y: 0, width: 80, height: 80 }), frame.id);
-    graph.addNode(createNode('rect', { x: 0, y: 0, width: 80, height: 80 }), frame.id);
-    graph.addNode(createNode('rect', { x: 0, y: 0, width: 80, height: 80 }), frame.id);
+    graph.addNode(createNode('rect', { transform: { x: 0, y: 0, width: 80, height: 80 } }), frame.id);
+    graph.addNode(createNode('rect', { transform: { x: 0, y: 0, width: 80, height: 80 } }), frame.id);
+    graph.addNode(createNode('rect', { transform: { x: 0, y: 0, width: 80, height: 80 } }), frame.id);
 
     applyAutoLayoutToGraph(graph, frame.id);
 
@@ -147,7 +147,7 @@ describe('auto-layout integration', () => {
 
   it('widthSizing=fixed keeps frame width even without FILL children', () => {
     const graph = createStandaloneSceneGraph();
-    const frame = createNode('frame', { x: 0, y: 0, width: 500, height: 120 });
+    const frame = createNode('frame', { transform: { x: 0, y: 0, width: 500, height: 120 } });
     graph.addNode(frame);
 
     graph.updateComponent(frame.id, 'children', {
@@ -160,8 +160,8 @@ describe('auto-layout integration', () => {
       },
     });
 
-    graph.addNode(createNode('rect', { x: 0, y: 0, width: 50, height: 50 }), frame.id);
-    graph.addNode(createNode('rect', { x: 0, y: 0, width: 50, height: 50 }), frame.id);
+    graph.addNode(createNode('rect', { transform: { x: 0, y: 0, width: 50, height: 50 } }), frame.id);
+    graph.addNode(createNode('rect', { transform: { x: 0, y: 0, width: 50, height: 50 } }), frame.id);
 
     applyAutoLayoutToGraph(graph, frame.id);
 
@@ -173,7 +173,7 @@ describe('auto-layout integration', () => {
 
   it('frame hugs cross axis but keeps primary size when a FILL child is present', () => {
     const graph = createStandaloneSceneGraph();
-    const frame = createNode('frame', { x: 0, y: 0, width: 300, height: 400 });
+    const frame = createNode('frame', { transform: { x: 0, y: 0, width: 300, height: 400 } });
     graph.addNode(frame);
 
     graph.updateComponent(frame.id, 'children', {
@@ -185,7 +185,7 @@ describe('auto-layout integration', () => {
       },
     });
 
-    const filler = createNode('rect', { x: 0, y: 0, width: 50, height: 60 });
+    const filler = createNode('rect', { transform: { x: 0, y: 0, width: 50, height: 60 } });
     graph.addNode(filler, frame.id);
     graph.updateComponent(filler.id, 'layoutChild', {
       sizingAlongPrimary: 'fill',

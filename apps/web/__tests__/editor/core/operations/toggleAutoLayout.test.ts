@@ -35,7 +35,7 @@ describe('toggleAutoLayoutFromSelection', () => {
 
   it('single frame without layout → adds default layout in place (no wrap)', async () => {
     const scene = useSceneStore.getState();
-    const frame = createNode('frame', { x: 0, y: 0, width: 200, height: 200 });
+    const frame = createNode('frame', { transform: { x: 0, y: 0, width: 200, height: 200 } });
     scene.addNode(frame);
     useSelectionStore.getState().select(frame.id);
 
@@ -51,9 +51,9 @@ describe('toggleAutoLayoutFromSelection', () => {
 
   it('single frame with layout → removes layout and child configs', async () => {
     const scene = useSceneStore.getState();
-    const frame = createNode('frame', { x: 0, y: 0, width: 200, height: 200 });
+    const frame = createNode('frame', { transform: { x: 0, y: 0, width: 200, height: 200 } });
     scene.addNode(frame);
-    const rect = createNode('rect', { x: 0, y: 0, width: 50, height: 50 });
+    const rect = createNode('rect', { transform: { x: 0, y: 0, width: 50, height: 50 } });
     scene.addNode(rect, frame.id);
 
     scene.updateComponent(frame.id, 'children', {
@@ -86,7 +86,7 @@ describe('toggleAutoLayoutFromSelection', () => {
 
   it('single primitive → wraps in new frame with default auto-layout', async () => {
     const scene = useSceneStore.getState();
-    const rect = createNode('rect', { x: 10, y: 20, width: 100, height: 50 });
+    const rect = createNode('rect', { transform: { x: 10, y: 20, width: 100, height: 50 } });
     scene.addNode(rect);
     useSelectionStore.getState().select(rect.id);
 
@@ -108,9 +108,9 @@ describe('toggleAutoLayoutFromSelection', () => {
 
   it('multi-selection of horizontally-arranged rects → horizontal layout, gap inferred, children sorted by x', async () => {
     const scene = useSceneStore.getState();
-    const r1 = createNode('rect', { x: 240, y: 0, width: 100, height: 100 });
-    const r2 = createNode('rect', { x: 0, y: 0, width: 100, height: 100 });
-    const r3 = createNode('rect', { x: 120, y: 0, width: 100, height: 100 });
+    const r1 = createNode('rect', { transform: { x: 240, y: 0, width: 100, height: 100 } });
+    const r2 = createNode('rect', { transform: { x: 0, y: 0, width: 100, height: 100 } });
+    const r3 = createNode('rect', { transform: { x: 120, y: 0, width: 100, height: 100 } });
     scene.addNode(r1);
     scene.addNode(r2);
     scene.addNode(r3);
@@ -131,8 +131,8 @@ describe('toggleAutoLayoutFromSelection', () => {
 
   it('multi-selection of vertically-arranged rects → vertical layout', async () => {
     const scene = useSceneStore.getState();
-    const a = createNode('rect', { x: 0, y: 0, width: 50, height: 50 });
-    const b = createNode('rect', { x: 0, y: 70, width: 50, height: 50 });
+    const a = createNode('rect', { transform: { x: 0, y: 0, width: 50, height: 50 } });
+    const b = createNode('rect', { transform: { x: 0, y: 70, width: 50, height: 50 } });
     scene.addNode(a);
     scene.addNode(b);
     useSelectionStore.getState().setSelection([a.id, b.id]);
@@ -149,9 +149,9 @@ describe('toggleAutoLayoutFromSelection', () => {
 
   it('multi-selection of mixed types (rect + text + ellipse) → wraps all', async () => {
     const scene = useSceneStore.getState();
-    const r = createNode('rect', { x: 0, y: 0, width: 50, height: 50 });
-    const t = createNode('text', { x: 70, y: 0, width: 50, height: 50 });
-    const e = createNode('ellipse', { x: 140, y: 0, width: 50, height: 50 });
+    const r = createNode('rect', { transform: { x: 0, y: 0, width: 50, height: 50 } });
+    const t = createNode('text', { transform: { x: 70, y: 0, width: 50, height: 50 } });
+    const e = createNode('ellipse', { transform: { x: 140, y: 0, width: 50, height: 50 } });
     scene.addNode(r);
     scene.addNode(t);
     scene.addNode(e);
@@ -167,11 +167,11 @@ describe('toggleAutoLayoutFromSelection', () => {
 
   it('multi-selection with child of selected parent → only wraps top-level', async () => {
     const scene = useSceneStore.getState();
-    const parent = createNode('frame', { x: 0, y: 0, width: 200, height: 200 });
+    const parent = createNode('frame', { transform: { x: 0, y: 0, width: 200, height: 200 } });
     scene.addNode(parent);
-    const child = createNode('rect', { x: 0, y: 0, width: 50, height: 50 });
+    const child = createNode('rect', { transform: { x: 0, y: 0, width: 50, height: 50 } });
     scene.addNode(child, parent.id);
-    const sibling = createNode('rect', { x: 250, y: 0, width: 50, height: 50 });
+    const sibling = createNode('rect', { transform: { x: 250, y: 0, width: 50, height: 50 } });
     scene.addNode(sibling);
 
     useSelectionStore.getState().setSelection([parent.id, child.id, sibling.id]);
@@ -189,8 +189,8 @@ describe('toggleAutoLayoutFromSelection', () => {
 
   it('infers cross-axis center alignment when items are vertically centered in horizontal layout', async () => {
     const scene = useSceneStore.getState();
-    const a = createNode('rect', { x: 0, y: 25, width: 50, height: 50 });
-    const b = createNode('rect', { x: 70, y: 0, width: 50, height: 100 });
+    const a = createNode('rect', { transform: { x: 0, y: 25, width: 50, height: 50 } });
+    const b = createNode('rect', { transform: { x: 70, y: 0, width: 50, height: 100 } });
     scene.addNode(a);
     scene.addNode(b);
     useSelectionStore.getState().setSelection([a.id, b.id]);
@@ -219,7 +219,7 @@ describe('applyAutoLayout (pure ADD)', () => {
 
   it('frame WITHOUT layout → adds default layout in place', async () => {
     const scene = useSceneStore.getState();
-    const frame = createNode('frame', { x: 0, y: 0, width: 200, height: 200 });
+    const frame = createNode('frame', { transform: { x: 0, y: 0, width: 200, height: 200 } });
     scene.addNode(frame);
 
     const r = await applyAutoLayout({ nodeIds: [frame.id] });
@@ -231,7 +231,7 @@ describe('applyAutoLayout (pure ADD)', () => {
 
   it('frame WITH layout → idempotent no-op (does NOT remove)', async () => {
     const scene = useSceneStore.getState();
-    const frame = createNode('frame', { x: 0, y: 0, width: 200, height: 200 });
+    const frame = createNode('frame', { transform: { x: 0, y: 0, width: 200, height: 200 } });
     scene.addNode(frame);
     await applyAutoLayout({ nodeIds: [frame.id] });
     const layoutBefore = useSceneStore.getState().graph.getNode(frame.id)!.components.children!.layout;
@@ -246,7 +246,7 @@ describe('applyAutoLayout (pure ADD)', () => {
 
   it('single primitive → wraps in new auto-layout frame', async () => {
     const scene = useSceneStore.getState();
-    const rect = createNode('rect', { x: 0, y: 0, width: 50, height: 50 });
+    const rect = createNode('rect', { transform: { x: 0, y: 0, width: 50, height: 50 } });
     scene.addNode(rect);
 
     const r = await applyAutoLayout({ nodeIds: [rect.id] });
@@ -261,8 +261,8 @@ describe('applyAutoLayout (pure ADD)', () => {
 
   it('multi → wraps ALL non-instances in one auto-layout frame', async () => {
     const scene = useSceneStore.getState();
-    const a = createNode('rect', { x: 0, y: 0, width: 50, height: 50 });
-    const b = createNode('rect', { x: 70, y: 0, width: 50, height: 50 });
+    const a = createNode('rect', { transform: { x: 0, y: 0, width: 50, height: 50 } });
+    const b = createNode('rect', { transform: { x: 70, y: 0, width: 50, height: 50 } });
     scene.addNode(a);
     scene.addNode(b);
 
@@ -284,7 +284,7 @@ describe('toggleAutoLayout (dispatcher)', () => {
 
   it('frame WITH layout → removes (toggle off)', async () => {
     const scene = useSceneStore.getState();
-    const frame = createNode('frame', { x: 0, y: 0, width: 200, height: 200 });
+    const frame = createNode('frame', { transform: { x: 0, y: 0, width: 200, height: 200 } });
     scene.addNode(frame);
     await applyAutoLayout({ nodeIds: [frame.id] });
     expect(useSceneStore.getState().graph.getNode(frame.id)!.components.children!.layout).toBeTruthy();
@@ -296,7 +296,7 @@ describe('toggleAutoLayout (dispatcher)', () => {
 
   it('frame WITHOUT layout → adds (toggle on, via applyAutoLayout)', async () => {
     const scene = useSceneStore.getState();
-    const frame = createNode('frame', { x: 0, y: 0, width: 200, height: 200 });
+    const frame = createNode('frame', { transform: { x: 0, y: 0, width: 200, height: 200 } });
     scene.addNode(frame);
 
     const r = await toggleAutoLayout({ nodeIds: [frame.id] });
@@ -306,10 +306,10 @@ describe('toggleAutoLayout (dispatcher)', () => {
 
   it('mixed selection {frame_with_layout, primitive} → removes one, wraps other(s)', async () => {
     const scene = useSceneStore.getState();
-    const framedLayout = createNode('frame', { x: 0, y: 0, width: 200, height: 200 });
+    const framedLayout = createNode('frame', { transform: { x: 0, y: 0, width: 200, height: 200 } });
     scene.addNode(framedLayout);
     await applyAutoLayout({ nodeIds: [framedLayout.id] });
-    const rect = createNode('rect', { x: 300, y: 0, width: 50, height: 50 });
+    const rect = createNode('rect', { transform: { x: 300, y: 0, width: 50, height: 50 } });
     scene.addNode(rect);
 
     const r = await toggleAutoLayout({ nodeIds: [framedLayout.id, rect.id] });
