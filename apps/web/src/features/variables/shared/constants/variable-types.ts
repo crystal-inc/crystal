@@ -1,11 +1,6 @@
 import type { VariableType } from '@repo/engine/variables';
 
-/**
- * Flat display order for Variable Manager sections.
- * The legacy `dimension` umbrella section is kept at the end so any
- * un-migrated variables still render during transition; once migration
- * is validated in the field, it can be removed.
- */
+/** Flat display order for Variable Manager sections. */
 export const VARIABLE_TYPE_ORDER: VariableType[] = [
   'sizing',
   'spacing',
@@ -25,7 +20,6 @@ export const VARIABLE_TYPE_ORDER: VariableType[] = [
   'textCase',
   'textDecoration',
   'asset',
-  'dimension',
   'boolean',
   'string',
   'number',

@@ -16,10 +16,7 @@ import type { SceneState } from '@/features/editor/core/stores/scene';
 export function wrapVariantInComponentSet(variant: BaseNode): BaseNode {
   const t = variant.components.transform;
   const synthetic = createNode('frame', {
-    x: t.x,
-    y: t.y,
-    width: t.width,
-    height: t.height,
+    transform: { x: t.x, y: t.y, width: t.width, height: t.height },
   });
   synthetic.name = 'variant-set';
   synthetic.parentId = variant.parentId;

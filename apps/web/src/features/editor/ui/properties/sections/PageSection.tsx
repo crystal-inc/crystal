@@ -23,7 +23,9 @@ export function PageSection() {
   const hex = rgbaToHex(paint.color).toUpperCase();
 
   const setCanvasBackground = (partial: Parameters<typeof doc.setCanvasBackground>[0]) => {
-    doc.labeledTransact('Canvas background', () => doc.setCanvasBackground(partial));
+    doc.atomic('Canvas background', () => doc.setCanvasBackground(partial)).catch((e) =>
+      console.error('Canvas background failed:', e),
+    );
   };
 
   return (

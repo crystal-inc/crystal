@@ -16,7 +16,7 @@ function freshGraph() {
 }
 
 function addRect(graph: ReturnType<typeof freshGraph>, overrides?: Parameters<typeof createNode>[2]): BaseNode {
-  const node = createNode('rect', undefined, overrides);
+  const node = createNode('rect', overrides);
   graph.addNode(node);
   return graph.getNode(node.id)!;
 }

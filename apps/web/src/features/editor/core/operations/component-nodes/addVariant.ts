@@ -1,38 +1,72 @@
+import type { OperationResult } from '@repo/workspace/surface';
+import type { NodeId } from '@repo/engine/nodes';
 import { useSceneStore, requireGraph } from '@/features/editor/core/stores/scene';
+import { getCurrentDoc } from '@/features/editor/core/engine/currentDoc';
 import { hasComponent } from '@repo/engine/nodes';
 import { deepCloneSubtree } from '@repo/engine/scene';
 
-export function addVariant(componentSetId: string): void {
-  const scene = useSceneStore.getState();
-  const graph = requireGraph();
-  const setNode = graph.getNode(componentSetId);
-  if (!setNode || !hasComponent(setNode, 'componentSet') || !hasComponent(setNode, 'children')) return;
+/**
+ * Internal logic for addVariant — pure work, no atomic boundary.
+ * Use `addVariant` (without underscore) from external callers.
+ */
+async function _addVariant(
+  input: { setId: NodeId },
+): Promise<OperationResult<{ variantId: NodeId }>> {
+  try {
+    const scene = useSceneStore.getState();
+    const graph = requireGraph();
+    const setNode = graph.getNode(input.setId);
+    if (!setNode || !hasComponent(setNode, 'componentSet') || !hasComponent(setNode, 'children')) {
+      return { ok: false, error: { code: 'not-component-set', message: 'node is not a component set' } };
+    }
 
-  const variantIds = graph.getChildIds(componentSetId);
-  const lastVariantId = variantIds[variantIds.length - 1];
-  if (!lastVariantId) return;
+    const variantIds = graph.getChildIds(input.setId);
+    const lastVariantId = variantIds[variantIds.length - 1];
+    if (!lastVariantId) {
+      return { ok: false, error: { code: 'no-variants', message: 'component set has no variants' } };
+    }
 
-  const clones = deepCloneSubtree(graph, lastVariantId);
-  if (clones.length === 0) return;
+    const clones = deepCloneSubtree(graph, lastVariantId);
+    if (clones.length === 0) {
+      return { ok: false, error: { code: 'clone-failed', message: 'could not clone variant' } };
+    }
 
-  const clonedVariant = clones[0]!;
-  const variantNumber = variantIds.length + 1;
-  clonedVariant.name = `Variant ${variantNumber}`;
+    const clonedVariant = clones[0]!;
+    const variantNumber = variantIds.length + 1;
+    clonedVariant.name = `Variant ${variantNumber}`;
 
-  const lastVariant = graph.getNode(lastVariantId);
-  if (lastVariant) {
-    const lastT = lastVariant.components.transform;
-    clonedVariant.components.transform = {
-      ...clonedVariant.components.transform,
-      x: lastT.x + lastT.width + 20,
-      y: lastT.y,
+    const lastVariant = graph.getNode(lastVariantId);
+    if (lastVariant) {
+      const lastT = lastVariant.components.transform;
+      clonedVariant.components.transform = {
+        ...clonedVariant.components.transform,
+        x: lastT.x + lastT.width + 20,
+        y: lastT.y,
+      };
+    }
+
+    clonedVariant.parentId = input.setId;
+    scene.addNode(clonedVariant, input.setId);
+    for (let i = 1; i < clones.length; i++) {
+      scene.addNode(clones[i]!, clones[i]!.parentId);
+    }
+    // ComponentSetResizer system auto-resizes the set on next frame
+
+    return { ok: true, data: { variantId: clonedVariant.id as NodeId } };
+  } catch (e) {
+    return {
+      ok: false,
+      error: { code: 'add-variant-failed', message: e instanceof Error ? e.message : String(e) },
     };
   }
+}
 
-  clonedVariant.parentId = componentSetId;
-  scene.addNode(clonedVariant, componentSetId);
-  for (let i = 1; i < clones.length; i++) {
-    scene.addNode(clones[i]!, clones[i]!.parentId);
+export async function addVariant(
+  input: { setId: NodeId },
+): Promise<OperationResult<{ variantId: NodeId }>> {
+  const doc = getCurrentDoc();
+  if (!doc) {
+    return { ok: false, error: { code: 'no-doc', message: 'No active workspace document' } };
   }
-  // ComponentSetResizer system auto-resizes the set on next frame
+  return doc.atomic('Add variant', () => _addVariant(input));
 }

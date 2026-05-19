@@ -319,8 +319,7 @@ const VALID_COLOR_SPACES = new Set<ColorSpace>(['srgb', 'hsl', 'lch', 'p3']);
  *
  * TODO: rename to the app's final marketing name once it lands. Switching
  * the key is a one-line change here; older JSON files written under the
- * previous key will not auto-migrate, so the rename should ship with an
- * import-compat shim that also reads the previous key.
+ * previous key will not auto-migrate.
  */
 export const COLOR_MODIFY_EXTENSION_KEY = 'designer';
 

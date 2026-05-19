@@ -3,15 +3,15 @@ import { useWindowEvent } from '@repo/shared/react'
 import type { DragEndEvent } from '@repo/ui-kit/list/drag'
 import { canAcceptChildInGraph, getParentingConfig } from '@repo/engine/nodes'
 import { useSceneStore, requireGraph } from '@/features/editor/core/stores/scene'
-import { trySetEscapeLock, trySetEnterLock } from '@/features/editor/core/operations/locks'
-import { moveNodePreservingWorldPosition, maybeAbsorbAfterPlace } from '@repo/engine/operations'
+import { setEscapeLock, setEnterLock } from '@/features/editor/core/operations/locks'
+import { moveNode } from '@/features/editor/core/operations/moveNode'
 import { LayerDragController, type DropIntent } from '@/features/editor/core/utils/LayerDragController';
 
-function applyIntent(
+async function applyIntent(
   sourceId: string,
   intent: NonNullable<DropIntent>,
   setCollapsedIds: (fn: (prev: Set<string>) => Set<string>) => void,
-): void {
+): Promise<void> {
   const graph = requireGraph()
   const oldParentId = graph.getNode(sourceId)?.parentId ?? null
 
@@ -23,8 +23,7 @@ function applyIntent(
       if (!source) return
       if (!canAcceptChildInGraph(graph, frame, source)) return
       const childrenIds = graph.getChildIds(intent.frameId)
-      moveNodePreservingWorldPosition(graph, sourceId, intent.frameId, childrenIds.length)
-      maybeAbsorbAfterPlace(graph, sourceId)
+      await moveNode({ nodeId: sourceId, newParentId: intent.frameId, index: childrenIds.length })
       setCollapsedIds((prev) => {
         const n = new Set(prev)
         n.delete(intent.frameId)
@@ -49,8 +48,7 @@ function applyIntent(
       if (srcIdx !== -1 && srcIdx < insertIdx) insertIdx--
       if (insertIdx === srcIdx) return
 
-      moveNodePreservingWorldPosition(graph, sourceId, intent.newParentId, insertIdx)
-      maybeAbsorbAfterPlace(graph, sourceId)
+      await moveNode({ nodeId: sourceId, newParentId: intent.newParentId, index: insertIdx })
       break
     }
   }
@@ -62,7 +60,7 @@ function applyIntent(
     graph.getNode(oldParentId)?.type === 'frame' &&
     newParentId !== oldParentId
   ) {
-    trySetEscapeLock(sourceId, oldParentId)
+    void setEscapeLock({ nodeId: sourceId, parentId: oldParentId })
   }
 
   if (
@@ -70,7 +68,7 @@ function applyIntent(
     requireGraph().getNode(newParentId)?.type === 'frame' &&
     newParentId !== oldParentId
   ) {
-    trySetEnterLock(sourceId, newParentId)
+    void setEnterLock({ nodeId: sourceId, parentId: newParentId })
   }
 }
 
@@ -120,7 +118,7 @@ export function useLayerDrag(setCollapsedIds: (fn: (prev: Set<string>) => Set<st
       }
 
       const committed = controller.end()
-      if (committed) applyIntent(event.sourceId, committed, setCollapsedIds)
+      if (committed) void applyIntent(event.sourceId, committed, setCollapsedIds)
     },
     [controller, setCollapsedIds],
   )

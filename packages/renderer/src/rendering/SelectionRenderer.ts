@@ -337,7 +337,7 @@ export class SelectionRenderer extends BaseRenderer {
     node: BaseNode,
     handles: [HandlePosition, Point][],
   ): [HandlePosition, Point][] {
-    if (node.type !== 'text') return handles;
+    if (!hasComponent(node, 'text')) return handles;
     const autoResize = node.components.text?.autoResize ?? 'width';
     if (autoResize === 'fixed') return handles;
 

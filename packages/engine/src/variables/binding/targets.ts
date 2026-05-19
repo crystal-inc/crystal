@@ -77,6 +77,53 @@ function validateField<T extends string>(value: string | undefined, valid: Set<T
   throw new Error(`Invalid ${kind} field: ${value}`);
 }
 
+/**
+ * Narrow an arbitrary `{ kind: string; field?: string }` (typically from a
+ * plugin surface call where TypeScript can't enforce the type) to a typed
+ * `BindingTarget`. Validates `field` against the per-kind allowed set at
+ * runtime, so callers can't construct bogus targets like
+ * `{ kind: 'transform', field: 'banana' }`.
+ *
+ * Returns `null` when:
+ *   - `kind` is unknown,
+ *   - `kind` requires a `field` but it's missing or invalid for the kind,
+ *   - `kind` is collection-keyed (`fill`/`stroke`/`effect`) — those need an
+ *     item key that the simplified `{ kind, field }` shape doesn't carry.
+ *
+ * Use this at trust boundaries (surface adapters, plugin entry points).
+ */
+export function narrowBindingTarget(raw: { kind: string; field?: string }): BindingTarget | null {
+  const { kind, field } = raw;
+  switch (kind) {
+    case 'transform':
+      return field !== undefined && TRANSFORM_FIELDS.has(field as TransformField)
+        ? { kind: 'transform', field: field as TransformField }
+        : null;
+    case 'appearance':
+      return field !== undefined && APPEARANCE_FIELDS.has(field as AppearanceField)
+        ? { kind: 'appearance', field: field as AppearanceField }
+        : null;
+    case 'appearance-visibility':
+      return { kind: 'appearance-visibility' };
+    case 'cornerRadius':
+      return field !== undefined && CORNER_RADIUS_FIELDS.has(field as CornerRadiusField)
+        ? { kind: 'cornerRadius', field: field as CornerRadiusField }
+        : null;
+    case 'text':
+      return field !== undefined && TEXT_FIELDS.has(field as TextField)
+        ? { kind: 'text', field: field as TextField }
+        : null;
+    case 'layout':
+      return field !== undefined && LAYOUT_FIELDS.has(field as LayoutField)
+        ? { kind: 'layout', field: field as LayoutField }
+        : null;
+    // fill / stroke / effect require an item key not present in this shape.
+    // borderSide takes side+aspect, not a single field.
+    default:
+      return null;
+  }
+}
+
 export function parseBindingTargetKey(key: string): BindingTarget {
   const parts = key.split(':');
   const kind = parts[0];

@@ -20,6 +20,8 @@ export {
   type NodeLifecycleHooks,
 } from '@repo/engine/scene';
 
+export type { UserId } from './types';
+
 export {
   WorkspaceDoc,
   workspaceDbName,
@@ -44,3 +46,4 @@ export {
   type WorkspaceIndex,
   type WorkspaceIndexEntry,
 } from './doc/WorkspaceIndex';
+export { AtomicError } from './atomic/AtomicError';

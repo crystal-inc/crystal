@@ -181,7 +181,7 @@ describe('SceneGraph MVP', () => {
 
     it('preserves order across consecutive moves wrapped by an external ydoc.transact (no batchUpdate)', () => {
       // Same stale-shadow problem also fires when callers open an outer
-      // transaction outside SceneGraph (e.g. `doc.labeledTransact`) and do
+      // transaction outside SceneGraph (e.g. `doc.atomic`) and do
       // multiple graph writes inside without calling `graph.batchUpdate`.
       // `runNested` detects the active transaction via `ydoc._transaction`
       // and switches `computeIndexAt` to its live-yNodes scan.

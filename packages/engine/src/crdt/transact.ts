@@ -10,7 +10,7 @@ import type * as Y from 'yjs';
  * transaction; callers may nest freely.
  *
  * For labeled writes (entries that should appear as a single named item in
- * the undo stack), prefer `WorkspaceDoc.labeledTransact` — it wraps this
+ * the undo stack), prefer `WorkspaceDoc.atomic` — it wraps this
  * helper with a structured `LocalOrigin` object so observers can read the
  * label off the transaction origin.
  */

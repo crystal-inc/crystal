@@ -48,8 +48,8 @@ function makeSet(id: string, variables: Record<string, Variable>): VariableSet {
   return { id, name: id, variables };
 }
 
-function addVariable(doc: WorkspaceDoc, setId: string, variable: Variable) {
-  doc.labeledTransact('seed variable', () => {
+async function addVariable(doc: WorkspaceDoc, setId: string, variable: Variable) {
+  await doc.atomic('seed variable', () => {
     if (!doc.variableStore.getSet(setId)) {
       doc.variableStore.addSet(makeSet(setId, {}));
     }
@@ -60,7 +60,7 @@ function addVariable(doc: WorkspaceDoc, setId: string, variable: Variable) {
 describe('applyVariable — atomic color → fill paint', () => {
   it('binds the fill paint and writes the resolved RGBA', async () => {
     const { doc, graph } = await setup();
-    const node = createNode('rect', undefined, {
+    const node = createNode('rect', {
       fills: {
         fills: [
           {
@@ -73,14 +73,14 @@ describe('applyVariable — atomic color → fill paint', () => {
         ],
       },
     });
-    doc.labeledTransact('add node', () => graph.addNode(node));
-    addVariable(doc, 'colors', {
+    await doc.atomic('add node', () => graph.addNode(node));
+    await addVariable(doc, 'colors', {
       name: 'brand.primary',
       type: 'color',
       value: { type: 'color', source: '#ff0000ff' } as Variable['value'],
     });
 
-    doc.labeledTransact('apply', () =>
+    await doc.atomic('apply', () =>
       expect(applyVariable(node.id, { name: 'brand.primary', type: 'color' }, { variableStore: doc.variableStore })).toBe(true),
     );
 
@@ -96,7 +96,7 @@ describe('applyVariable — atomic color → fill paint', () => {
 
   it('isVariableApplied / canApplyVariable behave correctly across the apply → remove cycle', async () => {
     const { doc, graph } = await setup();
-    const node = createNode('rect', undefined, {
+    const node = createNode('rect', {
       fills: {
         fills: [
           {
@@ -109,8 +109,8 @@ describe('applyVariable — atomic color → fill paint', () => {
         ],
       },
     });
-    doc.labeledTransact('add node', () => graph.addNode(node));
-    addVariable(doc, 'colors', {
+    await doc.atomic('add node', () => graph.addNode(node));
+    await addVariable(doc, 'colors', {
       name: 'c.x',
       type: 'color',
       value: { type: 'color', source: '#000000ff' } as Variable['value'],
@@ -120,10 +120,10 @@ describe('applyVariable — atomic color → fill paint', () => {
     expect(canApplyVariable(node.id, ref)).toBe(true);
     expect(isVariableApplied(node.id, ref)).toBe(false);
 
-    doc.labeledTransact('apply', () => applyVariable(node.id, ref, { variableStore: doc.variableStore }));
+    await doc.atomic('apply', () => applyVariable(node.id, ref, { variableStore: doc.variableStore }));
     expect(isVariableApplied(node.id, ref)).toBe(true);
 
-    doc.labeledTransact('remove', () => removeVariable(node.id, ref));
+    await doc.atomic('remove', () => removeVariable(node.id, ref));
     expect(isVariableApplied(node.id, ref)).toBe(false);
     // Binding component is dropped entirely once the last entry goes.
     expect(graph.getNode(node.id)!.components.variableBindings).toBeUndefined();
@@ -134,8 +134,8 @@ describe('applyVariable — typography (composite fanout)', () => {
   it('binds 8 text fields and writes the resolved sub-values to each', async () => {
     const { doc, graph } = await setup();
     const node = createNode('text');
-    doc.labeledTransact('add node', () => graph.addNode(node));
-    addVariable(doc, 'typo', {
+    await doc.atomic('add node', () => graph.addNode(node));
+    await addVariable(doc, 'typo', {
       name: 'typo.heading',
       type: 'typography',
       value: {
@@ -154,7 +154,7 @@ describe('applyVariable — typography (composite fanout)', () => {
     });
     const ref = { name: 'typo.heading', type: 'typography' } as const;
 
-    doc.labeledTransact('apply', () => expect(applyVariable(node.id, ref, { variableStore: doc.variableStore })).toBe(true));
+    await doc.atomic('apply', () => expect(applyVariable(node.id, ref, { variableStore: doc.variableStore })).toBe(true));
 
     const updated = graph.getNode(node.id)!;
     const bindings = updated.components.variableBindings!.bindings;
@@ -184,15 +184,15 @@ describe('applyVariable — typography (composite fanout)', () => {
   it('canApplyVariable returns false on non-text nodes', async () => {
     const { doc, graph } = await setup();
     const rect = createNode('rect');
-    doc.labeledTransact('add node', () => graph.addNode(rect));
+    await doc.atomic('add node', () => graph.addNode(rect));
     expect(canApplyVariable(rect.id, { name: 'typo.x', type: 'typography' })).toBe(false);
   });
 
   it('removeVariable unbinds every sub-field', async () => {
     const { doc, graph } = await setup();
     const node = createNode('text');
-    doc.labeledTransact('add node', () => graph.addNode(node));
-    addVariable(doc, 'typo', {
+    await doc.atomic('add node', () => graph.addNode(node));
+    await addVariable(doc, 'typo', {
       name: 't.x',
       type: 'typography',
       value: {
@@ -208,10 +208,10 @@ describe('applyVariable — typography (composite fanout)', () => {
     });
     const ref = { name: 't.x', type: 'typography' } as const;
 
-    doc.labeledTransact('apply', () => applyVariable(node.id, ref, { variableStore: doc.variableStore }));
+    await doc.atomic('apply', () => applyVariable(node.id, ref, { variableStore: doc.variableStore }));
     expect(isVariableApplied(node.id, ref)).toBe(true);
 
-    doc.labeledTransact('remove', () => removeVariable(node.id, ref));
+    await doc.atomic('remove', () => removeVariable(node.id, ref));
     expect(isVariableApplied(node.id, ref)).toBe(false);
     expect(graph.getNode(node.id)!.components.variableBindings).toBeUndefined();
   });
@@ -220,7 +220,7 @@ describe('applyVariable — typography (composite fanout)', () => {
 describe('applyVariable — border (composite fanout to first stroke)', () => {
   it('binds stroke paint + width and writes resolved values', async () => {
     const { doc, graph } = await setup();
-    const node = createNode('rect', undefined, {
+    const node = createNode('rect', {
       strokes: {
         strokes: [
           {
@@ -235,8 +235,8 @@ describe('applyVariable — border (composite fanout to first stroke)', () => {
         ],
       },
     });
-    doc.labeledTransact('add node', () => graph.addNode(node));
-    addVariable(doc, 'borders', {
+    await doc.atomic('add node', () => graph.addNode(node));
+    await addVariable(doc, 'borders', {
       name: 'border.thick',
       type: 'border',
       value: {
@@ -249,7 +249,7 @@ describe('applyVariable — border (composite fanout to first stroke)', () => {
       } as Variable['value'],
     });
 
-    doc.labeledTransact('apply', () =>
+    await doc.atomic('apply', () =>
       expect(applyVariable(node.id, { name: 'border.thick', type: 'border' }, { variableStore: doc.variableStore })).toBe(true),
     );
 
@@ -265,7 +265,7 @@ describe('applyVariable — border (composite fanout to first stroke)', () => {
   it('canApplyVariable returns false on a node with no strokes', async () => {
     const { doc, graph } = await setup();
     const node = createNode('rect');
-    doc.labeledTransact('add node', () => graph.addNode(node));
+    await doc.atomic('add node', () => graph.addNode(node));
     expect(canApplyVariable(node.id, { name: 'b', type: 'border' })).toBe(false);
   });
 });
@@ -273,7 +273,7 @@ describe('applyVariable — border (composite fanout to first stroke)', () => {
 describe('applyVariable — boxShadow (composite fanout to first effect)', () => {
   it('binds 5 effect fields and writes resolved sub-values', async () => {
     const { doc, graph } = await setup();
-    const node = createNode('rect', undefined, {
+    const node = createNode('rect', {
       effects: {
         effects: [
           {
@@ -289,8 +289,8 @@ describe('applyVariable — boxShadow (composite fanout to first effect)', () =>
         ],
       },
     });
-    doc.labeledTransact('add node', () => graph.addNode(node));
-    addVariable(doc, 'shadows', {
+    await doc.atomic('add node', () => graph.addNode(node));
+    await addVariable(doc, 'shadows', {
       name: 'sh.lg',
       type: 'boxShadow',
       value: {
@@ -306,7 +306,7 @@ describe('applyVariable — boxShadow (composite fanout to first effect)', () =>
       } as Variable['value'],
     });
 
-    doc.labeledTransact('apply', () =>
+    await doc.atomic('apply', () =>
       applyVariable(node.id, { name: 'sh.lg', type: 'boxShadow' }, { variableStore: doc.variableStore }),
     );
 
@@ -321,7 +321,7 @@ describe('applyVariable — boxShadow (composite fanout to first effect)', () =>
 describe('clearBindingAt — atomic single-target detach', () => {
   it('drops a single binding without needing variable info', async () => {
     const { doc, graph } = await setup();
-    const node = createNode('rect', undefined, {
+    const node = createNode('rect', {
       fills: {
         fills: [
           {
@@ -334,16 +334,16 @@ describe('clearBindingAt — atomic single-target detach', () => {
         ],
       },
     });
-    doc.labeledTransact('add node', () => graph.addNode(node));
-    addVariable(doc, 'colors', {
+    await doc.atomic('add node', () => graph.addNode(node));
+    await addVariable(doc, 'colors', {
       name: 'c.x',
       type: 'color',
       value: { type: 'color', source: '#000000ff' } as Variable['value'],
     });
-    doc.labeledTransact('apply', () => applyVariable(node.id, { name: 'c.x', type: 'color' }, { variableStore: doc.variableStore }));
+    await doc.atomic('apply', () => applyVariable(node.id, { name: 'c.x', type: 'color' }, { variableStore: doc.variableStore }));
     expect(graph.getNode(node.id)!.components.variableBindings?.bindings['fill:fill-A:paint']).toBeDefined();
 
-    doc.labeledTransact('clear', () =>
+    await doc.atomic('clear', () =>
       clearBindingAt(node.id, { kind: 'fill', fillKey: 'fill-A', field: 'paint' }),
     );
     expect(graph.getNode(node.id)!.components.variableBindings).toBeUndefined();

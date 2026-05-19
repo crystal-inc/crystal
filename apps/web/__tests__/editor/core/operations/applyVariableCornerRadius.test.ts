@@ -40,7 +40,7 @@ describe('borderRadius variable binding — uniform & per-corner', () => {
 
   it('uniform bind writes a scalar cornerRadius and records the binding', () => {
     const page = doc.getPages()[0]!;
-    const rect = createNode('rect', { x: 0, y: 0, width: 50, height: 50 });
+    const rect = createNode('rect', { transform: { x: 0, y: 0, width: 50, height: 50 } });
     rect.components.cornerRadius = { cornerRadius: 0 };
     page.sceneGraph.addNode(rect);
 
@@ -53,7 +53,7 @@ describe('borderRadius variable binding — uniform & per-corner', () => {
 
   it('per-corner bind writes only the targeted corner slot', () => {
     const page = doc.getPages()[0]!;
-    const rect = createNode('rect', { x: 0, y: 0, width: 50, height: 50 });
+    const rect = createNode('rect', { transform: { x: 0, y: 0, width: 50, height: 50 } });
     rect.components.cornerRadius = { cornerRadius: [0, 0, 0, 0] };
     page.sceneGraph.addNode(rect);
 
@@ -71,7 +71,7 @@ describe('borderRadius variable binding — uniform & per-corner', () => {
 
   it('uniform binding propagates value changes', () => {
     const page = doc.getPages()[0]!;
-    const rect = createNode('rect', { x: 0, y: 0, width: 50, height: 50 });
+    const rect = createNode('rect', { transform: { x: 0, y: 0, width: 50, height: 50 } });
     rect.components.cornerRadius = { cornerRadius: 0 };
     page.sceneGraph.addNode(rect);
 
@@ -98,7 +98,7 @@ describe('borderRadius variable binding — uniform & per-corner', () => {
         type: 'borderRadius',
         value: { type: 'borderRadius', source },
       });
-      const rect = createNode('rect', { x: 0, y: 0, width: 50, height: 50 });
+      const rect = createNode('rect', { transform: { x: 0, y: 0, width: 50, height: 50 } });
       rect.components.cornerRadius = { cornerRadius: 0 };
       page.sceneGraph.addNode(rect);
 

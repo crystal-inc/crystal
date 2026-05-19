@@ -31,15 +31,16 @@ export function wrapInContainer(
   const parentId = sharedParentId;
   const parentOffset = getParentWorldOffset(graph, parentId);
 
-  const overrides = getCreationConfigByType(type).clearsFillsWhenUsedAsWrapper
-    ? { fills: { fills: [] } }
-    : undefined;
+  const clearFills = getCreationConfigByType(type).clearsFillsWhenUsedAsWrapper;
   const wrapper = createNode(type, {
-    x: bounds.x - parentOffset.x,
-    y: bounds.y - parentOffset.y,
-    width: bounds.width,
-    height: bounds.height,
-  }, overrides);
+    transform: {
+      x: bounds.x - parentOffset.x,
+      y: bounds.y - parentOffset.y,
+      width: bounds.width,
+      height: bounds.height,
+    },
+    ...(clearFills && { fills: { fills: [] } }),
+  });
 
   // Pre-validate: abort atomically if any node would be an illegal child.
   for (const id of nodeIds) {

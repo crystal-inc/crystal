@@ -125,7 +125,7 @@ export function EditVariableModal({ setId, editPath, defaultType, onClose }: Edi
     );
   }
 
-  function handleSave() {
+  async function handleSave() {
     if (!canSave) return;
 
     const nextVariable: Variable = {
@@ -140,7 +140,7 @@ export function EditVariableModal({ setId, editPath, defaultType, onClose }: Edi
       // Rename (if path changed) + field update in ONE history entry. The
       // consent flag controls whether other variables' refs and node
       // bindings get rewritten to the new path.
-      const result = updateVariableAtomic(setId, editPath, name, nextVariable, { updateConsumers });
+      const result = await updateVariableAtomic(setId, editPath, name, nextVariable, { updateConsumers });
       if (result.conflict) return;
     } else {
       setVariable(setId, name, nextVariable);

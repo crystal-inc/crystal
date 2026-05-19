@@ -1,4 +1,10 @@
-import type { BaseNode, NodeComponents, NodeType, TransformComponent } from './types';
+import type {
+  AppearanceComponent,
+  BaseNode,
+  NodeComponents,
+  NodeType,
+  TransformComponent,
+} from './types';
 import {
   getNodeDefaults,
   DEFAULT_TRANSFORM,
@@ -8,21 +14,22 @@ import {
 import { roundTransform } from './roundTransform';
 import { generateId } from '@repo/shared';
 
-export function createNode(
-  type: NodeType,
-  transform?: Partial<TransformComponent>,
-  overrides?: Partial<NodeComponents>,
-): BaseNode {
+export type CreateNodeInit = Partial<Omit<NodeComponents, 'transform' | 'appearance'>> & {
+  transform?: Partial<TransformComponent>;
+  appearance?: Partial<AppearanceComponent>;
+};
+
+export function createNode(type: NodeType, init?: CreateNodeInit): BaseNode {
   return {
     id: generateId(),
     type,
     name: DEFAULT_NODE_NAMES[type],
     parentId: null,
     components: {
-      transform: roundTransform({ ...DEFAULT_TRANSFORM, ...transform }),
-      appearance: { ...DEFAULT_APPEARANCE },
       ...getNodeDefaults(type),
-      ...overrides,
+      ...init,
+      transform: roundTransform({ ...DEFAULT_TRANSFORM, ...init?.transform }),
+      appearance: { ...DEFAULT_APPEARANCE, ...init?.appearance },
     },
   };
 }
@@ -39,16 +46,13 @@ export function createImageNode(
   const width = ratio >= 1 ? maxSize : maxSize * ratio;
   const height = ratio >= 1 ? maxSize / ratio : maxSize;
 
-  return createNode(
-    'image',
-    {
+  return createNode('image', {
+    transform: {
       x: worldX - width / 2,
       y: worldY - height / 2,
       width,
       height,
     },
-    {
-      image: { src, fit: 'fill' },
-    },
-  );
+    image: { src, fit: 'fill' },
+  });
 }

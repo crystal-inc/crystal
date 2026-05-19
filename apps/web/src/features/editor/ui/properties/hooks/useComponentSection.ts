@@ -56,7 +56,7 @@ export function useComponentSection(nodeId: string) {
       activeVariantId,
       switchVariant: (variantId: string) =>
         updateComponent(nodeId, 'instance', { activeVariantId: variantId }),
-      detach: () => detachInstance(nodeId),
+      detach: () => detachInstance({ instanceId: nodeId }),
       goToComponent: setNode?.id ?? null,
     }
   }
@@ -69,7 +69,7 @@ export function useComponentSection(nodeId: string) {
       type: 'componentSet' as const,
       componentName: node.name,
       variants,
-      addVariant: () => addVariant(nodeId),
+      addVariant: () => addVariant({ setId: nodeId }),
       rename: (name: string) => updateNode(nodeId, { name }),
     }
   }
@@ -82,7 +82,7 @@ export function useComponentSection(nodeId: string) {
       type: 'component' as const,
       variantName: node.name,
       parentSetId: isVariant ? parentSet.id : null,
-      addVariant: isVariant ? () => addVariant(parentSet.id) : null,
+      addVariant: isVariant ? () => addVariant({ setId: parentSet.id }) : null,
       rename: (name: string) => updateNode(nodeId, { name }),
     }
   }
