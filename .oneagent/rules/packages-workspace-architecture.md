@@ -130,8 +130,15 @@ wrappers stamp the right origin:
 
   Reentrant: nested `atomic(...)` calls from within an outer atomic's `fn` are no-ops —
   writes flow into the outer atom under the outer's label. Top-level `atomic` calls
-  serialize through a per-doc `ActionQueue` so `doc.undo`/`doc.redo` never race against
-  an in-flight atomic.
+  serialize through a per-doc `ActionQueue` so concurrent callers (e.g. `Promise.all`)
+  never overlap.
+
+  > **Note:** `doc.undo.undo` / `doc.undo.redo` are NOT currently queue-protected — a
+  > user `Cmd+Z` fires immediately even if an atomic is mid-flight. The wrapping was
+  > reverted because `AtomicContext.rollback` calls `doc.undo.undo()` synchronously in
+  > a loop (`while undoStackLength > baseline`) and the async queue wrapper broke that
+  > invariant. See `TODO(queue-protect-undo)` in `src/atomic/attachAtomic.ts` for the
+  > fix direction. Rare in practice today (no AI UI integration).
 
   On error: writes are reverted via UndoManager, network/persistence buffers are dropped,
   and an `AtomicError` is thrown to the caller (with `rolledBack: true` signaling
