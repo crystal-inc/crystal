@@ -18,11 +18,11 @@ export function BackgroundInputs() {
 
   const paint: Paint = { type: 'solid', color: hexToRgba(canvasBg.color) };
 
-  function setCanvasBackground(partial: Parameters<typeof doc.setCanvasBackground>[0]): void {
-    void doc.atomic('Canvas background', () => doc.setCanvasBackground(partial));
+  function setCanvasBackground(partial: Parameters<typeof doc.setCanvasBackground>[0]) {
+    doc.atomic('Canvas background', () => doc.setCanvasBackground(partial));
   }
 
-  function handleColorChange(newPaint: Paint): void {
+  function handleColorChange(newPaint: Paint) {
     if (newPaint.type === 'solid') {
       setCanvasBackground({ color: rgbaToHex(newPaint.color) });
     }
