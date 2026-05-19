@@ -1026,7 +1026,10 @@ function writeTransform(
   yNode.set(TRANSFORM_HEIGHT, r.height);
   yNode.set(TRANSFORM_ROTATION, r.rotation);
   yNode.set(TRANSFORM_FLIP_HORIZONTAL, r.flipHorizontal ?? false);
-  yNode.set(TRANSFORM_FLIP_VERTICAL, r.flipVertical ?? false);
+  // Legacy: pre-canonical docs stored a separate flipVertical bit. Any
+  // transform write under the new code drops it from the Y.Map so shadow's
+  // lazy migration doesn't re-apply on subsequent reads.
+  if (yNode.has(TRANSFORM_FLIP_VERTICAL)) yNode.delete(TRANSFORM_FLIP_VERTICAL);
 }
 
 function writeAppearance(
@@ -1165,7 +1168,8 @@ function writeTransformPartial(
   if (r.height !== undefined) yNode.set(TRANSFORM_HEIGHT, r.height);
   if (r.rotation !== undefined) yNode.set(TRANSFORM_ROTATION, r.rotation);
   if (r.flipHorizontal !== undefined) yNode.set(TRANSFORM_FLIP_HORIZONTAL, r.flipHorizontal);
-  if (r.flipVertical !== undefined) yNode.set(TRANSFORM_FLIP_VERTICAL, r.flipVertical);
+  // Legacy cleanup — see writeTransform full-write twin above.
+  if (yNode.has(TRANSFORM_FLIP_VERTICAL)) yNode.delete(TRANSFORM_FLIP_VERTICAL);
 }
 
 function writeAppearancePartial(
