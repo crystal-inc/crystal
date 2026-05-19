@@ -1,4 +1,4 @@
-import { useState, useRef, useEffect, type InputHTMLAttributes } from 'react';
+import { useState, useRef, useEffect, useCallback, type InputHTMLAttributes } from 'react';
 import { useInputContext } from '../context';
 import { Popover } from '../../../containers/Popover';
 
@@ -8,7 +8,15 @@ export function Value(props: ValueProps) {
   const { state, actions, meta } = useInputContext();
   const [editValue, setEditValue] = useState('');
   const [focused, setFocused] = useState(false);
+  // We track the DOM node both as a ref (for legacy focus/select calls below) and
+  // as state (so the focus-transparent Popover can anchor to it without reading
+  // a ref during render).
   const inputRef = useRef<HTMLInputElement>(null);
+  const [inputEl, setInputEl] = useState<HTMLInputElement | null>(null);
+  const setInputElRef = useCallback((el: HTMLInputElement | null) => {
+    inputRef.current = el;
+    setInputEl(el);
+  }, []);
   const editValueRef = useRef(editValue);
   editValueRef.current = editValue;
 
@@ -29,7 +37,7 @@ export function Value(props: ValueProps) {
       <>
         <input
           {...props}
-          ref={inputRef}
+          ref={setInputElRef}
           type="text"
           value={editValue}
           placeholder="Mixed"
@@ -55,8 +63,8 @@ export function Value(props: ValueProps) {
           }}
           className="flex-1 min-w-0 bg-transparent border-none focus:outline-none text-foreground-secondary text-right text-[11px] placeholder:text-foreground-muted"
         />
-        {focused && meta.mixedDetails && inputRef.current ? (
-          <Popover anchor={inputRef.current} onClose={() => setFocused(false)} focusTransparent>
+        {focused && meta.mixedDetails && inputEl ? (
+          <Popover anchor={inputEl} onClose={() => setFocused(false)} focusTransparent>
             {meta.mixedDetails}
           </Popover>
         ) : null}
