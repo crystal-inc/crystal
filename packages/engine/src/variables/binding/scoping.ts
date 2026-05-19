@@ -1,5 +1,4 @@
 import type { Variable } from '../types';
-import { isDimensionSubtype } from '../helpers';
 import type { BindingTarget } from './targets';
 import { EXPECTED_TYPE_FOR_TEXT_FIELD } from './textFields';
 
@@ -39,13 +38,5 @@ export function expectedTypeForTarget(target: BindingTarget): string {
 
 export function canBindVariable(variable: Variable, target: BindingTarget): boolean {
   const expected = expectedTypeForTarget(target);
-
-  // Exact match wins.
-  if (variable.type === expected) return true;
-
-  // Legacy dimension variables bind to any dimension-subtype target until the
-  // migration has re-typed them. Keeps pre-migration documents usable.
-  if (variable.type === 'dimension' && isDimensionSubtype(expected)) return true;
-
-  return false;
+  return variable.type === expected;
 }

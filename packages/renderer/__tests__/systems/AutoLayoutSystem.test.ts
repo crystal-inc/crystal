@@ -7,13 +7,13 @@ import { AutoLayoutSystem } from '../../src/systems/AutoLayoutSystem';
 describe('AutoLayoutSystem — slice children', () => {
   it('does not relocate slice nodes inside an auto-layout frame', () => {
     const g = createStandaloneSceneGraph();
-    const frame = createNode('frame', { x: 0, y: 0, width: 200, height: 200 });
+    const frame = createNode('frame', { transform: { x: 0, y: 0, width: 200, height: 200 } });
     g.addNode(frame);
     g.updateComponent(frame.id, 'children', { layout: DEFAULT_LAYOUT_CONFIG });
 
-    const rect = createNode('rect', { x: 0, y: 0, width: 50, height: 50 });
+    const rect = createNode('rect', { transform: { x: 0, y: 0, width: 50, height: 50 } });
     g.addNode(rect, frame.id);
-    const slice = createNode('slice', { x: 123, y: 456, width: 30, height: 30 });
+    const slice = createNode('slice', { transform: { x: 123, y: 456, width: 30, height: 30 } });
     g.addNode(slice, frame.id);
 
     // Minimal EngineContext stub — only what AutoLayoutSystem touches.

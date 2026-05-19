@@ -152,7 +152,7 @@ function processNode(
   if (!nodeType) return null;
 
   const transform = convertTransform(nc.transform, nc.size);
-  const node = createNode(nodeType, transform);
+  const node = createNode(nodeType, { transform });
 
   // Override id and set metadata
   node.id = generateId();

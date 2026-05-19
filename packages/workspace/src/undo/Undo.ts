@@ -7,7 +7,7 @@
  * 2. Origin tracking — only tracks transactions whose origin is registered
  *    via `trackedOrigins` (§4.6). `WorkspaceDoc` passes itself in at
  *    construction; labeled transactions temporarily register a transient
- *    `LocalOrigin` object (see `WorkspaceDoc.labeledTransact`).
+ *    `LocalOrigin` object (see `WorkspaceDoc.atomic`).
  * 3. Metadata labels — the `stack-item-added` handler reads `origin.label`
  *    off `LocalOrigin`-shaped origins and writes it to `stackItem.meta` so
  *    the UI can surface per-step labels.
@@ -21,6 +21,27 @@ import * as Y from 'yjs';
 import type { LocalOrigin } from '@repo/engine/scene';
 
 export const UNDO_STACK_LIMIT = 100;
+/**
+ * Yjs UndoManager merge window. Consecutive tracked Yjs transactions within
+ * this window collapse into a single undo stack item. Yjs default is 500 ms
+ * (originally intended for text editors — group rapid keystrokes into one
+ * "burst" undo entry).
+ *
+ * TODO(drag-merge-bug): direct-manipulation gestures (drag/resize/rotate)
+ * SHOULD produce a fresh undo entry every time, no matter how fast the user
+ * is — but the current global timeout collapses fast consecutive gestures
+ * into one entry. Pressing Cmd+Z reverts to the pre-FIRST-drag position
+ * instead of the pre-SECOND-drag. Regression scenario captured in
+ * `packages/workspace/__tests__/atomicAction.edge.test.ts` (Category G).
+ *
+ * TODO(captureTimeout-per-operation): the right shape is per-operation,
+ * not global. Drag/resize/rotate want NO merging (every gesture is its
+ * own user action). A future live-typing path that emits an atomic per
+ * keystroke would want merging (group rapid keystrokes into one undo
+ * entry). Text inputs today use `useDraftEditor` (commits on blur/Enter —
+ * one atomic per commit) so they don't need time-merge in current code —
+ * but the per-operation knob is the right primitive when needed.
+ */
 const CAPTURE_TIMEOUT = 500;
 
 export interface UndoStackItem {
@@ -70,7 +91,7 @@ export class Undo {
 
   /** Register a transient origin with the UndoManager so a transaction using
    *  that origin is tracked as an undoable local edit. Used by
-   *  `WorkspaceDoc.labeledTransact` to pass a `LocalOrigin` through
+   *  `WorkspaceDoc.atomic` to pass a `LocalOrigin` through
    *  Y.Doc.transact while still being tracked. */
   addTrackedOrigin(origin: unknown): void {
     this.manager.trackedOrigins.add(origin);
@@ -99,12 +120,25 @@ export class Undo {
     this.manager.redo();
   }
 
+  /** Drop all redo entries. Used by atomic rollback after the undo loop
+   *  to prevent the inverse operations from being redoable. */
+  clearRedo(): void {
+    // Yjs UndoManager.clear(clearUndoStack=true, clearRedoStack=true).
+    // We want to clear ONLY redo — explicitly pass false for undo.
+    this.manager.clear(false, true);
+  }
+
   canUndo(): boolean {
     return this.manager.undoStack.length > 0;
   }
 
   canRedo(): boolean {
     return this.manager.redoStack.length > 0;
+  }
+
+  /** Current undo stack depth. Used as a baseline by atomic rollback. */
+  get undoStackLength(): number {
+    return this.manager.undoStack.length;
   }
 
   /** Label of the item currently at the top of the undo stack, or

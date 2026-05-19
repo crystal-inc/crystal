@@ -38,8 +38,8 @@ export function BulkRemapModal({ open, setId, onClose }: BulkRemapModalProps) {
       .filter((m) => m.oldPath !== m.newPath);
   }, [set, find, replace]);
 
-  function commit() {
-    const report = bulkRenameVariables(setId, affected);
+  async function commit() {
+    const report = await bulkRenameVariables(setId, affected);
     if (report.conflicts.length > 0) {
       // Leave the dialog open so the user can see which paths clashed and
       // adjust the Find/Replace inputs. Successful renames are already

@@ -32,17 +32,19 @@ The renderer reads both on every frame via the `DirtyTracker` poll loop.
 
 ```
 src/
-├── core/                       — engine orchestration
+├── CanvasEngine.ts             — top-level orchestrator (PixiJS Application + layer registries + rAF loop)
+├── core/                       — engine plugin contract + shared infrastructure
 │   ├── EnginePlugin.ts         — EngineContext + base EnginePlugin interface
-│   ├── EngineLayer.ts          — generic plugin container (register/init/destroy)
 │   ├── DirtyTracker.ts         — per-frame state diffing → DirtyFlags
 │   ├── PresenceProvider.ts     — gesture presence interface + types
 │   ├── effectiveTransform.ts   — merge presence overrides with committed transforms
 │   └── KeyboardEmitter.ts      — shared keyboard event bus
 ├── systems/                    — per-frame derived-state maintenance
+│   ├── SystemLayer.ts          — registry of systems (register/init/update/destroy)
 │   ├── ViewportManager.ts
 │   ├── CursorManager.ts
-│   └── ComponentSetResizer.ts
+│   ├── ComponentSetResizer.ts
+│   └── AutoLayoutSystem.ts
 ├── interactions/               — input routing
 │   ├── InteractionLayer.ts     — priority-based handler dispatch
 │   ├── CanvasInteraction.ts    — gesture interface (world-space coords)
@@ -82,7 +84,7 @@ src/
 
 ## Orchestration
 
-`CanvasEngine` (in `core/EnginePlugin.ts`) is a thin orchestrator:
+`CanvasEngine` (in `src/CanvasEngine.ts`) is a thin orchestrator:
 
 1. Creates a PixiJS `Application` with three `Container` layers: **background** (dot grid, bg color), **content** (scene nodes, affected by viewport transform), **ui** (selection handles, labels, snap guides — screen-space).
 2. Builds an `EngineContext` with references to those layers, the state provider, the presence provider, and the `DirtyTracker`.
@@ -111,12 +113,16 @@ interface EngineContext {
   layers: { background: Container; content: Container; ui: Container };
   state: CanvasStateProvider;
   presence: PresenceProvider;
+  keyboard: KeyboardEmitter;
   dirtyTracker: {
     flush(): DirtyFlags;
     markAll(): void;
     markNode(id: string): void;
   };
-  getRenderer<T>(name: string): T | undefined;  // cross-plugin access
+  getPlugin<T>(name: string): T | undefined;       // cross-plugin lookup by name
+  requestRender: () => void;                       // ask CanvasEngine to schedule a stage render
+  textEditing: TextEditingManager | null;
+  worldTransformCache: WorldTransformCache;        // shared per-frame transform cache
 }
 ```
 

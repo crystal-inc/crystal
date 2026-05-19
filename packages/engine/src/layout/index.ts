@@ -1,5 +1,5 @@
 export * from './types';
 export * from './computeLayout';
-export * from './applyAutoLayout';
+export * from './resolveAutoLayout';
 export * from './defaults';
 export * from './inference';

@@ -129,7 +129,7 @@ export function VariableRow({
     const ids = Array.from(selectedIds);
     const graph = requireGraph();
     if (!graph) return;
-    doc.labeledTransact(`Apply ${v.name} (multi)`, () => {
+    doc.atomic(`Apply ${v.name} (multi)`, () => {
       for (const target of targets) {
         for (const nodeId of ids) {
           if (!graph.getNode(nodeId)) continue;
@@ -138,7 +138,7 @@ export function VariableRow({
           }
         }
       }
-    });
+    }).catch((e) => console.error(`Apply ${v.name} (multi) failed:`, e));
   };
   const handleClick = () => {
     if (selectedIds.size > 0) {

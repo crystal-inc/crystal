@@ -193,11 +193,13 @@ export class CreationHandler extends BaseInputHandler {
     let node;
 
     if (getCreationConfigByType(this.config.type).mode === 'point-to-point') {
-      node = engineCreateNode(this.config.type, { x: 0, y: 0, width: 0, height: 0 }, {
+      node = engineCreateNode(this.config.type, {
+        transform: { x: 0, y: 0, width: 0, height: 0 },
         points: { points: [[this.startX, this.startY], [this.startX, this.startY]] },
       });
     } else if (getEditingConfigByType(this.config.type).textEditable) {
-      node = engineCreateNode('text', { x: worldX, y: worldY, width, height }, {
+      node = engineCreateNode('text', {
+        transform: { x: worldX, y: worldY, width, height },
         text: {
           content: '',
           fontSize: 16,
@@ -214,7 +216,9 @@ export class CreationHandler extends BaseInputHandler {
         },
       });
     } else {
-      node = engineCreateNode(this.config.type, { x: worldX, y: worldY, width, height });
+      node = engineCreateNode(this.config.type, {
+        transform: { x: worldX, y: worldY, width, height },
+      });
     }
 
     // Check if we're inside a frame, but only parent into it when the guard

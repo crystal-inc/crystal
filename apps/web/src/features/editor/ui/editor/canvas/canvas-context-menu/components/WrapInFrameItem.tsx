@@ -5,5 +5,5 @@ import { useCanvasContextMenu } from '../context/CanvasContextMenuContext';
 export function WrapInFrameItem() {
   const { actions, meta } = useCanvasContextMenu();
   if (!meta.canWrap) return null;
-  return <ContextMenu.Item onSelect={actions.wrapInFrame}>Wrap in frame</ContextMenu.Item>;
+  return <ContextMenu.Item onSelect={actions.wrapInContainer}>Wrap in frame</ContextMenu.Item>;
 }

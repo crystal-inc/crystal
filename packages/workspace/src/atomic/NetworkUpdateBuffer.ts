@@ -1,0 +1,80 @@
+import * as Y from 'yjs';
+import type { BufferLifecycle, OutboundUpdateBroadcaster } from './types';
+
+/**
+ * Buffers outbound Y.Doc updates during an atomic context. On open, subscribes
+ * to `ydoc.on('update', ...)` and accumulates updates whose origin matches
+ * the registered "local origin" (typically the `WorkspaceDoc` instance or its
+ * structured `LocalOrigin`). On commit, the accumulated updates are merged
+ * via `Y.mergeUpdates` and shipped as a single packet to the registered
+ * broadcaster. On discard, the buffer is dropped without broadcasting.
+ *
+ * When `broadcaster` is null (single-user, no multiplayer wired), commit is
+ * a no-op — we still buffer to keep `discard` honest for the rollback path
+ * (no half-flushed bytes after a failed atomic).
+ */
+export class NetworkUpdateBuffer implements BufferLifecycle {
+  private readonly ydoc: Y.Doc;
+  private readonly broadcaster: OutboundUpdateBroadcaster | null;
+  /** Reference object identifying "our" origin. Updates whose origin
+   *  equals this (or whose `origin.host` equals this) are buffered. */
+  private readonly localOrigin: unknown;
+  private active = false;
+  private buffer: Uint8Array[] = [];
+  private listener: ((update: Uint8Array, origin: unknown) => void) | null = null;
+
+  constructor(
+    ydoc: Y.Doc,
+    broadcaster: OutboundUpdateBroadcaster | null,
+    localOrigin: unknown,
+  ) {
+    this.ydoc = ydoc;
+    this.broadcaster = broadcaster;
+    this.localOrigin = localOrigin;
+  }
+
+  open(): void {
+    if (this.active) throw new Error('NetworkUpdateBuffer already open');
+    this.buffer = [];
+    const handler = (update: Uint8Array, origin: unknown) => {
+      if (this.matches(origin)) {
+        this.buffer.push(update);
+      }
+    };
+    this.listener = handler;
+    this.ydoc.on('update', handler);
+    // Set `active` LAST so a throw from `ydoc.on(...)` can't leave a
+    // partially-opened buffer that rejects the next open() with
+    // "already open" while having no actual listener attached.
+    this.active = true;
+  }
+
+  commit(): void {
+    if (!this.active) return;
+    if (this.broadcaster && this.buffer.length > 0) {
+      const merged = Y.mergeUpdates(this.buffer);
+      this.broadcaster.send(merged, this.localOrigin);
+    }
+    this.deactivate();
+  }
+
+  discard(): void {
+    if (!this.active) return;
+    this.deactivate();
+  }
+
+  private deactivate(): void {
+    if (this.listener) this.ydoc.off('update', this.listener);
+    this.listener = null;
+    this.buffer = [];
+    this.active = false;
+  }
+
+  private matches(origin: unknown): boolean {
+    if (origin === this.localOrigin) return true;
+    if (origin && typeof origin === 'object' && 'host' in origin) {
+      return (origin as { host?: unknown }).host === this.localOrigin;
+    }
+    return false;
+  }
+}

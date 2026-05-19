@@ -34,7 +34,7 @@ describe('applyVariable — sizing/color parity', () => {
 
   it('color binding writes the resolved paint to a fill', () => {
     const page = doc.getPages()[0]!;
-    const rect = createNode('rect', { x: 0, y: 0, width: 50, height: 50 });
+    const rect = createNode('rect', { transform: { x: 0, y: 0, width: 50, height: 50 } });
     rect.components.fills = {
       fills: [{ paint: { type: 'solid', color: { r: 0, g: 0, b: 0, a: 1 } }, opacity: 1, visible: true, blendMode: 'normal' }],
     };
@@ -50,7 +50,7 @@ describe('applyVariable — sizing/color parity', () => {
 
   it('sizing binding writes width=120 to transform', () => {
     const page = doc.getPages()[0]!;
-    const rect = createNode('rect', { x: 0, y: 0, width: 50, height: 50 });
+    const rect = createNode('rect', { transform: { x: 0, y: 0, width: 50, height: 50 } });
     page.sceneGraph.addNode(rect);
 
     const ok = applyVariable(rect.id, { name: 'size.lg', type: 'sizing' }, { variableStore: doc.variableStore });
@@ -62,7 +62,7 @@ describe('applyVariable — sizing/color parity', () => {
 
   it('sizing binding propagates value changes to bound width', () => {
     const page = doc.getPages()[0]!;
-    const rect = createNode('rect', { x: 0, y: 0, width: 50, height: 50 });
+    const rect = createNode('rect', { transform: { x: 0, y: 0, width: 50, height: 50 } });
     page.sceneGraph.addNode(rect);
 
     applyVariable(rect.id, { name: 'size.lg', type: 'sizing' }, { variableStore: doc.variableStore });
@@ -81,7 +81,7 @@ describe('applyVariable — sizing/color parity', () => {
 
   it('sizing binding records the binding entry', () => {
     const page = doc.getPages()[0]!;
-    const rect = createNode('rect', { x: 0, y: 0, width: 50, height: 50 });
+    const rect = createNode('rect', { transform: { x: 0, y: 0, width: 50, height: 50 } });
     page.sceneGraph.addNode(rect);
 
     applyVariable(rect.id, { name: 'size.lg', type: 'sizing' }, { variableStore: doc.variableStore });
@@ -95,7 +95,7 @@ describe('applyVariable — sizing/color parity', () => {
   // Mirrors the picker's filter (canBindVariable) for transform.width.
   it.each([
     ['sizing', true],
-    ['dimension', true],   // legacy fallback covers dimension
+    ['dimension', false],  // umbrella type — exact match required
     ['spacing', false],    // distinct subtype — picker filters out
     ['number', false],     // generic numeric — picker filters out
     ['borderRadius', false],
@@ -120,7 +120,7 @@ describe('applyVariable — sizing/color parity', () => {
         value: { type: 'sizing', source },
       });
 
-      const rect = createNode('rect', { x: 0, y: 0, width: 50, height: 50 });
+      const rect = createNode('rect', { transform: { x: 0, y: 0, width: 50, height: 50 } });
       page.sceneGraph.addNode(rect);
 
       applyVariable(rect.id, { name: 'width.token', type: 'sizing' }, { variableStore: doc.variableStore }, {
@@ -135,7 +135,7 @@ describe('applyVariable — sizing/color parity', () => {
   // fans out to BOTH transform.width AND transform.height.
   it('sizing default apply binds both width AND height', () => {
     const page = doc.getPages()[0]!;
-    const rect = createNode('rect', { x: 0, y: 0, width: 50, height: 50 });
+    const rect = createNode('rect', { transform: { x: 0, y: 0, width: 50, height: 50 } });
     page.sceneGraph.addNode(rect);
 
     applyVariable(rect.id, { name: 'size.lg', type: 'sizing' }, { variableStore: doc.variableStore });

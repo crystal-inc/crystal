@@ -1,26 +1,44 @@
+import type { InsertNodeInput, OperationResult } from '@repo/workspace/surface';
+import type { NodeId } from '@repo/engine/nodes';
+import { createNode } from '@repo/engine/nodes';
 import { useSceneStore, requireGraph } from '@/features/editor/core/stores/scene';
-import { findFrameAtPoint } from '@repo/engine/scene';
-import { getParentWorldOffset } from '@repo/engine/geometry';
-import type { BaseNode } from '@repo/engine/nodes';
+import { getCurrentDoc } from '@/features/editor/core/engine/currentDoc';
 import { maybeAbsorbAfterPlace } from '@repo/engine/operations';
 
-export function insertNode(node: BaseNode, startX: number, startY: number): void {
-  const state = useSceneStore.getState();
-  const frameId = findFrameAtPoint(requireGraph(), startX, startY);
-
-  if (frameId) {
-    const offset = getParentWorldOffset(requireGraph(), frameId);
-    const t = node.components.transform;
-    const adjusted: BaseNode = {
-      ...node,
-      components: {
-        ...node.components,
-        transform: { ...t, x: t.x - offset.x, y: t.y - offset.y },
-      },
+/**
+ * Internal logic for insertNode — pure work, no atomic boundary.
+ * Use `insertNode` (without underscore) from external callers.
+ */
+export async function _insertNode(
+  input: InsertNodeInput,
+): Promise<OperationResult<{ nodeId: NodeId }>> {
+  try {
+    const scene = useSceneStore.getState();
+    const node = createNode(input.node.type, input.node.components);
+    if (input.node.name) node.name = input.node.name;
+    scene.addNode(node, input.parentId ?? undefined, input.index);
+    maybeAbsorbAfterPlace(requireGraph(), node.id);
+    return { ok: true, data: { nodeId: node.id as NodeId } };
+  } catch (e) {
+    return {
+      ok: false,
+      error: { code: 'insert-failed', message: e instanceof Error ? e.message : String(e) },
     };
-    state.addNode(adjusted, frameId);
-  } else {
-    state.addNode(node);
   }
-  maybeAbsorbAfterPlace(requireGraph(), node.id);
+}
+
+/**
+ * Canonical insertNode — explicit typed input, OperationResult envelope.
+ * Reads no app state (no coord-based parent finding). For drag/click flows
+ * that need coord-based parent finding, use
+ * `core/operations/insertNodeAtPoint`.
+ */
+export async function insertNode(
+  input: InsertNodeInput,
+): Promise<OperationResult<{ nodeId: NodeId }>> {
+  const doc = getCurrentDoc();
+  if (!doc) {
+    return { ok: false, error: { code: 'no-doc', message: 'No active workspace document' } };
+  }
+  return doc.atomic('Insert node', () => _insertNode(input));
 }

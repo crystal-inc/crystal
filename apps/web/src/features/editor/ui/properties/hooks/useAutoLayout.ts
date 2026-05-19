@@ -1,21 +1,22 @@
 import { useSceneStore } from '@/features/editor/core/stores/scene';
 import type { LayoutConfig, LayoutChildConfig } from '@repo/engine/layout';
-import { addAutoLayoutToFrame } from '@/features/editor/core/operations/addAutoLayoutToFrame';
-import { removeAutoLayoutFromFrame } from '@/features/editor/core/operations/removeAutoLayoutFromFrame';
+import { applyAutoLayout as applyAutoLayoutOp } from '@/features/editor/core/operations/applyAutoLayout';
+import { removeAutoLayout as removeAutoLayoutOp } from '@/features/editor/core/operations/removeAutoLayout';
+import type { NodeId } from '@repo/engine/nodes';
 
 export function useAutoLayout(nodeId: string) {
   const updateComponent = useSceneStore((s) => s.updateComponent);
   const layout = useSceneStore(
     (s) => s.getNode(nodeId)?.components.children?.layout ?? null,
   );
-  const hasAutoLayout = layout !== null && layout !== undefined;
+  const hasAutoLayout = layout != null;
 
   const getNode = useSceneStore((s) => s.getNode);
 
   const addAutoLayout = (mode?: LayoutConfig['mode']) =>
-    addAutoLayoutToFrame(nodeId, mode ? { mode } : undefined);
+    applyAutoLayoutOp({ nodeIds: [nodeId as NodeId], ...(mode ? { config: { mode } } : {}) });
 
-  const removeAutoLayout = () => removeAutoLayoutFromFrame(nodeId);
+  const removeAutoLayout = () => removeAutoLayoutOp({ nodeIds: [nodeId as NodeId] });
 
   const setLayoutProp = <K extends keyof LayoutConfig>(key: K, value: LayoutConfig[K]) => {
     if (!layout) return;

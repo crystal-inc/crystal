@@ -45,19 +45,18 @@ export type ImportResult =
  * Returns the import report so the caller can surface skipped / migrated
  * tokens in the UI.
  */
-function replaceAll(doc: WorkspaceDoc, data: SerializedVariableStore): ImportReport {
+async function replaceAll(doc: WorkspaceDoc, data: SerializedVariableStore): Promise<ImportReport> {
   const store = doc.variableStore;
-  let report: ImportReport = { skipped: [], migrated: [] };
-  doc.labeledTransact('Import variables', () => {
+  return doc.atomic('Import variables', () => {
     for (const [id] of [...store.getSets()]) store.removeSet(id);
     for (const [id] of [...store.getVariableModes()]) store.removeVariableMode(id);
     for (const [id] of [...store.getVariableCollections()]) store.removeVariableCollection(id);
     store.clearAllActiveVariableModes();
 
-    report = deserializeIntoVariableStore(store, data);
+    const report = deserializeIntoVariableStore(store, data);
     propagateVariableModeChange(doc);
+    return report;
   });
-  return report;
 }
 
 export async function importVariables(doc: WorkspaceDoc, file: File): Promise<ImportResult> {
@@ -78,7 +77,7 @@ export async function importVariables(doc: WorkspaceDoc, file: File): Promise<Im
 
   if (obj.sets && obj.modes && obj.collections) {
     try {
-      const report = replaceAll(doc, obj as unknown as SerializedVariableStore);
+      const report = await replaceAll(doc, obj as unknown as SerializedVariableStore);
       return { ok: true, report };
     } catch (err) {
       return { ok: false, error: `Malformed variable-store file: ${(err as Error).message}` };
@@ -90,7 +89,7 @@ export async function importVariables(doc: WorkspaceDoc, file: File): Promise<Im
     // re-flatten inside the transaction.
     flattenDTCG(obj);
     const name = file.name.replace(/\.(tokens\.json|tokens|json)$/, '') || 'Imported';
-    const report = replaceAll(doc, {
+    const report = await replaceAll(doc, {
       sets: { [generateId()]: { name, variables: obj } },
       modes: {},
       collections: {},

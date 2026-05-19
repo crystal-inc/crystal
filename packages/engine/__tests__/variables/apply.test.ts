@@ -46,7 +46,7 @@ describe('compatibleTargetsForVariable — Phase 3 expansions', () => {
 
   // 3.3
   it('spacing → layout fields when auto-layout present', () => {
-    const frame = createNode('frame', undefined, {
+    const frame = createNode('frame', {
       children: { clipContent: true, layout: { ...DEFAULT_LAYOUT_CONFIG } },
     });
     expect(compatibleTargetsForVariable(frame, 'spacing')).toEqual([
@@ -106,7 +106,7 @@ describe('compatibleTargetsForVariable — Phase 3 expansions', () => {
   });
 
   it('dimension umbrella includes layout fields when auto-layout present', () => {
-    const frame = createNode('frame', undefined, {
+    const frame = createNode('frame', {
       children: { clipContent: true, layout: { ...DEFAULT_LAYOUT_CONFIG } },
     });
     const targets = compatibleTargetsForVariable(frame, 'dimension');
@@ -124,7 +124,7 @@ describe('compatibleTargetsForVariable — Phase 3 expansions', () => {
   });
 
   it('dimension umbrella includes stroke width target when strokes exist', () => {
-    const rect = createNode('rect', undefined, {
+    const rect = createNode('rect', {
       strokes: {
         strokes: [{
           referenceId: 'stroke-1',
@@ -141,7 +141,7 @@ describe('compatibleTargetsForVariable — Phase 3 expansions', () => {
   });
 
   it('dimension umbrella includes background-blur effect radius when present', () => {
-    const rect = createNode('rect', undefined, {
+    const rect = createNode('rect', {
       effects: {
         effects: [{
           referenceId: 'effect-bg',
@@ -164,7 +164,7 @@ describe('compatibleTargetsForVariable — Phase 3 expansions', () => {
   });
 
   it('number umbrella on auto-layout frame includes layout + rotation', () => {
-    const frame = createNode('frame', undefined, {
+    const frame = createNode('frame', {
       children: { clipContent: true, layout: { ...DEFAULT_LAYOUT_CONFIG } },
     });
     const targets = compatibleTargetsForVariable(frame, 'number');

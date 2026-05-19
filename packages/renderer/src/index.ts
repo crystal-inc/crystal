@@ -7,6 +7,7 @@ export type {
   GesturePresence,
   GestureKind,
   NodeTransformOverride,
+  KeyedPresence,
 } from './core/PresenceProvider';
 export type { InputHandler } from './interactions/InteractionLayer';
 export type { EngineSystem } from './systems/SystemLayer';

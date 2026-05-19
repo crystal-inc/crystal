@@ -5,6 +5,7 @@ import { BaseRenderer } from './RenderingLayer';
 import type { DirtyFlags } from '../types';
 import type { Point, HandlePosition } from '@repo/engine/geometry';
 import type { BaseNode } from '@repo/engine/nodes';
+import { hasComponent } from '@repo/engine/nodes';
 import type { SceneGraphLike } from '@repo/engine/scene';
 import {
   SELECTION_HANDLE_SIZE,
@@ -288,7 +289,7 @@ export class SelectionRenderer extends BaseRenderer {
     node: BaseNode,
     handles: [HandlePosition, Point][],
   ): [HandlePosition, Point][] {
-    if (node.type !== 'text') return handles;
+    if (!hasComponent(node, 'text')) return handles;
     const autoResize = node.components.text?.autoResize ?? 'width';
     if (autoResize === 'fixed') return handles;
 
