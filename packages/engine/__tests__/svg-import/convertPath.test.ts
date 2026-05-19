@@ -35,4 +35,16 @@ describe('convertPathD', () => {
     const result = convertPathD('M 0 0 L 1 0 Z', '', 'evenodd');
     expect(result.fillRule).toBe('evenodd');
   });
+
+  it('expands H (horizontal lineTo) to a vertex with same y', () => {
+    const result = convertPathD('M 0 0 H 10 Z', '');
+    expect(result.subPaths[0]!.vertices).toHaveLength(2);
+    expect(result.subPaths[0]!.vertices[1]).toMatchObject({ x: 10, y: 0 });
+  });
+
+  it('expands V (vertical lineTo) to a vertex with same x', () => {
+    const result = convertPathD('M 5 0 V 10 Z', '');
+    expect(result.subPaths[0]!.vertices).toHaveLength(2);
+    expect(result.subPaths[0]!.vertices[1]).toMatchObject({ x: 5, y: 10 });
+  });
 });
