@@ -2,7 +2,8 @@
 set -euo pipefail
 
 # Bootstrap AI experiment platform: submodule at .private/, symlink at packages/ai,
-# auto-bump git hook, pnpm install. Idempotent — safe to run multiple times.
+# superproject post-merge/post-checkout hooks that re-run pnpm sync:rules when the
+# AI submodule pointer moves, pnpm install. Idempotent — safe to run multiple times.
 
 SUBMODULE_PATH=".private/glaze-ai"
 SYMLINK_PATH="packages/ai"
