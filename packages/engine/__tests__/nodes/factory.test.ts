@@ -11,7 +11,7 @@ describe('createNode', () => {
   });
 
   it('creates a rect with default components', () => {
-    const node = createNode('rect', { x: 10, y: 20, width: 50, height: 50 });
+    const node = createNode('rect', { transform: { x: 10, y: 20, width: 50, height: 50 } });
     expect(node.id).toBe('test_1');
     expect(node.type).toBe('rect');
     expect(node.components.transform).toEqual({
@@ -43,7 +43,7 @@ describe('createNode', () => {
   });
 
   it('creates a text node with autoResize default', () => {
-    const node = createNode('text', { x: 0, y: 0, width: 200, height: 24 });
+    const node = createNode('text', { transform: { x: 0, y: 0, width: 200, height: 24 } });
     expect(node.components.text).toBeDefined();
     expect(node.components.text!.autoResize).toBe('width');
   });
@@ -64,7 +64,7 @@ describe('createNode', () => {
   });
 
   it('applies transform overrides', () => {
-    const node = createNode('rect', { x: 100, y: 200 });
+    const node = createNode('rect', { transform: { x: 100, y: 200 } });
     expect(node.components.transform.x).toBe(100);
     expect(node.components.transform.y).toBe(200);
     expect(node.components.transform.width).toBe(100);
@@ -85,7 +85,7 @@ describe('createNode', () => {
   });
 
   it('applies component overrides', () => {
-    const node = createNode('rect', undefined, {
+    const node = createNode('rect', {
       fills: {
         fills: [
           { paint: { type: 'solid', color: { r: 1, g: 0, b: 0, a: 1 } }, opacity: 1, visible: true },
@@ -126,7 +126,7 @@ describe('createImageNode', () => {
 
 describe('createNode("slice")', () => {
   it('creates a slice with only transform + appearance components', () => {
-    const slice = createNode('slice', { x: 10, y: 20, width: 100, height: 50 });
+    const slice = createNode('slice', { transform: { x: 10, y: 20, width: 100, height: 50 } });
     expect(slice.type).toBe('slice');
     expect(slice.name).toBe('Slice');
     expect(slice.components.transform).toEqual({

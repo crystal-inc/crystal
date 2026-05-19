@@ -1,4 +1,6 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest'
+import { WorkspaceTesting } from '@repo/workspace/testing'
+import { setCurrentDoc } from '@/features/editor/core/engine/currentDoc'
 import { useFrameLockStore } from '@/features/editor/core/stores/frameLock'
 import { useSceneStore } from '@/features/editor/core/stores/scene'
 
@@ -34,10 +36,10 @@ vi.mock('@repo/renderer/config', () => ({
 }))
 
 import {
-  trySetEscapeLock,
-  trySetEnterLock,
+  setEscapeLock,
+  setEnterLock,
   tryReleaseFrameLock,
-  clearFrameLockForNode,
+  clearLocks,
 } from '@/features/editor/core/operations/locks'
 
 function mockGraph(nodes: string[]) {
@@ -49,32 +51,34 @@ function mockGraph(nodes: string[]) {
 }
 
 describe('lock operations', () => {
-  beforeEach(() => {
+  beforeEach(async () => {
+    const doc = await WorkspaceTesting.open({ workspaceId: `test-${crypto.randomUUID()}` })
+    setCurrentDoc(doc)
     useFrameLockStore.setState({ locks: new Map() })
     useSceneStore.setState({ graph: mockGraph(['node1', 'nodeOutside', 'frame1']) as any })
     resetBounds()
   })
 
-  describe('trySetEscapeLock', () => {
-    it('sets escape lock when node overlaps frame', () => {
-      trySetEscapeLock('node1', 'frame1')
+  describe('setEscapeLock', () => {
+    it('sets escape lock when node overlaps frame', async () => {
+      await setEscapeLock({ nodeId: 'node1', parentId: 'frame1' })
       expect(useFrameLockStore.getState().isEscapeLocked('node1', 'frame1')).toBe(true)
     })
 
-    it('does not set escape lock when node does not overlap frame', () => {
-      trySetEscapeLock('nodeOutside', 'frame1')
+    it('does not set escape lock when node does not overlap frame', async () => {
+      await setEscapeLock({ nodeId: 'nodeOutside', parentId: 'frame1' })
       expect(useFrameLockStore.getState().locks.has('nodeOutside')).toBe(false)
     })
   })
 
-  describe('trySetEnterLock', () => {
-    it('sets enter lock when node does NOT overlap frame', () => {
-      trySetEnterLock('nodeOutside', 'frame1')
+  describe('setEnterLock', () => {
+    it('sets enter lock when node does NOT overlap frame', async () => {
+      await setEnterLock({ nodeId: 'nodeOutside', parentId: 'frame1' })
       expect(useFrameLockStore.getState().isEnterLocked('nodeOutside', 'frame1')).toBe(true)
     })
 
-    it('does not set enter lock when node already overlaps frame', () => {
-      trySetEnterLock('node1', 'frame1')
+    it('does not set enter lock when node already overlaps frame', async () => {
+      await setEnterLock({ nodeId: 'node1', parentId: 'frame1' })
       expect(useFrameLockStore.getState().locks.has('node1')).toBe(false)
     })
   })
@@ -122,10 +126,10 @@ describe('lock operations', () => {
     })
   })
 
-  describe('clearFrameLockForNode', () => {
-    it('clears any lock for a node', () => {
+  describe('clearLocks', () => {
+    it('clears any lock for a node', async () => {
       useFrameLockStore.getState().setLock('node1', 'frame1', 'escape')
-      clearFrameLockForNode('node1')
+      await clearLocks({ nodeId: 'node1' })
       expect(useFrameLockStore.getState().locks.has('node1')).toBe(false)
     })
   })
@@ -133,11 +137,11 @@ describe('lock operations', () => {
   // ─── Full flow scenarios ───────────────────────────────────────────────────
 
   describe('flow: item inside frame → reparent out via hierarchy → canvas drag', () => {
-    it('lock stays while item still over frame, releases when dragged away', () => {
+    it('lock stays while item still over frame, releases when dragged away', async () => {
       // Setup: node1 is inside frame1 (x:50,y:50 inside 0,0,300,300)
 
       // 1. User reparents node1 out of frame1 in layer tree → escape lock
-      trySetEscapeLock('node1', 'frame1')
+      await setEscapeLock({ nodeId: 'node1', parentId: 'frame1' })
       expect(useFrameLockStore.getState().isEscapeLocked('node1', 'frame1')).toBe(true)
 
       // 2. User starts dragging on canvas, node still overlaps frame → lock STAYS
@@ -157,11 +161,11 @@ describe('lock operations', () => {
   })
 
   describe('flow: item outside frame → reparent into frame via hierarchy → canvas drag', () => {
-    it('lock stays while item still outside frame, releases when dragged inside', () => {
+    it('lock stays while item still outside frame, releases when dragged inside', async () => {
       // Setup: nodeOutside is outside frame1 (x:500,y:500 outside 0,0,300,300)
 
       // 1. User reparents nodeOutside into frame1 in layer tree → enter lock
-      trySetEnterLock('nodeOutside', 'frame1')
+      await setEnterLock({ nodeId: 'nodeOutside', parentId: 'frame1' })
       expect(useFrameLockStore.getState().isEnterLocked('nodeOutside', 'frame1')).toBe(true)
 
       // 2. User starts dragging on canvas, node still outside frame → lock STAYS

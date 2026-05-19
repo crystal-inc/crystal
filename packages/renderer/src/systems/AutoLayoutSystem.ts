@@ -1,5 +1,5 @@
 import { getAutoLayoutConfig, hasComponent } from '@repo/engine/nodes';
-import { applyAutoLayout, type LayoutChildInput } from '@repo/engine/layout';
+import { resolveAutoLayout, type LayoutChildInput } from '@repo/engine/layout';
 import type { LayoutConfig } from '@repo/engine/layout';
 import type { EngineContext } from '../core/EnginePlugin';
 import type { EngineSystem } from './SystemLayer';
@@ -83,7 +83,7 @@ export class AutoLayoutSystem implements EngineSystem {
       }
 
       const ft = frame.components.transform;
-      const { frameSize, children: results } = applyAutoLayout(ft, layout, childInputs);
+      const { frameSize, children: results } = resolveAutoLayout(ft, layout, childInputs);
 
       if (ft.width !== frameSize.width || ft.height !== frameSize.height) {
         state.updateComponent(frameId, 'transform', {

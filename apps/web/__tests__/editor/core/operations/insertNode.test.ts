@@ -1,5 +1,7 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest'
 import type * as SceneModule from '@repo/engine/scene'
+import { WorkspaceTesting } from '@repo/workspace/testing'
+import { setCurrentDoc } from '@/features/editor/core/engine/currentDoc'
 import { useSceneStore } from '@/features/editor/core/stores/scene'
 
 let frameAtPoint: string | null = null
@@ -19,7 +21,7 @@ vi.mock('@repo/engine/geometry', () => ({
   }),
 }))
 
-import { insertNode } from '@/features/editor/core/operations/insertNode'
+import { insertNodeAtPoint } from '@/features/editor/core/operations/insertNodeAtPoint'
 import { findFrameAtPoint } from '@repo/engine/scene'
 import type { BaseNode } from '@repo/engine/nodes'
 
@@ -39,13 +41,16 @@ function makeNode(overrides: Partial<BaseNode> = {}): BaseNode {
   } as BaseNode
 }
 
-describe('insertNode', () => {
+describe('insertNodeAtPoint', () => {
   let addNodeMock: ReturnType<typeof vi.fn>
 
-  beforeEach(() => {
+  beforeEach(async () => {
     addNodeMock = vi.fn()
     frameAtPoint = null
     parentOffsets = {}
+
+    const doc = await WorkspaceTesting.open({ workspaceId: `test-${crypto.randomUUID()}` })
+    setCurrentDoc(doc)
 
     useSceneStore.setState({
       graph: { getNode: vi.fn(() => undefined) } as any,
@@ -53,47 +58,49 @@ describe('insertNode', () => {
     } as any)
   })
 
-  it('inserts at root when no frame at point', () => {
+  it('inserts at root when no frame at point', async () => {
     frameAtPoint = null
     const node = makeNode()
 
-    insertNode(node, 200, 150)
+    await insertNodeAtPoint({ worldX: 200, worldY: 150, node })
 
-    expect(addNodeMock).toHaveBeenCalledWith(node)
+    expect(addNodeMock).toHaveBeenCalledOnce()
+    const call = addNodeMock.mock.calls[0]
+    expect(call[1]).toBeUndefined()
   })
 
-  it('inserts into frame and adjusts position by frame offset', () => {
+  it('inserts into frame and adjusts position by frame offset', async () => {
     frameAtPoint = 'frame1'
     parentOffsets['frame1'] = { x: 100, y: 50 }
     const node = makeNode()
 
-    insertNode(node, 200, 150)
+    await insertNodeAtPoint({ worldX: 200, worldY: 150, node })
 
     // Node position should be adjusted: world - parent offset
     const insertedNode = addNodeMock.mock.calls[0][0] as BaseNode
     expect(insertedNode.components.transform.x).toBe(100) // 200 - 100
     expect(insertedNode.components.transform.y).toBe(100) // 150 - 50
-    expect(addNodeMock).toHaveBeenCalledWith(insertedNode, 'frame1')
+    expect(addNodeMock).toHaveBeenCalledWith(insertedNode, 'frame1', undefined)
   })
 
-  it('does not mutate the original node when adjusting for frame', () => {
+  it('does not mutate the original node when adjusting for frame', async () => {
     frameAtPoint = 'frame1'
     parentOffsets['frame1'] = { x: 50, y: 50 }
     const node = makeNode()
     const originalX = node.components.transform.x
 
-    insertNode(node, 200, 150)
+    await insertNodeAtPoint({ worldX: 200, worldY: 150, node })
 
     // Original node should be untouched
     expect(node.components.transform.x).toBe(originalX)
   })
 
-  it('preserves other node properties when inserting into frame', () => {
+  it('preserves other node properties when inserting into frame', async () => {
     frameAtPoint = 'frame1'
     parentOffsets['frame1'] = { x: 0, y: 0 }
     const node = makeNode({ name: 'MyRect' })
 
-    insertNode(node, 200, 150)
+    await insertNodeAtPoint({ worldX: 200, worldY: 150, node })
 
     const insertedNode = addNodeMock.mock.calls[0][0] as BaseNode
     expect(insertedNode.name).toBe('MyRect')
@@ -102,12 +109,11 @@ describe('insertNode', () => {
     expect(insertedNode.components.transform.height).toBe(80)
   })
 
-  it('uses startX/startY to find frame (not node position)', () => {
-    // findFrameAtPoint is called with startX, startY — not with node.transform.x/y
+  it('uses worldX/worldY to find frame (not node position)', async () => {
     frameAtPoint = null
     const node = makeNode()
 
-    insertNode(node, 999, 999)
+    await insertNodeAtPoint({ worldX: 999, worldY: 999, node })
 
     expect(findFrameAtPoint).toHaveBeenCalledWith(expect.anything(), 999, 999)
   })

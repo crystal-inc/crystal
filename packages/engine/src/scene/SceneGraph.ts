@@ -136,7 +136,7 @@ export class SceneGraph {
   private readonly sortedChildrenCache = new Map<string | null, readonly string[]>();
   /** Depth counter for addNode/moveNode calls that entered while a Yjs
    *  transaction was already active (i.e. nested inside a `batchUpdate`,
-   *  `labeledTransact`, or any other outer transact). When > 0, the shadow
+   *  `atomic`, or any other outer transact). When > 0, the shadow
    *  index may be stale relative to prior writes in the same batch, so
    *  `computeIndexAt` must scan live `yNodes` instead. Cleared by the same
    *  helper that increments it (`runNested`). */
@@ -615,7 +615,7 @@ export class SceneGraph {
   private computeIndexAt(parentId: string | null, index: number | undefined): string {
     // Fast path: outside any outer transaction the shadow reflects the
     // pre-op state, which is exactly the input we want for one append.
-    // Slow path: nested inside a `batchUpdate` / external `labeledTransact`
+    // Slow path: nested inside a `batchUpdate` / external `doc.atomic`
     // the shadow misses prior writes in the same batch — scan `yNodes`
     // directly so consecutive moves to the same parent don't collide on
     // `sys:index` (the canonical case: `wrapInContainer` moving N pre-

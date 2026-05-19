@@ -35,11 +35,11 @@ export async function importFigFile(file: File): Promise<FigmaImportResult> {
 
   const doc = await WorkspaceDoc.open({ workspaceId, workspaceName });
 
-  // Create + name pages BEFORE the labeled transaction. Yjs delivers the
+  // Create + name pages BEFORE the atomic action. Yjs delivers the
   // page-registry observer (which runs `bootstrapPage` → registers the page
   // in the internal cache that `getPage(id)` reads from) only after the
   // outermost transaction commits. Calling `doc.addPage(...)` inside the
-  // outer `labeledTransact` would leave `doc.getPage(newId)` returning
+  // outer `doc.atomic` would leave `doc.getPage(newId)` returning
   // undefined for every page after the first canvas.
   const firstPageId = doc.getPages()[0]!.id;
   const pageIds: string[] = [firstPageId];
@@ -50,7 +50,7 @@ export async function importFigFile(file: File): Promise<FigmaImportResult> {
   const firstCanvasName = canvasNodes[0]!.node.name;
   if (firstCanvasName) doc.renamePage(firstPageId, firstCanvasName);
 
-  doc.labeledTransact('Import Figma file', () => {
+  await doc.atomic('Import Figma file', () => {
     for (let i = 0; i < canvasNodes.length; i++) {
       const canvas = canvasNodes[i]!;
       const { nodes, rootIds } = convertFigmaTree(canvas.children, blobs, zipImages);

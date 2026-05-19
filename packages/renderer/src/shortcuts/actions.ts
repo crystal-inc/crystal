@@ -89,8 +89,12 @@ export function handleBooleanOp(context: EngineContext, key: string): void {
   normalizeSubPaths(result, bounds);
 
   const newNode = createNode('path', {
-    x: bounds.minX, y: bounds.minY,
-    width: bounds.maxX - bounds.minX, height: bounds.maxY - bounds.minY,
+    transform: {
+      x: bounds.minX,
+      y: bounds.minY,
+      width: bounds.maxX - bounds.minX,
+      height: bounds.maxY - bounds.minY,
+    },
   });
   context.state.addNode(newNode);
   context.state.updateComponent(newNode.id, 'path', { subPaths: result, fillRule: 'evenodd' });
@@ -163,7 +167,7 @@ export function handleFlatten(context: EngineContext): void {
   if (subPaths.length === 0) return;
 
   const t = node.components.transform;
-  const newNode = createNode('path', { x: t.x, y: t.y, width: t.width, height: t.height });
+  const newNode = createNode('path', { transform: { x: t.x, y: t.y, width: t.width, height: t.height } });
   context.state.addNode(newNode);
   context.state.updateComponent(newNode.id, 'path', { subPaths, fillRule: 'nonzero' });
   context.state.removeNode(nodeId);

@@ -1,15 +1,12 @@
 import { createContext, use, type ReactNode } from 'react';
-import {
-  wrapInContainer,
-  convertNodeType,
-  canConvertNodeType,
-} from '@repo/engine/operations';
+import { canConvertNodeType } from '@repo/engine/operations';
 import { getParentingConfig } from '@repo/engine/nodes';
 import type { BaseNode } from '@repo/engine/nodes';
 import { useSelectionStore } from '@/features/editor/core/stores/selection';
 import { useSceneStore } from '@/features/editor/core/stores/scene';
-import { useWorkspaceDoc } from '@/features/editor/core/workspace/WorkspaceDocContext';
-import { ungroup } from '@/features/editor/core/utils/ungroupSelection';
+import { wrapInContainerFromSelection } from '@/features/editor/core/operations/interactive/wrapInContainerFromSelection';
+import { unwrapContainerFromSelection } from '@/features/editor/core/operations/interactive/unwrapContainerFromSelection';
+import { convertNodeTypeFromSelection } from '@/features/editor/core/operations/interactive/convertNodeTypeFromSelection';
 
 interface State {
   ids: readonly string[];
@@ -17,7 +14,7 @@ interface State {
 }
 
 interface Actions {
-  wrapInFrame: () => void;
+  wrapInContainer: () => void;
   convertToSection: () => void;
   convertToFrame: () => void;
   ungroup: () => void;
@@ -57,9 +54,7 @@ export function useCanvasContextMenu(): ContextValue {
  */
 export function CanvasContextMenuProvider({ children }: { children: ReactNode }) {
   const selectedIds = useSelectionStore((s) => s.selectedIds);
-  const setSelection = useSelectionStore((s) => s.setSelection);
   const graph = useSceneStore((s) => s.graph);
-  const doc = useWorkspaceDoc();
 
   const ids = [...selectedIds];
   const nodes = graph ? ids.map((id) => graph.getNode(id)).filter((n) => n != null) : [];
@@ -78,29 +73,10 @@ export function CanvasContextMenuProvider({ children }: { children: ReactNode })
   const hasAnyAction = canWrap || canUngroup || canConvertToSection || canConvertToFrame;
 
   const actions: Actions = {
-    wrapInFrame: () => {
-      if (!graph) return;
-      doc.labeledTransact('Wrap in frame', () => {
-        const newId = wrapInContainer(graph, ids, 'frame');
-        if (newId) setSelection([newId]);
-      });
-    },
-    convertToSection: () => {
-      if (!graph) return;
-      doc.labeledTransact('Convert to section', () => {
-        for (const id of ids) convertNodeType(graph, id, 'section');
-      });
-    },
-    convertToFrame: () => {
-      if (!graph) return;
-      doc.labeledTransact('Convert to frame', () => {
-        for (const id of ids) convertNodeType(graph, id, 'frame');
-      });
-    },
-    ungroup: () => {
-      if (!graph) return;
-      ungroup(doc, graph, ids, setSelection);
-    },
+    wrapInContainer: () => wrapInContainerFromSelection('frame'),
+    convertToSection: () => convertNodeTypeFromSelection('section'),
+    convertToFrame: () => convertNodeTypeFromSelection('frame'),
+    ungroup: () => unwrapContainerFromSelection(),
   };
 
   const value: ContextValue = {

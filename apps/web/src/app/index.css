@@ -1,5 +1,6 @@
 @import 'tailwindcss';
-@source "../../../../packages/ui-kit/src";
+@source "../../node_modules/@repo/ui-kit/src";
+@source "../../node_modules/@repo/ai/src/devPanel";
 
 @custom-variant dark (&:where(.dark, .dark *));
 

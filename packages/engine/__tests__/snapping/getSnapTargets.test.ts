@@ -18,9 +18,9 @@ function makeGraph(): SceneGraph {
 describe('getSnapTargets', () => {
   it('returns other root nodes as siblings for a root-level node', () => {
     const g = makeGraph();
-    const a = createNode('rect', { x: 0, y: 0, width: 50, height: 50 });
-    const b = createNode('rect', { x: 100, y: 0, width: 50, height: 50 });
-    const c = createNode('rect', { x: 200, y: 0, width: 50, height: 50 });
+    const a = createNode('rect', { transform: { x: 0, y: 0, width: 50, height: 50 } });
+    const b = createNode('rect', { transform: { x: 100, y: 0, width: 50, height: 50 } });
+    const c = createNode('rect', { transform: { x: 200, y: 0, width: 50, height: 50 } });
     g.addNode(a);
     g.addNode(b);
     g.addNode(c);
@@ -34,10 +34,10 @@ describe('getSnapTargets', () => {
 
   it('returns siblings + parent for a node inside a frame', () => {
     const g = makeGraph();
-    const frame = createNode('frame', { x: 0, y: 0, width: 400, height: 400 });
+    const frame = createNode('frame', { transform: { x: 0, y: 0, width: 400, height: 400 } });
     g.addNode(frame);
-    const a = createNode('rect', { x: 10, y: 10, width: 50, height: 50 });
-    const b = createNode('rect', { x: 100, y: 10, width: 50, height: 50 });
+    const a = createNode('rect', { transform: { x: 10, y: 10, width: 50, height: 50 } });
+    const b = createNode('rect', { transform: { x: 100, y: 10, width: 50, height: 50 } });
     g.addNode(a, frame.id);
     g.addNode(b, frame.id);
 
@@ -50,7 +50,7 @@ describe('getSnapTargets', () => {
 
   it('excludes the node itself', () => {
     const g = makeGraph();
-    const a = createNode('rect', { x: 0, y: 0, width: 50, height: 50 });
+    const a = createNode('rect', { transform: { x: 0, y: 0, width: 50, height: 50 } });
     g.addNode(a);
 
     const targets = getSnapTargets(g, [a.id]);
@@ -60,11 +60,11 @@ describe('getSnapTargets', () => {
 
   it('handles multiple selected nodes with deduplication', () => {
     const g = makeGraph();
-    const frame = createNode('frame', { x: 0, y: 0, width: 400, height: 400 });
+    const frame = createNode('frame', { transform: { x: 0, y: 0, width: 400, height: 400 } });
     g.addNode(frame);
-    const a = createNode('rect', { x: 10, y: 10, width: 50, height: 50 });
-    const b = createNode('rect', { x: 100, y: 10, width: 50, height: 50 });
-    const c = createNode('rect', { x: 200, y: 10, width: 50, height: 50 });
+    const a = createNode('rect', { transform: { x: 10, y: 10, width: 50, height: 50 } });
+    const b = createNode('rect', { transform: { x: 100, y: 10, width: 50, height: 50 } });
+    const c = createNode('rect', { transform: { x: 200, y: 10, width: 50, height: 50 } });
     g.addNode(a, frame.id);
     g.addNode(b, frame.id);
     g.addNode(c, frame.id);

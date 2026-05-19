@@ -6,9 +6,9 @@ import { unwrapContainer } from '../../src/operations/unwrapContainer';
 describe('unwrapContainer', () => {
   it('moves children up to the container parent, preserves absolute positions, then removes the container', () => {
     const graph = createStandaloneSceneGraph();
-    const outer = createNode('frame', { x: 0, y: 0, width: 500, height: 500 });
-    const container = createNode('section', { x: 100, y: 100, width: 200, height: 200 });
-    const child = createNode('rect', { x: 50, y: 50, width: 20, height: 20 });
+    const outer = createNode('frame', { transform: { x: 0, y: 0, width: 500, height: 500 } });
+    const container = createNode('section', { transform: { x: 100, y: 100, width: 200, height: 200 } });
+    const child = createNode('rect', { transform: { x: 50, y: 50, width: 20, height: 20 } });
     graph.addNode(outer);
     graph.addNode(container, outer.id);
     graph.addNode(child, container.id);
@@ -25,8 +25,8 @@ describe('unwrapContainer', () => {
 
   it('works at document root (container.parentId === null)', () => {
     const graph = createStandaloneSceneGraph();
-    const container = createNode('section', { x: 50, y: 50, width: 100, height: 100 });
-    const child = createNode('rect', { x: 10, y: 10, width: 20, height: 20 });
+    const container = createNode('section', { transform: { x: 50, y: 50, width: 100, height: 100 } });
+    const child = createNode('rect', { transform: { x: 10, y: 10, width: 20, height: 20 } });
     graph.addNode(container);
     graph.addNode(child, container.id);
 
@@ -39,22 +39,23 @@ describe('unwrapContainer', () => {
     expect(newChild.components.transform.y).toBe(60);
   });
 
-  it('preserves children when called inside a wrapping transaction (regression: labeledTransact coalescing)', () => {
-    // Mirrors the real call path: EditorCanvasContextMenu wraps unwrapContainer
-    // inside doc.labeledTransact(), which opens an outer Yjs transaction.
+  it('preserves children when called inside a wrapping transaction (regression: atomic coalescing)', () => {
+    // Mirrors the real call path: the web `ungroup` helper (canvas context
+    // menu + Cmd+Backspace) loops `unwrapContainer` inside a single
+    // `doc.atomic()`, which opens an outer Yjs transaction.
     // All inner transact() calls are coalesced — the observer (which rebuilds
     // the byParent shadow index) fires only once at the end. Without the fix,
     // removeNode's collectDescendants reads stale byParent and deletes the
     // already-moved children together with the container.
     const graph = createStandaloneSceneGraph();
-    const outer = createNode('frame', { x: 0, y: 0, width: 500, height: 500 });
-    const section = createNode('section', { x: 100, y: 100, width: 200, height: 200 });
-    const child = createNode('rect', { x: 50, y: 50, width: 20, height: 20 });
+    const outer = createNode('frame', { transform: { x: 0, y: 0, width: 500, height: 500 } });
+    const section = createNode('section', { transform: { x: 100, y: 100, width: 200, height: 200 } });
+    const child = createNode('rect', { transform: { x: 50, y: 50, width: 20, height: 20 } });
     graph.addNode(outer);
     graph.addNode(section, outer.id);
     graph.addNode(child, section.id);
 
-    // batchUpdate mirrors the outer transaction opened by labeledTransact.
+    // batchUpdate mirrors the outer transaction opened by doc.atomic.
     graph.batchUpdate(() => {
       unwrapContainer(graph, section.id);
     });
@@ -69,9 +70,9 @@ describe('unwrapContainer', () => {
     // Unwrapping inner section would try to move nested section into outer frame,
     // but sections can only be children of other sections — reject.
     const graph = createStandaloneSceneGraph();
-    const outerFrame = createNode('frame', { x: 0, y: 0, width: 500, height: 500 });
-    const innerSection = createNode('section', { x: 50, y: 50, width: 200, height: 200 });
-    const nestedSection = createNode('section', { x: 10, y: 10, width: 50, height: 50 });
+    const outerFrame = createNode('frame', { transform: { x: 0, y: 0, width: 500, height: 500 } });
+    const innerSection = createNode('section', { transform: { x: 50, y: 50, width: 200, height: 200 } });
+    const nestedSection = createNode('section', { transform: { x: 10, y: 10, width: 50, height: 50 } });
     graph.addNode(outerFrame);
     graph.addNode(innerSection, outerFrame.id);
     graph.addNode(nestedSection, innerSection.id);

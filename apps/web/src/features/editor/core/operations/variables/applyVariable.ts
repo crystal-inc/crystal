@@ -1,0 +1,54 @@
+import type { ApplyVariableInput, OperationResult } from '@repo/workspace/surface';
+import { narrowBindingTarget } from '@repo/engine/variables';
+import { getCurrentDoc } from '@/features/editor/core/engine/currentDoc';
+import { applyVariable as opApplyVariable } from './apply';
+
+/**
+ * Internal logic for applyVariable — pure work, no atomic boundary.
+ * Use `applyVariable` (without underscore) from external callers.
+ */
+async function _applyVariable(input: ApplyVariableInput): Promise<OperationResult> {
+  try {
+    const doc = getCurrentDoc()!;
+    const variableStore = doc.variableStore;
+    const variable = variableStore.getVariable(input.variableSetId, input.variablePath);
+    if (!variable) {
+      return { ok: false, error: { code: 'apply-variable-failed', message: `Variable not found: ${input.variableSetId}/${input.variablePath}` } };
+    }
+
+    // No `target` → default fan-out (apply to all compatible slots).
+    // Explicit `target` that fails validation → reject. Otherwise pass the
+    // narrowed BindingTarget downstream.
+    let target = undefined;
+    if (input.target) {
+      target = narrowBindingTarget(input.target);
+      if (!target) {
+        return { ok: false, error: { code: 'apply-variable-failed', message: `Cannot map target { kind: "${input.target.kind}", field: ${JSON.stringify(input.target.field)} } to a valid BindingTarget` } };
+      }
+    }
+    const applied = opApplyVariable(
+      input.nodeId,
+      { name: input.variablePath, type: variable.type },
+      { variableStore },
+      target ? { target } : undefined,
+    );
+
+    if (!applied) return { ok: false, error: { code: 'apply-variable-failed', message: 'No compatible binding target on this node' } };
+    return { ok: true };
+  } catch (e) {
+    return { ok: false, error: { code: 'apply-variable-failed', message: e instanceof Error ? e.message : String(e) } };
+  }
+}
+
+/**
+ * Canonical applyVariable — typed surface input, OperationResult envelope.
+ * Looks up the variable from the active WorkspaceDoc, then delegates to the
+ * internal apply primitive which handles atomic fan-out and composite bindings.
+ */
+export async function applyVariable(input: ApplyVariableInput): Promise<OperationResult> {
+  const doc = getCurrentDoc();
+  if (!doc) {
+    return { ok: false, error: { code: 'apply-variable-failed', message: 'No active workspace document' } };
+  }
+  return doc.atomic('Bind variable', () => _applyVariable(input));
+}

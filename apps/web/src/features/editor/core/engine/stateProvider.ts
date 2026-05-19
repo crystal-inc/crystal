@@ -8,10 +8,10 @@ import { useFrameLockStore } from '@/features/editor/core/stores/frameLock';
 import { useActivePageStore } from '@/features/editor/core/stores/activePage';
 import { useEditingStore } from '@/features/editor/core/stores/editing';
 import { tryReleaseFrameLock } from '@/features/editor/core/operations/locks';
-import { createComponent } from '@/features/editor/core/operations/component-nodes/createComponent';
-import { createInstance as createInstanceOp } from '@/features/editor/core/operations/component-nodes/createInstance';
+import { createComponentFromSelection } from '@/features/editor/core/operations/interactive/createComponentFromSelection';
+import { createInstanceSync } from '@/features/editor/core/operations/component-nodes/createInstance';
 import { getCurrentDoc } from './currentDoc';
-import { toggleAutoLayoutOnSelection } from '@/features/editor/core/operations/toggleAutoLayout';
+import { toggleAutoLayoutFromSelection } from '@/features/editor/core/operations/interactive/toggleAutoLayoutFromSelection';
 
 import { cssToPixi } from '@repo/paint';
 
@@ -118,9 +118,9 @@ export function createStateProvider(): CanvasStateProvider {
     // `label`. Falls back to running `fn` directly if the doc hasn't been
     // mounted yet (shouldn't happen at runtime; guards against initialization
     // races in tests).
-    commit: (label, fn) => {
+    commit: async (label, fn) => {
       const doc = getCurrentDoc();
-      if (doc) doc.labeledTransact(label, fn);
+      if (doc) await doc.atomic(label, fn);
       else fn();
     },
 
@@ -189,8 +189,11 @@ export function createStateProvider(): CanvasStateProvider {
     setCursorVisible: (visible: boolean) => useEditingStore.getState().setCursorVisible(visible),
 
     // Component operations
-    createComponentFromSelection: () => createComponent(),
-    createInstance: (componentSetId, position, variantId) => createInstanceOp(componentSetId, position, variantId),
+    createComponentFromSelection: () => createComponentFromSelection(),
+    createInstance: (componentSetId, position, variantId) => {
+      const result = createInstanceSync({ componentSetId, position, variantId });
+      return result.ok ? result.data!.instanceId : null;
+    },
     removeComponent: (nodeId, key) =>
       useSceneStore.getState().removeComponent(nodeId, key),
 
@@ -201,7 +204,7 @@ export function createStateProvider(): CanvasStateProvider {
     },
 
     // Auto-layout
-    toggleAutoLayoutOnSelection: () => toggleAutoLayoutOnSelection(),
+    toggleAutoLayoutOnSelection: () => toggleAutoLayoutFromSelection(),
 
     // Observation — re-run whenever any contributing store mutates.
     subscribe: (listener) => {

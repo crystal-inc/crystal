@@ -9,7 +9,7 @@
  * The `WorkspaceDoc` instance itself is passed as the default transaction
  * origin, so the UndoManager tracks all local writes. Writes that should
  * appear as a single named item in the undo stack go through
- * `labeledTransact(label, fn)` which carries a structured `LocalOrigin`.
+ * `atomic(label, fn)` which carries a structured `LocalOrigin`.
  */
 
 import * as Y from 'yjs';
@@ -22,6 +22,7 @@ import { VariableStore, SET_VARIABLES } from '@repo/engine/variables';
 import { WorkspacePage } from './WorkspacePage';
 import { createRefCountedPool } from '@repo/shared';
 import { transact, type LocalOrigin } from '@repo/engine/scene';
+import { attachAtomic } from '../atomic/attachAtomic';
 import { indexAfter } from '@repo/engine/scene';
 import {
   COMPONENT_SET_DEFAULT_VARIANT_ID,
@@ -101,6 +102,18 @@ export class WorkspaceDoc {
   readonly bindingIndex: VariableBindingIndex;
   readonly componentRegistry: ComponentRegistry;
   readonly variableStore: VariableStore;
+
+  /** Run a labeled atomic action — see `src/atomic/attachAtomic.ts`. The
+   *  real implementation is installed by `attachAtomic(this)` in the
+   *  constructor. The placeholder below catches the corner case where some
+   *  subsystem set up earlier in the constructor (observer, listener, hook
+   *  fan-out) tries to call `.atomic(...)` before `attachAtomic` ran —
+   *  surfacing a diagnosable error instead of `this.atomic is not a function`. */
+  atomic: <T>(label: string, fn: () => T | Promise<T>) => Promise<T> = () => {
+    throw new Error(
+      'WorkspaceDoc.atomic invoked before attachAtomic — likely a constructor-ordering bug',
+    );
+  };
 
   private _undo: Undo | null = null;
   /** Y.UndoManager wrapper. Available after the constructor returns; during
@@ -261,6 +274,11 @@ export class WorkspaceDoc {
     ];
     this._undo = new Undo(scope, this);
 
+    // Install `doc.atomic` — serializes top-level atomic actions through an
+    // ActionQueue. `doc.undo.undo` / `doc.undo.redo` currently bypass that
+    // queue (see TODO(queue-protect-undo) in attachAtomic.ts).
+    attachAtomic(this);
+
     // IMPORTANT: we do NOT seed the doc in the constructor. Seeding must
     // happen AFTER `attachPersistence` has synced the IndexedDB state, so
     // that constructor-time seeding doesn't collide with persisted pages
@@ -307,40 +325,13 @@ export class WorkspaceDoc {
   }
 
   /**
-   * Run a write that should appear as a single labeled entry in the undo
-   * stack. Builds a transient `LocalOrigin` carrying the label, registers
-   * it with the UndoManager so the transaction is tracked, runs `fn`, then
-   * unregisters the origin. The stack-item-added handler reads the label
-   * off the origin and stamps it onto `stackItem.meta`.
-   *
-   * Industry-standard pattern (CodeMirror/ProseMirror transaction meta).
-   * A step boundary is forced via `stopCapturing()` so this mutation
-   * doesn't coalesce with whatever was captured immediately before.
-   */
-  labeledTransact<T>(label: string, fn: () => T): T {
-    const origin: LocalOrigin = { kind: 'local', label, host: this };
-    const undo = this.undo;
-    undo.stopCapturing();
-    undo.addTrackedOrigin(origin);
-    let out!: T;
-    try {
-      transact(this.ydoc, origin, () => {
-        out = fn();
-      });
-    } finally {
-      undo.removeTrackedOrigin(origin);
-    }
-    return out;
-  }
-
-  /**
    * Run a write that should NOT appear in the undo stack. Used by live-preview
    * gesture ticks (drag/resize) to mutate the scene graph every frame without
    * polluting history — the `drag` origin is never added to UndoManager's
    * tracked set, so the manager skips these transactions.
    *
    * On `pointerup`, the gesture pairs one `ephemeralTransact(revert)` with
-   * one `labeledTransact('Move', reapply)` to land the whole gesture as a
+   * one `doc.atomic('Move', reapply)` to land the whole gesture as a
    * single A→B stack item.
    *
    * Yjs flattens nested transactions — inner `SceneGraph` mutations (which

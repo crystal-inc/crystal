@@ -17,6 +17,7 @@ Put differently: engine is a set of reusable document-model primitives. Workspac
 src/
 ├── index.ts                  — public barrel
 ├── testing.ts                — @repo/workspace/testing subpath export
+├── types.ts                  — UserId
 │
 ├── doc/                      — top-level composition (3 classes)
 │   ├── WorkspaceDoc.ts       — one open workspace (owns Y.Doc + everything below)
@@ -26,6 +27,10 @@ src/
 ├── indexes/                  — cross-page lookup indexes, kept in sync via NodeLifecycleHooks
 │   ├── BindingIndex.ts       — variablePath → BoundNodeRef[]
 │   └── ComponentRegistry.ts  — componentSet ids per page
+│
+├── surface/                  — @repo/workspace/surface subpath export — types-only surface contract consumed by @repo/ai (WorkspaceSurface, events, reads, actions/operations)
+│   ├── index.ts              — barrel of all surface types
+│   └── types.ts              — WorkspaceSurface, WorkspaceEvents/Reads/Awareness/Actions, Operation inputs (InsertNodeInput, MoveNodeInput, WrapInContainerInput, …)
 │
 ├── undo/Undo.ts              — Y.UndoManager wrapper with labeled stack items
 └── persistence/Persistence.ts — y-indexeddb wrapper with StrictMode safety
@@ -105,24 +110,55 @@ Node layout inside `yNodes.get(nodeId)` is documented in `@repo/engine/scene/key
 
 ## Writes
 
-Every mutation goes through `transact(ydoc, origin, fn)` from `@repo/engine/scene`. The `WorkspaceDoc` exposes two wrappers that stamp the right origin for you:
+All mutations route through `transact(ydoc, origin, fn)` from `@repo/engine/scene`. Two
+wrappers stamp the right origin:
+
+- **`doc.atomic(label, fn)`** — user-visible action. `fn` can be sync or async (any number
+  of `await`s inside). The method always returns `Promise<T>`. Every Y.Doc write inside
+  becomes:
+  - one entry on the undo stack, labeled
+  - one outbound update bundle for collaboration peers
+  - one IndexedDB flush
+  - one selection sidecar snapshot
+
+  Reentrant: nested `atomic(...)` calls from within an outer atomic's `fn` are no-ops —
+  writes flow into the outer atom under the outer's label. Top-level `atomic` calls
+  serialize through a per-doc `ActionQueue` so concurrent callers (e.g. `Promise.all`)
+  never overlap.
+
+  > **Note:** `doc.undo.undo` / `doc.undo.redo` are NOT currently queue-protected — a
+  > user `Cmd+Z` fires immediately even if an atomic is mid-flight. The wrapping was
+  > reverted because `AtomicContext.rollback` calls `doc.undo.undo()` synchronously in
+  > a loop (`while undoStackLength > baseline`) and the async queue wrapper broke that
+  > invariant. See `TODO(queue-protect-undo)` in `src/atomic/attachAtomic.ts` for the
+  > fix direction. Rare in practice today (no AI UI integration).
+
+  On error: writes are reverted via UndoManager, network/persistence buffers are dropped,
+  and an `AtomicError` is thrown to the caller (with `rolledBack: true` signaling
+  document state is restored).
 
 ```ts
 // User-visible gesture — one labeled undo stack entry.
-doc.labeledTransact('Move', () => {
+await doc.atomic('Move', () => {
   for (const id of selectedIds) {
     page.sceneGraph.updateComponent(id, 'transform', { x: newX, y: newY });
   }
 });
+```
 
+- **`doc.ephemeralTransact(fn)`** — drag-tick presence writes during a gesture. NOT
+  tracked by undo. Bypasses the action queue. Paired with one `doc.atomic` on pointerup
+  to land the whole gesture as a single labeled undo step.
+
+```ts
 // Live-preview gesture (pointermove). NOT tracked by undo. Paired with a
-// single labeledTransact on pointerup.
+// single doc.atomic on pointerup.
 doc.ephemeralTransact(() => {
   page.sceneGraph.updateComponent(id, 'transform', { x, y });
 });
 ```
 
-`labeledTransact` forces a step boundary via `stopCapturing()` so adjacent labeled transactions don't coalesce.
+`doc.atomic` forces a step boundary via `stopCapturing()` so adjacent atomic calls don't coalesce into a single undo entry.
 
 ## Undo
 
@@ -145,14 +181,14 @@ Both are wired in `WorkspaceDoc.bootstrapPage`: each page gets merged hooks from
 
 `Persistence` wraps `y-indexeddb` with two pieces of glue:
 
-- **StrictMode safety** — `attach()` is idempotent and returns the same whenSynced promise on a second invocation so React 19 double-mount doesn't double-hydrate.
+- **StrictMode safety** — `destroy()` awaits the provider's in-flight `whenSynced` before tearing down so React 19's double-mount-then-unmount (yjs/y-indexeddb#20) doesn't truncate the IDB write.
 - **Canonical DB name** — `workspaceDbName(id)` derives the IndexedDB database name from the workspace id, so distinct workspaces get isolated stores.
 
-The `WorkspaceDoc.open()` factory attaches persistence and awaits `whenSynced` before handing the doc out — hooks and seeding run on a hydrated document, never a half-loaded one.
+The `WorkspaceDoc.open()` factory constructs `Persistence` and awaits `whenSynced()` before handing the doc out — hooks and seeding run on a hydrated document, never a half-loaded one.
 
 ## House rules
 
-- **Every mutation goes through `transact(...)`** (or `doc.labeledTransact` / `doc.ephemeralTransact`). Use a labeled transaction for user-visible actions so the undo label is set.
+- **Every mutation goes through `transact(...)`** (or `await doc.atomic(...)` / `doc.ephemeralTransact`). Use `doc.atomic` for user-visible actions so the undo label is set.
 - **Never attach `observeDeep` on an ancestor of `yNodes`** — use shallow `observe` + per-entity observers. (See the engine README's observer pipeline notes for why.)
 - **Hooks must not mutate synchronously**. Defer with `queueMicrotask()` if you must.
 - **Respect the constructor's privacy** — go through `WorkspaceDoc.open()` (production) or `WorkspaceTesting.open()` (tests).

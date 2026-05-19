@@ -169,7 +169,7 @@ export function compatibleTargetsForVariable(
       ];
     }
     case 'string':
-      if (node.type !== 'text') return [];
+      if (!hasComponent(node, 'text')) return [];
       return [{ kind: 'text', field: 'content' }];
     case 'dimension':
       return collectDimensionTargets(node);
@@ -177,7 +177,7 @@ export function compatibleTargetsForVariable(
       return [...collectDimensionTargets(node), { kind: 'transform', field: 'rotation' }];
     default: {
       const textField = TEXT_FIELD_FOR_VARIABLE_TYPE[variableType];
-      if (textField && node.type === 'text') return [{ kind: 'text', field: textField }];
+      if (textField && hasComponent(node, 'text')) return [{ kind: 'text', field: textField }];
       return [];
     }
   }

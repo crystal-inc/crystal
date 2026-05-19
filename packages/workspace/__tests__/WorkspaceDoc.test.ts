@@ -163,10 +163,10 @@ describe('WorkspaceDoc', () => {
     await doc2.destroy();
   });
 
-  it('labeledTransact attaches a label to the next undo entry', async () => {
+  it('atomic attaches a label to the next undo entry', async () => {
     const doc = await WorkspaceTesting.open({ workspaceId: 'w1' });
     const page = doc.getPages()[0]!;
-    doc.labeledTransact('Add rect', () => {
+    await doc.atomic('Add rect', () => {
       page.sceneGraph.addNode({
         id: 'n1', type: 'rect', name: 'R', parentId: null,
         components: {
@@ -234,7 +234,7 @@ describe('WorkspaceDoc', () => {
     let notified = 0;
     const unsub = doc.subscribeCanvasBackground(() => { notified++; });
 
-    doc.labeledTransact('Canvas background', () => {
+    await doc.atomic('Canvas background', () => {
       doc.setCanvasBackground({ pattern: 'plain', color: '#000000' });
     });
     expect(doc.getCanvasBackground()).toEqual({ pattern: 'plain', color: '#000000' });
@@ -247,10 +247,10 @@ describe('WorkspaceDoc', () => {
     await doc.destroy();
   });
 
-  it('labeledTransact forces a coalesce boundary between calls', async () => {
+  it('atomic forces a coalesce boundary between calls', async () => {
     const doc = await WorkspaceTesting.open({ workspaceId: 'w1' });
     const page = doc.getPages()[0]!;
-    doc.labeledTransact('first', () => {
+    await doc.atomic('first', () => {
       page.sceneGraph.addNode({
         id: 'a', type: 'rect', name: 'A', parentId: null,
         components: {
@@ -259,7 +259,7 @@ describe('WorkspaceDoc', () => {
         },
       });
     });
-    doc.labeledTransact('second', () => {
+    await doc.atomic('second', () => {
       page.sceneGraph.addNode({
         id: 'b', type: 'rect', name: 'B', parentId: null,
         components: {

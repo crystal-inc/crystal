@@ -22,7 +22,7 @@ const STROKE = { paint: { type: 'solid', color: { r: 0, g: 0, b: 0, a: 1 } }, wi
 
 describe('defaultTargetsForVariable', () => {
   it('sizing fans out to width AND height', () => {
-    const rect = createNode('rect', { x: 0, y: 0, width: 50, height: 50 });
+    const rect = createNode('rect', { transform: { x: 0, y: 0, width: 50, height: 50 } });
     const targets = defaultTargetsForVariable(rect, 'sizing');
     expect(targets).toEqual([
       { kind: 'transform', field: 'width' },
@@ -31,14 +31,14 @@ describe('defaultTargetsForVariable', () => {
   });
 
   it('borderRadius defaults to a single "all" target', () => {
-    const rect = createNode('rect', { x: 0, y: 0, width: 50, height: 50 });
+    const rect = createNode('rect', { transform: { x: 0, y: 0, width: 50, height: 50 } });
     rect.components.cornerRadius = { cornerRadius: 0 };
     const targets = defaultTargetsForVariable(rect, 'borderRadius');
     expect(targets).toEqual([{ kind: 'cornerRadius', field: 'all' }]);
   });
 
   it('borderWidth fans out to every stroke', () => {
-    const rect = createNode('rect', { x: 0, y: 0, width: 50, height: 50 });
+    const rect = createNode('rect', { transform: { x: 0, y: 0, width: 50, height: 50 } });
     rect.components.strokes = {
       strokes: [
         { ...STROKE, referenceId: 'stroke-A' },
@@ -53,7 +53,7 @@ describe('defaultTargetsForVariable', () => {
   });
 
   it('color defaults to the first fill (TS parity: left-click = fill)', () => {
-    const rect = createNode('rect', { x: 0, y: 0, width: 50, height: 50 });
+    const rect = createNode('rect', { transform: { x: 0, y: 0, width: 50, height: 50 } });
     rect.components.fills = { fills: [{ ...FILL, referenceId: 'fill-A' }] };
     rect.components.strokes = { strokes: [{ ...STROKE, referenceId: 'stroke-A' }] };
     const targets = defaultTargetsForVariable(rect, 'color');
@@ -61,14 +61,14 @@ describe('defaultTargetsForVariable', () => {
   });
 
   it('returns [] when no target exists (e.g. fontSize on a non-text node)', () => {
-    const rect = createNode('rect', { x: 0, y: 0, width: 50, height: 50 });
+    const rect = createNode('rect', { transform: { x: 0, y: 0, width: 50, height: 50 } });
     expect(defaultTargetsForVariable(rect, 'fontSize')).toEqual([]);
     expect(defaultTargetsForVariable(rect, 'lineHeight')).toEqual([]);
     expect(defaultTargetsForVariable(rect, 'letterSpacing')).toEqual([]);
   });
 
   it('opacity defaults to layer opacity (any node)', () => {
-    const rect = createNode('rect', { x: 0, y: 0, width: 50, height: 50 });
+    const rect = createNode('rect', { transform: { x: 0, y: 0, width: 50, height: 50 } });
     expect(defaultTargetsForVariable(rect, 'opacity')).toEqual([
       { kind: 'appearance', field: 'opacity' },
     ]);

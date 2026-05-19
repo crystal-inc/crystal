@@ -4,7 +4,7 @@
  * The `stateProvider` is constructed once at engine bootstrap, before a
  * WorkspaceDoc is available. Writes that need to be labeled for undo go
  * through `stateProvider.commit(label, fn)`, which reads this singleton at
- * call time and routes through `doc.labeledTransact(label, fn)`.
+ * call time and routes through `doc.atomic(label, fn)`.
  *
  * Bootstrap (`PrimaryLayout` / `main.tsx`) is the only place that should
  * call `setCurrentDoc`. Callers that need direct access to the doc should

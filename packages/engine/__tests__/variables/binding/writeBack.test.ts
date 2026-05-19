@@ -20,7 +20,7 @@ function addRect(
   graph: SceneGraph,
   extras: { fills?: Fill[]; strokes?: Stroke[]; effects?: Effect[] } = {},
 ) {
-  const node = createNode('rect', { x: 10, y: 20, width: 100, height: 50 });
+  const node = createNode('rect', { transform: { x: 10, y: 20, width: 100, height: 50 } });
   if (extras.fills) node.components.fills = { fills: extras.fills };
   if (extras.strokes) node.components.strokes = { strokes: extras.strokes };
   if (extras.effects) node.components.effects = { effects: extras.effects };
@@ -29,7 +29,7 @@ function addRect(
 }
 
 function addText(graph: SceneGraph) {
-  const node = createNode('text', { x: 0, y: 0, width: 200, height: 40 });
+  const node = createNode('text', { transform: { x: 0, y: 0, width: 200, height: 40 } });
   graph.addNode(node);
   return node.id;
 }
@@ -314,7 +314,7 @@ describe('writeResolvedValue', () => {
 
   describe('layout', () => {
     function addFrameWithLayout(graph: SceneGraph) {
-      const node = createNode('frame', { x: 0, y: 0, width: 200, height: 200 });
+      const node = createNode('frame', { transform: { x: 0, y: 0, width: 200, height: 200 } });
       graph.addNode(node);
       graph.updateComponent(node.id, 'children', {
         layout: { ...DEFAULT_LAYOUT_CONFIG, mode: 'horizontal' },
@@ -352,7 +352,7 @@ describe('writeResolvedValue', () => {
 
     it('layout writeBack no-ops when frame has no auto-layout', () => {
       const graph = createStandaloneSceneGraph();
-      const node = createNode('frame', { x: 0, y: 0, width: 200, height: 200 });
+      const node = createNode('frame', { transform: { x: 0, y: 0, width: 200, height: 200 } });
       graph.addNode(node);
       const v = graph.getVersion();
 
@@ -364,7 +364,7 @@ describe('writeResolvedValue', () => {
 
     it('layout writeBack no-ops on a node without children component', () => {
       const graph = createStandaloneSceneGraph();
-      const node = createNode('rect', { x: 0, y: 0, width: 100, height: 50 });
+      const node = createNode('rect', { transform: { x: 0, y: 0, width: 100, height: 50 } });
       graph.addNode(node);
       const v = graph.getVersion();
 
@@ -431,7 +431,7 @@ describe('writeResolvedValue', () => {
 
     it('is a no-op for fill target on node without fills', () => {
       const graph = createStandaloneSceneGraph();
-      const node = createNode('line', { x: 0, y: 0, width: 100, height: 0 });
+      const node = createNode('line', { transform: { x: 0, y: 0, width: 100, height: 0 } });
       graph.addNode(node);
       const v = graph.getVersion();
 
@@ -442,7 +442,7 @@ describe('writeResolvedValue', () => {
 
     it('is a no-op for stroke target on node without strokes', () => {
       const graph = createStandaloneSceneGraph();
-      const node = createNode('text', { x: 0, y: 0, width: 100, height: 40 });
+      const node = createNode('text', { transform: { x: 0, y: 0, width: 100, height: 40 } });
       graph.addNode(node);
       const v = graph.getVersion();
 
@@ -453,7 +453,7 @@ describe('writeResolvedValue', () => {
 
     it('is a no-op for effect target on node without effects component', () => {
       const graph = createStandaloneSceneGraph();
-      const node = createNode('rect', { x: 0, y: 0, width: 100, height: 50 });
+      const node = createNode('rect', { transform: { x: 0, y: 0, width: 100, height: 50 } });
       graph.addNode(node);
       graph.removeComponent(node.id, 'effects');
       const v = graph.getVersion();

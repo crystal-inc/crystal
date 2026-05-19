@@ -17,9 +17,14 @@ apps/desktop          Electron wrapper for the web app
 
 @repo/typescript-config  Shared tsconfig
 @repo/eslint-config      Shared ESLint config
+
+@repo/ai              AI experiment platform — bridge, runtime (kinds/behaviors/store/commands),
+                      dev panel, LLM adapters, Vite proxy. Lives in `.private/glaze-ai` as
+                      a separate sub-monorepo (private git submodule). Consumed by apps/web
+                      via installAi(surface, { providers }). Workspace surface knows nothing about it.
 ```
 
-Dependencies flow downward. No package imports upward. `@repo/engine` has zero framework dependencies. `@repo/renderer` never knows Zustand or Yjs exists — it reads state through narrow interfaces. `@repo/workspace` owns the document lifecycle and all CRDT concerns. `apps/web` wires everything together.
+Dependencies flow downward. No package imports upward. `@repo/engine` has zero framework dependencies. `@repo/renderer` never knows Zustand or Yjs exists — it reads state through narrow interfaces. `@repo/workspace` owns the document lifecycle and all CRDT concerns. `apps/web` wires everything together. `@repo/ai` consumes a `WorkspaceSurface` from `@repo/workspace` and is the only package allowed to know about AI providers.
 
 ## What each layer owns
 
@@ -31,6 +36,7 @@ Dependencies flow downward. No package imports upward. `@repo/engine` has zero f
 | `@repo/renderer` | `CanvasEngine` orchestrator, plugin-based systems/interactions/renderers, per-node-type shape classes, `DirtyTracker` polling, `PresenceProvider` for gesture previews. |
 | `@repo/ui-kit` | Glass morphism containers, scrub input, color picker, drag system. Pure presentational — no state management. |
 | `apps/web` | Three-layer UI architecture (core hooks / compound components / templates), Zustand stores for per-user session state, React context for the `WorkspaceDoc`, variables UI, workspace picker. |
+| `@repo/ai` | Bridge contract consuming a `WorkspaceSurface`, experiment runtime with the kind × behavior plugin framework (toggle + choice kinds, cache + fake behaviors, generic KV store, programmatic command channel), tabbed dev panel (Experiments / Active / Records / Commands), LLM adapters, `installAi(surface, { providers })` entry, `aiProxy` Vite plugin, `aiProviderKeysSchema` Zod helper for hosts that want a typed provider-key parse step. Lives in `.private/glaze-ai`. |
 
 ## Key architectural patterns
 
@@ -46,15 +52,19 @@ The renderer never imports stores or the document. Two interfaces (`CanvasStateP
 
 ### Gestures commit once
 
-Transform gestures (drag, resize, rotate, corner-radius) write to `PresenceProvider` every frame instead of the scene graph. On `pointerup` they commit once via `state.commit(label, fn)` which routes to `doc.labeledTransact(...)`. Result: one undo entry per gesture, and the architecture is ready for `y-protocols/awareness` once multiplayer ships.
+Transform gestures (drag, resize, rotate, corner-radius) write to `PresenceProvider` every frame instead of the scene graph. On `pointerup` they commit once via `state.commit(label, fn)` which routes to `await doc.atomic(...)`. Result: one undo entry per gesture, and the architecture is ready for `y-protocols/awareness` once multiplayer ships.
 
-### Labeled undo via structured origin
+### Atomic actions with labeled undo
 
-Every undoable write goes through `doc.labeledTransact('Action name', fn)`. The label rides on the Yjs transaction `origin` as a `LocalOrigin` object (`{ kind: 'local', label, host }`). The `stack-item-added` handler reads the label and writes it to `stackItem.meta`. Selection + editing caret are carried alongside via a sidecar so Cmd+Z restores the exact UI state.
+Every undoable write goes through `await doc.atomic('Action name', fn)`. `fn` can be sync or async; the method always returns `Promise<T>`. The label rides on the Yjs transaction `origin` as a `LocalOrigin` object (`{ kind: 'local', label, host }`). The `stack-item-added` handler reads the label and writes it to `stackItem.meta`. Selection + editing caret are carried alongside via a sidecar so Cmd+Z restores the exact UI state. Top-level `atomic` calls serialize through a per-doc queue so undo/redo and atomics never race.
 
 ### Async doc factory
 
 `WorkspaceDoc.open(...)` is the only way to create a doc. It constructs, attaches persistence, awaits the initial sync, and seeds defaults only if the underlying IDB is empty — preventing duplicate-page accumulation on re-entry. Private constructor, public factory. A separate `@repo/workspace/testing` subpath provides `WorkspaceTesting.open(...)` for in-memory unit tests.
+
+### AI lives in a private sub-monorepo
+
+`@repo/ai` is a sub-monorepo in `.private/glaze-ai` — its own pnpm workspace, its own Turborepo pipeline, its own README. It depends on `@repo/workspace`'s surface contract but the surface itself stays pure workspace-domain (scene / selection / viewport / page / tool / awareness / variables — no commands, no AI). `apps/web` wires the two together at workspace bootstrap: a local `installAiFromEnv(surface)` helper maps `VITE_*_API_KEY` env vars to `@repo/ai`'s `AiProviders` shape and calls `installAi(surface, { providers })`. The library never sees Vite-specific names — apps can source keys from env, a server response, or a secrets manager. A conditional mount (`{env.MODE !== 'production' && <AiDevPanel />}`) renders the dev panel. A post-commit hook in this repo auto-bumps the submodule pointer whenever the AI side advances, so the host history stays in lock-step.
 
 ## Stack
 
@@ -98,15 +108,17 @@ Each package has a technical README with folder layout, public API, and house ru
 - [`packages/shared`](packages/shared/README.md)
 - [`apps/web`](apps/web/README.md)
 - [`apps/desktop`](apps/desktop/README.md)
+- [`.private/glaze-ai`](.private/glaze-ai/README.md) — AI sub-monorepo (`@repo/ai`)
+- [`.private/glaze-ai/packages/ai`](.private/glaze-ai/packages/ai/README.md) — `@repo/ai` package reference
 
 ## House rules
 
 - **No upward imports.** Lower layers never import from higher ones.
-- **No re-export bridges between packages.** Import from the owner — `BaseNode` from `@repo/engine/nodes`, `SceneGraph` from `@repo/workspace`, `RGBA` from `@repo/paint`.
+- **No re-export bridges between packages.** Import from the owner — `BaseNode` from `@repo/engine/nodes`, `SceneGraph` from `@repo/engine/scene`, `RGBA` from `@repo/paint`.
 - **`@repo/engine` stays pure TypeScript.** No React, no Zustand, no Yjs.
 - **`@repo/renderer` stays Zustand-free.** State arrives through `CanvasStateProvider` and `PresenceProvider` interfaces.
 - **Never call `new WorkspaceDoc(...)`.** Use `WorkspaceDoc.open(...)` (production) or `WorkspaceTesting.open(...)` (tests).
-- **Every undoable write uses `doc.labeledTransact('Label', fn)`.** Unlabeled writes produce unlabeled undo entries.
+- **Every undoable write uses `await doc.atomic('Label', fn)`.** Unlabeled writes produce unlabeled undo entries.
 - **Gestures write to presence per-frame, commit once on pointerup.** Don't mutate the scene graph inside `pointermove`.
 - **React 19 conventions.** Use `use()` for context, ref as a regular prop, no `forwardRef`.
 - **Compound UI in `apps/web`** carries zero domain logic — render what hooks hand you.
