@@ -11,13 +11,18 @@ import { AutoLayoutModeSelector, AutoLayoutDetails } from './AutoLayoutSection';
 import { HugIcon } from './icons/HugIcon';
 import { FixedIcon } from './icons/FixedIcon';
 
+/**
+ * One-shot flip action button. Intentionally has NO active/toggled state —
+ * flipH and flipV share the same canonical bit (`flipHorizontal`) plus a
+ * rotation delta, so neither button can stand-alone-represent "is currently
+ * flipped along this axis". Matches Figma's flip UX: clicking flips, visual
+ * feedback comes from the canvas + rotation field, not from the button.
+ */
 function FlipButton({
-  active,
   onClick,
   title,
   icon,
 }: {
-  active: boolean;
   onClick: () => void;
   title: string;
   icon: ReactNode;
@@ -28,16 +33,8 @@ function FlipButton({
       onClick={onClick}
       onContextMenu={(e) => e.preventDefault()}
       title={title}
-      className={`flex-1 flex items-center justify-center h-7 rounded-md transition-colors cursor-pointer ${
-        active
-          ? 'bg-primary/10 text-primary'
-          : 'text-foreground-muted hover:text-foreground hover:bg-surface-hover'
-      }`}
-      style={
-        active
-          ? undefined
-          : { background: 'var(--panel-input-bg)', border: '0.5px solid rgba(0,0,0,0.03)' }
-      }
+      className='flex-1 flex items-center justify-center h-7 rounded-md transition-colors cursor-pointer text-foreground-muted hover:text-foreground hover:bg-surface-hover'
+      style={{ background: 'var(--panel-input-bg)', border: '0.5px solid rgba(0,0,0,0.03)' }}
     >
       {icon}
     </button>
@@ -78,7 +75,7 @@ function SizingToggle({
 
 export function TransformInputs({ nodeId }: { nodeId: string }) {
   const {
-    x, y, width, height, rotation, flipHorizontal, isLineOrArrow, exists,
+    x, y, width, height, rotation, isLineOrArrow, exists,
     setX, setY, setWidth, setHeight, setRotation, toggleFlipHorizontal, toggleFlipVertical,
   } = useTransform(nodeId);
   const { layout, setWidthSizing, setHeightSizing } = useAutoLayout(nodeId);
@@ -115,13 +112,11 @@ export function TransformInputs({ nodeId }: { nodeId: string }) {
           <PropertyInput label={<RotateCw size={12} />} value={rotation} onChange={setRotation} suffix='°' />
           <div className='flex items-center gap-0.5'>
             <FlipButton
-              active={flipHorizontal}
               onClick={toggleFlipHorizontal}
               title='Flip horizontal'
               icon={<FlipHorizontal2 size={14} />}
             />
             <FlipButton
-              active={false}
               onClick={toggleFlipVertical}
               title='Flip vertical'
               icon={<FlipVertical2 size={14} />}
