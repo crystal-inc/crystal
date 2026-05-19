@@ -1,25 +1,7 @@
 import type { ApplyVariableInput, OperationResult } from '@repo/workspace/surface';
-import type { BindingTarget } from '@repo/engine/variables';
+import { narrowBindingTarget } from '@repo/engine/variables';
 import { getCurrentDoc } from '@/features/editor/core/engine/currentDoc';
 import { applyVariable as opApplyVariable } from './apply';
-
-/**
- * Converts the surface's simplified target shape to the engine's BindingTarget.
- * Collection-keyed targets (fill, stroke, effect) require an itemKey not present
- * in the surface input — those fall through to undefined so applyVariable uses
- * its default fan-out.
- */
-function toBindingTarget(raw: ApplyVariableInput['target']): BindingTarget | undefined {
-  if (!raw) return undefined;
-  const { kind, field } = raw;
-  if (kind === 'transform' && field) return { kind: 'transform', field: field as BindingTarget & { kind: 'transform' } extends { field: infer F } ? F : never };
-  if (kind === 'appearance' && field === 'opacity') return { kind: 'appearance', field: 'opacity' };
-  if (kind === 'appearance-visibility') return { kind: 'appearance-visibility' };
-  if (kind === 'cornerRadius' && field) return { kind: 'cornerRadius', field: field as BindingTarget & { kind: 'cornerRadius' } extends { field: infer F } ? F : never };
-  if (kind === 'text' && field) return { kind: 'text', field: field as BindingTarget & { kind: 'text' } extends { field: infer F } ? F : never };
-  if (kind === 'layout' && field) return { kind: 'layout', field: field as BindingTarget & { kind: 'layout' } extends { field: infer F } ? F : never };
-  return undefined;
-}
 
 /**
  * Internal logic for applyVariable — pure work, no atomic boundary.
@@ -34,7 +16,16 @@ async function _applyVariable(input: ApplyVariableInput): Promise<OperationResul
       return { ok: false, error: { code: 'apply-variable-failed', message: `Variable not found: ${input.variableSetId}/${input.variablePath}` } };
     }
 
-    const target = toBindingTarget(input.target);
+    // No `target` → default fan-out (apply to all compatible slots).
+    // Explicit `target` that fails validation → reject. Otherwise pass the
+    // narrowed BindingTarget downstream.
+    let target = undefined;
+    if (input.target) {
+      target = narrowBindingTarget(input.target);
+      if (!target) {
+        return { ok: false, error: { code: 'apply-variable-failed', message: `Cannot map target { kind: "${input.target.kind}", field: ${JSON.stringify(input.target.field)} } to a valid BindingTarget` } };
+      }
+    }
     const applied = opApplyVariable(
       input.nodeId,
       { name: input.variablePath, type: variable.type },

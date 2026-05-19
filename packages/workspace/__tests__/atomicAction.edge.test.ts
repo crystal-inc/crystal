@@ -762,4 +762,102 @@ describe('doc.atomic — Category F: ActionQueue stress', () => {
 
     await doc.destroy();
   });
+
+  // ---------------------------------------------------------------------------
+  // Category H: activeAtomic flag must be cleared on every exit path
+  // ---------------------------------------------------------------------------
+  //
+  // PR review (Copilot) caught: if anything in the runAtomic flow throws
+  // outside the catch handler — e.g. ctx.open() throws before the try block,
+  // or ctx.rollback() throws after entering the catch — the `activeAtomic`
+  // flag would be left pointing at the unopened/half-rolled context. Every
+  // subsequent doc.atomic call would then take the reentrant branch
+  // indefinitely, bypassing the queue and the buffers (i.e. all future
+  // user actions would land outside their own atomic context).
+  //
+  // These tests inject a throw at the relevant moment and verify that the
+  // doc remains usable for follow-up atomic actions.
+
+  it('H1: a throw inside fn does not leak activeAtomic — next atomic still works', async () => {
+    const doc = await WorkspaceTesting.open({ workspaceId: 'h1-throw-in-fn' });
+    const page = doc.getPages()[0]!;
+
+    await expect(
+      doc.atomic('failing', () => {
+        page.sceneGraph.addNode(rect('h1-pre'));
+        throw new Error('boom');
+      }),
+    ).rejects.toBeInstanceOf(AtomicError);
+
+    // After the failed atomic, the next one must run cleanly — a new stack
+    // item appears, the node lands, and a follow-up undo reverts ONLY it.
+    expect(page.sceneGraph.getNode('h1-pre')).toBeUndefined();
+    const baseline = doc.undo.undoStackLength;
+
+    await doc.atomic('healthy', () => {
+      page.sceneGraph.addNode(rect('h1-post'));
+    });
+
+    expect(doc.undo.undoStackLength).toBe(baseline + 1);
+    expect(page.sceneGraph.getNode('h1-post')).toBeDefined();
+    expect(doc.undo.peekUndoLabel()).toBe('healthy');
+
+    doc.undo.undo();
+    expect(page.sceneGraph.getNode('h1-post')).toBeUndefined();
+    await doc.destroy();
+  });
+
+  it('H2: thrown inside async fn after an await — same guarantees', async () => {
+    const doc = await WorkspaceTesting.open({ workspaceId: 'h2-async-throw' });
+    const page = doc.getPages()[0]!;
+
+    await expect(
+      doc.atomic('failing async', async () => {
+        page.sceneGraph.addNode(rect('h2-pre'));
+        await Promise.resolve();
+        throw new Error('boom');
+      }),
+    ).rejects.toBeInstanceOf(AtomicError);
+
+    expect(page.sceneGraph.getNode('h2-pre')).toBeUndefined();
+    const baseline = doc.undo.undoStackLength;
+
+    await doc.atomic('healthy', () => {
+      page.sceneGraph.addNode(rect('h2-post'));
+    });
+
+    expect(doc.undo.undoStackLength).toBe(baseline + 1);
+    expect(page.sceneGraph.getNode('h2-post')).toBeDefined();
+    await doc.destroy();
+  });
+
+  it('H3: Promise.all of failing + succeeding atomics — both settle, neither leaks the flag', async () => {
+    // Beyond just verifying both paths cleanup: this ensures the queue
+    // advances past a failing task even when the failure happens AFTER
+    // activeAtomic was set, and that the next task can fully open its own
+    // context (would be impossible if the flag stayed set).
+    const doc = await WorkspaceTesting.open({ workspaceId: 'h3-mixed' });
+    const page = doc.getPages()[0]!;
+
+    const results = await Promise.allSettled([
+      doc.atomic('A-fail', () => {
+        page.sceneGraph.addNode(rect('h3-a'));
+        throw new Error('boom');
+      }),
+      doc.atomic('B-ok', () => {
+        page.sceneGraph.addNode(rect('h3-b'));
+      }),
+      doc.atomic('C-ok', () => {
+        page.sceneGraph.addNode(rect('h3-c'));
+      }),
+    ]);
+
+    expect(results[0]!.status).toBe('rejected');
+    expect(results[1]!.status).toBe('fulfilled');
+    expect(results[2]!.status).toBe('fulfilled');
+    expect(page.sceneGraph.getNode('h3-a')).toBeUndefined(); // rolled back
+    expect(page.sceneGraph.getNode('h3-b')).toBeDefined();
+    expect(page.sceneGraph.getNode('h3-c')).toBeDefined();
+    await doc.destroy();
+  });
 });
