@@ -102,7 +102,7 @@ jobs:
           )
           for pr in "${prs[@]}"; do
             echo "→ Closing stale bump-ai PR #$pr"
-            gh pr close "$pr" --delete-branch --comment "Superseded by newer AI submodule update."
+            gh pr close "$pr" --delete-branch --comment "Superseded by newer glaze-ai submodule update."
           done
 
       - name: Create bump PR
