@@ -1,4 +1,5 @@
 import { describe, it, expect } from 'vitest'
+import { createNode } from '@repo/engine/nodes'
 import type { BaseNode } from '@repo/engine/nodes'
 import {
   ELEMENT_SECTIONS,
@@ -9,6 +10,7 @@ import {
   hasEffects,
   hasArrowheads,
   hasImage,
+  hasAutoLayout,
 } from '@/features/editor/core/constants/elementSections'
 
 function fakeNode(type: string): BaseNode {
@@ -100,5 +102,47 @@ describe('node type discriminators', () => {
     const node = fakeNode('unknown')
     expect(hasFill(node)).toBe(false)
     expect(hasStroke(node)).toBe(false)
+  })
+})
+
+describe('hasAutoLayout', () => {
+  it('returns false for non-frame nodes', () => {
+    expect(hasAutoLayout(createNode('rect'))).toBe(false)
+  })
+
+  it('returns false for frames without children.layout', () => {
+    const base = createNode('frame')
+    const frame: BaseNode = {
+      ...base,
+      components: { ...base.components, children: { clipContent: true } },
+    }
+    expect(hasAutoLayout(frame)).toBe(false)
+  })
+
+  it('returns true for frames with children.layout set', () => {
+    const base = createNode('frame')
+    const frame: BaseNode = {
+      ...base,
+      components: {
+        ...base.components,
+        children: {
+          clipContent: true,
+          layout: {
+            mode: 'horizontal',
+            primaryAxisAlign: 'min',
+            crossAxisAlign: 'min',
+            paddingTop: 0,
+            paddingRight: 0,
+            paddingBottom: 0,
+            paddingLeft: 0,
+            gap: 8,
+            itemReverseZIndex: false,
+            widthSizing: 'hug',
+            heightSizing: 'hug',
+          },
+        },
+      },
+    }
+    expect(hasAutoLayout(frame)).toBe(true)
   })
 })
