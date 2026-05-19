@@ -54,3 +54,26 @@ describe('textSchema lists', () => {
     expect(doc.child(1).type.name).toBe('bullet_list');
   });
 });
+
+describe('textSchema marks', () => {
+  it.each([
+    ['fontSize', 16],
+    ['fontFamily', 'Inter'],
+    ['fontWeight', 400],
+    ['color', '#000000'],
+    ['lineHeight', 'auto'],
+    ['letterSpacing', 0],
+    ['textDecoration', 'none'],
+    ['textTransform', 'none'],
+  ])('mark %s has default value %j and variableRef default null', (name, defaultValue) => {
+    const mark = textSchema.marks[name].create();
+    expect(mark.attrs.value).toBe(defaultValue);
+    expect(mark.attrs.variableRef).toBeNull();
+  });
+
+  it('marks can carry variableRef', () => {
+    const m = textSchema.marks.fontSize.create({ value: 24, variableRef: 'var.headline.size' });
+    expect(m.attrs.value).toBe(24);
+    expect(m.attrs.variableRef).toBe('var.headline.size');
+  });
+});
