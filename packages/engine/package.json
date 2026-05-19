@@ -13,6 +13,7 @@
     "./paths": "./src/paths/index.ts",
     "./scene": "./src/scene/index.ts",
     "./snapping": "./src/snapping/index.ts",
+    "./svg-import": "./src/svg-import/index.ts",
     "./testing": "./src/testing.ts",
     "./variables": "./src/variables/index.ts"
   },
@@ -26,6 +27,7 @@
     "@fast-check/vitest": "catalog:testing",
     "@repo/eslint-config": "workspace:*",
     "@repo/typescript-config": "workspace:*",
+    "@types/opentype.js": "^1.3.9",
     "fast-check": "catalog:testing",
     "typescript": "catalog:typescript-5",
     "vitest": "catalog:testing"
@@ -35,7 +37,10 @@
     "@repo/shared": "workspace:*",
     "expr-eval": "^2",
     "jittered-fractional-indexing": "^1.0.1",
+    "opentype.js": "^2.0.0",
     "polyclip-ts": "^0.16.8",
+    "svgpath": "^2.6.0",
+    "svgson": "^5.3.1",
     "yjs": "^13.6.30"
   }
 }
