@@ -1,7 +1,8 @@
-import { useEffect, useRef, type CSSProperties, type JSX, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, type CSSProperties, type JSX, type ReactNode } from 'react';
 import { useClickOutside, useKeyDown } from '@repo/shared/react';
 import { cn } from '../utils/cn';
 import { Portal } from '../overlays/Portal';
+import { useAnchorPosition } from '../hooks/useAnchorPosition';
 import { Glass } from './Glass';
 
 interface PopoverProps {
@@ -23,6 +24,10 @@ interface PopoverProps {
  * Portal-based floating popover anchored to an element or rect. Dismisses on
  * outside click + Escape. `focusTransparent` lets the popover sit on top of a
  * focused input without interrupting typing.
+ *
+ * Positioning runs through `useAnchorPosition`, which flips + clamps the
+ * popover against the viewport so an anchor near a screen edge still produces
+ * a fully-visible popover.
  */
 export function Popover({
   children,
@@ -43,12 +48,20 @@ export function Popover({
     ref.current?.focus();
   }, [focusTransparent]);
 
-  const anchorRect = anchor instanceof HTMLElement ? anchor.getBoundingClientRect() : anchor;
+  // Anchor below the trigger's bottom-left corner (matches prior behavior).
+  // `useAnchorPosition` then flips above / clamps inside the viewport as needed.
+  const anchorPoint = useMemo(() => {
+    const rect = anchor instanceof HTMLElement ? anchor.getBoundingClientRect() : anchor;
+    return { x: rect.left, y: rect.bottom + 4 };
+  }, [anchor]);
+
+  const anchorRef = useAnchorPosition(anchorPoint, true, ref);
 
   const style: CSSProperties = {
     position: 'fixed',
-    left: anchorRect.left,
-    top: anchorRect.bottom + 4,
+    left: anchorPoint.x,
+    top: anchorPoint.y,
+    visibility: 'hidden',
     zIndex: 50,
     ...(focusTransparent ? { pointerEvents: 'none' } : null),
   };
@@ -57,7 +70,7 @@ export function Popover({
     <Portal>
       <Glass>
         <div
-          ref={ref}
+          ref={anchorRef}
           data-popover-content
           tabIndex={focusTransparent ? -1 : 0}
           className={cn('relative flex flex-col gap-0.5 rounded-3xl p-1.5', className)}
