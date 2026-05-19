@@ -5,9 +5,10 @@ name: Bump glaze-ai submodule
 # opens a PR with a compare-link + commit list for review.
 #
 # Idempotency: each bump uses a unique branch (submodule-bump/<sha>). Before
-# creating the new PR, any existing open submodule-bump/* PRs are closed (with
-# their branches deleted), so only the latest bump PR is alive at any time.
-# User merges manually.
+# creating the new PR, any existing open submodule-bump/* PRs are closed (the
+# branches are kept around so a false-positive filter match would only require
+# a one-click "Reopen" on the PR, not a branch restore), so only the latest
+# bump PR is alive at any time. User merges manually.
 
 on:
   repository_dispatch:
@@ -103,7 +104,7 @@ jobs:
           )
           for pr in "${prs[@]}"; do
             echo "→ Closing stale submodule-bump PR #$pr"
-            gh pr close "$pr" --delete-branch --comment "Superseded by newer glaze-ai submodule update."
+            gh pr close "$pr" --comment "Superseded by newer glaze-ai submodule update."
           done
 
       - name: Create bump PR
