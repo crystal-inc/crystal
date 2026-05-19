@@ -57,19 +57,9 @@ export const CHILDREN_LAYOUT = 'children:layout';
 export const LAYOUT_CHILD = 'layoutChild';
 
 // --- Text ---
-
-export const TEXT_CONTENT = 'text:content';
-export const TEXT_FONT_SIZE = 'text:fontSize';
-export const TEXT_FONT_FAMILY = 'text:fontFamily';
-export const TEXT_FONT_WEIGHT = 'text:fontWeight';
-export const TEXT_LINE_HEIGHT = 'text:lineHeight';
-export const TEXT_LETTER_SPACING = 'text:letterSpacing';
-export const TEXT_PARAGRAPH_SPACING = 'text:paragraphSpacing';
-export const TEXT_ALIGN = 'text:textAlign';
-export const TEXT_VERTICAL_ALIGN = 'text:verticalAlign';
-export const TEXT_AUTO_RESIZE = 'text:autoResize';
-export const TEXT_DECORATION = 'text:textDecoration';
-export const TEXT_TRANSFORM = 'text:textTransform';
+// Text Y.Map key constants now live in `./SceneGraph.ts` (TEXT_AUTO_RESIZE,
+// TEXT_VERTICAL_ALIGN, TEXT_MAX_LINES, TEXT_DOC) so that read- and write-side
+// modules can share them without cycling through this barrel file.
 
 // --- Image ---
 
