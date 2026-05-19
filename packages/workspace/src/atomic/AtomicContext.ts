@@ -87,6 +87,13 @@ export class AtomicContext {
     while (this.doc.undo.undoStackLength > this.baselineUndoStackLen) {
       this.doc.undo.undo();
     }
+    // TODO(rollback-redo-baseline): clearRedo() wipes the WHOLE redo stack,
+    // including entries the user accumulated BEFORE this atomic ran. In
+    // practice mostly harmless because Yjs auto-clears the redo stack on
+    // any new tracked write — so if fn wrote anything before throwing, the
+    // user's pre-existing redo was already gone. Corner case where it
+    // bites: fn throws BEFORE any tracked write (e.g. early precondition
+    // check). User's redo history dies for nothing.
     this.doc.undo.clearRedo();
     this.networkBuffer.discard();
     this.persistenceBuffer.discard();

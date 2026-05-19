@@ -1,30 +1,22 @@
 import type { BufferLifecycle } from './types';
 
 /**
- * TODO(persistence-atomicity): replace this stub body with actual y-indexeddb
- * interception (defer storeUpdate during atomic, flush merged update on commit).
- * Needed for multiplayer atomicity and crash-recovery; not blocking single-user MVP.
+ * TODO(persistence-atomicity): MVP stub — body is intentionally empty.
  *
- * MVP stub. The intent is to defer y-indexeddb writes until the atomic commits
- * so a crash mid-action leaves no half-applied state in IDB. Implementing
- * this properly requires intercepting `IndexeddbPersistence`'s internal
- * `_storeUpdate` listener — fragile and underscore-prefixed.
+ * Intent: defer y-indexeddb writes until the atomic commits so a crash
+ * mid-action leaves no half-applied state persisted to IDB. Needed for
+ * multiplayer atomicity and crash-recovery; not blocking single-user MVP.
  *
- * For single-user MVP, y-indexeddb writes per-Yjs-transaction. Each write is
- * IDB-atomic, so the doc never reaches a corrupt state — but a crash mid-
- * atomic can leave a semantically partial action persisted (e.g. instance
- * created but child move not yet flushed). On reload the user sees the
- * partial state; they can fix it manually.
+ * Current single-user behavior: y-indexeddb writes per-Yjs-transaction.
+ * Each individual write is IDB-atomic so the doc never reaches a corrupt
+ * state at the storage level — but a crash mid-atomic can leave a
+ * semantically partial action persisted (e.g. instance created, child
+ * move not yet flushed). On reload the user sees the partial state.
  *
- * The class is included as a stub now to:
- *   • keep the `AtomicContext` orchestration shape stable (one line per
- *     buffer; no future refactor needed when we wire it up properly)
- *   • document the intent so the gap is visible in code, not just spec
- *   • give the integration test a real target to call without errors
- *
- * Replace this file's body with the proper interception when multiplayer
- * or crash-recovery requirements arrive. The public interface
- * (`open` / `commit` / `discard`) stays.
+ * Class shipped as a stub now so `AtomicContext` orchestration shape stays
+ * stable (one line per buffer) and the integration test has a real target
+ * to call. Public interface (`open` / `commit` / `discard`) is the contract;
+ * the eventual implementation just fills in the bodies.
  */
 export class PersistenceBuffer implements BufferLifecycle {
   private active = false;

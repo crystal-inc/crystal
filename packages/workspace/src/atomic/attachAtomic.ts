@@ -15,15 +15,12 @@ import { AtomicError } from './AtomicError';
  * TODO(queue-protect-undo): the original design also queue-wrapped
  * `doc.undo.undo` / `doc.undo.redo` so user `Cmd+Z` couldn't run while an
  * atomic is mid-flight. That wrapping was reverted because
- * `AtomicContext.rollback` calls `doc.undo.undo()` synchronously in a loop —
- * the queued (async) wrapper made `undoStackLength` not decrement in the
- * same JS task, producing an infinite loop. Re-introducing the wrapping
- * needs either (a) a way for the rollback loop to bypass the queue
- * (separate "base" undo handle threaded through `AtomicContext`), or
- * (b) restructuring rollback to be async-aware. Until then, `doc.undo.undo`
- * runs immediately and can race with an in-flight atomic — rare in practice
- * today (no AI UI integration yet) but worth fixing before multiplayer / AI
- * UI lands.
+ * `AtomicContext.rollback` calls `doc.undo.undo()` synchronously in a loop
+ * and the async queue wrapper made `undoStackLength` not decrement in the
+ * same JS task, producing an infinite loop. Today `doc.undo.undo` runs
+ * immediately and can race with an in-flight atomic — rare in practice (no
+ * AI UI integration yet) but real, especially before multiplayer / AI UI
+ * lands.
  */
 export function attachAtomic(doc: WorkspaceDoc): void {
   let activeAtomic: AtomicContext | null = null;
