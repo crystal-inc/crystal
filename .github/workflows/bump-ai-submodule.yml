@@ -96,9 +96,8 @@ jobs:
           mapfile -t prs < <(
             gh pr list \
               --state open \
-              --search "head:bump-ai/" \
               --json number,headRefName \
-              --jq '.[].number'
+              --jq '.[] | select(.headRefName | startswith("bump-ai/")) | .number'
           )
           for pr in "${prs[@]}"; do
             echo "→ Closing stale bump-ai PR #$pr"
