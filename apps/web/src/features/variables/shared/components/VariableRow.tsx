@@ -138,7 +138,7 @@ export function VariableRow({
           }
         }
       }
-    });
+    }).catch((e) => console.error(`Apply ${v.name} (multi) failed:`, e));
   };
   const handleClick = () => {
     if (selectedIds.size > 0) {

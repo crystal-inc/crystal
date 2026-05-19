@@ -53,21 +53,25 @@ export function usePageActions() {
           const next = doc.getPages()[0];
           setActivePageId(next?.id ?? null);
         }
-      });
+      }).catch((e) => console.error('Remove page failed:', e));
     },
     [doc, setActivePageId],
   );
 
   const renamePage = useCallback(
     (id: string, name: string) => {
-      doc.atomic('Rename page', () => doc.renamePage(id, name));
+      doc.atomic('Rename page', () => doc.renamePage(id, name)).catch((e) =>
+        console.error('Rename page failed:', e),
+      );
     },
     [doc],
   );
 
   const reorderPages = useCallback(
     (newOrder: readonly string[]) => {
-      doc.atomic('Reorder pages', () => doc.reorderPages(newOrder));
+      doc.atomic('Reorder pages', () => doc.reorderPages(newOrder)).catch((e) =>
+        console.error('Reorder pages failed:', e),
+      );
     },
     [doc],
   );

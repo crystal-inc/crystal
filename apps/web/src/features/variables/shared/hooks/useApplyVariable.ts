@@ -82,7 +82,7 @@ export function useApplyVariable() {
         if (allBound) removeVariable(nodeId, variable, { target: targetOverride });
         else applyVariable(nodeId, variable, { variableStore: doc.variableStore }, { target: targetOverride });
       }
-    });
+    }).catch((e) => console.error(`${label} failed:`, e));
 
     return {
       applied: applicable.length,

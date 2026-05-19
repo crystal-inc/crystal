@@ -19,7 +19,9 @@ export function BackgroundInputs() {
   const paint: Paint = { type: 'solid', color: hexToRgba(canvasBg.color) };
 
   function setCanvasBackground(partial: Parameters<typeof doc.setCanvasBackground>[0]) {
-    doc.atomic('Canvas background', () => doc.setCanvasBackground(partial));
+    doc.atomic('Canvas background', () => doc.setCanvasBackground(partial)).catch((e) =>
+      console.error('Canvas background update failed:', e),
+    );
   }
 
   function handleColorChange(newPaint: Paint) {
