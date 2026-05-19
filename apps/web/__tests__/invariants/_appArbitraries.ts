@@ -15,8 +15,9 @@
 import fc from 'fast-check';
 
 import type { BaseNode } from '@repo/engine/nodes';
-import type { SceneGraph } from '@repo/workspace';
+import type { SceneGraph, WorkspaceDoc } from '@repo/workspace';
 import { WorkspaceTesting } from '@repo/workspace/testing';
+import { setCurrentDoc } from '@/features/editor/core/engine/currentDoc';
 import { useSceneStore } from '@/features/editor/core/stores/scene';
 import { useSelectionStore } from '@/features/editor/core/stores/selection';
 import { attachSelectionPruning } from '@/features/editor/core/workspace/selectionPruning';
@@ -49,6 +50,26 @@ export function installFreshGraph(): SceneGraph {
     structuralVersion: 0,
   });
   return graph;
+}
+
+/**
+ * Open a fresh WorkspaceDoc-backed SceneGraph, wire it into the scene store,
+ * and call setCurrentDoc so ops that use doc.atomic work correctly.
+ * Use this in beforeEach for tests that call surface ops.
+ */
+export async function installFreshDoc(): Promise<{ doc: WorkspaceDoc; graph: SceneGraph }> {
+  lastPruningUnsubscribe?.();
+  const doc = await WorkspaceTesting.open({ workspaceId: `test-${crypto.randomUUID()}` });
+  setCurrentDoc(doc);
+  const page = doc.getPages()[0]!;
+  const graph = page.sceneGraph;
+  lastPruningUnsubscribe = attachSelectionPruning(graph);
+  useSceneStore.setState({
+    graph,
+    version: 0,
+    structuralVersion: 0,
+  });
+  return { doc, graph };
 }
 
 export function resetSelection(): void {

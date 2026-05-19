@@ -35,7 +35,7 @@ export async function importFigFile(file: File): Promise<FigmaImportResult> {
 
   const doc = await WorkspaceDoc.open({ workspaceId, workspaceName });
 
-  doc.labeledTransact('Import Figma file', () => {
+  await doc.atomic('Import Figma file', () => {
     // The doc bootstraps with a default "Page 1". Repurpose it for the first
     // canvas, and add further pages for the rest.
     const existingPages = doc.getPages();

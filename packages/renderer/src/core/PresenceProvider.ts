@@ -55,4 +55,56 @@ export interface PresenceProvider {
   getRemotePresences(): ReadonlyMap<number, GesturePresence>;
   /** Subscribe to any local OR remote presence change. */
   subscribe(cb: () => void): () => void;
+
+  // ── Generic keyed awareness ──────────────────────────────────────────────
+  // An orthogonal channel for non-gesture awareness (AI status, preview
+  // payloads, etc.). Keys are arbitrary strings; values are opaque. Two
+  // visibility levels let callers control broadcast scope:
+  //   • setLocalKey  — in-memory only, never notifies subscribers (debug, draft)
+  //   • setSharedKey — in-memory + notifies subscribeKeyed listeners; future
+  //                    tasks will also broadcast via Yjs awareness (multiplayer)
+
+  /**
+   * Write (or clear, if value is null) a per-user key-value pair.
+   * Local-only: does NOT notify `subscribeKeyed` listeners and is NOT
+   * broadcast to remote peers. Useful for draft state or debug data.
+   */
+  setLocalKey<T>(key: string, value: T | null): void;
+
+  /**
+   * Write (or clear, if value is null) a per-user key-value pair AND notify
+   * any matching `subscribeKeyed` subscribers. When multiplayer is wired this
+   * will also broadcast via Yjs awareness; for now it is in-memory only.
+   */
+  setSharedKey<T>(key: string, value: T | null): void;
+
+  /**
+   * Snapshot of all users' keyed presence records.
+   * Returns a fresh ReadonlyMap — do not hold a reference across frames.
+   */
+  getKeyedPresences(): ReadonlyMap<string, KeyedPresence>;
+
+  /**
+   * Subscribe to keyed-presence changes whose key matches `pattern`.
+   *
+   * Pattern syntax (simple prefix-wildcard — no glob library required):
+   *   - Exact:   `"ai/status"`         → matches only `"ai/status"`
+   *   - Prefix:  `"ai/preview/*"`      → matches `"ai/preview/run-1"`,
+   *                                       `"ai/preview/run-2"`, etc.
+   *              `"ai/*"`              → matches `"ai/foo"`, `"ai/bar/baz"`
+   *
+   * The trailing `*` is the only supported wildcard. Any other `*` inside
+   * the pattern is treated as a literal character.
+   *
+   * Returns an unsubscribe function.
+   */
+  subscribeKeyed(
+    pattern: string,
+    cb: (userId: string, key: string, value: unknown) => void,
+  ): () => void;
+}
+
+/** Generic per-user key-value awareness record. Used by AI bridge etc. */
+export interface KeyedPresence {
+  [key: string]: unknown;
 }

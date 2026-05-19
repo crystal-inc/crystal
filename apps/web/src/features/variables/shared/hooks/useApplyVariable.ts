@@ -77,12 +77,12 @@ export function useApplyVariable() {
     );
 
     const label = allBound ? `Unbind ${variable.name}` : `Apply ${variable.name}`;
-    doc.labeledTransact(label, () => {
+    doc.atomic(label, () => {
       for (const { nodeId, targetOverride } of applicable) {
         if (allBound) removeVariable(nodeId, variable, { target: targetOverride });
         else applyVariable(nodeId, variable, { variableStore: doc.variableStore }, { target: targetOverride });
       }
-    });
+    }).catch((e) => console.error(`${label} failed:`, e));
 
     return {
       applied: applicable.length,

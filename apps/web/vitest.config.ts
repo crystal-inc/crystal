@@ -7,6 +7,8 @@ const include = [
   'src/**/__tests__/**/*.test.{ts,tsx}',
 ];
 
+const typesInclude = ['__tests__/**/*.types.test.ts'];
+
 const aliasResolve = {
   alias: {
     '@': resolve(__dirname, 'src'),
@@ -41,7 +43,11 @@ export default defineConfig({
           name: 'unit',
           environment: 'node',
           include,
-          exclude: ['**/*.dom.test.tsx'],
+          exclude: ['**/*.dom.test.tsx', '**/*.types.test.ts'],
+          typecheck: {
+            enabled: true,
+            include: typesInclude,
+          },
         },
       },
       {

@@ -37,7 +37,7 @@ describe('moveNodePreservingWorldPosition', () => {
     }
   })
 
-  it('moves node to new parent and adjusts local position to preserve world position', () => {
+  it('moves node to new parent and adjusts local position to preserve world position', async () => {
     // Node is at world position (200, 150)
     worldTransforms['rect1'] = { x: 200, y: 150 }
     // New parent (frame1) is at world offset (100, 100)
@@ -53,7 +53,7 @@ describe('moveNodePreservingWorldPosition', () => {
     })
   })
 
-  it('moves node to root (null parent) — offset is (0,0)', () => {
+  it('moves node to root (null parent) — offset is (0,0)', async () => {
     worldTransforms['rect1'] = { x: 200, y: 150 }
     parentOffsets['null'] = { x: 0, y: 0 }
 
@@ -66,7 +66,7 @@ describe('moveNodePreservingWorldPosition', () => {
     })
   })
 
-  it('passes index when provided', () => {
+  it('passes index when provided', async () => {
     worldTransforms['rect1'] = { x: 0, y: 0 }
     parentOffsets['frame1'] = { x: 0, y: 0 }
 
@@ -82,7 +82,7 @@ describe('moveNodePreservingWorldPosition', () => {
     expect(updateComponentMock).not.toHaveBeenCalled()
   })
 
-  it('preserves world position when moving between nested frames', () => {
+  it('preserves world position when moving between nested frames', async () => {
     // Node at world (300, 250), moving to frame at offset (150, 100)
     worldTransforms['rect1'] = { x: 300, y: 250 }
     parentOffsets['frame1'] = { x: 150, y: 100 }

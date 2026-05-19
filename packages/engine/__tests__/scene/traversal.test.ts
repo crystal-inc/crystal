@@ -14,19 +14,15 @@ beforeEach(() => {
 describe('hitTest', () => {
   it('returns the deepest node at a point', () => {
     const g = createStandaloneSceneGraph();
-    const frame = createNode('frame', {
-      x: 0,
+    const frame = createNode('frame', { transform: { x: 0,
       y: 0,
       width: 500,
-      height: 500,
-    });
+      height: 500 } });
     g.addNode(frame);
-    const rect = createNode('rect', {
-      x: 10,
+    const rect = createNode('rect', { transform: { x: 10,
       y: 10,
       width: 50,
-      height: 50,
-    });
+      height: 50 } });
     g.addNode(rect, frame.id);
 
     const getWorldBounds = (id: string): Bounds => {
@@ -49,12 +45,10 @@ describe('hitTest', () => {
 
   it('skips invisible nodes', () => {
     const g = createStandaloneSceneGraph();
-    const rect = createNode('rect', {
-      x: 0,
+    const rect = createNode('rect', { transform: { x: 0,
       y: 0,
       width: 100,
-      height: 100,
-    });
+      height: 100 } });
     g.addNode(rect);
     g.updateComponent(rect.id, 'appearance', { visible: false });
 
@@ -87,7 +81,7 @@ describe('hitTest — slice outline', () => {
 
   it('returns null for a click in the slice interior', () => {
     const g = createStandaloneSceneGraph();
-    const slice = createNode('slice', { x: 0, y: 0, width: 100, height: 100 });
+    const slice = createNode('slice', { transform: { x: 0, y: 0, width: 100, height: 100 } });
     g.addNode(slice);
 
     expect(hitTest(g, { x: 50, y: 50 }, bounds(g), 6)).toBeNull();
@@ -95,7 +89,7 @@ describe('hitTest — slice outline', () => {
 
   it('returns slice id for a click on the outline (inside tolerance band)', () => {
     const g = createStandaloneSceneGraph();
-    const slice = createNode('slice', { x: 0, y: 0, width: 100, height: 100 });
+    const slice = createNode('slice', { transform: { x: 0, y: 0, width: 100, height: 100 } });
     g.addNode(slice);
 
     expect(hitTest(g, { x: 50, y: 2 }, bounds(g), 6)).toBe(slice.id);
@@ -105,23 +99,23 @@ describe('hitTest — slice outline', () => {
 
   it('returns null far outside the slice', () => {
     const g = createStandaloneSceneGraph();
-    const slice = createNode('slice', { x: 0, y: 0, width: 100, height: 100 });
+    const slice = createNode('slice', { transform: { x: 0, y: 0, width: 100, height: 100 } });
     g.addNode(slice);
     expect(hitTest(g, { x: 200, y: 200 }, bounds(g), 6)).toBeNull();
   });
 
   it('with tolerance 0, only the exact outline is hit', () => {
     const g = createStandaloneSceneGraph();
-    const slice = createNode('slice', { x: 0, y: 0, width: 100, height: 100 });
+    const slice = createNode('slice', { transform: { x: 0, y: 0, width: 100, height: 100 } });
     g.addNode(slice);
     expect(hitTest(g, { x: 1, y: 50 }, bounds(g), 0)).toBeNull();
   });
 
   it('click through slice picks the node beneath when present', () => {
     const g = createStandaloneSceneGraph();
-    const rect = createNode('rect', { x: 0, y: 0, width: 100, height: 100 });
+    const rect = createNode('rect', { transform: { x: 0, y: 0, width: 100, height: 100 } });
     g.addNode(rect);
-    const slice = createNode('slice', { x: 0, y: 0, width: 100, height: 100 });
+    const slice = createNode('slice', { transform: { x: 0, y: 0, width: 100, height: 100 } });
     g.addNode(slice);
 
     expect(hitTest(g, { x: 50, y: 50 }, bounds(g), 6)).toBe(rect.id);
@@ -130,9 +124,9 @@ describe('hitTest — slice outline', () => {
 
   it('fullHitIds promotes a slice interior to a hit target (selected-drag case)', () => {
     const g = createStandaloneSceneGraph();
-    const rect = createNode('rect', { x: 0, y: 0, width: 100, height: 100 });
+    const rect = createNode('rect', { transform: { x: 0, y: 0, width: 100, height: 100 } });
     g.addNode(rect);
-    const slice = createNode('slice', { x: 0, y: 0, width: 100, height: 100 });
+    const slice = createNode('slice', { transform: { x: 0, y: 0, width: 100, height: 100 } });
     g.addNode(slice);
 
     // Without selection — interior click falls through to rect (existing behavior)
@@ -144,9 +138,9 @@ describe('hitTest — slice outline', () => {
 
   it('fullHitIds does not affect unselected slices', () => {
     const g = createStandaloneSceneGraph();
-    const sliceA = createNode('slice', { x: 0, y: 0, width: 100, height: 100 });
+    const sliceA = createNode('slice', { transform: { x: 0, y: 0, width: 100, height: 100 } });
     g.addNode(sliceA);
-    const sliceB = createNode('slice', { x: 50, y: 50, width: 100, height: 100 });
+    const sliceB = createNode('slice', { transform: { x: 50, y: 50, width: 100, height: 100 } });
     g.addNode(sliceB);
 
     // Only sliceB is in fullHitIds. Point (75,75) is in both slices' interiors.

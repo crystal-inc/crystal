@@ -20,7 +20,7 @@ Document model for the design tool: nodes, the Yjs-backed `SceneGraph` and `Vari
 @repo/engine/operations  — higher-level atomic scene mutations (wrap, unwrap, absorb, move-preserving-world-pos)
 @repo/engine/paths       — bezier paths (boolean ops, smoothing, conversion)
 @repo/engine/snapping    — snap targets + snap computation
-@repo/engine/layout      — auto-layout (LayoutConfig, LayoutChildConfig, applyAutoLayout)
+@repo/engine/layout      — auto-layout (LayoutConfig, LayoutChildConfig, resolveAutoLayout)
 @repo/engine/variables   — VariableStore + types + resolver + binding + DTCG import
 @repo/engine/testing     — factories for standalone scene graph / variable store (tests only)
 ```
@@ -75,7 +75,8 @@ src/
 │   ├── moveNode.ts            — moveNodePreservingWorldPosition
 │   ├── wrapInContainer.ts     — wrapInContainer (frame or section wrapper)
 │   ├── unwrapContainer.ts     — unwrapContainer (promote children, remove node)
-│   └── absorbOverlappingNodes.ts — absorbOverlappingNodes, maybeAbsorbAfterPlace
+│   ├── absorbOverlappingNodes.ts — absorbOverlappingNodes, maybeAbsorbAfterPlace
+│   └── convertNodeType.ts     — convertNodeType, canConvertNodeType (in-place type flip)
 ├── geometry/, layout/, paths/, snapping/
 ├── utils/                 — deepClone, shallowEqual, assertNever, getOrCreateSet, env
 ├── testing.ts             — createStandaloneSceneGraph, createStandaloneVariableStore
@@ -139,7 +140,7 @@ hasComponent(node, 'instance')       // read-only instance of a component
 
 Type-narrowed aliases in `nodes/aliases.ts`: `FrameNode`, `RectNode`, `EllipseNode`, `TextNode`, `LineNode`, `ArrowNode`, `ImageNode`, `PathNode`, `SliceNode`, `SectionNode`. The `SceneNode` union covers all of them.
 
-Factory: `createNode(type, partial)` returns a `BaseNode` with sensible defaults. `createImageNode(src, naturalW, naturalH, x, y, maxSize)` for async image creation.
+Factory: `createNode(type, init?)` returns a `BaseNode` with sensible defaults. `init` is a partial component bag — `transform` and `appearance` accept partials (merged with defaults), all other components are full replace. `createImageNode(src, naturalW, naturalH, x, y, maxSize)` for async image creation.
 
 ## SceneGraph
 
@@ -238,7 +239,7 @@ Renaming a variable across consumers (other variables' refs + node bindings) isn
 
 ### Variable values: source-as-string AST
 
-Every primitive variable value is `{ type, source: string, modifier? }` — a single string holds the literal, the reference, or the arithmetic expression. `parseSource(source, type)` from `variables/source/` returns a `ParsedSource` discriminant (`'literal' | 'reference' | 'expression'`) plus the parsed payload. Source strings mirror the Tokens Studio / DTCG ecosystem so round-tripping is lossless: `"16"`, `"16px"`, `"1rem"`, `"50%"`, `"{spacing.base}"`, `"$spacing.base"`, `"{spacing.base} * 2"`, `"rgba({brand}, 0.5)"`. Both `{path}` and `$path` reference syntaxes are accepted everywhere — see `source/refPatterns.ts` (single source of truth for the regex) and `source/references.ts` (`findReferences`, `containsReference`, `asPureReference`, `replaceReference`, `substituteReferences`). Composite values store either `{ source: "{path}" }` (whole-token reference) or `{ parts: { fontFamily, fontSize, … } }` with each part as its own source string resolved independently.
+Every primitive variable value is `{ type, source: string, modifier? }` — a single string holds the literal, the reference, or the arithmetic expression. `parseSource(source, type)` from `variables/source/` returns a `ParsedSource` discriminant (`'literal' | 'reference' | 'expression'`) plus the parsed payload. Source strings mirror the DTCG ecosystem so round-tripping is lossless: `"16"`, `"16px"`, `"1rem"`, `"50%"`, `"{spacing.base}"`, `"$spacing.base"`, `"{spacing.base} * 2"`, `"rgba({brand}, 0.5)"`. Both `{path}` and `$path` reference syntaxes are accepted everywhere — see `source/refPatterns.ts` (single source of truth for the regex) and `source/references.ts` (`findReferences`, `containsReference`, `asPureReference`, `replaceReference`, `substituteReferences`). Composite values store either `{ source: "{path}" }` (whole-token reference) or `{ parts: { fontFamily, fontSize, … } }` with each part as its own source string resolved independently.
 
 `source/hardenedParser.ts` is the shared `expr-eval` instance with a whitelist of operators/functions — never `new Parser()` directly.
 
@@ -261,7 +262,7 @@ Color modifiers ride on a vendor extension at `$extensions[COLOR_MODIFY_EXTENSIO
 `variables/serialization/`:
 
 - `serializeVariableStore(store)` → `SerializedVariableStore` (DTCG-flavoured JSON).
-- `deserializeIntoVariableStore(store, data)` — mutating: caller provides the destination store. The production caller (`apps/web/.../importExport.ts`) wraps this in a `doc.labeledTransact('Import variables', …)` so the whole import is one undo entry. Returns an `ImportReport` of skipped + migrated entries.
+- `deserializeIntoVariableStore(store, data)` — mutating: caller provides the destination store. The production caller (`apps/web/.../importExport.ts`) wraps this in `await doc.atomic('Import variables', …)` so the whole import is one undo entry. Returns an `ImportReport` of skipped + migrated entries.
 - `valueCodec.ts` — per-value codec (`serializeVariableValue` / `parseVariableValue` / `dtcgToInternalType` / `internalToDtcgType` / `COLOR_MODIFY_EXTENSION_KEY`).
 - `storeCodec.ts` — `flattenDTCG`, `unflattenToJSON`, store-level helpers.
 
@@ -285,6 +286,7 @@ Per-node-type and per-component behavior is declarative — two registries plus 
 | `creation`   | `mode`                        | `'drag' \| 'point-to-point' \| 'click'` — how `CreationHandler` builds it. |
 | `creation`   | `clearsFillsWhenUsedAsWrapper`| When this type is created via `wrapInContainer`, clear its default fills so it's transparent around content. Frame: true (white fill would obscure wrapped children). Section: false (keeps its subtle background). |
 | `editing`    | `textEditable`                | Double-click enters text editing. |
+| `componentSystem` | `componentable`          | Can this type be turned into a component via `createComponent`? Default: true. Section: false — the componentSet wrapper is always a frame, and section's `allowedParentTypes: ['section']` rejects frame parents, so the engine would fail mid-wrap anyway; this flag lets the surface op reject upfront with a clear error. |
 
 Defaults live in `defaults.ts` (`DEFAULT_NODE_TYPE_CONFIG`). Each entry uses `defineNodeType({ … })` which deep-merges overrides onto the default, so registry entries only spell out what differs:
 
@@ -304,6 +306,7 @@ section: defineNodeType({
     absorbsSiblingsOnPlace: true,
     unwrappable: true,
   },
+  componentSystem: { componentable: false },
 }),
 ```
 
@@ -330,6 +333,7 @@ import {
   getHitTestConfig, getParentingConfig, getParentingConfigByType,
   getGeometryConfig, getAutoLayoutConfig,
   getCreationConfigByType, getEditingConfig,
+  getComponentSystemConfig,
   isInertContainer, canAcceptChild,
 } from '@repo/engine/nodes';
 
@@ -343,6 +347,7 @@ getAutoLayoutConfig(node).participates              // auto-layout skip
 getCreationConfigByType(type).mode                  // CreationHandler dispatch
 getCreationConfigByType(type).clearsFillsWhenUsedAsWrapper
 getEditingConfig(node).textEditable                 // double-click → edit
+getComponentSystemConfig(node).componentable        // createComponent gate (section: false)
 isInertContainer(node)                              // any inertContainer flag set
 ```
 
@@ -405,7 +410,7 @@ resolveComponentHitTarget(graph, nodeId)      // bubble up hits to the nearest v
 
 ## Operations (`@repo/engine/operations`)
 
-Higher-level scene mutations composed from `SceneGraph` primitives. `wrapInContainer` and `absorbOverlappingNodes` wrap their multi-write work in `graph.batchUpdate(...)` so they emit a single shadow rebuild. `unwrapContainer` and `moveNodePreservingWorldPosition` do NOT batch internally — the caller is expected to wrap them in `doc.labeledTransact(...)` (or another outer `batchUpdate`) when single-undo-step semantics are needed.
+Higher-level scene mutations composed from `SceneGraph` primitives. `wrapInContainer` and `absorbOverlappingNodes` wrap their multi-write work in `graph.batchUpdate(...)` so they emit a single shadow rebuild. `unwrapContainer` and `moveNodePreservingWorldPosition` do NOT batch internally — the caller is expected to wrap them in `await doc.atomic(...)` (or another outer `batchUpdate`) when single-undo-step semantics are needed.
 
 ```ts
 import {
@@ -429,7 +434,7 @@ wrapInContainer(graph, nodeIds, type)   // type: 'frame' | 'section'
 
 // Promote a container's children to its parent, then remove the container.
 // Uses removeNodeOnly (not removeNode) because the byParent index is stale
-// inside a coalescing labeledTransact. Returns the promoted child ids, or
+// inside a coalescing doc.atomic. Returns the promoted child ids, or
 // null if the grandparent rejects any child via canAcceptChild.
 unwrapContainer(graph, id)  // → string[] | null
 
@@ -460,7 +465,7 @@ canConvertNodeType(graph, id, newType)      // → boolean
 
 ## Layout (`@repo/engine/layout`)
 
-Auto-layout on a frame: stacked direction, padding, gap, alignment. `applyAutoLayout(frame, graph)` computes and writes child transforms based on the parent's `children.layout` config.
+Auto-layout on a frame: stacked direction, padding, gap, alignment. `resolveAutoLayout(frameTransform, layout, childInputs)` is a **pure** compute pass — given the frame's transform, layout config, and children's `(transform, layoutChild)` inputs, returns `{ frameSize, children: Map<id, LayoutResult> }`. Caller writes the resolved transforms back to the graph (renderer's `AutoLayoutSystem` does this each frame).
 
 ## Paths (`@repo/engine/paths`)
 
@@ -480,7 +485,7 @@ computeSnap(movingBounds, targets, threshold, modifiers)
 All writes route through `transact(ydoc, origin, fn)` from `crdt/transact.ts`. `origin` is how `Y.UndoManager` decides what to track:
 
 - **WorkspaceDoc instance** (`this`) — tracked by undo. Default for user-driven mutations.
-- **`LocalOrigin` with `{ kind: 'local', label, host }`** — carries a label onto the stack item. Used by `doc.labeledTransact(label, fn)`.
+- **`LocalOrigin` with `{ kind: 'local', label, host }`** — carries a label onto the stack item. Used by `doc.atomic(label, fn)`.
 - **`{ kind: 'bootstrap' }`** — NOT tracked by undo. Used by `bootstrapIfEmpty()` in the workspace.
 - **`{ kind: 'ephemeral', host }`** — NOT tracked by undo. Used for live-preview gesture writes that get rolled back and committed as a single labeled transaction on release.
 

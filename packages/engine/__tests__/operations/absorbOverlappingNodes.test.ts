@@ -6,9 +6,9 @@ import { absorbOverlappingNodes } from '../../src/operations/absorbOverlappingNo
 describe('absorbOverlappingNodes', () => {
   it('absorbs siblings whose center falls inside the section bounds', () => {
     const graph = createStandaloneSceneGraph();
-    const section = createNode('section', { x: 0, y: 0, width: 200, height: 200 });
-    const inside = createNode('rect', { x: 50, y: 50, width: 20, height: 20 });
-    const outside = createNode('rect', { x: 300, y: 300, width: 20, height: 20 });
+    const section = createNode('section', { transform: { x: 0, y: 0, width: 200, height: 200 } });
+    const inside = createNode('rect', { transform: { x: 50, y: 50, width: 20, height: 20 } });
+    const outside = createNode('rect', { transform: { x: 300, y: 300, width: 20, height: 20 } });
     graph.addNode(section);
     graph.addNode(inside);
     graph.addNode(outside);
@@ -21,8 +21,8 @@ describe('absorbOverlappingNodes', () => {
 
   it('skips siblings rejected by canAcceptChild (e.g., a slice which is rootOnly)', () => {
     const graph = createStandaloneSceneGraph();
-    const section = createNode('section', { x: 0, y: 0, width: 200, height: 200 });
-    const slice = createNode('slice', { x: 50, y: 50, width: 20, height: 20 });
+    const section = createNode('section', { transform: { x: 0, y: 0, width: 200, height: 200 } });
+    const slice = createNode('slice', { transform: { x: 50, y: 50, width: 20, height: 20 } });
     graph.addNode(section);
     graph.addNode(slice);
 
@@ -34,8 +34,8 @@ describe('absorbOverlappingNodes', () => {
 
   it('does not absorb siblings when section has zero width or height (degenerate bounds)', () => {
     const graph = createStandaloneSceneGraph();
-    const section = createNode('section', { x: 0, y: 0, width: 0, height: 100 });
-    const sibling = createNode('rect', { x: 0, y: 50, width: 10, height: 10 });
+    const section = createNode('section', { transform: { x: 0, y: 0, width: 0, height: 100 } });
+    const sibling = createNode('rect', { transform: { x: 0, y: 50, width: 10, height: 10 } });
     graph.addNode(section);
     graph.addNode(sibling);
 
@@ -47,10 +47,10 @@ describe('absorbOverlappingNodes', () => {
 
   it('skips siblings larger than the container in either dimension', () => {
     const graph = createStandaloneSceneGraph();
-    const section = createNode('section', { x: 0, y: 0, width: 100, height: 100 });
-    const wider = createNode('rect', { x: -50, y: 25, width: 200, height: 50 });
-    const taller = createNode('rect', { x: 25, y: -50, width: 50, height: 200 });
-    const smaller = createNode('rect', { x: 25, y: 25, width: 50, height: 50 });
+    const section = createNode('section', { transform: { x: 0, y: 0, width: 100, height: 100 } });
+    const wider = createNode('rect', { transform: { x: -50, y: 25, width: 200, height: 50 } });
+    const taller = createNode('rect', { transform: { x: 25, y: -50, width: 50, height: 200 } });
+    const smaller = createNode('rect', { transform: { x: 25, y: 25, width: 50, height: 50 } });
     graph.addNode(section);
     graph.addNode(wider);
     graph.addNode(taller);
@@ -66,8 +66,8 @@ describe('absorbOverlappingNodes', () => {
 
   it('preserves absolute positions of absorbed siblings', () => {
     const graph = createStandaloneSceneGraph();
-    const section = createNode('section', { x: 100, y: 100, width: 200, height: 200 });
-    const child = createNode('rect', { x: 150, y: 150, width: 10, height: 10 });
+    const section = createNode('section', { transform: { x: 100, y: 100, width: 200, height: 200 } });
+    const child = createNode('rect', { transform: { x: 150, y: 150, width: 10, height: 10 } });
     graph.addNode(section);
     graph.addNode(child);
 

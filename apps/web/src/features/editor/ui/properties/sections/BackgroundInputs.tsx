@@ -19,7 +19,9 @@ export function BackgroundInputs() {
   const paint: Paint = { type: 'solid', color: hexToRgba(canvasBg.color) };
 
   function setCanvasBackground(partial: Parameters<typeof doc.setCanvasBackground>[0]) {
-    doc.labeledTransact('Canvas background', () => doc.setCanvasBackground(partial));
+    doc.atomic('Canvas background', () => doc.setCanvasBackground(partial)).catch((e) =>
+      console.error('Canvas background update failed:', e),
+    );
   }
 
   function handleColorChange(newPaint: Paint) {
@@ -90,7 +92,7 @@ export function BackgroundInputs() {
           <ColorPickerPopover
             paint={paint}
             opacity={1}
-            onChange={(p) => handleColorChange(p)}
+            onChange={handleColorChange}
             onClose={() => setAnchorRect(null)}
             anchorRect={anchorRect}
           />

@@ -15,10 +15,10 @@ import { moveNodePreservingWorldPosition } from './moveNode';
  *
  * @remarks
  * Atomicity is the caller's responsibility. When called outside any wrapping
- * `labeledTransact`/`batchUpdate`, each child reparent is its own Yjs
+ * `doc.atomic`/`batchUpdate`, each child reparent is its own Yjs
  * transaction, producing multiple undo entries. Callers that want a single
  * undo step (e.g., the canvas context menu) must wrap this call in
- * `doc.labeledTransact(...)` themselves.
+ * `doc.atomic(...)` themselves.
  */
 export function unwrapContainer(graph: SceneGraphLike, containerId: string): string[] | null {
   const container = graph.getNode(containerId);
@@ -44,7 +44,7 @@ export function unwrapContainer(graph: SceneGraphLike, containerId: string): str
   //
   // We use `removeNodeOnly` (not `removeNode`) to avoid the Yjs transaction-
   // coalescing trap: when this function is called inside an outer transaction
-  // (e.g. `labeledTransact`), ALL inner `transact` calls — including the ones
+  // (e.g. `doc.atomic`), ALL inner `transact` calls — including the ones
   // issued by `moveNodePreservingWorldPosition` — are folded into that outer
   // transaction. The Yjs observer fires only when the outer transaction
   // commits, so the `byParent` shadow index is NOT rebuilt between moves.

@@ -5,7 +5,7 @@ import { createNode } from '../../src/nodes/factory';
 describe('auto-layout config storage', () => {
   it('frames default to layout: null (no auto-layout)', () => {
     const graph = createStandaloneSceneGraph();
-    const frame = createNode('frame', { x: 0, y: 0, width: 200, height: 200 });
+    const frame = createNode('frame', { transform: { x: 0, y: 0, width: 200, height: 200 } });
     graph.addNode(frame);
     const node = graph.getNode(frame.id)!;
     expect(node.components.children?.layout).toBeNull();
@@ -13,7 +13,7 @@ describe('auto-layout config storage', () => {
 
   it('can add layout config to a frame', () => {
     const graph = createStandaloneSceneGraph();
-    const frame = createNode('frame', { x: 0, y: 0, width: 200, height: 200 });
+    const frame = createNode('frame', { transform: { x: 0, y: 0, width: 200, height: 200 } });
     graph.addNode(frame);
     graph.updateComponent(frame.id, 'children', {
       layout: {
@@ -33,7 +33,7 @@ describe('auto-layout config storage', () => {
 
   it('can remove layout config from a frame', () => {
     const graph = createStandaloneSceneGraph();
-    const frame = createNode('frame', { x: 0, y: 0, width: 200, height: 200 });
+    const frame = createNode('frame', { transform: { x: 0, y: 0, width: 200, height: 200 } });
     graph.addNode(frame);
     graph.updateComponent(frame.id, 'children', {
       layout: {
@@ -50,7 +50,7 @@ describe('auto-layout config storage', () => {
 
   it('layout config round-trips through Y.Map storage', () => {
     const graph = createStandaloneSceneGraph();
-    const frame = createNode('frame', { x: 0, y: 0, width: 200, height: 200 });
+    const frame = createNode('frame', { transform: { x: 0, y: 0, width: 200, height: 200 } });
     graph.addNode(frame);
     graph.updateComponent(frame.id, 'children', {
       layout: {
@@ -67,7 +67,7 @@ describe('auto-layout config storage', () => {
 
   it('children component without layout field reads back as no layout', () => {
     const graph = createStandaloneSceneGraph();
-    const frame = createNode('frame', { x: 0, y: 0, width: 200, height: 200 });
+    const frame = createNode('frame', { transform: { x: 0, y: 0, width: 200, height: 200 } });
     graph.addNode(frame);
     const restored = graph.getNode(frame.id)!;
     expect(restored.components.children?.layout ?? undefined).toBeUndefined();
@@ -75,8 +75,8 @@ describe('auto-layout config storage', () => {
 
   it('layoutChild component can be set on child nodes', () => {
     const graph = createStandaloneSceneGraph();
-    const frame = createNode('frame', { x: 0, y: 0, width: 200, height: 200 });
-    const rect = createNode('rect', { x: 0, y: 0, width: 50, height: 50 });
+    const frame = createNode('frame', { transform: { x: 0, y: 0, width: 200, height: 200 } });
+    const rect = createNode('rect', { transform: { x: 0, y: 0, width: 50, height: 50 } });
     graph.addNode(frame);
     graph.addNode(rect, frame.id);
     graph.updateComponent(rect.id, 'layoutChild', {

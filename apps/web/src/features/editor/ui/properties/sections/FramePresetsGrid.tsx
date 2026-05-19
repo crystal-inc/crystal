@@ -1,5 +1,5 @@
 import { FRAME_PRESETS } from '@repo/engine/nodes';
-import { createFrameFromPreset } from '@/features/editor/core/utils/createFrameFromPreset';
+import { createPresetFrameFromViewport } from '@/features/editor/core/operations/interactive/createPresetFrameFromViewport';
 import { Properties } from '../index';
 
 export function FramePresetsGrid() {
@@ -10,7 +10,7 @@ export function FramePresetsGrid() {
           <button
             key={preset.name}
             type="button"
-            onClick={() => createFrameFromPreset(preset)}
+            onClick={() => createPresetFrameFromViewport(preset)}
             className="text-left px-2 py-1.5 rounded-md text-[10px] transition-colors cursor-pointer hover:bg-surface-hover"
           >
             <div className="font-medium text-foreground-secondary">

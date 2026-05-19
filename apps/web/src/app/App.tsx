@@ -1,6 +1,10 @@
+import '@repo/ai/experiments';
+
 import { RouterProvider, useNavigation } from './router';
 import { PrimaryLayout } from '@/features/editor/templates/primary';
 import { WorkspacePicker } from '@/features/workspace-picker';
+import { AiDevPanel } from '@repo/ai/devPanel';
+import { env } from '@/env';
 
 function AppRoutes() {
   const { route } = useNavigation();
@@ -21,6 +25,7 @@ export default function App() {
   return (
     <RouterProvider>
       <AppRoutes />
+      {env.MODE !== 'production' && <AiDevPanel />}
     </RouterProvider>
   );
 }

@@ -7,6 +7,7 @@ export {
   getCreationConfigByType,
   getEditingConfig,
   getEditingConfigByType,
+  getComponentSystemConfig,
   isInertContainer,
   canAcceptChild,
   canAcceptChildInGraph,

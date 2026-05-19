@@ -1,7 +1,7 @@
 /**
  * Page CRUD and reactive page list hooks against the active `WorkspaceDoc`.
  *
- * Each `add/remove/rename` call goes through `doc.labeledTransact(...)` so
+ * Each `add/remove/rename` call goes through `doc.atomic(...)` so
  * it lands in the undo stack as a single named entry.
  *
  * Listing pages piggybacks on the scene store's `structuralVersion` — any
@@ -31,8 +31,8 @@ export function usePageActions() {
   const setActivePageId = useActivePageStore((s) => s.setActivePageId);
 
   const addPage = useCallback(
-    (name?: string) => {
-      const id = doc.labeledTransact('Add page', () => doc.addPage(name ?? 'Untitled'));
+    async (name?: string): Promise<string> => {
+      const id = await doc.atomic('Add page', () => doc.addPage(name ?? 'Untitled'));
       setActivePageId(id);
       return id;
     },
@@ -42,36 +42,43 @@ export function usePageActions() {
   const removePage = useCallback(
     (id: string) => {
       const activeId = useActivePageStore.getState().activePageId;
-      doc.labeledTransact('Remove page', () => doc.removePage(id));
-      // If we just deleted the active page, fall back to the first
-      // remaining page. The structuralVersion bump from removal triggers
-      // consumer re-renders; this keeps the scene shim pointed at a
-      // live page.
-      if (activeId === id) {
-        const next = doc.getPages()[0];
-        setActivePageId(next?.id ?? null);
-      }
+      // Post-action logic runs inside the atomic fn so we stay fire-and-forget.
+      doc.atomic('Remove page', () => {
+        doc.removePage(id);
+        // If we just deleted the active page, fall back to the first
+        // remaining page. The structuralVersion bump from removal triggers
+        // consumer re-renders; this keeps the scene shim pointed at a
+        // live page.
+        if (activeId === id) {
+          const next = doc.getPages()[0];
+          setActivePageId(next?.id ?? null);
+        }
+      }).catch((e) => console.error('Remove page failed:', e));
     },
     [doc, setActivePageId],
   );
 
   const renamePage = useCallback(
     (id: string, name: string) => {
-      doc.labeledTransact('Rename page', () => doc.renamePage(id, name));
+      doc.atomic('Rename page', () => doc.renamePage(id, name)).catch((e) =>
+        console.error('Rename page failed:', e),
+      );
     },
     [doc],
   );
 
   const reorderPages = useCallback(
     (newOrder: readonly string[]) => {
-      doc.labeledTransact('Reorder pages', () => doc.reorderPages(newOrder));
+      doc.atomic('Reorder pages', () => doc.reorderPages(newOrder)).catch((e) =>
+        console.error('Reorder pages failed:', e),
+      );
     },
     [doc],
   );
 
   const duplicatePage = useCallback(
-    (id: string) => {
-      const newId = doc.labeledTransact('Duplicate page', () => doc.duplicatePage(id));
+    async (id: string): Promise<string> => {
+      const newId = await doc.atomic('Duplicate page', () => doc.duplicatePage(id));
       setActivePageId(newId);
       return newId;
     },

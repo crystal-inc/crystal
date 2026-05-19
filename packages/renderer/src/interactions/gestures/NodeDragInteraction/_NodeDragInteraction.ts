@@ -318,7 +318,7 @@ export class NodeDragInteraction implements CanvasInteraction {
     }
   }
 
-  onPointerUp(e: PointerEvent): void {
+  async onPointerUp(e: PointerEvent): Promise<void> {
     if (!this.moveState) {
       this.cleanup();
       return;
@@ -364,12 +364,19 @@ export class NodeDragInteraction implements CanvasInteraction {
     state.commitEphemeral(() =>
       applySnapshot(state, this.moveState!.preDragSnapshot, this.moveState!.preDragSiblingOrder),
     );
-    state.commit('Move', () => applySnapshot(state, postDragSnapshot, postDragSiblingOrder));
-
-    maybeAbsorbAfterPlace(state.getGraph(), this.moveState.nodeId);
-
-    state.tryReleaseLock(this.moveState.nodeId);
-    this.cleanup();
+    // Wrap commit + post-commit absorb in try/finally: a thrown AtomicError
+    // from the commit must not leave the drag-lock acquired or the gesture
+    // state stuck (which would refuse the next pointerdown).
+    const nodeId = this.moveState.nodeId;
+    try {
+      // await ensures the atomic commit lands before maybeAbsorbAfterPlace
+      // reads the updated graph — prevents post-gesture flicker.
+      await state.commit('Move', () => applySnapshot(state, postDragSnapshot, postDragSiblingOrder));
+      maybeAbsorbAfterPlace(state.getGraph(), nodeId);
+    } finally {
+      state.tryReleaseLock(nodeId);
+      this.cleanup();
+    }
   }
 
   destroy(): void {

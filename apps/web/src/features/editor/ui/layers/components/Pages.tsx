@@ -26,16 +26,11 @@ export function LayersPages() {
     getPages,
   );
 
-  const handleAddPage = useCallback(() => {
-    addPage();
-    // addPage() is sync — read fresh pages list immediately via getter
-    const newPages = getPages();
-    const lastPage = newPages[newPages.length - 1];
-    if (lastPage) {
-      setActivePage(lastPage.id);
-      setEditingPageId(lastPage.id);
-    }
-  }, [addPage, setActivePage, getPages]);
+  const handleAddPage = useCallback(async () => {
+    const id = await addPage();
+    setActivePage(id);
+    setEditingPageId(id);
+  }, [addPage, setActivePage]);
 
   return (
     <div className="flex flex-col gap-px">

@@ -6,8 +6,8 @@ import { collectDescendantSnapshots } from '../../src/geometry/transform';
 describe('collectDescendantSnapshots — section does not propagate', () => {
   it('omits descendants of selected sections from the scale map', () => {
     const graph = createStandaloneSceneGraph();
-    const section = createNode('section', { x: 0, y: 0, width: 100, height: 100 });
-    const child = createNode('rect', { x: 10, y: 10, width: 20, height: 20 });
+    const section = createNode('section', { transform: { x: 0, y: 0, width: 100, height: 100 } });
+    const child = createNode('rect', { transform: { x: 10, y: 10, width: 20, height: 20 } });
     graph.addNode(section);
     graph.addNode(child, section.id);
 
@@ -17,8 +17,8 @@ describe('collectDescendantSnapshots — section does not propagate', () => {
 
   it('still collects descendants of selected frames', () => {
     const graph = createStandaloneSceneGraph();
-    const frame = createNode('frame', { x: 0, y: 0, width: 100, height: 100 });
-    const child = createNode('rect', { x: 10, y: 10, width: 20, height: 20 });
+    const frame = createNode('frame', { transform: { x: 0, y: 0, width: 100, height: 100 } });
+    const child = createNode('rect', { transform: { x: 10, y: 10, width: 20, height: 20 } });
     graph.addNode(frame);
     graph.addNode(child, frame.id);
 

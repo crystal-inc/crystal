@@ -62,7 +62,7 @@ describe('computeUsageIndex', () => {
   it('counts node bindings (single graph)', () => {
     const store = makeStore();
     const graph = createStandaloneSceneGraph();
-    const rect = createNode('rect', { x: 0, y: 0, width: 100, height: 100 });
+    const rect = createNode('rect', { transform: { x: 0, y: 0, width: 100, height: 100 } });
     graph.addNode(rect);
     graph.updateComponent(rect.id, 'variableBindings', {
       bindings: {
@@ -97,8 +97,8 @@ describe('computeUsageIndex', () => {
     const store = makeStore();
     const g1 = createStandaloneSceneGraph();
     const g2 = createStandaloneSceneGraph();
-    const r1 = createNode('rect', { x: 0, y: 0, width: 10, height: 10 });
-    const r2 = createNode('rect', { x: 0, y: 0, width: 10, height: 10 });
+    const r1 = createNode('rect', { transform: { x: 0, y: 0, width: 10, height: 10 } });
+    const r2 = createNode('rect', { transform: { x: 0, y: 0, width: 10, height: 10 } });
     g1.addNode(r1);
     g2.addNode(r2);
     g1.updateComponent(r1.id, 'variableBindings', { bindings: { 'cornerRadius:all': { variablePath: 'base.gap', expectedType: 'spacing' } } });

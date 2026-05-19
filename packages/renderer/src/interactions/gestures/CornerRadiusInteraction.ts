@@ -151,7 +151,7 @@ export class CornerRadiusInteraction implements CanvasInteraction {
     });
   }
 
-  onPointerUp(e: PointerEvent): void {
+  async onPointerUp(e: PointerEvent): Promise<void> {
     if (!this.state) {
       this.isActive = false;
       return;
@@ -170,16 +170,23 @@ export class CornerRadiusInteraction implements CanvasInteraction {
       ? JSON.stringify(lastRadius) !== JSON.stringify(startRadius)
       : lastRadius !== startRadius;
 
-    if (changed) {
-      const state = this.context.state;
-      state.commit('Corner radius', () => {
-        state.updateComponent(nodeId, 'cornerRadius', { cornerRadius: lastRadius });
-      });
+    // Wrap commit + cleanup in try/finally: a thrown AtomicError from a
+    // failing canonical op must not leave a stuck preview overlay or a
+    // gesture handler that thinks the gesture is still active.
+    try {
+      if (changed) {
+        const state = this.context.state;
+        // await ensures the atomic commit lands before presence clears —
+        // prevents post-gesture flicker.
+        await state.commit('Corner radius', () => {
+          state.updateComponent(nodeId, 'cornerRadius', { cornerRadius: lastRadius });
+        });
+      }
+    } finally {
+      this.context.presence.setLocalPresence(null);
+      this.state = null;
+      this.isActive = false;
     }
-
-    this.context.presence.setLocalPresence(null);
-    this.state = null;
-    this.isActive = false;
   }
 
   onHover(e: PointerEvent, canvasRect: DOMRect): void {
