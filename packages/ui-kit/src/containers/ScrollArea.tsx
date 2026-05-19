@@ -15,21 +15,10 @@ const OVERFLOW: Record<NonNullable<ScrollAreaProps['orientation']>, string> = {
   both: 'overflow-auto',
 };
 
-const SCROLLBAR_CLASSES = [
-  '[scrollbar-width:thin]',
-  '[scrollbar-color:color-mix(in_srgb,var(--foreground)_18%,transparent)_transparent]',
-  '[&::-webkit-scrollbar]:w-[6px]',
-  '[&::-webkit-scrollbar]:h-[6px]',
-  '[&::-webkit-scrollbar-track]:bg-transparent',
-  '[&::-webkit-scrollbar-thumb]:rounded-full',
-  '[&::-webkit-scrollbar-thumb]:bg-[color-mix(in_srgb,var(--foreground)_18%,transparent)]',
-  '[&::-webkit-scrollbar-thumb]:transition-colors',
-  'hover:[&::-webkit-scrollbar-thumb]:bg-[color-mix(in_srgb,var(--foreground)_32%,transparent)]',
-  '[&::-webkit-scrollbar-thumb:active]:bg-[color-mix(in_srgb,var(--foreground)_45%,transparent)]',
-  '[&::-webkit-scrollbar-corner]:bg-transparent',
-].join(' ');
-
-/** Scrollable container with a thin, theme-aware custom scrollbar. */
+/** Scrollable container with a thin, theme-aware custom scrollbar.
+ *  Visual styling lives under the `.scrollbar-themed` class in the consumer's
+ *  global stylesheet (apps/web sets up `--scrollbar-thumb*` CSS variables in
+ *  index.css). Falls back to the browser default if not defined. */
 export function ScrollArea({
   children,
   className,
@@ -40,7 +29,7 @@ export function ScrollArea({
   return (
     <div
       ref={ref}
-      className={cn(OVERFLOW[orientation], SCROLLBAR_CLASSES, className)}
+      className={cn(OVERFLOW[orientation], 'scrollbar-themed', className)}
       style={style}
     >
       {children}
