@@ -21,6 +21,41 @@ import * as Y from 'yjs';
 import type { LocalOrigin } from '@repo/engine/scene';
 
 export const UNDO_STACK_LIMIT = 100;
+/**
+ * Yjs UndoManager merge window. Consecutive tracked Yjs transactions within
+ * this window collapse into a single undo stack item. Yjs default is 500 ms
+ * (originally intended for text editors — group rapid keystrokes into one
+ * "burst" undo entry).
+ *
+ * TODO(drag-merge-bug): direct-manipulation gestures (drag/resize/rotate)
+ * SHOULD produce a fresh undo entry every time, no matter how fast the user
+ * is — but the current global timeout collapses fast consecutive gestures
+ * into one entry. Pressing Cmd+Z reverts to the pre-FIRST-drag position
+ * instead of the pre-SECOND-drag. Regression scenario captured in
+ * `packages/workspace/__tests__/atomicAction.edge.test.ts` (Category G).
+ * Fix direction in next TODO.
+ *
+ * TODO(captureTimeout-per-operation): right shape is per-operation, not
+ * global. Drag/resize/rotate want NO merging (every gesture is a distinct
+ * user action). A live-typing path that emits an atomic per keystroke
+ * would want merging (group rapid keystrokes into one undo entry). Today
+ * text inputs use `useDraftEditor` (commits on blur/Enter — one atomic per
+ * commit), so they don't need time-merge in current code, but the per-
+ * operation knob is the right primitive if we add a per-keystroke path.
+ *
+ * Plumbing already in place: `Y.UndoManager.captureTimeout` is a writable
+ * property — callers can change it at runtime. Implementation sketch when
+ * we tackle this:
+ *   • `doc.atomic(label, fn, opts?: { mergeFollowupMs?: number })`
+ *   • In `AtomicContext.commit`, set
+ *     `manager.captureTimeout = opts.mergeFollowupMs ?? 0`
+ *     AND skip `stopCapturing()` when `mergeFollowupMs > 0` (so
+ *     `lastChange` stays set and the next tracked write within the window
+ *     merges into this atom's stack item).
+ *   • Drag/resize/rotate callers leave `mergeFollowupMs` undefined → no
+ *     time-merge.
+ *   • Live-typing or other merge-friendly atomics pass an explicit value.
+ */
 const CAPTURE_TIMEOUT = 500;
 
 export interface UndoStackItem {
