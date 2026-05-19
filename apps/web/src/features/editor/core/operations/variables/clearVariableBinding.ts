@@ -1,23 +1,7 @@
 import type { ClearBindingInput, OperationResult } from '@repo/workspace/surface';
-import type { BindingTarget } from '@repo/engine/variables';
+import { narrowBindingTarget } from '@repo/engine/variables';
 import { getCurrentDoc } from '@/features/editor/core/engine/currentDoc';
 import { clearBindingAt as opClearBindingAt } from './apply';
-
-/**
- * Converts the surface's simplified target shape to the engine's BindingTarget.
- * Collection-keyed targets (fill, stroke, effect) require an itemKey not present
- * in the surface input — those cannot be resolved and return null.
- */
-function toBindingTarget(raw: ClearBindingInput['target']): BindingTarget | null {
-  const { kind, field } = raw;
-  if (kind === 'transform' && field) return { kind: 'transform', field: field as BindingTarget & { kind: 'transform' } extends { field: infer F } ? F : never };
-  if (kind === 'appearance' && field === 'opacity') return { kind: 'appearance', field: 'opacity' };
-  if (kind === 'appearance-visibility') return { kind: 'appearance-visibility' };
-  if (kind === 'cornerRadius' && field) return { kind: 'cornerRadius', field: field as BindingTarget & { kind: 'cornerRadius' } extends { field: infer F } ? F : never };
-  if (kind === 'text' && field) return { kind: 'text', field: field as BindingTarget & { kind: 'text' } extends { field: infer F } ? F : never };
-  if (kind === 'layout' && field) return { kind: 'layout', field: field as BindingTarget & { kind: 'layout' } extends { field: infer F } ? F : never };
-  return null;
-}
 
 /**
  * Internal logic for clearVariableBinding — pure work, no atomic boundary.
@@ -25,9 +9,9 @@ function toBindingTarget(raw: ClearBindingInput['target']): BindingTarget | null
  */
 async function _clearVariableBinding(input: ClearBindingInput): Promise<OperationResult> {
   try {
-    const target = toBindingTarget(input.target);
+    const target = narrowBindingTarget(input.target);
     if (!target) {
-      return { ok: false, error: { code: 'clear-binding-failed', message: `Cannot map target kind "${input.target.kind}" to a BindingTarget without an item key` } };
+      return { ok: false, error: { code: 'clear-binding-failed', message: `Cannot map target { kind: "${input.target.kind}", field: ${JSON.stringify(input.target.field)} } to a valid BindingTarget` } };
     }
     opClearBindingAt(input.nodeId, target);
     return { ok: true };

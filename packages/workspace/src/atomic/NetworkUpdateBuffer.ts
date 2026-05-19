@@ -35,7 +35,6 @@ export class NetworkUpdateBuffer implements BufferLifecycle {
 
   open(): void {
     if (this.active) throw new Error('NetworkUpdateBuffer already open');
-    this.active = true;
     this.buffer = [];
     const handler = (update: Uint8Array, origin: unknown) => {
       if (this.matches(origin)) {
@@ -44,6 +43,10 @@ export class NetworkUpdateBuffer implements BufferLifecycle {
     };
     this.listener = handler;
     this.ydoc.on('update', handler);
+    // Set `active` LAST so a throw from `ydoc.on(...)` can't leave a
+    // partially-opened buffer that rejects the next open() with
+    // "already open" while having no actual listener attached.
+    this.active = true;
   }
 
   commit(): void {

@@ -28,17 +28,29 @@ export function attachAtomic(doc: WorkspaceDoc): void {
 
   async function runAtomic<T>(label: string, fn: () => T | Promise<T>): Promise<T> {
     const ctx = new AtomicContext(label, doc);
+    // Phase 1: open. If this throws, no state was mutated and `activeAtomic`
+    // was never set — surface the error directly. rolledBack=false because
+    // there were no writes to revert.
+    try {
+      ctx.open();
+    } catch (cause) {
+      throw new AtomicError(label, cause, false);
+    }
+    // Phase 2: run + commit-or-rollback. `activeAtomic` is set AFTER open
+    // succeeds (so a failed open never leaves a stale reentrancy flag), and
+    // is cleared in `finally` to survive a rollback() that itself throws —
+    // both paths would otherwise leak `activeAtomic` and break all future
+    // top-level atomic calls (they'd take the reentrant branch indefinitely).
     activeAtomic = ctx;
-    ctx.open();
     try {
       const result = await Promise.resolve(fn());
       ctx.commit();
-      activeAtomic = null;
       return result;
     } catch (cause) {
       ctx.rollback();
-      activeAtomic = null;
       throw new AtomicError(label, cause, true);
+    } finally {
+      activeAtomic = null;
     }
   }
 

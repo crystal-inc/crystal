@@ -54,20 +54,41 @@ export class AtomicContext {
   }
 
   open(): void {
-    this.doc.undo.stopCapturing();
-    this.doc.undo.addTrackedOrigin(this.localOrigin);
-    this.baselineUndoStackLen = this.doc.undo.undoStackLength;
-    // Subscribe to label any undo stack items created during this window.
-    // The built-in Undo listener runs first; we fill in the label only when
-    // the item was left unlabeled (i.e. the write used the WorkspaceDoc
-    // origin rather than a LocalOrigin with a label).
-    this.unsubscribeStackItem = this.doc.undo.on('stack-item-added', (event) => {
-      if (!event.stackItem.meta.has('label')) {
-        event.stackItem.meta.set('label', this.label);
+    // Track each state mutation so we can unwind cleanly on partial failure.
+    // Without this, a throw from any step past addTrackedOrigin would leave
+    // doc.undo with our LocalOrigin still tracked + the listener still
+    // attached, breaking subsequent atomic actions.
+    let trackedOriginAdded = false;
+    let listenerAttached = false;
+    let networkOpened = false;
+    try {
+      this.doc.undo.stopCapturing();
+      this.doc.undo.addTrackedOrigin(this.localOrigin);
+      trackedOriginAdded = true;
+      this.baselineUndoStackLen = this.doc.undo.undoStackLength;
+      // Subscribe to label any undo stack items created during this window.
+      // The built-in Undo listener runs first; we fill in the label only when
+      // the item was left unlabeled (i.e. the write used the WorkspaceDoc
+      // origin rather than a LocalOrigin with a label).
+      this.unsubscribeStackItem = this.doc.undo.on('stack-item-added', (event) => {
+        if (!event.stackItem.meta.has('label')) {
+          event.stackItem.meta.set('label', this.label);
+        }
+      });
+      listenerAttached = true;
+      this.networkBuffer.open();
+      networkOpened = true;
+      this.persistenceBuffer.open();
+    } catch (e) {
+      // Unwind in reverse order of mutation.
+      if (networkOpened) this.networkBuffer.discard();
+      if (listenerAttached && this.unsubscribeStackItem) {
+        this.unsubscribeStackItem();
+        this.unsubscribeStackItem = null;
       }
-    });
-    this.networkBuffer.open();
-    this.persistenceBuffer.open();
+      if (trackedOriginAdded) this.doc.undo.removeTrackedOrigin(this.localOrigin);
+      throw e;
+    }
   }
 
   commit(): void {

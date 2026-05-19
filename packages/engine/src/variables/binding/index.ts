@@ -1,4 +1,4 @@
-export { type BindingTarget, bindingTargetKey, parseBindingTargetKey } from './targets';
+export { type BindingTarget, bindingTargetKey, parseBindingTargetKey, narrowBindingTarget } from './targets';
 export { canBindVariable, expectedTypeForTarget } from './scoping';
 export { writeResolvedValue } from './writeBack';
 export {
