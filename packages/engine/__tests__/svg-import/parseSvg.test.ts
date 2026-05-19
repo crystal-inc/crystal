@@ -20,11 +20,27 @@ describe('parseSvg', () => {
     expect(tree.components.transform.height).toBe(24);
   });
 
-  it('falls back to default size when neither viewBox nor width/height present', async () => {
+  it('falls back to 100x100 default when neither viewBox nor width/height present', async () => {
     const svg = `<svg xmlns="http://www.w3.org/2000/svg"></svg>`;
     const { tree } = await parseSvg(svg);
 
-    expect(tree.components.transform.width).toBeGreaterThan(0);
-    expect(tree.components.transform.height).toBeGreaterThan(0);
+    expect(tree.components.transform.width).toBe(100);
+    expect(tree.components.transform.height).toBe(100);
+  });
+
+  it('ignores malformed viewBox and falls back to width/height', async () => {
+    const svg = `<svg viewBox="abc" width="50" height="60"></svg>`;
+    const { tree } = await parseSvg(svg);
+
+    expect(tree.components.transform.width).toBe(50);
+    expect(tree.components.transform.height).toBe(60);
+  });
+
+  it('ignores partial viewBox (wrong number of values) and falls back to width/height', async () => {
+    const svg = `<svg viewBox="0 0" width="40" height="40"></svg>`;
+    const { tree } = await parseSvg(svg);
+
+    expect(tree.components.transform.width).toBe(40);
+    expect(tree.components.transform.height).toBe(40);
   });
 });
