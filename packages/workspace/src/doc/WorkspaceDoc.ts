@@ -104,8 +104,16 @@ export class WorkspaceDoc {
   readonly variableStore: VariableStore;
 
   /** Run a labeled atomic action — see `src/atomic/attachAtomic.ts`. The
-   *  implementation is installed by `attachAtomic(this)` in the constructor. */
-  atomic!: <T>(label: string, fn: () => T | Promise<T>) => Promise<T>;
+   *  real implementation is installed by `attachAtomic(this)` in the
+   *  constructor. The placeholder below catches the corner case where some
+   *  subsystem set up earlier in the constructor (observer, listener, hook
+   *  fan-out) tries to call `.atomic(...)` before `attachAtomic` ran —
+   *  surfacing a diagnosable error instead of `this.atomic is not a function`. */
+  atomic: <T>(label: string, fn: () => T | Promise<T>) => Promise<T> = () => {
+    throw new Error(
+      'WorkspaceDoc.atomic invoked before attachAtomic — likely a constructor-ordering bug',
+    );
+  };
 
   private _undo: Undo | null = null;
   /** Y.UndoManager wrapper. Available after the constructor returns; during
