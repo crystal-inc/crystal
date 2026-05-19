@@ -52,11 +52,11 @@ The renderer never imports stores or the document. Two interfaces (`CanvasStateP
 
 ### Gestures commit once
 
-Transform gestures (drag, resize, rotate, corner-radius) write to `PresenceProvider` every frame instead of the scene graph. On `pointerup` they commit once via `state.commit(label, fn)` which routes to `doc.labeledTransact(...)`. Result: one undo entry per gesture, and the architecture is ready for `y-protocols/awareness` once multiplayer ships.
+Transform gestures (drag, resize, rotate, corner-radius) write to `PresenceProvider` every frame instead of the scene graph. On `pointerup` they commit once via `state.commit(label, fn)` which routes to `await doc.atomic(...)`. Result: one undo entry per gesture, and the architecture is ready for `y-protocols/awareness` once multiplayer ships.
 
-### Labeled undo via structured origin
+### Atomic actions with labeled undo
 
-Every undoable write goes through `doc.labeledTransact('Action name', fn)`. The label rides on the Yjs transaction `origin` as a `LocalOrigin` object (`{ kind: 'local', label, host }`). The `stack-item-added` handler reads the label and writes it to `stackItem.meta`. Selection + editing caret are carried alongside via a sidecar so Cmd+Z restores the exact UI state.
+Every undoable write goes through `await doc.atomic('Action name', fn)`. `fn` can be sync or async; the method always returns `Promise<T>`. The label rides on the Yjs transaction `origin` as a `LocalOrigin` object (`{ kind: 'local', label, host }`). The `stack-item-added` handler reads the label and writes it to `stackItem.meta`. Selection + editing caret are carried alongside via a sidecar so Cmd+Z restores the exact UI state. Top-level `atomic` calls serialize through a per-doc queue so undo/redo and atomics never race.
 
 ### Async doc factory
 
@@ -118,7 +118,7 @@ Each package has a technical README with folder layout, public API, and house ru
 - **`@repo/engine` stays pure TypeScript.** No React, no Zustand, no Yjs.
 - **`@repo/renderer` stays Zustand-free.** State arrives through `CanvasStateProvider` and `PresenceProvider` interfaces.
 - **Never call `new WorkspaceDoc(...)`.** Use `WorkspaceDoc.open(...)` (production) or `WorkspaceTesting.open(...)` (tests).
-- **Every undoable write uses `doc.labeledTransact('Label', fn)`.** Unlabeled writes produce unlabeled undo entries.
+- **Every undoable write uses `await doc.atomic('Label', fn)`.** Unlabeled writes produce unlabeled undo entries.
 - **Gestures write to presence per-frame, commit once on pointerup.** Don't mutate the scene graph inside `pointermove`.
 - **React 19 conventions.** Use `use()` for context, ref as a regular prop, no `forwardRef`.
 - **Compound UI in `apps/web`** carries zero domain logic — render what hooks hand you.
