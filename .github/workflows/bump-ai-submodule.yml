@@ -5,10 +5,12 @@ name: Bump glaze-ai submodule
 # opens a PR with a compare-link + commit list for review.
 #
 # Idempotency: each bump uses a unique branch (submodule-bump/<sha>). Before
-# creating the new PR, any existing open submodule-bump/* PRs are closed (the
-# branches are kept around so a false-positive filter match would only require
-# a one-click "Reopen" on the PR, not a branch restore), so only the latest
-# bump PR is alive at any time. User merges manually.
+# creating the new PR, any existing open submodule-bump/* PRs whose ONLY
+# changed path is .private/glaze-ai are closed and their branches deleted.
+# PRs that match the label + branch prefix but touch additional files are
+# left untouched — the content check rules out a false-positive deletion
+# even if the label/prefix were ever set on something unexpected. So only
+# the latest bump PR is alive at any time. User merges manually.
 
 on:
   repository_dispatch:
@@ -95,16 +97,22 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
+          SUBMODULE_PATH=".private/glaze-ai"
           mapfile -t prs < <(
             gh pr list \
               --state open \
               --label submodule-bump \
-              --json number,headRefName \
-              --jq '.[] | select(.headRefName | startswith("submodule-bump/")) | .number'
+              --json number,headRefName,files \
+              --jq --arg path "$SUBMODULE_PATH" '
+                .[]
+                | select(.headRefName | startswith("submodule-bump/"))
+                | select(.files | length == 1 and .[0].path == $path)
+                | .number
+              '
           )
           for pr in "${prs[@]}"; do
-            echo "→ Closing stale submodule-bump PR #$pr"
-            gh pr close "$pr" --comment "Superseded by newer glaze-ai submodule update."
+            echo "→ Closing stale submodule-bump PR #$pr + deleting branch"
+            gh pr close "$pr" --delete-branch --comment "Superseded by newer glaze-ai submodule update."
           done
 
       - name: Create bump PR
