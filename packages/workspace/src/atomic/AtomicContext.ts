@@ -92,22 +92,31 @@ export class AtomicContext {
   }
 
   commit(): void {
-    if (this.unsubscribeStackItem) {
-      this.unsubscribeStackItem();
-      this.unsubscribeStackItem = null;
-    }
-    this.networkBuffer.commit();
-    this.persistenceBuffer.commit();
-    this.doc.undo.removeTrackedOrigin(this.localOrigin);
+    // Every cleanup step must run even if an earlier one throws, otherwise
+    // the context leaves the doc with our origin still in trackedOrigins or
+    // the listener still attached — poisoning subsequent atomic actions.
+    // We collect errors and rethrow the first at the end.
+    let firstError: unknown;
+    const step = (fn: () => void) => { try { fn(); } catch (e) { firstError ??= e; } };
+    step(() => this.releaseListener());
+    step(() => this.networkBuffer.commit());
+    step(() => this.persistenceBuffer.commit());
+    step(() => this.doc.undo.removeTrackedOrigin(this.localOrigin));
+    if (firstError) throw firstError;
   }
 
   rollback(): void {
     // Buffers stay active during undo() so inverse Yjs updates are captured
     // alongside the originals; both are discarded together so peers/IDB
-    // never see any byte from the failed atomic.
-    while (this.doc.undo.undoStackLength > this.baselineUndoStackLen) {
-      this.doc.undo.undo();
-    }
+    // never see any byte from the failed atomic. Same collect-errors pattern
+    // as commit() — every cleanup step runs even on partial failure.
+    let firstError: unknown;
+    const step = (fn: () => void) => { try { fn(); } catch (e) { firstError ??= e; } };
+    step(() => {
+      while (this.doc.undo.undoStackLength > this.baselineUndoStackLen) {
+        this.doc.undo.undo();
+      }
+    });
     // TODO(rollback-redo-baseline): clearRedo() wipes the WHOLE redo stack,
     // including entries the user accumulated BEFORE this atomic ran. In
     // practice mostly harmless because Yjs auto-clears the redo stack on
@@ -115,13 +124,18 @@ export class AtomicContext {
     // user's pre-existing redo was already gone. Corner case where it
     // bites: fn throws BEFORE any tracked write (e.g. early precondition
     // check). User's redo history dies for nothing.
-    this.doc.undo.clearRedo();
-    this.networkBuffer.discard();
-    this.persistenceBuffer.discard();
+    step(() => this.doc.undo.clearRedo());
+    step(() => this.networkBuffer.discard());
+    step(() => this.persistenceBuffer.discard());
+    step(() => this.releaseListener());
+    step(() => this.doc.undo.removeTrackedOrigin(this.localOrigin));
+    if (firstError) throw firstError;
+  }
+
+  private releaseListener(): void {
     if (this.unsubscribeStackItem) {
       this.unsubscribeStackItem();
       this.unsubscribeStackItem = null;
     }
-    this.doc.undo.removeTrackedOrigin(this.localOrigin);
   }
 }
