@@ -26,17 +26,12 @@ export async function _insertNode(
     //     visible / locked / blendMode).
     // Other (optional) components: full replace — they're either present-and-
     // complete or absent.
-    const c = input.node.components;
-    const node = createNode(input.node.type, c?.transform);
+    const { transform, appearance, ...rest } = input.node.components ?? {};
+    const node = createNode(input.node.type, transform);
     if (input.node.name) node.name = input.node.name;
-    if (c) {
-      if (c.appearance) {
-        node.components.appearance = { ...DEFAULT_APPEARANCE, ...c.appearance };
-      }
-      for (const [key, val] of Object.entries(c)) {
-        if (key === 'transform' || key === 'appearance') continue;
-        (node.components as unknown as Record<string, unknown>)[key] = val;
-      }
+    Object.assign(node.components, rest);
+    if (appearance) {
+      node.components.appearance = { ...DEFAULT_APPEARANCE, ...appearance };
     }
     scene.addNode(node, input.parentId ?? undefined, input.index);
     maybeAbsorbAfterPlace(requireGraph(), node.id);
