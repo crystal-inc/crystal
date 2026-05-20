@@ -382,6 +382,38 @@ describe('SceneGraph MVP', () => {
       expect(text!.doc.doc).toBe(ydoc);
     });
 
+    it('addNode for a text node does not log Yjs "Invalid access" warnings', () => {
+      const { graph } = freshGraph();
+      const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+
+      const tempDoc = new Y.Doc();
+      const sourceFragment = tempDoc.get('src', Y.XmlFragment);
+      const pmJson = textSchema.nodes.doc!.create(null, [
+        textSchema.nodes.paragraph!.create(null),
+      ]).toJSON();
+      prosemirrorJSONToYXmlFragment(textSchema, pmJson, sourceFragment);
+
+      graph.addNode({
+        id: 't',
+        type: 'text',
+        name: 'Text',
+        parentId: null,
+        components: {
+          transform: { x: 0, y: 0, width: 100, height: 50, rotation: 0 },
+          appearance: { opacity: 1, visible: true, locked: false, blendMode: 'normal' },
+          text: { autoResize: 'auto-width', verticalAlign: 'top', maxLines: null, doc: sourceFragment },
+        },
+      });
+
+      const yjsWarnings = warnSpy.mock.calls.filter(
+        (args) =>
+          typeof args[0] === 'string' &&
+          args[0].includes('Invalid access: Add Yjs type to a document'),
+      );
+      expect(yjsWarnings).toEqual([]);
+      warnSpy.mockRestore();
+    });
+
     it('image, arrowheads, points, path round-trip', () => {
       const { graph } = freshGraph();
       graph.addNode({
