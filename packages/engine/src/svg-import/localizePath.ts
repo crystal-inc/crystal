@@ -1,7 +1,7 @@
 import type { PathComponent } from '../nodes/types';
 import { computeSubPathsBounds } from '../paths/geometry';
 
-export interface PathLocalization {
+interface PathLocalization {
   pathComp: PathComponent;
   transform: { x: number; y: number; width: number; height: number; rotation: number };
 }

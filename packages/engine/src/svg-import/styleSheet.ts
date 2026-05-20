@@ -33,7 +33,7 @@ import { parseDeclarations } from './cssDeclarations';
  *   skipping needs a real CSS tokeniser, out of scope here.
  */
 
-export type SimpleSelector =
+type SimpleSelector =
   | { type: 'class'; name: string }
   | { type: 'id'; name: string }
   | { type: 'element'; name: string }
@@ -44,7 +44,7 @@ export interface StyleRule {
   declarations: Record<string, string>;
 }
 
-export interface ElementSelectorContext {
+interface ElementSelectorContext {
   name: string;
   id?: string;
   classes: readonly string[];
