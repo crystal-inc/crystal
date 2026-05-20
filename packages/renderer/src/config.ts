@@ -41,15 +41,11 @@ export const SIZE_LABEL_BG_PADDING_X = 6;
 export const SIZE_LABEL_BG_PADDING_Y = 2;
 export const SIZE_LABEL_BG_RADIUS = 3;
 
-// Container labels
-export const CONTAINER_LABEL_OFFSET_Y = -20;
-export const CONTAINER_LABEL_FONT_SIZE = 12;
-export const CONTAINER_LABEL_COLOR = 0x999999;
 export const MASK_FILL_COLOR = 0xffffff;
 
-// Container labels — screen-space (will replace the world-space block above
-// once `ContainerLabelRenderer` is wired in and the per-shape labels are
-// stripped from FrameShape/SectionShape in the cut-over task).
+// Container labels — screen-space, rendered by `ContainerLabelRenderer` in
+// the UI layer (one Text per eligible container, sized in pixels, hover and
+// selection aware, ellipsis truncation, collision avoidance).
 export const CONTAINER_LABEL_GAP_PX = 6;
 export const CONTAINER_LABEL_MIN_WIDTH_PX = 16;
 export const CONTAINER_LABEL_COLOR_LIGHT = 0x555555;

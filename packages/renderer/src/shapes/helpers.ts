@@ -1,12 +1,7 @@
-import { Container, FillGradient, Graphics, Text, type BLEND_MODES } from 'pixi.js';
-import { hasComponent, type BaseNode } from '@repo/engine/nodes';
+import { Container, FillGradient, Graphics, type BLEND_MODES } from 'pixi.js';
+import type { BaseNode } from '@repo/engine/nodes';
 import { rgbaToPixi, type Fill, type Stroke, type LinearGradientPaint, type RadialGradientPaint, type ColorStop } from '@repo/paint';
 import type { GradientPatternCache } from '../rendering/GradientPatternCache';
-import {
-  CONTAINER_LABEL_OFFSET_Y,
-  CONTAINER_LABEL_FONT_SIZE,
-  CONTAINER_LABEL_COLOR,
-} from '../config';
 
 /**
  * Group fills/strokes by blendMode so each group can be drawn into a
@@ -603,39 +598,3 @@ export function drawDashedRoundedPath(
   g.stroke({ color, width: thickness });
 }
 
-/**
- * Build the container label Text node, position it above the bounding box,
- * and add it to the parent container. Returns the Text so the caller can
- * hold a reference for syncing.
- */
-export function attachContainerLabel(parent: Container, node: BaseNode): Text {
-  const text = new Text({
-    text: node.name,
-    style: {
-      fontSize: CONTAINER_LABEL_FONT_SIZE,
-      fill: CONTAINER_LABEL_COLOR,
-      fontFamily: 'Inter, sans-serif',
-    },
-  });
-  text.y = CONTAINER_LABEL_OFFSET_Y;
-  parent.addChild(text);
-  return text;
-}
-
-/** Sync a container label from the current node state — text + visibility. */
-export function syncContainerLabel(label: Text, node: BaseNode): void {
-  label.text = node.name;
-  label.visible = !hasComponent(node, 'componentSet');
-}
-
-/**
- * Keep the container label at a constant screen size regardless of zoom.
- * Both the font size and the offset above the bounding box are in world
- * units in the source position; this counter-scales them by 1/viewport.scale
- * so they project to fixed screen-pixel sizes.
- */
-export function syncContainerLabelViewport(label: Text, viewportScale: number): void {
-  const inv = 1 / viewportScale;
-  label.scale.set(inv);
-  label.y = CONTAINER_LABEL_OFFSET_Y * inv;
-}
