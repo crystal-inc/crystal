@@ -47,6 +47,15 @@ export const CONTAINER_LABEL_FONT_SIZE = 12;
 export const CONTAINER_LABEL_COLOR = 0x999999;
 export const MASK_FILL_COLOR = 0xffffff;
 
+// Container labels — screen-space (will replace the world-space block above
+// once `ContainerLabelRenderer` is wired in and the per-shape labels are
+// stripped from FrameShape/SectionShape in the cut-over task).
+export const CONTAINER_LABEL_GAP_PX = 6;
+export const CONTAINER_LABEL_MIN_WIDTH_PX = 16;
+export const CONTAINER_LABEL_COLOR_LIGHT = 0x555555;
+export const CONTAINER_LABEL_COLOR_DARK = 0xb3b3b3;
+export const CONTAINER_LABEL_HOVER_ALPHA = 0.7;
+
 // Components
 export const COMPONENT_SET_PADDING = 20;
 
