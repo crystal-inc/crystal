@@ -48,10 +48,13 @@ export async function parseSvg(svgString: string, opts: ParseSvgOptions = {}): P
   };
   const children = walk(ast, ctx);
 
-  // Deferred async pass: resolve <text> placeholders via opentype.js
+  // Deferred async pass: resolve <text> placeholders via opentype.js. Each
+  // placeholder is left in absolute (parent-space) coords here — the
+  // bottom-up `relocalizeFrame` pass below converts every frame to a tight
+  // bbox + local-coord children in one shot, including the placeholders and
+  // any ancestor groups that contain them.
   if (ctx.textPlaceholders.length > 0) {
     const { convertText } = await import('./convertText');
-    const { localizeGroup } = await import('./localizeGroup');
     for (const tp of ctx.textPlaceholders) {
       const family = tp.textNode.attributes['font-family'] ?? 'Inter';
       const fontBytes = opts.fontResolver ? await opts.fontResolver(family) : null;
@@ -68,16 +71,18 @@ export async function parseSvg(svgString: string, opts: ParseSvgOptions = {}): P
         textAnchorRaw === 'middle' || textAnchorRaw === 'end' ? textAnchorRaw : 'start';
 
       const outlines = convertText({ fontBytes, text, x, y, fontSize, textAnchor, style: tp.style });
-      const { children: localizedOutlines, transform: placeholderTransform } = localizeGroup(outlines);
-      // The placeholder frame was emitted with a degenerate (0,0,0,0) transform
-      // — mutate it to enclose the resolved glyph outlines.
-      tp.placeholder.components.transform = {
-        ...tp.placeholder.components.transform,
-        ...placeholderTransform,
-      };
-      (tp.placeholder as { _children?: BaseNode[] })._children = localizedOutlines;
+      (tp.placeholder as { _children?: BaseNode[] })._children = outlines;
     }
   }
+
+  // Bottom-up relocalization: each frame's transform AABB tightly encloses
+  // its children, children become local-coord-anchored. Walker emits groups
+  // with `transform: {0,0,0,0}` and absolute-coord children precisely so
+  // this single pass can compute the right bbox after text resolution.
+  // Root frame stays at its declared `width`/`height`, so we relocalize
+  // each direct child rather than the root itself.
+  const { relocalizeFrame } = await import('./relocalizeFrame');
+  for (const child of children) relocalizeFrame(child);
 
   // Transient — caller extracts and detaches before persisting.
   (root as { _children?: unknown })._children = children;
