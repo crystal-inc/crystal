@@ -195,6 +195,12 @@ function TextEditorOverlayInner({ nodeId }: { nodeId: string }) {
   const node = useSceneNode(nodeId);
   console.log('[text-overlay] TextEditorOverlayInner render', { nodeId, hasNode: !!node, hasTextComp: !!node?.components.text });
 
+  // Track when the catcher was first rendered so we can ignore pointer events
+  // that arrive in the first ~100ms — those are almost always a residue from
+  // the canvas click that triggered text-edit mode (event replay through
+  // React's delegation onto the newly-mounted catcher).
+  const mountTimeRef = useRef<number>(Date.now());
+
   // Only mount for text nodes — other edit states (path editing, etc.) must
   // not trigger the PM overlay.
   if (!node?.components.text) return null;
@@ -210,6 +216,7 @@ function TextEditorOverlayInner({ nodeId }: { nodeId: string }) {
           pointerEvents: 'auto',
         }}
         onPointerDown={(e) => {
+          const sinceMount = Date.now() - mountTimeRef.current;
           console.log('[text-overlay] catcher pointerdown DETAILS', {
             pointerType: e.pointerType,
             isPrimary: e.isPrimary,
@@ -222,7 +229,12 @@ function TextEditorOverlayInner({ nodeId }: { nodeId: string }) {
             currentTarget: (e.currentTarget as HTMLElement)?.tagName,
             isTrusted: e.isTrusted,
             timeStamp: e.timeStamp,
+            sinceMount,
           });
+          if (sinceMount < 100) {
+            console.log('[text-overlay] catcher pointerdown IGNORED (within mount grace)', { sinceMount });
+            return;
+          }
           useEditingStore.getState().exitEditing();
         }}
       />
