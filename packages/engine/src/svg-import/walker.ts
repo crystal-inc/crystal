@@ -22,6 +22,15 @@ export interface WalkContext {
   report: SkipReportBuilder;
   /** Inherited style from the parent chain. */
   inheritedStyle: InheritedStyle;
+  /** Deferred <text> elements to be resolved after walking. */
+  textPlaceholders: TextPlaceholder[];
+}
+
+export interface TextPlaceholder {
+  placeholder: BaseNode;
+  textNode: INode;
+  transform: string;
+  style: ResolvedStyle;
 }
 
 /**
@@ -117,6 +126,16 @@ function walkOne(node: INode, ctx: WalkContext): BaseNode[] | null {
     case 'animateMotion':
       ctx.report.add('animate');
       return null;
+    case 'text': {
+      const placeholder = createNode('frame', {
+        transform: { x: 0, y: 0, width: 0, height: 0, rotation: 0 },
+        children: { clipContent: false },
+        fills: { fills: [] },
+      });
+      (placeholder as { _children?: BaseNode[] })._children = [];
+      ctx.textPlaceholders.push({ placeholder, textNode: node, transform, style });
+      return [placeholder];
+    }
     default:
       if (node.children && node.children.length > 0) {
         return walk(node, { ...ctx, transform });

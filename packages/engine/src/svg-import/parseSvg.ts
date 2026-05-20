@@ -3,8 +3,9 @@ import type { ParseSvgOptions, ParseSvgResult } from './types';
 import { resolveRootSize, buildRootFrame } from './buildFrameNode';
 import { walk, type WalkContext } from './walker';
 import { createSkipReport } from './skipReport';
+import type { BaseNode } from '../nodes/types';
 
-export async function parseSvg(svgString: string, _opts: ParseSvgOptions = {}): Promise<ParseSvgResult> {
+export async function parseSvg(svgString: string, opts: ParseSvgOptions = {}): Promise<ParseSvgResult> {
   const ast = parseSync(svgString);
   if (ast.name !== 'svg') {
     throw new Error(`Expected root <svg> element, got <${ast.name}>`);
@@ -18,8 +19,32 @@ export async function parseSvg(svgString: string, _opts: ParseSvgOptions = {}): 
     defs: collectDefs(ast),
     report,
     inheritedStyle: {},
+    textPlaceholders: [],
   };
   const children = walk(ast, ctx);
+
+  // Deferred async pass: resolve <text> placeholders via opentype.js
+  if (ctx.textPlaceholders.length > 0) {
+    const { convertText } = await import('./convertText');
+    for (const tp of ctx.textPlaceholders) {
+      const family = tp.textNode.attributes['font-family'] ?? 'Inter';
+      const fontBytes = opts.fontResolver ? await opts.fontResolver(family) : null;
+      if (!fontBytes) {
+        report.add('text-without-font', family);
+        continue;
+      }
+      const text = (tp.textNode.children ?? []).map((c) => (c.type === 'text' ? c.value : '')).join('');
+      const x = parseFloat(tp.textNode.attributes.x ?? '0');
+      const y = parseFloat(tp.textNode.attributes.y ?? '0');
+      const fontSize = parseFloat(tp.textNode.attributes['font-size'] ?? '16');
+      const textAnchorRaw = tp.textNode.attributes['text-anchor'] ?? 'start';
+      const textAnchor: 'start' | 'middle' | 'end' =
+        textAnchorRaw === 'middle' || textAnchorRaw === 'end' ? textAnchorRaw : 'start';
+
+      const outlines = convertText({ fontBytes, text, x, y, fontSize, textAnchor, style: tp.style });
+      (tp.placeholder as { _children?: BaseNode[] })._children = outlines;
+    }
+  }
 
   // Transient — caller extracts and detaches before persisting.
   (root as { _children?: unknown })._children = children;
