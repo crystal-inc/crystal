@@ -55,24 +55,27 @@ export function mountTextEditor(options: MountTextEditorOptions): MountedEditor 
 
   const view = new EditorView(hostElement, {
     state,
-    // Apply stored marks on focus so the first typed character inherits
-    // preset run attrs. Re-applied on each focus in case the user clicks
-    // away and back into an empty editor.
     handleDOMEvents: {
       focus: (v) => {
-        const willSetStoredMarks = v.state.doc.textContent.trim() === '';
-        console.log('[text-mount] focus event fired', { phase: 'focus event fired', docTextLen: v.state.doc.textContent.length, willSetStoredMarks });
-        if (willSetStoredMarks) {
-          v.dispatch(v.state.tr.setStoredMarks(buildPresetStoredMarks(preset)));
-        }
+        console.log('[text-mount] focus event START', { activeBefore: document.activeElement?.tagName, docTextLen: v.state.doc.textContent.length });
+        // NOTE: removed in-focus setStoredMarks dispatch — it was dispatching a
+        // PM transaction synchronously inside the focus event, causing view.update()
+        // to potentially rebuild the contenteditable DOM. The freshly focused
+        // element would become orphaned and the browser would emit a spurious blur,
+        // triggering onExit before the user typed anything.
+        // The initial dispatch at construction time (below) already handles the
+        // "empty editor first-typed-char inherits preset" case.
+        console.log('[text-mount] focus event END', { activeAfter: document.activeElement?.tagName, isPMFocused: document.activeElement === v.dom });
         return false;
       },
       blur: (v, event) => {
+        const fe = event as FocusEvent;
+        console.log('[text-mount] blur event', { destroying, relatedTarget: (fe.relatedTarget as HTMLElement)?.tagName, isInDom: v.dom.isConnected });
         if (destroying) return false;
         // Skip if focus moved to a child of the editable itself (defensive
         // check for nested contenteditable scenarios — shouldn't happen in
         // our setup but guards against spurious exits).
-        const next = (event as FocusEvent).relatedTarget as Node | null;
+        const next = fe.relatedTarget as Node | null;
         if (next && v.dom.contains(next)) return false;
         console.log('[text-mount] blur → calling onExit');
         onExit();
