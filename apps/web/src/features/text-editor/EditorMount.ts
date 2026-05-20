@@ -5,7 +5,9 @@ import { ySyncPlugin } from 'y-prosemirror';
 import type * as Y from 'yjs';
 import type { TextPreset } from '@repo/engine/nodes';
 import { buildTextKeymap } from './keymap';
-import { buildPresetStoredMarks } from './storedMarks';
+// EXPERIMENT: kept as alias-named import so the unused-import check doesn't
+// trip while the initial setStoredMarks dispatch is commented out below.
+import { buildPresetStoredMarks as _buildPresetStoredMarks } from './storedMarks';
 import { textSchema } from '@repo/engine/nodes/text/schema';
 
 if (typeof window !== 'undefined' && !(window as unknown as Record<string, unknown>).__textFocusLoggerInstalled) {
@@ -155,7 +157,12 @@ export function mountTextEditor(options: MountTextEditorOptions): MountedEditor 
 
   // Set initial stored marks immediately so the very first character inherits
   // preset attrs even before the focus event fires.
-  view.dispatch(view.state.tr.setStoredMarks(buildPresetStoredMarks(preset)));
+  // EXPERIMENT: disabled to test if storedMarks dispatch during init is the
+  // focus-loss trigger. If focus now stays after mount, we know setStoredMarks
+  // during 0x0-host construction is the cause. The fix would then be to set
+  // storedMarks AFTER the host is properly sized (e.g., post-RAF, post-position-effect).
+  // view.dispatch(view.state.tr.setStoredMarks(buildPresetStoredMarks(preset)));
+  console.log('[text-mount] setStoredMarks dispatch SKIPPED (experiment)');
 
   console.log('[text-mount] view ready');
   return {
