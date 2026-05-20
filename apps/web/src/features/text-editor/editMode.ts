@@ -43,15 +43,28 @@ export const useTextEditMode = create<TextEditModeState>((set, get) => ({
     const { pendingFocusRaf } = get();
     if (pendingFocusRaf !== null) cancelAnimationFrame(pendingFocusRaf);
 
-    // Focus after mounting so the browser receives keyboard events.
-    const rafId = requestAnimationFrame(() => {
-      console.log('[text-editmode] about to call view.focus');
-      editor.view.focus();
-      console.log('[text-editmode] view.focus called', { activeElement: document.activeElement?.tagName, isPMFocused: document.activeElement === editor.view.dom });
-      set({ pendingFocusRaf: null });
+    // Defer focus by TWO animation frames so:
+    // 1. React commits any pending re-renders triggered by TextAutoResizeSystem
+    //    writing back the initial measured size to the node's transform.
+    // 2. The host div's style attributes stabilize before the contenteditable
+    //    inside gains focus. Browsers can lose focus on a contenteditable when
+    //    its parent's style updates during/right-after focus acquisition.
+    //
+    // Single RAF was insufficient — the auto-resize tick + position effect
+    // fire AFTER the first RAF but BEFORE the typical first user keystroke,
+    // creating a focus-loss race when the user types immediately.
+    const raf1 = requestAnimationFrame(() => {
+      console.log('[text-editmode] focus raf1 fired — scheduling raf2');
+      const raf2 = requestAnimationFrame(() => {
+        console.log('[text-editmode] about to call view.focus');
+        editor.view.focus();
+        console.log('[text-editmode] view.focus called', { activeElement: document.activeElement?.tagName, isPMFocused: document.activeElement === editor.view.dom });
+        set({ pendingFocusRaf: null });
+      });
+      set({ pendingFocusRaf: raf2 });
     });
 
-    set({ mountedEditor: editor, editingNodeId: nodeId, pendingFocusRaf: rafId });
+    set({ mountedEditor: editor, editingNodeId: nodeId, pendingFocusRaf: raf1 });
   },
 
   unmount() {
