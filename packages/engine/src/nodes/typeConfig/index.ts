@@ -9,6 +9,7 @@ export {
   getEditingConfigByType,
   getComponentSystemConfig,
   isInertContainer,
+  isTextEditable,
   canAcceptChild,
   canAcceptChildInGraph,
 } from './accessors';
