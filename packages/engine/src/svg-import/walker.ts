@@ -13,7 +13,6 @@ import type { Effect } from '@repo/paint';
 import { parseFilter } from './convertFilter';
 import { applyClipPath } from './applyClipPath';
 import { localizePath } from './localizePath';
-import { localizeGroup } from './localizeGroup';
 
 export interface WalkContext {
   /** Accumulated SVG transform string (composed left-to-right by concatenation). */
@@ -90,18 +89,22 @@ function walkOne(node: INode, ctx: WalkContext): BaseNode[] | null {
         currentColor: style.currentColor,
       };
       const groupChildren = walk(node, { ...ctx, transform, inheritedStyle });
-      const { children: localizedChildren, transform: groupTransform } = localizeGroup(groupChildren);
       // TODO(svg-import): once the engine gains a 'group' node type, emit
       // `createNode('group', ...)` here instead of a frame. SVG <g> is
       // semantically a pure grouping primitive (no fill, no clip) — using
       // a frame is the closest current substitute but adds frame-only
       // semantics (clipContent, layout) that <g> never implied.
+      //
+      // Transform stays {0,0,0,0} here — `parseSvg` runs a post-pass
+      // (`relocalizeFrame`) after the async <text> resolution step that
+      // computes the tight bbox bottom-up. Localizing here would freeze
+      // the group's bbox before text placeholders learn their real size.
       const groupFrame = createNode('frame', {
-        transform: groupTransform,
+        transform: { x: 0, y: 0, width: 0, height: 0, rotation: 0 },
         children: { clipContent: false },
         fills: { fills: [] },
       });
-      (groupFrame as { _children?: BaseNode[] })._children = localizedChildren;
+      (groupFrame as { _children?: BaseNode[] })._children = groupChildren;
       return [groupFrame];
     }
     case 'use': {
