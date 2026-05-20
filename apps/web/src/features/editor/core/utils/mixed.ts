@@ -24,3 +24,19 @@ export function commonOrMixed<T>(
   }
   return first;
 }
+
+/** Narrow `WithMixed<T> | undefined` to the MIXED sentinel. */
+export function isMixed<T>(v: WithMixed<T> | undefined): v is typeof MIXED {
+  return v === MIXED;
+}
+
+/**
+ * Reduce `WithMixed<T> | undefined` to a concrete `T` for code paths that
+ * cannot represent the MIXED state (single-selection inputs that haven't yet
+ * been taught about it). Returns `fallback` when the value is `MIXED` or
+ * `undefined`.
+ */
+export function valueOrFallback<T>(v: WithMixed<T> | undefined, fallback: T): T {
+  if (v === undefined || v === MIXED) return fallback;
+  return v;
+}
