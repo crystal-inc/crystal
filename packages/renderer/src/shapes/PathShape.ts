@@ -1,56 +1,69 @@
-import { Graphics } from 'pixi.js';
+import { Graphics, GraphicsPath } from 'pixi.js';
 import type { SubPath, PathVertex } from '@repo/engine/nodes';
 import { BaseShape } from './BaseShape';
 import { drawFills } from './helpers';
 
-function drawSegment(g: Graphics, from: PathVertex, to: PathVertex): void {
+function drawSegmentInto(p: GraphicsPath, from: PathVertex, to: PathVertex): void {
   const hasHandles = from.handleOut !== null || to.handleIn !== null;
   if (!hasHandles) {
-    g.lineTo(to.x, to.y);
+    p.lineTo(to.x, to.y);
     return;
   }
   const cp1x = from.x + (from.handleOut?.x ?? 0);
   const cp1y = from.y + (from.handleOut?.y ?? 0);
   const cp2x = to.x + (to.handleIn?.x ?? 0);
   const cp2y = to.y + (to.handleIn?.y ?? 0);
-  g.bezierCurveTo(cp1x, cp1y, cp2x, cp2y, to.x, to.y);
+  p.bezierCurveTo(cp1x, cp1y, cp2x, cp2y, to.x, to.y);
 }
 
-function drawSubPath(g: Graphics, subPath: SubPath, forceClose = false): void {
+function drawSubPathInto(p: GraphicsPath, subPath: SubPath, forceClose = false): void {
   const { vertices, closed } = subPath;
   if (vertices.length === 0) return;
   const first = vertices[0]!;
-  g.moveTo(first.x, first.y);
+  p.moveTo(first.x, first.y);
   for (let i = 1; i < vertices.length; i++) {
-    drawSegment(g, vertices[i - 1]!, vertices[i]!);
+    drawSegmentInto(p, vertices[i - 1]!, vertices[i]!);
   }
   if ((closed || forceClose) && vertices.length > 1) {
-    drawSegment(g, vertices[vertices.length - 1]!, first);
-    g.closePath();
+    drawSegmentInto(p, vertices[vertices.length - 1]!, first);
+    p.closePath();
   }
+}
+
+/**
+ * Build a `GraphicsPath` populated from a `SubPath[]`. When there are
+ * multiple subpaths and at least one fully nests inside another, PixiJS's
+ * `checkForHoles` flag turns the nested ones into holes during fill —
+ * matching how SVG renders multi-subpath paths (e.g. icons with inner
+ * cutouts). With a single subpath the flag has no effect.
+ */
+function buildGraphicsPath(subPaths: SubPath[], forceClose: boolean): GraphicsPath {
+  const path = new GraphicsPath();
+  path.checkForHoles = subPaths.length > 1;
+  for (const sp of subPaths) {
+    drawSubPathInto(path, sp, forceClose);
+  }
+  return path;
 }
 
 export class PathShape extends BaseShape {
   protected drawShape(g: Graphics): void {
     const pathComp = this.node.components.path;
     if (!pathComp) return;
-    for (const subPath of pathComp.subPaths) {
-      drawSubPath(g, subPath);
-    }
+    g.path(buildGraphicsPath(pathComp.subPaths, false));
   }
 
   protected redraw(): void {
     this.graphics.clear();
-    // Fills: force-close open subPaths
+    const pathComp = this.node.components.path;
+    // Pre-build the fill path once (force-closed) so all per-blend-mode fill
+    // groups inside drawFills add the same geometry. Stroke draws the raw
+    // path so open subpaths stay open.
+    const fillPath = pathComp ? buildGraphicsPath(pathComp.subPaths, true) : null;
     const fills = this.node.components.fills?.fills ?? [];
     drawFills(this.graphics, fills, (g) => {
-      const pathComp = this.node.components.path;
-      if (!pathComp) return;
-      for (const subPath of pathComp.subPaths) {
-        drawSubPath(g, subPath, true);
-      }
+      if (fillPath) g.path(fillPath);
     }, this.getPatternOpts());
-    // Strokes: respect actual closed/open state
     this.drawStrokes();
   }
 }
