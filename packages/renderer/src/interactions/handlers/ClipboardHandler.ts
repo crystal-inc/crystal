@@ -71,6 +71,13 @@ async function detectPaste(items: DataTransferItemList): Promise<Payload | null>
   for (const text of texts) {
     if (looksLikeSvgMarkup(text)) return { kind: 'svg-text', text };
   }
+  // TODO(text-node): once the renderer has a TextShape + font registry
+  // (see TODO in @repo/engine/svg-import walker.ts case 'text'), any
+  // remaining non-empty `text` here should produce a `kind: 'text'`
+  // payload that emits an engine `text` node at the drop point. Until
+  // then we drop plain-text pastes silently — the alternative would be
+  // to outline glyphs the way the SVG <text> path did, which we just
+  // tore out.
   if (svgFile) return { kind: 'svg-file', file: svgFile };
   if (imgFile) return { kind: 'image-file', file: imgFile };
   return null;
