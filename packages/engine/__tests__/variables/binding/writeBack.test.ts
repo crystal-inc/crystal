@@ -283,35 +283,9 @@ describe('writeResolvedValue', () => {
     });
   });
 
-  describe('text', () => {
-    it('writes fontSize', () => {
-      const graph = createStandaloneSceneGraph();
-      const id = addText(graph);
-      writeResolvedValue(graph, id, { kind: 'text', field: 'fontSize' }, dim(24));
-      expect(graph.getNode(id)?.components.text?.fontSize).toBe(24);
-    });
-
-    it('writes content', () => {
-      const graph = createStandaloneSceneGraph();
-      const id = addText(graph);
-      writeResolvedValue(graph, id, { kind: 'text', field: 'content' }, str('Hello'));
-      expect(graph.getNode(id)?.components.text?.content).toBe('Hello');
-    });
-
-    it('maps textCase to textTransform', () => {
-      const graph = createStandaloneSceneGraph();
-      const id = addText(graph);
-      writeResolvedValue(graph, id, { kind: 'text', field: 'textCase' }, str('uppercase'));
-      expect(graph.getNode(id)?.components.text?.textTransform).toBe('uppercase');
-    });
-
-    it('writes fontFamily', () => {
-      const graph = createStandaloneSceneGraph();
-      const id = addText(graph);
-      writeResolvedValue(graph, id, { kind: 'text', field: 'fontFamily' }, str('Roboto'));
-      expect(graph.getNode(id)?.components.text?.fontFamily).toBe('Roboto');
-    });
-  });
+  // Text binding assertions (fontSize, content, textCase, fontFamily) are covered
+  // by the 'writeResolvedValue — text targets' describe block at the bottom of
+  // this file, which uses the new PM-doc-backed TextComponent shape.
 
   describe('layout', () => {
     function addFrameWithLayout(graph: SceneGraph) {

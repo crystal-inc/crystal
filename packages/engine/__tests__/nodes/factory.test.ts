@@ -38,14 +38,14 @@ describe('createNode', () => {
     const node = createNode('text');
     expect(hasComponent(node, 'text')).toBe(true);
     if (hasComponent(node, 'text')) {
-      expect(node.components.text.content).toBe('Lorem ipsum');
+      expect(node.components.text.doc).toBeDefined();
     }
   });
 
   it('creates a text node with autoResize default', () => {
     const node = createNode('text', { transform: { x: 0, y: 0, width: 200, height: 24 } });
     expect(node.components.text).toBeDefined();
-    expect(node.components.text!.autoResize).toBe('width');
+    expect(node.components.text!.autoResize).toBe('auto-width');
   });
 
   it('creates a line with points and strokes', () => {
