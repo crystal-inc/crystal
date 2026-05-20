@@ -24,15 +24,42 @@ bootstrap_core() {
   # Initialize/update the AI submodule (without --recursive — see config above).
   git submodule update --init "$SUBMODULE_PATH"
 
-  # Remove AI's nested back-submodule clone if it exists (e.g. from a previous
-  # --recursive run). Glaze IS the superproject, so AI's back-reference is
-  # redundant locally.
+  # Replace AI's nested back-submodule clone with a symlink to glaze itself.
+  # AI's committed `packages/<name>` symlinks all resolve through this path
+  # (`../.private/glaze/packages/<name>` from inside AI), so redirecting it to
+  # the glaze superproject root routes them to glaze's real `packages/<name>`
+  # without modifying any tracked file inside AI. Avoids the recursive clone
+  # eating disk while keeping AI's git status untouched (and we only commit
+  # from glaze anyway — `submodule.ignore = dirty` masks AI-side noise).
   NESTED_BACKMODULE="$SUBMODULE_PATH/.private/glaze"
-  if [ -d "$NESTED_BACKMODULE" ] || [ -L "$NESTED_BACKMODULE" ]; then
-    echo "→ Removing AI's nested back-submodule clone at $NESTED_BACKMODULE"
-    rm -rf "$NESTED_BACKMODULE"
-    (cd "$SUBMODULE_PATH" && git submodule deinit -f .private/glaze 2>/dev/null) || true
+  NESTED_BACKMODULE_TARGET="../../.."
+  if [ -L "$NESTED_BACKMODULE" ]; then
+    EXISTING="$(readlink "$NESTED_BACKMODULE")"
+    if [ "$EXISTING" = "$NESTED_BACKMODULE_TARGET" ]; then
+      echo "✓ $NESTED_BACKMODULE already symlinks to glaze superproject root"
+    else
+      echo "→ Repointing $NESTED_BACKMODULE ('$EXISTING' → '$NESTED_BACKMODULE_TARGET')"
+      rm "$NESTED_BACKMODULE"
+      ln -s "$NESTED_BACKMODULE_TARGET" "$NESTED_BACKMODULE"
+    fi
+  else
+    if [ -d "$NESTED_BACKMODULE" ]; then
+      echo "→ Removing AI's nested back-submodule clone at $NESTED_BACKMODULE"
+      # deinit first — it can recreate the path as an empty dir, so we rm after.
+      (cd "$SUBMODULE_PATH" && git submodule deinit -f .private/glaze 2>/dev/null) || true
+      rm -rf "$NESTED_BACKMODULE"
+    fi
+    echo "→ Linking $NESTED_BACKMODULE → $NESTED_BACKMODULE_TARGET (glaze superproject root)"
+    mkdir -p "$(dirname "$NESTED_BACKMODULE")"
+    ln -s "$NESTED_BACKMODULE_TARGET" "$NESTED_BACKMODULE"
   fi
+
+  # AI still has the nested back-submodule as a gitlink in its index. With the
+  # path now a symlink, every `git status` inside AI errors out ("expected
+  # submodule path not to be a symbolic link"). Local skip-worktree on the
+  # gitlink tells AI's git to leave that index entry alone — keeps AI's own
+  # status usable without modifying anything tracked or committed.
+  (cd "$SUBMODULE_PATH" && git update-index --skip-worktree .private/glaze 2>/dev/null) || true
 
   # Sanity check: AI repo must have a @repo/ai package ready to symlink.
   if [ ! -f "$SUBMODULE_PATH/packages/ai/package.json" ]; then
