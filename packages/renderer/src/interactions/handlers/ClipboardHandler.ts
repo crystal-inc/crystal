@@ -60,24 +60,43 @@ export class ClipboardHandler extends BaseInputHandler {
 
     this.onPaste = async (e: ClipboardEvent): Promise<void> => {
       if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
-
       const items = e.clipboardData?.items;
       if (!items) return;
 
+      // 1. SVG markup in text/plain or text/html
+      for (const item of Array.from(items)) {
+        if (item.kind !== 'string') continue;
+        if (item.type !== 'text/plain' && item.type !== 'text/html') continue;
+        const text = await new Promise<string>((res) => item.getAsString(res));
+        if (text.trimStart().startsWith('<svg')) {
+          e.preventDefault();
+          const rect = context.canvas.getBoundingClientRect();
+          const viewport = context.state.getViewport();
+          const world = screenToWorld(rect.width / 2, rect.height / 2, viewport);
+          await this.placeSvgText(text, world.x, world.y).catch(() => {});
+          return;
+        }
+      }
+
+      // 2. SVG file in clipboard
+      const svgFile = Array.from(items).find((i) => i.kind === 'file' && i.type === 'image/svg+xml')?.getAsFile();
+      if (svgFile) {
+        e.preventDefault();
+        const rect = context.canvas.getBoundingClientRect();
+        const viewport = context.state.getViewport();
+        const world = screenToWorld(rect.width / 2, rect.height / 2, viewport);
+        await this.placeSvgFile(svgFile, world.x, world.y).catch(() => {});
+        return;
+      }
+
+      // 3. Existing image-file path
       const file = getImageFile(items);
       if (!file) return;
-
       e.preventDefault();
-
       const rect = context.canvas.getBoundingClientRect();
       const viewport = context.state.getViewport();
-      const worldPoint = screenToWorld(
-        rect.width / 2,
-        rect.height / 2,
-        viewport,
-      );
-
-      await this.placeImageFile(file, worldPoint.x, worldPoint.y).catch(() => {});
+      const world = screenToWorld(rect.width / 2, rect.height / 2, viewport);
+      await this.placeImageFile(file, world.x, world.y).catch(() => {});
     };
 
     this.onDrop = async (e: DragEvent): Promise<void> => {
@@ -142,6 +161,23 @@ export class ClipboardHandler extends BaseInputHandler {
     }
 
     state.select([node.id]);
+  }
+
+  private async placeSvgText(svgText: string, worldX: number, worldY: number): Promise<void> {
+    const { parseSvg } = await import('@repo/engine/svg-import');
+    const { tree } = await parseSvg(svgText, { fontResolver: this.context.fontResolver });
+    const root = {
+      ...tree,
+      components: { ...tree.components, transform: { ...tree.components.transform, x: worldX, y: worldY } },
+    };
+    (root as { _children?: unknown })._children = (tree as { _children?: unknown })._children;
+    const state = this.context.state;
+    const graph = state.getGraph();
+    const frameId = findFrameAtPoint(graph, worldX, worldY);
+    if (frameId) state.addNode(root, frameId);
+    else state.addNode(root);
+    attachTransientChildren(graph, root, root.id);
+    state.select([root.id]);
   }
 
   private async placeSvgFile(file: File, worldX: number, worldY: number): Promise<void> {
