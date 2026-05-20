@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
-import { yXmlFragmentToProsemirrorJSON } from 'y-prosemirror';
+import * as Y from 'yjs';
+import { yXmlFragmentToProsemirrorJSON, prosemirrorJSONToYXmlFragment } from 'y-prosemirror';
 import { writeResolvedValue } from '../../../src/variables/binding/writeBack';
 import type { SceneGraph } from '../../../src/scene';
 import { createStandaloneSceneGraph } from '../../../src/testing';
@@ -7,6 +8,7 @@ import { createNode } from '../../../src/nodes/factory';
 import { DEFAULT_LAYOUT_CONFIG } from '../../../src/layout/defaults';
 import type { Fill, Stroke, Effect, RGBA } from '@repo/paint';
 import type { ParsedLiteral } from '../../../src/variables/source/literalParsers';
+import { textSchema } from '../../../src/nodes/text/schema';
 
 /**
  * The Yjs-backed `SceneGraph` only serialises array collections
@@ -430,16 +432,47 @@ describe('writeResolvedValue', () => {
   });
 });
 
-function addTextNode(graph: SceneGraph): string {
+/**
+ * Creates a text node and optionally seeds the PM fragment with a paragraph
+ * containing a 'Hello' text run so addMark has a non-zero range to stamp.
+ *
+ * Seeding happens via `updateComponent('text', { doc: ... })` after addNode so
+ * the fragment written is the one embedded in the graph's Y.Doc (the factory's
+ * temp-Y.Doc fragment is round-tripped on addNode into a new fragment owned by
+ * the graph; modifying the factory fragment afterwards would have no effect).
+ */
+function addTextNode(graph: SceneGraph, withContent = false): string {
   const node = createNode('text', { transform: { x: 0, y: 0, width: 100, height: 50 } });
   graph.addNode(node);
+
+  if (withContent) {
+    // Build a replacement Y.XmlFragment (in its own Y.Doc — required by Yjs)
+    // containing 'Hello', then hand it to updateComponent so the graph's
+    // writeTextPartial round-trips it into the graph's own Y.Doc fragment.
+    const tmpDoc = new Y.Doc();
+    const tmpFragment = tmpDoc.get('f', Y.XmlFragment);
+    const docJson = {
+      type: 'doc',
+      content: [
+        {
+          type: 'paragraph',
+          attrs: { textAlign: 'left', paragraphSpacing: 0 },
+          content: [{ type: 'text', text: 'Hello' }],
+        },
+      ],
+    };
+    prosemirrorJSONToYXmlFragment(textSchema, docJson, tmpFragment);
+    graph.updateComponent(node.id, 'text', { doc: tmpFragment });
+  }
+
   return node.id;
 }
 
 describe('writeResolvedValue — text targets', () => {
-  it('writes fontSize value to all text marks', () => {
+  it('writes fontSize value and variableRef to text marks', () => {
     const graph = createStandaloneSceneGraph();
-    const id = addTextNode(graph);
+    // Seed a text run so addMark actually has content to stamp.
+    const id = addTextNode(graph, true);
 
     writeResolvedValue(
       graph,
@@ -453,8 +486,17 @@ describe('writeResolvedValue — text targets', () => {
     const node = graph.getNode(id);
     if (!node || !node.components.text) throw new Error('text not present');
     const json = yXmlFragmentToProsemirrorJSON(node.components.text.doc);
-    // Initial doc has empty paragraph; mark applies to range 0..0 (no text yet).
-    // We're verifying no error was thrown and the component is intact.
-    expect(json.type).toBe('doc');
+
+    // Walk the PM JSON to find the text run and confirm the fontSize mark was applied
+    // with the correct value and variableRef.
+    const paragraph = json.content?.[0];
+    const textRun = paragraph?.content?.[0];
+    expect(textRun?.text).toBe('Hello');
+    const fontSizeMark = textRun?.marks?.find(
+      (m: { type: string; attrs?: Record<string, unknown> }) => m.type === 'fontSize',
+    );
+    expect(fontSizeMark).toBeDefined();
+    expect(fontSizeMark?.attrs?.value).toBe(24);
+    expect(fontSizeMark?.attrs?.variableRef).toBe('var.headline.size');
   });
 });
