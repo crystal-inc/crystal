@@ -1,14 +1,13 @@
 import { parseSync, type INode } from 'svgson';
-import type { ParseSvgOptions, ParseSvgResult } from './types';
+import type { ParseSvgResult } from './types';
 import { resolveRootSize, buildRootFrame, parseViewBox, computeViewBoxTransform, parsePreserveAspectRatio } from './buildFrameNode';
 import { walk, type WalkContext } from './walker';
 import { createSkipReport } from './skipReport';
 import { resolveStyle, toInheritedStyle } from './styleResolver';
 import { relocalizeFrame } from './relocalizeFrame';
 import { parseStyleSheet, type StyleRule } from './styleSheet';
-import type { BaseNode } from '../nodes/types';
 
-export async function parseSvg(svgString: string, opts: ParseSvgOptions = {}): Promise<ParseSvgResult> {
+export async function parseSvg(svgString: string): Promise<ParseSvgResult> {
   const ast = parseSync(svgString);
   if (ast.name !== 'svg') {
     throw new Error(`Expected root <svg> element, got <${ast.name}>`);
@@ -44,48 +43,10 @@ export async function parseSvg(svgString: string, opts: ParseSvgOptions = {}): P
     defs: collectDefs(ast),
     report,
     inheritedStyle: toInheritedStyle(rootStyle),
-    textPlaceholders: [],
     resolvingRefs: new Set(),
     stylesheet,
   };
   const children = walk(ast, ctx);
-
-  // Deferred async pass: resolve <text> placeholders via opentype.js. Each
-  // placeholder is left in absolute (parent-space) coords here — the
-  // bottom-up `relocalizeFrame` pass below converts every frame to a tight
-  // bbox + local-coord children in one shot, including the placeholders and
-  // any ancestor groups that contain them.
-  //
-  // TODO(svg-import/text-node): once the renderer has a `TextShape` +
-  // font registry (see TODO in walker.ts <text> case), this whole block —
-  // plus `convertText.ts`, the opentype.js dependency, and the
-  // textPlaceholders pipeline — can be deleted. `<text>` will be emitted
-  // as a `text` node directly by the walker, no async resolution needed.
-  if (ctx.textPlaceholders.length > 0) {
-    const { convertText } = await import('./convertText');
-    for (const tp of ctx.textPlaceholders) {
-      const fontBytes = opts.fontResolver ? await opts.fontResolver(tp.style.fontFamily) : null;
-      if (!fontBytes) {
-        report.add('text-without-font', tp.style.fontFamily);
-        continue;
-      }
-      const text = (tp.textNode.children ?? []).map((c) => (c.type === 'text' ? c.value : '')).join('');
-      const x = parseFloat(tp.textNode.attributes.x ?? '0');
-      const y = parseFloat(tp.textNode.attributes.y ?? '0');
-
-      const outlines = convertText({
-        fontBytes,
-        text,
-        x,
-        y,
-        fontSize: tp.style.fontSize,
-        textAnchor: tp.style.textAnchor,
-        style: tp.style,
-        defs: ctx.defs,
-      });
-      (tp.placeholder as { _children?: BaseNode[] })._children = outlines;
-    }
-  }
 
   // Bottom-up relocalization: each frame's transform AABB tightly encloses
   // its children, children become local-coord-anchored. Walker emits groups

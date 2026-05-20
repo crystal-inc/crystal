@@ -26,19 +26,10 @@ export interface WalkContext {
   report: SkipReportBuilder;
   /** Inherited style from the parent chain. */
   inheritedStyle: InheritedStyle;
-  /** Deferred <text> elements to be resolved after walking. */
-  textPlaceholders: TextPlaceholder[];
   /** Set of ids currently being resolved via <use> — guards against circular references. */
   resolvingRefs: Set<string>;
   /** Parsed `<style>` rules from the document. Empty when no `<style>` is present. */
   stylesheet: readonly StyleRule[];
-}
-
-export interface TextPlaceholder {
-  placeholder: BaseNode;
-  textNode: INode;
-  transform: string;
-  style: ResolvedStyle;
 }
 
 /**
@@ -153,32 +144,17 @@ function walkOne(node: INode, ctx: WalkContext): BaseNode[] | null {
     case 'animateMotion':
       ctx.report.add('animate');
       return null;
-    case 'text': {
+    case 'text':
       // TODO(svg-import/text-node): emit `createNode('text', { text: { content,
       // fontFamily: style.fontFamily, fontSize: style.fontSize, textAnchor:
-      // style.textAnchor, ... } })` here instead of an outlined-paths placeholder.
-      //
-      // Blocked on:
-      //   1. Renderer `TextShape` consuming `TextComponent` natively (PixiJS
-      //      Text / BitmapText with a font registry).
-      //   2. Async font registry — `has(family)` / `load(family)` against
-      //      Google Fonts (or another source); renderer falls back to Inter
-      //      while a missing family loads, mirroring Figma's behaviour.
-      //
-      // Once both land, the body becomes a synchronous mapping from <text>
-      // attrs to a `text` node — `convertText.ts`, opentype.js, the deferred
-      // textPlaceholders pass in `parseSvg`, and `WalkContext.textPlaceholders`
-      // all go away. `style.fontFamily` is already parsed (quotes stripped,
-      // primary family picked) by `parseFontFamily` so no extra work here.
-      const placeholder = createNode('frame', {
-        transform: { x: 0, y: 0, width: 0, height: 0, rotation: 0 },
-        children: { clipContent: false },
-        fills: { fills: [] },
-      });
-      (placeholder as { _children?: BaseNode[] })._children = [];
-      ctx.textPlaceholders.push({ placeholder, textNode: node, transform, style });
-      return [placeholder];
-    }
+      // style.textAnchor, ... } })` here once the renderer has a TextShape
+      // consuming `TextComponent` natively (PixiJS Text / BitmapText) plus
+      // an async font registry (Google Fonts loader, Inter fallback while a
+      // missing family loads — mirrors Figma's behaviour). Style fields are
+      // already piped through `resolveStyle` / `parseFontFamily`, so the
+      // future body is purely structural: read `style.*`, build the node.
+      ctx.report.add('text');
+      return null;
     default:
       if (node.children && node.children.length > 0) {
         return walk(node, { ...ctx, transform });
