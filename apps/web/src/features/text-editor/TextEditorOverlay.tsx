@@ -54,6 +54,15 @@ function computeNodeScreenRect(nodeId: string, viewport: ViewportState): ScreenR
 function ActiveTextEditor({ nodeId }: { nodeId: string }) {
   console.log('[text-overlay] ActiveTextEditor render', { nodeId });
   const hostRef = useRef<HTMLDivElement>(null);
+
+  // Diagnostic: log when this component instance mounts/unmounts (host div
+  // connect/disconnect). Fires once per ActiveTextEditor mount — if the host
+  // div is re-created rather than reused, we'll see a disconnect + connect pair.
+  useEffect(() => {
+    console.log('[text-overlay] host div connected', { tag: hostRef.current?.tagName, hasContenteditable: !!hostRef.current?.querySelector('[contenteditable]') });
+    return () => console.log('[text-overlay] host div disconnected');
+  }, []);
+
   const node = useSceneNode(nodeId);
   const x = useViewportStore((s) => s.x);
   const y = useViewportStore((s) => s.y);
@@ -92,9 +101,8 @@ function ActiveTextEditor({ nodeId }: { nodeId: string }) {
 
   // Update screen position whenever the node or viewport changes.
   useEffect(() => {
-    const r = computeNodeScreenRect(nodeId, viewport);
-    console.log('[text-overlay] position effect', { nodeId, rect: r });
-    setRect(r);
+    console.log('[text-overlay] position effect run', { nodeId, hasNode: !!node, x, y, scale });
+    setRect(computeNodeScreenRect(nodeId, viewport));
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [nodeId, node, x, y, scale]);
 
