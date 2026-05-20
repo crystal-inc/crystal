@@ -20,9 +20,9 @@ type Payload =
 
 const COMMIT_LABEL: Record<Payload['kind'], string> = {
   internal: 'Paste',
-  'svg-text': 'Paste SVG',
-  'svg-file': 'Drop SVG',
-  'image-file': 'Drop image',
+  'svg-text': 'Add SVG',
+  'svg-file': 'Add SVG',
+  'image-file': 'Add image',
 };
 
 function readFileAsDataURL(file: File): Promise<string> {
