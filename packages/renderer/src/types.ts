@@ -35,7 +35,7 @@ export interface CanvasStateProvider {
 
   // Other reads
   getViewport(): ViewportState;
-  getActiveTool(): { activeTool: string; activeSubTool: string; pendingImage: PendingImage | null };
+  getActiveTool(): { activeTool: string; activeSubTool: string; pendingDrop: null };
   getTheme(): {
     theme: 'light' | 'dark';
     dotColor: number;
@@ -123,7 +123,7 @@ export interface CanvasStateProvider {
   setViewport(viewport: Partial<ViewportState>): void;
   setActiveTool(tool: string): void;
   setActiveSubTool(tool: string, subTool: string): void;
-  setPendingImage(image: PendingImage | null): void;
+  setPendingDrop(drop: null): void;
   setCursor(cursor: string | null): void;
   // Page mutations
   setActivePage(pageId: string): void;

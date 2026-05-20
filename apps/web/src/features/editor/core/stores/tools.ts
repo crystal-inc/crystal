@@ -1,4 +1,5 @@
 import { create } from 'zustand';
+import type { BaseNode } from '@repo/engine/nodes';
 import type { ToolId } from '@/features/editor/core/types/tools';
 
 export interface PendingImage {
@@ -7,13 +8,21 @@ export interface PendingImage {
   naturalHeight: number;
 }
 
+export interface PendingSvg {
+  tree: BaseNode;
+}
+
+export type PendingDrop =
+  | { kind: 'image'; payload: PendingImage }
+  | { kind: 'svg'; payload: PendingSvg };
+
 interface ToolState {
   activeTool: ToolId;
   activeSubTools: Record<string, string>;
-  pendingImage: PendingImage | null;
+  pendingDrop: PendingDrop | null;
   setTool: (tool: ToolId) => void;
   setSubTool: (tool: ToolId, subTool: string) => void;
-  setPendingImage: (image: PendingImage | null) => void;
+  setPendingDrop: (drop: PendingDrop | null) => void;
 }
 
 export const useToolStore = create<ToolState>((set) => ({
@@ -24,16 +33,16 @@ export const useToolStore = create<ToolState>((set) => ({
     shapes: 'rect',
     pen: 'pen',
   },
-  pendingImage: null,
+  pendingDrop: null,
 
-  setTool: (tool) => set({ activeTool: tool, pendingImage: null }),
+  setTool: (tool) => set({ activeTool: tool, pendingDrop: null }),
 
   setSubTool: (tool, subTool) =>
     set((state) => ({
       activeTool: tool,
       activeSubTools: { ...state.activeSubTools, [tool]: subTool },
-      pendingImage: null,
+      pendingDrop: null,
     })),
 
-  setPendingImage: (image) => set({ pendingImage: image }),
+  setPendingDrop: (drop) => set({ pendingDrop: drop }),
 }));
