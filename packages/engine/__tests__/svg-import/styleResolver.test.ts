@@ -31,4 +31,8 @@ describe('resolveStyle', () => {
     expect(s.fill).toBe('green');
     expect(s.opacity).toBe(0.5);
   });
+
+  it('inherits fill-rule from parent', () => {
+    expect(resolveStyle({}, { fillRule: 'evenodd' }).fillRule).toBe('evenodd');
+  });
 });
