@@ -57,7 +57,13 @@ function selectOptions(base: { value: string; label: string }[], isMixed: boolea
   return isMixed ? [MIXED_OPTION, ...base] : base;
 }
 
+const FONT_FAMILY_TARGET: BindingTarget = { kind: 'text', field: 'fontFamily' };
+const FONT_SIZE_TARGET: BindingTarget = { kind: 'text', field: 'fontSize' };
+const FONT_WEIGHT_TARGET: BindingTarget = { kind: 'text', field: 'fontWeight' };
 const LINE_HEIGHT_TARGET: BindingTarget = { kind: 'text', field: 'lineHeight' };
+const LETTER_SPACING_TARGET: BindingTarget = { kind: 'text', field: 'letterSpacing' };
+const TEXT_DECORATION_TARGET: BindingTarget = { kind: 'text', field: 'textDecoration' };
+const PARAGRAPH_SPACING_TARGET: BindingTarget = { kind: 'text', field: 'paragraphSpacing' };
 
 /** Displays font family, size, weight, and line height inputs for a text node. */
 export function TextInputs({ nodeId }: { nodeId: string }) {
@@ -93,19 +99,20 @@ export function TextInputs({ nodeId }: { nodeId: string }) {
         <FontPicker
           value={fontFamilyValue}
           onChange={(v) => {
+            detach(FONT_FAMILY_TARGET);
             applyTextMark(nodeId, 'fontFamily', v);
           }}
         />
         <Properties.Grid>
           {fontSize === MIXED ? (
-            <MixedNumberInput label="Size" onCommit={(v) => applyTextMark(nodeId, 'fontSize', v)} />
+            <MixedNumberInput label="Size" onCommit={(v) => { detach(FONT_SIZE_TARGET); applyTextMark(nodeId, 'fontSize', v); }} />
           ) : (
             <PropertyInput
               nodeId={nodeId}
-              target={{ kind: 'text', field: 'fontSize' }}
+              target={FONT_SIZE_TARGET}
               label="Size"
               value={fontSize}
-              onChange={(v) => applyTextMark(nodeId, 'fontSize', v)}
+              onChange={(v) => { detach(FONT_SIZE_TARGET); applyTextMark(nodeId, 'fontSize', v); }}
               min={1}
             />
           )}
@@ -113,6 +120,7 @@ export function TextInputs({ nodeId }: { nodeId: string }) {
             value={fontWeight === MIXED ? MIXED_SENTINEL : String(fontWeight)}
             onChange={(v) => {
               if (v === MIXED_SENTINEL) return;
+              detach(FONT_WEIGHT_TARGET);
               applyTextMark(nodeId, 'fontWeight', Number(v));
             }}
             options={fontWeight === MIXED ? [MIXED_OPTION, ...weightOptions] : weightOptions}
@@ -140,25 +148,25 @@ export function TextInputs({ nodeId }: { nodeId: string }) {
         />
         <Properties.Grid>
           {letterSpacing === MIXED ? (
-            <MixedNumberInput label="Letter" onCommit={(v) => applyTextMark(nodeId, 'letterSpacing', v)} />
+            <MixedNumberInput label="Letter" onCommit={(v) => { detach(LETTER_SPACING_TARGET); applyTextMark(nodeId, 'letterSpacing', v); }} />
           ) : (
             <PropertyInput
               nodeId={nodeId}
-              target={{ kind: 'text', field: 'letterSpacing' }}
+              target={LETTER_SPACING_TARGET}
               label="Letter"
               value={letterSpacing}
-              onChange={(v) => applyTextMark(nodeId, 'letterSpacing', v)}
+              onChange={(v) => { detach(LETTER_SPACING_TARGET); applyTextMark(nodeId, 'letterSpacing', v); }}
             />
           )}
           {paragraphSpacing === MIXED ? (
-            <MixedNumberInput label="Paragraph" onCommit={(v) => applyParagraphAttr(nodeId, 'paragraphSpacing', v)} />
+            <MixedNumberInput label="Paragraph" onCommit={(v) => { detach(PARAGRAPH_SPACING_TARGET); applyParagraphAttr(nodeId, 'paragraphSpacing', v); }} />
           ) : (
             <PropertyInput
               nodeId={nodeId}
-              target={{ kind: 'text', field: 'paragraphSpacing' }}
+              target={PARAGRAPH_SPACING_TARGET}
               label="Paragraph"
               value={paragraphSpacing}
-              onChange={(v) => applyParagraphAttr(nodeId, 'paragraphSpacing', v)}
+              onChange={(v) => { detach(PARAGRAPH_SPACING_TARGET); applyParagraphAttr(nodeId, 'paragraphSpacing', v); }}
               min={0}
             />
           )}
@@ -168,6 +176,7 @@ export function TextInputs({ nodeId }: { nodeId: string }) {
             value={selectValue(textDecoration)}
             onChange={(v) => {
               if (v === MIXED_SENTINEL) return;
+              detach(TEXT_DECORATION_TARGET);
               applyTextMark(nodeId, 'textDecoration', v);
             }}
             options={selectOptions(TEXT_DECORATION_OPTIONS, textDecoration === MIXED)}
