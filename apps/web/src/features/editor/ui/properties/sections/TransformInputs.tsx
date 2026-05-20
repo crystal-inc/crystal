@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import { useMemo, type ReactNode } from 'react';
 import { RotateCw, FlipHorizontal2, FlipVertical2 } from 'lucide-react';
 import type { ContainerSizingMode } from '@repo/engine/layout';
 import { getAutoLayoutConfigByType } from '@repo/engine/nodes';
@@ -78,7 +78,8 @@ export function TransformInputs({ nodeId }: { nodeId: string }) {
     x, y, width, height, rotation, isLineOrArrow, exists,
     setX, setY, setWidth, setHeight, setRotation, toggleFlipHorizontal, toggleFlipVertical,
   } = useTransform(nodeId);
-  const { layout, setWidthSizing, setHeightSizing } = useAutoLayout(nodeId);
+  const ids = useMemo<readonly string[]>(() => [nodeId], [nodeId]);
+  const { layout, setWidthSizing, setHeightSizing } = useAutoLayout(ids);
   const nodeType = useSceneStore((s) => s.getNode(nodeId)?.type);
   if (!exists) return null;
 
@@ -128,7 +129,7 @@ export function TransformInputs({ nodeId }: { nodeId: string }) {
         <Properties.Stack>
           {supportsAutoLayout && (
             <div className='mb-2'>
-              <AutoLayoutModeSelector nodeId={nodeId} />
+              <AutoLayoutModeSelector ids={ids} />
             </div>
           )}
           <div className={supportsAutoLayout ? 'mb-2' : undefined}>
@@ -137,7 +138,7 @@ export function TransformInputs({ nodeId }: { nodeId: string }) {
               <PropertyInput nodeId={nodeId} target={{ kind: 'transform', field: 'height' }} label={hLabel} value={height} onChange={setHeight} readOnly={isLineOrArrow} min={1} />
             </Properties.Grid>
           </div>
-          {supportsAutoLayout && <AutoLayoutDetails nodeId={nodeId} />}
+          {supportsAutoLayout && <AutoLayoutDetails ids={ids} />}
         </Properties.Stack>
       </Properties.Section>
     </>
