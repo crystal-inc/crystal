@@ -40,23 +40,49 @@ export function isFragmentEmpty(fragment: Y.XmlFragment): boolean {
  * or graph is unavailable (no-op in that case).
  */
 function maybeDeleteEmptyText(nodeId: string): void {
+  console.log('[text-editingstore] maybeDeleteEmptyText START', { nodeId });
   try {
     const graph = requireGraph();
+    console.log('[text-editingstore] step: graph OK');
     const node = graph.getNode(nodeId);
+    console.log('[text-editingstore] step: node lookup', { found: !!node, type: node?.type });
     const fragment = node?.components.text?.doc;
-    if (!fragment || !isFragmentEmpty(fragment)) return;
-
+    console.log('[text-editingstore] step: fragment lookup', { hasFragment: !!fragment });
+    if (!fragment) {
+      console.log('[text-editingstore] BAIL: no fragment');
+      return;
+    }
+    let empty: boolean;
+    try {
+      empty = isFragmentEmpty(fragment);
+    } catch (e) {
+      console.log('[text-editingstore] BAIL: isFragmentEmpty THREW', e);
+      return;
+    }
+    console.log('[text-editingstore] step: isFragmentEmpty', { empty });
+    if (!empty) {
+      try {
+        const json = yXmlFragmentToProsemirrorJSON(fragment);
+        console.log('[text-editingstore] BAIL: fragment NOT empty — content:', JSON.stringify(json));
+      } catch (e) {
+        console.log('[text-editingstore] BAIL: fragment NOT empty — dump failed:', e);
+      }
+      return;
+    }
     const doc = getCurrentDoc();
-    if (!doc) return;
-
+    console.log('[text-editingstore] step: doc lookup', { hasDoc: !!doc });
+    if (!doc) {
+      console.log('[text-editingstore] BAIL: no current doc');
+      return;
+    }
     console.log('[text-editingstore] isEmpty=true — attempting atomic delete', { nodeId });
-    doc
-      .atomic('Delete empty text', () => {
-        graph.removeNode(nodeId);
-      })
-      .catch(console.error);
-  } catch {
-    // graph unavailable — node already removed or doc torn down
+    doc.atomic('Delete empty text', () => {
+      graph.removeNode(nodeId);
+    })
+      .then(() => console.log('[text-editingstore] atomic delete resolved'))
+      .catch((e) => console.error('[text-editingstore] atomic delete REJECTED:', e));
+  } catch (e) {
+    console.log('[text-editingstore] maybeDeleteEmptyText CAUGHT TOP-LEVEL:', e);
   }
 }
 
