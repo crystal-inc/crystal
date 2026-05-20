@@ -499,4 +499,35 @@ describe('writeResolvedValue — text targets', () => {
     expect(fontSizeMark?.attrs?.value).toBe(24);
     expect(fontSizeMark?.attrs?.variableRef).toBe('var.headline.size');
   });
+
+  it('writes textCase mark directly — no engineField translation after the rename', () => {
+    const graph = createStandaloneSceneGraph();
+    const id = addTextNode(graph, true);
+
+    writeResolvedValue(
+      graph,
+      id,
+      { kind: 'text', field: 'textCase' },
+      { type: 'string', value: 'upper' } as ParsedLiteral,
+      16,
+      'var.case',
+    );
+
+    const node = graph.getNode(id);
+    if (!node || !node.components.text) throw new Error('text not present');
+    const json = yXmlFragmentToProsemirrorJSON(node.components.text.doc);
+    const textRun = json.content?.[0]?.content?.[0];
+    const textCaseMark = textRun?.marks?.find(
+      (m: { type: string; attrs?: Record<string, unknown> }) => m.type === 'textCase',
+    );
+    expect(textCaseMark).toBeDefined();
+    expect(textCaseMark?.attrs?.value).toBe('upper');
+    expect(textCaseMark?.attrs?.variableRef).toBe('var.case');
+
+    // The retired textTransform mark must NOT appear.
+    const textTransformMark = textRun?.marks?.find(
+      (m: { type: string; attrs?: Record<string, unknown> }) => m.type === 'textTransform',
+    );
+    expect(textTransformMark).toBeUndefined();
+  });
 });

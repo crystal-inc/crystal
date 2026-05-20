@@ -382,8 +382,104 @@ describe('SceneGraph MVP', () => {
       const textRun = paragraph?.content?.[0];
       expect(textRun?.text).toBe('Hello world');
       expect(text!.autoResize).toBe('auto-both');
+      // New container fields round-trip with the defaults set in the fixture.
+      expect(text!.textTruncation).toBe('none');
+      expect(text!.maxLines).toBeNull();
+      expect(text!.leadingTrim).toBe('none');
+      expect(text!.hangingPunctuation).toBe(false);
+      expect(text!.hangingList).toBe(false);
       // Confirm fragment is backed by the workspace Y.Doc, not a detached one.
       expect(text!.doc.doc).toBe(ydoc);
+    });
+
+    it('writeText persists every container-level field round-trip', () => {
+      const { graph } = freshGraph();
+      const tempDoc = new Y.Doc();
+      const sourceFragment = tempDoc.get('src', Y.XmlFragment);
+      prosemirrorJSONToYXmlFragment(
+        textSchema,
+        textSchema.nodes.doc!.create(null, [
+          textSchema.nodes.paragraph!.create(null),
+        ]).toJSON(),
+        sourceFragment,
+      );
+
+      graph.addNode({
+        id: 't-full',
+        type: 'text',
+        name: 'Text',
+        parentId: null,
+        components: {
+          transform: { x: 0, y: 0, width: 100, height: 50, rotation: 0 },
+          appearance: { opacity: 1, visible: true, locked: false, blendMode: 'normal' },
+          text: {
+            autoResize: 'fixed',
+            verticalAlign: 'middle',
+            textTruncation: 'ending',
+            maxLines: 3,
+            leadingTrim: 'cap-height',
+            hangingPunctuation: true,
+            hangingList: true,
+            doc: sourceFragment,
+          },
+        },
+      });
+
+      const text = graph.getNode('t-full')!.components.text!;
+      expect(text.autoResize).toBe('fixed');
+      expect(text.verticalAlign).toBe('middle');
+      expect(text.textTruncation).toBe('ending');
+      expect(text.maxLines).toBe(3);
+      expect(text.leadingTrim).toBe('cap-height');
+      expect(text.hangingPunctuation).toBe(true);
+      expect(text.hangingList).toBe(true);
+    });
+
+    it('updateComponent("text", { ... }) partial-updates the new container fields', () => {
+      const { graph } = freshGraph();
+      const tempDoc = new Y.Doc();
+      const sourceFragment = tempDoc.get('src', Y.XmlFragment);
+      prosemirrorJSONToYXmlFragment(
+        textSchema,
+        textSchema.nodes.doc!.create(null, [
+          textSchema.nodes.paragraph!.create(null),
+        ]).toJSON(),
+        sourceFragment,
+      );
+      graph.addNode({
+        id: 't-partial',
+        type: 'text',
+        name: 'Text',
+        parentId: null,
+        components: {
+          transform: { x: 0, y: 0, width: 100, height: 50, rotation: 0 },
+          appearance: { opacity: 1, visible: true, locked: false, blendMode: 'normal' },
+          text: {
+            autoResize: 'auto-both',
+            verticalAlign: 'top',
+            textTruncation: 'none',
+            maxLines: null,
+            leadingTrim: 'none',
+            hangingPunctuation: false,
+            hangingList: false,
+            doc: sourceFragment,
+          },
+        },
+      });
+
+      graph.updateComponent('t-partial', 'text', { textTruncation: 'ending', maxLines: 2 });
+      let t = graph.getNode('t-partial')!.components.text!;
+      expect(t.textTruncation).toBe('ending');
+      expect(t.maxLines).toBe(2);
+      // Untouched fields stay put.
+      expect(t.leadingTrim).toBe('none');
+      expect(t.hangingPunctuation).toBe(false);
+
+      graph.updateComponent('t-partial', 'text', { leadingTrim: 'cap-height', hangingList: true });
+      t = graph.getNode('t-partial')!.components.text!;
+      expect(t.leadingTrim).toBe('cap-height');
+      expect(t.hangingList).toBe(true);
+      expect(t.textTruncation).toBe('ending');
     });
 
     it('addNode for a text node does not log Yjs "Invalid access" warnings', () => {

@@ -54,17 +54,26 @@ describe('cloneNode — text component', () => {
     expect(cloneJson).toEqual(origJson);
   });
 
-  it('preserves non-doc text fields (autoResize, verticalAlign, maxLines)', () => {
+  it('preserves every non-doc text container field across a clone', () => {
     const { node } = makeTextNodeWithContent('Hello');
     const t = node.components.text!;
     t.autoResize = 'fixed';
     t.verticalAlign = 'middle';
+    t.textTruncation = 'ending';
     t.maxLines = 3;
+    t.leadingTrim = 'cap-height';
+    t.hangingPunctuation = true;
+    t.hangingList = true;
 
     const cloned = cloneNode(node);
-    expect(cloned.components.text!.autoResize).toBe('fixed');
-    expect(cloned.components.text!.verticalAlign).toBe('middle');
-    expect(cloned.components.text!.maxLines).toBe(3);
+    const ct = cloned.components.text!;
+    expect(ct.autoResize).toBe('fixed');
+    expect(ct.verticalAlign).toBe('middle');
+    expect(ct.textTruncation).toBe('ending');
+    expect(ct.maxLines).toBe(3);
+    expect(ct.leadingTrim).toBe('cap-height');
+    expect(ct.hangingPunctuation).toBe(true);
+    expect(ct.hangingList).toBe(true);
   });
 
   it('mutating the clone fragment does NOT affect the original content', () => {
