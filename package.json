@@ -34,7 +34,7 @@
     "shared:check-types": "pnpm --filter=@repo/shared check-types",
     "sync:agents": "pnpm dlx oneagent@latest generate -y",
     "sync:rules": "pnpm dlx tsx scripts/sync-readme-rules.ts && pnpm sync:agents",
-    "postinstall": "pnpm run sync:rules",
+    "postinstall": "pnpm sync:rules && bash scripts/setup-ai-platform.sh --core",
     "setup:ai-platform": "bash scripts/setup-ai-platform.sh"
   },
   "devDependencies": {
