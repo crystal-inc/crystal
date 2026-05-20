@@ -13,7 +13,13 @@ export const NODE_TYPE_CONFIG: Record<NodeType, NodeTypeConfig> = {
   frame:   defineNodeType({ parenting: { acceptsChildren: true, unwrappable: true }, creation: { clearsFillsWhenUsedAsWrapper: true } }),
   rect:    defineNodeType({}),
   ellipse: defineNodeType({ geometry: { primitive: 'ellipse' } }),
-  text:    defineNodeType({ geometry: { primitive: 'none' }, editing: { textEditable: true } }),
+  text:    defineNodeType({
+    geometry: { primitive: 'none' },
+    editing: { textEditable: true },
+    selection: {
+      hideHandles: (state) => state.isEditing,
+    },
+  }),
   line:    defineNodeType({ geometry: { primitive: 'polyline' }, creation: { mode: 'point-to-point' } }),
   arrow:   defineNodeType({ geometry: { primitive: 'polyline' }, creation: { mode: 'point-to-point' } }),
   image:   defineNodeType({}),

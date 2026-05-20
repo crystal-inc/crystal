@@ -15,6 +15,8 @@ import type {
   GeometryConfig,
   HitTestConfig,
   ParentingConfig,
+  SelectionConfig,
+  SelectionVisualState,
 } from './types';
 
 // ── NodeTypeConfig accessors ────────────────────────────────────
@@ -55,6 +57,10 @@ export function getComponentSystemConfig(node: BaseNode): ComponentSystemConfig 
   return NODE_TYPE_CONFIG[node.type].componentSystem;
 }
 
+export function getSelectionConfig(node: BaseNode): SelectionConfig {
+  return NODE_TYPE_CONFIG[node.type].selection;
+}
+
 // ── Derived predicates ──────────────────────────────────────────
 
 export function isInertContainer(node: BaseNode): boolean {
@@ -79,6 +85,24 @@ export function isInertContainer(node: BaseNode): boolean {
  */
 export function isTextEditable(node: BaseNode | null | undefined): boolean {
   return !!node && getEditingConfig(node).textEditable;
+}
+
+/**
+ * High-level predicate: should the selection renderer SKIP drawing resize
+ * handles for this node right now?
+ *
+ * Reads through `getSelectionConfig` and evaluates the optional
+ * `hideHandles` callback against the supplied runtime state. Returns
+ * `false` (show handles) when no callback is registered — so all node
+ * types that don't set `hideHandles` keep their current behaviour with
+ * no code changes in the renderer.
+ *
+ * Pattern mirrors `isTextEditable` — a thin adapter over the declarative
+ * typeConfig so renderers never branch on `node.type` directly.
+ */
+export function shouldHideSelectionHandles(state: SelectionVisualState): boolean {
+  const cfg = getSelectionConfig(state.node);
+  return cfg.hideHandles?.(state) ?? false;
 }
 
 /**
