@@ -4,15 +4,27 @@ import type { Container as PixiContainer } from 'pixi.js';
 import type { DraftScene } from '../DraftScene';
 import type { DraftEvent, DraftNode } from '../DraftScene.types';
 import { buildGhostShape } from './buildGhostShape';
+import { makeMirrorSprite } from './groupBMirror';
+
+// Narrow interface: the bits of NodeSyncRenderer the ghost layer reads.
+// Avoid coupling to the full renderer class to keep tests easy and the
+// dependency direction clean.
+export interface GhostRendererBridge {
+  getShape(id: string): { container: PixiContainer } | undefined;
+  getPixiApp(): import('pixi.js').Application | null;
+}
 
 export class GhostContainer {
   readonly root: PixiContainer;
   private readonly shapeMap = new Map<string, PixiContainer>();
+  private readonly mirrorMap = new Map<string, PixiContainer>();
   private readonly draft: DraftScene;
+  private readonly bridge: GhostRendererBridge;
   private offDraft: (() => void) | null = null;
 
-  constructor(draft: DraftScene, parent: PixiContainer) {
+  constructor(draft: DraftScene, parent: PixiContainer, bridge: GhostRendererBridge) {
     this.draft = draft;
+    this.bridge = bridge;
     this.root = new Container();
     this.root.label = 'ai-preview-ghost';
     this.root.alpha = 0.5;
@@ -21,9 +33,8 @@ export class GhostContainer {
     parent.addChild(this.root);
 
     this.offDraft = draft.subscribe((evt) => this.reconcile(evt));
-    // Apply current draft state on init (in case nodes were added before subscription).
     const snap = draft.snapshot();
-    if (snap.nodes.size > 0) {
+    if (snap.nodes.size > 0 || snap.virtualParents.size > 0) {
       this.reconcile({ added: [...snap.nodes.keys()], removed: [], changed: [] });
     }
   }
@@ -32,7 +43,9 @@ export class GhostContainer {
     this.offDraft?.();
     this.offDraft = null;
     for (const c of this.shapeMap.values()) c.destroy({ children: true });
+    for (const m of this.mirrorMap.values()) m.destroy({ children: true });
     this.shapeMap.clear();
+    this.mirrorMap.clear();
     this.root.destroy({ children: true });
   }
 
@@ -45,6 +58,7 @@ export class GhostContainer {
         this.addShape(id);
       }
     }
+    this.reconcileMirrors();
   }
 
   private addShape(id: string): void {
@@ -65,12 +79,27 @@ export class GhostContainer {
   private attachUnderParent(container: PixiContainer, draftNode: DraftNode): void {
     const parentId = draftNode.node.parentId;
     if (parentId !== null && this.shapeMap.has(parentId)) {
-      // Parent is another ghost — nest under it.
       this.shapeMap.get(parentId)!.addChild(container);
     } else {
-      // Parent is real (or null/root) — attach directly to the ghost root.
-      // The container's local transform already carries world coords via buildGhostShape.
       this.root.addChild(container);
+    }
+  }
+
+  private reconcileMirrors(): void {
+    // Coarse but correct at draft sizes (typically <10 mirrors per cycle).
+    for (const m of this.mirrorMap.values()) m.destroy({ children: true });
+    this.mirrorMap.clear();
+    const app = this.bridge.getPixiApp();
+    if (!app) return;
+    const snap = this.draft.snapshot();
+    for (const [realId, parentId] of snap.virtualParents) {
+      if (parentId === null) continue;
+      const realShape = this.bridge.getShape(realId)?.container;
+      if (!realShape) continue;
+      const mirror = makeMirrorSprite({ app, realShapeContainer: realShape });
+      const parentContainer = this.shapeMap.get(parentId) ?? this.root;
+      parentContainer.addChild(mirror);
+      this.mirrorMap.set(realId, mirror);
     }
   }
 }
