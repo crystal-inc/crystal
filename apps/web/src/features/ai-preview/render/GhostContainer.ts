@@ -1,10 +1,12 @@
 // apps/web/src/features/ai-preview/render/GhostContainer.ts
 import { Container } from 'pixi.js';
 import type { Container as PixiContainer } from 'pixi.js';
+import * as engine from '@repo/engine';
 import type { DraftScene } from '../DraftScene';
-import type { DraftEvent, DraftNode } from '../DraftScene.types';
+import type { DraftEvent, DraftNode, OverrideEntry } from '../DraftScene.types';
 import { buildGhostShape } from './buildGhostShape';
 import { makeMirrorSprite } from './groupBMirror';
+import { makeOverlay } from './groupCOverlay';
 
 // Narrow interface: the bits of NodeSyncRenderer the ghost layer reads.
 // Avoid coupling to the full renderer class to keep tests easy and the
@@ -18,13 +20,21 @@ export class GhostContainer {
   readonly root: PixiContainer;
   private readonly shapeMap = new Map<string, PixiContainer>();
   private readonly mirrorMap = new Map<string, PixiContainer>();
+  private readonly overlayMap = new Map<string, PixiContainer>();
   private readonly draft: DraftScene;
   private readonly bridge: GhostRendererBridge;
+  private readonly getRealNode: ((id: string) => engine.BaseNode | undefined) | undefined;
   private offDraft: (() => void) | null = null;
 
-  constructor(draft: DraftScene, parent: PixiContainer, bridge: GhostRendererBridge) {
+  constructor(
+    draft: DraftScene,
+    parent: PixiContainer,
+    bridge: GhostRendererBridge,
+    getRealNode?: (id: string) => engine.BaseNode | undefined,
+  ) {
     this.draft = draft;
     this.bridge = bridge;
+    this.getRealNode = getRealNode;
     this.root = new Container();
     this.root.label = 'ai-preview-ghost';
     this.root.alpha = 0.5;
@@ -34,7 +44,7 @@ export class GhostContainer {
 
     this.offDraft = draft.subscribe((evt) => this.reconcile(evt));
     const snap = draft.snapshot();
-    if (snap.nodes.size > 0 || snap.virtualParents.size > 0) {
+    if (snap.nodes.size > 0 || snap.virtualParents.size > 0 || snap.overrides.length > 0) {
       this.reconcile({ added: [...snap.nodes.keys()], removed: [], changed: [] });
     }
   }
@@ -44,8 +54,10 @@ export class GhostContainer {
     this.offDraft = null;
     for (const c of this.shapeMap.values()) c.destroy({ children: true });
     for (const m of this.mirrorMap.values()) m.destroy({ children: true });
+    for (const o of this.overlayMap.values()) o.destroy({ children: true });
     this.shapeMap.clear();
     this.mirrorMap.clear();
+    this.overlayMap.clear();
     this.root.destroy({ children: true });
   }
 
@@ -59,6 +71,7 @@ export class GhostContainer {
       }
     }
     this.reconcileMirrors();
+    this.reconcileOverlays();
   }
 
   private addShape(id: string): void {
@@ -100,6 +113,26 @@ export class GhostContainer {
       const parentContainer = this.shapeMap.get(parentId) ?? this.root;
       parentContainer.addChild(mirror);
       this.mirrorMap.set(realId, mirror);
+    }
+  }
+
+  private reconcileOverlays(): void {
+    for (const o of this.overlayMap.values()) o.destroy({ children: true });
+    this.overlayMap.clear();
+    if (!this.getRealNode) return;
+    const snap = this.draft.snapshot();
+    // Group overrides by node id so a single overlay carries all patches for that node.
+    const byId = new Map<string, OverrideEntry[]>();
+    for (const o of snap.overrides) {
+      if (!byId.has(o.nodeId)) byId.set(o.nodeId, []);
+      byId.get(o.nodeId)!.push(o);
+    }
+    for (const [realId, entries] of byId) {
+      const realNode = this.getRealNode(realId);
+      if (!realNode) continue;
+      const overlay = makeOverlay({ realNode, entries });
+      this.root.addChild(overlay);
+      this.overlayMap.set(realId, overlay);
     }
   }
 }
