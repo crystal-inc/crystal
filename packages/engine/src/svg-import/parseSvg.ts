@@ -51,6 +51,7 @@ export async function parseSvg(svgString: string, opts: ParseSvgOptions = {}): P
   // Deferred async pass: resolve <text> placeholders via opentype.js
   if (ctx.textPlaceholders.length > 0) {
     const { convertText } = await import('./convertText');
+    const { localizeGroup } = await import('./localizeGroup');
     for (const tp of ctx.textPlaceholders) {
       const family = tp.textNode.attributes['font-family'] ?? 'Inter';
       const fontBytes = opts.fontResolver ? await opts.fontResolver(family) : null;
@@ -67,7 +68,14 @@ export async function parseSvg(svgString: string, opts: ParseSvgOptions = {}): P
         textAnchorRaw === 'middle' || textAnchorRaw === 'end' ? textAnchorRaw : 'start';
 
       const outlines = convertText({ fontBytes, text, x, y, fontSize, textAnchor, style: tp.style });
-      (tp.placeholder as { _children?: BaseNode[] })._children = outlines;
+      const { children: localizedOutlines, transform: placeholderTransform } = localizeGroup(outlines);
+      // The placeholder frame was emitted with a degenerate (0,0,0,0) transform
+      // — mutate it to enclose the resolved glyph outlines.
+      tp.placeholder.components.transform = {
+        ...tp.placeholder.components.transform,
+        ...placeholderTransform,
+      };
+      (tp.placeholder as { _children?: BaseNode[] })._children = localizedOutlines;
     }
   }
 

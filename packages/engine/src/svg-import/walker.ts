@@ -13,6 +13,7 @@ import type { Effect } from '@repo/paint';
 import { parseFilter } from './convertFilter';
 import { applyClipPath } from './applyClipPath';
 import { localizePath } from './localizePath';
+import { localizeGroup } from './localizeGroup';
 
 export interface WalkContext {
   /** Accumulated SVG transform string (composed left-to-right by concatenation). */
@@ -89,12 +90,13 @@ function walkOne(node: INode, ctx: WalkContext): BaseNode[] | null {
         currentColor: style.currentColor,
       };
       const groupChildren = walk(node, { ...ctx, transform, inheritedStyle });
+      const { children: localizedChildren, transform: groupTransform } = localizeGroup(groupChildren);
       const groupFrame = createNode('frame', {
-        transform: { x: 0, y: 0, width: 0, height: 0, rotation: 0 },
+        transform: groupTransform,
         children: { clipContent: false },
         fills: { fills: [] },
       });
-      (groupFrame as { _children?: BaseNode[] })._children = groupChildren;
+      (groupFrame as { _children?: BaseNode[] })._children = localizedChildren;
       return [groupFrame];
     }
     case 'use': {
