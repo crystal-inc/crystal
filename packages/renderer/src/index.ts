@@ -29,6 +29,7 @@ export { ViewportManager } from './systems/ViewportManager';
 export { CursorManager } from './systems/CursorManager';
 export { ComponentSetResizer } from './systems/ComponentSetResizer';
 export { AutoLayoutSystem } from './systems/AutoLayoutSystem';
+export { TextAutoResizeSystem } from './systems/TextAutoResizeSystem';
 
 // Renderers
 export { BackgroundRenderer } from './rendering/BackgroundRenderer';
