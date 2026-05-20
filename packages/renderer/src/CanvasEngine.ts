@@ -105,9 +105,10 @@ export class CanvasEngine {
     // stubs the pointer/metrics methods that the PM overlay now owns.
     // Phase 7 deletes TextEditingManager and replaces this shim with the
     // PM overlay surface — only TextEditingShim in EnginePlugin.ts needs updating.
+    const ctx = this.context;
     const shim: TextEditingShim = {
-      enterEditing: (nodeId: string) => this.context!.state.enterEditing(nodeId),
-      exitEditing: () => this.context!.state.exitEditing(),
+      enterEditing: (nodeId: string) => ctx.state.enterEditing(nodeId),
+      exitEditing: () => ctx.state.exitEditing(),
       handlePointerDown: (_worldX: number, _worldY: number) => {},
       handlePointerDrag: (_worldX: number, _worldY: number) => {},
       handlePointerUp: () => {},

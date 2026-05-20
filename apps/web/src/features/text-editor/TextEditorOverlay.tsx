@@ -1,9 +1,8 @@
 import { useRef, useEffect, useState } from 'react';
 import { useEditingStore } from '@/features/editor/core/stores/editing';
-import { useSceneNode } from '@/features/editor/core/stores/scene';
+import { useSceneNode, requireGraph } from '@/features/editor/core/stores/scene';
 import { useViewportStore } from '@/features/editor/core/stores/viewport';
 import { getWorldTransform } from '@repo/engine/geometry';
-import { requireGraph } from '@/features/editor/core/stores/scene';
 import { TEXT_PRESETS, DEFAULT_TEXT_PRESET_ID } from '@repo/engine/nodes';
 import { useTextEditMode } from './editMode';
 import type { ViewportState } from '@repo/engine/geometry';
@@ -30,6 +29,7 @@ interface ScreenRect {
   top: number;
   width: number;
   height: number;
+  rotation: number;
 }
 
 function computeNodeScreenRect(nodeId: string, viewport: ViewportState): ScreenRect | null {
@@ -41,7 +41,7 @@ function computeNodeScreenRect(nodeId: string, viewport: ViewportState): ScreenR
     const { screenX, screenY } = worldToScreen(wt.x, wt.y, viewport);
     const w = node.components.transform.width * viewport.scale;
     const h = node.components.transform.height * viewport.scale;
-    return { left: screenX, top: screenY, width: w, height: h };
+    return { left: screenX, top: screenY, width: w, height: h, rotation: wt.rotation };
   } catch {
     return null;
   }
@@ -106,6 +106,10 @@ function ActiveTextEditor({ nodeId }: { nodeId: string }) {
         overflow: 'hidden',
         background: 'transparent',
         zIndex: 50,
+        ...(rect.rotation !== 0 && {
+          transform: `rotate(${rect.rotation}deg)`,
+          transformOrigin: '0 0',
+        }),
       }
     : {
         position: 'absolute',
