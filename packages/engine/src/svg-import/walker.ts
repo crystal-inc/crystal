@@ -9,6 +9,8 @@ import { convertPathD } from './convertPath';
 import { shapeToD } from './shapeToD';
 import type { SkipReportBuilder } from './skipReport';
 import { convertImageElement } from './convertImage';
+import type { Effect } from '@repo/paint';
+import { parseFilter } from './convertFilter';
 
 export interface WalkContext {
   /** Accumulated SVG transform string (composed left-to-right by concatenation). */
@@ -48,7 +50,8 @@ function walkOne(node: INode, ctx: WalkContext): BaseNode[] | null {
     case 'path': {
       const d = node.attributes.d;
       if (!d) return null;
-      return [pathNodeFromD(d, transform, style, ctx.defs)];
+      const effects = resolveElementFilter(node, ctx);
+      return [pathNodeFromD(d, transform, style, ctx.defs, effects)];
     }
     case 'rect':
     case 'circle':
@@ -58,7 +61,8 @@ function walkOne(node: INode, ctx: WalkContext): BaseNode[] | null {
     case 'polygon': {
       const d = shapeToD(node.name, node.attributes);
       if (!d) return null;
-      return [pathNodeFromD(d, transform, style, ctx.defs)];
+      const effects = resolveElementFilter(node, ctx);
+      return [pathNodeFromD(d, transform, style, ctx.defs, effects)];
     }
     case 'g': {
       const inheritedStyle: InheritedStyle = {
@@ -120,6 +124,15 @@ function walkOne(node: INode, ctx: WalkContext): BaseNode[] | null {
   }
 }
 
+function resolveElementFilter(node: INode, ctx: WalkContext): Effect[] {
+  const filterRef = node.attributes.filter ?? '';
+  if (!filterRef.startsWith('url(')) return [];
+  const id = filterRef.replace(/^url\(#?/, '').replace(/\)$/, '');
+  const def = ctx.defs.get(id);
+  if (!def || def.name !== 'filter') return [];
+  return parseFilter(def, ctx.report);
+}
+
 function bboxOfSubPaths(subPaths: SubPath[]): { width: number; height: number } {
   let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
   for (const sp of subPaths) {
@@ -134,7 +147,7 @@ function bboxOfSubPaths(subPaths: SubPath[]): { width: number; height: number } 
   return { width: maxX - minX, height: maxY - minY };
 }
 
-function pathNodeFromD(d: string, transformStr: string, style: ResolvedStyle, defs: Map<string, INode>): BaseNode {
+function pathNodeFromD(d: string, transformStr: string, style: ResolvedStyle, defs: Map<string, INode>, effects: Effect[]): BaseNode {
   const pathComp = convertPathD(d, transformStr, style.fillRule);
   const elementBox = bboxOfSubPaths(pathComp.subPaths);
 
@@ -146,6 +159,7 @@ function pathNodeFromD(d: string, transformStr: string, style: ResolvedStyle, de
     path: pathComp,
     fills: { fills: fillPaint ? [{ paint: fillPaint, opacity: 1, visible: true, blendMode: 'normal' }] : [] },
     strokes: { strokes: strokePaint ? [{ paint: strokePaint, width: style.strokeWidth, opacity: 1, position: 'center', visible: true, blendMode: 'normal' }] : [] },
+    ...(effects.length > 0 ? { effects: { effects } } : {}),
   });
 }
 
