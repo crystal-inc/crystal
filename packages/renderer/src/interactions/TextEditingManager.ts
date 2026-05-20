@@ -4,7 +4,7 @@ import { hasComponent } from '@repo/engine/nodes';
 import { TextMeasurer, type MeasuredText, type TextMeasureStyle } from '../shapes/TextMeasurer';
 import { CURSOR_BLINK_INTERVAL } from '../config';
 import { computeTextOffsets } from '../shapes/textAlign';
-import { applyTextTransform } from '../shapes/TextShape';
+import { applyTextTransform } from '../shapes/text/TextShape';
 import { isKey } from '../shortcuts/matching';
 
 export class TextEditingManager {
