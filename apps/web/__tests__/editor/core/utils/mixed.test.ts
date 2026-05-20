@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { MIXED, commonOrMixed } from '@/features/editor/core/utils/mixed';
+import { MIXED, commonOrMixed, isMixed, valueOrFallback } from '@/features/editor/core/utils/mixed';
 
 describe('commonOrMixed', () => {
   it('returns undefined for empty ids', () => {
@@ -23,5 +23,31 @@ describe('commonOrMixed', () => {
 
   it('handles single-id selection without invoking eq', () => {
     expect(commonOrMixed(['only'], () => 'hello')).toBe('hello');
+  });
+});
+
+describe('isMixed', () => {
+  it('returns true for MIXED', () => {
+    expect(isMixed(MIXED)).toBe(true);
+  });
+
+  it('returns false for concrete values', () => {
+    expect(isMixed(42)).toBe(false);
+    expect(isMixed('hi')).toBe(false);
+    expect(isMixed(undefined)).toBe(false);
+  });
+});
+
+describe('valueOrFallback', () => {
+  it('returns the value when concrete', () => {
+    expect(valueOrFallback(42, 0)).toBe(42);
+  });
+
+  it('returns fallback for MIXED', () => {
+    expect(valueOrFallback<number>(MIXED, 99)).toBe(99);
+  });
+
+  it('returns fallback for undefined', () => {
+    expect(valueOrFallback<number>(undefined, 7)).toBe(7);
   });
 });
