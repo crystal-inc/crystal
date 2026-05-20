@@ -33,13 +33,29 @@ function drawSubPathInto(p: GraphicsPath, subPath: SubPath, forceClose = false):
 
 interface Bbox { minX: number; minY: number; maxX: number; maxY: number }
 
+/**
+ * Convex-hull bbox of a subpath's control points — anchors PLUS bezier
+ * handle endpoints. Per the De Casteljau property a cubic curve stays
+ * inside the convex hull of its control polygon, so this bbox is a
+ * guaranteed upper bound on the actual curve extent. Anchors alone would
+ * UNDER-estimate when handles stick out past the anchors (common with
+ * circular shapes whose anchors sit at the top/bottom and handles fan
+ * out horizontally) — that would create false negatives in
+ * `hasOverlappingNonNestedSubPaths`, skip the XOR fallback, and render
+ * fill-rule=evenodd overlap incorrectly.
+ */
 function subPathBbox(sp: SubPath): Bbox {
   let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+  const expand = (x: number, y: number): void => {
+    minX = Math.min(minX, x);
+    maxX = Math.max(maxX, x);
+    minY = Math.min(minY, y);
+    maxY = Math.max(maxY, y);
+  };
   for (const v of sp.vertices) {
-    if (v.x < minX) minX = v.x;
-    if (v.x > maxX) maxX = v.x;
-    if (v.y < minY) minY = v.y;
-    if (v.y > maxY) maxY = v.y;
+    expand(v.x, v.y);
+    if (v.handleIn) expand(v.x + v.handleIn.x, v.y + v.handleIn.y);
+    if (v.handleOut) expand(v.x + v.handleOut.x, v.y + v.handleOut.y);
   }
   return { minX, minY, maxX, maxY };
 }
@@ -55,9 +71,12 @@ function bboxContains(outer: Bbox, inner: Bbox): boolean {
 
 /**
  * Cheap topology probe: does the path contain any pair of subpaths that
- * overlap each other without one containing the other? Uses vertex bboxes,
- * which over-estimates curve extent on bezier subpaths — false positives
- * still produce a visually correct fill (just pays an unnecessary XOR).
+ * overlap each other without one containing the other? Uses the convex-hull
+ * bbox of anchors + bezier handles — a guaranteed upper bound on curve
+ * extent. False positives are possible (bboxes overlap but the curves
+ * themselves don't); each still produces a visually correct fill, just
+ * pays an unnecessary XOR. False negatives are NOT possible, which is the
+ * property the fill-rule=evenodd fallback depends on.
  */
 export function hasOverlappingNonNestedSubPaths(subPaths: SubPath[]): boolean {
   if (subPaths.length < 2) return false;
