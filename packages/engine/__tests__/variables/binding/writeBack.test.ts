@@ -1,4 +1,4 @@
-import { describe, it, expect, vi } from 'vitest';
+import { describe, it, expect } from 'vitest';
 import { yXmlFragmentToProsemirrorJSON } from 'y-prosemirror';
 import { writeResolvedValue } from '../../../src/variables/binding/writeBack';
 import type { SceneGraph } from '../../../src/scene';
@@ -29,12 +29,6 @@ function addRect(
   return node.id;
 }
 
-function addText(graph: SceneGraph) {
-  const node = createNode('text', { transform: { x: 0, y: 0, width: 200, height: 40 } });
-  graph.addNode(node);
-  return node.id;
-}
-
 const BLACK: RGBA = { r: 0, g: 0, b: 0, a: 1 };
 const RED: RGBA = { r: 1, g: 0, b: 0, a: 1 };
 
@@ -50,10 +44,6 @@ function bool(value: boolean): ParsedLiteral {
 
 function color(rgba: RGBA): ParsedLiteral {
   return { type: 'color', rgba };
-}
-
-function str(value: string): ParsedLiteral {
-  return { type: 'string', value };
 }
 
 describe('writeResolvedValue', () => {
