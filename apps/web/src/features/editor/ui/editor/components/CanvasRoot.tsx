@@ -5,6 +5,10 @@ import { presenceProvider } from '@/features/editor/core/engine/presenceProvider
 import { CanvasContext, type CanvasContextValue } from '../canvas/CanvasContext';
 import { loadGoogleFont } from '@/features/editor/core/fonts/loadFont';
 import { useMountEffect } from '@repo/shared/react';
+import { NodeSyncRenderer, SelectionHandler } from '@repo/renderer';
+import { useSceneStore } from '@/features/editor/core/stores/scene';
+import { useActivePageStore } from '@/features/editor/core/stores/activePage';
+import { installPreviewConsumer } from '@/features/ai-preview/installPreviewConsumer';
 
 /** PixiJS canvas container — engine lifecycle, drag detection, provides CanvasContext. */
 export function EditorCanvasRoot({ children }: { children?: ReactNode }) {
@@ -24,16 +28,70 @@ export function EditorCanvasRoot({ children }: { children?: ReactNode }) {
     const engine = createEngine();
     const provider = createStateProvider();
 
+    // Holds teardown for the preview consumer subscription; set after init resolves.
+    let previewTeardown: (() => void) | null = null;
+
     engine.init(container, provider, presenceProvider).then(() => {
       if (cancelled) {
         engine.destroy();
+        return;
       }
+
+      const renderer = engine.rendering.getPlugins().find(
+        (p): p is NodeSyncRenderer => p instanceof NodeSyncRenderer,
+      );
+      const selectionHandler = engine.interactions.getPlugins().find(
+        (p): p is SelectionHandler => p instanceof SelectionHandler,
+      );
+
+      if (!renderer || !selectionHandler) {
+        console.warn('[ai-preview] required engine plugins not found — preview disabled');
+        return;
+      }
+
+      const safeRenderer = renderer;
+      const safeSelectionHandler = selectionHandler;
+
+      // Wire the preview consumer for the active page; re-install on page switch.
+      let previewCtrl: AbortController | null = null;
+
+      function installForPage(pageId: string | null): void {
+        previewCtrl?.abort();
+        previewCtrl = null;
+        if (!pageId) return;
+        const sceneGraph = useSceneStore.getState().graph;
+        if (!sceneGraph) return;
+        previewCtrl = new AbortController();
+        installPreviewConsumer({
+          presence: presenceProvider,
+          renderer: safeRenderer,
+          selectionHandler: safeSelectionHandler,
+          sceneGraph,
+          pageId,
+          signal: previewCtrl.signal,
+        });
+      }
+
+      installForPage(useActivePageStore.getState().activePageId);
+      const unsubPage = useActivePageStore.subscribe((state, prev) => {
+        if (state.activePageId !== prev.activePageId) {
+          installForPage(state.activePageId);
+        }
+      });
+
+      previewTeardown = () => {
+        unsubPage();
+        previewCtrl?.abort();
+        previewCtrl = null;
+      };
     }).catch((err) => {
       if (!cancelled) console.error('CanvasEngine init failed:', err);
     });
 
     return () => {
       cancelled = true;
+      previewTeardown?.();
+      previewTeardown = null;
       engine.destroy();
     };
   });
