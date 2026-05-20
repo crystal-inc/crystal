@@ -43,4 +43,10 @@ describe('parseSvg', () => {
     expect(tree.components.transform.width).toBe(40);
     expect(tree.components.transform.height).toBe(40);
   });
+
+  it('throws for non-SVG root element', async () => {
+    // svgson validates that the root is <svg> before we get a chance to —
+    // it throws "nothing to parse" for any non-svg root.
+    await expect(parseSvg('<div/>')).rejects.toThrow();
+  });
 });
