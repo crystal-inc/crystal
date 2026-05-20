@@ -1,12 +1,15 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { PenCreationHandler } from '../../src/interactions/handlers/PenCreationHandler';
+import type { CanvasStateProvider } from '../../src/types';
+
+type ActiveTool = ReturnType<CanvasStateProvider['getActiveTool']>;
 
 function createMockContext() {
   const addedNodes: any[] = [];
   const updatedComponents: any[] = [];
   return {
     state: {
-      getActiveTool: vi.fn(() => ({ activeTool: 'pen', activeSubTool: 'pen' })),
+      getActiveTool: vi.fn(() => ({ activeTool: 'pen', activeSubTool: 'pen' } satisfies ActiveTool)),
       getViewport: vi.fn(() => ({ x: 0, y: 0, scale: 1 })),
       getScene: vi.fn(() => ({ nodes: new Map(), rootIds: [] })),
       getGraph: vi.fn(() => ({ getAllNodes: () => new Map(), getRootIds: () => [] })),
@@ -47,7 +50,7 @@ describe('PenCreationHandler', () => {
   });
 
   it('canHandle returns false when different tool is active', () => {
-    ctx.state.getActiveTool.mockReturnValue({ activeTool: 'move', activeSubTool: '' });
+    ctx.state.getActiveTool.mockReturnValue({ activeTool: 'move', activeSubTool: '' } satisfies ActiveTool);
     const event = new PointerEvent('pointerdown');
     expect(handler.canHandle(event, document.createElement('canvas'))).toBe(false);
   });
@@ -58,7 +61,7 @@ describe('PenCreationHandler', () => {
     handler.onPointerDown(new PointerEvent('pointerdown', { clientX: 100, clientY: 100 }), canvas);
     handler.onPointerUp(new PointerEvent('pointerup'), canvas);
 
-    ctx.state.getActiveTool.mockReturnValue({ activeTool: 'move', activeSubTool: '' });
+    ctx.state.getActiveTool.mockReturnValue({ activeTool: 'move', activeSubTool: '' } satisfies ActiveTool);
     expect(handler.canHandle(new PointerEvent('pointerdown'), canvas)).toBe(true);
   });
 

@@ -252,7 +252,7 @@ export function freshRendererHarness(): {
     getGraph: () => graph,
     getSelection: () => ({ selectedIds: new Set(), hoveredId: null, dropTargetFrameId: null }),
     getViewport: () => ({ x: 0, y: 0, scale: 1 }),
-    getActiveTool: () => ({ activeTool: 'move', activeSubTool: 'move' }),
+    getActiveTool: () => ({ activeTool: 'move', activeSubTool: 'move' } satisfies ReturnType<CanvasStateProvider['getActiveTool']>),
     getTheme: () => ({
       theme: 'light',
       dotColor: 0,
