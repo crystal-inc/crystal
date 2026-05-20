@@ -19,8 +19,8 @@ export function createInitialTextDoc(
   preset: TextPreset,
   fragment: Y.XmlFragment,
 ): void {
-  const docNode = textSchema.nodes.doc.create(null, [
-    textSchema.nodes.paragraph.create({
+  const docNode = textSchema.nodes.doc!.create(null, [
+    textSchema.nodes.paragraph!.create({
       textAlign: preset.paragraph.textAlign,
       paragraphSpacing: preset.paragraph.paragraphSpacing,
     }),
