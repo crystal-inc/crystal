@@ -1,4 +1,5 @@
 import type { PathComponent } from '../nodes/types';
+import { computeSubPathsBounds } from '../paths/geometry';
 
 export interface PathLocalization {
   pathComp: PathComponent;
@@ -22,21 +23,7 @@ export interface PathLocalization {
  * translated.
  */
 export function localizePath(pathComp: PathComponent): PathLocalization {
-  let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
-  const expand = (x: number, y: number): void => {
-    minX = Math.min(minX, x);
-    maxX = Math.max(maxX, x);
-    minY = Math.min(minY, y);
-    maxY = Math.max(maxY, y);
-  };
-
-  for (const sp of pathComp.subPaths) {
-    for (const v of sp.vertices) {
-      expand(v.x, v.y);
-      if (v.handleIn) expand(v.x + v.handleIn.x, v.y + v.handleIn.y);
-      if (v.handleOut) expand(v.x + v.handleOut.x, v.y + v.handleOut.y);
-    }
-  }
+  const { minX, minY, maxX, maxY } = computeSubPathsBounds(pathComp.subPaths);
 
   // Empty path — degenerate but valid (e.g. <path d=""/>).
   if (!Number.isFinite(minX)) {
