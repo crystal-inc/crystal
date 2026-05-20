@@ -125,3 +125,16 @@ describe('walker — <use>', () => {
     expect(path.components.path.subPaths[0].vertices[0]).toMatchObject({ x: 50, y: 50 });
   });
 });
+
+describe('walker — <image>', () => {
+  it('converts <image> to an image node', async () => {
+    const svg = `<svg viewBox="0 0 100 100"><image x="10" y="20" width="50" height="40" href="data:image/png;base64,iVBORw0KGgo="/></svg>`;
+    const { tree } = await parseSvg(svg);
+    const img = (tree as any)._children[0];
+    expect(img.type).toBe('image');
+    expect(img.components.transform.x).toBe(10);
+    expect(img.components.transform.y).toBe(20);
+    expect(img.components.transform.width).toBe(50);
+    expect(img.components.transform.height).toBe(40);
+  });
+});
