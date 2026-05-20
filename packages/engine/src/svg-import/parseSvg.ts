@@ -33,12 +33,7 @@ export async function parseSvg(svgString: string, _opts: ParseSvgOptions = {}): 
 function collectDefs(node: INode): Map<string, INode> {
   const defs = new Map<string, INode>();
   function visit(n: INode) {
-    if (n.name === 'defs') {
-      for (const child of n.children ?? []) {
-        const id = child.attributes.id;
-        if (id) defs.set(id, child);
-      }
-    }
+    if (n.attributes.id) defs.set(n.attributes.id, n);
     for (const child of n.children ?? []) visit(child);
   }
   visit(node);
