@@ -17,6 +17,7 @@ export interface InheritedStyle {
   opacity?: number;
   fillOpacity?: number;
   strokeOpacity?: number;
+  fillRule?: 'nonzero' | 'evenodd';
   currentColor?: string;
 }
 
@@ -67,7 +68,7 @@ export function resolveStyle(
     fill: pick('fill', inherited.fill ?? DEFAULTS.fill),
     stroke: pick('stroke', inherited.stroke ?? DEFAULTS.stroke),
     strokeWidth: n(inline['stroke-width'] ?? attrs['stroke-width'], inherited.strokeWidth ?? DEFAULTS.strokeWidth),
-    fillRule: (pick('fill-rule', DEFAULTS.fillRule) as ResolvedStyle['fillRule']),
+    fillRule: (pick('fill-rule', inherited.fillRule ?? DEFAULTS.fillRule) as ResolvedStyle['fillRule']),
     opacity: n(inline['opacity'] ?? attrs['opacity'], inherited.opacity ?? DEFAULTS.opacity),
     fillOpacity: n(inline['fill-opacity'] ?? attrs['fill-opacity'], inherited.fillOpacity ?? DEFAULTS.fillOpacity),
     strokeOpacity: n(inline['stroke-opacity'] ?? attrs['stroke-opacity'], inherited.strokeOpacity ?? DEFAULTS.strokeOpacity),
