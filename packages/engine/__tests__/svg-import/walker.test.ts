@@ -138,3 +138,42 @@ describe('walker — <image>', () => {
     expect(img.components.transform.height).toBe(40);
   });
 });
+
+describe('walker — filter', () => {
+  it('attaches effects to a path with filter="url(#f)"', async () => {
+    const svg = `<svg viewBox="0 0 100 100">
+      <defs><filter id="f"><feGaussianBlur stdDeviation="4"/></filter></defs>
+      <path d="M 0 0 L 10 0 Z" filter="url(#f)"/>
+    </svg>`;
+    const { tree } = await parseSvg(svg);
+    const path = (tree as any)._children[0];
+    expect(path.components.effects?.effects).toHaveLength(1);
+    expect(path.components.effects.effects[0].type).toBe('blur');
+    expect(path.components.effects.effects[0].radius).toBe(4);
+  });
+});
+
+describe('walker — skip report', () => {
+  it('reports a broken <use> reference', async () => {
+    const svg = `<svg viewBox="0 0 100 100"><use href="#missing"/></svg>`;
+    const { skipReport } = await parseSvg(svg);
+    expect(skipReport.skipped.some((s) => s.kind === 'use-broken-ref')).toBe(true);
+  });
+
+  it('reports <mask>, <pattern>, <marker>', async () => {
+    const svg = `<svg viewBox="0 0 100 100"><mask id="m"/><pattern id="p"/><marker id="mk"/></svg>`;
+    const { skipReport } = await parseSvg(svg);
+    const kinds = skipReport.skipped.map((s) => s.kind);
+    expect(kinds).toContain('mask');
+    expect(kinds).toContain('pattern');
+    expect(kinds).toContain('marker');
+  });
+
+  it('reports <animate> when it appears as a direct child of the SVG', async () => {
+    // The walker visits direct children of SVG (and <g>); <animate> nested inside
+    // a <path> is not visited since path children are not traversed.
+    const svg = `<svg viewBox="0 0 100 100"><animate attributeName="viewBox" values="0 0 100 100" dur="1s"/></svg>`;
+    const { skipReport } = await parseSvg(svg);
+    expect(skipReport.skipped.some((s) => s.kind === 'animate')).toBe(true);
+  });
+});
