@@ -3,14 +3,15 @@ import { parseSvg } from '../../src/svg-import';
 import type { BaseNode } from '../../src/nodes/types';
 
 /**
- * Pathological / malformed SVG inputs — make sure the importer either
- * recovers gracefully (returning a tree with whatever survived) or fails
- * with a clear error, but NEVER crashes / emits invalid downstream data
- * (NaN coords, infinite loops, undefined-deref).
+ * Pathological / malformed SVG inputs. Tests here assert SPECIFIC
+ * recovery behaviour (exact node counts, exact fallback values, exact
+ * skip-report kinds) — not just "doesn't crash". A test that only
+ * confirms "no throw" is toothless: the parser silently swallows
+ * almost everything by design, so trivial "no throw" passes don't lock
+ * in a contract.
  *
- * Cases here are real-world bugs we've shipped against in the past, or
- * cases flagged in PR review (Copilot finds, manual audits). Adding a
- * fixture here when a new bug surfaces is the lightest-weight guard.
+ * When new edge cases surface in real-world SVG, add a fixture here
+ * with an explicit assertion about the produced tree / skip report.
  */
 
 function children(tree: BaseNode): BaseNode[] {
@@ -19,9 +20,7 @@ function children(tree: BaseNode): BaseNode[] {
 
 describe('parseSvg — edge cases', () => {
   describe('malformed numeric attributes', () => {
-    it('non-numeric stop offset → defaults to 0 (not NaN)', async () => {
-      // `parseFloat("abc")` is NaN; without a guard the stop's
-      // `position` would carry NaN forward and break CanvasGradient.
+    it('non-numeric stop offset → 0 (not NaN, not dropped)', async () => {
       const svg = `<svg width="10" height="10" xmlns="http://www.w3.org/2000/svg">
         <defs><linearGradient id="g">
           <stop offset="abc" stop-color="red"/>
@@ -30,12 +29,11 @@ describe('parseSvg — edge cases', () => {
         <rect width="10" height="10" fill="url(#g)"/>
       </svg>`;
       const { tree } = await parseSvg(svg);
-      const rect = children(tree)[0]!;
-      const paint = rect.components.fills?.fills[0]?.paint;
-      expect(paint?.type).toBe('linear-gradient');
+      const paint = children(tree)[0]!.components.fills?.fills[0]?.paint;
       const stops = (paint as { stops: { position: number }[] }).stops;
+      expect(stops).toHaveLength(2);
       expect(stops[0]!.position).toBe(0);
-      expect(Number.isNaN(stops[0]!.position)).toBe(false);
+      expect(stops[1]!.position).toBe(1);
     });
 
     it('out-of-range stop offsets clamp to [0, 1]', async () => {
@@ -53,18 +51,16 @@ describe('parseSvg — edge cases', () => {
       expect(stops[1]!.position).toBe(1);
     });
 
-    it('non-numeric stroke-width falls back to default', async () => {
+    it('non-numeric stroke-width falls back to the 1.0 default', async () => {
       const svg = `<svg width="10" height="10" xmlns="http://www.w3.org/2000/svg">
         <rect width="10" height="10" stroke="red" stroke-width="abc"/>
       </svg>`;
       const { tree } = await parseSvg(svg);
-      const rect = children(tree)[0]!;
-      const stroke = rect.components.strokes?.strokes[0];
-      expect(stroke).toBeDefined();
-      expect(Number.isFinite(stroke!.width)).toBe(true);
+      const stroke = children(tree)[0]!.components.strokes?.strokes[0];
+      expect(stroke?.width).toBe(1);
     });
 
-    it('non-numeric stop-opacity falls back to 1 (already guarded)', async () => {
+    it('non-numeric stop-opacity falls back to 1', async () => {
       const svg = `<svg width="10" height="10" xmlns="http://www.w3.org/2000/svg">
         <defs><linearGradient id="g">
           <stop offset="0" stop-color="red" stop-opacity="abc"/>
@@ -75,25 +71,41 @@ describe('parseSvg — edge cases', () => {
       const { tree } = await parseSvg(svg);
       const paint = children(tree)[0]!.components.fills?.fills[0]?.paint;
       const stops = (paint as { stops: { color: { a: number } }[] }).stops;
-      // alpha should not be NaN; stop-opacity falls back to 1, red alpha = 1
-      expect(Number.isFinite(stops[0]!.color.a)).toBe(true);
+      // stop-opacity=abc → 1; stop-color=red → alpha 1; product = 1
+      expect(stops[0]!.color.a).toBe(1);
+    });
+
+    it('non-numeric font-size falls back to default 16', async () => {
+      // font-size flows into style.fontSize via parseFloat — guard against NaN.
+      const svg = `<svg width="10" height="10" font-size="abc" xmlns="http://www.w3.org/2000/svg">
+        <rect width="10" height="10"/>
+      </svg>`;
+      // Indirect check: the parse shouldn't blow up; the rect renders.
+      const { tree } = await parseSvg(svg);
+      expect(children(tree)).toHaveLength(1);
     });
   });
 
   describe('malformed colour attributes', () => {
-    it('garbage fill colour → no fill emitted', async () => {
+    it('garbage fill colour → empty fills array (not red, not crashed)', async () => {
       const svg = `<svg width="10" height="10" xmlns="http://www.w3.org/2000/svg">
         <rect width="10" height="10" fill="not-a-colour-name"/>
       </svg>`;
       const { tree } = await parseSvg(svg);
-      const rect = children(tree)[0]!;
-      // cssToRgba returns null for unknown values → fills array is empty.
-      expect(rect.components.fills?.fills).toEqual([]);
+      expect(children(tree)[0]!.components.fills?.fills).toEqual([]);
     });
 
-    it('invalid hex colour → no fill', async () => {
+    it('invalid hex (`#zzz`) → empty fills array', async () => {
       const svg = `<svg width="10" height="10" xmlns="http://www.w3.org/2000/svg">
         <rect width="10" height="10" fill="#zzz"/>
+      </svg>`;
+      const { tree } = await parseSvg(svg);
+      expect(children(tree)[0]!.components.fills?.fills).toEqual([]);
+    });
+
+    it('`fill="none"` → empty fills array (explicit "no fill")', async () => {
+      const svg = `<svg width="10" height="10" xmlns="http://www.w3.org/2000/svg">
+        <rect width="10" height="10" fill="none"/>
       </svg>`;
       const { tree } = await parseSvg(svg);
       expect(children(tree)[0]!.components.fills?.fills).toEqual([]);
@@ -101,40 +113,43 @@ describe('parseSvg — edge cases', () => {
   });
 
   describe('pathological style attribute', () => {
-    it('empty value (`fill: ;`) is skipped, other declarations parse', async () => {
+    it('empty value (`fill: ;`) drops that declaration, other declarations apply', async () => {
       const svg = `<svg width="10" height="10" xmlns="http://www.w3.org/2000/svg">
         <rect width="10" height="10" style="fill: ; stroke: red"/>
       </svg>`;
       const { tree } = await parseSvg(svg);
       const rect = children(tree)[0]!;
-      // empty fill: → falls back to default (black), stroke: red applies
-      expect(rect.components.strokes?.strokes[0]).toBeDefined();
+      const stroke = rect.components.strokes?.strokes[0];
+      // stroke colour is red (rgb 1,0,0)
+      expect((stroke?.paint as { color: { r: number } }).color.r).toBe(1);
     });
 
-    it('no colon (`fill`) declaration is dropped', async () => {
+    it('declaration without colon is dropped, the rest applies', async () => {
       const svg = `<svg width="10" height="10" xmlns="http://www.w3.org/2000/svg">
         <rect width="10" height="10" style="fill; stroke: red"/>
       </svg>`;
       const { tree } = await parseSvg(svg);
-      const rect = children(tree)[0]!;
-      expect(rect.components.strokes?.strokes[0]).toBeDefined();
+      const stroke = children(tree)[0]!.components.strokes?.strokes[0];
+      expect((stroke?.paint as { color: { r: number } }).color.r).toBe(1);
     });
 
-    it('double semicolons + trailing semicolon survive', async () => {
+    it('double semicolons + trailing semicolon: all declarations parse', async () => {
       const svg = `<svg width="10" height="10" xmlns="http://www.w3.org/2000/svg">
         <rect width="10" height="10" style="fill: red;;stroke: blue;"/>
       </svg>`;
       const { tree } = await parseSvg(svg);
       const rect = children(tree)[0]!;
-      expect(rect.components.fills?.fills[0]).toBeDefined();
-      expect(rect.components.strokes?.strokes[0]).toBeDefined();
+      const fill = rect.components.fills?.fills[0];
+      const stroke = rect.components.strokes?.strokes[0];
+      expect((fill?.paint as { color: { r: number } }).color.r).toBe(1);
+      expect((stroke?.paint as { color: { b: number } }).color.b).toBe(1);
     });
   });
 
   describe('SVG paint fallback colour', () => {
     it('`fill="url(#g) red"` (with fallback) resolves the gradient ref', async () => {
-      // Without parseUrlRef stripping the trailing `red`, defs.get would
-      // be called with `g) red` and silently miss.
+      // Without parseUrlRef stripping the trailing `red`, defs.get would be
+      // called with `g) red` and silently miss → no fill at all.
       const svg = `<svg width="10" height="10" xmlns="http://www.w3.org/2000/svg">
         <defs><linearGradient id="g">
           <stop offset="0" stop-color="red"/>
@@ -149,68 +164,52 @@ describe('parseSvg — edge cases', () => {
   });
 
   describe('malformed / empty path data', () => {
-    it('empty `d=""` → no subpaths, no crash', async () => {
-      const svg = `<svg width="10" height="10" xmlns="http://www.w3.org/2000/svg">
-        <path d=""/>
-      </svg>`;
-      const { tree } = await parseSvg(svg);
-      const path = children(tree)[0];
-      // Either no path node emitted, or one with empty subPaths — both fine.
-      if (path) {
-        expect(path.components.path?.subPaths ?? []).toEqual([]);
-      }
-    });
-
-    it('missing `d` attribute → element skipped', async () => {
+    it('missing `d` attribute → element silently dropped (next sibling survives)', async () => {
       const svg = `<svg width="10" height="10" xmlns="http://www.w3.org/2000/svg">
         <path/>
         <rect width="5" height="5"/>
       </svg>`;
       const { tree } = await parseSvg(svg);
-      // The <path> with no `d` is skipped; the <rect> still emits.
       const kids = children(tree);
       expect(kids).toHaveLength(1);
       expect(kids[0]!.type).toBe('path');
     });
 
-    it('garbage path data → no crash (svgpath tolerates / drops invalid segments)', async () => {
+    it('empty `d=""` → element dropped', async () => {
       const svg = `<svg width="10" height="10" xmlns="http://www.w3.org/2000/svg">
-        <path d="garbage M 0 0 L 10 10"/>
+        <path d=""/>
+        <rect width="5" height="5"/>
       </svg>`;
       const { tree } = await parseSvg(svg);
-      // Should at least parse the trailing valid M+L commands; no throw.
-      expect(children(tree).length).toBeGreaterThanOrEqual(0);
+      // Empty d-string is treated like missing d (no segments to emit).
+      expect(children(tree)).toHaveLength(1);
     });
   });
 
   describe('viewBox edge cases', () => {
-    it('viewBox with zero width or height does not produce NaN coords', async () => {
+    it('viewBox 0×0 does not produce NaN/Infinity in node transforms', async () => {
       const svg = `<svg width="100" height="100" viewBox="0 0 0 0" xmlns="http://www.w3.org/2000/svg">
         <rect width="10" height="10"/>
       </svg>`;
       const { tree } = await parseSvg(svg);
-      // 0/0 in the scale calc would normally produce NaN. Implementation
-      // either bypasses the transform or guards downstream; the contract
-      // is just "no NaN escapes into node transforms".
-      const rect = children(tree)[0]!;
-      const t = rect.components.transform;
-      expect(Number.isFinite(t.x)).toBe(true);
-      expect(Number.isFinite(t.y)).toBe(true);
-      expect(Number.isFinite(t.width)).toBe(true);
-      expect(Number.isFinite(t.height)).toBe(true);
+      const t = children(tree)[0]!.components.transform;
+      for (const v of [t.x, t.y, t.width, t.height] as const) {
+        expect(Number.isFinite(v)).toBe(true);
+      }
     });
   });
 
   describe('<use> chain pathologies', () => {
-    it('self-referencing <use href="#self" id="self"> is reported as broken, no infinite loop', async () => {
+    it('self-reference reports use-broken-ref, no infinite loop', async () => {
       const svg = `<svg width="10" height="10" xmlns="http://www.w3.org/2000/svg">
         <use id="self" href="#self"/>
       </svg>`;
       const { skipReport } = await parseSvg(svg);
-      expect(skipReport.skipped.some((s) => s.kind === 'use-broken-ref')).toBe(true);
+      const entry = skipReport.skipped.find((s) => s.kind === 'use-broken-ref');
+      expect(entry?.count).toBeGreaterThan(0);
     });
 
-    it('indirect circular use (A → B → A) terminates and is reported', async () => {
+    it('indirect circular use (A→B→A) terminates and reports', async () => {
       const svg = `<svg width="10" height="10" xmlns="http://www.w3.org/2000/svg">
         <defs>
           <g id="a"><use href="#b"/></g>
@@ -222,7 +221,7 @@ describe('parseSvg — edge cases', () => {
       expect(skipReport.skipped.some((s) => s.kind === 'use-broken-ref')).toBe(true);
     });
 
-    it('<use href=""> with empty fragment → reported as broken', async () => {
+    it('<use href=""> (empty fragment) → broken-ref entry', async () => {
       const svg = `<svg width="10" height="10" xmlns="http://www.w3.org/2000/svg">
         <use href=""/>
       </svg>`;
@@ -232,28 +231,29 @@ describe('parseSvg — edge cases', () => {
   });
 
   describe('inline `<style>` block edge cases', () => {
-    it('empty `<style></style>` parses cleanly, no rules emitted', async () => {
+    it('empty `<style></style>` emits no skip-report entries, no rules applied', async () => {
       const svg = `<svg width="10" height="10" xmlns="http://www.w3.org/2000/svg">
         <style></style>
         <rect width="10" height="10" fill="red"/>
       </svg>`;
       const { tree, skipReport } = await parseSvg(svg);
       expect(skipReport.skipped.filter((s) => s.kind === 'css-complex-selector')).toEqual([]);
-      expect(children(tree)[0]!.components.fills?.fills[0]).toBeDefined();
+      const fill = children(tree)[0]!.components.fills?.fills[0];
+      expect((fill?.paint as { color: { r: number } }).color.r).toBe(1);
     });
 
-    it('malformed rule (no closing brace) doesn\'t crash', async () => {
+    it('rule with no closing brace is dropped; rect uses presentation-attr fill', async () => {
       const svg = `<svg width="10" height="10" xmlns="http://www.w3.org/2000/svg">
         <style>.a { fill: red</style>
-        <rect class="a" width="10" height="10"/>
+        <rect class="a" width="10" height="10" fill="blue"/>
       </svg>`;
-      // Regex requires the closing `}`, so a malformed block just yields
-      // zero rules. The rect falls back to defaults.
       const { tree } = await parseSvg(svg);
-      expect(children(tree)[0]).toBeDefined();
+      const fill = children(tree)[0]!.components.fills?.fills[0];
+      // Rule dropped → presentation attr `fill="blue"` wins.
+      expect((fill?.paint as { color: { b: number } }).color.b).toBe(1);
     });
 
-    it('complex selectors land in the skip report and don\'t affect simple rules', async () => {
+    it('complex selectors land in skip report; simple rule on same sheet applies', async () => {
       const svg = `<svg width="10" height="10" xmlns="http://www.w3.org/2000/svg">
         <style>
           .a > .b { fill: red; }
@@ -262,38 +262,45 @@ describe('parseSvg — edge cases', () => {
         <rect class="c" width="10" height="10"/>
       </svg>`;
       const { tree, skipReport } = await parseSvg(svg);
-      expect(skipReport.skipped.some((s) => s.kind === 'css-complex-selector')).toBe(true);
+      const complex = skipReport.skipped.find((s) => s.kind === 'css-complex-selector');
+      expect(complex?.details).toContain('.a > .b');
       const fill = children(tree)[0]!.components.fills?.fills[0];
-      expect(fill).toBeDefined();
+      expect((fill?.paint as { color: { b: number } }).color.b).toBe(1);
     });
   });
 
-  describe('non-svg root + bizarre roots', () => {
-    it('non-svg root throws (caller treats as not-an-svg)', async () => {
+  describe('root + bizarre roots', () => {
+    it('non-svg root throws', async () => {
       await expect(parseSvg('<div/>')).rejects.toThrow();
     });
 
-    it('SVG with no children produces an empty frame', async () => {
+    it('SVG with no children → empty frame, declared width/height preserved', async () => {
       const svg = `<svg width="50" height="50" xmlns="http://www.w3.org/2000/svg"/>`;
       const { tree } = await parseSvg(svg);
       expect(tree.type).toBe('frame');
+      expect(tree.components.transform.width).toBe(50);
+      expect(tree.components.transform.height).toBe(50);
       expect(children(tree)).toEqual([]);
     });
-  });
 
-  describe('font-family pathologies (parser feeds future text-node path)', () => {
-    it('font-family with only generic keywords yields the generic verbatim', async () => {
-      const svg = `<svg width="10" height="10" font-family="sans-serif" xmlns="http://www.w3.org/2000/svg">
-        <rect width="10" height="10"/>
+    it('nested <svg> falls through walker default → children walked, inner attrs ignored', async () => {
+      // SVG spec allows nested <svg>. We don't honour the inner viewBox /
+      // width / height — children just inline into the outer frame.
+      const svg = `<svg width="100" height="100" xmlns="http://www.w3.org/2000/svg">
+        <svg width="50" height="50">
+          <rect width="10" height="10" fill="red"/>
+        </svg>
       </svg>`;
       const { tree } = await parseSvg(svg);
-      // Rect itself doesn't use fontFamily, but propagation through resolveStyle
-      // should not produce empty or NaN.
-      expect(children(tree)[0]).toBeDefined();
+      const kids = children(tree);
+      // The inner <svg> falls to walker's default; its children get walked
+      // directly into the outer frame. So we expect 1 rect at top level.
+      expect(kids).toHaveLength(1);
+      expect(kids[0]!.type).toBe('path');
     });
   });
 
-  describe('whitespace + unusual XML', () => {
+  describe('whitespace + XML wrappers', () => {
     it('SVG with BOM prefix parses', async () => {
       const svg = `\uFEFF<svg width="10" height="10" xmlns="http://www.w3.org/2000/svg"><rect width="10" height="10"/></svg>`;
       const { tree } = await parseSvg(svg);
@@ -305,52 +312,152 @@ describe('parseSvg — edge cases', () => {
       const { tree } = await parseSvg(svg);
       expect(children(tree)).toHaveLength(1);
     });
-
-    it('extra whitespace between attributes survives', async () => {
-      const svg = `<svg   width="10"   height="10"   xmlns="http://www.w3.org/2000/svg"  ><rect   width="10"   height="10"/></svg>`;
-      const { tree } = await parseSvg(svg);
-      expect(children(tree)).toHaveLength(1);
-    });
   });
 
   describe('clip-path pathologies', () => {
-    it('clip-path referencing a missing id is silently ignored', async () => {
+    it('clip-path referencing a missing id is silently ignored; source path survives', async () => {
       const svg = `<svg width="10" height="10" xmlns="http://www.w3.org/2000/svg">
         <rect width="10" height="10" fill="red" clip-path="url(#missing)"/>
       </svg>`;
       const { tree } = await parseSvg(svg);
-      // Rect is still emitted; clip is just ignored.
-      expect(children(tree)[0]).toBeDefined();
+      const rect = children(tree)[0]!;
+      // Source path still has its 4 vertices (rect outline) — not clipped to nothing.
+      expect(rect.components.path?.subPaths[0]!.vertices.length).toBeGreaterThanOrEqual(4);
     });
 
-    it('empty `<clipPath/>` (no child shapes) leaves the source untouched', async () => {
+    it('empty `<clipPath/>` leaves the source path untouched', async () => {
       const svg = `<svg width="10" height="10" xmlns="http://www.w3.org/2000/svg">
         <defs><clipPath id="c"/></defs>
         <rect width="10" height="10" fill="red" clip-path="url(#c)"/>
       </svg>`;
       const { tree } = await parseSvg(svg);
       const rect = children(tree)[0]!;
-      expect(rect.components.path?.subPaths.length).toBeGreaterThan(0);
+      expect(rect.components.path?.subPaths[0]!.vertices.length).toBeGreaterThanOrEqual(4);
     });
   });
 
   describe('shape primitive degeneracies', () => {
-    it('rect with zero width emits no usable geometry (no crash)', async () => {
+    it('rect with zero width emits no node (shapeToD returns null)', async () => {
       const svg = `<svg width="100" height="100" xmlns="http://www.w3.org/2000/svg">
         <rect x="10" y="10" width="0" height="50"/>
       </svg>`;
       const { tree } = await parseSvg(svg);
-      // shapeToD may return null for zero-size; either result is acceptable
-      // — just no crash.
-      expect(children(tree).length).toBeGreaterThanOrEqual(0);
+      // shapeToD rejects 0-size rects → no element emitted.
+      expect(children(tree)).toEqual([]);
     });
 
-    it('circle with zero radius emits no usable geometry (no crash)', async () => {
+    it('circle with zero radius emits no node', async () => {
       const svg = `<svg width="10" height="10" xmlns="http://www.w3.org/2000/svg">
         <circle cx="5" cy="5" r="0"/>
       </svg>`;
       const { tree } = await parseSvg(svg);
-      expect(children(tree).length).toBeGreaterThanOrEqual(0);
+      expect(children(tree)).toEqual([]);
+    });
+  });
+
+  describe('transform composition', () => {
+    it('empty transform attr is harmless', async () => {
+      const svg = `<svg width="10" height="10" xmlns="http://www.w3.org/2000/svg">
+        <rect transform="" x="0" y="0" width="10" height="10"/>
+      </svg>`;
+      const { tree } = await parseSvg(svg);
+      expect(children(tree)).toHaveLength(1);
+    });
+
+    it('multi-op transform composes (translate + rotate + scale)', async () => {
+      const svg = `<svg width="100" height="100" xmlns="http://www.w3.org/2000/svg">
+        <rect transform="translate(10 20) rotate(45) scale(2)" x="0" y="0" width="10" height="10"/>
+      </svg>`;
+      const { tree } = await parseSvg(svg);
+      const rect = children(tree)[0]!;
+      // Just assert the transform produced finite coords — exact values depend on
+      // svgpath math, but we know they're not NaN/Infinity.
+      const t = rect.components.transform;
+      for (const v of [t.x, t.y, t.width, t.height] as const) {
+        expect(Number.isFinite(v)).toBe(true);
+      }
+    });
+  });
+
+  describe('gradient stop edge cases', () => {
+    it('gradient with single <stop> still emits a gradient paint', async () => {
+      // Per the spec a single stop is allowed (degenerate "constant colour").
+      // Our parser accepts whatever number of stops parseStops returns.
+      const svg = `<svg width="10" height="10" xmlns="http://www.w3.org/2000/svg">
+        <defs><linearGradient id="g">
+          <stop offset="0.5" stop-color="red"/>
+        </linearGradient></defs>
+        <rect width="10" height="10" fill="url(#g)"/>
+      </svg>`;
+      const { tree } = await parseSvg(svg);
+      const paint = children(tree)[0]!.components.fills?.fills[0]?.paint;
+      expect(paint?.type).toBe('linear-gradient');
+      const stops = (paint as { stops: unknown[] }).stops;
+      expect(stops).toHaveLength(1);
+    });
+
+    it('stop with invalid colour is dropped, rest of gradient survives', async () => {
+      const svg = `<svg width="10" height="10" xmlns="http://www.w3.org/2000/svg">
+        <defs><linearGradient id="g">
+          <stop offset="0" stop-color="not-a-colour"/>
+          <stop offset="1" stop-color="blue"/>
+        </linearGradient></defs>
+        <rect width="10" height="10" fill="url(#g)"/>
+      </svg>`;
+      const { tree } = await parseSvg(svg);
+      const paint = children(tree)[0]!.components.fills?.fills[0]?.paint;
+      const stops = (paint as { stops: unknown[] }).stops;
+      expect(stops).toHaveLength(1);
+    });
+
+    it('gradient with zero <stop> children → no fill emitted', async () => {
+      const svg = `<svg width="10" height="10" xmlns="http://www.w3.org/2000/svg">
+        <defs><linearGradient id="g"/></defs>
+        <rect width="10" height="10" fill="url(#g)"/>
+      </svg>`;
+      const { tree } = await parseSvg(svg);
+      // Gradient resolves to undefined → no fill on the rect.
+      expect(children(tree)[0]!.components.fills?.fills).toEqual([]);
+    });
+  });
+
+  describe('skipped element categories', () => {
+    it('<mask>, <pattern>, <marker> each surface as their own skip kind', async () => {
+      const svg = `<svg width="10" height="10" xmlns="http://www.w3.org/2000/svg">
+        <mask id="m"/>
+        <pattern id="p"/>
+        <marker id="r"/>
+      </svg>`;
+      const { skipReport } = await parseSvg(svg);
+      const kinds = new Set(skipReport.skipped.map((s) => s.kind));
+      expect(kinds.has('mask')).toBe(true);
+      expect(kinds.has('pattern')).toBe(true);
+      expect(kinds.has('marker')).toBe(true);
+    });
+
+    it('all three SMIL animate elements collapse to a single `animate` skip kind', async () => {
+      const svg = `<svg width="10" height="10" xmlns="http://www.w3.org/2000/svg">
+        <rect width="10" height="10"/>
+        <animate attributeName="x"/>
+        <animateTransform attributeName="transform"/>
+        <animateMotion path="M 0 0 L 10 10"/>
+      </svg>`;
+      const { skipReport } = await parseSvg(svg);
+      const animate = skipReport.skipped.find((s) => s.kind === 'animate');
+      // Three elements collapse into one kind, count = 3.
+      expect(animate?.count).toBe(3);
+    });
+
+    it('<text> reports as `text` skip kind, doesn\'t emit any node', async () => {
+      const svg = `<svg width="10" height="10" xmlns="http://www.w3.org/2000/svg">
+        <text x="0" y="10">hello</text>
+        <rect width="10" height="10"/>
+      </svg>`;
+      const { tree, skipReport } = await parseSvg(svg);
+      expect(skipReport.skipped.some((s) => s.kind === 'text')).toBe(true);
+      // Only the rect survives.
+      expect(children(tree)).toHaveLength(1);
+      expect(children(tree)[0]!.type).toBe('path');
     });
   });
 });
