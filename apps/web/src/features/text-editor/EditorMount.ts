@@ -53,8 +53,31 @@ export function mountTextEditor(options: MountTextEditorOptions): MountedEditor 
   // does not trigger a double-exit via onExit().
   let destroying = false;
 
-  const view = new EditorView(hostElement, {
+  const view: EditorView = new EditorView(hostElement, {
     state,
+    dispatchTransaction(tr) {
+      const before = document.activeElement?.tagName;
+      const isPMBefore = document.activeElement === view.dom;
+      const newState = view.state.apply(tr);
+      view.updateState(newState);
+      const after = document.activeElement?.tagName;
+      const isPMAfter = document.activeElement === view.dom;
+      // `tr.meta` is private on the Transaction class — peek via a typed cast
+      // so we can surface which plugin keys are touching this transaction
+      // (ySyncPlugin / yUndoPluginKey / addToHistory / etc.).
+      const metaMap = (tr as unknown as { meta: Map<unknown, unknown> }).meta;
+      console.log('[text-mount] PM tr', {
+        docChanged: tr.docChanged,
+        storedMarksChanged: tr.storedMarks !== null,
+        steps: tr.steps.length,
+        meta: [...metaMap.keys()].map((k) => String(k)),
+        activeBefore: before,
+        isPMBefore,
+        activeAfter: after,
+        isPMAfter,
+        focusLost: isPMBefore && !isPMAfter,
+      });
+    },
     handleDOMEvents: {
       focus: (v) => {
         console.log('[text-mount] focus event START', { activeBefore: document.activeElement?.tagName, docTextLen: v.state.doc.textContent.length });
@@ -84,6 +107,38 @@ export function mountTextEditor(options: MountTextEditorOptions): MountedEditor 
     },
   });
 
+  // Diagnostic: observe DOM mutations on the host element to surface PM
+  // contenteditable rebuilds / attribute churn that could cause focus loss.
+  const mo = new MutationObserver((records) => {
+    for (const r of records) {
+      console.log('[text-mount] host mutation', {
+        type: r.type,
+        addedNodes: r.addedNodes.length,
+        removedNodes: r.removedNodes.length,
+        attribute: r.attributeName,
+        target: (r.target as HTMLElement).tagName,
+      });
+    }
+  });
+  mo.observe(hostElement, { childList: true, subtree: true, attributes: true });
+
+  // Diagnostic: poll document.activeElement for 2s post-mount, logging every
+  // transition. Catches sub-event focus shifts not visible via focusin/out.
+  let lastActive: Element | null = document.activeElement;
+  const pollStart = Date.now();
+  const pollId = setInterval(() => {
+    const now = document.activeElement;
+    if (now !== lastActive) {
+      console.log('[text-mount] activeElement changed', {
+        from: lastActive?.tagName + ' ' + ((lastActive as HTMLElement | null)?.className?.slice?.(0, 40) ?? ''),
+        to: now?.tagName + ' ' + ((now as HTMLElement | null)?.className?.slice?.(0, 40) ?? ''),
+        elapsedMs: Date.now() - pollStart,
+      });
+      lastActive = now;
+    }
+    if (Date.now() - pollStart > 2000) clearInterval(pollId);
+  }, 50);
+
   // The contenteditable inside is transparent — the PixiJS canvas is the
   // visible surface. We keep it in the DOM so the browser handles IME,
   // selection, and keyboard events natively.
@@ -107,6 +162,8 @@ export function mountTextEditor(options: MountTextEditorOptions): MountedEditor 
     view,
     destroy: () => {
       destroying = true;
+      mo.disconnect();
+      clearInterval(pollId);
       view.destroy();
     },
   };

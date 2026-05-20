@@ -51,17 +51,32 @@ function computeNodeScreenRect(nodeId: string, viewport: ViewportState): ScreenR
 // Inner overlay (mounts when a text node enters editing)
 // ---------------------------------------------------------------------------
 
+// Generation counter so we can correlate which ActiveTextEditor instance
+// fired which log entry in cases of remount.
+let activeEditorGen = 0;
+
 function ActiveTextEditor({ nodeId }: { nodeId: string }) {
-  console.log('[text-overlay] ActiveTextEditor render', { nodeId });
   const hostRef = useRef<HTMLDivElement>(null);
+  const genRef = useRef<number>(0);
+  if (genRef.current === 0) {
+    activeEditorGen++;
+    genRef.current = activeEditorGen;
+  }
+  const gen = genRef.current;
+  console.log('[text-overlay] ActiveTextEditor render', { gen, nodeId });
 
   // Diagnostic: log when this component instance mounts/unmounts (host div
   // connect/disconnect). Fires once per ActiveTextEditor mount — if the host
   // div is re-created rather than reused, we'll see a disconnect + connect pair.
   useEffect(() => {
-    console.log('[text-overlay] host div connected', { tag: hostRef.current?.tagName, hasContenteditable: !!hostRef.current?.querySelector('[contenteditable]') });
-    return () => console.log('[text-overlay] host div disconnected');
-  }, []);
+    console.log('[text-overlay] host div connected', {
+      gen,
+      hostTag: hostRef.current?.tagName,
+      hostSize: hostRef.current && { w: hostRef.current.offsetWidth, h: hostRef.current.offsetHeight },
+      hasContenteditable: !!hostRef.current?.querySelector('[contenteditable]'),
+    });
+    return () => console.log('[text-overlay] host div disconnected', { gen });
+  }, [gen]);
 
   const node = useSceneNode(nodeId);
   const x = useViewportStore((s) => s.x);
@@ -78,7 +93,7 @@ function ActiveTextEditor({ nodeId }: { nodeId: string }) {
 
     const currentNode = requireGraph().getNode(nodeId);
     const fragment = currentNode?.components.text?.doc ?? null;
-    console.log('[text-overlay] mount effect fired', { nodeId, hasHost: !!host, hasTextComp: !!currentNode?.components.text, fragmentRef: fragment });
+    console.log('[text-overlay] mount effect fired', { gen, nodeId, hasHost: !!host, hasTextComp: !!currentNode?.components.text, fragmentRef: fragment });
     if (!currentNode?.components.text) return;
 
     const preset = getDefaultTextPreset();
@@ -87,11 +102,11 @@ function ActiveTextEditor({ nodeId }: { nodeId: string }) {
       useEditingStore.getState().exitEditing();
     };
 
-    console.log('[text-overlay] calling mount', { nodeId });
+    console.log('[text-overlay] calling mount', { gen, nodeId });
     mount(nodeId, host, fragment!, preset, onExit);
 
     return () => {
-      console.log('[text-overlay] unmount cleanup fired', { phase: 'unmount cleanup fired', nodeId });
+      console.log('[text-overlay] unmount cleanup fired', { gen, phase: 'unmount cleanup fired', nodeId });
       unmount();
     };
     // Only remount when the nodeId changes — viewport/node changes reposition
@@ -99,9 +114,18 @@ function ActiveTextEditor({ nodeId }: { nodeId: string }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [nodeId]);
 
-  // Update screen position whenever the node or viewport changes.
+  // Update screen position whenever the node or viewport changes. Logs which
+  // specific dep flipped this render so we can spot pointless re-runs.
+  const prevDeps = useRef({ nodeId, node, x, y, scale });
   useEffect(() => {
-    console.log('[text-overlay] position effect run', { nodeId, hasNode: !!node, x, y, scale });
+    const changes: string[] = [];
+    if (prevDeps.current.nodeId !== nodeId) changes.push('nodeId');
+    if (prevDeps.current.node !== node) changes.push('node-ref');
+    if (prevDeps.current.x !== x) changes.push('x');
+    if (prevDeps.current.y !== y) changes.push('y');
+    if (prevDeps.current.scale !== scale) changes.push('scale');
+    prevDeps.current = { nodeId, node, x, y, scale };
+    console.log('[text-overlay] position effect run', { gen, nodeId, changedDeps: changes });
     setRect(computeNodeScreenRect(nodeId, viewport));
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [nodeId, node, x, y, scale]);
