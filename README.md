@@ -66,6 +66,8 @@ Every undoable write goes through `await doc.atomic('Action name', fn)`. `fn` ca
 
 `@repo/ai` is a sub-monorepo in `.private/glaze-ai` — its own pnpm workspace, its own Turborepo pipeline, its own README. It depends on `@repo/workspace`'s surface contract but the surface itself stays pure workspace-domain (scene / selection / viewport / page / tool / awareness / variables — no commands, no AI). `apps/web` wires the two together at workspace bootstrap: a local `installAiFromEnv(surface)` helper maps `VITE_*_API_KEY` env vars to `@repo/ai`'s `AiProviders` shape and calls `installAi(surface, { providers })`. The library never sees Vite-specific names — apps can source keys from env, a server response, or a secrets manager. A conditional mount (`{env.MODE !== 'production' && <AiDevPanel />}`) renders the dev panel. A post-commit hook in this repo auto-bumps the submodule pointer whenever the AI side advances, so the host history stays in lock-step.
 
+AI submodule bootstrap (`scripts/setup-ai-platform.sh`) runs automatically on `pnpm install`, fresh worktree, and `git pull` that bumps the AI pointer. Manual invocation is the escape hatch when state diverges.
+
 ## Stack
 
 React 19 · TypeScript 5.9 · Vite · Zustand (web only) · PixiJS 8 · Yjs + y-indexeddb · Tailwind CSS 4 · Vitest · pnpm + Turborepo
