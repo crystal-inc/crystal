@@ -8,10 +8,23 @@ describe('textSchema', () => {
     expect(textSchema.nodes.text).toBeDefined();
   });
 
-  it('paragraph has textAlign and paragraphSpacing attrs with defaults', () => {
+  it('paragraph has textAlign, paragraphSpacing, and paragraphIndent attrs with defaults', () => {
     const p = textSchema.nodes.paragraph!.create();
     expect(p.attrs.textAlign).toBe('left');
     expect(p.attrs.paragraphSpacing).toBe(0);
+    expect(p.attrs.paragraphIndent).toBe(0);
+  });
+
+  it('paragraphIndent round-trips through PM JSON', () => {
+    const p = textSchema.nodes.paragraph!.create({
+      textAlign: 'left',
+      paragraphSpacing: 12,
+      paragraphIndent: 24,
+    });
+    const json = p.toJSON();
+    expect(json.attrs?.paragraphIndent).toBe(24);
+    const rehydrated = textSchema.nodeFromJSON(json);
+    expect(rehydrated.attrs.paragraphIndent).toBe(24);
   });
 
   it('doc accepts an empty paragraph', () => {
@@ -40,6 +53,24 @@ describe('textSchema lists', () => {
     expect(list.attrs.order).toBe(1);
   });
 
+  it('list_item has listSpacing attr defaulting to 0 and listStyle defaulting to null', () => {
+    const item = textSchema.nodes.list_item!.create(null, [
+      textSchema.nodes.paragraph!.create(),
+    ]);
+    expect(item.attrs.listSpacing).toBe(0);
+    expect(item.attrs.listStyle).toBeNull();
+  });
+
+  it('listSpacing round-trips through PM JSON', () => {
+    const item = textSchema.nodes.list_item!.create({ listSpacing: 8 }, [
+      textSchema.nodes.paragraph!.create(),
+    ]);
+    const json = item.toJSON();
+    expect(json.attrs?.listSpacing).toBe(8);
+    const rehydrated = textSchema.nodeFromJSON(json);
+    expect(rehydrated.attrs.listSpacing).toBe(8);
+  });
+
   it('doc can hold paragraph + bullet_list mixed', () => {
     const doc = textSchema.nodes.doc!.create(null, [
       textSchema.nodes.paragraph!.create(),
@@ -61,14 +92,61 @@ describe('textSchema marks', () => {
     ['fontFamily', 'Inter'],
     ['fontWeight', 400],
     ['color', '#000000'],
-    ['lineHeight', 'auto'],
-    ['letterSpacing', 0],
     ['textDecoration', 'none'],
-    ['textTransform', 'none'],
+    ['textCase', 'none'],
+    ['textDecorationStyle', null],
+    ['textDecorationOffset', null],
+    ['textDecorationThickness', null],
+    ['textDecorationColor', null],
+    ['textDecorationSkipInk', null],
+    ['hyperlink', null],
   ])('mark %s has default value %j and variableRef default null', (name, defaultValue) => {
     const mark = textSchema.marks[name]!.create();
-    expect(mark.attrs.value).toBe(defaultValue);
+    expect(mark.attrs.value).toEqual(defaultValue);
     expect(mark.attrs.variableRef).toBeNull();
+  });
+
+  it('lineHeight defaults to { unit: "auto" } and accepts px / percent variants', () => {
+    const autoMark = textSchema.marks.lineHeight.create();
+    expect(autoMark.attrs.value).toEqual({ unit: 'auto' });
+
+    const pxMark = textSchema.marks.lineHeight.create({
+      value: { unit: 'px', value: 24 },
+      variableRef: null,
+    });
+    expect(pxMark.attrs.value).toEqual({ unit: 'px', value: 24 });
+
+    const percentMark = textSchema.marks.lineHeight.create({
+      value: { unit: 'percent', value: 150 },
+      variableRef: null,
+    });
+    expect(percentMark.attrs.value).toEqual({ unit: 'percent', value: 150 });
+  });
+
+  it('letterSpacing defaults to { unit: "px", value: 0 } and accepts percent variant', () => {
+    const defaultMark = textSchema.marks.letterSpacing.create();
+    expect(defaultMark.attrs.value).toEqual({ unit: 'px', value: 0 });
+
+    const pctMark = textSchema.marks.letterSpacing.create({
+      value: { unit: 'percent', value: 5 },
+      variableRef: null,
+    });
+    expect(pctMark.attrs.value).toEqual({ unit: 'percent', value: 5 });
+  });
+
+  it('textTransform mark no longer exists (renamed to textCase)', () => {
+    // Guard against accidental re-introduction of the old name. textCase is
+    // the new run-level case-styling mark.
+    expect(textSchema.marks.textTransform).toBeUndefined();
+    expect(textSchema.marks.textCase).toBeDefined();
+  });
+
+  it('hyperlink mark carries url / node value through round-trip', () => {
+    const m = textSchema.marks.hyperlink.create({
+      value: { type: 'url', value: 'https://example.com' },
+      variableRef: null,
+    });
+    expect(m.attrs.value).toEqual({ type: 'url', value: 'https://example.com' });
   });
 
   it('marks can carry variableRef', () => {
@@ -80,14 +158,16 @@ describe('textSchema marks', () => {
   it('every mark has toDOM so PM can render marked runs without throwing', () => {
     const markNames = [
       'fontSize', 'fontFamily', 'fontWeight', 'color',
-      'lineHeight', 'letterSpacing', 'textDecoration', 'textTransform',
+      'lineHeight', 'letterSpacing', 'textDecoration', 'textCase',
+      'textDecorationStyle', 'textDecorationOffset', 'textDecorationThickness',
+      'textDecorationColor', 'textDecorationSkipInk', 'hyperlink',
     ] as const;
     for (const name of markNames) {
       const spec = textSchema.marks[name];
       expect(spec, name).toBeDefined();
       expect(spec!.spec.toDOM, `${name}.spec.toDOM`).toBeTypeOf('function');
       // Sanity-call: must produce a valid DOMOutputSpec without throwing
-      const mark = spec!.create({ value: 16, variableRef: null });
+      const mark = spec!.create();
       const toDOM = spec!.spec.toDOM as (m: typeof mark, inline: boolean) => unknown;
       const result = toDOM(mark, true);
       expect(result, `${name} toDOM result`).toBeDefined();
