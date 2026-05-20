@@ -84,12 +84,7 @@ export class TextShape extends BaseShape {
     this.textContainer.removeChildren();
     if (!this.currentDoc || !this.currentState) return;
 
-    const { autoResize, boxWidth, maxLines } = this.currentState;
-    const layout = layoutTextDoc(this.currentDoc, {
-      maxWidth: autoResize === 'auto-width' ? Number.POSITIVE_INFINITY : boxWidth,
-      mode: autoResize,
-      maxLines,
-    });
+    const layout = layoutTextDoc(this.currentDoc, {});
 
     let y = 0;
     for (const line of layout.lines) {
