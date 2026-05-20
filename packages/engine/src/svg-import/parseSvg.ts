@@ -1,6 +1,6 @@
 import { parseSync, type INode } from 'svgson';
 import type { ParseSvgOptions, ParseSvgResult } from './types';
-import { resolveRootSize, buildRootFrame } from './buildFrameNode';
+import { resolveRootSize, buildRootFrame, parseViewBox, computeViewBoxTransform } from './buildFrameNode';
 import { walk, type WalkContext } from './walker';
 import { createSkipReport } from './skipReport';
 import { resolveStyle } from './styleResolver';
@@ -14,6 +14,13 @@ export async function parseSvg(svgString: string, opts: ParseSvgOptions = {}): P
   }
   const size = resolveRootSize(ast.attributes);
   const root = buildRootFrame(size);
+
+  // Map viewBox coordinates → frame coordinates. When `width`/`height` differ
+  // from `viewBox`, all descendant path geometry is scaled by this transform
+  // (svgpath bakes it into vertices). Without it, content would render at its
+  // raw viewBox-coord size, leaving most of a larger frame empty.
+  const viewBox = parseViewBox(ast.attributes.viewBox);
+  const initialTransform = computeViewBoxTransform(viewBox, size);
 
   const report = createSkipReport();
 
@@ -32,7 +39,7 @@ export async function parseSvg(svgString: string, opts: ParseSvgOptions = {}): P
   };
 
   const ctx: WalkContext = {
-    transform: '',
+    transform: initialTransform,
     defs: collectDefs(ast),
     report,
     inheritedStyle: rootInherited,
