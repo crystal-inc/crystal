@@ -1,39 +1,74 @@
 import { useMemo } from 'react';
-import { useSceneStore, useSceneNode } from '@/features/editor/core/stores/scene';
-import type { TextComponent } from '@repo/engine/nodes';
+import { useSceneStore, useSceneNodes } from '@/features/editor/core/stores/scene';
+import { useWorkspaceDoc } from '@/features/editor/core/workspace/WorkspaceDocContext';
+import { commonOrMixed, type WithMixed } from '@/features/editor/core/utils/mixed';
+import type { BaseNode, NodeComponents, TextComponent } from '@repo/engine/nodes';
 
-export function useText(nodeId: string) {
+/**
+ * Reactive text bindings for a selection. Mirrors `useAppearance`'s
+ * single/multi-id branching for writes.
+ */
+export function useText(ids: readonly string[]) {
   const updateComponent = useSceneStore((s) => s.updateComponent);
-  const node = useSceneNode(nodeId);
+  const doc = useWorkspaceDoc();
+  const nodes = useSceneNodes(ids);
 
-  const text = useMemo(() => node?.components.text, [node]);
+  const nodeById = useMemo(() => new Map(nodes.map((n) => [n.id, n])), [nodes]);
+  const read = <T,>(reader: (n: BaseNode) => T): WithMixed<T> | undefined =>
+    commonOrMixed(ids, (id) => {
+      const n = nodeById.get(id);
+      return n ? reader(n) : (undefined as unknown as T);
+    });
 
-  const update = (partial: Partial<TextComponent>) => updateComponent(nodeId, 'text', partial);
+  const write = (
+    label: string,
+    partial: Partial<NonNullable<NodeComponents['text']>>,
+  ) => {
+    if (ids.length === 0) return;
+    if (ids.length === 1) {
+      updateComponent(ids[0], 'text', partial);
+      return;
+    }
+    doc
+      .atomic(label, () => {
+        for (const id of ids) updateComponent(id, 'text', partial);
+      })
+      .catch((e: unknown) => console.error(`${label} failed:`, e));
+  };
+
+  const exists = nodes.length > 0 && nodes.every((n) => !!n.components.text);
 
   return {
-    text,
-    exists: !!text,
-    fontFamily: text?.fontFamily ?? '',
-    fontSize: text?.fontSize ?? 16,
-    fontWeight: text?.fontWeight ?? 400,
-    lineHeight: text?.lineHeight ?? 'auto',
-    textAlign: text?.textAlign ?? 'left',
-    verticalAlign: text?.verticalAlign ?? 'top',
-    autoResize: text?.autoResize ?? 'width',
-    letterSpacing: text?.letterSpacing ?? 0,
-    paragraphSpacing: text?.paragraphSpacing ?? 0,
-    textDecoration: text?.textDecoration ?? 'none',
-    textTransform: text?.textTransform ?? 'none',
-    setFontFamily: (v: string) => update({ fontFamily: v }),
-    setFontSize: (v: number) => update({ fontSize: v }),
-    setFontWeight: (v: number) => update({ fontWeight: v }),
-    setLineHeight: (v: number | 'auto') => update({ lineHeight: v }),
-    setTextAlign: (v: TextComponent['textAlign']) => update({ textAlign: v }),
-    setVerticalAlign: (v: TextComponent['verticalAlign']) => update({ verticalAlign: v }),
-    setAutoResize: (v: TextComponent['autoResize']) => update({ autoResize: v }),
-    setLetterSpacing: (v: number) => update({ letterSpacing: v }),
-    setParagraphSpacing: (v: number) => update({ paragraphSpacing: v }),
-    setTextDecoration: (v: TextComponent['textDecoration']) => update({ textDecoration: v }),
-    setTextTransform: (v: TextComponent['textTransform']) => update({ textTransform: v }),
+    exists,
+    fontFamily: read((n) => n.components.text?.fontFamily ?? ''),
+    fontSize: read((n) => n.components.text?.fontSize ?? 16),
+    fontWeight: read((n) => n.components.text?.fontWeight ?? 400),
+    lineHeight: read<number | 'auto'>((n) => n.components.text?.lineHeight ?? 'auto'),
+    textAlign: read((n) => n.components.text?.textAlign ?? 'left'),
+    verticalAlign: read((n) => n.components.text?.verticalAlign ?? 'top'),
+    autoResize: read((n) => n.components.text?.autoResize ?? 'width'),
+    letterSpacing: read((n) => n.components.text?.letterSpacing ?? 0),
+    paragraphSpacing: read((n) => n.components.text?.paragraphSpacing ?? 0),
+    textDecoration: read((n) => n.components.text?.textDecoration ?? 'none'),
+    textTransform: read((n) => n.components.text?.textTransform ?? 'none'),
+    setFontFamily: (v: string) => write('Edit selection: Font family', { fontFamily: v }),
+    setFontSize: (v: number) => write('Edit selection: Font size', { fontSize: v }),
+    setFontWeight: (v: number) => write('Edit selection: Font weight', { fontWeight: v }),
+    setLineHeight: (v: number | 'auto') =>
+      write('Edit selection: Line height', { lineHeight: v }),
+    setTextAlign: (v: TextComponent['textAlign']) =>
+      write('Edit selection: Text align', { textAlign: v }),
+    setVerticalAlign: (v: TextComponent['verticalAlign']) =>
+      write('Edit selection: Vertical align', { verticalAlign: v }),
+    setAutoResize: (v: TextComponent['autoResize']) =>
+      write('Edit selection: Auto resize', { autoResize: v }),
+    setLetterSpacing: (v: number) =>
+      write('Edit selection: Letter spacing', { letterSpacing: v }),
+    setParagraphSpacing: (v: number) =>
+      write('Edit selection: Paragraph spacing', { paragraphSpacing: v }),
+    setTextDecoration: (v: TextComponent['textDecoration']) =>
+      write('Edit selection: Text decoration', { textDecoration: v }),
+    setTextTransform: (v: TextComponent['textTransform']) =>
+      write('Edit selection: Text transform', { textTransform: v }),
   };
 }
