@@ -194,4 +194,15 @@ describe('ContainerLabelRenderer reconciliation', () => {
     expect(label.text.endsWith('…')).toBe(true);
     expect(label.text.length).toBeLessThanOrEqual(18);
   });
+
+  it('hides labels for frames narrower than CONTAINER_LABEL_MIN_WIDTH_PX', () => {
+    const renderer = new ContainerLabelRenderer();
+    const narrow = frame('a', 'A', {
+      transform: { x: 0, y: 0, width: 8, height: 100, rotation: 0 },
+    });
+    renderer.init(makeContext(makeProvider({ a: narrow })));
+    renderer.update(makeDirty({ nodes: new Set(['a']) }));
+    const label = renderer.container.children[0] as any;
+    expect(label.visible).toBe(false);
+  });
 });
