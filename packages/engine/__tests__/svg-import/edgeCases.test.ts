@@ -187,15 +187,32 @@ describe('parseSvg — edge cases', () => {
   });
 
   describe('viewBox edge cases', () => {
-    it('viewBox 0×0 does not produce NaN/Infinity in node transforms', async () => {
+    it('viewBox 0×0 is rejected at parse time — content stays in raw coords, no Infinity/NaN leaks', async () => {
+      // Without the parseViewBox guard, `frameSize.width / viewBox.width`
+      // would be Infinity → svgpath gets `scale(Infinity Infinity)` →
+      // NaN coords downstream. The guard makes parseViewBox return null
+      // for zero/negative dims, computeViewBoxTransform takes its empty
+      // fast path, and the rect lands at its declared 10×10 size.
       const svg = `<svg width="100" height="100" viewBox="0 0 0 0" xmlns="http://www.w3.org/2000/svg">
         <rect width="10" height="10"/>
       </svg>`;
       const { tree } = await parseSvg(svg);
       const t = children(tree)[0]!.components.transform;
-      for (const v of [t.x, t.y, t.width, t.height] as const) {
-        expect(Number.isFinite(v)).toBe(true);
-      }
+      expect(t.width).toBe(10);
+      expect(t.height).toBe(10);
+      expect(t.x).toBe(0);
+      expect(t.y).toBe(0);
+    });
+
+    it('viewBox with negative dimensions is rejected (per spec — width/height must be > 0)', async () => {
+      const svg = `<svg width="100" height="100" viewBox="0 0 -10 -10" xmlns="http://www.w3.org/2000/svg">
+        <rect width="10" height="10"/>
+      </svg>`;
+      const { tree } = await parseSvg(svg);
+      const t = children(tree)[0]!.components.transform;
+      // Same outcome as the 0×0 case: viewBox rejected, content in raw coords.
+      expect(t.width).toBe(10);
+      expect(t.height).toBe(10);
     });
   });
 

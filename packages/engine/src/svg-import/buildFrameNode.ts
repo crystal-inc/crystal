@@ -54,12 +54,24 @@ function parseLengthAttr(v: string | undefined): number | null {
   return Number.isFinite(n) && n > 0 ? n : null;
 }
 
-/** Parse the SVG root's viewBox attribute. Returns null when missing or malformed. */
+/**
+ * Parse the SVG root's viewBox attribute. Returns null when missing,
+ * malformed, or describes an empty / negative region.
+ *
+ * Per SVG spec a viewBox with zero or negative width/height is invalid
+ * (the visible region collapses to nothing). Treating it as "no viewBox"
+ * here means `computeViewBoxTransform` returns its empty-string fast path
+ * and content stays in raw coords — no `Infinity` / `NaN` leaks into the
+ * svgpath transform string from `frameSize / 0`. Negative x / y are fine;
+ * the spec allows shifted viewBox origins.
+ */
 export function parseViewBox(raw: string | undefined): ViewBox | null {
   if (!raw) return null;
   const parts = raw.trim().split(/[\s,]+/).map(Number);
   if (parts.length !== 4 || !parts.every((n) => Number.isFinite(n))) return null;
-  return { x: parts[0]!, y: parts[1]!, width: parts[2]!, height: parts[3]! };
+  const [x, y, width, height] = parts as [number, number, number, number];
+  if (width <= 0 || height <= 0) return null;
+  return { x, y, width, height };
 }
 
 /**
