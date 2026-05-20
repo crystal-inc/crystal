@@ -97,14 +97,19 @@ export function resolveStyle(
 
   const currentColor = inherited.currentColor ?? attrs.color ?? DEFAULTS.currentColor;
 
-  const textAnchorRaw = pick('text-anchor', inherited.textAnchor ?? DEFAULTS.textAnchor);
+  // CSS-derived presentation attributes use case-insensitive keyword
+  // matching per the CSS spec (and browsers honour it for SVG too —
+  // `fill-rule="EVENODD"` renders correctly in Chrome / Firefox). The
+  // inherited side is already normalised by a previous resolveStyle
+  // call, so lowercasing here is enough.
+  const textAnchorRaw = pick('text-anchor', inherited.textAnchor ?? DEFAULTS.textAnchor).toLowerCase();
   const textAnchor: TextAnchor =
     textAnchorRaw === 'middle' || textAnchorRaw === 'end' ? textAnchorRaw : 'start';
 
   // Validate fill-rule against the engine's `'nonzero' | 'evenodd'` union
   // — a raw `pick` + cast would let any garbage string leak into
   // `PathComponent.fillRule` and break the invariant downstream.
-  const fillRuleRaw = pick('fill-rule', inherited.fillRule ?? DEFAULTS.fillRule);
+  const fillRuleRaw = pick('fill-rule', inherited.fillRule ?? DEFAULTS.fillRule).toLowerCase();
   const fillRule: ResolvedStyle['fillRule'] = fillRuleRaw === 'evenodd' ? 'evenodd' : 'nonzero';
 
   return {

@@ -28,7 +28,13 @@ export function resolvePaintValue(
   elementBox: { width: number; height: number },
 ): Paint | undefined {
   const v = value.trim();
-  if (v === 'none' || v === '') return undefined;
+  // CSS keywords are case-insensitive — browsers accept `fill="NONE"` /
+  // `fill="CURRENTCOLOR"` and render them correctly. Lowercasing the raw
+  // value for the keyword branches matches that behaviour without
+  // affecting `url(...)` parsing (handled separately) or actual colour
+  // strings (cssToRgba normalises those internally).
+  const vLower = v.toLowerCase();
+  if (vLower === 'none' || v === '') return undefined;
 
   const id = parseUrlRef(v);
   if (id !== null) {
@@ -39,7 +45,7 @@ export function resolvePaintValue(
     return undefined;
   }
 
-  const colorString = v === 'currentColor' ? currentColor : v;
+  const colorString = vLower === 'currentcolor' ? currentColor : v;
   const rgba = cssToRgba(colorString);
   if (!rgba) return undefined;
   return { type: 'solid', color: { ...rgba, a: rgba.a * opacity } };
