@@ -3,6 +3,7 @@ import { createImageNode } from '@repo/engine/nodes';
 import type { BaseNode } from '@repo/engine/nodes';
 import { insertAtWorldPoint } from '@repo/engine/operations';
 import { parseSvg } from '@repo/engine/svg-import';
+import { SVG_MIME, isSvgFile, isImageFile, isImageMime, looksLikeSvgMarkup } from '@repo/shared';
 import type { EngineContext } from '../../core/EnginePlugin';
 import type { InteractionMode } from '../../types';
 import { BaseInputHandler } from '../InteractionLayer';
@@ -49,23 +50,19 @@ async function detectPaste(items: DataTransferItemList): Promise<Payload | null>
     if (item.kind !== 'string') continue;
     if (item.type !== 'text/plain' && item.type !== 'text/html') continue;
     const text = await new Promise<string>((res) => item.getAsString(res));
-    if (text.trimStart().startsWith('<svg')) return { kind: 'svg-text', text };
+    if (looksLikeSvgMarkup(text)) return { kind: 'svg-text', text };
   }
-  const svg = Array.from(items).find((i) => i.kind === 'file' && i.type === 'image/svg+xml')?.getAsFile();
+  const svg = Array.from(items).find((i) => i.kind === 'file' && i.type === SVG_MIME)?.getAsFile();
   if (svg) return { kind: 'svg-file', file: svg };
-  const img = Array.from(items).find((i) => i.type.startsWith('image/'))?.getAsFile();
+  const img = Array.from(items).find((i) => i.kind === 'file' && isImageMime(i.type))?.getAsFile();
   if (img) return { kind: 'image-file', file: img };
   return null;
 }
 
 /** Detect a payload from a single dropped file. */
 function detectDrop(file: File): Payload | null {
-  if (file.type === 'image/svg+xml' || file.name.toLowerCase().endsWith('.svg')) {
-    return { kind: 'svg-file', file };
-  }
-  if (file.type.startsWith('image/')) {
-    return { kind: 'image-file', file };
-  }
+  if (isSvgFile(file)) return { kind: 'svg-file', file };
+  if (isImageFile(file)) return { kind: 'image-file', file };
   return null;
 }
 
