@@ -23,6 +23,7 @@ export function createInitialTextDoc(
     textSchema.nodes.paragraph!.create({
       textAlign: preset.paragraph.textAlign,
       paragraphSpacing: preset.paragraph.paragraphSpacing,
+      paragraphIndent: preset.paragraph.paragraphIndent,
     }),
   ]);
   prosemirrorJSONToYXmlFragment(textSchema, docNode.toJSON(), fragment);
