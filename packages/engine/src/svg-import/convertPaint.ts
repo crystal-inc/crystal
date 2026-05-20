@@ -1,15 +1,24 @@
 import type { INode } from 'svgson';
 import { cssToRgba } from '@repo/paint';
-import type { Fill, Paint } from '@repo/paint';
+import type { Paint } from '@repo/paint';
 import { convertLinearGradient, convertRadialGradient } from './convertGradient';
+import { parseUrlRef } from './parseUrlRef';
 
 /**
  * Resolve an SVG paint value to an engine Paint.
- * - "none" / "" → undefined
- * - "url(#id)" → look up in defs; linearGradient/radialGradient supported
- * - solid: parsed via cssToRgba (handles currentColor too)
+ *   - `"none"` / empty                 → undefined
+ *   - `"url(#id)"` → linearGradient / radialGradient lookup in defs
+ *   - everything else                  → solid, parsed via cssToRgba
+ *     (incl. `currentColor` substitution)
  *
- * Opacity (fill-opacity * element opacity) is multiplied into the alpha.
+ * Opacity (fill-opacity * element opacity for fills,
+ * stroke-opacity * element opacity for strokes) is multiplied into the
+ * paint's alpha so downstream consumers don't need a separate channel.
+ *
+ * `elementBox` is the path's geometry bbox — only used when the paint
+ * resolves to a gradient with `gradientUnits="objectBoundingBox"`. Pass
+ * `{ width: 0, height: 0 }` if the consumer never expects gradients
+ * (e.g. text outlines).
  */
 export function resolvePaintValue(
   value: string,
@@ -21,8 +30,8 @@ export function resolvePaintValue(
   const v = value.trim();
   if (v === 'none' || v === '') return undefined;
 
-  if (v.startsWith('url(')) {
-    const id = v.replace(/^url\(#?/, '').replace(/\)$/, '');
+  const id = parseUrlRef(v);
+  if (id !== null) {
     const def = defs.get(id);
     if (!def) return undefined;
     if (def.name === 'linearGradient') return convertLinearGradient(def, elementBox, opacity);
@@ -34,21 +43,4 @@ export function resolvePaintValue(
   const rgba = cssToRgba(colorString);
   if (!rgba) return undefined;
   return { type: 'solid', color: { ...rgba, a: rgba.a * opacity } };
-}
-
-export function convertSolidPaint(value: string, opacity: number, currentColor: string): Fill | undefined {
-  const v = value.trim();
-  if (v === 'none' || v === '') return undefined;
-  if (v.startsWith('url(')) return undefined;
-
-  const colorString = v === 'currentColor' ? currentColor : v;
-  const rgba = cssToRgba(colorString);
-  if (!rgba) return undefined;
-
-  return {
-    paint: { type: 'solid', color: { ...rgba, a: rgba.a * opacity } },
-    opacity: 1,
-    visible: true,
-    blendMode: 'normal',
-  };
 }

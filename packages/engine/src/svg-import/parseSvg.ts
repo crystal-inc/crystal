@@ -3,8 +3,7 @@ import type { ParseSvgOptions, ParseSvgResult } from './types';
 import { resolveRootSize, buildRootFrame, parseViewBox, computeViewBoxTransform, parsePreserveAspectRatio } from './buildFrameNode';
 import { walk, type WalkContext } from './walker';
 import { createSkipReport } from './skipReport';
-import { resolveStyle } from './styleResolver';
-import type { InheritedStyle } from './styleResolver';
+import { resolveStyle, toInheritedStyle } from './styleResolver';
 import { relocalizeFrame } from './relocalizeFrame';
 import { parseStyleSheet, type StyleRule } from './styleSheet';
 import type { BaseNode } from '../nodes/types';
@@ -35,25 +34,16 @@ export async function parseSvg(svgString: string, opts: ParseSvgOptions = {}): P
     report.add('css-complex-selector', sel),
   );
 
-  // Seed inherited style from root <svg> presentation attributes so that
-  // descendant elements inherit fill/stroke/opacity set on the <svg> itself.
+  // Seed inherited style from root <svg> presentation attributes so descendants
+  // inherit anything declared on the <svg> itself (fill / stroke / opacity /
+  // font-family / …). Same projection the walker uses for <g>.
   const rootStyle = resolveStyle(ast.attributes, {});
-  const rootInherited: InheritedStyle = {
-    fill: rootStyle.fill,
-    stroke: rootStyle.stroke,
-    strokeWidth: rootStyle.strokeWidth,
-    opacity: rootStyle.opacity,
-    fillOpacity: rootStyle.fillOpacity,
-    strokeOpacity: rootStyle.strokeOpacity,
-    fillRule: rootStyle.fillRule,
-    currentColor: rootStyle.currentColor,
-  };
 
   const ctx: WalkContext = {
     transform: initialTransform,
     defs: collectDefs(ast),
     report,
-    inheritedStyle: rootInherited,
+    inheritedStyle: toInheritedStyle(rootStyle),
     textPlaceholders: [],
     resolvingRefs: new Set(),
     stylesheet,
@@ -85,6 +75,7 @@ export async function parseSvg(svgString: string, opts: ParseSvgOptions = {}): P
         fontSize: tp.style.fontSize,
         textAnchor: tp.style.textAnchor,
         style: tp.style,
+        defs: ctx.defs,
       });
       (tp.placeholder as { _children?: BaseNode[] })._children = outlines;
     }

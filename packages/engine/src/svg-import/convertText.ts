@@ -1,8 +1,9 @@
+import type { INode } from 'svgson';
 import { parse as parseFont, type Font, type Path as OtPath } from 'opentype.js';
 import { createNode } from '../nodes/factory';
 import type { BaseNode, PathComponent, PathVertex, SubPath } from '../nodes/types';
 import type { ResolvedStyle } from './styleResolver';
-import { convertSolidPaint } from './convertPaint';
+import { resolvePaintValue } from './convertPaint';
 import { localizePath } from './localizePath';
 
 interface TextOpts {
@@ -13,6 +14,8 @@ interface TextOpts {
   y: number;
   textAnchor: 'start' | 'middle' | 'end';
   style: ResolvedStyle;
+  /** Defs lookup so `fill="url(#g)"` on `<text>` resolves to a gradient. */
+  defs: Map<string, INode>;
 }
 
 let cachedFont: Font | null = null;
@@ -95,11 +98,17 @@ export function convertText(opts: TextOpts): BaseNode[] {
   const pathComp = otPathToPathComponent(otPath);
   const { pathComp: localized, transform } = localizePath(pathComp);
 
-  const fill = convertSolidPaint(opts.style.fill, opts.style.fillOpacity * opts.style.opacity, opts.style.currentColor);
+  const fillPaint = resolvePaintValue(
+    opts.style.fill,
+    opts.style.fillOpacity * opts.style.opacity,
+    opts.style.currentColor,
+    opts.defs,
+    { width: transform.width, height: transform.height },
+  );
   return [createNode('path', {
     transform,
     path: localized,
-    fills: { fills: fill ? [fill] : [] },
+    fills: { fills: fillPaint ? [{ paint: fillPaint, opacity: 1, visible: true, blendMode: 'normal' }] : [] },
     strokes: { strokes: [] },
   })];
 }

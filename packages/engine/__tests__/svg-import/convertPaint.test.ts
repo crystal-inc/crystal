@@ -1,48 +1,32 @@
 import { describe, it, expect } from 'vitest';
-import { convertSolidPaint, resolvePaintValue } from '../../src/svg-import/convertPaint';
+import { resolvePaintValue } from '../../src/svg-import/convertPaint';
 import { parseSync } from 'svgson';
-
-describe('convertSolidPaint', () => {
-  it('returns undefined for "none"', () => {
-    expect(convertSolidPaint('none', 1, '#000')).toBeUndefined();
-  });
-
-  it('parses hex colors', () => {
-    const fill = convertSolidPaint('#ff0000', 1, '#000');
-    expect(fill).toBeDefined();
-    expect(fill!.paint.type).toBe('solid');
-    expect((fill!.paint as any).color.r).toBeCloseTo(1, 2);
-    expect((fill!.paint as any).color.g).toBeCloseTo(0, 2);
-  });
-
-  it('resolves currentColor', () => {
-    const fill = convertSolidPaint('currentColor', 1, '#00ff00');
-    expect(fill).toBeDefined();
-    expect((fill!.paint as any).color.g).toBeCloseTo(1, 2);
-  });
-
-  it('multiplies fill-opacity into alpha', () => {
-    const fill = convertSolidPaint('#000', 0.5, '#000');
-    expect((fill!.paint as any).color.a).toBeCloseTo(0.5, 2);
-  });
-
-  it('returns undefined for url(#id) — defs lookups handled separately', () => {
-    expect(convertSolidPaint('url(#grad)', 1, '#000')).toBeUndefined();
-  });
-});
 
 describe('resolvePaintValue', () => {
   const emptyDefs = new Map();
   const elementBox = { width: 10, height: 10 };
 
-  it('returns undefined for "none"', () => {
+  it('returns undefined for "none" and empty string', () => {
     expect(resolvePaintValue('none', 1, '#000', emptyDefs, elementBox)).toBeUndefined();
+    expect(resolvePaintValue('', 1, '#000', emptyDefs, elementBox)).toBeUndefined();
   });
 
-  it('returns solid paint for hex color', () => {
+  it('parses hex colors as solid paint', () => {
     const paint = resolvePaintValue('#ff0000', 1, '#000', emptyDefs, elementBox);
     expect(paint).toBeDefined();
     expect(paint!.type).toBe('solid');
+    expect((paint as any).color.r).toBeCloseTo(1, 2);
+    expect((paint as any).color.g).toBeCloseTo(0, 2);
+  });
+
+  it('resolves `currentColor` against the supplied fallback', () => {
+    const paint = resolvePaintValue('currentColor', 1, '#00ff00', emptyDefs, elementBox);
+    expect((paint as any).color.g).toBeCloseTo(1, 2);
+  });
+
+  it('multiplies opacity into solid color alpha', () => {
+    const paint = resolvePaintValue('#000', 0.5, '#000', emptyDefs, elementBox);
+    expect((paint as any).color.a).toBeCloseTo(0.5, 2);
   });
 
   it('resolves url(#id) to linear gradient via defs', () => {
@@ -56,11 +40,5 @@ describe('resolvePaintValue', () => {
 
   it('returns undefined for url(#id) when id is not in defs', () => {
     expect(resolvePaintValue('url(#missing)', 1, '#000', emptyDefs, elementBox)).toBeUndefined();
-  });
-
-  it('multiplies opacity into solid color alpha', () => {
-    const paint = resolvePaintValue('#000', 0.5, '#000', emptyDefs, elementBox);
-    expect(paint).toBeDefined();
-    expect((paint as any).color.a).toBeCloseTo(0.5, 2);
   });
 });
