@@ -65,6 +65,23 @@ export function isInertContainer(node: BaseNode): boolean {
 }
 
 /**
+ * Capability predicate: does this node type allow inline text editing?
+ *
+ * Reads `getEditingConfig(node).textEditable` — the canonical typeConfig flag.
+ * Today only `'text'` returns true; other node types (rect, frame, …) are
+ * false. Null-safe so call sites can pass `graph.getNode(id)` directly.
+ *
+ * This is a CAPABILITY check, not a runtime state check. Use this when
+ * asking "can this node be text-edited?" — typically before triggering
+ * `enterEditing`, or to gate UI affordances (double-click handlers, edit
+ * action items). For "is this node currently being edited?", combine with
+ * the editing-state lookup (see `isTextEditingActive` in scene/editingState).
+ */
+export function isTextEditable(node: BaseNode | null | undefined): boolean {
+  return !!node && getEditingConfig(node).textEditable;
+}
+
+/**
  * Convenience wrapper around `canAcceptChild` that wires the graph as the
  * source of ancestor + descendant getters. Prefer this over `canAcceptChild`
  * whenever you have a graph in scope — it ensures cycle-prevention and other
