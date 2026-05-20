@@ -30,17 +30,13 @@ export function relocalizeFrame(frame: BaseNode): void {
 
   if (frame.type !== 'frame') return;
 
-  let minX = Infinity;
-  let minY = Infinity;
-  let maxX = -Infinity;
-  let maxY = -Infinity;
-
+  let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
   for (const c of children) {
     const ct = c.components.transform;
-    if (ct.x < minX) minX = ct.x;
-    if (ct.y < minY) minY = ct.y;
-    if (ct.x + ct.width > maxX) maxX = ct.x + ct.width;
-    if (ct.y + ct.height > maxY) maxY = ct.y + ct.height;
+    minX = Math.min(minX, ct.x);
+    minY = Math.min(minY, ct.y);
+    maxX = Math.max(maxX, ct.x + ct.width);
+    maxY = Math.max(maxY, ct.y + ct.height);
   }
   if (!Number.isFinite(minX)) return;
 
@@ -48,23 +44,18 @@ export function relocalizeFrame(frame: BaseNode): void {
   const t = frame.components.transform;
   if (minX === 0 && minY === 0 && maxX === t.width && maxY === t.height) return;
 
-  const dx = minX;
-  const dy = minY;
   // Absorb the offset into the outer transform; shift children to local
   // (0,0)-anchored coords. The net absolute position of every descendant
   // vertex is unchanged.
   frame.components.transform = {
     ...t,
-    x: t.x + dx,
-    y: t.y + dy,
+    x: t.x + minX,
+    y: t.y + minY,
     width: maxX - minX,
     height: maxY - minY,
   };
   for (const c of children) {
-    c.components.transform = {
-      ...c.components.transform,
-      x: c.components.transform.x - dx,
-      y: c.components.transform.y - dy,
-    };
+    const ct = c.components.transform;
+    c.components.transform = { ...ct, x: ct.x - minX, y: ct.y - minY };
   }
 }
