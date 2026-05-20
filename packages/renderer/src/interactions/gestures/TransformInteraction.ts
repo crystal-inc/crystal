@@ -451,10 +451,6 @@ export class TransformInteraction implements CanvasInteraction {
 
     if (newMode) {
       this.context.state.updateComponent(nodeId, 'text', { autoResize: newMode });
-      // Trigger dimension recalculation for auto modes
-      if (newMode !== 'fixed') {
-        this.context.textEditing?.resizeToFit(nodeId);
-      }
     }
   }
 

@@ -22,7 +22,6 @@ export class SelectionHandler extends BaseInputHandler {
   private lastPointerDownTime = 0;
   private lastPointerDownNodeId: string | null = null;
   private clickCount = 0;
-  private isDraggingText = false;
 
   isActiveInMode(mode: InteractionMode): boolean { return mode === 'select' || mode === 'pathEdit'; }
 
@@ -85,23 +84,15 @@ export class SelectionHandler extends BaseInputHandler {
     // Single click → bubble up to ComponentSet. Double click → raw hit (enter component).
     const hitNodeId = this.clickCount >= 2 ? rawHitId : resolvedHitId;
 
-    // If click is inside the currently-edited text node
-    if (editingState.nodeId && hitNodeId === editingState.nodeId && textEditing) {
-      event.preventDefault();
-      if (this.clickCount === 3) {
-        textEditing.handleTripleClick(worldPoint.x, worldPoint.y);
-      } else if (this.clickCount === 2) {
-        textEditing.handleDoubleClickWord(worldPoint.x, worldPoint.y);
-      } else {
-        textEditing.handlePointerDown(worldPoint.x, worldPoint.y);
-        this.isDraggingText = true;
-      }
-      return;
-    }
-
-    // Click outside edited node — exit editing
+    // Click outside edited node — exit editing.
+    // Clicks inside the edited node are handled natively by the PM EditorView overlay.
     if (editingState.nodeId && hitNodeId !== editingState.nodeId) {
       textEditing?.exitEditing();
+    }
+
+    // If already editing this node, let the PM EditorView overlay handle the click natively.
+    if (editingState.nodeId && hitNodeId === editingState.nodeId) {
+      return;
     }
 
     // Double-click: select the inner node (enters component) + handle text/path editing
@@ -137,11 +128,6 @@ export class SelectionHandler extends BaseInputHandler {
       viewport,
     );
 
-    if (this.isDraggingText) {
-      this.context.textEditing?.handlePointerDrag(worldPoint.x, worldPoint.y);
-      return;
-    }
-
     if (this.activeInteraction) {
       this.activeInteraction.onPointerMove(event, worldPoint, canvasRect);
       return;
@@ -152,11 +138,6 @@ export class SelectionHandler extends BaseInputHandler {
   }
 
   onPointerUp(event: PointerEvent, _canvas: HTMLCanvasElement): void {
-    if (this.isDraggingText) {
-      this.context.textEditing?.handlePointerUp();
-      this.isDraggingText = false;
-      return;
-    }
     this.activeInteraction?.onPointerUp(event);
     this.activeInteraction = null;
   }
