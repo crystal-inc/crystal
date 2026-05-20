@@ -1,6 +1,7 @@
 import * as Y from 'yjs';
 import { yXmlFragmentToProsemirrorJSON } from 'y-prosemirror';
 import { textSchema } from '@repo/engine/nodes/text/schema';
+import { listPrefixFor } from './listRendering';
 
 export interface LayoutRun {
   text: string;
@@ -64,7 +65,7 @@ export function layoutTextDoc(
   let totalHeight = 0;
   let maxLineWidth = 0;
 
-  walkBlocks(json, [], (block) => {
+  walkBlocks(json, [], (block, ancestors) => {
     if (block.type !== 'paragraph') return;
     const runs: LayoutRun[] = [];
     for (const child of block.content ?? []) {
@@ -93,13 +94,33 @@ export function layoutTextDoc(
     }
     const lineWidth = runs.reduce((sum, r) => sum + r.width, 0);
     const lineHeight = runs.reduce((max, r) => Math.max(max, r.height), 16);
+
+    const parentListItem = [...ancestors].reverse().find((a) => a.type === 'list_item');
+    const parentList = [...ancestors]
+      .reverse()
+      .find((a) => a.type === 'bullet_list' || a.type === 'ordered_list');
+    let listPrefix: { glyph: string; indent: number } | null = null;
+    if (parentListItem && parentList) {
+      const siblings = parentList.content ?? [];
+      const itemIndex = siblings.indexOf(parentListItem);
+      const level =
+        ancestors.filter((a) => a.type === 'bullet_list' || a.type === 'ordered_list').length - 1;
+      listPrefix = listPrefixFor({
+        listType: parentList.type === 'bullet_list' ? 'bullet' : 'ordered',
+        bulletStyle: parentList.attrs?.bulletStyle as 'dot' | 'dash' | 'circle' | undefined,
+        itemIndex,
+        orderedStart: parentList.attrs?.order as number | undefined,
+        level,
+      });
+    }
+
     lines.push({
       runs,
       width: lineWidth,
       height: lineHeight,
       baseline: lineHeight * 0.8,
       paragraphIndex,
-      listPrefix: null,
+      listPrefix,
     });
     totalHeight += lineHeight;
     maxLineWidth = Math.max(maxLineWidth, lineWidth);
