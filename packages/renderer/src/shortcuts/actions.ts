@@ -109,9 +109,20 @@ export function handleCopy(context: EngineContext): void {
   clipboardNodeIds = [...selectedIds];
 }
 
-/** Paste nodes from internal clipboard. Variant → instance, ComponentSet → deep clone, others → deep clone. */
-export function handlePaste(context: EngineContext): void {
+/**
+ * Paste nodes from the internal clipboard. Variant → instance,
+ * ComponentSet → deep clone, others → deep clone.
+ *
+ * When the internal clipboard is empty, returns WITHOUT calling
+ * `e.preventDefault()` — that lets the browser dispatch the subsequent
+ * `paste` event, which the `ClipboardHandler` picks up to place
+ * external-clipboard content (SVG markup, image files, etc.). The
+ * shortcut entry for `v: mod` has `preventDefault: false` precisely so
+ * we can defer the decision here.
+ */
+export function handlePaste(context: EngineContext, _key: string, e: KeyboardEvent): void {
   if (clipboardNodeIds.length === 0) return;
+  e.preventDefault();
   const graph = context.state.getGraph();
   const newIds: string[] = [];
 
