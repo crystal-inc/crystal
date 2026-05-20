@@ -2,7 +2,7 @@ import type { InsertNodeAtPointInput, OperationResult } from '@repo/workspace/su
 import type { NodeId } from '@repo/engine/nodes';
 import { createNode } from '@repo/engine/nodes';
 import { insertAtWorldPoint } from '@repo/engine/operations';
-import { useSceneStore, requireGraph } from '@/features/editor/core/stores/scene';
+import { requireGraph } from '@/features/editor/core/stores/scene';
 import { getCurrentDoc } from '@/features/editor/core/engine/currentDoc';
 
 /**
@@ -21,10 +21,6 @@ async function _insertNodeAtPoint(input: InsertNodeAtPointInput): Promise<Operat
     if (transient) (realized as { _children?: unknown })._children = transient;
 
     const nodeId = insertAtWorldPoint(graph, realized, input.worldX, input.worldY);
-    // Pull the scene-store handle through to keep its derived caches in sync.
-    // `graph.addNode` (called inside `insertAtWorldPoint`) is the same instance
-    // backing the Zustand store, so no explicit store update is needed.
-    useSceneStore.getState();
     return { ok: true, data: { nodeId: nodeId as NodeId } };
   } catch (e) {
     return { ok: false, error: { code: 'insert-at-point-failed', message: e instanceof Error ? e.message : String(e) } };

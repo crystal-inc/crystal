@@ -146,10 +146,6 @@ export function createStateProvider(): CanvasStateProvider {
     setActiveTool: (tool) => useToolStore.getState().setTool(tool as any),
     setActiveSubTool: (tool, subTool) =>
       useToolStore.getState().setSubTool(tool as any, subTool),
-    setPendingDrop: (_drop) => {
-      // The renderer handles file placement directly (ClipboardHandler);
-      // this adapter slot exists for interface symmetry.
-    },
     setCursor: () => {
       // Canvas manages cursor directly via CSS on the canvas element.
     },
