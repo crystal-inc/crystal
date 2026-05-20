@@ -2,7 +2,7 @@ import type { INode } from 'svgson';
 import { createNode } from '../nodes/factory';
 import type { BaseNode, PathComponent } from '../nodes/types';
 import type { InheritedStyle, ResolvedStyle } from './styleResolver';
-import { resolveStyle } from './styleResolver';
+import { resolveStyle, toInheritedStyle } from './styleResolver';
 import { resolvePaintValue } from './convertPaint';
 import type { SubPath } from '../nodes/types';
 import { convertPathD } from './convertPath';
@@ -15,11 +15,12 @@ import { applyClipPath } from './applyClipPath';
 import { localizePath } from './localizePath';
 import type { StyleRule } from './styleSheet';
 import { matchDeclarations, classesOf } from './styleSheet';
+import { parseUrlRef } from './parseUrlRef';
 
 export interface WalkContext {
   /** Accumulated SVG transform string (composed left-to-right by concatenation). */
   transform: string;
-  /** Defs lookup table (filled in later tasks). */
+  /** Element-id → element lookup; backs `<use>` and `url(#id)` paint / filter / clip-path refs. */
   defs: Map<string, INode>;
   /** Skip report builder. */
   report: SkipReportBuilder;
@@ -89,20 +90,7 @@ function walkOne(node: INode, ctx: WalkContext): BaseNode[] | null {
       return [pathNodeFromD(d, transform, style, ctx.defs, effects, node, ctx)];
     }
     case 'g': {
-      const inheritedStyle: InheritedStyle = {
-        fill: style.fill,
-        stroke: style.stroke,
-        strokeWidth: style.strokeWidth,
-        opacity: style.opacity,
-        fillOpacity: style.fillOpacity,
-        strokeOpacity: style.strokeOpacity,
-        fillRule: style.fillRule,
-        currentColor: style.currentColor,
-        fontFamily: style.fontFamily,
-        fontSize: style.fontSize,
-        textAnchor: style.textAnchor,
-      };
-      const groupChildren = walk(node, { ...ctx, transform, inheritedStyle });
+      const groupChildren = walk(node, { ...ctx, transform, inheritedStyle: toInheritedStyle(style) });
       // TODO(svg-import): once the engine gains a 'group' node type, emit
       // `createNode('group', ...)` here instead of a frame. SVG <g> is
       // semantically a pure grouping primitive (no fill, no clip) — using
@@ -184,9 +172,8 @@ function walkOne(node: INode, ctx: WalkContext): BaseNode[] | null {
 }
 
 function resolveElementFilter(node: INode, ctx: WalkContext): Effect[] {
-  const filterRef = node.attributes.filter ?? '';
-  if (!filterRef.startsWith('url(')) return [];
-  const id = filterRef.replace(/^url\(#?/, '').replace(/\)$/, '');
+  const id = parseUrlRef(node.attributes.filter);
+  if (!id) return [];
   const def = ctx.defs.get(id);
   if (!def || def.name !== 'filter') return [];
   return parseFilter(def, ctx.report);
@@ -212,9 +199,8 @@ function applyClipPathIfPresent(
   ctx: WalkContext,
   accumulatedTransform: string,
 ): PathComponent {
-  const ref = node.attributes['clip-path'] ?? '';
-  if (!ref.startsWith('url(')) return pathComp;
-  const id = ref.replace(/^url\(#?/, '').replace(/\)$/, '');
+  const id = parseUrlRef(node.attributes['clip-path']);
+  if (!id) return pathComp;
   const clipDef = ctx.defs.get(id);
   if (!clipDef || clipDef.name !== 'clipPath') return pathComp;
   return applyClipPath(pathComp, clipDef, accumulatedTransform);

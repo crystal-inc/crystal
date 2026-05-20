@@ -2,6 +2,27 @@ import { parseDeclarations } from './cssDeclarations';
 
 export type TextAnchor = 'start' | 'middle' | 'end';
 
+/**
+ * Project a `ResolvedStyle` onto an `InheritedStyle` — i.e. the subset of
+ * fields children read off the parent chain. Used wherever a container
+ * (`<svg>`, `<g>`) needs to seed its descendants' inheritance scope.
+ */
+export function toInheritedStyle(s: ResolvedStyle): InheritedStyle {
+  return {
+    fill: s.fill,
+    stroke: s.stroke,
+    strokeWidth: s.strokeWidth,
+    opacity: s.opacity,
+    fillOpacity: s.fillOpacity,
+    strokeOpacity: s.strokeOpacity,
+    fillRule: s.fillRule,
+    currentColor: s.currentColor,
+    fontFamily: s.fontFamily,
+    fontSize: s.fontSize,
+    textAnchor: s.textAnchor,
+  };
+}
+
 export interface ResolvedStyle {
   /** Raw fill value — keyword (`none`, `currentColor`), color string, or `url(#id)`. */
   fill: string;
