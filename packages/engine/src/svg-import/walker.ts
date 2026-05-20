@@ -1,6 +1,7 @@
 import type { INode } from 'svgson';
 import { createNode } from '../nodes/factory';
 import type { BaseNode, PathComponent } from '../nodes/types';
+import { computeSubPathsBounds } from '../paths/geometry';
 import type { InheritedStyle, ResolvedStyle } from './styleResolver';
 import { resolveStyle, toInheritedStyle } from './styleResolver';
 import { resolvePaintValue } from './convertPaint';
@@ -174,15 +175,8 @@ function resolveElementFilter(node: INode, ctx: WalkContext): Effect[] {
 }
 
 function bboxOfSubPaths(subPaths: SubPath[]): { width: number; height: number } {
-  let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
-  for (const sp of subPaths) {
-    for (const v of sp.vertices) {
-      minX = Math.min(minX, v.x);
-      maxX = Math.max(maxX, v.x);
-      minY = Math.min(minY, v.y);
-      maxY = Math.max(maxY, v.y);
-    }
-  }
+  const { minX, minY, maxX, maxY } = computeSubPathsBounds(subPaths);
+  // Empty subpath list — degenerate but valid (e.g. <path d=""/>).
   if (!Number.isFinite(minX)) return { width: 0, height: 0 };
   return { width: maxX - minX, height: maxY - minY };
 }
