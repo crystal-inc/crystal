@@ -75,6 +75,23 @@ function n(v: string | undefined, fallback: number): number {
 }
 
 /**
+ * Pick a CSS keyword value with case-insensitive matching against an
+ * allowed set, falling back to a default when the raw value is unknown.
+ *
+ * Per CSS spec all keyword values are case-insensitive — `fill-rule="EVENODD"`
+ * is valid SVG and browsers render it correctly. This helper normalises
+ * the comparison so consumers can keep their accepted-values set in
+ * canonical lowercase form without worrying about input casing.
+ */
+function pickEnum<T extends string>(raw: string, allowed: ReadonlySet<T>, fallback: T): T {
+  const lower = raw.toLowerCase() as T;
+  return allowed.has(lower) ? lower : fallback;
+}
+
+const TEXT_ANCHORS: ReadonlySet<TextAnchor> = new Set(['start', 'middle', 'end']);
+const FILL_RULES: ReadonlySet<ResolvedStyle['fillRule']> = new Set(['nonzero', 'evenodd']);
+
+/**
  * Resolve the style of one SVG element given its presentation attributes,
  * an optional stylesheet-derived declaration bag, and the inherited style
  * from the parent chain.
@@ -95,22 +112,21 @@ export function resolveStyle(
   const pick = (key: string, fallback: string): string =>
     inline[key] ?? attrs[key] ?? stylesheet[key] ?? fallback;
 
-  const currentColor = inherited.currentColor ?? attrs.color ?? DEFAULTS.currentColor;
+  // `color` follows the same inline > attr > stylesheet > inherited > default
+  // precedence as the other slots — `pick` it so `style="color: red"` and
+  // a `<style>.cls { color: red }` rule both seed `currentColor` correctly.
+  const currentColor = pick('color', inherited.currentColor ?? DEFAULTS.currentColor);
 
-  // CSS-derived presentation attributes use case-insensitive keyword
-  // matching per the CSS spec (and browsers honour it for SVG too —
-  // `fill-rule="EVENODD"` renders correctly in Chrome / Firefox). The
-  // inherited side is already normalised by a previous resolveStyle
-  // call, so lowercasing here is enough.
-  const textAnchorRaw = pick('text-anchor', inherited.textAnchor ?? DEFAULTS.textAnchor).toLowerCase();
-  const textAnchor: TextAnchor =
-    textAnchorRaw === 'middle' || textAnchorRaw === 'end' ? textAnchorRaw : 'start';
-
-  // Validate fill-rule against the engine's `'nonzero' | 'evenodd'` union
-  // — a raw `pick` + cast would let any garbage string leak into
-  // `PathComponent.fillRule` and break the invariant downstream.
-  const fillRuleRaw = pick('fill-rule', inherited.fillRule ?? DEFAULTS.fillRule).toLowerCase();
-  const fillRule: ResolvedStyle['fillRule'] = fillRuleRaw === 'evenodd' ? 'evenodd' : 'nonzero';
+  const textAnchor = pickEnum(
+    pick('text-anchor', inherited.textAnchor ?? DEFAULTS.textAnchor),
+    TEXT_ANCHORS,
+    'start',
+  );
+  const fillRule = pickEnum(
+    pick('fill-rule', inherited.fillRule ?? DEFAULTS.fillRule),
+    FILL_RULES,
+    'nonzero',
+  );
 
   return {
     fill: pick('fill', inherited.fill ?? DEFAULTS.fill),
