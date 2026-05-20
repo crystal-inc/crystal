@@ -68,21 +68,24 @@ export async function parseSvg(svgString: string, opts: ParseSvgOptions = {}): P
   if (ctx.textPlaceholders.length > 0) {
     const { convertText } = await import('./convertText');
     for (const tp of ctx.textPlaceholders) {
-      const family = tp.textNode.attributes['font-family'] ?? 'Inter';
-      const fontBytes = opts.fontResolver ? await opts.fontResolver(family) : null;
+      const fontBytes = opts.fontResolver ? await opts.fontResolver(tp.style.fontFamily) : null;
       if (!fontBytes) {
-        report.add('text-without-font', family);
+        report.add('text-without-font', tp.style.fontFamily);
         continue;
       }
       const text = (tp.textNode.children ?? []).map((c) => (c.type === 'text' ? c.value : '')).join('');
       const x = parseFloat(tp.textNode.attributes.x ?? '0');
       const y = parseFloat(tp.textNode.attributes.y ?? '0');
-      const fontSize = parseFloat(tp.textNode.attributes['font-size'] ?? '16');
-      const textAnchorRaw = tp.textNode.attributes['text-anchor'] ?? 'start';
-      const textAnchor: 'start' | 'middle' | 'end' =
-        textAnchorRaw === 'middle' || textAnchorRaw === 'end' ? textAnchorRaw : 'start';
 
-      const outlines = convertText({ fontBytes, text, x, y, fontSize, textAnchor, style: tp.style });
+      const outlines = convertText({
+        fontBytes,
+        text,
+        x,
+        y,
+        fontSize: tp.style.fontSize,
+        textAnchor: tp.style.textAnchor,
+        style: tp.style,
+      });
       (tp.placeholder as { _children?: BaseNode[] })._children = outlines;
     }
   }

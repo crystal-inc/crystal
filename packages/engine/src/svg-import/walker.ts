@@ -98,6 +98,9 @@ function walkOne(node: INode, ctx: WalkContext): BaseNode[] | null {
         strokeOpacity: style.strokeOpacity,
         fillRule: style.fillRule,
         currentColor: style.currentColor,
+        fontFamily: style.fontFamily,
+        fontSize: style.fontSize,
+        textAnchor: style.textAnchor,
       };
       const groupChildren = walk(node, { ...ctx, transform, inheritedStyle });
       // TODO(svg-import): once the engine gains a 'group' node type, emit

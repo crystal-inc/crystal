@@ -1,5 +1,7 @@
 import { parseDeclarations } from './cssDeclarations';
 
+export type TextAnchor = 'start' | 'middle' | 'end';
+
 export interface ResolvedStyle {
   /** Raw fill value — keyword (`none`, `currentColor`), color string, or `url(#id)`. */
   fill: string;
@@ -10,6 +12,10 @@ export interface ResolvedStyle {
   fillOpacity: number;
   strokeOpacity: number;
   currentColor: string;
+  /** CSS-inherited font props (used by `<text>` resolution; ignored elsewhere). */
+  fontFamily: string;
+  fontSize: number;
+  textAnchor: TextAnchor;
 }
 
 export interface InheritedStyle {
@@ -21,6 +27,9 @@ export interface InheritedStyle {
   strokeOpacity?: number;
   fillRule?: 'nonzero' | 'evenodd';
   currentColor?: string;
+  fontFamily?: string;
+  fontSize?: number;
+  textAnchor?: TextAnchor;
 }
 
 const DEFAULTS: ResolvedStyle = {
@@ -32,6 +41,9 @@ const DEFAULTS: ResolvedStyle = {
   fillOpacity: 1,
   strokeOpacity: 1,
   currentColor: '#000',
+  fontFamily: 'Inter',
+  fontSize: 16,
+  textAnchor: 'start',
 };
 
 function n(v: string | undefined, fallback: number): number {
@@ -63,6 +75,10 @@ export function resolveStyle(
 
   const currentColor = inherited.currentColor ?? attrs.color ?? DEFAULTS.currentColor;
 
+  const textAnchorRaw = pick('text-anchor', inherited.textAnchor ?? DEFAULTS.textAnchor);
+  const textAnchor: TextAnchor =
+    textAnchorRaw === 'middle' || textAnchorRaw === 'end' ? textAnchorRaw : 'start';
+
   return {
     fill: pick('fill', inherited.fill ?? DEFAULTS.fill),
     stroke: pick('stroke', inherited.stroke ?? DEFAULTS.stroke),
@@ -84,5 +100,11 @@ export function resolveStyle(
       inherited.strokeOpacity ?? DEFAULTS.strokeOpacity,
     ),
     currentColor,
+    fontFamily: pick('font-family', inherited.fontFamily ?? DEFAULTS.fontFamily),
+    fontSize: n(
+      inline['font-size'] ?? attrs['font-size'] ?? stylesheet['font-size'],
+      inherited.fontSize ?? DEFAULTS.fontSize,
+    ),
+    textAnchor,
   };
 }
