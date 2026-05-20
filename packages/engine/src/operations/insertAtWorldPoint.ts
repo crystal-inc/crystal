@@ -3,6 +3,7 @@ import type { BaseNode } from '../nodes/types';
 import { findFrameAtPoint } from '../scene/hierarchy';
 import { getParentWorldOffset } from '../geometry/worldTransform';
 import { attachTransientChildren } from '../svg-import/attachTransientChildren';
+import { cloneTransientSubtree } from '../svg-import/cloneTransientSubtree';
 import { maybeAbsorbAfterPlace } from './absorbOverlappingNodes';
 
 export interface InsertAtWorldPointOptions {
@@ -73,6 +74,17 @@ export function insertAtWorldPoint(
   }
 
   if (!opts.skipTransientChildren) {
+    // Clone the transient subtree with fresh ids before attaching. Callers
+    // that hold parsed trees in state (`pendingDrop`, AI retries) may pass
+    // the same source tree multiple times — without cloning, the second
+    // attach would call `graph.addNode` with ids already present in the
+    // graph and crash. Cloning makes every insert produce its own copy.
+    const transient = (node as { _children?: BaseNode[] })._children;
+    if (transient && transient.length > 0) {
+      (node as { _children?: BaseNode[] })._children = transient.map((c) =>
+        cloneTransientSubtree(c, node.id),
+      );
+    }
     attachTransientChildren(graph, node, node.id);
   }
   if (!opts.skipAbsorb) {
