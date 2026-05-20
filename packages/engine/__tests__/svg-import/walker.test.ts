@@ -35,3 +35,36 @@ describe('walker — primitives', () => {
     expect((tree as any)._children).toHaveLength(1);
   });
 });
+
+describe('walker — groups', () => {
+  it('<g transform> bakes into descendant geometry', async () => {
+    const svg = `<svg viewBox="0 0 100 100">
+      <g transform="translate(50 50)">
+        <path d="M 0 0 L 10 0" />
+      </g>
+    </svg>`;
+    const { tree } = await parseSvg(svg);
+    const children = (tree as any)._children;
+    expect(children).toHaveLength(1);
+    const groupFrame = children[0];
+    expect(groupFrame.type).toBe('frame');
+    expect((groupFrame as any)._children).toHaveLength(1);
+    const path = (groupFrame as any)._children[0];
+    expect(path.type).toBe('path');
+    expect(path.components.path.subPaths[0].vertices[0]).toMatchObject({ x: 50, y: 50 });
+    expect(path.components.path.subPaths[0].vertices[1]).toMatchObject({ x: 60, y: 50 });
+  });
+
+  it('nested groups compose transforms', async () => {
+    const svg = `<svg viewBox="0 0 100 100">
+      <g transform="translate(10 0)">
+        <g transform="translate(0 20)">
+          <path d="M 0 0 L 5 0" />
+        </g>
+      </g>
+    </svg>`;
+    const { tree } = await parseSvg(svg);
+    const path = (((tree as any)._children[0] as any)._children[0] as any)._children[0];
+    expect(path.components.path.subPaths[0].vertices[0]).toMatchObject({ x: 10, y: 20 });
+  });
+});

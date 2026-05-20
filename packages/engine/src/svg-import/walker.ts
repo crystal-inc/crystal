@@ -52,6 +52,16 @@ function walkOne(node: INode, ctx: WalkContext): BaseNode[] | null {
       if (!d) return null;
       return [pathNodeFromD(d, transform)];
     }
+    case 'g': {
+      const groupChildren = walk(node, { ...ctx, transform });
+      const groupFrame = createNode('frame', {
+        transform: { x: 0, y: 0, width: 0, height: 0, rotation: 0 },
+        children: { clipContent: false },
+        fills: { fills: [] },
+      });
+      (groupFrame as { _children?: BaseNode[] })._children = groupChildren;
+      return [groupFrame];
+    }
     case 'defs':
       return null;
     case 'mask':
