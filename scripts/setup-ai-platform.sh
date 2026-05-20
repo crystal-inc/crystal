@@ -7,11 +7,11 @@ set -euo pipefail
 # multiple times.
 #
 # Usage:
-#   bash scripts/setup-ai-platform.sh            # default — reconcile state only
-#                                                # (fast; called by postinstall + hooks)
-#   bash scripts/setup-ai-platform.sh --install  # reconcile + run pnpm install
-#                                                # (slow; first-time setup after clone)
-#   bash scripts/setup-ai-platform.sh --help     # print this usage
+#   bash scripts/setup-ai-platform.sh              # reconcile state only (fast)
+#                                                  #   default; called by postinstall + hooks
+#   bash scripts/setup-ai-platform.sh --bootstrap  # reconcile + run pnpm install (slow)
+#                                                  #   first-time setup after a fresh clone
+#   bash scripts/setup-ai-platform.sh --help       # print this usage
 
 SUBMODULE_PATH=".private/glaze-ai"
 SYMLINK_PATH="packages/ai"
@@ -109,7 +109,7 @@ case "${1:-}" in
     # Default — reconcile state only. Frequent path (postinstall + hooks).
     bootstrap_core
     ;;
-  --install)
+  --bootstrap)
     # First-time setup — reconcile + install all workspace deps.
     bootstrap_core
     echo "→ Running pnpm install"
@@ -125,7 +125,7 @@ case "${1:-}" in
     ;;
   *)
     echo "Unknown argument: $1" >&2
-    echo "Usage: $0 [--install|--help]" >&2
+    echo "Usage: $0 [--bootstrap|--help]" >&2
     exit 1
     ;;
 esac
