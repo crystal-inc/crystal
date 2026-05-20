@@ -11,11 +11,26 @@ import { parseDeclarations } from './cssDeclarations';
  *   - `*`          (universal)
  *   - comma lists  (`.a, .b { ... }`)
  *
- * Anything more involved — descendant combinators, attribute selectors,
- * pseudo-classes, @-rules — is reported via the `onComplex` callback and
- * skipped. Specificity is not modelled: matched rules are merged in source
- * order with last-write-wins, which is good enough for the icon-export
- * stylesheets that motivate this parser.
+ * Selectors that don't fit the above shapes (descendant combinators,
+ * attribute selectors, pseudo-classes, …) get surfaced through the
+ * `onComplex` callback and their rule is dropped.
+ *
+ * Specificity is not modelled: matched rules are merged in source order
+ * with last-write-wins. Good enough for the icon-export stylesheets that
+ * motivate this parser.
+ *
+ * Known limitation — @-rules:
+ *   The regex tokeniser only matches innermost `{…}` blocks (the body
+ *   pattern excludes braces), so:
+ *     - bare @-rules like `@import url(…);` don't match anything and
+ *       silently disappear,
+ *     - block @-rules like `@media (…) { .a { fill: red } }` aren't
+ *       matched at the outer level (the body contains nested braces),
+ *       but the inner simple rule (`.a { … }`) IS matched and applies
+ *       unconditionally — the media-query gate is lost.
+ *   Neither path goes through `onComplex`. Acceptable for icon SVGs
+ *   where @-rules are rare and rarely change geometry; proper @-block
+ *   skipping needs a real CSS tokeniser, out of scope here.
  */
 
 export type SimpleSelector =

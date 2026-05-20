@@ -44,10 +44,13 @@ describe('parseStyleSheet', () => {
     expect(rules).toHaveLength(0);
   });
 
-  it('drops @-rules entirely', () => {
+  it('@-rules with nested blocks leak their inner rules (known limitation)', () => {
+    // Regex matches innermost `{…}` blocks only — for `@media (…) { .a { … } }`
+    // the outer block isn't captured (its body contains nested braces), but
+    // the inner `.a { … }` is matched as a standalone rule. The media query
+    // is silently lost. Documented in parseStyleSheet's docstring; proper
+    // @-block skipping would need a real CSS tokeniser, out of scope.
     const rules = parseStyleSheet('@media (min-width: 0) { .a { fill: red; } } .b { fill: blue; }');
-    // Outer @media block has an inner brace pair, so the outer block has no body declarations.
-    // The inner `.a { fill: red; }` block is then matched as a standalone rule.
     expect(rules.map((r) => r.declarations)).toContainEqual({ fill: 'red' });
     expect(rules.map((r) => r.declarations)).toContainEqual({ fill: 'blue' });
   });
