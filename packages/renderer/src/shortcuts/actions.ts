@@ -8,6 +8,28 @@ import { maybeAbsorbAfterPlace } from '@repo/engine/operations';
 
 import type { EngineContext } from '../core/EnginePlugin';
 
+/**
+ * In-memory clipboard for canvas-node copy. The system clipboard is
+ * actively cleared on canvas copy (see `ClipboardHandler.onCopy`), so it
+ * can't carry our node IDs — we keep them here. Paste falls back to this
+ * buffer whenever the OS clipboard has no usable external content.
+ *
+ * TODO(text-node): once canvas text nodes ship, copying one writes its
+ * text content to the OS clipboard (text/plain) so external apps can
+ * paste it. Multi-element copy + SVG export to text/html is also a
+ * future step. Until then, copying canvas elements means
+ * "internal-only" — pasting into another app gets nothing useful.
+ */
+let internalClipboard: string[] = [];
+
+export function setInternalClipboard(ids: readonly string[]): void {
+  internalClipboard = [...ids];
+}
+
+export function getInternalClipboard(): readonly string[] {
+  return internalClipboard;
+}
+
 /** Enter text editing mode on selected text node. */
 export function handleEnterEditing(context: EngineContext): void {
   const { selectedIds } = context.state.getSelection();
