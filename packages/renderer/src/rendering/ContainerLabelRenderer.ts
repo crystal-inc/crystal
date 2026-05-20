@@ -3,7 +3,12 @@ import { getDisplayConfig } from '@repo/engine/nodes';
 import type { EngineContext } from '../core/EnginePlugin';
 import { BaseRenderer } from './RenderingLayer';
 import type { DirtyFlags } from '../types';
-import { CONTAINER_LABEL_COLOR_LIGHT, CONTAINER_LABEL_GAP_PX } from '../config';
+import {
+  CONTAINER_LABEL_COLOR_LIGHT,
+  CONTAINER_LABEL_COLOR_DARK,
+  CONTAINER_LABEL_GAP_PX,
+  CONTAINER_LABEL_HOVER_ALPHA,
+} from '../config';
 import { computeContainerLabelLayout, eligibleForLabel } from './helpers/containerLabelLayout';
 import { getEffectiveWorldTransform, getEffectiveLocalSize } from '../core/effectiveTransform';
 
@@ -38,8 +43,9 @@ export class ContainerLabelRenderer extends BaseRenderer {
     const graph = this.context.state.getGraph();
     const nodes = graph.getAllNodes();
     const viewport = this.context.state.getViewport();
-    const { selectedIds } = this.context.state.getSelection();
-    const { selectionColor } = this.context.state.getTheme();
+    const { selectedIds, hoveredId } = this.context.state.getSelection();
+    const { selectionColor, theme } = this.context.state.getTheme();
+    const defaultColor = theme === 'dark' ? CONTAINER_LABEL_COLOR_DARK : CONTAINER_LABEL_COLOR_LIGHT;
 
     const seen = new Set<string>();
     for (const [id, node] of nodes) {
@@ -52,7 +58,7 @@ export class ContainerLabelRenderer extends BaseRenderer {
           text: node.name,
           style: new TextStyle({
             fontSize: getDisplayConfig(node).containerLabelFontSizePx,
-            fill: CONTAINER_LABEL_COLOR_LIGHT,
+            fill: defaultColor,
             fontFamily: 'Inter, sans-serif',
           }),
         });
@@ -71,7 +77,11 @@ export class ContainerLabelRenderer extends BaseRenderer {
       text.x = layout.x;
       text.y = layout.y;
 
-      const fill = selectedIds.has(id) ? selectionColor : CONTAINER_LABEL_COLOR_LIGHT;
+      const isSelected = selectedIds.has(id);
+      const isHovered = hoveredId === id;
+      const fill = isSelected || isHovered ? selectionColor : defaultColor;
+      text.alpha = !isSelected && isHovered ? CONTAINER_LABEL_HOVER_ALPHA : 1;
+
       const fontSize = getDisplayConfig(node).containerLabelFontSizePx;
       const currentStyle = text.style as TextStyle;
       if (currentStyle.fill !== fill || currentStyle.fontSize !== fontSize) {
