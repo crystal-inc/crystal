@@ -98,7 +98,7 @@ export function PrimaryPropertiesPanel() {
       {hasComponent(node, 'children') && <ModeOverrideSection nodeId={node.id} />}
       <AppearanceInputs ids={[node.id]} />
       {hasArrowheads(node) && <ArrowheadInputs ids={[node.id]} />}
-      {hasImage(node) && <ImageInputs nodeId={node.id} />}
+      {hasImage(node) && <ImageInputs ids={[node.id]} />}
     </Properties.Stack>
   );
 }
