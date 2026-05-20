@@ -235,6 +235,9 @@ importers:
       pako:
         specifier: ^2.1.0
         version: 2.1.0
+      pixi.js:
+        specifier: ^8.9.2
+        version: 8.17.1
       react:
         specifier: catalog:react-19
         version: 19.2.4
