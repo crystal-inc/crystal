@@ -276,8 +276,9 @@ export class SceneGraph {
     }
     this.runNested(() => {
       transact(this.ydoc, this.origin, () => {
-        const yNode = this.buildYMapFromNode(node, parentId ?? null, index);
-        this.yNodes.set(node.id, yNode);
+        const yNode = this.buildYMapShell(node, parentId ?? null, index);
+        this.yNodes.set(node.id, yNode); // attach before nested-Y-type writes
+        this.populateNestedYTypes(yNode, node);
       });
     });
   }
@@ -643,7 +644,13 @@ export class SceneGraph {
     return indexBetween(prev ?? null, next ?? null);
   }
 
-  private buildYMapFromNode(
+  /**
+   * Phase 1: build the Y.Map shell with all primitive fields.
+   * Does NOT call any diff-style read-before-write helpers — those require
+   * the yNode to be attached to a Y.Doc first to avoid Yjs "Invalid access"
+   * warnings. Returns the detached Y.Map ready to be inserted into yNodes.
+   */
+  private buildYMapShell(
     node: BaseNode,
     parentId: string | null,
     index: number | undefined,
@@ -672,7 +679,6 @@ export class SceneGraph {
     if (node.components.layoutChild) {
       yNode.set(LAYOUT_CHILD, deepClone(node.components.layoutChild));
     }
-    if (node.components.text) writeText(yNode, node.components.text);
     if (node.components.image) writeImage(yNode, node.components.image);
     if (node.components.points) yNode.set(POINTS, deepClone(node.components.points.points));
     if (node.components.arrowheads) writeArrowheads(yNode, node.components.arrowheads);
@@ -685,12 +691,25 @@ export class SceneGraph {
       yNode.set(INSTANCE_MAIN_COMPONENT_ID, node.components.instance.mainComponentId);
       yNode.set(INSTANCE_ACTIVE_VARIANT_ID, node.components.instance.activeVariantId);
     }
+    // writeArrayCollection pushes into a fresh Y.Array without reading — safe
+    // to call on a detached yNode, but kept here with the other collection
+    // writers for consistency.
     if (node.components.fills) writeArrayCollection(yNode, FILLS, node.components.fills.fills);
     if (node.components.strokes) writeArrayCollection(yNode, STROKES, node.components.strokes.strokes);
     if (node.components.effects) writeArrayCollection(yNode, EFFECTS, node.components.effects.effects);
+    return yNode;
+  }
+
+  /**
+   * Phase 2: write nested Y types that use diff-style read-before-write logic.
+   * Must be called AFTER yNode has been attached via `yNodes.set(id, yNode)`
+   * so that the nested Y.XmlFragment / Y.Map types are integrated into the
+   * document before any read (toArray / keys / get) occurs.
+   */
+  private populateNestedYTypes(yNode: Y.Map<unknown>, node: BaseNode): void {
+    if (node.components.text) writeText(yNode, node.components.text);
     if (node.components.variableBindings) writeBindings(yNode, node.components.variableBindings);
     if (node.components.variableModeOverrides) writeModeOverrides(yNode, node.components.variableModeOverrides);
-    return yNode;
   }
 
   private assertNotNotifying(method: string): void {
