@@ -4,15 +4,16 @@
  *
  * Returns the bare id (without `#`) or `null` when the value isn't a url ref.
  *
- * SVG also allows fallback colours after the url ref
- * (`fill="url(#g) red"` means "use the gradient if it resolves, otherwise
- * paint solid red"). We extract only the contents of the first `url(...)`
- * pair and drop anything after the closing `)`. The engine paint model
- * has no "missing ref" channel, so the fallback is honoured implicitly:
- * a failed `defs.get(id)` yields `undefined`, the consumer treats that
- * as "no paint", and the SVG's fallback colour is silently lost.
- * Acceptable since gradients defined inside the same `<defs>` always
- * resolve in practice.
+ * SVG paint attributes can carry a fallback colour after the url ref —
+ * `fill="url(#g) red"` means "use the gradient if it resolves, otherwise
+ * paint solid red". This parser extracts only the contents of the first
+ * `url(...)` pair and discards anything after the closing `)`; the
+ * fallback colour is dropped on the floor and not preserved in the
+ * engine paint model. When `defs.get(id)` then misses, the consumer
+ * sees "no paint" (not the SVG-spec fallback). Acceptable in practice
+ * because gradients defined inside the same `<defs>` always resolve;
+ * proper fallback support would need a new "missing-ref fallback"
+ * channel on the paint model, which no real-world icon SVG needs.
  */
 export function parseUrlRef(value: string | undefined): string | null {
   if (!value) return null;
