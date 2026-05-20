@@ -6,7 +6,7 @@ function createMockContext() {
   const updatedComponents: any[] = [];
   return {
     state: {
-      getActiveTool: vi.fn(() => ({ activeTool: 'pen', activeSubTool: 'pen', pendingImage: null })),
+      getActiveTool: vi.fn(() => ({ activeTool: 'pen', activeSubTool: 'pen' })),
       getViewport: vi.fn(() => ({ x: 0, y: 0, scale: 1 })),
       getScene: vi.fn(() => ({ nodes: new Map(), rootIds: [] })),
       getGraph: vi.fn(() => ({ getAllNodes: () => new Map(), getRootIds: () => [] })),
@@ -47,7 +47,7 @@ describe('PenCreationHandler', () => {
   });
 
   it('canHandle returns false when different tool is active', () => {
-    ctx.state.getActiveTool.mockReturnValue({ activeTool: 'move', activeSubTool: '', pendingImage: null });
+    ctx.state.getActiveTool.mockReturnValue({ activeTool: 'move', activeSubTool: '' });
     const event = new PointerEvent('pointerdown');
     expect(handler.canHandle(event, document.createElement('canvas'))).toBe(false);
   });
@@ -58,7 +58,7 @@ describe('PenCreationHandler', () => {
     handler.onPointerDown(new PointerEvent('pointerdown', { clientX: 100, clientY: 100 }), canvas);
     handler.onPointerUp(new PointerEvent('pointerup'), canvas);
 
-    ctx.state.getActiveTool.mockReturnValue({ activeTool: 'move', activeSubTool: '', pendingImage: null });
+    ctx.state.getActiveTool.mockReturnValue({ activeTool: 'move', activeSubTool: '' });
     expect(handler.canHandle(new PointerEvent('pointerdown'), canvas)).toBe(true);
   });
 
