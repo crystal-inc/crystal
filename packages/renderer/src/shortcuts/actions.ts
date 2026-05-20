@@ -8,9 +8,6 @@ import { maybeAbsorbAfterPlace } from '@repo/engine/operations';
 
 import type { EngineContext } from '../core/EnginePlugin';
 
-// Module-level clipboard buffer for node copy/paste
-let clipboardNodeIds: string[] = [];
-
 /** Enter text editing mode on selected text node. */
 export function handleEnterEditing(context: EngineContext): void {
   const { selectedIds } = context.state.getSelection();
@@ -102,31 +99,25 @@ export function handleBooleanOp(context: EngineContext, key: string): void {
   context.state.select([newNode.id]);
 }
 
-/** Copy selected node IDs to internal clipboard. */
-export function handleCopy(context: EngineContext): void {
-  const { selectedIds } = context.state.getSelection();
-  if (selectedIds.size === 0) return;
-  clipboardNodeIds = [...selectedIds];
-}
-
 /**
- * Paste nodes from the internal clipboard. Variant → instance,
- * ComponentSet → deep clone, others → deep clone.
+ * Place clones of the given source nodes in the graph — the "internal
+ * paste" half of Cmd+V (the other half is external content like SVG
+ * markup / images, handled by `ClipboardHandler.onPaste`).
  *
- * When the internal clipboard is empty, returns WITHOUT calling
- * `e.preventDefault()` — that lets the browser dispatch the subsequent
- * `paste` event, which the `ClipboardHandler` picks up to place
- * external-clipboard content (SVG markup, image files, etc.). The
- * shortcut entry for `v: mod` has `preventDefault: false` precisely so
- * we can defer the decision here.
+ * Variant → instance, ComponentSet → deep clone, others → deep clone.
+ * Each clone is offset by (+20, +20) from its source. Returns the ids
+ * of the new top-level nodes so the caller can update selection.
+ *
+ * Lives here (not inline in `ClipboardHandler`) because it leans on
+ * engine APIs (`deepCloneSubtree`, `hasComponent`, `maybeAbsorbAfterPlace`,
+ * `createInstance`) that the interaction layer otherwise stays clear of.
  */
-export function handlePaste(context: EngineContext, _key: string, e: KeyboardEvent): void {
-  if (clipboardNodeIds.length === 0) return;
-  e.preventDefault();
+export function pasteNodeIds(context: EngineContext, nodeIds: readonly string[]): string[] {
+  if (nodeIds.length === 0) return [];
   const graph = context.state.getGraph();
   const newIds: string[] = [];
 
-  for (const id of clipboardNodeIds) {
+  for (const id of nodeIds) {
     const node = graph.getNode(id);
     if (!node) continue;
 
@@ -160,9 +151,7 @@ export function handlePaste(context: EngineContext, _key: string, e: KeyboardEve
     }
   }
 
-  if (newIds.length > 0) {
-    context.state.select(newIds);
-  }
+  return newIds;
 }
 
 /** Convert selected shape to a path node. */

@@ -7,16 +7,38 @@ import { SVG_MIME, isSvgFile, isImageFile, isImageMime, looksLikeSvgMarkup } fro
 import type { EngineContext } from '../../core/EnginePlugin';
 import type { InteractionMode } from '../../types';
 import { BaseInputHandler } from '../InteractionLayer';
+import { pasteNodeIds } from '../../shortcuts/actions';
 
 const DEFAULT_IMAGE_SIZE_PX = 400;
 
+/**
+ * Marker attribute that identifies HTML clipboard content as having been
+ * written by our own copy handler. The browser sniffs `text/html` regardless
+ * of source, so the marker is how we tell "user just copied a canvas node"
+ * apart from "user pasted some HTML from a web page".
+ *
+ * Mirrors Figma's approach (their HTML has `data-metadata` + `data-buffer`
+ * attributes carrying base64-encoded Kiwi payloads). We carry just the
+ * node ids — cross-session paste isn't a goal yet, and ids work for the
+ * single-document case.
+ */
+const CLIPBOARD_MARKER_ATTR = 'data-glaze-clipboard';
+const CLIPBOARD_MARKER_RE = new RegExp(`${CLIPBOARD_MARKER_ATTR}="([^"]+)"`);
+
+interface InternalClipboardPayload {
+  source: 'glaze';
+  nodeIds: string[];
+}
+
 /** Normalised drop / paste payload — produced by detection, consumed by placement. */
 type Payload =
+  | { kind: 'internal'; nodeIds: string[] }
   | { kind: 'svg-text'; text: string }
   | { kind: 'svg-file'; file: File }
   | { kind: 'image-file'; file: File };
 
 const COMMIT_LABEL: Record<Payload['kind'], string> = {
+  internal: 'Paste',
   'svg-text': 'Paste SVG',
   'svg-file': 'Drop SVG',
   'image-file': 'Drop image',
@@ -39,16 +61,34 @@ function getImageDimensions(file: File): Promise<{ width: number; height: number
   });
 }
 
+/** Try to read our internal-paste marker out of `text/html` clipboard content. */
+function readInternalMarker(html: string): InternalClipboardPayload | null {
+  const match = html.match(CLIPBOARD_MARKER_RE);
+  if (!match) return null;
+  try {
+    const decoded = atob(match[1]!);
+    const parsed = JSON.parse(decoded) as Partial<InternalClipboardPayload>;
+    if (parsed.source === 'glaze' && Array.isArray(parsed.nodeIds)) {
+      return { source: 'glaze', nodeIds: parsed.nodeIds.filter((id): id is string => typeof id === 'string') };
+    }
+  } catch {
+    // fall through
+  }
+  return null;
+}
+
 /**
  * Detect a payload from clipboard items. Priority order:
- *   1. inline SVG markup pasted as text (text/plain or text/html starting with `<svg`)
- *   2. SVG file in the clipboard (image/svg+xml)
- *   3. any other image file
+ *   1. our own internal marker in `text/html` (canvas node copy)
+ *   2. inline SVG markup pasted as text (`text/plain` / `text/html` `<svg…`)
+ *   3. SVG file in the clipboard
+ *   4. any other image file
+ *
+ * Whatever the user copied most recently is what's in the system clipboard;
+ * detection order determines what wins on ties (e.g. our HTML marker beats
+ * a fallback `text/plain` we wrote alongside it).
  */
 async function detectPaste(items: DataTransferItemList): Promise<Payload | null> {
-  const itemArr = Array.from(items);
-  console.log('[clipboard] detectPaste items:', itemArr.map((i) => ({ kind: i.kind, type: i.type })));
-
   // DataTransferItem objects are only valid during the synchronous part of
   // the paste event dispatch — once we `await`, the browser invalidates
   // them and subsequent `.getAsString` / `.getAsFile` / `.type` reads return
@@ -57,7 +97,7 @@ async function detectPaste(items: DataTransferItemList): Promise<Payload | null>
   const stringReads: { type: string; promise: Promise<string> }[] = [];
   let svgFile: File | null = null;
   let imgFile: File | null = null;
-  for (const item of itemArr) {
+  for (const item of Array.from(items)) {
     if (item.kind === 'string') {
       if (item.type === 'text/plain' || item.type === 'text/html') {
         stringReads.push({ type: item.type, promise: new Promise<string>((res) => item.getAsString(res)) });
@@ -69,17 +109,21 @@ async function detectPaste(items: DataTransferItemList): Promise<Payload | null>
       else if (isImageMime(item.type)) imgFile ??= f;
     }
   }
-  console.log('[clipboard] synchronous capture: string reads queued:', stringReads.length, 'svgFile:', svgFile?.name ?? null, 'imgFile:', imgFile?.name ?? null);
 
   const texts = await Promise.all(stringReads.map((r) => r.promise));
+
+  // 1. Internal marker in any HTML text wins outright.
   for (let i = 0; i < texts.length; i++) {
-    const t = texts[i]!;
-    const mime = stringReads[i]!.type;
-    const preview = t.length > 120 ? t.slice(0, 120) + '…' : t;
-    const matches = looksLikeSvgMarkup(t);
-    console.log(`[clipboard] string[${i}] type=${mime} len=${t.length} matchesSvg=${matches} preview=${JSON.stringify(preview)}`);
-    if (matches) return { kind: 'svg-text', text: t };
+    if (stringReads[i]!.type !== 'text/html') continue;
+    const marker = readInternalMarker(texts[i]!);
+    if (marker) return { kind: 'internal', nodeIds: marker.nodeIds };
   }
+
+  // 2. Inline SVG markup — accepts text/plain or text/html.
+  for (const text of texts) {
+    if (looksLikeSvgMarkup(text)) return { kind: 'svg-text', text };
+  }
+
   // TODO(text-node): once the renderer has a TextShape + font registry
   // (see TODO in @repo/engine/svg-import walker.ts case 'text'), any
   // remaining non-empty `text` here should produce a `kind: 'text'`
@@ -87,9 +131,9 @@ async function detectPaste(items: DataTransferItemList): Promise<Payload | null>
   // then we drop plain-text pastes silently — the alternative would be
   // to outline glyphs the way the SVG <text> path did, which we just
   // tore out.
+
   if (svgFile) return { kind: 'svg-file', file: svgFile };
   if (imgFile) return { kind: 'image-file', file: imgFile };
-  console.log('[clipboard] detectPaste → null (no payload matched)');
   return null;
 }
 
@@ -104,6 +148,7 @@ export class ClipboardHandler extends BaseInputHandler {
   readonly name = 'clipboard';
   readonly priority = 0;
 
+  private onCopy!: (e: ClipboardEvent) => void;
   private onPaste!: (e: ClipboardEvent) => Promise<void>;
   private onDrop!: (e: DragEvent) => Promise<void>;
   private onDragOver!: (e: DragEvent) => void;
@@ -117,27 +162,29 @@ export class ClipboardHandler extends BaseInputHandler {
   init(context: EngineContext): void {
     super.init(context);
 
+    this.onCopy = (e: ClipboardEvent): void => {
+      if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
+      const { selectedIds } = context.state.getSelection();
+      if (selectedIds.size === 0) return;
+      const data: InternalClipboardPayload = { source: 'glaze', nodeIds: [...selectedIds] };
+      const encoded = btoa(JSON.stringify(data));
+      // `<meta>` is innocuous when pasted into a rich-text target — no
+      // visible content. The marker travels in the attribute.
+      const html = `<meta ${CLIPBOARD_MARKER_ATTR}="${encoded}">`;
+      e.preventDefault();
+      e.clipboardData?.setData('text/html', html);
+      e.clipboardData?.setData('text/plain', `Glaze: ${selectedIds.size} node(s) copied`);
+    };
+
     this.onPaste = async (e: ClipboardEvent): Promise<void> => {
-      console.log('[clipboard] onPaste fired, target=', e.target);
-      if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) {
-        console.log('[clipboard] onPaste skipped — target is input/textarea');
-        return;
-      }
+      if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
       const items = e.clipboardData?.items;
-      if (!items) {
-        console.log('[clipboard] onPaste skipped — no clipboardData.items');
-        return;
-      }
+      if (!items) return;
       const payload = await detectPaste(items);
-      if (!payload) {
-        console.log('[clipboard] onPaste detectPaste returned null — nothing to place');
-        return;
-      }
-      console.log('[clipboard] payload detected:', payload.kind);
+      if (!payload) return;
       e.preventDefault();
       try {
         await this.placePayload(payload, this.worldAt(null));
-        console.log('[clipboard] placePayload completed');
       } catch (err) {
         console.error('[clipboard] placePayload threw:', err);
       }
@@ -146,17 +193,11 @@ export class ClipboardHandler extends BaseInputHandler {
     this.onDrop = async (e: DragEvent): Promise<void> => {
       e.preventDefault();
       const file = e.dataTransfer?.files[0];
-      console.log('[clipboard] onDrop file=', file?.name, 'type=', file?.type);
       if (!file) return;
       const payload = detectDrop(file);
-      if (!payload) {
-        console.log('[clipboard] onDrop detectDrop returned null — file type not handled');
-        return;
-      }
-      console.log('[clipboard] drop payload:', payload.kind);
+      if (!payload) return;
       try {
         await this.placePayload(payload, this.worldAt(e));
-        console.log('[clipboard] drop placePayload completed');
       } catch (err) {
         console.error('[clipboard] drop placePayload threw:', err);
       }
@@ -166,6 +207,7 @@ export class ClipboardHandler extends BaseInputHandler {
       e.preventDefault();
     };
 
+    window.addEventListener('copy', this.onCopy);
     window.addEventListener('paste', this.onPaste);
     context.canvas.addEventListener('drop', this.onDrop);
     context.canvas.addEventListener('dragover', this.onDragOver);
@@ -183,19 +225,15 @@ export class ClipboardHandler extends BaseInputHandler {
     return screenToWorld(x, y, viewport);
   }
 
-  private async payloadToNode(payload: Payload): Promise<BaseNode> {
+  private async payloadToNode(payload: Exclude<Payload, { kind: 'internal' }>): Promise<BaseNode> {
     switch (payload.kind) {
       case 'svg-text': {
-        console.log('[clipboard] parseSvg input length:', payload.text.length);
-        const { tree, skipReport } = await parseSvg(payload.text);
-        console.log('[clipboard] parseSvg → tree id=', tree.id, 'type=', tree.type, 'skipped=', skipReport.skipped);
+        const { tree } = await parseSvg(payload.text);
         return tree;
       }
       case 'svg-file': {
         const text = await payload.file.text();
-        console.log('[clipboard] svg-file text length:', text.length);
-        const { tree, skipReport } = await parseSvg(text);
-        console.log('[clipboard] parseSvg(file) → tree id=', tree.id, 'skipped=', skipReport.skipped);
+        const { tree } = await parseSvg(text);
         return tree;
       }
       case 'image-file': {
@@ -203,7 +241,6 @@ export class ClipboardHandler extends BaseInputHandler {
           readFileAsDataURL(payload.file),
           getImageDimensions(payload.file),
         ]);
-        console.log('[clipboard] image-file decoded:', width, 'x', height);
         const viewport = this.context.state.getViewport();
         const maxSize = screenDistanceToWorld(DEFAULT_IMAGE_SIZE_PX, viewport);
         // The 0,0 position is overwritten by insertAtWorldPoint; we just need
@@ -214,17 +251,23 @@ export class ClipboardHandler extends BaseInputHandler {
   }
 
   private async placePayload(payload: Payload, world: { x: number; y: number }): Promise<void> {
-    console.log('[clipboard] placePayload start kind=', payload.kind, 'world=', world);
-    const node = await this.payloadToNode(payload);
     const state = this.context.state;
+    if (payload.kind === 'internal') {
+      await state.commit(COMMIT_LABEL.internal, () => {
+        const newIds = pasteNodeIds(this.context, payload.nodeIds);
+        if (newIds.length > 0) state.select(newIds);
+      });
+      return;
+    }
+    const node = await this.payloadToNode(payload);
     await state.commit(COMMIT_LABEL[payload.kind], () => {
-      const id = insertAtWorldPoint(state.getGraph(), node, world.x, world.y);
-      console.log('[clipboard] inserted node id=', id);
+      insertAtWorldPoint(state.getGraph(), node, world.x, world.y);
       state.select([node.id]);
     });
   }
 
   destroy(): void {
+    window.removeEventListener('copy', this.onCopy);
     window.removeEventListener('paste', this.onPaste);
     this.context.canvas.removeEventListener('drop', this.onDrop);
     this.context.canvas.removeEventListener('dragover', this.onDragOver);
