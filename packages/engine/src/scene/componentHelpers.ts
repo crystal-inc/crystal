@@ -1,5 +1,6 @@
 import type { BaseNode, NodeComponents } from '../nodes/types';
 import { hasComponent } from '../nodes/guards';
+import { cloneNode } from '../nodes/clone';
 import { generateId } from '@repo/shared';
 import type { SceneGraphLike } from "./SceneGraphLike";
 
@@ -41,7 +42,7 @@ export function deepCloneSubtree(graph: SceneGraphLike, rootId: string): BaseNod
   const originals = [root, ...graph.getDescendants(rootId)];
 
   for (const orig of originals) {
-    const clone = structuredClone(orig);
+    const clone = cloneNode(orig);
     const newId = generateId();
     idMap.set(orig.id, newId);
     clone.id = newId;
