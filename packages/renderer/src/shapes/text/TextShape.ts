@@ -84,7 +84,10 @@ export class TextShape extends BaseShape {
   }
 
   private recompute(): void {
-    this.textContainer.removeChildren();
+    const removed = this.textContainer.removeChildren();
+    for (const child of removed) {
+      child.destroy();
+    }
     if (!this.currentDoc || !this.currentState) return;
 
     const layout = layoutTextDoc(this.currentDoc, {});
