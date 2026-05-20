@@ -1,5 +1,5 @@
 import { useRef, useState, useMemo, type ReactNode } from 'react';
-import { isImageMime } from '@repo/shared';
+import { isImageMime, isSvgFile } from '@repo/shared';
 import { useMountEffect } from '@repo/shared/react';
 import { createEngine } from '@/features/editor/core/engine/setupEngine';
 import { createStateProvider } from '@/features/editor/core/engine/stateProvider';
@@ -40,7 +40,15 @@ export function EditorCanvasRoot({ children }: { children?: ReactNode }) {
   });
 
   function hasImageFile(e: React.DragEvent) {
-    return Array.from(e.dataTransfer.items).some((i) => isImageMime(i.type));
+    return Array.from(e.dataTransfer.items).some((i) => {
+      if (i.kind !== 'file') return false;
+      if (isImageMime(i.type)) return true;
+      // Finder drags of `.svg` (and sometimes other images) commonly omit
+      // the MIME — fall back to filename via `getAsFile()`, which during
+      // dragenter / dragover exposes name + size but not readable contents.
+      const file = i.getAsFile();
+      return file ? isSvgFile(file) : false;
+    });
   }
 
   function onDragEnter(e: React.DragEvent) {
