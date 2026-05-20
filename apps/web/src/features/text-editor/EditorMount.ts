@@ -1,11 +1,11 @@
 import { EditorState, type Plugin } from 'prosemirror-state';
 import { EditorView } from 'prosemirror-view';
 import { keymap } from 'prosemirror-keymap';
-import { baseKeymap } from 'prosemirror-commands';
 import { ySyncPlugin } from 'y-prosemirror';
 import type * as Y from 'yjs';
 import { textSchema } from '@repo/engine/nodes/text/schema';
 import type { TextPreset } from '@repo/engine/nodes';
+import { buildTextKeymap } from './keymap';
 
 export interface MountedEditor {
   view: EditorView;
@@ -24,7 +24,7 @@ export function mountTextEditor(options: MountTextEditorOptions): MountedEditor 
 
   const plugins: Plugin[] = [
     ySyncPlugin(fragment),
-    keymap(baseKeymap),
+    ...buildTextKeymap(),
     keymap({
       Escape: (_state, _dispatch, view) => {
         view?.dom.blur();
