@@ -74,7 +74,16 @@ describe('exitEditing — empty-delete contract', () => {
       components: {
         transform: { x: 0, y: 0, width: 100, height: 50, rotation: 0 },
         appearance: { opacity: 1, visible: true, locked: false, blendMode: 'normal' },
-        text: { autoResize: 'auto-width', verticalAlign: 'top', maxLines: null, doc: fragment },
+        text: {
+          autoResize: 'auto-both',
+          verticalAlign: 'top',
+          textTruncation: 'none',
+          maxLines: null,
+          leadingTrim: 'none',
+          hangingPunctuation: false,
+          hangingList: false,
+          doc: fragment,
+        },
       },
     });
 
@@ -105,7 +114,16 @@ describe('exitEditing — empty-delete contract', () => {
       components: {
         transform: { x: 0, y: 0, width: 100, height: 50, rotation: 0 },
         appearance: { opacity: 1, visible: true, locked: false, blendMode: 'normal' },
-        text: { autoResize: 'auto-width', verticalAlign: 'top', maxLines: null, doc: fragment },
+        text: {
+          autoResize: 'auto-both',
+          verticalAlign: 'top',
+          textTruncation: 'none',
+          maxLines: null,
+          leadingTrim: 'none',
+          hangingPunctuation: false,
+          hangingList: false,
+          doc: fragment,
+        },
       },
     });
 
@@ -136,7 +154,16 @@ describe('exitEditing — empty-delete contract', () => {
       components: {
         transform: { x: 0, y: 0, width: 100, height: 50, rotation: 0 },
         appearance: { opacity: 1, visible: true, locked: false, blendMode: 'normal' },
-        text: { autoResize: 'auto-width', verticalAlign: 'top', maxLines: null, doc: fragment },
+        text: {
+          autoResize: 'auto-both',
+          verticalAlign: 'top',
+          textTruncation: 'none',
+          maxLines: null,
+          leadingTrim: 'none',
+          hangingPunctuation: false,
+          hangingList: false,
+          doc: fragment,
+        },
       },
     });
 
