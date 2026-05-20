@@ -1,6 +1,5 @@
 import { Graphics, GraphicsPath } from 'pixi.js';
-import type { PathComponent, SubPath, PathVertex } from '@repo/engine/nodes';
-import { booleanExclude } from '@repo/engine/paths';
+import type { SubPath, PathVertex } from '@repo/engine/nodes';
 import { BaseShape } from './BaseShape';
 import { drawFills } from './helpers';
 
@@ -32,11 +31,18 @@ function drawSubPathInto(p: GraphicsPath, subPath: SubPath, forceClose = false):
 }
 
 /**
- * Build a `GraphicsPath` populated from a `SubPath[]`. PixiJS's
- * `checkForHoles` flag (the same one its internal SVG parser sets) walks the
- * resulting shape primitives during fill tessellation and turns any fully
- * contained subpath into a hole — matching how SVG renders icons with inner
- * cutouts. With a single subpath the flag has no effect.
+ * Build a `GraphicsPath` populated from a `SubPath[]`.
+ *
+ * Multi-subpath paths typically encode an outer outline + inner cutouts
+ * (SVG icons with hollow regions). PixiJS's `checkForHoles` walks the
+ * resulting shape primitives during fill tessellation and turns any
+ * fully-contained subpath into a hole — matching the SVG fill result
+ * for both `nonzero` and `evenodd` whenever subpaths are nested, which
+ * covers virtually every real icon. `PathComponent.fillRule` is
+ * intentionally not consulted here: PixiJS has no native fill-rule
+ * support, and the rare path that would render differently
+ * (overlapping-but-not-nested subpaths under `evenodd`) is vanishingly
+ * uncommon in real icon SVGs.
  */
 function buildGraphicsPath(subPaths: SubPath[], forceClose: boolean): GraphicsPath {
   const path = new GraphicsPath();
@@ -47,31 +53,10 @@ function buildGraphicsPath(subPaths: SubPath[], forceClose: boolean): GraphicsPa
   return path;
 }
 
-/**
- * Resolve which subpaths should be filled, given the path's `fill-rule`.
- *
- * - `evenodd` with multiple subpaths → XOR them via `booleanExclude`. Returns
- *   a clean "outer rings + nested holes" structure that PixiJS's
- *   `checkForHoles` then trivially tessellates with holes. Side effect:
- *   bezier curves are linearized (sampled to polylines) by `polyclip-ts` —
- *   evenodd icons are rarely curve-heavy, so the fidelity loss is acceptable.
- *
- * - `nonzero` (the SVG default) and single-subpath paths → return the
- *   subpaths unchanged. `checkForHoles` handles nested-cutout detection
- *   during tessellation, which matches the SVG nonzero result for the
- *   typical "outer outline + inner cutouts" icon shape.
- */
-function resolveFillSubPaths(pathComp: PathComponent): SubPath[] {
-  if (pathComp.fillRule === 'evenodd' && pathComp.subPaths.length > 1) {
-    return booleanExclude(pathComp.subPaths);
-  }
-  return pathComp.subPaths;
-}
-
 export class PathShape extends BaseShape {
   protected drawShape(g: Graphics): void {
-    // Used for strokes (one outline per subpath) and overlay indicators.
-    // Raw subpaths preserve curve fidelity and per-region boundaries.
+    // Stroke + overlay indicators — raw subpaths preserve curve fidelity
+    // and per-region boundaries (each subpath outlined independently).
     const pathComp = this.node.components.path;
     if (!pathComp) return;
     g.path(buildGraphicsPath(pathComp.subPaths, false));
@@ -80,10 +65,9 @@ export class PathShape extends BaseShape {
   protected redraw(): void {
     this.graphics.clear();
     const pathComp = this.node.components.path;
-    // Fill uses the fill-rule-resolved subpaths so holes render correctly.
-    const fillPath = pathComp
-      ? buildGraphicsPath(resolveFillSubPaths(pathComp), true)
-      : null;
+    // Fill uses the same subpaths force-closed; checkForHoles handles the
+    // outer-vs-hole detection during tessellation.
+    const fillPath = pathComp ? buildGraphicsPath(pathComp.subPaths, true) : null;
     const fills = this.node.components.fills?.fills ?? [];
     drawFills(this.graphics, fills, (g) => {
       if (fillPath) g.path(fillPath);
