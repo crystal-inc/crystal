@@ -22,33 +22,19 @@ export interface PathLocalization {
  * translated.
  */
 export function localizePath(pathComp: PathComponent): PathLocalization {
-  let minX = Infinity;
-  let minY = Infinity;
-  let maxX = -Infinity;
-  let maxY = -Infinity;
+  let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+  const expand = (x: number, y: number): void => {
+    minX = Math.min(minX, x);
+    maxX = Math.max(maxX, x);
+    minY = Math.min(minY, y);
+    maxY = Math.max(maxY, y);
+  };
 
   for (const sp of pathComp.subPaths) {
     for (const v of sp.vertices) {
-      if (v.x < minX) minX = v.x;
-      if (v.x > maxX) maxX = v.x;
-      if (v.y < minY) minY = v.y;
-      if (v.y > maxY) maxY = v.y;
-      if (v.handleIn) {
-        const hx = v.x + v.handleIn.x;
-        const hy = v.y + v.handleIn.y;
-        if (hx < minX) minX = hx;
-        if (hx > maxX) maxX = hx;
-        if (hy < minY) minY = hy;
-        if (hy > maxY) maxY = hy;
-      }
-      if (v.handleOut) {
-        const hx = v.x + v.handleOut.x;
-        const hy = v.y + v.handleOut.y;
-        if (hx < minX) minX = hx;
-        if (hx > maxX) maxX = hx;
-        if (hy < minY) minY = hy;
-        if (hy > maxY) maxY = hy;
-      }
+      expand(v.x, v.y);
+      if (v.handleIn) expand(v.x + v.handleIn.x, v.y + v.handleIn.y);
+      if (v.handleOut) expand(v.x + v.handleOut.x, v.y + v.handleOut.y);
     }
   }
 
