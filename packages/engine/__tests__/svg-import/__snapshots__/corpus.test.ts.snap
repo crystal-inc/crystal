@@ -1,0 +1,1629 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`SVG corpus snapshots > parses heroicons-style-solid.svg to a stable tree 1`] = `
+{
+  "skipReport": {
+    "skipped": [],
+  },
+  "tree": {
+    "_children": [
+      {
+        "components": {
+          "appearance": {
+            "blendMode": "normal",
+            "locked": false,
+            "opacity": 1,
+            "visible": true,
+          },
+          "effects": {
+            "effects": [],
+          },
+          "fills": {
+            "fills": [
+              {
+                "blendMode": "normal",
+                "opacity": 1,
+                "paint": {
+                  "color": {
+                    "a": 1,
+                    "b": 0,
+                    "g": 0,
+                    "r": 0,
+                  },
+                  "type": "solid",
+                },
+                "visible": true,
+              },
+            ],
+          },
+          "path": {
+            "fillRule": "evenodd",
+            "subPaths": [
+              {
+                "closed": true,
+                "vertices": [
+                  {
+                    "handleIn": null,
+                    "handleOut": {
+                      "x": 4.418277998646348,
+                      "y": 0,
+                    },
+                    "vertexType": "disconnected",
+                    "x": 10,
+                    "y": 18,
+                  },
+                  {
+                    "handleIn": {
+                      "x": 0,
+                      "y": 4.418277998646346,
+                    },
+                    "handleOut": {
+                      "x": 0,
+                      "y": -4.418277998646347,
+                    },
+                    "vertexType": "disconnected",
+                    "x": 18,
+                    "y": 10,
+                  },
+                  {
+                    "handleIn": {
+                      "x": 4.418277998646348,
+                      "y": 0,
+                    },
+                    "handleOut": {
+                      "x": -4.418277998646346,
+                      "y": 0,
+                    },
+                    "vertexType": "disconnected",
+                    "x": 10,
+                    "y": 2,
+                  },
+                  {
+                    "handleIn": {
+                      "x": 8.881784197001252e-16,
+                      "y": -4.418277998646346,
+                    },
+                    "handleOut": {
+                      "x": 0,
+                      "y": 4.418277998646348,
+                    },
+                    "vertexType": "disconnected",
+                    "x": 2,
+                    "y": 9.999999999999998,
+                  },
+                  {
+                    "handleIn": {
+                      "x": -4.418277998646347,
+                      "y": 0,
+                    },
+                    "handleOut": null,
+                    "vertexType": "disconnected",
+                    "x": 9.999999999999998,
+                    "y": 18,
+                  },
+                ],
+              },
+              {
+                "closed": true,
+                "vertices": [
+                  {
+                    "handleIn": null,
+                    "handleOut": {
+                      "x": 0,
+                      "y": -0.4142135623730958,
+                    },
+                    "vertexType": "disconnected",
+                    "x": 10.75,
+                    "y": 8.75,
+                  },
+                  {
+                    "handleIn": {
+                      "x": 0.4142135623730958,
+                      "y": 0,
+                    },
+                    "handleOut": {
+                      "x": -0.4142135623730958,
+                      "y": 0,
+                    },
+                    "vertexType": "disconnected",
+                    "x": 10,
+                    "y": 8,
+                  },
+                  {
+                    "handleIn": {
+                      "x": 0,
+                      "y": -0.4142135623730958,
+                    },
+                    "handleOut": null,
+                    "vertexType": "disconnected",
+                    "x": 9.25,
+                    "y": 8.75,
+                  },
+                  {
+                    "handleIn": null,
+                    "handleOut": {
+                      "x": 0,
+                      "y": 0.4142135623730958,
+                    },
+                    "vertexType": "disconnected",
+                    "x": 9.25,
+                    "y": 12.25,
+                  },
+                  {
+                    "handleIn": {
+                      "x": -0.4142135623730958,
+                      "y": 0,
+                    },
+                    "handleOut": {
+                      "x": 0.4142135623730958,
+                      "y": 0,
+                    },
+                    "vertexType": "disconnected",
+                    "x": 10,
+                    "y": 13,
+                  },
+                  {
+                    "handleIn": {
+                      "x": 0,
+                      "y": 0.4142135623730958,
+                    },
+                    "handleOut": null,
+                    "vertexType": "disconnected",
+                    "x": 10.75,
+                    "y": 12.25,
+                  },
+                  {
+                    "handleIn": null,
+                    "handleOut": null,
+                    "vertexType": "disconnected",
+                    "x": 10.75,
+                    "y": 8.75,
+                  },
+                ],
+              },
+            ],
+          },
+          "strokes": {
+            "strokes": [],
+          },
+          "transform": {
+            "height": 0,
+            "rotation": 0,
+            "width": 0,
+            "x": 0,
+            "y": 0,
+          },
+        },
+        "id": "<id>",
+        "name": "Path",
+        "parentId": null,
+        "type": "path",
+      },
+    ],
+    "components": {
+      "appearance": {
+        "blendMode": "normal",
+        "locked": false,
+        "opacity": 1,
+        "visible": true,
+      },
+      "children": {
+        "clipContent": false,
+      },
+      "cornerRadius": {
+        "cornerRadius": 0,
+      },
+      "cornerSmoothing": {
+        "cornerSmoothing": 0,
+      },
+      "effects": {
+        "effects": [],
+      },
+      "fills": {
+        "fills": [],
+      },
+      "strokes": {
+        "strokes": [],
+      },
+      "transform": {
+        "height": 24,
+        "rotation": 0,
+        "width": 24,
+        "x": 0,
+        "y": 0,
+      },
+    },
+    "id": "<id>",
+    "name": "SVG",
+    "parentId": null,
+    "type": "frame",
+  },
+}
+`;
+
+exports[`SVG corpus snapshots > parses linear-gradient.svg to a stable tree 1`] = `
+{
+  "skipReport": {
+    "skipped": [],
+  },
+  "tree": {
+    "_children": [
+      {
+        "components": {
+          "appearance": {
+            "blendMode": "normal",
+            "locked": false,
+            "opacity": 1,
+            "visible": true,
+          },
+          "effects": {
+            "effects": [],
+          },
+          "fills": {
+            "fills": [
+              {
+                "blendMode": "normal",
+                "opacity": 1,
+                "paint": {
+                  "angle": 45,
+                  "stops": [
+                    {
+                      "color": {
+                        "a": 1,
+                        "b": 0,
+                        "g": 0,
+                        "r": 1,
+                      },
+                      "position": 0,
+                    },
+                    {
+                      "color": {
+                        "a": 1,
+                        "b": 1,
+                        "g": 0,
+                        "r": 0,
+                      },
+                      "position": 1,
+                    },
+                  ],
+                  "type": "linear-gradient",
+                },
+                "visible": true,
+              },
+            ],
+          },
+          "path": {
+            "fillRule": "nonzero",
+            "subPaths": [
+              {
+                "closed": true,
+                "vertices": [
+                  {
+                    "handleIn": null,
+                    "handleOut": null,
+                    "vertexType": "disconnected",
+                    "x": 0,
+                    "y": 0,
+                  },
+                  {
+                    "handleIn": null,
+                    "handleOut": null,
+                    "vertexType": "disconnected",
+                    "x": 100,
+                    "y": 0,
+                  },
+                  {
+                    "handleIn": null,
+                    "handleOut": null,
+                    "vertexType": "disconnected",
+                    "x": 100,
+                    "y": 100,
+                  },
+                  {
+                    "handleIn": null,
+                    "handleOut": null,
+                    "vertexType": "disconnected",
+                    "x": 0,
+                    "y": 100,
+                  },
+                ],
+              },
+            ],
+          },
+          "strokes": {
+            "strokes": [],
+          },
+          "transform": {
+            "height": 0,
+            "rotation": 0,
+            "width": 0,
+            "x": 0,
+            "y": 0,
+          },
+        },
+        "id": "<id>",
+        "name": "Path",
+        "parentId": null,
+        "type": "path",
+      },
+    ],
+    "components": {
+      "appearance": {
+        "blendMode": "normal",
+        "locked": false,
+        "opacity": 1,
+        "visible": true,
+      },
+      "children": {
+        "clipContent": false,
+      },
+      "cornerRadius": {
+        "cornerRadius": 0,
+      },
+      "cornerSmoothing": {
+        "cornerSmoothing": 0,
+      },
+      "effects": {
+        "effects": [],
+      },
+      "fills": {
+        "fills": [],
+      },
+      "strokes": {
+        "strokes": [],
+      },
+      "transform": {
+        "height": 100,
+        "rotation": 0,
+        "width": 100,
+        "x": 0,
+        "y": 0,
+      },
+    },
+    "id": "<id>",
+    "name": "SVG",
+    "parentId": null,
+    "type": "frame",
+  },
+}
+`;
+
+exports[`SVG corpus snapshots > parses lucide-style-stroke.svg to a stable tree 1`] = `
+{
+  "skipReport": {
+    "skipped": [],
+  },
+  "tree": {
+    "_children": [
+      {
+        "components": {
+          "appearance": {
+            "blendMode": "normal",
+            "locked": false,
+            "opacity": 1,
+            "visible": true,
+          },
+          "effects": {
+            "effects": [],
+          },
+          "fills": {
+            "fills": [
+              {
+                "blendMode": "normal",
+                "opacity": 1,
+                "paint": {
+                  "color": {
+                    "a": 1,
+                    "b": 0,
+                    "g": 0,
+                    "r": 0,
+                  },
+                  "type": "solid",
+                },
+                "visible": true,
+              },
+            ],
+          },
+          "path": {
+            "fillRule": "nonzero",
+            "subPaths": [
+              {
+                "closed": true,
+                "vertices": [
+                  {
+                    "handleIn": null,
+                    "handleOut": {
+                      "x": 1.4899999999999984,
+                      "y": -1.4600000000000009,
+                    },
+                    "vertexType": "disconnected",
+                    "x": 19,
+                    "y": 14,
+                  },
+                  {
+                    "handleIn": {
+                      "x": 0,
+                      "y": 2.289999999999999,
+                    },
+                    "handleOut": {
+                      "x": 0,
+                      "y": -3.0375661240693628,
+                    },
+                    "vertexType": "disconnected",
+                    "x": 22,
+                    "y": 8.5,
+                  },
+                  {
+                    "handleIn": {
+                      "x": 3.0375661240693645,
+                      "y": 0,
+                    },
+                    "handleOut": {
+                      "x": -1.7599999999999998,
+                      "y": 0,
+                    },
+                    "vertexType": "disconnected",
+                    "x": 16.5,
+                    "y": 3,
+                  },
+                  {
+                    "handleIn": {
+                      "x": 1.5,
+                      "y": -1.5,
+                    },
+                    "handleOut": {
+                      "x": -1.5,
+                      "y": -1.5,
+                    },
+                    "vertexType": "disconnected",
+                    "x": 12,
+                    "y": 5,
+                  },
+                  {
+                    "handleIn": {
+                      "x": 1.7599999999999998,
+                      "y": 0,
+                    },
+                    "handleOut": {
+                      "x": -3.0375661240693628,
+                      "y": 0,
+                    },
+                    "vertexType": "disconnected",
+                    "x": 7.5,
+                    "y": 3,
+                  },
+                  {
+                    "handleIn": {
+                      "x": 8.881784197001252e-16,
+                      "y": -3.0375661240693645,
+                    },
+                    "handleOut": {
+                      "x": 0,
+                      "y": 2.289999999999999,
+                    },
+                    "vertexType": "disconnected",
+                    "x": 2,
+                    "y": 8.5,
+                  },
+                  {
+                    "handleIn": {
+                      "x": -1.4900000000000002,
+                      "y": -1.4600000000000009,
+                    },
+                    "handleOut": null,
+                    "vertexType": "disconnected",
+                    "x": 5,
+                    "y": 14,
+                  },
+                  {
+                    "handleIn": null,
+                    "handleOut": null,
+                    "vertexType": "disconnected",
+                    "x": 12,
+                    "y": 21,
+                  },
+                ],
+              },
+            ],
+          },
+          "strokes": {
+            "strokes": [],
+          },
+          "transform": {
+            "height": 0,
+            "rotation": 0,
+            "width": 0,
+            "x": 0,
+            "y": 0,
+          },
+        },
+        "id": "<id>",
+        "name": "Path",
+        "parentId": null,
+        "type": "path",
+      },
+    ],
+    "components": {
+      "appearance": {
+        "blendMode": "normal",
+        "locked": false,
+        "opacity": 1,
+        "visible": true,
+      },
+      "children": {
+        "clipContent": false,
+      },
+      "cornerRadius": {
+        "cornerRadius": 0,
+      },
+      "cornerSmoothing": {
+        "cornerSmoothing": 0,
+      },
+      "effects": {
+        "effects": [],
+      },
+      "fills": {
+        "fills": [],
+      },
+      "strokes": {
+        "strokes": [],
+      },
+      "transform": {
+        "height": 24,
+        "rotation": 0,
+        "width": 24,
+        "x": 0,
+        "y": 0,
+      },
+    },
+    "id": "<id>",
+    "name": "SVG",
+    "parentId": null,
+    "type": "frame",
+  },
+}
+`;
+
+exports[`SVG corpus snapshots > parses material-symbols-filled.svg to a stable tree 1`] = `
+{
+  "skipReport": {
+    "skipped": [],
+  },
+  "tree": {
+    "_children": [
+      {
+        "components": {
+          "appearance": {
+            "blendMode": "normal",
+            "locked": false,
+            "opacity": 1,
+            "visible": true,
+          },
+          "effects": {
+            "effects": [],
+          },
+          "fills": {
+            "fills": [
+              {
+                "blendMode": "normal",
+                "opacity": 1,
+                "paint": {
+                  "color": {
+                    "a": 1,
+                    "b": 0,
+                    "g": 0,
+                    "r": 0,
+                  },
+                  "type": "solid",
+                },
+                "visible": true,
+              },
+            ],
+          },
+          "path": {
+            "fillRule": "nonzero",
+            "subPaths": [
+              {
+                "closed": true,
+                "vertices": [
+                  {
+                    "handleIn": null,
+                    "handleOut": {
+                      "x": 55.33333333333337,
+                      "y": 0,
+                    },
+                    "vertexType": "disconnected",
+                    "x": 480,
+                    "y": -280,
+                  },
+                  {
+                    "handleIn": {
+                      "x": -39,
+                      "y": 39,
+                    },
+                    "handleOut": {
+                      "x": 39,
+                      "y": -39,
+                    },
+                    "vertexType": "disconnected",
+                    "x": 621.5,
+                    "y": -338.5,
+                  },
+                  {
+                    "handleIn": {
+                      "x": 0,
+                      "y": 55.333333333333314,
+                    },
+                    "handleOut": {
+                      "x": 0,
+                      "y": -55.33333333333337,
+                    },
+                    "vertexType": "disconnected",
+                    "x": 680,
+                    "y": -480,
+                  },
+                  {
+                    "handleIn": {
+                      "x": 39,
+                      "y": 39,
+                    },
+                    "handleOut": {
+                      "x": -39,
+                      "y": -39,
+                    },
+                    "vertexType": "disconnected",
+                    "x": 621.5,
+                    "y": -621.5,
+                  },
+                  {
+                    "handleIn": {
+                      "x": 55.33333333333337,
+                      "y": 0,
+                    },
+                    "handleOut": {
+                      "x": -55.333333333333314,
+                      "y": 0,
+                    },
+                    "vertexType": "disconnected",
+                    "x": 480,
+                    "y": -680,
+                  },
+                  {
+                    "handleIn": {
+                      "x": 39,
+                      "y": -39,
+                    },
+                    "handleOut": {
+                      "x": -39,
+                      "y": 39,
+                    },
+                    "vertexType": "disconnected",
+                    "x": 338.5,
+                    "y": -621.5,
+                  },
+                  {
+                    "handleIn": {
+                      "x": 0,
+                      "y": -55.33333333333337,
+                    },
+                    "handleOut": {
+                      "x": 0,
+                      "y": 55.333333333333314,
+                    },
+                    "vertexType": "disconnected",
+                    "x": 280,
+                    "y": -480,
+                  },
+                  {
+                    "handleIn": {
+                      "x": -39,
+                      "y": -39,
+                    },
+                    "handleOut": {
+                      "x": 39,
+                      "y": 39,
+                    },
+                    "vertexType": "disconnected",
+                    "x": 338.5,
+                    "y": -338.5,
+                  },
+                  {
+                    "handleIn": {
+                      "x": -55.333333333333314,
+                      "y": 0,
+                    },
+                    "handleOut": null,
+                    "vertexType": "disconnected",
+                    "x": 480,
+                    "y": -280,
+                  },
+                ],
+              },
+            ],
+          },
+          "strokes": {
+            "strokes": [],
+          },
+          "transform": {
+            "height": 0,
+            "rotation": 0,
+            "width": 0,
+            "x": 0,
+            "y": 0,
+          },
+        },
+        "id": "<id>",
+        "name": "Path",
+        "parentId": null,
+        "type": "path",
+      },
+    ],
+    "components": {
+      "appearance": {
+        "blendMode": "normal",
+        "locked": false,
+        "opacity": 1,
+        "visible": true,
+      },
+      "children": {
+        "clipContent": false,
+      },
+      "cornerRadius": {
+        "cornerRadius": 0,
+      },
+      "cornerSmoothing": {
+        "cornerSmoothing": 0,
+      },
+      "effects": {
+        "effects": [],
+      },
+      "fills": {
+        "fills": [],
+      },
+      "strokes": {
+        "strokes": [],
+      },
+      "transform": {
+        "height": 960,
+        "rotation": 0,
+        "width": 960,
+        "x": 0,
+        "y": 0,
+      },
+    },
+    "id": "<id>",
+    "name": "SVG",
+    "parentId": null,
+    "type": "frame",
+  },
+}
+`;
+
+exports[`SVG corpus snapshots > parses multi-path-transform.svg to a stable tree 1`] = `
+{
+  "skipReport": {
+    "skipped": [],
+  },
+  "tree": {
+    "_children": [
+      {
+        "_children": [
+          {
+            "components": {
+              "appearance": {
+                "blendMode": "normal",
+                "locked": false,
+                "opacity": 1,
+                "visible": true,
+              },
+              "effects": {
+                "effects": [],
+              },
+              "fills": {
+                "fills": [
+                  {
+                    "blendMode": "normal",
+                    "opacity": 1,
+                    "paint": {
+                      "color": {
+                        "a": 1,
+                        "b": 0,
+                        "g": 0,
+                        "r": 1,
+                      },
+                      "type": "solid",
+                    },
+                    "visible": true,
+                  },
+                ],
+              },
+              "path": {
+                "fillRule": "nonzero",
+                "subPaths": [
+                  {
+                    "closed": true,
+                    "vertices": [
+                      {
+                        "handleIn": null,
+                        "handleOut": null,
+                        "vertexType": "disconnected",
+                        "x": 50,
+                        "y": 35.85786437626905,
+                      },
+                      {
+                        "handleIn": null,
+                        "handleOut": null,
+                        "vertexType": "disconnected",
+                        "x": 64.14213562373095,
+                        "y": 50,
+                      },
+                      {
+                        "handleIn": null,
+                        "handleOut": null,
+                        "vertexType": "disconnected",
+                        "x": 50,
+                        "y": 64.14213562373095,
+                      },
+                      {
+                        "handleIn": null,
+                        "handleOut": null,
+                        "vertexType": "disconnected",
+                        "x": 35.85786437626905,
+                        "y": 50,
+                      },
+                    ],
+                  },
+                ],
+              },
+              "strokes": {
+                "strokes": [],
+              },
+              "transform": {
+                "height": 0,
+                "rotation": 0,
+                "width": 0,
+                "x": 0,
+                "y": 0,
+              },
+            },
+            "id": "<id>",
+            "name": "Path",
+            "parentId": null,
+            "type": "path",
+          },
+          {
+            "components": {
+              "appearance": {
+                "blendMode": "normal",
+                "locked": false,
+                "opacity": 1,
+                "visible": true,
+              },
+              "effects": {
+                "effects": [],
+              },
+              "fills": {
+                "fills": [
+                  {
+                    "blendMode": "normal",
+                    "opacity": 1,
+                    "paint": {
+                      "color": {
+                        "a": 1,
+                        "b": 1,
+                        "g": 0,
+                        "r": 0,
+                      },
+                      "type": "solid",
+                    },
+                    "visible": true,
+                  },
+                ],
+              },
+              "path": {
+                "fillRule": "nonzero",
+                "subPaths": [
+                  {
+                    "closed": true,
+                    "vertices": [
+                      {
+                        "handleIn": null,
+                        "handleOut": {
+                          "x": -1.9526214587563473,
+                          "y": 1.9526214587563473,
+                        },
+                        "vertexType": "disconnected",
+                        "x": 46.46446609406726,
+                        "y": 46.46446609406726,
+                      },
+                      {
+                        "handleIn": {
+                          "x": -1.9526214587563473,
+                          "y": -1.9526214587563473,
+                        },
+                        "handleOut": {
+                          "x": 1.9526214587563473,
+                          "y": 1.9526214587563473,
+                        },
+                        "vertexType": "disconnected",
+                        "x": 46.46446609406726,
+                        "y": 53.53553390593274,
+                      },
+                      {
+                        "handleIn": {
+                          "x": -1.9526214587563544,
+                          "y": 1.9526214587563473,
+                        },
+                        "handleOut": {
+                          "x": 1.9526214587563473,
+                          "y": -1.9526214587563473,
+                        },
+                        "vertexType": "disconnected",
+                        "x": 53.53553390593274,
+                        "y": 53.53553390593274,
+                      },
+                      {
+                        "handleIn": {
+                          "x": 1.9526214587563473,
+                          "y": 1.9526214587563473,
+                        },
+                        "handleOut": {
+                          "x": -1.9526214587563473,
+                          "y": -1.9526214587563473,
+                        },
+                        "vertexType": "disconnected",
+                        "x": 53.53553390593274,
+                        "y": 46.46446609406726,
+                      },
+                      {
+                        "handleIn": {
+                          "x": 1.9526214587563473,
+                          "y": -1.9526214587563473,
+                        },
+                        "handleOut": null,
+                        "vertexType": "disconnected",
+                        "x": 46.46446609406726,
+                        "y": 46.46446609406726,
+                      },
+                    ],
+                  },
+                ],
+              },
+              "strokes": {
+                "strokes": [],
+              },
+              "transform": {
+                "height": 0,
+                "rotation": 0,
+                "width": 0,
+                "x": 0,
+                "y": 0,
+              },
+            },
+            "id": "<id>",
+            "name": "Path",
+            "parentId": null,
+            "type": "path",
+          },
+        ],
+        "components": {
+          "appearance": {
+            "blendMode": "normal",
+            "locked": false,
+            "opacity": 1,
+            "visible": true,
+          },
+          "children": {
+            "clipContent": false,
+          },
+          "cornerRadius": {
+            "cornerRadius": 0,
+          },
+          "cornerSmoothing": {
+            "cornerSmoothing": 0,
+          },
+          "effects": {
+            "effects": [],
+          },
+          "fills": {
+            "fills": [],
+          },
+          "strokes": {
+            "strokes": [],
+          },
+          "transform": {
+            "height": 0,
+            "rotation": 0,
+            "width": 0,
+            "x": 0,
+            "y": 0,
+          },
+        },
+        "id": "<id>",
+        "name": "Frame",
+        "parentId": null,
+        "type": "frame",
+      },
+    ],
+    "components": {
+      "appearance": {
+        "blendMode": "normal",
+        "locked": false,
+        "opacity": 1,
+        "visible": true,
+      },
+      "children": {
+        "clipContent": false,
+      },
+      "cornerRadius": {
+        "cornerRadius": 0,
+      },
+      "cornerSmoothing": {
+        "cornerSmoothing": 0,
+      },
+      "effects": {
+        "effects": [],
+      },
+      "fills": {
+        "fills": [],
+      },
+      "strokes": {
+        "strokes": [],
+      },
+      "transform": {
+        "height": 100,
+        "rotation": 0,
+        "width": 100,
+        "x": 0,
+        "y": 0,
+      },
+    },
+    "id": "<id>",
+    "name": "SVG",
+    "parentId": null,
+    "type": "frame",
+  },
+}
+`;
+
+exports[`SVG corpus snapshots > parses phosphor-style-duotone.svg to a stable tree 1`] = `
+{
+  "skipReport": {
+    "skipped": [],
+  },
+  "tree": {
+    "_children": [
+      {
+        "components": {
+          "appearance": {
+            "blendMode": "normal",
+            "locked": false,
+            "opacity": 1,
+            "visible": true,
+          },
+          "effects": {
+            "effects": [],
+          },
+          "fills": {
+            "fills": [
+              {
+                "blendMode": "normal",
+                "opacity": 1,
+                "paint": {
+                  "color": {
+                    "a": 0.3,
+                    "b": 0,
+                    "g": 0,
+                    "r": 0,
+                  },
+                  "type": "solid",
+                },
+                "visible": true,
+              },
+            ],
+          },
+          "path": {
+            "fillRule": "nonzero",
+            "subPaths": [
+              {
+                "closed": true,
+                "vertices": [
+                  {
+                    "handleIn": null,
+                    "handleOut": null,
+                    "vertexType": "disconnected",
+                    "x": 12,
+                    "y": 2,
+                  },
+                  {
+                    "handleIn": null,
+                    "handleOut": null,
+                    "vertexType": "disconnected",
+                    "x": 22,
+                    "y": 22,
+                  },
+                  {
+                    "handleIn": null,
+                    "handleOut": null,
+                    "vertexType": "disconnected",
+                    "x": 2,
+                    "y": 22,
+                  },
+                ],
+              },
+            ],
+          },
+          "strokes": {
+            "strokes": [],
+          },
+          "transform": {
+            "height": 0,
+            "rotation": 0,
+            "width": 0,
+            "x": 0,
+            "y": 0,
+          },
+        },
+        "id": "<id>",
+        "name": "Path",
+        "parentId": null,
+        "type": "path",
+      },
+      {
+        "components": {
+          "appearance": {
+            "blendMode": "normal",
+            "locked": false,
+            "opacity": 1,
+            "visible": true,
+          },
+          "effects": {
+            "effects": [],
+          },
+          "fills": {
+            "fills": [
+              {
+                "blendMode": "normal",
+                "opacity": 1,
+                "paint": {
+                  "color": {
+                    "a": 0,
+                    "b": 0,
+                    "g": 0,
+                    "r": 0,
+                  },
+                  "type": "solid",
+                },
+                "visible": true,
+              },
+            ],
+          },
+          "path": {
+            "fillRule": "nonzero",
+            "subPaths": [
+              {
+                "closed": true,
+                "vertices": [
+                  {
+                    "handleIn": null,
+                    "handleOut": null,
+                    "vertexType": "disconnected",
+                    "x": 12,
+                    "y": 2,
+                  },
+                  {
+                    "handleIn": null,
+                    "handleOut": null,
+                    "vertexType": "disconnected",
+                    "x": 22,
+                    "y": 22,
+                  },
+                  {
+                    "handleIn": null,
+                    "handleOut": null,
+                    "vertexType": "disconnected",
+                    "x": 2,
+                    "y": 22,
+                  },
+                ],
+              },
+            ],
+          },
+          "strokes": {
+            "strokes": [
+              {
+                "blendMode": "normal",
+                "opacity": 1,
+                "paint": {
+                  "color": {
+                    "a": 1,
+                    "b": 0,
+                    "g": 0,
+                    "r": 0,
+                  },
+                  "type": "solid",
+                },
+                "position": "center",
+                "visible": true,
+                "width": 0.5,
+              },
+            ],
+          },
+          "transform": {
+            "height": 0,
+            "rotation": 0,
+            "width": 0,
+            "x": 0,
+            "y": 0,
+          },
+        },
+        "id": "<id>",
+        "name": "Path",
+        "parentId": null,
+        "type": "path",
+      },
+    ],
+    "components": {
+      "appearance": {
+        "blendMode": "normal",
+        "locked": false,
+        "opacity": 1,
+        "visible": true,
+      },
+      "children": {
+        "clipContent": false,
+      },
+      "cornerRadius": {
+        "cornerRadius": 0,
+      },
+      "cornerSmoothing": {
+        "cornerSmoothing": 0,
+      },
+      "effects": {
+        "effects": [],
+      },
+      "fills": {
+        "fills": [],
+      },
+      "strokes": {
+        "strokes": [],
+      },
+      "transform": {
+        "height": 24,
+        "rotation": 0,
+        "width": 24,
+        "x": 0,
+        "y": 0,
+      },
+    },
+    "id": "<id>",
+    "name": "SVG",
+    "parentId": null,
+    "type": "frame",
+  },
+}
+`;
+
+exports[`SVG corpus snapshots > parses radial-gradient.svg to a stable tree 1`] = `
+{
+  "skipReport": {
+    "skipped": [],
+  },
+  "tree": {
+    "_children": [
+      {
+        "components": {
+          "appearance": {
+            "blendMode": "normal",
+            "locked": false,
+            "opacity": 1,
+            "visible": true,
+          },
+          "effects": {
+            "effects": [],
+          },
+          "fills": {
+            "fills": [
+              {
+                "blendMode": "normal",
+                "opacity": 1,
+                "paint": {
+                  "center": {
+                    "x": 0.5,
+                    "y": 0.5,
+                  },
+                  "radius": {
+                    "x": 0.5,
+                    "y": 0.5,
+                  },
+                  "stops": [
+                    {
+                      "color": {
+                        "a": 1,
+                        "b": 1,
+                        "g": 1,
+                        "r": 1,
+                      },
+                      "position": 0,
+                    },
+                    {
+                      "color": {
+                        "a": 1,
+                        "b": 0,
+                        "g": 0,
+                        "r": 0,
+                      },
+                      "position": 1,
+                    },
+                  ],
+                  "type": "radial-gradient",
+                },
+                "visible": true,
+              },
+            ],
+          },
+          "path": {
+            "fillRule": "nonzero",
+            "subPaths": [
+              {
+                "closed": true,
+                "vertices": [
+                  {
+                    "handleIn": null,
+                    "handleOut": {
+                      "x": 7.105427357601002e-15,
+                      "y": 22.09138999323173,
+                    },
+                    "vertexType": "disconnected",
+                    "x": 10,
+                    "y": 50,
+                  },
+                  {
+                    "handleIn": {
+                      "x": -22.09138999323173,
+                      "y": 0,
+                    },
+                    "handleOut": {
+                      "x": 22.09138999323173,
+                      "y": 0,
+                    },
+                    "vertexType": "disconnected",
+                    "x": 50,
+                    "y": 90,
+                  },
+                  {
+                    "handleIn": {
+                      "x": 0,
+                      "y": 22.09138999323173,
+                    },
+                    "handleOut": {
+                      "x": 0,
+                      "y": -22.091389993231733,
+                    },
+                    "vertexType": "disconnected",
+                    "x": 90,
+                    "y": 50,
+                  },
+                  {
+                    "handleIn": {
+                      "x": 22.09138999323173,
+                      "y": 0,
+                    },
+                    "handleOut": {
+                      "x": -22.09138999323173,
+                      "y": 0,
+                    },
+                    "vertexType": "disconnected",
+                    "x": 50,
+                    "y": 10,
+                  },
+                  {
+                    "handleIn": {
+                      "x": 7.105427357601002e-15,
+                      "y": -22.09138999323173,
+                    },
+                    "handleOut": null,
+                    "vertexType": "disconnected",
+                    "x": 10,
+                    "y": 49.99999999999999,
+                  },
+                ],
+              },
+            ],
+          },
+          "strokes": {
+            "strokes": [],
+          },
+          "transform": {
+            "height": 0,
+            "rotation": 0,
+            "width": 0,
+            "x": 0,
+            "y": 0,
+          },
+        },
+        "id": "<id>",
+        "name": "Path",
+        "parentId": null,
+        "type": "path",
+      },
+    ],
+    "components": {
+      "appearance": {
+        "blendMode": "normal",
+        "locked": false,
+        "opacity": 1,
+        "visible": true,
+      },
+      "children": {
+        "clipContent": false,
+      },
+      "cornerRadius": {
+        "cornerRadius": 0,
+      },
+      "cornerSmoothing": {
+        "cornerSmoothing": 0,
+      },
+      "effects": {
+        "effects": [],
+      },
+      "fills": {
+        "fills": [],
+      },
+      "strokes": {
+        "strokes": [],
+      },
+      "transform": {
+        "height": 100,
+        "rotation": 0,
+        "width": 100,
+        "x": 0,
+        "y": 0,
+      },
+    },
+    "id": "<id>",
+    "name": "SVG",
+    "parentId": null,
+    "type": "frame",
+  },
+}
+`;
+
+exports[`SVG corpus snapshots > parses with-clip-path.svg to a stable tree 1`] = `
+{
+  "skipReport": {
+    "skipped": [],
+  },
+  "tree": {
+    "_children": [
+      {
+        "components": {
+          "appearance": {
+            "blendMode": "normal",
+            "locked": false,
+            "opacity": 1,
+            "visible": true,
+          },
+          "effects": {
+            "effects": [],
+          },
+          "fills": {
+            "fills": [
+              {
+                "blendMode": "normal",
+                "opacity": 1,
+                "paint": {
+                  "color": {
+                    "a": 1,
+                    "b": 1,
+                    "g": 0,
+                    "r": 1,
+                  },
+                  "type": "solid",
+                },
+                "visible": true,
+              },
+            ],
+          },
+          "path": {
+            "fillRule": "nonzero",
+            "subPaths": [
+              {
+                "closed": true,
+                "vertices": [
+                  {
+                    "handleIn": null,
+                    "handleOut": null,
+                    "vertexType": "straight",
+                    "x": 0,
+                    "y": 0,
+                  },
+                  {
+                    "handleIn": null,
+                    "handleOut": null,
+                    "vertexType": "straight",
+                    "x": 50,
+                    "y": 0,
+                  },
+                  {
+                    "handleIn": null,
+                    "handleOut": null,
+                    "vertexType": "straight",
+                    "x": 50,
+                    "y": 100,
+                  },
+                  {
+                    "handleIn": null,
+                    "handleOut": null,
+                    "vertexType": "straight",
+                    "x": 0,
+                    "y": 100,
+                  },
+                  {
+                    "handleIn": null,
+                    "handleOut": null,
+                    "vertexType": "straight",
+                    "x": 0,
+                    "y": 0,
+                  },
+                ],
+              },
+            ],
+          },
+          "strokes": {
+            "strokes": [],
+          },
+          "transform": {
+            "height": 0,
+            "rotation": 0,
+            "width": 0,
+            "x": 0,
+            "y": 0,
+          },
+        },
+        "id": "<id>",
+        "name": "Path",
+        "parentId": null,
+        "type": "path",
+      },
+    ],
+    "components": {
+      "appearance": {
+        "blendMode": "normal",
+        "locked": false,
+        "opacity": 1,
+        "visible": true,
+      },
+      "children": {
+        "clipContent": false,
+      },
+      "cornerRadius": {
+        "cornerRadius": 0,
+      },
+      "cornerSmoothing": {
+        "cornerSmoothing": 0,
+      },
+      "effects": {
+        "effects": [],
+      },
+      "fills": {
+        "fills": [],
+      },
+      "strokes": {
+        "strokes": [],
+      },
+      "transform": {
+        "height": 100,
+        "rotation": 0,
+        "width": 100,
+        "x": 0,
+        "y": 0,
+      },
+    },
+    "id": "<id>",
+    "name": "SVG",
+    "parentId": null,
+    "type": "frame",
+  },
+}
+`;
