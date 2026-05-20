@@ -3,12 +3,16 @@ import * as Y from 'yjs';
 import { hasComponent, type BaseNode } from '@repo/engine/nodes';
 import type { EngineContext } from '../../core/EnginePlugin';
 import { BaseShape } from '../BaseShape';
-import { layoutTextDoc } from './layout';
+import { layoutTextDoc, lineStartX } from './layout';
+import type { LayoutOptions, LayoutRun } from './types';
 
 interface TextState {
   doc: Y.XmlFragment;
   autoResize: 'fixed' | 'auto-height' | 'auto-width' | 'auto-both';
+  verticalAlign: 'top' | 'middle' | 'bottom';
+  textTruncation: 'none' | 'ending';
   boxWidth: number;
+  boxHeight: number;
   maxLines: number | null;
 }
 
@@ -61,7 +65,10 @@ export class TextShape extends BaseShape {
     const newState: TextState = {
       doc: text.doc,
       autoResize: text.autoResize,
+      verticalAlign: text.verticalAlign,
+      textTruncation: text.textTruncation,
       boxWidth: this.node.components.transform.width,
+      boxHeight: this.node.components.transform.height,
       maxLines: text.maxLines,
     };
 
@@ -73,7 +80,10 @@ export class TextShape extends BaseShape {
     } else if (
       !this.currentState ||
       newState.autoResize !== this.currentState.autoResize ||
+      newState.verticalAlign !== this.currentState.verticalAlign ||
+      newState.textTruncation !== this.currentState.textTruncation ||
       newState.boxWidth !== this.currentState.boxWidth ||
+      newState.boxHeight !== this.currentState.boxHeight ||
       newState.maxLines !== this.currentState.maxLines
     ) {
       this.dirty = true;
@@ -90,55 +100,98 @@ export class TextShape extends BaseShape {
     }
     if (!this.currentDoc || !this.currentState) return;
 
-    const layout = layoutTextDoc(this.currentDoc, {});
-    console.log('[text-shape] render', { phase: 'render', lines: layout?.lines.length ?? 0, w: this.currentState.boxWidth, h: this.node.components.transform.height });
+    const options: LayoutOptions = {
+      boxWidth: this.currentState.boxWidth,
+      boxHeight: this.currentState.boxHeight,
+      autoResize: this.currentState.autoResize,
+      verticalAlign: this.currentState.verticalAlign,
+      textTruncation: this.currentState.textTruncation,
+      maxLines: this.currentState.maxLines,
+    };
 
-    let y = 0;
+    const layout = layoutTextDoc(this.currentDoc, options);
+    console.log('[text-shape] render', { phase: 'render', lines: layout?.lines.length ?? 0, w: this.currentState.boxWidth, h: this.currentState.boxHeight });
+
     for (const line of layout.lines) {
-      let x = line.listPrefix?.indent ?? 0;
+      const lineY = line.y;
+      const startX = lineStartX(line, this.currentState.boxWidth);
+      let x = startX;
+
       if (line.listPrefix) {
         const prefixText = new PIXI.Text({
           text: line.listPrefix.glyph,
           style: { fontSize: line.height * 0.7, fill: 0x000000 },
         });
+        // Prefix sits at the listIndent edge (left of paragraphIndent/justify
+        // offset), not at the alignment-shifted start — the prefix should
+        // hang from the left margin regardless of the line's textAlign.
         prefixText.x = 0;
-        prefixText.y = y;
+        prefixText.y = lineY;
         this.textContainer.addChild(prefixText);
       }
-      for (const run of line.runs) {
-        const t = new PIXI.Text({
-          text: run.text,
-          style: {
-            fontFamily: run.fontFamily,
-            fontSize: run.fontSize,
-            fontWeight: String(run.fontWeight) as PIXI.TextStyleFontWeight,
-            fill: run.color,
-            letterSpacing: run.letterSpacing,
-          },
-        });
-        t.x = x;
-        t.y = y;
-        this.textContainer.addChild(t);
-        if (run.textDecoration === 'underline' || run.textDecoration === 'underline-strike') {
-          const underline = new PIXI.Graphics();
-          underline
-            .moveTo(x, y + run.height - 2)
-            .lineTo(x + run.width, y + run.height - 2)
-            .stroke({ color: run.color, width: 1 });
-          this.textContainer.addChild(underline);
-        }
-        if (run.textDecoration === 'strike' || run.textDecoration === 'underline-strike') {
-          const strike = new PIXI.Graphics();
-          strike
-            .moveTo(x, y + run.height * 0.5)
-            .lineTo(x + run.width, y + run.height * 0.5)
-            .stroke({ color: run.color, width: 1 });
-          this.textContainer.addChild(strike);
-        }
+
+      // Distribute justify slack between runs evenly: split the slack across
+      // (runs.length - 1) gaps so the first run starts flush and subsequent
+      // runs are nudged right. Single-run lines get no slack (nothing to
+      // distribute between).
+      const slackPerGap =
+        line.justifySlack > 0 && line.runs.length > 1
+          ? line.justifySlack / (line.runs.length - 1)
+          : 0;
+
+      for (let i = 0; i < line.runs.length; i++) {
+        const run = line.runs[i]!;
+        this.emitRun(run, x, lineY);
         x += run.width;
+        if (i < line.runs.length - 1) x += slackPerGap;
       }
-      y += line.height;
     }
     this.dirty = false;
+  }
+
+  private emitRun(run: LayoutRun, x: number, y: number): void {
+    const t = new PIXI.Text({
+      text: run.text,
+      style: {
+        fontFamily: run.fontFamily,
+        fontSize: run.fontSize,
+        fontWeight: String(run.fontWeight) as PIXI.TextStyleFontWeight,
+        fill: run.color,
+        letterSpacing: run.letterSpacing,
+      },
+    });
+    t.x = x;
+    t.y = y;
+    this.textContainer.addChild(t);
+
+    if (run.textDecoration === 'underline' || run.textDecoration === 'underline-strike') {
+      this.drawDecoration(run, x, y, 'underline');
+    }
+    if (run.textDecoration === 'strike' || run.textDecoration === 'underline-strike') {
+      this.drawDecoration(run, x, y, 'strike');
+    }
+  }
+
+  /**
+   * Render a single decoration line. Sub-marks (offset/thickness/color/style)
+   * fall back to sensible defaults when null — v1 doesn't implement dashed /
+   * wavy / dotted patterns, just solid lines.
+   */
+  private drawDecoration(
+    run: LayoutRun,
+    x: number,
+    y: number,
+    kind: 'underline' | 'strike',
+  ): void {
+    const thickness = run.textDecorationThickness ?? 1;
+    const color = run.textDecorationColor ?? run.color;
+    const offset = run.textDecorationOffset ?? run.fontSize * 0.1;
+    const lineY =
+      kind === 'underline' ? y + run.height - offset : y + run.height * 0.5;
+    const g = new PIXI.Graphics();
+    g.moveTo(x, lineY)
+      .lineTo(x + run.width, lineY)
+      .stroke({ color, width: thickness });
+    this.textContainer.addChild(g);
   }
 }
