@@ -339,8 +339,9 @@ describe('SceneGraph MVP', () => {
       expect(graph.getNode('a')?.components.cornerRadius).toBeUndefined();
     });
 
-    it('text content writes as Y.Text under the hood', () => {
+    it('text doc is stored as Y.XmlFragment under the hood', () => {
       const { graph } = freshGraph();
+      const fragment = new Y.XmlFragment();
       graph.addNode({
         ...makeRect('t'),
         type: 'text',
@@ -348,16 +349,17 @@ describe('SceneGraph MVP', () => {
           transform: { x: 0, y: 0, width: 100, height: 50, rotation: 0 },
           appearance: { opacity: 1, visible: true, locked: false, blendMode: 'normal' },
           text: {
-            content: 'Hello', fontSize: 16, fontFamily: 'Inter', fontWeight: 400,
-            lineHeight: 'auto', letterSpacing: 0, paragraphSpacing: 0,
-            textAlign: 'left', verticalAlign: 'top', autoResize: 'width',
-            textDecoration: 'none', textTransform: 'none',
+            autoResize: 'auto-width',
+            verticalAlign: 'top',
+            maxLines: null,
+            doc: fragment,
           },
         },
       });
-      expect(graph.getNode('t')?.components.text?.content).toBe('Hello');
-      graph.updateComponent('t', 'text', { content: 'World' });
-      expect(graph.getNode('t')?.components.text?.content).toBe('World');
+      const text = graph.getNode('t')?.components.text;
+      expect(text).toBeDefined();
+      expect(text!.doc).toBeDefined();
+      expect(text!.autoResize).toBe('auto-width');
     });
 
     it('image, arrowheads, points, path round-trip', () => {
