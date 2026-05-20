@@ -17,10 +17,12 @@ export function attachTransientChildren(
   parentId: string,
 ): void {
   const transient = (parent as { _children?: BaseNode[] })._children;
-  if (!transient || transient.length === 0) return;
+  if (transient === undefined) return;
   for (const child of transient) {
     graph.addNode(child, parentId);
     attachTransientChildren(graph, child, child.id);
   }
+  // Always clear the field — keeps the post-condition clean regardless of
+  // whether the array was empty or had entries.
   delete (parent as { _children?: unknown })._children;
 }
