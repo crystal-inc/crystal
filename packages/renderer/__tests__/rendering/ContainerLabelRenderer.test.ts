@@ -39,6 +39,8 @@ vi.mock('pixi.js', () => {
 
 import { ContainerLabelRenderer } from '../../src/rendering/ContainerLabelRenderer';
 import type { DirtyFlags } from '../../src/types';
+import type { CanvasStateProvider } from '../../src/types';
+import { Container as MockContainer } from 'pixi.js';
 
 function makeDirty(overrides: Partial<DirtyFlags> = {}): DirtyFlags {
   return {
@@ -76,5 +78,96 @@ describe('ContainerLabelRenderer.shouldUpdate', () => {
 
   it('returns false when nothing relevant is dirty', () => {
     expect(renderer.shouldUpdate(makeDirty({ background: true, cursor: true, editing: true }))).toBe(false);
+  });
+});
+
+function makeProvider(nodes: Record<string, any>, viewport = { x: 0, y: 0, scale: 1 }) {
+  return {
+    getGraph: () => ({
+      getNode: (id: string) => nodes[id],
+      getParent: (id: string) => {
+        const n = nodes[id];
+        return n?.parentId ? nodes[n.parentId] ?? null : null;
+      },
+      getAllNodes: () => new Map(Object.entries(nodes)),
+    }),
+    getSelection: () => ({ selectedIds: new Set<string>(), hoveredId: null, dropTargetFrameId: null }),
+    getViewport: () => viewport,
+    getTheme: () => ({
+      theme: 'light' as const,
+      dotColor: 0, background: 0,
+      primaryColor: 0, selectionColor: 0x0d99ff,
+      backgroundPattern: 'dots' as const, canvasColor: '#fff',
+    }),
+  } as unknown as CanvasStateProvider;
+}
+
+function makeContext(state: CanvasStateProvider) {
+  return {
+    layers: { background: new MockContainer(), content: new MockContainer(), ui: new MockContainer() },
+    state,
+    presence: { getLocalPresence: () => null, getRemotePresences: () => new Map() },
+    worldTransformCache: { get: () => null, set: () => {}, reset: () => {} },
+  } as any;
+}
+
+function frame(id: string, name: string, partial: Record<string, unknown> = {}) {
+  return {
+    id, name, type: 'frame', parentId: null,
+    components: {
+      transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
+      appearance: { opacity: 1, visible: true, locked: false, blendMode: 'normal' },
+      children: { clipContent: true },
+      ...partial,
+    },
+  };
+}
+
+describe('ContainerLabelRenderer reconciliation', () => {
+  it('creates one label per eligible frame', () => {
+    const renderer = new ContainerLabelRenderer();
+    const ctx = makeContext(makeProvider({ a: frame('a', 'Frame A'), b: frame('b', 'Frame B') }));
+    renderer.init(ctx);
+    renderer.update(makeDirty({ nodes: new Set(['a', 'b']) }));
+    expect(renderer.container.children.length).toBe(2);
+  });
+
+  it('removes label when node disappears', () => {
+    const renderer = new ContainerLabelRenderer();
+    const map: Record<string, any> = { a: frame('a', 'Frame A') };
+    const ctx = makeContext(makeProvider(map));
+    renderer.init(ctx);
+    renderer.update(makeDirty({ nodes: new Set(['a']) }));
+    expect(renderer.container.children.length).toBe(1);
+
+    delete map.a;
+    renderer.update(makeDirty({ nodes: new Set(['a']) }));
+    expect(renderer.container.children.length).toBe(0);
+  });
+
+  it('skips primitives (rect, ellipse) — not eligible', () => {
+    const renderer = new ContainerLabelRenderer();
+    const rect = { id: 'r', name: 'R', type: 'rect', parentId: null, components: { transform: { x: 0, y: 0, width: 10, height: 10, rotation: 0 }, appearance: { opacity: 1, visible: true, locked: false, blendMode: 'normal' } } };
+    const ctx = makeContext(makeProvider({ r: rect }));
+    renderer.init(ctx);
+    renderer.update(makeDirty({ nodes: new Set(['r']) }));
+    expect(renderer.container.children.length).toBe(0);
+  });
+
+  it('updates label.text when node is renamed between ticks', () => {
+    const renderer = new ContainerLabelRenderer();
+    const node = frame('a', 'Original');
+    const map: Record<string, any> = { a: node };
+    const ctx = makeContext(makeProvider(map));
+    renderer.init(ctx);
+    renderer.update(makeDirty({ nodes: new Set(['a']) }));
+    const label = renderer.container.children[0] as any;
+    expect(label.text).toBe('Original');
+
+    node.name = 'Renamed';
+    renderer.update(makeDirty({ nodes: new Set(['a']) }));
+    expect(label.text).toBe('Renamed');
+    // Same Text instance reused (pool hit).
+    expect(renderer.container.children[0]).toBe(label);
   });
 });
