@@ -35,4 +35,37 @@ describe('resolveStyle', () => {
   it('inherits fill-rule from parent', () => {
     expect(resolveStyle({}, { fillRule: 'evenodd' }).fillRule).toBe('evenodd');
   });
+
+  it('stylesheet declarations sit between inherited and presentation attrs', () => {
+    // class rule says stroke=red; presentation attr says stroke=blue → blue wins.
+    const s = resolveStyle(
+      { stroke: 'blue' },
+      { stroke: 'gray' },
+      { stroke: 'red' },
+    );
+    expect(s.stroke).toBe('blue');
+
+    // No presentation attr → stylesheet wins over inherited.
+    const s2 = resolveStyle({}, { stroke: 'gray' }, { stroke: 'red' });
+    expect(s2.stroke).toBe('red');
+  });
+
+  it('font-family / font-size inherit through the parent chain', () => {
+    const s = resolveStyle({}, { fontFamily: 'Roboto', fontSize: 24 });
+    expect(s.fontFamily).toBe('Roboto');
+    expect(s.fontSize).toBe(24);
+  });
+
+  it('font props default to Inter / 16 / start', () => {
+    const s = resolveStyle({}, {});
+    expect(s.fontFamily).toBe('Inter');
+    expect(s.fontSize).toBe(16);
+    expect(s.textAnchor).toBe('start');
+  });
+
+  it('text-anchor inherits and rejects unknown values', () => {
+    expect(resolveStyle({}, { textAnchor: 'middle' }).textAnchor).toBe('middle');
+    expect(resolveStyle({ 'text-anchor': 'end' }, {}).textAnchor).toBe('end');
+    expect(resolveStyle({ 'text-anchor': 'bogus' }, {}).textAnchor).toBe('start');
+  });
 });
