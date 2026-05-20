@@ -6,10 +6,10 @@ export type SkipKind =
   | 'marker'
   | 'filter-primitive'
   | 'text-without-font'
-  | 'css-complex-selector'
+  | 'css-complex-selector' // reserved for future use: complex <style> selectors
   | 'animate'
   | 'use-broken-ref'
-  | 'unknown-element';
+  | 'unknown-element'; // reserved for future use: unrecognised SVG elements
 
 export interface SkippedEntry {
   kind: SkipKind;

@@ -49,7 +49,6 @@ export function createStateProvider(): CanvasStateProvider {
       return {
         activeTool: t.activeTool,
         activeSubTool,
-        pendingDrop: null,
       };
     },
 
