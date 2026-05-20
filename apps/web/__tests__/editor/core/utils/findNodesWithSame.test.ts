@@ -41,23 +41,23 @@ describe('findNodesWithSame', () => {
   describe('criterion=fill', () => {
     it('matches nodes with structurally-equal primary fills', () => {
       const g = createStandaloneSceneGraph();
-      g.addNode({ ...createNode('rect', undefined, { fills: { fills: [RED] } }), id: 'r1' });
-      g.addNode({ ...createNode('rect', undefined, { fills: { fills: [RED] } }), id: 'r2' });
-      g.addNode({ ...createNode('rect', undefined, { fills: { fills: [BLUE] } }), id: 'b1' });
+      g.addNode({ ...createNode('rect', { fills: { fills: [RED] } }), id: 'r1' });
+      g.addNode({ ...createNode('rect', { fills: { fills: [RED] } }), id: 'r2' });
+      g.addNode({ ...createNode('rect', { fills: { fills: [BLUE] } }), id: 'b1' });
       expect(new Set(findNodesWithSame(g, 'r1', 'fill'))).toEqual(new Set(['r1', 'r2']));
     });
 
     it('returns just the focused id when focused has no fills', () => {
       const g = createStandaloneSceneGraph();
       g.addNode({ ...createNode('line'), id: 'l1' }); // line has no fills component
-      g.addNode({ ...createNode('rect', undefined, { fills: { fills: [RED] } }), id: 'r1' });
+      g.addNode({ ...createNode('rect', { fills: { fills: [RED] } }), id: 'r1' });
       expect(findNodesWithSame(g, 'l1', 'fill')).toEqual(['l1']);
     });
 
     it('returns just the focused id when fills array is empty', () => {
       const g = createStandaloneSceneGraph();
-      g.addNode({ ...createNode('rect', undefined, { fills: { fills: [] } }), id: 'r1' });
-      g.addNode({ ...createNode('rect', undefined, { fills: { fills: [RED] } }), id: 'r2' });
+      g.addNode({ ...createNode('rect', { fills: { fills: [] } }), id: 'r1' });
+      g.addNode({ ...createNode('rect', { fills: { fills: [RED] } }), id: 'r2' });
       expect(findNodesWithSame(g, 'r1', 'fill')).toEqual(['r1']);
     });
   });
@@ -65,16 +65,16 @@ describe('findNodesWithSame', () => {
   describe('criterion=stroke', () => {
     it('matches nodes with structurally-equal primary strokes', () => {
       const g = createStandaloneSceneGraph();
-      g.addNode({ ...createNode('rect', undefined, { strokes: { strokes: [RED_STROKE] } }), id: 'r1' });
-      g.addNode({ ...createNode('rect', undefined, { strokes: { strokes: [RED_STROKE] } }), id: 'r2' });
-      g.addNode({ ...createNode('rect', undefined, { strokes: { strokes: [BLUE_STROKE] } }), id: 'b1' });
+      g.addNode({ ...createNode('rect', { strokes: { strokes: [RED_STROKE] } }), id: 'r1' });
+      g.addNode({ ...createNode('rect', { strokes: { strokes: [RED_STROKE] } }), id: 'r2' });
+      g.addNode({ ...createNode('rect', { strokes: { strokes: [BLUE_STROKE] } }), id: 'b1' });
       expect(new Set(findNodesWithSame(g, 'r1', 'stroke'))).toEqual(new Set(['r1', 'r2']));
     });
 
     it('returns just the focused id when strokes array is empty', () => {
       const g = createStandaloneSceneGraph();
-      g.addNode({ ...createNode('rect', undefined, { strokes: { strokes: [] } }), id: 'r1' });
-      g.addNode({ ...createNode('rect', undefined, { strokes: { strokes: [RED_STROKE] } }), id: 'r2' });
+      g.addNode({ ...createNode('rect', { strokes: { strokes: [] } }), id: 'r1' });
+      g.addNode({ ...createNode('rect', { strokes: { strokes: [RED_STROKE] } }), id: 'r2' });
       expect(findNodesWithSame(g, 'r1', 'stroke')).toEqual(['r1']);
     });
   });
