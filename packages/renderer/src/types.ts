@@ -116,7 +116,6 @@ export interface CanvasStateProvider {
   setViewport(viewport: Partial<ViewportState>): void;
   setActiveTool(tool: string): void;
   setActiveSubTool(tool: string, subTool: string): void;
-  setPendingDrop(drop: null): void;
   setCursor(cursor: string | null): void;
   // Page mutations
   setActivePage(pageId: string): void;

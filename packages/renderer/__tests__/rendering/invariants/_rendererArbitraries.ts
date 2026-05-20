@@ -287,7 +287,6 @@ export function freshRendererHarness(): {
     setViewport: vi.fn(),
     setActiveTool: vi.fn(),
     setActiveSubTool: vi.fn(),
-    setPendingDrop: vi.fn(),
     setCursor: vi.fn(),
     setActivePage: vi.fn(),
     setLock: vi.fn(),
