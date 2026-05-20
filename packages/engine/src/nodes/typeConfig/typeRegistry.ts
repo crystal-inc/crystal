@@ -35,5 +35,8 @@ export const NODE_TYPE_CONFIG: Record<NodeType, NodeTypeConfig> = {
     componentSystem: {
       componentable: false,
     },
+    display: {
+      containerLabelFontSizePx: 12,
+    },
   }),
 };

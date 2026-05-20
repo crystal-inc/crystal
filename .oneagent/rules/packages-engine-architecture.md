@@ -42,11 +42,11 @@ src/
 │   ├── clone.ts               — cloneNode, clonePaint
 │   ├── guards.ts              — hasComponent (the only generic runtime guard)
 │   └── typeConfig/            — declarative per-type + per-component behavior
-│       ├── types.ts               — NodeTypeConfig (hitTest, parenting, geometry, autoLayout, creation, editing) + ComponentConfig (inertContainer, acceptsChildren, validate)
+│       ├── types.ts               — NodeTypeConfig (hitTest, parenting, geometry, autoLayout, creation, editing, componentSystem, display) + ComponentConfig (inertContainer, acceptsChildren, validate)
 │       ├── defaults.ts            — DEFAULT_NODE_TYPE_CONFIG, DEFAULT_COMPONENT_CONFIG
 │       ├── typeRegistry.ts        — NODE_TYPE_CONFIG (per NodeType) + defineNodeType helper
 │       ├── componentRegistry.ts   — COMPONENT_CONFIG (per component key, data-carriers share DEFAULT ref, behavioral entries spread + override) + precomputed indices (INERT_COMPONENTS, PARENT_RESTRICTING_COMPONENTS, COMPONENTS_WITH_VALIDATORS)
-│       └── accessors.ts           — getHitTestConfig / getParentingConfig / getParentingConfigByType / getGeometryConfig / getAutoLayoutConfig / getCreationConfigByType / getEditingConfig + isInertContainer + canAcceptChild
+│       └── accessors.ts           — getHitTestConfig / getParentingConfig / getParentingConfigByType / getGeometryConfig / getAutoLayoutConfig / getCreationConfigByType / getEditingConfig / getComponentSystemConfig / getDisplayConfig + isInertContainer + canAcceptChild
 ├── scene/                 — SceneGraph class + queries
 │   ├── SceneGraph.ts          — CRDT-backed graph; CRUD + subscriptions
 │   ├── SceneGraphLike.ts      — structural read-only interface
@@ -270,7 +270,7 @@ Color modifiers ride on a vendor extension at `$extensions[COLOR_MODIFY_EXTENSIO
 
 Per-node-type and per-component behavior is declarative — two registries plus accessor functions, no scattered switch statements or `node.type === '…'` checks in callers.
 
-**`NODE_TYPE_CONFIG: Record<NodeType, NodeTypeConfig>`** (`typeRegistry.ts`) — keyed by `NodeType`. Six groups:
+**`NODE_TYPE_CONFIG: Record<NodeType, NodeTypeConfig>`** (`typeRegistry.ts`) — keyed by `NodeType`. Eight groups:
 
 | Group | Field | Meaning |
 |-------|-------|---------|
@@ -287,6 +287,7 @@ Per-node-type and per-component behavior is declarative — two registries plus 
 | `creation`   | `clearsFillsWhenUsedAsWrapper`| When this type is created via `wrapInContainer`, clear its default fills so it's transparent around content. Frame: true (white fill would obscure wrapped children). Section: false (keeps its subtle background). |
 | `editing`    | `textEditable`                | Double-click enters text editing. |
 | `componentSystem` | `componentable`          | Can this type be turned into a component via `createComponent`? Default: true. Section: false — the componentSet wrapper is always a frame, and section's `allowedParentTypes: ['section']` rejects frame parents, so the engine would fail mid-wrap anyway; this flag lets the surface op reject upfront with a clear error. |
+| `display`    | `containerLabelFontSizePx`    | Screen-pixel font size used by the renderer's container-label plugin (above frames/sections). Default: 11. Section: 12 (larger to emphasize sections as top-level grouping containers). |
 
 Defaults live in `defaults.ts` (`DEFAULT_NODE_TYPE_CONFIG`). Each entry uses `defineNodeType({ … })` which deep-merges overrides onto the default, so registry entries only spell out what differs:
 
@@ -307,6 +308,7 @@ section: defineNodeType({
     unwrappable: true,
   },
   componentSystem: { componentable: false },
+  display: { containerLabelFontSizePx: 12 },
 }),
 ```
 
@@ -333,7 +335,7 @@ import {
   getHitTestConfig, getParentingConfig, getParentingConfigByType,
   getGeometryConfig, getAutoLayoutConfig,
   getCreationConfigByType, getEditingConfig,
-  getComponentSystemConfig,
+  getComponentSystemConfig, getDisplayConfig,
   isInertContainer, canAcceptChild,
 } from '@repo/engine/nodes';
 
@@ -348,6 +350,7 @@ getCreationConfigByType(type).mode                  // CreationHandler dispatch
 getCreationConfigByType(type).clearsFillsWhenUsedAsWrapper
 getEditingConfig(node).textEditable                 // double-click → edit
 getComponentSystemConfig(node).componentable        // createComponent gate (section: false)
+getDisplayConfig(node).containerLabelFontSizePx     // renderer label font size (section: 12)
 isInertContainer(node)                              // any inertContainer flag set
 ```
 
@@ -496,7 +499,7 @@ Gotcha: **never attach `observeDeep` on an ancestor of `yNodes`**. Yjs delivers 
 - **Always import from a subpath.** No top-level barrel.
 - **`SceneGraph` and `VariableStore` are the stateful classes.** Everything else is a function that takes them (or a `SceneGraphLike`) as an argument.
 - **`hasComponent` narrows types** instead of inheritance. No class-per-shape. `guards.ts` carries this one generic runtime check; everything else moves to `typeConfig/`.
-- **Never branch on `node.type` in callers.** Read through `getHitTestConfig`/`getParentingConfig`/`getParentingConfigByType`/`getGeometryConfig`/`getAutoLayoutConfig`/`getCreationConfigByType`/`getEditingConfig`. If the answer isn't in the config, add a field to `NodeTypeConfig` and set it.
+- **Never branch on `node.type` in callers.** Read through `getHitTestConfig`/`getParentingConfig`/`getParentingConfigByType`/`getGeometryConfig`/`getAutoLayoutConfig`/`getCreationConfigByType`/`getEditingConfig`/`getComponentSystemConfig`/`getDisplayConfig`. If the answer isn't in the config, add a field to `NodeTypeConfig` and set it.
 - **`deepCloneSubtree` returns clones with `parentId` links only** — the scene graph derives each parent's child list from those links. Callers pass the clones through `addNode(clone, clone.parentId)` and the `byParent` index is populated by the graph itself.
 - **Every insertion path routes through `canAcceptChild`** — don't reimplement the rules.
 - **Hooks must not mutate synchronously.** Defer with `queueMicrotask()` if you must.

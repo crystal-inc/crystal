@@ -75,6 +75,11 @@ export interface ComponentSystemConfig {
   componentable: boolean;
 }
 
+export interface DisplayConfig {
+  /** Screen-pixel font size used by the renderer's container-label plugin. */
+  containerLabelFontSizePx: number;
+}
+
 export interface NodeTypeConfig {
   hitTest: HitTestConfig;
   parenting: ParentingConfig;
@@ -83,6 +88,7 @@ export interface NodeTypeConfig {
   creation: CreationConfig;
   editing: EditingConfig;
   componentSystem: ComponentSystemConfig;
+  display: DisplayConfig;
 }
 
 // ── Per-component config ────────────────────────────────────────
