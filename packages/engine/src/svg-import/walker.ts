@@ -2,6 +2,7 @@ import type { INode } from 'svgson';
 import { createNode } from '../nodes/factory';
 import type { BaseNode } from '../nodes/types';
 import { convertPathD } from './convertPath';
+import { shapeToD } from './shapeToD';
 import type { SkipReportBuilder } from './skipReport';
 
 export interface WalkContext {
@@ -39,14 +40,17 @@ function walkOne(node: INode, ctx: WalkContext): BaseNode[] | null {
     case 'path': {
       const d = node.attributes.d;
       if (!d) return null;
-      const pathComp = convertPathD(d, transform);
-      const pathNode = createNode('path', {
-        transform: { x: 0, y: 0, width: 0, height: 0, rotation: 0 },
-        path: pathComp,
-        fills: { fills: [] },
-        strokes: { strokes: [] },
-      });
-      return [pathNode];
+      return [pathNodeFromD(d, transform)];
+    }
+    case 'rect':
+    case 'circle':
+    case 'ellipse':
+    case 'line':
+    case 'polyline':
+    case 'polygon': {
+      const d = shapeToD(node.name, node.attributes);
+      if (!d) return null;
+      return [pathNodeFromD(d, transform)];
     }
     case 'defs':
       return null;
@@ -66,6 +70,16 @@ function walkOne(node: INode, ctx: WalkContext): BaseNode[] | null {
       }
       return null;
   }
+}
+
+function pathNodeFromD(d: string, transformStr: string): BaseNode {
+  const pathComp = convertPathD(d, transformStr);
+  return createNode('path', {
+    transform: { x: 0, y: 0, width: 0, height: 0, rotation: 0 },
+    path: pathComp,
+    fills: { fills: [] },
+    strokes: { strokes: [] },
+  });
 }
 
 function composeTransform(outer: string, inner: string): string {
