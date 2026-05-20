@@ -5,7 +5,6 @@ import { presenceProvider } from '@/features/editor/core/engine/presenceProvider
 import { CanvasContext, type CanvasContextValue } from '../canvas/CanvasContext';
 import { loadGoogleFont } from '@/features/editor/core/fonts/loadFont';
 import { useMountEffect } from '@repo/shared/react';
-import { getSharedInterFontResolver } from '@/features/editor/core/svg/fontResolver';
 
 /** PixiJS canvas container — engine lifecycle, drag detection, provides CanvasContext. */
 export function EditorCanvasRoot({ children }: { children?: ReactNode }) {
@@ -25,7 +24,7 @@ export function EditorCanvasRoot({ children }: { children?: ReactNode }) {
     const engine = createEngine();
     const provider = createStateProvider();
 
-    engine.init(container, provider, presenceProvider, { fontResolver: getSharedInterFontResolver() }).then(() => {
+    engine.init(container, provider, presenceProvider).then(() => {
       if (cancelled) {
         engine.destroy();
       }

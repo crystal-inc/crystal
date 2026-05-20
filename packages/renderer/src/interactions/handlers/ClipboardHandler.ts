@@ -137,7 +137,7 @@ export class ClipboardHandler extends BaseInputHandler {
   }
 
   private async placeSvgText(svgText: string, worldX: number, worldY: number): Promise<void> {
-    const { tree } = await parseSvg(svgText, { fontResolver: this.context.fontResolver });
+    const { tree } = await parseSvg(svgText);
     const state = this.context.state;
     await state.commit('Paste SVG', () => {
       insertAtWorldPoint(state.getGraph(), tree, worldX, worldY);
@@ -147,7 +147,7 @@ export class ClipboardHandler extends BaseInputHandler {
 
   private async placeSvgFile(file: File, worldX: number, worldY: number): Promise<void> {
     const svgText = await file.text();
-    const { tree } = await parseSvg(svgText, { fontResolver: this.context.fontResolver });
+    const { tree } = await parseSvg(svgText);
     const state = this.context.state;
     await state.commit('Drop SVG', () => {
       insertAtWorldPoint(state.getGraph(), tree, worldX, worldY);
