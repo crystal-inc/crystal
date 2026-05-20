@@ -1,4 +1,5 @@
 import { Container, Text, TextStyle } from 'pixi.js';
+import { getDisplayConfig } from '@repo/engine/nodes';
 import type { EngineContext } from '../core/EnginePlugin';
 import { BaseRenderer } from './RenderingLayer';
 import type { DirtyFlags } from '../types';
@@ -37,6 +38,8 @@ export class ContainerLabelRenderer extends BaseRenderer {
     const graph = this.context.state.getGraph();
     const nodes = graph.getAllNodes();
     const viewport = this.context.state.getViewport();
+    const { selectedIds } = this.context.state.getSelection();
+    const { selectionColor } = this.context.state.getTheme();
 
     const seen = new Set<string>();
     for (const [id, node] of nodes) {
@@ -48,7 +51,7 @@ export class ContainerLabelRenderer extends BaseRenderer {
         text = new Text({
           text: node.name,
           style: new TextStyle({
-            fontSize: 11,
+            fontSize: getDisplayConfig(node).containerLabelFontSizePx,
             fill: CONTAINER_LABEL_COLOR_LIGHT,
             fontFamily: 'Inter, sans-serif',
           }),
@@ -67,6 +70,13 @@ export class ContainerLabelRenderer extends BaseRenderer {
       );
       text.x = layout.x;
       text.y = layout.y;
+
+      const fill = selectedIds.has(id) ? selectionColor : CONTAINER_LABEL_COLOR_LIGHT;
+      const fontSize = getDisplayConfig(node).containerLabelFontSizePx;
+      const currentStyle = text.style as TextStyle;
+      if (currentStyle.fill !== fill || currentStyle.fontSize !== fontSize) {
+        text.style = new TextStyle({ fontSize, fill, fontFamily: 'Inter, sans-serif' });
+      }
     }
 
     for (const [id, text] of this.pool) {
