@@ -9,7 +9,7 @@ function mockProvider(overrides: Partial<CanvasStateProvider> = {}): CanvasState
     getGraph: () => ({ getVersion: () => 0, getRecentChangedNodeIds: () => new Set<string>() }) as any,
     getSelection: () => ({ selectedIds: new Set(), hoveredId: null, dropTargetFrameId: null }),
     getViewport: () => ({ x: 0, y: 0, scale: 1 }),
-    getActiveTool: () => ({ activeTool: 'move', activeSubTool: 'move' }),
+    getActiveTool: () => ({ activeTool: 'move', activeSubTool: 'move' } satisfies ReturnType<CanvasStateProvider['getActiveTool']>),
     getTheme: () => ({ theme: 'light' as const, dotColor: 0xcccccc, background: 0xf5f5f5, primaryColor: 0x4f6ef7, selectionColor: 0x4f6ef7, backgroundPattern: 'dots' as const, canvasColor: '#f5f5f5' }),
     getLocks: () => ({ isEscapeLocked: () => false, isEnterLocked: () => false }),
     getPages: () => [{ id: 'page_1', name: 'Page 1' }],
