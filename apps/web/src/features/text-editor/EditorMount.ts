@@ -61,21 +61,26 @@ export function mountTextEditor(options: MountTextEditorOptions): MountedEditor 
     // (ySyncPlugin _forceRerender dispatches a transaction from inside
     // `new EditorView(...)`).
     dispatchTransaction(this: EditorView, tr: Transaction) {
+      // Capture focus state across apply — apply may rebuild DOM and shift
+      // activeElement. Per PM docs, dispatchTransaction is the canonical
+      // hook for bracketing transactions; we MUST forward via state.apply +
+      // updateState so PM advances normally.
       const before = document.activeElement?.tagName;
       const isPMBefore = document.activeElement === this.dom;
-      const newState = this.state.apply(tr);
-      this.updateState(newState);
+      this.updateState(this.state.apply(tr));
       const after = document.activeElement?.tagName;
       const isPMAfter = document.activeElement === this.dom;
-      // `tr.meta` is private on the Transaction class — peek via a typed cast
-      // so we can surface which plugin keys are touching this transaction
-      // (ySyncPlugin / yUndoPluginKey / addToHistory / etc.).
-      const metaMap = (tr as unknown as { meta: Map<unknown, unknown> }).meta;
+      // Transaction.meta is a plain object (`Object.create(null)` in
+      // prosemirror-state), keyed by string or PluginKey.key. Public API
+      // is getMeta(key) — for diagnostics we read the bag directly via a
+      // typed cast and use Object.keys, which is null-safe with the guard.
+      const metaObj = (tr as unknown as { meta?: Record<string, unknown> }).meta;
+      const metaKeys = metaObj ? Object.keys(metaObj) : [];
       console.log('[text-mount] PM tr', {
         docChanged: tr.docChanged,
         storedMarksChanged: tr.storedMarks !== null,
         steps: tr.steps.length,
-        meta: [...metaMap.keys()].map((k) => String(k)),
+        meta: metaKeys,
         activeBefore: before,
         isPMBefore,
         activeAfter: after,
