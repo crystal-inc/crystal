@@ -1,11 +1,9 @@
 import type { InsertNodeAtPointInput, OperationResult } from '@repo/workspace/surface';
 import type { NodeId } from '@repo/engine/nodes';
-import { findFrameAtPoint } from '@repo/engine/scene';
-import { getParentWorldOffset } from '@repo/engine/geometry';
-import { attachTransientChildren } from '@repo/engine/svg-import';
-import { requireGraph } from '@/features/editor/core/stores/scene';
+import { createNode } from '@repo/engine/nodes';
+import { insertAtWorldPoint } from '@repo/engine/operations';
+import { useSceneStore, requireGraph } from '@/features/editor/core/stores/scene';
 import { getCurrentDoc } from '@/features/editor/core/engine/currentDoc';
-import { _insertNode } from './insertNode';
 
 /**
  * Internal logic for insertNodeAtPoint — pure work, no atomic boundary.
@@ -14,33 +12,20 @@ import { _insertNode } from './insertNode';
 async function _insertNodeAtPoint(input: InsertNodeAtPointInput): Promise<OperationResult<{ nodeId: NodeId }>> {
   try {
     const graph = requireGraph();
-    const frameId = findFrameAtPoint(graph, input.worldX, input.worldY);
+    // Realize the input spec into a fresh `BaseNode` (assigns an id, applies
+    // type defaults). Carry the transient `_children` field if the caller
+    // pre-built a parser-emitted subtree (SVG import).
+    const realized = createNode(input.node.type, input.node.components);
+    if (input.node.name) realized.name = input.node.name;
+    const transient = (input.node as { _children?: unknown })._children;
+    if (transient) (realized as { _children?: unknown })._children = transient;
 
-    if (frameId) {
-      const offset = getParentWorldOffset(graph, frameId);
-      const tx = input.node.components?.transform;
-      const adjustedTransform = tx
-        ? { ...tx, x: (tx.x ?? 0) - offset.x, y: (tx.y ?? 0) - offset.y }
-        : { x: input.worldX - offset.x, y: input.worldY - offset.y, width: 0, height: 0, rotation: 0 };
-      const adjustedNode: InsertNodeAtPointInput['node'] = {
-        ...input.node,
-        components: {
-          ...input.node.components,
-          transform: adjustedTransform,
-        } as InsertNodeAtPointInput['node']['components'],
-      };
-      const result = await _insertNode({ parentId: frameId, node: adjustedNode });
-      if (result.ok) {
-        attachTransientChildren(graph, input.node, result.data!.nodeId);
-      }
-      return result;
-    }
-
-    const result = await _insertNode({ parentId: null, node: input.node });
-    if (result.ok) {
-      attachTransientChildren(graph, input.node, result.data!.nodeId);
-    }
-    return result;
+    const nodeId = insertAtWorldPoint(graph, realized, input.worldX, input.worldY);
+    // Pull the scene-store handle through to keep its derived caches in sync.
+    // `graph.addNode` (called inside `insertAtWorldPoint`) is the same instance
+    // backing the Zustand store, so no explicit store update is needed.
+    useSceneStore.getState();
+    return { ok: true, data: { nodeId: nodeId as NodeId } };
   } catch (e) {
     return { ok: false, error: { code: 'insert-at-point-failed', message: e instanceof Error ? e.message : String(e) } };
   }
@@ -49,7 +34,9 @@ async function _insertNodeAtPoint(input: InsertNodeAtPointInput): Promise<Operat
 /**
  * Coord-based insertion. Finds the frame under (worldX, worldY) and inserts
  * inside it (or at root if no frame found). Adjusts the node's position by
- * the parent frame's world offset so coordinates stay correct.
+ * the parent frame's world offset so coordinates stay correct. Attaches any
+ * transient `_children` subtree (e.g. from SVG parse) and runs the
+ * post-place absorb step.
  *
  * Surface op — callable from UI flows (drag-and-drop, click-to-create,
  * paste-at-cursor) and from the AI bridge (e.g. AI-driven inserts at a
