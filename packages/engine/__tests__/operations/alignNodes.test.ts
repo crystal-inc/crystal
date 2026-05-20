@@ -5,9 +5,9 @@ import { createNode } from '../../src/nodes/factory';
 
 function setup() {
   const graph = createStandaloneSceneGraph();
-  const a = { ...createNode('rect', { x: 10, y: 100, width: 50, height: 20 }), id: 'a' };
-  const b = { ...createNode('rect', { x: 200, y: 50, width: 50, height: 20 }), id: 'b' };
-  const c = { ...createNode('rect', { x: 100, y: 20, width: 50, height: 20 }), id: 'c' };
+  const a = { ...createNode('rect', { transform: { x: 10, y: 100, width: 50, height: 20 } }), id: 'a' };
+  const b = { ...createNode('rect', { transform: { x: 200, y: 50, width: 50, height: 20 } }), id: 'b' };
+  const c = { ...createNode('rect', { transform: { x: 100, y: 20, width: 50, height: 20 } }), id: 'c' };
   graph.addNode(a);
   graph.addNode(b);
   graph.addNode(c);
