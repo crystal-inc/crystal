@@ -106,14 +106,14 @@ export function useText(nodeId: string): TextHookResult | null {
     const textTransforms = new Set<string>();
 
     walkRuns(pmDoc, (markValues) => {
-      fontSizes.add((markValues.fontSize as number) ?? 16);
-      fontFamilies.add((markValues.fontFamily as string) ?? 'Inter');
-      fontWeights.add((markValues.fontWeight as number) ?? 400);
-      colors.add((markValues.color as string) ?? '#000000');
-      lineHeights.add((markValues.lineHeight as number | 'auto') ?? 'auto');
-      letterSpacings.add((markValues.letterSpacing as number) ?? 0);
-      textDecorations.add((markValues.textDecoration as string) ?? 'none');
-      textTransforms.add((markValues.textTransform as string) ?? 'none');
+      fontSizes.add(markValues.fontSize !== undefined ? (markValues.fontSize as number) : 16);
+      fontFamilies.add(markValues.fontFamily !== undefined ? (markValues.fontFamily as string) : 'Inter');
+      fontWeights.add(markValues.fontWeight !== undefined ? (markValues.fontWeight as number) : 400);
+      colors.add(markValues.color !== undefined ? (markValues.color as string) : '#000000');
+      lineHeights.add(markValues.lineHeight !== undefined ? (markValues.lineHeight as number | 'auto') : 'auto');
+      letterSpacings.add(markValues.letterSpacing !== undefined ? (markValues.letterSpacing as number) : 0);
+      textDecorations.add(markValues.textDecoration !== undefined ? (markValues.textDecoration as string) : 'none');
+      textTransforms.add(markValues.textTransform !== undefined ? (markValues.textTransform as string) : 'none');
     });
 
     return {
