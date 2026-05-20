@@ -7,6 +7,7 @@ interface SvgRootAttrs {
   viewBox?: string;
   width?: string;
   height?: string;
+  preserveAspectRatio?: string;
 }
 
 export interface ViewBox {
@@ -14,6 +15,35 @@ export interface ViewBox {
   y: number;
   width: number;
   height: number;
+}
+
+type AlignX = 'Min' | 'Mid' | 'Max';
+type AlignY = 'Min' | 'Mid' | 'Max';
+export interface PreserveAspectRatio {
+  alignX: AlignX;
+  alignY: AlignY;
+  meetOrSlice: 'meet' | 'slice' | 'none';
+}
+
+const DEFAULT_PAR: PreserveAspectRatio = { alignX: 'Mid', alignY: 'Mid', meetOrSlice: 'meet' };
+const PAR_PATTERN = /^x(Min|Mid|Max)Y(Min|Mid|Max)$/;
+
+/**
+ * Parse `preserveAspectRatio` per SVG spec: `<align> [<meetOrSlice>]`.
+ *
+ * `none` is special — scale x and y independently (no aspect ratio
+ * preservation). Default per SVG spec is `xMidYMid meet`.
+ */
+export function parsePreserveAspectRatio(raw: string | undefined): PreserveAspectRatio {
+  if (!raw) return DEFAULT_PAR;
+  const tokens = raw.trim().split(/\s+/);
+  const align = tokens[0] ?? '';
+  if (align === 'none') return { alignX: 'Mid', alignY: 'Mid', meetOrSlice: 'none' };
+
+  const match = align.match(PAR_PATTERN);
+  if (!match) return DEFAULT_PAR;
+  const meetOrSlice = tokens[1] === 'slice' ? 'slice' : 'meet';
+  return { alignX: match[1] as AlignX, alignY: match[2] as AlignY, meetOrSlice };
 }
 
 function parseLengthAttr(v: string | undefined): number | null {
@@ -61,22 +91,48 @@ export function resolveRootSize(attrs: SvgRootAttrs): { width: number; height: n
  * frame is 25× larger than its raw path coordinates). A non-zero viewBox
  * origin (e.g. `viewBox="0 -960 960 960"`) is handled by the translate.
  *
- * svgpath applies transforms right-to-left — `"scale(s) translate(-vbx -vby)"`
- * means each point is translated first, then scaled. Identity scales/translates
- * are emitted unconditionally; svgpath treats them as the identity matrix, no
- * special-casing needed.
+ * `preserveAspectRatio` handling:
+ *   - `none`           → independent x/y scale (stretch to fit, the default
+ *                        before this was added).
+ *   - `<align> meet`   → uniform scale = min(sx, sy); content letter-boxed,
+ *                        aligned via `xAlign`/`yAlign`.
+ *   - `<align> slice`  → uniform scale = max(sx, sy); content overflows,
+ *                        aligned via `xAlign`/`yAlign` (frame still clips
+ *                        visually because the imported root frame is the
+ *                        viewport).
  *
- * `preserveAspectRatio` letter-boxing (`xMidYMid meet` etc.) is deferred —
- * real icons almost always have matching frame/viewBox aspect ratios.
+ * The emitted transform reads right-to-left under svgpath: each point is
+ * translated to viewBox-origin first, then scaled, then translated again to
+ * apply alignment offset. Identity scales/translates are emitted
+ * unconditionally — svgpath collapses them into the identity matrix.
  */
 export function computeViewBoxTransform(
   viewBox: ViewBox | null,
   frameSize: { width: number; height: number },
+  par: PreserveAspectRatio = DEFAULT_PAR,
 ): string {
   if (!viewBox) return '';
-  const sx = frameSize.width / viewBox.width;
-  const sy = frameSize.height / viewBox.height;
-  return `scale(${sx} ${sy}) translate(${-viewBox.x} ${-viewBox.y})`;
+  const sxRaw = frameSize.width / viewBox.width;
+  const syRaw = frameSize.height / viewBox.height;
+
+  let sx = sxRaw;
+  let sy = syRaw;
+  if (par.meetOrSlice !== 'none') {
+    const uniform = par.meetOrSlice === 'meet' ? Math.min(sxRaw, syRaw) : Math.max(sxRaw, syRaw);
+    sx = uniform;
+    sy = uniform;
+  }
+
+  const slack = (size: number, vbSize: number, scale: number, align: AlignX | AlignY): number => {
+    const remaining = size - vbSize * scale;
+    if (align === 'Min') return 0;
+    if (align === 'Max') return remaining;
+    return remaining / 2;
+  };
+  const tx = slack(frameSize.width, viewBox.width, sx, par.alignX);
+  const ty = slack(frameSize.height, viewBox.height, sy, par.alignY);
+
+  return `translate(${tx} ${ty}) scale(${sx} ${sy}) translate(${-viewBox.x} ${-viewBox.y})`;
 }
 
 /** Create the root frame node for an imported SVG. */

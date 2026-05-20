@@ -13,6 +13,8 @@ import type { Effect } from '@repo/paint';
 import { parseFilter } from './convertFilter';
 import { applyClipPath } from './applyClipPath';
 import { localizePath } from './localizePath';
+import type { StyleRule } from './styleSheet';
+import { matchDeclarations, classesOf } from './styleSheet';
 
 export interface WalkContext {
   /** Accumulated SVG transform string (composed left-to-right by concatenation). */
@@ -27,6 +29,8 @@ export interface WalkContext {
   textPlaceholders: TextPlaceholder[];
   /** Set of ids currently being resolved via <use> — guards against circular references. */
   resolvingRefs: Set<string>;
+  /** Parsed `<style>` rules from the document. Empty when no `<style>` is present. */
+  stylesheet: readonly StyleRule[];
 }
 
 export interface TextPlaceholder {
@@ -57,7 +61,14 @@ export function walk(node: INode, ctx: WalkContext): BaseNode[] {
 function walkOne(node: INode, ctx: WalkContext): BaseNode[] | null {
   const elTransform = node.attributes.transform ?? '';
   const transform = composeTransform(ctx.transform, elTransform);
-  const style = resolveStyle(node.attributes, ctx.inheritedStyle);
+  const matched = ctx.stylesheet.length === 0
+    ? {}
+    : matchDeclarations(ctx.stylesheet, {
+        name: node.name,
+        id: node.attributes.id,
+        classes: classesOf(node.attributes.class),
+      });
+  const style = resolveStyle(node.attributes, ctx.inheritedStyle, matched);
 
   switch (node.name) {
     case 'path': {
@@ -135,6 +146,11 @@ function walkOne(node: INode, ctx: WalkContext): BaseNode[] | null {
       return img ? [img] : null;
     }
     case 'defs':
+    case 'style':
+      return null;
+    case 'title':
+    case 'desc':
+    case 'metadata':
       return null;
     case 'mask':
     case 'pattern':

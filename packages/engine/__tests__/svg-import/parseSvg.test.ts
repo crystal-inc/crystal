@@ -88,4 +88,104 @@ describe('parseSvg', () => {
     // it throws "nothing to parse" for any non-svg root.
     await expect(parseSvg('<div/>')).rejects.toThrow();
   });
+
+  describe('<style> blocks', () => {
+    it('applies a class rule to a path', async () => {
+      const svg = `
+        <svg width="10" height="10" xmlns="http://www.w3.org/2000/svg">
+          <style>.red { fill: #ff0000; }</style>
+          <path class="red" d="M 0 0 L 10 10"/>
+        </svg>`;
+      const { tree, skipReport } = await parseSvg(svg);
+      const path = (tree as { _children?: { components: { fills: { fills: { paint: { type: string; color: { r: number } } }[] } } }[] })._children![0]!;
+      const fill = path.components.fills.fills[0]!;
+      expect(fill.paint.type).toBe('solid');
+      expect(fill.paint.color.r).toBeCloseTo(1, 5);
+      expect(skipReport.skipped).toEqual([]);
+    });
+
+    it('inline style attribute overrides the stylesheet rule (precedence)', async () => {
+      const svg = `
+        <svg width="10" height="10" xmlns="http://www.w3.org/2000/svg">
+          <style>.red { fill: #ff0000; }</style>
+          <path class="red" style="fill:#00ff00" d="M 0 0 L 10 10"/>
+        </svg>`;
+      const { tree } = await parseSvg(svg);
+      const path = (tree as { _children?: { components: { fills: { fills: { paint: { color: { r: number; g: number } } }[] } } }[] })._children![0]!;
+      expect(path.components.fills.fills[0]!.paint.color.g).toBeCloseTo(1, 5);
+      expect(path.components.fills.fills[0]!.paint.color.r).toBeCloseTo(0, 5);
+    });
+
+    it('reports complex selectors in the skip report and drops the rule', async () => {
+      const svg = `
+        <svg width="10" height="10" xmlns="http://www.w3.org/2000/svg">
+          <style>.a > .b { fill: red; }</style>
+          <path d="M 0 0 L 10 10"/>
+        </svg>`;
+      const { skipReport } = await parseSvg(svg);
+      const entry = skipReport.skipped.find((s) => s.kind === 'css-complex-selector');
+      expect(entry).toBeDefined();
+      expect(entry?.details).toContain('.a > .b');
+    });
+  });
+
+  describe('preserveAspectRatio', () => {
+    it('letter-boxes content with `xMidYMid meet` (default) when AR mismatches', async () => {
+      // viewBox 10×20 in frame 100×100 — uniform scale = min(10, 5) = 5,
+      // scaled content is 50×100, centred horizontally → 25px slack on each side.
+      // Path's transform AABB carries the slack; vertices are local to the AABB.
+      const svg = `
+        <svg width="100" height="100" viewBox="0 0 10 20" xmlns="http://www.w3.org/2000/svg">
+          <path d="M 0 0 L 10 20"/>
+        </svg>`;
+      const { tree } = await parseSvg(svg);
+      const path = (tree as { _children?: { components: { transform: { x: number; y: number; width: number; height: number } } }[] })._children![0]!;
+      expect(path.components.transform.x).toBeCloseTo(25, 5);
+      expect(path.components.transform.y).toBeCloseTo(0, 5);
+      expect(path.components.transform.width).toBeCloseTo(50, 5);
+      expect(path.components.transform.height).toBeCloseTo(100, 5);
+    });
+
+    it('stretches independently with `preserveAspectRatio="none"`', async () => {
+      const svg = `
+        <svg width="100" height="100" viewBox="0 0 10 20" preserveAspectRatio="none" xmlns="http://www.w3.org/2000/svg">
+          <path d="M 0 0 L 10 20"/>
+        </svg>`;
+      const { tree } = await parseSvg(svg);
+      const path = (tree as { _children?: { components: { transform: { x: number; y: number; width: number; height: number } } }[] })._children![0]!;
+      // No letter-box slack — sx=10, sy=5 → path fills frame.
+      expect(path.components.transform.x).toBeCloseTo(0, 5);
+      expect(path.components.transform.y).toBeCloseTo(0, 5);
+      expect(path.components.transform.width).toBeCloseTo(100, 5);
+      expect(path.components.transform.height).toBeCloseTo(100, 5);
+    });
+
+    it('aligns to xMin yMax with `xMinYMax meet`', async () => {
+      // Same setup as the meet test, but anchored left + bottom: no x slack, no y slack
+      // (y was already at max content size).
+      const svg = `
+        <svg width="100" height="100" viewBox="0 0 10 20" preserveAspectRatio="xMinYMax meet" xmlns="http://www.w3.org/2000/svg">
+          <path d="M 0 0 L 10 20"/>
+        </svg>`;
+      const { tree } = await parseSvg(svg);
+      const path = (tree as { _children?: { components: { transform: { x: number; y: number; width: number; height: number } } }[] })._children![0]!;
+      expect(path.components.transform.x).toBeCloseTo(0, 5);
+      expect(path.components.transform.y).toBeCloseTo(0, 5);
+      expect(path.components.transform.width).toBeCloseTo(50, 5);
+      expect(path.components.transform.height).toBeCloseTo(100, 5);
+    });
+
+    it('xMaxYMax meet anchors content to the bottom-right when there is x slack', async () => {
+      // Need x slack: viewBox 5×10 in 100×100, scale = min(20, 10) = 10,
+      // content = 50×100, x slack = 50 → align Max → tx = 50.
+      const svg = `
+        <svg width="100" height="100" viewBox="0 0 5 10" preserveAspectRatio="xMaxYMax meet" xmlns="http://www.w3.org/2000/svg">
+          <path d="M 0 0 L 5 10"/>
+        </svg>`;
+      const { tree } = await parseSvg(svg);
+      const path = (tree as { _children?: { components: { transform: { x: number; width: number } } }[] })._children![0]!;
+      expect(path.components.transform.x).toBeCloseTo(50, 5);
+      expect(path.components.transform.width).toBeCloseTo(50, 5);
+    });
+  });
 });

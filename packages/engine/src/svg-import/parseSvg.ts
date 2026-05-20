@@ -1,11 +1,12 @@
 import { parseSync, type INode } from 'svgson';
 import type { ParseSvgOptions, ParseSvgResult } from './types';
-import { resolveRootSize, buildRootFrame, parseViewBox, computeViewBoxTransform } from './buildFrameNode';
+import { resolveRootSize, buildRootFrame, parseViewBox, computeViewBoxTransform, parsePreserveAspectRatio } from './buildFrameNode';
 import { walk, type WalkContext } from './walker';
 import { createSkipReport } from './skipReport';
 import { resolveStyle } from './styleResolver';
 import type { InheritedStyle } from './styleResolver';
 import { relocalizeFrame } from './relocalizeFrame';
+import { parseStyleSheet, type StyleRule } from './styleSheet';
 import type { BaseNode } from '../nodes/types';
 
 export async function parseSvg(svgString: string, opts: ParseSvgOptions = {}): Promise<ParseSvgResult> {
@@ -21,9 +22,18 @@ export async function parseSvg(svgString: string, opts: ParseSvgOptions = {}): P
   // (svgpath bakes it into vertices). Without it, content would render at its
   // raw viewBox-coord size, leaving most of a larger frame empty.
   const viewBox = parseViewBox(ast.attributes.viewBox);
-  const initialTransform = computeViewBoxTransform(viewBox, size);
+  const par = parsePreserveAspectRatio(ast.attributes.preserveAspectRatio);
+  const initialTransform = computeViewBoxTransform(viewBox, size, par);
 
   const report = createSkipReport();
+
+  // Collect every `<style>` block in the tree and parse it once. Complex
+  // selectors (descendant combinators, pseudo-classes, …) are surfaced
+  // through the skip report; simple `.cls / #id / element` selectors —
+  // which is what icon exporters emit — feed the per-element resolver.
+  const stylesheet = collectStylesheet(ast, (sel) =>
+    report.add('css-complex-selector', sel),
+  );
 
   // Seed inherited style from root <svg> presentation attributes so that
   // descendant elements inherit fill/stroke/opacity set on the <svg> itself.
@@ -46,6 +56,7 @@ export async function parseSvg(svgString: string, opts: ParseSvgOptions = {}): P
     inheritedStyle: rootInherited,
     textPlaceholders: [],
     resolvingRefs: new Set(),
+    stylesheet,
   };
   const children = walk(ast, ctx);
 
@@ -101,4 +112,22 @@ function collectDefs(node: INode): Map<string, INode> {
   }
   visit(node);
   return defs;
+}
+
+function collectStylesheet(
+  node: INode,
+  onComplex: (selector: string) => void,
+): readonly StyleRule[] {
+  const rules: StyleRule[] = [];
+  function visit(n: INode) {
+    if (n.name === 'style') {
+      const text = (n.children ?? [])
+        .map((c) => (c.type === 'text' || c.type === 'cdata' ? c.value : ''))
+        .join('');
+      if (text.trim()) rules.push(...parseStyleSheet(text, onComplex));
+    }
+    for (const child of n.children ?? []) visit(child);
+  }
+  visit(node);
+  return rules;
 }
