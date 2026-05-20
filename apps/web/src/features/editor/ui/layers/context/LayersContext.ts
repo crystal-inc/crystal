@@ -8,11 +8,14 @@ export interface LayersContextValue {
      *  fresh page and immediately put it in edit mode without `Pages` having
      *  to expose imperative handles. */
     editingPageId: string | null
+    /** Row currently rendering its inline rename input. `null` when idle. */
+    renamingNodeId: string | null
   }
   actions: {
     toggleCollapse: (id: string) => void
     setCollapsedIds: (fn: (prev: Set<string>) => Set<string>) => void
     setEditingPageId: (id: string | null) => void
+    setRenamingNodeId: (id: string | null) => void
   }
   meta: {}
 }
