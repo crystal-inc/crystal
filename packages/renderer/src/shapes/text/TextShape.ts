@@ -1,62 +1,95 @@
 import * as PIXI from 'pixi.js';
 import * as Y from 'yjs';
-import { layoutTextDoc, type LayoutResult } from './layout';
+import { hasComponent, type BaseNode } from '@repo/engine/nodes';
+import type { EngineContext } from '../../core/EnginePlugin';
+import { BaseShape } from '../BaseShape';
+import { layoutTextDoc } from './layout';
 
-export interface TextShapeOptions {
+interface TextState {
   doc: Y.XmlFragment;
   autoResize: 'auto-width' | 'auto-height' | 'fixed';
-  width: number;
-  height: number;
+  boxWidth: number;
   maxLines: number | null;
 }
 
-export class TextShape extends PIXI.Container {
-  private currentDoc: Y.XmlFragment;
-  private currentOptions: TextShapeOptions;
-  private layout: LayoutResult | null = null;
+export class TextShape extends BaseShape {
+  private textContainer: PIXI.Container;
+  private currentDoc: Y.XmlFragment | null = null;
   private observer = () => this.markDirty();
   private dirty = true;
+  private currentState: TextState | null = null;
 
-  constructor(options: TextShapeOptions) {
-    super();
-    this.currentDoc = options.doc;
-    this.currentOptions = options;
-    this.currentDoc.observeDeep(this.observer);
-    this.onRender = () => {
-      if (this.dirty) this.recompute();
-    };
+  constructor(node: BaseNode, context: EngineContext) {
+    super(node, context);
+    this.textContainer = new PIXI.Container();
+    this.container.addChild(this.textContainer);
   }
 
-  update(options: TextShapeOptions): void {
-    if (options.doc !== this.currentDoc) {
+  protected drawShape(_g: PIXI.Graphics): void {
+    // Text nodes have no vector geometry — rendering is done in textContainer.
+  }
+
+  protected onCreate(): void {
+    this.syncText();
+  }
+
+  protected onUpdate(): void {
+    this.syncText();
+    if (this.dirty) this.recompute();
+  }
+
+  protected onDestroy(): void {
+    if (this.currentDoc) {
       this.currentDoc.unobserveDeep(this.observer);
-      this.currentDoc = options.doc;
-      this.currentDoc.observeDeep(this.observer);
+      this.currentDoc = null;
     }
-    this.currentOptions = options;
-    this.markDirty();
-  }
-
-  destroy(opts?: PIXI.DestroyOptions): void {
-    this.currentDoc.unobserveDeep(this.observer);
-    super.destroy(opts);
   }
 
   private markDirty(): void {
     this.dirty = true;
+    // Request a re-render so the Y.XmlFragment observer change is picked up.
+    this.context.requestRender();
+  }
+
+  private syncText(): void {
+    if (!hasComponent(this.node, 'text')) return;
+    const text = this.node.components.text;
+
+    const newState: TextState = {
+      doc: text.doc,
+      autoResize: text.autoResize,
+      boxWidth: this.node.components.transform.width,
+      maxLines: text.maxLines,
+    };
+
+    if (text.doc !== this.currentDoc) {
+      if (this.currentDoc) this.currentDoc.unobserveDeep(this.observer);
+      this.currentDoc = text.doc;
+      this.currentDoc.observeDeep(this.observer);
+      this.dirty = true;
+    } else if (
+      !this.currentState ||
+      newState.autoResize !== this.currentState.autoResize ||
+      newState.boxWidth !== this.currentState.boxWidth ||
+      newState.maxLines !== this.currentState.maxLines
+    ) {
+      this.dirty = true;
+    }
+
+    this.currentState = newState;
+    if (this.dirty) this.recompute();
   }
 
   private recompute(): void {
-    this.removeChildren();
+    this.textContainer.removeChildren();
+    if (!this.currentDoc || !this.currentState) return;
+
+    const { autoResize, boxWidth, maxLines } = this.currentState;
     const layout = layoutTextDoc(this.currentDoc, {
-      maxWidth:
-        this.currentOptions.autoResize === 'auto-width'
-          ? Number.POSITIVE_INFINITY
-          : this.currentOptions.width,
-      mode: this.currentOptions.autoResize,
-      maxLines: this.currentOptions.maxLines,
+      maxWidth: autoResize === 'auto-width' ? Number.POSITIVE_INFINITY : boxWidth,
+      mode: autoResize,
+      maxLines,
     });
-    this.layout = layout;
 
     let y = 0;
     for (const line of layout.lines) {
@@ -68,7 +101,7 @@ export class TextShape extends PIXI.Container {
         });
         prefixText.x = 0;
         prefixText.y = y;
-        this.addChild(prefixText);
+        this.textContainer.addChild(prefixText);
       }
       for (const run of line.runs) {
         const t = new PIXI.Text({
@@ -83,14 +116,14 @@ export class TextShape extends PIXI.Container {
         });
         t.x = x;
         t.y = y;
-        this.addChild(t);
+        this.textContainer.addChild(t);
         if (run.textDecoration === 'underline' || run.textDecoration === 'underline-strike') {
           const underline = new PIXI.Graphics();
           underline
             .moveTo(x, y + run.height - 2)
             .lineTo(x + run.width, y + run.height - 2)
             .stroke({ color: run.color, width: 1 });
-          this.addChild(underline);
+          this.textContainer.addChild(underline);
         }
         if (run.textDecoration === 'strike' || run.textDecoration === 'underline-strike') {
           const strike = new PIXI.Graphics();
@@ -98,7 +131,7 @@ export class TextShape extends PIXI.Container {
             .moveTo(x, y + run.height * 0.5)
             .lineTo(x + run.width, y + run.height * 0.5)
             .stroke({ color: run.color, width: 1 });
-          this.addChild(strike);
+          this.textContainer.addChild(strike);
         }
         x += run.width;
       }
