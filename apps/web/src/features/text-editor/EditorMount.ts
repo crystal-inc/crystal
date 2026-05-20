@@ -1,13 +1,11 @@
-import { EditorState, type Plugin } from 'prosemirror-state';
+import { EditorState, type Plugin, type Transaction } from 'prosemirror-state';
 import { EditorView } from 'prosemirror-view';
 import { keymap } from 'prosemirror-keymap';
 import { ySyncPlugin } from 'y-prosemirror';
 import type * as Y from 'yjs';
 import type { TextPreset } from '@repo/engine/nodes';
 import { buildTextKeymap } from './keymap';
-// EXPERIMENT: kept as alias-named import so the unused-import check doesn't
-// trip while the initial setStoredMarks dispatch is commented out below.
-import { buildPresetStoredMarks as _buildPresetStoredMarks } from './storedMarks';
+import { buildPresetStoredMarks } from './storedMarks';
 import { textSchema } from '@repo/engine/nodes/text/schema';
 
 if (typeof window !== 'undefined' && !(window as unknown as Record<string, unknown>).__textFocusLoggerInstalled) {
@@ -57,13 +55,18 @@ export function mountTextEditor(options: MountTextEditorOptions): MountedEditor 
 
   const view: EditorView = new EditorView(hostElement, {
     state,
-    dispatchTransaction(tr) {
+    // `function` syntax (NOT arrow) + explicit `this: EditorView` annotation
+    // so PM binds `this` to the EditorView instance — including during the
+    // constructor itself, when the outer `view` const is still in TDZ
+    // (ySyncPlugin _forceRerender dispatches a transaction from inside
+    // `new EditorView(...)`).
+    dispatchTransaction(this: EditorView, tr: Transaction) {
       const before = document.activeElement?.tagName;
-      const isPMBefore = document.activeElement === view.dom;
-      const newState = view.state.apply(tr);
-      view.updateState(newState);
+      const isPMBefore = document.activeElement === this.dom;
+      const newState = this.state.apply(tr);
+      this.updateState(newState);
       const after = document.activeElement?.tagName;
-      const isPMAfter = document.activeElement === view.dom;
+      const isPMAfter = document.activeElement === this.dom;
       // `tr.meta` is private on the Transaction class — peek via a typed cast
       // so we can surface which plugin keys are touching this transaction
       // (ySyncPlugin / yUndoPluginKey / addToHistory / etc.).
@@ -157,12 +160,7 @@ export function mountTextEditor(options: MountTextEditorOptions): MountedEditor 
 
   // Set initial stored marks immediately so the very first character inherits
   // preset attrs even before the focus event fires.
-  // EXPERIMENT: disabled to test if storedMarks dispatch during init is the
-  // focus-loss trigger. If focus now stays after mount, we know setStoredMarks
-  // during 0x0-host construction is the cause. The fix would then be to set
-  // storedMarks AFTER the host is properly sized (e.g., post-RAF, post-position-effect).
-  // view.dispatch(view.state.tr.setStoredMarks(buildPresetStoredMarks(preset)));
-  console.log('[text-mount] setStoredMarks dispatch SKIPPED (experiment)');
+  view.dispatch(view.state.tr.setStoredMarks(buildPresetStoredMarks(preset)));
 
   console.log('[text-mount] view ready');
   return {
