@@ -23,6 +23,7 @@ export class SelectionHandler extends BaseInputHandler {
   private lastPointerDownNodeId: string | null = null;
   private clickCount = 0;
   private isDraggingText = false;
+  private excludeFn: (() => ReadonlySet<string>) | null = null;
 
   isActiveInMode(mode: InteractionMode): boolean { return mode === 'select' || mode === 'pathEdit'; }
 
@@ -37,6 +38,12 @@ export class SelectionHandler extends BaseInputHandler {
       new NodeDragInteraction(context),
       this.marqueeInteraction,
     ];
+  }
+
+  /** Inject or clear a callback that returns ids to exclude from hit-testing.
+   *  Used by the AI preview layer to make ghost nodes non-interactive. */
+  setHitTestExclusion(fn: (() => ReadonlySet<string>) | null): void {
+    this.excludeFn = fn;
   }
 
   canHandle(event: PointerEvent, _canvas: HTMLCanvasElement): boolean {
@@ -69,6 +76,7 @@ export class SelectionHandler extends BaseInputHandler {
       (id) => getNodeVisualBounds(graph, id),
       sliceTolerance,
       selectedIds,
+      this.excludeFn?.() ?? undefined,
     );
     const resolvedHitId = rawHitId ? resolveComponentHitTarget(graph, rawHitId) : null;
 
