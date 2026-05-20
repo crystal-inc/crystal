@@ -100,7 +100,29 @@ export class CanvasEngine {
       worldTransformCache,
     };
 
-    this.textEditing = new TextEditingManager(this.context);
+    // Phase 4 bridge: the old textarea-based TextEditingManager is replaced by
+    // the React PM overlay in apps/web. We install a thin shim here that
+    // forwards the two state-mutating calls to the CanvasStateProvider and
+    // stubs the cursor/metrics methods that the PM overlay now owns.
+    // Phase 7 deletes TextEditingManager and replaces this shim with a
+    // typed interface on EngineContext.
+    this.textEditing = {
+      enterEditing: (nodeId: string) => this.context!.state.enterEditing(nodeId),
+      exitEditing: () => this.context!.state.exitEditing(),
+      handlePointerDown: () => {},
+      handlePointerDrag: () => {},
+      handlePointerUp: () => {},
+      handleDoubleClickWord: () => {},
+      handleTripleClick: () => {},
+      pollAutoResize: () => {},
+      destroy: () => {},
+      // Remaining getters/methods from TextEditingManager that other call sites
+      // may reference — stubbed until Phase 7 removes the class entirely.
+      get isEditing() { return false; },
+      get editingNodeId() { return null; },
+      getMetrics: () => null,
+      resizeToFit: () => {},
+    } as unknown as TextEditingManager;
     this.context.textEditing = this.textEditing;
 
     this.systems.initAll(this.context);
