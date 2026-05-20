@@ -1,6 +1,6 @@
 import type { Command } from 'prosemirror-state';
 import { toggleMark } from 'prosemirror-commands';
-import { textSchema } from '@repo/engine/nodes/text/schema';
+import { textSchema } from './schema';
 
 export const toggleBold: Command = (state, dispatch) => {
   const current = state.storedMarks ?? state.selection.$from.marks();
@@ -15,9 +15,9 @@ export const toggleBold: Command = (state, dispatch) => {
 export const toggleUnderline: Command = (state, dispatch) => {
   const current = state.storedMarks ?? state.selection.$from.marks();
   const existing = current.find(m => m.type === textSchema.marks.textDecoration);
-  const current_value = existing?.attrs.value ?? 'none';
+  const currentValue = existing?.attrs.value ?? 'none';
   let next: string;
-  switch (current_value) {
+  switch (currentValue) {
     case 'underline':        next = 'none';             break;
     case 'strike':           next = 'underline-strike'; break;
     case 'underline-strike': next = 'strike';           break;
@@ -29,9 +29,9 @@ export const toggleUnderline: Command = (state, dispatch) => {
 export const toggleStrike: Command = (state, dispatch) => {
   const current = state.storedMarks ?? state.selection.$from.marks();
   const existing = current.find(m => m.type === textSchema.marks.textDecoration);
-  const current_value = existing?.attrs.value ?? 'none';
+  const currentValue = existing?.attrs.value ?? 'none';
   let next: string;
-  switch (current_value) {
+  switch (currentValue) {
     case 'strike':           next = 'none';             break;
     case 'underline':        next = 'underline-strike'; break;
     case 'underline-strike': next = 'underline';        break;

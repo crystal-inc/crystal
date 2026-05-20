@@ -27,6 +27,10 @@ export interface TextHookResult {
   textTransform: TextFieldValue<string>;
 }
 
+function markValue<T>(values: Record<string, unknown>, key: string, fallback: T): T {
+  return values[key] !== undefined ? (values[key] as T) : fallback;
+}
+
 function fieldOrMixed<T>(values: Set<T>, fallback: T): TextFieldValue<T> {
   if (values.size === 0) return fallback;
   if (values.size === 1) return [...values][0] as T;
@@ -106,14 +110,14 @@ export function useText(nodeId: string): TextHookResult | null {
     const textTransforms = new Set<string>();
 
     walkRuns(pmDoc, (markValues) => {
-      fontSizes.add(markValues.fontSize !== undefined ? (markValues.fontSize as number) : 16);
-      fontFamilies.add(markValues.fontFamily !== undefined ? (markValues.fontFamily as string) : 'Inter');
-      fontWeights.add(markValues.fontWeight !== undefined ? (markValues.fontWeight as number) : 400);
-      colors.add(markValues.color !== undefined ? (markValues.color as string) : '#000000');
-      lineHeights.add(markValues.lineHeight !== undefined ? (markValues.lineHeight as number | 'auto') : 'auto');
-      letterSpacings.add(markValues.letterSpacing !== undefined ? (markValues.letterSpacing as number) : 0);
-      textDecorations.add(markValues.textDecoration !== undefined ? (markValues.textDecoration as string) : 'none');
-      textTransforms.add(markValues.textTransform !== undefined ? (markValues.textTransform as string) : 'none');
+      fontSizes.add(markValue(markValues, 'fontSize', 16));
+      fontFamilies.add(markValue(markValues, 'fontFamily', 'Inter'));
+      fontWeights.add(markValue(markValues, 'fontWeight', 400));
+      colors.add(markValue(markValues, 'color', '#000000'));
+      lineHeights.add(markValue<number | 'auto'>(markValues, 'lineHeight', 'auto'));
+      letterSpacings.add(markValue(markValues, 'letterSpacing', 0));
+      textDecorations.add(markValue(markValues, 'textDecoration', 'none'));
+      textTransforms.add(markValue(markValues, 'textTransform', 'none'));
     });
 
     return {

@@ -1,6 +1,6 @@
 import * as Y from 'yjs';
 import type { NodeComponents } from './types';
-import { TEXT_PRESETS, DEFAULT_TEXT_PRESET_ID } from './presets';
+import { getDefaultTextPreset } from './presets';
 import { createInitialTextDoc } from './text/createInitialTextDoc';
 
 const DEFAULT_TRANSFORM = {
@@ -64,8 +64,7 @@ export function getNodeDefaults(type: string): Partial<NodeComponents> {
         effects: { effects: [] },
       };
     case 'text': {
-      const preset = TEXT_PRESETS.find(p => p.id === DEFAULT_TEXT_PRESET_ID);
-      if (!preset) throw new Error(`Missing default text preset "${DEFAULT_TEXT_PRESET_ID}"`);
+      const preset = getDefaultTextPreset();
 
       // Defaults for component-bag creation use a detached Y.Doc; SceneGraph's
       // writeText will round-trip the fragment's content into the workspace's
