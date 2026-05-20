@@ -101,17 +101,15 @@ export function mountTextEditor(options: MountTextEditorOptions): MountedEditor 
         console.log('[text-mount] focus event END', { activeAfter: document.activeElement?.tagName, isPMFocused: document.activeElement === v.dom });
         return false;
       },
-      blur: (v, event) => {
+      blur: (_v, event) => {
+        // Blur fires whenever focus leaves the contenteditable — including
+        // when the user clicks into the property panel, layers panel, or
+        // toolbar to interact with widgets while still editing text. We
+        // DON'T treat any of those as "exit text edit mode" — only the
+        // canvas-area click-outside catcher (TextEditorOverlay) and Esc
+        // explicitly exit. Blur is logged for diagnostics only.
         const fe = event as FocusEvent;
-        console.log('[text-mount] blur event', { destroying, relatedTarget: (fe.relatedTarget as HTMLElement)?.tagName, isInDom: v.dom.isConnected });
-        if (destroying) return false;
-        // Skip if focus moved to a child of the editable itself (defensive
-        // check for nested contenteditable scenarios — shouldn't happen in
-        // our setup but guards against spurious exits).
-        const next = fe.relatedTarget as Node | null;
-        if (next && v.dom.contains(next)) return false;
-        console.log('[text-mount] blur → calling onExit');
-        onExit();
+        console.log('[text-mount] blur event (diagnostic only)', { destroying, relatedTarget: (fe.relatedTarget as HTMLElement)?.tagName });
         return false;
       },
     },
