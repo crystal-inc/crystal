@@ -34,6 +34,19 @@ describe('convertLinearGradient', () => {
     const paint = convertLinearGradient(node, { width: 100, height: 100 }, 1);
     expect(paint!.angle).toBeCloseTo(90, 1);
   });
+
+  it('uses userSpaceOnUse coords directly without bbox multiplication', () => {
+    const node = defNode(`<svg><defs><linearGradient id="g" x1="0" y1="0" x2="50" y2="50" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="red"/><stop offset="1" stop-color="blue"/></linearGradient></defs></svg>`);
+    const paint = convertLinearGradient(node, { width: 100, height: 100 }, 1);
+    // 0,0 → 50,50 is 45° regardless of element box (no bbox scaling in userSpace mode)
+    expect(paint!.angle).toBeCloseTo(45, 1);
+  });
+
+  it('returns undefined when gradient has zero stops', () => {
+    const node = defNode(`<svg><defs><linearGradient id="g"></linearGradient></defs></svg>`);
+    const paint = convertLinearGradient(node, { width: 100, height: 100 }, 1);
+    expect(paint).toBeUndefined();
+  });
 });
 
 describe('convertRadialGradient', () => {

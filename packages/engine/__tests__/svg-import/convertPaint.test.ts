@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
-import { convertSolidPaint } from '../../src/svg-import/convertPaint';
+import { convertSolidPaint, resolvePaintValue } from '../../src/svg-import/convertPaint';
+import { parseSync } from 'svgson';
 
 describe('convertSolidPaint', () => {
   it('returns undefined for "none"', () => {
@@ -27,5 +28,39 @@ describe('convertSolidPaint', () => {
 
   it('returns undefined for url(#id) — defs lookups handled separately', () => {
     expect(convertSolidPaint('url(#grad)', 1, '#000')).toBeUndefined();
+  });
+});
+
+describe('resolvePaintValue', () => {
+  const emptyDefs = new Map();
+  const elementBox = { width: 10, height: 10 };
+
+  it('returns undefined for "none"', () => {
+    expect(resolvePaintValue('none', 1, '#000', emptyDefs, elementBox)).toBeUndefined();
+  });
+
+  it('returns solid paint for hex color', () => {
+    const paint = resolvePaintValue('#ff0000', 1, '#000', emptyDefs, elementBox);
+    expect(paint).toBeDefined();
+    expect(paint!.type).toBe('solid');
+  });
+
+  it('resolves url(#id) to linear gradient via defs', () => {
+    const gradientAst = parseSync(`<svg><defs><linearGradient id="g"><stop offset="0" stop-color="red"/><stop offset="1" stop-color="blue"/></linearGradient></defs></svg>`);
+    const gradNode = gradientAst.children[0]!.children[0]!;
+    const defs = new Map([['g', gradNode]]);
+    const paint = resolvePaintValue('url(#g)', 1, '#000', defs, elementBox);
+    expect(paint).toBeDefined();
+    expect(paint!.type).toBe('linear-gradient');
+  });
+
+  it('returns undefined for url(#id) when id is not in defs', () => {
+    expect(resolvePaintValue('url(#missing)', 1, '#000', emptyDefs, elementBox)).toBeUndefined();
+  });
+
+  it('multiplies opacity into solid color alpha', () => {
+    const paint = resolvePaintValue('#000', 0.5, '#000', emptyDefs, elementBox);
+    expect(paint).toBeDefined();
+    expect((paint as any).color.a).toBeCloseTo(0.5, 2);
   });
 });
