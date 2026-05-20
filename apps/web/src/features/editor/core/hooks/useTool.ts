@@ -1,6 +1,6 @@
 import { useToolStore } from '@/features/editor/core/stores/tools'
 
-/** Active tool + sub-tools only — no pendingImage subscription. */
+/** Active tool + sub-tools only — no pendingDrop subscription. */
 export function useActiveTool() {
   const activeTool = useToolStore((s) => s.activeTool)
   const activeSubTools = useToolStore((s) => s.activeSubTools)
@@ -9,9 +9,9 @@ export function useActiveTool() {
   return { activeTool, activeSubTools, setTool, setSubTool }
 }
 
-/** Pending image only — re-renders only when image changes. */
-export function usePendingImage() {
-  const pendingImage = useToolStore((s) => s.pendingImage)
-  const setPendingImage = useToolStore((s) => s.setPendingImage)
-  return { pendingImage, setPendingImage }
+/** Pending drop only — re-renders only when drop changes. */
+export function usePendingDrop() {
+  const pendingDrop = useToolStore((s) => s.pendingDrop)
+  const setPendingDrop = useToolStore((s) => s.setPendingDrop)
+  return { pendingDrop, setPendingDrop }
 }
