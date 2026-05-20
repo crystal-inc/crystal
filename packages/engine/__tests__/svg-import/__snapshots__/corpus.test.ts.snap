@@ -26,9 +26,9 @@ exports[`SVG corpus snapshots > parses heroicons-style-solid.svg to a stable tre
                 "paint": {
                   "color": {
                     "a": 1,
-                    "b": 0,
-                    "g": 0,
-                    "r": 0,
+                    "b": 0.06666666666666667,
+                    "g": 0.06666666666666667,
+                    "r": 0.06666666666666667,
                   },
                   "type": "solid",
                 },
@@ -407,22 +407,7 @@ exports[`SVG corpus snapshots > parses lucide-style-stroke.svg to a stable tree 
             "effects": [],
           },
           "fills": {
-            "fills": [
-              {
-                "blendMode": "normal",
-                "opacity": 1,
-                "paint": {
-                  "color": {
-                    "a": 1,
-                    "b": 0,
-                    "g": 0,
-                    "r": 0,
-                  },
-                  "type": "solid",
-                },
-                "visible": true,
-              },
-            ],
+            "fills": [],
           },
           "path": {
             "fillRule": "nonzero",
@@ -527,7 +512,24 @@ exports[`SVG corpus snapshots > parses lucide-style-stroke.svg to a stable tree 
             ],
           },
           "strokes": {
-            "strokes": [],
+            "strokes": [
+              {
+                "blendMode": "normal",
+                "opacity": 1,
+                "paint": {
+                  "color": {
+                    "a": 1,
+                    "b": 0,
+                    "g": 0,
+                    "r": 0,
+                  },
+                  "type": "solid",
+                },
+                "position": "center",
+                "visible": true,
+                "width": 2,
+              },
+            ],
           },
           "transform": {
             "height": 0,

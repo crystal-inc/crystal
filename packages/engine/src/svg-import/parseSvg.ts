@@ -3,6 +3,8 @@ import type { ParseSvgOptions, ParseSvgResult } from './types';
 import { resolveRootSize, buildRootFrame } from './buildFrameNode';
 import { walk, type WalkContext } from './walker';
 import { createSkipReport } from './skipReport';
+import { resolveStyle } from './styleResolver';
+import type { InheritedStyle } from './styleResolver';
 import type { BaseNode } from '../nodes/types';
 
 export async function parseSvg(svgString: string, opts: ParseSvgOptions = {}): Promise<ParseSvgResult> {
@@ -14,11 +16,25 @@ export async function parseSvg(svgString: string, opts: ParseSvgOptions = {}): P
   const root = buildRootFrame(size);
 
   const report = createSkipReport();
+
+  // Seed inherited style from root <svg> presentation attributes so that
+  // descendant elements inherit fill/stroke/opacity set on the <svg> itself.
+  const rootStyle = resolveStyle(ast.attributes, {});
+  const rootInherited: InheritedStyle = {
+    fill: rootStyle.fill,
+    stroke: rootStyle.stroke,
+    strokeWidth: rootStyle.strokeWidth,
+    opacity: rootStyle.opacity,
+    fillOpacity: rootStyle.fillOpacity,
+    strokeOpacity: rootStyle.strokeOpacity,
+    currentColor: rootStyle.currentColor,
+  };
+
   const ctx: WalkContext = {
     transform: '',
     defs: collectDefs(ast),
     report,
-    inheritedStyle: {},
+    inheritedStyle: rootInherited,
     textPlaceholders: [],
   };
   const children = walk(ast, ctx);
