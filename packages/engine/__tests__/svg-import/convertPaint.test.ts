@@ -24,6 +24,15 @@ describe('resolvePaintValue', () => {
     expect((paint as any).color.g).toBeCloseTo(1, 2);
   });
 
+  it('CSS keyword matching is case-insensitive (per CSS spec)', () => {
+    // `fill="NONE"` and `fill="CURRENTCOLOR"` are valid SVG — browsers
+    // render them correctly. Reject only on actual non-keyword garbage.
+    expect(resolvePaintValue('NONE', 1, '#000', emptyDefs, elementBox)).toBeUndefined();
+    expect(resolvePaintValue('None', 1, '#000', emptyDefs, elementBox)).toBeUndefined();
+    const paint = resolvePaintValue('CURRENTCOLOR', 1, '#00ff00', emptyDefs, elementBox);
+    expect((paint as any).color.g).toBeCloseTo(1, 2);
+  });
+
   it('multiplies opacity into solid color alpha', () => {
     const paint = resolvePaintValue('#000', 0.5, '#000', emptyDefs, elementBox);
     expect((paint as any).color.a).toBeCloseTo(0.5, 2);

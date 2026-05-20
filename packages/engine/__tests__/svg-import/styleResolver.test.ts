@@ -31,7 +31,20 @@ describe('resolveStyle', () => {
     // PathComponent.fillRule and break the `'nonzero' | 'evenodd'` union.
     expect(resolveStyle({ 'fill-rule': 'bogus' }, {}).fillRule).toBe('nonzero');
     expect(resolveStyle({ 'fill-rule': '' }, {}).fillRule).toBe('nonzero');
-    expect(resolveStyle({ 'fill-rule': 'EVENODD' }, {}).fillRule).toBe('nonzero');
+  });
+
+  it('fill-rule keyword matching is case-insensitive (per CSS keyword rules)', () => {
+    // CSS keywords are case-insensitive and browsers honour that for SVG
+    // presentation attributes — `fill-rule="EVENODD"` renders correctly.
+    expect(resolveStyle({ 'fill-rule': 'EVENODD' }, {}).fillRule).toBe('evenodd');
+    expect(resolveStyle({ 'fill-rule': 'EvenOdd' }, {}).fillRule).toBe('evenodd');
+    expect(resolveStyle({ 'fill-rule': 'NonZero' }, {}).fillRule).toBe('nonzero');
+  });
+
+  it('text-anchor keyword matching is case-insensitive', () => {
+    expect(resolveStyle({ 'text-anchor': 'MIDDLE' }, {}).textAnchor).toBe('middle');
+    expect(resolveStyle({ 'text-anchor': 'End' }, {}).textAnchor).toBe('end');
+    expect(resolveStyle({ 'text-anchor': 'START' }, {}).textAnchor).toBe('start');
   });
 
   it('inherits from parent context', () => {
