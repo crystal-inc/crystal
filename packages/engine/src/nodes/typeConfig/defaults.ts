@@ -31,6 +31,7 @@ export const DEFAULT_NODE_TYPE_CONFIG: NodeTypeConfig = {
   },
   display: {
     containerLabelFontSizePx: 11,
+    hidesChildContainerLabels: false,
   },
 };
 

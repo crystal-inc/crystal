@@ -18,3 +18,20 @@ describe('getDisplayConfig', () => {
     expect(getDisplayConfig(node).containerLabelFontSizePx).toBe(11);
   });
 });
+
+describe('getDisplayConfig.hidesChildContainerLabels', () => {
+  it('frame hides children container labels', () => {
+    const node = createNode('frame', {});
+    expect(getDisplayConfig(node).hidesChildContainerLabels).toBe(true);
+  });
+
+  it('section does not hide children container labels', () => {
+    const node = createNode('section', {});
+    expect(getDisplayConfig(node).hidesChildContainerLabels).toBe(false);
+  });
+
+  it('non-container types keep the default false', () => {
+    const node = createNode('rect', {});
+    expect(getDisplayConfig(node).hidesChildContainerLabels).toBe(false);
+  });
+});
