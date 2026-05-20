@@ -38,15 +38,20 @@ const markAttrs = (defaultValue: unknown) => ({
   variableRef: { default: null as string | null },
 });
 
+// PixiJS renders the visible glyphs from mark.attrs.value — the PM DOM is
+// structural only (transparent editable). A minimal span with a content hole
+// satisfies PM's MarkViewDesc.create requirement without any visual side effect.
+const SPAN_TODOM = (): readonly ['span', 0] => ['span', 0] as const;
+
 const marks = {
-  fontSize:       { attrs: markAttrs(16) },
-  fontFamily:     { attrs: markAttrs('Inter') },
-  fontWeight:     { attrs: markAttrs(400) },
-  color:          { attrs: markAttrs('#000000') },
-  lineHeight:     { attrs: markAttrs('auto') },
-  letterSpacing:  { attrs: markAttrs(0) },
-  textDecoration: { attrs: markAttrs('none') },
-  textTransform:  { attrs: markAttrs('none') },
+  fontSize:       { attrs: markAttrs(16),          toDOM: SPAN_TODOM },
+  fontFamily:     { attrs: markAttrs('Inter'),      toDOM: SPAN_TODOM },
+  fontWeight:     { attrs: markAttrs(400),          toDOM: SPAN_TODOM },
+  color:          { attrs: markAttrs('#000000'),    toDOM: SPAN_TODOM },
+  lineHeight:     { attrs: markAttrs('auto'),       toDOM: SPAN_TODOM },
+  letterSpacing:  { attrs: markAttrs(0),            toDOM: SPAN_TODOM },
+  textDecoration: { attrs: markAttrs('none'),       toDOM: SPAN_TODOM },
+  textTransform:  { attrs: markAttrs('none'),       toDOM: SPAN_TODOM },
 };
 
 export const textSchema = new Schema({ nodes: baseNodes, marks });

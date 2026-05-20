@@ -76,4 +76,24 @@ describe('textSchema marks', () => {
     expect(m.attrs.value).toBe(24);
     expect(m.attrs.variableRef).toBe('var.headline.size');
   });
+
+  it('every mark has toDOM so PM can render marked runs without throwing', () => {
+    const markNames = [
+      'fontSize', 'fontFamily', 'fontWeight', 'color',
+      'lineHeight', 'letterSpacing', 'textDecoration', 'textTransform',
+    ] as const;
+    for (const name of markNames) {
+      const spec = textSchema.marks[name];
+      expect(spec, name).toBeDefined();
+      expect(spec!.spec.toDOM, `${name}.spec.toDOM`).toBeTypeOf('function');
+      // Sanity-call: must produce a valid DOMOutputSpec without throwing
+      const mark = spec!.create({ value: 16, variableRef: null });
+      const toDOM = spec!.spec.toDOM as (m: typeof mark, inline: boolean) => unknown;
+      const result = toDOM(mark, true);
+      expect(result, `${name} toDOM result`).toBeDefined();
+      // The result should be the ['span', 0] tuple
+      expect(Array.isArray(result), `${name} result is array`).toBe(true);
+      expect((result as unknown[])[0], `${name} result[0]`).toBe('span');
+    }
+  });
 });
