@@ -1,6 +1,6 @@
 import type { INode } from 'svgson';
 import { createNode } from '../nodes/factory';
-import type { BaseNode } from '../nodes/types';
+import type { BaseNode, PathComponent } from '../nodes/types';
 import type { InheritedStyle, ResolvedStyle } from './styleResolver';
 import { resolveStyle } from './styleResolver';
 import { resolvePaintValue } from './convertPaint';
@@ -11,6 +11,7 @@ import type { SkipReportBuilder } from './skipReport';
 import { convertImageElement } from './convertImage';
 import type { Effect } from '@repo/paint';
 import { parseFilter } from './convertFilter';
+import { applyClipPath } from './applyClipPath';
 
 export interface WalkContext {
   /** Accumulated SVG transform string (composed left-to-right by concatenation). */
@@ -51,7 +52,7 @@ function walkOne(node: INode, ctx: WalkContext): BaseNode[] | null {
       const d = node.attributes.d;
       if (!d) return null;
       const effects = resolveElementFilter(node, ctx);
-      return [pathNodeFromD(d, transform, style, ctx.defs, effects)];
+      return [pathNodeFromD(d, transform, style, ctx.defs, effects, node, ctx)];
     }
     case 'rect':
     case 'circle':
@@ -62,7 +63,7 @@ function walkOne(node: INode, ctx: WalkContext): BaseNode[] | null {
       const d = shapeToD(node.name, node.attributes);
       if (!d) return null;
       const effects = resolveElementFilter(node, ctx);
-      return [pathNodeFromD(d, transform, style, ctx.defs, effects)];
+      return [pathNodeFromD(d, transform, style, ctx.defs, effects, node, ctx)];
     }
     case 'g': {
       const inheritedStyle: InheritedStyle = {
@@ -147,8 +148,23 @@ function bboxOfSubPaths(subPaths: SubPath[]): { width: number; height: number } 
   return { width: maxX - minX, height: maxY - minY };
 }
 
-function pathNodeFromD(d: string, transformStr: string, style: ResolvedStyle, defs: Map<string, INode>, effects: Effect[]): BaseNode {
-  const pathComp = convertPathD(d, transformStr, style.fillRule);
+function applyClipPathIfPresent(
+  pathComp: PathComponent,
+  node: INode,
+  ctx: WalkContext,
+  accumulatedTransform: string,
+): PathComponent {
+  const ref = node.attributes['clip-path'] ?? '';
+  if (!ref.startsWith('url(')) return pathComp;
+  const id = ref.replace(/^url\(#?/, '').replace(/\)$/, '');
+  const clipDef = ctx.defs.get(id);
+  if (!clipDef || clipDef.name !== 'clipPath') return pathComp;
+  return applyClipPath(pathComp, clipDef, accumulatedTransform);
+}
+
+function pathNodeFromD(d: string, transformStr: string, style: ResolvedStyle, defs: Map<string, INode>, effects: Effect[], node: INode, ctx: WalkContext): BaseNode {
+  let pathComp = convertPathD(d, transformStr, style.fillRule);
+  pathComp = applyClipPathIfPresent(pathComp, node, ctx, transformStr);
   const elementBox = bboxOfSubPaths(pathComp.subPaths);
 
   const fillPaint = resolvePaintValue(style.fill, style.fillOpacity * style.opacity, style.currentColor, defs, elementBox);
