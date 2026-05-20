@@ -1,6 +1,7 @@
 import { useMemo } from 'react';
 import { yXmlFragmentToProsemirrorJSON } from 'y-prosemirror';
 import { textSchema } from '@repo/engine/nodes/text/schema';
+import type { LineHeightValue, LetterSpacingValue } from '@repo/engine/nodes';
 import { useSceneNode } from '@/features/editor/core/stores/scene';
 import type { Node as PMNode } from 'prosemirror-model';
 
@@ -22,11 +23,14 @@ export interface TextHookResult {
   fontFamily: TextFieldValue<string>;
   fontWeight: TextFieldValue<number>;
   color: TextFieldValue<string>;
-  lineHeight: TextFieldValue<number | 'auto'>;
-  letterSpacing: TextFieldValue<number>;
+  lineHeight: TextFieldValue<LineHeightValue>;
+  letterSpacing: TextFieldValue<LetterSpacingValue>;
   textDecoration: TextFieldValue<string>;
-  textTransform: TextFieldValue<string>;
+  textCase: TextFieldValue<string>;
 }
+
+const DEFAULT_LINE_HEIGHT: LineHeightValue = { unit: 'auto' };
+const DEFAULT_LETTER_SPACING: LetterSpacingValue = { unit: 'px', value: 0 };
 
 function markValue<T>(values: Record<string, unknown>, key: string, fallback: T): T {
   return values[key] !== undefined ? (values[key] as T) : fallback;
@@ -36,6 +40,21 @@ function fieldOrMixed<T>(values: Set<T>, fallback: T): TextFieldValue<T> {
   if (values.size === 0) return fallback;
   if (values.size === 1) return [...values][0] as T;
   return MIXED;
+}
+
+/**
+ * Structural-equality variant of `fieldOrMixed` for tagged-union values like
+ * `LineHeightValue` / `LetterSpacingValue`. JSON.stringify is fine here — the
+ * values are flat `{ unit, value? }` records with no cycles or non-JSON
+ * primitives, and the set never grows past a handful of distinct shapes.
+ */
+function fieldOrMixedStructural<T>(values: T[], fallback: T): TextFieldValue<T> {
+  if (values.length === 0) return fallback;
+  const first = JSON.stringify(values[0]);
+  for (let i = 1; i < values.length; i++) {
+    if (JSON.stringify(values[i]) !== first) return MIXED;
+  }
+  return values[0];
 }
 
 function walkRuns(
@@ -87,8 +106,10 @@ export function useText(nodeId: string): TextHookResult | null {
         autoResize, verticalAlign, maxLines,
         textAlign: 'left', paragraphSpacing: 0,
         fontSize: 16, fontFamily: 'Inter', fontWeight: 400,
-        color: '#000000', lineHeight: 'auto',
-        letterSpacing: 0, textDecoration: 'none', textTransform: 'none',
+        color: '#000000',
+        lineHeight: DEFAULT_LINE_HEIGHT,
+        letterSpacing: DEFAULT_LETTER_SPACING,
+        textDecoration: 'none', textCase: 'none',
       };
     }
 
@@ -105,20 +126,22 @@ export function useText(nodeId: string): TextHookResult | null {
     const fontFamilies = new Set<string>();
     const fontWeights = new Set<number>();
     const colors = new Set<string>();
-    const lineHeights = new Set<number | 'auto'>();
-    const letterSpacings = new Set<number>();
+    // lineHeight / letterSpacing are tagged-union shapes — reference equality
+    // can't dedupe them, so collect into arrays and compare structurally below.
+    const lineHeights: LineHeightValue[] = [];
+    const letterSpacings: LetterSpacingValue[] = [];
     const textDecorations = new Set<string>();
-    const textTransforms = new Set<string>();
+    const textCases = new Set<string>();
 
     walkRuns(pmDoc, (markValues) => {
       fontSizes.add(markValue(markValues, 'fontSize', 16));
       fontFamilies.add(markValue(markValues, 'fontFamily', 'Inter'));
       fontWeights.add(markValue(markValues, 'fontWeight', 400));
       colors.add(markValue(markValues, 'color', '#000000'));
-      lineHeights.add(markValue<number | 'auto'>(markValues, 'lineHeight', 'auto'));
-      letterSpacings.add(markValue(markValues, 'letterSpacing', 0));
+      lineHeights.push(markValue<LineHeightValue>(markValues, 'lineHeight', DEFAULT_LINE_HEIGHT));
+      letterSpacings.push(markValue<LetterSpacingValue>(markValues, 'letterSpacing', DEFAULT_LETTER_SPACING));
       textDecorations.add(markValue(markValues, 'textDecoration', 'none'));
-      textTransforms.add(markValue(markValues, 'textTransform', 'none'));
+      textCases.add(markValue(markValues, 'textCase', 'none'));
     });
 
     return {
@@ -132,10 +155,10 @@ export function useText(nodeId: string): TextHookResult | null {
       fontFamily: fieldOrMixed(fontFamilies, 'Inter'),
       fontWeight: fieldOrMixed(fontWeights, 400),
       color: fieldOrMixed(colors, '#000000'),
-      lineHeight: fieldOrMixed(lineHeights, 'auto'),
-      letterSpacing: fieldOrMixed(letterSpacings, 0),
+      lineHeight: fieldOrMixedStructural(lineHeights, DEFAULT_LINE_HEIGHT),
+      letterSpacing: fieldOrMixedStructural(letterSpacings, DEFAULT_LETTER_SPACING),
       textDecoration: fieldOrMixed(textDecorations, 'none'),
-      textTransform: fieldOrMixed(textTransforms, 'none'),
+      textCase: fieldOrMixed(textCases, 'none'),
     };
   }, [node]);
 }
