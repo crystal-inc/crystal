@@ -107,13 +107,6 @@ export class CanvasEngine {
     const shim: TextEditingShim = {
       enterEditing: (nodeId: string) => ctx.state.enterEditing(nodeId),
       exitEditing: () => ctx.state.exitEditing(),
-      handlePointerDown: (_worldX: number, _worldY: number) => {},
-      handlePointerDrag: (_worldX: number, _worldY: number) => {},
-      handlePointerUp: () => {},
-      handleDoubleClickWord: (_worldX: number, _worldY: number) => {},
-      handleTripleClick: (_worldX: number, _worldY: number) => {},
-      pollAutoResize: (_dirtyNodeIds: Set<string>) => {},
-      resizeToFit: (_nodeId: string) => {},
       destroy: () => {},
     };
     this.textEditing = shim;
@@ -170,7 +163,6 @@ export class CanvasEngine {
 
     if (!dirty.isEmpty) {
       try {
-        this.textEditing?.pollAutoResize(dirty.nodes);
         this.systems.update();
         this.rendering.render(dirty);
       } catch (err) {

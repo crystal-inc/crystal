@@ -23,13 +23,6 @@ export interface EnginePlugin extends Disposable {
 export interface TextEditingShim {
   enterEditing(nodeId: string): void;
   exitEditing(): void;
-  handlePointerDown(worldX: number, worldY: number): void;
-  handlePointerDrag(worldX: number, worldY: number): void;
-  handlePointerUp(): void;
-  handleDoubleClickWord(worldX: number, worldY: number): void;
-  handleTripleClick(worldX: number, worldY: number): void;
-  pollAutoResize(dirtyNodeIds: Set<string>): void;
-  resizeToFit(nodeId: string): void;
   destroy(): void;
 }
 
