@@ -9,6 +9,7 @@ import type { InteractionMode } from '../types';
 import { BaseInputHandler } from '../interactions/InteractionLayer';
 import { KEYBOARD_SHORTCUTS } from './shortcuts';
 import { matchesModifiers, matchShortcutKey } from './matching';
+import { getEditingConfig } from '@repo/engine/nodes';
 
 export class KeyboardHandler extends BaseInputHandler {
   readonly name = 'keyboard';
@@ -26,15 +27,18 @@ export class KeyboardHandler extends BaseInputHandler {
     super.init(context);
 
     this.unsubscribe = context.keyboard.onKeydown((e: KeyboardEvent) => {
-      const target = e.target as HTMLElement | null;
-      const tag = target?.tagName;
+      // Form elements outside the canvas (property panel, modals, etc.) must
+      // not lose keystrokes to canvas shortcuts.
+      const tag = (e.target as HTMLElement | null)?.tagName;
       if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
-      // PM's contenteditable DIV has tagName 'DIV' but is a text-editing
-      // surface — structural check catches it regardless of editingState sync.
-      if (target?.isContentEditable) return;
 
+      // Canvas-side text editing: read through the engine's typeConfig
+      // accessor so the "is this node text-editable?" rule lives in one place.
       const editingState = context.state.getEditingState();
-      if (editingState.nodeId) return;
+      if (editingState.nodeId) {
+        const node = context.state.getGraph().getNode(editingState.nodeId);
+        if (node && getEditingConfig(node).textEditable) return;
+      }
 
       for (const shortcut of KEYBOARD_SHORTCUTS) {
         const keys = Array.isArray(shortcut.key) ? shortcut.key : [shortcut.key];
