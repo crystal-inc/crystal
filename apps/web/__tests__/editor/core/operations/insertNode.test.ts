@@ -1,120 +1,88 @@
-import { describe, it, expect, beforeEach, vi } from 'vitest'
-import type * as SceneModule from '@repo/engine/scene'
+import { describe, it, expect, beforeEach } from 'vitest'
 import { WorkspaceTesting } from '@repo/workspace/testing'
+import { createNode } from '@repo/engine/nodes'
+import { createStandaloneSceneGraph } from '@repo/engine/testing'
 import { setCurrentDoc } from '@/features/editor/core/engine/currentDoc'
 import { useSceneStore } from '@/features/editor/core/stores/scene'
 
-let frameAtPoint: string | null = null
-let parentOffsets: Record<string, { x: number; y: number }> = {}
-
-vi.mock('@repo/engine/scene', async (importOriginal) => {
-  const actual = await importOriginal<typeof SceneModule>()
-  return {
-    ...actual,
-    findFrameAtPoint: vi.fn(() => frameAtPoint),
-  }
-})
-
-vi.mock('@repo/engine/geometry', () => ({
-  getParentWorldOffset: vi.fn((_graph, parentId: string) => {
-    return parentOffsets[parentId] ?? { x: 0, y: 0 }
-  }),
-}))
-
 import { insertNodeAtPoint } from '@/features/editor/core/operations/insertNodeAtPoint'
-import { findFrameAtPoint } from '@repo/engine/scene'
-import type { BaseNode } from '@repo/engine/nodes'
-
-function makeNode(overrides: Partial<BaseNode> = {}): BaseNode {
-  return {
-    id: 'new1',
-    type: 'rect',
-    name: 'Rectangle',
-    parentId: null,
-    components: {
-      transform: { x: 200, y: 150, width: 100, height: 80, rotation: 0 },
-      fills: [],
-      strokes: [],
-      effects: [],
-    },
-    ...overrides,
-  } as BaseNode
-}
 
 describe('insertNodeAtPoint', () => {
-  let addNodeMock: ReturnType<typeof vi.fn>
+  let graph: ReturnType<typeof createStandaloneSceneGraph>
 
   beforeEach(async () => {
-    addNodeMock = vi.fn()
-    frameAtPoint = null
-    parentOffsets = {}
-
     const doc = await WorkspaceTesting.open({ workspaceId: `test-${crypto.randomUUID()}` })
     setCurrentDoc(doc)
-
-    useSceneStore.setState({
-      graph: { getNode: vi.fn(() => undefined) } as any,
-      addNode: addNodeMock,
-    } as any)
+    graph = createStandaloneSceneGraph()
+    useSceneStore.setState({ graph } as never)
   })
 
   it('inserts at root when no frame at point', async () => {
-    frameAtPoint = null
-    const node = makeNode()
+    const result = await insertNodeAtPoint({
+      worldX: 200,
+      worldY: 150,
+      node: { type: 'rect', components: { transform: { x: 0, y: 0, width: 100, height: 80, rotation: 0 } } },
+    })
 
-    await insertNodeAtPoint({ worldX: 200, worldY: 150, node })
-
-    expect(addNodeMock).toHaveBeenCalledOnce()
-    const call = addNodeMock.mock.calls[0]
-    expect(call[1]).toBeUndefined()
+    expect(result.ok).toBe(true)
+    const id = result.data!.nodeId
+    const inserted = graph.getNode(id)
+    expect(inserted).toBeDefined()
+    expect(graph.getParent(id)).toBeNull()
+    expect(inserted!.components.transform.x).toBe(200)
+    expect(inserted!.components.transform.y).toBe(150)
   })
 
   it('inserts into frame and adjusts position by frame offset', async () => {
-    frameAtPoint = 'frame1'
-    parentOffsets['frame1'] = { x: 100, y: 50 }
-    const node = makeNode()
+    const frame = createNode('frame', { transform: { x: 100, y: 50, width: 500, height: 500 } })
+    graph.addNode(frame)
 
-    await insertNodeAtPoint({ worldX: 200, worldY: 150, node })
+    const result = await insertNodeAtPoint({
+      worldX: 200,
+      worldY: 150,
+      node: { type: 'rect', components: { transform: { x: 0, y: 0, width: 100, height: 80, rotation: 0 } } },
+    })
 
-    // Node position should be adjusted: world - parent offset
-    const insertedNode = addNodeMock.mock.calls[0][0] as BaseNode
-    expect(insertedNode.components.transform.x).toBe(100) // 200 - 100
-    expect(insertedNode.components.transform.y).toBe(100) // 150 - 50
-    expect(addNodeMock).toHaveBeenCalledWith(insertedNode, 'frame1', undefined)
-  })
-
-  it('does not mutate the original node when adjusting for frame', async () => {
-    frameAtPoint = 'frame1'
-    parentOffsets['frame1'] = { x: 50, y: 50 }
-    const node = makeNode()
-    const originalX = node.components.transform.x
-
-    await insertNodeAtPoint({ worldX: 200, worldY: 150, node })
-
-    // Original node should be untouched
-    expect(node.components.transform.x).toBe(originalX)
+    expect(result.ok).toBe(true)
+    const inserted = graph.getNode(result.data!.nodeId)!
+    expect(graph.getParent(inserted.id)?.id).toBe(frame.id)
+    // World (200, 150) inside frame at (100, 50) → local (100, 100).
+    expect(inserted.components.transform.x).toBe(100)
+    expect(inserted.components.transform.y).toBe(100)
   })
 
   it('preserves other node properties when inserting into frame', async () => {
-    frameAtPoint = 'frame1'
-    parentOffsets['frame1'] = { x: 0, y: 0 }
-    const node = makeNode({ name: 'MyRect' })
+    const frame = createNode('frame', { transform: { x: 0, y: 0, width: 500, height: 500 } })
+    graph.addNode(frame)
 
-    await insertNodeAtPoint({ worldX: 200, worldY: 150, node })
+    const result = await insertNodeAtPoint({
+      worldX: 50,
+      worldY: 50,
+      node: { type: 'rect', name: 'MyRect', components: { transform: { x: 0, y: 0, width: 100, height: 80, rotation: 0 } } },
+    })
 
-    const insertedNode = addNodeMock.mock.calls[0][0] as BaseNode
-    expect(insertedNode.name).toBe('MyRect')
-    expect(insertedNode.type).toBe('rect')
-    expect(insertedNode.components.transform.width).toBe(100)
-    expect(insertedNode.components.transform.height).toBe(80)
+    expect(result.ok).toBe(true)
+    const inserted = graph.getNode(result.data!.nodeId)!
+    expect(inserted.name).toBe('MyRect')
+    expect(inserted.type).toBe('rect')
+    expect(inserted.components.transform.width).toBe(100)
+    expect(inserted.components.transform.height).toBe(80)
   })
 
-  it('uses worldX/worldY to find frame (not node position)', async () => {
-    frameAtPoint = null
-    const node = makeNode()
+  it('uses worldX/worldY to determine the parent frame (not the node position)', async () => {
+    const frame = createNode('frame', { transform: { x: 950, y: 950, width: 100, height: 100 } })
+    graph.addNode(frame)
 
-    await insertNodeAtPoint({ worldX: 999, worldY: 999, node })
+    // Node's own transform sits at (0, 0); we expect insertion at (999, 999)
+    // to find the frame and parent into it — proving the parent search uses
+    // worldX/worldY, not the node's pre-existing transform.
+    const result = await insertNodeAtPoint({
+      worldX: 999,
+      worldY: 999,
+      node: { type: 'rect', components: { transform: { x: 0, y: 0, width: 5, height: 5, rotation: 0 } } },
+    })
 
-    expect(findFrameAtPoint).toHaveBeenCalledWith(expect.anything(), 999, 999)
+    expect(result.ok).toBe(true)
+    expect(graph.getParent(result.data!.nodeId)?.id).toBe(frame.id)
   })
 })

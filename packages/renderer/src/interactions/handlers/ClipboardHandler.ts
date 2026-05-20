@@ -1,11 +1,29 @@
-import { screenToWorld, getParentWorldOffset, screenDistanceToWorld } from '@repo/engine/geometry';
-import { findFrameAtPoint } from '@repo/engine/scene';
+import { screenToWorld, screenDistanceToWorld } from '@repo/engine/geometry';
 import { createImageNode } from '@repo/engine/nodes';
+import type { BaseNode } from '@repo/engine/nodes';
+import { insertAtWorldPoint } from '@repo/engine/operations';
+import { parseSvg } from '@repo/engine/svg-import';
+import { SVG_MIME, isSvgFile, isImageFile, isImageMime, looksLikeSvgMarkup } from '@repo/shared';
 import type { EngineContext } from '../../core/EnginePlugin';
 import type { InteractionMode } from '../../types';
 import { BaseInputHandler } from '../InteractionLayer';
+import { pasteNodeIds, setInternalClipboard, getInternalClipboard } from '../../shortcuts/actions';
 
 const DEFAULT_IMAGE_SIZE_PX = 400;
+
+/** Normalised drop / paste payload — produced by detection, consumed by placement. */
+type Payload =
+  | { kind: 'internal'; nodeIds: readonly string[] }
+  | { kind: 'svg-text'; text: string }
+  | { kind: 'svg-file'; file: File }
+  | { kind: 'image-file'; file: File };
+
+const COMMIT_LABEL: Record<Payload['kind'], string> = {
+  internal: 'Paste',
+  'svg-text': 'Add SVG',
+  'svg-file': 'Add SVG',
+  'image-file': 'Add image',
+};
 
 function readFileAsDataURL(file: File): Promise<string> {
   return new Promise((resolve, reject) => {
@@ -24,15 +42,70 @@ function getImageDimensions(file: File): Promise<{ width: number; height: number
   });
 }
 
-function getImageFile(items: DataTransferItemList): File | null {
-  const item = Array.from(items).find((i) => i.type.startsWith('image/'));
-  return item?.getAsFile() ?? null;
+/**
+ * Detect a payload from the OS clipboard items. Order:
+ *   1. inline SVG markup pasted as text (text/plain or text/html starting with `<svg…>`)
+ *   2. SVG file in the clipboard (image/svg+xml)
+ *   3. any other image file
+ *
+ * Returns `null` when nothing usable is present — the caller then falls
+ * back to the in-memory internal clipboard (canvas-node copy). That
+ * fallback is the "newer wins" pivot: an external copy populates the OS
+ * clipboard so this function returns non-null and we paste external; a
+ * canvas copy actively clears the OS clipboard so this returns null and
+ * we paste internal.
+ */
+async function detectPaste(items: DataTransferItemList): Promise<Payload | null> {
+  // DataTransferItem objects are only valid during the synchronous part of
+  // the paste event dispatch — once we `await`, the browser invalidates
+  // them and subsequent `.getAsString` / `.getAsFile` / `.type` reads return
+  // empty/null. Capture everything we might need in one synchronous pass,
+  // *then* await.
+  const stringReads: Promise<string>[] = [];
+  let svgFile: File | null = null;
+  let imgFile: File | null = null;
+  for (const item of Array.from(items)) {
+    if (item.kind === 'string') {
+      if (item.type === 'text/plain' || item.type === 'text/html') {
+        stringReads.push(new Promise<string>((res) => item.getAsString(res)));
+      }
+    } else if (item.kind === 'file') {
+      const f = item.getAsFile();
+      if (!f) continue;
+      if (item.type === SVG_MIME) svgFile ??= f;
+      else if (isImageMime(item.type)) imgFile ??= f;
+    }
+  }
+
+  const texts = await Promise.all(stringReads);
+  for (const text of texts) {
+    if (looksLikeSvgMarkup(text)) return { kind: 'svg-text', text };
+  }
+
+  // TODO(text-node): once the renderer has a TextShape + font registry
+  // (see TODO in @repo/engine/svg-import walker.ts case 'text'), any
+  // remaining non-empty `text` here should produce a `kind: 'text'`
+  // payload that emits an engine `text` node at the drop point. Until
+  // then we drop plain-text pastes — they fall through to the internal
+  // clipboard fallback in onPaste.
+
+  if (svgFile) return { kind: 'svg-file', file: svgFile };
+  if (imgFile) return { kind: 'image-file', file: imgFile };
+  return null;
+}
+
+/** Detect a payload from a single dropped file. */
+function detectDrop(file: File): Payload | null {
+  if (isSvgFile(file)) return { kind: 'svg-file', file };
+  if (isImageFile(file)) return { kind: 'image-file', file };
+  return null;
 }
 
 export class ClipboardHandler extends BaseInputHandler {
   readonly name = 'clipboard';
   readonly priority = 0;
 
+  private onCopy!: (e: ClipboardEvent) => void;
   private onPaste!: (e: ClipboardEvent) => Promise<void>;
   private onDrop!: (e: DragEvent) => Promise<void>;
   private onDragOver!: (e: DragEvent) => void;
@@ -46,88 +119,132 @@ export class ClipboardHandler extends BaseInputHandler {
   init(context: EngineContext): void {
     super.init(context);
 
+    this.onCopy = (e: ClipboardEvent): void => {
+      if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
+      const { selectedIds } = context.state.getSelection();
+      if (selectedIds.size === 0) return;
+
+      // Save IDs to the in-memory clipboard, then wipe the OS clipboard:
+      // overwriting it with an empty text/plain entry ensures the *next*
+      // paste sees "nothing external" and falls back to internalClipboard.
+      // Without this, an earlier external copy would still be visible in
+      // the OS clipboard and shadow the canvas copy on paste.
+      //
+      // TODO(text-node): when the selection is a single text node, write
+      // its text content as text/plain instead of clearing — Figma does
+      // exactly this for text-node copy. Wider "Copy as SVG" / "Copy as
+      // PNG" stay as explicit menu actions (also Figma's model), not as
+      // automatic behaviour on every Cmd+C.
+      setInternalClipboard([...selectedIds]);
+      e.preventDefault();
+      e.clipboardData?.setData('text/plain', '');
+    };
+
     this.onPaste = async (e: ClipboardEvent): Promise<void> => {
       if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
-
-      const items = e.clipboardData?.items;
-      if (!items) return;
-
-      const file = getImageFile(items);
-      if (!file) return;
-
+      // `preventDefault()` must be called synchronously during event
+      // dispatch — at the first `await` below the function yields to
+      // the event loop and the browser proceeds with the default paste
+      // action, after which `preventDefault()` is a no-op. The canvas
+      // has no meaningful default paste behaviour (it isn't a text
+      // sink), so claiming the event up front is safe even when the
+      // payload turns out to be null and we end up not placing anything.
       e.preventDefault();
 
-      const rect = context.canvas.getBoundingClientRect();
-      const viewport = context.state.getViewport();
-      const worldPoint = screenToWorld(
-        rect.width / 2,
-        rect.height / 2,
-        viewport,
-      );
-
-      await this.placeImageFile(file, worldPoint.x, worldPoint.y).catch(() => {});
+      const items = e.clipboardData?.items;
+      const externalPayload = items ? await detectPaste(items) : null;
+      const payload: Payload | null = externalPayload ?? this.internalPayload();
+      if (!payload) return;
+      try {
+        await this.placePayload(payload, this.worldAt(null));
+      } catch (err) {
+        console.error('[clipboard] placePayload threw:', err);
+      }
     };
 
     this.onDrop = async (e: DragEvent): Promise<void> => {
       e.preventDefault();
-
       const file = e.dataTransfer?.files[0];
-      if (!file?.type.startsWith('image/')) return;
-
-      const rect = context.canvas.getBoundingClientRect();
-      const viewport = context.state.getViewport();
-      const worldPoint = screenToWorld(
-        e.clientX - rect.left,
-        e.clientY - rect.top,
-        viewport,
-      );
-
-      await this.placeImageFile(file, worldPoint.x, worldPoint.y).catch(() => {});
+      if (!file) return;
+      const payload = detectDrop(file);
+      if (!payload) return;
+      try {
+        await this.placePayload(payload, this.worldAt(e));
+      } catch (err) {
+        console.error('[clipboard] drop placePayload threw:', err);
+      }
     };
 
     this.onDragOver = (e: DragEvent): void => {
       e.preventDefault();
     };
 
+    window.addEventListener('copy', this.onCopy);
     window.addEventListener('paste', this.onPaste);
     context.canvas.addEventListener('drop', this.onDrop);
     context.canvas.addEventListener('dragover', this.onDragOver);
   }
 
-  private async placeImageFile(file: File, worldX: number, worldY: number): Promise<void> {
-    const state = this.context.state;
-    const [src, { width: naturalWidth, height: naturalHeight }] = await Promise.all([
-      readFileAsDataURL(file),
-      getImageDimensions(file),
-    ]);
+  private internalPayload(): Payload | null {
+    const ids = getInternalClipboard();
+    return ids.length > 0 ? { kind: 'internal', nodeIds: ids } : null;
+  }
 
-    const viewport = state.getViewport();
-    const maxSize = screenDistanceToWorld(DEFAULT_IMAGE_SIZE_PX, viewport);
-    const node = createImageNode(src, naturalWidth, naturalHeight, worldX, worldY, maxSize);
+  /**
+   * World-space landing point. `null` → canvas centre (paste path, which has
+   * no cursor). Otherwise → the event's cursor position, in world coords.
+   */
+  private worldAt(e: { clientX: number; clientY: number } | null): { x: number; y: number } {
+    const rect = this.context.canvas.getBoundingClientRect();
+    const viewport = this.context.state.getViewport();
+    const x = e ? e.clientX - rect.left : rect.width / 2;
+    const y = e ? e.clientY - rect.top : rect.height / 2;
+    return screenToWorld(x, y, viewport);
+  }
 
-    // Insert into frame if applicable
-    const graph = state.getGraph();
-    const frameId = findFrameAtPoint(graph, worldX, worldY);
-
-    if (frameId) {
-      const offset = getParentWorldOffset(graph, frameId);
-      const t = node.components.transform;
-      const adjusted = {
-        ...node,
-        components: {
-          ...node.components,
-          transform: { ...t, x: t.x - offset.x, y: t.y - offset.y },
-        },
-      };
-      state.addNode(adjusted, frameId);
-    } else {
-      state.addNode(node);
+  private async payloadToNode(payload: Exclude<Payload, { kind: 'internal' }>): Promise<BaseNode> {
+    switch (payload.kind) {
+      case 'svg-text': {
+        const { tree } = await parseSvg(payload.text);
+        return tree;
+      }
+      case 'svg-file': {
+        const text = await payload.file.text();
+        const { tree } = await parseSvg(text);
+        return tree;
+      }
+      case 'image-file': {
+        const [src, { width, height }] = await Promise.all([
+          readFileAsDataURL(payload.file),
+          getImageDimensions(payload.file),
+        ]);
+        const viewport = this.context.state.getViewport();
+        const maxSize = screenDistanceToWorld(DEFAULT_IMAGE_SIZE_PX, viewport);
+        // The 0,0 position is overwritten by insertAtWorldPoint; we just need
+        // a correctly-sized image node here.
+        return createImageNode(src, width, height, 0, 0, maxSize);
+      }
     }
+  }
 
-    state.select([node.id]);
+  private async placePayload(payload: Payload, world: { x: number; y: number }): Promise<void> {
+    const state = this.context.state;
+    if (payload.kind === 'internal') {
+      await state.commit(COMMIT_LABEL.internal, () => {
+        const newIds = pasteNodeIds(this.context, payload.nodeIds);
+        if (newIds.length > 0) state.select(newIds);
+      });
+      return;
+    }
+    const node = await this.payloadToNode(payload);
+    await state.commit(COMMIT_LABEL[payload.kind], () => {
+      insertAtWorldPoint(state.getGraph(), node, world.x, world.y);
+      state.select([node.id]);
+    });
   }
 
   destroy(): void {
+    window.removeEventListener('copy', this.onCopy);
     window.removeEventListener('paste', this.onPaste);
     this.context.canvas.removeEventListener('drop', this.onDrop);
     this.context.canvas.removeEventListener('dragover', this.onDragOver);
