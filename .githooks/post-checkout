@@ -1,0 +1,19 @@
+#!/usr/bin/env bash
+# Auto-reconciles AI submodule setup.
+# $1=prev_HEAD $2=new_HEAD $3=branch_checkout_flag (1=branch, 0=file)
+[ "$3" = "1" ] || exit 0
+
+cd "$(git rev-parse --show-toplevel)"
+. .githooks/_lib.sh
+
+# Fresh worktree (git worktree add sets prev to all-zeros) → run bootstrap.
+ZERO=$(printf '0%.0s' {1..40})
+if [ "$1" = "$ZERO" ]; then
+  echo "[ai-platform] Fresh worktree — running bootstrap"
+  bash scripts/setup-ai-platform.sh
+  pnpm sync:rules
+  exit 0
+fi
+
+ai_pointer_changed "$1" "$2" || exit 0
+ai_reconcile
