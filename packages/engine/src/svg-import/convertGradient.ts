@@ -26,19 +26,28 @@ function num(v: string | undefined, fallback: number): number {
   return Number.isFinite(n) ? n : fallback;
 }
 
+function readStopAttr(stop: INode, key: string, fallback: string): string {
+  const inline = stop.attributes.style ?? '';
+  for (const pair of inline.split(';')) {
+    const [k, v] = pair.split(':').map((s) => s.trim());
+    if (k === key && v) return v;
+  }
+  return stop.attributes[key] ?? fallback;
+}
+
 function parseStops(node: INode, elementOpacity: number): ColorStop[] {
   const stops: ColorStop[] = [];
   for (const child of node.children ?? []) {
     if (child.name !== 'stop') continue;
-    const offsetRaw = child.attributes.offset ?? '0';
+    const offsetRaw = readStopAttr(child, 'offset', '0');
     const offset = offsetRaw.endsWith('%') ? parseFloat(offsetRaw) / 100 : parseFloat(offsetRaw);
-    const colorStr = child.attributes['stop-color'] ?? 'black';
-    const stopOpacity = num(child.attributes['stop-opacity'], 1);
+    const colorStr = readStopAttr(child, 'stop-color', 'black');
+    const stopOpacity = parseFloat(readStopAttr(child, 'stop-opacity', '1'));
     const rgba = cssToRgba(colorStr);
     if (!rgba) continue;
     stops.push({
       position: Math.max(0, Math.min(1, offset)),
-      color: { ...rgba, a: rgba.a * stopOpacity * elementOpacity },
+      color: { ...rgba, a: rgba.a * (Number.isFinite(stopOpacity) ? stopOpacity : 1) * elementOpacity },
     });
   }
   return stops;

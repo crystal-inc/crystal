@@ -47,6 +47,13 @@ describe('convertLinearGradient', () => {
     const paint = convertLinearGradient(node, { width: 100, height: 100 }, 1);
     expect(paint).toBeUndefined();
   });
+
+  it('reads stop-color and stop-opacity from inline style attribute', () => {
+    const node = defNode(`<svg><defs><linearGradient id="g"><stop offset="0" style="stop-color: red; stop-opacity: 0.5"/><stop offset="1" stop-color="blue"/></linearGradient></defs></svg>`);
+    const paint = convertLinearGradient(node, { width: 100, height: 100 }, 1);
+    expect(paint!.stops[0]!.color.r).toBeCloseTo(1, 2);
+    expect(paint!.stops[0]!.color.a).toBeCloseTo(0.5, 2);
+  });
 });
 
 describe('convertRadialGradient', () => {
