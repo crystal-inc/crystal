@@ -57,9 +57,11 @@ export const CHILDREN_LAYOUT = 'children:layout';
 export const LAYOUT_CHILD = 'layoutChild';
 
 // --- Text ---
-// Text Y.Map key constants now live in `./SceneGraph.ts` (TEXT_AUTO_RESIZE,
-// TEXT_VERTICAL_ALIGN, TEXT_MAX_LINES, TEXT_DOC) so that read- and write-side
-// modules can share them without cycling through this barrel file.
+
+export const TEXT_AUTO_RESIZE = 'text:autoResize';
+export const TEXT_VERTICAL_ALIGN = 'text:verticalAlign';
+export const TEXT_MAX_LINES = 'text:maxLines';
+export const TEXT_DOC = 'text:doc';
 
 // --- Image ---
 

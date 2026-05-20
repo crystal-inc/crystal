@@ -59,6 +59,10 @@ import {
   TRANSFORM_X,
   TRANSFORM_Y,
   componentPrefixOf,
+  TEXT_AUTO_RESIZE,
+  TEXT_VERTICAL_ALIGN,
+  TEXT_MAX_LINES,
+  TEXT_DOC,
 } from './keys';
 import type {
   ArrowheadComponent,
@@ -88,14 +92,6 @@ const COLLECTION_KEYS: Record<CollectionKey, string> = {
   strokes: STROKES,
   effects: EFFECTS,
 };
-
-// --- Text Y.Map keys ---
-// Exported so `shadow.ts` (and other read-side consumers) can reference the
-// same key strings without duplicating string literals.
-export const TEXT_AUTO_RESIZE = 'text:autoResize';
-export const TEXT_VERTICAL_ALIGN = 'text:verticalAlign';
-export const TEXT_MAX_LINES = 'text:maxLines';
-export const TEXT_DOC = 'text:doc';
 
 export class SceneGraph {
   private readonly ydoc: Y.Doc;
