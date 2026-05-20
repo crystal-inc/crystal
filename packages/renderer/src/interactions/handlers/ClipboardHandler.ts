@@ -1,5 +1,6 @@
 import { screenToWorld, screenDistanceToWorld } from '@repo/engine/geometry';
 import { createImageNode } from '@repo/engine/nodes';
+import type { BaseNode } from '@repo/engine/nodes';
 import { insertAtWorldPoint } from '@repo/engine/operations';
 import { parseSvg } from '@repo/engine/svg-import';
 import type { EngineContext } from '../../core/EnginePlugin';
@@ -7,6 +8,18 @@ import type { InteractionMode } from '../../types';
 import { BaseInputHandler } from '../InteractionLayer';
 
 const DEFAULT_IMAGE_SIZE_PX = 400;
+
+/** Normalised drop / paste payload — produced by detection, consumed by placement. */
+type Payload =
+  | { kind: 'svg-text'; text: string }
+  | { kind: 'svg-file'; file: File }
+  | { kind: 'image-file'; file: File };
+
+const COMMIT_LABEL: Record<Payload['kind'], string> = {
+  'svg-text': 'Paste SVG',
+  'svg-file': 'Drop SVG',
+  'image-file': 'Drop image',
+};
 
 function readFileAsDataURL(file: File): Promise<string> {
   return new Promise((resolve, reject) => {
@@ -25,9 +38,35 @@ function getImageDimensions(file: File): Promise<{ width: number; height: number
   });
 }
 
-function getImageFile(items: DataTransferItemList): File | null {
-  const item = Array.from(items).find((i) => i.type.startsWith('image/'));
-  return item?.getAsFile() ?? null;
+/**
+ * Detect a payload from clipboard items. Priority order:
+ *   1. inline SVG markup pasted as text (text/plain or text/html starting with `<svg`)
+ *   2. SVG file in the clipboard (image/svg+xml)
+ *   3. any other image file
+ */
+async function detectPaste(items: DataTransferItemList): Promise<Payload | null> {
+  for (const item of Array.from(items)) {
+    if (item.kind !== 'string') continue;
+    if (item.type !== 'text/plain' && item.type !== 'text/html') continue;
+    const text = await new Promise<string>((res) => item.getAsString(res));
+    if (text.trimStart().startsWith('<svg')) return { kind: 'svg-text', text };
+  }
+  const svg = Array.from(items).find((i) => i.kind === 'file' && i.type === 'image/svg+xml')?.getAsFile();
+  if (svg) return { kind: 'svg-file', file: svg };
+  const img = Array.from(items).find((i) => i.type.startsWith('image/'))?.getAsFile();
+  if (img) return { kind: 'image-file', file: img };
+  return null;
+}
+
+/** Detect a payload from a single dropped file. */
+function detectDrop(file: File): Payload | null {
+  if (file.type === 'image/svg+xml' || file.name.toLowerCase().endsWith('.svg')) {
+    return { kind: 'svg-file', file };
+  }
+  if (file.type.startsWith('image/')) {
+    return { kind: 'image-file', file };
+  }
+  return null;
 }
 
 export class ClipboardHandler extends BaseInputHandler {
@@ -51,63 +90,19 @@ export class ClipboardHandler extends BaseInputHandler {
       if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
       const items = e.clipboardData?.items;
       if (!items) return;
-
-      // 1. SVG markup in text/plain or text/html
-      for (const item of Array.from(items)) {
-        if (item.kind !== 'string') continue;
-        if (item.type !== 'text/plain' && item.type !== 'text/html') continue;
-        const text = await new Promise<string>((res) => item.getAsString(res));
-        if (text.trimStart().startsWith('<svg')) {
-          e.preventDefault();
-          const rect = context.canvas.getBoundingClientRect();
-          const viewport = context.state.getViewport();
-          const world = screenToWorld(rect.width / 2, rect.height / 2, viewport);
-          await this.placeSvgText(text, world.x, world.y).catch(() => {});
-          return;
-        }
-      }
-
-      // 2. SVG file in clipboard
-      const svgFile = Array.from(items).find((i) => i.kind === 'file' && i.type === 'image/svg+xml')?.getAsFile();
-      if (svgFile) {
-        e.preventDefault();
-        const rect = context.canvas.getBoundingClientRect();
-        const viewport = context.state.getViewport();
-        const world = screenToWorld(rect.width / 2, rect.height / 2, viewport);
-        await this.placeSvgFile(svgFile, world.x, world.y).catch(() => {});
-        return;
-      }
-
-      // 3. Existing image-file path
-      const file = getImageFile(items);
-      if (!file) return;
+      const payload = await detectPaste(items);
+      if (!payload) return;
       e.preventDefault();
-      const rect = context.canvas.getBoundingClientRect();
-      const viewport = context.state.getViewport();
-      const world = screenToWorld(rect.width / 2, rect.height / 2, viewport);
-      await this.placeImageFile(file, world.x, world.y).catch(() => {});
+      await this.placePayload(payload, this.worldAt(null)).catch(() => {});
     };
 
     this.onDrop = async (e: DragEvent): Promise<void> => {
       e.preventDefault();
-
       const file = e.dataTransfer?.files[0];
       if (!file) return;
-
-      const rect = context.canvas.getBoundingClientRect();
-      const viewport = context.state.getViewport();
-      const worldPoint = screenToWorld(
-        e.clientX - rect.left,
-        e.clientY - rect.top,
-        viewport,
-      );
-
-      if (file.type === 'image/svg+xml' || file.name.toLowerCase().endsWith('.svg')) {
-        await this.placeSvgFile(file, worldPoint.x, worldPoint.y).catch(() => {});
-        return;
-      }
-      if (!file.type.startsWith('image/')) return;
-      await this.placeImageFile(file, worldPoint.x, worldPoint.y).catch(() => {});
+      const payload = detectDrop(file);
+      if (!payload) return;
+      await this.placePayload(payload, this.worldAt(e)).catch(() => {});
     };
 
     this.onDragOver = (e: DragEvent): void => {
@@ -119,39 +114,49 @@ export class ClipboardHandler extends BaseInputHandler {
     context.canvas.addEventListener('dragover', this.onDragOver);
   }
 
-  private async placeImageFile(file: File, worldX: number, worldY: number): Promise<void> {
+  /**
+   * World-space landing point. `null` → canvas centre (paste path, which has
+   * no cursor). Otherwise → the event's cursor position, in world coords.
+   */
+  private worldAt(e: { clientX: number; clientY: number } | null): { x: number; y: number } {
+    const rect = this.context.canvas.getBoundingClientRect();
+    const viewport = this.context.state.getViewport();
+    const x = e ? e.clientX - rect.left : rect.width / 2;
+    const y = e ? e.clientY - rect.top : rect.height / 2;
+    return screenToWorld(x, y, viewport);
+  }
+
+  private async payloadToNode(payload: Payload): Promise<BaseNode> {
+    switch (payload.kind) {
+      case 'svg-text': {
+        const { tree } = await parseSvg(payload.text);
+        return tree;
+      }
+      case 'svg-file': {
+        const text = await payload.file.text();
+        const { tree } = await parseSvg(text);
+        return tree;
+      }
+      case 'image-file': {
+        const [src, { width, height }] = await Promise.all([
+          readFileAsDataURL(payload.file),
+          getImageDimensions(payload.file),
+        ]);
+        const viewport = this.context.state.getViewport();
+        const maxSize = screenDistanceToWorld(DEFAULT_IMAGE_SIZE_PX, viewport);
+        // The 0,0 position is overwritten by insertAtWorldPoint; we just need
+        // a correctly-sized image node here.
+        return createImageNode(src, width, height, 0, 0, maxSize);
+      }
+    }
+  }
+
+  private async placePayload(payload: Payload, world: { x: number; y: number }): Promise<void> {
+    const node = await this.payloadToNode(payload);
     const state = this.context.state;
-    const [src, { width: naturalWidth, height: naturalHeight }] = await Promise.all([
-      readFileAsDataURL(file),
-      getImageDimensions(file),
-    ]);
-
-    const viewport = state.getViewport();
-    const maxSize = screenDistanceToWorld(DEFAULT_IMAGE_SIZE_PX, viewport);
-    const node = createImageNode(src, naturalWidth, naturalHeight, worldX, worldY, maxSize);
-
-    await state.commit('Drop image', () => {
-      insertAtWorldPoint(state.getGraph(), node, worldX, worldY);
+    await state.commit(COMMIT_LABEL[payload.kind], () => {
+      insertAtWorldPoint(state.getGraph(), node, world.x, world.y);
       state.select([node.id]);
-    });
-  }
-
-  private async placeSvgText(svgText: string, worldX: number, worldY: number): Promise<void> {
-    const { tree } = await parseSvg(svgText);
-    const state = this.context.state;
-    await state.commit('Paste SVG', () => {
-      insertAtWorldPoint(state.getGraph(), tree, worldX, worldY);
-      state.select([tree.id]);
-    });
-  }
-
-  private async placeSvgFile(file: File, worldX: number, worldY: number): Promise<void> {
-    const svgText = await file.text();
-    const { tree } = await parseSvg(svgText);
-    const state = this.context.state;
-    await state.commit('Drop SVG', () => {
-      insertAtWorldPoint(state.getGraph(), tree, worldX, worldY);
-      state.select([tree.id]);
     });
   }
 
