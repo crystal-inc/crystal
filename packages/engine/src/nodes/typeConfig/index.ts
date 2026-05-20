@@ -8,8 +8,12 @@ export {
   getEditingConfig,
   getEditingConfigByType,
   getComponentSystemConfig,
+  getSelectionConfig,
+  shouldHideSelectionHandles,
   isInertContainer,
   isTextEditable,
   canAcceptChild,
   canAcceptChildInGraph,
 } from './accessors';
+
+export type { SelectionConfig, SelectionVisualState } from './types';

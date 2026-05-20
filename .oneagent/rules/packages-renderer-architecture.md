@@ -193,6 +193,7 @@ import {
   getAutoLayoutConfig,     // participates → AutoLayoutSystem skips
   getCreationConfigByType, // mode → CreationHandler dispatches drag / point-to-point / click
   getEditingConfig,        // textEditable → SelectionHandler double-click enters text editing
+  shouldHideSelectionHandles, // runtime predicate → SelectionRenderer skips handles + hit-test arrays
   isInertContainer,        // snap targets, hit testing, drop-target detection exclude
 } from '@repo/engine/nodes';
 ```

@@ -5,7 +5,7 @@ import { BaseRenderer } from './RenderingLayer';
 import type { DirtyFlags } from '../types';
 import type { Point, HandlePosition } from '@repo/engine/geometry';
 import type { BaseNode } from '@repo/engine/nodes';
-import { hasComponent } from '@repo/engine/nodes';
+import { hasComponent, shouldHideSelectionHandles } from '@repo/engine/nodes';
 import type { SceneGraphLike } from '@repo/engine/scene';
 import {
   SELECTION_HANDLE_SIZE,
@@ -157,14 +157,28 @@ export class SelectionRenderer extends BaseRenderer {
     ];
 
     const handlePositions = this.filterHandlesForNode(node, allHandles);
-    this.drawHandles(handlePositions, selectionColor);
 
-    this.corners = corners.map((c) => {
-      const dx = c.x - cx;
-      const dy = c.y - cy;
-      const len = Math.sqrt(dx * dx + dy * dy) || 1;
-      return { pos: c, outX: dx / len, outY: dy / len };
+    const isEditing = this.context.state.getEditingState().nodeId === node.id;
+    const { hoveredId } = this.context.state.getSelection();
+    const skipHandles = shouldHideSelectionHandles({
+      node,
+      isSelected: true,
+      isHovered: hoveredId === node.id,
+      isEditing,
     });
+
+    if (!skipHandles) {
+      this.drawHandles(handlePositions, selectionColor);
+      this.corners = corners.map((c) => {
+        const dx = c.x - cx;
+        const dy = c.y - cy;
+        const len = Math.sqrt(dx * dx + dy * dy) || 1;
+        return { pos: c, outX: dx / len, outY: dy / len };
+      });
+    }
+    // When handles are hidden: this.handles and this.corners stay empty
+    // (reset at the top of update()), so hit-testing returns no match and
+    // clicking an invisible handle position never triggers a resize gesture.
 
     const bottomMid = midpoints[2];
     this.sizeLabel.update(bottomMid.x, bottomMid.y, width, height);

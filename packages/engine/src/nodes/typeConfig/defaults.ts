@@ -28,6 +28,7 @@ export const DEFAULT_NODE_TYPE_CONFIG: NodeTypeConfig = {
   componentSystem: {
     componentable: true,
   },
+  selection: {},
 };
 
 export const DEFAULT_COMPONENT_CONFIG: ComponentConfig = {

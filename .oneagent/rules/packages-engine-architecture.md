@@ -46,7 +46,7 @@ src/
 │       ├── defaults.ts            — DEFAULT_NODE_TYPE_CONFIG, DEFAULT_COMPONENT_CONFIG
 │       ├── typeRegistry.ts        — NODE_TYPE_CONFIG (per NodeType) + defineNodeType helper
 │       ├── componentRegistry.ts   — COMPONENT_CONFIG (per component key, data-carriers share DEFAULT ref, behavioral entries spread + override) + precomputed indices (INERT_COMPONENTS, PARENT_RESTRICTING_COMPONENTS, COMPONENTS_WITH_VALIDATORS)
-│       └── accessors.ts           — getHitTestConfig / getParentingConfig / getParentingConfigByType / getGeometryConfig / getAutoLayoutConfig / getCreationConfigByType / getEditingConfig + isInertContainer + canAcceptChild
+│       └── accessors.ts           — getHitTestConfig / getParentingConfig / getParentingConfigByType / getGeometryConfig / getAutoLayoutConfig / getCreationConfigByType / getEditingConfig / getSelectionConfig / shouldHideSelectionHandles + isInertContainer + canAcceptChild
 ├── scene/                 — SceneGraph class + queries
 │   ├── SceneGraph.ts          — CRDT-backed graph; CRUD + subscriptions
 │   ├── SceneGraphLike.ts      — structural read-only interface
@@ -287,6 +287,7 @@ Per-node-type and per-component behavior is declarative — two registries plus 
 | `creation`   | `clearsFillsWhenUsedAsWrapper`| When this type is created via `wrapInContainer`, clear its default fills so it's transparent around content. Frame: true (white fill would obscure wrapped children). Section: false (keeps its subtle background). |
 | `editing`    | `textEditable`                | Double-click enters text editing. |
 | `componentSystem` | `componentable`          | Can this type be turned into a component via `createComponent`? Default: true. Section: false — the componentSet wrapper is always a frame, and section's `allowedParentTypes: ['section']` rejects frame parents, so the engine would fail mid-wrap anyway; this flag lets the surface op reject upfront with a clear error. |
+| `selection`  | `hideHandles`                 | Optional runtime-state predicate. When it returns true, selection resize handles (8 squares) are hidden and excluded from hit-testing; the bounding outline always stays. Text: hides while editing (caret + editable already convey interactive surface). All other types: unset (handles always shown). |
 
 Defaults live in `defaults.ts` (`DEFAULT_NODE_TYPE_CONFIG`). Each entry uses `defineNodeType({ … })` which deep-merges overrides onto the default, so registry entries only spell out what differs:
 
@@ -334,6 +335,7 @@ import {
   getGeometryConfig, getAutoLayoutConfig,
   getCreationConfigByType, getEditingConfig,
   getComponentSystemConfig,
+  getSelectionConfig, shouldHideSelectionHandles,
   isInertContainer, canAcceptChild,
 } from '@repo/engine/nodes';
 
@@ -348,6 +350,8 @@ getCreationConfigByType(type).mode                  // CreationHandler dispatch
 getCreationConfigByType(type).clearsFillsWhenUsedAsWrapper
 getEditingConfig(node).textEditable                 // double-click → edit
 getComponentSystemConfig(node).componentable        // createComponent gate (section: false)
+getSelectionConfig(node).hideHandles                // optional runtime-state predicate
+shouldHideSelectionHandles(state)                   // high-level predicate for renderers
 isInertContainer(node)                              // any inertContainer flag set
 ```
 
@@ -496,7 +500,7 @@ Gotcha: **never attach `observeDeep` on an ancestor of `yNodes`**. Yjs delivers 
 - **Always import from a subpath.** No top-level barrel.
 - **`SceneGraph` and `VariableStore` are the stateful classes.** Everything else is a function that takes them (or a `SceneGraphLike`) as an argument.
 - **`hasComponent` narrows types** instead of inheritance. No class-per-shape. `guards.ts` carries this one generic runtime check; everything else moves to `typeConfig/`.
-- **Never branch on `node.type` in callers.** Read through `getHitTestConfig`/`getParentingConfig`/`getParentingConfigByType`/`getGeometryConfig`/`getAutoLayoutConfig`/`getCreationConfigByType`/`getEditingConfig`. If the answer isn't in the config, add a field to `NodeTypeConfig` and set it.
+- **Never branch on `node.type` in callers.** Read through `getHitTestConfig`/`getParentingConfig`/`getParentingConfigByType`/`getGeometryConfig`/`getAutoLayoutConfig`/`getCreationConfigByType`/`getEditingConfig`/`getSelectionConfig`/`shouldHideSelectionHandles`. If the answer isn't in the config, add a field to `NodeTypeConfig` and set it.
 - **`deepCloneSubtree` returns clones with `parentId` links only** — the scene graph derives each parent's child list from those links. Callers pass the clones through `addNode(clone, clone.parentId)` and the `byParent` index is populated by the graph itself.
 - **Every insertion path routes through `canAcceptChild`** — don't reimplement the rules.
 - **Hooks must not mutate synchronously.** Defer with `queueMicrotask()` if you must.

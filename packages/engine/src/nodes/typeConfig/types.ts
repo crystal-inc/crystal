@@ -70,6 +70,36 @@ export interface ComponentSystemConfig {
   componentable: boolean;
 }
 
+/** Runtime state passed to `SelectionConfig.hideHandles`. */
+export interface SelectionVisualState {
+  /** The node being evaluated. */
+  node: BaseNode;
+  /** This node is the only one in the current selection set. */
+  isSelected: boolean;
+  /** This node is the current hover target. */
+  isHovered: boolean;
+  /** This node is currently in inline edit mode. */
+  isEditing: boolean;
+}
+
+export interface SelectionConfig {
+  /**
+   * Predicate: when this returns true for a node in the given runtime state,
+   * the resize handles (8 corner/edge squares) are not drawn. The selection
+   * outline (boundary stroke) is always drawn — only handles toggle.
+   *
+   * Default: `undefined` (handles always shown). Override per type for
+   * context-sensitive UX:
+   *   - text: hide while editing — caret + DOM editable already convey
+   *     interactive surface; handles would compete for clicks with text
+   *     selection.
+   *   - frame (future): hide on hover — distinguishes "hover preview" from
+   *     "selected for manipulation".
+   *   - path (future): hide when path-edit mode — vertex handles take over.
+   */
+  hideHandles?: (state: SelectionVisualState) => boolean;
+}
+
 export interface NodeTypeConfig {
   hitTest: HitTestConfig;
   parenting: ParentingConfig;
@@ -78,6 +108,7 @@ export interface NodeTypeConfig {
   creation: CreationConfig;
   editing: EditingConfig;
   componentSystem: ComponentSystemConfig;
+  selection: SelectionConfig;
 }
 
 // ── Per-component config ────────────────────────────────────────
