@@ -1,0 +1,10 @@
+#!/usr/bin/env bash
+# Auto-reconciles AI submodule after `git rebase` / `git commit --amend` —
+# catches AI pointer bumps incorporated via `git pull --rebase` (which fires
+# post-rewrite, not post-merge). ORIG_HEAD is set to the pre-rewrite tip,
+# so the same gitlink diff used by post-merge works here.
+cd "$(git rev-parse --show-toplevel)"
+. .githooks/_lib.sh
+
+ai_pointer_changed ORIG_HEAD HEAD || exit 0
+ai_reconcile
