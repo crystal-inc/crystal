@@ -1,5 +1,6 @@
 import { useCallback } from 'react';
 import type { BaseNode } from '@repo/engine/nodes';
+import { parseSvg } from '@repo/engine/svg-import';
 import { usePendingDrop, useSelectionActions, useViewport } from '@/features/editor/core/hooks';
 import { registerImagePickerInput } from '@/features/editor/core/utils/imagePicker';
 import { readFileAsDataURL, getImageDimensions } from '@/shared/utils/image';
@@ -22,7 +23,6 @@ export function EditorImagePlacer() {
     try {
       if (file.type === 'image/svg+xml' || file.name.toLowerCase().endsWith('.svg')) {
         const svgText = await file.text();
-        const { parseSvg } = await import('@repo/engine/svg-import');
         const { tree } = await parseSvg(svgText, { fontResolver });
         setPendingDrop({ kind: 'svg', payload: { tree } });
       } else {

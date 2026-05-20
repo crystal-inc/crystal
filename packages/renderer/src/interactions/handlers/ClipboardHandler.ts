@@ -1,6 +1,7 @@
 import { screenToWorld, screenDistanceToWorld } from '@repo/engine/geometry';
 import { createImageNode } from '@repo/engine/nodes';
 import { insertAtWorldPoint } from '@repo/engine/operations';
+import { parseSvg } from '@repo/engine/svg-import';
 import type { EngineContext } from '../../core/EnginePlugin';
 import type { InteractionMode } from '../../types';
 import { BaseInputHandler } from '../InteractionLayer';
@@ -136,7 +137,6 @@ export class ClipboardHandler extends BaseInputHandler {
   }
 
   private async placeSvgText(svgText: string, worldX: number, worldY: number): Promise<void> {
-    const { parseSvg } = await import('@repo/engine/svg-import');
     const { tree } = await parseSvg(svgText, { fontResolver: this.context.fontResolver });
     const state = this.context.state;
     await state.commit('Paste SVG', () => {
@@ -147,7 +147,6 @@ export class ClipboardHandler extends BaseInputHandler {
 
   private async placeSvgFile(file: File, worldX: number, worldY: number): Promise<void> {
     const svgText = await file.text();
-    const { parseSvg } = await import('@repo/engine/svg-import');
     const { tree } = await parseSvg(svgText, { fontResolver: this.context.fontResolver });
     const state = this.context.state;
     await state.commit('Drop SVG', () => {
