@@ -1,4 +1,68 @@
 import { create } from 'zustand';
+import type * as Y from 'yjs';
+import { yXmlFragmentToProsemirrorJSON } from 'y-prosemirror';
+import { getCurrentDoc } from '@/features/editor/core/engine/currentDoc';
+import { requireGraph } from '@/features/editor/core/stores/scene';
+
+// ---------------------------------------------------------------------------
+// Helpers
+// ---------------------------------------------------------------------------
+
+/**
+ * Returns true if the Y.XmlFragment corresponds to a PM doc with no
+ * non-whitespace text content. Uses the JSON round-trip so we don't rely on
+ * Y's own XML serialisation (which includes tag names).
+ */
+export function isFragmentEmpty(fragment: Y.XmlFragment): boolean {
+  try {
+    const json = yXmlFragmentToProsemirrorJSON(fragment) as {
+      type: string;
+      content?: Array<{ type: string; content?: Array<{ type: string; text?: string }> }>;
+    };
+    const blocks = json.content ?? [];
+    for (const block of blocks) {
+      const inlines = block.content ?? [];
+      for (const inline of inlines) {
+        if (inline.type === 'text' && (inline.text ?? '').trim() !== '') {
+          return false;
+        }
+      }
+    }
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * If the text node identified by `nodeId` has no content, remove it from the
+ * scene graph via a labeled atomic transaction. Safe to call even when the doc
+ * or graph is unavailable (no-op in that case).
+ */
+function maybeDeleteEmptyText(nodeId: string): void {
+  try {
+    const graph = requireGraph();
+    const node = graph.getNode(nodeId);
+    const fragment = node?.components.text?.doc;
+    if (!fragment || !isFragmentEmpty(fragment)) return;
+
+    const doc = getCurrentDoc();
+    if (!doc) return;
+
+    console.log('[text-editingstore] isEmpty=true — attempting atomic delete', { nodeId });
+    doc
+      .atomic('Delete empty text', () => {
+        graph.removeNode(nodeId);
+      })
+      .catch(console.error);
+  } catch {
+    // graph unavailable — node already removed or doc torn down
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Store
+// ---------------------------------------------------------------------------
 
 interface EditingStoreState {
   nodeId: string | null;
@@ -13,7 +77,7 @@ interface EditingStoreState {
   setCursorVisible: (visible: boolean) => void;
 }
 
-export const useEditingStore = create<EditingStoreState>((set) => ({
+export const useEditingStore = create<EditingStoreState>((set, get) => ({
   nodeId: null,
   cursorPos: 0,
   selectionStart: null,
@@ -27,6 +91,10 @@ export const useEditingStore = create<EditingStoreState>((set) => ({
 
   exitEditing: () => {
     console.log('[text-editingstore] exitEditing fired');
+    const { nodeId } = get();
+    if (nodeId) {
+      maybeDeleteEmptyText(nodeId);
+    }
     set({ nodeId: null, cursorPos: 0, selectionStart: null, selectionEnd: null, cursorVisible: true });
   },
 
