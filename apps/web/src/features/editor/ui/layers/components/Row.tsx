@@ -1,7 +1,11 @@
+import { useRef } from 'react'
 import { ChevronDown, Square, Component, Diamond, type LucideIcon, type LucideProps } from 'lucide-react';
+import { useDraftEditor } from '@repo/ui-kit/hooks';
 import { useSceneActions } from '@/features/editor/core/hooks'
 import { requireGraph } from '@/features/editor/core/stores/scene'
 import { useSelectionStore } from '@/features/editor/core/stores/selection'
+import { useWorkspaceDoc } from '@/features/editor/core/workspace/WorkspaceDocContext'
+import { renameMultiSelection } from '@/features/editor/core/operations/renameMultiSelection'
 import { useLayersContext } from '../context/LayersContext'
 import { hasComponent, type BaseNode } from '@repo/engine/nodes';
 import { resolveChildrenIds } from '@repo/engine/scene'
@@ -32,10 +36,11 @@ export function LayersRow({ nodeId, depth, isDropTarget }: LayersRowProps) {
   const select = useSelectionStore((s) => s.select);
   const toggleSelect = useSelectionStore((s) => s.toggleSelect);
   const setHovered = useSelectionStore((s) => s.setHovered);
+  const setLastInteractedRowId = useSelectionStore((s) => s.setLastInteractedRowId);
   const { getNode } = useSceneActions()
   const {
-    state: { collapsedIds },
-    actions: { toggleCollapse },
+    state: { collapsedIds, renamingNodeId },
+    actions: { toggleCollapse, setRenamingNodeId },
   } = useLayersContext()
 
   const node = getNode(nodeId)
@@ -44,19 +49,56 @@ export function LayersRow({ nodeId, depth, isDropTarget }: LayersRowProps) {
   const isVisible = node?.components.appearance.visible ?? true
   const isCollapsed = collapsedIds.has(nodeId)
   const isSelected = selectedIds.has(nodeId)
+  const isRenaming = renamingNodeId === nodeId
+
+  /**
+   * Snapshot of the multi-selection at the start of a possible dblclick
+   * sequence. Captured on `pointerdown` ONLY when the row is currently part
+   * of a multi-selection — that's the case we need to preserve through the
+   * collapsing single-click so the dblclick that follows can restore it for
+   * the multi-rename commit.
+   */
+  const preClickSelectionRef = useRef<readonly string[] | null>(null)
+
+  const handlePointerDown = () => {
+    const current = useSelectionStore.getState().selectedIds
+    if (current.size >= 2 && current.has(nodeId)) {
+      preClickSelectionRef.current = [...current]
+    }
+  }
 
   const handleClick = (e: React.MouseEvent) => {
+    // `detail === 2` means this click is the second of a dblclick. The
+    // dblclick handler will take over and restore the multi-selection — so
+    // we skip the collapsing select() here.
+    if (e.detail >= 2) {
+      return
+    }
     if (e.shiftKey) {
       toggleSelect(nodeId)
     } else {
       select(nodeId)
     }
+    setLastInteractedRowId(nodeId)
+  }
+
+  const handleDoubleClick = (e: React.MouseEvent) => {
+    e.stopPropagation()
+    const restore = preClickSelectionRef.current
+    if (restore && restore.length >= 2) {
+      useSelectionStore.getState().setSelection(restore)
+    }
+    preClickSelectionRef.current = null
+    setLastInteractedRowId(nodeId)
+    setRenamingNodeId(nodeId)
   }
 
   return (
     <button
       type="button"
+      onPointerDown={handlePointerDown}
       onClick={handleClick}
+      onDoubleClick={handleDoubleClick}
       onMouseEnter={() => setHovered(nodeId)}
       onMouseLeave={() => setHovered(null)}
       className={`flex items-center gap-1.5 w-full text-left h-7 pr-3 rounded-md cursor-pointer transition-colors text-[11px] text-foreground ${
@@ -98,7 +140,75 @@ export function LayersRow({ nodeId, depth, isDropTarget }: LayersRowProps) {
           </span>
         )
       })()}
-      <span className="truncate">{nodeName}</span>
+      {isRenaming && nodeName != null ? (
+        <RenameInput
+          name={nodeName}
+          onComplete={() => setRenamingNodeId(null)}
+        />
+      ) : (
+        <span className="truncate">{nodeName}</span>
+      )}
     </button>
+  )
+}
+
+/**
+ * Inline rename input. Branches on selection size at commit time:
+ *  - 1 selected → updates this node's name.
+ *  - 2+ selected → expands the pattern across the full DFS-ordered
+ *    selection inside a single `doc.atomic('Rename layers')`.
+ */
+function RenameInput({
+  name,
+  onComplete,
+}: {
+  name: string
+  onComplete: () => void
+}) {
+  const doc = useWorkspaceDoc()
+  const { bindings } = useDraftEditor<string>({
+    external: name,
+    onCommit: (next) => {
+      const trimmed = next.trim()
+      if (trimmed.length === 0) {
+        onComplete()
+        return
+      }
+      const graph = requireGraph()
+      const selectedIds = useSelectionStore.getState().selectedIds
+      if (selectedIds.size >= 2) {
+        const map = renameMultiSelection(graph, [...selectedIds], trimmed)
+        doc
+          .atomic('Rename layers', () => {
+            for (const [id, newName] of map) graph.updateNode(id, { name: newName })
+          })
+          .catch((err) => console.error('Failed to rename layers', err))
+      } else {
+        // Single-selection (or somehow zero) — rename only this node.
+        const focus = useSelectionStore.getState().lastInteractedRowId
+        if (focus) {
+          doc
+            .atomic('Rename layer', () => {
+              graph.updateNode(focus, { name: trimmed })
+            })
+            .catch((err) => console.error('Failed to rename layer', err))
+        }
+      }
+      onComplete()
+    },
+  })
+
+  return (
+    <input
+      autoFocus
+      onFocus={(e) => e.currentTarget.select()}
+      // Don't propagate the click — otherwise it would re-fire `handleClick` and
+      // re-set selection from inside the row.
+      onClick={(e) => e.stopPropagation()}
+      onPointerDown={(e) => e.stopPropagation()}
+      onDoubleClick={(e) => e.stopPropagation()}
+      {...bindings}
+      className="flex-1 min-w-0 bg-transparent border-none outline-none text-[11px] text-foreground"
+    />
   )
 }
