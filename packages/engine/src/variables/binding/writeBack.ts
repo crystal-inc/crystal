@@ -8,7 +8,8 @@ import {
   narrowRGBA,
   narrowPaint,
 } from '../narrowing';
-import { applyMarkToYFragment } from '../../nodes/text/markOps';
+import { applyMarkToYFragment, applyParagraphAttrToYFragment } from '../../nodes/text/markOps';
+import { TEXT_FIELD_SCHEMA } from './textFields';
 
 /**
  * Write a resolved variable value into the node property addressed by
@@ -128,8 +129,8 @@ export function writeResolvedValue(
     case 'text': {
       if (!hasComponent(node, 'text')) break;
 
-      // Numeric / boolean / string narrowing — same as before, just produces the
-      // final value to stamp on the mark.
+      // Numeric / boolean / string narrowing — produces the final value to
+      // write, regardless of where it lands in the PM model.
       let fieldValue: string | number;
       if (literal.type === 'dimension') {
         fieldValue = narrowNumber(literal, baseFontSize);
@@ -143,13 +144,32 @@ export function writeResolvedValue(
         fieldValue = String(literal);
       }
 
-      // Apply uniformly across the whole doc, stamping the variable ref so
-      // downstream reads (properties panel, future range-binding UI) know
-      // this run is bound. `target.field` is the engine binding field name,
-      // which now matches the mark name 1:1 after the textCase rename.
-      applyMarkToYFragment(node.components.text.doc, target.field, fieldValue, {
-        variableRef: variablePath ?? null,
-      });
+      const meta = TEXT_FIELD_SCHEMA[target.field as keyof typeof TEXT_FIELD_SCHEMA];
+      if (!meta) break; // unknown field — skip
+
+      const fragment = node.components.text.doc;
+      switch (meta.storage) {
+        case 'mark':
+          // Apply uniformly across the whole doc, stamping the variable ref so
+          // downstream reads (properties panel, future range-binding UI) know
+          // this run is bound.
+          applyMarkToYFragment(fragment, target.field, fieldValue, {
+            variableRef: variablePath ?? null,
+          });
+          break;
+        case 'paragraph-attr':
+          // Paragraph attrs don't currently track which binding wrote them —
+          // variableRef is intentionally omitted here.
+          applyParagraphAttrToYFragment(fragment, target.field, fieldValue);
+          break;
+        case 'content':
+          // No-op for now — content binding doesn't ride the typography fanout
+          // and the dedicated content-rewrite path is out of scope here.
+          break;
+        // Note: 'container' is part of the schema's satisfies type but no
+        // current TEXT_FIELD_SCHEMA entry uses it. When the first container-
+        // level text field lands, add a case here and an entry in textFields.ts.
+      }
       break;
     }
 
