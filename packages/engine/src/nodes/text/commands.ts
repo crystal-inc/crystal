@@ -6,25 +6,36 @@ export const toggleBold: Command = (state, dispatch) => {
   const current = state.storedMarks ?? state.selection.$from.marks();
   const existing = current.find(m => m.type === textSchema.marks.fontWeight);
   const isBold = (existing?.attrs.value ?? 400) >= 600;
-  const mark = textSchema.marks.fontWeight.create({
+  return toggleMark(textSchema.marks.fontWeight, {
     value: isBold ? 400 : 700,
     variableRef: null,
-  });
-  return toggleMark(textSchema.marks.fontWeight, mark.attrs)(state, dispatch);
+  })(state, dispatch);
 };
 
 export const toggleUnderline: Command = (state, dispatch) => {
   const current = state.storedMarks ?? state.selection.$from.marks();
   const existing = current.find(m => m.type === textSchema.marks.textDecoration);
-  const has = existing?.attrs.value === 'underline' || existing?.attrs.value === 'underline-strike';
-  const next = has ? 'none' : 'underline';
+  const current_value = existing?.attrs.value ?? 'none';
+  let next: string;
+  switch (current_value) {
+    case 'underline':        next = 'none';             break;
+    case 'strike':           next = 'underline-strike'; break;
+    case 'underline-strike': next = 'strike';           break;
+    default:                 next = 'underline';        break;
+  }
   return toggleMark(textSchema.marks.textDecoration, { value: next, variableRef: null })(state, dispatch);
 };
 
 export const toggleStrike: Command = (state, dispatch) => {
   const current = state.storedMarks ?? state.selection.$from.marks();
   const existing = current.find(m => m.type === textSchema.marks.textDecoration);
-  const has = existing?.attrs.value === 'strike' || existing?.attrs.value === 'underline-strike';
-  const next = has ? 'none' : 'strike';
+  const current_value = existing?.attrs.value ?? 'none';
+  let next: string;
+  switch (current_value) {
+    case 'strike':           next = 'none';             break;
+    case 'underline':        next = 'underline-strike'; break;
+    case 'underline-strike': next = 'underline';        break;
+    default:                 next = 'strike';           break;
+  }
   return toggleMark(textSchema.marks.textDecoration, { value: next, variableRef: null })(state, dispatch);
 };
