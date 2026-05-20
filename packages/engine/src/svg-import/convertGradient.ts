@@ -1,10 +1,23 @@
 import type { INode } from 'svgson';
 import { cssToRgba } from '@repo/paint';
 import type { LinearGradientPaint, RadialGradientPaint, ColorStop } from '@repo/paint';
+import svgpath from 'svgpath';
 
 interface ElementBox {
   width: number;
   height: number;
+}
+
+function applyTransformToPoint(t: string, x: number, y: number): { x: number; y: number } {
+  if (!t) return { x, y };
+  let outX = x, outY = y;
+  svgpath(`M ${x} ${y}`).transform(t).abs().iterate((seg) => {
+    if (seg[0] === 'M') {
+      outX = seg[1] as number;
+      outY = seg[2] as number;
+    }
+  });
+  return { x: outX, y: outY };
 }
 
 function num(v: string | undefined, fallback: number): number {
@@ -55,9 +68,10 @@ export function parseLinearGradient(
     p2y *= elementBox.height;
   }
 
-  // TODO(svg-import): apply gradientTransform — implemented in Task 14.
-
-  const angleRad = Math.atan2(p2y - p1y, p2x - p1x);
+  const gradTransform = node.attributes.gradientTransform ?? '';
+  const p1 = applyTransformToPoint(gradTransform, p1x, p1y);
+  const p2 = applyTransformToPoint(gradTransform, p2x, p2y);
+  const angleRad = Math.atan2(p2.y - p1.y, p2.x - p1.x);
   const angle = (angleRad * 180) / Math.PI;
 
   const stops = parseStops(node, elementOpacity);
@@ -82,8 +96,10 @@ export function parseRadialGradient(
   let radiusX = r;
   let radiusY = r;
   if (gradientUnits === 'userSpaceOnUse') {
-    centerX = elementBox.width === 0 ? 0.5 : cx / elementBox.width;
-    centerY = elementBox.height === 0 ? 0.5 : cy / elementBox.height;
+    const gradTransform = node.attributes.gradientTransform ?? '';
+    const transformed = applyTransformToPoint(gradTransform, cx, cy);
+    centerX = elementBox.width === 0 ? 0.5 : transformed.x / elementBox.width;
+    centerY = elementBox.height === 0 ? 0.5 : transformed.y / elementBox.height;
     radiusX = elementBox.width === 0 ? 0.5 : r / elementBox.width;
     radiusY = elementBox.height === 0 ? 0.5 : r / elementBox.height;
   }

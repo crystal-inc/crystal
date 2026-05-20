@@ -28,6 +28,12 @@ describe('parseLinearGradient', () => {
     const paint = parseLinearGradient(node, { width: 100, height: 100 }, 1);
     expect(paint!.stops[0]!.color.a).toBeCloseTo(0.5, 2);
   });
+
+  it('applies gradientTransform rotation to angle', () => {
+    const node = defNode(`<svg><defs><linearGradient id="g" gradientTransform="rotate(90)"><stop offset="0" stop-color="red"/><stop offset="1" stop-color="blue"/></linearGradient></defs></svg>`);
+    const paint = parseLinearGradient(node, { width: 100, height: 100 }, 1);
+    expect(paint!.angle).toBeCloseTo(90, 1);
+  });
 });
 
 describe('parseRadialGradient', () => {
