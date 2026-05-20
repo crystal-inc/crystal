@@ -66,9 +66,9 @@ export function getNodeDefaults(type: string): Partial<NodeComponents> {
     case 'text': {
       const preset = getDefaultTextPreset();
 
-      // Defaults for component-bag creation use a detached Y.Doc; SceneGraph's
-      // writeText will round-trip the fragment's content into the workspace's
-      // Y.Doc on addNode (Task 1.8).
+      // Hydrate a temporary Y.Doc fragment with the preset's initial paragraph.
+      // SceneGraph.writeText round-trips the content into the workspace Y.Doc on
+      // addNode, so the caller never needs to keep this temp doc alive.
       const tempDoc = new Y.Doc();
       const fragment = tempDoc.get('text-doc', Y.XmlFragment);
       createInitialTextDoc(preset, fragment);

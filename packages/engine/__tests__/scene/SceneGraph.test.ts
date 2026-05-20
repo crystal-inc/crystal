@@ -1,7 +1,9 @@
 import { describe, it, expect, vi } from 'vitest';
 import * as Y from 'yjs';
+import { yXmlFragmentToProsemirrorJSON, prosemirrorJSONToYXmlFragment } from 'y-prosemirror';
 import { SceneGraph } from '../../src/scene/SceneGraph';
 import type { BaseNode } from '@repo/engine/nodes';
+import { textSchema } from '../../src/nodes/text/schema';
 import {
   APPEARANCE_BLEND_MODE,
   APPEARANCE_LOCKED,
@@ -340,8 +342,16 @@ describe('SceneGraph MVP', () => {
     });
 
     it('text doc is stored as Y.XmlFragment under the hood', () => {
-      const { graph } = freshGraph();
-      const fragment = new Y.XmlFragment();
+      const { graph, ydoc } = freshGraph();
+      // Seed a Y.XmlFragment with a known paragraph so we can assert the
+      // round-trip survives the SceneGraph write.
+      const tempDoc = new Y.Doc();
+      const sourceFragment = tempDoc.get('src', Y.XmlFragment);
+      const pmJson = textSchema.nodes.doc!.create(null, [
+        textSchema.nodes.paragraph!.create(null, textSchema.text('Hello world')),
+      ]).toJSON();
+      prosemirrorJSONToYXmlFragment(textSchema, pmJson, sourceFragment);
+
       graph.addNode({
         ...makeRect('t'),
         type: 'text',
@@ -352,14 +362,24 @@ describe('SceneGraph MVP', () => {
             autoResize: 'auto-width',
             verticalAlign: 'top',
             maxLines: null,
-            doc: fragment,
+            doc: sourceFragment,
           },
         },
       });
+
       const text = graph.getNode('t')?.components.text;
       expect(text).toBeDefined();
-      expect(text!.doc).toBeDefined();
+      // The stored doc must be a Y.XmlFragment (not a plain object).
+      expect(text!.doc).toBeInstanceOf(Y.XmlFragment);
+      // Verify text content survives the round-trip through SceneGraph.
+      const roundTripped = yXmlFragmentToProsemirrorJSON(text!.doc);
+      const paragraph = roundTripped.content?.[0];
+      expect(paragraph?.type).toBe('paragraph');
+      const textRun = paragraph?.content?.[0];
+      expect(textRun?.text).toBe('Hello world');
       expect(text!.autoResize).toBe('auto-width');
+      // Confirm fragment is backed by the workspace Y.Doc, not a detached one.
+      expect(text!.doc.doc).toBe(ydoc);
     });
 
     it('image, arrowheads, points, path round-trip', () => {

@@ -1,4 +1,6 @@
 import { describe, it, expect, beforeEach } from 'vitest';
+import * as Y from 'yjs';
+import { yXmlFragmentToProsemirrorJSON } from 'y-prosemirror';
 import { createNode, createImageNode } from '../../src/nodes/factory';
 import { setIdGenerator } from '@repo/shared';
 import { hasComponent } from '../../src/nodes/guards';
@@ -38,7 +40,17 @@ describe('createNode', () => {
     const node = createNode('text');
     expect(hasComponent(node, 'text')).toBe(true);
     if (hasComponent(node, 'text')) {
-      expect(node.components.text.doc).toBeDefined();
+      // doc must be a Y.XmlFragment (not just a truthy value)
+      expect(node.components.text.doc).toBeInstanceOf(Y.XmlFragment);
+
+      // createInitialTextDoc seeds one paragraph with the preset's attrs
+      // (textAlign: 'left', paragraphSpacing: 0) and no text content
+      const json = yXmlFragmentToProsemirrorJSON(node.components.text.doc);
+      expect(json.content).toHaveLength(1);
+      const paragraph = json.content[0];
+      expect(paragraph.type).toBe('paragraph');
+      expect(paragraph.attrs?.textAlign).toBe('left');
+      expect(paragraph.attrs?.paragraphSpacing).toBe(0);
     }
   });
 
