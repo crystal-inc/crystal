@@ -12,6 +12,7 @@ import { convertImageElement } from './convertImage';
 import type { Effect } from '@repo/paint';
 import { parseFilter } from './convertFilter';
 import { applyClipPath } from './applyClipPath';
+import { localizePath } from './localizePath';
 
 export interface WalkContext {
   /** Accumulated SVG transform string (composed left-to-right by concatenation). */
@@ -198,9 +199,14 @@ function pathNodeFromD(d: string, transformStr: string, style: ResolvedStyle, de
   const fillPaint = resolvePaintValue(style.fill, style.fillOpacity * style.opacity, style.currentColor, defs, elementBox);
   const strokePaint = resolvePaintValue(style.stroke, style.strokeOpacity * style.opacity, style.currentColor, defs, elementBox);
 
+  // Localize vertex coords so the path node's transform AABB encloses its
+  // actual geometry — selection / hover / hit-testing all read from
+  // transform.x/y/width/height.
+  const { pathComp: localized, transform } = localizePath(pathComp);
+
   return createNode('path', {
-    transform: { x: 0, y: 0, width: 0, height: 0, rotation: 0 },
-    path: pathComp,
+    transform,
+    path: localized,
     fills: { fills: fillPaint ? [{ paint: fillPaint, opacity: 1, visible: true, blendMode: 'normal' }] : [] },
     strokes: { strokes: strokePaint ? [{ paint: strokePaint, width: style.strokeWidth, opacity: 1, position: 'center', visible: true, blendMode: 'normal' }] : [] },
     ...(effects.length > 0 ? { effects: { effects } } : {}),
