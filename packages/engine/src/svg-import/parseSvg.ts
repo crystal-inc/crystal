@@ -5,6 +5,7 @@ import { walk, type WalkContext } from './walker';
 import { createSkipReport } from './skipReport';
 import { resolveStyle } from './styleResolver';
 import type { InheritedStyle } from './styleResolver';
+import { relocalizeFrame } from './relocalizeFrame';
 import type { BaseNode } from '../nodes/types';
 
 export async function parseSvg(svgString: string, opts: ParseSvgOptions = {}): Promise<ParseSvgResult> {
@@ -81,7 +82,6 @@ export async function parseSvg(svgString: string, opts: ParseSvgOptions = {}): P
   // this single pass can compute the right bbox after text resolution.
   // Root frame stays at its declared `width`/`height`, so we relocalize
   // each direct child rather than the root itself.
-  const { relocalizeFrame } = await import('./relocalizeFrame');
   for (const child of children) relocalizeFrame(child);
 
   // Transient — caller extracts and detaches before persisting.
