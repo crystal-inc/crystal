@@ -406,10 +406,23 @@ export class TransformInteraction implements CanvasInteraction {
                 state.updateComponent(id, 'children', { layout: { ...layout, ...patch } });
               }
             }
+
+            // Manual edge drag on a text node forces autoResize to 'fixed' —
+            // matches the rule that any manual dimension change locks the
+            // resize mode. Applies whenever the dimensions actually moved
+            // (width/height in the partial) and the node isn't already
+            // fixed. Lands inside the same atomic as the transform write so
+            // one undo step reverts both.
+            if (
+              hasComponent(node, 'text') &&
+              (partial.width !== undefined || partial.height !== undefined) &&
+              node.components.text.autoResize !== 'fixed'
+            ) {
+              state.updateComponent(id, 'text', { autoResize: 'fixed' });
+            }
           }
         });
       }
-      this.applyTextAutoResizeTransition();
     } finally {
       this.context.presence.setLocalPresence(null);
       this.cleanupState();
@@ -427,31 +440,6 @@ export class TransformInteraction implements CanvasInteraction {
     this.cleanupListeners();
     this.state = null;
     this.isActive = false;
-  }
-
-  private applyTextAutoResizeTransition(): void {
-    if (!this.state || this.state.mode === 'rotate') return;
-    const { handle, startNodes } = this.state;
-    if (!handle || startNodes.size !== 1) return;
-
-    const [nodeId] = firstEntry(startNodes);
-    const node = this.context.state.getGraph().getNode(nodeId);
-    if (!node || !hasComponent(node, 'text')) return;
-
-    const autoResize = node.components.text.autoResize;
-    const isSide = handle === 'e' || handle === 'w';
-
-    let newMode: 'auto-width' | 'auto-height' | 'fixed' | null = null;
-
-    if (autoResize === 'auto-width' && isSide) {
-      newMode = 'auto-height';
-    } else if (autoResize === 'auto-height' && !isSide) {
-      newMode = 'fixed';
-    }
-
-    if (newMode) {
-      this.context.state.updateComponent(nodeId, 'text', { autoResize: newMode });
-    }
   }
 
   onHover(e: PointerEvent, canvasRect: DOMRect): void {
