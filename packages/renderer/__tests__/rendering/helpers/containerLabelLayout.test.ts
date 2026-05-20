@@ -132,4 +132,46 @@ describe('eligibleForLabel', () => {
     } });
     expect(eligibleForLabel(variant, makeGraph({ s: set, v: variant }))).toBe(false);
   });
+
+  it('returns false for a frame nested inside another frame', () => {
+    const outer = makeNode({ id: 'outer', type: 'frame', parentId: null, components: {
+      transform: { x: 0, y: 0, width: 200, height: 200, rotation: 0 },
+      appearance: { opacity: 1, visible: true, locked: false, blendMode: 'normal' },
+      children: { clipContent: true },
+    } });
+    const inner = makeNode({ id: 'inner', type: 'frame', parentId: 'outer', components: {
+      transform: { x: 0, y: 0, width: 50, height: 50, rotation: 0 },
+      appearance: { opacity: 1, visible: true, locked: false, blendMode: 'normal' },
+      children: { clipContent: true },
+    } });
+    expect(eligibleForLabel(inner, makeGraph({ outer, inner }))).toBe(false);
+  });
+
+  it('returns true for a frame inside a section (section is organizational)', () => {
+    const section = makeNode({ id: 'sec', type: 'section', parentId: null, components: {
+      transform: { x: 0, y: 0, width: 500, height: 500, rotation: 0 },
+      appearance: { opacity: 1, visible: true, locked: false, blendMode: 'normal' },
+      children: { clipContent: false },
+    } });
+    const inner = makeNode({ id: 'inner', type: 'frame', parentId: 'sec', components: {
+      transform: { x: 0, y: 0, width: 50, height: 50, rotation: 0 },
+      appearance: { opacity: 1, visible: true, locked: false, blendMode: 'normal' },
+      children: { clipContent: true },
+    } });
+    expect(eligibleForLabel(inner, makeGraph({ sec: section, inner }))).toBe(true);
+  });
+
+  it('returns true for a section nested inside another section', () => {
+    const outer = makeNode({ id: 'outer', type: 'section', parentId: null, components: {
+      transform: { x: 0, y: 0, width: 500, height: 500, rotation: 0 },
+      appearance: { opacity: 1, visible: true, locked: false, blendMode: 'normal' },
+      children: { clipContent: false },
+    } });
+    const inner = makeNode({ id: 'inner', type: 'section', parentId: 'outer', components: {
+      transform: { x: 0, y: 0, width: 200, height: 200, rotation: 0 },
+      appearance: { opacity: 1, visible: true, locked: false, blendMode: 'normal' },
+      children: { clipContent: false },
+    } });
+    expect(eligibleForLabel(inner, makeGraph({ outer, inner }))).toBe(true);
+  });
 });

@@ -78,6 +78,14 @@ export interface ComponentSystemConfig {
 export interface DisplayConfig {
   /** Screen-pixel font size used by the renderer's container-label plugin. */
   containerLabelFontSizePx: number;
+  /**
+   * When true, this type's children skip the screen-space container label
+   * even if they'd otherwise be eligible. Matches Figma's nesting rule:
+   * frames nested inside other frames don't get their own label because the
+   * parent frame's bounds already convey the container. Sections do NOT set
+   * this — section is organizational, so its children get their labels.
+   */
+  hidesChildContainerLabels: boolean;
 }
 
 export interface NodeTypeConfig {

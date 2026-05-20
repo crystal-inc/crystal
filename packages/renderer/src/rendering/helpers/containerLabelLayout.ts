@@ -1,5 +1,5 @@
 import { getRotatedCornersWorld, type ViewportState } from '@repo/engine/geometry';
-import { getParentingConfig, hasComponent, type BaseNode } from '@repo/engine/nodes';
+import { getDisplayConfig, getParentingConfig, hasComponent, type BaseNode } from '@repo/engine/nodes';
 
 interface GraphShim {
   getParent(id: string): BaseNode | null;
@@ -69,15 +69,21 @@ export function truncateToWidth(
 
 /**
  * Returns true when this node should receive a container label.
- * Eligible: frame or section, visible, and not a variant inside a component set.
+ * Eligible: frame or section, visible, not a variant inside a component set,
+ * and not nested inside a parent that suppresses child container labels
+ * (frame as parent hides; section as parent shows).
  */
 export function eligibleForLabel(node: BaseNode, graph: GraphShim): boolean {
   if (!getParentingConfig(node).acceptsChildren) return false;
   if (node.components.appearance.visible === false) return false;
 
+  const parent = graph.getParent(node.id);
+
   if (hasComponent(node, 'component') && !hasComponent(node, 'componentSet')) {
-    const parent = graph.getParent(node.id);
     if (parent && hasComponent(parent, 'componentSet')) return false;
   }
+
+  if (parent && getDisplayConfig(parent).hidesChildContainerLabels) return false;
+
   return true;
 }
