@@ -47,6 +47,12 @@ export function mountTextEditor(options: MountTextEditorOptions): MountedEditor 
   ];
 
   const state = EditorState.create({ schema: textSchema, plugins });
+
+  // Guard: set to true before programmatic view.destroy() so the blur event
+  // that the browser fires when the contenteditable is removed from the DOM
+  // does not trigger a double-exit via onExit().
+  let destroying = false;
+
   const view = new EditorView(hostElement, {
     state,
     // Apply stored marks on focus so the first typed character inherits
@@ -61,6 +67,17 @@ export function mountTextEditor(options: MountTextEditorOptions): MountedEditor 
         }
         return false;
       },
+      blur: (v, event) => {
+        if (destroying) return false;
+        // Skip if focus moved to a child of the editable itself (defensive
+        // check for nested contenteditable scenarios — shouldn't happen in
+        // our setup but guards against spurious exits).
+        const next = (event as FocusEvent).relatedTarget as Node | null;
+        if (next && v.dom.contains(next)) return false;
+        console.log('[text-mount] blur → calling onExit');
+        onExit();
+        return false;
+      },
     },
   });
 
@@ -73,6 +90,10 @@ export function mountTextEditor(options: MountTextEditorOptions): MountedEditor 
   editable.style.outline = 'none';
   editable.style.minHeight = '100%';
   editable.style.width = '100%';
+  // Required by PM for correct line-break measurement. We don't load the
+  // full prosemirror.css (our editable is transparent and PixiJS renders
+  // the glyphs) — just this one critical rule.
+  editable.style.whiteSpace = 'pre-wrap';
 
   // Set initial stored marks immediately so the very first character inherits
   // preset attrs even before the focus event fires.
@@ -81,6 +102,9 @@ export function mountTextEditor(options: MountTextEditorOptions): MountedEditor 
   console.log('[text-mount] view ready');
   return {
     view,
-    destroy: () => view.destroy(),
+    destroy: () => {
+      destroying = true;
+      view.destroy();
+    },
   };
 }
