@@ -9,8 +9,9 @@ export type TextFieldValue<T> = T | typeof MIXED;
 
 export interface TextHookResult {
   exists: boolean;
-  // Container-level fields (never MIXED — apply to the whole bounding box)
-  autoResize: 'auto-width' | 'auto-height' | 'fixed';
+  // Container-level fields (never MIXED — apply to the whole bounding box).
+  // Mirrors the engine's TextComponent — Stage-3 UI will wire the new states.
+  autoResize: 'fixed' | 'auto-height' | 'auto-width' | 'auto-both';
   verticalAlign: 'top' | 'middle' | 'bottom';
   maxLines: number | null;
   // Paragraph-level attrs (MIXED if they differ across paragraphs)

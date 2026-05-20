@@ -11,6 +11,6 @@ export function buildPresetStoredMarks(preset: TextPreset): Mark[] {
     textSchema.marks.lineHeight.create({ value: preset.runs.lineHeight, variableRef: null }),
     textSchema.marks.letterSpacing.create({ value: preset.runs.letterSpacing, variableRef: null }),
     textSchema.marks.textDecoration.create({ value: preset.runs.textDecoration, variableRef: null }),
-    textSchema.marks.textTransform.create({ value: preset.runs.textTransform, variableRef: null }),
+    textSchema.marks.textTransform.create({ value: preset.runs.textCase, variableRef: null }),
   ];
 }

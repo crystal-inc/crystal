@@ -79,7 +79,11 @@ export function getNodeDefaults(type: string): Partial<NodeComponents> {
         text: {
           autoResize: preset.container.autoResize,
           verticalAlign: preset.container.verticalAlign,
+          textTruncation: preset.container.textTruncation,
           maxLines: preset.container.maxLines,
+          leadingTrim: preset.container.leadingTrim,
+          hangingPunctuation: preset.container.hangingPunctuation,
+          hangingList: preset.container.hangingList,
           doc: fragment,
         },
       };
