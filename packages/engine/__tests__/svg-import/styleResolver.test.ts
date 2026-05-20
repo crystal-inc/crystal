@@ -26,6 +26,14 @@ describe('resolveStyle', () => {
     expect(resolveStyle({ 'fill-rule': 'evenodd' }, {}).fillRule).toBe('evenodd');
   });
 
+  it('unknown fill-rule values fall back to nonzero (not propagated as garbage)', () => {
+    // Without validation the raw string would be cast straight through into
+    // PathComponent.fillRule and break the `'nonzero' | 'evenodd'` union.
+    expect(resolveStyle({ 'fill-rule': 'bogus' }, {}).fillRule).toBe('nonzero');
+    expect(resolveStyle({ 'fill-rule': '' }, {}).fillRule).toBe('nonzero');
+    expect(resolveStyle({ 'fill-rule': 'EVENODD' }, {}).fillRule).toBe('nonzero');
+  });
+
   it('inherits from parent context', () => {
     const s = resolveStyle({}, { fill: 'green', opacity: 0.5 });
     expect(s.fill).toBe('green');

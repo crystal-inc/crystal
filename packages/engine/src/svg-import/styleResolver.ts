@@ -101,6 +101,12 @@ export function resolveStyle(
   const textAnchor: TextAnchor =
     textAnchorRaw === 'middle' || textAnchorRaw === 'end' ? textAnchorRaw : 'start';
 
+  // Validate fill-rule against the engine's `'nonzero' | 'evenodd'` union
+  // — a raw `pick` + cast would let any garbage string leak into
+  // `PathComponent.fillRule` and break the invariant downstream.
+  const fillRuleRaw = pick('fill-rule', inherited.fillRule ?? DEFAULTS.fillRule);
+  const fillRule: ResolvedStyle['fillRule'] = fillRuleRaw === 'evenodd' ? 'evenodd' : 'nonzero';
+
   return {
     fill: pick('fill', inherited.fill ?? DEFAULTS.fill),
     stroke: pick('stroke', inherited.stroke ?? DEFAULTS.stroke),
@@ -108,7 +114,7 @@ export function resolveStyle(
       inline['stroke-width'] ?? attrs['stroke-width'] ?? stylesheet['stroke-width'],
       inherited.strokeWidth ?? DEFAULTS.strokeWidth,
     ),
-    fillRule: pick('fill-rule', inherited.fillRule ?? DEFAULTS.fillRule) as ResolvedStyle['fillRule'],
+    fillRule,
     opacity: n(
       inline['opacity'] ?? attrs['opacity'] ?? stylesheet['opacity'],
       inherited.opacity ?? DEFAULTS.opacity,
