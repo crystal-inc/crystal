@@ -37,7 +37,11 @@ function parseStops(node: INode, elementOpacity: number): ColorStop[] {
   for (const child of node.children ?? []) {
     if (child.name !== 'stop') continue;
     const offsetRaw = readStopAttr(child, 'offset', '0');
-    const offset = offsetRaw.endsWith('%') ? parseFloat(offsetRaw) / 100 : parseFloat(offsetRaw);
+    const offsetParsed = offsetRaw.endsWith('%') ? parseFloat(offsetRaw) / 100 : parseFloat(offsetRaw);
+    // `parseFloat("abc")` is NaN — Math.min/max of NaN is NaN, so without
+    // this guard `ColorStop.position` would silently escape its 0-1 contract
+    // and break renderers downstream (CanvasGradient.addColorStop throws).
+    const offset = Number.isFinite(offsetParsed) ? offsetParsed : 0;
     const colorStr = readStopAttr(child, 'stop-color', 'black');
     const stopOpacity = parseFloat(readStopAttr(child, 'stop-opacity', '1'));
     const rgba = cssToRgba(colorStr);
