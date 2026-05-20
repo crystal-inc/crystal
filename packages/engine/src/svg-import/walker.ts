@@ -91,6 +91,11 @@ function walkOne(node: INode, ctx: WalkContext): BaseNode[] | null {
       };
       const groupChildren = walk(node, { ...ctx, transform, inheritedStyle });
       const { children: localizedChildren, transform: groupTransform } = localizeGroup(groupChildren);
+      // TODO(svg-import): once the engine gains a 'group' node type, emit
+      // `createNode('group', ...)` here instead of a frame. SVG <g> is
+      // semantically a pure grouping primitive (no fill, no clip) — using
+      // a frame is the closest current substitute but adds frame-only
+      // semantics (clipContent, layout) that <g> never implied.
       const groupFrame = createNode('frame', {
         transform: groupTransform,
         children: { clipContent: false },
