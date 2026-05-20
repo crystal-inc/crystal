@@ -127,7 +127,6 @@ export function writeResolvedValue(
 
     case 'text': {
       if (!hasComponent(node, 'text')) break;
-      const engineField = target.field === 'textCase' ? 'textTransform' : target.field;
 
       // Numeric / boolean / string narrowing — same as before, just produces the
       // final value to stamp on the mark.
@@ -146,8 +145,9 @@ export function writeResolvedValue(
 
       // Apply uniformly across the whole doc, stamping the variable ref so
       // downstream reads (properties panel, future range-binding UI) know
-      // this run is bound.
-      applyMarkToYFragment(node.components.text.doc, engineField, fieldValue, {
+      // this run is bound. `target.field` is the engine binding field name,
+      // which now matches the mark name 1:1 after the textCase rename.
+      applyMarkToYFragment(node.components.text.doc, target.field, fieldValue, {
         variableRef: variablePath ?? null,
       });
       break;
