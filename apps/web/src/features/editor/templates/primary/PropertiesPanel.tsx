@@ -29,6 +29,7 @@ import {
   ComponentSection,
   ModeOverrideSection,
   LayoutChildInputs,
+  AlignDistributeSection,
 } from '@/features/editor/ui/properties/sections'
 
 export function PrimaryPropertiesPanel() {
@@ -96,6 +97,7 @@ function SelectionInspector() {
 
   return (
     <Properties.Stack>
+      {ids.length >= 2 && <AlignDistributeSection ids={ids} />}
       {singleNode && <NodeNameInput nodeId={singleNode.id} />}
       {singleNode && <ComponentSection nodeId={singleNode.id} />}
       {has('transform') && <TransformInputs ids={ids} />}
