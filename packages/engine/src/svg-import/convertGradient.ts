@@ -44,7 +44,7 @@ function parseStops(node: INode, elementOpacity: number): ColorStop[] {
   return stops;
 }
 
-export function parseLinearGradient(
+export function convertLinearGradient(
   node: INode,
   elementBox: ElementBox,
   elementOpacity: number,
@@ -80,7 +80,7 @@ export function parseLinearGradient(
   return { type: 'linear-gradient', stops, angle };
 }
 
-export function parseRadialGradient(
+export function convertRadialGradient(
   node: INode,
   elementBox: ElementBox,
   elementOpacity: number,
