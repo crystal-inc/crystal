@@ -1,14 +1,18 @@
 import { AlignLeft, AlignCenter, AlignRight } from 'lucide-react';
 import { IconButton } from '@repo/ui-kit/buttons/IconButton';
-import type { TextComponent } from '@repo/engine/nodes';
+import type { TextFieldValue } from '../hooks/useText';
+import { MIXED } from '../hooks/useText';
 
-const TEXT_ALIGN: { value: TextComponent['textAlign']; icon: typeof AlignLeft }[] = [
+type HAlign = 'left' | 'center' | 'right';
+type VAlign = 'top' | 'middle' | 'bottom';
+
+const TEXT_ALIGN: { value: HAlign; icon: typeof AlignLeft }[] = [
   { value: 'left', icon: AlignLeft },
   { value: 'center', icon: AlignCenter },
   { value: 'right', icon: AlignRight },
 ];
 
-const VERTICAL_ALIGN: TextComponent['verticalAlign'][] = ['top', 'center', 'bottom'];
+const VERTICAL_ALIGN: VAlign[] = ['top', 'middle', 'bottom'];
 
 /** Renders horizontal and vertical text alignment toggle buttons. */
 export function TextAlignButtons({
@@ -17,10 +21,10 @@ export function TextAlignButtons({
   onTextAlignChange,
   onVerticalAlignChange,
 }: {
-  textAlign: TextComponent['textAlign'];
-  verticalAlign: TextComponent['verticalAlign'];
-  onTextAlignChange: (value: TextComponent['textAlign']) => void;
-  onVerticalAlignChange: (value: TextComponent['verticalAlign']) => void;
+  textAlign: TextFieldValue<HAlign>;
+  verticalAlign: VAlign;
+  onTextAlignChange: (value: HAlign) => void;
+  onVerticalAlignChange: (value: VAlign) => void;
 }) {
   return (
     <div className="flex gap-2 pt-1">
@@ -31,9 +35,9 @@ export function TextAlignButtons({
             icon={icon}
             size={14}
             onClick={() => onTextAlignChange(value)}
-            active={textAlign === value}
+            active={textAlign !== MIXED && textAlign === value}
             className={`!w-7 !h-7 !rounded ${
-              textAlign === value ? '' : '!text-foreground-muted hover:!text-foreground'
+              textAlign !== MIXED && textAlign === value ? '' : '!text-foreground-muted hover:!text-foreground'
             }`}
           />
         ))}

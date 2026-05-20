@@ -16,6 +16,8 @@ import { create } from 'zustand';
 import type { SceneGraph } from '@repo/workspace';
 import type { BaseNode, NodeComponents, OptionalComponentKey } from '@repo/engine/nodes';
 import type { CollectionKey, CollectionItem } from '@repo/engine/scene';
+import { applyMarkToYFragment, applyParagraphAttrToYFragment } from '@repo/engine/nodes/text/markOps';
+import { getCurrentDoc } from '@/features/editor/core/engine/currentDoc';
 
 export interface SceneState {
   /**
@@ -50,6 +52,20 @@ export interface SceneState {
     partial: Partial<NonNullable<NodeComponents[K]>>,
   ) => void;
   removeComponent: <K extends OptionalComponentKey>(id: string, key: K) => void;
+
+  // --- Text mark / paragraph-attr writes ---
+  applyTextMark: (
+    nodeId: string,
+    markName: string,
+    value: unknown,
+    options?: { variableRef?: string | null; range?: { from: number; to: number } },
+  ) => void;
+  applyParagraphAttr: (
+    nodeId: string,
+    attrName: string,
+    value: unknown,
+    options?: { range?: { from: number; to: number } },
+  ) => void;
 
   // --- Collection writes (fills/strokes/effects) ---
   updateCollectionItem: <K extends CollectionKey>(
@@ -106,6 +122,24 @@ export const useSceneStore = create<SceneState>((_set, get) => ({
   },
   removeComponent: (id, key) => {
     get().graph?.removeComponent(id, key);
+  },
+
+  applyTextMark: (nodeId, markName, value, options = {}) => {
+    const doc = getCurrentDoc();
+    const node = get().graph?.getNode(nodeId);
+    if (!doc || !node?.components.text) return;
+    doc.atomic('Edit text', () => {
+      applyMarkToYFragment(node.components.text!.doc, markName, value, options);
+    }).catch((e) => console.error('Edit text failed:', e));
+  },
+
+  applyParagraphAttr: (nodeId, attrName, value, options = {}) => {
+    const doc = getCurrentDoc();
+    const node = get().graph?.getNode(nodeId);
+    if (!doc || !node?.components.text) return;
+    doc.atomic('Edit text', () => {
+      applyParagraphAttrToYFragment(node.components.text!.doc, attrName, value, options);
+    }).catch((e) => console.error('Edit text failed:', e));
   },
 
   updateCollectionItem: (nodeId, collection, index, partial) => {
