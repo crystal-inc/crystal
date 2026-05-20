@@ -1,6 +1,8 @@
 import { screenToWorld, getParentWorldOffset, screenDistanceToWorld } from '@repo/engine/geometry';
 import { findFrameAtPoint } from '@repo/engine/scene';
+import type { SceneGraphLike } from '@repo/engine/scene';
 import { createImageNode } from '@repo/engine/nodes';
+import type { BaseNode } from '@repo/engine/nodes';
 import type { EngineContext } from '../../core/EnginePlugin';
 import type { InteractionMode } from '../../types';
 import { BaseInputHandler } from '../InteractionLayer';
@@ -27,6 +29,16 @@ function getImageDimensions(file: File): Promise<{ width: number; height: number
 function getImageFile(items: DataTransferItemList): File | null {
   const item = Array.from(items).find((i) => i.type.startsWith('image/'));
   return item?.getAsFile() ?? null;
+}
+
+function attachTransientChildren(graph: SceneGraphLike, parent: BaseNode, parentId: string): void {
+  const transient = (parent as { _children?: BaseNode[] })._children;
+  if (!transient || transient.length === 0) return;
+  for (const child of transient) {
+    graph.addNode(child, parentId);
+    attachTransientChildren(graph, child, child.id);
+  }
+  delete (parent as { _children?: unknown })._children;
 }
 
 export class ClipboardHandler extends BaseInputHandler {
@@ -72,7 +84,7 @@ export class ClipboardHandler extends BaseInputHandler {
       e.preventDefault();
 
       const file = e.dataTransfer?.files[0];
-      if (!file?.type.startsWith('image/')) return;
+      if (!file) return;
 
       const rect = context.canvas.getBoundingClientRect();
       const viewport = context.state.getViewport();
@@ -82,6 +94,11 @@ export class ClipboardHandler extends BaseInputHandler {
         viewport,
       );
 
+      if (file.type === 'image/svg+xml' || file.name.toLowerCase().endsWith('.svg')) {
+        await this.placeSvgFile(file, worldPoint.x, worldPoint.y).catch(() => {});
+        return;
+      }
+      if (!file.type.startsWith('image/')) return;
       await this.placeImageFile(file, worldPoint.x, worldPoint.y).catch(() => {});
     };
 
@@ -125,6 +142,33 @@ export class ClipboardHandler extends BaseInputHandler {
     }
 
     state.select([node.id]);
+  }
+
+  private async placeSvgFile(file: File, worldX: number, worldY: number): Promise<void> {
+    const svgText = await file.text();
+    const { parseSvg } = await import('@repo/engine/svg-import');
+    const { tree } = await parseSvg(svgText, { fontResolver: this.context.fontResolver });
+
+    const root = {
+      ...tree,
+      components: {
+        ...tree.components,
+        transform: { ...tree.components.transform, x: worldX, y: worldY },
+      },
+    };
+    (root as { _children?: unknown })._children = (tree as { _children?: unknown })._children;
+
+    const state = this.context.state;
+    const graph = state.getGraph();
+    const frameId = findFrameAtPoint(graph, worldX, worldY);
+
+    if (frameId) {
+      state.addNode(root, frameId);
+    } else {
+      state.addNode(root);
+    }
+    attachTransientChildren(graph, root, root.id);
+    state.select([root.id]);
   }
 
   destroy(): void {

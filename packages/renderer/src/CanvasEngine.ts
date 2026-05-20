@@ -35,6 +35,7 @@ export class CanvasEngine {
     container: HTMLDivElement,
     stateProvider: CanvasStateProvider,
     presence: PresenceProvider,
+    options?: { fontResolver?: (family: string) => Promise<ArrayBuffer | null> },
   ): Promise<void> {
     const app = new Application();
     const { background } = stateProvider.getTheme();
@@ -98,6 +99,7 @@ export class CanvasEngine {
       requestRender: () => { this.needsStageRender = true; },
       textEditing: null,
       worldTransformCache,
+      fontResolver: options?.fontResolver,
     };
 
     this.textEditing = new TextEditingManager(this.context);

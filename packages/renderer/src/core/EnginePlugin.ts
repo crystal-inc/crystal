@@ -31,4 +31,5 @@ export interface EngineContext {
   requestRender: () => void;
   textEditing: TextEditingManager | null;
   worldTransformCache: WorldTransformCache;
+  fontResolver?: (family: string) => Promise<ArrayBuffer | null>;
 }
