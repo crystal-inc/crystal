@@ -93,20 +93,34 @@ export function convertRadialGradient(
   const cy = num(node.attributes.cy, gradientUnits === 'objectBoundingBox' ? 0.5 : elementBox.height / 2);
   const r = num(node.attributes.r, gradientUnits === 'objectBoundingBox' ? 0.5 : Math.min(elementBox.width, elementBox.height) / 2);
 
-  // Engine `RadialGradientPaint` expects center/radius normalised to 0-1 against
-  // the element bounds. objectBoundingBox coords already are; userSpaceOnUse
-  // needs transform + division.
-  if (gradientUnits === 'userSpaceOnUse') {
-    const gradTransform = node.attributes.gradientTransform ?? '';
-    const t = applyTransformToPoint(gradTransform, cx, cy);
-    const center = { x: safeDiv(t.x, elementBox.width), y: safeDiv(t.y, elementBox.height) };
-    const radius = { x: safeDiv(r, elementBox.width),   y: safeDiv(r, elementBox.height) };
-    const stops = parseStops(node, elementOpacity);
-    if (stops.length === 0) return undefined;
-    return { type: 'radial-gradient', stops, center, radius };
-  }
-
   const stops = parseStops(node, elementOpacity);
   if (stops.length === 0) return undefined;
-  return { type: 'radial-gradient', stops, center: { x: cx, y: cy }, radius: { x: r, y: r } };
+
+  // Apply `gradientTransform` in the gradient's native space:
+  //   - objectBoundingBox: cx/cy and transform both live in 0-1 space.
+  //   - userSpaceOnUse: cx/cy and transform in user units; then normalise
+  //     to 0-1 against the element bbox.
+  // Engine `RadialGradientPaint` always wants normalised 0-1 coords.
+  //
+  // Radius ignores `gradientTransform`'s scale component on purpose — a
+  // full transform would turn a circle into an ellipse with a rotation,
+  // which our model can't represent without breaking compatibility.
+  // Real-world SVG gradients use translate/rotate on the radial — the
+  // visible result is identical with this simplification.
+  const gradTransform = node.attributes.gradientTransform ?? '';
+  const t = applyTransformToPoint(gradTransform, cx, cy);
+  if (gradientUnits === 'userSpaceOnUse') {
+    return {
+      type: 'radial-gradient',
+      stops,
+      center: { x: safeDiv(t.x, elementBox.width), y: safeDiv(t.y, elementBox.height) },
+      radius: { x: safeDiv(r, elementBox.width), y: safeDiv(r, elementBox.height) },
+    };
+  }
+  return {
+    type: 'radial-gradient',
+    stops,
+    center: { x: t.x, y: t.y },
+    radius: { x: r, y: r },
+  };
 }

@@ -9,7 +9,7 @@ import { convertPathD } from './convertPath';
 import { shapeToD } from './shapeToD';
 import type { SkipReportBuilder } from './skipReport';
 import { convertImageElement } from './convertImage';
-import type { Effect } from '@repo/paint';
+import type { Effect, Fill, Stroke } from '@repo/paint';
 import { parseFilter } from './convertFilter';
 import { applyClipPath } from './applyClipPath';
 import { localizePath } from './localizePath';
@@ -200,24 +200,45 @@ function applyClipPathIfPresent(
   return applyClipPath(pathComp, clipDef, accumulatedTransform);
 }
 
+/** Resolve `style.fill` → engine `Fill[]` (empty when `none` / unresolved url). */
+function resolveFills(
+  style: ResolvedStyle,
+  defs: Map<string, INode>,
+  elementBox: { width: number; height: number },
+): Fill[] {
+  const paint = resolvePaintValue(style.fill, style.fillOpacity * style.opacity, style.currentColor, defs, elementBox);
+  return paint ? [{ paint, opacity: 1, visible: true, blendMode: 'normal' }] : [];
+}
+
+/** Resolve `style.stroke` → engine `Stroke[]` (empty when `none` / unresolved url). */
+function resolveStrokes(
+  style: ResolvedStyle,
+  defs: Map<string, INode>,
+  elementBox: { width: number; height: number },
+): Stroke[] {
+  const paint = resolvePaintValue(style.stroke, style.strokeOpacity * style.opacity, style.currentColor, defs, elementBox);
+  return paint
+    ? [{ paint, width: style.strokeWidth, opacity: 1, position: 'center', visible: true, blendMode: 'normal' }]
+    : [];
+}
+
 function pathNodeFromD(d: string, transformStr: string, style: ResolvedStyle, defs: Map<string, INode>, effects: Effect[], node: INode, ctx: WalkContext): BaseNode {
+  // Phases (top-down):
+  //   1. parse `d` → PathComponent with absolute, cubic-only segments
+  //   2. bake clipPath into geometry (destructive, lossy for open subpaths)
+  //   3. compute element bbox — only needed for objectBoundingBox gradients
+  //   4. localise vertices so the path node has a meaningful transform AABB
+  //   5. assemble the engine node with fills / strokes / effects
   let pathComp = convertPathD(d, transformStr, style.fillRule);
   pathComp = applyClipPathIfPresent(pathComp, node, ctx, transformStr);
   const elementBox = bboxOfSubPaths(pathComp.subPaths);
-
-  const fillPaint = resolvePaintValue(style.fill, style.fillOpacity * style.opacity, style.currentColor, defs, elementBox);
-  const strokePaint = resolvePaintValue(style.stroke, style.strokeOpacity * style.opacity, style.currentColor, defs, elementBox);
-
-  // Localize vertex coords so the path node's transform AABB encloses its
-  // actual geometry — selection / hover / hit-testing all read from
-  // transform.x/y/width/height.
   const { pathComp: localized, transform } = localizePath(pathComp);
 
   return createNode('path', {
     transform,
     path: localized,
-    fills: { fills: fillPaint ? [{ paint: fillPaint, opacity: 1, visible: true, blendMode: 'normal' }] : [] },
-    strokes: { strokes: strokePaint ? [{ paint: strokePaint, width: style.strokeWidth, opacity: 1, position: 'center', visible: true, blendMode: 'normal' }] : [] },
+    fills: { fills: resolveFills(style, defs, elementBox) },
+    strokes: { strokes: resolveStrokes(style, defs, elementBox) },
     ...(effects.length > 0 ? { effects: { effects } } : {}),
   });
 }
