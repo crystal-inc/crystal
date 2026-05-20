@@ -99,12 +99,10 @@ export class CanvasEngine {
       worldTransformCache,
     };
 
-    // Phase 4 bridge: the old textarea-based TextEditingManager is replaced by
-    // the React PM overlay in apps/web. We install a thin shim here that
-    // forwards the two state-mutating calls to the CanvasStateProvider and
-    // stubs the pointer/metrics methods that the PM overlay now owns.
-    // Phase 7 deletes TextEditingManager and replaces this shim with the
-    // PM overlay surface — only TextEditingShim in EnginePlugin.ts needs updating.
+    // Text editing is handled by the PM EditorView overlay mounted in apps/web.
+    // We install a thin shim here that forwards state-mutating calls to the
+    // CanvasStateProvider and stubs the pointer/metrics methods now owned by
+    // the PM overlay.
     const ctx = this.context;
     const shim: TextEditingShim = {
       enterEditing: (nodeId: string) => ctx.state.enterEditing(nodeId),

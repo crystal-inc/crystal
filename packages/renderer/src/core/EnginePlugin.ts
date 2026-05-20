@@ -16,9 +16,9 @@ export interface EnginePlugin extends Disposable {
 
 /**
  * Minimal interface for the text-editing subsystem as seen by renderer plugins.
- * Phase 7 will delete TextEditingManager and replace this shim with the PM
- * overlay surface — callers only need to update the implementation, not the
- * call sites.
+ * Text editing is handled by the PM EditorView overlay in apps/web; this shim
+ * exposes the subset of methods renderer plugins need without coupling them
+ * to a specific editing implementation.
  */
 export interface TextEditingShim {
   enterEditing(nodeId: string): void;
