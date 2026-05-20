@@ -1,5 +1,5 @@
 // packages/renderer/src/rendering/NodeSyncRenderer.ts
-import { Container } from 'pixi.js';
+import { Container, type Application } from 'pixi.js';
 import { hasComponent, type BaseNode } from '@repo/engine/nodes';
 import type { EngineContext } from '../core/EnginePlugin';
 import type { NodeTransformOverride } from '../core/PresenceProvider';
@@ -93,6 +93,16 @@ export class NodeSyncRenderer extends BaseRenderer {
   getShape(id: string): BaseShape | undefined {
     if (!this.activePageId) return undefined;
     return this.pageGroups.get(this.activePageId)?.shapes.get(id);
+  }
+
+  /** Returns the Pixi Container hosting a page's display tree, or undefined if the page is unknown. */
+  getPageContainer(pageId: string): Container | undefined {
+    return this.pageGroups.get(pageId)?.container;
+  }
+
+  /** Returns the Pixi Application instance the renderer drives. */
+  getPixiApp(): Application | null {
+    return this.context?.app ?? null;
   }
 
   private getOrCreateGroup(pageId: string): PageGroup {
