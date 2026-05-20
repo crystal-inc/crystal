@@ -52,6 +52,7 @@ function computeNodeScreenRect(nodeId: string, viewport: ViewportState): ScreenR
 // ---------------------------------------------------------------------------
 
 function ActiveTextEditor({ nodeId }: { nodeId: string }) {
+  console.log('[text-overlay] ActiveTextEditor render', { nodeId });
   const hostRef = useRef<HTMLDivElement>(null);
   const node = useSceneNode(nodeId);
   const x = useViewportStore((s) => s.x);
@@ -67,18 +68,21 @@ function ActiveTextEditor({ nodeId }: { nodeId: string }) {
     if (!host) return;
 
     const currentNode = requireGraph().getNode(nodeId);
+    const fragment = currentNode?.components.text?.doc ?? null;
+    console.log('[text-overlay] mount effect fired', { nodeId, hasHost: !!host, hasTextComp: !!currentNode?.components.text, fragmentRef: fragment });
     if (!currentNode?.components.text) return;
 
-    const fragment = currentNode.components.text.doc;
     const preset = getDefaultTextPreset();
 
     const onExit = () => {
       useEditingStore.getState().exitEditing();
     };
 
-    mount(nodeId, host, fragment, preset, onExit);
+    console.log('[text-overlay] calling mount', { nodeId });
+    mount(nodeId, host, fragment!, preset, onExit);
 
     return () => {
+      console.log('[text-overlay] unmount cleanup fired', { phase: 'unmount cleanup fired', nodeId });
       unmount();
     };
     // Only remount when the nodeId changes — viewport/node changes reposition
@@ -88,7 +92,9 @@ function ActiveTextEditor({ nodeId }: { nodeId: string }) {
 
   // Update screen position whenever the node or viewport changes.
   useEffect(() => {
-    setRect(computeNodeScreenRect(nodeId, viewport));
+    const r = computeNodeScreenRect(nodeId, viewport);
+    console.log('[text-overlay] position effect', { nodeId, rect: r });
+    setRect(r);
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [nodeId, node, x, y, scale]);
 
@@ -134,6 +140,7 @@ function ActiveTextEditor({ nodeId }: { nodeId: string }) {
  */
 function TextEditorOverlayInner({ nodeId }: { nodeId: string }) {
   const node = useSceneNode(nodeId);
+  console.log('[text-overlay] TextEditorOverlayInner render', { nodeId, hasNode: !!node, hasTextComp: !!node?.components.text });
 
   // Only mount for text nodes — other edit states (path editing, etc.) must
   // not trigger the PM overlay.
@@ -150,6 +157,7 @@ function TextEditorOverlayInner({ nodeId }: { nodeId: string }) {
           pointerEvents: 'auto',
         }}
         onPointerDown={() => {
+          console.log('[text-overlay] click-outside catcher pointerdown — calling exitEditing');
           useEditingStore.getState().exitEditing();
         }}
       />
@@ -160,6 +168,7 @@ function TextEditorOverlayInner({ nodeId }: { nodeId: string }) {
 
 export function TextEditorOverlay() {
   const nodeId = useEditingStore((s) => s.nodeId);
+  console.log('[text-overlay] TextEditorOverlay render', { nodeId });
 
   if (!nodeId) return null;
 

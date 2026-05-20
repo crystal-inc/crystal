@@ -105,8 +105,14 @@ export class CanvasEngine {
     // the PM overlay.
     const ctx = this.context;
     const shim: TextEditingShim = {
-      enterEditing: (nodeId: string) => ctx.state.enterEditing(nodeId),
-      exitEditing: () => ctx.state.exitEditing(),
+      enterEditing: (nodeId: string) => {
+        console.log('[text-shim] enterEditing', { nodeId });
+        ctx.state.enterEditing(nodeId);
+      },
+      exitEditing: () => {
+        console.log('[text-shim] exitEditing called');
+        ctx.state.exitEditing();
+      },
       destroy: () => {},
     };
     this.textEditing = shim;

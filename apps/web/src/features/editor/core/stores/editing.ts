@@ -20,11 +20,15 @@ export const useEditingStore = create<EditingStoreState>((set) => ({
   selectionEnd: null,
   cursorVisible: true,
 
-  enterEditing: (nodeId) =>
-    set({ nodeId, cursorPos: 0, selectionStart: null, selectionEnd: null, cursorVisible: true }),
+  enterEditing: (nodeId) => {
+    console.log('[text-editingstore] enterEditing', { nodeId });
+    set({ nodeId, cursorPos: 0, selectionStart: null, selectionEnd: null, cursorVisible: true });
+  },
 
-  exitEditing: () =>
-    set({ nodeId: null, cursorPos: 0, selectionStart: null, selectionEnd: null, cursorVisible: true }),
+  exitEditing: () => {
+    console.log('[text-editingstore] exitEditing fired');
+    set({ nodeId: null, cursorPos: 0, selectionStart: null, selectionEnd: null, cursorVisible: true });
+  },
 
   updateCursor: (cursorPos, selectionStart, selectionEnd) =>
     set({ cursorPos, selectionStart, selectionEnd, cursorVisible: true }),

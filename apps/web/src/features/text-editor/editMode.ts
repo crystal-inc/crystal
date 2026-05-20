@@ -26,11 +26,15 @@ function isFragmentEmpty(fragment: Y.XmlFragment): boolean {
       const inlines = block.content ?? [];
       for (const inline of inlines) {
         if (inline.type === 'text' && (inline.text ?? '').trim() !== '') {
-          return false;
+          const isEmpty = false;
+          console.log('[text-editmode] empty-check', { phase: 'empty-check', json, isEmpty });
+          return isEmpty;
         }
       }
     }
-    return true;
+    const isEmpty = true;
+    console.log('[text-editmode] empty-check', { phase: 'empty-check', json, isEmpty });
+    return isEmpty;
   } catch {
     return false;
   }
@@ -61,42 +65,52 @@ export const useTextEditMode = create<TextEditModeState>((set, get) => ({
   editingNodeId: null,
 
   mount(nodeId, hostElement, fragment, preset, onExit) {
+    console.log('[text-editmode] mount', { nodeId, hostElement: hostElement?.tagName, hostRect: hostElement?.getBoundingClientRect?.() });
     // Clean up any previously mounted editor first.
     get().unmount();
 
     const editor = mountTextEditor({ fragment, preset, hostElement, onExit });
+    console.log('[text-editmode] editor created');
 
     set({ mountedEditor: editor, editingNodeId: nodeId });
 
     // Focus after mounting so the browser receives keyboard events.
     requestAnimationFrame(() => {
+      console.log('[text-editmode] about to call view.focus');
       editor.view.focus();
+      console.log('[text-editmode] view.focus called', { activeElement: document.activeElement?.tagName, isPMFocused: document.activeElement === editor.view.dom });
     });
   },
 
   unmount() {
     const { mountedEditor, editingNodeId } = get();
+    console.log('[text-editmode] unmount', { editingNodeId, hasMountedEditor: !!mountedEditor });
     if (!mountedEditor) return;
 
     const nodeId = editingNodeId;
     const fragment = getFragmentForNode(nodeId);
 
     mountedEditor.destroy();
+    console.log('[text-editmode] editor destroyed');
     set({ mountedEditor: null, editingNodeId: null });
 
     // Empty-text guard: remove the node if it has no content.
     if (nodeId && fragment && isFragmentEmpty(fragment)) {
+      console.log('[text-editmode] isEmpty=true — attempting atomic delete', { nodeId });
       const doc = getCurrentDoc();
       if (doc) {
         try {
           const graph = requireGraph();
           doc.atomic('Delete empty text', () => {
+            console.log('[text-editmode] inside atomic', { phase: 'inside atomic', nodeId });
             graph.removeNode(nodeId);
-          }).catch((e) => console.error('Delete empty text failed:', e));
+          }).then(() => console.log('[text-editmode] atomic delete settled', { nodeId })).catch((e) => console.error('Delete empty text failed:', e));
         } catch {
           // graph unavailable — node already removed or doc torn down
         }
       }
+    } else {
+      console.log('[text-editmode] NOT empty — keeping', { phase: 'NOT empty — keeping', nodeId });
     }
   },
 }));

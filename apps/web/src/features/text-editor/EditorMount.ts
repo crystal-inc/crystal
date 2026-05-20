@@ -8,6 +8,16 @@ import { buildTextKeymap } from './keymap';
 import { buildPresetStoredMarks } from './storedMarks';
 import { textSchema } from '@repo/engine/nodes/text/schema';
 
+if (typeof window !== 'undefined' && !(window as unknown as Record<string, unknown>).__textFocusLoggerInstalled) {
+  (window as unknown as Record<string, unknown>).__textFocusLoggerInstalled = true;
+  document.addEventListener('focusin', (e) => {
+    console.log('[text-focus] focusin →', (e.target as HTMLElement)?.tagName, (e.target as HTMLElement)?.className?.slice?.(0, 80) ?? '');
+  });
+  document.addEventListener('focusout', (e) => {
+    console.log('[text-focus] focusout ←', (e.target as HTMLElement)?.tagName, (e.target as HTMLElement)?.className?.slice?.(0, 80) ?? '');
+  });
+}
+
 export interface MountedEditor {
   view: EditorView;
   destroy: () => void;
@@ -22,6 +32,7 @@ export interface MountTextEditorOptions {
 
 export function mountTextEditor(options: MountTextEditorOptions): MountedEditor {
   const { fragment, preset, hostElement, onExit } = options;
+  console.log('[text-mount] mountTextEditor', { hasFragment: !!fragment, hostTag: hostElement?.tagName, preset: preset.id });
 
   const plugins: Plugin[] = [
     ySyncPlugin(fragment),
@@ -43,7 +54,9 @@ export function mountTextEditor(options: MountTextEditorOptions): MountedEditor 
     // away and back into an empty editor.
     handleDOMEvents: {
       focus: (v) => {
-        if (v.state.doc.textContent.trim() === '') {
+        const willSetStoredMarks = v.state.doc.textContent.trim() === '';
+        console.log('[text-mount] focus event fired', { phase: 'focus event fired', docTextLen: v.state.doc.textContent.length, willSetStoredMarks });
+        if (willSetStoredMarks) {
           v.dispatch(v.state.tr.setStoredMarks(buildPresetStoredMarks(preset)));
         }
         return false;
@@ -65,6 +78,7 @@ export function mountTextEditor(options: MountTextEditorOptions): MountedEditor 
   // preset attrs even before the focus event fires.
   view.dispatch(view.state.tr.setStoredMarks(buildPresetStoredMarks(preset)));
 
+  console.log('[text-mount] view ready');
   return {
     view,
     destroy: () => view.destroy(),
