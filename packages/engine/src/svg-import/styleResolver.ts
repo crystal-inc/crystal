@@ -1,4 +1,5 @@
 import { parseDeclarations } from './cssDeclarations';
+import { parseFontFamily } from './parseFontFamily';
 
 export type TextAnchor = 'start' | 'middle' | 'end';
 
@@ -121,7 +122,14 @@ export function resolveStyle(
       inherited.strokeOpacity ?? DEFAULTS.strokeOpacity,
     ),
     currentColor,
-    fontFamily: pick('font-family', inherited.fontFamily ?? DEFAULTS.fontFamily),
+    // Raw font-family may be `"Bebas Neue", Arial, sans-serif` — pick the
+    // primary intended font, strip quotes, skip CSS generic fallbacks. The
+    // inherited value is already cleaned by an earlier resolveStyle call,
+    // so we don't double-process; we only parse the raw attribute.
+    fontFamily: parseFontFamily(
+      inline['font-family'] ?? attrs['font-family'] ?? stylesheet['font-family'],
+      inherited.fontFamily ?? DEFAULTS.fontFamily,
+    ),
     fontSize: n(
       inline['font-size'] ?? attrs['font-size'] ?? stylesheet['font-size'],
       inherited.fontSize ?? DEFAULTS.fontSize,
