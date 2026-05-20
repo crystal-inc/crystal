@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import * as Y from 'yjs';
 import { yXmlFragmentToProsemirrorJSON, prosemirrorJSONToYXmlFragment } from 'y-prosemirror';
-import { applyMarkToYFragment } from '../../../src/nodes/text/markOps';
+import { applyMarkToYFragment, applyParagraphAttrToYFragment } from '../../../src/nodes/text/markOps';
 import { textSchema } from '../../../src/nodes/text/schema';
 
 function seedFragmentWithText(text: string): { ydoc: Y.Doc; fragment: Y.XmlFragment } {
@@ -9,6 +9,17 @@ function seedFragmentWithText(text: string): { ydoc: Y.Doc; fragment: Y.XmlFragm
   const fragment = ydoc.get('text-doc', Y.XmlFragment);
   const docNode = textSchema.nodes.doc!.create(null, [
     textSchema.nodes.paragraph!.create(null, text ? textSchema.text(text) : undefined),
+  ]);
+  prosemirrorJSONToYXmlFragment(textSchema, docNode.toJSON(), fragment);
+  return { ydoc, fragment };
+}
+
+function seedFragmentWithTwoParagraphs(): { ydoc: Y.Doc; fragment: Y.XmlFragment } {
+  const ydoc = new Y.Doc();
+  const fragment = ydoc.get('text-doc', Y.XmlFragment);
+  const docNode = textSchema.nodes.doc!.create(null, [
+    textSchema.nodes.paragraph!.create(null, textSchema.text('one')),
+    textSchema.nodes.paragraph!.create(null, textSchema.text('two')),
   ]);
   prosemirrorJSONToYXmlFragment(textSchema, docNode.toJSON(), fragment);
   return { ydoc, fragment };
@@ -44,5 +55,35 @@ describe('applyMarkToYFragment', () => {
       r.marks?.some(m => m.type === 'fontWeight' && m.attrs?.value === 700),
     );
     expect(boldRun).toBeDefined();
+  });
+});
+
+describe('applyParagraphAttrToYFragment', () => {
+  it('applies textAlign to every paragraph in the whole doc', () => {
+    const { fragment } = seedFragmentWithTwoParagraphs();
+    applyParagraphAttrToYFragment(fragment, 'textAlign', 'center');
+    const json = yXmlFragmentToProsemirrorJSON(fragment);
+    expect(json.content).toHaveLength(2);
+    expect(json.content[0].attrs?.textAlign).toBe('center');
+    expect(json.content[1].attrs?.textAlign).toBe('center');
+  });
+
+  it('applies textAlign only to paragraphs within the given range', () => {
+    const { fragment } = seedFragmentWithTwoParagraphs();
+    // Range 0–5 covers only the first paragraph ("one" = 3 chars inside para, plus
+    // the paragraph open/close tokens). Paragraph 2 starts after position 5.
+    applyParagraphAttrToYFragment(fragment, 'textAlign', 'right', { range: { from: 0, to: 5 } });
+    const json = yXmlFragmentToProsemirrorJSON(fragment);
+    expect(json.content[0].attrs?.textAlign).toBe('right');
+    // Second paragraph retains default
+    expect(json.content[1].attrs?.textAlign).toBe('left');
+  });
+
+  it('preserves numeric paragraphSpacing on paragraph attrs', () => {
+    const { fragment } = seedFragmentWithTwoParagraphs();
+    applyParagraphAttrToYFragment(fragment, 'paragraphSpacing', 12);
+    const json = yXmlFragmentToProsemirrorJSON(fragment);
+    expect(json.content[0].attrs?.paragraphSpacing).toBe(12);
+    expect(json.content[1].attrs?.paragraphSpacing).toBe(12);
   });
 });
