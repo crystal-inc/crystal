@@ -131,4 +131,36 @@ describe('hasOverlappingNonNestedSubPaths', () => {
       rect(50, 50, 100, 100),
     ])).toBe(true);
   });
+
+  it('detects bezier-handle overlap even when anchor-only bboxes would miss it', () => {
+    // A 2-vertex closed cubic with anchors at (0, 5)→(0, -5) but handles
+    // fanning right to ~(10, 5) / ~(10, -5) — the curve bulges into x>0
+    // even though both anchors sit on x=0. Anchor-only bbox would say
+    // width=0 → no overlap with a rect at x in [3,8]. Handle-aware bbox
+    // (used after the Copilot fix) catches the actual curve extent.
+    const curveBulgingRight: SubPath = {
+      vertices: [
+        { x: 0, y: 5, handleIn: null, handleOut: { x: 10, y: 0 }, vertexType: 'asymmetric' },
+        { x: 0, y: -5, handleIn: { x: 10, y: 0 }, handleOut: null, vertexType: 'asymmetric' },
+      ],
+      closed: true,
+    };
+    const overlapRect = rect(3, -10, 5, 20); // x in [3, 8], y in [-10, 10]
+    expect(hasOverlappingNonNestedSubPaths([curveBulgingRight, overlapRect])).toBe(true);
+  });
+
+  it('handle-aware bbox does not produce false positives for disjoint curves', () => {
+    // Same curve but the rect sits further right than the curve's handle
+    // extent (anchors at x=0, handles to x=10 max → curve bbox x in [0, 10]).
+    // A rect at x in [15, 25] doesn't overlap.
+    const curveBulgingRight: SubPath = {
+      vertices: [
+        { x: 0, y: 5, handleIn: null, handleOut: { x: 10, y: 0 }, vertexType: 'asymmetric' },
+        { x: 0, y: -5, handleIn: { x: 10, y: 0 }, handleOut: null, vertexType: 'asymmetric' },
+      ],
+      closed: true,
+    };
+    const farRect = rect(15, -10, 10, 20);
+    expect(hasOverlappingNonNestedSubPaths([curveBulgingRight, farRect])).toBe(false);
+  });
 });
