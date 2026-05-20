@@ -153,6 +153,29 @@ describe('walker — filter', () => {
   });
 });
 
+describe('walker — <use> circular ref', () => {
+  it('does not infinite-loop on a circular <use> reference', async () => {
+    const svg = `<svg viewBox="0 0 100 100">
+      <g id="A">
+        <use href="#A"/>
+      </g>
+    </svg>`;
+    // Should resolve without hanging; expect the circular use to be reported as broken
+    const { skipReport } = await parseSvg(svg);
+    expect(skipReport.skipped.some((s) => s.kind === 'use-broken-ref')).toBe(true);
+  });
+});
+
+describe('walker — fill-rule inheritance', () => {
+  it('inherits fill-rule from <g> to descendant paths', async () => {
+    const svg = `<svg viewBox="0 0 10 10"><g fill-rule="evenodd"><path d="M 0 0 L 1 0 Z"/></g></svg>`;
+    const { tree } = await parseSvg(svg);
+    const group = (tree as any)._children[0];
+    const path = (group as any)._children[0];
+    expect(path.components.path.fillRule).toBe('evenodd');
+  });
+});
+
 describe('walker — skip report', () => {
   it('reports a broken <use> reference', async () => {
     const svg = `<svg viewBox="0 0 100 100"><use href="#missing"/></svg>`;
