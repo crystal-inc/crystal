@@ -1,5 +1,6 @@
 export { useActiveTool, usePendingImage } from './useTool';
 export { useToolShortcuts } from './useToolShortcuts';
+export { useSelectionShortcuts } from './useSelectionShortcuts';
 export { useSelectedIds, useHoveredId, useEditingPathId, useDropTargetFrameId, useSelectionActions } from './useSelection';
 export { useSceneActions, useSceneWithStructure, useSceneWithVersion } from './useScene';
 export { useViewport } from './useViewport';
