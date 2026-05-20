@@ -115,12 +115,35 @@ EOF
   echo "→ Installing post-checkout hook at $POST_CHECKOUT_HOOK"
   cat > "$POST_CHECKOUT_HOOK" <<'EOF'
 #!/usr/bin/env bash
-# Managed by scripts/setup-ai-platform.sh — re-syncs rules when the AI submodule pointer moves.
+# Managed by scripts/setup-ai-platform.sh — auto-reconciles AI setup.
 # $1=prev_HEAD $2=new_HEAD $3=branch_checkout_flag (1=branch, 0=file)
 [ "$3" = "1" ] || exit 0
+
+ZERO=$(printf '0%.0s' {1..40})
+TOPLEVEL="$(git rev-parse --show-toplevel)"
+cd "$TOPLEVEL"
+
+# Fresh worktree (git worktree add sets prev to all-zeros) → run bootstrap.
+if [ "$1" = "$ZERO" ]; then
+  echo "[ai-platform] Fresh worktree — running bootstrap"
+  bash scripts/setup-ai-platform.sh --core
+  pnpm sync:rules
+  exit 0
+fi
+
+# Did the AI submodule pointer move?
 git diff-tree --name-only "$1" "$2" 2>/dev/null | grep -qFx ".private/glaze-ai" || exit 0
-echo "[ai-platform] AI submodule pointer changed — running pnpm sync:rules"
+
+echo "[ai-platform] AI submodule pointer changed — updating + re-bootstrapping"
+git submodule update --init .private/glaze-ai
+bash scripts/setup-ai-platform.sh --core
 pnpm sync:rules
+
+# Warn (don't auto-run) if AI's pnpm-lock.yaml moved.
+if ! (cd .private/glaze-ai && git diff --quiet HEAD~1 HEAD -- pnpm-lock.yaml 2>/dev/null); then
+  echo ""
+  echo "  ⚠  .private/glaze-ai/pnpm-lock.yaml changed — run \`pnpm install\` to sync deps."
+fi
 EOF
   chmod +x "$POST_CHECKOUT_HOOK"
 }
