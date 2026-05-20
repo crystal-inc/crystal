@@ -9,11 +9,13 @@ import { createNode } from '@repo/engine/nodes';
 
 afterEach(() => cleanup());
 
-// Smoke test that the multi-selection plumbing (PropertyInput.mixed →
-// Input.Provider.mixed → "Mixed" placeholder) actually reaches the DOM.
-// Renders TransformInputs directly to avoid PropertiesPanel's full provider
-// dependency stack — TransformInputs is the load-bearing consumer of the
-// mixed prop and the smallest integration footprint that proves the chain.
+// Smoke test for the Mixed-indicator plumbing chain:
+//   section → PropertyInput → Input.Provider.mixed → "Mixed" placeholder.
+// Renders TransformInputs directly to avoid the PropertiesPanel provider
+// stack — TransformInputs is the load-bearing consumer of the prop.
+//
+// X label is a string in TransformInputs, so PropertyInput forwards it as
+// the input's accessible name → `getByLabelText('X')` works idiomatically.
 describe('TransformInputs — Mixed indicator', () => {
   it('renders "Mixed" placeholder on X when two rects have different X', async () => {
     const doc = await WorkspaceTesting.open({ workspaceId: `t-${crypto.randomUUID()}` });
@@ -28,11 +30,9 @@ describe('TransformInputs — Mixed indicator', () => {
       </WorkspaceDocProvider>,
     );
 
-    const xLabel = await screen.findByText('X');
-    const xInput = xLabel.parentElement?.querySelector('input');
-    expect(xInput).toBeTruthy();
-    expect(xInput!.value).toBe('');
-    expect(xInput!.placeholder).toBe('Mixed');
+    const xInput = screen.getByLabelText('X') as HTMLInputElement;
+    expect(xInput.value).toBe('');
+    expect(xInput.placeholder).toBe('Mixed');
   });
 
   it('renders common value without "Mixed" when two rects share the same X', async () => {
@@ -48,10 +48,8 @@ describe('TransformInputs — Mixed indicator', () => {
       </WorkspaceDocProvider>,
     );
 
-    const xLabel = await screen.findByText('X');
-    const xInput = xLabel.parentElement?.querySelector('input');
-    expect(xInput).toBeTruthy();
-    expect(xInput!.value).toBe('99');
-    expect(xInput!.placeholder).toBe('');
+    const xInput = screen.getByLabelText('X') as HTMLInputElement;
+    expect(xInput.value).toBe('99');
+    expect(xInput.placeholder).toBe('');
   });
 });
