@@ -29,7 +29,7 @@ export function EditorProvider({ children }: { children: ReactNode }) {
   const doc = useWorkspaceDoc()
   useUndoKeyboard(doc)
   useUndoSelectionSidecar(doc)
-  useSelectionShortcuts(doc)
+  useSelectionShortcuts()
 
   const [state, dispatch] = useReducer(reducer, {
     leftPanelVisible: true,

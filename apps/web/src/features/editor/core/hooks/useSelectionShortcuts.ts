@@ -13,11 +13,13 @@
  */
 
 import { useMountEffect } from '@repo/shared/react';
-import { alignNodes, distributeNodes } from '@repo/engine/operations';
-import type { WorkspaceDoc } from '@repo/workspace';
 import { useSceneStore } from '@/features/editor/core/stores/scene';
 import { useSelectionStore } from '@/features/editor/core/stores/selection';
 import { matchesShortcut, isKey } from '@/shared/utils/keyboard';
+import {
+  alignFromSelection,
+  distributeFromSelection,
+} from '@/features/editor/core/operations/interactive';
 import {
   currentScopeChildren,
   nextSibling,
@@ -65,7 +67,7 @@ const DISTRIBUTE_COMBOS: DistributeCombo[] = [
   { key: 'v', modifiers: ['alt', 'ctrl'], axis: 'vertical',   label: 'Distribute vertical' },
 ];
 
-export function useSelectionShortcuts(doc: WorkspaceDoc): void {
+export function useSelectionShortcuts(): void {
   useMountEffect(() => {
     const handler = (e: KeyboardEvent) => {
       if (isTypingInInput()) return;
@@ -81,15 +83,7 @@ export function useSelectionShortcuts(doc: WorkspaceDoc): void {
         if (matchesShortcut(e, combo)) {
           if (ids.length < 3) return;
           e.preventDefault();
-          const deltas = distributeNodes(graph, ids, combo.axis);
-          if (deltas.size === 0) return;
-          doc
-            .atomic(combo.label, () => {
-              for (const [id, partial] of deltas) {
-                graph.updateComponent(id, 'transform', partial);
-              }
-            })
-            .catch((err) => console.error('Failed to distribute', err));
+          void distributeFromSelection(combo.axis);
           return;
         }
       }
@@ -99,15 +93,7 @@ export function useSelectionShortcuts(doc: WorkspaceDoc): void {
         if (matchesShortcut(e, combo)) {
           if (ids.length < 2) return;
           e.preventDefault();
-          const deltas = alignNodes(graph, ids, combo.axis, combo.anchor);
-          if (deltas.size === 0) return;
-          doc
-            .atomic(combo.label, () => {
-              for (const [id, partial] of deltas) {
-                graph.updateComponent(id, 'transform', partial);
-              }
-            })
-            .catch((err) => console.error('Failed to align', err));
+          void alignFromSelection(combo.axis, combo.anchor);
           return;
         }
       }
