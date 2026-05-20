@@ -252,7 +252,7 @@ export function freshRendererHarness(): {
     getGraph: () => graph,
     getSelection: () => ({ selectedIds: new Set(), hoveredId: null, dropTargetFrameId: null }),
     getViewport: () => ({ x: 0, y: 0, scale: 1 }),
-    getActiveTool: () => ({ activeTool: 'move', activeSubTool: 'move', pendingImage: null }),
+    getActiveTool: () => ({ activeTool: 'move', activeSubTool: 'move' } satisfies ReturnType<CanvasStateProvider['getActiveTool']>),
     getTheme: () => ({
       theme: 'light',
       dotColor: 0,
@@ -287,7 +287,6 @@ export function freshRendererHarness(): {
     setViewport: vi.fn(),
     setActiveTool: vi.fn(),
     setActiveSubTool: vi.fn(),
-    setPendingImage: vi.fn(),
     setCursor: vi.fn(),
     setActivePage: vi.fn(),
     setLock: vi.fn(),

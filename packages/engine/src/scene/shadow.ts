@@ -73,7 +73,6 @@ import {
   TEXT_TRANSFORM,
   TEXT_VERTICAL_ALIGN,
   TRANSFORM_FLIP_HORIZONTAL,
-  TRANSFORM_FLIP_VERTICAL,
   TRANSFORM_HEIGHT,
   TRANSFORM_ROTATION,
   TRANSFORM_WIDTH,
@@ -138,25 +137,13 @@ function assignComponent(
   switch (prefix) {
     case 'transform': {
       const flipH = !!(yNode.get(TRANSFORM_FLIP_HORIZONTAL) as boolean | undefined);
-      const flipV = !!(yNode.get(TRANSFORM_FLIP_VERTICAL) as boolean | undefined);
-      const rotation = yNode.get(TRANSFORM_ROTATION) as number;
-      // Lazy migration: pre-canonical docs stored a separate `flipVertical`
-      // bit which the old renderer applied as `scale.y = -1`. The new model
-      // only carries `flipHorizontal`, with scale.y always 1. To preserve the
-      // legacy *render* (scale(-1,-1) = rotation(180°), scale(1,-1) =
-      // reflectX ∘ rotation(180°)), each legacy flipV=true is absorbed as
-      // `flipH ↦ !flipH, rotation += 180°`. This is the storage-preservation
-      // identity — NOT the user-clicks-flip-vertical visual op (which uses
-      // a different formula; see `flipTransform`).
-      const migratedFlipH = flipV ? !flipH : flipH;
-      const migratedRotation = flipV ? (((rotation + 180) % 360) + 360) % 360 : rotation;
       components.transform = {
         x: yNode.get(TRANSFORM_X) as number,
         y: yNode.get(TRANSFORM_Y) as number,
         width: yNode.get(TRANSFORM_WIDTH) as number,
         height: yNode.get(TRANSFORM_HEIGHT) as number,
-        rotation: migratedRotation,
-        ...(migratedFlipH ? { flipHorizontal: true } : {}),
+        rotation: yNode.get(TRANSFORM_ROTATION) as number,
+        ...(flipH ? { flipHorizontal: true } : {}),
       };
       return;
     }
