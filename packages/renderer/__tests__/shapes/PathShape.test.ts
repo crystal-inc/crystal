@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { PathShape } from '../../src/shapes/PathShape';
+import { PathShape, hasOverlappingNonNestedSubPaths } from '../../src/shapes/PathShape';
 import type { BaseNode, PathVertex, SubPath } from '@repo/engine/nodes';
 
 function makePathNode(subPaths: SubPath[]): BaseNode {
@@ -72,5 +72,63 @@ describe('PathShape', () => {
     const node = makePathNode([outer, inner]);
     const shape = new PathShape(node, mockContext);
     expect(() => shape.init()).not.toThrow();
+  });
+});
+
+function rect(x: number, y: number, w: number, h: number): SubPath {
+  return {
+    vertices: [
+      straightVertex(x, y),
+      straightVertex(x + w, y),
+      straightVertex(x + w, y + h),
+      straightVertex(x, y + h),
+    ],
+    closed: true,
+  };
+}
+
+describe('hasOverlappingNonNestedSubPaths', () => {
+  it('false for a single subpath', () => {
+    expect(hasOverlappingNonNestedSubPaths([rect(0, 0, 10, 10)])).toBe(false);
+  });
+
+  it('false for disjoint subpaths', () => {
+    expect(hasOverlappingNonNestedSubPaths([
+      rect(0, 0, 10, 10),
+      rect(100, 100, 10, 10),
+    ])).toBe(false);
+  });
+
+  it('false for fully-nested subpaths (outer + cutout topology)', () => {
+    // Larger outer, smaller inside it — typical icon cutout. checkForHoles
+    // handles this case without needing XOR.
+    expect(hasOverlappingNonNestedSubPaths([
+      rect(0, 0, 100, 100),
+      rect(20, 20, 60, 60),
+    ])).toBe(false);
+  });
+
+  it('false when bboxes touch but do not overlap', () => {
+    expect(hasOverlappingNonNestedSubPaths([
+      rect(0, 0, 10, 10),
+      rect(10, 0, 10, 10),
+    ])).toBe(false);
+  });
+
+  it('true for overlapping-but-not-nested subpaths', () => {
+    // Two squares with shared interior — fill-rule=evenodd needs XOR here
+    // because PixiJS checkForHoles only detects containment, not overlap.
+    expect(hasOverlappingNonNestedSubPaths([
+      rect(0, 0, 20, 20),
+      rect(10, 10, 20, 20),
+    ])).toBe(true);
+  });
+
+  it('true if any pair anywhere in the list overlaps non-nestedly', () => {
+    expect(hasOverlappingNonNestedSubPaths([
+      rect(0, 0, 100, 100),
+      rect(20, 20, 30, 30),
+      rect(50, 50, 100, 100),
+    ])).toBe(true);
   });
 });
