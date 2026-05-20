@@ -4,7 +4,7 @@ import { PencilCreationHandler } from '../../src/interactions/handlers/PencilCre
 function createMockContext() {
   return {
     state: {
-      getActiveTool: vi.fn(() => ({ activeTool: 'pen', activeSubTool: 'pencil', pendingImage: null })),
+      getActiveTool: vi.fn(() => ({ activeTool: 'pen', activeSubTool: 'pencil' })),
       getViewport: vi.fn(() => ({ x: 0, y: 0, scale: 1 })),
       getGraph: vi.fn(() => ({ getAllNodes: () => new Map(), getRootIds: () => [] })),
       addNode: vi.fn(),
@@ -37,7 +37,7 @@ describe('PencilCreationHandler', () => {
   });
 
   it('canHandle returns false when pen sub-tool is active', () => {
-    ctx.state.getActiveTool.mockReturnValue({ activeTool: 'pen', activeSubTool: 'pen', pendingImage: null });
+    ctx.state.getActiveTool.mockReturnValue({ activeTool: 'pen', activeSubTool: 'pen' });
     expect(handler.canHandle(new PointerEvent('pointerdown'), document.createElement('canvas'))).toBe(false);
   });
 
