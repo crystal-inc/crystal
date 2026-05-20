@@ -37,4 +37,21 @@ describe('createInterFontResolver', () => {
     expect(second).toBe(first); // same cached object
     expect(fetchSpy).toHaveBeenCalledTimes(2); // only first call fetched
   });
+
+  it('returns null when CSS fetch fails (non-ok response)', async () => {
+    vi.spyOn(global, 'fetch').mockResolvedValueOnce(new Response('', { status: 404 }));
+    expect(await resolver('Inter')).toBeNull();
+  });
+
+  it('returns null when CSS has no parseable font URL', async () => {
+    vi.spyOn(global, 'fetch').mockResolvedValueOnce(new Response('@font-face { font-family: "Inter"; }'));
+    expect(await resolver('Inter')).toBeNull();
+  });
+
+  it('returns null when font binary fetch fails', async () => {
+    vi.spyOn(global, 'fetch')
+      .mockResolvedValueOnce(new Response('src: url(https://fonts.gstatic.com/file.ttf)'))
+      .mockResolvedValueOnce(new Response('', { status: 500 }));
+    expect(await resolver('Inter')).toBeNull();
+  });
 });
