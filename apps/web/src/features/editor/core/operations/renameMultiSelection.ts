@@ -10,7 +10,7 @@ import { getLayerTreeOrder } from '../utils/getLayerTreeOrder';
  *
  * DFS order (`getLayerTreeOrder`) is the source of truth — independent of
  * how the selection was assembled (click order, marquee, etc.). The caller
- * wraps the resulting assignments in a single `doc.labeledTransact` so the
+ * wraps the resulting assignments in a single `doc.atomic` so the
  * whole rename collapses to one undo step.
  */
 export function renameMultiSelection(

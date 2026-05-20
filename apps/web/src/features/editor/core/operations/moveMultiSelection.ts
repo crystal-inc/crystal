@@ -11,7 +11,7 @@ import { getLayerTreeOrder } from '../utils/getLayerTreeOrder';
  *
  * DFS order (`getLayerTreeOrder`) is the source of truth — independent of
  * how the selection was assembled (click order, marquee, etc.). The caller
- * wraps the resulting `graph.moveNode` calls in a single `doc.labeledTransact`
+ * wraps the resulting `graph.moveNode` calls in a single `doc.atomic`
  * so the whole reparent collapses to one undo step.
  *
  * Returns an empty map if `anchorId` is not in `ids` (the grabbed row must

@@ -16,7 +16,7 @@ export interface DistributeDelta {
  * bounding boxes are equal.
  *
  * Returns a Map keyed by id with `{ x }` or `{ y }` updates for the interior
- * nodes only. Caller wraps the writes in `doc.labeledTransact`. Does not
+ * nodes only. Caller wraps the writes in `doc.atomic`. Does not
  * mutate the graph. No-op (empty map) when fewer than 3 nodes are supplied
  * or when the total span is zero / negative (degenerate / overlapping).
  *
