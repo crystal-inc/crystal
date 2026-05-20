@@ -2,8 +2,9 @@ import { Container, Text, TextStyle } from 'pixi.js';
 import type { EngineContext } from '../core/EnginePlugin';
 import { BaseRenderer } from './RenderingLayer';
 import type { DirtyFlags } from '../types';
-import { CONTAINER_LABEL_COLOR_LIGHT } from '../config';
-import { eligibleForLabel } from './helpers/containerLabelLayout';
+import { CONTAINER_LABEL_COLOR_LIGHT, CONTAINER_LABEL_GAP_PX } from '../config';
+import { computeContainerLabelLayout, eligibleForLabel } from './helpers/containerLabelLayout';
+import { getEffectiveWorldTransform, getEffectiveLocalSize } from '../core/effectiveTransform';
 
 /**
  * Renders one screen-space horizontal text label per container node
@@ -35,6 +36,7 @@ export class ContainerLabelRenderer extends BaseRenderer {
   update(_dirty: DirtyFlags): void {
     const graph = this.context.state.getGraph();
     const nodes = graph.getAllNodes();
+    const viewport = this.context.state.getViewport();
 
     const seen = new Set<string>();
     for (const [id, node] of nodes) {
@@ -56,6 +58,15 @@ export class ContainerLabelRenderer extends BaseRenderer {
         this.container.addChild(text);
       }
       if (text.text !== node.name) text.text = node.name;
+
+      const world = getEffectiveWorldTransform(graph, this.context.worldTransformCache, this.context.presence, id);
+      const size = getEffectiveLocalSize(graph, this.context.presence, id) ?? node.components.transform;
+      const layout = computeContainerLabelLayout(
+        world.x, world.y, size.width, size.height, world.rotation,
+        viewport, CONTAINER_LABEL_GAP_PX,
+      );
+      text.x = layout.x;
+      text.y = layout.y;
     }
 
     for (const [id, text] of this.pool) {
