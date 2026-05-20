@@ -62,7 +62,7 @@ function convertLineHeight(
   return 'auto';
 }
 
-function convertTextAlign(align: string | undefined): 'left' | 'center' | 'right' | 'justify' {
+function convertTextAlign(align: string | undefined): 'left' | 'center' | 'right' {
   switch (align) {
     case 'CENTER': return 'center';
     case 'RIGHT': return 'right';

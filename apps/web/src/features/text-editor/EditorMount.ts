@@ -3,9 +3,10 @@ import { EditorView } from 'prosemirror-view';
 import { keymap } from 'prosemirror-keymap';
 import { ySyncPlugin } from 'y-prosemirror';
 import type * as Y from 'yjs';
-import { textSchema } from '@repo/engine/nodes/text/schema';
 import type { TextPreset } from '@repo/engine/nodes';
 import { buildTextKeymap } from './keymap';
+import { buildPresetStoredMarks } from './storedMarks';
+import { textSchema } from '@repo/engine/nodes/text/schema';
 
 export interface MountedEditor {
   view: EditorView;
@@ -43,17 +44,7 @@ export function mountTextEditor(options: MountTextEditorOptions): MountedEditor 
     handleDOMEvents: {
       focus: (v) => {
         if (v.state.doc.textContent.trim() === '') {
-          const marks = [
-            textSchema.marks.fontSize.create({ value: preset.runs.fontSize, variableRef: null }),
-            textSchema.marks.fontFamily.create({ value: preset.runs.fontFamily, variableRef: null }),
-            textSchema.marks.fontWeight.create({ value: preset.runs.fontWeight, variableRef: null }),
-            textSchema.marks.color.create({ value: preset.runs.color, variableRef: null }),
-            textSchema.marks.lineHeight.create({ value: preset.runs.lineHeight, variableRef: null }),
-            textSchema.marks.letterSpacing.create({ value: preset.runs.letterSpacing, variableRef: null }),
-            textSchema.marks.textDecoration.create({ value: preset.runs.textDecoration, variableRef: null }),
-            textSchema.marks.textTransform.create({ value: preset.runs.textTransform, variableRef: null }),
-          ];
-          v.dispatch(v.state.tr.setStoredMarks(marks));
+          v.dispatch(v.state.tr.setStoredMarks(buildPresetStoredMarks(preset)));
         }
         return false;
       },
@@ -72,17 +63,7 @@ export function mountTextEditor(options: MountTextEditorOptions): MountedEditor 
 
   // Set initial stored marks immediately so the very first character inherits
   // preset attrs even before the focus event fires.
-  const initialMarks = [
-    textSchema.marks.fontSize.create({ value: preset.runs.fontSize, variableRef: null }),
-    textSchema.marks.fontFamily.create({ value: preset.runs.fontFamily, variableRef: null }),
-    textSchema.marks.fontWeight.create({ value: preset.runs.fontWeight, variableRef: null }),
-    textSchema.marks.color.create({ value: preset.runs.color, variableRef: null }),
-    textSchema.marks.lineHeight.create({ value: preset.runs.lineHeight, variableRef: null }),
-    textSchema.marks.letterSpacing.create({ value: preset.runs.letterSpacing, variableRef: null }),
-    textSchema.marks.textDecoration.create({ value: preset.runs.textDecoration, variableRef: null }),
-    textSchema.marks.textTransform.create({ value: preset.runs.textTransform, variableRef: null }),
-  ];
-  view.dispatch(view.state.tr.setStoredMarks(initialMarks));
+  view.dispatch(view.state.tr.setStoredMarks(buildPresetStoredMarks(preset)));
 
   return {
     view,

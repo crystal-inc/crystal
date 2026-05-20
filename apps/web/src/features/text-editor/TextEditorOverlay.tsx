@@ -3,7 +3,7 @@ import { useEditingStore } from '@/features/editor/core/stores/editing';
 import { useSceneNode, requireGraph } from '@/features/editor/core/stores/scene';
 import { useViewportStore } from '@/features/editor/core/stores/viewport';
 import { getWorldTransform } from '@repo/engine/geometry';
-import { TEXT_PRESETS, DEFAULT_TEXT_PRESET_ID } from '@repo/engine/nodes';
+import { getDefaultTextPreset } from '@repo/engine/nodes';
 import { useTextEditMode } from './editMode';
 import type { ViewportState } from '@repo/engine/geometry';
 
@@ -70,8 +70,7 @@ function ActiveTextEditor({ nodeId }: { nodeId: string }) {
     if (!currentNode?.components.text) return;
 
     const fragment = currentNode.components.text.doc;
-    const preset =
-      TEXT_PRESETS.find((p) => p.id === DEFAULT_TEXT_PRESET_ID) ?? TEXT_PRESETS[0]!;
+    const preset = getDefaultTextPreset();
 
     const onExit = () => {
       useEditingStore.getState().exitEditing();

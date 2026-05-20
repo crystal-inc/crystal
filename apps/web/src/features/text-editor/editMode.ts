@@ -90,9 +90,9 @@ export const useTextEditMode = create<TextEditModeState>((set, get) => ({
       if (doc) {
         try {
           const graph = requireGraph();
-          void doc.atomic('Delete empty text', () => {
+          doc.atomic('Delete empty text', () => {
             graph.removeNode(nodeId);
-          });
+          }).catch((e) => console.error('Delete empty text failed:', e));
         } catch {
           // graph unavailable — node already removed or doc torn down
         }

@@ -60,3 +60,9 @@ export const TEXT_PRESETS: TextPreset[] = [
 ];
 
 export const DEFAULT_TEXT_PRESET_ID = 'body';
+
+export function getDefaultTextPreset(): TextPreset {
+  const p = TEXT_PRESETS.find((preset) => preset.id === DEFAULT_TEXT_PRESET_ID);
+  if (!p) throw new Error('TEXT_PRESETS does not include DEFAULT_TEXT_PRESET_ID');
+  return p;
+}
