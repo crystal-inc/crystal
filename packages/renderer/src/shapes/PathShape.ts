@@ -1,6 +1,6 @@
 import { Graphics, GraphicsPath } from 'pixi.js';
 import type { PathComponent, SubPath, PathVertex } from '@repo/engine/nodes';
-import { booleanExclude } from '@repo/engine/paths';
+import { booleanExclude, computeSubPathsBounds } from '@repo/engine/paths';
 import { BaseShape } from './BaseShape';
 import { drawFills } from './helpers';
 
@@ -33,33 +33,6 @@ function drawSubPathInto(p: GraphicsPath, subPath: SubPath, forceClose = false):
 
 interface Bbox { minX: number; minY: number; maxX: number; maxY: number }
 
-/**
- * Convex-hull bbox of a subpath's control points — anchors PLUS bezier
- * handle endpoints. Per the De Casteljau property a cubic curve stays
- * inside the convex hull of its control polygon, so this bbox is a
- * guaranteed upper bound on the actual curve extent. Anchors alone would
- * UNDER-estimate when handles stick out past the anchors (common with
- * circular shapes whose anchors sit at the top/bottom and handles fan
- * out horizontally) — that would create false negatives in
- * `hasOverlappingNonNestedSubPaths`, skip the XOR fallback, and render
- * fill-rule=evenodd overlap incorrectly.
- */
-function subPathBbox(sp: SubPath): Bbox {
-  let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
-  const expand = (x: number, y: number): void => {
-    minX = Math.min(minX, x);
-    maxX = Math.max(maxX, x);
-    minY = Math.min(minY, y);
-    maxY = Math.max(maxY, y);
-  };
-  for (const v of sp.vertices) {
-    expand(v.x, v.y);
-    if (v.handleIn) expand(v.x + v.handleIn.x, v.y + v.handleIn.y);
-    if (v.handleOut) expand(v.x + v.handleOut.x, v.y + v.handleOut.y);
-  }
-  return { minX, minY, maxX, maxY };
-}
-
 function bboxesOverlap(a: Bbox, b: Bbox): boolean {
   return a.minX < b.maxX && a.maxX > b.minX && a.minY < b.maxY && a.maxY > b.minY;
 }
@@ -80,7 +53,12 @@ function bboxContains(outer: Bbox, inner: Bbox): boolean {
  */
 export function hasOverlappingNonNestedSubPaths(subPaths: SubPath[]): boolean {
   if (subPaths.length < 2) return false;
-  const bboxes = subPaths.map(subPathBbox);
+  // `computeSubPathsBounds([sp])` returns the convex-hull bbox of anchors +
+  // bezier handles — a guaranteed upper bound on actual curve extent.
+  // Vertex-only would UNDER-estimate when handles fan out (e.g. a circle
+  // with horizontal handles between top/bottom anchors), producing false
+  // negatives that skip the XOR fallback for fill-rule=evenodd overlap.
+  const bboxes = subPaths.map((sp) => computeSubPathsBounds([sp]));
   for (let i = 0; i < bboxes.length; i++) {
     for (let j = i + 1; j < bboxes.length; j++) {
       const a = bboxes[i]!;
