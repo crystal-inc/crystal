@@ -78,6 +78,23 @@ function walkOne(node: INode, ctx: WalkContext): BaseNode[] | null {
       (groupFrame as { _children?: BaseNode[] })._children = groupChildren;
       return [groupFrame];
     }
+    case 'use': {
+      const hrefRaw = node.attributes.href ?? node.attributes['xlink:href'] ?? '';
+      const id = hrefRaw.replace(/^#/, '');
+      const target = ctx.defs.get(id);
+      if (!target) {
+        ctx.report.add('use-broken-ref', id);
+        return null;
+      }
+      // Use's x/y are equivalent to an additional translate after the existing transform.
+      const useXY = node.attributes.x !== undefined || node.attributes.y !== undefined
+        ? `translate(${node.attributes.x ?? 0} ${node.attributes.y ?? 0})`
+        : '';
+      const useTransform = composeTransform(transform, useXY);
+      // Re-walk the target with the use's combined transform.
+      const inlined = walkOne(target, { ...ctx, transform: useTransform });
+      return inlined;
+    }
     case 'defs':
       return null;
     case 'mask':

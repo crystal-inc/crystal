@@ -110,3 +110,18 @@ describe('walker — gradients', () => {
     expect(path.components.fills.fills[0].paint.stops).toHaveLength(2);
   });
 });
+
+describe('walker — <use>', () => {
+  it('inlines a <use href="#id"> reference', async () => {
+    const svg = `<svg viewBox="0 0 100 100">
+      <defs>
+        <path id="p" d="M 0 0 L 10 0"/>
+      </defs>
+      <use href="#p" x="50" y="50"/>
+    </svg>`;
+    const { tree } = await parseSvg(svg);
+    const path = (tree as any)._children[0];
+    expect(path.type).toBe('path');
+    expect(path.components.path.subPaths[0].vertices[0]).toMatchObject({ x: 50, y: 50 });
+  });
+});
