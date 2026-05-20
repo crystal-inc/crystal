@@ -2,8 +2,9 @@
 set -euo pipefail
 
 # Bootstrap AI experiment platform: submodule at .private/, symlink at packages/ai,
-# superproject post-merge/post-checkout hooks that re-run pnpm sync:rules when the
-# AI submodule pointer moves, pnpm install. Idempotent — safe to run multiple times.
+# point git at tracked hooks under .githooks/ (post-checkout/post-merge/post-rewrite
+# reconcile AI state on branch switch, pull, and rebase), pnpm install. Idempotent —
+# safe to run multiple times.
 
 SUBMODULE_PATH=".private/glaze-ai"
 SYMLINK_PATH="packages/ai"
@@ -89,74 +90,11 @@ bootstrap_core() {
     echo "✓ Symlink already exists at $SYMLINK_PATH"
   fi
 
-  # No submodule post-commit hook is installed. The developer stages
-  # `.private/glaze-ai` manually whenever they want to fold the new pointer
-  # into a host commit — working-tree status already shows the submodule as
-  # modified.
-
-  # Superproject hooks: re-run sync:rules whenever the AI submodule pointer moves
-  # (post-merge after a `git pull`, post-checkout after a branch switch). Both
-  # install into the common git dir so every worktree picks them up.
-  SUPER_HOOK_DIR="$(git rev-parse --git-common-dir)/hooks"
-  mkdir -p "$SUPER_HOOK_DIR"
-
-  POST_MERGE_HOOK="$SUPER_HOOK_DIR/post-merge"
-  echo "→ Installing post-merge hook at $POST_MERGE_HOOK"
-  cat > "$POST_MERGE_HOOK" <<'EOF'
-#!/usr/bin/env bash
-# Managed by scripts/setup-ai-platform.sh — auto-reconciles AI setup after merge.
-TOPLEVEL="$(git rev-parse --show-toplevel)"
-cd "$TOPLEVEL"
-
-git diff-tree --name-only ORIG_HEAD HEAD 2>/dev/null | grep -qFx ".private/glaze-ai" || exit 0
-
-echo "[ai-platform] AI submodule pointer changed — updating + re-bootstrapping"
-git submodule update --init .private/glaze-ai
-bash scripts/setup-ai-platform.sh --core
-pnpm sync:rules
-
-if ! (cd .private/glaze-ai && git diff --quiet HEAD~1 HEAD -- pnpm-lock.yaml 2>/dev/null); then
-  echo ""
-  echo "  ⚠  .private/glaze-ai/pnpm-lock.yaml changed — run \`pnpm install\` to sync deps."
-fi
-EOF
-  chmod +x "$POST_MERGE_HOOK"
-
-  POST_CHECKOUT_HOOK="$SUPER_HOOK_DIR/post-checkout"
-  echo "→ Installing post-checkout hook at $POST_CHECKOUT_HOOK"
-  cat > "$POST_CHECKOUT_HOOK" <<'EOF'
-#!/usr/bin/env bash
-# Managed by scripts/setup-ai-platform.sh — auto-reconciles AI setup.
-# $1=prev_HEAD $2=new_HEAD $3=branch_checkout_flag (1=branch, 0=file)
-[ "$3" = "1" ] || exit 0
-
-ZERO=$(printf '0%.0s' {1..40})
-TOPLEVEL="$(git rev-parse --show-toplevel)"
-cd "$TOPLEVEL"
-
-# Fresh worktree (git worktree add sets prev to all-zeros) → run bootstrap.
-if [ "$1" = "$ZERO" ]; then
-  echo "[ai-platform] Fresh worktree — running bootstrap"
-  bash scripts/setup-ai-platform.sh --core
-  pnpm sync:rules
-  exit 0
-fi
-
-# Did the AI submodule pointer move?
-git diff-tree --name-only "$1" "$2" 2>/dev/null | grep -qFx ".private/glaze-ai" || exit 0
-
-echo "[ai-platform] AI submodule pointer changed — updating + re-bootstrapping"
-git submodule update --init .private/glaze-ai
-bash scripts/setup-ai-platform.sh --core
-pnpm sync:rules
-
-# Warn (don't auto-run) if AI's pnpm-lock.yaml moved.
-if ! (cd .private/glaze-ai && git diff --quiet HEAD~1 HEAD -- pnpm-lock.yaml 2>/dev/null); then
-  echo ""
-  echo "  ⚠  .private/glaze-ai/pnpm-lock.yaml changed — run \`pnpm install\` to sync deps."
-fi
-EOF
-  chmod +x "$POST_CHECKOUT_HOOK"
+  # Point git at the tracked .githooks/ directory instead of writing into
+  # .git/hooks/. Local config — per clone, all worktrees share the common
+  # config dir. Tracked hooks are versioned and reviewable; nothing in
+  # anyone's .git/hooks/ gets touched.
+  git config core.hooksPath .githooks
 }
 
 case "${1:-}" in
