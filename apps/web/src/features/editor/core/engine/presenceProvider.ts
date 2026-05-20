@@ -44,17 +44,13 @@ class LocalPresenceProvider implements PresenceProvider {
 
   setLocalKey<T>(key: string, value: T | null): void {
     this.writeKey(LOCAL_USER_ID, key, value);
-    // Intentionally does NOT notify subscribers — local-only channel.
+    // Notify local subscribers — not broadcast to remote peers.
+    this.notifyKeyedSubscribers(LOCAL_USER_ID, key, value);
   }
 
   setSharedKey<T>(key: string, value: T | null): void {
     this.writeKey(LOCAL_USER_ID, key, value);
-    // Notify all matching subscribers.
-    for (const sub of this.keyedSubscribers) {
-      if (matchesPattern(sub.pattern, key)) {
-        sub.cb(LOCAL_USER_ID, key, value);
-      }
-    }
+    this.notifyKeyedSubscribers(LOCAL_USER_ID, key, value);
   }
 
   getKeyedPresences(): ReadonlyMap<string, KeyedPresence> {
@@ -72,6 +68,14 @@ class LocalPresenceProvider implements PresenceProvider {
     const sub: KeyedSubscriber = { pattern, cb };
     this.keyedSubscribers.add(sub);
     return () => this.keyedSubscribers.delete(sub);
+  }
+
+  private notifyKeyedSubscribers(userId: string, key: string, value: unknown): void {
+    for (const sub of this.keyedSubscribers) {
+      if (matchesPattern(sub.pattern, key)) {
+        sub.cb(userId, key, value);
+      }
+    }
   }
 
   private writeKey(userId: string, key: string, value: unknown): void {
