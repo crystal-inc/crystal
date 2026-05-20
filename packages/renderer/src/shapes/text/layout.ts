@@ -1,6 +1,5 @@
 import * as Y from 'yjs';
 import { yXmlFragmentToProsemirrorJSON } from 'y-prosemirror';
-import { textSchema } from '@repo/engine/nodes/text/schema';
 import { listPrefixFor } from './listRendering';
 
 export interface LayoutRun {
@@ -32,11 +31,7 @@ export interface LayoutResult {
   truncated: boolean;
 }
 
-export interface LayoutOptions {
-  maxWidth: number;
-  mode: 'auto-width' | 'auto-height' | 'fixed';
-  maxLines: number | null;
-}
+export interface LayoutOptions {}
 
 type Block = {
   type: string;
@@ -53,11 +48,8 @@ type Block = {
  */
 export function layoutTextDoc(
   fragment: Y.XmlFragment,
-  options: LayoutOptions,
+  _options: LayoutOptions,
 ): LayoutResult {
-  void options; // maxWidth + maxLines + wrapping wiring is a follow-up; v1 single-line passes through.
-  // textSchema is required at runtime to keep the y-prosemirror schema reference alive.
-  void textSchema;
   const json = yXmlFragmentToProsemirrorJSON(fragment) as Block;
   const ctx = getMeasureContext();
   const lines: LayoutLine[] = [];
