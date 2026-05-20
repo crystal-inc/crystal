@@ -1,24 +1,18 @@
+import { useMemo } from 'react';
 import {
   useSelectedIds,
   useEditingPathId,
   useActiveTool,
   useSceneActions,
 } from '@/features/editor/core/hooks';
-import {
-  hasFill,
-  hasStroke,
-  hasCornerRadius,
-  hasText,
-  hasEffects,
-  hasArrowheads,
-  hasImage,
-} from '@/features/editor/core/constants';
+import { useSceneStore } from '@/features/editor/core/stores/scene';
+import { ELEMENT_SECTIONS, type SectionType } from '@/features/editor/core/constants/elementSections';
+import { getMultiSelectionSections } from '@/features/editor/core/utils/getMultiSelectionSections';
 import { hasComponent } from '@repo/engine/nodes';
 import { Properties } from '@/features/editor/ui/properties';
 import {
   NodeNameInput,
   FramePresetsGrid,
-  MultiSelectionInfo,
   TransformInputs,
   FillInputs,
   StrokeInputs,
@@ -41,7 +35,6 @@ export function PrimaryPropertiesPanel() {
   const selectedIds = useSelectedIds();
   const editingPathId = useEditingPathId();
   const { activeTool } = useActiveTool();
-  const { getNode } = useSceneActions();
 
   // Path edit mode — show path vertex editor
   if (editingPathId)
@@ -70,35 +63,52 @@ export function PrimaryPropertiesPanel() {
     );
   }
 
-  if (selectedIds.size > 1)
-    return (
-      <div className='pt-3'>
-        <MultiSelectionInfo count={selectedIds.size} />
-      </div>
-    );
+  return <SelectionInspector />;
+}
 
-  const nodeId = [...selectedIds][0];
-  const node = getNode(nodeId);
-  if (!node) return null;
+/**
+ * Renders the selected-node inspector for either single- or multi-selection.
+ * Single-selection: sections come from the static `ELEMENT_SECTIONS` registry.
+ * Multi-selection: `getMultiSelectionSections` intersects them — strict on
+ * node-type capability, lenient on per-instance presence for fills/strokes/
+ * effects/cornerRadius (with `missingIds` tracked but not used by the panel today).
+ */
+function SelectionInspector() {
+  const selectedIds = useSelectedIds();
+  const { getNode } = useSceneActions();
+  const graph = useSceneStore((s) => s.graph);
 
-  // TODO: grow this list as new node-type-specific sections are added
-  // (slices, sections, variables, …). Consider a data-driven registry if it
-  // keeps expanding.
+  const ids = useMemo(() => [...selectedIds], [selectedIds]);
+  const singleNode = ids.length === 1 ? getNode(ids[0]) : null;
+
+  const sectionTypes = useMemo<readonly SectionType[]>(() => {
+    if (ids.length === 0 || !graph) return [];
+    if (singleNode) {
+      return ELEMENT_SECTIONS[singleNode.type]?.map((s) => s.type) ?? [];
+    }
+    return getMultiSelectionSections(graph, ids).map((s) => s.type);
+  }, [ids, graph, singleNode]);
+
+  const has = (type: SectionType) => sectionTypes.includes(type);
+
+  // Empty multi-selection (every node missing from the graph) — render nothing.
+  if (ids.length >= 2 && sectionTypes.length === 0) return null;
+
   return (
     <Properties.Stack>
-      <NodeNameInput nodeId={node.id} />
-      <ComponentSection nodeId={node.id} />
-      <TransformInputs ids={[node.id]} />
-      <LayoutChildInputs ids={[node.id]} />
-      {hasFill(node) && <FillInputs ids={[node.id]} />}
-      {hasStroke(node) && <StrokeInputs ids={[node.id]} />}
-      {hasCornerRadius(node) && <CornerRadiusInputs ids={[node.id]} />}
-      {hasText(node) && <TextInputs ids={[node.id]} />}
-      {hasEffects(node) && <EffectsInputs ids={[node.id]} />}
-      {hasComponent(node, 'children') && <ModeOverrideSection nodeId={node.id} />}
-      <AppearanceInputs ids={[node.id]} />
-      {hasArrowheads(node) && <ArrowheadInputs ids={[node.id]} />}
-      {hasImage(node) && <ImageInputs ids={[node.id]} />}
+      {singleNode && <NodeNameInput nodeId={singleNode.id} />}
+      {singleNode && <ComponentSection nodeId={singleNode.id} />}
+      {has('transform') && <TransformInputs ids={ids} />}
+      {singleNode && <LayoutChildInputs ids={ids} />}
+      {has('fill') && <FillInputs ids={ids} />}
+      {has('stroke') && <StrokeInputs ids={ids} />}
+      {has('cornerRadius') && <CornerRadiusInputs ids={ids} />}
+      {has('text') && <TextInputs ids={ids} />}
+      {has('effects') && <EffectsInputs ids={ids} />}
+      {singleNode && hasComponent(singleNode, 'children') && <ModeOverrideSection nodeId={singleNode.id} />}
+      {has('appearance') && <AppearanceInputs ids={ids} />}
+      {has('arrowheads') && <ArrowheadInputs ids={ids} />}
+      {has('image') && <ImageInputs ids={ids} />}
     </Properties.Stack>
   );
 }
