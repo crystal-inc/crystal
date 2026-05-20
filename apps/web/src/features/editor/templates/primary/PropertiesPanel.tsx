@@ -92,7 +92,7 @@ export function PrimaryPropertiesPanel() {
       <LayoutChildInputs nodeId={node.id} />
       {hasFill(node) && <FillInputs nodeId={node.id} />}
       {hasStroke(node) && <StrokeInputs nodeId={node.id} />}
-      {hasCornerRadius(node) && <CornerRadiusInputs nodeId={node.id} />}
+      {hasCornerRadius(node) && <CornerRadiusInputs ids={[node.id]} />}
       {hasText(node) && <TextInputs nodeId={node.id} />}
       {hasEffects(node) && <EffectsInputs nodeId={node.id} />}
       {hasComponent(node, 'children') && <ModeOverrideSection nodeId={node.id} />}
