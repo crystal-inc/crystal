@@ -35,7 +35,7 @@ export interface CanvasStateProvider {
 
   // Other reads
   getViewport(): ViewportState;
-  getActiveTool(): { activeTool: string; activeSubTool: string; pendingDrop: null };
+  getActiveTool(): { activeTool: string; activeSubTool: string };
   getTheme(): {
     theme: 'light' | 'dark';
     dotColor: number;
