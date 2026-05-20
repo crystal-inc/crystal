@@ -10,6 +10,7 @@
     "./layout": "./src/layout/index.ts",
     "./nodes": "./src/nodes/index.ts",
     "./nodes/text/commands": "./src/nodes/text/commands.ts",
+    "./nodes/text/markOps": "./src/nodes/text/markOps.ts",
     "./nodes/text/schema": "./src/nodes/text/schema.ts",
     "./operations": "./src/operations/index.ts",
     "./paths": "./src/paths/index.ts",

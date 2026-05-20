@@ -11,6 +11,10 @@ interface ApplyMarkOptions {
   range?: { from: number; to: number };
 }
 
+interface ApplyParagraphAttrOptions {
+  range?: { from: number; to: number };
+}
+
 /**
  * Apply a typography mark across a range of the given Y.XmlFragment.
  *
@@ -43,5 +47,34 @@ export function applyMarkToYFragment(
     range.to,
     mark,
   );
+  prosemirrorJSONToYXmlFragment(textSchema, tr.doc.toJSON(), yFragment);
+}
+
+/**
+ * Apply a paragraph-level attribute to every paragraph node within the given
+ * range of the Y.XmlFragment.
+ *
+ * Reads the fragment, opens a headless PM state, visits paragraph nodes via
+ * `nodesBetween`, calls `setNodeMarkup` for each to update their attrs, then
+ * writes the resulting doc back into the fragment. Runs inside whatever Yjs
+ * transaction the caller has open — no transact() of its own.
+ *
+ * Default range is the whole doc; pass `options.range` for narrower application.
+ */
+export function applyParagraphAttrToYFragment(
+  yFragment: Y.XmlFragment,
+  attrName: string,
+  value: unknown,
+  options: ApplyParagraphAttrOptions = {},
+): void {
+  const json = yXmlFragmentToProsemirrorJSON(yFragment);
+  const doc = textSchema.nodeFromJSON(json);
+  const range = options.range ?? { from: 0, to: doc.content.size };
+  let tr = EditorState.create({ schema: textSchema, doc }).tr;
+  doc.nodesBetween(range.from, range.to, (node, pos) => {
+    if (node.type !== textSchema.nodes.paragraph) return;
+    tr = tr.setNodeMarkup(pos, undefined, { ...node.attrs, [attrName]: value });
+    return false; // don't descend into paragraph children
+  });
   prosemirrorJSONToYXmlFragment(textSchema, tr.doc.toJSON(), yFragment);
 }
