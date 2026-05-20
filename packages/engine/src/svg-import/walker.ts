@@ -1,6 +1,9 @@
 import type { INode } from 'svgson';
 import { createNode } from '../nodes/factory';
 import type { BaseNode } from '../nodes/types';
+import type { InheritedStyle, ResolvedStyle } from './styleResolver';
+import { resolveStyle } from './styleResolver';
+import { convertSolidPaint, convertSolidStroke } from './convertPaint';
 import { convertPathD } from './convertPath';
 import { shapeToD } from './shapeToD';
 import type { SkipReportBuilder } from './skipReport';
@@ -12,6 +15,8 @@ export interface WalkContext {
   defs: Map<string, INode>;
   /** Skip report builder. */
   report: SkipReportBuilder;
+  /** Inherited style from the parent chain. */
+  inheritedStyle: InheritedStyle;
 }
 
 /**
@@ -35,12 +40,13 @@ export function walk(node: INode, ctx: WalkContext): BaseNode[] {
 function walkOne(node: INode, ctx: WalkContext): BaseNode[] | null {
   const elTransform = node.attributes.transform ?? '';
   const transform = composeTransform(ctx.transform, elTransform);
+  const style = resolveStyle(node.attributes, ctx.inheritedStyle);
 
   switch (node.name) {
     case 'path': {
       const d = node.attributes.d;
       if (!d) return null;
-      return [pathNodeFromD(d, transform)];
+      return [pathNodeFromD(d, transform, style)];
     }
     case 'rect':
     case 'circle':
@@ -50,10 +56,19 @@ function walkOne(node: INode, ctx: WalkContext): BaseNode[] | null {
     case 'polygon': {
       const d = shapeToD(node.name, node.attributes);
       if (!d) return null;
-      return [pathNodeFromD(d, transform)];
+      return [pathNodeFromD(d, transform, style)];
     }
     case 'g': {
-      const groupChildren = walk(node, { ...ctx, transform });
+      const inheritedStyle: InheritedStyle = {
+        fill: style.fill,
+        stroke: style.stroke,
+        strokeWidth: style.strokeWidth,
+        opacity: style.opacity,
+        fillOpacity: style.fillOpacity,
+        strokeOpacity: style.strokeOpacity,
+        currentColor: style.currentColor,
+      };
+      const groupChildren = walk(node, { ...ctx, transform, inheritedStyle });
       const groupFrame = createNode('frame', {
         transform: { x: 0, y: 0, width: 0, height: 0, rotation: 0 },
         children: { clipContent: false },
@@ -82,13 +97,15 @@ function walkOne(node: INode, ctx: WalkContext): BaseNode[] | null {
   }
 }
 
-function pathNodeFromD(d: string, transformStr: string): BaseNode {
-  const pathComp = convertPathD(d, transformStr);
+function pathNodeFromD(d: string, transformStr: string, style: ResolvedStyle): BaseNode {
+  const pathComp = convertPathD(d, transformStr, style.fillRule);
+  const fill = convertSolidPaint(style.fill, style.fillOpacity * style.opacity, style.currentColor);
+  const stroke = convertSolidStroke(style.stroke, style.strokeWidth, style.strokeOpacity * style.opacity, style.currentColor);
   return createNode('path', {
     transform: { x: 0, y: 0, width: 0, height: 0, rotation: 0 },
     path: pathComp,
-    fills: { fills: [] },
-    strokes: { strokes: [] },
+    fills: { fills: fill ? [fill] : [] },
+    strokes: { strokes: stroke ? [stroke] : [] },
   });
 }
 

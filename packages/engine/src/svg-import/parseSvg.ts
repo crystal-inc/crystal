@@ -17,6 +17,7 @@ export async function parseSvg(svgString: string, _opts: ParseSvgOptions = {}): 
     transform: '',
     defs: collectDefs(ast),
     report,
+    inheritedStyle: {},
   };
   const children = walk(ast, ctx);
 

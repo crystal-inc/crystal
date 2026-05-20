@@ -68,3 +68,30 @@ describe('walker — groups', () => {
     expect(path.components.path.subPaths[0].vertices[0]).toMatchObject({ x: 10, y: 20 });
   });
 });
+
+describe('walker — paint', () => {
+  it('applies fill="#ff0000" to a path', async () => {
+    const svg = `<svg viewBox="0 0 10 10"><path d="M 0 0 L 1 0 Z" fill="#ff0000"/></svg>`;
+    const { tree } = await parseSvg(svg);
+    const path = (tree as any)._children[0];
+    expect(path.components.fills.fills).toHaveLength(1);
+    expect(path.components.fills.fills[0].paint.color.r).toBeCloseTo(1, 2);
+  });
+
+  it('fill="none" → no fill', async () => {
+    const svg = `<svg viewBox="0 0 10 10"><path d="M 0 0 L 1 0" fill="none" stroke="#000" stroke-width="2"/></svg>`;
+    const { tree } = await parseSvg(svg);
+    const path = (tree as any)._children[0];
+    expect(path.components.fills.fills).toHaveLength(0);
+    expect(path.components.strokes.strokes).toHaveLength(1);
+    expect(path.components.strokes.strokes[0].width).toBe(2);
+  });
+
+  it('inherits fill from <g>', async () => {
+    const svg = `<svg viewBox="0 0 10 10"><g fill="#00ff00"><path d="M 0 0 L 1 0"/></g></svg>`;
+    const { tree } = await parseSvg(svg);
+    const group = (tree as any)._children[0];
+    const path = (group as any)._children[0];
+    expect(path.components.fills.fills[0].paint.color.g).toBeCloseTo(1, 2);
+  });
+});
