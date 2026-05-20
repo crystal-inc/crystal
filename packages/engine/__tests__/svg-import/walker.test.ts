@@ -51,8 +51,14 @@ describe('walker — groups', () => {
     expect((groupFrame as any)._children).toHaveLength(1);
     const path = (groupFrame as any)._children[0];
     expect(path.type).toBe('path');
-    expect(path.components.path.subPaths[0].vertices[0]).toMatchObject({ x: 50, y: 50 });
-    expect(path.components.path.subPaths[0].vertices[1]).toMatchObject({ x: 60, y: 50 });
+    // Path vertices are localized to the path's transform AABB. World position
+    // of vertex N = transform.x + vertices[N].x.
+    const t = path.components.transform;
+    const verts = path.components.path.subPaths[0].vertices;
+    expect(t.x + verts[0].x).toBe(50);
+    expect(t.y + verts[0].y).toBe(50);
+    expect(t.x + verts[1].x).toBe(60);
+    expect(t.y + verts[1].y).toBe(50);
   });
 
   it('nested groups compose transforms', async () => {
@@ -65,7 +71,10 @@ describe('walker — groups', () => {
     </svg>`;
     const { tree } = await parseSvg(svg);
     const path = (((tree as any)._children[0] as any)._children[0] as any)._children[0];
-    expect(path.components.path.subPaths[0].vertices[0]).toMatchObject({ x: 10, y: 20 });
+    const t = path.components.transform;
+    const verts = path.components.path.subPaths[0].vertices;
+    expect(t.x + verts[0].x).toBe(10);
+    expect(t.y + verts[0].y).toBe(20);
   });
 });
 
@@ -122,7 +131,12 @@ describe('walker — <use>', () => {
     const { tree } = await parseSvg(svg);
     const path = (tree as any)._children[0];
     expect(path.type).toBe('path');
-    expect(path.components.path.subPaths[0].vertices[0]).toMatchObject({ x: 50, y: 50 });
+    // After localization, the path's transform places the geometry — vertex
+    // (50, 50) world becomes transform=(50, 50) + vertex=(0, 0) local.
+    const t = path.components.transform;
+    const verts = path.components.path.subPaths[0].vertices;
+    expect(t.x + verts[0].x).toBe(50);
+    expect(t.y + verts[0].y).toBe(50);
   });
 });
 

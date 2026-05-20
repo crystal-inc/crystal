@@ -3,6 +3,7 @@ import { createNode } from '../nodes/factory';
 import type { BaseNode, PathComponent, PathVertex, SubPath } from '../nodes/types';
 import type { ResolvedStyle } from './styleResolver';
 import { convertSolidPaint } from './convertPaint';
+import { localizePath } from './localizePath';
 
 interface TextOpts {
   fontBytes: ArrayBuffer;
@@ -92,11 +93,12 @@ export function convertText(opts: TextOpts): BaseNode[] {
 
   const otPath = font.getPath(opts.text, opts.x + anchorOffset, opts.y, opts.fontSize);
   const pathComp = otPathToPathComponent(otPath);
+  const { pathComp: localized, transform } = localizePath(pathComp);
 
   const fill = convertSolidPaint(opts.style.fill, opts.style.fillOpacity * opts.style.opacity, opts.style.currentColor);
   return [createNode('path', {
-    transform: { x: 0, y: 0, width: 0, height: 0, rotation: 0 },
-    path: pathComp,
+    transform,
+    path: localized,
     fills: { fills: fill ? [fill] : [] },
     strokes: { strokes: [] },
   })];
