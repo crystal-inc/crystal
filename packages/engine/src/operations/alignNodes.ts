@@ -19,7 +19,7 @@ export interface AlignDelta {
  *   axis=vertical,   anchor=end    → align bottom
  *
  * Returns a Map keyed by id with `{ x }` or `{ y }` updates. Caller wraps
- * the writes in `doc.labeledTransact`. Does not mutate the graph.
+ * the writes in `doc.atomic`. Does not mutate the graph.
  *
  * V1 assumes axis-aligned nodes (no rotation): the world-space top-left
  * returned by `getNodeWorldBounds` equals `transform.x` / `transform.y`
