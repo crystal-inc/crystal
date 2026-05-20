@@ -118,6 +118,14 @@ export class TextAutoResizeSystem implements EngineSystem {
       if (Object.keys(patch).length === 0) continue;
 
       const nodeId = node.id;
+      console.log('[text-autoresize] writeBack', {
+        nodeId,
+        mode,
+        oldTransform: { w: transform.width, h: transform.height },
+        newTransform: { w: newWidth, h: newHeight },
+        patch,
+        reason: 'measured content differed',
+      });
       this.context.state.commitEphemeral(() => {
         this.context.state.updateComponent(nodeId, 'transform', patch);
       });

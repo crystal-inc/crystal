@@ -63,7 +63,28 @@ function ActiveTextEditor({ nodeId }: { nodeId: string }) {
     genRef.current = activeEditorGen;
   }
   const gen = genRef.current;
-  console.log('[text-overlay] ActiveTextEditor render', { gen, nodeId });
+
+  const node = useSceneNode(nodeId);
+  const x = useViewportStore((s) => s.x);
+  const y = useViewportStore((s) => s.y);
+  const scale = useViewportStore((s) => s.scale);
+
+  // Track which prop/state changed across renders so we can identify what
+  // is driving re-renders during the post-mount window (when focus is fragile).
+  const prevTraced = useRef<{ nodeId: string; node: typeof node; x: number; y: number; scale: number } | null>(null);
+  const triggers: string[] = [];
+  if (prevTraced.current === null) {
+    triggers.push('initial');
+  } else {
+    if (prevTraced.current.nodeId !== nodeId) triggers.push('nodeId');
+    if (prevTraced.current.node !== node) triggers.push('node-ref');
+    if (prevTraced.current.x !== x) triggers.push('viewport.x');
+    if (prevTraced.current.y !== y) triggers.push('viewport.y');
+    if (prevTraced.current.scale !== scale) triggers.push('viewport.scale');
+    if (triggers.length === 0) triggers.push('none-detected');
+  }
+  prevTraced.current = { nodeId, node, x, y, scale };
+  console.log('[text-overlay] ActiveTextEditor render', { gen, nodeId, triggers });
 
   // Diagnostic: log when this component instance mounts/unmounts (host div
   // connect/disconnect). Fires once per ActiveTextEditor mount — if the host
@@ -78,10 +99,6 @@ function ActiveTextEditor({ nodeId }: { nodeId: string }) {
     return () => console.log('[text-overlay] host div disconnected', { gen });
   }, [gen]);
 
-  const node = useSceneNode(nodeId);
-  const x = useViewportStore((s) => s.x);
-  const y = useViewportStore((s) => s.y);
-  const scale = useViewportStore((s) => s.scale);
   const viewport: ViewportState = { x, y, scale };
   const { mount, unmount } = useTextEditMode();
   const [rect, setRect] = useState<ScreenRect | null>(null);
@@ -116,16 +133,20 @@ function ActiveTextEditor({ nodeId }: { nodeId: string }) {
 
   // Update screen position whenever the node or viewport changes. Logs which
   // specific dep flipped this render so we can spot pointless re-runs.
-  const prevDeps = useRef({ nodeId, node, x, y, scale });
+  const prevDeps = useRef<{ nodeId: string; node: typeof node; x: number; y: number; scale: number } | null>(null);
   useEffect(() => {
-    const changes: string[] = [];
-    if (prevDeps.current.nodeId !== nodeId) changes.push('nodeId');
-    if (prevDeps.current.node !== node) changes.push('node-ref');
-    if (prevDeps.current.x !== x) changes.push('x');
-    if (prevDeps.current.y !== y) changes.push('y');
-    if (prevDeps.current.scale !== scale) changes.push('scale');
+    const changedDeps: string[] = [];
+    if (prevDeps.current === null) {
+      changedDeps.push('initial');
+    } else {
+      if (prevDeps.current.nodeId !== nodeId) changedDeps.push('nodeId');
+      if (prevDeps.current.node !== node) changedDeps.push('node-ref');
+      if (prevDeps.current.x !== x) changedDeps.push('viewport.x');
+      if (prevDeps.current.y !== y) changedDeps.push('viewport.y');
+      if (prevDeps.current.scale !== scale) changedDeps.push('viewport.scale');
+    }
     prevDeps.current = { nodeId, node, x, y, scale };
-    console.log('[text-overlay] position effect run', { gen, nodeId, changedDeps: changes });
+    console.log('[text-overlay] position effect run', { gen, nodeId, changedDeps });
     setRect(computeNodeScreenRect(nodeId, viewport));
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [nodeId, node, x, y, scale]);
@@ -188,8 +209,20 @@ function TextEditorOverlayInner({ nodeId }: { nodeId: string }) {
           zIndex: 49,
           pointerEvents: 'auto',
         }}
-        onPointerDown={() => {
-          console.log('[text-overlay] click-outside catcher pointerdown — calling exitEditing');
+        onPointerDown={(e) => {
+          console.log('[text-overlay] catcher pointerdown DETAILS', {
+            pointerType: e.pointerType,
+            isPrimary: e.isPrimary,
+            pointerId: e.pointerId,
+            button: e.button,
+            buttons: e.buttons,
+            clientX: e.clientX,
+            clientY: e.clientY,
+            target: (e.target as HTMLElement)?.tagName,
+            currentTarget: (e.currentTarget as HTMLElement)?.tagName,
+            isTrusted: e.isTrusted,
+            timeStamp: e.timeStamp,
+          });
           useEditingStore.getState().exitEditing();
         }}
       />
