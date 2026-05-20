@@ -30,7 +30,7 @@ export function AppearanceInputs({ ids }: { ids: readonly string[] }) {
           max={100}
         />
         <Select
-          value={valueOrFallback(blendMode, 'normal' as BlendMode)}
+          value={valueOrFallback<BlendMode>(blendMode, 'normal')}
           onChange={(v) => setBlendMode(v as BlendMode)}
           options={BLEND_OPTIONS}
         />
