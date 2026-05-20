@@ -10,7 +10,9 @@ import { PropertyInput } from '../inputs';
 import { AutoLayoutModeSelector, AutoLayoutDetails } from './AutoLayoutSection';
 import { HugIcon } from './icons/HugIcon';
 import { FixedIcon } from './icons/FixedIcon';
-import { valueOrFallback } from '@/features/editor/core/utils/mixed';
+import { isMixed, valueOrFallback } from '@/features/editor/core/utils/mixed';
+import { useSceneNodes } from '@/features/editor/core/stores/scene';
+import { MixedValuesPopover, type MixedValueItem } from '../components/MixedValuesPopover';
 
 /**
  * One-shot flip action button. Intentionally has NO active/toggled state —
@@ -81,6 +83,24 @@ export function TransformInputs({ ids }: { ids: readonly string[] }) {
   } = useTransform(ids);
   const { layout, setWidthSizing, setHeightSizing } = useAutoLayout(ids);
   const firstId = ids.length === 1 ? ids[0] : undefined;
+  const nodes = useSceneNodes(ids);
+
+  // Per-node value lists for the Mixed popover. Only built when ids.length > 1
+  // and the field is MIXED — empty array when not needed.
+  const mixedItems = useMemo(() => {
+    if (ids.length < 2) return null;
+    const make = (display: (n: typeof nodes[number]) => ReactNode): MixedValueItem[] =>
+      nodes.map((n) => ({ id: n.id, name: n.name, display: display(n) }));
+    return {
+      x: make((n) => Math.round(n.components.transform.x)),
+      y: make((n) => Math.round(n.components.transform.y)),
+      width: make((n) => Math.round(n.components.transform.width)),
+      height: make((n) => Math.round(n.components.transform.height)),
+      rotation: make((n) => `${Math.round(n.components.transform.rotation)}°`),
+    };
+  }, [ids.length, nodes]);
+  const popover = (kind: keyof NonNullable<typeof mixedItems>) =>
+    mixedItems ? <MixedValuesPopover items={mixedItems[kind]} /> : undefined;
   const firstNodeType = useSceneStore((s) =>
     firstId ? s.getNode(firstId)?.type : undefined,
   );
@@ -122,6 +142,8 @@ export function TransformInputs({ ids }: { ids: readonly string[] }) {
             label='X'
             value={valueOrFallback<number>(x, 0)}
             onChange={setX}
+            mixed={isMixed(x)}
+            mixedDetails={popover('x')}
           />
           <PropertyInput
             nodeId={firstId}
@@ -129,12 +151,16 @@ export function TransformInputs({ ids }: { ids: readonly string[] }) {
             label='Y'
             value={valueOrFallback<number>(y, 0)}
             onChange={setY}
+            mixed={isMixed(y)}
+            mixedDetails={popover('y')}
           />
           <PropertyInput
             label={<RotateCw size={12} />}
             value={valueOrFallback<number>(rotation, 0)}
             onChange={setRotation}
             suffix='°'
+            mixed={isMixed(rotation)}
+            mixedDetails={popover('rotation')}
           />
           <div className='flex items-center gap-0.5'>
             <FlipButton
@@ -167,6 +193,8 @@ export function TransformInputs({ ids }: { ids: readonly string[] }) {
                 onChange={setWidth}
                 readOnly={isLineOrArrow}
                 min={1}
+                mixed={isMixed(width)}
+                mixedDetails={popover('width')}
               />
               <PropertyInput
                 nodeId={firstId}
@@ -176,6 +204,8 @@ export function TransformInputs({ ids }: { ids: readonly string[] }) {
                 onChange={setHeight}
                 readOnly={isLineOrArrow}
                 min={1}
+                mixed={isMixed(height)}
+                mixedDetails={popover('height')}
               />
             </Properties.Grid>
           </div>
