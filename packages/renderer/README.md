@@ -41,7 +41,6 @@ src/
 ├── interactions/               — input routing
 │   ├── InteractionLayer.ts     — priority-based handler dispatch
 │   ├── CanvasInteraction.ts    — gesture interface (world-space coords)
-│   ├── TextEditingManager.ts
 │   ├── EyedropperHandler.ts
 │   ├── handlers/               — top-level InputHandlers (navigation, selection, creation, keyboard, clipboard)
 │   ├── gestures/               — world-space gestures (drag, transform, corner-radius, marquee, path-edit, creation)
@@ -114,7 +113,7 @@ interface EngineContext {
   };
   getPlugin<T>(name: string): T | undefined;       // cross-plugin lookup by name
   requestRender: () => void;                       // ask CanvasEngine to schedule a stage render
-  textEditing: TextEditingManager | null;
+  textEditing: TextEditingShim | null;             // forwards enter/exitEditing to state layer; PM overlay handles the rest
   worldTransformCache: WorldTransformCache;        // shared per-frame transform cache
 }
 ```
