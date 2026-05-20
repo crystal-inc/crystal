@@ -75,6 +75,13 @@ export function parseStyleSheet(
 ): StyleRule[] {
   const rules: StyleRule[] = [];
   const text = stripComments(css);
+  // TODO(css-at-rules, low priority): replace the regex tokeniser with a
+  // brace-depth scanner so block @-rules (`@media`, `@supports`,
+  // `@keyframes`, …) skip their entire body instead of leaking inner
+  // simple rules. See "Known limitation — @-rules" in the docstring above
+  // and the `@-rules with nested blocks leak their inner rules` test.
+  // Real-world icon SVGs don't use @-rules; bumping when we ship a real
+  // CSS tokeniser is fine.
   const blockRe = /([^{}]+)\{([^{}]*)\}/g;
   for (const match of text.matchAll(blockRe)) {
     const selectorPart = match[1]!.trim();
