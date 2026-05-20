@@ -3,9 +3,6 @@ export interface ResolvedStyle {
   fill: string;
   stroke: string;
   strokeWidth: number;
-  strokeLinecap: 'butt' | 'round' | 'square';
-  strokeLinejoin: 'miter' | 'round' | 'bevel';
-  strokeDasharray: string;
   fillRule: 'nonzero' | 'evenodd';
   opacity: number;
   fillOpacity: number;
@@ -27,9 +24,6 @@ const DEFAULTS: ResolvedStyle = {
   fill: 'black',
   stroke: 'none',
   strokeWidth: 1,
-  strokeLinecap: 'butt',
-  strokeLinejoin: 'miter',
-  strokeDasharray: 'none',
   fillRule: 'nonzero',
   opacity: 1,
   fillOpacity: 1,
@@ -73,9 +67,6 @@ export function resolveStyle(
     fill: pick('fill', inherited.fill ?? DEFAULTS.fill),
     stroke: pick('stroke', inherited.stroke ?? DEFAULTS.stroke),
     strokeWidth: n(inline['stroke-width'] ?? attrs['stroke-width'], inherited.strokeWidth ?? DEFAULTS.strokeWidth),
-    strokeLinecap: (pick('stroke-linecap', DEFAULTS.strokeLinecap) as ResolvedStyle['strokeLinecap']),
-    strokeLinejoin: (pick('stroke-linejoin', DEFAULTS.strokeLinejoin) as ResolvedStyle['strokeLinejoin']),
-    strokeDasharray: pick('stroke-dasharray', DEFAULTS.strokeDasharray),
     fillRule: (pick('fill-rule', DEFAULTS.fillRule) as ResolvedStyle['fillRule']),
     opacity: n(inline['opacity'] ?? attrs['opacity'], inherited.opacity ?? DEFAULTS.opacity),
     fillOpacity: n(inline['fill-opacity'] ?? attrs['fill-opacity'], inherited.fillOpacity ?? DEFAULTS.fillOpacity),

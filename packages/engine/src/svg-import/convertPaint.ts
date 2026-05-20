@@ -1,16 +1,8 @@
 import type { INode } from 'svgson';
 import { cssToRgba } from '@repo/paint';
-import type { Fill, Stroke, Paint } from '@repo/paint';
-import { parseLinearGradient, parseRadialGradient } from './convertGradient';
+import type { Fill, Paint } from '@repo/paint';
+import { convertLinearGradient, convertRadialGradient } from './convertGradient';
 
-/**
- * Convert an SVG `fill` or `stroke` value to a Fill or Stroke payload.
- *
- * - `"none"` → undefined (no fill/stroke at all)
- * - `"currentColor"` → resolved via `currentColor` argument
- * - `"#hex"`, `"rgb(...)"`, `"hsl(...)"`, named colors → solid paint via cssToRgba
- * - `"url(#id)"` → undefined here (caller resolves via gradient lookup)
- */
 /**
  * Resolve an SVG paint value to an engine Paint.
  * - "none" / "" → undefined
@@ -33,8 +25,8 @@ export function resolvePaintValue(
     const id = v.replace(/^url\(#?/, '').replace(/\)$/, '');
     const def = defs.get(id);
     if (!def) return undefined;
-    if (def.name === 'linearGradient') return parseLinearGradient(def, elementBox, opacity);
-    if (def.name === 'radialGradient') return parseRadialGradient(def, elementBox, opacity);
+    if (def.name === 'linearGradient') return convertLinearGradient(def, elementBox, opacity);
+    if (def.name === 'radialGradient') return convertRadialGradient(def, elementBox, opacity);
     return undefined;
   }
 
@@ -56,24 +48,6 @@ export function convertSolidPaint(value: string, opacity: number, currentColor: 
   return {
     paint: { type: 'solid', color: { ...rgba, a: rgba.a * opacity } },
     opacity: 1,
-    visible: true,
-    blendMode: 'normal',
-  };
-}
-
-export function convertSolidStroke(
-  value: string,
-  width: number,
-  opacity: number,
-  currentColor: string,
-): Stroke | undefined {
-  const fill = convertSolidPaint(value, opacity, currentColor);
-  if (!fill) return undefined;
-  return {
-    paint: fill.paint,
-    width,
-    opacity: 1,
-    position: 'center',
     visible: true,
     blendMode: 'normal',
   };
