@@ -46,18 +46,21 @@ function getImageDimensions(file: File): Promise<{ width: number; height: number
  *   3. any other image file
  */
 async function detectPaste(items: DataTransferItemList): Promise<Payload | null> {
+  const itemArr = Array.from(items);
+  console.log('[clipboard] detectPaste items:', itemArr.map((i) => ({ kind: i.kind, type: i.type })));
+
   // DataTransferItem objects are only valid during the synchronous part of
   // the paste event dispatch — once we `await`, the browser invalidates
   // them and subsequent `.getAsString` / `.getAsFile` / `.type` reads return
   // empty/null. Capture everything we might need in one synchronous pass,
   // *then* await.
-  const stringReads: Promise<string>[] = [];
+  const stringReads: { type: string; promise: Promise<string> }[] = [];
   let svgFile: File | null = null;
   let imgFile: File | null = null;
-  for (const item of Array.from(items)) {
+  for (const item of itemArr) {
     if (item.kind === 'string') {
       if (item.type === 'text/plain' || item.type === 'text/html') {
-        stringReads.push(new Promise<string>((res) => item.getAsString(res)));
+        stringReads.push({ type: item.type, promise: new Promise<string>((res) => item.getAsString(res)) });
       }
     } else if (item.kind === 'file') {
       const f = item.getAsFile();
@@ -66,10 +69,16 @@ async function detectPaste(items: DataTransferItemList): Promise<Payload | null>
       else if (isImageMime(item.type)) imgFile ??= f;
     }
   }
+  console.log('[clipboard] synchronous capture: string reads queued:', stringReads.length, 'svgFile:', svgFile?.name ?? null, 'imgFile:', imgFile?.name ?? null);
 
-  const texts = await Promise.all(stringReads);
-  for (const text of texts) {
-    if (looksLikeSvgMarkup(text)) return { kind: 'svg-text', text };
+  const texts = await Promise.all(stringReads.map((r) => r.promise));
+  for (let i = 0; i < texts.length; i++) {
+    const t = texts[i]!;
+    const mime = stringReads[i]!.type;
+    const preview = t.length > 120 ? t.slice(0, 120) + '…' : t;
+    const matches = looksLikeSvgMarkup(t);
+    console.log(`[clipboard] string[${i}] type=${mime} len=${t.length} matchesSvg=${matches} preview=${JSON.stringify(preview)}`);
+    if (matches) return { kind: 'svg-text', text: t };
   }
   // TODO(text-node): once the renderer has a TextShape + font registry
   // (see TODO in @repo/engine/svg-import walker.ts case 'text'), any
@@ -80,6 +89,7 @@ async function detectPaste(items: DataTransferItemList): Promise<Payload | null>
   // tore out.
   if (svgFile) return { kind: 'svg-file', file: svgFile };
   if (imgFile) return { kind: 'image-file', file: imgFile };
+  console.log('[clipboard] detectPaste → null (no payload matched)');
   return null;
 }
 
@@ -108,22 +118,48 @@ export class ClipboardHandler extends BaseInputHandler {
     super.init(context);
 
     this.onPaste = async (e: ClipboardEvent): Promise<void> => {
-      if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
+      console.log('[clipboard] onPaste fired, target=', e.target);
+      if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) {
+        console.log('[clipboard] onPaste skipped — target is input/textarea');
+        return;
+      }
       const items = e.clipboardData?.items;
-      if (!items) return;
+      if (!items) {
+        console.log('[clipboard] onPaste skipped — no clipboardData.items');
+        return;
+      }
       const payload = await detectPaste(items);
-      if (!payload) return;
+      if (!payload) {
+        console.log('[clipboard] onPaste detectPaste returned null — nothing to place');
+        return;
+      }
+      console.log('[clipboard] payload detected:', payload.kind);
       e.preventDefault();
-      await this.placePayload(payload, this.worldAt(null)).catch(() => {});
+      try {
+        await this.placePayload(payload, this.worldAt(null));
+        console.log('[clipboard] placePayload completed');
+      } catch (err) {
+        console.error('[clipboard] placePayload threw:', err);
+      }
     };
 
     this.onDrop = async (e: DragEvent): Promise<void> => {
       e.preventDefault();
       const file = e.dataTransfer?.files[0];
+      console.log('[clipboard] onDrop file=', file?.name, 'type=', file?.type);
       if (!file) return;
       const payload = detectDrop(file);
-      if (!payload) return;
-      await this.placePayload(payload, this.worldAt(e)).catch(() => {});
+      if (!payload) {
+        console.log('[clipboard] onDrop detectDrop returned null — file type not handled');
+        return;
+      }
+      console.log('[clipboard] drop payload:', payload.kind);
+      try {
+        await this.placePayload(payload, this.worldAt(e));
+        console.log('[clipboard] drop placePayload completed');
+      } catch (err) {
+        console.error('[clipboard] drop placePayload threw:', err);
+      }
     };
 
     this.onDragOver = (e: DragEvent): void => {
@@ -150,12 +186,16 @@ export class ClipboardHandler extends BaseInputHandler {
   private async payloadToNode(payload: Payload): Promise<BaseNode> {
     switch (payload.kind) {
       case 'svg-text': {
-        const { tree } = await parseSvg(payload.text);
+        console.log('[clipboard] parseSvg input length:', payload.text.length);
+        const { tree, skipReport } = await parseSvg(payload.text);
+        console.log('[clipboard] parseSvg → tree id=', tree.id, 'type=', tree.type, 'skipped=', skipReport.skipped);
         return tree;
       }
       case 'svg-file': {
         const text = await payload.file.text();
-        const { tree } = await parseSvg(text);
+        console.log('[clipboard] svg-file text length:', text.length);
+        const { tree, skipReport } = await parseSvg(text);
+        console.log('[clipboard] parseSvg(file) → tree id=', tree.id, 'skipped=', skipReport.skipped);
         return tree;
       }
       case 'image-file': {
@@ -163,6 +203,7 @@ export class ClipboardHandler extends BaseInputHandler {
           readFileAsDataURL(payload.file),
           getImageDimensions(payload.file),
         ]);
+        console.log('[clipboard] image-file decoded:', width, 'x', height);
         const viewport = this.context.state.getViewport();
         const maxSize = screenDistanceToWorld(DEFAULT_IMAGE_SIZE_PX, viewport);
         // The 0,0 position is overwritten by insertAtWorldPoint; we just need
@@ -173,10 +214,12 @@ export class ClipboardHandler extends BaseInputHandler {
   }
 
   private async placePayload(payload: Payload, world: { x: number; y: number }): Promise<void> {
+    console.log('[clipboard] placePayload start kind=', payload.kind, 'world=', world);
     const node = await this.payloadToNode(payload);
     const state = this.context.state;
     await state.commit(COMMIT_LABEL[payload.kind], () => {
-      insertAtWorldPoint(state.getGraph(), node, world.x, world.y);
+      const id = insertAtWorldPoint(state.getGraph(), node, world.x, world.y);
+      console.log('[clipboard] inserted node id=', id);
       state.select([node.id]);
     });
   }
