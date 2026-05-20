@@ -55,6 +55,12 @@ export async function parseSvg(svgString: string, opts: ParseSvgOptions = {}): P
   // bottom-up `relocalizeFrame` pass below converts every frame to a tight
   // bbox + local-coord children in one shot, including the placeholders and
   // any ancestor groups that contain them.
+  //
+  // TODO(svg-import/text-node): once the renderer has a `TextShape` +
+  // font registry (see TODO in walker.ts <text> case), this whole block —
+  // plus `convertText.ts`, the opentype.js dependency, and the
+  // textPlaceholders pipeline — can be deleted. `<text>` will be emitted
+  // as a `text` node directly by the walker, no async resolution needed.
   if (ctx.textPlaceholders.length > 0) {
     const { convertText } = await import('./convertText');
     for (const tp of ctx.textPlaceholders) {

@@ -154,6 +154,22 @@ function walkOne(node: INode, ctx: WalkContext): BaseNode[] | null {
       ctx.report.add('animate');
       return null;
     case 'text': {
+      // TODO(svg-import/text-node): emit `createNode('text', { text: { content,
+      // fontFamily: style.fontFamily, fontSize: style.fontSize, textAnchor:
+      // style.textAnchor, ... } })` here instead of an outlined-paths placeholder.
+      //
+      // Blocked on:
+      //   1. Renderer `TextShape` consuming `TextComponent` natively (PixiJS
+      //      Text / BitmapText with a font registry).
+      //   2. Async font registry — `has(family)` / `load(family)` against
+      //      Google Fonts (or another source); renderer falls back to Inter
+      //      while a missing family loads, mirroring Figma's behaviour.
+      //
+      // Once both land, the body becomes a synchronous mapping from <text>
+      // attrs to a `text` node — `convertText.ts`, opentype.js, the deferred
+      // textPlaceholders pass in `parseSvg`, and `WalkContext.textPlaceholders`
+      // all go away. `style.fontFamily` is already parsed (quotes stripped,
+      // primary family picked) by `parseFontFamily` so no extra work here.
       const placeholder = createNode('frame', {
         transform: { x: 0, y: 0, width: 0, height: 0, rotation: 0 },
         children: { clipContent: false },
