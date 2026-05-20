@@ -8,6 +8,7 @@ import type { SubPath } from '../nodes/types';
 import { convertPathD } from './convertPath';
 import { shapeToD } from './shapeToD';
 import type { SkipReportBuilder } from './skipReport';
+import { convertImageElement } from './convertImage';
 
 export interface WalkContext {
   /** Accumulated SVG transform string (composed left-to-right by concatenation). */
@@ -94,6 +95,10 @@ function walkOne(node: INode, ctx: WalkContext): BaseNode[] | null {
       // Re-walk the target with the use's combined transform.
       const inlined = walkOne(target, { ...ctx, transform: useTransform });
       return inlined;
+    }
+    case 'image': {
+      const img = convertImageElement(node);
+      return img ? [img] : null;
     }
     case 'defs':
       return null;
