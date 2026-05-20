@@ -1,0 +1,43 @@
+import { describe, it, expect } from 'vitest';
+import { parseLinearGradient, parseRadialGradient } from '../../src/svg-import/convertGradient';
+import { parseSync } from 'svgson';
+
+function defNode(svg: string) {
+  const ast = parseSync(svg);
+  return ast.children[0]!.children[0]!;
+}
+
+describe('parseLinearGradient', () => {
+  it('default angle is 0° (left → right) for objectBoundingBox', () => {
+    const node = defNode(`<svg><defs><linearGradient id="g"><stop offset="0" stop-color="red"/><stop offset="1" stop-color="blue"/></linearGradient></defs></svg>`);
+    const paint = parseLinearGradient(node, { width: 100, height: 100 }, 1);
+    expect(paint).toBeDefined();
+    expect(paint!.type).toBe('linear-gradient');
+    expect(paint!.angle).toBeCloseTo(0, 1);
+    expect(paint!.stops).toHaveLength(2);
+  });
+
+  it('angle for diagonal 0,0 → 100%,100% (objectBoundingBox)', () => {
+    const node = defNode(`<svg><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="red"/><stop offset="1" stop-color="blue"/></linearGradient></defs></svg>`);
+    const paint = parseLinearGradient(node, { width: 100, height: 100 }, 1);
+    expect(paint!.angle).toBeCloseTo(45, 1);
+  });
+
+  it('stop-opacity multiplies into stop color alpha', () => {
+    const node = defNode(`<svg><defs><linearGradient id="g"><stop offset="0" stop-color="red" stop-opacity="0.5"/><stop offset="1" stop-color="blue"/></linearGradient></defs></svg>`);
+    const paint = parseLinearGradient(node, { width: 100, height: 100 }, 1);
+    expect(paint!.stops[0]!.color.a).toBeCloseTo(0.5, 2);
+  });
+});
+
+describe('parseRadialGradient', () => {
+  it('returns radial-gradient paint with normalized center/radius', () => {
+    const node = defNode(`<svg><defs><radialGradient id="g"><stop offset="0" stop-color="red"/><stop offset="1" stop-color="blue"/></radialGradient></defs></svg>`);
+    const paint = parseRadialGradient(node, { width: 100, height: 100 }, 1);
+    expect(paint).toBeDefined();
+    expect(paint!.type).toBe('radial-gradient');
+    expect(paint!.center).toEqual({ x: 0.5, y: 0.5 });
+    expect(paint!.radius.x).toBeCloseTo(0.5, 2);
+    expect(paint!.stops).toHaveLength(2);
+  });
+});

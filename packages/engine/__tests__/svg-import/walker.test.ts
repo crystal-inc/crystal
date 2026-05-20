@@ -95,3 +95,18 @@ describe('walker — paint', () => {
     expect(path.components.fills.fills[0].paint.color.g).toBeCloseTo(1, 2);
   });
 });
+
+describe('walker — gradients', () => {
+  it('resolves fill="url(#grad)" to a linear gradient', async () => {
+    const svg = `<svg viewBox="0 0 10 10">
+      <defs>
+        <linearGradient id="g"><stop offset="0" stop-color="red"/><stop offset="1" stop-color="blue"/></linearGradient>
+      </defs>
+      <rect x="0" y="0" width="10" height="10" fill="url(#g)"/>
+    </svg>`;
+    const { tree } = await parseSvg(svg);
+    const path = (tree as any)._children[0];
+    expect(path.components.fills.fills[0].paint.type).toBe('linear-gradient');
+    expect(path.components.fills.fills[0].paint.stops).toHaveLength(2);
+  });
+});

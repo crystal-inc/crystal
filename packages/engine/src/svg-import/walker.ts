@@ -3,7 +3,8 @@ import { createNode } from '../nodes/factory';
 import type { BaseNode } from '../nodes/types';
 import type { InheritedStyle, ResolvedStyle } from './styleResolver';
 import { resolveStyle } from './styleResolver';
-import { convertSolidPaint, convertSolidStroke } from './convertPaint';
+import { resolvePaintValue } from './convertPaint';
+import type { SubPath } from '../nodes/types';
 import { convertPathD } from './convertPath';
 import { shapeToD } from './shapeToD';
 import type { SkipReportBuilder } from './skipReport';
@@ -46,7 +47,7 @@ function walkOne(node: INode, ctx: WalkContext): BaseNode[] | null {
     case 'path': {
       const d = node.attributes.d;
       if (!d) return null;
-      return [pathNodeFromD(d, transform, style)];
+      return [pathNodeFromD(d, transform, style, ctx.defs)];
     }
     case 'rect':
     case 'circle':
@@ -56,7 +57,7 @@ function walkOne(node: INode, ctx: WalkContext): BaseNode[] | null {
     case 'polygon': {
       const d = shapeToD(node.name, node.attributes);
       if (!d) return null;
-      return [pathNodeFromD(d, transform, style)];
+      return [pathNodeFromD(d, transform, style, ctx.defs)];
     }
     case 'g': {
       const inheritedStyle: InheritedStyle = {
@@ -97,15 +98,32 @@ function walkOne(node: INode, ctx: WalkContext): BaseNode[] | null {
   }
 }
 
-function pathNodeFromD(d: string, transformStr: string, style: ResolvedStyle): BaseNode {
+function bboxOfSubPaths(subPaths: SubPath[]): { width: number; height: number } {
+  let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+  for (const sp of subPaths) {
+    for (const v of sp.vertices) {
+      if (v.x < minX) minX = v.x;
+      if (v.x > maxX) maxX = v.x;
+      if (v.y < minY) minY = v.y;
+      if (v.y > maxY) maxY = v.y;
+    }
+  }
+  if (!Number.isFinite(minX)) return { width: 0, height: 0 };
+  return { width: maxX - minX, height: maxY - minY };
+}
+
+function pathNodeFromD(d: string, transformStr: string, style: ResolvedStyle, defs: Map<string, INode>): BaseNode {
   const pathComp = convertPathD(d, transformStr, style.fillRule);
-  const fill = convertSolidPaint(style.fill, style.fillOpacity * style.opacity, style.currentColor);
-  const stroke = convertSolidStroke(style.stroke, style.strokeWidth, style.strokeOpacity * style.opacity, style.currentColor);
+  const elementBox = bboxOfSubPaths(pathComp.subPaths);
+
+  const fillPaint = resolvePaintValue(style.fill, style.fillOpacity * style.opacity, style.currentColor, defs, elementBox);
+  const strokePaint = resolvePaintValue(style.stroke, style.strokeOpacity * style.opacity, style.currentColor, defs, elementBox);
+
   return createNode('path', {
     transform: { x: 0, y: 0, width: 0, height: 0, rotation: 0 },
     path: pathComp,
-    fills: { fills: fill ? [fill] : [] },
-    strokes: { strokes: stroke ? [stroke] : [] },
+    fills: { fills: fillPaint ? [{ paint: fillPaint, opacity: 1, visible: true, blendMode: 'normal' }] : [] },
+    strokes: { strokes: strokePaint ? [{ paint: strokePaint, width: style.strokeWidth, opacity: 1, position: 'center', visible: true, blendMode: 'normal' }] : [] },
   });
 }
 
