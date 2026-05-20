@@ -441,11 +441,11 @@ export class TransformInteraction implements CanvasInteraction {
     const autoResize = node.components.text.autoResize;
     const isSide = handle === 'e' || handle === 'w';
 
-    let newMode: 'width' | 'height' | 'fixed' | null = null;
+    let newMode: 'auto-width' | 'auto-height' | 'fixed' | null = null;
 
-    if (autoResize === 'width' && isSide) {
-      newMode = 'height';
-    } else if (autoResize === 'height' && !isSide) {
+    if (autoResize === 'auto-width' && isSide) {
+      newMode = 'auto-height';
+    } else if (autoResize === 'auto-height' && !isSide) {
       newMode = 'fixed';
     }
 

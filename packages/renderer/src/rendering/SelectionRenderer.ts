@@ -290,12 +290,12 @@ export class SelectionRenderer extends BaseRenderer {
     handles: [HandlePosition, Point][],
   ): [HandlePosition, Point][] {
     if (!hasComponent(node, 'text')) return handles;
-    const autoResize = node.components.text?.autoResize ?? 'width';
+    const autoResize = node.components.text?.autoResize ?? 'auto-width';
     if (autoResize === 'fixed') return handles;
 
     const SIDE: HandlePosition[] = ['e', 'w'];
     const SIDE_AND_CORNER: HandlePosition[] = ['e', 'w', 'nw', 'ne', 'se', 'sw'];
-    const allowed = autoResize === 'width' ? SIDE : SIDE_AND_CORNER;
+    const allowed = autoResize === 'auto-width' ? SIDE : SIDE_AND_CORNER;
 
     return handles.filter(([pos]) => allowed.includes(pos));
   }

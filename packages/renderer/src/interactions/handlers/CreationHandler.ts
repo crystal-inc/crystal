@@ -157,7 +157,7 @@ export class CreationHandler extends BaseInputHandler {
         const lineHeight = fontSize * 1.2;
         this.insertNode(this.startX, this.startY, 1, lineHeight);
         if (this.createdNodeId) {
-          this.context.state.updateComponent(this.createdNodeId, 'text', { autoResize: 'width' });
+          this.context.state.updateComponent(this.createdNodeId, 'text', { autoResize: 'auto-width' });
           this.finalizeText();
         }
       }
@@ -168,7 +168,7 @@ export class CreationHandler extends BaseInputHandler {
     // Drag happened — finalize. The drag threshold already guaranteed a real
     // drag (not a click), so no size check is needed.
     if (getEditingConfigByType(this.config.type).textEditable) {
-      this.context.state.updateComponent(this.createdNodeId, 'text', { autoResize: 'height' });
+      this.context.state.updateComponent(this.createdNodeId, 'text', { autoResize: 'auto-height' });
       this.finalizeText();
     } else {
       this.finalize();
@@ -198,22 +198,10 @@ export class CreationHandler extends BaseInputHandler {
         points: { points: [[this.startX, this.startY], [this.startX, this.startY]] },
       });
     } else if (getEditingConfigByType(this.config.type).textEditable) {
+      // Text-component defaults (preset-backed PM doc, autoResize, etc.) are
+      // populated by engineCreateNode via getNodeDefaults('text').
       node = engineCreateNode('text', {
         transform: { x: worldX, y: worldY, width, height },
-        text: {
-          content: '',
-          fontSize: 16,
-          fontFamily: 'Inter',
-          fontWeight: 400,
-          lineHeight: 'auto',
-          textAlign: 'left',
-          verticalAlign: 'top',
-          autoResize: 'width',
-          letterSpacing: 0,
-          paragraphSpacing: 0,
-          textDecoration: 'none',
-          textTransform: 'none',
-        },
       });
     } else {
       node = engineCreateNode(this.config.type, {
