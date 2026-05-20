@@ -9,7 +9,7 @@ import {
   CONTAINER_LABEL_GAP_PX,
   CONTAINER_LABEL_HOVER_ALPHA,
 } from '../config';
-import { computeContainerLabelLayout, eligibleForLabel } from './helpers/containerLabelLayout';
+import { computeContainerLabelLayout, eligibleForLabel, truncateToWidth } from './helpers/containerLabelLayout';
 import { getEffectiveWorldTransform, getEffectiveLocalSize } from '../core/effectiveTransform';
 
 /**
@@ -66,8 +66,6 @@ export class ContainerLabelRenderer extends BaseRenderer {
         this.pool.set(id, text);
         this.container.addChild(text);
       }
-      if (text.text !== node.name) text.text = node.name;
-
       const world = getEffectiveWorldTransform(graph, this.context.worldTransformCache, this.context.presence, id);
       const size = getEffectiveLocalSize(graph, this.context.presence, id) ?? node.components.transform;
       const layout = computeContainerLabelLayout(
@@ -76,6 +74,14 @@ export class ContainerLabelRenderer extends BaseRenderer {
       );
       text.x = layout.x;
       text.y = layout.y;
+
+      text.text = node.name;
+      if (text.width > layout.maxWidth) {
+        text.text = truncateToWidth(node.name, layout.maxWidth, (s) => {
+          text!.text = s;
+          return text!.width;
+        });
+      }
 
       const isSelected = selectedIds.has(id);
       const isHovered = hoveredId === id;
