@@ -10,7 +10,7 @@ cd "$(git rev-parse --show-toplevel)"
 ZERO=$(printf '0%.0s' {1..40})
 if [ "$1" = "$ZERO" ]; then
   echo "[ai-platform] Fresh worktree — running bootstrap"
-  bash scripts/setup-ai-platform.sh --core
+  bash scripts/setup-ai-platform.sh
   pnpm sync:rules
   exit 0
 fi

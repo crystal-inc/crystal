@@ -3,8 +3,15 @@ set -euo pipefail
 
 # Bootstrap AI experiment platform: submodule at .private/, symlink at packages/ai,
 # point git at tracked hooks under .githooks/ (post-checkout/post-merge/post-rewrite
-# reconcile AI state on branch switch, pull, and rebase), pnpm install. Idempotent —
-# safe to run multiple times.
+# reconcile AI state on branch switch, pull, and rebase). Idempotent — safe to run
+# multiple times.
+#
+# Usage:
+#   bash scripts/setup-ai-platform.sh            # default — reconcile state only
+#                                                # (fast; called by postinstall + hooks)
+#   bash scripts/setup-ai-platform.sh --install  # reconcile + run pnpm install
+#                                                # (slow; first-time setup after clone)
+#   bash scripts/setup-ai-platform.sh --help     # print this usage
 
 SUBMODULE_PATH=".private/glaze-ai"
 SYMLINK_PATH="packages/ai"
@@ -98,10 +105,12 @@ bootstrap_core() {
 }
 
 case "${1:-}" in
-  --core)
+  "")
+    # Default — reconcile state only. Frequent path (postinstall + hooks).
     bootstrap_core
     ;;
-  "")
+  --install)
+    # First-time setup — reconcile + install all workspace deps.
     bootstrap_core
     echo "→ Running pnpm install"
     pnpm install
@@ -111,8 +120,12 @@ case "${1:-}" in
     echo "  - Symlink:   $SYMLINK_PATH → $SYMLINK_TARGET"
     echo "  - Package:   @repo/ai (resolved via symlink)"
     ;;
+  -h|--help)
+    sed -n '4,14p' "$0" | sed 's/^# \{0,1\}//'
+    ;;
   *)
-    echo "Usage: $0 [--core]" >&2
+    echo "Unknown argument: $1" >&2
+    echo "Usage: $0 [--install|--help]" >&2
     exit 1
     ;;
 esac

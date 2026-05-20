@@ -13,7 +13,7 @@ ai_pointer_changed() {
 ai_reconcile() {
   echo "[ai-platform] AI submodule pointer changed — updating + re-bootstrapping"
   git submodule update --init .private/glaze-ai
-  bash scripts/setup-ai-platform.sh --core
+  bash scripts/setup-ai-platform.sh
   pnpm sync:rules
 
   # Warn (don't auto-run) if AI's pnpm-lock.yaml moved.
