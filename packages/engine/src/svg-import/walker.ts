@@ -127,9 +127,11 @@ function walkOne(node: INode, ctx: WalkContext): BaseNode[] | null {
       const img = convertImageElement(node);
       return img ? [img] : null;
     }
+    // Consumed earlier — collectDefs / collectStylesheet read these before walking.
     case 'defs':
     case 'style':
       return null;
+    // SVG-spec metadata — informational only, never renders.
     case 'title':
     case 'desc':
     case 'metadata':
