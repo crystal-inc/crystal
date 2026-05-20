@@ -1,12 +1,13 @@
 import { useCallback } from 'react';
 import type { BaseNode } from '@repo/engine/nodes';
 import { parseSvg } from '@repo/engine/svg-import';
+import { isSvgFile } from '@repo/shared';
+import { useKeyDown } from '@repo/shared/react';
 import { usePendingDrop, useSelectionActions, useViewport } from '@/features/editor/core/hooks';
 import { registerImagePickerInput } from '@/features/editor/core/utils/imagePicker';
 import { readFileAsDataURL, getImageDimensions } from '@/shared/utils/image';
 import { toWorldPoint, buildImageNode } from './imageNode';
 import { insertNodeAtPoint } from '@/features/editor/core/operations/insertNodeAtPoint';
-import { useKeyDown } from '@repo/shared/react';
 
 /** Image / SVG placement workflow — file picker + click-to-place. */
 export function EditorImagePlacer() {
@@ -18,7 +19,7 @@ export function EditorImagePlacer() {
     const file = e.target.files?.[0];
     if (!file) return;
     try {
-      if (file.type === 'image/svg+xml' || file.name.toLowerCase().endsWith('.svg')) {
+      if (isSvgFile(file)) {
         const svgText = await file.text();
         const { tree } = await parseSvg(svgText);
         setPendingDrop({ kind: 'svg', payload: { tree } });

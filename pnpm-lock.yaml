@@ -506,6 +506,9 @@ importers:
       '@repo/paint':
         specifier: workspace:*
         version: link:../paint
+      '@repo/shared':
+        specifier: workspace:*
+        version: link:../shared
       pixi.js:
         specifier: ^8.9.2
         version: 8.17.1
