@@ -19,13 +19,18 @@ export interface TextPreset {
   icon: string;
 
   container: {
-    autoResize: 'auto-width' | 'auto-height' | 'fixed';
+    autoResize: 'fixed' | 'auto-height' | 'auto-width' | 'auto-both';
     verticalAlign: 'top' | 'middle' | 'bottom';
+    textTruncation: 'none' | 'ending';
     maxLines: number | null;
+    leadingTrim: 'none' | 'cap-height';
+    hangingPunctuation: boolean;
+    hangingList: boolean;
   };
   paragraph: {
     textAlign: 'left' | 'center' | 'right' | 'justify';
     paragraphSpacing: number;
+    paragraphIndent: number;
   };
   runs: {
     fontSize: number;
@@ -35,7 +40,7 @@ export interface TextPreset {
     lineHeight: number | 'auto';
     letterSpacing: number;
     textDecoration: 'none' | 'underline' | 'strike' | 'underline-strike';
-    textTransform: 'none' | 'uppercase' | 'lowercase' | 'capitalize';
+    textCase: 'none' | 'upper' | 'lower' | 'title' | 'small-caps';
   };
 }
 
@@ -44,8 +49,16 @@ export const TEXT_PRESETS: TextPreset[] = [
     id: 'body',
     name: 'Body',
     icon: 'text',
-    container: { autoResize: 'auto-width', verticalAlign: 'top', maxLines: null },
-    paragraph: { textAlign: 'left', paragraphSpacing: 0 },
+    container: {
+      autoResize: 'auto-both',
+      verticalAlign: 'top',
+      textTruncation: 'none',
+      maxLines: null,
+      leadingTrim: 'none',
+      hangingPunctuation: false,
+      hangingList: false,
+    },
+    paragraph: { textAlign: 'left', paragraphSpacing: 0, paragraphIndent: 0 },
     runs: {
       fontSize: 16,
       fontFamily: 'Inter',
@@ -54,7 +67,7 @@ export const TEXT_PRESETS: TextPreset[] = [
       lineHeight: 'auto',
       letterSpacing: 0,
       textDecoration: 'none',
-      textTransform: 'none',
+      textCase: 'none',
     },
   },
 ];

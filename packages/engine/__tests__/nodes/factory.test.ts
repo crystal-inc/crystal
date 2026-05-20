@@ -57,7 +57,19 @@ describe('createNode', () => {
   it('creates a text node with autoResize default', () => {
     const node = createNode('text', { transform: { x: 0, y: 0, width: 200, height: 24 } });
     expect(node.components.text).toBeDefined();
-    expect(node.components.text!.autoResize).toBe('auto-width');
+    expect(node.components.text!.autoResize).toBe('auto-both');
+  });
+
+  it('creates a text node with new container fields defaulted from preset', () => {
+    const node = createNode('text');
+    expect(node.components.text).toBeDefined();
+    const t = node.components.text!;
+    expect(t.textTruncation).toBe('none');
+    expect(t.maxLines).toBeNull();
+    expect(t.leadingTrim).toBe('none');
+    expect(t.hangingPunctuation).toBe(false);
+    expect(t.hangingList).toBe(false);
+    expect(t.verticalAlign).toBe('top');
   });
 
   it('creates a line with points and strokes', () => {

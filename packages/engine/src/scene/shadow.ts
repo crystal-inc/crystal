@@ -67,7 +67,11 @@ import {
   TRANSFORM_Y,
   TEXT_AUTO_RESIZE,
   TEXT_DOC,
+  TEXT_HANGING_LIST,
+  TEXT_HANGING_PUNCTUATION,
+  TEXT_LEADING_TRIM,
   TEXT_MAX_LINES,
+  TEXT_TRUNCATION,
   TEXT_VERTICAL_ALIGN,
 } from './keys';
 import { IS_DEV } from '../utils/env';
@@ -296,22 +300,42 @@ function readSortedByIndex(arr: Y.Array<Y.Map<unknown>>): unknown[] {
 }
 
 function readText(yNode: Y.Map<unknown>): TextComponent {
+  const autoResize =
+    (yNode.get(TEXT_AUTO_RESIZE) as TextComponent['autoResize'] | undefined) ?? 'auto-both';
+  const verticalAlign =
+    (yNode.get(TEXT_VERTICAL_ALIGN) as TextComponent['verticalAlign'] | undefined) ?? 'top';
+  const textTruncation =
+    (yNode.get(TEXT_TRUNCATION) as TextComponent['textTruncation'] | undefined) ?? 'none';
+  const maxLines = (yNode.get(TEXT_MAX_LINES) as number | null | undefined) ?? null;
+  const leadingTrim =
+    (yNode.get(TEXT_LEADING_TRIM) as TextComponent['leadingTrim'] | undefined) ?? 'none';
+  const hangingPunctuation =
+    (yNode.get(TEXT_HANGING_PUNCTUATION) as boolean | undefined) ?? false;
+  const hangingList = (yNode.get(TEXT_HANGING_LIST) as boolean | undefined) ?? false;
   const doc = yNode.get(TEXT_DOC) as Y.XmlFragment | undefined;
   if (!doc) {
     // Defensive — should never happen if writeText ran. If a stale node lacks
     // the doc, return an empty fragment from a temp Y.Doc to keep the shape valid.
     const tempDoc = new Y.Doc();
     return {
-      autoResize: (yNode.get(TEXT_AUTO_RESIZE) as TextComponent['autoResize']) ?? 'auto-width',
-      verticalAlign: (yNode.get(TEXT_VERTICAL_ALIGN) as TextComponent['verticalAlign']) ?? 'top',
-      maxLines: (yNode.get(TEXT_MAX_LINES) as number | null) ?? null,
+      autoResize,
+      verticalAlign,
+      textTruncation,
+      maxLines,
+      leadingTrim,
+      hangingPunctuation,
+      hangingList,
       doc: tempDoc.get('text-doc', Y.XmlFragment),
     };
   }
   return {
-    autoResize: yNode.get(TEXT_AUTO_RESIZE) as TextComponent['autoResize'],
-    verticalAlign: yNode.get(TEXT_VERTICAL_ALIGN) as TextComponent['verticalAlign'],
-    maxLines: (yNode.get(TEXT_MAX_LINES) as number | null) ?? null,
+    autoResize,
+    verticalAlign,
+    textTruncation,
+    maxLines,
+    leadingTrim,
+    hangingPunctuation,
+    hangingList,
     doc,
   };
 }

@@ -137,7 +137,11 @@ export function convertText(node: NodeChange): TextComponent {
   return {
     autoResize: convertAutoResize(node.textAutoResize),
     verticalAlign: convertVerticalAlign(node.textAlignVertical),
+    textTruncation: 'none',
     maxLines: null,
+    leadingTrim: 'none',
+    hangingPunctuation: false,
+    hangingList: false,
     doc: fragment,
   };
 }

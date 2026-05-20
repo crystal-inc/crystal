@@ -359,9 +359,13 @@ describe('SceneGraph MVP', () => {
           transform: { x: 0, y: 0, width: 100, height: 50, rotation: 0 },
           appearance: { opacity: 1, visible: true, locked: false, blendMode: 'normal' },
           text: {
-            autoResize: 'auto-width',
+            autoResize: 'auto-both',
             verticalAlign: 'top',
+            textTruncation: 'none',
             maxLines: null,
+            leadingTrim: 'none',
+            hangingPunctuation: false,
+            hangingList: false,
             doc: sourceFragment,
           },
         },
@@ -377,7 +381,7 @@ describe('SceneGraph MVP', () => {
       expect(paragraph?.type).toBe('paragraph');
       const textRun = paragraph?.content?.[0];
       expect(textRun?.text).toBe('Hello world');
-      expect(text!.autoResize).toBe('auto-width');
+      expect(text!.autoResize).toBe('auto-both');
       // Confirm fragment is backed by the workspace Y.Doc, not a detached one.
       expect(text!.doc.doc).toBe(ydoc);
     });
@@ -401,7 +405,16 @@ describe('SceneGraph MVP', () => {
         components: {
           transform: { x: 0, y: 0, width: 100, height: 50, rotation: 0 },
           appearance: { opacity: 1, visible: true, locked: false, blendMode: 'normal' },
-          text: { autoResize: 'auto-width', verticalAlign: 'top', maxLines: null, doc: sourceFragment },
+          text: {
+            autoResize: 'auto-both',
+            verticalAlign: 'top',
+            textTruncation: 'none',
+            maxLines: null,
+            leadingTrim: 'none',
+            hangingPunctuation: false,
+            hangingList: false,
+            doc: sourceFragment,
+          },
         },
       });
 

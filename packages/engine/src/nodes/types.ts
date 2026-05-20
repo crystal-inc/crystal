@@ -53,10 +53,42 @@ export interface ChildrenComponent {
 }
 
 export interface TextComponent {
-  // Container-level — applies to the whole bounding box, never per-range
-  autoResize: 'auto-width' | 'auto-height' | 'fixed';
+  // Container-level — applies to the whole bounding box, never per-range.
+  //
+  // autoResize:
+  //   - 'fixed'        — width and height are fixed; text wraps; truncates per maxLines.
+  //   - 'auto-height'  — width fixed, height grows with wrapped lines.
+  //   - 'auto-width'   — single line; width grows with content; height fixed (label-style).
+  //   - 'auto-both'    — both width and height grow with content; no wrap.
+  autoResize: 'fixed' | 'auto-height' | 'auto-width' | 'auto-both';
   verticalAlign: 'top' | 'middle' | 'bottom';
+  /**
+   * Independent on/off switch for ellipsis behaviour. When 'ending', the
+   * renderer appends an ellipsis to the last visible line when content
+   * overflows.
+   */
+  textTruncation: 'none' | 'ending';
+  /**
+   * Maximum visible lines before truncation kicks in. Only applies when
+   * `textTruncation === 'ending'`. Must be >= 1, or null (no cap).
+   */
   maxLines: number | null;
+  /**
+   * Vertical glyph trim. 'cap-height' trims to cap-line / baseline so the
+   * bounding box matches the typographic body of the text rather than the
+   * font's full ascent + descent.
+   */
+  leadingTrim: 'none' | 'cap-height';
+  /**
+   * When true, quotation marks and certain punctuation may extend past the
+   * text container's margins. Container-level — not per-range.
+   */
+  hangingPunctuation: boolean;
+  /**
+   * When true, list bullets / numbers may hang outside the textbox so list
+   * content aligns with non-list paragraphs.
+   */
+  hangingList: boolean;
 
   // PM document — paragraphs, lists, text-runs with marks
   doc: Y.XmlFragment;

@@ -165,7 +165,7 @@ export class CreationHandler extends BaseInputHandler {
         const lineHeight = fontSize * 1.2;
         this.insertNode(this.startX, this.startY, 1, lineHeight);
         if (this.createdNodeId) {
-          this.context.state.updateComponent(this.createdNodeId, 'text', { autoResize: 'auto-width' });
+          this.context.state.updateComponent(this.createdNodeId, 'text', { autoResize: 'auto-both' });
           this.finalizeText();
         }
       }

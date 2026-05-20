@@ -61,7 +61,11 @@ import {
   componentPrefixOf,
   TEXT_AUTO_RESIZE,
   TEXT_VERTICAL_ALIGN,
+  TEXT_TRUNCATION,
   TEXT_MAX_LINES,
+  TEXT_LEADING_TRIM,
+  TEXT_HANGING_PUNCTUATION,
+  TEXT_HANGING_LIST,
   TEXT_DOC,
 } from './keys';
 import type {
@@ -1194,7 +1198,11 @@ function clearComponent(yNode: Y.Map<unknown>, key: OptionalComponentKey): void 
     case 'text':
       yNode.delete(TEXT_AUTO_RESIZE);
       yNode.delete(TEXT_VERTICAL_ALIGN);
+      yNode.delete(TEXT_TRUNCATION);
       yNode.delete(TEXT_MAX_LINES);
+      yNode.delete(TEXT_LEADING_TRIM);
+      yNode.delete(TEXT_HANGING_PUNCTUATION);
+      yNode.delete(TEXT_HANGING_LIST);
       yNode.delete(TEXT_DOC);
       return;
     case 'image':               yNode.delete(IMAGE_SRC); yNode.delete(IMAGE_FIT); return;
@@ -1225,7 +1233,11 @@ function clearComponent(yNode: Y.Map<unknown>, key: OptionalComponentKey): void 
 function writeText(yNode: Y.Map<unknown>, t: TextComponent): void {
   yNode.set(TEXT_AUTO_RESIZE, t.autoResize);
   yNode.set(TEXT_VERTICAL_ALIGN, t.verticalAlign);
+  yNode.set(TEXT_TRUNCATION, t.textTruncation);
   yNode.set(TEXT_MAX_LINES, t.maxLines);
+  yNode.set(TEXT_LEADING_TRIM, t.leadingTrim);
+  yNode.set(TEXT_HANGING_PUNCTUATION, t.hangingPunctuation);
+  yNode.set(TEXT_HANGING_LIST, t.hangingList);
 
   // The incoming `t.doc` is a Y.XmlFragment in a temp Y.Doc (factory created it
   // there). To attach it to *this* node's Y.Doc, we round-trip via PM JSON:
@@ -1244,7 +1256,11 @@ function writeTextPartial(yNode: Y.Map<unknown>, p: Partial<TextComponent>): voi
   // partial-updated here.
   if (p.autoResize !== undefined) yNode.set(TEXT_AUTO_RESIZE, p.autoResize);
   if (p.verticalAlign !== undefined) yNode.set(TEXT_VERTICAL_ALIGN, p.verticalAlign);
+  if (p.textTruncation !== undefined) yNode.set(TEXT_TRUNCATION, p.textTruncation);
   if (p.maxLines !== undefined) yNode.set(TEXT_MAX_LINES, p.maxLines);
+  if (p.leadingTrim !== undefined) yNode.set(TEXT_LEADING_TRIM, p.leadingTrim);
+  if (p.hangingPunctuation !== undefined) yNode.set(TEXT_HANGING_PUNCTUATION, p.hangingPunctuation);
+  if (p.hangingList !== undefined) yNode.set(TEXT_HANGING_LIST, p.hangingList);
   // If `p.doc` is ever set (rare — would mean wholesale doc replacement, e.g.
   // paste-as-text), perform the same round-trip migration:
   if (p.doc !== undefined) {

@@ -60,7 +60,11 @@ export const LAYOUT_CHILD = 'layoutChild';
 
 export const TEXT_AUTO_RESIZE = 'text:autoResize';
 export const TEXT_VERTICAL_ALIGN = 'text:verticalAlign';
+export const TEXT_TRUNCATION = 'text:textTruncation';
 export const TEXT_MAX_LINES = 'text:maxLines';
+export const TEXT_LEADING_TRIM = 'text:leadingTrim';
+export const TEXT_HANGING_PUNCTUATION = 'text:hangingPunctuation';
+export const TEXT_HANGING_LIST = 'text:hangingList';
 export const TEXT_DOC = 'text:doc';
 
 // --- Image ---

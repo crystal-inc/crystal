@@ -7,7 +7,7 @@ import { layoutTextDoc } from './layout';
 
 interface TextState {
   doc: Y.XmlFragment;
-  autoResize: 'auto-width' | 'auto-height' | 'fixed';
+  autoResize: 'fixed' | 'auto-height' | 'auto-width' | 'auto-both';
   boxWidth: number;
   maxLines: number | null;
 }
