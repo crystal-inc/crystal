@@ -1,7 +1,7 @@
 import { parseDeclarations } from './cssDeclarations';
 import { parseFontFamily } from './parseFontFamily';
 
-export type TextAnchor = 'start' | 'middle' | 'end';
+type TextAnchor = 'start' | 'middle' | 'end';
 
 /**
  * Project a `ResolvedStyle` onto an `InheritedStyle` — i.e. the subset of
