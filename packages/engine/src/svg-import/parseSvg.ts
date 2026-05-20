@@ -27,6 +27,7 @@ export async function parseSvg(svgString: string, opts: ParseSvgOptions = {}): P
     opacity: rootStyle.opacity,
     fillOpacity: rootStyle.fillOpacity,
     strokeOpacity: rootStyle.strokeOpacity,
+    fillRule: rootStyle.fillRule,
     currentColor: rootStyle.currentColor,
   };
 
@@ -36,6 +37,7 @@ export async function parseSvg(svgString: string, opts: ParseSvgOptions = {}): P
     report,
     inheritedStyle: rootInherited,
     textPlaceholders: [],
+    resolvingRefs: new Set(),
   };
   const children = walk(ast, ctx);
 

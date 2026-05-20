@@ -24,6 +24,8 @@ export interface WalkContext {
   inheritedStyle: InheritedStyle;
   /** Deferred <text> elements to be resolved after walking. */
   textPlaceholders: TextPlaceholder[];
+  /** Set of ids currently being resolved via <use> — guards against circular references. */
+  resolvingRefs: Set<string>;
 }
 
 export interface TextPlaceholder {
@@ -82,6 +84,7 @@ function walkOne(node: INode, ctx: WalkContext): BaseNode[] | null {
         opacity: style.opacity,
         fillOpacity: style.fillOpacity,
         strokeOpacity: style.strokeOpacity,
+        fillRule: style.fillRule,
         currentColor: style.currentColor,
       };
       const groupChildren = walk(node, { ...ctx, transform, inheritedStyle });
@@ -96,6 +99,10 @@ function walkOne(node: INode, ctx: WalkContext): BaseNode[] | null {
     case 'use': {
       const hrefRaw = node.attributes.href ?? node.attributes['xlink:href'] ?? '';
       const id = hrefRaw.replace(/^#/, '');
+      if (ctx.resolvingRefs.has(id)) {
+        ctx.report.add('use-broken-ref', id);
+        return null;
+      }
       const target = ctx.defs.get(id);
       if (!target) {
         ctx.report.add('use-broken-ref', id);
@@ -106,8 +113,10 @@ function walkOne(node: INode, ctx: WalkContext): BaseNode[] | null {
         ? `translate(${node.attributes.x ?? 0} ${node.attributes.y ?? 0})`
         : '';
       const useTransform = composeTransform(transform, useXY);
+      const newResolving = new Set(ctx.resolvingRefs);
+      newResolving.add(id);
       // Re-walk the target with the use's combined transform.
-      const inlined = walkOne(target, { ...ctx, transform: useTransform });
+      const inlined = walkOne(target, { ...ctx, transform: useTransform, resolvingRefs: newResolving });
       return inlined;
     }
     case 'image': {
