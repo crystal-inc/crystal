@@ -139,7 +139,7 @@ function resolveAndWriteBindings(
     if (resolved !== undefined) {
       const literal = resolvedValueToParsedLiteral(resolved);
       if (literal !== null) {
-        writeResolvedValue(graph, nodeId, target, literal);
+        writeResolvedValue(graph, nodeId, target, literal, undefined, binding.variablePath);
       }
     }
   }

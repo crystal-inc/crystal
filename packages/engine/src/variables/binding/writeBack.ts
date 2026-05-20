@@ -8,6 +8,7 @@ import {
   narrowRGBA,
   narrowPaint,
 } from '../narrowing';
+import { applyMarkToYFragment } from '../../nodes/text/markOps';
 
 /**
  * Write a resolved variable value into the node property addressed by
@@ -28,6 +29,7 @@ export function writeResolvedValue(
   target: BindingTarget,
   literal: ParsedLiteral,
   baseFontSize = 16,
+  variablePath: string | null = null,
 ): void {
   const node = graph.getNode(nodeId);
   if (!node) return;
@@ -126,8 +128,9 @@ export function writeResolvedValue(
     case 'text': {
       if (!hasComponent(node, 'text')) break;
       const engineField = target.field === 'textCase' ? 'textTransform' : target.field;
-      // Numeric text fields (fontSize, fontWeight, lineHeight, etc.) must be
-      // written as numbers; string/boolean/enum fields as strings.
+
+      // Numeric / boolean / string narrowing — same as before, just produces the
+      // final value to stamp on the mark.
       let fieldValue: string | number;
       if (literal.type === 'dimension') {
         fieldValue = narrowNumber(literal, baseFontSize);
@@ -140,7 +143,13 @@ export function writeResolvedValue(
       } else {
         fieldValue = String(literal);
       }
-      graph.updateComponent(nodeId, 'text', { [engineField]: fieldValue });
+
+      // Apply uniformly across the whole doc, stamping the variable ref so
+      // downstream reads (properties panel, future range-binding UI) know
+      // this run is bound.
+      applyMarkToYFragment(node.components.text.doc, engineField, fieldValue, {
+        variableRef: variablePath ?? null,
+      });
       break;
     }
 
