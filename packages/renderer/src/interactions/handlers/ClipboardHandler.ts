@@ -142,11 +142,19 @@ export class ClipboardHandler extends BaseInputHandler {
 
     this.onPaste = async (e: ClipboardEvent): Promise<void> => {
       if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
+      // `preventDefault()` must be called synchronously during event
+      // dispatch — at the first `await` below the function yields to
+      // the event loop and the browser proceeds with the default paste
+      // action, after which `preventDefault()` is a no-op. The canvas
+      // has no meaningful default paste behaviour (it isn't a text
+      // sink), so claiming the event up front is safe even when the
+      // payload turns out to be null and we end up not placing anything.
+      e.preventDefault();
+
       const items = e.clipboardData?.items;
       const externalPayload = items ? await detectPaste(items) : null;
       const payload: Payload | null = externalPayload ?? this.internalPayload();
       if (!payload) return;
-      e.preventDefault();
       try {
         await this.placePayload(payload, this.worldAt(null));
       } catch (err) {
