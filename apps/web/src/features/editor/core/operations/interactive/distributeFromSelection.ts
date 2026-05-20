@@ -1,0 +1,16 @@
+import type { NodeId } from '@repo/engine/nodes';
+import { useSelectionStore } from '@/features/editor/core/stores/selection';
+import { distributeSelection } from '@/features/editor/core/operations/distributeSelection';
+
+/**
+ * Interactive "Distribute …" behavior — reads the current selection from the
+ * store and delegates to the canonical distributeSelection op. The canonical
+ * op wraps itself in `doc.atomic` so the resulting mutation lands as a single
+ * undo entry. No-op when fewer than 3 nodes are selected (distribute needs
+ * at least three points to compute a gap).
+ */
+export async function distributeFromSelection(axis: 'horizontal' | 'vertical'): Promise<void> {
+  const { selectedIds } = useSelectionStore.getState();
+  if (selectedIds.size < 3) return;
+  await distributeSelection({ nodeIds: [...selectedIds] as NodeId[], axis });
+}
