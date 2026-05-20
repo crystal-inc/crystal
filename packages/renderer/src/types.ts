@@ -4,13 +4,6 @@ import type { ViewportState } from '@repo/engine/geometry';
 import type { SceneGraphLike, CollectionKey, CollectionItem } from '@repo/engine/scene';
 import type { RGBA } from '@repo/paint';
 
-export interface PendingImage {
-  file: File;
-  dataURL: string;
-  width: number;
-  height: number;
-}
-
 export type InteractionMode = 'select' | 'draw' | 'pan' | 'hand' | 'eyedropper' | 'pathEdit';
 
 export interface EditingState {
