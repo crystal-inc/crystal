@@ -180,4 +180,18 @@ describe('ContainerLabelRenderer reconciliation', () => {
     // Same Text instance reused (pool hit).
     expect(renderer.container.children[0]).toBe(label);
   });
+
+  it('truncates label.text when frame is narrower than the name', () => {
+    const renderer = new ContainerLabelRenderer();
+    // mock Text.width = text.length; name 20 chars, frame width 18 px (above
+    // min-width threshold of 16 added in Task 11, so the label still renders)
+    const narrow = frame('a', 'Very long frame name', {
+      transform: { x: 0, y: 0, width: 18, height: 30, rotation: 0 },
+    });
+    renderer.init(makeContext(makeProvider({ a: narrow })));
+    renderer.update(makeDirty({ nodes: new Set(['a']) }));
+    const label = renderer.container.children[0] as any;
+    expect(label.text.endsWith('…')).toBe(true);
+    expect(label.text.length).toBeLessThanOrEqual(18);
+  });
 });
