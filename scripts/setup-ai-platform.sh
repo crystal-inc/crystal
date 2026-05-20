@@ -104,10 +104,21 @@ bootstrap_core() {
   echo "→ Installing post-merge hook at $POST_MERGE_HOOK"
   cat > "$POST_MERGE_HOOK" <<'EOF'
 #!/usr/bin/env bash
-# Managed by scripts/setup-ai-platform.sh — re-syncs rules when the AI submodule pointer moves.
+# Managed by scripts/setup-ai-platform.sh — auto-reconciles AI setup after merge.
+TOPLEVEL="$(git rev-parse --show-toplevel)"
+cd "$TOPLEVEL"
+
 git diff-tree --name-only ORIG_HEAD HEAD 2>/dev/null | grep -qFx ".private/glaze-ai" || exit 0
-echo "[ai-platform] AI submodule pointer changed — running pnpm sync:rules"
+
+echo "[ai-platform] AI submodule pointer changed — updating + re-bootstrapping"
+git submodule update --init .private/glaze-ai
+bash scripts/setup-ai-platform.sh --core
 pnpm sync:rules
+
+if ! (cd .private/glaze-ai && git diff --quiet HEAD~1 HEAD -- pnpm-lock.yaml 2>/dev/null); then
+  echo ""
+  echo "  ⚠  .private/glaze-ai/pnpm-lock.yaml changed — run \`pnpm install\` to sync deps."
+fi
 EOF
   chmod +x "$POST_MERGE_HOOK"
 
