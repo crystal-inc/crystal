@@ -11,7 +11,7 @@ import {
 } from '@repo/engine/geometry';
 import type { Point, HandlePosition, TransformSnapshot } from '@repo/engine/geometry';
 import { computeResizeSnap, getFreeEdges, getSnapTargets, SNAP_THRESHOLD } from '@repo/engine/snapping';
-import { hasComponent } from '@repo/engine/nodes';
+import { hasComponent, roundTransform } from '@repo/engine/nodes';
 import type { EngineContext } from '../../core/EnginePlugin';
 import type { NodeTransformOverride } from '../../core/PresenceProvider';
 import type { CanvasInteraction } from '../CanvasInteraction';
@@ -316,13 +316,20 @@ export class TransformInteraction implements CanvasInteraction {
       }
     }
 
-    this.state.lastUpdates = updates;
+    // Round x/y/width/height in lastUpdates so the committed value matches what
+    // was displayed during the drag. Rotation is intentionally NOT rounded.
+    const roundedUpdates = new Map<string, Partial<TransformSnapshot>>();
+    for (const [id, partial] of updates) {
+      roundedUpdates.set(id, roundTransform(partial));
+    }
+    this.state.lastUpdates = roundedUpdates;
 
     // Write presence overrides (local x/y — subtract parent offset for selected
     // nodes whose updates are in world space; descendants' partials are already
-    // in local space so no offset math).
+    // in local space so no offset math). Round x/y/width/height so the live
+    // preview shows integer values matching the committed result.
     const overrides = new Map<string, NodeTransformOverride>();
-    for (const [id, partial] of updates) {
+    for (const [id, partial] of roundedUpdates) {
       const node = graph.getNode(id);
       if (!node) continue;
 
@@ -332,8 +339,8 @@ export class TransformInteraction implements CanvasInteraction {
         : { x: 0, y: 0 };
 
       const override: NodeTransformOverride = {};
-      if (partial.x !== undefined) override.x = partial.x - offset.x;
-      if (partial.y !== undefined) override.y = partial.y - offset.y;
+      if (partial.x !== undefined) override.x = Math.round(partial.x - offset.x);
+      if (partial.y !== undefined) override.y = Math.round(partial.y - offset.y);
       if (partial.width !== undefined) override.width = partial.width;
       if (partial.height !== undefined) override.height = partial.height;
       if (partial.rotation !== undefined) override.rotation = partial.rotation;
