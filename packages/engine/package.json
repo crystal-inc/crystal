@@ -9,6 +9,7 @@
     "./geometry": "./src/geometry/index.ts",
     "./layout": "./src/layout/index.ts",
     "./nodes": "./src/nodes/index.ts",
+    "./nodes/text/schema": "./src/nodes/text/schema.ts",
     "./operations": "./src/operations/index.ts",
     "./paths": "./src/paths/index.ts",
     "./scene": "./src/scene/index.ts",
