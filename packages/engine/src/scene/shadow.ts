@@ -65,8 +65,11 @@ import {
   TRANSFORM_WIDTH,
   TRANSFORM_X,
   TRANSFORM_Y,
+  TEXT_AUTO_RESIZE,
+  TEXT_DOC,
+  TEXT_MAX_LINES,
+  TEXT_VERTICAL_ALIGN,
 } from './keys';
-import { TEXT_AUTO_RESIZE, TEXT_DOC, TEXT_MAX_LINES, TEXT_VERTICAL_ALIGN } from './SceneGraph';
 import { IS_DEV } from '../utils/env';
 
 /**
