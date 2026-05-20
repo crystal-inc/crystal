@@ -8,6 +8,7 @@ import {
   CONTAINER_LABEL_COLOR_DARK,
   CONTAINER_LABEL_GAP_PX,
   CONTAINER_LABEL_HOVER_ALPHA,
+  CONTAINER_LABEL_MIN_WIDTH_PX,
 } from '../config';
 import { computeContainerLabelLayout, eligibleForLabel, truncateToWidth } from './helpers/containerLabelLayout';
 import { getEffectiveWorldTransform, getEffectiveLocalSize } from '../core/effectiveTransform';
@@ -74,6 +75,12 @@ export class ContainerLabelRenderer extends BaseRenderer {
       );
       text.x = layout.x;
       text.y = layout.y;
+
+      if (layout.maxWidth < CONTAINER_LABEL_MIN_WIDTH_PX) {
+        text.visible = false;
+        continue;
+      }
+      text.visible = true;
 
       text.text = node.name;
       if (text.width > layout.maxWidth) {
