@@ -2,6 +2,7 @@ import type { INode } from 'svgson';
 import { cssToRgba } from '@repo/paint';
 import type { LinearGradientPaint, RadialGradientPaint, ColorStop } from '@repo/paint';
 import svgpath from 'svgpath';
+import { parseDeclarations } from './cssDeclarations';
 
 interface ElementBox {
   width: number;
@@ -27,12 +28,8 @@ function num(v: string | undefined, fallback: number): number {
 }
 
 function readStopAttr(stop: INode, key: string, fallback: string): string {
-  const inline = stop.attributes.style ?? '';
-  for (const pair of inline.split(';')) {
-    const [k, v] = pair.split(':').map((s) => s.trim());
-    if (k === key && v) return v;
-  }
-  return stop.attributes[key] ?? fallback;
+  const inline = parseDeclarations(stop.attributes.style);
+  return inline[key] ?? stop.attributes[key] ?? fallback;
 }
 
 function parseStops(node: INode, elementOpacity: number): ColorStop[] {
