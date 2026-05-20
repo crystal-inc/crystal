@@ -31,12 +31,13 @@ export function isMixed<T>(v: WithMixed<T> | undefined): v is typeof MIXED {
 }
 
 /**
- * Reduce `WithMixed<T> | undefined` to a concrete `T` for code paths that
- * cannot represent the MIXED state (single-selection inputs that haven't yet
- * been taught about it). Returns `fallback` when the value is `MIXED` or
- * `undefined`.
+ * Reduce a multi-selection read to a concrete `T` for code paths that cannot
+ * represent the MIXED state (single-selection inputs that haven't yet been
+ * taught about it). Returns `fallback` when the value is `MIXED` or
+ * `undefined`. The value parameter accepts the wider `T | symbol | undefined`
+ * shape that `commonOrMixed` returns; the symbol slot is what carries MIXED.
  */
-export function valueOrFallback<T>(v: WithMixed<T> | undefined, fallback: T): T {
+export function valueOrFallback<T>(v: T | symbol | undefined, fallback: T): T {
   if (v === undefined || v === MIXED) return fallback;
-  return v;
+  return v as T;
 }
