@@ -1,0 +1,254 @@
+import { describe, it, expect } from 'vitest';
+import { yXmlFragmentToProsemirrorJSON } from 'y-prosemirror';
+import { convertText } from '../convertText';
+import type { FigmaNodeChange } from '../parseFigFile';
+
+interface MarkAttrs { value?: unknown; variableRef?: unknown }
+interface MarkJson { type: string; attrs?: MarkAttrs }
+interface RunJson { type: 'text'; text?: string; marks?: MarkJson[] }
+interface ParagraphJson { type: 'paragraph'; attrs?: Record<string, unknown>; content?: RunJson[] }
+
+function getParagraph(node: ReturnType<typeof convertText>): ParagraphJson {
+  const json = yXmlFragmentToProsemirrorJSON(node.doc) as { content?: ParagraphJson[] };
+  const para = json.content?.[0];
+  expect(para?.type).toBe('paragraph');
+  return para!;
+}
+
+function getRunMarks(node: ReturnType<typeof convertText>): MarkJson[] {
+  const para = getParagraph(node);
+  const run = para.content?.[0];
+  return run?.marks ?? [];
+}
+
+function findMark(marks: MarkJson[], type: string): MarkAttrs | undefined {
+  return marks.find((m) => m.type === type)?.attrs;
+}
+
+function makeNode(overrides: Partial<FigmaNodeChange> = {}): FigmaNodeChange {
+  return {
+    type: 'TEXT',
+    textData: { characters: 'Hello' },
+    ...overrides,
+  } as FigmaNodeChange;
+}
+
+describe('convertText — autoResize 4-state mapping', () => {
+  it('maps NONE to fixed', () => {
+    expect(convertText(makeNode({ textAutoResize: 'NONE' })).autoResize).toBe('fixed');
+  });
+  it('maps HEIGHT to auto-height', () => {
+    expect(convertText(makeNode({ textAutoResize: 'HEIGHT' })).autoResize).toBe('auto-height');
+  });
+  it('maps WIDTH_AND_HEIGHT to auto-both', () => {
+    expect(convertText(makeNode({ textAutoResize: 'WIDTH_AND_HEIGHT' })).autoResize).toBe('auto-both');
+  });
+  it('maps TRUNCATE to fixed + textTruncation: "ending"', () => {
+    const t = convertText(makeNode({ textAutoResize: 'TRUNCATE' }));
+    expect(t.autoResize).toBe('fixed');
+    expect(t.textTruncation).toBe('ending');
+  });
+  it('defaults to fixed when textAutoResize is omitted', () => {
+    expect(convertText(makeNode()).autoResize).toBe('fixed');
+  });
+});
+
+describe('convertText — new container fields default sensibly when omitted', () => {
+  it('all booleans default false, textTruncation: "none", maxLines: null, leadingTrim: "none"', () => {
+    const t = convertText(makeNode());
+    expect(t.textTruncation).toBe('none');
+    expect(t.maxLines).toBeNull();
+    expect(t.leadingTrim).toBe('none');
+    expect(t.hangingPunctuation).toBe(false);
+    expect(t.hangingList).toBe(false);
+  });
+
+  it('honours explicit textTruncation ENDING even without TRUNCATE autoResize', () => {
+    const node = makeNode({ textAutoResize: 'NONE' }) as FigmaNodeChange;
+    (node as unknown as { textTruncation: string }).textTruncation = 'ENDING';
+    expect(convertText(node).textTruncation).toBe('ending');
+  });
+
+  it('clamps maxLines floor at 1 — values < 1 collapse to null', () => {
+    const okNode = makeNode() as FigmaNodeChange;
+    (okNode as unknown as { maxLines: number }).maxLines = 5;
+    expect(convertText(okNode).maxLines).toBe(5);
+
+    const zeroNode = makeNode() as FigmaNodeChange;
+    (zeroNode as unknown as { maxLines: number }).maxLines = 0;
+    expect(convertText(zeroNode).maxLines).toBeNull();
+  });
+
+  it('maps CAP_HEIGHT leadingTrim to cap-height', () => {
+    const node = makeNode() as FigmaNodeChange;
+    (node as unknown as { leadingTrim: string }).leadingTrim = 'CAP_HEIGHT';
+    expect(convertText(node).leadingTrim).toBe('cap-height');
+  });
+
+  it('passes through hangingPunctuation and hangingList when present', () => {
+    const node = makeNode() as FigmaNodeChange;
+    (node as unknown as { hangingPunctuation: boolean }).hangingPunctuation = true;
+    (node as unknown as { hangingList: boolean }).hangingList = true;
+    const t = convertText(node);
+    expect(t.hangingPunctuation).toBe(true);
+    expect(t.hangingList).toBe(true);
+  });
+});
+
+describe('convertText — paragraph attrs', () => {
+  it('paragraphSpacing and paragraphIndent default to 0', () => {
+    const para = getParagraph(convertText(makeNode()));
+    expect(para.attrs?.paragraphSpacing).toBe(0);
+    expect(para.attrs?.paragraphIndent).toBe(0);
+  });
+
+  it('honours paragraphIndent when provided on the source node', () => {
+    const node = makeNode() as FigmaNodeChange;
+    (node as unknown as { paragraphIndent: number }).paragraphIndent = 24;
+    const para = getParagraph(convertText(node));
+    expect(para.attrs?.paragraphIndent).toBe(24);
+  });
+
+  it('maps JUSTIFIED textAlignHorizontal to justify', () => {
+    const para = getParagraph(convertText(makeNode({ textAlignHorizontal: 'JUSTIFIED' })));
+    expect(para.attrs?.textAlign).toBe('justify');
+  });
+});
+
+describe('convertText — lineHeight unit union', () => {
+  it('maps PIXELS to { unit: "px", value }', () => {
+    const marks = getRunMarks(
+      convertText(makeNode({ lineHeight: { value: 24, units: 'PIXELS' } })),
+    );
+    expect(findMark(marks, 'lineHeight')?.value).toEqual({ unit: 'px', value: 24 });
+  });
+  it('maps PERCENT to { unit: "percent", value }', () => {
+    const marks = getRunMarks(
+      convertText(makeNode({ lineHeight: { value: 150, units: 'PERCENT' } })),
+    );
+    expect(findMark(marks, 'lineHeight')?.value).toEqual({ unit: 'percent', value: 150 });
+  });
+  it('defaults to { unit: "auto" } when lineHeight is absent', () => {
+    const marks = getRunMarks(convertText(makeNode()));
+    expect(findMark(marks, 'lineHeight')?.value).toEqual({ unit: 'auto' });
+  });
+});
+
+describe('convertText — letterSpacing unit union', () => {
+  it('maps PIXELS to { unit: "px", value }', () => {
+    const marks = getRunMarks(
+      convertText(makeNode({ letterSpacing: { value: 0.5, units: 'PIXELS' } })),
+    );
+    expect(findMark(marks, 'letterSpacing')?.value).toEqual({ unit: 'px', value: 0.5 });
+  });
+  it('maps PERCENT to { unit: "percent", value }', () => {
+    const marks = getRunMarks(
+      convertText(makeNode({ letterSpacing: { value: 5, units: 'PERCENT' } })),
+    );
+    expect(findMark(marks, 'letterSpacing')?.value).toEqual({ unit: 'percent', value: 5 });
+  });
+  it('defaults to { unit: "px", value: 0 } when letterSpacing is absent', () => {
+    const marks = getRunMarks(convertText(makeNode()));
+    expect(findMark(marks, 'letterSpacing')?.value).toEqual({ unit: 'px', value: 0 });
+  });
+});
+
+describe('convertText — textCase mapping', () => {
+  it.each([
+    ['UPPER', 'upper'],
+    ['LOWER', 'lower'],
+    ['TITLE', 'title'],
+    ['SMALL_CAPS', 'small-caps'],
+    ['SMALL_CAPS_FORCED', 'small-caps'],
+    ['ORIGINAL', 'none'],
+    [undefined, 'none'],
+  ])('maps %s to %s', (input, expected) => {
+    const marks = getRunMarks(
+      convertText(makeNode({ textCase: input as string | undefined })),
+    );
+    expect(findMark(marks, 'textCase')?.value).toBe(expected);
+  });
+
+  it('emits textCase mark, never the retired textTransform mark', () => {
+    const marks = getRunMarks(convertText(makeNode({ textCase: 'UPPER' })));
+    expect(marks.some((m) => m.type === 'textCase')).toBe(true);
+    expect(marks.some((m) => m.type === 'textTransform')).toBe(false);
+  });
+});
+
+describe('convertText — decoration sub-marks (only emitted when present)', () => {
+  it('omits sub-decoration marks when source has none', () => {
+    const marks = getRunMarks(convertText(makeNode()));
+    for (const subMark of [
+      'textDecorationStyle',
+      'textDecorationOffset',
+      'textDecorationThickness',
+      'textDecorationColor',
+      'textDecorationSkipInk',
+    ]) {
+      expect(marks.some((m) => m.type === subMark), subMark).toBe(false);
+    }
+  });
+
+  it('emits textDecorationStyle when source provides it', () => {
+    const node = makeNode() as FigmaNodeChange;
+    (node as unknown as { textDecorationStyle: string }).textDecorationStyle = 'WAVY';
+    const marks = getRunMarks(convertText(node));
+    expect(findMark(marks, 'textDecorationStyle')?.value).toBe('wavy');
+  });
+
+  it('emits textDecorationThickness and textDecorationOffset as numbers', () => {
+    const node = makeNode() as FigmaNodeChange;
+    (node as unknown as { textDecorationThickness: number }).textDecorationThickness = 2;
+    (node as unknown as { textDecorationOffset: number }).textDecorationOffset = 3;
+    const marks = getRunMarks(convertText(node));
+    expect(findMark(marks, 'textDecorationThickness')?.value).toBe(2);
+    expect(findMark(marks, 'textDecorationOffset')?.value).toBe(3);
+  });
+
+  it('emits textDecorationColor when source provides RGBA', () => {
+    const node = makeNode() as FigmaNodeChange;
+    (node as unknown as { textDecorationColor: { r: number; g: number; b: number; a: number } }).textDecorationColor = {
+      r: 1, g: 0, b: 0, a: 1,
+    };
+    const marks = getRunMarks(convertText(node));
+    expect(findMark(marks, 'textDecorationColor')?.value).toEqual({ r: 1, g: 0, b: 0, a: 1 });
+  });
+
+  it('emits textDecorationSkipInk as boolean', () => {
+    const node = makeNode() as FigmaNodeChange;
+    (node as unknown as { textDecorationSkipInk: boolean }).textDecorationSkipInk = false;
+    const marks = getRunMarks(convertText(node));
+    expect(findMark(marks, 'textDecorationSkipInk')?.value).toBe(false);
+  });
+});
+
+describe('convertText — hyperlink', () => {
+  it('omits hyperlink mark when source has none', () => {
+    const marks = getRunMarks(convertText(makeNode()));
+    expect(marks.some((m) => m.type === 'hyperlink')).toBe(false);
+  });
+
+  it('emits hyperlink for type URL', () => {
+    const node = makeNode() as FigmaNodeChange;
+    (node as unknown as { hyperlink: { type: string; url: string } }).hyperlink = {
+      type: 'URL',
+      url: 'https://example.com',
+    };
+    const marks = getRunMarks(convertText(node));
+    expect(findMark(marks, 'hyperlink')?.value).toEqual({
+      type: 'url',
+      value: 'https://example.com',
+    });
+  });
+
+  it('emits hyperlink for type NODE', () => {
+    const node = makeNode() as FigmaNodeChange;
+    (node as unknown as { hyperlink: { type: string; nodeID: string } }).hyperlink = {
+      type: 'NODE',
+      nodeID: 'node-123',
+    };
+    const marks = getRunMarks(convertText(node));
+    expect(findMark(marks, 'hyperlink')?.value).toEqual({ type: 'node', value: 'node-123' });
+  });
+});
