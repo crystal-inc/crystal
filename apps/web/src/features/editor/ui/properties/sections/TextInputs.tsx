@@ -13,6 +13,14 @@ import { getBindingForTarget } from '@/features/variables/shared/domain';
 import { VariableBindTrigger } from '@/features/variables/shared/components/VariableBindTrigger';
 import { useSceneStore } from '@/features/editor/core/stores/scene';
 import type { BindingTarget } from '@repo/engine/variables';
+import {
+  parseLineHeight,
+  formatLineHeight,
+  parseLetterSpacing,
+  formatLetterSpacing,
+  type LineHeightValue,
+  type LetterSpacingValue,
+} from '@repo/engine/nodes';
 
 const TEXT_DECORATION_OPTIONS = [
   { value: 'none', label: 'None' },
@@ -21,11 +29,12 @@ const TEXT_DECORATION_OPTIONS = [
   { value: 'underline-strike', label: 'Underline + Strike' },
 ];
 
-const TEXT_TRANSFORM_OPTIONS = [
+const TEXT_CASE_OPTIONS = [
   { value: 'none', label: 'None' },
-  { value: 'uppercase', label: 'Uppercase' },
-  { value: 'lowercase', label: 'Lowercase' },
-  { value: 'capitalize', label: 'Capitalize' },
+  { value: 'upper', label: 'Uppercase' },
+  { value: 'lower', label: 'Lowercase' },
+  { value: 'title', label: 'Title Case' },
+  { value: 'small-caps', label: 'Small Caps' },
 ];
 
 const AUTO_RESIZE_OPTIONS = [
@@ -89,7 +98,7 @@ export function TextInputs({ nodeId }: { nodeId: string }) {
   const {
     autoResize, verticalAlign, fontSize, fontWeight,
     lineHeight, textAlign, letterSpacing, paragraphSpacing,
-    textDecoration, textTransform,
+    textDecoration, textCase,
   } = result;
 
   const fontFamilyValue = fontFamily === MIXED ? '' : (fontFamily as string) ?? '';
@@ -148,17 +157,13 @@ export function TextInputs({ nodeId }: { nodeId: string }) {
           }}
         />
         <Properties.Grid>
-          {letterSpacing === MIXED ? (
-            <MixedNumberInput label="Letter" onCommit={(v) => { detach(LETTER_SPACING_TARGET); applyTextMark(nodeId, 'letterSpacing', v); }} />
-          ) : (
-            <PropertyInput
-              nodeId={nodeId}
-              target={LETTER_SPACING_TARGET}
-              label="Letter"
-              value={letterSpacing}
-              onChange={(v) => { detach(LETTER_SPACING_TARGET); applyTextMark(nodeId, 'letterSpacing', v); }}
-            />
-          )}
+          <LetterSpacingInput
+            letterSpacing={letterSpacing}
+            onCommit={(next) => {
+              detach(LETTER_SPACING_TARGET);
+              applyTextMark(nodeId, 'letterSpacing', next);
+            }}
+          />
           {paragraphSpacing === MIXED ? (
             <MixedNumberInput label="Paragraph" onCommit={(v) => { detach(PARAGRAPH_SPACING_TARGET); applyParagraphAttr(nodeId, 'paragraphSpacing', v); }} />
           ) : (
@@ -183,13 +188,13 @@ export function TextInputs({ nodeId }: { nodeId: string }) {
             options={selectOptions(TEXT_DECORATION_OPTIONS, textDecoration === MIXED)}
           />
           <Select
-            value={selectValue(textTransform)}
+            value={selectValue(textCase)}
             onChange={(v) => {
               if (v === MIXED_SENTINEL) return;
               detach(TEXT_CASE_TARGET);
-              applyTextMark(nodeId, 'textTransform', v);
+              applyTextMark(nodeId, 'textCase', v);
             }}
-            options={selectOptions(TEXT_TRANSFORM_OPTIONS, textTransform === MIXED)}
+            options={selectOptions(TEXT_CASE_OPTIONS, textCase === MIXED)}
           />
         </Properties.Grid>
         <Select
@@ -243,30 +248,30 @@ function MixedNumberInput({
   );
 }
 
-/** Line-height accepts a non-negative number (px) or the literal `"auto"`.
- *  Parses with a single `useDraftEditor` so transient garbage (`"1."`, `"1.x"`)
- *  doesn't snap the field to "auto" mid-typing — and so binding detach fires
- *  exactly once on commit instead of per keystroke.
- *  When lineHeight is MIXED, treats it as 'auto' and lets the placeholder carry intent. */
+/** Line-height accepts a non-negative number (px), `<n>%` (percent), or the
+ *  literal `"auto"`. Parses with a single `useDraftEditor` so transient garbage
+ *  (`"1."`, `"1.x"`) doesn't snap the field mid-typing — and so binding detach
+ *  fires exactly once on commit instead of per keystroke. When lineHeight is
+ *  MIXED, treats it as auto and lets the placeholder carry intent. */
 function LineHeightInput({
   lineHeight,
   onCommit,
 }: {
-  lineHeight: TextFieldValue<number | 'auto'>;
-  onCommit: (next: number | 'auto') => void;
+  lineHeight: TextFieldValue<LineHeightValue>;
+  onCommit: (next: LineHeightValue) => void;
 }) {
-  const externalValue: number | 'auto' = lineHeight === MIXED ? 'auto' : lineHeight;
   const isMixed = lineHeight === MIXED;
+  const externalValue: LineHeightValue = isMixed ? { unit: 'auto' } : lineHeight;
 
-  const { bindings } = useDraftEditor<number | 'auto', number | 'auto'>({
+  const { bindings } = useDraftEditor<LineHeightValue, LineHeightValue>({
     external: externalValue,
-    format: (v) => (isMixed ? '' : v === 'auto' ? 'auto' : String(v)),
-    parse: (input): ParseResult<number | 'auto'> => {
-      const trimmed = input.trim().toLowerCase();
-      if (trimmed === '' || trimmed === 'auto') return { ok: true, value: 'auto' };
-      const n = Number(trimmed);
-      if (!Number.isFinite(n) || n < 0) return { ok: false, error: `Expected a non-negative number or "auto"` };
-      return { ok: true, value: n };
+    format: (v) => (isMixed ? '' : formatLineHeight(v)),
+    parse: (input): ParseResult<LineHeightValue> => {
+      const parsed = parseLineHeight(input);
+      if (parsed === null) {
+        return { ok: false, error: 'Expected a non-negative number, "<n>%", or "auto"' };
+      }
+      return { ok: true, value: parsed };
     },
     onCommit,
   });
@@ -277,5 +282,49 @@ function LineHeightInput({
       {...bindings}
       className="flex-1 min-w-0 text-[11px] text-foreground-secondary bg-transparent border-none focus:outline-none"
     />
+  );
+}
+
+/** Letter-spacing accepts a number (px, negative allowed) or `<n>%` (percent,
+ *  negative allowed). Empty input commits as `0 px`. MIXED displays empty
+ *  string with "Mixed" placeholder. */
+function LetterSpacingInput({
+  letterSpacing,
+  onCommit,
+}: {
+  letterSpacing: TextFieldValue<LetterSpacingValue>;
+  onCommit: (next: LetterSpacingValue) => void;
+}) {
+  const isMixed = letterSpacing === MIXED;
+  const externalValue: LetterSpacingValue = isMixed
+    ? { unit: 'px', value: 0 }
+    : letterSpacing;
+
+  const { bindings } = useDraftEditor<LetterSpacingValue, LetterSpacingValue>({
+    external: externalValue,
+    format: (v) => (isMixed ? '' : formatLetterSpacing(v)),
+    parse: (input): ParseResult<LetterSpacingValue> => {
+      const parsed = parseLetterSpacing(input);
+      if (parsed === null) {
+        return { ok: false, error: 'Expected a number or "<n>%"' };
+      }
+      return { ok: true, value: parsed };
+    },
+    onCommit,
+  });
+
+  return (
+    <div
+      className="h-7 rounded-md px-2 flex items-center gap-1 text-[11px] text-foreground-secondary"
+      style={{ background: 'var(--panel-input-bg)', border: '0.5px solid rgba(0,0,0,0.03)' }}
+    >
+      <span className="text-foreground-muted shrink-0">Letter</span>
+      <input
+        type="text"
+        placeholder={isMixed ? 'Mixed' : ''}
+        {...bindings}
+        className="flex-1 min-w-0 bg-transparent border-none focus:outline-none text-right"
+      />
+    </div>
   );
 }
