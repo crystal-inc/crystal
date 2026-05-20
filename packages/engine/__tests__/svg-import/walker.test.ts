@@ -51,14 +51,15 @@ describe('walker — groups', () => {
     expect((groupFrame as any)._children).toHaveLength(1);
     const path = (groupFrame as any)._children[0];
     expect(path.type).toBe('path');
-    // Path vertices are localized to the path's transform AABB. World position
-    // of vertex N = transform.x + vertices[N].x.
-    const t = path.components.transform;
+    // World position is the sum across the hierarchy: groupFrame → path →
+    // vertex. Each level's transform is local to its parent.
+    const gt = groupFrame.components.transform;
+    const pt = path.components.transform;
     const verts = path.components.path.subPaths[0].vertices;
-    expect(t.x + verts[0].x).toBe(50);
-    expect(t.y + verts[0].y).toBe(50);
-    expect(t.x + verts[1].x).toBe(60);
-    expect(t.y + verts[1].y).toBe(50);
+    expect(gt.x + pt.x + verts[0].x).toBe(50);
+    expect(gt.y + pt.y + verts[0].y).toBe(50);
+    expect(gt.x + pt.x + verts[1].x).toBe(60);
+    expect(gt.y + pt.y + verts[1].y).toBe(50);
   });
 
   it('nested groups compose transforms', async () => {
@@ -70,11 +71,17 @@ describe('walker — groups', () => {
       </g>
     </svg>`;
     const { tree } = await parseSvg(svg);
-    const path = (((tree as any)._children[0] as any)._children[0] as any)._children[0];
-    const t = path.components.transform;
+    const outer = (tree as any)._children[0];
+    const inner = (outer as any)._children[0];
+    const path = (inner as any)._children[0];
     const verts = path.components.path.subPaths[0].vertices;
-    expect(t.x + verts[0].x).toBe(10);
-    expect(t.y + verts[0].y).toBe(20);
+    // World position = outer.transform + inner.transform + path.transform + vertex.
+    const wx = outer.components.transform.x + inner.components.transform.x
+      + path.components.transform.x + verts[0].x;
+    const wy = outer.components.transform.y + inner.components.transform.y
+      + path.components.transform.y + verts[0].y;
+    expect(wx).toBe(10);
+    expect(wy).toBe(20);
   });
 });
 
