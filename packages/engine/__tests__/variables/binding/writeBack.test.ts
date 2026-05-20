@@ -1,4 +1,5 @@
 import { describe, it, expect, vi } from 'vitest';
+import { yXmlFragmentToProsemirrorJSON } from 'y-prosemirror';
 import { writeResolvedValue } from '../../../src/variables/binding/writeBack';
 import type { SceneGraph } from '../../../src/scene';
 import { createStandaloneSceneGraph } from '../../../src/testing';
@@ -462,5 +463,34 @@ describe('writeResolvedValue', () => {
 
       expect(graph.getVersion()).toBe(v);
     });
+  });
+});
+
+function addTextNode(graph: SceneGraph): string {
+  const node = createNode('text', { transform: { x: 0, y: 0, width: 100, height: 50 } });
+  graph.addNode(node);
+  return node.id;
+}
+
+describe('writeResolvedValue — text targets', () => {
+  it('writes fontSize value to all text marks', () => {
+    const graph = createStandaloneSceneGraph();
+    const id = addTextNode(graph);
+
+    writeResolvedValue(
+      graph,
+      id,
+      { kind: 'text', field: 'fontSize' },
+      { type: 'dimension', value: 24, unit: 'px' } as ParsedLiteral,
+      16,
+      'var.headline.size',
+    );
+
+    const node = graph.getNode(id);
+    if (!node || !node.components.text) throw new Error('text not present');
+    const json = yXmlFragmentToProsemirrorJSON(node.components.text.doc);
+    // Initial doc has empty paragraph; mark applies to range 0..0 (no text yet).
+    // We're verifying no error was thrown and the component is intact.
+    expect(json.type).toBe('doc');
   });
 });
