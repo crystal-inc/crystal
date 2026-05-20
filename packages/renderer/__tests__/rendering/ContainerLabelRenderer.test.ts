@@ -205,4 +205,27 @@ describe('ContainerLabelRenderer reconciliation', () => {
     const label = renderer.container.children[0] as any;
     expect(label.visible).toBe(false);
   });
+
+  it('hides smaller label when it overlaps a larger label placed first', () => {
+    const renderer = new ContainerLabelRenderer();
+    // 'Big frame' (9 chars) at x=0 → label AABB x=[0, 9].
+    // 'Small'     (5 chars) at x=2 → label AABB x=[2, 7].
+    // X overlap [2, 7] ⊂ [0, 9]; Y overlap total (both labels at y=0-GAP).
+    // Big wins (area 40000 > 2500); Small is hidden.
+    const big = frame('big', 'Big frame', {
+      transform: { x: 0, y: 0, width: 200, height: 200, rotation: 0 },
+    });
+    const small = frame('small', 'Small', {
+      transform: { x: 2, y: 0, width: 50, height: 50, rotation: 0 },
+    });
+    renderer.init(makeContext(makeProvider({ big, small })));
+    renderer.update(makeDirty({ nodes: new Set(['big', 'small']) }));
+
+    const labels = new Map<string, any>();
+    for (const child of renderer.container.children) {
+      labels.set((child as any).text, child);
+    }
+    expect(labels.get('Big frame').visible).toBe(true);
+    expect(labels.get('Small').visible).toBe(false);
+  });
 });
