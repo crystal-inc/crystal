@@ -64,6 +64,7 @@ const LINE_HEIGHT_TARGET: BindingTarget = { kind: 'text', field: 'lineHeight' };
 const LETTER_SPACING_TARGET: BindingTarget = { kind: 'text', field: 'letterSpacing' };
 const TEXT_DECORATION_TARGET: BindingTarget = { kind: 'text', field: 'textDecoration' };
 const PARAGRAPH_SPACING_TARGET: BindingTarget = { kind: 'text', field: 'paragraphSpacing' };
+const TEXT_CASE_TARGET: BindingTarget = { kind: 'text', field: 'textCase' };
 
 /** Displays font family, size, weight, and line height inputs for a text node. */
 export function TextInputs({ nodeId }: { nodeId: string }) {
@@ -185,6 +186,7 @@ export function TextInputs({ nodeId }: { nodeId: string }) {
             value={selectValue(textTransform)}
             onChange={(v) => {
               if (v === MIXED_SENTINEL) return;
+              detach(TEXT_CASE_TARGET);
               applyTextMark(nodeId, 'textTransform', v);
             }}
             options={selectOptions(TEXT_TRANSFORM_OPTIONS, textTransform === MIXED)}
