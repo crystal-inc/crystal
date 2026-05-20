@@ -1,7 +1,6 @@
-import { screenToWorld, getParentWorldOffset, screenDistanceToWorld } from '@repo/engine/geometry';
-import { findFrameAtPoint } from '@repo/engine/scene';
+import { screenToWorld, screenDistanceToWorld } from '@repo/engine/geometry';
 import { createImageNode } from '@repo/engine/nodes';
-import { attachTransientChildren } from '@repo/engine/svg-import';
+import { insertAtWorldPoint } from '@repo/engine/operations';
 import type { EngineContext } from '../../core/EnginePlugin';
 import type { InteractionMode } from '../../types';
 import { BaseInputHandler } from '../InteractionLayer';
@@ -130,44 +129,19 @@ export class ClipboardHandler extends BaseInputHandler {
     const maxSize = screenDistanceToWorld(DEFAULT_IMAGE_SIZE_PX, viewport);
     const node = createImageNode(src, naturalWidth, naturalHeight, worldX, worldY, maxSize);
 
-    // Insert into frame if applicable
-    const graph = state.getGraph();
-    const frameId = findFrameAtPoint(graph, worldX, worldY);
-
-    if (frameId) {
-      const offset = getParentWorldOffset(graph, frameId);
-      const t = node.components.transform;
-      const adjusted = {
-        ...node,
-        components: {
-          ...node.components,
-          transform: { ...t, x: t.x - offset.x, y: t.y - offset.y },
-        },
-      };
-      state.addNode(adjusted, frameId);
-    } else {
-      state.addNode(node);
-    }
-
-    state.select([node.id]);
+    await state.commit('Drop image', () => {
+      insertAtWorldPoint(state.getGraph(), node, worldX, worldY);
+      state.select([node.id]);
+    });
   }
 
   private async placeSvgText(svgText: string, worldX: number, worldY: number): Promise<void> {
     const { parseSvg } = await import('@repo/engine/svg-import');
     const { tree } = await parseSvg(svgText, { fontResolver: this.context.fontResolver });
-    const root = {
-      ...tree,
-      components: { ...tree.components, transform: { ...tree.components.transform, x: worldX, y: worldY } },
-    };
-    (root as { _children?: unknown })._children = (tree as { _children?: unknown })._children;
     const state = this.context.state;
     await state.commit('Paste SVG', () => {
-      const graph = state.getGraph();
-      const frameId = findFrameAtPoint(graph, worldX, worldY);
-      if (frameId) state.addNode(root, frameId);
-      else state.addNode(root);
-      attachTransientChildren(graph, root, root.id);
-      state.select([root.id]);
+      insertAtWorldPoint(state.getGraph(), tree, worldX, worldY);
+      state.select([tree.id]);
     });
   }
 
@@ -175,24 +149,10 @@ export class ClipboardHandler extends BaseInputHandler {
     const svgText = await file.text();
     const { parseSvg } = await import('@repo/engine/svg-import');
     const { tree } = await parseSvg(svgText, { fontResolver: this.context.fontResolver });
-
-    const root = {
-      ...tree,
-      components: {
-        ...tree.components,
-        transform: { ...tree.components.transform, x: worldX, y: worldY },
-      },
-    };
-    (root as { _children?: unknown })._children = (tree as { _children?: unknown })._children;
-
     const state = this.context.state;
     await state.commit('Drop SVG', () => {
-      const graph = state.getGraph();
-      const frameId = findFrameAtPoint(graph, worldX, worldY);
-      if (frameId) state.addNode(root, frameId);
-      else state.addNode(root);
-      attachTransientChildren(graph, root, root.id);
-      state.select([root.id]);
+      insertAtWorldPoint(state.getGraph(), tree, worldX, worldY);
+      state.select([tree.id]);
     });
   }
 
