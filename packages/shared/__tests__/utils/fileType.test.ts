@@ -92,15 +92,44 @@ describe('looksLikeSvgMarkup', () => {
     expect(looksLikeSvgMarkup('   \n  <svg/>')).toBe(true);
   });
 
+  it('tolerates UTF-8 BOM (some editors prefix it)', () => {
+    expect(looksLikeSvgMarkup('\uFEFF<svg/>')).toBe(true);
+  });
+
+  it('accepts XML declaration before the root', () => {
+    // Inkscape / Illustrator default save format.
+    expect(looksLikeSvgMarkup('<?xml version="1.0"?><svg/>')).toBe(true);
+    expect(looksLikeSvgMarkup('<?xml version="1.0" encoding="UTF-8"?>\n<svg/>')).toBe(true);
+  });
+
+  it('accepts DOCTYPE before the root', () => {
+    expect(looksLikeSvgMarkup('<!DOCTYPE svg PUBLIC "-//W3C//DTD SVG 1.1//EN" "...">\n<svg/>')).toBe(true);
+  });
+
+  it('accepts XML declaration + DOCTYPE + whitespace combo', () => {
+    expect(
+      looksLikeSvgMarkup(
+        '\uFEFF<?xml version="1.0"?>\n<!DOCTYPE svg PUBLIC "..." "...">\n  <svg xmlns="..."></svg>',
+      ),
+    ).toBe(true);
+  });
+
+  it('accepts both `<svg>` and `<svg ...>` and self-closing variants', () => {
+    expect(looksLikeSvgMarkup('<svg>')).toBe(true);
+    expect(looksLikeSvgMarkup('<svg viewBox="0 0 1 1">')).toBe(true);
+    expect(looksLikeSvgMarkup('<svg/>')).toBe(true);
+    expect(looksLikeSvgMarkup('<svg\n  xmlns="...">')).toBe(true);
+  });
+
   it('rejects HTML / non-SVG content', () => {
     expect(looksLikeSvgMarkup('<html><body>…')).toBe(false);
     expect(looksLikeSvgMarkup('plain text')).toBe(false);
     expect(looksLikeSvgMarkup('')).toBe(false);
   });
 
-  it('rejects XML declaration without an <svg> root (we sniff the root only)', () => {
-    // Real-world SVG files often start with `<?xml ... ?>` — those need a more
-    // expensive parse to detect. We only catch the common drag-and-paste case.
-    expect(looksLikeSvgMarkup('<?xml version="1.0"?><svg/>')).toBe(false);
+  it('rejects look-alike tag names', () => {
+    // <svg must be followed by whitespace, `>`, or `/` — `<svgfoo>` isn't SVG.
+    expect(looksLikeSvgMarkup('<svgfoo>')).toBe(false);
+    expect(looksLikeSvgMarkup('<svgical>')).toBe(false);
   });
 });

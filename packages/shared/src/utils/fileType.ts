@@ -33,7 +33,18 @@ export function isRasterImageFile(file: File): boolean {
   return isImageFile(file) && !isSvgFile(file);
 }
 
-/** Inline SVG markup pasted as text (`<svg …>…</svg>`). */
+/**
+ * Inline SVG markup pasted as text. Tolerates the prolog the real world
+ * actually emits — BOM, leading whitespace, optional XML declaration
+ * (`<?xml …?>`), optional DOCTYPE — and then expects `<svg` followed by
+ * whitespace, `>`, or `/` (so `<svgfoo>` doesn't match).
+ *
+ * The shape of the regex matches what editors save: e.g. Inkscape /
+ * Illustrator SVG files start with `<?xml version="1.0" …?>\n<svg …>`,
+ * which the previous naive `text.trimStart().startsWith('<svg')` rejected.
+ */
+const SVG_PROLOG_RE = /^[\s\uFEFF]*(?:<\?xml[^?]*\?>\s*)?(?:<!DOCTYPE[^>]*>\s*)?<svg[\s>/]/;
+
 export function looksLikeSvgMarkup(text: string): boolean {
-  return text.trimStart().startsWith('<svg');
+  return SVG_PROLOG_RE.test(text);
 }
