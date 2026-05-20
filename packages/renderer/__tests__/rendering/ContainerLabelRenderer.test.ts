@@ -103,11 +103,21 @@ function makeProvider(nodes: Record<string, any>, viewport = { x: 0, y: 0, scale
 }
 
 function makeContext(state: CanvasStateProvider) {
+  const stub = state as any;
   return {
     layers: { background: new MockContainer(), content: new MockContainer(), ui: new MockContainer() },
     state,
     presence: { getLocalPresence: () => null, getRemotePresences: () => new Map() },
-    worldTransformCache: { get: () => null, set: () => {}, reset: () => {} },
+    worldTransformCache: {
+      get: (_g: unknown, id: string) => {
+        const node = stub.getGraph().getNode(id);
+        if (!node) return null;
+        const t = node.components.transform;
+        return { x: t.x, y: t.y, rotation: t.rotation, scaleX: 1, scaleY: 1 };
+      },
+      set: () => {},
+      reset: () => {},
+    },
   } as any;
 }
 
