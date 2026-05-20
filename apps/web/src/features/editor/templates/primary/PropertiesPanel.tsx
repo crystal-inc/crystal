@@ -90,7 +90,7 @@ export function PrimaryPropertiesPanel() {
       <ComponentSection nodeId={node.id} />
       <TransformInputs nodeId={node.id} />
       <LayoutChildInputs nodeId={node.id} />
-      {hasFill(node) && <FillInputs nodeId={node.id} />}
+      {hasFill(node) && <FillInputs ids={[node.id]} />}
       {hasStroke(node) && <StrokeInputs nodeId={node.id} />}
       {hasCornerRadius(node) && <CornerRadiusInputs ids={[node.id]} />}
       {hasText(node) && <TextInputs ids={[node.id]} />}

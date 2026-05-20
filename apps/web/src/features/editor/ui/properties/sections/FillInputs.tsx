@@ -11,13 +11,21 @@ import { BLEND_OPTIONS } from '@/features/editor/core/constants';
 import { useStableTargetKey } from '@/features/variables/shared/hooks';
 import type { BindingTarget } from '@repo/engine/variables';
 
-export function FillInputs({ nodeId }: { nodeId: string }) {
-  const { fills, addFill, removeFill, updateFill, toggleFillVisibility } = useFill(nodeId);
+export function FillInputs({ ids }: { ids: readonly string[] }) {
+  const { fills, addFill, removeFill, updateFill, toggleFillVisibility } = useFill(ids);
+  // PaintRow's variable-binding plumbing requires a single nodeId. Multi
+  // selection currently hides that plumbing (no detach button); the underlying
+  // doc.atomic write still fans out to all ids via the hook.
+  const nodeId = ids.length === 1 ? ids[0] : '';
 
   return (
     <Properties.Section
       label="Fill"
-      action={<IconButton icon={Plus} variant="compact" size={12} onClick={addFill} />}
+      action={
+        ids.length === 1 ? (
+          <IconButton icon={Plus} variant="compact" size={12} onClick={addFill} />
+        ) : null
+      }
     >
       <Properties.Stack gap="1">
         {fills.map((fill, i) => (
@@ -29,7 +37,7 @@ export function FillInputs({ nodeId }: { nodeId: string }) {
             onOpacityChange={(opacity) => updateFill(i, { opacity })}
             onBlendModeChange={(blendMode) => updateFill(i, { blendMode })}
             onToggleVisibility={() => toggleFillVisibility(i)}
-            onRemove={() => removeFill(i)}
+            onRemove={ids.length === 1 ? () => removeFill(i) : () => {}}
             onPickColor={(color) => updateFill(i, { paint: { type: 'solid', color } })}
           />
         ))}
