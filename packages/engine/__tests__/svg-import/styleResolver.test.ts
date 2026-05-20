@@ -68,4 +68,18 @@ describe('resolveStyle', () => {
     expect(resolveStyle({ 'text-anchor': 'end' }, {}).textAnchor).toBe('end');
     expect(resolveStyle({ 'text-anchor': 'bogus' }, {}).textAnchor).toBe('start');
   });
+
+  it('font-family strips quotes from the primary entry', () => {
+    expect(resolveStyle({ 'font-family': '"Bebas Neue"' }, {}).fontFamily).toBe('Bebas Neue');
+    expect(resolveStyle({ style: 'font-family: \'Bebas Neue\'' }, {}).fontFamily).toBe('Bebas Neue');
+  });
+
+  it('font-family picks the primary real family from a fallback chain', () => {
+    expect(resolveStyle({ 'font-family': '"Bebas Neue", Arial, sans-serif' }, {}).fontFamily).toBe('Bebas Neue');
+    expect(resolveStyle({ 'font-family': 'sans-serif, "Bebas Neue"' }, {}).fontFamily).toBe('Bebas Neue');
+  });
+
+  it('font-family preserves generic when nothing else is declared', () => {
+    expect(resolveStyle({ 'font-family': 'serif' }, {}).fontFamily).toBe('serif');
+  });
 });
