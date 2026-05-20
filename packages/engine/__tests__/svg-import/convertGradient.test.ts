@@ -66,4 +66,22 @@ describe('convertRadialGradient', () => {
     expect(paint!.radius.x).toBeCloseTo(0.5, 2);
     expect(paint!.stops).toHaveLength(2);
   });
+
+  it('applies gradientTransform translate in objectBoundingBox space', () => {
+    // cx=0.5, cy=0.5 + translate(0.2, 0.3) → centre at 0.7, 0.8 (still in 0-1).
+    const node = defNode(`<svg><defs><radialGradient id="g" gradientTransform="translate(0.2 0.3)"><stop offset="0" stop-color="red"/><stop offset="1" stop-color="blue"/></radialGradient></defs></svg>`);
+    const paint = convertRadialGradient(node, { width: 100, height: 100 }, 1);
+    expect(paint!.center.x).toBeCloseTo(0.7, 5);
+    expect(paint!.center.y).toBeCloseTo(0.8, 5);
+  });
+
+  it('applies gradientTransform translate in userSpaceOnUse + normalises', () => {
+    // cx=50, cy=50 in user units + translate(20, 30) → user-space (70, 80),
+    // normalised against 100×100 bbox → 0.7, 0.8.
+    const node = defNode(`<svg><defs><radialGradient id="g" cx="50" cy="50" r="25" gradientUnits="userSpaceOnUse" gradientTransform="translate(20 30)"><stop offset="0" stop-color="red"/><stop offset="1" stop-color="blue"/></radialGradient></defs></svg>`);
+    const paint = convertRadialGradient(node, { width: 100, height: 100 }, 1);
+    expect(paint!.center.x).toBeCloseTo(0.7, 5);
+    expect(paint!.center.y).toBeCloseTo(0.8, 5);
+    expect(paint!.radius.x).toBeCloseTo(0.25, 5);
+  });
 });
