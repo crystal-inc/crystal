@@ -26,8 +26,12 @@ export class KeyboardHandler extends BaseInputHandler {
     super.init(context);
 
     this.unsubscribe = context.keyboard.onKeydown((e: KeyboardEvent) => {
-      const tag = (e.target as HTMLElement)?.tagName;
+      const target = e.target as HTMLElement | null;
+      const tag = target?.tagName;
       if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+      // PM's contenteditable DIV has tagName 'DIV' but is a text-editing
+      // surface — structural check catches it regardless of editingState sync.
+      if (target?.isContentEditable) return;
 
       const editingState = context.state.getEditingState();
       if (editingState.nodeId) return;
