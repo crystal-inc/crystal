@@ -7,32 +7,13 @@ import { SVG_MIME, isSvgFile, isImageFile, isImageMime, looksLikeSvgMarkup } fro
 import type { EngineContext } from '../../core/EnginePlugin';
 import type { InteractionMode } from '../../types';
 import { BaseInputHandler } from '../InteractionLayer';
-import { pasteNodeIds } from '../../shortcuts/actions';
+import { pasteNodeIds, setInternalClipboard, getInternalClipboard } from '../../shortcuts/actions';
 
 const DEFAULT_IMAGE_SIZE_PX = 400;
 
-/**
- * Marker attribute that identifies HTML clipboard content as having been
- * written by our own copy handler. The browser sniffs `text/html` regardless
- * of source, so the marker is how we tell "user just copied a canvas node"
- * apart from "user pasted some HTML from a web page".
- *
- * Mirrors Figma's approach (their HTML has `data-metadata` + `data-buffer`
- * attributes carrying base64-encoded Kiwi payloads). We carry just the
- * node ids — cross-session paste isn't a goal yet, and ids work for the
- * single-document case.
- */
-const CLIPBOARD_MARKER_ATTR = 'data-glaze-clipboard';
-const CLIPBOARD_MARKER_RE = new RegExp(`${CLIPBOARD_MARKER_ATTR}="([^"]+)"`);
-
-interface InternalClipboardPayload {
-  source: 'glaze';
-  nodeIds: string[];
-}
-
 /** Normalised drop / paste payload — produced by detection, consumed by placement. */
 type Payload =
-  | { kind: 'internal'; nodeIds: string[] }
+  | { kind: 'internal'; nodeIds: readonly string[] }
   | { kind: 'svg-text'; text: string }
   | { kind: 'svg-file'; file: File }
   | { kind: 'image-file'; file: File };
@@ -61,32 +42,18 @@ function getImageDimensions(file: File): Promise<{ width: number; height: number
   });
 }
 
-/** Try to read our internal-paste marker out of `text/html` clipboard content. */
-function readInternalMarker(html: string): InternalClipboardPayload | null {
-  const match = html.match(CLIPBOARD_MARKER_RE);
-  if (!match) return null;
-  try {
-    const decoded = atob(match[1]!);
-    const parsed = JSON.parse(decoded) as Partial<InternalClipboardPayload>;
-    if (parsed.source === 'glaze' && Array.isArray(parsed.nodeIds)) {
-      return { source: 'glaze', nodeIds: parsed.nodeIds.filter((id): id is string => typeof id === 'string') };
-    }
-  } catch {
-    // fall through
-  }
-  return null;
-}
-
 /**
- * Detect a payload from clipboard items. Priority order:
- *   1. our own internal marker in `text/html` (canvas node copy)
- *   2. inline SVG markup pasted as text (`text/plain` / `text/html` `<svg…`)
- *   3. SVG file in the clipboard
- *   4. any other image file
+ * Detect a payload from the OS clipboard items. Order:
+ *   1. inline SVG markup pasted as text (text/plain or text/html starting with `<svg…>`)
+ *   2. SVG file in the clipboard (image/svg+xml)
+ *   3. any other image file
  *
- * Whatever the user copied most recently is what's in the system clipboard;
- * detection order determines what wins on ties (e.g. our HTML marker beats
- * a fallback `text/plain` we wrote alongside it).
+ * Returns `null` when nothing usable is present — the caller then falls
+ * back to the in-memory internal clipboard (canvas-node copy). That
+ * fallback is the "newer wins" pivot: an external copy populates the OS
+ * clipboard so this function returns non-null and we paste external; a
+ * canvas copy actively clears the OS clipboard so this returns null and
+ * we paste internal.
  */
 async function detectPaste(items: DataTransferItemList): Promise<Payload | null> {
   // DataTransferItem objects are only valid during the synchronous part of
@@ -94,13 +61,13 @@ async function detectPaste(items: DataTransferItemList): Promise<Payload | null>
   // them and subsequent `.getAsString` / `.getAsFile` / `.type` reads return
   // empty/null. Capture everything we might need in one synchronous pass,
   // *then* await.
-  const stringReads: { type: string; promise: Promise<string> }[] = [];
+  const stringReads: Promise<string>[] = [];
   let svgFile: File | null = null;
   let imgFile: File | null = null;
   for (const item of Array.from(items)) {
     if (item.kind === 'string') {
       if (item.type === 'text/plain' || item.type === 'text/html') {
-        stringReads.push({ type: item.type, promise: new Promise<string>((res) => item.getAsString(res)) });
+        stringReads.push(new Promise<string>((res) => item.getAsString(res)));
       }
     } else if (item.kind === 'file') {
       const f = item.getAsFile();
@@ -110,16 +77,7 @@ async function detectPaste(items: DataTransferItemList): Promise<Payload | null>
     }
   }
 
-  const texts = await Promise.all(stringReads.map((r) => r.promise));
-
-  // 1. Internal marker in any HTML text wins outright.
-  for (let i = 0; i < texts.length; i++) {
-    if (stringReads[i]!.type !== 'text/html') continue;
-    const marker = readInternalMarker(texts[i]!);
-    if (marker) return { kind: 'internal', nodeIds: marker.nodeIds };
-  }
-
-  // 2. Inline SVG markup — accepts text/plain or text/html.
+  const texts = await Promise.all(stringReads);
   for (const text of texts) {
     if (looksLikeSvgMarkup(text)) return { kind: 'svg-text', text };
   }
@@ -128,9 +86,8 @@ async function detectPaste(items: DataTransferItemList): Promise<Payload | null>
   // (see TODO in @repo/engine/svg-import walker.ts case 'text'), any
   // remaining non-empty `text` here should produce a `kind: 'text'`
   // payload that emits an engine `text` node at the drop point. Until
-  // then we drop plain-text pastes silently — the alternative would be
-  // to outline glyphs the way the SVG <text> path did, which we just
-  // tore out.
+  // then we drop plain-text pastes — they fall through to the internal
+  // clipboard fallback in onPaste.
 
   if (svgFile) return { kind: 'svg-file', file: svgFile };
   if (imgFile) return { kind: 'image-file', file: imgFile };
@@ -166,21 +123,28 @@ export class ClipboardHandler extends BaseInputHandler {
       if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
       const { selectedIds } = context.state.getSelection();
       if (selectedIds.size === 0) return;
-      const data: InternalClipboardPayload = { source: 'glaze', nodeIds: [...selectedIds] };
-      const encoded = btoa(JSON.stringify(data));
-      // `<meta>` is innocuous when pasted into a rich-text target — no
-      // visible content. The marker travels in the attribute.
-      const html = `<meta ${CLIPBOARD_MARKER_ATTR}="${encoded}">`;
+
+      // Save IDs to the in-memory clipboard, then wipe the OS clipboard:
+      // overwriting it with an empty text/plain entry ensures the *next*
+      // paste sees "nothing external" and falls back to internalClipboard.
+      // Without this, an earlier external copy would still be visible in
+      // the OS clipboard and shadow the canvas copy on paste.
+      //
+      // TODO(text-node / svg-export): replace the empty setData with the
+      // actual content users would expect to paste into another app:
+      //   - single text node selected → setData('text/plain', node.text.content)
+      //   - any other selection      → setData('text/html', svgExport(selection))
+      // Both let Cmd+V outside our app yield something meaningful.
+      setInternalClipboard([...selectedIds]);
       e.preventDefault();
-      e.clipboardData?.setData('text/html', html);
-      e.clipboardData?.setData('text/plain', `Glaze: ${selectedIds.size} node(s) copied`);
+      e.clipboardData?.setData('text/plain', '');
     };
 
     this.onPaste = async (e: ClipboardEvent): Promise<void> => {
       if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
       const items = e.clipboardData?.items;
-      if (!items) return;
-      const payload = await detectPaste(items);
+      const externalPayload = items ? await detectPaste(items) : null;
+      const payload: Payload | null = externalPayload ?? this.internalPayload();
       if (!payload) return;
       e.preventDefault();
       try {
@@ -211,6 +175,11 @@ export class ClipboardHandler extends BaseInputHandler {
     window.addEventListener('paste', this.onPaste);
     context.canvas.addEventListener('drop', this.onDrop);
     context.canvas.addEventListener('dragover', this.onDragOver);
+  }
+
+  private internalPayload(): Payload | null {
+    const ids = getInternalClipboard();
+    return ids.length > 0 ? { kind: 'internal', nodeIds: ids } : null;
   }
 
   /**
