@@ -32,7 +32,7 @@ const CSS_GENERIC_FAMILIES = new Set([
  *   2. Fallback chains — `"Custom", Arial, sans-serif` → `Custom` (we want
  *      the intended font, not the fallback the browser would render with).
  *   3. Generic families — `sans-serif` alone returns `sans-serif`, but in a
- *      mixed list the genericsare skipped in favour of a real family.
+ *      mixed list the generics are skipped in favour of a real family.
  *
  * Returns the `fallback` argument when the value is empty / undefined or
  * contains only empty entries.
