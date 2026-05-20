@@ -64,7 +64,7 @@ describe('insertAtWorldPoint', () => {
     expect(seen).toEqual([frame.id]);
   });
 
-  it('attaches transient _children to the inserted root', () => {
+  it('attaches transient _children to the inserted root with fresh ids', () => {
     const graph = createStandaloneSceneGraph();
     const parent = createNode('frame', { transform: { x: 0, y: 0, width: 10, height: 10 } });
     const child = createNode('rect', { transform: { x: 1, y: 1, width: 5, height: 5 } });
@@ -72,10 +72,18 @@ describe('insertAtWorldPoint', () => {
 
     insertAtWorldPoint(graph, parent, 0, 0);
 
-    expect(graph.getNode(child.id)).toBeDefined();
-    expect(graph.getParent(child.id)?.id).toBe(parent.id);
-    // Transient field should be cleaned up.
+    // A child is attached under parent, but with a fresh id — the input
+    // `child` is a clone-source and stays untouched. Look it up via the
+    // parent's children, not by the source id.
+    const inserted = graph.getChildren(parent.id);
+    expect(inserted).toHaveLength(1);
+    expect(inserted[0]!.id).not.toBe(child.id);
+    expect(inserted[0]!.type).toBe('rect');
+    expect(inserted[0]!.components.transform).toMatchObject({ x: 1, y: 1, width: 5, height: 5 });
+    // The transient field on the input is cleaned up.
     expect((parent as { _children?: unknown })._children).toBeUndefined();
+    // The source child wasn't added to the graph under its original id.
+    expect(graph.getNode(child.id)).toBeUndefined();
   });
 
   it('skipTransientChildren option leaves _children untouched', () => {
@@ -90,7 +98,7 @@ describe('insertAtWorldPoint', () => {
     expect((parent as { _children?: unknown })._children).toEqual([child]);
   });
 
-  it('attaches deeply nested transient _children recursively', () => {
+  it('attaches deeply nested transient _children recursively (each level cloned)', () => {
     const graph = createStandaloneSceneGraph();
     const root = createNode('frame', { transform: { x: 0, y: 0, width: 100, height: 100 } });
     const groupL1 = createNode('frame', { transform: { x: 0, y: 0, width: 50, height: 50 } });
@@ -102,14 +110,54 @@ describe('insertAtWorldPoint', () => {
 
     insertAtWorldPoint(graph, root, 0, 0);
 
-    // All four nodes should be in the graph, parent links chained correctly.
+    // Root stays at its original id (caller-owned). Descendants are clones.
     expect(graph.getNode(root.id)).toBeDefined();
-    expect(graph.getNode(groupL1.id)).toBeDefined();
-    expect(graph.getNode(groupL2.id)).toBeDefined();
-    expect(graph.getNode(leaf.id)).toBeDefined();
-    expect(graph.getParent(groupL1.id)?.id).toBe(root.id);
-    expect(graph.getParent(groupL2.id)?.id).toBe(groupL1.id);
-    expect(graph.getParent(leaf.id)?.id).toBe(groupL2.id);
+    const [insertedL1] = graph.getChildren(root.id);
+    expect(insertedL1!.id).not.toBe(groupL1.id);
+    expect(insertedL1!.type).toBe('frame');
+    const [insertedL2] = graph.getChildren(insertedL1!.id);
+    expect(insertedL2!.id).not.toBe(groupL2.id);
+    const [insertedLeaf] = graph.getChildren(insertedL2!.id);
+    expect(insertedLeaf!.id).not.toBe(leaf.id);
+    expect(insertedLeaf!.type).toBe('rect');
+    // Parent links chain through the clones.
+    expect(graph.getParent(insertedL1!.id)?.id).toBe(root.id);
+    expect(graph.getParent(insertedL2!.id)?.id).toBe(insertedL1!.id);
+    expect(graph.getParent(insertedLeaf!.id)?.id).toBe(insertedL2!.id);
+    // Source descendants stay out of the graph.
+    expect(graph.getNode(groupL1.id)).toBeUndefined();
+    expect(graph.getNode(groupL2.id)).toBeUndefined();
+    expect(graph.getNode(leaf.id)).toBeUndefined();
+  });
+
+  it('clones the transient subtree per call — re-inserting the same source children does not crash on duplicate ids', () => {
+    // This is the high-risk scenario Copilot flagged on PR #10: parser
+    // output held in caller state (`pendingDrop.payload.tree`) can be
+    // passed to insertAtWorldPoint more than once before the state clears
+    // — a quick double-click on the placement overlay, an AI bridge
+    // retry, etc. Without per-call cloning the second pass would call
+    // `graph.addNode` with ids already present in the graph and crash.
+    const graph = createStandaloneSceneGraph();
+    const sharedChild = createNode('rect', { transform: { x: 1, y: 1, width: 5, height: 5 } });
+
+    const firstParent = createNode('frame', { transform: { x: 0, y: 0, width: 10, height: 10 } });
+    (firstParent as { _children?: unknown })._children = [sharedChild];
+    insertAtWorldPoint(graph, firstParent, 0, 0);
+
+    const secondParent = createNode('frame', { transform: { x: 0, y: 0, width: 10, height: 10 } });
+    (secondParent as { _children?: unknown })._children = [sharedChild];
+    // World (1000, 1000) is well outside firstParent's (0,0)→(10,10) bounds,
+    // so secondParent lands at root next to it.
+    expect(() => insertAtWorldPoint(graph, secondParent, 1000, 1000)).not.toThrow();
+
+    // Both inserts produced a distinct child under their respective parents.
+    const a = graph.getChildren(firstParent.id);
+    const b = graph.getChildren(secondParent.id);
+    expect(a).toHaveLength(1);
+    expect(b).toHaveLength(1);
+    expect(a[0]!.id).not.toBe(b[0]!.id);
+    expect(a[0]!.id).not.toBe(sharedChild.id);
+    expect(b[0]!.id).not.toBe(sharedChild.id);
   });
 
   it('handles a node with no _children field at all (most common case)', () => {
