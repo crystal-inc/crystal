@@ -46,16 +46,33 @@ function getImageDimensions(file: File): Promise<{ width: number; height: number
  *   3. any other image file
  */
 async function detectPaste(items: DataTransferItemList): Promise<Payload | null> {
+  // DataTransferItem objects are only valid during the synchronous part of
+  // the paste event dispatch — once we `await`, the browser invalidates
+  // them and subsequent `.getAsString` / `.getAsFile` / `.type` reads return
+  // empty/null. Capture everything we might need in one synchronous pass,
+  // *then* await.
+  const stringReads: Promise<string>[] = [];
+  let svgFile: File | null = null;
+  let imgFile: File | null = null;
   for (const item of Array.from(items)) {
-    if (item.kind !== 'string') continue;
-    if (item.type !== 'text/plain' && item.type !== 'text/html') continue;
-    const text = await new Promise<string>((res) => item.getAsString(res));
+    if (item.kind === 'string') {
+      if (item.type === 'text/plain' || item.type === 'text/html') {
+        stringReads.push(new Promise<string>((res) => item.getAsString(res)));
+      }
+    } else if (item.kind === 'file') {
+      const f = item.getAsFile();
+      if (!f) continue;
+      if (item.type === SVG_MIME) svgFile ??= f;
+      else if (isImageMime(item.type)) imgFile ??= f;
+    }
+  }
+
+  const texts = await Promise.all(stringReads);
+  for (const text of texts) {
     if (looksLikeSvgMarkup(text)) return { kind: 'svg-text', text };
   }
-  const svg = Array.from(items).find((i) => i.kind === 'file' && i.type === SVG_MIME)?.getAsFile();
-  if (svg) return { kind: 'svg-file', file: svg };
-  const img = Array.from(items).find((i) => i.kind === 'file' && isImageMime(i.type))?.getAsFile();
-  if (img) return { kind: 'image-file', file: img };
+  if (svgFile) return { kind: 'svg-file', file: svgFile };
+  if (imgFile) return { kind: 'image-file', file: imgFile };
   return null;
 }
 
