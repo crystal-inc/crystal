@@ -47,4 +47,32 @@ describe('convertPathD', () => {
     expect(result.subPaths[0]!.vertices).toHaveLength(2);
     expect(result.subPaths[0]!.vertices[1]).toMatchObject({ x: 5, y: 10 });
   });
+
+  it('parses Q (quadratic) by upgrading to cubic with 2/3 conversion', () => {
+    const result = convertPathD('M 0 0 Q 5 10 10 0', '');
+    expect(result.subPaths).toHaveLength(1);
+    const verts = result.subPaths[0]!.vertices;
+    expect(verts).toHaveLength(2);
+    // First vertex should carry an outgoing handle (Q's first cubic CP)
+    expect(verts[0]!.handleOut).not.toBeNull();
+    // Second vertex should carry an incoming handle
+    expect(verts[1]!.handleIn).not.toBeNull();
+    // Approximate position check: 2/3 from anchor to quadratic control
+    expect(verts[0]!.handleOut!.x).toBeCloseTo((2 / 3) * 5, 2);
+    expect(verts[0]!.handleOut!.y).toBeCloseTo((2 / 3) * 10, 2);
+  });
+
+  it('handles multiple closed subpaths in one d-string', () => {
+    const result = convertPathD('M 0 0 L 10 0 Z M 20 0 L 30 0 Z', '');
+    expect(result.subPaths).toHaveLength(2);
+    expect(result.subPaths[0]!.closed).toBe(true);
+    expect(result.subPaths[1]!.closed).toBe(true);
+    expect(result.subPaths[1]!.vertices[0]).toMatchObject({ x: 20, y: 0 });
+  });
+
+  it('preserves an unclosed subpath at the tail', () => {
+    const result = convertPathD('M 0 0 L 10 0', '');
+    expect(result.subPaths).toHaveLength(1);
+    expect(result.subPaths[0]!.closed).toBe(false);
+  });
 });
