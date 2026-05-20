@@ -1,31 +1,11 @@
 import type { InsertNodeAtPointInput, OperationResult } from '@repo/workspace/surface';
-import type { NodeId, BaseNode } from '@repo/engine/nodes';
-import type { SceneGraph } from '@repo/engine/scene';
+import type { NodeId } from '@repo/engine/nodes';
 import { findFrameAtPoint } from '@repo/engine/scene';
 import { getParentWorldOffset } from '@repo/engine/geometry';
+import { attachTransientChildren } from '@repo/engine/svg-import';
 import { requireGraph } from '@/features/editor/core/stores/scene';
 import { getCurrentDoc } from '@/features/editor/core/engine/currentDoc';
 import { _insertNode } from './insertNode';
-
-/**
- * Recursively attach transient `_children` emitted by the SVG parser.
- * Each child is added directly to the graph (preserving its id), then
- * its own `_children` are walked the same way. The `_children` field is
- * deleted after processing so it doesn't leak into the persisted graph.
- */
-function attachTransientChildren(
-  graph: SceneGraph,
-  parentNode: Partial<BaseNode> & { type: BaseNode['type'] },
-  parentId: string,
-): void {
-  const transient = (parentNode as { _children?: BaseNode[] })._children;
-  if (!transient || transient.length === 0) return;
-  for (const child of transient) {
-    graph.addNode(child, parentId);
-    attachTransientChildren(graph, child, child.id);
-  }
-  delete (parentNode as { _children?: unknown })._children;
-}
 
 /**
  * Internal logic for insertNodeAtPoint — pure work, no atomic boundary.
