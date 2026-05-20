@@ -103,4 +103,15 @@ describe('resolveStyle', () => {
   it('font-family preserves generic when nothing else is declared', () => {
     expect(resolveStyle({ 'font-family': 'serif' }, {}).fontFamily).toBe('serif');
   });
+
+  it('currentColor follows the full cascade (inline > attr > stylesheet > inherited > default)', () => {
+    // The presentation attribute path was already supported.
+    expect(resolveStyle({ color: 'red' }, {}).currentColor).toBe('red');
+    // Stylesheet-set `color` now also feeds currentColor.
+    expect(resolveStyle({}, {}, { color: 'blue' }).currentColor).toBe('blue');
+    // Inline `style="color: …"` wins over the stylesheet rule.
+    expect(resolveStyle({ style: 'color: green' }, {}, { color: 'blue' }).currentColor).toBe('green');
+    // Inherited from the parent chain — children seed `inherited.currentColor`.
+    expect(resolveStyle({}, { currentColor: 'magenta' }).currentColor).toBe('magenta');
+  });
 });
