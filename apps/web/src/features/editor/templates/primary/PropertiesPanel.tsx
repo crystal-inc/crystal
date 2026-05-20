@@ -88,7 +88,7 @@ export function PrimaryPropertiesPanel() {
     <Properties.Stack>
       <NodeNameInput nodeId={node.id} />
       <ComponentSection nodeId={node.id} />
-      <TransformInputs nodeId={node.id} />
+      <TransformInputs ids={[node.id]} />
       <LayoutChildInputs ids={[node.id]} />
       {hasFill(node) && <FillInputs ids={[node.id]} />}
       {hasStroke(node) && <StrokeInputs ids={[node.id]} />}
