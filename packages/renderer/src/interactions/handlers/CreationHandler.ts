@@ -176,8 +176,9 @@ export class CreationHandler extends BaseInputHandler {
     // Drag happened — finalize. The drag threshold already guaranteed a real
     // drag (not a click), so no size check is needed.
     if (getEditingConfigByType(this.config.type).textEditable) {
-      console.log('[text-create] drag-create: setting autoResize=auto-height + finalizing');
-      this.context.state.updateComponent(this.createdNodeId, 'text', { autoResize: 'auto-height' });
+      // drag-create locks the box size to what the user drew.
+      console.log('[text-create] drag-create: setting autoResize=fixed + finalizing');
+      this.context.state.updateComponent(this.createdNodeId, 'text', { autoResize: 'fixed' });
       this.finalizeText();
     } else {
       this.finalize();
