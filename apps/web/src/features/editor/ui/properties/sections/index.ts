@@ -1,6 +1,5 @@
 export { NodeNameInput } from './NodeNameInput';
 export { FramePresetsGrid } from './FramePresetsGrid';
-export { MultiSelectionInfo } from './MultiSelectionInfo';
 export { TransformInputs } from './TransformInputs';
 export { FillInputs } from './FillInputs';
 export { StrokeInputs } from './StrokeInputs';
