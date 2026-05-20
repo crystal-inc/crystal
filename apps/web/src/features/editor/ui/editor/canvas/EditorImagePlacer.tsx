@@ -7,10 +7,9 @@ import { readFileAsDataURL, getImageDimensions } from '@/shared/utils/image';
 import { toWorldPoint, buildImageNode } from './imageNode';
 import { insertNodeAtPoint } from '@/features/editor/core/operations/insertNodeAtPoint';
 import { useKeyDown } from '@repo/shared/react';
+import { createInterFontResolver } from '@/features/editor/core/svg/fontResolver';
 
-// TODO(svg-import): replace with createInterFontResolver from core/svg/fontResolver after Task 11.
-// Temporary stub until Task 11 implements the real font resolver.
-const fontResolver: (family: string) => Promise<ArrayBuffer | null> = async () => null;
+const fontResolver = createInterFontResolver();
 
 /** Image / SVG placement workflow — file picker + click-to-place. */
 export function EditorImagePlacer() {
