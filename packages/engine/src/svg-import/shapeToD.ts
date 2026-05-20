@@ -23,6 +23,10 @@ export function shapeToD(tag: string, attrs: Attrs): string | null {
       const y = num(attrs, 'y');
       const w = num(attrs, 'width');
       const h = num(attrs, 'height');
+      // Per SVG spec, negative width/height makes the rect invalid; zero
+      // size renders nothing. Drop both so the importer doesn't add
+      // invisible degenerate paths to the tree (matches circle/ellipse).
+      if (w <= 0 || h <= 0) return null;
       const rx0 = attrs.rx !== undefined ? num(attrs, 'rx') : NaN;
       const ry0 = attrs.ry !== undefined ? num(attrs, 'ry') : NaN;
       const rx = Number.isFinite(rx0) ? rx0 : Number.isFinite(ry0) ? ry0 : 0;
