@@ -1,8 +1,10 @@
 import { describe, it, expect } from 'vitest';
 import {
   computeContainerLabelLayout,
+  eligibleForLabel,
   truncateToWidth,
 } from '../../../src/rendering/helpers/containerLabelLayout';
+import type { BaseNode } from '@repo/engine/nodes';
 
 const VIEWPORT_ID = { x: 0, y: 0, scale: 1 } as const;
 
@@ -53,5 +55,81 @@ describe('truncateToWidth', () => {
     // Strict-`<` early-return: `'hello'` (length 5) at budget 5 goes into the
     // truncate path → first 2 chars + '...' = 'he...'.
     expect(truncateToWidth('hello', 5, measure, '...')).toBe('he...');
+  });
+});
+
+function makeGraph(nodes: Record<string, BaseNode>) {
+  return {
+    getParent: (id: string) => {
+      const n = nodes[id];
+      if (!n || n.parentId === null) return null;
+      return nodes[n.parentId] ?? null;
+    },
+  };
+}
+
+function makeNode(partial: Partial<BaseNode> & { id: string; type: BaseNode['type']; }): BaseNode {
+  return {
+    name: partial.id,
+    parentId: null,
+    components: {
+      transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
+      appearance: { opacity: 1, visible: true, locked: false, blendMode: 'normal' },
+      ...partial.components,
+    },
+    ...partial,
+  } as BaseNode;
+}
+
+describe('eligibleForLabel', () => {
+  it('returns true for a visible frame', () => {
+    const node = makeNode({ id: 'f', type: 'frame', components: {
+      transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
+      appearance: { opacity: 1, visible: true, locked: false, blendMode: 'normal' },
+      children: { clipContent: true },
+    } });
+    expect(eligibleForLabel(node, makeGraph({ f: node }))).toBe(true);
+  });
+
+  it('returns false for a primitive (rect)', () => {
+    const node = makeNode({ id: 'r', type: 'rect' });
+    expect(eligibleForLabel(node, makeGraph({ r: node }))).toBe(false);
+  });
+
+  it('returns false for a hidden frame', () => {
+    const node = makeNode({ id: 'f', type: 'frame', components: {
+      transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
+      appearance: { opacity: 1, visible: false, locked: false, blendMode: 'normal' },
+      children: { clipContent: true },
+    } });
+    expect(eligibleForLabel(node, makeGraph({ f: node }))).toBe(false);
+  });
+
+  it('returns true for a component set', () => {
+    const set = makeNode({ id: 's', type: 'frame', components: {
+      transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
+      appearance: { opacity: 1, visible: true, locked: false, blendMode: 'normal' },
+      children: { clipContent: false },
+      componentSet: { defaultVariantId: 'v' },
+      component: { isComponent: true },
+    } });
+    expect(eligibleForLabel(set, makeGraph({ s: set }))).toBe(true);
+  });
+
+  it('returns false for a variant (child of a component set)', () => {
+    const set = makeNode({ id: 's', type: 'frame', parentId: null, components: {
+      transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
+      appearance: { opacity: 1, visible: true, locked: false, blendMode: 'normal' },
+      children: { clipContent: false },
+      componentSet: { defaultVariantId: 'v' },
+      component: { isComponent: true },
+    } });
+    const variant = makeNode({ id: 'v', type: 'frame', parentId: 's', components: {
+      transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
+      appearance: { opacity: 1, visible: true, locked: false, blendMode: 'normal' },
+      children: { clipContent: true },
+      component: { isComponent: true },
+    } });
+    expect(eligibleForLabel(variant, makeGraph({ s: set, v: variant }))).toBe(false);
   });
 });

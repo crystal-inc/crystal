@@ -1,4 +1,9 @@
 import { getRotatedCornersWorld, type ViewportState } from '@repo/engine/geometry';
+import { getParentingConfig, hasComponent, type BaseNode } from '@repo/engine/nodes';
+
+interface GraphShim {
+  getParent(id: string): BaseNode | null;
+}
 
 export interface LabelAnchor {
   x: number;
@@ -60,4 +65,19 @@ export function truncateToWidth(
     }
   }
   return text.slice(0, lo) + ellipsis;
+}
+
+/**
+ * Returns true when this node should receive a container label.
+ * Eligible: frame or section, visible, and not a variant inside a component set.
+ */
+export function eligibleForLabel(node: BaseNode, graph: GraphShim): boolean {
+  if (!getParentingConfig(node).acceptsChildren) return false;
+  if (node.components.appearance.visible === false) return false;
+
+  if (hasComponent(node, 'component') && !hasComponent(node, 'componentSet')) {
+    const parent = graph.getParent(node.id);
+    if (parent && hasComponent(parent, 'componentSet')) return false;
+  }
+  return true;
 }
