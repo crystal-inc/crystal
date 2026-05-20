@@ -125,15 +125,16 @@ function ActiveTextEditor({ nodeId }: { nodeId: string }) {
 // Root overlay (always rendered, gated on editing state)
 // ---------------------------------------------------------------------------
 
-export function TextEditorOverlay() {
-  const nodeId = useEditingStore((s) => s.nodeId);
-  const node = useSceneNode(nodeId ?? '');
+/**
+ * Inner gate — only rendered when nodeId is a non-null string, so
+ * useSceneNode is never subscribed to the empty-string sentinel.
+ */
+function TextEditorOverlayInner({ nodeId }: { nodeId: string }) {
+  const node = useSceneNode(nodeId);
 
   // Only mount for text nodes — other edit states (path editing, etc.) must
   // not trigger the PM overlay.
-  const isTextNode = !!node?.components.text;
-
-  if (!nodeId || !isTextNode) return null;
+  if (!node?.components.text) return null;
 
   return (
     <>
@@ -152,4 +153,12 @@ export function TextEditorOverlay() {
       <ActiveTextEditor nodeId={nodeId} />
     </>
   );
+}
+
+export function TextEditorOverlay() {
+  const nodeId = useEditingStore((s) => s.nodeId);
+
+  if (!nodeId) return null;
+
+  return <TextEditorOverlayInner nodeId={nodeId} />;
 }

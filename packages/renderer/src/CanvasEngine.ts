@@ -8,8 +8,7 @@ import { SystemLayer } from './systems/SystemLayer';
 import { InteractionLayer } from './interactions/InteractionLayer';
 import { RenderingLayer } from './rendering/RenderingLayer';
 import { clearPatternCache } from './shapes/BaseShape';
-import type { EnginePlugin } from './core/EnginePlugin';
-import { TextEditingManager } from './interactions/TextEditingManager';
+import type { EnginePlugin, TextEditingShim } from './core/EnginePlugin';
 import { WorldTransformCache } from '@repo/engine/geometry';
 
 // Maximize bezier curve tessellation quality for smooth squircle corners.
@@ -21,7 +20,7 @@ export class CanvasEngine {
   private rafId: number | null = null;
   private dirtyTracker: DirtyTracker | null = null;
   private plugins = new Map<string, EnginePlugin>();
-  private textEditing: TextEditingManager | null = null;
+  private textEditing: TextEditingShim | null = null;
   private resizeObserver: ResizeObserver | null = null;
   private container: HTMLDivElement | null = null;
   private destroyed = false;
@@ -103,26 +102,22 @@ export class CanvasEngine {
     // Phase 4 bridge: the old textarea-based TextEditingManager is replaced by
     // the React PM overlay in apps/web. We install a thin shim here that
     // forwards the two state-mutating calls to the CanvasStateProvider and
-    // stubs the cursor/metrics methods that the PM overlay now owns.
-    // Phase 7 deletes TextEditingManager and replaces this shim with a
-    // typed interface on EngineContext.
-    this.textEditing = {
+    // stubs the pointer/metrics methods that the PM overlay now owns.
+    // Phase 7 deletes TextEditingManager and replaces this shim with the
+    // PM overlay surface — only TextEditingShim in EnginePlugin.ts needs updating.
+    const shim: TextEditingShim = {
       enterEditing: (nodeId: string) => this.context!.state.enterEditing(nodeId),
       exitEditing: () => this.context!.state.exitEditing(),
-      handlePointerDown: () => {},
-      handlePointerDrag: () => {},
+      handlePointerDown: (_worldX: number, _worldY: number) => {},
+      handlePointerDrag: (_worldX: number, _worldY: number) => {},
       handlePointerUp: () => {},
-      handleDoubleClickWord: () => {},
-      handleTripleClick: () => {},
-      pollAutoResize: () => {},
+      handleDoubleClickWord: (_worldX: number, _worldY: number) => {},
+      handleTripleClick: (_worldX: number, _worldY: number) => {},
+      pollAutoResize: (_dirtyNodeIds: Set<string>) => {},
+      resizeToFit: (_nodeId: string) => {},
       destroy: () => {},
-      // Remaining getters/methods from TextEditingManager that other call sites
-      // may reference — stubbed until Phase 7 removes the class entirely.
-      get isEditing() { return false; },
-      get editingNodeId() { return null; },
-      getMetrics: () => null,
-      resizeToFit: () => {},
-    } as unknown as TextEditingManager;
+    };
+    this.textEditing = shim;
     this.context.textEditing = this.textEditing;
 
     this.systems.initAll(this.context);
