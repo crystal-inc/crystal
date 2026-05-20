@@ -1,5 +1,11 @@
 const INTER_CSS_URL = 'https://fonts.googleapis.com/css2?family=Inter:wght@400&display=swap';
 
+let _shared: FontResolver | null = null;
+export function getSharedInterFontResolver(): FontResolver {
+  if (!_shared) _shared = createInterFontResolver();
+  return _shared;
+}
+
 export type FontResolver = (family: string) => Promise<ArrayBuffer | null>;
 
 /**

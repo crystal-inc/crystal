@@ -7,9 +7,9 @@ import { readFileAsDataURL, getImageDimensions } from '@/shared/utils/image';
 import { toWorldPoint, buildImageNode } from './imageNode';
 import { insertNodeAtPoint } from '@/features/editor/core/operations/insertNodeAtPoint';
 import { useKeyDown } from '@repo/shared/react';
-import { createInterFontResolver } from '@/features/editor/core/svg/fontResolver';
+import { getSharedInterFontResolver } from '@/features/editor/core/svg/fontResolver';
 
-const fontResolver = createInterFontResolver();
+const fontResolver = getSharedInterFontResolver();
 
 /** Image / SVG placement workflow — file picker + click-to-place. */
 export function EditorImagePlacer() {
