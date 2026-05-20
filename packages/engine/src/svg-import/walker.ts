@@ -177,10 +177,10 @@ function bboxOfSubPaths(subPaths: SubPath[]): { width: number; height: number } 
   let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
   for (const sp of subPaths) {
     for (const v of sp.vertices) {
-      if (v.x < minX) minX = v.x;
-      if (v.x > maxX) maxX = v.x;
-      if (v.y < minY) minY = v.y;
-      if (v.y > maxY) maxY = v.y;
+      minX = Math.min(minX, v.x);
+      maxX = Math.max(maxX, v.x);
+      minY = Math.min(minY, v.y);
+      maxY = Math.max(maxY, v.y);
     }
   }
   if (!Number.isFinite(minX)) return { width: 0, height: 0 };

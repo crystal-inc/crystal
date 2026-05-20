@@ -50,6 +50,11 @@ function parseStops(node: INode, elementOpacity: number): ColorStop[] {
   return stops;
 }
 
+/** Divide guarding against a degenerate (zero-size) element bbox. */
+function safeDiv(a: number, b: number): number {
+  return b === 0 ? 0.5 : a / b;
+}
+
 export function convertLinearGradient(
   node: INode,
   elementBox: ElementBox,
@@ -62,23 +67,15 @@ export function convertLinearGradient(
   const x2 = num(node.attributes.x2, gradientUnits === 'objectBoundingBox' ? 1 : 0);
   const y2 = num(node.attributes.y2, 0);
 
-  // Convert to absolute user space coords for angle math.
-  let p1x = x1;
-  let p1y = y1;
-  let p2x = x2;
-  let p2y = y2;
-  if (gradientUnits === 'objectBoundingBox') {
-    p1x *= elementBox.width;
-    p1y *= elementBox.height;
-    p2x *= elementBox.width;
-    p2y *= elementBox.height;
-  }
-
+  // In objectBoundingBox, coords are 0-1 relative to the element; scale up so
+  // the angle math operates in user-space pixels. userSpaceOnUse coords are
+  // already in user-space.
+  const sx = gradientUnits === 'objectBoundingBox' ? elementBox.width  : 1;
+  const sy = gradientUnits === 'objectBoundingBox' ? elementBox.height : 1;
   const gradTransform = node.attributes.gradientTransform ?? '';
-  const p1 = applyTransformToPoint(gradTransform, p1x, p1y);
-  const p2 = applyTransformToPoint(gradTransform, p2x, p2y);
-  const angleRad = Math.atan2(p2.y - p1.y, p2.x - p1.x);
-  const angle = (angleRad * 180) / Math.PI;
+  const p1 = applyTransformToPoint(gradTransform, x1 * sx, y1 * sy);
+  const p2 = applyTransformToPoint(gradTransform, x2 * sx, y2 * sy);
+  const angle = (Math.atan2(p2.y - p1.y, p2.x - p1.x) * 180) / Math.PI;
 
   const stops = parseStops(node, elementOpacity);
   if (stops.length === 0) return undefined;
@@ -96,22 +93,20 @@ export function convertRadialGradient(
   const cy = num(node.attributes.cy, gradientUnits === 'objectBoundingBox' ? 0.5 : elementBox.height / 2);
   const r = num(node.attributes.r, gradientUnits === 'objectBoundingBox' ? 0.5 : Math.min(elementBox.width, elementBox.height) / 2);
 
-  // Normalize to 0-1 against element bounds (engine RadialGradientPaint expects normalized).
-  let centerX = cx;
-  let centerY = cy;
-  let radiusX = r;
-  let radiusY = r;
+  // Engine `RadialGradientPaint` expects center/radius normalised to 0-1 against
+  // the element bounds. objectBoundingBox coords already are; userSpaceOnUse
+  // needs transform + division.
   if (gradientUnits === 'userSpaceOnUse') {
     const gradTransform = node.attributes.gradientTransform ?? '';
-    const transformed = applyTransformToPoint(gradTransform, cx, cy);
-    centerX = elementBox.width === 0 ? 0.5 : transformed.x / elementBox.width;
-    centerY = elementBox.height === 0 ? 0.5 : transformed.y / elementBox.height;
-    radiusX = elementBox.width === 0 ? 0.5 : r / elementBox.width;
-    radiusY = elementBox.height === 0 ? 0.5 : r / elementBox.height;
+    const t = applyTransformToPoint(gradTransform, cx, cy);
+    const center = { x: safeDiv(t.x, elementBox.width), y: safeDiv(t.y, elementBox.height) };
+    const radius = { x: safeDiv(r, elementBox.width),   y: safeDiv(r, elementBox.height) };
+    const stops = parseStops(node, elementOpacity);
+    if (stops.length === 0) return undefined;
+    return { type: 'radial-gradient', stops, center, radius };
   }
 
   const stops = parseStops(node, elementOpacity);
   if (stops.length === 0) return undefined;
-
-  return { type: 'radial-gradient', stops, center: { x: centerX, y: centerY }, radius: { x: radiusX, y: radiusY } };
+  return { type: 'radial-gradient', stops, center: { x: cx, y: cy }, radius: { x: r, y: r } };
 }
