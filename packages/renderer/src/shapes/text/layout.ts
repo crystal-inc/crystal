@@ -1,45 +1,22 @@
 import * as Y from 'yjs';
 import { yXmlFragmentToProsemirrorJSON } from 'y-prosemirror';
-import { listPrefixFor } from './listRendering';
 import type {
   LayoutLine,
   LayoutOptions,
   LayoutResult,
-  LetterSpacingValue,
   LineHeightValue,
   TextAlign,
-  TextCase,
-  TextDecoration,
 } from './types';
-import { resolveLetterSpacing, resolveLineHeight } from './measure';
-import { wrapRunsIntoLines, type UnwrappedRun } from './wrap';
+import { resolveLineHeight } from './measure';
+import { wrapRunsIntoLines } from './wrap';
 import { computeAlignmentOffset, computeJustifySlack } from './align';
 import { applyTruncation } from './truncate';
 import { applyVerticalAlign } from './verticalAlign';
+import { collectParagraphs, type Block } from './layoutInternals/collectParagraphs';
+import { computeListInfo } from './layoutInternals/computeListInfo';
+import { extractRuns } from './layoutInternals/extractRuns';
 
 export type { LayoutOptions, LayoutResult, LayoutLine, LayoutRun } from './types';
-
-type Block = {
-  type: string;
-  attrs?: Record<string, unknown>;
-  content?: Block[];
-  text?: string;
-  marks?: { type: string; attrs?: Record<string, unknown> }[];
-};
-
-interface ParagraphCollect {
-  block: Block;
-  ancestors: Block[];
-  paragraphIndex: number;
-  /** True if this paragraph is the first child paragraph of its list_item (if any). */
-  isFirstParagraphInListItem: boolean;
-  /**
-   * PM document position where this paragraph's *content* begins — i.e. the
-   * position just after the paragraph's opening token. A text run starting at
-   * the very first character of the paragraph has `pmStart === pmContentStart`.
-   */
-  pmContentStart: number;
-}
 
 /**
  * Walk a PM doc tree, group text-runs into lines respecting paragraph attrs,
@@ -197,163 +174,12 @@ export function layoutTextDoc(fragment: Y.XmlFragment, options: LayoutOptions): 
     0,
   );
 
-  // Apply alignment offsets directly to runs is unnecessary — TextShape reads
-  // textAlign + paragraphIndent + listIndent + justifySlack and positions runs
-  // at emit time. We do however precompute the alignment offset for callers
-  // that don't want to redo it. We surface it via line.justifySlack for
-  // 'justify' and rely on the renderer for left/center/right.
-
   return {
     lines,
     width: maxLineWidth,
     height: totalHeight,
     truncated: truncationResult.truncated,
   };
-}
-
-function collectParagraphs(root: Block): ParagraphCollect[] {
-  const out: ParagraphCollect[] = [];
-  let paragraphIndex = 0;
-  // `pmCursor` tracks the PM document position at the current walk step.
-  // Position 0 is inside the doc node, just before its first child — PM
-  // positions are relative to the doc's content, so we don't count the doc's
-  // open/close tokens. Every other block contributes +1 for its open token
-  // before recursing, +1 for its close token after, and text nodes contribute
-  // text.length (no structural tokens).
-  let pmCursor = 0;
-  const walk = (node: Block, ancestors: Block[]): void => {
-    const isDoc = ancestors.length === 0 && node.type === 'doc';
-    if (!isDoc) pmCursor += 1; // enter this block
-    if (node.type === 'text') {
-      pmCursor += (node.text ?? '').length;
-      return;
-    }
-    const isListItem = node.type === 'list_item';
-    let firstParagraphSeen = false;
-    for (const child of node.content ?? []) {
-      if (child.type === 'paragraph') {
-        // Paragraph opens here — content starts one past the open token.
-        pmCursor += 1; // paragraph open
-        out.push({
-          block: child,
-          ancestors: [...ancestors, node],
-          paragraphIndex,
-          isFirstParagraphInListItem: isListItem && !firstParagraphSeen,
-          pmContentStart: pmCursor,
-        });
-        firstParagraphSeen = true;
-        paragraphIndex++;
-        // Account for the paragraph's text content + close token without
-        // re-emitting it: each text child advances by text.length and the
-        // close adds +1.
-        for (const inline of child.content ?? []) {
-          if (inline.type === 'text') {
-            pmCursor += (inline.text ?? '').length;
-          } else {
-            // Non-text inline (e.g. future inline blocks) — treat as opaque
-            // with size 1 to stay aligned with PM's leaf-node convention.
-            pmCursor += 1;
-          }
-        }
-        pmCursor += 1; // paragraph close
-      } else {
-        walk(child, [...ancestors, node]);
-      }
-    }
-    if (!isDoc) pmCursor += 1; // exit this block
-  };
-  walk(root, []);
-  return out;
-}
-
-interface ListInfo {
-  prefix: { glyph: string; indent: number };
-  indent: number;
-  listSpacing: number;
-  isFirstItemInList: boolean;
-}
-
-function computeListInfo(ancestors: Block[]): ListInfo | null {
-  const parentListItem = [...ancestors].reverse().find((a) => a.type === 'list_item');
-  const parentList = [...ancestors]
-    .reverse()
-    .find((a) => a.type === 'bullet_list' || a.type === 'ordered_list');
-  if (!parentListItem || !parentList) return null;
-
-  const siblings = parentList.content ?? [];
-  const itemIndex = siblings.indexOf(parentListItem);
-  const level =
-    ancestors.filter((a) => a.type === 'bullet_list' || a.type === 'ordered_list').length - 1;
-
-  const prefix = listPrefixFor({
-    listType: parentList.type === 'bullet_list' ? 'bullet' : 'ordered',
-    bulletStyle: parentList.attrs?.bulletStyle as 'dot' | 'dash' | 'circle' | undefined,
-    itemIndex,
-    orderedStart: parentList.attrs?.order as number | undefined,
-    level,
-  });
-  if (!prefix) return null;
-
-  return {
-    prefix,
-    indent: prefix.indent,
-    listSpacing: Number(parentListItem.attrs?.listSpacing ?? 0),
-    isFirstItemInList: itemIndex === 0,
-  };
-}
-
-function extractRuns(paragraph: Block, pmContentStart: number): UnwrappedRun[] {
-  const out: UnwrappedRun[] = [];
-  let pmCursor = pmContentStart;
-  for (const child of paragraph.content ?? []) {
-    if (child.type !== 'text') {
-      // Non-text inline children advance the PM cursor as opaque leaves.
-      pmCursor += 1;
-      continue;
-    }
-    const marks = Object.fromEntries(
-      (child.marks ?? []).map((m) => [m.type, m.attrs?.value]),
-    ) as Record<string, unknown>;
-    const fontSize = (marks.fontSize as number) ?? 16;
-    const fontFamily = (marks.fontFamily as string) ?? 'Inter';
-    const fontWeight = (marks.fontWeight as number) ?? 400;
-    const fontStyle = ((marks.fontStyle as UnwrappedRun['fontStyle'] | undefined) ?? 'normal');
-    const color = (marks.color as string) ?? '#000000';
-    const lineHeightPx = resolveLineHeight(marks.lineHeight as LineHeightValue | undefined, fontSize);
-    const letterSpacing = resolveLetterSpacing(
-      marks.letterSpacing as LetterSpacingValue | undefined,
-      fontSize,
-    );
-    const textDecoration = (marks.textDecoration as TextDecoration) ?? 'none';
-    const textCase = (marks.textCase as TextCase) ?? 'none';
-    const text = child.text ?? '';
-
-    const pmStart = pmCursor;
-    const pmEnd = pmStart + text.length;
-    pmCursor = pmEnd;
-
-    out.push({
-      text,
-      fontSize,
-      fontFamily,
-      fontWeight,
-      fontStyle,
-      color,
-      letterSpacing,
-      textDecoration,
-      textCase,
-      lineHeightPx,
-      textDecorationStyle: (marks.textDecorationStyle ?? null) as UnwrappedRun['textDecorationStyle'],
-      textDecorationOffset: (marks.textDecorationOffset ?? null) as UnwrappedRun['textDecorationOffset'],
-      textDecorationThickness: (marks.textDecorationThickness ?? null) as UnwrappedRun['textDecorationThickness'],
-      textDecorationColor: (marks.textDecorationColor ?? null) as UnwrappedRun['textDecorationColor'],
-      textDecorationSkipInk: (marks.textDecorationSkipInk ?? null) as UnwrappedRun['textDecorationSkipInk'],
-      hyperlink: (marks.hyperlink ?? null) as UnwrappedRun['hyperlink'],
-      pmStart,
-      pmEnd,
-    });
-  }
-  return out;
 }
 
 function defaultEmptyLineHeight(paragraph: Block): number {
