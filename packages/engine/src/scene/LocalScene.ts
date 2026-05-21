@@ -27,6 +27,7 @@ export class LocalScene {
   private readonly overrides = new Map<NodeId, Partial<NodeComponents>>();
   private readonly hidden = new Set<NodeId>();
   private readonly indices = new Map<NodeId, string>();
+  private readonly standaloneReorders = new Set<NodeId>();
   private readonly subscribers = new Set<() => void>();
   private enabled = true;
 
@@ -68,6 +69,7 @@ export class LocalScene {
     if (this.reparents.delete(id)) touched = true;
     if (this.overrides.delete(id)) touched = true;
     if (this.hidden.delete(id)) touched = true;
+    if (this.standaloneReorders.delete(id)) touched = true;
     if (this.indices.delete(id)) touched = true;
     if (touched) this.notify();
   }
@@ -158,6 +160,32 @@ export class LocalScene {
     return this.hidden.values();
   }
 
+  // ─── 5. Reorder ──────────────────────────────────────────────────────────
+
+  reorder(realId: NodeId, index: string): void {
+    if (this.mainScene.getNode(realId) === undefined) return;
+    this.indices.set(realId, index);
+    this.standaloneReorders.add(realId);
+    this.notify();
+  }
+
+  releaseReorder(realId: NodeId): void {
+    if (!this.standaloneReorders.delete(realId)) return;
+    // Only clear the index if no other mechanic owns it
+    if (!this.reparents.has(realId) && !this.ghosts.has(realId)) {
+      this.indices.delete(realId);
+    }
+    this.notify();
+  }
+
+  isReordered(realId: NodeId): boolean {
+    return this.standaloneReorders.has(realId);
+  }
+
+  reorderedIds(): IterableIterator<NodeId> {
+    return this.standaloneReorders.values();
+  }
+
   private notify(): void {
     for (const cb of this.subscribers) {
       try { cb(); } catch (e) { console.error('[LocalScene] subscriber threw', e); }
@@ -170,7 +198,7 @@ export class LocalScene {
       this.reparents.size === 0 &&
       this.overrides.size === 0 &&
       this.hidden.size === 0 &&
-      this.indices.size === 0
+      this.standaloneReorders.size === 0
     );
   }
 
@@ -180,7 +208,7 @@ export class LocalScene {
       reparents: this.reparents.size,
       overrides: this.overrides.size,
       hidden: this.hidden.size,
-      reorders: 0, // populated after mechanic #5 lands
+      reorders: this.standaloneReorders.size,
     };
   }
 
