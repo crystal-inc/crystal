@@ -1,9 +1,9 @@
-import * as engine from '@repo/engine/nodes';
-import { deepCloneSubtree } from '@repo/engine/scene';
-import type { LocalScene } from '@repo/engine/scene';
-import type { SceneGraphLike } from '@repo/engine/scene';
-import type { BaseNode, NodeType, NodeComponents } from '@repo/engine/nodes';
-import type { Operation } from '@repo/ai/bridge';
+import { createNode } from '../nodes/factory';
+import { deepCloneSubtree } from '../scene/componentHelpers';
+import type { LocalScene } from '../scene/LocalScene';
+import type { SceneGraphLike } from '../scene/SceneGraphLike';
+import type { BaseNode, NodeType, NodeComponents, TransformComponent } from '../nodes/types';
+import type { Operation } from './types';
 
 /**
  * Reduces the appearance opacity of a ghost node so it reads as a preview.
@@ -21,13 +21,14 @@ function patchOpacity(node: BaseNode, alpha: number): BaseNode {
 }
 
 /**
- * Dispatches a bridge Operation into LocalScene as ghost nodes.
+ * Dispatches an `Operation` into `LocalScene` as ghost nodes — a preview
+ * overlay sitting on top of the real scene without mutating it.
  *
  * Current scope: autocomplete-style inserts that produce new ghost nodes. Ops
  * that mutate existing real nodes (variable overrides, auto-layout toggles,
  * detachInstance) are out of scope here and produce a console.warn.
  */
-export function applyOp(
+export function applyOpToLocalScene(
   op: Operation,
   localScene: LocalScene,
   mainScene: SceneGraphLike,
@@ -37,9 +38,9 @@ export function applyOp(
 
     case 'insertNode': {
       const raw = op.input.node as { type: NodeType; components?: Partial<NodeComponents> };
-      const init = (raw.components ?? {}) as Parameters<typeof engine.createNode>[1];
+      const init = (raw.components ?? {}) as Parameters<typeof createNode>[1];
       const base: BaseNode = {
-        ...engine.createNode(raw.type, init),
+        ...createNode(raw.type, init),
         parentId: op.input.parentId ?? null,
       };
       const ghost = patchOpacity(base, 0.5);
@@ -53,9 +54,10 @@ export function applyOp(
       const defaultId = set.components.componentSet.defaultVariantId;
       if (!mainScene.getNode(defaultId)) return;
       const clones = deepCloneSubtree(mainScene, defaultId);
-      if (clones.length === 0) return;
+      const root = clones[0];
+      if (!root) return;
       // Reparent root clone into the component set
-      clones[0] = { ...clones[0], parentId: op.input.setId };
+      clones[0] = { ...root, parentId: op.input.setId };
       for (const c of clones) {
         const ghost = patchOpacity(c, 0.5);
         localScene.addNode(ghost, ghost.parentId ?? null);
@@ -64,7 +66,7 @@ export function applyOp(
     }
 
     case 'createInstance': {
-      const base = engine.createNode('frame', {
+      const base = createNode('frame', {
         transform: { x: op.input.position.x, y: op.input.position.y },
         instance: {
           mainComponentId: op.input.componentSetId,
@@ -77,7 +79,7 @@ export function applyOp(
     }
 
     case 'createComponent': {
-      const setBase = engine.createNode('frame', {});
+      const setBase = createNode('frame', {});
       const setNode: BaseNode = {
         ...setBase,
         name: 'Component',
@@ -102,7 +104,7 @@ export function applyOp(
         .map((id) => mainScene.getNode(id))
         .filter((n): n is BaseNode => n !== undefined);
       const bbox = bboxOf(targets);
-      const base = engine.createNode(type as NodeType, { transform: bbox });
+      const base = createNode(type as NodeType, { transform: bbox });
       const ghost = patchOpacity(base, 0.5);
       localScene.addNode(ghost, null);
       // Reparent source nodes into the ghost container
@@ -118,7 +120,7 @@ export function applyOp(
     case 'moveNode': {
       // moveNode to a ghost parent would use localScene.reparent; moving to a
       // real parent is a real mutation — out of scope for the preview overlay.
-      console.warn('[preview] applyOp: moveNode is out of scope', op.input);
+      console.warn('[applyOpToLocalScene] moveNode is out of scope', op.input);
       return;
     }
 
@@ -130,7 +132,7 @@ export function applyOp(
     case 'toggleAutoLayout':
     case 'applyVariable':
     case 'clearVariableBinding':
-      console.warn('[preview] applyOp skipped out-of-scope op kind', op.kind);
+      console.warn('[applyOpToLocalScene] skipped out-of-scope op kind', op.kind);
       return;
 
     // ── Group D: lock ops — no visual representation, intentional no-op ──
@@ -147,7 +149,7 @@ export function applyOp(
   }
 }
 
-function bboxOf(nodes: readonly BaseNode[]): Partial<engine.TransformComponent> {
+function bboxOf(nodes: readonly BaseNode[]): Partial<TransformComponent> {
   if (nodes.length === 0) return { x: 0, y: 0, width: 100, height: 100 };
   let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
   for (const n of nodes) {

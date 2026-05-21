@@ -1,8 +1,8 @@
 import type { PreviewPayload } from '@repo/ai/bridge';
 import type { PresenceProvider } from '@repo/renderer';
 import type { SceneGraph, LocalScene } from '@repo/engine/scene';
+import { applyOpToLocalScene } from '@repo/engine/operations';
 import { useSelectionStore } from '@/features/editor/core/stores/selection';
-import { applyOp } from './applyOp';
 
 export interface InstallPreviewConsumerOptions {
   presence: PresenceProvider;
@@ -21,7 +21,7 @@ export function installPreviewConsumer(opts: InstallPreviewConsumerOptions): voi
     if (!Array.isArray(parsed.ops)) return;
     for (const op of parsed.ops) {
       try {
-        applyOp(op, opts.localScene, opts.sceneGraph);
+        applyOpToLocalScene(op, opts.localScene, opts.sceneGraph);
       } catch (e) {
         console.warn('[preview] interpreter skipped op', op.kind, e);
       }
