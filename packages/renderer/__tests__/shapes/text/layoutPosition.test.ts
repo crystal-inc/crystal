@@ -62,6 +62,32 @@ describe('mapPMPosToLayout', () => {
       expect(caret.fontSize).toBe(16);
       expect(caret.height).toBeCloseTo(19.2, 5); // 16 * 1.2
       expect(caret.y).toBe(layout.lines[0]!.y);
+      // No explicit color mark — layout pipeline default is #000000.
+      expect(caret.color).toBe('#000000');
+    });
+
+    it('inherits color from the run the caret-height rule sampled', () => {
+      const fragment = makeFragmentFromPMJson({
+        type: 'doc',
+        content: [
+          {
+            type: 'paragraph',
+            content: [
+              {
+                type: 'text',
+                marks: [
+                  { type: 'fontSize', attrs: { value: 16 } },
+                  { type: 'color', attrs: { value: '#ff0000' } },
+                ],
+                text: 'Hi',
+              },
+            ],
+          },
+        ],
+      });
+      const layout = layoutTextDoc(fragment, NO_WRAP_OPTS);
+      const caret = mapPMPosToLayout(2, layout, NO_WRAP_OPTS.boxWidth, null);
+      expect(caret.color).toBe('#ff0000');
     });
 
     it('single-line text "Hi" fontSize 24, pmPos at end uses preceding char fontSize', () => {
@@ -104,13 +130,24 @@ describe('mapPMPosToLayout', () => {
       expect(caret.height).toBeCloseTo(24, 5); // 20 * 1.2
     });
 
-    it('empty doc without storedMarks falls back to fontSize=16, height=19.2', () => {
+    it('empty doc without storedMarks falls back to fontSize=16, height=19.2, black caret', () => {
       const fragment = makeEmptyDocFragment();
       const layout = layoutTextDoc(fragment, NO_WRAP_OPTS);
       const caret = mapPMPosToLayout(1, layout, NO_WRAP_OPTS.boxWidth, null);
       expect(caret.line).toBe(0);
       expect(caret.fontSize).toBe(16);
       expect(caret.height).toBeCloseTo(19.2, 5);
+      expect(caret.color).toBe('#000000');
+    });
+
+    it('empty doc with storedMarks color returns that color', () => {
+      const fragment = makeEmptyDocFragment();
+      const layout = layoutTextDoc(fragment, NO_WRAP_OPTS);
+      const storedMarks: readonly CaretMarkLike[] = [
+        textSchema.marks.color!.create({ value: '#00ff00' }),
+      ];
+      const caret = mapPMPosToLayout(1, layout, NO_WRAP_OPTS.boxWidth, storedMarks);
+      expect(caret.color).toBe('#00ff00');
     });
   });
 
