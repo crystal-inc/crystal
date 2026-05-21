@@ -1,4 +1,4 @@
-import { createContext, use, type PointerEvent } from 'react';
+import { createContext, use, type PointerEvent, type ReactNode } from 'react';
 
 export interface InputContextValue {
   state: {
@@ -7,6 +7,7 @@ export interface InputContextValue {
     editing: boolean;
     scrubbing: boolean;
     readOnly: boolean;
+    mixed: boolean;
   };
   actions: {
     onChange: (v: number) => void;
@@ -15,7 +16,9 @@ export interface InputContextValue {
     commitEdit: (raw: string) => void;
     cancelEdit: () => void;
   };
-  meta: Record<string, never>;
+  meta: {
+    mixedDetails: ReactNode | null;
+  };
 }
 
 export const InputContext = createContext<InputContextValue | null>(null);

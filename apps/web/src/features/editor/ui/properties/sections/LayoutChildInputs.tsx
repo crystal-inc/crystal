@@ -10,11 +10,11 @@ const SIZING_OPTIONS: { value: SizingMode; label: string }[] = [
   { value: 'fill', label: 'Fill' },
 ];
 
-export function LayoutChildInputs({ nodeId }: { nodeId: string }) {
+export function LayoutChildInputs({ ids }: { ids: readonly string[] }) {
   const {
     isInsideAutoLayout, parentLayout, layoutChild,
     setSizingAlongPrimary, setSizingAlongCross, setIsAbsolute,
-  } = useLayoutChild(nodeId);
+  } = useLayoutChild(ids);
 
   if (!isInsideAutoLayout) return null;
 

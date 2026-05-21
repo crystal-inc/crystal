@@ -38,9 +38,9 @@ const MODE_BUTTONS: {
   { value: 'horizontal', title: 'Horizontal layout', Icon: Columns3 },
 ];
 
-export function AutoLayoutModeSelector({ nodeId }: { nodeId: string }) {
+export function AutoLayoutModeSelector({ ids }: { ids: readonly string[] }) {
   const { hasAutoLayout, layout, addAutoLayout, removeAutoLayout, setMode } =
-    useAutoLayout(nodeId);
+    useAutoLayout(ids);
 
   const currentMode: ModeOption = !hasAutoLayout
     ? 'none'
@@ -73,7 +73,7 @@ export function AutoLayoutModeSelector({ nodeId }: { nodeId: string }) {
   );
 }
 
-export function AutoLayoutDetails({ nodeId }: { nodeId: string }) {
+export function AutoLayoutDetails({ ids }: { ids: readonly string[] }) {
   const [perSidePadding, setPerSidePadding] = useState(false);
   const {
     hasAutoLayout,
@@ -85,7 +85,7 @@ export function AutoLayoutDetails({ nodeId }: { nodeId: string }) {
     setPaddingRight,
     setPaddingBottom,
     setPaddingLeft,
-  } = useAutoLayout(nodeId);
+  } = useAutoLayout(ids);
 
   if (!hasAutoLayout) return null;
 
@@ -149,4 +149,3 @@ export function AutoLayoutDetails({ nodeId }: { nodeId: string }) {
     </PropertyStack>
   );
 }
-
