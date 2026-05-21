@@ -13,6 +13,7 @@ import { useNodeVariableBindings, useDetachOnEdit } from '@/features/variables/s
 import { getBindingForTarget } from '@/features/variables/shared/domain';
 import { VariableBindTrigger } from '@/features/variables/shared/components/VariableBindTrigger';
 import { useSceneStore } from '@/features/editor/core/stores/scene';
+import { useEditingStore } from '@/features/editor/core/stores/editing';
 import { useEditSelection } from '@/features/editor/ui/properties/hooks/useEditSelection';
 import { applyTextMark } from '@/features/editor/core/operations/text/applyTextMark';
 import { applyParagraphAttr } from '@/features/editor/core/operations/text/applyParagraphAttr';
@@ -97,11 +98,34 @@ export function TextInputs({ ids }: { ids: readonly string[] }) {
   const updateComponent = useSceneStore((s) => s.updateComponent);
   const edit = useEditSelection(ids);
 
+  // Writes inherit the active PM selection range when the user is editing one
+  // of the selected text nodes — same `read` semantics surface in the panel,
+  // so clicking an input applies to what the panel is showing. When the
+  // selection is collapsed or no text node is being edited, writes fan out
+  // to the whole fragment of every selected node (engine ops handle the loop).
+  const editingNodeId = useEditingStore((s) => s.nodeId);
+  const selectionStart = useEditingStore((s) => s.selectionStart);
+  const selectionEnd = useEditingStore((s) => s.selectionEnd);
+  const writeRange =
+    editingNodeId !== null &&
+    ids.includes(editingNodeId) &&
+    selectionStart !== null &&
+    selectionEnd !== null &&
+    selectionStart !== selectionEnd
+      ? { from: Math.min(selectionStart, selectionEnd), to: Math.max(selectionStart, selectionEnd) }
+      : undefined;
+  // When the PM editor is open, writes target only the edited node (PM owns
+  // the range semantics). Otherwise the panel fans the write out across the
+  // full multi-selection.
+  const writeIds = writeRange ? [editingNodeId!] : ids;
+
   const mark = (markName: string, value: unknown) => {
-    applyTextMark({ nodeIds: ids, markName, value }).catch((e) => console.error('Edit text failed:', e));
+    applyTextMark({ nodeIds: writeIds, markName, value, range: writeRange })
+      .catch((e) => console.error('Edit text failed:', e));
   };
   const paragraph = (attrName: string, value: unknown) => {
-    applyParagraphAttr({ nodeIds: ids, attrName, value }).catch((e) => console.error('Edit text failed:', e));
+    applyParagraphAttr({ nodeIds: writeIds, attrName, value, range: writeRange })
+      .catch((e) => console.error('Edit text failed:', e));
   };
 
   const fontFamily = result?.fontFamily;

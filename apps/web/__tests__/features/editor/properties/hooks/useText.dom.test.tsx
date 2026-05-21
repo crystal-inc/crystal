@@ -7,6 +7,7 @@ import type { WorkspaceDoc } from '@repo/workspace';
 import { WorkspaceDocProvider } from '@/features/editor/core/workspace/WorkspaceDocContext';
 import { attachSceneGraph } from '@/features/editor/core/stores/scene';
 import { useText } from '@/features/editor/ui/properties/hooks/useText';
+import { useEditingStore } from '@/features/editor/core/stores/editing';
 import { MIXED } from '@/features/editor/core/utils/mixed';
 import { createNode } from '@repo/engine/nodes';
 import { applyMarkToYFragment, applyParagraphAttrToYFragment } from '@repo/engine/nodes/text/markOps';
@@ -161,6 +162,71 @@ describe('useText', () => {
 
     const { result } = renderHook(() => useText(['t1', 't2']), { wrapper });
     expect(result.current!.autoResize).toBe(MIXED);
+  });
+
+  describe('PM-selection-scoped reads (active editing)', () => {
+    it('non-empty PM selection narrows the read to the selected range', async () => {
+      const { doc, graph, wrapper } = await setup();
+      graph.addNode({ ...createNode('text'), id: 't1' });
+      seedText(doc, graph, 't1', 'hello world');
+      // Bold (fontWeight 700) just "hello" (positions 1..6 in doc with one paragraph wrapper).
+      doc.ephemeralTransact(() => {
+        const node = graph.getNode('t1');
+        applyMarkToYFragment(node!.components.text!.doc, 'fontWeight', 700, { range: { from: 1, to: 6 } });
+      });
+
+      // No active editing — whole-doc reduction sees both 700 ("hello") and 400 ("world") → MIXED.
+      useEditingStore.setState({ nodeId: null, cursorPos: 0, selectionStart: null, selectionEnd: null });
+      const { result, rerender } = renderHook(() => useText(['t1']), { wrapper });
+      expect(result.current!.fontWeight).toBe(MIXED);
+
+      // Active editing with PM selection over just "hello" — read narrows, MIXED → 700.
+      useEditingStore.setState({ nodeId: 't1', cursorPos: 6, selectionStart: 1, selectionEnd: 6 });
+      rerender();
+      expect(result.current!.fontWeight).toBe(700);
+
+      // Move selection over just "world" — should read 400.
+      useEditingStore.setState({ nodeId: 't1', cursorPos: 12, selectionStart: 7, selectionEnd: 12 });
+      rerender();
+      expect(result.current!.fontWeight).toBe(400);
+
+      // Selection spanning the boundary — MIXED again.
+      useEditingStore.setState({ nodeId: 't1', cursorPos: 9, selectionStart: 3, selectionEnd: 9 });
+      rerender();
+      expect(result.current!.fontWeight).toBe(MIXED);
+    });
+
+    it('collapsed PM selection (cursor only) falls back to whole-doc reduction', async () => {
+      const { doc, graph, wrapper } = await setup();
+      graph.addNode({ ...createNode('text'), id: 't1' });
+      seedText(doc, graph, 't1', 'hello world');
+      doc.ephemeralTransact(() => {
+        const node = graph.getNode('t1');
+        applyMarkToYFragment(node!.components.text!.doc, 'fontWeight', 700, { range: { from: 1, to: 6 } });
+      });
+
+      // Cursor inside "hello" with collapsed selection — fallback to whole-doc → MIXED.
+      useEditingStore.setState({ nodeId: 't1', cursorPos: 3, selectionStart: 3, selectionEnd: 3 });
+      const { result } = renderHook(() => useText(['t1']), { wrapper });
+      expect(result.current!.fontWeight).toBe(MIXED);
+    });
+
+    it('editing a different node than the panel selection is ignored', async () => {
+      const { doc, graph, wrapper } = await setup();
+      graph.addNode({ ...createNode('text'), id: 't1' });
+      graph.addNode({ ...createNode('text'), id: 't2' });
+      seedText(doc, graph, 't1', 'hello world');
+      doc.ephemeralTransact(() => {
+        const node = graph.getNode('t1');
+        applyMarkToYFragment(node!.components.text!.doc, 'fontWeight', 700, { range: { from: 1, to: 6 } });
+      });
+
+      // Editing t1 with selection over "hello" — but the panel is selecting t2.
+      useEditingStore.setState({ nodeId: 't1', cursorPos: 6, selectionStart: 1, selectionEnd: 6 });
+      const { result } = renderHook(() => useText(['t2']), { wrapper });
+      // t2 is unedited with the default fontWeight 400 (no marks at all in the default doc).
+      expect(result.current!.fontWeight).toBe(400);
+    });
   });
 
   it('skips non-text nodes — selection mixing a rect and a text node reads only the text', async () => {

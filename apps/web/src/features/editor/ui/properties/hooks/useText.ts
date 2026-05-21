@@ -3,8 +3,11 @@ import { yXmlFragmentToProsemirrorJSON } from 'y-prosemirror';
 import { textSchema } from '@repo/engine/nodes/text/schema';
 import type { LineHeightValue, LetterSpacingValue, BaseNode } from '@repo/engine/nodes';
 import { useSceneNodes } from '@/features/editor/core/stores/scene';
+import { useEditingStore } from '@/features/editor/core/stores/editing';
 import { reduceToMixed, type WithMixed } from '@/features/editor/core/utils/mixed';
 import type { Node as PMNode } from 'prosemirror-model';
+
+interface PMRange { from: number; to: number }
 
 export type TextFieldValue<T> = WithMixed<T>;
 
@@ -46,29 +49,45 @@ function markValue<T>(values: Record<string, unknown>, key: string, fallback: T)
   return values[key] !== undefined ? (values[key] as T) : fallback;
 }
 
+function visitRun(node: PMNode, visit: (markValues: Record<string, unknown>) => void): void {
+  if (node.type !== textSchema.nodes.text) return;
+  const markValues: Record<string, unknown> = {};
+  node.marks.forEach((mark) => {
+    markValues[mark.type.name] = mark.attrs.value;
+  });
+  visit(markValues);
+}
+
 function walkRuns(
   doc: PMNode,
+  range: PMRange | undefined,
   visit: (markValues: Record<string, unknown>) => void,
 ): void {
-  doc.descendants((node) => {
-    if (node.type !== textSchema.nodes.text) return;
-    const markValues: Record<string, unknown> = {};
-    node.marks.forEach((mark) => {
-      markValues[mark.type.name] = mark.attrs.value;
+  if (range) {
+    doc.nodesBetween(range.from, range.to, (node) => {
+      visitRun(node, visit);
     });
-    visit(markValues);
-  });
+    return;
+  }
+  doc.descendants((node) => visitRun(node, visit));
+}
+
+function visitParagraph(node: PMNode, visit: (attrs: Record<string, unknown>) => void): boolean {
+  if (node.type !== textSchema.nodes.paragraph) return true;
+  visit(node.attrs as Record<string, unknown>);
+  return false; // don't descend into paragraph children
 }
 
 function walkParagraphs(
   doc: PMNode,
+  range: PMRange | undefined,
   visit: (attrs: Record<string, unknown>) => void,
 ): void {
-  doc.descendants((node) => {
-    if (node.type !== textSchema.nodes.paragraph) return false;
-    visit(node.attrs as Record<string, unknown>);
-    return false; // don't descend into paragraph children
-  });
+  if (range) {
+    doc.nodesBetween(range.from, range.to, (node) => visitParagraph(node, visit));
+    return;
+  }
+  doc.descendants((node) => visitParagraph(node, visit));
 }
 
 /**
@@ -78,10 +97,17 @@ function walkParagraphs(
  * MIXED is possible for those, but we wrap them in the shared `WithMixed<T>`
  * union so the cross-node reducer composes uniformly.
  *
+ * When `range` is provided, the walk is restricted to runs/paragraphs whose
+ * positions overlap that range (PM `doc.nodesBetween`). Used when the user
+ * is actively editing this node with a non-empty PM selection — the panel
+ * then reflects the selected slice, not the whole doc. The Figma convention:
+ * selecting a uniformly-bold word shows fontWeight=700, not MIXED, even if
+ * the rest of the doc has a different weight.
+ *
  * Returns `null` if the node has no text component; the caller filters those
  * out before the cross-node reduce.
  */
-function readTextNode(node: BaseNode): TextHookResult | null {
+function readTextNode(node: BaseNode, range?: PMRange): TextHookResult | null {
   const textComp = node.components.text;
   if (!textComp) return null;
 
@@ -112,7 +138,7 @@ function readTextNode(node: BaseNode): TextHookResult | null {
 
   const textAligns: HAlign[] = [];
   const paragraphSpacings: number[] = [];
-  walkParagraphs(pmDoc, (attrs) => {
+  walkParagraphs(pmDoc, range, (attrs) => {
     if (attrs.textAlign) textAligns.push(attrs.textAlign as HAlign);
     if (typeof attrs.paragraphSpacing === 'number') paragraphSpacings.push(attrs.paragraphSpacing);
   });
@@ -126,7 +152,7 @@ function readTextNode(node: BaseNode): TextHookResult | null {
   const textDecorations: string[] = [];
   const textCases: string[] = [];
 
-  walkRuns(pmDoc, (markValues) => {
+  walkRuns(pmDoc, range, (markValues) => {
     fontSizes.push(markValue(markValues, 'fontSize', 16));
     fontFamilies.push(markValue(markValues, 'fontFamily', 'Inter'));
     fontWeights.push(markValue(markValues, 'fontWeight', 400));
@@ -158,7 +184,10 @@ function readTextNode(node: BaseNode): TextHookResult | null {
 /**
  * Two-level MIXED reduction for the Text property panel:
  *  1. For each selected text node, walk its PM doc and reduce per-run /
- *     per-paragraph values → `WithMixed<T>` per field.
+ *     per-paragraph values → `WithMixed<T>` per field. When the user is
+ *     actively editing this node with a non-empty PM selection, the walk is
+ *     restricted to that selection's range — the panel reflects what the
+ *     user has selected, matching Figma's behavior.
  *  2. Reduce those per-node `WithMixed<T>` values across the selection → final
  *     `WithMixed<T>`. Step 2 short-circuits to `MIXED` whenever step 1
  *     produced `MIXED` for any node, so within-node MIXED naturally
@@ -169,15 +198,28 @@ function readTextNode(node: BaseNode): TextHookResult | null {
  *
  * Returns `null` when no selected node has a text component. The hook
  * subscribes per-node via `useSceneNodes`, so panel re-renders are scoped to
- * actual mutations on the selected nodes.
+ * actual mutations on the selected nodes; subscription to `useEditingStore`
+ * picks up PM caret/selection moves so the panel re-derives on each.
  */
 export function useText(ids: readonly string[]): TextHookResult | null {
   const nodes = useSceneNodes(ids);
+  const editingNodeId = useEditingStore((s) => s.nodeId);
+  const selectionStart = useEditingStore((s) => s.selectionStart);
+  const selectionEnd = useEditingStore((s) => s.selectionEnd);
 
   return useMemo(() => {
+    const editingRange: PMRange | null =
+      editingNodeId !== null &&
+      selectionStart !== null &&
+      selectionEnd !== null &&
+      selectionStart !== selectionEnd
+        ? { from: Math.min(selectionStart, selectionEnd), to: Math.max(selectionStart, selectionEnd) }
+        : null;
+
     const perNode: TextHookResult[] = [];
     for (const node of nodes) {
-      const fields = readTextNode(node);
+      const range = editingRange !== null && node.id === editingNodeId ? editingRange : undefined;
+      const fields = readTextNode(node, range);
       if (fields) perNode.push(fields);
     }
     if (perNode.length === 0) return null;
@@ -201,6 +243,6 @@ export function useText(ids: readonly string[]): TextHookResult | null {
       textDecoration: reduceToMixed(pick('textDecoration') as WithMixed<string>[], 'none'),
       textCase: reduceToMixed(pick('textCase') as WithMixed<string>[], 'none'),
     };
-  }, [nodes]);
+  }, [nodes, editingNodeId, selectionStart, selectionEnd]);
 }
 
