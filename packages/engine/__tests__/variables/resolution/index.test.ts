@@ -171,12 +171,12 @@ describe('resolveCompositeVariableValue — typography', () => {
       fontWeight: '700',
       lineHeight: '40',
       letterSpacing: '-0.5',
-      textCase: 'uppercase',
+      textCase: 'upper',
       textDecoration: 'underline',
     };
     const token: AnyVariableValue = { type: 'typography', parts };
     const result = resolveCompositeVariableValue(token, 'typography', new Map(), new Set());
-    expect(result).toMatchObject({ textCase: 'uppercase', textDecoration: 'underline' });
+    expect(result).toMatchObject({ textCase: 'upper', textDecoration: 'underline' });
   });
 });
 
