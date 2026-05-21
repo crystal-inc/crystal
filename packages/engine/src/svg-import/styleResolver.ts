@@ -1,3 +1,4 @@
+import type { FillRule } from '../nodes/types';
 import { parseDeclarations } from './cssDeclarations';
 import { parseFontFamily } from './parseFontFamily';
 
@@ -29,7 +30,7 @@ export interface ResolvedStyle {
   fill: string;
   stroke: string;
   strokeWidth: number;
-  fillRule: 'nonzero' | 'evenodd';
+  fillRule: FillRule;
   opacity: number;
   fillOpacity: number;
   strokeOpacity: number;
@@ -47,7 +48,7 @@ export interface InheritedStyle {
   opacity?: number;
   fillOpacity?: number;
   strokeOpacity?: number;
-  fillRule?: 'nonzero' | 'evenodd';
+  fillRule?: FillRule;
   currentColor?: string;
   fontFamily?: string;
   fontSize?: number;
