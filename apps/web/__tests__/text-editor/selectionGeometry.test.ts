@@ -171,6 +171,21 @@ describe('dropContainerRects', () => {
     expect(dropContainerRects([a, b])).toHaveLength(2);
   });
 
+  it('auto-both + Enter: near-identical block & text rect on line 1 deduped → one survives', () => {
+    // Auto-both nodes grow horizontally to fit content, so the engine-measured
+    // node width equals the line 1 text glyph extent. Browser then emits two
+    // rects for line 1 with widths that differ by <1px (the block rect uses
+    // browser default p line-height; the text rect uses the mark CSS
+    // line-height). Without dedupe, both render and the translucent band
+    // doubles opacity on line 1.
+    const p1Block: Rect = { left: 0, top: 0, width: 54, height: 19.2 };
+    const p1Text:  Rect = { left: 0, top: -0.5, width: 54.46, height: 19.5 };
+    const p2Text:  Rect = { left: 0, top: 18.7, width: 27.2, height: 19.5 };
+    const out = dropContainerRects([p1Block, p1Text, p2Text]);
+    expect(out).toHaveLength(2);
+    expect(out[1]).toEqual(p2Text);
+  });
+
   it('per-paragraph block rects (multi-paragraph AllSelection) → block dropped, text kept', () => {
     // Reproduction of the 2-paragraph case: each paragraph's block bounding
     // (full container width) sits alongside its narrower text rect on the
