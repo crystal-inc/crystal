@@ -95,12 +95,10 @@ interface EditingStoreState {
   cursorPos: number;
   selectionStart: number | null;
   selectionEnd: number | null;
-  cursorVisible: boolean;
 
   enterEditing: (nodeId: string) => void;
   exitEditing: () => void;
   updateCursor: (pos: number, selStart: number | null, selEnd: number | null) => void;
-  setCursorVisible: (visible: boolean) => void;
 }
 
 export const useEditingStore = create<EditingStoreState>((set, get) => ({
@@ -108,11 +106,10 @@ export const useEditingStore = create<EditingStoreState>((set, get) => ({
   cursorPos: 0,
   selectionStart: null,
   selectionEnd: null,
-  cursorVisible: true,
 
   enterEditing: (nodeId) => {
     console.log('[text-editingstore] enterEditing', { nodeId });
-    set({ nodeId, cursorPos: 0, selectionStart: null, selectionEnd: null, cursorVisible: true });
+    set({ nodeId, cursorPos: 0, selectionStart: null, selectionEnd: null });
   },
 
   exitEditing: () => {
@@ -123,11 +120,9 @@ export const useEditingStore = create<EditingStoreState>((set, get) => ({
     if (nodeId) {
       maybeDeleteEmptyText(nodeId);
     }
-    set({ nodeId: null, cursorPos: 0, selectionStart: null, selectionEnd: null, cursorVisible: true });
+    set({ nodeId: null, cursorPos: 0, selectionStart: null, selectionEnd: null });
   },
 
   updateCursor: (cursorPos, selectionStart, selectionEnd) =>
-    set({ cursorPos, selectionStart, selectionEnd, cursorVisible: true }),
-
-  setCursorVisible: (cursorVisible) => set({ cursorVisible }),
+    set({ cursorPos, selectionStart, selectionEnd }),
 }));

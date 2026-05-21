@@ -302,12 +302,10 @@ export function freshRendererHarness(): {
       cursorPos: 0,
       selectionStart: null,
       selectionEnd: null,
-      cursorVisible: true,
     }),
     enterEditing: vi.fn(),
     exitEditing: vi.fn(),
     updateEditingCursor: vi.fn(),
-    setCursorVisible: vi.fn(),
     subscribe: () => () => {},
   };
 

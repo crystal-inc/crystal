@@ -63,7 +63,6 @@ beforeEach(() => {
     cursorPos: 0,
     selectionStart: null,
     selectionEnd: null,
-    cursorVisible: true,
   });
   useSceneStore.setState({ graph: null } as never);
   // jsdom does not implement document.elementFromPoint, which PM's mousedown

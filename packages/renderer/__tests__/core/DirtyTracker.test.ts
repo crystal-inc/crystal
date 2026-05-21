@@ -29,8 +29,8 @@ function mockProvider(overrides: Partial<CanvasStateProvider> = {}): CanvasState
     setLock: vi.fn(), clearLock: vi.fn(), tryReleaseLock: vi.fn(),
     getEditingPathId: () => null,
     setEditingPathId: vi.fn(),
-    getEditingState: () => ({ nodeId: null, cursorPos: 0, selectionStart: null, selectionEnd: null, cursorVisible: true }),
-    enterEditing: vi.fn(), exitEditing: vi.fn(), updateEditingCursor: vi.fn(), setCursorVisible: vi.fn(),
+    getEditingState: () => ({ nodeId: null, cursorPos: 0, selectionStart: null, selectionEnd: null }),
+    enterEditing: vi.fn(), exitEditing: vi.fn(), updateEditingCursor: vi.fn(),
     createComponentFromSelection: vi.fn(),
     createInstance: vi.fn().mockReturnValue(null),
     removeComponent: vi.fn(),
@@ -131,27 +131,13 @@ describe('DirtyTracker', () => {
   });
 
   it('detects editing cursor change via poll', () => {
-    let editing = { nodeId: 'node_1' as string | null, cursorPos: 0, selectionStart: null as number | null, selectionEnd: null as number | null, cursorVisible: true };
+    let editing = { nodeId: 'node_1' as string | null, cursorPos: 0, selectionStart: null as number | null, selectionEnd: null as number | null };
     const provider = mockProvider({
       getEditingState: () => editing,
     });
     const dt = new DirtyTracker(provider);
     dt.flush();
     editing = { ...editing, cursorPos: 5 };
-    dt.poll();
-    const flags = dt.flush();
-    expect(flags.editing).toBe(true);
-    expect(flags.nodes.has('node_1')).toBe(true);
-  });
-
-  it('detects cursor blink change via poll', () => {
-    let editing = { nodeId: 'node_1' as string | null, cursorPos: 0, selectionStart: null as number | null, selectionEnd: null as number | null, cursorVisible: true };
-    const provider = mockProvider({
-      getEditingState: () => editing,
-    });
-    const dt = new DirtyTracker(provider);
-    dt.flush();
-    editing = { ...editing, cursorVisible: false };
     dt.poll();
     const flags = dt.flush();
     expect(flags.editing).toBe(true);

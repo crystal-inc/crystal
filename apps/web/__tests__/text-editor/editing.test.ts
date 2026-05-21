@@ -48,7 +48,7 @@ function makeNonEmptyFragment(): { fragment: Y.XmlFragment; tempDoc: Y.Doc } {
 
 beforeEach(() => {
   // Reset editing store
-  useEditingStore.setState({ nodeId: null, cursorPos: 0, selectionStart: null, selectionEnd: null, cursorVisible: true });
+  useEditingStore.setState({ nodeId: null, cursorPos: 0, selectionStart: null, selectionEnd: null });
   // Reset scene store
   useSceneStore.setState({ graph: null } as never);
 });
