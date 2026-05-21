@@ -28,3 +28,4 @@ export { getOrCreateSet } from '../utils/collection';
 export { hitTest } from './traversal';
 export { findFrameAtPoint, findDropTargetContainer } from './hierarchy';
 export { resolveChildrenIds, isInsideComponent, deepCloneSubtree, resolveComponentHitTarget, findEnclosingComponentSet, applyComponentSetWrap, getVariantsOf } from './componentHelpers';
+export { LocalScene, type LocalSceneChildEntry, type LocalSceneSize, type NodeId } from './LocalScene';
