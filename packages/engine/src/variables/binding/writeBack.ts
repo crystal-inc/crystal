@@ -131,6 +131,14 @@ export function writeResolvedValue(
 
       // Numeric / boolean / string narrowing — produces the final value to
       // write, regardless of where it lands in the PM model.
+      //
+      // TODO(typography-tagged-units): `lineHeight` and `letterSpacing` marks
+      // expect a tagged union (`{ unit, value? }`), not a plain number.
+      // `narrowDimension` below collapses `%` to a fraction and drops the
+      // unit tag, so a bound `lineHeight: '120%'` lands in the mark as `1.2`
+      // and the renderer falls through to NaN. See the matching TODO on
+      // `ResolvedTypographyValue.lineHeight` in `../types.ts` for the fix
+      // sketch.
       let fieldValue: string | number;
       if (literal.type === 'dimension') {
         fieldValue = narrowNumber(literal, baseFontSize);
