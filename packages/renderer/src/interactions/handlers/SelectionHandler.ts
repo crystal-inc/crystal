@@ -1,5 +1,5 @@
 import { screenToWorld, screenDistanceToWorld, getNodeVisualBounds, type Point } from '@repo/engine/geometry';
-import { hitTest, resolveComponentHitTarget } from '@repo/engine/scene';
+import { hitTest } from '@repo/engine/scene';
 import { getEditingConfig, hasComponent, getHoverBehavior } from '@repo/engine/nodes';
 import type { EngineContext } from '../../core/EnginePlugin';
 import type { InteractionMode } from '../../types';
@@ -74,7 +74,12 @@ export class SelectionHandler extends BaseInputHandler {
     const textEditing = this.context.textEditing;
     const editingState = this.context.state.getEditingState();
 
-    // Hit test — raw hit is deepest node, resolved bubbles up to ComponentSet.
+    // Hit test — raw hit is deepest node. We drill by default: a hit that
+    // lands on a container (any node with children) is treated as an
+    // empty-space hit, so the user enters the container's contents on first
+    // click instead of selecting the container itself. To select a container
+    // directly, use alt-click or the layers panel.
+    //
     // Pass the current selection as `fullHitIds` so an already-selected slice
     // counts as fully hittable: a click anywhere inside its bounds keeps it
     // selected (and lets NodeDragInteraction grab it for a move) instead of
@@ -89,25 +94,21 @@ export class SelectionHandler extends BaseInputHandler {
       sliceTolerance,
       selectedIds,
     );
-    const resolvedHitId = rawHitId ? resolveComponentHitTarget(graph, rawHitId) : null;
+    const hitNodeId = (rawHitId && graph.getChildIds(rawHitId).length > 0) ? null : rawHitId;
 
-    // Track click count for double/triple click (based on resolved ID for consistency)
+    // Track click count for double/triple click on the effective hit.
     const now = Date.now();
-    if (resolvedHitId && resolvedHitId === this.lastPointerDownNodeId && now - this.lastPointerDownTime < DOUBLE_CLICK_THRESHOLD) {
+    if (hitNodeId && hitNodeId === this.lastPointerDownNodeId && now - this.lastPointerDownTime < DOUBLE_CLICK_THRESHOLD) {
       this.clickCount++;
     } else {
       this.clickCount = 1;
     }
     this.lastPointerDownTime = now;
-    this.lastPointerDownNodeId = resolvedHitId;
+    this.lastPointerDownNodeId = hitNodeId;
 
-    // Single click → bubble up to ComponentSet. Double click → raw hit (enter component).
-    const hitNodeId = this.clickCount >= 2 ? rawHitId : resolvedHitId;
-
-    // Alt-click on a hit node → drill: select the deepest (raw) hit, bypassing
-    // the component-set bubble-up. Single-step, same effect as a double-click
-    // on a single click + alt. Does not enter text/path editing — that's a
-    // double-click concern.
+    // Alt-click bypasses the drill gate: selects whatever the raw hit was,
+    // including containers with children. This is the explicit "select this
+    // container itself" escape hatch.
     if (event.altKey && rawHitId && this.clickCount === 1) {
       this.context.state.select([rawHitId]);
       return;
@@ -239,7 +240,9 @@ export class SelectionHandler extends BaseInputHandler {
       return;
     }
 
-    // 2. Engine hit-test (world-space, deepest visible)
+    // 2. Engine hit-test (world-space, deepest visible) — matches the click's
+    //    drill-by-default semantics: hover follows what would actually be
+    //    selected by a single click.
     const { selectedIds } = state.getSelection();
     const sliceTolerance = screenDistanceToWorld(SLICE_OUTLINE_HIT_PX, state.getViewport());
     const rawId = hitTest(
@@ -249,18 +252,19 @@ export class SelectionHandler extends BaseInputHandler {
       sliceTolerance,
       selectedIds,
     );
-    const resolvedId = rawId ? resolveComponentHitTarget(graph, rawId) : null;
-    if (!resolvedId) {
+    if (!rawId) {
       if (state.getSelection().hoveredId !== null) state.setHovered(null);
       return;
     }
 
     // 3. Apply hoverBehavior — body of a label-only container is "see-through"
-    //    for hover (only its label triggers).
-    const node = graph.getNode(resolvedId);
+    //    for hover (only its label triggers). This also matches the click
+    //    drill: a frame-with-children body click clears selection, and its
+    //    body hover is suppressed too.
+    const node = graph.getNode(rawId);
     if (!node) { state.setHovered(null); return; }
     const behavior = getHoverBehavior(graph, node);
-    const next = behavior === 'label-only' ? null : resolvedId;
+    const next = behavior === 'label-only' ? null : rawId;
     if (state.getSelection().hoveredId !== next) state.setHovered(next);
   }
 
