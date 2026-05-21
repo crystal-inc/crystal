@@ -1,8 +1,8 @@
 import type { SceneGraphLike } from '../scene/SceneGraphLike';
 import { computeCombinedBounds, getNodeWorldBounds } from '../geometry';
 
-type Axis = 'horizontal' | 'vertical';
-type Anchor = 'start' | 'center' | 'end';
+export type AlignAxis = 'horizontal' | 'vertical';
+export type AlignAnchor = 'start' | 'center' | 'end';
 
 export interface AlignDelta {
   x?: number;
@@ -28,8 +28,8 @@ export interface AlignDelta {
 export function alignNodes(
   graph: SceneGraphLike,
   ids: readonly string[],
-  axis: Axis,
-  anchor: Anchor,
+  axis: AlignAxis,
+  anchor: AlignAnchor,
 ): Map<string, AlignDelta> {
   const out = new Map<string, AlignDelta>();
   if (ids.length === 0) return out;

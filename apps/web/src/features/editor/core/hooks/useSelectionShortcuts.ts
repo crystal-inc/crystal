@@ -13,6 +13,7 @@
  */
 
 import { useMountEffect } from '@repo/shared/react';
+import type { AlignAxis, AlignAnchor } from '@repo/engine/operations';
 import { useSceneStore } from '@/features/editor/core/stores/scene';
 import { useSelectionStore } from '@/features/editor/core/stores/selection';
 import { matchesShortcut, isKey, isTypingInInput } from '@/shared/utils/keyboard';
@@ -26,9 +27,6 @@ import {
   prevSibling,
   uniqueParentOrClear,
 } from '@/features/editor/core/utils/selectionNavigation';
-
-type AlignAxis = 'horizontal' | 'vertical';
-type AlignAnchor = 'start' | 'center' | 'end';
 
 interface AlignCombo {
   key: string;
