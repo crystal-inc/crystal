@@ -1,7 +1,7 @@
-import type { BaseNode, NodeComponents } from '../nodes/types';
+import type { BaseNode, NodeComponents, NodeId } from '../nodes/types';
 import type { SceneGraphLike } from './SceneGraphLike';
 
-export type NodeId = string;
+export type { NodeId };
 
 export interface LocalSceneChildEntry {
   readonly id: NodeId;
