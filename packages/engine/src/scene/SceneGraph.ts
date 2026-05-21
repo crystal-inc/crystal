@@ -207,6 +207,18 @@ export class SceneGraph {
     return this.sortedChildIdsOf(parentId);
   }
 
+  /** Sorted (id, fractional index) pairs for the children of `parentId`. */
+  getChildEntries(parentId: string | null): readonly { readonly id: string; readonly index: string }[] {
+    const ids = this.sortedChildIdsOf(parentId);
+    const out: { id: string; index: string }[] = [];
+    for (const id of ids) {
+      const yNode = this.yNodes.get(id);
+      const index = yNode?.get(SYS_INDEX) as string | undefined;
+      if (index !== undefined) out.push({ id, index });
+    }
+    return out;
+  }
+
   getChildren(parentId: string): BaseNode[] {
     return this.sortedChildIdsOf(parentId)
       .map((id) => this.shadow.get(id))
