@@ -1,7 +1,7 @@
 import { screenToWorld, getParentWorldOffset } from '@repo/engine/geometry';
 import { findFrameAtPoint } from '@repo/engine/scene';
 import { canAcceptChildInGraph, createNode as engineCreateNode, getCreationConfigByType, getEditingConfigByType, type NodeType } from '@repo/engine/nodes';
-import { maybeAbsorbAfterPlace } from '@repo/engine/operations';
+import { maybeAbsorbAfterPlace, maybeCleanupNode } from '@repo/engine/operations';
 import type { InteractionMode } from '../../types';
 import { BaseInputHandler } from '../InteractionLayer';
 import { MIN_SIZE } from '../../config';
@@ -252,7 +252,16 @@ export class CreationHandler extends BaseInputHandler {
 
   private finalize(): void {
     if (!this.createdNodeId) return;
-    maybeAbsorbAfterPlace(this.context.state.getGraph(), this.createdNodeId);
+    const graph = this.context.state.getGraph();
+    // Defensive cleanup: drop any node that landed at zero width or height.
+    // With MIN_SIZE=1 clamped during drag and clickCreateSize defaults
+    // non-zero, this is normally a no-op — it catches future regressions
+    // (and any custom-mode types that produce degenerate geometry) cheaply.
+    if (maybeCleanupNode(graph, this.createdNodeId)) {
+      this.createdNodeId = null;
+      return;
+    }
+    maybeAbsorbAfterPlace(graph, this.createdNodeId);
     this.context.state.select([this.createdNodeId]);
     this.context.state.setActiveTool('move');
   }
