@@ -148,6 +148,30 @@ export class ContainerLabelRenderer extends BaseRenderer {
     }
   }
 
+  /**
+   * Screen-space hit test against container labels. Returns the node id whose
+   * visible label rect contains the canvas point, or null. Driven by hover —
+   * see `getHoverBehavior` in `@repo/engine/nodes` for the "label-only" rule.
+   * Iterates the pool front-to-back (reverse insertion order).
+   */
+  hitTestLabel(canvasX: number, canvasY: number): string | null {
+    const ids = Array.from(this.pool.keys());
+    for (let i = ids.length - 1; i >= 0; i--) {
+      const id = ids[i]!;
+      const text = this.pool.get(id);
+      if (!text || !text.visible) continue;
+      // anchor is (0, 1) — `text.x`/`text.y` is the bottom-left in screen space.
+      const left = text.x;
+      const top = text.y - text.height;
+      const right = left + text.width;
+      const bottom = text.y;
+      if (canvasX >= left && canvasX <= right && canvasY >= top && canvasY <= bottom) {
+        return id;
+      }
+    }
+    return null;
+  }
+
   destroy(): void {
     this.pool.clear();
     this.container.destroy({ children: true });

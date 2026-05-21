@@ -206,6 +206,49 @@ describe('ContainerLabelRenderer reconciliation', () => {
     expect(label.visible).toBe(false);
   });
 
+  it('hitTestLabel returns the id when canvas point is inside a visible label rect', () => {
+    const renderer = new ContainerLabelRenderer();
+    const f = frame('a', 'Frame A', {
+      transform: { x: 50, y: 100, width: 200, height: 200, rotation: 0 },
+    });
+    renderer.init(makeContext(makeProvider({ a: f })));
+    renderer.update(makeDirty({ nodes: new Set(['a']) }));
+
+    // After update, the label's screen-space rect is known. Read it from the
+    // mocked Text to avoid duplicating the layout math.
+    const label = renderer.container.children[0] as any;
+    const cx = label.x + label.width / 2;
+    const cy = label.y - label.height / 2;
+    expect(renderer.hitTestLabel(cx, cy)).toBe('a');
+  });
+
+  it('hitTestLabel returns null for a point outside every label', () => {
+    const renderer = new ContainerLabelRenderer();
+    const f = frame('a', 'Frame A', {
+      transform: { x: 50, y: 100, width: 200, height: 200, rotation: 0 },
+    });
+    renderer.init(makeContext(makeProvider({ a: f })));
+    renderer.update(makeDirty({ nodes: new Set(['a']) }));
+
+    expect(renderer.hitTestLabel(-1000, -1000)).toBeNull();
+  });
+
+  it('hitTestLabel skips invisible labels', () => {
+    const renderer = new ContainerLabelRenderer();
+    const narrow = frame('a', 'A', {
+      transform: { x: 0, y: 0, width: 8, height: 100, rotation: 0 },
+    });
+    renderer.init(makeContext(makeProvider({ a: narrow })));
+    renderer.update(makeDirty({ nodes: new Set(['a']) }));
+    const label = renderer.container.children[0] as any;
+    // Visible was forced false by the min-width gate; even if the cursor
+    // lands within the would-be rect, hitTestLabel must skip it.
+    expect(label.visible).toBe(false);
+    const cx = label.x + 1;
+    const cy = label.y - 0.5;
+    expect(renderer.hitTestLabel(cx, cy)).toBeNull();
+  });
+
   it('hides smaller label when it overlaps a larger label placed first', () => {
     const renderer = new ContainerLabelRenderer();
     // 'Big frame' (9 chars) at x=0 → label AABB x=[0, 9].
