@@ -4,6 +4,7 @@ import { prosemirrorJSONToYXmlFragment } from 'y-prosemirror';
 import { textSchema } from '@repo/engine/nodes/text/schema';
 import { layoutTextDoc } from '../../../src/shapes/text/layout';
 import {
+  buildSelectionRects,
   mapPMPosToLayout,
   type CaretMarkLike,
 } from '../../../src/shapes/text/layoutPosition';
@@ -113,6 +114,45 @@ describe('mapPMPosToLayout', () => {
     });
   });
 
+  describe('line-level pm offsets', () => {
+    it('annotates each line with pmStart/pmEnd matching its run range', () => {
+      const fragment = makeFragmentFromPMJson({
+        type: 'doc',
+        content: [
+          { type: 'paragraph', content: [{ type: 'text', text: 'Hi' }] },
+          { type: 'paragraph', content: [{ type: 'text', text: 'Yo' }] },
+        ],
+      });
+      const layout = layoutTextDoc(fragment, NO_WRAP_OPTS);
+      expect(layout.lines).toHaveLength(2);
+      expect(layout.lines[0]!.pmStart).toBe(1);
+      expect(layout.lines[0]!.pmEnd).toBe(3);
+      expect(layout.lines[1]!.pmStart).toBe(5);
+      expect(layout.lines[1]!.pmEnd).toBe(7);
+    });
+
+    it('empty paragraph between two filled paragraphs gets pmStart=pmEnd at the empty paragraph position', () => {
+      const fragment = makeFragmentFromPMJson({
+        type: 'doc',
+        content: [
+          { type: 'paragraph', content: [{ type: 'text', text: 'a' }] },
+          { type: 'paragraph', content: [] },
+          { type: 'paragraph', content: [{ type: 'text', text: 'b' }] },
+        ],
+      });
+      const layout = layoutTextDoc(fragment, NO_WRAP_OPTS);
+      expect(layout.lines).toHaveLength(3);
+      expect(layout.lines[0]!.pmStart).toBe(1);
+      expect(layout.lines[0]!.pmEnd).toBe(2);
+      // Empty paragraph sits between p1's close (3) and p3's open. Its content
+      // starts at position 4 (one past its own open token at 3).
+      expect(layout.lines[1]!.pmStart).toBe(4);
+      expect(layout.lines[1]!.pmEnd).toBe(4);
+      expect(layout.lines[2]!.pmStart).toBe(6);
+      expect(layout.lines[2]!.pmEnd).toBe(7);
+    });
+  });
+
   describe('wrapping — trailing-position rule', () => {
     it('caret at end of first wrapped line stays on line 0, not line 1', () => {
       // Build a paragraph that wraps. With the estimator at 16px * 0.6 = 9.6
@@ -151,5 +191,138 @@ describe('mapPMPosToLayout', () => {
       const caret = mapPMPosToLayout(boundaryPos, layout, opts.boxWidth, null);
       expect(caret.line).toBe(0);
     });
+  });
+});
+
+describe('buildSelectionRects', () => {
+  it('returns [] for a collapsed selection', () => {
+    const fragment = makeFragmentFromPMJson({
+      type: 'doc',
+      content: [
+        {
+          type: 'paragraph',
+          content: [
+            { type: 'text', marks: [{ type: 'fontSize', attrs: { value: 16 } }], text: 'Hello' },
+          ],
+        },
+      ],
+    });
+    const layout = layoutTextDoc(fragment, NO_WRAP_OPTS);
+    expect(buildSelectionRects(2, 2, layout, NO_WRAP_OPTS.boxWidth)).toEqual([]);
+  });
+
+  it('single-line selection returns one rect with x>=0, width>0, matching the line height', () => {
+    const fragment = makeFragmentFromPMJson({
+      type: 'doc',
+      content: [
+        {
+          type: 'paragraph',
+          content: [
+            { type: 'text', marks: [{ type: 'fontSize', attrs: { value: 16 } }], text: 'Hello' },
+          ],
+        },
+      ],
+    });
+    const layout = layoutTextDoc(fragment, NO_WRAP_OPTS);
+    // PM positions 2..4 selects "ell".
+    const rects = buildSelectionRects(2, 4, layout, NO_WRAP_OPTS.boxWidth);
+    expect(rects).toHaveLength(1);
+    expect(rects[0]!.x).toBeGreaterThan(0);
+    expect(rects[0]!.width).toBeGreaterThan(0);
+    expect(rects[0]!.y).toBe(layout.lines[0]!.y);
+    expect(rects[0]!.height).toBe(layout.lines[0]!.height);
+  });
+
+  it('passes from/to as either order (lo > hi swapped)', () => {
+    const fragment = makeFragmentFromPMJson({
+      type: 'doc',
+      content: [
+        {
+          type: 'paragraph',
+          content: [{ type: 'text', text: 'Hello' }],
+        },
+      ],
+    });
+    const layout = layoutTextDoc(fragment, NO_WRAP_OPTS);
+    const a = buildSelectionRects(4, 2, layout, NO_WRAP_OPTS.boxWidth);
+    const b = buildSelectionRects(2, 4, layout, NO_WRAP_OPTS.boxWidth);
+    expect(a).toEqual(b);
+  });
+
+  it('multi-line selection returns one rect per line touched', () => {
+    const fragment = makeFragmentFromPMJson({
+      type: 'doc',
+      content: [
+        {
+          type: 'paragraph',
+          content: [
+            {
+              type: 'text',
+              marks: [{ type: 'fontSize', attrs: { value: 16 } }],
+              text: 'hello world',
+            },
+          ],
+        },
+      ],
+    });
+    const opts: LayoutOptions = {
+      ...NO_WRAP_OPTS,
+      autoResize: 'fixed',
+      boxWidth: 60,
+      boxHeight: 1000,
+    };
+    const layout = layoutTextDoc(fragment, opts);
+    expect(layout.lines.length).toBeGreaterThanOrEqual(2);
+    // Select from middle of line 0 to middle of line 1.
+    const line0 = layout.lines[0]!;
+    const line1 = layout.lines[1]!;
+    const from = line0.pmStart + 1;
+    const to = line1.pmStart + 1;
+    const rects = buildSelectionRects(from, to, layout, opts.boxWidth);
+    expect(rects).toHaveLength(2);
+    expect(rects[0]!.y).toBe(line0.y);
+    expect(rects[1]!.y).toBe(line1.y);
+  });
+
+  it('clips selection width to glyph bounds, not container edge', () => {
+    const fragment = makeFragmentFromPMJson({
+      type: 'doc',
+      content: [
+        {
+          type: 'paragraph',
+          content: [
+            { type: 'text', marks: [{ type: 'fontSize', attrs: { value: 16 } }], text: 'Hi' },
+          ],
+        },
+      ],
+    });
+    const opts: LayoutOptions = { ...NO_WRAP_OPTS, boxWidth: 500 };
+    const layout = layoutTextDoc(fragment, opts);
+    // Select all of "Hi" — PM 1..3.
+    const rects = buildSelectionRects(1, 3, layout, opts.boxWidth);
+    expect(rects).toHaveLength(1);
+    expect(rects[0]!.width).toBeLessThan(100);
+    expect(rects[0]!.width).toBeGreaterThan(0);
+  });
+
+  it('renders a 4px-wide marker on an empty line covered by the selection', () => {
+    const fragment = makeFragmentFromPMJson({
+      type: 'doc',
+      content: [
+        { type: 'paragraph', content: [{ type: 'text', text: 'a' }] },
+        { type: 'paragraph', content: [] },
+        { type: 'paragraph', content: [{ type: 'text', text: 'b' }] },
+      ],
+    });
+    const layout = layoutTextDoc(fragment, NO_WRAP_OPTS);
+    expect(layout.lines).toHaveLength(3);
+    // Select from start of first paragraph to end of last — must cover the
+    // empty paragraph in between.
+    const rects = buildSelectionRects(1, 7, layout, NO_WRAP_OPTS.boxWidth);
+    expect(rects).toHaveLength(3);
+    const emptyMarker = rects[1]!;
+    expect(emptyMarker.width).toBe(4);
+    expect(emptyMarker.y).toBe(layout.lines[1]!.y);
+    expect(emptyMarker.height).toBe(layout.lines[1]!.height);
   });
 });

@@ -118,6 +118,31 @@ describe('layoutTextDoc', () => {
       expect(layout.lines[0]!.runs[0]!.pmEnd).toBe(3);
       expect(layout.lines[1]!.runs[0]!.pmStart).toBe(5);
       expect(layout.lines[1]!.runs[0]!.pmEnd).toBe(7);
+      // Line-level pmStart/pmEnd mirror the first/last run on each line.
+      expect(layout.lines[0]!.pmStart).toBe(1);
+      expect(layout.lines[0]!.pmEnd).toBe(3);
+      expect(layout.lines[1]!.pmStart).toBe(5);
+      expect(layout.lines[1]!.pmEnd).toBe(7);
+    });
+
+    it('annotates an empty paragraph line with pmStart === pmEnd at the paragraph content position', () => {
+      // Doc: [doc] [p1 "a"] [p2 (empty)] [p3 "b"]
+      // PM positions: 0  1  2     3      4         5  6  7
+      //                  ^a^pCl ^pOp           ^pCl/pOp ^b^
+      // p2's content position is 4 — empty paragraph means pmStart === pmEnd.
+      const fragment = makeFragmentFromPMJson({
+        type: 'doc',
+        content: [
+          { type: 'paragraph', content: [{ type: 'text', text: 'a' }] },
+          { type: 'paragraph', content: [] },
+          { type: 'paragraph', content: [{ type: 'text', text: 'b' }] },
+        ],
+      });
+      const layout = layoutTextDoc(fragment, NO_WRAP_OPTS);
+      expect(layout.lines).toHaveLength(3);
+      expect(layout.lines[1]!.runs).toHaveLength(0);
+      expect(layout.lines[1]!.pmStart).toBe(4);
+      expect(layout.lines[1]!.pmEnd).toBe(4);
     });
 
     // Known issue — see the TODO in `packages/renderer/src/shapes/text/wrap.ts`

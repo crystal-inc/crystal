@@ -124,6 +124,14 @@ export function layoutTextDoc(fragment: Y.XmlFragment, options: LayoutOptions): 
         }
       }
 
+      // Lines with runs derive their pm-range from first/last run. Empty
+      // lines (empty paragraph) inherit the paragraph's content position —
+      // pmStart === pmEnd because there are no glyphs to span.
+      const pmStart =
+        wrappedLine.runs.length > 0 ? wrappedLine.runs[0]!.pmStart : pmContentStart;
+      const pmEnd =
+        wrappedLine.runs.length > 0 ? wrappedLine.runs.at(-1)!.pmEnd : pmContentStart;
+
       lines.push({
         runs: wrappedLine.runs,
         width: lineWidth,
@@ -145,6 +153,8 @@ export function layoutTextDoc(fragment: Y.XmlFragment, options: LayoutOptions): 
         spacingAbove,
         y: 0,
         isTruncated: false,
+        pmStart,
+        pmEnd,
       });
     }
 
