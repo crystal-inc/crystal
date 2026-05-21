@@ -5,7 +5,7 @@ import * as engine from '@repo/engine';
 import type { DraftScene } from '../DraftScene';
 import type { DraftEvent, DraftNode } from '../DraftScene.types';
 import { buildGhostShape } from './buildGhostShape';
-import { makeMirrorSprite } from './groupBMirror';
+import { makeMirrorSprite, disposeMirror } from './groupBMirror';
 import { makeOverlay, type ResolveVariableFn } from './groupCOverlay';
 
 // Narrow interface: the bits of NodeSyncRenderer the ghost layer reads.
@@ -68,7 +68,7 @@ export class GhostContainer {
     for (const unsub of this.nodeUnsubs.values()) unsub();
     this.nodeUnsubs.clear();
     for (const c of this.shapeMap.values()) c.destroy({ children: true });
-    for (const m of this.mirrorMap.values()) m.destroy({ children: true });
+    for (const m of this.mirrorMap.values()) disposeMirror(m);
     for (const o of this.overlayMap.values()) o.destroy({ children: true });
     this.shapeMap.clear();
     this.mirrorMap.clear();
@@ -161,7 +161,7 @@ export class GhostContainer {
 
   private reconcileMirrors(): void {
     // Coarse but correct at draft sizes (typically <10 mirrors per cycle).
-    for (const m of this.mirrorMap.values()) m.destroy({ children: true });
+    for (const m of this.mirrorMap.values()) disposeMirror(m);
     this.mirrorMap.clear();
     const app = this.bridge.getPixiApp();
     if (!app) return;
