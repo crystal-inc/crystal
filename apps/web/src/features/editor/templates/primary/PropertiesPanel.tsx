@@ -105,7 +105,7 @@ function SelectionInspector() {
       {has('fill') && <FillInputs ids={ids} />}
       {has('stroke') && <StrokeInputs ids={ids} />}
       {has('cornerRadius') && <CornerRadiusInputs ids={ids} />}
-      {has('text') && singleNode && <TextInputs nodeId={singleNode.id} />}
+      {has('text') && <TextInputs ids={ids} />}
       {has('effects') && <EffectsInputs ids={ids} />}
       {singleNode && hasComponent(singleNode, 'children') && <ModeOverrideSection nodeId={singleNode.id} />}
       {has('appearance') && <AppearanceInputs ids={ids} />}

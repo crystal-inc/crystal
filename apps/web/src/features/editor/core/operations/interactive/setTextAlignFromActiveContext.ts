@@ -9,18 +9,21 @@ type HAlign = 'left' | 'center' | 'right';
 
 /**
  * Selection-aware textAlign behavior shared by the property-panel alignment
- * button and (in principle) the keymap. When the user is actively editing the
- * text node, routes through the engine's `setTextAlign` PM command against
- * the live view + Y fragment so the panel applies only to selected paragraphs
- * (same range semantics as the Cmd+L/E/R/Shift+J shortcut). When not editing,
- * falls back to the canonical `applyParagraphAttr` op that fans out to every
- * paragraph in the fragment.
+ * button and (in principle) the keymap. Two paths:
+ *
+ *  - When the user is actively editing a text node, routes through the
+ *    engine's `setTextAlign` PM command against the live view + Y fragment so
+ *    the panel applies only to selected paragraphs (same range semantics as
+ *    the Cmd+L/E/R/Shift+J shortcut). The active editor is always one node,
+ *    so this path is single-target regardless of the multi-selection.
+ *  - When not editing, fans out to every selected text node via the canonical
+ *    `applyParagraphAttr` op (whole-fragment write per node).
  *
  * Both paths land in `doc.atomic(EDIT_LABEL.textAlign, …)` so the resulting
  * mutation is one labeled undo entry.
  */
 export async function setTextAlignFromActiveContext(
-  nodeId: NodeId,
+  nodeIds: readonly NodeId[],
   value: HAlign,
 ): Promise<void> {
   const ctx = getActiveTextEditingContext();
@@ -33,5 +36,5 @@ export async function setTextAlignFromActiveContext(
       return;
     }
   }
-  await applyParagraphAttr({ nodeIds: [nodeId], attrName: 'textAlign', value });
+  await applyParagraphAttr({ nodeIds, attrName: 'textAlign', value });
 }
