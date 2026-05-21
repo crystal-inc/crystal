@@ -136,6 +136,7 @@ export class GhostContainer {
   }
 
   private addShape(id: string): void {
+    this.removeShape(id);
     const draftNode = this.draft.nodesMap().get(id);
     if (!draftNode) return;
     const container = buildGhostShape(draftNode.node);

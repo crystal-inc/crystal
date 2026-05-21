@@ -55,7 +55,7 @@ export function installPreviewConsumer(opts: InstallPreviewConsumerOptions): voi
     draft.clear();
     if (payload == null) return;
     const parsed = payload as PreviewPayload;
-    if (!parsed.ops) return;
+    if (!Array.isArray(parsed.ops)) return;
     for (const op of parsed.ops) {
       try { applyOpToDraft(op, draft, opts.sceneGraph); }
       catch (e) { console.warn('[ai-preview] interpreter skipped op', op.kind, e); }
