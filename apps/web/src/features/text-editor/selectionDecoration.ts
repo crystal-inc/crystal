@@ -10,6 +10,26 @@ import {
 } from './selectionGeometry';
 
 /**
+ * TODO(engine-driven-text-selection): this whole DOM-overlay approach is the
+ * "stage 1" implementation slated for replacement by the engine-driven
+ * selection refactor. Design lives at
+ * `docs/superpowers/specs/2026-05-21-engine-driven-text-selection-design.md`.
+ *
+ * Why the rewrite: the current path relies on `coordsAtPos` + the browser's
+ * DOM `Range.getClientRects()`, which is metric-faithful only when the PM
+ * editable's CSS-styled glyphs match the PixiJS-painted glyphs exactly. The
+ * mark `toDOM` in `packages/engine/src/nodes/text/schema.ts` already does
+ * heroic CSS-replication work to keep these in sync; even so we hit drift
+ * on viewport zoom, on `letterSpacing.percent`, on `small-caps`, and
+ * anywhere the browser's font-fallback chain diverges from PixiJS's.
+ *
+ * Replacement reads caret + per-line selection rects from the engine's
+ * laid-out text geometry (`shapes/text/layout.ts` → `caretPosition.ts` /
+ * `selectionRects.ts`), so the overlay is pixel-perfect with the painted
+ * glyphs by construction — same source of truth, no parallel layout math.
+ */
+
+/**
  * PM view-plugin that renders the active text selection and caret as DOM
  * elements positioned by PM itself. Both share an absolutely-positioned
  * overlay sibling of the PM editable.
