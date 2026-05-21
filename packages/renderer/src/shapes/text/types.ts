@@ -94,6 +94,17 @@ export interface LayoutLine {
   y: number;
   /** True when this line was sliced + ellipsized by truncation. */
   isTruncated: boolean;
+  /**
+   * ProseMirror document position of the first glyph on this line (inclusive).
+   * For empty lines, equals `pmEnd` — the position inside the empty paragraph
+   * where a caret would sit.
+   */
+  pmStart: number;
+  /**
+   * ProseMirror document position just past the last glyph on this line
+   * (exclusive). For empty lines, equals `pmStart`.
+   */
+  pmEnd: number;
 }
 
 export interface LayoutResult {
