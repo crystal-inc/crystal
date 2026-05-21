@@ -9,7 +9,7 @@ import {
   syncContainerLabel,
   syncContainerLabelViewport,
 } from './helpers';
-import { CONTAINER_LABEL_COLOR } from '../config';
+import { CONTAINER_LABEL_COLOR, HOVER_OUTLINE_ALPHA } from '../config';
 import { ClipRegion } from '../traits/ClipRegion';
 import { DashedBorder } from '../traits/DashedBorder';
 
@@ -17,6 +17,8 @@ export class FrameShape extends BaseShape {
   private clipRegion: ClipRegion;
   private dashedBorder: DashedBorder;
   private label: Text;
+  private labelSelected = false;
+  private labelHovered = false;
 
   get childContainer() {
     return this.clipRegion.childContainer;
@@ -50,11 +52,32 @@ export class FrameShape extends BaseShape {
     syncContainerLabelViewport(this.label, this.context.state.getViewport().scale);
   }
 
-  setLabelSelected(selected: boolean): void {
-    const color = selected
-      ? this.context.state.getTheme().selectionColor
-      : CONTAINER_LABEL_COLOR;
-    this.label.style.fill = color;
+  override getLabel(): Text | null {
+    return this.label;
+  }
+
+  override setLabelSelected(selected: boolean): void {
+    this.labelSelected = selected;
+    this.applyLabelTint();
+  }
+
+  override setLabelHovered(hovered: boolean): void {
+    this.labelHovered = hovered;
+    this.applyLabelTint();
+  }
+
+  private applyLabelTint(): void {
+    const theme = this.context.state.getTheme();
+    if (this.labelSelected) {
+      this.label.style.fill = theme.selectionColor;
+      this.label.alpha = 1;
+    } else if (this.labelHovered) {
+      this.label.style.fill = theme.selectionColor;
+      this.label.alpha = HOVER_OUTLINE_ALPHA;
+    } else {
+      this.label.style.fill = CONTAINER_LABEL_COLOR;
+      this.label.alpha = 1;
+    }
   }
 
   protected onDestroy(): void {
