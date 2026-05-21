@@ -1,36 +1,11 @@
 import { create } from 'zustand';
 import type * as Y from 'yjs';
-import type { EditorView } from 'prosemirror-view';
 import { mountTextEditor, type MountedEditor } from './EditorMount';
+import {
+  setActiveTextEditingContext,
+  clearActiveTextEditingContext,
+} from './activeContext';
 import type { TextPreset } from '@repo/engine/nodes';
-
-// ---------------------------------------------------------------------------
-// Active editing context — module-level singleton consumed by surfaces that
-// route through the live PM EditorView (e.g. the property-panel alignment
-// button calling `setTextAlign`). Kept off the Zustand store because the
-// EditorView and Y.XmlFragment are non-serializable handles that should never
-// drive React re-renders.
-// ---------------------------------------------------------------------------
-
-interface ActiveTextEditingContext {
-  view: EditorView;
-  fragment: Y.XmlFragment;
-}
-
-let activeContext: ActiveTextEditingContext | null = null;
-
-/**
- * Returns the live PM view + Y fragment when a text node is being edited, or
- * `null` when not in edit mode. Used by `TextInputs` so the alignment button
- * can share the `setTextAlign` primitive with the keymap.
- */
-export function getActiveTextEditingContext(): ActiveTextEditingContext | null {
-  return activeContext;
-}
-
-// ---------------------------------------------------------------------------
-// Store
-// ---------------------------------------------------------------------------
 
 interface TextEditModeState {
   mountedEditor: MountedEditor | null;
@@ -60,7 +35,7 @@ export const useTextEditMode = create<TextEditModeState>((set, get) => ({
     get().unmount();
 
     const editor = mountTextEditor({ fragment, preset, hostElement, onExit });
-    activeContext = { view: editor.view, fragment };
+    setActiveTextEditingContext({ view: editor.view, fragment });
 
     // Cancel any leftover RAF before scheduling a new one (defensive — unmount
     // above should have cleared it, but guard against re-entrancy).
@@ -94,13 +69,13 @@ export const useTextEditMode = create<TextEditModeState>((set, get) => ({
     // view.focus() on an already-destroyed editor (React strict-mode scenario).
     if (pendingFocusRaf !== null) cancelAnimationFrame(pendingFocusRaf);
     if (!mountedEditor) {
-      activeContext = null;
+      clearActiveTextEditingContext();
       set({ pendingFocusRaf: null });
       return;
     }
 
     mountedEditor.destroy();
-    activeContext = null;
+    clearActiveTextEditingContext();
     set({ mountedEditor: null, editingNodeId: null, pendingFocusRaf: null });
   },
 }));
