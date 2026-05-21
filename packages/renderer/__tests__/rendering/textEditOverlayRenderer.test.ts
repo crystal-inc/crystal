@@ -168,6 +168,32 @@ function makeStubSnapshot(): TextLayoutSnapshot {
   };
 }
 
+/**
+ * Two-line snapshot — "hello" on line 0 (pm 1–6), "world" on line 1 (pm 7–12).
+ * A selection that straddles the line boundary produces two rectangles.
+ */
+function makeMultiLineStubSnapshot(): TextLayoutSnapshot {
+  const line0 = makeLine({
+    runs: [makeRun({ text: 'hello', width: 50, pmStart: 1, pmEnd: 6 })],
+    y: 0,
+    pmStart: 1,
+    pmEnd: 6,
+    isLastLineOfParagraph: false,
+  });
+  const line1 = makeLine({
+    runs: [makeRun({ text: 'world', width: 50, pmStart: 7, pmEnd: 12 })],
+    y: 19.2,
+    pmStart: 7,
+    pmEnd: 12,
+    isFirstLineOfParagraph: false,
+  });
+  return {
+    fragment: {} as TextLayoutSnapshot['fragment'],
+    boxWidth: 200,
+    layout: { width: 50, height: 38.4, truncated: false, lines: [line0, line1] },
+  };
+}
+
 describe('TextEditOverlayRenderer', () => {
   it('hides overlay when nothing is being edited', () => {
     const renderer = new TextEditOverlayRenderer();
@@ -221,9 +247,8 @@ describe('TextEditOverlayRenderer', () => {
   describe('drawCaret', () => {
     function getCaret(ctx: EngineContext): Graphics {
       const overlay = ctx.layers.ui.children[0] as Container;
-      // overlay: [caret] — selection band is drawn by the browser's native
-      // `::selection` on the PM contenteditable, not by this overlay.
-      return overlay.children[0] as unknown as Graphics;
+      // overlay: [selectionLayer, caret]
+      return overlay.children[1] as unknown as Graphics;
     }
 
     it('leaves caret empty when nothing is being edited', () => {
@@ -291,4 +316,133 @@ describe('TextEditOverlayRenderer', () => {
     });
   });
 
+  describe('drawSelection', () => {
+    function getSelectionLayer(ctx: EngineContext): Container {
+      const overlay = ctx.layers.ui.children[0] as Container;
+      // overlay: [selectionLayer, caret]
+      return overlay.children[0] as Container;
+    }
+
+    it('leaves selection layer empty when the range is collapsed', () => {
+      const renderer = new TextEditOverlayRenderer();
+      const textNode = createNode('text');
+      const ctx = makeContext({
+        editing: { nodeId: textNode.id, cursorPos: 1, selectionStart: null, selectionEnd: null },
+        nodes: new Map([[textNode.id, textNode]]),
+        snapshot: makeStubSnapshot(),
+      });
+      renderer.init(ctx);
+      renderer.update(makeDirty({ editing: true }));
+
+      expect(getSelectionLayer(ctx).children).toHaveLength(0);
+    });
+
+    it('leaves selection layer empty when nothing is being edited', () => {
+      const renderer = new TextEditOverlayRenderer();
+      const ctx = makeContext({
+        editing: { nodeId: null, cursorPos: 0, selectionStart: null, selectionEnd: null },
+        nodes: new Map(),
+      });
+      renderer.init(ctx);
+      renderer.update(makeDirty({ editing: true }));
+
+      expect(getSelectionLayer(ctx).children).toHaveLength(0);
+    });
+
+    it('leaves selection layer empty when the text shape has no layout snapshot yet', () => {
+      const renderer = new TextEditOverlayRenderer();
+      const textNode = createNode('text');
+      const ctx = makeContext({
+        editing: { nodeId: textNode.id, cursorPos: 2, selectionStart: 1, selectionEnd: 3 },
+        nodes: new Map([[textNode.id, textNode]]),
+        snapshot: null,
+      });
+      renderer.init(ctx);
+      renderer.update(makeDirty({ editing: true }));
+
+      expect(getSelectionLayer(ctx).children).toHaveLength(0);
+    });
+
+    it('draws one graphics with one rect for a single-line range', () => {
+      const renderer = new TextEditOverlayRenderer();
+      const textNode = createNode('text');
+      const ctx = makeContext({
+        editing: { nodeId: textNode.id, cursorPos: 3, selectionStart: 1, selectionEnd: 3 },
+        nodes: new Map([[textNode.id, textNode]]),
+        snapshot: makeStubSnapshot(),
+        selectionColor: 0x336699,
+      });
+      renderer.init(ctx);
+      renderer.update(makeDirty({ editing: true }));
+
+      const layer = getSelectionLayer(ctx);
+      expect(layer.children).toHaveLength(1);
+      const g = layer.children[0] as unknown as {
+        rects: { x: number; y: number; w: number; h: number }[];
+        fillCalls: { color: number; alpha?: number }[];
+      };
+      expect(g.rects).toHaveLength(1);
+      const [rect] = g.rects;
+      expect(rect!.x).toBe(0);
+      expect(rect!.y).toBe(0);
+      expect(rect!.w).toBeCloseTo(20, 5);
+      expect(rect!.h).toBeCloseTo(19.2, 5);
+      expect(g.fillCalls).toHaveLength(1);
+      expect(g.fillCalls[0]!.color).toBe(0x336699);
+      expect(g.fillCalls[0]!.alpha).toBeCloseTo(0.3, 5);
+    });
+
+    it('draws one rect per line touched for a multi-line range', () => {
+      const renderer = new TextEditOverlayRenderer();
+      const textNode = createNode('text');
+      const ctx = makeContext({
+        // "hello" line covers pm 1-6, "world" line covers pm 7-12. Range
+        // pm 3 → pm 10 straddles both lines → 2 rects.
+        editing: { nodeId: textNode.id, cursorPos: 10, selectionStart: 3, selectionEnd: 10 },
+        nodes: new Map([[textNode.id, textNode]]),
+        snapshot: makeMultiLineStubSnapshot(),
+      });
+      renderer.init(ctx);
+      renderer.update(makeDirty({ editing: true }));
+
+      const layer = getSelectionLayer(ctx);
+      expect(layer.children).toHaveLength(1);
+      const g = layer.children[0] as unknown as {
+        rects: { x: number; y: number; w: number; h: number }[];
+        fillCalls: { color: number; alpha?: number }[];
+      };
+      expect(g.rects).toHaveLength(2);
+      // Lines sit at y=0 and y=19.2 (height of line 0).
+      expect(g.rects[0]!.y).toBeCloseTo(0, 5);
+      expect(g.rects[1]!.y).toBeCloseTo(19.2, 5);
+      // Both rects share the single graphics' fill calls — one per rect.
+      expect(g.fillCalls).toHaveLength(2);
+      for (const call of g.fillCalls) {
+        expect(call.alpha).toBeCloseTo(0.3, 5);
+      }
+    });
+
+    it('rebuilds the selection layer on each update (no leftover rects)', () => {
+      const renderer = new TextEditOverlayRenderer();
+      const textNode = createNode('text');
+      const ctx = makeContext({
+        editing: { nodeId: textNode.id, cursorPos: 3, selectionStart: 1, selectionEnd: 3 },
+        nodes: new Map([[textNode.id, textNode]]),
+        snapshot: makeStubSnapshot(),
+      });
+      renderer.init(ctx);
+      renderer.update(makeDirty({ editing: true }));
+      expect(getSelectionLayer(ctx).children).toHaveLength(1);
+
+      // Same renderer, different editing state — selection cleared.
+      (ctx.state as unknown as { getEditingState: () => EditingState }).getEditingState = () => ({
+        nodeId: textNode.id,
+        cursorPos: 1,
+        selectionStart: null,
+        selectionEnd: null,
+      });
+      renderer.update(makeDirty({ editing: true }));
+      expect(getSelectionLayer(ctx).children).toHaveLength(0);
+    });
+  });
 });
