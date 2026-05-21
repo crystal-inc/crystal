@@ -15,6 +15,9 @@ Document model for the design tool: nodes, the Yjs-backed `SceneGraph` and `Vari
 @repo/engine/snapping    — snap targets + snap computation
 @repo/engine/layout      — auto-layout (LayoutConfig, LayoutChildConfig, resolveAutoLayout)
 @repo/engine/variables   — VariableStore + types + resolver + binding + DTCG import
+@repo/engine/nodes/text/schema    — ProseMirror schema (paragraph + list nodes, typography marks)
+@repo/engine/nodes/text/commands  — PM Commands (toggleBold, toggleItalic, toggleUnderline, toggleStrike, setTextAlign)
+@repo/engine/nodes/text/markOps   — applyMarkToYFragment, applyParagraphAttrToYFragment, findActiveMark
 @repo/engine/testing     — factories for standalone scene graph / variable store (tests only)
 ```
 
@@ -472,6 +475,22 @@ Pre-computed snap targets (frame edges, guide lines, other nodes) and a matcher 
 getSnapTargets(graph, excludeIds)    // returns cached targets; skips inert containers
 computeSnap(movingBounds, targets, threshold, modifiers)
 ```
+
+## Text (`@repo/engine/nodes/text/*`)
+
+ProseMirror schema + headless commands shared by every editing surface — the in-canvas PM keymap, the property-panel buttons, and any future scripted call. Editing surfaces converge on these primitives so behavior stays in lockstep across keyboard shortcuts and panel UI.
+
+**Schema (`schema.ts`).** Block nodes — `doc`, `paragraph` (with `textAlign` / `paragraphSpacing` / `paragraphIndent` attrs), `text`, `bullet_list`, `ordered_list`, `list_item`. Typography marks — `fontSize`, `fontFamily`, `fontWeight` (`400` regular, `700` bold), `fontStyle` (`'normal' | 'italic'`), `color`, `lineHeight`, `letterSpacing`, `textDecoration` (`'none' | 'underline' | 'strike' | 'underline-strike'`), `textCase` (`'none' | 'upper' | 'lower' | 'title' | 'small-caps'`), plus decoration sub-marks and `hyperlink`. Every mark carries `{ value, variableRef }` so any run can bind to a variable.
+
+**Commands (`commands.ts`).** PM `Command`s that drive selection-scoped toggles + paragraph alignment:
+
+- `toggleBold` / `toggleItalic` / `toggleUnderline` / `toggleStrike` — all four read the active mark via `findActiveMark` and dispatch `toggleMark` with the next state. Underline / strike compose so each shortcut flips its own bit of `'none' | 'underline' | 'strike' | 'underline-strike'` independently.
+- `setTextAlign(fragmentResolver, align)` — closes over a `() => Y.XmlFragment` resolver and writes `textAlign` to every paragraph touched by the current PM selection via `applyParagraphAttrToYFragment`. The keymap binds it directly (`Mod-l/e/r/Shift-j`); the property-panel alignment button calls the same factory with a resolver that points at the active editor's fragment. One write path through the CRDT, no dual-source races.
+
+**`markOps.ts`.** Y-fragment write helpers shared by commands and binding code:
+
+- `findActiveMark(state, type)` — read the active mark of `type` at the current PM selection, preferring `storedMarks` over `$from.marks()` so the value the next-typed character will inherit wins over the surrounding mark. Returns `null` if not present.
+- `applyMarkToYFragment(fragment, markName, value, options?)` / `applyParagraphAttrToYFragment(fragment, attrName, value, options?)` — open a headless PM state from the Y fragment, dispatch an `addMark` / `setNodeMarkup`, write the resulting doc back. Idempotent. Runs inside whatever Yjs transaction the caller opened (no `transact()` of its own), so the caller wraps in `await doc.atomic(...)` when single-undo-step semantics are needed.
 
 ## Writes (CRDT plumbing)
 
