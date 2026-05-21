@@ -48,6 +48,21 @@ const insertNodeInputSchema = z.object({
   index: z.number().optional(),
 });
 
+const insertNodeAtPointInputSchema = z.object({
+  worldX: z.number(),
+  worldY: z.number(),
+  node: nodeInitSchema,
+});
+
+const createPresetFrameInputSchema = z.object({
+  preset: z.object({
+    name: z.string(),
+    width: z.number(),
+    height: z.number(),
+  }),
+  position: z.object({ x: z.number(), y: z.number() }),
+});
+
 const moveNodeInputSchema = z.object({
   nodeId: nodeIdSchema,
   newParentId: nodeIdSchema.nullable(),
@@ -57,6 +72,15 @@ const moveNodeInputSchema = z.object({
 const wrapInContainerInputSchema = z.object({
   nodeIds: z.array(nodeIdSchema).readonly(),
   type: z.enum(['frame', 'section']).optional(),
+});
+
+const unwrapContainerInputSchema = z.object({
+  nodeIds: z.array(nodeIdSchema).readonly(),
+});
+
+const convertNodeTypeInputSchema = z.object({
+  nodeIds: z.array(nodeIdSchema).readonly(),
+  targetType: nodeTypeSchema,
 });
 
 const applyAutoLayoutInputSchema = z.object({
@@ -103,8 +127,11 @@ const nodeLockInputSchema = z.object({
 // ── The full operation schema ──────────────────────────────────
 export const OperationSchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('insertNode'), input: insertNodeInputSchema }),
+  z.object({ kind: z.literal('insertNodeAtPoint'), input: insertNodeAtPointInputSchema }),
+  z.object({ kind: z.literal('createPresetFrame'), input: createPresetFrameInputSchema }),
   z.object({ kind: z.literal('moveNode'), input: moveNodeInputSchema }),
   z.object({ kind: z.literal('wrapInContainer'), input: wrapInContainerInputSchema }),
+  z.object({ kind: z.literal('unwrapContainer'), input: unwrapContainerInputSchema }),
   z.object({ kind: z.literal('applyAutoLayout'), input: applyAutoLayoutInputSchema }),
   z.object({ kind: z.literal('removeAutoLayout'), input: removeAutoLayoutInputSchema }),
   z.object({ kind: z.literal('toggleAutoLayout'), input: toggleAutoLayoutInputSchema }),
@@ -117,4 +144,5 @@ export const OperationSchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('detachInstance'), input: z.object({ instanceId: nodeIdSchema }) }),
   z.object({ kind: z.literal('applyVariable'), input: applyVariableInputSchema }),
   z.object({ kind: z.literal('clearVariableBinding'), input: clearBindingInputSchema }),
+  z.object({ kind: z.literal('convertNodeType'), input: convertNodeTypeInputSchema }),
 ]);

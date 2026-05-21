@@ -14,8 +14,11 @@ export type {
   Operation,
   NodeId,
   InsertNodeInput,
+  InsertNodeAtPointInput,
+  CreatePresetFrameInput,
   MoveNodeInput,
   WrapInContainerInput,
+  UnwrapContainerInput,
   ApplyAutoLayoutInput,
   RemoveAutoLayoutInput,
   ToggleAutoLayoutInput,
@@ -24,6 +27,7 @@ export type {
   ApplyVariableInput,
   ClearBindingInput,
   NodeLockInput,
+  ConvertNodeTypeInput,
 } from './types';
 export { OperationSchema } from './schema';
 export { applyOpToLocalScene } from './applyOpToLocalScene';

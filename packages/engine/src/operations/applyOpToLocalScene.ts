@@ -142,6 +142,19 @@ export function applyOpToLocalScene(
     case 'clearLocks':
       return;
 
+    // ── Group E: web-orchestration kinds — preview not implemented in v1 ───
+    // These ops are part of the surface contract but their preview semantics
+    // (resolving a world point to a parent / preset to a frame / unwrap /
+    // type-flip on real nodes) sit outside the autocomplete-ghost-insertion
+    // scope this interpreter covers. Warn and drop so untyped LLM output
+    // never silently mutates the ghost overlay.
+    case 'insertNodeAtPoint':
+    case 'createPresetFrame':
+    case 'unwrapContainer':
+    case 'convertNodeType':
+      console.warn('[applyOpToLocalScene] preview not implemented for', op.kind);
+      return;
+
     default: {
       const _exhaustive: never = op;
       return _exhaustive;
