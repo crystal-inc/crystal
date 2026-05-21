@@ -1,5 +1,6 @@
 import type { LayoutRun } from './types';
 import { applyTextCase, getMeasureContext, measureRunWidth } from './measure';
+import { buildCanvasFontString } from './fontString';
 
 /**
  * Description of a single un-wrapped paragraph run as it leaves the walker.
@@ -243,10 +244,7 @@ function setFont(
   ctx: { font: string },
   run: { fontWeight: number; fontSize: number; fontFamily: string; fontStyle: UnwrappedRun['fontStyle'] },
 ): void {
-  // CSS `font` shorthand: `<style> <weight> <size>px <family>`. Italic runs need
-  // the style prefix so Canvas's measureText reports italic metrics.
-  const stylePrefix = run.fontStyle === 'italic' ? 'italic ' : '';
-  ctx.font = `${stylePrefix}${run.fontWeight} ${run.fontSize}px ${run.fontFamily}`;
+  ctx.font = buildCanvasFontString(run);
 }
 
 function charBreak(

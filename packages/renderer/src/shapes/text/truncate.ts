@@ -1,5 +1,6 @@
 import type { LayoutLine, LayoutOptions } from './types';
 import { applyTextCase, getMeasureContext, measureRunWidth } from './measure';
+import { buildCanvasFontString } from './fontString';
 
 const ELLIPSIS = '\u2026';
 
@@ -74,7 +75,7 @@ function ellipsizeLine(line: LayoutLine, availableWidth: number): LayoutLine {
     let w = 0;
     for (let i = 0; i < rs.length; i++) {
       const run = rs[i]!;
-      ctx.font = `${run.fontWeight} ${run.fontSize}px ${run.fontFamily}`;
+      ctx.font = buildCanvasFontString(run);
       const transformed = applyTextCase(run.text, run.textCase);
       w += measureRunWidth(ctx, transformed, run.letterSpacing);
       if (extraOnLast && i === rs.length - 1 && extra.length > 0) {
@@ -104,7 +105,7 @@ function ellipsizeLine(line: LayoutLine, availableWidth: number): LayoutLine {
 
   // Re-measure each run's `width` since text changed.
   for (const run of runs) {
-    ctx.font = `${run.fontWeight} ${run.fontSize}px ${run.fontFamily}`;
+    ctx.font = buildCanvasFontString(run);
     run.width = measureRunWidth(ctx, applyTextCase(run.text, run.textCase), run.letterSpacing);
   }
 
