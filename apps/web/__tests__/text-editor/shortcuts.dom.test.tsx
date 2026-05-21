@@ -198,10 +198,12 @@ describe('text-editor shortcuts', () => {
     const boldMark = marksOn.find((m) => m.type === 'fontWeight');
     expect(boldMark?.attrs?.value).toBe(700);
 
-    // Second Cmd+B — bold OFF. toggleBold flips to fontWeight: 400 (regular).
-    // PM's toggleMark sees an existing fontWeight mark with attrs that differ
-    // (700 vs 400) and re-adds the mark with the new attrs, so the mark stays
-    // present but its value is 400 (i.e. "non-700", which is what we assert).
+    // Second Cmd+B — bold OFF. Although toggleBold dispatches
+    // `toggleMark(fontWeight, { value: 400 })`, PM's `toggleMark` sees that
+    // the selection already carries a `fontWeight` mark and REMOVES it
+    // regardless of the new attrs passed in. The new `value: 400` attrs
+    // never land — the mark is stripped entirely, leaving no fontWeight
+    // mark on the inline content.
     view.dispatch(
       view.state.tr.setSelection(TextSelection.create(view.state.doc, 0, docSize)),
     );
@@ -209,7 +211,7 @@ describe('text-editor shortcuts', () => {
 
     const marksOff = getInlineMarks(getFragment());
     const boldMarkOff = marksOff.find((m) => m.type === 'fontWeight');
-    expect(boldMarkOff?.attrs?.value ?? 400).not.toBe(700);
+    expect(boldMarkOff).toBeUndefined();
   });
 
   it('Cmd+U cycles textDecoration: none → underline → none', async () => {
