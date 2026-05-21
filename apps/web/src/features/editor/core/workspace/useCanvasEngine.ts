@@ -1,0 +1,87 @@
+/**
+ * Initializes the PixiJS canvas engine inside the given container ref and
+ * wires the preview consumer (subscribes to bridge preview payloads, applies
+ * them as LocalScene ghosts, re-installs on page switch). Returns nothing —
+ * the engine takes over the DOM container on mount and cleans up on unmount.
+ *
+ * Mount ONCE at the editor's canvas root.
+ */
+
+import type { RefObject } from 'react';
+import { useMountEffect } from '@repo/shared/react';
+import { createEngine } from '@/features/editor/core/engine/setupEngine';
+import { createStateProvider } from '@/features/editor/core/engine/stateProvider';
+import { presenceProvider } from '@/features/editor/core/engine/presenceProvider';
+import { useSceneStore } from '@/features/editor/core/stores/scene';
+import { installPreviewConsumer } from '@/features/editor/core/preview/installPreviewConsumer';
+
+export function useCanvasEngine(containerRef: RefObject<HTMLDivElement | null>): void {
+  useMountEffect(() => {
+    const container = containerRef.current;
+    if (!container) return;
+
+    let cancelled = false;
+    const engine = createEngine();
+    const provider = createStateProvider();
+
+    // Holds teardown for the preview consumer subscription; set after init resolves.
+    let previewTeardown: (() => void) | null = null;
+
+    engine.init(container, provider, presenceProvider).then(() => {
+      if (cancelled) {
+        engine.destroy();
+        return;
+      }
+
+      // Wire the preview consumer for the active page; re-install on page switch.
+      let previewCtrl: AbortController | null = null;
+      let installedGraph: unknown = null;
+
+      function reconcile(): void {
+        const sceneGraph = useSceneStore.getState().graph;
+        if (sceneGraph === installedGraph && previewCtrl && sceneGraph !== null) return;
+        previewCtrl?.abort();
+        previewCtrl = null;
+        installedGraph = null;
+        if (!sceneGraph) return;
+
+        const localScene = engine.getLocalScene();
+        if (!localScene) return;
+
+        previewCtrl = new AbortController();
+        installedGraph = sceneGraph;
+        installPreviewConsumer({
+          presence: presenceProvider,
+          sceneGraph,
+          localScene,
+          signal: previewCtrl.signal,
+        });
+
+        // LocalScene mutations are visible to the renderer only via dirty pull.
+        const offLocalScene = localScene.subscribe(() => {
+          engine.markDirty();
+        });
+        previewCtrl.signal.addEventListener('abort', offLocalScene, { once: true });
+      }
+
+      reconcile();
+      const unsubScene = useSceneStore.subscribe(reconcile);
+
+      previewTeardown = () => {
+        unsubScene();
+        previewCtrl?.abort();
+        previewCtrl = null;
+        installedGraph = null;
+      };
+    }).catch((err) => {
+      if (!cancelled) console.error('CanvasEngine init failed:', err);
+    });
+
+    return () => {
+      cancelled = true;
+      previewTeardown?.();
+      previewTeardown = null;
+      engine.destroy();
+    };
+  });
+}
