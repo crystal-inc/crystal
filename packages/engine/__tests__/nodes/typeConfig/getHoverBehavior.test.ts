@@ -51,6 +51,7 @@ describe('getHoverBehavior', () => {
     graph.addNode(variant, set.id);
     graph.addNode(createNode('rect'), variant.id);
     expect(getHoverBehavior(graph, variant)).toBe('body');
+    expect(getHoverBehavior(graph, set)).toBe('label-only');
   });
 
   it('returns "body" for an instance', () => {
