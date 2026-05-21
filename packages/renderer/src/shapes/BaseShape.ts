@@ -1,4 +1,4 @@
-import { Container, Graphics, type Text } from 'pixi.js';
+import { Container, Graphics } from 'pixi.js';
 import type { BaseNode } from '@repo/engine/nodes';
 import type { EngineContext } from '../core/EnginePlugin';
 import { applyTransform, drawFills, drawStrokes, type PatternFillOptions } from './helpers';
@@ -59,32 +59,6 @@ export abstract class BaseShape {
    */
   isViewportScaleDependent(): boolean {
     return false;
-  }
-
-  /**
-   * Override in container shapes that own a label (frame, section): switch
-   * the label's color between selection-accent and the muted default. No-op
-   * for shapes without a label.
-   */
-  setLabelSelected(_selected: boolean): void {
-    // default: no label, nothing to do
-  }
-
-  /**
-   * Container shapes (frame, section) return their name-label Text node so
-   * callers can hit-test it in screen space. Default returns null (no label).
-   */
-  getLabel(): Text | null {
-    return null;
-  }
-
-  /**
-   * Container shapes recolor the label when the user hovers them (cursor on
-   * label, or — for empty frames — on body). Default is no-op for shapes
-   * without a label. Hover and selected states are layered: selected wins.
-   */
-  setLabelHovered(_hovered: boolean): void {
-    // default: no label, nothing to do
   }
 
   protected onCreate(): void { this.redraw(); }

@@ -1,4 +1,4 @@
-import { screenToWorld, screenDistanceToWorld, getNodeVisualBounds } from '@repo/engine/geometry';
+import { screenToWorld, screenDistanceToWorld, getNodeVisualBounds, type Point } from '@repo/engine/geometry';
 import { hitTest, resolveComponentHitTarget } from '@repo/engine/scene';
 import { getEditingConfig, hasComponent, getHoverBehavior } from '@repo/engine/nodes';
 import type { EngineContext } from '../../core/EnginePlugin';
@@ -10,8 +10,23 @@ import { CornerRadiusInteraction } from '../gestures/CornerRadiusInteraction';
 import { TransformInteraction } from '../gestures/TransformInteraction';
 import { NodeDragInteraction } from '../gestures/NodeDragInteraction/_NodeDragInteraction';
 import { MarqueeInteraction, type MarqueeState } from '../gestures/MarqueeInteraction';
-import { DOUBLE_CLICK_THRESHOLD, SLICE_OUTLINE_HIT_PX } from '../../config';
+import { DOUBLE_CLICK_THRESHOLD, MIN_DRAG_THRESHOLD, SLICE_OUTLINE_HIT_PX } from '../../config';
 
+/**
+ * SelectionHandler — selection input dispatch.
+ *
+ * Shift / Alt state machine for hit-node interactions:
+ * - alt-click   → select(rawHitId), drill past component-set wrappers
+ *                 (single-step, identical to double-click but on a single
+ *                 click with alt held)
+ * - shift-click → defer toggle to pointerup so a drag past
+ *                 MIN_DRAG_THRESHOLD can transition into marquee-extend
+ *                 instead of firing the toggle
+ * - shift-drag (over hit) → start MarqueeInteraction with current selection
+ *                           preserved as previousSelection (the toggle is
+ *                           cancelled)
+ * - pointercancel → clear pending state without firing toggle or marquee
+ */
 export class SelectionHandler extends BaseInputHandler {
   readonly name = 'selection';
   readonly priority = 50;
@@ -23,6 +38,10 @@ export class SelectionHandler extends BaseInputHandler {
   private lastPointerDownNodeId: string | null = null;
   private clickCount = 0;
   private isDraggingText = false;
+
+  /** Set on shift-click over a hit node; consumed on pointerup (toggle) or pointermove past threshold (→ marquee). */
+  private pendingShiftToggleId: string | null = null;
+  private pendingShiftStartPoint: Point | null = null;
 
   isActiveInMode(mode: InteractionMode): boolean { return mode === 'select' || mode === 'pathEdit'; }
 
@@ -85,6 +104,25 @@ export class SelectionHandler extends BaseInputHandler {
     // Single click → bubble up to ComponentSet. Double click → raw hit (enter component).
     const hitNodeId = this.clickCount >= 2 ? rawHitId : resolvedHitId;
 
+    // Alt-click on a hit node → drill: select the deepest (raw) hit, bypassing
+    // the component-set bubble-up. Single-step, same effect as a double-click
+    // on a single click + alt. Does not enter text/path editing — that's a
+    // double-click concern.
+    if (event.altKey && rawHitId && this.clickCount === 1) {
+      this.context.state.select([rawHitId]);
+      return;
+    }
+
+    // Shift-click on a hit node → defer toggle until pointerup. If the pointer
+    // moves past MIN_DRAG_THRESHOLD before that, we hand off to the marquee
+    // interaction with the current selection as previousSelection (shift-drag
+    // marquee-extend) and the toggle is cancelled.
+    if (event.shiftKey && hitNodeId && this.clickCount === 1) {
+      this.pendingShiftToggleId = hitNodeId;
+      this.pendingShiftStartPoint = worldPoint;
+      return;
+    }
+
     // If click is inside the currently-edited text node
     if (editingState.nodeId && hitNodeId === editingState.nodeId && textEditing) {
       event.preventDefault();
@@ -140,6 +178,25 @@ export class SelectionHandler extends BaseInputHandler {
       return;
     }
 
+    // Pending shift-click on a hit node: if the pointer moves past the drag
+    // threshold, cancel the toggle and hand off to MarqueeInteraction so the
+    // current selection is preserved as previousSelection (shift-drag marquee
+    // extends rather than replacing).
+    if (this.pendingShiftToggleId !== null && this.pendingShiftStartPoint !== null) {
+      const dx = worldPoint.x - this.pendingShiftStartPoint.x;
+      const dy = worldPoint.y - this.pendingShiftStartPoint.y;
+      if (Math.hypot(dx, dy) > MIN_DRAG_THRESHOLD) {
+        const startPoint = this.pendingShiftStartPoint;
+        this.pendingShiftToggleId = null;
+        this.pendingShiftStartPoint = null;
+        this.activeInteraction = this.marqueeInteraction;
+        this.marqueeInteraction.onPointerDown(event, startPoint, canvasRect);
+        this.marqueeInteraction.onPointerMove(event, worldPoint, canvasRect);
+        return;
+      }
+      return;
+    }
+
     // Hover update — runs alongside gesture dispatch. Suppressed only during
     // marquee (cursor is "selecting empty space", not pointing at anything).
     const isMarquee = this.activeInteraction === this.marqueeInteraction;
@@ -175,8 +232,8 @@ export class SelectionHandler extends BaseInputHandler {
 
     // 1. Label hit (screen-space) — priority over body hit. Lets the user grab
     //    a parent frame / section by its name even when hovering over a child.
-    const nodeSync = this.context.getPlugin<{ hitTestLabel(x: number, y: number): string | null }>('nodeSync');
-    const labelId = nodeSync?.hitTestLabel(canvasX, canvasY) ?? null;
+    const labels = this.context.getPlugin<{ hitTestLabel(x: number, y: number): string | null }>('containerLabels');
+    const labelId = labels?.hitTestLabel(canvasX, canvasY) ?? null;
     if (labelId) {
       if (state.getSelection().hoveredId !== labelId) state.setHovered(labelId);
       return;
@@ -213,6 +270,19 @@ export class SelectionHandler extends BaseInputHandler {
       this.isDraggingText = false;
       return;
     }
+
+    // Resolve any deferred shift-click. pointercancel always clears without
+    // toggling; pointerup commits the toggle.
+    if (this.pendingShiftToggleId !== null) {
+      const pendingId = this.pendingShiftToggleId;
+      this.pendingShiftToggleId = null;
+      this.pendingShiftStartPoint = null;
+      if (event.type !== 'pointercancel') {
+        this.context.state.toggleSelect(pendingId);
+      }
+      return;
+    }
+
     this.activeInteraction?.onPointerUp(event);
     this.activeInteraction = null;
   }

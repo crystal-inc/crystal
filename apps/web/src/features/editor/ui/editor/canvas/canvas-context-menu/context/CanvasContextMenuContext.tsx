@@ -1,12 +1,13 @@
 import { createContext, use, type ReactNode } from 'react';
 import { canConvertNodeType } from '@repo/engine/operations';
-import { getParentingConfig } from '@repo/engine/nodes';
+import { getParentingConfig, hasComponent } from '@repo/engine/nodes';
 import type { BaseNode } from '@repo/engine/nodes';
 import { useSelectionStore } from '@/features/editor/core/stores/selection';
 import { useSceneStore } from '@/features/editor/core/stores/scene';
 import { wrapInContainerFromSelection } from '@/features/editor/core/operations/interactive/wrapInContainerFromSelection';
 import { unwrapContainerFromSelection } from '@/features/editor/core/operations/interactive/unwrapContainerFromSelection';
 import { convertNodeTypeFromSelection } from '@/features/editor/core/operations/interactive/convertNodeTypeFromSelection';
+import { findNodesWithSame } from '@/features/editor/core/utils/findNodesWithSame';
 
 interface State {
   ids: readonly string[];
@@ -18,6 +19,9 @@ interface Actions {
   convertToSection: () => void;
   convertToFrame: () => void;
   ungroup: () => void;
+  selectAllWithSameFill: () => void;
+  selectAllWithSameStroke: () => void;
+  selectAllWithSameType: () => void;
 }
 
 interface Meta {
@@ -25,8 +29,17 @@ interface Meta {
   canConvertToSection: boolean;
   canConvertToFrame: boolean;
   canUngroup: boolean;
-  /** True when at least one of the four built-in actions is eligible. Read
-   *  by `Trigger` (capture-phase gate) and `Content` (conditional render). */
+  /** True when there's exactly one node selected AND it carries a non-empty
+   *  fills collection. Gates "Select all with same fill". */
+  canSelectSameFill: boolean;
+  /** True when there's exactly one node selected AND it carries a non-empty
+   *  strokes collection. Gates "Select all with same stroke". */
+  canSelectSameStroke: boolean;
+  /** True when there's exactly one node selected. Gates "Select all with
+   *  same type". */
+  canSelectSameType: boolean;
+  /** True when at least one of the action items is eligible. Read by
+   *  `Trigger` (capture-phase gate) and `Content` (conditional render). */
   hasAnyAction: boolean;
 }
 
@@ -54,6 +67,7 @@ export function useCanvasContextMenu(): ContextValue {
  */
 export function CanvasContextMenuProvider({ children }: { children: ReactNode }) {
   const selectedIds = useSelectionStore((s) => s.selectedIds);
+  const setSelection = useSelectionStore((s) => s.setSelection);
   const graph = useSceneStore((s) => s.graph);
 
   const ids = [...selectedIds];
@@ -70,19 +84,58 @@ export function CanvasContextMenuProvider({ children }: { children: ReactNode })
     hasSelection && graph != null && nodes.every((n) => n.type === 'frame' && canConvertNodeType(graph, n.id, 'section'));
   const canConvertToFrame =
     hasSelection && graph != null && nodes.every((n) => n.type === 'section' && canConvertNodeType(graph, n.id, 'frame'));
-  const hasAnyAction = canWrap || canUngroup || canConvertToSection || canConvertToFrame;
+
+  // Single-selection-only "Select all with same …" items. The focused node
+  // is the lone entry in `ids`; sameness is computed against its primary
+  // fill/stroke/type.
+  const focused = ids.length === 1 ? nodes[0] ?? null : null;
+  const canSelectSameType = focused != null;
+  const canSelectSameFill =
+    focused != null && hasComponent(focused, 'fills') && focused.components.fills.fills.length > 0;
+  const canSelectSameStroke =
+    focused != null && hasComponent(focused, 'strokes') && focused.components.strokes.strokes.length > 0;
+
+  const hasAnyAction =
+    canWrap ||
+    canUngroup ||
+    canConvertToSection ||
+    canConvertToFrame ||
+    canSelectSameFill ||
+    canSelectSameStroke ||
+    canSelectSameType;
 
   const actions: Actions = {
     wrapInContainer: () => wrapInContainerFromSelection('frame'),
     convertToSection: () => convertNodeTypeFromSelection('section'),
     convertToFrame: () => convertNodeTypeFromSelection('frame'),
     ungroup: () => unwrapContainerFromSelection(),
+    selectAllWithSameFill: () => {
+      if (!graph || !focused) return;
+      setSelection(findNodesWithSame(graph, focused.id, 'fill'));
+    },
+    selectAllWithSameStroke: () => {
+      if (!graph || !focused) return;
+      setSelection(findNodesWithSame(graph, focused.id, 'stroke'));
+    },
+    selectAllWithSameType: () => {
+      if (!graph || !focused) return;
+      setSelection(findNodesWithSame(graph, focused.id, 'type'));
+    },
   };
 
   const value: ContextValue = {
     state: { ids, nodes },
     actions,
-    meta: { canWrap, canConvertToSection, canConvertToFrame, canUngroup, hasAnyAction },
+    meta: {
+      canWrap,
+      canConvertToSection,
+      canConvertToFrame,
+      canUngroup,
+      canSelectSameFill,
+      canSelectSameStroke,
+      canSelectSameType,
+      hasAnyAction,
+    },
   };
 
   return (
