@@ -7,6 +7,7 @@ import { BaseRenderer } from './RenderingLayer';
 import type { DirtyFlags } from '../types';
 import type { BaseShape } from '../shapes/BaseShape';
 import type { ShapeFactory } from '../shapes/ShapeFactory';
+import { CONTAINER_LABEL_OFFSET_Y, CONTAINER_LABEL_FONT_SIZE } from '../config';
 
 /**
  * Per-page group holding a container and its shapes. Inactive groups have
@@ -93,6 +94,52 @@ export class NodeSyncRenderer extends BaseRenderer {
   getShape(id: string): BaseShape | undefined {
     if (!this.activePageId) return undefined;
     return this.pageGroups.get(this.activePageId)?.shapes.get(id);
+  }
+
+  /**
+   * Screen-space hit test against container labels (frame / section name above
+   * the bounding box). Returns the node id whose label contains the screen
+   * point, or null. Iterates active-page shapes front-to-back (reverse
+   * insertion order). Used by hover to drive "label-only" containers — see
+   * getHoverBehavior in @repo/engine/nodes.
+   */
+  hitTestLabel(canvasX: number, canvasY: number): string | null {
+    if (!this.activePageId) return null;
+    const group = this.pageGroups.get(this.activePageId);
+    if (!group) return null;
+
+    const viewport = this.context.state.getViewport();
+    const graph = this.context.state.getGraph();
+    const ids = Array.from(group.shapes.keys());
+
+    // Front-to-back: later-added shapes paint on top, so test them first.
+    for (let i = ids.length - 1; i >= 0; i--) {
+      const id = ids[i]!;
+      const shape = group.shapes.get(id);
+      const label = shape?.getLabel();
+      if (!label || !label.visible) continue;
+
+      const node = graph.getNode(id);
+      if (!node) continue;
+      const t = node.components.transform;
+
+      // Label position: at node's world top-left, offset CONTAINER_LABEL_OFFSET_Y
+      // up in screen pixels (the offset is counter-scaled by 1/viewport.scale so
+      // it stays at a constant screen distance). label.scale is also 1/scale, so
+      // label.width is in world units and × viewport.scale gives screen pixels.
+      const screenX = t.x * viewport.scale + viewport.x;
+      const screenY = t.y * viewport.scale + viewport.y + CONTAINER_LABEL_OFFSET_Y;
+      const screenW = label.width * viewport.scale;
+      const screenH = CONTAINER_LABEL_FONT_SIZE;
+
+      if (
+        canvasX >= screenX && canvasX <= screenX + screenW
+        && canvasY >= screenY && canvasY <= screenY + screenH
+      ) {
+        return id;
+      }
+    }
+    return null;
   }
 
   private getOrCreateGroup(pageId: string): PageGroup {
