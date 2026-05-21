@@ -3,32 +3,27 @@ import { Container, Graphics } from 'pixi.js';
 import type { EngineContext } from '../core/EnginePlugin';
 import { BaseRenderer } from './RenderingLayer';
 import type { DirtyFlags } from '../types';
-import type { NodeSyncRenderer } from './NodeSyncRenderer';
-import { hasComponent } from '@repo/engine/nodes';
 import type { SceneGraphLike } from '@repo/engine/scene';
 import { getEffectiveLocalSize, getEffectiveWorldTransform } from '../core/effectiveTransform';
 import { HOVER_OUTLINE_ALPHA, HOVER_OUTLINE_WIDTH } from '../config';
 import type { Point } from '@repo/engine/geometry';
 
 /**
- * Draws a dimmed outline around the hovered node. Mirrors
+ * Draws an outline around the hovered node. Mirrors
  * `SelectionRenderer.drawSingleSelection` geometry so the two visuals align
- * pixel-for-pixel when hover transitions to selection.
+ * pixel-for-pixel when hover transitions to selection. Container labels are
+ * tinted independently by `ContainerLabelRenderer` which reads `hoveredId`
+ * directly.
  *
- * Skip-render conditions (all clear the previous label tint as a side effect):
+ * Skip-render conditions:
  *   - `hoveredId === null`
  *   - hovered node is already in `selectedIds` (selection outline wins)
  *   - `activeTool.activeTool !== 'move'` (other tools have their own preview UX)
- *
- * Also tints the container label of the hovered frame/section via
- * `NodeSyncRenderer.getShape(id).setLabelHovered(true)`, and untints the
- * previously-hovered shape when hover moves elsewhere or clears.
  */
 export class HoverRenderer extends BaseRenderer {
   readonly name = 'hover';
   readonly container = new Container();
   private graphics!: Graphics;
-  private prevLabelTintedId: string | null = null;
 
   init(context: EngineContext): void {
     super.init(context);
@@ -49,25 +44,19 @@ export class HoverRenderer extends BaseRenderer {
 
     const { hoveredId, selectedIds } = this.context.state.getSelection();
     const tool = this.context.state.getActiveTool();
-    const skip =
+    if (
       hoveredId === null
       || selectedIds.has(hoveredId)
-      || tool.activeTool !== 'move';
-
-    if (skip) {
-      this.untintPrevLabel();
+      || tool.activeTool !== 'move'
+    ) {
       return;
     }
 
     const graph = this.context.state.getGraph();
     const node = graph.getNode(hoveredId);
-    if (!node) {
-      this.untintPrevLabel();
-      return;
-    }
+    if (!node) return;
 
     this.drawOutline(graph, hoveredId);
-    this.tintLabel(hoveredId);
   }
 
   private drawOutline(graph: SceneGraphLike, id: string): void {
@@ -100,28 +89,6 @@ export class HoverRenderer extends BaseRenderer {
     });
   }
 
-  private tintLabel(id: string): void {
-    if (this.prevLabelTintedId === id) return;
-    this.untintPrevLabel();
-
-    const graph = this.context.state.getGraph();
-    const node = graph.getNode(id);
-    if (!node) return;
-    if (node.type !== 'frame' && node.type !== 'section') return;
-    if (hasComponent(node, 'componentSet')) return;
-
-    const nodeSync = this.context.getPlugin<NodeSyncRenderer>('nodeSync');
-    nodeSync?.getShape(id)?.setLabelHovered(true);
-    this.prevLabelTintedId = id;
-  }
-
-  private untintPrevLabel(): void {
-    if (!this.prevLabelTintedId) return;
-    const nodeSync = this.context.getPlugin<NodeSyncRenderer>('nodeSync');
-    nodeSync?.getShape(this.prevLabelTintedId)?.setLabelHovered(false);
-    this.prevLabelTintedId = null;
-  }
-
   private getRotatedCorners(cx: number, cy: number, w: number, h: number, rad: number): Point[] {
     const cos = Math.cos(rad);
     const sin = Math.sin(rad);
@@ -136,7 +103,6 @@ export class HoverRenderer extends BaseRenderer {
   }
 
   destroy(): void {
-    this.untintPrevLabel();
     this.container.destroy({ children: true });
   }
 }

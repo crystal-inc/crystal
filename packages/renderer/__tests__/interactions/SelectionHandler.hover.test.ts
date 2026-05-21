@@ -3,15 +3,15 @@
  * driven by `onPointerMove`. Three paths feed into hover state:
  *
  *   1. Wrong active tool → clear hover, return.
- *   2. NodeSyncRenderer.hitTestLabel (screen-space) → label hover wins over body.
+ *   2. ContainerLabelRenderer.hitTestLabel (screen-space) → label hover wins over body.
  *   3. Engine `hitTest` + `resolveComponentHitTarget` + `getHoverBehavior` →
  *      body hover, possibly suppressed for label-only containers.
  *
  * PixiJS is mocked because the gesture interactions (Transform/NodeDrag/
  * CornerRadius/PathEdit/Marquee) import it via Container/Graphics at module
- * eval time. The renderer plugin we *do* depend on — NodeSyncRenderer — is
- * faked at the `getPlugin('nodeSync')` boundary so the test never reaches
- * the real shape-construction path.
+ * eval time. The renderer plugin we depend on — ContainerLabelRenderer — is
+ * faked at the `getPlugin('containerLabels')` boundary so the test never
+ * builds the real label-layout/text pipeline.
  */
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
@@ -71,7 +71,7 @@ function makeHarness(graph: ReturnType<typeof createStandaloneSceneGraph>): Test
   let activeTool = 'move';
   let labelHit: string | null = null;
 
-  const nodeSyncPlugin = {
+  const containerLabelsPlugin = {
     hitTestLabel(_x: number, _y: number): string | null { return labelHit; },
   };
 
@@ -103,7 +103,7 @@ function makeHarness(graph: ReturnType<typeof createStandaloneSceneGraph>): Test
     worldTransformCache: new WorldTransformCache(),
     textEditing: null,
     getPlugin: <T,>(name: string): T | undefined =>
-      name === 'nodeSync' ? (nodeSyncPlugin as unknown as T) : undefined,
+      name === 'containerLabels' ? (containerLabelsPlugin as unknown as T) : undefined,
     requestRender: () => {},
   };
 

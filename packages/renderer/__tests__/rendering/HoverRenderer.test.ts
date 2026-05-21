@@ -1,17 +1,17 @@
 /**
- * Unit tests for `HoverRenderer` — the dimmed-outline hover indicator.
+ * Unit tests for `HoverRenderer` — the hover outline indicator.
  *
  * The renderer mirrors `SelectionRenderer`'s single-selection geometry so the
- * two visuals align pixel-for-pixel. These tests cover the skip-conditions
- * (no hover, hovered ∈ selection, wrong active tool) and the label-tint
- * handoff to `NodeSyncRenderer` when hover moves between shapes.
+ * two visuals align pixel-for-pixel. Container labels are tinted independently
+ * by `ContainerLabelRenderer`, so this suite only covers the outline
+ * skip-conditions: no hover, hovered ∈ selection, wrong active tool.
  *
  * PixiJS is mocked minimally — `Container` is a structural stub and
  * `Graphics` exposes a `_drawn` flag toggled by `clear()`/`stroke()` so tests
  * can assert "did an outline get drawn?" without a real renderer.
  */
 
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, beforeEach, vi } from 'vitest';
 
 vi.mock('pixi.js', () => {
   class Container {
@@ -41,18 +41,6 @@ import { createStandaloneSceneGraph } from '@repo/engine/testing';
 import { createNode } from '@repo/engine/nodes';
 import { WorldTransformCache } from '@repo/engine/geometry';
 
-interface FakeShape {
-  setLabelHovered: ReturnType<typeof vi.fn>;
-  getLabel: () => { visible: boolean; width: number } | null;
-}
-
-function makeShape(): FakeShape {
-  return {
-    setLabelHovered: vi.fn(),
-    getLabel: () => ({ visible: true, width: 30 }),
-  };
-}
-
 interface SelectionState {
   selectedIds: Set<string>;
   hoveredId: string | null;
@@ -63,8 +51,6 @@ interface TestContext {
   ctx: EngineContext;
   selection: SelectionState;
   setActiveTool: (tool: string) => void;
-  shapes: Map<string, FakeShape>;
-  uiLayer: { children: unknown[] };
 }
 
 function makeContext(graph: ReturnType<typeof createStandaloneSceneGraph>): TestContext {
@@ -74,12 +60,7 @@ function makeContext(graph: ReturnType<typeof createStandaloneSceneGraph>): Test
     dropTargetFrameId: null,
   };
   let activeTool = 'move';
-  const shapes = new Map<string, FakeShape>();
   const uiLayer = { children: [] as unknown[], addChild(c: unknown) { this.children.push(c); } };
-
-  const nodeSyncPlugin = {
-    getShape(id: string): FakeShape | undefined { return shapes.get(id); },
-  };
 
   const ctx = {
     layers: { ui: uiLayer },
@@ -94,16 +75,13 @@ function makeContext(graph: ReturnType<typeof createStandaloneSceneGraph>): Test
       getLocalPresence: () => null,
     },
     worldTransformCache: new WorldTransformCache(),
-    getPlugin: <T,>(name: string): T | undefined =>
-      name === 'nodeSync' ? (nodeSyncPlugin as unknown as T) : undefined,
+    getPlugin: <T,>(_name: string): T | undefined => undefined,
   };
 
   return {
     ctx: ctx as unknown as EngineContext,
     selection,
     setActiveTool: (tool: string) => { activeTool = tool; },
-    shapes,
-    uiLayer,
   };
 }
 
@@ -191,51 +169,4 @@ describe('HoverRenderer', () => {
     expect(getHoverGraphics(renderer)._drawn).toBe(false);
   });
 
-  it('clears the previous shape\'s label hover tint when hover moves to another shape', () => {
-    const graph = createStandaloneSceneGraph();
-    const frameA = createNode('frame', { transform: { x: 0, y: 0, width: 100, height: 100 } });
-    const frameB = createNode('frame', { transform: { x: 200, y: 0, width: 100, height: 100 } });
-    graph.addNode(frameA);
-    graph.addNode(frameB);
-
-    const { ctx, selection, shapes } = makeContext(graph);
-    const shapeA = makeShape();
-    const shapeB = makeShape();
-    shapes.set(frameA.id, shapeA);
-    shapes.set(frameB.id, shapeB);
-
-    renderer.init(ctx);
-
-    // First: hover frameA → tinted.
-    selection.hoveredId = frameA.id;
-    renderer.update(makeDirty({ selection: true }));
-    expect(shapeA.setLabelHovered).toHaveBeenCalledWith(true);
-
-    // Then: hover moves to frameB → frameA must be untinted, frameB tinted.
-    selection.hoveredId = frameB.id;
-    renderer.update(makeDirty({ selection: true }));
-
-    expect(shapeA.setLabelHovered).toHaveBeenCalledWith(false);
-    expect(shapeB.setLabelHovered).toHaveBeenCalledWith(true);
-  });
-
-  it('clears the previous label tint when hover clears (hoveredId → null)', () => {
-    const graph = createStandaloneSceneGraph();
-    const frameA = createNode('frame', { transform: { x: 0, y: 0, width: 100, height: 100 } });
-    graph.addNode(frameA);
-
-    const { ctx, selection, shapes } = makeContext(graph);
-    const shapeA = makeShape();
-    shapes.set(frameA.id, shapeA);
-
-    renderer.init(ctx);
-
-    selection.hoveredId = frameA.id;
-    renderer.update(makeDirty({ selection: true }));
-    expect(shapeA.setLabelHovered).toHaveBeenLastCalledWith(true);
-
-    selection.hoveredId = null;
-    renderer.update(makeDirty({ selection: true }));
-    expect(shapeA.setLabelHovered).toHaveBeenLastCalledWith(false);
-  });
 });
