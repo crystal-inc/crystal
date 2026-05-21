@@ -120,6 +120,40 @@ describe('layoutTextDoc', () => {
       expect(layout.lines[1]!.runs[0]!.pmEnd).toBe(7);
     });
 
+    // Known issue — see the TODO in `packages/renderer/src/shapes/text/wrap.ts`
+    // ("text/wrap"). textCase transforms that change glyph count desync
+    // charIndex from source-text positions, so pmEnd on the resulting
+    // LayoutRun overshoots the source PM range. The source text 'straße'
+    // (6 code units, source PM range [1, 7)) uppercases to 'STRASSE' (7 code
+    // units), and the current wrap pipeline accounts charIndex in transformed
+    // coordinates so pmEnd lands at 8 instead of 7. Pinned here so the fix
+    // has a clear test to update.
+    it('textCase upper grows ß → SS — known issue, pmEnd overshoots', () => {
+      const fragment = makeFragmentFromPMJson({
+        type: 'doc',
+        content: [
+          {
+            type: 'paragraph',
+            content: [
+              {
+                type: 'text',
+                marks: [{ type: 'textCase', attrs: { value: 'upper' } }],
+                text: 'straße',
+              },
+            ],
+          },
+        ],
+      });
+      const layout = layoutTextDoc(fragment, NO_WRAP_OPTS);
+      const run = layout.lines[0]!.runs[0]!;
+      expect(run.text).toBe('STRASSE');
+      expect(run.pmStart).toBe(1);
+      // Source PM range is [1, 7) (text 'straße' has length 6). Current
+      // behaviour pins pmEnd to 8 — the overshoot caused by ß → SS expanding
+      // the transformed text by one code unit.
+      expect(run.pmEnd).toBe(8);
+    });
+
     it('accounts for list_item + paragraph open tokens', () => {
       // Doc: [doc] [bullet_list] [list_item] [paragraph] "ab" [/p] [/li] [/bl]
       // Positions:   0       1            2          3      3..5

@@ -94,6 +94,14 @@ export function wrapRunsIntoLines(
 
   for (let runIdx = 0; runIdx < runs.length; runIdx++) {
     const run = runs[runIdx]!;
+    // TODO(text/wrap): textCase transforms that change glyph count (e.g.
+    // 'ß' → 'SS' under 'upper'/'small-caps') desync charIndex from source-text
+    // positions, so pmStart + charIndex on the resulting LayoutRun overshoots
+    // the source PM range. Width measurement throughout the layout pipeline
+    // also operates on transformed text — a proper fix needs to plumb
+    // source ↔ transformed index maps. Tracked by the pinning test in
+    // `__tests__/shapes/text/layout.test.ts` ("textCase upper grows ß → SS —
+    // known issue, pmEnd overshoots").
     const transformedText = applyTextCase(run.text, run.textCase);
     const tokens = tokenize(transformedText);
 
@@ -119,6 +127,9 @@ export function wrapRunsIntoLines(
           flushLine();
         }
         let rest = remainder;
+        // `fitted` is a prefix-slice of the same string as `token.text` (both
+        // are transformed-text substrings), so its `.length` is in the same
+        // code-unit space as `token.startIndex` and the offsets compose.
         let restOffset = token.startIndex + fitted.length;
         while (rest.length > 0) {
           const next = charBreak(ctx, rest, run, availableWidth);
