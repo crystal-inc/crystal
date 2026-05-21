@@ -205,7 +205,7 @@ export class LocalScene {
     if (!patch) return real;
     return {
       ...real,
-      components: { ...real.components, ...mergeComponentPatches(real.components, patch) } as BaseNode['components'],
+      components: mergeComponentPatches(real.components, patch) as BaseNode['components'],
     };
   }
 

@@ -2,7 +2,6 @@ import { describe, it, expect } from 'vitest';
 import { LocalScene } from '../../src/scene/LocalScene';
 import { createStandaloneSceneGraph } from '@repo/engine/testing';
 import { createNode } from '../../src/nodes/factory';
-import { compareIndices } from '../../src/crdt/FractionalIndex';
 
 describe('LocalScene — construction', () => {
   it('constructs with a SceneGraphLike reference and starts empty', () => {
