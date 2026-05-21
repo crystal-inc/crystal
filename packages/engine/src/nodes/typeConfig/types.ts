@@ -53,6 +53,14 @@ export interface CreationConfig {
    *  contents. Frames default to a white fill that would obscure wrapped
    *  children; sections keep their subtle background. */
   clearsFillsWhenUsedAsWrapper: boolean;
+  /**
+   * Size used when the node is created via single-click (no drag). Drag-create
+   * paths grow the node from the drag rectangle (clamped to `MIN_SIZE`); this
+   * field is only consulted on the click path. Default 100×100; text overrides
+   * to `{ width: 0, height: 24 }` so the node starts ready-to-type and the
+   * autoresize system grows width from content.
+   */
+  clickCreateSize: { width: number; height: number };
 }
 
 export interface EditingConfig {
@@ -100,6 +108,16 @@ export interface SelectionConfig {
   hideHandles?: (state: SelectionVisualState) => boolean;
 }
 
+export interface CleanupConfig {
+  /**
+   * Optional per-type predicate, INDEPENDENT of the universal
+   * `width <= 0 || height <= 0` check. Both predicates run; either returning
+   * true triggers cleanup. Use for content-based cleanup (text uses this to
+   * delete a node with an empty PM doc even when transform width > 0).
+   */
+  validate?: (node: BaseNode) => boolean;
+}
+
 export interface NodeTypeConfig {
   hitTest: HitTestConfig;
   parenting: ParentingConfig;
@@ -109,6 +127,7 @@ export interface NodeTypeConfig {
   editing: EditingConfig;
   componentSystem: ComponentSystemConfig;
   selection: SelectionConfig;
+  cleanup: CleanupConfig;
 }
 
 // ── Per-component config ────────────────────────────────────────

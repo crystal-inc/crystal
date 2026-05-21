@@ -9,6 +9,7 @@ import {
 import { NODE_TYPE_CONFIG } from './typeRegistry';
 import type {
   AutoLayoutConfig,
+  CleanupConfig,
   ComponentSystemConfig,
   CreationConfig,
   EditingConfig,
@@ -59,6 +60,10 @@ export function getComponentSystemConfig(node: BaseNode): ComponentSystemConfig 
 
 export function getSelectionConfig(node: BaseNode): SelectionConfig {
   return NODE_TYPE_CONFIG[node.type].selection;
+}
+
+export function getCleanupConfig(node: BaseNode): CleanupConfig {
+  return NODE_TYPE_CONFIG[node.type].cleanup;
 }
 
 // ── Derived predicates ──────────────────────────────────────────
