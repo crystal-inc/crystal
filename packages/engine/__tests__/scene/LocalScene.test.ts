@@ -311,3 +311,56 @@ describe('LocalScene — mechanic #4 (hide)', () => {
     expect([...local.hiddenIds()]).toEqual([r1.id, r2.id]);
   });
 });
+
+describe('LocalScene — mechanic #5 (reorder)', () => {
+  it('reorder records a visual index override for a real id', () => {
+    const graph = createStandaloneSceneGraph();
+    const real = createNode('rect');
+    graph.addNode(real);
+    const local = new LocalScene(graph);
+    local.reorder(real.id, 'z9');
+    expect(local.isReordered(real.id)).toBe(true);
+    expect(local.size().reorders).toBe(1);
+  });
+
+  it('reorder of unknown real id is silent no-op', () => {
+    const graph = createStandaloneSceneGraph();
+    const local = new LocalScene(graph);
+    local.reorder('not-real', 'z0');
+    expect(local.size().reorders).toBe(0);
+  });
+
+  it('releaseReorder removes the override', () => {
+    const graph = createStandaloneSceneGraph();
+    const real = createNode('rect');
+    graph.addNode(real);
+    const local = new LocalScene(graph);
+    local.reorder(real.id, 'z0');
+    local.releaseReorder(real.id);
+    expect(local.isReordered(real.id)).toBe(false);
+    expect(local.size().reorders).toBe(0);
+  });
+
+  it('isReordered is false when a real id has only a reparent index (not standalone reorder)', () => {
+    const graph = createStandaloneSceneGraph();
+    const real = createNode('rect');
+    graph.addNode(real);
+    const local = new LocalScene(graph);
+    const ghost = createNode('frame');
+    local.addNode(ghost, null);
+    local.reparent(real.id, ghost.id, 'a0');
+    expect(local.isReordered(real.id)).toBe(false);
+  });
+
+  it('reorderedIds() iterates in insertion order', () => {
+    const graph = createStandaloneSceneGraph();
+    const r1 = createNode('rect');
+    const r2 = createNode('rect');
+    graph.addNode(r1);
+    graph.addNode(r2);
+    const local = new LocalScene(graph);
+    local.reorder(r1.id, 'z0');
+    local.reorder(r2.id, 'z1');
+    expect([...local.reorderedIds()]).toEqual([r1.id, r2.id]);
+  });
+});
