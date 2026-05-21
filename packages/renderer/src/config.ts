@@ -15,7 +15,7 @@ export const SELECTION_ROTATE_ZONE = 20;
 export const SLICE_OUTLINE_HIT_PX = 6;
 
 // Hover outline — same color as selection, just thicker and no handles.
-export const HOVER_OUTLINE_WIDTH = 2;
+export const HOVER_OUTLINE_WIDTH = 1;
 export const HOVER_OUTLINE_ALPHA = 1;
 
 // Corner radius
