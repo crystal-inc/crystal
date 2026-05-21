@@ -1,4 +1,5 @@
 import { useMemo } from 'react';
+import { EDIT_LABEL, editLabelFor } from '@/features/editor/core/constants';
 import {
   useSceneStore,
   useSceneNodes,
@@ -71,14 +72,14 @@ export function useAutoLayout(ids: readonly string[]) {
     key: K,
     value: LayoutConfig[K],
   ) => {
-    writeLayout(`Edit selection: ${String(key)}`, { [key]: value } as Partial<LayoutConfig>);
+    writeLayout(editLabelFor(String(key)), { [key]: value } as Partial<LayoutConfig>);
   };
 
   /** Patch multiple layout props in a single update — avoids the stale-closure
    *  race of two consecutive `setLayoutProp` calls (each spreading the same
    *  pre-update `layout`). */
   const patchLayout = (partial: Partial<LayoutConfig>) => {
-    writeLayout('Edit selection: Auto-layout', partial);
+    writeLayout(EDIT_LABEL.autoLayout, partial);
   };
 
   return {
@@ -102,7 +103,7 @@ export function useAutoLayout(ids: readonly string[]) {
       setLayoutProp('heightSizing', v),
     patchLayout,
     setUniformPadding: (v: number) => {
-      writeLayout('Edit selection: Padding', {
+      writeLayout(EDIT_LABEL.padding, {
         paddingTop: v,
         paddingRight: v,
         paddingBottom: v,
@@ -177,10 +178,10 @@ export function useLayoutChild(ids: readonly string[]) {
     parentLayout,
     layoutChild,
     setSizingAlongPrimary: (v: LayoutChildConfig['sizingAlongPrimary']) =>
-      write('Edit selection: Layout child sizing', { sizingAlongPrimary: v }),
+      write(EDIT_LABEL.layoutChildSizing, { sizingAlongPrimary: v }),
     setSizingAlongCross: (v: LayoutChildConfig['sizingAlongCross']) =>
-      write('Edit selection: Layout child sizing', { sizingAlongCross: v }),
+      write(EDIT_LABEL.layoutChildSizing, { sizingAlongCross: v }),
     setIsAbsolute: (v: boolean) =>
-      write('Edit selection: Absolute position', { isAbsolute: v }),
+      write(EDIT_LABEL.absolutePosition, { isAbsolute: v }),
   };
 }

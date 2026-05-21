@@ -1,3 +1,4 @@
+import { EDIT_LABEL } from '@/features/editor/core/constants';
 import { useSceneStore, useSceneNodes } from '@/features/editor/core/stores/scene';
 import { useEditSelection } from '@/features/editor/ui/properties/hooks/useEditSelection';
 import { useNodeReader } from '@/features/editor/ui/properties/hooks/useNodeReader';
@@ -23,7 +24,7 @@ export function useImage(ids: readonly string[]) {
   return {
     exists,
     src: read((n) => n.components.image?.src ?? ''),
-    setImage: (src: string) => write('Edit selection: Image', { src }),
-    removeImage: () => write('Edit selection: Remove image', { src: '' }),
+    setImage: (src: string) => write(EDIT_LABEL.image, { src }),
+    removeImage: () => write(EDIT_LABEL.removeImage, { src: '' }),
   };
 }

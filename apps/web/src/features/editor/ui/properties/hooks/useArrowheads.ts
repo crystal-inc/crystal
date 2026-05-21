@@ -1,3 +1,4 @@
+import { EDIT_LABEL } from '@/features/editor/core/constants';
 import { useSceneStore, useSceneNodes } from '@/features/editor/core/stores/scene';
 import { useEditSelection } from '@/features/editor/ui/properties/hooks/useEditSelection';
 import { useNodeReader } from '@/features/editor/ui/properties/hooks/useNodeReader';
@@ -25,8 +26,8 @@ export function useArrowheads(ids: readonly string[]) {
     startArrowhead: read((n) => n.components.arrowheads?.startArrowhead ?? 'none'),
     endArrowhead: read((n) => n.components.arrowheads?.endArrowhead ?? 'none'),
     setStartArrowhead: (v: ArrowheadComponent['startArrowhead']) =>
-      write('Edit selection: Start arrowhead', { startArrowhead: v }),
+      write(EDIT_LABEL.startArrowhead, { startArrowhead: v }),
     setEndArrowhead: (v: ArrowheadComponent['endArrowhead']) =>
-      write('Edit selection: End arrowhead', { endArrowhead: v }),
+      write(EDIT_LABEL.endArrowhead, { endArrowhead: v }),
   };
 }

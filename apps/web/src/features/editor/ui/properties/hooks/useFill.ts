@@ -1,4 +1,5 @@
 import { useMemo } from 'react';
+import { EDIT_LABEL } from '@/features/editor/core/constants';
 import { useSceneStore, useSceneNodes } from '@/features/editor/core/stores/scene';
 import { useEditSelection } from '@/features/editor/ui/properties/hooks/useEditSelection';
 import type { Fill } from '@repo/paint';
@@ -40,12 +41,12 @@ export function useFill(ids: readonly string[]) {
     removeFill: (index: number) =>
       edit('Remove fill', (id) => removeItem(id, 'fills', index)),
     updateFill: (index: number, patch: Partial<Fill>) => {
-      writeUpdate('Edit selection: Fill', index, patch);
+      writeUpdate(EDIT_LABEL.fill, index, patch);
     },
     toggleFillVisibility: (index: number) => {
       const current = fills[index];
       if (!current) return;
-      writeUpdate('Edit selection: Fill visibility', index, { visible: !current.visible });
+      writeUpdate(EDIT_LABEL.fillVisibility, index, { visible: !current.visible });
     },
   };
 }

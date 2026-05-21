@@ -1,4 +1,5 @@
 import { useMemo } from 'react';
+import { EDIT_LABEL } from '@/features/editor/core/constants';
 import { useSceneStore, useSceneNodes } from '@/features/editor/core/stores/scene';
 import { useEditSelection } from '@/features/editor/ui/properties/hooks/useEditSelection';
 import { BLACK, type Stroke } from '@repo/paint';
@@ -37,12 +38,12 @@ export function useStroke(ids: readonly string[]) {
     removeStroke: (index: number) =>
       edit('Remove stroke', (id) => removeItem(id, 'strokes', index)),
     updateStroke: (index: number, patch: Partial<Stroke>) => {
-      writeUpdate('Edit selection: Stroke', index, patch);
+      writeUpdate(EDIT_LABEL.stroke, index, patch);
     },
     toggleStrokeVisibility: (index: number) => {
       const current = strokes[index];
       if (!current) return;
-      writeUpdate('Edit selection: Stroke visibility', index, { visible: !current.visible });
+      writeUpdate(EDIT_LABEL.strokeVisibility, index, { visible: !current.visible });
     },
   };
 }

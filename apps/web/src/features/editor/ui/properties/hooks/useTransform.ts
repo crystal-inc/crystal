@@ -5,6 +5,7 @@ import {
   computeRotate,
   type TransformSnapshot,
 } from '@repo/engine/geometry';
+import { EDIT_LABEL } from '@/features/editor/core/constants';
 import {
   useSceneStore,
   useSceneNodes,
@@ -72,7 +73,7 @@ export function useTransform(ids: readonly string[]) {
       updateComponent(ids[0], 'transform', { x: v });
       return;
     }
-    writeMulti('Edit selection: X', (graph) => {
+    writeMulti(EDIT_LABEL.x, (graph) => {
       const bounds = computeCombinedBounds(graph, new Set(ids));
       const dx = v - bounds.x;
       for (const id of ids) {
@@ -89,7 +90,7 @@ export function useTransform(ids: readonly string[]) {
       updateComponent(ids[0], 'transform', { y: v });
       return;
     }
-    writeMulti('Edit selection: Y', (graph) => {
+    writeMulti(EDIT_LABEL.y, (graph) => {
       const bounds = computeCombinedBounds(graph, new Set(ids));
       const dy = v - bounds.y;
       for (const id of ids) {
@@ -106,7 +107,7 @@ export function useTransform(ids: readonly string[]) {
       updateComponent(ids[0], 'transform', { width: v });
       return;
     }
-    writeMulti('Edit selection: Width', (graph) => {
+    writeMulti(EDIT_LABEL.width, (graph) => {
       const snaps = snapshotIds();
       const bounds = computeCombinedBounds(graph, new Set(ids));
       // East handle: cursor moves by (v - bounds.width) horizontally.
@@ -123,7 +124,7 @@ export function useTransform(ids: readonly string[]) {
       updateComponent(ids[0], 'transform', { height: v });
       return;
     }
-    writeMulti('Edit selection: Height', (graph) => {
+    writeMulti(EDIT_LABEL.height, (graph) => {
       const snaps = snapshotIds();
       const bounds = computeCombinedBounds(graph, new Set(ids));
       const deltas = computeResize(snaps, bounds, 's', { x: 0, y: v - bounds.height }, { shift: false, alt: false });
@@ -139,7 +140,7 @@ export function useTransform(ids: readonly string[]) {
       updateComponent(ids[0], 'transform', { rotation: v });
       return;
     }
-    writeMulti('Edit selection: Rotation', (graph) => {
+    writeMulti(EDIT_LABEL.rotation, (graph) => {
       const snaps = snapshotIds();
       const bounds = computeCombinedBounds(graph, new Set(ids));
       // Pick a representative current rotation — when MIXED we still need a
@@ -184,7 +185,7 @@ export function useTransform(ids: readonly string[]) {
     setWidth,
     setHeight,
     setRotation,
-    toggleFlipHorizontal: () => writeFlip('Edit selection: Flip horizontal', 'horizontal'),
-    toggleFlipVertical: () => writeFlip('Edit selection: Flip vertical', 'vertical'),
+    toggleFlipHorizontal: () => writeFlip(EDIT_LABEL.flipHorizontal, 'horizontal'),
+    toggleFlipVertical: () => writeFlip(EDIT_LABEL.flipVertical, 'vertical'),
   };
 }
