@@ -8,8 +8,10 @@ export { insertAtWorldPoint, type InsertAtWorldPointOptions } from './insertAtWo
 export { alignNodes, type AlignDelta, type AlignAxis, type AlignAnchor } from './alignNodes';
 export { distributeNodes, type DistributeDelta } from './distributeNodes';
 
-// Scene-mutation specifications (Operation discriminated union + Zod schema +
-// LocalScene preview interpreter).
+// Scene-mutation specifications (Operation discriminated union +
+// LocalScene preview interpreter). Runtime validation (e.g. for untrusted
+// LLM output) belongs at the trust boundary in the consuming package, not
+// here — engine ships pure types and the interpreter only.
 export type {
   Operation,
   NodeId,
@@ -29,5 +31,4 @@ export type {
   NodeLockInput,
   ConvertNodeTypeInput,
 } from './types';
-export { OperationSchema } from './schema';
 export { applyOpToLocalScene } from './applyOpToLocalScene';
