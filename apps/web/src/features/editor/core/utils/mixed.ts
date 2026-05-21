@@ -47,11 +47,11 @@ export function reduceToMixed<T>(
   eq: (a: T, b: T) => boolean = Object.is,
 ): WithMixed<T> {
   if (values.length === 0) return fallback;
-  if (values.length === 1) return values[0];
-  if (values.some((v) => v === MIXED)) return MIXED;
-  const first = values[0] as T;
+  const first = values[0];
+  if (first === MIXED) return MIXED;
   for (let i = 1; i < values.length; i++) {
-    if (!eq(first, values[i] as T)) return MIXED;
+    const v = values[i];
+    if (v === MIXED || !eq(first, v as T)) return MIXED;
   }
   return first;
 }

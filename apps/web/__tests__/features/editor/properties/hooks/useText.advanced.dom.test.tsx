@@ -19,7 +19,7 @@
  */
 
 import { describe, expect, it, beforeEach } from 'vitest';
-import { renderHook, act } from '@testing-library/react';
+import { renderHook, act, waitFor } from '@testing-library/react';
 import React, { type ReactNode } from 'react';
 import { prosemirrorJSONToYXmlFragment } from 'y-prosemirror';
 import { WorkspaceTesting } from '@repo/workspace/testing';
@@ -417,11 +417,9 @@ describe('useText — applyTextMark op integration', () => {
     await act(async () => {
       const res = await applyTextMark({ nodeIds: ['t1'], markName: 'fontWeight', value: 700, range: { from: 1, to: 6 } });
       expect(res.ok).toBe(true);
-      await Promise.resolve();
-      await Promise.resolve();
     });
     // Without active editing, whole-doc → MIXED (hello=700, world=400).
-    expect(result.current!.fontWeight).toBe(MIXED);
+    await waitFor(() => expect(result.current!.fontWeight).toBe(MIXED));
 
     // Now narrow the panel by entering edit mode with selection over "hello" → reads 700.
     setEditing('t1', 1, 6);
@@ -441,12 +439,10 @@ describe('useText — applyTextMark op integration', () => {
 
     await act(async () => {
       await applyTextMark({ nodeIds: ['t1'], markName: 'fontWeight', value: 700 });
-      await Promise.resolve();
-      await Promise.resolve();
     });
 
     const { result } = renderHook(() => useText(['t1']), { wrapper });
-    expect(result.current!.fontWeight).toBe(700);
+    await waitFor(() => expect(result.current!.fontWeight).toBe(700));
   });
 
   it('applyTextMark across multiple nodes (no range) → each whole fragment gets the mark', async () => {
@@ -458,12 +454,10 @@ describe('useText — applyTextMark op integration', () => {
 
     await act(async () => {
       await applyTextMark({ nodeIds: ['t1', 't2'], markName: 'fontSize', value: 32 });
-      await Promise.resolve();
-      await Promise.resolve();
     });
 
     const { result } = renderHook(() => useText(['t1', 't2']), { wrapper });
-    expect(result.current!.fontSize).toBe(32);
+    await waitFor(() => expect(result.current!.fontSize).toBe(32));
   });
 
   it('successive range writes compose — last write wins on the overlap', async () => {
@@ -473,13 +467,9 @@ describe('useText — applyTextMark op integration', () => {
 
     await act(async () => {
       await applyTextMark({ nodeIds: ['t1'], markName: 'fontSize', value: 20, range: { from: 1, to: 12 } });
-      await Promise.resolve();
-      await Promise.resolve();
     });
     await act(async () => {
       await applyTextMark({ nodeIds: ['t1'], markName: 'fontSize', value: 28, range: { from: 7, to: 12 } }); // overwrite "world"
-      await Promise.resolve();
-      await Promise.resolve();
     });
 
     setEditing('t1', 1, 6);
@@ -507,11 +497,9 @@ describe('useText — applyTextMark op integration', () => {
 
     await act(async () => {
       await applyTextMark({ nodeIds: ['t1'], markName: 'fontSize', value: 24, range: { from: 1, to: 6 } });
-      await Promise.resolve();
-      await Promise.resolve();
     });
     // After the write, the panel reading the same range should reflect 24.
-    expect(result.current!.fontSize).toBe(24);
+    await waitFor(() => expect(result.current!.fontSize).toBe(24));
 
     // Switch the selection to "world" — input now shows the default 16 (untouched).
     setEditing('t1', 7, 12);
