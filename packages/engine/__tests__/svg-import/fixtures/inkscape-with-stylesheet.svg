@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="24" height="24">
+  <style>
+    .stroke-primary { stroke: #1a73e8; stroke-width: 2; fill: none; }
+    .fill-accent { fill: #fbbc04; }
+    #ring { stroke: #34a853; }
+    path { opacity: 0.9; }
+  </style>
+  <circle class="stroke-primary" cx="12" cy="12" r="10"/>
+  <path class="fill-accent" d="M 8 8 L 16 8 L 12 16 Z"/>
+  <path id="ring" d="M 4 12 L 20 12" style="stroke-width:3"/>
+</svg>
