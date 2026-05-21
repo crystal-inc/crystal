@@ -1,20 +1,15 @@
+import { useCallback } from 'react'
 import { useKeyDown } from '@repo/shared/react'
 import { SHORTCUTS } from '@/features/editor/core/constants'
-import { matchesShortcut, isKey } from '@/shared/utils/keyboard'
+import { matchesShortcut, isTypingInInput } from '@/shared/utils/keyboard'
 import { useActiveTool } from './useTool'
 
 /** Registers global keyboard shortcuts for tool switching. */
 export function useToolShortcuts() {
   const { setTool, setSubTool } = useActiveTool()
 
-  useKeyDown((e: KeyboardEvent) => {
-    const tag = (e.target as HTMLElement).tagName
-    if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return
-
-    if (isKey(e, 'escape')) {
-      setTool('move')
-      return
-    }
+  useKeyDown(useCallback((e: KeyboardEvent) => {
+    if (isTypingInInput(e.target)) return
 
     const match = SHORTCUTS.find((s) => matchesShortcut(e, s))
     if (match) {
@@ -25,5 +20,5 @@ export function useToolShortcuts() {
         else setTool(match.tool)
       }
     }
-  })
+  }, [setTool, setSubTool]))
 }
