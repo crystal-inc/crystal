@@ -198,3 +198,55 @@ describe('LocalScene — mechanic #2 (reparent)', () => {
     expect([...local.reparentedIds()]).toEqual([r1.id, r2.id]);
   });
 });
+
+describe('LocalScene — mechanic #3 (override)', () => {
+  it('override records a partial component patch for a real id', () => {
+    const graph = createStandaloneSceneGraph();
+    const real = createNode('rect', { transform: { x: 0, y: 0, width: 10, height: 10, rotation: 0 } });
+    graph.addNode(real);
+    const local = new LocalScene(graph);
+    local.override(real.id, { transform: { x: 100, y: 0, width: 10, height: 10, rotation: 0 } });
+    expect(local.isOverridden(real.id)).toBe(true);
+    expect(local.size().overrides).toBe(1);
+  });
+
+  it('override on an unknown real id is a silent no-op', () => {
+    const graph = createStandaloneSceneGraph();
+    const local = new LocalScene(graph);
+    local.override('does-not-exist', { transform: { x: 100, y: 0, width: 10, height: 10, rotation: 0 } });
+    expect(local.size().overrides).toBe(0);
+  });
+
+  it('double override deep-merges component patches', () => {
+    const graph = createStandaloneSceneGraph();
+    const real = createNode('rect');
+    graph.addNode(real);
+    const local = new LocalScene(graph);
+    local.override(real.id, { transform: { x: 100, y: 0, width: 10, height: 10, rotation: 0 } });
+    local.override(real.id, { appearance: { opacity: 0.5, visible: true, locked: false, blendMode: 'normal' } });
+    expect(local.size().overrides).toBe(1);
+  });
+
+  it('releaseOverride removes the patch', () => {
+    const graph = createStandaloneSceneGraph();
+    const real = createNode('rect');
+    graph.addNode(real);
+    const local = new LocalScene(graph);
+    local.override(real.id, { transform: { x: 100, y: 0, width: 10, height: 10, rotation: 0 } });
+    local.releaseOverride(real.id);
+    expect(local.isOverridden(real.id)).toBe(false);
+    expect(local.size().overrides).toBe(0);
+  });
+
+  it('overriddenIds() iterates in insertion order', () => {
+    const graph = createStandaloneSceneGraph();
+    const r1 = createNode('rect');
+    const r2 = createNode('rect');
+    graph.addNode(r1);
+    graph.addNode(r2);
+    const local = new LocalScene(graph);
+    local.override(r1.id, { appearance: { opacity: 0.5, visible: true, locked: false, blendMode: 'normal' } });
+    local.override(r2.id, { appearance: { opacity: 0.5, visible: true, locked: false, blendMode: 'normal' } });
+    expect([...local.overriddenIds()]).toEqual([r1.id, r2.id]);
+  });
+});
