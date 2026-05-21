@@ -20,6 +20,7 @@ import {
   PencilPreviewRenderer,
   SnapRenderer,
   InstanceRenderer,
+  TextEditOverlayRenderer,
   ComponentSetResizer,
   AutoLayoutSystem,
   TextAutoResizeSystem,
@@ -70,6 +71,7 @@ export function createEngine(): CanvasEngine {
   engine.rendering.register(new PencilPreviewRenderer());
   engine.rendering.register(new SnapRenderer());
   engine.rendering.register(new InstanceRenderer());
+  engine.rendering.register(new TextEditOverlayRenderer());
 
   // Interaction handlers
   engine.interactions.register(new NavigationHandler());
