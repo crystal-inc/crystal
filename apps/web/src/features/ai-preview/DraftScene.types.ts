@@ -8,7 +8,7 @@ export interface DraftNode {
 
 export type OverrideEntry =
   | { kind: 'layout-config-override'; nodeId: NodeId; patch: Partial<LayoutConfig> | null }
-  | { kind: 'variable-binding-override'; nodeId: NodeId; key: string; binding: VariableBinding | null }
+  | { kind: 'variable-binding-override'; nodeId: NodeId; key: string; binding: Partial<VariableBinding> | null }
   | { kind: 'transform-override'; nodeId: NodeId; patch: Partial<TransformComponent> }
   | { kind: 'strip-component-override'; nodeId: NodeId; componentKey: keyof NodeComponents };
 

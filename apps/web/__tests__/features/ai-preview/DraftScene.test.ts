@@ -84,6 +84,15 @@ describe('DraftScene', () => {
     expect(d.virtualParentOf('realParent')).toBeUndefined(); // its reparent dropped
   });
 
+  it('handleRealNodeRemoved invalidates the override-by-id cache', () => {
+    const d = new DraftScene();
+    d.addOverride({ kind: 'transform-override', nodeId: 'r1', patch: { x: 1 } });
+    // Prime cache
+    expect(d.overridesByNodeId().get('r1')?.length).toBe(1);
+    d.handleRealNodeRemoved('r1');
+    expect(d.overridesByNodeId().get('r1') ?? []).toEqual([]);
+  });
+
   it('subscribe fires a single batched event per microtask cluster', async () => {
     const d = new DraftScene();
     const cb = vi.fn<(e: DraftEvent) => void>();

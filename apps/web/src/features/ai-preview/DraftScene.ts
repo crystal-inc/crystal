@@ -64,6 +64,7 @@ export class DraftScene {
     for (let i = this.overrides.length - 1; i >= 0; i--) {
       if (this.overrides[i].nodeId === realNodeId) this.overrides.splice(i, 1);
     }
+    this.overridesByNodeIdCache = null;
     // Drop virtual reparents for or into the removed node.
     if (this.virtualParents.delete(realNodeId)) this.markChanged(realNodeId);
     for (const [child, parent] of this.virtualParents) {

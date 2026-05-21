@@ -57,8 +57,12 @@ function applyPatch(
       const next = { ...vb.bindings };
       if (entry.binding === null) {
         delete next[entry.key];
-      } else {
-        next[entry.key] = entry.binding;
+      } else if (entry.binding.variablePath) {
+        next[entry.key] = {
+          variablePath: entry.binding.variablePath,
+          subField: entry.binding.subField,
+          expectedType: entry.binding.expectedType ?? 'color',
+        };
       }
       node.components.variableBindings = { bindings: next };
 
@@ -67,7 +71,7 @@ function applyPatch(
       // the old literal.  Only color-typed paint targets are handled here;
       // other targets (opacity, dimensions, text fields, …) fall through
       // unchanged and will show the pre-binding literal — accepted v1.1 limit.
-      if (entry.binding !== null && resolveVariable) {
+      if (entry.binding !== null && entry.binding.variablePath && resolveVariable) {
         applyResolvedBinding(node, entry.key, entry.binding.variablePath, entry.binding.expectedType ?? 'color', resolveVariable);
       }
       return;
