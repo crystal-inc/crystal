@@ -30,7 +30,7 @@ export function FillInputs({ ids }: { ids: readonly string[] }) {
       <Properties.Stack gap="1">
         {fills.map((fill, i) => (
           <FillRow
-            key={i}
+            key={fill.referenceId ?? i}
             nodeId={nodeId}
             fill={fill}
             onPaintChange={(paint, opacity) => updateFill(i, { paint, opacity })}
