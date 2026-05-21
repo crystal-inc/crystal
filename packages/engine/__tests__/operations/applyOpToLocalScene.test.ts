@@ -25,6 +25,44 @@ describe('applyOpToLocalScene', () => {
       expect(ghost.parentId).toBe(parent.id);
     });
 
+    it('insertNode threads node.name onto the ghost so the preview label matches', () => {
+      const graph = createStandaloneSceneGraph();
+      const localScene = new LocalScene(graph);
+
+      applyOpToLocalScene(
+        { kind: 'insertNode', input: { parentId: null, node: { type: 'rect', name: 'Hero' } } },
+        localScene,
+        graph,
+      );
+
+      const ghost = localScene.getNode([...localScene.ghostIds()][0]!)!;
+      expect(ghost.name).toBe('Hero');
+    });
+
+    it('insertNode places the ghost at the requested numeric index among real siblings', () => {
+      const graph = createStandaloneSceneGraph();
+      const parent = createNode('frame');
+      graph.addNode(parent);
+      const a = createNode('rect');
+      const b = createNode('rect');
+      const c = createNode('rect');
+      graph.addNode(a, parent.id);
+      graph.addNode(b, parent.id);
+      graph.addNode(c, parent.id);
+
+      const localScene = new LocalScene(graph);
+      applyOpToLocalScene(
+        { kind: 'insertNode', input: { parentId: parent.id, node: { type: 'rect' }, index: 1 } },
+        localScene,
+        graph,
+      );
+
+      const merged = localScene.getEffectiveChildEntries(parent.id);
+      const ghostId = [...localScene.ghostIds()][0]!;
+      const ghostPos = merged.findIndex((e) => e.id === ghostId);
+      expect(ghostPos).toBe(1);
+    });
+
     it('insertNode still places the ghost even when the real parent is missing', () => {
       const graph = createStandaloneSceneGraph();
       const localScene = new LocalScene(graph);
@@ -68,10 +106,23 @@ describe('applyOpToLocalScene', () => {
 
     it('createInstance produces an instance ghost referencing the main component', () => {
       const graph = createStandaloneSceneGraph();
-      const localScene = new LocalScene(graph);
+      const variantBase = createNode('frame');
+      const variant = {
+        ...variantBase,
+        components: { ...variantBase.components, component: { isComponent: true as const } },
+      };
+      graph.addNode(variant);
+      const setBase = createNode('frame');
+      const set = {
+        ...setBase,
+        components: { ...setBase.components, componentSet: { defaultVariantId: variant.id } },
+      };
+      graph.addNode(set);
+      graph.moveNode(variant.id, set.id);
 
+      const localScene = new LocalScene(graph);
       applyOpToLocalScene(
-        { kind: 'createInstance', input: { componentSetId: 'set', position: { x: 100, y: 50 } } },
+        { kind: 'createInstance', input: { componentSetId: set.id, position: { x: 100, y: 50 } } },
         localScene,
         graph,
       );
@@ -80,9 +131,28 @@ describe('applyOpToLocalScene', () => {
       const ghost = localScene.getNode(ghostId)!;
       expect(ghost.type).toBe('frame');
       expect(ghost.components.instance).toBeTruthy();
-      expect(ghost.components.instance?.mainComponentId).toBe('set');
+      expect(ghost.components.instance?.mainComponentId).toBe(set.id);
+      // When variantId is omitted, the ghost resolves it from the set's
+      // defaultVariantId — matches real createInstance semantics.
+      expect(ghost.components.instance?.activeVariantId).toBe(variant.id);
       expect(ghost.components.transform.x).toBe(100);
       expect(ghost.components.transform.y).toBe(50);
+    });
+
+    it('createInstance no-ops with a warning when the componentSet is missing', () => {
+      const graph = createStandaloneSceneGraph();
+      const localScene = new LocalScene(graph);
+      const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+
+      applyOpToLocalScene(
+        { kind: 'createInstance', input: { componentSetId: 'missing', position: { x: 0, y: 0 } } },
+        localScene,
+        graph,
+      );
+
+      expect(localScene.size().ghosts).toBe(0);
+      expect(warnSpy).toHaveBeenCalled();
+      warnSpy.mockRestore();
     });
 
     it('createComponent builds a ghost componentSet and virtually reparents source nodes into it', () => {
