@@ -668,4 +668,81 @@ describe('LocalScene — orthogonality (cross-mechanic combinations)', () => {
     expect(effective?.components.transform?.x).toBe(50);
     expect(local.getEffectiveParentId(real.id)).toBe(ghost.id);
   });
+
+  it('removeNode on a real id releases all overlay state keyed on it', () => {
+    const graph = createStandaloneSceneGraph();
+    const real = createNode('rect');
+    graph.addNode(real);
+    const local = new LocalScene(graph);
+    const ghost = createNode('frame');
+    local.addNode(ghost, null);
+    local.reparent(real.id, ghost.id);
+    local.override(real.id, { appearance: { opacity: 0.5, visible: true, locked: false, blendMode: 'normal' } });
+    local.hide(real.id);
+    local.reorder(real.id, 'z0');
+    local.removeNode(real.id);
+    expect(local.isReparented(real.id)).toBe(false);
+    expect(local.isOverridden(real.id)).toBe(false);
+    expect(local.isHidden(real.id)).toBe(false);
+    expect(local.isReordered(real.id)).toBe(false);
+  });
+
+  it('removeNode of ghost with descendants fires exactly one subscriber notification', () => {
+    const graph = createStandaloneSceneGraph();
+    const local = new LocalScene(graph);
+    const parent = createNode('frame');
+    local.addNode(parent, null);
+    for (let i = 0; i < 5; i++) {
+      const child = createNode('rect');
+      local.addNode(child, parent.id);
+    }
+    let fires = 0;
+    local.subscribe(() => { fires++; });
+    local.removeNode(parent.id);
+    expect(fires).toBe(1);
+    expect(local.isEmpty()).toBe(true);
+  });
+});
+
+describe('LocalScene — enable/disable short-circuits', () => {
+  it('getEffectiveChildEntries falls back to mainScene when disabled', () => {
+    const graph = createStandaloneSceneGraph();
+    const parent = createNode('frame');
+    const real = createNode('rect');
+    graph.addNode(parent);
+    graph.addNode(real, parent.id);
+    const local = new LocalScene(graph);
+    const ghost = createNode('rect');
+    local.addNode(ghost, parent.id);
+    local.setEnabled(false);
+    expect(local.getEffectiveChildEntries(parent.id).map((e) => e.id)).toEqual([real.id]);
+  });
+
+  it('getEffectiveParentId falls back to mainScene when disabled', () => {
+    const graph = createStandaloneSceneGraph();
+    const oldParent = createNode('frame');
+    const real = createNode('rect');
+    graph.addNode(oldParent);
+    graph.addNode(real, oldParent.id);
+    const local = new LocalScene(graph);
+    const ghost = createNode('frame');
+    local.addNode(ghost, null);
+    local.reparent(real.id, ghost.id);
+    local.setEnabled(false);
+    expect(local.getEffectiveParentId(real.id)).toBe(oldParent.id);
+  });
+
+  it('writes after setEnabled(false) still record state for later setEnabled(true)', () => {
+    const graph = createStandaloneSceneGraph();
+    const real = createNode('rect');
+    graph.addNode(real);
+    const local = new LocalScene(graph);
+    local.setEnabled(false);
+    local.hide(real.id);
+    expect(local.size().hidden).toBe(1);
+    // Still hidden even though effective view ignores it
+    expect(local.getEffectiveNode(real.id)?.id).toBe(real.id);
+    local.setEnabled(true);
+    expect(local.getEffectiveNode(real.id)).toBeUndefined();
+  });
 });

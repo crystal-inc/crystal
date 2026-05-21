@@ -56,8 +56,7 @@ export function applyOpToDraft(
       const set = mainScene.getNode(op.input.setId);
       if (!set?.components.componentSet) return;
       const defaultId = set.components.componentSet.defaultVariantId;
-      const source = mainScene.getNode(defaultId);
-      if (!source) return;
+      if (!mainScene.getNode(defaultId)) return;
       const clones = deepCloneSubtree(mainScene, defaultId);
       if (clones.length === 0) return;
       // Reparent root clone into the component set
