@@ -170,6 +170,19 @@ describe('dropContainerRects', () => {
     const b: Rect = { left: 50, top: 0, width: 30, height: LINE_H };
     expect(dropContainerRects([a, b])).toHaveLength(2);
   });
+
+  it('per-paragraph block rects (multi-paragraph AllSelection) → block dropped, text kept', () => {
+    // Reproduction of the 2-paragraph case: each paragraph's block bounding
+    // (full container width) sits alongside its narrower text rect on the
+    // same line. The block heights ~equal the text heights, so vertical
+    // containment alone wouldn't catch them — horizontal containment does.
+    const p1Block: Rect = { left: 0, top: 0, width: 100, height: 24 };
+    const p1Text:  Rect = { left: 0, top: -0.6, width: 34, height: 24.4 };
+    const p2Block: Rect = { left: 0, top: 24, width: 100, height: 24 };
+    const p2Text:  Rect = { left: 0, top: 23.4, width: 7, height: 24.4 };
+    const out = dropContainerRects([p1Block, p1Text, p2Block, p2Text]);
+    expect(out).toEqual([p1Text, p2Text]);
+  });
 });
 
 // ---------------------------------------------------------------------------

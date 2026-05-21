@@ -56,33 +56,50 @@ export function computeCaretRect(
 }
 
 /**
- * Drop rects that vertically enclose two or more other rects — those are
- * the block-level bounding boxes that `Range.getClientRects()` emits when
- * the range's start or end falls on a non-text parent (e.g. PM's
- * `AllSelection` resolves to `(contentEditable, 0)` → `(contentEditable, 1)`,
- * and the browser then includes the paragraph's full block rect alongside
- * the per-line rects). Without this pass the block rect is treated as the
- * first "line" by the flowing-extension rules and selection paints a
- * full-bounds band on top of the real lines.
+ * Drop the block-level bounding rects that `Range.getClientRects()` emits
+ * alongside text rects when the range crosses container boundaries (PM's
+ * `AllSelection` spans the contentEditable from offset 0 to its last
+ * child). Two flavours show up depending on the doc shape:
  *
- * "Vertically encloses" is the unambiguous signal: a real line rect's
- * `[top, bottom]` interval is at most one line tall and never strictly
- * contains another line's interval. A container box, by definition,
- * contains every line it wraps.
+ *   - Single paragraph wrapped to N lines → one tall block rect that
+ *     covers all wrapped lines, plus one rect per line for the text.
+ *   - N paragraphs of one line each → one block rect per paragraph (each
+ *     spanning the full container width), plus one text rect per
+ *     paragraph. The per-paragraph block has the same height as the
+ *     text — vertical-containment alone misses it.
+ *
+ * Two complementary signals catch both:
+ *   A) Vertical containment of 2+ other rects — flags multi-line block
+ *      rects whose height literally wraps multiple line rects.
+ *   B) Same-line strictly-narrower horizontal containment — flags
+ *      per-paragraph block rects: real text rects on a single line are
+ *      adjacent (not nested), so the only rect that strictly contains
+ *      another is the block bounding for that line.
+ *
+ * Same-line tolerance is 2px because subpixel rounding from CSS
+ * `transform: scale()` on the host and mark-level `line-height` overrides
+ * can shift the block and the text rect's tops by ~0.6px.
  */
 export function dropContainerRects(rects: readonly Rect[]): Rect[] {
   return rects.filter((r) => {
     const rBottom = r.top + r.height;
-    let contained = 0;
+    let verticallyContained = 0;
     for (const o of rects) {
       if (o === r) continue;
       const oBottom = o.top + o.height;
-      // Strictly contained: o's interval lies inside r's AND r is taller
-      // (equal-height same-top siblings on the same line don't trip this).
       if (o.top >= r.top && oBottom <= rBottom && r.height > o.height) {
-        contained++;
-        if (contained >= 2) return false;
+        verticallyContained++;
+        if (verticallyContained >= 2) return false;
       }
+    }
+    for (const o of rects) {
+      if (o === r) continue;
+      const sameLine = Math.abs(o.top - r.top) < 2;
+      if (!sameLine) continue;
+      const horizontallyInside =
+        o.left >= r.left - 0.5 && o.left + o.width <= r.left + r.width + 0.5;
+      const strictlyNarrower = o.width < r.width - 0.5;
+      if (horizontallyInside && strictlyNarrower) return false;
     }
     return true;
   });
