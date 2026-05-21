@@ -26,11 +26,11 @@ import type { LayoutOptions } from '../shapes/text/types';
  *   auto-width  — write { width, height = single-line } if differ
  *   auto-both   — write { width, height } if differ
  *
- * Minimum size floor keeps empty nodes visible and grabbable:
- *   minWidth  = lineHeight * 0.5
- *   minHeight = lineHeight
- * where lineHeight is derived from the first line of the layout result, or
- * falls back to fontSize * 1.2 (defaultEmptyLineHeight in the layout module).
+ * Empty content lands at `0 × lineHeight` (layout produces lineHeight for
+ * empty paragraphs via `defaultEmptyLineHeight`). No min-size floor is
+ * applied — `maybeCleanupNode` removes empty text on exitEditing, and
+ * `SelectionRenderer` hides the outline + handles on zero-dim, so we don't
+ * need to inflate measurements to keep degenerate nodes interactive.
  *
  * Must be registered BEFORE NodeSyncRenderer so the transform update lands
  * before the shape renders.
@@ -74,28 +74,27 @@ export class TextAutoResizeSystem implements EngineSystem {
 
       const layout = layoutTextDoc(text.doc, options);
 
-      // Determine the default line height for min-size enforcement.
-      // Use the first line's height from layout if available, otherwise
-      // fall back to the preset's fontSize * 1.2 (matching defaultEmptyLineHeight).
+      // Single-line height for auto-width mode. Layout already produces
+      // lineHeight for empty paragraphs (defaultEmptyLineHeight), so empty
+      // content naturally lands at `0 × lineHeight` — no min-size floor
+      // needed. Cleanup-on-exit (engine maybeCleanupNode) removes empty text
+      // nodes; SelectionRenderer hides outline on zero-dim. So we don't
+      // inflate measurements to keep degenerate nodes "grabbable" — they
+      // shouldn't persist past exit-editing anyway.
       const lineHeight = layout.lines.length > 0 ? layout.lines[0]!.height : 16 * 1.2;
-      const minWidth = lineHeight * 0.5;
-      const minHeight = lineHeight;
 
       let newWidth = transform.width;
       let newHeight = transform.height;
 
       if (mode === 'auto-both') {
-        // Width and height both grow with measured content.
-        newWidth = Math.max(layout.width, minWidth);
-        newHeight = Math.max(layout.height, minHeight);
+        newWidth = layout.width;
+        newHeight = layout.height;
       } else if (mode === 'auto-height') {
-        // Width is user-controlled; only height auto-sizes.
-        newWidth = transform.width; // unchanged
-        newHeight = Math.max(layout.height, minHeight);
+        newWidth = transform.width;
+        newHeight = layout.height;
       } else if (mode === 'auto-width') {
-        // Single-line label: width grows, height is fixed to one line's height.
-        newWidth = Math.max(layout.width, minWidth);
-        newHeight = Math.max(lineHeight, minHeight);
+        newWidth = layout.width;
+        newHeight = lineHeight;
       }
 
       const widthChanged = Math.abs(newWidth - transform.width) > 0.001;

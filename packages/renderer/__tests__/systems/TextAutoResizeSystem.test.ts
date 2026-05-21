@@ -236,8 +236,8 @@ describe('TextAutoResizeSystem', () => {
     });
   });
 
-  describe('empty doc — minimum size enforced', () => {
-    it('auto-both: empty paragraph produces at least minWidth (lineHeight*0.5) and minHeight (lineHeight)', () => {
+  describe('empty doc — natural lineHeight without min-size floor', () => {
+    it('auto-both: empty paragraph lands at width=0 and height=lineHeight', () => {
       const g = createStandaloneSceneGraph();
       const node = createNode('text', {
         transform: { x: 0, y: 0, width: 0, height: 0 },
@@ -252,13 +252,13 @@ describe('TextAutoResizeSystem', () => {
       system.update();
 
       const after = g.getNode(node.id)!;
-      // lineHeight = 16 * 1.2 = 19.2, rounds to 19 in the transform store.
-      // minWidth = lineHeight * 0.5 = 9.6, rounds to 10.
+      // No min-size floor: width = layout.width = 0 for empty content.
+      // height = layout.height = lineHeight ≈ 19.2 for one empty paragraph.
+      expect(after.components.transform.width).toBe(0);
       expect(after.components.transform.height).toBeGreaterThanOrEqual(19);
-      expect(after.components.transform.width).toBeGreaterThanOrEqual(10);
     });
 
-    it('auto-height: empty paragraph height is at least one line height', () => {
+    it('auto-height: empty paragraph height is one line height', () => {
       const g = createStandaloneSceneGraph();
       const node = createNode('text', {
         transform: { x: 0, y: 0, width: 100, height: 0 },
@@ -273,7 +273,8 @@ describe('TextAutoResizeSystem', () => {
       system.update();
 
       const after = g.getNode(node.id)!;
-      // lineHeight = 16 * 1.2 = 19.2, rounds to 19 in the transform store.
+      // Layout produces lineHeight for empty paragraph; auto-height preserves width.
+      expect(after.components.transform.width).toBe(100);
       expect(after.components.transform.height).toBeGreaterThanOrEqual(19);
     });
   });
