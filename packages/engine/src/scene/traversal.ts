@@ -14,10 +14,6 @@ import { getHitTestConfig, isInertContainer } from '../nodes/typeConfig';
  * for this call — the full bounds are hittable. Pass the current selection set
  * so an already-selected slice stays the hit target when the user clicks or
  * starts a drag inside its interior (lets them move it from anywhere).
- *
- * `excludeIds` (optional): nodes to skip during the hit test walk. Matching ids
- * are treated as if they don't exist, and the walk continues with siblings
- * (and ultimately the parent's other children / the parent itself, depending on what hits).
  */
 export function hitTest(
   graph: SceneGraphLike,
@@ -25,12 +21,11 @@ export function hitTest(
   getWorldBounds: (id: string) => Bounds,
   sliceOutlineTolerance = 0,
   fullHitIds?: ReadonlySet<string>,
-  excludeIds?: ReadonlySet<string>,
 ): string | null {
   const rootIds = graph.getRootIds();
 
   for (let i = rootIds.length - 1; i >= 0; i--) {
-    const hit = hitTestNode(graph, rootIds[i]!, worldPoint, getWorldBounds, sliceOutlineTolerance, fullHitIds, excludeIds);
+    const hit = hitTestNode(graph, rootIds[i]!, worldPoint, getWorldBounds, sliceOutlineTolerance, fullHitIds);
     if (hit) return hit;
   }
   return null;
@@ -43,17 +38,14 @@ function hitTestNode(
   getWorldBounds: (id: string) => Bounds,
   sliceOutlineTolerance: number,
   fullHitIds?: ReadonlySet<string>,
-  excludeIds?: ReadonlySet<string>,
 ): string | null {
-  if (excludeIds?.has(id)) return null;
-
   const node = graph.getNode(id);
   if (!node || !node.components.appearance.visible) return null;
 
   if (hasComponent(node, 'children')) {
     const children = graph.getChildIds(id);
     for (let i = children.length - 1; i >= 0; i--) {
-      const hit = hitTestNode(graph, children[i]!, worldPoint, getWorldBounds, sliceOutlineTolerance, fullHitIds, excludeIds);
+      const hit = hitTestNode(graph, children[i]!, worldPoint, getWorldBounds, sliceOutlineTolerance, fullHitIds);
       if (hit) return hit;
     }
   }
