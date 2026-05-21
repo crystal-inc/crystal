@@ -1,6 +1,6 @@
 import type { LayoutLine, LayoutResult, LayoutRun } from './types';
 import { AUTO_LINE_HEIGHT_MULTIPLIER } from './measure';
-import { computeAlignmentOffset } from './align';
+import { lineStartX } from './layout';
 
 /**
  * Structural subset of a ProseMirror {@link Mark}. Keeps this module free of
@@ -16,8 +16,7 @@ export interface CaretMarkLike {
 /**
  * Where to draw the caret for a given ProseMirror document position. All
  * coordinates are node-local (within the text node's transform box) — the
- * caller (TextShape / canvas overlay) is responsible for layering the node's
- * own world transform on top.
+ * caller is responsible for layering the node's own world transform on top.
  */
 export interface CaretPosition {
   /** Index into {@link LayoutResult.lines}. */
@@ -39,19 +38,6 @@ const DEFAULT_FONT_SIZE = 16;
  * text document. Pure — does not read or mutate the layout, doc, or any
  * external state.
  *
- * Caret-height rule, in priority order:
- *   1. If a character follows the cursor in the same line → that char's
- *      fontSize mark.
- *   2. Else if a character precedes the cursor in the same line → the
- *      preceding char's fontSize.
- *   3. Else (empty doc / empty line) → `storedMarks` fontSize, or 16.
- *
- * Trailing-position rule: when `pmPos` lands exactly at a wrap boundary that
- * both ends one line AND begins the next, the caret stays on the previous
- * line at its visual end. This matches the editor convention that pressing
- * End on a wrapped line shows the caret at the right edge, not at column 0
- * of the next line.
- *
  * NOTE: x within a run is computed by linear interpolation —
  * `(offset / run.text.length) * run.width`. This is approximate for
  * proportional fonts (`i` is narrower than `W`); precise per-glyph advances
@@ -60,6 +46,7 @@ const DEFAULT_FONT_SIZE = 16;
 export function mapPMPosToLayout(
   pmPos: number,
   layout: LayoutResult,
+  boxWidth: number,
   storedMarks: readonly CaretMarkLike[] | null,
 ): CaretPosition {
   const lines = layout.lines;
@@ -69,7 +56,7 @@ export function mapPMPosToLayout(
 
   const lineIndex = findLineForPos(pmPos, lines);
   const line = lines[lineIndex]!;
-  const { lineLeftX } = lineGeometry(line);
+  const lineLeftX = lineStartX(line, boxWidth);
 
   // Empty line — caret sits at the line's left edge, height from
   // storedMarks / default.
@@ -78,12 +65,7 @@ export function mapPMPosToLayout(
     return { line: lineIndex, x: lineLeftX, y: line.y, height, fontSize };
   }
 
-  const firstPm = line.runs[0]!.pmStart;
-  const lastPm = line.runs.at(-1)!.pmEnd;
-  // Clamp pmPos to this line's range — defensive against out-of-range input.
-  const clamped = Math.max(firstPm, Math.min(lastPm, pmPos));
-
-  const { runIndex, runOffset, run } = locateInRuns(line.runs, clamped);
+  const { runIndex, runOffset, run } = locateInRuns(line.runs, pmPos);
   const xWithinRun = run.text.length === 0
     ? 0
     : (runOffset / run.text.length) * run.width;
@@ -146,37 +128,47 @@ function findLineForPos(pmPos: number, lines: readonly LayoutLine[]): number {
 
 /**
  * Find which run inside `line.runs` owns the position, and compute the
- * character offset within that run. Position equal to `run.pmEnd` is
- * preferred on the LATER run when one follows — but a position at the very
- * end of the line maps to the end of the final run.
+ * character offset within that run. Position at the boundary between two
+ * runs on the same line maps to the next run's offset 0. Caller must have
+ * already verified via `findLineForPos` that `pmPos` lies inside the line's
+ * run range; this function assumes that precondition.
  */
 function locateInRuns(
   runs: readonly LayoutRun[],
   pmPos: number,
 ): { runIndex: number; runOffset: number; run: LayoutRun } {
-  for (let i = 0; i < runs.length; i++) {
-    const run = runs[i]!;
-    const inRange = pmPos >= run.pmStart && pmPos <= run.pmEnd;
-    if (!inRange) continue;
-    // Prefer the next run when pmPos sits exactly at the boundary (so the
-    // caret-height rule reads the following character's marks).
-    if (pmPos === run.pmEnd && i < runs.length - 1) {
-      const next = runs[i + 1]!;
-      if (next.pmStart === pmPos) {
-        return { runIndex: i + 1, runOffset: 0, run: next };
-      }
+  // Find the first run whose range contains pmPos. Then apply the boundary
+  // preference: when pmPos sits exactly at a run's end and the next run on
+  // the line begins at the same position, prefer the next run (so the
+  // caret-height rule reads the following character's marks).
+  const i = runs.findIndex((r) => pmPos >= r.pmStart && pmPos <= r.pmEnd);
+  const run = runs[i]!;
+  if (pmPos === run.pmEnd && i < runs.length - 1) {
+    const next = runs[i + 1]!;
+    if (next.pmStart === pmPos) {
+      return { runIndex: i + 1, runOffset: 0, run: next };
     }
-    return { runIndex: i, runOffset: pmPos - run.pmStart, run };
   }
-  // Shouldn't happen given findLineForPos clamping, but stay defensive.
-  const last = runs[runs.length - 1]!;
-  return { runIndex: runs.length - 1, runOffset: last.text.length, run: last };
+  return { runIndex: i, runOffset: pmPos - run.pmStart, run };
 }
 
 /**
  * Caret height priority: following char on the same line → preceding char →
  * fallback. Returns the resolved fontSize used and its product with the
  * caret's effective line-height multiplier.
+ *
+ * Caret-height rule, in priority order:
+ *   1. If a character follows the cursor in the same line → that char's
+ *      fontSize mark.
+ *   2. Else if a character precedes the cursor in the same line → the
+ *      preceding char's fontSize.
+ *   3. Else (empty doc / empty line) → `storedMarks` fontSize, or 16.
+ *
+ * Trailing-position rule: when `pmPos` lands exactly at a wrap boundary that
+ * both ends one line AND begins the next, the caret stays on the previous
+ * line at its visual end. This matches the editor convention that pressing
+ * End on a wrapped line shows the caret at the right edge, not at column 0
+ * of the next line.
  */
 function resolveCharFont(
   line: LayoutLine,
@@ -233,24 +225,4 @@ function readFontSizeFromMarks(marks: readonly CaretMarkLike[] | null): number |
 function emptyDocFallback(storedMarks: readonly CaretMarkLike[] | null): CaretPosition {
   const { fontSize, height } = resolveFallbackFont(storedMarks);
   return { line: 0, x: 0, y: 0, height, fontSize };
-}
-
-/**
- * Compute the x of the line's leftmost content (the x where the first glyph
- * of the first run lands). Combines list / paragraph indent with the
- * alignment offset. Mirrors {@link lineStartX} from `./layout.ts` but
- * operates on line geometry alone — we don't have boxWidth here, so we use
- * the line's own width for the alignment denominator. For left/justify
- * alignment, this equals listIndent + paragraphIndent (the alignment-offset
- * is zero), which is the only branch exercised today.
- */
-function lineGeometry(line: LayoutLine): { lineLeftX: number } {
-  const baseX = line.listIndent + line.paragraphIndent;
-  // Without boxWidth here we can't reproduce center/right offsets exactly.
-  // Pass `line.width` as availableWidth — equivalent to "no slack" — so
-  // alignment offset collapses to 0 for the common cases. Centred / right-
-  // aligned carets will need TextShape to pass boxWidth in once that surface
-  // exists; today no caller does.
-  const offset = computeAlignmentOffset(line.textAlign, line.width, line.width);
-  return { lineLeftX: baseX + offset };
 }

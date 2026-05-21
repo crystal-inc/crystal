@@ -55,7 +55,7 @@ describe('mapPMPosToLayout', () => {
         ],
       });
       const layout = layoutTextDoc(fragment, NO_WRAP_OPTS);
-      const caret = mapPMPosToLayout(1, layout, null);
+      const caret = mapPMPosToLayout(1, layout, NO_WRAP_OPTS.boxWidth, null);
       expect(caret.line).toBe(0);
       expect(caret.x).toBe(0);
       expect(caret.fontSize).toBe(16);
@@ -82,7 +82,7 @@ describe('mapPMPosToLayout', () => {
       const layout = layoutTextDoc(fragment, NO_WRAP_OPTS);
       // PM positions: 0 [doc] 1 (before H) 2 (between H/i) 3 (after i) 4 [/doc]
       const run = layout.lines[0]!.runs[0]!;
-      const caret = mapPMPosToLayout(3, layout, null);
+      const caret = mapPMPosToLayout(3, layout, NO_WRAP_OPTS.boxWidth, null);
       expect(caret.line).toBe(0);
       expect(caret.x).toBeCloseTo(run.width, 5);
       expect(caret.fontSize).toBe(24);
@@ -97,7 +97,7 @@ describe('mapPMPosToLayout', () => {
       const storedMarks: readonly CaretMarkLike[] = [
         textSchema.marks.fontSize!.create({ value: 20 }),
       ];
-      const caret = mapPMPosToLayout(1, layout, storedMarks);
+      const caret = mapPMPosToLayout(1, layout, NO_WRAP_OPTS.boxWidth, storedMarks);
       expect(caret.line).toBe(0);
       expect(caret.fontSize).toBe(20);
       expect(caret.height).toBeCloseTo(24, 5); // 20 * 1.2
@@ -106,7 +106,7 @@ describe('mapPMPosToLayout', () => {
     it('empty doc without storedMarks falls back to fontSize=16, height=19.2', () => {
       const fragment = makeEmptyDocFragment();
       const layout = layoutTextDoc(fragment, NO_WRAP_OPTS);
-      const caret = mapPMPosToLayout(1, layout, null);
+      const caret = mapPMPosToLayout(1, layout, NO_WRAP_OPTS.boxWidth, null);
       expect(caret.line).toBe(0);
       expect(caret.fontSize).toBe(16);
       expect(caret.height).toBeCloseTo(19.2, 5);
@@ -148,7 +148,7 @@ describe('mapPMPosToLayout', () => {
       const boundaryPos = line0LastRun.pmEnd;
       // Sanity: the boundary should also equal line[1]'s first run pmStart
       // (or be very close — wrap may consume whitespace).
-      const caret = mapPMPosToLayout(boundaryPos, layout, null);
+      const caret = mapPMPosToLayout(boundaryPos, layout, opts.boxWidth, null);
       expect(caret.line).toBe(0);
     });
   });
