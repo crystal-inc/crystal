@@ -3,7 +3,7 @@ import { Container } from 'pixi.js';
 import type { Container as PixiContainer } from 'pixi.js';
 import * as engine from '@repo/engine';
 import type { DraftScene } from '../DraftScene';
-import type { DraftEvent, DraftNode, OverrideEntry } from '../DraftScene.types';
+import type { DraftEvent, DraftNode } from '../DraftScene.types';
 import { buildGhostShape } from './buildGhostShape';
 import { makeMirrorSprite } from './groupBMirror';
 import { makeOverlay, type ResolveVariableFn } from './groupCOverlay';
@@ -29,6 +29,13 @@ export class GhostContainer {
   private readonly getRealNode: ((id: string) => engine.BaseNode | undefined) | undefined;
   private readonly resolveVariable: ResolveVariableFn | undefined;
   private offDraft: (() => void) | null = null;
+
+  // ── digest-based gating (#1 + #2) ─────────────────────────────
+  private lastVirtualParentsDigest = '';
+  private lastOverridesDigest = '';
+
+  // ── shape-ref tracking (#6) ────────────────────────────────────
+  private readonly lastNodeRef = new Map<string, engine.BaseNode>();
 
   constructor(
     draft: DraftScene,
@@ -66,28 +73,73 @@ export class GhostContainer {
     this.shapeMap.clear();
     this.mirrorMap.clear();
     this.overlayMap.clear();
+    this.lastNodeRef.clear();
     this.root.destroy({ children: true });
   }
 
   private reconcile(evt: DraftEvent): void {
     for (const id of evt.removed) this.removeShape(id);
     for (const id of evt.added) this.addShape(id);
+
+    // Fix #6: only rebuild shape when the underlying node reference changed.
+    const nodesMap = this.draft.nodesMap();
     for (const id of evt.changed) {
-      if (this.shapeMap.has(id)) {
+      if (!this.shapeMap.has(id)) continue;
+      const currentNode = nodesMap.get(id)?.node;
+      const lastNode = this.lastNodeRef.get(id);
+      if (currentNode !== lastNode) {
         this.removeShape(id);
         this.addShape(id);
       }
     }
-    this.reconcileMirrors();
-    this.reconcileOverlays();
+
+    // Fix #1: skip reconcileMirrors when virtualParents + nodes are unchanged
+    // AND no adds/removes occurred (structural changes always re-run).
+    const hasStructural = evt.added.length > 0 || evt.removed.length > 0;
+    const vpDigest = this.computeVirtualParentsDigest();
+    if (hasStructural || vpDigest !== this.lastVirtualParentsDigest) {
+      this.lastVirtualParentsDigest = vpDigest;
+      this.reconcileMirrors();
+    }
+
+    // Fix #2: skip reconcileOverlays when overrides are unchanged
+    // AND no changed ids overlap with override target ids.
+    const ovDigest = this.computeOverridesDigest();
+    if (hasStructural || ovDigest !== this.lastOverridesDigest) {
+      this.lastOverridesDigest = ovDigest;
+      this.reconcileOverlays();
+    } else if (evt.changed.length > 0) {
+      // Changed event may affect overlay targets even if override set is same.
+      const ovByNode = this.draft.overridesByNodeId();
+      const affectsOverlay = evt.changed.some((id) => ovByNode.has(id));
+      if (affectsOverlay) {
+        this.reconcileOverlays();
+      }
+    }
+  }
+
+  private computeVirtualParentsDigest(): string {
+    const entries = [...this.draft.virtualParentsMap().entries()];
+    entries.sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0));
+    return entries.map(([k, v]) => `${k}:${v ?? 'null'}`).join(',');
+  }
+
+  private computeOverridesDigest(): string {
+    const parts = this.draft.overridesArray().map((o) => {
+      const keyPart = o.kind === 'variable-binding-override' ? `:${o.key}` : '';
+      return `${o.kind}:${o.nodeId}${keyPart}`;
+    });
+    parts.sort();
+    return parts.join('|');
   }
 
   private addShape(id: string): void {
-    const draftNode = this.draft.snapshot().nodes.get(id);
+    const draftNode = this.draft.nodesMap().get(id);
     if (!draftNode) return;
     const container = buildGhostShape(draftNode.node);
     this.attachUnderParent(container, draftNode);
     this.shapeMap.set(id, container);
+    this.lastNodeRef.set(id, draftNode.node);
   }
 
   private removeShape(id: string): void {
@@ -95,6 +147,7 @@ export class GhostContainer {
     if (!shape) return;
     shape.destroy({ children: true });
     this.shapeMap.delete(id);
+    this.lastNodeRef.delete(id);
   }
 
   private attachUnderParent(container: PixiContainer, draftNode: DraftNode): void {
@@ -112,11 +165,12 @@ export class GhostContainer {
     this.mirrorMap.clear();
     const app = this.bridge.getPixiApp();
     if (!app) return;
-    const snap = this.draft.snapshot();
+    const virtualParents = this.draft.virtualParentsMap();
+    const nodes = this.draft.nodesMap();
 
     // Group virtual children by draft parent so we can do one layout pass per parent.
     const byParent = new Map<string, string[]>();
-    for (const [realId, parentId] of snap.virtualParents) {
+    for (const [realId, parentId] of virtualParents) {
       if (parentId === null) continue;
       if (!byParent.has(parentId)) byParent.set(parentId, []);
       byParent.get(parentId)!.push(realId);
@@ -138,7 +192,7 @@ export class GhostContainer {
       }
 
       // Parent IS a draft container — check for layout config.
-      const draftParentNode = snap.nodes.get(parentId)?.node;
+      const draftParentNode = nodes.get(parentId)?.node;
       const layout = draftParentNode?.components.children?.layout ?? null;
 
       if (!layout) {
@@ -188,13 +242,8 @@ export class GhostContainer {
     for (const o of this.overlayMap.values()) o.destroy({ children: true });
     this.overlayMap.clear();
     if (!this.getRealNode) return;
-    const snap = this.draft.snapshot();
-    // Group overrides by node id so a single overlay carries all patches for that node.
-    const byId = new Map<string, OverrideEntry[]>();
-    for (const o of snap.overrides) {
-      if (!byId.has(o.nodeId)) byId.set(o.nodeId, []);
-      byId.get(o.nodeId)!.push(o);
-    }
+    // Fix #5: use memoised index instead of filtering full array per call.
+    const byId = this.draft.overridesByNodeId();
     for (const [realId, entries] of byId) {
       const realNode = this.getRealNode(realId);
       if (!realNode) continue;
@@ -226,8 +275,8 @@ export class GhostContainer {
     // Destroy old overlay.
     const old = this.overlayMap.get(realId);
     old?.destroy({ children: true });
-    // Build new from current state.
-    const entries = this.draft.snapshot().overrides.filter((o) => o.nodeId === realId);
+    // Fix #5: use memoised index (no full-array filter).
+    const entries = this.draft.overridesByNodeId().get(realId) ?? [];
     if (entries.length === 0) {
       this.overlayMap.delete(realId);
       return;

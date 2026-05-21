@@ -10,6 +10,8 @@ export class DraftScene {
   private pendingRemoved = new Set<NodeId>();
   private pendingChanged = new Set<NodeId>();
   private flushScheduled = false;
+  /** Memoised override index — invalidated on addOverride/removeOverride/clear. */
+  private overridesByNodeIdCache: Map<NodeId, OverrideEntry[]> | null = null;
 
   // ── draft nodes ────────────────────────────────────────────────
   addDraftNode(node: DraftNode): void {
@@ -24,6 +26,7 @@ export class DraftScene {
   // ── overrides ──────────────────────────────────────────────────
   addOverride(entry: OverrideEntry): void {
     this.overrides.push(entry);
+    this.overridesByNodeIdCache = null;
     this.markChanged(entry.nodeId);
   }
 
@@ -34,6 +37,7 @@ export class DraftScene {
       if (key !== undefined && o.kind === 'variable-binding-override' && o.key !== key) continue;
       this.overrides.splice(i, 1);
     }
+    this.overridesByNodeIdCache = null;
     this.markChanged(id);
   }
 
@@ -74,6 +78,7 @@ export class DraftScene {
     const removed = [...this.nodes.keys()];
     this.nodes.clear();
     this.overrides.length = 0;
+    this.overridesByNodeIdCache = null;
     this.virtualParents.clear();
     for (const id of removed) this.markRemoved(id);
   }
@@ -111,6 +116,35 @@ export class DraftScene {
       overrides: this.overrides.slice(),
       virtualParents: new Map(this.virtualParents),
     };
+  }
+
+  // ── direct read-only accessors (no copy — treat as read-only) ──
+  nodesMap(): ReadonlyMap<NodeId, DraftNode> {
+    return this.nodes;
+  }
+
+  overridesArray(): readonly OverrideEntry[] {
+    return this.overrides;
+  }
+
+  virtualParentsMap(): ReadonlyMap<NodeId, NodeId | null> {
+    return this.virtualParents;
+  }
+
+  /** Memoised index: nodeId → overrides for that node. Invalidated on mutation. */
+  overridesByNodeId(): ReadonlyMap<NodeId, OverrideEntry[]> {
+    if (this.overridesByNodeIdCache) return this.overridesByNodeIdCache;
+    const map = new Map<NodeId, OverrideEntry[]>();
+    for (const o of this.overrides) {
+      let bucket = map.get(o.nodeId);
+      if (!bucket) {
+        bucket = [];
+        map.set(o.nodeId, bucket);
+      }
+      bucket.push(o);
+    }
+    this.overridesByNodeIdCache = map;
+    return map;
   }
 
   // ── subscription ───────────────────────────────────────────────
