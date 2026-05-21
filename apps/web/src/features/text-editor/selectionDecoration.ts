@@ -11,9 +11,8 @@ import {
 
 /**
  * TODO(engine-driven-text-selection): this whole DOM-overlay approach is the
- * "stage 1" implementation slated for replacement by the engine-driven
- * selection refactor. Design lives at
- * `docs/superpowers/specs/2026-05-21-engine-driven-text-selection-design.md`.
+ * "stage 1" implementation slated for replacement by an engine-driven
+ * selection refactor.
  *
  * Why the rewrite: the current path relies on `coordsAtPos` + the browser's
  * DOM `Range.getClientRects()`, which is metric-faithful only when the PM

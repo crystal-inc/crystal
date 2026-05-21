@@ -6,11 +6,10 @@
  *
  * TODO(engine-driven-text-selection): these helpers consume `coordsAtPos`
  * output + DOM `Range.getClientRects()`. The follow-up refactor moves the
- * geometry source to the engine's laid-out text (see
- * `docs/superpowers/specs/2026-05-21-engine-driven-text-selection-design.md`
- * and `selectionDecoration.ts` top-level TODO for context). Most of this
- * file's invariants — flowing rects, same-line merge, drop-container-rects —
- * carry over but consume engine-layout positions instead of viewport pixels.
+ * geometry source to the engine's laid-out text — see `selectionDecoration.ts`
+ * top-level TODO for the rationale. Most of this file's invariants — flowing
+ * rects, same-line merge, drop-container-rects — carry over but consume
+ * engine-layout positions instead of viewport pixels.
  */
 
 export interface Rect {
