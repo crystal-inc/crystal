@@ -25,11 +25,4 @@ export class RenderingLayer extends EngineLayer {
       }
     }
   }
-
-  /** Forward a per-frame tick to any renderer that opted into the hook. */
-  tick(deltaMs: number): void {
-    for (const plugin of this.plugins) {
-      plugin.tick?.(deltaMs);
-    }
-  }
 }

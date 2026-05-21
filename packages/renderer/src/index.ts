@@ -42,7 +42,6 @@ export { PenPreviewRenderer } from './rendering/PenPreviewRenderer';
 export { PencilPreviewRenderer } from './rendering/PencilPreviewRenderer';
 export { SnapRenderer } from './rendering/SnapRenderer';
 export { InstanceRenderer } from './rendering/InstanceRenderer';
-export { TextEditOverlayRenderer } from './rendering/TextEditOverlayRenderer';
 
 // Handlers
 export { NavigationHandler } from './interactions/handlers/NavigationHandler';

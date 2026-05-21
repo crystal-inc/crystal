@@ -25,7 +25,6 @@ export class CanvasEngine {
   private container: HTMLDivElement | null = null;
   private destroyed = false;
   private needsStageRender = false;
-  private lastTickTime = 0;
 
   readonly systems = new SystemLayer();
   readonly interactions = new InteractionLayer();
@@ -163,10 +162,6 @@ export class CanvasEngine {
     this.rafId = requestAnimationFrame(this.tick);
     if (!this.app || !this.dirtyTracker || !this.context) return;
 
-    const now = performance.now();
-    const deltaMs = this.lastTickTime === 0 ? 0 : now - this.lastTickTime;
-    this.lastTickTime = now;
-
     this.dirtyTracker.poll();
     const dirty = this.dirtyTracker.flush();
 
@@ -184,10 +179,6 @@ export class CanvasEngine {
       }
       this.needsStageRender = true;
     }
-
-    // Per-frame ticker fan-out for renderers that need a continuous timer
-    // (e.g. caret blink) independent of dirty-flag transitions.
-    this.rendering.tick(deltaMs);
 
     if (this.needsStageRender) {
       this.needsStageRender = false;

@@ -2,36 +2,45 @@ import { Plugin, PluginKey } from 'prosemirror-state';
 import type { EditorView } from 'prosemirror-view';
 
 /**
- * PM view-plugin that renders the active text selection as a stack of styled
- * DOM rectangles, one per visible line, with "flowing" extension to the
- * editable's edges on the lines between the first and last.
+ * PM view-plugin that renders the active text selection and caret as DOM
+ * elements positioned by PM itself. Both share an absolutely-positioned
+ * overlay sibling of the PM editable.
  *
- * Why not `Decoration.inline`: that approach wraps the selected text in a
- * single styled `<span>` and the browser draws the span's background per
+ * Two cases:
+ *
+ *   - Range selection — stack of styled rectangles, one per visible line,
+ *     with "flowing" extension to the editable's edges on the lines between
+ *     the first and last:
+ *
+ *       [helo·world——————→ ]   first  line: selection-start → editable.right
+ *       [←————foo·bar·baz——→]   middle line: editable.left → editable.right
+ *       [←————quux         ]   last   line: editable.left  → selection-end
+ *
+ *     Per-line rects come from a DOM `Range` built from `selection.from/to`
+ *     (via `view.domAtPos`) and `Range.getClientRects()`. Browser already
+ *     accounts for line-wrap correctly; we just adjust x-extents.
+ *
+ *   - Caret (collapsed selection) — single 1px-wide div positioned via
+ *     `view.coordsAtPos(selection.from)`, height = `coords.bottom - coords.top`.
+ *     PM provides DOM-accurate coordinates that match what the browser would
+ *     paint a native caret at, so the caret stays on the visible glyphs at
+ *     all zoom/font/letter-spacing settings — no parallel layout math.
+ *
+ * Why not `Decoration.inline` for the range: that approach wraps the selected
+ * text in a single styled `<span>` and the browser draws its background per
  * inline line-box — each line-box is sized exactly to its text glyphs and
  * does NOT extend to the right edge of the container. A multi-line selection
  * therefore renders as a staircase clipped to each line's text bounds, which
  * doesn't match the continuous-flow look the design tool needs.
  *
- * What we do instead: build a real DOM `Range` from PM's `selection.from/to`
- * (using `view.domAtPos`), call `Range.getClientRects()` to get one
- * `DOMRect` per visible line-box (the browser already does this correctly),
- * and render each rect as an absolutely-positioned `<div>` inside an overlay
- * sibling of the PM editable. The first/last/middle rects get x-extent
- * adjustments so they flow:
- *
- *   line layout for a 3-line selection of `..hello world\nfoo bar baz\nquux..`:
- *
- *     [helo·world——————→ ]   first  line: selection-start → editable.right
- *     [←————foo·bar·baz——→]   middle line: editable.left → editable.right
- *     [←————quux         ]   last   line: editable.left  → selection-end
+ * Why not browser's native `::selection` + native caret: limited CSS surface
+ * (no per-line extension, no animation control), inconsistent paint between
+ * engines, and the OS overrides our theme.
  *
  * The PixiJS glyphs render underneath the overlay (z-order: canvas <
  * selection-overlay < editable). The editable's text is `color: transparent`
- * so we only see the canvas glyphs through the translucent selection band.
- *
- * Caret rendering is unaffected — `TextEditOverlayRenderer.drawCaret` handles
- * the collapsed case in PixiJS.
+ * so we only see the canvas glyphs through the translucent selection band
+ * and through the caret strip.
  *
  * Reflow optimisation: `Range.getClientRects()` triggers layout; doc-change
  * transactions don't need a re-render unless selection moved. We cache
@@ -45,6 +54,11 @@ import type { EditorView } from 'prosemirror-view';
  * may return multiple `DOMRect`s on the same line (one per mark span). We
  * merge adjacent same-line rects before applying the flowing-extension rules
  * so the per-line accounting stays correct.
+ *
+ * Blink reset on cursor-move: re-rendering creates a fresh caret div each
+ * time, so the CSS animation restarts from `opacity: 1`. Typing or arrow-key
+ * navigation therefore keeps the caret solid for one blink cycle before
+ * fading — matches the standard "active typing" UX.
  */
 const key = new PluginKey('glaze-selection-overlay');
 
@@ -122,7 +136,10 @@ function renderSelectionRects(view: EditorView, overlay: HTMLElement): void {
   overlay.replaceChildren();
 
   const sel = view.state.selection;
-  if (sel.empty) return;
+  if (sel.empty) {
+    renderCaret(view, overlay);
+    return;
+  }
 
   const from = view.domAtPos(sel.from);
   const to = view.domAtPos(sel.to);
@@ -187,6 +204,40 @@ function renderSelectionRects(view: EditorView, overlay: HTMLElement): void {
       `width:${width}px;height:${r.height}px;`;
     overlay.appendChild(div);
   }
+}
+
+/**
+ * Render the caret for a collapsed selection. PM's `view.coordsAtPos`
+ * returns DOM-accurate screen coordinates for the cursor; we translate to
+ * the overlay's coordinate space (editable-relative) and emit a 1px-wide
+ * div. CSS animation handles the blink; restart-on-move comes for free
+ * because the overlay is wiped and the div re-created on each render.
+ *
+ * `coordsAtPos` may throw or return `null`-like data in pathological states
+ * (mid-IME composition, mid-structural-transaction); we feature-check and
+ * bail rather than render garbage.
+ */
+function renderCaret(view: EditorView, overlay: HTMLElement): void {
+  const pos = view.state.selection.from;
+  let coords: { left: number; right: number; top: number; bottom: number };
+  try {
+    coords = view.coordsAtPos(pos);
+  } catch {
+    return;
+  }
+  if (!Number.isFinite(coords.top) || !Number.isFinite(coords.left)) return;
+
+  const editableRect = view.dom.getBoundingClientRect();
+  const left = coords.left - editableRect.left;
+  const top = coords.top - editableRect.top;
+  const height = coords.bottom - coords.top;
+  if (height <= 0) return;
+
+  const div = document.createElement('div');
+  div.className = 'glaze-caret';
+  div.style.cssText =
+    `position:absolute;left:${left}px;top:${top}px;height:${height}px;`;
+  overlay.appendChild(div);
 }
 
 interface LineRect {

@@ -23,15 +23,18 @@ export interface MountTextEditorOptions {
 }
 
 // Inject CSS once per document for the PM contenteditable inside the editor
-// overlay. Two rules:
-//   1. Suppress the browser's native `::selection` paint — we render the
-//      selection band ourselves via `selectionDecorationPlugin`, so the
-//      native pseudo-element would double-paint over our styled rects.
-//   2. Style `.glaze-text-selection` — the absolutely-positioned divs the
-//      plugin emits, one per visible line. `color-mix` gives `--selection`
-//      a 30% alpha so the PixiJS-rendered glyphs underneath stay visible
-//      through the band. Flat rectangles (no border-radius) for the
-//      Figma-style flowing selection look.
+// overlay. Three rules:
+//   1. Suppress the browser's native `::selection` paint and `caretColor` —
+//      `selectionDecorationPlugin` renders both selection band and caret as
+//      DOM overlays; the natives would double-paint with browser defaults.
+//   2. `.glaze-text-selection` — per-line rects emitted by the plugin.
+//      `color-mix` gives `--selection` 30% alpha so the PixiJS-rendered
+//      glyphs underneath stay visible through the translucent band.
+//   3. `.glaze-caret` + `@keyframes glaze-caret-blink` — 1px-wide vertical
+//      strip positioned by PM via `coordsAtPos`. The 1.06s step-end animation
+//      matches the platform-standard caret blink rate. Restart-on-move is
+//      automatic — the overlay wipes and rebuilds on every PM transaction,
+//      so each new caret element starts the animation fresh at `opacity: 1`.
 let pmStylesInjected = false;
 function injectPMStyles(): void {
   if (pmStylesInjected || typeof document === 'undefined') return;
@@ -40,6 +43,15 @@ function injectPMStyles(): void {
     `.ProseMirror::selection,.ProseMirror *::selection{background:transparent;}` +
     `.glaze-text-selection{` +
       `background-color:color-mix(in srgb,var(--selection) 30%,transparent);` +
+    `}` +
+    `.glaze-caret{` +
+      `width:1px;` +
+      `background-color:var(--foreground,#000);` +
+      `animation:glaze-caret-blink 1.06s step-end infinite;` +
+    `}` +
+    `@keyframes glaze-caret-blink{` +
+      `0%,50%{opacity:1;}` +
+      `50.01%,100%{opacity:0;}` +
     `}`;
   document.head.appendChild(style);
   pmStylesInjected = true;
