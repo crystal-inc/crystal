@@ -107,10 +107,20 @@ export function mountTextEditor(options: MountTextEditorOptions): MountedEditor 
   editable.style.outline = 'none';
   editable.style.minHeight = '100%';
   editable.style.width = '100%';
-  // Required by PM for correct line-break measurement. We don't load the
-  // full prosemirror.css (our editable is transparent and PixiJS renders
-  // the glyphs) — just this one critical rule.
-  editable.style.whiteSpace = 'pre-wrap';
+  // Whitespace mode must mirror the canvas's wrap behavior so PM's wrap
+  // points line up with what PixiJS paints — otherwise `coordsAtPos`
+  // returns a position on a PM-only second line (the host is exactly as
+  // wide as the canvas's measured single line, and contenteditable's
+  // default wrap quirk breaks even at non-whitespace boundaries when the
+  // measured text overflows by a subpixel).
+  //   auto-width / auto-both → canvas keeps everything on one line; PM
+  //     uses `pre` so it does the same (newlines preserved, no soft wrap).
+  //   auto-height / fixed   → canvas wraps at boxWidth; PM uses
+  //     `pre-wrap` so it wraps at the same width (host CSS width).
+  const wrapsOnCanvas =
+    preset.container.autoResize === 'fixed' ||
+    preset.container.autoResize === 'auto-height';
+  editable.style.whiteSpace = wrapsOnCanvas ? 'pre-wrap' : 'pre';
 
   // Mirror the preset's run-level typography on the editable so PM's glyph
   // measurement matches the PixiJS canvas. Without this, PM inherits the
