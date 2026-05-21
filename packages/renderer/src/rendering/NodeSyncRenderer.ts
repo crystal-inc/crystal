@@ -7,6 +7,7 @@ import { BaseRenderer } from './RenderingLayer';
 import type { DirtyFlags } from '../types';
 import type { BaseShape } from '../shapes/BaseShape';
 import type { ShapeFactory } from '../shapes/ShapeFactory';
+import { getMergedChildEntries } from './helpers/mergedChildren';
 
 /**
  * Per-page group holding a container and its shapes. Inactive groups have
@@ -134,7 +135,10 @@ export class NodeSyncRenderer extends BaseRenderer {
   private syncAll(): void {
     const graph = this.context.state.getGraph();
     const allNodes = graph.getAllNodes();
-    const rootIds = graph.getRootIds();
+    // Walk roots through the merged-children helper so LocalScene-injected
+    // ghosts and reparented reals appear at the root when appropriate.
+    const rootEntries = getMergedChildEntries(null, graph, this.context.localScene);
+    const rootIds = rootEntries.map((e) => e.id);
     const contentLayer = this.context.layers.content;
 
     // Determine the current active page. Fall back to a sentinel so the
@@ -164,14 +168,15 @@ export class NodeSyncRenderer extends BaseRenderer {
       this.syncTree(rootId, allNodes, group.container, group, visited);
     }
 
-    // Remove shapes that weren't visited (deleted nodes within this page)
+    // Remove shapes that weren't visited (deleted nodes within this page,
+    // or reals hidden / reparented elsewhere by LocalScene)
     for (const id of Array.from(group.shapes.keys())) {
       if (!visited.has(id)) {
         this.removeShapeFromGroup(group, id);
       }
     }
 
-    // Reconcile Pixi display order to match SceneGraph root order
+    // Reconcile Pixi display order to match the merged root order
     for (let i = 0; i < rootIds.length; i++) {
       const shape = group.shapes.get(rootIds[i]!);
       if (shape && i < group.container.children.length && shape.container.parent === group.container && group.container.children[i] !== shape.container) {
@@ -222,7 +227,7 @@ export class NodeSyncRenderer extends BaseRenderer {
         if (shape.container.parent !== expectedContainer) {
           expectedContainer.addChild(shape.container);
         }
-        shape.update(this.getEffectiveNode(node));
+        shape.update(this.getEffectiveNodeForRender(node));
         continue;
       }
 
@@ -239,14 +244,20 @@ export class NodeSyncRenderer extends BaseRenderer {
 
   /**
    * Resolve the PIXI container that a node SHOULD be parented under given
-   * its current `parentId`. For a rooted node that's the page group's
+   * its effective parent. For a rooted node that's the page group's
    * container; for a node inside a frame it's that frame's child container
    * (the clipped region). Falls back to the frame's own container if the
    * parent shape hasn't registered a child container yet.
+   *
+   * The effective parent is read from `localScene` when present so AI
+   * preview reparents land under their ghost parent during rendering
+   * without mutating the SceneGraph.
    */
   private expectedParentContainer(node: BaseNode, group: PageGroup): Container {
-    if (!node.parentId) return group.container;
-    const parentShape = group.shapes.get(node.parentId);
+    const effectiveParentId =
+      this.context.localScene?.getEffectiveParentId(node.id) ?? node.parentId;
+    if (!effectiveParentId) return group.container;
+    const parentShape = group.shapes.get(effectiveParentId);
     if (!parentShape) return group.container;
     return this.getChildContainer(parentShape) ?? parentShape.container;
   }
@@ -258,7 +269,9 @@ export class NodeSyncRenderer extends BaseRenderer {
     group: PageGroup,
     visited: Set<string>,
   ): void {
-    const node = allNodes.get(id);
+    // Resolve the node through LocalScene first so ghosts (which never appear
+    // in the real graph) and overridden reals are visible to the renderer.
+    const node = this.context.localScene?.getEffectiveNode(id) ?? allNodes.get(id);
     if (!node) return;
 
     visited.add(id);
@@ -271,14 +284,15 @@ export class NodeSyncRenderer extends BaseRenderer {
       if (shape.container.parent !== parentContainer) {
         parentContainer.addChild(shape.container);
       }
-      shape.update(this.getEffectiveNode(node));
+      shape.update(this.getEffectiveNodeForRender(node));
     }
 
     if (hasComponent(node, 'children')) {
       const shape = group.shapes.get(id);
       const childContainer = this.getChildContainer(shape) ?? parentContainer;
       const graph = this.context.state.getGraph();
-      const childrenIds = graph.getChildIds(id);
+      const entries = getMergedChildEntries(id, graph, this.context.localScene);
+      const childrenIds = entries.map((e) => e.id);
       for (const childId of childrenIds) {
         this.syncTree(childId, allNodes, childContainer, group, visited);
       }
@@ -295,7 +309,7 @@ export class NodeSyncRenderer extends BaseRenderer {
   private createShape(node: BaseNode, parentContainer: Container, group: PageGroup): void {
     if (!this.shapeFactory.has(node.type)) return;
 
-    const shape = this.shapeFactory.create(this.getEffectiveNode(node), this.context);
+    const shape = this.shapeFactory.create(this.getEffectiveNodeForRender(node), this.context);
     shape.container.interactive = true;
     shape.container.cursor = 'default';
     parentContainer.addChild(shape.container);
@@ -324,6 +338,18 @@ export class NodeSyncRenderer extends BaseRenderer {
     const override = this.context.presence.getLocalPresence()?.overrides.get(node.id);
     if (!override) return node;
     return this.applyOverride(node, override);
+  }
+
+  /**
+   * Render-time view of a node: LocalScene effective node (ghost replacement
+   * or component overrides) first, then presence transform overrides layered
+   * on top. This is the single function shape mutators should call when
+   * building a node for `shape.update` or `shape.init`.
+   */
+  private getEffectiveNodeForRender(node: BaseNode): BaseNode {
+    const fromLocal = this.context.localScene?.getEffectiveNode(node.id);
+    const base = fromLocal ?? node;
+    return this.getEffectiveNode(base);
   }
 
   private applyOverride(node: BaseNode, override: NodeTransformOverride): BaseNode {
