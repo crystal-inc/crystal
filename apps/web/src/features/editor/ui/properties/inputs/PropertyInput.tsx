@@ -23,11 +23,22 @@ interface PropertyInputProps {
   className?: string;
   nodeId?: string;
   target?: BindingTarget;
+  /** Multi-selection: render empty value with `"Mixed"` placeholder. */
+  mixed?: boolean;
+  /** Optional popover contents (e.g. per-node value list) shown when the input
+   * is focused while `mixed` is true. Focus-transparent — never steals focus. */
+  mixedDetails?: ReactNode;
+  /** Accessible name for the input element — falls back to a string `label`
+   * if present. Forwarded to `<Input.Value aria-label=…>` so DOM tests can
+   * query via `getByLabelText`. (Camel-cased to match idiomatic React prop
+   * APIs — `aria-*` on the wire, `ariaLabel` on the boundary.) */
+  ariaLabel?: string;
 }
 
 export function PropertyInput({
   label, value, onChange, suffix, min, max, step, precision,
-  readOnly, variant, className, nodeId, target,
+  readOnly, variant, className, nodeId, target, mixed, mixedDetails,
+  ariaLabel,
 }: PropertyInputProps) {
   const detach = useDetachOnEdit(nodeId ?? '');
   const { binding, anchorRect, openPicker, closePicker, bind, detach: detachBinding } =
@@ -50,10 +61,12 @@ export function PropertyInput({
         step={step}
         precision={precision}
         readOnly={readOnly}
+        mixed={mixed}
+        mixedDetails={mixedDetails}
       >
         <Input.Root variant={variant} className={className}>
           {label && <Input.DragLabel>{label}</Input.DragLabel>}
-          <Input.Value />
+          <Input.Value aria-label={ariaLabel ?? (typeof label === 'string' ? label : undefined)} />
           {hasBinding && binding ? (
             <Input.Action onClick={openPicker} className="max-w-[60px]">
               <VariableBindingPill path={binding.variablePath} />

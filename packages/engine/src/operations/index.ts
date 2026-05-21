@@ -5,3 +5,5 @@ export { absorbOverlappingNodes, maybeAbsorbAfterPlace } from './absorbOverlappi
 export { convertNodeType, canConvertNodeType } from './convertNodeType';
 export { duplicateNodes } from './duplicateNodes';
 export { insertAtWorldPoint, type InsertAtWorldPointOptions } from './insertAtWorldPoint';
+export { alignNodes, type AlignDelta, type AlignAxis, type AlignAnchor } from './alignNodes';
+export { distributeNodes, type DistributeDelta } from './distributeNodes';
