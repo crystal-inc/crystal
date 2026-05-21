@@ -26,12 +26,12 @@ export interface MountTextEditorOptions {
 // overlay. Two rules:
 //   1. Suppress the browser's native `::selection` paint — we render the
 //      selection band ourselves via `selectionDecorationPlugin`, so the
-//      native pseudo-element would double-paint over our styled span.
-//   2. Style `.glaze-text-selection` (the class added by the decoration
-//      plugin). Uses `color-mix` to give the theme's `--selection` a 30%
-//      alpha — the PixiJS-rendered glyphs underneath stay visible through
-//      the translucent band. `border-radius` rounds the corners — something
-//      `::selection` itself ignores on most browsers.
+//      native pseudo-element would double-paint over our styled rects.
+//   2. Style `.glaze-text-selection` — the absolutely-positioned divs the
+//      plugin emits, one per visible line. `color-mix` gives `--selection`
+//      a 30% alpha so the PixiJS-rendered glyphs underneath stay visible
+//      through the band. Flat rectangles (no border-radius) for the
+//      Figma-style flowing selection look.
 let pmStylesInjected = false;
 function injectPMStyles(): void {
   if (pmStylesInjected || typeof document === 'undefined') return;
@@ -40,7 +40,6 @@ function injectPMStyles(): void {
     `.ProseMirror::selection,.ProseMirror *::selection{background:transparent;}` +
     `.glaze-text-selection{` +
       `background-color:color-mix(in srgb,var(--selection) 30%,transparent);` +
-      `border-radius:2px;` +
     `}`;
   document.head.appendChild(style);
   pmStylesInjected = true;
