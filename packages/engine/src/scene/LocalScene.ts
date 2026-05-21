@@ -110,6 +110,31 @@ export class LocalScene {
     return this.reparents.keys();
   }
 
+  // ─── 3. Override ─────────────────────────────────────────────────────────
+
+  override(realId: NodeId, patch: Partial<NodeComponents>): void {
+    if (this.mainScene.getNode(realId) === undefined) return;
+    const existing = this.overrides.get(realId);
+    const merged: Partial<NodeComponents> = existing
+      ? mergeComponentPatches(existing, patch)
+      : { ...patch };
+    this.overrides.set(realId, merged);
+    this.notify();
+  }
+
+  releaseOverride(realId: NodeId): void {
+    if (!this.overrides.delete(realId)) return;
+    this.notify();
+  }
+
+  isOverridden(realId: NodeId): boolean {
+    return this.overrides.has(realId);
+  }
+
+  overriddenIds(): IterableIterator<NodeId> {
+    return this.overrides.keys();
+  }
+
   private notify(): void {
     for (const cb of this.subscribers) {
       try { cb(); } catch (e) { console.error('[LocalScene] subscriber threw', e); }
@@ -139,4 +164,27 @@ export class LocalScene {
   isEnabled(): boolean {
     return this.enabled;
   }
+}
+
+function mergeComponentPatches(
+  a: Partial<NodeComponents>,
+  b: Partial<NodeComponents>,
+): Partial<NodeComponents> {
+  const out: Record<string, unknown> = { ...a };
+  for (const [key, value] of Object.entries(b)) {
+    const prev = out[key];
+    if (
+      prev !== undefined &&
+      value !== undefined &&
+      typeof prev === 'object' &&
+      typeof value === 'object' &&
+      !Array.isArray(prev) &&
+      !Array.isArray(value)
+    ) {
+      out[key] = { ...(prev as object), ...(value as object) };
+    } else {
+      out[key] = value;
+    }
+  }
+  return out as Partial<NodeComponents>;
 }
