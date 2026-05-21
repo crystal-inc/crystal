@@ -1,5 +1,12 @@
 import { Plugin, PluginKey } from 'prosemirror-state';
 import type { EditorView } from 'prosemirror-view';
+import {
+  computeCaretRect,
+  computeFlowingRects,
+  mergeSameLineRects,
+  type PositionedRect,
+  type Rect,
+} from './selectionGeometry';
 
 /**
  * PM view-plugin that renders the active text selection and caret as DOM
@@ -160,62 +167,33 @@ function renderSelectionRects(view: EditorView, overlay: HTMLElement): void {
   // or a non-iterable list — so we feature-check before iterating.
   const list: DOMRectList | undefined = range.getClientRects?.() ?? undefined;
   if (!list || typeof list.length !== 'number' || list.length === 0) return;
-  const raw: DOMRect[] = [];
+  const raw: Rect[] = [];
   for (let i = 0; i < list.length; i++) {
     const r = list.item(i);
-    if (r) raw.push(r);
+    if (r) raw.push({ left: r.left, top: r.top, width: r.width, height: r.height });
   }
   if (raw.length === 0) return;
 
-  const rects = mergeSameLineRects(raw);
   const editableRect = view.dom.getBoundingClientRect();
-  // Adjustments are relative to `editableRect`, which is what the overlay
-  // is sized to via `inset: 0` on the parent host.
-  for (let i = 0; i < rects.length; i++) {
-    const r = rects[i]!;
-    const isFirst = i === 0;
-    const isLast = i === rects.length - 1;
-
-    let left: number;
-    let width: number;
-    if (rects.length === 1) {
-      // Single-line selection — natural bounds.
-      left = r.left - editableRect.left;
-      width = r.right - r.left;
-    } else if (isFirst) {
-      // Multi-line, first line: from selection start to editable's right edge.
-      left = r.left - editableRect.left;
-      width = editableRect.right - r.left;
-    } else if (isLast) {
-      // Multi-line, last line: from editable's left edge to selection end.
-      left = 0;
-      width = r.right - editableRect.left;
-    } else {
-      // Middle line: full editable width.
-      left = 0;
-      width = editableRect.width;
-    }
-
-    const top = r.top - editableRect.top;
-    const div = document.createElement('div');
-    div.className = 'glaze-text-selection';
-    div.style.cssText =
-      `position:absolute;left:${left}px;top:${top}px;` +
-      `width:${width}px;height:${r.height}px;`;
-    overlay.appendChild(div);
+  const merged = mergeSameLineRects(raw);
+  const positioned = computeFlowingRects(merged, editableRect);
+  for (const p of positioned) {
+    overlay.appendChild(makeOverlayDiv('glaze-text-selection', p));
   }
 }
 
 /**
- * Render the caret for a collapsed selection. PM's `view.coordsAtPos`
- * returns DOM-accurate screen coordinates for the cursor; we translate to
- * the overlay's coordinate space (editable-relative) and emit a 1px-wide
- * div. CSS animation handles the blink; restart-on-move comes for free
- * because the overlay is wiped and the div re-created on each render.
+ * Render the caret for a collapsed selection. Uses PM's `view.coordsAtPos`
+ * for DOM-accurate screen coordinates; geometry math lives in
+ * `computeCaretRect`. CSS handles the blink; the overlay-wipe-and-rebuild
+ * pattern means each new caret div restarts the animation at `opacity: 1`,
+ * so typing/arrow-nav keeps the caret solid for the first blink cycle.
  *
- * `coordsAtPos` may throw or return `null`-like data in pathological states
- * (mid-IME composition, mid-structural-transaction); we feature-check and
- * bail rather than render garbage.
+ * `coordsAtPos` can throw mid-IME or during structural transactions; we
+ * catch and bail rather than render garbage. Empty-paragraph edge: some
+ * jsdom/PM combos return `top === bottom` (degenerate); we fall back to
+ * the editable's computed line-height so the caret stays visible on
+ * empty-doc / first-keystroke states.
  */
 function renderCaret(view: EditorView, overlay: HTMLElement): void {
   const pos = view.state.selection.from;
@@ -225,50 +203,35 @@ function renderCaret(view: EditorView, overlay: HTMLElement): void {
   } catch {
     return;
   }
-  if (!Number.isFinite(coords.top) || !Number.isFinite(coords.left)) return;
-
   const editableRect = view.dom.getBoundingClientRect();
-  const left = coords.left - editableRect.left;
-  const top = coords.top - editableRect.top;
-  const height = coords.bottom - coords.top;
-  if (height <= 0) return;
-
-  const div = document.createElement('div');
-  div.className = 'glaze-caret';
-  div.style.cssText =
-    `position:absolute;left:${left}px;top:${top}px;height:${height}px;`;
-  overlay.appendChild(div);
+  const caret = computeCaretRect({
+    coords,
+    editableRect,
+    fallbackHeight: readEditableLineHeight(view.dom),
+  });
+  if (!caret) return;
+  overlay.appendChild(makeOverlayDiv('glaze-caret', caret));
 }
 
-interface LineRect {
-  left: number;
-  right: number;
-  top: number;
-  height: number;
+function makeOverlayDiv(className: string, rect: PositionedRect): HTMLElement {
+  const div = document.createElement('div');
+  div.className = className;
+  div.style.cssText =
+    `position:absolute;left:${rect.left}px;top:${rect.top}px;` +
+    `width:${rect.width}px;height:${rect.height}px;`;
+  return div;
 }
 
 /**
- * Merge rects that sit on the same line into a single span (left = min,
- * right = max). When a selection crosses mark boundaries the browser may
- * emit multiple rects per line — without merging, the per-line first/last
- * accounting in the flowing-extension loop would treat each fragment as a
- * standalone line and apply edge-extension rules in the wrong places.
- *
- * Two rects are "on the same line" when their `top` matches to within a
- * pixel and their `height` is identical. The tolerance covers subpixel
- * rounding without losing real line separation (line heights for adjacent
- * styled runs would still match exactly because they share the line-box).
+ * Pull a sensible line-height fallback from the editable's computed style.
+ * Used when `coordsAtPos` returns a zero-height range (empty paragraph in
+ * a freshly-mounted editor before the browser has settled layout).
  */
-function mergeSameLineRects(rects: DOMRect[]): LineRect[] {
-  const merged: LineRect[] = [];
-  for (const r of rects) {
-    const last = merged[merged.length - 1];
-    if (last && Math.abs(last.top - r.top) < 1 && last.height === r.height) {
-      last.left = Math.min(last.left, r.left);
-      last.right = Math.max(last.right, r.right);
-      continue;
-    }
-    merged.push({ left: r.left, right: r.right, top: r.top, height: r.height });
-  }
-  return merged;
+function readEditableLineHeight(dom: HTMLElement): number {
+  const style = window.getComputedStyle(dom);
+  const lh = parseFloat(style.lineHeight);
+  if (Number.isFinite(lh) && lh > 0) return lh;
+  const fs = parseFloat(style.fontSize);
+  if (Number.isFinite(fs) && fs > 0) return fs * 1.2;
+  return 16 * 1.2;
 }
