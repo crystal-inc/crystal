@@ -3,6 +3,7 @@ import {
   computeCombinedBounds,
   computeResize,
   computeRotate,
+  type FlipAxis,
   type TransformSnapshot,
 } from '@repo/engine/geometry';
 import { EDIT_LABEL } from '@/features/editor/core/constants';
@@ -160,7 +161,7 @@ export function useTransform(ids: readonly string[]) {
   // Flip applies per-node uniformly — toggleFlipHorizontal on a multi-selection
   // flips each node in place using its own transform rather than mirroring
   // across the bbox center. Group-flip semantics are not in scope here.
-  const writeFlip = (label: string, axis: 'horizontal' | 'vertical') =>
+  const writeFlip = (label: string, axis: FlipAxis) =>
     edit(label, (id) => {
       const t = useSceneStore.getState().graph?.getNode(id)?.components.transform;
       if (!t) return;
