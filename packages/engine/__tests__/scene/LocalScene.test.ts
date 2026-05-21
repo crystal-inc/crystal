@@ -102,3 +102,87 @@ describe('LocalScene — mechanic #1 (ghost CRUD)', () => {
     expect([...local.ghostIds()]).toEqual([a.id, b.id, c.id]);
   });
 });
+
+describe('LocalScene — mechanic #2 (reparent)', () => {
+  it('reparent claims a real id under a known ghost parent', () => {
+    const graph = createStandaloneSceneGraph();
+    const real = createNode('rect');
+    graph.addNode(real);
+    const local = new LocalScene(graph);
+    const ghost = createNode('frame');
+    local.addNode(ghost, null);
+    local.reparent(real.id, ghost.id);
+    expect(local.isReparented(real.id)).toBe(true);
+    expect(local.size().reparents).toBe(1);
+  });
+
+  it('reparent under an unknown ghost id throws', () => {
+    const graph = createStandaloneSceneGraph();
+    const real = createNode('rect');
+    graph.addNode(real);
+    const local = new LocalScene(graph);
+    expect(() => local.reparent(real.id, 'not-a-ghost')).toThrow();
+  });
+
+  it('reparent of an unknown real id is a no-op', () => {
+    const graph = createStandaloneSceneGraph();
+    const local = new LocalScene(graph);
+    const ghost = createNode('frame');
+    local.addNode(ghost, null);
+    local.reparent('not-a-real', ghost.id);
+    expect(local.size().reparents).toBe(0);
+  });
+
+  it('double reparent of same real id is last-write-wins', () => {
+    const graph = createStandaloneSceneGraph();
+    const real = createNode('rect');
+    graph.addNode(real);
+    const local = new LocalScene(graph);
+    const ghostA = createNode('frame');
+    const ghostB = createNode('frame');
+    local.addNode(ghostA, null);
+    local.addNode(ghostB, null);
+    local.reparent(real.id, ghostA.id);
+    local.reparent(real.id, ghostB.id);
+    expect(local.size().reparents).toBe(1);
+  });
+
+  it('releaseReparent removes the claim', () => {
+    const graph = createStandaloneSceneGraph();
+    const real = createNode('rect');
+    graph.addNode(real);
+    const local = new LocalScene(graph);
+    const ghost = createNode('frame');
+    local.addNode(ghost, null);
+    local.reparent(real.id, ghost.id);
+    local.releaseReparent(real.id);
+    expect(local.isReparented(real.id)).toBe(false);
+    expect(local.size().reparents).toBe(0);
+  });
+
+  it('removing a ghost releases reparents that targeted it', () => {
+    const graph = createStandaloneSceneGraph();
+    const real = createNode('rect');
+    graph.addNode(real);
+    const local = new LocalScene(graph);
+    const ghost = createNode('frame');
+    local.addNode(ghost, null);
+    local.reparent(real.id, ghost.id);
+    local.removeNode(ghost.id);
+    expect(local.isReparented(real.id)).toBe(false);
+  });
+
+  it('reparentedIds() iterates in insertion order', () => {
+    const graph = createStandaloneSceneGraph();
+    const r1 = createNode('rect');
+    const r2 = createNode('rect');
+    graph.addNode(r1);
+    graph.addNode(r2);
+    const local = new LocalScene(graph);
+    const ghost = createNode('frame');
+    local.addNode(ghost, null);
+    local.reparent(r1.id, ghost.id);
+    local.reparent(r2.id, ghost.id);
+    expect([...local.reparentedIds()]).toEqual([r1.id, r2.id]);
+  });
+});
