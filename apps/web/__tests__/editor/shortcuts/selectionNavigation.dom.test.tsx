@@ -6,12 +6,10 @@ import { renderWithDoc } from '../../_test-utils';
 import { useSelectionStore } from '@/features/editor/core/stores/selection';
 import { attachSceneGraph, useSceneStore } from '@/features/editor/core/stores/scene';
 import { useSelectionShortcuts } from '@/features/editor/core/hooks/useSelectionShortcuts';
-import { useWorkspaceDoc } from '@/features/editor/core/workspace/WorkspaceDocContext';
 import { createNode } from '@repo/engine/nodes';
 
 function ShortcutHost() {
-  const doc = useWorkspaceDoc();
-  useSelectionShortcuts(doc);
+  useSelectionShortcuts();
   return <input aria-label='outside-canvas' />;
 }
 
