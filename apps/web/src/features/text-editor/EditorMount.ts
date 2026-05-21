@@ -37,7 +37,7 @@ export function mountTextEditor(options: MountTextEditorOptions): MountedEditor 
 
   const plugins: Plugin[] = [
     ySyncPlugin(fragment),
-    ...buildTextKeymap(),
+    ...buildTextKeymap(fragment),
     keymap({
       Escape: (_state, _dispatch, view) => {
         view?.dom.blur();

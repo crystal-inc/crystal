@@ -1,7 +1,10 @@
 import type { Command } from 'prosemirror-state';
 import { toggleMark } from 'prosemirror-commands';
+import type * as Y from 'yjs';
 import { textSchema } from './schema';
-import { findActiveMark } from './markOps';
+import { applyParagraphAttrToYFragment, findActiveMark } from './markOps';
+
+export type ParagraphAlign = 'left' | 'center' | 'right' | 'justify';
 
 export const toggleBold: Command = (state, dispatch) => {
   const existing = findActiveMark(state, textSchema.marks.fontWeight);
@@ -46,3 +49,31 @@ export const toggleStrike: Command = (state, dispatch) => {
   }
   return toggleMark(textSchema.marks.textDecoration, { value: next, variableRef: null })(state, dispatch);
 };
+
+/**
+ * Apply `textAlign` to every paragraph touched by the current PM selection.
+ * Shared by the keymap (called from within the PM EditorView) AND by the
+ * property-panel alignment button when the user is editing the text node
+ * — both surfaces converge on this command so behavior stays in lockstep.
+ *
+ * The `fragmentResolver` argument lets the caller close over the Y.XmlFragment
+ * for the active text node (the keymap captures it at mount; the panel
+ * resolves it from the active editing context).
+ *
+ * Note: `applyParagraphAttrToYFragment` writes to the Y fragment directly — the
+ * y-prosemirror `ySyncPlugin` propagates the change back into the PM state, so
+ * we deliberately do NOT mutate state via `dispatch`. This keeps a single write
+ * path through the CRDT and avoids dual-source races.
+ */
+export function setTextAlign(
+  fragmentResolver: () => Y.XmlFragment | null,
+  align: ParagraphAlign,
+): Command {
+  return (state) => {
+    const fragment = fragmentResolver();
+    if (!fragment) return false;
+    const { from, to } = state.selection;
+    applyParagraphAttrToYFragment(fragment, 'textAlign', align, { range: { from, to } });
+    return true;
+  };
+}

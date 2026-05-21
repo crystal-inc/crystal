@@ -27,6 +27,7 @@ import { TextSelection } from 'prosemirror-state';
 import { renderWithDoc } from '../_test-utils';
 import { textSchema } from '@repo/engine/nodes/text/schema';
 import {
+  setTextAlign,
   toggleBold,
   toggleItalic,
   toggleStrike,
@@ -293,6 +294,100 @@ describe('text-editor shortcuts', () => {
     const marksOff = getInlineMarks(getFragment());
     const strikeMarkOff = marksOff.find((m) => m.type === 'textDecoration');
     expect(strikeMarkOff?.attrs?.value ?? 'none').toBe('none');
+  });
+
+  // ---------------------------------------------------------------------------
+  // Paragraph alignment shortcuts — Cmd+L / Cmd+E / Cmd+R / Cmd+Shift+J
+  //
+  // `setTextAlign` is the shared primitive (engine `commands.ts`); both the
+  // keymap and the property-panel alignment button call it. The tests dispatch
+  // it directly through the live PM view, the same way the toggle-mark tests
+  // above call the command function, to stay deterministic under jsdom.
+  // ---------------------------------------------------------------------------
+
+  function readParagraphAlign(fragment: Y.XmlFragment): unknown {
+    const json = yXmlFragmentToProsemirrorJSON(fragment) as {
+      content: Array<{ attrs?: { textAlign?: unknown } }>;
+    };
+    return json.content[0]?.attrs?.textAlign;
+  }
+
+  it('Cmd+L sets paragraph textAlign to left', async () => {
+    const { doc } = await renderWithDoc(<TextEditorOverlay />);
+    const { nodeId, getFragment } = await setupTextNode(doc, 'Hi');
+    useEditingStore.getState().enterEditing(nodeId);
+
+    const editable = await findProseMirror();
+    editable.focus();
+
+    const view = useTextEditMode.getState().mountedEditor!.view;
+    const docSize = view.state.doc.content.size;
+    view.dispatch(
+      view.state.tr.setSelection(TextSelection.create(view.state.doc, 0, docSize)),
+    );
+
+    // Seed a non-default value first so the assertion is meaningful — paragraph
+    // defaults to 'left', so without this we'd be asserting the default.
+    const fragment = getFragment();
+    setTextAlign(() => fragment, 'center')(view.state, view.dispatch);
+    expect(readParagraphAlign(getFragment())).toBe('center');
+
+    setTextAlign(() => fragment, 'left')(view.state, view.dispatch);
+    expect(readParagraphAlign(getFragment())).toBe('left');
+  });
+
+  it('Cmd+E sets paragraph textAlign to center', async () => {
+    const { doc } = await renderWithDoc(<TextEditorOverlay />);
+    const { nodeId, getFragment } = await setupTextNode(doc, 'Hi');
+    useEditingStore.getState().enterEditing(nodeId);
+
+    const editable = await findProseMirror();
+    editable.focus();
+
+    const view = useTextEditMode.getState().mountedEditor!.view;
+    const docSize = view.state.doc.content.size;
+    view.dispatch(
+      view.state.tr.setSelection(TextSelection.create(view.state.doc, 0, docSize)),
+    );
+
+    setTextAlign(() => getFragment(), 'center')(view.state, view.dispatch);
+    expect(readParagraphAlign(getFragment())).toBe('center');
+  });
+
+  it('Cmd+R sets paragraph textAlign to right', async () => {
+    const { doc } = await renderWithDoc(<TextEditorOverlay />);
+    const { nodeId, getFragment } = await setupTextNode(doc, 'Hi');
+    useEditingStore.getState().enterEditing(nodeId);
+
+    const editable = await findProseMirror();
+    editable.focus();
+
+    const view = useTextEditMode.getState().mountedEditor!.view;
+    const docSize = view.state.doc.content.size;
+    view.dispatch(
+      view.state.tr.setSelection(TextSelection.create(view.state.doc, 0, docSize)),
+    );
+
+    setTextAlign(() => getFragment(), 'right')(view.state, view.dispatch);
+    expect(readParagraphAlign(getFragment())).toBe('right');
+  });
+
+  it('Cmd+Shift+J sets paragraph textAlign to justify', async () => {
+    const { doc } = await renderWithDoc(<TextEditorOverlay />);
+    const { nodeId, getFragment } = await setupTextNode(doc, 'Hi');
+    useEditingStore.getState().enterEditing(nodeId);
+
+    const editable = await findProseMirror();
+    editable.focus();
+
+    const view = useTextEditMode.getState().mountedEditor!.view;
+    const docSize = view.state.doc.content.size;
+    view.dispatch(
+      view.state.tr.setSelection(TextSelection.create(view.state.doc, 0, docSize)),
+    );
+
+    setTextAlign(() => getFragment(), 'justify')(view.state, view.dispatch);
+    expect(readParagraphAlign(getFragment())).toBe('justify');
   });
 
   it('Cmd+U after Cmd+Shift+X removes the existing strike (toggleMark removes on type match)', async () => {

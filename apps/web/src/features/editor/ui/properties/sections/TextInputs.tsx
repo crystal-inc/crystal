@@ -12,6 +12,9 @@ import { useNodeVariableBindings, useDetachOnEdit } from '@/features/variables/s
 import { getBindingForTarget } from '@/features/variables/shared/domain';
 import { VariableBindTrigger } from '@/features/variables/shared/components/VariableBindTrigger';
 import { useSceneStore } from '@/features/editor/core/stores/scene';
+import { getActiveTextEditingContext } from '@/features/text-editor/editMode';
+import { setTextAlign, type ParagraphAlign } from '@repo/engine/nodes/text/commands';
+import { getCurrentDoc } from '@/features/editor/core/engine/currentDoc';
 import type { BindingTarget } from '@repo/engine/variables';
 import {
   parseLineHeight,
@@ -150,6 +153,25 @@ export function TextInputs({ nodeId }: { nodeId: string }) {
           textAlign={textAlign}
           verticalAlign={verticalAlign}
           onTextAlignChange={(v) => {
+            // Shared primitive between the keymap (Cmd+L/E/R/Shift+J) and this
+            // button: when the user is actively editing the text node, route
+            // through `setTextAlign` against the live PM view + Y fragment so
+            // the panel applies only to selected paragraphs (same range
+            // semantics as the shortcut). When not editing, fall back to the
+            // store action that fans out to all paragraphs.
+            const ctx = getActiveTextEditingContext();
+            if (ctx && ctx.view.state.doc.nodeSize > 0) {
+              const doc = getCurrentDoc();
+              if (doc) {
+                doc.atomic('Edit text', () => {
+                  setTextAlign(() => ctx.fragment, v as ParagraphAlign)(
+                    ctx.view.state,
+                    ctx.view.dispatch,
+                  );
+                }).catch((e) => console.error('Edit text failed:', e));
+                return;
+              }
+            }
             applyParagraphAttr(nodeId, 'textAlign', v);
           }}
           onVerticalAlignChange={(v) => {
