@@ -1,5 +1,6 @@
 import { hasComponent } from '../guards';
 import type { BaseNode, NodeType } from '../types';
+import type { SceneGraphLike } from '../../scene/SceneGraphLike';
 import {
   COMPONENT_CONFIG,
   COMPONENTS_WITH_VALIDATORS,
@@ -53,6 +54,34 @@ export function getEditingConfigByType(type: NodeType): EditingConfig {
 
 export function getParentingConfigByType(type: NodeType): ParentingConfig {
   return NODE_TYPE_CONFIG[type].parenting;
+}
+
+/**
+ * Resolve the effective hover behavior for a specific node in a specific
+ * graph, applying overrides that depend on graph state or component flags:
+ *
+ * - Instances always hover by body (they render as a texture snapshot of the
+ *   active variant — leaf-like).
+ * - Variants (component, not componentSet) always hover by body — a variant is
+ *   selected as a whole regardless of how many children it has.
+ * - Otherwise, use `NodeTypeConfig.parenting.hoverBehavior`. `'body-when-empty'`
+ *   is resolved against the current child count.
+ *
+ * Returns either `'body'` (hover on cursor anywhere inside the node) or
+ * `'label-only'` (hover only when the cursor is on the name label above the
+ * bounding box; body is "see-through" for hover).
+ */
+export function getHoverBehavior(
+  graph: SceneGraphLike,
+  node: BaseNode,
+): 'body' | 'label-only' {
+  if (hasComponent(node, 'instance')) return 'body';
+  if (hasComponent(node, 'component') && !hasComponent(node, 'componentSet')) return 'body';
+
+  const cfg = NODE_TYPE_CONFIG[node.type].parenting.hoverBehavior;
+  if (cfg === 'body') return 'body';
+  if (cfg === 'label-only') return 'label-only';
+  return graph.getChildIds(node.id).length === 0 ? 'body' : 'label-only';
 }
 
 export function getComponentSystemConfig(node: BaseNode): ComponentSystemConfig {
