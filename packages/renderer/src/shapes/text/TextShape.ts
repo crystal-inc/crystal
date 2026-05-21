@@ -16,6 +16,9 @@ interface TextState {
   maxLines: number | null;
 }
 
+// TODO: improve rendered text quality (sharper glyph rasterization,
+// sub-pixel anti-aliasing, correct DPR handling, kerning/ligature support
+// where missing). Deferred — handled separately.
 export class TextShape extends BaseShape {
   private textContainer: PIXI.Container;
   private currentDoc: Y.XmlFragment | null = null;
