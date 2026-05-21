@@ -5,11 +5,14 @@ import type { EngineContext } from '../../../core/EnginePlugin';
 /**
  * Duplicate multiple nodes for multi-selection alt+drag.
  * Each node is duplicated via `engine.duplicateNodes` (variant → instance,
- * regular → deep clone). The graph mutations run inside a labeled atomic
- * commit so the duplication shows up as one "Duplicate" entry on the undo
- * stack (independent of the drag's own pointerup commit). Selection update
- * is outside the commit — selection is per-user transient state, not part
- * of the undoable document mutation.
+ * regular → deep clone).
+ *
+ * Synchronous on purpose: the caller (NodeDragInteraction.onPointerMove)
+ * needs the primary copy's id back in the same JS task to swap the drag
+ * target. `state.commit(label, fn)` is async (queued via doc.atomic), so
+ * wrapping here would defer the mutations and starve the caller.
+ * Mutations go directly through the graph; they're picked up by Yjs's
+ * default undo origin as an unlabeled entry.
  *
  * Returns the new ID corresponding to `primaryId`, or null if nothing
  * was duplicated.
@@ -20,19 +23,15 @@ export function duplicateAllForDrag(
   primaryId: string,
 ): string | null {
   const graph = context.state.getGraph();
-  let newIds: readonly string[] = [];
-
-  // commit() is async but its fn runs synchronously — newIds is populated
-  // before this call returns. Fire-and-forget the Promise; mutations are
-  // already applied to the graph by then.
-  void context.state.commit('Duplicate', () => {
-    newIds = duplicateNodes(graph, nodeIds);
-    for (const id of newIds) maybeAbsorbAfterPlace(graph, id);
-  });
+  const newIds = duplicateNodes(graph, nodeIds);
 
   if (newIds.length === 0) return null;
 
-  context.state.select([...newIds]);
+  for (const id of newIds) {
+    maybeAbsorbAfterPlace(graph, id);
+  }
+
+  context.state.select(newIds);
 
   const primaryIndex = nodeIds.indexOf(primaryId);
   return primaryIndex >= 0 && primaryIndex < newIds.length ? newIds[primaryIndex]! : (newIds[0] ?? null);

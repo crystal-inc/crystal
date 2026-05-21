@@ -67,7 +67,11 @@ export class LocalScene {
     const stored: BaseNode =
       ghost.parentId === parentId ? ghost : { ...ghost, parentId };
     this.ghosts.set(ghost.id, stored);
+    // Last-write-wins for both node data AND its z-index. If the caller
+    // omits `index`, clear any stale entry from a prior `addNode` so the
+    // ghost doesn't inherit an outdated position in the merged order.
     if (index !== undefined) this.indices.set(ghost.id, index);
+    else this.indices.delete(ghost.id);
     this.notify();
   }
 
