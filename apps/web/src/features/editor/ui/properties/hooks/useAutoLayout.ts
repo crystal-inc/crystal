@@ -1,3 +1,4 @@
+import { useMemo } from 'react';
 import {
   useSceneStore,
   useSceneNodes,
@@ -117,10 +118,30 @@ export function useLayoutChild(ids: readonly string[]) {
   const nodes = useSceneNodes(ids);
   const read = useNodeReader(ids, nodes);
 
+  // Subscribe to parent nodes too, so a parent's auto-layout config change
+  // (e.g. toggling auto-layout on the parent) reactively re-derives the
+  // child's `isInsideAutoLayout` without requiring a re-selection.
+  const parentIds = useMemo(
+    () =>
+      Array.from(
+        new Set(
+          nodes
+            .map((n) => n.parentId)
+            .filter((p): p is string => p !== null),
+        ),
+      ),
+    [nodes],
+  );
+  const parents = useSceneNodes(parentIds);
+  const parentById = useMemo(
+    () => new Map(parents.map((p) => [p.id, p])),
+    [parents],
+  );
+
   const parentLayoutRead = read<LayoutConfig | null>(
     (n) => {
       if (!n.parentId) return null;
-      const parent = useSceneStore.getState().getNode(n.parentId);
+      const parent = parentById.get(n.parentId);
       return parent ? getNodeAutoLayout(parent) ?? null : null;
     },
     layoutEq,
