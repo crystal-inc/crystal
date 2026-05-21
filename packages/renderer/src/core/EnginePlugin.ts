@@ -5,6 +5,7 @@ import type { KeyboardEmitter } from './KeyboardEmitter';
 import type { PresenceProvider } from './PresenceProvider';
 import type { TextEditingManager } from '../interactions/TextEditingManager';
 import type { WorldTransformCache } from '@repo/engine/geometry';
+import type { LocalScene } from '@repo/engine/scene';
 
 export interface Disposable {
   destroy(): void;
@@ -31,4 +32,10 @@ export interface EngineContext {
   requestRender: () => void;
   textEditing: TextEditingManager | null;
   worldTransformCache: WorldTransformCache;
+  /**
+   * Optional ephemeral overlay scene. When null, renderer behaves as today.
+   * When set, NodeSyncRenderer reads effective view through LocalScene's
+   * resolvers. AI integration writes to this from the host app.
+   */
+  localScene: LocalScene | null;
 }
