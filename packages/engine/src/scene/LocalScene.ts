@@ -32,6 +32,61 @@ export class LocalScene {
 
   constructor(private readonly mainScene: SceneGraphLike) {}
 
+  // ─── 1. Ghost CRUD ────────────────────────────────────────────────────────
+
+  addNode(ghost: BaseNode, parentId: NodeId | null, index?: string): void {
+    // Store the node as-is when parentId already matches; otherwise create a
+    // shallow copy that stamps the correct parentId so getEffectiveChildEntries
+    // can locate it without mutating the caller's reference.
+    const stored: BaseNode =
+      ghost.parentId === parentId ? ghost : { ...ghost, parentId };
+    this.ghosts.set(ghost.id, stored);
+    if (index !== undefined) this.indices.set(ghost.id, index);
+    this.notify();
+  }
+
+  removeNode(id: NodeId): void {
+    if (this.ghosts.has(id)) {
+      // Cascade-delete descendant ghosts first
+      for (const candidate of [...this.ghosts.values()]) {
+        if (candidate.parentId === id) this.removeNode(candidate.id);
+      }
+      // Release any reparent claims whose parent was this ghost
+      for (const [realId, ghostParentId] of [...this.reparents]) {
+        if (ghostParentId === id) this.reparents.delete(realId);
+      }
+      this.ghosts.delete(id);
+      this.indices.delete(id);
+      this.notify();
+      return;
+    }
+    // Real id branch — release any overlay state keyed on it
+    let touched = false;
+    if (this.reparents.delete(id)) touched = true;
+    if (this.overrides.delete(id)) touched = true;
+    if (this.hidden.delete(id)) touched = true;
+    if (this.indices.delete(id)) touched = true;
+    if (touched) this.notify();
+  }
+
+  getNode(id: NodeId): BaseNode | undefined {
+    return this.ghosts.get(id);
+  }
+
+  hasGhost(id: NodeId): boolean {
+    return this.ghosts.has(id);
+  }
+
+  ghostIds(): IterableIterator<NodeId> {
+    return this.ghosts.keys();
+  }
+
+  private notify(): void {
+    for (const cb of this.subscribers) {
+      try { cb(); } catch (e) { console.error('[LocalScene] subscriber threw', e); }
+    }
+  }
+
   isEmpty(): boolean {
     return (
       this.ghosts.size === 0 &&
