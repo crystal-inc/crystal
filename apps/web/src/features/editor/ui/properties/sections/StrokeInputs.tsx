@@ -26,7 +26,7 @@ export function StrokeInputs({ ids }: { ids: readonly string[] }) {
     <Properties.Section
       label="Stroke"
       action={
-        ids.length === 1 ? (
+        ids.length >= 1 ? (
           <IconButton icon={Plus} variant="compact" size={12} onClick={addStroke} />
         ) : null
       }
@@ -43,7 +43,7 @@ export function StrokeInputs({ ids }: { ids: readonly string[] }) {
             onPositionChange={(position) => updateStroke(i, { position })}
             onBlendModeChange={(blendMode) => updateStroke(i, { blendMode })}
             onToggleVisibility={() => toggleStrokeVisibility(i)}
-            onRemove={ids.length === 1 ? () => removeStroke(i) : () => {}}
+            onRemove={() => removeStroke(i)}
             onPickColor={(color) => updateStroke(i, { paint: { type: 'solid', color } })}
           />
         ))}

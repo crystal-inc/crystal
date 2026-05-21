@@ -35,7 +35,7 @@ describe('useFill', () => {
     expect(result.current.fills).toHaveLength(1);
   });
 
-  it('addFill is gated to single selection', async () => {
+  it('addFill fans out across multi-selection ids', async () => {
     const { doc, wrapper } = await setup();
     const page = doc.getPages()[0];
     page.sceneGraph.addNode({ ...createNode('rect', { fills: { fills: [] } }), id: 'a' });
@@ -45,8 +45,8 @@ describe('useFill', () => {
     await act(async () => {
       result.current.addFill();
     });
-    expect(page.sceneGraph.getNode('a')?.components.fills?.fills).toHaveLength(0);
-    expect(page.sceneGraph.getNode('b')?.components.fills?.fills).toHaveLength(0);
+    expect(page.sceneGraph.getNode('a')?.components.fills?.fills).toHaveLength(1);
+    expect(page.sceneGraph.getNode('b')?.components.fills?.fills).toHaveLength(1);
   });
 
   it('updateFill fans out to all ids in one undo entry', async () => {

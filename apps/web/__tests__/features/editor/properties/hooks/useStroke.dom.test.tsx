@@ -35,7 +35,7 @@ describe('useStroke', () => {
     expect(result.current.strokes).toHaveLength(1);
   });
 
-  it('addStroke is gated to single selection', async () => {
+  it('addStroke fans out across multi-selection ids', async () => {
     const { doc, wrapper } = await setup();
     const page = doc.getPages()[0];
     page.sceneGraph.addNode({ ...createNode('rect', { strokes: { strokes: [] } }), id: 'a' });
@@ -45,8 +45,8 @@ describe('useStroke', () => {
     await act(async () => {
       result.current.addStroke();
     });
-    expect(page.sceneGraph.getNode('a')?.components.strokes?.strokes).toHaveLength(0);
-    expect(page.sceneGraph.getNode('b')?.components.strokes?.strokes).toHaveLength(0);
+    expect(page.sceneGraph.getNode('a')?.components.strokes?.strokes).toHaveLength(1);
+    expect(page.sceneGraph.getNode('b')?.components.strokes?.strokes).toHaveLength(1);
   });
 
   it('updateStroke fans out to all ids in one undo entry', async () => {

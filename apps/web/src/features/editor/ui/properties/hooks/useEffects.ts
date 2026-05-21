@@ -18,8 +18,8 @@ function makeDefaultEffect(type: Effect['type']): Effect {
 
 /**
  * Reactive effect bindings for a selection. See `useFill` for the
- * single/multi-id branching semantics — addEffect/removeEffect are structural
- * (single-id only); updateEffect fans out via `doc.atomic`.
+ * single/multi-id branching semantics — every mutator (add / remove / update)
+ * fans out across `ids` via `doc.atomic` for multi-selection.
  */
 export function useEffects(ids: readonly string[]) {
   const insertItem = useSceneStore((s) => s.insertCollectionItem);
@@ -36,12 +36,19 @@ export function useEffects(ids: readonly string[]) {
   return {
     effects,
     addEffect: (type: Effect['type']) => {
-      if (ids.length !== 1) return;
-      insertItem(ids[0], 'effects', makeDefaultEffect(type));
+      if (ids.length === 0) return;
+      const effect = makeDefaultEffect(type);
+      if (ids.length === 1) { insertItem(ids[0], 'effects', effect); return; }
+      doc
+        .atomic('Add effect', () => { for (const id of ids) insertItem(id, 'effects', effect); })
+        .catch((e: unknown) => console.error('Add effect failed:', e));
     },
     removeEffect: (index: number) => {
-      if (ids.length !== 1) return;
-      removeItem(ids[0], 'effects', index);
+      if (ids.length === 0) return;
+      if (ids.length === 1) { removeItem(ids[0], 'effects', index); return; }
+      doc
+        .atomic('Remove effect', () => { for (const id of ids) removeItem(id, 'effects', index); })
+        .catch((e: unknown) => console.error('Remove effect failed:', e));
     },
     updateEffect: (index: number, patch: Partial<Effect>) => {
       if (ids.length === 0) return;
