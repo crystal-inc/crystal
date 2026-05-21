@@ -122,6 +122,7 @@ function makeRun(overrides: Partial<StubRun> & Pick<StubRun, 'text' | 'width' | 
     fontSize: 16,
     fontFamily: 'Inter',
     fontWeight: 400,
+    fontStyle: 'normal',
     color: '#000000',
     letterSpacing: 0,
     textDecoration: 'none',

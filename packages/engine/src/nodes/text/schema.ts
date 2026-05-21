@@ -84,6 +84,8 @@ const marks = {
   fontSize:       { attrs: markAttrs(16),                       toDOM: SPAN_TODOM },
   fontFamily:     { attrs: markAttrs('Inter'),                  toDOM: SPAN_TODOM },
   fontWeight:     { attrs: markAttrs(400),                      toDOM: SPAN_TODOM },
+  // 'normal' | 'italic'
+  fontStyle:      { attrs: markAttrs('normal'),                 toDOM: SPAN_TODOM },
   color:          { attrs: markAttrs('#000000'),                toDOM: SPAN_TODOM },
   lineHeight:     { attrs: markAttrs(DEFAULT_LINE_HEIGHT),      toDOM: SPAN_TODOM },
   letterSpacing:  { attrs: markAttrs(DEFAULT_LETTER_SPACING),   toDOM: SPAN_TODOM },

@@ -197,6 +197,7 @@ export class TextShape extends BaseShape {
         fontFamily: run.fontFamily,
         fontSize: run.fontSize,
         fontWeight: String(run.fontWeight) as PIXI.TextStyleFontWeight,
+        fontStyle: run.fontStyle === 'italic' ? 'italic' : 'normal',
         fill: run.color,
         letterSpacing: run.letterSpacing,
       },
