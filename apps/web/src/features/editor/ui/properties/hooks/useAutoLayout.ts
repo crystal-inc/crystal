@@ -1,20 +1,36 @@
-import { useMemo } from 'react';
 import {
   useSceneStore,
   useSceneNodes,
   requireGraph,
 } from '@/features/editor/core/stores/scene';
 import { useEditSelection } from '@/features/editor/ui/properties/hooks/useEditSelection';
-import { commonOrMixed } from '@/features/editor/core/utils/mixed';
+import { useNodeReader } from '@/features/editor/ui/properties/hooks/useNodeReader';
 import { getNodeAutoLayout, type LayoutConfig, type LayoutChildConfig } from '@repo/engine/layout';
 import { applyAutoLayout as applyAutoLayoutOp } from '@/features/editor/core/operations/applyAutoLayout';
 import { removeAutoLayout as removeAutoLayoutOp } from '@/features/editor/core/operations/removeAutoLayout';
 import type { NodeId } from '@repo/engine/nodes';
 
+function layoutEq(a: LayoutConfig | null, b: LayoutConfig | null): boolean {
+  if (a === null && b === null) return true;
+  if (a === null || b === null) return false;
+  return (
+    a.mode === b.mode &&
+    a.gap === b.gap &&
+    a.paddingTop === b.paddingTop &&
+    a.paddingRight === b.paddingRight &&
+    a.paddingBottom === b.paddingBottom &&
+    a.paddingLeft === b.paddingLeft &&
+    a.primaryAxisAlign === b.primaryAxisAlign &&
+    a.crossAxisAlign === b.crossAxisAlign &&
+    a.widthSizing === b.widthSizing &&
+    a.heightSizing === b.heightSizing
+  );
+}
+
 /**
  * Reactive auto-layout bindings for a selection.
  *
- * `layout` is read via `commonOrMixed` — when every selected node carries the
+ * `layout` is read via `useNodeReader` — when every selected node carries the
  * same `LayoutConfig` shape, the caller sees one config; otherwise `MIXED`.
  * Writes that touch the layout config fan out to all ids via
  * `useEditSelection`. ADD/REMOVE go through the canonical ops, which already
@@ -24,30 +40,11 @@ export function useAutoLayout(ids: readonly string[]) {
   const updateComponent = useSceneStore((s) => s.updateComponent);
   const edit = useEditSelection(ids);
   const nodes = useSceneNodes(ids);
+  const read = useNodeReader(ids, nodes);
 
-  const nodeById = useMemo(() => new Map(nodes.map((n) => [n.id, n])), [nodes]);
-  const layoutRead = commonOrMixed<LayoutConfig | null>(
-    ids,
-    (id) => {
-      const n = nodeById.get(id);
-      return n ? getNodeAutoLayout(n) ?? null : null;
-    },
-    (a, b) => {
-      if (a === null && b === null) return true;
-      if (a === null || b === null) return false;
-      return (
-        a.mode === b.mode &&
-        a.gap === b.gap &&
-        a.paddingTop === b.paddingTop &&
-        a.paddingRight === b.paddingRight &&
-        a.paddingBottom === b.paddingBottom &&
-        a.paddingLeft === b.paddingLeft &&
-        a.primaryAxisAlign === b.primaryAxisAlign &&
-        a.crossAxisAlign === b.crossAxisAlign &&
-        a.widthSizing === b.widthSizing &&
-        a.heightSizing === b.heightSizing
-      );
-    },
+  const layoutRead = read<LayoutConfig | null>(
+    (n) => getNodeAutoLayout(n) ?? null,
+    layoutEq,
   );
 
   const hasAutoLayout = layoutRead !== null && typeof layoutRead === 'object';
@@ -118,18 +115,19 @@ export function useLayoutChild(ids: readonly string[]) {
   const updateComponent = useSceneStore((s) => s.updateComponent);
   const edit = useEditSelection(ids);
   const nodes = useSceneNodes(ids);
+  const read = useNodeReader(ids, nodes);
 
-  const nodeById = useMemo(() => new Map(nodes.map((n) => [n.id, n])), [nodes]);
-  const parentLayoutRead = commonOrMixed<LayoutConfig | null>(ids, (id) => {
-    const n = nodeById.get(id);
-    if (!n || !n.parentId) return null;
-    const parent = useSceneStore.getState().getNode(n.parentId);
-    return parent ? getNodeAutoLayout(parent) ?? null : null;
-  });
-  const layoutChildRead = commonOrMixed<LayoutChildConfig | null>(ids, (id) => {
-    const n = nodeById.get(id);
-    return n ? (n.components.layoutChild ?? null) : null;
-  });
+  const parentLayoutRead = read<LayoutConfig | null>(
+    (n) => {
+      if (!n.parentId) return null;
+      const parent = useSceneStore.getState().getNode(n.parentId);
+      return parent ? getNodeAutoLayout(parent) ?? null : null;
+    },
+    layoutEq,
+  );
+  const layoutChildRead = read<LayoutChildConfig | null>(
+    (n) => n.components.layoutChild ?? null,
+  );
 
   const isInsideAutoLayout =
     typeof parentLayoutRead === 'object' && parentLayoutRead !== null;
