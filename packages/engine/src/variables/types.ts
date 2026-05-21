@@ -24,6 +24,21 @@ export interface ResolvedTypographyValue {
   fontFamily: string | string[];
   fontSize: number;
   fontWeight: number | string;
+  // TODO(typography-tagged-units): `lineHeight` + `letterSpacing` ship as
+  // plain `number` here, but the text-mark schema stores them as tagged
+  // unions (`LineHeightValue = { unit: 'auto' } | { unit: 'px', value } |
+  // { unit: 'percent', value }`, same shape for `LetterSpacingValue`).
+  // `writeResolvedValue` currently narrows the variable literal via
+  // `narrowDimension` which collapses `%` to a fraction and drops the unit
+  // tag — the mark ends up holding a bare number, and the renderer's
+  // `resolveLineHeight` / `resolveLetterSpacing` read `value.unit` and fall
+  // through to NaN math. Fix: switch the resolver to produce tagged unions
+  // (new `resolvePartAsLineHeight` / `resolvePartAsLetterSpacing`),
+  // extend `resolvedValueToParsedLiteral` (or carve a dedicated write path
+  // for these two fields), and update the two callsites that consume the
+  // type. Same-class bug as the textCase/textDecoration enum mismatch
+  // fixed in 286ae1a3 — kept separate because this one cascades through
+  // the resolver instead of being a one-line rename.
   lineHeight: number;
   letterSpacing: number;
   paragraphSpacing?: number;
