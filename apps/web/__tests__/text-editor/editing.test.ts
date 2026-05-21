@@ -89,7 +89,7 @@ describe('exitEditing — empty-delete contract', () => {
 
     expect(page.sceneGraph.getNode(textNodeId)).toBeDefined();
 
-    useEditingStore.setState({ nodeId: textNodeId });
+    useEditingStore.getState().enterEditing(textNodeId);
     useEditingStore.getState().exitEditing();
 
     // Give the microtask queue and atomic a chance to settle
@@ -129,7 +129,7 @@ describe('exitEditing — empty-delete contract', () => {
 
     expect(page.sceneGraph.getNode(textNodeId)).toBeDefined();
 
-    useEditingStore.setState({ nodeId: textNodeId });
+    useEditingStore.getState().enterEditing(textNodeId);
     useEditingStore.getState().exitEditing();
 
     await new Promise<void>((resolve) => setTimeout(resolve, 0));
@@ -182,6 +182,60 @@ describe('exitEditing — empty-delete contract', () => {
     // exitEditing was never called — node must still be present.
     await new Promise<void>((resolve) => setTimeout(resolve, 0));
     expect(page.sceneGraph.getNode(textNodeId)).toBeDefined();
+  });
+
+  it('page switch mid-edit: cleanup still targets the original page graph', async () => {
+    // Regression for the cleanup-microtask-vs-page-switch race:
+    // `usePageChangeExitEditing` and `attachActivePageScene` both listen to
+    // `useActivePageStore`. Subscribers fire synchronously in order —
+    // `exitEditing` first (queues the cleanup microtask), then
+    // `attachSceneGraph(newPageGraph)` swaps the scene store. If the
+    // microtask reads the scene store at execution time, it sees the NEW
+    // page's graph and the empty text node on the OLD page survives.
+    // The fix captures the graph + doc at `enterEditing` time.
+    const doc = await WorkspaceTesting.open({ workspaceId: `test-${crypto.randomUUID()}` });
+    setCurrentDoc(doc);
+    const pageA = doc.getPages()[0]!;
+    const pageBId = await doc.addPage();
+    const pageB = doc.getPage(pageBId)!;
+
+    // Active page = A. User edits an empty text node on A.
+    useSceneStore.setState({ graph: pageA.sceneGraph } as never);
+    const { fragment } = makeEmptyFragment();
+    const textNodeId = `text-${crypto.randomUUID()}`;
+    pageA.sceneGraph.addNode({
+      id: textNodeId,
+      type: 'text',
+      name: 'Text',
+      parentId: null,
+      components: {
+        transform: { x: 0, y: 0, width: 100, height: 50, rotation: 0 },
+        appearance: { opacity: 1, visible: true, locked: false, blendMode: 'normal' },
+        text: {
+          autoResize: 'auto-both',
+          verticalAlign: 'top',
+          textTruncation: 'none',
+          maxLines: null,
+          leadingTrim: 'none',
+          hangingPunctuation: false,
+          hangingList: false,
+          doc: fragment,
+        },
+      },
+    });
+    useEditingStore.getState().enterEditing(textNodeId);
+
+    // Simulate the synchronous subscription order on page switch:
+    // exitEditing fires first (queues cleanup), then the scene store
+    // swaps to page B's graph.
+    useEditingStore.getState().exitEditing();
+    useSceneStore.setState({ graph: pageB.sceneGraph } as never);
+
+    // Microtask resolves — cleanup should target page A (captured at
+    // enterEditing), not the currently-active page B.
+    await new Promise<void>((resolve) => setTimeout(resolve, 0));
+
+    expect(pageA.sceneGraph.getNode(textNodeId)).toBeUndefined();
   });
 
   it('exitEditing with no active nodeId is a no-op', () => {
