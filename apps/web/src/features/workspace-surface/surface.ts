@@ -5,6 +5,7 @@ import * as actions from '@/features/editor/core/operations';
 import { createWorkspaceEvents } from './events';
 import { createWorkspaceReads } from './reads';
 import { createWorkspaceAwareness } from './awareness';
+import { workspaceControls } from './controls';
 
 /**
  * Build the WorkspaceSurface for plugins. The surface exposes:
@@ -26,5 +27,5 @@ export function createWorkspaceSurface(
     return doc.atomic(label, () => fn(actions));
   }
 
-  return { events, reads, awareness, actions, transact, signal: workspaceSignal };
+  return { events, reads, awareness, actions, controls: workspaceControls, transact, signal: workspaceSignal };
 }
