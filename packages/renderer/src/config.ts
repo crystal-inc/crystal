@@ -15,7 +15,7 @@ export const SELECTION_ROTATE_ZONE = 20;
 export const SLICE_OUTLINE_HIT_PX = 6;
 
 // Hover outline — dimmed variant of the selection color, screen-stable.
-export const HOVER_OUTLINE_WIDTH = 1;
+export const HOVER_OUTLINE_WIDTH = 2;
 export const HOVER_OUTLINE_ALPHA = 0.5;
 
 // Corner radius
