@@ -114,6 +114,17 @@ export class SelectionRenderer extends BaseRenderer {
 
     const size = getEffectiveLocalSize(graph, this.context.presence, id) ?? node.components.transform;
     const { width, height } = size;
+
+    // Zero-dimension nodes have no meaningful selection outline. Skip both
+    // the boundary stroke and the handles. Universal across types — degenerate
+    // geometry shouldn't advertise a draggable surface. (Cleanup primitives at
+    // lifecycle boundaries normally remove such nodes; this guards the
+    // transient window before that fires.)
+    if (width === 0 || height === 0) {
+      this.corners = [];
+      return;
+    }
+
     const world = getEffectiveWorldTransform(graph, this.context.worldTransformCache, this.context.presence, id);
     const cx = (world.x + width / 2) * viewport.scale + viewport.x;
     const cy = (world.y + height / 2) * viewport.scale + viewport.y;
