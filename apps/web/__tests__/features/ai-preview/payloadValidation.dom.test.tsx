@@ -10,8 +10,7 @@ describe('installPreviewConsumer payload validation', () => {
     } as never;
     const sceneGraph = { getNode: () => undefined, subscribeStructure: () => () => {}, subscribeNode: () => () => {} } as never;
     const renderer = { getPageContainer: () => new Container(), getShape: () => undefined, getPixiApp: () => null } as never;
-    const selectionHandler = { setHitTestExclusion: vi.fn() } as never;
-    installPreviewConsumer({ presence, renderer, selectionHandler, sceneGraph, pageId: 'p', signal: new AbortController().signal });
+    installPreviewConsumer({ presence, renderer, sceneGraph, pageId: 'p', signal: new AbortController().signal } as never);
     const cb = subscribers.get('ai/preview/*')!;
     // Various malformed payloads — none should throw
     expect(() => cb('local', 'ai/preview/run-1', { experimentId: 'x', ops: 'not an array' })).not.toThrow();
