@@ -15,7 +15,7 @@
 import { useMountEffect } from '@repo/shared/react';
 import { useSceneStore } from '@/features/editor/core/stores/scene';
 import { useSelectionStore } from '@/features/editor/core/stores/selection';
-import { matchesShortcut, isKey } from '@/shared/utils/keyboard';
+import { matchesShortcut, isKey, isTypingInInput } from '@/shared/utils/keyboard';
 import {
   alignFromSelection,
   distributeFromSelection,
@@ -26,14 +26,6 @@ import {
   prevSibling,
   uniqueParentOrClear,
 } from '@/features/editor/core/utils/selectionNavigation';
-
-function isTypingInInput(): boolean {
-  const a = document.activeElement;
-  if (!a) return false;
-  if (a.tagName === 'INPUT' || a.tagName === 'TEXTAREA' || a.tagName === 'SELECT') return true;
-  if ((a as HTMLElement).isContentEditable) return true;
-  return false;
-}
 
 type AlignAxis = 'horizontal' | 'vertical';
 type AlignAnchor = 'start' | 'center' | 'end';
