@@ -14,9 +14,9 @@ export const SELECTION_ROTATE_ZONE = 20;
 /** Screen-space tolerance (px) for hit-testing a slice's dashed outline. */
 export const SLICE_OUTLINE_HIT_PX = 6;
 
-// Hover outline — dimmed variant of the selection color, screen-stable.
+// Hover outline — same color as selection, just thicker and no handles.
 export const HOVER_OUTLINE_WIDTH = 2;
-export const HOVER_OUTLINE_ALPHA = 0.5;
+export const HOVER_OUTLINE_ALPHA = 1;
 
 // Corner radius
 export const CORNER_RADIUS_HANDLE_RADIUS = 3.5;
