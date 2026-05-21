@@ -9,11 +9,15 @@ export interface InstallPreviewConsumerOptions {
   sceneGraph: SceneGraph;
   localScene: LocalScene;
   signal: AbortSignal;
+  /** Presence key pattern this consumer subscribes to. The caller owns the
+   *  pattern because it depends on which bridge / producer writes the
+   *  payloads — the consumer's logic itself is producer-agnostic. */
+  keyPattern: string;
 }
 
 export function installPreviewConsumer(opts: InstallPreviewConsumerOptions): void {
   // Bridge payloads → ghost ops in LocalScene
-  const offKeyed = opts.presence.subscribeKeyed('ai/preview/*', (_userId, _key, payload) => {
+  const offKeyed = opts.presence.subscribeKeyed(opts.keyPattern, (_userId, _key, payload) => {
     opts.localScene.setEnabled(true);   // restore visibility for new suggestion
     opts.localScene.clear();
     if (payload == null) return;

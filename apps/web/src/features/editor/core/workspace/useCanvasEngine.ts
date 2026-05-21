@@ -55,6 +55,10 @@ export function useCanvasEngine(containerRef: RefObject<HTMLDivElement | null>):
           sceneGraph,
           localScene,
           signal: previewCtrl.signal,
+          // Bridge-specific key pattern lives in the caller, not the generic
+          // consumer. Currently the only producer is @repo/ai/bridge, which
+          // writes payloads under 'ai/preview/<runId>'.
+          keyPattern: 'ai/preview/*',
         });
 
         // LocalScene mutations are visible to the renderer only via dirty pull.
