@@ -100,9 +100,26 @@ export class NodeSyncRenderer extends BaseRenderer {
     return this.pageGroups.get(pageId)?.container;
   }
 
+  /** Returns the Pixi Container for the currently-active page group, or undefined
+   *  if no page group has been rendered yet. Use this when the caller's notion
+   *  of "active page" (e.g. from a Zustand store keyed by workspace page id)
+   *  may differ from the renderer's internal map key (which falls back to
+   *  `'__default__'` before any concrete page id is set on the engine context). */
+  getActivePageContainer(): Container | undefined {
+    if (this.activePageId === null) return undefined;
+    return this.pageGroups.get(this.activePageId)?.container;
+  }
+
   /** Returns the Pixi Application instance the renderer drives. */
   getPixiApp(): Application | null {
     return this.context?.app ?? null;
+  }
+
+  /** Force the engine to re-render the next frame. Useful for callers that
+   *  mutate the Pixi tree outside the renderer's dirty-tracking pipeline
+   *  (e.g. the AI preview ghost layer). No-op before init resolves. */
+  requestRender(): void {
+    this.context?.requestRender();
   }
 
   private getOrCreateGroup(pageId: string): PageGroup {

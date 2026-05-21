@@ -20,6 +20,10 @@ export interface GhostRendererBridge {
   getPixiApp(): import('pixi.js').Application | null;
   /** Subscribe to per-node changes in the main scene. Returns an unsubscribe fn. */
   subscribeNode(nodeId: string, cb: (node: engine.BaseNode | undefined) => void): () => void;
+  /** Force the host engine to re-render the next frame. Called after any
+   *  ghost-tree mutation so the user sees the change immediately, regardless
+   *  of whether other dirty signals fire. */
+  requestRender?(): void;
 }
 
 export class GhostContainer {
@@ -84,6 +88,17 @@ export class GhostContainer {
   }
 
   private reconcile(evt: DraftEvent): void {
+    // Always keep the ghost root as the LAST child of its parent so it
+    // renders ABOVE the page's real shapes. Real shapes are appended to
+    // the parent container after our root is created, so without this
+    // step we'd render under them and be invisible.
+    if (this.root.parent) {
+      const lastIdx = this.root.parent.children.length - 1;
+      const ourIdx = this.root.parent.children.indexOf(this.root);
+      if (ourIdx !== -1 && ourIdx !== lastIdx) {
+        this.root.parent.setChildIndex(this.root, lastIdx);
+      }
+    }
     for (const id of evt.removed) this.removeShape(id);
     for (const id of evt.added) this.addShape(id);
 
@@ -122,6 +137,11 @@ export class GhostContainer {
         this.reconcileOverlays();
       }
     }
+    // Force a render so the ghost change shows up immediately. Without this,
+    // the host engine only re-renders when its own dirty signals fire — our
+    // ghost mutations don't trigger those, and the user would see the change
+    // only after the next unrelated edit.
+    this.bridge.requestRender?.();
   }
 
   private computeVirtualParentsDigest(): string {
