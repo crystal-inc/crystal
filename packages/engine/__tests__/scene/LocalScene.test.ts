@@ -172,6 +172,18 @@ describe('LocalScene — mechanic #2 (reparent)', () => {
     expect(local.isReparented(real.id)).toBe(false);
   });
 
+  it('removing a ghost releases reparent indices too, leaving isEmpty true', () => {
+    const graph = createStandaloneSceneGraph();
+    const real = createNode('rect');
+    graph.addNode(real);
+    const local = new LocalScene(graph);
+    const ghost = createNode('frame');
+    local.addNode(ghost, null);
+    local.reparent(real.id, ghost.id, 'a0');
+    local.removeNode(ghost.id);
+    expect(local.isEmpty()).toBe(true);
+  });
+
   it('reparentedIds() iterates in insertion order', () => {
     const graph = createStandaloneSceneGraph();
     const r1 = createNode('rect');
