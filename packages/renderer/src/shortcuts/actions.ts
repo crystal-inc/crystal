@@ -4,7 +4,7 @@ import {
   nodeToSubPaths, computeSubPathsBounds, normalizeSubPaths,
 } from '@repo/engine/paths';
 import { deepCloneSubtree } from '@repo/engine/scene';
-import { maybeAbsorbAfterPlace } from '@repo/engine/operations';
+import { maybeAbsorbAfterPlace, maybeCleanupNode } from '@repo/engine/operations';
 
 import type { EngineContext } from '../core/EnginePlugin';
 
@@ -149,8 +149,12 @@ export function handlePaste(context: EngineContext): void {
     }
   }
 
-  if (newIds.length > 0) {
-    context.state.select(newIds);
+  for (const id of newIds) {
+    maybeCleanupNode(context.state.getGraph(), id);
+  }
+  const survivors = newIds.filter((id) => context.state.getGraph().getNode(id) !== undefined);
+  if (survivors.length > 0) {
+    context.state.select(survivors);
   }
 }
 
