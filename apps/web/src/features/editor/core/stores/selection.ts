@@ -5,13 +5,6 @@ interface SelectionState {
   hoveredId: string | null;
   dropTargetFrameId: string | null;
   editingPathId: string | null;
-  /**
-   * Last layer-panel row the user interacted with (click / shift-click).
-   * Drives "where the F2 rename input opens" when the multi-selection
-   * spans several rows — the input lands on the row the user touched
-   * most recently. Resets to `null` on `clearSelection`.
-   */
-  lastInteractedRowId: string | null;
 
   /** Replace selection with a single node (e.g. click). */
   select: (id: string) => void;
@@ -26,7 +19,6 @@ interface SelectionState {
   setHovered: (id: string | null) => void;
   setDropTargetFrame: (id: string | null) => void;
   setEditingPathId: (id: string | null) => void;
-  setLastInteractedRowId: (id: string | null) => void;
 }
 
 export const useSelectionStore = create<SelectionState>((set) => ({
@@ -34,7 +26,6 @@ export const useSelectionStore = create<SelectionState>((set) => ({
   hoveredId: null,
   dropTargetFrameId: null,
   editingPathId: null,
-  lastInteractedRowId: null,
 
   select: (id) =>
     set((state) => {
@@ -50,7 +41,7 @@ export const useSelectionStore = create<SelectionState>((set) => ({
       return { selectedIds: next };
     }),
 
-  clearSelection: () => set({ selectedIds: new Set(), lastInteractedRowId: null }),
+  clearSelection: () => set({ selectedIds: new Set() }),
 
   toggleSelect: (id) =>
     set((state) => {
@@ -70,5 +61,4 @@ export const useSelectionStore = create<SelectionState>((set) => ({
     }),
   setDropTargetFrame: (id) => set({ dropTargetFrameId: id }),
   setEditingPathId: (id) => set({ editingPathId: id }),
-  setLastInteractedRowId: (id) => set({ lastInteractedRowId: id }),
 }));

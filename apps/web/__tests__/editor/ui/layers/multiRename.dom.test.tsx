@@ -3,10 +3,14 @@
  * 2+ nodes are selected opens an inline input on the last-interacted row.
  * Typing a pattern and committing fans the name across the selection in
  * DFS order — single `doc.atomic('Rename layers')`.
+ *
+ * `lastInteractedRowId` is `LayersProvider` state (UX), not selection-store
+ * state (domain) — tests drive it via click interactions on the rendered
+ * rows, then setState the selection to the multi-set the test needs.
  */
 import React from 'react';
 import { afterEach, describe, expect, it } from 'vitest';
-import { cleanup, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { createNode } from '@repo/engine/nodes';
 import { Layers } from '@/features/editor/ui/layers';
@@ -29,28 +33,41 @@ afterEach(() => {
     hoveredId: null,
     dropTargetFrameId: null,
     editingPathId: null,
-    lastInteractedRowId: null,
   });
   useSceneStore.setState({ graph: null, version: 0, structuralVersion: 0 });
 });
 
+/**
+ * Click the row labelled `name` to set `lastInteractedRowId` to that node,
+ * then force the selection back to `selectedIds` (the click would have
+ * collapsed it to a single node otherwise).
+ */
+async function setupLastInteracted(
+  user: ReturnType<typeof userEvent.setup>,
+  name: string,
+  selectedIds: ReadonlyArray<string>,
+): Promise<void> {
+  const row = screen.getByRole('button', { name });
+  await user.click(row);
+  act(() => {
+    useSelectionStore.setState({ selectedIds: new Set(selectedIds) });
+  });
+}
+
 describe('layers multi-rename', () => {
   it('F2 with 3 selected renames every node in DFS order via pattern', async () => {
-    const { doc } = await renderWithDoc(<LayersHarness />, {
+    const { doc, user } = await renderWithDoc(<LayersHarness />, {
       setup: (d) => {
         const page = d.getPages()[0];
         attachSceneGraph(page.sceneGraph);
         page.sceneGraph.addNode({ ...createNode('rect'), id: 'a', name: 'Old A' });
         page.sceneGraph.addNode({ ...createNode('rect'), id: 'b', name: 'Old B' });
         page.sceneGraph.addNode({ ...createNode('rect'), id: 'c', name: 'Old C' });
-        useSelectionStore.setState({
-          selectedIds: new Set(['c', 'b', 'a']),
-          lastInteractedRowId: 'b',
-        });
       },
     });
 
-    const user = userEvent.setup();
+    await setupLastInteracted(user, 'Old B', ['c', 'b', 'a']);
+
     await user.keyboard('{F2}');
 
     // The input opens on the last-interacted row ('b'), pre-selected with
@@ -70,20 +87,17 @@ describe('layers multi-rename', () => {
   });
 
   it('auto-suffixes when the pattern has no %n', async () => {
-    const { doc } = await renderWithDoc(<LayersHarness />, {
+    const { doc, user } = await renderWithDoc(<LayersHarness />, {
       setup: (d) => {
         const page = d.getPages()[0];
         attachSceneGraph(page.sceneGraph);
         page.sceneGraph.addNode({ ...createNode('rect'), id: 'a', name: 'A' });
         page.sceneGraph.addNode({ ...createNode('rect'), id: 'b', name: 'B' });
-        useSelectionStore.setState({
-          selectedIds: new Set(['a', 'b']),
-          lastInteractedRowId: 'a',
-        });
       },
     });
 
-    const user = userEvent.setup();
+    await setupLastInteracted(user, 'A', ['a', 'b']);
+
     await user.keyboard('{F2}');
 
     const input = await screen.findByDisplayValue('A');
@@ -98,20 +112,17 @@ describe('layers multi-rename', () => {
   });
 
   it('Escape cancels without writing', async () => {
-    const { doc } = await renderWithDoc(<LayersHarness />, {
+    const { doc, user } = await renderWithDoc(<LayersHarness />, {
       setup: (d) => {
         const page = d.getPages()[0];
         attachSceneGraph(page.sceneGraph);
         page.sceneGraph.addNode({ ...createNode('rect'), id: 'a', name: 'Original A' });
         page.sceneGraph.addNode({ ...createNode('rect'), id: 'b', name: 'Original B' });
-        useSelectionStore.setState({
-          selectedIds: new Set(['a', 'b']),
-          lastInteractedRowId: 'a',
-        });
       },
     });
 
-    const user = userEvent.setup();
+    await setupLastInteracted(user, 'Original A', ['a', 'b']);
+
     await user.keyboard('{F2}');
 
     const input = await screen.findByDisplayValue('Original A');
@@ -125,20 +136,17 @@ describe('layers multi-rename', () => {
   });
 
   it('falls back to first DFS row when lastInteractedRowId is null', async () => {
-    const { doc } = await renderWithDoc(<LayersHarness />, {
+    const { doc, user } = await renderWithDoc(<LayersHarness />, {
       setup: (d) => {
         const page = d.getPages()[0];
         attachSceneGraph(page.sceneGraph);
         page.sceneGraph.addNode({ ...createNode('rect'), id: 'a', name: 'A' });
         page.sceneGraph.addNode({ ...createNode('rect'), id: 'b', name: 'B' });
-        useSelectionStore.setState({
-          selectedIds: new Set(['b', 'a']),
-          lastInteractedRowId: null,
-        });
+        useSelectionStore.setState({ selectedIds: new Set(['b', 'a']) });
       },
     });
 
-    const user = userEvent.setup();
+    // No row click — `lastInteractedRowId` stays null.
     await user.keyboard('{F2}');
 
     // First DFS root is 'a'.

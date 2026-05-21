@@ -10,12 +10,22 @@ export interface LayersContextValue {
     editingPageId: string | null
     /** Row currently rendering its inline rename input. `null` when idle. */
     renamingNodeId: string | null
+    /**
+     * Last layer-panel row the user interacted with (click / shift-click /
+     * double-click). Drives "where the F2 rename input opens" when the
+     * multi-selection spans several rows — the input lands on the row the
+     * user touched most recently. Lives in `LayersContext` (UX state),
+     * not the selection store (domain state). Resets to `null` when the
+     * selection clears.
+     */
+    lastInteractedRowId: string | null
   }
   actions: {
     toggleCollapse: (id: string) => void
     setCollapsedIds: (fn: (prev: Set<string>) => Set<string>) => void
     setEditingPageId: (id: string | null) => void
     setRenamingNodeId: (id: string | null) => void
+    setLastInteractedRowId: (id: string | null) => void
   }
   meta: {}
 }
