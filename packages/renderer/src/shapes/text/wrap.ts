@@ -22,6 +22,10 @@ export interface UnwrappedRun {
   textDecorationColor: LayoutRun['textDecorationColor'];
   textDecorationSkipInk: LayoutRun['textDecorationSkipInk'];
   hyperlink: LayoutRun['hyperlink'];
+  /** PM document position of this run's first character (inclusive). */
+  pmStart: number;
+  /** PM document position just past this run's last character (exclusive). */
+  pmEnd: number;
 }
 
 export interface WrappedLine {
@@ -31,6 +35,8 @@ export interface WrappedLine {
 interface Token {
   text: string;
   isWhitespace: boolean;
+  /** Character index in the source run's transformed text where this token starts. */
+  startIndex: number;
 }
 
 function tokenize(text: string): Token[] {
@@ -39,7 +45,11 @@ function tokenize(text: string): Token[] {
   const re = /\s+|\S+/g;
   let match: RegExpExecArray | null;
   while ((match = re.exec(text)) !== null) {
-    tokens.push({ text: match[0], isWhitespace: /^\s+$/.test(match[0]) });
+    tokens.push({
+      text: match[0],
+      isWhitespace: /^\s+$/.test(match[0]),
+      startIndex: match.index,
+    });
   }
   return tokens;
 }
@@ -47,6 +57,8 @@ function tokenize(text: string): Token[] {
 interface PendingGlyph {
   text: string;
   fromRun: number;
+  /** Character index of this glyph within its source run's `text` (0-based). */
+  charIndex: number;
 }
 
 /**
@@ -89,7 +101,7 @@ export function wrapRunsIntoLines(
       const tokenWidth = widthOf(token.text, run);
 
       if (lineWidth + tokenWidth <= availableWidth) {
-        appendToken(lineGlyphs, token.text, runIdx);
+        appendToken(lineGlyphs, token.text, runIdx, token.startIndex);
         lineWidth += tokenWidth;
         continue;
       }
@@ -102,21 +114,24 @@ export function wrapRunsIntoLines(
       if (lineGlyphs.length === 0) {
         const { fitted, remainder } = charBreak(ctx, token.text, run, availableWidth);
         if (fitted.length > 0) {
-          appendToken(lineGlyphs, fitted, runIdx);
+          appendToken(lineGlyphs, fitted, runIdx, token.startIndex);
           lineWidth += widthOf(fitted, run);
           flushLine();
         }
         let rest = remainder;
+        let restOffset = token.startIndex + fitted.length;
         while (rest.length > 0) {
           const next = charBreak(ctx, rest, run, availableWidth);
           if (next.fitted.length === 0) {
-            appendToken(lineGlyphs, rest[0]!, runIdx);
+            appendToken(lineGlyphs, rest[0]!, runIdx, restOffset);
             lineWidth += widthOf(rest[0]!, run);
             rest = rest.slice(1);
+            restOffset += 1;
           } else {
-            appendToken(lineGlyphs, next.fitted, runIdx);
+            appendToken(lineGlyphs, next.fitted, runIdx, restOffset);
             lineWidth += widthOf(next.fitted, run);
             rest = next.remainder;
+            restOffset += next.fitted.length;
           }
           if (rest.length > 0) flushLine();
         }
@@ -125,20 +140,23 @@ export function wrapRunsIntoLines(
 
       flushLine();
       if (tokenWidth <= availableWidth) {
-        appendToken(lineGlyphs, token.text, runIdx);
+        appendToken(lineGlyphs, token.text, runIdx, token.startIndex);
         lineWidth += tokenWidth;
       } else {
         let rest = token.text;
+        let restOffset = token.startIndex;
         while (rest.length > 0) {
           const next = charBreak(ctx, rest, run, availableWidth);
           if (next.fitted.length === 0) {
-            appendToken(lineGlyphs, rest[0]!, runIdx);
+            appendToken(lineGlyphs, rest[0]!, runIdx, restOffset);
             lineWidth += widthOf(rest[0]!, run);
             rest = rest.slice(1);
+            restOffset += 1;
           } else {
-            appendToken(lineGlyphs, next.fitted, runIdx);
+            appendToken(lineGlyphs, next.fitted, runIdx, restOffset);
             lineWidth += widthOf(next.fitted, run);
             rest = next.remainder;
+            restOffset += next.fitted.length;
           }
           if (rest.length > 0) flushLine();
         }
@@ -150,8 +168,19 @@ export function wrapRunsIntoLines(
   return lines;
 }
 
-function appendToken(buffer: PendingGlyph[], text: string, fromRun: number): void {
-  for (const ch of text) buffer.push({ text: ch, fromRun });
+function appendToken(
+  buffer: PendingGlyph[],
+  text: string,
+  fromRun: number,
+  startCharIndex: number,
+): void {
+  let i = 0;
+  for (const ch of text) {
+    buffer.push({ text: ch, fromRun, charIndex: startCharIndex + i });
+    // PM offsets are JS code-unit based — match `text.length` semantics by
+    // advancing by the code-unit length of each character.
+    i += ch.length;
+  }
 }
 
 function buildRunsFromGlyphs(glyphs: PendingGlyph[], sourceRuns: UnwrappedRun[]): LayoutRun[] {
@@ -163,8 +192,15 @@ function buildRunsFromGlyphs(glyphs: PendingGlyph[], sourceRuns: UnwrappedRun[])
     const start = i;
     const runIdx = glyphs[start]!.fromRun;
     while (i < glyphs.length && glyphs[i]!.fromRun === runIdx) i++;
-    const text = glyphs.slice(start, i).map((g) => g.text).join('');
+    const sliced = glyphs.slice(start, i);
+    const text = sliced.map((g) => g.text).join('');
     const source = sourceRuns[runIdx]!;
+    // Each glyph's PM position is source.pmStart + its character index within
+    // the source run. The slice may be a contiguous sub-range when wrap split
+    // the source across lines.
+    const firstCharIndex = sliced[0]!.charIndex;
+    const lastGlyph = sliced[sliced.length - 1]!;
+    const lastCharEndIndex = lastGlyph.charIndex + lastGlyph.text.length;
     setFont(ctx, source);
     out.push({
       text,
@@ -183,6 +219,8 @@ function buildRunsFromGlyphs(glyphs: PendingGlyph[], sourceRuns: UnwrappedRun[])
       textDecorationColor: source.textDecorationColor,
       textDecorationSkipInk: source.textDecorationSkipInk,
       hyperlink: source.hyperlink,
+      pmStart: source.pmStart + firstCharIndex,
+      pmEnd: source.pmStart + lastCharEndIndex,
     });
   }
   return out;

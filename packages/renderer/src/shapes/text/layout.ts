@@ -33,6 +33,12 @@ interface ParagraphCollect {
   paragraphIndex: number;
   /** True if this paragraph is the first child paragraph of its list_item (if any). */
   isFirstParagraphInListItem: boolean;
+  /**
+   * PM document position where this paragraph's *content* begins — i.e. the
+   * position just after the paragraph's opening token. A text run starting at
+   * the very first character of the paragraph has `pmStart === pmContentStart`.
+   */
+  pmContentStart: number;
 }
 
 /**
@@ -55,8 +61,9 @@ export function layoutTextDoc(fragment: Y.XmlFragment, options: LayoutOptions): 
 
   let lines: LayoutLine[] = [];
   for (let pIdx = 0; pIdx < paragraphs.length; pIdx++) {
-    const { block, ancestors, paragraphIndex, isFirstParagraphInListItem } = paragraphs[pIdx]!;
-    const unwrappedRuns = extractRuns(block);
+    const { block, ancestors, paragraphIndex, isFirstParagraphInListItem, pmContentStart } =
+      paragraphs[pIdx]!;
+    const unwrappedRuns = extractRuns(block, pmContentStart);
 
     const listInfo = computeListInfo(ancestors);
     const paragraphSpacing = Number(block.attrs?.paragraphSpacing ?? 0);
@@ -197,24 +204,52 @@ export function layoutTextDoc(fragment: Y.XmlFragment, options: LayoutOptions): 
 function collectParagraphs(root: Block): ParagraphCollect[] {
   const out: ParagraphCollect[] = [];
   let paragraphIndex = 0;
+  // `pmCursor` tracks the PM document position at the current walk step. The
+  // doc node itself contributes no open/close tokens at the root — content
+  // starts at 0. Every other block contributes +1 for its open token before
+  // recursing, +1 for its close token after, and text nodes contribute
+  // text.length (no structural tokens).
+  let pmCursor = 0;
   const walk = (node: Block, ancestors: Block[]): void => {
-    if (!node.content) return;
-    let firstParagraphSeen = false;
+    const isDoc = ancestors.length === 0 && node.type === 'doc';
+    if (!isDoc) pmCursor += 1; // enter this block
+    if (node.type === 'text') {
+      pmCursor += (node.text ?? '').length;
+      return;
+    }
     const isListItem = node.type === 'list_item';
-    for (const child of node.content) {
+    let firstParagraphSeen = false;
+    for (const child of node.content ?? []) {
       if (child.type === 'paragraph') {
+        // Paragraph opens here — content starts one past the open token.
+        pmCursor += 1; // paragraph open
         out.push({
           block: child,
           ancestors: [...ancestors, node],
           paragraphIndex,
           isFirstParagraphInListItem: isListItem && !firstParagraphSeen,
+          pmContentStart: pmCursor,
         });
         firstParagraphSeen = true;
         paragraphIndex++;
+        // Account for the paragraph's text content + close token without
+        // re-emitting it: each text child advances by text.length and the
+        // close adds +1.
+        for (const inline of child.content ?? []) {
+          if (inline.type === 'text') {
+            pmCursor += (inline.text ?? '').length;
+          } else {
+            // Non-text inline (e.g. future inline blocks) — treat as opaque
+            // with size 1 to stay aligned with PM's leaf-node convention.
+            pmCursor += 1;
+          }
+        }
+        pmCursor += 1; // paragraph close
       } else {
         walk(child, [...ancestors, node]);
       }
     }
+    if (!isDoc) pmCursor += 1; // exit this block
   };
   walk(root, []);
   return out;
@@ -256,10 +291,15 @@ function computeListInfo(ancestors: Block[]): ListInfo | null {
   };
 }
 
-function extractRuns(paragraph: Block): UnwrappedRun[] {
+function extractRuns(paragraph: Block, pmContentStart: number): UnwrappedRun[] {
   const out: UnwrappedRun[] = [];
+  let pmCursor = pmContentStart;
   for (const child of paragraph.content ?? []) {
-    if (child.type !== 'text') continue;
+    if (child.type !== 'text') {
+      // Non-text inline children advance the PM cursor as opaque leaves.
+      pmCursor += 1;
+      continue;
+    }
     const marks = Object.fromEntries(
       (child.marks ?? []).map((m) => [m.type, m.attrs?.value]),
     ) as Record<string, unknown>;
@@ -275,6 +315,10 @@ function extractRuns(paragraph: Block): UnwrappedRun[] {
     const textDecoration = (marks.textDecoration as TextDecoration) ?? 'none';
     const textCase = (marks.textCase as TextCase) ?? 'none';
     const text = child.text ?? '';
+
+    const pmStart = pmCursor;
+    const pmEnd = pmStart + text.length;
+    pmCursor = pmEnd;
 
     out.push({
       text,
@@ -292,6 +336,8 @@ function extractRuns(paragraph: Block): UnwrappedRun[] {
       textDecorationColor: (marks.textDecorationColor ?? null) as UnwrappedRun['textDecorationColor'],
       textDecorationSkipInk: (marks.textDecorationSkipInk ?? null) as UnwrappedRun['textDecorationSkipInk'],
       hyperlink: (marks.hyperlink ?? null) as UnwrappedRun['hyperlink'],
+      pmStart,
+      pmEnd,
     });
   }
   return out;

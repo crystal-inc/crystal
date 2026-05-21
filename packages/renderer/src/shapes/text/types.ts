@@ -47,6 +47,18 @@ export interface LayoutRun {
   textDecorationSkipInk: boolean | null;
   /** Read-only — renderer does not currently surface a click affordance. */
   hyperlink: { type: 'url' | 'node'; value: string } | null;
+  /**
+   * ProseMirror document position where this run's text begins (inclusive).
+   * Used by the editor caret/selection mapper to translate between layout
+   * geometry and PM positions.
+   */
+  pmStart: number;
+  /**
+   * ProseMirror document position where this run's text ends (exclusive).
+   * `pmEnd - pmStart === text.length` for contiguous runs that weren't sliced
+   * by the wrap pass.
+   */
+  pmEnd: number;
 }
 
 /**
