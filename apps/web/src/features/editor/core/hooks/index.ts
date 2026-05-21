@@ -1,4 +1,4 @@
-export { useActiveTool, usePendingImage } from './useTool';
+export { useActiveTool, usePendingDrop } from './useTool';
 export { useToolShortcuts } from './useToolShortcuts';
 export { useSelectionShortcuts } from './useSelectionShortcuts';
 export { useSelectedIds, useHoveredId, useEditingPathId, useDropTargetFrameId, useSelectionActions } from './useSelection';

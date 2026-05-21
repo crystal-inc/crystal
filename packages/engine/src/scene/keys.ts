@@ -30,7 +30,6 @@ export const TRANSFORM_WIDTH = 'transform:width';
 export const TRANSFORM_HEIGHT = 'transform:height';
 export const TRANSFORM_ROTATION = 'transform:rotation';
 export const TRANSFORM_FLIP_HORIZONTAL = 'transform:flipHorizontal';
-export const TRANSFORM_FLIP_VERTICAL = 'transform:flipVertical';
 
 // --- Appearance (required) ---
 

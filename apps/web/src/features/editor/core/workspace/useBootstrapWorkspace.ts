@@ -58,10 +58,19 @@ export function useBootstrapWorkspace(workspaceId: string): BootState {
     bootstrapWorkspace(workspaceId)
       .then((boot) => {
         if (cancelled) {
+          // This bootstrap lost the StrictMode-double-mount race. Tear down
+          // its scene/page wiring and destroy its doc — but do NOT touch
+          // `setCurrentDoc`; the winning bootstrap may have already published.
           boot.dispose();
           return;
         }
-        dispose = boot.dispose;
+        // Winner: publish the doc to the global singleton, and remember to
+        // un-publish in our cleanup.
+        setCurrentDoc(boot.doc);
+        dispose = () => {
+          setCurrentDoc(null);
+          boot.dispose();
+        };
         setResult({ state: 'ready', doc: boot.doc });
       })
       .catch((err) => {
@@ -94,8 +103,6 @@ async function bootstrapWorkspace(workspaceId: string): Promise<BootContext> {
   const doc = await WorkspaceDoc.open({ workspaceId });
 
   try {
-    setCurrentDoc(doc);
-
     const workspaceController = new AbortController();
     const surface = createWorkspaceSurface(doc, presenceProvider, workspaceController.signal);
     installAiFromEnv(surface);
@@ -112,13 +119,16 @@ async function bootstrapWorkspace(workspaceId: string): Promise<BootContext> {
     const pruningSync = attachPagesPruning(doc);
     const activePageGuard = attachActivePageGuard(doc);
 
+    // Note: `setCurrentDoc` is intentionally NOT called here. Publication of
+    // the doc to the global singleton is the hook caller's responsibility —
+    // gated by its `cancelled` flag — so a StrictMode-double-mount race
+    // can't have the loser's cleanup null out the winner's published doc.
     return {
       doc,
       dispose: () => {
         sceneSync();
         pruningSync();
         activePageGuard();
-        setCurrentDoc(null);
         useActivePageStore.getState().setActivePageId(null);
         // Fire-and-forget: IDB teardown is async but we don't need to block
         // the effect cleanup on it.
@@ -128,7 +138,6 @@ async function bootstrapWorkspace(workspaceId: string): Promise<BootContext> {
       },
     };
   } catch (err) {
-    setCurrentDoc(null);
     await doc.destroy().catch(() => {});
     throw err;
   }
