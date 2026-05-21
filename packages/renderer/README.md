@@ -56,6 +56,8 @@ src/
 │   ├── SnapRenderer.ts
 │   ├── PathEditRenderer.ts
 │   ├── PenPreviewRenderer.ts, PencilPreviewRenderer.ts
+│   ├── TextEditOverlayRenderer.ts  — in-canvas caret + selection overlay during text editing
+│   ├── textOverlay/                — drawCaret, drawSelection, snapshotLookup (overlay helpers)
 │   ├── GradientPatternCache.ts
 │   └── helpers/                — SizeLabel and draw helpers
 ├── shapes/                     — per-node-type display object builders
@@ -64,6 +66,8 @@ src/
 │   ├── LineShape.ts, ArrowShape.ts, ImageShape.ts, PathShape.ts, SliceShape.ts
 │   ├── SectionShape.ts         — plain rect + container label; no clip mask, honors stroke inset
 │   ├── ShapeFactory.ts         — nodeType → constructor registry
+│   ├── text/                   — layout pipeline (layout + layoutInternals/, wrap, truncate,
+│   │                             align, measure, caretPosition, selectionRects, fontString, …)
 │   ├── TextMeasurer.ts, textAlign.ts, applyEffects.ts, helpers.ts
 ├── traits/                     — reusable shape mixins
 │   ├── ClipRegion.ts           — child container + mask for clipContent frames
@@ -81,8 +85,10 @@ src/
 1. Creates a PixiJS `Application` with three `Container` layers: **background** (dot grid, bg color), **content** (scene nodes, affected by viewport transform), **ui** (selection handles, labels, snap guides — screen-space).
 2. Builds an `EngineContext` with references to those layers, the state provider, the presence provider, and the `DirtyTracker`.
 3. Calls `initAll()` on `systems`, `interactions`, `rendering` layers in order.
-4. Runs a rAF loop: `dirtyTracker.poll()` → `flush()` → `systems.update(dirty)` → `rendering.render(dirty)`.
+4. Runs a rAF loop: `dirtyTracker.poll()` → `flush()` → `systems.update(dirty)` → `rendering.render(dirty)` → `rendering.tick(deltaMs)`.
 5. Routes pointer events to `InteractionLayer`.
+
+`EnginePlugin` carries an optional `tick(deltaMs)` hook for renderers that need a continuous timer independent of state changes (currently used by the caret blink animation in `TextEditOverlayRenderer`). The hook fires after `render(dirty)` from the rAF loop with milliseconds since the previous tick — `0` on the very first frame.
 
 ```ts
 const engine = new CanvasEngine();
@@ -253,9 +259,32 @@ The label constants `CONTAINER_LABEL_OFFSET_Y`, `CONTAINER_LABEL_FONT_SIZE`, `CO
 
 Hit-testing (`SelectionHandler` and `NodeDragInteraction` when picking the grabbed node) and marquee selection (`MarqueeInteraction`) use `getNodeVisualBounds` from `@repo/engine/geometry` instead of the raw transform bounds. `getNodeVisualBounds` extends world bounds by the node's stroke outset (`getNodeStrokeOutset`), so a node with a thick `outside` stroke is hittable across its full painted extent. Drop-target detection (`findDropTargetContainer`) still uses raw transform bounds — the dragged rectangle is the node's transform box, matching the snapping/alignment math.
 
+## Text layout (`shapes/text/`)
+
+The text layout pipeline turns a `Y.XmlFragment` into a sequence of laid-out lines + runs. Entry point is `layoutTextDoc(fragment, options)` in `shapes/text/layout.ts` — a thin orchestrator that delegates to the `layoutInternals/` modules: `collectParagraphs` (PM round-trip + block extraction), `computeListInfo` (bullet/number prefixes), and `extractRuns` (mark-derived `LayoutRun`s). The result then flows through `wrap.ts` → `align.ts` → `truncate.ts` → `verticalAlign.ts`.
+
+Each `LayoutRun` and `LayoutLine` carries `pmStart` / `pmEnd` — the ProseMirror document positions of the underlying text — so the editing overlay can translate between layout geometry and PM positions without re-walking the doc. `pmStart === pmEnd` on empty paragraph lines marks the caret slot inside the empty block.
+
+`shapes/text/fontString.ts` exports `buildCanvasFontString(run)` — italic-aware CSS font shorthand (`style weight size family`) shared by `wrap.ts` (measurement during layout) and `truncate.ts` (ellipsis-fit measurement). Both must produce identical strings or the truncation position drifts from the laid-out glyphs.
+
+Two pure mappers in the same folder translate PM positions to node-local geometry:
+
+- `caretPosition.ts` — `mapPMPosToLayout(pmPos, layout, boxWidth, storedMarks) → CaretPosition` returns `{ line, x, y, height, fontSize, color }` in node-local coordinates. Caret height/color follow the editor convention "following char on the same line → preceding char → `storedMarks` → defaults". Trailing-position rule: a position that's both the end of one line and the start of the next stays on the previous line.
+- `selectionRects.ts` — `buildSelectionRects(from, to, layout, boxWidth) → SelectionRect[]` returns one rectangle per visible line touched, clipped to glyph bounds. Empty lines inside the selected range get a narrow marker rect so the highlight is still visible.
+
+`TextShape.getLayoutSnapshot()` exposes the current `{ layout, fragment, … }` for plugins that need to read laid-out geometry without holding a reference to the `TextShape` class.
+
+## Text-edit overlay
+
+`TextEditOverlayRenderer` (`src/rendering/TextEditOverlayRenderer.ts`) draws the in-canvas caret + selection rectangles while a text node is being edited. It lives on the **ui** layer, activates from the editing state (`getEditingState().nodeId`), and reads the active node's layout via duck-typed `getLayoutSnapshot()` on the `NodeSyncRenderer` shape registry — no `instanceof TextShape` coupling. The renderer is split into orchestrator + `textOverlay/{drawCaret, drawSelection, snapshotLookup}.ts`; the orchestrator owns the container hierarchy (selection layer behind, caret in front) and the blink ticker, and the helpers do the geometry.
+
+Caret behavior: 1px screen-stable vertical line, height = `fontSize × lineHeight` at the cursor, color sampled from the active text-color mark, `CURSOR_BLINK_INTERVAL` (530ms) blink that resets to "solid" on every cursor / selection change. Hidden when the selection has a range.
+
+Selection behavior: per-line rectangles built via `buildSelectionRects`, painted with the theme's `selectionColor` at alpha 0.3, with a 4px marker rect drawn on empty lines inside the range. The caret is suppressed whenever the selection is non-collapsed.
+
 ## Config (`src/config.ts`)
 
-All canvas constants live here — `DOT_SPACING`, `SELECTION_HANDLE_SIZE`, `CORNER_RADIUS_*`, `MIN_SCALE`, `MAX_SCALE`, `ZOOM_SENSITIVITY`, `MIN_DRAG_THRESHOLD`, `DROP_OVERLAP_THRESHOLD`, `FRAME_ENTER_DELAY`, `SLICE_OUTLINE_HIT_PX`, `PANEL_WIDTH`, `CONTAINER_LABEL_*`, etc. Never hardcode these in individual plugins.
+All canvas constants live here — `DOT_SPACING`, `SELECTION_HANDLE_SIZE`, `CORNER_RADIUS_*`, `MIN_SCALE`, `MAX_SCALE`, `ZOOM_SENSITIVITY`, `MIN_DRAG_THRESHOLD`, `DROP_OVERLAP_THRESHOLD`, `FRAME_ENTER_DELAY`, `SLICE_OUTLINE_HIT_PX`, `CURSOR_BLINK_INTERVAL`, `PANEL_WIDTH`, `CONTAINER_LABEL_*`, etc. Never hardcode these in individual plugins.
 
 ## House rules
 

@@ -32,7 +32,7 @@ src/
 │   │   │   ├── stores/             — session-local Zustand stores (per-user, transient)
 │   │   │   │   ├── scene.ts        — thin reactive shim over the active page's SceneGraph
 │   │   │   │   ├── selection.ts    — selectedIds, hoveredId, editingPathId, dropTargetFrameId
-│   │   │   │   ├── editing.ts      — text editing caret + selection range
+│   │   │   │   ├── editing.ts      — text editing: nodeId + PM cursorPos + selection range (driven by EditorMount.dispatchTransaction)
 │   │   │   │   ├── tools.ts        — activeTool, activeSubTools, pendingImage
 │   │   │   │   ├── viewport.ts     — pan/zoom (persisted to localStorage)
 │   │   │   │   ├── frameLock.ts    — escape/enter locks for drag reparenting
@@ -78,7 +78,7 @@ src/
 │   │   │   ├── toolbar/            — Toolbar.Provider, Bar, Group, Button, Menu, Separator + tools/ + triggers/
 │   │   │   ├── panel/              — Panel.Provider, Root, Header, Body, Tabs, Tab
 │   │   │   ├── layers/             — Layers.Provider, Tree, Row, DragRow, Pages
-│   │   │   └── properties/         — Properties.Section, Grid, Stack, Row + sections/ + color/ + fonts/ + inputs/
+│   │   │   └── properties/         — Properties.Section, Grid, Stack, Row + sections/ (incl. sections/text/ — MixedNumberInput, LineHeightInput, LetterSpacingInput) + color/ + fonts/ + inputs/
 │   │   │
 │   │   └── templates/              — layout compositions (one per UI style)
 │   │       └── primary/            — Layout + Toolbar + LayersPanel + PropertiesPanel (default)
@@ -89,6 +89,14 @@ src/
 │   │   ├── modes/                  — mode management modal
 │   │   ├── mode-switcher/          — persistent bar above canvas
 │   │   └── shared/                 — hooks, components, domain helpers, operations used by all of the above
+│   │
+│   ├── text-editor/                — in-canvas ProseMirror editor + keymap + active-context singleton
+│   │   ├── editMode.ts             — Zustand store: mount/unmount the PM editor, wire activeContext
+│   │   ├── EditorMount.ts          — builds the EditorView, pushes PM cursor + selection into useEditingStore
+│   │   ├── keymap.ts               — Cmd+B/I/U/Shift+X (bold/italic/underline/strike) + Cmd+L/E/R/Shift+J (left/center/right/justify) + list ops
+│   │   ├── activeContext.ts        — module-level { view, fragment } singleton — non-serializable PM handles, off Zustand
+│   │   ├── storedMarks.ts          — preset → initial PM storedMarks
+│   │   └── TextEditorOverlay.tsx   — host div under the canvas that PM mounts into
 │   │
 │   ├── figma-import/               — .fig file parser → WorkspaceDoc construction
 │   └── workspace-picker/           — multi-workspace landing UI (WorkspaceIndex)
@@ -234,6 +242,23 @@ The frame tool has a `slice` sub-tool (`S` shortcut) that draws a marker-only no
 When no action is eligible, the right-click is intercepted in the capture phase (`Trigger`'s `onContextMenuCapture`) so the empty menu never opens.
 
 **Keyboard:** `Cmd/Ctrl+Backspace` triggers `unwrapContainerFromSelection()` — the same wrapper the context menu calls. Same multi-selection semantics.
+
+## Text editing
+
+`features/text-editor/` owns the in-canvas ProseMirror integration. Double-clicking a text node calls `useTextEditMode.mount(...)`, which builds a hidden contenteditable `EditorView` over the canvas and wires it to the node's `Y.XmlFragment` via `ySyncPlugin`. PixiJS paints the visible glyphs from `TextShape`; the PM DOM stays transparent and only handles IME, native selection, and keyboard events.
+
+**PM cursor wiring.** `EditorMount.dispatchTransaction` pushes `from` (cursor) + `selectionStart` / `selectionEnd` (range, or `null` for collapsed) into `useEditingStore` on every PM transaction. The renderer's `TextEditOverlayRenderer` reads these to draw the caret + selection. `cursorVisible` is NOT in the store — the blink lives in the renderer, driven by the new `tick(deltaMs)` plugin hook.
+
+**`activeContext.ts`.** Module-level `{ view, fragment } | null` singleton, populated by `editMode.mount` after the editor is constructed and cleared by `editMode.unmount`. It's deliberately off Zustand because `EditorView` and `Y.XmlFragment` are non-serializable handles that should never drive React re-renders. The property-panel alignment button calls `getActiveTextEditingContext()` and routes through the engine's `setTextAlign` primitive — the exact same code path the PM keymap uses.
+
+**Style shortcuts.** All bindings live in `text-editor/keymap.ts` and delegate to commands in `@repo/engine/nodes/text/commands`:
+
+- `Cmd+B` / `Cmd+I` / `Cmd+U` — bold / italic / underline (`toggleBold`, `toggleItalic`, `toggleUnderline`).
+- `Cmd+Shift+X` — strikethrough (`toggleStrike`).
+- `Cmd+L` / `Cmd+E` / `Cmd+R` / `Cmd+Shift+J` — paragraph alignment left / center / right / justify (`setTextAlign`).
+- `Tab` / `Shift+Tab` / `Enter` / `Cmd+Shift+7` / `Cmd+Shift+8` — list ops (sink, lift, split, ordered, bullet).
+
+The keymap and the property-panel buttons converge on these engine commands — no parallel implementations, no per-surface drift.
 
 ## NODE_TYPE_ICONS — single source of truth
 
