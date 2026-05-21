@@ -21,6 +21,17 @@ export interface InsertNodeInput {
   index?: number;
 }
 
+export interface InsertNodeAtPointInput {
+  worldX: number;
+  worldY: number;
+  node: Partial<BaseNode> & { type: BaseNode['type'] };
+}
+
+export interface CreatePresetFrameInput {
+  preset: { name: string; width: number; height: number };
+  position: { x: number; y: number };
+}
+
 export interface MoveNodeInput {
   nodeId: NodeId;
   newParentId: string | null;
@@ -30,6 +41,15 @@ export interface MoveNodeInput {
 export interface WrapInContainerInput {
   nodeIds: readonly NodeId[];
   type?: 'frame' | 'section';
+}
+
+export interface UnwrapContainerInput {
+  readonly nodeIds: readonly NodeId[];
+}
+
+export interface ConvertNodeTypeInput {
+  readonly nodeIds: readonly NodeId[];
+  readonly targetType: BaseNode['type'];
 }
 
 export interface ApplyAutoLayoutInput {
@@ -78,8 +98,11 @@ export interface NodeLockInput {
 // ── Generic op envelope (for dispatch / agent mode) ────────────
 export type Operation =
   | { kind: 'insertNode'; input: InsertNodeInput }
+  | { kind: 'insertNodeAtPoint'; input: InsertNodeAtPointInput }
+  | { kind: 'createPresetFrame'; input: CreatePresetFrameInput }
   | { kind: 'moveNode'; input: MoveNodeInput }
   | { kind: 'wrapInContainer'; input: WrapInContainerInput }
+  | { kind: 'unwrapContainer'; input: UnwrapContainerInput }
   | { kind: 'applyAutoLayout'; input: ApplyAutoLayoutInput }
   | { kind: 'removeAutoLayout'; input: RemoveAutoLayoutInput }
   | { kind: 'toggleAutoLayout'; input: ToggleAutoLayoutInput }
@@ -91,4 +114,5 @@ export type Operation =
   | { kind: 'createInstance'; input: CreateInstanceInput }
   | { kind: 'detachInstance'; input: { instanceId: NodeId } }
   | { kind: 'applyVariable'; input: ApplyVariableInput }
-  | { kind: 'clearVariableBinding'; input: ClearBindingInput };
+  | { kind: 'clearVariableBinding'; input: ClearBindingInput }
+  | { kind: 'convertNodeType'; input: ConvertNodeTypeInput };

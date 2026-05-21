@@ -186,4 +186,34 @@ describe('applyOpToLocalScene', () => {
       expect(localScene.isEmpty()).toBe(true);
     });
   });
+
+  describe('Group E — web-orchestration kinds (warn + drop in v1)', () => {
+    const cases = [
+      {
+        kind: 'insertNodeAtPoint',
+        input: { worldX: 10, worldY: 20, node: { type: 'rect' } },
+      },
+      {
+        kind: 'createPresetFrame',
+        input: {
+          preset: { name: 'iPhone 15', width: 393, height: 852 },
+          position: { x: 0, y: 0 },
+        },
+      },
+      { kind: 'unwrapContainer', input: { nodeIds: ['a'] } },
+      { kind: 'convertNodeType', input: { nodeIds: ['a'], targetType: 'section' } },
+    ] as const;
+
+    it.each(cases)('$kind is silently dropped (warn-only) in v1', (op) => {
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      const graph = createStandaloneSceneGraph();
+      const localScene = new LocalScene(graph);
+
+      applyOpToLocalScene(op as never, localScene, graph);
+
+      expect(localScene.isEmpty()).toBe(true);
+      expect(warn).toHaveBeenCalled();
+      warn.mockRestore();
+    });
+  });
 });
