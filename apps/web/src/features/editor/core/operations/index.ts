@@ -23,6 +23,7 @@ import { detachInstance } from './component-nodes/detachInstance';
 import { applyVariable } from './variables/applyVariable';
 import { clearVariableBinding } from './variables/clearVariableBinding';
 import { convertNodeType } from './convertNodeType';
+import { duplicateNodes } from './duplicateNodes';
 
 async function dispatch(op: Operation): Promise<OperationResult> {
   switch (op.kind) {
@@ -72,5 +73,6 @@ export {
   applyVariable,
   clearVariableBinding,
   convertNodeType,
+  duplicateNodes,
   dispatch,
 };

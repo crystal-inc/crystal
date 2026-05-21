@@ -1,0 +1,45 @@
+import type { OperationResult } from '@repo/workspace/surface';
+import { duplicateNodes as engineDuplicateNodes } from '@repo/engine/operations';
+import { requireGraph } from '@/features/editor/core/stores/scene';
+import { getCurrentDoc } from '@/features/editor/core/engine/currentDoc';
+import { useSelectionStore } from '@/features/editor/core/stores/selection';
+
+export interface DuplicateNodesInput {
+  nodeIds: readonly string[];
+}
+
+export interface DuplicateNodesData {
+  rootIds: string[];
+}
+
+async function _duplicateNodes(
+  input: DuplicateNodesInput,
+): Promise<OperationResult<DuplicateNodesData>> {
+  try {
+    const graph = requireGraph();
+    const rootIds = engineDuplicateNodes(graph, input.nodeIds);
+    if (rootIds.length > 0) {
+      useSelectionStore.getState().setSelection(rootIds);
+    }
+    return { ok: true, data: { rootIds } };
+  } catch (e) {
+    return {
+      ok: false,
+      error: { code: 'duplicate-failed', message: e instanceof Error ? e.message : String(e) },
+    };
+  }
+}
+
+/**
+ * Canonical duplicateNodes — wraps engine.duplicateNodes in a single atomic
+ * undo entry and updates the selection to the newly created clones.
+ */
+export async function duplicateNodes(
+  input: DuplicateNodesInput,
+): Promise<OperationResult<DuplicateNodesData>> {
+  const doc = getCurrentDoc();
+  if (!doc) {
+    return { ok: false, error: { code: 'no-doc', message: 'No active workspace document' } };
+  }
+  return doc.atomic('Duplicate', () => _duplicateNodes(input));
+}
