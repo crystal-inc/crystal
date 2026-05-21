@@ -8,6 +8,9 @@ export interface MakeMirrorInput {
   parentContainer?: Container;
 }
 
+// Map<mirror wrapper, texture> so dispose can release the right texture per mirror.
+const mirrorTextures = new WeakMap<Container, Texture>();
+
 export function makeMirrorSprite(input: MakeMirrorInput): Container {
   const wrapper = new Container();
   wrapper.label = 'ai-preview-mirror';
@@ -25,5 +28,18 @@ export function makeMirrorSprite(input: MakeMirrorInput): Container {
   }
   wrapper.rotation = input.realShapeContainer.rotation;
   wrapper.addChild(sprite);
+  mirrorTextures.set(wrapper, texture);
   return wrapper;
+}
+
+/** Dispose a mirror created by `makeMirrorSprite` — releases the GPU texture
+ *  before destroying the container. Always use this instead of bare `container.destroy()`. */
+export function disposeMirror(container: Container): void {
+  const texture = mirrorTextures.get(container);
+  if (texture) {
+    // destroy(true) frees the underlying texture source too.
+    texture.destroy(true);
+    mirrorTextures.delete(container);
+  }
+  container.destroy({ children: true });
 }
