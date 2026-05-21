@@ -1,10 +1,24 @@
 import * as Y from 'yjs';
 import { EditorState } from 'prosemirror-state';
+import type { Mark, MarkType } from 'prosemirror-model';
 import {
   yXmlFragmentToProsemirrorJSON,
   prosemirrorJSONToYXmlFragment,
 } from 'y-prosemirror';
 import { textSchema } from './schema';
+
+/**
+ * Read the active mark of `type` at the current PM selection. Considers
+ * `storedMarks` first (the mark a future-typed character would inherit),
+ * then the selection's `$from.marks()`. Returns `null` if not present.
+ *
+ * Shared by `toggleBold` / `toggleItalic` / `toggleUnderline` / `toggleStrike`
+ * (all in `commands.ts`) to avoid four copies of the same lookup preamble.
+ */
+export function findActiveMark(state: EditorState, type: MarkType): Mark | null {
+  const current = state.storedMarks ?? state.selection.$from.marks();
+  return current.find((m) => m.type === type) ?? null;
+}
 
 interface ApplyMarkOptions {
   variableRef?: string | null;
