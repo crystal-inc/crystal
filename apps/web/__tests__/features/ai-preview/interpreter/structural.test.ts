@@ -37,12 +37,16 @@ describe('interpreter — Group B (structural)', () => {
     expect(d.virtualParentOf('b')).toBe(containerId);
   });
 
-  it('detachInstance records a transform-override entry on the real instance', () => {
+  it('detachInstance records a strip-component-override for the instance component', () => {
     const inst = { ...engine.createNode('frame'), id: 'i1' };
     const scene = fakeScene([inst as BaseNode]);
     const d = new DraftScene();
     applyOpToDraft({ kind: 'detachInstance', input: { instanceId: 'i1' } }, d, scene);
-    expect(d.overridesFor('i1').length).toBe(1);
-    expect(d.overridesFor('i1')[0].kind).toBe('transform-override');
+    const overrides = d.overridesFor('i1');
+    expect(overrides.length).toBe(1);
+    expect(overrides[0].kind).toBe('strip-component-override');
+    if (overrides[0].kind === 'strip-component-override') {
+      expect(overrides[0].componentKey).toBe('instance');
+    }
   });
 });

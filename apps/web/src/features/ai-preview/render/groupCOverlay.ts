@@ -76,6 +76,12 @@ function applyPatch(
       node.components.transform = { ...node.components.transform, ...entry.patch };
       return;
     }
+    case 'strip-component-override': {
+      if (entry.componentKey in node.components) {
+        delete (node.components as unknown as Record<string, unknown>)[entry.componentKey];
+      }
+      return;
+    }
   }
 }
 
