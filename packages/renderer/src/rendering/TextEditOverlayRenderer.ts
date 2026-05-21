@@ -10,14 +10,12 @@ import { getEffectiveWorldTransform } from '../core/effectiveTransform';
 import type { NodeSyncRenderer } from './NodeSyncRenderer';
 import type { BaseShape } from '../shapes/BaseShape';
 import type { DirtyFlags } from '../types';
+import { CURSOR_BLINK_INTERVAL } from '../config';
 
-const BLINK_INTERVAL_MS = 530;
 /** On-screen caret width in CSS pixels — pre-multiplied by 1/scale at draw time. */
 const CARET_SCREEN_PX_WIDTH = 1;
 /** Alpha applied to selection-rectangle fills. */
 const SELECTION_FILL_ALPHA = 0.3;
-/** Fallback selection color when the theme provider omits one. */
-const DEFAULT_SELECTION_COLOR = 0x2196f3;
 
 /**
  * UI-layer overlay that draws caret + selection rectangles while a text
@@ -54,7 +52,7 @@ export class TextEditOverlayRenderer extends BaseRenderer {
   tick(deltaMs: number): void {
     if (!this.overlay.visible) return;
     this.blinkElapsed += deltaMs;
-    if (this.blinkElapsed >= BLINK_INTERVAL_MS) {
+    if (this.blinkElapsed >= CURSOR_BLINK_INTERVAL) {
       this.blinkElapsed = 0;
       this.blinkOn = !this.blinkOn;
       this.caret.alpha = this.blinkOn ? 1 : 0;
@@ -178,7 +176,7 @@ export class TextEditOverlayRenderer extends BaseRenderer {
       nodeId,
     );
     const theme = this.context.state.getTheme();
-    const colorHex = theme.selectionColor ?? DEFAULT_SELECTION_COLOR;
+    const colorHex = theme.selectionColor;
 
     const g = new Graphics();
     for (const r of rects) {
