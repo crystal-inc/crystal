@@ -27,9 +27,12 @@ function worldToScreen(worldX: number, worldY: number, viewport: ViewportState) 
 interface ScreenRect {
   left: number;
   top: number;
+  /** Native (pre-scale) width — CSS transform applies viewport.scale visually. */
   width: number;
+  /** Native (pre-scale) height — CSS transform applies viewport.scale visually. */
   height: number;
   rotation: number;
+  scale: number;
 }
 
 function computeNodeScreenRect(nodeId: string, viewport: ViewportState): ScreenRect | null {
@@ -39,9 +42,18 @@ function computeNodeScreenRect(nodeId: string, viewport: ViewportState): ScreenR
     if (!node?.components.text) return null;
     const wt = getWorldTransform(graph, nodeId);
     const { screenX, screenY } = worldToScreen(wt.x, wt.y, viewport);
-    const w = node.components.transform.width * viewport.scale;
-    const h = node.components.transform.height * viewport.scale;
-    return { left: screenX, top: screenY, width: w, height: h, rotation: wt.rotation };
+    // Keep width / height in NATIVE coords. The host applies viewport.scale
+    // via CSS transform so the entire DOM subtree (font, glyphs, layout)
+    // scales together with the PixiJS canvas — that's what makes PM's
+    // `coordsAtPos` align with the canvas-painted glyphs at any zoom.
+    return {
+      left: screenX,
+      top: screenY,
+      width: node.components.transform.width,
+      height: node.components.transform.height,
+      rotation: wt.rotation,
+      scale: viewport.scale,
+    };
   } catch {
     return null;
   }
@@ -96,6 +108,14 @@ function ActiveTextEditor({ nodeId }: { nodeId: string }) {
 
   // The host div must always be rendered (even if position is unknown) so
   // the ref is set before the mount effect runs. We hide it until positioned.
+  //
+  // Combine viewport.scale + rotation into a single CSS transform with origin
+  // 0,0. Scale FIRST then rotate, mirroring the PixiJS container order
+  // (scale-then-rotate around top-left). With native width/height + visual
+  // scaling via transform, the entire PM editable subtree (font glyphs,
+  // marks' inline CSS, line wrap) scales together with the canvas, so
+  // coordsAtPos / Range.getClientRects line up with the painted glyphs at
+  // any zoom level.
   const style: React.CSSProperties = rect
     ? {
         position: 'absolute',
@@ -107,10 +127,8 @@ function ActiveTextEditor({ nodeId }: { nodeId: string }) {
         overflow: 'hidden',
         background: 'transparent',
         zIndex: 50,
-        ...(rect.rotation !== 0 && {
-          transform: `rotate(${rect.rotation}deg)`,
-          transformOrigin: '0 0',
-        }),
+        transform: `scale(${rect.scale})${rect.rotation !== 0 ? ` rotate(${rect.rotation}deg)` : ''}`,
+        transformOrigin: '0 0',
       }
     : {
         position: 'absolute',
