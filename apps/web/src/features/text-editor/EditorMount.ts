@@ -7,6 +7,7 @@ import type { TextPreset } from '@repo/engine/nodes';
 import { buildTextKeymap } from './keymap';
 import { buildPresetStoredMarks } from './storedMarks';
 import { textSchema } from '@repo/engine/nodes/text/schema';
+import { useEditingStore } from '@/features/editor/core/stores/editing';
 
 if (typeof window !== 'undefined' && !(window as unknown as Record<string, unknown>).__textFocusLoggerInstalled) {
   (window as unknown as Record<string, unknown>).__textFocusLoggerInstalled = true;
@@ -67,7 +68,17 @@ export function mountTextEditor(options: MountTextEditorOptions): MountedEditor 
       // updateState so PM advances normally.
       const before = document.activeElement?.tagName;
       const isPMBefore = document.activeElement === this.dom;
-      this.updateState(this.state.apply(tr));
+      const next = this.state.apply(tr);
+      this.updateState(next);
+      // Push the new PM selection into the editing store so caret/selection
+      // consumers (renderers, scrub labels, …) reflect the live cursor.
+      // Collapsed → null range; expanded → numeric range.
+      const { from, to } = next.selection;
+      useEditingStore.getState().updateCursor(
+        from,
+        from === to ? null : from,
+        from === to ? null : to,
+      );
       const after = document.activeElement?.tagName;
       const isPMAfter = document.activeElement === this.dom;
       // Transaction.meta is a plain object (`Object.create(null)` in
