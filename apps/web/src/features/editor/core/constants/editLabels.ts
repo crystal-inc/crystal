@@ -80,13 +80,18 @@ export const EDIT_LABEL = {
 } as const;
 
 /**
- * Build a property-panel edit label from a dynamic field name. Use for
- * generic `writeLayout(key, value)`-style hooks where the field is a typed
- * key chosen by the caller (e.g. `useAutoLayout`'s setter dispatcher).
+ * Build a property-panel edit label from a dynamic field name.
  *
- * Prefer the `EDIT_LABEL` map for known fields — the dynamic form bypasses
- * the typo guard the map provides.
+ * Resolves the field name against the canonical `EDIT_LABEL` map when the
+ * field is a known entry — so a write through `editLabelFor('textAlign')`
+ * produces the same user-visible undo label as a write through
+ * `EDIT_LABEL.textAlign`. Falls back to `Edit selection: <raw field>` for
+ * unknown fields (rare; the typed `EDIT_LABEL` map should cover the catalog).
+ *
+ * Prefer the `EDIT_LABEL` map directly for known fields at the call site —
+ * the dynamic form is for generic dispatchers (e.g. `useAutoLayout`'s setter
+ * fan-out, scene-store text writes) where the field is chosen at runtime.
  */
 export function editLabelFor(field: string): `Edit selection: ${string}` {
-  return `${PREFIX}: ${field}`;
+  return (EDIT_LABEL as Record<string, `Edit selection: ${string}` | undefined>)[field] ?? `${PREFIX}: ${field}`;
 }

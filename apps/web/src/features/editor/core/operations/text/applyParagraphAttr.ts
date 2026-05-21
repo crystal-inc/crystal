@@ -16,7 +16,7 @@ export interface ApplyParagraphAttrInput {
  * Internal logic for applyParagraphAttr — pure work, no atomic boundary.
  * Use `applyParagraphAttr` (without underscore) from external callers.
  */
-async function _applyParagraphAttr(input: ApplyParagraphAttrInput): Promise<OperationResult> {
+function _applyParagraphAttr(input: ApplyParagraphAttrInput): OperationResult {
   try {
     const graph = requireGraph();
     if (input.nodeIds.length === 0) return { ok: true };
