@@ -112,6 +112,12 @@ export class NodeSyncRenderer extends BaseRenderer {
     const graph = this.context.state.getGraph();
     const ids = Array.from(group.shapes.keys());
 
+    // TODO(z-order-reorder): we iterate `group.shapes.keys()` in reverse to get
+    // "newer shapes paint on top". This works for the initial sync but does NOT
+    // follow user-driven reorders (bring-to-front, send-to-back) because the
+    // Map is never re-keyed when PIXI containers get re-indexed via setChildIndex.
+    // Two overlapping container labels after a reorder may resolve to the wrong
+    // id. Fix when we add an explicit z-order test or the first user report.
     // Front-to-back: later-added shapes paint on top, so test them first.
     for (let i = ids.length - 1; i >= 0; i--) {
       const id = ids[i]!;
@@ -121,14 +127,18 @@ export class NodeSyncRenderer extends BaseRenderer {
 
       const node = graph.getNode(id);
       if (!node) continue;
-      const t = node.components.transform;
+
+      // node.components.transform is parent-local; nested containers need
+      // world coords. Using getWorldTransform (cache-backed via worldTransformCache)
+      // keeps this O(1) per node per frame after the first lookup.
+      const world = this.context.worldTransformCache.get(graph, id);
 
       // Label position: at node's world top-left, offset CONTAINER_LABEL_OFFSET_Y
       // up in screen pixels (the offset is counter-scaled by 1/viewport.scale so
       // it stays at a constant screen distance). label.scale is also 1/scale, so
       // label.width is in world units and × viewport.scale gives screen pixels.
-      const screenX = t.x * viewport.scale + viewport.x;
-      const screenY = t.y * viewport.scale + viewport.y + CONTAINER_LABEL_OFFSET_Y;
+      const screenX = world.x * viewport.scale + viewport.x;
+      const screenY = world.y * viewport.scale + viewport.y + CONTAINER_LABEL_OFFSET_Y;
       const screenW = label.width * viewport.scale;
       const screenH = CONTAINER_LABEL_FONT_SIZE;
 

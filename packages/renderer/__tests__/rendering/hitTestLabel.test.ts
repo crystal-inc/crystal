@@ -24,7 +24,7 @@ import type { BaseShape } from '../../src/shapes/BaseShape';
 import type { EngineContext } from '../../src/core/EnginePlugin';
 import { createStandaloneSceneGraph } from '@repo/engine/testing';
 import { createNode } from '@repo/engine/nodes';
-import type { ViewportState } from '@repo/engine/geometry';
+import { WorldTransformCache, type ViewportState } from '@repo/engine/geometry';
 
 const PAGE_ID = 'page-1';
 
@@ -52,6 +52,7 @@ function makeContext(graph: ReturnType<typeof createStandaloneSceneGraph>, viewp
       getGraph: () => graph,
       getActivePageId: () => PAGE_ID,
     },
+    worldTransformCache: new WorldTransformCache(),
   };
   return ctx as unknown as EngineContext;
 }
@@ -162,5 +163,56 @@ describe('NodeSyncRenderer.hitTestLabel', () => {
 
     expect(renderer.hitTestLabel(140, 186)).toBeNull();
     expect(renderer.hitTestLabel(0, 0)).toBeNull();
+  });
+
+  it('hits label correctly at non-identity viewport (scale=2, pan)', () => {
+    const graph = createStandaloneSceneGraph();
+    // World (50, 100), label width 30 (world units).
+    const frame = createNode('frame', { transform: { x: 50, y: 100, width: 200, height: 100 } });
+    graph.addNode(frame);
+
+    const renderer = new NodeSyncRenderer(noopShapeFactory);
+    // Non-identity viewport: scale 2, pan (100, 50). Expected label screen rect:
+    //   x: 50*2 + 100 = 200, y: 100*2 + 50 + (-20) = 230, w: 30*2 = 60, h: 12.
+    //   Rect: x ∈ [200, 260], y ∈ [230, 242]. Center: (230, 236).
+    const viewport: ViewportState = { x: 100, y: 50, scale: 2 };
+    const ctx = makeContext(graph, viewport);
+    (renderer as unknown as { context: EngineContext }).context = ctx;
+
+    injectShapes(renderer, [[frame.id, makeShape({ visible: true, width: 30 })]]);
+
+    // Center of the label rect — hit.
+    expect(renderer.hitTestLabel(230, 236)).toBe(frame.id);
+    // Just outside the left edge — miss.
+    expect(renderer.hitTestLabel(199, 236)).toBeNull();
+  });
+
+  it('hits label at nested frame world position (frame inside frame)', () => {
+    const graph = createStandaloneSceneGraph();
+    // Outer at world (50, 50).
+    const outer = createNode('frame', { transform: { x: 50, y: 50, width: 400, height: 400 } });
+    graph.addNode(outer);
+    // Inner at parent-local (100, 100) → world (150, 150).
+    const inner = createNode('frame', { transform: { x: 100, y: 100, width: 200, height: 200 } });
+    graph.addNode(inner, outer.id);
+
+    const renderer = new NodeSyncRenderer(noopShapeFactory);
+    const viewport: ViewportState = { x: 0, y: 0, scale: 1 };
+    const ctx = makeContext(graph, viewport);
+    (renderer as unknown as { context: EngineContext }).context = ctx;
+
+    // Inner label expected at screen (150, 150 + (-20)) = (150, 130), width 80.
+    // Outer label at (50, 50 + (-20)) = (50, 30), width 80.
+    injectShapes(renderer, [
+      [outer.id, makeShape({ visible: true, width: 80 })],
+      [inner.id, makeShape({ visible: true, width: 80 })],
+    ]);
+
+    // Hit point on the inner label (center). Would have FAILED before the
+    // world-transform fix because the old code used parent-local (100, 100)
+    // and computed a label rect at (100, 80..92) — (190, 134) was a miss.
+    expect(renderer.hitTestLabel(190, 134)).toBe(inner.id);
+    // Center of the outer label rect.
+    expect(renderer.hitTestLabel(90, 34)).toBe(outer.id);
   });
 });
