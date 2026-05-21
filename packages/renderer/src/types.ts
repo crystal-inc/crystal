@@ -18,7 +18,6 @@ export interface EditingState {
   cursorPos: number;
   selectionStart: number | null;
   selectionEnd: number | null;
-  cursorVisible: boolean;
 }
 
 export interface CanvasStateProvider {
@@ -146,7 +145,6 @@ export interface CanvasStateProvider {
   enterEditing(nodeId: string): void;
   exitEditing(): void;
   updateEditingCursor(cursorPos: number, selectionStart: number | null, selectionEnd: number | null): void;
-  setCursorVisible(visible: boolean): void;
 
   // Observation
   subscribe(listener: () => void): () => void;

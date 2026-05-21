@@ -18,7 +18,6 @@ beforeEach(() => {
     cursorPos: 0,
     selectionStart: null,
     selectionEnd: null,
-    cursorVisible: true,
   });
 });
 
