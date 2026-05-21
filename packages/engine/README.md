@@ -262,6 +262,18 @@ Color modifiers ride on a vendor extension at `$extensions[COLOR_MODIFY_EXTENSIO
 - `valueCodec.ts` — per-value codec (`serializeVariableValue` / `parseVariableValue` / `dtcgToInternalType` / `internalToDtcgType` / `COLOR_MODIFY_EXTENSION_KEY`).
 - `storeCodec.ts` — `flattenDTCG`, `unflattenToJSON`, store-level helpers.
 
+### Variable binding writes
+
+`variables/binding/writeBack.ts` is the single write path from "resolved variable value" to "node component / mark / paragraph attr". `writeResolvedValue(graph, nodeId, target, literal, baseFontSize?, variablePath?)` dispatches on `target.kind`:
+
+- `transform` / `appearance` / `cornerRadius` / `cornerSmoothing` — `graph.updateComponent` with the narrowed scalar (`narrowNumber` / `narrowBoolean`).
+- `fill` / `stroke` / `effect` — `graph.findCollectionItemIndex` + `updateCollectionItem` so the write lands on the right item even mid-transaction (CRDT lookup, not POJO shadow).
+- `text` — dispatches further on `TEXT_FIELD_SCHEMA[target.field].storage` (`mark` / `paragraph-attr` / `container` / `content`).
+
+**Tagged-unit text fields.** `lineHeight` and `letterSpacing` marks store `{ unit, value? }` tagged unions (`LineHeightValue = { unit: 'auto' } | { unit: 'px', value } | { unit: 'percent', value }`, same shape for `LetterSpacingValue`). The text-mark write path checks `TEXT_FIELD_SCHEMA[field].units` — if present, the literal goes through `narrowToTaggedDimension(literal, baseFontSize, units)` which builds the union from the literal's unit tag and the field's supported units; otherwise the scalar narrowing path runs (`narrowNumber`, string/boolean pass-through). The schema is the single source of truth — letterSpacing's `units: ['px', 'percent']` means a bound variable can never produce `{ unit: 'auto' }` for it, even when the source string is the literal `'auto'`.
+
+Known value-fidelity gap: the apply path (`apps/web/.../variables/apply.ts`) roundtrips through `resolveFromContext → resolvedValueToParsedLiteral`, and `literalToResolvedValue` runs `narrowDimension` which collapses `'120%'` to a `1.2` px-normalized number BEFORE writeBack sees the literal. The mark therefore lands with the correct SHAPE (renderer reads `value.unit` and doesn't fall through to NaN math) but the unit tag is always `'px'` and the value is the px-normalized number. Full fidelity requires bypassing the roundtrip for tagged-unit fields — see the TODO on `ResolvedTypographyValue.lineHeight` in `variables/types.ts` for the fix sketch.
+
 ## Per-type behavior (`nodes/typeConfig/`)
 
 Per-node-type and per-component behavior is declarative — two registries plus accessor functions, no scattered switch statements or `node.type === '…'` checks in callers.
