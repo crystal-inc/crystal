@@ -16,7 +16,7 @@ import { useMountEffect } from '@repo/shared/react';
 import type { AlignAxis, AlignAnchor } from '@repo/engine/operations';
 import { useSceneStore } from '@/features/editor/core/stores/scene';
 import { useSelectionStore } from '@/features/editor/core/stores/selection';
-import { matchesShortcut, isKey, isTypingInInput } from '@/shared/utils/keyboard';
+import { matchesShortcut, isKey, isTypingInInput, type ModifierKey } from '@/shared/utils/keyboard';
 import {
   alignFromSelection,
   distributeFromSelection,
@@ -30,7 +30,7 @@ import {
 
 interface AlignCombo {
   key: string;
-  modifiers: ('ctrl' | 'shift' | 'alt')[];
+  modifiers: ModifierKey[];
   axis: AlignAxis;
   anchor: AlignAnchor;
   label: string;
@@ -47,7 +47,7 @@ const ALIGN_COMBOS: AlignCombo[] = [
 
 interface DistributeCombo {
   key: string;
-  modifiers: ('ctrl' | 'shift' | 'alt')[];
+  modifiers: ModifierKey[];
   axis: AlignAxis;
   label: string;
 }
