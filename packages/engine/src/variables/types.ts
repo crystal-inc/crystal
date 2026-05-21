@@ -27,18 +27,27 @@ export interface ResolvedTypographyValue {
   // TODO(typography-tagged-units): `lineHeight` + `letterSpacing` ship as
   // plain `number` here, but the text-mark schema stores them as tagged
   // unions (`LineHeightValue = { unit: 'auto' } | { unit: 'px', value } |
-  // { unit: 'percent', value }`, same shape for `LetterSpacingValue`).
-  // `writeResolvedValue` currently narrows the variable literal via
-  // `narrowDimension` which collapses `%` to a fraction and drops the unit
-  // tag — the mark ends up holding a bare number, and the renderer's
-  // `resolveLineHeight` / `resolveLetterSpacing` read `value.unit` and fall
-  // through to NaN math. Fix: switch the resolver to produce tagged unions
-  // (new `resolvePartAsLineHeight` / `resolvePartAsLetterSpacing`),
-  // extend `resolvedValueToParsedLiteral` (or carve a dedicated write path
-  // for these two fields), and update the two callsites that consume the
-  // type. Same-class bug as the textCase/textDecoration enum mismatch
-  // fixed in 286ae1a3 — kept separate because this one cascades through
-  // the resolver instead of being a one-line rename.
+  // { unit: 'percent', value }`, same shape for `LetterSpacingValue`). The
+  // SHAPE half of this bug is closed — `writeResolvedValue` now wraps
+  // marks via `narrowToTaggedDimension`, so the renderer always reads a
+  // `{ unit, value? }` object and never falls through to NaN math.
+  //
+  // The VALUE half still drifts: the resolver runs `narrowDimension` on
+  // dimension literals, collapsing `'120%'` to a `1.2` px-normalized
+  // number BEFORE the apply path reconstructs the literal via
+  // `resolvedValueToParsedLiteral` (which then hardcodes `unit: 'px'`).
+  // So bound `lineHeight: '120%'` lands as `{ unit: 'px', value: 1.2 }`
+  // and renders ~1.2px tall, not `120% of fontSize`. Bound `'auto'` fails
+  // at `parseLiteral` (DIMENSION_TYPES rejects non-numeric) so the apply
+  // path never fires — the mark stays untouched at its default.
+  //
+  // Full fix needs the apply path to bypass the resolved-value roundtrip
+  // for these fields and pass the unit-preserving literal straight to
+  // writeBack. Either: change the resolver to produce tagged unions for
+  // `lineHeight` / `letterSpacing` variable types (cascades through
+  // `ResolvedValue` and `resolvedValueToParsedLiteral`), or add a new
+  // `resolveLiteralFromContext` and call it for tagged-unit text fields
+  // in `apply.ts` + `propagation.ts`.
   lineHeight: number;
   letterSpacing: number;
   paragraphSpacing?: number;

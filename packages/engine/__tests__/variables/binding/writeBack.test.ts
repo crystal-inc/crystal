@@ -530,4 +530,70 @@ describe('writeResolvedValue — text targets', () => {
     );
     expect(textTransformMark).toBeUndefined();
   });
+
+  it('lineHeight: writes tagged-union value (auto / px / percent) per literal unit', () => {
+    const graph = createStandaloneSceneGraph();
+    const id = addTextNode(graph, true);
+    const readMark = () => {
+      const node = graph.getNode(id);
+      if (!node || !node.components.text) throw new Error('text not present');
+      const json = yXmlFragmentToProsemirrorJSON(node.components.text.doc);
+      const textRun = json.content?.[0]?.content?.[0];
+      return textRun?.marks?.find(
+        (m: { type: string; attrs?: Record<string, unknown> }) => m.type === 'lineHeight',
+      )?.attrs?.value;
+    };
+
+    // 'auto' string → { unit: 'auto' }
+    writeResolvedValue(graph, id, { kind: 'text', field: 'lineHeight' },
+      { type: 'string', value: 'auto' } as ParsedLiteral, 16, null);
+    expect(readMark()).toEqual({ unit: 'auto' });
+
+    // px dimension → { unit: 'px', value }
+    writeResolvedValue(graph, id, { kind: 'text', field: 'lineHeight' },
+      { type: 'dimension', value: 28, unit: 'px' } as ParsedLiteral, 16, null);
+    expect(readMark()).toEqual({ unit: 'px', value: 28 });
+
+    // percent dimension → { unit: 'percent', value } (raw percent, NOT
+    // divided by 100 — narrowToTaggedDimension preserves the user-facing
+    // number).
+    writeResolvedValue(graph, id, { kind: 'text', field: 'lineHeight' },
+      { type: 'dimension', value: 150, unit: '%' } as ParsedLiteral, 16, null);
+    expect(readMark()).toEqual({ unit: 'percent', value: 150 });
+
+    // rem → px (multiplied by baseFontSize)
+    writeResolvedValue(graph, id, { kind: 'text', field: 'lineHeight' },
+      { type: 'dimension', value: 2, unit: 'rem' } as ParsedLiteral, 16, null);
+    expect(readMark()).toEqual({ unit: 'px', value: 32 });
+  });
+
+  it('letterSpacing: writes tagged union, never accepts auto (not in units list)', () => {
+    const graph = createStandaloneSceneGraph();
+    const id = addTextNode(graph, true);
+    const readMark = () => {
+      const node = graph.getNode(id);
+      if (!node || !node.components.text) throw new Error('text not present');
+      const json = yXmlFragmentToProsemirrorJSON(node.components.text.doc);
+      const textRun = json.content?.[0]?.content?.[0];
+      return textRun?.marks?.find(
+        (m: { type: string; attrs?: Record<string, unknown> }) => m.type === 'letterSpacing',
+      )?.attrs?.value;
+    };
+
+    // px / percent ride normally.
+    writeResolvedValue(graph, id, { kind: 'text', field: 'letterSpacing' },
+      { type: 'dimension', value: 1.5, unit: 'px' } as ParsedLiteral, 16, null);
+    expect(readMark()).toEqual({ unit: 'px', value: 1.5 });
+
+    writeResolvedValue(graph, id, { kind: 'text', field: 'letterSpacing' },
+      { type: 'dimension', value: 5, unit: '%' } as ParsedLiteral, 16, null);
+    expect(readMark()).toEqual({ unit: 'percent', value: 5 });
+
+    // 'auto' string isn't in letterSpacing's units list → falls back to the
+    // px-zero default rather than emitting a shape the renderer would
+    // mis-handle.
+    writeResolvedValue(graph, id, { kind: 'text', field: 'letterSpacing' },
+      { type: 'string', value: 'auto' } as ParsedLiteral, 16, null);
+    expect(readMark()).toEqual({ unit: 'px', value: 0 });
+  });
 });

@@ -224,8 +224,14 @@ describe('applyVariable — typography (composite fanout)', () => {
     expect(marksByType.get('fontSize')?.value).toBe(32);
     expect(marksByType.get('fontFamily')?.value).toBe('Inter');
     expect(marksByType.get('fontWeight')?.value).toBe(700);
-    expect(marksByType.get('lineHeight')?.value).toBe(40);
-    expect(marksByType.get('letterSpacing')?.value).toBe(0.5);
+    // lineHeight + letterSpacing land as tagged-union shapes the renderer's
+    // `resolveLineHeight` / `resolveLetterSpacing` expect (`value.unit` !==
+    // undefined). The unit lands as `'px'` even when the variable source was
+    // `'120%'` or `'auto'` because the resolved-value roundtrip narrows
+    // dimensions before writeBack sees them; tracked as
+    // TODO(typography-tagged-units).
+    expect(marksByType.get('lineHeight')?.value).toEqual({ unit: 'px', value: 40 });
+    expect(marksByType.get('letterSpacing')?.value).toEqual({ unit: 'px', value: 0.5 });
     // textCase mark uses the engine vocabulary — the renderer's `applyTextCase`
     // switch matches `'upper' | 'lower' | 'title' | 'small-caps'`. CSS-style
     // values from variables would silently fall through the switch.
