@@ -182,7 +182,7 @@ describe('applyVariable — typography (composite fanout)', () => {
           lineHeight: '40',
           letterSpacing: '0.5',
           paragraphSpacing: '12',
-          textCase: 'uppercase',
+          textCase: 'upper',
           textDecoration: 'none',
         },
       } as Variable['value'],
@@ -226,7 +226,10 @@ describe('applyVariable — typography (composite fanout)', () => {
     expect(marksByType.get('fontWeight')?.value).toBe(700);
     expect(marksByType.get('lineHeight')?.value).toBe(40);
     expect(marksByType.get('letterSpacing')?.value).toBe(0.5);
-    expect(marksByType.get('textCase')?.value).toBe('uppercase');
+    // textCase mark uses the engine vocabulary — the renderer's `applyTextCase`
+    // switch matches `'upper' | 'lower' | 'title' | 'small-caps'`. CSS-style
+    // values from variables would silently fall through the switch.
+    expect(marksByType.get('textCase')?.value).toBe('upper');
     expect(marksByType.get('textDecoration')?.value).toBe('none');
   });
 
