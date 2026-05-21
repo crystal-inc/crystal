@@ -45,12 +45,7 @@ export function createSceneEvents(doc: WorkspaceDoc) {
         // batch until the filter passes, then push exactly once.
         const pushedIds = new Set<string>();
 
-        // eslint-disable-next-line no-console
-        console.info('[ai-bridge/scene] nodeAdded subscribed', { filter, knownSize: knownIds.size });
-
         return page.sceneGraph.subscribeAll((dirtyIds) => {
-          // eslint-disable-next-line no-console
-          console.info('[ai-bridge/scene] batch', { dirtyCount: dirtyIds.size });
           for (const id of dirtyIds) {
             const node = page.sceneGraph.getNode(id);
             if (!node) continue;
@@ -59,16 +54,7 @@ export function createSceneEvents(doc: WorkspaceDoc) {
             if (isNew) knownIds.add(id);
 
             if (pushedIds.has(id)) continue;
-            const matches = matchesFilter(node, filter);
-            // eslint-disable-next-line no-console
-            console.info('[ai-bridge/scene] node touched', {
-              id,
-              isNew,
-              type: node.type,
-              components: Object.keys(node.components),
-              matches,
-            });
-            if (matches) {
+            if (matchesFilter(node, filter)) {
               pushedIds.add(id);
               push({ kind: 'nodeAdded', nodeId: id, node });
             }
