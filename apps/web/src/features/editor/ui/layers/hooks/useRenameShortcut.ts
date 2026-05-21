@@ -17,14 +17,7 @@ import { useMountEffect } from '@repo/shared/react';
 import { useSelectionStore } from '@/features/editor/core/stores/selection';
 import { useSceneStore } from '@/features/editor/core/stores/scene';
 import { getLayerTreeOrder } from '@/features/editor/core/utils/getLayerTreeOrder';
-
-function isTypingInInput(): boolean {
-  const a = document.activeElement;
-  if (!a) return false;
-  if (a.tagName === 'INPUT' || a.tagName === 'TEXTAREA' || a.tagName === 'SELECT') return true;
-  if ((a as HTMLElement).isContentEditable) return true;
-  return false;
-}
+import { isTypingInInput } from '@/shared/utils/keyboard';
 
 export function useRenameShortcut(
   setRenamingNodeId: (id: string | null) => void,

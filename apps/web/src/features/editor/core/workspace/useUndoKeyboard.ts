@@ -9,19 +9,12 @@
 
 import type { WorkspaceDoc } from '@repo/workspace';
 import { useMountEffect } from '@repo/shared/react';
+import { isTypingInInput } from '@/shared/utils/keyboard';
 
 export function useUndoKeyboard(doc: WorkspaceDoc): void {
   useMountEffect(() => {
     const handler = (e: KeyboardEvent) => {
-      const target = e.target as HTMLElement | null;
-      if (
-        target &&
-        (target.isContentEditable ||
-          target.tagName === 'INPUT' ||
-          target.tagName === 'TEXTAREA')
-      ) {
-        return;
-      }
+      if (isTypingInInput(e.target)) return;
       const meta = e.metaKey || e.ctrlKey;
       if (!meta) return;
       if (e.key === 'z' && !e.shiftKey) {
