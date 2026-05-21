@@ -13,8 +13,17 @@ export interface SelectionHandlerHook {
 
 export interface RendererHook {
   getPageContainer(pageId: string): import('pixi.js').Container | undefined;
+  /** Renderer's own current page container — used as a fallback when the
+   *  consumer's `pageId` doesn't match the renderer's internal page-group key
+   *  (e.g. before any workspace page id is propagated through engine context,
+   *  the renderer falls back to `'__default__'`). */
+  getActivePageContainer?(): import('pixi.js').Container | undefined;
   getShape(id: string): { container: import('pixi.js').Container } | undefined;
   getPixiApp(): import('pixi.js').Application | null;
+  /** Force the host engine to re-render. Ghost-layer mutations don't trigger
+   *  the engine's dirty pipeline, so the consumer needs to drive this
+   *  explicitly after each preview update. */
+  requestRender?(): void;
 }
 
 export interface InstallPreviewConsumerOptions {
@@ -33,9 +42,10 @@ export interface InstallPreviewConsumerOptions {
 }
 
 export function installPreviewConsumer(opts: InstallPreviewConsumerOptions): void {
-  const pageContainer = opts.renderer.getPageContainer(opts.pageId);
+  const pageContainer =
+    opts.renderer.getPageContainer(opts.pageId) ?? opts.renderer.getActivePageContainer?.();
   if (!pageContainer) {
-    console.warn('[ai-preview] page container not found for pageId=', opts.pageId);
+    console.warn('[ai-preview] no page container available (pageId=', opts.pageId, ')');
     return;
   }
   const draft = new DraftScene();
@@ -43,6 +53,7 @@ export function installPreviewConsumer(opts: InstallPreviewConsumerOptions): voi
     getShape: (id) => opts.renderer.getShape(id),
     getPixiApp: () => opts.renderer.getPixiApp(),
     subscribeNode: (id, cb) => opts.sceneGraph.subscribeNode(id, cb),
+    requestRender: () => opts.renderer.requestRender?.(),
   };
   const ghost = new GhostContainer(draft, pageContainer, bridge, (id) => opts.sceneGraph.getNode(id), opts.resolveVariable);
 

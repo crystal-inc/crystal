@@ -57,19 +57,37 @@ export function EditorCanvasRoot({ children }: { children?: ReactNode }) {
       // Wire the preview consumer for the active page; re-install on page switch.
       let previewCtrl: AbortController | null = null;
 
-      function installForPage(pageId: string | null): void {
+      // The scene graph attachment is the canonical signal that "a page is
+      // ready to render" — it's swapped per page by useBootstrapWorkspace's
+      // attachActivePageScene. We tear down + reinstall whenever it flips,
+      // and use the renderer's OWN view of the active page container so we
+      // never have to reconcile our pageId notion with the renderer's
+      // internal map key (which may be `'__default__'` until engine context
+      // propagates a real page id).
+      let installedGraph: unknown = null;
+
+      function reconcile(): void {
+        const sceneGraph = useSceneStore.getState().graph;
+        if (sceneGraph === installedGraph && previewCtrl && sceneGraph !== null) return;
         previewCtrl?.abort();
         previewCtrl = null;
-        if (!pageId) return;
-        const sceneGraph = useSceneStore.getState().graph;
+        installedGraph = null;
         if (!sceneGraph) return;
+        // The renderer's active page container is the source of truth for
+        // where ghosts attach. If it isn't ready yet, bail — we'll retry
+        // on the next scene/page change.
+        const pageContainer =
+          safeRenderer.getActivePageContainer?.() ??
+          safeRenderer.getPageContainer(useActivePageStore.getState().activePageId ?? '__default__');
+        if (!pageContainer) return;
         previewCtrl = new AbortController();
+        installedGraph = sceneGraph;
         installPreviewConsumer({
           presence: presenceProvider,
           renderer: safeRenderer,
           selectionHandler: safeSelectionHandler,
           sceneGraph,
-          pageId,
+          pageId: useActivePageStore.getState().activePageId ?? '__default__',
           signal: previewCtrl.signal,
           resolveVariable: (path, _expectedType) => {
             const store = getCurrentDoc()?.variableStore;
@@ -78,17 +96,16 @@ export function EditorCanvasRoot({ children }: { children?: ReactNode }) {
         });
       }
 
-      installForPage(useActivePageStore.getState().activePageId);
-      const unsubPage = useActivePageStore.subscribe((state, prev) => {
-        if (state.activePageId !== prev.activePageId) {
-          installForPage(state.activePageId);
-        }
-      });
+      reconcile();
+      const unsubPage = useActivePageStore.subscribe(reconcile);
+      const unsubScene = useSceneStore.subscribe(reconcile);
 
       previewTeardown = () => {
         unsubPage();
+        unsubScene();
         previewCtrl?.abort();
         previewCtrl = null;
+        installedGraph = null;
       };
     }).catch((err) => {
       if (!cancelled) console.error('CanvasEngine init failed:', err);
