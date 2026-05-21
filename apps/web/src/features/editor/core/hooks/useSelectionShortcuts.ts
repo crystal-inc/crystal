@@ -12,7 +12,8 @@
  * Mounted ONCE at the editor root (alongside `useUndoKeyboard`).
  */
 
-import { useMountEffect } from '@repo/shared/react';
+import { useCallback } from 'react';
+import { useKeyDown } from '@repo/shared/react';
 import type { AlignAxis, AlignAnchor } from '@repo/engine/operations';
 import { useSceneStore } from '@/features/editor/core/stores/scene';
 import { useSelectionStore } from '@/features/editor/core/stores/selection';
@@ -58,8 +59,8 @@ const DISTRIBUTE_COMBOS: DistributeCombo[] = [
 ];
 
 export function useSelectionShortcuts(): void {
-  useMountEffect(() => {
-    const handler = (e: KeyboardEvent) => {
+  useKeyDown(
+    useCallback((e: KeyboardEvent) => {
       if (isTypingInInput()) return;
 
       const graph = useSceneStore.getState().graph;
@@ -115,9 +116,6 @@ export function useSelectionShortcuts(): void {
         else clearSelection();
         return;
       }
-    };
-
-    window.addEventListener('keydown', handler);
-    return () => window.removeEventListener('keydown', handler);
-  });
+    }, []),
+  );
 }
