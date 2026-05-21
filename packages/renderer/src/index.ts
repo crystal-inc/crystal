@@ -1,6 +1,6 @@
 // packages/renderer/src/index.ts
 // Types
-export type { CanvasStateProvider, DirtyFlags, PendingImage, InteractionMode, EditingState } from './types';
+export type { CanvasStateProvider, DirtyFlags, InteractionMode, EditingState } from './types';
 export type { Disposable, EnginePlugin, EngineContext } from './core/EnginePlugin';
 export type {
   PresenceProvider,
@@ -35,6 +35,7 @@ export { TextAutoResizeSystem } from './systems/TextAutoResizeSystem';
 export { BackgroundRenderer } from './rendering/BackgroundRenderer';
 export { NodeSyncRenderer } from './rendering/NodeSyncRenderer';
 export { SelectionRenderer } from './rendering/SelectionRenderer';
+export { ContainerLabelRenderer } from './rendering/ContainerLabelRenderer';
 export { MarqueeRenderer } from './rendering/MarqueeRenderer';
 export { CornerRadiusRenderer } from './rendering/CornerRadiusRenderer';
 export { PathEditRenderer } from './rendering/PathEditRenderer';

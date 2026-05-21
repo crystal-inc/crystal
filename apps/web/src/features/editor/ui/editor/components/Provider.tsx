@@ -4,6 +4,7 @@ import { useWorkspaceDoc } from '@/features/editor/core/workspace/WorkspaceDocCo
 import { useUndoKeyboard } from '@/features/editor/core/workspace/useUndoKeyboard'
 import { useUndoSelectionSidecar } from '@/features/editor/core/workspace/useUndo'
 import { usePageChangeExitEditing } from '@/features/editor/core/workspace/usePageChangeExitEditing'
+import { useSelectionShortcuts } from '@/features/editor/core/hooks/useSelectionShortcuts'
 
 interface State {
   leftPanelVisible: boolean
@@ -30,6 +31,7 @@ export function EditorProvider({ children }: { children: ReactNode }) {
   useUndoKeyboard(doc)
   useUndoSelectionSidecar(doc)
   usePageChangeExitEditing()
+  useSelectionShortcuts()
 
   const [state, dispatch] = useReducer(reducer, {
     leftPanelVisible: true,

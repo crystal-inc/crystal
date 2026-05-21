@@ -62,8 +62,8 @@
 
   /* Foreground (text) */
   --foreground: #111318;
-  --foreground-secondary: #4b5060;
-  --foreground-muted: #8b90a0;
+  --foreground-secondary: #111318;
+  --foreground-muted: #111318;
 
   /* Borders */
   --border: rgba(0, 0, 0, 0.08);
@@ -84,7 +84,7 @@
     0 8px 32px rgba(0, 0, 0, 0.08), 0 4px 16px rgba(99, 165, 255, 0.08);
 
   /* Glass */
-  --glass-bg: rgba(255, 255, 255, 0.45);
+  --glass-bg: rgba(255, 255, 255, 0.55);
   /* RGB triplet (space-separated, no commas) of the glass surface — used by
      the `<Glass opacity={…}>` prop to override the alpha at the callsite via
      `rgb(var(--glass-surface-rgb) / <opacity>)`. */
@@ -106,6 +106,11 @@
   --panel-separator: rgba(0, 0, 0, 0.05);
   --panel-input-bg: rgba(0, 0, 0, 0.03);
 
+  /* Scrollbar (light) */
+  --scrollbar-thumb: color-mix(in srgb, var(--foreground) 18%, transparent);
+  --scrollbar-thumb-hover: color-mix(in srgb, var(--foreground) 32%, transparent);
+  --scrollbar-thumb-active: color-mix(in srgb, var(--foreground) 45%, transparent);
+
   /* Primary active */
   --primary-gradient: linear-gradient(
     180deg,
@@ -116,6 +121,54 @@
   --primary-shadow:
     0 3px 12px rgba(70, 100, 245, 0.4), 0 1px 3px rgba(70, 100, 245, 0.2),
     inset 0 1px 0 rgba(255, 255, 255, 0.3);
+}
+
+/*
+ * Primary selected-pill — gradient + soft glow + inset highlight.
+ * Single source of truth for the "selected toolbar tool" look. Reuse
+ * wherever a control surface should communicate "active, primary action":
+ * toolbar buttons (Button.tsx, Menu.tsx), status badges (SetRow Active),
+ * variable-set selection chip, etc. Apply class `primary-pill` to swap a
+ * 3-line inline style for a single token.
+ */
+.primary-pill {
+  background: var(--primary-gradient);
+  color: var(--primary-foreground);
+}
+
+/* Toolbar-only — adds soft glow + inset highlight on top of primary-pill. */
+.primary-pill-glow {
+  box-shadow: var(--primary-shadow);
+}
+
+/*
+ * Themed thin scrollbar — used by ScrollArea. Track is transparent; thumb
+ * picks up `--foreground` at three opacities (idle / hover / active). Lives
+ * here rather than inline on the component so the consumer's theme drives
+ * the color, and so the @repo/ui-kit ScrollArea source stays short.
+ */
+.scrollbar-themed {
+  scrollbar-width: thin;
+  scrollbar-color: var(--scrollbar-thumb) transparent;
+}
+.scrollbar-themed::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+.scrollbar-themed::-webkit-scrollbar-track,
+.scrollbar-themed::-webkit-scrollbar-corner {
+  background: transparent;
+}
+.scrollbar-themed::-webkit-scrollbar-thumb {
+  background: var(--scrollbar-thumb);
+  border-radius: 9999px;
+  transition: background-color 150ms;
+}
+.scrollbar-themed:hover::-webkit-scrollbar-thumb {
+  background: var(--scrollbar-thumb-hover);
+}
+.scrollbar-themed::-webkit-scrollbar-thumb:active {
+  background: var(--scrollbar-thumb-active);
 }
 
 .dark {
@@ -142,8 +195,8 @@
 
   /* Foreground (text) */
   --foreground: #eaedf3;
-  --foreground-secondary: #9ea3b5;
-  --foreground-muted: #5c6178;
+  --foreground-secondary: #eaedf3;
+  --foreground-muted: #eaedf3;
 
   /* Borders */
   --border: rgba(255, 255, 255, 0.1);
@@ -161,7 +214,7 @@
     0 8px 32px rgba(0, 0, 0, 0.4), 0 4px 16px rgba(99, 165, 255, 0.06);
 
   /* Glass */
-  --glass-bg: rgba(255, 255, 255, 0.08);
+  --glass-bg: rgba(255, 255, 255, 0.14);
   /* See light-theme block for what this drives. */
   --glass-surface-rgb: 255 255 255;
   --glass-border: rgba(255, 255, 255, 0.12);
@@ -180,6 +233,11 @@
     0 24px 48px rgba(0, 0, 0, 0.2);
   --panel-separator: rgba(255, 255, 255, 0.06);
   --panel-input-bg: rgba(255, 255, 255, 0.04);
+
+  /* Scrollbar (dark) — same color-mix recipe, picks up dark --foreground. */
+  --scrollbar-thumb: color-mix(in srgb, var(--foreground) 18%, transparent);
+  --scrollbar-thumb-hover: color-mix(in srgb, var(--foreground) 32%, transparent);
+  --scrollbar-thumb-active: color-mix(in srgb, var(--foreground) 45%, transparent);
 
   /* Primary button glass */
   --primary-gradient: linear-gradient(

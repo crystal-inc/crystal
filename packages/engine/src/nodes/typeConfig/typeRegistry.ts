@@ -12,7 +12,7 @@ export function defineNodeType(overrides: DeepPartial<NodeTypeConfig> = {}): Nod
 }
 
 export const NODE_TYPE_CONFIG: Record<NodeType, NodeTypeConfig> = {
-  frame:   defineNodeType({ parenting: { acceptsChildren: true, unwrappable: true }, creation: { clearsFillsWhenUsedAsWrapper: true } }),
+  frame:   defineNodeType({ parenting: { acceptsChildren: true, unwrappable: true }, autoLayout: { hosts: true }, creation: { clearsFillsWhenUsedAsWrapper: true }, display: { hidesChildContainerLabels: true } }),
   rect:    defineNodeType({}),
   ellipse: defineNodeType({ geometry: { primitive: 'ellipse' } }),
   text:    defineNodeType({
@@ -49,6 +49,9 @@ export const NODE_TYPE_CONFIG: Record<NodeType, NodeTypeConfig> = {
     },
     componentSystem: {
       componentable: false,
+    },
+    display: {
+      containerLabelFontSizePx: 12,
     },
   }),
 };

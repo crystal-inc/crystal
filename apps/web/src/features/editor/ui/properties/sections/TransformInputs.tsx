@@ -1,12 +1,48 @@
-import type { ReactNode } from 'react';
-import { RotateCw } from 'lucide-react';
+import { useMemo, type ReactNode } from 'react';
+import { RotateCw, FlipHorizontal2, FlipVertical2 } from 'lucide-react';
 import type { ContainerSizingMode } from '@repo/engine/layout';
+import { getAutoLayoutConfigByType } from '@repo/engine/nodes';
+import { useSceneStore } from '@/features/editor/core/stores/scene';
 import { useTransform } from '../hooks/useTransform';
 import { useAutoLayout } from '../hooks/useAutoLayout';
 import { Properties } from '../index';
 import { PropertyInput } from '../inputs';
+import { AutoLayoutModeSelector, AutoLayoutDetails } from './AutoLayoutSection';
 import { HugIcon } from './icons/HugIcon';
 import { FixedIcon } from './icons/FixedIcon';
+import { isMixed, valueOrFallback } from '@/features/editor/core/utils/mixed';
+import { useSceneNodes } from '@/features/editor/core/stores/scene';
+import { MixedValuesPopover, type MixedValueItem } from '../components/MixedValuesPopover';
+
+/**
+ * One-shot flip action button. Intentionally has NO active/toggled state —
+ * flipH and flipV share the same canonical bit (`flipHorizontal`) plus a
+ * rotation delta, so neither button can stand-alone-represent "is currently
+ * flipped along this axis". Matches Figma's flip UX: clicking flips, visual
+ * feedback comes from the canvas + rotation field, not from the button.
+ */
+function FlipButton({
+  onClick,
+  title,
+  icon,
+}: {
+  onClick: () => void;
+  title: string;
+  icon: ReactNode;
+}): ReactNode {
+  return (
+    <button
+      type='button'
+      onClick={onClick}
+      onContextMenu={(e) => e.preventDefault()}
+      title={title}
+      className='flex-1 flex items-center justify-center h-7 rounded-md transition-colors cursor-pointer text-foreground-muted hover:text-foreground hover:bg-surface-hover'
+      style={{ background: 'var(--panel-input-bg)', border: '0.5px solid rgba(0,0,0,0.03)' }}
+    >
+      {icon}
+    </button>
+  );
+}
 
 /**
  * Clickable sizing-mode toggle rendered inside a ScrubInput's label slot.
@@ -40,11 +76,42 @@ function SizingToggle({
   );
 }
 
-export function TransformInputs({ nodeId }: { nodeId: string }) {
-  const { x, y, width, height, rotation, isLineOrArrow, exists, setX, setY, setWidth, setHeight, setRotation } =
-    useTransform(nodeId);
-  const { layout, setWidthSizing, setHeightSizing } = useAutoLayout(nodeId);
+export function TransformInputs({ ids }: { ids: readonly string[] }) {
+  const {
+    x, y, width, height, rotation, isLineOrArrow, exists,
+    setX, setY, setWidth, setHeight, setRotation, toggleFlipHorizontal, toggleFlipVertical,
+  } = useTransform(ids);
+  const { layout, setWidthSizing, setHeightSizing } = useAutoLayout(ids);
+  const firstId = ids.length === 1 ? ids[0] : undefined;
+  const nodes = useSceneNodes(ids);
+
+  // Per-node value lists for the Mixed popover. Only built when ids.length > 1
+  // and the field is MIXED — empty array when not needed.
+  const mixedItems = useMemo(() => {
+    if (ids.length < 2) return null;
+    const make = (display: (n: typeof nodes[number]) => ReactNode): MixedValueItem[] =>
+      nodes.map((n) => ({ id: n.id, name: n.name, display: display(n) }));
+    return {
+      x: make((n) => Math.round(n.components.transform.x)),
+      y: make((n) => Math.round(n.components.transform.y)),
+      width: make((n) => Math.round(n.components.transform.width)),
+      height: make((n) => Math.round(n.components.transform.height)),
+      rotation: make((n) => `${Math.round(n.components.transform.rotation)}°`),
+    };
+  }, [ids.length, nodes]);
+  const popover = (kind: keyof NonNullable<typeof mixedItems>) =>
+    mixedItems ? <MixedValuesPopover items={mixedItems[kind]} /> : undefined;
+  const firstNodeType = useSceneStore((s) =>
+    firstId ? s.getNode(firstId)?.type : undefined,
+  );
+  // useMemo derives the stable singleton-or-empty `ids` for nested compound
+  // controls; outside scope: this is purely passthrough.
+  const layoutModeIds = useMemo<readonly string[]>(() => ids, [ids]);
   if (!exists) return null;
+
+  const supportsAutoLayout = firstNodeType
+    ? getAutoLayoutConfigByType(firstNodeType).hosts
+    : false;
 
   const wLabel = layout ? (
     <SizingToggle
@@ -66,16 +133,85 @@ export function TransformInputs({ nodeId }: { nodeId: string }) {
   );
 
   return (
-    <Properties.Section label='Position'>
-      <Properties.Stack>
+    <>
+      <Properties.Section label='Position'>
         <Properties.Grid>
-          <PropertyInput nodeId={nodeId} target={{ kind: 'transform', field: 'x' }} label='X' value={x} onChange={setX} />
-          <PropertyInput nodeId={nodeId} target={{ kind: 'transform', field: 'y' }} label='Y' value={y} onChange={setY} />
-          <PropertyInput nodeId={nodeId} target={{ kind: 'transform', field: 'width' }} label={wLabel} value={width} onChange={setWidth} readOnly={isLineOrArrow} min={1} />
-          <PropertyInput nodeId={nodeId} target={{ kind: 'transform', field: 'height' }} label={hLabel} value={height} onChange={setHeight} readOnly={isLineOrArrow} min={1} />
+          <PropertyInput
+            nodeId={firstId}
+            target={{ kind: 'transform', field: 'x' }}
+            label='X'
+            value={valueOrFallback<number>(x, 0)}
+            onChange={setX}
+            mixed={isMixed(x)}
+            mixedDetails={popover('x')}
+          />
+          <PropertyInput
+            nodeId={firstId}
+            target={{ kind: 'transform', field: 'y' }}
+            label='Y'
+            value={valueOrFallback<number>(y, 0)}
+            onChange={setY}
+            mixed={isMixed(y)}
+            mixedDetails={popover('y')}
+          />
+          <PropertyInput
+            label={<RotateCw size={12} />}
+            value={valueOrFallback<number>(rotation, 0)}
+            onChange={setRotation}
+            suffix='°'
+            mixed={isMixed(rotation)}
+            mixedDetails={popover('rotation')}
+          />
+          <div className='flex items-center gap-0.5'>
+            <FlipButton
+              onClick={toggleFlipHorizontal}
+              title='Flip horizontal'
+              icon={<FlipHorizontal2 size={14} />}
+            />
+            <FlipButton
+              onClick={toggleFlipVertical}
+              title='Flip vertical'
+              icon={<FlipVertical2 size={14} />}
+            />
+          </div>
         </Properties.Grid>
-        <PropertyInput label={<RotateCw size={12} />} value={rotation} onChange={setRotation} suffix='°' />
-      </Properties.Stack>
-    </Properties.Section>
+      </Properties.Section>
+      <Properties.Section label='Layout'>
+        <Properties.Stack>
+          {supportsAutoLayout && (
+            <div className='mb-2'>
+              <AutoLayoutModeSelector ids={layoutModeIds} />
+            </div>
+          )}
+          <div className={supportsAutoLayout ? 'mb-2' : undefined}>
+            <Properties.Grid>
+              <PropertyInput
+                nodeId={firstId}
+                target={{ kind: 'transform', field: 'width' }}
+                label={wLabel}
+                value={valueOrFallback<number>(width, 0)}
+                onChange={setWidth}
+                readOnly={isLineOrArrow}
+                min={1}
+                mixed={isMixed(width)}
+                mixedDetails={popover('width')}
+              />
+              <PropertyInput
+                nodeId={firstId}
+                target={{ kind: 'transform', field: 'height' }}
+                label={hLabel}
+                value={valueOrFallback<number>(height, 0)}
+                onChange={setHeight}
+                readOnly={isLineOrArrow}
+                min={1}
+                mixed={isMixed(height)}
+                mixedDetails={popover('height')}
+              />
+            </Properties.Grid>
+          </div>
+          {supportsAutoLayout && <AutoLayoutDetails ids={layoutModeIds} />}
+        </Properties.Stack>
+      </Properties.Section>
+    </>
   );
 }

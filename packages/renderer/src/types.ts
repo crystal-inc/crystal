@@ -2,14 +2,6 @@
 import type { BaseNode, NodeComponents, OptionalComponentKey } from '@repo/engine/nodes';
 import type { ViewportState } from '@repo/engine/geometry';
 import type { SceneGraphLike, CollectionKey, CollectionItem } from '@repo/engine/scene';
-import type { RGBA } from '@repo/paint';
-
-export interface PendingImage {
-  file: File;
-  dataURL: string;
-  width: number;
-  height: number;
-}
 
 export type InteractionMode = 'select' | 'draw' | 'pan' | 'hand' | 'eyedropper' | 'pathEdit';
 
@@ -34,7 +26,7 @@ export interface CanvasStateProvider {
 
   // Other reads
   getViewport(): ViewportState;
-  getActiveTool(): { activeTool: string; activeSubTool: string; pendingImage: PendingImage | null };
+  getActiveTool(): { activeTool: string; activeSubTool: string };
   getTheme(): {
     theme: 'light' | 'dark';
     dotColor: number;
@@ -122,7 +114,6 @@ export interface CanvasStateProvider {
   setViewport(viewport: Partial<ViewportState>): void;
   setActiveTool(tool: string): void;
   setActiveSubTool(tool: string, subTool: string): void;
-  setPendingImage(image: PendingImage | null): void;
   setCursor(cursor: string | null): void;
   // Page mutations
   setActivePage(pageId: string): void;
@@ -148,10 +139,6 @@ export interface CanvasStateProvider {
 
   // Observation
   subscribe(listener: () => void): () => void;
-
-  // Eyedropper
-  startEyedropper?(onPick: (color: RGBA) => void, onCancel: () => void): void;
-  stopEyedropper?(): void;
 
   // Variables
   getVariableStore?(): { getVersion(): number } | null;

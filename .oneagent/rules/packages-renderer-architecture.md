@@ -56,6 +56,7 @@ src/
 │   ├── RenderingLayer.ts
 │   ├── NodeSyncRenderer.ts     — mirrors scene graph → shapes
 │   ├── SelectionRenderer.ts
+│   ├── ContainerLabelRenderer.ts — screen-space horizontal labels above frame/section/component-set bounds (selection-aware color, hover dim, ellipsis truncation, collision avoidance)
 │   ├── BackgroundRenderer.ts
 │   ├── CornerRadiusRenderer.ts
 │   ├── MarqueeRenderer.ts
@@ -253,14 +254,18 @@ ComponentSets are inert containers (skipped by hit testing and snap targets) but
 
 ## SectionShape
 
-`SectionShape` (`shapes/SectionShape.ts`) renders a section node as a plain filled rect — no clip mask, because sections never clip their children (`clipContent` is always `false`). It attaches a container label above the bounding box and renders the section's stroke with proper inset handling.
+`SectionShape` (`shapes/SectionShape.ts`) renders a section node as a plain filled rect — no clip mask, because sections never clip their children (`clipContent` is always `false`). The section's stroke is drawn with proper inset handling. The container label above the bounding box is owned by `ContainerLabelRenderer` (see below), not by the shape itself.
 
-Label helpers shared by `FrameShape` and `SectionShape` (in `shapes/helpers.ts`):
+## Container labels
 
-- `attachContainerLabel(parent, node) → Text` — creates a `Text` node positioned `CONTAINER_LABEL_OFFSET_Y` above the shape, adds it to the parent container, and returns a reference for subsequent syncing.
-- `syncContainerLabel(label, node)` — updates the label text and visibility from current node state (hidden on `componentSet` nodes).
+Frame, section, and component-set nodes show a text label above their bounding box. Labels are owned by `ContainerLabelRenderer` (in the UI layer) — **not** by the shapes that render the node body. The renderer maintains a pool of one `Text` per eligible node, computes a screen-space anchor above the rotated top-left corner each frame, and applies:
 
-The label constants `CONTAINER_LABEL_OFFSET_Y`, `CONTAINER_LABEL_FONT_SIZE`, `CONTAINER_LABEL_COLOR` in `config.ts` are shared between Frame and Section labels.
+- **Font size** read from `getDisplayConfig(node).containerLabelFontSizePx` — per-type override lives in the engine's `typeConfig`, so a future node type can pick its own size without touching the renderer.
+- **Color** — `CONTAINER_LABEL_COLOR_LIGHT` / `CONTAINER_LABEL_COLOR_DARK` from `config.ts`, switched by the active theme; selected nodes use the theme's `selectionColor`; hovered (but unselected) nodes dim to `CONTAINER_LABEL_HOVER_ALPHA`.
+- **Truncation** — ellipsis when the available width above the node falls below the rendered text width; nodes whose available width is below `CONTAINER_LABEL_MIN_WIDTH_PX` are hidden entirely.
+- **Collision avoidance** — labels are placed largest-area first; any label whose bounding box overlaps a previously placed one is hidden.
+
+`BaseShape.isViewportScaleDependent()` (still on the base class) is consulted by `NodeSyncRenderer` to know which shapes need a redraw when the viewport zoom changes — `SliceShape` opts in for its screen-stable dashed outline. The old per-shape `setLabelSelected` override is gone: label selection state is read from the selection store directly by `ContainerLabelRenderer`.
 
 ## Hit-testing and visual bounds
 

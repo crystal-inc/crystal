@@ -53,20 +53,21 @@ import {
   SYS_PARENT_ID,
   SYS_TYPE,
   SYS_VERSION,
+  TEXT_AUTO_RESIZE,
+  TEXT_DOC,
+  TEXT_HANGING_LIST,
+  TEXT_HANGING_PUNCTUATION,
+  TEXT_LEADING_TRIM,
+  TEXT_MAX_LINES,
+  TEXT_TRUNCATION,
+  TEXT_VERTICAL_ALIGN,
+  TRANSFORM_FLIP_HORIZONTAL,
   TRANSFORM_HEIGHT,
   TRANSFORM_ROTATION,
   TRANSFORM_WIDTH,
   TRANSFORM_X,
   TRANSFORM_Y,
   componentPrefixOf,
-  TEXT_AUTO_RESIZE,
-  TEXT_VERTICAL_ALIGN,
-  TEXT_TRUNCATION,
-  TEXT_MAX_LINES,
-  TEXT_LEADING_TRIM,
-  TEXT_HANGING_PUNCTUATION,
-  TEXT_HANGING_LIST,
-  TEXT_DOC,
 } from './keys';
 import type {
   ArrowheadComponent,
@@ -1040,6 +1041,7 @@ function writeTransform(
   yNode.set(TRANSFORM_WIDTH, r.width);
   yNode.set(TRANSFORM_HEIGHT, r.height);
   yNode.set(TRANSFORM_ROTATION, r.rotation);
+  yNode.set(TRANSFORM_FLIP_HORIZONTAL, r.flipHorizontal ?? false);
 }
 
 function writeAppearance(
@@ -1177,6 +1179,7 @@ function writeTransformPartial(
   if (r.width !== undefined) yNode.set(TRANSFORM_WIDTH, r.width);
   if (r.height !== undefined) yNode.set(TRANSFORM_HEIGHT, r.height);
   if (r.rotation !== undefined) yNode.set(TRANSFORM_ROTATION, r.rotation);
+  if (r.flipHorizontal !== undefined) yNode.set(TRANSFORM_FLIP_HORIZONTAL, r.flipHorizontal);
 }
 
 function writeAppearancePartial(

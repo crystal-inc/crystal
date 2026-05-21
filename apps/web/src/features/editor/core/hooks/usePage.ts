@@ -112,7 +112,9 @@ export function usePageActions() {
   };
 }
 
-/** Pages list + active page id. Re-renders on page add/remove/rename. */
+/** Pages list + active page id. Re-renders on page add/remove/rename.
+ *  Store-level validity is enforced by `attachActivePageGuard` (wired in
+ *  bootstrap) — the hook trusts the store and just reads it. */
 export function usePages() {
   const doc = useWorkspaceDoc();
   const activePageId = useActivePageStore((s) => s.activePageId);

@@ -16,6 +16,7 @@
     "./paths": "./src/paths/index.ts",
     "./scene": "./src/scene/index.ts",
     "./snapping": "./src/snapping/index.ts",
+    "./svg-import": "./src/svg-import/index.ts",
     "./testing": "./src/testing.ts",
     "./variables": "./src/variables/index.ts"
   },
@@ -43,6 +44,8 @@
     "prosemirror-model": "catalog:prosemirror",
     "prosemirror-schema-list": "catalog:prosemirror",
     "prosemirror-state": "catalog:prosemirror",
+    "svgpath": "^2.6.0",
+    "svgson": "^5.3.1",
     "y-prosemirror": "catalog:prosemirror",
     "yjs": "^13.6.30"
   }

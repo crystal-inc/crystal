@@ -7,6 +7,11 @@ import { useBootstrapWorkspace } from '@/features/editor/core/workspace/useBoots
 import { WorkspaceDocProvider } from '@/features/editor/core/workspace/WorkspaceDocContext';
 import { useNavigation } from '@/app/router';
 import { ModeSwitcher } from '@/features/variables/mode-switcher/components/ModeSwitcher';
+import { VariableManager } from '@/features/variables/manager/components/VariableManager';
+import {
+  VariableManagerVisibilityProvider,
+  useVariableManagerVisibilityValue,
+} from '@/features/variables/manager/hooks/useVariableManagerVisibility';
 
 interface PrimaryLayoutProps {
   workspaceId: string;
@@ -47,33 +52,42 @@ export function PrimaryLayout({ workspaceId }: PrimaryLayoutProps) {
   );
 }
 
-/** Inner component — only mounts after the doc is ready. */
+/** Inner component — only mounts after the doc is ready. Wraps the editor
+ *  with `VariableManagerVisibilityProvider` so BOTH panels (left + right)
+ *  can trigger the manager open/close — without this lift, only the left
+ *  panel could open it. The `<VariableManager />` itself renders here once
+ *  (it's a portal-mounted dialog, position is independent of its render
+ *  parent). */
 function PrimaryEditor() {
+  const visibility = useVariableManagerVisibilityValue();
   return (
-    <Editor.Provider>
-      <Editor.Shell>
-        <Editor.Content>
-          <Panel.Provider side="left" defaultWidth={240}>
-            <Panel.Root>
-              <PrimaryLayersPanel />
-            </Panel.Root>
-          </Panel.Provider>
-          <div className="flex flex-col flex-1 min-w-0">
-            <ModeSwitcher />
-            <div className="relative flex-1">
-              <Editor.Canvas />
+    <VariableManagerVisibilityProvider value={visibility}>
+      <Editor.Provider>
+        <Editor.Shell>
+          <Editor.Content>
+            <Panel.Provider side="left" defaultWidth={240}>
+              <Panel.Root>
+                <PrimaryLayersPanel />
+              </Panel.Root>
+            </Panel.Provider>
+            <div className="flex flex-col flex-1 min-w-0">
+              <ModeSwitcher />
+              <div className="relative flex-1">
+                <Editor.Canvas />
+              </div>
             </div>
+            <Panel.Provider side="right" defaultWidth={300}>
+              <Panel.Root>
+                <PrimaryPropertiesPanel />
+              </Panel.Root>
+            </Panel.Provider>
+          </Editor.Content>
+          <div className="fixed bottom-4 left-1/2 -translate-x-1/2 z-50 scale-110 origin-bottom">
+            <PrimaryToolbar />
           </div>
-          <Panel.Provider side="right" defaultWidth={300}>
-            <Panel.Root>
-              <PrimaryPropertiesPanel />
-            </Panel.Root>
-          </Panel.Provider>
-        </Editor.Content>
-        <div className="fixed bottom-4 left-1/2 -translate-x-1/2 z-50 scale-110 origin-bottom">
-          <PrimaryToolbar />
-        </div>
-      </Editor.Shell>
-    </Editor.Provider>
+        </Editor.Shell>
+      </Editor.Provider>
+      <VariableManager />
+    </VariableManagerVisibilityProvider>
   );
 }

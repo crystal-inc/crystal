@@ -152,7 +152,7 @@ describe('createNode("slice")', () => {
   it('creates a slice with only transform + appearance components', () => {
     const slice = createNode('slice', { transform: { x: 10, y: 20, width: 100, height: 50 } });
     expect(slice.type).toBe('slice');
-    expect(slice.name).toBe('slice');
+    expect(slice.name).toBe('Slice');
     expect(slice.components.transform).toEqual({
       x: 10, y: 20, width: 100, height: 50, rotation: 0,
     });

@@ -1,0 +1,94 @@
+import { parseSync, type INode } from 'svgson';
+import type { ParseSvgResult } from './types';
+import { resolveRootSize, buildRootFrame, parseViewBox, computeViewBoxTransform, parsePreserveAspectRatio } from './buildFrameNode';
+import { walk, type WalkContext } from './walker';
+import { createSkipReport } from './skipReport';
+import { resolveStyle, toInheritedStyle } from './styleResolver';
+import { relocalizeFrame } from './relocalizeFrame';
+import { parseStyleSheet, type StyleRule } from './styleSheet';
+
+export async function parseSvg(svgString: string): Promise<ParseSvgResult> {
+  const ast = parseSync(svgString);
+  if (ast.name !== 'svg') {
+    throw new Error(`Expected root <svg> element, got <${ast.name}>`);
+  }
+  const size = resolveRootSize(ast.attributes);
+  const root = buildRootFrame(size);
+
+  // Map viewBox coordinates → frame coordinates. When `width`/`height` differ
+  // from `viewBox`, all descendant path geometry is scaled by this transform
+  // (svgpath bakes it into vertices). Without it, content would render at its
+  // raw viewBox-coord size, leaving most of a larger frame empty.
+  const viewBox = parseViewBox(ast.attributes.viewBox);
+  const par = parsePreserveAspectRatio(ast.attributes.preserveAspectRatio);
+  const initialTransform = computeViewBoxTransform(viewBox, size, par);
+
+  const report = createSkipReport();
+
+  // Collect every `<style>` block in the tree and parse it once. Complex
+  // selectors (descendant combinators, pseudo-classes, …) are surfaced
+  // through the skip report; simple `.cls / #id / element` selectors —
+  // which is what icon exporters emit — feed the per-element resolver.
+  const stylesheet = collectStylesheet(ast, (sel) =>
+    report.add('css-complex-selector', sel),
+  );
+
+  // Seed inherited style from root <svg> presentation attributes so descendants
+  // inherit anything declared on the <svg> itself (fill / stroke / opacity /
+  // font-family / …). Same projection the walker uses for <g>.
+  const rootStyle = resolveStyle(ast.attributes, {});
+
+  const ctx: WalkContext = {
+    transform: initialTransform,
+    defs: collectDefs(ast),
+    report,
+    inheritedStyle: toInheritedStyle(rootStyle),
+    resolvingRefs: new Set(),
+    stylesheet,
+  };
+  const children = walk(ast, ctx);
+
+  // Bottom-up relocalization: each frame's transform AABB tightly encloses
+  // its children, children become local-coord-anchored. Walker emits groups
+  // with `transform: {0,0,0,0}` and absolute-coord children precisely so
+  // this single pass can compute the right bbox after text resolution.
+  // Root frame stays at its declared `width`/`height`, so we relocalize
+  // each direct child rather than the root itself.
+  for (const child of children) relocalizeFrame(child);
+
+  // Transient — caller extracts and detaches before persisting.
+  (root as { _children?: unknown })._children = children;
+
+  return {
+    tree: root,
+    skipReport: report.build(),
+  };
+}
+
+function collectDefs(node: INode): Map<string, INode> {
+  const defs = new Map<string, INode>();
+  function visit(n: INode) {
+    if (n.attributes.id) defs.set(n.attributes.id, n);
+    for (const child of n.children ?? []) visit(child);
+  }
+  visit(node);
+  return defs;
+}
+
+function collectStylesheet(
+  node: INode,
+  onComplex: (selector: string) => void,
+): readonly StyleRule[] {
+  const rules: StyleRule[] = [];
+  function visit(n: INode) {
+    if (n.name === 'style') {
+      const text = (n.children ?? [])
+        .map((c) => (c.type === 'text' || c.type === 'cdata' ? c.value : ''))
+        .join('');
+      if (text.trim()) rules.push(...parseStyleSheet(text, onComplex));
+    }
+    for (const child of n.children ?? []) visit(child);
+  }
+  visit(node);
+  return rules;
+}

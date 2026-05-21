@@ -1,0 +1,7 @@
+#!/usr/bin/env bash
+# Auto-reconciles AI submodule setup after `git merge` / `git pull` (non-rebase).
+cd "$(git rev-parse --show-toplevel)"
+. .githooks/_lib.sh
+
+ai_pointer_changed ORIG_HEAD HEAD || exit 0
+ai_reconcile

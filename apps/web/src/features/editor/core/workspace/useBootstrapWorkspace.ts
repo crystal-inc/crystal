@@ -58,18 +58,17 @@ export function useBootstrapWorkspace(workspaceId: string): BootState {
     bootstrapWorkspace(workspaceId)
       .then((boot) => {
         if (cancelled) {
-          // Race against StrictMode: a second mount is already in flight (or
-          // has published the same pooled doc). Tear down our own subscriptions
-          // but DON'T clear the currentDoc singleton — the active mount owns
-          // it now, and clearing here would leave `getCurrentDoc()` returning
-          // null even though the editor is fully alive.
+          // This bootstrap lost the StrictMode-double-mount race. Tear down
+          // its scene/page wiring and destroy its doc — but do NOT touch
+          // `setCurrentDoc`; the winning bootstrap may have already published.
           boot.dispose();
           return;
         }
+        // Winner: publish the doc to the global singleton, and remember to
+        // un-publish in our cleanup.
         setCurrentDoc(boot.doc);
         dispose = () => {
           setCurrentDoc(null);
-          useActivePageStore.getState().setActivePageId(null);
           boot.dispose();
         };
         setResult({ state: 'ready', doc: boot.doc });
@@ -118,19 +117,23 @@ async function bootstrapWorkspace(workspaceId: string): Promise<BootContext> {
 
     const sceneSync = attachActivePageScene(doc, firstPage);
     const pruningSync = attachPagesPruning(doc);
+    const activePageGuard = attachActivePageGuard(doc);
 
-    // NOTE: shared-singleton resets (setCurrentDoc(null), setActivePageId(null))
-    // are intentionally owned by the caller (useBootstrapWorkspace) and NOT
-    // touched here. Under React 19 StrictMode the first mount's bootstrap can
-    // resolve AFTER it's been cancelled and AFTER the second mount has already
-    // published the same pooled doc; nulling either singleton inside this
-    // dispose would clobber the state the active mount owns. Only per-bootstrap
-    // resources (this run's sceneSync / pruningSync / refcount) belong here.
+    // Note: `setCurrentDoc` is intentionally NOT called here. Publication of
+    // the doc to the global singleton is the hook caller's responsibility —
+    // gated by its `cancelled` flag — so a StrictMode-double-mount race
+    // can't have the loser's cleanup null out the winner's published doc.
+    // The same race-protection applies to `setActivePageId` (set above to the
+    // first page) — we deliberately leave per-doc state owned by whichever
+    // bootstrap wins; only sceneSync/pruningSync/activePageGuard, which were
+    // wired up in THIS bootstrap, are torn down here.
     return {
       doc,
       dispose: () => {
         sceneSync();
         pruningSync();
+        activePageGuard();
+        useActivePageStore.getState().setActivePageId(null);
         // Fire-and-forget: IDB teardown is async but we don't need to block
         // the effect cleanup on it.
         doc.destroy().catch((err) =>
@@ -232,4 +235,23 @@ function attachPagesPruning(doc: WorkspaceDoc): () => void {
     for (const unsub of pruningByPageId.values()) unsub();
     pruningByPageId.clear();
   };
+}
+
+/**
+ * Keep `useActivePageStore.activePageId` valid against the doc's live page
+ * list. Fires on any page add/remove: if the stored id no longer points at a
+ * real page (multiplayer deletion, undo bringing back a removal, etc.), falls
+ * back to the first available page. Centralizes the self-correcting logic
+ * here so consumers can read the store directly without each one having to
+ * defend against staleness via useEffect.
+ */
+function attachActivePageGuard(doc: WorkspaceDoc): () => void {
+  return doc.subscribePages(() => {
+    const pages = doc.getPages();
+    const { activePageId, setActivePageId } = useActivePageStore.getState();
+    const isValid = activePageId !== null && pages.some((p) => p.id === activePageId);
+    if (isValid) return;
+    const fallback = pages[0]?.id ?? null;
+    if (fallback !== activePageId) setActivePageId(fallback);
+  });
 }

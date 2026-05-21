@@ -3,9 +3,8 @@ import { Container, Graphics } from 'pixi.js';
 import type { EngineContext } from '../core/EnginePlugin';
 import { BaseRenderer } from './RenderingLayer';
 import type { DirtyFlags } from '../types';
-import type { Point, HandlePosition } from '@repo/engine/geometry';
-import type { BaseNode } from '@repo/engine/nodes';
-import { hasComponent, shouldHideSelectionHandles } from '@repo/engine/nodes';
+import { computeCombinedBounds, type Point, type HandlePosition } from '@repo/engine/geometry';
+import { hasComponent, shouldHideSelectionHandles, type BaseNode } from '@repo/engine/nodes';
 import type { SceneGraphLike } from '@repo/engine/scene';
 import {
   SELECTION_HANDLE_SIZE,
@@ -35,6 +34,13 @@ export class SelectionRenderer extends BaseRenderer {
   readonly name = 'selection';
   readonly container = new Container();
   private boundaryGraphics!: Graphics;
+  /**
+   * Dedicated Graphics for the multi-selection combined bounding box.
+   * Separate from `boundaryGraphics` so the per-node outlines (drawn lighter)
+   * and the combined bbox (drawn at full alpha) keep independent styling, and
+   * so tests can assert the combined-bbox rect in isolation.
+   */
+  private combinedBoxGraphics!: Graphics;
   private handleGraphics!: Graphics;
   private sizeLabel!: SizeLabel;
   private handles: HandleInfo[] = [];
@@ -44,10 +50,12 @@ export class SelectionRenderer extends BaseRenderer {
   init(context: EngineContext): void {
     super.init(context);
     this.boundaryGraphics = new Graphics();
+    this.combinedBoxGraphics = new Graphics();
     this.handleGraphics = new Graphics();
     this.sizeLabel = new SizeLabel();
     this.sizeLabel.init(context);
     this.container.addChild(this.boundaryGraphics);
+    this.container.addChild(this.combinedBoxGraphics);
     this.container.addChild(this.handleGraphics);
     this.container.addChild(this.sizeLabel.graphics);
     this.container.addChild(this.sizeLabel.text);
@@ -61,6 +69,7 @@ export class SelectionRenderer extends BaseRenderer {
 
   update(_dirty: DirtyFlags): void {
     this.boundaryGraphics.clear();
+    this.combinedBoxGraphics.clear();
     this.handleGraphics.clear();
     this.sizeLabel.hide();
     this.handles = [];
@@ -201,9 +210,20 @@ export class SelectionRenderer extends BaseRenderer {
     viewport: { x: number; y: number; scale: number },
     selectionColor: number,
   ): void {
-    // Compute effective AABB in world space, using presence overrides where
-    // applicable. Each per-node outline is drawn from the same effective data
-    // so selection stays in sync with NodeSyncRenderer during gestures.
+    // Two passes:
+    //   1) per-node light outlines — uses effective (presence-aware) transforms
+    //      so each outline tracks NodeSyncRenderer during gestures. While a
+    //      gesture is live, we also accumulate a world-space AABB from the
+    //      same rotated corners so the combined bbox tracks the live drag.
+    //   2) combined bbox + handles + size label — drawn into combinedBoxGraphics
+    //      (separate Graphics instance) so the multi-bbox stays decoupled from
+    //      the per-node strokes.
+    //
+    // When no node has a presence override, we fall back to the engine's
+    // `computeCombinedBounds(graph, ids)` so the math is sourced from the same
+    // place align/distribute and TransformInteraction use — a single source of
+    // truth for "what the multi-bbox is".
+    const presenceActive = this.context.presence.getLocalPresence() !== null;
     let worldMinX = Infinity, worldMinY = Infinity, worldMaxX = -Infinity, worldMaxY = -Infinity;
 
     for (const id of selectedIds) {
@@ -225,37 +245,47 @@ export class SelectionRenderer extends BaseRenderer {
         this.boundaryGraphics.lineTo(corners[i]!.x, corners[i]!.y);
       }
       this.boundaryGraphics.closePath();
-      this.boundaryGraphics.stroke({ color: selectionColor, width: 1 });
+      // Per-node outlines drawn lighter than the combined bbox so the
+      // combined bbox reads as the primary selection chrome.
+      this.boundaryGraphics.stroke({ color: selectionColor, width: 1, alpha: 0.5 });
 
-      // Accumulate world-space AABB from the same rotated corners.
-      const cosA = Math.cos(rad);
-      const sinA = Math.sin(rad);
-      const hw = width / 2;
-      const hh = height / 2;
-      const wcx = world.x + width / 2;
-      const wcy = world.y + height / 2;
-      const worldCorners: Point[] = [
-        { x: wcx + (-hw) * cosA - (-hh) * sinA, y: wcy + (-hw) * sinA + (-hh) * cosA },
-        { x: wcx + hw * cosA - (-hh) * sinA, y: wcy + hw * sinA + (-hh) * cosA },
-        { x: wcx + hw * cosA - hh * sinA, y: wcy + hw * sinA + hh * cosA },
-        { x: wcx + (-hw) * cosA - hh * sinA, y: wcy + (-hw) * sinA + hh * cosA },
-      ];
-      for (const c of worldCorners) {
-        if (c.x < worldMinX) worldMinX = c.x;
-        if (c.y < worldMinY) worldMinY = c.y;
-        if (c.x > worldMaxX) worldMaxX = c.x;
-        if (c.y > worldMaxY) worldMaxY = c.y;
+      if (presenceActive) {
+        // Accumulate world-space AABB from the same rotated corners so the
+        // combined bbox tracks live presence overrides during gestures.
+        const cosA = Math.cos(rad);
+        const sinA = Math.sin(rad);
+        const hw = width / 2;
+        const hh = height / 2;
+        const wcx = world.x + width / 2;
+        const wcy = world.y + height / 2;
+        const worldCorners: Point[] = [
+          { x: wcx + (-hw) * cosA - (-hh) * sinA, y: wcy + (-hw) * sinA + (-hh) * cosA },
+          { x: wcx + hw * cosA - (-hh) * sinA, y: wcy + hw * sinA + (-hh) * cosA },
+          { x: wcx + hw * cosA - hh * sinA, y: wcy + hw * sinA + hh * cosA },
+          { x: wcx + (-hw) * cosA - hh * sinA, y: wcy + (-hw) * sinA + hh * cosA },
+        ];
+        for (const c of worldCorners) {
+          if (c.x < worldMinX) worldMinX = c.x;
+          if (c.y < worldMinY) worldMinY = c.y;
+          if (c.x > worldMaxX) worldMaxX = c.x;
+          if (c.y > worldMaxY) worldMaxY = c.y;
+        }
       }
     }
 
-    const bounds = { x: worldMinX, y: worldMinY, width: worldMaxX - worldMinX, height: worldMaxY - worldMinY };
+    const bounds = presenceActive
+      ? { x: worldMinX, y: worldMinY, width: worldMaxX - worldMinX, height: worldMaxY - worldMinY }
+      : computeCombinedBounds(graph, selectedIds);
+
+    if (!Number.isFinite(bounds.x) || !Number.isFinite(bounds.y)) return;
+
     const sx = bounds.x * viewport.scale + viewport.x;
     const sy = bounds.y * viewport.scale + viewport.y;
     const sw = bounds.width * viewport.scale;
     const sh = bounds.height * viewport.scale;
 
-    this.boundaryGraphics.rect(sx, sy, sw, sh);
-    this.boundaryGraphics.stroke({ color: selectionColor, width: 1, alpha: 0.5 });
+    this.combinedBoxGraphics.rect(sx, sy, sw, sh);
+    this.combinedBoxGraphics.stroke({ color: selectionColor, width: 1 });
 
     const corners: [Point, Point, Point, Point] = [
       { x: sx, y: sy },
