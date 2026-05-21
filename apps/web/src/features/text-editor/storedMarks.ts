@@ -4,9 +4,11 @@ import type { TextPreset } from '@repo/engine/nodes';
 
 function presetLineHeightToMarkValue(lh: TextPreset['runs']['lineHeight']): LineHeightValue {
   if (lh === 'auto') return { unit: 'auto' };
-  // Preset value is interpreted as an absolute multiplier of fontSize today;
-  // engine moves to typed unit objects — pass through as px (single source
-  // of truth for unit semantics lives in the renderer, stage 2).
+  // Numeric preset lineHeight is absolute pixels (matches Figma's convention
+  // and the renderer's `resolveLineHeight({ unit: 'px', value }) → value`).
+  // If presets ever need percent / multiplier semantics they'd land here as
+  // their own `unit: 'percent'` branch — kept as a separate tag rather than
+  // overloading the px branch.
   return { unit: 'px', value: lh };
 }
 
