@@ -113,14 +113,74 @@ export class GhostContainer {
     const app = this.bridge.getPixiApp();
     if (!app) return;
     const snap = this.draft.snapshot();
+
+    // Group virtual children by draft parent so we can do one layout pass per parent.
+    const byParent = new Map<string, string[]>();
     for (const [realId, parentId] of snap.virtualParents) {
       if (parentId === null) continue;
-      const realShape = this.bridge.getShape(realId)?.container;
-      if (!realShape) continue;
-      const mirror = makeMirrorSprite({ app, realShapeContainer: realShape });
-      const parentContainer = this.shapeMap.get(parentId) ?? this.root;
-      parentContainer.addChild(mirror);
-      this.mirrorMap.set(realId, mirror);
+      if (!byParent.has(parentId)) byParent.set(parentId, []);
+      byParent.get(parentId)!.push(realId);
+    }
+
+    for (const [parentId, realIds] of byParent) {
+      const parentContainer = this.shapeMap.get(parentId);
+
+      if (!parentContainer) {
+        // No draft shape for this parent — render mirrors at world position under root.
+        for (const realId of realIds) {
+          const realShape = this.bridge.getShape(realId)?.container;
+          if (!realShape) continue;
+          const mirror = makeMirrorSprite({ app, realShapeContainer: realShape });
+          this.root.addChild(mirror);
+          this.mirrorMap.set(realId, mirror);
+        }
+        continue;
+      }
+
+      // Parent IS a draft container — check for layout config.
+      const draftParentNode = snap.nodes.get(parentId)?.node;
+      const layout = draftParentNode?.components.children?.layout ?? null;
+
+      if (!layout) {
+        // No layout config — place mirrors at world-minus-parent-world (local coords).
+        for (const realId of realIds) {
+          const realShape = this.bridge.getShape(realId)?.container;
+          if (!realShape) continue;
+          const mirror = makeMirrorSprite({ app, realShapeContainer: realShape, parentContainer });
+          parentContainer.addChild(mirror);
+          this.mirrorMap.set(realId, mirror);
+        }
+        continue;
+      }
+
+      // Layout config present — compute laid-out positions and apply them.
+      if (!this.getRealNode || !draftParentNode) continue;
+
+      const childInputs: engine.LayoutChildInput[] = [];
+      for (const realId of realIds) {
+        const realNode = this.getRealNode(realId);
+        if (!realNode) continue;
+        childInputs.push({
+          id: realId,
+          transform: realNode.components.transform,
+          layoutChild: realNode.components.layoutChild,
+        });
+      }
+      if (childInputs.length === 0) continue;
+
+      const results = engine.computeLayout(draftParentNode.components.transform, layout, childInputs);
+
+      for (const realId of realIds) {
+        const realShape = this.bridge.getShape(realId)?.container;
+        if (!realShape) continue;
+        const mirror = makeMirrorSprite({ app, realShapeContainer: realShape });
+        const result = results.get(realId);
+        if (result) {
+          mirror.position.set(result.x, result.y);
+        }
+        parentContainer.addChild(mirror);
+        this.mirrorMap.set(realId, mirror);
+      }
     }
   }
 
