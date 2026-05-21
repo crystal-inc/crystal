@@ -11,7 +11,9 @@ import { FONT_LIST } from '@/features/editor/core/fonts/fontList';
 import { useNodeVariableBindings, useDetachOnEdit } from '@/features/variables/shared/hooks';
 import { getBindingForTarget } from '@/features/variables/shared/domain';
 import { VariableBindTrigger } from '@/features/variables/shared/components/VariableBindTrigger';
+import { valueOrFallback } from '@/features/editor/core/utils/mixed';
 import type { BindingTarget } from '@repo/engine/variables';
+import type { TextComponent } from '@repo/engine/nodes';
 
 const TEXT_DECORATION_OPTIONS = [
   { value: 'none', label: 'None' },
@@ -47,55 +49,63 @@ const WEIGHT_OPTIONS = [
 const LINE_HEIGHT_TARGET: BindingTarget = { kind: 'text', field: 'lineHeight' };
 
 /** Displays font family, size, weight, and line height inputs for a text node. */
-export function TextInputs({ nodeId }: { nodeId: string }) {
+export function TextInputs({ ids }: { ids: readonly string[] }) {
   const {
     exists, fontFamily, fontSize, fontWeight, lineHeight, textAlign, verticalAlign, autoResize,
     letterSpacing, paragraphSpacing, textDecoration, textTransform,
     setFontFamily, setFontSize, setFontWeight, setLineHeight, setTextAlign, setVerticalAlign, setAutoResize,
     setLetterSpacing, setParagraphSpacing, setTextDecoration, setTextTransform,
-  } = useText(nodeId);
-  const bindings = useNodeVariableBindings(nodeId);
-  const detach = useDetachOnEdit(nodeId);
+  } = useText(ids);
+  const nodeId = ids.length === 1 ? ids[0] : undefined;
+  const bindings = useNodeVariableBindings(nodeId ?? '');
+  const detach = useDetachOnEdit(nodeId ?? '');
+  const concreteFontFamily = valueOrFallback<string>(fontFamily, '');
   const weightOptions = useMemo(() => {
-    const entry = FONT_LIST.find((f) => f.family === fontFamily);
+    const entry = FONT_LIST.find((f) => f.family === concreteFontFamily);
     if (!entry) return WEIGHT_OPTIONS;
     return WEIGHT_OPTIONS.filter((w) => entry.weights.includes(Number(w.value)));
-  }, [fontFamily]);
+  }, [concreteFontFamily]);
 
   if (!exists) return null;
 
   return (
     <Properties.Section label="Text">
       <Properties.Stack>
-        <FontPicker value={fontFamily} onChange={setFontFamily} />
+        <FontPicker value={concreteFontFamily} onChange={setFontFamily} />
         <Properties.Grid>
           <PropertyInput
             nodeId={nodeId}
             target={{ kind: 'text', field: 'fontSize' }}
             label="Size"
-            value={fontSize}
+            value={valueOrFallback<number>(fontSize, 16)}
             onChange={setFontSize}
             min={1}
           />
           <Select
-            value={String(fontWeight)}
+            value={String(valueOrFallback<number>(fontWeight, 400))}
             onChange={(v) => setFontWeight(Number(v))}
             options={weightOptions}
           />
         </Properties.Grid>
         <InputRow className="group">
           <LineHeightInput
-            lineHeight={lineHeight}
+            lineHeight={valueOrFallback<number | 'auto'>(lineHeight, 'auto')}
             onCommit={(next) => {
-              detach(LINE_HEIGHT_TARGET);
+              if (nodeId) detach(LINE_HEIGHT_TARGET);
               setLineHeight(next);
             }}
           />
-          <VariableBindTrigger nodeId={nodeId} target={LINE_HEIGHT_TARGET} binding={getBindingForTarget(bindings, LINE_HEIGHT_TARGET)} />
+          {nodeId && (
+            <VariableBindTrigger
+              nodeId={nodeId}
+              target={LINE_HEIGHT_TARGET}
+              binding={getBindingForTarget(bindings, LINE_HEIGHT_TARGET)}
+            />
+          )}
         </InputRow>
         <TextAlignButtons
-          textAlign={textAlign}
-          verticalAlign={verticalAlign}
+          textAlign={valueOrFallback<TextComponent['textAlign']>(textAlign, 'left')}
+          verticalAlign={valueOrFallback<TextComponent['verticalAlign']>(verticalAlign, 'top')}
           onTextAlignChange={setTextAlign}
           onVerticalAlignChange={setVerticalAlign}
         />
@@ -104,32 +114,32 @@ export function TextInputs({ nodeId }: { nodeId: string }) {
             nodeId={nodeId}
             target={{ kind: 'text', field: 'letterSpacing' }}
             label="Letter"
-            value={letterSpacing}
+            value={valueOrFallback<number>(letterSpacing, 0)}
             onChange={setLetterSpacing}
           />
           <PropertyInput
             nodeId={nodeId}
             target={{ kind: 'text', field: 'paragraphSpacing' }}
             label="Paragraph"
-            value={paragraphSpacing}
+            value={valueOrFallback<number>(paragraphSpacing, 0)}
             onChange={setParagraphSpacing}
             min={0}
           />
         </Properties.Grid>
         <Properties.Grid>
           <Select
-            value={textDecoration}
+            value={valueOrFallback<'none' | 'underline' | 'strikethrough'>(textDecoration, 'none')}
             onChange={(v) => setTextDecoration(v as 'none' | 'underline' | 'strikethrough')}
             options={TEXT_DECORATION_OPTIONS}
           />
           <Select
-            value={textTransform}
+            value={valueOrFallback<'none' | 'uppercase' | 'lowercase' | 'capitalize'>(textTransform, 'none')}
             onChange={(v) => setTextTransform(v as 'none' | 'uppercase' | 'lowercase' | 'capitalize')}
             options={TEXT_TRANSFORM_OPTIONS}
           />
         </Properties.Grid>
         <Select
-          value={autoResize}
+          value={valueOrFallback<'width' | 'height' | 'fixed'>(autoResize, 'width')}
           onChange={(v) => setAutoResize(v as 'width' | 'height' | 'fixed')}
           options={AUTO_RESIZE_OPTIONS}
         />

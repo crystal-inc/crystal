@@ -4,3 +4,7 @@ export { toggleAutoLayoutFromSelection } from './toggleAutoLayoutFromSelection';
 export { createComponentFromSelection } from './createComponentFromSelection';
 export { convertNodeTypeFromSelection } from './convertNodeTypeFromSelection';
 export { createPresetFrameFromViewport } from './createPresetFrameFromViewport';
+export { alignFromSelection } from './alignFromSelection';
+export { distributeFromSelection } from './distributeFromSelection';
+export { renameFromSelection } from './renameFromSelection';
+export { moveFromSelection } from './moveFromSelection';
