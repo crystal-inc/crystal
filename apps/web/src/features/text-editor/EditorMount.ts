@@ -44,7 +44,8 @@ function injectPMStyles(): void {
   style.textContent =
     `.ProseMirror::selection,.ProseMirror *::selection{background:transparent;}` +
     `.glaze-text-selection{` +
-      `background-color:color-mix(in srgb,var(--selection) 30%,transparent);` +
+      `background-color:var(--selection);` +
+      `opacity:0.35;` +
     `}` +
     `.glaze-caret{` +
       `width:1px;` +
