@@ -11,6 +11,7 @@ export const DEFAULT_NODE_TYPE_CONFIG: NodeTypeConfig = {
     scalesDescendants: true,
     absorbsSiblingsOnPlace: false,
     unwrappable: false,
+    hoverBehavior: 'body',
   },
   geometry: {
     primitive: 'rect',
