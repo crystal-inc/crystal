@@ -7,3 +7,23 @@ export { duplicateNodes } from './duplicateNodes';
 export { insertAtWorldPoint, type InsertAtWorldPointOptions } from './insertAtWorldPoint';
 export { alignNodes, type AlignDelta, type AlignAxis, type AlignAnchor } from './alignNodes';
 export { distributeNodes, type DistributeDelta } from './distributeNodes';
+
+// Scene-mutation specifications (Operation discriminated union + Zod schema +
+// LocalScene preview interpreter).
+export type {
+  Operation,
+  NodeId,
+  InsertNodeInput,
+  MoveNodeInput,
+  WrapInContainerInput,
+  ApplyAutoLayoutInput,
+  RemoveAutoLayoutInput,
+  ToggleAutoLayoutInput,
+  CreateComponentInput,
+  CreateInstanceInput,
+  ApplyVariableInput,
+  ClearBindingInput,
+  NodeLockInput,
+} from './types';
+export { OperationSchema } from './schema';
+export { applyOpToLocalScene } from './applyOpToLocalScene';

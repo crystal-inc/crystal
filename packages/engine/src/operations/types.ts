@@ -1,0 +1,94 @@
+/**
+ * Scene-mutation operation specifications.
+ *
+ * The `Operation` discriminated union and its per-kind `*Input` shapes describe
+ * what can be done to a scene. They are engine-level concepts — usable by any
+ * consumer that needs to spec or interpret a scene mutation (bridge contracts,
+ * preview interpreters, command-bus dispatchers, …) without coupling to a
+ * specific framework or runtime.
+ *
+ * This file holds ONLY types. The Zod runtime schema mirroring this union lives
+ * next to it in `./schema.ts`.
+ */
+import type { BaseNode } from '../nodes/types';
+
+export type NodeId = string;
+
+// ── Per-kind input shapes ──────────────────────────────────────
+export interface InsertNodeInput {
+  parentId: string | null;
+  node: Partial<BaseNode> & { type: BaseNode['type'] };
+  index?: number;
+}
+
+export interface MoveNodeInput {
+  nodeId: NodeId;
+  newParentId: string | null;
+  index?: number;
+}
+
+export interface WrapInContainerInput {
+  nodeIds: readonly NodeId[];
+  type?: 'frame' | 'section';
+}
+
+export interface ApplyAutoLayoutInput {
+  nodeIds: readonly NodeId[];
+  config?: Record<string, unknown>;
+}
+
+export interface RemoveAutoLayoutInput {
+  nodeIds: readonly NodeId[];
+}
+
+export interface ToggleAutoLayoutInput {
+  nodeIds: readonly NodeId[];
+  config?: Record<string, unknown>;
+}
+
+export interface CreateComponentInput {
+  nodeIds: readonly NodeId[];
+}
+
+export interface CreateInstanceInput {
+  componentSetId: NodeId;
+  position: { x: number; y: number };
+  variantId?: NodeId;
+}
+
+export interface ApplyVariableInput {
+  nodeId: NodeId;
+  variablePath: string;
+  variableSetId: string;
+  target?: { kind: 'transform' | 'fill' | 'stroke' | 'cornerRadius' | string; field?: string };
+}
+
+export interface ClearBindingInput {
+  nodeId: NodeId;
+  target: { kind: string; field?: string };
+}
+
+/** Shared by `setEscapeLock` / `setEnterLock` — the locked node and the frame
+ *  parent that holds the lock. */
+export interface NodeLockInput {
+  nodeId: NodeId;
+  parentId: NodeId;
+}
+
+// ── Generic op envelope (for dispatch / agent mode) ────────────
+export type Operation =
+  | { kind: 'insertNode'; input: InsertNodeInput }
+  | { kind: 'moveNode'; input: MoveNodeInput }
+  | { kind: 'wrapInContainer'; input: WrapInContainerInput }
+  | { kind: 'applyAutoLayout'; input: ApplyAutoLayoutInput }
+  | { kind: 'removeAutoLayout'; input: RemoveAutoLayoutInput }
+  | { kind: 'toggleAutoLayout'; input: ToggleAutoLayoutInput }
+  | { kind: 'setEscapeLock'; input: NodeLockInput }
+  | { kind: 'setEnterLock'; input: NodeLockInput }
+  | { kind: 'clearLocks'; input: { nodeId: NodeId } }
+  | { kind: 'createComponent'; input: CreateComponentInput }
+  | { kind: 'addVariant'; input: { setId: NodeId } }
+  | { kind: 'createInstance'; input: CreateInstanceInput }
+  | { kind: 'detachInstance'; input: { instanceId: NodeId } }
+  | { kind: 'applyVariable'; input: ApplyVariableInput }
+  | { kind: 'clearVariableBinding'; input: ClearBindingInput };
