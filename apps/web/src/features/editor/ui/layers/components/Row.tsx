@@ -1,5 +1,6 @@
 import { ChevronDown, Square, Component, Diamond, type LucideIcon, type LucideProps } from 'lucide-react';
 import { useSceneActions } from '@/features/editor/core/hooks'
+import { focusNodes } from '@/features/editor/core/operations/interactive'
 import { requireGraph } from '@/features/editor/core/stores/scene'
 import { useSelectionStore } from '@/features/editor/core/stores/selection'
 import { useLayersContext } from '../context/LayersContext'
@@ -93,7 +94,14 @@ export function LayersRow({ nodeId, depth, isDropTarget }: LayersRowProps) {
       {(() => {
         const { icon: Icon, props: iconProps } = getNodeIcon(node)
         return (
-          <span className={`shrink-0 ${isSelected ? '' : 'text-foreground-muted'}`}>
+          <span
+            className={`shrink-0 ${isSelected ? '' : 'text-foreground-muted'}`}
+            onPointerDown={(e) => e.stopPropagation()}
+            onDoubleClick={(e) => {
+              e.stopPropagation()
+              focusNodes([nodeId])
+            }}
+          >
             <Icon size={12} {...iconProps} />
           </span>
         )
