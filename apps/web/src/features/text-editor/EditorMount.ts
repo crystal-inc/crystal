@@ -6,6 +6,7 @@ import type * as Y from 'yjs';
 import type { TextPreset } from '@repo/engine/nodes';
 import { buildTextKeymap } from './keymap';
 import { buildPresetStoredMarks } from './storedMarks';
+import { selectionDecorationPlugin } from './selectionDecoration';
 import { textSchema } from '@repo/engine/nodes/text/schema';
 import { useEditingStore } from '@/features/editor/core/stores/editing';
 
@@ -21,16 +22,26 @@ export interface MountTextEditorOptions {
   onExit: () => void;
 }
 
-// Inject CSS once per document to suppress the browser's native
-// `::selection` highlight on the PM contenteditable. PixiJS draws the visible
-// selection band via `TextEditOverlayRenderer`; the native highlight would
-// double up over our drawn rect (and use the browser's default selection
-// colour, which clashes with the theme).
+// Inject CSS once per document for the PM contenteditable inside the editor
+// overlay. Two rules:
+//   1. Suppress the browser's native `::selection` paint — we render the
+//      selection band ourselves via `selectionDecorationPlugin`, so the
+//      native pseudo-element would double-paint over our styled span.
+//   2. Style `.glaze-text-selection` (the class added by the decoration
+//      plugin). Uses `color-mix` to give the theme's `--selection` a 30%
+//      alpha — the PixiJS-rendered glyphs underneath stay visible through
+//      the translucent band. `border-radius` rounds the corners — something
+//      `::selection` itself ignores on most browsers.
 let pmStylesInjected = false;
 function injectPMStyles(): void {
   if (pmStylesInjected || typeof document === 'undefined') return;
   const style = document.createElement('style');
-  style.textContent = `.ProseMirror::selection,.ProseMirror *::selection{background:transparent;}`;
+  style.textContent =
+    `.ProseMirror::selection,.ProseMirror *::selection{background:transparent;}` +
+    `.glaze-text-selection{` +
+      `background-color:color-mix(in srgb,var(--selection) 30%,transparent);` +
+      `border-radius:2px;` +
+    `}`;
   document.head.appendChild(style);
   pmStylesInjected = true;
 }
@@ -41,6 +52,7 @@ export function mountTextEditor(options: MountTextEditorOptions): MountedEditor 
 
   const plugins: Plugin[] = [
     ySyncPlugin(fragment),
+    selectionDecorationPlugin(),
     ...buildTextKeymap(fragment),
     keymap({
       Escape: (_state, _dispatch, view) => {
