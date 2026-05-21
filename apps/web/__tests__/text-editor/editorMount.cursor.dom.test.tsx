@@ -88,6 +88,21 @@ async function findProseMirror(): Promise<HTMLElement> {
   throw new Error('ProseMirror editable did not mount');
 }
 
+describe('EditorMount — whitespace mode matches canvas wrap behavior', () => {
+  // Auto-width / auto-both preset: canvas keeps everything on a single line
+  // (wrapWidth = Infinity in `layout.ts`). PM editable must agree, or the
+  // contenteditable wraps at the host's CSS width when the measured text
+  // overflows by a subpixel — landing `coordsAtPos` on a second PM-only line
+  // and rendering the caret at the start of the line instead of end-of-text.
+  it('auto-both preset → editable whiteSpace is "pre" (no soft wrap)', async () => {
+    const { doc } = await renderWithDoc(<TextEditorOverlay />);
+    const nodeId = await seedTextNode(doc);
+    useEditingStore.getState().enterEditing(nodeId);
+    const editable = await findProseMirror();
+    expect(getComputedStyle(editable).whiteSpace).toBe('pre');
+  });
+});
+
 describe('EditorMount — cursor + selection propagation', () => {
   it('typing updates useEditingStore.cursorPos', async () => {
     const { doc, user } = await renderWithDoc(<TextEditorOverlay />);
