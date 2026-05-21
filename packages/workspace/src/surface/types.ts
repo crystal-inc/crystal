@@ -2,11 +2,12 @@
  * WorkspaceSurface contract — what apps/web (host) exposes to plugins (@repo/ai
  * and others). Pure types, no runtime. Zero AI vocabulary.
  *
- * The surface has five fields:
+ * The surface has six fields:
  *   - events     : AsyncIterable streams of workspace deltas
  *   - reads      : current state snapshots
  *   - awareness  : keyed per-user presence (generic, not preview-specific)
  *   - actions    : typed mutation methods (single source of truth for ops)
+ *   - controls   : session-state mutators (per-user, non-collaborative)
  *   - transact   : labeled undo grouping
  *   plus a lifecycle `signal` that fires when the workspace exits.
  */
