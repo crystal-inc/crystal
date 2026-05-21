@@ -1,4 +1,5 @@
 import { useMemo } from 'react';
+import { EDIT_LABEL } from '@/features/editor/core/constants';
 import { useSceneStore, useSceneNodes } from '@/features/editor/core/stores/scene';
 import { useEditSelection } from '@/features/editor/ui/properties/hooks/useEditSelection';
 import { BLACK, type Effect } from '@repo/paint';
@@ -42,6 +43,6 @@ export function useEffects(ids: readonly string[]) {
     removeEffect: (index: number) =>
       edit('Remove effect', (id) => removeItem(id, 'effects', index)),
     updateEffect: (index: number, patch: Partial<Effect>) =>
-      edit('Edit selection: Effect', (id) => updateItem(id, 'effects', index, patch)),
+      edit(EDIT_LABEL.effect, (id) => updateItem(id, 'effects', index, patch)),
   };
 }

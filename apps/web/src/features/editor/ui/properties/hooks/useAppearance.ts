@@ -1,3 +1,4 @@
+import { EDIT_LABEL } from '@/features/editor/core/constants';
 import { useSceneStore, useSceneNodes } from '@/features/editor/core/stores/scene';
 import { useEditSelection } from '@/features/editor/ui/properties/hooks/useEditSelection';
 import { useNodeReader } from '@/features/editor/ui/properties/hooks/useNodeReader';
@@ -29,7 +30,7 @@ export function useAppearance(ids: readonly string[]) {
     exists: nodes.length > 0,
     opacity: read((n) => n.components.appearance.opacity),
     blendMode: read((n) => (n.components.appearance.blendMode ?? 'normal') as BlendMode),
-    setOpacity: (v: number) => write('Edit selection: Opacity', { opacity: v }),
-    setBlendMode: (v: BlendMode) => write('Edit selection: Blend mode', { blendMode: v }),
+    setOpacity: (v: number) => write(EDIT_LABEL.opacity, { opacity: v }),
+    setBlendMode: (v: BlendMode) => write(EDIT_LABEL.blendMode, { blendMode: v }),
   };
 }

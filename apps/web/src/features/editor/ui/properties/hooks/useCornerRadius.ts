@@ -1,4 +1,5 @@
 import { expandShorthandToCorners } from '@repo/ui-kit/inputs/parseCssShorthand';
+import { EDIT_LABEL } from '@/features/editor/core/constants';
 import { useSceneStore, useSceneNodes } from '@/features/editor/core/stores/scene';
 import { useEditSelection } from '@/features/editor/ui/properties/hooks/useEditSelection';
 import { useNodeReader } from '@/features/editor/ui/properties/hooks/useNodeReader';
@@ -72,24 +73,24 @@ export function useCornerRadius(ids: readonly string[]) {
     smoothing: typeof cs === 'number' ? cs : 0,
     toggleMode: () => {
       if (perCorner) {
-        writeRadius('Edit selection: Corner radius mode', values[0]);
+        writeRadius(EDIT_LABEL.cornerRadiusMode, values[0]);
       } else {
         const v = typeof concreteCr === 'number' ? concreteCr : 0;
-        writeRadius('Edit selection: Corner radius mode', [v, v, v, v]);
+        writeRadius(EDIT_LABEL.cornerRadiusMode, [v, v, v, v]);
       }
     },
     setUniform: (v: number) => {
-      writeRadius('Edit selection: Corner radius', v);
+      writeRadius(EDIT_LABEL.cornerRadius, v);
     },
     /** Apply a CSS-style shorthand (1/2/3/4 values). 1 value → uniform scalar;
      *  2-4 values → expanded tuple per CSS border-radius rules. */
     setShorthand: (parsed: number[]) => {
       if (parsed.length === 1) {
-        writeRadius('Edit selection: Corner radius', parsed[0]!);
+        writeRadius(EDIT_LABEL.cornerRadius, parsed[0]!);
         return;
       }
       const c = expandShorthandToCorners(parsed);
-      writeRadius('Edit selection: Corner radius', [
+      writeRadius(EDIT_LABEL.cornerRadius, [
         c.topLeft,
         c.topRight,
         c.bottomRight,
@@ -104,10 +105,10 @@ export function useCornerRadius(ids: readonly string[]) {
         number,
       ];
       next[index] = v;
-      writeRadius('Edit selection: Corner radius', next);
+      writeRadius(EDIT_LABEL.cornerRadius, next);
     },
     setSmoothing: (v: number) => {
-      writeSmoothing('Edit selection: Corner smoothing', Math.max(0, Math.min(1, v / 100)));
+      writeSmoothing(EDIT_LABEL.cornerSmoothing, Math.max(0, Math.min(1, v / 100)));
     },
   };
 }

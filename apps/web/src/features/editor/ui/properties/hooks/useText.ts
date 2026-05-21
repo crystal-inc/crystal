@@ -1,3 +1,4 @@
+import { EDIT_LABEL } from '@/features/editor/core/constants';
 import { useSceneStore, useSceneNodes } from '@/features/editor/core/stores/scene';
 import { useEditSelection } from '@/features/editor/ui/properties/hooks/useEditSelection';
 import { useNodeReader } from '@/features/editor/ui/properties/hooks/useNodeReader';
@@ -33,24 +34,24 @@ export function useText(ids: readonly string[]) {
     paragraphSpacing: read((n) => n.components.text?.paragraphSpacing ?? 0),
     textDecoration: read((n) => n.components.text?.textDecoration ?? 'none'),
     textTransform: read((n) => n.components.text?.textTransform ?? 'none'),
-    setFontFamily: (v: string) => write('Edit selection: Font family', { fontFamily: v }),
-    setFontSize: (v: number) => write('Edit selection: Font size', { fontSize: v }),
-    setFontWeight: (v: number) => write('Edit selection: Font weight', { fontWeight: v }),
+    setFontFamily: (v: string) => write(EDIT_LABEL.fontFamily, { fontFamily: v }),
+    setFontSize: (v: number) => write(EDIT_LABEL.fontSize, { fontSize: v }),
+    setFontWeight: (v: number) => write(EDIT_LABEL.fontWeight, { fontWeight: v }),
     setLineHeight: (v: number | 'auto') =>
-      write('Edit selection: Line height', { lineHeight: v }),
+      write(EDIT_LABEL.lineHeight, { lineHeight: v }),
     setTextAlign: (v: TextComponent['textAlign']) =>
-      write('Edit selection: Text align', { textAlign: v }),
+      write(EDIT_LABEL.textAlign, { textAlign: v }),
     setVerticalAlign: (v: TextComponent['verticalAlign']) =>
-      write('Edit selection: Vertical align', { verticalAlign: v }),
+      write(EDIT_LABEL.verticalAlign, { verticalAlign: v }),
     setAutoResize: (v: TextComponent['autoResize']) =>
-      write('Edit selection: Auto resize', { autoResize: v }),
+      write(EDIT_LABEL.autoResize, { autoResize: v }),
     setLetterSpacing: (v: number) =>
-      write('Edit selection: Letter spacing', { letterSpacing: v }),
+      write(EDIT_LABEL.letterSpacing, { letterSpacing: v }),
     setParagraphSpacing: (v: number) =>
-      write('Edit selection: Paragraph spacing', { paragraphSpacing: v }),
+      write(EDIT_LABEL.paragraphSpacing, { paragraphSpacing: v }),
     setTextDecoration: (v: TextComponent['textDecoration']) =>
-      write('Edit selection: Text decoration', { textDecoration: v }),
+      write(EDIT_LABEL.textDecoration, { textDecoration: v }),
     setTextTransform: (v: TextComponent['textTransform']) =>
-      write('Edit selection: Text transform', { textTransform: v }),
+      write(EDIT_LABEL.textTransform, { textTransform: v }),
   };
 }
