@@ -12,7 +12,7 @@ import { useNodeVariableBindings, useDetachOnEdit } from '@/features/variables/s
 import { getBindingForTarget } from '@/features/variables/shared/domain';
 import { VariableBindTrigger } from '@/features/variables/shared/components/VariableBindTrigger';
 import { useSceneStore } from '@/features/editor/core/stores/scene';
-import { getActiveTextEditingContext } from '@/features/text-editor/editMode';
+import { getActiveTextEditingContext } from '@/features/text-editor/activeContext';
 import { setTextAlign } from '@repo/engine/nodes/text/commands';
 import { getCurrentDoc } from '@/features/editor/core/engine/currentDoc';
 import type { BindingTarget } from '@repo/engine/variables';
