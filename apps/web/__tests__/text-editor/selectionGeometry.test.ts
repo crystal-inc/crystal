@@ -1,0 +1,259 @@
+/**
+ * Pure-function tests for the selection-overlay geometry math. No PM, no
+ * DOM — just rect arithmetic. Tests are organised by helper and cover the
+ * scenarios the production plugin runs through: empty-doc carets, ASCII
+ * runs of various widths, multi-line wraps, mark-boundary splits, RTL-ish
+ * negative coords, viewport translation, and degenerate inputs we want to
+ * fail gracefully (rather than emit zero-area or negative rects).
+ */
+import { describe, it, expect } from 'vitest';
+import {
+  computeCaretRect,
+  computeFlowingRects,
+  mergeSameLineRects,
+  type Rect,
+} from '@/features/text-editor/selectionGeometry';
+
+const ZERO_EDITABLE = { left: 0, right: 200, top: 0, width: 200 };
+const FONT_SIZE = 16;
+const LINE_H = 19.2; // fontSize * 1.2 (standard auto line-height)
+
+// ---------------------------------------------------------------------------
+// computeCaretRect — caret position derivation from PM coordsAtPos output
+// ---------------------------------------------------------------------------
+
+describe('computeCaretRect', () => {
+  it('caret at editable origin → (0, 0) with measured height', () => {
+    const r = computeCaretRect({
+      coords: { left: 10, top: 20, bottom: 20 + LINE_H },
+      editableRect: { left: 10, top: 20 },
+    });
+    expect(r).not.toBeNull();
+    expect(r!.left).toBe(0);
+    expect(r!.top).toBe(0);
+    expect(r!.height).toBeCloseTo(LINE_H, 5);
+    expect(r!.width).toBe(1);
+  });
+
+  it('caret mid-line → editable-relative x preserved', () => {
+    const r = computeCaretRect({
+      coords: { left: 10 + 48, top: 20, bottom: 20 + LINE_H },
+      editableRect: { left: 10, top: 20 },
+    });
+    expect(r!.left).toBe(48);
+  });
+
+  it('caret on second visual line → top reflects line offset', () => {
+    const r = computeCaretRect({
+      coords: { left: 10, top: 20 + LINE_H, bottom: 20 + 2 * LINE_H },
+      editableRect: { left: 10, top: 20 },
+    });
+    expect(r!.top).toBeCloseTo(LINE_H, 5);
+  });
+
+  it('NaN coords → null (skip render)', () => {
+    expect(
+      computeCaretRect({
+        coords: { left: NaN, top: 0, bottom: LINE_H },
+        editableRect: { left: 0, top: 0 },
+      }),
+    ).toBeNull();
+    expect(
+      computeCaretRect({
+        coords: { left: 0, top: NaN, bottom: LINE_H },
+        editableRect: { left: 0, top: 0 },
+      }),
+    ).toBeNull();
+  });
+
+  it('zero-height range + no fallback → null', () => {
+    const r = computeCaretRect({
+      coords: { left: 0, top: 0, bottom: 0 },
+      editableRect: { left: 0, top: 0 },
+    });
+    expect(r).toBeNull();
+  });
+
+  it('zero-height range + fallbackHeight → caret with fallback height', () => {
+    // Empty-paragraph case: PM/jsdom can return top===bottom on the
+    // freshly-mounted empty doc. Without the fallback, the caret would be
+    // invisible — caret height 0 → guard returns null.
+    const r = computeCaretRect({
+      coords: { left: 0, top: 0, bottom: 0 },
+      editableRect: { left: 0, top: 0 },
+      fallbackHeight: LINE_H,
+    });
+    expect(r).not.toBeNull();
+    expect(r!.height).toBeCloseTo(LINE_H, 5);
+    expect(r!.width).toBe(1);
+  });
+
+  it('negative measured height + fallbackHeight → fallback used', () => {
+    const r = computeCaretRect({
+      coords: { left: 5, top: 10, bottom: 8 }, // bottom < top
+      editableRect: { left: 0, top: 0 },
+      fallbackHeight: LINE_H,
+    });
+    expect(r).not.toBeNull();
+    expect(r!.height).toBeCloseTo(LINE_H, 5);
+  });
+
+  it('caret in a scrolled viewport translates correctly', () => {
+    // Editable was scrolled down 500px and right 300px (e.g. canvas pan).
+    // Caret at (worldX, worldY) yields editable-relative coords that DON'T
+    // include the viewport translation, just the offset from editable origin.
+    const r = computeCaretRect({
+      coords: { left: 320, top: 510, bottom: 510 + LINE_H },
+      editableRect: { left: 300, top: 500 },
+    });
+    expect(r!.left).toBe(20);
+    expect(r!.top).toBe(10);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// mergeSameLineRects — collapse mark-boundary splits within a line
+// ---------------------------------------------------------------------------
+
+describe('mergeSameLineRects', () => {
+  it('empty input → empty output', () => {
+    expect(mergeSameLineRects([])).toEqual([]);
+  });
+
+  it('single rect passes through', () => {
+    const r: Rect = { left: 10, top: 0, width: 50, height: LINE_H };
+    expect(mergeSameLineRects([r])).toEqual([r]);
+  });
+
+  it('two adjacent same-line rects merge to one spanning their union', () => {
+    const a: Rect = { left: 10, top: 0, width: 30, height: LINE_H };
+    const b: Rect = { left: 40, top: 0, width: 25, height: LINE_H };
+    const merged = mergeSameLineRects([a, b]);
+    expect(merged).toHaveLength(1);
+    expect(merged[0]!.left).toBe(10);
+    expect(merged[0]!.width).toBe(55); // 65 - 10
+  });
+
+  it('three rects on the same line all merge into one', () => {
+    const a: Rect = { left: 0, top: 0, width: 10, height: LINE_H };
+    const b: Rect = { left: 10, top: 0, width: 10, height: LINE_H };
+    const c: Rect = { left: 20, top: 0, width: 10, height: LINE_H };
+    const merged = mergeSameLineRects([a, b, c]);
+    expect(merged).toHaveLength(1);
+    expect(merged[0]!.width).toBe(30);
+  });
+
+  it('subpixel-different top (<1px) → still merged', () => {
+    const a: Rect = { left: 0, top: 0, width: 20, height: LINE_H };
+    const b: Rect = { left: 20, top: 0.4, width: 20, height: LINE_H };
+    expect(mergeSameLineRects([a, b])).toHaveLength(1);
+  });
+
+  it('top diff >= 1px → kept as separate lines', () => {
+    const a: Rect = { left: 0, top: 0, width: 20, height: LINE_H };
+    const b: Rect = { left: 0, top: LINE_H, width: 20, height: LINE_H };
+    expect(mergeSameLineRects([a, b])).toHaveLength(2);
+  });
+
+  it('same top but different height → kept separate (line-height mismatch)', () => {
+    const a: Rect = { left: 0, top: 0, width: 20, height: 19.2 };
+    const b: Rect = { left: 20, top: 0, width: 20, height: 24 };
+    expect(mergeSameLineRects([a, b])).toHaveLength(2);
+  });
+
+  it('out-of-order rects on same line: take min-left, max-right (union)', () => {
+    // The merge logic uses Math.min/Math.max for left/right, so order is
+    // immaterial when two rects share a line. Real browsers emit rects in
+    // document order so this case is rare in practice, but the math
+    // shouldn't depend on monotonic input.
+    const a: Rect = { left: 50, top: 0, width: 10, height: LINE_H };
+    const b: Rect = { left: 10, top: 0, width: 10, height: LINE_H };
+    const merged = mergeSameLineRects([a, b]);
+    expect(merged).toHaveLength(1);
+    expect(merged[0]!.left).toBe(10);
+    expect(merged[0]!.width).toBe(50); // 60 - 10 (a's right edge - b's left)
+  });
+
+  it('two same-line + one next-line → 2 outputs (merged + separate)', () => {
+    const a: Rect = { left: 0, top: 0, width: 20, height: LINE_H };
+    const b: Rect = { left: 20, top: 0, width: 30, height: LINE_H };
+    const c: Rect = { left: 0, top: LINE_H, width: 40, height: LINE_H };
+    const merged = mergeSameLineRects([a, b, c]);
+    expect(merged).toHaveLength(2);
+    expect(merged[0]!.width).toBe(50); // a+b merged: 0→50
+    expect(merged[1]!.left).toBe(0);
+    expect(merged[1]!.top).toBeCloseTo(LINE_H, 5);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// computeFlowingRects — first/middle/last flowing extension rules
+// ---------------------------------------------------------------------------
+
+describe('computeFlowingRects', () => {
+  it('empty input → empty output', () => {
+    expect(computeFlowingRects([], ZERO_EDITABLE)).toEqual([]);
+  });
+
+  it('single-line selection — natural bounds, no extension', () => {
+    const rect: Rect = { left: 30, top: 0, width: 60, height: LINE_H };
+    const [out] = computeFlowingRects([rect], ZERO_EDITABLE);
+    expect(out!.left).toBe(30);
+    expect(out!.width).toBe(60);
+    expect(out!.top).toBe(0);
+    expect(out!.height).toBeCloseTo(LINE_H, 5);
+  });
+
+  it('two-line selection — first extends to editable.right, last from editable.left', () => {
+    // First line: "..ello world", starts at x=30, ends at x=180 (text-end).
+    // Second line: "foo bar..", starts at x=0, ends at x=70.
+    const first: Rect = { left: 30, top: 0, width: 150, height: LINE_H };
+    const second: Rect = { left: 0, top: LINE_H, width: 70, height: LINE_H };
+    const out = computeFlowingRects([first, second], ZERO_EDITABLE);
+    expect(out).toHaveLength(2);
+    // First flows to editable.right (200): starts at 30, width = 200 - 30 = 170.
+    expect(out[0]!.left).toBe(30);
+    expect(out[0]!.width).toBe(170);
+    // Last starts at editable.left (0): ends at second.left + second.width = 70.
+    expect(out[1]!.left).toBe(0);
+    expect(out[1]!.width).toBe(70);
+  });
+
+  it('three-line selection — middle is full editable width', () => {
+    const first: Rect = { left: 30, top: 0, width: 100, height: LINE_H };
+    const middle: Rect = { left: 0, top: LINE_H, width: 180, height: LINE_H };
+    const last: Rect = { left: 0, top: 2 * LINE_H, width: 50, height: LINE_H };
+    const out = computeFlowingRects([first, middle, last], ZERO_EDITABLE);
+    expect(out).toHaveLength(3);
+    // First: 30 → editable.right = 200, so width = 170.
+    expect(out[0]!.left).toBe(30);
+    expect(out[0]!.width).toBe(170);
+    // Middle: editable.left → editable.right → width = editable.width = 200.
+    expect(out[1]!.left).toBe(0);
+    expect(out[1]!.width).toBe(200);
+    // Last: 0 → 50.
+    expect(out[2]!.left).toBe(0);
+    expect(out[2]!.width).toBe(50);
+  });
+
+  it('editable not at viewport origin — coords are translated correctly', () => {
+    const editableRect = { left: 100, right: 400, top: 50, width: 300 };
+    const rect: Rect = { left: 150, top: 60, width: 80, height: LINE_H };
+    const [out] = computeFlowingRects([rect], editableRect);
+    expect(out!.left).toBe(50); // 150 - 100
+    expect(out!.top).toBe(10); // 60 - 50
+    expect(out!.width).toBe(80);
+  });
+
+  it('selection on the very first line of a wrapped block — middle line is full width regardless of source x', () => {
+    // Browser can emit a middle-line rect that starts mid-width because the
+    // text it represents begins mid-line (e.g. continuation of a wrap).
+    // We should still extend it across the full editable.
+    const first: Rect = { left: 0, top: 0, width: 200, height: LINE_H };
+    const middle: Rect = { left: 25, top: LINE_H, width: 100, height: LINE_H };
+    const last: Rect = { left: 0, top: 2 * LINE_H, width: 30, height: LINE_H };
+    const out = computeFlowingRects([first, middle, last], ZERO_EDITABLE);
+    expect(out[1]!.left).toBe(0);
+    expect(out[1]!.width).toBe(200);
+  });
+});
