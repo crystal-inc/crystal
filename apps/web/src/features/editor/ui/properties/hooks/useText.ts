@@ -3,10 +3,10 @@ import { yXmlFragmentToProsemirrorJSON } from 'y-prosemirror';
 import { textSchema } from '@repo/engine/nodes/text/schema';
 import type { LineHeightValue, LetterSpacingValue } from '@repo/engine/nodes';
 import { useSceneNode } from '@/features/editor/core/stores/scene';
+import { MIXED, type WithMixed } from '@/features/editor/core/utils/mixed';
 import type { Node as PMNode } from 'prosemirror-model';
 
-export const MIXED = Symbol('mixed');
-export type TextFieldValue<T> = T | typeof MIXED;
+export type TextFieldValue<T> = WithMixed<T>;
 
 export interface TextHookResult {
   exists: boolean;

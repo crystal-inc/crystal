@@ -60,6 +60,9 @@ export const EDIT_LABEL = {
   paragraphSpacing: field('Paragraph spacing'),
   textDecoration: field('Text decoration'),
   textTransform: field('Text transform'),
+  textCase: field('Text case'),
+  paragraphIndent: field('Paragraph indent'),
+  color: field('Text color'),
 
   // Image
   image: field('Image'),

@@ -18,6 +18,7 @@ import type { BaseNode, NodeComponents, OptionalComponentKey } from '@repo/engin
 import type { CollectionKey, CollectionItem } from '@repo/engine/scene';
 import { applyMarkToYFragment, applyParagraphAttrToYFragment } from '@repo/engine/nodes/text/markOps';
 import { getCurrentDoc } from '@/features/editor/core/engine/currentDoc';
+import { editLabelFor } from '@/features/editor/core/constants/editLabels';
 
 export interface SceneState {
   /**
@@ -128,7 +129,7 @@ export const useSceneStore = create<SceneState>((_set, get) => ({
     const doc = getCurrentDoc();
     const node = get().graph?.getNode(nodeId);
     if (!doc || !node?.components.text) return;
-    doc.atomic('Edit text', () => {
+    doc.atomic(editLabelFor(markName), () => {
       applyMarkToYFragment(node.components.text!.doc, markName, value, options);
     }).catch((e) => console.error('Edit text failed:', e));
   },
@@ -137,7 +138,7 @@ export const useSceneStore = create<SceneState>((_set, get) => ({
     const doc = getCurrentDoc();
     const node = get().graph?.getNode(nodeId);
     if (!doc || !node?.components.text) return;
-    doc.atomic('Edit text', () => {
+    doc.atomic(editLabelFor(attrName), () => {
       applyParagraphAttrToYFragment(node.components.text!.doc, attrName, value, options);
     }).catch((e) => console.error('Edit text failed:', e));
   },

@@ -18,11 +18,27 @@ import type * as Y from 'yjs';
  * `setTextAlign` so the keymap and the property-panel alignment button share
  * one primitive (see `setTextAlign` doc comment in
  * `packages/engine/src/nodes/text/commands.ts`).
+ *
+ * `onUndo` / `onRedo` route Cmd+Z / Cmd+Shift+Z to workspace undo. The PM
+ * editor is a contentEditable, which means the global `useUndoKeyboard`
+ * listener (rooted on `window` via `useKeyDown`) skips it through the
+ * canonical `isTypingInInput` helper. Binding undo here keeps both code
+ * paths converging on the same `doc.undo.undo()` regardless of focus
+ * state.
  */
-export function buildTextKeymap(fragment: Y.XmlFragment): Plugin[] {
+export function buildTextKeymap(
+  fragment: Y.XmlFragment,
+  onUndo: () => void,
+  onRedo: () => void,
+): Plugin[] {
   const fragmentResolver = (): Y.XmlFragment => fragment;
+  const undoCommand = () => { onUndo(); return true; };
+  const redoCommand = () => { onRedo(); return true; };
   return [
     keymap({
+      'Mod-z': undoCommand,
+      'Mod-Shift-z': redoCommand,
+      'Mod-y': redoCommand,
       'Mod-b': toggleBold,
       'Mod-i': toggleItalic,
       'Mod-u': toggleUnderline,

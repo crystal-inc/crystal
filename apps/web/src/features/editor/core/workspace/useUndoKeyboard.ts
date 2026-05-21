@@ -12,19 +12,21 @@
 import type { WorkspaceDoc } from '@repo/workspace';
 import { useKeyDown } from '@repo/shared/react';
 import { useCallback } from 'react';
+import { isTypingInInput } from '@/shared/utils/keyboard';
 
+/**
+ * Installs Cmd/Ctrl+Z / Cmd/Ctrl+Shift+Z / Ctrl+Y global listeners that call
+ * `doc.undo.undo()` / `doc.undo.redo()`. Mount ONCE at the editor root.
+ *
+ * Skips every editable surface via the canonical `isTypingInInput` helper:
+ * INPUT/TEXTAREA/SELECT plus any `contentEditable`. Inside the canvas PM
+ * text editor (a contentEditable), Cmd+Z is rebound via the PM keymap
+ * (text-editor/keymap.ts) so workspace undo still fires — the keymap path
+ * runs before this listener and routes to the same `doc.undo.undo()`.
+ */
 export function useUndoKeyboard(doc: WorkspaceDoc): void {
   useKeyDown(useCallback((e: KeyboardEvent) => {
-    // Skip INPUT/TEXTAREA (panel form fields keep native undo). DO NOT skip
-    // contentEditable — the canvas PM text editor is a contentEditable but
-    // doesn't ship its own history plugin; we forward Cmd+Z to workspace
-    // undo, which batches consecutive keystrokes via Yjs UndoManager's
-    // captureTimeout (~500ms). Bypassing `isTypingInInput` here is
-    // intentional — the canonical helper skips contentEditable too.
-    const target = e.target as HTMLElement | null;
-    if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA')) {
-      return;
-    }
+    if (isTypingInInput(e.target)) return;
     const meta = e.metaKey || e.ctrlKey;
     if (!meta) return;
     if (e.key === 'z' && !e.shiftKey) {

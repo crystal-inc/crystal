@@ -1,5 +1,6 @@
 import { useMemo } from 'react';
-import { useText, MIXED, type TextFieldValue } from '../hooks/useText';
+import { useText, type TextFieldValue } from '../hooks/useText';
+import { MIXED } from '@/features/editor/core/utils/mixed';
 import { Properties } from '../index';
 import { PropertyInput } from '../inputs';
 import { Select } from '@repo/ui-kit/inputs/Select';
@@ -7,6 +8,7 @@ import { InputRow } from '@repo/ui-kit/inputs/InputRow';
 import { TextAlignButtons } from './TextAlignButtons';
 import { FontPicker } from '../fonts/FontPicker';
 import { FONT_LIST } from '@/features/editor/core/fonts/fontList';
+import { EDIT_LABEL } from '@/features/editor/core/constants';
 import { useNodeVariableBindings, useDetachOnEdit } from '@/features/variables/shared/hooks';
 import { getBindingForTarget } from '@/features/variables/shared/domain';
 import { VariableBindTrigger } from '@/features/variables/shared/components/VariableBindTrigger';
@@ -157,7 +159,7 @@ export function TextInputs({ nodeId }: { nodeId: string }) {
             if (ctx) {
               const doc = getCurrentDoc();
               if (doc) {
-                doc.atomic('Edit text', () => {
+                doc.atomic(EDIT_LABEL.textAlign, () => {
                   setTextAlign(() => ctx.fragment, v)(
                     ctx.view.state,
                     ctx.view.dispatch,

@@ -21,6 +21,8 @@ interface TextEditModeState {
     preset: TextPreset,
     autoResize: 'fixed' | 'auto-height' | 'auto-width' | 'auto-both',
     onExit: () => void,
+    onUndo: () => void,
+    onRedo: () => void,
   ): void;
 
   unmount(): void;
@@ -31,11 +33,11 @@ export const useTextEditMode = create<TextEditModeState>((set, get) => ({
   editingNodeId: null,
   pendingFocusRaf: null,
 
-  mount(nodeId, hostElement, fragment, preset, autoResize, onExit) {
+  mount(nodeId, hostElement, fragment, preset, autoResize, onExit, onUndo, onRedo) {
     // Clean up any previously mounted editor first (also cancels any pending RAF).
     get().unmount();
 
-    const editor = mountTextEditor({ fragment, preset, autoResize, hostElement, onExit });
+    const editor = mountTextEditor({ fragment, preset, autoResize, hostElement, onExit, onUndo, onRedo });
     setActiveTextEditingContext({ view: editor.view, fragment });
 
     // Cancel any leftover RAF before scheduling a new one (defensive — unmount
