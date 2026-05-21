@@ -1,7 +1,7 @@
 import type { SceneGraphLike } from '../scene/SceneGraphLike';
 import type { BaseNode } from '../nodes/types';
 import { createNode } from '../nodes/factory';
-import { deepCloneSubtree } from '../scene/componentHelpers';
+import { deepCloneSubtree, isComponentSetVariant } from '../scene/componentHelpers';
 
 /**
  * Duplicate one or more nodes in the scene.
@@ -32,13 +32,6 @@ export function duplicateNodes(graph: SceneGraphLike, nodeIds: readonly string[]
     if (newRootId) newRootIds.push(newRootId);
   }
   return newRootIds;
-}
-
-function isComponentSetVariant(graph: SceneGraphLike, node: BaseNode): boolean {
-  if (!node.components.component) return false;
-  if (!node.parentId) return false;
-  const parent = graph.getNode(node.parentId);
-  return !!parent?.components.componentSet;
 }
 
 function duplicateVariantAsInstance(graph: SceneGraphLike, variant: BaseNode): string | null {
