@@ -29,9 +29,12 @@ export class LocalScene {
   private readonly indices = new Map<NodeId, string>();
   private readonly standaloneReorders = new Set<NodeId>();
   private readonly subscribers = new Set<() => void>();
+  private readonly mainScene: SceneGraphLike;
   private enabled = true;
 
-  constructor(private readonly mainScene: SceneGraphLike) {}
+  constructor(mainScene: SceneGraphLike) {
+    this.mainScene = mainScene;
+  }
 
   // ─── 1. Ghost CRUD ────────────────────────────────────────────────────────
 
