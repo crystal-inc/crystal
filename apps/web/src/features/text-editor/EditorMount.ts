@@ -21,18 +21,16 @@ export interface MountTextEditorOptions {
   onExit: () => void;
 }
 
-// Inject CSS once per document to style the browser's native `::selection`
-// highlight on the PM contenteditable with our theme color. The native
-// pseudo-element renders at the exact DOM-text position (which matches the
-// PixiJS-rendered glyphs in practice because PM uses Canvas-measured fonts
-// the same library does for rendering), so we let the browser paint the
-// selection band and only override the color to match `--selection`.
+// Inject CSS once per document to suppress the browser's native
+// `::selection` highlight on the PM contenteditable. PixiJS draws the visible
+// selection band via `TextEditOverlayRenderer`; the native highlight would
+// double up over our drawn rect (and use the browser's default selection
+// colour, which clashes with the theme).
 let pmStylesInjected = false;
 function injectPMStyles(): void {
   if (pmStylesInjected || typeof document === 'undefined') return;
   const style = document.createElement('style');
-  style.textContent =
-    `.ProseMirror::selection,.ProseMirror *::selection{background:var(--selection);}`;
+  style.textContent = `.ProseMirror::selection,.ProseMirror *::selection{background:transparent;}`;
   document.head.appendChild(style);
   pmStylesInjected = true;
 }

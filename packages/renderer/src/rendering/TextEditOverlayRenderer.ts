@@ -6,28 +6,29 @@ import type { NodeSyncRenderer } from './NodeSyncRenderer';
 import type { DirtyFlags } from '../types';
 import { CURSOR_BLINK_INTERVAL } from '../config';
 import { drawCaret } from './textOverlay/drawCaret';
+import { drawSelection } from './textOverlay/drawSelection';
 import { readLayoutSnapshot } from './textOverlay/snapshotLookup';
 
 /**
- * UI-layer overlay that draws the caret while a text node is being edited.
+ * UI-layer overlay that draws caret + selection rectangles while a text
+ * node is being edited. Owns the container hierarchy and the blink ticker;
+ * the actual drawing routines live in `./textOverlay/`.
  *
- * Selection band rendering is intentionally handled by the browser's native
- * `::selection` pseudo-element on the PM contenteditable (themed via
- * `EditorMount.injectPMStyles`). PM uses Canvas font measurement to lay out
- * its transparent DOM text, and our PixiJS text renderer uses the same
- * library — so the native highlight tracks the visible glyphs exactly, with
- * less code than maintaining a parallel `buildSelectionRects` pipeline.
+ * Layer order inside the overlay container:
+ *   selectionLayer (behind) → caret (in front)
  */
 export class TextEditOverlayRenderer extends BaseRenderer {
   readonly name = 'textEditOverlay';
 
   private overlay = new Container();
+  private selectionLayer = new Container();
   private caret = new Graphics();
   private blinkOn = true;
   private blinkElapsed = 0;
 
   init(context: EngineContext): void {
     super.init(context);
+    this.overlay.addChild(this.selectionLayer);
     this.overlay.addChild(this.caret);
     this.overlay.visible = false;
     this.overlay.interactive = false;
@@ -82,12 +83,18 @@ export class TextEditOverlayRenderer extends BaseRenderer {
     const snapshot = readLayoutSnapshot(shape);
 
     this.caret.clear();
-    // Range selection is drawn by the browser's native `::selection` on the
-    // PM contenteditable. We only paint the caret here, and only when the
-    // selection is collapsed.
+    // Range selection — drawSelection owns the highlight; suppress the caret.
     const hasRange = editing.selectionStart !== null || editing.selectionEnd !== null;
     if (snapshot && !hasRange) {
       drawCaret(this.caret, this.context, snapshot, editing, nodeId);
+    }
+
+    // drawSelection clears its own children even when there's no snapshot,
+    // so call it unconditionally to keep stale rects from lingering.
+    if (snapshot) {
+      drawSelection(this.selectionLayer, this.context, snapshot, editing, nodeId);
+    } else {
+      for (const child of this.selectionLayer.removeChildren()) child.destroy();
     }
   }
 
