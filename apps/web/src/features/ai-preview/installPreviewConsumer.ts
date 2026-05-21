@@ -4,6 +4,7 @@ import type { PresenceProvider } from '@repo/renderer';
 import type { SceneGraph } from '@repo/engine';
 import { DraftScene } from './DraftScene';
 import { GhostContainer, type GhostRendererBridge } from './render/GhostContainer';
+import { type ResolveVariableFn } from './render/groupCOverlay';
 import { applyOpToDraft } from './interpreter';
 
 export interface SelectionHandlerHook {
@@ -23,6 +24,16 @@ export interface InstallPreviewConsumerOptions {
   sceneGraph: SceneGraph;
   pageId: string;        // attach ghost container under this page's Pixi container
   signal: AbortSignal;
+  /**
+   * Optional resolver for variable bindings.  When provided, variable-binding
+   * overrides are resolved to their concrete values (e.g. RGBA color) and
+   * written into the cloned node before the ghost shape is rendered.
+   *
+   * Without this the ghost falls back to the node's pre-binding literal value
+   * (v1.1 limitation — wire this from CanvasRoot once a VariableStore is
+   * accessible in the engine-init callback).
+   */
+  resolveVariable?: ResolveVariableFn;
 }
 
 export function installPreviewConsumer(opts: InstallPreviewConsumerOptions): void {
@@ -37,7 +48,7 @@ export function installPreviewConsumer(opts: InstallPreviewConsumerOptions): voi
     getPixiApp: () => opts.renderer.getPixiApp(),
     subscribeNode: (id, cb) => opts.sceneGraph.subscribeNode(id, () => cb()),
   };
-  const ghost = new GhostContainer(draft, pageContainer, bridge, (id) => opts.sceneGraph.getNode(id));
+  const ghost = new GhostContainer(draft, pageContainer, bridge, (id) => opts.sceneGraph.getNode(id), opts.resolveVariable);
 
   // Subscribe to preview payloads (local writes from bridge.preview.set).
   const offKeyed = opts.presence.subscribeKeyed('ai/preview/*', (_userId, _key, payload) => {
