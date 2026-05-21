@@ -250,3 +250,64 @@ describe('LocalScene — mechanic #3 (override)', () => {
     expect([...local.overriddenIds()]).toEqual([r1.id, r2.id]);
   });
 });
+
+describe('LocalScene — mechanic #4 (hide)', () => {
+  it('hide marks a real id as hidden', () => {
+    const graph = createStandaloneSceneGraph();
+    const real = createNode('rect');
+    graph.addNode(real);
+    const local = new LocalScene(graph);
+    local.hide(real.id);
+    expect(local.isHidden(real.id)).toBe(true);
+    expect(local.size().hidden).toBe(1);
+  });
+
+  it('hide of unknown real id is silent no-op', () => {
+    const graph = createStandaloneSceneGraph();
+    const local = new LocalScene(graph);
+    local.hide('not-real');
+    expect(local.size().hidden).toBe(0);
+  });
+
+  it('hide is idempotent on already-hidden id', () => {
+    const graph = createStandaloneSceneGraph();
+    const real = createNode('rect');
+    graph.addNode(real);
+    const local = new LocalScene(graph);
+    local.hide(real.id);
+    local.hide(real.id);
+    expect(local.size().hidden).toBe(1);
+  });
+
+  it('hide on a ghost id is silent no-op', () => {
+    const graph = createStandaloneSceneGraph();
+    const local = new LocalScene(graph);
+    const ghost = createNode('rect');
+    local.addNode(ghost, null);
+    local.hide(ghost.id);
+    expect(local.size().hidden).toBe(0);
+  });
+
+  it('unhide restores rendering', () => {
+    const graph = createStandaloneSceneGraph();
+    const real = createNode('rect');
+    graph.addNode(real);
+    const local = new LocalScene(graph);
+    local.hide(real.id);
+    local.unhide(real.id);
+    expect(local.isHidden(real.id)).toBe(false);
+    expect(local.size().hidden).toBe(0);
+  });
+
+  it('hiddenIds() iterates in insertion order', () => {
+    const graph = createStandaloneSceneGraph();
+    const r1 = createNode('rect');
+    const r2 = createNode('rect');
+    graph.addNode(r1);
+    graph.addNode(r2);
+    const local = new LocalScene(graph);
+    local.hide(r1.id);
+    local.hide(r2.id);
+    expect([...local.hiddenIds()]).toEqual([r1.id, r2.id]);
+  });
+});
