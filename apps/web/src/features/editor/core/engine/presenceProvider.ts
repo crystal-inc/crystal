@@ -43,14 +43,11 @@ class LocalPresenceProvider implements PresenceProvider {
   }
 
   setLocalKey<T>(key: string, value: T | null): void {
-    this.writeKey(LOCAL_USER_ID, key, value);
-    // Notify local subscribers — not broadcast to remote peers.
-    this.notifyKeyedSubscribers(LOCAL_USER_ID, key, value);
+    this.writeAndNotify(key, value);
   }
 
   setSharedKey<T>(key: string, value: T | null): void {
-    this.writeKey(LOCAL_USER_ID, key, value);
-    this.notifyKeyedSubscribers(LOCAL_USER_ID, key, value);
+    this.writeAndNotify(key, value);
   }
 
   getKeyedPresences(): ReadonlyMap<string, KeyedPresence> {
@@ -76,6 +73,11 @@ class LocalPresenceProvider implements PresenceProvider {
         sub.cb(userId, key, value);
       }
     }
+  }
+
+  private writeAndNotify<T>(key: string, value: T | null): void {
+    this.writeKey(LOCAL_USER_ID, key, value);
+    this.notifyKeyedSubscribers(LOCAL_USER_ID, key, value);
   }
 
   private writeKey(userId: string, key: string, value: unknown): void {
