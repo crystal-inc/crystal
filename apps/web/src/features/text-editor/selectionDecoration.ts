@@ -32,6 +32,19 @@ import type { EditorView } from 'prosemirror-view';
  *
  * Caret rendering is unaffected — `TextEditOverlayRenderer.drawCaret` handles
  * the collapsed case in PixiJS.
+ *
+ * Reflow optimisation: `Range.getClientRects()` triggers layout; doc-change
+ * transactions don't need a re-render unless selection moved. We cache
+ * `from/to` from the previous render and short-circuit when unchanged.
+ *
+ * Viewport resize handling: a `ResizeObserver` on the editable re-renders so
+ * a window-resize mid-selection doesn't leave stale rects pinned to the old
+ * line-wrap positions.
+ *
+ * Mark-boundary safety: when the selection crosses styled marks, the browser
+ * may return multiple `DOMRect`s on the same line (one per mark span). We
+ * merge adjacent same-line rects before applying the flowing-extension rules
+ * so the per-line accounting stays correct.
  */
 const key = new PluginKey('glaze-selection-overlay');
 
@@ -58,17 +71,46 @@ export function selectionDecorationPlugin(): Plugin {
         parent.insertBefore(overlay, view.dom);
       }
 
-      const render = (): void => {
+      let lastFrom = -1;
+      let lastTo = -1;
+      let lastEditableWidth = -1;
+
+      const render = (force = false): void => {
+        const { from, to } = view.state.selection;
+        const editableWidth = view.dom.getBoundingClientRect().width;
+        // Skip when selection AND viewport width are unchanged — typing on a
+        // collapsed caret hits this path every keystroke and would otherwise
+        // pay for `getClientRects` (a layout-flushing call) on every frame.
+        if (
+          !force &&
+          from === lastFrom &&
+          to === lastTo &&
+          editableWidth === lastEditableWidth
+        ) {
+          return;
+        }
+        lastFrom = from;
+        lastTo = to;
+        lastEditableWidth = editableWidth;
         renderSelectionRects(view, overlay);
       };
 
       render();
+
+      // ResizeObserver is widely supported (Safari 13.1+, Chromium, FF).
+      // Falls back silently when absent (e.g. very old jsdom environments).
+      const resizeObserver =
+        typeof ResizeObserver !== 'undefined'
+          ? new ResizeObserver(() => render(true))
+          : null;
+      resizeObserver?.observe(view.dom);
 
       return {
         update(): void {
           render();
         },
         destroy(): void {
+          resizeObserver?.disconnect();
           overlay.remove();
         },
       };
@@ -98,16 +140,17 @@ function renderSelectionRects(view: EditorView, overlay: HTMLElement): void {
 
   // `Range.getClientRects` returns a `DOMRectList` in browsers. jsdom (used
   // by the web app's DOM test env) stubs it loosely — may return `undefined`
-  // or a non-iterable list — so we feature-check before `Array.from`.
+  // or a non-iterable list — so we feature-check before iterating.
   const list: DOMRectList | undefined = range.getClientRects?.() ?? undefined;
   if (!list || typeof list.length !== 'number' || list.length === 0) return;
-  const rects: DOMRect[] = [];
+  const raw: DOMRect[] = [];
   for (let i = 0; i < list.length; i++) {
     const r = list.item(i);
-    if (r) rects.push(r);
+    if (r) raw.push(r);
   }
-  if (rects.length === 0) return;
+  if (raw.length === 0) return;
 
+  const rects = mergeSameLineRects(raw);
   const editableRect = view.dom.getBoundingClientRect();
   // Adjustments are relative to `editableRect`, which is what the overlay
   // is sized to via `inset: 0` on the parent host.
@@ -121,7 +164,7 @@ function renderSelectionRects(view: EditorView, overlay: HTMLElement): void {
     if (rects.length === 1) {
       // Single-line selection — natural bounds.
       left = r.left - editableRect.left;
-      width = r.width;
+      width = r.right - r.left;
     } else if (isFirst) {
       // Multi-line, first line: from selection start to editable's right edge.
       left = r.left - editableRect.left;
@@ -144,4 +187,37 @@ function renderSelectionRects(view: EditorView, overlay: HTMLElement): void {
       `width:${width}px;height:${r.height}px;`;
     overlay.appendChild(div);
   }
+}
+
+interface LineRect {
+  left: number;
+  right: number;
+  top: number;
+  height: number;
+}
+
+/**
+ * Merge rects that sit on the same line into a single span (left = min,
+ * right = max). When a selection crosses mark boundaries the browser may
+ * emit multiple rects per line — without merging, the per-line first/last
+ * accounting in the flowing-extension loop would treat each fragment as a
+ * standalone line and apply edge-extension rules in the wrong places.
+ *
+ * Two rects are "on the same line" when their `top` matches to within a
+ * pixel and their `height` is identical. The tolerance covers subpixel
+ * rounding without losing real line separation (line heights for adjacent
+ * styled runs would still match exactly because they share the line-box).
+ */
+function mergeSameLineRects(rects: DOMRect[]): LineRect[] {
+  const merged: LineRect[] = [];
+  for (const r of rects) {
+    const last = merged[merged.length - 1];
+    if (last && Math.abs(last.top - r.top) < 1 && last.height === r.height) {
+      last.left = Math.min(last.left, r.left);
+      last.right = Math.max(last.right, r.right);
+      continue;
+    }
+    merged.push({ left: r.left, right: r.right, top: r.top, height: r.height });
+  }
+  return merged;
 }
