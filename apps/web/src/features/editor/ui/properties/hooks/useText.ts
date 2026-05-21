@@ -1,8 +1,7 @@
-import { useMemo } from 'react';
 import { useSceneStore, useSceneNodes } from '@/features/editor/core/stores/scene';
 import { useEditSelection } from '@/features/editor/ui/properties/hooks/useEditSelection';
-import { commonOrMixed, type WithMixed } from '@/features/editor/core/utils/mixed';
-import type { BaseNode, NodeComponents, TextComponent } from '@repo/engine/nodes';
+import { useNodeReader } from '@/features/editor/ui/properties/hooks/useNodeReader';
+import type { NodeComponents, TextComponent } from '@repo/engine/nodes';
 
 /**
  * Reactive text bindings for a selection. Mirrors `useAppearance`'s
@@ -12,13 +11,7 @@ export function useText(ids: readonly string[]) {
   const updateComponent = useSceneStore((s) => s.updateComponent);
   const edit = useEditSelection(ids);
   const nodes = useSceneNodes(ids);
-
-  const nodeById = useMemo(() => new Map(nodes.map((n) => [n.id, n])), [nodes]);
-  const read = <T,>(reader: (n: BaseNode) => T): WithMixed<T> | undefined =>
-    commonOrMixed(ids, (id) => {
-      const n = nodeById.get(id);
-      return n ? reader(n) : (undefined as unknown as T);
-    });
+  const read = useNodeReader(ids, nodes);
 
   const write = (
     label: string,
