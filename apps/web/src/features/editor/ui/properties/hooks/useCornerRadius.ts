@@ -1,7 +1,7 @@
 import { useMemo } from 'react';
 import { expandShorthandToCorners } from '@repo/ui-kit/inputs/parseCssShorthand';
 import { useSceneStore, useSceneNodes } from '@/features/editor/core/stores/scene';
-import { useWorkspaceDoc } from '@/features/editor/core/workspace/WorkspaceDocContext';
+import { useEditSelection } from '@/features/editor/ui/properties/hooks/useEditSelection';
 import { commonOrMixed, type WithMixed } from '@/features/editor/core/utils/mixed';
 import type { BaseNode, NodeComponents } from '@repo/engine/nodes';
 
@@ -20,11 +20,11 @@ function radiusEq(a: RadiusValue, b: RadiusValue): boolean {
  *
  * Multi-id behaviour: per-corner mode is reported only when every node carries
  * the same shape (uniform vs tuple). When shapes differ, callers treat the
- * read as MIXED. Writes fan out to every id.
+ * read as MIXED. Writes fan out to every id via `useEditSelection`.
  */
 export function useCornerRadius(ids: readonly string[]) {
   const updateComponent = useSceneStore((s) => s.updateComponent);
-  const doc = useWorkspaceDoc();
+  const edit = useEditSelection(ids);
   const nodes = useSceneNodes(ids);
 
   const nodeById = useMemo(() => new Map(nodes.map((n) => [n.id, n])), [nodes]);
@@ -45,32 +45,14 @@ export function useCornerRadius(ids: readonly string[]) {
     const partial: Partial<NonNullable<NodeComponents['cornerRadius']>> = {
       cornerRadius: value,
     };
-    if (ids.length === 0) return;
-    if (ids.length === 1) {
-      updateComponent(ids[0], 'cornerRadius', partial);
-      return;
-    }
-    doc
-      .atomic(label, () => {
-        for (const id of ids) updateComponent(id, 'cornerRadius', partial);
-      })
-      .catch((e: unknown) => console.error(`${label} failed:`, e));
+    edit(label, (id) => updateComponent(id, 'cornerRadius', partial));
   };
 
   const writeSmoothing = (label: string, value: number) => {
     const partial: Partial<NonNullable<NodeComponents['cornerSmoothing']>> = {
       cornerSmoothing: value,
     };
-    if (ids.length === 0) return;
-    if (ids.length === 1) {
-      updateComponent(ids[0], 'cornerSmoothing', partial);
-      return;
-    }
-    doc
-      .atomic(label, () => {
-        for (const id of ids) updateComponent(id, 'cornerSmoothing', partial);
-      })
-      .catch((e: unknown) => console.error(`${label} failed:`, e));
+    edit(label, (id) => updateComponent(id, 'cornerSmoothing', partial));
   };
 
   const cr = read<RadiusValue>(

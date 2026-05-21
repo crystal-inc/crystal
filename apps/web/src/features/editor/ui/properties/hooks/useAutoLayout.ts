@@ -4,7 +4,7 @@ import {
   useSceneNodes,
   requireGraph,
 } from '@/features/editor/core/stores/scene';
-import { useWorkspaceDoc } from '@/features/editor/core/workspace/WorkspaceDocContext';
+import { useEditSelection } from '@/features/editor/ui/properties/hooks/useEditSelection';
 import { commonOrMixed } from '@/features/editor/core/utils/mixed';
 import { getNodeAutoLayout, type LayoutConfig, type LayoutChildConfig } from '@repo/engine/layout';
 import { applyAutoLayout as applyAutoLayoutOp } from '@/features/editor/core/operations/applyAutoLayout';
@@ -16,13 +16,13 @@ import type { NodeId } from '@repo/engine/nodes';
  *
  * `layout` is read via `commonOrMixed` — when every selected node carries the
  * same `LayoutConfig` shape, the caller sees one config; otherwise `MIXED`.
- * Writes that touch the layout config fan out to all ids in one `doc.atomic`
- * via the scene store's `updateComponent`. ADD/REMOVE go through the canonical
- * ops, which already handle the multi-id atomic boundary internally.
+ * Writes that touch the layout config fan out to all ids via
+ * `useEditSelection`. ADD/REMOVE go through the canonical ops, which already
+ * handle the multi-id atomic boundary internally.
  */
 export function useAutoLayout(ids: readonly string[]) {
   const updateComponent = useSceneStore((s) => s.updateComponent);
-  const doc = useWorkspaceDoc();
+  const edit = useEditSelection(ids);
   const nodes = useSceneNodes(ids);
 
   const nodeById = useMemo(() => new Map(nodes.map((n) => [n.id, n])), [nodes]);
@@ -62,24 +62,12 @@ export function useAutoLayout(ids: readonly string[]) {
   const removeAutoLayout = () =>
     removeAutoLayoutOp({ nodeIds: ids as readonly NodeId[] });
 
-  const writeLayout = (label: string, partial: Partial<LayoutConfig>) => {
-    if (ids.length === 0) return;
-    const graph = requireGraph();
-    const apply = () => {
-      for (const id of ids) {
-        const fresh = graph.getNode(id)?.components.children?.layout;
-        if (!fresh) continue;
-        updateComponent(id, 'children', { layout: { ...fresh, ...partial } });
-      }
-    };
-    if (ids.length === 1) {
-      apply();
-      return;
-    }
-    doc
-      .atomic(label, apply)
-      .catch((e: unknown) => console.error(`${label} failed:`, e));
-  };
+  const writeLayout = (label: string, partial: Partial<LayoutConfig>) =>
+    edit(label, (id) => {
+      const fresh = requireGraph().getNode(id)?.components.children?.layout;
+      if (!fresh) return;
+      updateComponent(id, 'children', { layout: { ...fresh, ...partial } });
+    });
 
   const setLayoutProp = <K extends keyof LayoutConfig>(
     key: K,
@@ -128,7 +116,7 @@ export function useAutoLayout(ids: readonly string[]) {
 
 export function useLayoutChild(ids: readonly string[]) {
   const updateComponent = useSceneStore((s) => s.updateComponent);
-  const doc = useWorkspaceDoc();
+  const edit = useEditSelection(ids);
   const nodes = useSceneNodes(ids);
 
   const nodeById = useMemo(() => new Map(nodes.map((n) => [n.id, n])), [nodes]);
@@ -153,29 +141,17 @@ export function useLayoutChild(ids: readonly string[]) {
       ? (layoutChildRead as LayoutChildConfig)
       : null;
 
-  const write = (label: string, partial: Partial<LayoutChildConfig>) => {
-    if (ids.length === 0) return;
-    const graph = requireGraph();
-    const apply = () => {
-      for (const id of ids) {
-        const fresh = graph.getNode(id);
-        if (!fresh) continue;
-        const current = fresh.components.layoutChild ?? {
-          sizingAlongPrimary: 'fixed' as const,
-          sizingAlongCross: 'fixed' as const,
-          isAbsolute: false,
-        };
-        updateComponent(id, 'layoutChild', { ...current, ...partial });
-      }
-    };
-    if (ids.length === 1) {
-      apply();
-      return;
-    }
-    doc
-      .atomic(label, apply)
-      .catch((e: unknown) => console.error(`${label} failed:`, e));
-  };
+  const write = (label: string, partial: Partial<LayoutChildConfig>) =>
+    edit(label, (id) => {
+      const fresh = requireGraph().getNode(id);
+      if (!fresh) return;
+      const current = fresh.components.layoutChild ?? {
+        sizingAlongPrimary: 'fixed' as const,
+        sizingAlongCross: 'fixed' as const,
+        isAbsolute: false,
+      };
+      updateComponent(id, 'layoutChild', { ...current, ...partial });
+    });
 
   return {
     isInsideAutoLayout,

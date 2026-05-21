@@ -12,6 +12,7 @@ import {
   requireGraph,
 } from '@/features/editor/core/stores/scene';
 import { useWorkspaceDoc } from '@/features/editor/core/workspace/WorkspaceDocContext';
+import { useEditSelection } from '@/features/editor/ui/properties/hooks/useEditSelection';
 import { commonOrMixed, type WithMixed } from '@/features/editor/core/utils/mixed';
 import type { BaseNode } from '@repo/engine/nodes';
 
@@ -27,12 +28,18 @@ import type { BaseNode } from '@repo/engine/nodes';
  * - W/H → `computeResize` from the east / south handle by the cursor delta.
  * - Rotation → `computeRotate` around the bbox center by the rotation delta.
  *
+ * The bbox-delta paths read the graph snapshot once and apply per-id deltas
+ * inside a single `doc.atomic` call — they don't go through `useEditSelection`
+ * because that helper is for "same patch fan-out" cases, not for one-shot
+ * graph-aware computations.
+ *
  * Flip (`toggleFlipHorizontal` / `toggleFlipVertical`) applies per-node
  * uniformly — there's no "flip the selection as a group" mode yet.
  */
 export function useTransform(ids: readonly string[]) {
   const updateComponent = useSceneStore((s) => s.updateComponent);
   const doc = useWorkspaceDoc();
+  const edit = useEditSelection(ids);
   const nodes = useSceneNodes(ids);
 
   const nodeById = useMemo(() => new Map(nodes.map((n) => [n.id, n])), [nodes]);
@@ -160,9 +167,8 @@ export function useTransform(ids: readonly string[]) {
   // Flip applies per-node uniformly — toggleFlipHorizontal on a multi-selection
   // flips each node in place using its own transform rather than mirroring
   // across the bbox center. Group-flip semantics are not in scope here.
-  const writeFlip = (label: string, axis: 'horizontal' | 'vertical') => {
-    if (ids.length === 0) return;
-    const applyOne = (id: string) => {
+  const writeFlip = (label: string, axis: 'horizontal' | 'vertical') =>
+    edit(label, (id) => {
       const t = useSceneStore.getState().graph?.getNode(id)?.components.transform;
       if (!t) return;
       updateComponent(
@@ -170,17 +176,7 @@ export function useTransform(ids: readonly string[]) {
         'transform',
         flipTransform({ flipHorizontal: t.flipHorizontal ?? false, rotation: t.rotation }, axis),
       );
-    };
-    if (ids.length === 1) {
-      applyOne(ids[0]);
-      return;
-    }
-    doc
-      .atomic(label, () => {
-        for (const id of ids) applyOne(id);
-      })
-      .catch((e: unknown) => console.error(`${label} failed:`, e));
-  };
+    });
 
   return {
     x: read((n) => n.components.transform.x),

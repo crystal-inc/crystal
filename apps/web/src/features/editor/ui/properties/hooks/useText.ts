@@ -1,16 +1,16 @@
 import { useMemo } from 'react';
 import { useSceneStore, useSceneNodes } from '@/features/editor/core/stores/scene';
-import { useWorkspaceDoc } from '@/features/editor/core/workspace/WorkspaceDocContext';
+import { useEditSelection } from '@/features/editor/ui/properties/hooks/useEditSelection';
 import { commonOrMixed, type WithMixed } from '@/features/editor/core/utils/mixed';
 import type { BaseNode, NodeComponents, TextComponent } from '@repo/engine/nodes';
 
 /**
  * Reactive text bindings for a selection. Mirrors `useAppearance`'s
- * single/multi-id branching for writes.
+ * single/multi-id branching for writes via `useEditSelection`.
  */
 export function useText(ids: readonly string[]) {
   const updateComponent = useSceneStore((s) => s.updateComponent);
-  const doc = useWorkspaceDoc();
+  const edit = useEditSelection(ids);
   const nodes = useSceneNodes(ids);
 
   const nodeById = useMemo(() => new Map(nodes.map((n) => [n.id, n])), [nodes]);
@@ -23,18 +23,7 @@ export function useText(ids: readonly string[]) {
   const write = (
     label: string,
     partial: Partial<NonNullable<NodeComponents['text']>>,
-  ) => {
-    if (ids.length === 0) return;
-    if (ids.length === 1) {
-      updateComponent(ids[0], 'text', partial);
-      return;
-    }
-    doc
-      .atomic(label, () => {
-        for (const id of ids) updateComponent(id, 'text', partial);
-      })
-      .catch((e: unknown) => console.error(`${label} failed:`, e));
-  };
+  ) => edit(label, (id) => updateComponent(id, 'text', partial));
 
   const exists = nodes.length > 0 && nodes.every((n) => !!n.components.text);
 

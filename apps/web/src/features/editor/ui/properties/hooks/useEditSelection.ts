@@ -1,24 +1,36 @@
-/**
- * Returns a labeled atomic runner for multi-selection edits.
- *
- * Sections that mutate the scene graph as part of a single user action
- * (align, distribute, paste, …) call this once to wrap the entire batch
- * in `doc.atomic(label, fn)` — yielding one undo entry regardless
- * of how many nodes the action touched.
- *
- * Sync writes work as-is; the unawaited Promise is reported via `.catch`
- * so a thrown error surfaces in the console instead of bubbling.
- */
-
 import { useCallback } from 'react';
 import { useWorkspaceDoc } from '@/features/editor/core/workspace/WorkspaceDocContext';
 
-export function useEditSelection(): (label: string, fn: () => void) => void {
+/**
+ * Returns a multi-id write fan-out helper.
+ *
+ * Single-id: applies the per-id fn directly (no atomic — matches main convention
+ * where single-id property writes are bare). Multi-id: wraps in
+ * `doc.atomic(label, fn)` so all writes coalesce into one undo entry.
+ * Empty ids: no-op.
+ *
+ * The unawaited Promise is reported via `.catch` so a throwing fn surfaces
+ * in the console.
+ */
+export function useEditSelection(
+  ids: readonly string[],
+): (label: string, apply: (id: string) => void) => void {
   const doc = useWorkspaceDoc();
+  const key = ids.join(',');
   return useCallback(
-    (label, fn) => {
-      doc.atomic(label, fn).catch((e: unknown) => console.error(`${label} failed:`, e));
+    (label, apply) => {
+      if (ids.length === 0) return;
+      if (ids.length === 1) {
+        apply(ids[0]);
+        return;
+      }
+      doc
+        .atomic(label, () => {
+          for (const id of ids) apply(id);
+        })
+        .catch((e: unknown) => console.error(`${label} failed:`, e));
     },
-    [doc],
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [key, doc],
   );
 }

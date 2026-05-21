@@ -1,6 +1,6 @@
 import { useMemo } from 'react';
 import { useSceneStore, useSceneNodes } from '@/features/editor/core/stores/scene';
-import { useWorkspaceDoc } from '@/features/editor/core/workspace/WorkspaceDocContext';
+import { useEditSelection } from '@/features/editor/ui/properties/hooks/useEditSelection';
 import { commonOrMixed, type WithMixed } from '@/features/editor/core/utils/mixed';
 import type { ArrowheadComponent, BaseNode, NodeComponents } from '@repo/engine/nodes';
 
@@ -10,7 +10,7 @@ import type { ArrowheadComponent, BaseNode, NodeComponents } from '@repo/engine/
  */
 export function useArrowheads(ids: readonly string[]) {
   const updateComponent = useSceneStore((s) => s.updateComponent);
-  const doc = useWorkspaceDoc();
+  const edit = useEditSelection(ids);
   const nodes = useSceneNodes(ids);
 
   const nodeById = useMemo(() => new Map(nodes.map((n) => [n.id, n])), [nodes]);
@@ -23,18 +23,7 @@ export function useArrowheads(ids: readonly string[]) {
   const write = (
     label: string,
     partial: Partial<NonNullable<NodeComponents['arrowheads']>>,
-  ) => {
-    if (ids.length === 0) return;
-    if (ids.length === 1) {
-      updateComponent(ids[0], 'arrowheads', partial);
-      return;
-    }
-    doc
-      .atomic(label, () => {
-        for (const id of ids) updateComponent(id, 'arrowheads', partial);
-      })
-      .catch((e: unknown) => console.error(`${label} failed:`, e));
-  };
+  ) => edit(label, (id) => updateComponent(id, 'arrowheads', partial));
 
   const exists = nodes.length > 0 && nodes.every((n) => !!n.components.arrowheads);
 
