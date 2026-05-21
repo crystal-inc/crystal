@@ -110,7 +110,10 @@ export class ContainerLabelRenderer extends BaseRenderer {
       }
 
       text.text = node.name;
-      if (text.width > layout.maxWidth) {
+      // Match `truncateToWidth`'s strict-< "fits comfortably" guard:
+      // at exact-equal screen widths sub-pixel rendering can clip, so we
+      // truncate there.
+      if (text.width >= layout.maxWidth) {
         text.text = truncateToWidth(node.name, layout.maxWidth, (s) => {
           text!.text = s;
           return text!.width;

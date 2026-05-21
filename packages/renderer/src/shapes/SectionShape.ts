@@ -1,6 +1,4 @@
-import { Graphics } from 'pixi.js';
-import type { BaseNode } from '@repo/engine/nodes';
-import type { EngineContext } from '../core/EnginePlugin';
+import type { Graphics } from 'pixi.js';
 import { BaseShape } from './BaseShape';
 
 /**
@@ -10,10 +8,6 @@ import { BaseShape } from './BaseShape';
  * `ContainerLabelRenderer`. This shape just draws the rect.
  */
 export class SectionShape extends BaseShape {
-  constructor(node: BaseNode, context: EngineContext) {
-    super(node, context);
-  }
-
   protected onCreate(): void { this.redraw(); }
   protected onUpdate(): void { this.redraw(); }
 
