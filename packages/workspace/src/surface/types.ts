@@ -11,6 +11,7 @@
  *   plus a lifecycle `signal` that fires when the workspace exits.
  */
 import type { BaseNode, NodeId } from '@repo/engine/nodes';
+import type { Bounds } from '@repo/engine/geometry';
 import type { UserId } from '@repo/workspace';
 
 // ── Subscriptions ───────────────────────────────────────────────
@@ -176,12 +177,35 @@ export interface WorkspaceActions {
   dispatch(op: Operation): Promise<OperationResult>;
 }
 
+// ── Controls (session-state mutators, per-user, non-collaborative) ─
+export interface FocusBoundsOptions {
+  /** Fraction of canvas the bounds should occupy. Default 0.8. */
+  fillRatio?: number;
+  /** Maximum scale; default 2. */
+  maxScale?: number;
+  /** Minimum scale; default 0.05. */
+  minScale?: number;
+  /** Animation duration in milliseconds; default 200. */
+  durationMs?: number;
+}
+
+export interface WorkspaceControls {
+  /**
+   * Animate the local viewport to fit `bounds` (world space) inside the
+   * canvas, centered. Cancels any in-flight animation and is itself
+   * cancelled by direct viewport gestures (pan, scroll-zoom, setViewport).
+   * Session-state — not persisted, not collaborative.
+   */
+  focusBounds(bounds: Bounds, options?: FocusBoundsOptions): void;
+}
+
 // ── The full surface ─────────────────────────────────────────────
 export interface WorkspaceSurface {
   events: WorkspaceEvents;
   reads: WorkspaceReads;
   awareness: WorkspaceAwareness;
   actions: WorkspaceActions;
+  controls: WorkspaceControls;
   transact<T>(label: string, fn: (actions: WorkspaceActions) => Promise<T>): Promise<T>;
   signal: AbortSignal;
 }
