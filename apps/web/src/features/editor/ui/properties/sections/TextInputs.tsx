@@ -1,6 +1,6 @@
 import { useMemo } from 'react';
 import { useText, type TextFieldValue } from '../hooks/useText';
-import { MIXED } from '@/features/editor/core/utils/mixed';
+import { MIXED, isMixed, valueOrFallback } from '@/features/editor/core/utils/mixed';
 import { Properties } from '../index';
 import { PropertyInput } from '../inputs';
 import { Select } from '@repo/ui-kit/inputs/Select';
@@ -8,15 +8,16 @@ import { InputRow } from '@repo/ui-kit/inputs/InputRow';
 import { TextAlignButtons } from './TextAlignButtons';
 import { FontPicker } from '../fonts/FontPicker';
 import { FONT_LIST } from '@/features/editor/core/fonts/fontList';
+import { EDIT_LABEL } from '@/features/editor/core/constants';
 import { useNodeVariableBindings, useDetachOnEdit } from '@/features/variables/shared/hooks';
 import { getBindingForTarget } from '@/features/variables/shared/domain';
 import { VariableBindTrigger } from '@/features/variables/shared/components/VariableBindTrigger';
 import { useSceneStore } from '@/features/editor/core/stores/scene';
+import { useEditSelection } from '@/features/editor/ui/properties/hooks/useEditSelection';
 import { applyTextMark } from '@/features/editor/core/operations/text/applyTextMark';
 import { applyParagraphAttr } from '@/features/editor/core/operations/text/applyParagraphAttr';
 import { setTextAlignFromActiveContext } from '@/features/editor/core/operations/interactive/setTextAlignFromActiveContext';
 import type { BindingTarget } from '@repo/engine/variables';
-import { MixedNumberInput } from './text/MixedNumberInput';
 import { LineHeightInput } from './text/LineHeightInput';
 import { LetterSpacingInput } from './text/LetterSpacingInput';
 
@@ -60,8 +61,8 @@ function selectValue<T extends string>(field: TextFieldValue<T>): string {
   return field === MIXED ? MIXED_SENTINEL : (field as string);
 }
 
-function selectOptions(base: { value: string; label: string }[], isMixed: boolean) {
-  return isMixed ? [MIXED_OPTION, ...base] : base;
+function selectOptions(base: { value: string; label: string }[], isMixedField: boolean) {
+  return isMixedField ? [MIXED_OPTION, ...base] : base;
 }
 
 const FONT_FAMILY_TARGET: BindingTarget = { kind: 'text', field: 'fontFamily' };
@@ -73,13 +74,29 @@ const TEXT_DECORATION_TARGET: BindingTarget = { kind: 'text', field: 'textDecora
 const PARAGRAPH_SPACING_TARGET: BindingTarget = { kind: 'text', field: 'paragraphSpacing' };
 const TEXT_CASE_TARGET: BindingTarget = { kind: 'text', field: 'textCase' };
 
-/** Displays font family, size, weight, and line height inputs for a text node. */
-export function TextInputs({ nodeId }: { nodeId: string }) {
-  const result = useText(nodeId);
-  const bindings = useNodeVariableBindings(nodeId);
-  const detach = useDetachOnEdit(nodeId);
+/**
+ * Text section — works for single- and multi-text selections.
+ *
+ *  - Reads route through `useText(ids)`, which two-level-reduces over PM runs /
+ *    paragraphs (within each node) and then over the selection (across nodes).
+ *    Every field surfaces as `WithMixed<T>`; UI uses `isMixed(...)` for
+ *    placeholder/empty rendering and `valueOrFallback(...)` for the concrete
+ *    value passed to inputs.
+ *  - Writes fan out to all selected nodes via the canonical mark / paragraph
+ *    ops (which accept `nodeIds[]`) and `useEditSelection` for container-field
+ *    `updateComponent` calls.
+ *  - Variable binding affordances target the first selected id — same
+ *    convention as `TransformInputs` (single-node binding picker, multi-node
+ *    detach is a known follow-up across the whole property panel).
+ */
+export function TextInputs({ ids }: { ids: readonly string[] }) {
+  const result = useText(ids);
+  const firstId = ids[0];
+  const bindings = useNodeVariableBindings(firstId ?? '');
+  const detach = useDetachOnEdit(firstId ?? '');
   const updateComponent = useSceneStore((s) => s.updateComponent);
-  const ids = useMemo(() => [nodeId], [nodeId]);
+  const edit = useEditSelection(ids);
+
   const mark = (markName: string, value: unknown) => {
     applyTextMark({ nodeIds: ids, markName, value }).catch((e) => console.error('Edit text failed:', e));
   };
@@ -104,39 +121,37 @@ export function TextInputs({ nodeId }: { nodeId: string }) {
     textDecoration, textCase,
   } = result;
 
-  const fontFamilyValue = fontFamily === MIXED ? '' : (fontFamily as string) ?? '';
+  const fontFamilyValue = isMixed(fontFamily) ? '' : (fontFamily as string) ?? '';
 
   return (
     <Properties.Section label="Text">
       <Properties.Stack>
         <FontPicker
           value={fontFamilyValue}
+          mixed={isMixed(fontFamily)}
           onChange={(v) => {
             detach(FONT_FAMILY_TARGET);
             mark('fontFamily', v);
           }}
         />
         <Properties.Grid>
-          {fontSize === MIXED ? (
-            <MixedNumberInput label="Size" onCommit={(v) => { detach(FONT_SIZE_TARGET); mark('fontSize', v); }} />
-          ) : (
-            <PropertyInput
-              nodeId={nodeId}
-              target={FONT_SIZE_TARGET}
-              label="Size"
-              value={fontSize}
-              onChange={(v) => { detach(FONT_SIZE_TARGET); mark('fontSize', v); }}
-              min={1}
-            />
-          )}
+          <PropertyInput
+            nodeId={firstId}
+            target={FONT_SIZE_TARGET}
+            label="Size"
+            value={valueOrFallback<number>(fontSize, 16)}
+            onChange={(v) => { detach(FONT_SIZE_TARGET); mark('fontSize', v); }}
+            mixed={isMixed(fontSize)}
+            min={1}
+          />
           <Select
-            value={fontWeight === MIXED ? MIXED_SENTINEL : String(fontWeight)}
+            value={isMixed(fontWeight) ? MIXED_SENTINEL : String(fontWeight)}
             onChange={(v) => {
               if (v === MIXED_SENTINEL) return;
               detach(FONT_WEIGHT_TARGET);
               mark('fontWeight', Number(v));
             }}
-            options={fontWeight === MIXED ? [MIXED_OPTION, ...weightOptions] : weightOptions}
+            options={isMixed(fontWeight) ? [MIXED_OPTION, ...weightOptions] : weightOptions}
           />
         </Properties.Grid>
         <InputRow className="group">
@@ -147,16 +162,16 @@ export function TextInputs({ nodeId }: { nodeId: string }) {
               mark('lineHeight', next);
             }}
           />
-          <VariableBindTrigger nodeId={nodeId} target={LINE_HEIGHT_TARGET} binding={getBindingForTarget(bindings, LINE_HEIGHT_TARGET)} />
+          <VariableBindTrigger nodeId={firstId} target={LINE_HEIGHT_TARGET} binding={getBindingForTarget(bindings, LINE_HEIGHT_TARGET)} />
         </InputRow>
         <TextAlignButtons
           textAlign={textAlign}
           verticalAlign={verticalAlign}
           onTextAlignChange={(v) => {
-            setTextAlignFromActiveContext(nodeId, v).catch((e) => console.error('Edit text failed:', e));
+            setTextAlignFromActiveContext(ids, v).catch((e) => console.error('Edit text failed:', e));
           }}
           onVerticalAlignChange={(v) => {
-            updateComponent(nodeId, 'text', { verticalAlign: v });
+            edit(EDIT_LABEL.verticalAlign, (id) => updateComponent(id, 'text', { verticalAlign: v }));
           }}
         />
         <Properties.Grid>
@@ -167,18 +182,15 @@ export function TextInputs({ nodeId }: { nodeId: string }) {
               mark('letterSpacing', next);
             }}
           />
-          {paragraphSpacing === MIXED ? (
-            <MixedNumberInput label="Paragraph" onCommit={(v) => { detach(PARAGRAPH_SPACING_TARGET); paragraph('paragraphSpacing', v); }} />
-          ) : (
-            <PropertyInput
-              nodeId={nodeId}
-              target={PARAGRAPH_SPACING_TARGET}
-              label="Paragraph"
-              value={paragraphSpacing}
-              onChange={(v) => { detach(PARAGRAPH_SPACING_TARGET); paragraph('paragraphSpacing', v); }}
-              min={0}
-            />
-          )}
+          <PropertyInput
+            nodeId={firstId}
+            target={PARAGRAPH_SPACING_TARGET}
+            label="Paragraph"
+            value={valueOrFallback<number>(paragraphSpacing, 0)}
+            onChange={(v) => { detach(PARAGRAPH_SPACING_TARGET); paragraph('paragraphSpacing', v); }}
+            mixed={isMixed(paragraphSpacing)}
+            min={0}
+          />
         </Properties.Grid>
         <Properties.Grid>
           <Select
@@ -188,7 +200,7 @@ export function TextInputs({ nodeId }: { nodeId: string }) {
               detach(TEXT_DECORATION_TARGET);
               mark('textDecoration', v);
             }}
-            options={selectOptions(TEXT_DECORATION_OPTIONS, textDecoration === MIXED)}
+            options={selectOptions(TEXT_DECORATION_OPTIONS, isMixed(textDecoration))}
           />
           <Select
             value={selectValue(textCase)}
@@ -197,13 +209,16 @@ export function TextInputs({ nodeId }: { nodeId: string }) {
               detach(TEXT_CASE_TARGET);
               mark('textCase', v);
             }}
-            options={selectOptions(TEXT_CASE_OPTIONS, textCase === MIXED)}
+            options={selectOptions(TEXT_CASE_OPTIONS, isMixed(textCase))}
           />
         </Properties.Grid>
         <Select
-          value={autoResize}
-          onChange={(v) => updateComponent(nodeId, 'text', { autoResize: v as 'auto-width' | 'auto-height' | 'fixed' })}
-          options={AUTO_RESIZE_OPTIONS}
+          value={selectValue(autoResize)}
+          onChange={(v) => {
+            if (v === MIXED_SENTINEL) return;
+            edit(EDIT_LABEL.autoResize, (id) => updateComponent(id, 'text', { autoResize: v as 'auto-width' | 'auto-height' | 'fixed' }));
+          }}
+          options={selectOptions(AUTO_RESIZE_OPTIONS, isMixed(autoResize))}
         />
       </Properties.Stack>
     </Properties.Section>

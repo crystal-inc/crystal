@@ -1,24 +1,28 @@
 import { useMemo } from 'react';
 import { yXmlFragmentToProsemirrorJSON } from 'y-prosemirror';
 import { textSchema } from '@repo/engine/nodes/text/schema';
-import type { LineHeightValue, LetterSpacingValue } from '@repo/engine/nodes';
-import { useSceneNode } from '@/features/editor/core/stores/scene';
-import { MIXED, type WithMixed } from '@/features/editor/core/utils/mixed';
+import type { LineHeightValue, LetterSpacingValue, BaseNode } from '@repo/engine/nodes';
+import { useSceneNodes } from '@/features/editor/core/stores/scene';
+import { reduceToMixed, type WithMixed } from '@/features/editor/core/utils/mixed';
 import type { Node as PMNode } from 'prosemirror-model';
 
 export type TextFieldValue<T> = WithMixed<T>;
 
+type AutoResize = 'fixed' | 'auto-height' | 'auto-width' | 'auto-both';
+type VerticalAlign = 'top' | 'middle' | 'bottom';
+type HAlign = 'left' | 'center' | 'right';
+
 export interface TextHookResult {
   exists: boolean;
-  // Container-level fields (never MIXED — apply to the whole bounding box).
-  // Mirrors the engine's TextComponent — Stage-3 UI will wire the new states.
-  autoResize: 'fixed' | 'auto-height' | 'auto-width' | 'auto-both';
-  verticalAlign: 'top' | 'middle' | 'bottom';
-  maxLines: number | null;
-  // Paragraph-level attrs (MIXED if they differ across paragraphs)
-  textAlign: TextFieldValue<'left' | 'center' | 'right'>;
+  // Container-level fields — `WithMixed` because they may differ across selected text nodes.
+  // (Within a single node they're stored once on the TextComponent, never within-node MIXED.)
+  autoResize: TextFieldValue<AutoResize>;
+  verticalAlign: TextFieldValue<VerticalAlign>;
+  maxLines: TextFieldValue<number | null>;
+  // Paragraph-level attrs — MIXED if values differ across paragraphs (within a node) OR across nodes.
+  textAlign: TextFieldValue<HAlign>;
   paragraphSpacing: TextFieldValue<number>;
-  // Run-level marks (MIXED if they differ across inline runs)
+  // Run-level marks — MIXED if values differ across inline runs (within a node) OR across nodes.
   fontSize: TextFieldValue<number>;
   fontFamily: TextFieldValue<string>;
   fontWeight: TextFieldValue<number>;
@@ -32,37 +36,15 @@ export interface TextHookResult {
 const DEFAULT_LINE_HEIGHT: LineHeightValue = { unit: 'auto' };
 const DEFAULT_LETTER_SPACING: LetterSpacingValue = { unit: 'px', value: 0 };
 
-function markValue<T>(values: Record<string, unknown>, key: string, fallback: T): T {
-  return values[key] !== undefined ? (values[key] as T) : fallback;
-}
-
-/**
- * Reduce per-run / per-paragraph collected values to either the common value
- * or `MIXED`. Differs from `commonOrMixed` (which reduces by id list across
- * selected nodes) — here we reduce across the runs/paragraphs of a single
- * text node, so the input is a flat array of already-read values.
- *
- * `eq` defaults to `Object.is`. Pass a structural predicate for tagged-union
- * values like `LineHeightValue` / `LetterSpacingValue`.
- */
-function reduceToMixed<T>(
-  values: readonly T[],
-  fallback: T,
-  eq: (a: T, b: T) => boolean = Object.is,
-): TextFieldValue<T> {
-  if (values.length === 0) return fallback;
-  const first = values[0];
-  for (let i = 1; i < values.length; i++) {
-    if (!eq(first, values[i])) return MIXED;
-  }
-  return first;
-}
-
 const eqLineHeight = (a: LineHeightValue, b: LineHeightValue): boolean =>
   a.unit === b.unit && (a.unit === 'auto' || a.value === (b as { value: number }).value);
 
 const eqLetterSpacing = (a: LetterSpacingValue, b: LetterSpacingValue): boolean =>
   a.unit === b.unit && a.value === b.value;
+
+function markValue<T>(values: Record<string, unknown>, key: string, fallback: T): T {
+  return values[key] !== undefined ? (values[key] as T) : fallback;
+}
 
 function walkRuns(
   doc: PMNode,
@@ -89,81 +71,136 @@ function walkParagraphs(
   });
 }
 
-export function useText(nodeId: string): TextHookResult | null {
-  const node = useSceneNode(nodeId);
+/**
+ * Per-node within-doc reduction. Walks the text node's PM doc, collects
+ * per-run / per-paragraph values, reduces each field to `T | MIXED`. Container
+ * fields (`autoResize`, …) come straight from the component — no within-node
+ * MIXED is possible for those, but we wrap them in the shared `WithMixed<T>`
+ * union so the cross-node reducer composes uniformly.
+ *
+ * Returns `null` if the node has no text component; the caller filters those
+ * out before the cross-node reduce.
+ */
+function readTextNode(node: BaseNode): TextHookResult | null {
+  const textComp = node.components.text;
+  if (!textComp) return null;
+
+  const autoResize = textComp.autoResize ?? 'auto-width';
+  const verticalAlign = textComp.verticalAlign ?? 'top';
+  const maxLines = textComp.maxLines ?? null;
+
+  // Defaults returned when the fragment is malformed — same shape so the
+  // cross-node reducer never branches on "errored vs. ok" entries.
+  const defaults: TextHookResult = {
+    exists: true,
+    autoResize, verticalAlign, maxLines,
+    textAlign: 'left', paragraphSpacing: 0,
+    fontSize: 16, fontFamily: 'Inter', fontWeight: 400,
+    color: '#000000',
+    lineHeight: DEFAULT_LINE_HEIGHT,
+    letterSpacing: DEFAULT_LETTER_SPACING,
+    textDecoration: 'none', textCase: 'none',
+  };
+
+  let pmDoc: PMNode;
+  try {
+    const json = yXmlFragmentToProsemirrorJSON(textComp.doc);
+    pmDoc = textSchema.nodeFromJSON(json);
+  } catch {
+    return defaults;
+  }
+
+  const textAligns: HAlign[] = [];
+  const paragraphSpacings: number[] = [];
+  walkParagraphs(pmDoc, (attrs) => {
+    if (attrs.textAlign) textAligns.push(attrs.textAlign as HAlign);
+    if (typeof attrs.paragraphSpacing === 'number') paragraphSpacings.push(attrs.paragraphSpacing);
+  });
+
+  const fontSizes: number[] = [];
+  const fontFamilies: string[] = [];
+  const fontWeights: number[] = [];
+  const colors: string[] = [];
+  const lineHeights: LineHeightValue[] = [];
+  const letterSpacings: LetterSpacingValue[] = [];
+  const textDecorations: string[] = [];
+  const textCases: string[] = [];
+
+  walkRuns(pmDoc, (markValues) => {
+    fontSizes.push(markValue(markValues, 'fontSize', 16));
+    fontFamilies.push(markValue(markValues, 'fontFamily', 'Inter'));
+    fontWeights.push(markValue(markValues, 'fontWeight', 400));
+    colors.push(markValue(markValues, 'color', '#000000'));
+    lineHeights.push(markValue<LineHeightValue>(markValues, 'lineHeight', DEFAULT_LINE_HEIGHT));
+    letterSpacings.push(markValue<LetterSpacingValue>(markValues, 'letterSpacing', DEFAULT_LETTER_SPACING));
+    textDecorations.push(markValue(markValues, 'textDecoration', 'none'));
+    textCases.push(markValue(markValues, 'textCase', 'none'));
+  });
+
+  return {
+    exists: true,
+    autoResize,
+    verticalAlign,
+    maxLines,
+    textAlign: reduceToMixed(textAligns, 'left'),
+    paragraphSpacing: reduceToMixed(paragraphSpacings, 0),
+    fontSize: reduceToMixed(fontSizes, 16),
+    fontFamily: reduceToMixed(fontFamilies, 'Inter'),
+    fontWeight: reduceToMixed(fontWeights, 400),
+    color: reduceToMixed(colors, '#000000'),
+    lineHeight: reduceToMixed(lineHeights, DEFAULT_LINE_HEIGHT, eqLineHeight),
+    letterSpacing: reduceToMixed(letterSpacings, DEFAULT_LETTER_SPACING, eqLetterSpacing),
+    textDecoration: reduceToMixed(textDecorations, 'none'),
+    textCase: reduceToMixed(textCases, 'none'),
+  };
+}
+
+/**
+ * Two-level MIXED reduction for the Text property panel:
+ *  1. For each selected text node, walk its PM doc and reduce per-run /
+ *     per-paragraph values → `WithMixed<T>` per field.
+ *  2. Reduce those per-node `WithMixed<T>` values across the selection → final
+ *     `WithMixed<T>`. Step 2 short-circuits to `MIXED` whenever step 1
+ *     produced `MIXED` for any node, so within-node MIXED naturally
+ *     propagates across the selection without special-casing.
+ *
+ * Both steps go through the same `reduceToMixed` primitive — a single source
+ * of truth for "common-or-MIXED" semantics.
+ *
+ * Returns `null` when no selected node has a text component. The hook
+ * subscribes per-node via `useSceneNodes`, so panel re-renders are scoped to
+ * actual mutations on the selected nodes.
+ */
+export function useText(ids: readonly string[]): TextHookResult | null {
+  const nodes = useSceneNodes(ids);
 
   return useMemo(() => {
-    const textComp = node?.components.text;
-    if (!textComp) return null;
-
-    // Container-level fields — read directly from TextComponent
-    const autoResize = textComp.autoResize ?? 'auto-width';
-    const verticalAlign = textComp.verticalAlign ?? 'top';
-    const maxLines = textComp.maxLines ?? null;
-
-    // Parse the PM doc from the Y.XmlFragment
-    let pmDoc: PMNode;
-    try {
-      const json = yXmlFragmentToProsemirrorJSON(textComp.doc);
-      pmDoc = textSchema.nodeFromJSON(json);
-    } catch {
-      // Malformed fragment — return safe defaults with container fields intact
-      return {
-        exists: true,
-        autoResize, verticalAlign, maxLines,
-        textAlign: 'left', paragraphSpacing: 0,
-        fontSize: 16, fontFamily: 'Inter', fontWeight: 400,
-        color: '#000000',
-        lineHeight: DEFAULT_LINE_HEIGHT,
-        letterSpacing: DEFAULT_LETTER_SPACING,
-        textDecoration: 'none', textCase: 'none',
-      };
+    const perNode: TextHookResult[] = [];
+    for (const node of nodes) {
+      const fields = readTextNode(node);
+      if (fields) perNode.push(fields);
     }
+    if (perNode.length === 0) return null;
+    if (perNode.length === 1) return perNode[0];
 
-    // Collect paragraph attrs
-    const textAligns: ('left' | 'center' | 'right')[] = [];
-    const paragraphSpacings: number[] = [];
-    walkParagraphs(pmDoc, (attrs) => {
-      if (attrs.textAlign) textAligns.push(attrs.textAlign as 'left' | 'center' | 'right');
-      if (typeof attrs.paragraphSpacing === 'number') paragraphSpacings.push(attrs.paragraphSpacing);
-    });
-
-    // Collect run-level mark values
-    const fontSizes: number[] = [];
-    const fontFamilies: string[] = [];
-    const fontWeights: number[] = [];
-    const colors: string[] = [];
-    const lineHeights: LineHeightValue[] = [];
-    const letterSpacings: LetterSpacingValue[] = [];
-    const textDecorations: string[] = [];
-    const textCases: string[] = [];
-
-    walkRuns(pmDoc, (markValues) => {
-      fontSizes.push(markValue(markValues, 'fontSize', 16));
-      fontFamilies.push(markValue(markValues, 'fontFamily', 'Inter'));
-      fontWeights.push(markValue(markValues, 'fontWeight', 400));
-      colors.push(markValue(markValues, 'color', '#000000'));
-      lineHeights.push(markValue<LineHeightValue>(markValues, 'lineHeight', DEFAULT_LINE_HEIGHT));
-      letterSpacings.push(markValue<LetterSpacingValue>(markValues, 'letterSpacing', DEFAULT_LETTER_SPACING));
-      textDecorations.push(markValue(markValues, 'textDecoration', 'none'));
-      textCases.push(markValue(markValues, 'textCase', 'none'));
-    });
+    const pick = <K extends keyof TextHookResult>(key: K) => perNode.map((p) => p[key]);
 
     return {
       exists: true,
-      autoResize,
-      verticalAlign,
-      maxLines,
-      textAlign: reduceToMixed(textAligns, 'left'),
-      paragraphSpacing: reduceToMixed(paragraphSpacings, 0),
-      fontSize: reduceToMixed(fontSizes, 16),
-      fontFamily: reduceToMixed(fontFamilies, 'Inter'),
-      fontWeight: reduceToMixed(fontWeights, 400),
-      color: reduceToMixed(colors, '#000000'),
-      lineHeight: reduceToMixed(lineHeights, DEFAULT_LINE_HEIGHT, eqLineHeight),
-      letterSpacing: reduceToMixed(letterSpacings, DEFAULT_LETTER_SPACING, eqLetterSpacing),
-      textDecoration: reduceToMixed(textDecorations, 'none'),
-      textCase: reduceToMixed(textCases, 'none'),
+      autoResize: reduceToMixed(pick('autoResize') as WithMixed<AutoResize>[], 'auto-width'),
+      verticalAlign: reduceToMixed(pick('verticalAlign') as WithMixed<VerticalAlign>[], 'top'),
+      maxLines: reduceToMixed(pick('maxLines') as WithMixed<number | null>[], null),
+      textAlign: reduceToMixed(pick('textAlign') as WithMixed<HAlign>[], 'left'),
+      paragraphSpacing: reduceToMixed(pick('paragraphSpacing') as WithMixed<number>[], 0),
+      fontSize: reduceToMixed(pick('fontSize') as WithMixed<number>[], 16),
+      fontFamily: reduceToMixed(pick('fontFamily') as WithMixed<string>[], 'Inter'),
+      fontWeight: reduceToMixed(pick('fontWeight') as WithMixed<number>[], 400),
+      color: reduceToMixed(pick('color') as WithMixed<string>[], '#000000'),
+      lineHeight: reduceToMixed(pick('lineHeight') as WithMixed<LineHeightValue>[], DEFAULT_LINE_HEIGHT, eqLineHeight),
+      letterSpacing: reduceToMixed(pick('letterSpacing') as WithMixed<LetterSpacingValue>[], DEFAULT_LETTER_SPACING, eqLetterSpacing),
+      textDecoration: reduceToMixed(pick('textDecoration') as WithMixed<string>[], 'none'),
+      textCase: reduceToMixed(pick('textCase') as WithMixed<string>[], 'none'),
     };
-  }, [node]);
+  }, [nodes]);
 }
+

@@ -6,9 +6,13 @@ import { useClickOutside, useMountEffect } from '@repo/shared/react';
 interface FontPickerProps {
   value: string;
   onChange: (family: string) => void;
+  /** Multi-selection: render the button with a `Mixed` placeholder when the
+   *  selected nodes don't share a font family. The dropdown still opens
+   *  normally — picking a font commits to every selected node. */
+  mixed?: boolean;
 }
 
-export function FontPicker({ value, onChange }: FontPickerProps) {
+export function FontPicker({ value, onChange, mixed }: FontPickerProps) {
   const [open, setOpen] = useState(false);
   const [search, setSearch] = useState('');
   const [activeCategory, setActiveCategory] = useState<FontCategory | null>(null);
@@ -34,10 +38,10 @@ export function FontPicker({ value, onChange }: FontPickerProps) {
       <button
         type="button"
         onClick={() => setOpen(!open)}
-        className="w-full h-7 rounded px-2 text-[11px] text-foreground-secondary text-left truncate cursor-pointer focus:outline-none"
+        className={`w-full h-7 rounded px-2 text-[11px] text-left truncate cursor-pointer focus:outline-none ${mixed ? 'text-foreground-muted' : 'text-foreground-secondary'}`}
         style={{ background: 'var(--panel-input-bg)' }}
       >
-        {value}
+        {mixed ? 'Mixed' : value}
       </button>
 
       {open && (
