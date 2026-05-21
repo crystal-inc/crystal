@@ -13,8 +13,8 @@
  * and the pattern-expansion path.
  */
 
-import { useRef } from 'react';
-import { useMountEffect } from '@repo/shared/react';
+import { useCallback } from 'react';
+import { useKeyDown } from '@repo/shared/react';
 import { useSelectionStore } from '@/features/editor/core/stores/selection';
 import { useSceneStore } from '@/features/editor/core/stores/scene';
 import { getLayerTreeOrder } from '@/features/editor/core/utils/getLayerTreeOrder';
@@ -24,35 +24,29 @@ export function useRenameShortcut(
   setRenamingNodeId: (id: string | null) => void,
   lastInteractedRowId: string | null,
 ): void {
-  // The handler is registered once at mount but needs to read the latest
-  // `lastInteractedRowId` on every keypress — keep a ref in sync each render.
-  const lastInteractedRef = useRef(lastInteractedRowId);
-  lastInteractedRef.current = lastInteractedRowId;
+  useKeyDown(
+    useCallback(
+      (e: KeyboardEvent) => {
+        if (e.key !== 'F2') return;
+        if (isTypingInInput()) return;
+        if (e.metaKey || e.ctrlKey || e.altKey || e.shiftKey) return;
 
-  useMountEffect(() => {
-    const handler = (e: KeyboardEvent) => {
-      if (e.key !== 'F2') return;
-      if (isTypingInInput()) return;
-      if (e.metaKey || e.ctrlKey || e.altKey || e.shiftKey) return;
+        const { selectedIds } = useSelectionStore.getState();
+        if (selectedIds.size === 0) return;
 
-      const { selectedIds } = useSelectionStore.getState();
-      if (selectedIds.size === 0) return;
+        const graph = useSceneStore.getState().graph;
+        if (!graph) return;
 
-      const graph = useSceneStore.getState().graph;
-      if (!graph) return;
+        const candidate =
+          lastInteractedRowId && selectedIds.has(lastInteractedRowId)
+            ? lastInteractedRowId
+            : (getLayerTreeOrder(graph, [...selectedIds])[0] ?? null);
 
-      const last = lastInteractedRef.current;
-      const candidate =
-        last && selectedIds.has(last)
-          ? last
-          : (getLayerTreeOrder(graph, [...selectedIds])[0] ?? null);
-
-      if (!candidate) return;
-      e.preventDefault();
-      setRenamingNodeId(candidate);
-    };
-
-    window.addEventListener('keydown', handler);
-    return () => window.removeEventListener('keydown', handler);
-  });
+        if (!candidate) return;
+        e.preventDefault();
+        setRenamingNodeId(candidate);
+      },
+      [setRenamingNodeId, lastInteractedRowId],
+    ),
+  );
 }
