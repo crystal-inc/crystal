@@ -116,13 +116,6 @@ export class NodeSyncRenderer extends BaseRenderer {
     return this.context?.app ?? null;
   }
 
-  /** Force the engine to re-render the next frame. Useful for callers that
-   *  mutate the Pixi tree outside the renderer's dirty-tracking pipeline
-   *  (e.g. the AI preview ghost layer). No-op before init resolves. */
-  requestRender(): void {
-    this.context?.requestRender();
-  }
-
   private getOrCreateGroup(pageId: string): PageGroup {
     let group = this.pageGroups.get(pageId);
     if (!group) {
