@@ -2,7 +2,7 @@ import type { Operation } from '@repo/ai/bridge';
 import type { SceneGraphLike, LayoutConfig, VariableBinding } from '@repo/engine';
 import type { DraftScene } from '../DraftScene';
 
-const DEFAULT_LAYOUT: Partial<LayoutConfig> = { direction: 'horizontal', spacing: 8 } as never;
+const DEFAULT_LAYOUT: Partial<LayoutConfig> = { mode: 'horizontal', gap: 8 };
 
 export function applyApplyAutoLayout(op: Extract<Operation, { kind: 'applyAutoLayout' }>, draft: DraftScene, _scene: SceneGraphLike): void {
   for (const id of op.input.nodeIds) {
@@ -30,7 +30,7 @@ export function applyToggleAutoLayout(op: Extract<Operation, { kind: 'toggleAuto
 
 export function applyApplyVariable(op: Extract<Operation, { kind: 'applyVariable' }>, draft: DraftScene, _scene: SceneGraphLike): void {
   const key = `${op.input.target?.kind ?? 'unknown'}${op.input.target?.field ? '.' + op.input.target.field : ''}`;
-  const binding: VariableBinding = { variablePath: op.input.variablePath, expectedType: 'unknown' } as VariableBinding;
+  const binding: Partial<VariableBinding> = { variablePath: op.input.variablePath };
   draft.addOverride({ kind: 'variable-binding-override', nodeId: op.input.nodeId, key, binding });
 }
 

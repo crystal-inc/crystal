@@ -8,6 +8,10 @@ import { buildGhostShape } from './buildGhostShape';
 import { makeMirrorSprite, disposeMirror } from './groupBMirror';
 import { makeOverlay, type ResolveVariableFn } from './groupCOverlay';
 
+// Digest separators: use control characters to avoid collision with node ids
+const DIGEST_FIELD_SEP = '\u001f';   // unit separator
+const DIGEST_RECORD_SEP = '\u001e';  // record separator
+
 // Narrow interface: the bits of NodeSyncRenderer the ghost layer reads.
 // Avoid coupling to the full renderer class to keep tests easy and the
 // dependency direction clean.
@@ -15,7 +19,7 @@ export interface GhostRendererBridge {
   getShape(id: string): { container: PixiContainer } | undefined;
   getPixiApp(): import('pixi.js').Application | null;
   /** Subscribe to per-node changes in the main scene. Returns an unsubscribe fn. */
-  subscribeNode(nodeId: string, cb: () => void): () => void;
+  subscribeNode(nodeId: string, cb: (node: engine.BaseNode | undefined) => void): () => void;
 }
 
 export class GhostContainer {
@@ -123,16 +127,16 @@ export class GhostContainer {
   private computeVirtualParentsDigest(): string {
     const entries = [...this.draft.virtualParentsMap().entries()];
     entries.sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0));
-    return entries.map(([k, v]) => `${k}:${v ?? 'null'}`).join(',');
+    return entries.map(([k, v]) => `${k}${DIGEST_FIELD_SEP}${v ?? 'null'}`).join(DIGEST_RECORD_SEP);
   }
 
   private computeOverridesDigest(): string {
     const parts = this.draft.overridesArray().map((o) => {
-      const keyPart = o.kind === 'variable-binding-override' ? `:${o.key}` : '';
-      return `${o.kind}:${o.nodeId}${keyPart}`;
+      const keyPart = o.kind === 'variable-binding-override' ? `${DIGEST_FIELD_SEP}${o.key}` : '';
+      return `${o.kind}${DIGEST_FIELD_SEP}${o.nodeId}${keyPart}`;
     });
     parts.sort();
-    return parts.join('|');
+    return parts.join(DIGEST_RECORD_SEP);
   }
 
   private addShape(id: string): void {
@@ -265,7 +269,7 @@ export class GhostContainer {
     }
     for (const id of currentIds) {
       if (!this.nodeUnsubs.has(id)) {
-        const unsub = this.bridge.subscribeNode(id, () => this.rebuildOverlayForId(id));
+        const unsub = this.bridge.subscribeNode(id, (_node) => this.rebuildOverlayForId(id));
         this.nodeUnsubs.set(id, unsub);
       }
     }

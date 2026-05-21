@@ -28,10 +28,6 @@ export interface InstallPreviewConsumerOptions {
    * Optional resolver for variable bindings.  When provided, variable-binding
    * overrides are resolved to their concrete values (e.g. RGBA color) and
    * written into the cloned node before the ghost shape is rendered.
-   *
-   * Without this the ghost falls back to the node's pre-binding literal value
-   * (v1.1 limitation — wire this from CanvasRoot once a VariableStore is
-   * accessible in the engine-init callback).
    */
   resolveVariable?: ResolveVariableFn;
 }
@@ -46,7 +42,7 @@ export function installPreviewConsumer(opts: InstallPreviewConsumerOptions): voi
   const bridge: GhostRendererBridge = {
     getShape: (id) => opts.renderer.getShape(id),
     getPixiApp: () => opts.renderer.getPixiApp(),
-    subscribeNode: (id, cb) => opts.sceneGraph.subscribeNode(id, () => cb()),
+    subscribeNode: (id, cb) => opts.sceneGraph.subscribeNode(id, cb),
   };
   const ghost = new GhostContainer(draft, pageContainer, bridge, (id) => opts.sceneGraph.getNode(id), opts.resolveVariable);
 

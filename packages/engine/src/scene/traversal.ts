@@ -16,7 +16,8 @@ import { getHitTestConfig, isInertContainer } from '../nodes/typeConfig';
  * starts a drag inside its interior (lets them move it from anywhere).
  *
  * `excludeIds` (optional): nodes to skip during the hit test walk. Matching ids
- * are treated as if they don't exist, and the walk continues to their ancestors.
+ * are treated as if they don't exist, and the walk continues with siblings
+ * (and ultimately the parent's other children / the parent itself, depending on what hits).
  */
 export function hitTest(
   graph: SceneGraphLike,
