@@ -207,12 +207,20 @@ function TextEditorOverlayInner({ nodeId }: { nodeId: string }) {
 
   return (
     <>
-      {/* Full-screen click-outside catcher behind the editor host */}
+      {/* Click-outside catcher. Covers the canvas wrapper (which extends
+          full-width because side panels are `position: fixed`, out of flow),
+          but z-index intentionally LOWER than side panels (z-40) and the
+          toolbar (z-50) so clicks on those widgets do NOT pass through the
+          catcher. Only canvas-area clicks should exit text-editing — every
+          other surface (panels, toolbar, ModeSwitcher) is allowed to focus
+          its own inputs while the edit session stays alive. The ActiveTextEditor
+          host (z-50) still sits above this so clicks on the edited text
+          itself reach the PM contenteditable. */}
       <div
         style={{
           position: 'absolute',
           inset: 0,
-          zIndex: 49,
+          zIndex: 39,
           pointerEvents: 'auto',
         }}
         onPointerDown={(e) => {
