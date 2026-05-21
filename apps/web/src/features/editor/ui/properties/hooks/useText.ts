@@ -36,26 +36,33 @@ function markValue<T>(values: Record<string, unknown>, key: string, fallback: T)
   return values[key] !== undefined ? (values[key] as T) : fallback;
 }
 
-function fieldOrMixed<T>(values: Set<T>, fallback: T): TextFieldValue<T> {
-  if (values.size === 0) return fallback;
-  if (values.size === 1) return [...values][0] as T;
-  return MIXED;
+/**
+ * Reduce per-run / per-paragraph collected values to either the common value
+ * or `MIXED`. Differs from `commonOrMixed` (which reduces by id list across
+ * selected nodes) — here we reduce across the runs/paragraphs of a single
+ * text node, so the input is a flat array of already-read values.
+ *
+ * `eq` defaults to `Object.is`. Pass a structural predicate for tagged-union
+ * values like `LineHeightValue` / `LetterSpacingValue`.
+ */
+function reduceToMixed<T>(
+  values: readonly T[],
+  fallback: T,
+  eq: (a: T, b: T) => boolean = Object.is,
+): TextFieldValue<T> {
+  if (values.length === 0) return fallback;
+  const first = values[0];
+  for (let i = 1; i < values.length; i++) {
+    if (!eq(first, values[i])) return MIXED;
+  }
+  return first;
 }
 
-/**
- * Structural-equality variant of `fieldOrMixed` for tagged-union values like
- * `LineHeightValue` / `LetterSpacingValue`. JSON.stringify is fine here — the
- * values are flat `{ unit, value? }` records with no cycles or non-JSON
- * primitives, and the set never grows past a handful of distinct shapes.
- */
-function fieldOrMixedStructural<T>(values: T[], fallback: T): TextFieldValue<T> {
-  if (values.length === 0) return fallback;
-  const first = JSON.stringify(values[0]);
-  for (let i = 1; i < values.length; i++) {
-    if (JSON.stringify(values[i]) !== first) return MIXED;
-  }
-  return values[0];
-}
+const eqLineHeight = (a: LineHeightValue, b: LineHeightValue): boolean =>
+  a.unit === b.unit && (a.unit === 'auto' || a.value === (b as { value: number }).value);
+
+const eqLetterSpacing = (a: LetterSpacingValue, b: LetterSpacingValue): boolean =>
+  a.unit === b.unit && a.value === b.value;
 
 function walkRuns(
   doc: PMNode,
@@ -114,34 +121,32 @@ export function useText(nodeId: string): TextHookResult | null {
     }
 
     // Collect paragraph attrs
-    const textAligns = new Set<'left' | 'center' | 'right'>();
-    const paragraphSpacings = new Set<number>();
+    const textAligns: ('left' | 'center' | 'right')[] = [];
+    const paragraphSpacings: number[] = [];
     walkParagraphs(pmDoc, (attrs) => {
-      if (attrs.textAlign) textAligns.add(attrs.textAlign as 'left' | 'center' | 'right');
-      if (typeof attrs.paragraphSpacing === 'number') paragraphSpacings.add(attrs.paragraphSpacing);
+      if (attrs.textAlign) textAligns.push(attrs.textAlign as 'left' | 'center' | 'right');
+      if (typeof attrs.paragraphSpacing === 'number') paragraphSpacings.push(attrs.paragraphSpacing);
     });
 
     // Collect run-level mark values
-    const fontSizes = new Set<number>();
-    const fontFamilies = new Set<string>();
-    const fontWeights = new Set<number>();
-    const colors = new Set<string>();
-    // lineHeight / letterSpacing are tagged-union shapes — reference equality
-    // can't dedupe them, so collect into arrays and compare structurally below.
+    const fontSizes: number[] = [];
+    const fontFamilies: string[] = [];
+    const fontWeights: number[] = [];
+    const colors: string[] = [];
     const lineHeights: LineHeightValue[] = [];
     const letterSpacings: LetterSpacingValue[] = [];
-    const textDecorations = new Set<string>();
-    const textCases = new Set<string>();
+    const textDecorations: string[] = [];
+    const textCases: string[] = [];
 
     walkRuns(pmDoc, (markValues) => {
-      fontSizes.add(markValue(markValues, 'fontSize', 16));
-      fontFamilies.add(markValue(markValues, 'fontFamily', 'Inter'));
-      fontWeights.add(markValue(markValues, 'fontWeight', 400));
-      colors.add(markValue(markValues, 'color', '#000000'));
+      fontSizes.push(markValue(markValues, 'fontSize', 16));
+      fontFamilies.push(markValue(markValues, 'fontFamily', 'Inter'));
+      fontWeights.push(markValue(markValues, 'fontWeight', 400));
+      colors.push(markValue(markValues, 'color', '#000000'));
       lineHeights.push(markValue<LineHeightValue>(markValues, 'lineHeight', DEFAULT_LINE_HEIGHT));
       letterSpacings.push(markValue<LetterSpacingValue>(markValues, 'letterSpacing', DEFAULT_LETTER_SPACING));
-      textDecorations.add(markValue(markValues, 'textDecoration', 'none'));
-      textCases.add(markValue(markValues, 'textCase', 'none'));
+      textDecorations.push(markValue(markValues, 'textDecoration', 'none'));
+      textCases.push(markValue(markValues, 'textCase', 'none'));
     });
 
     return {
@@ -149,16 +154,16 @@ export function useText(nodeId: string): TextHookResult | null {
       autoResize,
       verticalAlign,
       maxLines,
-      textAlign: fieldOrMixed(textAligns, 'left'),
-      paragraphSpacing: fieldOrMixed(paragraphSpacings, 0),
-      fontSize: fieldOrMixed(fontSizes, 16),
-      fontFamily: fieldOrMixed(fontFamilies, 'Inter'),
-      fontWeight: fieldOrMixed(fontWeights, 400),
-      color: fieldOrMixed(colors, '#000000'),
-      lineHeight: fieldOrMixedStructural(lineHeights, DEFAULT_LINE_HEIGHT),
-      letterSpacing: fieldOrMixedStructural(letterSpacings, DEFAULT_LETTER_SPACING),
-      textDecoration: fieldOrMixed(textDecorations, 'none'),
-      textCase: fieldOrMixed(textCases, 'none'),
+      textAlign: reduceToMixed(textAligns, 'left'),
+      paragraphSpacing: reduceToMixed(paragraphSpacings, 0),
+      fontSize: reduceToMixed(fontSizes, 16),
+      fontFamily: reduceToMixed(fontFamilies, 'Inter'),
+      fontWeight: reduceToMixed(fontWeights, 400),
+      color: reduceToMixed(colors, '#000000'),
+      lineHeight: reduceToMixed(lineHeights, DEFAULT_LINE_HEIGHT, eqLineHeight),
+      letterSpacing: reduceToMixed(letterSpacings, DEFAULT_LETTER_SPACING, eqLetterSpacing),
+      textDecoration: reduceToMixed(textDecorations, 'none'),
+      textCase: reduceToMixed(textCases, 'none'),
     };
   }, [node]);
 }
