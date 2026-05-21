@@ -1,4 +1,5 @@
-import type { CreateComponentInput, OperationResult } from '@repo/workspace/surface';
+import type { CreateComponentInput } from '@repo/engine/operations';
+import type { OperationResult } from '@repo/workspace/surface';
 import type { NodeId } from '@repo/engine/nodes';
 import { useSceneStore, requireGraph } from '@/features/editor/core/stores/scene';
 import { getCurrentDoc } from '@/features/editor/core/engine/currentDoc';

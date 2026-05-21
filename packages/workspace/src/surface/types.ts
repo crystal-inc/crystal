@@ -31,28 +31,6 @@ import type {
 } from '@repo/engine/operations';
 import type { UserId } from '@repo/workspace';
 
-// Re-export the Operation discriminated union + per-kind Input shapes from
-// engine so downstream consumers can keep importing `@repo/workspace/surface`
-// without rippling the move.
-export type {
-  Operation,
-  InsertNodeInput,
-  InsertNodeAtPointInput,
-  CreatePresetFrameInput,
-  MoveNodeInput,
-  WrapInContainerInput,
-  UnwrapContainerInput,
-  ApplyAutoLayoutInput,
-  RemoveAutoLayoutInput,
-  ToggleAutoLayoutInput,
-  NodeLockInput,
-  CreateComponentInput,
-  CreateInstanceInput,
-  ApplyVariableInput,
-  ClearBindingInput,
-  ConvertNodeTypeInput,
-};
-
 // ── Subscriptions ───────────────────────────────────────────────
 export interface SubscriptionOptions { signal?: AbortSignal }
 

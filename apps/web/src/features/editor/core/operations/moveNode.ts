@@ -1,4 +1,5 @@
-import type { MoveNodeInput, OperationResult } from '@repo/workspace/surface';
+import type { MoveNodeInput } from '@repo/engine/operations';
+import type { OperationResult } from '@repo/workspace/surface';
 import { requireGraph } from '@/features/editor/core/stores/scene';
 import { getCurrentDoc } from '@/features/editor/core/engine/currentDoc';
 import { moveNodePreservingWorldPosition } from '@repo/engine/operations';
