@@ -2,6 +2,7 @@ import { useState, useMemo, useCallback } from 'react'
 import { useWindowEvent } from '@repo/shared/react'
 import type { DragEndEvent } from '@repo/ui-kit/list/drag'
 import { canAcceptChildInGraph, getParentingConfig } from '@repo/engine/nodes'
+import type { NodeId } from '@repo/engine/nodes'
 import {
   moveNodePreservingWorldPosition,
   maybeAbsorbAfterPlace,
@@ -11,7 +12,7 @@ import { useSceneStore, requireGraph } from '@/features/editor/core/stores/scene
 import { useSelectionStore } from '@/features/editor/core/stores/selection'
 import { useWorkspaceDoc } from '@/features/editor/core/workspace/WorkspaceDocContext'
 import { setEscapeLock, setEnterLock } from '@/features/editor/core/operations/locks'
-import { moveMultiSelection } from '@/features/editor/core/operations/moveMultiSelection'
+import { _moveSelection } from '@/features/editor/core/operations/moveSelection'
 import { LayerDragController, type DropIntent } from '@/features/editor/core/utils/LayerDragController';
 
 /**
@@ -98,18 +99,19 @@ function applySingleIntent(
 /**
  * Anchored multi-drag: the grabbed row is the anchor and lands at the drop
  * site; other selected rows are inserted around it preserving DFS order.
- * Indices come from `moveMultiSelection`; each id is moved via
- * `moveNodePreservingWorldPosition` so visual positions are kept under the
- * new parent. Sibling-shift inside the same parent is handled implicitly by
- * fractional indices — each move sees the latest sibling list inside the
- * outer transaction.
+ * Delegates the graph mutation to `_moveSelection` (the canonical surface
+ * op's pure internal — no atomic boundary, runs inside the outer
+ * `doc.atomic` opened by `applyIntent`).
+ *
+ * Lock bookkeeping (frame escape / enter locks per moved id) stays in this
+ * drag controller — it's a drag-controller concern, not a move concern.
  */
-function applyMultiIntent(
+async function applyMultiIntent(
   anchorId: string,
   ids: readonly string[],
   intent: NonNullable<DropIntent>,
   setCollapsedIds: (fn: (prev: Set<string>) => Set<string>) => void,
-): void {
+): Promise<void> {
   const graph = requireGraph()
 
   // Resolve target parent + drop index from the intent.
@@ -146,25 +148,20 @@ function applyMultiIntent(
     }
   }
 
-  const plan = moveMultiSelection(graph, ids, anchorId, targetParentId, dropIndex)
-  if (plan.size === 0) return
-
-  // Snapshot pre-move parents for lock bookkeeping.
+  // Snapshot pre-move parents for lock bookkeeping (must read BEFORE the
+  // move runs — _moveSelection rewrites `parentId`).
   const oldParents = new Map<string, string | null>()
-  for (const id of plan.keys()) {
+  for (const id of ids) {
     oldParents.set(id, graph.getNode(id)?.parentId ?? null)
   }
 
-  // Move each node in DFS-bracket order so successive fractional indices
-  // resolve against the up-to-date sibling list.
-  for (const [id, { parentId, index }] of plan) {
-    moveNodePreservingWorldPosition(graph, id, parentId, index)
-  }
-  // Sections sweep overlapping siblings on placement — invoke per id after
-  // all moves have settled.
-  for (const id of plan.keys()) {
-    maybeAbsorbAfterPlace(graph, id)
-  }
+  const result = await _moveSelection({
+    nodeIds: ids as readonly NodeId[],
+    anchorId: anchorId as NodeId,
+    targetParentId: targetParentId as NodeId | null,
+    dropIndex,
+  })
+  if (!result.ok) return
 
   // Frame escape/enter locks — apply for every moved node (mirrors single-drag).
   for (const [id, oldParentId] of oldParents) {
@@ -194,9 +191,7 @@ function applyIntent(
   const ids = resolveMultiSelectionIds(sourceId)
   if (ids.length > 1) {
     doc
-      .atomic('Move layers', () => {
-        applyMultiIntent(sourceId, ids, intent, setCollapsedIds)
-      })
+      .atomic('Move layers', () => applyMultiIntent(sourceId, ids, intent, setCollapsedIds))
       .catch((err) => console.error('Failed to move layers', err))
   } else {
     doc
