@@ -11,6 +11,7 @@ import {
   PencilCreationHandler,
   EyedropperHandler,
   BackgroundRenderer,
+  HoverRenderer,
   NodeSyncRenderer,
   SelectionRenderer,
   MarqueeRenderer,
@@ -60,6 +61,7 @@ export function createEngine(): CanvasEngine {
   // Renderers
   engine.rendering.register(new BackgroundRenderer());
   engine.rendering.register(new NodeSyncRenderer(shapeFactory));
+  engine.rendering.register(new HoverRenderer());
   engine.rendering.register(new SelectionRenderer());
   engine.rendering.register(new MarqueeRenderer());
   engine.rendering.register(new CornerRadiusRenderer());
