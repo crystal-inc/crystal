@@ -34,8 +34,8 @@ export interface EngineContext {
   worldTransformCache: WorldTransformCache;
   /**
    * Ephemeral overlay scene. Always present — CanvasEngine constructs it on init().
-   * NodeSyncRenderer reads effective view through LocalScene's resolvers; the
-   * AI integration writes to this from the host app. An empty LocalScene is a
+   * NodeSyncRenderer reads the effective view through LocalScene's resolvers;
+   * external consumers write to it from the host app. An empty LocalScene is a
    * pass-through (no ghosts, no overrides, no hides) so callers don't need to
    * special-case its presence.
    */

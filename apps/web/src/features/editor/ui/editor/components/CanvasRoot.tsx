@@ -61,7 +61,6 @@ export function EditorCanvasRoot({ children }: { children?: ReactNode }) {
         });
 
         // LocalScene mutations are visible to the renderer only via dirty pull.
-        // markAll() is the simple v1 — per-id optimization can come later.
         const offLocalScene = localScene.subscribe(() => {
           engine.markDirty();
         });
