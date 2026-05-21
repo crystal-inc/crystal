@@ -10,8 +10,8 @@ import {
   hasEffects,
   hasArrowheads,
   hasImage,
-  hasAutoLayout,
 } from '@/features/editor/core/constants/elementSections'
+import { hasAutoLayout } from '@repo/engine/layout'
 
 function fakeNode(type: string): BaseNode {
   return { id: 'test', type, name: 'Test', parentId: null, components: {} } as BaseNode

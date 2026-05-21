@@ -20,13 +20,13 @@
 
 import type { SceneGraphLike } from '@repo/engine/scene';
 import { hasComponent } from '@repo/engine/nodes';
+import { hasAutoLayout } from '@repo/engine/layout';
 import {
   ELEMENT_SECTIONS,
   hasFill,
   hasStroke,
   hasCornerRadius,
   hasEffects,
-  hasAutoLayout,
   type SectionType,
 } from '@/features/editor/core/constants/elementSections';
 
