@@ -204,10 +204,11 @@ export function layoutTextDoc(fragment: Y.XmlFragment, options: LayoutOptions): 
 function collectParagraphs(root: Block): ParagraphCollect[] {
   const out: ParagraphCollect[] = [];
   let paragraphIndex = 0;
-  // `pmCursor` tracks the PM document position at the current walk step. The
-  // doc node itself contributes no open/close tokens at the root — content
-  // starts at 0. Every other block contributes +1 for its open token before
-  // recursing, +1 for its close token after, and text nodes contribute
+  // `pmCursor` tracks the PM document position at the current walk step.
+  // Position 0 is inside the doc node, just before its first child — PM
+  // positions are relative to the doc's content, so we don't count the doc's
+  // open/close tokens. Every other block contributes +1 for its open token
+  // before recursing, +1 for its close token after, and text nodes contribute
   // text.length (no structural tokens).
   let pmCursor = 0;
   const walk = (node: Block, ancestors: Block[]): void => {
