@@ -58,10 +58,20 @@ export function useBootstrapWorkspace(workspaceId: string): BootState {
     bootstrapWorkspace(workspaceId)
       .then((boot) => {
         if (cancelled) {
+          // Race against StrictMode: a second mount is already in flight (or
+          // has published the same pooled doc). Tear down our own subscriptions
+          // but DON'T clear the currentDoc singleton — the active mount owns
+          // it now, and clearing here would leave `getCurrentDoc()` returning
+          // null even though the editor is fully alive.
           boot.dispose();
           return;
         }
-        dispose = boot.dispose;
+        setCurrentDoc(boot.doc);
+        dispose = () => {
+          setCurrentDoc(null);
+          useActivePageStore.getState().setActivePageId(null);
+          boot.dispose();
+        };
         setResult({ state: 'ready', doc: boot.doc });
       })
       .catch((err) => {
@@ -94,8 +104,6 @@ async function bootstrapWorkspace(workspaceId: string): Promise<BootContext> {
   const doc = await WorkspaceDoc.open({ workspaceId });
 
   try {
-    setCurrentDoc(doc);
-
     const workspaceController = new AbortController();
     const surface = createWorkspaceSurface(doc, presenceProvider, workspaceController.signal);
     installAiFromEnv(surface);
@@ -111,13 +119,18 @@ async function bootstrapWorkspace(workspaceId: string): Promise<BootContext> {
     const sceneSync = attachActivePageScene(doc, firstPage);
     const pruningSync = attachPagesPruning(doc);
 
+    // NOTE: shared-singleton resets (setCurrentDoc(null), setActivePageId(null))
+    // are intentionally owned by the caller (useBootstrapWorkspace) and NOT
+    // touched here. Under React 19 StrictMode the first mount's bootstrap can
+    // resolve AFTER it's been cancelled and AFTER the second mount has already
+    // published the same pooled doc; nulling either singleton inside this
+    // dispose would clobber the state the active mount owns. Only per-bootstrap
+    // resources (this run's sceneSync / pruningSync / refcount) belong here.
     return {
       doc,
       dispose: () => {
         sceneSync();
         pruningSync();
-        setCurrentDoc(null);
-        useActivePageStore.getState().setActivePageId(null);
         // Fire-and-forget: IDB teardown is async but we don't need to block
         // the effect cleanup on it.
         doc.destroy().catch((err) =>
@@ -126,7 +139,6 @@ async function bootstrapWorkspace(workspaceId: string): Promise<BootContext> {
       },
     };
   } catch (err) {
-    setCurrentDoc(null);
     await doc.destroy().catch(() => {});
     throw err;
   }
