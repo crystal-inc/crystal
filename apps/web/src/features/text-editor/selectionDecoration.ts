@@ -168,17 +168,42 @@ function renderSelectionRects(view: EditorView, overlay: HTMLElement): void {
   // or a non-iterable list — so we feature-check before iterating.
   const list: DOMRectList | undefined = range.getClientRects?.() ?? undefined;
   if (!list || typeof list.length !== 'number' || list.length === 0) return;
+
+  const editableRect = view.dom.getBoundingClientRect();
+  const scale = readHostScale(view.dom, editableRect);
+
+  // Convert each rect from viewport coords (post-CSS-transform) into the
+  // editable's native (pre-transform) coord space. The overlay div sits
+  // inside the transformed host, so CSS transform re-applies `scale`
+  // visually — emitting native coords means the painted rect lands on the
+  // canvas glyphs without double-scaling.
   const raw: Rect[] = [];
   for (let i = 0; i < list.length; i++) {
     const r = list.item(i);
-    if (r) raw.push({ left: r.left, top: r.top, width: r.width, height: r.height });
+    if (r) {
+      raw.push({
+        left: (r.left - editableRect.left) / scale,
+        top: (r.top - editableRect.top) / scale,
+        width: r.width / scale,
+        height: r.height / scale,
+      });
+    }
   }
   if (raw.length === 0) return;
 
-  const editableRect = view.dom.getBoundingClientRect();
   const lineOnly = dropContainerRects(raw);
   const merged = mergeSameLineRects(lineOnly);
-  const positioned = computeFlowingRects(merged, editableRect);
+  // After scale-normalisation, the editable is rooted at (0, 0) in native
+  // coords with `rect.width / scale` as its native width. Deriving from the
+  // already-divided rect (instead of `offsetWidth`) keeps jsdom tests sound
+  // since jsdom doesn't compute offsetWidth without a full layout pass.
+  const nativeEditableWidth = editableRect.width / scale;
+  const positioned = computeFlowingRects(merged, {
+    left: 0,
+    right: nativeEditableWidth,
+    top: 0,
+    width: nativeEditableWidth,
+  });
   for (const p of positioned) {
     overlay.appendChild(makeOverlayDiv('glaze-text-selection', p));
   }
@@ -206,9 +231,18 @@ function renderCaret(view: EditorView, overlay: HTMLElement): void {
     return;
   }
   const editableRect = view.dom.getBoundingClientRect();
+  const scale = readHostScale(view.dom, editableRect);
+  // Convert viewport coords (post-CSS-transform on the host) into native
+  // (pre-transform) editable-local coords. The caret div is positioned
+  // inside the transformed host so CSS will re-apply `scale` visually.
+  const nativeCoords = {
+    left: (coords.left - editableRect.left) / scale,
+    top: (coords.top - editableRect.top) / scale,
+    bottom: (coords.bottom - editableRect.top) / scale,
+  };
   const caret = computeCaretRect({
-    coords,
-    editableRect,
+    coords: nativeCoords,
+    editableRect: { left: 0, top: 0 },
     fallbackHeight: readEditableLineHeight(view.dom),
   });
   if (!caret) return;
@@ -222,6 +256,23 @@ function makeOverlayDiv(className: string, rect: PositionedRect): HTMLElement {
     `position:absolute;left:${rect.left}px;top:${rect.top}px;` +
     `width:${rect.width}px;height:${rect.height}px;`;
   return div;
+}
+
+/**
+ * Determine the host's CSS-transform scale (uniform). The host applies
+ * `transform: scale(viewport.scale)` so positions read from `getBoundingClientRect`
+ * and `coordsAtPos` arrive in scaled viewport pixels — we need to undo that
+ * scaling before emitting CSS coords on the overlay's children (the children
+ * sit INSIDE the transformed host and would otherwise be double-scaled).
+ *
+ * Ratio = transformed width / native offsetWidth. Falls back to 1 when the
+ * editable has no layout box yet (briefly during mount).
+ */
+function readHostScale(dom: HTMLElement, rect: DOMRect): number {
+  const native = dom.offsetWidth;
+  if (native <= 0) return 1;
+  const scale = rect.width / native;
+  return Number.isFinite(scale) && scale > 0 ? scale : 1;
 }
 
 /**
