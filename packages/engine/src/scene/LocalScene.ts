@@ -135,6 +135,29 @@ export class LocalScene {
     return this.overrides.keys();
   }
 
+  // ─── 4. Hide ─────────────────────────────────────────────────────────────
+
+  hide(realId: NodeId): void {
+    if (this.ghosts.has(realId)) return; // hide only applies to reals
+    if (this.mainScene.getNode(realId) === undefined) return;
+    if (this.hidden.has(realId)) return; // idempotent
+    this.hidden.add(realId);
+    this.notify();
+  }
+
+  unhide(realId: NodeId): void {
+    if (!this.hidden.delete(realId)) return;
+    this.notify();
+  }
+
+  isHidden(realId: NodeId): boolean {
+    return this.hidden.has(realId);
+  }
+
+  hiddenIds(): IterableIterator<NodeId> {
+    return this.hidden.values();
+  }
+
   private notify(): void {
     for (const cb of this.subscribers) {
       try { cb(); } catch (e) { console.error('[LocalScene] subscriber threw', e); }
