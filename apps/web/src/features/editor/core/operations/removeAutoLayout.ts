@@ -1,4 +1,5 @@
-import type { RemoveAutoLayoutInput, OperationResult } from '@repo/workspace/surface';
+import type { RemoveAutoLayoutInput } from '@repo/engine/operations';
+import type { OperationResult } from '@repo/workspace/surface';
 import type { NodeId } from '@repo/engine/nodes';
 import { hasComponent } from '@repo/engine/nodes';
 import { requireGraph, useSceneStore } from '@/features/editor/core/stores/scene';

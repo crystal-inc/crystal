@@ -1,4 +1,5 @@
-import type { ApplyVariableInput, OperationResult } from '@repo/workspace/surface';
+import type { ApplyVariableInput } from '@repo/engine/operations';
+import type { OperationResult } from '@repo/workspace/surface';
 import { narrowBindingTarget } from '@repo/engine/variables';
 import { getCurrentDoc } from '@/features/editor/core/engine/currentDoc';
 import { applyVariable as opApplyVariable } from './apply';
