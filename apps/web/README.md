@@ -260,6 +260,23 @@ When no action is eligible, the right-click is intercepted in the capture phase 
 
 The keymap and the property-panel buttons converge on these engine commands — no parallel implementations, no per-surface drift.
 
+## Text property panel
+
+`ui/properties/sections/TextInputs.tsx` renders the Text section for both single- and multi-text selections — the panel is gated only on `getMultiSelectionSections` reporting `text`, not on the legacy `singleNode` constraint.
+
+**Two-level MIXED reduction (`hooks/useText.ts`).** `useText(ids: readonly string[])` walks each selected node's PM doc, reduces per-run / per-paragraph marks to `WithMixed<T>`, then reduces those per-node values across the selection — same primitive (`reduceToMixed(values, fallback, eq?)`) on both passes. Within-node MIXED propagates naturally because `Object.is(MIXED, T) === false`, so a selection containing one node with mixed inline marks plus another node with a uniform value resolves to MIXED without special-casing.
+
+**PM-selection-scoped reads + writes.** When the user is actively editing one of the selected text nodes AND the PM selection covers a range, the read narrows to that range via `nodesBetween(from, to)` and the matching write fires with the same range. Selecting "hello" inside `**hello** world` reads `fontWeight = 700` (not MIXED) and clicking the weight input writes only to those characters. Reads and writes are symmetric — what the panel shows is what the panel writes to. Collapsed cursor or no active editor → whole-doc reduction + whole-fragment fan-out across the selection. PM caret / selection moves come from `useEditingStore` (`{ nodeId, cursorPos, selectionStart, selectionEnd }`) which the editor's `dispatchTransaction` keeps in sync.
+
+**Text writes follow the `_op/op` convention** (`core/operations/text/`):
+- `applyTextMark({ nodeIds, markName, value, variableRef?, range? })` — applies an inline mark across the listed nodes; range narrows the write inside each node's fragment.
+- `applyParagraphAttr({ nodeIds, attrName, value, range? })` — same for paragraph attrs (textAlign, paragraphSpacing).
+- Both wrap in `doc.atomic(editLabelFor(name), …)` so per-property undo labels match the rest of the property panel.
+
+**Interactive wrapper for textAlign** (`core/operations/interactive/setTextAlignFromActiveContext.ts`) routes through the engine's `setTextAlign` PM command when the live editor is mounted (selection-scoped on the active node), and falls back to `applyParagraphAttr` against every selected text node otherwise. The property-panel alignment buttons and the PM keymap (`Mod-l/e/r/Shift-j`) converge on this wrapper.
+
+**`MixedNumberInput` is gone.** Numeric fields use the canonical `PropertyInput mixed={isMixed(field)} value={valueOrFallback(field, fallback)}` pattern shared with `TransformInputs` / `AppearanceInputs`. `FontPicker` accepts a `mixed` prop and renders a "Mixed" placeholder. Select-backed fields (fontWeight, textDecoration, textCase, autoResize) inject a `MIXED_OPTION` at the top when the field is MIXED. Variable binding triggers + detach target the first selected id (matches the existing convention across Transform / Appearance panels).
+
 ## NODE_TYPE_ICONS — single source of truth
 
 `ui/shared/nodeTypeIcons.ts` exports `NODE_TYPE_ICONS: Record<NodeType, LucideIcon>`. All toolbar tool buttons, the layers panel row icons, and the property panel type indicator read from this map. Add the icon for a new node type here; it propagates everywhere automatically.
