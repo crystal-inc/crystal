@@ -3,6 +3,21 @@ import type { SceneGraphLike } from './SceneGraphLike';
 
 export type { NodeId };
 
+/**
+ * Component patch where each top-level component slot accepts a partial value.
+ *
+ * The runtime deep-merges per-component patches onto the existing values
+ * (see `mergeComponentPatches` below), so callers can write
+ * `{ transform: { x: 50 } }` to update a single field. The type mirrors that
+ * behaviour by allowing `Partial<NodeComponents[K]>` per slot for object
+ * components (every component is currently an object).
+ */
+export type LocalSceneComponentPatch = {
+  [K in keyof NodeComponents]?: NodeComponents[K] extends object
+    ? Partial<NodeComponents[K]>
+    : NodeComponents[K];
+};
+
 export interface LocalSceneChildEntry {
   readonly id: NodeId;
   readonly index: string;
@@ -26,7 +41,15 @@ export class LocalScene {
   private readonly reparents = new Map<NodeId, NodeId>();
   private readonly overrides = new Map<NodeId, Partial<NodeComponents>>();
   private readonly hidden = new Set<NodeId>();
+  /**
+   * Indices owned by ghost adds and reparent claims. Per spec §Orthogonality
+   * rule #2 ("reparented wins over reordered"), reorder MUST NOT write here —
+   * standalone reorders live in `reorderIndices` so they can never clobber a
+   * reparent's index.
+   */
   private readonly indices = new Map<NodeId, string>();
+  /** Indices owned exclusively by standalone reorder calls. */
+  private readonly reorderIndices = new Map<NodeId, string>();
   private readonly standaloneReorders = new Set<NodeId>();
   private readonly subscribers = new Set<() => void>();
   private readonly mainScene: SceneGraphLike;
@@ -78,6 +101,7 @@ export class LocalScene {
     if (this.hidden.delete(id)) touched = true;
     if (this.standaloneReorders.delete(id)) touched = true;
     if (this.indices.delete(id)) touched = true;
+    if (this.reorderIndices.delete(id)) touched = true;
     if (touched) this.notify();
   }
 
@@ -121,12 +145,12 @@ export class LocalScene {
 
   // ─── 3. Override ─────────────────────────────────────────────────────────
 
-  override(realId: NodeId, patch: Partial<NodeComponents>): void {
+  override(realId: NodeId, patch: LocalSceneComponentPatch): void {
     if (this.mainScene.getNode(realId) === undefined) return;
     const existing = this.overrides.get(realId);
     const merged: Partial<NodeComponents> = existing
-      ? mergeComponentPatches(existing, patch)
-      : { ...patch };
+      ? mergeComponentPatches(existing, patch as Partial<NodeComponents>)
+      : ({ ...patch } as Partial<NodeComponents>);
     this.overrides.set(realId, merged);
     this.notify();
   }
@@ -171,17 +195,17 @@ export class LocalScene {
 
   reorder(realId: NodeId, index: string): void {
     if (this.mainScene.getNode(realId) === undefined) return;
-    this.indices.set(realId, index);
+    // Reorder owns its OWN index map — never write to `this.indices` because
+    // that would clobber a concurrent reparent claim (spec §Orthogonality
+    // rule #2: reparented wins over reordered, regardless of call order).
+    this.reorderIndices.set(realId, index);
     this.standaloneReorders.add(realId);
     this.notify();
   }
 
   releaseReorder(realId: NodeId): void {
     if (!this.standaloneReorders.delete(realId)) return;
-    // Only clear the index if no other mechanic owns it
-    if (!this.reparents.has(realId) && !this.ghosts.has(realId)) {
-      this.indices.delete(realId);
-    }
+    this.reorderIndices.delete(realId);
     this.notify();
   }
 
@@ -256,6 +280,14 @@ export class LocalScene {
         .map((e) => ({ id: e.id, index: e.index, node: this.mainScene.getNode(e.id)! }));
     }
 
+    // Hidden parent → empty subtree. A hidden node doesn't render, and per
+    // spec §Edge-cases its descendants are dark to the renderer too. Ghost
+    // parents can't be hidden (`hide` is real-only), so we only need to
+    // guard the real-parent case.
+    if (parentId !== null && this.hidden.has(parentId)) {
+      return [];
+    }
+
     const entries: { id: NodeId; index: string; node: BaseNode }[] = [];
 
     // Real children of this parent — minus hidden, minus reparented-elsewhere
@@ -265,7 +297,7 @@ export class LocalScene {
       const node = this.getEffectiveNode(re.id);
       if (!node) continue;
       const idx = this.standaloneReorders.has(re.id)
-        ? this.indices.get(re.id)!
+        ? this.reorderIndices.get(re.id)!
         : re.index;
       entries.push({ id: re.id, index: idx, node });
     }
@@ -337,6 +369,7 @@ export class LocalScene {
     this.hidden.clear();
     this.standaloneReorders.clear();
     this.indices.clear();
+    this.reorderIndices.clear();
     this.notify();
   }
 
@@ -353,6 +386,7 @@ export class LocalScene {
       if (this.hidden.delete(realId)) touched = true;
       if (this.standaloneReorders.delete(realId)) touched = true;
       if (this.indices.delete(realId)) touched = true;
+      if (this.reorderIndices.delete(realId)) touched = true;
       // Cascade-delete ghosts whose parentId was the removed real
       for (const ghost of [...this.ghosts.values()]) {
         if (ghost.parentId === realId) {
