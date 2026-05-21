@@ -48,9 +48,6 @@ export class TextShape extends BaseShape {
     super(node, context);
     this.textContainer = new PIXI.Container();
     this.container.addChild(this.textContainer);
-    const t = node.components.transform;
-    const textComp = hasComponent(node, 'text') ? node.components.text : null;
-    console.log('[text-shape] constructed', { phase: 'constructed', hasDoc: !!textComp?.doc, w: t.width, h: t.height, mode: textComp?.autoResize });
   }
 
   protected drawShape(_g: PIXI.Graphics): void {
@@ -151,7 +148,6 @@ export class TextShape extends BaseShape {
 
     const layout = layoutTextDoc(this.currentDoc, options);
     this.currentLayout = layout;
-    console.log('[text-shape] render', { phase: 'render', lines: layout?.lines.length ?? 0, w: this.currentState.boxWidth, h: this.currentState.boxHeight });
 
     for (const line of layout.lines) {
       const lineY = line.y;

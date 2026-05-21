@@ -61,10 +61,7 @@ export class CreationHandler extends BaseInputHandler {
   onPointerDown(event: PointerEvent, canvas: HTMLCanvasElement): void {
     const { activeTool, activeSubTool } = this.context.state.getActiveTool();
     this.config = getElementConfig(activeTool, activeSubTool);
-    if (!this.config) {
-      console.log('[text-create] onPointerDown — no config for tool, bailing', { activeTool, activeSubTool });
-      return;
-    }
+    if (!this.config) return;
 
     const canvasRect = canvas.getBoundingClientRect();
     const viewport = this.context.state.getViewport();
@@ -73,7 +70,6 @@ export class CreationHandler extends BaseInputHandler {
       event.clientY - canvasRect.top,
       viewport,
     );
-    console.log('[text-create] onPointerDown', { activeTool, activeSubTool, type: this.config.type, mode: this.config.mode, worldPoint });
     this.startX = worldPoint.x;
     this.startY = worldPoint.y;
 
@@ -105,7 +101,6 @@ export class CreationHandler extends BaseInputHandler {
 
     // First time past threshold → lazily create the node.
     if (!this.createdNodeId) {
-      console.log('[text-create] first move past threshold — inserting node');
       this.insertNode(this.startX, this.startY, 0, 0);
     }
     if (!this.createdNodeId) return;
@@ -120,7 +115,6 @@ export class CreationHandler extends BaseInputHandler {
       const width = Math.max(MIN_SIZE, Math.abs(worldPoint.x - this.startX));
       const height = Math.max(MIN_SIZE, Math.abs(worldPoint.y - this.startY));
 
-      console.log('[text-create] drag-update', { phase: 'drag-update', x, y, width, height });
       state.updateComponent(this.createdNodeId, 'transform', {
         x: x - this.parentOffset.x,
         y: y - this.parentOffset.y,
@@ -149,7 +143,6 @@ export class CreationHandler extends BaseInputHandler {
   }
 
   onPointerUp(_event: PointerEvent, _canvas: HTMLCanvasElement): void {
-    console.log('[text-create] onPointerUp', { createdNodeId: this.createdNodeId, configType: this.config?.type, hasConfig: !!this.config });
     if (!this.config || !this.tracker.isActive) {
       this.reset();
       return;
@@ -160,7 +153,6 @@ export class CreationHandler extends BaseInputHandler {
     // Everything else: do nothing (click creates nothing — threshold wasn't crossed).
     if (!this.createdNodeId) {
       if (getEditingConfigByType(this.config.type).textEditable) {
-        console.log('[text-create] click-create: inserting text node + auto-width');
         const fontSize = 16;
         const lineHeight = fontSize * 1.2;
         this.insertNode(this.startX, this.startY, 1, lineHeight);
@@ -177,7 +169,6 @@ export class CreationHandler extends BaseInputHandler {
     // drag (not a click), so no size check is needed.
     if (getEditingConfigByType(this.config.type).textEditable) {
       // drag-create locks the box size to what the user drew.
-      console.log('[text-create] drag-create: setting autoResize=fixed + finalizing');
       this.context.state.updateComponent(this.createdNodeId, 'text', { autoResize: 'fixed' });
       this.finalizeText();
     } else {
@@ -268,7 +259,6 @@ export class CreationHandler extends BaseInputHandler {
 
   private finalizeText(): void {
     if (!this.createdNodeId) return;
-    console.log('[text-create] finalizeText', { phase: 'finalizeText', nodeId: this.createdNodeId, hasTextEditing: !!this.context.textEditing });
     maybeAbsorbAfterPlace(this.context.state.getGraph(), this.createdNodeId);
     this.context.state.select([this.createdNodeId]);
     this.context.state.setActiveTool('move');
