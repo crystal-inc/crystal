@@ -1,6 +1,7 @@
 import { useDraftEditor, type ParseResult } from '@repo/ui-kit/hooks';
 import { parseLineHeight, formatLineHeight, type LineHeightValue } from '@repo/engine/nodes';
-import { MIXED, type TextFieldValue } from '../../hooks/useText';
+import type { TextFieldValue } from '../../hooks/useText';
+import { MIXED } from '@/features/editor/core/utils/mixed';
 
 /** Line-height accepts a non-negative number (px), `<n>%` (percent), or the
  *  literal `"auto"`. Parses with a single `useDraftEditor` so transient garbage

@@ -1,6 +1,7 @@
 import { useDraftEditor, type ParseResult } from '@repo/ui-kit/hooks';
 import { parseLetterSpacing, formatLetterSpacing, type LetterSpacingValue } from '@repo/engine/nodes';
-import { MIXED, type TextFieldValue } from '../../hooks/useText';
+import type { TextFieldValue } from '../../hooks/useText';
+import { MIXED } from '@/features/editor/core/utils/mixed';
 
 /** Letter-spacing accepts a number (px, negative allowed) or `<n>%` (percent,
  *  negative allowed). Empty input commits as `0 px`. MIXED displays empty

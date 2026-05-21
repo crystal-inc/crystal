@@ -22,6 +22,10 @@ export interface MountTextEditorOptions {
   autoResize: 'fixed' | 'auto-height' | 'auto-width' | 'auto-both';
   hostElement: HTMLElement;
   onExit: () => void;
+  /** Cmd+Z handler. Routes to workspace undo (Yjs UndoManager). */
+  onUndo: () => void;
+  /** Cmd+Shift+Z / Cmd+Y handler. */
+  onRedo: () => void;
 }
 
 // Inject CSS once per document for the PM contenteditable inside the editor
@@ -62,12 +66,12 @@ function injectPMStyles(): void {
 
 export function mountTextEditor(options: MountTextEditorOptions): MountedEditor {
   injectPMStyles();
-  const { fragment, preset, autoResize, hostElement, onExit } = options;
+  const { fragment, preset, autoResize, hostElement, onExit, onUndo, onRedo } = options;
 
   const plugins: Plugin[] = [
     ySyncPlugin(fragment),
     selectionDecorationPlugin(),
-    ...buildTextKeymap(fragment),
+    ...buildTextKeymap(fragment, onUndo, onRedo),
     keymap({
       Escape: (_state, _dispatch, view) => {
         view?.dom.blur();

@@ -1,7 +1,7 @@
 import { AlignLeft, AlignCenter, AlignRight } from 'lucide-react';
 import { IconButton } from '@repo/ui-kit/buttons/IconButton';
 import type { TextFieldValue } from '../hooks/useText';
-import { MIXED } from '../hooks/useText';
+import { MIXED } from '@/features/editor/core/utils/mixed';
 
 type HAlign = 'left' | 'center' | 'right';
 type VAlign = 'top' | 'middle' | 'bottom';

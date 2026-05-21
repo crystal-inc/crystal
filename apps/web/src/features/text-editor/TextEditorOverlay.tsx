@@ -4,6 +4,7 @@ import { useSceneNode, requireGraph } from '@/features/editor/core/stores/scene'
 import { useViewportStore } from '@/features/editor/core/stores/viewport';
 import { getWorldTransform } from '@repo/engine/geometry';
 import { getDefaultTextPreset } from '@repo/engine/nodes';
+import { getCurrentDoc } from '@/features/editor/core/engine/currentDoc';
 import { useTextEditMode } from './editMode';
 import type { ViewportState } from '@repo/engine/geometry';
 
@@ -90,8 +91,14 @@ function ActiveTextEditor({ nodeId }: { nodeId: string }) {
     const onExit = () => {
       useEditingStore.getState().exitEditing();
     };
+    const onUndo = () => {
+      getCurrentDoc()?.undo.undo();
+    };
+    const onRedo = () => {
+      getCurrentDoc()?.undo.redo();
+    };
 
-    mount(nodeId, host, fragment!, preset, autoResize, onExit);
+    mount(nodeId, host, fragment!, preset, autoResize, onExit, onUndo, onRedo);
 
     return () => {
       unmount();
