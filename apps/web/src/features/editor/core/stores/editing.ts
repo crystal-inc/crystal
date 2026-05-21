@@ -116,7 +116,9 @@ export const useEditingStore = create<EditingStoreState>((set, get) => ({
   },
 
   exitEditing: () => {
-    console.log('[text-editingstore] exitEditing fired');
+    console.log('[text-editingstore] exitEditing fired', {
+      stack: new Error().stack?.split('\n').slice(2, 10).join(' ← '),
+    });
     const { nodeId } = get();
     if (nodeId) {
       maybeDeleteEmptyText(nodeId);
