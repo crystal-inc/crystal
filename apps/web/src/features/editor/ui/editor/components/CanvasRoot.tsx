@@ -4,12 +4,9 @@ import { useMountEffect } from '@repo/shared/react';
 import { createEngine } from '@/features/editor/core/engine/setupEngine';
 import { createStateProvider } from '@/features/editor/core/engine/stateProvider';
 import { presenceProvider } from '@/features/editor/core/engine/presenceProvider';
-import { getCurrentDoc } from '@/features/editor/core/engine/currentDoc';
 import { CanvasContext, type CanvasContextValue } from '../canvas/CanvasContext';
 import { loadGoogleFont } from '@/features/editor/core/fonts/loadFont';
-import { NodeSyncRenderer, SelectionHandler } from '@repo/renderer';
 import { useSceneStore } from '@/features/editor/core/stores/scene';
-import { useActivePageStore } from '@/features/editor/core/stores/activePage';
 import { installPreviewConsumer } from '@/features/ai-preview/installPreviewConsumer';
 
 /** PixiJS canvas container — engine lifecycle, drag detection, provides CanvasContext. */
@@ -39,31 +36,8 @@ export function EditorCanvasRoot({ children }: { children?: ReactNode }) {
         return;
       }
 
-      const renderer = engine.rendering.getPlugins().find(
-        (p): p is NodeSyncRenderer => p instanceof NodeSyncRenderer,
-      );
-      const selectionHandler = engine.interactions.getPlugins().find(
-        (p): p is SelectionHandler => p instanceof SelectionHandler,
-      );
-
-      if (!renderer || !selectionHandler) {
-        console.warn('[ai-preview] required engine plugins not found — preview disabled');
-        return;
-      }
-
-      const safeRenderer = renderer;
-      const safeSelectionHandler = selectionHandler;
-
       // Wire the preview consumer for the active page; re-install on page switch.
       let previewCtrl: AbortController | null = null;
-
-      // The scene graph attachment is the canonical signal that "a page is
-      // ready to render" — it's swapped per page by useBootstrapWorkspace's
-      // attachActivePageScene. We tear down + reinstall whenever it flips,
-      // and use the renderer's OWN view of the active page container so we
-      // never have to reconcile our pageId notion with the renderer's
-      // internal map key (which may be `'__default__'` until engine context
-      // propagates a real page id).
       let installedGraph: unknown = null;
 
       function reconcile(): void {
@@ -73,35 +47,31 @@ export function EditorCanvasRoot({ children }: { children?: ReactNode }) {
         previewCtrl = null;
         installedGraph = null;
         if (!sceneGraph) return;
-        // The renderer's active page container is the source of truth for
-        // where ghosts attach. If it isn't ready yet, bail — we'll retry
-        // on the next scene/page change.
-        const pageContainer =
-          safeRenderer.getActivePageContainer?.() ??
-          safeRenderer.getPageContainer(useActivePageStore.getState().activePageId ?? '__default__');
-        if (!pageContainer) return;
+
+        const localScene = engine.getLocalScene();
+        if (!localScene) return;
+
         previewCtrl = new AbortController();
         installedGraph = sceneGraph;
         installPreviewConsumer({
           presence: presenceProvider,
-          renderer: safeRenderer,
-          selectionHandler: safeSelectionHandler,
           sceneGraph,
-          pageId: useActivePageStore.getState().activePageId ?? '__default__',
+          localScene,
           signal: previewCtrl.signal,
-          resolveVariable: (path, _expectedType) => {
-            const store = getCurrentDoc()?.variableStore;
-            return store ? (store.resolve(path) ?? null) : null;
-          },
         });
+
+        // LocalScene mutations are visible to the renderer only via dirty pull.
+        // markAll() is the simple v1 — per-id optimization can come later.
+        const offLocalScene = localScene.subscribe(() => {
+          engine.markDirty();
+        });
+        previewCtrl.signal.addEventListener('abort', offLocalScene, { once: true });
       }
 
       reconcile();
-      const unsubPage = useActivePageStore.subscribe(reconcile);
       const unsubScene = useSceneStore.subscribe(reconcile);
 
       previewTeardown = () => {
-        unsubPage();
         unsubScene();
         previewCtrl?.abort();
         previewCtrl = null;
