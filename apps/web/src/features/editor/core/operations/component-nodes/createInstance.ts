@@ -4,8 +4,8 @@ import { useSceneStore, requireGraph } from '@/features/editor/core/stores/scene
 import { getCurrentDoc } from '@/features/editor/core/engine/currentDoc';
 import { useSelectionStore } from '@/features/editor/core/stores/selection';
 import { createNode, hasComponent } from '@repo/engine/nodes';
-import { findFrameAtPoint, isInsideComponent } from '@repo/engine/scene';
-import { getParentWorldOffset } from '@repo/engine/geometry';
+import { isInsideComponent } from '@repo/engine/scene';
+import { insertAtWorldPoint } from '@repo/engine/operations';
 
 /**
  * Canonical createInstance — exported in TWO forms because the renderer's
@@ -49,24 +49,14 @@ export function createInstanceSync(
       fills: { fills: [] },
     });
 
-    // Find parent frame — skip any frame that is part of a component
-    const rawFrameId = findFrameAtPoint(graph, input.position.x, input.position.y);
-    const rawFrame = rawFrameId ? graph.getNode(rawFrameId) : null;
-    const frameId = rawFrame
-      && !hasComponent(rawFrame, 'componentSet')
-      && !hasComponent(rawFrame, 'component')
-      && !isInsideComponent(graph, rawFrameId!)
-      ? rawFrameId
-      : null;
-
-    if (frameId) {
-      const offset = getParentWorldOffset(graph, frameId);
-      instance.components.transform.x -= offset.x;
-      instance.components.transform.y -= offset.y;
-      scene.addNode(instance, frameId);
-    } else {
-      scene.addNode(instance);
-    }
+    // Instances must not parent into component sets, components, or anything
+    // descended from a component — would create a self-reference cycle.
+    insertAtWorldPoint(graph, instance, input.position.x, input.position.y, {
+      parentPredicate: (parent) =>
+        !hasComponent(parent, 'componentSet')
+        && !hasComponent(parent, 'component')
+        && !isInsideComponent(graph, parent.id),
+    });
 
     scene.updateComponent(instance.id, 'instance', {
       mainComponentId: input.componentSetId,

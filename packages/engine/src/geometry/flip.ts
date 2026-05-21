@@ -19,9 +19,6 @@
  *                          = reflectX ∘ rotate(180° + θ) ∘ shape
  *                          = rotate(-(180° + θ)) ∘ reflectX ∘ shape
  *               → stored: { flipH: !flipH, rotation: 180° - θ }
- *
- * Same math drives `shadow.ts` legacy doc migration (pre-canonical docs
- * persisted a separate `flipVertical` bit).
  */
 export function flipTransform(
   t: { flipHorizontal: boolean; rotation: number },
