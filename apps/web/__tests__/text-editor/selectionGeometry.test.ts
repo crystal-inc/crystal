@@ -10,6 +10,7 @@ import { describe, it, expect } from 'vitest';
 import {
   computeCaretRect,
   computeFlowingRects,
+  dropContainerRects,
   mergeSameLineRects,
   type Rect,
 } from '@/features/text-editor/selectionGeometry';
@@ -108,6 +109,66 @@ describe('computeCaretRect', () => {
     });
     expect(r!.left).toBe(20);
     expect(r!.top).toBe(10);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// dropContainerRects — drop block-bounding rects emitted by getClientRects
+// when the range crosses a paragraph boundary (PM AllSelection → range on
+// the contentEditable container → browser includes the <p> block rect).
+// ---------------------------------------------------------------------------
+
+describe('dropContainerRects', () => {
+  it('empty input → empty output', () => {
+    expect(dropContainerRects([])).toEqual([]);
+  });
+
+  it('single line passes through', () => {
+    const r: Rect = { left: 0, top: 0, width: 100, height: LINE_H };
+    expect(dropContainerRects([r])).toEqual([r]);
+  });
+
+  it('two line-rects, no container → both kept', () => {
+    const a: Rect = { left: 0, top: 0, width: 100, height: LINE_H };
+    const b: Rect = { left: 0, top: LINE_H, width: 80, height: LINE_H };
+    expect(dropContainerRects([a, b])).toEqual([a, b]);
+  });
+
+  it('block rect spanning two lines → dropped', () => {
+    // Real-world reproduction: PM AllSelection emits a (pm, 0)..(pm, 1)
+    // range; browser's getClientRects returns the <p> bounding box first,
+    // then the two line rects. The block rect's height (48) covers both
+    // line rects (19 each at top 2.5 and 26.5).
+    const block: Rect = { left: 0, top: 0, width: 200, height: 48 };
+    const line1: Rect = { left: 0, top: 2.5, width: 192, height: LINE_H };
+    const line2: Rect = { left: 0, top: 26.5, width: 190, height: LINE_H };
+    expect(dropContainerRects([block, line1, line2])).toEqual([line1, line2]);
+  });
+
+  it('block rect over three lines → dropped, all line-rects kept', () => {
+    const block: Rect = { left: 0, top: 0, width: 200, height: 3 * LINE_H };
+    const l1: Rect = { left: 0, top: 0, width: 200, height: LINE_H };
+    const l2: Rect = { left: 0, top: LINE_H, width: 200, height: LINE_H };
+    const l3: Rect = { left: 0, top: 2 * LINE_H, width: 100, height: LINE_H };
+    const out = dropContainerRects([block, l1, l2, l3]);
+    expect(out).toEqual([l1, l2, l3]);
+  });
+
+  it('container only enclosing ONE other rect → kept (not a multi-line container)', () => {
+    // A line rect with a same-height sibling on the same line is not a
+    // container; the threshold is "encloses 2+ other rects".
+    const a: Rect = { left: 0, top: 0, width: 50, height: LINE_H };
+    const b: Rect = { left: 50, top: 0, width: 30, height: LINE_H };
+    expect(dropContainerRects([a, b])).toEqual([a, b]);
+  });
+
+  it('two equal-sized line rects on same line → neither dropped', () => {
+    // Equal-height same-top siblings would each "contain" the other
+    // geometrically (equal intervals). The strict r.height > o.height
+    // guard keeps them.
+    const a: Rect = { left: 0, top: 0, width: 50, height: LINE_H };
+    const b: Rect = { left: 50, top: 0, width: 30, height: LINE_H };
+    expect(dropContainerRects([a, b])).toHaveLength(2);
   });
 });
 
