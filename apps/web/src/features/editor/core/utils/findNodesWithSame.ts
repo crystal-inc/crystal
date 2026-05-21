@@ -1,5 +1,6 @@
 import type { SceneGraphLike } from '@repo/engine/scene';
 import { hasComponent } from '@repo/engine/nodes';
+import { equalFill, equalStroke } from '@repo/paint';
 
 /** Which dimension of "sameness" to match against the focused node. */
 export type SameCriterion = 'fill' | 'stroke' | 'type';
@@ -34,13 +35,13 @@ export function findNodesWithSame(
     if (!hasComponent(focus, 'fills') || focus.components.fills.fills.length === 0) {
       return [focusedId];
     }
-    const target = focus.components.fills.fills[0];
+    const target = focus.components.fills.fills[0]!;
     return [...all.values()]
       .filter(
         (n) =>
           hasComponent(n, 'fills') &&
           n.components.fills.fills[0] != null &&
-          deepEq(n.components.fills.fills[0], target),
+          equalFill(n.components.fills.fills[0], target),
       )
       .map((n) => n.id);
   }
@@ -49,23 +50,16 @@ export function findNodesWithSame(
     if (!hasComponent(focus, 'strokes') || focus.components.strokes.strokes.length === 0) {
       return [focusedId];
     }
-    const target = focus.components.strokes.strokes[0];
+    const target = focus.components.strokes.strokes[0]!;
     return [...all.values()]
       .filter(
         (n) =>
           hasComponent(n, 'strokes') &&
           n.components.strokes.strokes[0] != null &&
-          deepEq(n.components.strokes.strokes[0], target),
+          equalStroke(n.components.strokes.strokes[0], target),
       )
       .map((n) => n.id);
   }
 
   return [];
-}
-
-/** JSON-based structural equality. Sufficient for v1: fills/strokes only
- *  contain Paint + primitives (no functions, dates, or undefined-vs-missing
- *  distinctions that JSON would lose). */
-function deepEq(a: unknown, b: unknown): boolean {
-  return JSON.stringify(a) === JSON.stringify(b);
 }
