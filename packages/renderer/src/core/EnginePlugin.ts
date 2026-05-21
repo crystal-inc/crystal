@@ -12,6 +12,13 @@ export interface Disposable {
 export interface EnginePlugin extends Disposable {
   readonly name: string;
   init(context: EngineContext): void;
+  /**
+   * Optional per-frame hook called from the engine's rAF loop AFTER
+   * `rendering.render(dirty)`. Receives milliseconds since the previous
+   * tick (0 on the very first frame). Used by renderers that need a
+   * continuous timer independent of state changes (e.g. caret blink).
+   */
+  tick?(deltaMs: number): void;
 }
 
 /**
