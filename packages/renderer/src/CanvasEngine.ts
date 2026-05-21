@@ -185,6 +185,10 @@ export class CanvasEngine {
     return this.context?.localScene ?? null;
   }
 
+  public markDirty(): void {
+    this.dirtyTracker?.markAll();
+  }
+
   destroy(): void {
     this.destroyed = true;
 
