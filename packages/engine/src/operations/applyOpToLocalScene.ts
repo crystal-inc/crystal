@@ -1,5 +1,6 @@
 import { createNode } from '../nodes/factory';
 import { deepCloneSubtree } from '../scene/componentHelpers';
+import { indexBetween } from '../crdt/FractionalIndex';
 import type { LocalScene } from '../scene/LocalScene';
 import type { SceneGraphLike } from '../scene/SceneGraphLike';
 import type { BaseNode, NodeType, NodeComponents, TransformComponent } from '../nodes/types';
@@ -37,14 +38,29 @@ export function applyOpToLocalScene(
     // ── Group A: new ghost node insertions ─────────────────────────────────
 
     case 'insertNode': {
-      const raw = op.input.node as { type: NodeType; components?: Partial<NodeComponents> };
+      const raw = op.input.node as {
+        type: NodeType;
+        name?: string;
+        components?: Partial<NodeComponents>;
+      };
       const init = (raw.components ?? {}) as Parameters<typeof createNode>[1];
+      const parentId = op.input.parentId ?? null;
+      const created = createNode(raw.type, init);
       const base: BaseNode = {
-        ...createNode(raw.type, init),
-        parentId: op.input.parentId ?? null,
+        ...created,
+        parentId,
+        // Thread `name` so the ghost label matches what the real insertNode
+        // would produce — otherwise the preview shows the factory default.
+        ...(raw.name !== undefined ? { name: raw.name } : {}),
       };
       const ghost = patchOpacity(base, 0.5);
-      localScene.addNode(ghost, op.input.parentId ?? null);
+      // Translate the caller's numeric `index` into a fractional index by
+      // slotting between the real children's keys at that position. The
+      // merged view also includes ghosts / reparented entries, but the
+      // real-children slice is the only stable reference the producer can
+      // reason about — matches what the committed `insertNode` would do.
+      const fracIndex = resolveInsertIndex(mainScene, parentId, op.input.index);
+      localScene.addNode(ghost, parentId, fracIndex);
       return;
     }
 
@@ -66,11 +82,25 @@ export function applyOpToLocalScene(
     }
 
     case 'createInstance': {
+      // Resolve activeVariantId the same way real createInstance does —
+      // fall back to the set's defaultVariantId when the caller omits one.
+      // Using the set id (a non-variant node) would break instance rendering
+      // and child resolution downstream.
+      const setNode = mainScene.getNode(op.input.componentSetId);
+      const setComponent = setNode?.components.componentSet;
+      if (!setComponent) {
+        console.warn(
+          '[applyOpToLocalScene] createInstance: componentSet not found',
+          op.input.componentSetId,
+        );
+        return;
+      }
+      const activeVariantId = op.input.variantId ?? setComponent.defaultVariantId;
       const base = createNode('frame', {
         transform: { x: op.input.position.x, y: op.input.position.y },
         instance: {
           mainComponentId: op.input.componentSetId,
-          activeVariantId: op.input.variantId ?? op.input.componentSetId,
+          activeVariantId,
         },
       });
       const ghost = patchOpacity(base, 0.5);
@@ -160,6 +190,26 @@ export function applyOpToLocalScene(
       return _exhaustive;
     }
   }
+}
+
+/**
+ * Translate a numeric insertion index into a fractional key by slotting
+ * between the real children's keys at that position. Returns `undefined`
+ * when the caller didn't specify an index — LocalScene then leaves the
+ * ghost without an index, which the merged-view sort places at the end.
+ */
+function resolveInsertIndex(
+  mainScene: SceneGraphLike,
+  parentId: string | null,
+  numericIndex: number | undefined,
+): string | undefined {
+  if (numericIndex === undefined) return undefined;
+  const entries = mainScene.getChildEntries(parentId);
+  if (entries.length === 0) return indexBetween(null, null);
+  const clamped = Math.max(0, Math.min(numericIndex, entries.length));
+  const prev = clamped > 0 ? (entries[clamped - 1]?.index ?? null) : null;
+  const next = clamped < entries.length ? (entries[clamped]?.index ?? null) : null;
+  return indexBetween(prev, next);
 }
 
 function bboxOf(nodes: readonly BaseNode[]): Partial<TransformComponent> {
