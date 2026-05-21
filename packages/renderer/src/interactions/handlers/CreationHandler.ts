@@ -74,7 +74,8 @@ export class CreationHandler extends BaseInputHandler {
     this.startY = worldPoint.y;
 
     if (this.config.mode === 'click') {
-      this.insertNode(worldPoint.x, worldPoint.y, 200, 24);
+      const size = getCreationConfigByType(this.config.type).clickCreateSize;
+      this.insertNode(worldPoint.x, worldPoint.y, size.width, size.height);
       this.finalize();
       return;
     }
@@ -153,9 +154,8 @@ export class CreationHandler extends BaseInputHandler {
     // Everything else: do nothing (click creates nothing — threshold wasn't crossed).
     if (!this.createdNodeId) {
       if (getEditingConfigByType(this.config.type).textEditable) {
-        const fontSize = 16;
-        const lineHeight = fontSize * 1.2;
-        this.insertNode(this.startX, this.startY, 1, lineHeight);
+        const size = getCreationConfigByType(this.config.type).clickCreateSize;
+        this.insertNode(this.startX, this.startY, size.width, size.height);
         if (this.createdNodeId) {
           this.context.state.updateComponent(this.createdNodeId, 'text', { autoResize: 'auto-both' });
           this.finalizeText();
