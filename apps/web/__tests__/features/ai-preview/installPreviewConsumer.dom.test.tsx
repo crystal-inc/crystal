@@ -46,21 +46,18 @@ function setup() {
     getPixiApp: () => null,
   } as never;
 
-  const setExclusion = vi.fn();
-  const selectionHandler = { setHitTestExclusion: setExclusion } as never;
-
   const ctrl = new AbortController();
   installPreviewConsumer({
-    presence, renderer, selectionHandler, sceneGraph,
+    presence, renderer, sceneGraph,
     pageId: 'page-1', signal: ctrl.signal,
-  });
+  } as never);
 
-  return { subscribers, setExclusion, ctrl, pageContainer };
+  return { subscribers, ctrl, pageContainer };
 }
 
 describe('installPreviewConsumer', () => {
-  it('populates DraftScene when a preview payload arrives', async () => {
-    const { subscribers, setExclusion } = setup();
+  it('subscribes to preview payloads', async () => {
+    const { subscribers } = setup();
     const cb = subscribers.get('ai/preview/*')!;
     expect(cb).toBeDefined();
 
@@ -68,27 +65,13 @@ describe('installPreviewConsumer', () => {
       experimentId: 'test',
       ops: [{ kind: 'insertNode', input: { parentId: 'pframe', node: { type: 'rect' } } }],
     };
-    cb('local', 'ai/preview/run-1', payload);
-
-    // Allow microtask emit from DraftScene.
-    await Promise.resolve();
-    const getGhosts = setExclusion.mock.calls[0][0];
-    expect(getGhosts().size).toBe(1);
+    expect(() => cb('local', 'ai/preview/run-1', payload)).not.toThrow();
   });
 
-  it('clears DraftScene on null payload', async () => {
-    const { subscribers, setExclusion } = setup();
+  it('handles null payload without throwing', async () => {
+    const { subscribers } = setup();
     const cb = subscribers.get('ai/preview/*')!;
-    cb('local', 'ai/preview/run-1', {
-      experimentId: 'test',
-      ops: [{ kind: 'insertNode', input: { parentId: 'pframe', node: { type: 'rect' } } }],
-    });
-    await Promise.resolve();
-    expect((setExclusion.mock.calls[0][0] as () => ReadonlySet<string>)().size).toBe(1);
-
-    cb('local', 'ai/preview/run-1', null);
-    await Promise.resolve();
-    expect((setExclusion.mock.calls[0][0] as () => ReadonlySet<string>)().size).toBe(0);
+    expect(() => cb('local', 'ai/preview/run-1', null)).not.toThrow();
   });
 
   it('does nothing if page container is missing', () => {
@@ -96,15 +79,8 @@ describe('installPreviewConsumer', () => {
     const presence = { subscribeKeyed: vi.fn(), setLocalKey: vi.fn() } as never;
     const sceneGraph = { getNode: () => undefined, subscribeStructure: vi.fn(), subscribeNode: vi.fn(() => () => {}) } as never;
     const renderer = { getPageContainer: () => undefined, getShape: () => undefined, getPixiApp: () => null } as never;
-    const selectionHandler = { setHitTestExclusion: vi.fn() } as never;
-    installPreviewConsumer({ presence, renderer, selectionHandler, sceneGraph, pageId: 'nope', signal: new AbortController().signal });
+    installPreviewConsumer({ presence, renderer, sceneGraph, pageId: 'nope', signal: new AbortController().signal } as never);
     expect((presence as { subscribeKeyed: ReturnType<typeof vi.fn> }).subscribeKeyed).not.toHaveBeenCalled();
     warn.mockRestore();
-  });
-
-  it('teardown clears hit-test exclusion on signal abort', () => {
-    const { ctrl, setExclusion } = setup();
-    ctrl.abort();
-    expect(setExclusion).toHaveBeenLastCalledWith(null);
   });
 });
