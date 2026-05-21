@@ -1,10 +1,10 @@
 import type { Command } from 'prosemirror-state';
 import { toggleMark } from 'prosemirror-commands';
 import { textSchema } from './schema';
+import { findActiveMark } from './markOps';
 
 export const toggleBold: Command = (state, dispatch) => {
-  const current = state.storedMarks ?? state.selection.$from.marks();
-  const existing = current.find(m => m.type === textSchema.marks.fontWeight);
+  const existing = findActiveMark(state, textSchema.marks.fontWeight);
   const isBold = (existing?.attrs.value ?? 400) >= 600;
   return toggleMark(textSchema.marks.fontWeight, {
     value: isBold ? 400 : 700,
@@ -13,8 +13,7 @@ export const toggleBold: Command = (state, dispatch) => {
 };
 
 export const toggleItalic: Command = (state, dispatch) => {
-  const current = state.storedMarks ?? state.selection.$from.marks();
-  const existing = current.find(m => m.type === textSchema.marks.fontStyle);
+  const existing = findActiveMark(state, textSchema.marks.fontStyle);
   const isItalic = (existing?.attrs.value ?? 'normal') === 'italic';
   return toggleMark(textSchema.marks.fontStyle, {
     value: isItalic ? 'normal' : 'italic',
@@ -23,8 +22,7 @@ export const toggleItalic: Command = (state, dispatch) => {
 };
 
 export const toggleUnderline: Command = (state, dispatch) => {
-  const current = state.storedMarks ?? state.selection.$from.marks();
-  const existing = current.find(m => m.type === textSchema.marks.textDecoration);
+  const existing = findActiveMark(state, textSchema.marks.textDecoration);
   const currentValue = existing?.attrs.value ?? 'none';
   let next: string;
   switch (currentValue) {
@@ -37,8 +35,7 @@ export const toggleUnderline: Command = (state, dispatch) => {
 };
 
 export const toggleStrike: Command = (state, dispatch) => {
-  const current = state.storedMarks ?? state.selection.$from.marks();
-  const existing = current.find(m => m.type === textSchema.marks.textDecoration);
+  const existing = findActiveMark(state, textSchema.marks.textDecoration);
   const currentValue = existing?.attrs.value ?? 'none';
   let next: string;
   switch (currentValue) {
