@@ -2,6 +2,7 @@ import { describe, it, expect } from 'vitest';
 import { LocalScene } from '../../src/scene/LocalScene';
 import { createStandaloneSceneGraph } from '@repo/engine/testing';
 import { createNode } from '../../src/nodes/factory';
+import { compareIndices } from '../../src/crdt/FractionalIndex';
 
 describe('LocalScene — construction', () => {
   it('constructs with a SceneGraphLike reference and starts empty', () => {
@@ -364,3 +365,142 @@ describe('LocalScene — mechanic #5 (reorder)', () => {
     expect([...local.reorderedIds()]).toEqual([r1.id, r2.id]);
   });
 });
+
+describe('LocalScene — queries (effective view)', () => {
+  it('getEffectiveNode returns ghost verbatim for ghost id', () => {
+    const graph = createStandaloneSceneGraph();
+    const local = new LocalScene(graph);
+    const ghost = createNode('rect');
+    local.addNode(ghost, null);
+    expect(local.getEffectiveNode(ghost.id)).toEqual({ ...ghost, parentId: null });
+  });
+
+  it('getEffectiveNode returns real verbatim when no override', () => {
+    const graph = createStandaloneSceneGraph();
+    const real = createNode('rect');
+    graph.addNode(real);
+    const local = new LocalScene(graph);
+    expect(local.getEffectiveNode(real.id)?.id).toBe(real.id);
+  });
+
+  it('getEffectiveNode deep-merges override on top of real components', () => {
+    const graph = createStandaloneSceneGraph();
+    const real = createNode('rect', { transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 } });
+    graph.addNode(real);
+    const local = new LocalScene(graph);
+    local.override(real.id, { transform: { x: 50, y: 0, width: 100, height: 100, rotation: 0 } });
+    const effective = local.getEffectiveNode(real.id);
+    expect(effective?.components.transform?.x).toBe(50);
+    expect(effective?.components.transform?.width).toBe(100);
+  });
+
+  it('getEffectiveNode returns undefined for hidden real', () => {
+    const graph = createStandaloneSceneGraph();
+    const real = createNode('rect');
+    graph.addNode(real);
+    const local = new LocalScene(graph);
+    local.hide(real.id);
+    expect(local.getEffectiveNode(real.id)).toBeUndefined();
+  });
+
+  it('getEffectiveParentId returns reparent target when claimed', () => {
+    const graph = createStandaloneSceneGraph();
+    const parent = createNode('frame');
+    const real = createNode('rect');
+    graph.addNode(parent);
+    graph.addNode(real, parent.id);
+    const local = new LocalScene(graph);
+    const ghost = createNode('frame');
+    local.addNode(ghost, null);
+    local.reparent(real.id, ghost.id);
+    expect(local.getEffectiveParentId(real.id)).toBe(ghost.id);
+  });
+
+  it('getEffectiveParentId returns SceneGraph parent when not claimed', () => {
+    const graph = createStandaloneSceneGraph();
+    const parent = createNode('frame');
+    const real = createNode('rect');
+    graph.addNode(parent);
+    graph.addNode(real, parent.id);
+    const local = new LocalScene(graph);
+    expect(local.getEffectiveParentId(real.id)).toBe(parent.id);
+  });
+
+  it('getEffectiveParentId returns ghost.parentId for ghost ids', () => {
+    const graph = createStandaloneSceneGraph();
+    const local = new LocalScene(graph);
+    const ghost = createNode('rect');
+    local.addNode(ghost, null);
+    expect(local.getEffectiveParentId(ghost.id)).toBeNull();
+  });
+
+  it('getEffectiveChildEntries merges real and ghost children, sorted by index', () => {
+    const graph = createStandaloneSceneGraph();
+    const parent = createNode('frame');
+    const realA = createNode('rect');
+    const realB = createNode('rect');
+    graph.addNode(parent);
+    graph.addNode(realA, parent.id);
+    graph.addNode(realB, parent.id);
+    const local = new LocalScene(graph);
+    const realEntries = graph.getChildEntries(parent.id);
+    const ghostBetween = createNode('rect');
+    const ghostIdx = midIndex(realEntries[0]!.index, realEntries[1]!.index);
+    local.addNode(ghostBetween, parent.id, ghostIdx);
+
+    const merged = local.getEffectiveChildEntries(parent.id);
+    expect(merged.map((e) => e.id)).toEqual([realA.id, ghostBetween.id, realB.id]);
+  });
+
+  it('getEffectiveChildEntries excludes hidden reals', () => {
+    const graph = createStandaloneSceneGraph();
+    const parent = createNode('frame');
+    const realA = createNode('rect');
+    const realB = createNode('rect');
+    graph.addNode(parent);
+    graph.addNode(realA, parent.id);
+    graph.addNode(realB, parent.id);
+    const local = new LocalScene(graph);
+    local.hide(realA.id);
+    const merged = local.getEffectiveChildEntries(parent.id);
+    expect(merged.map((e) => e.id)).toEqual([realB.id]);
+  });
+
+  it('getEffectiveChildEntries excludes reals reparented elsewhere', () => {
+    const graph = createStandaloneSceneGraph();
+    const oldParent = createNode('frame');
+    const real = createNode('rect');
+    graph.addNode(oldParent);
+    graph.addNode(real, oldParent.id);
+    const local = new LocalScene(graph);
+    const ghostParent = createNode('frame');
+    local.addNode(ghostParent, null);
+    local.reparent(real.id, ghostParent.id, 'a0');
+    expect(local.getEffectiveChildEntries(oldParent.id).map((e) => e.id)).toEqual([]);
+    expect(local.getEffectiveChildEntries(ghostParent.id).map((e) => e.id)).toEqual([real.id]);
+  });
+
+  it('getEffectiveChildEntries uses reorder-index for non-reparented reals', () => {
+    const graph = createStandaloneSceneGraph();
+    const parent = createNode('frame');
+    const a = createNode('rect');
+    const b = createNode('rect');
+    const c = createNode('rect');
+    graph.addNode(parent);
+    graph.addNode(a, parent.id);
+    graph.addNode(b, parent.id);
+    graph.addNode(c, parent.id);
+    const local = new LocalScene(graph);
+    const realEntries = graph.getChildEntries(parent.id);
+    local.reorder(a.id, afterIndex(realEntries[2]!.index));
+    const merged = local.getEffectiveChildEntries(parent.id);
+    expect(merged.map((e) => e.id)).toEqual([b.id, c.id, a.id]);
+  });
+});
+
+function midIndex(a: string, b: string): string {
+  return a + 'm';
+}
+function afterIndex(a: string): string {
+  return a + 'z';
+}

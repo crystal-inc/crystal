@@ -192,6 +192,84 @@ export class LocalScene {
     }
   }
 
+  // ─── Queries — renderer-facing (effective view) ──────────────────────────
+
+  getEffectiveNode(id: NodeId): BaseNode | undefined {
+    if (!this.enabled) return this.mainScene.getNode(id) ?? undefined;
+    const ghost = this.ghosts.get(id);
+    if (ghost) return ghost;
+    if (this.hidden.has(id)) return undefined;
+    const real = this.mainScene.getNode(id);
+    if (!real) return undefined;
+    const patch = this.overrides.get(id);
+    if (!patch) return real;
+    return {
+      ...real,
+      components: { ...real.components, ...mergeComponentPatches(real.components, patch) } as BaseNode['components'],
+    };
+  }
+
+  getEffectiveParentId(id: NodeId): NodeId | null | undefined {
+    if (!this.enabled) {
+      const node = this.mainScene.getNode(id);
+      return node ? node.parentId : undefined;
+    }
+    const ghost = this.ghosts.get(id);
+    if (ghost) return ghost.parentId;
+    const claim = this.reparents.get(id);
+    if (claim !== undefined) return claim;
+    const real = this.mainScene.getNode(id);
+    return real ? real.parentId : undefined;
+  }
+
+  getEffectiveChildEntries(parentId: NodeId | null): readonly LocalSceneChildEntry[] {
+    if (!this.enabled) {
+      return this.mainScene
+        .getChildEntries(parentId)
+        .map((e) => ({ id: e.id, index: e.index, node: this.mainScene.getNode(e.id)! }));
+    }
+
+    const entries: { id: NodeId; index: string; node: BaseNode }[] = [];
+
+    // Real children of this parent — minus hidden, minus reparented-elsewhere
+    for (const re of this.mainScene.getChildEntries(parentId)) {
+      if (this.hidden.has(re.id)) continue;
+      if (this.reparents.has(re.id)) continue;
+      const node = this.getEffectiveNode(re.id);
+      if (!node) continue;
+      const idx = this.standaloneReorders.has(re.id)
+        ? this.indices.get(re.id)!
+        : re.index;
+      entries.push({ id: re.id, index: idx, node });
+    }
+
+    // Ghost children whose parentId === parentId
+    for (const ghost of this.ghosts.values()) {
+      if (ghost.parentId !== parentId) continue;
+      entries.push({
+        id: ghost.id,
+        index: this.indices.get(ghost.id) ?? '',
+        node: ghost,
+      });
+    }
+
+    // Real children reparented INTO this parent
+    for (const [realId, ghostParentId] of this.reparents) {
+      if (ghostParentId !== parentId) continue;
+      if (this.hidden.has(realId)) continue;
+      const node = this.getEffectiveNode(realId);
+      if (!node) continue;
+      entries.push({
+        id: realId,
+        index: this.indices.get(realId) ?? '',
+        node,
+      });
+    }
+
+    entries.sort((a, b) => (a.index < b.index ? -1 : a.index > b.index ? 1 : 0));
+    return entries;
+  }
+
   isEmpty(): boolean {
     return (
       this.ghosts.size === 0 &&
