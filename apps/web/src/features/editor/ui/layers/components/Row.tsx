@@ -5,7 +5,7 @@ import { useSceneActions } from '@/features/editor/core/hooks'
 import { requireGraph } from '@/features/editor/core/stores/scene'
 import { useSelectionStore } from '@/features/editor/core/stores/selection'
 import { useWorkspaceDoc } from '@/features/editor/core/workspace/WorkspaceDocContext'
-import { renameMultiSelection } from '@/features/editor/core/operations/renameMultiSelection'
+import { renameFromSelection } from '@/features/editor/core/operations/interactive/renameFromSelection'
 import { useLayersContext } from '../context/LayersContext'
 import { hasComponent, type BaseNode } from '@repo/engine/nodes';
 import { resolveChildrenIds } from '@repo/engine/scene'
@@ -176,18 +176,18 @@ function RenameInput({
         onComplete()
         return
       }
-      const graph = requireGraph()
       const selectedIds = useSelectionStore.getState().selectedIds
       if (selectedIds.size >= 2) {
-        const map = renameMultiSelection(graph, [...selectedIds], trimmed)
-        doc
-          .atomic('Rename layers', () => {
-            for (const [id, newName] of map) graph.updateNode(id, { name: newName })
-          })
-          .catch((err) => console.error('Failed to rename layers', err))
+        renameFromSelection(trimmed).catch((err) =>
+          console.error('Failed to rename layers', err),
+        )
       } else {
-        // Single-selection (or somehow zero) — rename only this node.
+        // Single-selection (or somehow zero) — rename only this node. We
+        // skip the canonical renameSelection op here because it would
+        // expand the pattern (`%n` / auto-suffix); single-row rename takes
+        // the typed value verbatim.
         if (lastInteractedRowId) {
+          const graph = requireGraph()
           doc
             .atomic('Rename layer', () => {
               graph.updateNode(lastInteractedRowId, { name: trimmed })
