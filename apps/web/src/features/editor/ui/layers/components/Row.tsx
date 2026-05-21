@@ -36,11 +36,10 @@ export function LayersRow({ nodeId, depth, isDropTarget }: LayersRowProps) {
   const select = useSelectionStore((s) => s.select);
   const toggleSelect = useSelectionStore((s) => s.toggleSelect);
   const setHovered = useSelectionStore((s) => s.setHovered);
-  const setLastInteractedRowId = useSelectionStore((s) => s.setLastInteractedRowId);
   const { getNode } = useSceneActions()
   const {
-    state: { collapsedIds, renamingNodeId },
-    actions: { toggleCollapse, setRenamingNodeId },
+    state: { collapsedIds, renamingNodeId, lastInteractedRowId },
+    actions: { toggleCollapse, setRenamingNodeId, setLastInteractedRowId },
   } = useLayersContext()
 
   const node = getNode(nodeId)
@@ -143,6 +142,7 @@ export function LayersRow({ nodeId, depth, isDropTarget }: LayersRowProps) {
       {isRenaming && nodeName != null ? (
         <RenameInput
           name={nodeName}
+          lastInteractedRowId={lastInteractedRowId}
           onComplete={() => setRenamingNodeId(null)}
         />
       ) : (
@@ -160,9 +160,11 @@ export function LayersRow({ nodeId, depth, isDropTarget }: LayersRowProps) {
  */
 function RenameInput({
   name,
+  lastInteractedRowId,
   onComplete,
 }: {
   name: string
+  lastInteractedRowId: string | null
   onComplete: () => void
 }) {
   const doc = useWorkspaceDoc()
@@ -185,11 +187,10 @@ function RenameInput({
           .catch((err) => console.error('Failed to rename layers', err))
       } else {
         // Single-selection (or somehow zero) — rename only this node.
-        const focus = useSelectionStore.getState().lastInteractedRowId
-        if (focus) {
+        if (lastInteractedRowId) {
           doc
             .atomic('Rename layer', () => {
-              graph.updateNode(focus, { name: trimmed })
+              graph.updateNode(lastInteractedRowId, { name: trimmed })
             })
             .catch((err) => console.error('Failed to rename layer', err))
         }
