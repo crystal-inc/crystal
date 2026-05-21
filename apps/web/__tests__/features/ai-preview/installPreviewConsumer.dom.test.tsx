@@ -1,6 +1,7 @@
 // apps/web/__tests__/features/ai-preview/installPreviewConsumer.dom.test.tsx
 import { describe, it, expect, vi } from 'vitest';
-import { Container } from 'pixi.js';
+import { LocalScene } from '@repo/engine/scene';
+import type { SceneGraphLike } from '@repo/engine/scene';
 import { installPreviewConsumer } from '../../../src/features/ai-preview/installPreviewConsumer';
 import type { PreviewPayload } from '@repo/ai/bridge';
 
@@ -15,15 +16,23 @@ const realNode = {
   },
 };
 
+function fakeMainScene(): SceneGraphLike {
+  return {
+    getNode: (id: string) => (id === 'pframe' ? realNode : undefined),
+    getChildIds: () => [],
+    getChildEntries: () => [],
+    getDescendants: () => [],
+    getRootIds: () => ['pframe'],
+  } as unknown as SceneGraphLike;
+}
+
 function setup() {
-  // Subscriber registry to drive the consumer with synthetic payloads.
   const subscribers = new Map<string, (uid: string, key: string, payload: unknown) => void>();
   const presence = {
     subscribeKeyed: (pattern: string, cb: never) => {
       subscribers.set(pattern, cb);
       return () => subscribers.delete(pattern);
     },
-    // Other PresenceProvider methods unused in this test.
     setLocalKey: vi.fn(),
     setSharedKey: vi.fn(),
     getLocalPresence: () => null,
@@ -33,30 +42,28 @@ function setup() {
     getKeyedPresences: () => new Map(),
   } as never;
 
+  const mainScene = fakeMainScene();
   const sceneGraph = {
-    getNode: (id: string) => (id === 'pframe' ? realNode : undefined),
+    ...mainScene,
     subscribeStructure: vi.fn(() => () => {}),
     subscribeNode: vi.fn(() => () => {}),
   } as never;
 
-  const pageContainer = new Container();
-  const renderer = {
-    getPageContainer: () => pageContainer,
-    getShape: () => undefined,
-    getPixiApp: () => null,
-  } as never;
+  const localScene = new LocalScene(mainScene);
 
   const ctrl = new AbortController();
   installPreviewConsumer({
-    presence, renderer, sceneGraph,
-    pageId: 'page-1', signal: ctrl.signal,
-  } as never);
+    presence,
+    sceneGraph,
+    localScene,
+    signal: ctrl.signal,
+  });
 
-  return { subscribers, ctrl, pageContainer };
+  return { subscribers, ctrl, localScene };
 }
 
 describe('installPreviewConsumer', () => {
-  it('subscribes to preview payloads', async () => {
+  it('subscribes to preview payloads', () => {
     const { subscribers } = setup();
     const cb = subscribers.get('ai/preview/*')!;
     expect(cb).toBeDefined();
@@ -68,19 +75,36 @@ describe('installPreviewConsumer', () => {
     expect(() => cb('local', 'ai/preview/run-1', payload)).not.toThrow();
   });
 
-  it('handles null payload without throwing', async () => {
+  it('routes insertNode payload into LocalScene as a ghost', () => {
+    const { subscribers, localScene } = setup();
+    const cb = subscribers.get('ai/preview/*')!;
+    const payload: PreviewPayload = {
+      experimentId: 'test',
+      ops: [{ kind: 'insertNode', input: { parentId: 'pframe', node: { type: 'rect' } } }],
+    };
+    cb('local', 'ai/preview/run-1', payload);
+    expect(localScene.size().ghosts).toBe(1);
+  });
+
+  it('handles null payload without throwing', () => {
     const { subscribers } = setup();
     const cb = subscribers.get('ai/preview/*')!;
     expect(() => cb('local', 'ai/preview/run-1', null)).not.toThrow();
   });
 
-  it('does nothing if page container is missing', () => {
-    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
-    const presence = { subscribeKeyed: vi.fn(), setLocalKey: vi.fn() } as never;
-    const sceneGraph = { getNode: () => undefined, subscribeStructure: vi.fn(), subscribeNode: vi.fn(() => () => {}) } as never;
-    const renderer = { getPageContainer: () => undefined, getShape: () => undefined, getPixiApp: () => null } as never;
-    installPreviewConsumer({ presence, renderer, sceneGraph, pageId: 'nope', signal: new AbortController().signal } as never);
-    expect((presence as { subscribeKeyed: ReturnType<typeof vi.fn> }).subscribeKeyed).not.toHaveBeenCalled();
-    warn.mockRestore();
+  it('clears LocalScene on each new payload', () => {
+    const { subscribers, localScene } = setup();
+    const cb = subscribers.get('ai/preview/*')!;
+    cb('local', 'ai/preview/run-1', {
+      experimentId: 't',
+      ops: [{ kind: 'insertNode', input: { parentId: 'pframe', node: { type: 'rect' } } }],
+    });
+    expect(localScene.size().ghosts).toBe(1);
+    // Second payload — first ghost dropped before second is applied.
+    cb('local', 'ai/preview/run-2', {
+      experimentId: 't',
+      ops: [{ kind: 'insertNode', input: { parentId: 'pframe', node: { type: 'rect' } } }],
+    });
+    expect(localScene.size().ghosts).toBe(1);
   });
 });

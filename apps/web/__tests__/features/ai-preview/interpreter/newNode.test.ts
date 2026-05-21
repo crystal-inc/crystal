@@ -1,14 +1,19 @@
 import { describe, it, expect } from 'vitest';
 import * as engine from '@repo/engine';
+import { LocalScene } from '@repo/engine/scene';
+import type { SceneGraphLike } from '@repo/engine/scene';
+import type { BaseNode } from '@repo/engine';
 import { DraftScene } from '../../../../src/features/ai-preview/DraftScene';
-import { applyOpToDraft } from '../../../../src/features/ai-preview/interpreter';
-import type { SceneGraphLike, BaseNode } from '@repo/engine';
+import { applyOpToDraft } from '../../../../src/features/ai-preview/interpreter/applyOpToDraft';
 
 function fakeScene(nodes: BaseNode[]): SceneGraphLike {
   const byId = new Map(nodes.map((n) => [n.id, n]));
   return {
     getNode: (id) => byId.get(id),
     getChildIds: (pid) => nodes.filter((n) => n.parentId === pid).map((n) => n.id),
+    getChildEntries: (pid) => nodes
+      .filter((n) => n.parentId === pid)
+      .map((n, i) => ({ id: n.id, index: String(i) })),
     getDescendants: (id) => {
       const out: BaseNode[] = [];
       const walk = (p: string) => {
@@ -22,29 +27,33 @@ function fakeScene(nodes: BaseNode[]): SceneGraphLike {
 }
 
 describe('interpreter — Group A (newNode)', () => {
-  it('insertNode adds a draft node with parent id from operation', () => {
+  it('insertNode adds a ghost to LocalScene with parent id from operation', () => {
     const d = new DraftScene();
     const mainParent = engine.createNode('frame');
     const scene = fakeScene([mainParent]);
+    const localScene = new LocalScene(scene);
     applyOpToDraft(
       { kind: 'insertNode', input: { parentId: mainParent.id, node: { type: 'rect' } } },
-      d, scene,
+      d, localScene, scene,
     );
-    const ghosts = [...d.snapshot().nodes.values()];
-    expect(ghosts.length).toBe(1);
-    expect(ghosts[0].node.type).toBe('rect');
-    expect(ghosts[0].node.parentId).toBe(mainParent.id);
+    expect(localScene.size().ghosts).toBe(1);
+    const ghostId = [...localScene.ghostIds()][0];
+    const ghost = localScene.getNode(ghostId)!;
+    expect(ghost.type).toBe('rect');
+    expect(ghost.parentId).toBe(mainParent.id);
+    expect(d.has(ghostId)).toBe(true);
   });
 
-  it('insertNode still places the node even with missing real parent', () => {
+  it('insertNode still places the ghost even with missing real parent', () => {
     const d = new DraftScene();
     const scene = fakeScene([]);
+    const localScene = new LocalScene(scene);
     applyOpToDraft(
       { kind: 'insertNode', input: { parentId: 'missing', node: { type: 'rect' } } },
-      d, scene,
+      d, localScene, scene,
     );
-    const ghosts = [...d.snapshot().nodes.values()];
-    expect(ghosts[0].node.parentId).toBe('missing');
+    const ghostId = [...localScene.ghostIds()][0];
+    expect(localScene.getNode(ghostId)!.parentId).toBe('missing');
   });
 
   it('addVariant: clones the default variant of a ComponentSet and reparents the clone to the set', () => {
@@ -52,35 +61,43 @@ describe('interpreter — Group A (newNode)', () => {
     const v1 = { ...engine.createNode('frame'), id: 'v1', parentId: 'set', name: 'Default', components: { ...engine.createNode('frame').components, component: { isComponent: true } } };
     const scene = fakeScene([set as BaseNode, v1 as BaseNode]);
     const d = new DraftScene();
-    applyOpToDraft({ kind: 'addVariant', input: { setId: 'set' } }, d, scene);
-    const ghosts = [...d.snapshot().nodes.values()];
-    expect(ghosts.length).toBeGreaterThanOrEqual(1);
-    expect(ghosts[0].node.parentId).toBe('set');
+    const localScene = new LocalScene(scene);
+    applyOpToDraft({ kind: 'addVariant', input: { setId: 'set' } }, d, localScene, scene);
+    expect(localScene.size().ghosts).toBeGreaterThanOrEqual(1);
+    // First ghost cloned from the default variant is reparented to the set.
+    const firstGhost = localScene.getNode([...localScene.ghostIds()][0])!;
+    expect(firstGhost.parentId).toBe('set');
   });
 
   it('createInstance produces an instance ghost referencing the main component', () => {
     const d = new DraftScene();
     const scene = fakeScene([]);
+    const localScene = new LocalScene(scene);
     applyOpToDraft(
       { kind: 'createInstance', input: { componentSetId: 'set', position: { x: 100, y: 50 } } },
-      d, scene,
+      d, localScene, scene,
     );
-    const ghost = [...d.snapshot().nodes.values()][0];
-    expect(ghost.node.type).toBe('frame');
-    expect(ghost.node.components.instance).toBeTruthy();
-    expect(ghost.node.components.instance?.mainComponentId).toBe('set');
-    expect(ghost.node.components.transform.x).toBe(100);
-    expect(ghost.node.components.transform.y).toBe(50);
+    const ghostId = [...localScene.ghostIds()][0];
+    const ghost = localScene.getNode(ghostId)!;
+    expect(ghost.type).toBe('frame');
+    expect(ghost.components.instance).toBeTruthy();
+    expect(ghost.components.instance?.mainComponentId).toBe('set');
+    expect(ghost.components.transform.x).toBe(100);
+    expect(ghost.components.transform.y).toBe(50);
   });
 
-  it('createComponent builds a ghost componentSet and reparents source nodes inside it', () => {
+  it('createComponent builds a ghost componentSet and virtually reparents source nodes into it', () => {
     const a = { ...engine.createNode('rect'), id: 'a', parentId: null };
     const scene = fakeScene([a as BaseNode]);
     const d = new DraftScene();
-    applyOpToDraft({ kind: 'createComponent', input: { nodeIds: ['a'] } }, d, scene);
-    const ghosts = [...d.snapshot().nodes.values()];
-    const setGhost = ghosts.find((g) => g.node.components.componentSet);
-    expect(setGhost).toBeTruthy();
-    expect(d.virtualParentOf('a')).toBe(setGhost!.node.id);
+    const localScene = new LocalScene(scene);
+    applyOpToDraft({ kind: 'createComponent', input: { nodeIds: ['a'] } }, d, localScene, scene);
+    const setGhostId = [...localScene.ghostIds()].find((id) =>
+      localScene.getNode(id)?.components.componentSet,
+    );
+    expect(setGhostId).toBeTruthy();
+    // 'a' is virtually reparented into the ghost set.
+    expect(localScene.isReparented('a')).toBe(true);
+    expect(localScene.getEffectiveParentId('a')).toBe(setGhostId);
   });
 });
