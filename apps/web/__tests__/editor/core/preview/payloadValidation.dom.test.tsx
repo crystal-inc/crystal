@@ -31,6 +31,7 @@ describe('installPreviewConsumer payload validation', () => {
       sceneGraph,
       localScene,
       signal: new AbortController().signal,
+      keyPattern: 'ai/preview/*',
     });
 
     const cb = subscribers.get('ai/preview/*')!;

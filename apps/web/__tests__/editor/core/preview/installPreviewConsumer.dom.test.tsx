@@ -56,6 +56,7 @@ function setup() {
     sceneGraph,
     localScene,
     signal: ctrl.signal,
+    keyPattern: 'ai/preview/*',
   });
 
   return { subscribers, ctrl, localScene };
