@@ -10,8 +10,10 @@ export interface SelectionHandlerHook {
   setHitTestExclusion(fn: (() => ReadonlySet<string>) | null): void;
 }
 
-export interface RendererHook extends GhostRendererBridge {
+export interface RendererHook {
   getPageContainer(pageId: string): import('pixi.js').Container | undefined;
+  getShape(id: string): { container: import('pixi.js').Container } | undefined;
+  getPixiApp(): import('pixi.js').Application | null;
 }
 
 export interface InstallPreviewConsumerOptions {
@@ -30,7 +32,12 @@ export function installPreviewConsumer(opts: InstallPreviewConsumerOptions): voi
     return;
   }
   const draft = new DraftScene();
-  const ghost = new GhostContainer(draft, pageContainer, opts.renderer, (id) => opts.sceneGraph.getNode(id));
+  const bridge: GhostRendererBridge = {
+    getShape: (id) => opts.renderer.getShape(id),
+    getPixiApp: () => opts.renderer.getPixiApp(),
+    subscribeNode: (id, cb) => opts.sceneGraph.subscribeNode(id, () => cb()),
+  };
+  const ghost = new GhostContainer(draft, pageContainer, bridge, (id) => opts.sceneGraph.getNode(id));
 
   // Subscribe to preview payloads (local writes from bridge.preview.set).
   const offKeyed = opts.presence.subscribeKeyed('ai/preview/*', (_userId, _key, payload) => {

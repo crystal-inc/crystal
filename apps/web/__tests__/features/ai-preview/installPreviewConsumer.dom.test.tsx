@@ -36,6 +36,7 @@ function setup() {
   const sceneGraph = {
     getNode: (id: string) => (id === 'pframe' ? realNode : undefined),
     subscribeStructure: vi.fn(() => () => {}),
+    subscribeNode: vi.fn(() => () => {}),
   } as never;
 
   const pageContainer = new Container();
@@ -93,7 +94,7 @@ describe('installPreviewConsumer', () => {
   it('does nothing if page container is missing', () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     const presence = { subscribeKeyed: vi.fn(), setLocalKey: vi.fn() } as never;
-    const sceneGraph = { getNode: () => undefined, subscribeStructure: vi.fn() } as never;
+    const sceneGraph = { getNode: () => undefined, subscribeStructure: vi.fn(), subscribeNode: vi.fn(() => () => {}) } as never;
     const renderer = { getPageContainer: () => undefined, getShape: () => undefined, getPixiApp: () => null } as never;
     const selectionHandler = { setHitTestExclusion: vi.fn() } as never;
     installPreviewConsumer({ presence, renderer, selectionHandler, sceneGraph, pageId: 'nope', signal: new AbortController().signal });
