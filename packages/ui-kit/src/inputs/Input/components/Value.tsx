@@ -4,9 +4,22 @@ import { Popover } from '../../../containers/Popover';
 
 type ValueProps = Omit<InputHTMLAttributes<HTMLInputElement>, 'value' | 'onChange' | 'type'>;
 
+/**
+ * Three rendering branches — `mixed` wins over `editing`, which wins over the
+ * read-only display. Each branch that accepts user input keeps its OWN draft
+ * state (`editingDraft` for the typing-into-a-known-value branch, `mixedDraft`
+ * for the typing-into-a-MIXED-selection branch). Splitting the drafts is
+ * deliberate: when the outside selection flips between MIXED and concrete
+ * mid-edit (e.g. the user selects a second node while still focused on the
+ * input), the typing buffer for the no-longer-rendered branch must not bleed
+ * into the now-rendered branch. A single shared `editValue` would render the
+ * stale draft under the next branch's `value` and either hide the "Mixed"
+ * placeholder or show the wrong displayValue.
+ */
 export function Value(props: ValueProps) {
   const { state, actions, meta } = useInputContext();
-  const [editValue, setEditValue] = useState('');
+  const [editingDraft, setEditingDraft] = useState('');
+  const [mixedDraft, setMixedDraft] = useState('');
   const [focused, setFocused] = useState(false);
   // We track the DOM node both as a ref (for legacy focus/select calls below) and
   // as state (so the focus-transparent Popover can anchor to it without reading
@@ -17,8 +30,8 @@ export function Value(props: ValueProps) {
     inputRef.current = el;
     setInputEl(el);
   }, []);
-  const editValueRef = useRef(editValue);
-  editValueRef.current = editValue;
+  const editingDraftRef = useRef(editingDraft);
+  editingDraftRef.current = editingDraft;
 
   const commitRef = useRef(actions.commitEdit);
   commitRef.current = actions.commitEdit;
@@ -29,7 +42,7 @@ export function Value(props: ValueProps) {
       inputRef.current?.focus();
       inputRef.current?.select();
     });
-    return () => commitRef.current(editValueRef.current);
+    return () => commitRef.current(editingDraftRef.current);
   }, [state.editing]);
 
   if (state.mixed) {
@@ -39,25 +52,25 @@ export function Value(props: ValueProps) {
           {...props}
           ref={setInputElRef}
           type="text"
-          value={editValue}
+          value={mixedDraft}
           placeholder="Mixed"
-          onChange={(e) => setEditValue(e.target.value)}
+          onChange={(e) => setMixedDraft(e.target.value)}
           onFocus={() => setFocused(true)}
           onBlur={() => {
             setFocused(false);
-            if (editValue !== '') {
-              actions.commitEdit(editValue);
-              setEditValue('');
+            if (mixedDraft !== '') {
+              actions.commitEdit(mixedDraft);
+              setMixedDraft('');
             }
           }}
           onKeyDown={(e) => {
             if (e.key === 'Enter') {
-              actions.commitEdit(editValue);
-              setEditValue('');
+              actions.commitEdit(mixedDraft);
+              setMixedDraft('');
               (e.currentTarget as HTMLInputElement).blur();
             }
             if (e.key === 'Escape') {
-              setEditValue('');
+              setMixedDraft('');
               (e.currentTarget as HTMLInputElement).blur();
             }
           }}
@@ -78,24 +91,25 @@ export function Value(props: ValueProps) {
         {...props}
         ref={inputRef}
         type="text"
-        value={editValue}
-        onChange={(e) => setEditValue(e.target.value)}
-        // Always reset the typing draft on commit/cancel — mirrors the mixed
-        // branch. Without this the draft survives into a later mixed render
-        // (mixed branch reads `value={editValue}`) and the previous edit
-        // shows under the "Mixed" placeholder.
+        value={editingDraft}
+        onChange={(e) => setEditingDraft(e.target.value)}
+        // Reset the typing draft on commit/cancel so a subsequent re-entry
+        // into editing primes from displayValue rather than the stale prior
+        // edit. (The mixed-branch leak that motivated this is now also
+        // structurally impossible — the mixed branch reads its own
+        // `mixedDraft`.)
         onBlur={() => {
-          actions.commitEdit(editValue);
-          setEditValue('');
+          actions.commitEdit(editingDraft);
+          setEditingDraft('');
         }}
         onKeyDown={(e) => {
           if (e.key === 'Enter') {
-            actions.commitEdit(editValue);
-            setEditValue('');
+            actions.commitEdit(editingDraft);
+            setEditingDraft('');
           }
           if (e.key === 'Escape') {
             actions.cancelEdit();
-            setEditValue('');
+            setEditingDraft('');
           }
         }}
         className="flex-1 min-w-0 bg-transparent border-none focus:outline-none text-foreground-secondary text-right text-[11px] tabular-nums"
@@ -105,7 +119,7 @@ export function Value(props: ValueProps) {
 
   const startEditing = () => {
     if (state.readOnly) return;
-    setEditValue(state.displayValue);
+    setEditingDraft(state.displayValue);
     actions.setEditing(true);
   };
 
