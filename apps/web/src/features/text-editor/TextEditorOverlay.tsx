@@ -51,53 +51,13 @@ function computeNodeScreenRect(nodeId: string, viewport: ViewportState): ScreenR
 // Inner overlay (mounts when a text node enters editing)
 // ---------------------------------------------------------------------------
 
-// Generation counter so we can correlate which ActiveTextEditor instance
-// fired which log entry in cases of remount.
-let activeEditorGen = 0;
-
 function ActiveTextEditor({ nodeId }: { nodeId: string }) {
   const hostRef = useRef<HTMLDivElement>(null);
-  const genRef = useRef<number>(0);
-  if (genRef.current === 0) {
-    activeEditorGen++;
-    genRef.current = activeEditorGen;
-  }
-  const gen = genRef.current;
 
   const node = useSceneNode(nodeId);
   const x = useViewportStore((s) => s.x);
   const y = useViewportStore((s) => s.y);
   const scale = useViewportStore((s) => s.scale);
-
-  // Track which prop/state changed across renders so we can identify what
-  // is driving re-renders during the post-mount window (when focus is fragile).
-  const prevTraced = useRef<{ nodeId: string; node: typeof node; x: number; y: number; scale: number } | null>(null);
-  const triggers: string[] = [];
-  if (prevTraced.current === null) {
-    triggers.push('initial');
-  } else {
-    if (prevTraced.current.nodeId !== nodeId) triggers.push('nodeId');
-    if (prevTraced.current.node !== node) triggers.push('node-ref');
-    if (prevTraced.current.x !== x) triggers.push('viewport.x');
-    if (prevTraced.current.y !== y) triggers.push('viewport.y');
-    if (prevTraced.current.scale !== scale) triggers.push('viewport.scale');
-    if (triggers.length === 0) triggers.push('none-detected');
-  }
-  prevTraced.current = { nodeId, node, x, y, scale };
-  console.log('[text-overlay] ActiveTextEditor render', { gen, nodeId, triggers });
-
-  // Diagnostic: log when this component instance mounts/unmounts (host div
-  // connect/disconnect). Fires once per ActiveTextEditor mount — if the host
-  // div is re-created rather than reused, we'll see a disconnect + connect pair.
-  useEffect(() => {
-    console.log('[text-overlay] host div connected', {
-      gen,
-      hostTag: hostRef.current?.tagName,
-      hostSize: hostRef.current && { w: hostRef.current.offsetWidth, h: hostRef.current.offsetHeight },
-      hasContenteditable: !!hostRef.current?.querySelector('[contenteditable]'),
-    });
-    return () => console.log('[text-overlay] host div disconnected', { gen });
-  }, [gen]);
 
   const viewport: ViewportState = { x, y, scale };
   const { mount, unmount } = useTextEditMode();
@@ -110,7 +70,6 @@ function ActiveTextEditor({ nodeId }: { nodeId: string }) {
 
     const currentNode = requireGraph().getNode(nodeId);
     const fragment = currentNode?.components.text?.doc ?? null;
-    console.log('[text-overlay] mount effect fired', { gen, nodeId, hasHost: !!host, hasTextComp: !!currentNode?.components.text, fragmentRef: fragment });
     if (!currentNode?.components.text) return;
 
     const preset = getDefaultTextPreset();
@@ -119,11 +78,9 @@ function ActiveTextEditor({ nodeId }: { nodeId: string }) {
       useEditingStore.getState().exitEditing();
     };
 
-    console.log('[text-overlay] calling mount', { gen, nodeId });
     mount(nodeId, host, fragment!, preset, onExit);
 
     return () => {
-      console.log('[text-overlay] unmount cleanup fired', { gen, phase: 'unmount cleanup fired', nodeId });
       unmount();
     };
     // Only remount when the nodeId changes — viewport/node changes reposition
@@ -131,22 +88,8 @@ function ActiveTextEditor({ nodeId }: { nodeId: string }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [nodeId]);
 
-  // Update screen position whenever the node or viewport changes. Logs which
-  // specific dep flipped this render so we can spot pointless re-runs.
-  const prevDeps = useRef<{ nodeId: string; node: typeof node; x: number; y: number; scale: number } | null>(null);
+  // Update screen position whenever the node or viewport changes.
   useEffect(() => {
-    const changedDeps: string[] = [];
-    if (prevDeps.current === null) {
-      changedDeps.push('initial');
-    } else {
-      if (prevDeps.current.nodeId !== nodeId) changedDeps.push('nodeId');
-      if (prevDeps.current.node !== node) changedDeps.push('node-ref');
-      if (prevDeps.current.x !== x) changedDeps.push('viewport.x');
-      if (prevDeps.current.y !== y) changedDeps.push('viewport.y');
-      if (prevDeps.current.scale !== scale) changedDeps.push('viewport.scale');
-    }
-    prevDeps.current = { nodeId, node, x, y, scale };
-    console.log('[text-overlay] position effect run', { gen, nodeId, changedDeps });
     setRect(computeNodeScreenRect(nodeId, viewport));
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [nodeId, node, x, y, scale]);
@@ -193,7 +136,6 @@ function ActiveTextEditor({ nodeId }: { nodeId: string }) {
  */
 function TextEditorOverlayInner({ nodeId }: { nodeId: string }) {
   const node = useSceneNode(nodeId);
-  console.log('[text-overlay] TextEditorOverlayInner render', { nodeId, hasNode: !!node, hasTextComp: !!node?.components.text });
 
   // Track when the catcher was first rendered so we can ignore pointer events
   // that arrive in the first ~100ms — those are almost always a residue from
@@ -223,24 +165,9 @@ function TextEditorOverlayInner({ nodeId }: { nodeId: string }) {
           zIndex: 39,
           pointerEvents: 'auto',
         }}
-        onPointerDown={(e) => {
+        onPointerDown={() => {
           const sinceMount = Date.now() - mountTimeRef.current;
-          console.log('[text-overlay] catcher pointerdown DETAILS', {
-            pointerType: e.pointerType,
-            isPrimary: e.isPrimary,
-            pointerId: e.pointerId,
-            button: e.button,
-            buttons: e.buttons,
-            clientX: e.clientX,
-            clientY: e.clientY,
-            target: (e.target as HTMLElement)?.tagName,
-            currentTarget: (e.currentTarget as HTMLElement)?.tagName,
-            isTrusted: e.isTrusted,
-            timeStamp: e.timeStamp,
-            sinceMount,
-          });
           if (sinceMount < 100) {
-            console.log('[text-overlay] catcher pointerdown IGNORED (within mount grace)', { sinceMount });
             return;
           }
           useEditingStore.getState().exitEditing();
@@ -253,7 +180,6 @@ function TextEditorOverlayInner({ nodeId }: { nodeId: string }) {
 
 export function TextEditorOverlay() {
   const nodeId = useEditingStore((s) => s.nodeId);
-  console.log('[text-overlay] TextEditorOverlay render', { nodeId });
 
   if (!nodeId) return null;
 

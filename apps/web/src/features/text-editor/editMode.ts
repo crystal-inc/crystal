@@ -56,12 +56,10 @@ export const useTextEditMode = create<TextEditModeState>((set, get) => ({
   pendingFocusRaf: null,
 
   mount(nodeId, hostElement, fragment, preset, onExit) {
-    console.log('[text-editmode] mount', { nodeId, hostElement: hostElement?.tagName, hostRect: hostElement?.getBoundingClientRect?.() });
     // Clean up any previously mounted editor first (also cancels any pending RAF).
     get().unmount();
 
     const editor = mountTextEditor({ fragment, preset, hostElement, onExit });
-    console.log('[text-editmode] editor created');
     activeContext = { view: editor.view, fragment };
 
     // Cancel any leftover RAF before scheduling a new one (defensive — unmount
@@ -80,11 +78,8 @@ export const useTextEditMode = create<TextEditModeState>((set, get) => ({
     // fire AFTER the first RAF but BEFORE the typical first user keystroke,
     // creating a focus-loss race when the user types immediately.
     const raf1 = requestAnimationFrame(() => {
-      console.log('[text-editmode] focus raf1 fired — scheduling raf2');
       const raf2 = requestAnimationFrame(() => {
-        console.log('[text-editmode] about to call view.focus');
         editor.view.focus();
-        console.log('[text-editmode] view.focus called', { activeElement: document.activeElement?.tagName, isPMFocused: document.activeElement === editor.view.dom });
         set({ pendingFocusRaf: null });
       });
       set({ pendingFocusRaf: raf2 });
@@ -94,8 +89,7 @@ export const useTextEditMode = create<TextEditModeState>((set, get) => ({
   },
 
   unmount() {
-    const { mountedEditor, editingNodeId, pendingFocusRaf } = get();
-    console.log('[text-editmode] unmount', { editingNodeId, hasMountedEditor: !!mountedEditor });
+    const { mountedEditor, pendingFocusRaf } = get();
     // Cancel the pending focus RAF before destroying so we never call
     // view.focus() on an already-destroyed editor (React strict-mode scenario).
     if (pendingFocusRaf !== null) cancelAnimationFrame(pendingFocusRaf);
@@ -106,7 +100,6 @@ export const useTextEditMode = create<TextEditModeState>((set, get) => ({
     }
 
     mountedEditor.destroy();
-    console.log('[text-editmode] editor destroyed');
     activeContext = null;
     set({ mountedEditor: null, editingNodeId: null, pendingFocusRaf: null });
   },
