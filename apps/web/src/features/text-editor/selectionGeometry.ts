@@ -83,13 +83,18 @@ export function computeCaretRect(
 export function dropContainerRects(rects: readonly Rect[]): Rect[] {
   const surviving = rects.filter((r) => {
     const rBottom = r.top + r.height;
-    let verticallyContained = 0;
+    // Track *distinct lines* (grouped by rounded top) of contained rects so
+    // stacked siblings on the same line — e.g. <ul> + <li> + <p> all
+    // emitting block rects at the same top — count as one line, not three.
+    // The original intent of this rule is "drop multi-line block wrappers",
+    // and "multi-line" means rects at multiple vertical positions.
+    const verticallyContainedLines = new Set<number>();
     for (const o of rects) {
       if (o === r) continue;
       const oBottom = o.top + o.height;
       if (o.top >= r.top && oBottom <= rBottom && r.height > o.height) {
-        verticallyContained++;
-        if (verticallyContained >= 2) return false;
+        verticallyContainedLines.add(Math.round(o.top));
+        if (verticallyContainedLines.size >= 2) return false;
       }
     }
     for (const o of rects) {

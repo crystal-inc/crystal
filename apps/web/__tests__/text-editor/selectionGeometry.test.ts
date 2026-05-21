@@ -346,3 +346,204 @@ describe('computeFlowingRects', () => {
     expect(out[1]!.width).toBe(200);
   });
 });
+
+// ---------------------------------------------------------------------------
+// End-to-end pipeline scenarios — describe how a user-visible "select all"
+// should look across realistic doc shapes (lists, mixed blocks, soft-wraps).
+// The helper runs the three stages the plugin runs (`dropContainerRects` →
+// `mergeSameLineRects` → `computeFlowingRects`) so the assertions are about
+// what gets painted on the screen, not internal mechanics. Each test names
+// the user-facing scenario and the visual outcome it expects.
+//
+// Raw-rect inputs mirror what `Range.getClientRects()` produces for the
+// scenario: each visible line emits a glyph rect, each block-level wrapper
+// (`<p>`, `<li>`, `<ul>`) emits a bounding rect. We mix block widths that
+// match the container width (the typical case) with text widths that vary
+// per line.
+// ---------------------------------------------------------------------------
+
+interface Painted {
+  /** Editable-relative left edge in CSS px. */
+  left: number;
+  /** Editable-relative top edge in CSS px. */
+  top: number;
+  /** Painted width in CSS px. */
+  width: number;
+}
+
+function runPipeline(
+  rawRects: readonly Rect[],
+  editable: { left: number; right: number; top: number; width: number },
+): Painted[] {
+  const filtered = dropContainerRects(rawRects);
+  const merged = mergeSameLineRects(filtered);
+  return computeFlowingRects(merged, editable).map((p) => ({
+    left: p.left,
+    top: p.top,
+    width: p.width,
+  }));
+}
+
+describe('selection pipeline — list scenarios', () => {
+  const W = 200;
+  const E = { left: 0, right: W, top: 0, width: W };
+  // Build a per-line "block rect" (container line) and "text rect" (glyph
+  // extent) at a given vertical position. Tests express the doc structure in
+  // these primitives, ignoring everything that doesn't show up on screen.
+  const blockLine = (top: number) => ({ left: 0, top, width: W, height: LINE_H });
+  const textLine = (top: number, width: number) => ({ left: 0, top: top - 0.5, width, height: LINE_H + 0.5 });
+
+  it('3-item bullet list, all selected → one paint per item, last stops at text', () => {
+    // <ul><li>apple</li><li>banana</li><li>cherry</li></ul>
+    // Browser emits: ul block (3 lines tall), li_n block (1 line), text per
+    // item. The painted result should be three bands — first two extend to
+    // the right edge (flowing-extension between lines), the last stops at
+    // "cherry" so the trailing whitespace stays untinted.
+    const ulBlock: Rect = { left: 0, top: 0, width: W, height: 3 * LINE_H };
+    const li1 = blockLine(0);
+    const li1Text = textLine(0, 38); // "apple"
+    const li2 = blockLine(LINE_H);
+    const li2Text = textLine(LINE_H, 50); // "banana"
+    const li3 = blockLine(2 * LINE_H);
+    const li3Text = textLine(2 * LINE_H, 42); // "cherry"
+    const out = runPipeline(
+      [ulBlock, li1, li1Text, li2, li2Text, li3, li3Text],
+      E,
+    );
+    expect(out).toHaveLength(3);
+    // First two items flow to the right edge.
+    expect(out[0]!.width).toBe(W);
+    expect(out[1]!.width).toBe(W);
+    // Last item stops at its glyph extent.
+    expect(out[2]!.width).toBe(42);
+  });
+
+  it('ordered list with item-1 wrapping to 2 lines → 4 paints, last item stops at text', () => {
+    // 1. "longer item that wraps in two lines"  → 2 lines
+    // 2. "short"                                 → 1 line
+    // The 4 painted rows: line 1 of item 1, line 2 of item 1, item 2.
+    const olBlock: Rect = { left: 0, top: 0, width: W, height: 3 * LINE_H };
+    const li1 = { left: 0, top: 0, width: W, height: 2 * LINE_H };       // item 1 wraps
+    const li1Line1Text = textLine(0, 196); // first wrapped line nearly full
+    const li1Line2Text = textLine(LINE_H, 80); // wrap continuation
+    const li2 = blockLine(2 * LINE_H);
+    const li2Text = textLine(2 * LINE_H, 35);
+    const out = runPipeline(
+      [olBlock, li1, li1Line1Text, li1Line2Text, li2, li2Text],
+      E,
+    );
+    expect(out).toHaveLength(3);
+    // First wrapped line: extended to container right.
+    expect(out[0]!.width).toBe(W);
+    // Middle line (= the wrap continuation): full container width too.
+    expect(out[1]!.left).toBe(0);
+    expect(out[1]!.width).toBe(W);
+    // Last item: natural text width.
+    expect(out[2]!.width).toBe(35);
+  });
+
+  it('nested list (outer 1 item containing inner 2 items, all selected) → 3 paints', () => {
+    // <ul><li>parent<ul><li>nested-a</li><li>nested-b</li></ul></li></ul>
+    // The painted result reads as three lines: "parent", "nested-a",
+    // "nested-b". Indents move text right but the flowing band still
+    // extends to the right edge between lines.
+    const outerUl: Rect = { left: 0, top: 0, width: W, height: 3 * LINE_H };
+    const outerLi: Rect = { left: 0, top: 0, width: W, height: 3 * LINE_H };
+    const parentText = textLine(0, 50); // "parent"
+    const innerUl: Rect = { left: 20, top: LINE_H, width: 180, height: 2 * LINE_H };
+    const inner1 = { left: 20, top: LINE_H, width: 180, height: LINE_H };
+    const inner1Text = textLine(LINE_H, 60); // indented "nested-a"
+    const inner1TextLeft = { ...inner1Text, left: 20 };
+    const inner2 = { left: 20, top: 2 * LINE_H, width: 180, height: LINE_H };
+    const inner2Text = { ...textLine(2 * LINE_H, 60), left: 20 };
+    const out = runPipeline(
+      [outerUl, outerLi, parentText, innerUl, inner1, inner1TextLeft, inner2, inner2Text],
+      E,
+    );
+    expect(out).toHaveLength(3);
+    expect(out[0]!.left).toBe(0);
+    expect(out[0]!.width).toBe(W);     // parent line flows right
+    expect(out[1]!.left).toBe(0);      // middle line spans full container
+    expect(out[1]!.width).toBe(W);
+    expect(out[2]!.left).toBe(0);      // last collapses to editable.left + text end
+    expect(out[2]!.width).toBe(80);    // 20 indent + 60 glyph
+  });
+
+  it('paragraph followed by a bullet list, all selected → 1 paragraph + N list paints', () => {
+    // <p>intro</p><ul><li>one</li><li>two</li></ul>
+    // Three visible lines. First flows right (paragraph), middle is full
+    // width (between two visible lines), last stops at "two".
+    const pBlock = blockLine(0);
+    const pText = textLine(0, 60); // "intro"
+    const ulBlock: Rect = { left: 0, top: LINE_H, width: W, height: 2 * LINE_H };
+    const li1 = blockLine(LINE_H);
+    const li1Text = textLine(LINE_H, 40); // "one"
+    const li2 = blockLine(2 * LINE_H);
+    const li2Text = textLine(2 * LINE_H, 42); // "two"
+    const out = runPipeline(
+      [pBlock, pText, ulBlock, li1, li1Text, li2, li2Text],
+      E,
+    );
+    expect(out).toHaveLength(3);
+    expect(out[0]!.width).toBe(W);   // intro flows right
+    expect(out[1]!.width).toBe(W);   // "one" is the middle line, full width
+    expect(out[2]!.width).toBe(42);  // "two" — last, natural width
+  });
+
+  it('single-item list with one short word → one paint at natural width', () => {
+    // <ul><li>hi</li></ul> — degenerate "list of one", same painted result
+    // as a single short paragraph.
+    const ulBlock = blockLine(0);
+    const liBlock = blockLine(0);
+    const liText = textLine(0, 14);
+    const out = runPipeline([ulBlock, liBlock, liText], E);
+    expect(out).toHaveLength(1);
+    expect(out[0]!.width).toBe(14);
+  });
+
+  it('mixed marks within a list item → bolded fragment merges with the rest of the line', () => {
+    // <ul><li>he<b>llo</b></li></ul>
+    // The "hello" line has TWO text fragments (pre-bold + bold) plus the
+    // block rects. The painted result is ONE merged band covering "hello".
+    const ulBlock = blockLine(0);
+    const liBlock = blockLine(0);
+    const preBold = textLine(0, 14);                                    // "he"
+    const bold = { left: 14, top: -0.5, width: 26, height: LINE_H + 0.5 }; // "llo"
+    const out = runPipeline([ulBlock, liBlock, preBold, bold], E);
+    expect(out).toHaveLength(1);
+    expect(out[0]!.left).toBe(0);
+    expect(out[0]!.width).toBe(40); // 14 + 26 merged span
+  });
+
+  it('partial selection within a single list item → no flowing extension, just glyph extent', () => {
+    // User drag-selects "ll" inside "hello" in a single <li>. The browser
+    // emits one text rect with `left > 0` and `width < container`. No
+    // block-bounding rect is in the range (it's purely a TextSelection).
+    // Painted: a single band at natural position, no edge extension.
+    const partial: Rect = { left: 18, top: 0, width: 14, height: LINE_H };
+    const out = runPipeline([partial], E);
+    expect(out).toHaveLength(1);
+    expect(out[0]!.left).toBe(18);
+    expect(out[0]!.width).toBe(14);
+  });
+
+  it('AllSelection on an auto-both 2-paragraph doc → 2 paints, no doubled line', () => {
+    // The regression captured in commit `bfb3445f`: the per-paragraph block
+    // and its text rect both make the same line, with near-identical
+    // widths (engine-measured node width ≈ glyph extent). Without dedupe,
+    // both would paint on the same line and double the alpha.
+    const p1Block: Rect = { left: 0, top: 0, width: 54, height: LINE_H };
+    const p1Text:  Rect = { left: 0, top: -0.5, width: 54.46, height: LINE_H + 0.5 };
+    const p2Block: Rect = { left: 0, top: LINE_H, width: 54, height: LINE_H };
+    const p2Text:  Rect = { left: 0, top: LINE_H - 0.5, width: 27.2, height: LINE_H + 0.5 };
+    const editable = { left: 0, right: 54, top: 0, width: 54 };
+    const out = runPipeline([p1Block, p1Text, p2Block, p2Text], editable);
+    expect(out).toHaveLength(2);
+    // First line — flows to container right, no double.
+    expect(out[0]!.left).toBe(0);
+    expect(out[0]!.width).toBe(54);
+    // Second line — natural text width, never the container width.
+    expect(out[1]!.left).toBe(0);
+    expect(out[1]!.width).toBe(27.2);
+  });
+});
