@@ -35,9 +35,9 @@ export function useDuplicateKeyboard(): void {
       ) {
         return;
       }
+      e.preventDefault(); // Always suppress bookmark when keychord matches in canvas focus
       const ids = selectedIdsRef.current;
       if (ids.size === 0) return;
-      e.preventDefault(); // Suppress the browser's default Cmd+D (bookmark)
       void duplicateNodes({ nodeIds: [...ids] });
     };
 
