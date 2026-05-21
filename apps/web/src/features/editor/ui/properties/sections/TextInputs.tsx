@@ -8,14 +8,13 @@ import { InputRow } from '@repo/ui-kit/inputs/InputRow';
 import { TextAlignButtons } from './TextAlignButtons';
 import { FontPicker } from '../fonts/FontPicker';
 import { FONT_LIST } from '@/features/editor/core/fonts/fontList';
-import { EDIT_LABEL } from '@/features/editor/core/constants';
 import { useNodeVariableBindings, useDetachOnEdit } from '@/features/variables/shared/hooks';
 import { getBindingForTarget } from '@/features/variables/shared/domain';
 import { VariableBindTrigger } from '@/features/variables/shared/components/VariableBindTrigger';
 import { useSceneStore } from '@/features/editor/core/stores/scene';
-import { getActiveTextEditingContext } from '@/features/text-editor/activeContext';
-import { setTextAlign } from '@repo/engine/nodes/text/commands';
-import { getCurrentDoc } from '@/features/editor/core/engine/currentDoc';
+import { applyTextMark } from '@/features/editor/core/operations/text/applyTextMark';
+import { applyParagraphAttr } from '@/features/editor/core/operations/text/applyParagraphAttr';
+import { setTextAlignFromActiveContext } from '@/features/editor/core/operations/interactive/setTextAlignFromActiveContext';
 import type { BindingTarget } from '@repo/engine/variables';
 import { MixedNumberInput } from './text/MixedNumberInput';
 import { LineHeightInput } from './text/LineHeightInput';
@@ -79,9 +78,14 @@ export function TextInputs({ nodeId }: { nodeId: string }) {
   const result = useText(nodeId);
   const bindings = useNodeVariableBindings(nodeId);
   const detach = useDetachOnEdit(nodeId);
-  const applyTextMark = useSceneStore((s) => s.applyTextMark);
-  const applyParagraphAttr = useSceneStore((s) => s.applyParagraphAttr);
   const updateComponent = useSceneStore((s) => s.updateComponent);
+  const ids = useMemo(() => [nodeId], [nodeId]);
+  const mark = (markName: string, value: unknown) => {
+    applyTextMark({ nodeIds: ids, markName, value }).catch((e) => console.error('Edit text failed:', e));
+  };
+  const paragraph = (attrName: string, value: unknown) => {
+    applyParagraphAttr({ nodeIds: ids, attrName, value }).catch((e) => console.error('Edit text failed:', e));
+  };
 
   const fontFamily = result?.fontFamily;
   const weightOptions = useMemo(() => {
@@ -109,19 +113,19 @@ export function TextInputs({ nodeId }: { nodeId: string }) {
           value={fontFamilyValue}
           onChange={(v) => {
             detach(FONT_FAMILY_TARGET);
-            applyTextMark(nodeId, 'fontFamily', v);
+            mark('fontFamily', v);
           }}
         />
         <Properties.Grid>
           {fontSize === MIXED ? (
-            <MixedNumberInput label="Size" onCommit={(v) => { detach(FONT_SIZE_TARGET); applyTextMark(nodeId, 'fontSize', v); }} />
+            <MixedNumberInput label="Size" onCommit={(v) => { detach(FONT_SIZE_TARGET); mark('fontSize', v); }} />
           ) : (
             <PropertyInput
               nodeId={nodeId}
               target={FONT_SIZE_TARGET}
               label="Size"
               value={fontSize}
-              onChange={(v) => { detach(FONT_SIZE_TARGET); applyTextMark(nodeId, 'fontSize', v); }}
+              onChange={(v) => { detach(FONT_SIZE_TARGET); mark('fontSize', v); }}
               min={1}
             />
           )}
@@ -130,7 +134,7 @@ export function TextInputs({ nodeId }: { nodeId: string }) {
             onChange={(v) => {
               if (v === MIXED_SENTINEL) return;
               detach(FONT_WEIGHT_TARGET);
-              applyTextMark(nodeId, 'fontWeight', Number(v));
+              mark('fontWeight', Number(v));
             }}
             options={fontWeight === MIXED ? [MIXED_OPTION, ...weightOptions] : weightOptions}
           />
@@ -140,7 +144,7 @@ export function TextInputs({ nodeId }: { nodeId: string }) {
             lineHeight={lineHeight}
             onCommit={(next) => {
               detach(LINE_HEIGHT_TARGET);
-              applyTextMark(nodeId, 'lineHeight', next);
+              mark('lineHeight', next);
             }}
           />
           <VariableBindTrigger nodeId={nodeId} target={LINE_HEIGHT_TARGET} binding={getBindingForTarget(bindings, LINE_HEIGHT_TARGET)} />
@@ -149,26 +153,7 @@ export function TextInputs({ nodeId }: { nodeId: string }) {
           textAlign={textAlign}
           verticalAlign={verticalAlign}
           onTextAlignChange={(v) => {
-            // Shared primitive between the keymap (Cmd+L/E/R/Shift+J) and this
-            // button: when the user is actively editing the text node, route
-            // through `setTextAlign` against the live PM view + Y fragment so
-            // the panel applies only to selected paragraphs (same range
-            // semantics as the shortcut). When not editing, fall back to the
-            // store action that fans out to all paragraphs.
-            const ctx = getActiveTextEditingContext();
-            if (ctx) {
-              const doc = getCurrentDoc();
-              if (doc) {
-                doc.atomic(EDIT_LABEL.textAlign, () => {
-                  setTextAlign(() => ctx.fragment, v)(
-                    ctx.view.state,
-                    ctx.view.dispatch,
-                  );
-                }).catch((e) => console.error('Edit text failed:', e));
-                return;
-              }
-            }
-            applyParagraphAttr(nodeId, 'textAlign', v);
+            setTextAlignFromActiveContext(nodeId, v).catch((e) => console.error('Edit text failed:', e));
           }}
           onVerticalAlignChange={(v) => {
             updateComponent(nodeId, 'text', { verticalAlign: v });
@@ -179,18 +164,18 @@ export function TextInputs({ nodeId }: { nodeId: string }) {
             letterSpacing={letterSpacing}
             onCommit={(next) => {
               detach(LETTER_SPACING_TARGET);
-              applyTextMark(nodeId, 'letterSpacing', next);
+              mark('letterSpacing', next);
             }}
           />
           {paragraphSpacing === MIXED ? (
-            <MixedNumberInput label="Paragraph" onCommit={(v) => { detach(PARAGRAPH_SPACING_TARGET); applyParagraphAttr(nodeId, 'paragraphSpacing', v); }} />
+            <MixedNumberInput label="Paragraph" onCommit={(v) => { detach(PARAGRAPH_SPACING_TARGET); paragraph('paragraphSpacing', v); }} />
           ) : (
             <PropertyInput
               nodeId={nodeId}
               target={PARAGRAPH_SPACING_TARGET}
               label="Paragraph"
               value={paragraphSpacing}
-              onChange={(v) => { detach(PARAGRAPH_SPACING_TARGET); applyParagraphAttr(nodeId, 'paragraphSpacing', v); }}
+              onChange={(v) => { detach(PARAGRAPH_SPACING_TARGET); paragraph('paragraphSpacing', v); }}
               min={0}
             />
           )}
@@ -201,7 +186,7 @@ export function TextInputs({ nodeId }: { nodeId: string }) {
             onChange={(v) => {
               if (v === MIXED_SENTINEL) return;
               detach(TEXT_DECORATION_TARGET);
-              applyTextMark(nodeId, 'textDecoration', v);
+              mark('textDecoration', v);
             }}
             options={selectOptions(TEXT_DECORATION_OPTIONS, textDecoration === MIXED)}
           />
@@ -210,7 +195,7 @@ export function TextInputs({ nodeId }: { nodeId: string }) {
             onChange={(v) => {
               if (v === MIXED_SENTINEL) return;
               detach(TEXT_CASE_TARGET);
-              applyTextMark(nodeId, 'textCase', v);
+              mark('textCase', v);
             }}
             options={selectOptions(TEXT_CASE_OPTIONS, textCase === MIXED)}
           />
