@@ -1,6 +1,7 @@
 import type { PreviewPayload } from '@repo/ai/bridge';
 import type { PresenceProvider } from '@repo/renderer';
 import type { SceneGraph, LocalScene } from '@repo/engine/scene';
+import { useSelectionStore } from '@/features/editor/core/stores/selection';
 import { DraftScene } from './DraftScene';
 import { applyOpToDraft } from './interpreter/applyOpToDraft';
 
@@ -16,6 +17,7 @@ export function installPreviewConsumer(opts: InstallPreviewConsumerOptions): voi
 
   // Bridge payloads → ghost ops in LocalScene
   const offKeyed = opts.presence.subscribeKeyed('ai/preview/*', (_userId, _key, payload) => {
+    opts.localScene.setEnabled(true);   // restore visibility for new suggestion
     opts.localScene.clear();
     draft.clear();
     if (payload == null) return;
@@ -35,10 +37,21 @@ export function installPreviewConsumer(opts: InstallPreviewConsumerOptions): voi
     for (const id of removed) opts.localScene.handleRealNodeRemoved(id);
   });
 
+  // Copilot-style soft dismiss — when selection changes, hide the overlay.
+  // State is preserved (ghosts/reparents/overrides intact); the renderer just
+  // ignores LocalScene. A new preview payload re-enables before rewriting.
+  let prevSelection = useSelectionStore.getState().selectedIds;
+  const offSelection = useSelectionStore.subscribe((state) => {
+    if (state.selectedIds === prevSelection) return;
+    prevSelection = state.selectedIds;
+    opts.localScene.setEnabled(false);
+  });
+
   // Teardown
   opts.signal.addEventListener('abort', () => {
     offKeyed();
     offStructure();
+    offSelection();
     opts.localScene.clear();
     draft.clear();
   }, { once: true });
