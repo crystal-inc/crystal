@@ -21,7 +21,22 @@ export interface MountTextEditorOptions {
   onExit: () => void;
 }
 
+// Inject CSS once per document to suppress the browser's native
+// `::selection` highlight on the PM contenteditable. PixiJS draws the visible
+// selection band via `TextEditOverlayRenderer`; the native highlight would
+// double up over our drawn rect (and use the browser's default selection
+// colour, which clashes with the theme).
+let pmStylesInjected = false;
+function injectPMStyles(): void {
+  if (pmStylesInjected || typeof document === 'undefined') return;
+  const style = document.createElement('style');
+  style.textContent = `.ProseMirror::selection,.ProseMirror *::selection{background:transparent;}`;
+  document.head.appendChild(style);
+  pmStylesInjected = true;
+}
+
 export function mountTextEditor(options: MountTextEditorOptions): MountedEditor {
+  injectPMStyles();
   const { fragment, preset, hostElement, onExit } = options;
 
   const plugins: Plugin[] = [
