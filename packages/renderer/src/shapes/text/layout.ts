@@ -317,6 +317,7 @@ function extractRuns(paragraph: Block, pmContentStart: number): UnwrappedRun[] {
     const fontSize = (marks.fontSize as number) ?? 16;
     const fontFamily = (marks.fontFamily as string) ?? 'Inter';
     const fontWeight = (marks.fontWeight as number) ?? 400;
+    const fontStyle = ((marks.fontStyle as UnwrappedRun['fontStyle'] | undefined) ?? 'normal');
     const color = (marks.color as string) ?? '#000000';
     const lineHeightPx = resolveLineHeight(marks.lineHeight as LineHeightValue | undefined, fontSize);
     const letterSpacing = resolveLetterSpacing(
@@ -336,6 +337,7 @@ function extractRuns(paragraph: Block, pmContentStart: number): UnwrappedRun[] {
       fontSize,
       fontFamily,
       fontWeight,
+      fontStyle,
       color,
       letterSpacing,
       textDecoration,

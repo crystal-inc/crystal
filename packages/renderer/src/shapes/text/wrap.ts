@@ -11,6 +11,7 @@ export interface UnwrappedRun {
   fontSize: number;
   fontFamily: string;
   fontWeight: number;
+  fontStyle: LayoutRun['fontStyle'];
   color: string;
   letterSpacing: number;
   textDecoration: LayoutRun['textDecoration'];
@@ -218,6 +219,7 @@ function buildRunsFromGlyphs(glyphs: PendingGlyph[], sourceRuns: UnwrappedRun[])
       fontSize: source.fontSize,
       fontFamily: source.fontFamily,
       fontWeight: source.fontWeight,
+      fontStyle: source.fontStyle,
       color: source.color,
       letterSpacing: source.letterSpacing,
       textDecoration: source.textDecoration,
@@ -239,9 +241,12 @@ function buildRunsFromGlyphs(glyphs: PendingGlyph[], sourceRuns: UnwrappedRun[])
 
 function setFont(
   ctx: { font: string },
-  run: { fontWeight: number; fontSize: number; fontFamily: string },
+  run: { fontWeight: number; fontSize: number; fontFamily: string; fontStyle: UnwrappedRun['fontStyle'] },
 ): void {
-  ctx.font = `${run.fontWeight} ${run.fontSize}px ${run.fontFamily}`;
+  // CSS `font` shorthand: `<style> <weight> <size>px <family>`. Italic runs need
+  // the style prefix so Canvas's measureText reports italic metrics.
+  const stylePrefix = run.fontStyle === 'italic' ? 'italic ' : '';
+  ctx.font = `${stylePrefix}${run.fontWeight} ${run.fontSize}px ${run.fontFamily}`;
 }
 
 function charBreak(

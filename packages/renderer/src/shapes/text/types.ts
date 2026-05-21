@@ -16,6 +16,7 @@ export type TextTruncation = 'none' | 'ending';
 export type TextAlign = 'left' | 'center' | 'right' | 'justify';
 export type TextCase = 'none' | 'upper' | 'lower' | 'title' | 'small-caps';
 export type TextDecoration = 'none' | 'underline' | 'strike' | 'underline-strike';
+export type FontStyle = 'normal' | 'italic';
 
 /**
  * Per-glyph-run rendering parameters. One run is a contiguous slice of text
@@ -27,6 +28,7 @@ export interface LayoutRun {
   fontSize: number;
   fontFamily: string;
   fontWeight: number;
+  fontStyle: FontStyle;
   color: string;
   /** Resolved tracking in px (after unit conversion). */
   letterSpacing: number;

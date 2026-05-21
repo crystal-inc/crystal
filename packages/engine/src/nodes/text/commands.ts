@@ -12,6 +12,16 @@ export const toggleBold: Command = (state, dispatch) => {
   })(state, dispatch);
 };
 
+export const toggleItalic: Command = (state, dispatch) => {
+  const current = state.storedMarks ?? state.selection.$from.marks();
+  const existing = current.find(m => m.type === textSchema.marks.fontStyle);
+  const isItalic = (existing?.attrs.value ?? 'normal') === 'italic';
+  return toggleMark(textSchema.marks.fontStyle, {
+    value: isItalic ? 'normal' : 'italic',
+    variableRef: null,
+  })(state, dispatch);
+};
+
 export const toggleUnderline: Command = (state, dispatch) => {
   const current = state.storedMarks ?? state.selection.$from.marks();
   const existing = current.find(m => m.type === textSchema.marks.textDecoration);

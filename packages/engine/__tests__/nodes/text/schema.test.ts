@@ -91,6 +91,7 @@ describe('textSchema marks', () => {
     ['fontSize', 16],
     ['fontFamily', 'Inter'],
     ['fontWeight', 400],
+    ['fontStyle', 'normal'],
     ['color', '#000000'],
     ['textDecoration', 'none'],
     ['textCase', 'none'],
@@ -157,7 +158,7 @@ describe('textSchema marks', () => {
 
   it('every mark has toDOM so PM can render marked runs without throwing', () => {
     const markNames = [
-      'fontSize', 'fontFamily', 'fontWeight', 'color',
+      'fontSize', 'fontFamily', 'fontWeight', 'fontStyle', 'color',
       'lineHeight', 'letterSpacing', 'textDecoration', 'textCase',
       'textDecorationStyle', 'textDecorationOffset', 'textDecorationThickness',
       'textDecorationColor', 'textDecorationSkipInk', 'hyperlink',
