@@ -44,7 +44,7 @@ describe('useEffects', () => {
     expect(result.current.effects).toHaveLength(1);
   });
 
-  it('addEffect is gated to single selection', async () => {
+  it('addEffect fans out across multi-selection ids', async () => {
     const { doc, wrapper } = await setup();
     const page = doc.getPages()[0];
     page.sceneGraph.addNode({ ...createNode('rect', { effects: { effects: [] } }), id: 'a' });
@@ -54,8 +54,8 @@ describe('useEffects', () => {
     await act(async () => {
       result.current.addEffect('dropShadow');
     });
-    expect(page.sceneGraph.getNode('a')?.components.effects?.effects).toHaveLength(0);
-    expect(page.sceneGraph.getNode('b')?.components.effects?.effects).toHaveLength(0);
+    expect(page.sceneGraph.getNode('a')?.components.effects?.effects).toHaveLength(1);
+    expect(page.sceneGraph.getNode('b')?.components.effects?.effects).toHaveLength(1);
   });
 
   it('updateEffect fans out in one undo entry', async () => {

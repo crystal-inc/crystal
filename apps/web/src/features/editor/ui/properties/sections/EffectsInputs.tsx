@@ -21,7 +21,7 @@ export function EffectsInputs({ ids }: { ids: readonly string[] }) {
     <Properties.Section
       label="Effects"
       action={
-        ids.length === 1 ? (
+        ids.length >= 1 ? (
           <div className="relative" ref={pickerRef}>
             <IconButton icon={Plus} variant="compact" size={10} onClick={() => setShowPicker((v) => !v)} />
             {showPicker && (
@@ -53,7 +53,7 @@ export function EffectsInputs({ ids }: { ids: readonly string[] }) {
             nodeId={nodeId}
             effect={effect}
             onUpdate={(patch) => updateEffect(i, patch)}
-            onRemove={ids.length === 1 ? () => removeEffect(i) : () => {}}
+            onRemove={() => removeEffect(i)}
           />
         ))}
         {effects.length === 0 && (

@@ -5,8 +5,8 @@ import { BLACK, type Stroke } from '@repo/paint';
 
 /**
  * Reactive stroke bindings for a selection. See `useFill` for the
- * single/multi-id branching semantics — addStroke/removeStroke are
- * structural (single-id only); updateStroke fans out via `doc.atomic`.
+ * single/multi-id branching semantics — every mutator (add / remove / update /
+ * toggle visibility) fans out across `ids` via `doc.atomic` for multi-selection.
  */
 export function useStroke(ids: readonly string[]) {
   const insertItem = useSceneStore((s) => s.insertCollectionItem);
@@ -33,21 +33,29 @@ export function useStroke(ids: readonly string[]) {
       .catch((e: unknown) => console.error(`${label} failed:`, e));
   };
 
+  const newStroke: Stroke = {
+    paint: { type: 'solid', color: { ...BLACK } },
+    width: 1,
+    opacity: 1,
+    position: 'center' as const,
+    visible: true,
+  };
+
   return {
     strokes,
     addStroke: () => {
-      if (ids.length !== 1) return;
-      insertItem(ids[0], 'strokes', {
-        paint: { type: 'solid', color: { ...BLACK } },
-        width: 1,
-        opacity: 1,
-        position: 'center' as const,
-        visible: true,
-      });
+      if (ids.length === 0) return;
+      if (ids.length === 1) { insertItem(ids[0], 'strokes', newStroke); return; }
+      doc
+        .atomic('Add stroke', () => { for (const id of ids) insertItem(id, 'strokes', newStroke); })
+        .catch((e: unknown) => console.error('Add stroke failed:', e));
     },
     removeStroke: (index: number) => {
-      if (ids.length !== 1) return;
-      removeItem(ids[0], 'strokes', index);
+      if (ids.length === 0) return;
+      if (ids.length === 1) { removeItem(ids[0], 'strokes', index); return; }
+      doc
+        .atomic('Remove stroke', () => { for (const id of ids) removeItem(id, 'strokes', index); })
+        .catch((e: unknown) => console.error('Remove stroke failed:', e));
     },
     updateStroke: (index: number, patch: Partial<Stroke>) => {
       writeUpdate('Edit selection: Stroke', index, patch);

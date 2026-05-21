@@ -22,7 +22,7 @@ export function FillInputs({ ids }: { ids: readonly string[] }) {
     <Properties.Section
       label="Fill"
       action={
-        ids.length === 1 ? (
+        ids.length >= 1 ? (
           <IconButton icon={Plus} variant="compact" size={12} onClick={addFill} />
         ) : null
       }
@@ -37,7 +37,7 @@ export function FillInputs({ ids }: { ids: readonly string[] }) {
             onOpacityChange={(opacity) => updateFill(i, { opacity })}
             onBlendModeChange={(blendMode) => updateFill(i, { blendMode })}
             onToggleVisibility={() => toggleFillVisibility(i)}
-            onRemove={ids.length === 1 ? () => removeFill(i) : () => {}}
+            onRemove={() => removeFill(i)}
             onPickColor={(color) => updateFill(i, { paint: { type: 'solid', color } })}
           />
         ))}
