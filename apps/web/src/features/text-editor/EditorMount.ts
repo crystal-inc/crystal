@@ -18,6 +18,8 @@ export interface MountedEditor {
 export interface MountTextEditorOptions {
   fragment: Y.XmlFragment;
   preset: TextPreset;
+  /** Node-level autoResize — drives PM's wrap mode (canvas-matching). */
+  autoResize: 'fixed' | 'auto-height' | 'auto-width' | 'auto-both';
   hostElement: HTMLElement;
   onExit: () => void;
 }
@@ -59,7 +61,7 @@ function injectPMStyles(): void {
 
 export function mountTextEditor(options: MountTextEditorOptions): MountedEditor {
   injectPMStyles();
-  const { fragment, preset, hostElement, onExit } = options;
+  const { fragment, preset, autoResize, hostElement, onExit } = options;
 
   const plugins: Plugin[] = [
     ySyncPlugin(fragment),
@@ -117,9 +119,7 @@ export function mountTextEditor(options: MountTextEditorOptions): MountedEditor 
   //     uses `pre` so it does the same (newlines preserved, no soft wrap).
   //   auto-height / fixed   → canvas wraps at boxWidth; PM uses
   //     `pre-wrap` so it wraps at the same width (host CSS width).
-  const wrapsOnCanvas =
-    preset.container.autoResize === 'fixed' ||
-    preset.container.autoResize === 'auto-height';
+  const wrapsOnCanvas = autoResize === 'fixed' || autoResize === 'auto-height';
   editable.style.whiteSpace = wrapsOnCanvas ? 'pre-wrap' : 'pre';
 
   // Mirror the preset's run-level typography on the editable so PM's glyph

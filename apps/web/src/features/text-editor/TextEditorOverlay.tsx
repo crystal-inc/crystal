@@ -85,12 +85,13 @@ function ActiveTextEditor({ nodeId }: { nodeId: string }) {
     if (!currentNode?.components.text) return;
 
     const preset = getDefaultTextPreset();
+    const autoResize = currentNode.components.text.autoResize;
 
     const onExit = () => {
       useEditingStore.getState().exitEditing();
     };
 
-    mount(nodeId, host, fragment!, preset, onExit);
+    mount(nodeId, host, fragment!, preset, autoResize, onExit);
 
     return () => {
       unmount();
