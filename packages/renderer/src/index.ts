@@ -34,6 +34,7 @@ export { AutoLayoutSystem } from './systems/AutoLayoutSystem';
 export { BackgroundRenderer } from './rendering/BackgroundRenderer';
 export { NodeSyncRenderer } from './rendering/NodeSyncRenderer';
 export { SelectionRenderer } from './rendering/SelectionRenderer';
+export { HoverRenderer } from './rendering/HoverRenderer';
 export { MarqueeRenderer } from './rendering/MarqueeRenderer';
 export { CornerRadiusRenderer } from './rendering/CornerRadiusRenderer';
 export { PathEditRenderer } from './rendering/PathEditRenderer';
