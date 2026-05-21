@@ -1,4 +1,4 @@
-import { EditorState, type Plugin, type Transaction } from 'prosemirror-state';
+import { AllSelection, EditorState, type Plugin, type Transaction } from 'prosemirror-state';
 import { EditorView } from 'prosemirror-view';
 import { keymap } from 'prosemirror-keymap';
 import { ySyncPlugin } from 'y-prosemirror';
@@ -144,6 +144,15 @@ export function mountTextEditor(options: MountTextEditorOptions): MountedEditor 
   // Set initial stored marks immediately so the very first character inherits
   // preset attrs even before the focus event fires.
   view.dispatch(view.state.tr.setStoredMarks(buildPresetStoredMarks(preset)));
+
+  // Figma-style entry: select the whole doc so the first keystroke replaces
+  // existing content. Skipped for empty docs — there's nothing to select,
+  // and forcing AllSelection on an empty paragraph confuses PM's selection
+  // rendering (the synthetic range over a childless block has no client
+  // rects to measure).
+  if (view.state.doc.textContent.length > 0) {
+    view.dispatch(view.state.tr.setSelection(new AllSelection(view.state.doc)));
+  }
 
   return {
     view,
