@@ -160,7 +160,7 @@ export function TextInputs({ nodeId }: { nodeId: string }) {
             // semantics as the shortcut). When not editing, fall back to the
             // store action that fans out to all paragraphs.
             const ctx = getActiveTextEditingContext();
-            if (ctx && ctx.view.state.doc.nodeSize > 0) {
+            if (ctx) {
               const doc = getCurrentDoc();
               if (doc) {
                 doc.atomic('Edit text', () => {

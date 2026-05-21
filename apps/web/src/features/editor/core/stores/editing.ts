@@ -80,8 +80,15 @@ export const useEditingStore = create<EditingStoreState>((set, get) => ({
 
   exitEditing: () => {
     const { nodeId } = get();
-    if (nodeId) maybeDeleteEmptyText(nodeId);
+    // Flip editing state first so React unmounts the overlay (and its PM
+    // EditorView observer detaches) before the delete tears the Y.XmlFragment
+    // down. queueMicrotask runs after the synchronous handler AND after
+    // React's effect cleanup phase, so the delete sees a fully unmounted
+    // view — no observer events fire on a torn fragment.
     set({ nodeId: null, cursorPos: 0, selectionStart: null, selectionEnd: null });
+    if (nodeId) {
+      queueMicrotask(() => maybeDeleteEmptyText(nodeId));
+    }
   },
 
   updateCursor: (cursorPos, selectionStart, selectionEnd) =>
