@@ -22,6 +22,10 @@ export interface TransformComponent {
   width: number;
   height: number;
   rotation: number;
+  /** Reflection across the vertical axis. The vertical-flip operation is
+   *  derivable (flipV = flipH ∘ rotation(180°)) and therefore not stored —
+   *  see `@repo/engine/geometry`'s `flipTransform()`. */
+  flipHorizontal?: boolean;
 }
 
 export interface AppearanceComponent {
@@ -127,9 +131,17 @@ export interface SubPath {
   closed: boolean;
 }
 
+/**
+ * SVG-style path fill rule. `'nonzero'` (the SVG default) fills a region
+ * whenever the non-zero winding number is non-zero; `'evenodd'` flips on each
+ * crossing, producing the classic "holes inside holes" behavior used by
+ * compound paths in design tools.
+ */
+export type FillRule = 'nonzero' | 'evenodd';
+
 export interface PathComponent {
   subPaths: SubPath[];
-  fillRule: 'nonzero' | 'evenodd';
+  fillRule: FillRule;
 }
 
 export interface ComponentComponent {

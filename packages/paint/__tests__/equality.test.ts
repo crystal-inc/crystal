@@ -1,0 +1,162 @@
+import { describe, it, expect } from 'vitest';
+import { equalFill, equalPaint, equalRGBA, equalStroke } from '../src/equality';
+import type { Fill } from '../src/types/fill';
+import type { Stroke } from '../src/types/stroke';
+import type {
+  AngularGradientPaint,
+  DiamondGradientPaint,
+  LinearGradientPaint,
+  RadialGradientPaint,
+  SolidPaint,
+} from '../src/types/paint';
+
+const RED = { r: 1, g: 0, b: 0, a: 1 };
+const BLUE = { r: 0, g: 0, b: 1, a: 1 };
+const RED_50 = { r: 1, g: 0, b: 0, a: 0.5 };
+
+const solidRed: SolidPaint = { type: 'solid', color: RED };
+const solidRed2: SolidPaint = { type: 'solid', color: { r: 1, g: 0, b: 0, a: 1 } };
+const solidBlue: SolidPaint = { type: 'solid', color: BLUE };
+
+const gradStops = [
+  { position: 0, color: RED },
+  { position: 1, color: BLUE },
+];
+const linearA: LinearGradientPaint = { type: 'linear-gradient', angle: 90, stops: gradStops };
+const linearB: LinearGradientPaint = { type: 'linear-gradient', angle: 90, stops: gradStops };
+const linearDiffAngle: LinearGradientPaint = {
+  type: 'linear-gradient',
+  angle: 45,
+  stops: gradStops,
+};
+
+describe('equalRGBA', () => {
+  it('returns true for identical channels', () => {
+    expect(equalRGBA(RED, { r: 1, g: 0, b: 0, a: 1 })).toBe(true);
+  });
+  it('returns false when alpha differs', () => {
+    expect(equalRGBA(RED, RED_50)).toBe(false);
+  });
+});
+
+describe('equalPaint', () => {
+  it('returns true for two solids with same color (different object identity)', () => {
+    expect(equalPaint(solidRed, solidRed2)).toBe(true);
+  });
+  it('returns false when solid colors differ', () => {
+    expect(equalPaint(solidRed, solidBlue)).toBe(false);
+  });
+  it('returns false when paint types differ', () => {
+    expect(equalPaint(solidRed, linearA)).toBe(false);
+  });
+  it('returns true for two linear gradients with identical angle + stops', () => {
+    expect(equalPaint(linearA, linearB)).toBe(true);
+  });
+  it('returns false when linear gradient angle differs', () => {
+    expect(equalPaint(linearA, linearDiffAngle)).toBe(false);
+  });
+  it('returns false when stop positions differ', () => {
+    const altered: LinearGradientPaint = {
+      type: 'linear-gradient',
+      angle: 90,
+      stops: [
+        { position: 0, color: RED },
+        { position: 0.5, color: BLUE },
+      ],
+    };
+    expect(equalPaint(linearA, altered)).toBe(false);
+  });
+  it('returns false when stop colors differ', () => {
+    const altered: LinearGradientPaint = {
+      type: 'linear-gradient',
+      angle: 90,
+      stops: [
+        { position: 0, color: RED },
+        { position: 1, color: RED },
+      ],
+    };
+    expect(equalPaint(linearA, altered)).toBe(false);
+  });
+  it('compares radial gradient center + radius', () => {
+    const a: RadialGradientPaint = {
+      type: 'radial-gradient',
+      stops: gradStops,
+      center: { x: 0.5, y: 0.5 },
+      radius: { x: 1, y: 1 },
+    };
+    const sameCenter: RadialGradientPaint = { ...a, center: { x: 0.5, y: 0.5 } };
+    const diffCenter: RadialGradientPaint = { ...a, center: { x: 0.4, y: 0.5 } };
+    expect(equalPaint(a, sameCenter)).toBe(true);
+    expect(equalPaint(a, diffCenter)).toBe(false);
+  });
+  it('compares angular and diamond gradients', () => {
+    const angular: AngularGradientPaint = {
+      type: 'angular-gradient',
+      stops: gradStops,
+      center: { x: 0.5, y: 0.5 },
+      angle: 0,
+    };
+    const angular2: AngularGradientPaint = { ...angular, angle: 90 };
+    expect(equalPaint(angular, { ...angular })).toBe(true);
+    expect(equalPaint(angular, angular2)).toBe(false);
+
+    const diamond: DiamondGradientPaint = {
+      type: 'diamond-gradient',
+      stops: gradStops,
+      center: { x: 0.5, y: 0.5 },
+      radius: { x: 1, y: 1 },
+    };
+    expect(equalPaint(diamond, { ...diamond })).toBe(true);
+    expect(equalPaint(diamond, { ...diamond, radius: { x: 0.5, y: 1 } })).toBe(false);
+  });
+});
+
+describe('equalFill', () => {
+  const baseFill: Fill = { paint: solidRed, opacity: 1, visible: true };
+
+  it('returns true for identical fills', () => {
+    expect(equalFill(baseFill, { paint: solidRed2, opacity: 1, visible: true })).toBe(true);
+  });
+  it('ignores referenceId differences', () => {
+    expect(
+      equalFill({ ...baseFill, referenceId: 'a' }, { ...baseFill, referenceId: 'b' }),
+    ).toBe(true);
+  });
+  it('returns false when opacity differs', () => {
+    expect(equalFill(baseFill, { ...baseFill, opacity: 0.5 })).toBe(false);
+  });
+  it('returns false when visibility differs', () => {
+    expect(equalFill(baseFill, { ...baseFill, visible: false })).toBe(false);
+  });
+  it('returns false when blendMode differs', () => {
+    expect(equalFill(baseFill, { ...baseFill, blendMode: 'multiply' })).toBe(false);
+  });
+  it('returns false when paint differs', () => {
+    expect(equalFill(baseFill, { ...baseFill, paint: solidBlue })).toBe(false);
+  });
+});
+
+describe('equalStroke', () => {
+  const baseStroke: Stroke = {
+    paint: solidRed,
+    width: 1,
+    opacity: 1,
+    visible: true,
+    position: 'center',
+  };
+
+  it('returns true for identical strokes', () => {
+    expect(equalStroke(baseStroke, { ...baseStroke })).toBe(true);
+  });
+  it('ignores referenceId differences', () => {
+    expect(
+      equalStroke({ ...baseStroke, referenceId: 'a' }, { ...baseStroke, referenceId: 'b' }),
+    ).toBe(true);
+  });
+  it('returns false when width differs', () => {
+    expect(equalStroke(baseStroke, { ...baseStroke, width: 2 })).toBe(false);
+  });
+  it('returns false when position differs', () => {
+    expect(equalStroke(baseStroke, { ...baseStroke, position: 'inside' })).toBe(false);
+  });
+});

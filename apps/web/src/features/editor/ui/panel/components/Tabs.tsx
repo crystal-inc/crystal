@@ -5,40 +5,48 @@ interface PanelTabsProps {
   children: ReactNode
 }
 
-/** Tab strip that switches between PanelTab children. */
+/** Tab strip that switches between PanelTab children — underline style. */
 export function PanelTabs({ children }: PanelTabsProps) {
   const tabs = Children.toArray(children).filter(
     (child): child is ReactElement<PanelTabProps> =>
       isValidElement(child) && child.type === PanelTab,
   )
 
-  const [activeIndex, setActiveIndex] = useState(0)
+  const [activeLabel, setActiveLabel] = useState(tabs[0]?.props.label ?? '')
+  const activeTab = tabs.find((t) => t.props.label === activeLabel) ?? tabs[0]
 
   return (
     <>
-      <div className="px-3 mb-1.5 shrink-0">
-        <div
-          className="flex rounded-full p-0.5 gap-0.5"
-          style={{ background: 'var(--panel-input-bg)', border: '0.5px solid rgba(0,0,0,0.03)' }}
-        >
-          {tabs.map((tab, index) => (
+      <div
+        className="flex px-3 mb-2 shrink-0 gap-4"
+        style={{ borderBottom: '0.5px solid var(--panel-separator)' }}
+      >
+        {tabs.map((tab) => {
+          const active = tab.props.label === activeLabel
+          return (
             <button
               key={tab.props.label}
               type="button"
-              onClick={() => setActiveIndex(index)}
-              className={`flex-1 text-center py-1 rounded-full text-[11px] font-medium transition-all duration-200 cursor-pointer ${
-                index === activeIndex
-                  ? 'bg-surface-hover text-foreground shadow-sm'
+              onClick={() => setActiveLabel(tab.props.label)}
+              className={`relative py-2 text-[12px] font-medium transition-colors cursor-pointer ${
+                active
+                  ? 'text-foreground'
                   : 'text-foreground-muted hover:text-foreground-secondary'
               }`}
             >
               {tab.props.label}
+              {active && (
+                <span
+                  className="absolute left-0 right-0 bottom-0 h-[1.5px] bg-primary"
+                  style={{ marginBottom: '-0.5px' }}
+                />
+              )}
             </button>
-          ))}
-        </div>
+          )
+        })}
       </div>
 
-      {tabs[activeIndex]}
+      {activeTab}
     </>
   )
 }

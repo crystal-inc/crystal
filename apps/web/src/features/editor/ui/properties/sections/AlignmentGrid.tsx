@@ -34,11 +34,11 @@ export function AlignmentGrid({
 
   return (
     <div
-      className='grid grid-cols-3 grid-rows-3 rounded-md gap-px'
+      className='grid grid-cols-3 grid-rows-3 rounded-md gap-px shrink-0'
       style={{
         background: 'var(--panel-input-bg)',
-        width: 72,
-        height: 72,
+        width: 96,
+        height: 88,
         padding: 3,
       }}
     >
@@ -73,7 +73,7 @@ export function AlignmentGrid({
               <span
                 className={`block rounded-full transition-all ${
                   isActive
-                    ? 'w-[7px] h-[7px] bg-accent'
+                    ? 'w-[7px] h-[7px] bg-primary'
                     : 'w-[5px] h-[5px] bg-foreground-muted/35 group-hover:bg-foreground-muted'
                 }`}
               />

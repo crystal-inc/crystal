@@ -6,6 +6,11 @@ interface SectionProps {
   children: React.ReactNode;
   defaultOpen?: boolean;
   action?: React.ReactNode;
+  /** Controlled open state. When provided, `onOpenChange` should be too. */
+  open?: boolean;
+  onOpenChange?: (next: boolean) => void;
+  /** Override body container classes (default: `px-3 pb-3`). */
+  bodyClassName?: string;
 }
 
 export function Section({
@@ -13,15 +18,28 @@ export function Section({
   children,
   defaultOpen = true,
   action,
+  open: controlledOpen,
+  onOpenChange,
+  bodyClassName = 'px-3 pb-3',
 }: SectionProps): JSX.Element {
-  const [open, setOpen] = useState(defaultOpen);
+  const [uncontrolledOpen, setUncontrolledOpen] = useState(defaultOpen);
+  const isControlled = controlledOpen !== undefined;
+  const open = isControlled ? controlledOpen : uncontrolledOpen;
+
+  const handleToggle = () => {
+    if (isControlled) {
+      onOpenChange?.(!open);
+    } else {
+      setUncontrolledOpen((prev) => !prev);
+    }
+  };
 
   return (
     <div className='last:border-b-0' style={{ borderBottom: '0.5px solid var(--panel-separator)' }}>
-      <div className='flex items-center w-full px-3 pt-2 pb-1'>
+      <div className='flex items-center w-full px-3 pt-3 pb-2'>
         <button
           type='button'
-          onClick={() => setOpen((prev) => !prev)}
+          onClick={handleToggle}
           className='flex items-center gap-1 flex-1 cursor-pointer'
         >
           <span className='text-[12px] font-semibold text-foreground-secondary'>
@@ -34,7 +52,7 @@ export function Section({
         </button>
         {action && <div onClick={(e) => e.stopPropagation()}>{action}</div>}
       </div>
-      {open && <div className='px-3 pb-2'>{children}</div>}
+      {open && <div className={bodyClassName}>{children}</div>}
     </div>
   );
 }

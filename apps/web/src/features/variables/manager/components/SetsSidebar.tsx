@@ -128,7 +128,24 @@ export function SetsSidebar({ activeSetId, onActiveSetChange, searchMatches }: S
   });
 
   return (
-    <div className="flex flex-col w-[180px] border-r border-[var(--panel-separator)]">
+    <div
+      className="flex flex-col w-[180px] rounded-lg overflow-hidden border border-[var(--panel-separator)]"
+      style={{ background: 'var(--white)' }}
+    >
+      {/* Sidebar header — mirrors the right-panel `Section` pattern: label
+       *  on the left, `+` action on the right, hairline below. */}
+      <div className="flex items-center justify-between px-3 py-2 border-b border-[var(--panel-separator)] shrink-0">
+        <span className="text-[12px] font-semibold text-[var(--foreground-secondary)]">Sets</span>
+        <button
+          type="button"
+          onClick={() => setIsCreating(true)}
+          aria-label="Add set"
+          className="flex items-center justify-center w-5 h-5 rounded-md cursor-pointer text-[var(--foreground-muted)] hover:text-[var(--foreground)] hover:bg-[var(--surface-hover)] transition-colors"
+        >
+          <Plus size={14} />
+        </button>
+      </div>
+
       <div className="flex-1 overflow-y-auto p-2 flex flex-col gap-0.5">
         <DragProvider onDragStart={handleDragStart} onDragEnd={handleDragEnd}>
           {visibleNodes.map((node) => {
@@ -183,17 +200,6 @@ export function SetsSidebar({ activeSetId, onActiveSetChange, searchMatches }: S
           onCancel={handleCancelCreate}
           onCreate={handleConfirmCreate}
         />
-      </div>
-
-      <div className="p-2 border-t border-[var(--panel-separator)]">
-        <button
-          type="button"
-          className="flex items-center gap-1.5 w-full px-3 py-1.5 text-[11px] text-[var(--foreground-muted)] hover:bg-[var(--surface-hover)] rounded-md transition-colors"
-          onClick={() => setIsCreating(true)}
-        >
-          <Plus size={12} />
-          Add Set
-        </button>
       </div>
     </div>
   );

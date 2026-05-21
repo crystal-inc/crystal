@@ -12,6 +12,7 @@ import type {
   CleanupConfig,
   ComponentSystemConfig,
   CreationConfig,
+  DisplayConfig,
   EditingConfig,
   GeometryConfig,
   HitTestConfig,
@@ -36,6 +37,10 @@ export function getGeometryConfig(node: BaseNode): GeometryConfig {
 
 export function getAutoLayoutConfig(node: BaseNode): AutoLayoutConfig {
   return NODE_TYPE_CONFIG[node.type].autoLayout;
+}
+
+export function getAutoLayoutConfigByType(type: NodeType): AutoLayoutConfig {
+  return NODE_TYPE_CONFIG[type].autoLayout;
 }
 
 export function getCreationConfigByType(type: NodeType): CreationConfig {
@@ -64,6 +69,10 @@ export function getSelectionConfig(node: BaseNode): SelectionConfig {
 
 export function getCleanupConfig(node: BaseNode): CleanupConfig {
   return NODE_TYPE_CONFIG[node.type].cleanup;
+}
+
+export function getDisplayConfig(node: BaseNode): DisplayConfig {
+  return NODE_TYPE_CONFIG[node.type].display;
 }
 
 // ── Derived predicates ──────────────────────────────────────────

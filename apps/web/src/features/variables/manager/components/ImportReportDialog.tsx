@@ -34,7 +34,7 @@ export function ImportReportDialog({ open, report, onClose }: ImportReportDialog
       <div className="flex-1 overflow-y-auto px-4 py-3 space-y-4">
         {report.migrated.length > 0 && (
           <section>
-            <h3 className="text-[11px] uppercase tracking-wide text-[var(--foreground-muted)] mb-2">
+            <h3 className="text-[11px] font-semibold text-[var(--foreground-muted)] mb-2">
               Migrated ({report.migrated.length})
             </h3>
             <ul className="space-y-1">
@@ -52,7 +52,7 @@ export function ImportReportDialog({ open, report, onClose }: ImportReportDialog
 
         {report.skipped.length > 0 && (
           <section>
-            <h3 className="text-[11px] uppercase tracking-wide text-[var(--foreground-muted)] mb-2">
+            <h3 className="text-[11px] font-semibold text-[var(--foreground-muted)] mb-2">
               Skipped ({report.skipped.length})
             </h3>
             <ul className="space-y-2">

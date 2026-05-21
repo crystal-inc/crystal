@@ -9,12 +9,16 @@ import {
   SmoothingIcon,
 } from '@repo/ui-kit/icons';
 
-export function CornerRadiusInputs({ nodeId }: { nodeId: string }) {
-  const { perCorner, values, uniformValue, hasRadius, smoothing, toggleMode, setUniform, setCorner, setSmoothing } = useCornerRadius(nodeId);
+export function CornerRadiusInputs({ ids }: { ids: readonly string[] }) {
+  const {
+    perCorner, values, uniformValue, hasRadius, smoothing,
+    toggleMode, setUniform, setCorner, setSmoothing,
+  } = useCornerRadius(ids);
+  const nodeId = ids.length === 1 ? ids[0] : undefined;
 
   return (
     <Properties.Section label="Corner Radius">
-      <div className="flex items-start gap-1">
+      <div className="flex items-start gap-0.5">
         <div className="flex-1 flex flex-col gap-0.5">
           {perCorner ? (
             <Properties.Grid>

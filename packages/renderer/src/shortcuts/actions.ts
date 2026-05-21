@@ -8,8 +8,27 @@ import { maybeAbsorbAfterPlace, maybeCleanupNode } from '@repo/engine/operations
 
 import type { EngineContext } from '../core/EnginePlugin';
 
-// Module-level clipboard buffer for node copy/paste
-let clipboardNodeIds: string[] = [];
+/**
+ * In-memory clipboard for canvas-node copy. The system clipboard is
+ * actively cleared on canvas copy (see `ClipboardHandler.onCopy`), so it
+ * can't carry our node IDs — we keep them here. Paste falls back to this
+ * buffer whenever the OS clipboard has no usable external content.
+ *
+ * TODO(text-node): once canvas text nodes ship, copying one writes its
+ * text content to the OS clipboard (text/plain) so external apps can
+ * paste it. Multi-element copy + SVG export to text/html is also a
+ * future step. Until then, copying canvas elements means
+ * "internal-only" — pasting into another app gets nothing useful.
+ */
+let internalClipboard: string[] = [];
+
+export function setInternalClipboard(ids: readonly string[]): void {
+  internalClipboard = [...ids];
+}
+
+export function getInternalClipboard(): readonly string[] {
+  return internalClipboard;
+}
 
 /** Enter text editing mode on selected text node. */
 export function handleEnterEditing(context: EngineContext): void {
@@ -102,20 +121,25 @@ export function handleBooleanOp(context: EngineContext, key: string): void {
   context.state.select([newNode.id]);
 }
 
-/** Copy selected node IDs to internal clipboard. */
-export function handleCopy(context: EngineContext): void {
-  const { selectedIds } = context.state.getSelection();
-  if (selectedIds.size === 0) return;
-  clipboardNodeIds = [...selectedIds];
-}
-
-/** Paste nodes from internal clipboard. Variant → instance, ComponentSet → deep clone, others → deep clone. */
-export function handlePaste(context: EngineContext): void {
-  if (clipboardNodeIds.length === 0) return;
+/**
+ * Place clones of the given source nodes in the graph — the "internal
+ * paste" half of Cmd+V (the other half is external content like SVG
+ * markup / images, handled by `ClipboardHandler.onPaste`).
+ *
+ * Variant → instance, ComponentSet → deep clone, others → deep clone.
+ * Each clone is offset by (+20, +20) from its source. Returns the ids
+ * of the new top-level nodes so the caller can update selection.
+ *
+ * Lives here (not inline in `ClipboardHandler`) because it leans on
+ * engine APIs (`deepCloneSubtree`, `hasComponent`, `maybeAbsorbAfterPlace`,
+ * `createInstance`) that the interaction layer otherwise stays clear of.
+ */
+export function pasteNodeIds(context: EngineContext, nodeIds: readonly string[]): string[] {
+  if (nodeIds.length === 0) return [];
   const graph = context.state.getGraph();
   const newIds: string[] = [];
 
-  for (const id of clipboardNodeIds) {
+  for (const id of nodeIds) {
     const node = graph.getNode(id);
     if (!node) continue;
 
@@ -149,13 +173,13 @@ export function handlePaste(context: EngineContext): void {
     }
   }
 
+  // Cleanup any empty pasted nodes (e.g. text nodes with empty doc, zero-size
+  // shapes) — they shouldn't persist past the paste action. Return only the
+  // survivors so the caller can update selection.
   for (const id of newIds) {
     maybeCleanupNode(context.state.getGraph(), id);
   }
-  const survivors = newIds.filter((id) => context.state.getGraph().getNode(id) !== undefined);
-  if (survivors.length > 0) {
-    context.state.select(survivors);
-  }
+  return newIds.filter((id) => context.state.getGraph().getNode(id) !== undefined);
 }
 
 /** Convert selected shape to a path node. */

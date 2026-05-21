@@ -4,12 +4,14 @@ export {
   getParentingConfigByType,
   getGeometryConfig,
   getAutoLayoutConfig,
+  getAutoLayoutConfigByType,
   getCreationConfigByType,
   getEditingConfig,
   getEditingConfigByType,
   getComponentSystemConfig,
   getSelectionConfig,
   getCleanupConfig,
+  getDisplayConfig,
   shouldHideSelectionHandles,
   isInertContainer,
   isTextEditable,
@@ -17,4 +19,4 @@ export {
   canAcceptChildInGraph,
 } from './accessors';
 
-export type { CleanupConfig, SelectionConfig, SelectionVisualState } from './types';
+export type { CleanupConfig, DisplayConfig, SelectionConfig, SelectionVisualState } from './types';

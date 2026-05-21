@@ -1,6 +1,7 @@
 import { useCallback, useRef, useEffect, type ReactNode } from 'react';
 import { Portal } from '../overlays/Portal';
 import { rgbaToHsva, hsvaToRgba, type Paint, type HSVA, type GradientPaint, type ColorStop } from '@repo/paint';
+import { SegmentedControl } from '../inputs/SegmentedControl';
 import { SaturationBrightnessArea } from './SaturationBrightnessArea';
 import { HueSlider } from './HueSlider';
 import { AlphaSlider } from './AlphaSlider';
@@ -164,28 +165,14 @@ export function ColorPickerPopover({
         onPointerDown={(e) => e.stopPropagation()}
       >
         {!solidOnly && (
-          <div
-            className='flex rounded-full p-0.5 gap-0.5'
-            style={{
-              background: 'var(--panel-input-bg)',
-              border: '0.5px solid rgba(0,0,0,0.03)',
-            }}
-          >
-            {TABS.map(({ value, label }) => (
-              <button
-                key={value}
-                type='button'
-                onClick={() => handleTabChange(value)}
-                className={`text-[10px] px-2 py-1 rounded-full whitespace-nowrap transition-all duration-200 cursor-pointer ${
-                  paint.type === value
-                    ? 'bg-surface-hover text-foreground shadow-sm font-medium'
-                    : 'text-foreground-muted hover:text-foreground-secondary'
-                }`}
-              >
-                {label}
-              </button>
-            ))}
-          </div>
+          <SegmentedControl<PaintTab>
+            value={paint.type}
+            onChange={handleTabChange}
+            options={TABS.map(({ value, label }) => ({
+              value,
+              content: label,
+            }))}
+          />
         )}
 
         {solidOnly || paint.type === 'solid' ? (

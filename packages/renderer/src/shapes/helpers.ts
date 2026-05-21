@@ -1,12 +1,7 @@
-import { Container, FillGradient, Graphics, Text, type BLEND_MODES } from 'pixi.js';
-import { hasComponent, type BaseNode } from '@repo/engine/nodes';
+import { Container, FillGradient, Graphics, type BLEND_MODES } from 'pixi.js';
+import type { BaseNode } from '@repo/engine/nodes';
 import { rgbaToPixi, type Fill, type Stroke, type LinearGradientPaint, type RadialGradientPaint, type ColorStop } from '@repo/paint';
 import type { GradientPatternCache } from '../rendering/GradientPatternCache';
-import {
-  CONTAINER_LABEL_OFFSET_Y,
-  CONTAINER_LABEL_FONT_SIZE,
-  CONTAINER_LABEL_COLOR,
-} from '../config';
 
 /**
  * Group fills/strokes by blendMode so each group can be drawn into a
@@ -30,7 +25,16 @@ function groupByBlendMode<T extends { blendMode?: string; visible: boolean }>(
 }
 
 function stopsToColorStops(stops: ColorStop[]): { offset: number; color: number }[] {
-  return stops.map((s) => ({ offset: s.position, color: rgbaToPixi(s.color) }));
+  // Clamp + NaN-guard at the boundary with PixiJS — `FillGradient` calls
+  // `CanvasGradient.addColorStop(offset, …)` under the hood, which throws
+  // `IndexSizeError` for any offset outside [0, 1] (incl. floating-point
+  // overshoot like 1.00191 from drag-driven stop editors). Engine /
+  // importer code already clamps where possible; this is the last line
+  // of defence so a bad position never bricks the render pipeline.
+  return stops.map((s) => ({
+    offset: Number.isFinite(s.position) ? Math.min(1, Math.max(0, s.position)) : 0,
+    color: rgbaToPixi(s.color),
+  }));
 }
 
 function buildLinearGradient(paint: LinearGradientPaint): FillGradient {
@@ -445,6 +449,7 @@ export function applyTransform(container: Container, node: BaseNode): void {
   container.pivot.set(t.width / 2, t.height / 2);
   container.position.set(t.x + t.width / 2, t.y + t.height / 2);
   container.rotation = (t.rotation * Math.PI) / 180;
+  container.scale.set(t.flipHorizontal ? -1 : 1, 1);
   container.alpha = a.opacity;
   container.visible = a.visible;
   applyBlendMode(container, node);
@@ -602,27 +607,3 @@ export function drawDashedRoundedPath(
   g.stroke({ color, width: thickness });
 }
 
-/**
- * Build the container label Text node, position it above the bounding box,
- * and add it to the parent container. Returns the Text so the caller can
- * hold a reference for syncing.
- */
-export function attachContainerLabel(parent: Container, node: BaseNode): Text {
-  const text = new Text({
-    text: node.name,
-    style: {
-      fontSize: CONTAINER_LABEL_FONT_SIZE,
-      fill: CONTAINER_LABEL_COLOR,
-      fontFamily: 'Inter, sans-serif',
-    },
-  });
-  text.y = CONTAINER_LABEL_OFFSET_Y;
-  parent.addChild(text);
-  return text;
-}
-
-/** Sync a container label from the current node state — text + visibility. */
-export function syncContainerLabel(label: Text, node: BaseNode): void {
-  label.text = node.name;
-  label.visible = !hasComponent(node, 'componentSet');
-}

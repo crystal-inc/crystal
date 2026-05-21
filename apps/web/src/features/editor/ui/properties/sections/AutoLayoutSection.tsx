@@ -1,8 +1,7 @@
-import { type ComponentType } from 'react';
+import { useState, type ComponentType } from 'react';
 import {
   Rows3,
   Columns3,
-  Grid2x2,
   AlignHorizontalSpaceBetween,
   AlignVerticalSpaceBetween,
   type LucideProps,
@@ -10,11 +9,21 @@ import {
 import { PropertyInput } from '../inputs';
 import { PaddingShorthandInput } from '../inputs/PaddingShorthandInput';
 import { useAutoLayout } from '../hooks/useAutoLayout';
+import { PropertyStack } from '@repo/ui-kit/layout/PropertyGrid';
+import {
+  LinkCornersIcon,
+  UnlinkCornersIcon,
+  PaddingTopIcon,
+  PaddingRightIcon,
+  PaddingBottomIcon,
+  PaddingLeftIcon,
+} from '@repo/ui-kit/icons';
+import { SegmentedControl } from '@repo/ui-kit/inputs/SegmentedControl';
 import { Properties } from '../index';
 import { AlignmentGrid } from './AlignmentGrid';
 import { NoLayoutIcon } from './icons/NoLayoutIcon';
 
-type ModeOption = 'none' | 'vertical' | 'horizontal' | 'wrap';
+type ModeOption = 'none' | 'vertical' | 'horizontal';
 
 /** Both Lucide icons and our custom SVGs accept `LucideProps` (size/color/…). */
 type ModeIcon = ComponentType<LucideProps>;
@@ -23,29 +32,15 @@ const MODE_BUTTONS: {
   value: ModeOption;
   title: string;
   Icon: ModeIcon;
-  disabled?: boolean;
 }[] = [
-  { value: 'none',       title: 'No layout',          Icon: NoLayoutIcon },
-  { value: 'vertical',   title: 'Vertical layout',    Icon: Rows3 },
-  { value: 'horizontal', title: 'Horizontal layout',  Icon: Columns3 },
-  { value: 'wrap',       title: 'Wrap (coming soon)', Icon: Grid2x2, disabled: true },
+  { value: 'none',       title: 'No layout',         Icon: NoLayoutIcon },
+  { value: 'vertical',   title: 'Vertical layout',   Icon: Rows3 },
+  { value: 'horizontal', title: 'Horizontal layout', Icon: Columns3 },
 ];
 
-export function AutoLayoutSection({ nodeId }: { nodeId: string }) {
-  const {
-    hasAutoLayout,
-    layout,
-    addAutoLayout,
-    removeAutoLayout,
-    setMode,
-    setPrimaryAxisAlign,
-    setGap,
-    patchLayout,
-    setPaddingTop,
-    setPaddingRight,
-    setPaddingBottom,
-    setPaddingLeft,
-  } = useAutoLayout(nodeId);
+export function AutoLayoutModeSelector({ ids }: { ids: readonly string[] }) {
+  const { hasAutoLayout, layout, addAutoLayout, removeAutoLayout, setMode } =
+    useAutoLayout(ids);
 
   const currentMode: ModeOption = !hasAutoLayout
     ? 'none'
@@ -58,7 +53,6 @@ export function AutoLayoutSection({ nodeId }: { nodeId: string }) {
       if (hasAutoLayout) removeAutoLayout();
       return;
     }
-    if (m === 'wrap') return;
     if (!hasAutoLayout) {
       addAutoLayout(m);
       return;
@@ -66,118 +60,92 @@ export function AutoLayoutSection({ nodeId }: { nodeId: string }) {
     if (layout!.mode !== m) setMode(m);
   };
 
-  const isSpaceBetween = layout?.primaryAxisAlign === 'space-between';
+  return (
+    <SegmentedControl<ModeOption>
+      value={currentMode}
+      onChange={handleModeClick}
+      options={MODE_BUTTONS.map(({ value, title, Icon }) => ({
+        value,
+        title,
+        content: <Icon size={14} />,
+      }))}
+    />
+  );
+}
+
+export function AutoLayoutDetails({ ids }: { ids: readonly string[] }) {
+  const [perSidePadding, setPerSidePadding] = useState(false);
+  const {
+    hasAutoLayout,
+    layout,
+    setPrimaryAxisAlign,
+    setGap,
+    patchLayout,
+    setPaddingTop,
+    setPaddingRight,
+    setPaddingBottom,
+    setPaddingLeft,
+  } = useAutoLayout(ids);
+
+  if (!hasAutoLayout) return null;
+
+  const isSpaceBetween = layout!.primaryAxisAlign === 'space-between';
   const SpaceBetweenIcon =
-    layout?.mode === 'horizontal'
+    layout!.mode === 'horizontal'
       ? AlignHorizontalSpaceBetween
       : AlignVerticalSpaceBetween;
 
   return (
-    <Properties.Section label='Layout'>
-      {/* Mode selector — single segmented pill with all 4 layout types */}
-      <div
-        className='flex gap-px rounded-md p-0.5'
-        style={{ background: 'var(--panel-input-bg)' }}
-      >
-        {MODE_BUTTONS.map(({ value, title, Icon, disabled }) => {
-          const active = currentMode === value;
-          return (
+    <PropertyStack gap='2'>
+      {/* Alignment grid (left) + right column stack: Gap, space-between, padding shorthand */}
+      <div className='flex gap-1'>
+        <AlignmentGrid
+          primary={layout!.primaryAxisAlign}
+          cross={layout!.crossAxisAlign}
+          mode={layout!.mode}
+          onChange={(p, c) => patchLayout({ primaryAxisAlign: p, crossAxisAlign: c })}
+        />
+        <div className='flex-1 flex flex-col gap-0.5'>
+          <PropertyInput label='Gap' value={layout!.gap} onChange={setGap} min={0} />
+          <button
+            type='button'
+            onClick={() => setPrimaryAxisAlign(isSpaceBetween ? 'min' : 'space-between')}
+            className={`flex items-center justify-center h-7 rounded-md transition-colors cursor-pointer ${
+              isSpaceBetween ? 'bg-accent text-white' : 'text-foreground-muted hover:text-foreground'
+            }`}
+            style={
+              isSpaceBetween
+                ? undefined
+                : { background: 'var(--panel-input-bg)', border: '0.5px solid rgba(0,0,0,0.03)' }
+            }
+            title='Space between — distribute items evenly'
+          >
+            <SpaceBetweenIcon size={13} />
+          </button>
+          <div className='flex items-stretch gap-0.5'>
+            <div className='flex-1'>
+              <PaddingShorthandInput layout={layout!} onCommit={patchLayout} />
+            </div>
             <button
-              key={value}
               type='button'
-              onClick={() => handleModeClick(value)}
-              disabled={disabled}
-              title={title}
-              className={`flex flex-1 items-center justify-center h-6 rounded transition-colors ${
-                active
-                  ? 'bg-accent text-white'
-                  : disabled
-                    ? 'text-foreground-muted/40 cursor-not-allowed'
-                    : 'text-foreground-muted hover:text-foreground cursor-pointer'
-              }`}
+              onClick={() => setPerSidePadding((v) => !v)}
+              title={perSidePadding ? 'Combined padding' : 'Per-side padding'}
+              className='flex items-center justify-center w-7 h-7 rounded-md text-foreground-muted hover:text-foreground hover:bg-surface-hover transition-colors cursor-pointer shrink-0'
             >
-              <Icon size={14} />
+              {perSidePadding ? <LinkCornersIcon /> : <UnlinkCornersIcon />}
             </button>
-          );
-        })}
+          </div>
+        </div>
       </div>
 
-      {hasAutoLayout && (
-        <>
-          {/* Alignment grid + gap (with space-between toggle) */}
-          <div className='flex gap-2 py-1'>
-            <AlignmentGrid
-              primary={layout!.primaryAxisAlign}
-              cross={layout!.crossAxisAlign}
-              mode={layout!.mode}
-              onChange={(p, c) =>
-                patchLayout({ primaryAxisAlign: p, crossAxisAlign: c })
-              }
-            />
-            <div className='flex-1 flex flex-col justify-around'>
-              <PropertyInput
-                label='Gap'
-                value={layout!.gap}
-                onChange={setGap}
-                min={0}
-              />
-              <button
-                type='button'
-                onClick={() =>
-                  setPrimaryAxisAlign(isSpaceBetween ? 'min' : 'space-between')
-                }
-                className={`flex items-center justify-center h-7 rounded-md transition-colors cursor-pointer text-[11px] gap-1.5 ${
-                  isSpaceBetween
-                    ? 'bg-accent text-white'
-                    : 'text-foreground-muted hover:text-foreground'
-                }`}
-                style={
-                  isSpaceBetween
-                    ? undefined
-                    : {
-                        background: 'var(--panel-input-bg)',
-                        border: '0.5px solid rgba(0,0,0,0.03)',
-                      }
-                }
-                title='Space between — distribute items evenly'
-              >
-                <SpaceBetweenIcon size={13} />
-                <span>Auto</span>
-              </button>
-            </div>
-          </div>
-
-          {/* Padding — combined shorthand (1/2/3/4 values) above per-side. */}
-          <PaddingShorthandInput layout={layout!} onCommit={patchLayout} />
-          <Properties.Grid>
-            <PropertyInput
-              label='T'
-              value={layout!.paddingTop}
-              onChange={setPaddingTop}
-              min={0}
-            />
-            <PropertyInput
-              label='R'
-              value={layout!.paddingRight}
-              onChange={setPaddingRight}
-              min={0}
-            />
-            <PropertyInput
-              label='B'
-              value={layout!.paddingBottom}
-              onChange={setPaddingBottom}
-              min={0}
-            />
-            <PropertyInput
-              label='L'
-              value={layout!.paddingLeft}
-              onChange={setPaddingLeft}
-              min={0}
-            />
-          </Properties.Grid>
-        </>
+      {perSidePadding && (
+        <Properties.Grid>
+          <PropertyInput label={<PaddingTopIcon />}    value={layout!.paddingTop}    onChange={setPaddingTop}    min={0} />
+          <PropertyInput label={<PaddingRightIcon />}  value={layout!.paddingRight}  onChange={setPaddingRight}  min={0} />
+          <PropertyInput label={<PaddingBottomIcon />} value={layout!.paddingBottom} onChange={setPaddingBottom} min={0} />
+          <PropertyInput label={<PaddingLeftIcon />}   value={layout!.paddingLeft}   onChange={setPaddingLeft}   min={0} />
+        </Properties.Grid>
       )}
-    </Properties.Section>
+    </PropertyStack>
   );
 }
-

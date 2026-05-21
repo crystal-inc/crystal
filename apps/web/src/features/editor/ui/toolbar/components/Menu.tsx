@@ -102,15 +102,10 @@ function ToolbarMenuRoot({ active = false, onPrimaryClick, children, className }
       {/* Trigger */}
       <div
         ref={triggerRef}
-        className="relative flex items-center rounded-full transition-all duration-200"
-        style={
-          active
-            ? {
-                background: 'var(--primary-gradient)',
-                boxShadow: 'var(--primary-shadow)',
-              }
-            : undefined
-        }
+        className={cn(
+          'relative flex items-center rounded-full transition-all duration-200',
+          active && 'primary-pill primary-pill-glow',
+        )}
       >
         <button
           type="button"

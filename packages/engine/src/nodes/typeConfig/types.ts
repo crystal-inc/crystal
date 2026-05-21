@@ -44,6 +44,11 @@ export interface GeometryConfig {
 export interface AutoLayoutConfig {
   /** Participates in flex-style auto-layout flow when nested in a flow frame. */
   participates: boolean;
+  /** This type can host an auto-layout configuration on itself
+   *  (i.e. `node.components.children.layout` may be written). Distinct from
+   *  `parenting.acceptsChildren` — section accepts children but does not host
+   *  auto-layout. Read via `getAutoLayoutConfig(node).hosts`. */
+  hosts: boolean;
 }
 
 export interface CreationConfig {
@@ -118,6 +123,19 @@ export interface CleanupConfig {
   validate?: (node: BaseNode) => boolean;
 }
 
+export interface DisplayConfig {
+  /** Screen-pixel font size used by the renderer's container-label plugin. */
+  containerLabelFontSizePx: number;
+  /**
+   * When true, this type's children skip the screen-space container label
+   * even if they'd otherwise be eligible. Matches Figma's nesting rule:
+   * frames nested inside other frames don't get their own label because the
+   * parent frame's bounds already convey the container. Sections do NOT set
+   * this — section is organizational, so its children get their labels.
+   */
+  hidesChildContainerLabels: boolean;
+}
+
 export interface NodeTypeConfig {
   hitTest: HitTestConfig;
   parenting: ParentingConfig;
@@ -128,6 +146,7 @@ export interface NodeTypeConfig {
   componentSystem: ComponentSystemConfig;
   selection: SelectionConfig;
   cleanup: CleanupConfig;
+  display: DisplayConfig;
 }
 
 // ── Per-component config ────────────────────────────────────────
