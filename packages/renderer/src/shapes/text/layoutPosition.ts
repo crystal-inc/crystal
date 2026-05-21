@@ -29,9 +29,18 @@ export interface CaretPosition {
   height: number;
   /** Resolved fontSize used for height computation. */
   fontSize: number;
+  /**
+   * CSS color string of the run the caret height was sampled from — same
+   * priority order as {@link CaretPosition.fontSize}: following char →
+   * preceding char → `storedMarks` `color` mark → `DEFAULT_CARET_COLOR`.
+   * Consumers convert to renderer-native ints via `cssToPixi` from
+   * `@repo/paint`.
+   */
+  color: string;
 }
 
 const DEFAULT_FONT_SIZE = 16;
+const DEFAULT_CARET_COLOR = '#000000';
 
 /**
  * Map a ProseMirror document position to a caret rectangle within a laid-out
@@ -61,8 +70,8 @@ export function mapPMPosToLayout(
   // Empty line — caret sits at the line's left edge, height from
   // storedMarks / default.
   if (line.runs.length === 0) {
-    const { fontSize, height } = resolveFallbackFont(storedMarks);
-    return { line: lineIndex, x: lineLeftX, y: line.y, height, fontSize };
+    const { fontSize, height, color } = resolveFallback(storedMarks);
+    return { line: lineIndex, x: lineLeftX, y: line.y, height, fontSize, color };
   }
 
   const { runIndex, runOffset, run } = locateInRuns(line.runs, pmPos);
@@ -73,9 +82,9 @@ export function mapPMPosToLayout(
   for (let i = 0; i < runIndex; i++) priorRunsWidth += line.runs[i]!.width;
   const x = lineLeftX + priorRunsWidth + xWithinRun;
 
-  const { fontSize, height } = resolveCharFont(line, runIndex, runOffset, storedMarks);
+  const { fontSize, height, color } = resolveCharStyle(line, runIndex, runOffset, storedMarks);
 
-  return { line: lineIndex, x, y: line.y, height, fontSize };
+  return { line: lineIndex, x, y: line.y, height, fontSize, color };
 }
 
 /**
@@ -153,16 +162,18 @@ function locateInRuns(
 }
 
 /**
- * Caret height priority: following char on the same line → preceding char →
- * fallback. Returns the resolved fontSize used and its product with the
- * caret's effective line-height multiplier.
+ * Caret height + color priority: following char on the same line → preceding
+ * char → fallback. Returns the resolved fontSize, its product with the
+ * caret's effective line-height multiplier, and the CSS color string of the
+ * sampled run.
  *
- * Caret-height rule, in priority order:
+ * Caret-style rule, in priority order:
  *   1. If a character follows the cursor in the same line → that char's
- *      fontSize mark.
+ *      fontSize / color marks.
  *   2. Else if a character precedes the cursor in the same line → the
- *      preceding char's fontSize.
- *   3. Else (empty doc / empty line) → `storedMarks` fontSize, or 16.
+ *      preceding char's fontSize / color.
+ *   3. Else (empty doc / empty line) → `storedMarks` fontSize/color, or
+ *      defaults (16px / `DEFAULT_CARET_COLOR`).
  *
  * Trailing-position rule: when `pmPos` lands exactly at a wrap boundary that
  * both ends one line AND begins the next, the caret stays on the previous
@@ -170,12 +181,12 @@ function locateInRuns(
  * End on a wrapped line shows the caret at the right edge, not at column 0
  * of the next line.
  */
-function resolveCharFont(
+function resolveCharStyle(
   line: LayoutLine,
   runIndex: number,
   runOffset: number,
   storedMarks: readonly CaretMarkLike[] | null,
-): { fontSize: number; height: number } {
+): { fontSize: number; height: number; color: string } {
   const runs = line.runs;
   const run = runs[runIndex]!;
 
@@ -183,32 +194,33 @@ function resolveCharFont(
   // - Cursor strictly inside a run → the run itself is the "following" run.
   // - Cursor at run boundary with a next run on the same line → next run.
   if (runOffset < run.text.length) {
-    return { fontSize: run.fontSize, height: run.height };
+    return { fontSize: run.fontSize, height: run.height, color: run.color };
   }
   // runOffset === run.text.length — at the end of this run.
   if (runIndex < runs.length - 1) {
     const next = runs[runIndex + 1]!;
-    return { fontSize: next.fontSize, height: next.height };
+    return { fontSize: next.fontSize, height: next.height, color: next.color };
   }
 
   // Rule 2: no following character on this line — use preceding run.
   // (The preceding character is in the current run as long as run.text isn't
   // empty.)
   if (run.text.length > 0) {
-    return { fontSize: run.fontSize, height: run.height };
+    return { fontSize: run.fontSize, height: run.height, color: run.color };
   }
 
   // Rule 3: fallback.
-  return resolveFallbackFont(storedMarks);
+  return resolveFallback(storedMarks);
 }
 
-function resolveFallbackFont(storedMarks: readonly CaretMarkLike[] | null): {
+function resolveFallback(storedMarks: readonly CaretMarkLike[] | null): {
   fontSize: number;
   height: number;
+  color: string;
 } {
-  const fromMarks = readFontSizeFromMarks(storedMarks);
-  const fontSize = fromMarks ?? DEFAULT_FONT_SIZE;
-  return { fontSize, height: fontSize * AUTO_LINE_HEIGHT_MULTIPLIER };
+  const fontSize = readFontSizeFromMarks(storedMarks) ?? DEFAULT_FONT_SIZE;
+  const color = readColorFromMarks(storedMarks) ?? DEFAULT_CARET_COLOR;
+  return { fontSize, height: fontSize * AUTO_LINE_HEIGHT_MULTIPLIER, color };
 }
 
 function readFontSizeFromMarks(marks: readonly CaretMarkLike[] | null): number | null {
@@ -222,9 +234,20 @@ function readFontSizeFromMarks(marks: readonly CaretMarkLike[] | null): number |
   return null;
 }
 
+function readColorFromMarks(marks: readonly CaretMarkLike[] | null): string | null {
+  if (!marks) return null;
+  for (const mark of marks) {
+    if (mark.type.name === 'color') {
+      const value = (mark.attrs as { value?: unknown }).value;
+      if (typeof value === 'string') return value;
+    }
+  }
+  return null;
+}
+
 function emptyDocFallback(storedMarks: readonly CaretMarkLike[] | null): CaretPosition {
-  const { fontSize, height } = resolveFallbackFont(storedMarks);
-  return { line: 0, x: 0, y: 0, height, fontSize };
+  const { fontSize, height, color } = resolveFallback(storedMarks);
+  return { line: 0, x: 0, y: 0, height, fontSize, color };
 }
 
 /**

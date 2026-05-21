@@ -4,7 +4,20 @@ import { hasComponent, type BaseNode } from '@repo/engine/nodes';
 import type { EngineContext } from '../../core/EnginePlugin';
 import { BaseShape } from '../BaseShape';
 import { layoutTextDoc, lineStartX } from './layout';
-import type { LayoutOptions, LayoutRun } from './types';
+import type { LayoutOptions, LayoutResult, LayoutRun } from './types';
+
+/**
+ * Read-only snapshot of the most recently laid-out text content. The overlay
+ * renderer reads this to translate ProseMirror cursor positions into
+ * node-local geometry (caret rectangles, selection rects) without re-running
+ * the layout pipeline. Returns `null` when the shape hasn't laid out yet
+ * (uninitialized / missing text component).
+ */
+export interface TextLayoutSnapshot {
+  fragment: Y.XmlFragment;
+  layout: LayoutResult;
+  boxWidth: number;
+}
 
 interface TextState {
   doc: Y.XmlFragment;
@@ -25,6 +38,11 @@ export class TextShape extends BaseShape {
   private observer = () => this.markDirty();
   private dirty = true;
   private currentState: TextState | null = null;
+  /**
+   * Cached layout from the most recent `recompute()`. Cleared when the text
+   * doc is detached. Read by `getLayoutSnapshot()` for the editing overlay.
+   */
+  private currentLayout: LayoutResult | null = null;
 
   constructor(node: BaseNode, context: EngineContext) {
     super(node, context);
@@ -53,6 +71,22 @@ export class TextShape extends BaseShape {
       this.currentDoc.unobserveDeep(this.observer);
       this.currentDoc = null;
     }
+    this.currentLayout = null;
+  }
+
+  /**
+   * Returns the most recent layout result alongside its source fragment and
+   * box width. The text-edit overlay renderer reads this to map ProseMirror
+   * positions to node-local caret/selection rectangles. Returns `null` when
+   * the shape hasn't laid out yet.
+   */
+  public getLayoutSnapshot(): TextLayoutSnapshot | null {
+    if (!this.currentDoc || !this.currentState || !this.currentLayout) return null;
+    return {
+      fragment: this.currentDoc,
+      layout: this.currentLayout,
+      boxWidth: this.currentState.boxWidth,
+    };
   }
 
   private markDirty(): void {
@@ -101,7 +135,10 @@ export class TextShape extends BaseShape {
     for (const child of removed) {
       child.destroy();
     }
-    if (!this.currentDoc || !this.currentState) return;
+    if (!this.currentDoc || !this.currentState) {
+      this.currentLayout = null;
+      return;
+    }
 
     const options: LayoutOptions = {
       boxWidth: this.currentState.boxWidth,
@@ -113,6 +150,7 @@ export class TextShape extends BaseShape {
     };
 
     const layout = layoutTextDoc(this.currentDoc, options);
+    this.currentLayout = layout;
     console.log('[text-shape] render', { phase: 'render', lines: layout?.lines.length ?? 0, w: this.currentState.boxWidth, h: this.currentState.boxHeight });
 
     for (const line of layout.lines) {

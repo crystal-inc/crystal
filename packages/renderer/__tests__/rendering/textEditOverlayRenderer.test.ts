@@ -13,6 +13,7 @@
 import { describe, it, expect, vi } from 'vitest';
 
 vi.mock('pixi.js', () => {
+  interface RectCall { x: number; y: number; w: number; h: number }
   class Container {
     children: Container[] = [];
     visible = true;
@@ -26,14 +27,30 @@ vi.mock('pixi.js', () => {
   }
   class Graphics extends Container {
     alpha = 1;
+    rects: RectCall[] = [];
+    fillCalls: { color: number }[] = [];
+    clear(): this {
+      this.rects = [];
+      this.fillCalls = [];
+      return this;
+    }
+    rect(x: number, y: number, w: number, h: number): this {
+      this.rects.push({ x, y, w, h });
+      return this;
+    }
+    fill(opts: { color: number }): this {
+      this.fillCalls.push(opts);
+      return this;
+    }
   }
   return { Container, Graphics };
 });
 
-import { Container } from 'pixi.js';
+import { Container, Graphics } from 'pixi.js';
 import { createNode, type BaseNode } from '@repo/engine/nodes';
 import { TextEditOverlayRenderer } from '../../src/rendering/TextEditOverlayRenderer';
 import type { EngineContext } from '../../src/core/EnginePlugin';
+import type { TextLayoutSnapshot } from '../../src/shapes/text/TextShape';
 import type { DirtyFlags, EditingState } from '../../src/types';
 
 function makeDirty(overrides: Partial<DirtyFlags> = {}): DirtyFlags {
@@ -51,19 +68,88 @@ function makeDirty(overrides: Partial<DirtyFlags> = {}): DirtyFlags {
   };
 }
 
-function makeContext(opts: {
+interface ContextOpts {
   editing: EditingState;
   nodes: Map<string, BaseNode>;
-}): EngineContext {
+  /** Stub snapshot returned by the fake nodeSync plugin's `getShape`. */
+  snapshot?: TextLayoutSnapshot | null;
+}
+
+function makeContext(opts: ContextOpts): EngineContext {
   const uiLayer = new Container();
+  const fakeShape = { getLayoutSnapshot: () => opts.snapshot ?? null };
+  const nodeSync = { getShape: (_id: string) => fakeShape };
   return {
     layers: { background: new Container(), content: new Container(), ui: uiLayer },
     state: {
       getEditingState: () => opts.editing,
-      getGraph: () => ({ getNode: (id: string) => opts.nodes.get(id) }),
+      getGraph: () => ({
+        getNode: (id: string) => opts.nodes.get(id),
+      }),
+      getViewport: () => ({ x: 0, y: 0, scale: 1 }),
     },
+    presence: { getLocalPresence: () => null },
+    worldTransformCache: {
+      get: (_graph: unknown, _id: string) => ({ x: 0, y: 0, rotation: 0 }),
+    },
+    getPlugin: <T,>(name: string) => (name === 'nodeSync' ? (nodeSync as unknown as T) : undefined),
     requestRender: () => {},
   } as unknown as EngineContext;
+}
+
+/** Build a 1-line layout snapshot with one black 16px run for caret tests. */
+function makeStubSnapshot(): TextLayoutSnapshot {
+  return {
+    fragment: {} as TextLayoutSnapshot['fragment'],
+    boxWidth: 200,
+    layout: {
+      width: 50,
+      height: 20,
+      truncated: false,
+      lines: [
+        {
+          runs: [
+            {
+              text: 'hi',
+              fontSize: 16,
+              fontFamily: 'Inter',
+              fontWeight: 400,
+              color: '#000000',
+              letterSpacing: 0,
+              textDecoration: 'none',
+              textCase: 'none',
+              width: 20,
+              height: 19.2,
+              textDecorationStyle: null,
+              textDecorationOffset: null,
+              textDecorationThickness: null,
+              textDecorationColor: null,
+              textDecorationSkipInk: null,
+              hyperlink: null,
+              pmStart: 1,
+              pmEnd: 3,
+            },
+          ],
+          width: 20,
+          height: 19.2,
+          baseline: 15.36,
+          paragraphIndex: 0,
+          isFirstLineOfParagraph: true,
+          isLastLineOfParagraph: true,
+          listPrefix: null,
+          paragraphIndent: 0,
+          listIndent: 0,
+          textAlign: 'left',
+          justifySlack: 0,
+          spacingAbove: 0,
+          y: 0,
+          isTruncated: false,
+          pmStart: 1,
+          pmEnd: 3,
+        },
+      ],
+    },
+  };
 }
 
 describe('TextEditOverlayRenderer', () => {
@@ -114,5 +200,77 @@ describe('TextEditOverlayRenderer', () => {
     expect(renderer.shouldUpdate(makeDirty({ nodes: new Set(['n1']) }))).toBe(true);
     expect(renderer.shouldUpdate(makeDirty({ viewport: true }))).toBe(true);
     expect(renderer.shouldUpdate(makeDirty({ selection: true, background: true, cursor: true }))).toBe(false);
+  });
+
+  describe('drawCaret', () => {
+    function getCaret(ctx: EngineContext): Graphics {
+      const overlay = ctx.layers.ui.children[0] as Container;
+      // overlay: [selectionLayer, caret]
+      return overlay.children[1] as unknown as Graphics;
+    }
+
+    it('leaves caret empty when nothing is being edited', () => {
+      const renderer = new TextEditOverlayRenderer();
+      const ctx = makeContext({
+        editing: { nodeId: null, cursorPos: 0, selectionStart: null, selectionEnd: null },
+        nodes: new Map(),
+      });
+      renderer.init(ctx);
+      renderer.update(makeDirty({ editing: true }));
+      const caret = getCaret(ctx);
+      expect((caret as unknown as { rects: unknown[] }).rects).toEqual([]);
+    });
+
+    it('draws a single-rect caret when editing a text node with a collapsed selection', () => {
+      const renderer = new TextEditOverlayRenderer();
+      const textNode = createNode('text');
+      const ctx = makeContext({
+        editing: { nodeId: textNode.id, cursorPos: 1, selectionStart: null, selectionEnd: null },
+        nodes: new Map([[textNode.id, textNode]]),
+        snapshot: makeStubSnapshot(),
+      });
+      renderer.init(ctx);
+      renderer.update(makeDirty({ editing: true }));
+
+      const caret = getCaret(ctx) as unknown as {
+        rects: { x: number; y: number; w: number; h: number }[];
+        fillCalls: { color: number }[];
+      };
+      expect(caret.rects).toHaveLength(1);
+      const [rect] = caret.rects;
+      expect(rect!.w).toBe(1);
+      expect(rect!.h).toBeCloseTo(19.2, 5); // run height * scale=1
+      expect(rect!.x).toBe(0); // node-local x=0 + world=0 * scale=1
+      expect(rect!.y).toBe(0);
+      expect(caret.fillCalls).toEqual([{ color: 0x000000 }]);
+    });
+
+    it('skips caret drawing when selection has a range', () => {
+      const renderer = new TextEditOverlayRenderer();
+      const textNode = createNode('text');
+      const ctx = makeContext({
+        editing: { nodeId: textNode.id, cursorPos: 2, selectionStart: 1, selectionEnd: 3 },
+        nodes: new Map([[textNode.id, textNode]]),
+        snapshot: makeStubSnapshot(),
+      });
+      renderer.init(ctx);
+      renderer.update(makeDirty({ editing: true }));
+      const caret = getCaret(ctx);
+      expect((caret as unknown as { rects: unknown[] }).rects).toEqual([]);
+    });
+
+    it('leaves caret empty when the text shape has no layout snapshot yet', () => {
+      const renderer = new TextEditOverlayRenderer();
+      const textNode = createNode('text');
+      const ctx = makeContext({
+        editing: { nodeId: textNode.id, cursorPos: 0, selectionStart: null, selectionEnd: null },
+        nodes: new Map([[textNode.id, textNode]]),
+        snapshot: null,
+      });
+      renderer.init(ctx);
+      renderer.update(makeDirty({ editing: true }));
+      const caret = getCaret(ctx);
+      expect((caret as unknown as { rects: unknown[] }).rects).toEqual([]);
+    });
   });
 });
