@@ -18,8 +18,7 @@ export function applyWrapInContainer(op: Extract<Operation, { kind: 'wrapInConta
 }
 
 export function applyDetachInstance(op: Extract<Operation, { kind: 'detachInstance' }>, draft: DraftScene, _scene: SceneGraphLike): void {
-  // Minimal visual difference in v1: record a transform-override (zero patch) as a marker.
-  draft.addOverride({ kind: 'transform-override', nodeId: op.input.instanceId, patch: {} });
+  draft.addOverride({ kind: 'strip-component-override', nodeId: op.input.instanceId, componentKey: 'instance' });
 }
 
 function bboxOf(nodes: readonly engine.BaseNode[]): Partial<engine.TransformComponent> {
