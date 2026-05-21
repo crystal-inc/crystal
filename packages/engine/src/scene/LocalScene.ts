@@ -186,9 +186,29 @@ export class LocalScene {
     return this.standaloneReorders.values();
   }
 
+  private suspendNotify = 0;
+  private dirtyDuringSuspend = false;
+
   private notify(): void {
+    if (this.suspendNotify > 0) {
+      this.dirtyDuringSuspend = true;
+      return;
+    }
     for (const cb of this.subscribers) {
       try { cb(); } catch (e) { console.error('[LocalScene] subscriber threw', e); }
+    }
+  }
+
+  private coalesce(fn: () => void): void {
+    this.suspendNotify++;
+    try {
+      fn();
+    } finally {
+      this.suspendNotify--;
+      if (this.suspendNotify === 0 && this.dirtyDuringSuspend) {
+        this.dirtyDuringSuspend = false;
+        this.notify();
+      }
     }
   }
 
@@ -292,6 +312,47 @@ export class LocalScene {
 
   isEnabled(): boolean {
     return this.enabled;
+  }
+
+  // ─── Lifecycle ─────────────────────────────────────────────────────────────
+
+  setEnabled(visible: boolean): void {
+    if (this.enabled === visible) return;
+    this.enabled = visible;
+    this.notify();
+  }
+
+  clear(): void {
+    if (this.isEmpty()) return;
+    this.ghosts.clear();
+    this.reparents.clear();
+    this.overrides.clear();
+    this.hidden.clear();
+    this.standaloneReorders.clear();
+    this.indices.clear();
+    this.notify();
+  }
+
+  subscribe(cb: () => void): () => void {
+    this.subscribers.add(cb);
+    return () => { this.subscribers.delete(cb); };
+  }
+
+  handleRealNodeRemoved(realId: NodeId): void {
+    this.coalesce(() => {
+      if (this.reparents.delete(realId)) this.dirtyDuringSuspend = true;
+      if (this.overrides.delete(realId)) this.dirtyDuringSuspend = true;
+      if (this.hidden.delete(realId)) this.dirtyDuringSuspend = true;
+      if (this.standaloneReorders.delete(realId)) this.dirtyDuringSuspend = true;
+      if (this.indices.delete(realId)) this.dirtyDuringSuspend = true;
+      // Cascade-delete ghosts whose parentId was the removed real
+      for (const ghost of [...this.ghosts.values()]) {
+        if (ghost.parentId === realId) {
+          this.removeNode(ghost.id);
+          this.dirtyDuringSuspend = true;
+        }
+      }
+    });
   }
 }
 

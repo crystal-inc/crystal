@@ -503,3 +503,124 @@ function midIndex(a: string, b: string): string {
 function afterIndex(a: string): string {
   return a + 'z';
 }
+
+describe('LocalScene — lifecycle', () => {
+  it('clear() empties all 5 internal collections', () => {
+    const graph = createStandaloneSceneGraph();
+    const real = createNode('rect');
+    graph.addNode(real);
+    const local = new LocalScene(graph);
+    const ghost = createNode('frame');
+    local.addNode(ghost, null);
+    local.reparent(real.id, ghost.id);
+    local.override(real.id, { appearance: { opacity: 0.5, visible: true, locked: false, blendMode: 'normal' } });
+    local.hide(real.id);
+    local.reorder(real.id, 'z0');
+    local.clear();
+    expect(local.isEmpty()).toBe(true);
+  });
+
+  it('clear() on empty does not fire subscribers', () => {
+    const graph = createStandaloneSceneGraph();
+    const local = new LocalScene(graph);
+    let fires = 0;
+    local.subscribe(() => { fires++; });
+    local.clear();
+    expect(fires).toBe(0);
+  });
+
+  it('subscribe fires on each mutation; returned fn unsubscribes', () => {
+    const graph = createStandaloneSceneGraph();
+    const local = new LocalScene(graph);
+    let fires = 0;
+    const off = local.subscribe(() => { fires++; });
+    local.addNode(createNode('rect'), null);
+    expect(fires).toBe(1);
+    local.addNode(createNode('rect'), null);
+    expect(fires).toBe(2);
+    off();
+    local.addNode(createNode('rect'), null);
+    expect(fires).toBe(2);
+  });
+
+  it('setEnabled(false) preserves all state but flips effective view to mainScene', () => {
+    const graph = createStandaloneSceneGraph();
+    const real = createNode('rect');
+    graph.addNode(real);
+    const local = new LocalScene(graph);
+    const ghost = createNode('rect');
+    local.addNode(ghost, null);
+    local.hide(real.id);
+    local.setEnabled(false);
+    expect(local.isEnabled()).toBe(false);
+    expect(local.size().ghosts).toBe(1);
+    expect(local.size().hidden).toBe(1);
+    expect(local.getEffectiveNode(ghost.id)).toBeUndefined();
+    expect(local.getEffectiveNode(real.id)?.id).toBe(real.id);
+  });
+
+  it('setEnabled(true) restores overlay', () => {
+    const graph = createStandaloneSceneGraph();
+    const real = createNode('rect');
+    graph.addNode(real);
+    const local = new LocalScene(graph);
+    local.hide(real.id);
+    local.setEnabled(false);
+    local.setEnabled(true);
+    expect(local.getEffectiveNode(real.id)).toBeUndefined();
+  });
+
+  it('setEnabled(currentValue) is a no-op (no subscriber notification)', () => {
+    const graph = createStandaloneSceneGraph();
+    const local = new LocalScene(graph);
+    let fires = 0;
+    local.subscribe(() => { fires++; });
+    local.setEnabled(true);
+    expect(fires).toBe(0);
+  });
+
+  it('handleRealNodeRemoved releases all overlay state for that id', () => {
+    const graph = createStandaloneSceneGraph();
+    const real = createNode('rect');
+    graph.addNode(real);
+    const local = new LocalScene(graph);
+    const ghost = createNode('frame');
+    local.addNode(ghost, null);
+    local.reparent(real.id, ghost.id);
+    local.override(real.id, { appearance: { opacity: 0.5, visible: true, locked: false, blendMode: 'normal' } });
+    local.hide(real.id);
+    local.reorder(real.id, 'z0');
+    local.handleRealNodeRemoved(real.id);
+    expect(local.isReparented(real.id)).toBe(false);
+    expect(local.isOverridden(real.id)).toBe(false);
+    expect(local.isHidden(real.id)).toBe(false);
+    expect(local.isReordered(real.id)).toBe(false);
+  });
+
+  it('handleRealNodeRemoved cascade-deletes ghosts parented under removed id', () => {
+    const graph = createStandaloneSceneGraph();
+    const real = createNode('frame');
+    graph.addNode(real);
+    const local = new LocalScene(graph);
+    const ghost = createNode('rect');
+    local.addNode(ghost, real.id);
+    local.handleRealNodeRemoved(real.id);
+    expect(local.getNode(ghost.id)).toBeUndefined();
+  });
+
+  it('handleRealNodeRemoved fires exactly one subscriber notification regardless of cascade size', () => {
+    const graph = createStandaloneSceneGraph();
+    const real = createNode('frame');
+    graph.addNode(real);
+    const local = new LocalScene(graph);
+    for (let i = 0; i < 10; i++) {
+      const g = createNode('rect');
+      local.addNode(g, real.id);
+    }
+    local.override(real.id, { appearance: { opacity: 0.5, visible: true, locked: false, blendMode: 'normal' } });
+    let fires = 0;
+    local.subscribe(() => { fires++; });
+    local.handleRealNodeRemoved(real.id);
+    expect(fires).toBe(1);
+  });
+});
