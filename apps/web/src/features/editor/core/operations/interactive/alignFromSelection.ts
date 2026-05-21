@@ -1,4 +1,5 @@
 import type { NodeId } from '@repo/engine/nodes';
+import type { AlignAxis, AlignAnchor } from '@repo/engine/operations';
 import { useSelectionStore } from '@/features/editor/core/stores/selection';
 import { alignSelection } from '@/features/editor/core/operations/alignSelection';
 
@@ -9,8 +10,8 @@ import { alignSelection } from '@/features/editor/core/operations/alignSelection
  * entry. No-op when fewer than 2 nodes are selected.
  */
 export async function alignFromSelection(
-  axis: 'horizontal' | 'vertical',
-  anchor: 'start' | 'center' | 'end',
+  axis: AlignAxis,
+  anchor: AlignAnchor,
 ): Promise<void> {
   const { selectedIds } = useSelectionStore.getState();
   if (selectedIds.size < 2) return;

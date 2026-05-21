@@ -1,8 +1,7 @@
 import type { SceneGraphLike } from '../scene/SceneGraphLike';
 import { getNodeWorldBounds } from '../geometry';
 import type { Bounds } from '../geometry';
-
-type Axis = 'horizontal' | 'vertical';
+import type { AlignAxis } from './alignNodes';
 
 export interface DistributeDelta {
   x?: number;
@@ -26,7 +25,7 @@ export interface DistributeDelta {
 export function distributeNodes(
   graph: SceneGraphLike,
   ids: readonly string[],
-  axis: Axis,
+  axis: AlignAxis,
 ): Map<string, DistributeDelta> {
   const out = new Map<string, DistributeDelta>();
   if (ids.length < 3) return out;

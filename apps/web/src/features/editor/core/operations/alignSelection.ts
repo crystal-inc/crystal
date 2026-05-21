@@ -1,16 +1,16 @@
 import type { OperationResult } from '@repo/workspace/surface';
 import type { NodeId } from '@repo/engine/nodes';
-import { alignNodes } from '@repo/engine/operations';
+import { alignNodes, type AlignAxis, type AlignAnchor } from '@repo/engine/operations';
 import { requireGraph, useSceneStore } from '@/features/editor/core/stores/scene';
 import { getCurrentDoc } from '@/features/editor/core/engine/currentDoc';
 
 export interface AlignSelectionInput {
   nodeIds: readonly NodeId[];
-  axis: 'horizontal' | 'vertical';
-  anchor: 'start' | 'center' | 'end';
+  axis: AlignAxis;
+  anchor: AlignAnchor;
 }
 
-const ANCHOR_LABELS: Record<'horizontal' | 'vertical', Record<'start' | 'center' | 'end', string>> = {
+const ANCHOR_LABELS: Record<AlignAxis, Record<AlignAnchor, string>> = {
   horizontal: { start: 'Align left', center: 'Align center H', end: 'Align right' },
   vertical: { start: 'Align top', center: 'Align center V', end: 'Align bottom' },
 };

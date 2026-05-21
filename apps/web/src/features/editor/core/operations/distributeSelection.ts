@@ -1,12 +1,12 @@
 import type { OperationResult } from '@repo/workspace/surface';
 import type { NodeId } from '@repo/engine/nodes';
-import { distributeNodes } from '@repo/engine/operations';
+import { distributeNodes, type AlignAxis } from '@repo/engine/operations';
 import { requireGraph, useSceneStore } from '@/features/editor/core/stores/scene';
 import { getCurrentDoc } from '@/features/editor/core/engine/currentDoc';
 
 export interface DistributeSelectionInput {
   nodeIds: readonly NodeId[];
-  axis: 'horizontal' | 'vertical';
+  axis: AlignAxis;
 }
 
 const LABELS = { horizontal: 'Distribute horizontal', vertical: 'Distribute vertical' } as const;
