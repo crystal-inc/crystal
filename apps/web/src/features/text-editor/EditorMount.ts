@@ -112,6 +112,25 @@ export function mountTextEditor(options: MountTextEditorOptions): MountedEditor 
   // the glyphs) — just this one critical rule.
   editable.style.whiteSpace = 'pre-wrap';
 
+  // Mirror the preset's run-level typography on the editable so PM's glyph
+  // measurement matches the PixiJS canvas. Without this, PM inherits the
+  // page's default sans-serif at the browser-default ~1.5 line-height,
+  // while PixiJS paints Inter at lineHeight × 1.2 — caret coordinates from
+  // `coordsAtPos` then point at PM's measured x, which falls inside the
+  // canvas-rendered glyph rather than at its trailing edge.
+  // Canvas measurement uses `${weight} ${size}px ${family}` (see
+  // `buildCanvasFontString`) — these CSS rules produce the same font
+  // shorthand and therefore the same per-character widths. `auto`
+  // line-height collapses to the unitless multiplier 1.2 to match
+  // `AUTO_LINE_HEIGHT_MULTIPLIER` in `shapes/text/measure.ts`.
+  const { runs } = preset;
+  editable.style.fontFamily = runs.fontFamily;
+  editable.style.fontSize = `${runs.fontSize}px`;
+  editable.style.fontWeight = String(runs.fontWeight);
+  editable.style.lineHeight =
+    runs.lineHeight === 'auto' ? '1.2' : `${runs.lineHeight}px`;
+  editable.style.letterSpacing = `${runs.letterSpacing}px`;
+
   // Set initial stored marks immediately so the very first character inherits
   // preset attrs even before the focus event fires.
   view.dispatch(view.state.tr.setStoredMarks(buildPresetStoredMarks(preset)));
