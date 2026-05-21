@@ -81,7 +81,7 @@ export function computeCaretRect(
  * can shift the block and the text rect's tops by ~0.6px.
  */
 export function dropContainerRects(rects: readonly Rect[]): Rect[] {
-  return rects.filter((r) => {
+  const surviving = rects.filter((r) => {
     const rBottom = r.top + r.height;
     let verticallyContained = 0;
     for (const o of rects) {
@@ -103,6 +103,24 @@ export function dropContainerRects(rects: readonly Rect[]): Rect[] {
     }
     return true;
   });
+  // Dedupe stragglers: when the block rect and the text rect for the same
+  // line resolve to near-identical widths (auto-both nodes where the line's
+  // glyph extent equals the engine-measured node width), the strict-narrower
+  // check above leaves both standing and they paint on top of each other —
+  // doubling the translucent band's opacity on that line. Keep the first,
+  // drop subsequent near-duplicates within ~1px on left/width and ~2px on
+  // top (subpixel rounding from the host's CSS `transform: scale()`).
+  const out: Rect[] = [];
+  for (const r of surviving) {
+    const duplicate = out.some(
+      (o) =>
+        Math.abs(o.top - r.top) < 2 &&
+        Math.abs(o.left - r.left) < 1 &&
+        Math.abs(o.width - r.width) < 1,
+    );
+    if (!duplicate) out.push(r);
+  }
+  return out;
 }
 
 /**
