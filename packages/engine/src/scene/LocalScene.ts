@@ -53,7 +53,10 @@ export class LocalScene {
       }
       // Release any reparent claims whose parent was this ghost
       for (const [realId, ghostParentId] of [...this.reparents]) {
-        if (ghostParentId === id) this.reparents.delete(realId);
+        if (ghostParentId === id) {
+          this.reparents.delete(realId);
+          this.indices.delete(realId);
+        }
       }
       this.ghosts.delete(id);
       this.indices.delete(id);
