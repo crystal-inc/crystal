@@ -9,11 +9,9 @@ import { textSchema } from './schema';
 
 /**
  * Read the active mark of `type` at the current PM selection. Considers
- * `storedMarks` first (the mark a future-typed character would inherit),
- * then the selection's `$from.marks()`. Returns `null` if not present.
- *
- * Shared by `toggleBold` / `toggleItalic` / `toggleUnderline` / `toggleStrike`
- * (all in `commands.ts`) to avoid four copies of the same lookup preamble.
+ * `storedMarks` before `$from.marks()` so the value the next-typed character
+ * will inherit is preferred over the surrounding mark. Returns `null` if not
+ * present.
  */
 export function findActiveMark(state: EditorState, type: MarkType): Mark | null {
   const current = state.storedMarks ?? state.selection.$from.marks();

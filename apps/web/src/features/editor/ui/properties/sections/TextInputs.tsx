@@ -13,7 +13,7 @@ import { getBindingForTarget } from '@/features/variables/shared/domain';
 import { VariableBindTrigger } from '@/features/variables/shared/components/VariableBindTrigger';
 import { useSceneStore } from '@/features/editor/core/stores/scene';
 import { getActiveTextEditingContext } from '@/features/text-editor/editMode';
-import { setTextAlign, type ParagraphAlign } from '@repo/engine/nodes/text/commands';
+import { setTextAlign } from '@repo/engine/nodes/text/commands';
 import { getCurrentDoc } from '@/features/editor/core/engine/currentDoc';
 import type { BindingTarget } from '@repo/engine/variables';
 import {
@@ -164,7 +164,7 @@ export function TextInputs({ nodeId }: { nodeId: string }) {
               const doc = getCurrentDoc();
               if (doc) {
                 doc.atomic('Edit text', () => {
-                  setTextAlign(() => ctx.fragment, v as ParagraphAlign)(
+                  setTextAlign(() => ctx.fragment, v)(
                     ctx.view.state,
                     ctx.view.dispatch,
                   );
