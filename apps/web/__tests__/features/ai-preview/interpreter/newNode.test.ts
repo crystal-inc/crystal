@@ -22,7 +22,7 @@ function fakeScene(nodes: BaseNode[]): SceneGraphLike {
 }
 
 describe('interpreter — Group A (newNode)', () => {
-  it('insertNode adds a draft node with parentIsReal derived from main scene', () => {
+  it('insertNode adds a draft node with parent id from operation', () => {
     const d = new DraftScene();
     const mainParent = engine.createNode('frame');
     const scene = fakeScene([mainParent]);
@@ -34,10 +34,9 @@ describe('interpreter — Group A (newNode)', () => {
     expect(ghosts.length).toBe(1);
     expect(ghosts[0].node.type).toBe('rect');
     expect(ghosts[0].node.parentId).toBe(mainParent.id);
-    expect(ghosts[0].parentIsReal).toBe(true);
   });
 
-  it('insertNode with missing real parent marks parentIsReal=false but still places the node', () => {
+  it('insertNode still places the node even with missing real parent', () => {
     const d = new DraftScene();
     const scene = fakeScene([]);
     applyOpToDraft(
@@ -45,7 +44,7 @@ describe('interpreter — Group A (newNode)', () => {
       d, scene,
     );
     const ghosts = [...d.snapshot().nodes.values()];
-    expect(ghosts[0].parentIsReal).toBe(false);
+    expect(ghosts[0].node.parentId).toBe('missing');
   });
 
   it('addVariant: clones the default variant of a ComponentSet and reparents the clone to the set', () => {

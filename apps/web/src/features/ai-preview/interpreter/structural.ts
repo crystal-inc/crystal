@@ -13,7 +13,7 @@ export function applyWrapInContainer(op: Extract<Operation, { kind: 'wrapInConta
   const targets = op.input.nodeIds.map((id) => scene.getNode(id)).filter((n): n is engine.BaseNode => n !== undefined);
   const bbox = bboxOf(targets);
   const container = engine.createNode(type, { transform: bbox });
-  draft.addDraftNode({ kind: 'draft-node', node: container, parentIsReal: false });
+  draft.addDraftNode({ kind: 'draft-node', node: container });
   for (const id of op.input.nodeIds) draft.setVirtualParent(id, container.id);
 }
 

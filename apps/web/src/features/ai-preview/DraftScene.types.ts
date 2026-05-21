@@ -4,7 +4,6 @@ import type { LayoutConfig, VariableBinding, TransformComponent } from '@repo/en
 export interface DraftNode {
   readonly kind: 'draft-node';
   readonly node: BaseNode;       // built via engine.createNode / cloneNode / deepCloneSubtree
-  readonly parentIsReal: boolean;
 }
 
 export type OverrideEntry =

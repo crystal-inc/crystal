@@ -56,9 +56,11 @@ export class GhostContainer {
     parent.addChild(this.root);
 
     this.offDraft = draft.subscribe((evt) => this.reconcile(evt));
-    const snap = draft.snapshot();
-    if (snap.nodes.size > 0 || snap.virtualParents.size > 0 || snap.overrides.length > 0) {
-      this.reconcile({ added: [...snap.nodes.keys()], removed: [], changed: [] });
+    const nodesMap = draft.nodesMap();
+    const virtualParentsMap = draft.virtualParentsMap();
+    const overridesArray = draft.overridesArray();
+    if (nodesMap.size > 0 || virtualParentsMap.size > 0 || overridesArray.length > 0) {
+      this.reconcile({ added: [...nodesMap.keys()], removed: [], changed: [] });
     }
   }
 

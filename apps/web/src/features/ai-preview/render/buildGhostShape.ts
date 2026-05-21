@@ -16,30 +16,27 @@ import type { Fill, Stroke } from '@repo/paint';
 
 // ── color helpers ─────────────────────────────────────────────────────────
 
+/**
+ * Extract the first displayable color from a paint: solid color directly,
+ * or first stop color from a gradient, or fallback if unavailable.
+ */
+function paintFirstColor(paint: Fill['paint'] | Stroke['paint'], fallback: number): number {
+  if (paint.type === 'solid') {
+    return rgbaToPixi(paint.color);
+  }
+  const stop = paint.stops[0];
+  return stop ? rgbaToPixi(stop.color) : fallback;
+}
+
 function fillToPixi(fill: Fill): { color: number; alpha: number } | null {
   if (!fill.visible) return null;
-  const paint = fill.paint;
-  let color: number;
-  if (paint.type === 'solid') {
-    color = rgbaToPixi(paint.color);
-  } else {
-    // gradient: use first stop color as approximation
-    const stop = paint.stops[0];
-    color = stop ? rgbaToPixi(stop.color) : 0xcccccc;
-  }
+  const color = paintFirstColor(fill.paint, 0xcccccc);
   return { color, alpha: fill.opacity };
 }
 
 function strokeToPixi(stroke: Stroke): { color: number; alpha: number; width: number } | null {
   if (!stroke.visible) return null;
-  const paint = stroke.paint;
-  let color: number;
-  if (paint.type === 'solid') {
-    color = rgbaToPixi(paint.color);
-  } else {
-    const stop = paint.stops[0];
-    color = stop ? rgbaToPixi(stop.color) : 0x000000;
-  }
+  const color = paintFirstColor(stroke.paint, 0x000000);
   return { color, alpha: stroke.opacity, width: stroke.width };
 }
 
@@ -47,10 +44,7 @@ function firstTextColor(node: BaseNode): number {
   const fills = node.components.fills?.fills ?? [];
   const fill = fills.find((f) => f.visible);
   if (!fill) return 0x000000;
-  const paint = fill.paint;
-  if (paint.type === 'solid') return rgbaToPixi(paint.color);
-  const stop = paint.stops[0];
-  return stop ? rgbaToPixi(stop.color) : 0x000000;
+  return paintFirstColor(fill.paint, 0x000000);
 }
 
 // ── geometry helpers ──────────────────────────────────────────────────────
