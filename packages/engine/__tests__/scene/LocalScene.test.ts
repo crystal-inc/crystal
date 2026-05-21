@@ -624,3 +624,48 @@ describe('LocalScene — lifecycle', () => {
     expect(fires).toBe(1);
   });
 });
+
+describe('LocalScene — orthogonality (cross-mechanic combinations)', () => {
+  it('hidden trumps reparent — hidden id is invisible even if reparented', () => {
+    const graph = createStandaloneSceneGraph();
+    const real = createNode('rect');
+    graph.addNode(real);
+    const local = new LocalScene(graph);
+    const ghost = createNode('frame');
+    local.addNode(ghost, null);
+    local.reparent(real.id, ghost.id);
+    local.hide(real.id);
+    expect(local.getEffectiveNode(real.id)).toBeUndefined();
+    expect(local.getEffectiveChildEntries(ghost.id).map((e) => e.id)).toEqual([]);
+  });
+
+  it('reparent wins over standalone reorder', () => {
+    const graph = createStandaloneSceneGraph();
+    const oldParent = createNode('frame');
+    const real = createNode('rect');
+    graph.addNode(oldParent);
+    graph.addNode(real, oldParent.id);
+    const local = new LocalScene(graph);
+    const newParent = createNode('frame');
+    local.addNode(newParent, null);
+    local.reorder(real.id, 'z9');
+    local.reparent(real.id, newParent.id, 'a0');
+    expect(local.getEffectiveParentId(real.id)).toBe(newParent.id);
+    expect(local.getEffectiveChildEntries(newParent.id).map((e) => e.id)).toEqual([real.id]);
+    expect(local.getEffectiveChildEntries(oldParent.id).map((e) => e.id)).toEqual([]);
+  });
+
+  it('override stacks on reparented real (both apply)', () => {
+    const graph = createStandaloneSceneGraph();
+    const real = createNode('rect', { transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 } });
+    graph.addNode(real);
+    const local = new LocalScene(graph);
+    const ghost = createNode('frame');
+    local.addNode(ghost, null);
+    local.reparent(real.id, ghost.id);
+    local.override(real.id, { transform: { x: 50, y: 0, width: 100, height: 100, rotation: 0 } });
+    const effective = local.getEffectiveNode(real.id);
+    expect(effective?.components.transform?.x).toBe(50);
+    expect(local.getEffectiveParentId(real.id)).toBe(ghost.id);
+  });
+});
