@@ -49,7 +49,6 @@ export function createStateProvider(): CanvasStateProvider {
       return {
         activeTool: t.activeTool,
         activeSubTool,
-        pendingImage: null,
       };
     },
 
@@ -147,19 +146,8 @@ export function createStateProvider(): CanvasStateProvider {
     setActiveTool: (tool) => useToolStore.getState().setTool(tool as any),
     setActiveSubTool: (tool, subTool) =>
       useToolStore.getState().setSubTool(tool as any, subTool),
-    setPendingImage: (_image) => {
-      // PendingImage shape from renderer differs from web store;
-      // the renderer handles image placement directly (ClipboardHandler),
-      // so this is a no-op in the adapter.
-    },
     setCursor: () => {
       // Canvas manages cursor directly via CSS on the canvas element.
-    },
-    startEyedropper: (_onPick, _onCancel) => {
-      // Stub — will be wired when EyedropperHandler is registered
-    },
-    stopEyedropper: () => {
-      // Stub
     },
     setLock: (nodeId, frameId, kind) =>
       useFrameLockStore.getState().setLock(nodeId, frameId, kind),

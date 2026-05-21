@@ -36,7 +36,6 @@ export class KeyboardHandler extends BaseInputHandler {
         const keys = Array.isArray(shortcut.key) ? shortcut.key : [shortcut.key];
         const matchedKey = matchShortcutKey(e, keys);
         if (matchedKey !== null && matchesModifiers(e, shortcut.modifiers)) {
-          // Default: preventDefault unless explicitly set to false
           if (shortcut.preventDefault !== false) {
             e.preventDefault();
           }
