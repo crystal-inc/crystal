@@ -1,4 +1,4 @@
-import { hasComponent, type BaseNode, type NodeType } from '@repo/engine/nodes';
+import type { BaseNode, NodeType } from '@repo/engine/nodes';
 
 export type SectionType =
   | 'transform'
@@ -114,10 +114,3 @@ export function hasImage(node: BaseNode): boolean {
   return hasSection(node, 'image');
 }
 
-export function hasAutoLayout(node: BaseNode): boolean {
-  return (
-    node.type === 'frame' &&
-    hasComponent(node, 'children') &&
-    !!node.components.children.layout
-  );
-}
