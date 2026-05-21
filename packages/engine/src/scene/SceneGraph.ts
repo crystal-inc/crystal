@@ -210,13 +210,10 @@ export class SceneGraph {
   /** Sorted (id, fractional index) pairs for the children of `parentId`. */
   getChildEntries(parentId: string | null): readonly { readonly id: string; readonly index: string }[] {
     const ids = this.sortedChildIdsOf(parentId);
-    const out: { id: string; index: string }[] = [];
-    for (const id of ids) {
-      const yNode = this.yNodes.get(id);
-      const index = yNode?.get(SYS_INDEX) as string | undefined;
-      if (index !== undefined) out.push({ id, index });
-    }
-    return out;
+    return ids.map((id) => ({
+      id,
+      index: (this.yNodes.get(id)?.get(SYS_INDEX) as string | undefined) ?? '',
+    }));
   }
 
   getChildren(parentId: string): BaseNode[] {
