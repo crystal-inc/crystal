@@ -200,28 +200,8 @@ function assignComponent(
       if (!components.effects) delete components.effects;
       return;
     case 'text':
-      // Read whenever ANY text key is present — `TEXT_DOC` is the canonical
-      // marker but a partially-written node (interrupted transaction, future
-      // legacy migration) may carry the container-level keys without a
-      // fragment. `readText` already synthesizes an empty fragment in that
-      // case so the text component shape stays valid; the strict
-      // `if (yNode.has(TEXT_DOC))` gate skipped that fallback and silently
-      // dropped the component, which violates the engine invariant that
-      // every node of type 'text' has a text component.
-      if (
-        yNode.has(TEXT_DOC) ||
-        yNode.has(TEXT_AUTO_RESIZE) ||
-        yNode.has(TEXT_VERTICAL_ALIGN) ||
-        yNode.has(TEXT_TRUNCATION) ||
-        yNode.has(TEXT_MAX_LINES) ||
-        yNode.has(TEXT_LEADING_TRIM) ||
-        yNode.has(TEXT_HANGING_PUNCTUATION) ||
-        yNode.has(TEXT_HANGING_LIST)
-      ) {
-        components.text = readText(yNode);
-      } else {
-        delete components.text;
-      }
+      if (yNode.has(TEXT_DOC)) components.text = readText(yNode);
+      else delete components.text;
       return;
     case 'points':
       if (yNode.has(POINTS)) {
