@@ -18,7 +18,6 @@ import { LocalScene } from '../../src/scene/LocalScene';
 import { createStandaloneSceneGraph } from '@repo/engine/testing';
 import { createNode } from '../../src/nodes/factory';
 import { indexAfter, indexBefore, indexBetween } from '../../src/crdt/FractionalIndex';
-import type { BaseNode } from '../../src/nodes/types';
 
 /** Deep-clone snapshot of every node currently in the graph, sorted by id, so
  *  we can prove that no LocalScene mutation reaches into the SceneGraph. */
@@ -398,10 +397,9 @@ describe('Scenario: variable bindings and component overrides', () => {
     graph.addNode(real);
 
     const local = new LocalScene(graph);
-    // Sub-field merge follows `SceneGraph.updateComponent` semantics. The
-// `Partial<NodeComponents>` type signature would reject the partial
-// transform, but the runtime deep-merges it onto the existing transform.
-local.override(real.id, { transform: { x: 999 } as unknown as BaseNode['components']['transform'] });
+    // Sub-field merge follows `SceneGraph.updateComponent` semantics — the
+    // patch type allows partial component values, so we can write just `{ x }`.
+    local.override(real.id, { transform: { x: 999 } });
 
     const transform = local.getEffectiveNode(real.id)?.components.transform;
     expect(transform?.x).toBe(999);
@@ -434,7 +432,7 @@ local.override(real.id, { transform: { x: 999 } as unknown as BaseNode['componen
     graph.addNode(real);
 
     const local = new LocalScene(graph);
-    local.override(real.id, { transform: { x: 100 } as unknown as BaseNode['components']['transform'] });
+    local.override(real.id, { transform: { x: 100 } });
     local.override(real.id, {
       appearance: { opacity: 0.25, visible: true, locked: false, blendMode: 'normal' },
     });
@@ -1011,17 +1009,11 @@ describe('Scenario: edge cases — explicit semantics per spec table', () => {
     expect(fires).not.toHaveBeenCalled();
   });
 
-  // TODO(spec/impl gap): per spec §Orthogonality rule #2, "reparented wins
-  // over reordered" — call order should not matter. The current
-  // implementation shares a single `indices` map between mechanics, so when
-  // reorder is invoked AFTER reparent on the same id, the reorder's index
-  // overwrites the reparent index in the map and the merger uses the wrong
-  // value. The symmetric call ordering (reorder → reparent) works because
-  // reparent's index write happens last. Test is marked `.fails` to
-  // document the gap without breaking CI. Implementation fix: track the
-  // reparent index in a separate Map<NodeId, string> so reorder cannot
-  // clobber it.
-  it.fails('reorder on a reparented real is RECORDED but IGNORED by the merger regardless of call order', () => {
+  // Per spec §Orthogonality rule #2, "reparented wins over reordered" —
+  // call order does not matter. Reorder and reparent indices live in
+  // separate maps so that a reorder call after a reparent cannot clobber
+  // the reparent's index.
+  it('reorder on a reparented real is RECORDED but IGNORED by the merger regardless of call order', () => {
     const graph = createStandaloneSceneGraph();
     const oldParent = createNode('frame');
     const real = createNode('rect');
@@ -1041,15 +1033,10 @@ describe('Scenario: edge cases — explicit semantics per spec table', () => {
     expect(entry?.index).toBe('a0');
   });
 
-  // TODO(spec/impl gap): per spec §Edge-cases table, calling
-  // getEffectiveChildEntries on a hidden parent should return an empty
-  // array because a hidden node's whole subtree is dark to the renderer.
-  // The current implementation never checks `hidden.has(parentId)` in
-  // getEffectiveChildEntries — it walks the SceneGraph children even when
-  // the parent itself was hidden. Test is marked `.fails` to document the
-  // gap without breaking CI. Implementation fix: early-return `[]` from
-  // getEffectiveChildEntries when `parentId != null && hidden.has(parentId)`.
-  it.fails('getEffectiveChildEntries on a HIDDEN parent returns an empty array — the subtree of a hidden node is dark', () => {
+  // Per spec §Edge-cases table: calling getEffectiveChildEntries on a
+  // hidden parent returns an empty array — a hidden node's whole subtree
+  // is dark to the renderer.
+  it('getEffectiveChildEntries on a HIDDEN parent returns an empty array — the subtree of a hidden node is dark', () => {
     const graph = createStandaloneSceneGraph();
     const parent = createNode('frame');
     const child = createNode('rect');
