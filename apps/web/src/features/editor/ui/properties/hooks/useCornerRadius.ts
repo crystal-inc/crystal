@@ -81,7 +81,7 @@ export function useCornerRadius(ids: readonly string[]) {
   // For UI shaping we degrade MIXED reads to the first node's value — the
   // section component can detect MIXED and surface it visually if needed.
   const concreteCr: RadiusValue = (() => {
-    if (cr === undefined || cr === ('symbol' as never)) return 0;
+    if (cr === undefined) return 0;
     if (typeof cr === 'symbol') return 0;
     return cr as RadiusValue;
   })();
