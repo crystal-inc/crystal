@@ -124,7 +124,6 @@ function ActiveTextEditor({ nodeId }: { nodeId: string }) {
         width: rect.width,
         height: rect.height,
         pointerEvents: 'auto',
-        overflow: 'hidden',
         background: 'transparent',
         zIndex: 50,
         transform: `scale(${rect.scale})${rect.rotation !== 0 ? ` rotate(${rect.rotation}deg)` : ''}`,
