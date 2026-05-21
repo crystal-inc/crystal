@@ -97,8 +97,8 @@ function emptyDirty(): DirtyFlags {
 function mountRendererWithLocalScene() {
   const harness = freshRendererHarness();
   const localScene = new LocalScene(harness.graph);
-  // The harness builds `context` with `localScene` absent (undefined).
-  // Inject it after construction; NodeSyncRenderer reads via optional chain.
+  // The harness builds `context` with a default LocalScene; swap it for one
+  // the test owns so assertions can mutate / observe it directly.
   (harness.context as unknown as { localScene: LocalScene }).localScene = localScene;
 
   const factory = createFakeShapeFactory();

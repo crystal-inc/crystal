@@ -33,9 +33,11 @@ export interface EngineContext {
   textEditing: TextEditingManager | null;
   worldTransformCache: WorldTransformCache;
   /**
-   * Optional ephemeral overlay scene. When null, renderer behaves as today.
-   * When set, NodeSyncRenderer reads effective view through LocalScene's
-   * resolvers. AI integration writes to this from the host app.
+   * Ephemeral overlay scene. Always present — CanvasEngine constructs it on init().
+   * NodeSyncRenderer reads effective view through LocalScene's resolvers; the
+   * AI integration writes to this from the host app. An empty LocalScene is a
+   * pass-through (no ghosts, no overrides, no hides) so callers don't need to
+   * special-case its presence.
    */
-  localScene: LocalScene | null;
+  localScene: LocalScene;
 }
