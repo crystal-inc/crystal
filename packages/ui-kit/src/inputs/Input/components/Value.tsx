@@ -80,10 +80,23 @@ export function Value(props: ValueProps) {
         type="text"
         value={editValue}
         onChange={(e) => setEditValue(e.target.value)}
-        onBlur={() => actions.commitEdit(editValue)}
+        // Always reset the typing draft on commit/cancel — mirrors the mixed
+        // branch. Without this the draft survives into a later mixed render
+        // (mixed branch reads `value={editValue}`) and the previous edit
+        // shows under the "Mixed" placeholder.
+        onBlur={() => {
+          actions.commitEdit(editValue);
+          setEditValue('');
+        }}
         onKeyDown={(e) => {
-          if (e.key === 'Enter') actions.commitEdit(editValue);
-          if (e.key === 'Escape') actions.cancelEdit();
+          if (e.key === 'Enter') {
+            actions.commitEdit(editValue);
+            setEditValue('');
+          }
+          if (e.key === 'Escape') {
+            actions.cancelEdit();
+            setEditValue('');
+          }
         }}
         className="flex-1 min-w-0 bg-transparent border-none focus:outline-none text-foreground-secondary text-right text-[11px] tabular-nums"
       />
