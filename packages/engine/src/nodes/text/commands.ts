@@ -60,10 +60,12 @@ export const toggleStrike: Command = (state, dispatch) => {
  * for the active text node (the keymap captures it at mount; the panel
  * resolves it from the active editing context).
  *
- * Note: `applyParagraphAttrToYFragment` writes to the Y fragment directly — the
- * y-prosemirror `ySyncPlugin` propagates the change back into the PM state, so
- * we deliberately do NOT mutate state via `dispatch`. This keeps a single write
- * path through the CRDT and avoids dual-source races.
+ * Returns a PM `Command` so it can be bound directly in keymap. The `dispatch`
+ * arg is intentionally ignored — `applyParagraphAttrToYFragment` writes to the
+ * Y fragment directly, and the PM state is updated reactively via
+ * y-prosemirror's `ySyncPlugin` observer. This keeps a single write path
+ * through the CRDT and avoids dual-source races. Callers must still pass the
+ * PM Command tuple `(state, dispatch)` to satisfy the type.
  */
 export function setTextAlign(
   fragmentResolver: () => Y.XmlFragment | null,

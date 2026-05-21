@@ -205,8 +205,17 @@ export class TextEditOverlayRenderer extends BaseRenderer {
  * concrete `TextShape` class — useful for unit tests and for keeping the
  * cross-plugin contract narrow.
  */
+function hasLayoutSnapshot(
+  shape: unknown,
+): shape is { getLayoutSnapshot(): TextLayoutSnapshot | null } {
+  return (
+    typeof shape === 'object' &&
+    shape !== null &&
+    typeof (shape as { getLayoutSnapshot?: unknown }).getLayoutSnapshot === 'function'
+  );
+}
+
 function readLayoutSnapshot(shape: BaseShape | undefined): TextLayoutSnapshot | null {
   if (!shape) return null;
-  const candidate = shape as unknown as { getLayoutSnapshot?: () => TextLayoutSnapshot | null };
-  return candidate.getLayoutSnapshot?.() ?? null;
+  return hasLayoutSnapshot(shape) ? shape.getLayoutSnapshot() : null;
 }
