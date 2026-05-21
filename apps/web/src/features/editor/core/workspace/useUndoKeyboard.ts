@@ -8,24 +8,21 @@
  */
 
 import type { WorkspaceDoc } from '@repo/workspace';
-import { useMountEffect } from '@repo/shared/react';
+import { useKeyDown } from '@repo/shared/react';
+import { useCallback } from 'react';
 import { isTypingInInput } from '@/shared/utils/keyboard';
 
 export function useUndoKeyboard(doc: WorkspaceDoc): void {
-  useMountEffect(() => {
-    const handler = (e: KeyboardEvent) => {
-      if (isTypingInInput(e.target)) return;
-      const meta = e.metaKey || e.ctrlKey;
-      if (!meta) return;
-      if (e.key === 'z' && !e.shiftKey) {
-        e.preventDefault();
-        doc.undo.undo();
-      } else if ((e.key === 'z' && e.shiftKey) || e.key === 'y') {
-        e.preventDefault();
-        doc.undo.redo();
-      }
-    };
-    window.addEventListener('keydown', handler);
-    return () => window.removeEventListener('keydown', handler);
-  });
+  useKeyDown(useCallback((e: KeyboardEvent) => {
+    if (isTypingInInput(e.target)) return;
+    const meta = e.metaKey || e.ctrlKey;
+    if (!meta) return;
+    if (e.key === 'z' && !e.shiftKey) {
+      e.preventDefault();
+      doc.undo.undo();
+    } else if ((e.key === 'z' && e.shiftKey) || e.key === 'y') {
+      e.preventDefault();
+      doc.undo.redo();
+    }
+  }, [doc]));
 }
