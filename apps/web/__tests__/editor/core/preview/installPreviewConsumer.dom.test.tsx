@@ -1,8 +1,7 @@
-// apps/web/__tests__/features/ai-preview/installPreviewConsumer.dom.test.tsx
 import { describe, it, expect, vi } from 'vitest';
 import { LocalScene } from '@repo/engine/scene';
 import type { SceneGraphLike } from '@repo/engine/scene';
-import { installPreviewConsumer } from '../../../src/features/ai-preview/installPreviewConsumer';
+import { installPreviewConsumer } from '@/features/editor/core/preview/installPreviewConsumer';
 import type { PreviewPayload } from '@repo/ai/bridge';
 
 const realNode = {

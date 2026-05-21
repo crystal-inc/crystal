@@ -7,7 +7,7 @@ import { presenceProvider } from '@/features/editor/core/engine/presenceProvider
 import { CanvasContext, type CanvasContextValue } from '../canvas/CanvasContext';
 import { loadGoogleFont } from '@/features/editor/core/fonts/loadFont';
 import { useSceneStore } from '@/features/editor/core/stores/scene';
-import { installPreviewConsumer } from '@/features/ai-preview/installPreviewConsumer';
+import { installPreviewConsumer } from '@/features/editor/core/preview/installPreviewConsumer';
 
 /** PixiJS canvas container — engine lifecycle, drag detection, provides CanvasContext. */
 export function EditorCanvasRoot({ children }: { children?: ReactNode }) {

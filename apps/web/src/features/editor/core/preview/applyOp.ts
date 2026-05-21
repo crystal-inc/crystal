@@ -4,7 +4,6 @@ import type { LocalScene } from '@repo/engine/scene';
 import type { SceneGraphLike } from '@repo/engine/scene';
 import type { BaseNode, NodeType, NodeComponents } from '@repo/engine/nodes';
 import type { Operation } from '@repo/ai/bridge';
-import type { DraftScene } from '../DraftScene';
 
 /**
  * Reduces the appearance opacity of a ghost node so it reads as a preview.
@@ -22,16 +21,14 @@ function patchOpacity(node: BaseNode, alpha: number): BaseNode {
 }
 
 /**
- * Dispatches an AI-bridge Operation into LocalScene as ghost nodes and records
- * each ghost id in DraftScene for telemetry / accept-flow cleanup.
+ * Dispatches a bridge Operation into LocalScene as ghost nodes.
  *
  * Current scope: autocomplete-style inserts that produce new ghost nodes. Ops
  * that mutate existing real nodes (variable overrides, auto-layout toggles,
  * detachInstance) are out of scope here and produce a console.warn.
  */
-export function applyOpToDraft(
+export function applyOp(
   op: Operation,
-  draft: DraftScene,
   localScene: LocalScene,
   mainScene: SceneGraphLike,
 ): void {
@@ -47,7 +44,6 @@ export function applyOpToDraft(
       };
       const ghost = patchOpacity(base, 0.5);
       localScene.addNode(ghost, op.input.parentId ?? null);
-      draft.add(ghost.id);
       return;
     }
 
@@ -63,7 +59,6 @@ export function applyOpToDraft(
       for (const c of clones) {
         const ghost = patchOpacity(c, 0.5);
         localScene.addNode(ghost, ghost.parentId ?? null);
-        draft.add(ghost.id);
       }
       return;
     }
@@ -78,7 +73,6 @@ export function applyOpToDraft(
       });
       const ghost = patchOpacity(base, 0.5);
       localScene.addNode(ghost, null);
-      draft.add(ghost.id);
       return;
     }
 
@@ -94,7 +88,6 @@ export function applyOpToDraft(
       };
       const ghostSet = patchOpacity(setNode, 0.5);
       localScene.addNode(ghostSet, null);
-      draft.add(ghostSet.id);
       // Reparent source real nodes into the ghost set
       for (const id of op.input.nodeIds) {
         const real = mainScene.getNode(id);
@@ -112,7 +105,6 @@ export function applyOpToDraft(
       const base = engine.createNode(type as NodeType, { transform: bbox });
       const ghost = patchOpacity(base, 0.5);
       localScene.addNode(ghost, null);
-      draft.add(ghost.id);
       // Reparent source nodes into the ghost container
       for (const id of op.input.nodeIds) {
         const real = mainScene.getNode(id);
@@ -126,7 +118,7 @@ export function applyOpToDraft(
     case 'moveNode': {
       // moveNode to a ghost parent would use localScene.reparent; moving to a
       // real parent is a real mutation — out of scope for the preview overlay.
-      console.warn('[ai-preview] applyOpToDraft: moveNode is out of scope', op.input);
+      console.warn('[preview] applyOp: moveNode is out of scope', op.input);
       return;
     }
 
@@ -138,7 +130,7 @@ export function applyOpToDraft(
     case 'toggleAutoLayout':
     case 'applyVariable':
     case 'clearVariableBinding':
-      console.warn('[ai-preview] applyOpToDraft skipped out-of-scope op kind', op.kind);
+      console.warn('[preview] applyOp skipped out-of-scope op kind', op.kind);
       return;
 
     // ── Group D: lock ops — no visual representation, intentional no-op ──

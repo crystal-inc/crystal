@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { LocalScene } from '@repo/engine/scene';
 import type { SceneGraphLike } from '@repo/engine/scene';
-import { installPreviewConsumer } from '../../../src/features/ai-preview/installPreviewConsumer';
+import { installPreviewConsumer } from '@/features/editor/core/preview/installPreviewConsumer';
 
 describe('installPreviewConsumer payload validation', () => {
   it('does not throw on non-array ops', () => {

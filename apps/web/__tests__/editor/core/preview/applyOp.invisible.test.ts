@@ -1,8 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { LocalScene } from '@repo/engine/scene';
 import type { SceneGraphLike } from '@repo/engine/scene';
-import { DraftScene } from '../../../../src/features/ai-preview/DraftScene';
-import { applyOpToDraft } from '../../../../src/features/ai-preview/interpreter/applyOpToDraft';
+import { applyOp } from '@/features/editor/core/preview/applyOp';
 
 const emptyScene = {
   getNode: () => undefined,
@@ -14,13 +13,11 @@ const emptyScene = {
 
 describe('interpreter — Group D (invisible lock ops)', () => {
   it.each(['setEscapeLock', 'setEnterLock', 'clearLocks'] as const)('%s does not mutate LocalScene', (kind) => {
-    const d = new DraftScene();
     const localScene = new LocalScene(emptyScene);
     const op = kind === 'clearLocks'
       ? { kind, input: { nodeId: 'n1' } }
       : { kind, input: { nodeId: 'n1', parentId: 'p1' } };
-    applyOpToDraft(op as never, d, localScene, emptyScene);
+    applyOp(op as never, localScene, emptyScene);
     expect(localScene.isEmpty()).toBe(true);
-    expect(d.size()).toBe(0);
   });
 });
