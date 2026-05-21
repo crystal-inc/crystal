@@ -3,6 +3,7 @@ import type { EditorView } from 'prosemirror-view';
 import {
   computeCaretRect,
   computeFlowingRects,
+  dropContainerRects,
   mergeSameLineRects,
   type PositionedRect,
   type Rect,
@@ -175,7 +176,8 @@ function renderSelectionRects(view: EditorView, overlay: HTMLElement): void {
   if (raw.length === 0) return;
 
   const editableRect = view.dom.getBoundingClientRect();
-  const merged = mergeSameLineRects(raw);
+  const lineOnly = dropContainerRects(raw);
+  const merged = mergeSameLineRects(lineOnly);
   const positioned = computeFlowingRects(merged, editableRect);
   for (const p of positioned) {
     overlay.appendChild(makeOverlayDiv('glaze-text-selection', p));

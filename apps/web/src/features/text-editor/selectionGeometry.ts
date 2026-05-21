@@ -56,6 +56,39 @@ export function computeCaretRect(
 }
 
 /**
+ * Drop rects that vertically enclose two or more other rects — those are
+ * the block-level bounding boxes that `Range.getClientRects()` emits when
+ * the range's start or end falls on a non-text parent (e.g. PM's
+ * `AllSelection` resolves to `(contentEditable, 0)` → `(contentEditable, 1)`,
+ * and the browser then includes the paragraph's full block rect alongside
+ * the per-line rects). Without this pass the block rect is treated as the
+ * first "line" by the flowing-extension rules and selection paints a
+ * full-bounds band on top of the real lines.
+ *
+ * "Vertically encloses" is the unambiguous signal: a real line rect's
+ * `[top, bottom]` interval is at most one line tall and never strictly
+ * contains another line's interval. A container box, by definition,
+ * contains every line it wraps.
+ */
+export function dropContainerRects(rects: readonly Rect[]): Rect[] {
+  return rects.filter((r) => {
+    const rBottom = r.top + r.height;
+    let contained = 0;
+    for (const o of rects) {
+      if (o === r) continue;
+      const oBottom = o.top + o.height;
+      // Strictly contained: o's interval lies inside r's AND r is taller
+      // (equal-height same-top siblings on the same line don't trip this).
+      if (o.top >= r.top && oBottom <= rBottom && r.height > o.height) {
+        contained++;
+        if (contained >= 2) return false;
+      }
+    }
+    return true;
+  });
+}
+
+/**
  * Merge rects that sit on the same visual line into a single span (left =
  * min, right = max). Selection crossings of styled marks emit multiple
  * `DOMRect`s per line (one per mark span); without merging, the per-line
