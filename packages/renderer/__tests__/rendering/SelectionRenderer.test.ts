@@ -38,7 +38,7 @@ function makeProvider(graph: SceneGraph, selectedIds: Set<string>): CanvasStateP
     getGraph: () => graph,
     getSelection: () => ({ selectedIds, hoveredId: null, dropTargetFrameId: null }),
     getViewport: () => ({ x: 0, y: 0, scale: 1 }),
-    getActiveTool: () => ({ activeTool: 'move', activeSubTool: 'move', pendingImage: null }),
+    getActiveTool: () => ({ activeTool: 'move', activeSubTool: 'move' }),
     getTheme: () => ({
       theme: 'light',
       dotColor: 0,
@@ -73,7 +73,6 @@ function makeProvider(graph: SceneGraph, selectedIds: Set<string>): CanvasStateP
     setViewport: vi.fn(),
     setActiveTool: vi.fn(),
     setActiveSubTool: vi.fn(),
-    setPendingImage: vi.fn(),
     setCursor: vi.fn(),
     setActivePage: vi.fn(),
     setLock: vi.fn(),
