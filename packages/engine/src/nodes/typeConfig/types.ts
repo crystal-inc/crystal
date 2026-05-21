@@ -34,6 +34,14 @@ export interface ParentingConfig {
    *  for frames and sections. Can be flipped on for any container type
    *  whose UX should support this gesture. */
   unwrappable: boolean;
+  /** Where hover highlight applies on this type.
+   *  - 'body': cursor anywhere over the node triggers hover (leaves, instances).
+   *  - 'label-only': only the name label triggers hover; body is "see-through" for
+   *    hover (sections).
+   *  - 'body-when-empty': body when no children, label-only with children (frames).
+   *  Variants and instances are resolved separately by `getHoverBehavior` and
+   *  always behave as `'body'` regardless of this field. */
+  hoverBehavior: 'body' | 'label-only' | 'body-when-empty';
 }
 
 export interface GeometryConfig {
