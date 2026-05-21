@@ -19,6 +19,7 @@ interface TextEditModeState {
     hostElement: HTMLElement,
     fragment: Y.XmlFragment,
     preset: TextPreset,
+    autoResize: 'fixed' | 'auto-height' | 'auto-width' | 'auto-both',
     onExit: () => void,
   ): void;
 
@@ -30,11 +31,11 @@ export const useTextEditMode = create<TextEditModeState>((set, get) => ({
   editingNodeId: null,
   pendingFocusRaf: null,
 
-  mount(nodeId, hostElement, fragment, preset, onExit) {
+  mount(nodeId, hostElement, fragment, preset, autoResize, onExit) {
     // Clean up any previously mounted editor first (also cancels any pending RAF).
     get().unmount();
 
-    const editor = mountTextEditor({ fragment, preset, hostElement, onExit });
+    const editor = mountTextEditor({ fragment, preset, autoResize, hostElement, onExit });
     setActiveTextEditingContext({ view: editor.view, fragment });
 
     // Cancel any leftover RAF before scheduling a new one (defensive — unmount
