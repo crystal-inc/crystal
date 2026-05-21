@@ -2,8 +2,12 @@ import { Graphics, Text } from 'pixi.js';
 import type { BaseNode } from '@repo/engine/nodes';
 import type { EngineContext } from '../core/EnginePlugin';
 import { BaseShape } from './BaseShape';
-import { attachContainerLabel, syncContainerLabel, syncContainerLabelViewport } from './helpers';
-import { CONTAINER_LABEL_COLOR, HOVER_OUTLINE_ALPHA } from '../config';
+import {
+  applyContainerLabelTint,
+  attachContainerLabel,
+  syncContainerLabel,
+  syncContainerLabelViewport,
+} from './helpers';
 
 /**
  * Section is an organizational container that renders a low-opacity fill rect
@@ -52,17 +56,11 @@ export class SectionShape extends BaseShape {
   }
 
   private applyLabelTint(): void {
-    const theme = this.context.state.getTheme();
-    if (this.labelSelected) {
-      this.label.style.fill = theme.selectionColor;
-      this.label.alpha = 1;
-    } else if (this.labelHovered) {
-      this.label.style.fill = theme.selectionColor;
-      this.label.alpha = HOVER_OUTLINE_ALPHA;
-    } else {
-      this.label.style.fill = CONTAINER_LABEL_COLOR;
-      this.label.alpha = 1;
-    }
+    applyContainerLabelTint(
+      this.label,
+      this.context.state.getTheme().selectionColor,
+      { selected: this.labelSelected, hovered: this.labelHovered },
+    );
   }
 
   protected drawShape(g: Graphics, inset = 0): void {

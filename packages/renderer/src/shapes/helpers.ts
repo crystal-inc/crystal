@@ -6,6 +6,7 @@ import {
   CONTAINER_LABEL_OFFSET_Y,
   CONTAINER_LABEL_FONT_SIZE,
   CONTAINER_LABEL_COLOR,
+  HOVER_OUTLINE_ALPHA,
 } from '../config';
 
 /**
@@ -647,4 +648,27 @@ export function syncContainerLabelViewport(label: Text, viewportScale: number): 
   const inv = 1 / viewportScale;
   label.scale.set(inv);
   label.y = CONTAINER_LABEL_OFFSET_Y * inv;
+}
+
+/**
+ * Apply the layered selection/hover tint to a container label. Selected wins,
+ * then hovered, then the muted default. Used by FrameShape and SectionShape —
+ * any future container shape with a label should call this from its own
+ * `applyLabelTint` to keep the precedence in one place.
+ */
+export function applyContainerLabelTint(
+  label: Text,
+  selectionColor: number,
+  state: { selected: boolean; hovered: boolean },
+): void {
+  if (state.selected) {
+    label.style.fill = selectionColor;
+    label.alpha = 1;
+  } else if (state.hovered) {
+    label.style.fill = selectionColor;
+    label.alpha = HOVER_OUTLINE_ALPHA;
+  } else {
+    label.style.fill = CONTAINER_LABEL_COLOR;
+    label.alpha = 1;
+  }
 }

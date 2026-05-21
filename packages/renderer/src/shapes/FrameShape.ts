@@ -3,13 +3,13 @@ import type { BaseNode } from '@repo/engine/nodes';
 import type { EngineContext } from '../core/EnginePlugin';
 import { BaseShape } from './BaseShape';
 import {
+  applyContainerLabelTint,
   attachContainerLabel,
   drawRoundedRect,
   insetRadii,
   syncContainerLabel,
   syncContainerLabelViewport,
 } from './helpers';
-import { CONTAINER_LABEL_COLOR, HOVER_OUTLINE_ALPHA } from '../config';
 import { ClipRegion } from '../traits/ClipRegion';
 import { DashedBorder } from '../traits/DashedBorder';
 
@@ -67,17 +67,11 @@ export class FrameShape extends BaseShape {
   }
 
   private applyLabelTint(): void {
-    const theme = this.context.state.getTheme();
-    if (this.labelSelected) {
-      this.label.style.fill = theme.selectionColor;
-      this.label.alpha = 1;
-    } else if (this.labelHovered) {
-      this.label.style.fill = theme.selectionColor;
-      this.label.alpha = HOVER_OUTLINE_ALPHA;
-    } else {
-      this.label.style.fill = CONTAINER_LABEL_COLOR;
-      this.label.alpha = 1;
-    }
+    applyContainerLabelTint(
+      this.label,
+      this.context.state.getTheme().selectionColor,
+      { selected: this.labelSelected, hovered: this.labelHovered },
+    );
   }
 
   protected onDestroy(): void {

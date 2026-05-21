@@ -1,5 +1,4 @@
-import { Container, Graphics } from 'pixi.js';
-import type { Text } from 'pixi.js';
+import { Container, Graphics, type Text } from 'pixi.js';
 import type { BaseNode } from '@repo/engine/nodes';
 import type { EngineContext } from '../core/EnginePlugin';
 import { applyTransform, drawFills, drawStrokes, type PatternFillOptions } from './helpers';
