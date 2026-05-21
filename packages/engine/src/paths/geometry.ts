@@ -34,7 +34,21 @@ export function computeVertexBounds(vertices: readonly PathVertex[]): PathBounds
   return { minX, minY, maxX, maxY };
 }
 
-/** Compute bounding box of multiple subPaths (vertices only, no handles) */
+/**
+ * Bounding box of multiple subPaths, including bezier handle endpoints.
+ *
+ * Per the De Casteljau property a cubic curve stays inside the convex hull
+ * of its control polygon, so anchor + handle endpoints together form a
+ * guaranteed upper bound on the actual curve extent. Anchor-only bounds
+ * UNDER-estimate when handles fan out past anchors (e.g. a circle drawn
+ * with anchors at top/bottom and horizontal handles) — that breaks
+ * downstream callers that compute element-relative coords from these
+ * bounds (objectBoundingBox gradient mapping, fill-rule topology probes).
+ *
+ * Polypaths produced by boolean ops (`polyclip-ts`) carry no handles, so
+ * the handle-aware path collapses to vertex-only for them — same result,
+ * no behavioural change for that caller.
+ */
 export function computeSubPathsBounds(subPaths: readonly SubPath[]): PathBounds {
   let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
   for (const sp of subPaths) {
@@ -43,6 +57,18 @@ export function computeSubPathsBounds(subPaths: readonly SubPath[]): PathBounds 
       minY = Math.min(minY, v.y);
       maxX = Math.max(maxX, v.x);
       maxY = Math.max(maxY, v.y);
+      if (v.handleIn) {
+        minX = Math.min(minX, v.x + v.handleIn.x);
+        minY = Math.min(minY, v.y + v.handleIn.y);
+        maxX = Math.max(maxX, v.x + v.handleIn.x);
+        maxY = Math.max(maxY, v.y + v.handleIn.y);
+      }
+      if (v.handleOut) {
+        minX = Math.min(minX, v.x + v.handleOut.x);
+        minY = Math.min(minY, v.y + v.handleOut.y);
+        maxX = Math.max(maxX, v.x + v.handleOut.x);
+        maxY = Math.max(maxY, v.y + v.handleOut.y);
+      }
     }
   }
   return { minX, minY, maxX, maxY };

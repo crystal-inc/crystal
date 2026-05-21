@@ -25,7 +25,16 @@ function groupByBlendMode<T extends { blendMode?: string; visible: boolean }>(
 }
 
 function stopsToColorStops(stops: ColorStop[]): { offset: number; color: number }[] {
-  return stops.map((s) => ({ offset: s.position, color: rgbaToPixi(s.color) }));
+  // Clamp + NaN-guard at the boundary with PixiJS — `FillGradient` calls
+  // `CanvasGradient.addColorStop(offset, …)` under the hood, which throws
+  // `IndexSizeError` for any offset outside [0, 1] (incl. floating-point
+  // overshoot like 1.00191 from drag-driven stop editors). Engine /
+  // importer code already clamps where possible; this is the last line
+  // of defence so a bad position never bricks the render pipeline.
+  return stops.map((s) => ({
+    offset: Number.isFinite(s.position) ? Math.min(1, Math.max(0, s.position)) : 0,
+    color: rgbaToPixi(s.color),
+  }));
 }
 
 function buildLinearGradient(paint: LinearGradientPaint): FillGradient {

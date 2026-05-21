@@ -1,6 +1,6 @@
 // packages/renderer/src/index.ts
 // Types
-export type { CanvasStateProvider, DirtyFlags, PendingImage, InteractionMode, EditingState } from './types';
+export type { CanvasStateProvider, DirtyFlags, InteractionMode, EditingState } from './types';
 export type { Disposable, EnginePlugin, EngineContext } from './core/EnginePlugin';
 export type {
   PresenceProvider,
