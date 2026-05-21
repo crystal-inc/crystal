@@ -1,6 +1,6 @@
 import { screenToWorld, screenDistanceToWorld, getNodeVisualBounds } from '@repo/engine/geometry';
 import { hitTest, resolveComponentHitTarget } from '@repo/engine/scene';
-import { getEditingConfig, hasComponent } from '@repo/engine/nodes';
+import { getEditingConfig, hasComponent, getHoverBehavior } from '@repo/engine/nodes';
 import type { EngineContext } from '../../core/EnginePlugin';
 import type { InteractionMode } from '../../types';
 import { BaseInputHandler } from '../InteractionLayer';
@@ -131,15 +131,24 @@ export class SelectionHandler extends BaseInputHandler {
   onPointerMove(event: PointerEvent, canvas: HTMLCanvasElement): void {
     const canvasRect = canvas.getBoundingClientRect();
     const viewport = this.context.state.getViewport();
-    const worldPoint = screenToWorld(
-      event.clientX - canvasRect.left,
-      event.clientY - canvasRect.top,
-      viewport,
-    );
+    const canvasX = event.clientX - canvasRect.left;
+    const canvasY = event.clientY - canvasRect.top;
+    const worldPoint = screenToWorld(canvasX, canvasY, viewport);
 
     if (this.isDraggingText) {
       this.context.textEditing?.handlePointerDrag(worldPoint.x, worldPoint.y);
       return;
+    }
+
+    // Hover update — runs alongside gesture dispatch. Suppressed only during
+    // marquee (cursor is "selecting empty space", not pointing at anything).
+    const isMarquee = this.activeInteraction === this.marqueeInteraction;
+    if (isMarquee) {
+      if (this.context.state.getSelection().hoveredId !== null) {
+        this.context.state.setHovered(null);
+      }
+    } else {
+      this.updateHover(canvasX, canvasY, worldPoint);
     }
 
     if (this.activeInteraction) {
@@ -149,6 +158,53 @@ export class SelectionHandler extends BaseInputHandler {
     for (const interaction of this.interactions) {
       interaction.onHover?.(event, canvasRect);
     }
+  }
+
+  private updateHover(canvasX: number, canvasY: number, worldPoint: { x: number; y: number }): void {
+    const state = this.context.state;
+
+    // Skip hover entirely when the user is in a non-move tool — creation,
+    // pen, pencil all have their own preview UX. Reads activeTool through
+    // CanvasStateProvider so the renderer doesn't depend on the web tool store.
+    if (state.getActiveTool().activeTool !== 'move') {
+      if (state.getSelection().hoveredId !== null) state.setHovered(null);
+      return;
+    }
+
+    const graph = state.getGraph();
+
+    // 1. Label hit (screen-space) — priority over body hit. Lets the user grab
+    //    a parent frame / section by its name even when hovering over a child.
+    const nodeSync = this.context.getPlugin<{ hitTestLabel(x: number, y: number): string | null }>('nodeSync');
+    const labelId = nodeSync?.hitTestLabel(canvasX, canvasY) ?? null;
+    if (labelId) {
+      if (state.getSelection().hoveredId !== labelId) state.setHovered(labelId);
+      return;
+    }
+
+    // 2. Engine hit-test (world-space, deepest visible)
+    const { selectedIds } = state.getSelection();
+    const sliceTolerance = screenDistanceToWorld(SLICE_OUTLINE_HIT_PX, state.getViewport());
+    const rawId = hitTest(
+      graph,
+      worldPoint,
+      (id) => getNodeVisualBounds(graph, id),
+      sliceTolerance,
+      selectedIds,
+    );
+    const resolvedId = rawId ? resolveComponentHitTarget(graph, rawId) : null;
+    if (!resolvedId) {
+      if (state.getSelection().hoveredId !== null) state.setHovered(null);
+      return;
+    }
+
+    // 3. Apply hoverBehavior — body of a label-only container is "see-through"
+    //    for hover (only its label triggers).
+    const node = graph.getNode(resolvedId);
+    if (!node) { state.setHovered(null); return; }
+    const behavior = getHoverBehavior(graph, node);
+    const next = behavior === 'label-only' ? null : resolvedId;
+    if (state.getSelection().hoveredId !== next) state.setHovered(next);
   }
 
   onPointerUp(event: PointerEvent, _canvas: HTMLCanvasElement): void {
