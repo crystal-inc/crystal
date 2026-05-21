@@ -248,7 +248,7 @@ export class NodeSyncRenderer extends BaseRenderer {
    */
   private expectedParentContainer(node: BaseNode, group: PageGroup): Container {
     const effectiveParentId =
-      this.context.localScene?.getEffectiveParentId(node.id) ?? node.parentId;
+      this.context.localScene.getEffectiveParentId(node.id) ?? node.parentId;
     if (!effectiveParentId) return group.container;
     const parentShape = group.shapes.get(effectiveParentId);
     if (!parentShape) return group.container;
@@ -264,7 +264,7 @@ export class NodeSyncRenderer extends BaseRenderer {
   ): void {
     // Resolve the node through LocalScene first so ghosts (which never appear
     // in the real graph) and overridden reals are visible to the renderer.
-    const node = this.context.localScene?.getEffectiveNode(id) ?? allNodes.get(id);
+    const node = this.context.localScene.getEffectiveNode(id) ?? allNodes.get(id);
     if (!node) return;
 
     visited.add(id);
@@ -340,7 +340,7 @@ export class NodeSyncRenderer extends BaseRenderer {
    * building a node for `shape.update` or `shape.init`.
    */
   private getEffectiveNodeForRender(node: BaseNode): BaseNode {
-    const fromLocal = this.context.localScene?.getEffectiveNode(node.id);
+    const fromLocal = this.context.localScene.getEffectiveNode(node.id);
     const base = fromLocal ?? node;
     return this.applyPresenceOverride(base);
   }
