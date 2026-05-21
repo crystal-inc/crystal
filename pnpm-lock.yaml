@@ -420,9 +420,6 @@ importers:
       yjs:
         specifier: ^13.6.30
         version: 13.6.30
-      zod:
-        specifier: ^3.23.0
-        version: 3.25.76
     devDependencies:
       '@fast-check/vitest':
         specifier: catalog:testing
