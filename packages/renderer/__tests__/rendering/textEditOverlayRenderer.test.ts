@@ -31,8 +31,7 @@ vi.mock('pixi.js', () => {
 });
 
 import { Container } from 'pixi.js';
-import { createNode } from '@repo/engine/nodes';
-import type { BaseNode } from '@repo/engine/nodes';
+import { createNode, type BaseNode } from '@repo/engine/nodes';
 import { TextEditOverlayRenderer } from '../../src/rendering/TextEditOverlayRenderer';
 import type { EngineContext } from '../../src/core/EnginePlugin';
 import type { DirtyFlags, EditingState } from '../../src/types';

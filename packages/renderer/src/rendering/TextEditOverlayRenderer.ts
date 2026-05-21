@@ -46,7 +46,7 @@ export class TextEditOverlayRenderer extends BaseRenderer {
       this.blinkElapsed = 0;
       this.blinkOn = !this.blinkOn;
       this.caret.alpha = this.blinkOn ? 1 : 0;
-      this.context.requestRender?.();
+      this.context.requestRender();
     }
   }
 
