@@ -4,6 +4,7 @@ import { useMountEffect } from '@repo/shared/react';
 import { createEngine } from '@/features/editor/core/engine/setupEngine';
 import { createStateProvider } from '@/features/editor/core/engine/stateProvider';
 import { presenceProvider } from '@/features/editor/core/engine/presenceProvider';
+import { getCurrentDoc } from '@/features/editor/core/engine/currentDoc';
 import { CanvasContext, type CanvasContextValue } from '../canvas/CanvasContext';
 import { loadGoogleFont } from '@/features/editor/core/fonts/loadFont';
 import { NodeSyncRenderer, SelectionHandler } from '@repo/renderer';
@@ -70,6 +71,10 @@ export function EditorCanvasRoot({ children }: { children?: ReactNode }) {
           sceneGraph,
           pageId,
           signal: previewCtrl.signal,
+          resolveVariable: (path, _expectedType) => {
+            const store = getCurrentDoc()?.variableStore;
+            return store ? (store.resolve(path) ?? null) : null;
+          },
         });
       }
 

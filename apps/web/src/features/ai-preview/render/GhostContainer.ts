@@ -6,7 +6,7 @@ import type { DraftScene } from '../DraftScene';
 import type { DraftEvent, DraftNode, OverrideEntry } from '../DraftScene.types';
 import { buildGhostShape } from './buildGhostShape';
 import { makeMirrorSprite } from './groupBMirror';
-import { makeOverlay } from './groupCOverlay';
+import { makeOverlay, type ResolveVariableFn } from './groupCOverlay';
 
 // Narrow interface: the bits of NodeSyncRenderer the ghost layer reads.
 // Avoid coupling to the full renderer class to keep tests easy and the
@@ -27,6 +27,7 @@ export class GhostContainer {
   private readonly draft: DraftScene;
   private readonly bridge: GhostRendererBridge;
   private readonly getRealNode: ((id: string) => engine.BaseNode | undefined) | undefined;
+  private readonly resolveVariable: ResolveVariableFn | undefined;
   private offDraft: (() => void) | null = null;
 
   constructor(
@@ -34,10 +35,12 @@ export class GhostContainer {
     parent: PixiContainer,
     bridge: GhostRendererBridge,
     getRealNode?: (id: string) => engine.BaseNode | undefined,
+    resolveVariable?: ResolveVariableFn,
   ) {
     this.draft = draft;
     this.bridge = bridge;
     this.getRealNode = getRealNode;
+    this.resolveVariable = resolveVariable;
     this.root = new Container();
     this.root.label = 'ai-preview-ghost';
     this.root.alpha = 0.5;
@@ -135,7 +138,7 @@ export class GhostContainer {
     for (const [realId, entries] of byId) {
       const realNode = this.getRealNode(realId);
       if (!realNode) continue;
-      const overlay = makeOverlay({ realNode, entries });
+      const overlay = makeOverlay({ realNode, entries, resolveVariable: this.resolveVariable });
       this.root.addChild(overlay);
       this.overlayMap.set(realId, overlay);
     }
@@ -174,7 +177,7 @@ export class GhostContainer {
       this.overlayMap.delete(realId);
       return;
     }
-    const overlay = makeOverlay({ realNode, entries });
+    const overlay = makeOverlay({ realNode, entries, resolveVariable: this.resolveVariable });
     this.root.addChild(overlay);
     this.overlayMap.set(realId, overlay);
   }
