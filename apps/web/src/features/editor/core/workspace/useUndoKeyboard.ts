@@ -1,14 +1,3 @@
-/**
- * Installs Cmd/Ctrl+Z / Cmd/Ctrl+Shift+Z / Ctrl+Y global listeners that call
- * `doc.undo.undo()` / `doc.undo.redo()`. Mount ONCE at the editor root.
- *
- * Skips form inputs (INPUT/TEXTAREA) so typing in the properties / layers
- * panels keeps native undo. The canvas PM editor (contenteditable DIV) is
- * intentionally NOT skipped — PM doesn't ship its own history plugin in our
- * setup, so we forward Cmd+Z to workspace undo, which batches consecutive
- * keystrokes via Yjs UndoManager's captureTimeout (500 ms by default).
- */
-
 import type { WorkspaceDoc } from '@repo/workspace';
 import { useKeyDown } from '@repo/shared/react';
 import { useCallback } from 'react';
