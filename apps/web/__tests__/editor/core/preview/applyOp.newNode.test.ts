@@ -3,8 +3,7 @@ import * as engine from '@repo/engine';
 import { LocalScene } from '@repo/engine/scene';
 import type { SceneGraphLike } from '@repo/engine/scene';
 import type { BaseNode } from '@repo/engine';
-import { DraftScene } from '../../../../src/features/ai-preview/DraftScene';
-import { applyOpToDraft } from '../../../../src/features/ai-preview/interpreter/applyOpToDraft';
+import { applyOp } from '@/features/editor/core/preview/applyOp';
 
 function fakeScene(nodes: BaseNode[]): SceneGraphLike {
   const byId = new Map(nodes.map((n) => [n.id, n]));
@@ -28,29 +27,26 @@ function fakeScene(nodes: BaseNode[]): SceneGraphLike {
 
 describe('interpreter — Group A (newNode)', () => {
   it('insertNode adds a ghost to LocalScene with parent id from operation', () => {
-    const d = new DraftScene();
     const mainParent = engine.createNode('frame');
     const scene = fakeScene([mainParent]);
     const localScene = new LocalScene(scene);
-    applyOpToDraft(
+    applyOp(
       { kind: 'insertNode', input: { parentId: mainParent.id, node: { type: 'rect' } } },
-      d, localScene, scene,
+      localScene, scene,
     );
     expect(localScene.size().ghosts).toBe(1);
     const ghostId = [...localScene.ghostIds()][0];
     const ghost = localScene.getNode(ghostId)!;
     expect(ghost.type).toBe('rect');
     expect(ghost.parentId).toBe(mainParent.id);
-    expect(d.has(ghostId)).toBe(true);
   });
 
   it('insertNode still places the ghost even with missing real parent', () => {
-    const d = new DraftScene();
     const scene = fakeScene([]);
     const localScene = new LocalScene(scene);
-    applyOpToDraft(
+    applyOp(
       { kind: 'insertNode', input: { parentId: 'missing', node: { type: 'rect' } } },
-      d, localScene, scene,
+      localScene, scene,
     );
     const ghostId = [...localScene.ghostIds()][0];
     expect(localScene.getNode(ghostId)!.parentId).toBe('missing');
@@ -60,9 +56,8 @@ describe('interpreter — Group A (newNode)', () => {
     const set = { ...engine.createNode('frame'), id: 'set', name: 'btn', components: { ...engine.createNode('frame').components, componentSet: { defaultVariantId: 'v1' } } };
     const v1 = { ...engine.createNode('frame'), id: 'v1', parentId: 'set', name: 'Default', components: { ...engine.createNode('frame').components, component: { isComponent: true } } };
     const scene = fakeScene([set as BaseNode, v1 as BaseNode]);
-    const d = new DraftScene();
     const localScene = new LocalScene(scene);
-    applyOpToDraft({ kind: 'addVariant', input: { setId: 'set' } }, d, localScene, scene);
+    applyOp({ kind: 'addVariant', input: { setId: 'set' } }, localScene, scene);
     expect(localScene.size().ghosts).toBeGreaterThanOrEqual(1);
     // First ghost cloned from the default variant is reparented to the set.
     const firstGhost = localScene.getNode([...localScene.ghostIds()][0])!;
@@ -70,12 +65,11 @@ describe('interpreter — Group A (newNode)', () => {
   });
 
   it('createInstance produces an instance ghost referencing the main component', () => {
-    const d = new DraftScene();
     const scene = fakeScene([]);
     const localScene = new LocalScene(scene);
-    applyOpToDraft(
+    applyOp(
       { kind: 'createInstance', input: { componentSetId: 'set', position: { x: 100, y: 50 } } },
-      d, localScene, scene,
+      localScene, scene,
     );
     const ghostId = [...localScene.ghostIds()][0];
     const ghost = localScene.getNode(ghostId)!;
@@ -89,9 +83,8 @@ describe('interpreter — Group A (newNode)', () => {
   it('createComponent builds a ghost componentSet and virtually reparents source nodes into it', () => {
     const a = { ...engine.createNode('rect'), id: 'a', parentId: null };
     const scene = fakeScene([a as BaseNode]);
-    const d = new DraftScene();
     const localScene = new LocalScene(scene);
-    applyOpToDraft({ kind: 'createComponent', input: { nodeIds: ['a'] } }, d, localScene, scene);
+    applyOp({ kind: 'createComponent', input: { nodeIds: ['a'] } }, localScene, scene);
     const setGhostId = [...localScene.ghostIds()].find((id) =>
       localScene.getNode(id)?.components.componentSet,
     );

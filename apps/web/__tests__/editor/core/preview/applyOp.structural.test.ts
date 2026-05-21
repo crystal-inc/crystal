@@ -3,8 +3,7 @@ import * as engine from '@repo/engine';
 import { LocalScene } from '@repo/engine/scene';
 import type { SceneGraphLike } from '@repo/engine/scene';
 import type { BaseNode } from '@repo/engine';
-import { DraftScene } from '../../../../src/features/ai-preview/DraftScene';
-import { applyOpToDraft } from '../../../../src/features/ai-preview/interpreter/applyOpToDraft';
+import { applyOp } from '@/features/editor/core/preview/applyOp';
 
 function fakeScene(nodes: BaseNode[]): SceneGraphLike {
   const byId = new Map(nodes.map((n) => [n.id, n]));
@@ -24,9 +23,8 @@ describe('interpreter — Group B (structural)', () => {
     const a = { ...engine.createNode('rect'), id: 'a' };
     const b = { ...engine.createNode('rect'), id: 'b' };
     const scene = fakeScene([a as BaseNode, b as BaseNode]);
-    const d = new DraftScene();
     const localScene = new LocalScene(scene);
-    applyOpToDraft({ kind: 'wrapInContainer', input: { nodeIds: ['a', 'b'] } }, d, localScene, scene);
+    applyOp({ kind: 'wrapInContainer', input: { nodeIds: ['a', 'b'] } }, localScene, scene);
     expect(localScene.size().ghosts).toBe(1);
     const containerId = [...localScene.ghostIds()][0];
     expect(localScene.getEffectiveParentId('a')).toBe(containerId);
@@ -38,11 +36,9 @@ describe('interpreter — Group B (structural)', () => {
     const a = { ...engine.createNode('rect'), id: 'a', parentId: null };
     const b = { ...engine.createNode('frame'), id: 'b', parentId: null };
     const scene = fakeScene([a as BaseNode, b as BaseNode]);
-    const d = new DraftScene();
     const localScene = new LocalScene(scene);
-    applyOpToDraft({ kind: 'moveNode', input: { nodeId: 'a', newParentId: 'b' } }, d, localScene, scene);
+    applyOp({ kind: 'moveNode', input: { nodeId: 'a', newParentId: 'b' } }, localScene, scene);
     expect(localScene.isEmpty()).toBe(true);
-    expect(d.size()).toBe(0);
     expect(warn).toHaveBeenCalled();
     warn.mockRestore();
   });
@@ -51,9 +47,8 @@ describe('interpreter — Group B (structural)', () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     const inst = { ...engine.createNode('frame'), id: 'i1' };
     const scene = fakeScene([inst as BaseNode]);
-    const d = new DraftScene();
     const localScene = new LocalScene(scene);
-    applyOpToDraft({ kind: 'detachInstance', input: { instanceId: 'i1' } }, d, localScene, scene);
+    applyOp({ kind: 'detachInstance', input: { instanceId: 'i1' } }, localScene, scene);
     expect(localScene.isEmpty()).toBe(true);
     expect(warn).toHaveBeenCalled();
     warn.mockRestore();
