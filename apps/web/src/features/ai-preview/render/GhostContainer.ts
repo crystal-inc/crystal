@@ -14,6 +14,8 @@ import { makeOverlay } from './groupCOverlay';
 export interface GhostRendererBridge {
   getShape(id: string): { container: PixiContainer } | undefined;
   getPixiApp(): import('pixi.js').Application | null;
+  /** Subscribe to per-node changes in the main scene. Returns an unsubscribe fn. */
+  subscribeNode(nodeId: string, cb: () => void): () => void;
 }
 
 export class GhostContainer {
@@ -21,6 +23,7 @@ export class GhostContainer {
   private readonly shapeMap = new Map<string, PixiContainer>();
   private readonly mirrorMap = new Map<string, PixiContainer>();
   private readonly overlayMap = new Map<string, PixiContainer>();
+  private readonly nodeUnsubs = new Map<string, () => void>();
   private readonly draft: DraftScene;
   private readonly bridge: GhostRendererBridge;
   private readonly getRealNode: ((id: string) => engine.BaseNode | undefined) | undefined;
@@ -52,6 +55,8 @@ export class GhostContainer {
   destroy(): void {
     this.offDraft?.();
     this.offDraft = null;
+    for (const unsub of this.nodeUnsubs.values()) unsub();
+    this.nodeUnsubs.clear();
     for (const c of this.shapeMap.values()) c.destroy({ children: true });
     for (const m of this.mirrorMap.values()) m.destroy({ children: true });
     for (const o of this.overlayMap.values()) o.destroy({ children: true });
@@ -134,5 +139,43 @@ export class GhostContainer {
       this.root.addChild(overlay);
       this.overlayMap.set(realId, overlay);
     }
+
+    // Reconcile per-node subscriptions: subscribe for new ids, unsubscribe stale ones.
+    const currentIds = new Set(this.overlayMap.keys());
+    for (const [id, unsub] of this.nodeUnsubs) {
+      if (!currentIds.has(id)) {
+        unsub();
+        this.nodeUnsubs.delete(id);
+      }
+    }
+    for (const id of currentIds) {
+      if (!this.nodeUnsubs.has(id)) {
+        const unsub = this.bridge.subscribeNode(id, () => this.rebuildOverlayForId(id));
+        this.nodeUnsubs.set(id, unsub);
+      }
+    }
+  }
+
+  private rebuildOverlayForId(realId: string): void {
+    // Only rebuild if we still have an overlay for this id.
+    if (!this.overlayMap.has(realId)) return;
+    if (!this.getRealNode) return;
+    // Destroy old overlay.
+    const old = this.overlayMap.get(realId);
+    old?.destroy({ children: true });
+    // Build new from current state.
+    const entries = this.draft.snapshot().overrides.filter((o) => o.nodeId === realId);
+    if (entries.length === 0) {
+      this.overlayMap.delete(realId);
+      return;
+    }
+    const realNode = this.getRealNode(realId);
+    if (!realNode) {
+      this.overlayMap.delete(realId);
+      return;
+    }
+    const overlay = makeOverlay({ realNode, entries });
+    this.root.addChild(overlay);
+    this.overlayMap.set(realId, overlay);
   }
 }
