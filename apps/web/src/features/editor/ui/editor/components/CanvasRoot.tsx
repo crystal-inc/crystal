@@ -6,6 +6,7 @@ import { createStateProvider } from '@/features/editor/core/engine/stateProvider
 import { presenceProvider } from '@/features/editor/core/engine/presenceProvider';
 import { CanvasContext, type CanvasContextValue } from '../canvas/CanvasContext';
 import { loadGoogleFont } from '@/features/editor/core/fonts/loadFont';
+import { useCanvasViewportSizeStore } from '@/features/editor/core/stores/canvasViewportSize';
 
 /** PixiJS canvas container — engine lifecycle, drag detection, provides CanvasContext. */
 export function EditorCanvasRoot({ children }: { children?: ReactNode }) {
@@ -22,6 +23,16 @@ export function EditorCanvasRoot({ children }: { children?: ReactNode }) {
     if (!container) return;
 
     let cancelled = false;
+
+    // Track CSS size of the canvas mount for viewport-focus math.
+    useCanvasViewportSizeStore.getState().setSize(container.clientWidth, container.clientHeight);
+    const resizeObserver = new ResizeObserver(([entry]) => {
+      if (!entry) return;
+      const { width, height } = entry.contentRect;
+      useCanvasViewportSizeStore.getState().setSize(width, height);
+    });
+    resizeObserver.observe(container);
+
     const engine = createEngine();
     const provider = createStateProvider();
 
@@ -35,6 +46,7 @@ export function EditorCanvasRoot({ children }: { children?: ReactNode }) {
 
     return () => {
       cancelled = true;
+      resizeObserver.disconnect();
       engine.destroy();
     };
   });
