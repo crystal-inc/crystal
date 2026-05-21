@@ -30,7 +30,20 @@ function makeEmptyFragment(): Y.XmlFragment {
   return fragment;
 }
 
-async function seedTextNode(doc: Awaited<ReturnType<typeof renderWithDoc>>['doc']) {
+function makeFragmentWithText(text: string): Y.XmlFragment {
+  const tempDoc = new Y.Doc();
+  const fragment = tempDoc.get('src', Y.XmlFragment);
+  const pmJson = textSchema.nodes.doc!.create(null, [
+    textSchema.nodes.paragraph!.create(null, textSchema.text(text)),
+  ]).toJSON();
+  prosemirrorJSONToYXmlFragment(textSchema, pmJson, fragment);
+  return fragment;
+}
+
+async function seedTextNode(
+  doc: Awaited<ReturnType<typeof renderWithDoc>>['doc'],
+  initialText = '',
+) {
   const page = doc.getPages()[0]!;
   useSceneStore.setState({ graph: page.sceneGraph } as never);
   const nodeId = `text-${crypto.randomUUID()}`;
@@ -50,7 +63,7 @@ async function seedTextNode(doc: Awaited<ReturnType<typeof renderWithDoc>>['doc'
         leadingTrim: 'none',
         hangingPunctuation: false,
         hangingList: false,
-        doc: makeEmptyFragment(),
+        doc: initialText === '' ? makeEmptyFragment() : makeFragmentWithText(initialText),
       },
     },
   });
@@ -87,6 +100,35 @@ async function findProseMirror(): Promise<HTMLElement> {
   }
   throw new Error('ProseMirror editable did not mount');
 }
+
+describe('EditorMount — initial selection', () => {
+  // Figma parity: double-click to edit selects the whole content so the next
+  // keystroke replaces it. Asserting the selection is non-collapsed and
+  // spans the entire document covers both the "replace on type" and "Cmd+A
+  // not needed" UX expectations.
+  it('select-all on mount when text exists → selection covers the whole doc', async () => {
+    const { doc } = await renderWithDoc(<TextEditorOverlay />);
+    const nodeId = await seedTextNode(doc, 'hello');
+    useEditingStore.getState().enterEditing(nodeId);
+    await findProseMirror();
+
+    const view = useTextEditMode.getState().mountedEditor!.view;
+    const { from, to } = view.state.selection;
+    expect(from).toBe(0);
+    expect(to).toBe(view.state.doc.content.size);
+    expect(view.state.selection.empty).toBe(false);
+  });
+
+  it('empty doc on mount → collapsed selection (no AllSelection over nothing)', async () => {
+    const { doc } = await renderWithDoc(<TextEditorOverlay />);
+    const nodeId = await seedTextNode(doc);
+    useEditingStore.getState().enterEditing(nodeId);
+    await findProseMirror();
+
+    const view = useTextEditMode.getState().mountedEditor!.view;
+    expect(view.state.selection.empty).toBe(true);
+  });
+});
 
 describe('EditorMount — whitespace mode matches canvas wrap behavior', () => {
   // Auto-width / auto-both preset: canvas keeps everything on a single line
