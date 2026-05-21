@@ -109,3 +109,26 @@ export function getNodeVisualBounds(graph: SceneGraphLike, id: string): Bounds {
     height: t.height + outset * 2,
   };
 }
+
+/**
+ * World-space bounding box that encloses every node in `ids`. Missing nodes
+ * (and zero-bounds entries) are skipped. Returns `null` when no id resolves
+ * to a node with non-degenerate bounds.
+ */
+export function getUnionWorldBounds(
+  graph: SceneGraphLike,
+  ids: readonly string[],
+): Bounds | null {
+  if (ids.length === 0) return null;
+  let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+  for (const id of ids) {
+    const b = getNodeWorldBounds(graph, id);
+    if (b.width === 0 && b.height === 0) continue;
+    minX = Math.min(minX, b.x);
+    minY = Math.min(minY, b.y);
+    maxX = Math.max(maxX, b.x + b.width);
+    maxY = Math.max(maxY, b.y + b.height);
+  }
+  if (minX === Infinity) return null;
+  return { x: minX, y: minY, width: maxX - minX, height: maxY - minY };
+}
