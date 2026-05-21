@@ -18,18 +18,23 @@ const POSITION_OPTIONS = [
   { value: 'outside', label: 'Outside' },
 ];
 
-export function StrokeInputs({ nodeId }: { nodeId: string }) {
-  const { strokes, addStroke, removeStroke, updateStroke, toggleStrokeVisibility } = useStroke(nodeId);
+export function StrokeInputs({ ids }: { ids: readonly string[] }) {
+  const { strokes, addStroke, removeStroke, updateStroke, toggleStrokeVisibility } = useStroke(ids);
+  const nodeId = ids.length === 1 ? ids[0] : '';
 
   return (
     <Properties.Section
       label="Stroke"
-      action={<IconButton icon={Plus} variant="compact" size={12} onClick={addStroke} />}
+      action={
+        ids.length >= 1 ? (
+          <IconButton icon={Plus} variant="compact" size={12} onClick={addStroke} />
+        ) : null
+      }
     >
       <Properties.Stack gap="1.5">
         {strokes.map((stroke, i) => (
           <StrokeRow
-            key={i}
+            key={stroke.referenceId ?? i}
             nodeId={nodeId}
             stroke={stroke}
             onPaintChange={(paint, opacity) => updateStroke(i, { paint, opacity })}

@@ -1,4 +1,4 @@
-import type { JSX } from 'react';
+import type { InputHTMLAttributes, JSX } from 'react';
 import { useDraftEditor, type ParseResult } from '../hooks';
 
 const HEX_6 = /^#[0-9a-fA-F]{6}$/;
@@ -16,19 +16,28 @@ function normalize(raw: string): ParseResult<string> {
   return { ok: false, error: `Invalid hex: ${raw}` };
 }
 
-interface HexInputProps {
+interface HexInputProps
+  extends Omit<InputHTMLAttributes<HTMLInputElement>, 'value' | 'onChange' | 'type'> {
   value: string;
   onChange: (value: string) => void;
   className?: string;
+  /**
+   * Multi-selection: values diverge across the selection. Renders an empty
+   * input with a "Mixed" placeholder. Typing a new hex commits to all
+   * selected nodes via `onChange`.
+   */
+  mixed?: boolean;
 }
 
 export function HexInput({
   value,
   onChange,
   className,
+  mixed,
+  ...rest
 }: HexInputProps): JSX.Element {
   const { bindings } = useDraftEditor<string, string>({
-    external: value,
+    external: mixed ? '' : value,
     parse: normalize,
     onCommit: onChange,
   });
@@ -36,10 +45,12 @@ export function HexInput({
   return (
     <input
       type='text'
+      {...rest}
       {...bindings}
+      placeholder={mixed ? 'Mixed' : rest.placeholder}
       className={
         className ??
-        'flex-1 min-w-0 text-[11px] font-mono text-foreground-secondary bg-transparent border-none focus:outline-none'
+        'flex-1 min-w-0 text-[11px] font-mono text-foreground-secondary bg-transparent border-none focus:outline-none placeholder:text-foreground-muted'
       }
     />
   );

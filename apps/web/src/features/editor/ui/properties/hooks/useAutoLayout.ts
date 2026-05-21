@@ -1,45 +1,85 @@
-import { useSceneStore } from '@/features/editor/core/stores/scene';
+import { useMemo } from 'react';
+import { EDIT_LABEL, editLabelFor } from '@/features/editor/core/constants';
+import {
+  useSceneStore,
+  useSceneNodes,
+  requireGraph,
+} from '@/features/editor/core/stores/scene';
+import { useEditSelection } from '@/features/editor/ui/properties/hooks/useEditSelection';
+import { useNodeReader } from '@/features/editor/ui/properties/hooks/useNodeReader';
 import { getNodeAutoLayout, type LayoutConfig, type LayoutChildConfig } from '@repo/engine/layout';
 import { applyAutoLayout as applyAutoLayoutOp } from '@/features/editor/core/operations/applyAutoLayout';
 import { removeAutoLayout as removeAutoLayoutOp } from '@/features/editor/core/operations/removeAutoLayout';
 import type { NodeId } from '@repo/engine/nodes';
 
-export function useAutoLayout(nodeId: string) {
-  const updateComponent = useSceneStore((s) => s.updateComponent);
-  const layout = useSceneStore((s) => {
-    const node = s.getNode(nodeId);
-    return node ? getNodeAutoLayout(node) : null;
-  });
-  const hasAutoLayout = layout != null;
+function layoutEq(a: LayoutConfig | null, b: LayoutConfig | null): boolean {
+  if (a === null && b === null) return true;
+  if (a === null || b === null) return false;
+  return (
+    a.mode === b.mode &&
+    a.gap === b.gap &&
+    a.paddingTop === b.paddingTop &&
+    a.paddingRight === b.paddingRight &&
+    a.paddingBottom === b.paddingBottom &&
+    a.paddingLeft === b.paddingLeft &&
+    a.primaryAxisAlign === b.primaryAxisAlign &&
+    a.crossAxisAlign === b.crossAxisAlign &&
+    a.widthSizing === b.widthSizing &&
+    a.heightSizing === b.heightSizing
+  );
+}
 
-  const getNode = useSceneStore((s) => s.getNode);
+/**
+ * Reactive auto-layout bindings for a selection.
+ *
+ * `layout` is read via `useNodeReader` — when every selected node carries the
+ * same `LayoutConfig` shape, the caller sees one config; otherwise `MIXED`.
+ * Writes that touch the layout config fan out to all ids via
+ * `useEditSelection`. ADD/REMOVE go through the canonical ops, which already
+ * handle the multi-id atomic boundary internally.
+ */
+export function useAutoLayout(ids: readonly string[]) {
+  const updateComponent = useSceneStore((s) => s.updateComponent);
+  const edit = useEditSelection(ids);
+  const nodes = useSceneNodes(ids);
+  const read = useNodeReader(ids, nodes);
+
+  const layoutRead = read<LayoutConfig | null>(
+    (n) => getNodeAutoLayout(n) ?? null,
+    layoutEq,
+  );
+
+  const hasAutoLayout = layoutRead !== null && typeof layoutRead === 'object';
+  const layout: LayoutConfig | null = hasAutoLayout ? (layoutRead as LayoutConfig) : null;
 
   const addAutoLayout = (mode?: LayoutConfig['mode']) =>
     applyAutoLayoutOp({
-      nodeIds: [nodeId as NodeId],
+      nodeIds: ids as readonly NodeId[],
       ...(mode ? { config: { mode } } : {}),
     });
 
   const removeAutoLayout = () =>
-    removeAutoLayoutOp({ nodeIds: [nodeId as NodeId] });
+    removeAutoLayoutOp({ nodeIds: ids as readonly NodeId[] });
+
+  const writeLayout = (label: string, partial: Partial<LayoutConfig>) =>
+    edit(label, (id) => {
+      const fresh = requireGraph().getNode(id)?.components.children?.layout;
+      if (!fresh) return;
+      updateComponent(id, 'children', { layout: { ...fresh, ...partial } });
+    });
 
   const setLayoutProp = <K extends keyof LayoutConfig>(
     key: K,
     value: LayoutConfig[K],
   ) => {
-    if (!layout) return;
-    updateComponent(nodeId, 'children', {
-      layout: { ...layout, [key]: value },
-    });
+    writeLayout(editLabelFor(String(key)), { [key]: value } as Partial<LayoutConfig>);
   };
 
   /** Patch multiple layout props in a single update — avoids the stale-closure
    *  race of two consecutive `setLayoutProp` calls (each spreading the same
    *  pre-update `layout`). */
   const patchLayout = (partial: Partial<LayoutConfig>) => {
-    const fresh = getNode(nodeId)?.components.children?.layout;
-    if (!fresh) return;
-    updateComponent(nodeId, 'children', { layout: { ...fresh, ...partial } });
+    writeLayout(EDIT_LABEL.autoLayout, partial);
   };
 
   return {
@@ -63,52 +103,85 @@ export function useAutoLayout(nodeId: string) {
       setLayoutProp('heightSizing', v),
     patchLayout,
     setUniformPadding: (v: number) => {
-      if (!layout) return;
-      updateComponent(nodeId, 'children', {
-        layout: {
-          ...layout,
-          paddingTop: v,
-          paddingRight: v,
-          paddingBottom: v,
-          paddingLeft: v,
-        },
+      writeLayout(EDIT_LABEL.padding, {
+        paddingTop: v,
+        paddingRight: v,
+        paddingBottom: v,
+        paddingLeft: v,
       });
     },
   };
 }
 
-export function useLayoutChild(nodeId: string) {
+export function useLayoutChild(ids: readonly string[]) {
   const updateComponent = useSceneStore((s) => s.updateComponent);
-  const parentId = useSceneStore((s) => s.getNode(nodeId)?.parentId ?? null);
-  const parentLayout = useSceneStore((s) => {
-    if (!parentId) return null;
-    const parent = s.getNode(parentId);
-    return parent ? getNodeAutoLayout(parent) : null;
-  });
-  const layoutChild = useSceneStore(
-    (s) => s.getNode(nodeId)?.components.layoutChild ?? null,
+  const edit = useEditSelection(ids);
+  const nodes = useSceneNodes(ids);
+  const read = useNodeReader(ids, nodes);
+
+  // Subscribe to parent nodes too, so a parent's auto-layout config change
+  // (e.g. toggling auto-layout on the parent) reactively re-derives the
+  // child's `isInsideAutoLayout` without requiring a re-selection.
+  const parentIds = useMemo(
+    () =>
+      Array.from(
+        new Set(
+          nodes
+            .map((n) => n.parentId)
+            .filter((p): p is string => p !== null),
+        ),
+      ),
+    [nodes],
+  );
+  const parents = useSceneNodes(parentIds);
+  const parentById = useMemo(
+    () => new Map(parents.map((p) => [p.id, p])),
+    [parents],
+  );
+
+  const parentLayoutRead = read<LayoutConfig | null>(
+    (n) => {
+      if (!n.parentId) return null;
+      const parent = parentById.get(n.parentId);
+      return parent ? getNodeAutoLayout(parent) ?? null : null;
+    },
+    layoutEq,
+  );
+  const layoutChildRead = read<LayoutChildConfig | null>(
+    (n) => n.components.layoutChild ?? null,
   );
 
   const isInsideAutoLayout =
-    parentLayout !== null && parentLayout !== undefined;
+    typeof parentLayoutRead === 'object' && parentLayoutRead !== null;
+  const parentLayout: LayoutConfig | null = isInsideAutoLayout
+    ? (parentLayoutRead as LayoutConfig)
+    : null;
+  const layoutChild: LayoutChildConfig | null =
+    layoutChildRead && typeof layoutChildRead === 'object'
+      ? (layoutChildRead as LayoutChildConfig)
+      : null;
 
-  const setLayoutChild = (partial: Partial<LayoutChildConfig>) => {
-    const current = layoutChild ?? {
-      sizingAlongPrimary: 'fixed' as const,
-      sizingAlongCross: 'fixed' as const,
-      isAbsolute: false,
-    };
-    updateComponent(nodeId, 'layoutChild', { ...current, ...partial });
-  };
+  const write = (label: string, partial: Partial<LayoutChildConfig>) =>
+    edit(label, (id) => {
+      const fresh = requireGraph().getNode(id);
+      if (!fresh) return;
+      const current = fresh.components.layoutChild ?? {
+        sizingAlongPrimary: 'fixed' as const,
+        sizingAlongCross: 'fixed' as const,
+        isAbsolute: false,
+      };
+      updateComponent(id, 'layoutChild', { ...current, ...partial });
+    });
 
   return {
     isInsideAutoLayout,
     parentLayout,
     layoutChild,
     setSizingAlongPrimary: (v: LayoutChildConfig['sizingAlongPrimary']) =>
-      setLayoutChild({ sizingAlongPrimary: v }),
+      write(EDIT_LABEL.layoutChildSizing, { sizingAlongPrimary: v }),
     setSizingAlongCross: (v: LayoutChildConfig['sizingAlongCross']) =>
-      setLayoutChild({ sizingAlongCross: v }),
-    setIsAbsolute: (v: boolean) => setLayoutChild({ isAbsolute: v }),
+      write(EDIT_LABEL.layoutChildSizing, { sizingAlongCross: v }),
+    setIsAbsolute: (v: boolean) =>
+      write(EDIT_LABEL.absolutePosition, { isAbsolute: v }),
   };
 }

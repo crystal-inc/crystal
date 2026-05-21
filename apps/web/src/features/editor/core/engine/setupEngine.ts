@@ -14,6 +14,7 @@ import {
   HoverRenderer,
   NodeSyncRenderer,
   SelectionRenderer,
+  ContainerLabelRenderer,
   MarqueeRenderer,
   CornerRadiusRenderer,
   PathEditRenderer,
@@ -63,6 +64,7 @@ export function createEngine(): CanvasEngine {
   engine.rendering.register(new NodeSyncRenderer(shapeFactory));
   engine.rendering.register(new HoverRenderer());
   engine.rendering.register(new SelectionRenderer());
+  engine.rendering.register(new ContainerLabelRenderer());
   engine.rendering.register(new MarqueeRenderer());
   engine.rendering.register(new CornerRadiusRenderer());
   engine.rendering.register(new PathEditRenderer());

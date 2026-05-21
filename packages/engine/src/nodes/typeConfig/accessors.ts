@@ -12,6 +12,7 @@ import type {
   AutoLayoutConfig,
   ComponentSystemConfig,
   CreationConfig,
+  DisplayConfig,
   EditingConfig,
   GeometryConfig,
   HitTestConfig,
@@ -86,6 +87,10 @@ export function getHoverBehavior(
 
 export function getComponentSystemConfig(node: BaseNode): ComponentSystemConfig {
   return NODE_TYPE_CONFIG[node.type].componentSystem;
+}
+
+export function getDisplayConfig(node: BaseNode): DisplayConfig {
+  return NODE_TYPE_CONFIG[node.type].display;
 }
 
 // ── Derived predicates ──────────────────────────────────────────

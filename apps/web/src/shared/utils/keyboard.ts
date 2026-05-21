@@ -27,6 +27,26 @@ export interface KeyCombo {
 const isMac = navigator.platform.startsWith('Mac');
 
 /**
+ * Tag names where keystrokes should be treated as user typing (and global
+ * shortcuts suppressed). Kept as a typed tuple so a `string` mistakenly
+ * compared against won't typecheck.
+ */
+export const TYPING_TAGS = ['INPUT', 'TEXTAREA', 'SELECT'] as const;
+export type TypingTag = typeof TYPING_TAGS[number];
+
+/**
+ * Returns `true` when the active element is a text-entry field — used by
+ * keyboard shortcut handlers to bail out so the user can type freely.
+ * Detects `INPUT` / `TEXTAREA` / `SELECT` plus any `contentEditable` element.
+ */
+export function isTypingInInput(target: EventTarget | null = document.activeElement): boolean {
+  const el = target as Element | null;
+  if (!el || !('tagName' in el)) return false;
+  if ((TYPING_TAGS as readonly string[]).includes(el.tagName)) return true;
+  return (el as HTMLElement).isContentEditable === true;
+}
+
+/**
  * Returns both forms of the pressed key.
  * On macOS, Alt changes `e.key` to a special character (e.g. ⌥+K → 'ż'),
  * so we also expose `codeKey` derived from the physical key (`e.code`).
