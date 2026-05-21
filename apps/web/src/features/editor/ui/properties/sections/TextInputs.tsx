@@ -1,5 +1,4 @@
 import { useMemo } from 'react';
-import { useDraftEditor, type ParseResult } from '@repo/ui-kit/hooks';
 import { useText, MIXED, type TextFieldValue } from '../hooks/useText';
 import { Properties } from '../index';
 import { PropertyInput } from '../inputs';
@@ -16,14 +15,9 @@ import { getActiveTextEditingContext } from '@/features/text-editor/activeContex
 import { setTextAlign } from '@repo/engine/nodes/text/commands';
 import { getCurrentDoc } from '@/features/editor/core/engine/currentDoc';
 import type { BindingTarget } from '@repo/engine/variables';
-import {
-  parseLineHeight,
-  formatLineHeight,
-  parseLetterSpacing,
-  formatLetterSpacing,
-  type LineHeightValue,
-  type LetterSpacingValue,
-} from '@repo/engine/nodes';
+import { MixedNumberInput } from './text/MixedNumberInput';
+import { LineHeightInput } from './text/LineHeightInput';
+import { LetterSpacingInput } from './text/LetterSpacingInput';
 
 const TEXT_DECORATION_OPTIONS = [
   { value: 'none', label: 'None' },
@@ -226,127 +220,5 @@ export function TextInputs({ nodeId }: { nodeId: string }) {
         />
       </Properties.Stack>
     </Properties.Section>
-  );
-}
-
-/** Minimal numeric input rendered when a run-level field is MIXED.
- *  Shows a placeholder; committing calls the provided setter. */
-function MixedNumberInput({
-  label,
-  onCommit,
-}: {
-  label: string;
-  onCommit: (v: number) => void;
-}) {
-  return (
-    <div
-      className="h-7 rounded-md px-2 flex items-center gap-1 text-[11px] text-foreground-secondary"
-      style={{ background: 'var(--panel-input-bg)', border: '0.5px solid rgba(0,0,0,0.03)' }}
-    >
-      {label && <span className="text-foreground-muted shrink-0">{label}</span>}
-      <input
-        type="text"
-        placeholder="Mixed"
-        className="flex-1 min-w-0 bg-transparent border-none focus:outline-none text-right"
-        onBlur={(e) => {
-          const n = parseFloat(e.target.value);
-          if (Number.isFinite(n)) onCommit(n);
-          e.target.value = '';
-        }}
-        onKeyDown={(e) => {
-          if (e.key === 'Enter') {
-            const n = parseFloat(e.currentTarget.value);
-            if (Number.isFinite(n)) onCommit(n);
-            e.currentTarget.value = '';
-            e.currentTarget.blur();
-          }
-          if (e.key === 'Escape') {
-            e.currentTarget.value = '';
-            e.currentTarget.blur();
-          }
-        }}
-      />
-    </div>
-  );
-}
-
-/** Line-height accepts a non-negative number (px), `<n>%` (percent), or the
- *  literal `"auto"`. Parses with a single `useDraftEditor` so transient garbage
- *  (`"1."`, `"1.x"`) doesn't snap the field mid-typing — and so binding detach
- *  fires exactly once on commit instead of per keystroke. When lineHeight is
- *  MIXED, treats it as auto and lets the placeholder carry intent. */
-function LineHeightInput({
-  lineHeight,
-  onCommit,
-}: {
-  lineHeight: TextFieldValue<LineHeightValue>;
-  onCommit: (next: LineHeightValue) => void;
-}) {
-  const isMixed = lineHeight === MIXED;
-  const externalValue: LineHeightValue = isMixed ? { unit: 'auto' } : lineHeight;
-
-  const { bindings } = useDraftEditor<LineHeightValue, LineHeightValue>({
-    external: externalValue,
-    format: (v) => (isMixed ? '' : formatLineHeight(v)),
-    parse: (input): ParseResult<LineHeightValue> => {
-      const parsed = parseLineHeight(input);
-      if (parsed === null) {
-        return { ok: false, error: 'Expected a non-negative number, "<n>%", or "auto"' };
-      }
-      return { ok: true, value: parsed };
-    },
-    onCommit,
-  });
-  return (
-    <input
-      type="text"
-      placeholder={isMixed ? 'Mixed' : 'Line height'}
-      {...bindings}
-      className="flex-1 min-w-0 text-[11px] text-foreground-secondary bg-transparent border-none focus:outline-none"
-    />
-  );
-}
-
-/** Letter-spacing accepts a number (px, negative allowed) or `<n>%` (percent,
- *  negative allowed). Empty input commits as `0 px`. MIXED displays empty
- *  string with "Mixed" placeholder. */
-function LetterSpacingInput({
-  letterSpacing,
-  onCommit,
-}: {
-  letterSpacing: TextFieldValue<LetterSpacingValue>;
-  onCommit: (next: LetterSpacingValue) => void;
-}) {
-  const isMixed = letterSpacing === MIXED;
-  const externalValue: LetterSpacingValue = isMixed
-    ? { unit: 'px', value: 0 }
-    : letterSpacing;
-
-  const { bindings } = useDraftEditor<LetterSpacingValue, LetterSpacingValue>({
-    external: externalValue,
-    format: (v) => (isMixed ? '' : formatLetterSpacing(v)),
-    parse: (input): ParseResult<LetterSpacingValue> => {
-      const parsed = parseLetterSpacing(input);
-      if (parsed === null) {
-        return { ok: false, error: 'Expected a number or "<n>%"' };
-      }
-      return { ok: true, value: parsed };
-    },
-    onCommit,
-  });
-
-  return (
-    <div
-      className="h-7 rounded-md px-2 flex items-center gap-1 text-[11px] text-foreground-secondary"
-      style={{ background: 'var(--panel-input-bg)', border: '0.5px solid rgba(0,0,0,0.03)' }}
-    >
-      <span className="text-foreground-muted shrink-0">Letter</span>
-      <input
-        type="text"
-        placeholder={isMixed ? 'Mixed' : ''}
-        {...bindings}
-        className="flex-1 min-w-0 bg-transparent border-none focus:outline-none text-right"
-      />
-    </div>
   );
 }
