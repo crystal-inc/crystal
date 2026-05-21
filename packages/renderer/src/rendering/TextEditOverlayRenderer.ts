@@ -4,7 +4,7 @@ import { isTextEditable } from '@repo/engine/nodes';
 import { cssToPixi } from '@repo/paint';
 import type { EngineContext } from '../core/EnginePlugin';
 import { BaseRenderer } from './RenderingLayer';
-import { mapPMPosToLayout } from '../shapes/text/layoutPosition';
+import { buildSelectionRects, mapPMPosToLayout } from '../shapes/text/layoutPosition';
 import type { TextLayoutSnapshot } from '../shapes/text/TextShape';
 import { getEffectiveWorldTransform } from '../core/effectiveTransform';
 import type { NodeSyncRenderer } from './NodeSyncRenderer';
@@ -14,6 +14,10 @@ import type { DirtyFlags } from '../types';
 const BLINK_INTERVAL_MS = 530;
 /** On-screen caret width in CSS pixels — pre-multiplied by 1/scale at draw time. */
 const CARET_SCREEN_PX_WIDTH = 1;
+/** Alpha applied to selection-rectangle fills. */
+const SELECTION_FILL_ALPHA = 0.3;
+/** Fallback selection color when the theme provider omits one. */
+const DEFAULT_SELECTION_COLOR = 0x2196f3;
 
 /**
  * UI-layer overlay that draws caret + selection rectangles while a text
@@ -140,7 +144,53 @@ export class TextEditOverlayRenderer extends BaseRenderer {
   }
 
   private drawSelection(): void {
-    // implemented in Task 8
+    // Rebuild from scratch each tick — N is small (one rect per visible line
+    // touched by the range) and the lines/runs change shape under typing.
+    for (const child of this.selectionLayer.removeChildren()) child.destroy();
+
+    const editing = this.context.state.getEditingState();
+    if (editing.selectionStart === null || editing.selectionEnd === null) return;
+    const nodeId = editing.nodeId;
+    if (!nodeId) return;
+
+    const graph = this.context.state.getGraph();
+    const node = graph.getNode(nodeId);
+    if (!isTextEditable(node)) return;
+
+    const nodeSync = this.context.getPlugin<NodeSyncRenderer>('nodeSync');
+    const shape = nodeSync?.getShape(nodeId);
+    const snapshot = readLayoutSnapshot(shape);
+    if (!snapshot) return;
+
+    const rects = buildSelectionRects(
+      editing.selectionStart,
+      editing.selectionEnd,
+      snapshot.layout,
+      snapshot.boxWidth,
+    );
+    if (rects.length === 0) return;
+
+    const viewport = this.context.state.getViewport();
+    const world = getEffectiveWorldTransform(
+      graph,
+      this.context.worldTransformCache,
+      this.context.presence,
+      nodeId,
+    );
+    const theme = this.context.state.getTheme();
+    const colorHex = theme.selectionColor ?? DEFAULT_SELECTION_COLOR;
+
+    const g = new Graphics();
+    for (const r of rects) {
+      // Node-local → screen, mirroring drawCaret's transform so caret + band
+      // never disagree on geometry. Rotated text nodes remain v1-unsupported.
+      const screenX = (world.x + r.x) * viewport.scale + viewport.x;
+      const screenY = (world.y + r.y) * viewport.scale + viewport.y;
+      const screenW = r.width * viewport.scale;
+      const screenH = r.height * viewport.scale;
+      g.rect(screenX, screenY, screenW, screenH).fill({ color: colorHex, alpha: SELECTION_FILL_ALPHA });
+    }
+    this.selectionLayer.addChild(g);
   }
 
   destroy(): void {
