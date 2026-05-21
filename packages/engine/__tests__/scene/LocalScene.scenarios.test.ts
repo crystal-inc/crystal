@@ -6,9 +6,6 @@
  * each test names the BEHAVIOR a consumer of the API would care about, and
  * walks through the relevant combination of API calls end-to-end.
  *
- * Source spec:
- *   docs/superpowers/specs/2026-05-21-localscene-overlay-architecture-design.md
- *
  * Test names describe behavior, not implementation. Size-of-internal-Map
  * assertions are used only as sanity checks alongside the behavioral
  * assertion they corroborate.
@@ -194,12 +191,11 @@ describe('Scenario: hierarchy combinations of real and ghost nodes', () => {
   });
 
   it('a ghost parent placed under a hidden real grandparent is still walkable as a subtree — hide affects only the parent itself', () => {
-    // Note: the spec says hide makes a real node "skipped by renderer"; the
-    // overlay still records the ghost's parentId. getEffectiveChildEntries
-    // of a hidden parent returns empty per the §Edge-cases table — but only
-    // because the renderer wouldn't walk into a node it won't paint. The
-    // ghost subtree below the hidden parent is preserved by LocalScene and
-    // would reappear on unhide().
+    // Hide makes a real node skipped by the renderer; the overlay still
+    // records ghost parentIds underneath. getEffectiveChildEntries of a
+    // hidden parent returns empty because the renderer wouldn't walk into a
+    // node it won't paint. The ghost subtree below the hidden parent is
+    // preserved by LocalScene and reappears on unhide().
     const graph = createStandaloneSceneGraph();
     const grandparent = createNode('frame');
     graph.addNode(grandparent);
@@ -560,11 +556,11 @@ describe('Scenario: z-order and merge resolution among siblings', () => {
   });
 
   it('under a GHOST parent, ghost children and reparented-in reals all sort by their effective indices', () => {
-    // Per spec: `reparent(realId, ghostParentId)` requires the parent to be a
-    // ghost. So the only way "ghost children + reparented reals" can sit
-    // under the same parent is under a GHOST container. (Real parents can
-    // mix plain reals + hidden / overridden / reordered reals + ghost
-    // children, but never reparented-in reals.)
+    // `reparent(realId, ghostParentId)` requires the parent to be a ghost.
+    // So the only way "ghost children + reparented reals" can sit under the
+    // same parent is under a GHOST container. (Real parents can mix plain
+    // reals + hidden / overridden / reordered reals + ghost children, but
+    // never reparented-in reals.)
     const graph = createStandaloneSceneGraph();
     const elsewhere = createNode('frame');
     const reparentedA = createNode('rect');
@@ -910,10 +906,10 @@ describe('Scenario: subscriber semantics — when, how often, and with what isol
 });
 
 // ───────────────────────────────────────────────────────────────────────────
-// Scenario family 8 — Edge cases from spec §Edge cases table
+// Scenario family 8 — Edge cases
 // ───────────────────────────────────────────────────────────────────────────
 
-describe('Scenario: edge cases — explicit semantics per spec table', () => {
+describe('Scenario: edge cases — explicit semantics', () => {
   it('addNode with an unknown parentId accepts the ghost — it becomes addressable but rendered as an orphan', () => {
     const graph = createStandaloneSceneGraph();
     const local = new LocalScene(graph);
@@ -1009,10 +1005,9 @@ describe('Scenario: edge cases — explicit semantics per spec table', () => {
     expect(fires).not.toHaveBeenCalled();
   });
 
-  // Per spec §Orthogonality rule #2, "reparented wins over reordered" —
-  // call order does not matter. Reorder and reparent indices live in
-  // separate maps so that a reorder call after a reparent cannot clobber
-  // the reparent's index.
+  // Reparent always wins over reorder — call order does not matter. Reorder
+  // and reparent indices live in separate maps so a reorder call after a
+  // reparent cannot clobber the reparent's index.
   it('reorder on a reparented real is RECORDED but IGNORED by the merger regardless of call order', () => {
     const graph = createStandaloneSceneGraph();
     const oldParent = createNode('frame');
@@ -1023,8 +1018,8 @@ describe('Scenario: edge cases — explicit semantics per spec table', () => {
     const local = new LocalScene(graph);
     const ghostParent = createNode('frame');
     local.addNode(ghostParent, null);
-    // Reparent first with its own index, then reorder afterwards. Per spec
-    // the reorder MUST be ignored (the reparent's index wins).
+    // Reparent first with its own index, then reorder afterwards. The reorder
+    // MUST be ignored (the reparent's index wins).
     local.reparent(real.id, ghostParent.id, 'a0');
     local.reorder(real.id, 'ZZZZ');
 
@@ -1033,9 +1028,8 @@ describe('Scenario: edge cases — explicit semantics per spec table', () => {
     expect(entry?.index).toBe('a0');
   });
 
-  // Per spec §Edge-cases table: calling getEffectiveChildEntries on a
-  // hidden parent returns an empty array — a hidden node's whole subtree
-  // is dark to the renderer.
+  // Calling getEffectiveChildEntries on a hidden parent returns an empty
+  // array — a hidden node's whole subtree is dark to the renderer.
   it('getEffectiveChildEntries on a HIDDEN parent returns an empty array — the subtree of a hidden node is dark', () => {
     const graph = createStandaloneSceneGraph();
     const parent = createNode('frame');
@@ -1045,7 +1039,6 @@ describe('Scenario: edge cases — explicit semantics per spec table', () => {
 
     const local = new LocalScene(graph);
     local.hide(parent.id);
-    // Per §Edge-cases table: returns empty array
     expect(local.getEffectiveChildEntries(parent.id)).toEqual([]);
   });
 

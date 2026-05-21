@@ -34,7 +34,7 @@ export interface LocalSceneSize {
 
 /**
  * Ephemeral overlay scene — sits alongside the canonical SceneGraph without
- * ever mutating it. See spec: docs/superpowers/specs/2026-05-21-localscene-overlay-architecture-design.md
+ * ever mutating it.
  */
 export class LocalScene {
   private readonly ghosts = new Map<NodeId, BaseNode>();
@@ -42,10 +42,9 @@ export class LocalScene {
   private readonly overrides = new Map<NodeId, Partial<NodeComponents>>();
   private readonly hidden = new Set<NodeId>();
   /**
-   * Indices owned by ghost adds and reparent claims. Per spec §Orthogonality
-   * rule #2 ("reparented wins over reordered"), reorder MUST NOT write here —
-   * standalone reorders live in `reorderIndices` so they can never clobber a
-   * reparent's index.
+   * Indices owned by ghost adds and reparent claims. Reorder MUST NOT write
+   * here — standalone reorders live in `reorderIndices` so they can never
+   * clobber a reparent's index (reparent always wins over reorder).
    */
   private readonly indices = new Map<NodeId, string>();
   /** Indices owned exclusively by standalone reorder calls. */
@@ -59,7 +58,7 @@ export class LocalScene {
     this.mainScene = mainScene;
   }
 
-  // ─── 1. Ghost CRUD ────────────────────────────────────────────────────────
+  // ─── Ghost CRUD ───────────────────────────────────────────────────────────
 
   addNode(ghost: BaseNode, parentId: NodeId | null, index?: string): void {
     // Store the node as-is when parentId already matches; otherwise create a
@@ -117,7 +116,7 @@ export class LocalScene {
     return this.ghosts.keys();
   }
 
-  // ─── 2. Reparent ─────────────────────────────────────────────────────────
+  // ─── Reparent ────────────────────────────────────────────────────────────
 
   reparent(realId: NodeId, ghostParentId: NodeId, index?: string): void {
     if (!this.ghosts.has(ghostParentId)) {
@@ -143,7 +142,7 @@ export class LocalScene {
     return this.reparents.keys();
   }
 
-  // ─── 3. Override ─────────────────────────────────────────────────────────
+  // ─── Override ────────────────────────────────────────────────────────────
 
   override(realId: NodeId, patch: LocalSceneComponentPatch): void {
     if (this.mainScene.getNode(realId) === undefined) return;
@@ -168,7 +167,7 @@ export class LocalScene {
     return this.overrides.keys();
   }
 
-  // ─── 4. Hide ─────────────────────────────────────────────────────────────
+  // ─── Hide ────────────────────────────────────────────────────────────────
 
   hide(realId: NodeId): void {
     if (this.ghosts.has(realId)) return; // hide only applies to reals
@@ -191,13 +190,13 @@ export class LocalScene {
     return this.hidden.values();
   }
 
-  // ─── 5. Reorder ──────────────────────────────────────────────────────────
+  // ─── Reorder ─────────────────────────────────────────────────────────────
 
   reorder(realId: NodeId, index: string): void {
     if (this.mainScene.getNode(realId) === undefined) return;
     // Reorder owns its OWN index map — never write to `this.indices` because
-    // that would clobber a concurrent reparent claim (spec §Orthogonality
-    // rule #2: reparented wins over reordered, regardless of call order).
+    // that would clobber a concurrent reparent claim (reparent always wins
+    // over reorder, regardless of call order).
     this.reorderIndices.set(realId, index);
     this.standaloneReorders.add(realId);
     this.notify();
@@ -280,10 +279,9 @@ export class LocalScene {
         .map((e) => ({ id: e.id, index: e.index, node: this.mainScene.getNode(e.id)! }));
     }
 
-    // Hidden parent → empty subtree. A hidden node doesn't render, and per
-    // spec §Edge-cases its descendants are dark to the renderer too. Ghost
-    // parents can't be hidden (`hide` is real-only), so we only need to
-    // guard the real-parent case.
+    // Hidden parent → empty subtree. A hidden node doesn't render and its
+    // descendants are dark to the renderer too. Ghost parents can't be hidden
+    // (`hide` is real-only), so we only need to guard the real-parent case.
     if (parentId !== null && this.hidden.has(parentId)) {
       return [];
     }

@@ -179,14 +179,6 @@ export class NodeSyncRenderer extends BaseRenderer {
   }
 
   /**
-   * Fast path: update only the specific dirty shapes without full tree reconciliation.
-   *
-   * Invariant: this method is only called when dirty.nodes does NOT contain '__all__'.
-   * Structural changes (add/remove/move/reparent/page switch) always produce '__all__',
-   * which routes to syncAll() instead. Therefore this method can safely assume that
-   * every dirty node ID already has a corresponding shape in the active page group.
-   */
-  /**
    * Fast path: reconcile only the dirty ids without a full tree sync.
    *
    * Handles three per-id cases:
@@ -242,9 +234,9 @@ export class NodeSyncRenderer extends BaseRenderer {
    * (the clipped region). Falls back to the frame's own container if the
    * parent shape hasn't registered a child container yet.
    *
-   * The effective parent is read from `localScene` when present so AI
-   * preview reparents land under their ghost parent during rendering
-   * without mutating the SceneGraph.
+   * The effective parent is read from `localScene` when present so overlay
+   * reparents land under their ghost parent during rendering without
+   * mutating the SceneGraph.
    */
   private expectedParentContainer(node: BaseNode, group: PageGroup): Container {
     const effectiveParentId =

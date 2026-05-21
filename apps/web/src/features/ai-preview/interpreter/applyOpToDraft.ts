@@ -25,10 +25,9 @@ function patchOpacity(node: BaseNode, alpha: number): BaseNode {
  * Dispatches an AI-bridge Operation into LocalScene as ghost nodes and records
  * each ghost id in DraftScene for telemetry / accept-flow cleanup.
  *
- * v1 AI integration scope: autocomplete-style inserts that produce new ghost
- * nodes. Ops that mutate existing real nodes (variable overrides, auto-layout
- * toggles, detachInstance) are intentionally out of scope and produce a
- * console.warn — the v1 autocomplete flow never emits them.
+ * Current scope: autocomplete-style inserts that produce new ghost nodes. Ops
+ * that mutate existing real nodes (variable overrides, auto-layout toggles,
+ * detachInstance) are out of scope here and produce a console.warn.
  */
 export function applyOpToDraft(
   op: Operation,
@@ -126,12 +125,12 @@ export function applyOpToDraft(
 
     case 'moveNode': {
       // moveNode to a ghost parent would use localScene.reparent; moving to a
-      // real parent is a real mutation — out of scope for v1.
-      console.warn('[ai-preview] applyOpToDraft: moveNode is out of scope for v1 autocomplete', op.input);
+      // real parent is a real mutation — out of scope for the preview overlay.
+      console.warn('[ai-preview] applyOpToDraft: moveNode is out of scope', op.input);
       return;
     }
 
-    // ── Group C: real-node overrides — out of scope for v1 ────────────────
+    // ── Group C: real-node overrides — out of scope here ──────────────────
 
     case 'detachInstance':
     case 'applyAutoLayout':
@@ -139,15 +138,14 @@ export function applyOpToDraft(
     case 'toggleAutoLayout':
     case 'applyVariable':
     case 'clearVariableBinding':
-      console.warn('[ai-preview] applyOpToDraft skipped out-of-scope op kind for v1', op.kind);
+      console.warn('[ai-preview] applyOpToDraft skipped out-of-scope op kind', op.kind);
       return;
 
-    // ── Group D: lock ops — intentionally no-op in v1 ────────────────────
+    // ── Group D: lock ops — no visual representation, intentional no-op ──
 
     case 'setEscapeLock':
     case 'setEnterLock':
     case 'clearLocks':
-      // No visual representation in v1; no-op is correct.
       return;
 
     default: {

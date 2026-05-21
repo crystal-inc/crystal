@@ -1,7 +1,6 @@
 /**
  * Tracks which ghost ids belong to the current AI preview cycle.
  * Used by telemetry + accept flow to know what was proposed.
- * Cleanup cascade now lives in LocalScene.handleRealNodeRemoved.
  */
 export class DraftScene {
   private readonly ghosts = new Set<string>();
