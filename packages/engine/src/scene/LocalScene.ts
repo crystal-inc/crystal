@@ -51,20 +51,24 @@ export class LocalScene {
 
   removeNode(id: NodeId): void {
     if (this.ghosts.has(id)) {
-      // Cascade-delete descendant ghosts first
-      for (const candidate of [...this.ghosts.values()]) {
-        if (candidate.parentId === id) this.removeNode(candidate.id);
-      }
-      // Release any reparent claims whose parent was this ghost
-      for (const [realId, ghostParentId] of [...this.reparents]) {
-        if (ghostParentId === id) {
-          this.reparents.delete(realId);
-          this.indices.delete(realId);
+      // Coalesce so the cascade emits exactly one subscriber notification
+      // regardless of how many descendant ghosts / claimed reparents go with it.
+      this.coalesce(() => {
+        // Cascade-delete descendant ghosts first
+        for (const candidate of [...this.ghosts.values()]) {
+          if (candidate.parentId === id) this.removeNode(candidate.id);
         }
-      }
-      this.ghosts.delete(id);
-      this.indices.delete(id);
-      this.notify();
+        // Release any reparent claims whose parent was this ghost
+        for (const [realId, ghostParentId] of [...this.reparents]) {
+          if (ghostParentId === id) {
+            this.reparents.delete(realId);
+            this.indices.delete(realId);
+          }
+        }
+        this.ghosts.delete(id);
+        this.indices.delete(id);
+        this.notify();
+      });
       return;
     }
     // Real id branch — release any overlay state keyed on it
@@ -218,7 +222,7 @@ export class LocalScene {
   // ─── Queries — renderer-facing (effective view) ──────────────────────────
 
   getEffectiveNode(id: NodeId): BaseNode | undefined {
-    if (!this.enabled) return this.mainScene.getNode(id) ?? undefined;
+    if (!this.enabled) return this.mainScene.getNode(id);
     const ghost = this.ghosts.get(id);
     if (ghost) return ghost;
     if (this.hidden.has(id)) return undefined;
@@ -319,9 +323,9 @@ export class LocalScene {
 
   // ─── Lifecycle ─────────────────────────────────────────────────────────────
 
-  setEnabled(visible: boolean): void {
-    if (this.enabled === visible) return;
-    this.enabled = visible;
+  setEnabled(enabled: boolean): void {
+    if (this.enabled === enabled) return;
+    this.enabled = enabled;
     this.notify();
   }
 
@@ -343,18 +347,22 @@ export class LocalScene {
 
   handleRealNodeRemoved(realId: NodeId): void {
     this.coalesce(() => {
-      if (this.reparents.delete(realId)) this.dirtyDuringSuspend = true;
-      if (this.overrides.delete(realId)) this.dirtyDuringSuspend = true;
-      if (this.hidden.delete(realId)) this.dirtyDuringSuspend = true;
-      if (this.standaloneReorders.delete(realId)) this.dirtyDuringSuspend = true;
-      if (this.indices.delete(realId)) this.dirtyDuringSuspend = true;
+      let touched = false;
+      if (this.reparents.delete(realId)) touched = true;
+      if (this.overrides.delete(realId)) touched = true;
+      if (this.hidden.delete(realId)) touched = true;
+      if (this.standaloneReorders.delete(realId)) touched = true;
+      if (this.indices.delete(realId)) touched = true;
       // Cascade-delete ghosts whose parentId was the removed real
       for (const ghost of [...this.ghosts.values()]) {
         if (ghost.parentId === realId) {
           this.removeNode(ghost.id);
-          this.dirtyDuringSuspend = true;
+          touched = true;
         }
       }
+      // Route through notify() so the suspend bookkeeping coalesces correctly
+      // (one subscriber notification on coalesce-end regardless of cascade size).
+      if (touched) this.notify();
     });
   }
 }

@@ -334,7 +334,7 @@ export class NodeSyncRenderer extends BaseRenderer {
    * RemotePresenceRenderer plugin and are intentionally ignored here so
    * this renderer stays a single-user view of the document.
    */
-  private getEffectiveNode(node: BaseNode): BaseNode {
+  private applyPresenceOverride(node: BaseNode): BaseNode {
     const override = this.context.presence.getLocalPresence()?.overrides.get(node.id);
     if (!override) return node;
     return this.applyOverride(node, override);
@@ -349,7 +349,7 @@ export class NodeSyncRenderer extends BaseRenderer {
   private getEffectiveNodeForRender(node: BaseNode): BaseNode {
     const fromLocal = this.context.localScene?.getEffectiveNode(node.id);
     const base = fromLocal ?? node;
-    return this.getEffectiveNode(base);
+    return this.applyPresenceOverride(base);
   }
 
   private applyOverride(node: BaseNode, override: NodeTransformOverride): BaseNode {
