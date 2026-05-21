@@ -81,6 +81,32 @@ export class LocalScene {
     return this.ghosts.keys();
   }
 
+  // ─── 2. Reparent ─────────────────────────────────────────────────────────
+
+  reparent(realId: NodeId, ghostParentId: NodeId, index?: string): void {
+    if (!this.ghosts.has(ghostParentId)) {
+      throw new Error(`LocalScene.reparent: unknown ghost parent '${ghostParentId}'`);
+    }
+    if (this.mainScene.getNode(realId) === undefined) return; // unknown real → no-op
+    this.reparents.set(realId, ghostParentId);
+    if (index !== undefined) this.indices.set(realId, index);
+    this.notify();
+  }
+
+  releaseReparent(realId: NodeId): void {
+    if (!this.reparents.delete(realId)) return;
+    this.indices.delete(realId);
+    this.notify();
+  }
+
+  isReparented(realId: NodeId): boolean {
+    return this.reparents.has(realId);
+  }
+
+  reparentedIds(): IterableIterator<NodeId> {
+    return this.reparents.keys();
+  }
+
   private notify(): void {
     for (const cb of this.subscribers) {
       try { cb(); } catch (e) { console.error('[LocalScene] subscriber threw', e); }
