@@ -9,7 +9,57 @@ import {
   narrowPaint,
 } from '../narrowing';
 import { applyMarkToYFragment, applyParagraphAttrToYFragment } from '../../nodes/text/markOps';
-import { TEXT_FIELD_SCHEMA } from './textFields';
+import type { LineHeightValue, LetterSpacingValue } from '../../nodes/text/schema';
+import { TEXT_FIELD_SCHEMA, type UnitKind } from './textFields';
+
+/**
+ * Convert a parsed literal into the tagged-union shape the text-mark schema
+ * stores for `lineHeight` / `letterSpacing` (and any future
+ * `{ unit, value? }` mark). The supported `units` come from
+ * `TEXT_FIELD_SCHEMA[field].units` so the function never invents a unit the
+ * field doesn't declare — e.g. a `letterSpacing` write never produces
+ * `{ unit: 'auto' }` because letterSpacing doesn't list `'auto'` in its
+ * units.
+ *
+ * Today the literal's unit is often `'px'` even when the variable's
+ * original source was `'120%'` or `'auto'`, because `variableStore.resolve`
+ * → `literalToResolvedValue` → `narrowDimension` collapses dimensions to a
+ * single px-normalized number before the apply path constructs a fresh
+ * `{ type: 'dimension', value, unit: 'px' }` via `resolvedValueToParsedLiteral`.
+ * The mark therefore lands with the correct SHAPE (so the renderer reads
+ * `value.unit` without falling through to NaN math) but the unit tag is
+ * `'px'` and the value is the px-normalized number — bound `120%` renders
+ * as `1.2px`, not `120%` of fontSize.
+ *
+ * Restoring full unit fidelity needs the apply path to bypass the
+ * resolved-value roundtrip and pass the unit-preserving literal directly —
+ * see the matching TODO on `ResolvedTypographyValue.lineHeight` in
+ * `../types.ts`.
+ */
+function narrowToTaggedDimension(
+  literal: ParsedLiteral,
+  baseFontSize: number,
+  units: readonly UnitKind[],
+): LineHeightValue | LetterSpacingValue {
+  if (literal.type === 'string' && literal.value === 'auto' && units.includes('auto')) {
+    return { unit: 'auto' };
+  }
+  if (literal.type === 'dimension') {
+    if (literal.unit === '%' && units.includes('percent')) {
+      return { unit: 'percent', value: literal.value };
+    }
+    if ((literal.unit === 'rem' || literal.unit === 'em') && units.includes('px')) {
+      return { unit: 'px', value: literal.value * baseFontSize };
+    }
+    if (units.includes('px')) {
+      return { unit: 'px', value: literal.value };
+    }
+  }
+  // Fallback — preserves the shape contract even when the literal can't be
+  // narrowed cleanly. Prefer auto when supported (matches lineHeight's
+  // sensible default); otherwise zero px (letterSpacing's default).
+  return units.includes('auto') ? { unit: 'auto' } : { unit: 'px', value: 0 };
+}
 
 /**
  * Write a resolved variable value into the node property addressed by
@@ -129,18 +179,26 @@ export function writeResolvedValue(
     case 'text': {
       if (!hasComponent(node, 'text')) break;
 
-      // Numeric / boolean / string narrowing — produces the final value to
-      // write, regardless of where it lands in the PM model.
+      const meta = TEXT_FIELD_SCHEMA[target.field as keyof typeof TEXT_FIELD_SCHEMA];
+      if (!meta) break; // unknown field — skip
+
+      // Fields whose mark schema stores a tagged-unit object (lineHeight,
+      // letterSpacing) build their value via `narrowToTaggedDimension` so
+      // the mark holds the `{ unit, value? }` shape the renderer expects.
+      // Scalar fields (fontSize, fontWeight, fontFamily, …) narrow
+      // straight to string|number.
       //
-      // TODO(typography-tagged-units): `lineHeight` and `letterSpacing` marks
-      // expect a tagged union (`{ unit, value? }`), not a plain number.
-      // `narrowDimension` below collapses `%` to a fraction and drops the
-      // unit tag, so a bound `lineHeight: '120%'` lands in the mark as `1.2`
-      // and the renderer falls through to NaN. See the matching TODO on
-      // `ResolvedTypographyValue.lineHeight` in `../types.ts` for the fix
-      // sketch.
-      let fieldValue: string | number;
-      if (literal.type === 'dimension') {
+      // TODO(typography-tagged-units): the literal at this point has unit
+      // info collapsed to `'px'` by the resolved-value roundtrip in the
+      // apply path — bound `120%` ends up as `1.2px`, not `120% of
+      // fontSize`. Shape is correct (renderer reads `value.unit`), value
+      // fidelity for percent/auto needs the apply path to bypass the
+      // roundtrip. See `ResolvedTypographyValue.lineHeight` in `../types.ts`.
+      const units = 'units' in meta ? meta.units : undefined;
+      let fieldValue: string | number | LineHeightValue | LetterSpacingValue;
+      if (units) {
+        fieldValue = narrowToTaggedDimension(literal, baseFontSize, units);
+      } else if (literal.type === 'dimension') {
         fieldValue = narrowNumber(literal, baseFontSize);
       } else if (literal.type === 'fontWeight') {
         fieldValue = literal.value;
@@ -151,9 +209,6 @@ export function writeResolvedValue(
       } else {
         fieldValue = String(literal);
       }
-
-      const meta = TEXT_FIELD_SCHEMA[target.field as keyof typeof TEXT_FIELD_SCHEMA];
-      if (!meta) break; // unknown field — skip
 
       const fragment = node.components.text.doc;
       switch (meta.storage) {
