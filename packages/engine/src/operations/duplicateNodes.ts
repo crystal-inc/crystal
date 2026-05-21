@@ -2,6 +2,7 @@ import type { SceneGraphLike } from '../scene/SceneGraphLike';
 import type { BaseNode } from '../nodes/types';
 import { createNode } from '../nodes/factory';
 import { deepCloneSubtree, isComponentSetVariant } from '../scene/componentHelpers';
+import { getWorldTransform, getParentWorldOffset } from '../geometry';
 
 /**
  * Duplicate one or more nodes in the scene.
@@ -37,14 +38,28 @@ export function duplicateNodes(graph: SceneGraphLike, nodeIds: readonly string[]
 function duplicateVariantAsInstance(graph: SceneGraphLike, variant: BaseNode): string | null {
   const setId = variant.parentId;
   if (!setId) return null;
-  const t = variant.components.transform;
-  const instance = createNode('frame', {
-    transform: { x: t.x, y: t.y, width: t.width, height: t.height, rotation: t.rotation },
-    instance: { mainComponentId: setId, activeVariantId: variant.id },
-  });
-  // Place the instance as sibling of the ComponentSet (child of set's parent)
   const setNode = graph.getNode(setId);
   const targetParentId = setNode?.parentId ?? null;
+
+  // Variant's local transform is relative to its ComponentSet, but the new
+  // instance is parented as a sibling of the ComponentSet — a different
+  // coordinate space. Convert the variant's world position into the target
+  // parent's space so the instance appears at the source variant's world
+  // position (mirrors `moveNodePreservingWorldPosition` semantics).
+  const variantWorld = getWorldTransform(graph, variant.id);
+  const targetParentOffset = getParentWorldOffset(graph, targetParentId);
+
+  const t = variant.components.transform;
+  const instance = createNode('frame', {
+    transform: {
+      x: variantWorld.x - targetParentOffset.x,
+      y: variantWorld.y - targetParentOffset.y,
+      width: t.width,
+      height: t.height,
+      rotation: t.rotation,
+    },
+    instance: { mainComponentId: setId, activeVariantId: variant.id },
+  });
   graph.addNode({ ...instance, parentId: targetParentId }, targetParentId);
   return instance.id;
 }
