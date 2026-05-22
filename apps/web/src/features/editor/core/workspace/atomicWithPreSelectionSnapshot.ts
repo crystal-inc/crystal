@@ -1,4 +1,4 @@
-import type { WorkspaceDoc } from '@repo/workspace';
+import { atomicWithStackItemMeta, type WorkspaceDoc } from '@repo/workspace';
 import {
   SELECTION_KEY,
   SKIP_GLOBAL_SELECTION_KEY,
@@ -6,48 +6,46 @@ import {
 } from '@/features/editor/core/workspace/selectionSnapshot';
 
 /**
- * Run a `doc.atomic(label, fn)` and stamp the resulting stack item's
- * selection-sidecar meta with a pre-write snapshot.
+ * Selection-aware specialization of `atomicWithStackItemMeta`. Stamps a
+ * caller-supplied PRE-write selection snapshot onto the atomic's undo
+ * stack item, AND raises `SKIP_GLOBAL_SELECTION_KEY` so the global
+ * sidecar (`useUndoSelectionSidecar`) skips its default POST-write
+ * capture.
  *
- * Why this exists: the global `useUndoSelectionSidecar` writes CURRENT
- * (post-write) selection on `stack-item-added`. That's correct for the
- * majority of operations where pre and post selection are identical, but
- * wrong for atomics that themselves change selection — undoing them must
- * roll selection back to the PRE-write moment (Figma-style undo of "exit
- * editing + delete empty text" → restore selection to the deleted node).
+ * Use when an atomic's pre- and post-write `selectedIds` differ AND
+ * undoing should restore the PRE-write state. Concrete pattern: surface
+ * code calls `exitEditing()` (sync Zustand flip + microtask atomic) and
+ * THEN updates selection from a downstream click handler — the
+ * post-write snapshot would land on the click target instead of the
+ * original editing target. Stamping pre-state means Cmd+Z lands
+ * selection back on the editing target (Figma-style undo of
+ * delete-empty-text).
  *
- * Coordination with the global sidecar is data-driven, not order-dependent.
- * Our listener stamps:
- *   1. `SKIP_GLOBAL_SELECTION_KEY = true` — the global sidecar reads this
- *      and skips its default POST-state capture.
- *   2. `SELECTION_KEY = preState` — our pre-write snapshot.
- * Regardless of which listener fires first, the final meta state is
- * `{ skipGlobal: true, selectionSnapshot: preState }` — the global sidecar
- * never overwrites because it explicitly bails on the skip flag.
- *
- * Safety belt: `finally { off() }` covers the case where the atomic body
- * produced no tracked Yjs writes, so no `stack-item-added` ever fired and
- * the one-shot listener didn't self-unsubscribe. Without the finally the
- * listener would leak and stamp the NEXT atomic's stack item with stale
- * pre-state.
+ * Other future use cases (not yet wired):
+ *   - "Delete selection" atomic — pre-state selectedIds, so undo
+ *     re-selects the restored nodes.
+ *   - "Wrap in frame/section" — selection jumps to the wrapper post-
+ *     write; pre-state should restore selection to the wrapped children.
+ *   - "Unwrap/ungroup" — symmetric: pre-state restores selection to the
+ *     container, not the promoted children.
+ *   - "Create via tool" — pre-state restores whatever was selected
+ *     before the create.
+ *   - "Duplicate" — pre-state restores selection to the originals,
+ *     not the clones.
  */
-export async function atomicWithPreSelectionSnapshot<T>(
+export function atomicWithPreSelectionSnapshot<T>(
   doc: WorkspaceDoc,
   label: string,
   preState: SelectionSnapshot,
   fn: () => T | Promise<T>,
 ): Promise<T> {
-  let didStamp = false;
-  const off = doc.undo.on('stack-item-added', (event) => {
-    if (didStamp) return;
-    didStamp = true;
-    event.stackItem.meta.set(SKIP_GLOBAL_SELECTION_KEY, true);
-    event.stackItem.meta.set(SELECTION_KEY, preState);
-    off();
-  });
-  try {
-    return await doc.atomic(label, fn);
-  } finally {
-    off();
-  }
+  return atomicWithStackItemMeta(
+    doc,
+    label,
+    (meta) => {
+      meta.set(SKIP_GLOBAL_SELECTION_KEY, true);
+      meta.set(SELECTION_KEY, preState);
+    },
+    fn,
+  );
 }
