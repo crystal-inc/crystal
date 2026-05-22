@@ -48,4 +48,13 @@ describe('wrap.ts glyphAdvances', () => {
       expect(layout.lines[0].runs[0].glyphAdvances).toEqual([]);
     }
   });
+
+  it('cumulative advance equals total run inlineSize (incremental measureText consistency)', () => {
+    const layout = layoutTextDoc(
+      makeFragmentFromPlainText('helloWorld'),
+      NO_WRAP_OPTS,
+    );
+    const run = layout.lines[0]!.runs[0]!;
+    expect(run.glyphAdvances[run.glyphAdvances.length - 1]).toBeCloseTo(run.inlineSize, 0);
+  });
 });
