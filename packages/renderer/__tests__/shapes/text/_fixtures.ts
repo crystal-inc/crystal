@@ -24,8 +24,11 @@ export function makeFragmentFromPlainText(
 ): Y.XmlFragment {
   const ydoc = new Y.Doc();
   const fragment = ydoc.get('t', Y.XmlFragment);
+  // ProseMirror disallows text(''), so an empty caret paragraph has no
+  // text children. Mirrors the empty-doc state the editor produces.
+  const paragraphContent = text.length === 0 ? [] : [textSchema.text(text)];
   const docNode = textSchema.nodes.doc!.create(null, [
-    textSchema.nodes.paragraph!.create(paragraphAttrs ?? null, textSchema.text(text)),
+    textSchema.nodes.paragraph!.create(paragraphAttrs ?? null, paragraphContent),
   ]);
   prosemirrorJSONToYXmlFragment(textSchema, docNode.toJSON(), fragment);
   return fragment;

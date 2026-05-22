@@ -216,7 +216,23 @@ function buildRunsFromGlyphs(glyphs: PendingGlyph[], sourceRuns: UnwrappedRun[])
     const lastGlyph = sliced[sliced.length - 1]!;
     const lastCharEndIndex = lastGlyph.charIndex + lastGlyph.text.length;
     setFont(ctx, source);
-    const measuredWidth = measureRunWidth(ctx, text, source.letterSpacing);
+    // Build per-grapheme cumulative advances. One measureText call per
+    // grapheme — for typical runs (≤100 graphemes) the cost is microseconds.
+    // The last advance becomes the run's inlineSize/width, guaranteeing
+    // agreement between glyphAdvances[last] and inlineSize.
+    const graphemeStarts = graphemeBoundaries(text);
+    const glyphAdvances: number[] = [];
+    for (let g = 0; g < graphemeStarts.length; g++) {
+      const end = g + 1 < graphemeStarts.length
+        ? graphemeStarts[g + 1]!
+        : text.length;
+      const slice = text.slice(0, end);
+      const advance = ctx.measureText(slice).width + g * source.letterSpacing;
+      glyphAdvances.push(advance);
+    }
+    const measuredWidth = graphemeStarts.length === 0
+      ? 0
+      : glyphAdvances[glyphAdvances.length - 1]!;
     out.push({
       text,
       fontSize: source.fontSize,
@@ -239,8 +255,8 @@ function buildRunsFromGlyphs(glyphs: PendingGlyph[], sourceRuns: UnwrappedRun[])
       pmEnd: source.pmStart + lastCharEndIndex,
       inlineSize: measuredWidth,
       blockSize: source.lineHeightPx,
-      glyphAdvances: [],
-      graphemeToCodeUnit: graphemeBoundaries(text),
+      glyphAdvances,
+      graphemeToCodeUnit: graphemeStarts,
       sourceText: text,
       graphemeToSourceCodeUnit: [],
       direction: 'ltr' as const,
