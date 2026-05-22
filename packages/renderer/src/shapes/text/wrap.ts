@@ -183,14 +183,6 @@ export function wrapRunsIntoLines(
 
   for (let runIdx = 0; runIdx < runs.length; runIdx++) {
     const run = runs[runIdx]!;
-    // TODO(text/wrap): textCase transforms that change glyph count (e.g.
-    // 'ß' → 'SS' under 'upper'/'small-caps') desync charIndex from source-text
-    // positions, so pmStart + charIndex on the resulting LayoutRun overshoots
-    // the source PM range. Width measurement throughout the layout pipeline
-    // also operates on transformed text — a proper fix needs to plumb
-    // source ↔ transformed index maps. Tracked by the pinning test in
-    // `__tests__/shapes/text/layout.test.ts` ("textCase upper grows ß → SS —
-    // known issue, pmEnd overshoots").
     const runSourceMap = buildRunSourceMap(run.text, run.textCase);
     sourceMaps[runIdx] = runSourceMap;
     const transformedText = runSourceMap.transformedText;
@@ -367,8 +359,13 @@ function buildRunsFromGlyphs(
       textDecorationColor: source.textDecorationColor,
       textDecorationSkipInk: source.textDecorationSkipInk,
       hyperlink: source.hyperlink,
-      pmStart: source.pmStart + firstCharIndex,
-      pmEnd: source.pmStart + lastCharEndIndex,
+      // pm* are in SOURCE document code units, NOT transformed text code
+      // units. firstCharIndex / lastCharEndIndex index into the transformed
+      // text; we route them through `transformedToSource` so length-changing
+      // textCase transforms ('ß' → 'SS') don't make pmEnd overshoot the
+      // actual source PM range.
+      pmStart: source.pmStart + srcStart,
+      pmEnd: source.pmStart + srcEnd,
       inlineSize: measuredWidth,
       blockSize: source.lineHeightPx,
       glyphAdvances,
