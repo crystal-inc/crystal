@@ -1,8 +1,21 @@
 import { createNode, hasComponent, type BaseNode, type NodeType, type NodeComponents } from '@repo/engine/nodes';
-import { deepCloneSubtree, findFrameAtPoint, indexBetween, type LocalScene, type SceneGraphLike } from '@repo/engine/scene';
-import { getParentWorldOffset } from '@repo/engine/geometry';
+import { deepCloneSubtree, indexBetween, resolveDropPoint, type LocalScene, type SceneGraphLike } from '@repo/engine/scene';
 import type { TransformComponent } from '@repo/engine/nodes';
 import type { Operation } from './types';
+
+/**
+ * Effective node lookup — checks ghosts first, then the real scene. Lets
+ * an op that references a previously-staged ghost (e.g. addVariant on a
+ * ghost componentSet from an earlier batch) resolve correctly. Falls back
+ * to mainScene for committed nodes.
+ */
+function getEffectiveNode(
+  localScene: LocalScene,
+  mainScene: SceneGraphLike,
+  id: string,
+): BaseNode | undefined {
+  return localScene.getNode(id) ?? mainScene.getNode(id);
+}
 
 /**
  * Reduces the appearance opacity of a ghost node so it reads as a preview.
@@ -63,10 +76,12 @@ export function applyOpToLocalScene(
     }
 
     case 'addVariant': {
-      const set = mainScene.getNode(op.input.setId);
+      // Resolve through ghost-or-real so addVariant can target a ghost
+      // componentSet staged earlier in the same preview batch.
+      const set = getEffectiveNode(localScene, mainScene, op.input.setId);
       if (!set?.components.componentSet) return;
       const defaultId = set.components.componentSet.defaultVariantId;
-      if (!mainScene.getNode(defaultId)) return;
+      if (!getEffectiveNode(localScene, mainScene, defaultId)) return;
       const clones = deepCloneSubtree(mainScene, defaultId);
       const root = clones[0];
       if (!root) return;
@@ -83,8 +98,9 @@ export function applyOpToLocalScene(
       // Resolve activeVariantId the same way real createInstance does —
       // fall back to the set's defaultVariantId when the caller omits one.
       // Using the set id (a non-variant node) would break instance rendering
-      // and child resolution downstream.
-      const setNode = mainScene.getNode(op.input.componentSetId);
+      // and child resolution downstream. Effective lookup so a ghost
+      // componentSet staged earlier resolves too.
+      const setNode = getEffectiveNode(localScene, mainScene, op.input.componentSetId);
       const setComponent = setNode?.components.componentSet;
       if (!setComponent) {
         console.warn(
@@ -97,9 +113,10 @@ export function applyOpToLocalScene(
       // Real createInstance treats `position` as a WORLD point: it routes
       // through insertAtWorldPoint, which finds the frame at the world point,
       // skips component-system parents, and subtracts the parent's world
-      // offset before writing the local transform. Mirror the same flow here
-      // so the preview lands at the same on-screen spot as the committed op.
-      const { parentId, localX, localY } = resolveWorldDrop(
+      // offset before writing the local transform. Share the same engine
+      // helper so the preview lands at the same on-screen spot as the
+      // committed op.
+      const { parentId, localX, localY } = resolveDropPoint(
         mainScene,
         op.input.position.x,
         op.input.position.y,
@@ -148,8 +165,10 @@ export function applyOpToLocalScene(
 
     case 'wrapInContainer': {
       const type = op.input.type ?? 'frame';
+      // Effective lookup so a wrap that includes ghosts staged earlier
+      // contributes to the bbox calculation.
       const targets = op.input.nodeIds
-        .map((id) => mainScene.getNode(id))
+        .map((id) => getEffectiveNode(localScene, mainScene, id))
         .filter((n): n is BaseNode => n !== undefined);
       const bbox = bboxOf(targets);
       const base = createNode(type as NodeType, { transform: bbox });
@@ -208,27 +227,6 @@ export function applyOpToLocalScene(
       return _exhaustive;
     }
   }
-}
-
-/**
- * World-point → (frame parent + local coords). Mirrors `insertAtWorldPoint`
- * semantics without actually inserting: picks the frame containing the
- * world point (subject to the parent predicate, e.g. skip ComponentSets),
- * then converts the world point into that frame's local space. Falls back
- * to root when no frame qualifies.
- */
-function resolveWorldDrop(
-  mainScene: SceneGraphLike,
-  worldX: number,
-  worldY: number,
-  parentPredicate: (parent: BaseNode) => boolean,
-): { parentId: string | null; localX: number; localY: number } {
-  const rawFrameId = findFrameAtPoint(mainScene, worldX, worldY);
-  const rawFrame = rawFrameId ? mainScene.getNode(rawFrameId) : null;
-  const accept = rawFrame ? parentPredicate(rawFrame) : false;
-  const parentId = accept ? rawFrameId : null;
-  const offset = getParentWorldOffset(mainScene, parentId);
-  return { parentId, localX: worldX - offset.x, localY: worldY - offset.y };
 }
 
 /**
