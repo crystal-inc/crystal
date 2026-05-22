@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { layoutTextDoc } from '../../../src/shapes/text/layout';
-import { mapPMPosToLayout } from '../../../src/shapes/text/caretPosition';
-import { NO_WRAP_OPTS, makeFragmentFromPlainText } from './_fixtures';
+import { mapPMPosToLayout, locatePmPosAtInline } from '../../../src/shapes/text/caretPosition';
+import { NO_WRAP_OPTS, makeFragmentFromPlainText, makeFragmentFromParagraphs } from './_fixtures';
 
 describe('mapPMPosToLayout — empty doc + line lookup', () => {
   it('empty doc falls back to (0,0) with default block size', () => {
@@ -110,5 +110,62 @@ describe('mapPMPosToLayout — alignment + style sampling', () => {
       storedMarks: [{ type: { name: 'color' }, attrs: { value: '#ff0000' } }],
     });
     expect(caret.color).toBe('#ff0000');
+  });
+});
+
+describe('locatePmPosAtInline', () => {
+  it('inline=0 returns first position of the line', () => {
+    const layout = layoutTextDoc(makeFragmentFromPlainText('hello'), NO_WRAP_OPTS);
+    const line = layout.lines[0]!;
+    const pos = locatePmPosAtInline({
+      line,
+      targetInlineStart: 0,
+      containerInlineSize: 200,
+    });
+    expect(pos).toBe(line.pmStart);
+  });
+
+  it('inline beyond run extent returns end of line', () => {
+    const layout = layoutTextDoc(makeFragmentFromPlainText('hello'), NO_WRAP_OPTS);
+    const line = layout.lines[0]!;
+    const pos = locatePmPosAtInline({
+      line,
+      targetInlineStart: 999,
+      containerInlineSize: 200,
+    });
+    expect(pos).toBe(line.pmEnd);
+  });
+
+  it('round-trips through mapPMPosToLayout for mid-line positions', () => {
+    const layout = layoutTextDoc(makeFragmentFromPlainText('hello world'), NO_WRAP_OPTS);
+    const line = layout.lines[0]!;
+    const mid = line.pmStart + 5; // after "hello"
+    const caret = mapPMPosToLayout({
+      pmPos: mid,
+      layout,
+      containerInlineSize: 200,
+      storedMarks: null,
+    });
+    const recoveredPos = locatePmPosAtInline({
+      line,
+      targetInlineStart: caret.inlineStart,
+      containerInlineSize: 200,
+    });
+    expect(recoveredPos).toBe(mid);
+  });
+
+  it('empty line returns line.pmStart', () => {
+    const layout = layoutTextDoc(
+      makeFragmentFromParagraphs(['', 'second']),
+      NO_WRAP_OPTS,
+    );
+    const emptyLine = layout.lines[0]!;
+    expect(emptyLine.runs.length).toBe(0);
+    const pos = locatePmPosAtInline({
+      line: emptyLine,
+      targetInlineStart: 50,
+      containerInlineSize: 200,
+    });
+    expect(pos).toBe(emptyLine.pmStart);
   });
 });
