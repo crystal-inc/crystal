@@ -150,9 +150,11 @@ export class ContainerLabelRenderer extends BaseRenderer {
 
   /**
    * Screen-space hit test against container labels. Returns the node id whose
-   * visible label rect contains the canvas point, or null. Driven by hover —
-   * see `getHoverBehavior` in `@repo/engine/nodes` for the "label-only" rule.
-   * Iterates the pool front-to-back (reverse insertion order).
+   * visible label rect contains the canvas point, or null. Driven by
+   * `SelectionHandler` — label hits short-circuit the body-drill walk in
+   * `findClickTarget` so top-level frames and sections are selectable by name
+   * regardless of scope. Iterates the pool front-to-back (reverse insertion
+   * order).
    */
   hitTestLabel(canvasX: number, canvasY: number): string | null {
     const ids = Array.from(this.pool.keys());

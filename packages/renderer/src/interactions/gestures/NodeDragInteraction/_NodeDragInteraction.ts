@@ -506,7 +506,7 @@ export class NodeDragInteraction implements CanvasInteraction {
     // gives the user an obvious "drag the thing I just selected" affordance.
     // This also covers the case where a top-level frame is selected via its
     // label: the next pointerdown on its body grabs the frame for drag.
-    let nodeId: string | null = selectedIds.has(rawHitId)
+    const nodeId: string | null = selectedIds.has(rawHitId)
       ? rawHitId
       : findClickTarget(graph, rawHitId, selectedIds);
 
