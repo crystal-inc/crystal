@@ -35,8 +35,15 @@ export function useRevealSelection(): void {
       }
 
       requestAnimationFrame(() => {
-        const el = document.querySelector(`[data-layer-id="${CSS.escape(targetId)}"]`);
-        el?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+        // jsdom (test env) lacks both global `CSS` and `scrollIntoView`
+        // on HTMLElement — guard so the test runner doesn't surface noise
+        // as uncaught exceptions. Node ids in this codebase don't contain
+        // CSS-significant chars, so the raw-id fallback is safe.
+        const escaped = typeof CSS !== 'undefined' ? CSS.escape(targetId) : targetId;
+        const el = document.querySelector(`[data-layer-id="${escaped}"]`);
+        if (el && typeof el.scrollIntoView === 'function') {
+          el.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+        }
       });
     });
   });
