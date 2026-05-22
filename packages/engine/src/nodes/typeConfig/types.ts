@@ -34,6 +34,14 @@ export interface ParentingConfig {
    *  for frames and sections. Can be flipped on for any container type
    *  whose UX should support this gesture. */
   unwrappable: boolean;
+  /** Where hover highlight applies on this type.
+   *  - 'body': cursor anywhere over the node triggers hover (leaves, instances).
+   *  - 'label-only': only the name label triggers hover; body is "see-through" for
+   *    hover (sections).
+   *  - 'body-when-empty': body when no children, label-only with children (frames).
+   *  Variants and instances are resolved separately by `getHoverBehavior` and
+   *  always behave as `'body'` regardless of this field. */
+  hoverBehavior: 'body' | 'label-only' | 'body-when-empty';
 }
 
 export interface GeometryConfig {
@@ -171,4 +179,19 @@ export interface ComponentConfig {
   /** Custom validator for canAcceptChild rules this component imposes.
    *  Return true to block insertion. */
   validate: ValidatorFn | null;
+  /** When this component is on a node, force the effective `hoverBehavior` to
+   *  the given value regardless of the node-type config. Used to make
+   *  variants (`component`) and instances (`instance`) behave as leaves for
+   *  hover, even though their underlying type is `frame` with
+   *  `'body-when-empty'`. `null` means no override. Only the resolved leaf
+   *  values are valid here — `'body-when-empty'` is a type-config-level rule
+   *  that already routes to one of these. */
+  hoverBehaviorOverride: 'body' | 'label-only' | null;
+  /** When this component is on a node, suppress any `hoverBehaviorOverride`
+   *  that sibling components on the same node would otherwise apply — the
+   *  node-type config wins instead. Used so a componentSet root (which
+   *  carries both `component` and `componentSet`) doesn't inherit the
+   *  variant force-body override; its body still routes through frame's
+   *  `'body-when-empty'`. */
+  suppressesHoverOverride: boolean;
 }

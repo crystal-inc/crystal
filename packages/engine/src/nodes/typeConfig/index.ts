@@ -1,5 +1,6 @@
 export {
   getHitTestConfig,
+  getHoverBehavior,
   getParentingConfig,
   getParentingConfigByType,
   getGeometryConfig,
