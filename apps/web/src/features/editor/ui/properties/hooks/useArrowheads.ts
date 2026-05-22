@@ -1,20 +1,33 @@
-import { useMemo } from 'react';
-import { useSceneStore, useSceneNode } from '@/features/editor/core/stores/scene';
-import type { ArrowheadComponent } from '@repo/engine/nodes';
+import { EDIT_LABEL } from '@/features/editor/core/constants';
+import { useSceneStore, useSceneNodes } from '@/features/editor/core/stores/scene';
+import { useEditSelection } from '@/features/editor/ui/properties/hooks/useEditSelection';
+import { useNodeReader } from '@/features/editor/ui/properties/hooks/useNodeReader';
+import type { ArrowheadComponent, NodeComponents } from '@repo/engine/nodes';
 
-export function useArrowheads(nodeId: string) {
+/**
+ * Reactive arrowhead bindings for a selection. See `useAppearance` for the
+ * `ids: readonly string[]` + `WithMixed` + atomic-fanout pattern.
+ */
+export function useArrowheads(ids: readonly string[]) {
   const updateComponent = useSceneStore((s) => s.updateComponent);
-  const node = useSceneNode(nodeId);
+  const edit = useEditSelection(ids);
+  const nodes = useSceneNodes(ids);
+  const read = useNodeReader(ids, nodes);
 
-  const arrowheads = useMemo(() => node?.components.arrowheads, [node]);
+  const write = (
+    label: string,
+    partial: Partial<NonNullable<NodeComponents['arrowheads']>>,
+  ) => edit(label, (id) => updateComponent(id, 'arrowheads', partial));
+
+  const exists = nodes.length > 0 && nodes.every((n) => !!n.components.arrowheads);
 
   return {
-    exists: !!arrowheads,
-    startArrowhead: arrowheads?.startArrowhead ?? 'none',
-    endArrowhead: arrowheads?.endArrowhead ?? 'none',
+    exists,
+    startArrowhead: read((n) => n.components.arrowheads?.startArrowhead ?? 'none'),
+    endArrowhead: read((n) => n.components.arrowheads?.endArrowhead ?? 'none'),
     setStartArrowhead: (v: ArrowheadComponent['startArrowhead']) =>
-      updateComponent(nodeId, 'arrowheads', { startArrowhead: v }),
+      write(EDIT_LABEL.startArrowhead, { startArrowhead: v }),
     setEndArrowhead: (v: ArrowheadComponent['endArrowhead']) =>
-      updateComponent(nodeId, 'arrowheads', { endArrowhead: v }),
+      write(EDIT_LABEL.endArrowhead, { endArrowhead: v }),
   };
 }

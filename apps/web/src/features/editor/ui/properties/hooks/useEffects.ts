@@ -1,5 +1,7 @@
 import { useMemo } from 'react';
-import { useSceneStore, useSceneNode } from '@/features/editor/core/stores/scene';
+import { EDIT_LABEL } from '@/features/editor/core/constants';
+import { useSceneStore, useSceneNodes } from '@/features/editor/core/stores/scene';
+import { useEditSelection } from '@/features/editor/ui/properties/hooks/useEditSelection';
 import { BLACK, type Effect } from '@repo/paint';
 
 function makeDefaultEffect(type: Effect['type']): Effect {
@@ -15,27 +17,32 @@ function makeDefaultEffect(type: Effect['type']): Effect {
   }
 }
 
-export function useEffects(nodeId: string) {
+/**
+ * Reactive effect bindings for a selection. See `useFill` for the
+ * single/multi-id branching semantics — every mutator (add / remove / update)
+ * fans out across `ids` via `useEditSelection`.
+ */
+export function useEffects(ids: readonly string[]) {
   const insertItem = useSceneStore((s) => s.insertCollectionItem);
   const removeItem = useSceneStore((s) => s.removeCollectionItem);
   const updateItem = useSceneStore((s) => s.updateCollectionItem);
-  const node = useSceneNode(nodeId);
+  const edit = useEditSelection(ids);
+  const nodes = useSceneNodes(ids);
 
   const effects = useMemo(
-    () => node?.components.effects?.effects ?? [],
-    [node],
+    () => nodes[0]?.components.effects?.effects ?? [],
+    [nodes],
   );
 
   return {
     effects,
     addEffect: (type: Effect['type']) => {
-      insertItem(nodeId, 'effects', makeDefaultEffect(type));
+      const effect = makeDefaultEffect(type);
+      edit('Add effect', (id) => insertItem(id, 'effects', effect));
     },
-    removeEffect: (index: number) => {
-      removeItem(nodeId, 'effects', index);
-    },
-    updateEffect: (index: number, patch: Partial<Effect>) => {
-      updateItem(nodeId, 'effects', index, patch);
-    },
+    removeEffect: (index: number) =>
+      edit('Remove effect', (id) => removeItem(id, 'effects', index)),
+    updateEffect: (index: number, patch: Partial<Effect>) =>
+      edit(EDIT_LABEL.effect, (id) => updateItem(id, 'effects', index, patch)),
   };
 }

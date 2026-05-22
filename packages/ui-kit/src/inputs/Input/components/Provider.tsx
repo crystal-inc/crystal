@@ -10,6 +10,14 @@ interface ProviderProps {
   step?: number;
   precision?: number;
   readOnly?: boolean;
+  /**
+   * Selection has divergent values — the input renders empty with a "Mixed"
+   * placeholder. Optional `mixedDetails` is rendered in a focus-transparent
+   * popover when the field is focused so the user can still see what the
+   * individual selected values are.
+   */
+  mixed?: boolean;
+  mixedDetails?: ReactNode;
   children: ReactNode;
 }
 
@@ -21,6 +29,8 @@ export function Provider({
   step = 1,
   precision = 0,
   readOnly = false,
+  mixed = false,
+  mixedDetails,
   children,
 }: ProviderProps) {
   const [editing, setEditing] = useState(false);
@@ -51,9 +61,9 @@ export function Provider({
   const cancelEdit = useCallback(() => setEditing(false), []);
 
   const ctx: InputContextValue = {
-    state: { value, displayValue, editing, scrubbing, readOnly },
+    state: { value, displayValue, editing, scrubbing, readOnly, mixed },
     actions: { onChange, setEditing, startScrub, commitEdit, cancelEdit },
-    meta: {},
+    meta: { mixedDetails: mixedDetails ?? null },
   };
 
   return <InputContext value={ctx}>{children}</InputContext>;
