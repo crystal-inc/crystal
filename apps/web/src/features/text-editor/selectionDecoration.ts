@@ -5,6 +5,8 @@ import type { TextComponent, TransformComponent } from '@repo/engine/nodes';
 import { layoutTextDoc, type LayoutResult } from '@repo/renderer/shapes/text/layout';
 import {
   mapPMPosToLayout,
+  expandSelectionToWord,
+  expandSelectionToParagraph,
   type CaretMarkLike,
   type CaretPosition,
 } from '@repo/renderer/shapes/text/caretPosition';
@@ -206,8 +208,60 @@ export function selectionDecorationPlugin(
           return true;
         },
       },
+      handleDoubleClick(view, _pos, event) {
+        if (view.composing) return false;
+        return expandAndDispatch(view, ctx, event, expandSelectionToWord);
+      },
+      handleTripleClick(view, _pos, event) {
+        if (view.composing) return false;
+        return expandAndDispatch(view, ctx, event, expandSelectionToParagraph);
+      },
     },
   });
+}
+
+/**
+ * Shared helper for double/triple-click handlers: re-runs the engine layout
+ * for the editing node, maps the click to a PM position, expands via the
+ * caller-supplied helper, and dispatches the resulting selection. Returns
+ * `true` when handled (so PM's default click-selection is suppressed),
+ * `false` when there's no editing node and the event should fall through.
+ */
+function expandAndDispatch(
+  view: EditorView,
+  ctx: SelectionDecorationPluginContext,
+  event: MouseEvent,
+  expand: (opts: { pmPos: number; layout: LayoutResult }) => { from: number; to: number },
+): boolean {
+  const node = ctx.getNode();
+  if (node === null) return false;
+  const host = view.dom.parentElement;
+  if (host === null) return false;
+
+  const hostRect = host.getBoundingClientRect();
+  const scale = view.dom.offsetWidth > 0 ? hostRect.width / view.dom.offsetWidth : 1;
+  const { text, transform } = node.components;
+  const layout = layoutTextDoc(text.doc, {
+    boxWidth: transform.width,
+    boxHeight: transform.height,
+    autoResize: text.autoResize,
+    verticalAlign: text.verticalAlign,
+    textTruncation: text.textTruncation,
+    maxLines: text.maxLines,
+  });
+
+  const pmPos = screenPosToPMPos({
+    screenX: event.clientX,
+    screenY: event.clientY,
+    layout,
+    hostRect,
+    scale,
+  });
+  const range = expand({ pmPos, layout });
+  view.dispatch(
+    view.state.tr.setSelection(TextSelection.create(view.state.doc, range.from, range.to)),
+  );
+  return true;
 }
 
 class SelectionDecorationView {
