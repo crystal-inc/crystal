@@ -20,7 +20,7 @@
  *   the undo stack.
  */
 import { getParentWorldOffset, getNodeVisualBounds, screenDistanceToWorld, type Bounds, type Point } from '@repo/engine/geometry';
-import { hitTest, findDropTargetContainer, resolveComponentHitTarget, type SceneGraphLike } from '@repo/engine/scene';
+import { hitTest, findDropTargetContainer, type SceneGraphLike } from '@repo/engine/scene';
 import { hasComponent, type TransformComponent } from '@repo/engine/nodes';
 import { maybeAbsorbAfterPlace } from '@repo/engine/operations';
 import type { LayoutConfig } from '@repo/engine/layout';
@@ -502,16 +502,17 @@ export class NodeDragInteraction implements CanvasInteraction {
   ): string | null {
     const { selectedIds } = state.getSelection();
 
-    // 1. Raw hit already selected → drag it
-    // 2. Selected ancestor → drag ancestor (e.g. ComponentSet from layers)
-    // 3. Otherwise → bubble up to variant
-    let nodeId: string;
-    if (selectedIds.has(rawHitId)) {
-      nodeId = rawHitId;
-    } else {
-      const selectedAncestor = graph.getAncestors(rawHitId).find((a) => selectedIds.has(a.id));
-      nodeId = selectedAncestor ? selectedAncestor.id : resolveComponentHitTarget(graph, rawHitId);
+    // Drill-by-default: drag whatever the cursor is over (deepest visible).
+    // A child inside a selected parent is grabbed directly — no bubble-up to
+    // the selected ancestor or to a component variant. Containers (frame /
+    // section / variant) with children that aren't already in the selection
+    // are treated as empty space so MarqueeInteraction can handle the click;
+    // use alt-click or the layers panel to select them.
+    if (graph.getChildIds(rawHitId).length > 0 && !selectedIds.has(rawHitId)) {
+      return null;
     }
+
+    const nodeId = rawHitId;
 
     if (e.shiftKey) {
       state.toggleSelect(nodeId);
