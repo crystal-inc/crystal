@@ -82,11 +82,10 @@ describe('mapPMPosToLayout — invariants', () => {
     (text) => {
       // Spec — for any PM position `p` that lands INSIDE a line's own range
       // (`p ∈ [line.pmStart, line.pmEnd]`), walking p forward never moves the
-      // caret left in the inline axis. Positions BEFORE the first run's
-      // pmStart (e.g. a paragraph-open token at pmPos=0) are structural and
-      // fall back via a closest-line heuristic — they're not on the trajectory
-      // a user walks through with arrow keys, so they're excluded from this
-      // property.
+      // caret left in the inline axis. Structural positions BEFORE the first
+      // run's pmStart (e.g. the pre-paragraph-open token at pmPos=0) sit at
+      // the line's leading edge — covered directly by the pinning tests in
+      // `caretPosition.test.ts`; this invariant focuses on the in-line walk.
       const layout = layoutTextDoc(makeFragmentFromPlainText(text), NO_WRAP_OPTS);
       for (const line of layout.lines) {
         if (line.runs.length === 0) continue;
@@ -167,6 +166,29 @@ describe('mapPMPosToLayout — invariants', () => {
         } catch {
           return false;
         }
+      }
+      return true;
+    },
+  );
+
+  it.prop([fc.string({ minLength: 50, maxLength: 200 })])(
+    'mapPMPosToLayout returns valid line indices across varying doc sizes (binary-search hint)',
+    (text) => {
+      // `findLineForPos` switched from linear scan to binary search — this
+      // property scans positions across moderately large docs to catch any
+      // bin-search off-by-one. Real O(log n) verification needs micro-benchmarks;
+      // this just ensures correctness under varying input sizes.
+      const layout = layoutTextDoc(makeFragmentFromPlainText(text), NO_WRAP_OPTS);
+      const docSize = layout.lines[layout.lines.length - 1]?.pmEnd ?? 0;
+      const step = Math.max(1, Math.floor(docSize / 20));
+      for (let p = 0; p <= docSize; p += step) {
+        const caret = mapPMPosToLayout({
+          pmPos: p,
+          layout,
+          containerInlineSize: 200,
+          storedMarks: null,
+        });
+        if (caret.line < 0 || caret.line >= layout.lines.length) return false;
       }
       return true;
     },

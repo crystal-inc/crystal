@@ -189,6 +189,65 @@ describe('mapPMPosToLayout — edge cases', () => {
     expect(Number.isFinite(caret.inlineStart)).toBe(true);
   });
 
+  it('pmPos=0 on a doc starting at pmPos=1 lands at the line\'s leading edge', () => {
+    // Spec: for `pmPos < firstRun.pmStart` (e.g. pmPos=0 against a normal
+    // paragraph whose content starts at pmPos=1 — the structural position
+    // BEFORE the paragraph-open token), the caret sits at the line's
+    // LEADING edge, not the trailing edge of the first run.
+    const layout = layoutTextDoc(makeFragmentFromPlainText('hello'), NO_WRAP_OPTS);
+    const caret = mapPMPosToLayout({
+      pmPos: 0,
+      layout,
+      containerInlineSize: 200,
+      storedMarks: null,
+    });
+    expect(caret.line).toBe(0);
+    expect(caret.inlineStart).toBeCloseTo(0, 0);
+  });
+
+  it('negative pmPos lands at the line\'s leading edge (not trailing)', () => {
+    const layout = layoutTextDoc(makeFragmentFromPlainText('hello'), NO_WRAP_OPTS);
+    const caret = mapPMPosToLayout({
+      pmPos: -10,
+      layout,
+      containerInlineSize: 200,
+      storedMarks: null,
+    });
+    expect(caret.line).toBe(0);
+    expect(caret.inlineStart).toBeCloseTo(0, 0);
+  });
+
+  it('correctly resolves line for 100-paragraph doc', () => {
+    const paragraphs = Array.from({ length: 100 }, (_, i) => `para${i}`);
+    const layout = layoutTextDoc(
+      makeFragmentFromParagraphs(paragraphs),
+      NO_WRAP_OPTS,
+    );
+    expect(layout.lines.length).toBe(100);
+    // Pick paragraphs at start, middle, end — all should resolve to correct line.
+    const first = mapPMPosToLayout({
+      pmPos: layout.lines[0]!.pmStart + 1,
+      layout,
+      containerInlineSize: 500,
+      storedMarks: null,
+    });
+    const middle = mapPMPosToLayout({
+      pmPos: layout.lines[50]!.pmStart + 1,
+      layout,
+      containerInlineSize: 500,
+      storedMarks: null,
+    });
+    const last = mapPMPosToLayout({
+      pmPos: layout.lines[99]!.pmStart + 1,
+      layout,
+      containerInlineSize: 500,
+      storedMarks: null,
+    });
+    expect(first.line).toBe(0);
+    expect(middle.line).toBe(50);
+    expect(last.line).toBe(99);
+  });
+
   it('does not throw for pmPos beyond doc end — clamps to last line', () => {
     const layout = layoutTextDoc(makeFragmentFromPlainText('hello'), NO_WRAP_OPTS);
     const last = layout.lines[layout.lines.length - 1]!;
