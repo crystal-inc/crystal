@@ -289,3 +289,78 @@ function closestGraphemeTrailingEdge(advances: readonly number[], target: number
   }
   return advances.length - 1;
 }
+
+export interface ExpandSelectionOptions {
+  pmPos: number;
+  layout: LayoutResult;
+}
+
+const WORD_CHAR_RE = /[\p{L}\p{N}_]/u;
+
+/**
+ * Expands a position to the surrounding word boundary. Word = run of
+ * letter/number/underscore chars; clicking on whitespace selects the
+ * whitespace block instead (matches typical double-click UX).
+ *
+ * Operates over a single line's reconstructed source text (concatenating
+ * each run's `sourceText`). Word boundaries don't cross line breaks.
+ */
+export function expandSelectionToWord(opts: ExpandSelectionOptions): { from: number; to: number } {
+  const { pmPos, layout } = opts;
+  const lineIndex = findLineForPos(pmPos, layout.lines);
+  const line = layout.lines[lineIndex]!;
+  if (line.runs.length === 0) return { from: line.pmStart, to: line.pmEnd };
+
+  // Reconstruct line's source text + per-char pmPos.
+  let lineText = '';
+  let basePos = line.pmStart;
+  const charToPos: number[] = [];
+  for (const run of line.runs) {
+    for (let i = 0; i < run.sourceText.length; i++) {
+      lineText += run.sourceText[i];
+      charToPos.push(basePos + i);
+    }
+    basePos += run.sourceText.length;
+  }
+
+  if (lineText.length === 0) return { from: line.pmStart, to: line.pmEnd };
+
+  const relIndex = Math.max(0, Math.min(charToPos.length - 1, pmPos - line.pmStart));
+  const initialChar = lineText[relIndex] ?? '';
+  const isWordChar = WORD_CHAR_RE.test(initialChar);
+
+  let start = relIndex;
+  let end = relIndex;
+  if (isWordChar) {
+    while (start > 0 && WORD_CHAR_RE.test(lineText[start - 1] ?? '')) start--;
+    while (end < lineText.length && WORD_CHAR_RE.test(lineText[end] ?? '')) end++;
+  } else {
+    while (start > 0 && !WORD_CHAR_RE.test(lineText[start - 1] ?? '')) start--;
+    while (end < lineText.length && !WORD_CHAR_RE.test(lineText[end] ?? '')) end++;
+  }
+
+  return {
+    from: charToPos[start] ?? line.pmStart,
+    to: end < charToPos.length ? charToPos[end]! : line.pmEnd,
+  };
+}
+
+/**
+ * Expands a position to the bounds of the paragraph containing it.
+ * Paragraph = all lines sharing the same `paragraphIndex`.
+ */
+export function expandSelectionToParagraph(opts: ExpandSelectionOptions): { from: number; to: number } {
+  const { pmPos, layout } = opts;
+  const lineIndex = findLineForPos(pmPos, layout.lines);
+  const target = layout.lines[lineIndex]!;
+  const paragraphIndex = target.paragraphIndex;
+  let from = target.pmStart;
+  let to = target.pmEnd;
+  for (const line of layout.lines) {
+    if (line.paragraphIndex === paragraphIndex) {
+      if (line.pmStart < from) from = line.pmStart;
+      if (line.pmEnd > to) to = line.pmEnd;
+    }
+  }
+  return { from, to };
+}
