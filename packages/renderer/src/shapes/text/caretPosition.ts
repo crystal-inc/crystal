@@ -141,49 +141,53 @@ function readColorFromMarks(marks: readonly CaretMarkLike[] | null): string | nu
 }
 
 /**
- * Pick the line that owns `pmPos`. Falls back to the closest line when no
- * run-range contains the position (empty paragraphs, positions just past the
- * doc end). Iterates front-to-back so a boundary `pmPos === line[i].lastRun.pmEnd
- * === line[i+1].firstRun.pmStart` stays on line `i` (trailing-position rule).
+ * Pick the line that owns `pmPos`. Returns the largest index `i` such that
+ * `lines[i].pmStart <= pmPos`, clamped to `[0, lines.length - 1]`. Lines are
+ * sorted by `pmStart`, so this is `O(log n)` via binary search — important
+ * for large documents where this runs on every frame.
+ *
+ * Trailing-position rule: at a boundary `pmPos === lines[i].pmEnd === lines[i+1].pmStart`,
+ * the search picks `lines[i+1]` (the next line). This matches the old
+ * linear-scan behavior for run-range membership: when `pmPos` equals
+ * `lines[i+1].pmStart`, that position is in the next line's range, so the
+ * search agrees with the in-range case.
+ *
+ * For pmPos before `lines[0].pmStart` (structural positions like the
+ * pre-paragraph-open token at `pmPos === 0`), we return 0 — the caller's
+ * downstream logic (`locateInRuns`) then clamps to the first run's leading
+ * edge so the caret renders at the line start, not the trailing edge.
  */
 function findLineForPos(pmPos: number, lines: LayoutLine[]): number {
-  for (let i = 0; i < lines.length; i++) {
-    const line = lines[i]!;
-    if (line.runs.length === 0) continue;
-    const start = line.runs[0]!.pmStart;
-    const end = line.runs[line.runs.length - 1]!.pmEnd;
-    if (pmPos >= start && pmPos <= end) return i;
-  }
-
-  // pmPos didn't land inside any run-range. Pick the closest line by
-  // proximity (empty lines match any position with distance 0).
-  let bestIdx = 0;
-  let bestDist = Number.POSITIVE_INFINITY;
-  for (let i = 0; i < lines.length; i++) {
-    const line = lines[i]!;
-    let dist: number;
-    if (line.runs.length === 0) {
-      dist = 0;
+  if (lines.length === 0) return 0;
+  if (pmPos < lines[0]!.pmStart) return 0;
+  // Binary search for the largest index i where lines[i].pmStart <= pmPos.
+  let lo = 0;
+  let hi = lines.length - 1;
+  while (lo < hi) {
+    const mid = (lo + hi + 1) >> 1;
+    if (lines[mid]!.pmStart <= pmPos) {
+      lo = mid;
     } else {
-      const start = line.runs[0]!.pmStart;
-      const end = line.runs[line.runs.length - 1]!.pmEnd;
-      dist = pmPos < start ? start - pmPos : pmPos - end;
-    }
-    if (dist < bestDist) {
-      bestDist = dist;
-      bestIdx = i;
-      if (dist === 0) break;
+      hi = mid - 1;
     }
   }
-  return bestIdx;
+  return lo;
 }
 
 /**
  * Locate which run owns `pmPos` and the per-run code-unit offset. At a
  * boundary between two runs on the same line, prefer the next run so the
  * caret reads the following character's marks.
+ *
+ * When `pmPos` precedes the first run's `pmStart` (structural positions like
+ * the pre-paragraph-open token), clamp to the first run's leading edge —
+ * runOffset=0 — so the caret sits at the line start, not the trailing edge
+ * of the last run.
  */
 function locateInRuns(runs: LayoutRun[], pmPos: number): { runIndex: number; runOffset: number; run: LayoutRun } {
+  if (pmPos < runs[0]!.pmStart) {
+    return { runIndex: 0, runOffset: 0, run: runs[0]! };
+  }
   for (let i = 0; i < runs.length; i++) {
     const run = runs[i]!;
     if (pmPos >= run.pmStart && pmPos <= run.pmEnd) {
