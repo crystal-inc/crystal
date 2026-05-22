@@ -35,6 +35,23 @@ export function makeFragmentFromPlainText(
 }
 
 /**
+ * Build a multi-paragraph fragment from an array of plain-text strings. An
+ * empty string produces an empty paragraph (no text children) — mirroring the
+ * shape the editor stores for a blank line between two paragraphs.
+ */
+export function makeFragmentFromParagraphs(texts: string[]): Y.XmlFragment {
+  const ydoc = new Y.Doc();
+  const fragment = ydoc.get('t', Y.XmlFragment);
+  const paragraphs = texts.map((text) => {
+    const content = text.length === 0 ? [] : [textSchema.text(text)];
+    return textSchema.nodes.paragraph!.create(null, content);
+  });
+  const docNode = textSchema.nodes.doc!.create(null, paragraphs);
+  prosemirrorJSONToYXmlFragment(textSchema, docNode.toJSON(), fragment);
+  return fragment;
+}
+
+/**
  * Build a one-paragraph fragment whose single text node carries a `textCase`
  * mark with the given value. The schema models textCase as a mark with shape
  * `{ value: 'none' | 'upper' | 'lower' | 'title' | 'small-caps' }`.
