@@ -188,6 +188,61 @@ describe('doc.atomic — Category B: Error paths', () => {
     await doc.destroy();
   });
 
+  it('B5b: rollback installs a stopCapturing boundary — subsequent tracked write does NOT coalesce into the pre-atomic stack item', async () => {
+    // Contract: after ANY atomic rolls back, the next tracked write that
+    // lands inside Y.UndoManager's `captureTimeout` window must open its
+    // own undo stack item — NOT merge into whatever was the top of stack
+    // BEFORE the rolled-back atomic ran. The bug class this guards against
+    // is "rollback leaves `lastChange` pointing at the rolled-back writes,
+    // so the merge-with-last-change window stays open and the next tracked
+    // write coalesces into the old pre-atomic top-of-stack item".
+    //
+    // The check is intentionally agnostic about *what* fails the atomic or
+    // *what* the surrounding writes look like — it asserts only the
+    // boundary invariant: rollback ⇒ subsequent stack-item is distinct.
+    const doc = await WorkspaceTesting.open({ workspaceId: 'edge-b5b' });
+    const page = doc.getPages()[0]!;
+
+    // Establish a pre-atomic stack item via an unrelated successful action.
+    await doc.atomic('pre-rollback action', () => {
+      page.sceneGraph.addNode(rect('b5b-pre'));
+    });
+    const preDepth = doc.undo.undoStackLength;
+    expect(preDepth).toBeGreaterThan(0);
+
+    // Run an atomic that rolls back (any failure path — using an explicit
+    // throw to keep the test focused on the boundary contract, not on the
+    // failure source). Wrapped in expect().rejects so the failure is the
+    // test path, not a test crash.
+    await expect(
+      doc.atomic('rolled-back action', () => {
+        page.sceneGraph.addNode(rect('b5b-rolled'));
+        throw new Error('rollback-trigger');
+      }),
+    ).rejects.toBeInstanceOf(AtomicError);
+
+    // After rollback the rolled-back writes are gone, stack depth is back
+    // to `preDepth`. This is the existing rollback contract (covered by B6).
+    expect(doc.undo.undoStackLength).toBe(preDepth);
+
+    // Now the boundary check: an immediate tracked write (well within
+    // Y.UndoManager's 500ms captureTimeout window) MUST produce a new
+    // stack item, not coalesce into the pre-atomic action.
+    await doc.atomic('post-rollback action', () => {
+      page.sceneGraph.addNode(rect('b5b-post'));
+    });
+
+    expect(doc.undo.undoStackLength).toBe(preDepth + 1);
+
+    // And the previous undo entry is still recoverable in isolation:
+    // undoing the post-rollback action should leave the pre-atomic node
+    // alive (proof the two writes did NOT merge into one stack item).
+    doc.undo.undo();
+    expect(page.sceneGraph.getNode('b5b-post')).toBeUndefined();
+    expect(page.sceneGraph.getNode('b5b-pre')).toBeDefined();
+    await doc.destroy();
+  });
+
   it('B6: multiple writes then mid-fn throw — ALL writes reverted on rollback', async () => {
     const doc = await WorkspaceTesting.open({ workspaceId: 'edge-b6' });
     const page = doc.getPages()[0]!;

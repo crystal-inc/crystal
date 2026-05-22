@@ -99,7 +99,18 @@ function ellipsizeLine(line: LayoutLine, availableWidth: number): LayoutLine {
     }
   }
 
-  // Append ellipsis to last run.
+  // Tighten pmEnd to match the truncated text BEFORE we append the visual
+  // ellipsis. Each surviving run's pmEnd must equal `pmStart + text.length`
+  // so caret-position / selection-rect mapping resolves PM positions
+  // against the actual surviving glyphs — without this, clicking near the
+  // ellipsis would place the caret at the original (un-truncated) document
+  // position. The ellipsis itself is renderer-injected, has no PM
+  // counterpart, and must NOT extend pmEnd past the truncated content.
+  for (const run of runs) {
+    run.pmEnd = run.pmStart + run.text.length;
+  }
+
+  // Append ellipsis to last run (visual only — pmEnd already settled above).
   const tail = runs[runs.length - 1];
   if (tail) tail.text = tail.text + ELLIPSIS;
 
@@ -110,10 +121,15 @@ function ellipsizeLine(line: LayoutLine, availableWidth: number): LayoutLine {
   }
 
   const totalWidth = runs.reduce((sum, r) => sum + r.width, 0);
+  // Line's pmEnd mirrors the last run's pmEnd (same rule layout.ts uses
+  // when first composing lines). If runs is empty (degenerate case the
+  // early-return above guards against), keep the line's original pmEnd.
+  const newPmEnd = runs.length > 0 ? runs[runs.length - 1]!.pmEnd : line.pmEnd;
   return {
     ...line,
     runs,
     width: totalWidth,
+    pmEnd: newPmEnd,
     isLastLineOfParagraph: true,
     justifySlack: 0,
     isTruncated: true,
