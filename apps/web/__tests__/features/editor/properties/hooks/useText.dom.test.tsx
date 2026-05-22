@@ -199,7 +199,7 @@ describe('useText', () => {
       expect(result.current!.fontWeight).toBe(MIXED);
     });
 
-    it('collapsed PM selection (cursor only) falls back to whole-doc reduction', async () => {
+    it('collapsed PM selection (cursor only) reads marks at the cursor position', async () => {
       const { doc, graph, wrapper } = await setup();
       graph.addNode({ ...createNode('text'), id: 't1' });
       seedText(doc, graph, 't1', 'hello world');
@@ -208,10 +208,18 @@ describe('useText', () => {
         applyMarkToYFragment(node!.components.text!.doc, 'fontWeight', 700, { range: { from: 1, to: 6 } });
       });
 
-      // Cursor inside "hello" with collapsed selection — fallback to whole-doc → MIXED.
+      // Cursor inside the bold "hello" run — `$pos.marks()` reports bold,
+      // matching the design-tool convention "what the caret is sitting in
+      // wins". Whole-doc reduction is *not* used for cursor mode.
       useEditingStore.setState({ nodeId: 't1', cursorPos: 3, selectionStart: 3, selectionEnd: 3 });
-      const { result } = renderHook(() => useText(['t1']), { wrapper });
-      expect(result.current!.fontWeight).toBe(MIXED);
+      const { result, rerender } = renderHook(() => useText(['t1']), { wrapper });
+      expect(result.current!.fontWeight).toBe(700);
+
+      // Move the caret into the non-bold " world" run — panel now reports
+      // the default weight 400.
+      useEditingStore.setState({ nodeId: 't1', cursorPos: 9, selectionStart: 9, selectionEnd: 9 });
+      rerender();
+      expect(result.current!.fontWeight).toBe(400);
     });
 
     it('editing a different node than the panel selection is ignored', async () => {

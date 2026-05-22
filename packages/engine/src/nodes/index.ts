@@ -26,6 +26,7 @@ export {
 export type { ParagraphAlign } from './text/commands';
 export {
   findActiveMark,
+  findParagraphRangeAt,
   applyMarkToYFragment,
   applyParagraphAttrToYFragment,
   applyListKindToYFragment,

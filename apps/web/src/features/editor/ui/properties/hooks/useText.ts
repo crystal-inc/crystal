@@ -5,13 +5,17 @@ import {
   type LineHeightValue,
   type LetterSpacingValue,
   type BaseNode,
+  type ListKind,
 } from '@repo/engine/nodes';
 import { useSceneNodes } from '@/features/editor/core/stores/scene';
-import { useEditingStore } from '@/features/editor/core/stores/editing';
 import { reduceToMixed, type WithMixed } from '@/features/editor/core/utils/mixed';
+import {
+  useTextEditScope,
+  modeForNode,
+  type NodeReadMode,
+  type TextEditScope,
+} from '@/features/editor/core/text/editScope';
 import type { Node as PMNode } from 'prosemirror-model';
-
-interface PMRange { from: number; to: number }
 
 export type TextFieldValue<T> = WithMixed<T>;
 
@@ -20,7 +24,7 @@ type VerticalAlign = 'top' | 'middle' | 'bottom';
 type HAlign = 'left' | 'center' | 'right';
 type LeadingTrim = 'none' | 'cap-height';
 type TextTruncation = 'none' | 'ending';
-type ListStyle = 'none' | 'bullet' | 'ordered';
+type ListStyle = ListKind;
 
 export interface TextHookResult {
   exists: boolean;
@@ -70,16 +74,49 @@ function visitRun(node: PMNode, visit: (markValues: Record<string, unknown>) => 
 
 function walkRuns(
   doc: PMNode,
-  range: PMRange | undefined,
+  mode: NodeReadMode,
   visit: (markValues: Record<string, unknown>) => void,
 ): void {
-  if (range) {
-    doc.nodesBetween(range.from, range.to, (node) => {
+  if (mode.kind === 'range') {
+    doc.nodesBetween(mode.from, mode.to, (node) => {
       visitRun(node, visit);
     });
     return;
   }
+  if (mode.kind === 'cursor') {
+    // Single position: read marks via PM's `$pos.marks()`. This handles the
+    // "caret between two bold characters" case — the cursor is not inside any
+    // text node range, but PM resolves marks from the surrounding context.
+    // `storedMarks` (the toggle-but-haven't-typed-yet state) is not tracked
+    // here; the panel reflects what's currently around the cursor, not what
+    // the next-typed character would inherit.
+    const marks = resolveMarksAt(doc, mode.pos);
+    if (marks === null) return;
+    const markValues: Record<string, unknown> = {};
+    marks.forEach((mark) => {
+      markValues[mark.type.name] = mark.attrs.value;
+    });
+    visit(markValues);
+    return;
+  }
   doc.descendants((node) => visitRun(node, visit));
+}
+
+/**
+ * Resolve PM marks at a position with bounds-safe fallback. The cursor
+ * position lives in the editing store and is updated on every PM
+ * `dispatchTransaction` — but the PM doc we walk here is freshly built from
+ * the Yjs fragment on each render, so there's a sub-frame window where the
+ * stored cursor could lag the fragment. We clamp to the doc's bounds rather
+ * than letting `resolve()` throw.
+ */
+function resolveMarksAt(doc: PMNode, pos: number): readonly import('prosemirror-model').Mark[] | null {
+  const clamped = Math.max(0, Math.min(pos, doc.content.size));
+  try {
+    return doc.resolve(clamped).marks();
+  } catch {
+    return null;
+  }
 }
 
 function visitParagraph(node: PMNode, visit: (attrs: Record<string, unknown>) => void): boolean {
@@ -90,14 +127,39 @@ function visitParagraph(node: PMNode, visit: (attrs: Record<string, unknown>) =>
 
 function walkParagraphs(
   doc: PMNode,
-  range: PMRange | undefined,
+  mode: NodeReadMode,
   visit: (attrs: Record<string, unknown>) => void,
 ): void {
-  if (range) {
-    doc.nodesBetween(range.from, range.to, (node) => visitParagraph(node, visit));
+  if (mode.kind === 'range') {
+    doc.nodesBetween(mode.from, mode.to, (node) => visitParagraph(node, visit));
+    return;
+  }
+  if (mode.kind === 'cursor') {
+    const paragraph = resolveParagraphAt(doc, mode.pos);
+    if (paragraph) visit(paragraph.attrs as Record<string, unknown>);
     return;
   }
   doc.descendants((node) => visitParagraph(node, visit));
+}
+
+/**
+ * Walks up the resolved position's ancestor chain to find the enclosing
+ * paragraph. Returns `null` when the cursor doesn't sit inside one (e.g.
+ * malformed doc); paragraph-attr reads then silently skip.
+ */
+function resolveParagraphAt(doc: PMNode, pos: number): PMNode | null {
+  const clamped = Math.max(0, Math.min(pos, doc.content.size));
+  let $pos;
+  try {
+    $pos = doc.resolve(clamped);
+  } catch {
+    return null;
+  }
+  for (let d = $pos.depth; d >= 0; d--) {
+    const node = $pos.node(d);
+    if (node.type === textSchema.nodes.paragraph) return node;
+  }
+  return null;
 }
 
 /**
@@ -107,17 +169,20 @@ function walkParagraphs(
  * MIXED is possible for those, but we wrap them in the shared `WithMixed<T>`
  * union so the cross-node reducer composes uniformly.
  *
- * When `range` is provided, the walk is restricted to runs/paragraphs whose
- * positions overlap that range (PM `doc.nodesBetween`). Used when the user
- * is actively editing this node with a non-empty PM selection — the panel
- * then reflects the selected slice, not the whole doc. Standard design-tool
- * convention: selecting a uniformly-bold word shows fontWeight=700, not
- * MIXED, even if the rest of the doc has a different weight.
+ * Three read modes, mirroring how a designer expects the panel to behave when
+ * editing a single node:
+ *  - `range`: a non-empty PM selection — the walk is restricted to that slice
+ *    via `nodesBetween`. Selecting a uniformly-bold word reports `fontWeight=700`
+ *    even if the rest of the doc is different.
+ *  - `cursor`: a collapsed cursor — marks come from `$pos.marks()` (so a caret
+ *    between two bold characters reports bold) and paragraph attrs come from
+ *    the paragraph containing the cursor.
+ *  - `whole`: no editing context for this node — walk every run / paragraph.
  *
  * Returns `null` if the node has no text component; the caller filters those
  * out before the cross-node reduce.
  */
-function readTextNode(node: BaseNode, range?: PMRange): TextHookResult | null {
+function readTextNode(node: BaseNode, mode: NodeReadMode): TextHookResult | null {
   const textComp = node.components.text;
   if (!textComp) return null;
 
@@ -151,19 +216,19 @@ function readTextNode(node: BaseNode, range?: PMRange): TextHookResult | null {
 
   const textAligns: HAlign[] = [];
   const paragraphSpacings: number[] = [];
-  walkParagraphs(pmDoc, range, (attrs) => {
+  walkParagraphs(pmDoc, mode, (attrs) => {
     if (attrs.textAlign) textAligns.push(attrs.textAlign as HAlign);
     if (typeof attrs.paragraphSpacing === 'number') paragraphSpacings.push(attrs.paragraphSpacing);
   });
 
-  // List-style: walk paragraphs and resolve each one's grandparent (which is
-  // the list type when the paragraph sits inside a list_item) — paragraphs
-  // outside a list yield 'none'. nodesBetween gives us the pos, so we can
-  // climb the tree via doc.resolve.
+  // List-style: for each visited paragraph, check whether its enclosing
+  // `list_item`'s parent is a list node — paragraphs outside a list yield
+  // `'none'`. The grandparent climb is done via `doc.resolve(pos)` so it works
+  // for all three modes uniformly.
   const listStyles: ListStyle[] = [];
-  const visitForList = (pos: number) => {
-    const $pos = pmDoc.resolve(pos);
-    // Parent is list_item when in a list, else paragraph's direct parent (doc).
+  const pushListAt = (pos: number) => {
+    let $pos;
+    try { $pos = pmDoc.resolve(pos); } catch { listStyles.push('none'); return; }
     if ($pos.depth >= 2 && $pos.node($pos.depth - 1).type === textSchema.nodes.list_item) {
       const listNode = $pos.node($pos.depth - 2);
       if (listNode.type === textSchema.nodes.bullet_list) listStyles.push('bullet');
@@ -173,13 +238,17 @@ function readTextNode(node: BaseNode, range?: PMRange): TextHookResult | null {
       listStyles.push('none');
     }
   };
-  if (range) {
-    pmDoc.nodesBetween(range.from, range.to, (node, pos) => {
-      if (node.type === textSchema.nodes.paragraph) { visitForList(pos + 1); return false; }
+  if (mode.kind === 'range') {
+    pmDoc.nodesBetween(mode.from, mode.to, (node, pos) => {
+      if (node.type === textSchema.nodes.paragraph) { pushListAt(pos + 1); return false; }
     });
+  } else if (mode.kind === 'cursor') {
+    // For the cursor mode we use the cursor itself as the resolve target —
+    // its ancestry already encodes the paragraph + list_item + list chain.
+    pushListAt(Math.max(0, Math.min(mode.pos, pmDoc.content.size)));
   } else {
     pmDoc.descendants((node, pos) => {
-      if (node.type === textSchema.nodes.paragraph) { visitForList(pos + 1); return false; }
+      if (node.type === textSchema.nodes.paragraph) { pushListAt(pos + 1); return false; }
     });
   }
 
@@ -192,7 +261,7 @@ function readTextNode(node: BaseNode, range?: PMRange): TextHookResult | null {
   const textDecorations: string[] = [];
   const textCases: string[] = [];
 
-  walkRuns(pmDoc, range, (markValues) => {
+  walkRuns(pmDoc, mode, (markValues) => {
     fontSizes.push(markValue(markValues, 'fontSize', 16));
     fontFamilies.push(markValue(markValues, 'fontFamily', 'Inter'));
     fontWeights.push(markValue(markValues, 'fontWeight', 400));
@@ -246,23 +315,31 @@ function readTextNode(node: BaseNode, range?: PMRange): TextHookResult | null {
  */
 export function useText(ids: readonly string[]): TextHookResult | null {
   const nodes = useSceneNodes(ids);
-  const editingNodeId = useEditingStore((s) => s.nodeId);
-  const selectionStart = useEditingStore((s) => s.selectionStart);
-  const selectionEnd = useEditingStore((s) => s.selectionEnd);
+  const scope = useTextEditScope(ids);
+
+  // useMemo wants stable primitive deps; the scope object is recreated on
+  // every render. Flatten to primitives so the memo only re-runs when the
+  // semantic inputs actually change.
+  const scopeKind = scope.kind;
+  const scopeNodeId = scope.kind === 'whole' ? null : scope.nodeId;
+  const scopeFrom = scope.kind === 'range' ? scope.from : null;
+  const scopeTo = scope.kind === 'range' ? scope.to : null;
+  const scopePos = scope.kind === 'cursor' ? scope.pos : null;
 
   return useMemo(() => {
-    const editingRange: PMRange | null =
-      editingNodeId !== null &&
-      selectionStart !== null &&
-      selectionEnd !== null &&
-      selectionStart !== selectionEnd
-        ? { from: Math.min(selectionStart, selectionEnd), to: Math.max(selectionStart, selectionEnd) }
-        : null;
+    // Rebuild a stable scope from the captured primitives so the body never
+    // closes over the outer `scope` identity.
+    const stableScope: TextEditScope =
+      scopeKind === 'whole'
+        ? { kind: 'whole' }
+        : scopeKind === 'range'
+        ? { kind: 'range', nodeId: scopeNodeId!, from: scopeFrom!, to: scopeTo! }
+        : { kind: 'cursor', nodeId: scopeNodeId!, pos: scopePos! };
 
     const perNode: TextHookResult[] = [];
     for (const node of nodes) {
-      const range = editingRange !== null && node.id === editingNodeId ? editingRange : undefined;
-      const fields = readTextNode(node, range);
+      const mode = modeForNode(stableScope, node.id);
+      const fields = readTextNode(node, mode);
       if (fields) perNode.push(fields);
     }
     if (perNode.length === 0) return null;
@@ -289,6 +366,6 @@ export function useText(ids: readonly string[]): TextHookResult | null {
       textDecoration: reduceToMixed(pick('textDecoration'), 'none'),
       textCase: reduceToMixed(pick('textCase'), 'none'),
     };
-  }, [nodes, editingNodeId, selectionStart, selectionEnd]);
+  }, [nodes, scopeKind, scopeNodeId, scopeFrom, scopeTo, scopePos]);
 }
 

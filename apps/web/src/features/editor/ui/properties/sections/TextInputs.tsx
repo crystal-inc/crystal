@@ -13,12 +13,14 @@ import { EDIT_LABEL } from '@/features/editor/core/constants';
 import { useNodeVariableBindings, useDetachOnEdit } from '@/features/variables/shared/hooks';
 import { getBindingForTarget } from '@/features/variables/shared/domain';
 import { useSceneStore } from '@/features/editor/core/stores/scene';
-import { useEditingStore } from '@/features/editor/core/stores/editing';
 import { useEditSelection } from '@/features/editor/ui/properties/hooks/useEditSelection';
-import { applyTextMark } from '@/features/editor/core/operations/text/applyTextMark';
-import { applyParagraphAttr } from '@/features/editor/core/operations/text/applyParagraphAttr';
-import { applyListKind } from '@/features/editor/core/operations/text/applyListKind';
-import { setTextAlignFromActiveContext } from '@/features/editor/core/operations/interactive/setTextAlignFromActiveContext';
+import { useTextEditScope } from '@/features/editor/core/text/editScope';
+import {
+  applyMarkAtScope,
+  applyParagraphAttrAtScope,
+  applyListKindAtScope,
+} from '@/features/editor/core/text/applyTextEdit';
+import type { ListKind } from '@repo/engine/nodes';
 import type { BindingTarget } from '@repo/engine/variables';
 import { LineHeightInput } from './text/LineHeightInput';
 import { LetterSpacingInput } from './text/LetterSpacingInput';
@@ -60,7 +62,7 @@ const TRUNCATE_OPTIONS: ToggleOption<string>[] = [
   { value: 'ending', title: 'Truncate with ellipsis', render: 'A…' },
 ];
 
-const LIST_STYLE_OPTIONS: ToggleOption<string>[] = [
+const LIST_STYLE_OPTIONS: ToggleOption<ListKind>[] = [
   { value: 'none', title: 'No list', render: <Minus size={12} /> },
   { value: 'bullet', title: 'Bullet list', render: <List size={12} /> },
   { value: 'ordered', title: 'Ordered list', render: <ListOrdered size={12} /> },
@@ -156,34 +158,26 @@ export function TextInputs({ ids }: { ids: readonly string[] }) {
   // view stays focused on the most-edited typography knobs.
   const [showAdvanced, setShowAdvanced] = useState(false);
 
-  // Writes inherit the active PM selection range when the user is editing one
-  // of the selected text nodes — same `read` semantics surface in the panel,
-  // so clicking an input applies to what the panel is showing. When the
-  // selection is collapsed or no text node is being edited, writes fan out
-  // to the whole fragment of every selected node (engine ops handle the loop).
-  const editingNodeId = useEditingStore((s) => s.nodeId);
-  const selectionStart = useEditingStore((s) => s.selectionStart);
-  const selectionEnd = useEditingStore((s) => s.selectionEnd);
-  const writeRange =
-    editingNodeId !== null &&
-    ids.includes(editingNodeId) &&
-    selectionStart !== null &&
-    selectionEnd !== null &&
-    selectionStart !== selectionEnd
-      ? { from: Math.min(selectionStart, selectionEnd), to: Math.max(selectionStart, selectionEnd) }
-      : undefined;
-  // When the PM editor is open, writes target only the edited node (PM owns
-  // the range semantics). Otherwise the panel fans the write out across the
-  // full multi-selection.
-  const writeIds = writeRange ? [editingNodeId!] : ids;
+  // One scope drives both the panel's reads (via `useText` internally) and
+  // its writes — see `TextEditScope` for the three cases. Whole / range /
+  // cursor each have a coherent mark / paragraph-attr / list-kind behavior,
+  // dispatched through `apply*AtScope`.
+  const scope = useTextEditScope(ids);
 
   const mark = (markName: string, value: unknown) => {
-    applyTextMark({ nodeIds: writeIds, markName, value, range: writeRange })
-      .catch((e) => console.error('Edit text failed:', e));
+    applyMarkAtScope(scope, ids, markName, value).catch((e) =>
+      console.error('Edit text failed:', e),
+    );
   };
   const paragraph = (attrName: string, value: unknown) => {
-    applyParagraphAttr({ nodeIds: writeIds, attrName, value, range: writeRange })
-      .catch((e) => console.error('Edit text failed:', e));
+    applyParagraphAttrAtScope(scope, ids, attrName, value).catch((e) =>
+      console.error('Edit text failed:', e),
+    );
+  };
+  const list = (kind: ListKind) => {
+    applyListKindAtScope(scope, ids, kind).catch((e) =>
+      console.error('Edit text failed:', e),
+    );
   };
 
   const fontFamily = result?.fontFamily;
@@ -273,9 +267,7 @@ export function TextInputs({ ids }: { ids: readonly string[] }) {
         <TextAlignButtons
           textAlign={textAlign}
           verticalAlign={verticalAlign}
-          onTextAlignChange={(v) => {
-            setTextAlignFromActiveContext(ids, v).catch((e) => console.error('Edit text failed:', e));
-          }}
+          onTextAlignChange={(v) => paragraph('textAlign', v)}
           onVerticalAlignChange={(v) => {
             edit(EDIT_LABEL.verticalAlign, (id) => updateComponent(id, 'text', { verticalAlign: v }));
           }}
@@ -308,10 +300,7 @@ export function TextInputs({ ids }: { ids: readonly string[] }) {
               <ToggleGroup
                 options={LIST_STYLE_OPTIONS}
                 value={listStyle}
-                onChange={(v) => {
-                  applyListKind({ nodeIds: writeIds, kind: v as 'none' | 'bullet' | 'ordered', range: writeRange })
-                    .catch((e) => console.error('Edit text failed:', e));
-                }}
+                onChange={(v) => list(v)}
               />
             </Properties.Row>
             <Properties.Row label="Paragraph spacing">

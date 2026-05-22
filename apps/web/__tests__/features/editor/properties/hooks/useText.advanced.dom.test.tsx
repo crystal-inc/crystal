@@ -513,26 +513,35 @@ describe('useText — applyTextMark op integration', () => {
 });
 
 describe('useText — empty / degenerate cases', () => {
-  it('empty selection range (from === to) inside editing falls back to whole-doc', async () => {
+  it('empty selection range (from === to) reads marks at the cursor position', async () => {
     const { doc, graph, wrapper } = await setup();
     graph.addNode({ ...createNode('text'), id: 't1' });
     seedOneParagraph(doc, graph, 't1', 'hello world');
     applyMark(doc, graph, 't1', 'fontWeight', 700, { from: 1, to: 6 });
 
-    setEditing('t1', 3, 3); // collapsed
+    // Cursor inside the bold "hello" run → panel reports bold (not MIXED).
+    // This is the natural cursor-mode contract: $pos.marks() wins over a
+    // whole-doc reduction that would otherwise smear unrelated runs into the
+    // result.
+    setEditing('t1', 3, 3);
     const { result } = renderHook(() => useText(['t1']), { wrapper });
-    expect(result.current!.fontWeight).toBe(MIXED); // whole-doc fallback
+    expect(result.current!.fontWeight).toBe(700);
   });
 
-  it('editing nodeId with null selectionStart falls back to whole-doc', async () => {
+  it('editing nodeId with null selectionStart falls back to cursor mode at store cursorPos', async () => {
     const { doc, graph, wrapper } = await setup();
     graph.addNode({ ...createNode('text'), id: 't1' });
     seedOneParagraph(doc, graph, 't1', 'hello world');
     applyMark(doc, graph, 't1', 'fontWeight', 700, { from: 1, to: 6 });
 
+    // No PM range info → cursor mode at the store's `cursorPos` (default 0).
+    // Position 0 sits BEFORE the first paragraph's open tag — no enclosing
+    // text run, so `$pos.marks()` is empty and the panel reports the default
+    // weight 400. This is the natural cursor-mode read; clamping to a
+    // mid-paragraph position would be a UI choice, not a hook responsibility.
     setEditing('t1', null, null);
     const { result } = renderHook(() => useText(['t1']), { wrapper });
-    expect(result.current!.fontWeight).toBe(MIXED);
+    expect(result.current!.fontWeight).toBe(400);
   });
 
   it('seeded empty paragraph: range walk over an empty doc returns defaults', async () => {
