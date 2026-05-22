@@ -24,11 +24,15 @@ src/
 ├── features/
 │   ├── editor/
 │   │   ├── core/                   — ALL shared logic, state, infrastructure (no UI)
-│   │   │   ├── workspace/          — WorkspaceDoc integration
+│   │   │   ├── workspace/          — WorkspaceDoc integration + canvas-engine lifecycle
 │   │   │   │   ├── WorkspaceDocContext.tsx   — React context + useWorkspaceDoc / useVariableStore (reactive node access goes through the scene-store shim's useSceneNode)
 │   │   │   │   ├── useBootstrapWorkspace.ts  — WorkspaceDoc.open() + scene shim wiring
+│   │   │   │   ├── useCanvasEngine.ts        — PixiJS engine init + preview consumer wiring + ResizeObserver viewport-size tracking; mount ONCE at canvas root
 │   │   │   │   ├── useUndo.ts                — reactive undo state + selection sidecar
-│   │   │   │   └── useUndoKeyboard.ts        — Cmd+Z / Cmd+Shift+Z / Cmd+Y
+│   │   │   │   ├── useUndoKeyboard.ts        — Cmd+Z / Cmd+Shift+Z / Cmd+Y
+│   │   │   │   └── useDuplicateKeyboard.ts   — Cmd+D
+│   │   │   ├── preview/            — LocalScene overlay consumer
+│   │   │   │   └── installPreviewConsumer.ts — generic preview subscriber (parameterized `keyPattern`); translates incoming `Operation`s into LocalScene ghosts via `applyOpToLocalScene`, soft-dismisses on selection change, cascades real-node removal
 │   │   │   ├── stores/             — session-local Zustand stores (per-user, transient)
 │   │   │   │   ├── scene.ts        — thin reactive shim over the active page's SceneGraph
 │   │   │   │   ├── selection.ts    — selectedIds, hoveredId, editingPathId, dropTargetFrameId
@@ -43,7 +47,12 @@ src/
 │   │   │   │   ├── usePage.ts      — page CRUD via doc.atomic
 │   │   │   │   ├── useEditing.ts   — text-editing state hooks
 │   │   │   │   └── useWorkspace.ts — workspace + cross-workspace index
-│   │   │   ├── operations/         — pure surface ops (typed input + OperationResult envelope, no UI state reads)
+│   │   │   ├── operations/         — pure surface ops (typed *Input + OperationResult envelope, no UI state reads)
+│   │   │   │   ↳ canonical types (`Operation`, 16 `*Input`, `OperationResult`)
+│   │   │   │     live in `@repo/workspace/operations` — these files implement
+│   │   │   │     the `WorkspaceActions` interface 1:1 (a typecheck test in
+│   │   │   │     __tests__/editor/core/operations/index.types.test.ts asserts
+│   │   │   │     this barrel structurally matches the contract)
 │   │   │   │   ├── insertNode.ts                — pure (parentId, node)
 │   │   │   │   ├── insertNodeAtPoint.ts         — coord-based parent finder (drag-drop/paste/click)
 │   │   │   │   ├── createPresetFrame.ts         — preset → frame at explicit position
@@ -52,6 +61,9 @@ src/
 │   │   │   │   ├── removeAutoLayout.ts          — multi REMOVE: strips layout + layoutChild on every input frame that has layout
 │   │   │   │   ├── toggleAutoLayout.ts          — thin dispatcher: per-node, hasLayout → removeAutoLayout, else → applyAutoLayout
 │   │   │   │   ├── convertNodeType.ts (multi-target)
+│   │   │   │   ├── duplicateNodes.ts            — index-aligned slot output (null for missing sources) wrapped in 'Duplicate' atomic
+│   │   │   │   ├── moveSelection.ts, renameSelection.ts — anchored multi-selection ops (canonical surface entry)
+│   │   │   │   ├── alignSelection.ts, distributeSelection.ts — geometric multi-arrange
 │   │   │   │   ├── locks.ts
 │   │   │   │   ├── component-nodes/       — createComponent, addVariant, createInstance, detachInstance
 │   │   │   │   ├── variables/             — bind/unbind, apply
@@ -73,7 +85,7 @@ src/
 │   │   │   └── fonts/              — font loading + caching
 │   │   │
 │   │   ├── ui/                     — compound component families (zero domain logic)
-│   │   │   ├── editor/             — Editor.Provider, Shell, TopBar, Content, Canvas + canvas/canvas-context-menu/ (compound: Root, Trigger, Content, WrapInFrameItem, ConvertToSectionItem, ConvertToFrameItem, UngroupItem)
+│   │   │   ├── editor/             — Editor.Provider, Shell, TopBar, Content, Canvas + canvas/canvas-context-menu/ (compound: Root, Trigger, Content, WrapInFrameItem, ConvertToSectionItem, ConvertToFrameItem, UngroupItem) + hooks/useImageDragDetection.ts (depth-counting drag-over state for image files)
 │   │   │   ├── shared/             — nodeTypeIcons.ts (NODE_TYPE_ICONS — single source of truth for per-type Lucide icons)
 │   │   │   ├── toolbar/            — Toolbar.Provider, Bar, Group, Button, Menu, Separator + tools/ + triggers/
 │   │   │   ├── panel/              — Panel.Provider, Root, Header, Body, Tabs, Tab
@@ -89,6 +101,14 @@ src/
 │   │   ├── modes/                  — mode management modal
 │   │   ├── mode-switcher/          — persistent bar above canvas
 │   │   └── shared/                 — hooks, components, domain helpers, operations used by all of the above
+│   │
+│   ├── workspace-surface/          — `WorkspaceSurface` runtime implementation
+│   │   ├── surface.ts              — `createWorkspaceSurface(doc, presence, signal)` — composes events + reads + awareness + actions + controls + transact
+│   │   ├── awareness.ts            — `PresenceProvider` → `WorkspaceAwareness`
+│   │   ├── controls.ts             — `focusBounds` (viewport animateTo over world bounds)
+│   │   ├── events/                 — per-domain AsyncIterable factories (scene, selection, viewport, tool, page, variables, awareness)
+│   │   ├── reads/                  — per-domain async snapshot getters (scene, selection, viewport, tool, page, variables, workspace, theme)
+│   │   └── internal/asyncStream.ts — shared `makeStream` helper that adapts callback-style subscriptions into AsyncIterables; used by every event factory
 │   │
 │   ├── figma-import/               — .fig file parser → WorkspaceDoc construction
 │   └── workspace-picker/           — multi-workspace landing UI (WorkspaceIndex)
@@ -221,6 +241,18 @@ Figma import: `'SECTION'` maps to internal `'section'`. A section nested in a no
 ## Slice tool
 
 The frame tool has a `slice` sub-tool (`S` shortcut) that draws a marker-only node — a screen-stable dashed outline used for designating export regions. Slice is `rootOnly` in the engine's `NODE_TYPE_CONFIG`, so the layers-panel drag controller, `CreationHandler`, and figma-import all refuse to parent it under anything other than the document root. Its interior is click-transparent (engine `getHitTestConfig` → `outlineOnly`), so a click inside the slice falls through to the node underneath — unless the slice is already selected, in which case the full bounds become hittable so the user can drag the slice from its interior.
+
+## Preview overlay (LocalScene consumer)
+
+`core/preview/installPreviewConsumer.ts` is the apps/web subscriber that turns presence-keyed `Operation` payloads into `LocalScene` ghosts on the canvas. The hook chain that wires it:
+
+1. `useCanvasEngine(containerRef)` (in `core/workspace/`) mounts the PixiJS engine, then on every active-page change calls `installPreviewConsumer({ presence, sceneGraph, localScene, signal, keyPattern })`.
+2. `keyPattern` is supplied by the caller (`'ai/preview/*'` today — the only producer is `@repo/ai/bridge`); the consumer itself is producer-agnostic.
+3. For each valid payload, the consumer re-enables `LocalScene`, clears prior ghosts, and dispatches every `Operation` through `applyOpToLocalScene` (from `@repo/workspace/operations`). Malformed payloads (`null`, missing `ops`, non-array) are dropped BEFORE touching `LocalScene` so a stray status push never nukes a live preview.
+4. Selection change → `localScene.setEnabled(false)` (Copilot-style soft dismiss; state preserved, renderer ignores overlay until a new payload re-enables).
+5. `subscribeStructure(({ removed }))` → `localScene.handleRealNodeRemoved(id)` per removed real id (cleanup cascade).
+
+Producers (today AI bridge; future drag previews, color hovers, wrap-this-selection overlays) write keyed presence payloads of shape `{ experimentId?: string; ops: Operation[] }`; the consumer + renderer handle everything else.
 
 ## Canvas context menu
 

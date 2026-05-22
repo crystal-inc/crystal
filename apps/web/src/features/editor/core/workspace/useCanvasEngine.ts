@@ -1,0 +1,110 @@
+/**
+ * Initializes the PixiJS canvas engine inside the given container ref and
+ * wires:
+ *  - the preview consumer (subscribes to bridge preview payloads, applies
+ *    them as LocalScene ghosts, re-installs on page switch)
+ *  - canvas viewport-size tracking (ResizeObserver → useCanvasViewportSizeStore)
+ *
+ * Returns nothing — the engine takes over the DOM container on mount and
+ * cleans up (engine, observer, subscriptions) on unmount.
+ *
+ * Mount ONCE at the editor's canvas root.
+ */
+
+import type { RefObject } from 'react';
+import { useMountEffect } from '@repo/shared/react';
+import { createEngine } from '@/features/editor/core/engine/setupEngine';
+import { createStateProvider } from '@/features/editor/core/engine/stateProvider';
+import { presenceProvider } from '@/features/editor/core/engine/presenceProvider';
+import { useSceneStore } from '@/features/editor/core/stores/scene';
+import { useCanvasViewportSizeStore } from '@/features/editor/core/stores/canvasViewportSize';
+import { installPreviewConsumer } from '@/features/editor/core/preview/installPreviewConsumer';
+
+export function useCanvasEngine(containerRef: RefObject<HTMLDivElement | null>): void {
+  useMountEffect(() => {
+    const container = containerRef.current;
+    if (!container) return;
+
+    let cancelled = false;
+    const engine = createEngine();
+    const provider = createStateProvider();
+
+    // Track CSS size of the canvas mount for viewport-focus math.
+    useCanvasViewportSizeStore.getState().setSize(container.clientWidth, container.clientHeight);
+    const resizeObserver = new ResizeObserver(([entry]) => {
+      if (!entry) return;
+      const { width, height } = entry.contentRect;
+      useCanvasViewportSizeStore.getState().setSize(width, height);
+    });
+    resizeObserver.observe(container);
+
+    // Holds teardown for the preview consumer subscription; set after init resolves.
+    let previewTeardown: (() => void) | null = null;
+
+    engine.init(container, provider, presenceProvider).then(() => {
+      if (cancelled) {
+        engine.destroy();
+        return;
+      }
+
+      // Wire the preview consumer for the active page; re-install on page switch.
+      let previewCtrl: AbortController | null = null;
+      let installedGraph: unknown = null;
+
+      function reconcile(): void {
+        // Fast-return when the graph identity hasn't changed — the scene
+        // store fires for any field change (selection version, page id, …),
+        // not just graph swaps. Without this guard we'd tear down + reinstall
+        // the consumer on every unrelated store update.
+        const sceneGraph = useSceneStore.getState().graph;
+        if (sceneGraph === installedGraph && previewCtrl && sceneGraph !== null) return;
+        previewCtrl?.abort();
+        previewCtrl = null;
+        installedGraph = null;
+        if (!sceneGraph) return;
+
+        const localScene = engine.getLocalScene();
+        if (!localScene) return;
+
+        previewCtrl = new AbortController();
+        installedGraph = sceneGraph;
+        installPreviewConsumer({
+          presence: presenceProvider,
+          sceneGraph,
+          localScene,
+          signal: previewCtrl.signal,
+          // Bridge-specific key pattern lives in the caller, not the generic
+          // consumer. Currently the only producer is @repo/ai/bridge, which
+          // writes payloads under 'ai/preview/<runId>'.
+          keyPattern: 'ai/preview/*',
+        });
+
+        // LocalScene mutations are visible to the renderer only via dirty pull.
+        const offLocalScene = localScene.subscribe(() => {
+          engine.markDirty();
+        });
+        previewCtrl.signal.addEventListener('abort', offLocalScene, { once: true });
+      }
+
+      reconcile();
+      const unsubScene = useSceneStore.subscribe(reconcile);
+
+      previewTeardown = () => {
+        unsubScene();
+        previewCtrl?.abort();
+        previewCtrl = null;
+        installedGraph = null;
+      };
+    }).catch((err) => {
+      if (!cancelled) console.error('CanvasEngine init failed:', err);
+    });
+
+    return () => {
+      cancelled = true;
+      resizeObserver.disconnect();
+      previewTeardown?.();
+      previewTeardown = null;
+      engine.destroy();
+    };
+  });
+}

@@ -40,14 +40,19 @@ src/
 │       ├── typeRegistry.ts        — NODE_TYPE_CONFIG (per NodeType) + defineNodeType helper
 │       ├── componentRegistry.ts   — COMPONENT_CONFIG (per component key, data-carriers share DEFAULT ref, behavioral entries spread + override) + precomputed indices (INERT_COMPONENTS, PARENT_RESTRICTING_COMPONENTS, COMPONENTS_WITH_VALIDATORS)
 │       └── accessors.ts           — getHitTestConfig / getParentingConfig / getParentingConfigByType / getGeometryConfig / getAutoLayoutConfig / getCreationConfigByType / getEditingConfig / getComponentSystemConfig / getDisplayConfig + isInertContainer + canAcceptChild
-├── scene/                 — SceneGraph class + queries
+├── scene/                 — SceneGraph + LocalScene + queries
 │   ├── SceneGraph.ts          — CRDT-backed graph; CRUD + subscriptions
 │   ├── SceneGraphLike.ts      — structural read-only interface
+│   ├── LocalScene.ts          — ephemeral overlay primitive (5 mechanics:
+│   │                              addNode, reparent, override, hide, reorder)
+│   │                              that lets consumers draw preview content
+│   │                              over the committed SceneGraph WITHOUT
+│   │                              ever mutating it
 │   ├── NodeLifecycleHooks.ts  — per-graph hook contract (index maintenance)
 │   ├── shadow.ts              — POJO rebuild from Y.Map with structural sharing
 │   ├── keys.ts                — Y.Map key constants (sys:*, transform:*, fills, …)
 │   ├── componentHelpers.ts    — resolveChildrenIds, deepCloneSubtree, …
-│   ├── hierarchy.ts           — findFrameAtPoint, findDropTargetContainer
+│   ├── hierarchy.ts           — findFrameAtPoint, findDropTargetContainer, resolveDropPoint
 │   └── traversal.ts           — hitTest
 ├── variables/             — VariableStore + types + resolver + serialization
 │   ├── VariableStore.ts       — CRDT-backed variable store
@@ -64,12 +69,16 @@ src/
 │   ├── rename.ts              — rewriteRefsInVariableValue / rewriteExpression + RemapReport
 │   ├── apply.ts               — defaultTargetsForVariable / compatibleTargetsForVariable (single source of truth for left-click apply fan-out)
 │   ├── usage.ts, validation.ts, narrowing.ts
-├── operations/            — higher-level atomic scene mutations
+├── operations/            — atomic scene mutations (positional args, raw returns)
 │   ├── moveNode.ts            — moveNodePreservingWorldPosition
 │   ├── wrapInContainer.ts     — wrapInContainer (frame or section wrapper)
 │   ├── unwrapContainer.ts     — unwrapContainer (promote children, remove node)
 │   ├── absorbOverlappingNodes.ts — absorbOverlappingNodes, maybeAbsorbAfterPlace
-│   └── convertNodeType.ts     — convertNodeType, canConvertNodeType (in-place type flip)
+│   ├── convertNodeType.ts     — convertNodeType, canConvertNodeType (in-place type flip)
+│   ├── duplicateNodes.ts      — duplicateNodes (variant → instance, else deep clone)
+│   ├── insertAtWorldPoint.ts  — insertAtWorldPoint (uses resolveDropPoint internally)
+│   ├── alignNodes.ts          — alignNodes (start / center / end on either axis)
+│   └── distributeNodes.ts     — distributeNodes (equal spacing on either axis)
 ├── geometry/, layout/, paths/, snapping/
 ├── utils/                 — deepClone, shallowEqual, assertNever, getOrCreateSet, env
 ├── testing.ts             — createStandaloneSceneGraph, createStandaloneVariableStore
@@ -196,6 +205,33 @@ graph.destroy()
 5. **fanOut** — notify node / children / structure / all subscribers. Each callback wrapped in `safeCall` so a throwing subscriber doesn't break the batch.
 
 Re-entrance is asserted in dev — hooks must not synchronously mutate the graph. Defer with `queueMicrotask()` if you must.
+
+## LocalScene (overlay primitive)
+
+`LocalScene` is a pure-TS overlay that sits alongside the canonical `SceneGraph` and lets consumers draw preview content over the committed scene **without ever mutating it**. Anything that wants to show "what would this look like" (drag previews, AI suggestions, color hovers, "wrap this selection in a frame" overlays) writes to a `LocalScene`; the renderer merges it with the real scene on read.
+
+Five orthogonal mechanics — each works on real ids, ghost ids, or both:
+
+| Mechanic | Real source | Ghost source |
+|---|---|---|
+| `addNode(ghost, parentId, index?)` | n/a | creates an overlay-only node |
+| `removeNode(id)` | release state | cascade-delete ghost + its descendants |
+| `reparent(id, ghostParentId, index?)` | claim recorded → renderer's merged view places the real under the ghost parent | ghost's stored `parentId` rewritten in place |
+| `override(id, patch)` | patch lands in overrides map (rendered as merged with the real components) | patch deep-merged into ghost's stored components |
+| `hide(realId)` | skipped by renderer | **REAL-only by design** (hiding a ghost is semantically `removeNode`) |
+| `reorder(id, index)` | own index map (won't clobber a concurrent reparent) | ghost's index entry updated |
+
+Plus:
+
+- `setEnabled(false)` — soft-dismiss (state preserved; renderer ignores LocalScene until re-enabled).
+- `clear()` — release all overlay state.
+- `subscribe(cb)` — notify on any mutation; renderer drives its dirty pull off this.
+- `handleRealNodeRemoved(realId)` — cleanup cascade when a real node disappears from `SceneGraph` (drops any claim/override/hide/reorder on it; cascade-removes ghosts parented under it).
+- Predicates + iterators (`hasGhost`, `isReparented`, `ghostIds`, `reparentedIds`, …) for caller introspection.
+
+**Invariant**: `mainScene` is **never mutated** by LocalScene. Enforced by a property-based test in `__tests__/scene/invariants/local-scene.invariants.test.ts`.
+
+The interpreter that walks a typed `Operation` and applies it to a `LocalScene` lives in `@repo/workspace/operations/applyOpToLocalScene` (not here — it consumes the `Operation` spec which is workspace-owned).
 
 ## VariableStore
 
@@ -404,6 +440,12 @@ hitTest(graph, worldPoint, getWorldBounds)    // depth-first; respects isInertCo
 findFrameAtPoint(graph, worldX, worldY)
 findDropTargetContainer(graph, bounds, excludeIds, threshold)  // any acceptsChildren node (frame or section)
 resolveComponentHitTarget(graph, nodeId)      // bubble up hits to the nearest variant
+resolveDropPoint(graph, worldX, worldY, parentPredicate?)
+  // Pure helper used by both `insertAtWorldPoint` (mutating) and the
+  // LocalScene preview interpreter (read-only) to share the same
+  // world-point → (parentId, localX, localY) resolution logic. Picks the
+  // deepest frame containing the point that passes `parentPredicate`
+  // (e.g. skip ComponentSets), then subtracts the parent's world offset.
 ```
 
 ## Operations (`@repo/engine/operations`)

@@ -2,6 +2,8 @@ import { describe, it, expect, vi } from 'vitest';
 import * as Y from 'yjs';
 import { SceneGraph } from '../../src/scene/SceneGraph';
 import type { BaseNode } from '@repo/engine/nodes';
+import { createStandaloneSceneGraph } from '@repo/engine/testing';
+import { createNode } from '../../src/nodes/factory';
 import {
   APPEARANCE_BLEND_MODE,
   APPEARANCE_LOCKED,
@@ -502,6 +504,45 @@ describe('SceneGraph MVP', () => {
       expect(graph.getNode('a')).toBeDefined();
       expect(errSpy).toHaveBeenCalled();
       errSpy.mockRestore();
+    });
+  });
+
+  describe('getChildEntries', () => {
+    it('returns id + fractional index for each child, sorted by index', () => {
+      const graph = createStandaloneSceneGraph();
+      const parent = createNode('frame');
+      graph.addNode(parent);
+      const childA = createNode('rect');
+      const childB = createNode('rect');
+      const childC = createNode('rect');
+      graph.addNode(childA, parent.id);
+      graph.addNode(childB, parent.id);
+      graph.addNode(childC, parent.id);
+
+      const entries = graph.getChildEntries(parent.id);
+
+      expect(entries).toHaveLength(3);
+      expect(entries.map((e) => e.id)).toEqual([childA.id, childB.id, childC.id]);
+      expect(entries.every((e) => typeof e.index === 'string' && e.index.length > 0)).toBe(true);
+      expect(entries[0]!.index < entries[1]!.index).toBe(true);
+      expect(entries[1]!.index < entries[2]!.index).toBe(true);
+    });
+
+    it('returns empty array for a node with no children', () => {
+      const graph = createStandaloneSceneGraph();
+      const leaf = createNode('rect');
+      graph.addNode(leaf);
+      expect(graph.getChildEntries(leaf.id)).toEqual([]);
+    });
+
+    it('returns root entries when parentId is null', () => {
+      const graph = createStandaloneSceneGraph();
+      const a = createNode('rect');
+      const b = createNode('rect');
+      graph.addNode(a);
+      graph.addNode(b);
+      const entries = graph.getChildEntries(null);
+      expect(entries.map((e) => e.id)).toEqual([a.id, b.id]);
     });
   });
 });

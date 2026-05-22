@@ -1,6 +1,6 @@
 import type { ViewportChangedEvent, SubscriptionOptions } from '@repo/workspace/surface';
 import { useViewportStore } from '@/features/editor/core/stores/viewport';
-import { makeStream } from './scene';
+import { makeStream } from '../internal/asyncStream';
 
 export function createViewportEvents() {
   return {
