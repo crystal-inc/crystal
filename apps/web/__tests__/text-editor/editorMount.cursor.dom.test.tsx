@@ -125,6 +125,7 @@ beforeEach(() => {
     cursorPos: 0,
     selectionStart: null,
     selectionEnd: null,
+    lastEntrySource: null,
   });
   useSceneStore.setState({ graph: null } as never);
   // jsdom does not implement document.elementFromPoint, which PM's mousedown
@@ -176,6 +177,37 @@ describe('EditorMount — initial selection', () => {
 
     const view = useTextEditMode.getState().mountedEditor!.view;
     expect(view.state.selection.empty).toBe(true);
+  });
+
+  // Bug repro (browser): type "hello", Escape, Cmd+Z #1 re-enters editing.
+  // Without the fix, mountTextEditor unconditionally dispatched AllSelection
+  // over "hello", stomping the caret that yUndoBridge would otherwise
+  // restore from its stamped RelativePosition meta. On the next Cmd+Z the
+  // active AllSelection mapped through the text-revert to `AllSelection(0, 2)`
+  // over the empty paragraph, which `buildSelectionRects` renders as an
+  // empty-paragraph marker instead of a caret.
+  //
+  // The fix routes Yjs-driven re-mounts (undo restoring editing via the
+  // `_setNodeIdFromYjs` bridge) through `initialSelection: 'preserve'`,
+  // leaving PM's default selection in place so yUndoBridge can run.
+  it('yjs-driven entry on non-empty doc → selection NOT clobbered to AllSelection', async () => {
+    const { doc } = await renderWithDoc(<TextEditorOverlay />);
+    const nodeId = await seedTextNode(doc, 'hello');
+
+    // Simulate the undo/redo / remote-peer path: `_setNodeIdFromYjs` is what
+    // the `yEditingSessions` → Zustand bridge calls when Yjs restores an
+    // editing session (e.g. Cmd+Z reverting "Exit editing").
+    useEditingStore.getState()._setNodeIdFromYjs(nodeId);
+    await findProseMirror();
+
+    const view = useTextEditMode.getState().mountedEditor!.view;
+    // PM's default for a freshly-constructed state lands at the start of the
+    // doc as a collapsed selection. The point of this test is that mount did
+    // NOT replace it with AllSelection(0, content.size).
+    const { from, to } = view.state.selection;
+    expect(view.state.selection.empty).toBe(true);
+    expect(from).toBe(to);
+    expect(to).toBeLessThan(view.state.doc.content.size);
   });
 });
 

@@ -45,6 +45,13 @@ export interface MountTextEditorOptions {
    * — typing still works but cmd+z doesn't restore the pre-burst caret.
    */
   undoManager: Y.UndoManager | null;
+  /**
+   * What selection to set after mount. `'all'` (default) selects the entire
+   * doc — the text-tool "replace existing content with first keystroke" UX.
+   * `'preserve'` leaves PM's default selection in place — used when re-mount
+   * is driven by undo, where yUndoBridge restores the typing-time selection.
+   */
+  initialSelection?: 'all' | 'preserve';
 }
 
 // Inject CSS once per document for the PM contenteditable inside the editor
@@ -90,6 +97,7 @@ function injectPMStyles(): void {
 export function mountTextEditor(options: MountTextEditorOptions): MountedEditor {
   injectPMStyles();
   const { nodeId, fragment, preset, autoResize, hostElement, onExit, onUndo, onRedo, undoManager } = options;
+  const initialSelection = options.initialSelection ?? 'all';
 
   // The selection-decoration plugin needs a live snapshot of the editing
   // node's text + transform components on every render so the engine layout
@@ -222,12 +230,19 @@ export function mountTextEditor(options: MountTextEditorOptions): MountedEditor 
   // preset attrs even before the focus event fires.
   view.dispatch(view.state.tr.setStoredMarks(buildPresetStoredMarks(preset)));
 
-  // Standard text-tool entry: select the whole doc so the first keystroke replaces
+  // User-driven entry: select the whole doc so the first keystroke replaces
   // existing content. Skipped for empty docs — there's nothing to select,
   // and forcing AllSelection on an empty paragraph confuses PM's selection
   // rendering (the synthetic range over a childless block has no client
-  // rects to measure).
-  if (view.state.doc.textContent.length > 0) {
+  // rects to measure). Also skipped for Yjs-driven entries (undo/redo
+  // restoring an editing session) — yUndoBridge handles per-burst caret
+  // restoration from RelativePosition meta, and stomping AllSelection here
+  // would override that restore (and confuse the next undo step's caret
+  // rendering: PM maps the active AllSelection through the text-revert,
+  // ending up with `AllSelection(0, 2)` over the empty paragraph, which
+  // `buildSelectionRects` then renders as an empty-paragraph marker
+  // instead of a caret).
+  if (initialSelection === 'all' && view.state.doc.textContent.length > 0) {
     view.dispatch(view.state.tr.setSelection(new AllSelection(view.state.doc)));
   }
 
