@@ -29,10 +29,6 @@ export const env = createEnv({
     VITE_ANTHROPIC_API_KEY: z.string().min(1).optional(),
     VITE_OPENAI_API_KEY:    z.string().min(1).optional(),
     VITE_GOOGLE_API_KEY:    z.string().min(1).optional(),
-    // Set by playwright.config.ts. When '1', `apps/web` exposes a small
-    // imperative test hook on `window.__glaze_e2e__` for E2E tests to seed
-    // scene state without going through the full UI gestures.
-    VITE_E2E:               z.string().optional(),
   },
   shared: {
     // Vite's built-in. 'development' under `vite dev`, 'production' under
