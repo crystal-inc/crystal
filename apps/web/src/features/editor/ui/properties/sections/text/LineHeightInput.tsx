@@ -1,5 +1,8 @@
 import { useDraftEditor, type ParseResult } from '@repo/ui-kit/hooks';
-import { parseLineHeight, formatLineHeight, type LineHeightValue } from '@repo/engine/nodes';
+import { InputRow } from '@repo/ui-kit/inputs/InputRow';
+import { parseLineHeight, formatLineHeight, type LineHeightValue, type VariableBinding } from '@repo/engine/nodes';
+import type { BindingTarget } from '@repo/engine/variables';
+import { VariableBindTrigger } from '@/features/variables/shared/components/VariableBindTrigger';
 import type { TextFieldValue } from '../../hooks/useText';
 import { MIXED } from '@/features/editor/core/utils/mixed';
 
@@ -11,9 +14,15 @@ import { MIXED } from '@/features/editor/core/utils/mixed';
 export function LineHeightInput({
   lineHeight,
   onCommit,
+  nodeId,
+  target,
+  binding,
 }: {
   lineHeight: TextFieldValue<LineHeightValue>;
   onCommit: (next: LineHeightValue) => void;
+  nodeId?: string;
+  target?: BindingTarget;
+  binding?: VariableBinding;
 }) {
   const isMixed = lineHeight === MIXED;
   const externalValue: LineHeightValue = isMixed ? { unit: 'auto' } : lineHeight;
@@ -31,11 +40,17 @@ export function LineHeightInput({
     onCommit,
   });
   return (
-    <input
-      type="text"
-      placeholder={isMixed ? 'Mixed' : 'Line height'}
-      {...bindings}
-      className="flex-1 min-w-0 text-[11px] text-foreground-secondary bg-transparent border-none focus:outline-none"
-    />
+    <InputRow className="group">
+      <span className="text-foreground-muted shrink-0 text-[11px]">Line</span>
+      <input
+        type="text"
+        placeholder={isMixed ? 'Mixed' : ''}
+        {...bindings}
+        className="flex-1 min-w-0 bg-transparent border-none focus:outline-none text-right text-[11px] text-foreground-secondary"
+      />
+      {nodeId && target && (
+        <VariableBindTrigger nodeId={nodeId} target={target} binding={binding} />
+      )}
+    </InputRow>
   );
 }

@@ -4,14 +4,12 @@ import { MIXED, isMixed, valueOrFallback } from '@/features/editor/core/utils/mi
 import { Properties } from '../index';
 import { PropertyInput } from '../inputs';
 import { Select } from '@repo/ui-kit/inputs/Select';
-import { InputRow } from '@repo/ui-kit/inputs/InputRow';
 import { TextAlignButtons } from './TextAlignButtons';
 import { FontPicker } from '../fonts/FontPicker';
 import { FONT_LIST } from '@/features/editor/core/fonts/fontList';
 import { EDIT_LABEL } from '@/features/editor/core/constants';
 import { useNodeVariableBindings, useDetachOnEdit } from '@/features/variables/shared/hooks';
 import { getBindingForTarget } from '@/features/variables/shared/domain';
-import { VariableBindTrigger } from '@/features/variables/shared/components/VariableBindTrigger';
 import { useSceneStore } from '@/features/editor/core/stores/scene';
 import { useEditingStore } from '@/features/editor/core/stores/editing';
 import { useEditSelection } from '@/features/editor/ui/properties/hooks/useEditSelection';
@@ -178,16 +176,28 @@ export function TextInputs({ ids }: { ids: readonly string[] }) {
             options={isMixed(fontWeight) ? [MIXED_OPTION, ...weightOptions] : weightOptions}
           />
         </Properties.Grid>
-        <InputRow className="group">
+        <Properties.Grid>
           <LineHeightInput
             lineHeight={lineHeight}
             onCommit={(next) => {
               detach(LINE_HEIGHT_TARGET);
               mark('lineHeight', next);
             }}
+            nodeId={firstId}
+            target={LINE_HEIGHT_TARGET}
+            binding={getBindingForTarget(bindings, LINE_HEIGHT_TARGET)}
           />
-          <VariableBindTrigger nodeId={firstId} target={LINE_HEIGHT_TARGET} binding={getBindingForTarget(bindings, LINE_HEIGHT_TARGET)} />
-        </InputRow>
+          <LetterSpacingInput
+            letterSpacing={letterSpacing}
+            onCommit={(next) => {
+              detach(LETTER_SPACING_TARGET);
+              mark('letterSpacing', next);
+            }}
+            nodeId={firstId}
+            target={LETTER_SPACING_TARGET}
+            binding={getBindingForTarget(bindings, LETTER_SPACING_TARGET)}
+          />
+        </Properties.Grid>
         <TextAlignButtons
           textAlign={textAlign}
           verticalAlign={verticalAlign}
@@ -198,24 +208,15 @@ export function TextInputs({ ids }: { ids: readonly string[] }) {
             edit(EDIT_LABEL.verticalAlign, (id) => updateComponent(id, 'text', { verticalAlign: v }));
           }}
         />
-        <Properties.Grid>
-          <LetterSpacingInput
-            letterSpacing={letterSpacing}
-            onCommit={(next) => {
-              detach(LETTER_SPACING_TARGET);
-              mark('letterSpacing', next);
-            }}
-          />
-          <PropertyInput
-            nodeId={firstId}
-            target={PARAGRAPH_SPACING_TARGET}
-            label="Paragraph"
-            value={valueOrFallback<number>(paragraphSpacing, 0)}
-            onChange={(v) => { detach(PARAGRAPH_SPACING_TARGET); paragraph('paragraphSpacing', v); }}
-            mixed={isMixed(paragraphSpacing)}
-            min={0}
-          />
-        </Properties.Grid>
+        <PropertyInput
+          nodeId={firstId}
+          target={PARAGRAPH_SPACING_TARGET}
+          label="Paragraph"
+          value={valueOrFallback<number>(paragraphSpacing, 0)}
+          onChange={(v) => { detach(PARAGRAPH_SPACING_TARGET); paragraph('paragraphSpacing', v); }}
+          mixed={isMixed(paragraphSpacing)}
+          min={0}
+        />
         <Properties.Grid>
           <Select
             value={selectValue(textDecoration)}
