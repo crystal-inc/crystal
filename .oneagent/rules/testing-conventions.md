@@ -192,4 +192,4 @@ test: {
 
 ### What to test (Trophy, not Pyramid)
 
-Lean on **integration-style** DOM tests over isolated component tests: render a full feature (modal, panel, picker) with a real `WorkspaceDoc`, drive it the way a user does (click/type/Enter), assert against the resulting store state. These catch the broadest range of bugs — focus traps, controlled-input ordering, debounce races, provider wiring — that pure unit tests miss. Keep mocks minimal; mock only at I/O boundaries (network, Figma plugin bridge), never internal modules of the feature you're testing.
+Lean on **integration-style** DOM tests over isolated component tests: render a full feature (modal, panel, picker) with a real `WorkspaceDoc`, drive it the way a user does (click/type/Enter), assert against the resulting store state. These catch the broadest range of bugs — focus traps, controlled-input ordering, debounce races, provider wiring — that pure unit tests miss. Keep mocks minimal; mock only at I/O boundaries (network, external plugin bridges), never internal modules of the feature you're testing.

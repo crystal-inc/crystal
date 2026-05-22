@@ -231,7 +231,7 @@ Right-clicking a single section opens the canvas context menu with **Wrap in fra
 
 Property panel sections for a selected section: `transform`, `fill`, `appearance` (defined in `core/constants/elementSections.ts`).
 
-Figma import: `'SECTION'` maps to internal `'section'`. A section nested in a non-section Figma parent is promoted to the document root with absolute coordinates preserved. A section nested inside another section stays nested. `'SECTION_OVERLAY'` (undocumented Figma internal type) maps to `'frame'`.
+.fig import: `'SECTION'` maps to internal `'section'`. A section nested in a non-section parent is promoted to the document root with absolute coordinates preserved. A section nested inside another section stays nested. `'SECTION_OVERLAY'` (undocumented source-format internal type) maps to `'frame'`.
 
 ## Slice tool
 

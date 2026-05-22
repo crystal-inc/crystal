@@ -7,8 +7,8 @@ import type { SceneState } from '@/features/editor/core/stores/scene';
  * editor's invariant that every variant lives inside a Set (see `createComponent`).
  * Mutates the variant's `parentId` and `transform`; returns the new Set node.
  *
- * Used by the Figma importer when a standalone Figma COMPONENT/SYMBOL has no
- * surrounding COMPONENT_SET in the source `.fig`. Operates on plain BaseNodes
+ * Used by the .fig importer when a standalone COMPONENT/SYMBOL has no
+ * surrounding COMPONENT_SET in the source file. Operates on plain BaseNodes
  * (no SceneGraph dependency) so it runs pre-scene-construction.
  *
  * Runtime equivalent for live SceneGraph mutations: `applyComponentSetWrapFlags`.

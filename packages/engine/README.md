@@ -249,7 +249,7 @@ Three paths, all land in `variables/resolution/`:
 
 ### DTCG import
 
-`variables/dtcg-import/` specializes the DTCG-generic `dimension` type into our concrete subtypes (`fontSize`, `borderRadius`, `sizing`, …) using Figma-style scope tags (`FONT_SIZE`, `BORDER_RADIUS`, `WIDTH_HEIGHT`, …). Called from `deserializeIntoVariableStore` — DTCG dimension tokens arrive tagged, internal storage always uses the specific types.
+`variables/dtcg-import/` specializes the DTCG-generic `dimension` type into our concrete subtypes (`fontSize`, `borderRadius`, `sizing`, …) using DTCG scope tags (`FONT_SIZE`, `BORDER_RADIUS`, `WIDTH_HEIGHT`, …). Called from `deserializeIntoVariableStore` — DTCG dimension tokens arrive tagged, internal storage always uses the specific types.
 
 Color modifiers ride on a vendor extension at `$extensions[COLOR_MODIFY_EXTENSION_KEY].modify` (key currently `'designer'`; consolidated in one constant in `serialization/valueCodec.ts`). Migration: `composition` tokens auto-detect to typography / border / boxShadow on import; `shadow` rewrites to `boxShadow`; tokens we don't carry (`transition`, `gradient`, `duration`, `cubicBezier`) get reported in the `ImportReport.skipped` list with a reason.
 
@@ -296,7 +296,7 @@ Per-node-type and per-component behavior is declarative — two registries plus 
 | `editing`    | `textEditable`                | Double-click enters text editing. |
 | `componentSystem` | `componentable`          | Can this type be turned into a component via `createComponent`? Default: true. Section: false — the componentSet wrapper is always a frame, and section's `allowedParentTypes: ['section']` rejects frame parents, so the engine would fail mid-wrap anyway; this flag lets the surface op reject upfront with a clear error. |
 | `display`    | `containerLabelFontSizePx`    | Screen-pixel font size used by the renderer's container-label plugin (above frames/sections). Default: 11. Section: 12 (larger to emphasize sections as top-level grouping containers). |
-| `display`    | `hidesChildContainerLabels`   | When this type is a parent, its eligible children skip the container label. Matches Figma's nesting rule: a frame inside another frame doesn't get its own label (the outer frame's bounds already convey the container). Frame: true. Section: false (sections are organizational, like folders — their children still get labels). |
+| `display`    | `hidesChildContainerLabels`   | When this type is a parent, its eligible children skip the container label. Standard nesting convention: a frame inside another frame doesn't get its own label (the outer frame's bounds already convey the container). Frame: true. Section: false (sections are organizational, like folders — their children still get labels). |
 
 Defaults live in `defaults.ts` (`DEFAULT_NODE_TYPE_CONFIG`). Each entry uses `defineNodeType({ … })` which deep-merges overrides onto the default, so registry entries only spell out what differs:
 

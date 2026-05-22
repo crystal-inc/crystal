@@ -100,9 +100,9 @@ function walkParagraphs(
  * When `range` is provided, the walk is restricted to runs/paragraphs whose
  * positions overlap that range (PM `doc.nodesBetween`). Used when the user
  * is actively editing this node with a non-empty PM selection — the panel
- * then reflects the selected slice, not the whole doc. The Figma convention:
- * selecting a uniformly-bold word shows fontWeight=700, not MIXED, even if
- * the rest of the doc has a different weight.
+ * then reflects the selected slice, not the whole doc. Standard design-tool
+ * convention: selecting a uniformly-bold word shows fontWeight=700, not
+ * MIXED, even if the rest of the doc has a different weight.
  *
  * Returns `null` if the node has no text component; the caller filters those
  * out before the cross-node reduce.
@@ -187,7 +187,7 @@ function readTextNode(node: BaseNode, range?: PMRange): TextHookResult | null {
  *     per-paragraph values → `WithMixed<T>` per field. When the user is
  *     actively editing this node with a non-empty PM selection, the walk is
  *     restricted to that selection's range — the panel reflects what the
- *     user has selected, matching Figma's behavior.
+ *     user has selected — standard design-tool behavior.
  *  2. Reduce those per-node `WithMixed<T>` values across the selection → final
  *     `WithMixed<T>`. Step 2 short-circuits to `MIXED` whenever step 1
  *     produced `MIXED` for any node, so within-node MIXED naturally
