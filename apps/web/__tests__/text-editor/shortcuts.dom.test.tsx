@@ -159,23 +159,24 @@ describe('text-editor shortcuts', () => {
     );
 
     // First Cmd+I — italic ON.
-    toggleItalic(view.state, view.dispatch);
+    toggleItalic(getFragment)(view.state, view.dispatch, view);
 
     const marksOn = getInlineMarks(getFragment());
     const italicMark = marksOn.find((m) => m.type === 'fontStyle');
     expect(italicMark?.attrs?.value).toBe('italic');
 
-    // Second Cmd+I — italic OFF. PM's toggleMark removes the mark entirely
-    // when toggling off, so the assertion accepts "no fontStyle mark" as
-    // equivalent to 'normal' (the schema default).
+    // Second Cmd+I — italic OFF. `toggleItalic` now goes through
+    // `setMarkValue` (commands.ts), which removes the existing fontStyle
+    // mark then adds a new one with `value: 'normal'` — value-carrying
+    // marks replace their value instead of getting stripped.
     view.dispatch(
       view.state.tr.setSelection(TextSelection.create(view.state.doc, 0, docSize)),
     );
-    toggleItalic(view.state, view.dispatch);
+    toggleItalic(getFragment)(view.state, view.dispatch, view);
 
     const marksOff = getInlineMarks(getFragment());
     const italicMarkOff = marksOff.find((m) => m.type === 'fontStyle');
-    expect(italicMarkOff?.attrs?.value ?? 'normal').toBe('normal');
+    expect(italicMarkOff?.attrs?.value).toBe('normal');
   });
 
   it('Cmd+B toggles fontWeight 700 on the current selection', async () => {
@@ -193,26 +194,24 @@ describe('text-editor shortcuts', () => {
     );
 
     // First Cmd+B — bold ON (fontWeight: 700).
-    toggleBold(view.state, view.dispatch);
+    toggleBold(getFragment)(view.state, view.dispatch, view);
 
     const marksOn = getInlineMarks(getFragment());
     const boldMark = marksOn.find((m) => m.type === 'fontWeight');
     expect(boldMark?.attrs?.value).toBe(700);
 
-    // Second Cmd+B — bold OFF. Although toggleBold dispatches
-    // `toggleMark(fontWeight, { value: 400 })`, PM's `toggleMark` sees that
-    // the selection already carries a `fontWeight` mark and REMOVES it
-    // regardless of the new attrs passed in. The new `value: 400` attrs
-    // never land — the mark is stripped entirely, leaving no fontWeight
-    // mark on the inline content.
+    // Second Cmd+B — bold OFF. `toggleBold` now goes through
+    // `setMarkValue` (commands.ts), which replaces the fontWeight value
+    // with `400` (regular) instead of stripping the mark — value-carrying
+    // marks own their "off" state through the value, not through absence.
     view.dispatch(
       view.state.tr.setSelection(TextSelection.create(view.state.doc, 0, docSize)),
     );
-    toggleBold(view.state, view.dispatch);
+    toggleBold(getFragment)(view.state, view.dispatch, view);
 
     const marksOff = getInlineMarks(getFragment());
     const boldMarkOff = marksOff.find((m) => m.type === 'fontWeight');
-    expect(boldMarkOff).toBeUndefined();
+    expect(boldMarkOff?.attrs?.value).toBe(400);
   });
 
   it('Cmd+U cycles textDecoration: none → underline → none', async () => {
@@ -239,21 +238,23 @@ describe('text-editor shortcuts', () => {
     );
 
     // First Cmd+U — none → underline.
-    toggleUnderline(view.state, view.dispatch);
+    toggleUnderline(getFragment)(view.state, view.dispatch, view);
 
     const marksOn = getInlineMarks(getFragment());
     const underlineMark = marksOn.find((m) => m.type === 'textDecoration');
     expect(underlineMark?.attrs?.value).toBe('underline');
 
-    // Second Cmd+U — underline → none.
+    // Second Cmd+U — underline → none. `toggleUnderline` now replaces the
+    // mark value (via setMarkValue) instead of stripping the mark, so the
+    // textDecoration mark stays on the run with `value: 'none'`.
     view.dispatch(
       view.state.tr.setSelection(TextSelection.create(view.state.doc, 0, docSize)),
     );
-    toggleUnderline(view.state, view.dispatch);
+    toggleUnderline(getFragment)(view.state, view.dispatch, view);
 
     const marksOff = getInlineMarks(getFragment());
     const underlineMarkOff = marksOff.find((m) => m.type === 'textDecoration');
-    expect(underlineMarkOff?.attrs?.value ?? 'none').toBe('none');
+    expect(underlineMarkOff?.attrs?.value).toBe('none');
   });
 
   it('Cmd+Shift+X cycles textDecoration: none → strike → none', async () => {
@@ -279,21 +280,22 @@ describe('text-editor shortcuts', () => {
     );
 
     // First Cmd+Shift+X — none → strike.
-    toggleStrike(view.state, view.dispatch);
+    toggleStrike(getFragment)(view.state, view.dispatch, view);
 
     const marksOn = getInlineMarks(getFragment());
     const strikeMark = marksOn.find((m) => m.type === 'textDecoration');
     expect(strikeMark?.attrs?.value).toBe('strike');
 
-    // Second Cmd+Shift+X — strike → none.
+    // Second Cmd+Shift+X — strike → none. `toggleStrike` replaces the
+    // textDecoration value instead of stripping the mark.
     view.dispatch(
       view.state.tr.setSelection(TextSelection.create(view.state.doc, 0, docSize)),
     );
-    toggleStrike(view.state, view.dispatch);
+    toggleStrike(getFragment)(view.state, view.dispatch, view);
 
     const marksOff = getInlineMarks(getFragment());
     const strikeMarkOff = marksOff.find((m) => m.type === 'textDecoration');
-    expect(strikeMarkOff?.attrs?.value ?? 'none').toBe('none');
+    expect(strikeMarkOff?.attrs?.value).toBe('none');
   });
 
   // ---------------------------------------------------------------------------
@@ -390,20 +392,13 @@ describe('text-editor shortcuts', () => {
     expect(readParagraphAlign(getFragment())).toBe('justify');
   });
 
-  it('Cmd+U after Cmd+Shift+X removes the existing strike (toggleMark removes on type match)', async () => {
-    // Pins the ACTUAL behavior of PM's `toggleMark` when called with a mark
-    // type that already exists in the selection: it REMOVES the existing mark
-    // regardless of the new attrs passed in. So even though `toggleUnderline`'s
-    // switch statement maps `strike → underline-strike` and dispatches
-    // `toggleMark(textDecoration, { value: 'underline-strike' })`, the
-    // underlying PM command sees that the selection already has a
-    // `textDecoration` mark and strips it — the new attrs never land.
-    //
-    // Net result: from `strike`, calling toggleUnderline drops decoration to
-    // `none`. The `underline-strike` / cross-state branches of the cycle in
-    // commands.ts are unreachable via full-selection toggles today; this test
-    // pins that reality so a future refactor of the cycle code (or a switch
-    // to `setMark` + manual remove) trips this assertion deliberately.
+  it('Cmd+U after Cmd+Shift+X composes underline + strike via the cycle', async () => {
+    // Exercises the `strike → underline-strike` cross-state branch in
+    // `toggleUnderline`'s switch statement. After the commands.ts move to
+    // `setMarkValue` (which uses removeMark + addMark instead of
+    // `toggleMark`'s strip-on-type-match), the new attrs actually land, so
+    // toggling underline ON top of an existing strike composes the two
+    // decorations instead of stripping the mark.
     const { doc } = await renderWithDoc(<TextEditorOverlay />);
     const { nodeId, getFragment } = await setupTextNode(doc, 'Hi');
     useEditingStore.getState().enterEditing(nodeId);
@@ -426,13 +421,12 @@ describe('text-editor shortcuts', () => {
     };
 
     selectAll();
-    toggleStrike(view.state, view.dispatch);
+    toggleStrike(getFragment)(view.state, view.dispatch, view);
     expect(readDecoration()).toBe('strike');
 
     selectAll();
-    toggleUnderline(view.state, view.dispatch);
-    // Despite commands.ts mapping strike → underline-strike, PM's toggleMark
-    // strips the textDecoration mark because the type already matches.
-    expect(readDecoration()).toBe('none');
+    toggleUnderline(getFragment)(view.state, view.dispatch, view);
+    // strike → underline-strike, per the cycle in commands.ts.
+    expect(readDecoration()).toBe('underline-strike');
   });
 });

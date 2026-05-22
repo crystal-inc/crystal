@@ -1,54 +1,103 @@
-import type { Command } from 'prosemirror-state';
-import { toggleMark } from 'prosemirror-commands';
+import type { Command, EditorState } from 'prosemirror-state';
+import type { MarkType } from 'prosemirror-model';
 import type * as Y from 'yjs';
 import { textSchema } from './schema';
-import { applyParagraphAttrToYFragment, findActiveMark } from './markOps';
+import { applyMarkToYFragment, applyParagraphAttrToYFragment, findActiveMark } from './markOps';
 
 export type ParagraphAlign = 'left' | 'center' | 'right' | 'justify';
 
-export const toggleBold: Command = (state, dispatch) => {
-  const existing = findActiveMark(state, textSchema.marks.fontWeight);
-  const isBold = (existing?.attrs.value ?? 400) >= 600;
-  return toggleMark(textSchema.marks.fontWeight, {
-    value: isBold ? 400 : 700,
-    variableRef: null,
-  })(state, dispatch);
-};
+/**
+ * Set the value of a value-carrying mark over the active PM selection.
+ *
+ * Single write path through the CRDT: `applyMarkToYFragment` walks the
+ * Y fragment, opens a headless PM state, addMarks the new value, syncs
+ * back. y-prosemirror's `ySyncPlugin` picks up the change and updates the
+ * live PM view. Mirrors the pattern in `setTextAlign` for paragraph
+ * attrs — keymap commands close over the Y fragment instead of riding
+ * PM transactions whose chained `removeMark + addMark` steps don't
+ * reliably replace value-carrying marks under y-prosemirror sync.
+ *
+ * For collapsed selections (cursor only) the range still uses
+ * `state.selection.from/to` (which collapse to the same position) so
+ * `applyMarkToYFragment` no-ops. The "next-typed character inherits the
+ * new value" UX uses PM's `storedMarks` and is wired via the editor
+ * mount, not this command — typing a character invokes the schema's
+ * default mark merging.
+ */
+function setMarkValue(
+  fragmentResolver: () => Y.XmlFragment | null,
+  markType: MarkType,
+  attrs: { value: unknown; variableRef?: string | null },
+): Command {
+  return (state) => {
+    const fragment = fragmentResolver();
+    if (!fragment) return false;
+    const { from, to } = state.selection;
+    applyMarkToYFragment(fragment, markType.name, attrs.value, {
+      variableRef: attrs.variableRef ?? null,
+      range: { from, to },
+    });
+    return true;
+  };
+}
 
-export const toggleItalic: Command = (state, dispatch) => {
-  const existing = findActiveMark(state, textSchema.marks.fontStyle);
-  const isItalic = (existing?.attrs.value ?? 'normal') === 'italic';
-  return toggleMark(textSchema.marks.fontStyle, {
-    value: isItalic ? 'normal' : 'italic',
-    variableRef: null,
-  })(state, dispatch);
-};
+export function toggleBold(fragmentResolver: () => Y.XmlFragment | null): Command {
+  return (state, dispatch, view) => {
+    const existing = findActiveMark(state, textSchema.marks.fontWeight);
+    const isBold = (existing?.attrs.value ?? 400) >= 600;
+    return setMarkValue(fragmentResolver, textSchema.marks.fontWeight, {
+      value: isBold ? 400 : 700,
+    })(state, dispatch, view);
+  };
+}
 
-export const toggleUnderline: Command = (state, dispatch) => {
-  const existing = findActiveMark(state, textSchema.marks.textDecoration);
-  const currentValue = existing?.attrs.value ?? 'none';
-  let next: string;
-  switch (currentValue) {
-    case 'underline':        next = 'none';             break;
-    case 'strike':           next = 'underline-strike'; break;
-    case 'underline-strike': next = 'strike';           break;
-    default:                 next = 'underline';        break;
+export function toggleItalic(fragmentResolver: () => Y.XmlFragment | null): Command {
+  return (state, dispatch, view) => {
+    const existing = findActiveMark(state, textSchema.marks.fontStyle);
+    const isItalic = (existing?.attrs.value ?? 'normal') === 'italic';
+    return setMarkValue(fragmentResolver, textSchema.marks.fontStyle, {
+      value: isItalic ? 'normal' : 'italic',
+    })(state, dispatch, view);
+  };
+}
+
+function nextDecoration(current: string, axis: 'underline' | 'strike'): string {
+  // Underline axis cycle: {none, strike} carry the strike bit, {underline,
+  // underline-strike} carry both — flipping the underline bit toggles
+  // between paired states.
+  if (axis === 'underline') {
+    switch (current) {
+      case 'underline':        return 'none';
+      case 'strike':           return 'underline-strike';
+      case 'underline-strike': return 'strike';
+      default:                 return 'underline';
+    }
   }
-  return toggleMark(textSchema.marks.textDecoration, { value: next, variableRef: null })(state, dispatch);
-};
-
-export const toggleStrike: Command = (state, dispatch) => {
-  const existing = findActiveMark(state, textSchema.marks.textDecoration);
-  const currentValue = existing?.attrs.value ?? 'none';
-  let next: string;
-  switch (currentValue) {
-    case 'strike':           next = 'none';             break;
-    case 'underline':        next = 'underline-strike'; break;
-    case 'underline-strike': next = 'underline';        break;
-    default:                 next = 'strike';           break;
+  switch (current) {
+    case 'strike':           return 'none';
+    case 'underline':        return 'underline-strike';
+    case 'underline-strike': return 'underline';
+    default:                 return 'strike';
   }
-  return toggleMark(textSchema.marks.textDecoration, { value: next, variableRef: null })(state, dispatch);
-};
+}
+
+function currentDecoration(state: EditorState): string {
+  return (findActiveMark(state, textSchema.marks.textDecoration)?.attrs.value as string | undefined) ?? 'none';
+}
+
+export function toggleUnderline(fragmentResolver: () => Y.XmlFragment | null): Command {
+  return (state, dispatch, view) => {
+    const next = nextDecoration(currentDecoration(state), 'underline');
+    return setMarkValue(fragmentResolver, textSchema.marks.textDecoration, { value: next })(state, dispatch, view);
+  };
+}
+
+export function toggleStrike(fragmentResolver: () => Y.XmlFragment | null): Command {
+  return (state, dispatch, view) => {
+    const next = nextDecoration(currentDecoration(state), 'strike');
+    return setMarkValue(fragmentResolver, textSchema.marks.textDecoration, { value: next })(state, dispatch, view);
+  };
+}
 
 /**
  * Apply `textAlign` to every paragraph touched by the current PM selection.
