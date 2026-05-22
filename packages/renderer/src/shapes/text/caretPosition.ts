@@ -65,13 +65,26 @@ export function mapPMPosToLayout(opts: MapPMPosToLayoutOptions): CaretPosition {
   const lineStart = lineStartX(line, containerInlineSize);
 
   if (line.runs.length === 0) {
+    // Empty paragraph (or empty line). The line itself carries no font/color
+    // information, so the caret reflects whatever marks the editor would
+    // apply to the next typed character — that's `storedMarks` from the PM
+    // state. Same sampling shape as `emptyDocFallback`.
+    const fontSizeFromMarks = readFontSizeFromMarks(storedMarks);
+    const fontSize = fontSizeFromMarks ?? DEFAULT_FONT_SIZE;
+    const color = readColorFromMarks(storedMarks) ?? DEFAULT_COLOR;
+    // When storedMarks override the font size, the layout's measured
+    // `line.blockSize` (derived from the paragraph's default font) no longer
+    // reflects the caret's actual height. Synthesize from the mark instead so
+    // the caret rectangle matches what the next typed character will produce.
+    const blockSize =
+      fontSizeFromMarks !== null ? fontSize * AUTO_LINE_HEIGHT_MULTIPLIER : line.blockSize;
     return {
       line: lineIndex,
       inlineStart: lineStart,
       blockStart: line.blockStart,
-      blockSize: line.blockSize,
-      fontSize: DEFAULT_FONT_SIZE,
-      color: DEFAULT_COLOR,
+      blockSize,
+      fontSize,
+      color,
     };
   }
 

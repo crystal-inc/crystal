@@ -43,3 +43,72 @@ describe('mapPMPosToLayout — empty doc + line lookup', () => {
     expect(caret.inlineStart).toBeCloseTo(run.inlineSize, 0);
   });
 });
+
+describe('mapPMPosToLayout — alignment + style sampling', () => {
+  it('per-glyph indexing: monotonically increasing positions across glyphs', () => {
+    const layout = layoutTextDoc(makeFragmentFromPlainText('iWi'), NO_WRAP_OPTS);
+    const run = layout.lines[0]!.runs[0]!;
+    const positions = [run.pmStart, run.pmStart + 1, run.pmStart + 2, run.pmStart + 3];
+    const xs = positions.map((p) =>
+      mapPMPosToLayout({
+        pmPos: p,
+        layout,
+        containerInlineSize: 200,
+        storedMarks: null,
+      }).inlineStart,
+    );
+    expect(xs[0]).toBeLessThan(xs[1]!);
+    expect(xs[1]!).toBeLessThan(xs[2]!);
+    expect(xs[2]!).toBeLessThan(xs[3]!);
+  });
+
+  // jsdom's canvas2d (via `EstimatedMeasureContext` in `measure.ts`) reports
+  // a uniform per-glyph advance — `length * avgCharWidth` — so proportional
+  // font metrics ('W' wider than 'i') cannot be observed in this environment.
+  // The helper itself indexes per-glyph via `glyphAdvances`, so the moment it
+  // runs against real canvas metrics (browser / node-canvas), proportional
+  // accuracy is automatic. We pin the monotonicity invariant above; the
+  // proportional assertion lives here for documentation but stays skipped
+  // until a measurement backend that mimics real font metrics is available.
+  it.skip('per-glyph accuracy: proportional glyphs produce non-linear advances', () => {
+    const layout = layoutTextDoc(makeFragmentFromPlainText('iWi'), NO_WRAP_OPTS);
+    const run = layout.lines[0]!.runs[0]!;
+    const positions = [run.pmStart, run.pmStart + 1, run.pmStart + 2, run.pmStart + 3];
+    const xs = positions.map((p) =>
+      mapPMPosToLayout({
+        pmPos: p,
+        layout,
+        containerInlineSize: 200,
+        storedMarks: null,
+      }).inlineStart,
+    );
+    const advanceI = xs[1]! - xs[0]!;
+    const advanceW = xs[2]! - xs[1]!;
+    // If linear interpolation, both would equal run.inlineSize / 3.
+    // The "W" advance should noticeably exceed the "i" advance.
+    expect(advanceW).toBeGreaterThan(advanceI * 1.2);
+  });
+
+  it('empty paragraph caret height comes from storedMarks fontSize mark', () => {
+    const layout = layoutTextDoc(makeFragmentFromPlainText(''), NO_WRAP_OPTS);
+    const caret = mapPMPosToLayout({
+      pmPos: 0,
+      layout,
+      containerInlineSize: 200,
+      storedMarks: [{ type: { name: 'fontSize' }, attrs: { value: 32 } }],
+    });
+    expect(caret.fontSize).toBe(32);
+    expect(caret.blockSize).toBeGreaterThan(32);
+  });
+
+  it('empty paragraph caret color comes from storedMarks color mark', () => {
+    const layout = layoutTextDoc(makeFragmentFromPlainText(''), NO_WRAP_OPTS);
+    const caret = mapPMPosToLayout({
+      pmPos: 0,
+      layout,
+      containerInlineSize: 200,
+      storedMarks: [{ type: { name: 'color' }, attrs: { value: '#ff0000' } }],
+    });
+    expect(caret.color).toBe('#ff0000');
+  });
+});
