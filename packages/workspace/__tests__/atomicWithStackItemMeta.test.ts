@@ -57,6 +57,61 @@ describe('atomicWithStackItemMeta', () => {
     await doc.destroy();
   });
 
+  it('queued behind another atomic — meta lands on OUR stack item, not the predecessor', async () => {
+    // Regression guard: a previous design subscribed to `stack-item-added`
+    // BEFORE awaiting `doc.atomic`. Because top-level atomics are serialised
+    // via ActionQueue, a sibling atomic running ahead in the queue would
+    // fire stack-item-added FIRST — the early listener would patch the
+    // wrong stack item and self-unsubscribe before our own writes fired.
+    // Subscribing INSIDE the atomic body fixes the race.
+    const doc = await WorkspaceTesting.open({ workspaceId: 'aw-meta-4' });
+    const page = doc.getPages()[0]!;
+
+    // Kick off the predecessor atomic first (don't await yet — let it sit
+    // in-flight on the ActionQueue so our helper enqueues behind it).
+    const predecessor = doc.atomic('predecessor', () => {
+      page.sceneGraph.addNode({
+        id: 'pred',
+        type: 'rect',
+        name: 'p',
+        parentId: null,
+        components: {
+          transform: { x: 0, y: 0, width: 1, height: 1, rotation: 0 },
+          appearance: { opacity: 1, visible: true, locked: false, blendMode: 'normal' },
+        },
+      });
+    });
+
+    // Enqueue our helper behind the predecessor. With the early-subscribe
+    // bug, our listener would fire on the predecessor's stack-item-added
+    // and stamp `tagged-mark` onto the WRONG stack item.
+    const tagged = atomicWithStackItemMeta(doc, 'tagged', (meta) => {
+      meta.set('tagged-mark', true);
+    }, () => {
+      page.sceneGraph.addNode({
+        id: 'tag',
+        type: 'rect',
+        name: 't',
+        parentId: null,
+        components: {
+          transform: { x: 0, y: 0, width: 1, height: 1, rotation: 0 },
+          appearance: { opacity: 1, visible: true, locked: false, blendMode: 'normal' },
+        },
+      });
+    });
+
+    await Promise.all([predecessor, tagged]);
+
+    const stack = (doc.undo as unknown as { manager: { undoStack: Array<{ meta: Map<string, unknown> }> } }).manager.undoStack;
+    expect(stack.length).toBe(2);
+    const [predItem, taggedItem] = stack;
+    expect(predItem!.meta.get('label')).toBe('predecessor');
+    expect(predItem!.meta.has('tagged-mark')).toBe(false);
+    expect(taggedItem!.meta.get('label')).toBe('tagged');
+    expect(taggedItem!.meta.get('tagged-mark')).toBe(true);
+    await doc.destroy();
+  });
+
   it('one-shot: a subsequent atomic does NOT inherit a previous patchMeta from this helper', async () => {
     // Regression guard for "listener leak when atomic produces no writes
     // — finally { off() } cleanup".
