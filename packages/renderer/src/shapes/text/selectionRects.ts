@@ -54,12 +54,20 @@ export function buildSelectionRects(opts: BuildSelectionRectsOptions): Selection
   const rects: SelectionRect[] = [];
 
   // Identify first/last lines in the selection range — determines flow-extension.
+  //
+  // Half-open intersection: a line is touched iff `line.pmStart < hi` AND
+  // `line.pmEnd > lo`. At a soft-wrap boundary where positions are contiguous
+  // (`prevLine.pmEnd === nextLine.pmStart`), a selection ending at that exact
+  // boundary belongs to the PREVIOUS line only — without this, the next line
+  // would also be marked as touched and `mapPMPosToLayout(segmentHi=hi)` on
+  // the previous line would resolve via the leading-position rule to the
+  // next line's start, yielding a zero-width rect.
   let firstSelectedLine = -1;
   let lastSelectedLine = -1;
   for (let i = 0; i < layout.lines.length; i++) {
     const line = layout.lines[i]!;
-    if (line.pmEnd < lo) continue;
-    if (line.pmStart > hi) break;
+    if (line.pmEnd <= lo) continue;
+    if (line.pmStart >= hi) break;
     if (firstSelectedLine < 0) firstSelectedLine = i;
     lastSelectedLine = i;
   }
@@ -83,20 +91,33 @@ export function buildSelectionRects(opts: BuildSelectionRectsOptions): Selection
     const segmentLo = Math.max(lo, line.pmStart);
     const segmentHi = Math.min(hi, line.pmEnd);
 
+    // Degenerate single-point segment on this line — nothing to highlight.
+    // Can happen via flow-extension expansion or when the half-open
+    // intersection still permits a same-position pair (e.g. selection lo
+    // landing exactly at line.pmEnd via `Math.max(lo, line.pmStart)`).
+    if (segmentLo === segmentHi) continue;
+
     const startCaret = mapPMPosToLayout({
       pmPos: segmentLo,
       layout,
       containerInlineSize,
       storedMarks: null,
     });
-    const endCaret = mapPMPosToLayout({
-      pmPos: segmentHi,
-      layout,
-      containerInlineSize,
-      storedMarks: null,
-    });
 
-    const naturalEnd = endCaret.inlineStart;
+    // Use the line's own natural end when the selection lands exactly on the
+    // trailing boundary — `mapPMPosToLayout` would otherwise resolve via the
+    // leading-position rule to the next line's start (inlineStart=0),
+    // yielding a zero-width rect here.
+    const naturalEnd =
+      segmentHi === line.pmEnd
+        ? lineStartX(line, containerInlineSize) + line.inlineSize
+        : mapPMPosToLayout({
+            pmPos: segmentHi,
+            layout,
+            containerInlineSize,
+            storedMarks: null,
+          }).inlineStart;
+
     const extendToEdge = flowExtension && i !== lastSelectedLine;
     const inlineEnd = extendToEdge ? containerInlineSize : naturalEnd;
 

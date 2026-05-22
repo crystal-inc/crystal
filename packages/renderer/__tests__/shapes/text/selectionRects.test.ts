@@ -237,4 +237,43 @@ describe('buildSelectionRects — edge cases', () => {
     });
     expect(rects[0]!.blockStart).toBe(second.blockStart);
   });
+
+  it('selection from line.pmStart to line.pmEnd emits exactly 1 rect (no zero-width next-line rect)', () => {
+    const layout = layoutTextDoc(
+      makeFragmentFromParagraphs(['first', 'second']),
+      NO_WRAP_OPTS,
+    );
+    const firstLine = layout.lines[0]!;
+    const rects = buildSelectionRects({
+      from: firstLine.pmStart,
+      to: firstLine.pmEnd,
+      layout,
+      containerInlineSize: 200,
+    });
+    expect(rects).toHaveLength(1);
+    expect(rects[0]!.isEmptyMarker).toBe(false);
+    // Natural end of line 1 — not zero, not the container's inline end.
+    expect(rects[0]!.inlineSize).toBeGreaterThan(0);
+    expect(rects[0]!.inlineSize).toBeLessThan(200);
+  });
+
+  it('selection ending at a soft-wrap boundary does not produce a zero-width rect on the next line', () => {
+    const longText = 'aaaa bbbb cccc dddd eeee ffff';
+    const layout = layoutTextDoc(
+      makeFragmentFromPlainText(longText),
+      { ...NO_WRAP_OPTS, boxWidth: 80 },
+    );
+    // Skip if jsdom font metrics don't wrap at this width.
+    if (layout.lines.length < 2) return;
+    const line0 = layout.lines[0]!;
+    const rects = buildSelectionRects({
+      from: line0.pmStart,
+      to: line0.pmEnd, // === line1.pmStart in soft-wrap (contiguous positions)
+      layout,
+      containerInlineSize: 200,
+    });
+    // Expect 1 rect on line 0, NOT 2 (no zero-width line 1 rect).
+    expect(rects).toHaveLength(1);
+    expect(rects[0]!.inlineSize).toBeGreaterThan(0);
+  });
 });
