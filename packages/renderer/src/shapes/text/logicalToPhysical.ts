@@ -32,3 +32,31 @@ export function logicalToPhysical(opts: LogicalToPhysicalOptions): PhysicalRect 
     `logicalToPhysical: writingMode='${writingMode}' direction='${direction}' not yet implemented`,
   );
 }
+
+export interface PhysicalToLogicalOptions {
+  x: number;
+  y: number;
+  writingMode: WritingMode;
+  containerInlineSize: number;
+  direction?: Direction;
+}
+
+export interface LogicalPoint {
+  inlineStart: number;
+  blockStart: number;
+}
+
+/**
+ * Inverse of `logicalToPhysical` for a single point. For horizontal-tb + ltr
+ * this is the identity map (x → inlineStart, y → blockStart). Future RTL /
+ * vertical work branches here in parallel with `logicalToPhysical`.
+ */
+export function physicalToLogical(opts: PhysicalToLogicalOptions): LogicalPoint {
+  const { x, y, writingMode, direction = 'ltr' } = opts;
+  if (writingMode === 'horizontal-tb' && direction === 'ltr') {
+    return { inlineStart: x, blockStart: y };
+  }
+  throw new Error(
+    `physicalToLogical: writingMode='${writingMode}' direction='${direction}' not yet implemented`,
+  );
+}
