@@ -15,7 +15,7 @@
  * and emits one DOM div per produced rect.
  */
 /** @jest-environment jsdom */
-import { describe, it, expect, afterEach } from 'vitest';
+import { describe, it, expect, afterEach, vi } from 'vitest';
 import type { EditorView } from 'prosemirror-view';
 import * as Y from 'yjs';
 import { prosemirrorJSONToYXmlFragment } from 'y-prosemirror';
@@ -400,5 +400,55 @@ describe('selectionDecorationPlugin — selection band', () => {
     setSelection({ from: 1, to: 5, empty: false });
     triggerUpdate();
     expect(overlayChildren(view)).toHaveLength(0);
+  });
+});
+
+describe('selectionDecorationPlugin — layoutTextDoc error containment', () => {
+  it('layoutTextDoc throw is contained — overlay clears, no exception propagates', () => {
+    // Pin existing render so the overlay starts populated.
+    const { view, setSnapshot, setSelection, triggerUpdate, cleanup } =
+      makeStubView({
+        selection: { from: 1, to: 6, empty: false },
+      });
+    activeCleanup = cleanup;
+
+    expect(overlayChildren(view)).toHaveLength(1);
+
+    // Suppress dev-warn so the test output stays clean.
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+
+    // Build a malformed snapshot whose `doc` is not a Y.XmlFragment —
+    // `layoutTextDoc` calls `yXmlFragmentToProsemirrorJSON(doc)` which
+    // throws on an unrecognized value.
+    const badSnapshot: EditingNodeSnapshot = {
+      components: {
+        transform: { x: 0, y: 0, width: 200, height: 40, rotation: 0 },
+        // Cast through unknown — the intent is a controlled throw at the
+        // layout boundary, not a real TextComponent.
+        text: {
+          autoResize: 'fixed',
+          verticalAlign: 'top',
+          textTruncation: 'none',
+          maxLines: null,
+          leadingTrim: 'none',
+          hangingPunctuation: false,
+          hangingList: false,
+          doc: {} as unknown as Y.XmlFragment,
+        } as TextComponent,
+      },
+    };
+
+    setSnapshot(badSnapshot);
+    // Flip cache key so render() actually runs.
+    setSelection({ from: 1, to: 5, empty: false });
+
+    // The render path must NOT throw — the try/catch contains it.
+    expect(() => triggerUpdate()).not.toThrow();
+    // Overlay was cleared to avoid stale paint over a failed layout.
+    expect(overlayChildren(view)).toHaveLength(0);
+    // Dev-warn surfaced the failure.
+    expect(warnSpy).toHaveBeenCalled();
+
+    warnSpy.mockRestore();
   });
 });
