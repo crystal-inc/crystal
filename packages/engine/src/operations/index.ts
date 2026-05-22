@@ -14,6 +14,7 @@ export { distributeNodes, type DistributeDelta } from './distributeNodes';
 // here — engine ships pure types and the interpreter only.
 export type {
   Operation,
+  OperationResult,
   NodeId,
   InsertNodeInput,
   InsertNodeAtPointInput,

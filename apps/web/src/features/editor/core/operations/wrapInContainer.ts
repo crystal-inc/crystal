@@ -1,5 +1,4 @@
-import type { WrapInContainerInput } from '@repo/engine/operations';
-import type { OperationResult } from '@repo/workspace/surface';
+import type { WrapInContainerInput, OperationResult } from '@repo/engine/operations';
 import type { NodeId } from '@repo/engine/nodes';
 import { requireGraph } from '@/features/editor/core/stores/scene';
 import { getCurrentDoc } from '@/features/editor/core/engine/currentDoc';

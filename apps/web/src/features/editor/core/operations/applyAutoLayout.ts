@@ -1,5 +1,4 @@
-import type { ApplyAutoLayoutInput } from '@repo/engine/operations';
-import type { OperationResult } from '@repo/workspace/surface';
+import type { ApplyAutoLayoutInput, OperationResult } from '@repo/engine/operations';
 import type { NodeId } from '@repo/engine/nodes';
 import { getAutoLayoutConfig, hasComponent } from '@repo/engine/nodes';
 import { getNodeWorldBounds } from '@repo/engine/geometry';

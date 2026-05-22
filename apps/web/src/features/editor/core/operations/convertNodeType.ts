@@ -1,5 +1,4 @@
-import type { ConvertNodeTypeInput } from '@repo/engine/operations';
-import type { OperationResult } from '@repo/workspace/surface';
+import type { ConvertNodeTypeInput, OperationResult } from '@repo/engine/operations';
 import { requireGraph } from '@/features/editor/core/stores/scene';
 import { getCurrentDoc } from '@/features/editor/core/engine/currentDoc';
 import {

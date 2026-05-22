@@ -19,8 +19,7 @@
  * Adding new locks: extend LockKind in store/frameLock.ts, add check sites as needed.
  */
 
-import type { NodeLockInput } from '@repo/engine/operations';
-import type { OperationResult } from '@repo/workspace/surface';
+import type { NodeLockInput, OperationResult } from '@repo/engine/operations';
 import type { NodeId } from '@repo/engine/nodes';
 import { useFrameLockStore } from '@/features/editor/core/stores/frameLock';
 import { requireGraph } from '@/features/editor/core/stores/scene';

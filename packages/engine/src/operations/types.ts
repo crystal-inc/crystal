@@ -6,13 +6,23 @@
  * consumer that needs to spec or interpret a scene mutation (bridge contracts,
  * preview interpreters, command-bus dispatchers, …) without coupling to a
  * specific framework or runtime.
- *
- * This file holds ONLY types. The Zod runtime schema mirroring this union lives
- * next to it in `./schema.ts`.
  */
 import type { BaseNode } from '../nodes/types';
 
 export type NodeId = string;
+
+/**
+ * Standard envelope returned from every operation invocation. Pairs the
+ * boolean outcome with an optional data payload (when the op produces ids
+ * or other return values) or a structured error. Lives alongside the
+ * operation specs so callers get both the input shape and the result shape
+ * from a single import.
+ */
+export interface OperationResult<T = unknown> {
+  ok: boolean;
+  data?: T;
+  error?: { code: string; message: string };
+}
 
 // ── Per-kind input shapes ──────────────────────────────────────
 export interface InsertNodeInput {
