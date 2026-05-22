@@ -19,7 +19,7 @@ import { describe, it, expect, afterEach } from 'vitest';
 import type { EditorView } from 'prosemirror-view';
 import * as Y from 'yjs';
 import { prosemirrorJSONToYXmlFragment } from 'y-prosemirror';
-import { textSchema } from '@repo/engine/nodes/text/schema';
+import { textSchema } from '@repo/engine/nodes';
 import type { TextComponent, TransformComponent } from '@repo/engine/nodes';
 import {
   selectionDecorationPlugin,
