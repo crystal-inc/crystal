@@ -36,7 +36,11 @@ import { useSyncExternalStore, useMemo, useRef } from 'react';
 import { useMountEffect } from '@repo/shared/react';
 import type { WorkspaceDoc, UndoEvent } from '@repo/workspace';
 import { useSelectionStore } from '../stores/selection';
-import { SELECTION_KEY, type SelectionSnapshot } from './selectionSnapshot';
+import {
+  SELECTION_KEY,
+  SKIP_GLOBAL_SELECTION_KEY,
+  type SelectionSnapshot,
+} from './selectionSnapshot';
 import { captureSelectionSnapshot } from './captureSelection';
 
 interface UndoSnapshot {
@@ -139,6 +143,11 @@ export function useUndoSelectionSidecar(doc: WorkspaceDoc): void {
   const undoManager = doc.undo;
   useMountEffect(() => {
     const onAdded = (event: UndoEvent) => {
+      // Per-call atomics (`atomicWithPreSelectionSnapshot`) may have
+      // already stamped a PRE-write snapshot for this item — they signal
+      // that via the skip flag. Honour the opt-out so the global default
+      // never clobbers a caller-curated snapshot.
+      if (event.stackItem.meta.get(SKIP_GLOBAL_SELECTION_KEY) === true) return;
       // Snapshot the current selection so it's restored when this stack
       // item is later popped. Re-snapshotting on every add works around
       // yjs#611 — when Yjs auto-creates a redo-stack item during undo,

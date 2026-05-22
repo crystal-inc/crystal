@@ -604,6 +604,21 @@ export class WorkspaceDoc {
   private async teardown(): Promise<void> {
     if (this.destroyed) return;
     this.destroyed = true;
+    // Best-effort: clear our local editing-session slot before tearing down
+    // so the persisted Y.Doc doesn't accumulate one stale `clientID → null`
+    // key per browser session over the workspace's lifetime. Untracked
+    // origin — this is house-keeping, not user-undoable. Crashes / kill -9
+    // will still leak a slot; that's the residual case for a
+    // backend-side cleanup pass (sweep keys whose clientID isn't in the
+    // current awareness presence set).
+    //
+    // TODO(backend-presence-sweep): once the multiplayer backend lands,
+    // run a periodic / on-connect sweep here that deletes slots from
+    // clients not in `awareness.getStates()`. That covers crash-leaks
+    // and stale entries from peers who dropped without clean disconnect.
+    this.ephemeralTransact(() => {
+      this.yEditingSessions.delete(String(this.ydoc.clientID));
+    });
     this.yPages.unobserve(this.pageObserver);
     this.yCanvasBackground.unobserve(this.canvasBackgroundObserver);
     this.yEditingSessions.unobserve(this.editingSessionsObserver);

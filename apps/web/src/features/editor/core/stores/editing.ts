@@ -14,27 +14,29 @@ const CLEAR_CURSOR = { cursorPos: 0, selectionStart: null, selectionEnd: null };
 // ---------------------------------------------------------------------------
 
 /**
- * Cleanup context captured at `enterEditing` time — pinned to the page +
- * workspace the editing session belongs to.
+ * Cleanup context captured when an editing session starts — pinned to the
+ * page + workspace the session belongs to, so the deferred cleanup
+ * microtask in `exitEditing` writes to the right graph even if the scene
+ * store re-points in the meantime.
  *
- * The deferred cleanup microtask in `exitEditing` originally read both
- * `useSceneStore.getState().graph` and `getCurrentDoc()` at execution time.
- * That fails when `exitEditing` fires as part of a page switch:
- * `usePageChangeExitEditing` and `attachActivePageScene` both listen to
- * `useActivePageStore`. Subscribers fire synchronously in subscription
- * order — `exitEditing` first (queues the cleanup microtask), then
- * `attachSceneGraph(newPageGraph)` swaps the scene store. The microtask
- * then reads the NEW page's graph and `maybeCleanupNode` no-ops because the
- * empty text node lives on the OLD page.
+ * Two entry points populate it: the user-facing `enterEditing` action and
+ * the `_setNodeIdFromYjs` bridge (when undo restores an editing session
+ * without going through `enterEditing`). Both pin the live graph + doc
+ * pair at capture time.
  *
- * Capturing the graph + doc pair when editing starts pins the cleanup to
- * the right page even after the scene store re-points. Per-page
- * `SceneGraph` instances persist for the lifetime of the workspace doc,
- * so the captured reference stays valid.
+ * History: the original motivation was a page-switch race —
+ * `usePageChangeExitEditing` used to call `exitEditing`, which fires
+ * synchronously in the active-page subscriber chain BEFORE
+ * `attachSceneGraph(newPageGraph)` swaps the scene store. The cleanup
+ * microtask would then read the NEW page's graph and no-op on the OLD
+ * page's empty text node. That specific path now goes through
+ * `exitEditingSilently` (no microtask, no cleanup), so the page-switch
+ * race itself no longer triggers — but the pin remains as defence against
+ * future subscribers that might re-introduce the same shape.
  *
- * Held in module scope (mirrors `getCurrentDoc()`'s module-level singleton
- * pattern) rather than published on `EditingStoreState` — consumers of the
- * store care about `nodeId` / cursor / selection, not internal cleanup
+ * Held in module scope (mirrors `getCurrentDoc()`'s singleton pattern)
+ * rather than published on `EditingStoreState` — consumers of the store
+ * care about `nodeId` / cursor / selection, not internal cleanup
  * bookkeeping.
  */
 let pendingCleanup: { nodeId: string; graph: SceneGraph; doc: WorkspaceDoc } | null = null;
@@ -123,6 +125,17 @@ export const useEditingStore = create<EditingStoreState>((set, get) => ({
     // Plain `doc.atomic` — the global selection sidecar's POST-write
     // snapshot is correct here (see contract above). No pre-state override
     // needed.
+    //
+    // Known race (rare, observable but not incorrect): if `exitEditing`
+    // fires SYNCHRONOUSLY after this enter — within the same JS task —
+    // the exit's Zustand flip lands while this enter's atomic is still
+    // queued in the ActionQueue. Order ends up: enter Zustand sync (N) →
+    // exit Zustand sync (null) → enter atomic resolves (yjs N) → bridge
+    // sets Zustand N → PM briefly remounts → exit atomic resolves (yjs
+    // null) → bridge sets Zustand null → PM unmounts. A one-frame
+    // mount/unmount cycle. Practically requires a sub-100ms enter-exit
+    // dance — humans don't usually trigger this, but synthetic test
+    // sequences can.
     void doc.atomic('Enter editing', () => {
       doc.setLocalEditingNodeId(nodeId);
     }).catch((error) => {

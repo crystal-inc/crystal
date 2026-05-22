@@ -37,11 +37,35 @@ import * as Y from 'yjs';
 import { Plugin, PluginKey, type EditorState } from 'prosemirror-state';
 import { ySyncPluginKey, getRelativeSelection } from 'y-prosemirror';
 
-const yUndoBridgeKey = new PluginKey<RelativeSelection | null>('glaze/yUndoBridge');
-
 interface RelativeSelection {
   anchor: Y.RelativePosition;
   head: Y.RelativePosition;
+}
+
+/**
+ * Subset of `y-prosemirror`'s `ProsemirrorBinding` we touch. The upstream
+ * binding type is internal (not exported), so we narrow against a structural
+ * type that captures only the field we depend on — keeping the dependency
+ * surface small and surfacing any upstream shape change at THIS interface.
+ *
+ * `beforeTransactionSelection` is the field ySyncPlugin's reverse-sync
+ * consumes after an undo to position the PM caret. Writing here is how we
+ * forward the meta we stamped during the original write.
+ */
+interface MinimalBinding {
+  beforeTransactionSelection: RelativeSelection | null | undefined;
+}
+
+interface StackItemEvent {
+  stackItem: { meta: Map<unknown, unknown> };
+}
+
+const yUndoBridgeKey = new PluginKey<RelativeSelection | null>('glaze/yUndoBridge');
+
+/** Pull the live ySyncPlugin binding for a given PM state. */
+function readBinding(state: EditorState): MinimalBinding | null {
+  const ystate = ySyncPluginKey.getState(state) as { binding?: MinimalBinding } | undefined;
+  return ystate?.binding ?? null;
 }
 
 export function yUndoBridge(undoManager: Y.UndoManager): Plugin<RelativeSelection | null> {
@@ -50,36 +74,35 @@ export function yUndoBridge(undoManager: Y.UndoManager): Plugin<RelativeSelectio
     state: {
       init: () => null,
       apply: (_tr, _prev, oldState: EditorState) => {
-        // `binding` is the live `ProsemirrorBinding` instance maintained by
-        // ySyncPlugin. It's only present once the editor is fully wired up;
+        // `binding` is only present once the editor is fully wired up;
         // first-init transactions can fire before it lands.
-        const ystate = ySyncPluginKey.getState(oldState) as { binding?: unknown } | undefined;
-        const binding = ystate?.binding;
+        const binding = readBinding(oldState);
         if (!binding) return null;
         // `getRelativeSelection` reads PM selection from `oldState` and
         // returns Yjs relative positions. Capturing BEFORE the transaction
         // means each new stack item lands carrying "where the caret was
         // when this change started" — exactly what we want to restore on
         // undo.
-        return getRelativeSelection(binding as Parameters<typeof getRelativeSelection>[0], oldState);
+        // Upstream signature accepts the full ProsemirrorBinding; we only
+        // expose the field we touch on undo, so cast to the parameter type.
+        return getRelativeSelection(
+          binding as unknown as Parameters<typeof getRelativeSelection>[0],
+          oldState,
+        );
       },
     },
     view: (view) => {
-      const onAdded = (event: { stackItem: { meta: Map<unknown, unknown> } }): void => {
-        const ystate = ySyncPluginKey.getState(view.state) as { binding?: unknown } | undefined;
-        const binding = ystate?.binding;
+      const onAdded = ({ stackItem }: StackItemEvent): void => {
+        const binding = readBinding(view.state);
         if (!binding) return;
         const prevSel = yUndoBridgeKey.getState(view.state);
-        if (prevSel) event.stackItem.meta.set(binding, prevSel);
+        if (prevSel) stackItem.meta.set(binding, prevSel);
       };
 
-      const onPopped = (event: { stackItem: { meta: Map<unknown, unknown> } }): void => {
-        const ystate = ySyncPluginKey.getState(view.state) as
-          | { binding?: { beforeTransactionSelection?: RelativeSelection } }
-          | undefined;
-        const binding = ystate?.binding;
+      const onPopped = ({ stackItem }: StackItemEvent): void => {
+        const binding = readBinding(view.state);
         if (!binding) return;
-        const stamped = event.stackItem.meta.get(binding) as RelativeSelection | undefined;
+        const stamped = stackItem.meta.get(binding) as RelativeSelection | undefined;
         if (stamped) binding.beforeTransactionSelection = stamped;
       };
 

@@ -275,4 +275,22 @@ describe('WorkspaceDoc', () => {
     expect(page.sceneGraph.getNode('a')).toBeDefined();
     await doc.destroy();
   });
+
+  it('destroy() clears the local editing-session slot to prevent unbounded accumulation', async () => {
+    const doc = await WorkspaceTesting.open({ workspaceId: `w-edit-${crypto.randomUUID()}` });
+    const clientID = String(doc.ydoc.clientID);
+
+    await doc.atomic('Enter editing', () => {
+      doc.setLocalEditingNodeId('node-1');
+    });
+    // Slot present, populated.
+    expect(doc.getLocalEditingNodeId()).toBe('node-1');
+    const yEditingSessions = doc.ydoc.getMap<string | null>('editingSessions');
+    expect(yEditingSessions.has(clientID)).toBe(true);
+
+    await doc.destroy();
+    // Teardown deleted the local slot. The Y.Map itself still exists on the
+    // Y.Doc — checking via the same handle — but our clientID's key is gone.
+    expect(yEditingSessions.has(clientID)).toBe(false);
+  });
 });
