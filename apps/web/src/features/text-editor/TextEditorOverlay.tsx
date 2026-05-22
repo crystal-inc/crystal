@@ -3,7 +3,7 @@ import { useEditingStore } from '@/features/editor/core/stores/editing';
 import { useSceneNode, requireGraph } from '@/features/editor/core/stores/scene';
 import { useViewportStore } from '@/features/editor/core/stores/viewport';
 import { getWorldTransform } from '@repo/engine/geometry';
-import { getDefaultTextPreset } from '@repo/engine/nodes';
+import { DEFAULT_TEXT_PRESET } from '@repo/engine/nodes';
 import { getCurrentDoc } from '@/features/editor/core/engine/currentDoc';
 import { useTextEditMode } from './editMode';
 import type { ViewportState } from '@repo/engine/geometry';
@@ -85,7 +85,7 @@ function ActiveTextEditor({ nodeId }: { nodeId: string }) {
     const fragment = currentNode?.components.text?.doc ?? null;
     if (!currentNode?.components.text) return;
 
-    const preset = getDefaultTextPreset();
+    const preset = DEFAULT_TEXT_PRESET;
     const autoResize = currentNode.components.text.autoResize;
 
     const onExit = () => {
