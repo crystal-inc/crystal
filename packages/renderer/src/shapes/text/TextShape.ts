@@ -121,7 +121,14 @@ export class TextShape extends BaseShape {
         inlineSize: line.inlineSize,
         blockSize: line.blockSize,
         writingMode: layout.writingMode,
-        containerInlineSize: layout.inlineSize,
+        // Container inline size MUST be in the same coordinate space as
+        // `inlineStart` (which is built off `lineStartX(line, boxWidth)`).
+        // `layout.inlineSize` is the content bound (max line width) — using
+        // it here would put inlineStart and containerInlineSize in different
+        // reference frames, which is a forward-compat hazard for future
+        // RTL / vertical-rl modes where containerInlineSize drives the
+        // inline-axis flip.
+        containerInlineSize: this.currentState.boxWidth,
       });
       const lineY = lineRect.y;
       let x = lineRect.x;
