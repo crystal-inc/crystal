@@ -40,4 +40,6 @@ export const DEFAULT_COMPONENT_CONFIG: ComponentConfig = {
   inertContainer: false,
   acceptsChildren: 'any',
   validate: null,
+  hoverBehaviorOverride: null,
+  suppressesHoverOverride: false,
 };

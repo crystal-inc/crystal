@@ -16,8 +16,13 @@ export const COMPONENT_CONFIG: Record<keyof NodeComponents, ComponentConfig> = {
   // ── Behavioral markers ──
   // Variant marker: must live inside a componentSet, UNLESS this node IS a
   // componentSet (which carries both markers — `component` + `componentSet`).
+  // Variants are hover-selected as a whole regardless of children, so we
+  // force `'body'` here; the componentSet-root case is carved out by
+  // `componentSet.suppressesHoverOverride` so the root falls back to frame's
+  // own `'body-when-empty'`.
   component: {
     ...DEFAULT,
+    hoverBehaviorOverride: 'body',
     validate: ({ parent, child }) => {
       if (!hasComponent(child, 'component')) return false;       // gate: only variants are constrained
       if (hasComponent(child, 'componentSet')) return false;     // self is a componentSet → OK
@@ -27,9 +32,12 @@ export const COMPONENT_CONFIG: Record<keyof NodeComponents, ComponentConfig> = {
   },
   // Accepts only nodes that are ALREADY its variants (parentId === own id).
   // Prevents external drops; existing variants pass through.
+  // Hover: suppress the variant force-body override above so the
+  // componentSet root falls through to frame's `'body-when-empty'` rule.
   componentSet: {
     ...DEFAULT,
     inertContainer: true,
+    suppressesHoverOverride: true,
     validate: ({ parent, child }) => {
       if (hasComponent(parent, 'componentSet') && child.parentId !== parent.id) return true;
       return false;
@@ -37,9 +45,12 @@ export const COMPONENT_CONFIG: Record<keyof NodeComponents, ComponentConfig> = {
   },
   // Cycle prevention: a subtree containing instance(s) cannot enter
   // its source componentSet's tree.
+  // Hover: instances render as a texture snapshot of the active variant,
+  // so they're leaf-like for selection purposes — force `'body'`.
   instance: {
     ...DEFAULT,
     acceptsChildren: 'none',
+    hoverBehaviorOverride: 'body',
     validate: ({ parent, child, getAncestors, getDescendants }) => {
       const referencedSetIds = new Set<string>();
       if (hasComponent(child, 'instance')) {
@@ -79,3 +90,16 @@ export const PARENT_RESTRICTING_COMPONENTS: ReadonlyArray<keyof NodeComponents> 
  *  that the declarative fields can't express). Iterated by canAcceptChild. */
 export const COMPONENTS_WITH_VALIDATORS: ReadonlyArray<keyof NodeComponents> =
   ALL_KEYS.filter((key) => COMPONENT_CONFIG[key].validate !== null);
+
+/** Keys whose presence forces the node's effective hoverBehavior to a fixed
+ *  value (e.g. `instance` → `'body'`). Consulted by `getHoverBehavior` after
+ *  the suppress-check. */
+export const COMPONENTS_WITH_HOVER_OVERRIDE: ReadonlyArray<keyof NodeComponents> =
+  ALL_KEYS.filter((key) => COMPONENT_CONFIG[key].hoverBehaviorOverride !== null);
+
+/** Keys whose presence suppresses any sibling component's
+ *  `hoverBehaviorOverride` on the same node — the node-type config wins
+ *  instead. Used so a componentSet root (which has `component` + `componentSet`
+ *  flags) doesn't inherit the variant force-body override. */
+export const COMPONENTS_SUPPRESSING_HOVER_OVERRIDE: ReadonlyArray<keyof NodeComponents> =
+  ALL_KEYS.filter((key) => COMPONENT_CONFIG[key].suppressesHoverOverride);

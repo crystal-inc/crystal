@@ -8,9 +8,9 @@ import {
 
 describe('COMPONENT_CONFIG', () => {
   it('data-carrier components have defaults', () => {
-    expect(COMPONENT_CONFIG.transform).toEqual({ inertContainer: false, acceptsChildren: 'any', validate: null });
-    expect(COMPONENT_CONFIG.fills).toEqual({ inertContainer: false, acceptsChildren: 'any', validate: null });
-    expect(COMPONENT_CONFIG.text).toEqual({ inertContainer: false, acceptsChildren: 'any', validate: null });
+    expect(COMPONENT_CONFIG.transform).toEqual({ inertContainer: false, acceptsChildren: 'any', validate: null, hoverBehaviorOverride: null, suppressesHoverOverride: false });
+    expect(COMPONENT_CONFIG.fills).toEqual({ inertContainer: false, acceptsChildren: 'any', validate: null, hoverBehaviorOverride: null, suppressesHoverOverride: false });
+    expect(COMPONENT_CONFIG.text).toEqual({ inertContainer: false, acceptsChildren: 'any', validate: null, hoverBehaviorOverride: null, suppressesHoverOverride: false });
   });
 
   it('componentSet is inert and has a validate enforcing own-variants restriction', () => {

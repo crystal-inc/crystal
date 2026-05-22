@@ -3,6 +3,8 @@ import type { BaseNode, NodeType } from '../types';
 import type { SceneGraphLike } from '../../scene/SceneGraphLike';
 import {
   COMPONENT_CONFIG,
+  COMPONENTS_SUPPRESSING_HOVER_OVERRIDE,
+  COMPONENTS_WITH_HOVER_OVERRIDE,
   COMPONENTS_WITH_VALIDATORS,
   INERT_COMPONENTS,
   PARENT_RESTRICTING_COMPONENTS,
@@ -62,11 +64,12 @@ export function getParentingConfigByType(type: NodeType): ParentingConfig {
  * graph, applying overrides that depend on graph state, position, or
  * component flags:
  *
- * - Instances always hover by body (they render as a texture snapshot of the
- *   active variant — leaf-like).
- * - Variants (component, not componentSet) always hover by body — a variant is
- *   selected as a whole regardless of how many children it has.
- * - Otherwise, use `NodeTypeConfig.parenting.hoverBehavior`:
+ * - Component-anchored overrides (`COMPONENT_CONFIG[*].hoverBehaviorOverride`)
+ *   force the result when present (e.g. `instance` → `'body'`,
+ *   `component` → `'body'`). A sibling `suppressesHoverOverride` flag
+ *   (carried by `componentSet`) carves out the componentSet root so it falls
+ *   through to the type-config rule instead.
+ * - Otherwise, use `getParentingConfig(node).hoverBehavior`:
  *     - `'body'`        → always body.
  *     - `'label-only'`  → always label (sections at any depth).
  *     - `'body-when-empty'` (frames):
@@ -84,10 +87,19 @@ export function getHoverBehavior(
   graph: SceneGraphLike,
   node: BaseNode,
 ): 'body' | 'label-only' {
-  if (hasComponent(node, 'instance')) return 'body';
-  if (hasComponent(node, 'component') && !hasComponent(node, 'componentSet')) return 'body';
+  let overrideSuppressed = false;
+  for (const key of COMPONENTS_SUPPRESSING_HOVER_OVERRIDE) {
+    if (hasComponent(node, key)) { overrideSuppressed = true; break; }
+  }
+  if (!overrideSuppressed) {
+    for (const key of COMPONENTS_WITH_HOVER_OVERRIDE) {
+      if (hasComponent(node, key)) {
+        return COMPONENT_CONFIG[key].hoverBehaviorOverride!;
+      }
+    }
+  }
 
-  const cfg = NODE_TYPE_CONFIG[node.type].parenting.hoverBehavior;
+  const cfg = getParentingConfig(node).hoverBehavior;
   if (cfg === 'body') return 'body';
   if (cfg === 'label-only') return 'label-only';
   // 'body-when-empty'
