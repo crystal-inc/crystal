@@ -9,10 +9,14 @@ import {
   type CaretPosition,
 } from '@repo/renderer/shapes/text/caretPosition';
 import { logicalToPhysical } from '@repo/renderer/shapes/text/logicalToPhysical';
+import {
+  buildSelectionRects,
+  type SelectionRect,
+} from '@repo/renderer/shapes/text/selectionRects';
 
 /**
- * PM view-plugin that paints the caret (and, in T3.2, the selection range)
- * as DOM overlays positioned by engine-computed text layout rather than the
+ * PM view-plugin that paints the caret and the selection range as DOM
+ * overlays positioned by engine-computed text layout rather than the
  * browser's DOM `Range.getClientRects` / `view.coordsAtPos` pair.
  *
  * Why the rewrite: PM's DOM coords are CSS-driven — accurate only when the
@@ -33,8 +37,11 @@ import { logicalToPhysical } from '@repo/renderer/shapes/text/logicalToPhysical'
  * animation at `opacity: 1`, so typing/arrow-nav keeps the caret solid for
  * the first blink cycle.
  *
- * Selection range — deferred to T3.2. Empty overlay for range selections
- * today; the next task fills this in using `buildSelectionRects`.
+ * Selection range — one `.glaze-text-selection` div per line touched by the
+ * range, geometry from `buildSelectionRects` against the same engine layout.
+ * Non-last lines get flow extension to the container's inline-end so wrapped
+ * selections visually flow to the editable edge. Empty paragraphs the range
+ * crosses receive a thin marker rect tagged with `data-glaze-empty-marker`.
  *
  * Reflow optimisation: cache `from/to` from the previous render and
  * short-circuit when unchanged; PM fires `update` on every transaction
@@ -167,8 +174,18 @@ class SelectionDecorationView {
       return;
     }
 
-    // TODO(T3.2): selection-range path uses `buildSelectionRects` to emit
-    // `.glaze-text-selection` divs with flow extension on multi-line spans.
+    const rects = buildSelectionRects({
+      from,
+      to,
+      layout,
+      containerInlineSize: transform.width,
+      flowExtension: true,
+    });
+    for (const rect of rects) {
+      this.overlay.appendChild(
+        this.buildSelectionDiv(rect, layout, transform.width),
+      );
+    }
   }
 
   private buildCaretDiv(
@@ -194,6 +211,32 @@ class SelectionDecorationView {
       // by default; the engine-sampled caret color (run color or storedMarks
       // color) overrides it so the caret matches the typed-character color.
       `background-color:${caret.color};`;
+    return div;
+  }
+
+  private buildSelectionDiv(
+    rect: SelectionRect,
+    layout: LayoutResult,
+    containerInlineSize: number,
+  ): HTMLDivElement {
+    const physical = logicalToPhysical({
+      inlineStart: rect.inlineStart,
+      blockStart: rect.blockStart,
+      inlineSize: rect.inlineSize,
+      blockSize: rect.blockSize,
+      writingMode: layout.writingMode,
+      containerInlineSize,
+    });
+    const div = document.createElement('div');
+    div.className = 'glaze-text-selection';
+    div.style.position = 'absolute';
+    div.style.left = `${physical.x}px`;
+    div.style.top = `${physical.y}px`;
+    div.style.width = `${physical.width}px`;
+    div.style.height = `${physical.height}px`;
+    if (rect.isEmptyMarker) {
+      div.dataset.glazeEmptyMarker = 'true';
+    }
     return div;
   }
 }

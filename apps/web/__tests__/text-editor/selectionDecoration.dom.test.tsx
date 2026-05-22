@@ -1,5 +1,5 @@
 /**
- * Integration tests for `selectionDecorationPlugin` (caret path only).
+ * Integration tests for `selectionDecorationPlugin`.
  *
  * The plugin reads geometry from the engine's `layoutTextDoc` rather than
  * from PM's `view.coordsAtPos`, so tests build a real `Y.XmlFragment` +
@@ -8,8 +8,11 @@
  * (`dom`, `state.selection`, `state.storedMarks`) — no need to spin up a
  * full `EditorView` under jsdom just to verify the overlay's DOM output.
  *
- * Selection-RANGE assertions are skipped here with a `T3.2:` annotation —
- * the range path is the subject of task T3.2.
+ * Geometry correctness for the selection rects (per-line splits, flow
+ * extension, empty-paragraph markers) lives in
+ * `packages/renderer/__tests__/shapes/text/selectionRects.test.ts`. These
+ * plugin-level tests assert that the plugin INVOKES the helper correctly
+ * and emits one DOM div per produced rect.
  */
 /** @jest-environment jsdom */
 import { describe, it, expect, afterEach } from 'vitest';
@@ -52,6 +55,23 @@ function makeFragment(text: string): Y.XmlFragment {
   const docNode = textSchema.nodes.doc!.create(null, [
     textSchema.nodes.paragraph!.create(null, content),
   ]);
+  prosemirrorJSONToYXmlFragment(textSchema, docNode.toJSON(), fragment);
+  return fragment;
+}
+
+/**
+ * Multi-paragraph fragment. An empty string between paragraphs produces an
+ * empty paragraph node — the shape `buildSelectionRects` emits an
+ * `isEmptyMarker` rect for.
+ */
+function makeMultiParagraphFragment(paragraphs: string[]): Y.XmlFragment {
+  const ydoc = new Y.Doc();
+  const fragment = ydoc.get('t', Y.XmlFragment);
+  const nodes = paragraphs.map((text) => {
+    const content = text.length === 0 ? [] : [textSchema.text(text)];
+    return textSchema.nodes.paragraph!.create(null, content);
+  });
+  const docNode = textSchema.nodes.doc!.create(null, nodes);
   prosemirrorJSONToYXmlFragment(textSchema, docNode.toJSON(), fragment);
   return fragment;
 }
@@ -273,32 +293,112 @@ describe('selectionDecorationPlugin — caret', () => {
   });
 });
 
-describe.skip('selectionDecorationPlugin — selection band (T3.2: range painting)', () => {
-  // T3.2: these assertions stay disabled until the range path is rewritten on
-  // top of `buildSelectionRects`. Reinstate as part of that task — the engine
-  // already produces per-line rects with flow extension, so the test fixtures
-  // will swap from `rangeRects: DOMRect[]` to engine-layout-derived inputs.
-  it('single-line selection → one rect at natural bounds', () => {
-    // unreachable while skipped
+describe('selectionDecorationPlugin — selection band', () => {
+  it('single-line range → one .glaze-text-selection div with positive width/height', () => {
+    // pmPos 1..6 covers "hello" entirely on one line.
+    const { view, cleanup } = makeStubView({
+      selection: { from: 1, to: 6, empty: false },
+    });
+    activeCleanup = cleanup;
+
+    const children = overlayChildren(view);
+    expect(children).toHaveLength(1);
+    expect(children[0]!.className).toBe('glaze-text-selection');
+    expect(pxNumber(children[0]!.style.width)).toBeGreaterThan(0);
+    expect(pxNumber(children[0]!.style.height)).toBeGreaterThan(0);
+    // Not an empty-paragraph marker — runs are present on this line.
+    expect(children[0]!.dataset.glazeEmptyMarker).toBeUndefined();
   });
 
-  it('two-line wrapped selection → first flows to right edge, last starts at left', () => {
-    // unreachable while skipped
+  it('two-paragraph range → one rect per line, both .glaze-text-selection', () => {
+    // ["first", "second"]: p1 closes at 7, full doc end at 15.
+    // Select from start (pos 1) to end of paragraph 2 (pos 14).
+    const { view, cleanup } = makeStubView({
+      selection: { from: 1, to: 14, empty: false },
+      snapshot: makeSnapshot('first', {
+        text: { doc: makeMultiParagraphFragment(['first', 'second']) },
+      }),
+    });
+    activeCleanup = cleanup;
+
+    const children = overlayChildren(view);
+    expect(children).toHaveLength(2);
+    for (const child of children) {
+      expect(child.className).toBe('glaze-text-selection');
+      expect(child.dataset.glazeEmptyMarker).toBeUndefined();
+    }
   });
 
-  it('three-line selection → middle rect is full editable width', () => {
-    // unreachable while skipped
+  it('range crossing an empty paragraph emits a marker div with data-glaze-empty-marker', () => {
+    // ["first", "", "third"]: select start-to-end across all three paragraphs.
+    const fragment = makeMultiParagraphFragment(['first', '', 'third']);
+    const { view, cleanup } = makeStubView({
+      selection: { from: 1, to: 14, empty: false },
+      snapshot: makeSnapshot('', { text: { doc: fragment } }),
+    });
+    activeCleanup = cleanup;
+
+    const children = overlayChildren(view);
+    // Three rects: line 1, empty marker, line 3.
+    expect(children).toHaveLength(3);
+    const markerDivs = children.filter(
+      (c) => c.dataset.glazeEmptyMarker === 'true',
+    );
+    expect(markerDivs).toHaveLength(1);
+    // The empty-paragraph marker is between the two real-content rects.
+    expect(children[1]!.dataset.glazeEmptyMarker).toBe('true');
+    // Surrounding rects are NOT markers.
+    expect(children[0]!.dataset.glazeEmptyMarker).toBeUndefined();
+    expect(children[2]!.dataset.glazeEmptyMarker).toBeUndefined();
   });
 
-  it('mark-boundary split on one line → merged into a single rect', () => {
-    // unreachable while skipped
+  it('switching from collapsed to range → caret div replaced with selection divs', () => {
+    const { view, setSelection, triggerUpdate, cleanup } = makeStubView({
+      selection: { from: 1, to: 1, empty: true },
+    });
+    activeCleanup = cleanup;
+
+    expect(overlayChildren(view)).toHaveLength(1);
+    expect(overlayChildren(view)[0]!.className).toBe('glaze-caret');
+
+    setSelection({ from: 1, to: 6, empty: false });
+    triggerUpdate();
+
+    const after = overlayChildren(view);
+    expect(after).toHaveLength(1);
+    expect(after[0]!.className).toBe('glaze-text-selection');
   });
 
-  it('switching from range to collapsed → selection band replaced with caret', () => {
-    // unreachable while skipped
+  it('switching from range back to collapsed → selection divs replaced with caret', () => {
+    const { view, setSelection, triggerUpdate, cleanup } = makeStubView({
+      selection: { from: 1, to: 6, empty: false },
+    });
+    activeCleanup = cleanup;
+
+    expect(overlayChildren(view)).toHaveLength(1);
+    expect(overlayChildren(view)[0]!.className).toBe('glaze-text-selection');
+
+    setSelection({ from: 3, to: 3, empty: true });
+    triggerUpdate();
+
+    const after = overlayChildren(view);
+    expect(after).toHaveLength(1);
+    expect(after[0]!.className).toBe('glaze-caret');
   });
 
-  it('no rangeRects (empty list) → no children rendered', () => {
-    // unreachable while skipped
+  it('range cleared when getNode returns null', () => {
+    const { view, setSnapshot, setSelection, triggerUpdate, cleanup } =
+      makeStubView({
+        selection: { from: 1, to: 6, empty: false },
+      });
+    activeCleanup = cleanup;
+
+    expect(overlayChildren(view)).toHaveLength(1);
+
+    setSnapshot(null);
+    // Flip the cache key so render runs.
+    setSelection({ from: 1, to: 5, empty: false });
+    triggerUpdate();
+    expect(overlayChildren(view)).toHaveLength(0);
   });
 });
