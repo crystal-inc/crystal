@@ -40,6 +40,55 @@ function makeFragmentWithText(text: string): Y.XmlFragment {
   return fragment;
 }
 
+/**
+ * Multi-paragraph fragment. Used by arrow-navigation tests where the cursor
+ * must move between visual lines — `\n` in PM is a paragraph boundary, so
+ * each entry becomes its own paragraph node.
+ */
+function makeMultiParagraphFragment(paragraphs: string[]): Y.XmlFragment {
+  const tempDoc = new Y.Doc();
+  const fragment = tempDoc.get('src', Y.XmlFragment);
+  const nodes = paragraphs.map((text) =>
+    textSchema.nodes.paragraph!.create(
+      null,
+      text.length === 0 ? [] : [textSchema.text(text)],
+    ),
+  );
+  const pmJson = textSchema.nodes.doc!.create(null, nodes).toJSON();
+  prosemirrorJSONToYXmlFragment(textSchema, pmJson, fragment);
+  return fragment;
+}
+
+async function seedMultiParagraphTextNode(
+  doc: Awaited<ReturnType<typeof renderWithDoc>>['doc'],
+  paragraphs: string[],
+) {
+  const page = doc.getPages()[0]!;
+  useSceneStore.setState({ graph: page.sceneGraph } as never);
+  const nodeId = `text-${crypto.randomUUID()}`;
+  page.sceneGraph.addNode({
+    id: nodeId,
+    type: 'text',
+    name: 'Text',
+    parentId: null,
+    components: {
+      transform: { x: 0, y: 0, width: 200, height: 80, rotation: 0 },
+      appearance: { opacity: 1, visible: true, locked: false, blendMode: 'normal' },
+      text: {
+        autoResize: 'auto-both',
+        verticalAlign: 'top',
+        textTruncation: 'none',
+        maxLines: null,
+        leadingTrim: 'none',
+        hangingPunctuation: false,
+        hangingList: false,
+        doc: makeMultiParagraphFragment(paragraphs),
+      },
+    },
+  });
+  return nodeId;
+}
+
 async function seedTextNode(
   doc: Awaited<ReturnType<typeof renderWithDoc>>['doc'],
   initialText = '',
@@ -194,5 +243,132 @@ describe('EditorMount — cursor + selection propagation', () => {
     expect(selectionStart).not.toBeNull();
     expect(selectionEnd).not.toBeNull();
     expect(Math.abs(selectionEnd! - selectionStart!)).toBe(2);
+  });
+});
+
+/**
+ * Vertical arrow navigation must follow the engine's text layout, not the
+ * browser's DOM line geometry. PM's default ArrowDown uses
+ * `Range.getClientRects` against the contenteditable's painted lines — those
+ * lines can drift from the PixiJS-painted lines on proportional fonts,
+ * percent line-height, or any font-fallback divergence. The keymap built in
+ * `buildNavigationKeymap` maps the current PM head to the engine layout,
+ * walks one line in the requested direction, and snaps back to the closest
+ * grapheme on that line. Same geometry the caret paints from — they cannot
+ * desync.
+ */
+describe('EditorMount — engine-driven arrow navigation', () => {
+  function dispatchKey(target: HTMLElement, key: string, opts: { shiftKey?: boolean } = {}) {
+    const event = new KeyboardEvent('keydown', {
+      key,
+      shiftKey: opts.shiftKey ?? false,
+      bubbles: true,
+      cancelable: true,
+    });
+    target.dispatchEvent(event);
+  }
+
+  it('ArrowDown moves to next visible line at same inline position', async () => {
+    const { doc } = await renderWithDoc(<TextEditorOverlay />);
+    const nodeId = await seedMultiParagraphTextNode(doc, ['first', 'second']);
+    useEditingStore.getState().enterEditing(nodeId);
+    const editable = await findProseMirror();
+
+    const view = useTextEditMode.getState().mountedEditor!.view;
+    // Pos 3 sits inside "first" (1 = paragraph-open token, 2 = after 'f',
+    // 3 = after 'fi'). First paragraph's end is at pos 6 → "second" starts
+    // at pos 8 (skip closing token + opening token of next paragraph).
+    view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, 3)));
+
+    dispatchKey(editable, 'ArrowDown');
+
+    const { from, to } = view.state.selection;
+    expect(from).toBe(to); // collapsed
+    expect(from).toBeGreaterThan(6); // past the first paragraph
+  });
+
+  it('ArrowUp from second line lands on first line', async () => {
+    const { doc } = await renderWithDoc(<TextEditorOverlay />);
+    const nodeId = await seedMultiParagraphTextNode(doc, ['first', 'second']);
+    useEditingStore.getState().enterEditing(nodeId);
+    const editable = await findProseMirror();
+
+    const view = useTextEditMode.getState().mountedEditor!.view;
+    // Pos 10 sits inside "second" (paragraph-open at 7, +3 chars → 10).
+    view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, 10)));
+
+    dispatchKey(editable, 'ArrowUp');
+
+    const { from, to } = view.state.selection;
+    expect(from).toBe(to); // collapsed
+    expect(from).toBeLessThan(7); // back on the first paragraph
+    expect(from).toBeGreaterThan(0); // not at doc start
+  });
+
+  it('Home moves to start of current line', async () => {
+    const { doc } = await renderWithDoc(<TextEditorOverlay />);
+    const nodeId = await seedTextNode(doc, 'hello world');
+    useEditingStore.getState().enterEditing(nodeId);
+    const editable = await findProseMirror();
+
+    const view = useTextEditMode.getState().mountedEditor!.view;
+    // Place caret near end of "hello world" (text starts at pos 1).
+    view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, 10)));
+
+    dispatchKey(editable, 'Home');
+
+    const { from, to } = view.state.selection;
+    expect(from).toBe(to); // collapsed
+    expect(from).toBe(1); // line start = paragraph-content start
+  });
+
+  it('End moves to end of current line', async () => {
+    const { doc } = await renderWithDoc(<TextEditorOverlay />);
+    const nodeId = await seedTextNode(doc, 'hello world');
+    useEditingStore.getState().enterEditing(nodeId);
+    const editable = await findProseMirror();
+
+    const view = useTextEditMode.getState().mountedEditor!.view;
+    // Place caret at start.
+    view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, 1)));
+
+    dispatchKey(editable, 'End');
+
+    const { from, to } = view.state.selection;
+    expect(from).toBe(to); // collapsed
+    // "hello world" is 11 chars; line end is pos 12 (1 + 11).
+    expect(from).toBe(12);
+  });
+
+  it('Shift+ArrowDown extends selection from anchor', async () => {
+    const { doc } = await renderWithDoc(<TextEditorOverlay />);
+    const nodeId = await seedMultiParagraphTextNode(doc, ['first', 'second']);
+    useEditingStore.getState().enterEditing(nodeId);
+    const editable = await findProseMirror();
+
+    const view = useTextEditMode.getState().mountedEditor!.view;
+    view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, 3)));
+
+    dispatchKey(editable, 'ArrowDown', { shiftKey: true });
+
+    const { anchor, head } = view.state.selection;
+    expect(anchor).toBe(3); // anchor stays at original position
+    expect(head).toBeGreaterThan(6); // head moves to the second paragraph
+  });
+
+  it('Shift+Home extends selection to line start', async () => {
+    const { doc } = await renderWithDoc(<TextEditorOverlay />);
+    const nodeId = await seedTextNode(doc, 'hello world');
+    useEditingStore.getState().enterEditing(nodeId);
+    const editable = await findProseMirror();
+
+    const view = useTextEditMode.getState().mountedEditor!.view;
+    view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, 7)));
+
+    dispatchKey(editable, 'Home', { shiftKey: true });
+
+    const { anchor, head } = view.state.selection;
+    expect(anchor).toBe(7); // anchor preserved
+    expect(head).toBe(1); // head at line start
   });
 });

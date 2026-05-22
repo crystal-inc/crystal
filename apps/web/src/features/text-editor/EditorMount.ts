@@ -4,7 +4,7 @@ import { keymap } from 'prosemirror-keymap';
 import { ySyncPlugin } from 'y-prosemirror';
 import type * as Y from 'yjs';
 import { textSchema, type TextPreset } from '@repo/engine/nodes';
-import { buildTextKeymap } from './keymap';
+import { buildNavigationKeymap, buildTextKeymap } from './keymap';
 import { buildPresetStoredMarks } from './storedMarks';
 import {
   selectionDecorationPlugin,
@@ -115,6 +115,13 @@ export function mountTextEditor(options: MountTextEditorOptions): MountedEditor 
     ySyncPlugin(fragment),
     ...(undoManager ? [yUndoBridge(undoManager)] : []),
     selectionDecorationPlugin({ getNode: getEditingNode }),
+    // Navigation keymap sits BEFORE `buildTextKeymap` (which trails in
+    // `keymap(baseKeymap)`) so engine-driven ArrowUp/Down/Home/End win over
+    // PM's DOM-driven defaults. PM tries plugins in array order; the first
+    // command that returns `true` wins. Out-of-range moves return `false`
+    // and fall through to `baseKeymap` (so e.g. ArrowDown at the last line
+    // still gets PM's "leave the editor / no-op" semantics).
+    buildNavigationKeymap(getEditingNode),
     ...buildTextKeymap(fragment, onUndo, onRedo),
     keymap({
       Escape: (_state, _dispatch, view) => {
