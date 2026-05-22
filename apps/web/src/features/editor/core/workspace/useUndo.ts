@@ -29,7 +29,6 @@ import { useSyncExternalStore, useMemo, useRef } from 'react';
 import { useMountEffect } from '@repo/shared/react';
 import type { WorkspaceDoc, UndoEvent } from '@repo/workspace';
 import { useSelectionStore } from '../stores/selection';
-import { useEditingStore } from '../stores/editing';
 import { SELECTION_KEY, type SelectionSnapshot } from './selectionSnapshot';
 import { captureSelectionSnapshot } from './captureSelection';
 
@@ -41,30 +40,20 @@ interface UndoSnapshot {
 }
 
 /**
- * Restore the selection + PM-cursor parts of a snapshot. The editing
- * `nodeId` is intentionally NOT restored here — the doc's
- * `yEditingSessions` Y.Map is the source of truth for that, and the bridge
- * (`attachEditingSessionsBridge`) fans yjs changes into Zustand. By the
- * time `stack-item-popped` fires, the bridge has already updated
- * `useEditingStore.nodeId`; calling `enterEditing` / `exitEditing` here
- * would trigger another tracked atomic and either recurse or layer a
- * spurious undo entry.
+ * Restore canvas selection state from a snapshot. Three slots:
+ *   - `useSelectionStore` (selectedIds, hovered, editingPathId).
+ *
+ * Intentionally NOT restored here:
+ *   - `editing.nodeId` — lives in `yEditingSessions` and rides yjs undo
+ *     directly; the editing bridge fans the Y.Map change into Zustand.
+ *   - PM cursor / selection range — y-prosemirror's reverse-sync handles
+ *     it naturally, and `yUndoBridge` stamps PM's relative position onto
+ *     a separate stack-item meta key for accurate restore.
  */
 function restoreSelection(snapshot: SelectionSnapshot): void {
   useSelectionStore.getState().setSelection(snapshot.selectedIds);
   useSelectionStore.getState().setHovered(snapshot.hoveredId);
   useSelectionStore.getState().setEditingPathId(snapshot.editingPathId);
-  if (snapshot.editing) {
-    useEditingStore
-      .getState()
-      .updateCursor(
-        snapshot.editing.cursorPos,
-        snapshot.editing.selectionStart,
-        snapshot.editing.selectionEnd,
-      );
-  } else {
-    useEditingStore.getState().updateCursor(0, null, null);
-  }
 }
 
 /**

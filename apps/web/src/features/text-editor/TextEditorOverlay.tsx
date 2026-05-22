@@ -91,14 +91,15 @@ function ActiveTextEditor({ nodeId }: { nodeId: string }) {
     const onExit = () => {
       useEditingStore.getState().exitEditing();
     };
+    const doc = getCurrentDoc();
     const onUndo = () => {
-      getCurrentDoc()?.undo.undo();
+      doc?.undo.undo();
     };
     const onRedo = () => {
-      getCurrentDoc()?.undo.redo();
+      doc?.undo.redo();
     };
 
-    mount(nodeId, host, fragment!, preset, autoResize, onExit, onUndo, onRedo);
+    mount(nodeId, host, fragment!, preset, autoResize, onExit, onUndo, onRedo, doc?.undo.manager ?? null);
 
     return () => {
       unmount();

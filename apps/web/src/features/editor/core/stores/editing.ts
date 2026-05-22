@@ -6,6 +6,9 @@ import { useSceneStore } from '@/features/editor/core/stores/scene';
 import { captureSelectionSnapshot } from '@/features/editor/core/workspace/captureSelection';
 import { atomicWithPreSelectionSnapshot } from '@/features/editor/core/workspace/atomicWithPreSelectionSnapshot';
 
+/** Reset fields used by the live PM session — cursor + selection range. */
+const CLEAR_CURSOR = { cursorPos: 0, selectionStart: null, selectionEnd: null };
+
 // ---------------------------------------------------------------------------
 // Helpers
 // ---------------------------------------------------------------------------
@@ -47,11 +50,14 @@ interface EditingStoreState {
   selectionEnd: number | null;
 
   /**
-   * User-driven entry into text editing for `nodeId`. Wraps the live
-   * Zustand flip in an atomic that writes the same target into the doc's
-   * per-client `yEditingSessions` slot — that write is what gives Y.UndoManager
-   * a stack item to undo. The stack item's selection sidecar is overridden
-   * with the PRE-enter state so cmd+z lands back in "no editing".
+   * User-driven entry into text editing for `nodeId`. Sync-flips Zustand
+   * (React mounts the PM EditorView) and fires an atomic that writes the
+   * same target into the doc's per-client `yEditingSessions` slot — the
+   * yjs write is what gives Y.UndoManager its stack item to undo. The
+   * selection sidecar's default POST-write snapshot is fine here because
+   * the callers (SelectionHandler / CreationHandler / shortcuts) always
+   * `select([nodeId])` BEFORE entering editing — so pre and post
+   * `selectedIds` are identical.
    */
   enterEditing: (nodeId: string) => void;
   /**
@@ -107,18 +113,17 @@ export const useEditingStore = create<EditingStoreState>((set, get) => ({
     // cost of editing pre-bootstrap.
     if (!doc || !graph) {
       pendingCleanup = null;
-      set({ nodeId, cursorPos: 0, selectionStart: null, selectionEnd: null });
+      set({ nodeId, ...CLEAR_CURSOR });
       return;
     }
 
-    // Capture BEFORE the sync flip so the snapshot reflects the pre-enter
-    // state (selection on the text node, editing.nodeId still null). On
-    // undo, the sidecar restores this state — i.e. exits editing.
-    const preState = captureSelectionSnapshot();
     pendingCleanup = { nodeId, graph, doc };
-    set({ nodeId, cursorPos: 0, selectionStart: null, selectionEnd: null });
+    set({ nodeId, ...CLEAR_CURSOR });
 
-    void atomicWithPreSelectionSnapshot(doc, 'Enter editing', preState, () => {
+    // Plain `doc.atomic` — the global selection sidecar's POST-write
+    // snapshot is correct here (see contract above). No pre-state override
+    // needed.
+    void doc.atomic('Enter editing', () => {
       doc.setLocalEditingNodeId(nodeId);
     }).catch((error) => {
       console.error('[editing] enterEditing atomic failed', error);
@@ -132,19 +137,23 @@ export const useEditingStore = create<EditingStoreState>((set, get) => ({
     const doc = getCurrentDoc();
     // No active editing session OR no doc — just clear local state.
     if (!ctx || !doc) {
-      set({ nodeId: null, cursorPos: 0, selectionStart: null, selectionEnd: null });
+      set({ nodeId: null, ...CLEAR_CURSOR });
       return;
     }
 
-    // Capture editing-on-T as the pre-state so cmd+z lands back on T with
-    // editing re-entered (Figma-style undo of a delete-empty-text).
+    // Capture editing-on-T as the pre-state — the caller (SelectionHandler)
+    // typically updates selection AFTER calling exitEditing (clicking
+    // outside changes `selectedIds`). Without the override, undo would
+    // restore the post-click selection, not the editing-target. With it,
+    // cmd+z lands selection back on T (Figma-style undo of a
+    // delete-empty-text).
     const preState = captureSelectionSnapshot();
 
     // Sync-flip so the PM EditorView React effect unmounts and the
     // y-prosemirror observer detaches before we mutate the fragment in
     // the microtask atomic below. Without this gap, the observer would
     // briefly see a half-removed fragment.
-    set({ nodeId: null, cursorPos: 0, selectionStart: null, selectionEnd: null });
+    set({ nodeId: null, ...CLEAR_CURSOR });
 
     queueMicrotask(() => {
       void atomicWithPreSelectionSnapshot(doc, 'Exit editing', preState, () => {
@@ -160,7 +169,7 @@ export const useEditingStore = create<EditingStoreState>((set, get) => ({
     pendingCleanup = null;
     const doc = getCurrentDoc();
     doc?.setLocalEditingNodeIdSilently(null);
-    set({ nodeId: null, cursorPos: 0, selectionStart: null, selectionEnd: null });
+    set({ nodeId: null, ...CLEAR_CURSOR });
   },
 
   updateCursor: (cursorPos, selectionStart, selectionEnd) =>
@@ -171,10 +180,6 @@ export const useEditingStore = create<EditingStoreState>((set, get) => ({
     // Zustand notifications when our own atomic write reflects back through
     // the Y observer (we already sync-flipped before the atomic).
     if (get().nodeId === nodeId) return;
-    if (nodeId === null) {
-      set({ nodeId: null, cursorPos: 0, selectionStart: null, selectionEnd: null });
-    } else {
-      set({ nodeId, cursorPos: 0, selectionStart: null, selectionEnd: null });
-    }
+    set({ nodeId, ...CLEAR_CURSOR });
   },
 }));

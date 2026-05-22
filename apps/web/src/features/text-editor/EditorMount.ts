@@ -7,6 +7,7 @@ import { textSchema, type TextPreset } from '@repo/engine/nodes';
 import { buildTextKeymap } from './keymap';
 import { buildPresetStoredMarks } from './storedMarks';
 import { selectionDecorationPlugin } from './selectionDecoration';
+import { yUndoBridge } from './yUndoBridge';
 import { useEditingStore } from '@/features/editor/core/stores/editing';
 
 export interface MountedEditor {
@@ -25,6 +26,14 @@ export interface MountTextEditorOptions {
   onUndo: () => void;
   /** Cmd+Shift+Z / Cmd+Y handler. */
   onRedo: () => void;
+  /**
+   * Shared workspace `Y.UndoManager`. When provided, `yUndoBridge` attaches
+   * PM cursor-restore meta to the manager's stack items so cmd+z after a
+   * typing burst lands the caret at the start of the burst. `null` only in
+   * edge cases where the editor mounts before a `WorkspaceDoc` is available
+   * — typing still works but cmd+z doesn't restore the pre-burst caret.
+   */
+  undoManager: Y.UndoManager | null;
 }
 
 // Inject CSS once per document for the PM contenteditable inside the editor
@@ -65,10 +74,11 @@ function injectPMStyles(): void {
 
 export function mountTextEditor(options: MountTextEditorOptions): MountedEditor {
   injectPMStyles();
-  const { fragment, preset, autoResize, hostElement, onExit, onUndo, onRedo } = options;
+  const { fragment, preset, autoResize, hostElement, onExit, onUndo, onRedo, undoManager } = options;
 
   const plugins: Plugin[] = [
     ySyncPlugin(fragment),
+    ...(undoManager ? [yUndoBridge(undoManager)] : []),
     selectionDecorationPlugin(),
     ...buildTextKeymap(fragment, onUndo, onRedo),
     keymap({

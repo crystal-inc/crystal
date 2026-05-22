@@ -63,7 +63,21 @@ interface ManagerInternals {
 }
 
 export class Undo {
-  private readonly manager: Y.UndoManager;
+  /**
+   * Direct handle to the wrapped Y.UndoManager. Exposed so per-surface
+   * plugins (e.g. apps/web's `yUndoBridge` ProseMirror plugin) can attach
+   * their own `stack-item-added` / `stack-item-popped` listeners to stamp
+   * surface-specific meta (PM relative cursor positions) onto the shared
+   * stack items — without having to route through the more opinionated
+   * `on(event, handler)` wrapper that's optimised for app-level
+   * subscribers.
+   *
+   * Callers must NOT call `.destroy()` on this instance — the lifecycle is
+   * owned by `WorkspaceDoc`. The PM `yUndoPlugin`'s built-in destroy logic
+   * is the reason `apps/web` runs a forked-down `yUndoBridge` instead of
+   * the upstream plugin.
+   */
+  readonly manager: Y.UndoManager;
 
   constructor(scope: Y.AbstractType<unknown> | Y.AbstractType<unknown>[], trackedOrigin: object) {
     this.manager = new Y.UndoManager(scope, {
