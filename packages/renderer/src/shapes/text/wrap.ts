@@ -65,6 +65,87 @@ interface PendingGlyph {
 }
 
 /**
+ * Per-source-run cached info: the transformed text (post-textCase) and a
+ * mapping from each transformed code-unit offset back to the corresponding
+ * source code-unit offset.
+ *
+ * The mapping has length `transformedText.length + 1`. For length-changing
+ * transforms (e.g. 'ß' → 'SS'), multiple transformed offsets can map to the
+ * same source offset. The sentinel at index `transformedText.length` is the
+ * source text's full length — `sourceText.length`.
+ */
+interface RunSourceMap {
+  transformedText: string;
+  /** transformed code-unit offset → source code-unit offset. */
+  transformedToSource: number[];
+}
+
+/**
+ * Build the per-source-run mapping by walking source graphemes, applying the
+ * textCase transform per-grapheme, and assigning the source-grapheme start to
+ * every transformed code unit it produces.
+ *
+ * This is exact for character-wise transforms (upper / lower, including
+ * length-changing 'ß' → 'SS', 'i' → 'İ'). For non-character-wise transforms
+ * (e.g. 'title' which uses word boundaries), per-grapheme application may
+ * disagree with whole-string `applyTextCase`. The caller falls back to the
+ * whole-string transformed text and a parallel grapheme map in those cases
+ * (see `buildRunSourceMap`).
+ */
+function buildRunSourceMap(sourceText: string, textCase: string): RunSourceMap {
+  if (sourceText.length === 0) {
+    return { transformedText: '', transformedToSource: [0] };
+  }
+  const wholeTransformed = applyTextCase(sourceText, textCase);
+  const sourceGraphemeStarts = graphemeBoundaries(sourceText);
+  // Per-grapheme assembly. Cheap and gives us an exact code-unit map for
+  // character-wise transforms.
+  const pieces: string[] = [];
+  const transformedToSource: number[] = [];
+  for (let s = 0; s < sourceGraphemeStarts.length; s++) {
+    const srcStart = sourceGraphemeStarts[s]!;
+    const srcEnd = s + 1 < sourceGraphemeStarts.length
+      ? sourceGraphemeStarts[s + 1]!
+      : sourceText.length;
+    const transformedGrapheme = applyTextCase(sourceText.slice(srcStart, srcEnd), textCase);
+    pieces.push(transformedGrapheme);
+    for (let i = 0; i < transformedGrapheme.length; i++) {
+      transformedToSource.push(srcStart);
+    }
+  }
+  transformedToSource.push(sourceText.length);
+  const perGraphemeTransformed = pieces.join('');
+  // If per-grapheme assembly equals whole-string transform, use that mapping.
+  // Otherwise (e.g. 'title' uses word boundaries non-locally), fall back to
+  // the whole-string transform and build a parallel grapheme-based map so
+  // grapheme counts still agree with whole-string behavior.
+  if (perGraphemeTransformed === wholeTransformed) {
+    return { transformedText: perGraphemeTransformed, transformedToSource };
+  }
+  // Fallback: use whole-string transform; assume 1:1 grapheme correspondence
+  // (true for 'title' and similar boundary-based transforms which don't change
+  // grapheme count). Map each transformed grapheme back to the matching source
+  // grapheme's start offset.
+  const wholeGraphemeStarts = graphemeBoundaries(wholeTransformed);
+  const fallbackMap: number[] = new Array(wholeTransformed.length + 1);
+  let g = 0;
+  for (let i = 0; i < wholeTransformed.length; i++) {
+    while (
+      g + 1 < wholeGraphemeStarts.length &&
+      i >= wholeGraphemeStarts[g + 1]!
+    ) {
+      g++;
+    }
+    // If grapheme counts differ (very rare for boundary-based transforms),
+    // saturate at the last source grapheme.
+    const srcGraphemeIdx = Math.min(g, sourceGraphemeStarts.length - 1);
+    fallbackMap[i] = sourceGraphemeStarts[srcGraphemeIdx]!;
+  }
+  fallbackMap[wholeTransformed.length] = sourceText.length;
+  return { transformedText: wholeTransformed, transformedToSource: fallbackMap };
+}
+
+/**
  * Wrap a paragraph's runs onto lines respecting `availableWidth`. Long words
  * that wouldn't fit on a line of their own get char-broken at the last fitting
  * character (CSS `overflow-wrap: anywhere`, no hyphen).
@@ -83,9 +164,14 @@ export function wrapRunsIntoLines(
   const lines: WrappedLine[] = [];
   let lineGlyphs: PendingGlyph[] = [];
   let lineWidth = 0;
+  // Per-source-run cached transformed text + transformed→source code-unit map.
+  // Built lazily, indexed by the source run's position in `runs`. Used by
+  // `buildRunsFromGlyphs` to derive `sourceText` and `graphemeToSourceCodeUnit`
+  // for each LayoutRun slice.
+  const sourceMaps: RunSourceMap[] = new Array(runs.length);
 
   const flushLine = (): void => {
-    lines.push({ runs: buildRunsFromGlyphs(lineGlyphs, runs) });
+    lines.push({ runs: buildRunsFromGlyphs(lineGlyphs, runs, sourceMaps) });
     lineGlyphs = [];
     lineWidth = 0;
   };
@@ -105,7 +191,9 @@ export function wrapRunsIntoLines(
     // source ↔ transformed index maps. Tracked by the pinning test in
     // `__tests__/shapes/text/layout.test.ts` ("textCase upper grows ß → SS —
     // known issue, pmEnd overshoots").
-    const transformedText = applyTextCase(run.text, run.textCase);
+    const runSourceMap = buildRunSourceMap(run.text, run.textCase);
+    sourceMaps[runIdx] = runSourceMap;
+    const transformedText = runSourceMap.transformedText;
     const tokens = tokenize(transformedText);
 
     for (const token of tokens) {
@@ -197,7 +285,11 @@ function appendToken(
   }
 }
 
-function buildRunsFromGlyphs(glyphs: PendingGlyph[], sourceRuns: UnwrappedRun[]): LayoutRun[] {
+function buildRunsFromGlyphs(
+  glyphs: PendingGlyph[],
+  sourceRuns: UnwrappedRun[],
+  sourceMaps: RunSourceMap[],
+): LayoutRun[] {
   if (glyphs.length === 0) return [];
   const ctx = getMeasureContext();
   const out: LayoutRun[] = [];
@@ -209,6 +301,7 @@ function buildRunsFromGlyphs(glyphs: PendingGlyph[], sourceRuns: UnwrappedRun[])
     const sliced = glyphs.slice(start, i);
     const text = sliced.map((g) => g.text).join('');
     const source = sourceRuns[runIdx]!;
+    const sourceMap = sourceMaps[runIdx]!;
     // Each glyph's PM position is source.pmStart + its character index within
     // the source run. The slice may be a contiguous sub-range when wrap split
     // the source across lines.
@@ -233,6 +326,20 @@ function buildRunsFromGlyphs(glyphs: PendingGlyph[], sourceRuns: UnwrappedRun[])
     const measuredWidth = graphemeStarts.length === 0
       ? 0
       : glyphAdvances[glyphAdvances.length - 1]!;
+    // Derive the source slice corresponding to this transformed slice. The
+    // transformed→source map gives us source code-unit offsets for the
+    // transformed slice endpoints. For each grapheme of the LayoutRun's
+    // (transformed) text, look up its source offset and store it relative to
+    // the LayoutRun's `sourceText` start.
+    const srcStart = sourceMap.transformedToSource[firstCharIndex] ?? 0;
+    const srcEnd = sourceMap.transformedToSource[lastCharEndIndex] ?? source.text.length;
+    const sourceText = source.text.slice(srcStart, srcEnd);
+    const graphemeToSourceCodeUnit = computeGraphemeToSourceCodeUnit(
+      graphemeStarts,
+      sourceMap,
+      firstCharIndex,
+      srcStart,
+    );
     out.push({
       text,
       fontSize: source.fontSize,
@@ -257,10 +364,36 @@ function buildRunsFromGlyphs(glyphs: PendingGlyph[], sourceRuns: UnwrappedRun[])
       blockSize: source.lineHeightPx,
       glyphAdvances,
       graphemeToCodeUnit: graphemeStarts,
-      sourceText: text,
-      graphemeToSourceCodeUnit: [],
+      sourceText,
+      graphemeToSourceCodeUnit,
       direction: 'ltr' as const,
     });
+  }
+  return out;
+}
+
+/**
+ * For each grapheme of the LayoutRun's (transformed) text, return the source
+ * code-unit offset where it begins, expressed relative to the LayoutRun's
+ * `sourceText` start.
+ *
+ * `graphemeStarts` are code-unit offsets within the LayoutRun's transformed
+ * `text`. Adding `transformedSliceStart` lifts them into the source run's
+ * full transformed-text coordinate space, where `sourceMap.transformedToSource`
+ * does the lookup; subtracting `sourceSliceStart` re-localizes to the
+ * LayoutRun's `sourceText`.
+ */
+function computeGraphemeToSourceCodeUnit(
+  graphemeStarts: readonly number[],
+  sourceMap: RunSourceMap,
+  transformedSliceStart: number,
+  sourceSliceStart: number,
+): number[] {
+  const out: number[] = [];
+  for (let g = 0; g < graphemeStarts.length; g++) {
+    const transformedOffset = transformedSliceStart + graphemeStarts[g]!;
+    const sourceOffset = sourceMap.transformedToSource[transformedOffset] ?? sourceSliceStart;
+    out.push(sourceOffset - sourceSliceStart);
   }
   return out;
 }

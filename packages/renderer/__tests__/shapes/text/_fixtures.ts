@@ -35,6 +35,26 @@ export function makeFragmentFromPlainText(
 }
 
 /**
+ * Build a one-paragraph fragment whose single text node carries a `textCase`
+ * mark with the given value. The schema models textCase as a mark with shape
+ * `{ value: 'none' | 'upper' | 'lower' | 'title' | 'small-caps' }`.
+ */
+export function makeFragmentWithTextCaseMark(
+  text: string,
+  textCase: 'none' | 'upper' | 'lower' | 'title' | 'small-caps',
+): Y.XmlFragment {
+  const ydoc = new Y.Doc();
+  const fragment = ydoc.get('t', Y.XmlFragment);
+  const mark = textSchema.marks.textCase!.create({ value: textCase });
+  const textNode = textSchema.text(text, [mark]);
+  const docNode = textSchema.nodes.doc!.create(null, [
+    textSchema.nodes.paragraph!.create(null, [textNode]),
+  ]);
+  prosemirrorJSONToYXmlFragment(textSchema, docNode.toJSON(), fragment);
+  return fragment;
+}
+
+/**
  * Build a fragment from a JSON-ish description so each test reads as a tree.
  * Each `paragraph` accepts attrs + an array of `{ text, marks? }` runs.
  */
