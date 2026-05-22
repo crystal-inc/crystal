@@ -30,6 +30,10 @@ export const useViewportStore = create<ViewportStore>((set, get) => ({
   cancelAnimation: cancelAnim,
   animateTo: (target, durationMs = 200) => {
     cancelAnim();
+    if (durationMs <= 0) {
+      set(target);
+      return;
+    }
     const start = performance.now();
     const from = { x: get().x, y: get().y, scale: get().scale };
     // tick uses `set` directly — going through `setViewport` would cancel
