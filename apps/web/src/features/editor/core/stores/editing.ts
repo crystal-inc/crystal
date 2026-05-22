@@ -92,6 +92,15 @@ export const useEditingStore = create<EditingStoreState>((set) => ({
     // → Y.XmlFragment observer detaches) BEFORE we remove the fragment from
     // the scene graph. Without the defer, the PM observer would briefly see a
     // torn fragment between `removeNode` and the React effect cleanup.
+    //
+    // TODO(last-used-text-style): this is the capture site for the
+    // "next new text inherits the last edited text's style" feature.
+    // Before the cleanup microtask fires, snapshot the exiting node's
+    // `components.text` + first paragraph attrs + first inline-run marks
+    // into a `TextPreset` and stash it in a session store. The text-tool
+    // creation path then reads that snapshot ahead of DEFAULT_TEXT_PRESET.
+    // See the matching TODO on DEFAULT_TEXT_PRESET in
+    // `packages/engine/src/nodes/presets.ts` for the consumer side.
     const ctx = pendingCleanup;
     pendingCleanup = null;
     set({ nodeId: null, cursorPos: 0, selectionStart: null, selectionEnd: null });

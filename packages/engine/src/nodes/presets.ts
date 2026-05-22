@@ -82,6 +82,23 @@ export const TEXT_PRESETS: readonly TextPreset[] = [BODY_PRESET];
  * baseline stored marks. Direct reference (not a runtime lookup) — TS
  * proves the preset exists; no `find` + `throw` machinery against a
  * self-inflicted wound (someone deleting the entry from the array).
+ *
+ * TODO(last-used-text-style): "create-new-text inherits the
+ * last edited text's style" — capture a `TextPreset` snapshot whenever
+ * the user exits text editing (`apps/web/.../stores/editing.ts`
+ * `exitEditing`) and stash it in a session store. The text-tool creation
+ * path (`renderer/.../CreationHandler` → `createNode('text')`) then reads
+ * `session.lastUsedTextPreset ?? DEFAULT_TEXT_PRESET` so the next new
+ * text node inherits the last user-touched typography. Requirements:
+ *   1) `createNode('text', { preset?: TextPreset })` accepts an override
+ *      (currently the factory hardcodes `DEFAULT_TEXT_PRESET` — see
+ *      `nodes/defaults.ts:80`).
+ *   2) A snapshot helper reads `node.components.text` + first-paragraph
+ *      attrs + first-run marks → `TextPreset`.
+ *   3) Session store (web-only — per-tab, not in WorkspaceDoc) tracks
+ *      `lastUsedTextPreset: TextPreset | null`.
+ * Orthogonal to the TEXT_PRESETS array above — that's the named-styles
+ * surface (picker grid); this TODO is the implicit-from-last-edit surface.
  */
 export const DEFAULT_TEXT_PRESET: TextPreset = BODY_PRESET;
 export const DEFAULT_TEXT_PRESET_ID = BODY_PRESET.id;

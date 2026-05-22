@@ -128,7 +128,7 @@ export interface DisplayConfig {
   containerLabelFontSizePx: number;
   /**
    * When true, this type's children skip the screen-space container label
-   * even if they'd otherwise be eligible. Matches Figma's nesting rule:
+   * even if they'd otherwise be eligible. Standard nesting convention:
    * frames nested inside other frames don't get their own label because the
    * parent frame's bounds already convey the container. Sections do NOT set
    * this — section is organizational, so its children get their labels.
