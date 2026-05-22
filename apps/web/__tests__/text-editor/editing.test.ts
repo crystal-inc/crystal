@@ -294,6 +294,54 @@ describe('editing-mode undo integration', () => {
     expect(useEditingStore.getState().nodeId).toBeNull();
   });
 
+  it('undo of empty-text delete → exit again deletes again (pendingCleanup refreshed via bridge)', async () => {
+    const doc = await WorkspaceTesting.open({ workspaceId: `test-${crypto.randomUUID()}` });
+    setCurrentDoc(doc);
+    const page = doc.getPages()[0]!;
+    useSceneStore.setState({ graph: page.sceneGraph } as never);
+
+    const { fragment } = makeEmptyFragment();
+    const textNodeId = `text-${crypto.randomUUID()}`;
+    page.sceneGraph.addNode({
+      id: textNodeId,
+      type: 'text',
+      name: 'Text',
+      parentId: null,
+      components: {
+        transform: { x: 0, y: 0, width: 100, height: 50, rotation: 0 },
+        appearance: { opacity: 1, visible: true, locked: false, blendMode: 'normal' },
+        text: {
+          autoResize: 'auto-both',
+          verticalAlign: 'top',
+          textTruncation: 'none',
+          maxLines: null,
+          leadingTrim: 'none',
+          hangingPunctuation: false,
+          hangingList: false,
+          doc: fragment,
+        },
+      },
+    });
+
+    useEditingStore.getState().enterEditing(textNodeId);
+    await new Promise<void>((resolve) => setTimeout(resolve, 0));
+    useEditingStore.getState().exitEditing();
+    await new Promise<void>((resolve) => setTimeout(resolve, 0));
+    expect(page.sceneGraph.getNode(textNodeId)).toBeUndefined();
+
+    // Cmd+Z: bridge re-populates pendingCleanup so subsequent exitEditing
+    // can actually fire its cleanup atomic again.
+    doc.undo.undo();
+    expect(page.sceneGraph.getNode(textNodeId)).toBeDefined();
+    expect(useEditingStore.getState().nodeId).toBe(textNodeId);
+
+    // Exit a SECOND time — should delete the (still-empty) node again.
+    useEditingStore.getState().exitEditing();
+    await new Promise<void>((resolve) => setTimeout(resolve, 0));
+    expect(page.sceneGraph.getNode(textNodeId)).toBeUndefined();
+    expect(useEditingStore.getState().nodeId).toBeNull();
+  });
+
   it('cmd+z after empty-text delete restores node AND re-enters editing', async () => {
     const doc = await WorkspaceTesting.open({ workspaceId: `test-${crypto.randomUUID()}` });
     setCurrentDoc(doc);
