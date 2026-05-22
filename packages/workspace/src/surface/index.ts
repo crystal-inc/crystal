@@ -20,4 +20,6 @@ export type {
   ModeView,
   PageMeta,
   WorkspaceMeta,
+  WorkspaceControls,
+  FocusBoundsOptions,
 } from './types';

@@ -1,8 +1,12 @@
 /**
  * Initializes the PixiJS canvas engine inside the given container ref and
- * wires the preview consumer (subscribes to bridge preview payloads, applies
- * them as LocalScene ghosts, re-installs on page switch). Returns nothing —
- * the engine takes over the DOM container on mount and cleans up on unmount.
+ * wires:
+ *  - the preview consumer (subscribes to bridge preview payloads, applies
+ *    them as LocalScene ghosts, re-installs on page switch)
+ *  - canvas viewport-size tracking (ResizeObserver → useCanvasViewportSizeStore)
+ *
+ * Returns nothing — the engine takes over the DOM container on mount and
+ * cleans up (engine, observer, subscriptions) on unmount.
  *
  * Mount ONCE at the editor's canvas root.
  */
@@ -13,6 +17,7 @@ import { createEngine } from '@/features/editor/core/engine/setupEngine';
 import { createStateProvider } from '@/features/editor/core/engine/stateProvider';
 import { presenceProvider } from '@/features/editor/core/engine/presenceProvider';
 import { useSceneStore } from '@/features/editor/core/stores/scene';
+import { useCanvasViewportSizeStore } from '@/features/editor/core/stores/canvasViewportSize';
 import { installPreviewConsumer } from '@/features/editor/core/preview/installPreviewConsumer';
 
 export function useCanvasEngine(containerRef: RefObject<HTMLDivElement | null>): void {
@@ -23,6 +28,15 @@ export function useCanvasEngine(containerRef: RefObject<HTMLDivElement | null>):
     let cancelled = false;
     const engine = createEngine();
     const provider = createStateProvider();
+
+    // Track CSS size of the canvas mount for viewport-focus math.
+    useCanvasViewportSizeStore.getState().setSize(container.clientWidth, container.clientHeight);
+    const resizeObserver = new ResizeObserver(([entry]) => {
+      if (!entry) return;
+      const { width, height } = entry.contentRect;
+      useCanvasViewportSizeStore.getState().setSize(width, height);
+    });
+    resizeObserver.observe(container);
 
     // Holds teardown for the preview consumer subscription; set after init resolves.
     let previewTeardown: (() => void) | null = null;
@@ -87,6 +101,7 @@ export function useCanvasEngine(containerRef: RefObject<HTMLDivElement | null>):
 
     return () => {
       cancelled = true;
+      resizeObserver.disconnect();
       previewTeardown?.();
       previewTeardown = null;
       engine.destroy();

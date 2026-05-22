@@ -6,6 +6,7 @@ import { useSceneWithStructure } from '@/features/editor/core/hooks'
 import { useSceneStore, requireGraph } from '@/features/editor/core/stores/scene'
 import { useLayersContext } from '../context/LayersContext'
 import { useLayerDrag } from '../hooks/useLayerDrag'
+import { useRevealSelection } from '../hooks/useRevealSelection'
 import { LayersDragRow } from './DragRow'
 
 type FlatItem = { id: string; key: string; depth: number }
@@ -52,6 +53,7 @@ export function LayersTree() {
     state: { collapsedIds },
     actions: { setCollapsedIds },
   } = useLayersContext()
+  useRevealSelection()
   const { getRootIds, getAllNodes, structuralVersion } = useSceneWithStructure()
 
   // Targeted subscription: only re-renders when an instance's activeVariantId
