@@ -1,8 +1,9 @@
 import { describe, it, expect } from 'vitest';
-import { layoutTextDoc } from '../../../src/shapes/text/layout';
+import { layoutTextDoc, lineStartX } from '../../../src/shapes/text/layout';
 import { mapPMPosToLayout } from '../../../src/shapes/text/caretPosition';
 import { screenPosToPMPos } from '../../../src/shapes/text/hitTest';
 import { NO_WRAP_OPTS, makeFragmentFromPlainText, makeFragmentFromParagraphs } from './_fixtures';
+import type { LayoutOptions } from '../../../src/shapes/text/types';
 
 const HOST = { left: 100, top: 50, width: 200, height: 100 };
 
@@ -19,6 +20,7 @@ describe('screenPosToPMPos', () => {
       layout,
       hostRect: HOST,
       scale: 1,
+      containerInlineSize: HOST.width,
     });
     expect(pos).toBe(layout.lines[0]!.pmStart);
   });
@@ -31,6 +33,7 @@ describe('screenPosToPMPos', () => {
       layout,
       hostRect: HOST,
       scale: 1,
+      containerInlineSize: HOST.width,
     });
     expect(pos).toBe(layout.lines[0]!.pmEnd);
   });
@@ -44,6 +47,7 @@ describe('screenPosToPMPos', () => {
       layout,
       hostRect: HOST,
       scale: 1,
+      containerInlineSize: HOST.width,
     });
     expect(pos).toBe(last.pmEnd);
   });
@@ -57,6 +61,7 @@ describe('screenPosToPMPos', () => {
       layout,
       hostRect: hostScaled,
       scale: 2,
+      containerInlineSize: HOST.width,
     });
     expect(pos).toBe(layout.lines[0]!.pmStart);
   });
@@ -70,6 +75,7 @@ describe('screenPosToPMPos', () => {
         layout,
         hostRect: HOST,
         scale: 0,
+        containerInlineSize: HOST.width,
       }),
     ).not.toThrow();
   });
@@ -82,6 +88,7 @@ describe('screenPosToPMPos', () => {
       layout,
       hostRect: HOST,
       scale: 1,
+      containerInlineSize: HOST.width,
     });
     // Empty doc — position 0 (PM doc start is at 0 or 1 depending on schema;
     // for an empty paragraph fragment, position 0 should be acceptable).
@@ -99,6 +106,7 @@ describe('screenPosToPMPos — edge cases', () => {
       layout,
       hostRect: HOST,
       scale: 1,
+      containerInlineSize: HOST.width,
     });
     // The position resolves to somewhere on line 0 — between pmStart and
     // pmEnd inclusive. The helper deliberately does NOT do snap-to-start
@@ -115,6 +123,7 @@ describe('screenPosToPMPos — edge cases', () => {
       layout,
       hostRect: HOST,
       scale: 1,
+      containerInlineSize: HOST.width,
     });
     expect(pos).toBe(layout.lines[0]!.pmStart);
   });
@@ -133,6 +142,7 @@ describe('screenPosToPMPos — edge cases', () => {
       layout,
       hostRect: HOST,
       scale: 1,
+      containerInlineSize: HOST.width,
     });
     expect(posSecond).toBeGreaterThanOrEqual(second.pmStart);
     // Y just before the first line's bottom attributes to the first line.
@@ -142,6 +152,7 @@ describe('screenPosToPMPos — edge cases', () => {
       layout,
       hostRect: HOST,
       scale: 1,
+      containerInlineSize: HOST.width,
     });
     expect(posFirst).toBeLessThanOrEqual(first.pmEnd);
   });
@@ -158,6 +169,7 @@ describe('screenPosToPMPos — edge cases', () => {
       layout,
       hostRect: HOST,
       scale: 1,
+      containerInlineSize: HOST.width,
     });
     expect(pos).toBe(empty.pmStart);
   });
@@ -172,6 +184,7 @@ describe('screenPosToPMPos — edge cases', () => {
       layout,
       hostRect: HOST,
       scale: 0.5,
+      containerInlineSize: HOST.width,
     });
     expect(pos).toBeGreaterThanOrEqual(layout.lines[0]!.pmStart);
   });
@@ -185,6 +198,7 @@ describe('screenPosToPMPos — edge cases', () => {
         layout,
         hostRect: HOST,
         scale: Number.NaN,
+        containerInlineSize: HOST.width,
       }),
     ).not.toThrow();
   });
@@ -197,6 +211,7 @@ describe('screenPosToPMPos — edge cases', () => {
       layout,
       hostRect: HOST,
       scale: 1,
+      containerInlineSize: HOST.width,
     });
     const withNeg = screenPosToPMPos({
       screenX: HOST.left,
@@ -204,6 +219,7 @@ describe('screenPosToPMPos — edge cases', () => {
       layout,
       hostRect: HOST,
       scale: -2,
+      containerInlineSize: HOST.width,
     });
     expect(withNeg).toBe(ref);
   });
@@ -217,6 +233,7 @@ describe('screenPosToPMPos — edge cases', () => {
       layout,
       hostRect: oddHost,
       scale: 1,
+      containerInlineSize: oddHost.width,
     });
     expect(pos).toBe(layout.lines[0]!.pmStart);
   });
@@ -229,6 +246,7 @@ describe('screenPosToPMPos — edge cases', () => {
       layout,
       hostRect: HOST,
       scale: 1,
+      containerInlineSize: HOST.width,
     });
     expect(Number.isFinite(result)).toBe(true);
   });
@@ -241,6 +259,7 @@ describe('screenPosToPMPos — edge cases', () => {
       layout,
       hostRect: HOST,
       scale: 1,
+      containerInlineSize: HOST.width,
     });
     expect(Number.isFinite(result)).toBe(true);
   });
@@ -253,6 +272,7 @@ describe('screenPosToPMPos — edge cases', () => {
       layout,
       hostRect: { left: Number.NaN, top: Number.NaN, width: 200, height: 100 },
       scale: 1,
+      containerInlineSize: 200,
     });
     expect(Number.isFinite(result)).toBe(true);
   });
@@ -265,8 +285,51 @@ describe('screenPosToPMPos — edge cases', () => {
       layout,
       hostRect: HOST,
       scale: 1,
+      containerInlineSize: HOST.width,
     });
     expect(Number.isFinite(result)).toBe(true);
+  });
+
+  it('center-aligned text in a wider box: click in empty space left of the text maps to line start, not inside the run', () => {
+    // Centered short text in a wide box. With the bug (containerInlineSize
+    // sourced from layout.inlineSize i.e. content width), lineStartX inside
+    // hitTest computes the centering offset as 0 — so the helper treats the
+    // run as occupying x∈[0, lineInlineSize] instead of [centeredStart,
+    // centeredStart+lineInlineSize]. A click in the visually-empty left
+    // padding of the box lands INSIDE the run.
+    //
+    // After the fix (containerInlineSize === transform/box width), the
+    // helper computes the same lineStartX the caret renderer uses, the
+    // click is before the run, and it returns the run's pmStart.
+    const BOX_WIDTH = 400;
+    const layoutOpts: LayoutOptions = {
+      ...NO_WRAP_OPTS,
+      autoResize: 'fixed',
+      boxWidth: BOX_WIDTH,
+    };
+    const layout = layoutTextDoc(
+      makeFragmentFromPlainText('ab', { textAlign: 'center' }),
+      layoutOpts,
+    );
+    const line = layout.lines[0]!;
+    // Sanity: the centering must produce a non-zero start offset.
+    const centeredStart = lineStartX(line, BOX_WIDTH);
+    expect(centeredStart).toBeGreaterThan(0);
+
+    // Click in the empty padding left of the centered text, but well within
+    // the box. With the bug this falls inside the (mislocated) run rect; with
+    // the fix it's before the run and clamps to pmStart.
+    const hostRect = { left: 0, top: 0, width: BOX_WIDTH, height: 100 };
+    const emptyLeftX = centeredStart / 2; // half-way between box left and run start
+    const pos = screenPosToPMPos({
+      screenX: emptyLeftX,
+      screenY: line.blockStart + line.blockSize / 2,
+      layout,
+      hostRect,
+      scale: 1,
+      containerInlineSize: BOX_WIDTH,
+    });
+    expect(pos).toBe(line.runs[0]!.pmStart);
   });
 });
 
@@ -284,7 +347,7 @@ describe('screenPosToPMPos / mapPMPosToLayout — round-trip', () => {
       const caret = mapPMPosToLayout({
         pmPos: p,
         layout,
-        containerInlineSize: layout.inlineSize,
+        containerInlineSize: hostRect.width,
         storedMarks: null,
       });
       const recovered = screenPosToPMPos({
@@ -293,6 +356,7 @@ describe('screenPosToPMPos / mapPMPosToLayout — round-trip', () => {
         layout,
         hostRect,
         scale: 1,
+        containerInlineSize: hostRect.width,
       });
       expect(Math.abs(recovered - p)).toBeLessThanOrEqual(1);
     }
