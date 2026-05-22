@@ -6,7 +6,10 @@ import { describe } from 'vitest';
 import { it, fc } from '@fast-check/vitest';
 import { layoutTextDoc } from '../../../../src/shapes/text/layout';
 import { mapPMPosToLayout } from '../../../../src/shapes/text/caretPosition';
-import { screenPosToPMPos } from '../../../../src/shapes/text/hitTest';
+import {
+  screenPosToPMPos,
+  axisAlignedScreenToLocal,
+} from '../../../../src/shapes/text/hitTest';
 import { NO_WRAP_OPTS, makeFragmentFromPlainText } from '../_fixtures';
 import { arbShortAsciiText } from './_arbitraries';
 
@@ -29,8 +32,7 @@ describe('screenPosToPMPos — invariants', () => {
         screenX: x,
         screenY: y,
         layout,
-        hostRect: HOST,
-        scale: 1,
+        screenToLocal: axisAlignedScreenToLocal(HOST.left, HOST.top, 1),
         containerInlineSize: HOST.width,
       });
       return Number.isFinite(pos) && pos >= 0;
@@ -47,8 +49,7 @@ describe('screenPosToPMPos — invariants', () => {
         screenX: HOST.left + 5,
         screenY: HOST.top + 10000,
         layout,
-        hostRect: HOST,
-        scale: 1,
+        screenToLocal: axisAlignedScreenToLocal(HOST.left, HOST.top, 1),
         containerInlineSize: HOST.width,
       });
       return pos === last.pmEnd;
@@ -69,16 +70,14 @@ describe('screenPosToPMPos — invariants', () => {
         screenX: HOST.left,
         screenY: HOST.top,
         layout,
-        hostRect: HOST,
-        scale,
+        screenToLocal: axisAlignedScreenToLocal(HOST.left, HOST.top, scale),
         containerInlineSize: HOST.width,
       });
       const b = screenPosToPMPos({
         screenX: HOST.left,
         screenY: HOST.top,
         layout,
-        hostRect: HOST,
-        scale: 1,
+        screenToLocal: axisAlignedScreenToLocal(HOST.left, HOST.top, 1),
         containerInlineSize: HOST.width,
       });
       return a === b;
@@ -97,14 +96,70 @@ describe('screenPosToPMPos — invariants', () => {
           screenX: HOST.left + 5,
           screenY: HOST.top + 5,
           layout,
-          hostRect: HOST,
-          scale,
+          screenToLocal: axisAlignedScreenToLocal(HOST.left, HOST.top, scale),
           containerInlineSize: HOST.width,
         });
         return Number.isFinite(pos) && pos >= 0;
       } catch {
         return false;
       }
+    },
+  );
+
+  it.prop([
+    arbShortAsciiText,
+    fc.float({ min: Math.fround(0), max: Math.fround(360), noNaN: true, noDefaultInfinity: true }),
+  ])(
+    'rotation: pos resolved via rotated screenToLocal matches pos resolved via axis-aligned at the same local point',
+    (text, rotationDeg) => {
+      // Project the same local point through two different host rotations
+      // and confirm both invert back to the same PM position.
+      const layout = layoutTextDoc(makeFragmentFromPlainText(text), NO_WRAP_OPTS);
+      const last = layout.lines[layout.lines.length - 1];
+      if (!last) return true;
+
+      // Pick a target local point inside the laid-out content.
+      const targetLocalX = Math.min(5, Math.max(0, layout.inlineSize - 1));
+      const targetLocalY = Math.min(2, Math.max(0, layout.blockSize - 1));
+
+      // Identity transform: rotation = 0, scale = 1, origin = (0, 0).
+      const posIdentity = screenPosToPMPos({
+        screenX: targetLocalX,
+        screenY: targetLocalY,
+        layout,
+        screenToLocal: axisAlignedScreenToLocal(0, 0, 1),
+        containerInlineSize: HOST.width,
+      });
+
+      // Rotated transform: same local point projected through rotation, then
+      // inverted back. The intermediate "screen" coordinates differ from the
+      // identity case, but `screenToLocal` re-applies the inverse rotation so
+      // we should land at the same local point and thus the same PM pos.
+      const origin = { x: 200, y: 100 };
+      const rot = (rotationDeg * Math.PI) / 180;
+      const cosF = Math.cos(rot);
+      const sinF = Math.sin(rot);
+      const screenX = origin.x + cosF * targetLocalX - sinF * targetLocalY;
+      const screenY = origin.y + sinF * targetLocalX + cosF * targetLocalY;
+      const cosI = Math.cos(-rot);
+      const sinI = Math.sin(-rot);
+      const screenToLocalRot = (sx: number, sy: number) => {
+        const dx = sx - origin.x;
+        const dy = sy - origin.y;
+        return {
+          localX: cosI * dx - sinI * dy,
+          localY: sinI * dx + cosI * dy,
+        };
+      };
+      const posRotated = screenPosToPMPos({
+        screenX,
+        screenY,
+        layout,
+        screenToLocal: screenToLocalRot,
+        containerInlineSize: HOST.width,
+      });
+
+      return posIdentity === posRotated;
     },
   );
 });
@@ -143,8 +198,7 @@ describe('screenPosToPMPos / mapPMPosToLayout — round-trip', () => {
             screenX,
             screenY,
             layout,
-            hostRect,
-            scale: 1,
+            screenToLocal: axisAlignedScreenToLocal(hostRect.left, hostRect.top, 1),
             containerInlineSize: hostRect.width,
           });
           if (Math.abs(recovered - p) > 1) return false;

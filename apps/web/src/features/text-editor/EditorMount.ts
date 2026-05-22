@@ -142,7 +142,14 @@ export function mountTextEditor(options: MountTextEditorOptions): MountedEditor 
   const plugins: Plugin[] = [
     ySyncPlugin(fragment),
     ...(undoManager ? [yUndoBridge(undoManager)] : []),
-    selectionDecorationPlugin({ getNode: getEditingNode }),
+    selectionDecorationPlugin({
+      getNode: getEditingNode,
+      // `nodeId` is needed to build the rotation-aware `screenToLocal`
+      // callback that inverts the host's CSS transform (the engine's world
+      // transform + viewport state give us the screen-space origin and
+      // rotation we need to undo). See `selectionDecoration.ts`.
+      getNodeId: () => nodeId,
+    }),
     // Navigation keymap sits BEFORE `buildTextKeymap` (which trails in
     // `keymap(baseKeymap)`) so engine-driven ArrowUp/Down/Home/End win over
     // PM's DOM-driven defaults. PM tries plugins in array order; the first

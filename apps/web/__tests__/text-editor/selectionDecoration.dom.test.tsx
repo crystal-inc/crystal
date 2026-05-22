@@ -130,7 +130,14 @@ function makeStubView(inputs: StubViewInputs): {
     },
   } as unknown as EditorView;
 
-  const plugin = selectionDecorationPlugin({ getNode: () => snapshot });
+  // These tests cover the caret / selection-rect rendering path only —
+  // pointer hit-testing is exercised separately in `hitTest.dom.test.tsx`,
+  // so `getNodeId` can return null here without affecting the assertions
+  // (the render path doesn't read it).
+  const plugin = selectionDecorationPlugin({
+    getNode: () => snapshot,
+    getNodeId: () => null,
+  });
   // PluginSpec.view is the constructor that returns the lifecycle hooks.
   // We invoke it directly here; the real `EditorView` does the same.
   const pluginView = plugin.spec.view!(fakeView);
@@ -276,6 +283,7 @@ describe('selectionDecorationPlugin — caret', () => {
         getNodeCalls += 1;
         return makeSnapshot('hello');
       },
+      getNodeId: () => null,
     });
     const pluginView = plugin.spec.view!(fakeView);
     activeCleanup = () => {
