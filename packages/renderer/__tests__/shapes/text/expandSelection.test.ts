@@ -70,3 +70,145 @@ describe('expandSelectionToParagraph', () => {
     expect(range.to).toBe(lastLine.pmEnd);
   });
 });
+
+describe('expandSelectionToWord — edge cases', () => {
+  it('empty doc returns degenerate range at line.pmStart', () => {
+    const layout = layoutTextDoc(makeFragmentFromPlainText(''), NO_WRAP_OPTS);
+    const emptyLine = layout.lines[0]!;
+    const { from, to } = expandSelectionToWord({ pmPos: emptyLine.pmStart, layout });
+    expect(from).toBe(emptyLine.pmStart);
+    expect(to).toBe(emptyLine.pmEnd);
+  });
+
+  it('first character of a word: from = word start, to = word end', () => {
+    const layout = layoutTextDoc(makeFragmentFromPlainText('hello world'), NO_WRAP_OPTS);
+    const run = layout.lines[0]!.runs[0]!;
+    const { from, to } = expandSelectionToWord({ pmPos: run.pmStart, layout });
+    expect(from).toBe(run.pmStart);
+    expect(to).toBe(run.pmStart + 5);
+  });
+
+  it('Cyrillic word characters: full word selected', () => {
+    const layout = layoutTextDoc(makeFragmentFromPlainText('Привет мир'), NO_WRAP_OPTS);
+    const run = layout.lines[0]!.runs[0]!;
+    const { from, to } = expandSelectionToWord({ pmPos: run.pmStart + 2, layout });
+    // \p{L} matches Cyrillic letters; "Привет" = 6 chars
+    expect(from).toBe(run.pmStart);
+    expect(to).toBe(run.pmStart + 6);
+  });
+
+  it('digits are word chars: "123" treated as one word', () => {
+    const layout = layoutTextDoc(makeFragmentFromPlainText('abc 123 def'), NO_WRAP_OPTS);
+    const run = layout.lines[0]!.runs[0]!;
+    const { from, to } = expandSelectionToWord({ pmPos: run.pmStart + 5, layout });
+    // "123" spans run.pmStart+4 .. run.pmStart+7
+    expect(from).toBe(run.pmStart + 4);
+    expect(to).toBe(run.pmStart + 7);
+  });
+
+  it('underscore is a word character — "snake_case" is one word', () => {
+    const layout = layoutTextDoc(makeFragmentFromPlainText('snake_case here'), NO_WRAP_OPTS);
+    const run = layout.lines[0]!.runs[0]!;
+    const { from, to } = expandSelectionToWord({ pmPos: run.pmStart + 6, layout });
+    // "snake_case" = 10 chars starting at run.pmStart
+    expect(from).toBe(run.pmStart);
+    expect(to).toBe(run.pmStart + 10);
+  });
+
+  it('hyphen is NOT a word character — "well-known" splits', () => {
+    const layout = layoutTextDoc(makeFragmentFromPlainText('well-known'), NO_WRAP_OPTS);
+    const run = layout.lines[0]!.runs[0]!;
+    // Click inside "well"
+    const r1 = expandSelectionToWord({ pmPos: run.pmStart + 1, layout });
+    expect(r1.from).toBe(run.pmStart);
+    expect(r1.to).toBe(run.pmStart + 4); // "well"
+    // Click inside "known"
+    const r2 = expandSelectionToWord({ pmPos: run.pmStart + 6, layout });
+    expect(r2.from).toBe(run.pmStart + 5);
+    expect(r2.to).toBe(run.pmStart + 10);
+  });
+
+  it('punctuation around a word: selecting "hello" excludes surrounding punctuation', () => {
+    const layout = layoutTextDoc(makeFragmentFromPlainText('(hello)'), NO_WRAP_OPTS);
+    const run = layout.lines[0]!.runs[0]!;
+    const { from, to } = expandSelectionToWord({ pmPos: run.pmStart + 3, layout });
+    expect(from).toBe(run.pmStart + 1);
+    expect(to).toBe(run.pmStart + 6);
+  });
+
+  it('returned range is always within line bounds', () => {
+    const layout = layoutTextDoc(makeFragmentFromPlainText('foo'), NO_WRAP_OPTS);
+    const line = layout.lines[0]!;
+    const { from, to } = expandSelectionToWord({ pmPos: line.pmStart + 1, layout });
+    expect(from).toBeGreaterThanOrEqual(line.pmStart);
+    expect(to).toBeLessThanOrEqual(line.pmEnd);
+  });
+
+  it('click past line end clamps to a valid in-line range', () => {
+    const layout = layoutTextDoc(makeFragmentFromPlainText('foo'), NO_WRAP_OPTS);
+    const line = layout.lines[0]!;
+    const { from, to } = expandSelectionToWord({ pmPos: line.pmEnd + 100, layout });
+    // Helper falls back to closest-line + clamps relIndex.
+    expect(from).toBeGreaterThanOrEqual(line.pmStart);
+    expect(to).toBeLessThanOrEqual(line.pmEnd);
+  });
+
+  it('from <= to always', () => {
+    const layout = layoutTextDoc(makeFragmentFromPlainText('foo bar baz'), NO_WRAP_OPTS);
+    const line = layout.lines[0]!;
+    for (let p = line.pmStart; p <= line.pmEnd; p++) {
+      const { from, to } = expandSelectionToWord({ pmPos: p, layout });
+      expect(from).toBeLessThanOrEqual(to);
+    }
+  });
+});
+
+describe('expandSelectionToParagraph — edge cases', () => {
+  it('single-line paragraph returns (line.pmStart, line.pmEnd)', () => {
+    const layout = layoutTextDoc(makeFragmentFromPlainText('hello'), NO_WRAP_OPTS);
+    const line = layout.lines[0]!;
+    const { from, to } = expandSelectionToParagraph({ pmPos: line.pmStart + 2, layout });
+    expect(from).toBe(line.pmStart);
+    expect(to).toBe(line.pmEnd);
+  });
+
+  it('empty paragraph returns the empty paragraph\'s own bounds', () => {
+    const layout = layoutTextDoc(
+      makeFragmentFromParagraphs(['', 'second']),
+      NO_WRAP_OPTS,
+    );
+    const empty = layout.lines[0]!;
+    const { from, to } = expandSelectionToParagraph({ pmPos: empty.pmStart, layout });
+    expect(from).toBe(empty.pmStart);
+    expect(to).toBe(empty.pmEnd);
+  });
+
+  it('multi-paragraph: returns only the paragraph containing pmPos', () => {
+    const layout = layoutTextDoc(
+      makeFragmentFromParagraphs(['first', 'second', 'third']),
+      NO_WRAP_OPTS,
+    );
+    const second = layout.lines[1]!;
+    const { from, to } = expandSelectionToParagraph({ pmPos: second.pmStart + 1, layout });
+    expect(from).toBe(second.pmStart);
+    expect(to).toBe(second.pmEnd);
+  });
+
+  it('from < to always (paragraph is non-empty when paragraph has content)', () => {
+    const layout = layoutTextDoc(makeFragmentFromPlainText('hello'), NO_WRAP_OPTS);
+    const { from, to } = expandSelectionToParagraph({ pmPos: 2, layout });
+    expect(from).toBeLessThan(to);
+  });
+
+  it('returns same range regardless of which position in the paragraph was clicked', () => {
+    const layout = layoutTextDoc(makeFragmentFromPlainText('hello'), NO_WRAP_OPTS);
+    const line = layout.lines[0]!;
+    const refs: Array<[number, number]> = [];
+    for (let p = line.pmStart; p <= line.pmEnd; p++) {
+      const r = expandSelectionToParagraph({ pmPos: p, layout });
+      refs.push([r.from, r.to]);
+    }
+    // All ranges identical.
+    expect(new Set(refs.map((r) => JSON.stringify(r))).size).toBe(1);
+  });
+});
