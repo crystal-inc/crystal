@@ -1,6 +1,6 @@
 import { screenToWorld, screenDistanceToWorld, getNodeVisualBounds, type Point } from '@repo/engine/geometry';
-import { hitTest } from '@repo/engine/scene';
-import { getEditingConfig, hasComponent, getHoverBehavior } from '@repo/engine/nodes';
+import { hitTest, findClickTarget } from '@repo/engine/scene';
+import { getEditingConfig, hasComponent } from '@repo/engine/nodes';
 import type { EngineContext } from '../../core/EnginePlugin';
 import type { InteractionMode } from '../../types';
 import { BaseInputHandler } from '../InteractionLayer';
@@ -65,25 +65,25 @@ export class SelectionHandler extends BaseInputHandler {
   onPointerDown(event: PointerEvent, canvas: HTMLCanvasElement): void {
     const canvasRect = canvas.getBoundingClientRect();
     const viewport = this.context.state.getViewport();
-    const worldPoint = screenToWorld(
-      event.clientX - canvasRect.left,
-      event.clientY - canvasRect.top,
-      viewport,
-    );
+    const canvasX = event.clientX - canvasRect.left;
+    const canvasY = event.clientY - canvasRect.top;
+    const worldPoint = screenToWorld(canvasX, canvasY, viewport);
 
     const textEditing = this.context.textEditing;
     const editingState = this.context.state.getEditingState();
 
-    // Hit test — raw hit is deepest node. We drill by default: a hit that
-    // lands on a container (any node with children) is treated as an
-    // empty-space hit, so the user enters the container's contents on first
-    // click instead of selecting the container itself. To select a container
-    // directly, use alt-click or the layers panel.
-    //
-    // Pass the current selection as `fullHitIds` so an already-selected slice
-    // counts as fully hittable: a click anywhere inside its bounds keeps it
-    // selected (and lets NodeDragInteraction grab it for a move) instead of
-    // falling through to the underlying node.
+    // 1. Label hit (screen-space) — clicking a container's name label always
+    //    selects that container, regardless of drill scope. This is the only
+    //    way to select a top-level frame or any section (their bodies are
+    //    label-only).
+    const labels = this.context.getPlugin<{ hitTestLabel(x: number, y: number): string | null }>('containerLabels');
+    const labelHitId = labels?.hitTestLabel(canvasX, canvasY) ?? null;
+
+    // 2. Engine hit-test (world-space, deepest visible). Pass the current
+    //    selection as `fullHitIds` so an already-selected slice counts as
+    //    fully hittable: a click anywhere inside its bounds keeps it selected
+    //    (and lets NodeDragInteraction grab it for a move) instead of
+    //    falling through to the underlying node.
     const graph = this.context.state.getGraph();
     const sliceTolerance = screenDistanceToWorld(SLICE_OUTLINE_HIT_PX, viewport);
     const { selectedIds } = this.context.state.getSelection();
@@ -94,7 +94,27 @@ export class SelectionHandler extends BaseInputHandler {
       sliceTolerance,
       selectedIds,
     );
-    const hitNodeId = (rawHitId && graph.getChildIds(rawHitId).length > 0) ? null : rawHitId;
+
+    // 3. Label hit short-circuits drill: clicking a container's name label
+    //    selects that container directly. The only way to select a top-level
+    //    frame or a section is via its label (their bodies are label-only).
+    //    Shift-label-click defers to pointerup for the toggle path.
+    if (labelHitId) {
+      if (event.shiftKey) {
+        this.pendingShiftToggleId = labelHitId;
+        this.pendingShiftStartPoint = worldPoint;
+        return;
+      }
+      this.context.state.select([labelHitId]);
+      this.lastPointerDownTime = Date.now();
+      this.lastPointerDownNodeId = labelHitId;
+      this.clickCount = 1;
+      return;
+    }
+
+    // 4. Step-by-step drill: walk up the body hit to the first ancestor whose
+    //    parent is "open" (in the selection, or a top-level frame/section).
+    const hitNodeId = rawHitId ? findClickTarget(graph, rawHitId, selectedIds) : null;
 
     // Track click count for double/triple click on the effective hit.
     const now = Date.now();
@@ -108,7 +128,7 @@ export class SelectionHandler extends BaseInputHandler {
 
     // Alt-click bypasses the drill gate: selects whatever the raw hit was,
     // including containers with children. This is the explicit "select this
-    // container itself" escape hatch.
+    // container itself" escape hatch (also reachable via the label).
     if (event.altKey && rawHitId && this.clickCount === 1) {
       this.context.state.select([rawHitId]);
       return;
@@ -240,9 +260,10 @@ export class SelectionHandler extends BaseInputHandler {
       return;
     }
 
-    // 2. Engine hit-test (world-space, deepest visible) — matches the click's
-    //    drill-by-default semantics: hover follows what would actually be
-    //    selected by a single click.
+    // 2. Engine hit-test (world-space, deepest visible) → step-by-step drill.
+    //    Hover follows what would actually be selected by a single click:
+    //    walk up to the first ancestor whose parent is "open" (selected, or a
+    //    top-level frame/section).
     const { selectedIds } = state.getSelection();
     const sliceTolerance = screenDistanceToWorld(SLICE_OUTLINE_HIT_PX, state.getViewport());
     const rawId = hitTest(
@@ -252,19 +273,7 @@ export class SelectionHandler extends BaseInputHandler {
       sliceTolerance,
       selectedIds,
     );
-    if (!rawId) {
-      if (state.getSelection().hoveredId !== null) state.setHovered(null);
-      return;
-    }
-
-    // 3. Apply hoverBehavior — body of a label-only container is "see-through"
-    //    for hover (only its label triggers). This also matches the click
-    //    drill: a frame-with-children body click clears selection, and its
-    //    body hover is suppressed too.
-    const node = graph.getNode(rawId);
-    if (!node) { state.setHovered(null); return; }
-    const behavior = getHoverBehavior(graph, node);
-    const next = behavior === 'label-only' ? null : rawId;
+    const next = rawId ? findClickTarget(graph, rawId, selectedIds) : null;
     if (state.getSelection().hoveredId !== next) state.setHovered(next);
   }
 
