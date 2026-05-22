@@ -179,6 +179,37 @@ describe('EditorMount — initial selection', () => {
   });
 });
 
+/**
+ * The PM contenteditable is the only DOM element that receives focus during
+ * text editing — the visible glyphs come from PixiJS. Without ARIA roles a
+ * screen reader sees a generic contenteditable, not a text input; without
+ * `spellcheck=false` the browser may paint red squigglies that leak through
+ * the transparent editable on top of the canvas-rendered text. Both are
+ * cheap one-line attribute writes after `EditorView` is constructed.
+ */
+describe('EditorMount — accessibility + spellcheck', () => {
+  it('PM editable carries ARIA textbox role + aria-multiline + aria-label', async () => {
+    const { doc } = await renderWithDoc(<TextEditorOverlay />);
+    const nodeId = await seedTextNode(doc, 'hello');
+    useEditingStore.getState().enterEditing(nodeId);
+    const editable = await findProseMirror();
+    expect(editable.getAttribute('role')).toBe('textbox');
+    expect(editable.getAttribute('aria-multiline')).toBe('true');
+    expect(editable.getAttribute('aria-label')).toBeTruthy();
+  });
+
+  it('PM editable has spellcheck disabled to suppress browser squigglies', async () => {
+    const { doc } = await renderWithDoc(<TextEditorOverlay />);
+    const nodeId = await seedTextNode(doc, 'misspell');
+    useEditingStore.getState().enterEditing(nodeId);
+    const editable = await findProseMirror();
+    // Read the reflected attribute — jsdom doesn't always expose the
+    // `spellcheck` IDL property, but the attribute is what the browser
+    // consults to suppress the spellcheck overlay anyway.
+    expect(editable.getAttribute('spellcheck')).toBe('false');
+  });
+});
+
 describe('EditorMount — whitespace mode matches canvas wrap behavior', () => {
   // Auto-width / auto-both preset: canvas keeps everything on a single line
   // (wrapWidth = Infinity in `layout.ts`). PM editable must agree, or the

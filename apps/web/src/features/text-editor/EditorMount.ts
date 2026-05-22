@@ -160,6 +160,19 @@ export function mountTextEditor(options: MountTextEditorOptions): MountedEditor 
   // visible surface. We keep it in the DOM so the browser handles IME,
   // selection, and keyboard events natively.
   const editable = view.dom as HTMLElement;
+  // Surface the editable as a multi-line text input to assistive tech — PM
+  // is the only focusable DOM the user can interact with during text
+  // editing, so it needs to announce itself as such. `aria-label` is a
+  // generic fallback so the editor is at least identifiable; consumers that
+  // want a node-name-aware label can override after mount.
+  editable.setAttribute('role', 'textbox');
+  editable.setAttribute('aria-multiline', 'true');
+  editable.setAttribute('aria-label', 'Text editor');
+  // Browser spellcheck would paint red squigglies through the transparent
+  // editable on top of the canvas-painted glyphs. Disable via attribute so
+  // jsdom + the live browser both observe it (the IDL property is reflected,
+  // but jsdom's reflection is incomplete in some versions).
+  editable.setAttribute('spellcheck', 'false');
   editable.style.color = 'transparent';
   editable.style.caretColor = 'transparent';
   editable.style.outline = 'none';
