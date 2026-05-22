@@ -30,7 +30,7 @@ describe('atomicWithStackItemMeta', () => {
 
     // Reach into the internal Y.UndoManager to verify the stack item carries
     // our stamped keys alongside the auto-stamped label.
-    const stack = (doc.undo as unknown as { manager: { undoStack: Array<{ meta: Map<string, unknown> }> } }).manager.undoStack;
+    const stack = doc.undo.manager.undoStack;
     expect(stack.length).toBe(1);
     const top = stack[stack.length - 1]!;
     expect(top.meta.get('custom-key')).toBe('hello');
@@ -102,7 +102,7 @@ describe('atomicWithStackItemMeta', () => {
 
     await Promise.all([predecessor, tagged]);
 
-    const stack = (doc.undo as unknown as { manager: { undoStack: Array<{ meta: Map<string, unknown> }> } }).manager.undoStack;
+    const stack = doc.undo.manager.undoStack;
     expect(stack.length).toBe(2);
     const [predItem, taggedItem] = stack;
     expect(predItem!.meta.get('label')).toBe('predecessor');
@@ -141,7 +141,7 @@ describe('atomicWithStackItemMeta', () => {
       });
     });
 
-    const stack = (doc.undo as unknown as { manager: { undoStack: Array<{ meta: Map<string, unknown> }> } }).manager.undoStack;
+    const stack = doc.undo.manager.undoStack;
     expect(stack.length).toBe(1);
     expect(stack[stack.length - 1]!.meta.has('first-mark')).toBe(false);
     expect(stack[stack.length - 1]!.meta.get('label')).toBe('second');
