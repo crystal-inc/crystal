@@ -1,8 +1,12 @@
 import { describe, it, expect } from 'vitest';
 import * as Y from 'yjs';
 import { prosemirrorJSONToYXmlFragment } from 'y-prosemirror';
-import { createNode, getCleanupConfig, getCreationConfigByType } from '@repo/engine/nodes';
-import { textSchema } from '@repo/engine/nodes/text/schema';
+import {
+  createNode,
+  getCleanupConfig,
+  getCreationConfigByType,
+  textSchema,
+} from '@repo/engine/nodes';
 
 describe('cleanup config', () => {
   it('rect has no cleanup.validate by default', () => {

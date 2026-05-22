@@ -11,7 +11,7 @@ import { describe, it, expect, beforeEach } from 'vitest';
 import * as Y from 'yjs';
 import { prosemirrorJSONToYXmlFragment } from 'y-prosemirror';
 import { WorkspaceTesting } from '@repo/workspace/testing';
-import { textSchema } from '@repo/engine/nodes/text/schema';
+import { textSchema } from '@repo/engine/nodes';
 import { setCurrentDoc } from '@/features/editor/core/engine/currentDoc';
 import { useSceneStore } from '@/features/editor/core/stores/scene';
 import { useEditingStore } from '@/features/editor/core/stores/editing';

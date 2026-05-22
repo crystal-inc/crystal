@@ -1,6 +1,10 @@
 import type { Mark } from 'prosemirror-model';
-import { textSchema, type LineHeightValue, type LetterSpacingValue } from '@repo/engine/nodes/text/schema';
-import type { TextPreset } from '@repo/engine/nodes';
+import {
+  textSchema,
+  type LineHeightValue,
+  type LetterSpacingValue,
+  type TextPreset,
+} from '@repo/engine/nodes';
 
 function presetLineHeightToMarkValue(lh: TextPreset['runs']['lineHeight']): LineHeightValue {
   if (lh === 'auto') return { unit: 'auto' };

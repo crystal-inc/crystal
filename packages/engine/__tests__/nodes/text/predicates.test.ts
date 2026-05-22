@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import * as Y from 'yjs';
-import { textSchema } from '@repo/engine/nodes/text/schema';
+import { textSchema } from '@repo/engine/nodes';
 import { prosemirrorJSONToYXmlFragment } from 'y-prosemirror';
 import { isFragmentEmpty } from '../../../src/nodes/text/predicates';
 

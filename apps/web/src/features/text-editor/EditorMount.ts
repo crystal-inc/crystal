@@ -3,11 +3,10 @@ import { EditorView } from 'prosemirror-view';
 import { keymap } from 'prosemirror-keymap';
 import { ySyncPlugin } from 'y-prosemirror';
 import type * as Y from 'yjs';
-import type { TextPreset } from '@repo/engine/nodes';
+import { textSchema, type TextPreset } from '@repo/engine/nodes';
 import { buildTextKeymap } from './keymap';
 import { buildPresetStoredMarks } from './storedMarks';
 import { selectionDecorationPlugin } from './selectionDecoration';
-import { textSchema } from '@repo/engine/nodes/text/schema';
 import { useEditingStore } from '@/features/editor/core/stores/editing';
 
 export interface MountedEditor {

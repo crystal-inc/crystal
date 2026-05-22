@@ -1,7 +1,11 @@
 import { useMemo } from 'react';
 import { yXmlFragmentToProsemirrorJSON } from 'y-prosemirror';
-import { textSchema } from '@repo/engine/nodes/text/schema';
-import type { LineHeightValue, LetterSpacingValue, BaseNode } from '@repo/engine/nodes';
+import {
+  textSchema,
+  type LineHeightValue,
+  type LetterSpacingValue,
+  type BaseNode,
+} from '@repo/engine/nodes';
 import { useSceneNodes } from '@/features/editor/core/stores/scene';
 import { useEditingStore } from '@/features/editor/core/stores/editing';
 import { reduceToMixed, type WithMixed } from '@/features/editor/core/utils/mixed';

@@ -14,7 +14,7 @@ import * as Y from 'yjs';
 import { prosemirrorJSONToYXmlFragment } from 'y-prosemirror';
 import { TextSelection } from 'prosemirror-state';
 import { renderWithDoc } from '../_test-utils';
-import { textSchema } from '@repo/engine/nodes/text/schema';
+import { textSchema } from '@repo/engine/nodes';
 import { useSceneStore } from '@/features/editor/core/stores/scene';
 import { useEditingStore } from '@/features/editor/core/stores/editing';
 import { useTextEditMode } from '@/features/text-editor/editMode';

@@ -5,8 +5,8 @@ import {
 } from 'prosemirror-schema-list';
 import {
   toggleBold, toggleItalic, toggleUnderline, toggleStrike, setTextAlign,
-} from '@repo/engine/nodes/text/commands';
-import { textSchema } from '@repo/engine/nodes/text/schema';
+  textSchema,
+} from '@repo/engine/nodes';
 import type { Plugin } from 'prosemirror-state';
 import type * as Y from 'yjs';
 

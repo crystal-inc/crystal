@@ -1,8 +1,12 @@
 import * as Y from 'yjs';
 import { prosemirrorJSONToYXmlFragment } from 'y-prosemirror';
 import type { FigmaNodeChange as NodeChange, FigmaNumberValue } from './parseFigFile';
-import type { TextComponent } from '@repo/engine/nodes';
-import { textSchema, type LineHeightValue, type LetterSpacingValue } from '@repo/engine/nodes/text/schema';
+import {
+  textSchema,
+  type TextComponent,
+  type LineHeightValue,
+  type LetterSpacingValue,
+} from '@repo/engine/nodes';
 
 // Order matters: substring matching means longer/more-specific keys must come
 // first so e.g. "ExtraBold" doesn't get short-circuited by "Bold".

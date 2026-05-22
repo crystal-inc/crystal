@@ -1,6 +1,6 @@
 import * as Y from 'yjs';
 import { prosemirrorJSONToYXmlFragment } from 'y-prosemirror';
-import { textSchema } from '@repo/engine/nodes/text/schema';
+import { textSchema } from '@repo/engine/nodes';
 import type { LayoutOptions } from '../../../src/shapes/text/types';
 
 /**
