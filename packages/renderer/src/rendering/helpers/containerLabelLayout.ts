@@ -71,7 +71,7 @@ export function truncateToWidth(
  * Returns true when this node should receive a container label.
  * Eligible: frame or section, visible, and not nested inside a parent that
  * suppresses child container labels (frame as parent hides; section as parent
- * shows). The frame-hides-children rule subsumes the Figma "variant hidden,
+ * shows). The frame-hides-children rule subsumes the "variant hidden,
  * component-set shown" case since a component set is itself a frame.
  */
 export function eligibleForLabel(node: BaseNode, graph: GraphShim): boolean {

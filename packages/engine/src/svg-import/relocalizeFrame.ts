@@ -14,7 +14,7 @@ import type { BaseNode } from '../nodes/types';
  * placeholder itself has been relocalized.
  *
  * Skips the root SVG frame — it stays at its declared `width`/`height`,
- * even if content occupies only part of the frame (Figma-style import
+ * even if content occupies only part of the frame (standard import
  * semantics). Callers should invoke `relocalizeFrame` on each direct child
  * of the root, not on the root itself.
  *

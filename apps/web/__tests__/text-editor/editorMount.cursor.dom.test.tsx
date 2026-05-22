@@ -102,7 +102,7 @@ async function findProseMirror(): Promise<HTMLElement> {
 }
 
 describe('EditorMount — initial selection', () => {
-  // Figma parity: double-click to edit selects the whole content so the next
+  // Standard text-tool entry: double-click to edit selects the whole content so the next
   // keystroke replaces it. Asserting the selection is non-collapsed and
   // spans the entire document covers both the "replace on type" and "Cmd+A
   // not needed" UX expectations.

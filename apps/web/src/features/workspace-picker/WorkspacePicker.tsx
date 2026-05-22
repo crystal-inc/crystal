@@ -28,7 +28,7 @@ export function WorkspacePicker() {
       const { workspaceId } = await importFigFile(file);
       openEditor(workspaceId);
     } catch (err) {
-      console.error('Figma import error:', err);
+      console.error('.fig import error:', err);
       setImportError(err instanceof Error ? err.message : 'Import failed');
     } finally {
       setImporting(false);

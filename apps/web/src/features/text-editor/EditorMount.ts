@@ -150,7 +150,7 @@ export function mountTextEditor(options: MountTextEditorOptions): MountedEditor 
   // preset attrs even before the focus event fires.
   view.dispatch(view.state.tr.setStoredMarks(buildPresetStoredMarks(preset)));
 
-  // Figma-style entry: select the whole doc so the first keystroke replaces
+  // Standard text-tool entry: select the whole doc so the first keystroke replaces
   // existing content. Skipped for empty docs — there's nothing to select,
   // and forcing AllSelection on an empty paragraph confuses PM's selection
   // rendering (the synthetic range over a childless block has no client
