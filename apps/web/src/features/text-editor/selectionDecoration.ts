@@ -1,6 +1,6 @@
 import { Plugin, PluginKey, TextSelection } from 'prosemirror-state';
 import type { EditorView } from 'prosemirror-view';
-import type { Mark } from 'prosemirror-model';
+import type { Mark, Node as ProseMirrorNode } from 'prosemirror-model';
 import type { TextComponent, TransformComponent } from '@repo/engine/nodes';
 import { layoutTextDoc, type LayoutResult } from '@repo/renderer/shapes/text/layout';
 import {
@@ -294,6 +294,16 @@ class SelectionDecorationView {
   private overlay: HTMLDivElement;
   private lastFrom = -1;
   private lastTo = -1;
+  /**
+   * Last rendered doc identity. PM allocates a fresh `Node` for every
+   * doc-changing transaction, so identity comparison correctly detects
+   * content changes. Tracking this alongside `lastFrom/lastTo` invalidates
+   * the cache when the doc mutates without moving the cursor — e.g. an IME
+   * composition end that lands at the same offset, or a remote/undo edit
+   * that rewrites text under the caret. Without this, the overlay would
+   * paint stale geometry against the new layout.
+   */
+  private lastDoc: ProseMirrorNode | null = null;
   private resizeObserver: ResizeObserver | null = null;
   /**
    * Active pointer drags. Populated by `pointerdown` in the plugin's DOM
@@ -367,9 +377,18 @@ class SelectionDecorationView {
 
   private render(force: boolean): void {
     const { from, to } = this.view.state.selection;
-    if (!force && from === this.lastFrom && to === this.lastTo) return;
+    const doc = this.view.state.doc;
+    if (
+      !force &&
+      from === this.lastFrom &&
+      to === this.lastTo &&
+      doc === this.lastDoc
+    ) {
+      return;
+    }
     this.lastFrom = from;
     this.lastTo = to;
+    this.lastDoc = doc;
 
     const node = this.ctx.getNode();
     if (node === null) {
