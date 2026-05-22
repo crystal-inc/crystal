@@ -258,7 +258,7 @@ When no action is eligible, the right-click is intercepted in the capture phase 
 
 **`activeContext.ts`.** Module-level `{ view, fragment } | null` singleton, populated by `editMode.mount` after the editor is constructed and cleared by `editMode.unmount`. It's deliberately off Zustand because `EditorView` and `Y.XmlFragment` are non-serializable handles that should never drive React re-renders. The property-panel alignment button calls `getActiveTextEditingContext()` and routes through the engine's `setTextAlign` primitive — the exact same code path the PM keymap uses.
 
-**Style shortcuts.** All bindings live in `text-editor/keymap.ts` and delegate to commands in `@repo/engine/nodes/text/commands`:
+**Style shortcuts.** All bindings live in `text-editor/keymap.ts` and delegate to commands re-exported from `@repo/engine/nodes` (text subsystem):
 
 - `Cmd+B` / `Cmd+I` / `Cmd+U` — bold / italic / underline (`toggleBold`, `toggleItalic`, `toggleUnderline`).
 - `Cmd+Shift+X` — strikethrough (`toggleStrike`).

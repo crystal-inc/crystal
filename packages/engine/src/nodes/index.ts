@@ -14,4 +14,18 @@ export {
   parseLetterSpacing,
   formatLetterSpacing,
 } from './text/unitParsers';
+export { textSchema, buildMarkStyle } from './text/schema';
 export type { LineHeightValue, LetterSpacingValue } from './text/schema';
+export {
+  toggleBold,
+  toggleItalic,
+  toggleUnderline,
+  toggleStrike,
+  setTextAlign,
+} from './text/commands';
+export type { ParagraphAlign } from './text/commands';
+export {
+  findActiveMark,
+  applyMarkToYFragment,
+  applyParagraphAttrToYFragment,
+} from './text/markOps';

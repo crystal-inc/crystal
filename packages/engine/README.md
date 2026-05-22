@@ -7,7 +7,9 @@ Document model for the design tool: nodes, the Yjs-backed `SceneGraph` and `Vari
 ## Entry points (subpath exports)
 
 ```
-@repo/engine/nodes       — BaseNode, components, factory, clone, presets, typeConfig (per-type behavior)
+@repo/engine/nodes       — BaseNode, components, factory, clone, presets, typeConfig (per-type behavior),
+                            text subsystem: `textSchema`, PM commands (toggleBold/Italic/Underline/Strike, setTextAlign),
+                            mark ops (applyMarkToYFragment, applyParagraphAttrToYFragment, findActiveMark)
 @repo/engine/scene       — SceneGraph + queries (hierarchy, traversal, componentHelpers)
 @repo/engine/geometry    — Point, Bounds, transforms, coordinates, resize/rotate/scale
 @repo/engine/operations  — higher-level atomic scene mutations (wrap, unwrap, absorb, move-preserving-world-pos)
@@ -15,9 +17,6 @@ Document model for the design tool: nodes, the Yjs-backed `SceneGraph` and `Vari
 @repo/engine/snapping    — snap targets + snap computation
 @repo/engine/layout      — auto-layout (LayoutConfig, LayoutChildConfig, resolveAutoLayout)
 @repo/engine/variables   — VariableStore + types + resolver + binding + DTCG import
-@repo/engine/nodes/text/schema    — ProseMirror schema (paragraph + list nodes, typography marks)
-@repo/engine/nodes/text/commands  — PM Commands (toggleBold, toggleItalic, toggleUnderline, toggleStrike, setTextAlign)
-@repo/engine/nodes/text/markOps   — applyMarkToYFragment, applyParagraphAttrToYFragment, findActiveMark
 @repo/engine/testing     — factories for standalone scene graph / variable store (tests only)
 ```
 
@@ -493,7 +492,7 @@ getSnapTargets(graph, excludeIds)    // returns cached targets; skips inert cont
 computeSnap(movingBounds, targets, threshold, modifiers)
 ```
 
-## Text (`@repo/engine/nodes/text/*`)
+## Text (`@repo/engine/nodes` — text subsystem)
 
 ProseMirror schema + headless commands shared by every editing surface — the in-canvas PM keymap, the property-panel buttons, and any future scripted call. Editing surfaces converge on these primitives so behavior stays in lockstep across keyboard shortcuts and panel UI.
 

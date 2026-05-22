@@ -1,8 +1,7 @@
 import { describe, it, expect, vi } from 'vitest';
 import { createStandaloneSceneGraph } from '@repo/engine/testing';
-import { createNode } from '@repo/engine/nodes';
+import { createNode, textSchema } from '@repo/engine/nodes';
 import { prosemirrorJSONToYXmlFragment } from 'y-prosemirror';
-import { textSchema } from '@repo/engine/nodes/text/schema';
 import { TextAutoResizeSystem } from '../../src/systems/TextAutoResizeSystem';
 
 /**

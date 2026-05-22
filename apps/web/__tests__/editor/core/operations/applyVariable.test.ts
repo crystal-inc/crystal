@@ -4,8 +4,7 @@ import { yXmlFragmentToProsemirrorJSON, prosemirrorJSONToYXmlFragment } from 'y-
 import { WorkspaceTesting } from '@repo/workspace/testing';
 import type { WorkspaceDoc } from '@repo/workspace';
 import type { Variable, VariableSet } from '@repo/engine/variables';
-import { createNode } from '@repo/engine/nodes';
-import { textSchema } from '@repo/engine/nodes/text/schema';
+import { createNode, textSchema } from '@repo/engine/nodes';
 import { setCurrentDoc } from '@/features/editor/core/engine/currentDoc';
 import { attachSceneGraph } from '@/features/editor/core/stores/scene';
 import {

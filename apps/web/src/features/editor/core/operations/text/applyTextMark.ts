@@ -1,6 +1,5 @@
 import type { OperationResult } from '@repo/workspace/surface';
-import type { NodeId } from '@repo/engine/nodes';
-import { applyMarkToYFragment } from '@repo/engine/nodes/text/markOps';
+import { applyMarkToYFragment, type NodeId } from '@repo/engine/nodes';
 import { requireGraph } from '@/features/editor/core/stores/scene';
 import { getCurrentDoc } from '@/features/editor/core/engine/currentDoc';
 import { editLabelFor } from '@/features/editor/core/constants/editLabels';

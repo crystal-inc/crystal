@@ -1,5 +1,4 @@
-import type { NodeId } from '@repo/engine/nodes';
-import { setTextAlign as setTextAlignCommand } from '@repo/engine/nodes/text/commands';
+import { setTextAlign as setTextAlignCommand, type NodeId } from '@repo/engine/nodes';
 import { getActiveTextEditingContext } from '@/features/text-editor/activeContext';
 import { getCurrentDoc } from '@/features/editor/core/engine/currentDoc';
 import { applyParagraphAttr } from '@/features/editor/core/operations/text/applyParagraphAttr';

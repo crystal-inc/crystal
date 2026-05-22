@@ -30,11 +30,15 @@ import { setCurrentDoc } from '@/features/editor/core/engine/currentDoc';
 import { useText } from '@/features/editor/ui/properties/hooks/useText';
 import { useEditingStore } from '@/features/editor/core/stores/editing';
 import { MIXED } from '@/features/editor/core/utils/mixed';
-import { createNode } from '@repo/engine/nodes';
-import { applyMarkToYFragment, applyParagraphAttrToYFragment } from '@repo/engine/nodes/text/markOps';
-import { textSchema } from '@repo/engine/nodes/text/schema';
+import {
+  createNode,
+  applyMarkToYFragment,
+  applyParagraphAttrToYFragment,
+  textSchema,
+  type LineHeightValue,
+  type LetterSpacingValue,
+} from '@repo/engine/nodes';
 import { applyTextMark } from '@/features/editor/core/operations/text/applyTextMark';
-import type { LineHeightValue, LetterSpacingValue } from '@repo/engine/nodes';
 
 // ─── Setup helpers ──────────────────────────────────────────────────────────
 

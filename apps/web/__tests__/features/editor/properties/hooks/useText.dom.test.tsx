@@ -9,9 +9,12 @@ import { attachSceneGraph } from '@/features/editor/core/stores/scene';
 import { useText } from '@/features/editor/ui/properties/hooks/useText';
 import { useEditingStore } from '@/features/editor/core/stores/editing';
 import { MIXED } from '@/features/editor/core/utils/mixed';
-import { createNode } from '@repo/engine/nodes';
-import { applyMarkToYFragment, applyParagraphAttrToYFragment } from '@repo/engine/nodes/text/markOps';
-import { textSchema } from '@repo/engine/nodes/text/schema';
+import {
+  createNode,
+  applyMarkToYFragment,
+  applyParagraphAttrToYFragment,
+  textSchema,
+} from '@repo/engine/nodes';
 import type { SceneGraph } from '@repo/workspace';
 
 async function setup(): Promise<{
