@@ -44,38 +44,44 @@ export interface TextPreset {
   };
 }
 
-export const TEXT_PRESETS: TextPreset[] = [
-  {
-    id: 'body',
-    name: 'Body',
-    icon: 'text',
-    container: {
-      autoResize: 'auto-both',
-      verticalAlign: 'top',
-      textTruncation: 'none',
-      maxLines: null,
-      leadingTrim: 'none',
-      hangingPunctuation: false,
-      hangingList: false,
-    },
-    paragraph: { textAlign: 'left', paragraphSpacing: 0, paragraphIndent: 0 },
-    runs: {
-      fontSize: 16,
-      fontFamily: 'Inter',
-      fontWeight: 400,
-      color: '#000000',
-      lineHeight: 'auto',
-      letterSpacing: 0,
-      textDecoration: 'none',
-      textCase: 'none',
-    },
+const BODY_PRESET: TextPreset = {
+  id: 'body',
+  name: 'Body',
+  icon: 'text',
+  container: {
+    autoResize: 'auto-both',
+    verticalAlign: 'top',
+    textTruncation: 'none',
+    maxLines: null,
+    leadingTrim: 'none',
+    hangingPunctuation: false,
+    hangingList: false,
   },
-];
+  paragraph: { textAlign: 'left', paragraphSpacing: 0, paragraphIndent: 0 },
+  runs: {
+    fontSize: 16,
+    fontFamily: 'Inter',
+    fontWeight: 400,
+    color: '#000000',
+    lineHeight: 'auto',
+    letterSpacing: 0,
+    textDecoration: 'none',
+    textCase: 'none',
+  },
+};
 
-export const DEFAULT_TEXT_PRESET_ID = 'body';
+/**
+ * All available text presets. Iteration surface for the picker / preset-grid
+ * UI once those land. Today there's just `BODY_PRESET`; new presets append
+ * here without touching consumers that only need the default.
+ */
+export const TEXT_PRESETS: readonly TextPreset[] = [BODY_PRESET];
 
-export function getDefaultTextPreset(): TextPreset {
-  const p = TEXT_PRESETS.find((preset) => preset.id === DEFAULT_TEXT_PRESET_ID);
-  if (!p) throw new Error('TEXT_PRESETS does not include DEFAULT_TEXT_PRESET_ID');
-  return p;
-}
+/**
+ * The preset used when creating a fresh text node or as the editor's
+ * baseline stored marks. Direct reference (not a runtime lookup) — TS
+ * proves the preset exists; no `find` + `throw` machinery against a
+ * self-inflicted wound (someone deleting the entry from the array).
+ */
+export const DEFAULT_TEXT_PRESET: TextPreset = BODY_PRESET;
+export const DEFAULT_TEXT_PRESET_ID = BODY_PRESET.id;

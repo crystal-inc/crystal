@@ -1,6 +1,6 @@
 import * as Y from 'yjs';
 import type { NodeComponents, NodeType } from './types';
-import { getDefaultTextPreset } from './presets';
+import { DEFAULT_TEXT_PRESET } from './presets';
 import { createInitialTextDoc } from './text/createInitialTextDoc';
 
 /** Human-readable default names shown in the layers panel + property header. */
@@ -78,7 +78,7 @@ export function getNodeDefaults(type: string): Partial<NodeComponents> {
         effects: { effects: [] },
       };
     case 'text': {
-      const preset = getDefaultTextPreset();
+      const preset = DEFAULT_TEXT_PRESET;
 
       // Hydrate a temporary Y.Doc fragment with the preset's initial paragraph.
       // SceneGraph.writeText round-trips the content into the workspace Y.Doc on
