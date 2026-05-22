@@ -39,4 +39,20 @@ describe('wrap.ts textCase source/transformed split', () => {
     // graphemeToCodeUnit stays based on transformed text (length 2).
     expect(run.graphemeToCodeUnit).toEqual([0, 1]);
   });
+
+  it('textCase upper on "ß": run.pmEnd === source.pmStart + 1, NOT + 2 (one source char)', () => {
+    // 'ß' is one source char (pmStart..pmStart+1). textCase=upper transforms
+    // to "SS" (two transformed chars). Without the source-map-derived pmEnd
+    // fix, pmEnd would be source.pmStart + 2 — overshooting the actual
+    // ProseMirror range and confusing hit-testing.
+    const layout = layoutTextDoc(
+      makeFragmentWithTextCaseMark('ß', 'upper'),
+      NO_WRAP_OPTS,
+    );
+    const run = layout.lines[0]!.runs[0]!;
+    expect(run.text).toBe('SS');
+    expect(run.sourceText).toBe('ß');
+    // The bug: pmEnd === pmStart + 2 (overshoot). The fix: pmEnd === pmStart + 1.
+    expect(run.pmEnd - run.pmStart).toBe(1);
+  });
 });
