@@ -148,3 +148,4 @@ describe('hitTest — slice outline', () => {
     expect(hitTest(g, { x: 75, y: 75 }, bounds(g), 6, new Set([sliceB.id]))).toBe(sliceB.id);
   });
 });
+

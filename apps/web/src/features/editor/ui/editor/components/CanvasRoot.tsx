@@ -1,83 +1,22 @@
-import { useRef, useState, useMemo, type ReactNode } from 'react';
-import { isImageMime, isSvgFile } from '@repo/shared';
+import { useRef, useMemo, type ReactNode } from 'react';
 import { useMountEffect } from '@repo/shared/react';
-import { createEngine } from '@/features/editor/core/engine/setupEngine';
-import { createStateProvider } from '@/features/editor/core/engine/stateProvider';
-import { presenceProvider } from '@/features/editor/core/engine/presenceProvider';
-import { CanvasContext, type CanvasContextValue } from '../canvas/CanvasContext';
 import { loadGoogleFont } from '@/features/editor/core/fonts/loadFont';
-import { useCanvasViewportSizeStore } from '@/features/editor/core/stores/canvasViewportSize';
+import { useCanvasEngine } from '@/features/editor/core/workspace/useCanvasEngine';
+import { CanvasContext, type CanvasContextValue } from '../canvas/CanvasContext';
+import { useImageDragDetection } from '../hooks/useImageDragDetection';
 
 /** PixiJS canvas container — engine lifecycle, drag detection, provides CanvasContext. */
 export function EditorCanvasRoot({ children }: { children?: ReactNode }) {
   const containerRef = useRef<HTMLDivElement>(null);
-  const dragDepth = useRef(0);
-  const [isDraggingImage, setIsDraggingImage] = useState(false);
+  const { isDraggingImage, handlers } = useImageDragDetection();
 
   useMountEffect(() => {
     loadGoogleFont('Inter', [100, 200, 300, 400, 500, 600, 700, 800, 900]);
   });
 
-  useMountEffect(() => {
-    const container = containerRef.current;
-    if (!container) return;
-
-    let cancelled = false;
-
-    // Track CSS size of the canvas mount for viewport-focus math.
-    useCanvasViewportSizeStore.getState().setSize(container.clientWidth, container.clientHeight);
-    const resizeObserver = new ResizeObserver(([entry]) => {
-      if (!entry) return;
-      const { width, height } = entry.contentRect;
-      useCanvasViewportSizeStore.getState().setSize(width, height);
-    });
-    resizeObserver.observe(container);
-
-    const engine = createEngine();
-    const provider = createStateProvider();
-
-    engine.init(container, provider, presenceProvider).then(() => {
-      if (cancelled) {
-        engine.destroy();
-      }
-    }).catch((err) => {
-      if (!cancelled) console.error('CanvasEngine init failed:', err);
-    });
-
-    return () => {
-      cancelled = true;
-      resizeObserver.disconnect();
-      engine.destroy();
-    };
-  });
-
-  function hasImageFile(e: React.DragEvent) {
-    return Array.from(e.dataTransfer.items).some((i) => {
-      if (i.kind !== 'file') return false;
-      if (isImageMime(i.type)) return true;
-      // Finder drags of `.svg` (and sometimes other images) commonly omit
-      // the MIME — fall back to filename via `getAsFile()`, which during
-      // dragenter / dragover exposes name + size but not readable contents.
-      const file = i.getAsFile();
-      return file ? isSvgFile(file) : false;
-    });
-  }
-
-  function onDragEnter(e: React.DragEvent) {
-    if (!hasImageFile(e)) return;
-    dragDepth.current += 1;
-    setIsDraggingImage(true);
-  }
-
-  function onDragLeave() {
-    dragDepth.current = Math.max(0, dragDepth.current - 1);
-    if (dragDepth.current === 0) setIsDraggingImage(false);
-  }
-
-  function onDrop() {
-    dragDepth.current = 0;
-    setIsDraggingImage(false);
-  }
+  // Engine lifecycle + preview consumer + viewport-size tracking. All
+  // container-mount concerns live behind this hook.
+  useCanvasEngine(containerRef);
 
   const value: CanvasContextValue = useMemo(() => ({
     state: { isDraggingImage },
@@ -90,9 +29,9 @@ export function EditorCanvasRoot({ children }: { children?: ReactNode }) {
       <div
         ref={containerRef}
         className="absolute inset-0"
-        onDragEnter={onDragEnter}
-        onDragLeave={onDragLeave}
-        onDrop={onDrop}
+        onDragEnter={handlers.onDragEnter}
+        onDragLeave={handlers.onDragLeave}
+        onDrop={handlers.onDrop}
       >
         {children}
       </div>

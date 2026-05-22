@@ -8,6 +8,7 @@ import type {
   NodeFilter,
   SubscriptionOptions,
 } from '@repo/workspace/surface';
+import { makeStream } from '../internal/asyncStream';
 
 function matchesFilter(node: BaseNode, filter?: NodeFilter): boolean {
   if (!filter) return true;
@@ -45,30 +46,14 @@ export function createSceneEvents(doc: WorkspaceDoc) {
         // batch until the filter passes, then push exactly once.
         const pushedIds = new Set<string>();
 
-        // eslint-disable-next-line no-console
-        console.info('[ai-bridge/scene] nodeAdded subscribed', { filter, knownSize: knownIds.size });
-
         return page.sceneGraph.subscribeAll((dirtyIds) => {
-          // eslint-disable-next-line no-console
-          console.info('[ai-bridge/scene] batch', { dirtyCount: dirtyIds.size });
           for (const id of dirtyIds) {
             const node = page.sceneGraph.getNode(id);
             if (!node) continue;
 
-            const isNew = !knownIds.has(id);
-            if (isNew) knownIds.add(id);
-
+            if (!knownIds.has(id)) knownIds.add(id);
             if (pushedIds.has(id)) continue;
-            const matches = matchesFilter(node, filter);
-            // eslint-disable-next-line no-console
-            console.info('[ai-bridge/scene] node touched', {
-              id,
-              isNew,
-              type: node.type,
-              components: Object.keys(node.components),
-              matches,
-            });
-            if (matches) {
+            if (matchesFilter(node, filter)) {
               pushedIds.add(id);
               push({ kind: 'nodeAdded', nodeId: id, node });
             }
@@ -105,44 +90,3 @@ export function createSceneEvents(doc: WorkspaceDoc) {
   };
 }
 
-// ── Shared AsyncIterable factory ───────────────────────────────
-export function makeStream<T>(
-  signal: AbortSignal | undefined,
-  subscribe: (push: (event: T) => void) => () => void,
-): AsyncIterable<T> {
-  return {
-    [Symbol.asyncIterator](): AsyncIterator<T> {
-      const queue: T[] = [];
-      const waiters: Array<(result: IteratorResult<T>) => void> = [];
-      let done = false;
-
-      const push = (event: T) => {
-        if (done) return;
-        const w = waiters.shift();
-        if (w) w({ value: event, done: false });
-        else queue.push(event);
-      };
-
-      const finish = () => {
-        done = true;
-        while (waiters.length) waiters.shift()!({ value: undefined as never, done: true });
-      };
-
-      const unsubscribe = subscribe(push);
-      signal?.addEventListener('abort', () => { unsubscribe(); finish(); }, { once: true });
-
-      return {
-        async next(): Promise<IteratorResult<T>> {
-          if (queue.length) return { value: queue.shift()!, done: false };
-          if (done) return { value: undefined as never, done: true };
-          return new Promise<IteratorResult<T>>((resolve) => waiters.push(resolve));
-        },
-        async return(): Promise<IteratorResult<T>> {
-          unsubscribe();
-          finish();
-          return { value: undefined as never, done: true };
-        },
-      };
-    },
-  };
-}

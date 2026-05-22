@@ -16,7 +16,7 @@ import fc from 'fast-check';
 import { vi } from 'vitest';
 
 import type { BaseNode } from '@repo/engine/nodes';
-import { SceneGraph } from '@repo/engine/scene';
+import { LocalScene, SceneGraph } from '@repo/engine/scene';
 import { createStandaloneSceneGraph } from '@repo/engine/testing';
 
 import type { CanvasStateProvider } from '../../../src/types';
@@ -344,6 +344,7 @@ export function freshRendererHarness(): {
     requestRender: () => {},
     textEditing: null,
     worldTransformCache: {} as never,
+    localScene: new LocalScene(graph),
   } as unknown as EngineContext;
 
   return { graph, provider, presence, context, layers: { background, content, ui } };
