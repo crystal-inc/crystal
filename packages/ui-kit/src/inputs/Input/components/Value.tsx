@@ -42,7 +42,18 @@ export function Value(props: ValueProps) {
       inputRef.current?.focus();
       inputRef.current?.select();
     });
-    return () => commitRef.current(editingDraftRef.current);
+    // Cleanup fires on state.editing flipping false AND on unmount. The
+    // blur/Enter/Escape handlers below already commit explicitly and then
+    // clear `editingDraft`, so when the flip-via-handler path runs the
+    // cleanup, the ref is empty and re-committing would be redundant. The
+    // unmount-while-editing case still needs to commit whatever the user
+    // had typed — gate on a non-empty draft so commit fires from exactly
+    // one place per user action.
+    return () => {
+      if (editingDraftRef.current !== '') {
+        commitRef.current(editingDraftRef.current);
+      }
+    };
   }, [state.editing]);
 
   if (state.mixed) {

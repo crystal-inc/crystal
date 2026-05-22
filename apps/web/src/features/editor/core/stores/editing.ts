@@ -42,9 +42,17 @@ let pendingCleanup: { nodeId: string; graph: SceneGraph; doc: WorkspaceDoc } | n
  * by the time we touch the fragment.
  */
 function cleanupExitedNode(ctx: { nodeId: string; graph: SceneGraph; doc: WorkspaceDoc }): void {
-  ctx.doc.atomic('Delete empty text', () => {
-    maybeCleanupNode(ctx.graph, ctx.nodeId);
-  });
+  // doc.atomic returns a Promise; without .catch a failed cleanup surfaces
+  // as an unhandled rejection (silent in some runtimes, fatal in others).
+  // Cleanup failure is recoverable — the empty node stays in the graph, no
+  // worse than no-op — so we log and move on rather than block exit-editing.
+  void ctx.doc
+    .atomic('Delete empty text', () => {
+      maybeCleanupNode(ctx.graph, ctx.nodeId);
+    })
+    .catch((error) => {
+      console.error('Failed to clean up exited editing node.', error);
+    });
 }
 
 // ---------------------------------------------------------------------------

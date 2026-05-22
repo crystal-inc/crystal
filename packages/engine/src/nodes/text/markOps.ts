@@ -8,14 +8,34 @@ import {
 import { textSchema } from './schema';
 
 /**
- * Read the active mark of `type` at the current PM selection. Considers
- * `storedMarks` before `$from.marks()` so the value the next-typed character
- * will inherit is preferred over the surrounding mark. Returns `null` if not
- * present.
+ * Read the active mark of `type` at the current PM selection.
+ *
+ * Collapsed cursor: prefers `storedMarks` over `$from.marks()` so the value
+ * the next-typed character will inherit wins over the surrounding mark.
+ *
+ * Range selection: scans inline text nodes inside the range and returns the
+ * first matching mark. `$from.marks()` is unreliable here — for a range that
+ * spans paragraph boundaries (e.g. `0..docSize`), `$from` is positioned
+ * before any inline content and `marks()` returns an empty array, so a
+ * naive read would report "no mark active" even when the range is fully
+ * styled. Returns `null` if no inline text in the range carries the mark.
  */
 export function findActiveMark(state: EditorState, type: MarkType): Mark | null {
-  const current = state.storedMarks ?? state.selection.$from.marks();
-  return current.find((m) => m.type === type) ?? null;
+  const { empty, from, to, $from } = state.selection;
+  if (empty) {
+    const current = state.storedMarks ?? $from.marks();
+    return current.find((m) => m.type === type) ?? null;
+  }
+  let found: Mark | null = null;
+  state.doc.nodesBetween(from, to, (node) => {
+    if (found) return false;
+    if (node.isText) {
+      const match = node.marks.find((m) => m.type === type);
+      if (match) found = match;
+    }
+    return !found;
+  });
+  return found;
 }
 
 interface ApplyMarkOptions {

@@ -16,8 +16,9 @@ export interface ApplyTextMarkInput {
 /**
  * Internal logic for applyTextMark — pure work, no atomic boundary.
  * Use `applyTextMark` (without underscore) from external callers.
+ * Exported for sibling ops to compose without re-entering an atomic.
  */
-function _applyTextMark(input: ApplyTextMarkInput): OperationResult {
+export function _applyTextMark(input: ApplyTextMarkInput): OperationResult {
   try {
     const graph = requireGraph();
     if (input.nodeIds.length === 0) return { ok: true };
