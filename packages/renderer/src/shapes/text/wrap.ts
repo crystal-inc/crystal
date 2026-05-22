@@ -1,6 +1,7 @@
 import type { LayoutRun } from './types';
 import { applyTextCase, getMeasureContext, measureRunWidth } from './measure';
 import { buildCanvasFontString } from './fontString';
+import { graphemeBoundaries } from './graphemeBoundaries';
 
 /**
  * Description of a single un-wrapped paragraph run as it leaves the walker.
@@ -239,7 +240,7 @@ function buildRunsFromGlyphs(glyphs: PendingGlyph[], sourceRuns: UnwrappedRun[])
       inlineSize: measuredWidth,
       blockSize: source.lineHeightPx,
       glyphAdvances: [],
-      graphemeToCodeUnit: [],
+      graphemeToCodeUnit: graphemeBoundaries(text),
       sourceText: text,
       graphemeToSourceCodeUnit: [],
       direction: 'ltr' as const,
