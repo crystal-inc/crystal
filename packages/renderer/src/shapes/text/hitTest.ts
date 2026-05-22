@@ -2,20 +2,32 @@ import type { LayoutResult } from './types';
 import { locatePMPosAtInline } from './caretPosition';
 import { physicalToLogical } from './logicalToPhysical';
 
-export interface HostRect {
-  left: number;
-  top: number;
-  width: number;
-  height: number;
-}
+/**
+ * Map a screen-space point to node-local pre-physical coordinates. The
+ * caller composes this from the world transform + viewport + rotation:
+ *
+ *   local = R(-rot) · S(1/viewportScale) · (screen - screenOrigin)
+ *
+ * Replaces the previous axis-aligned `hostRect` + `scale` API which only
+ * worked for non-rotated text nodes — `getBoundingClientRect()` returns
+ * an AABB of the rotated element, so its `.left/.top/.width` are
+ * meaningless once the host carries a non-zero CSS `rotate(...)`.
+ */
+export type ScreenToLocal = (
+  screenX: number,
+  screenY: number,
+) => { localX: number; localY: number };
 
 export interface ScreenPosToPMPosOptions {
   screenX: number;
   screenY: number;
   layout: LayoutResult;
-  hostRect: HostRect;
-  /** CSS transform scale on the host (viewport zoom). */
-  scale: number;
+  /**
+   * Converts a screen-space pointer position into node-local pre-physical
+   * coordinates (inline/block axes after rotation + viewport-scale
+   * inversion). See {@link ScreenToLocal}.
+   */
+  screenToLocal: ScreenToLocal;
   /**
    * Inline-axis size of the **text node's box** — `transform.width` for
    * horizontal writing modes. NOT the laid-out content size
@@ -46,12 +58,10 @@ export function screenPosToPMPos(opts: ScreenPosToPMPosOptions): number {
   const { layout } = opts;
   const screenX = finiteOr(opts.screenX, 0);
   const screenY = finiteOr(opts.screenY, 0);
-  const hostLeft = finiteOr(opts.hostRect.left, 0);
-  const hostTop = finiteOr(opts.hostRect.top, 0);
-  const safeScale = opts.scale > 0 && Number.isFinite(opts.scale) ? opts.scale : 1;
 
-  const physicalX = (screenX - hostLeft) / safeScale;
-  const physicalY = (screenY - hostTop) / safeScale;
+  const local = opts.screenToLocal(screenX, screenY);
+  const physicalX = finiteOr(local.localX, 0);
+  const physicalY = finiteOr(local.localY, 0);
 
   const logical = physicalToLogical({
     x: physicalX,
@@ -90,5 +100,29 @@ export function screenPosToPMPos(opts: ScreenPosToPMPosOptions): number {
     line,
     targetInlineStart: localInline,
     containerInlineSize: opts.containerInlineSize,
+  });
+}
+
+/**
+ * Internal convenience for the common axis-aligned case (no rotation):
+ * builds the `screenToLocal` callback that inverts a CSS `translate(left,
+ * top) scale(scale)` transform with `transform-origin: 0 0`.
+ *
+ * Production callers that need rotation support compose their own
+ * `screenToLocal` from the engine's world transform + viewport state.
+ * This helper exists so unit tests (and any future axis-aligned callers)
+ * don't have to re-derive the math.
+ */
+export function axisAlignedScreenToLocal(
+  hostLeft: number,
+  hostTop: number,
+  scale: number,
+): ScreenToLocal {
+  const safeScale = scale > 0 && Number.isFinite(scale) ? scale : 1;
+  const safeLeft = Number.isFinite(hostLeft) ? hostLeft : 0;
+  const safeTop = Number.isFinite(hostTop) ? hostTop : 0;
+  return (screenX, screenY) => ({
+    localX: (screenX - safeLeft) / safeScale,
+    localY: (screenY - safeTop) / safeScale,
   });
 }

@@ -15,7 +15,13 @@ import {
   buildSelectionRects,
   type SelectionRect,
 } from '@repo/renderer/shapes/text/selectionRects';
-import { screenPosToPMPos } from '@repo/renderer/shapes/text/hitTest';
+import {
+  screenPosToPMPos,
+  type ScreenToLocal,
+} from '@repo/renderer/shapes/text/hitTest';
+import { getWorldTransform } from '@repo/engine/geometry';
+import { useViewportStore } from '@/features/editor/core/stores/viewport';
+import { requireGraph } from '@/features/editor/core/stores/scene';
 import { env } from '@/env';
 
 /**
@@ -71,6 +77,63 @@ export interface SelectionDecorationPluginContext {
    * render — DO NOT cache; always read from the live graph.
    */
   getNode(): EditingNodeSnapshot | null;
+  /**
+   * Stable id of the editing node. Required by hit-testing handlers to look
+   * up the node's world transform (position + rotation) from the live scene
+   * graph each time the pointer moves, so the rotation-aware
+   * `screenToLocal` callback inverts the host's CSS transform correctly.
+   *
+   * Returns `null` when no node is being edited (matching {@link getNode}).
+   */
+  getNodeId(): string | null;
+}
+
+/**
+ * Build the inverse of the editor host's CSS transform.
+ *
+ * The text-editor overlay host carries `scale(viewport.scale)
+ * rotate(rotation deg) translate(world)` with `transform-origin: 0 0`. To
+ * map a screen-space pointer position back to node-local coordinates we
+ * need:
+ *
+ *   1. The screen-space position of the node's local (0, 0) — that's
+ *      `worldToScreen(worldTransform.{x,y}, viewport)`.
+ *   2. The inverse rotation matrix (engine rotation is degrees, CW).
+ *   3. The inverse viewport scale (uniform).
+ *
+ * Replaces the previous AABB-based inversion that read
+ * `host.getBoundingClientRect()` — `getBoundingClientRect` returns the
+ * AABB of the *rotated* element, so its `.left/.top/.width` don't
+ * correspond to the rotated rect's local-origin screen position or width
+ * once rotation is non-zero. Clicking on a 45°-rotated text node landed
+ * the caret at the wrong PM position because the helper inverted using
+ * AABB geometry instead of the actual transform.
+ *
+ * Reads viewport + scene graph imperatively. Safe to call from pointer
+ * handlers (runs outside React render — no subscription concern).
+ *
+ * Throws when the scene graph isn't bootstrapped yet (`requireGraph`)
+ * or when the node has been removed from under us — callers wrap in
+ * try/catch and fall back to `return false` so PM defaults run.
+ */
+function buildScreenToLocal(nodeId: string): ScreenToLocal {
+  const viewport = useViewportStore.getState();
+  const worldTransform = getWorldTransform(requireGraph(), nodeId);
+  const originX = worldTransform.x * viewport.scale + viewport.x;
+  const originY = worldTransform.y * viewport.scale + viewport.y;
+  const rad = -((worldTransform.rotation || 0) * Math.PI) / 180;
+  const cos = Math.cos(rad);
+  const sin = Math.sin(rad);
+  const safeScale =
+    viewport.scale > 0 && Number.isFinite(viewport.scale) ? viewport.scale : 1;
+  return (screenX: number, screenY: number) => {
+    const dx = (screenX - originX) / safeScale;
+    const dy = (screenY - originY) / safeScale;
+    return {
+      localX: cos * dx - sin * dy,
+      localY: sin * dx + cos * dy,
+    };
+  };
 }
 
 const key = new PluginKey('glaze-selection-overlay');
@@ -124,7 +187,8 @@ export function selectionDecorationPlugin(
           }
 
           const node = ctx.getNode();
-          if (node === null) return false;
+          const nodeId = ctx.getNodeId();
+          if (node === null || nodeId === null) return false;
 
           const host = view.dom.parentElement;
           if (host === null) return false;
@@ -132,9 +196,14 @@ export function selectionDecorationPlugin(
           const instance = VIEW_INSTANCES.get(view);
           if (instance === undefined) return false;
 
-          const hostRect = host.getBoundingClientRect();
-          const scale =
-            view.dom.offsetWidth > 0 ? hostRect.width / view.dom.offsetWidth : 1;
+          let screenToLocal: ScreenToLocal;
+          try {
+            screenToLocal = buildScreenToLocal(nodeId);
+          } catch {
+            // Scene graph not yet bootstrapped, or node removed during a
+            // teardown race. Bail out — PM's defaults will run.
+            return false;
+          }
 
           const { text, transform } = node.components;
           const layout = layoutTextDoc(text.doc, {
@@ -150,8 +219,7 @@ export function selectionDecorationPlugin(
             screenX: event.clientX,
             screenY: event.clientY,
             layout,
-            hostRect,
-            scale,
+            screenToLocal,
             containerInlineSize: transform.width,
           });
 
@@ -166,12 +234,17 @@ export function selectionDecorationPlugin(
             if (ev.pointerId !== pointerId) return;
             if (view.composing) return;
             const liveNode = ctx.getNode();
-            if (liveNode === null) return;
-            const liveRect = host.getBoundingClientRect();
-            const liveScale =
-              view.dom.offsetWidth > 0
-                ? liveRect.width / view.dom.offsetWidth
-                : 1;
+            const liveNodeId = ctx.getNodeId();
+            if (liveNode === null || liveNodeId === null) return;
+            // Re-derive screenToLocal each move — viewport (pan/zoom) AND
+            // the node's world transform (parent rotation, etc.) can change
+            // mid-drag, so a cached callback would drift.
+            let liveScreenToLocal: ScreenToLocal;
+            try {
+              liveScreenToLocal = buildScreenToLocal(liveNodeId);
+            } catch {
+              return;
+            }
             const liveLayout = layoutTextDoc(liveNode.components.text.doc, {
               boxWidth: liveNode.components.transform.width,
               boxHeight: liveNode.components.transform.height,
@@ -184,8 +257,7 @@ export function selectionDecorationPlugin(
               screenX: ev.clientX,
               screenY: ev.clientY,
               layout: liveLayout,
-              hostRect: liveRect,
-              scale: liveScale,
+              screenToLocal: liveScreenToLocal,
               containerInlineSize: liveNode.components.transform.width,
             });
             view.dispatch(
@@ -261,12 +333,18 @@ function expandAndDispatch(
   expand: (opts: { pmPos: number; layout: LayoutResult }) => { from: number; to: number },
 ): boolean {
   const node = ctx.getNode();
-  if (node === null) return false;
+  const nodeId = ctx.getNodeId();
+  if (node === null || nodeId === null) return false;
   const host = view.dom.parentElement;
   if (host === null) return false;
 
-  const hostRect = host.getBoundingClientRect();
-  const scale = view.dom.offsetWidth > 0 ? hostRect.width / view.dom.offsetWidth : 1;
+  let screenToLocal: ScreenToLocal;
+  try {
+    screenToLocal = buildScreenToLocal(nodeId);
+  } catch {
+    return false;
+  }
+
   const { text, transform } = node.components;
   const layout = layoutTextDoc(text.doc, {
     boxWidth: transform.width,
@@ -281,8 +359,7 @@ function expandAndDispatch(
     screenX: event.clientX,
     screenY: event.clientY,
     layout,
-    hostRect,
-    scale,
+    screenToLocal,
     containerInlineSize: transform.width,
   });
   const range = expand({ pmPos, layout });

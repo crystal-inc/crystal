@@ -205,4 +205,60 @@ describe('text editor pointer hit-testing', () => {
     expect(view.state.selection.from).toBe(beforeFrom);
     expect(view.state.selection.to).toBe(beforeTo);
   });
+
+  it('rotated text node: pointerdown at the rotated local origin sets caret at line start', async () => {
+    // Seed a 90° CW rotated text node at world (100, 100). The
+    // selectionDecoration's screenToLocal callback inverts the host's
+    // CSS transform analytically — it does NOT read host.getBoundingClientRect()
+    // anymore (which would return the AABB of the rotated host and produce
+    // wrong local coords).
+    //
+    // Default viewport: { x: 0, y: 0, scale: 1.25 } (see DEFAULT_VIEWPORT).
+    // Forward projection for a 90° CW rotation around screen origin
+    // (worldX * scale + viewportX, worldY * scale + viewportY):
+    //   screen = (originX + scale * (cos(90°)*lx - sin(90°)*ly),
+    //             originY + scale * (sin(90°)*lx + cos(90°)*ly))
+    // For local (1, 0) with origin (125, 125) and scale 1.25:
+    //   screen = (125 + 1.25 * (0 - 0), 125 + 1.25 * (1 + 0))
+    //          = (125, 126.25)
+    // A click at that screen position should map back to local (1, 0)
+    // which lands at line 0 start (pmPos 1).
+    const { doc } = await renderWithDoc(<TextEditorOverlay />);
+    const page = doc.getPages()[0]!;
+    useSceneStore.setState({ graph: page.sceneGraph } as never);
+    const nodeId = `text-${crypto.randomUUID()}`;
+    page.sceneGraph.addNode({
+      id: nodeId,
+      type: 'text',
+      name: 'Rotated',
+      parentId: null,
+      components: {
+        transform: { x: 100, y: 100, width: 200, height: 50, rotation: 90 },
+        appearance: { opacity: 1, visible: true, locked: false, blendMode: 'normal' },
+        text: {
+          autoResize: 'fixed',
+          verticalAlign: 'top',
+          textTruncation: 'none',
+          maxLines: null,
+          leadingTrim: 'none',
+          hangingPunctuation: false,
+          hangingList: false,
+          doc: makeFragmentWithText('hello'),
+        },
+      },
+    });
+    useEditingStore.getState().enterEditing(nodeId);
+    await findProseMirror();
+
+    const view = useTextEditMode.getState().mountedEditor!.view;
+    const host = view.dom.parentElement as HTMLElement;
+    stubHostGeometry(host, view.dom as HTMLElement);
+
+    // Click at screen (125, 126.25) → local (1, 0) → line 0 start (pmPos 1).
+    firePointer(view.dom, 'pointerdown', 125, 126.25);
+
+    const { from, to } = view.state.selection;
+    expect(from).toBe(to);
+    expect(from).toBe(1);
+  });
 });
