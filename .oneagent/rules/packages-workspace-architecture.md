@@ -79,6 +79,8 @@ Barrel exports from `./src/index.ts`:
 | `VariableBindingIndex`, `BoundNodeRef` | reverse index: variablePath → nodes |
 | `ComponentRegistry` | componentSet nodes per page |
 | `Undo`, `UNDO_STACK_LIMIT`, `UndoEvent`, `UndoEventHandler`, `UndoEventType`, `UndoStackItem` | undo manager |
+| `AtomicError` | thrown by `doc.atomic` on rollback |
+| `atomicWithStackItemMeta(doc, label, patchMeta, fn)` | atomic + caller-controlled stack-item meta patch (see Undo §) |
 | `Persistence` | y-indexeddb wrapper |
 | `createWorkspaceIndex`, `WorkspaceIndex`, `WorkspaceIndexEntry` | cross-workspace listing |
 | `CanvasBackground`, `CanvasBackgroundPattern` | shared canvas background state |
@@ -186,6 +188,29 @@ Wraps `Y.UndoManager` with a stack cap (`UNDO_STACK_LIMIT = 100`) and a labeled-
 Per-user state like selection and editing caret is NOT in the Y.Doc. The web app attaches a sidecar in `useUndoSelectionSidecar` that snapshots `selectedIds` + `editingPathId` + caret into `stackItem.meta` on every add and restores on every pop — a workaround for `yjs#611` where meta isn't auto-carried when an item moves between stacks.
 
 Bootstrap writes (first-page seed) use a dedicated `{ kind: 'bootstrap' }` origin that the UndoManager is configured to ignore, so the initial page can't be reverted by the user's first Cmd+Z.
+
+### `atomicWithStackItemMeta(doc, label, patchMeta, fn)`
+
+Generic helper for "open a labelled atomic AND stamp custom meta onto the resulting stack item before the global sidecar runs". The default flow is the global subscriber (e.g. `useUndoSelectionSidecar` in apps/web) writing a POST-write snapshot on every `stack-item-added`. For atomics where the post-write state isn't what should be restored on undo (the wrapper / unwrap / delete-selection / create-via-tool family — anything that mutates `selectedIds` as part of the same action), this helper lets the caller stamp PRE-write meta + raise an opt-out flag the global subscriber respects.
+
+```ts
+await atomicWithStackItemMeta(
+  doc,
+  'Wrap in frame',
+  (meta) => {
+    meta.set(SKIP_GLOBAL_SELECTION_KEY, true);    // tell the sidecar to skip
+    meta.set(SELECTION_KEY, preWrapSelection);    // pre-write snapshot
+  },
+  () => sceneGraph.wrapInContainer(ids, 'frame'),
+);
+```
+
+Contract:
+- `patchMeta` fires synchronously while the stack item is on top of the undo stack. It can `meta.set(...)` any keys.
+- If the atomic body produces NO tracked Yjs writes, no stack item is created — `patchMeta` is never invoked. The internal one-shot listener self-unsubscribes; a `finally { off() }` safety belt cleans up regardless so stale listeners never stamp the NEXT atomic.
+- Data-driven, not order-dependent. Whether the global subscriber's listener fires before or after this helper's, the final stack-item meta is consistent because callers stamp explicit opt-out flags (e.g. `SKIP_GLOBAL_SELECTION_KEY`) instead of racing to write the same key last.
+
+Apps/web's `atomicWithPreSelectionSnapshot` is a thin specialization of this — bakes in the SKIP flag + selection-snapshot key so callers only pass the snapshot itself.
 
 ## Cross-page indexes
 

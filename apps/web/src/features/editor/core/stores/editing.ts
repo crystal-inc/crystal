@@ -52,6 +52,20 @@ interface EditingStoreState {
   selectionEnd: number | null;
 
   /**
+   * Transient marker — set whenever `nodeId` flips to a non-null value.
+   * `'user'` means the user initiated editing (text tool, double-click).
+   * `'yjs'` means a Yjs observer triggered the entry (undo/redo restoring
+   * a previously-open editing session, or a future remote multiplayer
+   * peer's edit). Consumed by `mountTextEditor` to decide whether to
+   * dispatch `AllSelection` (user entry only) or leave PM's default
+   * selection in place (yjs restore — yUndoBridge handles per-burst
+   * caret restore).
+   *
+   * `null` when not editing.
+   */
+  lastEntrySource: 'user' | 'yjs' | null;
+
+  /**
    * User-driven entry into text editing for `nodeId`. Sync-flips Zustand
    * (React mounts the PM EditorView) and fires an atomic that writes the
    * same target into the doc's per-client `yEditingSessions` slot — the
@@ -105,6 +119,7 @@ export const useEditingStore = create<EditingStoreState>((set, get) => ({
   cursorPos: 0,
   selectionStart: null,
   selectionEnd: null,
+  lastEntrySource: null,
 
   enterEditing: (nodeId) => {
     const graph = useSceneStore.getState().graph;
@@ -115,12 +130,12 @@ export const useEditingStore = create<EditingStoreState>((set, get) => ({
     // cost of editing pre-bootstrap.
     if (!doc || !graph) {
       pendingCleanup = null;
-      set({ nodeId, ...CLEAR_CURSOR });
+      set({ nodeId, lastEntrySource: 'user', ...CLEAR_CURSOR });
       return;
     }
 
     pendingCleanup = { nodeId, graph, doc };
-    set({ nodeId, ...CLEAR_CURSOR });
+    set({ nodeId, lastEntrySource: 'user', ...CLEAR_CURSOR });
 
     // Plain `doc.atomic` — the global selection sidecar's POST-write
     // snapshot is correct here (see contract above). No pre-state override
@@ -150,7 +165,7 @@ export const useEditingStore = create<EditingStoreState>((set, get) => ({
     const doc = getCurrentDoc();
     // No active editing session OR no doc — just clear local state.
     if (!ctx || !doc) {
-      set({ nodeId: null, ...CLEAR_CURSOR });
+      set({ nodeId: null, lastEntrySource: null, ...CLEAR_CURSOR });
       return;
     }
 
@@ -166,7 +181,7 @@ export const useEditingStore = create<EditingStoreState>((set, get) => ({
     // y-prosemirror observer detaches before we mutate the fragment in
     // the microtask atomic below. Without this gap, the observer would
     // briefly see a half-removed fragment.
-    set({ nodeId: null, ...CLEAR_CURSOR });
+    set({ nodeId: null, lastEntrySource: null, ...CLEAR_CURSOR });
 
     queueMicrotask(() => {
       void atomicWithPreSelectionSnapshot(doc, 'Exit editing', preState, () => {
@@ -182,7 +197,7 @@ export const useEditingStore = create<EditingStoreState>((set, get) => ({
     pendingCleanup = null;
     const doc = getCurrentDoc();
     doc?.setLocalEditingNodeIdSilently(null);
-    set({ nodeId: null, ...CLEAR_CURSOR });
+    set({ nodeId: null, lastEntrySource: null, ...CLEAR_CURSOR });
   },
 
   updateCursor: (cursorPos, selectionStart, selectionEnd) =>
@@ -201,11 +216,12 @@ export const useEditingStore = create<EditingStoreState>((set, get) => ({
     // forever.
     if (nodeId === null) {
       pendingCleanup = null;
+      set({ nodeId: null, lastEntrySource: null, ...CLEAR_CURSOR });
     } else {
       const graph = useSceneStore.getState().graph;
       const doc = getCurrentDoc();
       pendingCleanup = graph && doc ? { nodeId, graph, doc } : null;
+      set({ nodeId, lastEntrySource: 'yjs', ...CLEAR_CURSOR });
     }
-    set({ nodeId, ...CLEAR_CURSOR });
   },
 }));

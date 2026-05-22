@@ -1,3 +1,6 @@
+export type WritingMode = 'horizontal-tb'; // future: | 'vertical-rl' | 'vertical-lr'
+export type Direction = 'ltr'; // future: | 'rtl' | 'auto'
+
 // Value unions mirror the engine schema marks. Defined here so the layout
 // pipeline doesn't have to import the PM schema module just for the type
 // definitions — the schema module re-exports the same shapes.
@@ -34,13 +37,6 @@ export interface LayoutRun {
   letterSpacing: number;
   textDecoration: TextDecoration;
   textCase: TextCase;
-  /**
-   * Measured advance width in px including letter-spacing between glyphs but
-   * NOT including any justify-slack the line distributes at render time.
-   */
-  width: number;
-  /** Resolved line-height in px (after unit/auto conversion). */
-  height: number;
   /** Read-only stub fields for future decoration sub-mark rendering. */
   textDecorationStyle: 'solid' | 'wavy' | 'dotted' | 'dashed' | null;
   textDecorationOffset: number | null;
@@ -51,29 +47,49 @@ export interface LayoutRun {
   hyperlink: { type: 'url' | 'node'; value: string } | null;
   /**
    * ProseMirror document position where this run's text begins (inclusive).
-   * Used by the editor caret/selection mapper to translate between layout
-   * geometry and PM positions.
+   *
+   * `pm*` positions are in the SOURCE document's code unit space — they
+   * correspond to `sourceText` (pre-textCase), NOT the transformed `text`
+   * that gets painted. Used by the editor caret/selection mapper to translate
+   * between layout geometry and PM positions.
    */
   pmStart: number;
   /**
    * ProseMirror document position where this run's text ends (exclusive).
-   * `pmEnd - pmStart === text.length` for contiguous runs that weren't sliced
-   * by the wrap pass.
+   *
+   * Same coordinate space as `pmStart` — SOURCE code units, not transformed.
+   * For contiguous runs that weren't sliced by the wrap pass:
+   * `pmEnd - pmStart === sourceText.length`.
+   *
+   * For length-changing textCase transforms (e.g. 'ß' → 'SS': `sourceText`
+   * length = 1, `text` length = 2), `text.length` differs from
+   * `pmEnd - pmStart`. Use `graphemeToSourceCodeUnit` to map glyph
+   * positions back into the source PM range.
    */
   pmEnd: number;
+  /**
+   * Measured advance size in the inline axis (px), including letter-spacing
+   * between glyphs but NOT including any justify-slack the line distributes
+   * at render time.
+   */
+  inlineSize: number;
+  /** Resolved line-height in px (after unit/auto conversion) — block-axis size. */
+  blockSize: number;
+  glyphAdvances: readonly number[];
+  graphemeToCodeUnit: readonly number[];
+  sourceText: string;
+  graphemeToSourceCodeUnit: readonly number[];
+  direction: Direction;
 }
 
 /**
- * A laid-out line ready for emission. The x/y of each run is computed at emit
- * time from `line.runs[].width` + per-line padding (paragraphIndent, listIndent,
- * justifySlack, alignment offset). `y` is absolute within the laid-out doc.
+ * A laid-out line ready for emission. The inline offset of each run is computed
+ * at emit time from `line.runs[].inlineSize` + per-line padding (paragraphIndent,
+ * listIndent, justifySlack, alignment offset). `blockStart` is absolute within
+ * the laid-out doc.
  */
 export interface LayoutLine {
   runs: LayoutRun[];
-  /** Sum of run widths (no justify-slack baked in). */
-  width: number;
-  /** Max run height — line box height. */
-  height: number;
   baseline: number;
   paragraphIndex: number;
   /** First line of the paragraph this line belongs to? */
@@ -92,31 +108,39 @@ export interface LayoutLine {
   justifySlack: number;
   /** Gap added ABOVE this line — paragraphSpacing or listSpacing from the surrounding block. */
   spacingAbove: number;
-  /** Absolute y position within the doc, computed after spacing + vertical-align pass. */
-  y: number;
   /** True when this line was sliced + ellipsized by truncation. */
   isTruncated: boolean;
   /**
    * ProseMirror document position of the first glyph on this line (inclusive).
-   * For empty lines, equals `pmEnd` — the position inside the empty paragraph
-   * where a caret would sit.
+   * In SOURCE code units (mirrors `LayoutRun.pmStart`). For empty lines,
+   * equals `pmEnd` — the position inside the empty paragraph where a caret
+   * would sit.
    */
   pmStart: number;
   /**
    * ProseMirror document position just past the last glyph on this line
-   * (exclusive). For empty lines, equals `pmStart`.
+   * (exclusive). In SOURCE code units (mirrors `LayoutRun.pmEnd`).
+   * For empty lines, equals `pmStart`.
    */
   pmEnd: number;
+  /** Absolute block-axis offset within the doc, computed after spacing + vertical-align pass. */
+  blockStart: number;
+  /** Sum of run inline sizes (no justify-slack baked in). */
+  inlineSize: number;
+  /** Max run block size — line-box block size. */
+  blockSize: number;
+  direction: Direction;
 }
 
 export interface LayoutResult {
   lines: LayoutLine[];
-  /** Bounding width of the laid-out content. */
-  width: number;
-  /** Bounding height of the laid-out content. */
-  height: number;
   /** True if any line was truncated or sliced. */
   truncated: boolean;
+  writingMode: WritingMode;
+  /** Inline-axis bound of the laid-out content. */
+  inlineSize: number;
+  /** Block-axis bound of the laid-out content. */
+  blockSize: number;
 }
 
 /**

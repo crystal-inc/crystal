@@ -70,9 +70,9 @@ export function layoutTextDoc(fragment: Y.XmlFragment, options: LayoutOptions): 
       const wrappedLine = wrapped[lineIdx]!;
       const isFirst = lineIdx === 0;
       const isLast = lineIdx === wrapped.length - 1;
-      const lineWidth = wrappedLine.runs.reduce((sum, r) => sum + r.width, 0);
-      const lineHeight = wrappedLine.runs.reduce(
-        (max, r) => Math.max(max, r.height),
+      const lineInlineSize = wrappedLine.runs.reduce((sum, r) => sum + r.inlineSize, 0);
+      const lineBlockSize = wrappedLine.runs.reduce(
+        (max, r) => Math.max(max, r.blockSize),
         wrappedLine.runs.length === 0 ? defaultEmptyLineHeight(block) : 0,
       );
 
@@ -111,9 +111,7 @@ export function layoutTextDoc(fragment: Y.XmlFragment, options: LayoutOptions): 
 
       lines.push({
         runs: wrappedLine.runs,
-        width: lineWidth,
-        height: lineHeight,
-        baseline: lineHeight * 0.8,
+        baseline: lineBlockSize * 0.8,
         paragraphIndex,
         isFirstLineOfParagraph: isFirst,
         isLastLineOfParagraph: isLast,
@@ -123,15 +121,18 @@ export function layoutTextDoc(fragment: Y.XmlFragment, options: LayoutOptions): 
         textAlign,
         justifySlack: computeJustifySlack(
           textAlign,
-          lineWidth + indentForLine,
+          lineInlineSize + indentForLine,
           alignAvailableWidth + indentForLine,
           isLast,
         ),
         spacingAbove,
-        y: 0,
         isTruncated: false,
         pmStart,
         pmEnd,
+        blockStart: 0,
+        inlineSize: lineInlineSize,
+        blockSize: lineBlockSize,
+        direction: 'ltr' as const,
       });
     }
 
@@ -146,18 +147,18 @@ export function layoutTextDoc(fragment: Y.XmlFragment, options: LayoutOptions): 
     }
   }
 
-  // Assign absolute y now that spacingAbove is known.
-  let cursorY = 0;
+  // Assign absolute block-axis offset now that spacingAbove is known.
+  let cursorBlock = 0;
   for (const line of lines) {
-    cursorY += line.spacingAbove;
-    line.y = cursorY;
-    cursorY += line.height;
+    cursorBlock += line.spacingAbove;
+    line.blockStart = cursorBlock;
+    cursorBlock += line.blockSize;
   }
 
   // Compute the available-width function used by truncation's ellipsizer —
   // matches alignment's slot width.
   const lineAvailWidth = (line: LayoutLine): number => {
-    const widthFromBox = isFinite(wrapWidth) ? wrapWidth : line.width;
+    const widthFromBox = isFinite(wrapWidth) ? wrapWidth : line.inlineSize;
     return Math.max(0, widthFromBox - line.listIndent - line.paragraphIndent);
   };
 
@@ -167,18 +168,21 @@ export function layoutTextDoc(fragment: Y.XmlFragment, options: LayoutOptions): 
 
   // Final bounding metrics for the caller (TextShape may use these for
   // auto-* mode size syncing).
-  const totalHeight =
-    lines.length === 0 ? 0 : lines[lines.length - 1]!.y + lines[lines.length - 1]!.height;
-  const maxLineWidth = lines.reduce(
-    (max, l) => Math.max(max, l.width + l.paragraphIndent + l.listIndent),
+  const totalBlockSize =
+    lines.length === 0
+      ? 0
+      : lines[lines.length - 1]!.blockStart + lines[lines.length - 1]!.blockSize;
+  const maxLineInlineSize = lines.reduce(
+    (max, l) => Math.max(max, l.inlineSize + l.paragraphIndent + l.listIndent),
     0,
   );
 
   return {
     lines,
-    width: maxLineWidth,
-    height: totalHeight,
     truncated: truncationResult.truncated,
+    writingMode: 'horizontal-tb' as const,
+    inlineSize: maxLineInlineSize,
+    blockSize: totalBlockSize,
   };
 }
 
@@ -205,6 +209,6 @@ export function lineStartX(line: LayoutLine, boxWidth: number): number {
   if (line.textAlign === 'left' || line.textAlign === 'justify') return baseX;
   const availableWidth = isFinite(boxWidth)
     ? boxWidth - line.listIndent - line.paragraphIndent
-    : line.width;
-  return baseX + computeAlignmentOffset(line.textAlign, line.width, availableWidth);
+    : line.inlineSize;
+  return baseX + computeAlignmentOffset(line.textAlign, line.inlineSize, availableWidth);
 }

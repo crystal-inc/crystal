@@ -251,8 +251,8 @@ describe('TextAutoResizeSystem', () => {
       system.update();
 
       const after = g.getNode(node.id)!;
-      // No min-size floor: width = layout.width = 0 for empty content.
-      // height = layout.height = lineHeight ≈ 19.2 for one empty paragraph.
+      // No min-size floor: width = layout.inlineSize = 0 for empty content.
+      // height = layout.blockSize = lineHeight ≈ 19.2 for one empty paragraph.
       expect(after.components.transform.width).toBe(0);
       expect(after.components.transform.height).toBeGreaterThanOrEqual(19);
     });

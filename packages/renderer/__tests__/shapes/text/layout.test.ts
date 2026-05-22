@@ -40,11 +40,11 @@ describe('layoutTextDoc', () => {
     expect(layout.lines[0]!.runs[0]!.text).toBe('Hello world');
   });
 
-  it('reports total width and height', () => {
+  it('reports total inline and block size', () => {
     const fragment = makeFragment();
     const layout = layoutTextDoc(fragment, NO_WRAP_OPTS);
-    expect(layout.width).toBeGreaterThan(0);
-    expect(layout.height).toBeGreaterThan(0);
+    expect(layout.inlineSize).toBeGreaterThan(0);
+    expect(layout.blockSize).toBeGreaterThan(0);
   });
 
   describe('pm offsets on layout runs', () => {
@@ -145,15 +145,12 @@ describe('layoutTextDoc', () => {
       expect(layout.lines[1]!.pmEnd).toBe(4);
     });
 
-    // Known issue — see the TODO in `packages/renderer/src/shapes/text/wrap.ts`
-    // ("text/wrap"). textCase transforms that change glyph count desync
-    // charIndex from source-text positions, so pmEnd on the resulting
-    // LayoutRun overshoots the source PM range. The source text 'straße'
-    // (6 code units, source PM range [1, 7)) uppercases to 'STRASSE' (7 code
-    // units), and the current wrap pipeline accounts charIndex in transformed
-    // coordinates so pmEnd lands at 8 instead of 7. Pinned here so the fix
-    // has a clear test to update.
-    it('textCase upper grows ß → SS — known issue, pmEnd overshoots', () => {
+    // pm* on LayoutRun are in SOURCE document code units, not transformed
+    // text code units. 'straße' → 'STRASSE' is a length-changing transform
+    // (ß → SS, +1 code unit), but pmEnd remains the source-end position
+    // because wrap.ts derives pm offsets from the per-run transformed→source
+    // map rather than from transformed-text indices.
+    it('textCase upper grows ß → SS: pmEnd stays in source PM space', () => {
       const fragment = makeFragmentFromPMJson({
         type: 'doc',
         content: [
@@ -173,10 +170,8 @@ describe('layoutTextDoc', () => {
       const run = layout.lines[0]!.runs[0]!;
       expect(run.text).toBe('STRASSE');
       expect(run.pmStart).toBe(1);
-      // Source PM range is [1, 7) (text 'straße' has length 6). Current
-      // behaviour pins pmEnd to 8 — the overshoot caused by ß → SS expanding
-      // the transformed text by one code unit.
-      expect(run.pmEnd).toBe(8);
+      // Source PM range is [1, 7) — text 'straße' has length 6.
+      expect(run.pmEnd).toBe(7);
     });
 
     it('accounts for list_item + paragraph open tokens', () => {

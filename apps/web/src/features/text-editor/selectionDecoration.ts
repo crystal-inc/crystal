@@ -1,309 +1,597 @@
-import { Plugin, PluginKey } from 'prosemirror-state';
+import { Plugin, PluginKey, TextSelection } from 'prosemirror-state';
 import type { EditorView } from 'prosemirror-view';
+import type { Mark, Node as ProseMirrorNode } from 'prosemirror-model';
+import type { TextComponent, TransformComponent } from '@repo/engine/nodes';
+import { layoutTextDoc, type LayoutResult } from '@repo/renderer/shapes/text/layout';
 import {
-  computeCaretRect,
-  computeFlowingRects,
-  dropContainerRects,
-  mergeSameLineRects,
-  type PositionedRect,
-  type Rect,
-} from './selectionGeometry';
+  mapPMPosToLayout,
+  expandSelectionToWord,
+  expandSelectionToParagraph,
+  type CaretMarkLike,
+  type CaretPosition,
+} from '@repo/renderer/shapes/text/caretPosition';
+import { logicalToPhysical } from '@repo/renderer/shapes/text/logicalToPhysical';
+import {
+  buildSelectionRects,
+  type SelectionRect,
+} from '@repo/renderer/shapes/text/selectionRects';
+import {
+  screenPosToPMPos,
+  type ScreenToLocal,
+} from '@repo/renderer/shapes/text/hitTest';
+import { getWorldTransform } from '@repo/engine/geometry';
+import { useViewportStore } from '@/features/editor/core/stores/viewport';
+import { requireGraph } from '@/features/editor/core/stores/scene';
+import { env } from '@/env';
 
 /**
- * TODO(engine-driven-text-selection): this whole DOM-overlay approach is the
- * "stage 1" implementation slated for replacement by an engine-driven
- * selection refactor.
+ * PM view-plugin that paints the caret and the selection range as DOM
+ * overlays positioned by engine-computed text layout rather than the
+ * browser's DOM `Range.getClientRects` / `view.coordsAtPos` pair.
  *
- * Why the rewrite: the current path relies on `coordsAtPos` + the browser's
- * DOM `Range.getClientRects()`, which is metric-faithful only when the PM
- * editable's CSS-styled glyphs match the PixiJS-painted glyphs exactly. The
- * mark `toDOM` in `packages/engine/src/nodes/text/schema.ts` already does
- * heroic CSS-replication work to keep these in sync; even so we hit drift
- * on viewport zoom, on `letterSpacing.percent`, on `small-caps`, and
- * anywhere the browser's font-fallback chain diverges from PixiJS's.
+ * Why the rewrite: PM's DOM coords are CSS-driven — accurate only when the
+ * editable's painted glyphs match the PixiJS-painted glyphs exactly. The
+ * mark `toDOM` in `packages/engine/src/nodes/text/schema.ts` does heroic
+ * CSS-replication to keep these in sync, but they drift on letterSpacing
+ * percent units, `small-caps`, viewport zoom, and anywhere the browser's
+ * font-fallback chain diverges from PixiJS's. Reading the same layout the
+ * canvas uses (`shapes/text/layout.ts`) makes the overlay pixel-perfect
+ * with the painted glyphs by construction.
  *
- * Replacement reads caret + per-line selection rects from the engine's
- * laid-out text geometry (`shapes/text/layout.ts` → `caretPosition.ts` /
- * `selectionRects.ts`), so the overlay is pixel-perfect with the painted
- * glyphs by construction — same source of truth, no parallel layout math.
+ * Painting stays on DOM (overlay divs with `.glaze-caret` / `.glaze-text-selection`
+ * classes); only the geometry source changed.
+ *
+ * Caret (collapsed selection) — single 1px-wide div positioned via
+ * `mapPMPosToLayout` against the engine layout. CSS handles the blink; the
+ * overlay-wipe-and-rebuild pattern means each new caret div restarts the
+ * animation at `opacity: 1`, so typing/arrow-nav keeps the caret solid for
+ * the first blink cycle.
+ *
+ * Selection range — one `.glaze-text-selection` div per line touched by the
+ * range, geometry from `buildSelectionRects` against the same engine layout.
+ * Non-last lines get flow extension to the container's inline-end so wrapped
+ * selections visually flow to the editable edge. Empty paragraphs the range
+ * crosses receive a thin marker rect tagged with `data-glaze-empty-marker`.
+ *
+ * Reflow optimisation: cache `from/to` from the previous render and
+ * short-circuit when unchanged; PM fires `update` on every transaction
+ * (including pure doc edits that don't move the cursor).
  */
 
 /**
- * PM view-plugin that renders the active text selection and caret as DOM
- * elements positioned by PM itself. Both share an absolutely-positioned
- * overlay sibling of the PM editable.
- *
- * Two cases:
- *
- *   - Range selection — stack of styled rectangles, one per visible line,
- *     with "flowing" extension to the editable's edges on the lines between
- *     the first and last:
- *
- *       [helo·world——————→ ]   first  line: selection-start → editable.right
- *       [←————foo·bar·baz——→]   middle line: editable.left → editable.right
- *       [←————quux         ]   last   line: editable.left  → selection-end
- *
- *     Per-line rects come from a DOM `Range` built from `selection.from/to`
- *     (via `view.domAtPos`) and `Range.getClientRects()`. Browser already
- *     accounts for line-wrap correctly; we just adjust x-extents.
- *
- *   - Caret (collapsed selection) — single 1px-wide div positioned via
- *     `view.coordsAtPos(selection.from)`, height = `coords.bottom - coords.top`.
- *     PM provides DOM-accurate coordinates that match what the browser would
- *     paint a native caret at, so the caret stays on the visible glyphs at
- *     all zoom/font/letter-spacing settings — no parallel layout math.
- *
- * Why not `Decoration.inline` for the range: that approach wraps the selected
- * text in a single styled `<span>` and the browser draws its background per
- * inline line-box — each line-box is sized exactly to its text glyphs and
- * does NOT extend to the right edge of the container. A multi-line selection
- * therefore renders as a staircase clipped to each line's text bounds, which
- * doesn't match the continuous-flow look the design tool needs.
- *
- * Why not browser's native `::selection` + native caret: limited CSS surface
- * (no per-line extension, no animation control), inconsistent paint between
- * engines, and the OS overrides our theme.
- *
- * The PixiJS glyphs render underneath the overlay (z-order: canvas <
- * selection-overlay < editable). The editable's text is `color: transparent`
- * so we only see the canvas glyphs through the translucent selection band
- * and through the caret strip.
- *
- * Reflow optimisation: `Range.getClientRects()` triggers layout; doc-change
- * transactions don't need a re-render unless selection moved. We cache
- * `from/to` from the previous render and short-circuit when unchanged.
- *
- * Viewport resize handling: a `ResizeObserver` on the editable re-renders so
- * a window-resize mid-selection doesn't leave stale rects pinned to the old
- * line-wrap positions.
- *
- * Mark-boundary safety: when the selection crosses styled marks, the browser
- * may return multiple `DOMRect`s on the same line (one per mark span). We
- * merge adjacent same-line rects before applying the flowing-extension rules
- * so the per-line accounting stays correct.
- *
- * Blink reset on cursor-move: re-rendering creates a fresh caret div each
- * time, so the CSS animation restarts from `opacity: 1`. Typing or arrow-key
- * navigation therefore keeps the caret solid for one blink cycle before
- * fading — matches the standard "active typing" UX.
+ * Subset of the editing node that this plugin needs. Threaded through a
+ * callback so the plugin doesn't depend on the editor store — `EditorMount`
+ * owns the `nodeId` and reads from the live scene graph each frame.
  */
+export interface EditingNodeSnapshot {
+  components: {
+    text: TextComponent;
+    transform: TransformComponent;
+  };
+}
+
+export interface SelectionDecorationPluginContext {
+  /**
+   * Returns a snapshot of the currently-edited node, or null if no node is
+   * available (transition mid-unmount, page swap, etc.). Called on every
+   * render — DO NOT cache; always read from the live graph.
+   */
+  getNode(): EditingNodeSnapshot | null;
+  /**
+   * Stable id of the editing node. Required by hit-testing handlers to look
+   * up the node's world transform (position + rotation) from the live scene
+   * graph each time the pointer moves, so the rotation-aware
+   * `screenToLocal` callback inverts the host's CSS transform correctly.
+   *
+   * Returns `null` when no node is being edited (matching {@link getNode}).
+   */
+  getNodeId(): string | null;
+}
+
+/**
+ * Build the inverse of the editor host's CSS transform.
+ *
+ * The text-editor overlay host carries `scale(viewport.scale)
+ * rotate(rotation deg) translate(world)` with `transform-origin: 0 0`. To
+ * map a screen-space pointer position back to node-local coordinates we
+ * need:
+ *
+ *   1. The screen-space position of the node's local (0, 0) — that's
+ *      `worldToScreen(worldTransform.{x,y}, viewport)`.
+ *   2. The inverse rotation matrix (engine rotation is degrees, CW).
+ *   3. The inverse viewport scale (uniform).
+ *
+ * Replaces the previous AABB-based inversion that read
+ * `host.getBoundingClientRect()` — `getBoundingClientRect` returns the
+ * AABB of the *rotated* element, so its `.left/.top/.width` don't
+ * correspond to the rotated rect's local-origin screen position or width
+ * once rotation is non-zero. Clicking on a 45°-rotated text node landed
+ * the caret at the wrong PM position because the helper inverted using
+ * AABB geometry instead of the actual transform.
+ *
+ * Reads viewport + scene graph imperatively. Safe to call from pointer
+ * handlers (runs outside React render — no subscription concern).
+ *
+ * Throws when the scene graph isn't bootstrapped yet (`requireGraph`)
+ * or when the node has been removed from under us — callers wrap in
+ * try/catch and fall back to `return false` so PM defaults run.
+ */
+function buildScreenToLocal(nodeId: string): ScreenToLocal {
+  const viewport = useViewportStore.getState();
+  const worldTransform = getWorldTransform(requireGraph(), nodeId);
+  const originX = worldTransform.x * viewport.scale + viewport.x;
+  const originY = worldTransform.y * viewport.scale + viewport.y;
+  const rad = -((worldTransform.rotation || 0) * Math.PI) / 180;
+  const cos = Math.cos(rad);
+  const sin = Math.sin(rad);
+  const safeScale =
+    viewport.scale > 0 && Number.isFinite(viewport.scale) ? viewport.scale : 1;
+  return (screenX: number, screenY: number) => {
+    const dx = (screenX - originX) / safeScale;
+    const dy = (screenY - originY) / safeScale;
+    return {
+      localX: cos * dx - sin * dy,
+      localY: sin * dx + cos * dy,
+    };
+  };
+}
+
 const key = new PluginKey('glaze-selection-overlay');
 
-export function selectionDecorationPlugin(): Plugin {
+/**
+ * Module-scope handle on the active `SelectionDecorationView` instance so the
+ * pointerdown DOM handler can register active pointer drags on the view for
+ * cleanup-on-destroy. PM only ever instantiates one view per editor; the
+ * `view()` lifecycle hook publishes the instance here on `view.state` of the
+ * EditorView.
+ *
+ * We can't reach the view from PluginSpec's `props.handleDOMEvents` directly
+ * because the handler's `view` argument is the EditorView, not our plugin
+ * view. We stash the instance through a per-EditorView WeakMap.
+ */
+const VIEW_INSTANCES = new WeakMap<EditorView, SelectionDecorationView>();
+
+export function selectionDecorationPlugin(
+  ctx: SelectionDecorationPluginContext,
+): Plugin {
   return new Plugin({
     key,
     view(view) {
-      const overlay = document.createElement('div');
-      overlay.className = 'glaze-selection-overlay';
-      // Position behind the editable; absolutely-positioned divs inside this
-      // overlay are placed in editable-relative coordinates.
-      overlay.style.cssText =
-        'position:absolute;inset:0;pointer-events:none;z-index:0;';
-      const parent = view.dom.parentElement;
-      if (parent) {
-        // Ensure the parent establishes a containing block for the overlay's
-        // absolute children. The mount-site host div in `TextEditorOverlay`
-        // is already `position: absolute`, so this is a no-op there; falls
-        // back to relative for other contexts.
-        const computed = getComputedStyle(parent);
-        if (computed.position === 'static') {
-          parent.style.position = 'relative';
-        }
-        parent.insertBefore(overlay, view.dom);
-      }
+      const instance = new SelectionDecorationView(view, ctx);
+      VIEW_INSTANCES.set(view, instance);
+      return instance;
+    },
+    props: {
+      handleDOMEvents: {
+        pointerdown(view, event) {
+          // Only primary mouse-button drag-select. Right-click, middle-click,
+          // and non-primary fingers fall through to PM defaults.
+          if (event.button !== 0 || !event.isPrimary) return false;
+          // Never interrupt an IME composition.
+          if (view.composing) return false;
+          // On Chromium, `pointerdown` fires BEFORE the compatibility
+          // `mousedown`, so PM's click-counter (`view.input.lastClick.type`)
+          // still holds the PREVIOUS click's classification when our handler
+          // runs. PM updates it to `'doubleClick'` / `'tripleClick'` on the
+          // NEXT mousedown, and `handleDoubleClick` / `handleTripleClick`
+          // (registered below) own those gestures. Our pointerdown's
+          // single-position dispatch is intentionally a no-op when the prior
+          // click was a doubleClick (i.e. this is the third click in a
+          // triple-click sequence) — letting it through would collapse the
+          // expansion PM is about to compute on the upcoming mousedown.
+          const lastClickType = (
+            view as unknown as { input?: { lastClick?: { type?: string } } }
+          ).input?.lastClick?.type;
+          if (lastClickType === 'doubleClick') {
+            return false;
+          }
 
-      let lastFrom = -1;
-      let lastTo = -1;
-      let lastEditableWidth = -1;
+          const node = ctx.getNode();
+          const nodeId = ctx.getNodeId();
+          if (node === null || nodeId === null) return false;
 
-      const render = (force = false): void => {
-        const { from, to } = view.state.selection;
-        const editableWidth = view.dom.getBoundingClientRect().width;
-        // Skip when selection AND viewport width are unchanged — typing on a
-        // collapsed caret hits this path every keystroke and would otherwise
-        // pay for `getClientRects` (a layout-flushing call) on every frame.
-        if (
-          !force &&
-          from === lastFrom &&
-          to === lastTo &&
-          editableWidth === lastEditableWidth
-        ) {
-          return;
-        }
-        lastFrom = from;
-        lastTo = to;
-        lastEditableWidth = editableWidth;
-        renderSelectionRects(view, overlay);
-      };
+          const host = view.dom.parentElement;
+          if (host === null) return false;
 
-      render();
+          const instance = VIEW_INSTANCES.get(view);
+          if (instance === undefined) return false;
 
-      // ResizeObserver is widely supported (Safari 13.1+, Chromium, FF).
-      // Falls back silently when absent (e.g. very old jsdom environments).
-      const resizeObserver =
-        typeof ResizeObserver !== 'undefined'
-          ? new ResizeObserver(() => render(true))
-          : null;
-      resizeObserver?.observe(view.dom);
+          let screenToLocal: ScreenToLocal;
+          try {
+            screenToLocal = buildScreenToLocal(nodeId);
+          } catch {
+            // Scene graph not yet bootstrapped, or node removed during a
+            // teardown race. Bail out — PM's defaults will run.
+            return false;
+          }
 
-      return {
-        update(): void {
-          render();
+          const { text, transform } = node.components;
+          const layout = layoutTextDoc(text.doc, {
+            boxWidth: transform.width,
+            boxHeight: transform.height,
+            autoResize: text.autoResize,
+            verticalAlign: text.verticalAlign,
+            textTruncation: text.textTruncation,
+            maxLines: text.maxLines,
+          });
+
+          const anchor = screenPosToPMPos({
+            screenX: event.clientX,
+            screenY: event.clientY,
+            layout,
+            screenToLocal,
+            containerInlineSize: transform.width,
+          });
+
+          view.dispatch(
+            view.state.tr.setSelection(
+              TextSelection.create(view.state.doc, anchor),
+            ),
+          );
+
+          const pointerId = event.pointerId;
+          const onMove = (ev: PointerEvent): void => {
+            if (ev.pointerId !== pointerId) return;
+            if (view.composing) return;
+            const liveNode = ctx.getNode();
+            const liveNodeId = ctx.getNodeId();
+            if (liveNode === null || liveNodeId === null) return;
+            // Re-derive screenToLocal each move — viewport (pan/zoom) AND
+            // the node's world transform (parent rotation, etc.) can change
+            // mid-drag, so a cached callback would drift.
+            let liveScreenToLocal: ScreenToLocal;
+            try {
+              liveScreenToLocal = buildScreenToLocal(liveNodeId);
+            } catch {
+              return;
+            }
+            const liveLayout = layoutTextDoc(liveNode.components.text.doc, {
+              boxWidth: liveNode.components.transform.width,
+              boxHeight: liveNode.components.transform.height,
+              autoResize: liveNode.components.text.autoResize,
+              verticalAlign: liveNode.components.text.verticalAlign,
+              textTruncation: liveNode.components.text.textTruncation,
+              maxLines: liveNode.components.text.maxLines,
+            });
+            const head = screenPosToPMPos({
+              screenX: ev.clientX,
+              screenY: ev.clientY,
+              layout: liveLayout,
+              screenToLocal: liveScreenToLocal,
+              containerInlineSize: liveNode.components.transform.width,
+            });
+            view.dispatch(
+              view.state.tr.setSelection(
+                TextSelection.create(view.state.doc, anchor, head),
+              ),
+            );
+          };
+          const onUp = (ev: PointerEvent): void => {
+            if (ev.pointerId !== pointerId) return;
+            cleanup();
+          };
+          const cleanup = (): void => {
+            try {
+              host.releasePointerCapture(pointerId);
+            } catch {
+              /* already released or unsupported */
+            }
+            host.removeEventListener('pointermove', onMove);
+            host.removeEventListener('pointerup', onUp);
+            host.removeEventListener('pointercancel', onUp);
+            instance.unregisterPointer(pointerId);
+          };
+          try {
+            host.setPointerCapture(pointerId);
+          } catch {
+            /* unsupported in test env */
+          }
+          host.addEventListener('pointermove', onMove);
+          host.addEventListener('pointerup', onUp);
+          host.addEventListener('pointercancel', onUp);
+          instance.registerPointer(pointerId, cleanup);
+
+          // NOTE: we intentionally do NOT call `event.preventDefault()` here.
+          // On Chromium, preventDefault on a `pointerdown` suppresses the
+          // compatibility `mousedown` event — which is what PM listens to for
+          // its click-counter (single → double → triple). Suppressing it
+          // breaks `handleDoubleClick` / `handleTripleClick`.
+          //
+          // Instead we let mousedown propagate to PM's handler. PM dispatches
+          // its own selection on mouseup, but our engine-derived selection
+          // dispatched two lines above wins because we update again from
+          // `pointermove` if any, and because PM's MouseDown only finalizes
+          // on the up-event when the click was a singleClick. The race is
+          // benign: in pure-click cases the two selections agree (engine
+          // helper and PM both round to the same glyph boundary).
+          return true;
         },
-        destroy(): void {
-          resizeObserver?.disconnect();
-          overlay.remove();
-        },
-      };
+      },
+      handleDoubleClick(view, _pos, event) {
+        if (view.composing) return false;
+        return expandAndDispatch(view, ctx, event, expandSelectionToWord);
+      },
+      handleTripleClick(view, _pos, event) {
+        if (view.composing) return false;
+        return expandAndDispatch(view, ctx, event, expandSelectionToParagraph);
+      },
     },
   });
 }
 
-function renderSelectionRects(view: EditorView, overlay: HTMLElement): void {
-  overlay.replaceChildren();
+/**
+ * Shared helper for double/triple-click handlers: re-runs the engine layout
+ * for the editing node, maps the click to a PM position, expands via the
+ * caller-supplied helper, and dispatches the resulting selection. Returns
+ * `true` when handled (so PM's default click-selection is suppressed),
+ * `false` when there's no editing node and the event should fall through.
+ */
+function expandAndDispatch(
+  view: EditorView,
+  ctx: SelectionDecorationPluginContext,
+  event: MouseEvent,
+  expand: (opts: { pmPos: number; layout: LayoutResult }) => { from: number; to: number },
+): boolean {
+  const node = ctx.getNode();
+  const nodeId = ctx.getNodeId();
+  if (node === null || nodeId === null) return false;
+  const host = view.dom.parentElement;
+  if (host === null) return false;
 
-  const sel = view.state.selection;
-  if (sel.empty) {
-    renderCaret(view, overlay);
-    return;
-  }
-
-  const from = view.domAtPos(sel.from);
-  const to = view.domAtPos(sel.to);
-  const range = document.createRange();
+  let screenToLocal: ScreenToLocal;
   try {
-    range.setStart(from.node, from.offset);
-    range.setEnd(to.node, to.offset);
+    screenToLocal = buildScreenToLocal(nodeId);
   } catch {
-    // PM positions can briefly point at DOM nodes that don't accept the
-    // setStart/setEnd offsets during structural transitions (e.g. mark
-    // boundary insertions). Skipping the frame is harmless — the next PM
-    // update will fire `view.update` again with consistent DOM state.
-    return;
+    return false;
   }
 
-  // `Range.getClientRects` returns a `DOMRectList` in browsers. jsdom (used
-  // by the web app's DOM test env) stubs it loosely — may return `undefined`
-  // or a non-iterable list — so we feature-check before iterating.
-  const list: DOMRectList | undefined = range.getClientRects?.() ?? undefined;
-  if (!list || typeof list.length !== 'number' || list.length === 0) return;
+  const { text, transform } = node.components;
+  const layout = layoutTextDoc(text.doc, {
+    boxWidth: transform.width,
+    boxHeight: transform.height,
+    autoResize: text.autoResize,
+    verticalAlign: text.verticalAlign,
+    textTruncation: text.textTruncation,
+    maxLines: text.maxLines,
+  });
 
-  const editableRect = view.dom.getBoundingClientRect();
-  const scale = readHostScale(view.dom, editableRect);
+  const pmPos = screenPosToPMPos({
+    screenX: event.clientX,
+    screenY: event.clientY,
+    layout,
+    screenToLocal,
+    containerInlineSize: transform.width,
+  });
+  const range = expand({ pmPos, layout });
+  view.dispatch(
+    view.state.tr.setSelection(TextSelection.create(view.state.doc, range.from, range.to)),
+  );
+  return true;
+}
 
-  // Convert each rect from viewport coords (post-CSS-transform) into the
-  // editable's native (pre-transform) coord space. The overlay div sits
-  // inside the transformed host, so CSS transform re-applies `scale`
-  // visually — emitting native coords means the painted rect lands on the
-  // canvas glyphs without double-scaling.
-  const raw: Rect[] = [];
-  for (let i = 0; i < list.length; i++) {
-    const r = list.item(i);
-    if (r) {
-      raw.push({
-        left: (r.left - editableRect.left) / scale,
-        top: (r.top - editableRect.top) / scale,
-        width: r.width / scale,
-        height: r.height / scale,
+class SelectionDecorationView {
+  private view: EditorView;
+  private ctx: SelectionDecorationPluginContext;
+  private overlay: HTMLDivElement;
+  private lastFrom = -1;
+  private lastTo = -1;
+  /**
+   * Last rendered doc identity. PM allocates a fresh `Node` for every
+   * doc-changing transaction, so identity comparison correctly detects
+   * content changes. Tracking this alongside `lastFrom/lastTo` invalidates
+   * the cache when the doc mutates without moving the cursor — e.g. an IME
+   * composition end that lands at the same offset, or a remote/undo edit
+   * that rewrites text under the caret. Without this, the overlay would
+   * paint stale geometry against the new layout.
+   */
+  private lastDoc: ProseMirrorNode | null = null;
+  private resizeObserver: ResizeObserver | null = null;
+  /**
+   * Active pointer drags. Populated by `pointerdown` in the plugin's DOM
+   * handler and drained in `destroy()` so abandoning the edit session mid-
+   * drag (user hits Escape, page swap, etc.) doesn't leak pointermove/up/cancel
+   * listeners on the host.
+   */
+  private activePointers = new Map<number, () => void>();
+
+  constructor(view: EditorView, ctx: SelectionDecorationPluginContext) {
+    this.view = view;
+    this.ctx = ctx;
+
+    const overlay = document.createElement('div');
+    overlay.className = 'glaze-selection-overlay';
+    // Position behind the editable; absolutely-positioned divs inside this
+    // overlay are placed in editable-relative coordinates.
+    overlay.style.cssText =
+      'position:absolute;inset:0;pointer-events:none;z-index:0;';
+    this.overlay = overlay;
+
+    const parent = view.dom.parentElement;
+    if (parent) {
+      // Ensure the parent establishes a containing block for the overlay's
+      // absolute children. The mount-site host div in `TextEditorOverlay`
+      // is already `position: absolute`, so this is a no-op there; falls
+      // back to relative for other contexts.
+      const computed = getComputedStyle(parent);
+      if (computed.position === 'static') {
+        parent.style.position = 'relative';
+      }
+      parent.insertBefore(overlay, view.dom);
+    }
+
+    // Re-render on viewport resize so the overlay tracks line-wrap
+    // changes mid-selection. ResizeObserver is widely supported (Safari
+    // 13.1+, Chromium, FF); falls back silently when absent.
+    this.resizeObserver =
+      typeof ResizeObserver !== 'undefined'
+        ? new ResizeObserver(() => this.render(true))
+        : null;
+    this.resizeObserver?.observe(view.dom);
+
+    this.render(true);
+  }
+
+  update(view: EditorView): void {
+    if (this.view !== view) this.view = view;
+    this.render(false);
+  }
+
+  destroy(): void {
+    // Drain any active pointer drags so abandoning the edit session mid-drag
+    // (user exits text editing while dragging) doesn't leak event listeners.
+    for (const cleanup of this.activePointers.values()) {
+      cleanup();
+    }
+    this.activePointers.clear();
+    VIEW_INSTANCES.delete(this.view);
+    this.resizeObserver?.disconnect();
+    this.overlay.remove();
+  }
+
+  registerPointer(pointerId: number, cleanup: () => void): void {
+    this.activePointers.set(pointerId, cleanup);
+  }
+
+  unregisterPointer(pointerId: number): void {
+    this.activePointers.delete(pointerId);
+  }
+
+  private render(force: boolean): void {
+    const { from, to } = this.view.state.selection;
+    const doc = this.view.state.doc;
+    if (
+      !force &&
+      from === this.lastFrom &&
+      to === this.lastTo &&
+      doc === this.lastDoc
+    ) {
+      return;
+    }
+    this.lastFrom = from;
+    this.lastTo = to;
+    this.lastDoc = doc;
+
+    const node = this.ctx.getNode();
+    if (node === null) {
+      this.overlay.replaceChildren();
+      return;
+    }
+
+    const { text, transform } = node.components;
+    let layout: LayoutResult;
+    try {
+      layout = layoutTextDoc(text.doc, {
+        boxWidth: transform.width,
+        boxHeight: transform.height,
+        autoResize: text.autoResize,
+        verticalAlign: text.verticalAlign,
+        textTruncation: text.textTruncation,
+        maxLines: text.maxLines,
       });
+    } catch (err) {
+      // Containment boundary: a malformed fragment, NaN dimensions, or mark
+      // schema mismatch must not bubble up through PM's update cycle. Clear
+      // the overlay so the previous caret/selection paint doesn't linger
+      // over stale geometry, dev-warn so the failure is visible, then bail.
+      if (env.MODE !== 'production') {
+        // eslint-disable-next-line no-console
+        console.warn('[selectionDecoration] layoutTextDoc failed:', err);
+      }
+      this.overlay.replaceChildren();
+      return;
+    }
+
+    this.overlay.replaceChildren();
+
+    if (from === to) {
+      const caret = mapPMPosToLayout({
+        pmPos: from,
+        layout,
+        containerInlineSize: transform.width,
+        storedMarks: toCaretMarks(this.view.state.storedMarks),
+      });
+      this.overlay.appendChild(
+        this.buildCaretDiv(caret, layout, transform.width),
+      );
+      return;
+    }
+
+    const rects = buildSelectionRects({
+      from,
+      to,
+      layout,
+      containerInlineSize: transform.width,
+      flowExtension: true,
+    });
+    for (const rect of rects) {
+      this.overlay.appendChild(
+        this.buildSelectionDiv(rect, layout, transform.width),
+      );
     }
   }
-  if (raw.length === 0) return;
 
-  const lineOnly = dropContainerRects(raw);
-  const merged = mergeSameLineRects(lineOnly);
-  // After scale-normalisation, the editable is rooted at (0, 0) in native
-  // coords with `rect.width / scale` as its native width. Deriving from the
-  // already-divided rect (instead of `offsetWidth`) keeps jsdom tests sound
-  // since jsdom doesn't compute offsetWidth without a full layout pass.
-  const nativeEditableWidth = editableRect.width / scale;
-  const positioned = computeFlowingRects(merged, {
-    left: 0,
-    right: nativeEditableWidth,
-    top: 0,
-    width: nativeEditableWidth,
-  });
-  for (const p of positioned) {
-    overlay.appendChild(makeOverlayDiv('glaze-text-selection', p));
+  private buildCaretDiv(
+    caret: CaretPosition,
+    layout: LayoutResult,
+    containerInlineSize: number,
+  ): HTMLDivElement {
+    const physical = logicalToPhysical({
+      inlineStart: caret.inlineStart,
+      blockStart: caret.blockStart,
+      inlineSize: 1,
+      blockSize: caret.blockSize,
+      writingMode: layout.writingMode,
+      containerInlineSize,
+    });
+
+    const div = document.createElement('div');
+    div.className = 'glaze-caret';
+    div.style.cssText =
+      `position:absolute;left:${physical.x}px;top:${physical.y}px;` +
+      `width:${physical.width}px;height:${physical.height}px;` +
+      // CSS rules from EditorMount.ts paint `background-color:var(--foreground)`
+      // by default; the engine-sampled caret color (run color or storedMarks
+      // color) overrides it so the caret matches the typed-character color.
+      `background-color:${caret.color};`;
+    return div;
+  }
+
+  private buildSelectionDiv(
+    rect: SelectionRect,
+    layout: LayoutResult,
+    containerInlineSize: number,
+  ): HTMLDivElement {
+    const physical = logicalToPhysical({
+      inlineStart: rect.inlineStart,
+      blockStart: rect.blockStart,
+      inlineSize: rect.inlineSize,
+      blockSize: rect.blockSize,
+      writingMode: layout.writingMode,
+      containerInlineSize,
+    });
+    const div = document.createElement('div');
+    div.className = 'glaze-text-selection';
+    div.style.position = 'absolute';
+    div.style.left = `${physical.x}px`;
+    div.style.top = `${physical.y}px`;
+    div.style.width = `${physical.width}px`;
+    div.style.height = `${physical.height}px`;
+    if (rect.isEmptyMarker) {
+      div.dataset.glazeEmptyMarker = 'true';
+    }
+    return div;
   }
 }
 
 /**
- * Render the caret for a collapsed selection. Uses PM's `view.coordsAtPos`
- * for DOM-accurate screen coordinates; geometry math lives in
- * `computeCaretRect`. CSS handles the blink; the overlay-wipe-and-rebuild
- * pattern means each new caret div restarts the animation at `opacity: 1`,
- * so typing/arrow-nav keeps the caret solid for the first blink cycle.
- *
- * `coordsAtPos` can throw mid-IME or during structural transactions; we
- * catch and bail rather than render garbage. Empty-paragraph edge: some
- * jsdom/PM combos return `top === bottom` (degenerate); we fall back to
- * the editable's computed line-height so the caret stays visible on
- * empty-doc / first-keystroke states.
+ * PM's `EditorState.storedMarks` is `readonly Mark[] | null`. The renderer's
+ * caret mapper accepts the structural subset {@link CaretMarkLike} so it
+ * doesn't grow a `prosemirror-model` dependency. The structural fields
+ * (`type.name`, `attrs`) match PM's `Mark` shape exactly, so this is a
+ * widening — no `as any` / `as unknown as`.
  */
-function renderCaret(view: EditorView, overlay: HTMLElement): void {
-  const pos = view.state.selection.from;
-  let coords: { left: number; right: number; top: number; bottom: number };
-  try {
-    coords = view.coordsAtPos(pos);
-  } catch {
-    return;
-  }
-  const editableRect = view.dom.getBoundingClientRect();
-  const scale = readHostScale(view.dom, editableRect);
-  // Convert viewport coords (post-CSS-transform on the host) into native
-  // (pre-transform) editable-local coords. The caret div is positioned
-  // inside the transformed host so CSS will re-apply `scale` visually.
-  const nativeCoords = {
-    left: (coords.left - editableRect.left) / scale,
-    top: (coords.top - editableRect.top) / scale,
-    bottom: (coords.bottom - editableRect.top) / scale,
-  };
-  const caret = computeCaretRect({
-    coords: nativeCoords,
-    editableRect: { left: 0, top: 0 },
-    fallbackHeight: readEditableLineHeight(view.dom),
-  });
-  if (!caret) return;
-  overlay.appendChild(makeOverlayDiv('glaze-caret', caret));
-}
-
-function makeOverlayDiv(className: string, rect: PositionedRect): HTMLElement {
-  const div = document.createElement('div');
-  div.className = className;
-  div.style.cssText =
-    `position:absolute;left:${rect.left}px;top:${rect.top}px;` +
-    `width:${rect.width}px;height:${rect.height}px;`;
-  return div;
-}
-
-/**
- * Determine the host's CSS-transform scale (uniform). The host applies
- * `transform: scale(viewport.scale)` so positions read from `getBoundingClientRect`
- * and `coordsAtPos` arrive in scaled viewport pixels — we need to undo that
- * scaling before emitting CSS coords on the overlay's children (the children
- * sit INSIDE the transformed host and would otherwise be double-scaled).
- *
- * Ratio = transformed width / native offsetWidth. Falls back to 1 when the
- * editable has no layout box yet (briefly during mount).
- */
-function readHostScale(dom: HTMLElement, rect: DOMRect): number {
-  const native = dom.offsetWidth;
-  if (native <= 0) return 1;
-  const scale = rect.width / native;
-  return Number.isFinite(scale) && scale > 0 ? scale : 1;
-}
-
-/**
- * Pull a sensible line-height fallback from the editable's computed style.
- * Used when `coordsAtPos` returns a zero-height range (empty paragraph in
- * a freshly-mounted editor before the browser has settled layout).
- */
-function readEditableLineHeight(dom: HTMLElement): number {
-  const style = window.getComputedStyle(dom);
-  const lh = parseFloat(style.lineHeight);
-  if (Number.isFinite(lh) && lh > 0) return lh;
-  const fs = parseFloat(style.fontSize);
-  if (Number.isFinite(fs) && fs > 0) return fs * 1.2;
-  return 16 * 1.2;
+function toCaretMarks(
+  marks: readonly Mark[] | null,
+): readonly CaretMarkLike[] | null {
+  return marks;
 }

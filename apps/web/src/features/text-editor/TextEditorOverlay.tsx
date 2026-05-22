@@ -1,4 +1,4 @@
-import { useRef, useEffect, useState } from 'react';
+import { useRef, useEffect } from 'react';
 import { useEditingStore } from '@/features/editor/core/stores/editing';
 import { useSceneNode, requireGraph } from '@/features/editor/core/stores/scene';
 import { useViewportStore } from '@/features/editor/core/stores/viewport';
@@ -67,6 +67,12 @@ function computeNodeScreenRect(nodeId: string, viewport: ViewportState): ScreenR
 function ActiveTextEditor({ nodeId }: { nodeId: string }) {
   const hostRef = useRef<HTMLDivElement>(null);
 
+  // Subscribe to this node — drives re-renders (and rect recomputation below)
+  // on any transform change. Also used by the mount effect below in place of
+  // an imperative `requireGraph()` lookup: `requireGraph` THROWS when no
+  // SceneGraph is mounted, but `enterEditing` can race the bootstrap and
+  // populate `nodeId` while the graph is still attaching — `useSceneNode`
+  // returns `undefined` in that window and we bail cleanly.
   const node = useSceneNode(nodeId);
   const x = useViewportStore((s) => s.x);
   const y = useViewportStore((s) => s.y);
@@ -74,19 +80,27 @@ function ActiveTextEditor({ nodeId }: { nodeId: string }) {
 
   const viewport: ViewportState = { x, y, scale };
   const { mount, unmount } = useTextEditMode();
-  const [rect, setRect] = useState<ScreenRect | null>(null);
+
+  // Has the node's text component arrived? Drives the mount effect's
+  // "is the graph ready?" gate — depending on `node` directly would re-mount
+  // PM on every transform change, depending on just `nodeId` would miss the
+  // pre-bootstrap → bootstrapped transition.
+  const hasTextComponent = node?.components.text !== undefined;
 
   // Mount PM EditorView on first render, after the host div is in the DOM.
   useEffect(() => {
     const host = hostRef.current;
     if (!host) return;
 
-    const currentNode = requireGraph().getNode(nodeId);
-    const fragment = currentNode?.components.text?.doc ?? null;
-    if (!currentNode?.components.text) return;
+    // Read from the reactive useSceneNode subscription above rather than
+    // imperatively calling requireGraph() — the latter throws when called
+    // before scene-graph bootstrap completes, which crashes the overlay.
+    const textComponent = node?.components.text;
+    if (!textComponent) return;
+    const fragment = textComponent.doc;
 
     const preset = DEFAULT_TEXT_PRESET;
-    const autoResize = currentNode.components.text.autoResize;
+    const autoResize = textComponent.autoResize;
 
     const onExit = () => {
       useEditingStore.getState().exitEditing();
@@ -99,21 +113,33 @@ function ActiveTextEditor({ nodeId }: { nodeId: string }) {
       doc?.undo.redo();
     };
 
-    mount(nodeId, host, fragment!, preset, autoResize, onExit, onUndo, onRedo, doc?.undo.manager ?? null);
+    // Yjs-driven re-mount (undo/redo restoring editing, or a future remote
+    // multiplayer peer's edit) must NOT dispatch AllSelection — yUndoBridge
+    // restores the typing-time caret from its stamped RelativePosition meta,
+    // and stomping AllSelection here would override that restore. User-driven
+    // entries (text tool, double-click) get the default 'all' behaviour so
+    // the first keystroke replaces existing content.
+    const initialSelection: 'all' | 'preserve' =
+      useEditingStore.getState().lastEntrySource === 'yjs' ? 'preserve' : 'all';
+
+    mount(nodeId, host, fragment, preset, autoResize, onExit, onUndo, onRedo, doc?.undo.manager ?? null, initialSelection);
 
     return () => {
       unmount();
     };
-    // Only remount when the nodeId changes — viewport/node changes reposition
-    // the host div but the editor itself stays mounted.
+    // Only remount when the nodeId changes, or when the text component first
+    // arrives (handles the pre-bootstrap race where `enterEditing` lands a
+    // nodeId before the SceneGraph attaches). Transform / mark mutations
+    // re-render the component but do NOT re-fire this effect because we
+    // depend on the boolean `hasTextComponent`, not on `node` itself.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [nodeId]);
+  }, [nodeId, hasTextComponent]);
 
-  // Update screen position whenever the node or viewport changes.
-  useEffect(() => {
-    setRect(computeNodeScreenRect(nodeId, viewport));
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [nodeId, node, x, y, scale]);
+  // Direct computation — no useState/useEffect needed. The component already
+  // re-renders when nodeId, the subscribed node (via useSceneNode above), or
+  // viewport (x/y/scale) changes; computing rect inline produces the same
+  // result without the extra render cycle the useState path forces.
+  const rect = computeNodeScreenRect(nodeId, viewport);
 
   // The host div must always be rendered (even if position is unknown) so
   // the ref is set before the mount effect runs. We hide it until positioned.
@@ -125,6 +151,9 @@ function ActiveTextEditor({ nodeId }: { nodeId: string }) {
   // marks' inline CSS, line wrap) scales together with the canvas, so
   // coordsAtPos / Range.getClientRects line up with the painted glyphs at
   // any zoom level.
+  // `touchAction: 'none'` declaratively yields touch gestures to our pointer
+  // handlers (selectionDecorationPlugin's pointerdown). Without it, browser
+  // scroll/pinch fires `pointercancel` mid-drag and kills the selection.
   const style: React.CSSProperties = rect
     ? {
         position: 'absolute',
@@ -133,6 +162,7 @@ function ActiveTextEditor({ nodeId }: { nodeId: string }) {
         width: rect.width,
         height: rect.height,
         pointerEvents: 'auto',
+        touchAction: 'none',
         background: 'transparent',
         zIndex: 50,
         transform: `scale(${rect.scale})${rect.rotation !== 0 ? ` rotate(${rect.rotation}deg)` : ''}`,
@@ -146,6 +176,7 @@ function ActiveTextEditor({ nodeId }: { nodeId: string }) {
         height: 0,
         overflow: 'hidden',
         pointerEvents: 'none',
+        touchAction: 'none',
         zIndex: 50,
       };
 
