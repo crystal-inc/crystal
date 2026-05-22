@@ -152,6 +152,7 @@ export function selectionDecorationPlugin(
             layout,
             hostRect,
             scale,
+            containerInlineSize: transform.width,
           });
 
           view.dispatch(
@@ -185,6 +186,7 @@ export function selectionDecorationPlugin(
               layout: liveLayout,
               hostRect: liveRect,
               scale: liveScale,
+              containerInlineSize: liveNode.components.transform.width,
             });
             view.dispatch(
               view.state.tr.setSelection(
@@ -281,6 +283,7 @@ function expandAndDispatch(
     layout,
     hostRect,
     scale,
+    containerInlineSize: transform.width,
   });
   const range = expand({ pmPos, layout });
   view.dispatch(

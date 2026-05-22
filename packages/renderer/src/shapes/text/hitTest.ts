@@ -16,6 +16,18 @@ export interface ScreenPosToPMPosOptions {
   hostRect: HostRect;
   /** CSS transform scale on the host (viewport zoom). */
   scale: number;
+  /**
+   * Inline-axis size of the **text node's box** — `transform.width` for
+   * horizontal writing modes. NOT the laid-out content size
+   * (`layout.inlineSize`). The two diverge whenever the content is narrower
+   * than the box: centered/right-aligned (and future RTL/vertical) layouts
+   * shift line content by `(box - content) / 2` (center) or `box - content`
+   * (right), so the inline-axis math needs the same reference width the
+   * caret renderer uses (`lineStartX(line, boxWidth)`). Using the content
+   * size collapses the centering offset to zero and the click maps to the
+   * wrong glyph.
+   */
+  containerInlineSize: number;
 }
 
 /**
@@ -45,7 +57,7 @@ export function screenPosToPMPos(opts: ScreenPosToPMPosOptions): number {
     x: physicalX,
     y: physicalY,
     writingMode: layout.writingMode,
-    containerInlineSize: layout.inlineSize,
+    containerInlineSize: opts.containerInlineSize,
   });
   const localInline = logical.inlineStart;
   const localBlock = logical.blockStart;
@@ -77,6 +89,6 @@ export function screenPosToPMPos(opts: ScreenPosToPMPosOptions): number {
   return locatePMPosAtInline({
     line,
     targetInlineStart: localInline,
-    containerInlineSize: layout.inlineSize,
+    containerInlineSize: opts.containerInlineSize,
   });
 }

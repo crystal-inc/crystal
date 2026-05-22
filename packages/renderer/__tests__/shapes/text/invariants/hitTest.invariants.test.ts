@@ -31,6 +31,7 @@ describe('screenPosToPMPos — invariants', () => {
         layout,
         hostRect: HOST,
         scale: 1,
+        containerInlineSize: HOST.width,
       });
       return Number.isFinite(pos) && pos >= 0;
     },
@@ -48,6 +49,7 @@ describe('screenPosToPMPos — invariants', () => {
         layout,
         hostRect: HOST,
         scale: 1,
+        containerInlineSize: HOST.width,
       });
       return pos === last.pmEnd;
     },
@@ -69,6 +71,7 @@ describe('screenPosToPMPos — invariants', () => {
         layout,
         hostRect: HOST,
         scale,
+        containerInlineSize: HOST.width,
       });
       const b = screenPosToPMPos({
         screenX: HOST.left,
@@ -76,6 +79,7 @@ describe('screenPosToPMPos — invariants', () => {
         layout,
         hostRect: HOST,
         scale: 1,
+        containerInlineSize: HOST.width,
       });
       return a === b;
     },
@@ -95,6 +99,7 @@ describe('screenPosToPMPos — invariants', () => {
           layout,
           hostRect: HOST,
           scale,
+          containerInlineSize: HOST.width,
         });
         return Number.isFinite(pos) && pos >= 0;
       } catch {
@@ -127,7 +132,7 @@ describe('screenPosToPMPos / mapPMPosToLayout — round-trip', () => {
           const caret = mapPMPosToLayout({
             pmPos: p,
             layout,
-            containerInlineSize: layout.inlineSize,
+            containerInlineSize: hostRect.width,
             storedMarks: null,
           });
           // Project the caret to a screen coord — vertically mid-line so
@@ -140,6 +145,7 @@ describe('screenPosToPMPos / mapPMPosToLayout — round-trip', () => {
             layout,
             hostRect,
             scale: 1,
+            containerInlineSize: hostRect.width,
           });
           if (Math.abs(recovered - p) > 1) return false;
         }
