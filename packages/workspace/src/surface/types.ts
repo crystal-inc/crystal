@@ -12,7 +12,7 @@
  *   plus a lifecycle `signal` that fires when the workspace exits.
  */
 import type { BaseNode, NodeId } from '@repo/engine/nodes';
-import type { Bounds } from '@repo/engine/geometry';
+import type { Bounds, FitBoundsOptions } from '@repo/engine/geometry';
 import type { UserId } from '@repo/workspace';
 
 // ── Subscriptions ───────────────────────────────────────────────
@@ -179,13 +179,7 @@ export interface WorkspaceActions {
 }
 
 // ── Controls (session-state mutators, per-user, non-collaborative) ─
-export interface FocusBoundsOptions {
-  /** Fraction of canvas the bounds should occupy. Default 0.8. */
-  fillRatio?: number;
-  /** Maximum scale; default 2. */
-  maxScale?: number;
-  /** Minimum scale; default 0.05. */
-  minScale?: number;
+export interface FocusBoundsOptions extends FitBoundsOptions {
   /** Animation duration in milliseconds; default 200. */
   durationMs?: number;
 }
