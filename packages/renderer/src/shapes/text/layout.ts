@@ -132,6 +132,10 @@ export function layoutTextDoc(fragment: Y.XmlFragment, options: LayoutOptions): 
         isTruncated: false,
         pmStart,
         pmEnd,
+        blockStart: 0,
+        inlineSize: lineWidth,
+        blockSize: lineHeight,
+        direction: 'ltr' as const,
       });
     }
 
@@ -151,6 +155,7 @@ export function layoutTextDoc(fragment: Y.XmlFragment, options: LayoutOptions): 
   for (const line of lines) {
     cursorY += line.spacingAbove;
     line.y = cursorY;
+    line.blockStart = cursorY;
     cursorY += line.height;
   }
 
@@ -179,6 +184,9 @@ export function layoutTextDoc(fragment: Y.XmlFragment, options: LayoutOptions): 
     width: maxLineWidth,
     height: totalHeight,
     truncated: truncationResult.truncated,
+    writingMode: 'horizontal-tb' as const,
+    inlineSize: maxLineWidth,
+    blockSize: totalHeight,
   };
 }
 

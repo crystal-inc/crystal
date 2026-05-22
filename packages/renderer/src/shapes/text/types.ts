@@ -1,3 +1,6 @@
+export type WritingMode = 'horizontal-tb'; // future: | 'vertical-rl' | 'vertical-lr'
+export type Direction = 'ltr'; // future: | 'rtl' | 'auto'
+
 // Value unions mirror the engine schema marks. Defined here so the layout
 // pipeline doesn't have to import the PM schema module just for the type
 // definitions — the schema module re-exports the same shapes.
@@ -61,6 +64,13 @@ export interface LayoutRun {
    * by the wrap pass.
    */
   pmEnd: number;
+  inlineSize: number;
+  blockSize: number;
+  glyphAdvances: readonly number[];
+  graphemeToCodeUnit: readonly number[];
+  sourceText: string;
+  graphemeToSourceCodeUnit: readonly number[];
+  direction: Direction;
 }
 
 /**
@@ -107,6 +117,10 @@ export interface LayoutLine {
    * (exclusive). For empty lines, equals `pmStart`.
    */
   pmEnd: number;
+  blockStart: number;
+  inlineSize: number;
+  blockSize: number;
+  direction: Direction;
 }
 
 export interface LayoutResult {
@@ -117,6 +131,9 @@ export interface LayoutResult {
   height: number;
   /** True if any line was truncated or sliced. */
   truncated: boolean;
+  writingMode: WritingMode;
+  inlineSize: number;
+  blockSize: number;
 }
 
 /**
