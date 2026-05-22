@@ -16,6 +16,7 @@ import {
   type SelectionRect,
 } from '@repo/renderer/shapes/text/selectionRects';
 import { screenPosToPMPos } from '@repo/renderer/shapes/text/hitTest';
+import { env } from '@/env';
 
 /**
  * PM view-plugin that paints the caret and the selection range as DOM
@@ -397,14 +398,28 @@ class SelectionDecorationView {
     }
 
     const { text, transform } = node.components;
-    const layout = layoutTextDoc(text.doc, {
-      boxWidth: transform.width,
-      boxHeight: transform.height,
-      autoResize: text.autoResize,
-      verticalAlign: text.verticalAlign,
-      textTruncation: text.textTruncation,
-      maxLines: text.maxLines,
-    });
+    let layout: LayoutResult;
+    try {
+      layout = layoutTextDoc(text.doc, {
+        boxWidth: transform.width,
+        boxHeight: transform.height,
+        autoResize: text.autoResize,
+        verticalAlign: text.verticalAlign,
+        textTruncation: text.textTruncation,
+        maxLines: text.maxLines,
+      });
+    } catch (err) {
+      // Containment boundary: a malformed fragment, NaN dimensions, or mark
+      // schema mismatch must not bubble up through PM's update cycle. Clear
+      // the overlay so the previous caret/selection paint doesn't linger
+      // over stale geometry, dev-warn so the failure is visible, then bail.
+      if (env.MODE !== 'production') {
+        // eslint-disable-next-line no-console
+        console.warn('[selectionDecoration] layoutTextDoc failed:', err);
+      }
+      this.overlay.replaceChildren();
+      return;
+    }
 
     this.overlay.replaceChildren();
 
