@@ -309,19 +309,30 @@ function buildRunsFromGlyphs(
     const lastGlyph = sliced[sliced.length - 1]!;
     const lastCharEndIndex = lastGlyph.charIndex + lastGlyph.text.length;
     setFont(ctx, source);
-    // Build per-grapheme cumulative advances. One measureText call per
-    // grapheme — for typical runs (≤100 graphemes) the cost is microseconds.
-    // The last advance becomes the run's inlineSize, guaranteeing
-    // agreement between glyphAdvances[last] and inlineSize.
+    // Build per-grapheme cumulative advances incrementally — measure each
+    // grapheme's segment in isolation and accumulate. O(G) measureText calls
+    // total instead of the O(G²) cost of slicing `text.slice(0, end)` per
+    // grapheme.
+    //
+    // Trade-off: incremental segment measurement loses kerning between
+    // graphemes. Canvas2D's `measureText("AV")` is NOT equal to
+    // `measureText("A") + measureText("V")` for kerned pairs. For our v1
+    // canvas fallback this is acceptable — Latin proportional kerning is
+    // sub-pixel and we already accept similar discrepancies elsewhere in the
+    // layout pipeline. A proper fix would use a shaping engine (HarfBuzz)
+    // that returns per-glyph advances directly.
     const graphemeStarts = graphemeBoundaries(text);
     const glyphAdvances: number[] = [];
+    let prev = 0;
+    let cumWidth = 0;
     for (let g = 0; g < graphemeStarts.length; g++) {
       const end = g + 1 < graphemeStarts.length
         ? graphemeStarts[g + 1]!
         : text.length;
-      const slice = text.slice(0, end);
-      const advance = ctx.measureText(slice).width + g * source.letterSpacing;
-      glyphAdvances.push(advance);
+      const segWidth = ctx.measureText(text.slice(prev, end)).width;
+      cumWidth += segWidth + (g > 0 ? source.letterSpacing : 0);
+      glyphAdvances.push(cumWidth);
+      prev = end;
     }
     const measuredWidth = graphemeStarts.length === 0
       ? 0
