@@ -2,7 +2,30 @@ import { hasComponent } from '@repo/engine/nodes';
 import type { EngineContext } from '../core/EnginePlugin';
 import type { EngineSystem } from './SystemLayer';
 import { layoutTextDoc } from '../shapes/text/layout';
-import type { LayoutOptions } from '../shapes/text/types';
+import { logicalToPhysical } from '../shapes/text/logicalToPhysical';
+import type { LayoutOptions, LayoutResult } from '../shapes/text/types';
+
+/**
+ * Resolve a logical (inline-size, block-size) pair to a physical (width, height)
+ * pair through `logicalToPhysical`. For horizontal-tb + ltr this is the identity
+ * map; the indirection exists so vertical / RTL writing modes land here when we
+ * implement them — auto-resize never branches on `writingMode` directly.
+ */
+function logicalSizeToPhysicalSize(
+  inlineSize: number,
+  blockSize: number,
+  writingMode: LayoutResult['writingMode'],
+): { width: number; height: number } {
+  const rect = logicalToPhysical({
+    inlineStart: 0,
+    blockStart: 0,
+    inlineSize,
+    blockSize,
+    writingMode,
+    containerInlineSize: inlineSize,
+  });
+  return { width: rect.width, height: rect.height };
+}
 
 /**
  * Writes measured text content dimensions back to the node's transform
@@ -83,22 +106,40 @@ export class TextAutoResizeSystem implements EngineSystem {
       // shouldn't persist past exit-editing anyway.
       const lineBlockSize = layout.lines.length > 0 ? layout.lines[0]!.blockSize : 16 * 1.2;
 
-      // Map logical-axis sizes to the node transform's physical width/height.
-      // For the current horizontal-tb + ltr writing mode this is the identity
-      // (inlineSize → width, blockSize → height). Future vertical writing modes
-      // will need to swap; route through `logicalToPhysical` when added.
+      // Map logical-axis sizes to the node transform's physical width/height
+      // through `logicalToPhysical`. For horizontal-tb + ltr this is the
+      // identity (inlineSize → width, blockSize → height); future vertical /
+      // RTL writing modes branch inside the translator without touching this
+      // call site.
       let newWidth = transform.width;
       let newHeight = transform.height;
 
       if (mode === 'auto-both') {
-        newWidth = layout.inlineSize;
-        newHeight = layout.blockSize;
+        const physical = logicalSizeToPhysicalSize(
+          layout.inlineSize,
+          layout.blockSize,
+          layout.writingMode,
+        );
+        newWidth = physical.width;
+        newHeight = physical.height;
       } else if (mode === 'auto-height') {
+        // 'auto-height' keeps the transform's existing inline-axis (width)
+        // and only adopts the layout's block-axis (height).
+        const physical = logicalSizeToPhysicalSize(
+          transform.width,
+          layout.blockSize,
+          layout.writingMode,
+        );
         newWidth = transform.width;
-        newHeight = layout.blockSize;
+        newHeight = physical.height;
       } else if (mode === 'auto-width') {
-        newWidth = layout.inlineSize;
-        newHeight = lineBlockSize;
+        const physical = logicalSizeToPhysicalSize(
+          layout.inlineSize,
+          lineBlockSize,
+          layout.writingMode,
+        );
+        newWidth = physical.width;
+        newHeight = physical.height;
       }
 
       // Pixel-round before writing so text auto-resize matches the gesture
