@@ -163,6 +163,35 @@ describe('expandSelectionToWord — edge cases', () => {
   });
 });
 
+describe('expandSelectionToWord — CJK (known limitation)', () => {
+  it('CJK text (Japanese/Chinese): selects contiguous run as one "word"', () => {
+    // Without ICU word segmentation, \p{L}\p{N}_ regex treats all CJK as word
+    // chars. Double-clicking inside "こんにちは世界" should select the entire
+    // CJK run since there are no spaces between glyphs. This is a known
+    // limitation — proper CJK word segmentation needs Intl.Segmenter with
+    // granularity: 'word'.
+    const layout = layoutTextDoc(makeFragmentFromPlainText('こんにちは世界'), NO_WRAP_OPTS);
+    const run = layout.lines[0]!.runs[0]!;
+    const { from, to } = expandSelectionToWord({ pmPos: run.pmStart + 2, layout });
+    expect(from).toBe(run.pmStart);
+    expect(to).toBe(run.pmEnd);
+  });
+
+  it('mixed Latin + CJK: no script-boundary stop, selects full contiguous run', () => {
+    // For "hello世界" — clicking inside "hello" selects the full Latin+CJK run
+    // because all chars match \p{L}. The current regex doesn't distinguish
+    // scripts. This test pins the current behavior; a future Intl.Segmenter
+    // upgrade would split at the script boundary — verify intent before
+    // flipping this assertion.
+    const layout = layoutTextDoc(makeFragmentFromPlainText('hello世界'), NO_WRAP_OPTS);
+    const run = layout.lines[0]!.runs[0]!;
+    const { from, to } = expandSelectionToWord({ pmPos: run.pmStart + 2, layout });
+    // Current: selects entire "hello世界" because all chars are \p{L}.
+    expect(from).toBe(run.pmStart);
+    expect(to).toBe(run.pmEnd);
+  });
+});
+
 describe('expandSelectionToParagraph — edge cases', () => {
   it('single-line paragraph returns (line.pmStart, line.pmEnd)', () => {
     const layout = layoutTextDoc(makeFragmentFromPlainText('hello'), NO_WRAP_OPTS);
