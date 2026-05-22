@@ -14,7 +14,7 @@ import { useSceneStore, requireGraph } from '@/features/editor/core/stores/scene
 import { useEditingStore } from '@/features/editor/core/stores/editing';
 import { useViewportStore } from '@/features/editor/core/stores/viewport';
 import { getActiveTextEditingContext } from '@/features/text-editor/activeContext';
-import { textSchema } from '@repo/engine/nodes/text/schema';
+import { textSchema } from '@repo/engine/nodes';
 import { wrapInList } from 'prosemirror-schema-list';
 import { TextSelection } from 'prosemirror-state';
 import type { EditorView } from 'prosemirror-view';
