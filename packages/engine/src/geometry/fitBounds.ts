@@ -14,8 +14,11 @@ export function fitBoundsToViewport(
   options: FitBoundsOptions = {},
 ): ViewportState {
   const { fillRatio = 0.8, maxScale = 2, minScale = 0.05 } = options;
-  const w = Math.max(bounds.width, 1);
-  const h = Math.max(bounds.height, 1);
+  // Guard divisions below; degenerate axes fall back to a tiny epsilon so
+  // `maxScale` remains the only upper cap (callers can still zoom-in fully).
+  const EPSILON = 1e-6;
+  const w = bounds.width > EPSILON ? bounds.width : EPSILON;
+  const h = bounds.height > EPSILON ? bounds.height : EPSILON;
   const scaleX = (screen.width * fillRatio) / w;
   const scaleY = (screen.height * fillRatio) / h;
   const scale = Math.max(minScale, Math.min(maxScale, Math.min(scaleX, scaleY)));
