@@ -138,6 +138,7 @@ export class CanvasEngine {
     canvas.addEventListener('pointermove', this.onPointer);
     canvas.addEventListener('pointerup', this.onPointerUp);
     canvas.addEventListener('pointercancel', this.onPointerUp);
+    canvas.addEventListener('pointerleave', this.onPointerLeave);
 
     // Initial full render
     this.dirtyTracker.markAll();
@@ -158,6 +159,15 @@ export class CanvasEngine {
     const canvas = this.app!.canvas;
     if (canvas.hasPointerCapture(e.pointerId)) {
       canvas.releasePointerCapture(e.pointerId);
+    }
+  };
+
+  private onPointerLeave = (): void => {
+    // Clear hover whenever the cursor leaves the canvas — the renderer would
+    // otherwise keep the last outline visible after the user moved away.
+    const state = this.context?.state;
+    if (state && state.getSelection().hoveredId !== null) {
+      state.setHovered(null);
     }
   };
 
@@ -215,6 +225,7 @@ export class CanvasEngine {
       canvas.removeEventListener('pointermove', this.onPointer);
       canvas.removeEventListener('pointerup', this.onPointerUp);
       canvas.removeEventListener('pointercancel', this.onPointerUp);
+      canvas.removeEventListener('pointerleave', this.onPointerLeave);
     }
 
     // Disconnect our resize observer BEFORE destroying containers.
