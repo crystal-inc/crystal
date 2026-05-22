@@ -112,8 +112,10 @@ export function getNodeVisualBounds(graph: SceneGraphLike, id: string): Bounds {
 
 /**
  * World-space bounding box that encloses every node in `ids`. Missing nodes
- * (and zero-bounds entries) are skipped. Returns `null` when no id resolves
- * to a node with non-degenerate bounds.
+ * and 0×0 entries are skipped (a zero-area node has no position contribution);
+ * zero-width or zero-height entries (lines, single-axis paths) are kept so
+ * their endpoints participate in the union. Returns `null` when no id
+ * contributes any bounds.
  */
 export function getUnionWorldBounds(
   graph: SceneGraphLike,
