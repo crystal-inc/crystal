@@ -1,4 +1,5 @@
 import type { LetterSpacingValue, LineHeightValue } from './types';
+import { graphemeBoundaries } from './graphemeBoundaries';
 
 /**
  * Typographic-default multiplier applied when lineHeight is `{ unit: 'auto' }`.
@@ -100,7 +101,14 @@ export function getMeasureContext(): MeasureContext {
 /**
  * Measure the advance width of a string, optionally with letter-spacing
  * distributed between glyphs. Canvas's `measureText` doesn't include CSS
- * letter-spacing, so we add it manually as `(glyphCount - 1) * letterSpacing`.
+ * letter-spacing, so we add it manually as `(graphemeCount - 1) * letterSpacing`.
+ *
+ * The gap count is grapheme-based (not code-unit-based) to stay consistent
+ * with `buildRunsFromGlyphs` in `wrap.ts`, which accumulates one letterSpacing
+ * gap per grapheme boundary it crosses. For surrogate pairs / combining marks
+ * (e.g. `"a😀b"` = 3 graphemes / 4 code units) the two would otherwise disagree
+ * by `Δ * letterSpacing`, so wrap-fit and truncation math would diverge from
+ * the final `inlineSize` baked into each LayoutRun.
  */
 export function measureRunWidth(
   ctx: MeasureContext,
@@ -110,5 +118,6 @@ export function measureRunWidth(
   if (text.length === 0) return 0;
   const base = ctx.measureText(text).width;
   if (letterSpacing === 0) return base;
-  return base + Math.max(0, text.length - 1) * letterSpacing;
+  const graphemeCount = graphemeBoundaries(text).length;
+  return base + Math.max(0, graphemeCount - 1) * letterSpacing;
 }
