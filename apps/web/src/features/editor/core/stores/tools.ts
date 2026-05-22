@@ -1,6 +1,7 @@
 import { create } from 'zustand';
 import type { BaseNode } from '@repo/engine/nodes';
 import type { ToolId } from '@/features/editor/core/types/tools';
+import { useSelectionStore } from './selection';
 
 export interface PendingImage {
   src: string;
@@ -35,14 +36,19 @@ export const useToolStore = create<ToolState>((set) => ({
   },
   pendingDrop: null,
 
-  setTool: (tool) => set({ activeTool: tool, pendingDrop: null }),
+  setTool: (tool) => {
+    if (tool !== 'move') useSelectionStore.getState().setHovered(null);
+    set({ activeTool: tool, pendingDrop: null });
+  },
 
-  setSubTool: (tool, subTool) =>
+  setSubTool: (tool, subTool) => {
+    if (tool !== 'move') useSelectionStore.getState().setHovered(null);
     set((state) => ({
       activeTool: tool,
       activeSubTools: { ...state.activeSubTools, [tool]: subTool },
       pendingDrop: null,
-    })),
+    }));
+  },
 
   setPendingDrop: (drop) => set({ pendingDrop: drop }),
 }));
