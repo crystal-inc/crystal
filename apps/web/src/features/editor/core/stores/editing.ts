@@ -3,6 +3,8 @@ import type { SceneGraph, WorkspaceDoc } from '@repo/workspace';
 import { maybeCleanupNode } from '@repo/engine/operations';
 import { getCurrentDoc } from '@/features/editor/core/engine/currentDoc';
 import { useSceneStore } from '@/features/editor/core/stores/scene';
+import { captureSelectionSnapshot } from '@/features/editor/core/workspace/captureSelection';
+import { atomicWithPreSelectionSnapshot } from '@/features/editor/core/workspace/atomicWithPreSelectionSnapshot';
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -34,27 +36,6 @@ import { useSceneStore } from '@/features/editor/core/stores/scene';
  */
 let pendingCleanup: { nodeId: string; graph: SceneGraph; doc: WorkspaceDoc } | null = null;
 
-/**
- * Run the universal cleanup primitive on the node that just exited editing.
- * Wrapped in `doc.atomic` so Cmd+Z restores the removed node. Trigger-site
- * discipline: this runs once, after `set(...)` cleared the editing state and
- * React unmounted the PM EditorView; the PM observer is no longer attached
- * by the time we touch the fragment.
- */
-function cleanupExitedNode(ctx: { nodeId: string; graph: SceneGraph; doc: WorkspaceDoc }): void {
-  // doc.atomic returns a Promise; without .catch a failed cleanup surfaces
-  // as an unhandled rejection (silent in some runtimes, fatal in others).
-  // Cleanup failure is recoverable — the empty node stays in the graph, no
-  // worse than no-op — so we log and move on rather than block exit-editing.
-  void ctx.doc
-    .atomic('Delete empty text', () => {
-      maybeCleanupNode(ctx.graph, ctx.nodeId);
-    })
-    .catch((error) => {
-      console.error('Failed to clean up exited editing node.', error);
-    });
-}
-
 // ---------------------------------------------------------------------------
 // Store
 // ---------------------------------------------------------------------------
@@ -65,50 +46,135 @@ interface EditingStoreState {
   selectionStart: number | null;
   selectionEnd: number | null;
 
+  /**
+   * User-driven entry into text editing for `nodeId`. Wraps the live
+   * Zustand flip in an atomic that writes the same target into the doc's
+   * per-client `yEditingSessions` slot — that write is what gives Y.UndoManager
+   * a stack item to undo. The stack item's selection sidecar is overridden
+   * with the PRE-enter state so cmd+z lands back in "no editing".
+   */
   enterEditing: (nodeId: string) => void;
+  /**
+   * User-driven exit of text editing. Sync flips Zustand (so React unmounts
+   * the PM EditorView and its observer detaches BEFORE we touch the Y.Doc
+   * fragment), then microtask-queues a combined atomic that clears the
+   * editingSession slot AND runs the universal empty-node cleanup.
+   * Combined into a single stack item so cmd+z restores the node and the
+   * editing-session in one step (matching Figma's "undo delete → back in
+   * editing" UX).
+   */
   exitEditing: () => void;
+  /**
+   * Internal exit path for code that does NOT want an undo entry. Used by:
+   *   - `usePageChangeExitEditing` — page switch already changes the active
+   *     page; undoing a "page-switch exit" would re-enter editing on a
+   *     non-active page, which has no sensible UX.
+   *   - `selectionPruning` — the externally-driven node removal that
+   *     triggered it already owns the undo entry; a separate "Exit editing"
+   *     entry stacked on top would just create undo noise.
+   *
+   * Writes through `setLocalEditingNodeIdSilently` so the Y.Doc slot stays
+   * in sync with Zustand (multiplayer remote-user awareness) without
+   * producing a tracked Yjs transaction.
+   */
+  exitEditingSilently: () => void;
   updateCursor: (pos: number, selStart: number | null, selEnd: number | null) => void;
+  /**
+   * Direct Zustand setter used by the `yEditingSessions` → Zustand bridge.
+   * The bridge subscribes to the Y.Map and forwards changes here so undo /
+   * redo / remote multiplayer writes flow into the live store without
+   * re-entering the atomic-wrapping `enterEditing` / `exitEditing` paths
+   * (which would create new stack items and recurse).
+   *
+   * Prefix `_` marks "internal — not part of the public store contract".
+   * Components must use `enterEditing` / `exitEditing` instead.
+   */
+  _setNodeIdFromYjs: (nodeId: string | null) => void;
 }
 
-export const useEditingStore = create<EditingStoreState>((set) => ({
+export const useEditingStore = create<EditingStoreState>((set, get) => ({
   nodeId: null,
   cursorPos: 0,
   selectionStart: null,
   selectionEnd: null,
 
   enterEditing: (nodeId) => {
-    // Capture the page graph + workspace doc the editing session belongs to.
-    // If either is missing (rare — bootstrap window) skip — there's nothing
-    // to clean up against either way.
     const graph = useSceneStore.getState().graph;
     const doc = getCurrentDoc();
-    pendingCleanup = graph && doc ? { nodeId, graph, doc } : null;
+    // Bootstrap / disconnected edge case — no doc means no atomic-tracked
+    // edit history available. Fall back to a plain Zustand flip so the
+    // canvas can still enter editing; the missing undo coverage is the
+    // cost of editing pre-bootstrap.
+    if (!doc || !graph) {
+      pendingCleanup = null;
+      set({ nodeId, cursorPos: 0, selectionStart: null, selectionEnd: null });
+      return;
+    }
+
+    // Capture BEFORE the sync flip so the snapshot reflects the pre-enter
+    // state (selection on the text node, editing.nodeId still null). On
+    // undo, the sidecar restores this state — i.e. exits editing.
+    const preState = captureSelectionSnapshot();
+    pendingCleanup = { nodeId, graph, doc };
     set({ nodeId, cursorPos: 0, selectionStart: null, selectionEnd: null });
+
+    void atomicWithPreSelectionSnapshot(doc, 'Enter editing', preState, () => {
+      doc.setLocalEditingNodeId(nodeId);
+    }).catch((error) => {
+      console.error('[editing] enterEditing atomic failed', error);
+    });
   },
 
   exitEditing: () => {
-    // Defer cleanup by one microtask so the synchronous `set(...)` below can
-    // flush React updates (ActiveTextEditor unmounts → PM EditorView destroys
-    // → Y.XmlFragment observer detaches) BEFORE we remove the fragment from
-    // the scene graph. Without the defer, the PM observer would briefly see a
-    // torn fragment between `removeNode` and the React effect cleanup.
-    //
-    // TODO(last-used-text-style): this is the capture site for the
-    // "next new text inherits the last edited text's style" feature.
-    // Before the cleanup microtask fires, snapshot the exiting node's
-    // `components.text` + first paragraph attrs + first inline-run marks
-    // into a `TextPreset` and stash it in a session store. The text-tool
-    // creation path then reads that snapshot ahead of DEFAULT_TEXT_PRESET.
-    // See the matching TODO on DEFAULT_TEXT_PRESET in
-    // `packages/engine/src/nodes/presets.ts` for the consumer side.
     const ctx = pendingCleanup;
     pendingCleanup = null;
-    set({ nodeId: null, cursorPos: 0, selectionStart: null, selectionEnd: null });
-    if (ctx) {
-      queueMicrotask(() => cleanupExitedNode(ctx));
+
+    const doc = getCurrentDoc();
+    // No active editing session OR no doc — just clear local state.
+    if (!ctx || !doc) {
+      set({ nodeId: null, cursorPos: 0, selectionStart: null, selectionEnd: null });
+      return;
     }
+
+    // Capture editing-on-T as the pre-state so cmd+z lands back on T with
+    // editing re-entered (Figma-style undo of a delete-empty-text).
+    const preState = captureSelectionSnapshot();
+
+    // Sync-flip so the PM EditorView React effect unmounts and the
+    // y-prosemirror observer detaches before we mutate the fragment in
+    // the microtask atomic below. Without this gap, the observer would
+    // briefly see a half-removed fragment.
+    set({ nodeId: null, cursorPos: 0, selectionStart: null, selectionEnd: null });
+
+    queueMicrotask(() => {
+      void atomicWithPreSelectionSnapshot(doc, 'Exit editing', preState, () => {
+        doc.setLocalEditingNodeId(null);
+        maybeCleanupNode(ctx.graph, ctx.nodeId);
+      }).catch((error) => {
+        console.error('[editing] exitEditing atomic failed', error);
+      });
+    });
+  },
+
+  exitEditingSilently: () => {
+    pendingCleanup = null;
+    const doc = getCurrentDoc();
+    doc?.setLocalEditingNodeIdSilently(null);
+    set({ nodeId: null, cursorPos: 0, selectionStart: null, selectionEnd: null });
   },
 
   updateCursor: (cursorPos, selectionStart, selectionEnd) =>
     set({ cursorPos, selectionStart, selectionEnd }),
+
+  _setNodeIdFromYjs: (nodeId) => {
+    // Short-circuit when state is already consistent — avoids spurious
+    // Zustand notifications when our own atomic write reflects back through
+    // the Y observer (we already sync-flipped before the atomic).
+    if (get().nodeId === nodeId) return;
+    if (nodeId === null) {
+      set({ nodeId: null, cursorPos: 0, selectionStart: null, selectionEnd: null });
+    } else {
+      set({ nodeId, cursorPos: 0, selectionStart: null, selectionEnd: null });
+    }
+  },
 }));

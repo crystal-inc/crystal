@@ -33,6 +33,12 @@ class FakeDoc {
   subscribePages(_cb: () => void): () => void {
     return () => {};
   }
+  subscribeEditingSessions(_cb: () => void): () => void {
+    return () => {};
+  }
+  getLocalEditingNodeId(): string | null {
+    return null;
+  }
   async destroy() {
     this.destroyed = true;
   }
