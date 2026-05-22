@@ -16,13 +16,16 @@ export interface InstallPreviewConsumerOptions {
 }
 
 export function installPreviewConsumer(opts: InstallPreviewConsumerOptions): void {
-  // Bridge payloads → ghost ops in LocalScene
+  // Bridge payloads → ghost ops in LocalScene. Validate BEFORE touching
+  // LocalScene — a malformed write, an in-progress status push, or a stray
+  // tombstone must not nuke a live preview the user hasn't acted on yet.
   const offKeyed = opts.presence.subscribeKeyed(opts.keyPattern, (_userId, _key, payload) => {
-    opts.localScene.setEnabled(true);   // restore visibility for new suggestion
-    opts.localScene.clear();
     if (payload == null) return;
     const parsed = payload as PreviewPayload;
     if (!Array.isArray(parsed.ops)) return;
+
+    opts.localScene.setEnabled(true);   // restore visibility for new suggestion
+    opts.localScene.clear();
     for (const op of parsed.ops) {
       try {
         applyOpToLocalScene(op, opts.localScene, opts.sceneGraph);

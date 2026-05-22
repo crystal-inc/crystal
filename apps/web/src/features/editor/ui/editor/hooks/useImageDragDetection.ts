@@ -7,7 +7,7 @@
  * drop target div (`onDragEnter`, `onDragLeave`, `onDrop`).
  */
 
-import { useRef, useState, type DragEvent as ReactDragEvent } from 'react';
+import { useMemo, useRef, useState, type DragEvent as ReactDragEvent } from 'react';
 import { isImageMime, isSvgFile } from '@repo/shared';
 
 interface ImageDragHandlers {
@@ -35,7 +35,10 @@ export function useImageDragDetection(): {
     });
   }
 
-  const handlers: ImageDragHandlers = {
+  // Stable handlers reference — spreading a fresh object onto JSX every
+  // render would defeat memoization in consumers that depend on prop
+  // identity. State updates flow through setState/useRef, not handler refs.
+  const handlers = useMemo<ImageDragHandlers>(() => ({
     onDragEnter(e) {
       if (!hasImageFile(e)) return;
       dragDepth.current += 1;
@@ -49,7 +52,7 @@ export function useImageDragDetection(): {
       dragDepth.current = 0;
       setIsDraggingImage(false);
     },
-  };
+  }), []);
 
   return { isDraggingImage, handlers };
 }

@@ -2,7 +2,7 @@ import type { SceneGraphLike } from '../scene/SceneGraphLike';
 import type { BaseNode } from '../nodes/types';
 import { createNode } from '../nodes/factory';
 import { deepCloneSubtree, isComponentSetVariant } from '../scene/componentHelpers';
-import { getWorldTransform, getParentWorldOffset } from '../geometry';
+import { getWorldTransform } from '../geometry';
 
 /**
  * Duplicate one or more nodes in the scene.
@@ -14,25 +14,30 @@ import { getWorldTransform, getParentWorldOffset } from '../geometry';
  *  - Otherwise deep-clone the subtree with regenerated ids and add the
  *    clones to the same parent as the source.
  *
- * Returns the new root ids in input order. Source ids that don't exist
- * are silently skipped.
+ * Returns an array index-aligned with `nodeIds`: each slot holds the new
+ * root id, or `null` when the source was missing / the duplication failed.
+ * Callers that need a primary-id lookup can rely on positional alignment.
  *
  * Does NOT wrap in any atomic transaction — callers are responsible for
  * grouping mutations into a single undo entry if desired.
  */
-export function duplicateNodes(graph: SceneGraphLike, nodeIds: readonly string[]): string[] {
-  const newRootIds: string[] = [];
+export function duplicateNodes(
+  graph: SceneGraphLike,
+  nodeIds: readonly string[],
+): (string | null)[] {
+  const result: (string | null)[] = [];
   for (const id of nodeIds) {
     const source = graph.getNode(id);
-    if (!source) continue;
-
+    if (!source) {
+      result.push(null);
+      continue;
+    }
     const newRootId = isComponentSetVariant(graph, source)
       ? duplicateVariantAsInstance(graph, source)
       : duplicateGeneric(graph, source);
-
-    if (newRootId) newRootIds.push(newRootId);
+    result.push(newRootId);
   }
-  return newRootIds;
+  return result;
 }
 
 function duplicateVariantAsInstance(graph: SceneGraphLike, variant: BaseNode): string | null {
@@ -43,20 +48,23 @@ function duplicateVariantAsInstance(graph: SceneGraphLike, variant: BaseNode): s
 
   // Variant's local transform is relative to its ComponentSet, but the new
   // instance is parented as a sibling of the ComponentSet — a different
-  // coordinate space. Convert the variant's world position into the target
-  // parent's space so the instance appears at the source variant's world
-  // position (mirrors `moveNodePreservingWorldPosition` semantics).
+  // coordinate space. Use the variant's world transform end-to-end (position
+  // AND rotation), then subtract the target parent's world offset / rotation
+  // so the instance lands at the same on-screen pose as the source variant.
+  // Mirrors `moveNodePreservingWorldPosition` semantics.
   const variantWorld = getWorldTransform(graph, variant.id);
-  const targetParentOffset = getParentWorldOffset(graph, targetParentId);
+  const targetParentWorld = targetParentId
+    ? getWorldTransform(graph, targetParentId)
+    : { x: 0, y: 0, rotation: 0 };
 
   const t = variant.components.transform;
   const instance = createNode('frame', {
     transform: {
-      x: variantWorld.x - targetParentOffset.x,
-      y: variantWorld.y - targetParentOffset.y,
+      x: variantWorld.x - targetParentWorld.x,
+      y: variantWorld.y - targetParentWorld.y,
       width: t.width,
       height: t.height,
-      rotation: t.rotation,
+      rotation: variantWorld.rotation - targetParentWorld.rotation,
     },
     instance: { mainComponentId: setId, activeVariantId: variant.id },
   });

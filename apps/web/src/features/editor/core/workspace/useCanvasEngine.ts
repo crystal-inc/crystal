@@ -38,6 +38,10 @@ export function useCanvasEngine(containerRef: RefObject<HTMLDivElement | null>):
       let installedGraph: unknown = null;
 
       function reconcile(): void {
+        // Fast-return when the graph identity hasn't changed — the scene
+        // store fires for any field change (selection version, page id, …),
+        // not just graph swaps. Without this guard we'd tear down + reinstall
+        // the consumer on every unrelated store update.
         const sceneGraph = useSceneStore.getState().graph;
         if (sceneGraph === installedGraph && previewCtrl && sceneGraph !== null) return;
         previewCtrl?.abort();

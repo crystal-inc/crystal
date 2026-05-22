@@ -157,14 +157,17 @@ describe('duplicateNodes', () => {
     expect(graph.getChildIds(set.id)[0]).toBe(variant.id);
   });
 
-  it('silently skips missing source ids and returns only successful duplicates', () => {
+  it('returns slots index-aligned with input: null for missing sources, new id for successful clones', () => {
     const graph = createStandaloneSceneGraph();
     const rect = createNode('rect', { transform: { x: 200, y: 75, width: 50, height: 50 } });
     graph.addNode(rect);
 
     const result = duplicateNodes(graph, ['does-not-exist', rect.id, 'also-missing']);
-    expect(result).toHaveLength(1);
-    expect(result[0]).not.toBe(rect.id);
+    expect(result).toHaveLength(3);
+    expect(result[0]).toBeNull();
+    expect(result[1]).not.toBeNull();
+    expect(result[1]).not.toBe(rect.id);
+    expect(result[2]).toBeNull();
   });
 
   it('deep-clone preserves child→parent relationships under new ids', () => {
