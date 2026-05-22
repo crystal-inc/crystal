@@ -18,12 +18,28 @@ export interface ScreenPosToPMPosOptions {
   scale: number;
 }
 
-export function screenPosToPMPos(opts: ScreenPosToPMPosOptions): number {
-  const { screenX, screenY, layout, hostRect } = opts;
-  const safeScale = opts.scale > 0 ? opts.scale : 1;
+/**
+ * Replace non-finite (NaN / ±Infinity) numbers with `fallback`. The hit-test
+ * pipeline reads coords from DOM `getBoundingClientRect` and pointer events —
+ * both can momentarily report NaN in degenerate browser states (display:none,
+ * detached node, race during teardown). Without sanitising at the boundary, a
+ * NaN propagates through every subtraction/division and lands as a NaN PM
+ * position — which PM treats as document-start, silently snapping the caret.
+ */
+function finiteOr(value: number, fallback: number): number {
+  return Number.isFinite(value) ? value : fallback;
+}
 
-  const physicalX = (screenX - hostRect.left) / safeScale;
-  const physicalY = (screenY - hostRect.top) / safeScale;
+export function screenPosToPMPos(opts: ScreenPosToPMPosOptions): number {
+  const { layout } = opts;
+  const screenX = finiteOr(opts.screenX, 0);
+  const screenY = finiteOr(opts.screenY, 0);
+  const hostLeft = finiteOr(opts.hostRect.left, 0);
+  const hostTop = finiteOr(opts.hostRect.top, 0);
+  const safeScale = opts.scale > 0 && Number.isFinite(opts.scale) ? opts.scale : 1;
+
+  const physicalX = (screenX - hostLeft) / safeScale;
+  const physicalY = (screenY - hostTop) / safeScale;
 
   const logical = physicalToLogical({
     x: physicalX,
