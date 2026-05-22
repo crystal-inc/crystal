@@ -1,7 +1,7 @@
 import { describe, it, expect, vi } from 'vitest';
-import { createStandaloneSceneGraph } from '../../src/testing';
-import { createNode } from '../../src/nodes/factory';
-import { LocalScene } from '../../src/scene/LocalScene';
+import { createStandaloneSceneGraph } from '@repo/engine/testing';
+import { createNode } from '@repo/engine/nodes';
+import { LocalScene } from '@repo/engine/scene';
 import { applyOpToLocalScene } from '../../src/operations/applyOpToLocalScene';
 
 describe('applyOpToLocalScene', () => {

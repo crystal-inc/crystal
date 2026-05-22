@@ -1,9 +1,6 @@
-import { createNode } from '../nodes/factory';
-import { deepCloneSubtree } from '../scene/componentHelpers';
-import { indexBetween } from '../crdt/FractionalIndex';
-import type { LocalScene } from '../scene/LocalScene';
-import type { SceneGraphLike } from '../scene/SceneGraphLike';
-import type { BaseNode, NodeType, NodeComponents, TransformComponent } from '../nodes/types';
+import { createNode, type BaseNode, type NodeType, type NodeComponents } from '@repo/engine/nodes';
+import { deepCloneSubtree, indexBetween, type LocalScene, type SceneGraphLike } from '@repo/engine/scene';
+import type { TransformComponent } from '@repo/engine/nodes';
 import type { Operation } from './types';
 
 /**

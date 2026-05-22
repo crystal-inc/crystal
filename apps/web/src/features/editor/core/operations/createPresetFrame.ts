@@ -1,4 +1,4 @@
-import type { CreatePresetFrameInput, OperationResult } from '@repo/engine/operations';
+import type { CreatePresetFrameInput, OperationResult } from '@repo/workspace/operations';
 import type { NodeId } from '@repo/engine/nodes';
 import { createNode } from '@repo/engine/nodes';
 import { useSceneStore } from '@/features/editor/core/stores/scene';

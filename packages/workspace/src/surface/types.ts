@@ -30,7 +30,7 @@ import type {
   ApplyVariableInput,
   ClearBindingInput,
   ConvertNodeTypeInput,
-} from '@repo/engine/operations';
+} from '../operations';
 import type { UserId } from '@repo/workspace';
 
 // ── Subscriptions ───────────────────────────────────────────────
@@ -108,8 +108,8 @@ export interface WorkspaceAwareness {
 }
 
 // ── Mutations (canonical typed surface) ─────────────────────────
-// `OperationResult<T>` lives in `@repo/engine/operations` next to the
-// `Operation` union and `*Input` shapes — see the import at the top.
+// `OperationResult<T>` lives in `@repo/workspace/operations` alongside
+// the `Operation` union and `*Input` shapes — see the import at the top.
 
 export interface WorkspaceActions {
   insertNode(input: InsertNodeInput): Promise<OperationResult<{ nodeId: NodeId }>>;

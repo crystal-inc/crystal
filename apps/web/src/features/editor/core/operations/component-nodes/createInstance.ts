@@ -1,4 +1,4 @@
-import type { CreateInstanceInput, OperationResult } from '@repo/engine/operations';
+import type { CreateInstanceInput, OperationResult } from '@repo/workspace/operations';
 import type { NodeId } from '@repo/engine/nodes';
 import { useSceneStore, requireGraph } from '@/features/editor/core/stores/scene';
 import { getCurrentDoc } from '@/features/editor/core/engine/currentDoc';

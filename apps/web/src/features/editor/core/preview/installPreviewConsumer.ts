@@ -1,7 +1,7 @@
 import type { PreviewPayload } from '@repo/ai/bridge';
 import type { PresenceProvider } from '@repo/renderer';
 import type { SceneGraph, LocalScene } from '@repo/engine/scene';
-import { applyOpToLocalScene } from '@repo/engine/operations';
+import { applyOpToLocalScene } from '@repo/workspace/operations';
 import { useSelectionStore } from '@/features/editor/core/stores/selection';
 
 export interface InstallPreviewConsumerOptions {
