@@ -229,19 +229,19 @@ export function useText(ids: readonly string[]): TextHookResult | null {
 
     return {
       exists: true,
-      autoResize: reduceToMixed(pick('autoResize') as WithMixed<AutoResize>[], 'auto-width'),
-      verticalAlign: reduceToMixed(pick('verticalAlign') as WithMixed<VerticalAlign>[], 'top'),
-      maxLines: reduceToMixed(pick('maxLines') as WithMixed<number | null>[], null),
-      textAlign: reduceToMixed(pick('textAlign') as WithMixed<HAlign>[], 'left'),
-      paragraphSpacing: reduceToMixed(pick('paragraphSpacing') as WithMixed<number>[], 0),
-      fontSize: reduceToMixed(pick('fontSize') as WithMixed<number>[], 16),
-      fontFamily: reduceToMixed(pick('fontFamily') as WithMixed<string>[], 'Inter'),
-      fontWeight: reduceToMixed(pick('fontWeight') as WithMixed<number>[], 400),
-      color: reduceToMixed(pick('color') as WithMixed<string>[], '#000000'),
-      lineHeight: reduceToMixed(pick('lineHeight') as WithMixed<LineHeightValue>[], DEFAULT_LINE_HEIGHT, eqLineHeight),
-      letterSpacing: reduceToMixed(pick('letterSpacing') as WithMixed<LetterSpacingValue>[], DEFAULT_LETTER_SPACING, eqLetterSpacing),
-      textDecoration: reduceToMixed(pick('textDecoration') as WithMixed<string>[], 'none'),
-      textCase: reduceToMixed(pick('textCase') as WithMixed<string>[], 'none'),
+      autoResize: reduceToMixed(pick('autoResize'), 'auto-width'),
+      verticalAlign: reduceToMixed(pick('verticalAlign'), 'top'),
+      maxLines: reduceToMixed(pick('maxLines'), null),
+      textAlign: reduceToMixed(pick('textAlign'), 'left'),
+      paragraphSpacing: reduceToMixed(pick('paragraphSpacing'), 0),
+      fontSize: reduceToMixed(pick('fontSize'), 16),
+      fontFamily: reduceToMixed(pick('fontFamily'), 'Inter'),
+      fontWeight: reduceToMixed(pick('fontWeight'), 400),
+      color: reduceToMixed(pick('color'), '#000000'),
+      lineHeight: reduceToMixed(pick('lineHeight'), DEFAULT_LINE_HEIGHT, eqLineHeight),
+      letterSpacing: reduceToMixed(pick('letterSpacing'), DEFAULT_LETTER_SPACING, eqLetterSpacing),
+      textDecoration: reduceToMixed(pick('textDecoration'), 'none'),
+      textCase: reduceToMixed(pick('textCase'), 'none'),
     };
   }, [nodes, editingNodeId, selectionStart, selectionEnd]);
 }
