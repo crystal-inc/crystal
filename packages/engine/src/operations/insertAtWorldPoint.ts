@@ -1,7 +1,6 @@
 import type { SceneGraphLike } from '../scene/SceneGraphLike';
 import type { BaseNode } from '../nodes/types';
-import { findFrameAtPoint } from '../scene/hierarchy';
-import { getParentWorldOffset } from '../geometry/worldTransform';
+import { resolveDropPoint } from '../scene/hierarchy';
 import { attachTransientChildren } from '../svg-import/attachTransientChildren';
 import { cloneTransientSubtree } from '../svg-import/cloneTransientSubtree';
 import { maybeAbsorbAfterPlace } from './absorbOverlappingNodes';
@@ -59,19 +58,9 @@ export function insertAtWorldPoint(
   worldY: number,
   opts: InsertAtWorldPointOptions = {},
 ): string {
-  const rawFrameId = findFrameAtPoint(graph, worldX, worldY);
-  const rawFrame = rawFrameId ? graph.getNode(rawFrameId) : null;
-  const accept = rawFrame ? (opts.parentPredicate?.(rawFrame) ?? true) : false;
-  const frameId = accept ? rawFrameId : null;
-
-  if (frameId) {
-    const offset = getParentWorldOffset(graph, frameId);
-    node.components.transform = { ...node.components.transform, x: worldX - offset.x, y: worldY - offset.y };
-    graph.addNode(node, frameId);
-  } else {
-    node.components.transform = { ...node.components.transform, x: worldX, y: worldY };
-    graph.addNode(node);
-  }
+  const { parentId, localX, localY } = resolveDropPoint(graph, worldX, worldY, opts.parentPredicate);
+  node.components.transform = { ...node.components.transform, x: localX, y: localY };
+  graph.addNode(node, parentId ?? undefined);
 
   if (!opts.skipTransientChildren) {
     // Clone the transient subtree with fresh ids before attaching. Callers

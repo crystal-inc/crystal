@@ -1,8 +1,10 @@
 import type { SceneGraphLike } from "./SceneGraphLike";
+import type { BaseNode } from '../nodes/types';
 import type { Bounds } from '../geometry/types';
 import { hasComponent } from '../nodes/guards';
 import { canAcceptChildInGraph, getParentingConfig, isInertContainer } from '../nodes/typeConfig';
 import { overlapsFrame } from '../geometry/bounds';
+import { getParentWorldOffset } from '../geometry/worldTransform';
 
 /**
  * Returns the deepest frame whose bounds contain the given world-space point.
@@ -52,6 +54,33 @@ export function findFrameAtPoint(
     if (hit) return hit;
   }
   return null;
+}
+
+/**
+ * Resolve a world-space drop point into `(parentId, localX, localY)`:
+ *
+ *  1. Locate the deepest frame containing the point via `findFrameAtPoint`.
+ *  2. Apply `parentPredicate` to that frame (e.g. skip ComponentSets) —
+ *     a `false` result falls back to root.
+ *  3. Subtract the parent's world offset so coordinates land in local space.
+ *
+ * Pure read — does NOT mutate the graph or insert anything. Shared by the
+ * real `insertAtWorldPoint` (which inserts the node after this resolves)
+ * and the LocalScene preview interpreter (which only needs the resolved
+ * coordinates to position a ghost).
+ */
+export function resolveDropPoint(
+  graph: SceneGraphLike,
+  worldX: number,
+  worldY: number,
+  parentPredicate?: (parent: BaseNode) => boolean,
+): { parentId: string | null; localX: number; localY: number } {
+  const rawFrameId = findFrameAtPoint(graph, worldX, worldY);
+  const rawFrame = rawFrameId ? graph.getNode(rawFrameId) : null;
+  const accept = rawFrame ? (parentPredicate?.(rawFrame) ?? true) : false;
+  const parentId = accept ? rawFrameId : null;
+  const offset = getParentWorldOffset(graph, parentId);
+  return { parentId, localX: worldX - offset.x, localY: worldY - offset.y };
 }
 
 /**

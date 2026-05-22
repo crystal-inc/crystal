@@ -167,13 +167,34 @@ export class LocalScene {
 
   // ─── Override ────────────────────────────────────────────────────────────
 
-  override(realId: NodeId, patch: LocalSceneComponentPatch): void {
-    if (this.mainScene.getNode(realId) === undefined) return;
-    const existing = this.overrides.get(realId);
+  /**
+   * Patch component values on a node — real OR ghost.
+   *
+   * - **Real source**: patch lands in `overrides` map; renderer merges over
+   *   the committed components on read. Original SceneGraph is untouched.
+   * - **Ghost source**: patch is deep-merged into the ghost's stored
+   *   components in place (no override entry — ghost already owns its data).
+   *   Lets `applyVariable` / future override-flavor ops target a ghost the
+   *   interpreter staged earlier in the same batch.
+   * - **Unknown id**: silently no-ops.
+   */
+  override(id: NodeId, patch: LocalSceneComponentPatch): void {
+    const existingGhost = this.ghosts.get(id);
+    if (existingGhost) {
+      const mergedComponents = mergeComponentPatches(
+        existingGhost.components as Partial<NodeComponents>,
+        patch as Partial<NodeComponents>,
+      ) as BaseNode['components'];
+      this.ghosts.set(id, { ...existingGhost, components: mergedComponents });
+      this.notify();
+      return;
+    }
+    if (this.mainScene.getNode(id) === undefined) return;
+    const existing = this.overrides.get(id);
     const merged: Partial<NodeComponents> = existing
       ? mergeComponentPatches(existing, patch as Partial<NodeComponents>)
       : ({ ...patch } as Partial<NodeComponents>);
-    this.overrides.set(realId, merged);
+    this.overrides.set(id, merged);
     this.notify();
   }
 
@@ -192,8 +213,14 @@ export class LocalScene {
 
   // ─── Hide ────────────────────────────────────────────────────────────────
 
+  /**
+   * Skip rendering of a real node. Intentionally REAL-only: hiding a ghost
+   * is semantically `removeNode` (the ghost is overlay-owned, so removing
+   * it from the overlay is the correct way to make it disappear). Callers
+   * that conflate "hide" with "remove" should reach for `removeNode`.
+   */
   hide(realId: NodeId): void {
-    if (this.ghosts.has(realId)) return; // hide only applies to reals
+    if (this.ghosts.has(realId)) return; // ghost → use removeNode instead
     if (this.mainScene.getNode(realId) === undefined) return;
     if (this.hidden.has(realId)) return; // idempotent
     this.hidden.add(realId);
@@ -215,13 +242,28 @@ export class LocalScene {
 
   // ─── Reorder ─────────────────────────────────────────────────────────────
 
-  reorder(realId: NodeId, index: string): void {
-    if (this.mainScene.getNode(realId) === undefined) return;
-    // Reorder owns its OWN index map — never write to `this.indices` because
-    // that would clobber a concurrent reparent claim (reparent always wins
-    // over reorder, regardless of call order).
-    this.reorderIndices.set(realId, index);
-    this.standaloneReorders.add(realId);
+  /**
+   * Override a node's z-position among its siblings — real OR ghost.
+   *
+   * - **Real source**: writes to `reorderIndices` so the renderer's merged
+   *   child view sorts the real node by the new key instead of its
+   *   committed `sys:index`. Original SceneGraph untouched.
+   * - **Ghost source**: updates the ghost's index entry in `this.indices`
+   *   in place — the merged sort already reads ghost indices from there.
+   * - **Unknown id**: silently no-ops.
+   */
+  reorder(id: NodeId, index: string): void {
+    if (this.ghosts.has(id)) {
+      this.indices.set(id, index);
+      this.notify();
+      return;
+    }
+    if (this.mainScene.getNode(id) === undefined) return;
+    // Real source: own a SEPARATE index map (`reorderIndices`) so a
+    // reparent claim on the same id doesn't get clobbered by a reorder
+    // (reparent always wins over reorder, regardless of call order).
+    this.reorderIndices.set(id, index);
+    this.standaloneReorders.add(id);
     this.notify();
   }
 
