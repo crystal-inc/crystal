@@ -5,11 +5,13 @@ import * as actions from '@/features/editor/core/operations';
 import { createWorkspaceEvents } from './events';
 import { createWorkspaceReads } from './reads';
 import { createWorkspaceAwareness } from './awareness';
+import { workspaceControls } from './controls';
 
 /**
  * Build the WorkspaceSurface for plugins. The surface exposes:
  *   - events / reads / awareness — wired to apps/web stores + doc + presence
  *   - actions — direct re-exports of canonical core/operations (SSOT)
+ *   - controls — session-state mutators (viewport focus, etc.)
  *   - transact — wraps doc.atomic so plugins can batch mutations as one undo, with full async support
  *   - signal — a long-lived AbortSignal that fires when the workspace exits
  */
@@ -26,5 +28,5 @@ export function createWorkspaceSurface(
     return doc.atomic(label, () => fn(actions));
   }
 
-  return { events, reads, awareness, actions, transact, signal: workspaceSignal };
+  return { events, reads, awareness, actions, controls: workspaceControls, transact, signal: workspaceSignal };
 }

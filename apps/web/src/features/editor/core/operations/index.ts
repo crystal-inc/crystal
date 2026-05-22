@@ -4,7 +4,7 @@
  * import from here too. The `interactive/` subdirectory is NOT re-exported —
  * convenience helpers there are app-internal.
  */
-import type { Operation, OperationResult } from '@repo/workspace/surface';
+import type { Operation, OperationResult } from '@repo/workspace/operations';
 
 import { insertNode } from './insertNode';
 import { insertNodeAtPoint } from './insertNodeAtPoint';
@@ -23,6 +23,7 @@ import { detachInstance } from './component-nodes/detachInstance';
 import { applyVariable } from './variables/applyVariable';
 import { clearVariableBinding } from './variables/clearVariableBinding';
 import { convertNodeType } from './convertNodeType';
+import { duplicateNodes } from './duplicateNodes';
 
 async function dispatch(op: Operation): Promise<OperationResult> {
   switch (op.kind) {
@@ -72,5 +73,6 @@ export {
   applyVariable,
   clearVariableBinding,
   convertNodeType,
+  duplicateNodes,
   dispatch,
 };

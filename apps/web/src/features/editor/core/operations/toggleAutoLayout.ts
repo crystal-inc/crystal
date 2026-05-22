@@ -1,4 +1,4 @@
-import type { ToggleAutoLayoutInput, OperationResult } from '@repo/workspace/surface';
+import type { ToggleAutoLayoutInput, OperationResult } from '@repo/workspace/operations';
 import type { NodeId } from '@repo/engine/nodes';
 import { hasComponent } from '@repo/engine/nodes';
 import { requireGraph } from '@/features/editor/core/stores/scene';
