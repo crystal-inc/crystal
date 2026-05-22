@@ -18,8 +18,6 @@ export type {
   SceneSnapshot,
   VariableView,
   ModeView,
-  ViewportState,
   PageMeta,
   WorkspaceMeta,
-  OperationResult,
 } from './types';

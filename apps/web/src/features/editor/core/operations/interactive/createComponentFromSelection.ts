@@ -1,4 +1,4 @@
-import type { OperationResult } from '@repo/workspace/surface';
+import type { OperationResult } from '@repo/engine/operations';
 import type { NodeId } from '@repo/engine/nodes';
 import { useSelectionStore } from '@/features/editor/core/stores/selection';
 import { createComponent } from '@/features/editor/core/operations/component-nodes/createComponent';

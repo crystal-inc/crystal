@@ -1,4 +1,4 @@
-import type { OperationResult } from '@repo/workspace/surface';
+import type { OperationResult } from '@repo/engine/operations';
 import { duplicateNodes as engineDuplicateNodes } from '@repo/engine/operations';
 import { requireGraph } from '@/features/editor/core/stores/scene';
 import { getCurrentDoc } from '@/features/editor/core/engine/currentDoc';

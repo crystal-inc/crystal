@@ -11,8 +11,10 @@
  *   plus a lifecycle `signal` that fires when the workspace exits.
  */
 import type { BaseNode, NodeId } from '@repo/engine/nodes';
+import type { ViewportState } from '@repo/engine/geometry';
 import type {
   Operation,
+  OperationResult,
   InsertNodeInput,
   InsertNodeAtPointInput,
   CreatePresetFrameInput,
@@ -70,7 +72,6 @@ export interface SceneSnapshot {
 }
 export interface VariableView { setId: string; path: string; name: string; type: string; value: unknown }
 export interface ModeView { id: string; collectionId: string; name: string }
-export interface ViewportState { x: number; y: number; scale: number }
 export interface PageMeta { id: string; name: string }
 export interface WorkspaceMeta { workspaceId: string; workspaceName: string; baseFontSize: number }
 
@@ -107,11 +108,8 @@ export interface WorkspaceAwareness {
 }
 
 // ── Mutations (canonical typed surface) ─────────────────────────
-export interface OperationResult<T = unknown> {
-  ok: boolean;
-  data?: T;
-  error?: { code: string; message: string };
-}
+// `OperationResult<T>` lives in `@repo/engine/operations` next to the
+// `Operation` union and `*Input` shapes — see the import at the top.
 
 export interface WorkspaceActions {
   insertNode(input: InsertNodeInput): Promise<OperationResult<{ nodeId: NodeId }>>;

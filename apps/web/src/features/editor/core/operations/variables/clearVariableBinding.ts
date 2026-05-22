@@ -1,5 +1,4 @@
-import type { ClearBindingInput } from '@repo/engine/operations';
-import type { OperationResult } from '@repo/workspace/surface';
+import type { ClearBindingInput, OperationResult } from '@repo/engine/operations';
 import { narrowBindingTarget } from '@repo/engine/variables';
 import { getCurrentDoc } from '@/features/editor/core/engine/currentDoc';
 import { clearBindingAt as opClearBindingAt } from './apply';
