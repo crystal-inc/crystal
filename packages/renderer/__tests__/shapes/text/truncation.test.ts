@@ -119,4 +119,40 @@ describe('layoutTextDoc — truncation', () => {
     expect(text).toBe('single');
     expect(text.includes(ELLIPSIS)).toBe(false);
   });
+
+  it('truncation tightens pmEnd to the surviving text — ellipsis is visual-only', () => {
+    // Regression: ellipsizeLine used to mutate `text` without touching
+    // `pmEnd`, leaving truncated runs claiming PM positions for characters
+    // that no longer existed. caretPosition / selectionRects then mapped
+    // PM positions onto wrong glyph offsets — clicking near the ellipsis
+    // placed the caret at stale original document positions instead of
+    // at the truncated-text boundary.
+    const fragment = makeFragmentFromSpec([
+      { type: 'paragraph', runs: [{ text: 'hello world this is a long line that overflows' }] },
+    ]);
+    const opts: LayoutOptions = {
+      ...NO_WRAP_OPTS,
+      autoResize: 'fixed',
+      boxWidth: 60, // small box forces aggressive truncation
+      boxHeight: 100,
+      textTruncation: 'ending',
+      maxLines: 1,
+    };
+    const layout = layoutTextDoc(fragment, opts);
+    expect(layout.lines).toHaveLength(1);
+    expect(layout.truncated).toBe(true);
+
+    const line = layout.lines[0]!;
+    expect(line.runs.length).toBeGreaterThan(0);
+    const lastRun = line.runs[line.runs.length - 1]!;
+    // Surviving rendered text ends in ellipsis — strip it for the PM count.
+    expect(lastRun.text.endsWith(ELLIPSIS)).toBe(true);
+    const pmText = lastRun.text.slice(0, -1);
+
+    // pmEnd MUST equal pmStart + surviving-PM-char-count. Ellipsis is
+    // renderer-injected and does NOT extend the PM range.
+    expect(lastRun.pmEnd).toBe(lastRun.pmStart + pmText.length);
+    // Line's pmEnd mirrors the last run's pmEnd.
+    expect(line.pmEnd).toBe(lastRun.pmEnd);
+  });
 });
