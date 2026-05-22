@@ -89,6 +89,18 @@ function injectPMStyles(): void {
     `@keyframes glaze-caret-blink{` +
       `0%,50%{opacity:1;}` +
       `50.01%,100%{opacity:0;}` +
+    `}` +
+    // Respect user's reduced-motion preference — disable caret blink.
+    // WCAG 2.3.3 (Animation from Interactions).
+    `@media (prefers-reduced-motion: reduce){` +
+      `.glaze-caret{animation:none;opacity:1;}` +
+    `}` +
+    // Windows High Contrast / forced-colors: use system colors so caret
+    // and selection remain visible. Without this, the inline
+    // background-color from the plugin gets coerced to Canvas (invisible).
+    `@media (forced-colors: active){` +
+      `.glaze-caret{forced-color-adjust:none;background-color:CanvasText!important;}` +
+      `.glaze-text-selection{forced-color-adjust:none;background-color:Highlight!important;opacity:1!important;}` +
     `}`;
   document.head.appendChild(style);
   pmStylesInjected = true;
