@@ -125,6 +125,9 @@ function ActiveTextEditor({ nodeId }: { nodeId: string }) {
   // marks' inline CSS, line wrap) scales together with the canvas, so
   // coordsAtPos / Range.getClientRects line up with the painted glyphs at
   // any zoom level.
+  // `touchAction: 'none'` declaratively yields touch gestures to our pointer
+  // handlers (selectionDecorationPlugin's pointerdown). Without it, browser
+  // scroll/pinch fires `pointercancel` mid-drag and kills the selection.
   const style: React.CSSProperties = rect
     ? {
         position: 'absolute',
@@ -133,6 +136,7 @@ function ActiveTextEditor({ nodeId }: { nodeId: string }) {
         width: rect.width,
         height: rect.height,
         pointerEvents: 'auto',
+        touchAction: 'none',
         background: 'transparent',
         zIndex: 50,
         transform: `scale(${rect.scale})${rect.rotation !== 0 ? ` rotate(${rect.rotation}deg)` : ''}`,
@@ -146,6 +150,7 @@ function ActiveTextEditor({ nodeId }: { nodeId: string }) {
         height: 0,
         overflow: 'hidden',
         pointerEvents: 'none',
+        touchAction: 'none',
         zIndex: 50,
       };
 

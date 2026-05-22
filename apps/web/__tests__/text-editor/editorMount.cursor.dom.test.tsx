@@ -154,8 +154,13 @@ describe('EditorMount — cursor + selection propagation', () => {
     const editable = await findProseMirror();
     // Skip user.click — jsdom doesn't implement elementFromPoint, which PM's
     // mousedown handler invokes via posAtCoords. Focus directly and type.
+    // Post-T4.2: the selection-decoration plugin's `pointerdown` handler
+    // intercepts userEvent's internal click and dispatches an engine-derived
+    // selection. With zero-rect host bounds in jsdom this lands at pos 0,
+    // breaking the typing flow — pass `skipClick: true` so userEvent's
+    // keyboard step runs against the already-focused editable.
     editable.focus();
-    await user.type(editable, 'abc');
+    await user.type(editable, 'abc', { skipClick: true });
 
     // PM positions count the paragraph open token at 0; typing 3 chars
     // places the caret at position 4 (1 + 3).
@@ -171,7 +176,7 @@ describe('EditorMount — cursor + selection propagation', () => {
 
     const editable = await findProseMirror();
     editable.focus();
-    await user.type(editable, 'abcd');
+    await user.type(editable, 'abcd', { skipClick: true });
 
     // jsdom doesn't translate keyboard arrow events into PM selection moves
     // (no native selectionchange). Dispatch a TextSelection transaction
