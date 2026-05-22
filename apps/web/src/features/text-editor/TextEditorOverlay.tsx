@@ -1,4 +1,4 @@
-import { useRef, useEffect, useState } from 'react';
+import { useRef, useEffect } from 'react';
 import { useEditingStore } from '@/features/editor/core/stores/editing';
 import { useSceneNode, requireGraph } from '@/features/editor/core/stores/scene';
 import { useViewportStore } from '@/features/editor/core/stores/viewport';
@@ -67,14 +67,16 @@ function computeNodeScreenRect(nodeId: string, viewport: ViewportState): ScreenR
 function ActiveTextEditor({ nodeId }: { nodeId: string }) {
   const hostRef = useRef<HTMLDivElement>(null);
 
-  const node = useSceneNode(nodeId);
+  // Subscribe to this node — the binding isn't read directly, but the
+  // subscription drives re-renders (and rect recomputation below) on any
+  // transform change.
+  useSceneNode(nodeId);
   const x = useViewportStore((s) => s.x);
   const y = useViewportStore((s) => s.y);
   const scale = useViewportStore((s) => s.scale);
 
   const viewport: ViewportState = { x, y, scale };
   const { mount, unmount } = useTextEditMode();
-  const [rect, setRect] = useState<ScreenRect | null>(null);
 
   // Mount PM EditorView on first render, after the host div is in the DOM.
   useEffect(() => {
@@ -118,11 +120,11 @@ function ActiveTextEditor({ nodeId }: { nodeId: string }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [nodeId]);
 
-  // Update screen position whenever the node or viewport changes.
-  useEffect(() => {
-    setRect(computeNodeScreenRect(nodeId, viewport));
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [nodeId, node, x, y, scale]);
+  // Direct computation — no useState/useEffect needed. The component already
+  // re-renders when nodeId, the subscribed node (via useSceneNode above), or
+  // viewport (x/y/scale) changes; computing rect inline produces the same
+  // result without the extra render cycle the useState path forces.
+  const rect = computeNodeScreenRect(nodeId, viewport);
 
   // The host div must always be rendered (even if position is unknown) so
   // the ref is set before the mount effect runs. We hide it until positioned.
