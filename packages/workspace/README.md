@@ -127,7 +127,11 @@ wrappers stamp the right origin:
   Reentrant: nested `atomic(...)` calls from within an outer atomic's `fn` are no-ops —
   writes flow into the outer atom under the outer's label. Top-level `atomic` calls
   serialize through a per-doc `ActionQueue` so concurrent callers (e.g. `Promise.all`)
-  never overlap.
+  never overlap. `open()` and `commit()` both call `Undo.stopCapturing()` so an
+  atomic's stack item never coalesces with a sibling write that lands within
+  `Y.UndoManager`'s 500ms `captureTimeout` — necessary because the manager merges
+  same-window writes across origins (so e.g. a `ySyncPlugin` typing burst that
+  fires right after `'Enter editing'` would otherwise be undone together with it).
 
   > **Note:** `doc.undo.undo` / `doc.undo.redo` are NOT currently queue-protected — a
   > user `Cmd+Z` fires immediately even if an atomic is mid-flight. The wrapping was

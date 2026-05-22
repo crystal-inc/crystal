@@ -20,23 +20,37 @@
  */
 
 import type { WorkspaceDoc } from '@repo/workspace';
+import { ySyncPluginKey } from 'y-prosemirror';
 import { attachEditingSessionsBridge } from '@/features/editor/core/workspace/editingSessionsBridge';
 
 let current: WorkspaceDoc | null = null;
 let detachEditingBridge: (() => void) | null = null;
+let detachPmOriginTracking: (() => void) | null = null;
 
 export function getCurrentDoc(): WorkspaceDoc | null {
   return current;
 }
 
 export function setCurrentDoc(doc: WorkspaceDoc | null): void {
-  // Detach the previous doc's bridge BEFORE swapping the singleton —
+  // Detach the previous doc's bridges BEFORE swapping the singleton —
   // otherwise a write under the old doc that fires after we re-point would
-  // still flow into Zustand.
+  // still flow into Zustand or shadow-track an obsolete origin.
   detachEditingBridge?.();
   detachEditingBridge = null;
+  detachPmOriginTracking?.();
+  detachPmOriginTracking = null;
+
   current = doc;
+
   if (doc) {
     detachEditingBridge = attachEditingSessionsBridge(doc);
+    // Make ProseMirror text edits land on `doc.undo`. y-prosemirror's
+    // `ySyncPlugin` writes through `Y.transact(..., ySyncPluginKey)` —
+    // without this addition, the WorkspaceDoc-as-tracked-origin set would
+    // miss every typing/marking transaction. Y.UndoManager's
+    // `captureTimeout` (500ms) then naturally coalesces a burst of
+    // keystrokes into one stack item.
+    doc.undo.addTrackedOrigin(ySyncPluginKey);
+    detachPmOriginTracking = () => doc.undo.removeTrackedOrigin(ySyncPluginKey);
   }
 }

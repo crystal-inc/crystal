@@ -23,6 +23,8 @@ interface TextEditModeState {
     onExit: () => void,
     onUndo: () => void,
     onRedo: () => void,
+    /** Shared workspace UndoManager — null only when no doc is available. */
+    undoManager: Y.UndoManager | null,
   ): void;
 
   unmount(): void;
@@ -33,11 +35,11 @@ export const useTextEditMode = create<TextEditModeState>((set, get) => ({
   editingNodeId: null,
   pendingFocusRaf: null,
 
-  mount(nodeId, hostElement, fragment, preset, autoResize, onExit, onUndo, onRedo) {
+  mount(nodeId, hostElement, fragment, preset, autoResize, onExit, onUndo, onRedo, undoManager) {
     // Clean up any previously mounted editor first (also cancels any pending RAF).
     get().unmount();
 
-    const editor = mountTextEditor({ fragment, preset, autoResize, hostElement, onExit, onUndo, onRedo });
+    const editor = mountTextEditor({ fragment, preset, autoResize, hostElement, onExit, onUndo, onRedo, undoManager });
     setActiveTextEditingContext({ view: editor.view, fragment });
 
     // Cancel any leftover RAF before scheduling a new one (defensive — unmount

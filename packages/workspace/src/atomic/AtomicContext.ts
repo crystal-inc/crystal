@@ -102,6 +102,14 @@ export class AtomicContext {
     step(() => this.networkBuffer.commit());
     step(() => this.persistenceBuffer.commit());
     step(() => this.doc.undo.removeTrackedOrigin(this.localOrigin));
+    // Boundary AFTER the atomic too, not just before. Y.UndoManager
+    // merges writes within `captureTimeout` (500ms) regardless of origin
+    // — without this, a typing burst that lands right after a labelled
+    // atomic would coalesce into the same stack item as the atomic, so
+    // cmd+z would revert "Enter editing + first few characters" together.
+    // The pre-open `stopCapturing` (in `open()`) handles the inverse
+    // direction (no merge of prior writes INTO this atomic).
+    step(() => this.doc.undo.stopCapturing());
     if (firstError) throw firstError;
   }
 
