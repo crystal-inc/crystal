@@ -122,13 +122,32 @@ export class LocalScene {
 
   // ─── Reparent ────────────────────────────────────────────────────────────
 
-  reparent(realId: NodeId, ghostParentId: NodeId, index?: string): void {
+  /**
+   * Move a node — real OR ghost — under a ghost parent.
+   *
+   * - **Real source**: records a claim in `reparents` so the renderer's
+   *   merged child view sees the real node under the new ghost parent
+   *   instead of its committed parent. Original SceneGraph is untouched.
+   * - **Ghost source**: rewrites the ghost's stored `parentId` in place
+   *   (equivalent to `addNode(ghost, newParent)`). Lets `createComponent`
+   *   / `wrapInContainer` operate on mixed selections of ghosts + reals.
+   * - **Unknown id**: silently no-ops (the caller may pass ids from an
+   *   earlier batch that have since been removed).
+   */
+  reparent(id: NodeId, ghostParentId: NodeId, index?: string): void {
     if (!this.ghosts.has(ghostParentId)) {
       throw new Error(`LocalScene.reparent: unknown ghost parent '${ghostParentId}'`);
     }
-    if (this.mainScene.getNode(realId) === undefined) return; // unknown real → no-op
-    this.reparents.set(realId, ghostParentId);
-    if (index !== undefined) this.indices.set(realId, index);
+    const existingGhost = this.ghosts.get(id);
+    if (existingGhost) {
+      // Ghost source — re-add with the new parent. addNode handles the
+      // stored-ref update + last-write-wins on the index entry.
+      this.addNode(existingGhost, ghostParentId, index);
+      return;
+    }
+    if (this.mainScene.getNode(id) === undefined) return; // unknown id → no-op
+    this.reparents.set(id, ghostParentId);
+    if (index !== undefined) this.indices.set(id, index);
     this.notify();
   }
 

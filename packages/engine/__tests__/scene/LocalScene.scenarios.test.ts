@@ -88,6 +88,39 @@ describe('Scenario: hierarchy combinations of real and ghost nodes', () => {
     expect(graph.getAllNodes().size).toBe(0);
   });
 
+  it('reparent accepts a ghost source: the ghost moves under the new parent in place (parentId is rewritten, no real entry created)', () => {
+    // Mirrors what createComponent/wrapInContainer do when the caller's
+    // selection mixes ghost ids and real ids — both should end up under
+    // the new ghost container.
+    const graph = createStandaloneSceneGraph();
+    const real = createNode('rect');
+    graph.addNode(real);
+
+    const local = new LocalScene(graph);
+    const ghostChild = createNode('rect');
+    const ghostParent = createNode('frame');
+    local.addNode(ghostChild, null);     // starts at root
+    local.addNode(ghostParent, null);
+
+    // Selection mixes one ghost and one real — both should land under ghostParent
+    local.reparent(ghostChild.id, ghostParent.id);
+    local.reparent(real.id, ghostParent.id);
+
+    expect(local.getEffectiveParentId(ghostChild.id)).toBe(ghostParent.id);
+    expect(local.getEffectiveParentId(real.id)).toBe(ghostParent.id);
+
+    // Ghost source: parentId rewritten in place, NOT recorded in the
+    // reparents map (that's for reals only — the map is what the renderer
+    // uses to override a real node's committed parent).
+    expect(local.isReparented(ghostChild.id)).toBe(false);
+    expect(local.isReparented(real.id)).toBe(true);
+
+    // Merged child view shows both under the ghost parent
+    const childIds = local.getEffectiveChildEntries(ghostParent.id).map((e) => e.id);
+    expect(childIds).toContain(ghostChild.id);
+    expect(childIds).toContain(real.id);
+  });
+
   it('a ghost frame with reparented real children renders as if it owned them — real node parentId in SceneGraph stays unchanged', () => {
     const graph = createStandaloneSceneGraph();
     const oldParent = createNode('frame');
