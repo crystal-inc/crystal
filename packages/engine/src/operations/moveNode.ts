@@ -1,6 +1,5 @@
 import type { SceneGraphLike } from '../scene/SceneGraphLike';
 import { getWorldTransform, getParentWorldOffset } from '../geometry';
-import type { MoveNodeInput } from './types';
 
 /**
  * Reparent a node to a new parent while preserving its absolute world
@@ -14,9 +13,10 @@ import type { MoveNodeInput } from './types';
  */
 export function moveNodePreservingWorldPosition(
   graph: SceneGraphLike,
-  input: MoveNodeInput,
+  nodeId: string,
+  newParentId: string | null,
+  index?: number,
 ): void {
-  const { nodeId, newParentId, index } = input;
   const node = graph.getNode(nodeId);
   if (!node) return;
 

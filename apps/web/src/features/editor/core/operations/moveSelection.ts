@@ -39,7 +39,7 @@ export async function _moveSelection(input: MoveSelectionInput): Promise<Operati
     }
     let cursor = input.dropIndex;
     for (const id of ordered) {
-      moveNodePreservingWorldPosition(graph, { nodeId: id, newParentId: input.targetParentId, index: cursor });
+      moveNodePreservingWorldPosition(graph, id, input.targetParentId, cursor);
       cursor++;
     }
     for (const id of ordered) {

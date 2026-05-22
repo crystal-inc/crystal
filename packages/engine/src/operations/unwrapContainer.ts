@@ -56,7 +56,7 @@ export function unwrapContainer(graph: SceneGraphLike, containerId: string): str
   // here because we've already moved every child away in the loop above, so
   // no descendants remain to be cleaned up.
   for (const childId of childIds) {
-    moveNodePreservingWorldPosition(graph, { nodeId: childId, newParentId: parentId });
+    moveNodePreservingWorldPosition(graph, childId, parentId);
   }
   graph.removeNodeOnly(containerId);
   return childIds;
