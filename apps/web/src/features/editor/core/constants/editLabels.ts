@@ -64,6 +64,7 @@ export const EDIT_LABEL = {
   paragraphIndent: field('Paragraph indent'),
   leadingTrim: field('Vertical trim'),
   textTruncation: field('Truncate text'),
+  listStyle: field('List style'),
   color: field('Text color'),
 
   // Image

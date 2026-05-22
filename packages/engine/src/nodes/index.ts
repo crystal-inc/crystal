@@ -28,4 +28,6 @@ export {
   findActiveMark,
   applyMarkToYFragment,
   applyParagraphAttrToYFragment,
+  applyListKindToYFragment,
+  type ListKind,
 } from './text/markOps';
