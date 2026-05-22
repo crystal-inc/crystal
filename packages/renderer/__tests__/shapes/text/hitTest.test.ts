@@ -220,6 +220,54 @@ describe('screenPosToPMPos — edge cases', () => {
     });
     expect(pos).toBe(layout.lines[0]!.pmStart);
   });
+
+  it('NaN screenX falls back to 0 (does not throw, does not return NaN)', () => {
+    const layout = layoutOf('hello');
+    const result = screenPosToPMPos({
+      screenX: Number.NaN,
+      screenY: HOST.top + 5,
+      layout,
+      hostRect: HOST,
+      scale: 1,
+    });
+    expect(Number.isFinite(result)).toBe(true);
+  });
+
+  it('NaN screenY falls back to 0 (does not throw, does not return NaN)', () => {
+    const layout = layoutOf('hello');
+    const result = screenPosToPMPos({
+      screenX: HOST.left + 5,
+      screenY: Number.NaN,
+      layout,
+      hostRect: HOST,
+      scale: 1,
+    });
+    expect(Number.isFinite(result)).toBe(true);
+  });
+
+  it('NaN hostRect coords fall back gracefully', () => {
+    const layout = layoutOf('hello');
+    const result = screenPosToPMPos({
+      screenX: 10,
+      screenY: 5,
+      layout,
+      hostRect: { left: Number.NaN, top: Number.NaN, width: 200, height: 100 },
+      scale: 1,
+    });
+    expect(Number.isFinite(result)).toBe(true);
+  });
+
+  it('Infinity screen coords fall back gracefully', () => {
+    const layout = layoutOf('hello');
+    const result = screenPosToPMPos({
+      screenX: Number.POSITIVE_INFINITY,
+      screenY: Number.NEGATIVE_INFINITY,
+      layout,
+      hostRect: HOST,
+      scale: 1,
+    });
+    expect(Number.isFinite(result)).toBe(true);
+  });
 });
 
 describe('screenPosToPMPos / mapPMPosToLayout — round-trip', () => {
