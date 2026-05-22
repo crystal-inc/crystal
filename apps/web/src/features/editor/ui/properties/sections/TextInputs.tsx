@@ -1,4 +1,6 @@
-import { useMemo } from 'react';
+import { useMemo, useState, type ReactNode } from 'react';
+import { Settings2, Minus, Underline as UnderlineIcon, Strikethrough } from 'lucide-react';
+import { IconButton } from '@repo/ui-kit/buttons/IconButton';
 import { useText, type TextFieldValue } from '../hooks/useText';
 import { MIXED, isMixed, valueOrFallback } from '@/features/editor/core/utils/mixed';
 import { Properties } from '../index';
@@ -20,26 +22,86 @@ import type { BindingTarget } from '@repo/engine/variables';
 import { LineHeightInput } from './text/LineHeightInput';
 import { LetterSpacingInput } from './text/LetterSpacingInput';
 
-const TEXT_DECORATION_OPTIONS = [
-  { value: 'none', label: 'None' },
-  { value: 'underline', label: 'Underline' },
-  { value: 'strike', label: 'Strikethrough' },
-  { value: 'underline-strike', label: 'Underline + Strike' },
-];
-
-const TEXT_CASE_OPTIONS = [
-  { value: 'none', label: 'None' },
-  { value: 'upper', label: 'Uppercase' },
-  { value: 'lower', label: 'Lowercase' },
-  { value: 'title', label: 'Title Case' },
-  { value: 'small-caps', label: 'Small Caps' },
-];
-
 const AUTO_RESIZE_OPTIONS = [
   { value: 'auto-width', label: 'Auto width' },
   { value: 'auto-height', label: 'Auto height' },
   { value: 'fixed', label: 'Fixed' },
 ];
+
+interface ToggleOption<T extends string> {
+  value: T;
+  title: string;
+  render: ReactNode;
+}
+
+const DECORATION_OPTIONS: ToggleOption<string>[] = [
+  { value: 'none', title: 'None', render: <Minus size={12} /> },
+  { value: 'underline', title: 'Underline', render: <UnderlineIcon size={12} /> },
+  { value: 'strike', title: 'Strikethrough', render: <Strikethrough size={12} /> },
+  // Combined value — built from underline + strike via inline CSS since lucide
+  // has no single-glyph icon for the composite.
+  {
+    value: 'underline-strike',
+    title: 'Underline + Strike',
+    render: <span className="underline [text-decoration:underline_line-through] text-[10px] leading-none">U</span>,
+  },
+];
+
+const CASE_OPTIONS: ToggleOption<string>[] = [
+  { value: 'none', title: 'None', render: <Minus size={12} /> },
+  { value: 'upper', title: 'Uppercase', render: 'AG' },
+  { value: 'lower', title: 'Lowercase', render: 'ag' },
+  { value: 'title', title: 'Title Case', render: 'Ag' },
+  { value: 'small-caps', title: 'Small Caps', render: <span className="lowercase">A<span className="text-[8px]">G</span></span> },
+];
+
+const TRIM_OPTIONS: ToggleOption<string>[] = [
+  { value: 'none', title: 'No trim', render: 'Off' },
+  { value: 'cap-height', title: 'Trim to cap-height', render: 'Cap' },
+];
+
+const TRUNCATE_OPTIONS: ToggleOption<string>[] = [
+  { value: 'none', title: 'No truncation', render: <Minus size={12} /> },
+  { value: 'ending', title: 'Truncate with ellipsis', render: 'A…' },
+];
+
+/**
+ * Inline button-group cell for a `Properties.Row`. Renders each option as a
+ * compact panel-input button; the option matching `value` (or every option,
+ * if MIXED) renders un-active so multi-selection doesn't visually pick one.
+ */
+function ToggleGroup<T extends string>({
+  options,
+  value,
+  onChange,
+}: {
+  options: ToggleOption<T>[];
+  value: TextFieldValue<T>;
+  onChange: (v: T) => void;
+}) {
+  const active = value === MIXED ? null : value;
+  return (
+    <div className="flex gap-0.5">
+      {options.map((o) => {
+        const isActive = active === o.value;
+        return (
+          <button
+            key={o.value}
+            type="button"
+            title={o.title}
+            onClick={() => onChange(o.value)}
+            className={`h-7 min-w-7 px-1.5 flex items-center justify-center rounded text-[10px] cursor-pointer transition-colors ${
+              isActive ? 'bg-primary/10 text-primary' : 'text-foreground-muted hover:text-foreground'
+            }`}
+            style={!isActive ? { background: 'var(--panel-input-bg)' } : undefined}
+          >
+            {o.render}
+          </button>
+        );
+      })}
+    </div>
+  );
+}
 
 const WEIGHT_OPTIONS = [
   { value: '100', label: 'Thin' },
@@ -95,6 +157,10 @@ export function TextInputs({ ids }: { ids: readonly string[] }) {
   const detach = useDetachOnEdit(firstId ?? '');
   const updateComponent = useSceneStore((s) => s.updateComponent);
   const edit = useEditSelection(ids);
+  // Less-frequently-touched fields (paragraph spacing, decoration, case,
+  // auto-resize) collapse behind the section-header toggle so the default
+  // view stays focused on the most-edited typography knobs.
+  const [showAdvanced, setShowAdvanced] = useState(false);
 
   // Writes inherit the active PM selection range when the user is editing one
   // of the selected text nodes — same `read` semantics surface in the panel,
@@ -140,13 +206,25 @@ export function TextInputs({ ids }: { ids: readonly string[] }) {
   const {
     autoResize, verticalAlign, fontSize, fontWeight,
     lineHeight, textAlign, letterSpacing, paragraphSpacing,
-    textDecoration, textCase,
+    textDecoration, textCase, leadingTrim, textTruncation,
   } = result;
 
   const fontFamilyValue = isMixed(fontFamily) ? '' : (fontFamily as string) ?? '';
 
   return (
-    <Properties.Section label="Text">
+    <Properties.Section
+      label="Text"
+      action={
+        <IconButton
+          icon={Settings2}
+          variant="compact"
+          size={12}
+          onClick={() => setShowAdvanced((v) => !v)}
+          title={showAdvanced ? 'Hide advanced text options' : 'Show advanced text options'}
+          active={showAdvanced}
+        />
+      }
+    >
       <Properties.Stack>
         <FontPicker
           value={fontFamilyValue}
@@ -157,15 +235,6 @@ export function TextInputs({ ids }: { ids: readonly string[] }) {
           }}
         />
         <Properties.Grid>
-          <PropertyInput
-            nodeId={firstId}
-            target={FONT_SIZE_TARGET}
-            label="Size"
-            value={valueOrFallback<number>(fontSize, 16)}
-            onChange={(v) => { detach(FONT_SIZE_TARGET); mark('fontSize', v); }}
-            mixed={isMixed(fontSize)}
-            min={1}
-          />
           <Select
             value={isMixed(fontWeight) ? MIXED_SENTINEL : String(fontWeight)}
             onChange={(v) => {
@@ -174,6 +243,15 @@ export function TextInputs({ ids }: { ids: readonly string[] }) {
               mark('fontWeight', Number(v));
             }}
             options={isMixed(fontWeight) ? [MIXED_OPTION, ...weightOptions] : weightOptions}
+          />
+          <PropertyInput
+            nodeId={firstId}
+            target={FONT_SIZE_TARGET}
+            label="Size"
+            value={valueOrFallback<number>(fontSize, 16)}
+            onChange={(v) => { detach(FONT_SIZE_TARGET); mark('fontSize', v); }}
+            mixed={isMixed(fontSize)}
+            min={1}
           />
         </Properties.Grid>
         <Properties.Grid>
@@ -208,43 +286,64 @@ export function TextInputs({ ids }: { ids: readonly string[] }) {
             edit(EDIT_LABEL.verticalAlign, (id) => updateComponent(id, 'text', { verticalAlign: v }));
           }}
         />
-        <PropertyInput
-          nodeId={firstId}
-          target={PARAGRAPH_SPACING_TARGET}
-          label="Paragraph"
-          value={valueOrFallback<number>(paragraphSpacing, 0)}
-          onChange={(v) => { detach(PARAGRAPH_SPACING_TARGET); paragraph('paragraphSpacing', v); }}
-          mixed={isMixed(paragraphSpacing)}
-          min={0}
-        />
-        <Properties.Grid>
-          <Select
-            value={selectValue(textDecoration)}
-            onChange={(v) => {
-              if (v === MIXED_SENTINEL) return;
-              detach(TEXT_DECORATION_TARGET);
-              mark('textDecoration', v);
-            }}
-            options={selectOptions(TEXT_DECORATION_OPTIONS, isMixed(textDecoration))}
-          />
-          <Select
-            value={selectValue(textCase)}
-            onChange={(v) => {
-              if (v === MIXED_SENTINEL) return;
-              detach(TEXT_CASE_TARGET);
-              mark('textCase', v);
-            }}
-            options={selectOptions(TEXT_CASE_OPTIONS, isMixed(textCase))}
-          />
-        </Properties.Grid>
-        <Select
-          value={selectValue(autoResize)}
-          onChange={(v) => {
-            if (v === MIXED_SENTINEL) return;
-            edit(EDIT_LABEL.autoResize, (id) => updateComponent(id, 'text', { autoResize: v as 'auto-width' | 'auto-height' | 'fixed' }));
-          }}
-          options={selectOptions(AUTO_RESIZE_OPTIONS, isMixed(autoResize))}
-        />
+        {showAdvanced && (
+          <>
+            <Properties.Divider />
+            <Properties.Row label="Decoration">
+              <ToggleGroup
+                options={DECORATION_OPTIONS}
+                value={textDecoration}
+                onChange={(v) => { detach(TEXT_DECORATION_TARGET); mark('textDecoration', v); }}
+              />
+            </Properties.Row>
+            <Properties.Row label="Case">
+              <ToggleGroup
+                options={CASE_OPTIONS}
+                value={textCase}
+                onChange={(v) => { detach(TEXT_CASE_TARGET); mark('textCase', v); }}
+              />
+            </Properties.Row>
+            <Properties.Divider />
+            <Properties.Row label="Vertical trim">
+              <ToggleGroup
+                options={TRIM_OPTIONS}
+                value={leadingTrim}
+                onChange={(v) => edit(EDIT_LABEL.leadingTrim, (id) => updateComponent(id, 'text', { leadingTrim: v as 'none' | 'cap-height' }))}
+              />
+            </Properties.Row>
+            <Properties.Row label="Truncate text">
+              <ToggleGroup
+                options={TRUNCATE_OPTIONS}
+                value={textTruncation}
+                onChange={(v) => edit(EDIT_LABEL.textTruncation, (id) => updateComponent(id, 'text', { textTruncation: v as 'none' | 'ending' }))}
+              />
+            </Properties.Row>
+            <Properties.Row label="Paragraph spacing">
+              <div className="w-24">
+                <PropertyInput
+                  nodeId={firstId}
+                  target={PARAGRAPH_SPACING_TARGET}
+                  value={valueOrFallback<number>(paragraphSpacing, 0)}
+                  onChange={(v) => { detach(PARAGRAPH_SPACING_TARGET); paragraph('paragraphSpacing', v); }}
+                  mixed={isMixed(paragraphSpacing)}
+                  min={0}
+                />
+              </div>
+            </Properties.Row>
+            <Properties.Row label="Auto resize">
+              <div className="w-32">
+                <Select
+                  value={selectValue(autoResize)}
+                  onChange={(v) => {
+                    if (v === MIXED_SENTINEL) return;
+                    edit(EDIT_LABEL.autoResize, (id) => updateComponent(id, 'text', { autoResize: v as 'auto-width' | 'auto-height' | 'fixed' }));
+                  }}
+                  options={selectOptions(AUTO_RESIZE_OPTIONS, isMixed(autoResize))}
+                />
+              </div>
+            </Properties.Row>
+          </>
+        )}
       </Properties.Stack>
     </Properties.Section>
   );

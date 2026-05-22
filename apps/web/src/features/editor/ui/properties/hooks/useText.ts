@@ -18,6 +18,8 @@ export type TextFieldValue<T> = WithMixed<T>;
 type AutoResize = 'fixed' | 'auto-height' | 'auto-width' | 'auto-both';
 type VerticalAlign = 'top' | 'middle' | 'bottom';
 type HAlign = 'left' | 'center' | 'right';
+type LeadingTrim = 'none' | 'cap-height';
+type TextTruncation = 'none' | 'ending';
 
 export interface TextHookResult {
   exists: boolean;
@@ -26,6 +28,8 @@ export interface TextHookResult {
   autoResize: TextFieldValue<AutoResize>;
   verticalAlign: TextFieldValue<VerticalAlign>;
   maxLines: TextFieldValue<number | null>;
+  leadingTrim: TextFieldValue<LeadingTrim>;
+  textTruncation: TextFieldValue<TextTruncation>;
   // Paragraph-level attrs — MIXED if values differ across paragraphs (within a node) OR across nodes.
   textAlign: TextFieldValue<HAlign>;
   paragraphSpacing: TextFieldValue<number>;
@@ -118,12 +122,14 @@ function readTextNode(node: BaseNode, range?: PMRange): TextHookResult | null {
   const autoResize = textComp.autoResize ?? 'auto-width';
   const verticalAlign = textComp.verticalAlign ?? 'top';
   const maxLines = textComp.maxLines ?? null;
+  const leadingTrim = textComp.leadingTrim ?? 'none';
+  const textTruncation = textComp.textTruncation ?? 'none';
 
   // Defaults returned when the fragment is malformed — same shape so the
   // cross-node reducer never branches on "errored vs. ok" entries.
   const defaults: TextHookResult = {
     exists: true,
-    autoResize, verticalAlign, maxLines,
+    autoResize, verticalAlign, maxLines, leadingTrim, textTruncation,
     textAlign: 'left', paragraphSpacing: 0,
     fontSize: 16, fontFamily: 'Inter', fontWeight: 400,
     color: '#000000',
@@ -172,6 +178,8 @@ function readTextNode(node: BaseNode, range?: PMRange): TextHookResult | null {
     autoResize,
     verticalAlign,
     maxLines,
+    leadingTrim,
+    textTruncation,
     textAlign: reduceToMixed(textAligns, 'left'),
     paragraphSpacing: reduceToMixed(paragraphSpacings, 0),
     fontSize: reduceToMixed(fontSizes, 16),
@@ -236,6 +244,8 @@ export function useText(ids: readonly string[]): TextHookResult | null {
       autoResize: reduceToMixed(pick('autoResize'), 'auto-width'),
       verticalAlign: reduceToMixed(pick('verticalAlign'), 'top'),
       maxLines: reduceToMixed(pick('maxLines'), null),
+      leadingTrim: reduceToMixed(pick('leadingTrim'), 'none'),
+      textTruncation: reduceToMixed(pick('textTruncation'), 'none'),
       textAlign: reduceToMixed(pick('textAlign'), 'left'),
       paragraphSpacing: reduceToMixed(pick('paragraphSpacing'), 0),
       fontSize: reduceToMixed(pick('fontSize'), 16),
