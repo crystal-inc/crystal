@@ -146,11 +146,11 @@ function readColorFromMarks(marks: readonly CaretMarkLike[] | null): string | nu
  * sorted by `pmStart`, so this is `O(log n)` via binary search — important
  * for large documents where this runs on every frame.
  *
- * Trailing-position rule: at a boundary `pmPos === lines[i].pmEnd === lines[i+1].pmStart`,
- * the search picks `lines[i+1]` (the next line). This matches the old
- * linear-scan behavior for run-range membership: when `pmPos` equals
- * `lines[i+1].pmStart`, that position is in the next line's range, so the
- * search agrees with the in-range case.
+ * Leading-position rule: at a boundary `pmPos === lines[i+1].pmStart`, the
+ * search picks `lines[i+1]` (the NEXT line). The position belongs to the
+ * leading edge of the next line, matching the in-range membership check —
+ * `pmPos` equal to `lines[i+1].pmStart` is inside that line's range. Pinned
+ * by the multi-paragraph test in `caretPosition.test.ts`.
  *
  * For pmPos before `lines[0].pmStart` (structural positions like the
  * pre-paragraph-open token at `pmPos === 0`), we return 0 — the caller's

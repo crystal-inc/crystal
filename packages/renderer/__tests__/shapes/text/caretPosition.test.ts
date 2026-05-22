@@ -343,6 +343,42 @@ describe('mapPMPosToLayout — edge cases', () => {
     expect(caret.blockStart).toBe(secondLine.blockStart);
   });
 
+  it('paragraph-boundary caret follows the LEADING-position rule (pmStart of next line wins)', () => {
+    // Two paragraphs "first" + "second". At `pmPos === line2.pmStart` the
+    // position belongs to the leading edge of the NEXT line, not the trailing
+    // edge of the previous line. This is the inverse of a "trailing-position"
+    // rule and is what `findLineForPos`'s binary search implements: returns
+    // the largest index `i` with `lines[i].pmStart <= pmPos`.
+    const layout = layoutTextDoc(
+      makeFragmentFromParagraphs(['first', 'second']),
+      NO_WRAP_OPTS,
+    );
+    expect(layout.lines.length).toBe(2);
+    const firstLine = layout.lines[0]!;
+    const secondLine = layout.lines[1]!;
+    // Sanity: paragraphs are distinct PM ranges.
+    expect(secondLine.pmStart).toBeGreaterThan(firstLine.pmEnd);
+
+    // At pmStart of the second line: caret is on line 1 (NEXT line).
+    const atSecondStart = mapPMPosToLayout({
+      pmPos: secondLine.pmStart,
+      layout,
+      containerInlineSize: 200,
+      storedMarks: null,
+    });
+    expect(atSecondStart.line).toBe(1);
+
+    // One position before secondLine.pmStart (just past firstLine.pmEnd, in
+    // the close-paragraph structural slot): caret stays on line 0.
+    const beforeSecondStart = mapPMPosToLayout({
+      pmPos: secondLine.pmStart - 1,
+      layout,
+      containerInlineSize: 200,
+      storedMarks: null,
+    });
+    expect(beforeSecondStart.line).toBe(0);
+  });
+
   it('empty paragraph between two paragraphs places caret at the empty line start', () => {
     const layout = layoutTextDoc(
       makeFragmentFromParagraphs(['first', '', 'third']),
