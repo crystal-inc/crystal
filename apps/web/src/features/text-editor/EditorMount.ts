@@ -13,6 +13,7 @@ import {
 import { yUndoBridge } from './yUndoBridge';
 import { useEditingStore } from '@/features/editor/core/stores/editing';
 import { requireGraph } from '@/features/editor/core/stores/scene';
+import { env } from '@/env';
 
 export interface MountedEditor {
   view: EditorView;
@@ -106,7 +107,14 @@ export function mountTextEditor(options: MountTextEditorOptions): MountedEditor 
           transform: node.components.transform,
         },
       };
-    } catch {
+    } catch (err) {
+      // Dev-only surface so a silent fallback doesn't hide a real teardown
+      // race / scene-shim misconfiguration. In production we still swallow —
+      // the plugin clears its overlay and PM keeps running.
+      if (env.MODE !== 'production') {
+        // eslint-disable-next-line no-console
+        console.warn('[selectionDecoration] getNode failed:', err);
+      }
       return null;
     }
   };
