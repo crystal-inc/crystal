@@ -1,5 +1,8 @@
 import { useDraftEditor, type ParseResult } from '@repo/ui-kit/hooks';
-import { parseLetterSpacing, formatLetterSpacing, type LetterSpacingValue } from '@repo/engine/nodes';
+import { InputRow } from '@repo/ui-kit/inputs/InputRow';
+import { parseLetterSpacing, formatLetterSpacing, type LetterSpacingValue, type VariableBinding } from '@repo/engine/nodes';
+import type { BindingTarget } from '@repo/engine/variables';
+import { VariableBindTrigger } from '@/features/variables/shared/components/VariableBindTrigger';
 import type { TextFieldValue } from '../../hooks/useText';
 import { MIXED } from '@/features/editor/core/utils/mixed';
 
@@ -9,9 +12,15 @@ import { MIXED } from '@/features/editor/core/utils/mixed';
 export function LetterSpacingInput({
   letterSpacing,
   onCommit,
+  nodeId,
+  target,
+  binding,
 }: {
   letterSpacing: TextFieldValue<LetterSpacingValue>;
   onCommit: (next: LetterSpacingValue) => void;
+  nodeId?: string;
+  target?: BindingTarget;
+  binding?: VariableBinding;
 }) {
   const isMixed = letterSpacing === MIXED;
   const externalValue: LetterSpacingValue = isMixed
@@ -32,17 +41,17 @@ export function LetterSpacingInput({
   });
 
   return (
-    <div
-      className="h-7 rounded-md px-2 flex items-center gap-1 text-[11px] text-foreground-secondary"
-      style={{ background: 'var(--panel-input-bg)', border: '0.5px solid rgba(0,0,0,0.03)' }}
-    >
-      <span className="text-foreground-muted shrink-0">Letter</span>
+    <InputRow className="group">
+      <span className="text-foreground-muted shrink-0 text-[11px]">Letter</span>
       <input
         type="text"
         placeholder={isMixed ? 'Mixed' : ''}
         {...bindings}
-        className="flex-1 min-w-0 bg-transparent border-none focus:outline-none text-right"
+        className="flex-1 min-w-0 bg-transparent border-none focus:outline-none text-right text-[11px] text-foreground-secondary"
       />
-    </div>
+      {nodeId && target && (
+        <VariableBindTrigger nodeId={nodeId} target={target} binding={binding} />
+      )}
+    </InputRow>
   );
 }
