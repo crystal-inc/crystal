@@ -17,7 +17,11 @@ async function _duplicateNodes(
 ): Promise<OperationResult<DuplicateNodesData>> {
   try {
     const graph = requireGraph();
-    const rootIds = engineDuplicateNodes(graph, input.nodeIds);
+    // Engine returns slots index-aligned with input (null for missing
+    // sources); strip nulls for the success surface.
+    const rootIds = engineDuplicateNodes(graph, input.nodeIds).filter(
+      (id): id is string => id !== null,
+    );
     if (rootIds.length > 0) {
       useSelectionStore.getState().setSelection(rootIds);
     }

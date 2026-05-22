@@ -1,5 +1,6 @@
-import { createNode, type BaseNode, type NodeType, type NodeComponents } from '@repo/engine/nodes';
-import { deepCloneSubtree, indexBetween, type LocalScene, type SceneGraphLike } from '@repo/engine/scene';
+import { createNode, hasComponent, type BaseNode, type NodeType, type NodeComponents } from '@repo/engine/nodes';
+import { deepCloneSubtree, findFrameAtPoint, indexBetween, type LocalScene, type SceneGraphLike } from '@repo/engine/scene';
+import { getParentWorldOffset } from '@repo/engine/geometry';
 import type { TransformComponent } from '@repo/engine/nodes';
 import type { Operation } from './types';
 
@@ -93,34 +94,54 @@ export function applyOpToLocalScene(
         return;
       }
       const activeVariantId = op.input.variantId ?? setComponent.defaultVariantId;
+      // Real createInstance treats `position` as a WORLD point: it routes
+      // through insertAtWorldPoint, which finds the frame at the world point,
+      // skips component-system parents, and subtracts the parent's world
+      // offset before writing the local transform. Mirror the same flow here
+      // so the preview lands at the same on-screen spot as the committed op.
+      const { parentId, localX, localY } = resolveWorldDrop(
+        mainScene,
+        op.input.position.x,
+        op.input.position.y,
+        (parent) => !hasComponent(parent, 'componentSet') && !hasComponent(parent, 'component'),
+      );
       const base = createNode('frame', {
-        transform: { x: op.input.position.x, y: op.input.position.y },
+        transform: { x: localX, y: localY },
         instance: {
           mainComponentId: op.input.componentSetId,
           activeVariantId,
         },
       });
       const ghost = patchOpacity(base, 0.5);
-      localScene.addNode(ghost, null);
+      localScene.addNode(ghost, parentId);
       return;
     }
 
     case 'createComponent': {
+      // Need at least one source to act as the default variant — the set id
+      // itself is NOT a valid fallback (it's not a variant, would break
+      // instance rendering / child resolution). Mirror real createComponent
+      // which rejects empty selections with a `no-selection` error.
+      const defaultVariantId = op.input.nodeIds[0];
+      if (defaultVariantId === undefined) {
+        console.warn('[applyOpToLocalScene] createComponent: empty nodeIds');
+        return;
+      }
       const setBase = createNode('frame', {});
       const setNode: BaseNode = {
         ...setBase,
         name: 'Component',
         components: {
           ...setBase.components,
-          componentSet: { defaultVariantId: op.input.nodeIds[0] ?? setBase.id },
+          componentSet: { defaultVariantId },
         },
       };
       const ghostSet = patchOpacity(setNode, 0.5);
       localScene.addNode(ghostSet, null);
-      // Reparent source real nodes into the ghost set
+      // Reparent source real nodes into the ghost set. `localScene.reparent`
+      // already no-ops on unknown real ids, so no upfront mainScene lookup.
       for (const id of op.input.nodeIds) {
-        const real = mainScene.getNode(id);
-        if (real) localScene.reparent(id, ghostSet.id);
+        localScene.reparent(id, ghostSet.id);
       }
       return;
     }
@@ -134,10 +155,10 @@ export function applyOpToLocalScene(
       const base = createNode(type as NodeType, { transform: bbox });
       const ghost = patchOpacity(base, 0.5);
       localScene.addNode(ghost, null);
-      // Reparent source nodes into the ghost container
+      // Reparent source nodes into the ghost container — `reparent`
+      // short-circuits unknown ids, so the per-iteration lookup is redundant.
       for (const id of op.input.nodeIds) {
-        const real = mainScene.getNode(id);
-        if (real) localScene.reparent(id, ghost.id);
+        localScene.reparent(id, ghost.id);
       }
       return;
     }
@@ -187,6 +208,27 @@ export function applyOpToLocalScene(
       return _exhaustive;
     }
   }
+}
+
+/**
+ * World-point → (frame parent + local coords). Mirrors `insertAtWorldPoint`
+ * semantics without actually inserting: picks the frame containing the
+ * world point (subject to the parent predicate, e.g. skip ComponentSets),
+ * then converts the world point into that frame's local space. Falls back
+ * to root when no frame qualifies.
+ */
+function resolveWorldDrop(
+  mainScene: SceneGraphLike,
+  worldX: number,
+  worldY: number,
+  parentPredicate: (parent: BaseNode) => boolean,
+): { parentId: string | null; localX: number; localY: number } {
+  const rawFrameId = findFrameAtPoint(mainScene, worldX, worldY);
+  const rawFrame = rawFrameId ? mainScene.getNode(rawFrameId) : null;
+  const accept = rawFrame ? parentPredicate(rawFrame) : false;
+  const parentId = accept ? rawFrameId : null;
+  const offset = getParentWorldOffset(mainScene, parentId);
+  return { parentId, localX: worldX - offset.x, localY: worldY - offset.y };
 }
 
 /**

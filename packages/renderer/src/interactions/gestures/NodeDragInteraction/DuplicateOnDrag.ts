@@ -23,16 +23,20 @@ export function duplicateAllForDrag(
   primaryId: string,
 ): string | null {
   const graph = context.state.getGraph();
+  // Returned slots are index-aligned with `nodeIds`; missing sources slot
+  // as null. This lets us read the primary's new id by position even when
+  // some inputs were skipped.
   const newIds = duplicateNodes(graph, nodeIds);
+  const successful = newIds.filter((id): id is string => id !== null);
+  if (successful.length === 0) return null;
 
-  if (newIds.length === 0) return null;
-
-  for (const id of newIds) {
+  for (const id of successful) {
     maybeAbsorbAfterPlace(graph, id);
   }
 
-  context.state.select(newIds);
+  context.state.select(successful);
 
   const primaryIndex = nodeIds.indexOf(primaryId);
-  return primaryIndex >= 0 && primaryIndex < newIds.length ? newIds[primaryIndex]! : (newIds[0] ?? null);
+  const primaryNewId = primaryIndex >= 0 ? newIds[primaryIndex] : null;
+  return primaryNewId ?? successful[0] ?? null;
 }
