@@ -24,8 +24,48 @@ export function makeFragmentFromPlainText(
 ): Y.XmlFragment {
   const ydoc = new Y.Doc();
   const fragment = ydoc.get('t', Y.XmlFragment);
+  // ProseMirror disallows text(''), so an empty caret paragraph has no
+  // text children. Mirrors the empty-doc state the editor produces.
+  const paragraphContent = text.length === 0 ? [] : [textSchema.text(text)];
   const docNode = textSchema.nodes.doc!.create(null, [
-    textSchema.nodes.paragraph!.create(paragraphAttrs ?? null, textSchema.text(text)),
+    textSchema.nodes.paragraph!.create(paragraphAttrs ?? null, paragraphContent),
+  ]);
+  prosemirrorJSONToYXmlFragment(textSchema, docNode.toJSON(), fragment);
+  return fragment;
+}
+
+/**
+ * Build a multi-paragraph fragment from an array of plain-text strings. An
+ * empty string produces an empty paragraph (no text children) — mirroring the
+ * shape the editor stores for a blank line between two paragraphs.
+ */
+export function makeFragmentFromParagraphs(texts: string[]): Y.XmlFragment {
+  const ydoc = new Y.Doc();
+  const fragment = ydoc.get('t', Y.XmlFragment);
+  const paragraphs = texts.map((text) => {
+    const content = text.length === 0 ? [] : [textSchema.text(text)];
+    return textSchema.nodes.paragraph!.create(null, content);
+  });
+  const docNode = textSchema.nodes.doc!.create(null, paragraphs);
+  prosemirrorJSONToYXmlFragment(textSchema, docNode.toJSON(), fragment);
+  return fragment;
+}
+
+/**
+ * Build a one-paragraph fragment whose single text node carries a `textCase`
+ * mark with the given value. The schema models textCase as a mark with shape
+ * `{ value: 'none' | 'upper' | 'lower' | 'title' | 'small-caps' }`.
+ */
+export function makeFragmentWithTextCaseMark(
+  text: string,
+  textCase: 'none' | 'upper' | 'lower' | 'title' | 'small-caps',
+): Y.XmlFragment {
+  const ydoc = new Y.Doc();
+  const fragment = ydoc.get('t', Y.XmlFragment);
+  const mark = textSchema.marks.textCase!.create({ value: textCase });
+  const textNode = textSchema.text(text, [mark]);
+  const docNode = textSchema.nodes.doc!.create(null, [
+    textSchema.nodes.paragraph!.create(null, [textNode]),
   ]);
   prosemirrorJSONToYXmlFragment(textSchema, docNode.toJSON(), fragment);
   return fragment;

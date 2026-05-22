@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { layoutTextDoc } from '../../../src/shapes/text/layout';
 import { makeFragmentFromSpec, NO_WRAP_OPTS } from './_fixtures';
+import { graphemeBoundaries } from '../../../src/shapes/text/graphemeBoundaries';
 import type { LayoutOptions } from '../../../src/shapes/text/types';
 
 const ELLIPSIS = '\u2026';
@@ -180,9 +181,50 @@ describe('layoutTextDoc — truncation edge cases', () => {
       expect(layout.lines).toHaveLength(1);
       // Last line must have been ellipsized and must fit.
       const line = layout.lines[0]!;
-      expect(line.width).toBeLessThanOrEqual(boxWidth + 0.001);
+      expect(line.inlineSize).toBeLessThanOrEqual(boxWidth + 0.001);
       const text = line.runs.map((r) => r.text).join('');
       expect(text.endsWith(ELLIPSIS)).toBe(true);
+    });
+  });
+
+  describe('grapheme map + glyphAdvances integrity after ellipsizing', () => {
+    it('truncated run: graphemeToCodeUnit + glyphAdvances align with final text (including ellipsis)', () => {
+      // After truncation the run's `text` is a shortened prefix plus the
+      // ellipsis. graphemeToCodeUnit + glyphAdvances must describe THAT final
+      // text, not the pre-truncation text — otherwise caret geometry +
+      // hit-testing read out of stale arrays.
+      const fragment = makeFragmentFromSpec([
+        { type: 'paragraph', runs: [{ text: 'Hello world this is long' }] },
+        { type: 'paragraph', runs: [{ text: 'Second line' }] },
+      ]);
+      const opts: LayoutOptions = {
+        ...NO_WRAP_OPTS,
+        autoResize: 'auto-height',
+        boxWidth: 80,
+        textTruncation: 'ending',
+        maxLines: 1,
+      };
+      const layout = layoutTextDoc(fragment, opts);
+      if (!layout.truncated) return; // jsdom font metrics may not trigger
+      const line = layout.lines[0]!;
+      const lastRun = line.runs[line.runs.length - 1]!;
+      expect(lastRun.text.endsWith(ELLIPSIS)).toBe(true);
+      // graphemeToCodeUnit must describe the FINAL text — one entry per
+      // grapheme of `lastRun.text` (including the ellipsis grapheme).
+      const expectedGraphemeCount = graphemeBoundaries(lastRun.text).length;
+      expect(lastRun.graphemeToCodeUnit.length).toBe(expectedGraphemeCount);
+      // glyphAdvances must also describe the FINAL text — one cumulative
+      // advance per grapheme.
+      expect(lastRun.glyphAdvances.length).toBe(expectedGraphemeCount);
+      // Cumulative advances are monotonically non-decreasing.
+      for (let i = 1; i < lastRun.glyphAdvances.length; i++) {
+        expect(lastRun.glyphAdvances[i]!).toBeGreaterThanOrEqual(
+          lastRun.glyphAdvances[i - 1]!,
+        );
+      }
+      // The last advance is the run's inlineSize.
+      const lastAdvance = lastRun.glyphAdvances[lastRun.glyphAdvances.length - 1] ?? 0;
+      expect(lastAdvance).toBeCloseTo(lastRun.inlineSize, 1);
     });
   });
 });

@@ -19,7 +19,7 @@ describe('layoutTextDoc — autoResize modes', () => {
       const layout = layoutTextDoc(fragment, opts);
       expect(layout.lines.length).toBeGreaterThan(1);
       for (const line of layout.lines) {
-        expect(line.width).toBeLessThanOrEqual(100 + 0.001);
+        expect(line.inlineSize).toBeLessThanOrEqual(100 + 0.001);
       }
     });
 
@@ -53,7 +53,7 @@ describe('layoutTextDoc — autoResize modes', () => {
       };
       const layout = layoutTextDoc(fragment, opts);
       expect(layout.lines.length).toBeGreaterThan(1);
-      expect(layout.height).toBeGreaterThan(20);
+      expect(layout.blockSize).toBeGreaterThan(20);
     });
   });
 

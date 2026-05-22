@@ -7,8 +7,16 @@ import {
   toggleBold, toggleItalic, toggleUnderline, toggleStrike, setTextAlign,
   textSchema,
 } from '@repo/engine/nodes';
-import type { Plugin } from 'prosemirror-state';
+import { TextSelection, type Command, type Plugin } from 'prosemirror-state';
 import type * as Y from 'yjs';
+import { layoutTextDoc } from '@repo/renderer/shapes/text/layout';
+import {
+  mapPMPosToLayout,
+  locatePMPosAtInline,
+  type CaretMarkLike,
+} from '@repo/renderer/shapes/text/caretPosition';
+import type { Mark } from 'prosemirror-model';
+import type { EditingNodeSnapshot } from './selectionDecoration';
 
 /**
  * Build the text-editor keymap plugin set.
@@ -55,4 +63,113 @@ export function buildTextKeymap(
     }),
     keymap(baseKeymap),
   ];
+}
+
+/**
+ * PM's `EditorState.storedMarks` is `readonly Mark[] | null`. The renderer's
+ * caret mapper accepts the structural subset {@link CaretMarkLike} so it
+ * doesn't grow a `prosemirror-model` dependency. The structural fields
+ * (`type.name`, `attrs`) match PM's `Mark` shape exactly — widening only.
+ */
+function toCaretMarks(
+  marks: readonly Mark[] | null,
+): readonly CaretMarkLike[] | null {
+  return marks;
+}
+
+function buildLayoutForNode(node: EditingNodeSnapshot) {
+  const { text, transform } = node.components;
+  return layoutTextDoc(text.doc, {
+    boxWidth: transform.width,
+    boxHeight: transform.height,
+    autoResize: text.autoResize,
+    verticalAlign: text.verticalAlign,
+    textTruncation: text.textTruncation,
+    maxLines: text.maxLines,
+  });
+}
+
+/**
+ * Vertical-arrow + Home/End navigation that reads the same engine layout
+ * that paints the caret. PM's `baseKeymap` ArrowDown navigates via
+ * `Range.getClientRects` against the contenteditable's DOM lines — those
+ * lines can drift from PixiJS's painted lines on proportional fonts, percent
+ * line-height, or any font-fallback divergence. Mounting this keymap with
+ * HIGHER priority than `baseKeymap` makes vertical navigation match the
+ * caret's visible path by construction.
+ *
+ * `getNode` returns the live editing node snapshot — same closure
+ * `selectionDecorationPlugin` consumes, so layout decisions stay coherent
+ * across caret painting and arrow navigation.
+ *
+ * Returns `false` (falls through to PM defaults) when:
+ * - there's no editing node (page swap, teardown);
+ * - an IME composition is active (never disturb composition);
+ * - the move would walk past the first/last line.
+ */
+export function buildNavigationKeymap(
+  getNode: () => EditingNodeSnapshot | null,
+): Plugin {
+  function move(direction: 1 | -1, extend: boolean): Command {
+    return (state, dispatch, view) => {
+      if (view?.composing) return false;
+      const node = getNode();
+      if (node === null) return false;
+      const layout = buildLayoutForNode(node);
+      if (layout.lines.length === 0) return false;
+      const caret = mapPMPosToLayout({
+        pmPos: state.selection.head,
+        layout,
+        containerInlineSize: node.components.transform.width,
+        storedMarks: toCaretMarks(state.storedMarks),
+      });
+      const targetIndex = caret.line + direction;
+      if (targetIndex < 0 || targetIndex >= layout.lines.length) return false;
+      const targetLine = layout.lines[targetIndex]!;
+      const pmPos = locatePMPosAtInline({
+        line: targetLine,
+        targetInlineStart: caret.inlineStart,
+        containerInlineSize: node.components.transform.width,
+      });
+      if (dispatch) {
+        const anchor = extend ? state.selection.anchor : pmPos;
+        dispatch(state.tr.setSelection(TextSelection.create(state.doc, anchor, pmPos)));
+      }
+      return true;
+    };
+  }
+
+  function moveToLineEdge(toStart: boolean, extend: boolean): Command {
+    return (state, dispatch, view) => {
+      if (view?.composing) return false;
+      const node = getNode();
+      if (node === null) return false;
+      const layout = buildLayoutForNode(node);
+      if (layout.lines.length === 0) return false;
+      const caret = mapPMPosToLayout({
+        pmPos: state.selection.head,
+        layout,
+        containerInlineSize: node.components.transform.width,
+        storedMarks: toCaretMarks(state.storedMarks),
+      });
+      const line = layout.lines[caret.line]!;
+      const pos = toStart ? line.pmStart : line.pmEnd;
+      if (dispatch) {
+        const anchor = extend ? state.selection.anchor : pos;
+        dispatch(state.tr.setSelection(TextSelection.create(state.doc, anchor, pos)));
+      }
+      return true;
+    };
+  }
+
+  return keymap({
+    ArrowDown: move(1, false),
+    ArrowUp: move(-1, false),
+    'Shift-ArrowDown': move(1, true),
+    'Shift-ArrowUp': move(-1, true),
+    Home: moveToLineEdge(true, false),
+    End: moveToLineEdge(false, false),
+    'Shift-Home': moveToLineEdge(true, true),
+    'Shift-End': moveToLineEdge(false, true),
+  });
 }

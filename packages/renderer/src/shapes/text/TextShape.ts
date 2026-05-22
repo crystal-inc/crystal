@@ -4,6 +4,7 @@ import { hasComponent, type BaseNode } from '@repo/engine/nodes';
 import type { EngineContext } from '../../core/EnginePlugin';
 import { BaseShape } from '../BaseShape';
 import { layoutTextDoc, lineStartX } from './layout';
+import { logicalToPhysical } from './logicalToPhysical';
 import type { LayoutOptions, LayoutRun } from './types';
 
 interface TextState {
@@ -112,14 +113,30 @@ export class TextShape extends BaseShape {
     const layout = layoutTextDoc(this.currentDoc, options);
 
     for (const line of layout.lines) {
-      const lineY = line.y;
-      const startX = lineStartX(line, this.currentState.boxWidth);
-      let x = startX;
+      // Cross logical → physical at the line boundary. For horizontal-tb + ltr
+      // this is the identity map; future writing modes branch here.
+      const lineRect = logicalToPhysical({
+        inlineStart: lineStartX(line, this.currentState.boxWidth),
+        blockStart: line.blockStart,
+        inlineSize: line.inlineSize,
+        blockSize: line.blockSize,
+        writingMode: layout.writingMode,
+        // Container inline size MUST be in the same coordinate space as
+        // `inlineStart` (which is built off `lineStartX(line, boxWidth)`).
+        // `layout.inlineSize` is the content bound (max line width) — using
+        // it here would put inlineStart and containerInlineSize in different
+        // reference frames, which is a forward-compat hazard for future
+        // RTL / vertical-rl modes where containerInlineSize drives the
+        // inline-axis flip.
+        containerInlineSize: this.currentState.boxWidth,
+      });
+      const lineY = lineRect.y;
+      let x = lineRect.x;
 
       if (line.listPrefix) {
         const prefixText = new PIXI.Text({
           text: line.listPrefix.glyph,
-          style: { fontSize: line.height * 0.7, fill: 0x000000 },
+          style: { fontSize: line.blockSize * 0.7, fill: 0x000000 },
         });
         // Prefix sits at the listIndent edge (left of paragraphIndent/justify
         // offset), not at the alignment-shifted start — the prefix should
@@ -141,7 +158,7 @@ export class TextShape extends BaseShape {
       for (let i = 0; i < line.runs.length; i++) {
         const run = line.runs[i]!;
         this.emitRun(run, x, lineY);
-        x += run.width;
+        x += run.inlineSize;
         if (i < line.runs.length - 1) x += slackPerGap;
       }
     }
@@ -187,10 +204,10 @@ export class TextShape extends BaseShape {
     const color = run.textDecorationColor ?? run.color;
     const offset = run.textDecorationOffset ?? run.fontSize * 0.1;
     const lineY =
-      kind === 'underline' ? y + run.height - offset : y + run.height * 0.5;
+      kind === 'underline' ? y + run.blockSize - offset : y + run.blockSize * 0.5;
     const g = new PIXI.Graphics();
     g.moveTo(x, lineY)
-      .lineTo(x + run.width, lineY)
+      .lineTo(x + run.inlineSize, lineY)
       .stroke({ color, width: thickness });
     this.textContainer.addChild(g);
   }
