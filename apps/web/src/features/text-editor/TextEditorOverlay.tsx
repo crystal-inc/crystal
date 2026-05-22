@@ -99,7 +99,16 @@ function ActiveTextEditor({ nodeId }: { nodeId: string }) {
       doc?.undo.redo();
     };
 
-    mount(nodeId, host, fragment!, preset, autoResize, onExit, onUndo, onRedo, doc?.undo.manager ?? null);
+    // Yjs-driven re-mount (undo/redo restoring editing, or a future remote
+    // multiplayer peer's edit) must NOT dispatch AllSelection — yUndoBridge
+    // restores the typing-time caret from its stamped RelativePosition meta,
+    // and stomping AllSelection here would override that restore. User-driven
+    // entries (text tool, double-click) get the default 'all' behaviour so
+    // the first keystroke replaces existing content.
+    const initialSelection: 'all' | 'preserve' =
+      useEditingStore.getState().lastEntrySource === 'yjs' ? 'preserve' : 'all';
+
+    mount(nodeId, host, fragment!, preset, autoResize, onExit, onUndo, onRedo, doc?.undo.manager ?? null, initialSelection);
 
     return () => {
       unmount();

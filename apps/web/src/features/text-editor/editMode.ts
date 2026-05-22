@@ -25,6 +25,13 @@ interface TextEditModeState {
     onRedo: () => void,
     /** Shared workspace UndoManager — null only when no doc is available. */
     undoManager: Y.UndoManager | null,
+    /**
+     * `'all'` (default) selects the whole doc on mount — text-tool / double-click
+     * UX. `'preserve'` leaves PM's default selection in place — used for
+     * Yjs-driven re-mount (undo restoring editing) so yUndoBridge can restore
+     * the typing-time caret without being stomped.
+     */
+    initialSelection?: 'all' | 'preserve',
   ): void;
 
   unmount(): void;
@@ -35,11 +42,11 @@ export const useTextEditMode = create<TextEditModeState>((set, get) => ({
   editingNodeId: null,
   pendingFocusRaf: null,
 
-  mount(nodeId, hostElement, fragment, preset, autoResize, onExit, onUndo, onRedo, undoManager) {
+  mount(nodeId, hostElement, fragment, preset, autoResize, onExit, onUndo, onRedo, undoManager, initialSelection) {
     // Clean up any previously mounted editor first (also cancels any pending RAF).
     get().unmount();
 
-    const editor = mountTextEditor({ nodeId, fragment, preset, autoResize, hostElement, onExit, onUndo, onRedo, undoManager });
+    const editor = mountTextEditor({ nodeId, fragment, preset, autoResize, hostElement, onExit, onUndo, onRedo, undoManager, initialSelection });
     setActiveTextEditingContext({ view: editor.view, fragment });
 
     // Cancel any leftover RAF before scheduling a new one (defensive — unmount
