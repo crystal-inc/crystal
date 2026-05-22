@@ -2,15 +2,17 @@
  * WorkspaceSurface contract — what apps/web (host) exposes to plugins (@repo/ai
  * and others). Pure types, no runtime. Zero AI vocabulary.
  *
- * The surface has five fields:
+ * The surface has six fields:
  *   - events     : AsyncIterable streams of workspace deltas
  *   - reads      : current state snapshots
  *   - awareness  : keyed per-user presence (generic, not preview-specific)
  *   - actions    : typed mutation methods (single source of truth for ops)
+ *   - controls   : session-state mutators (per-user, non-collaborative)
  *   - transact   : labeled undo grouping
  *   plus a lifecycle `signal` that fires when the workspace exits.
  */
 import type { BaseNode, NodeId } from '@repo/engine/nodes';
+import type { Bounds, FitBoundsOptions } from '@repo/engine/geometry';
 import type { UserId } from '@repo/workspace';
 
 // ── Subscriptions ───────────────────────────────────────────────
@@ -176,12 +178,29 @@ export interface WorkspaceActions {
   dispatch(op: Operation): Promise<OperationResult>;
 }
 
+// ── Controls (session-state mutators, per-user, non-collaborative) ─
+export interface FocusBoundsOptions extends FitBoundsOptions {
+  /** Animation duration in milliseconds; default 200. */
+  durationMs?: number;
+}
+
+export interface WorkspaceControls {
+  /**
+   * Animate the local viewport to fit `bounds` (world space) inside the
+   * canvas, centered. Cancels any in-flight animation and is itself
+   * cancelled by direct viewport gestures (pan, scroll-zoom, setViewport).
+   * Session-state — not persisted, not collaborative.
+   */
+  focusBounds(bounds: Bounds, options?: FocusBoundsOptions): void;
+}
+
 // ── The full surface ─────────────────────────────────────────────
 export interface WorkspaceSurface {
   events: WorkspaceEvents;
   reads: WorkspaceReads;
   awareness: WorkspaceAwareness;
   actions: WorkspaceActions;
+  controls: WorkspaceControls;
   transact<T>(label: string, fn: (actions: WorkspaceActions) => Promise<T>): Promise<T>;
   signal: AbortSignal;
 }

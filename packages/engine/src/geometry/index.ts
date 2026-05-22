@@ -9,6 +9,7 @@ export {
   getNodeWorldBounds,
   getNodeStrokeOutset,
   getNodeVisualBounds,
+  getUnionWorldBounds,
   marqueeOverlapsOutline,
 } from './bounds';
 export { screenToWorld, screenDistanceToWorld } from './coordinates';
@@ -23,3 +24,4 @@ export {
   collectDescendantSnapshots,
 } from './transform';
 export { flipTransform, type FlipAxis } from './flip';
+export { fitBoundsToViewport } from './fitBounds';

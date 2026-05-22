@@ -21,6 +21,8 @@ export type {
   ViewportState,
   PageMeta,
   WorkspaceMeta,
+  WorkspaceControls,
+  FocusBoundsOptions,
   OperationResult,
   InsertNodeInput,
   InsertNodeAtPointInput,
