@@ -9,6 +9,7 @@ import type { InteractionMode } from '../types';
 import { BaseInputHandler } from '../interactions/InteractionLayer';
 import { KEYBOARD_SHORTCUTS } from './shortcuts';
 import { matchesModifiers, matchShortcutKey } from './matching';
+import { isTextEditingActive } from '@repo/engine/scene';
 
 export class KeyboardHandler extends BaseInputHandler {
   readonly name = 'keyboard';
@@ -26,11 +27,16 @@ export class KeyboardHandler extends BaseInputHandler {
     super.init(context);
 
     this.unsubscribe = context.keyboard.onKeydown((e: KeyboardEvent) => {
-      const tag = (e.target as HTMLElement)?.tagName;
+      // Form elements outside the canvas (property panel, modals, etc.) must
+      // not lose keystrokes to canvas shortcuts.
+      const tag = (e.target as HTMLElement | null)?.tagName;
       if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
 
-      const editingState = context.state.getEditingState();
-      if (editingState.nodeId) return;
+      // Canvas-side text editing: defer the keystroke to PM (Enter splits
+      // paragraphs, Backspace deletes chars, Mod+C/V handle text clipboard,
+      // …). Same predicate is used by web's useToolShortcuts.
+      const { nodeId } = context.state.getEditingState();
+      if (isTextEditingActive(nodeId, context.state.getGraph())) return;
 
       for (const shortcut of KEYBOARD_SHORTCUTS) {
         const keys = Array.isArray(shortcut.key) ? shortcut.key : [shortcut.key];

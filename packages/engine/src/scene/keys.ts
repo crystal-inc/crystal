@@ -59,18 +59,14 @@ export const LAYOUT_CHILD = 'layoutChild';
 
 // --- Text ---
 
-export const TEXT_CONTENT = 'text:content';
-export const TEXT_FONT_SIZE = 'text:fontSize';
-export const TEXT_FONT_FAMILY = 'text:fontFamily';
-export const TEXT_FONT_WEIGHT = 'text:fontWeight';
-export const TEXT_LINE_HEIGHT = 'text:lineHeight';
-export const TEXT_LETTER_SPACING = 'text:letterSpacing';
-export const TEXT_PARAGRAPH_SPACING = 'text:paragraphSpacing';
-export const TEXT_ALIGN = 'text:textAlign';
-export const TEXT_VERTICAL_ALIGN = 'text:verticalAlign';
 export const TEXT_AUTO_RESIZE = 'text:autoResize';
-export const TEXT_DECORATION = 'text:textDecoration';
-export const TEXT_TRANSFORM = 'text:textTransform';
+export const TEXT_VERTICAL_ALIGN = 'text:verticalAlign';
+export const TEXT_TRUNCATION = 'text:textTruncation';
+export const TEXT_MAX_LINES = 'text:maxLines';
+export const TEXT_LEADING_TRIM = 'text:leadingTrim';
+export const TEXT_HANGING_PUNCTUATION = 'text:hangingPunctuation';
+export const TEXT_HANGING_LIST = 'text:hangingList';
+export const TEXT_DOC = 'text:doc';
 
 // --- Image ---
 

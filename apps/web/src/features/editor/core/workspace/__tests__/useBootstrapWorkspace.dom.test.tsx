@@ -24,6 +24,14 @@ const openCalls: Array<Deferred<{ workspaceId: string; doc: FakeDoc }>> = [];
 class FakeDoc {
   readonly id: string;
   destroyed = false;
+  /** Minimal stub for `doc.undo` — `setCurrentDoc` toggles ySyncPluginKey
+   *  on/off via `addTrackedOrigin` / `removeTrackedOrigin` when a doc is
+   *  published / unpublished. The bootstrap tests don't drive PM edits so
+   *  these can be no-ops, but the methods MUST exist. */
+  readonly undo = {
+    addTrackedOrigin: (_origin: unknown) => {},
+    removeTrackedOrigin: (_origin: unknown) => {},
+  };
   constructor(id: string) {
     this.id = id;
   }
@@ -32,6 +40,12 @@ class FakeDoc {
   }
   subscribePages(_cb: () => void): () => void {
     return () => {};
+  }
+  subscribeEditingSessions(_cb: () => void): () => void {
+    return () => {};
+  }
+  getLocalEditingNodeId(): string | null {
+    return null;
   }
   async destroy() {
     this.destroyed = true;

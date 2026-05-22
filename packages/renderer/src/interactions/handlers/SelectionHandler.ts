@@ -1,6 +1,6 @@
 import { screenToWorld, screenDistanceToWorld, getNodeVisualBounds, type Point } from '@repo/engine/geometry';
 import { hitTest, findClickTarget } from '@repo/engine/scene';
-import { getEditingConfig, hasComponent } from '@repo/engine/nodes';
+import { hasComponent, isTextEditable } from '@repo/engine/nodes';
 import type { EngineContext } from '../../core/EnginePlugin';
 import type { InteractionMode } from '../../types';
 import { BaseInputHandler } from '../InteractionLayer';
@@ -37,7 +37,6 @@ export class SelectionHandler extends BaseInputHandler {
   private lastPointerDownTime = 0;
   private lastPointerDownNodeId: string | null = null;
   private clickCount = 0;
-  private isDraggingText = false;
 
   /** Set on shift-click over a hit node; consumed on pointerup (toggle) or pointermove past threshold (→ marquee). */
   private pendingShiftToggleId: string | null = null;
@@ -144,23 +143,18 @@ export class SelectionHandler extends BaseInputHandler {
       return;
     }
 
-    // If click is inside the currently-edited text node
-    if (editingState.nodeId && hitNodeId === editingState.nodeId && textEditing) {
-      event.preventDefault();
-      if (this.clickCount === 3) {
-        textEditing.handleTripleClick(worldPoint.x, worldPoint.y);
-      } else if (this.clickCount === 2) {
-        textEditing.handleDoubleClickWord(worldPoint.x, worldPoint.y);
-      } else {
-        textEditing.handlePointerDown(worldPoint.x, worldPoint.y);
-        this.isDraggingText = true;
-      }
-      return;
-    }
-
-    // Click outside edited node — exit editing
+    // Click outside edited node — exit editing.
+    // Clicks inside the edited node are handled natively by the PM EditorView
+    // overlay (the apps/web text-editor feature). No call into a renderer-side
+    // text-editing manager — that was the pre-refactor architecture; PM now
+    // owns the text-editing surface.
     if (editingState.nodeId && hitNodeId !== editingState.nodeId) {
       textEditing?.exitEditing();
+    }
+
+    // If already editing this node, let the PM EditorView overlay handle the click natively.
+    if (editingState.nodeId && hitNodeId === editingState.nodeId) {
+      return;
     }
 
     // Double-click: select the inner node (enters component) + handle text/path editing
@@ -168,7 +162,7 @@ export class SelectionHandler extends BaseInputHandler {
       this.context.state.select([hitNodeId]);
 
       const node = graph.getNode(hitNodeId);
-      if (node && getEditingConfig(node).textEditable && textEditing) {
+      if (isTextEditable(node) && textEditing) {
         textEditing.enterEditing(hitNodeId);
         return;
       }
@@ -194,15 +188,11 @@ export class SelectionHandler extends BaseInputHandler {
     const canvasY = event.clientY - canvasRect.top;
     const worldPoint = screenToWorld(canvasX, canvasY, viewport);
 
-    if (this.isDraggingText) {
-      this.context.textEditing?.handlePointerDrag(worldPoint.x, worldPoint.y);
-      return;
-    }
-
     // Pending shift-click on a hit node: if the pointer moves past the drag
     // threshold, cancel the toggle and hand off to MarqueeInteraction so the
     // current selection is preserved as previousSelection (shift-drag marquee
-    // extends rather than replacing).
+    // extends rather than replacing). Text-drag inside a text node is handled
+    // by PM natively in the editor overlay; no isDraggingText branch here.
     if (this.pendingShiftToggleId !== null && this.pendingShiftStartPoint !== null) {
       const dx = worldPoint.x - this.pendingShiftStartPoint.x;
       const dy = worldPoint.y - this.pendingShiftStartPoint.y;
@@ -278,14 +268,9 @@ export class SelectionHandler extends BaseInputHandler {
   }
 
   onPointerUp(event: PointerEvent, _canvas: HTMLCanvasElement): void {
-    if (this.isDraggingText) {
-      this.context.textEditing?.handlePointerUp();
-      this.isDraggingText = false;
-      return;
-    }
-
     // Resolve any deferred shift-click. pointercancel always clears without
-    // toggling; pointerup commits the toggle.
+    // toggling; pointerup commits the toggle. Text-drag end is handled by
+    // PM natively in the editor overlay; no isDraggingText branch here.
     if (this.pendingShiftToggleId !== null) {
       const pendingId = this.pendingShiftToggleId;
       this.pendingShiftToggleId = null;

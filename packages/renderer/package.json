@@ -18,7 +18,9 @@
     "@repo/engine": "workspace:*",
     "@repo/paint": "workspace:*",
     "@repo/shared": "workspace:*",
-    "pixi.js": "^8.9.2"
+    "pixi.js": "^8.9.2",
+    "y-prosemirror": "catalog:prosemirror",
+    "yjs": "^13.6.30"
   },
   "devDependencies": {
     "@fast-check/vitest": "catalog:testing",

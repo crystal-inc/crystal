@@ -18,7 +18,7 @@ import { MixedValuesPopover, type MixedValueItem } from '../components/MixedValu
  * One-shot flip action button. Intentionally has NO active/toggled state —
  * flipH and flipV share the same canonical bit (`flipHorizontal`) plus a
  * rotation delta, so neither button can stand-alone-represent "is currently
- * flipped along this axis". Matches Figma's flip UX: clicking flips, visual
+ * flipped along this axis". Standard design-tool flip UX: clicking flips, visual
  * feedback comes from the canvas + rotation field, not from the button.
  */
 function FlipButton({
