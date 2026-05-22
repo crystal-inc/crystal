@@ -26,17 +26,24 @@ import type { UndoStackItem } from '../undo/Undo';
  *     state, not the default post-write snapshot" semantics — wrap and go.
  *
  * Coordination contract:
- *   1. `patchMeta` fires synchronously while the stack item is on top of
+ *   1. The `stack-item-added` listener is registered INSIDE the atomic
+ *      body — not before `doc.atomic(...)` is called. `doc.atomic` is
+ *      serialised through an `ActionQueue`, so registering early would
+ *      mean catching a stack-item-added event from a concurrent atomic
+ *      that ran ahead of ours in the queue (stamping the wrong stack
+ *      item, then unsubscribing before our writes fire). Subscribing
+ *      from inside the body guarantees we only see events produced by
+ *      this specific atomic's writes.
+ *   2. `patchMeta` fires synchronously while the stack item is on top of
  *      the undo stack. It can `meta.set(...)` any key, including opt-out
  *      flags that the global subscriber reads to skip its own writes.
- *   2. If the atomic body produces NO tracked Yjs writes, no stack item is
- *      created, and `patchMeta` is NEVER invoked. The one-shot listener
- *      self-unsubscribes via `didPatch`; the `finally { off() }` safety
- *      belt cleans up regardless.
- *   3. The patch is data-driven — does NOT rely on listener-registration
- *      order. If the global subscriber writes first, the caller patches
- *      over it (or sets a skip flag for the global subscriber to honor on
- *      its next read).
+ *   3. If the atomic body produces NO tracked Yjs writes, no stack item
+ *      is created, and `patchMeta` is NEVER invoked. The `finally { off() }`
+ *      inside the body detaches the listener whether it fired or not.
+ *   4. The patch is data-driven — does NOT rely on listener-registration
+ *      order relative to the global subscriber. Both fire on the same
+ *      stack-item-added event; the caller patches over (or sets a skip
+ *      flag for) any keys the global subscriber would otherwise stamp.
  *
  * @param doc — workspace document.
  * @param label — undo-stack label for the atomic.
@@ -51,19 +58,23 @@ export async function atomicWithStackItemMeta<T>(
   patchMeta: (meta: UndoStackItem['meta']) => void,
   fn: () => T | Promise<T>,
 ): Promise<T> {
-  let didPatch = false;
-  const off = doc.undo.on('stack-item-added', (event) => {
-    if (didPatch) return;
-    didPatch = true;
-    patchMeta(event.stackItem.meta);
-    off();
+  return doc.atomic(label, async () => {
+    let didPatch = false;
+    const off = doc.undo.on('stack-item-added', (event) => {
+      if (didPatch) return;
+      didPatch = true;
+      patchMeta(event.stackItem.meta);
+      off();
+    });
+    try {
+      return await fn();
+    } finally {
+      // Detach unconditionally — covers both branches:
+      //   - listener fired → off() inside the callback already ran;
+      //     this second call is a no-op.
+      //   - body produced no tracked writes → listener never fired;
+      //     this call prevents leaking the subscription past our atomic.
+      off();
+    }
   });
-  try {
-    return await doc.atomic(label, fn);
-  } finally {
-    // Safety: if the atomic produced no tracked writes, the listener
-    // never fired — without this, it would leak and stamp the NEXT
-    // atomic's stack item with stale meta.
-    off();
-  }
 }
