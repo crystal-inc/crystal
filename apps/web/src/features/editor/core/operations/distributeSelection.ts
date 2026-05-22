@@ -1,0 +1,39 @@
+import type { OperationResult } from '@repo/workspace/surface';
+import type { NodeId } from '@repo/engine/nodes';
+import { distributeNodes, type AlignAxis } from '@repo/engine/operations';
+import { requireGraph, useSceneStore } from '@/features/editor/core/stores/scene';
+import { getCurrentDoc } from '@/features/editor/core/engine/currentDoc';
+
+export interface DistributeSelectionInput {
+  nodeIds: readonly NodeId[];
+  axis: AlignAxis;
+}
+
+const LABELS = { horizontal: 'Distribute horizontal', vertical: 'Distribute vertical' } as const;
+
+/**
+ * Internal logic for distributeSelection — pure work, no atomic boundary.
+ * Use `distributeSelection` (without underscore) from external callers.
+ */
+export async function _distributeSelection(input: DistributeSelectionInput): Promise<OperationResult> {
+  try {
+    const graph = requireGraph();
+    const deltas = distributeNodes(graph, [...input.nodeIds], input.axis);
+    if (deltas.size === 0) return { ok: true };
+    const { updateComponent } = useSceneStore.getState();
+    for (const [id, partial] of deltas) updateComponent(id, 'transform', partial);
+    return { ok: true };
+  } catch (e) {
+    return { ok: false, error: { code: 'distribute-failed', message: e instanceof Error ? e.message : String(e) } };
+  }
+}
+
+/**
+ * Canonical distributeSelection — explicit typed input, OperationResult envelope.
+ * Delegates to the engine `distributeNodes` primitive. No-op when `nodeIds.length < 3`.
+ */
+export async function distributeSelection(input: DistributeSelectionInput): Promise<OperationResult> {
+  const doc = getCurrentDoc();
+  if (!doc) return { ok: false, error: { code: 'no-doc', message: 'No active workspace document' } };
+  return doc.atomic(LABELS[input.axis], () => _distributeSelection(input));
+}

@@ -1,0 +1,177 @@
+import { describe, it, expect, beforeEach } from 'vitest';
+import { WorkspaceTesting } from '@repo/workspace/testing';
+import { createStandaloneSceneGraph } from '@repo/engine/testing';
+import { createNode } from '@repo/engine/nodes';
+import type { NodeId } from '@repo/engine/nodes';
+import { setCurrentDoc } from '@/features/editor/core/engine/currentDoc';
+import { useSceneStore } from '@/features/editor/core/stores/scene';
+import {
+  _moveSelection,
+  moveSelection,
+} from '@/features/editor/core/operations/moveSelection';
+
+describe('moveSelection', () => {
+  let graph: ReturnType<typeof createStandaloneSceneGraph>;
+
+  beforeEach(async () => {
+    const doc = await WorkspaceTesting.open({ workspaceId: `test-${crypto.randomUUID()}` });
+    setCurrentDoc(doc);
+    graph = createStandaloneSceneGraph();
+    useSceneStore.setState({ graph } as never);
+  });
+
+  it('places anchor at drop index and brackets others by DFS-relative order', async () => {
+    graph.addNode({ ...createNode('frame'), id: 'parent' });
+    graph.addNode({ ...createNode('frame'), id: 'target' });
+    graph.addNode({ ...createNode('rect'), id: 'a' }, 'parent');
+    graph.addNode({ ...createNode('rect'), id: 'b' }, 'parent');
+    graph.addNode({ ...createNode('rect'), id: 'c' }, 'parent');
+
+    const result = await _moveSelection({
+      nodeIds: ['a', 'b', 'c'] as NodeId[],
+      anchorId: 'b' as NodeId,
+      targetParentId: 'target' as NodeId,
+      dropIndex: 0,
+    });
+
+    expect(result.ok).toBe(true);
+    // All three now live under 'target' in DFS order.
+    expect(graph.getNode('a')!.parentId).toBe('target');
+    expect(graph.getNode('b')!.parentId).toBe('target');
+    expect(graph.getNode('c')!.parentId).toBe('target');
+    expect(graph.getChildIds('target')).toEqual(['a', 'b', 'c']);
+  });
+
+  it('orders by DFS regardless of the input array order', async () => {
+    graph.addNode({ ...createNode('frame'), id: 'parent' });
+    graph.addNode({ ...createNode('frame'), id: 'target' });
+    graph.addNode({ ...createNode('rect'), id: 'a' }, 'parent');
+    graph.addNode({ ...createNode('rect'), id: 'b' }, 'parent');
+    graph.addNode({ ...createNode('rect'), id: 'c' }, 'parent');
+
+    // Caller passes selection in click order; the op must re-sort by DFS.
+    const result = await _moveSelection({
+      nodeIds: ['c', 'a', 'b'] as NodeId[],
+      anchorId: 'b' as NodeId,
+      targetParentId: 'target' as NodeId,
+      dropIndex: 0,
+    });
+
+    expect(result.ok).toBe(true);
+    expect(graph.getChildIds('target')).toEqual(['a', 'b', 'c']);
+  });
+
+  it('reparents to root when targetParentId is null', async () => {
+    graph.addNode({ ...createNode('frame'), id: 'parent' });
+    graph.addNode({ ...createNode('rect'), id: 'a' }, 'parent');
+    graph.addNode({ ...createNode('rect'), id: 'b' }, 'parent');
+
+    const result = await _moveSelection({
+      nodeIds: ['a', 'b'] as NodeId[],
+      anchorId: 'a' as NodeId,
+      targetParentId: null,
+      dropIndex: 0,
+    });
+
+    expect(result.ok).toBe(true);
+    expect(graph.getNode('a')!.parentId).toBeNull();
+    expect(graph.getNode('b')!.parentId).toBeNull();
+  });
+
+  it('preserves world position when reparenting', async () => {
+    // Parent at (100, 200); child has local (50, 50) → world (150, 250).
+    graph.addNode({
+      ...createNode('frame'),
+      id: 'parent',
+      components: {
+        ...createNode('frame').components,
+        transform: { x: 100, y: 200, width: 500, height: 500, rotation: 0 },
+      },
+    });
+    graph.addNode(
+      {
+        ...createNode('rect'),
+        id: 'a',
+        components: {
+          ...createNode('rect').components,
+          transform: { x: 50, y: 50, width: 10, height: 10, rotation: 0 },
+        },
+      },
+      'parent',
+    );
+
+    const result = await _moveSelection({
+      nodeIds: ['a'] as NodeId[],
+      anchorId: 'a' as NodeId,
+      targetParentId: null,
+      dropIndex: 0,
+    });
+
+    expect(result.ok).toBe(true);
+    // World position preserved → new local (150, 250) at root.
+    const node = graph.getNode('a')!;
+    expect(node.parentId).toBeNull();
+    expect(node.components.transform.x).toBe(150);
+    expect(node.components.transform.y).toBe(250);
+  });
+
+  it('returns error when anchorId is not in nodeIds', async () => {
+    graph.addNode({ ...createNode('rect'), id: 'a' });
+    graph.addNode({ ...createNode('rect'), id: 'b' });
+
+    const result = await _moveSelection({
+      nodeIds: ['a', 'b'] as NodeId[],
+      anchorId: 'ghost' as NodeId,
+      targetParentId: null,
+      dropIndex: 0,
+    });
+
+    expect(result.ok).toBe(false);
+    if (!result.ok) {
+      expect(result.error.code).toBe('move-failed');
+    }
+  });
+
+  it('no-ops when nodeIds is empty', async () => {
+    const result = await _moveSelection({
+      nodeIds: [] as NodeId[],
+      anchorId: 'anything' as NodeId,
+      targetParentId: null,
+      dropIndex: 0,
+    });
+
+    expect(result.ok).toBe(true);
+  });
+
+  it('supports a single-id selection (anchor === only id)', async () => {
+    graph.addNode({ ...createNode('frame'), id: 'target' });
+    graph.addNode({ ...createNode('rect'), id: 'solo' });
+
+    const result = await _moveSelection({
+      nodeIds: ['solo'] as NodeId[],
+      anchorId: 'solo' as NodeId,
+      targetParentId: 'target' as NodeId,
+      dropIndex: 0,
+    });
+
+    expect(result.ok).toBe(true);
+    expect(graph.getNode('solo')!.parentId).toBe('target');
+  });
+
+  it('public moveSelection wraps in doc.atomic', async () => {
+    graph.addNode({ ...createNode('frame'), id: 'target' });
+    graph.addNode({ ...createNode('rect'), id: 'a' });
+    graph.addNode({ ...createNode('rect'), id: 'b' });
+
+    const result = await moveSelection({
+      nodeIds: ['a', 'b'] as NodeId[],
+      anchorId: 'a' as NodeId,
+      targetParentId: 'target' as NodeId,
+      dropIndex: 0,
+    });
+
+    expect(result.ok).toBe(true);
+    expect(graph.getNode('a')!.parentId).toBe('target');
+    expect(graph.getNode('b')!.parentId).toBe('target');
+  });
+});

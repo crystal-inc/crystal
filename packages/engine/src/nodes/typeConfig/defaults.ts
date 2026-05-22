@@ -29,6 +29,10 @@ export const DEFAULT_NODE_TYPE_CONFIG: NodeTypeConfig = {
   componentSystem: {
     componentable: true,
   },
+  display: {
+    containerLabelFontSizePx: 11,
+    hidesChildContainerLabels: false,
+  },
 };
 
 export const DEFAULT_COMPONENT_CONFIG: ComponentConfig = {

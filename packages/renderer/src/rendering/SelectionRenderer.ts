@@ -1,15 +1,14 @@
 // packages/renderer/src/rendering/SelectionRenderer.ts
-import { Container, Graphics, Text } from 'pixi.js';
+import { Container, Graphics } from 'pixi.js';
 import type { EngineContext } from '../core/EnginePlugin';
 import { BaseRenderer } from './RenderingLayer';
 import type { DirtyFlags } from '../types';
-import type { Point, HandlePosition } from '@repo/engine/geometry';
+import { computeCombinedBounds, type Point, type HandlePosition } from '@repo/engine/geometry';
 import { hasComponent, type BaseNode } from '@repo/engine/nodes';
 import type { SceneGraphLike } from '@repo/engine/scene';
 import {
   SELECTION_HANDLE_SIZE,
   SELECTION_ROTATE_ZONE,
-  CONTAINER_LABEL_FONT_SIZE,
 } from '../config';
 import { SizeLabel } from './helpers/SizeLabel';
 import { getEffectiveLocalSize, getEffectiveWorldTransform } from '../core/effectiveTransform';
@@ -35,35 +34,31 @@ export class SelectionRenderer extends BaseRenderer {
   readonly name = 'selection';
   readonly container = new Container();
   private boundaryGraphics!: Graphics;
+  /**
+   * Dedicated Graphics for the multi-selection combined bounding box.
+   * Separate from `boundaryGraphics` so the per-node outlines (drawn lighter)
+   * and the combined bbox (drawn at full alpha) keep independent styling, and
+   * so tests can assert the combined-bbox rect in isolation.
+   */
+  private combinedBoxGraphics!: Graphics;
   private handleGraphics!: Graphics;
   private sizeLabel!: SizeLabel;
-  private nameLabel!: Text;
   private handles: HandleInfo[] = [];
   /** Each corner with its outward direction (away from bounding box center) */
   private corners: { pos: Point; outX: number; outY: number }[] = [];
-  /** Last frame/section ids whose labels we tinted with the selection
-   *  color, so we can untint them on deselect. */
-  private prevLabelTintedIds = new Set<string>();
 
   init(context: EngineContext): void {
     super.init(context);
     this.boundaryGraphics = new Graphics();
+    this.combinedBoxGraphics = new Graphics();
     this.handleGraphics = new Graphics();
     this.sizeLabel = new SizeLabel();
     this.sizeLabel.init(context);
-    this.nameLabel = new Text({
-      text: '',
-      style: {
-        fontSize: CONTAINER_LABEL_FONT_SIZE,
-        fontFamily: 'Inter, sans-serif',
-      },
-    });
-    this.nameLabel.visible = false;
     this.container.addChild(this.boundaryGraphics);
+    this.container.addChild(this.combinedBoxGraphics);
     this.container.addChild(this.handleGraphics);
     this.container.addChild(this.sizeLabel.graphics);
     this.container.addChild(this.sizeLabel.text);
-    this.container.addChild(this.nameLabel);
     this.container.interactive = false;
     context.layers.ui.addChild(this.container);
   }
@@ -74,9 +69,9 @@ export class SelectionRenderer extends BaseRenderer {
 
   update(_dirty: DirtyFlags): void {
     this.boundaryGraphics.clear();
+    this.combinedBoxGraphics.clear();
     this.handleGraphics.clear();
     this.sizeLabel.hide();
-    this.nameLabel.visible = false;
     this.handles = [];
     this.corners = [];
 
@@ -84,8 +79,6 @@ export class SelectionRenderer extends BaseRenderer {
     const graph = this.context.state.getGraph();
     const viewport = this.context.state.getViewport();
     const { selectionColor, primaryColor } = this.context.state.getTheme();
-
-    this.syncContainerLabelTints(selectedIds, graph);
 
     if (dropTargetFrameId) {
       this.drawDropTarget(dropTargetFrameId, graph, viewport, primaryColor);
@@ -184,38 +177,6 @@ export class SelectionRenderer extends BaseRenderer {
 
     const bottomMid = midpoints[2];
     this.sizeLabel.update(bottomMid.x, bottomMid.y, width, height);
-    // Frame/section labels are owned by the shape itself and recolored by
-    // syncContainerLabelTints; no extra nameLabel needed here.
-  }
-
-  /**
-   * Tint container labels (frame, section) with the selection color while
-   * their node is selected, and revert previously-tinted labels back to the
-   * muted default when they're deselected. Other node types are no-ops via
-   * BaseShape.setLabelSelected.
-   */
-  private syncContainerLabelTints(
-    selectedIds: ReadonlySet<string>,
-    graph: SceneGraphLike,
-  ): void {
-    const nodeSync = this.context.getPlugin<{ getShape(id: string): { setLabelSelected(s: boolean): void } | undefined }>('nodeSync');
-    if (!nodeSync) return;
-
-    for (const id of this.prevLabelTintedIds) {
-      if (!selectedIds.has(id)) {
-        nodeSync.getShape(id)?.setLabelSelected(false);
-      }
-    }
-    this.prevLabelTintedIds.clear();
-
-    for (const id of selectedIds) {
-      const node = graph.getNode(id);
-      if (!node) continue;
-      if (node.type !== 'frame' && node.type !== 'section') continue;
-      if (hasComponent(node, 'componentSet')) continue;
-      nodeSync.getShape(id)?.setLabelSelected(true);
-      this.prevLabelTintedIds.add(id);
-    }
   }
 
   private drawMultiSelection(
@@ -224,9 +185,20 @@ export class SelectionRenderer extends BaseRenderer {
     viewport: { x: number; y: number; scale: number },
     selectionColor: number,
   ): void {
-    // Compute effective AABB in world space, using presence overrides where
-    // applicable. Each per-node outline is drawn from the same effective data
-    // so selection stays in sync with NodeSyncRenderer during gestures.
+    // Two passes:
+    //   1) per-node light outlines — uses effective (presence-aware) transforms
+    //      so each outline tracks NodeSyncRenderer during gestures. While a
+    //      gesture is live, we also accumulate a world-space AABB from the
+    //      same rotated corners so the combined bbox tracks the live drag.
+    //   2) combined bbox + handles + size label — drawn into combinedBoxGraphics
+    //      (separate Graphics instance) so the multi-bbox stays decoupled from
+    //      the per-node strokes.
+    //
+    // When no node has a presence override, we fall back to the engine's
+    // `computeCombinedBounds(graph, ids)` so the math is sourced from the same
+    // place align/distribute and TransformInteraction use — a single source of
+    // truth for "what the multi-bbox is".
+    const presenceActive = this.context.presence.getLocalPresence() !== null;
     let worldMinX = Infinity, worldMinY = Infinity, worldMaxX = -Infinity, worldMaxY = -Infinity;
 
     for (const id of selectedIds) {
@@ -248,37 +220,47 @@ export class SelectionRenderer extends BaseRenderer {
         this.boundaryGraphics.lineTo(corners[i]!.x, corners[i]!.y);
       }
       this.boundaryGraphics.closePath();
-      this.boundaryGraphics.stroke({ color: selectionColor, width: 1 });
+      // Per-node outlines drawn lighter than the combined bbox so the
+      // combined bbox reads as the primary selection chrome.
+      this.boundaryGraphics.stroke({ color: selectionColor, width: 1, alpha: 0.5 });
 
-      // Accumulate world-space AABB from the same rotated corners.
-      const cosA = Math.cos(rad);
-      const sinA = Math.sin(rad);
-      const hw = width / 2;
-      const hh = height / 2;
-      const wcx = world.x + width / 2;
-      const wcy = world.y + height / 2;
-      const worldCorners: Point[] = [
-        { x: wcx + (-hw) * cosA - (-hh) * sinA, y: wcy + (-hw) * sinA + (-hh) * cosA },
-        { x: wcx + hw * cosA - (-hh) * sinA, y: wcy + hw * sinA + (-hh) * cosA },
-        { x: wcx + hw * cosA - hh * sinA, y: wcy + hw * sinA + hh * cosA },
-        { x: wcx + (-hw) * cosA - hh * sinA, y: wcy + (-hw) * sinA + hh * cosA },
-      ];
-      for (const c of worldCorners) {
-        if (c.x < worldMinX) worldMinX = c.x;
-        if (c.y < worldMinY) worldMinY = c.y;
-        if (c.x > worldMaxX) worldMaxX = c.x;
-        if (c.y > worldMaxY) worldMaxY = c.y;
+      if (presenceActive) {
+        // Accumulate world-space AABB from the same rotated corners so the
+        // combined bbox tracks live presence overrides during gestures.
+        const cosA = Math.cos(rad);
+        const sinA = Math.sin(rad);
+        const hw = width / 2;
+        const hh = height / 2;
+        const wcx = world.x + width / 2;
+        const wcy = world.y + height / 2;
+        const worldCorners: Point[] = [
+          { x: wcx + (-hw) * cosA - (-hh) * sinA, y: wcy + (-hw) * sinA + (-hh) * cosA },
+          { x: wcx + hw * cosA - (-hh) * sinA, y: wcy + hw * sinA + (-hh) * cosA },
+          { x: wcx + hw * cosA - hh * sinA, y: wcy + hw * sinA + hh * cosA },
+          { x: wcx + (-hw) * cosA - hh * sinA, y: wcy + (-hw) * sinA + hh * cosA },
+        ];
+        for (const c of worldCorners) {
+          if (c.x < worldMinX) worldMinX = c.x;
+          if (c.y < worldMinY) worldMinY = c.y;
+          if (c.x > worldMaxX) worldMaxX = c.x;
+          if (c.y > worldMaxY) worldMaxY = c.y;
+        }
       }
     }
 
-    const bounds = { x: worldMinX, y: worldMinY, width: worldMaxX - worldMinX, height: worldMaxY - worldMinY };
+    const bounds = presenceActive
+      ? { x: worldMinX, y: worldMinY, width: worldMaxX - worldMinX, height: worldMaxY - worldMinY }
+      : computeCombinedBounds(graph, selectedIds);
+
+    if (!Number.isFinite(bounds.x) || !Number.isFinite(bounds.y)) return;
+
     const sx = bounds.x * viewport.scale + viewport.x;
     const sy = bounds.y * viewport.scale + viewport.y;
     const sw = bounds.width * viewport.scale;
     const sh = bounds.height * viewport.scale;
 
-    this.boundaryGraphics.rect(sx, sy, sw, sh);
-    this.boundaryGraphics.stroke({ color: selectionColor, width: 1, alpha: 0.5 });
+    this.combinedBoxGraphics.rect(sx, sy, sw, sh);
+    this.combinedBoxGraphics.stroke({ color: selectionColor, width: 1 });
 
     const corners: [Point, Point, Point, Point] = [
       { x: sx, y: sy },
@@ -389,7 +371,6 @@ export class SelectionRenderer extends BaseRenderer {
 
   destroy(): void {
     this.sizeLabel.destroy();
-    this.nameLabel.destroy();
     this.container.destroy({ children: true });
   }
 }

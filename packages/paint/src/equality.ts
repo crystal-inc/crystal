@@ -1,0 +1,101 @@
+import type { RGBA } from './types/rgba';
+import type {
+  ColorStop,
+  Paint,
+  SolidPaint,
+  LinearGradientPaint,
+  RadialGradientPaint,
+  AngularGradientPaint,
+  DiamondGradientPaint,
+} from './types/paint';
+import type { Fill } from './types/fill';
+import type { Stroke } from './types/stroke';
+
+/**
+ * Field-by-field structural equality on RGBA channels.
+ * Faster and clearer than JSON.stringify; tolerant of key ordering.
+ */
+export function equalRGBA(a: RGBA, b: RGBA): boolean {
+  return a.r === b.r && a.g === b.g && a.b === b.b && a.a === b.a;
+}
+
+function equalStops(a: readonly ColorStop[], b: readonly ColorStop[]): boolean {
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i++) {
+    if (a[i]!.position !== b[i]!.position) return false;
+    if (!equalRGBA(a[i]!.color, b[i]!.color)) return false;
+  }
+  return true;
+}
+
+function equalPoint(a: { x: number; y: number }, b: { x: number; y: number }): boolean {
+  return a.x === b.x && a.y === b.y;
+}
+
+/**
+ * Structural equality on Paint values. Dispatches on `type` first, then
+ * compares the shape-specific fields. Two paints of different types are
+ * never equal even when one is a single-stop gradient that visually matches
+ * a solid color — equality here is on the data model, not on appearance.
+ */
+export function equalPaint(a: Paint, b: Paint): boolean {
+  if (a.type !== b.type) return false;
+  switch (a.type) {
+    case 'solid':
+      return equalRGBA(a.color, (b as SolidPaint).color);
+    case 'linear-gradient': {
+      const bb = b as LinearGradientPaint;
+      return a.angle === bb.angle && equalStops(a.stops, bb.stops);
+    }
+    case 'radial-gradient': {
+      const bb = b as RadialGradientPaint;
+      return (
+        equalPoint(a.center, bb.center) &&
+        equalPoint(a.radius, bb.radius) &&
+        equalStops(a.stops, bb.stops)
+      );
+    }
+    case 'angular-gradient': {
+      const bb = b as AngularGradientPaint;
+      return (
+        a.angle === bb.angle &&
+        equalPoint(a.center, bb.center) &&
+        equalStops(a.stops, bb.stops)
+      );
+    }
+    case 'diamond-gradient': {
+      const bb = b as DiamondGradientPaint;
+      return (
+        equalPoint(a.center, bb.center) &&
+        equalPoint(a.radius, bb.radius) &&
+        equalStops(a.stops, bb.stops)
+      );
+    }
+  }
+}
+
+/**
+ * Structural equality on Fill values. `referenceId` is intentionally ignored
+ * — it's an external-handle, not part of the rendered identity of the fill.
+ * Two fills with different `referenceId` but otherwise identical fields are
+ * considered the same fill for purposes like "select all with same fill".
+ */
+export function equalFill(a: Fill, b: Fill): boolean {
+  if (a.opacity !== b.opacity) return false;
+  if (a.visible !== b.visible) return false;
+  if (a.blendMode !== b.blendMode) return false;
+  return equalPaint(a.paint, b.paint);
+}
+
+/**
+ * Structural equality on Stroke values. As with `equalFill`, `referenceId`
+ * is ignored.
+ */
+export function equalStroke(a: Stroke, b: Stroke): boolean {
+  if (a.width !== b.width) return false;
+  if (a.opacity !== b.opacity) return false;
+  if (a.visible !== b.visible) return false;
+  if (a.position !== b.position) return false;
+  if (a.blendMode !== b.blendMode) return false;
+  return equalPaint(a.paint, b.paint);
+}

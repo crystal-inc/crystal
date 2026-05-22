@@ -103,9 +103,17 @@ export interface SubPath {
   closed: boolean;
 }
 
+/**
+ * SVG-style path fill rule. `'nonzero'` (the SVG default) fills a region
+ * whenever the non-zero winding number is non-zero; `'evenodd'` flips on each
+ * crossing, producing the classic "holes inside holes" behavior used by
+ * compound paths in design tools.
+ */
+export type FillRule = 'nonzero' | 'evenodd';
+
 export interface PathComponent {
   subPaths: SubPath[];
-  fillRule: 'nonzero' | 'evenodd';
+  fillRule: FillRule;
 }
 
 export interface ComponentComponent {

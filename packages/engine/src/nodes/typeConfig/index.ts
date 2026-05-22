@@ -9,6 +9,7 @@ export {
   getEditingConfig,
   getEditingConfigByType,
   getComponentSystemConfig,
+  getDisplayConfig,
   isInertContainer,
   canAcceptChild,
   canAcceptChildInGraph,

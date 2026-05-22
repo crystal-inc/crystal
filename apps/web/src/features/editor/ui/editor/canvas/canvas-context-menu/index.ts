@@ -5,6 +5,10 @@ import { WrapInFrameItem } from './components/WrapInFrameItem';
 import { ConvertToSectionItem } from './components/ConvertToSectionItem';
 import { ConvertToFrameItem } from './components/ConvertToFrameItem';
 import { UngroupItem } from './components/UngroupItem';
+import { SelectAllWithSameFillItem } from './components/SelectAllWithSameFillItem';
+import { SelectAllWithSameStrokeItem } from './components/SelectAllWithSameStrokeItem';
+import { SelectAllWithSameTypeItem } from './components/SelectAllWithSameTypeItem';
+import { SelectSameSeparator } from './components/SelectSameSeparator';
 
 export { useCanvasContextMenu, CanvasContextMenuProvider } from './context/CanvasContextMenuContext';
 
@@ -16,4 +20,8 @@ export const CanvasContextMenu = {
   ConvertToSectionItem,
   ConvertToFrameItem,
   UngroupItem,
+  SelectSameSeparator,
+  SelectAllWithSameFillItem,
+  SelectAllWithSameStrokeItem,
+  SelectAllWithSameTypeItem,
 } as const;

@@ -1,5 +1,5 @@
 import svgpath from 'svgpath';
-import type { PathComponent, PathVertex, SubPath } from '../nodes/types';
+import type { FillRule, PathComponent, PathVertex, SubPath } from '../nodes/types';
 
 /**
  * Parse an SVG `d` string with an accumulated SVG transform string, and emit
@@ -13,7 +13,7 @@ import type { PathComponent, PathVertex, SubPath } from '../nodes/types';
  *
  * `Q` segments are converted to cubic for `PathComponent`'s cubic-only model.
  */
-export function convertPathD(d: string, transformStr: string, fillRule: 'nonzero' | 'evenodd' = 'nonzero'): PathComponent {
+export function convertPathD(d: string, transformStr: string, fillRule: FillRule = 'nonzero'): PathComponent {
   const pipeline = svgpath(d).transform(transformStr).abs().unarc().unshort();
 
   const subPaths: SubPath[] = [];
