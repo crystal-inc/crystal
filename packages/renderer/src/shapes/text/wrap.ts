@@ -3,6 +3,12 @@ import { applyTextCase, getMeasureContext, measureRunWidth } from './measure';
 import { buildCanvasFontString } from './fontString';
 import { graphemeBoundaries } from './graphemeBoundaries';
 
+// Note: `widthOf` and `charBreak` measure already-transformed text (post-textCase).
+// Callers route through `buildRunSourceMap` → `tokenize(transformedText)` so the
+// `text` argument is in the transformed-text coordinate space; re-applying
+// `applyTextCase` here would be redundant work in a hot loop (wrap + binary-search
+// charBreak). Keep these helpers transform-free.
+
 /**
  * Description of a single un-wrapped paragraph run as it leaves the walker.
  * The runs are pre-measured at their full text length; the wrap pass slices
@@ -178,7 +184,7 @@ export function wrapRunsIntoLines(
 
   const widthOf = (text: string, run: UnwrappedRun): number => {
     setFont(ctx, run);
-    return measureRunWidth(ctx, applyTextCase(text, run.textCase), run.letterSpacing);
+    return measureRunWidth(ctx, text, run.letterSpacing);
   };
 
   for (let runIdx = 0; runIdx < runs.length; runIdx++) {

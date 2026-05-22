@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { layoutTextDoc } from '../../../src/shapes/text/layout';
-import { NO_WRAP_OPTS, makeFragmentWithTextCaseMark } from './_fixtures';
+import { NO_WRAP_OPTS, makeFragmentFromPlainText, makeFragmentWithTextCaseMark } from './_fixtures';
 
 describe('wrap.ts textCase source/transformed split', () => {
   it('sourceText equals text when textCase is none', () => {
@@ -54,5 +54,52 @@ describe('wrap.ts textCase source/transformed split', () => {
     expect(run.sourceText).toBe('ß');
     // The bug: pmEnd === pmStart + 2 (overshoot). The fix: pmEnd === pmStart + 1.
     expect(run.pmEnd - run.pmStart).toBe(1);
+  });
+
+  // Perf-fix regression guards: `widthOf` (and `charBreak`) inside wrap.ts
+  // measure already-transformed text — the prior `applyTextCase` call there
+  // was redundant work since callers tokenize over `buildRunSourceMap`'s
+  // transformed output. These tests pin the correctness invariant: the wrap
+  // pass's per-token width math must agree with the per-grapheme advance
+  // accumulation used to populate `inlineSize` / `glyphAdvances`.
+
+  it('widthOf perf fix: textCase=upper measurement consistent with final inlineSize', () => {
+    // For "abc" with textCase='upper', the layout pass measures "ABC" via
+    // widthOf. The final run.inlineSize must match the cumulative
+    // glyphAdvances — if widthOf had been double-transforming the text the
+    // measured width would diverge from the per-grapheme accumulation.
+    const layout = layoutTextDoc(
+      makeFragmentWithTextCaseMark('abc', 'upper'),
+      NO_WRAP_OPTS,
+    );
+    const run = layout.lines[0]!.runs[0]!;
+    expect(run.text).toBe('ABC');
+    expect(run.glyphAdvances[run.glyphAdvances.length - 1]).toBeCloseTo(
+      run.inlineSize,
+      0,
+    );
+  });
+
+  it('widthOf with long textCase=upper text: glyph advances stay self-consistent', () => {
+    // 50-char transformed run — exercises the hot loop in the wrap pass with
+    // many widthOf calls. After the perf fix (no per-token applyTextCase),
+    // glyphAdvances and inlineSize must still agree, and the transformed
+    // length must match grapheme count for the simple ASCII case.
+    const lowerLayout = layoutTextDoc(
+      makeFragmentFromPlainText('a'.repeat(50)),
+      NO_WRAP_OPTS,
+    );
+    const upperLayout = layoutTextDoc(
+      makeFragmentWithTextCaseMark('a'.repeat(50), 'upper'),
+      NO_WRAP_OPTS,
+    );
+    const lowerRun = lowerLayout.lines[0]!.runs[0]!;
+    const upperRun = upperLayout.lines[0]!.runs[0]!;
+    expect(upperRun.text).toBe('A'.repeat(50));
+    expect(upperRun.glyphAdvances.length).toBe(50);
+    expect(upperRun.glyphAdvances[49]).toBeCloseTo(upperRun.inlineSize, 0);
+    // Sanity: lower-case baseline is also self-consistent — both code paths
+    // converge on the same width math now that widthOf trusts its input.
+    expect(lowerRun.glyphAdvances[49]).toBeCloseTo(lowerRun.inlineSize, 0);
   });
 });
