@@ -35,14 +35,9 @@
     "sync:agents": "pnpm dlx oneagent@latest generate -y",
     "sync:rules": "pnpm dlx tsx scripts/sync-readme-rules.ts && pnpm sync:agents",
     "postinstall": "pnpm sync:rules && bash scripts/setup-ai-platform.sh",
-    "setup:ai-platform": "bash scripts/setup-ai-platform.sh",
-    "e2e": "playwright test",
-    "e2e:headed": "playwright test --headed",
-    "e2e:debug": "playwright test --debug",
-    "e2e:ui": "playwright test --ui"
+    "setup:ai-platform": "bash scripts/setup-ai-platform.sh"
   },
   "devDependencies": {
-    "@playwright/test": "^1.60.0",
     "prettier": "^3.7.4",
     "turbo": "^2.9.14"
   },

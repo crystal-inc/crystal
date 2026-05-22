@@ -154,7 +154,7 @@ function ActiveTextEditor({ nodeId }: { nodeId: string }) {
         zIndex: 50,
       };
 
-  return <div ref={hostRef} data-glaze-text-editor-host="true" style={style} />;
+  return <div ref={hostRef} style={style} />;
 }
 
 // ---------------------------------------------------------------------------
