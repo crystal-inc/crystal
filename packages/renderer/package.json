@@ -10,7 +10,8 @@
     "./shapes/text/layout": "./src/shapes/text/layout.ts",
     "./shapes/text/caretPosition": "./src/shapes/text/caretPosition.ts",
     "./shapes/text/logicalToPhysical": "./src/shapes/text/logicalToPhysical.ts",
-    "./shapes/text/selectionRects": "./src/shapes/text/selectionRects.ts"
+    "./shapes/text/selectionRects": "./src/shapes/text/selectionRects.ts",
+    "./shapes/text/hitTest": "./src/shapes/text/hitTest.ts"
   },
   "scripts": {
     "test": "vitest run",
