@@ -43,9 +43,14 @@ export function commonOrMixed<T>(
  */
 export function reduceToMixed<T>(
   values: readonly WithMixed<T>[],
-  fallback: T,
-  eq: (a: T, b: T) => boolean = Object.is,
+  fallback: NoInfer<T>,
+  eq: (a: NoInfer<T>, b: NoInfer<T>) => boolean = Object.is,
 ): WithMixed<T> {
+  // `NoInfer` on `fallback` + `eq` so TypeScript infers `T` strictly from
+  // `values` (e.g. `WithMixed<AutoResize>[]` → `T = AutoResize`). Without
+  // it, a string-literal fallback like `'auto-width'` narrows `T` to that
+  // literal, mismatches the broader value-array, and every call site
+  // needs an `as WithMixed<...>[]` cast on the values to compensate.
   if (values.length === 0) return fallback;
   const first = values[0];
   if (first === MIXED) return MIXED;
