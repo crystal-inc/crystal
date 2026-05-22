@@ -151,4 +151,22 @@ describe('buildSelectionRects — invariants', () => {
       return rects.length === 0;
     },
   );
+
+  it.prop([arbShortAsciiText, fc.integer({ min: 0, max: 50 }), fc.integer({ min: 0, max: 50 })])(
+    'no rect has inlineSize === 0 unless it is the empty-paragraph marker',
+    (text, fromOff, toOff) => {
+      const layout = layoutTextDoc(makeFragmentFromPlainText(text), NO_WRAP_OPTS);
+      const end = docEnd(layout);
+      const from = Math.min(fromOff, end);
+      const to = Math.min(toOff, end);
+      const rects = buildSelectionRects({
+        from,
+        to,
+        layout,
+        containerInlineSize: 200,
+        flowExtension: false,
+      });
+      return rects.every((r) => r.isEmptyMarker || r.inlineSize > 0);
+    },
+  );
 });
