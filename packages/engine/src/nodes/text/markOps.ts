@@ -21,6 +21,44 @@ import { textSchema } from './schema';
  * naive read would report "no mark active" even when the range is fully
  * styled. Returns `null` if no inline text in the range carries the mark.
  */
+/**
+ * Find the PM positional range of the paragraph containing `pos` inside the
+ * given Y fragment. Useful for "apply to current paragraph" semantics when
+ * the cursor is collapsed — e.g. clicking Align Center in the property panel
+ * with the caret in one paragraph should re-align only that paragraph, not
+ * the whole text node.
+ *
+ * Returns inclusive content range `{ from: $pos.start(d), to: $pos.end(d) }`
+ * where `d` is the paragraph depth. `nodesBetween(from, to, …)` over that
+ * range visits the paragraph itself, so writes that walk paragraphs (e.g.
+ * `applyParagraphAttrToYFragment`, `applyListKindToYFragment`) target only
+ * the containing paragraph.
+ *
+ * Returns `null` if `pos` doesn't resolve inside a paragraph (malformed
+ * fragment or out-of-bounds position) — callers should fall back to a
+ * no-op or whole-doc write.
+ */
+export function findParagraphRangeAt(
+  yFragment: Y.XmlFragment,
+  pos: number,
+): { from: number; to: number } | null {
+  const json = yXmlFragmentToProsemirrorJSON(yFragment);
+  const doc = textSchema.nodeFromJSON(json);
+  const clamped = Math.max(0, Math.min(pos, doc.content.size));
+  let $pos;
+  try {
+    $pos = doc.resolve(clamped);
+  } catch {
+    return null;
+  }
+  for (let d = $pos.depth; d >= 0; d--) {
+    if ($pos.node(d).type === textSchema.nodes.paragraph) {
+      return { from: $pos.start(d), to: $pos.end(d) };
+    }
+  }
+  return null;
+}
+
 export function findActiveMark(state: EditorState, type: MarkType): Mark | null {
   const { empty, from, to, $from } = state.selection;
   if (empty) {
