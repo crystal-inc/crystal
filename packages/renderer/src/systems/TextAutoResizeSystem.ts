@@ -97,8 +97,22 @@ export class TextAutoResizeSystem implements EngineSystem {
         newHeight = lineHeight;
       }
 
-      const widthChanged = Math.abs(newWidth - transform.width) > 0.001;
-      const heightChanged = Math.abs(newHeight - transform.height) > 0.001;
+      // Pixel-round before writing so text auto-resize matches the gesture
+      // path (TransformInteraction also rounds x/y/w/h). The visual cost is
+      // a sub-pixel mismatch where the frame may be slightly smaller than
+      // the laid-out glyph extents — an acceptable trade for committed
+      // transforms that always look integer-snapped, same as every other
+      // shape. Without rounding, the persisted width drifts fractional on
+      // every keystroke; with it, the value snaps and stays put.
+      newWidth = Math.round(newWidth);
+      newHeight = Math.round(newHeight);
+
+      // Compare the post-round values against the current transform so the
+      // system is idempotent — once written, the next pass sees no diff
+      // (otherwise a fractional layout would re-write the same rounded
+      // value every frame and pin `lastVersion` at the latest).
+      const widthChanged = newWidth !== transform.width;
+      const heightChanged = newHeight !== transform.height;
 
       if (!widthChanged && !heightChanged) continue;
 

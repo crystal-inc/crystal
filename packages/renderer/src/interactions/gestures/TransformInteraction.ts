@@ -390,9 +390,16 @@ export class TransformInteraction implements CanvasInteraction {
               ? getParentWorldOffset(graph, node.parentId)
               : { x: 0, y: 0 };
 
+            // Round x/y AFTER the offset subtraction so the persisted local
+            // coordinates match the preview overlay's `Math.round(partial.x -
+            // offset.x)` exactly. With a fractional parent world offset
+            // (e.g. rotated ancestor), the rounded-pre-offset world value
+            // minus an integer offset doesn't necessarily round to itself
+            // post-subtraction — without this second round the user sees
+            // integer x/y during the drag but the commit lands fractional.
             state.updateComponent(id, 'transform', {
-              ...(partial.x !== undefined && { x: partial.x - offset.x }),
-              ...(partial.y !== undefined && { y: partial.y - offset.y }),
+              ...(partial.x !== undefined && { x: Math.round(partial.x - offset.x) }),
+              ...(partial.y !== undefined && { y: Math.round(partial.y - offset.y) }),
               ...(partial.width !== undefined && { width: partial.width }),
               ...(partial.height !== undefined && { height: partial.height }),
               ...(partial.rotation !== undefined && { rotation: partial.rotation }),
