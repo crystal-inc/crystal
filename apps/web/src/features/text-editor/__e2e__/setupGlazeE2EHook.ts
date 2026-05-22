@@ -12,7 +12,11 @@ import { createNode } from '@repo/engine/nodes';
 import { getCurrentDoc } from '@/features/editor/core/engine/currentDoc';
 import { useSceneStore, requireGraph } from '@/features/editor/core/stores/scene';
 import { useEditingStore } from '@/features/editor/core/stores/editing';
+import { useViewportStore } from '@/features/editor/core/stores/viewport';
 import { getActiveTextEditingContext } from '@/features/text-editor/activeContext';
+import { textSchema } from '@repo/engine/nodes/text/schema';
+import { wrapInList } from 'prosemirror-schema-list';
+import { TextSelection } from 'prosemirror-state';
 import type { EditorView } from 'prosemirror-view';
 import type { TextComponent } from '@repo/engine/nodes';
 
@@ -23,6 +27,7 @@ export interface CreateTextNodeOptions {
   height?: number;
   x?: number;
   y?: number;
+  maxLines?: number | null;
 }
 
 interface GlazeE2EApi {
@@ -37,6 +42,18 @@ interface GlazeE2EApi {
    * text node, or null if not in edit mode.
    */
   getPMView(): EditorView | null;
+  /** Set the canvas viewport scale (zoom factor). */
+  setViewportScale(scale: number): void;
+  /** Reset viewport pan/zoom to defaults. */
+  resetViewport(): void;
+  /** Apply a bold mark across the given PM range. */
+  applyBoldRange(from: number, to: number): void;
+  /** Wrap the current selection in a bullet list (idempotent). */
+  wrapInBulletList(): void;
+  /** Select-all then dispatch a sequence of PM transactions to seed structured content. */
+  insertHardEnter(): void;
+  /** Exit text editing mode. */
+  exitEditing(): void;
 }
 
 declare global {
@@ -86,6 +103,9 @@ export function setupGlazeE2EHook(): void {
       if (opts.autoResize && node.components.text) {
         node.components.text.autoResize = opts.autoResize;
       }
+      if (opts.maxLines !== undefined && node.components.text) {
+        node.components.text.maxLines = opts.maxLines;
+      }
 
       await doc.atomic('E2E: create text node', () => {
         requireGraph().addNode(node);
@@ -115,6 +135,47 @@ export function setupGlazeE2EHook(): void {
 
     getPMView() {
       return getActiveTextEditingContext()?.view ?? null;
+    },
+
+    setViewportScale(scale) {
+      useViewportStore.getState().setViewport({ scale });
+    },
+
+    resetViewport() {
+      useViewportStore.getState().resetViewport();
+    },
+
+    applyBoldRange(from, to) {
+      const view = getActiveTextEditingContext()?.view;
+      if (!view) throw new Error('applyBoldRange: no active editor');
+      const { state } = view;
+      const mark = textSchema.marks.fontWeight.create({ value: 700, variableRef: null });
+      const tr = state.tr.addMark(from, to, mark);
+      view.dispatch(tr);
+    },
+
+    wrapInBulletList() {
+      const view = getActiveTextEditingContext()?.view;
+      if (!view) throw new Error('wrapInBulletList: no active editor');
+      // Select-all so wrapInList covers every paragraph.
+      const { state } = view;
+      const tr = state.tr.setSelection(TextSelection.create(state.doc, 0, state.doc.content.size));
+      view.dispatch(tr);
+      wrapInList(textSchema.nodes.bullet_list)(view.state, view.dispatch);
+    },
+
+    insertHardEnter() {
+      const view = getActiveTextEditingContext()?.view;
+      if (!view) throw new Error('insertHardEnter: no active editor');
+      const { state } = view;
+      // Replace selection with a block split — this matches what Enter does
+      // in baseKeymap for paragraphs.
+      const tr = state.tr.split(state.selection.from);
+      view.dispatch(tr);
+    },
+
+    exitEditing() {
+      useEditingStore.getState().exitEditing();
     },
   };
 

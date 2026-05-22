@@ -5,6 +5,7 @@ export interface TextNodeOptions {
   autoResize: 'fixed' | 'auto-height' | 'auto-width' | 'auto-both';
   width?: number;
   height?: number;
+  maxLines?: number | null;
 }
 
 export interface TextEditorFixture {
@@ -33,6 +34,12 @@ export interface TextEditorFixture {
   readSelectionRects(): Promise<
     Array<{ x: number; y: number; width: number; height: number; isEmpty: boolean }>
   >;
+  /** Set the canvas viewport scale (zoom). */
+  setViewportScale(scale: number): Promise<void>;
+  /** Apply bold across a PM range. */
+  applyBoldRange(from: number, to: number): Promise<void>;
+  /** Wrap the whole doc in a bullet list. */
+  wrapInBulletList(): Promise<void>;
 }
 
 interface EditorFixtures {
@@ -66,6 +73,18 @@ export const test = base.extend<EditorFixtures>({
       await host.waitFor({ timeout: 10_000 });
       const editable = host.locator('.ProseMirror');
       await editable.waitFor({ timeout: 10_000 });
+
+      // Wait for the editor to have focus before returning. `editMode.ts`
+      // defers `view.focus()` by TWO animation frames to let the auto-resize
+      // tick + position effect settle, so a Playwright `keyboard.press` fired
+      // immediately after `createTextNode` resolves can land on the wrong
+      // target (the body) and never reach PM. Polling for `:focus` is the
+      // most reliable signal.
+      await page.waitForFunction(
+        () => document.activeElement?.classList.contains('ProseMirror') ?? false,
+        undefined,
+        { timeout: 5_000 },
+      );
 
       async function localToPage(x: number, y: number) {
         const box = await host.boundingBox();
@@ -122,6 +141,30 @@ export const test = base.extend<EditorFixtures>({
           return box
             ? { x: box.x, y: box.y, width: box.width, height: box.height }
             : null;
+        },
+        async setViewportScale(scale) {
+          await page.evaluate((s) => {
+            const api = (window as unknown as {
+              __glaze_e2e__: { setViewportScale: (n: number) => void };
+            }).__glaze_e2e__;
+            api.setViewportScale(s);
+          }, scale);
+        },
+        async applyBoldRange(from, to) {
+          await page.evaluate(([f, t]) => {
+            const api = (window as unknown as {
+              __glaze_e2e__: { applyBoldRange: (f: number, t: number) => void };
+            }).__glaze_e2e__;
+            api.applyBoldRange(f, t);
+          }, [from, to] as const);
+        },
+        async wrapInBulletList() {
+          await page.evaluate(() => {
+            const api = (window as unknown as {
+              __glaze_e2e__: { wrapInBulletList: () => void };
+            }).__glaze_e2e__;
+            api.wrapInBulletList();
+          });
         },
         async readSelectionRects() {
           const rects = page.locator('.glaze-text-selection');
