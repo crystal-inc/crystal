@@ -96,10 +96,10 @@ describe('layoutTextDoc — textAlign edge cases', () => {
       // left: start at x=0
       expect(lineStartX(leftLine!, boxWidth)).toBe(0);
       // center: start at (boxWidth - lineWidth) / 2
-      const expectedCenter = (boxWidth - centerLine!.width) / 2;
+      const expectedCenter = (boxWidth - centerLine!.inlineSize) / 2;
       expect(lineStartX(centerLine!, boxWidth)).toBeCloseTo(expectedCenter, 3);
       // right: start at boxWidth - lineWidth
-      expect(lineStartX(rightLine!, boxWidth)).toBeCloseTo(boxWidth - rightLine!.width, 3);
+      expect(lineStartX(rightLine!, boxWidth)).toBeCloseTo(boxWidth - rightLine!.inlineSize, 3);
     });
   });
 
@@ -122,7 +122,7 @@ describe('layoutTextDoc — textAlign edge cases', () => {
       expect(line.paragraphIndent).toBe(indent);
       // lineStartX for right alignment: baseX + offset = indent + (availWidth - lineWidth)
       const availableWidth = boxWidth - indent;
-      const expectedX = indent + Math.max(0, availableWidth - line.width);
+      const expectedX = indent + Math.max(0, availableWidth - line.inlineSize);
       expect(lineStartX(line, boxWidth)).toBeCloseTo(expectedX, 3);
     });
   });

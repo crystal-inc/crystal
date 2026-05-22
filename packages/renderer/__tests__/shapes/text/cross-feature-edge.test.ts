@@ -77,13 +77,13 @@ describe('layoutTextDoc — cross-feature edge cases', () => {
       expect(layout.truncated).toBe(true);
 
       // Then verticalAlign centers the 2 lines in the 500px box.
-      // After applyVerticalAlign, y values include the centering offset.
-      // contentHeight (pre-offset) = lastLine.y - firstLine.y + lastLine.height.
+      // After applyVerticalAlign, blockStart values include the centering offset.
+      // contentHeight (pre-offset) = lastLine.blockStart - firstLine.blockStart + lastLine.blockSize.
       const firstLine = layout.lines[0]!;
       const lastLine = layout.lines[1]!;
-      const contentHeight = lastLine.y - firstLine.y + lastLine.height;
+      const contentHeight = lastLine.blockStart - firstLine.blockStart + lastLine.blockSize;
       const expectedFirstY = (boxHeight - contentHeight) / 2;
-      expect(firstLine.y).toBeCloseTo(expectedFirstY, 3);
+      expect(firstLine.blockStart).toBeCloseTo(expectedFirstY, 3);
     });
   });
 
@@ -162,12 +162,12 @@ describe('layoutTextDoc — cross-feature edge cases', () => {
       const fragment = makeDocWithEmptyMiddlePara(12);
       const layout = layoutTextDoc(fragment, NO_WRAP_OPTS);
       expect(layout.lines).toHaveLength(3);
-      // Empty line has a meaningful height (caret-sized).
-      expect(layout.lines[1]!.height).toBeGreaterThan(0);
+      // Empty line has a meaningful block size (caret-sized).
+      expect(layout.lines[1]!.blockSize).toBeGreaterThan(0);
       // "After" paragraph carries its paragraphSpacing.
       expect(layout.lines[2]!.spacingAbove).toBe(12);
       // "After" must be below the empty paragraph.
-      expect(layout.lines[2]!.y).toBeGreaterThan(layout.lines[1]!.y + layout.lines[1]!.height - 0.001);
+      expect(layout.lines[2]!.blockStart).toBeGreaterThan(layout.lines[1]!.blockStart + layout.lines[1]!.blockSize - 0.001);
     });
   });
 
@@ -187,13 +187,13 @@ describe('layoutTextDoc — cross-feature edge cases', () => {
       };
       const layout = layoutTextDoc(fragment, opts);
       expect(layout.lines).toHaveLength(2);
-      // After applyVerticalAlign the y values include the centering offset.
-      // The content height (pre-offset) = lastLine.y - firstLine.y + lastLine.height.
+      // After applyVerticalAlign the blockStart values include the centering offset.
+      // The content height (pre-offset) = lastLine.blockStart - firstLine.blockStart + lastLine.blockSize.
       const lastLine = layout.lines[1]!;
       const firstLine = layout.lines[0]!;
-      const contentHeight = lastLine.y - firstLine.y + lastLine.height;
+      const contentHeight = lastLine.blockStart - firstLine.blockStart + lastLine.blockSize;
       const expectedFirstY = (boxHeight - contentHeight) / 2;
-      expect(firstLine.y).toBeCloseTo(expectedFirstY, 3);
+      expect(firstLine.blockStart).toBeCloseTo(expectedFirstY, 3);
     });
   });
 });

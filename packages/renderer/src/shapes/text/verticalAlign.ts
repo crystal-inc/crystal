@@ -21,11 +21,11 @@ export function applyVerticalAlign(lines: LayoutLine[], options: LayoutOptions):
   else if (options.verticalAlign === 'bottom') offset = slack;
 
   if (offset === 0) return lines;
-  return lines.map((line) => ({ ...line, y: line.y + offset }));
+  return lines.map((line) => ({ ...line, blockStart: line.blockStart + offset }));
 }
 
 function computeContentHeight(lines: LayoutLine[]): number {
   if (lines.length === 0) return 0;
   const last = lines[lines.length - 1]!;
-  return last.y + last.height;
+  return last.blockStart + last.blockSize;
 }

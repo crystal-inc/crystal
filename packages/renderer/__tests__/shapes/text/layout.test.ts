@@ -40,11 +40,11 @@ describe('layoutTextDoc', () => {
     expect(layout.lines[0]!.runs[0]!.text).toBe('Hello world');
   });
 
-  it('reports total width and height', () => {
+  it('reports total inline and block size', () => {
     const fragment = makeFragment();
     const layout = layoutTextDoc(fragment, NO_WRAP_OPTS);
-    expect(layout.width).toBeGreaterThan(0);
-    expect(layout.height).toBeGreaterThan(0);
+    expect(layout.inlineSize).toBeGreaterThan(0);
+    expect(layout.blockSize).toBeGreaterThan(0);
   });
 
   describe('pm offsets on layout runs', () => {

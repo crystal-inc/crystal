@@ -68,7 +68,7 @@ describe('mark value edge cases', () => {
       ]);
       const normalLayout = layoutTextDoc(fragment, NO_WRAP_OPTS);
       const wideLayout = layoutTextDoc(fragmentWide, NO_WRAP_OPTS);
-      expect(wideLayout.lines[0]!.width).toBeGreaterThan(normalLayout.lines[0]!.width);
+      expect(wideLayout.lines[0]!.inlineSize).toBeGreaterThan(normalLayout.lines[0]!.inlineSize);
     });
 
     it('negative letterSpacing narrows run measurement', () => {
@@ -81,7 +81,7 @@ describe('mark value edge cases', () => {
       const normalLayout = layoutTextDoc(fragment, NO_WRAP_OPTS);
       const narrowLayout = layoutTextDoc(fragmentNarrow, NO_WRAP_OPTS);
       // Negative spacing reduces the run width (glyph advances overlap).
-      expect(narrowLayout.lines[0]!.width).toBeLessThan(normalLayout.lines[0]!.width);
+      expect(narrowLayout.lines[0]!.inlineSize).toBeLessThan(normalLayout.lines[0]!.inlineSize);
     });
 
     it('negative letterSpacing in wrap mode: wrap algorithm respects narrower widths', () => {

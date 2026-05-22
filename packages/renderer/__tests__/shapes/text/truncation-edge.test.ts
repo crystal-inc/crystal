@@ -180,7 +180,7 @@ describe('layoutTextDoc — truncation edge cases', () => {
       expect(layout.lines).toHaveLength(1);
       // Last line must have been ellipsized and must fit.
       const line = layout.lines[0]!;
-      expect(line.width).toBeLessThanOrEqual(boxWidth + 0.001);
+      expect(line.inlineSize).toBeLessThanOrEqual(boxWidth + 0.001);
       const text = line.runs.map((r) => r.text).join('');
       expect(text.endsWith(ELLIPSIS)).toBe(true);
     });

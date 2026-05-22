@@ -74,27 +74,31 @@ export class TextAutoResizeSystem implements EngineSystem {
 
       const layout = layoutTextDoc(text.doc, options);
 
-      // Single-line height for auto-width mode. Layout already produces
-      // lineHeight for empty paragraphs (defaultEmptyLineHeight), so empty
+      // Single-line block size for auto-width mode. Layout already produces
+      // a block size for empty paragraphs (defaultEmptyLineHeight), so empty
       // content naturally lands at `0 × lineHeight` — no min-size floor
       // needed. Cleanup-on-exit (engine maybeCleanupNode) removes empty text
       // nodes; SelectionRenderer hides outline on zero-dim. So we don't
       // inflate measurements to keep degenerate nodes "grabbable" — they
       // shouldn't persist past exit-editing anyway.
-      const lineHeight = layout.lines.length > 0 ? layout.lines[0]!.height : 16 * 1.2;
+      const lineBlockSize = layout.lines.length > 0 ? layout.lines[0]!.blockSize : 16 * 1.2;
 
+      // Map logical-axis sizes to the node transform's physical width/height.
+      // For the current horizontal-tb + ltr writing mode this is the identity
+      // (inlineSize → width, blockSize → height). Future vertical writing modes
+      // will need to swap; route through `logicalToPhysical` when added.
       let newWidth = transform.width;
       let newHeight = transform.height;
 
       if (mode === 'auto-both') {
-        newWidth = layout.width;
-        newHeight = layout.height;
+        newWidth = layout.inlineSize;
+        newHeight = layout.blockSize;
       } else if (mode === 'auto-height') {
         newWidth = transform.width;
-        newHeight = layout.height;
+        newHeight = layout.blockSize;
       } else if (mode === 'auto-width') {
-        newWidth = layout.width;
-        newHeight = lineHeight;
+        newWidth = layout.inlineSize;
+        newHeight = lineBlockSize;
       }
 
       // Pixel-round before writing so text auto-resize matches the gesture

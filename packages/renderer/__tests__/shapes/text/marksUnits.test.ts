@@ -51,8 +51,8 @@ describe('layoutTextDoc — line-height resolution per run', () => {
       },
     ]);
     const layout = layoutTextDoc(fragment, NO_WRAP_OPTS);
-    expect(layout.lines[0]!.runs[0]!.height).toBe(50);
-    expect(layout.lines[0]!.height).toBe(50);
+    expect(layout.lines[0]!.runs[0]!.blockSize).toBe(50);
+    expect(layout.lines[0]!.blockSize).toBe(50);
   });
 
   it('uses auto lineHeight as fontSize × 1.2', () => {
@@ -63,7 +63,7 @@ describe('layoutTextDoc — line-height resolution per run', () => {
       },
     ]);
     const layout = layoutTextDoc(fragment, NO_WRAP_OPTS);
-    expect(layout.lines[0]!.runs[0]!.height).toBeCloseTo(24, 5);
+    expect(layout.lines[0]!.runs[0]!.blockSize).toBeCloseTo(24, 5);
   });
 
   it('uses percent lineHeight relative to fontSize', () => {
@@ -74,7 +74,7 @@ describe('layoutTextDoc — line-height resolution per run', () => {
       },
     ]);
     const layout = layoutTextDoc(fragment, NO_WRAP_OPTS);
-    expect(layout.lines[0]!.runs[0]!.height).toBeCloseTo(32, 5);
+    expect(layout.lines[0]!.runs[0]!.blockSize).toBeCloseTo(32, 5);
   });
 });
 

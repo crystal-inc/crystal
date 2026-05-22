@@ -47,7 +47,7 @@ function computeVisibleLineCount(lines: LayoutLine[], options: LayoutOptions): n
   let used = 0;
   let count = 0;
   for (const line of lines) {
-    const next = used + line.spacingAbove + line.height;
+    const next = used + line.spacingAbove + line.blockSize;
     if (next > options.boxHeight && count > 0) break;
     used = next;
     count++;
@@ -114,13 +114,13 @@ function ellipsizeLine(line: LayoutLine, availableWidth: number): LayoutLine {
   const tail = runs[runs.length - 1];
   if (tail) tail.text = tail.text + ELLIPSIS;
 
-  // Re-measure each run's `width` since text changed.
+  // Re-measure each run's `inlineSize` since text changed.
   for (const run of runs) {
     ctx.font = buildCanvasFontString(run);
-    run.width = measureRunWidth(ctx, applyTextCase(run.text, run.textCase), run.letterSpacing);
+    run.inlineSize = measureRunWidth(ctx, applyTextCase(run.text, run.textCase), run.letterSpacing);
   }
 
-  const totalWidth = runs.reduce((sum, r) => sum + r.width, 0);
+  const totalInlineSize = runs.reduce((sum, r) => sum + r.inlineSize, 0);
   // Line's pmEnd mirrors the last run's pmEnd (same rule layout.ts uses
   // when first composing lines). If runs is empty (degenerate case the
   // early-return above guards against), keep the line's original pmEnd.
@@ -128,7 +128,7 @@ function ellipsizeLine(line: LayoutLine, availableWidth: number): LayoutLine {
   return {
     ...line,
     runs,
-    width: totalWidth,
+    inlineSize: totalInlineSize,
     pmEnd: newPmEnd,
     isLastLineOfParagraph: true,
     justifySlack: 0,

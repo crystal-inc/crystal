@@ -311,7 +311,7 @@ function buildRunsFromGlyphs(
     setFont(ctx, source);
     // Build per-grapheme cumulative advances. One measureText call per
     // grapheme — for typical runs (≤100 graphemes) the cost is microseconds.
-    // The last advance becomes the run's inlineSize/width, guaranteeing
+    // The last advance becomes the run's inlineSize, guaranteeing
     // agreement between glyphAdvances[last] and inlineSize.
     const graphemeStarts = graphemeBoundaries(text);
     const glyphAdvances: number[] = [];
@@ -350,8 +350,6 @@ function buildRunsFromGlyphs(
       letterSpacing: source.letterSpacing,
       textDecoration: source.textDecoration,
       textCase: source.textCase,
-      width: measuredWidth,
-      height: source.lineHeightPx,
       textDecorationStyle: source.textDecorationStyle,
       textDecorationOffset: source.textDecorationOffset,
       textDecorationThickness: source.textDecorationThickness,
