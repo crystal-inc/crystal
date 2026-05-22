@@ -215,6 +215,7 @@ function buildRunsFromGlyphs(glyphs: PendingGlyph[], sourceRuns: UnwrappedRun[])
     const lastGlyph = sliced[sliced.length - 1]!;
     const lastCharEndIndex = lastGlyph.charIndex + lastGlyph.text.length;
     setFont(ctx, source);
+    const measuredWidth = measureRunWidth(ctx, text, source.letterSpacing);
     out.push({
       text,
       fontSize: source.fontSize,
@@ -225,7 +226,7 @@ function buildRunsFromGlyphs(glyphs: PendingGlyph[], sourceRuns: UnwrappedRun[])
       letterSpacing: source.letterSpacing,
       textDecoration: source.textDecoration,
       textCase: source.textCase,
-      width: measureRunWidth(ctx, text, source.letterSpacing),
+      width: measuredWidth,
       height: source.lineHeightPx,
       textDecorationStyle: source.textDecorationStyle,
       textDecorationOffset: source.textDecorationOffset,
@@ -235,6 +236,13 @@ function buildRunsFromGlyphs(glyphs: PendingGlyph[], sourceRuns: UnwrappedRun[])
       hyperlink: source.hyperlink,
       pmStart: source.pmStart + firstCharIndex,
       pmEnd: source.pmStart + lastCharEndIndex,
+      inlineSize: measuredWidth,
+      blockSize: source.lineHeightPx,
+      glyphAdvances: [],
+      graphemeToCodeUnit: [],
+      sourceText: text,
+      graphemeToSourceCodeUnit: [],
+      direction: 'ltr' as const,
     });
   }
   return out;
