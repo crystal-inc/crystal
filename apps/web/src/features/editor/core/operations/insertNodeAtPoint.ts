@@ -1,4 +1,4 @@
-import type { InsertNodeAtPointInput, OperationResult } from '@repo/workspace/surface';
+import type { InsertNodeAtPointInput, OperationResult } from '@repo/workspace/operations';
 import type { NodeId } from '@repo/engine/nodes';
 import { createNode } from '@repo/engine/nodes';
 import { insertAtWorldPoint } from '@repo/engine/operations';

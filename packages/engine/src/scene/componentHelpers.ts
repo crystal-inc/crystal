@@ -31,6 +31,18 @@ export function isInsideComponent(graph: SceneGraphLike, nodeId: string): boolea
   return ancestors.some((a) => hasComponent(a, 'component'));
 }
 
+/**
+ * True when `node` is a variant — has the `component` flag AND its parent is a
+ * ComponentSet. Stricter than just checking the `component` flag because a
+ * raw `component` flag can exist on a frame that isn't (yet) inside a set.
+ */
+export function isComponentSetVariant(graph: SceneGraphLike, node: BaseNode): boolean {
+  if (!hasComponent(node, 'component')) return false;
+  if (!node.parentId) return false;
+  const parent = graph.getNode(node.parentId);
+  return parent ? hasComponent(parent, 'componentSet') : false;
+}
+
 export function deepCloneSubtree(graph: SceneGraphLike, rootId: string): BaseNode[] {
   const root = graph.getNode(rootId);
   if (!root) return [];

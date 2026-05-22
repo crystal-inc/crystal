@@ -1,6 +1,6 @@
 import type { WorkspaceDoc } from '@repo/workspace';
 import type { VariableChangedEvent, SubscriptionOptions } from '@repo/workspace/surface';
-import { makeStream } from './scene';
+import { makeStream } from '../internal/asyncStream';
 
 export function createVariableEvents(doc: WorkspaceDoc) {
   return {
