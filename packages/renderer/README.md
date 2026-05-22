@@ -274,7 +274,7 @@ Each `LayoutRun` and `LayoutLine` carries `pmStart` / `pmEnd` — the ProseMirro
 
 Two pure mappers in the same folder translate PM positions to node-local geometry:
 
-- `caretPosition.ts` — `mapPMPosToLayout(pmPos, layout, boxWidth, storedMarks) → CaretPosition` returns `{ line, x, y, height, fontSize, color }` in node-local coordinates. Caret height/color follow the editor convention "following char on the same line → preceding char → `storedMarks` → defaults". Trailing-position rule: a position that's both the end of one line and the start of the next stays on the previous line.
+- `caretPosition.ts` — `mapPMPosToLayout(pmPos, layout, boxWidth, storedMarks) → CaretPosition` returns `{ line, x, y, height, fontSize, color }` in node-local coordinates. Caret height/color follow the editor convention "following char on the same line → preceding char → `storedMarks` → defaults". Leading-position rule: at a boundary `pmPos === lines[i+1].pmStart`, the caret lands on the NEXT line (`lines[i+1]`) so the leading edge of the next line owns the boundary position. Pinned by `caretPosition.test.ts` — the multi-paragraph test verifies that `pmPos === secondLine.pmStart` resolves to `line: 1`.
 - `selectionRects.ts` — `buildSelectionRects(from, to, layout, boxWidth) → SelectionRect[]` returns one rectangle per visible line touched, clipped to glyph bounds. Empty lines inside the selected range get a narrow marker rect so the highlight is still visible.
 
 `TextShape.getLayoutSnapshot()` exposes the current `{ layout, fragment, … }` for plugins that need to read laid-out geometry without holding a reference to the `TextShape` class.
