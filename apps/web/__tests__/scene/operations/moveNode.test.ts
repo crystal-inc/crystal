@@ -43,7 +43,7 @@ describe('moveNodePreservingWorldPosition', () => {
     // New parent (frame1) is at world offset (100, 100)
     parentOffsets['frame1'] = { x: 100, y: 100 }
 
-    moveNodePreservingWorldPosition(graph as any, 'rect1', 'frame1')
+    moveNodePreservingWorldPosition(graph as any, { nodeId: 'rect1', newParentId: 'frame1' })
 
     expect(moveNodeMock).toHaveBeenCalledWith('rect1', 'frame1', undefined)
     // Local position should be world - parent offset = (100, 50)
@@ -57,7 +57,7 @@ describe('moveNodePreservingWorldPosition', () => {
     worldTransforms['rect1'] = { x: 200, y: 150 }
     parentOffsets['null'] = { x: 0, y: 0 }
 
-    moveNodePreservingWorldPosition(graph as any, 'rect1', null)
+    moveNodePreservingWorldPosition(graph as any, { nodeId: 'rect1', newParentId: null })
 
     expect(moveNodeMock).toHaveBeenCalledWith('rect1', null, undefined)
     expect(updateComponentMock).toHaveBeenCalledWith('rect1', 'transform', {
@@ -70,13 +70,13 @@ describe('moveNodePreservingWorldPosition', () => {
     worldTransforms['rect1'] = { x: 0, y: 0 }
     parentOffsets['frame1'] = { x: 0, y: 0 }
 
-    moveNodePreservingWorldPosition(graph as any, 'rect1', 'frame1', 2)
+    moveNodePreservingWorldPosition(graph as any, { nodeId: 'rect1', newParentId: 'frame1', index: 2 })
 
     expect(moveNodeMock).toHaveBeenCalledWith('rect1', 'frame1', 2)
   })
 
   it('does nothing for non-existent node', () => {
-    moveNodePreservingWorldPosition(graph as any, 'nonexistent', 'frame1')
+    moveNodePreservingWorldPosition(graph as any, { nodeId: 'nonexistent', newParentId: 'frame1' })
 
     expect(moveNodeMock).not.toHaveBeenCalled()
     expect(updateComponentMock).not.toHaveBeenCalled()
@@ -87,7 +87,7 @@ describe('moveNodePreservingWorldPosition', () => {
     worldTransforms['rect1'] = { x: 300, y: 250 }
     parentOffsets['frame1'] = { x: 150, y: 100 }
 
-    moveNodePreservingWorldPosition(graph as any, 'rect1', 'frame1')
+    moveNodePreservingWorldPosition(graph as any, { nodeId: 'rect1', newParentId: 'frame1' })
 
     expect(updateComponentMock).toHaveBeenCalledWith('rect1', 'transform', {
       x: 150,

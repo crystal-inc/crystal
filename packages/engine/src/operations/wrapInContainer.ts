@@ -2,7 +2,7 @@ import type { SceneGraphLike } from '../scene/SceneGraphLike';
 import { createNode } from '../nodes/factory';
 import { canAcceptChildInGraph, getCreationConfigByType } from '../nodes/typeConfig/accessors';
 import { computeCombinedBounds, getWorldTransform, getParentWorldOffset } from '../geometry';
-import type { NodeType } from '../nodes/types';
+import type { WrapInContainerInput } from './types';
 
 /**
  * Wraps the given nodes in a new container node (frame or section) placed at
@@ -14,9 +14,10 @@ import type { NodeType } from '../nodes/types';
  */
 export function wrapInContainer(
   graph: SceneGraphLike,
-  nodeIds: string[],
-  type: Extract<NodeType, 'frame' | 'section'>,
+  input: WrapInContainerInput,
 ): string | null {
+  const { nodeIds } = input;
+  const type = input.type ?? 'frame';
   if (nodeIds.length === 0) return null;
 
   // Pre-validate: all nodes must share the same parent.
@@ -27,7 +28,7 @@ export function wrapInContainer(
     if ((graph.getNode(id)?.parentId ?? null) !== sharedParentId) return null;
   }
 
-  const bounds = computeCombinedBounds(graph, new Set(nodeIds));
+  const bounds = computeCombinedBounds(graph, new Set([...nodeIds]));
   const parentId = sharedParentId;
   const parentOffset = getParentWorldOffset(graph, parentId);
 

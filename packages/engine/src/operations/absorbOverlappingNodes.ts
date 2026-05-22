@@ -47,7 +47,7 @@ export function absorbOverlappingNodes(
 
   graph.batchUpdate(() => {
     for (const siblingId of toAbsorb) {
-      moveNodePreservingWorldPosition(graph, siblingId, sectionId);
+      moveNodePreservingWorldPosition(graph, { nodeId: siblingId, newParentId: sectionId });
     }
   });
 }

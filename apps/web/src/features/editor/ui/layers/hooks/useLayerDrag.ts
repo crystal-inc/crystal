@@ -42,7 +42,7 @@ function applySingleIntent(
       if (!source) return
       if (!canAcceptChildInGraph(graph, frame, source)) return
       const childrenIds = graph.getChildIds(intent.frameId)
-      moveNodePreservingWorldPosition(graph, sourceId, intent.frameId, childrenIds.length)
+      moveNodePreservingWorldPosition(graph, { nodeId: sourceId, newParentId: intent.frameId, index: childrenIds.length })
       maybeAbsorbAfterPlace(graph, sourceId)
       setCollapsedIds((prev) => {
         const n = new Set(prev)
@@ -68,7 +68,7 @@ function applySingleIntent(
       if (srcIdx !== -1 && srcIdx < insertIdx) insertIdx--
       if (insertIdx === srcIdx) return
 
-      moveNodePreservingWorldPosition(graph, sourceId, intent.newParentId, insertIdx)
+      moveNodePreservingWorldPosition(graph, { nodeId: sourceId, newParentId: intent.newParentId, index: insertIdx })
       maybeAbsorbAfterPlace(graph, sourceId)
       break
     }
