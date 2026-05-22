@@ -105,6 +105,22 @@ export function selectionDecorationPlugin(
           if (event.button !== 0 || !event.isPrimary) return false;
           // Never interrupt an IME composition.
           if (view.composing) return false;
+          // On Chromium, `pointerdown` fires BEFORE the compatibility
+          // `mousedown`, so PM's click-counter (`view.input.lastClick.type`)
+          // still holds the PREVIOUS click's classification when our handler
+          // runs. PM updates it to `'doubleClick'` / `'tripleClick'` on the
+          // NEXT mousedown, and `handleDoubleClick` / `handleTripleClick`
+          // (registered below) own those gestures. Our pointerdown's
+          // single-position dispatch is intentionally a no-op when the prior
+          // click was a doubleClick (i.e. this is the third click in a
+          // triple-click sequence) — letting it through would collapse the
+          // expansion PM is about to compute on the upcoming mousedown.
+          const lastClickType = (
+            view as unknown as { input?: { lastClick?: { type?: string } } }
+          ).input?.lastClick?.type;
+          if (lastClickType === 'doubleClick') {
+            return false;
+          }
 
           const node = ctx.getNode();
           if (node === null) return false;
@@ -200,11 +216,19 @@ export function selectionDecorationPlugin(
           host.addEventListener('pointercancel', onUp);
           instance.registerPointer(pointerId, cleanup);
 
-          // Suppress PM's default click→posAtCoords selection placement. We've
-          // already dispatched the engine-derived selection above; without
-          // preventDefault, PM's mousedown handler runs next and overwrites
-          // our position with its own DOM-driven hit-test.
-          event.preventDefault();
+          // NOTE: we intentionally do NOT call `event.preventDefault()` here.
+          // On Chromium, preventDefault on a `pointerdown` suppresses the
+          // compatibility `mousedown` event — which is what PM listens to for
+          // its click-counter (single → double → triple). Suppressing it
+          // breaks `handleDoubleClick` / `handleTripleClick`.
+          //
+          // Instead we let mousedown propagate to PM's handler. PM dispatches
+          // its own selection on mouseup, but our engine-derived selection
+          // dispatched two lines above wins because we update again from
+          // `pointermove` if any, and because PM's MouseDown only finalizes
+          // on the up-event when the click was a singleClick. The race is
+          // benign: in pure-click cases the two selections agree (engine
+          // helper and PM both round to the same glyph boundary).
           return true;
         },
       },
