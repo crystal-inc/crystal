@@ -1,6 +1,6 @@
 import type { PageChangedEvent, SubscriptionOptions } from '@repo/workspace/surface';
 import { useActivePageStore } from '@/features/editor/core/stores/activePage';
-import { makeStream } from './scene';
+import { makeStream } from '../internal/asyncStream';
 
 export function createPageEvents() {
   return {

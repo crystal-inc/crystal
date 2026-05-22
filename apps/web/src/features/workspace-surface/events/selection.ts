@@ -1,6 +1,6 @@
 import type { SelectionChangedEvent, SubscriptionOptions } from '@repo/workspace/surface';
 import { useSelectionStore } from '@/features/editor/core/stores/selection';
-import { makeStream } from './scene';
+import { makeStream } from '../internal/asyncStream';
 
 export function createSelectionEvents() {
   return {

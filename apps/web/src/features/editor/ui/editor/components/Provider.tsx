@@ -4,6 +4,7 @@ import { useWorkspaceDoc } from '@/features/editor/core/workspace/WorkspaceDocCo
 import { useUndoKeyboard } from '@/features/editor/core/workspace/useUndoKeyboard'
 import { useUndoSelectionSidecar } from '@/features/editor/core/workspace/useUndo'
 import { usePageChangeExitEditing } from '@/features/editor/core/workspace/usePageChangeExitEditing'
+import { useDuplicateKeyboard } from '@/features/editor/core/workspace/useDuplicateKeyboard'
 import { useSelectionShortcuts } from '@/features/editor/core/hooks/useSelectionShortcuts'
 
 interface State {
@@ -31,6 +32,7 @@ export function EditorProvider({ children }: { children: ReactNode }) {
   useUndoKeyboard(doc)
   useUndoSelectionSidecar(doc)
   usePageChangeExitEditing()
+  useDuplicateKeyboard()
   useSelectionShortcuts()
 
   const [state, dispatch] = useReducer(reducer, {

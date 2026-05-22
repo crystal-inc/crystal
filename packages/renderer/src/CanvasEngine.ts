@@ -10,6 +10,7 @@ import { RenderingLayer } from './rendering/RenderingLayer';
 import { clearPatternCache } from './shapes/BaseShape';
 import type { EnginePlugin, TextEditingShim } from './core/EnginePlugin';
 import { WorldTransformCache } from '@repo/engine/geometry';
+import { LocalScene } from '@repo/engine/scene';
 
 // Maximize bezier curve tessellation quality for smooth squircle corners.
 GraphicsContextSystem.defaultOptions.bezierSmoothness = 0.99;
@@ -84,6 +85,7 @@ export class CanvasEngine {
     keyboard.start();
 
     const worldTransformCache = new WorldTransformCache();
+    const localScene = new LocalScene(stateProvider.getGraph());
 
     this.context = {
       app,
@@ -97,6 +99,7 @@ export class CanvasEngine {
       requestRender: () => { this.needsStageRender = true; },
       textEditing: null,
       worldTransformCache,
+      localScene,
     };
 
     // Text editing is handled by the PM EditorView overlay mounted in apps/web.
@@ -189,6 +192,14 @@ export class CanvasEngine {
       }
     }
   };
+
+  public getLocalScene(): LocalScene | null {
+    return this.context?.localScene ?? null;
+  }
+
+  public markDirty(): void {
+    this.dirtyTracker?.markAll();
+  }
 
   destroy(): void {
     this.destroyed = true;

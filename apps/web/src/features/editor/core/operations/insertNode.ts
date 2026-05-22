@@ -1,4 +1,4 @@
-import type { InsertNodeInput, OperationResult } from '@repo/workspace/surface';
+import type { InsertNodeInput, OperationResult } from '@repo/workspace/operations';
 import type { NodeId } from '@repo/engine/nodes';
 import { createNode } from '@repo/engine/nodes';
 import { useSceneStore, requireGraph } from '@/features/editor/core/stores/scene';
