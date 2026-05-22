@@ -18,7 +18,7 @@ describe('layoutTextDoc — verticalAlign (fixed mode)', () => {
       verticalAlign: 'top',
     };
     const layout = layoutTextDoc(fragment, opts);
-    expect(layout.lines[0]!.y).toBe(0);
+    expect(layout.lines[0]!.blockStart).toBe(0);
   });
 
   it('middle → line centered vertically', () => {
@@ -31,9 +31,9 @@ describe('layoutTextDoc — verticalAlign (fixed mode)', () => {
       verticalAlign: 'middle',
     };
     const layout = layoutTextDoc(fragment, opts);
-    const lineHeight = layout.lines[0]!.height;
+    const lineHeight = layout.lines[0]!.blockSize;
     const expected = (100 - lineHeight) / 2;
-    expect(layout.lines[0]!.y).toBeCloseTo(expected, 3);
+    expect(layout.lines[0]!.blockStart).toBeCloseTo(expected, 3);
   });
 
   it('bottom → line flush with bottom edge', () => {
@@ -46,8 +46,8 @@ describe('layoutTextDoc — verticalAlign (fixed mode)', () => {
       verticalAlign: 'bottom',
     };
     const layout = layoutTextDoc(fragment, opts);
-    const lineHeight = layout.lines[0]!.height;
-    expect(layout.lines[0]!.y).toBeCloseTo(100 - lineHeight, 3);
+    const lineHeight = layout.lines[0]!.blockSize;
+    expect(layout.lines[0]!.blockStart).toBeCloseTo(100 - lineHeight, 3);
   });
 
   it('ignored in auto-height mode (box hugs content)', () => {
@@ -60,7 +60,7 @@ describe('layoutTextDoc — verticalAlign (fixed mode)', () => {
       verticalAlign: 'middle',
     };
     const layout = layoutTextDoc(fragment, opts);
-    expect(layout.lines[0]!.y).toBe(0);
+    expect(layout.lines[0]!.blockStart).toBe(0);
   });
 
   it('ignored in auto-both mode', () => {
@@ -72,7 +72,7 @@ describe('layoutTextDoc — verticalAlign (fixed mode)', () => {
       verticalAlign: 'bottom',
     };
     const layout = layoutTextDoc(fragment, opts);
-    expect(layout.lines[0]!.y).toBe(0);
+    expect(layout.lines[0]!.blockStart).toBe(0);
   });
 
   it('no slack to distribute when content exactly fills boxHeight', () => {
@@ -85,6 +85,6 @@ describe('layoutTextDoc — verticalAlign (fixed mode)', () => {
       verticalAlign: 'middle',
     };
     const layout = layoutTextDoc(fragment, opts);
-    expect(layout.lines[0]!.y).toBeCloseTo(0, 3);
+    expect(layout.lines[0]!.blockStart).toBeCloseTo(0, 3);
   });
 });

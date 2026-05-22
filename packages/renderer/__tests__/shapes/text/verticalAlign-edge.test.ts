@@ -40,7 +40,7 @@ describe('layoutTextDoc — verticalAlign edge cases (fixed mode)', () => {
       };
       const layout = layoutTextDoc(fragment, opts);
       // First line at y=0 — no negative offset applied.
-      expect(layout.lines[0]!.y).toBe(0);
+      expect(layout.lines[0]!.blockStart).toBe(0);
     });
 
     it('bottom: content overflows box — first line stays at y=0 (no negative offset)', () => {
@@ -58,7 +58,7 @@ describe('layoutTextDoc — verticalAlign edge cases (fixed mode)', () => {
         textTruncation: 'none',
       };
       const layout = layoutTextDoc(fragment, opts);
-      expect(layout.lines[0]!.y).toBe(0);
+      expect(layout.lines[0]!.blockStart).toBe(0);
     });
   });
 
@@ -77,8 +77,8 @@ describe('layoutTextDoc — verticalAlign edge cases (fixed mode)', () => {
       };
       const layout = layoutTextDoc(fragment, opts);
       const line = layout.lines[0]!;
-      // Line bottom edge = y + height should equal boxHeight.
-      expect(line.y + line.height).toBeCloseTo(boxHeight, 3);
+      // Line bottom edge = blockStart + blockSize should equal boxHeight.
+      expect(line.blockStart + line.blockSize).toBeCloseTo(boxHeight, 3);
     });
   });
 
@@ -97,8 +97,8 @@ describe('layoutTextDoc — verticalAlign edge cases (fixed mode)', () => {
       const layout = layoutTextDoc(fragment, opts);
       expect(layout.lines).toHaveLength(1);
       const line = layout.lines[0]!;
-      const expected = (boxHeight - line.height) / 2;
-      expect(line.y).toBeCloseTo(expected, 3);
+      const expected = (boxHeight - line.blockSize) / 2;
+      expect(line.blockStart).toBeCloseTo(expected, 3);
     });
   });
 
@@ -117,16 +117,16 @@ describe('layoutTextDoc — verticalAlign edge cases (fixed mode)', () => {
         verticalAlign: 'middle',
       };
       const layout = layoutTextDoc(fragment, opts);
-      // After applyVerticalAlign the y values include the offset.
+      // After applyVerticalAlign the blockStart values include the offset.
       // The content height (pre-offset) is: span from first line's pre-shift
-      // y=0 to last line's bottom. We recover it as:
-      //   contentHeight = lastLine.y - firstLine.y + lastLine.height
+      // blockStart=0 to last line's bottom. We recover it as:
+      //   contentHeight = lastLine.blockStart - firstLine.blockStart + lastLine.blockSize
       // (the offset cancels out in the difference).
       const lastLine = layout.lines[layout.lines.length - 1]!;
       const firstLine = layout.lines[0]!;
-      const contentHeight = lastLine.y - firstLine.y + lastLine.height;
+      const contentHeight = lastLine.blockStart - firstLine.blockStart + lastLine.blockSize;
       const expectedFirstY = (boxHeight - contentHeight) / 2;
-      expect(firstLine.y).toBeCloseTo(expectedFirstY, 3);
+      expect(firstLine.blockStart).toBeCloseTo(expectedFirstY, 3);
     });
   });
 
@@ -142,7 +142,7 @@ describe('layoutTextDoc — verticalAlign edge cases (fixed mode)', () => {
         verticalAlign: 'bottom',
       };
       const layout = layoutTextDoc(fragment, opts);
-      expect(layout.lines[0]!.y).toBe(0);
+      expect(layout.lines[0]!.blockStart).toBe(0);
     });
   });
 
@@ -163,7 +163,7 @@ describe('layoutTextDoc — verticalAlign edge cases (fixed mode)', () => {
         };
         const layout = layoutTextDoc(fragment, opts);
         for (const line of layout.lines) {
-          expect(line.y).toBeGreaterThanOrEqual(0);
+          expect(line.blockStart).toBeGreaterThanOrEqual(0);
         }
       }
     });

@@ -37,13 +37,6 @@ export interface LayoutRun {
   letterSpacing: number;
   textDecoration: TextDecoration;
   textCase: TextCase;
-  /**
-   * Measured advance width in px including letter-spacing between glyphs but
-   * NOT including any justify-slack the line distributes at render time.
-   */
-  width: number;
-  /** Resolved line-height in px (after unit/auto conversion). */
-  height: number;
   /** Read-only stub fields for future decoration sub-mark rendering. */
   textDecorationStyle: 'solid' | 'wavy' | 'dotted' | 'dashed' | null;
   textDecorationOffset: number | null;
@@ -64,7 +57,13 @@ export interface LayoutRun {
    * by the wrap pass.
    */
   pmEnd: number;
+  /**
+   * Measured advance size in the inline axis (px), including letter-spacing
+   * between glyphs but NOT including any justify-slack the line distributes
+   * at render time.
+   */
   inlineSize: number;
+  /** Resolved line-height in px (after unit/auto conversion) — block-axis size. */
   blockSize: number;
   glyphAdvances: readonly number[];
   graphemeToCodeUnit: readonly number[];
@@ -74,16 +73,13 @@ export interface LayoutRun {
 }
 
 /**
- * A laid-out line ready for emission. The x/y of each run is computed at emit
- * time from `line.runs[].width` + per-line padding (paragraphIndent, listIndent,
- * justifySlack, alignment offset). `y` is absolute within the laid-out doc.
+ * A laid-out line ready for emission. The inline offset of each run is computed
+ * at emit time from `line.runs[].inlineSize` + per-line padding (paragraphIndent,
+ * listIndent, justifySlack, alignment offset). `blockStart` is absolute within
+ * the laid-out doc.
  */
 export interface LayoutLine {
   runs: LayoutRun[];
-  /** Sum of run widths (no justify-slack baked in). */
-  width: number;
-  /** Max run height — line box height. */
-  height: number;
   baseline: number;
   paragraphIndex: number;
   /** First line of the paragraph this line belongs to? */
@@ -102,8 +98,6 @@ export interface LayoutLine {
   justifySlack: number;
   /** Gap added ABOVE this line — paragraphSpacing or listSpacing from the surrounding block. */
   spacingAbove: number;
-  /** Absolute y position within the doc, computed after spacing + vertical-align pass. */
-  y: number;
   /** True when this line was sliced + ellipsized by truncation. */
   isTruncated: boolean;
   /**
@@ -117,22 +111,23 @@ export interface LayoutLine {
    * (exclusive). For empty lines, equals `pmStart`.
    */
   pmEnd: number;
+  /** Absolute block-axis offset within the doc, computed after spacing + vertical-align pass. */
   blockStart: number;
+  /** Sum of run inline sizes (no justify-slack baked in). */
   inlineSize: number;
+  /** Max run block size — line-box block size. */
   blockSize: number;
   direction: Direction;
 }
 
 export interface LayoutResult {
   lines: LayoutLine[];
-  /** Bounding width of the laid-out content. */
-  width: number;
-  /** Bounding height of the laid-out content. */
-  height: number;
   /** True if any line was truncated or sliced. */
   truncated: boolean;
   writingMode: WritingMode;
+  /** Inline-axis bound of the laid-out content. */
   inlineSize: number;
+  /** Block-axis bound of the laid-out content. */
   blockSize: number;
 }
 

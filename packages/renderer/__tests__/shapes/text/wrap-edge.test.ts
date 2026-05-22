@@ -27,7 +27,7 @@ describe('layoutTextDoc — wrapping edge cases', () => {
       expect(() => layoutTextDoc(fragment, opts)).not.toThrow();
       const layout = layoutTextDoc(fragment, opts);
       expect(layout.lines).toHaveLength(1);
-      expect(layout.lines[0]!.width).toBe(0);
+      expect(layout.lines[0]!.inlineSize).toBe(0);
     });
   });
 

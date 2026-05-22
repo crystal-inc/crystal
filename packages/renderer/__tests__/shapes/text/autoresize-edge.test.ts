@@ -32,7 +32,7 @@ describe('layoutTextDoc — autoResize edge cases', () => {
       const layout = layoutTextDoc(fragment, opts);
       expect(layout.lines).toHaveLength(1);
       expect(layout.lines[0]!.runs).toHaveLength(0);
-      expect(layout.lines[0]!.height).toBeCloseTo(DEFAULT_LINE_HEIGHT, 3);
+      expect(layout.lines[0]!.blockSize).toBeCloseTo(DEFAULT_LINE_HEIGHT, 3);
     });
 
     it('auto-height — returns one empty line at default height', () => {
@@ -46,7 +46,7 @@ describe('layoutTextDoc — autoResize edge cases', () => {
       const layout = layoutTextDoc(fragment, opts);
       expect(layout.lines).toHaveLength(1);
       expect(layout.lines[0]!.runs).toHaveLength(0);
-      expect(layout.lines[0]!.height).toBeCloseTo(DEFAULT_LINE_HEIGHT, 3);
+      expect(layout.lines[0]!.blockSize).toBeCloseTo(DEFAULT_LINE_HEIGHT, 3);
     });
 
     it('auto-width — returns one empty line at default height', () => {
@@ -60,7 +60,7 @@ describe('layoutTextDoc — autoResize edge cases', () => {
       const layout = layoutTextDoc(fragment, opts);
       expect(layout.lines).toHaveLength(1);
       expect(layout.lines[0]!.runs).toHaveLength(0);
-      expect(layout.lines[0]!.height).toBeCloseTo(DEFAULT_LINE_HEIGHT, 3);
+      expect(layout.lines[0]!.blockSize).toBeCloseTo(DEFAULT_LINE_HEIGHT, 3);
     });
 
     it('auto-both — returns one empty line at default height', () => {
@@ -74,7 +74,7 @@ describe('layoutTextDoc — autoResize edge cases', () => {
       const layout = layoutTextDoc(fragment, opts);
       expect(layout.lines).toHaveLength(1);
       expect(layout.lines[0]!.runs).toHaveLength(0);
-      expect(layout.lines[0]!.height).toBeCloseTo(DEFAULT_LINE_HEIGHT, 3);
+      expect(layout.lines[0]!.blockSize).toBeCloseTo(DEFAULT_LINE_HEIGHT, 3);
     });
   });
 
@@ -124,8 +124,8 @@ describe('layoutTextDoc — autoResize edge cases', () => {
       const layout = layoutTextDoc(fragment, opts);
       expect(layout.lines).toHaveLength(2);
       // Second line's y must be at least one line-height below the first's.
-      const firstLineHeight = layout.lines[0]!.height;
-      expect(layout.lines[1]!.y).toBeGreaterThanOrEqual(firstLineHeight);
+      const firstLineHeight = layout.lines[0]!.blockSize;
+      expect(layout.lines[1]!.blockStart).toBeGreaterThanOrEqual(firstLineHeight);
     });
   });
 

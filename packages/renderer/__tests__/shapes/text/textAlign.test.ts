@@ -22,7 +22,7 @@ describe('layoutTextDoc — textAlign', () => {
     const layout = layoutTextDoc(fragment, opts);
     const line = layout.lines[0]!;
     expect(line.textAlign).toBe('center');
-    const expected = (200 - line.width) / 2;
+    const expected = (200 - line.inlineSize) / 2;
     expect(lineStartX(line, 200)).toBeCloseTo(expected, 3);
   });
 
@@ -34,7 +34,7 @@ describe('layoutTextDoc — textAlign', () => {
     const layout = layoutTextDoc(fragment, opts);
     const line = layout.lines[0]!;
     expect(line.textAlign).toBe('right');
-    expect(lineStartX(line, 200)).toBeCloseTo(200 - line.width, 3);
+    expect(lineStartX(line, 200)).toBeCloseTo(200 - line.inlineSize, 3);
   });
 
   describe('justify', () => {
