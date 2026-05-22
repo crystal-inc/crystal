@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { layoutTextDoc } from '../../../src/shapes/text/layout';
-import { mapPMPosToLayout, locatePmPosAtInline } from '../../../src/shapes/text/caretPosition';
+import { mapPMPosToLayout, locatePMPosAtInline } from '../../../src/shapes/text/caretPosition';
 import type { LayoutOptions } from '../../../src/shapes/text/types';
 import {
   NO_WRAP_OPTS,
@@ -119,11 +119,11 @@ describe('mapPMPosToLayout — alignment + style sampling', () => {
   });
 });
 
-describe('locatePmPosAtInline', () => {
+describe('locatePMPosAtInline', () => {
   it('inline=0 returns first position of the line', () => {
     const layout = layoutTextDoc(makeFragmentFromPlainText('hello'), NO_WRAP_OPTS);
     const line = layout.lines[0]!;
-    const pos = locatePmPosAtInline({
+    const pos = locatePMPosAtInline({
       line,
       targetInlineStart: 0,
       containerInlineSize: 200,
@@ -134,7 +134,7 @@ describe('locatePmPosAtInline', () => {
   it('inline beyond run extent returns end of line', () => {
     const layout = layoutTextDoc(makeFragmentFromPlainText('hello'), NO_WRAP_OPTS);
     const line = layout.lines[0]!;
-    const pos = locatePmPosAtInline({
+    const pos = locatePMPosAtInline({
       line,
       targetInlineStart: 999,
       containerInlineSize: 200,
@@ -152,7 +152,7 @@ describe('locatePmPosAtInline', () => {
       containerInlineSize: 200,
       storedMarks: null,
     });
-    const recoveredPos = locatePmPosAtInline({
+    const recoveredPos = locatePMPosAtInline({
       line,
       targetInlineStart: caret.inlineStart,
       containerInlineSize: 200,
@@ -167,7 +167,7 @@ describe('locatePmPosAtInline', () => {
     );
     const emptyLine = layout.lines[0]!;
     expect(emptyLine.runs.length).toBe(0);
-    const pos = locatePmPosAtInline({
+    const pos = locatePMPosAtInline({
       line: emptyLine,
       targetInlineStart: 50,
       containerInlineSize: 200,
@@ -552,11 +552,11 @@ describe('mapPMPosToLayout — wrapped lines', () => {
   });
 });
 
-describe('locatePmPosAtInline — edge cases', () => {
+describe('locatePMPosAtInline — edge cases', () => {
   it('negative targetInlineStart clamps to first run start', () => {
     const layout = layoutTextDoc(makeFragmentFromPlainText('hello'), NO_WRAP_OPTS);
     const line = layout.lines[0]!;
-    const pos = locatePmPosAtInline({
+    const pos = locatePMPosAtInline({
       line,
       targetInlineStart: -100,
       containerInlineSize: 200,
@@ -567,7 +567,7 @@ describe('locatePmPosAtInline — edge cases', () => {
   it('targetInlineStart exactly at the line end returns line.pmEnd', () => {
     const layout = layoutTextDoc(makeFragmentFromPlainText('hello'), NO_WRAP_OPTS);
     const line = layout.lines[0]!;
-    const pos = locatePmPosAtInline({
+    const pos = locatePMPosAtInline({
       line,
       targetInlineStart: line.inlineSize,
       containerInlineSize: 200,
@@ -584,7 +584,7 @@ describe('locatePmPosAtInline — edge cases', () => {
       containerInlineSize: 200,
       storedMarks: null,
     });
-    const recovered = locatePmPosAtInline({
+    const recovered = locatePMPosAtInline({
       line,
       targetInlineStart: caret.inlineStart,
       containerInlineSize: 200,

@@ -228,13 +228,13 @@ function inlineOffsetForRunOffset(run: LayoutRun, runOffset: number): number {
   return run.glyphAdvances[graphemeIndex] ?? run.inlineSize;
 }
 
-export interface LocatePmPosAtInlineOptions {
+export interface LocatePMPosAtInlineOptions {
   line: LayoutLine;
   targetInlineStart: number;
   containerInlineSize: number;
 }
 
-export function locatePmPosAtInline(opts: LocatePmPosAtInlineOptions): number {
+export function locatePMPosAtInline(opts: LocatePMPosAtInlineOptions): number {
   const { line, targetInlineStart, containerInlineSize } = opts;
   if (line.runs.length === 0) return line.pmStart;
 

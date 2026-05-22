@@ -11,7 +11,7 @@ import { it, fc } from '@fast-check/vitest';
 import { layoutTextDoc } from '../../../../src/shapes/text/layout';
 import {
   mapPMPosToLayout,
-  locatePmPosAtInline,
+  locatePMPosAtInline,
 } from '../../../../src/shapes/text/caretPosition';
 import { NO_WRAP_OPTS, makeFragmentFromPlainText } from '../_fixtures';
 import { arbAsciiText, arbShortAsciiText } from './_arbitraries';
@@ -118,10 +118,10 @@ describe('mapPMPosToLayout — invariants', () => {
   );
 
   it.prop([arbShortAsciiText])(
-    'mapPMPosToLayout / locatePmPosAtInline round-trip preserves pmPos for in-range positions',
+    'mapPMPosToLayout / locatePMPosAtInline round-trip preserves pmPos for in-range positions',
     (text) => {
       // Round-trip guarantee: a caret-coord produced by the forward mapping,
-      // fed back through `locatePmPosAtInline`, must yield the SAME position
+      // fed back through `locatePMPosAtInline`, must yield the SAME position
       // when the input was inside an actual line's PM range. The helper may
       // snap to either the leading or trailing edge of the grapheme it
       // identifies (tolerance ≤ 1 source code unit accounts for the snap
@@ -138,7 +138,7 @@ describe('mapPMPosToLayout — invariants', () => {
           });
           const caretLine = layout.lines[c.line]!;
           if (caretLine.runs.length === 0) continue;
-          const recovered = locatePmPosAtInline({
+          const recovered = locatePMPosAtInline({
             line: caretLine,
             targetInlineStart: c.inlineStart,
             containerInlineSize: 200,
@@ -195,14 +195,14 @@ describe('mapPMPosToLayout — invariants', () => {
   );
 });
 
-describe('locatePmPosAtInline — invariants', () => {
+describe('locatePMPosAtInline — invariants', () => {
   it.prop([arbAsciiText, fc.float({ min: -100, max: 500, noNaN: true })])(
     'returns a pmPos within [line.pmStart, line.pmEnd] for any targetInlineStart',
     (text, inline) => {
       const layout = layoutTextDoc(makeFragmentFromPlainText(text), NO_WRAP_OPTS);
       const line = layout.lines[0];
       if (!line) return true; // empty doc — vacuously true
-      const pos = locatePmPosAtInline({
+      const pos = locatePMPosAtInline({
         line,
         targetInlineStart: inline,
         containerInlineSize: 200,
@@ -221,7 +221,7 @@ describe('locatePmPosAtInline — invariants', () => {
       // Probe at every glyph boundary plus a step beyond the run end.
       const cap = Math.ceil(line.inlineSize) + 10;
       for (let inline = 0; inline <= cap; inline += 1) {
-        const pos = locatePmPosAtInline({
+        const pos = locatePMPosAtInline({
           line,
           targetInlineStart: inline,
           containerInlineSize: 200,

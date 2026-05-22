@@ -12,7 +12,7 @@ import type * as Y from 'yjs';
 import { layoutTextDoc } from '@repo/renderer/shapes/text/layout';
 import {
   mapPMPosToLayout,
-  locatePmPosAtInline,
+  locatePMPosAtInline,
   type CaretMarkLike,
 } from '@repo/renderer/shapes/text/caretPosition';
 import type { Mark } from 'prosemirror-model';
@@ -126,7 +126,7 @@ export function buildNavigationKeymap(
       const targetIndex = caret.line + direction;
       if (targetIndex < 0 || targetIndex >= layout.lines.length) return false;
       const targetLine = layout.lines[targetIndex]!;
-      const pmPos = locatePmPosAtInline({
+      const pmPos = locatePMPosAtInline({
         line: targetLine,
         targetInlineStart: caret.inlineStart,
         containerInlineSize: node.components.transform.width,

@@ -1,5 +1,5 @@
 import type { LayoutResult } from './types';
-import { locatePmPosAtInline } from './caretPosition';
+import { locatePMPosAtInline } from './caretPosition';
 import { physicalToLogical } from './logicalToPhysical';
 
 export interface HostRect {
@@ -74,7 +74,7 @@ export function screenPosToPMPos(opts: ScreenPosToPMPosOptions): number {
   // text places the caret at the document end (typical text-editor UX).
   if (belowAllLines) return line.pmEnd;
 
-  return locatePmPosAtInline({
+  return locatePMPosAtInline({
     line,
     targetInlineStart: localInline,
     containerInlineSize: layout.inlineSize,
