@@ -223,3 +223,69 @@ function inlineOffsetForRunOffset(run: LayoutRun, runOffset: number): number {
   if (graphemeIndex < 0) return 0;
   return run.glyphAdvances[graphemeIndex] ?? run.inlineSize;
 }
+
+export interface LocatePmPosAtInlineOptions {
+  line: LayoutLine;
+  targetInlineStart: number;
+  containerInlineSize: number;
+}
+
+export function locatePmPosAtInline(opts: LocatePmPosAtInlineOptions): number {
+  const { line, targetInlineStart, containerInlineSize } = opts;
+  if (line.runs.length === 0) return line.pmStart;
+
+  const lineStart = lineStartX(line, containerInlineSize);
+  const localTarget = targetInlineStart - lineStart;
+  if (localTarget <= 0) {
+    // Before the first run — return its start.
+    return line.runs[0]!.pmStart;
+  }
+
+  // Walk runs, accumulating inline-axis cursor.
+  let cursor = 0;
+  for (const run of line.runs) {
+    const runEnd = cursor + run.inlineSize;
+    if (localTarget <= runEnd) {
+      const withinRun = Math.max(0, localTarget - cursor);
+      const graphemeIndex = closestGraphemeTrailingEdge(run.glyphAdvances, withinRun);
+      if (graphemeIndex < 0) {
+        // Before first grapheme — clamp to run start.
+        return run.pmStart;
+      }
+      // Snap to leading vs trailing edge of the chosen grapheme.
+      const trailing = run.glyphAdvances[graphemeIndex]!;
+      const leading = graphemeIndex === 0 ? 0 : run.glyphAdvances[graphemeIndex - 1]!;
+      const closerToLeading = withinRun - leading < trailing - withinRun;
+      if (closerToLeading) {
+        // Leading edge of grapheme[graphemeIndex] = position before this grapheme.
+        return run.pmStart + (run.graphemeToSourceCodeUnit[graphemeIndex] ?? 0);
+      }
+      // Trailing edge = position after this grapheme = source code unit of grapheme[graphemeIndex+1].
+      const nextSource = run.graphemeToSourceCodeUnit[graphemeIndex + 1];
+      if (nextSource !== undefined) {
+        return run.pmStart + nextSource;
+      }
+      return run.pmEnd;
+    }
+    cursor = runEnd;
+  }
+  return line.pmEnd;
+}
+
+/**
+ * Returns the index of the grapheme whose TRAILING edge is closest to `target`,
+ * or -1 if target is before the first grapheme's trailing edge (i.e. we should
+ * compare against the leading edge of the first grapheme).
+ *
+ * Linear scan for now — runs are typically small. Binary search is a future
+ * optimisation when profiling shows it.
+ */
+function closestGraphemeTrailingEdge(advances: readonly number[], target: number): number {
+  if (advances.length === 0) return -1;
+  if (target <= 0) return 0;
+  if (target >= advances[advances.length - 1]!) return advances.length - 1;
+  for (let i = 0; i < advances.length; i++) {
+    if (advances[i]! >= target) return i;
+  }
+  return advances.length - 1;
+}
