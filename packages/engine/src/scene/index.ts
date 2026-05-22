@@ -26,7 +26,7 @@ export { deepClone } from '../utils/clone';
 export { shallowEqual } from '../utils/equality';
 export { getOrCreateSet } from '../utils/collection';
 export { hitTest } from './traversal';
-export { findFrameAtPoint, findDropTargetContainer, resolveDropPoint } from './hierarchy';
+export { findFrameAtPoint, findDropTargetContainer, resolveDropPoint, filterToTopLevel } from './hierarchy';
 export { resolveChildrenIds, isInsideComponent, isComponentSetVariant, deepCloneSubtree, resolveComponentHitTarget, findEnclosingComponentSet, applyComponentSetWrap, getVariantsOf } from './componentHelpers';
 export { getEditingNode, isTextEditingActive } from './editingState';
 export { LocalScene, type LocalSceneChildEntry, type LocalSceneComponentPatch, type LocalSceneSize, type NodeId } from './LocalScene';
