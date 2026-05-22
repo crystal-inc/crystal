@@ -4,7 +4,7 @@
  * import from here too. The `interactive/` subdirectory is NOT re-exported —
  * convenience helpers there are app-internal.
  */
-import type { Operation, OperationResult } from '@repo/engine/operations';
+import type { Operation, OperationResult } from '@repo/workspace/operations';
 
 import { insertNode } from './insertNode';
 import { insertNodeAtPoint } from './insertNodeAtPoint';

@@ -1,22 +1,20 @@
 /**
- * Scene-mutation operation specifications.
+ * Scene-mutation operation specs — the typed RPC-style surface that plugins
+ * (and apps/web's own ops barrel) program against.
  *
- * The `Operation` discriminated union and its per-kind `*Input` shapes describe
- * what can be done to a scene. They are engine-level concepts — usable by any
- * consumer that needs to spec or interpret a scene mutation (bridge contracts,
- * preview interpreters, command-bus dispatchers, …) without coupling to a
- * specific framework or runtime.
+ * Engine ships low-level primitives with positional args; this layer wraps
+ * the protocol shape: typed `*Input` per kind, `Operation` discriminated
+ * union for dispatch, and `OperationResult<T>` envelope for return values.
+ *
+ * Engine has no dependency on these types — apps/web and `@repo/ai` are the
+ * consumers. The interpreter that walks an `Operation` and applies it to a
+ * `LocalScene` overlay lives here too (see `./applyOpToLocalScene`).
  */
-import type { BaseNode } from '../nodes/types';
-
-export type NodeId = string;
+import type { BaseNode, NodeId } from '@repo/engine/nodes';
 
 /**
  * Standard envelope returned from every operation invocation. Pairs the
- * boolean outcome with an optional data payload (when the op produces ids
- * or other return values) or a structured error. Lives alongside the
- * operation specs so callers get both the input shape and the result shape
- * from a single import.
+ * boolean outcome with an optional data payload or a structured error.
  */
 export interface OperationResult<T = unknown> {
   ok: boolean;

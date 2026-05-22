@@ -28,9 +28,14 @@ src/
 │   ├── BindingIndex.ts       — variablePath → BoundNodeRef[]
 │   └── ComponentRegistry.ts  — componentSet ids per page
 │
-├── surface/                  — @repo/workspace/surface subpath export — types-only surface contract consumed by @repo/ai (WorkspaceSurface, events, reads, actions/operations)
-│   ├── index.ts              — barrel of all surface types
-│   └── types.ts              — WorkspaceSurface, WorkspaceEvents/Reads/Awareness/Actions, Operation inputs (InsertNodeInput, MoveNodeInput, WrapInContainerInput, …)
+├── surface/                  — @repo/workspace/surface subpath export — types-only surface contract consumed by @repo/ai (WorkspaceSurface, events, reads, awareness, actions, plus event/snapshot/view shapes)
+│   ├── index.ts              — barrel of surface types
+│   └── types.ts              — WorkspaceSurface, WorkspaceEvents/Reads/Awareness/Actions, all *Event / *View / SceneSnapshot / PageMeta / WorkspaceMeta
+│
+├── operations/               — @repo/workspace/operations subpath export — typed operation specs + LocalScene preview interpreter
+│   ├── index.ts              — barrel
+│   ├── types.ts              — Operation discriminated union, OperationResult<T>, 16 *Input shapes (InsertNodeInput, MoveNodeInput, WrapInContainerInput, …)
+│   └── applyOpToLocalScene.ts — preview interpreter (Operation → LocalScene ghosts), consumed by apps/web preview consumer
 │
 ├── undo/Undo.ts              — Y.UndoManager wrapper with labeled stack items
 └── persistence/Persistence.ts — y-indexeddb wrapper with StrictMode safety
