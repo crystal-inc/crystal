@@ -6,9 +6,13 @@ import type * as Y from 'yjs';
 import { textSchema, type TextPreset } from '@repo/engine/nodes';
 import { buildTextKeymap } from './keymap';
 import { buildPresetStoredMarks } from './storedMarks';
-import { selectionDecorationPlugin } from './selectionDecoration';
+import {
+  selectionDecorationPlugin,
+  type EditingNodeSnapshot,
+} from './selectionDecoration';
 import { yUndoBridge } from './yUndoBridge';
 import { useEditingStore } from '@/features/editor/core/stores/editing';
+import { requireGraph } from '@/features/editor/core/stores/scene';
 
 export interface MountedEditor {
   view: EditorView;
@@ -16,6 +20,12 @@ export interface MountedEditor {
 }
 
 export interface MountTextEditorOptions {
+  /**
+   * Scene-graph id of the node being edited. The selection-decoration plugin
+   * reads the live `TextComponent` + `TransformComponent` through this id on
+   * every render — keeping geometry in sync with the canvas.
+   */
+  nodeId: string;
   fragment: Y.XmlFragment;
   preset: TextPreset;
   /** Node-level autoResize — drives PM's wrap mode (canvas-matching). */
@@ -45,10 +55,14 @@ export interface MountTextEditorOptions {
 //      `color-mix` gives `--selection` 30% alpha so the PixiJS-rendered
 //      glyphs underneath stay visible through the translucent band.
 //   3. `.glaze-caret` + `@keyframes glaze-caret-blink` — 1px-wide vertical
-//      strip positioned by PM via `coordsAtPos`. The 1.06s step-end animation
-//      matches the platform-standard caret blink rate. Restart-on-move is
-//      automatic — the overlay wipes and rebuilds on every PM transaction,
-//      so each new caret element starts the animation fresh at `opacity: 1`.
+//      strip positioned from the engine's text layout (see
+//      `selectionDecoration.ts`). The 1.06s step-end animation matches the
+//      platform-standard caret blink rate. Restart-on-move is automatic —
+//      the overlay wipes and rebuilds on every PM transaction, so each new
+//      caret element starts the animation fresh at `opacity: 1`. The inline
+//      `background-color` from the plugin overrides this rule's
+//      `var(--foreground)` default so the caret matches the engine-sampled
+//      run / storedMarks color.
 let pmStylesInjected = false;
 function injectPMStyles(): void {
   if (pmStylesInjected || typeof document === 'undefined') return;
@@ -74,12 +88,33 @@ function injectPMStyles(): void {
 
 export function mountTextEditor(options: MountTextEditorOptions): MountedEditor {
   injectPMStyles();
-  const { fragment, preset, autoResize, hostElement, onExit, onUndo, onRedo, undoManager } = options;
+  const { nodeId, fragment, preset, autoResize, hostElement, onExit, onUndo, onRedo, undoManager } = options;
+
+  // The selection-decoration plugin needs a live snapshot of the editing
+  // node's text + transform components on every render so the engine layout
+  // it computes matches what the canvas paints. `requireGraph()` throws when
+  // there's no active page (e.g. mid page-swap teardown) — surface that as
+  // `null` so the plugin clears its overlay instead of crashing PM's update
+  // cycle.
+  const getEditingNode = (): EditingNodeSnapshot | null => {
+    try {
+      const node = requireGraph().getNode(nodeId);
+      if (!node?.components.text) return null;
+      return {
+        components: {
+          text: node.components.text,
+          transform: node.components.transform,
+        },
+      };
+    } catch {
+      return null;
+    }
+  };
 
   const plugins: Plugin[] = [
     ySyncPlugin(fragment),
     ...(undoManager ? [yUndoBridge(undoManager)] : []),
-    selectionDecorationPlugin(),
+    selectionDecorationPlugin({ getNode: getEditingNode }),
     ...buildTextKeymap(fragment, onUndo, onRedo),
     keymap({
       Escape: (_state, _dispatch, view) => {
