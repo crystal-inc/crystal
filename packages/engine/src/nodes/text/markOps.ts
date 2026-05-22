@@ -1,6 +1,7 @@
 import * as Y from 'yjs';
-import { EditorState } from 'prosemirror-state';
+import { EditorState, TextSelection } from 'prosemirror-state';
 import type { Mark, MarkType } from 'prosemirror-model';
+import { wrapInList, liftListItem } from 'prosemirror-schema-list';
 import {
   yXmlFragmentToProsemirrorJSON,
   prosemirrorJSONToYXmlFragment,
@@ -109,4 +110,61 @@ export function applyParagraphAttrToYFragment(
     return false; // don't descend into paragraph children
   });
   prosemirrorJSONToYXmlFragment(textSchema, tr.doc.toJSON(), yFragment);
+}
+
+export type ListKind = 'none' | 'bullet' | 'ordered';
+
+/**
+ * Wrap (or unwrap) every paragraph within the given range as a list item of
+ * the requested kind. `none` lifts each list-item out so the paragraph
+ * returns to top-level; `bullet` / `ordered` wraps in the corresponding
+ * list node, lifting first if the paragraph is already in a different
+ * list (so the user toggles between list flavours cleanly instead of
+ * nesting one inside another).
+ *
+ * Like the other apply helpers here, the headless PM state runs the
+ * upstream `wrapInList` / `liftListItem` commands so list semantics
+ * (merging adjacent lists, list-item splitting, etc.) match what the
+ * live editor produces via Mod+Shift+8 / Mod+Shift+7. Runs inside
+ * whatever Yjs transaction the caller has open — no transact() of its
+ * own.
+ */
+export function applyListKindToYFragment(
+  yFragment: Y.XmlFragment,
+  kind: ListKind,
+  options: ApplyParagraphAttrOptions = {},
+): void {
+  const json = yXmlFragmentToProsemirrorJSON(yFragment);
+  const initialDoc = textSchema.nodeFromJSON(json);
+  const range = options.range ?? { from: 0, to: initialDoc.content.size };
+
+  // Selection that spans the affected paragraph range; wrapInList /
+  // liftListItem both operate on the current selection.
+  const selectionAnchor = TextSelection.create(initialDoc, range.from, range.to);
+  let state = EditorState.create({ schema: textSchema, doc: initialDoc, selection: selectionAnchor });
+
+  /** Run a PM command on the current state, swap state with the result if
+   *  the command produced a transaction. */
+  const run = (cmd: ReturnType<typeof wrapInList>): boolean => {
+    let nextTr: ReturnType<typeof state.tr.setNodeMarkup> | null = null;
+    cmd(state, (tr) => { nextTr = tr; });
+    if (!nextTr) return false;
+    state = state.apply(nextTr);
+    return true;
+  };
+
+  // Always lift first — turns a list-of-X into a flat sequence so the
+  // subsequent wrap targets uniform paragraphs. liftListItem iterates,
+  // so loop until it can't lift any further (each pass removes one
+  // level of list nesting).
+  const lift = liftListItem(textSchema.nodes.list_item!);
+  while (run(lift)) { /* keep peeling */ }
+
+  if (kind === 'bullet') {
+    run(wrapInList(textSchema.nodes.bullet_list!));
+  } else if (kind === 'ordered') {
+    run(wrapInList(textSchema.nodes.ordered_list!));
+  }
+
+  prosemirrorJSONToYXmlFragment(textSchema, state.doc.toJSON(), yFragment);
 }

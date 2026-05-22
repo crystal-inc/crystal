@@ -1,5 +1,5 @@
 import { useMemo, useState, type ReactNode } from 'react';
-import { Settings2, Minus, Underline as UnderlineIcon, Strikethrough } from 'lucide-react';
+import { Settings2, Minus, Underline as UnderlineIcon, Strikethrough, List, ListOrdered } from 'lucide-react';
 import { IconButton } from '@repo/ui-kit/buttons/IconButton';
 import { useText, type TextFieldValue } from '../hooks/useText';
 import { MIXED, isMixed, valueOrFallback } from '@/features/editor/core/utils/mixed';
@@ -17,16 +17,11 @@ import { useEditingStore } from '@/features/editor/core/stores/editing';
 import { useEditSelection } from '@/features/editor/ui/properties/hooks/useEditSelection';
 import { applyTextMark } from '@/features/editor/core/operations/text/applyTextMark';
 import { applyParagraphAttr } from '@/features/editor/core/operations/text/applyParagraphAttr';
+import { applyListKind } from '@/features/editor/core/operations/text/applyListKind';
 import { setTextAlignFromActiveContext } from '@/features/editor/core/operations/interactive/setTextAlignFromActiveContext';
 import type { BindingTarget } from '@repo/engine/variables';
 import { LineHeightInput } from './text/LineHeightInput';
 import { LetterSpacingInput } from './text/LetterSpacingInput';
-
-const AUTO_RESIZE_OPTIONS = [
-  { value: 'auto-width', label: 'Auto width' },
-  { value: 'auto-height', label: 'Auto height' },
-  { value: 'fixed', label: 'Fixed' },
-];
 
 interface ToggleOption<T extends string> {
   value: T;
@@ -63,6 +58,12 @@ const TRIM_OPTIONS: ToggleOption<string>[] = [
 const TRUNCATE_OPTIONS: ToggleOption<string>[] = [
   { value: 'none', title: 'No truncation', render: <Minus size={12} /> },
   { value: 'ending', title: 'Truncate with ellipsis', render: 'A…' },
+];
+
+const LIST_STYLE_OPTIONS: ToggleOption<string>[] = [
+  { value: 'none', title: 'No list', render: <Minus size={12} /> },
+  { value: 'bullet', title: 'Bullet list', render: <List size={12} /> },
+  { value: 'ordered', title: 'Ordered list', render: <ListOrdered size={12} /> },
 ];
 
 /**
@@ -118,13 +119,6 @@ const WEIGHT_OPTIONS = [
 const MIXED_SENTINEL = '__mixed__';
 const MIXED_OPTION = { value: MIXED_SENTINEL, label: 'Mixed' };
 
-function selectValue<T extends string>(field: TextFieldValue<T>): string {
-  return field === MIXED ? MIXED_SENTINEL : (field as string);
-}
-
-function selectOptions(base: { value: string; label: string }[], isMixedField: boolean) {
-  return isMixedField ? [MIXED_OPTION, ...base] : base;
-}
 
 const FONT_FAMILY_TARGET: BindingTarget = { kind: 'text', field: 'fontFamily' };
 const FONT_SIZE_TARGET: BindingTarget = { kind: 'text', field: 'fontSize' };
@@ -204,9 +198,9 @@ export function TextInputs({ ids }: { ids: readonly string[] }) {
   if (!result) return null;
 
   const {
-    autoResize, verticalAlign, fontSize, fontWeight,
+    verticalAlign, fontSize, fontWeight,
     lineHeight, textAlign, letterSpacing, paragraphSpacing,
-    textDecoration, textCase, leadingTrim, textTruncation,
+    textDecoration, textCase, leadingTrim, textTruncation, listStyle,
   } = result;
 
   const fontFamilyValue = isMixed(fontFamily) ? '' : (fontFamily as string) ?? '';
@@ -288,7 +282,6 @@ export function TextInputs({ ids }: { ids: readonly string[] }) {
         />
         {showAdvanced && (
           <>
-            <Properties.Divider />
             <Properties.Row label="Decoration">
               <ToggleGroup
                 options={DECORATION_OPTIONS}
@@ -311,11 +304,14 @@ export function TextInputs({ ids }: { ids: readonly string[] }) {
                 onChange={(v) => edit(EDIT_LABEL.leadingTrim, (id) => updateComponent(id, 'text', { leadingTrim: v as 'none' | 'cap-height' }))}
               />
             </Properties.Row>
-            <Properties.Row label="Truncate text">
+            <Properties.Row label="List style">
               <ToggleGroup
-                options={TRUNCATE_OPTIONS}
-                value={textTruncation}
-                onChange={(v) => edit(EDIT_LABEL.textTruncation, (id) => updateComponent(id, 'text', { textTruncation: v as 'none' | 'ending' }))}
+                options={LIST_STYLE_OPTIONS}
+                value={listStyle}
+                onChange={(v) => {
+                  applyListKind({ nodeIds: writeIds, kind: v as 'none' | 'bullet' | 'ordered', range: writeRange })
+                    .catch((e) => console.error('Edit text failed:', e));
+                }}
               />
             </Properties.Row>
             <Properties.Row label="Paragraph spacing">
@@ -330,17 +326,12 @@ export function TextInputs({ ids }: { ids: readonly string[] }) {
                 />
               </div>
             </Properties.Row>
-            <Properties.Row label="Auto resize">
-              <div className="w-32">
-                <Select
-                  value={selectValue(autoResize)}
-                  onChange={(v) => {
-                    if (v === MIXED_SENTINEL) return;
-                    edit(EDIT_LABEL.autoResize, (id) => updateComponent(id, 'text', { autoResize: v as 'auto-width' | 'auto-height' | 'fixed' }));
-                  }}
-                  options={selectOptions(AUTO_RESIZE_OPTIONS, isMixed(autoResize))}
-                />
-              </div>
+            <Properties.Row label="Truncate text">
+              <ToggleGroup
+                options={TRUNCATE_OPTIONS}
+                value={textTruncation}
+                onChange={(v) => edit(EDIT_LABEL.textTruncation, (id) => updateComponent(id, 'text', { textTruncation: v as 'none' | 'ending' }))}
+              />
             </Properties.Row>
           </>
         )}

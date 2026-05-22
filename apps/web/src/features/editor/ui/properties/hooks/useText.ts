@@ -20,6 +20,7 @@ type VerticalAlign = 'top' | 'middle' | 'bottom';
 type HAlign = 'left' | 'center' | 'right';
 type LeadingTrim = 'none' | 'cap-height';
 type TextTruncation = 'none' | 'ending';
+type ListStyle = 'none' | 'bullet' | 'ordered';
 
 export interface TextHookResult {
   exists: boolean;
@@ -30,6 +31,7 @@ export interface TextHookResult {
   maxLines: TextFieldValue<number | null>;
   leadingTrim: TextFieldValue<LeadingTrim>;
   textTruncation: TextFieldValue<TextTruncation>;
+  listStyle: TextFieldValue<ListStyle>;
   // Paragraph-level attrs — MIXED if values differ across paragraphs (within a node) OR across nodes.
   textAlign: TextFieldValue<HAlign>;
   paragraphSpacing: TextFieldValue<number>;
@@ -130,6 +132,7 @@ function readTextNode(node: BaseNode, range?: PMRange): TextHookResult | null {
   const defaults: TextHookResult = {
     exists: true,
     autoResize, verticalAlign, maxLines, leadingTrim, textTruncation,
+    listStyle: 'none',
     textAlign: 'left', paragraphSpacing: 0,
     fontSize: 16, fontFamily: 'Inter', fontWeight: 400,
     color: '#000000',
@@ -152,6 +155,33 @@ function readTextNode(node: BaseNode, range?: PMRange): TextHookResult | null {
     if (attrs.textAlign) textAligns.push(attrs.textAlign as HAlign);
     if (typeof attrs.paragraphSpacing === 'number') paragraphSpacings.push(attrs.paragraphSpacing);
   });
+
+  // List-style: walk paragraphs and resolve each one's grandparent (which is
+  // the list type when the paragraph sits inside a list_item) — paragraphs
+  // outside a list yield 'none'. nodesBetween gives us the pos, so we can
+  // climb the tree via doc.resolve.
+  const listStyles: ListStyle[] = [];
+  const visitForList = (pos: number) => {
+    const $pos = pmDoc.resolve(pos);
+    // Parent is list_item when in a list, else paragraph's direct parent (doc).
+    if ($pos.depth >= 2 && $pos.node($pos.depth - 1).type === textSchema.nodes.list_item) {
+      const listNode = $pos.node($pos.depth - 2);
+      if (listNode.type === textSchema.nodes.bullet_list) listStyles.push('bullet');
+      else if (listNode.type === textSchema.nodes.ordered_list) listStyles.push('ordered');
+      else listStyles.push('none');
+    } else {
+      listStyles.push('none');
+    }
+  };
+  if (range) {
+    pmDoc.nodesBetween(range.from, range.to, (node, pos) => {
+      if (node.type === textSchema.nodes.paragraph) { visitForList(pos + 1); return false; }
+    });
+  } else {
+    pmDoc.descendants((node, pos) => {
+      if (node.type === textSchema.nodes.paragraph) { visitForList(pos + 1); return false; }
+    });
+  }
 
   const fontSizes: number[] = [];
   const fontFamilies: string[] = [];
@@ -180,6 +210,7 @@ function readTextNode(node: BaseNode, range?: PMRange): TextHookResult | null {
     maxLines,
     leadingTrim,
     textTruncation,
+    listStyle: reduceToMixed(listStyles, 'none'),
     textAlign: reduceToMixed(textAligns, 'left'),
     paragraphSpacing: reduceToMixed(paragraphSpacings, 0),
     fontSize: reduceToMixed(fontSizes, 16),
@@ -246,6 +277,7 @@ export function useText(ids: readonly string[]): TextHookResult | null {
       maxLines: reduceToMixed(pick('maxLines'), null),
       leadingTrim: reduceToMixed(pick('leadingTrim'), 'none'),
       textTruncation: reduceToMixed(pick('textTruncation'), 'none'),
+      listStyle: reduceToMixed(pick('listStyle'), 'none'),
       textAlign: reduceToMixed(pick('textAlign'), 'left'),
       paragraphSpacing: reduceToMixed(pick('paragraphSpacing'), 0),
       fontSize: reduceToMixed(pick('fontSize'), 16),
