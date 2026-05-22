@@ -30,6 +30,8 @@ export interface SceneGraphLike {
   /** Reference-stable id array; cached until the parent's child set changes.
    *  Pass `null` for the root list (equivalent to `getRootIds()`). */
   getChildIds(parentId: string | null): readonly string[];
+  /** Sorted (id, fractional index) pairs for the children of `parentId`. */
+  getChildEntries(parentId: string | null): readonly { readonly id: string; readonly index: string }[];
   getAncestors(id: string): BaseNode[];
   getDescendants(id: string): BaseNode[];
   getRootIds(): readonly string[];

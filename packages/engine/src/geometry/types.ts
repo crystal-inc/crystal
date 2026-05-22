@@ -16,6 +16,15 @@ export interface ViewportState {
   scale: number;
 }
 
+export interface FitBoundsOptions {
+  /** Fraction of screen the bounds should occupy. Default 0.8. */
+  fillRatio?: number;
+  /** Maximum scale; prevents tiny elements from zooming to absurd levels. Default 2. */
+  maxScale?: number;
+  /** Minimum scale; prevents enormous elements from zooming below 5%. Default 0.05. */
+  minScale?: number;
+}
+
 export interface WorldTransform extends Point {
   rotation: number;
   scaleX: number;

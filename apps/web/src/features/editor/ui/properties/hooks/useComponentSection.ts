@@ -2,7 +2,7 @@ import { useSceneStore, requireGraph, useSceneNode } from '@/features/editor/cor
 import type { BaseNode } from '@repo/engine/nodes'
 import { hasComponent } from '@repo/engine/nodes'
 import type { SceneGraphLike } from '@repo/engine/scene'
-import { getVariantsOf } from '@repo/engine/scene'
+import { getVariantsOf, isComponentSetVariant } from '@repo/engine/scene'
 import { addVariant } from '@/features/editor/core/operations/component-nodes/addVariant'
 import { detachInstance } from '@/features/editor/core/operations/component-nodes/detachInstance'
 
@@ -75,14 +75,13 @@ export function useComponentSection(nodeId: string) {
   }
 
   if (hasComponent(node, 'component')) {
-    const parentSet = graph.getParent(nodeId)
-    const isVariant = parentSet && hasComponent(parentSet, 'componentSet')
+    const parentSet = isComponentSetVariant(graph, node) ? graph.getParent(nodeId) : null
 
     return {
       type: 'component' as const,
       variantName: node.name,
-      parentSetId: isVariant ? parentSet.id : null,
-      addVariant: isVariant ? () => addVariant({ setId: parentSet.id }) : null,
+      parentSetId: parentSet?.id ?? null,
+      addVariant: parentSet ? () => addVariant({ setId: parentSet.id }) : null,
       rename: (name: string) => updateNode(nodeId, { name }),
     }
   }
