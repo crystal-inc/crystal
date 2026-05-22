@@ -245,3 +245,99 @@ describe('exitEditing — empty-delete contract', () => {
     expect(useEditingStore.getState().nodeId).toBeNull();
   });
 });
+
+// ---------------------------------------------------------------------------
+// Undo integration: editing-mode entry / exit produce stack items that the
+// user can cmd+z. Matches Figma's behaviour where double-clicking a text
+// node, then cmd+z, exits the editing surface — and where deleting an
+// empty text via "click away" can be undone back to "in editing on the
+// restored node".
+// ---------------------------------------------------------------------------
+
+describe('editing-mode undo integration', () => {
+  it('cmd+z after enterEditing exits editing mode', async () => {
+    const doc = await WorkspaceTesting.open({ workspaceId: `test-${crypto.randomUUID()}` });
+    setCurrentDoc(doc);
+    const page = doc.getPages()[0]!;
+    useSceneStore.setState({ graph: page.sceneGraph } as never);
+
+    const { fragment } = makeNonEmptyFragment();
+    const textNodeId = `text-${crypto.randomUUID()}`;
+    page.sceneGraph.addNode({
+      id: textNodeId,
+      type: 'text',
+      name: 'Text',
+      parentId: null,
+      components: {
+        transform: { x: 0, y: 0, width: 100, height: 50, rotation: 0 },
+        appearance: { opacity: 1, visible: true, locked: false, blendMode: 'normal' },
+        text: {
+          autoResize: 'auto-both',
+          verticalAlign: 'top',
+          textTruncation: 'none',
+          maxLines: null,
+          leadingTrim: 'none',
+          hangingPunctuation: false,
+          hangingList: false,
+          doc: fragment,
+        },
+      },
+    });
+
+    useEditingStore.getState().enterEditing(textNodeId);
+    // Let the atomic resolve so the stack item is on the undo stack.
+    await new Promise<void>((resolve) => setTimeout(resolve, 0));
+    expect(useEditingStore.getState().nodeId).toBe(textNodeId);
+    expect(doc.undo.canUndo()).toBe(true);
+
+    doc.undo.undo();
+    expect(useEditingStore.getState().nodeId).toBeNull();
+  });
+
+  it('cmd+z after empty-text delete restores node AND re-enters editing', async () => {
+    const doc = await WorkspaceTesting.open({ workspaceId: `test-${crypto.randomUUID()}` });
+    setCurrentDoc(doc);
+    const page = doc.getPages()[0]!;
+    useSceneStore.setState({ graph: page.sceneGraph } as never);
+
+    const { fragment } = makeEmptyFragment();
+    const textNodeId = `text-${crypto.randomUUID()}`;
+    page.sceneGraph.addNode({
+      id: textNodeId,
+      type: 'text',
+      name: 'Text',
+      parentId: null,
+      components: {
+        transform: { x: 0, y: 0, width: 100, height: 50, rotation: 0 },
+        appearance: { opacity: 1, visible: true, locked: false, blendMode: 'normal' },
+        text: {
+          autoResize: 'auto-both',
+          verticalAlign: 'top',
+          textTruncation: 'none',
+          maxLines: null,
+          leadingTrim: 'none',
+          hangingPunctuation: false,
+          hangingList: false,
+          doc: fragment,
+        },
+      },
+    });
+
+    useEditingStore.getState().enterEditing(textNodeId);
+    await new Promise<void>((resolve) => setTimeout(resolve, 0));
+
+    useEditingStore.getState().exitEditing();
+    await new Promise<void>((resolve) => setTimeout(resolve, 0));
+
+    // After exit: empty node deleted, editing cleared.
+    expect(page.sceneGraph.getNode(textNodeId)).toBeUndefined();
+    expect(useEditingStore.getState().nodeId).toBeNull();
+
+    // Cmd+Z: the combined "Exit editing + delete" atomic is undone.
+    doc.undo.undo();
+
+    // Node restored AND editing re-enters on it (Figma-style).
+    expect(page.sceneGraph.getNode(textNodeId)).toBeDefined();
+    expect(useEditingStore.getState().nodeId).toBe(textNodeId);
+  });
+});

@@ -30,6 +30,8 @@ import { useMountEffect } from '@repo/shared/react';
 import type { WorkspaceDoc, UndoEvent } from '@repo/workspace';
 import { useSelectionStore } from '../stores/selection';
 import { useEditingStore } from '../stores/editing';
+import { SELECTION_KEY, type SelectionSnapshot } from './selectionSnapshot';
+import { captureSelectionSnapshot } from './captureSelection';
 
 interface UndoSnapshot {
   canUndo: boolean;
@@ -38,44 +40,21 @@ interface UndoSnapshot {
   redoLabel: string | null;
 }
 
-interface SelectionSnapshot {
-  selectedIds: string[];
-  hoveredId: string | null;
-  editingPathId: string | null;
-  editing: {
-    nodeId: string;
-    cursorPos: number;
-    selectionStart: number | null;
-    selectionEnd: number | null;
-  } | null;
-}
-
-const SELECTION_KEY = 'selectionSnapshot';
-
-function captureSelection(): SelectionSnapshot {
-  const sel = useSelectionStore.getState();
-  const edit = useEditingStore.getState();
-  return {
-    selectedIds: [...sel.selectedIds],
-    hoveredId: sel.hoveredId,
-    editingPathId: sel.editingPathId,
-    editing: edit.nodeId
-      ? {
-          nodeId: edit.nodeId,
-          cursorPos: edit.cursorPos,
-          selectionStart: edit.selectionStart,
-          selectionEnd: edit.selectionEnd,
-        }
-      : null,
-  };
-}
-
+/**
+ * Restore the selection + PM-cursor parts of a snapshot. The editing
+ * `nodeId` is intentionally NOT restored here — the doc's
+ * `yEditingSessions` Y.Map is the source of truth for that, and the bridge
+ * (`attachEditingSessionsBridge`) fans yjs changes into Zustand. By the
+ * time `stack-item-popped` fires, the bridge has already updated
+ * `useEditingStore.nodeId`; calling `enterEditing` / `exitEditing` here
+ * would trigger another tracked atomic and either recurse or layer a
+ * spurious undo entry.
+ */
 function restoreSelection(snapshot: SelectionSnapshot): void {
   useSelectionStore.getState().setSelection(snapshot.selectedIds);
   useSelectionStore.getState().setHovered(snapshot.hoveredId);
   useSelectionStore.getState().setEditingPathId(snapshot.editingPathId);
   if (snapshot.editing) {
-    useEditingStore.getState().enterEditing(snapshot.editing.nodeId);
     useEditingStore
       .getState()
       .updateCursor(
@@ -84,7 +63,7 @@ function restoreSelection(snapshot: SelectionSnapshot): void {
         snapshot.editing.selectionEnd,
       );
   } else {
-    useEditingStore.getState().exitEditing();
+    useEditingStore.getState().updateCursor(0, null, null);
   }
 }
 
@@ -168,7 +147,7 @@ export function useUndoSelectionSidecar(doc: WorkspaceDoc): void {
       // item is later popped. Re-snapshotting on every add works around
       // yjs#611 — when Yjs auto-creates a redo-stack item during undo,
       // the new item starts with empty meta; snapshotting here stamps it.
-      event.stackItem.meta.set(SELECTION_KEY, captureSelection());
+      event.stackItem.meta.set(SELECTION_KEY, captureSelectionSnapshot());
     };
 
     const onPopped = (event: UndoEvent) => {
