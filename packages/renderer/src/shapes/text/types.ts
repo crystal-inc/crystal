@@ -47,14 +47,24 @@ export interface LayoutRun {
   hyperlink: { type: 'url' | 'node'; value: string } | null;
   /**
    * ProseMirror document position where this run's text begins (inclusive).
-   * Used by the editor caret/selection mapper to translate between layout
-   * geometry and PM positions.
+   *
+   * `pm*` positions are in the SOURCE document's code unit space — they
+   * correspond to `sourceText` (pre-textCase), NOT the transformed `text`
+   * that gets painted. Used by the editor caret/selection mapper to translate
+   * between layout geometry and PM positions.
    */
   pmStart: number;
   /**
    * ProseMirror document position where this run's text ends (exclusive).
-   * `pmEnd - pmStart === text.length` for contiguous runs that weren't sliced
-   * by the wrap pass.
+   *
+   * Same coordinate space as `pmStart` — SOURCE code units, not transformed.
+   * For contiguous runs that weren't sliced by the wrap pass:
+   * `pmEnd - pmStart === sourceText.length`.
+   *
+   * For length-changing textCase transforms (e.g. 'ß' → 'SS': `sourceText`
+   * length = 1, `text` length = 2), `text.length` differs from
+   * `pmEnd - pmStart`. Use `graphemeToSourceCodeUnit` to map glyph
+   * positions back into the source PM range.
    */
   pmEnd: number;
   /**
@@ -102,13 +112,15 @@ export interface LayoutLine {
   isTruncated: boolean;
   /**
    * ProseMirror document position of the first glyph on this line (inclusive).
-   * For empty lines, equals `pmEnd` — the position inside the empty paragraph
-   * where a caret would sit.
+   * In SOURCE code units (mirrors `LayoutRun.pmStart`). For empty lines,
+   * equals `pmEnd` — the position inside the empty paragraph where a caret
+   * would sit.
    */
   pmStart: number;
   /**
    * ProseMirror document position just past the last glyph on this line
-   * (exclusive). For empty lines, equals `pmStart`.
+   * (exclusive). In SOURCE code units (mirrors `LayoutRun.pmEnd`).
+   * For empty lines, equals `pmStart`.
    */
   pmEnd: number;
   /** Absolute block-axis offset within the doc, computed after spacing + vertical-align pass. */
