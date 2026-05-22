@@ -1,4 +1,4 @@
-import { Plugin, PluginKey } from 'prosemirror-state';
+import { Plugin, PluginKey, TextSelection } from 'prosemirror-state';
 import type { EditorView } from 'prosemirror-view';
 import type { Mark } from 'prosemirror-model';
 import type { TextComponent, TransformComponent } from '@repo/engine/nodes';
@@ -13,6 +13,7 @@ import {
   buildSelectionRects,
   type SelectionRect,
 } from '@repo/renderer/shapes/text/selectionRects';
+import { screenPosToPMPos } from '@repo/renderer/shapes/text/hitTest';
 
 /**
  * PM view-plugin that paints the caret and the selection range as DOM
@@ -71,13 +72,140 @@ export interface SelectionDecorationPluginContext {
 
 const key = new PluginKey('glaze-selection-overlay');
 
+/**
+ * Module-scope handle on the active `SelectionDecorationView` instance so the
+ * pointerdown DOM handler can register active pointer drags on the view for
+ * cleanup-on-destroy. PM only ever instantiates one view per editor; the
+ * `view()` lifecycle hook publishes the instance here on `view.state` of the
+ * EditorView.
+ *
+ * We can't reach the view from PluginSpec's `props.handleDOMEvents` directly
+ * because the handler's `view` argument is the EditorView, not our plugin
+ * view. We stash the instance through a per-EditorView WeakMap.
+ */
+const VIEW_INSTANCES = new WeakMap<EditorView, SelectionDecorationView>();
+
 export function selectionDecorationPlugin(
   ctx: SelectionDecorationPluginContext,
 ): Plugin {
   return new Plugin({
     key,
     view(view) {
-      return new SelectionDecorationView(view, ctx);
+      const instance = new SelectionDecorationView(view, ctx);
+      VIEW_INSTANCES.set(view, instance);
+      return instance;
+    },
+    props: {
+      handleDOMEvents: {
+        pointerdown(view, event) {
+          // Only primary mouse-button drag-select. Right-click, middle-click,
+          // and non-primary fingers fall through to PM defaults.
+          if (event.button !== 0 || !event.isPrimary) return false;
+          // Never interrupt an IME composition.
+          if (view.composing) return false;
+
+          const node = ctx.getNode();
+          if (node === null) return false;
+
+          const host = view.dom.parentElement;
+          if (host === null) return false;
+
+          const instance = VIEW_INSTANCES.get(view);
+          if (instance === undefined) return false;
+
+          const hostRect = host.getBoundingClientRect();
+          const scale =
+            view.dom.offsetWidth > 0 ? hostRect.width / view.dom.offsetWidth : 1;
+
+          const { text, transform } = node.components;
+          const layout = layoutTextDoc(text.doc, {
+            boxWidth: transform.width,
+            boxHeight: transform.height,
+            autoResize: text.autoResize,
+            verticalAlign: text.verticalAlign,
+            textTruncation: text.textTruncation,
+            maxLines: text.maxLines,
+          });
+
+          const anchor = screenPosToPMPos({
+            screenX: event.clientX,
+            screenY: event.clientY,
+            layout,
+            hostRect,
+            scale,
+          });
+
+          view.dispatch(
+            view.state.tr.setSelection(
+              TextSelection.create(view.state.doc, anchor),
+            ),
+          );
+
+          const pointerId = event.pointerId;
+          const onMove = (ev: PointerEvent): void => {
+            if (ev.pointerId !== pointerId) return;
+            if (view.composing) return;
+            const liveNode = ctx.getNode();
+            if (liveNode === null) return;
+            const liveRect = host.getBoundingClientRect();
+            const liveScale =
+              view.dom.offsetWidth > 0
+                ? liveRect.width / view.dom.offsetWidth
+                : 1;
+            const liveLayout = layoutTextDoc(liveNode.components.text.doc, {
+              boxWidth: liveNode.components.transform.width,
+              boxHeight: liveNode.components.transform.height,
+              autoResize: liveNode.components.text.autoResize,
+              verticalAlign: liveNode.components.text.verticalAlign,
+              textTruncation: liveNode.components.text.textTruncation,
+              maxLines: liveNode.components.text.maxLines,
+            });
+            const head = screenPosToPMPos({
+              screenX: ev.clientX,
+              screenY: ev.clientY,
+              layout: liveLayout,
+              hostRect: liveRect,
+              scale: liveScale,
+            });
+            view.dispatch(
+              view.state.tr.setSelection(
+                TextSelection.create(view.state.doc, anchor, head),
+              ),
+            );
+          };
+          const onUp = (ev: PointerEvent): void => {
+            if (ev.pointerId !== pointerId) return;
+            cleanup();
+          };
+          const cleanup = (): void => {
+            try {
+              host.releasePointerCapture(pointerId);
+            } catch {
+              /* already released or unsupported */
+            }
+            host.removeEventListener('pointermove', onMove);
+            host.removeEventListener('pointerup', onUp);
+            host.removeEventListener('pointercancel', onUp);
+            instance.unregisterPointer(pointerId);
+          };
+          try {
+            host.setPointerCapture(pointerId);
+          } catch {
+            /* unsupported in test env */
+          }
+          host.addEventListener('pointermove', onMove);
+          host.addEventListener('pointerup', onUp);
+          host.addEventListener('pointercancel', onUp);
+          instance.registerPointer(pointerId, cleanup);
+
+          // Suppress PM's default click→posAtCoords selection placement. We've
+          // already dispatched the engine-derived selection above; without
+          // preventDefault, PM's mousedown handler runs next and overwrites
+          // our position with its own DOM-driven hit-test.
+          event.preventDefault();
+          return true;
+        },
+      },
     },
   });
 }
@@ -89,6 +217,13 @@ class SelectionDecorationView {
   private lastFrom = -1;
   private lastTo = -1;
   private resizeObserver: ResizeObserver | null = null;
+  /**
+   * Active pointer drags. Populated by `pointerdown` in the plugin's DOM
+   * handler and drained in `destroy()` so abandoning the edit session mid-
+   * drag (user hits Escape, page swap, etc.) doesn't leak pointermove/up/cancel
+   * listeners on the host.
+   */
+  private activePointers = new Map<number, () => void>();
 
   constructor(view: EditorView, ctx: SelectionDecorationPluginContext) {
     this.view = view;
@@ -133,8 +268,23 @@ class SelectionDecorationView {
   }
 
   destroy(): void {
+    // Drain any active pointer drags so abandoning the edit session mid-drag
+    // (user exits text editing while dragging) doesn't leak event listeners.
+    for (const cleanup of this.activePointers.values()) {
+      cleanup();
+    }
+    this.activePointers.clear();
+    VIEW_INSTANCES.delete(this.view);
     this.resizeObserver?.disconnect();
     this.overlay.remove();
+  }
+
+  registerPointer(pointerId: number, cleanup: () => void): void {
+    this.activePointers.set(pointerId, cleanup);
+  }
+
+  unregisterPointer(pointerId: number): void {
+    this.activePointers.delete(pointerId);
   }
 
   private render(force: boolean): void {
