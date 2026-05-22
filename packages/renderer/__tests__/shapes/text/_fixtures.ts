@@ -1,0 +1,80 @@
+import * as Y from 'yjs';
+import { prosemirrorJSONToYXmlFragment } from 'y-prosemirror';
+import { textSchema } from '@repo/engine/nodes';
+import type { LayoutOptions } from '../../../src/shapes/text/types';
+
+/**
+ * Default no-wrap, no-truncation layout options. Pick this when the test
+ * cares about content shape (line count, marks, prefixes) and not about
+ * wrapping / truncation / vertical align.
+ */
+export const NO_WRAP_OPTS: LayoutOptions = {
+  boxWidth: 10_000,
+  boxHeight: 10_000,
+  autoResize: 'auto-both',
+  verticalAlign: 'top',
+  textTruncation: 'none',
+  maxLines: null,
+};
+
+/** Helper to build a one-paragraph fragment with arbitrary attrs + text. */
+export function makeFragmentFromPlainText(
+  text: string,
+  paragraphAttrs?: Partial<{ textAlign: string; paragraphSpacing: number; paragraphIndent: number }>,
+): Y.XmlFragment {
+  const ydoc = new Y.Doc();
+  const fragment = ydoc.get('t', Y.XmlFragment);
+  const docNode = textSchema.nodes.doc!.create(null, [
+    textSchema.nodes.paragraph!.create(paragraphAttrs ?? null, textSchema.text(text)),
+  ]);
+  prosemirrorJSONToYXmlFragment(textSchema, docNode.toJSON(), fragment);
+  return fragment;
+}
+
+/**
+ * Build a fragment from a JSON-ish description so each test reads as a tree.
+ * Each `paragraph` accepts attrs + an array of `{ text, marks? }` runs.
+ */
+export interface ParagraphSpec {
+  type: 'paragraph';
+  attrs?: Record<string, unknown>;
+  runs: Array<{ text: string; marks?: Record<string, unknown> }>;
+}
+
+export interface ListSpec {
+  type: 'bullet_list' | 'ordered_list';
+  attrs?: Record<string, unknown>;
+  items: Array<{ attrs?: Record<string, unknown>; paragraphs: ParagraphSpec[] }>;
+}
+
+export function makeFragmentFromSpec(blocks: Array<ParagraphSpec | ListSpec>): Y.XmlFragment {
+  const ydoc = new Y.Doc();
+  const fragment = ydoc.get('t', Y.XmlFragment);
+  const docContent = blocks.map(buildBlock);
+  const docNode = textSchema.nodes.doc!.create(null, docContent);
+  prosemirrorJSONToYXmlFragment(textSchema, docNode.toJSON(), fragment);
+  return fragment;
+}
+
+type PMNode = ReturnType<typeof textSchema.text>;
+
+function buildBlock(spec: ParagraphSpec | ListSpec): PMNode {
+  if (spec.type === 'paragraph') {
+    return buildParagraph(spec);
+  }
+  const listType = spec.type === 'bullet_list' ? textSchema.nodes.bullet_list! : textSchema.nodes.ordered_list!;
+  const items = spec.items.map((item) =>
+    textSchema.nodes.list_item!.create(item.attrs ?? null, item.paragraphs.map(buildParagraph)),
+  );
+  return listType.create(spec.attrs ?? null, items);
+}
+
+function buildParagraph(spec: ParagraphSpec): PMNode {
+  const runs = spec.runs.map((r) => {
+    const marks = Object.entries(r.marks ?? {}).map(([name, value]) =>
+      textSchema.marks[name]!.create({ value }),
+    );
+    return textSchema.text(r.text, marks);
+  });
+  return textSchema.nodes.paragraph!.create(spec.attrs ?? null, runs);
+}

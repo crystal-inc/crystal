@@ -1,10 +1,10 @@
-import { createNode, getEditingConfig, hasComponent, type SubPath } from '@repo/engine/nodes';
+import { createNode, hasComponent, isTextEditable, type SubPath } from '@repo/engine/nodes';
 import {
   booleanUnion, booleanSubtract, booleanIntersect, booleanExclude,
   nodeToSubPaths, computeSubPathsBounds, normalizeSubPaths,
 } from '@repo/engine/paths';
 import { deepCloneSubtree } from '@repo/engine/scene';
-import { maybeAbsorbAfterPlace } from '@repo/engine/operations';
+import { maybeAbsorbAfterPlace, maybeCleanupNode } from '@repo/engine/operations';
 
 import type { EngineContext } from '../core/EnginePlugin';
 
@@ -36,7 +36,7 @@ export function handleEnterEditing(context: EngineContext): void {
   if (selectedIds.size !== 1) return;
   const nodeId = selectedIds.values().next().value as string;
   const node = context.state.getGraph().getNode(nodeId);
-  if (node && getEditingConfig(node).textEditable && context.textEditing) {
+  if (isTextEditable(node) && context.textEditing) {
     context.textEditing.enterEditing(nodeId);
   }
 }
@@ -138,6 +138,11 @@ export function pasteNodeIds(context: EngineContext, nodeIds: readonly string[])
   if (nodeIds.length === 0) return [];
   const graph = context.state.getGraph();
   const newIds: string[] = [];
+  // Track every clone id created in this paste — roots AND descendants —
+  // so the cleanup pass at the end can sweep degenerate child clones too,
+  // not just the top-level roots. Without this, an empty text node nested
+  // inside a pasted frame would persist past the paste action.
+  const allCloneIds: string[] = [];
 
   for (const id of nodeIds) {
     const node = graph.getNode(id);
@@ -166,14 +171,25 @@ export function pasteNodeIds(context: EngineContext, nodeIds: readonly string[])
     const parentId = node.parentId;
     context.state.addNode(clones[0]!, parentId);
     newIds.push(clones[0]!.id);
+    allCloneIds.push(clones[0]!.id);
     maybeAbsorbAfterPlace(context.state.getGraph(), clones[0]!.id);
 
     for (let i = 1; i < clones.length; i++) {
       context.state.addNode(clones[i]!, clones[i]!.parentId);
+      allCloneIds.push(clones[i]!.id);
     }
   }
 
-  return newIds;
+  // Cleanup any degenerate clone (empty text doc, zero-size shape) — applied
+  // across the FULL clone set, not just the paste roots. `maybeCleanupNode`
+  // no-ops on ids that have already disappeared (a removeNode call upstream
+  // is recursive), so the order here doesn't matter — the descendants-of-
+  // already-removed-parents case folds into a free no-op.
+  const updatedGraph = context.state.getGraph();
+  for (const id of allCloneIds) {
+    maybeCleanupNode(updatedGraph, id);
+  }
+  return newIds.filter((id) => updatedGraph.getNode(id) !== undefined);
 }
 
 /** Convert selected shape to a path node. */

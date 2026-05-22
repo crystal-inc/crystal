@@ -1,6 +1,18 @@
 import { describe, it, expect } from 'vitest';
+import { yXmlFragmentToProsemirrorJSON } from 'y-prosemirror';
 import { convertFigmaTree } from '../convertNode';
 import { treeNode } from './_fixtures';
+
+/** Extract the plain text characters from a TextComponent's PM doc. */
+function extractText(doc: import('@repo/engine/nodes').TextComponent['doc']): string {
+  const json = yXmlFragmentToProsemirrorJSON(doc) as {
+    content?: Array<{ content?: Array<{ text?: string }> }>;
+  };
+  return (json.content ?? [])
+    .flatMap(p => p.content ?? [])
+    .map(run => run.text ?? '')
+    .join('');
+}
 
 describe('convertFigmaTree — orphaned children on non-frame shapes', () => {
   it('preserves TEXT children of a FRAME (sanity check)', () => {
@@ -15,11 +27,12 @@ describe('convertFigmaTree — orphaned children on non-frame shapes', () => {
     expect(rootIds).toHaveLength(1);
     expect(nodes).toHaveLength(2);
     const textNode = nodes.find((n) => n.type === 'text');
-    expect(textNode?.components.text?.content).toBe('Hello');
+    expect(textNode?.components.text?.doc).toBeDefined();
+    expect(extractText(textNode!.components.text!.doc)).toBe('Hello');
   });
 
   it('preserves TEXT children of a RECTANGLE (currently broken)', () => {
-    // Figma can nest text inside a rectangle in some configurations —
+    // A design tool can nest text inside a rectangle in some configurations —
     // e.g. "shape with text" primitives. The engine needs the text to
     // survive the import.
     const rectWithText = treeNode('RECTANGLE', 'Button', {}, [
@@ -32,7 +45,7 @@ describe('convertFigmaTree — orphaned children on non-frame shapes', () => {
     const { nodes } = convertFigmaTree([rectWithText], [], new Map());
     const textNode = nodes.find((n) => n.type === 'text');
     expect(textNode, 'text child of rect must be imported').toBeDefined();
-    expect(textNode?.components.text?.content).toBe('Click me');
+    expect(extractText(textNode!.components.text!.doc)).toBe('Click me');
   });
 
   it('preserves children of an ELLIPSE', () => {
@@ -130,6 +143,6 @@ describe('convertFigmaTree — orphaned children on non-frame shapes', () => {
     const { nodes } = convertFigmaTree([imageRectWithText], [], new Map());
     const text = nodes.find((n) => n.type === 'text');
     expect(text, 'text overlay must survive when parent has image fill').toBeDefined();
-    expect(text?.components.text?.content).toBe('overlay');
+    expect(extractText(text!.components.text!.doc)).toBe('overlay');
   });
 });

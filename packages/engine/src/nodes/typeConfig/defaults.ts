@@ -23,6 +23,7 @@ export const DEFAULT_NODE_TYPE_CONFIG: NodeTypeConfig = {
   creation: {
     mode: 'drag',
     clearsFillsWhenUsedAsWrapper: false,
+    clickCreateSize: { width: 100, height: 100 },
   },
   editing: {
     textEditable: false,
@@ -30,6 +31,8 @@ export const DEFAULT_NODE_TYPE_CONFIG: NodeTypeConfig = {
   componentSystem: {
     componentable: true,
   },
+  selection: {},
+  cleanup: {},
   display: {
     containerLabelFontSizePx: 11,
     hidesChildContainerLabels: false,

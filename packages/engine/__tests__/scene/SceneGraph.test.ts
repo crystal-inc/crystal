@@ -1,7 +1,9 @@
 import { describe, it, expect, vi } from 'vitest';
 import * as Y from 'yjs';
+import { yXmlFragmentToProsemirrorJSON, prosemirrorJSONToYXmlFragment } from 'y-prosemirror';
 import { SceneGraph } from '../../src/scene/SceneGraph';
 import type { BaseNode } from '@repo/engine/nodes';
+import { textSchema } from '@repo/engine/nodes';
 import { createStandaloneSceneGraph } from '@repo/engine/testing';
 import { createNode } from '../../src/nodes/factory';
 import {
@@ -341,8 +343,17 @@ describe('SceneGraph MVP', () => {
       expect(graph.getNode('a')?.components.cornerRadius).toBeUndefined();
     });
 
-    it('text content writes as Y.Text under the hood', () => {
-      const { graph } = freshGraph();
+    it('text doc is stored as Y.XmlFragment under the hood', () => {
+      const { graph, ydoc } = freshGraph();
+      // Seed a Y.XmlFragment with a known paragraph so we can assert the
+      // round-trip survives the SceneGraph write.
+      const tempDoc = new Y.Doc();
+      const sourceFragment = tempDoc.get('src', Y.XmlFragment);
+      const pmJson = textSchema.nodes.doc!.create(null, [
+        textSchema.nodes.paragraph!.create(null, textSchema.text('Hello world')),
+      ]).toJSON();
+      prosemirrorJSONToYXmlFragment(textSchema, pmJson, sourceFragment);
+
       graph.addNode({
         ...makeRect('t'),
         type: 'text',
@@ -350,16 +361,168 @@ describe('SceneGraph MVP', () => {
           transform: { x: 0, y: 0, width: 100, height: 50, rotation: 0 },
           appearance: { opacity: 1, visible: true, locked: false, blendMode: 'normal' },
           text: {
-            content: 'Hello', fontSize: 16, fontFamily: 'Inter', fontWeight: 400,
-            lineHeight: 'auto', letterSpacing: 0, paragraphSpacing: 0,
-            textAlign: 'left', verticalAlign: 'top', autoResize: 'width',
-            textDecoration: 'none', textTransform: 'none',
+            autoResize: 'auto-both',
+            verticalAlign: 'top',
+            textTruncation: 'none',
+            maxLines: null,
+            leadingTrim: 'none',
+            hangingPunctuation: false,
+            hangingList: false,
+            doc: sourceFragment,
           },
         },
       });
-      expect(graph.getNode('t')?.components.text?.content).toBe('Hello');
-      graph.updateComponent('t', 'text', { content: 'World' });
-      expect(graph.getNode('t')?.components.text?.content).toBe('World');
+
+      const text = graph.getNode('t')?.components.text;
+      expect(text).toBeDefined();
+      // The stored doc must be a Y.XmlFragment (not a plain object).
+      expect(text!.doc).toBeInstanceOf(Y.XmlFragment);
+      // Verify text content survives the round-trip through SceneGraph.
+      const roundTripped = yXmlFragmentToProsemirrorJSON(text!.doc);
+      const paragraph = roundTripped.content?.[0];
+      expect(paragraph?.type).toBe('paragraph');
+      const textRun = paragraph?.content?.[0];
+      expect(textRun?.text).toBe('Hello world');
+      expect(text!.autoResize).toBe('auto-both');
+      // New container fields round-trip with the defaults set in the fixture.
+      expect(text!.textTruncation).toBe('none');
+      expect(text!.maxLines).toBeNull();
+      expect(text!.leadingTrim).toBe('none');
+      expect(text!.hangingPunctuation).toBe(false);
+      expect(text!.hangingList).toBe(false);
+      // Confirm fragment is backed by the workspace Y.Doc, not a detached one.
+      expect(text!.doc.doc).toBe(ydoc);
+    });
+
+    it('writeText persists every container-level field round-trip', () => {
+      const { graph } = freshGraph();
+      const tempDoc = new Y.Doc();
+      const sourceFragment = tempDoc.get('src', Y.XmlFragment);
+      prosemirrorJSONToYXmlFragment(
+        textSchema,
+        textSchema.nodes.doc!.create(null, [
+          textSchema.nodes.paragraph!.create(null),
+        ]).toJSON(),
+        sourceFragment,
+      );
+
+      graph.addNode({
+        id: 't-full',
+        type: 'text',
+        name: 'Text',
+        parentId: null,
+        components: {
+          transform: { x: 0, y: 0, width: 100, height: 50, rotation: 0 },
+          appearance: { opacity: 1, visible: true, locked: false, blendMode: 'normal' },
+          text: {
+            autoResize: 'fixed',
+            verticalAlign: 'middle',
+            textTruncation: 'ending',
+            maxLines: 3,
+            leadingTrim: 'cap-height',
+            hangingPunctuation: true,
+            hangingList: true,
+            doc: sourceFragment,
+          },
+        },
+      });
+
+      const text = graph.getNode('t-full')!.components.text!;
+      expect(text.autoResize).toBe('fixed');
+      expect(text.verticalAlign).toBe('middle');
+      expect(text.textTruncation).toBe('ending');
+      expect(text.maxLines).toBe(3);
+      expect(text.leadingTrim).toBe('cap-height');
+      expect(text.hangingPunctuation).toBe(true);
+      expect(text.hangingList).toBe(true);
+    });
+
+    it('updateComponent("text", { ... }) partial-updates the new container fields', () => {
+      const { graph } = freshGraph();
+      const tempDoc = new Y.Doc();
+      const sourceFragment = tempDoc.get('src', Y.XmlFragment);
+      prosemirrorJSONToYXmlFragment(
+        textSchema,
+        textSchema.nodes.doc!.create(null, [
+          textSchema.nodes.paragraph!.create(null),
+        ]).toJSON(),
+        sourceFragment,
+      );
+      graph.addNode({
+        id: 't-partial',
+        type: 'text',
+        name: 'Text',
+        parentId: null,
+        components: {
+          transform: { x: 0, y: 0, width: 100, height: 50, rotation: 0 },
+          appearance: { opacity: 1, visible: true, locked: false, blendMode: 'normal' },
+          text: {
+            autoResize: 'auto-both',
+            verticalAlign: 'top',
+            textTruncation: 'none',
+            maxLines: null,
+            leadingTrim: 'none',
+            hangingPunctuation: false,
+            hangingList: false,
+            doc: sourceFragment,
+          },
+        },
+      });
+
+      graph.updateComponent('t-partial', 'text', { textTruncation: 'ending', maxLines: 2 });
+      let t = graph.getNode('t-partial')!.components.text!;
+      expect(t.textTruncation).toBe('ending');
+      expect(t.maxLines).toBe(2);
+      // Untouched fields stay put.
+      expect(t.leadingTrim).toBe('none');
+      expect(t.hangingPunctuation).toBe(false);
+
+      graph.updateComponent('t-partial', 'text', { leadingTrim: 'cap-height', hangingList: true });
+      t = graph.getNode('t-partial')!.components.text!;
+      expect(t.leadingTrim).toBe('cap-height');
+      expect(t.hangingList).toBe(true);
+      expect(t.textTruncation).toBe('ending');
+    });
+
+    it('addNode for a text node does not log Yjs "Invalid access" warnings', () => {
+      const { graph } = freshGraph();
+      const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+
+      const tempDoc = new Y.Doc();
+      const sourceFragment = tempDoc.get('src', Y.XmlFragment);
+      const pmJson = textSchema.nodes.doc!.create(null, [
+        textSchema.nodes.paragraph!.create(null),
+      ]).toJSON();
+      prosemirrorJSONToYXmlFragment(textSchema, pmJson, sourceFragment);
+
+      graph.addNode({
+        id: 't',
+        type: 'text',
+        name: 'Text',
+        parentId: null,
+        components: {
+          transform: { x: 0, y: 0, width: 100, height: 50, rotation: 0 },
+          appearance: { opacity: 1, visible: true, locked: false, blendMode: 'normal' },
+          text: {
+            autoResize: 'auto-both',
+            verticalAlign: 'top',
+            textTruncation: 'none',
+            maxLines: null,
+            leadingTrim: 'none',
+            hangingPunctuation: false,
+            hangingList: false,
+            doc: sourceFragment,
+          },
+        },
+      });
+
+      const yjsWarnings = warnSpy.mock.calls.filter(
+        (args) =>
+          typeof args[0] === 'string' &&
+          args[0].includes('Invalid access: Add Yjs type to a document'),
+      );
+      expect(yjsWarnings).toEqual([]);
+      warnSpy.mockRestore();
     });
 
     it('image, arrowheads, points, path round-trip', () => {

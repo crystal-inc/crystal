@@ -107,7 +107,7 @@ export function useSelectionShortcuts(): void {
         return;
       }
 
-      // --- Escape — parent-bubble or clear (Figma-style selection navigation;
+      // --- Escape — parent-bubble or clear (standard selection navigation;
       // single source of truth for the Escape key on the canvas).
       if (isKey(e, 'escape') && !e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey) {
         if (selectedIds.size === 0) return;

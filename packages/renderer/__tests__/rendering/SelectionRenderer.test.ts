@@ -92,7 +92,6 @@ function makeProvider(graph: SceneGraph, selectedIds: Set<string>): CanvasStateP
     enterEditing: vi.fn(),
     exitEditing: vi.fn(),
     updateEditingCursor: vi.fn(),
-    setCursorVisible: vi.fn(),
     subscribe: () => noop,
   };
 }

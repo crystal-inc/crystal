@@ -4,7 +4,7 @@ import type { EngineContext } from '../core/EnginePlugin';
 import { BaseRenderer } from './RenderingLayer';
 import type { DirtyFlags } from '../types';
 import { computeCombinedBounds, type Point, type HandlePosition } from '@repo/engine/geometry';
-import { hasComponent, type BaseNode } from '@repo/engine/nodes';
+import { hasComponent, shouldHideSelectionHandles, type BaseNode } from '@repo/engine/nodes';
 import type { SceneGraphLike } from '@repo/engine/scene';
 import {
   SELECTION_HANDLE_SIZE,
@@ -123,6 +123,17 @@ export class SelectionRenderer extends BaseRenderer {
 
     const size = getEffectiveLocalSize(graph, this.context.presence, id) ?? node.components.transform;
     const { width, height } = size;
+
+    // Zero-dimension nodes have no meaningful selection outline. Skip both
+    // the boundary stroke and the handles. Universal across types — degenerate
+    // geometry shouldn't advertise a draggable surface. (Cleanup primitives at
+    // lifecycle boundaries normally remove such nodes; this guards the
+    // transient window before that fires.)
+    if (width === 0 || height === 0) {
+      this.corners = [];
+      return;
+    }
+
     const world = getEffectiveWorldTransform(graph, this.context.worldTransformCache, this.context.presence, id);
     const cx = (world.x + width / 2) * viewport.scale + viewport.x;
     const cy = (world.y + height / 2) * viewport.scale + viewport.y;
@@ -166,14 +177,37 @@ export class SelectionRenderer extends BaseRenderer {
     ];
 
     const handlePositions = this.filterHandlesForNode(node, allHandles);
-    this.drawHandles(handlePositions, selectionColor);
 
+    const isEditing = this.context.state.getEditingState().nodeId === node.id;
+    const { hoveredId } = this.context.state.getSelection();
+    const skipHandles = shouldHideSelectionHandles({
+      node,
+      isSelected: true,
+      isHovered: hoveredId === node.id,
+      isEditing,
+    });
+
+    // Rotate hit-zones (`this.corners`) are computed unconditionally —
+    // `hitTestHandles` reads them to detect the off-corner rotation arc,
+    // and per-type `selection.hideHandles` is documented as "hide the
+    // resize handles", not "freeze the rotation gesture". Suppressing
+    // rotate alongside resize broke text rotation while a text node was
+    // being edited, even though resize-hide is the only documented intent.
     this.corners = corners.map((c) => {
       const dx = c.x - cx;
       const dy = c.y - cy;
       const len = Math.sqrt(dx * dx + dy * dy) || 1;
       return { pos: c, outX: dx / len, outY: dy / len };
     });
+
+    if (!skipHandles) {
+      this.drawHandles(handlePositions, selectionColor);
+    }
+    // When handles are hidden: this.handles stays empty (reset at the top
+    // of update() and populated only by drawHandles), so hit-testing the
+    // resize handles returns no match and clicking an invisible handle
+    // position never triggers a resize gesture. Rotation still works via
+    // this.corners above.
 
     const bottomMid = midpoints[2];
     this.sizeLabel.update(bottomMid.x, bottomMid.y, width, height);
@@ -320,12 +354,12 @@ export class SelectionRenderer extends BaseRenderer {
     handles: [HandlePosition, Point][],
   ): [HandlePosition, Point][] {
     if (!hasComponent(node, 'text')) return handles;
-    const autoResize = node.components.text?.autoResize ?? 'width';
+    const autoResize = node.components.text?.autoResize ?? 'auto-width';
     if (autoResize === 'fixed') return handles;
 
     const SIDE: HandlePosition[] = ['e', 'w'];
     const SIDE_AND_CORNER: HandlePosition[] = ['e', 'w', 'nw', 'ne', 'se', 'sw'];
-    const allowed = autoResize === 'width' ? SIDE : SIDE_AND_CORNER;
+    const allowed = autoResize === 'auto-width' ? SIDE : SIDE_AND_CORNER;
 
     return handles.filter(([pos]) => allowed.includes(pos));
   }

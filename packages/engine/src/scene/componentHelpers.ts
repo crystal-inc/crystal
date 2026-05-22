@@ -1,5 +1,6 @@
 import type { BaseNode, NodeComponents } from '../nodes/types';
 import { hasComponent } from '../nodes/guards';
+import { cloneNode } from '../nodes/clone';
 import { generateId } from '@repo/shared';
 import type { SceneGraphLike } from "./SceneGraphLike";
 
@@ -53,7 +54,7 @@ export function deepCloneSubtree(graph: SceneGraphLike, rootId: string): BaseNod
   const originals = [root, ...graph.getDescendants(rootId)];
 
   for (const orig of originals) {
-    const clone = structuredClone(orig);
+    const clone = cloneNode(orig);
     const newId = generateId();
     idMap.set(orig.id, newId);
     clone.id = newId;
@@ -73,7 +74,7 @@ export function deepCloneSubtree(graph: SceneGraphLike, rootId: string): BaseNod
  * Returns the variant children of a ComponentSet — every child carrying the
  * `component` flag. Children are looked up via the caller-supplied callback,
  * so this works equally well over a live `SceneGraph` and a plain
- * `BaseNode[]` snapshot (Figma import path).
+ * `BaseNode[]` snapshot (the .fig import path).
  */
 export function getVariantsOf(
   setId: string,
@@ -95,7 +96,7 @@ export function getVariantsOf(
  * Parent lookup is abstracted via callback so this works equally well over a
  * live `SceneGraph` (callback wraps `graph.getParent`) and over a plain
  * `Map<id, BaseNode>` snapshot (callback dereferences `node.parentId`). The
- * Figma importer uses the latter pre-graph-construction.
+ * .fig importer uses the latter pre-graph-construction.
  */
 export function findEnclosingComponentSet(
   start: BaseNode,

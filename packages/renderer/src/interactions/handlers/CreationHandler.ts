@@ -1,7 +1,7 @@
 import { screenToWorld, getParentWorldOffset } from '@repo/engine/geometry';
 import { findFrameAtPoint } from '@repo/engine/scene';
 import { canAcceptChildInGraph, createNode as engineCreateNode, getCreationConfigByType, getEditingConfigByType, type NodeType } from '@repo/engine/nodes';
-import { maybeAbsorbAfterPlace } from '@repo/engine/operations';
+import { maybeAbsorbAfterPlace, maybeCleanupNode } from '@repo/engine/operations';
 import type { InteractionMode } from '../../types';
 import { BaseInputHandler } from '../InteractionLayer';
 import { MIN_SIZE } from '../../config';
@@ -74,7 +74,8 @@ export class CreationHandler extends BaseInputHandler {
     this.startY = worldPoint.y;
 
     if (this.config.mode === 'click') {
-      this.insertNode(worldPoint.x, worldPoint.y, 200, 24);
+      const size = getCreationConfigByType(this.config.type).clickCreateSize;
+      this.insertNode(worldPoint.x, worldPoint.y, size.width, size.height);
       this.finalize();
       return;
     }
@@ -153,11 +154,10 @@ export class CreationHandler extends BaseInputHandler {
     // Everything else: do nothing (click creates nothing — threshold wasn't crossed).
     if (!this.createdNodeId) {
       if (getEditingConfigByType(this.config.type).textEditable) {
-        const fontSize = 16;
-        const lineHeight = fontSize * 1.2;
-        this.insertNode(this.startX, this.startY, 1, lineHeight);
+        const size = getCreationConfigByType(this.config.type).clickCreateSize;
+        this.insertNode(this.startX, this.startY, size.width, size.height);
         if (this.createdNodeId) {
-          this.context.state.updateComponent(this.createdNodeId, 'text', { autoResize: 'width' });
+          this.context.state.updateComponent(this.createdNodeId, 'text', { autoResize: 'auto-both' });
           this.finalizeText();
         }
       }
@@ -168,7 +168,8 @@ export class CreationHandler extends BaseInputHandler {
     // Drag happened — finalize. The drag threshold already guaranteed a real
     // drag (not a click), so no size check is needed.
     if (getEditingConfigByType(this.config.type).textEditable) {
-      this.context.state.updateComponent(this.createdNodeId, 'text', { autoResize: 'height' });
+      // drag-create locks the box size to what the user drew.
+      this.context.state.updateComponent(this.createdNodeId, 'text', { autoResize: 'fixed' });
       this.finalizeText();
     } else {
       this.finalize();
@@ -198,22 +199,10 @@ export class CreationHandler extends BaseInputHandler {
         points: { points: [[this.startX, this.startY], [this.startX, this.startY]] },
       });
     } else if (getEditingConfigByType(this.config.type).textEditable) {
+      // Text-component defaults (preset-backed PM doc, autoResize, etc.) are
+      // populated by engineCreateNode via getNodeDefaults('text').
       node = engineCreateNode('text', {
         transform: { x: worldX, y: worldY, width, height },
-        text: {
-          content: '',
-          fontSize: 16,
-          fontFamily: 'Inter',
-          fontWeight: 400,
-          lineHeight: 'auto',
-          textAlign: 'left',
-          verticalAlign: 'top',
-          autoResize: 'width',
-          letterSpacing: 0,
-          paragraphSpacing: 0,
-          textDecoration: 'none',
-          textTransform: 'none',
-        },
       });
     } else {
       node = engineCreateNode(this.config.type, {
@@ -263,7 +252,16 @@ export class CreationHandler extends BaseInputHandler {
 
   private finalize(): void {
     if (!this.createdNodeId) return;
-    maybeAbsorbAfterPlace(this.context.state.getGraph(), this.createdNodeId);
+    const graph = this.context.state.getGraph();
+    // Defensive cleanup: drop any node that landed at zero width or height.
+    // With MIN_SIZE=1 clamped during drag and clickCreateSize defaults
+    // non-zero, this is normally a no-op — it catches future regressions
+    // (and any custom-mode types that produce degenerate geometry) cheaply.
+    if (maybeCleanupNode(graph, this.createdNodeId)) {
+      this.createdNodeId = null;
+      return;
+    }
+    maybeAbsorbAfterPlace(graph, this.createdNodeId);
     this.context.state.select([this.createdNodeId]);
     this.context.state.setActiveTool('move');
   }

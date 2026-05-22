@@ -1,5 +1,5 @@
 import type { SceneGraphLike } from "./SceneGraphLike";
-import type { BaseNode } from '../nodes/types';
+import type { BaseNode, NodeId } from '../nodes/types';
 import type { Bounds } from '../geometry/types';
 import { hasComponent } from '../nodes/guards';
 import { canAcceptChildInGraph, getParentingConfig, isInertContainer } from '../nodes/typeConfig';
@@ -141,4 +141,30 @@ export function findDropTargetContainer(
     if (result) return result;
   }
   return null;
+}
+
+/**
+ * Filter `ids` down to the "top-level" subset — those whose `parentId` is
+ * either null (document root) or NOT also in the input set.
+ *
+ * Used by multi-target operations (auto-layout wrap, createComponent, future
+ * group/wrap variants) to drop descendants of selected ancestors so the op
+ * acts only on the outermost nodes of the selection. Without this, a
+ * selection that spans a parent AND its child would wrap the child twice
+ * (once inside its parent, once as a sibling — bug class the helper exists
+ * to prevent).
+ *
+ * Pure graph traversal — no rendering, no selection-store, no UI concept;
+ * lives in engine so any package can rely on it. Empty input → empty output.
+ */
+export function filterToTopLevel(
+  graph: SceneGraphLike,
+  ids: Iterable<NodeId>,
+): NodeId[] {
+  const set = new Set(ids);
+  return [...set].filter((id) => {
+    const node = graph.getNode(id);
+    if (!node || !node.parentId) return true;
+    return !set.has(node.parentId as NodeId);
+  });
 }

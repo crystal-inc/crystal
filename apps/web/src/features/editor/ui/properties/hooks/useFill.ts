@@ -12,7 +12,7 @@ import type { Fill } from '@repo/paint';
  * `commonOrMixed` doesn't yield a meaningful result. Item-level updates
  * (`updateFill(index, …)`) fan out to every selected id; add and remove also
  * fan out via `useEditSelection` so multi-selection users can add a fill to
- * every selected node in one undo entry (matches Figma).
+ * every selected node in one undo entry.
  */
 export function useFill(ids: readonly string[]) {
   const insertItem = useSceneStore((s) => s.insertCollectionItem);

@@ -1,38 +1,110 @@
-import { useMemo } from 'react';
-import { useDraftEditor, type ParseResult } from '@repo/ui-kit/hooks';
-import { useText } from '../hooks/useText';
+import { useMemo, useState, type ReactNode } from 'react';
+import { Settings2, Minus, Underline as UnderlineIcon, Strikethrough, List, ListOrdered } from 'lucide-react';
+import { IconButton } from '@repo/ui-kit/buttons/IconButton';
+import { useText, type TextFieldValue } from '../hooks/useText';
+import { MIXED, isMixed, valueOrFallback } from '@/features/editor/core/utils/mixed';
 import { Properties } from '../index';
 import { PropertyInput } from '../inputs';
 import { Select } from '@repo/ui-kit/inputs/Select';
-import { InputRow } from '@repo/ui-kit/inputs/InputRow';
 import { TextAlignButtons } from './TextAlignButtons';
 import { FontPicker } from '../fonts/FontPicker';
 import { FONT_LIST } from '@/features/editor/core/fonts/fontList';
+import { EDIT_LABEL } from '@/features/editor/core/constants';
 import { useNodeVariableBindings, useDetachOnEdit } from '@/features/variables/shared/hooks';
 import { getBindingForTarget } from '@/features/variables/shared/domain';
-import { VariableBindTrigger } from '@/features/variables/shared/components/VariableBindTrigger';
-import { valueOrFallback } from '@/features/editor/core/utils/mixed';
+import { useSceneStore } from '@/features/editor/core/stores/scene';
+import { useEditSelection } from '@/features/editor/ui/properties/hooks/useEditSelection';
+import { useTextEditScope } from '@/features/editor/core/text/editScope';
+import {
+  applyMarkAtScope,
+  applyParagraphAttrAtScope,
+  applyListKindAtScope,
+} from '@/features/editor/core/text/applyTextEdit';
+import type { ListKind } from '@repo/engine/nodes';
 import type { BindingTarget } from '@repo/engine/variables';
-import type { TextComponent } from '@repo/engine/nodes';
+import { LineHeightInput } from './text/LineHeightInput';
+import { LetterSpacingInput } from './text/LetterSpacingInput';
 
-const TEXT_DECORATION_OPTIONS = [
-  { value: 'none', label: 'None' },
-  { value: 'underline', label: 'Underline' },
-  { value: 'strikethrough', label: 'Strikethrough' },
+interface ToggleOption<T extends string> {
+  value: T;
+  title: string;
+  render: ReactNode;
+}
+
+const DECORATION_OPTIONS: ToggleOption<string>[] = [
+  { value: 'none', title: 'None', render: <Minus size={12} /> },
+  { value: 'underline', title: 'Underline', render: <UnderlineIcon size={12} /> },
+  { value: 'strike', title: 'Strikethrough', render: <Strikethrough size={12} /> },
+  // Combined value — built from underline + strike via inline CSS since lucide
+  // has no single-glyph icon for the composite.
+  {
+    value: 'underline-strike',
+    title: 'Underline + Strike',
+    render: <span className="underline [text-decoration:underline_line-through] text-[10px] leading-none">U</span>,
+  },
 ];
 
-const TEXT_TRANSFORM_OPTIONS = [
-  { value: 'none', label: 'None' },
-  { value: 'uppercase', label: 'Uppercase' },
-  { value: 'lowercase', label: 'Lowercase' },
-  { value: 'capitalize', label: 'Capitalize' },
+const CASE_OPTIONS: ToggleOption<string>[] = [
+  { value: 'none', title: 'None', render: <Minus size={12} /> },
+  { value: 'upper', title: 'Uppercase', render: 'AG' },
+  { value: 'lower', title: 'Lowercase', render: 'ag' },
+  { value: 'title', title: 'Title Case', render: 'Ag' },
+  { value: 'small-caps', title: 'Small Caps', render: <span className="lowercase">A<span className="text-[8px]">G</span></span> },
 ];
 
-const AUTO_RESIZE_OPTIONS = [
-  { value: 'width', label: 'Auto width' },
-  { value: 'height', label: 'Auto height' },
-  { value: 'fixed', label: 'Fixed' },
+const TRIM_OPTIONS: ToggleOption<string>[] = [
+  { value: 'none', title: 'No trim', render: 'Off' },
+  { value: 'cap-height', title: 'Trim to cap-height', render: 'Cap' },
 ];
+
+const TRUNCATE_OPTIONS: ToggleOption<string>[] = [
+  { value: 'none', title: 'No truncation', render: <Minus size={12} /> },
+  { value: 'ending', title: 'Truncate with ellipsis', render: 'A…' },
+];
+
+const LIST_STYLE_OPTIONS: ToggleOption<ListKind>[] = [
+  { value: 'none', title: 'No list', render: <Minus size={12} /> },
+  { value: 'bullet', title: 'Bullet list', render: <List size={12} /> },
+  { value: 'ordered', title: 'Ordered list', render: <ListOrdered size={12} /> },
+];
+
+/**
+ * Inline button-group cell for a `Properties.Row`. Renders each option as a
+ * compact panel-input button; the option matching `value` (or every option,
+ * if MIXED) renders un-active so multi-selection doesn't visually pick one.
+ */
+function ToggleGroup<T extends string>({
+  options,
+  value,
+  onChange,
+}: {
+  options: ToggleOption<T>[];
+  value: TextFieldValue<T>;
+  onChange: (v: T) => void;
+}) {
+  const active = value === MIXED ? null : value;
+  return (
+    <div className="flex gap-0.5">
+      {options.map((o) => {
+        const isActive = active === o.value;
+        return (
+          <button
+            key={o.value}
+            type="button"
+            title={o.title}
+            onClick={() => onChange(o.value)}
+            className={`h-7 min-w-7 px-1.5 flex items-center justify-center rounded text-[10px] cursor-pointer transition-colors ${
+              isActive ? 'bg-primary/10 text-primary' : 'text-foreground-muted hover:text-foreground'
+            }`}
+            style={!isActive ? { background: 'var(--panel-input-bg)' } : undefined}
+          >
+            {o.render}
+          </button>
+        );
+      })}
+    </div>
+  );
+}
 
 const WEIGHT_OPTIONS = [
   { value: '100', label: 'Thin' },
@@ -46,137 +118,213 @@ const WEIGHT_OPTIONS = [
   { value: '900', label: 'Black' },
 ];
 
-const LINE_HEIGHT_TARGET: BindingTarget = { kind: 'text', field: 'lineHeight' };
+const MIXED_SENTINEL = '__mixed__';
+const MIXED_OPTION = { value: MIXED_SENTINEL, label: 'Mixed' };
 
-/** Displays font family, size, weight, and line height inputs for a text node. */
+
+const FONT_FAMILY_TARGET: BindingTarget = { kind: 'text', field: 'fontFamily' };
+const FONT_SIZE_TARGET: BindingTarget = { kind: 'text', field: 'fontSize' };
+const FONT_WEIGHT_TARGET: BindingTarget = { kind: 'text', field: 'fontWeight' };
+const LINE_HEIGHT_TARGET: BindingTarget = { kind: 'text', field: 'lineHeight' };
+const LETTER_SPACING_TARGET: BindingTarget = { kind: 'text', field: 'letterSpacing' };
+const TEXT_DECORATION_TARGET: BindingTarget = { kind: 'text', field: 'textDecoration' };
+const PARAGRAPH_SPACING_TARGET: BindingTarget = { kind: 'text', field: 'paragraphSpacing' };
+const TEXT_CASE_TARGET: BindingTarget = { kind: 'text', field: 'textCase' };
+
+/**
+ * Text section — works for single- and multi-text selections.
+ *
+ *  - Reads route through `useText(ids)`, which two-level-reduces over PM runs /
+ *    paragraphs (within each node) and then over the selection (across nodes).
+ *    Every field surfaces as `WithMixed<T>`; UI uses `isMixed(...)` for
+ *    placeholder/empty rendering and `valueOrFallback(...)` for the concrete
+ *    value passed to inputs.
+ *  - Writes fan out to all selected nodes via the canonical mark / paragraph
+ *    ops (which accept `nodeIds[]`) and `useEditSelection` for container-field
+ *    `updateComponent` calls.
+ *  - Variable binding affordances target the first selected id — same
+ *    convention as `TransformInputs` (single-node binding picker, multi-node
+ *    detach is a known follow-up across the whole property panel).
+ */
 export function TextInputs({ ids }: { ids: readonly string[] }) {
-  const {
-    exists, fontFamily, fontSize, fontWeight, lineHeight, textAlign, verticalAlign, autoResize,
-    letterSpacing, paragraphSpacing, textDecoration, textTransform,
-    setFontFamily, setFontSize, setFontWeight, setLineHeight, setTextAlign, setVerticalAlign, setAutoResize,
-    setLetterSpacing, setParagraphSpacing, setTextDecoration, setTextTransform,
-  } = useText(ids);
-  const nodeId = ids.length === 1 ? ids[0] : undefined;
-  const bindings = useNodeVariableBindings(nodeId ?? '');
-  const detach = useDetachOnEdit(nodeId ?? '');
-  const concreteFontFamily = valueOrFallback<string>(fontFamily, '');
+  const result = useText(ids);
+  const firstId = ids[0];
+  const bindings = useNodeVariableBindings(firstId ?? '');
+  const detach = useDetachOnEdit(firstId ?? '');
+  const updateComponent = useSceneStore((s) => s.updateComponent);
+  const edit = useEditSelection(ids);
+  // Less-frequently-touched fields (paragraph spacing, decoration, case,
+  // auto-resize) collapse behind the section-header toggle so the default
+  // view stays focused on the most-edited typography knobs.
+  const [showAdvanced, setShowAdvanced] = useState(false);
+
+  // One scope drives both the panel's reads (via `useText` internally) and
+  // its writes — see `TextEditScope` for the three cases. Whole / range /
+  // cursor each have a coherent mark / paragraph-attr / list-kind behavior,
+  // dispatched through `apply*AtScope`.
+  const scope = useTextEditScope(ids);
+
+  const mark = (markName: string, value: unknown) => {
+    applyMarkAtScope(scope, ids, markName, value).catch((e) =>
+      console.error('Edit text failed:', e),
+    );
+  };
+  const paragraph = (attrName: string, value: unknown) => {
+    applyParagraphAttrAtScope(scope, ids, attrName, value).catch((e) =>
+      console.error('Edit text failed:', e),
+    );
+  };
+  const list = (kind: ListKind) => {
+    applyListKindAtScope(scope, ids, kind).catch((e) =>
+      console.error('Edit text failed:', e),
+    );
+  };
+
+  const fontFamily = result?.fontFamily;
   const weightOptions = useMemo(() => {
-    const entry = FONT_LIST.find((f) => f.family === concreteFontFamily);
+    const family = fontFamily === MIXED || fontFamily == null ? null : fontFamily;
+    if (!family) return WEIGHT_OPTIONS;
+    const entry = FONT_LIST.find((f) => f.family === family);
     if (!entry) return WEIGHT_OPTIONS;
     return WEIGHT_OPTIONS.filter((w) => entry.weights.includes(Number(w.value)));
-  }, [concreteFontFamily]);
+  }, [fontFamily]);
 
-  if (!exists) return null;
+  if (!result) return null;
+
+  const {
+    verticalAlign, fontSize, fontWeight,
+    lineHeight, textAlign, letterSpacing, paragraphSpacing,
+    textDecoration, textCase, leadingTrim, textTruncation, listStyle,
+  } = result;
+
+  const fontFamilyValue = isMixed(fontFamily) ? '' : (fontFamily as string) ?? '';
 
   return (
-    <Properties.Section label="Text">
+    <Properties.Section
+      label="Text"
+      action={
+        <IconButton
+          icon={Settings2}
+          variant="compact"
+          size={12}
+          onClick={() => setShowAdvanced((v) => !v)}
+          title={showAdvanced ? 'Hide advanced text options' : 'Show advanced text options'}
+          active={showAdvanced}
+        />
+      }
+    >
       <Properties.Stack>
-        <FontPicker value={concreteFontFamily} onChange={setFontFamily} />
+        <FontPicker
+          value={fontFamilyValue}
+          mixed={isMixed(fontFamily)}
+          onChange={(v) => {
+            detach(FONT_FAMILY_TARGET);
+            mark('fontFamily', v);
+          }}
+        />
         <Properties.Grid>
+          <Select
+            value={isMixed(fontWeight) ? MIXED_SENTINEL : String(fontWeight)}
+            onChange={(v) => {
+              if (v === MIXED_SENTINEL) return;
+              detach(FONT_WEIGHT_TARGET);
+              mark('fontWeight', Number(v));
+            }}
+            options={isMixed(fontWeight) ? [MIXED_OPTION, ...weightOptions] : weightOptions}
+          />
           <PropertyInput
-            nodeId={nodeId}
-            target={{ kind: 'text', field: 'fontSize' }}
+            nodeId={firstId}
+            target={FONT_SIZE_TARGET}
             label="Size"
             value={valueOrFallback<number>(fontSize, 16)}
-            onChange={setFontSize}
+            onChange={(v) => { detach(FONT_SIZE_TARGET); mark('fontSize', v); }}
+            mixed={isMixed(fontSize)}
             min={1}
           />
-          <Select
-            value={String(valueOrFallback<number>(fontWeight, 400))}
-            onChange={(v) => setFontWeight(Number(v))}
-            options={weightOptions}
-          />
         </Properties.Grid>
-        <InputRow className="group">
+        <Properties.Grid>
           <LineHeightInput
-            lineHeight={valueOrFallback<number | 'auto'>(lineHeight, 'auto')}
+            lineHeight={lineHeight}
             onCommit={(next) => {
-              if (nodeId) detach(LINE_HEIGHT_TARGET);
-              setLineHeight(next);
+              detach(LINE_HEIGHT_TARGET);
+              mark('lineHeight', next);
             }}
+            nodeId={firstId}
+            target={LINE_HEIGHT_TARGET}
+            binding={getBindingForTarget(bindings, LINE_HEIGHT_TARGET)}
           />
-          {nodeId && (
-            <VariableBindTrigger
-              nodeId={nodeId}
-              target={LINE_HEIGHT_TARGET}
-              binding={getBindingForTarget(bindings, LINE_HEIGHT_TARGET)}
-            />
-          )}
-        </InputRow>
+          <LetterSpacingInput
+            letterSpacing={letterSpacing}
+            onCommit={(next) => {
+              detach(LETTER_SPACING_TARGET);
+              mark('letterSpacing', next);
+            }}
+            nodeId={firstId}
+            target={LETTER_SPACING_TARGET}
+            binding={getBindingForTarget(bindings, LETTER_SPACING_TARGET)}
+          />
+        </Properties.Grid>
         <TextAlignButtons
-          textAlign={valueOrFallback<TextComponent['textAlign']>(textAlign, 'left')}
-          verticalAlign={valueOrFallback<TextComponent['verticalAlign']>(verticalAlign, 'top')}
-          onTextAlignChange={setTextAlign}
-          onVerticalAlignChange={setVerticalAlign}
+          textAlign={textAlign}
+          verticalAlign={verticalAlign}
+          onTextAlignChange={(v) => paragraph('textAlign', v)}
+          onVerticalAlignChange={(v) => {
+            edit(EDIT_LABEL.verticalAlign, (id) => updateComponent(id, 'text', { verticalAlign: v }));
+          }}
         />
-        <Properties.Grid>
-          <PropertyInput
-            nodeId={nodeId}
-            target={{ kind: 'text', field: 'letterSpacing' }}
-            label="Letter"
-            value={valueOrFallback<number>(letterSpacing, 0)}
-            onChange={setLetterSpacing}
-          />
-          <PropertyInput
-            nodeId={nodeId}
-            target={{ kind: 'text', field: 'paragraphSpacing' }}
-            label="Paragraph"
-            value={valueOrFallback<number>(paragraphSpacing, 0)}
-            onChange={setParagraphSpacing}
-            min={0}
-          />
-        </Properties.Grid>
-        <Properties.Grid>
-          <Select
-            value={valueOrFallback<'none' | 'underline' | 'strikethrough'>(textDecoration, 'none')}
-            onChange={(v) => setTextDecoration(v as 'none' | 'underline' | 'strikethrough')}
-            options={TEXT_DECORATION_OPTIONS}
-          />
-          <Select
-            value={valueOrFallback<'none' | 'uppercase' | 'lowercase' | 'capitalize'>(textTransform, 'none')}
-            onChange={(v) => setTextTransform(v as 'none' | 'uppercase' | 'lowercase' | 'capitalize')}
-            options={TEXT_TRANSFORM_OPTIONS}
-          />
-        </Properties.Grid>
-        <Select
-          value={valueOrFallback<'width' | 'height' | 'fixed'>(autoResize, 'width')}
-          onChange={(v) => setAutoResize(v as 'width' | 'height' | 'fixed')}
-          options={AUTO_RESIZE_OPTIONS}
-        />
+        {showAdvanced && (
+          <>
+            <Properties.Row label="Decoration">
+              <ToggleGroup
+                options={DECORATION_OPTIONS}
+                value={textDecoration}
+                onChange={(v) => { detach(TEXT_DECORATION_TARGET); mark('textDecoration', v); }}
+              />
+            </Properties.Row>
+            <Properties.Row label="Case">
+              <ToggleGroup
+                options={CASE_OPTIONS}
+                value={textCase}
+                onChange={(v) => { detach(TEXT_CASE_TARGET); mark('textCase', v); }}
+              />
+            </Properties.Row>
+            <Properties.Divider />
+            <Properties.Row label="Vertical trim">
+              <ToggleGroup
+                options={TRIM_OPTIONS}
+                value={leadingTrim}
+                onChange={(v) => edit(EDIT_LABEL.leadingTrim, (id) => updateComponent(id, 'text', { leadingTrim: v as 'none' | 'cap-height' }))}
+              />
+            </Properties.Row>
+            <Properties.Row label="List style">
+              <ToggleGroup
+                options={LIST_STYLE_OPTIONS}
+                value={listStyle}
+                onChange={(v) => list(v)}
+              />
+            </Properties.Row>
+            <Properties.Row label="Paragraph spacing">
+              <div className="w-24">
+                <PropertyInput
+                  nodeId={firstId}
+                  target={PARAGRAPH_SPACING_TARGET}
+                  value={valueOrFallback<number>(paragraphSpacing, 0)}
+                  onChange={(v) => { detach(PARAGRAPH_SPACING_TARGET); paragraph('paragraphSpacing', v); }}
+                  mixed={isMixed(paragraphSpacing)}
+                  min={0}
+                />
+              </div>
+            </Properties.Row>
+            <Properties.Row label="Truncate text">
+              <ToggleGroup
+                options={TRUNCATE_OPTIONS}
+                value={textTruncation}
+                onChange={(v) => edit(EDIT_LABEL.textTruncation, (id) => updateComponent(id, 'text', { textTruncation: v as 'none' | 'ending' }))}
+              />
+            </Properties.Row>
+          </>
+        )}
       </Properties.Stack>
     </Properties.Section>
-  );
-}
-
-/** Line-height accepts a non-negative number (px) or the literal `"auto"`.
- *  Parses with a single `useDraftEditor` so transient garbage (`"1."`, `"1.x"`)
- *  doesn't snap the field to "auto" mid-typing — and so binding detach fires
- *  exactly once on commit instead of per keystroke. */
-function LineHeightInput({
-  lineHeight,
-  onCommit,
-}: {
-  lineHeight: number | 'auto';
-  onCommit: (next: number | 'auto') => void;
-}) {
-  const { bindings } = useDraftEditor<number | 'auto', number | 'auto'>({
-    external: lineHeight,
-    format: (v) => (v === 'auto' ? 'auto' : String(v)),
-    parse: (input): ParseResult<number | 'auto'> => {
-      const trimmed = input.trim().toLowerCase();
-      if (trimmed === '' || trimmed === 'auto') return { ok: true, value: 'auto' };
-      const n = Number(trimmed);
-      if (!Number.isFinite(n) || n < 0) return { ok: false, error: `Expected a non-negative number or "auto"` };
-      return { ok: true, value: n };
-    },
-    onCommit,
-  });
-  return (
-    <input
-      type="text"
-      placeholder="Line height"
-      {...bindings}
-      className="flex-1 min-w-0 text-[11px] text-foreground-secondary bg-transparent border-none focus:outline-none"
-    />
   );
 }

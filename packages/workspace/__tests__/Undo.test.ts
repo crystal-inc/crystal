@@ -28,7 +28,7 @@ describe('Undo', () => {
         page.sceneGraph.addNode(rect(`n${i}`));
       });
     }
-    const manager = (doc.undo as unknown as { manager: { undoStack: unknown[] } }).manager;
+    const { manager } = doc.undo;
     expect(manager.undoStack.length).toBe(UNDO_STACK_LIMIT);
     await doc.destroy();
   });
@@ -81,7 +81,7 @@ describe('Undo', () => {
     const doc = await WorkspaceTesting.open({ workspaceId: 'w1' });
     const page = doc.getPages()[0]!;
 
-    const manager = (doc.undo as unknown as { manager: { undoStack: unknown[] } }).manager;
+    const { manager } = doc.undo;
     const stackBefore = manager.undoStack.length;
 
     // 10 "pointermove ticks" — each mutates the graph via ephemeralTransact.

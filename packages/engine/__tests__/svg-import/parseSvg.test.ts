@@ -12,7 +12,7 @@ describe('parseSvg', () => {
     expect(skipReport.skipped).toEqual([]);
   });
 
-  it('prefers width/height over viewBox for the outer frame size (matches Figma)', async () => {
+  it('prefers width/height over viewBox for the outer frame size', async () => {
     // The user-stated rendered size wins; viewBox defines the inner coordinate
     // system for content (handled separately by computeViewBoxTransform).
     const svg = `<svg width="800px" height="800px" viewBox="0 0 32 32" xmlns="http://www.w3.org/2000/svg"></svg>`;

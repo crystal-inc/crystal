@@ -8,8 +8,7 @@ import { SystemLayer } from './systems/SystemLayer';
 import { InteractionLayer } from './interactions/InteractionLayer';
 import { RenderingLayer } from './rendering/RenderingLayer';
 import { clearPatternCache } from './shapes/BaseShape';
-import type { EnginePlugin } from './core/EnginePlugin';
-import { TextEditingManager } from './interactions/TextEditingManager';
+import type { EnginePlugin, TextEditingShim } from './core/EnginePlugin';
 import { WorldTransformCache } from '@repo/engine/geometry';
 import { LocalScene } from '@repo/engine/scene';
 
@@ -22,7 +21,7 @@ export class CanvasEngine {
   private rafId: number | null = null;
   private dirtyTracker: DirtyTracker | null = null;
   private plugins = new Map<string, EnginePlugin>();
-  private textEditing: TextEditingManager | null = null;
+  private textEditing: TextEditingShim | null = null;
   private resizeObserver: ResizeObserver | null = null;
   private container: HTMLDivElement | null = null;
   private destroyed = false;
@@ -103,7 +102,21 @@ export class CanvasEngine {
       localScene,
     };
 
-    this.textEditing = new TextEditingManager(this.context);
+    // Text editing is handled by the PM EditorView overlay mounted in apps/web.
+    // We install a thin shim here that forwards state-mutating calls to the
+    // CanvasStateProvider and stubs the pointer/metrics methods now owned by
+    // the PM overlay.
+    const ctx = this.context;
+    const shim: TextEditingShim = {
+      enterEditing: (nodeId: string) => {
+        ctx.state.enterEditing(nodeId);
+      },
+      exitEditing: () => {
+        ctx.state.exitEditing();
+      },
+      destroy: () => {},
+    };
+    this.textEditing = shim;
     this.context.textEditing = this.textEditing;
 
     this.systems.initAll(this.context);
@@ -167,7 +180,6 @@ export class CanvasEngine {
 
     if (!dirty.isEmpty) {
       try {
-        this.textEditing?.pollAutoResize(dirty.nodes);
         this.systems.update();
         this.rendering.render(dirty);
       } catch (err) {

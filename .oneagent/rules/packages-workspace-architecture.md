@@ -113,8 +113,11 @@ ydoc
 ├── collections        Y.Map<collectionId, Y.Map>
 ├── activeModes        Y.Map<collectionId, modeId>   — shared theme context
 ├── setStatuses        Y.Map<setId, 'enabled' | 'source' | 'disabled'>
-└── canvasBackground   Y.Map                   — { pattern, color }
+├── canvasBackground   Y.Map                   — { pattern, color }
+└── editingSessions    Y.Map<clientId, nodeId | null>  — per-client text-editing target
 ```
+
+The per-client `editingSessions` slot is what gives entering/exiting text-editing mode an undo entry. Local writes go through `doc.atomic('Enter editing' / 'Exit editing', () => doc.setLocalEditingNodeId(...))`; the matching stack item's selection-sidecar meta is overridden with the PRE-write snapshot (via `atomicWithPreSelectionSnapshot` in `apps/web`) so undo lands back in "no editing" rather than restoring the post-write state. Multiplayer-ready: foreign client slots stay in the map, future awareness UI can read them.
 
 Each page gets its own `SceneGraph` instance scoped to `page.nodes`. The variable store reads the five top-level Y.Maps (`sets` / `modes` / `collections` / `activeModes` / `setStatuses`).
 
@@ -136,7 +139,11 @@ wrappers stamp the right origin:
   Reentrant: nested `atomic(...)` calls from within an outer atomic's `fn` are no-ops —
   writes flow into the outer atom under the outer's label. Top-level `atomic` calls
   serialize through a per-doc `ActionQueue` so concurrent callers (e.g. `Promise.all`)
-  never overlap.
+  never overlap. `open()` and `commit()` both call `Undo.stopCapturing()` so an
+  atomic's stack item never coalesces with a sibling write that lands within
+  `Y.UndoManager`'s 500ms `captureTimeout` — necessary because the manager merges
+  same-window writes across origins (so e.g. a `ySyncPlugin` typing burst that
+  fires right after `'Enter editing'` would otherwise be undone together with it).
 
   > **Note:** `doc.undo.undo` / `doc.undo.redo` are NOT currently queue-protected — a
   > user `Cmd+Z` fires immediately even if an atomic is mid-flight. The wrapping was
@@ -197,6 +204,10 @@ Both are wired in `WorkspaceDoc.bootstrapPage`: each page gets merged hooks from
 - **Canonical DB name** — `workspaceDbName(id)` derives the IndexedDB database name from the workspace id, so distinct workspaces get isolated stores.
 
 The `WorkspaceDoc.open()` factory constructs `Persistence` and awaits `whenSynced()` before handing the doc out — hooks and seeding run on a hydrated document, never a half-loaded one.
+
+## Editing sessions
+
+`doc.setLocalEditingNodeId(nodeId | null)` writes the local client's slot of `editingSessions` under the WorkspaceDoc-as-tracked-origin, so it lands on the undo stack when wrapped in `doc.atomic(...)`. `doc.setLocalEditingNodeIdSilently(nodeId | null)` writes the same slot through `ephemeralTransact` (untracked), used by system-driven exits — page switch, selection pruning on external node removal — where layering an "Exit editing" undo entry on top of the source action would create noise. `doc.getLocalEditingNodeId()` reads the local slot; `doc.subscribeEditingSessions(cb)` fans Y.Map changes out for consumers (the apps/web editing-store bridge plus future multiplayer awareness UI).
 
 ## House rules
 

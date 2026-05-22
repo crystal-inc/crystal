@@ -48,9 +48,13 @@ export function attachSelectionPruning(sceneGraph: SceneGraph): () => void {
     }
 
     // editing.nodeId — exit editing mode if the edited node was removed.
+    // Silent: the external action that removed the node already owns the
+    // undo entry; stacking a separate "Exit editing" entry on top would
+    // create undo noise (and on cmd+z would re-enter editing on a
+    // mid-removal node).
     const editing = useEditingStore.getState();
     if (editing.nodeId && removedSet.has(editing.nodeId)) {
-      editing.exitEditing();
+      editing.exitEditingSilently();
     }
   });
 }

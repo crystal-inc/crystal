@@ -46,6 +46,7 @@ const SET_STATUSES = 'setStatuses';
 const CANVAS_BACKGROUND = 'canvasBackground';
 const CANVAS_BG_PATTERN = 'pattern';
 const CANVAS_BG_COLOR = 'color';
+const EDITING_SESSIONS = 'editingSessions';
 const META_WORKSPACE_ID = 'workspaceId';
 const META_WORKSPACE_NAME = 'workspaceName';
 const META_UPDATED_AT = 'updatedAt';
@@ -140,6 +141,24 @@ export class WorkspaceDoc {
   private readonly yMeta: Y.Map<unknown>;
   private readonly yPages: Y.Map<Y.Map<unknown>>;
   private readonly yCanvasBackground: Y.Map<unknown>;
+  /**
+   * Per-client text-editing sessions. Each Y.Doc client (one per user in a
+   * future multiplayer world) writes its current editing target into its own
+   * slot keyed by `ydoc.clientID`. Tracked by the local UndoManager so that
+   * entering/exiting text editing produces a stack item — the editing-store
+   * sidecar then restores the node + selection on undo.
+   *
+   * Storing this in the Y.Doc (rather than session-only Zustand) keeps the
+   * undo entries coherent across the whole document and primes the future
+   * multiplayer awareness lane: remote clients can read this map to render
+   * "user X is editing node N" indicators without a separate channel.
+   *
+   * `trackedOrigins` keeps cross-client undo isolated: only writes from this
+   * `WorkspaceDoc` instance go on our local undo stack.
+   */
+  private readonly yEditingSessions: Y.Map<string | null>;
+  private readonly editingSessionsObserver: () => void;
+  private readonly editingSessionsListeners = new Set<() => void>();
   private readonly canvasBackgroundListeners = new Set<() => void>();
   private readonly canvasBackgroundObserver: () => void;
   /** Reference-stable snapshot of the canvas background; invalidated by the
@@ -218,9 +237,11 @@ export class WorkspaceDoc {
     const yActiveModes = this.ydoc.getMap<string>(ACTIVE_MODES);
     const ySetStatuses = this.ydoc.getMap<string>(SET_STATUSES);
     const yCanvasBackground = this.ydoc.getMap<unknown>(CANVAS_BACKGROUND);
+    const yEditingSessions = this.ydoc.getMap<string | null>(EDITING_SESSIONS);
     this.yMeta = yMeta;
     this.yPages = yPages;
     this.yCanvasBackground = yCanvasBackground;
+    this.yEditingSessions = yEditingSessions;
 
     this.bindingIndex = new VariableBindingIndex();
     this.componentRegistry = new ComponentRegistry();
@@ -259,6 +280,9 @@ export class WorkspaceDoc {
     this.canvasBackgroundObserver = () => this.notifyCanvasBackgroundListeners();
     this.yCanvasBackground.observe(this.canvasBackgroundObserver);
 
+    this.editingSessionsObserver = () => this.notifyEditingSessionsListeners();
+    this.yEditingSessions.observe(this.editingSessionsObserver);
+
     // UndoManager scope covers everything in the doc. Y.UndoManager accepts
     // heterogeneous AbstractType instances; we widen to AbstractType<unknown>
     // because the different Y.Map value types don't unify otherwise.
@@ -271,6 +295,7 @@ export class WorkspaceDoc {
       ySetStatuses as Y.AbstractType<unknown>,
       yMeta as Y.AbstractType<unknown>,
       yCanvasBackground as Y.AbstractType<unknown>,
+      yEditingSessions as Y.AbstractType<unknown>,
     ];
     this._undo = new Undo(scope, this);
 
@@ -517,6 +542,58 @@ export class WorkspaceDoc {
     return () => this.canvasBackgroundListeners.delete(cb);
   }
 
+  // --- Editing sessions (per-client text-editing marker) ---
+
+  /**
+   * Write the local client's editing-session target. Must be called inside
+   * `doc.atomic(label, fn)` — the atomic's stack item is what carries the
+   * undoable "enter editing" / "exit editing" semantics. The Y.Map slot is
+   * keyed by the local `ydoc.clientID` so concurrent clients don't clobber
+   * each other.
+   *
+   * Wraps the Y.Map write in `transact(..., this, ...)` so the WorkspaceDoc
+   * instance is the Yjs transaction origin — that's what makes the write
+   * appear on the UndoManager's tracked origin set (matching how the
+   * SceneGraph routes all of its mutations).
+   *
+   * Passing `null` clears the slot rather than deleting the key; this keeps
+   * the undo inverse symmetric (a future write can replace it cleanly).
+   */
+  setLocalEditingNodeId(nodeId: string | null): void {
+    transact(this.ydoc, this, () => {
+      this.yEditingSessions.set(String(this.ydoc.clientID), nodeId);
+    });
+  }
+
+  /**
+   * Untracked variant of `setLocalEditingNodeId`. Writes through the same
+   * ephemeral origin as drag-tick presence — Yjs `UndoManager` skips it, so
+   * no stack item is produced. Use for system-driven exits where the source
+   * action already has its own undo entry (the selection-pruning path on
+   * node removal) or where undoing wouldn't make sense (page switch).
+   */
+  setLocalEditingNodeIdSilently(nodeId: string | null): void {
+    this.ephemeralTransact(() => {
+      this.yEditingSessions.set(String(this.ydoc.clientID), nodeId);
+    });
+  }
+
+  /** Read the local client's current editing-session target. */
+  getLocalEditingNodeId(): string | null {
+    return this.yEditingSessions.get(String(this.ydoc.clientID)) ?? null;
+  }
+
+  /**
+   * Subscribe to any change in the editing-sessions map. Used by the
+   * apps/web editing store to bridge Y.Doc state into Zustand on undo/redo,
+   * and (future) by multiplayer awareness UI to render remote-user editing
+   * indicators.
+   */
+  subscribeEditingSessions(cb: () => void): () => void {
+    this.editingSessionsListeners.add(cb);
+    return () => this.editingSessionsListeners.delete(cb);
+  }
+
   // --- Teardown ---
 
   destroy(): Promise<void> {
@@ -527,8 +604,24 @@ export class WorkspaceDoc {
   private async teardown(): Promise<void> {
     if (this.destroyed) return;
     this.destroyed = true;
+    // Best-effort: clear our local editing-session slot before tearing down
+    // so the persisted Y.Doc doesn't accumulate one stale `clientID → null`
+    // key per browser session over the workspace's lifetime. Untracked
+    // origin — this is house-keeping, not user-undoable. Crashes / kill -9
+    // will still leak a slot; that's the residual case for a
+    // backend-side cleanup pass (sweep keys whose clientID isn't in the
+    // current awareness presence set).
+    //
+    // TODO(backend-presence-sweep): once the multiplayer backend lands,
+    // run a periodic / on-connect sweep here that deletes slots from
+    // clients not in `awareness.getStates()`. That covers crash-leaks
+    // and stale entries from peers who dropped without clean disconnect.
+    this.ephemeralTransact(() => {
+      this.yEditingSessions.delete(String(this.ydoc.clientID));
+    });
     this.yPages.unobserve(this.pageObserver);
     this.yCanvasBackground.unobserve(this.canvasBackgroundObserver);
+    this.yEditingSessions.unobserve(this.editingSessionsObserver);
     for (const [id, observer] of this.pageMetaObservers) {
       this.yPages.get(id)?.unobserve(observer);
     }
@@ -628,6 +721,10 @@ export class WorkspaceDoc {
   private notifyCanvasBackgroundListeners(): void {
     this.canvasBackgroundCache = null;
     for (const cb of [...this.canvasBackgroundListeners]) cb();
+  }
+
+  private notifyEditingSessionsListeners(): void {
+    for (const cb of [...this.editingSessionsListeners]) cb();
   }
 
   private reconcilePages(yPages: Y.Map<Y.Map<unknown>>): void {

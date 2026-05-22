@@ -12,6 +12,7 @@ import {
 import { NODE_TYPE_CONFIG } from './typeRegistry';
 import type {
   AutoLayoutConfig,
+  CleanupConfig,
   ComponentSystemConfig,
   CreationConfig,
   DisplayConfig,
@@ -19,6 +20,8 @@ import type {
   GeometryConfig,
   HitTestConfig,
   ParentingConfig,
+  SelectionConfig,
+  SelectionVisualState,
 } from './types';
 
 // ── NodeTypeConfig accessors ────────────────────────────────────
@@ -111,6 +114,14 @@ export function getComponentSystemConfig(node: BaseNode): ComponentSystemConfig 
   return NODE_TYPE_CONFIG[node.type].componentSystem;
 }
 
+export function getSelectionConfig(node: BaseNode): SelectionConfig {
+  return NODE_TYPE_CONFIG[node.type].selection;
+}
+
+export function getCleanupConfig(node: BaseNode): CleanupConfig {
+  return NODE_TYPE_CONFIG[node.type].cleanup;
+}
+
 export function getDisplayConfig(node: BaseNode): DisplayConfig {
   return NODE_TYPE_CONFIG[node.type].display;
 }
@@ -122,6 +133,41 @@ export function isInertContainer(node: BaseNode): boolean {
     if (hasComponent(node, key)) return true;
   }
   return false;
+}
+
+/**
+ * Capability predicate: does this node type allow inline text editing?
+ *
+ * Reads `getEditingConfig(node).textEditable` — the canonical typeConfig flag.
+ * Today only `'text'` returns true; other node types (rect, frame, …) are
+ * false. Null-safe so call sites can pass `graph.getNode(id)` directly.
+ *
+ * This is a CAPABILITY check, not a runtime state check. Use this when
+ * asking "can this node be text-edited?" — typically before triggering
+ * `enterEditing`, or to gate UI affordances (double-click handlers, edit
+ * action items). For "is this node currently being edited?", combine with
+ * the editing-state lookup (see `isTextEditingActive` in scene/editingState).
+ */
+export function isTextEditable(node: BaseNode | null | undefined): boolean {
+  return !!node && getEditingConfig(node).textEditable;
+}
+
+/**
+ * High-level predicate: should the selection renderer SKIP drawing resize
+ * handles for this node right now?
+ *
+ * Reads through `getSelectionConfig` and evaluates the optional
+ * `hideHandles` callback against the supplied runtime state. Returns
+ * `false` (show handles) when no callback is registered — so all node
+ * types that don't set `hideHandles` keep their current behaviour with
+ * no code changes in the renderer.
+ *
+ * Pattern mirrors `isTextEditable` — a thin adapter over the declarative
+ * typeConfig so renderers never branch on `node.type` directly.
+ */
+export function shouldHideSelectionHandles(state: SelectionVisualState): boolean {
+  const cfg = getSelectionConfig(state.node);
+  return cfg.hideHandles?.(state) ?? false;
 }
 
 /**

@@ -1,4 +1,6 @@
 import { describe, it, expect, beforeEach } from 'vitest';
+import * as Y from 'yjs';
+import { yXmlFragmentToProsemirrorJSON } from 'y-prosemirror';
 import { createNode, createImageNode } from '../../src/nodes/factory';
 import { setIdGenerator } from '@repo/shared';
 import { hasComponent } from '../../src/nodes/guards';
@@ -38,14 +40,36 @@ describe('createNode', () => {
     const node = createNode('text');
     expect(hasComponent(node, 'text')).toBe(true);
     if (hasComponent(node, 'text')) {
-      expect(node.components.text.content).toBe('Lorem ipsum');
+      // doc must be a Y.XmlFragment (not just a truthy value)
+      expect(node.components.text.doc).toBeInstanceOf(Y.XmlFragment);
+
+      // createInitialTextDoc seeds one paragraph with the preset's attrs
+      // (textAlign: 'left', paragraphSpacing: 0) and no text content
+      const json = yXmlFragmentToProsemirrorJSON(node.components.text.doc);
+      expect(json.content).toHaveLength(1);
+      const paragraph = json.content[0];
+      expect(paragraph.type).toBe('paragraph');
+      expect(paragraph.attrs?.textAlign).toBe('left');
+      expect(paragraph.attrs?.paragraphSpacing).toBe(0);
     }
   });
 
   it('creates a text node with autoResize default', () => {
     const node = createNode('text', { transform: { x: 0, y: 0, width: 200, height: 24 } });
     expect(node.components.text).toBeDefined();
-    expect(node.components.text!.autoResize).toBe('width');
+    expect(node.components.text!.autoResize).toBe('auto-both');
+  });
+
+  it('creates a text node with new container fields defaulted from preset', () => {
+    const node = createNode('text');
+    expect(node.components.text).toBeDefined();
+    const t = node.components.text!;
+    expect(t.textTruncation).toBe('none');
+    expect(t.maxLines).toBeNull();
+    expect(t.leadingTrim).toBe('none');
+    expect(t.hangingPunctuation).toBe(false);
+    expect(t.hangingList).toBe(false);
+    expect(t.verticalAlign).toBe('top');
   });
 
   it('creates a line with points and strokes', () => {
