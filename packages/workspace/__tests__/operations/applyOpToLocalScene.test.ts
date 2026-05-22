@@ -167,9 +167,62 @@ describe('applyOpToLocalScene', () => {
         localScene.getNode(id)?.components.componentSet,
       );
       expect(setGhostId).toBeTruthy();
+      // The ghost set's defaultVariantId points at the source — never at
+      // the set's own id (the bug the createInstance fix called out).
+      const setGhost = localScene.getNode(setGhostId!)!;
+      expect(setGhost.components.componentSet?.defaultVariantId).toBe(a.id);
       // 'a' is virtually reparented into the ghost set.
       expect(localScene.isReparented(a.id)).toBe(true);
       expect(localScene.getEffectiveParentId(a.id)).toBe(setGhostId);
+    });
+
+    it('createComponent no-ops with a warning on empty nodeIds (no valid default variant)', () => {
+      const graph = createStandaloneSceneGraph();
+      const localScene = new LocalScene(graph);
+      const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+
+      applyOpToLocalScene({ kind: 'createComponent', input: { nodeIds: [] } }, localScene, graph);
+
+      expect(localScene.size().ghosts).toBe(0);
+      expect(warnSpy).toHaveBeenCalled();
+      warnSpy.mockRestore();
+    });
+
+    it('createInstance world-drop: instance parented into the frame containing the world point, with local coords', () => {
+      const graph = createStandaloneSceneGraph();
+      // Real frame at world (50, 50) → (250, 250).
+      const frame = createNode('frame', { transform: { x: 50, y: 50, width: 200, height: 200 } });
+      graph.addNode(frame);
+      // ComponentSet + variant elsewhere — outside the drop target.
+      const variantBase = createNode('frame');
+      const variant = {
+        ...variantBase,
+        components: { ...variantBase.components, component: { isComponent: true as const } },
+      };
+      graph.addNode(variant);
+      const setBase = createNode('frame', { transform: { x: 500, y: 500, width: 100, height: 100 } });
+      const set = {
+        ...setBase,
+        components: { ...setBase.components, componentSet: { defaultVariantId: variant.id } },
+      };
+      graph.addNode(set);
+      graph.moveNode(variant.id, set.id);
+
+      const localScene = new LocalScene(graph);
+      // Drop at world point (150, 100) — inside `frame` (which is the only
+      // non-componentSet/non-component candidate). Local coords should be
+      // (100, 50) after subtracting frame's world offset.
+      applyOpToLocalScene(
+        { kind: 'createInstance', input: { componentSetId: set.id, position: { x: 150, y: 100 } } },
+        localScene,
+        graph,
+      );
+
+      const ghostId = [...localScene.ghostIds()][0]!;
+      const ghost = localScene.getNode(ghostId)!;
+      expect(ghost.parentId).toBe(frame.id);
+      expect(ghost.components.transform.x).toBe(100);
+      expect(ghost.components.transform.y).toBe(50);
     });
   });
 

@@ -2,6 +2,7 @@ import { describe, it, expect, vi } from 'vitest';
 import { LocalScene } from '@repo/engine/scene';
 import type { SceneGraphLike } from '@repo/engine/scene';
 import { installPreviewConsumer } from '@/features/editor/core/preview/installPreviewConsumer';
+import { useSelectionStore } from '@/features/editor/core/stores/selection';
 import type { PreviewPayload } from '@repo/ai/bridge';
 
 const realNode = {
@@ -42,9 +43,14 @@ function setup() {
   } as never;
 
   const mainScene = fakeMainScene();
+  // Capture structure listeners so tests can fire them.
+  let structureListener: ((event: { added: string[]; removed: string[] }) => void) | null = null;
   const sceneGraph = {
     ...mainScene,
-    subscribeStructure: vi.fn(() => () => {}),
+    subscribeStructure: vi.fn((cb: (event: { added: string[]; removed: string[] }) => void) => {
+      structureListener = cb;
+      return () => { structureListener = null; };
+    }),
     subscribeNode: vi.fn(() => () => {}),
   } as never;
 
@@ -59,7 +65,12 @@ function setup() {
     keyPattern: 'ai/preview/*',
   });
 
-  return { subscribers, ctrl, localScene };
+  return {
+    subscribers,
+    ctrl,
+    localScene,
+    fireStructure: (removed: string[]) => structureListener?.({ added: [], removed }),
+  };
 }
 
 describe('installPreviewConsumer', () => {
@@ -106,5 +117,57 @@ describe('installPreviewConsumer', () => {
       ops: [{ kind: 'insertNode', input: { parentId: 'pframe', node: { type: 'rect' } } }],
     });
     expect(localScene.size().ghosts).toBe(1);
+  });
+
+  it('preserves live preview when a malformed payload arrives — does NOT clear', () => {
+    const { subscribers, localScene } = setup();
+    const cb = subscribers.get('ai/preview/*')!;
+    // Install a live preview.
+    cb('local', 'ai/preview/run-1', {
+      experimentId: 't',
+      ops: [{ kind: 'insertNode', input: { parentId: 'pframe', node: { type: 'rect' } } }],
+    });
+    expect(localScene.size().ghosts).toBe(1);
+    // Now an in-progress status push / malformed payload arrives — must NOT
+    // nuke the live preview.
+    cb('local', 'ai/preview/run-1', { experimentId: 't' });
+    cb('local', 'ai/preview/run-1', null);
+    cb('local', 'ai/preview/run-1', { experimentId: 't', ops: 'not an array' });
+    expect(localScene.size().ghosts).toBe(1);
+  });
+
+  it('soft-dismisses overlay when the user changes selection (state preserved, enabled flipped)', () => {
+    const { subscribers, localScene } = setup();
+    const cb = subscribers.get('ai/preview/*')!;
+    cb('local', 'ai/preview/run-1', {
+      experimentId: 't',
+      ops: [{ kind: 'insertNode', input: { parentId: 'pframe', node: { type: 'rect' } } }],
+    });
+    expect(localScene.isEnabled()).toBe(true);
+    expect(localScene.size().ghosts).toBe(1);
+
+    // User selects something — overlay should hide but keep state.
+    useSelectionStore.getState().setSelection(['pframe']);
+    expect(localScene.isEnabled()).toBe(false);
+    expect(localScene.size().ghosts).toBe(1);
+  });
+
+  it('cascades real-node removal: subscribeStructure removed ids release any overlay state on them', () => {
+    const { subscribers, localScene, fireStructure } = setup();
+    const cb = subscribers.get('ai/preview/*')!;
+    // Install an override on the real id `pframe`.
+    cb('local', 'ai/preview/run-1', {
+      experimentId: 't',
+      ops: [{ kind: 'insertNode', input: { parentId: 'pframe', node: { type: 'rect' } } }],
+    });
+    // Use LocalScene directly to add an override on pframe (preview interpreter
+    // doesn't currently write overrides, but the cleanup cascade must clear them
+    // either way — handleRealNodeRemoved owns the contract).
+    localScene.override('pframe', { appearance: { opacity: 0.5 } });
+    expect(localScene.isOverridden('pframe')).toBe(true);
+
+    fireStructure(['pframe']);
+
+    expect(localScene.isOverridden('pframe')).toBe(false);
   });
 });
