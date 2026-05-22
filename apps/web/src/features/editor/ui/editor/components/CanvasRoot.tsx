@@ -14,6 +14,8 @@ export function EditorCanvasRoot({ children }: { children?: ReactNode }) {
     loadGoogleFont('Inter', [100, 200, 300, 400, 500, 600, 700, 800, 900]);
   });
 
+  // Engine lifecycle + preview consumer + viewport-size tracking. All
+  // container-mount concerns live behind this hook.
   useCanvasEngine(containerRef);
 
   const value: CanvasContextValue = useMemo(() => ({
