@@ -1,5 +1,6 @@
 import type { LayoutResult } from './types';
 import { locatePmPosAtInline } from './caretPosition';
+import { physicalToLogical } from './logicalToPhysical';
 
 export interface HostRect {
   left: number;
@@ -21,8 +22,17 @@ export function screenPosToPMPos(opts: ScreenPosToPMPosOptions): number {
   const { screenX, screenY, layout, hostRect } = opts;
   const safeScale = opts.scale > 0 ? opts.scale : 1;
 
-  const localX = (screenX - hostRect.left) / safeScale;
-  const localY = (screenY - hostRect.top) / safeScale;
+  const physicalX = (screenX - hostRect.left) / safeScale;
+  const physicalY = (screenY - hostRect.top) / safeScale;
+
+  const logical = physicalToLogical({
+    x: physicalX,
+    y: physicalY,
+    writingMode: layout.writingMode,
+    containerInlineSize: layout.inlineSize,
+  });
+  const localInline = logical.inlineStart;
+  const localBlock = logical.blockStart;
 
   if (layout.lines.length === 0) return 0;
 
@@ -31,7 +41,7 @@ export function screenPosToPMPos(opts: ScreenPosToPMPosOptions): number {
   let belowAllLines = false;
   for (let i = 0; i < layout.lines.length; i++) {
     const line = layout.lines[i]!;
-    if (localY < line.blockStart + line.blockSize) {
+    if (localBlock < line.blockStart + line.blockSize) {
       lineIndex = i;
       break;
     }
@@ -50,7 +60,7 @@ export function screenPosToPMPos(opts: ScreenPosToPMPosOptions): number {
 
   return locatePmPosAtInline({
     line,
-    targetInlineStart: localX,
+    targetInlineStart: localInline,
     containerInlineSize: layout.inlineSize,
   });
 }
