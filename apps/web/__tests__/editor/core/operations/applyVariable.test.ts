@@ -3,6 +3,7 @@ import * as Y from 'yjs';
 import { yXmlFragmentToProsemirrorJSON, prosemirrorJSONToYXmlFragment } from 'y-prosemirror';
 import { WorkspaceTesting } from '@repo/workspace/testing';
 import type { WorkspaceDoc } from '@repo/workspace';
+import type { SceneGraph } from '@repo/engine/scene';
 import type { Variable, VariableSet } from '@repo/engine/variables';
 import { createNode, textSchema } from '@repo/engine/nodes';
 import { setCurrentDoc } from '@/features/editor/core/engine/currentDoc';
@@ -58,8 +59,7 @@ function makeSet(id: string, variables: Record<string, Variable>): VariableSet {
  */
 async function seedTextRun(
   doc: WorkspaceDoc,
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  graph: any,
+  graph: SceneGraph,
   nodeId: string,
 ): Promise<void> {
   const tmpDoc = new Y.Doc();
