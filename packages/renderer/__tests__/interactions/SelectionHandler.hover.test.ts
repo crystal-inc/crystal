@@ -3,9 +3,11 @@
  * driven by `onPointerMove`. Three paths feed into hover state:
  *
  *   1. Wrong active tool → clear hover, return.
- *   2. ContainerLabelRenderer.hitTestLabel (screen-space) → label hover wins over body.
- *   3. Engine `hitTest` + `resolveComponentHitTarget` + `getHoverBehavior` →
- *      body hover, possibly suppressed for label-only containers.
+ *   2. ContainerLabelRenderer.hitTestLabel (screen-space) → label hover wins
+ *      over body and bypasses drill scope (top-level frames are reachable
+ *      only via their label).
+ *   3. Engine `hitTest` + `findClickTarget` (step-by-step drill through the
+ *      scope of open containers).
  *
  * PixiJS is mocked because the gesture interactions (Transform/NodeDrag/
  * CornerRadius/PathEdit/Marquee) import it via Container/Graphics at module
@@ -94,6 +96,16 @@ function makeHarness(graph: ReturnType<typeof createStandaloneSceneGraph>): Test
         isEnterLocked: () => false,
       }),
       setHovered: vi.fn((id: string | null) => { selection.hoveredId = id; }),
+      select: vi.fn((ids: string[]) => {
+        selection.selectedIds = new Set(ids);
+      }),
+      toggleSelect: vi.fn((id: string) => {
+        const next = new Set(selection.selectedIds);
+        if (next.has(id)) next.delete(id); else next.add(id);
+        selection.selectedIds = next;
+      }),
+      clearSelection: vi.fn(() => { selection.selectedIds = new Set(); }),
+      setEditingPathId: vi.fn(),
     },
     presence: {
       getLocalPresence: () => null,
@@ -254,5 +266,68 @@ describe('SelectionHandler.updateHover (onPointerMove)', () => {
     handler.onPointerMove(move(100, 90), canvas);
 
     expect(h.selection.hoveredId).toBeNull();
+  });
+});
+
+describe('SelectionHandler.onPointerDown — label-click short-circuit', () => {
+  let handler: SelectionHandler;
+
+  beforeEach(() => {
+    handler = new SelectionHandler();
+  });
+
+  function down(clientX: number, clientY: number, opts: { shiftKey?: boolean } = {}): PointerEvent {
+    return new PointerEvent('pointerdown', {
+      clientX,
+      clientY,
+      shiftKey: opts.shiftKey ?? false,
+      pointerType: 'mouse',
+      button: 0,
+      pointerId: 1,
+    });
+  }
+
+  it('selects the container when its label is hit, regardless of drill scope', () => {
+    // Top-level frame with a child. Body-click would normally drill to the
+    // child or clear selection; the label-hit short-circuit must win.
+    const graph = createStandaloneSceneGraph();
+    const frame = createNode('frame', { transform: { x: 0, y: 0, width: 400, height: 400 } });
+    graph.addNode(frame);
+    graph.addNode(createNode('rect', { transform: { x: 10, y: 10, width: 50, height: 50 } }), frame.id);
+
+    const h = makeHarness(graph);
+    handler.init(h.ctx);
+    const canvas = makeCanvas();
+
+    // Cursor over the label band above the frame body. The exact coordinates
+    // don't matter — the label fake returns `frame.id` for any input.
+    h.setLabelHit(frame.id);
+    handler.onPointerDown(down(20, -10), canvas);
+
+    expect(h.selection.selectedIds.has(frame.id)).toBe(true);
+  });
+
+  it('toggles the container when the label is shift-clicked + released without drag', () => {
+    const graph = createStandaloneSceneGraph();
+    const frame = createNode('frame', { transform: { x: 0, y: 0, width: 200, height: 200 } });
+    graph.addNode(frame);
+    graph.addNode(createNode('rect'), frame.id);
+
+    const h = makeHarness(graph);
+    handler.init(h.ctx);
+    const canvas = makeCanvas();
+
+    h.setLabelHit(frame.id);
+    handler.onPointerDown(down(20, -10, { shiftKey: true }), canvas);
+
+    // Shift-label-click defers to pointerup like a body shift-click.
+    expect(h.selection.selectedIds.has(frame.id)).toBe(false);
+
+    handler.onPointerUp(
+      new PointerEvent('pointerup', { clientX: 20, clientY: -10, shiftKey: true, pointerType: 'mouse', button: 0, pointerId: 1 }),
+      canvas,
+    );
+
+    expect(h.selection.selectedIds.has(frame.id)).toBe(true);
   });
 });

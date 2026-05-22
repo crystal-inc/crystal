@@ -1,3 +1,4 @@
+import { getHoverBehavior, getParentingConfig } from '../nodes/typeConfig';
 import type { SceneGraphLike } from './SceneGraphLike';
 
 /**
@@ -5,18 +6,15 @@ import type { SceneGraphLike } from './SceneGraphLike';
  * should target. Implements step-by-step drill navigation:
  *
  *   - A parent is "open" when it's in `selectedIds` OR it's a top-level
- *     frame/section. Open means "its direct children are reachable".
+ *     container (`acceptsChildren` with no parent). Open means "its direct
+ *     children are reachable".
  *   - The target is the first ancestor (including `rawHitId`) whose parent
- *     is open.
- *   - Top-level frame body with children → null (label-only). Empty top-level
- *     frame body → selectable directly.
- *   - Section body → null at any depth (sections are always label-only).
- *   - Top-level non-container leaves (rect / text / image / line / arrow /
- *     path / slice) are body-selectable.
+ *     is open AND whose own `getHoverBehavior` is `'body'`.
+ *   - Label-only nodes (sections at any depth, top-level frames with
+ *     children) are skipped during the walk — their body never selects them.
  *
- * Effect: a click on a deeply-nested element first selects the outermost
- * container under the user's current scope. Subsequent clicks (after the
- * scope advances via the previous selection) drill one level deeper.
+ * Per-type semantics live in `getHoverBehavior` and `getParentingConfig`
+ * (engine `typeConfig`); this function only orchestrates the scope walk.
  *
  * Returns null if no in-scope target is found — callers treat that as an
  * empty-space click (clear selection / start marquee).
@@ -31,32 +29,22 @@ export function findClickTarget(
     const current = graph.getNode(currentId);
     if (!current) return null;
 
-    // Section is always label-only — its body never selects it.
-    if (current.type === 'section') {
+    if (getHoverBehavior(graph, current) === 'label-only') {
       currentId = current.parentId;
       continue;
     }
 
     const parentId = current.parentId;
-    if (parentId === null) {
-      // Root-level node. Top-level frame with children is label-only;
-      // empty top-level frame is selectable (leaf-like).
-      if (current.type === 'frame' && graph.getChildIds(current.id).length > 0) {
-        return null;
-      }
-      return current.id;
-    }
+    if (parentId === null) return current.id;
 
     const parent = graph.getNode(parentId);
     if (!parent) return null;
 
     const parentIsTopLevelContainer =
-      parent.parentId === null && (parent.type === 'frame' || parent.type === 'section');
+      parent.parentId === null && getParentingConfig(parent).acceptsChildren;
     const parentOpen = selectedIds.has(parentId) || parentIsTopLevelContainer;
 
-    if (parentOpen) {
-      return current.id;
-    }
+    if (parentOpen) return current.id;
 
     currentId = parentId;
   }

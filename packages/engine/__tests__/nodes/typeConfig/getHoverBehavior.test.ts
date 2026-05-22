@@ -19,13 +19,27 @@ describe('getHoverBehavior', () => {
     expect(getHoverBehavior(graph, frame)).toBe('body');
   });
 
-  it('returns "label-only" for a frame with children', () => {
+  it('returns "label-only" for a top-level frame with children', () => {
     const graph = createStandaloneSceneGraph();
     const frame = createNode('frame');
     graph.addNode(frame);
     const child = createNode('rect');
     graph.addNode(child, frame.id);
     expect(getHoverBehavior(graph, frame)).toBe('label-only');
+  });
+
+  it('returns "body" for a nested frame even when it has children', () => {
+    // Nested frames are drilled into via their body — only top-level frames
+    // gate access through the label.
+    const graph = createStandaloneSceneGraph();
+    const outer = createNode('frame');
+    const inner = createNode('frame');
+    graph.addNode(outer);
+    graph.addNode(inner, outer.id);
+    graph.addNode(createNode('rect'), inner.id);
+    // Read the inner node back from the graph so parentId reflects the
+    // post-addNode shadow (createNode returns a parentId-null instance).
+    expect(getHoverBehavior(graph, graph.getNode(inner.id)!)).toBe('body');
   });
 
   it('returns "label-only" for a section regardless of children', () => {

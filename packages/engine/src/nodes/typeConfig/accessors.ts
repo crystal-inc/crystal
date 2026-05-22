@@ -59,14 +59,22 @@ export function getParentingConfigByType(type: NodeType): ParentingConfig {
 
 /**
  * Resolve the effective hover behavior for a specific node in a specific
- * graph, applying overrides that depend on graph state or component flags:
+ * graph, applying overrides that depend on graph state, position, or
+ * component flags:
  *
  * - Instances always hover by body (they render as a texture snapshot of the
  *   active variant — leaf-like).
  * - Variants (component, not componentSet) always hover by body — a variant is
  *   selected as a whole regardless of how many children it has.
- * - Otherwise, use `NodeTypeConfig.parenting.hoverBehavior`. `'body-when-empty'`
- *   is resolved against the current child count.
+ * - Otherwise, use `NodeTypeConfig.parenting.hoverBehavior`:
+ *     - `'body'`        → always body.
+ *     - `'label-only'`  → always label (sections at any depth).
+ *     - `'body-when-empty'` (frames):
+ *         - no children          → body (empty container, leaf-like).
+ *         - top-level + children → label-only (outermost container body acts
+ *           as workspace background — users select via the name label).
+ *         - nested + children    → body (nested frames are drilled into via
+ *           their body, mirroring step-by-step navigation through scope).
  *
  * Returns either `'body'` (hover on cursor anywhere inside the node) or
  * `'label-only'` (hover only when the cursor is on the name label above the
@@ -82,7 +90,9 @@ export function getHoverBehavior(
   const cfg = NODE_TYPE_CONFIG[node.type].parenting.hoverBehavior;
   if (cfg === 'body') return 'body';
   if (cfg === 'label-only') return 'label-only';
-  return graph.getChildIds(node.id).length === 0 ? 'body' : 'label-only';
+  // 'body-when-empty'
+  if (graph.getChildIds(node.id).length === 0) return 'body';
+  return node.parentId === null ? 'label-only' : 'body';
 }
 
 export function getComponentSystemConfig(node: BaseNode): ComponentSystemConfig {
