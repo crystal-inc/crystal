@@ -180,6 +180,19 @@ export const useEditingStore = create<EditingStoreState>((set, get) => ({
     // Zustand notifications when our own atomic write reflects back through
     // the Y observer (we already sync-flipped before the atomic).
     if (get().nodeId === nodeId) return;
+    // Keep `pendingCleanup` in sync with the yjs slot. Without this, an
+    // undo that re-restores editing (Cmd+Z reverts "Exit editing" → Yjs
+    // editingSessions goes back to N) would leave `pendingCleanup` null
+    // — and the next `exitEditing` would hit the early-return and skip
+    // the cleanup atomic entirely, leaving Yjs editingSessions stale at N
+    // forever.
+    if (nodeId === null) {
+      pendingCleanup = null;
+    } else {
+      const graph = useSceneStore.getState().graph;
+      const doc = getCurrentDoc();
+      pendingCleanup = graph && doc ? { nodeId, graph, doc } : null;
+    }
     set({ nodeId, ...CLEAR_CURSOR });
   },
 }));

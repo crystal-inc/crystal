@@ -5,24 +5,31 @@
  *    via `useSyncExternalStore`, re-rendering when the undo/redo stacks
  *    change.
  *  - `useUndoSelectionSidecar(doc)` attaches selection snapshotting onto the
- *    undo stack items so Cmd+Z also restores the selection state that was
- *    active when the change was captured. Mount ONCE at the editor root.
+ *    undo stack items so Cmd+Z also restores the canvas selection that
+ *    was active when the change was captured. Mount ONCE at the editor
+ *    root.
  *
  * Selection sidecar pattern:
- *   - On `stack-item-added` (either stack), snapshot current selection into
- *     `stackItem.meta`. Yjs fires this for BOTH the original write AND when
- *     an item is pushed onto the opposite stack during undo/redo — so by
- *     snapshotting every time we also capture the "post-undo" selection.
- *   - On `stack-item-popped`, restore the selection from the popped item's
- *     meta. The snapshot on the popped item was taken at the write
- *     boundary — which is the state we want to restore to.
- *   - Workaround for yjs#611: re-snapshot on every add so the post-undo +
- *     new-write path retains meta (otherwise the fresh undo-stack entry
- *     would have empty meta).
+ *   - On `stack-item-added` (either stack), snapshot current canvas
+ *     selection into `stackItem.meta`. Yjs fires this for BOTH the
+ *     original write AND when an item is pushed onto the opposite stack
+ *     during undo/redo — so by snapshotting every time we also capture
+ *     the "post-undo" selection.
+ *   - On `stack-item-popped`, restore the selection from the popped
+ *     item's meta. The snapshot on the popped item was taken at the
+ *     write boundary — which is the state we want to restore to.
+ *   - Workaround for yjs#611: re-snapshot on every add so the post-undo
+ *     + new-write path retains meta (otherwise the fresh undo-stack
+ *     entry would have empty meta).
  *
- * Exclusions: viewport, activeTool, frameLock, theme — all session-local,
- * not history-worthy. Only selection & editing state are considered part
- * of the undo-visible UX.
+ * What is NOT in the sidecar (and why):
+ *   - `editing.nodeId` — rides yjs undo directly via `yEditingSessions`;
+ *     the `editingSessionsBridge` fans Y.Map changes into Zustand.
+ *   - PM cursor / selection range — y-prosemirror's reverse-sync owns
+ *     it, and `yUndoBridge` stamps PM's relative position onto a
+ *     separate stack-item meta key for accurate restore.
+ *   - Viewport, activeTool, frameLock, theme — session-local, not
+ *     history-worthy.
  */
 
 import { useSyncExternalStore, useMemo, useRef } from 'react';
