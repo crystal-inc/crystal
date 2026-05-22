@@ -138,6 +138,11 @@ export function pasteNodeIds(context: EngineContext, nodeIds: readonly string[])
   if (nodeIds.length === 0) return [];
   const graph = context.state.getGraph();
   const newIds: string[] = [];
+  // Track every clone id created in this paste — roots AND descendants —
+  // so the cleanup pass at the end can sweep degenerate child clones too,
+  // not just the top-level roots. Without this, an empty text node nested
+  // inside a pasted frame would persist past the paste action.
+  const allCloneIds: string[] = [];
 
   for (const id of nodeIds) {
     const node = graph.getNode(id);
@@ -166,20 +171,25 @@ export function pasteNodeIds(context: EngineContext, nodeIds: readonly string[])
     const parentId = node.parentId;
     context.state.addNode(clones[0]!, parentId);
     newIds.push(clones[0]!.id);
+    allCloneIds.push(clones[0]!.id);
     maybeAbsorbAfterPlace(context.state.getGraph(), clones[0]!.id);
 
     for (let i = 1; i < clones.length; i++) {
       context.state.addNode(clones[i]!, clones[i]!.parentId);
+      allCloneIds.push(clones[i]!.id);
     }
   }
 
-  // Cleanup any empty pasted nodes (e.g. text nodes with empty doc, zero-size
-  // shapes) — they shouldn't persist past the paste action. Return only the
-  // survivors so the caller can update selection.
-  for (const id of newIds) {
-    maybeCleanupNode(context.state.getGraph(), id);
+  // Cleanup any degenerate clone (empty text doc, zero-size shape) — applied
+  // across the FULL clone set, not just the paste roots. `maybeCleanupNode`
+  // no-ops on ids that have already disappeared (a removeNode call upstream
+  // is recursive), so the order here doesn't matter — the descendants-of-
+  // already-removed-parents case folds into a free no-op.
+  const updatedGraph = context.state.getGraph();
+  for (const id of allCloneIds) {
+    maybeCleanupNode(updatedGraph, id);
   }
-  return newIds.filter((id) => context.state.getGraph().getNode(id) !== undefined);
+  return newIds.filter((id) => updatedGraph.getNode(id) !== undefined);
 }
 
 /** Convert selected shape to a path node. */
