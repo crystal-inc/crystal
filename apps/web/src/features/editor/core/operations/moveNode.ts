@@ -14,7 +14,7 @@ async function _moveNode(input: MoveNodeInput): Promise<OperationResult> {
       return { ok: false, error: { code: 'move-failed', message: `Node ${input.nodeId} not found` } };
     }
 
-    moveNodePreservingWorldPosition(graph, input);
+    moveNodePreservingWorldPosition(graph, input.nodeId, input.newParentId, input.index);
     return { ok: true };
   } catch (e) {
     return {

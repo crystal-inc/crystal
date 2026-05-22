@@ -11,7 +11,7 @@ describe('wrapInContainer', () => {
     graph.addNode(a);
     graph.addNode(b);
 
-    const containerId = wrapInContainer(graph, { nodeIds: [a.id, b.id], type: 'frame' });
+    const containerId = wrapInContainer(graph, [a.id, b.id], 'frame');
     const container = graph.getNode(containerId!)!;
     expect(container.type).toBe('frame');
     expect(graph.getChildIds(containerId!)).toContain(a.id);
@@ -26,13 +26,13 @@ describe('wrapInContainer', () => {
     const a = createNode('rect', { transform: { x: 100, y: 100, width: 50, height: 50 } });
     graph.addNode(a);
 
-    const containerId = wrapInContainer(graph, { nodeIds: [a.id], type: 'section' });
+    const containerId = wrapInContainer(graph, [a.id], 'section');
     expect(graph.getNode(containerId!)!.type).toBe('section');
   });
 
   it('returns null for empty nodeIds', () => {
     const graph = createStandaloneSceneGraph();
-    const result = wrapInContainer(graph, { nodeIds: [], type: 'frame' });
+    const result = wrapInContainer(graph, [], 'frame');
     expect(result).toBeNull();
   });
 
@@ -41,7 +41,7 @@ describe('wrapInContainer', () => {
     const a = createNode('rect', { transform: { x: 0, y: 0, width: 50, height: 50 } });
     graph.addNode(a);
 
-    const sectionId = wrapInContainer(graph, { nodeIds: [a.id], type: 'section' });
+    const sectionId = wrapInContainer(graph, [a.id], 'section');
     const section = graph.getNode(sectionId!)!;
     // Section's default fill must survive wrap (frame clears, section keeps).
     expect(section.components.fills?.fills).toHaveLength(1);
@@ -53,7 +53,7 @@ describe('wrapInContainer', () => {
     const a = createNode('rect', { transform: { x: 0, y: 0, width: 50, height: 50 } });
     graph.addNode(a);
 
-    const frameId = wrapInContainer(graph, { nodeIds: [a.id], type: 'frame' });
+    const frameId = wrapInContainer(graph, [a.id], 'frame');
     const frame = graph.getNode(frameId!)!;
     expect(frame.components.fills?.fills).toEqual([]);
   });
@@ -67,7 +67,7 @@ describe('wrapInContainer', () => {
     graph.addNode(rootRect);
     graph.addNode(childRect, frame.id);
 
-    const result = wrapInContainer(graph, { nodeIds: [rootRect.id, childRect.id], type: 'frame' });
+    const result = wrapInContainer(graph, [rootRect.id, childRect.id], 'frame');
     expect(result).toBeNull();
     // Both nodes remain at their original parents
     expect(graph.getNode(rootRect.id)!.parentId).toBeNull();
@@ -79,7 +79,7 @@ describe('wrapInContainer', () => {
     const slice = createNode('slice', { transform: { x: 0, y: 0, width: 10, height: 10 } });
     graph.addNode(slice);
     // slice is rootOnly — cannot be a child of a frame wrapper
-    const result = wrapInContainer(graph, { nodeIds: [slice.id], type: 'frame' });
+    const result = wrapInContainer(graph, [slice.id], 'frame');
     expect(result).toBeNull();
     // graph is unchanged — slice still at root, no wrapper exists
     expect(graph.getNode(slice.id)?.parentId).toBeNull();

@@ -10,12 +10,15 @@ import { wrapInContainer as engineWrapInContainer, maybeAbsorbAfterPlace } from 
  */
 export async function _wrapInContainer(input: WrapInContainerInput): Promise<OperationResult<{ containerId: NodeId }>> {
   try {
-    if (input.nodeIds.length === 0) {
+    const nodeIds = [...input.nodeIds];
+    if (nodeIds.length === 0) {
       return { ok: false, error: { code: 'wrap-failed', message: 'nodeIds is empty' } };
     }
 
+    const type = input.type ?? 'frame';
     const graph = requireGraph();
-    const containerId = engineWrapInContainer(graph, input);
+
+    const containerId = engineWrapInContainer(graph, nodeIds, type);
     if (containerId === null) {
       return { ok: false, error: { code: 'wrap-failed', message: 'no nodes to wrap' } };
     }
