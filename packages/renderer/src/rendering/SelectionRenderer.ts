@@ -187,18 +187,27 @@ export class SelectionRenderer extends BaseRenderer {
       isEditing,
     });
 
+    // Rotate hit-zones (`this.corners`) are computed unconditionally —
+    // `hitTestHandles` reads them to detect the off-corner rotation arc,
+    // and per-type `selection.hideHandles` is documented as "hide the
+    // resize handles", not "freeze the rotation gesture". Suppressing
+    // rotate alongside resize broke text rotation while a text node was
+    // being edited, even though resize-hide is the only documented intent.
+    this.corners = corners.map((c) => {
+      const dx = c.x - cx;
+      const dy = c.y - cy;
+      const len = Math.sqrt(dx * dx + dy * dy) || 1;
+      return { pos: c, outX: dx / len, outY: dy / len };
+    });
+
     if (!skipHandles) {
       this.drawHandles(handlePositions, selectionColor);
-      this.corners = corners.map((c) => {
-        const dx = c.x - cx;
-        const dy = c.y - cy;
-        const len = Math.sqrt(dx * dx + dy * dy) || 1;
-        return { pos: c, outX: dx / len, outY: dy / len };
-      });
     }
-    // When handles are hidden: this.handles and this.corners stay empty
-    // (reset at the top of update()), so hit-testing returns no match and
-    // clicking an invisible handle position never triggers a resize gesture.
+    // When handles are hidden: this.handles stays empty (reset at the top
+    // of update() and populated only by drawHandles), so hit-testing the
+    // resize handles returns no match and clicking an invisible handle
+    // position never triggers a resize gesture. Rotation still works via
+    // this.corners above.
 
     const bottomMid = midpoints[2];
     this.sizeLabel.update(bottomMid.x, bottomMid.y, width, height);
