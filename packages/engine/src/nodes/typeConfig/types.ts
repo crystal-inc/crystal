@@ -129,4 +129,19 @@ export interface ComponentConfig {
   /** Custom validator for canAcceptChild rules this component imposes.
    *  Return true to block insertion. */
   validate: ValidatorFn | null;
+  /** When this component is on a node, force the effective `hoverBehavior` to
+   *  the given value regardless of the node-type config. Used to make
+   *  variants (`component`) and instances (`instance`) behave as leaves for
+   *  hover, even though their underlying type is `frame` with
+   *  `'body-when-empty'`. `null` means no override. Only the resolved leaf
+   *  values are valid here — `'body-when-empty'` is a type-config-level rule
+   *  that already routes to one of these. */
+  hoverBehaviorOverride: 'body' | 'label-only' | null;
+  /** When this component is on a node, suppress any `hoverBehaviorOverride`
+   *  that sibling components on the same node would otherwise apply — the
+   *  node-type config wins instead. Used so a componentSet root (which
+   *  carries both `component` and `componentSet`) doesn't inherit the
+   *  variant force-body override; its body still routes through frame's
+   *  `'body-when-empty'`. */
+  suppressesHoverOverride: boolean;
 }
