@@ -17,5 +17,9 @@ export type {
   NodeLockInput,
   ConvertNodeTypeInput,
   UpdateComponentInput,
+  CollectionKind,
+  InsertCollectionItemInput,
+  UpdateCollectionItemInput,
+  RemoveCollectionItemInput,
 } from './types';
 export { applyOpToLocalScene } from './applyOpToLocalScene';

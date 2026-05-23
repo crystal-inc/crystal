@@ -68,6 +68,29 @@ export interface UpdateComponentInput {
   patch: Record<string, unknown>;
 }
 
+/** Collection components that hold an ordered array of items. */
+export type CollectionKind = 'fills' | 'strokes' | 'effects';
+
+export interface InsertCollectionItemInput {
+  nodeId: NodeId;
+  collection: CollectionKind;
+  item: Record<string, unknown>;
+  index?: number;
+}
+
+export interface UpdateCollectionItemInput {
+  nodeId: NodeId;
+  collection: CollectionKind;
+  index: number;
+  patch: Record<string, unknown>;
+}
+
+export interface RemoveCollectionItemInput {
+  nodeId: NodeId;
+  collection: CollectionKind;
+  index: number;
+}
+
 export interface ApplyAutoLayoutInput {
   nodeIds: readonly NodeId[];
   config?: Record<string, unknown>;
@@ -132,4 +155,7 @@ export type Operation =
   | { kind: 'applyVariable'; input: ApplyVariableInput }
   | { kind: 'clearVariableBinding'; input: ClearBindingInput }
   | { kind: 'convertNodeType'; input: ConvertNodeTypeInput }
-  | { kind: 'updateComponent'; input: UpdateComponentInput };
+  | { kind: 'updateComponent'; input: UpdateComponentInput }
+  | { kind: 'insertCollectionItem'; input: InsertCollectionItemInput }
+  | { kind: 'updateCollectionItem'; input: UpdateCollectionItemInput }
+  | { kind: 'removeCollectionItem'; input: RemoveCollectionItemInput };

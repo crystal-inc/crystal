@@ -24,6 +24,7 @@ import { applyVariable } from './variables/applyVariable';
 import { clearVariableBinding } from './variables/clearVariableBinding';
 import { convertNodeType } from './convertNodeType';
 import { updateComponent } from './updateComponent';
+import { insertCollectionItem, updateCollectionItem, removeCollectionItem } from './collectionItems';
 import { duplicateNodes } from './duplicateNodes';
 
 async function dispatch(op: Operation): Promise<OperationResult> {
@@ -48,6 +49,9 @@ async function dispatch(op: Operation): Promise<OperationResult> {
     case 'clearVariableBinding': return clearVariableBinding(op.input);
     case 'convertNodeType': return convertNodeType(op.input);
     case 'updateComponent': return updateComponent(op.input);
+    case 'insertCollectionItem': return insertCollectionItem(op.input);
+    case 'updateCollectionItem': return updateCollectionItem(op.input);
+    case 'removeCollectionItem': return removeCollectionItem(op.input);
     default: {
       void (op as never);
       return { ok: false, error: { code: 'unknown-op', message: 'unknown op kind' } };
@@ -76,6 +80,9 @@ export {
   clearVariableBinding,
   convertNodeType,
   updateComponent,
+  insertCollectionItem,
+  updateCollectionItem,
+  removeCollectionItem,
   duplicateNodes,
   dispatch,
 };
