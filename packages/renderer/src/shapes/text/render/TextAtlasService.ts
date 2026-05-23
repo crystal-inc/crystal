@@ -34,6 +34,7 @@ import { GlyphAtlas, type AtlasLocation, atlasKey, type AtlasKeyInput } from '..
 import type { AtlasFormat } from '../atlas/page';
 import { SkiaRasterizer, type RasterizeInput } from '../atlas/rasterizer';
 import { loadCanvasKit } from '../canvaskit/loader';
+import type { FontLoader } from '../fonts/fontLoader';
 
 const ATLAS_PAGE_WIDTH = 2048;
 const ATLAS_PAGE_HEIGHT = 2048;
@@ -78,6 +79,27 @@ export class TextAtlasService implements EngineSystem {
 
   private currentFrame = 0;
   private unsubscribeEviction: (() => void) | null = null;
+  private unsubscribeFontLoaded: (() => void) | null = null;
+  private requestRender: (() => void) | null = null;
+  /**
+   * Per-(family|weight|italic) marker that we've already asked the loader
+   * for this font. Without it, every recompute on a doc using a missing
+   * font would re-call `ensureFontLoaded` per-glyph per-frame — the loader
+   * coalesces fetches but the bookkeeping is still wasted work.
+   */
+  private requestedFonts = new Set<string>();
+
+  private readonly fontLoader: FontLoader | null;
+
+  /**
+   * Inject the lazy font loader. Constructor-injected so the service stays
+   * testable in isolation (pass `null` from the harness — the request path
+   * becomes a no-op and TextShape's missing-font fallback runs as it did
+   * before the lazy pipeline existed).
+   */
+  constructor(fontLoader: FontLoader | null = null) {
+    this.fontLoader = fontLoader;
+  }
 
   private atlas = new GlyphAtlas({
     pageWidth: ATLAS_PAGE_WIDTH,
@@ -141,7 +163,8 @@ export class TextAtlasService implements EngineSystem {
   // `pageIndex` for that format.
   private gpuPages: Record<AtlasFormat, AtlasPageGpu[]> = { R8: [], RGBA8: [] };
 
-  init(_context: EngineContext): void {
+  init(context: EngineContext): void {
+    this.requestRender = context.requestRender;
     // Drop cached Texture wrappers when their atlas bin gets evicted. The
     // bin coords can be reused by a future glyph, so a stale wrapper would
     // sample the wrong tile. Source is owned by the atlas page — we only
@@ -156,6 +179,41 @@ export class TextAtlasService implements EngineSystem {
           // Already destroyed — non-fatal.
         }
       }
+    });
+
+    // When a lazy font finishes loading, every TextShape that skipped a
+    // run for missing-font reasons needs a chance to retry. Request a
+    // render — the engine's dirty pipeline will pick up any text node
+    // whose recompute observed the now-registered font on its next pass.
+    if (this.fontLoader) {
+      this.unsubscribeFontLoaded = this.fontLoader.onFontLoaded(() => {
+        this.requestRender?.();
+      });
+    }
+  }
+
+  /**
+   * Mark a (family, weight, italic) as needed by the live document and
+   * kick off the lazy fetch. Called by `TextShape.buildSprites` when
+   * `getNearestRegistered` returns null AND the family lives in the
+   * manifest. No-op when no loader was injected (the bundled-font
+   * fallback path keeps behavior unchanged for harness tests).
+   */
+  requestFont(family: string, weight: number, italic: boolean): void {
+    if (!this.fontLoader || this.destroyed) return;
+    const key = `${family}|${weight}|${italic ? 'italic' : 'normal'}`;
+    if (this.requestedFonts.has(key)) return;
+    this.requestedFonts.add(key);
+    // Fire-and-forget — the loader handles its own state tracking and the
+    // `onFontLoaded` subscription above re-renders once the binary lands.
+    void this.fontLoader.ensureFontLoaded(family, weight, italic).catch((err) => {
+      // Loader already marked the slot 'failed'; logging here is purely
+      // for surface visibility. The next recompute sees 'failed' state
+      // and TextShape's existing skip path keeps the run blank.
+      console.warn(
+        `[TextAtlasService] font load failed for ${family} ${weight}${italic ? ' italic' : ''}`,
+        err,
+      );
     });
   }
 
@@ -273,6 +331,12 @@ export class TextAtlasService implements EngineSystem {
       this.unsubscribeEviction();
       this.unsubscribeEviction = null;
     }
+    if (this.unsubscribeFontLoaded) {
+      this.unsubscribeFontLoaded();
+      this.unsubscribeFontLoaded = null;
+    }
+    this.requestedFonts.clear();
+    this.requestRender = null;
     for (const texture of this.textureCache.values()) {
       try {
         texture.destroy(false);
