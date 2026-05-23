@@ -41,6 +41,10 @@ export class GlyphAtlas {
   }
 
   alloc(w: number, h: number, id: string, format: AtlasFormat): AtlasLocation | null {
+    // Reject tiles that can never fit any page, even an empty one.
+    // Without this guard, the "open new page" branch below would leak empty pages.
+    if (w > this.pageWidth || h > this.pageHeight) return null;
+
     const pages = this.pagesByFormat[format];
 
     // Try existing pages
