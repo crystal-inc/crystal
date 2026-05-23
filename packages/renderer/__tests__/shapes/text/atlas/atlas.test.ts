@@ -48,4 +48,13 @@ describe('GlyphAtlas', () => {
     atlas.advanceFrame(101);
     expect(atlas.alloc(64, 64, 'b', 'R8')).toBeNull();
   });
+
+  it('returns null without growing pages[] when tile exceeds page size', () => {
+    const atlas = new GlyphAtlas({ pageWidth: 64, pageHeight: 64, maxPages: 8 });
+    expect(atlas.alloc(65, 64, 'oversized-w', 'R8')).toBeNull();
+    expect(atlas.alloc(64, 65, 'oversized-h', 'R8')).toBeNull();
+    expect(atlas.alloc(1000, 1000, 'huge', 'RGBA8')).toBeNull();
+    // Verify subsequent valid alloc still lands at pageIndex 0 (no empty pages leaked)
+    expect(atlas.alloc(64, 64, 'fits', 'R8')!.pageIndex).toBe(0);
+  });
 });
