@@ -32,35 +32,24 @@
  * families this means the SAME variable binary URL gets re-requested per
  * weight, but the browser HTTP cache makes the second+ fetch a disk hit.
  *
- * Italic: heuristic — single-weight display/handwriting families default to
- * `hasItalic: false` (most Google display fonts ship upright-only); everything
- * else defaults to `hasItalic: true`. Misses cost one failed CSS fetch (the
- * loader marks the slot 'failed' so it doesn't retry); the upright face still
- * renders correctly via `getNearestRegistered`'s slant fallback.
+ * Italic: read from `FontEntry.italicCapable` (default true). Display /
+ * handwriting families that ship upright-only set it false explicitly.
+ * Misses cost one failed CSS fetch (loader marks the slot 'failed' so it
+ * doesn't retry); the upright face still renders correctly via
+ * `getNearestRegistered`'s slant fallback.
  */
 import type { FontManifest, FontManifestEntry } from '@repo/renderer';
 import type { FontEntry } from './fontList';
-
-const ITALIC_OPTIONAL_FAMILIES = new Set<string>([
-  // Display + handwriting families that ship upright-only on Google Fonts.
-  // Anything not in this set is assumed to have italic (the common case).
-  'Bebas Neue',
-  'Anton',
-  'Righteous',
-  'Abril Fatface',
-  'Lobster',
-  'Permanent Marker',
-  'Pacifico',
-  'Satisfy',
-  'Great Vibes',
-]);
 
 function googleFontEntry(font: FontEntry): FontManifestEntry {
   const familyEncoded = font.family.replace(/ /g, '+');
   return {
     family: font.family,
     weights: font.weights,
-    hasItalic: !ITALIC_OPTIONAL_FAMILIES.has(font.family),
+    // FontEntry.italicCapable defaults to true; only the upright-only display
+    // / handwriting families opt out. Lives on FontEntry rather than a
+    // module-local Set so adding a new font is a one-place change.
+    hasItalic: font.italicCapable !== false,
     variable: false,
     urlType: 'css-then-binary',
     urlTemplate: `https://fonts.googleapis.com/css2?family=${familyEncoded}:ital,wght@{ital},{weight}&display=swap`,
