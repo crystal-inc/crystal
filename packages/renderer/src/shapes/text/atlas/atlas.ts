@@ -25,6 +25,8 @@ export interface GlyphAtlasOptions {
   sweepThreshold?: number; // frames; default 600
 }
 
+export type EvictionListener = (id: string, format: AtlasFormat) => void;
+
 export class GlyphAtlas {
   private pagesByFormat: Record<AtlasFormat, AtlasPage[]> = { R8: [], RGBA8: [] };
   private currentFrame = 0;
@@ -32,12 +34,24 @@ export class GlyphAtlas {
   private readonly sweepThreshold: number;
   private readonly pageWidth: number;
   private readonly pageHeight: number;
+  private evictionListeners = new Set<EvictionListener>();
 
   constructor(opts: GlyphAtlasOptions) {
     this.maxPages = opts.maxPages;
     this.sweepThreshold = opts.sweepThreshold ?? 600;
     this.pageWidth = opts.pageWidth;
     this.pageHeight = opts.pageHeight;
+  }
+
+  /**
+   * Subscribe to bin evictions. Fires synchronously inside `sweep(...)` after
+   * the page has dropped the bin but before `alloc` retries. Used by the GPU
+   * service to invalidate any `PIXI.Texture` wrapper it cached for that key.
+   * Returns an unsubscribe handle.
+   */
+  onEvict(listener: EvictionListener): () => void {
+    this.evictionListeners.add(listener);
+    return () => { this.evictionListeners.delete(listener); };
   }
 
   alloc(w: number, h: number, id: string, format: AtlasFormat): AtlasLocation | null {
@@ -91,6 +105,9 @@ export class GlyphAtlas {
       for (const id of stale) {
         page.unref(id);
         evicted = true;
+        for (const listener of this.evictionListeners) {
+          listener(id, format);
+        }
       }
     }
     return evicted;

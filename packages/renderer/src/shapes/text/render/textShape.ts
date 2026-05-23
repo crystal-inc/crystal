@@ -396,22 +396,12 @@ export class TextShape extends BaseShape {
             return;
           }
           if (alloc) {
-            const textureSource = atlas.getTextureSource(
-              alloc.location.format,
-              alloc.location.pageIndex,
-            );
-            if (textureSource) {
-              // Frame the atlas tile out of the shared page TextureSource —
-              // PixiJS batches sprites sharing a TextureSource together.
-              const texture = new PIXI.Texture({
-                source: textureSource,
-                frame: new PIXI.Rectangle(
-                  alloc.location.x,
-                  alloc.location.y,
-                  alloc.location.w,
-                  alloc.location.h,
-                ),
-              });
+            // Pull the cached Texture wrapper. Reuses one `PIXI.Texture`
+            // instance per atlas key across the process — without this cache,
+            // 5000 glyphs per keystroke would allocate 5000 disposable
+            // wrappers. PixiJS still batches sprites sharing a TextureSource.
+            const texture = atlas.getTextureForGlyph(alloc.key, alloc.location);
+            if (texture) {
               const sprite = new PIXI.Sprite(texture);
               // Pen origin → tile top-left: subtract the rasterizer-reported
               // tile origin (offset from tile top-left to the glyph's pen
