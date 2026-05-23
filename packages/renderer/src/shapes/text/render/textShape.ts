@@ -30,7 +30,7 @@ import type {
   TextTruncation,
   VerticalAlign,
 } from '../types';
-import { getFontHash, getRegistered, getAllRegistered } from '../canvaskit/fontRegistry';
+import { getNearestRegistered } from '../canvaskit/fontRegistry';
 import { shapeRunWithSkia } from './skiaRunShape';
 import { buildTextMesh, type GlyphPlacement } from './mesh';
 import type { TextAtlasService } from './TextAtlasService';
@@ -288,14 +288,22 @@ export class TextShape extends BaseShape {
         const shape = await shapeRunWithSkia(run);
         if (myToken !== this.recomputeToken || this.destroyed) return;
 
-        const fontHash = getFontHash(run.fontFamily);
-        // If the font isn't registered yet, skip rasterization for this run
-        // — the next dirty pass will retry. Skia's ParagraphBuilder is the
-        // canonical font-registration check; if `getAllRegistered()` is
-        // empty the shape will use Skia's fallback typeface and the atlas
-        // key uses a placeholder hash, which is fine (the renderer just
-        // paints whatever Skia drew, faithful to the laid-out geometry).
-        const atlasFontHash = fontHash ?? `unregistered:${run.fontFamily}`;
+        const italic = run.fontStyle === 'italic';
+        // Look up the nearest registered face for this run's (family, weight,
+        // italic) triple. Same entry powers both the atlas-key fontHash and
+        // the Skia Typeface passed to the rasterizer — keeping them in
+        // lockstep avoids a class of bug where the hash and outlines
+        // disagree (atlas cache hit, wrong glyphs drawn).
+        const entry = getNearestRegistered(run.fontFamily, run.fontWeight, italic);
+        if (!entry) {
+          // Family not registered yet. Skip this run's glyphs — the next
+          // dirty pass will retry once bootstrap completes. We deliberately
+          // do NOT fall back to the first registered family (the old
+          // behaviour) because that paints "Helvetica" content with Inter
+          // outlines, and the atlas would cache the wrong key.
+          continue;
+        }
+        const atlasFontHash = entry.hash;
         const sizeBucket = sizeBucketFor(run.fontSize);
 
         const skRunPlacements: { placement: GlyphPlacement; advanceX: number; advanceY: number }[] =
@@ -311,12 +319,12 @@ export class TextShape extends BaseShape {
             axes: '',
             subpixelBin: 0,
             rasterize: {
-              // No `typeface` here — we look up via family in the
-              // rasterizer. Since the rasterizer requires one, find it via
-              // the font registry.
-              typeface: getTypefaceForFamily(run.fontFamily),
+              // Same `entry` powers both the atlas hash and the rasterizer
+              // typeface — guarantees the outlines on disk match the hash
+              // keying this atlas entry.
+              typeface: entry.typeface,
               sizePx: run.fontSize,
-              italic: run.fontStyle === 'italic',
+              italic,
               weight: run.fontWeight,
               axes: {},
               color: run.color,
@@ -633,17 +641,3 @@ function drawDecoration(
   parent.addChild(g);
 }
 
-/**
- * Look up a registered `Typeface` for the given family. The SkiaRasterizer
- * requires one; when nothing is registered yet, we throw — the caller is
- * expected to register fonts before painting text.
- */
-function getTypefaceForFamily(
-  family: string,
-): import('canvaskit-wasm').Typeface {
-  const entry = getRegistered(family);
-  if (entry) return entry.typeface;
-  const all = getAllRegistered();
-  if (all.length > 0) return all[0]!.typeface;
-  throw new Error(`TextShape: no Skia Typeface registered for family "${family}"`);
-}

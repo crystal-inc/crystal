@@ -66,10 +66,12 @@ export { TextAtlasService } from './shapes/text/render/TextAtlasService';
 export {
   registerFont,
   getRegistered,
+  getNearestRegistered,
   getAllRegistered,
   getFontHash,
   clearFontRegistry,
   type RegisteredFont,
+  type RegisterFontOptions,
 } from './shapes/text/canvaskit/fontRegistry';
 export { LineShape } from './shapes/LineShape';
 export { ArrowShape } from './shapes/ArrowShape';

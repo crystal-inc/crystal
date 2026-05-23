@@ -4,6 +4,7 @@ type FakeTypeface = { delete: ReturnType<typeof vi.fn> };
 type FakeFontFace = {
   family: string;
   source: ArrayBuffer;
+  descriptors: { weight?: string; style?: string } | undefined;
   load: ReturnType<typeof vi.fn>;
 };
 
@@ -28,9 +29,14 @@ describe('Font registry', () => {
     vi.doMock('canvaskit-wasm/bin/canvaskit.wasm?url', () => ({ default: '/mock/canvaskit.wasm' }));
 
     fontFaceCtor = vi.fn(
-      (family: string, source: ArrayBuffer): FakeFontFace => ({
+      (
+        family: string,
+        source: ArrayBuffer,
+        descriptors?: { weight?: string; style?: string },
+      ): FakeFontFace => ({
         family,
         source,
+        descriptors,
         load: vi.fn().mockResolvedValue({ family }),
       }),
     );
@@ -67,7 +73,7 @@ describe('Font registry', () => {
     expect(makeTypeface).toHaveBeenCalledTimes(1);
   });
 
-  it('replacing same family with different buffer rotates the hash + removes old FontFace', async () => {
+  it('replacing same (family, weight, italic) with different buffer rotates the hash + removes old FontFace', async () => {
     const { registerFont, getFontHash } = await importRegistry();
     const buf1 = new Uint8Array([1]).buffer;
     const buf2 = new Uint8Array([2]).buffer;
@@ -110,5 +116,113 @@ describe('Font registry', () => {
     expect(getFontHash('A')).toBeNull();
     expect(getFontHash('B')).toBeNull();
     expect(getAllRegistered()).toEqual([]);
+  });
+
+  it('keys by (family, weight, italic) — registering Bold does not replace Regular', async () => {
+    const { registerFont, getRegistered, getAllRegistered } = await importRegistry();
+    const regular = new Uint8Array([1, 2, 3]).buffer;
+    const bold = new Uint8Array([4, 5, 6]).buffer;
+    const hReg = await registerFont('Inter', regular, { weight: 400 });
+    const hBold = await registerFont('Inter', bold, { weight: 700 });
+
+    // Both entries coexist — Bold did NOT replace Regular.
+    expect(getAllRegistered()).toHaveLength(2);
+    const reg = getRegistered('Inter', 400);
+    const b = getRegistered('Inter', 700);
+    expect(reg?.hash).toBe(hReg);
+    expect(b?.hash).toBe(hBold);
+    expect(reg?.weight).toBe(400);
+    expect(b?.weight).toBe(700);
+    // Both Typefaces were built.
+    expect(makeTypeface).toHaveBeenCalledTimes(2);
+    // Both FontFaces carry the right weight descriptor.
+    const firstFace = fontFaceCtor.mock.results[0]?.value as FakeFontFace;
+    const secondFace = fontFaceCtor.mock.results[1]?.value as FakeFontFace;
+    expect(firstFace.descriptors).toEqual({ weight: '400', style: 'normal' });
+    expect(secondFace.descriptors).toEqual({ weight: '700', style: 'normal' });
+  });
+
+  it('keys italic separately from non-italic at the same weight', async () => {
+    const { registerFont, getRegistered, getAllRegistered } = await importRegistry();
+    const regular = new Uint8Array([1]).buffer;
+    const italic = new Uint8Array([2]).buffer;
+    await registerFont('Inter', regular, { weight: 400, italic: false });
+    await registerFont('Inter', italic, { weight: 400, italic: true });
+    expect(getAllRegistered()).toHaveLength(2);
+    expect(getRegistered('Inter', 400, false)?.italic).toBe(false);
+    expect(getRegistered('Inter', 400, true)?.italic).toBe(true);
+    const italicFace = fontFaceCtor.mock.results[1]?.value as FakeFontFace;
+    expect(italicFace.descriptors).toEqual({ weight: '400', style: 'italic' });
+  });
+
+  it('getNearestRegistered falls back by weight when exact not present', async () => {
+    const { registerFont, getNearestRegistered } = await importRegistry();
+    // Only register 400 and 700; ask for 500 / 600 / 900.
+    await registerFont('Inter', new Uint8Array([1]).buffer, { weight: 400 });
+    await registerFont('Inter', new Uint8Array([2]).buffer, { weight: 700 });
+    // 500 special-cases: try 500, then 400, then walk down — so 400 wins.
+    expect(getNearestRegistered('Inter', 500)?.weight).toBe(400);
+    // 600 ≥ 600 → search UP first → 700 wins.
+    expect(getNearestRegistered('Inter', 600)?.weight).toBe(700);
+    // 900 ≥ 600 → search UP first; nothing above 700 → walk DOWN → 700 wins.
+    expect(getNearestRegistered('Inter', 900)?.weight).toBe(700);
+    // Exact match still wins.
+    expect(getNearestRegistered('Inter', 400)?.weight).toBe(400);
+    expect(getNearestRegistered('Inter', 700)?.weight).toBe(700);
+  });
+
+  it('getNearestRegistered falls back italic → non-italic at same weight', async () => {
+    const { registerFont, getNearestRegistered } = await importRegistry();
+    await registerFont('Inter', new Uint8Array([1]).buffer, { weight: 400, italic: false });
+    await registerFont('Inter', new Uint8Array([2]).buffer, { weight: 700, italic: false });
+    // Italic 400 isn't registered — fall back to non-italic 400 at same weight.
+    const found = getNearestRegistered('Inter', 400, true);
+    expect(found).not.toBeNull();
+    expect(found?.italic).toBe(false);
+    expect(found?.weight).toBe(400);
+  });
+
+  it('getNearestRegistered returns null when family is unknown', async () => {
+    const { registerFont, getNearestRegistered } = await importRegistry();
+    await registerFont('Inter', new Uint8Array([1]).buffer);
+    expect(getNearestRegistered('Roboto', 400)).toBeNull();
+    expect(getNearestRegistered('Roboto', 400, true)).toBeNull();
+  });
+
+  it('CSS Fonts Module L4 weight selection: target ≤500 prefers lower weights', async () => {
+    const { registerFont, getNearestRegistered } = await importRegistry();
+    // Register weights equidistant from 300 in both directions: 200 + 400.
+    // The spec's "≤500" rule says walk DOWN first, so 200 must win even
+    // though 400 is the same |Δ| away.
+    await registerFont('F', new Uint8Array([1]).buffer, { weight: 200 });
+    await registerFont('F', new Uint8Array([2]).buffer, { weight: 400 });
+    expect(getNearestRegistered('F', 300)?.weight).toBe(200);
+  });
+
+  it('CSS Fonts Module L4 weight selection: target ≥600 prefers higher weights', async () => {
+    const { registerFont, getNearestRegistered } = await importRegistry();
+    // Register only 600 + 800; target 700 is the same |Δ| from both. The
+    // spec's "≥600" rule says walk UP first, so 800 must win.
+    await registerFont('G', new Uint8Array([1]).buffer, { weight: 600 });
+    await registerFont('G', new Uint8Array([2]).buffer, { weight: 800 });
+    expect(getNearestRegistered('G', 700)?.weight).toBe(800);
+  });
+
+  it('CSS Fonts Module L4: target 400 prefers 500 over other neighbors', async () => {
+    const { registerFont, getNearestRegistered } = await importRegistry();
+    await registerFont('H', new Uint8Array([1]).buffer, { weight: 300 });
+    await registerFont('H', new Uint8Array([2]).buffer, { weight: 500 });
+    // Target 400 — spec says try 400 then 500 BEFORE the directional walk.
+    expect(getNearestRegistered('H', 400)?.weight).toBe(500);
+  });
+
+  it('CSS Fonts Module L4: target 500 prefers 400 over other neighbors', async () => {
+    const { registerFont, getNearestRegistered } = await importRegistry();
+    await registerFont('I', new Uint8Array([1]).buffer, { weight: 400 });
+    await registerFont('I', new Uint8Array([2]).buffer, { weight: 700 });
+    // Target 500 — spec says try 500 then 400 BEFORE the directional walk.
+    // 500 not registered, so 400 wins (NOT 700 even though 700 is closer to
+    // the upper end).
+    expect(getNearestRegistered('I', 500)?.weight).toBe(400);
   });
 });
