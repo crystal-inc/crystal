@@ -23,5 +23,6 @@ export type {
   InsertCollectionItemInput,
   UpdateCollectionItemInput,
   RemoveCollectionItemInput,
+  SetTextContentInput,
 } from './types';
 export { applyOpToLocalScene } from './applyOpToLocalScene';

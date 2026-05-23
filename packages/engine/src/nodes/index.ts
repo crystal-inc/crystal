@@ -32,3 +32,4 @@ export {
   applyListKindToYFragment,
   type ListKind,
 } from './text/markOps';
+export { setPlainTextOnYFragment, readPlainText } from './text/plainText';
