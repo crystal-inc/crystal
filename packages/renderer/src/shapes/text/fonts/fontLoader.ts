@@ -104,79 +104,17 @@ const CSS_URL_PATTERN = /url\(\s*(?:'([^']+)'|"([^"]+)"|([^)\s'"]+))\s*\)/;
 // Matches a unicode-range declaration; captures one or more `U+XXXX[-YYYY]`
 // fragments via the global flag in the caller's matchAll.
 const CSS_RANGE_PATTERN = /unicode-range\s*:\s*([^;]+)/;
-const CODEPOINT_PATTERN = /U\+([0-9A-Fa-f]+)/g;
-// Strip CSS comments before parsing so a commented-out `@font-face` block or
-// a comment containing `unicode-range:` doesn't confuse the block walker.
-const CSS_COMMENT_PATTERN = /\/\*[\s\S]*?\*\//g;
 
 function urlFromMatch(match: RegExpMatchArray | null): string | undefined {
   if (!match) return undefined;
   return match[1] ?? match[2] ?? match[3];
 }
 
-/**
- * Pick the `src: url(...)` from a Google Fonts CSS response that COVERS basic
- * ASCII. Google's CSS API returns one `@font-face` block per Unicode subset
- * (latin-ext, latin, cyrillic, vietnamese, …), each with its own URL and a
- * `unicode-range`. The block order varies by family but follows no rule we
- * can rely on — picking the first match returns whichever subset Google
- * happened to list first (often latin-ext) and any plain-ASCII text then
- * shapes as tofu because the latin-ext binary doesn't contain U+0041-007A.
- *
- * Strategy: parse each `@font-face` block, find the one whose
- * `unicode-range` includes the LOWEST starting codepoint, and return its
- * URL. Basic ASCII lives at U+0000-007F so the basic-Latin subset always
- * wins. Falls back to the first url() match if no recognizable ranges are
- * present (the response was a single @font-face with no subsetting, common
- * for woff2 variable-axis URLs that aren't unicode-subsetted).
- *
- * Caveat: only one subset gets registered per (family, weight, italic), so
- * non-Latin scripts (Cyrillic, Greek, CJK, …) currently fall through to the
- * bundled fallback. Multi-subset registration would need the fontRegistry
- * to support multiple typefaces per slot — followup work; the basic-Latin
- * path covers ~95% of designer text.
- */
-function extractFirstUrl(css: string, sourceUrl: string): string {
-  // Strip comments first — a `/* @font-face { ... } */` block would otherwise
-  // fool the block walker. CSS comments don't nest, so the lazy match is safe.
-  const stripped = css.replace(CSS_COMMENT_PATTERN, '');
-  // Split on `@font-face` to get one block per declaration. The leading
-  // section before the first `@font-face` is discarded.
-  const blocks = stripped.split('@font-face').slice(1);
-  let bestUrl: string | null = null;
-  let bestStart = Number.POSITIVE_INFINITY;
-
-  for (const block of blocks) {
-    const url = urlFromMatch(block.match(CSS_URL_PATTERN));
-    if (!url) continue;
-    const rangeMatch = block.match(CSS_RANGE_PATTERN);
-    if (!rangeMatch) {
-      // Unsubsetted face — claims full coverage. Treat as the winner.
-      return url;
-    }
-    const rangeText = rangeMatch[1];
-    if (!rangeText) continue;
-    let blockMinStart = Number.POSITIVE_INFINITY;
-    const codepoints = rangeText.matchAll(CODEPOINT_PATTERN);
-    for (const codepointMatch of codepoints) {
-      const start = parseInt(codepointMatch[1]!, 16);
-      if (start < blockMinStart) blockMinStart = start;
-    }
-    if (blockMinStart < bestStart) {
-      bestStart = blockMinStart;
-      bestUrl = url;
-    }
-  }
-
-  if (bestUrl !== null) return bestUrl;
-
-  // No @font-face blocks parsed cleanly — fall back to the first raw url().
-  const fallback = urlFromMatch(stripped.match(CSS_URL_PATTERN));
-  if (!fallback) {
-    throw new Error(`CSS at ${sourceUrl} contained no src: url(...) declaration`);
-  }
-  return fallback;
-}
+// `extractFirstUrl` removed — superseded by the multi-subset registration
+// path in `registerEagerSubsetsFromCss` (which calls `extractAllSubsets`).
+// Kept here as a comment so a `git blame` from this site points at the
+// commit that introduced multi-subset rather than vanishing into rebase
+// history.
 
 /**
  * One `@font-face` block from a Google Fonts CSS response.
@@ -386,9 +324,25 @@ export function createFontLoader(opts: FontLoaderOptions): FontLoader {
   }
 
   /**
+   * Subsets we eager-fetch on every `ensureFontLoaded` call. `latin` is the
+   * basic-ASCII subset that every Western design uses; `latin-ext` adds the
+   * Polish / Czech / Slovak / Hungarian / Romanian / Vietnamese diacritics
+   * users hit immediately. Anything beyond (Cyrillic, Greek, etc.) is
+   * follow-up work — codepoint-driven lazy fetch.
+   */
+  const EAGER_SUBSETS: readonly string[] = ['latin', 'latin-ext'];
+
+  /**
    * Drive ONE underlying fetch + register. Coalesces concurrent callers
    * onto a single in-flight promise. Returns the canonical slot key so
    * the outer caller can mirror state into request-side slots.
+   *
+   * For `'css-then-binary'` (Google Fonts CSS API), this now fetches the
+   * CSS once, parses ALL declared subsets, and registers each eager subset
+   * (latin + latin-ext) as a SEPARATE typeface in the registry. The
+   * registry's `getCoveringFont` then routes per-codepoint at shape time —
+   * Polish diacritics shape against the latin-ext typeface, basic ASCII
+   * shapes against canonical (latin).
    */
   function startFetch(
     entry: FontManifestEntry,
@@ -403,19 +357,20 @@ export function createFontLoader(opts: FontLoaderOptions): FontLoader {
     const url = urlFor(entry, canonicalWeight, canonicalItalic);
     const work = (async () => {
       try {
-        // For `'css-then-binary'` (Google Fonts CSS API), resolve the binary
-        // URL by fetching the CSS first and pulling the first `url(...)` out
-        // of the response. Variable-font CSS responses declare ONE @font-face
-        // with the variable axis info, so the first url() is the right one.
-        const binaryUrl =
-          entry.urlType === 'css-then-binary'
-            ? extractFirstUrl(await textFetcher(url), url)
-            : url;
-        const buffer = await fetcher(binaryUrl);
-        await registerFont(entry.family, buffer, {
-          weight: canonicalWeight,
-          italic: canonicalItalic,
-        });
+        if (entry.urlType === 'css-then-binary') {
+          await registerEagerSubsetsFromCss(
+            entry,
+            canonicalWeight,
+            canonicalItalic,
+            url,
+          );
+        } else {
+          const buffer = await fetcher(url);
+          await registerFont(entry.family, buffer, {
+            weight: canonicalWeight,
+            italic: canonicalItalic,
+          });
+        }
         setState(entry.family, canonicalWeight, canonicalItalic, 'loaded');
       } catch (err) {
         setState(entry.family, canonicalWeight, canonicalItalic, 'failed');
@@ -426,6 +381,51 @@ export function createFontLoader(opts: FontLoaderOptions): FontLoader {
     })();
     inFlight.set(canonicalKey, work);
     return work;
+  }
+
+  /**
+   * Fetch + parse the family's CSS, then register every subset whose label
+   * is in `EAGER_SUBSETS` in parallel. The `latin` subset registers as
+   * CANONICAL (no subsetTag) — that's the back-compat "default Inter face"
+   * the rest of the engine queries via `getRegistered`. Other eager subsets
+   * register with their label as `subsetTag` and their CSS unicode-range —
+   * `getCoveringFont` picks them up per-codepoint at shape time.
+   *
+   * If the CSS doesn't include any eager subset (rare — e.g. a CJK family
+   * has its own subset labels), falls back to registering the FIRST
+   * `@font-face` block as canonical so the family at least renders SOMETHING.
+   */
+  async function registerEagerSubsetsFromCss(
+    entry: FontManifestEntry,
+    canonicalWeight: number,
+    canonicalItalic: boolean,
+    cssUrl: string,
+  ): Promise<void> {
+    const css = await textFetcher(cssUrl);
+    const subsets = extractAllSubsets(css);
+    if (subsets.length === 0) {
+      throw new Error(`CSS at ${cssUrl} contained no @font-face blocks`);
+    }
+
+    const eager = subsets.filter((s) => EAGER_SUBSETS.includes(s.subsetLabel));
+    const toRegister = eager.length > 0 ? eager : [subsets[0]!];
+
+    await Promise.all(
+      toRegister.map(async (subset) => {
+        const buffer = await fetcher(subset.url);
+        // `latin` (and any unsubsetted fallback) registers as CANONICAL —
+        // the rest of the engine's `getRegistered` / `getNearestRegistered`
+        // path uses the canonical entry. Other subsets register WITH their
+        // tag + unicode-range so per-codepoint routing works.
+        const isCanonical = subset.subsetLabel === 'latin' || eager.length === 0;
+        await registerFont(entry.family, buffer, {
+          weight: canonicalWeight,
+          italic: canonicalItalic,
+          subsetTag: isCanonical ? undefined : subset.subsetLabel,
+          unicodeRange: isCanonical ? undefined : subset.unicodeRange,
+        });
+      }),
+    );
   }
 
   async function ensureFontLoaded(
