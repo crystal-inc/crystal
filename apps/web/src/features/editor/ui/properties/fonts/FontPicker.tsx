@@ -3,6 +3,7 @@ import { FONT_LIST, FONT_CATEGORIES, type FontCategory } from '@/features/editor
 import { loadGoogleFont, loadGoogleFontPreview } from '@/features/editor/core/fonts/loadFont';
 import { getSharedFontLoader } from '@/features/editor/core/fonts/bootstrapCanvasKitFonts';
 import { useClickOutside, useMountEffect, useHoverIntent } from '@repo/shared/react';
+import { fontFamilyWithFallback } from '@repo/renderer';
 
 const HOVER_INTENT_MS = 120;
 
@@ -184,7 +185,7 @@ function FontOption({
           ? 'bg-primary/10 text-primary'
           : 'text-foreground-secondary hover:bg-foreground-secondary/5'
       }`}
-      style={{ fontFamily: `'${family}', sans-serif` }}
+      style={{ fontFamily: fontFamilyWithFallback(family) }}
     >
       {family}
     </button>
