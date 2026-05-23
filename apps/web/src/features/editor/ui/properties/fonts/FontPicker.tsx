@@ -1,7 +1,14 @@
 import { useState, useRef } from 'react';
 import { FONT_LIST, FONT_CATEGORIES, type FontCategory } from '@/features/editor/core/fonts/fontList';
 import { loadGoogleFont, loadGoogleFontPreview } from '@/features/editor/core/fonts/loadFont';
+import { getSharedFontLoader } from '@/features/editor/core/fonts/bootstrapCanvasKitFonts';
 import { useClickOutside, useMountEffect } from '@repo/shared/react';
+
+// Hover-intent window before kicking off the canvas-side font fetch.
+// Research (Figma, Excalidraw #8012, CSS-Tricks prerender-on-hover):
+// 100–150ms suppresses sweep-through-list fetches without feeling laggy
+// when the user actually settles on a row. 120ms is the sweet spot.
+const HOVER_INTENT_MS = 120;
 
 interface FontPickerProps {
   value: string;
@@ -135,6 +142,10 @@ function FontOption({
   listRef: React.RefObject<HTMLDivElement | null>;
 }) {
   const ref = useRef<HTMLButtonElement>(null);
+  // Tracks the hover-intent timer so we can cancel on pointerleave / blur
+  // without leaking pending callbacks. One slot per option mounted — the
+  // virtualization-friendly choice.
+  const hoverTimerRef = useRef<number | null>(null);
 
   useMountEffect(() => {
     const el = ref.current;
@@ -154,11 +165,41 @@ function FontOption({
     return () => observer.disconnect();
   });
 
+  // Hover-preload: the user pauses on a font row → we kick off the canvas-
+  // side binary fetch so by the time they click, Skia already has the
+  // typeface registered and the first paint after `onChange` is instant
+  // (no fallback-to-Inter frame). Mirrored on `focus` so keyboard arrow-
+  // key nav gets the same preload. `pointerleave` / `blur` cancel before
+  // the timer fires so a sweep down the list doesn't trigger 40 fetches.
+  const startPreload = () => {
+    if (hoverTimerRef.current !== null) return;
+    hoverTimerRef.current = window.setTimeout(() => {
+      hoverTimerRef.current = null;
+      // Fire-and-forget. `ensureFontLoaded` is idempotent (in-flight
+      // coalescer + state machine) so re-hover and re-focus are cheap;
+      // unknown-to-manifest families resolve as a no-op.
+      void getSharedFontLoader().ensureFontLoaded(family, 400, false);
+      // Browser-side CSS link for DOM/picker rendering — same intent.
+      loadGoogleFontPreview(family);
+    }, HOVER_INTENT_MS);
+  };
+
+  const cancelPreload = () => {
+    if (hoverTimerRef.current !== null) {
+      clearTimeout(hoverTimerRef.current);
+      hoverTimerRef.current = null;
+    }
+  };
+
   return (
     <button
       ref={ref}
       type="button"
       onClick={onClick}
+      onPointerEnter={startPreload}
+      onPointerLeave={cancelPreload}
+      onFocus={startPreload}
+      onBlur={cancelPreload}
       className={`w-full px-3 py-1.5 text-left text-[13px] cursor-pointer truncate transition-colors ${
         selected
           ? 'bg-primary/10 text-primary'
