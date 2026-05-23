@@ -414,6 +414,39 @@ describe('applyOpToLocalScene', () => {
     });
   });
 
+  describe('9d — removeNode ghost (hide)', () => {
+    it('removeNode hides each real id from the effective view', () => {
+      const graph = createStandaloneSceneGraph();
+      const parent = createNode('frame');
+      const a = createNode('rect');
+      const b = createNode('rect');
+      graph.addNode(parent);
+      graph.addNode(a, parent.id);
+      graph.addNode(b, parent.id);
+      const localScene = new LocalScene(graph);
+
+      applyOpToLocalScene({ kind: 'removeNode', input: { nodeIds: [a.id, b.id] } }, localScene, graph);
+
+      expect(localScene.isHidden(a.id)).toBe(true);
+      expect(localScene.isHidden(b.id)).toBe(true);
+      expect(localScene.getEffectiveNode(a.id)).toBeUndefined();
+      const childIds = localScene.getEffectiveChildEntries(parent.id).map((e) => e.id);
+      expect(childIds).not.toContain(a.id);
+      expect(childIds).not.toContain(b.id);
+      // Real graph untouched.
+      expect(graph.getNode(a.id)).toBeTruthy();
+    });
+
+    it('removeNode no-ops on missing ids', () => {
+      const graph = createStandaloneSceneGraph();
+      const localScene = new LocalScene(graph);
+
+      applyOpToLocalScene({ kind: 'removeNode', input: { nodeIds: ['missing'] } }, localScene, graph);
+
+      expect(localScene.isEmpty()).toBe(true);
+    });
+  });
+
   describe('Group D — invisible lock ops', () => {
     it.each(['setEscapeLock', 'setEnterLock', 'clearLocks'] as const)('%s does not mutate LocalScene', (kind) => {
       const graph = createStandaloneSceneGraph();
