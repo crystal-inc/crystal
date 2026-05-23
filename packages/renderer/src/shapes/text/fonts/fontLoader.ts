@@ -60,8 +60,15 @@ export interface FontLoader {
 
 export interface FontLoaderOptions {
   manifest: FontManifest;
-  /** Override the fetch impl (for tests / SSR). Defaults to global fetch. */
+  /** Override the binary-fetch impl (for tests / SSR). Defaults to global fetch → arrayBuffer. */
   fetcher?: (url: string) => Promise<ArrayBuffer>;
+  /**
+   * Override the CSS-fetch impl for `urlType: 'css-then-binary'` entries
+   * (tests / SSR / mocks). Defaults to global fetch → text. The CSS-then-
+   * binary path uses this to resolve the Google Fonts CSS endpoint, then
+   * routes the extracted binary URL through `fetcher`.
+   */
+  textFetcher?: (url: string) => Promise<string>;
 }
 
 const DEFAULT_FETCHER: (url: string) => Promise<ArrayBuffer> = async (url) => {
@@ -71,6 +78,37 @@ const DEFAULT_FETCHER: (url: string) => Promise<ArrayBuffer> = async (url) => {
   }
   return res.arrayBuffer();
 };
+
+/**
+ * Fetch a CSS file (typically a Google Fonts CSS API endpoint) and extract
+ * the FIRST `src: url(...)` it declares. Used by the `'css-then-binary'`
+ * urlType — Google rotates binary URLs across font versions, so the CSS
+ * endpoint is the only stable URL we can hardcode.
+ *
+ * Returns the raw URL string; the caller fetches it through the same
+ * `fetcher` so swap-in test fakes work for both legs.
+ */
+const DEFAULT_TEXT_FETCHER: (url: string) => Promise<string> = async (url) => {
+  const res = await fetch(url);
+  if (!res.ok) {
+    throw new Error(`CSS fetch failed: ${url} — HTTP ${res.status}`);
+  }
+  return res.text();
+};
+
+// Matches the first `url(...)` inside a Google Fonts CSS response — the URL
+// may be quoted or unquoted. We pick the first match because Google Fonts CSS
+// returns one `@font-face` per (weight, style) we asked for; when the request
+// pins a single (weight, italic), there's only one face anyway.
+const CSS_URL_PATTERN = /url\(\s*['"]?([^'")]+)['"]?\s*\)/;
+
+function extractFirstUrl(css: string, sourceUrl: string): string {
+  const match = css.match(CSS_URL_PATTERN);
+  if (!match || !match[1]) {
+    throw new Error(`CSS at ${sourceUrl} contained no src: url(...) declaration`);
+  }
+  return match[1];
+}
 
 const DEFAULT_WEIGHT = 400;
 
@@ -97,7 +135,13 @@ function keyOf(family: string, weight: number, italic: boolean): string {
 function urlFor(entry: FontManifestEntry, weight: number, italic: boolean): string {
   return entry.urlTemplate
     .replace('{weight}', String(weight))
-    .replace('{style}', italic ? 'italic' : 'normal');
+    .replace('{style}', italic ? 'italic' : 'normal')
+    // `{ital}` → 0|1 binary digit, matching the Google Fonts CSS2 API's
+    // `ital,wght@{0|1},{weight}` syntax. Kept as a separate token from
+    // `{style}` (which is the human word `italic`/`normal`) so static
+    // manifest URLs that read like file paths still substitute the way
+    // they always did.
+    .replace('{ital}', italic ? '1' : '0');
 }
 
 export function createFontLoader(opts: FontLoaderOptions): FontLoader {
@@ -106,6 +150,7 @@ export function createFontLoader(opts: FontLoaderOptions): FontLoader {
     manifestByFamily.set(entry.family, entry);
   }
   const fetcher = opts.fetcher ?? DEFAULT_FETCHER;
+  const textFetcher = opts.textFetcher ?? DEFAULT_TEXT_FETCHER;
 
   // Slot states. Variable fonts share the canonical (400, normal) slot for
   // the actual fetch, but we mirror the resolved state into every caller-
@@ -157,7 +202,15 @@ export function createFontLoader(opts: FontLoaderOptions): FontLoader {
     const url = urlFor(entry, canonicalWeight, canonicalItalic);
     const work = (async () => {
       try {
-        const buffer = await fetcher(url);
+        // For `'css-then-binary'` (Google Fonts CSS API), resolve the binary
+        // URL by fetching the CSS first and pulling the first `url(...)` out
+        // of the response. Variable-font CSS responses declare ONE @font-face
+        // with the variable axis info, so the first url() is the right one.
+        const binaryUrl =
+          entry.urlType === 'css-then-binary'
+            ? extractFirstUrl(await textFetcher(url), url)
+            : url;
+        const buffer = await fetcher(binaryUrl);
         await registerFont(entry.family, buffer, {
           weight: canonicalWeight,
           italic: canonicalItalic,

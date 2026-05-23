@@ -185,6 +185,106 @@ describe('FontLoader', () => {
     expect(fetcher).toHaveBeenCalledTimes(2);
   });
 
+  it('css-then-binary urlType: fetches CSS first, parses src url, fetches binary', async () => {
+    const { createFontLoader } = await importLoader();
+    const manifest = {
+      version: '1',
+      entries: [
+        {
+          family: 'Montserrat',
+          weights: [400],
+          hasItalic: false,
+          variable: true,
+          urlType: 'css-then-binary' as const,
+          urlTemplate:
+            'https://fonts.googleapis.com/css2?family=Montserrat:ital,wght@0,400&display=swap',
+          approxBytes: 100_000,
+        },
+      ],
+    };
+    const fetcher = vi.fn(async (_url: string) => new Uint8Array([9, 9, 9]).buffer as ArrayBuffer);
+    const textFetcher = vi.fn(
+      async (_url: string) =>
+        `@font-face { font-family: 'Montserrat'; src: url(https://fonts.gstatic.com/s/montserrat/v25/JTUSjIg1_i6t8kCHKm459Wlhyw.woff2) format('woff2'); }`,
+    );
+    const loader = createFontLoader({ manifest, fetcher, textFetcher });
+
+    await loader.ensureFontLoaded('Montserrat', 400, false);
+
+    expect(textFetcher).toHaveBeenCalledTimes(1);
+    expect(textFetcher).toHaveBeenCalledWith(
+      'https://fonts.googleapis.com/css2?family=Montserrat:ital,wght@0,400&display=swap',
+    );
+    expect(fetcher).toHaveBeenCalledTimes(1);
+    expect(fetcher).toHaveBeenCalledWith(
+      'https://fonts.gstatic.com/s/montserrat/v25/JTUSjIg1_i6t8kCHKm459Wlhyw.woff2',
+    );
+    expect(loader.getLoadState('Montserrat', 400, false)).toBe('loaded');
+  });
+
+  it('css-then-binary urlType: CSS with no url() match → marks slot failed and throws', async () => {
+    const { createFontLoader } = await importLoader();
+    const manifest = {
+      version: '1',
+      entries: [
+        {
+          family: 'BrokenFont',
+          weights: [400],
+          hasItalic: false,
+          variable: true,
+          urlType: 'css-then-binary' as const,
+          urlTemplate: 'https://fonts.example.com/broken.css',
+          approxBytes: 0,
+        },
+      ],
+    };
+    const fetcher = vi.fn(async () => new Uint8Array([1]).buffer as ArrayBuffer);
+    const textFetcher = vi.fn(async () => '/* empty CSS, no url declarations */');
+    const loader = createFontLoader({ manifest, fetcher, textFetcher });
+
+    await expect(loader.ensureFontLoaded('BrokenFont', 400, false)).rejects.toThrow(
+      /contained no src: url\(\.\.\.\) declaration/,
+    );
+    expect(fetcher).not.toHaveBeenCalled();
+    expect(loader.getLoadState('BrokenFont', 400, false)).toBe('failed');
+  });
+
+  it('css-then-binary urlType: concurrent ensureFontLoaded calls coalesce onto one CSS fetch', async () => {
+    const { createFontLoader } = await importLoader();
+    const manifest = {
+      version: '1',
+      entries: [
+        {
+          family: 'Montserrat',
+          weights: [400],
+          hasItalic: false,
+          variable: true,
+          urlType: 'css-then-binary' as const,
+          urlTemplate:
+            'https://fonts.googleapis.com/css2?family=Montserrat:ital,wght@0,400&display=swap',
+          approxBytes: 100_000,
+        },
+      ],
+    };
+    const fetcher = vi.fn(async () => new Uint8Array([9]).buffer as ArrayBuffer);
+    const textFetcher = vi.fn(
+      async () =>
+        `@font-face { src: url(https://fonts.gstatic.com/x.woff2) format('woff2'); }`,
+    );
+    const loader = createFontLoader({ manifest, fetcher, textFetcher });
+
+    // Three concurrent callers, one variable-font canonical slot — the CSS
+    // fetch and the binary fetch must each fire exactly once.
+    await Promise.all([
+      loader.ensureFontLoaded('Montserrat', 400, false),
+      loader.ensureFontLoaded('Montserrat', 700, false),
+      loader.ensureFontLoaded('Montserrat', 900, false),
+    ]);
+
+    expect(textFetcher).toHaveBeenCalledTimes(1);
+    expect(fetcher).toHaveBeenCalledTimes(1);
+  });
+
   it('destroy clears listeners (no further notifications)', async () => {
     const { createFontLoader } = await importLoader();
     const { BUILTIN_SAMPLE_MANIFEST } = await importManifest();
