@@ -274,25 +274,39 @@ describe('applyOpToLocalScene', () => {
     });
   });
 
-  describe('Group C — real-node overrides (out-of-scope)', () => {
-    const cases = [
-      { kind: 'applyAutoLayout', input: { nodeIds: ['a'], config: { direction: 'horizontal' } } },
-      { kind: 'removeAutoLayout', input: { nodeIds: ['a'] } },
-      { kind: 'toggleAutoLayout', input: { nodeIds: ['a'] } },
-      { kind: 'applyVariable', input: { nodeId: 'n1', variablePath: 'color.primary', variableSetId: 's1', target: { kind: 'fill', field: '0.color' } } },
-      { kind: 'clearVariableBinding', input: { nodeId: 'n1', target: { kind: 'fill', field: '0.color' } } },
-    ] as const;
+  describe('9a — updateComponent ghost (override)', () => {
+    it('updateComponent overrides the named component so the effective node reads the patch', () => {
+      const graph = createStandaloneSceneGraph();
+      const rect = createNode('rect', { transform: { x: 10, y: 10, width: 50, height: 50 } });
+      graph.addNode(rect);
+      const localScene = new LocalScene(graph);
 
-    it.each(cases)('$kind does not mutate LocalScene', (op) => {
-      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      applyOpToLocalScene(
+        { kind: 'updateComponent', input: { nodeId: rect.id, key: 'transform', patch: { x: 100 } } },
+        localScene,
+        graph,
+      );
+
+      expect(localScene.isOverridden(rect.id)).toBe(true);
+      const eff = localScene.getEffectiveNode(rect.id)!;
+      expect(eff.components.transform.x).toBe(100);
+      // Untouched fields survive the merge.
+      expect(eff.components.transform.y).toBe(10);
+      // Real node is never mutated.
+      expect(graph.getNode(rect.id)!.components.transform.x).toBe(10);
+    });
+
+    it('updateComponent no-ops on a missing node', () => {
       const graph = createStandaloneSceneGraph();
       const localScene = new LocalScene(graph);
 
-      applyOpToLocalScene(op as never, localScene, graph);
+      applyOpToLocalScene(
+        { kind: 'updateComponent', input: { nodeId: 'missing', key: 'transform', patch: { x: 1 } } },
+        localScene,
+        graph,
+      );
 
       expect(localScene.isEmpty()).toBe(true);
-      expect(warn).toHaveBeenCalled();
-      warn.mockRestore();
     });
   });
 

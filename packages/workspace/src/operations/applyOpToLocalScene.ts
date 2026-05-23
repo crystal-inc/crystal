@@ -1,5 +1,5 @@
 import { createNode, hasComponent, type BaseNode, type NodeType, type NodeComponents } from '@repo/engine/nodes';
-import { deepCloneSubtree, indexBetween, resolveDropPoint, type LocalScene, type SceneGraphLike } from '@repo/engine/scene';
+import { deepCloneSubtree, indexBetween, resolveDropPoint, type LocalScene, type LocalSceneComponentPatch, type SceneGraphLike } from '@repo/engine/scene';
 import type { TransformComponent } from '@repo/engine/nodes';
 import type { Operation } from './types';
 
@@ -195,6 +195,18 @@ export function applyOpToLocalScene(
     // duplicateNodes + wrapVariantInComponentSet are pure node-inserts whose
     // ghost previews land in Task 9; warn-grouped here for now so they compile.
 
+    // ── Group C: real-node overrides (component patch) ────────────────────
+
+    case 'updateComponent': {
+      // Patch a single component. `localScene.override` no-ops on unknown ids
+      // and never mutates the real scene — the merged view reads the patch.
+      localScene.override(op.input.nodeId, {
+        [op.input.key]: op.input.patch,
+      } as LocalSceneComponentPatch);
+      return;
+    }
+
+    // ── TEMP: remaining ops land in later 9b..9h groups ───────────────────
     case 'detachInstance':
     case 'applyAutoLayout':
     case 'removeAutoLayout':
@@ -203,7 +215,6 @@ export function applyOpToLocalScene(
     case 'clearVariableBinding':
     case 'removeNode':
     case 'reorderChildren':
-    case 'updateComponent':
     case 'insertCollectionItem':
     case 'updateCollectionItem':
     case 'removeCollectionItem':
