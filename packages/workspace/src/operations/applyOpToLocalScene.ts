@@ -200,6 +200,9 @@ export function applyOpToLocalScene(
     case 'applyVariable':
     case 'clearVariableBinding':
     case 'updateComponent':
+    case 'insertCollectionItem':
+    case 'updateCollectionItem':
+    case 'removeCollectionItem':
       console.warn('[applyOpToLocalScene] skipped out-of-scope op kind', op.kind);
       return;
 

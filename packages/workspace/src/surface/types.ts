@@ -32,6 +32,9 @@ import type {
   ClearBindingInput,
   ConvertNodeTypeInput,
   UpdateComponentInput,
+  InsertCollectionItemInput,
+  UpdateCollectionItemInput,
+  RemoveCollectionItemInput,
 } from '../operations';
 import type { UserId } from '@repo/workspace';
 
@@ -134,6 +137,9 @@ export interface WorkspaceActions {
   unwrapContainer(input: UnwrapContainerInput): Promise<OperationResult<{ childIds: NodeId[] }>>;
   convertNodeType(input: ConvertNodeTypeInput): Promise<OperationResult>;
   updateComponent(input: UpdateComponentInput): Promise<OperationResult>;
+  insertCollectionItem(input: InsertCollectionItemInput): Promise<OperationResult>;
+  updateCollectionItem(input: UpdateCollectionItemInput): Promise<OperationResult>;
+  removeCollectionItem(input: RemoveCollectionItemInput): Promise<OperationResult>;
   dispatch(op: Operation): Promise<OperationResult>;
 }
 
