@@ -225,4 +225,90 @@ describe('Font registry', () => {
     // the upper end).
     expect(getNearestRegistered('I', 500)?.weight).toBe(400);
   });
+
+  it('multi-subset: canonical + subset entries coexist under the same slot', async () => {
+    const {
+      registerFont,
+      getRegisteredAllSubsets,
+      getRegistered,
+    } = await importRegistry();
+    // Canonical bundled binary (no subset tag).
+    await registerFont('Inter', new Uint8Array([1]).buffer, { weight: 400 });
+    // Lazy-fetched latin-ext subset.
+    await registerFont('Inter', new Uint8Array([2]).buffer, {
+      weight: 400,
+      subsetTag: 'latin-ext',
+      unicodeRange: 'U+0100-017F',
+    });
+    const all = getRegisteredAllSubsets('Inter', 400, false);
+    expect(all).toHaveLength(2);
+    // Canonical (no subsetTag) is the back-compat default.
+    expect(getRegistered('Inter', 400, false)?.subsetTag).toBeUndefined();
+  });
+
+  it('getCoveringFont routes per codepoint: latin-ext subset wins over canonical for ą', async () => {
+    const { registerFont, getCoveringFont } = await importRegistry();
+    await registerFont('Inter', new Uint8Array([1]).buffer, { weight: 400 });
+    await registerFont('Inter', new Uint8Array([2]).buffer, {
+      weight: 400,
+      subsetTag: 'latin-ext',
+      unicodeRange: 'U+0100-017F',
+    });
+    // 'ą' = U+0105 — covered by latin-ext.
+    const winner = getCoveringFont('Inter', 400, false, 0x0105);
+    expect(winner?.subsetTag).toBe('latin-ext');
+    // 'A' = U+0041 — not covered by latin-ext → falls back to canonical.
+    const fallback = getCoveringFont('Inter', 400, false, 0x0041);
+    expect(fallback?.subsetTag).toBeUndefined();
+  });
+
+  it('getCoveringFont returns null when no entry exists for the family', async () => {
+    const { getCoveringFont } = await importRegistry();
+    expect(getCoveringFont('Unknown', 400, false, 0x0041)).toBeNull();
+  });
+
+  it('browser FontFace gets unicodeRange descriptor when subsetTag provided', async () => {
+    const { registerFont } = await importRegistry();
+    await registerFont('Inter', new Uint8Array([3]).buffer, {
+      weight: 400,
+      subsetTag: 'cyrillic',
+      unicodeRange: 'U+0400-04FF',
+    });
+    const lastCall = fontFaceCtor.mock.calls[fontFaceCtor.mock.calls.length - 1]!;
+    const descriptors = lastCall[2] as { unicodeRange?: string };
+    expect(descriptors.unicodeRange).toBe('U+0400-04FF');
+  });
+
+  it('re-registering the same subsetTag with different buffer tears down the previous entry', async () => {
+    const { registerFont, getRegisteredAllSubsets } = await importRegistry();
+    await registerFont('Inter', new Uint8Array([10]).buffer, { weight: 400 });
+    await registerFont('Inter', new Uint8Array([1]).buffer, {
+      weight: 400,
+      subsetTag: 'cyrillic',
+      unicodeRange: 'U+0400-04FF',
+    });
+    await registerFont('Inter', new Uint8Array([2]).buffer, {
+      weight: 400,
+      subsetTag: 'cyrillic',
+      unicodeRange: 'U+0400-04FF',
+    });
+    // Canonical + ONE cyrillic (the latest buffer), not two cyrillic entries.
+    const all = getRegisteredAllSubsets('Inter', 400, false);
+    const cyr = all.filter((e) => e.subsetTag === 'cyrillic');
+    expect(cyr).toHaveLength(1);
+    expect(all).toHaveLength(2);
+  });
+
+  it('getAllRegistered flattens canonical + subsets across all slots', async () => {
+    const { registerFont, getAllRegistered } = await importRegistry();
+    await registerFont('Inter', new Uint8Array([1]).buffer, { weight: 400 });
+    await registerFont('Inter', new Uint8Array([2]).buffer, {
+      weight: 400,
+      subsetTag: 'latin-ext',
+      unicodeRange: 'U+0100-017F',
+    });
+    await registerFont('Inter', new Uint8Array([3]).buffer, { weight: 700 });
+    // 2 entries at weight 400 + 1 at weight 700 = 3 total.
+    expect(getAllRegistered()).toHaveLength(3);
+  });
 });
