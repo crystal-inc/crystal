@@ -31,12 +31,17 @@ export class AtlasPage {
     this.pack = new ShelfPack(opts.width, opts.height);
   }
 
+  /**
+   * Pack a tile of (w, h) under the given id, or return the previously-cached
+   * bin if `id` was already packed. The cache hit does NOT re-validate (w, h) —
+   * callers must `unref` + repack when the dimensions for an id change.
+   */
   packOne(w: number, h: number, id: string): AtlasBin | null {
     const cached = this.bins.get(id);
     if (cached) return cached;
-    const bin = this.pack.packOne(w, h);
+    const bin = this.pack.packOne(w, h, id);
     if (bin === null) return null;
-    const result: AtlasBin = { id, x: bin.x, y: bin.y, w: bin.w, h: bin.h, lastFrame: 0 };
+    const result: AtlasBin = { id, x: bin.x, y: bin.y, w: bin.w, h: bin.h, lastFrame: -1 };
     this.bins.set(id, result);
     return result;
   }
@@ -47,9 +52,8 @@ export class AtlasPage {
   }
 
   unref(id: string): void {
-    const bin = this.bins.get(id);
-    if (!bin) return;
-    this.pack.unref({ x: bin.x, y: bin.y, w: bin.w, h: bin.h, id: 0, refcount: 1 } as never);
+    const internal = this.pack.getBin(id);
+    if (internal) this.pack.unref(internal);
     this.bins.delete(id);
   }
 
