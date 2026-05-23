@@ -29,11 +29,14 @@ export { ViewportManager } from './systems/ViewportManager';
 export { CursorManager } from './systems/CursorManager';
 export { ComponentSetResizer } from './systems/ComponentSetResizer';
 export { AutoLayoutSystem } from './systems/AutoLayoutSystem';
+export { TextAutoResizeSystem } from './systems/TextAutoResizeSystem';
 
 // Renderers
 export { BackgroundRenderer } from './rendering/BackgroundRenderer';
 export { NodeSyncRenderer } from './rendering/NodeSyncRenderer';
 export { SelectionRenderer } from './rendering/SelectionRenderer';
+export { HoverRenderer } from './rendering/HoverRenderer';
+export { ContainerLabelRenderer } from './rendering/ContainerLabelRenderer';
 export { MarqueeRenderer } from './rendering/MarqueeRenderer';
 export { CornerRadiusRenderer } from './rendering/CornerRadiusRenderer';
 export { PathEditRenderer } from './rendering/PathEditRenderer';
@@ -58,7 +61,7 @@ export { BaseShape, clearPatternCache } from './shapes/BaseShape';
 export { RectShape } from './shapes/RectShape';
 export { EllipseShape } from './shapes/EllipseShape';
 export { FrameShape } from './shapes/FrameShape';
-export { TextShape } from './shapes/TextShape';
+export { TextShape } from './shapes/text/TextShape';
 export { LineShape } from './shapes/LineShape';
 export { ArrowShape } from './shapes/ArrowShape';
 export { ImageShape } from './shapes/ImageShape';

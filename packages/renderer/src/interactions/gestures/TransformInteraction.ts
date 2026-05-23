@@ -11,7 +11,7 @@ import {
 } from '@repo/engine/geometry';
 import type { Point, HandlePosition, TransformSnapshot } from '@repo/engine/geometry';
 import { computeResizeSnap, getFreeEdges, getSnapTargets, SNAP_THRESHOLD } from '@repo/engine/snapping';
-import { hasComponent } from '@repo/engine/nodes';
+import { hasComponent, roundTransform } from '@repo/engine/nodes';
 import { getNodeAutoLayout } from '@repo/engine/layout';
 import type { EngineContext } from '../../core/EnginePlugin';
 import type { NodeTransformOverride } from '../../core/PresenceProvider';
@@ -317,13 +317,20 @@ export class TransformInteraction implements CanvasInteraction {
       }
     }
 
-    this.state.lastUpdates = updates;
+    // Round x/y/width/height in lastUpdates so the committed value matches what
+    // was displayed during the drag. Rotation is intentionally NOT rounded.
+    const roundedUpdates = new Map<string, Partial<TransformSnapshot>>();
+    for (const [id, partial] of updates) {
+      roundedUpdates.set(id, roundTransform(partial));
+    }
+    this.state.lastUpdates = roundedUpdates;
 
     // Write presence overrides (local x/y — subtract parent offset for selected
     // nodes whose updates are in world space; descendants' partials are already
-    // in local space so no offset math).
+    // in local space so no offset math). Round x/y/width/height so the live
+    // preview shows integer values matching the committed result.
     const overrides = new Map<string, NodeTransformOverride>();
-    for (const [id, partial] of updates) {
+    for (const [id, partial] of roundedUpdates) {
       const node = graph.getNode(id);
       if (!node) continue;
 
@@ -333,8 +340,8 @@ export class TransformInteraction implements CanvasInteraction {
         : { x: 0, y: 0 };
 
       const override: NodeTransformOverride = {};
-      if (partial.x !== undefined) override.x = partial.x - offset.x;
-      if (partial.y !== undefined) override.y = partial.y - offset.y;
+      if (partial.x !== undefined) override.x = Math.round(partial.x - offset.x);
+      if (partial.y !== undefined) override.y = Math.round(partial.y - offset.y);
       if (partial.width !== undefined) override.width = partial.width;
       if (partial.height !== undefined) override.height = partial.height;
       if (partial.rotation !== undefined) override.rotation = partial.rotation;
@@ -383,9 +390,16 @@ export class TransformInteraction implements CanvasInteraction {
               ? getParentWorldOffset(graph, node.parentId)
               : { x: 0, y: 0 };
 
+            // Round x/y AFTER the offset subtraction so the persisted local
+            // coordinates match the preview overlay's `Math.round(partial.x -
+            // offset.x)` exactly. With a fractional parent world offset
+            // (e.g. rotated ancestor), the rounded-pre-offset world value
+            // minus an integer offset doesn't necessarily round to itself
+            // post-subtraction — without this second round the user sees
+            // integer x/y during the drag but the commit lands fractional.
             state.updateComponent(id, 'transform', {
-              ...(partial.x !== undefined && { x: partial.x - offset.x }),
-              ...(partial.y !== undefined && { y: partial.y - offset.y }),
+              ...(partial.x !== undefined && { x: Math.round(partial.x - offset.x) }),
+              ...(partial.y !== undefined && { y: Math.round(partial.y - offset.y) }),
               ...(partial.width !== undefined && { width: partial.width }),
               ...(partial.height !== undefined && { height: partial.height }),
               ...(partial.rotation !== undefined && { rotation: partial.rotation }),
@@ -407,10 +421,23 @@ export class TransformInteraction implements CanvasInteraction {
                 state.updateComponent(id, 'children', { layout: { ...layout, ...patch } });
               }
             }
+
+            // Manual edge drag on a text node forces autoResize to 'fixed' —
+            // matches the rule that any manual dimension change locks the
+            // resize mode. Applies whenever the dimensions actually moved
+            // (width/height in the partial) and the node isn't already
+            // fixed. Lands inside the same atomic as the transform write so
+            // one undo step reverts both.
+            if (
+              hasComponent(node, 'text') &&
+              (partial.width !== undefined || partial.height !== undefined) &&
+              node.components.text.autoResize !== 'fixed'
+            ) {
+              state.updateComponent(id, 'text', { autoResize: 'fixed' });
+            }
           }
         });
       }
-      this.applyTextAutoResizeTransition();
     } finally {
       this.context.presence.setLocalPresence(null);
       this.cleanupState();
@@ -428,35 +455,6 @@ export class TransformInteraction implements CanvasInteraction {
     this.cleanupListeners();
     this.state = null;
     this.isActive = false;
-  }
-
-  private applyTextAutoResizeTransition(): void {
-    if (!this.state || this.state.mode === 'rotate') return;
-    const { handle, startNodes } = this.state;
-    if (!handle || startNodes.size !== 1) return;
-
-    const [nodeId] = firstEntry(startNodes);
-    const node = this.context.state.getGraph().getNode(nodeId);
-    if (!node || !hasComponent(node, 'text')) return;
-
-    const autoResize = node.components.text.autoResize;
-    const isSide = handle === 'e' || handle === 'w';
-
-    let newMode: 'width' | 'height' | 'fixed' | null = null;
-
-    if (autoResize === 'width' && isSide) {
-      newMode = 'height';
-    } else if (autoResize === 'height' && !isSide) {
-      newMode = 'fixed';
-    }
-
-    if (newMode) {
-      this.context.state.updateComponent(nodeId, 'text', { autoResize: newMode });
-      // Trigger dimension recalculation for auto modes
-      if (newMode !== 'fixed') {
-        this.context.textEditing?.resizeToFit(nodeId);
-      }
-    }
   }
 
   onHover(e: PointerEvent, canvasRect: DOMRect): void {

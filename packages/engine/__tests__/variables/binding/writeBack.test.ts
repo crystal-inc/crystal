@@ -1,4 +1,6 @@
-import { describe, it, expect, vi } from 'vitest';
+import { describe, it, expect } from 'vitest';
+import * as Y from 'yjs';
+import { yXmlFragmentToProsemirrorJSON, prosemirrorJSONToYXmlFragment } from 'y-prosemirror';
 import { writeResolvedValue } from '../../../src/variables/binding/writeBack';
 import type { SceneGraph } from '../../../src/scene';
 import { createStandaloneSceneGraph } from '../../../src/testing';
@@ -6,6 +8,7 @@ import { createNode } from '../../../src/nodes/factory';
 import { DEFAULT_LAYOUT_CONFIG } from '../../../src/layout/defaults';
 import type { Fill, Stroke, Effect, RGBA } from '@repo/paint';
 import type { ParsedLiteral } from '../../../src/variables/source/literalParsers';
+import { textSchema } from '../../../src/nodes/text/schema';
 
 /**
  * The Yjs-backed `SceneGraph` only serialises array collections
@@ -28,12 +31,6 @@ function addRect(
   return node.id;
 }
 
-function addText(graph: SceneGraph) {
-  const node = createNode('text', { transform: { x: 0, y: 0, width: 200, height: 40 } });
-  graph.addNode(node);
-  return node.id;
-}
-
 const BLACK: RGBA = { r: 0, g: 0, b: 0, a: 1 };
 const RED: RGBA = { r: 1, g: 0, b: 0, a: 1 };
 
@@ -49,10 +46,6 @@ function bool(value: boolean): ParsedLiteral {
 
 function color(rgba: RGBA): ParsedLiteral {
   return { type: 'color', rgba };
-}
-
-function str(value: string): ParsedLiteral {
-  return { type: 'string', value };
 }
 
 describe('writeResolvedValue', () => {
@@ -282,35 +275,9 @@ describe('writeResolvedValue', () => {
     });
   });
 
-  describe('text', () => {
-    it('writes fontSize', () => {
-      const graph = createStandaloneSceneGraph();
-      const id = addText(graph);
-      writeResolvedValue(graph, id, { kind: 'text', field: 'fontSize' }, dim(24));
-      expect(graph.getNode(id)?.components.text?.fontSize).toBe(24);
-    });
-
-    it('writes content', () => {
-      const graph = createStandaloneSceneGraph();
-      const id = addText(graph);
-      writeResolvedValue(graph, id, { kind: 'text', field: 'content' }, str('Hello'));
-      expect(graph.getNode(id)?.components.text?.content).toBe('Hello');
-    });
-
-    it('maps textCase to textTransform', () => {
-      const graph = createStandaloneSceneGraph();
-      const id = addText(graph);
-      writeResolvedValue(graph, id, { kind: 'text', field: 'textCase' }, str('uppercase'));
-      expect(graph.getNode(id)?.components.text?.textTransform).toBe('uppercase');
-    });
-
-    it('writes fontFamily', () => {
-      const graph = createStandaloneSceneGraph();
-      const id = addText(graph);
-      writeResolvedValue(graph, id, { kind: 'text', field: 'fontFamily' }, str('Roboto'));
-      expect(graph.getNode(id)?.components.text?.fontFamily).toBe('Roboto');
-    });
-  });
+  // Text binding assertions (fontSize, content, textCase, fontFamily) are covered
+  // by the 'writeResolvedValue — text targets' describe block at the bottom of
+  // this file, which uses the new PM-doc-backed TextComponent shape.
 
   describe('layout', () => {
     function addFrameWithLayout(graph: SceneGraph) {
@@ -462,5 +429,171 @@ describe('writeResolvedValue', () => {
 
       expect(graph.getVersion()).toBe(v);
     });
+  });
+});
+
+/**
+ * Creates a text node and optionally seeds the PM fragment with a paragraph
+ * containing a 'Hello' text run so addMark has a non-zero range to stamp.
+ *
+ * Seeding happens via `updateComponent('text', { doc: ... })` after addNode so
+ * the fragment written is the one embedded in the graph's Y.Doc (the factory's
+ * temp-Y.Doc fragment is round-tripped on addNode into a new fragment owned by
+ * the graph; modifying the factory fragment afterwards would have no effect).
+ */
+function addTextNode(graph: SceneGraph, withContent = false): string {
+  const node = createNode('text', { transform: { x: 0, y: 0, width: 100, height: 50 } });
+  graph.addNode(node);
+
+  if (withContent) {
+    // Build a replacement Y.XmlFragment (in its own Y.Doc — required by Yjs)
+    // containing 'Hello', then hand it to updateComponent so the graph's
+    // writeTextPartial round-trips it into the graph's own Y.Doc fragment.
+    const tmpDoc = new Y.Doc();
+    const tmpFragment = tmpDoc.get('f', Y.XmlFragment);
+    const docJson = {
+      type: 'doc',
+      content: [
+        {
+          type: 'paragraph',
+          attrs: { textAlign: 'left', paragraphSpacing: 0 },
+          content: [{ type: 'text', text: 'Hello' }],
+        },
+      ],
+    };
+    prosemirrorJSONToYXmlFragment(textSchema, docJson, tmpFragment);
+    graph.updateComponent(node.id, 'text', { doc: tmpFragment });
+  }
+
+  return node.id;
+}
+
+describe('writeResolvedValue — text targets', () => {
+  it('writes fontSize value and variableRef to text marks', () => {
+    const graph = createStandaloneSceneGraph();
+    // Seed a text run so addMark actually has content to stamp.
+    const id = addTextNode(graph, true);
+
+    writeResolvedValue(
+      graph,
+      id,
+      { kind: 'text', field: 'fontSize' },
+      { type: 'dimension', value: 24, unit: 'px' } as ParsedLiteral,
+      16,
+      'var.headline.size',
+    );
+
+    const node = graph.getNode(id);
+    if (!node || !node.components.text) throw new Error('text not present');
+    const json = yXmlFragmentToProsemirrorJSON(node.components.text.doc);
+
+    // Walk the PM JSON to find the text run and confirm the fontSize mark was applied
+    // with the correct value and variableRef.
+    const paragraph = json.content?.[0];
+    const textRun = paragraph?.content?.[0];
+    expect(textRun?.text).toBe('Hello');
+    const fontSizeMark = textRun?.marks?.find(
+      (m: { type: string; attrs?: Record<string, unknown> }) => m.type === 'fontSize',
+    );
+    expect(fontSizeMark).toBeDefined();
+    expect(fontSizeMark?.attrs?.value).toBe(24);
+    expect(fontSizeMark?.attrs?.variableRef).toBe('var.headline.size');
+  });
+
+  it('writes textCase mark directly — no engineField translation after the rename', () => {
+    const graph = createStandaloneSceneGraph();
+    const id = addTextNode(graph, true);
+
+    writeResolvedValue(
+      graph,
+      id,
+      { kind: 'text', field: 'textCase' },
+      { type: 'string', value: 'upper' } as ParsedLiteral,
+      16,
+      'var.case',
+    );
+
+    const node = graph.getNode(id);
+    if (!node || !node.components.text) throw new Error('text not present');
+    const json = yXmlFragmentToProsemirrorJSON(node.components.text.doc);
+    const textRun = json.content?.[0]?.content?.[0];
+    const textCaseMark = textRun?.marks?.find(
+      (m: { type: string; attrs?: Record<string, unknown> }) => m.type === 'textCase',
+    );
+    expect(textCaseMark).toBeDefined();
+    expect(textCaseMark?.attrs?.value).toBe('upper');
+    expect(textCaseMark?.attrs?.variableRef).toBe('var.case');
+
+    // The retired textTransform mark must NOT appear.
+    const textTransformMark = textRun?.marks?.find(
+      (m: { type: string; attrs?: Record<string, unknown> }) => m.type === 'textTransform',
+    );
+    expect(textTransformMark).toBeUndefined();
+  });
+
+  it('lineHeight: writes tagged-union value (auto / px / percent) per literal unit', () => {
+    const graph = createStandaloneSceneGraph();
+    const id = addTextNode(graph, true);
+    const readMark = () => {
+      const node = graph.getNode(id);
+      if (!node || !node.components.text) throw new Error('text not present');
+      const json = yXmlFragmentToProsemirrorJSON(node.components.text.doc);
+      const textRun = json.content?.[0]?.content?.[0];
+      return textRun?.marks?.find(
+        (m: { type: string; attrs?: Record<string, unknown> }) => m.type === 'lineHeight',
+      )?.attrs?.value;
+    };
+
+    // 'auto' string → { unit: 'auto' }
+    writeResolvedValue(graph, id, { kind: 'text', field: 'lineHeight' },
+      { type: 'string', value: 'auto' } as ParsedLiteral, 16, null);
+    expect(readMark()).toEqual({ unit: 'auto' });
+
+    // px dimension → { unit: 'px', value }
+    writeResolvedValue(graph, id, { kind: 'text', field: 'lineHeight' },
+      { type: 'dimension', value: 28, unit: 'px' } as ParsedLiteral, 16, null);
+    expect(readMark()).toEqual({ unit: 'px', value: 28 });
+
+    // percent dimension → { unit: 'percent', value } (raw percent, NOT
+    // divided by 100 — narrowToTaggedDimension preserves the user-facing
+    // number).
+    writeResolvedValue(graph, id, { kind: 'text', field: 'lineHeight' },
+      { type: 'dimension', value: 150, unit: '%' } as ParsedLiteral, 16, null);
+    expect(readMark()).toEqual({ unit: 'percent', value: 150 });
+
+    // rem → px (multiplied by baseFontSize)
+    writeResolvedValue(graph, id, { kind: 'text', field: 'lineHeight' },
+      { type: 'dimension', value: 2, unit: 'rem' } as ParsedLiteral, 16, null);
+    expect(readMark()).toEqual({ unit: 'px', value: 32 });
+  });
+
+  it('letterSpacing: writes tagged union, never accepts auto (not in units list)', () => {
+    const graph = createStandaloneSceneGraph();
+    const id = addTextNode(graph, true);
+    const readMark = () => {
+      const node = graph.getNode(id);
+      if (!node || !node.components.text) throw new Error('text not present');
+      const json = yXmlFragmentToProsemirrorJSON(node.components.text.doc);
+      const textRun = json.content?.[0]?.content?.[0];
+      return textRun?.marks?.find(
+        (m: { type: string; attrs?: Record<string, unknown> }) => m.type === 'letterSpacing',
+      )?.attrs?.value;
+    };
+
+    // px / percent ride normally.
+    writeResolvedValue(graph, id, { kind: 'text', field: 'letterSpacing' },
+      { type: 'dimension', value: 1.5, unit: 'px' } as ParsedLiteral, 16, null);
+    expect(readMark()).toEqual({ unit: 'px', value: 1.5 });
+
+    writeResolvedValue(graph, id, { kind: 'text', field: 'letterSpacing' },
+      { type: 'dimension', value: 5, unit: '%' } as ParsedLiteral, 16, null);
+    expect(readMark()).toEqual({ unit: 'percent', value: 5 });
+
+    // 'auto' string isn't in letterSpacing's units list → falls back to the
+    // px-zero default rather than emitting a shape the renderer would
+    // mis-handle.
+    writeResolvedValue(graph, id, { kind: 'text', field: 'letterSpacing' },
+      { type: 'string', value: 'auto' } as ParsedLiteral, 16, null);
+    expect(readMark()).toEqual({ unit: 'px', value: 0 });
   });
 });

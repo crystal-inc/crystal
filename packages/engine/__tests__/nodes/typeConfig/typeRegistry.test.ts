@@ -46,4 +46,18 @@ describe('NODE_TYPE_CONFIG', () => {
   it('path uses path geometry', () => {
     expect(NODE_TYPE_CONFIG.path.geometry.primitive).toBe('path');
   });
+
+  it('frame uses body-when-empty hover behavior', () => {
+    expect(NODE_TYPE_CONFIG.frame.parenting.hoverBehavior).toBe('body-when-empty');
+  });
+
+  it('section uses label-only hover behavior', () => {
+    expect(NODE_TYPE_CONFIG.section.parenting.hoverBehavior).toBe('label-only');
+  });
+
+  it('non-container types default to body hover behavior', () => {
+    for (const type of ['rect', 'ellipse', 'text', 'line', 'arrow', 'image', 'path', 'slice'] as const) {
+      expect(NODE_TYPE_CONFIG[type].parenting.hoverBehavior).toBe('body');
+    }
+  });
 });

@@ -37,8 +37,13 @@
     "expr-eval": "^2",
     "jittered-fractional-indexing": "^1.0.1",
     "polyclip-ts": "^0.16.8",
+    "prosemirror-commands": "catalog:prosemirror",
+    "prosemirror-model": "catalog:prosemirror",
+    "prosemirror-schema-list": "catalog:prosemirror",
+    "prosemirror-state": "catalog:prosemirror",
     "svgpath": "^2.6.0",
     "svgson": "^5.3.1",
+    "y-prosemirror": "catalog:prosemirror",
     "yjs": "^13.6.30"
   }
 }

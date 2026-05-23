@@ -153,7 +153,7 @@ function walkOne(node: INode, ctx: WalkContext): BaseNode[] | null {
       // style.textAnchor, ... } })` here once the renderer has a TextShape
       // consuming `TextComponent` natively (PixiJS Text / BitmapText) plus
       // an async font registry (Google Fonts loader, Inter fallback while a
-      // missing family loads — mirrors Figma's behaviour). Style fields are
+      // missing family loads — standard design-tool behaviour). Style fields are
       // already piped through `resolveStyle` / `parseFontFamily`, so the
       // future body is purely structural: read `style.*`, build the node.
       ctx.report.add('text');

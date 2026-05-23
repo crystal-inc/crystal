@@ -20,7 +20,7 @@
  *   the undo stack.
  */
 import { getParentWorldOffset, getNodeVisualBounds, screenDistanceToWorld, type Bounds, type Point } from '@repo/engine/geometry';
-import { hitTest, findDropTargetContainer, resolveComponentHitTarget, type SceneGraphLike } from '@repo/engine/scene';
+import { hitTest, findDropTargetContainer, findClickTarget, type SceneGraphLike } from '@repo/engine/scene';
 import { hasComponent, type TransformComponent } from '@repo/engine/nodes';
 import { maybeAbsorbAfterPlace } from '@repo/engine/operations';
 import type { LayoutConfig } from '@repo/engine/layout';
@@ -502,16 +502,15 @@ export class NodeDragInteraction implements CanvasInteraction {
   ): string | null {
     const { selectedIds } = state.getSelection();
 
-    // 1. Raw hit already selected → drag it
-    // 2. Selected ancestor → drag ancestor (e.g. ComponentSet from layers)
-    // 3. Otherwise → bubble up to variant
-    let nodeId: string;
-    if (selectedIds.has(rawHitId)) {
-      nodeId = rawHitId;
-    } else {
-      const selectedAncestor = graph.getAncestors(rawHitId).find((a) => selectedIds.has(a.id));
-      nodeId = selectedAncestor ? selectedAncestor.id : resolveComponentHitTarget(graph, rawHitId);
-    }
+    // An already-selected node is grabbable from anywhere inside its bounds —
+    // gives the user an obvious "drag the thing I just selected" affordance.
+    // This also covers the case where a top-level frame is selected via its
+    // label: the next pointerdown on its body grabs the frame for drag.
+    const nodeId: string | null = selectedIds.has(rawHitId)
+      ? rawHitId
+      : findClickTarget(graph, rawHitId, selectedIds);
+
+    if (!nodeId) return null;
 
     if (e.shiftKey) {
       state.toggleSelect(nodeId);

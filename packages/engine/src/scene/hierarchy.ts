@@ -1,8 +1,10 @@
 import type { SceneGraphLike } from "./SceneGraphLike";
+import type { BaseNode, NodeId } from '../nodes/types';
 import type { Bounds } from '../geometry/types';
 import { hasComponent } from '../nodes/guards';
 import { canAcceptChildInGraph, getParentingConfig, isInertContainer } from '../nodes/typeConfig';
 import { overlapsFrame } from '../geometry/bounds';
+import { getParentWorldOffset } from '../geometry/worldTransform';
 
 /**
  * Returns the deepest frame whose bounds contain the given world-space point.
@@ -52,6 +54,33 @@ export function findFrameAtPoint(
     if (hit) return hit;
   }
   return null;
+}
+
+/**
+ * Resolve a world-space drop point into `(parentId, localX, localY)`:
+ *
+ *  1. Locate the deepest frame containing the point via `findFrameAtPoint`.
+ *  2. Apply `parentPredicate` to that frame (e.g. skip ComponentSets) —
+ *     a `false` result falls back to root.
+ *  3. Subtract the parent's world offset so coordinates land in local space.
+ *
+ * Pure read — does NOT mutate the graph or insert anything. Shared by the
+ * real `insertAtWorldPoint` (which inserts the node after this resolves)
+ * and the LocalScene preview interpreter (which only needs the resolved
+ * coordinates to position a ghost).
+ */
+export function resolveDropPoint(
+  graph: SceneGraphLike,
+  worldX: number,
+  worldY: number,
+  parentPredicate?: (parent: BaseNode) => boolean,
+): { parentId: string | null; localX: number; localY: number } {
+  const rawFrameId = findFrameAtPoint(graph, worldX, worldY);
+  const rawFrame = rawFrameId ? graph.getNode(rawFrameId) : null;
+  const accept = rawFrame ? (parentPredicate?.(rawFrame) ?? true) : false;
+  const parentId = accept ? rawFrameId : null;
+  const offset = getParentWorldOffset(graph, parentId);
+  return { parentId, localX: worldX - offset.x, localY: worldY - offset.y };
 }
 
 /**
@@ -112,4 +141,30 @@ export function findDropTargetContainer(
     if (result) return result;
   }
   return null;
+}
+
+/**
+ * Filter `ids` down to the "top-level" subset — those whose `parentId` is
+ * either null (document root) or NOT also in the input set.
+ *
+ * Used by multi-target operations (auto-layout wrap, createComponent, future
+ * group/wrap variants) to drop descendants of selected ancestors so the op
+ * acts only on the outermost nodes of the selection. Without this, a
+ * selection that spans a parent AND its child would wrap the child twice
+ * (once inside its parent, once as a sibling — bug class the helper exists
+ * to prevent).
+ *
+ * Pure graph traversal — no rendering, no selection-store, no UI concept;
+ * lives in engine so any package can rely on it. Empty input → empty output.
+ */
+export function filterToTopLevel(
+  graph: SceneGraphLike,
+  ids: Iterable<NodeId>,
+): NodeId[] {
+  const set = new Set(ids);
+  return [...set].filter((id) => {
+    const node = graph.getNode(id);
+    if (!node || !node.parentId) return true;
+    return !set.has(node.parentId as NodeId);
+  });
 }

@@ -44,7 +44,6 @@ export class DirtyTracker {
   private lastEditingCursorPos = 0;
   private lastEditingSelStart: number | null = null;
   private lastEditingSelEnd: number | null = null;
-  private lastEditingCursorVisible = true;
   private lastVariableVersion = 0;
   private lastLocalPresence: GesturePresence | null = null;
   private lastRemotePresences: ReadonlyMap<number, GesturePresence> | null = null;
@@ -134,8 +133,7 @@ export class DirtyTracker {
       editing.nodeId !== this.lastEditingNodeId ||
       editing.cursorPos !== this.lastEditingCursorPos ||
       editing.selectionStart !== this.lastEditingSelStart ||
-      editing.selectionEnd !== this.lastEditingSelEnd ||
-      editing.cursorVisible !== this.lastEditingCursorVisible
+      editing.selectionEnd !== this.lastEditingSelEnd
     ) {
       this._editing = true;
       if (editing.nodeId) this._nodes.add(editing.nodeId);
@@ -146,7 +144,6 @@ export class DirtyTracker {
       this.lastEditingCursorPos = editing.cursorPos;
       this.lastEditingSelStart = editing.selectionStart;
       this.lastEditingSelEnd = editing.selectionEnd;
-      this.lastEditingCursorVisible = editing.cursorVisible;
     }
 
     const varStore = this.state.getVariableStore?.();
@@ -245,7 +242,6 @@ export class DirtyTracker {
     this.lastEditingCursorPos = editing.cursorPos;
     this.lastEditingSelStart = editing.selectionStart;
     this.lastEditingSelEnd = editing.selectionEnd;
-    this.lastEditingCursorVisible = editing.cursorVisible;
     const varStore = this.state.getVariableStore?.();
     if (varStore) {
       this.lastVariableVersion = varStore.getVersion();

@@ -1,11 +1,11 @@
-import type { ToggleAutoLayoutInput, OperationResult } from '@repo/workspace/surface';
+import type { ToggleAutoLayoutInput, OperationResult } from '@repo/workspace/operations';
 import type { NodeId } from '@repo/engine/nodes';
 import { hasComponent } from '@repo/engine/nodes';
+import { filterToTopLevel } from '@repo/engine/scene';
 import { requireGraph } from '@/features/editor/core/stores/scene';
 import { getCurrentDoc } from '@/features/editor/core/engine/currentDoc';
 import { _applyAutoLayout } from './applyAutoLayout';
 import { _removeAutoLayout } from './removeAutoLayout';
-import { filterToTopLevel } from './_topLevel';
 
 /**
  * Internal logic for toggleAutoLayout — pure work, no atomic boundary.

@@ -75,15 +75,19 @@ jobs:
               fetch origin main
           git checkout "$FULL_SHA"
 
-      - name: Compose commit list between old and new SHA
+      - name: Compose PR list between old and new SHA
         id: changelog
         env:
           OLD: ${{ steps.old-sha.outputs.sha }}
           NEW: ${{ env.FULL_SHA }}
+          SOURCE_REPO: ${{ vars.GLAZE_AI_REPO_NAME }}
         run: |
           cd .private/glaze-ai
-          if log=$(git log --pretty=format:'- %h %s' "$OLD..$NEW" 2>/dev/null) && [ -n "$log" ]; then
-            :
+          if subjects=$(git log --pretty=format:'%s' "$OLD..$NEW" 2>/dev/null) && [ -n "$subjects" ]; then
+            log=$(echo "$subjects" | sed -nE "s|.*\(#([0-9]+)\)[[:space:]]*\$|- ${SOURCE_REPO}#\1|p")
+            if [ -z "$log" ]; then
+              log="_(no PR-tagged commits in range — see compare link above)_"
+            fi
           else
             log="_(commit list unavailable — pre-bump pointer not reachable from new tip)_"
           fi
@@ -127,7 +131,7 @@ jobs:
           body: |
             **${{ steps.old-sha.outputs.short }} → ${{ env.SHORT_SHA }}** · [view diff](https://github.com/${{ vars.GLAZE_AI_REPO_NAME }}/compare/${{ steps.old-sha.outputs.sha }}...${{ env.FULL_SHA }})
 
-            ### Included commits
+            ### Included PRs
 
             ${{ steps.changelog.outputs.list }}
 

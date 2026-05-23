@@ -31,15 +31,19 @@ src/
 ├── features/
 │   ├── editor/
 │   │   ├── core/                   — ALL shared logic, state, infrastructure (no UI)
-│   │   │   ├── workspace/          — WorkspaceDoc integration
+│   │   │   ├── workspace/          — WorkspaceDoc integration + canvas-engine lifecycle
 │   │   │   │   ├── WorkspaceDocContext.tsx   — React context + useWorkspaceDoc / useVariableStore (reactive node access goes through the scene-store shim's useSceneNode)
 │   │   │   │   ├── useBootstrapWorkspace.ts  — WorkspaceDoc.open() + scene shim wiring
+│   │   │   │   ├── useCanvasEngine.ts        — PixiJS engine init + preview consumer wiring + ResizeObserver viewport-size tracking; mount ONCE at canvas root
 │   │   │   │   ├── useUndo.ts                — reactive undo state + selection sidecar
-│   │   │   │   └── useUndoKeyboard.ts        — Cmd+Z / Cmd+Shift+Z / Cmd+Y
+│   │   │   │   ├── useUndoKeyboard.ts        — Cmd+Z / Cmd+Shift+Z / Cmd+Y
+│   │   │   │   └── useDuplicateKeyboard.ts   — Cmd+D
+│   │   │   ├── preview/            — LocalScene overlay consumer
+│   │   │   │   └── installPreviewConsumer.ts — generic preview subscriber (parameterized `keyPattern`); translates incoming `Operation`s into LocalScene ghosts via `applyOpToLocalScene`, soft-dismisses on selection change, cascades real-node removal
 │   │   │   ├── stores/             — session-local Zustand stores (per-user, transient)
 │   │   │   │   ├── scene.ts        — thin reactive shim over the active page's SceneGraph
 │   │   │   │   ├── selection.ts    — selectedIds, hoveredId, editingPathId, dropTargetFrameId
-│   │   │   │   ├── editing.ts      — text editing caret + selection range
+│   │   │   │   ├── editing.ts      — text editing: nodeId + PM cursorPos + selection range (driven by EditorMount.dispatchTransaction)
 │   │   │   │   ├── tools.ts        — activeTool, activeSubTools, pendingImage
 │   │   │   │   ├── viewport.ts     — pan/zoom (persisted to localStorage)
 │   │   │   │   ├── frameLock.ts    — escape/enter locks for drag reparenting
@@ -50,7 +54,12 @@ src/
 │   │   │   │   ├── usePage.ts      — page CRUD via doc.atomic
 │   │   │   │   ├── useEditing.ts   — text-editing state hooks
 │   │   │   │   └── useWorkspace.ts — workspace + cross-workspace index
-│   │   │   ├── operations/         — pure surface ops (typed input + OperationResult envelope, no UI state reads)
+│   │   │   ├── operations/         — pure surface ops (typed *Input + OperationResult envelope, no UI state reads)
+│   │   │   │   ↳ canonical types (`Operation`, 16 `*Input`, `OperationResult`)
+│   │   │   │     live in `@repo/workspace/operations` — these files implement
+│   │   │   │     the `WorkspaceActions` interface 1:1 (a typecheck test in
+│   │   │   │     __tests__/editor/core/operations/index.types.test.ts asserts
+│   │   │   │     this barrel structurally matches the contract)
 │   │   │   │   ├── insertNode.ts                — pure (parentId, node)
 │   │   │   │   ├── insertNodeAtPoint.ts         — coord-based parent finder (drag-drop/paste/click)
 │   │   │   │   ├── createPresetFrame.ts         — preset → frame at explicit position
@@ -59,6 +68,9 @@ src/
 │   │   │   │   ├── removeAutoLayout.ts          — multi REMOVE: strips layout + layoutChild on every input frame that has layout
 │   │   │   │   ├── toggleAutoLayout.ts          — thin dispatcher: per-node, hasLayout → removeAutoLayout, else → applyAutoLayout
 │   │   │   │   ├── convertNodeType.ts (multi-target)
+│   │   │   │   ├── duplicateNodes.ts            — index-aligned slot output (null for missing sources) wrapped in 'Duplicate' atomic
+│   │   │   │   ├── moveSelection.ts, renameSelection.ts — anchored multi-selection ops (canonical surface entry)
+│   │   │   │   ├── alignSelection.ts, distributeSelection.ts — geometric multi-arrange
 │   │   │   │   ├── locks.ts
 │   │   │   │   ├── component-nodes/       — createComponent, addVariant, createInstance, detachInstance
 │   │   │   │   ├── variables/             — bind/unbind, apply
@@ -80,12 +92,12 @@ src/
 │   │   │   └── fonts/              — font loading + caching
 │   │   │
 │   │   ├── ui/                     — compound component families (zero domain logic)
-│   │   │   ├── editor/             — Editor.Provider, Shell, TopBar, Content, Canvas + canvas/canvas-context-menu/ (compound: Root, Trigger, Content, WrapInFrameItem, ConvertToSectionItem, ConvertToFrameItem, UngroupItem)
+│   │   │   ├── editor/             — Editor.Provider, Shell, TopBar, Content, Canvas + canvas/canvas-context-menu/ (compound: Root, Trigger, Content, WrapInFrameItem, ConvertToSectionItem, ConvertToFrameItem, UngroupItem) + hooks/useImageDragDetection.ts (depth-counting drag-over state for image files)
 │   │   │   ├── shared/             — nodeTypeIcons.ts (NODE_TYPE_ICONS — single source of truth for per-type Lucide icons)
 │   │   │   ├── toolbar/            — Toolbar.Provider, Bar, Group, Button, Menu, Separator + tools/ + triggers/
 │   │   │   ├── panel/              — Panel.Provider, Root, Header, Body, Tabs, Tab
 │   │   │   ├── layers/             — Layers.Provider, Tree, Row, DragRow, Pages
-│   │   │   └── properties/         — Properties.Section, Grid, Stack, Row + sections/ + color/ + fonts/ + inputs/
+│   │   │   └── properties/         — Properties.Section, Grid, Stack, Row + sections/ (incl. sections/text/ — MixedNumberInput, LineHeightInput, LetterSpacingInput) + color/ + fonts/ + inputs/
 │   │   │
 │   │   └── templates/              — layout compositions (one per UI style)
 │   │       └── primary/            — Layout + Toolbar + LayersPanel + PropertiesPanel (default)
@@ -96,6 +108,23 @@ src/
 │   │   ├── modes/                  — mode management modal
 │   │   ├── mode-switcher/          — persistent bar above canvas
 │   │   └── shared/                 — hooks, components, domain helpers, operations used by all of the above
+│   │
+│   ├── text-editor/                — in-canvas ProseMirror editor + keymap + active-context singleton
+│   │   ├── editMode.ts             — Zustand store: mount/unmount the PM editor, wire activeContext
+│   │   ├── EditorMount.ts          — builds the EditorView, pushes PM cursor + selection into useEditingStore
+│   │   ├── keymap.ts               — Cmd+B/I/U/Shift+X (bold/italic/underline/strike) + Cmd+L/E/R/Shift+J (left/center/right/justify) + list ops
+│   │   ├── activeContext.ts        — module-level { view, fragment } singleton — non-serializable PM handles, off Zustand
+│   │   ├── storedMarks.ts          — preset → initial PM storedMarks
+│   │   ├── yUndoBridge.ts          — PM plugin: stamps relative cursor on doc.undo stack items
+│   │   └── TextEditorOverlay.tsx   — host div under the canvas that PM mounts into
+│   │
+│   ├── workspace-surface/          — `WorkspaceSurface` runtime implementation
+│   │   ├── surface.ts              — `createWorkspaceSurface(doc, presence, signal)` — composes events + reads + awareness + actions + controls + transact
+│   │   ├── awareness.ts            — `PresenceProvider` → `WorkspaceAwareness`
+│   │   ├── controls.ts             — `focusBounds` (viewport animateTo over world bounds)
+│   │   ├── events/                 — per-domain AsyncIterable factories (scene, selection, viewport, tool, page, variables, awareness)
+│   │   ├── reads/                  — per-domain async snapshot getters (scene, selection, viewport, tool, page, variables, workspace, theme)
+│   │   └── internal/asyncStream.ts — shared `makeStream` helper that adapts callback-style subscriptions into AsyncIterables; used by every event factory
 │   │
 │   ├── figma-import/               — .fig file parser → WorkspaceDoc construction
 │   └── workspace-picker/           — multi-workspace landing UI (WorkspaceIndex)
@@ -223,11 +252,23 @@ Right-clicking a single section opens the canvas context menu with **Wrap in fra
 
 Property panel sections for a selected section: `transform`, `fill`, `appearance` (defined in `core/constants/elementSections.ts`).
 
-Figma import: `'SECTION'` maps to internal `'section'`. A section nested in a non-section Figma parent is promoted to the document root with absolute coordinates preserved. A section nested inside another section stays nested. `'SECTION_OVERLAY'` (undocumented Figma internal type) maps to `'frame'`.
+.fig import: `'SECTION'` maps to internal `'section'`. A section nested in a non-section parent is promoted to the document root with absolute coordinates preserved. A section nested inside another section stays nested. `'SECTION_OVERLAY'` (undocumented source-format internal type) maps to `'frame'`.
 
 ## Slice tool
 
 The frame tool has a `slice` sub-tool (`S` shortcut) that draws a marker-only node — a screen-stable dashed outline used for designating export regions. Slice is `rootOnly` in the engine's `NODE_TYPE_CONFIG`, so the layers-panel drag controller, `CreationHandler`, and figma-import all refuse to parent it under anything other than the document root. Its interior is click-transparent (engine `getHitTestConfig` → `outlineOnly`), so a click inside the slice falls through to the node underneath — unless the slice is already selected, in which case the full bounds become hittable so the user can drag the slice from its interior.
+
+## Preview overlay (LocalScene consumer)
+
+`core/preview/installPreviewConsumer.ts` is the apps/web subscriber that turns presence-keyed `Operation` payloads into `LocalScene` ghosts on the canvas. The hook chain that wires it:
+
+1. `useCanvasEngine(containerRef)` (in `core/workspace/`) mounts the PixiJS engine, then on every active-page change calls `installPreviewConsumer({ presence, sceneGraph, localScene, signal, keyPattern })`.
+2. `keyPattern` is supplied by the caller (`'ai/preview/*'` today — the only producer is `@repo/ai/bridge`); the consumer itself is producer-agnostic.
+3. For each valid payload, the consumer re-enables `LocalScene`, clears prior ghosts, and dispatches every `Operation` through `applyOpToLocalScene` (from `@repo/workspace/operations`). Malformed payloads (`null`, missing `ops`, non-array) are dropped BEFORE touching `LocalScene` so a stray status push never nukes a live preview.
+4. Selection change → `localScene.setEnabled(false)` (Copilot-style soft dismiss; state preserved, renderer ignores overlay until a new payload re-enables).
+5. `subscribeStructure(({ removed }))` → `localScene.handleRealNodeRemoved(id)` per removed real id (cleanup cascade).
+
+Producers (today AI bridge; future drag previews, color hovers, wrap-this-selection overlays) write keyed presence payloads of shape `{ experimentId?: string; ops: Operation[] }`; the consumer + renderer handle everything else.
 
 ## Canvas context menu
 
@@ -241,6 +282,56 @@ The frame tool has a `slice` sub-tool (`S` shortcut) that draws a marker-only no
 When no action is eligible, the right-click is intercepted in the capture phase (`Trigger`'s `onContextMenuCapture`) so the empty menu never opens.
 
 **Keyboard:** `Cmd/Ctrl+Backspace` triggers `unwrapContainerFromSelection()` — the same wrapper the context menu calls. Same multi-selection semantics.
+
+## Text editing
+
+`features/text-editor/` owns the in-canvas ProseMirror integration. Double-clicking a text node calls `useTextEditMode.mount(...)`, which builds a hidden contenteditable `EditorView` over the canvas and wires it to the node's `Y.XmlFragment` via `ySyncPlugin`. PixiJS paints the visible glyphs from `TextShape`; the PM DOM stays transparent and only handles IME, native selection, and keyboard events.
+
+**Unified undo stack.** Text editing AND scene-level actions share one `doc.undo`. cmd+z while typing reverts characters; the next cmd+z reverts entering editing mode; the next reverts the action that created the node. Three pieces wire this up:
+
+- **`ySyncPluginKey` in `trackedOrigins`** — `setCurrentDoc` toggles it on/off as the active doc swaps. Every `ySyncPlugin` write (PM transaction → `Y.transact(..., ySyncPluginKey)`) lands on `doc.undo` automatically. Without this addition, typing was silently unundoable.
+- **`yUndoBridge` PM plugin** (`text-editor/yUndoBridge.ts`) — forked-down version of `y-prosemirror`'s `yUndoPlugin` that stamps the PRE-transaction PM selection (as a Yjs `RelativePosition`) onto each new stack item's meta, then restores it on `stack-item-popped`. Why fork: the upstream plugin's `view.destroy` unconditionally calls `undoManager.destroy()` — fine for the editor-owned manager it normally creates, catastrophic for our shared `doc.undo.manager`. The fork is ~80 lines and only unsubscribes its own listeners on destroy.
+- **`captureTimeout` boundary in atomic commit** — `Y.UndoManager` merges writes within a 500ms window regardless of origin. `AtomicContext.commit()` now calls `stopCapturing()` on both sides of every atomic so a labelled action (e.g. "Enter editing") never coalesces with the typing burst that follows it. Typing-with-typing still merges into one stack item (the captureTimeout is what makes a typing burst feel like one undo).
+
+**Editing mode itself is also undoable.** Entering and exiting text editing produce labelled stack items — cmd+z after double-clicking exits editing; cmd+z after click-away-that-deleted-an-empty-text restores the node AND re-enters editing on it (Figma-style). Mechanics:
+
+- The doc carries a per-client `yEditingSessions: Y.Map<clientId, nodeId | null>` (in `@repo/workspace`). `setLocalEditingNodeId` writes it under the WorkspaceDoc-as-tracked-origin so Y.UndoManager picks it up.
+- `useEditingStore.enterEditing(nodeId)` is a sync Zustand flip (drives the React PM-mount effect) + a fire-and-forget `doc.atomic('Enter editing', () => doc.setLocalEditingNodeId(N))`. Selectors call `select([N])` BEFORE entering editing, so pre and post `selectedIds` are identical — no pre-state override needed for this atomic.
+- `useEditingStore.exitEditing()` flips Zustand sync (so PM unmounts before fragment writes), then microtasks one combined atomic that clears the slot AND runs `maybeCleanupNode` — single undo step. Wrapped in `atomicWithPreSelectionSnapshot` because the caller (SelectionHandler) updates `selectedIds` AFTER calling exitEditing, so the global sidecar's POST-write capture would otherwise restore the wrong selection on undo.
+- `attachEditingSessionsBridge` (wired by `setCurrentDoc`) subscribes to the Y.Map and fans changes into `useEditingStore._setNodeIdFromYjs`. That's how undo / redo / future remote multiplayer writes flow into the live store without re-entering the atomic-wrapping enter/exit paths.
+- Silent variants for system-driven exits: `usePageChangeExitEditing` and `selectionPruning` both call `exitEditingSilently`, which uses `setLocalEditingNodeIdSilently` (ephemeral origin, untracked) — page navigation owns its own UX; external node-removal already owns the undo entry.
+
+**Selection sidecar is narrow.** `SelectionSnapshot` carries only canvas selection (`selectedIds`, `hovered`, `editingPathId`). PM cursor / selection range live in PM and are restored via `yUndoBridge`'s separate meta key. `editing.nodeId` lives in `yEditingSessions` and is restored via the bridge.
+
+**PM cursor wiring.** `EditorMount.dispatchTransaction` pushes `from` (cursor) + `selectionStart` / `selectionEnd` (range, or `null` for collapsed) into `useEditingStore` on every PM transaction. The renderer's `TextEditOverlayRenderer` reads these to draw the caret + selection. `cursorVisible` is NOT in the store — the blink lives in the renderer, driven by the new `tick(deltaMs)` plugin hook.
+
+**`activeContext.ts`.** Module-level `{ view, fragment } | null` singleton, populated by `editMode.mount` after the editor is constructed and cleared by `editMode.unmount`. It's deliberately off Zustand because `EditorView` and `Y.XmlFragment` are non-serializable handles that should never drive React re-renders. The property-panel alignment button calls `getActiveTextEditingContext()` and routes through the engine's `setTextAlign` primitive — the exact same code path the PM keymap uses.
+
+**Style shortcuts.** All bindings live in `text-editor/keymap.ts` and delegate to commands re-exported from `@repo/engine/nodes` (text subsystem):
+
+- `Cmd+B` / `Cmd+I` / `Cmd+U` — bold / italic / underline (`toggleBold`, `toggleItalic`, `toggleUnderline`).
+- `Cmd+Shift+X` — strikethrough (`toggleStrike`).
+- `Cmd+L` / `Cmd+E` / `Cmd+R` / `Cmd+Shift+J` — paragraph alignment left / center / right / justify (`setTextAlign`).
+- `Tab` / `Shift+Tab` / `Enter` / `Cmd+Shift+7` / `Cmd+Shift+8` — list ops (sink, lift, split, ordered, bullet).
+
+The keymap and the property-panel buttons converge on these engine commands — no parallel implementations, no per-surface drift.
+
+## Text property panel
+
+`ui/properties/sections/TextInputs.tsx` renders the Text section for both single- and multi-text selections — the panel is gated only on `getMultiSelectionSections` reporting `text`, not on the legacy `singleNode` constraint.
+
+**Two-level MIXED reduction (`hooks/useText.ts`).** `useText(ids: readonly string[])` walks each selected node's PM doc, reduces per-run / per-paragraph marks to `WithMixed<T>`, then reduces those per-node values across the selection — same primitive (`reduceToMixed(values, fallback, eq?)`) on both passes. Within-node MIXED propagates naturally because `Object.is(MIXED, T) === false`, so a selection containing one node with mixed inline marks plus another node with a uniform value resolves to MIXED without special-casing.
+
+**PM-selection-scoped reads + writes.** When the user is actively editing one of the selected text nodes AND the PM selection covers a range, the read narrows to that range via `nodesBetween(from, to)` and the matching write fires with the same range. Selecting "hello" inside `**hello** world` reads `fontWeight = 700` (not MIXED) and clicking the weight input writes only to those characters. Reads and writes are symmetric — what the panel shows is what the panel writes to. Collapsed cursor or no active editor → whole-doc reduction + whole-fragment fan-out across the selection. PM caret / selection moves come from `useEditingStore` (`{ nodeId, cursorPos, selectionStart, selectionEnd }`) which the editor's `dispatchTransaction` keeps in sync.
+
+**Text writes follow the `_op/op` convention** (`core/operations/text/`):
+- `applyTextMark({ nodeIds, markName, value, variableRef?, range? })` — applies an inline mark across the listed nodes; range narrows the write inside each node's fragment.
+- `applyParagraphAttr({ nodeIds, attrName, value, range? })` — same for paragraph attrs (textAlign, paragraphSpacing).
+- Both wrap in `doc.atomic(editLabelFor(name), …)` so per-property undo labels match the rest of the property panel.
+
+**Interactive wrapper for textAlign** (`core/operations/interactive/setTextAlignFromActiveContext.ts`) routes through the engine's `setTextAlign` PM command when the live editor is mounted (selection-scoped on the active node), and falls back to `applyParagraphAttr` against every selected text node otherwise. The property-panel alignment buttons and the PM keymap (`Mod-l/e/r/Shift-j`) converge on this wrapper.
+
+**`MixedNumberInput` is gone.** Numeric fields use the canonical `PropertyInput mixed={isMixed(field)} value={valueOrFallback(field, fallback)}` pattern shared with `TransformInputs` / `AppearanceInputs`. `FontPicker` accepts a `mixed` prop and renders a "Mixed" placeholder. Select-backed fields (fontWeight, textDecoration, textCase, autoResize) inject a `MIXED_OPTION` at the top when the field is MIXED. Variable binding triggers + detach target the first selected id (matches the existing convention across Transform / Appearance panels).
 
 ## NODE_TYPE_ICONS — single source of truth
 

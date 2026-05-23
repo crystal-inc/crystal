@@ -35,9 +35,14 @@ src/
 │   ├── BindingIndex.ts       — variablePath → BoundNodeRef[]
 │   └── ComponentRegistry.ts  — componentSet ids per page
 │
-├── surface/                  — @repo/workspace/surface subpath export — types-only surface contract consumed by @repo/ai (WorkspaceSurface, events, reads, actions/operations)
-│   ├── index.ts              — barrel of all surface types
-│   └── types.ts              — WorkspaceSurface, WorkspaceEvents/Reads/Awareness/Actions, Operation inputs (InsertNodeInput, MoveNodeInput, WrapInContainerInput, …)
+├── surface/                  — @repo/workspace/surface subpath export — types-only surface contract consumed by @repo/ai (WorkspaceSurface, events, reads, awareness, actions, plus event/snapshot/view shapes)
+│   ├── index.ts              — barrel of surface types
+│   └── types.ts              — WorkspaceSurface, WorkspaceEvents/Reads/Awareness/Actions, all *Event / *View / SceneSnapshot / PageMeta / WorkspaceMeta
+│
+├── operations/               — @repo/workspace/operations subpath export — typed operation specs + LocalScene preview interpreter
+│   ├── index.ts              — barrel
+│   ├── types.ts              — Operation discriminated union, OperationResult<T>, 16 *Input shapes (InsertNodeInput, MoveNodeInput, WrapInContainerInput, …)
+│   └── applyOpToLocalScene.ts — preview interpreter (Operation → LocalScene ghosts), consumed by apps/web preview consumer
 │
 ├── undo/Undo.ts              — Y.UndoManager wrapper with labeled stack items
 └── persistence/Persistence.ts — y-indexeddb wrapper with StrictMode safety
@@ -74,6 +79,8 @@ Barrel exports from `./src/index.ts`:
 | `VariableBindingIndex`, `BoundNodeRef` | reverse index: variablePath → nodes |
 | `ComponentRegistry` | componentSet nodes per page |
 | `Undo`, `UNDO_STACK_LIMIT`, `UndoEvent`, `UndoEventHandler`, `UndoEventType`, `UndoStackItem` | undo manager |
+| `AtomicError` | thrown by `doc.atomic` on rollback |
+| `atomicWithStackItemMeta(doc, label, patchMeta, fn)` | atomic + caller-controlled stack-item meta patch (see Undo §) |
 | `Persistence` | y-indexeddb wrapper |
 | `createWorkspaceIndex`, `WorkspaceIndex`, `WorkspaceIndexEntry` | cross-workspace listing |
 | `CanvasBackground`, `CanvasBackgroundPattern` | shared canvas background state |
@@ -108,8 +115,11 @@ ydoc
 ├── collections        Y.Map<collectionId, Y.Map>
 ├── activeModes        Y.Map<collectionId, modeId>   — shared theme context
 ├── setStatuses        Y.Map<setId, 'enabled' | 'source' | 'disabled'>
-└── canvasBackground   Y.Map                   — { pattern, color }
+├── canvasBackground   Y.Map                   — { pattern, color }
+└── editingSessions    Y.Map<clientId, nodeId | null>  — per-client text-editing target
 ```
+
+The per-client `editingSessions` slot is what gives entering/exiting text-editing mode an undo entry. Local writes go through `doc.atomic('Enter editing' / 'Exit editing', () => doc.setLocalEditingNodeId(...))`; the matching stack item's selection-sidecar meta is overridden with the PRE-write snapshot (via `atomicWithPreSelectionSnapshot` in `apps/web`) so undo lands back in "no editing" rather than restoring the post-write state. Multiplayer-ready: foreign client slots stay in the map, future awareness UI can read them.
 
 Each page gets its own `SceneGraph` instance scoped to `page.nodes`. The variable store reads the five top-level Y.Maps (`sets` / `modes` / `collections` / `activeModes` / `setStatuses`).
 
@@ -131,7 +141,11 @@ wrappers stamp the right origin:
   Reentrant: nested `atomic(...)` calls from within an outer atomic's `fn` are no-ops —
   writes flow into the outer atom under the outer's label. Top-level `atomic` calls
   serialize through a per-doc `ActionQueue` so concurrent callers (e.g. `Promise.all`)
-  never overlap.
+  never overlap. `open()` and `commit()` both call `Undo.stopCapturing()` so an
+  atomic's stack item never coalesces with a sibling write that lands within
+  `Y.UndoManager`'s 500ms `captureTimeout` — necessary because the manager merges
+  same-window writes across origins (so e.g. a `ySyncPlugin` typing burst that
+  fires right after `'Enter editing'` would otherwise be undone together with it).
 
   > **Note:** `doc.undo.undo` / `doc.undo.redo` are NOT currently queue-protected — a
   > user `Cmd+Z` fires immediately even if an atomic is mid-flight. The wrapping was
@@ -175,6 +189,29 @@ Per-user state like selection and editing caret is NOT in the Y.Doc. The web app
 
 Bootstrap writes (first-page seed) use a dedicated `{ kind: 'bootstrap' }` origin that the UndoManager is configured to ignore, so the initial page can't be reverted by the user's first Cmd+Z.
 
+### `atomicWithStackItemMeta(doc, label, patchMeta, fn)`
+
+Generic helper for "open a labelled atomic AND stamp custom meta onto the resulting stack item before the global sidecar runs". The default flow is the global subscriber (e.g. `useUndoSelectionSidecar` in apps/web) writing a POST-write snapshot on every `stack-item-added`. For atomics where the post-write state isn't what should be restored on undo (the wrapper / unwrap / delete-selection / create-via-tool family — anything that mutates `selectedIds` as part of the same action), this helper lets the caller stamp PRE-write meta + raise an opt-out flag the global subscriber respects.
+
+```ts
+await atomicWithStackItemMeta(
+  doc,
+  'Wrap in frame',
+  (meta) => {
+    meta.set(SKIP_GLOBAL_SELECTION_KEY, true);    // tell the sidecar to skip
+    meta.set(SELECTION_KEY, preWrapSelection);    // pre-write snapshot
+  },
+  () => sceneGraph.wrapInContainer(ids, 'frame'),
+);
+```
+
+Contract:
+- `patchMeta` fires synchronously while the stack item is on top of the undo stack. It can `meta.set(...)` any keys.
+- If the atomic body produces NO tracked Yjs writes, no stack item is created — `patchMeta` is never invoked. The internal one-shot listener self-unsubscribes; a `finally { off() }` safety belt cleans up regardless so stale listeners never stamp the NEXT atomic.
+- Data-driven, not order-dependent. Whether the global subscriber's listener fires before or after this helper's, the final stack-item meta is consistent because callers stamp explicit opt-out flags (e.g. `SKIP_GLOBAL_SELECTION_KEY`) instead of racing to write the same key last.
+
+Apps/web's `atomicWithPreSelectionSnapshot` is a thin specialization of this — bakes in the SKIP flag + selection-snapshot key so callers only pass the snapshot itself.
+
 ## Cross-page indexes
 
 Kept in sync via per-page `NodeLifecycleHooks` (hook contract defined in `@repo/engine/scene`):
@@ -192,6 +229,10 @@ Both are wired in `WorkspaceDoc.bootstrapPage`: each page gets merged hooks from
 - **Canonical DB name** — `workspaceDbName(id)` derives the IndexedDB database name from the workspace id, so distinct workspaces get isolated stores.
 
 The `WorkspaceDoc.open()` factory constructs `Persistence` and awaits `whenSynced()` before handing the doc out — hooks and seeding run on a hydrated document, never a half-loaded one.
+
+## Editing sessions
+
+`doc.setLocalEditingNodeId(nodeId | null)` writes the local client's slot of `editingSessions` under the WorkspaceDoc-as-tracked-origin, so it lands on the undo stack when wrapped in `doc.atomic(...)`. `doc.setLocalEditingNodeIdSilently(nodeId | null)` writes the same slot through `ephemeralTransact` (untracked), used by system-driven exits — page switch, selection pruning on external node removal — where layering an "Exit editing" undo entry on top of the source action would create noise. `doc.getLocalEditingNodeId()` reads the local slot; `doc.subscribeEditingSessions(cb)` fans Y.Map changes out for consumers (the apps/web editing-store bridge plus future multiplayer awareness UI).
 
 ## House rules
 

@@ -1,12 +1,11 @@
-import type { CreateComponentInput, OperationResult } from '@repo/workspace/surface';
+import type { CreateComponentInput, OperationResult } from '@repo/workspace/operations';
 import type { NodeId } from '@repo/engine/nodes';
 import { useSceneStore, requireGraph } from '@/features/editor/core/stores/scene';
 import { getCurrentDoc } from '@/features/editor/core/engine/currentDoc';
 import { hasComponent, getComponentSystemConfig } from '@repo/engine/nodes';
-import { isInsideComponent } from '@repo/engine/scene';
+import { isInsideComponent, filterToTopLevel } from '@repo/engine/scene';
 import { wrapInContainer } from '@repo/engine/operations';
 import { applyComponentSetWrapFlags } from '@/features/editor/core/operations/component-nodes/wrapVariantInComponentSet';
-import { filterToTopLevel } from '@/features/editor/core/operations/_topLevel';
 
 /**
  * Internal logic for createComponent — pure work, no atomic boundary.

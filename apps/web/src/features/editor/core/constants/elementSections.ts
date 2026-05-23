@@ -9,7 +9,8 @@ export type SectionType =
   | 'appearance'
   | 'text'
   | 'arrowheads'
-  | 'image';
+  | 'image'
+  | 'autoLayout';
 
 export interface SectionConfig {
   type: SectionType;
@@ -112,3 +113,4 @@ export function hasArrowheads(node: BaseNode): boolean {
 export function hasImage(node: BaseNode): boolean {
   return hasSection(node, 'image');
 }
+

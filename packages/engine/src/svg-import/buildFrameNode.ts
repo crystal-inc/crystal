@@ -78,8 +78,8 @@ export function parseViewBox(raw: string | undefined): ViewBox | null {
  * Compute the SVG root frame's outer dimensions.
  *
  * Priority: `width`/`height` attributes (in user units, stripped of trailing
- * `px`) > `viewBox` width/height > a 100×100 default. Matches Figma's import
- * behavior: an SVG with `width="800px" height="800px" viewBox="0 0 32 32"`
+ * `px`) > `viewBox` width/height > a 100×100 default. Standard design-tool
+ * import behavior: an SVG with `width="800px" height="800px" viewBox="0 0 32 32"`
  * imports as an 800×800 frame (the user's stated rendered size), with content
  * scaled from viewBox-space to frame-space.
  */

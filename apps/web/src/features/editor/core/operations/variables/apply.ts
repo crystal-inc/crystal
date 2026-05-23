@@ -170,7 +170,7 @@ export function applyVariable(
       const subValue = compositeRecord?.[leg.subField];
       if (subValue !== undefined) {
         const literal = resolvedValueToParsedLiteral(subValue as ResolvedValue);
-        if (literal !== null) writeResolvedValue(graph, nodeId, leg.target, literal);
+        if (literal !== null) writeResolvedValue(graph, nodeId, leg.target, literal, undefined, variable.name);
       }
     }
     return true;
@@ -194,7 +194,7 @@ export function applyVariable(
     const literal = resolvedValueToParsedLiteral(resolved);
     if (literal !== null) {
       for (const target of targets) {
-        writeResolvedValue(graph, nodeId, target, literal);
+        writeResolvedValue(graph, nodeId, target, literal, undefined, variable.name);
       }
     }
   }

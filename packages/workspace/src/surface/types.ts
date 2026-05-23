@@ -2,15 +2,36 @@
  * WorkspaceSurface contract — what apps/web (host) exposes to plugins (@repo/ai
  * and others). Pure types, no runtime. Zero AI vocabulary.
  *
- * The surface has five fields:
+ * The surface has six fields:
  *   - events     : AsyncIterable streams of workspace deltas
  *   - reads      : current state snapshots
  *   - awareness  : keyed per-user presence (generic, not preview-specific)
  *   - actions    : typed mutation methods (single source of truth for ops)
+ *   - controls   : session-state mutators (per-user, non-collaborative)
  *   - transact   : labeled undo grouping
  *   plus a lifecycle `signal` that fires when the workspace exits.
  */
 import type { BaseNode, NodeId } from '@repo/engine/nodes';
+import type { Bounds, FitBoundsOptions, ViewportState } from '@repo/engine/geometry';
+import type {
+  Operation,
+  OperationResult,
+  InsertNodeInput,
+  InsertNodeAtPointInput,
+  CreatePresetFrameInput,
+  MoveNodeInput,
+  WrapInContainerInput,
+  UnwrapContainerInput,
+  ApplyAutoLayoutInput,
+  RemoveAutoLayoutInput,
+  ToggleAutoLayoutInput,
+  NodeLockInput,
+  CreateComponentInput,
+  CreateInstanceInput,
+  ApplyVariableInput,
+  ClearBindingInput,
+  ConvertNodeTypeInput,
+} from '../operations';
 import type { UserId } from '@repo/workspace';
 
 // ── Subscriptions ───────────────────────────────────────────────
@@ -52,7 +73,6 @@ export interface SceneSnapshot {
 }
 export interface VariableView { setId: string; path: string; name: string; type: string; value: unknown }
 export interface ModeView { id: string; collectionId: string; name: string }
-export interface ViewportState { x: number; y: number; scale: number }
 export interface PageMeta { id: string; name: string }
 export interface WorkspaceMeta { workspaceId: string; workspaceName: string; baseFontSize: number }
 
@@ -89,69 +109,8 @@ export interface WorkspaceAwareness {
 }
 
 // ── Mutations (canonical typed surface) ─────────────────────────
-export interface OperationResult<T = unknown> {
-  ok: boolean;
-  data?: T;
-  error?: { code: string; message: string };
-}
-
-export interface InsertNodeInput {
-  parentId: string | null;
-  node: Partial<BaseNode> & { type: BaseNode['type'] };
-  index?: number;
-}
-export interface InsertNodeAtPointInput {
-  worldX: number;
-  worldY: number;
-  node: Partial<BaseNode> & { type: BaseNode['type'] };
-}
-export interface CreatePresetFrameInput {
-  preset: { name: string; width: number; height: number };
-  position: { x: number; y: number };
-}
-export interface MoveNodeInput { nodeId: NodeId; newParentId: string | null; index?: number }
-export interface WrapInContainerInput { nodeIds: readonly NodeId[]; type?: 'frame' | 'section' }
-export interface ApplyAutoLayoutInput { nodeIds: readonly NodeId[]; config?: Record<string, unknown> }
-export interface RemoveAutoLayoutInput { nodeIds: readonly NodeId[] }
-export interface ToggleAutoLayoutInput { nodeIds: readonly NodeId[]; config?: Record<string, unknown> }
-export interface CreateComponentInput { nodeIds: readonly NodeId[] }
-export interface CreateInstanceInput { componentSetId: NodeId; position: { x: number; y: number }; variantId?: NodeId }
-export interface ApplyVariableInput {
-  nodeId: NodeId; variablePath: string; variableSetId: string;
-  target?: { kind: string; field?: string };
-}
-export interface ClearBindingInput { nodeId: NodeId; target: { kind: string; field?: string } }
-export interface ConvertNodeTypeInput {
-  readonly nodeIds: readonly NodeId[];
-  readonly targetType: BaseNode['type'];
-}
-export interface UnwrapContainerInput {
-  readonly nodeIds: readonly NodeId[];
-}
-/** Shared by `setEscapeLock` / `setEnterLock` — the locked node and the frame
- *  parent that holds the lock. */
-export interface NodeLockInput { nodeId: NodeId; parentId: NodeId }
-
-export type Operation =
-  | { kind: 'insertNode'; input: InsertNodeInput }
-  | { kind: 'insertNodeAtPoint'; input: InsertNodeAtPointInput }
-  | { kind: 'createPresetFrame'; input: CreatePresetFrameInput }
-  | { kind: 'moveNode'; input: MoveNodeInput }
-  | { kind: 'wrapInContainer'; input: WrapInContainerInput }
-  | { kind: 'unwrapContainer'; input: UnwrapContainerInput }
-  | { kind: 'applyAutoLayout'; input: ApplyAutoLayoutInput }
-  | { kind: 'removeAutoLayout'; input: RemoveAutoLayoutInput }
-  | { kind: 'toggleAutoLayout'; input: ToggleAutoLayoutInput }
-  | { kind: 'setEscapeLock'; input: NodeLockInput }
-  | { kind: 'setEnterLock'; input: NodeLockInput }
-  | { kind: 'clearLocks'; input: { nodeId: NodeId } }
-  | { kind: 'createComponent'; input: CreateComponentInput }
-  | { kind: 'addVariant'; input: { setId: NodeId } }
-  | { kind: 'createInstance'; input: CreateInstanceInput }
-  | { kind: 'detachInstance'; input: { instanceId: NodeId } }
-  | { kind: 'applyVariable'; input: ApplyVariableInput }
-  | { kind: 'clearVariableBinding'; input: ClearBindingInput }
-  | { kind: 'convertNodeType'; input: ConvertNodeTypeInput };
+// `OperationResult<T>` lives in `@repo/workspace/operations` alongside
+// the `Operation` union and `*Input` shapes — see the import at the top.
 
 export interface WorkspaceActions {
   insertNode(input: InsertNodeInput): Promise<OperationResult<{ nodeId: NodeId }>>;
@@ -176,12 +135,29 @@ export interface WorkspaceActions {
   dispatch(op: Operation): Promise<OperationResult>;
 }
 
+// ── Controls (session-state mutators, per-user, non-collaborative) ─
+export interface FocusBoundsOptions extends FitBoundsOptions {
+  /** Animation duration in milliseconds; default 200. */
+  durationMs?: number;
+}
+
+export interface WorkspaceControls {
+  /**
+   * Animate the local viewport to fit `bounds` (world space) inside the
+   * canvas, centered. Cancels any in-flight animation and is itself
+   * cancelled by direct viewport gestures (pan, scroll-zoom, setViewport).
+   * Session-state — not persisted, not collaborative.
+   */
+  focusBounds(bounds: Bounds, options?: FocusBoundsOptions): void;
+}
+
 // ── The full surface ─────────────────────────────────────────────
 export interface WorkspaceSurface {
   events: WorkspaceEvents;
   reads: WorkspaceReads;
   awareness: WorkspaceAwareness;
   actions: WorkspaceActions;
+  controls: WorkspaceControls;
   transact<T>(label: string, fn: (actions: WorkspaceActions) => Promise<T>): Promise<T>;
   signal: AbortSignal;
 }

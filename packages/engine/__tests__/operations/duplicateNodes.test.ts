@@ -1,0 +1,195 @@
+import { describe, it, expect } from 'vitest';
+import { createStandaloneSceneGraph } from '../../src/testing';
+import { createNode } from '../../src/nodes/factory';
+import { duplicateNodes } from '../../src/operations/duplicateNodes';
+import { getWorldTransform } from '../../src/geometry';
+
+describe('duplicateNodes', () => {
+  it('duplicates a single root node — new id, same parent, preserves children', () => {
+    const graph = createStandaloneSceneGraph();
+    const parent = createNode('frame', { transform: { x: 50, y: 100, width: 400, height: 400 } });
+    graph.addNode(parent);
+    const source = createNode('rect', { transform: { x: 10, y: 20, width: 50, height: 50 } });
+    graph.addNode(source, parent.id);
+    const child = createNode('rect', { transform: { x: 5, y: 5, width: 10, height: 10 } });
+    graph.addNode(child, source.id);
+
+    const [newId] = duplicateNodes(graph, [source.id]);
+    expect(newId).toBeDefined();
+    expect(newId).not.toBe(source.id);
+
+    const newNode = graph.getNode(newId!)!;
+    expect(newNode.parentId).toBe(parent.id);
+
+    // Should have one child (cloned child under new root)
+    const newChildren = graph.getChildIds(newId!);
+    expect(newChildren).toHaveLength(1);
+    expect(newChildren[0]).not.toBe(child.id);
+  });
+
+  it('duplicates multiple nodes — returns array in input order', () => {
+    const graph = createStandaloneSceneGraph();
+    const a = createNode('rect', { transform: { x: 25, y: 50, width: 50, height: 50 } });
+    const b = createNode('rect', { transform: { x: 175, y: 50, width: 50, height: 50 } });
+    graph.addNode(a);
+    graph.addNode(b);
+
+    const newIds = duplicateNodes(graph, [a.id, b.id]);
+    expect(newIds).toHaveLength(2);
+    expect(newIds[0]).not.toBe(a.id);
+    expect(newIds[1]).not.toBe(b.id);
+    expect(newIds[0]).not.toBe(newIds[1]);
+  });
+
+  it('variant of ComponentSet duplicates as an instance (frame with instance component)', () => {
+    const graph = createStandaloneSceneGraph();
+
+    // ComponentSet at non-zero position to catch transform-space bugs
+    const set = createNode('frame', { transform: { x: 100, y: 50, width: 200, height: 100 } });
+    graph.addNode(set);
+    graph.updateComponent(set.id, 'componentSet', { defaultVariantId: '' });
+    graph.updateComponent(set.id, 'component', { isComponent: true });
+    graph.updateComponent(set.id, 'children', {});
+
+    const variant = createNode('frame', { transform: { x: 10, y: 20, width: 100, height: 100 } });
+    graph.addNode(variant, set.id);
+    graph.updateComponent(variant.id, 'component', { isComponent: true });
+    graph.updateComponent(set.id, 'componentSet', { defaultVariantId: variant.id });
+
+    const [newId] = duplicateNodes(graph, [variant.id]);
+    expect(newId).toBeDefined();
+
+    const newNode = graph.getNode(newId!)!;
+    expect(newNode.components.instance).toBeDefined();
+    expect(newNode.components.instance?.mainComponentId).toBe(set.id);
+    expect(newNode.components.instance?.activeVariantId).toBe(variant.id);
+  });
+
+  it('variant instance preserves the source variant world position', () => {
+    // Regression for transform-space bug: copying variant.local verbatim to the
+    // instance dropped the ComponentSet's transform contribution, placing the
+    // instance at a different world position than the source.
+    const graph = createStandaloneSceneGraph();
+
+    // ComponentSet sits at world (100, 50) under root
+    const set = createNode('frame', { transform: { x: 100, y: 50, width: 200, height: 100 } });
+    graph.addNode(set);
+    graph.updateComponent(set.id, 'componentSet', { defaultVariantId: '' });
+    graph.updateComponent(set.id, 'component', { isComponent: true });
+    graph.updateComponent(set.id, 'children', {});
+
+    // Variant at local (10, 20) → world (110, 70)
+    const variant = createNode('frame', { transform: { x: 10, y: 20, width: 100, height: 100 } });
+    graph.addNode(variant, set.id);
+    graph.updateComponent(variant.id, 'component', { isComponent: true });
+    graph.updateComponent(set.id, 'componentSet', { defaultVariantId: variant.id });
+
+    const variantWorld = getWorldTransform(graph, variant.id);
+    expect(variantWorld).toMatchObject({ x: 110, y: 70 });
+
+    const [newId] = duplicateNodes(graph, [variant.id]);
+    const newWorld = getWorldTransform(graph, newId!);
+
+    // Instance must land at the SAME world position as the source variant
+    expect(newWorld.x).toBe(variantWorld.x);
+    expect(newWorld.y).toBe(variantWorld.y);
+  });
+
+  it('variant instance preserves world position through nested ancestors', () => {
+    // Same invariant under a deeper ancestor chain: outerFrame > set > variant.
+    const graph = createStandaloneSceneGraph();
+
+    const outerFrame = createNode('frame', { transform: { x: 30, y: 40, width: 800, height: 600 } });
+    graph.addNode(outerFrame);
+
+    const set = createNode('frame', { transform: { x: 50, y: 60, width: 200, height: 100 } });
+    graph.addNode(set, outerFrame.id);
+    graph.updateComponent(set.id, 'componentSet', { defaultVariantId: '' });
+    graph.updateComponent(set.id, 'component', { isComponent: true });
+    graph.updateComponent(set.id, 'children', {});
+
+    const variant = createNode('frame', { transform: { x: 10, y: 20, width: 100, height: 100 } });
+    graph.addNode(variant, set.id);
+    graph.updateComponent(variant.id, 'component', { isComponent: true });
+    graph.updateComponent(set.id, 'componentSet', { defaultVariantId: variant.id });
+
+    // variant world = outer(30,40) + set(50,60) + variant(10,20) = (90, 120)
+    const variantWorld = getWorldTransform(graph, variant.id);
+    expect(variantWorld).toMatchObject({ x: 90, y: 120 });
+
+    const [newId] = duplicateNodes(graph, [variant.id]);
+    const newNode = graph.getNode(newId!)!;
+    const newWorld = getWorldTransform(graph, newId!);
+
+    // Instance is sibling of set (parented under outerFrame), and its world
+    // position matches the source variant.
+    expect(newNode.parentId).toBe(outerFrame.id);
+    expect(newWorld.x).toBe(variantWorld.x);
+    expect(newWorld.y).toBe(variantWorld.y);
+  });
+
+  it('variant instance lands as sibling of the ComponentSet, not inside it', () => {
+    const graph = createStandaloneSceneGraph();
+
+    const outerFrame = createNode('frame', { transform: { x: 80, y: 120, width: 800, height: 600 } });
+    graph.addNode(outerFrame);
+
+    const set = createNode('frame', { transform: { x: 40, y: 20, width: 200, height: 100 } });
+    graph.addNode(set, outerFrame.id);
+    graph.updateComponent(set.id, 'componentSet', { defaultVariantId: '' });
+    graph.updateComponent(set.id, 'component', { isComponent: true });
+    graph.updateComponent(set.id, 'children', {});
+
+    const variant = createNode('frame', { transform: { x: 5, y: 15, width: 100, height: 100 } });
+    graph.addNode(variant, set.id);
+    graph.updateComponent(variant.id, 'component', { isComponent: true });
+    graph.updateComponent(set.id, 'componentSet', { defaultVariantId: variant.id });
+
+    const [newId] = duplicateNodes(graph, [variant.id]);
+    expect(newId).toBeDefined();
+
+    const newNode = graph.getNode(newId!)!;
+    // Must be inside outerFrame (sibling of set), NOT inside the set
+    expect(newNode.parentId).toBe(outerFrame.id);
+
+    // The set's children should still be just the one variant
+    expect(graph.getChildIds(set.id)).toHaveLength(1);
+    expect(graph.getChildIds(set.id)[0]).toBe(variant.id);
+  });
+
+  it('returns slots index-aligned with input: null for missing sources, new id for successful clones', () => {
+    const graph = createStandaloneSceneGraph();
+    const rect = createNode('rect', { transform: { x: 200, y: 75, width: 50, height: 50 } });
+    graph.addNode(rect);
+
+    const result = duplicateNodes(graph, ['does-not-exist', rect.id, 'also-missing']);
+    expect(result).toHaveLength(3);
+    expect(result[0]).toBeNull();
+    expect(result[1]).not.toBeNull();
+    expect(result[1]).not.toBe(rect.id);
+    expect(result[2]).toBeNull();
+  });
+
+  it('deep-clone preserves child→parent relationships under new ids', () => {
+    const graph = createStandaloneSceneGraph();
+    const root = createNode('frame', { transform: { x: 25, y: 35, width: 100, height: 100 } });
+    graph.addNode(root);
+    const child1 = createNode('rect', { transform: { x: 5, y: 5, width: 20, height: 20 } });
+    graph.addNode(child1, root.id);
+    const child2 = createNode('rect', { transform: { x: 30, y: 5, width: 20, height: 20 } });
+    graph.addNode(child2, root.id);
+
+    const [newRootId] = duplicateNodes(graph, [root.id]);
+    expect(newRootId).toBeDefined();
+
+    const newRootChildren = graph.getChildIds(newRootId!);
+    expect(newRootChildren).toHaveLength(2);
+    // Each cloned child should point at the new root, not the original
+    for (const childId of newRootChildren) {
+      const c = graph.getNode(childId)!;
+      expect(c.parentId).toBe(newRootId);
+      expect(childId).not.toBe(child1.id);
+      expect(childId).not.toBe(child2.id);
+    }
+  });
+});

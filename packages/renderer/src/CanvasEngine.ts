@@ -8,9 +8,9 @@ import { SystemLayer } from './systems/SystemLayer';
 import { InteractionLayer } from './interactions/InteractionLayer';
 import { RenderingLayer } from './rendering/RenderingLayer';
 import { clearPatternCache } from './shapes/BaseShape';
-import type { EnginePlugin } from './core/EnginePlugin';
-import { TextEditingManager } from './interactions/TextEditingManager';
+import type { EnginePlugin, TextEditingShim } from './core/EnginePlugin';
 import { WorldTransformCache } from '@repo/engine/geometry';
+import { LocalScene } from '@repo/engine/scene';
 
 // Maximize bezier curve tessellation quality for smooth squircle corners.
 GraphicsContextSystem.defaultOptions.bezierSmoothness = 0.99;
@@ -21,7 +21,7 @@ export class CanvasEngine {
   private rafId: number | null = null;
   private dirtyTracker: DirtyTracker | null = null;
   private plugins = new Map<string, EnginePlugin>();
-  private textEditing: TextEditingManager | null = null;
+  private textEditing: TextEditingShim | null = null;
   private resizeObserver: ResizeObserver | null = null;
   private container: HTMLDivElement | null = null;
   private destroyed = false;
@@ -85,6 +85,7 @@ export class CanvasEngine {
     keyboard.start();
 
     const worldTransformCache = new WorldTransformCache();
+    const localScene = new LocalScene(stateProvider.getGraph());
 
     this.context = {
       app,
@@ -98,9 +99,24 @@ export class CanvasEngine {
       requestRender: () => { this.needsStageRender = true; },
       textEditing: null,
       worldTransformCache,
+      localScene,
     };
 
-    this.textEditing = new TextEditingManager(this.context);
+    // Text editing is handled by the PM EditorView overlay mounted in apps/web.
+    // We install a thin shim here that forwards state-mutating calls to the
+    // CanvasStateProvider and stubs the pointer/metrics methods now owned by
+    // the PM overlay.
+    const ctx = this.context;
+    const shim: TextEditingShim = {
+      enterEditing: (nodeId: string) => {
+        ctx.state.enterEditing(nodeId);
+      },
+      exitEditing: () => {
+        ctx.state.exitEditing();
+      },
+      destroy: () => {},
+    };
+    this.textEditing = shim;
     this.context.textEditing = this.textEditing;
 
     this.systems.initAll(this.context);
@@ -122,6 +138,7 @@ export class CanvasEngine {
     canvas.addEventListener('pointermove', this.onPointer);
     canvas.addEventListener('pointerup', this.onPointerUp);
     canvas.addEventListener('pointercancel', this.onPointerUp);
+    canvas.addEventListener('pointerleave', this.onPointerLeave);
 
     // Initial full render
     this.dirtyTracker.markAll();
@@ -145,6 +162,15 @@ export class CanvasEngine {
     }
   };
 
+  private onPointerLeave = (): void => {
+    // Clear hover whenever the cursor leaves the canvas — the renderer would
+    // otherwise keep the last outline visible after the user moved away.
+    const state = this.context?.state;
+    if (state && state.getSelection().hoveredId !== null) {
+      state.setHovered(null);
+    }
+  };
+
   private tick = (): void => {
     this.rafId = requestAnimationFrame(this.tick);
     if (!this.app || !this.dirtyTracker || !this.context) return;
@@ -154,7 +180,6 @@ export class CanvasEngine {
 
     if (!dirty.isEmpty) {
       try {
-        this.textEditing?.pollAutoResize(dirty.nodes);
         this.systems.update();
         this.rendering.render(dirty);
       } catch (err) {
@@ -178,6 +203,14 @@ export class CanvasEngine {
     }
   };
 
+  public getLocalScene(): LocalScene | null {
+    return this.context?.localScene ?? null;
+  }
+
+  public markDirty(): void {
+    this.dirtyTracker?.markAll();
+  }
+
   destroy(): void {
     this.destroyed = true;
 
@@ -192,6 +225,7 @@ export class CanvasEngine {
       canvas.removeEventListener('pointermove', this.onPointer);
       canvas.removeEventListener('pointerup', this.onPointerUp);
       canvas.removeEventListener('pointercancel', this.onPointerUp);
+      canvas.removeEventListener('pointerleave', this.onPointerLeave);
     }
 
     // Disconnect our resize observer BEFORE destroying containers.
