@@ -1,5 +1,5 @@
 import { generateId } from '@repo/shared';
-import type { FigmaBlob, FigmaNodeChange as NodeChange } from './parseFigFile';
+import type { FigmaBlob, FigmaGUID, FigmaNodeChange as NodeChange } from './parseFigFile';
 import type { FigmaTreeNode } from './buildTree';
 import { convertTransform } from './convertTransform';
 import { convertFills, convertStrokes, hasImageFill } from './convertPaint';
@@ -8,11 +8,12 @@ import { convertText } from './convertText';
 import { convertBlendMode } from './convertBlendMode';
 import { convertLayout, convertLayoutChild } from './convertLayout';
 import { convertVectorPath } from './convertPath';
+import { decodeVectorCommands } from './decodeVectorCommands';
 import { convertArrowheads } from './convertArrowheads';
 import { wrapVariantInComponentSet } from '@/features/editor/core/operations/component-nodes/wrapVariantInComponentSet';
 import { resolveInstances, guidKey, instanceComponentGuid } from './resolveInstances';
 import { resolveDefaultVariants } from './resolveDefaultVariants';
-import { createNode, type BaseNode, type NodeType } from '@repo/engine/nodes';
+import { createNode, type BaseNode, type NodeType, type SubPath } from '@repo/engine/nodes';
 
 // figma variables not yet imported
 
@@ -44,32 +45,153 @@ export function buildComponentLibrary(
 }
 
 /**
- * Apply an instance's per-descendant overrides onto its freshly-flattened
- * subtree. Today we carry the most common, most visible override — a fill
- * recolor (e.g. an icon tinted white on a coloured button). Each override
- * targets a source node by `guidPath` (deepest guid = the node); we map those
- * to the cloned engine nodes via `ncMap` (engine id → source NodeChange).
+ * Scale a freshly-flattened instance subtree so component-authored content fits
+ * an instance that was resized. The engine doesn't scale a frame's children, so
+ * the ratio is baked into every descendant's LOCAL transform + path geometry
+ * (+ corner radii / stroke widths). No-op when the instance matches the
+ * component size (the common case — e.g. a 24×24 icon used at 24×24).
+ */
+function scaleFlattenedSubtree(
+  nodes: readonly BaseNode[],
+  instanceSize: { x: number; y: number } | undefined,
+  componentSize: { x: number; y: number } | undefined,
+): void {
+  if (!instanceSize || !componentSize || componentSize.x === 0 || componentSize.y === 0) return;
+  const sx = instanceSize.x / componentSize.x;
+  const sy = instanceSize.y / componentSize.y;
+  if (Math.abs(sx - 1) < 1e-6 && Math.abs(sy - 1) < 1e-6) return;
+
+  const scaleVec = (v: { x: number; y: number } | null): { x: number; y: number } | null =>
+    v ? { x: v.x * sx, y: v.y * sy } : null;
+
+  for (const node of nodes) {
+    const t = node.components.transform;
+    node.components.transform = { ...t, x: t.x * sx, y: t.y * sy, width: t.width * sx, height: t.height * sy };
+
+    const p = node.components.path;
+    if (p) {
+      node.components.path = {
+        ...p,
+        subPaths: p.subPaths.map((sp) => ({
+          ...sp,
+          vertices: sp.vertices.map((v) => ({
+            ...v,
+            x: v.x * sx,
+            y: v.y * sy,
+            handleIn: scaleVec(v.handleIn),
+            handleOut: scaleVec(v.handleOut),
+          })),
+        })),
+      };
+    }
+
+    const cr = node.components.cornerRadius;
+    if (cr) {
+      const r = cr.cornerRadius;
+      node.components.cornerRadius = {
+        cornerRadius: typeof r === 'number' ? r * sx : (r.map((c) => c * sx) as [number, number, number, number]),
+      };
+    }
+
+    const st = node.components.strokes;
+    if (st) {
+      node.components.strokes = { strokes: st.strokes.map((s) => ({ ...s, width: s.width * sx })) };
+    }
+  }
+}
+
+/** Deepest guid of an override / derived entry path (the targeted node). */
+function deepGuidKey(guids: readonly FigmaGUID[] | undefined): string {
+  const g = guids?.[guids.length - 1];
+  return g ? `${g.sessionID}:${g.localID}` : '';
+}
+
+/**
+ * Shape signature for matching the SAME geometry across two representations:
+ * a derived entry's decoded commandsBlob and a flattened engine node's
+ * `path.subPaths`.
+ *
+ * SCALE-INVARIANT by design: a derived entry is resolved at the INSTANCE's
+ * scale (e.g. a 14×14 clock instance of a 24×24 component decodes its ring at
+ * ~0.58×), while the flattened node uses the COMPONENT's own (unscaled)
+ * geometry. Absolute bbox therefore differs; the vertex count, subpath count,
+ * and bbox aspect ratio do not (uniform scaling preserves all three). Also
+ * position-independent — nested instances' derived entries carry geometry but
+ * no transform/size.
+ */
+function geomSignature(subPaths: readonly SubPath[]): string {
+  let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity, n = 0;
+  for (const sp of subPaths) {
+    for (const v of sp.vertices) {
+      if (v.x < minX) minX = v.x;
+      if (v.y < minY) minY = v.y;
+      if (v.x > maxX) maxX = v.x;
+      if (v.y > maxY) maxY = v.y;
+      n++;
+    }
+  }
+  if (n === 0) return '';
+  const w = maxX - minX;
+  const h = maxY - minY;
+  const aspect = h > 1e-3 ? Math.round((w / h) * 100) / 100 : 0;
+  return `${n}:${subPaths.length}:${aspect}`;
+}
+
+/**
+ * Apply an instance's per-descendant fill overrides onto its freshly-flattened
+ * subtree (e.g. an icon tinted white on a coloured button, a clock whose ring
+ * is recoloured while its hands keep the base colour).
+ *
+ * The matching is INDIRECT by necessity: an override targets a node by a
+ * `guidPath` in the INSTANCE's derived guid space (`0:3966`, `16162:…`), which
+ * is NOT the component definition's own guid space (`1:119`). The bridge is
+ * `derivedSymbolData`: each derived entry shares the override guid space AND
+ * carries the matching node's resolved GEOMETRY (a `commandsBlob`). We decode
+ * that geometry to a position-independent shape signature and match it against
+ * the flattened path node with the same signature, then recolor.
+ *
+ * Why geometry, not transform: nested-instance derived entries carry the
+ * geometry blob but NO transform/size, so a transform key can't be built for
+ * them. The decoded shape is the one field present in every case.
+ *
+ * Operand overrides (a boolean op's input vectors) resolve to a signature no
+ * flattened node has (the boolean renders as its result only) → no target,
+ * correct: the operands aren't drawn.
  */
 function applyInstanceOverrides(
   instanceNc: NodeChange,
   flattenedDescendants: BaseNode[],
-  ncMap: Map<string, NodeChange>,
+  blobs: FigmaBlob[],
 ): void {
   const overrides = instanceNc.symbolData?.symbolOverrides;
   if (!overrides || overrides.length === 0) return;
 
-  const byGuid = new Map<string, BaseNode>();
+  // override guid → shape signature (via the derived entry that shares the guid space)
+  const sigByGuid = new Map<string, string>();
+  for (const e of instanceNc.derivedSymbolData ?? []) {
+    const guid = deepGuidKey(e.guidPath?.guids);
+    const geom = e.fillGeometry?.[0] ?? e.strokeGeometry?.[0];
+    if (!guid || geom?.commandsBlob == null) continue;
+    const bytes = blobs[geom.commandsBlob]?.bytes;
+    if (!bytes) continue;
+    const sig = geomSignature(decodeVectorCommands(bytes));
+    if (sig) sigByGuid.set(guid, sig);
+  }
+
+  // flattened path node → shape signature
+  const nodeBySig = new Map<string, BaseNode>();
   for (const node of flattenedDescendants) {
-    const key = guidKey(ncMap.get(node.id)?.guid);
-    if (key) byGuid.set(key, node);
+    const subPaths = node.components.path?.subPaths;
+    if (!subPaths?.length) continue;
+    const sig = geomSignature(subPaths);
+    if (sig) nodeBySig.set(sig, node);
   }
 
   for (const ov of overrides) {
-    const guids = ov.guidPath?.guids;
-    const targetKey = guidKey(guids?.[guids.length - 1]);
-    const target = targetKey ? byGuid.get(targetKey) : undefined;
-    if (!target) continue;
-    if (ov.fillPaints && target.components.fills) {
+    if (!ov.fillPaints) continue;
+    const sig = sigByGuid.get(deepGuidKey(ov.guidPath?.guids));
+    const target = sig ? nodeBySig.get(sig) : undefined;
+    if (target && target.components.fills) {
       target.components.fills = { fills: convertFills(ov.fillPaints) };
     }
   }
@@ -304,9 +426,17 @@ function processNode(
     node.components.strokes = { strokes };
   }
 
-  // Corner radius (rect and frame)
+  // Corner radius (rect, frame, image). An ELLIPSE with an image fill imports as
+  // a rectangular `image` node (the engine has no elliptical image clip), so give
+  // it a full corner radius — half the shorter side — to read as a circle/pill
+  // instead of a square (avatar photos). Every other type uses its authored radius.
   if (node.components.cornerRadius) {
-    node.components.cornerRadius = { cornerRadius: resolveCornerRadius(nc) };
+    const ellipseImage = nodeType === 'image' && treeNode.type === 'ELLIPSE';
+    node.components.cornerRadius = {
+      cornerRadius: ellipseImage
+        ? Math.min(transform.width, transform.height) / 2
+        : resolveCornerRadius(nc),
+    };
   }
 
   // Corner smoothing
@@ -378,6 +508,7 @@ function processNode(
   let childrenTree: readonly FigmaTreeNode[] = treeNode.children;
   let childFlattenChain = flattenChain;
   let flattenedInstance = false;
+  let componentSize: { x: number; y: number } | undefined;
   if (figmaType === 'INSTANCE' && treeNode.children.length === 0) {
     const compKey = guidKey(instanceComponentGuid(nc));
     if (compKey && !currentCanvasGuids.has(compKey) && !flattenChain.has(compKey)) {
@@ -386,6 +517,7 @@ function processNode(
         childrenTree = compTree.children;
         childFlattenChain = new Set(flattenChain).add(compKey);
         flattenedInstance = true;
+        componentSize = compTree.node.size;
       }
     }
   }
@@ -408,7 +540,13 @@ function processNode(
       processNode(child, node.id, childWorldOffset, treeNode.type, blobs, zipImages, allNodes, guidMap, ncMap, componentLibrary, currentCanvasGuids, childFlattenChain);
     }
     if (flattenedInstance) {
-      applyInstanceOverrides(nc, allNodes.slice(flattenStart), ncMap);
+      const flattened = allNodes.slice(flattenStart);
+      // The component's content is authored in the component's own size; if this
+      // instance resized it, the inlined content must scale to match or it
+      // overflows (the engine doesn't scale a frame's children). Uniform per-axis
+      // ratio applied to every descendant's local transform + path geometry.
+      scaleFlattenedSubtree(flattened, nc.size, componentSize);
+      applyInstanceOverrides(nc, flattened, blobs);
     }
     const layout = convertLayout(nc);
     node.components.children = {

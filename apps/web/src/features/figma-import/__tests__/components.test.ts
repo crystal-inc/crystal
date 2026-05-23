@@ -8,6 +8,23 @@ function makeGuid(localID: number): FigmaGUID {
   return { sessionID: 0, localID };
 }
 
+/** Build a commandsBlob from [tag, ...floats] tuples (1=MOVE 2=LINE 0=CLOSE). */
+function cmdBlob(...cmds: number[][]): Uint8Array {
+  const size = cmds.reduce((n, c) => n + 1 + (c.length - 1) * 4, 0);
+  const bytes = new Uint8Array(size);
+  const dv = new DataView(bytes.buffer);
+  let o = 0;
+  for (const [tag, ...fl] of cmds) {
+    bytes[o++] = tag!;
+    for (const f of fl) { dv.setFloat32(o, f, true); o += 4; }
+  }
+  return bytes;
+}
+
+const WHITE_FILL = { type: 'SOLID', color: { r: 1, g: 1, b: 1, a: 1 }, visible: true };
+const triangle = () => cmdBlob([1, 0, 0], [2, 10, 0], [2, 0, 10], [0]); // bbox 0,0,10,10 / 3 verts
+const square = () => cmdBlob([1, 0, 0], [2, 4, 0], [2, 4, 8], [2, 0, 8], [0]); // bbox 0,0,4,8 / 4 verts
+
 describe('component flag routing (task 1)', () => {
   it('marks a COMPONENT_SET with both componentSet and component flags', () => {
     const set = treeNode('COMPONENT_SET', 'Button', {}, [
@@ -195,31 +212,6 @@ describe('cross-canvas instance flatten (task 5)', () => {
     expect(glyph!.parentId).toBe(inst.id);
   });
 
-  it('applies an instance fillPaints override to the matching flattened descendant', () => {
-    const compGuid = makeGuid(100);
-    const glyphGuid = makeGuid(200);
-    const component = treeNode('COMPONENT', 'IconComp', { guid: compGuid, size: { x: 24, y: 24 } }, [
-      treeNode('VECTOR', 'glyph', { guid: glyphGuid, size: { x: 10, y: 10 }, fillPaints: [{ type: 'SOLID', color: { r: 0, g: 0, b: 0, a: 1 }, visible: true }] }),
-    ]);
-    const library = buildComponentLibrary([treeNode('CANVAS', 'lib', {}, [component])]);
-    const instance = treeNode('INSTANCE', 'IconUse', {
-      symbolData: {
-        symbolID: compGuid,
-        symbolOverrides: [
-          { guidPath: { guids: [glyphGuid] }, fillPaints: [{ type: 'SOLID', color: { r: 1, g: 1, b: 1, a: 1 }, visible: true }] },
-        ],
-      },
-      size: { x: 24, y: 24 },
-    });
-
-    const { nodes } = convertFigmaTree([instance], [], new Map(), library);
-
-    const glyph = nodes.find((n) => n.name === 'glyph')!;
-    expect(glyph, 'flattened glyph exists').toBeDefined();
-    const paint = glyph.components.fills?.fills[0]?.paint;
-    expect(paint, 'override recolors the glyph to white').toMatchObject({ type: 'solid', color: { r: 1, g: 1, b: 1, a: 1 } });
-  });
-
   it('keeps an INSTANCE whose component is on the SAME canvas (resolved, not flattened)', () => {
     const compGuid = makeGuid(60);
     const component = treeNode('COMPONENT', 'SameComp', { guid: compGuid, size: { x: 24, y: 24 } }, [
@@ -232,6 +224,118 @@ describe('cross-canvas instance flatten (task 5)', () => {
 
     const inst = nodes.find((n) => n.name === 'SameUse')!;
     expect(hasComponent(inst, 'instance'), 'same-canvas instance stays an instance').toBe(true);
+  });
+});
+
+describe('instance fill overrides (derived geometry bridge)', () => {
+  const BLACK_FILL = { type: 'SOLID', color: { r: 0, g: 0, b: 0, a: 1 }, visible: true };
+  const GRAY_FILL = { type: 'SOLID', color: { r: 0.5, g: 0.5, b: 0.5, a: 1 }, visible: true };
+  const PURPLE_FILL = { type: 'SOLID', color: { r: 0.4, g: 0.3, b: 1, a: 1 }, visible: true };
+  const tx = (x: number, y: number) => ({ m00: 1, m01: 0, m02: x, m10: 0, m11: 1, m12: y });
+
+  // Component "Icon" 24×24 → frame "inner" @(3,6) 18×12 → vector "glyph" @(0,0) 18×12 (base black).
+  // Mirrors a real icon: the content sits offset (centered) inside the 24×24 frame.
+  function iconLibrary() {
+    const glyph = treeNode('VECTOR', 'glyph', {
+      guid: makeGuid(52), transform: tx(0, 0), size: { x: 18, y: 12 },
+      fillGeometry: [{ commandsBlob: 0 }], fillPaints: [BLACK_FILL],
+    });
+    const inner = treeNode('FRAME', 'inner', {
+      guid: makeGuid(51), transform: tx(3, 6), size: { x: 18, y: 12 },
+    }, [glyph]);
+    const comp = treeNode('COMPONENT', 'Icon', { guid: makeGuid(50), size: { x: 24, y: 24 } }, [inner]);
+    return buildComponentLibrary([treeNode('CANVAS', 'lib', {}, [comp])]);
+  }
+
+  it('flattens a cross-canvas component preserving the content position offset', () => {
+    const instance = treeNode('INSTANCE', 'Use', { symbolData: { symbolID: makeGuid(50) }, size: { x: 24, y: 24 } });
+    const { nodes } = convertFigmaTree([instance], [{ bytes: triangle() }], new Map(), iconLibrary());
+
+    const inner = nodes.find((n) => n.name === 'inner')!;
+    // The (3,6) content offset from the component frame must survive flattening —
+    // this is what positions the icon correctly inside the instance.
+    expect(inner.components.transform).toMatchObject({ x: 3, y: 6, width: 18, height: 12 });
+    const glyph = nodes.find((n) => n.name === 'glyph')!;
+    expect(glyph.parentId).toBe(inner.id);
+  });
+
+  it('scales flattened content when the instance is smaller than the component', () => {
+    // Component "Icon" is 24×24; this instance is 12×12 (scale 0.5). Without
+    // scaling, the component's 24-space content overflows the 12×12 instance.
+    const instance = treeNode('INSTANCE', 'Use', { symbolData: { symbolID: makeGuid(50) }, size: { x: 12, y: 12 } });
+    const { nodes } = convertFigmaTree([instance], [{ bytes: triangle() }], new Map(), iconLibrary());
+
+    const inner = nodes.find((n) => n.name === 'inner')!;
+    // (3,6,18,12) authored in the 24×24 component → halved into the 12×12 instance.
+    expect(inner.components.transform).toMatchObject({ x: 1.5, y: 3, width: 9, height: 6 });
+
+    const glyph = nodes.find((n) => n.name === 'glyph')!;
+    const xs = glyph.components.path!.subPaths.flatMap((sp) => sp.vertices.map((v) => v.x));
+    // triangle spans x 0..10 in component space → 0..5 after the 0.5 scale.
+    expect(Math.max(...xs)).toBeCloseTo(5, 5);
+  });
+
+  it('recolors the matching flattened piece via the derived geometry bridge (different guid space)', () => {
+    // Override + derived use a DIFFERENT guid space (151/152) than the component
+    // definition (51/52) — the real-world case a direct guid match cannot solve.
+    const instance = treeNode('INSTANCE', 'Use', {
+      size: { x: 24, y: 24 },
+      symbolData: {
+        symbolID: makeGuid(50),
+        symbolOverrides: [{ guidPath: { guids: [makeGuid(152)] }, fillPaints: [WHITE_FILL] }],
+      },
+      derivedSymbolData: [
+        { guidPath: { guids: [makeGuid(151)] }, size: { x: 18, y: 12 }, transform: tx(3, 6) },
+        { guidPath: { guids: [makeGuid(152)] }, size: { x: 18, y: 12 }, transform: tx(0, 0), fillGeometry: [{ commandsBlob: 0 }] },
+      ],
+    });
+    const { nodes } = convertFigmaTree([instance], [{ bytes: triangle() }], new Map(), iconLibrary());
+
+    const glyph = nodes.find((n) => n.name === 'glyph')!;
+    expect(glyph.components.fills?.fills[0]?.paint, 'override recolors glyph white').toMatchObject({
+      type: 'solid', color: { r: 1, g: 1, b: 1, a: 1 },
+    });
+  });
+
+  it('preserves base colors on pieces the override does not target (2-color icon)', () => {
+    // Clock-like: circle (base gray) + hand (base white); override recolors ONLY
+    // the circle. The hand must keep its base color — derived-rendering would have
+    // lost it (no per-piece base), the flatten bridge keeps it.
+    // circle = triangle geometry (blob 0), hand = square geometry (blob 1) — distinct
+    // signatures so the override (circle) matches its piece, not the hand.
+    const circle = treeNode('VECTOR', 'circle', {
+      guid: makeGuid(61), transform: tx(0, 0), size: { x: 24, y: 24 },
+      fillGeometry: [{ commandsBlob: 0 }], fillPaints: [GRAY_FILL],
+    });
+    const hand = treeNode('VECTOR', 'hand', {
+      guid: makeGuid(62), transform: tx(10, 6), size: { x: 4, y: 8 },
+      fillGeometry: [{ commandsBlob: 1 }], fillPaints: [WHITE_FILL],
+    });
+    const comp = treeNode('COMPONENT', 'Clock', { guid: makeGuid(60), size: { x: 24, y: 24 } }, [circle, hand]);
+    const library = buildComponentLibrary([treeNode('CANVAS', 'lib', {}, [comp])]);
+
+    const instance = treeNode('INSTANCE', 'ClockUse', {
+      size: { x: 24, y: 24 },
+      symbolData: {
+        symbolID: makeGuid(60),
+        // nested-style derived entries: geometry blob but NO transform/size.
+        symbolOverrides: [{ guidPath: { guids: [makeGuid(161)] }, fillPaints: [PURPLE_FILL] }],
+      },
+      derivedSymbolData: [
+        { guidPath: { guids: [makeGuid(161)] }, fillGeometry: [{ commandsBlob: 0 }] },
+        { guidPath: { guids: [makeGuid(162)] }, fillGeometry: [{ commandsBlob: 1 }] },
+      ],
+    });
+    const { nodes } = convertFigmaTree([instance], [{ bytes: triangle() }, { bytes: square() }], new Map(), library);
+
+    const circleN = nodes.find((n) => n.name === 'circle')!;
+    const handN = nodes.find((n) => n.name === 'hand')!;
+    expect(circleN.components.fills?.fills[0]?.paint, 'override recolors circle').toMatchObject({
+      type: 'solid', color: { r: 0.4, g: 0.3, b: 1, a: 1 },
+    });
+    expect(handN.components.fills?.fills[0]?.paint, 'untargeted hand keeps base white').toMatchObject({
+      type: 'solid', color: { r: 1, g: 1, b: 1, a: 1 },
+    });
   });
 });
 
