@@ -26,9 +26,9 @@ const CSS_GENERIC_FAMILIES = new Set([
 /**
  * Pick the primary font family from an SVG / CSS `font-family` value.
  *
- * Handles three things browsers / Figma get wrong on import:
- *   1. Quoted multi-word names — `"Bebas Neue"` → `Bebas Neue` (Figma is known
- *      to fail to detect these when quoted; we strip the quotes).
+ * Handles three things importers tend to get wrong:
+ *   1. Quoted multi-word names — `"Bebas Neue"` → `Bebas Neue` (importers
+ *      commonly fail to detect these when quoted; we strip the quotes).
  *   2. Fallback chains — `"Custom", Arial, sans-serif` → `Custom` (we want
  *      the intended font, not the fallback the browser would render with).
  *   3. Generic families — `sans-serif` alone returns `sans-serif`, but in a

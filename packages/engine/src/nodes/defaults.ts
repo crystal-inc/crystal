@@ -1,4 +1,7 @@
+import * as Y from 'yjs';
 import type { NodeComponents, NodeType } from './types';
+import { DEFAULT_TEXT_PRESET } from './presets';
+import { createInitialTextDoc } from './text/createInitialTextDoc';
 
 /** Human-readable default names shown in the layers panel + property header. */
 export const DEFAULT_NODE_NAMES: Record<NodeType, string> = {
@@ -74,25 +77,31 @@ export function getNodeDefaults(type: string): Partial<NodeComponents> {
         children: { clipContent: true, layout: null },
         effects: { effects: [] },
       };
-    case 'text':
+    case 'text': {
+      const preset = DEFAULT_TEXT_PRESET;
+
+      // Hydrate a temporary Y.Doc fragment with the preset's initial paragraph.
+      // SceneGraph.writeText round-trips the content into the workspace Y.Doc on
+      // addNode, so the caller never needs to keep this temp doc alive.
+      const tempDoc = new Y.Doc();
+      const fragment = tempDoc.get('text-doc', Y.XmlFragment);
+      createInitialTextDoc(preset, fragment);
+
       return {
         fills: { fills: [] },
         effects: { effects: [] },
         text: {
-          content: 'Lorem ipsum',
-          fontSize: 16,
-          fontFamily: 'Inter',
-          fontWeight: 400,
-          lineHeight: 'auto',
-          letterSpacing: 0,
-          paragraphSpacing: 0,
-          textAlign: 'left',
-          verticalAlign: 'top',
-          autoResize: 'width',
-          textDecoration: 'none',
-          textTransform: 'none',
+          autoResize: preset.container.autoResize,
+          verticalAlign: preset.container.verticalAlign,
+          textTruncation: preset.container.textTruncation,
+          maxLines: preset.container.maxLines,
+          leadingTrim: preset.container.leadingTrim,
+          hangingPunctuation: preset.container.hangingPunctuation,
+          hangingList: preset.container.hangingList,
+          doc: fragment,
         },
       };
+    }
     case 'line':
       return {
         strokes: { strokes: [makeStrokeLine()] },

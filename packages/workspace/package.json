@@ -7,6 +7,7 @@
   "exports": {
     ".": "./src/index.ts",
     "./surface": "./src/surface/index.ts",
+    "./operations": "./src/operations/index.ts",
     "./testing": "./src/testing.ts"
   },
   "scripts": {
@@ -26,6 +27,7 @@
     "@repo/engine": "workspace:*",
     "@repo/shared": "workspace:*",
     "y-indexeddb": "^9.0.12",
+    "y-prosemirror": "catalog:prosemirror",
     "yjs": "^13.6.30"
   }
 }

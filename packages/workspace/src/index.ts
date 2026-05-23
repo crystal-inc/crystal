@@ -47,3 +47,4 @@ export {
   type WorkspaceIndexEntry,
 } from './doc/WorkspaceIndex';
 export { AtomicError } from './atomic/AtomicError';
+export { atomicWithStackItemMeta } from './atomic/atomicWithStackItemMeta';

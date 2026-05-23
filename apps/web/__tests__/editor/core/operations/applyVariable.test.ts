@@ -1,8 +1,11 @@
 import { afterEach, describe, expect, it } from 'vitest';
+import * as Y from 'yjs';
+import { yXmlFragmentToProsemirrorJSON, prosemirrorJSONToYXmlFragment } from 'y-prosemirror';
 import { WorkspaceTesting } from '@repo/workspace/testing';
 import type { WorkspaceDoc } from '@repo/workspace';
+import type { SceneGraph } from '@repo/engine/scene';
 import type { Variable, VariableSet } from '@repo/engine/variables';
-import { createNode } from '@repo/engine/nodes';
+import { createNode, textSchema } from '@repo/engine/nodes';
 import { setCurrentDoc } from '@/features/editor/core/engine/currentDoc';
 import { attachSceneGraph } from '@/features/editor/core/stores/scene';
 import {
@@ -46,6 +49,33 @@ async function setup() {
 
 function makeSet(id: string, variables: Record<string, Variable>): VariableSet {
   return { id, name: id, variables };
+}
+
+/**
+ * Seeds a text run into a text node's PM fragment so that mark-application
+ * calls (`addMark`) have a non-zero range to stamp. Must be called after
+ * `graph.addNode` — the factory's temp Y.Doc fragment is replaced on addNode,
+ * so we write into the graph's fragment via `updateComponent`.
+ */
+async function seedTextRun(
+  doc: WorkspaceDoc,
+  graph: SceneGraph,
+  nodeId: string,
+): Promise<void> {
+  const tmpDoc = new Y.Doc();
+  const tmpFragment = tmpDoc.get('f', Y.XmlFragment);
+  const docJson = {
+    type: 'doc',
+    content: [
+      {
+        type: 'paragraph',
+        attrs: { textAlign: 'left', paragraphSpacing: 0 },
+        content: [{ type: 'text', text: 'Hello' }],
+      },
+    ],
+  };
+  prosemirrorJSONToYXmlFragment(textSchema, docJson, tmpFragment);
+  await doc.atomic('seed text', () => graph.updateComponent(nodeId, 'text', { doc: tmpFragment }));
 }
 
 async function addVariable(doc: WorkspaceDoc, setId: string, variable: Variable) {
@@ -135,6 +165,10 @@ describe('applyVariable — typography (composite fanout)', () => {
     const { doc, graph } = await setup();
     const node = createNode('text');
     await doc.atomic('add node', () => graph.addNode(node));
+
+    // Seed a text run so addMark has a non-zero range to stamp.
+    await seedTextRun(doc, graph, node.id);
+
     await addVariable(doc, 'typo', {
       name: 'typo.heading',
       type: 'typography',
@@ -147,7 +181,7 @@ describe('applyVariable — typography (composite fanout)', () => {
           lineHeight: '40',
           letterSpacing: '0.5',
           paragraphSpacing: '12',
-          textCase: 'uppercase',
+          textCase: 'upper',
           textDecoration: 'none',
         },
       } as Variable['value'],
@@ -172,13 +206,36 @@ describe('applyVariable — typography (composite fanout)', () => {
       expect(bindings[`text:${field}`]?.variablePath).toBe('typo.heading');
       expect(bindings[`text:${field}`]?.subField).toBe(field);
     }
-    // Resolved sub-values written into the text component.
-    const text = updated.components.text!;
-    expect(text.fontFamily).toBe('Inter');
-    expect(text.fontSize).toBe(32);
-    expect(text.fontWeight).toBe(700);
-    expect(text.lineHeight).toBe(40);
-    expect(text.letterSpacing).toBe(0.5);
+
+    // Walk the PM JSON to verify resolved values landed in the correct storage layers.
+    type PMNode = { type: string; text?: string; attrs?: Record<string, unknown>; marks?: Array<{ type: string; attrs?: Record<string, unknown> }>; content?: PMNode[] };
+    type PMDoc = { type: string; content?: PMNode[] };
+    const json = yXmlFragmentToProsemirrorJSON(updated.components.text!.doc) as PMDoc;
+    const para = json.content?.[0];
+    expect(para?.type).toBe('paragraph');
+
+    // paragraphSpacing is a paragraph-level attr (Stage 1 PM schema refactor).
+    expect(para?.attrs?.paragraphSpacing).toBe(12);
+
+    // Run-level marks — find the text run.
+    const textRun = para?.content?.find((n) => n.type === 'text');
+    const marksByType = new Map(textRun?.marks?.map((m) => [m.type, m.attrs]) ?? []);
+    expect(marksByType.get('fontSize')?.value).toBe(32);
+    expect(marksByType.get('fontFamily')?.value).toBe('Inter');
+    expect(marksByType.get('fontWeight')?.value).toBe(700);
+    // lineHeight + letterSpacing land as tagged-union shapes the renderer's
+    // `resolveLineHeight` / `resolveLetterSpacing` expect (`value.unit` !==
+    // undefined). The unit lands as `'px'` even when the variable source was
+    // `'120%'` or `'auto'` because the resolved-value roundtrip narrows
+    // dimensions before writeBack sees them; tracked as
+    // TODO(typography-tagged-units).
+    expect(marksByType.get('lineHeight')?.value).toEqual({ unit: 'px', value: 40 });
+    expect(marksByType.get('letterSpacing')?.value).toEqual({ unit: 'px', value: 0.5 });
+    // textCase mark uses the engine vocabulary — the renderer's `applyTextCase`
+    // switch matches `'upper' | 'lower' | 'title' | 'small-caps'`. CSS-style
+    // values from variables would silently fall through the switch.
+    expect(marksByType.get('textCase')?.value).toBe('upper');
+    expect(marksByType.get('textDecoration')?.value).toBe('none');
   });
 
   it('canApplyVariable returns false on non-text nodes', async () => {

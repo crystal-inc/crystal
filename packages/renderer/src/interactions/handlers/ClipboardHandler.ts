@@ -131,10 +131,10 @@ export class ClipboardHandler extends BaseInputHandler {
       // the OS clipboard and shadow the canvas copy on paste.
       //
       // TODO(text-node): when the selection is a single text node, write
-      // its text content as text/plain instead of clearing — Figma does
-      // exactly this for text-node copy. Wider "Copy as SVG" / "Copy as
-      // PNG" stay as explicit menu actions (also Figma's model), not as
-      // automatic behaviour on every Cmd+C.
+      // its text content as text/plain instead of clearing — that's the
+      // common text-node copy behaviour. Wider "Copy as SVG" / "Copy as
+      // PNG" stay as explicit menu actions, not as automatic behaviour on
+      // every Cmd+C.
       setInternalClipboard([...selectedIds]);
       e.preventDefault();
       e.clipboardData?.setData('text/plain', '');

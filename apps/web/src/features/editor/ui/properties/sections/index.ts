@@ -1,6 +1,5 @@
 export { NodeNameInput } from './NodeNameInput';
 export { FramePresetsGrid } from './FramePresetsGrid';
-export { MultiSelectionInfo } from './MultiSelectionInfo';
 export { TransformInputs } from './TransformInputs';
 export { FillInputs } from './FillInputs';
 export { StrokeInputs } from './StrokeInputs';
@@ -18,3 +17,4 @@ export { ComponentSection } from './ComponentSection';
 export { ModeOverrideSection } from './ModeOverrideSection';
 export { AutoLayoutModeSelector, AutoLayoutDetails } from './AutoLayoutSection';
 export { LayoutChildInputs } from './LayoutChildInputs';
+export { AlignDistributeSection } from './AlignDistributeSection';

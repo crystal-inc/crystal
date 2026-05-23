@@ -41,7 +41,6 @@ src/
 ├── interactions/               — input routing
 │   ├── InteractionLayer.ts     — priority-based handler dispatch
 │   ├── CanvasInteraction.ts    — gesture interface (world-space coords)
-│   ├── TextEditingManager.ts
 │   ├── EyedropperHandler.ts
 │   ├── handlers/               — top-level InputHandlers (navigation, selection, creation, keyboard, clipboard)
 │   ├── gestures/               — world-space gestures (drag, transform, corner-radius, marquee, path-edit, creation)
@@ -50,6 +49,7 @@ src/
 │   ├── RenderingLayer.ts
 │   ├── NodeSyncRenderer.ts     — mirrors scene graph → shapes
 │   ├── SelectionRenderer.ts
+│   ├── ContainerLabelRenderer.ts — screen-space horizontal labels above frame/section/component-set bounds (selection-aware color, hover dim, ellipsis truncation, collision avoidance)
 │   ├── BackgroundRenderer.ts
 │   ├── CornerRadiusRenderer.ts
 │   ├── MarqueeRenderer.ts
@@ -57,6 +57,8 @@ src/
 │   ├── SnapRenderer.ts
 │   ├── PathEditRenderer.ts
 │   ├── PenPreviewRenderer.ts, PencilPreviewRenderer.ts
+│   ├── TextEditOverlayRenderer.ts  — in-canvas caret + selection overlay during text editing
+│   ├── textOverlay/                — drawCaret, drawSelection, snapshotLookup (overlay helpers)
 │   ├── GradientPatternCache.ts
 │   └── helpers/                — SizeLabel and draw helpers
 ├── shapes/                     — per-node-type display object builders
@@ -65,6 +67,8 @@ src/
 │   ├── LineShape.ts, ArrowShape.ts, ImageShape.ts, PathShape.ts, SliceShape.ts
 │   ├── SectionShape.ts         — plain rect + container label; no clip mask, honors stroke inset
 │   ├── ShapeFactory.ts         — nodeType → constructor registry
+│   ├── text/                   — layout pipeline (layout + layoutInternals/, wrap, truncate,
+│   │                             align, measure, caretPosition, selectionRects, fontString, …)
 │   ├── TextMeasurer.ts, textAlign.ts, applyEffects.ts, helpers.ts
 ├── traits/                     — reusable shape mixins
 │   ├── ClipRegion.ts           — child container + mask for clipContent frames
@@ -82,8 +86,10 @@ src/
 1. Creates a PixiJS `Application` with three `Container` layers: **background** (dot grid, bg color), **content** (scene nodes, affected by viewport transform), **ui** (selection handles, labels, snap guides — screen-space).
 2. Builds an `EngineContext` with references to those layers, the state provider, the presence provider, and the `DirtyTracker`.
 3. Calls `initAll()` on `systems`, `interactions`, `rendering` layers in order.
-4. Runs a rAF loop: `dirtyTracker.poll()` → `flush()` → `systems.update(dirty)` → `rendering.render(dirty)`.
+4. Runs a rAF loop: `dirtyTracker.poll()` → `flush()` → `systems.update(dirty)` → `rendering.render(dirty)` → `rendering.tick(deltaMs)`.
 5. Routes pointer events to `InteractionLayer`.
+
+`EnginePlugin` carries an optional `tick(deltaMs)` hook for renderers that need a continuous timer independent of state changes (currently used by the caret blink animation in `TextEditOverlayRenderer`). The hook fires after `render(dirty)` from the rAF loop with milliseconds since the previous tick — `0` on the very first frame.
 
 ```ts
 const engine = new CanvasEngine();
@@ -114,7 +120,7 @@ interface EngineContext {
   };
   getPlugin<T>(name: string): T | undefined;       // cross-plugin lookup by name
   requestRender: () => void;                       // ask CanvasEngine to schedule a stage render
-  textEditing: TextEditingManager | null;
+  textEditing: TextEditingShim | null;             // forwards enter/exitEditing to state layer; PM overlay handles the rest
   worldTransformCache: WorldTransformCache;        // shared per-frame transform cache
 }
 ```
@@ -241,22 +247,50 @@ ComponentSets are inert containers (skipped by hit testing and snap targets) but
 
 ## SectionShape
 
-`SectionShape` (`shapes/SectionShape.ts`) renders a section node as a plain filled rect — no clip mask, because sections never clip their children (`clipContent` is always `false`). It attaches a container label above the bounding box and renders the section's stroke with proper inset handling.
+`SectionShape` (`shapes/SectionShape.ts`) renders a section node as a plain filled rect — no clip mask, because sections never clip their children (`clipContent` is always `false`). The section's stroke is drawn with proper inset handling. The container label above the bounding box is owned by `ContainerLabelRenderer` (see below), not by the shape itself.
 
-Label helpers shared by `FrameShape` and `SectionShape` (in `shapes/helpers.ts`):
+## Container labels
 
-- `attachContainerLabel(parent, node) → Text` — creates a `Text` node positioned `CONTAINER_LABEL_OFFSET_Y` above the shape, adds it to the parent container, and returns a reference for subsequent syncing.
-- `syncContainerLabel(label, node)` — updates the label text and visibility from current node state (hidden on `componentSet` nodes).
+Frame, section, and component-set nodes show a text label above their bounding box. Labels are owned by `ContainerLabelRenderer` (in the UI layer) — **not** by the shapes that render the node body. The renderer maintains a pool of one `Text` per eligible node, computes a screen-space anchor above the rotated top-left corner each frame, and applies:
 
-The label constants `CONTAINER_LABEL_OFFSET_Y`, `CONTAINER_LABEL_FONT_SIZE`, `CONTAINER_LABEL_COLOR` in `config.ts` are shared between Frame and Section labels.
+- **Font size** read from `getDisplayConfig(node).containerLabelFontSizePx` — per-type override lives in the engine's `typeConfig`, so a future node type can pick its own size without touching the renderer.
+- **Color** — `CONTAINER_LABEL_COLOR_LIGHT` / `CONTAINER_LABEL_COLOR_DARK` from `config.ts`, switched by the active theme; selected nodes use the theme's `selectionColor`; hovered (but unselected) nodes dim to `CONTAINER_LABEL_HOVER_ALPHA`.
+- **Truncation** — ellipsis when the available width above the node falls below the rendered text width; nodes whose available width is below `CONTAINER_LABEL_MIN_WIDTH_PX` are hidden entirely.
+- **Collision avoidance** — labels are placed largest-area first; any label whose bounding box overlaps a previously placed one is hidden.
+
+`BaseShape.isViewportScaleDependent()` (still on the base class) is consulted by `NodeSyncRenderer` to know which shapes need a redraw when the viewport zoom changes — `SliceShape` opts in for its screen-stable dashed outline. The old per-shape `setLabelSelected` override is gone: label selection state is read from the selection store directly by `ContainerLabelRenderer`.
 
 ## Hit-testing and visual bounds
 
 Hit-testing (`SelectionHandler` and `NodeDragInteraction` when picking the grabbed node) and marquee selection (`MarqueeInteraction`) use `getNodeVisualBounds` from `@repo/engine/geometry` instead of the raw transform bounds. `getNodeVisualBounds` extends world bounds by the node's stroke outset (`getNodeStrokeOutset`), so a node with a thick `outside` stroke is hittable across its full painted extent. Drop-target detection (`findDropTargetContainer`) still uses raw transform bounds — the dragged rectangle is the node's transform box, matching the snapping/alignment math.
 
+## Text layout (`shapes/text/`)
+
+The text layout pipeline turns a `Y.XmlFragment` into a sequence of laid-out lines + runs. Entry point is `layoutTextDoc(fragment, options)` in `shapes/text/layout.ts` — a thin orchestrator that delegates to the `layoutInternals/` modules: `collectParagraphs` (PM round-trip + block extraction), `computeListInfo` (bullet/number prefixes), and `extractRuns` (mark-derived `LayoutRun`s). The result then flows through `wrap.ts` → `align.ts` → `truncate.ts` → `verticalAlign.ts`.
+
+Each `LayoutRun` and `LayoutLine` carries `pmStart` / `pmEnd` — the ProseMirror document positions of the underlying text — so the editing overlay can translate between layout geometry and PM positions without re-walking the doc. `pmStart === pmEnd` on empty paragraph lines marks the caret slot inside the empty block.
+
+`shapes/text/fontString.ts` exports `buildCanvasFontString(run)` — italic-aware CSS font shorthand (`style weight size family`) shared by `wrap.ts` (measurement during layout) and `truncate.ts` (ellipsis-fit measurement). Both must produce identical strings or the truncation position drifts from the laid-out glyphs.
+
+Two pure mappers in the same folder translate PM positions to node-local geometry. Both take an options object and return **logical-axis** coordinates (the caller composes writing-mode → physical rotation when emitting to the DOM/canvas):
+
+- `caretPosition.ts` — `mapPMPosToLayout({ pmPos, layout, containerInlineSize, storedMarks }) → CaretPosition` where `CaretPosition = { line, inlineStart, blockStart, blockSize, fontSize, color }`. `containerInlineSize` is the **text node's box width** (e.g. `transform.width`) — used by the same `lineStartX(line, boxWidth)` the renderer uses, so alignment offsets (center / right / future RTL) line up with the painted glyphs. Caret height/color follow the editor convention "following char on the same line → preceding char → `storedMarks` → defaults". Leading-position rule: at a boundary `pmPos === lines[i+1].pmStart`, the caret lands on the NEXT line (`lines[i+1]`) so the leading edge of the next line owns the boundary position. Pinned by `caretPosition.test.ts`.
+- `selectionRects.ts` — `buildSelectionRects({ from, to, layout, containerInlineSize, flowExtension? }) → SelectionRect[]` returns one rectangle per visible line touched, clipped to glyph bounds. Each `SelectionRect` is `{ inlineStart, blockStart, inlineSize, blockSize, isEmptyMarker }`. `containerInlineSize` is the text node's box width (same semantics as `mapPMPosToLayout`); `flowExtension` (defaults to `true`) extends non-last lines to the container's inline-end so wrapped selections paint to the edge. Empty lines inside the selected range get a thin marker rect (`isEmptyMarker: true`) so the highlight is still visible.
+- `hitTest.ts` — `screenPosToPMPos({ screenX, screenY, layout, hostRect, scale, containerInlineSize }) → number` is the inverse: a click in screen-space to a PM position. `containerInlineSize` must be the same box width passed to the mappers above so the helpers agree on where each line starts on the inline axis.
+
+`TextShape.getLayoutSnapshot()` exposes the current `{ layout, fragment, … }` for plugins that need to read laid-out geometry without holding a reference to the `TextShape` class.
+
+## Text-edit overlay
+
+`TextEditOverlayRenderer` (`src/rendering/TextEditOverlayRenderer.ts`) draws the in-canvas caret + selection rectangles while a text node is being edited. It lives on the **ui** layer, activates from the editing state (`getEditingState().nodeId`), and reads the active node's layout via duck-typed `getLayoutSnapshot()` on the `NodeSyncRenderer` shape registry — no `instanceof TextShape` coupling. The renderer is split into orchestrator + `textOverlay/{drawCaret, drawSelection, snapshotLookup}.ts`; the orchestrator owns the container hierarchy (selection layer behind, caret in front) and the blink ticker, and the helpers do the geometry.
+
+Caret behavior: 1px screen-stable vertical line, height = `fontSize × lineHeight` at the cursor, color sampled from the active text-color mark, `CURSOR_BLINK_INTERVAL` (530ms) blink that resets to "solid" on every cursor / selection change. Hidden when the selection has a range.
+
+Selection behavior: per-line rectangles built via `buildSelectionRects`, painted with the theme's `selectionColor` at alpha 0.3, with a 4px marker rect drawn on empty lines inside the range. The caret is suppressed whenever the selection is non-collapsed.
+
 ## Config (`src/config.ts`)
 
-All canvas constants live here — `DOT_SPACING`, `SELECTION_HANDLE_SIZE`, `CORNER_RADIUS_*`, `MIN_SCALE`, `MAX_SCALE`, `ZOOM_SENSITIVITY`, `MIN_DRAG_THRESHOLD`, `DROP_OVERLAP_THRESHOLD`, `FRAME_ENTER_DELAY`, `SLICE_OUTLINE_HIT_PX`, `PANEL_WIDTH`, `CONTAINER_LABEL_*`, etc. Never hardcode these in individual plugins.
+All canvas constants live here — `DOT_SPACING`, `SELECTION_HANDLE_SIZE`, `CORNER_RADIUS_*`, `MIN_SCALE`, `MAX_SCALE`, `ZOOM_SENSITIVITY`, `MIN_DRAG_THRESHOLD`, `DROP_OVERLAP_THRESHOLD`, `FRAME_ENTER_DELAY`, `SLICE_OUTLINE_HIT_PX`, `CURSOR_BLINK_INTERVAL`, `PANEL_WIDTH`, `CONTAINER_LABEL_*`, etc. Never hardcode these in individual plugins.
 
 ## House rules
 

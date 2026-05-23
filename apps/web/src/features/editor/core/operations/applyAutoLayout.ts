@@ -1,8 +1,8 @@
-import type { ApplyAutoLayoutInput, OperationResult } from '@repo/workspace/surface';
+import type { ApplyAutoLayoutInput, OperationResult } from '@repo/workspace/operations';
 import type { NodeId } from '@repo/engine/nodes';
 import { getAutoLayoutConfig, hasComponent } from '@repo/engine/nodes';
 import { getNodeWorldBounds } from '@repo/engine/geometry';
-import type { SceneGraphLike } from '@repo/engine/scene';
+import { filterToTopLevel, type SceneGraphLike } from '@repo/engine/scene';
 import {
   DEFAULT_LAYOUT_CONFIG,
   hasAutoLayout,
@@ -13,7 +13,6 @@ import {
 import { requireGraph, useSceneStore } from '@/features/editor/core/stores/scene';
 import { getCurrentDoc } from '@/features/editor/core/engine/currentDoc';
 import { _wrapInContainer } from './wrapInContainer';
-import { filterToTopLevel } from './_topLevel';
 
 /**
  * Internal logic for applyAutoLayout — pure work, no atomic boundary.

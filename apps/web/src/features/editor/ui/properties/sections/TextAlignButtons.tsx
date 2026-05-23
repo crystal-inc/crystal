@@ -1,26 +1,32 @@
 import { AlignLeft, AlignCenter, AlignRight } from 'lucide-react';
 import { IconButton } from '@repo/ui-kit/buttons/IconButton';
-import type { TextComponent } from '@repo/engine/nodes';
+import type { TextFieldValue } from '../hooks/useText';
+import { MIXED } from '@/features/editor/core/utils/mixed';
 
-const TEXT_ALIGN: { value: TextComponent['textAlign']; icon: typeof AlignLeft }[] = [
+type HAlign = 'left' | 'center' | 'right';
+type VAlign = 'top' | 'middle' | 'bottom';
+
+const TEXT_ALIGN: { value: HAlign; icon: typeof AlignLeft }[] = [
   { value: 'left', icon: AlignLeft },
   { value: 'center', icon: AlignCenter },
   { value: 'right', icon: AlignRight },
 ];
 
-const VERTICAL_ALIGN: TextComponent['verticalAlign'][] = ['top', 'center', 'bottom'];
+const VERTICAL_ALIGN: VAlign[] = ['top', 'middle', 'bottom'];
 
-/** Renders horizontal and vertical text alignment toggle buttons. */
+/** Renders horizontal and vertical text alignment toggle buttons. Both
+ *  alignments are `WithMixed` — multi-selection (or within-node MIXED) shows
+ *  no active button. */
 export function TextAlignButtons({
   textAlign,
   verticalAlign,
   onTextAlignChange,
   onVerticalAlignChange,
 }: {
-  textAlign: TextComponent['textAlign'];
-  verticalAlign: TextComponent['verticalAlign'];
-  onTextAlignChange: (value: TextComponent['textAlign']) => void;
-  onVerticalAlignChange: (value: TextComponent['verticalAlign']) => void;
+  textAlign: TextFieldValue<HAlign>;
+  verticalAlign: TextFieldValue<VAlign>;
+  onTextAlignChange: (value: HAlign) => void;
+  onVerticalAlignChange: (value: VAlign) => void;
 }) {
   return (
     <div className="flex gap-2 pt-1">
@@ -31,27 +37,30 @@ export function TextAlignButtons({
             icon={icon}
             size={14}
             onClick={() => onTextAlignChange(value)}
-            active={textAlign === value}
+            active={textAlign !== MIXED && textAlign === value}
             className={`!w-7 !h-7 !rounded ${
-              textAlign === value ? '' : '!text-foreground-muted hover:!text-foreground'
+              textAlign !== MIXED && textAlign === value ? '' : '!text-foreground-muted hover:!text-foreground'
             }`}
           />
         ))}
       </div>
       <div className="flex gap-0.5">
-        {VERTICAL_ALIGN.map((value) => (
-          <button
-            key={value}
-            type="button"
-            onClick={() => onVerticalAlignChange(value)}
-            className={`h-7 px-1.5 flex items-center justify-center rounded text-[10px] cursor-pointer transition-colors ${
-              verticalAlign === value ? 'bg-primary/10 text-primary' : 'text-foreground-muted hover:text-foreground'
-            }`}
-            style={verticalAlign !== value ? { background: 'var(--panel-input-bg)' } : undefined}
-          >
-            {value.charAt(0).toUpperCase()}
-          </button>
-        ))}
+        {VERTICAL_ALIGN.map((value) => {
+          const isActive = verticalAlign !== MIXED && verticalAlign === value;
+          return (
+            <button
+              key={value}
+              type="button"
+              onClick={() => onVerticalAlignChange(value)}
+              className={`h-7 px-1.5 flex items-center justify-center rounded text-[10px] cursor-pointer transition-colors ${
+                isActive ? 'bg-primary/10 text-primary' : 'text-foreground-muted hover:text-foreground'
+              }`}
+              style={!isActive ? { background: 'var(--panel-input-bg)' } : undefined}
+            >
+              {value.charAt(0).toUpperCase()}
+            </button>
+          );
+        })}
       </div>
     </div>
   );

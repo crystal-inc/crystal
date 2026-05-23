@@ -1,0 +1,120 @@
+import { describe, it, expect, beforeEach } from 'vitest';
+import * as Y from 'yjs';
+import { prosemirrorJSONToYXmlFragment, yXmlFragmentToProsemirrorJSON } from 'y-prosemirror';
+import { cloneNode } from '../../src/nodes/clone';
+import { createNode } from '../../src/nodes/factory';
+import { textSchema } from '../../src/nodes/text/schema';
+import { setIdGenerator } from '@repo/shared';
+
+let counter = 0;
+beforeEach(() => {
+  counter = 0;
+  setIdGenerator(() => `n${++counter}`);
+});
+
+/** Build a text node whose Y.XmlFragment contains the given text string. */
+function makeTextNodeWithContent(text: string) {
+  const node = createNode('text');
+  // The factory seeds an empty paragraph; overwrite the fragment with real content.
+  const ydoc = new Y.Doc();
+  const fragment = ydoc.get('text-doc', Y.XmlFragment);
+  const docNode = textSchema.nodes.doc!.create(null, [
+    textSchema.nodes.paragraph!.create(null, textSchema.text(text)),
+  ]);
+  prosemirrorJSONToYXmlFragment(textSchema, docNode.toJSON(), fragment);
+  // Swap the factory's initial fragment for our seeded one.
+  node.components.text!.doc = fragment;
+  return { node, ydoc };
+}
+
+describe('cloneNode — text component', () => {
+  it('produces a different Y.XmlFragment instance from the original', () => {
+    const { node } = makeTextNodeWithContent('Hello');
+    const cloned = cloneNode(node);
+
+    expect(cloned.components.text).toBeDefined();
+    expect(cloned.components.text!.doc).not.toBe(node.components.text!.doc);
+  });
+
+  it('cloned fragment lives in a different Y.Doc than the original', () => {
+    const { node, ydoc: originalDoc } = makeTextNodeWithContent('Hello');
+    const cloned = cloneNode(node);
+
+    // The cloned fragment's parent Y.Doc is a temp doc created inside cloneNode —
+    // it must be a different instance from the one we seeded the original with.
+    expect(cloned.components.text!.doc.doc).not.toBe(originalDoc);
+  });
+
+  it('cloned fragment contains the same PM JSON content as the original', () => {
+    const { node } = makeTextNodeWithContent('Hello');
+    const cloned = cloneNode(node);
+
+    const origJson = yXmlFragmentToProsemirrorJSON(node.components.text!.doc);
+    const cloneJson = yXmlFragmentToProsemirrorJSON(cloned.components.text!.doc);
+    expect(cloneJson).toEqual(origJson);
+  });
+
+  it('preserves every non-doc text container field across a clone', () => {
+    const { node } = makeTextNodeWithContent('Hello');
+    const t = node.components.text!;
+    t.autoResize = 'fixed';
+    t.verticalAlign = 'middle';
+    t.textTruncation = 'ending';
+    t.maxLines = 3;
+    t.leadingTrim = 'cap-height';
+    t.hangingPunctuation = true;
+    t.hangingList = true;
+
+    const cloned = cloneNode(node);
+    const ct = cloned.components.text!;
+    expect(ct.autoResize).toBe('fixed');
+    expect(ct.verticalAlign).toBe('middle');
+    expect(ct.textTruncation).toBe('ending');
+    expect(ct.maxLines).toBe(3);
+    expect(ct.leadingTrim).toBe('cap-height');
+    expect(ct.hangingPunctuation).toBe(true);
+    expect(ct.hangingList).toBe(true);
+  });
+
+  it('mutating the clone fragment does NOT affect the original content', () => {
+    const { node } = makeTextNodeWithContent('Hello');
+    const cloned = cloneNode(node);
+
+    // Insert a new paragraph into the clone's fragment.
+    const cloneDoc = cloned.components.text!.doc;
+    const extraPara = textSchema.nodes.paragraph!.create(null, textSchema.text('World'));
+    prosemirrorJSONToYXmlFragment(
+      textSchema,
+      { type: 'doc', content: [extraPara.toJSON()] },
+      cloneDoc,
+    );
+
+    // Original must be unchanged.
+    const origJson = yXmlFragmentToProsemirrorJSON(node.components.text!.doc);
+    expect(origJson.content).toHaveLength(1);
+    const firstPara = origJson.content[0];
+    expect(firstPara.content?.[0]?.text).toBe('Hello');
+  });
+
+  it('clone inherits the same id as the original (caller must reassign)', () => {
+    const { node } = makeTextNodeWithContent('Hi');
+    const cloned = cloneNode(node);
+    expect(cloned.id).toBe(node.id);
+  });
+
+  it('does not throw when cloning a text node (no DataCloneError)', () => {
+    const { node } = makeTextNodeWithContent('Safe clone');
+    expect(() => cloneNode(node)).not.toThrow();
+  });
+});
+
+describe('cloneNode — non-text components unaffected', () => {
+  it('clones a rect node correctly', () => {
+    const rect = createNode('rect');
+    const cloned = cloneNode(rect);
+    expect(cloned.type).toBe('rect');
+    expect(cloned.components.text).toBeUndefined();
+    expect(cloned.components.transform).toEqual(rect.components.transform);
+    expect(cloned.components.transform).not.toBe(rect.components.transform);
+  });
+});

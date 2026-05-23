@@ -3,8 +3,8 @@ import type { Application, Container } from 'pixi.js';
 import type { CanvasStateProvider, DirtyFlags } from '../types';
 import type { KeyboardEmitter } from './KeyboardEmitter';
 import type { PresenceProvider } from './PresenceProvider';
-import type { TextEditingManager } from '../interactions/TextEditingManager';
 import type { WorldTransformCache } from '@repo/engine/geometry';
+import type { LocalScene } from '@repo/engine/scene';
 
 export interface Disposable {
   destroy(): void;
@@ -13,6 +13,18 @@ export interface Disposable {
 export interface EnginePlugin extends Disposable {
   readonly name: string;
   init(context: EngineContext): void;
+}
+
+/**
+ * Minimal interface for the text-editing subsystem as seen by renderer plugins.
+ * Text editing is handled by the PM EditorView overlay in apps/web; this shim
+ * exposes the subset of methods renderer plugins need without coupling them
+ * to a specific editing implementation.
+ */
+export interface TextEditingShim {
+  enterEditing(nodeId: string): void;
+  exitEditing(): void;
+  destroy(): void;
 }
 
 export interface EngineContext {
@@ -29,6 +41,14 @@ export interface EngineContext {
   dirtyTracker: { flush(): DirtyFlags; markAll(): void; markNode(id: string): void };
   getPlugin<T>(name: string): T | undefined;
   requestRender: () => void;
-  textEditing: TextEditingManager | null;
+  textEditing: TextEditingShim | null;
   worldTransformCache: WorldTransformCache;
+  /**
+   * Ephemeral overlay scene. Always present — CanvasEngine constructs it on init().
+   * NodeSyncRenderer reads the effective view through LocalScene's resolvers;
+   * external consumers write to it from the host app. An empty LocalScene is a
+   * pass-through (no ghosts, no overrides, no hides) so callers don't need to
+   * special-case its presence.
+   */
+  localScene: LocalScene;
 }

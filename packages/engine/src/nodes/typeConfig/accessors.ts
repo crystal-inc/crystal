@@ -1,7 +1,10 @@
 import { hasComponent } from '../guards';
 import type { BaseNode, NodeType } from '../types';
+import type { SceneGraphLike } from '../../scene/SceneGraphLike';
 import {
   COMPONENT_CONFIG,
+  COMPONENTS_SUPPRESSING_HOVER_OVERRIDE,
+  COMPONENTS_WITH_HOVER_OVERRIDE,
   COMPONENTS_WITH_VALIDATORS,
   INERT_COMPONENTS,
   PARENT_RESTRICTING_COMPONENTS,
@@ -9,12 +12,16 @@ import {
 import { NODE_TYPE_CONFIG } from './typeRegistry';
 import type {
   AutoLayoutConfig,
+  CleanupConfig,
   ComponentSystemConfig,
   CreationConfig,
+  DisplayConfig,
   EditingConfig,
   GeometryConfig,
   HitTestConfig,
   ParentingConfig,
+  SelectionConfig,
+  SelectionVisualState,
 } from './types';
 
 // ── NodeTypeConfig accessors ────────────────────────────────────
@@ -55,8 +62,68 @@ export function getParentingConfigByType(type: NodeType): ParentingConfig {
   return NODE_TYPE_CONFIG[type].parenting;
 }
 
+/**
+ * Resolve the effective hover behavior for a specific node in a specific
+ * graph, applying overrides that depend on graph state, position, or
+ * component flags:
+ *
+ * - Component-anchored overrides (`COMPONENT_CONFIG[*].hoverBehaviorOverride`)
+ *   force the result when present (e.g. `instance` → `'body'`,
+ *   `component` → `'body'`). A sibling `suppressesHoverOverride` flag
+ *   (carried by `componentSet`) carves out the componentSet root so it falls
+ *   through to the type-config rule instead.
+ * - Otherwise, use `getParentingConfig(node).hoverBehavior`:
+ *     - `'body'`        → always body.
+ *     - `'label-only'`  → always label (sections at any depth).
+ *     - `'body-when-empty'` (frames):
+ *         - no children          → body (empty container, leaf-like).
+ *         - top-level + children → label-only (outermost container body acts
+ *           as workspace background — users select via the name label).
+ *         - nested + children    → body (nested frames are drilled into via
+ *           their body, mirroring step-by-step navigation through scope).
+ *
+ * Returns either `'body'` (hover on cursor anywhere inside the node) or
+ * `'label-only'` (hover only when the cursor is on the name label above the
+ * bounding box; body is "see-through" for hover).
+ */
+export function getHoverBehavior(
+  graph: SceneGraphLike,
+  node: BaseNode,
+): 'body' | 'label-only' {
+  let overrideSuppressed = false;
+  for (const key of COMPONENTS_SUPPRESSING_HOVER_OVERRIDE) {
+    if (hasComponent(node, key)) { overrideSuppressed = true; break; }
+  }
+  if (!overrideSuppressed) {
+    for (const key of COMPONENTS_WITH_HOVER_OVERRIDE) {
+      if (hasComponent(node, key)) {
+        return COMPONENT_CONFIG[key].hoverBehaviorOverride!;
+      }
+    }
+  }
+
+  const cfg = getParentingConfig(node).hoverBehavior;
+  if (cfg === 'body') return 'body';
+  if (cfg === 'label-only') return 'label-only';
+  // 'body-when-empty'
+  if (graph.getChildIds(node.id).length === 0) return 'body';
+  return node.parentId === null ? 'label-only' : 'body';
+}
+
 export function getComponentSystemConfig(node: BaseNode): ComponentSystemConfig {
   return NODE_TYPE_CONFIG[node.type].componentSystem;
+}
+
+export function getSelectionConfig(node: BaseNode): SelectionConfig {
+  return NODE_TYPE_CONFIG[node.type].selection;
+}
+
+export function getCleanupConfig(node: BaseNode): CleanupConfig {
+  return NODE_TYPE_CONFIG[node.type].cleanup;
+}
+
+export function getDisplayConfig(node: BaseNode): DisplayConfig {
+  return NODE_TYPE_CONFIG[node.type].display;
 }
 
 // ── Derived predicates ──────────────────────────────────────────
@@ -66,6 +133,41 @@ export function isInertContainer(node: BaseNode): boolean {
     if (hasComponent(node, key)) return true;
   }
   return false;
+}
+
+/**
+ * Capability predicate: does this node type allow inline text editing?
+ *
+ * Reads `getEditingConfig(node).textEditable` — the canonical typeConfig flag.
+ * Today only `'text'` returns true; other node types (rect, frame, …) are
+ * false. Null-safe so call sites can pass `graph.getNode(id)` directly.
+ *
+ * This is a CAPABILITY check, not a runtime state check. Use this when
+ * asking "can this node be text-edited?" — typically before triggering
+ * `enterEditing`, or to gate UI affordances (double-click handlers, edit
+ * action items). For "is this node currently being edited?", combine with
+ * the editing-state lookup (see `isTextEditingActive` in scene/editingState).
+ */
+export function isTextEditable(node: BaseNode | null | undefined): boolean {
+  return !!node && getEditingConfig(node).textEditable;
+}
+
+/**
+ * High-level predicate: should the selection renderer SKIP drawing resize
+ * handles for this node right now?
+ *
+ * Reads through `getSelectionConfig` and evaluates the optional
+ * `hideHandles` callback against the supplied runtime state. Returns
+ * `false` (show handles) when no callback is registered — so all node
+ * types that don't set `hideHandles` keep their current behaviour with
+ * no code changes in the renderer.
+ *
+ * Pattern mirrors `isTextEditable` — a thin adapter over the declarative
+ * typeConfig so renderers never branch on `node.type` directly.
+ */
+export function shouldHideSelectionHandles(state: SelectionVisualState): boolean {
+  const cfg = getSelectionConfig(state.node);
+  return cfg.hideHandles?.(state) ?? false;
 }
 
 /**

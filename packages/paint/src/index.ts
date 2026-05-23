@@ -3,3 +3,4 @@ export * from './constants';
 export * from './styles';
 export * from './conversions';
 export * from './gradient';
+export * from './equality';

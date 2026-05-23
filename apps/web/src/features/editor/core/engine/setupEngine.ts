@@ -11,8 +11,10 @@ import {
   PencilCreationHandler,
   EyedropperHandler,
   BackgroundRenderer,
+  HoverRenderer,
   NodeSyncRenderer,
   SelectionRenderer,
+  ContainerLabelRenderer,
   MarqueeRenderer,
   CornerRadiusRenderer,
   PathEditRenderer,
@@ -22,6 +24,7 @@ import {
   InstanceRenderer,
   ComponentSetResizer,
   AutoLayoutSystem,
+  TextAutoResizeSystem,
   ShapeFactory,
   RectShape,
   EllipseShape,
@@ -42,6 +45,7 @@ export function createEngine(): CanvasEngine {
   engine.systems.register(new ViewportManager());
   engine.systems.register(new CursorManager());
   engine.systems.register(new AutoLayoutSystem());
+  engine.systems.register(new TextAutoResizeSystem());
   engine.systems.register(new ComponentSetResizer());
 
   // Shape factory
@@ -60,7 +64,9 @@ export function createEngine(): CanvasEngine {
   // Renderers
   engine.rendering.register(new BackgroundRenderer());
   engine.rendering.register(new NodeSyncRenderer(shapeFactory));
+  engine.rendering.register(new HoverRenderer());
   engine.rendering.register(new SelectionRenderer());
+  engine.rendering.register(new ContainerLabelRenderer());
   engine.rendering.register(new MarqueeRenderer());
   engine.rendering.register(new CornerRadiusRenderer());
   engine.rendering.register(new PathEditRenderer());

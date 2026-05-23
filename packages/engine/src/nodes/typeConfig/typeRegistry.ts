@@ -1,5 +1,7 @@
 import { deepClone } from '../../utils/clone';
 import { deepAssign, type DeepPartial } from '../../utils/merge';
+import { hasComponent } from '../guards';
+import { isFragmentEmpty } from '../text/predicates';
 import type { NodeType } from '../types';
 import { DEFAULT_NODE_TYPE_CONFIG } from './defaults';
 import type { NodeTypeConfig } from './types';
@@ -10,10 +12,23 @@ export function defineNodeType(overrides: DeepPartial<NodeTypeConfig> = {}): Nod
 }
 
 export const NODE_TYPE_CONFIG: Record<NodeType, NodeTypeConfig> = {
-  frame:   defineNodeType({ parenting: { acceptsChildren: true, unwrappable: true }, autoLayout: { hosts: true }, creation: { clearsFillsWhenUsedAsWrapper: true } }),
+  frame:   defineNodeType({ parenting: { acceptsChildren: true, unwrappable: true, hoverBehavior: 'body-when-empty' }, autoLayout: { hosts: true }, creation: { clearsFillsWhenUsedAsWrapper: true }, display: { hidesChildContainerLabels: true } }),
   rect:    defineNodeType({}),
   ellipse: defineNodeType({ geometry: { primitive: 'ellipse' } }),
-  text:    defineNodeType({ geometry: { primitive: 'none' }, editing: { textEditable: true } }),
+  text:    defineNodeType({
+    geometry: { primitive: 'none' },
+    editing: { textEditable: true },
+    selection: {
+      hideHandles: (state) => state.isEditing,
+    },
+    creation: {
+      clickCreateSize: { width: 0, height: 24 },
+    },
+    cleanup: {
+      validate: (node) =>
+        hasComponent(node, 'text') && isFragmentEmpty(node.components.text.doc),
+    },
+  }),
   line:    defineNodeType({ geometry: { primitive: 'polyline' }, creation: { mode: 'point-to-point' } }),
   arrow:   defineNodeType({ geometry: { primitive: 'polyline' }, creation: { mode: 'point-to-point' } }),
   image:   defineNodeType({}),
@@ -31,9 +46,13 @@ export const NODE_TYPE_CONFIG: Record<NodeType, NodeTypeConfig> = {
       scalesDescendants: false,
       absorbsSiblingsOnPlace: true,
       unwrappable: true,
+      hoverBehavior: 'label-only',
     },
     componentSystem: {
       componentable: false,
+    },
+    display: {
+      containerLabelFontSizePx: 12,
     },
   }),
 };

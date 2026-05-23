@@ -167,14 +167,12 @@ export function createStateProvider(): CanvasStateProvider {
         cursorPos: s.cursorPos,
         selectionStart: s.selectionStart,
         selectionEnd: s.selectionEnd,
-        cursorVisible: s.cursorVisible,
       };
     },
     enterEditing: (nodeId: string) => useEditingStore.getState().enterEditing(nodeId),
     exitEditing: () => useEditingStore.getState().exitEditing(),
     updateEditingCursor: (pos: number, selStart: number | null, selEnd: number | null) =>
       useEditingStore.getState().updateCursor(pos, selStart, selEnd),
-    setCursorVisible: (visible: boolean) => useEditingStore.getState().setCursorVisible(visible),
 
     // Component operations
     createComponentFromSelection: () => createComponentFromSelection(),

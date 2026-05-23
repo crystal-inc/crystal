@@ -14,6 +14,10 @@ export const SELECTION_ROTATE_ZONE = 20;
 /** Screen-space tolerance (px) for hit-testing a slice's dashed outline. */
 export const SLICE_OUTLINE_HIT_PX = 6;
 
+// Hover outline — same color as selection, just thicker and no handles.
+export const HOVER_OUTLINE_WIDTH = 1;
+export const HOVER_OUTLINE_ALPHA = 1;
+
 // Corner radius
 export const CORNER_RADIUS_HANDLE_RADIUS = 3.5;
 export const CORNER_RADIUS_HANDLE_HIT = 6;
@@ -41,11 +45,16 @@ export const SIZE_LABEL_BG_PADDING_X = 6;
 export const SIZE_LABEL_BG_PADDING_Y = 2;
 export const SIZE_LABEL_BG_RADIUS = 3;
 
-// Container labels
-export const CONTAINER_LABEL_OFFSET_Y = -20;
-export const CONTAINER_LABEL_FONT_SIZE = 12;
-export const CONTAINER_LABEL_COLOR = 0x999999;
 export const MASK_FILL_COLOR = 0xffffff;
+
+// Container labels — screen-space, rendered by `ContainerLabelRenderer` in
+// the UI layer (one Text per eligible container, sized in pixels, hover and
+// selection aware, ellipsis truncation, collision avoidance).
+export const CONTAINER_LABEL_GAP_PX = 6;
+export const CONTAINER_LABEL_MIN_WIDTH_PX = 16;
+export const CONTAINER_LABEL_COLOR_LIGHT = 0x555555;
+export const CONTAINER_LABEL_COLOR_DARK = 0xb3b3b3;
+export const CONTAINER_LABEL_HOVER_ALPHA = 0.7;
 
 // Components
 export const COMPONENT_SET_PADDING = 20;

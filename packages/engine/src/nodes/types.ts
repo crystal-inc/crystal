@@ -1,3 +1,4 @@
+import type * as Y from 'yjs';
 import type { Fill, Stroke, Effect, BlendMode } from '@repo/paint';
 import type { LayoutConfig, LayoutChildConfig } from '../layout/types';
 
@@ -56,18 +57,45 @@ export interface ChildrenComponent {
 }
 
 export interface TextComponent {
-  content: string;
-  fontSize: number;
-  fontFamily: string;
-  fontWeight: number;
-  lineHeight: number | 'auto';
-  letterSpacing: number;
-  paragraphSpacing: number;
-  textAlign: 'left' | 'center' | 'right';
-  verticalAlign: 'top' | 'center' | 'bottom';
-  autoResize: 'width' | 'height' | 'fixed';
-  textDecoration: 'none' | 'underline' | 'strikethrough';
-  textTransform: 'none' | 'uppercase' | 'lowercase' | 'capitalize';
+  // Container-level — applies to the whole bounding box, never per-range.
+  //
+  // autoResize:
+  //   - 'fixed'        — width and height are fixed; text wraps; truncates per maxLines.
+  //   - 'auto-height'  — width fixed, height grows with wrapped lines.
+  //   - 'auto-width'   — single line; width grows with content; height fixed (label-style).
+  //   - 'auto-both'    — both width and height grow with content; no wrap.
+  autoResize: 'fixed' | 'auto-height' | 'auto-width' | 'auto-both';
+  verticalAlign: 'top' | 'middle' | 'bottom';
+  /**
+   * Independent on/off switch for ellipsis behaviour. When 'ending', the
+   * renderer appends an ellipsis to the last visible line when content
+   * overflows.
+   */
+  textTruncation: 'none' | 'ending';
+  /**
+   * Maximum visible lines before truncation kicks in. Only applies when
+   * `textTruncation === 'ending'`. Must be >= 1, or null (no cap).
+   */
+  maxLines: number | null;
+  /**
+   * Vertical glyph trim. 'cap-height' trims to cap-line / baseline so the
+   * bounding box matches the typographic body of the text rather than the
+   * font's full ascent + descent.
+   */
+  leadingTrim: 'none' | 'cap-height';
+  /**
+   * When true, quotation marks and certain punctuation may extend past the
+   * text container's margins. Container-level — not per-range.
+   */
+  hangingPunctuation: boolean;
+  /**
+   * When true, list bullets / numbers may hang outside the textbox so list
+   * content aligns with non-list paragraphs.
+   */
+  hangingList: boolean;
+
+  // PM document — paragraphs, lists, text-runs with marks
+  doc: Y.XmlFragment;
 }
 
 export interface PointsComponent {
@@ -103,9 +131,17 @@ export interface SubPath {
   closed: boolean;
 }
 
+/**
+ * SVG-style path fill rule. `'nonzero'` (the SVG default) fills a region
+ * whenever the non-zero winding number is non-zero; `'evenodd'` flips on each
+ * crossing, producing the classic "holes inside holes" behavior used by
+ * compound paths in design tools.
+ */
+export type FillRule = 'nonzero' | 'evenodd';
+
 export interface PathComponent {
   subPaths: SubPath[];
-  fillRule: 'nonzero' | 'evenodd';
+  fillRule: FillRule;
 }
 
 export interface ComponentComponent {

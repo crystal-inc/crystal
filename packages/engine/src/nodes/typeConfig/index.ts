@@ -1,5 +1,6 @@
 export {
   getHitTestConfig,
+  getHoverBehavior,
   getParentingConfig,
   getParentingConfigByType,
   getGeometryConfig,
@@ -9,7 +10,14 @@ export {
   getEditingConfig,
   getEditingConfigByType,
   getComponentSystemConfig,
+  getSelectionConfig,
+  getCleanupConfig,
+  getDisplayConfig,
+  shouldHideSelectionHandles,
   isInertContainer,
+  isTextEditable,
   canAcceptChild,
   canAcceptChildInGraph,
 } from './accessors';
+
+export type { CleanupConfig, DisplayConfig, SelectionConfig, SelectionVisualState } from './types';

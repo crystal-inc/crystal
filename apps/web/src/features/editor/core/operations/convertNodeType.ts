@@ -1,10 +1,7 @@
-import type { ConvertNodeTypeInput, OperationResult } from '@repo/workspace/surface';
+import type { ConvertNodeTypeInput, OperationResult } from '@repo/workspace/operations';
 import { requireGraph } from '@/features/editor/core/stores/scene';
 import { getCurrentDoc } from '@/features/editor/core/engine/currentDoc';
-import {
-  convertNodeType as engineConvertNodeType,
-  canConvertNodeType,
-} from '@repo/engine/operations';
+import { convertNodeType as engineConvertNodeType, canConvertNodeType } from '@repo/engine/operations';
 
 /**
  * Internal logic for convertNodeType — pure work, no atomic boundary.

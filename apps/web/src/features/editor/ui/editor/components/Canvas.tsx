@@ -2,6 +2,7 @@ import { EditorCanvasRoot } from './CanvasRoot';
 import { EditorDropOverlay } from '../canvas/EditorDropOverlay';
 import { EditorImagePlacer } from '../canvas/EditorImagePlacer';
 import { CanvasContextMenu } from '../canvas/canvas-context-menu';
+import { TextEditorOverlay } from '@/features/text-editor/TextEditorOverlay';
 
 /** Full canvas experience — root + drop overlay + image placer + canvas context menu. */
 export function EditorCanvas() {
@@ -11,6 +12,7 @@ export function EditorCanvas() {
         <EditorCanvasRoot>
           <EditorDropOverlay />
           <EditorImagePlacer />
+          <TextEditorOverlay />
         </EditorCanvasRoot>
       </CanvasContextMenu.Trigger>
       <CanvasContextMenu.Content>
@@ -18,6 +20,10 @@ export function EditorCanvas() {
         <CanvasContextMenu.ConvertToSectionItem />
         <CanvasContextMenu.ConvertToFrameItem />
         <CanvasContextMenu.UngroupItem />
+        <CanvasContextMenu.SelectSameSeparator />
+        <CanvasContextMenu.SelectAllWithSameFillItem />
+        <CanvasContextMenu.SelectAllWithSameStrokeItem />
+        <CanvasContextMenu.SelectAllWithSameTypeItem />
       </CanvasContextMenu.Content>
     </CanvasContextMenu.Root>
   );
