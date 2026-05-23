@@ -195,6 +195,31 @@ describe('cross-canvas instance flatten (task 5)', () => {
     expect(glyph!.parentId).toBe(inst.id);
   });
 
+  it('applies an instance fillPaints override to the matching flattened descendant', () => {
+    const compGuid = makeGuid(100);
+    const glyphGuid = makeGuid(200);
+    const component = treeNode('COMPONENT', 'IconComp', { guid: compGuid, size: { x: 24, y: 24 } }, [
+      treeNode('VECTOR', 'glyph', { guid: glyphGuid, size: { x: 10, y: 10 }, fillPaints: [{ type: 'SOLID', color: { r: 0, g: 0, b: 0, a: 1 }, visible: true }] }),
+    ]);
+    const library = buildComponentLibrary([treeNode('CANVAS', 'lib', {}, [component])]);
+    const instance = treeNode('INSTANCE', 'IconUse', {
+      symbolData: {
+        symbolID: compGuid,
+        symbolOverrides: [
+          { guidPath: { guids: [glyphGuid] }, fillPaints: [{ type: 'SOLID', color: { r: 1, g: 1, b: 1, a: 1 }, visible: true }] },
+        ],
+      },
+      size: { x: 24, y: 24 },
+    });
+
+    const { nodes } = convertFigmaTree([instance], [], new Map(), library);
+
+    const glyph = nodes.find((n) => n.name === 'glyph')!;
+    expect(glyph, 'flattened glyph exists').toBeDefined();
+    const paint = glyph.components.fills?.fills[0]?.paint;
+    expect(paint, 'override recolors the glyph to white').toMatchObject({ type: 'solid', color: { r: 1, g: 1, b: 1, a: 1 } });
+  });
+
   it('keeps an INSTANCE whose component is on the SAME canvas (resolved, not flattened)', () => {
     const compGuid = makeGuid(60);
     const component = treeNode('COMPONENT', 'SameComp', { guid: compGuid, size: { x: 24, y: 24 } }, [

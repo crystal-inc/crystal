@@ -162,7 +162,12 @@ export interface FigmaNodeChange {
   vectorData?: FigmaVectorData;
   // Instance → main-component link. Figma stores it on `symbolData.symbolID`
   // (Sketch-era "symbol" naming), NOT a top-level `componentID`.
-  symbolData?: { symbolID?: FigmaGUID; symbolOverrides?: unknown[] };
+  symbolData?: {
+    symbolID?: FigmaGUID;
+    // Per-descendant overrides applied on this instance. `guidPath.guids` is the
+    // path of source guids to the overridden node; we match the deepest.
+    symbolOverrides?: Array<{ guidPath?: { guids?: FigmaGUID[] }; fillPaints?: FigmaPaint[] }>;
+  };
   // Flattened render geometry — Figma stores the resolved fill path (incl.
   // boolean-op results) as a command stream in a blob. `commandsBlob` indexes
   // into the parsed `blobs` array.
