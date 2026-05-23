@@ -126,6 +126,16 @@ export class TextAtlasService implements EngineSystem {
   private ckPending: Promise<CanvasKit> | null = null;
   private rasterizer: SkiaRasterizer | null = null;
 
+  /**
+   * Flipped by `destroy()`. Once true, `getOrAllocGlyph` short-circuits to
+   * `null` so a stray late call from a torn-down TextShape can't reach into
+   * the cleared GPU pages / texture cache. Without this guard, the atlas
+   * could still report `atlas.has(key)` as true for a moment because its
+   * internal bins outlive the GPU teardown — leading to a `getTextureForGlyph`
+   * call against a destroyed source.
+   */
+  private destroyed = false;
+
   // Per-format GPU pages. Index aligns with the atlas's internal pages: we
   // allocate the GPU page exactly when the atlas first reports a new
   // `pageIndex` for that format.
@@ -182,7 +192,9 @@ export class TextAtlasService implements EngineSystem {
    * full / the glyph is too large to fit. Caller must skip the glyph on null.
    */
   async getOrAllocGlyph(input: AllocInput): Promise<AllocResult | null> {
+    if (this.destroyed) return null;
     await this.ensureCanvasKit();
+    if (this.destroyed) return null;
     if (!this.rasterizer) return null;
 
     const key = atlasKey({
@@ -239,6 +251,7 @@ export class TextAtlasService implements EngineSystem {
    * fresh wrapper framed at the current coords.
    */
   getTextureForGlyph(key: string, location: AtlasLocation): Texture | null {
+    if (this.destroyed) return null;
     const cached = this.textureCache.get(key);
     if (cached) return cached;
     const source = this.gpuPages[location.format][location.pageIndex]?.source;
@@ -252,6 +265,10 @@ export class TextAtlasService implements EngineSystem {
   }
 
   destroy(): void {
+    // Flag flipped FIRST — any in-flight `getOrAllocGlyph` waiting on the
+    // CanvasKit promise will see `destroyed === true` post-await and bail
+    // before touching the cleared caches / GPU pages below.
+    this.destroyed = true;
     if (this.unsubscribeEviction) {
       this.unsubscribeEviction();
       this.unsubscribeEviction = null;
