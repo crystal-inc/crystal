@@ -178,6 +178,139 @@ function extractFirstUrl(css: string, sourceUrl: string): string {
   return fallback;
 }
 
+/**
+ * One `@font-face` block from a Google Fonts CSS response.
+ * `subsetLabel` is the comment Google Fonts adds above each block (e.g.
+ * `latin`, `latin-ext`, `cyrillic`); falls back to the URL filename when no
+ * comment is present.
+ */
+export interface ParsedSubset {
+  url: string;
+  unicodeRange: string;
+  subsetLabel: string;
+}
+
+// Match `/* label */\n@font-face { ... }` pairs — Google Fonts puts the
+// subset name in a comment right before each block. Multi-line capture.
+const CSS_LABEL_BLOCK_PATTERN = /\/\*\s*([^*]+?)\s*\*\/\s*@font-face\s*\{([\s\S]*?)\}/g;
+// Same shape without a preceding comment (some CDNs strip labels).
+const CSS_BARE_BLOCK_PATTERN = /@font-face\s*\{([\s\S]*?)\}/g;
+
+/**
+ * Parse every `@font-face` block in a CSS response. Returns one entry per
+ * declared subset, each with the binary URL, the raw `unicode-range`
+ * descriptor (CSS syntax — `U+0000-007F, U+0100-017F`), and a human label
+ * if present in a `/* … *​/` comment above the block.
+ *
+ * Used by the multi-subset registration path to fetch Polish (latin-ext),
+ * Cyrillic, etc. subsets and feed each as its own typeface to Skia.
+ */
+export function extractAllSubsets(css: string): ParsedSubset[] {
+  const stripped = css; // labels live in comments — DON'T strip first
+  const out: ParsedSubset[] = [];
+  const matched = new Set<number>();
+
+  // First pass: labeled blocks (Google Fonts pattern).
+  let m: RegExpExecArray | null;
+  CSS_LABEL_BLOCK_PATTERN.lastIndex = 0;
+  while ((m = CSS_LABEL_BLOCK_PATTERN.exec(stripped)) !== null) {
+    const label = (m[1] ?? '').trim();
+    const body = m[2] ?? '';
+    matched.add(m.index);
+    const url = urlFromMatch(body.match(CSS_URL_PATTERN));
+    const rangeMatch = body.match(CSS_RANGE_PATTERN);
+    if (!url) continue;
+    out.push({
+      url,
+      unicodeRange: (rangeMatch?.[1] ?? 'U+0-10FFFF').trim(),
+      subsetLabel: label || labelFromUrl(url),
+    });
+  }
+
+  // Second pass: bare blocks (no label) — only count ones NOT already matched.
+  CSS_BARE_BLOCK_PATTERN.lastIndex = 0;
+  while ((m = CSS_BARE_BLOCK_PATTERN.exec(stripped)) !== null) {
+    // Skip blocks already captured by the labeled pass (they overlap).
+    const blockStart = m.index;
+    let overlaps = false;
+    for (const labeledStart of matched) {
+      if (Math.abs(labeledStart - blockStart) < 1000) {
+        overlaps = true;
+        break;
+      }
+    }
+    if (overlaps) continue;
+    const body = m[1] ?? '';
+    const url = urlFromMatch(body.match(CSS_URL_PATTERN));
+    const rangeMatch = body.match(CSS_RANGE_PATTERN);
+    if (!url) continue;
+    out.push({
+      url,
+      unicodeRange: (rangeMatch?.[1] ?? 'U+0-10FFFF').trim(),
+      subsetLabel: labelFromUrl(url),
+    });
+  }
+
+  return out;
+}
+
+/**
+ * Fallback subset-label generator: derive a short stable name from the
+ * binary URL when the CSS response didn't include a Google-style comment.
+ * Hash the URL into a 6-char alphanumeric tag so the same URL gets the
+ * same label across calls.
+ */
+function labelFromUrl(url: string): string {
+  let hash = 5381;
+  for (let i = 0; i < url.length; i++) hash = ((hash << 5) + hash + url.charCodeAt(i)) | 0;
+  return `subset-${(hash >>> 0).toString(36).slice(0, 6)}`;
+}
+
+/** Parsed unicode-range — sorted, non-overlapping `[start, end]` pairs. */
+export type CodepointRanges = ReadonlyArray<readonly [number, number]>;
+
+const UNICODE_RANGE_TOKEN_PATTERN = /U\+([0-9A-Fa-f?]+)(?:-([0-9A-Fa-f?]+))?/g;
+
+/**
+ * Parse a CSS `unicode-range` descriptor into an array of `[start, end]`
+ * codepoint pairs. Handles:
+ *   - Single codepoint: `U+0041` → `[[0x41, 0x41]]`
+ *   - Range: `U+0000-007F` → `[[0, 0x7F]]`
+ *   - Wildcard: `U+25??` → `[[0x2500, 0x25FF]]`
+ *   - Comma list: `U+0100-017F, U+1E00-1EFF` → both ranges
+ *
+ * Wildcards expand `?` to `0` (low bound) and `F` (high bound). Empty / no
+ * matches returns a single full-Unicode range `[[0, 0x10FFFF]]` (defensive
+ * — caller treats this as "full coverage").
+ */
+export function parseUnicodeRange(rangeText: string): CodepointRanges {
+  const out: Array<[number, number]> = [];
+  const matches = rangeText.matchAll(UNICODE_RANGE_TOKEN_PATTERN);
+  for (const match of matches) {
+    const startHex = match[1]!;
+    const endHex = match[2];
+    const start = parseInt(startHex.replace(/\?/g, '0'), 16);
+    const end = endHex
+      ? parseInt(endHex.replace(/\?/g, 'F'), 16)
+      : startHex.includes('?')
+        ? parseInt(startHex.replace(/\?/g, 'F'), 16)
+        : start;
+    if (Number.isFinite(start) && Number.isFinite(end) && end >= start) {
+      out.push([start, end]);
+    }
+  }
+  if (out.length === 0) return [[0, 0x10ffff]];
+  return out;
+}
+
+/** True if `codepoint` is covered by any of the parsed ranges. */
+export function rangesCover(ranges: CodepointRanges, codepoint: number): boolean {
+  for (const [start, end] of ranges) {
+    if (codepoint >= start && codepoint <= end) return true;
+  }
+  return false;
+}
+
 const DEFAULT_WEIGHT = 400;
 
 function keyOf(family: string, weight: number, italic: boolean): string {
