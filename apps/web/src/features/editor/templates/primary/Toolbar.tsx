@@ -1,12 +1,12 @@
 import { Glass } from '@repo/ui-kit/containers/Glass'
 import { cn } from '@repo/ui-kit/utils/cn'
-import { useToolShortcuts, useActiveTool } from '@/features/editor/core/hooks'
+import { useToolShortcuts, useActiveTool, useAiAgent } from '@/features/editor/core/hooks'
 import { Toolbar } from '@/features/editor/ui/toolbar'
 import {
   MoveTool, HandTool, FrameTool, SliceTool, SectionTool,
   RectangleTool, EllipseTool, LineTool, ArrowTool, ImageTool,
   PenTool, PencilTool, TextTool, CommentTool, ComponentsTool,
-  AiTool, AiChatInput,
+  AiTool, AiChatInput, AgentResponsePanel,
 } from '@/features/editor/ui/toolbar/tools'
 import {
   MoveMenuTrigger, FrameMenuTrigger, ShapeMenuTrigger, PenMenuTrigger,
@@ -59,6 +59,8 @@ export function PrimaryToolbar() {
   const { activeTool, setTool } = useActiveTool()
   const { aiActive, toggleAi, hovering, chatExpanded, row2Ref, aiRef, onAreaEnter, onRow2Leave, onAiLeave } =
     useAiToolbarState()
+  const { status: aiStatus, events: aiEvents } = useAiAgent()
+  const showAgentPanel = aiActive && (aiStatus !== 'idle' || aiEvents.length > 0)
 
   // Compact toolbar only when AI is active AND user is NOT hovering the tool row.
   const isCompact = aiActive && !hovering
@@ -126,6 +128,14 @@ export function PrimaryToolbar() {
     <Toolbar.Provider orientation="horizontal" variant={isCompact ? 'compact' : 'default'}>
       <div className="relative" style={{ width: COL_WIDTH }}>
         <div className="flex flex-col">
+          {/* Agent response panel — streams plan/stage/narration above the chat
+              row while the agent works. Self-gated to nothing when idle. */}
+          {showAgentPanel && (
+            <div className="mb-2" style={{ width: COL_WIDTH }}>
+              <AgentResponsePanel />
+            </div>
+          )}
+
           {/* Row 1 — chat. Height + bottom margin collapse to 0 when AI is
               inactive; expand to ROW1_HEIGHT + ROW_GAP on activation. */}
           <div

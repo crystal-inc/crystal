@@ -15,3 +15,4 @@ export { CommentTool } from './CommentTool';
 export { ComponentsTool } from './ComponentsTool';
 export { AiTool } from './AiTool';
 export { AiChatInput } from './AiChatInput';
+export { AgentResponsePanel } from './AgentResponsePanel';
