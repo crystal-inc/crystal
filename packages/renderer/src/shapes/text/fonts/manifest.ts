@@ -37,6 +37,20 @@ export interface FontManifestEntry {
   variable: boolean;
   /** URL template for the binary. `{weight}` + `{style}` substituted. */
   urlTemplate: string;
+  /**
+   * How to interpret `urlTemplate`:
+   *
+   *   - `'binary'` (default) — the URL points DIRECTLY at the woff2/ttf file.
+   *     The loader fetches it and registers the bytes.
+   *
+   *   - `'css-then-binary'` — the URL points at a CSS file (e.g. Google
+   *     Fonts CSS API: `https://fonts.googleapis.com/css2?family=…`).
+   *     The loader fetches the CSS, regex-extracts the FIRST `src: url(…)`
+   *     match, then fetches THAT URL. This is what we use to lazy-fetch
+   *     Google Fonts whose binary URLs include version hashes Google
+   *     rotates — the CSS endpoint is the only stable URL.
+   */
+  urlType?: 'binary' | 'css-then-binary';
   /** Approx file size in bytes — used by the loader for telemetry/UI. */
   approxBytes: number;
 }
