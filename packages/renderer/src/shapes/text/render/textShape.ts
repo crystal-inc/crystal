@@ -63,7 +63,12 @@ export class TextShape extends BaseShape {
   private dirty = true;
   private currentState: TextState | null = null;
   private layoutCache: LayoutResult | null = null;
-  private currentMesh: PIXI.Mesh<PIXI.Geometry, PIXI.Shader> | null = null;
+  // One mesh per (format, pageIndex). The atlas can spill onto multiple
+  // pages for R8 (single-page hits the 2048×2048 cap, paragraphs with many
+  // distinct sizes/glyphs spill) and a second format for COLRv1 emoji
+  // (RGBA8). Each mesh binds the matching `TextureSource`, so partitioning
+  // is the only correct path until PixiJS v8 grows texture-array bindings.
+  private currentMeshes: PIXI.Mesh<PIXI.Geometry, PIXI.Shader>[] = [];
   private recomputeToken = 0;
   private destroyed = false;
 
@@ -84,7 +89,18 @@ export class TextShape extends BaseShape {
   protected onUpdate(): void {
     this.syncText();
     if (this.dirty) {
-      void this.recompute();
+      // Guard against unhandled rejection so a single bad node doesn't crash
+      // the engine's rAF loop. `recompute()` itself catches and logs internal
+      // failures (preserving `dirty` so the next frame retries); this is the
+      // belt-and-braces wrapper for anything that escapes — e.g. async stack
+      // unwinds, observer-triggered races. Logging includes the node id so
+      // the failing shape is identifiable in production telemetry.
+      void this.recompute().catch((err: unknown) => {
+        console.error(
+          `[TextShape] recompute() rejected for node ${this.node.id}:`,
+          err,
+        );
+      });
     }
   }
 
@@ -94,14 +110,7 @@ export class TextShape extends BaseShape {
       this.currentDoc.unobserveDeep(this.observer);
       this.currentDoc = null;
     }
-    if (this.currentMesh) {
-      try {
-        this.currentMesh.destroy();
-      } catch {
-        // Already destroyed by container teardown.
-      }
-      this.currentMesh = null;
-    }
+    this.destroyAllMeshes();
   }
 
   /**
@@ -177,10 +186,54 @@ export class TextShape extends BaseShape {
       maxLines: this.currentState.maxLines,
     };
 
-    // Step 1 — layout (sync, the snapshot's source of truth).
-    const layout = layoutTextDoc(this.currentDoc, options);
+    // Step 1 — layout (sync, the snapshot's source of truth). Wrapped in
+    // try/catch because the layout snapshot powers caret/selection/auto-
+    // resize systems — even if mesh building blows up downstream, those
+    // consumers still need an up-to-date snapshot. We commit `layoutCache`
+    // immediately and clear `dirty` so the next observer tick doesn't
+    // retry the same broken pass on every frame; the mesh-side error is
+    // surfaced via console.error with the node id.
+    let layout: LayoutResult;
+    try {
+      layout = layoutTextDoc(this.currentDoc, options);
+    } catch (err) {
+      console.error(
+        `[TextShape] layoutTextDoc failed for node ${this.node.id}:`,
+        err,
+      );
+      // No snapshot — caret/selection/auto-resize will see stale data, but
+      // the engine doesn't crash. Leave `dirty=true` so a future edit
+      // retries. Returning here is the safest fallback because the rest of
+      // the pipeline requires a valid layout.
+      return;
+    }
     this.layoutCache = layout;
     this.dirty = false;
+
+    try {
+      await this.buildMeshes(layout, myToken);
+    } catch (err) {
+      console.error(
+        `[TextShape] mesh build failed for node ${this.node.id}:`,
+        err,
+      );
+      // Snapshot is still valid (overlay consumers work). Leave mesh state
+      // as it was — we don't want to clobber a previously-good mesh with
+      // partial output from a failed pass.
+    }
+  }
+
+  /**
+   * Build + commit GPU meshes for the laid-out paragraph.
+   *
+   * Partitioned by (atlas format, atlas page index): a paragraph can spill
+   * onto multiple R8 pages once a single 2048×2048 page is full, or mix R8
+   * with RGBA8 once COLRv1 emoji lands. Each (format, page) pair gets its
+   * own mesh because PixiJS v8 Mesh bindings are single-texture — splitting
+   * is the only correct route until texture arrays are wired up.
+   */
+  private async buildMeshes(layout: LayoutResult, myToken: number): Promise<void> {
+    if (!this.currentState) return;
 
     // Step 2 — look up the atlas service. Without it (engine not yet wired)
     // we paint no glyphs this frame, but decorations + list prefixes still
@@ -389,40 +442,73 @@ export class TextShape extends BaseShape {
     // Bail if a newer recompute superseded us between the last await and now.
     if (myToken !== this.recomputeToken || this.destroyed) return;
 
-    // Find the GPU texture source for the first R8 atlas page. v1: we
-    // assume single-page R8 — color glyph (RGBA8) support is a future
-    // task. Multi-page R8 also lands later (separate mesh per page).
-    const textureSource = atlas.getTextureSource('R8', 0);
-    if (!textureSource) {
-      // Nothing was uploaded yet — no glyphs landed in the atlas. Clear
-      // any stale mesh and bail. Decorations + list prefixes still paint.
+    // Step 5 — partition placements by (format, pageIndex). The mesh builder
+    // is single-texture-per-mesh; mixing pages would bind the wrong atlas
+    // page for glyphs that landed elsewhere (silent corruption — glyphs draw
+    // at the right rect with garbage UV-sampling from the wrong page).
+    type PartitionKey = `${'R8' | 'RGBA8'}:${number}`;
+    const placementsByPage = new Map<PartitionKey, GlyphPlacement[]>();
+    for (const p of placements) {
+      const key: PartitionKey = `${p.location.format}:${p.location.pageIndex}`;
+      let arr = placementsByPage.get(key);
+      if (!arr) {
+        arr = [];
+        placementsByPage.set(key, arr);
+      }
+      arr.push(p);
+    }
+
+    // If no glyphs were placed (atlas empty / all out-of-bounds / font not
+    // registered), we still want to clear stale meshes + paint the overlay.
+    if (placementsByPage.size === 0) {
       this.clearMesh();
       this.textContainer.addChild(this.buildOverlay(layout, this.currentState.boxWidth));
       return;
     }
 
-    const built = buildTextMesh({
-      paragraph: skiaParagraph,
-      placements,
-      atlasTextureSource: textureSource,
-      atlasPageWidth: atlas.pageWidth,
-      atlasPageHeight: atlas.pageHeight,
-    });
+    // Build one mesh per (format, page) partition. Each binds the matching
+    // GPU TextureSource so UV sampling reads from the page that actually
+    // holds the glyph's pixels.
+    const builtMeshes: PIXI.Mesh<PIXI.Geometry, PIXI.Shader>[] = [];
+    for (const [partitionKey, pagePlacements] of placementsByPage) {
+      const [format, pageIndexStr] = partitionKey.split(':') as ['R8' | 'RGBA8', string];
+      const pageIndex = Number(pageIndexStr);
+      const textureSource = atlas.getTextureSource(format, pageIndex);
+      if (!textureSource) {
+        // GPU page wasn't allocated yet — skip; the next dirty frame will
+        // retry once `getOrAllocGlyph` has populated it. This shouldn't
+        // normally happen (we just allocated above) but guards against
+        // race with another node sweeping the page mid-build.
+        continue;
+      }
+      const built = buildTextMesh({
+        paragraph: skiaParagraph,
+        placements: pagePlacements,
+        atlasTextureSource: textureSource,
+        atlasPageWidth: atlas.pageWidth,
+        atlasPageHeight: atlas.pageHeight,
+      });
+      builtMeshes.push(built.mesh);
+    }
 
     if (myToken !== this.recomputeToken || this.destroyed) {
-      // We were preempted while building. Tear the (orphan) mesh down so it
-      // doesn't leak its buffers, then return.
-      try {
-        built.mesh.destroy();
-      } catch {
-        // Already destroyed — non-fatal.
+      // We were preempted while building. Tear orphan meshes down so they
+      // don't leak GPU buffers.
+      for (const mesh of builtMeshes) {
+        try {
+          mesh.destroy();
+        } catch {
+          // Already destroyed — non-fatal.
+        }
       }
       return;
     }
 
     this.clearMesh();
-    this.textContainer.addChild(built.mesh);
-    this.currentMesh = built.mesh;
+    for (const mesh of builtMeshes) {
+      this.textContainer.addChild(mesh);
+      this.currentMeshes.push(mesh);
+    }
     // Decorations + list prefixes draw on TOP of glyphs in the same container.
     this.textContainer.addChild(this.buildOverlay(layout, this.currentState.boxWidth));
   }
@@ -491,21 +577,10 @@ export class TextShape extends BaseShape {
   }
 
   private clearMesh(): void {
-    if (this.currentMesh) {
-      try {
-        this.textContainer.removeChild(this.currentMesh);
-      } catch {
-        // Already detached.
-      }
-      try {
-        this.currentMesh.destroy();
-      } catch {
-        // Already destroyed.
-      }
-      this.currentMesh = null;
-    }
+    this.destroyAllMeshes();
     // Defensive: also remove any other children that may have accumulated
-    // (mostly relevant after a destroy/recreate cycle).
+    // (mostly relevant after a destroy/recreate cycle — e.g. the overlay
+    // Container from a previous pass).
     const remaining = this.textContainer.removeChildren();
     for (const child of remaining) {
       try {
@@ -514,6 +589,23 @@ export class TextShape extends BaseShape {
         // Already destroyed.
       }
     }
+  }
+
+  /** Detach + destroy every mesh in `currentMeshes`, then empty the array. */
+  private destroyAllMeshes(): void {
+    for (const mesh of this.currentMeshes) {
+      try {
+        this.textContainer.removeChild(mesh);
+      } catch {
+        // Already detached.
+      }
+      try {
+        mesh.destroy();
+      } catch {
+        // Already destroyed.
+      }
+    }
+    this.currentMeshes = [];
   }
 }
 

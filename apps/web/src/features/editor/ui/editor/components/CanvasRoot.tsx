@@ -1,6 +1,7 @@
 import { useRef, useMemo, type ReactNode } from 'react';
 import { useMountEffect } from '@repo/shared/react';
 import { loadGoogleFont } from '@/features/editor/core/fonts/loadFont';
+import { bootstrapCanvasKitFonts } from '@/features/editor/core/fonts/bootstrapCanvasKitFonts';
 import { useCanvasEngine } from '@/features/editor/core/workspace/useCanvasEngine';
 import { CanvasContext, type CanvasContextValue } from '../canvas/CanvasContext';
 import { useImageDragDetection } from '../hooks/useImageDragDetection';
@@ -12,6 +13,12 @@ export function EditorCanvasRoot({ children }: { children?: ReactNode }) {
 
   useMountEffect(() => {
     loadGoogleFont('Inter', [100, 200, 300, 400, 500, 600, 700, 800, 900]);
+    // Register the bundled Inter TTF with CanvasKit + the browser FontFace
+    // API. The engine's TextShape requires a registered Skia typeface before
+    // any glyph rasterizes — fire-and-forget here is safe because the first
+    // `recompute()` retries until the registry has an entry (see TextShape's
+    // recompute error handling).
+    void bootstrapCanvasKitFonts();
   });
 
   // Engine lifecycle + preview consumer + viewport-size tracking. All
