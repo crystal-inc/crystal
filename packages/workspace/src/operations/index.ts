@@ -17,6 +17,7 @@ export type {
   NodeLockInput,
   ConvertNodeTypeInput,
   RemoveNodeInput,
+  ReorderChildrenInput,
   UpdateComponentInput,
   CollectionKind,
   InsertCollectionItemInput,

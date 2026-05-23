@@ -32,6 +32,7 @@ import type {
   ClearBindingInput,
   ConvertNodeTypeInput,
   RemoveNodeInput,
+  ReorderChildrenInput,
   UpdateComponentInput,
   InsertCollectionItemInput,
   UpdateCollectionItemInput,
@@ -138,6 +139,7 @@ export interface WorkspaceActions {
   unwrapContainer(input: UnwrapContainerInput): Promise<OperationResult<{ childIds: NodeId[] }>>;
   convertNodeType(input: ConvertNodeTypeInput): Promise<OperationResult>;
   removeNode(input: RemoveNodeInput): Promise<OperationResult>;
+  reorderChildren(input: ReorderChildrenInput): Promise<OperationResult>;
   updateComponent(input: UpdateComponentInput): Promise<OperationResult>;
   insertCollectionItem(input: InsertCollectionItemInput): Promise<OperationResult>;
   updateCollectionItem(input: UpdateCollectionItemInput): Promise<OperationResult>;

@@ -200,6 +200,7 @@ export function applyOpToLocalScene(
     case 'applyVariable':
     case 'clearVariableBinding':
     case 'removeNode':
+    case 'reorderChildren':
     case 'updateComponent':
     case 'insertCollectionItem':
     case 'updateCollectionItem':
