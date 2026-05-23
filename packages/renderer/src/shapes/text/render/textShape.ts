@@ -24,6 +24,23 @@
  * `getLayoutSnapshot()` exposes the raw `LayoutResult` for editor overlays —
  * same shape the engine-side helpers (`mapPMPosToLayout`, `screenPosToPMPos`)
  * expect.
+ *
+ * Deferred follow-ups (real findings from PR #24 self-review, sized for a
+ * follow-on PR so this one stays mergeable):
+ *   - A2: split TextAtlasService into AtlasGpuPages + Rasterization halves.
+ *   - Sprite pool — reuse per-glyph Sprite instances across recomputes
+ *     instead of destroy/recreate, to lower GC pressure on rapid typing.
+ *   - Lazy italic font loading — bootstrap currently fetches both Regular
+ *     and Italic upfront; the italic binary is only needed when an italic
+ *     run actually paints.
+ *   - Zoom-aware re-rasterization at higher pixel buckets — zoomed-in text
+ *     currently samples the base-size atlas tile, which looks soft past 2×.
+ *   - Loading-state UX during CanvasKit boot — initial paragraph shows up
+ *     a frame after the WASM resolves; consider a skeleton or fade-in.
+ *   - C1 / I1 follow-on test refinements — TextShape recompute preemption
+ *     and onDestroy cleanup currently rely on Playwright coverage because
+ *     the unit-test mock chain runs past the ~200-line threshold. Track
+ *     in `__tests__/shapes/text/render/textShape.test.ts` (skipped stubs).
  */
 import * as PIXI from 'pixi.js';
 import type * as Y from 'yjs';
