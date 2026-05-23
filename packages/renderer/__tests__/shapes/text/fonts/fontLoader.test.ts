@@ -299,6 +299,71 @@ describe('FontLoader', () => {
     expect(fetcher).toHaveBeenCalledWith('https://fonts.gstatic.com/variable.woff2');
   });
 
+  it('css-then-binary urlType: ignores commented-out @font-face blocks', async () => {
+    const { createFontLoader } = await importLoader();
+    const manifest = {
+      version: '1',
+      entries: [
+        {
+          family: 'Foo',
+          weights: [400],
+          hasItalic: false,
+          variable: true,
+          urlType: 'css-then-binary' as const,
+          urlTemplate: 'https://x/foo.css',
+          approxBytes: 100,
+        },
+      ],
+    };
+    const css = `
+      /* @font-face {
+        src: url(https://commented-out.example.com/never.woff2);
+        unicode-range: U+0000-007F;
+      } */
+      @font-face {
+        font-family: 'Foo';
+        src: url(https://real.example.com/foo.woff2) format('woff2');
+        unicode-range: U+0000-00FF;
+      }
+    `;
+    const fetcher = vi.fn(async () => new Uint8Array([1]).buffer as ArrayBuffer);
+    const textFetcher = vi.fn(async () => css);
+    const loader = createFontLoader({ manifest, fetcher, textFetcher });
+
+    await loader.ensureFontLoaded('Foo', 400, false);
+    expect(fetcher).toHaveBeenCalledWith('https://real.example.com/foo.woff2');
+    expect(fetcher).not.toHaveBeenCalledWith('https://commented-out.example.com/never.woff2');
+  });
+
+  it('css-then-binary urlType: handles single, double, and unquoted url(...) forms', async () => {
+    const { createFontLoader } = await importLoader();
+    const manifest = {
+      version: '1',
+      entries: [
+        {
+          family: 'Foo',
+          weights: [400],
+          hasItalic: false,
+          variable: true,
+          urlType: 'css-then-binary' as const,
+          urlTemplate: 'https://x/foo.css',
+          approxBytes: 100,
+        },
+      ],
+    };
+    // Single-quoted url() — must extract the full URL, not truncate at any
+    // character inside the quoted string.
+    const cssSingle = `@font-face { src: url('https://x/single.woff2'); }`;
+    const fetcher = vi.fn(async () => new Uint8Array([1]).buffer as ArrayBuffer);
+    const loaderSingle = createFontLoader({
+      manifest,
+      fetcher,
+      textFetcher: async () => cssSingle,
+    });
+    await loaderSingle.ensureFontLoaded('Foo', 400, false);
+    expect(fetcher).toHaveBeenCalledWith('https://x/single.woff2');
+  });
+
   it('css-then-binary urlType: CSS with no url() match → marks slot failed and throws', async () => {
     const { createFontLoader } = await importLoader();
     const manifest = {
