@@ -1,5 +1,6 @@
-import { createNode, hasComponent, type BaseNode, type NodeType, type NodeComponents } from '@repo/engine/nodes';
+import { createNode, getAutoLayoutConfig, hasComponent, type BaseNode, type NodeType, type NodeComponents } from '@repo/engine/nodes';
 import { deepCloneSubtree, indexBetween, indicesBetween, resolveDropPoint, type LocalScene, type LocalSceneComponentPatch, type SceneGraphLike } from '@repo/engine/scene';
+import { DEFAULT_LAYOUT_CONFIG, hasAutoLayout, type LayoutConfig } from '@repo/engine/layout';
 import type { TransformComponent } from '@repo/engine/nodes';
 import type { Operation } from './types';
 
@@ -260,13 +261,56 @@ export function applyOpToLocalScene(
       return;
     }
 
-    // ── TEMP: remaining ops land in later 9f..9h groups ───────────────────
-    case 'detachInstance':
-    case 'applyAutoLayout':
-    case 'removeAutoLayout':
-    case 'toggleAutoLayout':
+    // ── Auto-layout ghosts — override the frame's `children.layout` slot ───
+    // Minimal scope: only host frames are ghosted. The real applyAutoLayout
+    // also wraps primitives in a NEW frame; replicating that wrap-and-reparent
+    // here is out of scope for the layout-config preview (the wrapInContainer
+    // ghost path covers explicit wrapping). Non-host targets are skipped.
+
+    case 'applyAutoLayout': {
+      for (const id of op.input.nodeIds) {
+        const node = getEffectiveNode(localScene, mainScene, id);
+        if (!node || !getAutoLayoutConfig(node).hosts) continue;
+        overrideLayout(localScene, id, { ...DEFAULT_LAYOUT_CONFIG, ...op.input.config });
+      }
+      return;
+    }
+
+    case 'removeAutoLayout': {
+      for (const id of op.input.nodeIds) {
+        const node = getEffectiveNode(localScene, mainScene, id);
+        if (!node || !hasAutoLayout(node)) continue;
+        overrideLayout(localScene, id, null);
+      }
+      return;
+    }
+
+    case 'toggleAutoLayout': {
+      for (const id of op.input.nodeIds) {
+        const node = getEffectiveNode(localScene, mainScene, id);
+        if (!node || !getAutoLayoutConfig(node).hosts) continue;
+        if (hasAutoLayout(node)) {
+          overrideLayout(localScene, id, null);
+        } else {
+          overrideLayout(localScene, id, { ...DEFAULT_LAYOUT_CONFIG, ...op.input.config });
+        }
+      }
+      return;
+    }
+
+    // ── Variable binding — intentional no-op ──────────────────────────────
+    // applyVariable / clearVariableBinding need the VariableStore to resolve
+    // the literal that lands on the bound component (fill color, width, …) —
+    // and the interpreter only receives `localScene` + `mainScene`, never the
+    // store. The binding METADATA (variableBindings component) is invisible to
+    // the renderer on its own, so overriding it would produce no visible
+    // preview change. Deliberately drawn as nothing here rather than warned.
     case 'applyVariable':
     case 'clearVariableBinding':
+      return;
+
+    // ── TEMP: remaining ops land in later 9g..9h groups ───────────────────
+    case 'detachInstance':
     case 'setTextContent':
     case 'moveSelection':
     case 'renameSelection':
@@ -337,6 +381,20 @@ function resolveInsertIndex(
   const prev = clamped > 0 ? (entries[clamped - 1]?.index ?? null) : null;
   const next = clamped < entries.length ? (entries[clamped]?.index ?? null) : null;
   return indexBetween(prev, next);
+}
+
+/**
+ * Override a node's `children.layout` slot. `layout: null` removes auto-layout
+ * in the merged view; a `LayoutConfig` adds it. The `children` component merge
+ * preserves the existing `clipContent` flag (override is a shallow per-slot
+ * merge), so only the layout sub-field changes.
+ */
+function overrideLayout(
+  localScene: LocalScene,
+  nodeId: string,
+  layout: LayoutConfig | null,
+): void {
+  localScene.override(nodeId, { children: { layout } });
 }
 
 function bboxOf(nodes: readonly BaseNode[]): Partial<TransformComponent> {
