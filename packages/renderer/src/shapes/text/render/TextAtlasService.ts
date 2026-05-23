@@ -12,18 +12,19 @@
  * CanvasKit WASM only loads on the first `getOrAllocGlyph(...)` call.
  * Engines that never render text never pay the load cost.
  *
- * Atlas texture upload: PixiJS v8 has no first-class sub-region upload API
- * on TextureSource. We reach into the WebGL backend via
- * `renderer.texture.getGlSource(source)` to grab the `WebGLTexture` handle
- * and call `gl.texSubImage2D` directly. The TextureSource is initialized
- * once (full-page placeholder upload) so its GL resource exists before we
- * sub-image into it.
+ * Atlas texture upload: PixiJS v8 owns the texture lifecycle and may
+ * re-upload the source from its underlying `BufferImageSource.resource`
+ * buffer (e.g. on context loss, bind-group rebuild, or initial alloc).
+ * We can't bypass that by writing directly to the `WebGLTexture` — those
+ * writes would be silently overwritten by the next re-upload from the
+ * zero-initialized buffer. Instead we write the glyph pixels into the
+ * source buffer at the bin's (x, y, w, h) offset and call
+ * `source.update()` so PixiJS re-uploads the dirty buffer on next draw.
  */
 import {
   BufferImageSource,
   Texture,
   type TextureSource,
-  type WebGLRenderer,
 } from 'pixi.js';
 import type { CanvasKit } from 'canvaskit-wasm';
 import type { EngineContext } from '../../../core/EnginePlugin';
@@ -259,97 +260,57 @@ export class TextAtlasService implements EngineSystem {
   }
 
   /**
-   * Upload `tile.pixels` to the GL texture backing `gpuPages[format][pageIndex]`
-   * at the bin's location via raw WebGL2 `texSubImage2D`. PixiJS v8 has no
-   * first-class sub-region upload API on TextureSource, so we use the
-   * `getGlSource(source)` → `GlTexture.texture` (the raw `WebGLTexture`) path.
+   * Write `tile.pixels` into the page's underlying `BufferImageSource.resource`
+   * buffer at the bin's (x, y, w, h) sub-rectangle, then call `source.update()`
+   * so PixiJS re-uploads the dirty buffer on its next draw.
    *
-   * Bumps `source.update()` afterwards so any cached bind groups invalidate.
+   * Why not `gl.texSubImage2D` against the raw `WebGLTexture`? PixiJS v8
+   * owns the texture lifecycle and may re-upload from the source's buffer
+   * (on context loss, bind-group rebuild, or initial alloc). Direct GL writes
+   * would be silently overwritten by the zero-initialized buffer on the next
+   * re-upload, leaving the atlas all-zero from the shader's perspective.
    */
   private uploadTile(location: AtlasLocation, pixels: Uint8Array): void {
-    if (!this.context) return;
-    const renderer = this.context.app.renderer as unknown as WebGLRenderer;
-    const gl = renderer.gl as unknown as WebGL2RenderingContext | undefined;
-    if (!gl) return;
-
     const pages = this.gpuPages[location.format];
     const page = pages[location.pageIndex];
     if (!page) return;
 
-    // Force PixiJS to allocate the GL texture for this source if it hasn't
-    // already (otherwise `getGlSource` returns an empty wrapper without a
-    // .texture handle).
-    const textureSystem = renderer.texture;
-    if (!textureSystem) return;
-    let glTex: unknown;
-    try {
-      // initSource is the v8 hook that allocates the WebGLTexture object
-      // and uploads the initial resource. Safe to call on every upload —
-      // PixiJS short-circuits after the first.
-      if (
-        typeof (textureSystem as { initSource?: (s: TextureSource) => void }).initSource === 'function'
-      ) {
-        (textureSystem as { initSource: (s: TextureSource) => void }).initSource(page.source);
-      }
-      const getGlSource = (textureSystem as {
-        getGlSource?: (s: TextureSource) => { texture: WebGLTexture } | null;
-      }).getGlSource;
-      glTex = getGlSource ? getGlSource.call(textureSystem, page.source) : null;
-    } catch {
-      return;
-    }
-    const handle = (glTex as { texture?: WebGLTexture } | null)?.texture;
-    if (!handle) return;
+    // BufferImageSource exposes its backing Uint8Array via `resource`. We
+    // write directly into it at the right byte offset for the tile's (x, y).
+    const buffer = (page.source as unknown as { resource: Uint8Array }).resource;
+    if (!buffer) return;
 
-    gl.bindTexture(gl.TEXTURE_2D, handle);
-    const previousAlignment = gl.getParameter(gl.UNPACK_ALIGNMENT) as number;
-    gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
-    try {
-      const before = gl.getError();
-      // R8 pixels (1 byte / pixel from the alpha extraction) need to be
-      // expanded to RGBA before upload, because every atlas page is RGBA8
-      // (see `createGpuPage` comment). We pack the alpha into the R channel
-      // so the shader's `tex.r` read still works.
-      let uploadPixels: Uint8Array = pixels;
-      if (location.format === 'R8') {
-        const rgba = new Uint8Array(location.w * location.h * 4);
-        for (let i = 0; i < pixels.length; i++) {
-          const a = pixels[i]!;
-          rgba[i * 4 + 0] = a;
-          rgba[i * 4 + 1] = a;
-          rgba[i * 4 + 2] = a;
-          rgba[i * 4 + 3] = a;
+    const pageW = page.source.width;
+    if (location.format === 'R8') {
+      // R8 source data (1 byte / pixel from alpha extraction) — expand to
+      // RGBA in the target buffer. Every atlas page is RGBA8 (see
+      // `createGpuPage` comment); we replicate the alpha into RGB+A so the
+      // shader's channel reads keep working regardless of branch.
+      for (let row = 0; row < location.h; row++) {
+        for (let col = 0; col < location.w; col++) {
+          const srcIdx = row * location.w + col;
+          const dstX = location.x + col;
+          const dstY = location.y + row;
+          const dstIdx = (dstY * pageW + dstX) * 4;
+          const a = pixels[srcIdx] ?? 0;
+          buffer[dstIdx + 0] = a;
+          buffer[dstIdx + 1] = a;
+          buffer[dstIdx + 2] = a;
+          buffer[dstIdx + 3] = a;
         }
-        uploadPixels = rgba;
       }
-      gl.texSubImage2D(
-        gl.TEXTURE_2D,
-        0,
-        location.x,
-        location.y,
-        location.w,
-        location.h,
-        gl.RGBA,
-        gl.UNSIGNED_BYTE,
-        uploadPixels,
-      );
-      const err = gl.getError();
-      if (err !== gl.NO_ERROR || before !== gl.NO_ERROR) {
-        // eslint-disable-next-line no-console
-        console.warn('[TextAtlas] texSubImage2D error', {
-          before, err, format: location.format, w: location.w, h: location.h,
-          pixelsLen: pixels.length, pixelsNonZero: pixels.some((b) => b !== 0),
-        });
+    } else {
+      // RGBA8 source: pixels.length === w * h * 4. Copy row-by-row.
+      for (let row = 0; row < location.h; row++) {
+        const srcRowStart = row * location.w * 4;
+        const dstRowStart = ((location.y + row) * pageW + location.x) * 4;
+        for (let i = 0; i < location.w * 4; i++) {
+          buffer[dstRowStart + i] = pixels[srcRowStart + i] ?? 0;
+        }
       }
-    } catch (e) {
-      // eslint-disable-next-line no-console
-      console.warn('[TextAtlas] texSubImage2D throw', e);
-    } finally {
-      gl.pixelStorei(gl.UNPACK_ALIGNMENT, previousAlignment);
     }
 
-    // Signal that the source's pixel content changed so cached bindings
-    // refresh. PixiJS doesn't otherwise know we mutated the GL handle.
-    page.source.update?.();
+    // Tell PixiJS the source data changed so it re-uploads on next bind.
+    page.source.update();
   }
 }
