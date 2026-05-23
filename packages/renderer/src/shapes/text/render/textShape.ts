@@ -1,23 +1,34 @@
 /**
- * TextShape — CanvasKit + atlas + custom-shader-mesh pipeline.
+ * TextShape — CanvasKit + atlas + Sprite-per-glyph pipeline.
  *
  * Layout pipeline (engine-side, unchanged): `layoutTextDoc(fragment, options)`
  * produces a `LayoutResult` with lines/runs and pm-coordinates. This is the
  * authority for wrap, alignment, truncation, list prefixes, paragraph attrs.
  *
- * Rasterization pipeline (new): for each `LayoutRun`, we re-shape its text
- * through CanvasKit to get glyph IDs + per-glyph advances. Each glyph is
- * rasterized into a shared atlas via `TextAtlasService`; the atlas tile's
- * UV coords feed a Mesh that paints all the glyphs with one draw call.
+ * Rasterization pipeline: for each `LayoutRun`, we re-shape its text through
+ * CanvasKit to get glyph IDs + per-glyph advances. Each glyph is rasterized
+ * into a shared atlas via `TextAtlasService`; the atlas tile is rendered as a
+ * standard `PIXI.Sprite` whose texture frame points at the tile. Atlas pages
+ * are RGBA8 with the glyph alpha replicated across RGB so the Sprite's tint
+ * × texture multiply yields a correctly-tinted glyph.
+ *
+ * Why Sprite-per-glyph (not a single custom-shader Mesh): PixiJS v8 does NOT
+ * auto-bind global/local uniforms (`uProjectionMatrix`, `uWorldTransformMatrix`,
+ * `uTransformMatrix`) to custom Mesh shaders created via `Shader.from()`. With
+ * a custom shader the transform never reaches the vertex stage and glyphs
+ * render outside clip space. Standard Sprites use PixiJS's built-in sprite
+ * shader, which IS uniform-bound automatically, and sprites that share a
+ * texture get batched by the renderer — so the throughput hit relative to a
+ * single mesh is modest in practice.
  *
  * `getLayoutSnapshot()` exposes the raw `LayoutResult` for editor overlays —
  * same shape the engine-side helpers (`mapPMPosToLayout`, `screenPosToPMPos`)
- * expect. Snapshot byte-equivalence is preserved automatically: we keep
- * delegating to `layoutTextDoc`.
+ * expect.
  */
 import * as PIXI from 'pixi.js';
 import type * as Y from 'yjs';
 import { hasComponent, type BaseNode } from '@repo/engine/nodes';
+import { cssToRgba } from '@repo/paint';
 import type { EngineContext } from '../../../core/EnginePlugin';
 import { BaseShape } from '../../BaseShape';
 import { layoutTextDoc, lineStartX } from '../layout';
@@ -32,9 +43,7 @@ import type {
 } from '../types';
 import { getNearestRegistered } from '../canvaskit/fontRegistry';
 import { shapeRunWithSkia } from './skiaRunShape';
-import { buildTextMesh, type GlyphPlacement } from './mesh';
 import type { TextAtlasService } from './TextAtlasService';
-import type { SkiaGlyphRun, SkiaLine, SkiaParagraph } from '../canvaskit/skiaParagraph';
 
 interface TextState {
   doc: Y.XmlFragment;
@@ -69,6 +78,26 @@ function encodeAxes(axes: Record<string, number>): string {
   return entries.map(([k, v]) => `${k}=${v}`).join('|');
 }
 
+/**
+ * Parse a CSS color string into the 24-bit integer PixiJS sprite `tint`
+ * expects. Falls back to black for unparseable inputs (e.g. inherited
+ * `'currentColor'` keywords that never get resolved into a real value).
+ *
+ * Sprite tint is multiplied per-channel against the texture color, and our
+ * atlas tiles carry the glyph alpha replicated into RGB (R8 source expanded
+ * at upload time). The product is therefore `(tint.rgb / 255) × alphaMask`
+ * — exactly what a tinted glyph should look like.
+ */
+function parseColorToTint(css: string): number {
+  const rgba = cssToRgba(css);
+  if (!rgba) return 0x000000;
+  return (
+    ((Math.round(rgba.r * 255) & 0xff) << 16) |
+    ((Math.round(rgba.g * 255) & 0xff) << 8) |
+    (Math.round(rgba.b * 255) & 0xff)
+  );
+}
+
 export class TextShape extends BaseShape {
   private textContainer: PIXI.Container;
   private currentDoc: Y.XmlFragment | null = null;
@@ -76,12 +105,13 @@ export class TextShape extends BaseShape {
   private dirty = true;
   private currentState: TextState | null = null;
   private layoutCache: LayoutResult | null = null;
-  // One mesh per (format, pageIndex). The atlas can spill onto multiple
-  // pages for R8 (single-page hits the 2048×2048 cap, paragraphs with many
-  // distinct sizes/glyphs spill) and a second format for COLRv1 emoji
-  // (RGBA8). Each mesh binds the matching `TextureSource`, so partitioning
-  // is the only correct path until PixiJS v8 grows texture-array bindings.
-  private currentMeshes: PIXI.Mesh<PIXI.Geometry, PIXI.Shader>[] = [];
+  /**
+   * Display objects currently attached to `textContainer` for the latest
+   * paint — one Sprite per rendered glyph, plus the overlay container holding
+   * decorations and list prefixes. We hold them so `clearMesh()` can detach
+   * and destroy them as a unit when the layout changes.
+   */
+  private currentSprites: PIXI.Container[] = [];
   private recomputeToken = 0;
   private destroyed = false;
 
@@ -92,7 +122,7 @@ export class TextShape extends BaseShape {
   }
 
   protected drawShape(_g: PIXI.Graphics): void {
-    // Text has no vector geometry — rendering happens via the atlas mesh.
+    // Text has no vector geometry — rendering happens via per-glyph Sprites.
   }
 
   protected onCreate(): void {
@@ -123,7 +153,7 @@ export class TextShape extends BaseShape {
       this.currentDoc.unobserveDeep(this.observer);
       this.currentDoc = null;
     }
-    this.destroyAllMeshes();
+    this.destroyAllSprites();
   }
 
   /**
@@ -177,11 +207,11 @@ export class TextShape extends BaseShape {
   }
 
   /**
-   * Recompute layout + mesh. Async so we can await CanvasKit + atlas allocs.
+   * Recompute layout + sprites. Async so we can await CanvasKit + atlas allocs.
    *
    * Concurrency: `recomputeToken` increments on every entry. If a newer call
    * begins before this one finishes, the in-flight one's results are dropped
-   * (we'd otherwise overwrite fresher state with stale mesh data). The
+   * (we'd otherwise overwrite fresher state with stale sprites). The
    * `destroyed` flag also short-circuits after teardown.
    */
   private async recompute(): Promise<void> {
@@ -201,10 +231,10 @@ export class TextShape extends BaseShape {
 
     // Step 1 — layout (sync, the snapshot's source of truth). Wrapped in
     // try/catch because the layout snapshot powers caret/selection/auto-
-    // resize systems — even if mesh building blows up downstream, those
+    // resize systems — even if sprite building blows up downstream, those
     // consumers still need an up-to-date snapshot. We commit `layoutCache`
     // immediately and clear `dirty` so the next observer tick doesn't
-    // retry the same broken pass on every frame; the mesh-side error is
+    // retry the same broken pass on every frame; the sprite-side error is
     // surfaced via console.error with the node id.
     let layout: LayoutResult;
     try {
@@ -224,51 +254,54 @@ export class TextShape extends BaseShape {
     this.dirty = false;
 
     try {
-      await this.buildMeshes(layout, myToken);
+      await this.buildSprites(layout, myToken);
     } catch (err) {
       console.error(
-        `[TextShape] mesh build failed for node ${this.node.id}:`,
+        `[TextShape] sprite build failed for node ${this.node.id}:`,
         err,
       );
-      // Snapshot is still valid (overlay consumers work). Leave mesh state
-      // as it was — we don't want to clobber a previously-good mesh with
+      // Snapshot is still valid (overlay consumers work). Leave sprite state
+      // as it was — we don't want to clobber a previously-good paint with
       // partial output from a failed pass.
     }
   }
 
   /**
-   * Build + commit GPU meshes for the laid-out paragraph.
+   * Build per-glyph `PIXI.Sprite` instances for the laid-out paragraph.
    *
-   * Partitioned by (atlas format, atlas page index): a paragraph can spill
-   * onto multiple R8 pages once a single 2048×2048 page is full, or mix R8
-   * with RGBA8 once COLRv1 emoji lands. Each (format, page) pair gets its
-   * own mesh because PixiJS v8 Mesh bindings are single-texture — splitting
-   * is the only correct route until texture arrays are wired up.
+   * Walk the layout in line / run / glyph order, allocate each glyph's atlas
+   * tile, then construct a Sprite whose Texture frames just that tile inside
+   * the shared atlas TextureSource. PixiJS batches sprites sharing the same
+   * TextureSource automatically, so a paragraph spilling onto multiple atlas
+   * pages becomes one batch per page rather than one draw call per glyph.
+   *
+   * Coordinates are node-local: PixiJS layers world + projection transforms
+   * on top via the standard Sprite shader.
    */
-  private async buildMeshes(layout: LayoutResult, myToken: number): Promise<void> {
+  private async buildSprites(layout: LayoutResult, myToken: number): Promise<void> {
     if (!this.currentState) return;
 
-    // Step 2 — look up the atlas service. Without it (engine not yet wired)
-    // we paint no glyphs this frame, but decorations + list prefixes still
-    // render (they don't depend on the atlas). The snapshot is also still
-    // available for the editor overlay and TextAutoResizeSystem.
     const atlas = this.context.getPlugin<TextAtlasService>('text-atlas');
     if (!atlas) {
+      // Atlas service not wired — still paint decorations + list prefixes so
+      // partial UI shows up. Glyphs themselves can't render without the atlas.
       this.clearMesh();
-      this.textContainer.addChild(this.buildOverlay(layout, this.currentState.boxWidth));
+      const overlay = this.buildOverlay(layout, this.currentState.boxWidth);
+      this.textContainer.addChild(overlay);
+      this.currentSprites.push(overlay);
       return;
     }
 
-    // Step 3 — shape + rasterize each run; build the placements + a
-    // SkiaParagraph-shaped wrapper that buildTextMesh consumes. Positions
-    // come from `layout` (not Skia) so the snapshot stays the source of
-    // truth for line/run geometry.
-    const skiaLines: SkiaLine[] = [];
-    const placements: GlyphPlacement[] = [];
     const boxWidth = this.currentState.boxWidth;
+    const sprites: PIXI.Sprite[] = [];
 
     for (let lineIdx = 0; lineIdx < layout.lines.length; lineIdx++) {
-      if (myToken !== this.recomputeToken || this.destroyed) return;
+      if (myToken !== this.recomputeToken || this.destroyed) {
+        // Preempted — drop any sprites we built so far so we don't leak GPU
+        // resources. They were never attached to the scene graph.
+        for (const s of sprites) s.destroy();
+        return;
+      }
 
       const line = layout.lines[lineIdx]!;
       const lineRect = logicalToPhysical({
@@ -280,26 +313,24 @@ export class TextShape extends BaseShape {
         containerInlineSize: boxWidth,
       });
 
-      // Justify-slack distribution mirrors the legacy emit logic — split
-      // evenly between (runs.length - 1) gaps.
+      // Justify-slack distribution mirrors the overlay/decoration logic —
+      // split evenly between (runs.length - 1) gaps. Single-run lines get
+      // no slack to distribute.
       const slackPerGap =
         line.justifySlack > 0 && line.runs.length > 1
           ? line.justifySlack / (line.runs.length - 1)
           : 0;
 
-      const skRuns: SkiaGlyphRun[] = [];
-      // mesh.ts computes per-glyph baselineY = line.blockStart + line.baseline.
-      // We want glyphs to paint as if their tile-top sat at `lineRect.y +
-      // (line.baseline - tileOriginY)`, mirroring the legacy code where
-      // PIXI.Text placed each glyph with its baseline at lineY +
-      // ascent_above_baseline. To get there, we set the synthetic
-      // SkiaLine's blockStart = lineRect.y and baseline = line.baseline
-      // (the original ascent-above-line-top from LayoutLine).
+      let runStartX = lineRect.x;
+      const baselineY = lineRect.y + line.baseline;
 
       for (let runIdx = 0; runIdx < line.runs.length; runIdx++) {
         const run = line.runs[runIdx]!;
         const shape = await shapeRunWithSkia(run);
-        if (myToken !== this.recomputeToken || this.destroyed) return;
+        if (myToken !== this.recomputeToken || this.destroyed) {
+          for (const s of sprites) s.destroy();
+          return;
+        }
 
         const italic = run.fontStyle === 'italic';
         // Look up the nearest registered face for this run's (family, weight,
@@ -311,9 +342,11 @@ export class TextShape extends BaseShape {
         if (!entry) {
           // Family not registered yet. Skip this run's glyphs — the next
           // dirty pass will retry once bootstrap completes. We deliberately
-          // do NOT fall back to the first registered family (the old
-          // behaviour) because that paints "Helvetica" content with Inter
-          // outlines, and the atlas would cache the wrong key.
+          // do NOT fall back to the first registered family because that
+          // paints "Helvetica" content with Inter outlines, and the atlas
+          // would cache the wrong key.
+          runStartX += run.inlineSize;
+          if (runIdx < line.runs.length - 1) runStartX += slackPerGap;
           continue;
         }
         const atlasFontHash = entry.hash;
@@ -327,12 +360,17 @@ export class TextShape extends BaseShape {
         // weights land in distinct atlas tiles, identical weights share one.
         const axes: Record<string, number> = { wght: run.fontWeight };
         const axesKey = encodeAxes(axes);
+        const tint = parseColorToTint(run.color);
 
-        const skRunPlacements: { placement: GlyphPlacement; advanceX: number; advanceY: number }[] =
-          [];
+        let glyphPen = runStartX;
         for (let g = 0; g < shape.glyphIds.length; g++) {
-          if (myToken !== this.recomputeToken || this.destroyed) return;
+          if (myToken !== this.recomputeToken || this.destroyed) {
+            for (const s of sprites) s.destroy();
+            return;
+          }
           const glyphId = shape.glyphIds[g]!;
+          const advanceX = shape.advancesX[g] ?? 0;
+
           const alloc = await atlas.getOrAllocGlyph({
             fontHash: atlasFontHash,
             sizeBucket,
@@ -353,206 +391,81 @@ export class TextShape extends BaseShape {
               isColorGlyph: false,
             },
           });
-          if (myToken !== this.recomputeToken || this.destroyed) return;
-          if (!alloc) {
-            // Atlas full or glyph too large — skip this glyph. The mesh
-            // builder's placement map naturally renders nothing for
-            // unmatched indices.
-            continue;
+          if (myToken !== this.recomputeToken || this.destroyed) {
+            for (const s of sprites) s.destroy();
+            return;
           }
-          skRunPlacements.push({
-            placement: {
-              lineIndex: lineIdx,
-              runIndex: runIdx,
-              glyphIndex: g,
-              location: alloc.location,
-              tileOriginX: alloc.tileOriginX,
-              tileOriginY: alloc.tileOriginY,
-            },
-            advanceX: shape.advancesX[g] ?? 0,
-            advanceY: shape.advancesY[g] ?? 0,
-          });
+          if (alloc) {
+            const textureSource = atlas.getTextureSource(
+              alloc.location.format,
+              alloc.location.pageIndex,
+            );
+            if (textureSource) {
+              // Frame the atlas tile out of the shared page TextureSource —
+              // PixiJS batches sprites sharing a TextureSource together.
+              const texture = new PIXI.Texture({
+                source: textureSource,
+                frame: new PIXI.Rectangle(
+                  alloc.location.x,
+                  alloc.location.y,
+                  alloc.location.w,
+                  alloc.location.h,
+                ),
+              });
+              const sprite = new PIXI.Sprite(texture);
+              // Pen origin → tile top-left: subtract the rasterizer-reported
+              // tile origin (offset from tile top-left to the glyph's pen
+              // origin) from the pen position. Mirrors the geometry path
+              // `tileX = penX - tileOriginX`.
+              sprite.x = glyphPen - alloc.tileOriginX;
+              sprite.y = baselineY - alloc.tileOriginY;
+              // Atlas tiles carry alpha replicated into RGB (R8 source
+              // expanded at upload time). Tinting then multiplies the run
+              // color into the white-with-alpha-mask, producing a properly
+              // colored glyph.
+              sprite.tint = tint;
+              sprites.push(sprite);
+            }
+          }
+          glyphPen += advanceX;
         }
 
-        for (const p of skRunPlacements) placements.push(p.placement);
-
-        const sumAdvanceX = skRunPlacements.reduce((s, p) => s + p.advanceX, 0);
-        skRuns.push({
-          text: run.text,
-          glyphIds: shape.glyphIds,
-          advancesX: shape.advancesX,
-          advancesY: shape.advancesY,
-          clusters: [],
-          fontFamily: run.fontFamily,
-          fontSize: run.fontSize,
-          fontWeight: run.fontWeight,
-          italic: run.fontStyle === 'italic',
-          color: run.color,
-          pmStart: run.pmStart,
-          pmEnd: run.pmEnd,
-          // Use the cumulative shaped-advance for the layout-cursor in
-          // mesh.ts. `runStartInline` is then bumped by this amount before
-          // the next run starts.
-          inlineSize: sumAdvanceX,
-        });
-
-        if (runIdx < line.runs.length - 1) {
-          // mesh.ts re-derives runStartInline as cumulative run inlineSize
-          // — we encode the justify slack by widening the run's effective
-          // inlineSize by `slackPerGap`. Since per-glyph positions inside
-          // the run are driven by `advancesX` not `inlineSize`, the slack
-          // appears as a gap AFTER the last glyph of the run.
-          const lastRunIdx = skRuns.length - 1;
-          if (lastRunIdx >= 0 && slackPerGap > 0) {
-            const last = skRuns[lastRunIdx]!;
-            skRuns[lastRunIdx] = { ...last, inlineSize: last.inlineSize + slackPerGap };
-          }
-        }
+        runStartX += run.inlineSize;
+        if (runIdx < line.runs.length - 1) runStartX += slackPerGap;
       }
-
-      // Wrap the run list as a single "line" the mesh builder consumes.
-      // blockStart = lineRect.y + line.baseline puts the per-glyph pen y
-      // at the line baseline; the mesh builder's tileY = pen - tileOriginY
-      // then matches what PIXI.Text would have rendered.
-      skiaLines.push({
-        runs: skRuns,
-        baseline: 0,
-        blockSize: lineRect.height,
-        inlineSize: skRuns.reduce((s, r) => s + r.inlineSize, 0),
-        blockStart: lineRect.y + line.baseline,
-        isFirstLineOfParagraph: line.isFirstLineOfParagraph,
-        isLastLineOfParagraph: line.isLastLineOfParagraph,
-        pmStart: line.pmStart,
-        pmEnd: line.pmEnd,
-      });
-    }
-
-    // We deliberately bypass `runStartInline=0` at run start in mesh.ts. The
-    // mesh builder accumulates `runStartInline += run.inlineSize` per run
-    // starting from 0, so first-run glyphs land at x=0..inlineSize. We need
-    // them to land at `lineRect.x..lineRect.x+inlineSize`. To shift the
-    // whole mesh per-line by `lineRect.x`, we OFFSET each placement's
-    // `tileOriginX` by `lineRect.x` so the tile draws at the right inline
-    // offset. We computed `lineRect.x` per line — re-apply now.
-    const offsetByLine = new Map<number, number>();
-    for (let lineIdx = 0; lineIdx < layout.lines.length; lineIdx++) {
-      const line = layout.lines[lineIdx]!;
-      const lineRect = logicalToPhysical({
-        inlineStart: lineStartX(line, boxWidth),
-        blockStart: line.blockStart,
-        inlineSize: line.inlineSize,
-        blockSize: line.blockSize,
-        writingMode: layout.writingMode,
-        containerInlineSize: boxWidth,
-      });
-      offsetByLine.set(lineIdx, lineRect.x);
-    }
-    for (const p of placements) {
-      const lineX = offsetByLine.get(p.lineIndex) ?? 0;
-      // mesh.ts computes `tileX = penX - tileOriginX`; subtracting the line
-      // offset from tileOriginX shifts the tile right by `lineX`, parking
-      // the run at the post-alignment column.
-      p.tileOriginX = p.tileOriginX - lineX;
-    }
-
-    // Step 4 — build the SkiaParagraph wrapper. The mesh builder only reads
-    // `lines[].runs[].glyphIds + advancesX + advancesY + inlineSize + color`
-    // and `lines[].baseline + blockStart`. Empty fields are filler.
-    const skiaParagraph: SkiaParagraph = {
-      lines: skiaLines,
-      inlineSize: layout.inlineSize,
-      blockSize: layout.blockSize,
-      truncated: layout.truncated,
-      // The mesh builder never touches this — we satisfy the type with a
-      // stub. Real Skia paragraph lifetimes are owned by `paragraphBuilder`
-      // callers (currently nobody on the production path).
-      paragraph: {} as SkiaParagraph['paragraph'],
-    };
-
-    // Bail if a newer recompute superseded us between the last await and now.
-    if (myToken !== this.recomputeToken || this.destroyed) return;
-
-    // Step 5 — partition placements by (format, pageIndex). The mesh builder
-    // is single-texture-per-mesh; mixing pages would bind the wrong atlas
-    // page for glyphs that landed elsewhere (silent corruption — glyphs draw
-    // at the right rect with garbage UV-sampling from the wrong page).
-    type PartitionKey = `${'R8' | 'RGBA8'}:${number}`;
-    const placementsByPage = new Map<PartitionKey, GlyphPlacement[]>();
-    for (const p of placements) {
-      const key: PartitionKey = `${p.location.format}:${p.location.pageIndex}`;
-      let arr = placementsByPage.get(key);
-      if (!arr) {
-        arr = [];
-        placementsByPage.set(key, arr);
-      }
-      arr.push(p);
-    }
-
-    // If no glyphs were placed (atlas empty / all out-of-bounds / font not
-    // registered), we still want to clear stale meshes + paint the overlay.
-    if (placementsByPage.size === 0) {
-      this.clearMesh();
-      this.textContainer.addChild(this.buildOverlay(layout, this.currentState.boxWidth));
-      return;
-    }
-
-    // Build one mesh per (format, page) partition. Each binds the matching
-    // GPU TextureSource so UV sampling reads from the page that actually
-    // holds the glyph's pixels.
-    const builtMeshes: PIXI.Mesh<PIXI.Geometry, PIXI.Shader>[] = [];
-    for (const [partitionKey, pagePlacements] of placementsByPage) {
-      const [format, pageIndexStr] = partitionKey.split(':') as ['R8' | 'RGBA8', string];
-      const pageIndex = Number(pageIndexStr);
-      const textureSource = atlas.getTextureSource(format, pageIndex);
-      if (!textureSource) {
-        // GPU page wasn't allocated yet — skip; the next dirty frame will
-        // retry once `getOrAllocGlyph` has populated it. This shouldn't
-        // normally happen (we just allocated above) but guards against
-        // race with another node sweeping the page mid-build.
-        continue;
-      }
-      const built = buildTextMesh({
-        paragraph: skiaParagraph,
-        placements: pagePlacements,
-        atlasTextureSource: textureSource,
-        atlasPageWidth: atlas.pageWidth,
-        atlasPageHeight: atlas.pageHeight,
-      });
-      builtMeshes.push(built.mesh);
     }
 
     if (myToken !== this.recomputeToken || this.destroyed) {
-      // We were preempted while building. Tear orphan meshes down so they
-      // don't leak GPU buffers.
-      for (const mesh of builtMeshes) {
-        try {
-          mesh.destroy();
-        } catch {
-          // Already destroyed — non-fatal.
-        }
-      }
+      for (const s of sprites) s.destroy();
       return;
     }
 
     this.clearMesh();
-    for (const mesh of builtMeshes) {
-      this.textContainer.addChild(mesh);
-      this.currentMeshes.push(mesh);
+    for (const sprite of sprites) {
+      this.textContainer.addChild(sprite);
+      this.currentSprites.push(sprite);
     }
     // Decorations + list prefixes draw on TOP of glyphs in the same container.
-    this.textContainer.addChild(this.buildOverlay(layout, this.currentState.boxWidth));
+    const overlay = this.buildOverlay(layout, this.currentState.boxWidth);
+    this.textContainer.addChild(overlay);
+    this.currentSprites.push(overlay);
+
+    // recompute is async — by the time sprites are added, the rAF tick that
+    // triggered recompute may have already finished its render pass. Without
+    // an explicit render request the sprites sit in the scene graph but no
+    // draw call fires until the next dirty input. Force a render here so the
+    // glyphs paint on the very next frame.
+    this.context.requestRender();
   }
 
   /**
    * Build a container with non-glyph overlays — text decorations (underline,
    * strike, underline-strike) and list-prefix glyphs (bullets, numbers).
    * These render via legacy PIXI primitives (Graphics + Text) because they're
-   * fixed glyph counts per line and don't justify Skia/atlas/mesh complexity.
+   * fixed glyph counts per line and don't justify Skia/atlas/sprite complexity.
    *
-   * Math mirrors the main mesh pipeline exactly: same `logicalToPhysical`
-   * line rect, same justify-slack distribution between runs. The original
-   * implementation lived in TextShape.emitRun + TextShape.drawDecoration
-   * (pre-cutover); we preserve its semantics one-for-one.
+   * Math mirrors the main glyph pipeline exactly: same `logicalToPhysical`
+   * line rect, same justify-slack distribution between runs.
    */
   private buildOverlay(layout: LayoutResult, boxWidth: number): PIXI.Container {
     const container = new PIXI.Container();
@@ -606,11 +519,20 @@ export class TextShape extends BaseShape {
     return container;
   }
 
+  /**
+   * Detach + destroy every Sprite / overlay container currently in
+   * `currentSprites`, then empty the array. Also sweeps any defensive
+   * leftover children that may have accumulated outside the tracked array
+   * (e.g. from a previous destroy/recreate cycle).
+   *
+   * Kept named `clearMesh` for symmetry with the old custom-mesh pipeline —
+   * the call site semantics are identical (drop stale glyph display objects
+   * before drawing the next paint).
+   */
   private clearMesh(): void {
-    this.destroyAllMeshes();
+    this.destroyAllSprites();
     // Defensive: also remove any other children that may have accumulated
-    // (mostly relevant after a destroy/recreate cycle — e.g. the overlay
-    // Container from a previous pass).
+    // (mostly relevant after a destroy/recreate cycle).
     const remaining = this.textContainer.removeChildren();
     for (const child of remaining) {
       try {
@@ -621,21 +543,21 @@ export class TextShape extends BaseShape {
     }
   }
 
-  /** Detach + destroy every mesh in `currentMeshes`, then empty the array. */
-  private destroyAllMeshes(): void {
-    for (const mesh of this.currentMeshes) {
+  /** Detach + destroy every Sprite in `currentSprites`, then empty the array. */
+  private destroyAllSprites(): void {
+    for (const sprite of this.currentSprites) {
       try {
-        this.textContainer.removeChild(mesh);
+        this.textContainer.removeChild(sprite);
       } catch {
         // Already detached.
       }
       try {
-        mesh.destroy();
+        sprite.destroy();
       } catch {
         // Already destroyed.
       }
     }
-    this.currentMeshes = [];
+    this.currentSprites = [];
   }
 }
 
@@ -643,7 +565,6 @@ export class TextShape extends BaseShape {
  * Render a single decoration line (underline or strike-through). Sub-marks
  * (offset/thickness/color/style) fall back to sensible defaults when null —
  * v1 doesn't implement dashed / wavy / dotted patterns, just solid lines.
- * Math copied verbatim from the pre-cutover TextShape.drawDecoration.
  */
 function drawDecoration(
   parent: PIXI.Container,
@@ -662,4 +583,3 @@ function drawDecoration(
     .stroke({ color, width: thickness });
   parent.addChild(g);
 }
-
