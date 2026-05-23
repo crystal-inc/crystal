@@ -44,6 +44,14 @@ export interface RegisterFontOptions {
 // Map key shape: `${family}|${weight}|${'italic' | 'normal'}` — see `keyOf`.
 const registry = new Map<string, RegisteredFont>();
 
+// Idempotency cache for concurrent `registerFont` calls under the same key +
+// buffer. Without it, two parallel calls both pass the "exists?" check, both
+// await `MakeTypefaceFromData`, and the second overwrites the first — the
+// first Typeface handle is leaked (no `delete()`) since the registry entry
+// pointing at it gets replaced. Keyed by `${mapKey}|${hash}` so a same-key /
+// different-buffer pair still races to teardown the existing entry once.
+const inFlight = new Map<string, Promise<string>>();
+
 // `waitForFirstFont()` returns a promise that resolves when the registry has
 // AT LEAST one entry. Used by the renderer to gate text-shaping until the
 // host app has finished bootstrapping its bundled fonts — without it, the
@@ -99,36 +107,77 @@ export async function registerFont(
   const hash = await sha256Hex(buffer);
 
   const mapKey = keyOf(family, weight, italic);
+  const inflightKey = `${mapKey}|${hash}`;
+
+  // Fast path: already registered with this exact buffer. Cheap to return
+  // before grabbing the in-flight slot.
   const existing = registry.get(mapKey);
   if (existing && existing.hash === hash) {
     return existing.hash;
   }
-  if (existing) {
-    teardown(existing);
-    registry.delete(mapKey);
-  }
 
-  const ck = await loadCanvasKit();
-  const typeface = ck.Typeface.MakeTypefaceFromData(buffer);
-  if (!typeface) {
-    throw new Error(
-      `Failed to create Skia Typeface for font family "${family}" weight=${weight} italic=${italic} (MakeTypefaceFromData returned null)`,
-    );
-  }
+  // Coalesce concurrent same-key + same-buffer registrations onto a single
+  // promise. Without this, two callers would each build a Typeface and the
+  // second would orphan the first.
+  const pending = inFlight.get(inflightKey);
+  if (pending) return pending;
 
-  const fontFace = await registerBrowserFontFace(family, buffer, weight, italic);
+  const work = (async (): Promise<string> => {
+    try {
+      // Re-read existing inside the work fn — a different-buffer caller may
+      // have already torn down the previous entry between our outer read and
+      // this point. Always tear down what's currently in the map for `mapKey`
+      // if its hash doesn't match the buffer we're about to register.
+      const current = registry.get(mapKey);
+      if (current && current.hash !== hash) {
+        teardown(current);
+        registry.delete(mapKey);
+      } else if (current && current.hash === hash) {
+        // Another in-flight call landed first.
+        return current.hash;
+      }
 
-  registry.set(mapKey, {
-    family,
-    weight,
-    italic,
-    hash,
-    typeface,
-    fontFace,
-    buffer,
-  });
-  markFirstFontReady();
-  return hash;
+      const ck = await loadCanvasKit();
+      const typeface = ck.Typeface.MakeTypefaceFromData(buffer);
+      if (!typeface) {
+        throw new Error(
+          `Failed to create Skia Typeface for font family "${family}" weight=${weight} italic=${italic} (MakeTypefaceFromData returned null)`,
+        );
+      }
+
+      let fontFace: FontFace;
+      try {
+        fontFace = await registerBrowserFontFace(family, buffer, weight, italic);
+      } catch (e) {
+        // If the browser-side registration throws AFTER the Skia Typeface was
+        // created, the Typeface would otherwise leak (no registry entry ever
+        // owns it). Release the Skia handle before re-throwing.
+        try {
+          typeface.delete?.();
+        } catch {
+          // Already deleted or stub without delete — non-fatal.
+        }
+        throw e;
+      }
+
+      registry.set(mapKey, {
+        family,
+        weight,
+        italic,
+        hash,
+        typeface,
+        fontFace,
+        buffer,
+      });
+      markFirstFontReady();
+      return hash;
+    } finally {
+      inFlight.delete(inflightKey);
+    }
+  })();
+
+  inFlight.set(inflightKey, work);
+  return work;
 }
 
 export function getFontHash(
@@ -203,6 +252,10 @@ export function clearFontRegistry(): void {
     teardown(entry);
   }
   registry.clear();
+  // Drop any in-flight registration slots so a subsequent `registerFont` for
+  // the same key actually re-runs instead of returning the prior (stale)
+  // promise.
+  inFlight.clear();
   // Reset the wait barrier so callers awaiting `waitForFirstFont` after a
   // teardown still see "no fonts yet" rather than the previously-resolved
   // sentinel.
