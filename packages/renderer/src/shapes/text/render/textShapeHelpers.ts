@@ -35,10 +35,19 @@ import { cssToRgba } from '@repo/paint';
 const LADDER_STEP = 1.25;
 const LADDER_LOG = Math.log(LADDER_STEP);
 const MAX_BUCKET_PX = 512;
-const MIN_BUCKET_PX = 1;
+/**
+ * Minimum rasterization size. Below ~8 px the CPU rasterizer has too few
+ * pixels per glyph to produce clean anti-aliased outlines — stems thin out
+ * and AA looks washed-out at extreme zoom-out. We always rasterize at
+ * ≥ MIN_BUCKET_PX and let bilinear downsampling cover the gap when the
+ * effective screen size falls below it. The downsample is ≤ 2× in the
+ * common case (effective near 4 px → 8-px tile downsampled to 4 px), well
+ * within bilinear's clean range — slight softening, no aliasing.
+ */
+const MIN_BUCKET_PX = 8;
 
 export function sizeBucketFor(fontSizePx: number, viewportScale = 1): number {
-  const effective = Math.max(MIN_BUCKET_PX, fontSizePx * viewportScale);
+  const effective = Math.max(1, fontSizePx * viewportScale);
   if (effective >= MAX_BUCKET_PX) return MAX_BUCKET_PX;
   // Round to the nearest ladder rung in LOG space (= geometric-mean snapping
   // in linear space). Then round the rung's value to whole pixels because
