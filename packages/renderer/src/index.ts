@@ -72,6 +72,24 @@ export {
   type RegisterFontOptions,
 } from './shapes/text/canvaskit/fontRegistry';
 
+// Lazy font catalog + loader + document pre-scan. Apps/web composes these
+// at workspace boot — the manifest is host-supplied (Google Fonts subset,
+// brand library, on-prem mirror), the loader is the lazy fetcher, and the
+// scanner extracts every (family, weight, italic) tuple the open doc
+// references so they can be warmed in parallel before first render.
+export {
+  type FontManifest,
+  type FontManifestEntry,
+  BUILTIN_SAMPLE_MANIFEST,
+} from './shapes/text/fonts/manifest';
+export {
+  createFontLoader,
+  type FontLoader,
+  type FontLoaderOptions,
+  type FontLoadState,
+} from './shapes/text/fonts/fontLoader';
+export { scanDocFonts, type UsedFont } from './shapes/text/fonts/scanDocFonts';
+
 /**
  * Eagerly start fetching the CanvasKit WASM. Apps that know they'll render
  * text should call this at workspace mount to overlap the ~500ms-2s WASM

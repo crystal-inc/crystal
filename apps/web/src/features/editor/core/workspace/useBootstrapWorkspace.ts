@@ -37,6 +37,7 @@ import { attachSelectionPruning } from './selectionPruning';
 import { installAi, type AiProviders } from '@repo/ai';
 import { env } from '@/env';
 import { createWorkspaceSurface } from '@/features/workspace-surface';
+import { bootstrapDocumentFonts } from '../fonts/bootstrapCanvasKitFonts';
 
 type BootState =
   | { state: 'loading'; doc: null }
@@ -114,6 +115,15 @@ async function bootstrapWorkspace(workspaceId: string): Promise<BootContext> {
     if (!firstPage) throw new Error('WorkspaceDoc bootstrap produced no pages');
 
     useActivePageStore.getState().setActivePageId(firstPage.id);
+
+    // Document pre-scan: fan out parallel fetches for every (family,
+    // weight, italic) tuple the doc references. Fire-and-forget — the
+    // bundled Inter fallback paints immediately while lazy fonts load,
+    // and the loader's `onFontLoaded` callback (wired in the renderer)
+    // triggers a re-render once each binary lands.
+    bootstrapDocumentFonts(firstPage).catch((err) => {
+      console.warn('[useBootstrapWorkspace] document font prescan failed', err);
+    });
 
     const sceneSync = attachActivePageScene(doc, firstPage);
     const pruningSync = attachPagesPruning(doc);

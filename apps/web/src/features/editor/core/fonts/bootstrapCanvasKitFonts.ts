@@ -1,4 +1,14 @@
-import { registerFont, preloadCanvasKit } from '@repo/renderer';
+import {
+  registerFont,
+  preloadCanvasKit,
+  createFontLoader,
+  scanDocFonts,
+  BUILTIN_SAMPLE_MANIFEST,
+  type FontLoader,
+  type FontManifest,
+  type UsedFont,
+} from '@repo/renderer';
+import type { WorkspacePage } from '@repo/workspace';
 
 // Vite `?url` imports turn the bundled binary into a fetchable URL the browser
 // can `fetch().arrayBuffer()`. The TTFs ship under `apps/web/src/assets/
@@ -75,4 +85,80 @@ export function bootstrapCanvasKitFonts(): Promise<void> {
     await ckPromise;
   })();
   return bootstrapped;
+}
+
+// ---------- lazy loader singleton + document pre-scan ----------
+
+let sharedLoader: FontLoader | null = null;
+
+/**
+ * Lazily-constructed singleton font loader. Apps that wire their own
+ * manifest source (CDN call, host-supplied JSON, on-prem subset) can swap
+ * the sample manifest by calling `setSharedFontLoader(loader)` before any
+ * call to `bootstrapDocumentFonts` — until then this falls back to the
+ * built-in 5-family sample so the dev demo still exercises the lazy path.
+ */
+export function getSharedFontLoader(): FontLoader {
+  if (!sharedLoader) {
+    sharedLoader = createFontLoader({ manifest: BUILTIN_SAMPLE_MANIFEST });
+  }
+  return sharedLoader;
+}
+
+/**
+ * Replace the default loader before workspace boot — apps that bind a
+ * real font catalog do so here rather than mutating module-level state
+ * from afar.
+ */
+export function setSharedFontLoader(loader: FontLoader): void {
+  sharedLoader?.destroy();
+  sharedLoader = loader;
+}
+
+/** Build a loader against a custom manifest (e.g. a fetched Google Fonts subset). */
+export function makeFontLoader(manifest: FontManifest): FontLoader {
+  return createFontLoader({ manifest });
+}
+
+/**
+ * Pre-warm every (family, weight, italic) tuple referenced by the open
+ * document's text nodes. Called after the workspace doc loads and BEFORE
+ * the engine starts rendering text — every fetch fires in parallel, then
+ * resolves whenever the slowest one lands.
+ *
+ * Bundled families (Inter) skip through the loader as a no-op when they're
+ * absent from the manifest. Families in the manifest but already loaded
+ * resolve immediately via the loader's internal state tracking.
+ *
+ * Failures inside one family's fetch don't block the others — the bootstrap
+ * resolves with `{ failed: UsedFont[] }` so the caller can surface UI /
+ * telemetry without rolling back the whole open.
+ */
+export interface DocumentFontBootstrapResult {
+  scanned: readonly UsedFont[];
+  failed: readonly UsedFont[];
+}
+
+export async function bootstrapDocumentFonts(
+  page: Pick<WorkspacePage, 'sceneGraph'>,
+  loader: FontLoader = getSharedFontLoader(),
+): Promise<DocumentFontBootstrapResult> {
+  const scanned = scanDocFonts(page.sceneGraph);
+  if (scanned.length === 0) return { scanned, failed: [] };
+
+  const failed: UsedFont[] = [];
+  await Promise.all(
+    scanned.map(async (font) => {
+      try {
+        await loader.ensureFontLoaded(font.family, font.weight, font.italic);
+      } catch (err) {
+        failed.push(font);
+        console.warn(
+          `[bootstrapDocumentFonts] failed to load ${font.family} ${font.weight}${font.italic ? ' italic' : ''}`,
+          err,
+        );
+      }
+    }),
+  );
+  return { scanned, failed };
 }
