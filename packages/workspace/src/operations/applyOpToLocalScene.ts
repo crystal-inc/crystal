@@ -240,14 +240,22 @@ export function applyOpToLocalScene(
       return;
     }
 
-    // ── TEMP: remaining ops land in later 9c..9h groups ───────────────────
+    case 'removeNode': {
+      // Hide each real id. `hide` is REAL-only by design and idempotent;
+      // hidden parents make their whole subtree dark to the renderer.
+      for (const id of op.input.nodeIds) {
+        localScene.hide(id);
+      }
+      return;
+    }
+
+    // ── TEMP: remaining ops land in later 9e..9h groups ───────────────────
     case 'detachInstance':
     case 'applyAutoLayout':
     case 'removeAutoLayout':
     case 'toggleAutoLayout':
     case 'applyVariable':
     case 'clearVariableBinding':
-    case 'removeNode':
     case 'reorderChildren':
     case 'setTextContent':
     case 'moveSelection':
