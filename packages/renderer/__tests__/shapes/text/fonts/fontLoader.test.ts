@@ -222,6 +222,83 @@ describe('FontLoader', () => {
     expect(loader.getLoadState('Montserrat', 400, false)).toBe('loaded');
   });
 
+  it('css-then-binary urlType: multi-subset CSS picks the @font-face whose unicode-range covers basic ASCII', async () => {
+    const { createFontLoader } = await importLoader();
+    const manifest = {
+      version: '1',
+      entries: [
+        {
+          family: 'Lato',
+          weights: [400],
+          hasItalic: false,
+          variable: false,
+          urlType: 'css-then-binary' as const,
+          urlTemplate: 'https://fonts.googleapis.com/css2?family=Lato:ital,wght@0,400&display=swap',
+          approxBytes: 50_000,
+        },
+      ],
+    };
+    // Two @font-faces: latin-ext (high codepoints) listed FIRST, latin (covers
+    // U+0000-00FF) listed second. The naïve "first url" reader would grab the
+    // latin-ext subset and ASCII text would shape as tofu. The extractor must
+    // pick the basic-Latin URL based on the lowest codepoint in unicode-range.
+    const css = `
+      /* latin-ext */
+      @font-face {
+        font-family: 'Lato';
+        src: url(https://fonts.gstatic.com/latin-ext.woff2) format('woff2');
+        unicode-range: U+0100-02BA, U+1D00-1DBF;
+      }
+      /* latin */
+      @font-face {
+        font-family: 'Lato';
+        src: url(https://fonts.gstatic.com/latin.woff2) format('woff2');
+        unicode-range: U+0000-00FF, U+2000-206F;
+      }
+    `;
+    const fetcher = vi.fn(async () => new Uint8Array([1, 2, 3]).buffer as ArrayBuffer);
+    const textFetcher = vi.fn(async () => css);
+    const loader = createFontLoader({ manifest, fetcher, textFetcher });
+
+    await loader.ensureFontLoaded('Lato', 400, false);
+
+    // The basic-Latin URL wins — its unicode-range starts at U+0000.
+    expect(fetcher).toHaveBeenCalledWith('https://fonts.gstatic.com/latin.woff2');
+  });
+
+  it('css-then-binary urlType: single-block CSS with no unicode-range falls through to that url', async () => {
+    const { createFontLoader } = await importLoader();
+    const manifest = {
+      version: '1',
+      entries: [
+        {
+          family: 'VariableFont',
+          weights: [400],
+          hasItalic: false,
+          variable: true,
+          urlType: 'css-then-binary' as const,
+          urlTemplate: 'https://fonts.googleapis.com/css2?family=VariableFont:wght@400&display=swap',
+          approxBytes: 100_000,
+        },
+      ],
+    };
+    // Unsubsetted variable woff2 — one @font-face, no unicode-range. Should
+    // be selected immediately without computing codepoint minima.
+    const css = `
+      @font-face {
+        font-family: 'VariableFont';
+        src: url(https://fonts.gstatic.com/variable.woff2) format('woff2');
+      }
+    `;
+    const fetcher = vi.fn(async () => new Uint8Array([1]).buffer as ArrayBuffer);
+    const textFetcher = vi.fn(async () => css);
+    const loader = createFontLoader({ manifest, fetcher, textFetcher });
+
+    await loader.ensureFontLoaded('VariableFont', 400, false);
+
+    expect(fetcher).toHaveBeenCalledWith('https://fonts.gstatic.com/variable.woff2');
+  });
+
   it('css-then-binary urlType: CSS with no url() match → marks slot failed and throws', async () => {
     const { createFontLoader } = await importLoader();
     const manifest = {

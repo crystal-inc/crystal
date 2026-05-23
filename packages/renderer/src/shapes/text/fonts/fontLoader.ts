@@ -96,18 +96,70 @@ const DEFAULT_TEXT_FETCHER: (url: string) => Promise<string> = async (url) => {
   return res.text();
 };
 
-// Matches the first `url(...)` inside a Google Fonts CSS response — the URL
-// may be quoted or unquoted. We pick the first match because Google Fonts CSS
-// returns one `@font-face` per (weight, style) we asked for; when the request
-// pins a single (weight, italic), there's only one face anyway.
+// Matches a `url(...)` declaration (quoted or unquoted) inside CSS.
 const CSS_URL_PATTERN = /url\(\s*['"]?([^'")]+)['"]?\s*\)/;
+// Matches a unicode-range declaration; captures one or more `U+XXXX[-YYYY]`
+// fragments via the global flag in the caller's matchAll.
+const CSS_RANGE_PATTERN = /unicode-range:\s*([^;]+)/;
+const CODEPOINT_PATTERN = /U\+([0-9A-Fa-f]+)/g;
 
+/**
+ * Pick the `src: url(...)` from a Google Fonts CSS response that COVERS basic
+ * ASCII. Google's CSS API returns one `@font-face` block per Unicode subset
+ * (latin-ext, latin, cyrillic, vietnamese, …), each with its own URL and a
+ * `unicode-range`. The block order varies by family but follows no rule we
+ * can rely on — picking the first match returns whichever subset Google
+ * happened to list first (often latin-ext) and any plain-ASCII text then
+ * shapes as tofu because the latin-ext binary doesn't contain U+0041-007A.
+ *
+ * Strategy: parse each `@font-face` block, find the one whose
+ * `unicode-range` includes the LOWEST starting codepoint, and return its
+ * URL. Basic ASCII lives at U+0000-007F so the basic-Latin subset always
+ * wins. Falls back to the first url() match if no recognizable ranges are
+ * present (the response was a single @font-face with no subsetting, common
+ * for woff2 variable-axis URLs that aren't unicode-subsetted).
+ *
+ * Caveat: only one subset gets registered per (family, weight, italic), so
+ * non-Latin scripts (Cyrillic, Greek, CJK, …) currently fall through to the
+ * bundled fallback. Multi-subset registration would need the fontRegistry
+ * to support multiple typefaces per slot — followup work; the basic-Latin
+ * path covers ~95% of designer text.
+ */
 function extractFirstUrl(css: string, sourceUrl: string): string {
-  const match = css.match(CSS_URL_PATTERN);
-  if (!match || !match[1]) {
+  // Split on `@font-face` to get one block per declaration. The leading
+  // section before the first `@font-face` (usually a comment) is discarded.
+  const blocks = css.split('@font-face').slice(1);
+  let bestUrl: string | null = null;
+  let bestStart = Number.POSITIVE_INFINITY;
+
+  for (const block of blocks) {
+    const urlMatch = block.match(CSS_URL_PATTERN);
+    if (!urlMatch || !urlMatch[1]) continue;
+    const rangeMatch = block.match(CSS_RANGE_PATTERN);
+    if (!rangeMatch) {
+      // Unsubsetted face — claims full coverage. Treat as the winner.
+      return urlMatch[1];
+    }
+    let blockMinStart = Number.POSITIVE_INFINITY;
+    const codepoints = rangeMatch[1].matchAll(CODEPOINT_PATTERN);
+    for (const codepointMatch of codepoints) {
+      const start = parseInt(codepointMatch[1]!, 16);
+      if (start < blockMinStart) blockMinStart = start;
+    }
+    if (blockMinStart < bestStart) {
+      bestStart = blockMinStart;
+      bestUrl = urlMatch[1];
+    }
+  }
+
+  if (bestUrl !== null) return bestUrl;
+
+  // No @font-face blocks parsed cleanly — fall back to the first raw url().
+  const fallback = css.match(CSS_URL_PATTERN);
+  if (!fallback || !fallback[1]) {
     throw new Error(`CSS at ${sourceUrl} contained no src: url(...) declaration`);
   }
-  return match[1];
+  return fallback[1];
 }
 
 const DEFAULT_WEIGHT = 400;
