@@ -1,5 +1,5 @@
 import { createNode, hasComponent, type BaseNode, type NodeType, type NodeComponents } from '@repo/engine/nodes';
-import { deepCloneSubtree, indexBetween, resolveDropPoint, type LocalScene, type LocalSceneComponentPatch, type SceneGraphLike } from '@repo/engine/scene';
+import { deepCloneSubtree, indexBetween, indicesBetween, resolveDropPoint, type LocalScene, type LocalSceneComponentPatch, type SceneGraphLike } from '@repo/engine/scene';
 import type { TransformComponent } from '@repo/engine/nodes';
 import type { Operation } from './types';
 
@@ -249,14 +249,24 @@ export function applyOpToLocalScene(
       return;
     }
 
-    // ── TEMP: remaining ops land in later 9e..9h groups ───────────────────
+    case 'reorderChildren': {
+      // Assign monotonically increasing fractional keys to the requested
+      // order and reorder each id in the overlay. `reorder` is no-op on
+      // unknown ids and never touches the real scene's sys:index.
+      const ids = op.input.orderedChildIds;
+      if (ids.length === 0) return;
+      const keys = indicesBetween(null, null, ids.length);
+      ids.forEach((id, i) => localScene.reorder(id, keys[i]!));
+      return;
+    }
+
+    // ── TEMP: remaining ops land in later 9f..9h groups ───────────────────
     case 'detachInstance':
     case 'applyAutoLayout':
     case 'removeAutoLayout':
     case 'toggleAutoLayout':
     case 'applyVariable':
     case 'clearVariableBinding':
-    case 'reorderChildren':
     case 'setTextContent':
     case 'moveSelection':
     case 'renameSelection':

@@ -447,6 +447,46 @@ describe('applyOpToLocalScene', () => {
     });
   });
 
+  describe('9e — reorderChildren ghost (reorder)', () => {
+    it('reorderChildren sorts the merged children to the requested order', () => {
+      const graph = createStandaloneSceneGraph();
+      const parent = createNode('frame');
+      const a = createNode('rect');
+      const b = createNode('rect');
+      const c = createNode('rect');
+      graph.addNode(parent);
+      graph.addNode(a, parent.id);
+      graph.addNode(b, parent.id);
+      graph.addNode(c, parent.id);
+      const localScene = new LocalScene(graph);
+
+      // Reverse the order.
+      applyOpToLocalScene(
+        { kind: 'reorderChildren', input: { parentId: parent.id, orderedChildIds: [c.id, b.id, a.id] } },
+        localScene,
+        graph,
+      );
+
+      const merged = localScene.getEffectiveChildEntries(parent.id).map((e) => e.id);
+      expect(merged).toEqual([c.id, b.id, a.id]);
+      // Real graph order is untouched.
+      expect(graph.getChildIds(parent.id)).toEqual([a.id, b.id, c.id]);
+    });
+
+    it('reorderChildren no-ops on an empty order', () => {
+      const graph = createStandaloneSceneGraph();
+      const localScene = new LocalScene(graph);
+
+      applyOpToLocalScene(
+        { kind: 'reorderChildren', input: { parentId: null, orderedChildIds: [] } },
+        localScene,
+        graph,
+      );
+
+      expect(localScene.isEmpty()).toBe(true);
+    });
+  });
+
   describe('Group D — invisible lock ops', () => {
     it.each(['setEscapeLock', 'setEnterLock', 'clearLocks'] as const)('%s does not mutate LocalScene', (kind) => {
       const graph = createStandaloneSceneGraph();
