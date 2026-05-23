@@ -24,6 +24,7 @@
     "@repo/engine": "workspace:*",
     "@repo/paint": "workspace:*",
     "@repo/shared": "workspace:*",
+    "canvaskit-wasm": "^0.41.1",
     "pixi.js": "^8.9.2",
     "y-prosemirror": "catalog:prosemirror",
     "yjs": "^13.6.30"
