@@ -565,6 +565,60 @@ describe('applyOpToLocalScene', () => {
     });
   });
 
+  describe('9g — setTextContent + convertNodeType ghosts', () => {
+    it('setTextContent overrides the text component with a fresh fragment, leaving the real doc untouched', () => {
+      const graph = createStandaloneSceneGraph();
+      const text = createNode('text');
+      graph.addNode(text);
+      const realDoc = graph.getNode(text.id)!.components.text!.doc;
+      const localScene = new LocalScene(graph);
+
+      applyOpToLocalScene(
+        { kind: 'setTextContent', input: { nodeId: text.id, text: 'Hello ghost' } },
+        localScene,
+        graph,
+      );
+
+      const eff = localScene.getEffectiveNode(text.id)!;
+      const ghostFragment = eff.components.text!.doc;
+      // The override carries a NEW fragment, not the real node's one.
+      expect(ghostFragment).not.toBe(realDoc);
+      expect(ghostFragment.toString()).toContain('Hello ghost');
+      // Real fragment is not mutated.
+      expect(graph.getNode(text.id)!.components.text!.doc).toBe(realDoc);
+    });
+
+    it('setTextContent no-ops on a non-text node', () => {
+      const graph = createStandaloneSceneGraph();
+      const rect = createNode('rect');
+      graph.addNode(rect);
+      const localScene = new LocalScene(graph);
+
+      applyOpToLocalScene(
+        { kind: 'setTextContent', input: { nodeId: rect.id, text: 'nope' } },
+        localScene,
+        graph,
+      );
+
+      expect(localScene.isEmpty()).toBe(true);
+    });
+
+    it('convertNodeType is an intentional no-op (type is not a component; patch cannot carry it)', () => {
+      const graph = createStandaloneSceneGraph();
+      const frame = createNode('frame');
+      graph.addNode(frame);
+      const localScene = new LocalScene(graph);
+
+      applyOpToLocalScene(
+        { kind: 'convertNodeType', input: { nodeIds: [frame.id], targetType: 'section' } },
+        localScene,
+        graph,
+      );
+
+      expect(localScene.isEmpty()).toBe(true);
+    });
+  });
+
   describe('Group D — invisible lock ops', () => {
     it.each(['setEscapeLock', 'setEnterLock', 'clearLocks'] as const)('%s does not mutate LocalScene', (kind) => {
       const graph = createStandaloneSceneGraph();
@@ -593,7 +647,6 @@ describe('applyOpToLocalScene', () => {
         },
       },
       { kind: 'unwrapContainer', input: { nodeIds: ['a'] } },
-      { kind: 'convertNodeType', input: { nodeIds: ['a'], targetType: 'section' } },
     ] as const;
 
     it.each(cases)('$kind is silently dropped (warn-only) in v1', (op) => {

@@ -1,4 +1,5 @@
-import { createNode, getAutoLayoutConfig, hasComponent, type BaseNode, type NodeType, type NodeComponents } from '@repo/engine/nodes';
+import * as Y from 'yjs';
+import { createNode, getAutoLayoutConfig, hasComponent, setPlainTextOnYFragment, type BaseNode, type NodeType, type NodeComponents } from '@repo/engine/nodes';
 import { deepCloneSubtree, indexBetween, indicesBetween, resolveDropPoint, type LocalScene, type LocalSceneComponentPatch, type SceneGraphLike } from '@repo/engine/scene';
 import { DEFAULT_LAYOUT_CONFIG, hasAutoLayout, type LayoutConfig } from '@repo/engine/layout';
 import type { TransformComponent } from '@repo/engine/nodes';
@@ -309,9 +310,34 @@ export function applyOpToLocalScene(
     case 'clearVariableBinding':
       return;
 
-    // ── TEMP: remaining ops land in later 9g..9h groups ───────────────────
+    case 'setTextContent': {
+      // Build a FRESH Y.XmlFragment from the plain text and override the
+      // node's `text` component with it. The real node's `text.doc` fragment
+      // is never touched — `setPlainTextOnYFragment` writes into our throwaway
+      // doc, and the override merge swaps the slot's `doc` reference only.
+      const node = getEffectiveNode(localScene, mainScene, op.input.nodeId);
+      if (!node?.components.text) return;
+      const tempDoc = new Y.Doc();
+      const fragment = tempDoc.get('text-doc', Y.XmlFragment);
+      setPlainTextOnYFragment(fragment, op.input.text);
+      localScene.override(op.input.nodeId, { text: { doc: fragment } });
+      return;
+    }
+
+    // ── convertNodeType — intentional no-op ───────────────────────────────
+    // The conversion only flips `BaseNode.type` (all components are preserved).
+    // `type` is NOT a component, and `LocalSceneComponentPatch` is keyed on
+    // `keyof NodeComponents`, so the overlay patch type cannot carry it. The
+    // visual result of a frame↔section flip is identical statically (only
+    // clipping / descendant-scaling behaviour differs, which the preview's
+    // static render doesn't exercise), so there is nothing to ghost. Drawn as
+    // nothing rather than warned. Extending LocalScene with a `type` override
+    // slot would be the path to a real ghost — out of scope (YAGNI).
+    case 'convertNodeType':
+      return;
+
+    // ── TEMP: remaining op lands in 9h ────────────────────────────────────
     case 'detachInstance':
-    case 'setTextContent':
     case 'moveSelection':
     case 'renameSelection':
     case 'alignSelection':
@@ -352,7 +378,6 @@ export function applyOpToLocalScene(
     case 'insertNodeAtPoint':
     case 'createPresetFrame':
     case 'unwrapContainer':
-    case 'convertNodeType':
       console.warn('[applyOpToLocalScene] preview not implemented for', op.kind);
       return;
 
