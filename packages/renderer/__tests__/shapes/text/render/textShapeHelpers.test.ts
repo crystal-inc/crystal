@@ -31,6 +31,12 @@ describe('sizeBucketFor', () => {
   it('caps at 512 above the maximum so extreme zooms cannot blow the atlas', () => {
     expect(sizeBucketFor(40, 20)).toBe(512);
     expect(sizeBucketFor(100, 100)).toBe(512);
+    // Regression: snapped ladder rung near 500 can overshoot the cap
+    // (1.25^28 ≈ 652) — without an output clamp the documented atlas
+    // pressure budget is silently exceeded.
+    expect(sizeBucketFor(100, 4.8)).toBeLessThanOrEqual(512);
+    expect(sizeBucketFor(40, 12)).toBeLessThanOrEqual(512);
+    expect(sizeBucketFor(80, 6)).toBeLessThanOrEqual(512);
   });
 
   it('factors viewport scale into the bucket — effective size drives quality', () => {
