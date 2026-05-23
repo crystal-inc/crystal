@@ -44,6 +44,31 @@ export interface RegisterFontOptions {
 // Map key shape: `${family}|${weight}|${'italic' | 'normal'}` — see `keyOf`.
 const registry = new Map<string, RegisteredFont>();
 
+// `waitForFirstFont()` returns a promise that resolves when the registry has
+// AT LEAST one entry. Used by the renderer to gate text-shaping until the
+// host app has finished bootstrapping its bundled fonts — without it, the
+// first `recompute()` after engine init races the font-fetch and Skia shapes
+// against an empty font provider, returning zero glyphs (silent blank text).
+let firstFontResolve: (() => void) | null = null;
+let firstFontPromise: Promise<void> = new Promise((resolve) => {
+  firstFontResolve = resolve;
+});
+function markFirstFontReady(): void {
+  if (firstFontResolve) {
+    firstFontResolve();
+    firstFontResolve = null;
+  }
+}
+
+/**
+ * Resolves once at least one font is registered. Awaitable as many times as
+ * needed — already-resolved if the registry is non-empty at call time.
+ */
+export function waitForFirstFont(): Promise<void> {
+  if (registry.size > 0) return Promise.resolve();
+  return firstFontPromise;
+}
+
 function keyOf(family: string, weight: number, italic: boolean): string {
   return `${family}|${weight}|${italic ? 'italic' : 'normal'}`;
 }
@@ -102,6 +127,7 @@ export async function registerFont(
     fontFace,
     buffer,
   });
+  markFirstFontReady();
   return hash;
 }
 
@@ -177,6 +203,12 @@ export function clearFontRegistry(): void {
     teardown(entry);
   }
   registry.clear();
+  // Reset the wait barrier so callers awaiting `waitForFirstFont` after a
+  // teardown still see "no fonts yet" rather than the previously-resolved
+  // sentinel.
+  firstFontPromise = new Promise((resolve) => {
+    firstFontResolve = resolve;
+  });
 }
 
 // ---------- internals ----------
