@@ -13,3 +13,5 @@ export { PencilTool } from './PencilTool';
 export { TextTool } from './TextTool';
 export { CommentTool } from './CommentTool';
 export { ComponentsTool } from './ComponentsTool';
+export { AiTool } from './AiTool';
+export { AiChatInput } from './AiChatInput';
