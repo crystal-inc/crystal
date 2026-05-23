@@ -109,26 +109,42 @@ export class TextAtlasService implements EngineSystem {
   });
 
   /**
-   * Per-key cache of `PIXI.Texture` wrappers framed against the shared atlas
-   * page sources. Without this, every `TextShape` recomputation would
-   * `new PIXI.Texture(...)` per glyph — a 5000-glyph doc allocates 5000
-   * disposable wrapper objects per keystroke. Atlas bin coords are immutable
-   * for the bin's lifetime, so the wrapper is safe to share. Invalidated via
-   * `atlas.onEvict(...)`: when a bin gets swept, the wrapper is destroyed
-   * (texture only — the source belongs to the atlas page).
+   * Per-(key, format) cache of `PIXI.Texture` wrappers framed against the
+   * shared atlas page sources. Without this, every `TextShape` recomputation
+   * would `new PIXI.Texture(...)` per glyph — a 5000-glyph doc allocates
+   * 5000 disposable wrapper objects per keystroke. Atlas bin coords are
+   * immutable for the bin's lifetime, so the wrapper is safe to share.
+   *
+   * Keys include `format` because the atlas is format-segregated internally
+   * (R8 vs RGBA8) and the same glyph key could in principle exist in both
+   * formats once COLR color emoji is wired — without format in the cache
+   * key, the R8 wrapper would shadow the RGBA8 one and the shader would
+   * sample the wrong source page.
+   *
+   * Invalidated via `atlas.onEvict(...)`: when a bin gets swept the wrapper
+   * is destroyed (texture only — the source belongs to the atlas page).
    */
   private textureCache = new Map<string, Texture>();
 
   /**
-   * Per-key cache of the `AllocResult` we returned. The atlas tracks bin
-   * coordinates internally, but `tileOriginX/Y` come from the rasterizer
-   * output and aren't recoverable without re-rasterizing. We mirror the
-   * atlas's lifetime: when a sweep evicts a bin, the corresponding key here
-   * becomes stale — but the next `getOrAllocGlyph` call for that key sees
-   * `atlas.has(key) === false` and re-rasterizes anyway, refreshing this
-   * entry.
+   * Per-(key, format) cache of the `AllocResult` we returned. The atlas
+   * tracks bin coordinates internally, but `tileOriginX/Y` come from the
+   * rasterizer output and aren't recoverable without re-rasterizing. We
+   * mirror the atlas's lifetime: when a sweep evicts a bin, the matching
+   * cache entry is dropped by the eviction listener. Without the listener
+   * cleanup, evicted-then-never-re-requested glyphs leak forever — the
+   * `atlas.has(key)` short-circuit only protects steady-state hits.
    */
   private locationCache = new Map<string, AllocResult>();
+
+  /**
+   * Build the (atlasKey, format) compound used by both `textureCache` and
+   * `locationCache`. Keeping the encoding in one place ensures cache writes
+   * and the eviction listener cleanup never drift.
+   */
+  private static serviceCacheKey(atlasKeyStr: string, format: AtlasFormat): string {
+    return `${atlasKeyStr}|${format}`;
+  }
 
   /**
    * Pages whose backing buffer was modified during the current recompute and
@@ -165,20 +181,26 @@ export class TextAtlasService implements EngineSystem {
 
   init(context: EngineContext): void {
     this.requestRender = context.requestRender;
-    // Drop cached Texture wrappers when their atlas bin gets evicted. The
-    // bin coords can be reused by a future glyph, so a stale wrapper would
-    // sample the wrong tile. Source is owned by the atlas page — we only
-    // destroy the wrapper.
-    this.unsubscribeEviction = this.atlas.onEvict((id) => {
-      const texture = this.textureCache.get(id);
+    // Drop cached Texture wrappers AND the locationCache entry when the
+    // atlas evicts a bin. Two reasons:
+    //   1. A reused bin's coords can differ from the prior glyph's — a
+    //      stale Texture wrapper would sample the wrong tile.
+    //   2. A glyph that's evicted and never re-requested would leak its
+    //      locationCache entry forever; the `atlas.has(key)` gate only
+    //      protects against returning stale entries on the hot path.
+    // Source is owned by the atlas page — we only destroy the wrapper.
+    this.unsubscribeEviction = this.atlas.onEvict((id, format) => {
+      const cacheKey = TextAtlasService.serviceCacheKey(id, format);
+      const texture = this.textureCache.get(cacheKey);
       if (texture) {
-        this.textureCache.delete(id);
+        this.textureCache.delete(cacheKey);
         try {
           texture.destroy(false);
         } catch {
           // Already destroyed — non-fatal.
         }
       }
+      this.locationCache.delete(cacheKey);
     });
 
     // When a lazy font finishes loading, every TextShape that skipped a
@@ -264,12 +286,13 @@ export class TextAtlasService implements EngineSystem {
       subpixelBin: input.subpixelBin,
     });
     const format: AtlasFormat = input.rasterize.isColorGlyph ? 'RGBA8' : 'R8';
+    const cacheKey = TextAtlasService.serviceCacheKey(key, format);
 
     // Fast path: glyph already lives in the atlas. The location cache mirrors
     // the atlas — if the atlas evicted the bin, the cache is also stale, but
     // we gate on `atlas.has(...)` first so a stale cache entry is never used.
     if (this.atlas.has(key, format)) {
-      const cached = this.locationCache.get(key);
+      const cached = this.locationCache.get(cacheKey);
       if (cached) {
         this.atlas.touch(key, format, this.currentFrame);
         return cached;
@@ -288,7 +311,12 @@ export class TextAtlasService implements EngineSystem {
     const location = this.atlas.alloc(tile.width, tile.height, key, tile.format);
     if (!location) return null;
 
-    this.ensureGpuPage(location.pageIndex, format);
+    // Use `location.format` (authoritative — came from the rasterizer via
+    // `tile.format` and was used by the atlas to pick a page) rather than
+    // the locally computed `format`. They match today, but coupling to the
+    // location prevents a silent drift if the rasterizer ever picks a
+    // different format than `isColorGlyph` implies.
+    this.ensureGpuPage(location.pageIndex, location.format);
     this.uploadTile(location, tile.pixels);
 
     const result: AllocResult = {
@@ -297,7 +325,7 @@ export class TextAtlasService implements EngineSystem {
       tileOriginY: tile.baselineY,
       key,
     };
-    this.locationCache.set(key, result);
+    this.locationCache.set(cacheKey, result);
     return result;
   }
 
@@ -310,7 +338,8 @@ export class TextAtlasService implements EngineSystem {
    */
   getTextureForGlyph(key: string, location: AtlasLocation): Texture | null {
     if (this.destroyed) return null;
-    const cached = this.textureCache.get(key);
+    const cacheKey = TextAtlasService.serviceCacheKey(key, location.format);
+    const cached = this.textureCache.get(cacheKey);
     if (cached) return cached;
     const source = this.gpuPages[location.format][location.pageIndex]?.source;
     if (!source) return null;
@@ -318,7 +347,7 @@ export class TextAtlasService implements EngineSystem {
       source,
       frame: new Rectangle(location.x, location.y, location.w, location.h),
     });
-    this.textureCache.set(key, texture);
+    this.textureCache.set(cacheKey, texture);
     return texture;
   }
 
