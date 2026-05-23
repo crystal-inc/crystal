@@ -13,18 +13,30 @@
  *   2. The CSS response sees a real browser User-Agent and returns woff2
  *      automatically — no manual format negotiation needed.
  *
- * Variable-font detection: families with multiple weights are treated as
- * variable. The CSS2 URL uses range syntax (`wght@100..900`) which returns
- * ONE @font-face with the full variable axis — a single fetch covers every
- * numeric weight the family supports. Families with a single weight (Bebas
- * Neue, Pacifico, …) use static fetch (`wght@{weight}`).
+ * URL shape: ALWAYS per-weight (`wght@{ital},{weight}`), never the variable
+ * range syntax (`wght@…..…`). Two reasons:
  *
- * Italic: heuristic — multi-weight families default to `hasItalic: true`,
- * single-weight display/handwriting families default to `hasItalic: false`.
- * False positives cost one extra failed CSS fetch (the loader marks the slot
- * 'failed' and falls back to upright on the next render); false negatives
- * silently skip italic rendering. Both are recoverable without breaking
- * upright text.
+ *   - Range syntax CORS-fails for static-only families (Lato, PT Serif,
+ *     Ubuntu, …) — Google Fonts only honors range syntax on truly variable
+ *     families, and the error response lacks CORS headers.
+ *   - For variable families, requesting a single weight via CSS2 STILL
+ *     returns the full variable-axis @font-face. So `wght@400` on Inter
+ *     gives us the same variable binary the range syntax would; the browser
+ *     can render any weight 100–900 from it.
+ *
+ * Variable flag: every entry is `variable: false`. The loader's variable
+ * codepath assumed one binary covers all weights — true for variable Google
+ * Fonts on a SINGLE fetch but the manifest can't safely distinguish variable
+ * from static without a curated list (which goes stale). False is the safe
+ * default: each (weight, italic) slot fetches independently. For variable
+ * families this means the SAME variable binary URL gets re-requested per
+ * weight, but the browser HTTP cache makes the second+ fetch a disk hit.
+ *
+ * Italic: heuristic — single-weight display/handwriting families default to
+ * `hasItalic: false` (most Google display fonts ship upright-only); everything
+ * else defaults to `hasItalic: true`. Misses cost one failed CSS fetch (the
+ * loader marks the slot 'failed' so it doesn't retry); the upright face still
+ * renders correctly via `getNearestRegistered`'s slant fallback.
  */
 import type { FontManifest, FontManifestEntry } from '@repo/renderer';
 import type { FontEntry } from './fontList';
@@ -44,25 +56,18 @@ const ITALIC_OPTIONAL_FAMILIES = new Set<string>([
 ]);
 
 function googleFontEntry(font: FontEntry): FontManifestEntry {
-  const isVariable = font.weights.length > 1;
   const familyEncoded = font.family.replace(/ /g, '+');
-  // Variable families: range syntax `wght@100..900` returns one @font-face
-  // with the variable axis. Static families: a literal weight placeholder
-  // the loader substitutes per fetch.
-  const wghtSegment = isVariable
-    ? `${Math.min(...font.weights)}..${Math.max(...font.weights)}`
-    : '{weight}';
   return {
     family: font.family,
     weights: font.weights,
     hasItalic: !ITALIC_OPTIONAL_FAMILIES.has(font.family),
-    variable: isVariable,
+    variable: false,
     urlType: 'css-then-binary',
-    urlTemplate: `https://fonts.googleapis.com/css2?family=${familyEncoded}:ital,wght@{ital},${wghtSegment}&display=swap`,
-    // Rough sizing for telemetry/UI — variable woff2s are typically 100–300KB,
-    // static single-weight woff2s 20–80KB. Numbers are coarse but useful
-    // enough for "is this big?" UX heuristics.
-    approxBytes: isVariable ? 200_000 : 50_000,
+    urlTemplate: `https://fonts.googleapis.com/css2?family=${familyEncoded}:ital,wght@{ital},{weight}&display=swap`,
+    // Rough sizing for telemetry/UI — coarse upper-bound estimate; variable
+    // Google Fonts woff2s are typically 100–300KB and the same URL gets
+    // shared across weights via browser HTTP cache.
+    approxBytes: 150_000,
   };
 }
 
