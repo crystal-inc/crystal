@@ -1,6 +1,7 @@
 import * as Y from 'yjs';
 import { prosemirrorJSONToYXmlFragment } from 'y-prosemirror';
-import type { FigmaNodeChange as NodeChange, FigmaNumberValue } from './parseFigFile';
+import { rgbaToHex } from '@repo/paint';
+import type { FigmaNodeChange as NodeChange, FigmaNumberValue, FigmaPaint } from './parseFigFile';
 import {
   textSchema,
   type TextComponent,
@@ -26,7 +27,7 @@ const fontWeightMap: Record<string, number> = {
   Heavy: 900,
 };
 
-function parseFontWeight(style: string | undefined): number {
+export function parseFontWeight(style: string | undefined): number {
   if (!style) return 400;
   for (const [key, weight] of Object.entries(fontWeightMap)) {
     if (style.includes(key)) return weight;
@@ -97,6 +98,18 @@ function convertLetterSpacing(ls: FigmaNumberValue | undefined): LetterSpacingVa
     case 'PIXELS':
     default:        return { unit: 'px', value: ls.value };
   }
+}
+
+/**
+ * Text color is a *fill* on the Figma text node, but the engine stores it as a
+ * `color` mark (hex). Use the first visible solid fill; default to black so
+ * unfilled text matches the schema default rather than rendering invisibly.
+ */
+function convertTextColor(paints: FigmaPaint[] | undefined): string {
+  const solid = paints?.find((p) => p.type === 'SOLID' && p.visible !== false && p.color);
+  if (!solid?.color) return '#000000';
+  const c = solid.color;
+  return rgbaToHex({ r: c.r, g: c.g, b: c.b, a: c.a ?? 1 });
 }
 
 function convertTextAlign(align: string | undefined): 'left' | 'center' | 'right' | 'justify' {
@@ -197,10 +210,12 @@ export function convertText(node: NodeChange): TextComponent {
 
   // Build a PM JSON doc with one paragraph containing the character run,
   // then hydrate a fresh Y.XmlFragment with it.
+  const color = convertTextColor(node.fillPaints);
   const marks: { type: string; attrs: { value: unknown; variableRef: null } }[] = [
     { type: 'fontSize',       attrs: { value: fontSize,       variableRef: null } },
     { type: 'fontFamily',     attrs: { value: fontFamily,     variableRef: null } },
     { type: 'fontWeight',     attrs: { value: fontWeight,     variableRef: null } },
+    { type: 'color',          attrs: { value: color,          variableRef: null } },
     { type: 'lineHeight',     attrs: { value: lineHeight,     variableRef: null } },
     { type: 'letterSpacing',  attrs: { value: letterSpacing,  variableRef: null } },
     { type: 'textDecoration', attrs: { value: textDecoration, variableRef: null } },
