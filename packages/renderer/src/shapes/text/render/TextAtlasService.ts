@@ -82,6 +82,15 @@ export class TextAtlasService implements EngineSystem {
   private unsubscribeFontLoaded: (() => void) | null = null;
   private requestRender: (() => void) | null = null;
   /**
+   * Captured at init. When a lazy font finishes loading we mark the engine
+   * dirty (not just request a stage render) so the renderer's dirty pipeline
+   * runs `systems.update()` + `rendering.render()` — those are what trigger
+   * `TextShape.onUpdate()` → `recompute()`. Without this, the previously
+   * blank text runs keep their stale sprites until some unrelated change
+   * marks them dirty.
+   */
+  private dirtyMarkAll: (() => void) | null = null;
+  /**
    * Per-(family|weight|italic) marker that we've already asked the loader
    * for this font. Without it, every recompute on a doc using a missing
    * font would re-call `ensureFontLoaded` per-glyph per-frame — the loader
@@ -181,6 +190,7 @@ export class TextAtlasService implements EngineSystem {
 
   init(context: EngineContext): void {
     this.requestRender = context.requestRender;
+    this.dirtyMarkAll = () => context.dirtyTracker.markAll();
     // Drop cached Texture wrappers AND the locationCache entry when the
     // atlas evicts a bin. Two reasons:
     //   1. A reused bin's coords can differ from the prior glyph's — a
@@ -204,11 +214,15 @@ export class TextAtlasService implements EngineSystem {
     });
 
     // When a lazy font finishes loading, every TextShape that skipped a
-    // run for missing-font reasons needs a chance to retry. Request a
-    // render — the engine's dirty pipeline will pick up any text node
-    // whose recompute observed the now-registered font on its next pass.
+    // run for missing-font reasons needs a chance to retry. Mark all dirty
+    // so the dirty pipeline runs systems.update() + rendering.render() —
+    // those are what trigger TextShape.onUpdate → recompute. Just calling
+    // `requestRender()` schedules a stage render but skips the dirty
+    // pipeline (it short-circuits on `dirty.isEmpty`), leaving previously
+    // blank text runs stale until some unrelated change marks them dirty.
     if (this.fontLoader) {
       this.unsubscribeFontLoaded = this.fontLoader.onFontLoaded(() => {
+        this.dirtyMarkAll?.();
         this.requestRender?.();
       });
     }
@@ -366,6 +380,7 @@ export class TextAtlasService implements EngineSystem {
     }
     this.requestedFonts.clear();
     this.requestRender = null;
+    this.dirtyMarkAll = null;
     for (const texture of this.textureCache.values()) {
       try {
         texture.destroy(false);
