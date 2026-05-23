@@ -36,6 +36,51 @@ export interface ShapedRun {
 const LARGE_WIDTH = 1e7;
 
 /**
+ * Per-run shape memoization. Typing into a 1000-char paragraph spawns 50+
+ * runs and only the cursor run actually changed — re-shaping the other 49
+ * through CanvasKit every keystroke is pure waste. Keying on the run's
+ * shape-relevant fields (text + font triple + size + letter-spacing) lets
+ * the unchanged runs short-circuit straight to the cached result.
+ *
+ * Bounded LRU so worst-case memory doesn't grow unbounded across long
+ * sessions: 5000 entries is roughly 5KB of keys + 5000 result objects
+ * (~200KB) — acceptable for the typing-perf win. We re-insert on hit so
+ * the Map's insertion order doubles as recency order.
+ */
+const SHAPE_CACHE_MAX = 5000;
+const shapeCache = new Map<string, ShapedRun>();
+
+function makeCacheKey(run: LayoutRun): string {
+  return `${run.text}\u0000${run.fontFamily}\u0000${run.fontWeight}\u0000${run.fontStyle}\u0000${run.fontSize}\u0000${run.letterSpacing}`;
+}
+
+function getCachedShape(key: string): ShapedRun | null {
+  const cached = shapeCache.get(key);
+  if (!cached) return null;
+  // LRU touch: re-insert at the end of the Map's insertion order.
+  shapeCache.delete(key);
+  shapeCache.set(key, cached);
+  return cached;
+}
+
+function setCachedShape(key: string, shape: ShapedRun): void {
+  if (shapeCache.size >= SHAPE_CACHE_MAX) {
+    const oldest = shapeCache.keys().next().value as string | undefined;
+    if (oldest !== undefined) shapeCache.delete(oldest);
+  }
+  shapeCache.set(key, shape);
+}
+
+/**
+ * Drop every cached shape. Intended for font-registry teardown / hot reload —
+ * a re-registered font binary can change glyph outlines (and thus advances),
+ * so cached results from before the swap must be invalidated.
+ */
+export function clearShapeCache(): void {
+  shapeCache.clear();
+}
+
+/**
  * Shape a single `LayoutRun.text` through CanvasKit and return per-glyph IDs
  * + advances. Empty text returns an empty result. The returned arrays share
  * the same length (one per glyph — may be fewer than `text.length` due to
@@ -45,6 +90,10 @@ export async function shapeRunWithSkia(run: LayoutRun): Promise<ShapedRun> {
   if (!run.text) {
     return { glyphIds: [], advancesX: [], advancesY: [] };
   }
+
+  const cacheKey = makeCacheKey(run);
+  const cached = getCachedShape(cacheKey);
+  if (cached) return cached;
 
   const ck = await loadCanvasKit();
   // Block until the host app has registered at least one font. Without this
@@ -116,7 +165,9 @@ export async function shapeRunWithSkia(run: LayoutRun): Promise<ShapedRun> {
       }
     }
 
-    return { glyphIds, advancesX, advancesY };
+    const result: ShapedRun = { glyphIds, advancesX, advancesY };
+    setCachedShape(cacheKey, result);
+    return result;
   } finally {
     paragraph?.delete?.();
     builder.delete?.();
