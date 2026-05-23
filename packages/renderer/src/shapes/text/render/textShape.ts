@@ -1,4 +1,35 @@
 /**
+ * VELLO MIGRATION NOTE (future work):
+ * The renderer plans to eventually migrate from PixiJS to Vello (or whatever
+ * Linebender ships as production-ready by 2027). To keep this path open:
+ *
+ *   - The text pipeline's public interface is `getLayoutSnapshot()` →
+ *     LayoutResult shape. Keep this stable. Vello will consume the same.
+ *   - The atlas + rasterizer (Skia CPU MakeSurface + drawGlyphs) are
+ *     renderer-agnostic — they produce RGBA pixel buffers. Vello can consume.
+ *   - The Sprite-per-glyph emission is PixiJS-specific and will be replaced
+ *     wholesale during migration. Don't add deep PixiJS-specific tricks here
+ *     (e.g., custom Mesh, custom shader, BatchableMesh hacks). Stay on the
+ *     standard Sprite path so the swap is mechanical.
+ *   - Font loading (manifest + lazy fetcher + bundled fallback) is also
+ *     renderer-agnostic. No changes needed there for the migration.
+ *
+ * Also: do NOT switch text rendering to GPU rasterization (Skia GPU surface
+ * sharing, Slug, etc.) before the Vello migration. Three independent blockers
+ * (researched 2026-05-23):
+ *   1. CanvasKit can't share WebGL2 context with PixiJS (Emscripten handles)
+ *   2. CanvasKit GL backend has no `MakeFromBackendTexture` JS binding
+ *   3. CanvasKit WebGPU removed in M118; Graphite integration unscheduled
+ * Slug ports are alpha (countertype/three-text warns "API may break through
+ * Summer 2026"); Vello on web not ready until 2027.
+ * Industry-leading design tools kept HarfBuzz + atlas in their recent WebGPU
+ * rewrites (Sep 2025) — strong signal that vector-on-GPU isn't the right
+ * answer yet.
+ *
+ * For real next-gen GPU text, that's a post-Vello concern.
+ */
+
+/**
  * TextShape — CanvasKit + atlas + Sprite-per-glyph pipeline.
  *
  * Layout pipeline (engine-side, unchanged): `layoutTextDoc(fragment, options)`
