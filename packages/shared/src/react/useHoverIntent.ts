@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef } from 'react';
+import { useCallback, useEffect, useMemo, useRef } from 'react';
 
 export interface HoverIntentBindings {
   onPointerEnter: () => void;
@@ -49,10 +49,16 @@ export function useHoverIntent(callback: () => void, delayMs: number): HoverInte
   // Cancel on unmount so a pending timer doesn't fire on a torn-down owner.
   useEffect(() => cancel, [cancel]);
 
-  return {
-    onPointerEnter: start,
-    onPointerLeave: cancel,
-    onFocus: start,
-    onBlur: cancel,
-  };
+  // Memoize the bindings object so spreading the result into a memo'd row
+  // doesn't bust memoization every render. The inner handlers are already
+  // useCallback-stable, so the memo deps are just `start`/`cancel`.
+  return useMemo(
+    () => ({
+      onPointerEnter: start,
+      onPointerLeave: cancel,
+      onFocus: start,
+      onBlur: cancel,
+    }),
+    [start, cancel],
+  );
 }
