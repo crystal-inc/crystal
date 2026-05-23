@@ -27,10 +27,12 @@ describe('Text shaders', () => {
   });
 
   it('fragment shader branches on aFieldType to pick R8 vs RGBA8 sampling', () => {
-    // R8 path: alpha-only glyph tinted by vColor
+    // R8 path: alpha-only glyph tinted by vColor, premultiplied output.
     expect(FRAGMENT_SHADER).toContain('vColor.a * tex.r');
-    // RGBA8 path: keep texture color, modulate alpha
-    expect(FRAGMENT_SHADER).toContain('tex * vec4(1.0, 1.0, 1.0, vColor.a)');
+    expect(FRAGMENT_SHADER).toContain('vColor.rgb * a');
+    // RGBA8 path: keep texture color, modulate alpha, premultiply.
+    expect(FRAGMENT_SHADER).toContain('tex.a * vColor.a');
+    expect(FRAGMENT_SHADER).toContain('tex.rgb * a');
   });
 
   it('fragment shader declares the atlas sampler', () => {

@@ -55,7 +55,11 @@ export interface RasterizeInput {
  * (Font, Paint, Surface, Image). The class itself holds NO Skia state.
  */
 export class SkiaRasterizer {
-  constructor(private readonly ck: CanvasKit) {}
+  private readonly ck: CanvasKit;
+
+  constructor(ck: CanvasKit) {
+    this.ck = ck;
+  }
 
   rasterize(input: RasterizeInput): RasterizedGlyph {
     const { ck } = this;
