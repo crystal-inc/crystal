@@ -10,9 +10,31 @@
 import { WorkspaceDoc } from '@repo/workspace';
 import type { BaseNode } from '@repo/engine/nodes';
 import { maybeCleanupNode } from '@repo/engine/operations';
-import { parseFigFile } from './parseFigFile';
+import { parseFigFile, type FigmaNodeChange } from './parseFigFile';
 import { buildTree } from './buildTree';
-import { convertFigmaTree } from './convertNode';
+import { convertFigmaTree, buildComponentLibrary } from './convertNode';
+import { parseFontWeight } from './convertText';
+import { loadGoogleFont } from '@/features/editor/core/fonts/loadFont';
+
+/**
+ * Load every Google font the document actually uses (family + the weights that
+ * appear), so PixiJS renders the imported text in the right typeface instead of
+ * a fallback. The app otherwise only loads Inter on canvas mount.
+ */
+function loadDocumentFonts(nodeChanges: FigmaNodeChange[]): void {
+  const byFamily = new Map<string, Set<number>>();
+  for (const nc of nodeChanges) {
+    if (nc.type !== 'TEXT') continue;
+    const family = nc.fontName?.family;
+    if (!family) continue;
+    const weights = byFamily.get(family) ?? new Set<number>();
+    weights.add(parseFontWeight(nc.fontName?.style));
+    byFamily.set(family, weights);
+  }
+  for (const [family, weights] of byFamily) {
+    loadGoogleFont(family, [...weights].sort((a, b) => a - b));
+  }
+}
 
 export interface FigmaImportResult {
   workspaceId: string;
@@ -23,6 +45,7 @@ export interface FigmaImportResult {
 
 export async function importFigFile(file: File): Promise<FigmaImportResult> {
   const { nodeChanges, blobs, zipImages } = await parseFigFile(file);
+  loadDocumentFonts(nodeChanges);
   const tree = buildTree(nodeChanges);
 
   // tree root is DOCUMENT, children are CANVAS (pages)
@@ -30,6 +53,11 @@ export async function importFigFile(file: File): Promise<FigmaImportResult> {
   if (canvasNodes.length === 0) {
     throw new Error('No pages found in .fig file');
   }
+
+  // Global component library across every canvas — lets a childless INSTANCE
+  // on one page resolve + inline a component that lives on another (Figma keeps
+  // shared components on a hidden "Internal Only" canvas).
+  const componentLibrary = buildComponentLibrary(canvasNodes);
 
   const workspaceId = crypto.randomUUID();
   const workspaceName = file.name.replace(/\.fig$/i, '');
@@ -54,7 +82,7 @@ export async function importFigFile(file: File): Promise<FigmaImportResult> {
   await doc.atomic('Import Figma file', () => {
     for (let i = 0; i < canvasNodes.length; i++) {
       const canvas = canvasNodes[i]!;
-      const { nodes, rootIds } = convertFigmaTree(canvas.children, blobs, zipImages);
+      const { nodes, rootIds } = convertFigmaTree(canvas.children, blobs, zipImages, componentLibrary);
       const page = doc.getPage(pageIds[i]!)!;
       page.sceneGraph.batchUpdate(() => {
         // Insert nodes in dependency-respecting order: parents before

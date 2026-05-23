@@ -160,6 +160,18 @@ export interface FigmaNodeChange {
   stackChildPrimaryGrow?: number;
   stackChildAlignSelf?: string;
   vectorData?: FigmaVectorData;
+  // Instance → main-component link. Figma stores it on `symbolData.symbolID`
+  // (Sketch-era "symbol" naming), NOT a top-level `componentID`.
+  symbolData?: { symbolID?: FigmaGUID; symbolOverrides?: unknown[] };
+  // Flattened render geometry — Figma stores the resolved fill path (incl.
+  // boolean-op results) as a command stream in a blob. `commandsBlob` indexes
+  // into the parsed `blobs` array.
+  fillGeometry?: Array<{ commandsBlob?: number; windingRule?: string; styleID?: number }>;
+  // Outlined stroke region — present on stroke-only vectors (outline icons).
+  strokeGeometry?: Array<{ commandsBlob?: number; windingRule?: string; styleID?: number }>;
+  // Arc/donut parameters on ellipses. Full disc = { 0, 2π, 0 }; a ring has
+  // innerRadius > 0 and/or a partial angular sweep (progress indicators).
+  arcData?: { startingAngle: number; endingAngle: number; innerRadius: number };
   startArrowhead?: string;
   endArrowhead?: string;
   // Many more fields exist but we only type what we use

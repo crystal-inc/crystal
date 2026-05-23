@@ -7,10 +7,10 @@ import { convertEffects } from './convertEffects';
 import { convertText } from './convertText';
 import { convertBlendMode } from './convertBlendMode';
 import { convertLayout, convertLayoutChild } from './convertLayout';
-import { convertPath } from './convertPath';
+import { convertVectorPath } from './convertPath';
 import { convertArrowheads } from './convertArrowheads';
 import { wrapVariantInComponentSet } from '@/features/editor/core/operations/component-nodes/wrapVariantInComponentSet';
-import { resolveInstances, guidKey } from './resolveInstances';
+import { resolveInstances, guidKey, instanceComponentGuid } from './resolveInstances';
 import { resolveDefaultVariants } from './resolveDefaultVariants';
 import { createNode, type BaseNode, type NodeType } from '@repo/engine/nodes';
 
@@ -19,6 +19,42 @@ import { createNode, type BaseNode, type NodeType } from '@repo/engine/nodes';
 export interface ConvertResult {
   nodes: BaseNode[];
   rootIds: string[];
+}
+
+/**
+ * Map every COMPONENT/SYMBOL guid in the document to its Figma tree node,
+ * across ALL canvases. Lets a childless INSTANCE on one page resolve a
+ * component defined on another (e.g. Figma's hidden components page) so its
+ * content can be inlined — the renderer can't texture-snapshot a variant that
+ * lives on a different page.
+ */
+export function buildComponentLibrary(
+  canvases: readonly FigmaTreeNode[],
+): Map<string, FigmaTreeNode> {
+  const lib = new Map<string, FigmaTreeNode>();
+  const walk = (t: FigmaTreeNode): void => {
+    if (t.type === 'COMPONENT' || t.type === 'SYMBOL') {
+      const key = guidKey(t.node.guid);
+      if (key && !lib.has(key)) lib.set(key, t);
+    }
+    for (const c of t.children) walk(c);
+  };
+  for (const canvas of canvases) for (const c of canvas.children) walk(c);
+  return lib;
+}
+
+/** Component/symbol guids defined within a single canvas (its own page). */
+function collectComponentGuids(children: readonly FigmaTreeNode[]): Set<string> {
+  const set = new Set<string>();
+  const walk = (t: FigmaTreeNode): void => {
+    if (t.type === 'COMPONENT' || t.type === 'SYMBOL') {
+      const key = guidKey(t.node.guid);
+      if (key) set.add(key);
+    }
+    for (const c of t.children) walk(c);
+  };
+  for (const c of children) walk(c);
+  return set;
 }
 
 const FRAME_TYPES = new Set([
@@ -42,6 +78,13 @@ function mapNodeType(figmaType: string, nc: NodeChange, hasChildren: boolean): N
   if (figmaType === 'SECTION') return 'section';
   if (FRAME_TYPES.has(figmaType)) return 'frame';
 
+  // BOOLEAN_OPERATION: Figma pre-flattens the boolean result into the node's
+  // own fill/stroke geometry, so it imports as a `path`. This MUST run before
+  // the `hasChildren` promotion below — a boolean op carries its operand
+  // shapes as children, but rendering those instead of the flattened result
+  // would show every operand (wrong for subtract / intersect / exclude).
+  if (figmaType === 'BOOLEAN_OPERATION') return 'path';
+
   // Any non-frame node carrying children is promoted to a frame — otherwise
   // the children would be silently dropped (we have no rect-with-children
   // or image-with-children model). Must run before the image-fill check so
@@ -53,7 +96,10 @@ function mapNodeType(figmaType: string, nc: NodeChange, hasChildren: boolean): N
   if (figmaType === 'SLICE') return 'slice';
 
   if (figmaType === 'RECTANGLE' || figmaType === 'ROUNDED_RECTANGLE') return 'rect';
-  if (figmaType === 'ELLIPSE') return 'ellipse';
+  // A plain ellipse renders via the ellipse primitive; an arc/donut ellipse
+  // (progress ring, pie) has its real shape only in `fillGeometry`, so route
+  // it to a path. The primitive can't express the inner radius / partial sweep.
+  if (figmaType === 'ELLIPSE') return isArcEllipse(nc) ? 'path' : 'ellipse';
   if (figmaType === 'TEXT') return 'text';
   // Engine renders arrowheads only on 'arrow' nodes (LineShape ignores them).
   // convertArrowheads is the single source of truth: non-null = there is
@@ -62,19 +108,28 @@ function mapNodeType(figmaType: string, nc: NodeChange, hasChildren: boolean): N
 
   if (figmaType === 'VECTOR') return 'path';
 
-  // STAR / REGULAR_POLYGON: parametric shape, not decoded by parseFigFile
-  // BOOLEAN_OPERATION: boolean ops not stored in engine; flattening would require polyclip evaluation
-  if (
-    figmaType === 'STAR' ||
-    figmaType === 'REGULAR_POLYGON' ||
-    figmaType === 'BOOLEAN_OPERATION'
-  ) {
+  // STAR / REGULAR_POLYGON: parametric shape, not decoded by parseFigFile.
+  if (figmaType === 'STAR' || figmaType === 'REGULAR_POLYGON') {
     return 'rect';
   }
 
   return null;
 }
 
+
+/**
+ * An ellipse is an arc/donut (not a plain disc) when its `arcData` carries a
+ * non-zero inner radius or a sweep narrower than a full turn. Such shapes only
+ * exist faithfully in `fillGeometry`, so they import as paths. A small epsilon
+ * absorbs float noise on the full-circle angles Figma stores by default.
+ */
+function isArcEllipse(nc: NodeChange): boolean {
+  const arc = nc.arcData;
+  if (!arc) return false;
+  const FULL_TURN = Math.PI * 2;
+  const sweep = arc.endingAngle - arc.startingAngle;
+  return arc.innerRadius > 1e-4 || Math.abs(sweep - FULL_TURN) > 1e-3;
+}
 
 function resolveCornerRadius(
   nc: NodeChange,
@@ -146,6 +201,9 @@ function processNode(
   allNodes: BaseNode[],
   guidMap: Map<string, string>,
   ncMap: Map<string, NodeChange>,
+  componentLibrary: Map<string, FigmaTreeNode>,
+  currentCanvasGuids: Set<string>,
+  flattenChain: Set<string>,
 ): string | null {
   const nc = treeNode.node;
   const nodeType = mapNodeType(treeNode.type, nc, treeNode.children.length > 0);
@@ -245,9 +303,18 @@ function processNode(
     }
   }
 
-  // Path geometry
+  // Path geometry — decode the flattened command stream from the referenced
+  // blob (covers VECTOR icons, stroke-only outline icons, and pre-flattened
+  // boolean ops).
   if (nodeType === 'path') {
-    node.components.path = convertPath(nc.vectorData);
+    const { path, geometrySource } = convertVectorPath(nc, blobs);
+    node.components.path = path;
+    if (geometrySource === 'stroke') {
+      // strokeGeometry is an already-outlined region: paint it with the stroke
+      // color as a fill, and drop the stroke so the outline isn't re-stroked.
+      node.components.fills = { fills: convertFills(nc.strokePaints) };
+      if (node.components.strokes) node.components.strokes = { strokes: [] };
+    }
   }
 
   // Arrowheads (arrow nodes — mapNodeType promotes LINE to 'arrow' when there
@@ -270,7 +337,28 @@ function processNode(
   if (figmaType === 'COMPONENT' || figmaType === 'SYMBOL') {
     node.components.component = { isComponent: true };
   }
-  if (figmaType === 'INSTANCE') {
+  // Cross-canvas instance flatten. A childless INSTANCE whose component lives
+  // on ANOTHER canvas can't be a texture-snapshot (the renderer can't snapshot
+  // a variant on a different page), so inline the component's content as this
+  // node's children and drop the instance marker. Same-canvas instances stay
+  // instances — Pass 2 (resolveInstances) links them and the renderer snapshots
+  // the local variant. `flattenChain` breaks component-references-itself cycles.
+  let childrenTree: readonly FigmaTreeNode[] = treeNode.children;
+  let childFlattenChain = flattenChain;
+  let flattenedInstance = false;
+  if (figmaType === 'INSTANCE' && treeNode.children.length === 0) {
+    const compKey = guidKey(instanceComponentGuid(nc));
+    if (compKey && !currentCanvasGuids.has(compKey) && !flattenChain.has(compKey)) {
+      const compTree = componentLibrary.get(compKey);
+      if (compTree) {
+        childrenTree = compTree.children;
+        childFlattenChain = new Set(flattenChain).add(compKey);
+        flattenedInstance = true;
+      }
+    }
+  }
+
+  if (figmaType === 'INSTANCE' && !flattenedInstance) {
     // Pass 2 (resolveInstances) fills these with real ids.
     node.components.instance = { mainComponentId: '', activeVariantId: '' };
   }
@@ -283,8 +371,8 @@ function processNode(
       x: parentWorldOffset.x + transform.x,
       y: parentWorldOffset.y + transform.y,
     };
-    for (const child of treeNode.children) {
-      processNode(child, node.id, childWorldOffset, treeNode.type, blobs, zipImages, allNodes, guidMap, ncMap);
+    for (const child of childrenTree) {
+      processNode(child, node.id, childWorldOffset, treeNode.type, blobs, zipImages, allNodes, guidMap, ncMap, componentLibrary, currentCanvasGuids, childFlattenChain);
     }
     const layout = convertLayout(nc);
     node.components.children = {
@@ -320,16 +408,18 @@ export function convertFigmaTree(
   canvasChildren: FigmaTreeNode[],
   blobs: FigmaBlob[],
   zipImages: Map<string, Uint8Array>,
+  componentLibrary: Map<string, FigmaTreeNode> = new Map(),
 ): ConvertResult {
   const nodes: BaseNode[] = [];
   const rootIds: string[] = [];
   const guidMap = new Map<string, string>();
   const ncMap = new Map<string, NodeChange>();
+  const currentCanvasGuids = collectComponentGuids(canvasChildren);
 
   // Pass 1 — build engine nodes, register Figma guids against engine ids,
   // synthetically wrap standalone COMPONENT/SYMBOL in a ComponentSet.
   for (const child of canvasChildren) {
-    const id = processNode(child, null, { x: 0, y: 0 }, null, blobs, zipImages, nodes, guidMap, ncMap);
+    const id = processNode(child, null, { x: 0, y: 0 }, null, blobs, zipImages, nodes, guidMap, ncMap, componentLibrary, currentCanvasGuids, new Set());
     if (id) {
       rootIds.push(id);
     }

@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { convertFigmaTree } from '../convertNode';
+import { convertFigmaTree, buildComponentLibrary } from '../convertNode';
 import { treeNode } from './_fixtures';
 import { hasComponent } from '@repo/engine/nodes';
 import type { FigmaGUID } from '../parseFigFile';
@@ -71,6 +71,15 @@ describe('synthetic ComponentSet wrap (task 2)', () => {
     expect(variant.components.transform).toMatchObject({ x: 0, y: 0, width: 120, height: 40 });
 
     expect(root.components.componentSet!.defaultVariantId).toBe(variant.id);
+  });
+
+  it('gives the synthetic Set no fill (it is an organizational container, not a white background)', () => {
+    const standalone = treeNode('COMPONENT', 'MyIcon', { size: { x: 24, y: 24 } });
+    const { nodes } = convertFigmaTree([standalone], [], new Map());
+    const root = nodes.find((n) => n.name === 'variant-set')!;
+    // createNode('frame') seeds a default white fill; the wrapper must drop it
+    // so component instances don't render an opaque white square behind the icon.
+    expect(root.components.fills?.fills ?? []).toHaveLength(0);
   });
 
   it('does NOT wrap a COMPONENT that already lives inside a COMPONENT_SET', () => {
@@ -163,6 +172,41 @@ describe('instance resolution (task 3)', () => {
     const { nodes } = convertFigmaTree([instance], [], new Map());
     const inst = nodes.find((n) => n.name === 'Stranger')!;
     expect(inst.components.instance).toEqual({ mainComponentId: '', activeVariantId: '' });
+  });
+});
+
+describe('cross-canvas instance flatten (task 5)', () => {
+  it('flattens a childless INSTANCE whose component lives on another canvas', () => {
+    const compGuid = makeGuid(50);
+    const component = treeNode('COMPONENT', 'LibIcon', { guid: compGuid, size: { x: 24, y: 24 } }, [
+      treeNode('RECTANGLE', 'glyph', { size: { x: 10, y: 10 } }),
+    ]);
+    // Library built from a DIFFERENT canvas than the one we convert below.
+    const library = buildComponentLibrary([treeNode('CANVAS', 'lib', {}, [component])]);
+    const instance = treeNode('INSTANCE', 'IconUse', { componentID: compGuid, size: { x: 24, y: 24 } });
+
+    // The converted canvas holds ONLY the instance — its component is cross-canvas.
+    const { nodes } = convertFigmaTree([instance], [], new Map(), library);
+
+    const inst = nodes.find((n) => n.name === 'IconUse')!;
+    expect(hasComponent(inst, 'instance'), 'cross-canvas instance flattens → no instance marker').toBe(false);
+    const glyph = nodes.find((n) => n.name === 'glyph');
+    expect(glyph, 'component content inlined as child').toBeDefined();
+    expect(glyph!.parentId).toBe(inst.id);
+  });
+
+  it('keeps an INSTANCE whose component is on the SAME canvas (resolved, not flattened)', () => {
+    const compGuid = makeGuid(60);
+    const component = treeNode('COMPONENT', 'SameComp', { guid: compGuid, size: { x: 24, y: 24 } }, [
+      treeNode('RECTANGLE', 'g', {}),
+    ]);
+    const instance = treeNode('INSTANCE', 'SameUse', { componentID: compGuid });
+    const library = buildComponentLibrary([treeNode('CANVAS', 'c', {}, [component, instance])]);
+
+    const { nodes } = convertFigmaTree([component, instance], [], new Map(), library);
+
+    const inst = nodes.find((n) => n.name === 'SameUse')!;
+    expect(hasComponent(inst, 'instance'), 'same-canvas instance stays an instance').toBe(true);
   });
 });
 

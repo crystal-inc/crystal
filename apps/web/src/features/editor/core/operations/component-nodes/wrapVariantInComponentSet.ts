@@ -20,6 +20,11 @@ export function wrapVariantInComponentSet(variant: BaseNode): BaseNode {
   });
   synthetic.name = 'variant-set';
   synthetic.parentId = variant.parentId;
+  // A ComponentSet is an organizational container (rendered as a dashed
+  // outline), never a filled surface. `createNode('frame')` seeds a default
+  // white fill — drop it so the synthetic Set doesn't paint an opaque white
+  // square behind the wrapped variant (visible on every imported icon).
+  if (synthetic.components.fills) synthetic.components.fills = { fills: [] };
 
   const nodesById: Record<string, BaseNode> = {
     [synthetic.id]: synthetic,
