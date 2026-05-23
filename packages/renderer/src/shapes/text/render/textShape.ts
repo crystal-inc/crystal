@@ -130,11 +130,29 @@ export class TextShape extends BaseShape {
     // Text has no vector geometry — rendering happens via per-glyph Sprites.
   }
 
+  /**
+   * Text paints at LOGICAL pixel size on screen — viewport zoom does not
+   * scale text glyphs. The text container counter-scales by `1/viewportScale`
+   * so a glyph rasterized at `fontSize` pixels lands on screen at exactly
+   * `fontSize` pixels regardless of zoom. Sampling is therefore always 1:1
+   * between atlas tile and screen pixels — no upsampling blur, ever, at any
+   * zoom, with zero re-rasterization cost.
+   *
+   * Reporting `true` here makes `NodeSyncRenderer` re-invoke `onUpdate` when
+   * the viewport scale changes (via `DirtyFlags.viewport`), so the
+   * counter-scale stays in sync as the user pinch-zooms.
+   */
+  override isViewportScaleDependent(): boolean {
+    return true;
+  }
+
   protected onCreate(): void {
+    this.applyCounterScale();
     this.syncText();
   }
 
   protected onUpdate(): void {
+    this.applyCounterScale();
     this.syncText();
     if (this.dirty) {
       // Guard against unhandled rejection so a single bad node doesn't crash
@@ -175,6 +193,29 @@ export class TextShape extends BaseShape {
   private markDirty(): void {
     this.dirty = true;
     this.context.requestRender();
+  }
+
+  /**
+   * Apply the inverse-viewport-scale to `textContainer` so glyphs end up at
+   * logical pixel size on screen regardless of zoom. Called on `onCreate`
+   * and every `onUpdate` (which fires on viewport changes via
+   * `isViewportScaleDependent → true`).
+   *
+   * Math: parent `content` layer scales by `viewportScale`. Counter-scaling
+   * `textContainer` by `1/viewportScale` exactly cancels that — every local
+   * unit inside `textContainer` is `1 / viewportScale × viewportScale = 1`
+   * screen pixel. A glyph rasterized at fontSize pixels into the atlas
+   * therefore paints at fontSize screen pixels, at any zoom.
+   *
+   * Layout positions (which are in logical pixels) likewise land on
+   * logical-pixel grid on screen — multi-line text spacing stays at its
+   * logical lineHeight regardless of viewport zoom.
+   */
+  private applyCounterScale(): void {
+    const scale = this.context.state.getViewport().scale;
+    if (scale <= 0) return;
+    const inverse = 1 / scale;
+    this.textContainer.scale.set(inverse, inverse);
   }
 
   private syncText(): void {
