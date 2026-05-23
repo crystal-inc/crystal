@@ -3,12 +3,13 @@ import {
   preloadCanvasKit,
   createFontLoader,
   scanDocFonts,
-  BUILTIN_SAMPLE_MANIFEST,
   type FontLoader,
   type FontManifest,
   type UsedFont,
 } from '@repo/renderer';
 import type { WorkspacePage } from '@repo/workspace';
+import { FONT_LIST } from './fontList';
+import { buildGoogleFontsManifest } from './googleFontsManifest';
 
 // Vite `?url` imports turn the bundled binary into a fetchable URL the browser
 // can `fetch().arrayBuffer()`. The TTFs ship under `apps/web/src/assets/
@@ -93,14 +94,22 @@ let sharedLoader: FontLoader | null = null;
 
 /**
  * Lazily-constructed singleton font loader. Apps that wire their own
- * manifest source (CDN call, host-supplied JSON, on-prem subset) can swap
- * the sample manifest by calling `setSharedFontLoader(loader)` before any
- * call to `bootstrapDocumentFonts` — until then this falls back to the
- * built-in 5-family sample so the dev demo still exercises the lazy path.
+ * manifest source (paid catalog, brand-internal mirror, on-prem subset)
+ * can swap it by calling `setSharedFontLoader(loader)` before any call to
+ * `bootstrapDocumentFonts` — until then this defaults to a manifest built
+ * from `FONT_LIST` (the designer-visible picker catalog) routed through
+ * the Google Fonts CSS2 API via `urlType: 'css-then-binary'`.
+ *
+ * That default is what makes FontPicker hover-preload actually work:
+ * `ensureFontLoaded` is a no-op for families absent from the manifest,
+ * so the picker's 50+ Google Fonts would otherwise silently fall back to
+ * bundled Inter on canvas. With this default, hovering Montserrat in the
+ * picker fires a CSS-then-binary fetch and Skia has the typeface ready by
+ * the time the user clicks.
  */
 export function getSharedFontLoader(): FontLoader {
   if (!sharedLoader) {
-    sharedLoader = createFontLoader({ manifest: BUILTIN_SAMPLE_MANIFEST });
+    sharedLoader = createFontLoader({ manifest: buildGoogleFontsManifest(FONT_LIST) });
   }
   return sharedLoader;
 }
