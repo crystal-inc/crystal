@@ -427,6 +427,75 @@ describe('FontLoader', () => {
     expect(fetcher).toHaveBeenCalledTimes(1);
   });
 
+  it('extractAllSubsets parses Google Fonts style CSS with labeled @font-face blocks', async () => {
+    const { extractAllSubsets } = await importLoader();
+    const css = `
+      /* cyrillic */
+      @font-face {
+        font-family: 'Roboto';
+        src: url(https://cdn/cyrillic.woff2) format('woff2');
+        unicode-range: U+0301, U+0400-045F;
+      }
+      /* latin-ext */
+      @font-face {
+        font-family: 'Roboto';
+        src: url(https://cdn/latin-ext.woff2) format('woff2');
+        unicode-range: U+0100-02BA, U+1E00-1EFF;
+      }
+      /* latin */
+      @font-face {
+        font-family: 'Roboto';
+        src: url(https://cdn/latin.woff2) format('woff2');
+        unicode-range: U+0000-00FF, U+0131;
+      }
+    `;
+    const subsets = extractAllSubsets(css);
+    expect(subsets).toHaveLength(3);
+    expect(subsets[0]?.subsetLabel).toBe('cyrillic');
+    expect(subsets[0]?.url).toBe('https://cdn/cyrillic.woff2');
+    expect(subsets[1]?.subsetLabel).toBe('latin-ext');
+    expect(subsets[2]?.subsetLabel).toBe('latin');
+  });
+
+  it('extractAllSubsets falls back to URL-derived label for unlabeled blocks', async () => {
+    const { extractAllSubsets } = await importLoader();
+    const css = `@font-face { src: url(https://x/unlabeled.woff2); unicode-range: U+0000-007F; }`;
+    const subsets = extractAllSubsets(css);
+    expect(subsets).toHaveLength(1);
+    expect(subsets[0]?.subsetLabel).toMatch(/^subset-/);
+    expect(subsets[0]?.url).toBe('https://x/unlabeled.woff2');
+  });
+
+  it('parseUnicodeRange handles single codepoints, ranges, wildcards, comma lists', async () => {
+    const { parseUnicodeRange, rangesCover } = await importLoader();
+    // Single codepoint
+    expect(parseUnicodeRange('U+0041')).toEqual([[0x41, 0x41]]);
+    // Range
+    expect(parseUnicodeRange('U+0000-007F')).toEqual([[0, 0x7f]]);
+    // Wildcard
+    expect(parseUnicodeRange('U+25??')).toEqual([[0x2500, 0x25ff]]);
+    // Comma list
+    const ranges = parseUnicodeRange('U+0100-017F, U+1E00-1EFF');
+    expect(ranges).toHaveLength(2);
+    expect(rangesCover(ranges, 0x0150)).toBe(true);  // Ő (Polish/Hungarian)
+    expect(rangesCover(ranges, 0x1E00)).toBe(true);
+    expect(rangesCover(ranges, 0x0050)).toBe(false); // P (in basic Latin, not these ranges)
+  });
+
+  it('rangesCover correctly identifies Polish diacritics in latin-ext range', async () => {
+    const { parseUnicodeRange, rangesCover } = await importLoader();
+    // latin-ext range from real Google Fonts CSS (Roboto)
+    const ranges = parseUnicodeRange('U+0100-02BA, U+02BD-02C5, U+1D00-1DBF');
+    expect(rangesCover(ranges, 0x0105)).toBe(true);  // ą
+    expect(rangesCover(ranges, 0x0119)).toBe(true);  // ę
+    expect(rangesCover(ranges, 0x0142)).toBe(true);  // ł
+    expect(rangesCover(ranges, 0x015B)).toBe(true);  // ś
+    expect(rangesCover(ranges, 0x0107)).toBe(true);  // ć
+    expect(rangesCover(ranges, 0x0144)).toBe(true);  // ń
+    expect(rangesCover(ranges, 0x017A)).toBe(true);  // ź
+    expect(rangesCover(ranges, 0x017C)).toBe(true);  // ż
+  });
+
   it('destroy clears listeners (no further notifications)', async () => {
     const { createFontLoader } = await importLoader();
     const { BUILTIN_SAMPLE_MANIFEST } = await importManifest();
