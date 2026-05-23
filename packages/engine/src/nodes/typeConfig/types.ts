@@ -66,6 +66,14 @@ export interface CreationConfig {
    *  contents. Frames default to a white fill that would obscure wrapped
    *  children; sections keep their subtle background. */
   clearsFillsWhenUsedAsWrapper: boolean;
+  /**
+   * Size used when the node is created via single-click (no drag). Drag-create
+   * paths grow the node from the drag rectangle (clamped to `MIN_SIZE`); this
+   * field is only consulted on the click path. Default 100×100; text overrides
+   * to `{ width: 0, height: 24 }` so the node starts ready-to-type and the
+   * autoresize system grows width from content.
+   */
+  clickCreateSize: { width: number; height: number };
 }
 
 export interface EditingConfig {
@@ -83,12 +91,52 @@ export interface ComponentSystemConfig {
   componentable: boolean;
 }
 
+/** Runtime state passed to `SelectionConfig.hideHandles`. */
+export interface SelectionVisualState {
+  /** The node being evaluated. */
+  node: BaseNode;
+  /** This node is the only one in the current selection set. */
+  isSelected: boolean;
+  /** This node is the current hover target. */
+  isHovered: boolean;
+  /** This node is currently in inline edit mode. */
+  isEditing: boolean;
+}
+
+export interface SelectionConfig {
+  /**
+   * Predicate: when this returns true for a node in the given runtime state,
+   * the resize handles (8 corner/edge squares) are not drawn. The selection
+   * outline (boundary stroke) is always drawn — only handles toggle.
+   *
+   * Default: `undefined` (handles always shown). Override per type for
+   * context-sensitive UX:
+   *   - text: hide while editing — caret + DOM editable already convey
+   *     interactive surface; handles would compete for clicks with text
+   *     selection.
+   *   - frame (future): hide on hover — distinguishes "hover preview" from
+   *     "selected for manipulation".
+   *   - path (future): hide when path-edit mode — vertex handles take over.
+   */
+  hideHandles?: (state: SelectionVisualState) => boolean;
+}
+
+export interface CleanupConfig {
+  /**
+   * Optional per-type predicate, INDEPENDENT of the universal
+   * `width <= 0 || height <= 0` check. Both predicates run; either returning
+   * true triggers cleanup. Use for content-based cleanup (text uses this to
+   * delete a node with an empty PM doc even when transform width > 0).
+   */
+  validate?: (node: BaseNode) => boolean;
+}
+
 export interface DisplayConfig {
   /** Screen-pixel font size used by the renderer's container-label plugin. */
   containerLabelFontSizePx: number;
   /**
    * When true, this type's children skip the screen-space container label
-   * even if they'd otherwise be eligible. Matches Figma's nesting rule:
+   * even if they'd otherwise be eligible. Standard nesting convention:
    * frames nested inside other frames don't get their own label because the
    * parent frame's bounds already convey the container. Sections do NOT set
    * this — section is organizational, so its children get their labels.
@@ -104,6 +152,8 @@ export interface NodeTypeConfig {
   creation: CreationConfig;
   editing: EditingConfig;
   componentSystem: ComponentSystemConfig;
+  selection: SelectionConfig;
+  cleanup: CleanupConfig;
   display: DisplayConfig;
 }
 

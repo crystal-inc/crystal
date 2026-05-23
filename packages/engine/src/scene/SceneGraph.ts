@@ -14,8 +14,10 @@
  */
 
 import * as Y from 'yjs';
+import { prosemirrorJSONToYXmlFragment, yXmlFragmentToProsemirrorJSON } from 'y-prosemirror';
 import type { BaseNode, NodeComponents, OptionalComponentKey } from '../nodes/types';
 import { roundTransform } from '../nodes/roundTransform';
+import { textSchema } from '../nodes/text/schema';
 import type { CollectionKey, CollectionItem } from './SceneGraphLike';
 import type { NodeLifecycleHooks } from './NodeLifecycleHooks';
 import { transact } from '../crdt/transact';
@@ -51,17 +53,13 @@ import {
   SYS_PARENT_ID,
   SYS_TYPE,
   SYS_VERSION,
-  TEXT_ALIGN,
   TEXT_AUTO_RESIZE,
-  TEXT_CONTENT,
-  TEXT_DECORATION,
-  TEXT_FONT_FAMILY,
-  TEXT_FONT_SIZE,
-  TEXT_FONT_WEIGHT,
-  TEXT_LETTER_SPACING,
-  TEXT_LINE_HEIGHT,
-  TEXT_PARAGRAPH_SPACING,
-  TEXT_TRANSFORM,
+  TEXT_DOC,
+  TEXT_HANGING_LIST,
+  TEXT_HANGING_PUNCTUATION,
+  TEXT_LEADING_TRIM,
+  TEXT_MAX_LINES,
+  TEXT_TRUNCATION,
   TEXT_VERTICAL_ALIGN,
   TRANSFORM_FLIP_HORIZONTAL,
   TRANSFORM_HEIGHT,
@@ -292,8 +290,9 @@ export class SceneGraph {
     }
     this.runNested(() => {
       transact(this.ydoc, this.origin, () => {
-        const yNode = this.buildYMapFromNode(node, parentId ?? null, index);
-        this.yNodes.set(node.id, yNode);
+        const yNode = this.buildYMapShell(node, parentId ?? null, index);
+        this.yNodes.set(node.id, yNode); // attach before nested-Y-type writes
+        this.populateNestedYTypes(yNode, node);
       });
     });
   }
@@ -659,7 +658,13 @@ export class SceneGraph {
     return indexBetween(prev ?? null, next ?? null);
   }
 
-  private buildYMapFromNode(
+  /**
+   * Phase 1: build the Y.Map shell with all primitive fields.
+   * Does NOT call any diff-style read-before-write helpers — those require
+   * the yNode to be attached to a Y.Doc first to avoid Yjs "Invalid access"
+   * warnings. Returns the detached Y.Map ready to be inserted into yNodes.
+   */
+  private buildYMapShell(
     node: BaseNode,
     parentId: string | null,
     index: number | undefined,
@@ -688,7 +693,6 @@ export class SceneGraph {
     if (node.components.layoutChild) {
       yNode.set(LAYOUT_CHILD, deepClone(node.components.layoutChild));
     }
-    if (node.components.text) writeText(yNode, node.components.text);
     if (node.components.image) writeImage(yNode, node.components.image);
     if (node.components.points) yNode.set(POINTS, deepClone(node.components.points.points));
     if (node.components.arrowheads) writeArrowheads(yNode, node.components.arrowheads);
@@ -701,12 +705,25 @@ export class SceneGraph {
       yNode.set(INSTANCE_MAIN_COMPONENT_ID, node.components.instance.mainComponentId);
       yNode.set(INSTANCE_ACTIVE_VARIANT_ID, node.components.instance.activeVariantId);
     }
+    // writeArrayCollection pushes into a fresh Y.Array without reading — safe
+    // to call on a detached yNode, but kept here with the other collection
+    // writers for consistency.
     if (node.components.fills) writeArrayCollection(yNode, FILLS, node.components.fills.fills);
     if (node.components.strokes) writeArrayCollection(yNode, STROKES, node.components.strokes.strokes);
     if (node.components.effects) writeArrayCollection(yNode, EFFECTS, node.components.effects.effects);
+    return yNode;
+  }
+
+  /**
+   * Phase 2: write nested Y types that use diff-style read-before-write logic.
+   * Must be called AFTER yNode has been attached via `yNodes.set(id, yNode)`
+   * so that the nested Y.XmlFragment / Y.Map types are integrated into the
+   * document before any read (toArray / keys / get) occurs.
+   */
+  private populateNestedYTypes(yNode: Y.Map<unknown>, node: BaseNode): void {
+    if (node.components.text) writeText(yNode, node.components.text);
     if (node.components.variableBindings) writeBindings(yNode, node.components.variableBindings);
     if (node.components.variableModeOverrides) writeModeOverrides(yNode, node.components.variableModeOverrides);
-    return yNode;
   }
 
   private assertNotNotifying(method: string): void {
@@ -1191,11 +1208,14 @@ function clearComponent(yNode: Y.Map<unknown>, key: OptionalComponentKey): void 
     case 'children':            yNode.delete(CHILDREN_CLIP); yNode.delete(CHILDREN_LAYOUT); return;
     case 'layoutChild':         yNode.delete(LAYOUT_CHILD); return;
     case 'text':
-      yNode.delete(TEXT_CONTENT);
-      yNode.delete(TEXT_FONT_SIZE); yNode.delete(TEXT_FONT_FAMILY); yNode.delete(TEXT_FONT_WEIGHT);
-      yNode.delete(TEXT_LINE_HEIGHT); yNode.delete(TEXT_LETTER_SPACING); yNode.delete(TEXT_PARAGRAPH_SPACING);
-      yNode.delete(TEXT_ALIGN); yNode.delete(TEXT_VERTICAL_ALIGN); yNode.delete(TEXT_AUTO_RESIZE);
-      yNode.delete(TEXT_DECORATION); yNode.delete(TEXT_TRANSFORM);
+      yNode.delete(TEXT_AUTO_RESIZE);
+      yNode.delete(TEXT_VERTICAL_ALIGN);
+      yNode.delete(TEXT_TRUNCATION);
+      yNode.delete(TEXT_MAX_LINES);
+      yNode.delete(TEXT_LEADING_TRIM);
+      yNode.delete(TEXT_HANGING_PUNCTUATION);
+      yNode.delete(TEXT_HANGING_LIST);
+      yNode.delete(TEXT_DOC);
       return;
     case 'image':               yNode.delete(IMAGE_SRC); yNode.delete(IMAGE_FIT); return;
     case 'points':              yNode.delete(POINTS); return;
@@ -1223,41 +1243,51 @@ function clearComponent(yNode: Y.Map<unknown>, key: OptionalComponentKey): void 
 }
 
 function writeText(yNode: Y.Map<unknown>, t: TextComponent): void {
-  yNode.set(TEXT_CONTENT, new Y.Text(t.content));
-  yNode.set(TEXT_FONT_SIZE, t.fontSize);
-  yNode.set(TEXT_FONT_FAMILY, t.fontFamily);
-  yNode.set(TEXT_FONT_WEIGHT, t.fontWeight);
-  yNode.set(TEXT_LINE_HEIGHT, t.lineHeight);
-  yNode.set(TEXT_LETTER_SPACING, t.letterSpacing);
-  yNode.set(TEXT_PARAGRAPH_SPACING, t.paragraphSpacing);
-  yNode.set(TEXT_ALIGN, t.textAlign);
-  yNode.set(TEXT_VERTICAL_ALIGN, t.verticalAlign);
   yNode.set(TEXT_AUTO_RESIZE, t.autoResize);
-  yNode.set(TEXT_DECORATION, t.textDecoration);
-  yNode.set(TEXT_TRANSFORM, t.textTransform);
+  yNode.set(TEXT_VERTICAL_ALIGN, t.verticalAlign);
+  yNode.set(TEXT_TRUNCATION, t.textTruncation);
+  yNode.set(TEXT_MAX_LINES, t.maxLines);
+  yNode.set(TEXT_LEADING_TRIM, t.leadingTrim);
+  yNode.set(TEXT_HANGING_PUNCTUATION, t.hangingPunctuation);
+  yNode.set(TEXT_HANGING_LIST, t.hangingList);
+
+  // The incoming `t.doc` is a Y.XmlFragment in a temp Y.Doc (factory created it
+  // there). To attach it to *this* node's Y.Doc, we round-trip via PM JSON:
+  // read JSON from temp fragment → create fresh Y.XmlFragment under yNode →
+  // hydrate it. After this, the new fragment is the canonical doc; the temp
+  // Y.Doc can be garbage-collected by the caller.
+  const json = yXmlFragmentToProsemirrorJSON(t.doc);
+  const fragment = new Y.XmlFragment();
+  yNode.set(TEXT_DOC, fragment);
+  prosemirrorJSONToYXmlFragment(textSchema, json, fragment);
 }
 
 function writeTextPartial(yNode: Y.Map<unknown>, p: Partial<TextComponent>): void {
-  if (p.content !== undefined) {
-    const existing = yNode.get(TEXT_CONTENT) as Y.Text | undefined;
+  // Container-level fields support partial update — the editor-side mutates
+  // the doc via PM transactions, not via writeTextPartial, so `doc` is not
+  // partial-updated here.
+  if (p.autoResize !== undefined) yNode.set(TEXT_AUTO_RESIZE, p.autoResize);
+  if (p.verticalAlign !== undefined) yNode.set(TEXT_VERTICAL_ALIGN, p.verticalAlign);
+  if (p.textTruncation !== undefined) yNode.set(TEXT_TRUNCATION, p.textTruncation);
+  if (p.maxLines !== undefined) yNode.set(TEXT_MAX_LINES, p.maxLines);
+  if (p.leadingTrim !== undefined) yNode.set(TEXT_LEADING_TRIM, p.leadingTrim);
+  if (p.hangingPunctuation !== undefined) yNode.set(TEXT_HANGING_PUNCTUATION, p.hangingPunctuation);
+  if (p.hangingList !== undefined) yNode.set(TEXT_HANGING_LIST, p.hangingList);
+  // If `p.doc` is ever set (rare — would mean wholesale doc replacement, e.g.
+  // paste-as-text), perform the same round-trip migration:
+  if (p.doc !== undefined) {
+    const json = yXmlFragmentToProsemirrorJSON(p.doc);
+    const existing = yNode.get(TEXT_DOC) as Y.XmlFragment | undefined;
     if (existing) {
-      existing.delete(0, existing.length);
-      existing.insert(0, p.content);
+      // Replace content in place — observers on `existing` keep firing.
+      while (existing.length > 0) existing.delete(0, 1);
+      prosemirrorJSONToYXmlFragment(textSchema, json, existing);
     } else {
-      yNode.set(TEXT_CONTENT, new Y.Text(p.content));
+      const fragment = new Y.XmlFragment();
+      yNode.set(TEXT_DOC, fragment);
+      prosemirrorJSONToYXmlFragment(textSchema, json, fragment);
     }
   }
-  if (p.fontSize !== undefined) yNode.set(TEXT_FONT_SIZE, p.fontSize);
-  if (p.fontFamily !== undefined) yNode.set(TEXT_FONT_FAMILY, p.fontFamily);
-  if (p.fontWeight !== undefined) yNode.set(TEXT_FONT_WEIGHT, p.fontWeight);
-  if (p.lineHeight !== undefined) yNode.set(TEXT_LINE_HEIGHT, p.lineHeight);
-  if (p.letterSpacing !== undefined) yNode.set(TEXT_LETTER_SPACING, p.letterSpacing);
-  if (p.paragraphSpacing !== undefined) yNode.set(TEXT_PARAGRAPH_SPACING, p.paragraphSpacing);
-  if (p.textAlign !== undefined) yNode.set(TEXT_ALIGN, p.textAlign);
-  if (p.verticalAlign !== undefined) yNode.set(TEXT_VERTICAL_ALIGN, p.verticalAlign);
-  if (p.autoResize !== undefined) yNode.set(TEXT_AUTO_RESIZE, p.autoResize);
-  if (p.textDecoration !== undefined) yNode.set(TEXT_DECORATION, p.textDecoration);
-  if (p.textTransform !== undefined) yNode.set(TEXT_TRANSFORM, p.textTransform);
 }
 
 function writeImage(yNode: Y.Map<unknown>, i: ImageComponent): void {

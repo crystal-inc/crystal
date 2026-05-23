@@ -1,5 +1,12 @@
+import * as Y from 'yjs';
+import { prosemirrorJSONToYXmlFragment } from 'y-prosemirror';
 import type { FigmaNodeChange as NodeChange, FigmaNumberValue } from './parseFigFile';
-import type { TextComponent } from '@repo/engine/nodes';
+import {
+  textSchema,
+  type TextComponent,
+  type LineHeightValue,
+  type LetterSpacingValue,
+} from '@repo/engine/nodes';
 
 // Order matters: substring matching means longer/more-specific keys must come
 // first so e.g. "ExtraBold" doesn't get short-circuited by "Bold".
@@ -21,88 +28,247 @@ const fontWeightMap: Record<string, number> = {
 
 function parseFontWeight(style: string | undefined): number {
   if (!style) return 400;
-
   for (const [key, weight] of Object.entries(fontWeightMap)) {
     if (style.includes(key)) return weight;
   }
   return 400;
 }
 
-function convertTextAlign(align: string | undefined): TextComponent['textAlign'] {
-  switch (align) {
-    case 'CENTER': return 'center';
-    case 'RIGHT': return 'right';
-    case 'LEFT':
-    case 'JUSTIFIED': // engine has no justified alignment
-    default: return 'left';
-  }
-}
-
+/**
+ * Map external textAutoResize enum to the engine's 4-state union.
+ *
+ *   - 'NONE'              → 'fixed'        (width and height fixed, wraps)
+ *   - 'HEIGHT'            → 'auto-height'  (width fixed, height grows)
+ *   - 'WIDTH_AND_HEIGHT'  → 'auto-both'    (both grow, no wrap)
+ *   - 'TRUNCATE'          → 'fixed' (the caller composes textTruncation: 'ending')
+ *
+ * The legacy 'TRUNCATE' enum was the old way to express "fixed with ellipsis";
+ * we surface that as `fixed` + caller-applied `textTruncation: 'ending'`.
+ */
 function convertAutoResize(resize: string | undefined): TextComponent['autoResize'] {
   switch (resize) {
-    case 'HEIGHT': return 'height';
-    case 'WIDTH_AND_HEIGHT': return 'width';
+    case 'HEIGHT': return 'auto-height';
+    case 'WIDTH_AND_HEIGHT': return 'auto-both';
+    case 'TRUNCATE': return 'fixed';
     default: return 'fixed';
   }
 }
 
 function convertVerticalAlign(v: string | undefined): TextComponent['verticalAlign'] {
   switch (v) {
-    case 'CENTER': return 'center';
+    case 'CENTER': return 'middle';
     case 'BOTTOM': return 'bottom';
     default: return 'top';
   }
 }
 
-// Resolves a Figma sized number to a concrete engine value. Only PIXELS
-// units are honored today; AUTO and PERCENT have no engine representation,
-// so the caller's fallback wins.
-function convertFigmaNumber<F>(nv: FigmaNumberValue | undefined, fallback: F): number | F {
-  return nv?.units === 'PIXELS' ? nv.value : fallback;
+function convertTextTruncation(
+  raw: string | undefined,
+  autoResize: string | undefined,
+): TextComponent['textTruncation'] {
+  // 'ENDING' enables ellipsis; legacy autoResize === 'TRUNCATE' implied it too.
+  if (raw === 'ENDING') return 'ending';
+  if (autoResize === 'TRUNCATE') return 'ending';
+  return 'none';
 }
 
-// Engine renders numeric lineHeight as a multiplier of fontSize
-// (TextShape: text.lineHeight * text.fontSize). Figma's PIXELS lineHeight
-// is absolute, so we divide at import to preserve the authored height.
-function convertLineHeight(
-  lh: FigmaNumberValue | undefined,
-  fontSize: number,
-): number | 'auto' {
-  if (lh?.units === 'PIXELS' && fontSize > 0) return lh.value / fontSize;
-  return 'auto';
+function convertLeadingTrim(raw: string | undefined): TextComponent['leadingTrim'] {
+  return raw === 'CAP_HEIGHT' ? 'cap-height' : 'none';
 }
 
-function convertTextDecoration(d: string | undefined): TextComponent['textDecoration'] {
+function convertMaxLines(raw: unknown): number | null {
+  if (typeof raw !== 'number' || !Number.isFinite(raw) || raw < 1) return null;
+  return Math.floor(raw);
+}
+
+function convertLineHeight(lh: FigmaNumberValue | undefined): LineHeightValue {
+  if (!lh) return { unit: 'auto' };
+  switch (lh.units) {
+    case 'PIXELS':  return { unit: 'px',      value: lh.value };
+    case 'PERCENT': return { unit: 'percent', value: lh.value };
+    default:        return { unit: 'auto' };
+  }
+}
+
+function convertLetterSpacing(ls: FigmaNumberValue | undefined): LetterSpacingValue {
+  if (!ls) return { unit: 'px', value: 0 };
+  switch (ls.units) {
+    case 'PERCENT': return { unit: 'percent', value: ls.value };
+    case 'PIXELS':
+    default:        return { unit: 'px', value: ls.value };
+  }
+}
+
+function convertTextAlign(align: string | undefined): 'left' | 'center' | 'right' | 'justify' {
+  switch (align) {
+    case 'CENTER': return 'center';
+    case 'RIGHT': return 'right';
+    case 'JUSTIFIED': return 'justify';
+    default: return 'left';
+  }
+}
+
+function convertTextDecoration(
+  d: string | undefined,
+): 'none' | 'underline' | 'strike' | 'underline-strike' {
   switch (d) {
     case 'UNDERLINE': return 'underline';
-    case 'STRIKETHROUGH': return 'strikethrough';
+    case 'STRIKETHROUGH': return 'strike';
     default: return 'none';
   }
 }
 
-function convertTextCase(c: string | undefined): TextComponent['textTransform'] {
+function convertTextCase(
+  c: string | undefined,
+): 'none' | 'upper' | 'lower' | 'title' | 'small-caps' {
   switch (c) {
-    case 'UPPER': return 'uppercase';
-    case 'LOWER': return 'lowercase';
-    case 'TITLE': return 'capitalize';
-    default: return 'none'; // ORIGINAL, SMALL_CAPS, SMALL_CAPS_FORCED — engine has no small-caps
+    case 'UPPER': return 'upper';
+    case 'LOWER': return 'lower';
+    case 'TITLE': return 'title';
+    case 'SMALL_CAPS':
+    case 'SMALL_CAPS_FORCED':
+      return 'small-caps';
+    default: return 'none';
   }
+}
+
+function convertDecorationStyle(raw: unknown): 'solid' | 'wavy' | 'dotted' | 'dashed' | null {
+  switch (raw) {
+    case 'SOLID': return 'solid';
+    case 'WAVY':  return 'wavy';
+    case 'DOTTED': return 'dotted';
+    case 'DASHED': return 'dashed';
+    default: return null;
+  }
+}
+
+function convertNumericOrNull(raw: unknown): number | null {
+  return typeof raw === 'number' && Number.isFinite(raw) ? raw : null;
+}
+
+function convertBooleanOrNull(raw: unknown): boolean | null {
+  return typeof raw === 'boolean' ? raw : null;
+}
+
+interface ExternalColor { r?: number; g?: number; b?: number; a?: number }
+function convertDecorationColor(raw: unknown): { r: number; g: number; b: number; a: number } | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const c = raw as ExternalColor;
+  if (typeof c.r !== 'number' || typeof c.g !== 'number' || typeof c.b !== 'number') return null;
+  return { r: c.r, g: c.g, b: c.b, a: typeof c.a === 'number' ? c.a : 1 };
+}
+
+interface ExternalHyperlink { type?: string; url?: string; nodeID?: string; value?: string }
+function convertHyperlink(raw: unknown): { type: 'url' | 'node'; value: string } | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const h = raw as ExternalHyperlink;
+  if (h.type === 'URL' || (typeof h.url === 'string' && h.url.length > 0)) {
+    const value = typeof h.url === 'string' ? h.url : (typeof h.value === 'string' ? h.value : '');
+    return value ? { type: 'url', value } : null;
+  }
+  if (h.type === 'NODE' || (typeof h.nodeID === 'string' && h.nodeID.length > 0)) {
+    const value = typeof h.nodeID === 'string' ? h.nodeID : (typeof h.value === 'string' ? h.value : '');
+    return value ? { type: 'node', value } : null;
+  }
+  return null;
 }
 
 export function convertText(node: NodeChange): TextComponent {
   const fontSize = node.fontSize ?? 14;
+  const fontFamily = node.fontName?.family ?? 'Inter';
+  const fontWeight = parseFontWeight(node.fontName?.style);
+  const lineHeight = convertLineHeight(node.lineHeight);
+  const letterSpacing = convertLetterSpacing(node.letterSpacing);
+  const textDecoration = convertTextDecoration(node.textDecoration);
+  const textCase = convertTextCase(node.textCase);
+  const textAlign = convertTextAlign(node.textAlignHorizontal);
+  const paragraphSpacing = node.paragraphSpacing ?? 0;
+  const paragraphIndent =
+    typeof node.paragraphIndent === 'number' ? node.paragraphIndent : 0;
+  const characters = node.textData?.characters ?? '';
+
+  // Decoration sub-marks default null (= no override).
+  const textDecorationStyle = convertDecorationStyle(node.textDecorationStyle);
+  const textDecorationOffset = convertNumericOrNull(node.textDecorationOffset);
+  const textDecorationThickness = convertNumericOrNull(node.textDecorationThickness);
+  const textDecorationColor = convertDecorationColor(node.textDecorationColor);
+  const textDecorationSkipInk = convertBooleanOrNull(node.textDecorationSkipInk);
+  const hyperlink = convertHyperlink(node.hyperlink);
+
+  // Build a PM JSON doc with one paragraph containing the character run,
+  // then hydrate a fresh Y.XmlFragment with it.
+  const marks: { type: string; attrs: { value: unknown; variableRef: null } }[] = [
+    { type: 'fontSize',       attrs: { value: fontSize,       variableRef: null } },
+    { type: 'fontFamily',     attrs: { value: fontFamily,     variableRef: null } },
+    { type: 'fontWeight',     attrs: { value: fontWeight,     variableRef: null } },
+    { type: 'lineHeight',     attrs: { value: lineHeight,     variableRef: null } },
+    { type: 'letterSpacing',  attrs: { value: letterSpacing,  variableRef: null } },
+    { type: 'textDecoration', attrs: { value: textDecoration, variableRef: null } },
+    { type: 'textCase',       attrs: { value: textCase,       variableRef: null } },
+  ];
+
+  // Only push sub-decoration marks when they carry a real override — null is
+  // the schema default and PM does fine without explicit null marks.
+  if (textDecorationStyle !== null) {
+    marks.push({ type: 'textDecorationStyle',     attrs: { value: textDecorationStyle,     variableRef: null } });
+  }
+  if (textDecorationOffset !== null) {
+    marks.push({ type: 'textDecorationOffset',    attrs: { value: textDecorationOffset,    variableRef: null } });
+  }
+  if (textDecorationThickness !== null) {
+    marks.push({ type: 'textDecorationThickness', attrs: { value: textDecorationThickness, variableRef: null } });
+  }
+  if (textDecorationColor !== null) {
+    marks.push({ type: 'textDecorationColor',     attrs: { value: textDecorationColor,     variableRef: null } });
+  }
+  if (textDecorationSkipInk !== null) {
+    marks.push({ type: 'textDecorationSkipInk',   attrs: { value: textDecorationSkipInk,   variableRef: null } });
+  }
+  if (hyperlink !== null) {
+    marks.push({ type: 'hyperlink',               attrs: { value: hyperlink,               variableRef: null } });
+  }
+
+  const paragraphAttrs = { textAlign, paragraphSpacing, paragraphIndent };
+
+  // listSpacing is read off the source node for completeness; it lives on
+  // list_item attrs, and today the importer always emits a single paragraph
+  // with no list wrapper, so there is no list_item to stamp it onto. Kept as
+  // a captured-but-unused expression so the static analyzer flags the unused
+  // read path if we ever drop it before learning to detect list structure.
+  void (typeof node.listSpacing === 'number' ? node.listSpacing : 0);
+
+  const docJson = {
+    type: 'doc',
+    content: [
+      {
+        type: 'paragraph',
+        attrs: paragraphAttrs,
+        content: characters.length > 0
+          ? [{ type: 'text', marks, text: characters }]
+          : [],
+      },
+    ],
+  };
+
+  // y-prosemirror requires a real Y.Doc; SceneGraph will round-trip the
+  // fragment content into the workspace's Y.Doc on addNode.
+  const tempDoc = new Y.Doc();
+  const fragment = tempDoc.get('text-doc', Y.XmlFragment);
+  prosemirrorJSONToYXmlFragment(textSchema, docJson, fragment);
+
   return {
-    content: node.textData?.characters ?? '',
-    fontSize,
-    fontFamily: node.fontName?.family ?? 'Inter',
-    fontWeight: parseFontWeight(node.fontName?.style),
-    lineHeight: convertLineHeight(node.lineHeight, fontSize),
-    letterSpacing: convertFigmaNumber(node.letterSpacing, 0),
-    paragraphSpacing: node.paragraphSpacing ?? 0,
-    textAlign: convertTextAlign(node.textAlignHorizontal),
-    verticalAlign: convertVerticalAlign(node.textAlignVertical),
     autoResize: convertAutoResize(node.textAutoResize),
-    textDecoration: convertTextDecoration(node.textDecoration),
-    textTransform: convertTextCase(node.textCase),
+    verticalAlign: convertVerticalAlign(node.textAlignVertical),
+    textTruncation: convertTextTruncation(
+      typeof node.textTruncation === 'string' ? node.textTruncation : undefined,
+      node.textAutoResize,
+    ),
+    maxLines: convertMaxLines(node.maxLines),
+    leadingTrim: convertLeadingTrim(
+      typeof node.leadingTrim === 'string' ? node.leadingTrim : undefined,
+    ),
+    hangingPunctuation: typeof node.hangingPunctuation === 'boolean' ? node.hangingPunctuation : false,
+    hangingList: typeof node.hangingList === 'boolean' ? node.hangingList : false,
+    doc: fragment,
   };
 }

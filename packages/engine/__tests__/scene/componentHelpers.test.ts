@@ -1,6 +1,9 @@
 import { describe, it, expect, beforeEach } from 'vitest';
+import * as Y from 'yjs';
+import { prosemirrorJSONToYXmlFragment, yXmlFragmentToProsemirrorJSON } from 'y-prosemirror';
 import { createStandaloneSceneGraph } from '../../src/testing';
 import { createNode } from '../../src/nodes/factory';
+import { textSchema } from '../../src/nodes/text/schema';
 import { setIdGenerator } from '@repo/shared';
 import { resolveChildrenIds, isInsideComponent, deepCloneSubtree } from '../../src/scene/componentHelpers';
 
@@ -142,6 +145,111 @@ describe('deepCloneSubtree', () => {
   it('returns empty array for missing node', () => {
     const g = createStandaloneSceneGraph();
     expect(deepCloneSubtree(g, 'missing')).toEqual([]);
+  });
+
+  it('does not throw when cloning a text node (no DataCloneError)', () => {
+    const g = createStandaloneSceneGraph();
+    const text = createNode('text');
+    g.addNode(text);
+    expect(() => deepCloneSubtree(g, text.id)).not.toThrow();
+  });
+
+  it('cloned text node has a different Y.XmlFragment instance from the original', () => {
+    const g = createStandaloneSceneGraph();
+    const text = createNode('text');
+    g.addNode(text);
+    const origNode = g.getNode(text.id)!;
+
+    const clones = deepCloneSubtree(g, text.id);
+    expect(clones).toHaveLength(1);
+
+    expect(clones[0]!.components.text).toBeDefined();
+    expect(clones[0]!.components.text!.doc).not.toBe(origNode.components.text!.doc);
+  });
+
+  it('cloned text node can be inserted into the graph without error', () => {
+    const g = createStandaloneSceneGraph();
+    // Seed the node with real content so the round-trip is exercised.
+    const text = createNode('text');
+    // Overwrite the factory's empty fragment with content-bearing one.
+    const ydoc = new Y.Doc();
+    const fragment = ydoc.get('text-doc', Y.XmlFragment);
+    const docNode = textSchema.nodes.doc!.create(null, [
+      textSchema.nodes.paragraph!.create(null, textSchema.text('Hello')),
+    ]);
+    prosemirrorJSONToYXmlFragment(textSchema, docNode.toJSON(), fragment);
+    text.components.text!.doc = fragment;
+    g.addNode(text);
+
+    const clones = deepCloneSubtree(g, text.id);
+    expect(clones).toHaveLength(1);
+
+    // addNode must not throw — the clone has its own Y.XmlFragment
+    expect(() => g.addNode(clones[0]!)).not.toThrow();
+
+    // Both nodes must exist in the graph with distinct ids
+    const origInGraph = g.getNode(text.id);
+    const cloneInGraph = g.getNode(clones[0]!.id);
+    expect(origInGraph).toBeDefined();
+    expect(cloneInGraph).toBeDefined();
+    expect(cloneInGraph!.id).not.toBe(origInGraph!.id);
+  });
+
+  it('cloned text node PM JSON matches the original content', () => {
+    const g = createStandaloneSceneGraph();
+    const text = createNode('text');
+    const ydoc = new Y.Doc();
+    const fragment = ydoc.get('text-doc', Y.XmlFragment);
+    const docNode = textSchema.nodes.doc!.create(null, [
+      textSchema.nodes.paragraph!.create(null, textSchema.text('Hello')),
+    ]);
+    prosemirrorJSONToYXmlFragment(textSchema, docNode.toJSON(), fragment);
+    text.components.text!.doc = fragment;
+    g.addNode(text);
+
+    const clones = deepCloneSubtree(g, text.id);
+    g.addNode(clones[0]!);
+
+    const origInGraph = g.getNode(text.id)!;
+    const cloneInGraph = g.getNode(clones[0]!.id)!;
+
+    const origJson = yXmlFragmentToProsemirrorJSON(origInGraph.components.text!.doc);
+    const cloneJson = yXmlFragmentToProsemirrorJSON(cloneInGraph.components.text!.doc);
+    expect(cloneJson).toEqual(origJson);
+    expect(cloneJson.content[0].content?.[0]?.text).toBe('Hello');
+  });
+
+  it('mutating the cloned text fragment does NOT affect the original', () => {
+    const g = createStandaloneSceneGraph();
+    const text = createNode('text');
+    const ydoc = new Y.Doc();
+    const fragment = ydoc.get('text-doc', Y.XmlFragment);
+    const docNode = textSchema.nodes.doc!.create(null, [
+      textSchema.nodes.paragraph!.create(null, textSchema.text('Hello')),
+    ]);
+    prosemirrorJSONToYXmlFragment(textSchema, docNode.toJSON(), fragment);
+    text.components.text!.doc = fragment;
+    g.addNode(text);
+
+    const clones = deepCloneSubtree(g, text.id);
+    g.addNode(clones[0]!);
+
+    const cloneInGraph = g.getNode(clones[0]!.id)!;
+    const cloneFragment = cloneInGraph.components.text!.doc;
+
+    // Append a new paragraph to the clone's fragment.
+    const newPara = textSchema.nodes.paragraph!.create(null, textSchema.text('World'));
+    prosemirrorJSONToYXmlFragment(
+      textSchema,
+      { type: 'doc', content: [newPara.toJSON()] },
+      cloneFragment,
+    );
+
+    // The original fragment must remain unchanged.
+    const origInGraph = g.getNode(text.id)!;
+    const origJson = yXmlFragmentToProsemirrorJSON(origInGraph.components.text!.doc);
+    expect(origJson.content).toHaveLength(1);
+    expect(origJson.content[0].content?.[0]?.text).toBe('Hello');
   });
 });
 

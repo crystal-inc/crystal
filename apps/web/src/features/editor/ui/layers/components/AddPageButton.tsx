@@ -11,8 +11,7 @@ export function LayersAddPageButton() {
   } = useLayersContext();
 
   const handleClick = () => {
-    const newId = addPage();
-    setEditingPageId(newId);
+    addPage().then(setEditingPageId).catch((e) => console.error('Add page failed:', e));
   };
 
   return (

@@ -1,6 +1,13 @@
 import type { VariableType } from '../types';
 
 /**
+ * Discriminator for fields whose value type is a tagged union with a `unit`
+ * tag (e.g. `{ unit: 'auto' } | { unit: 'px'; value } | { unit: 'percent'; value }`).
+ * Plain numeric fields whose unit is implicit (px) omit `units` entirely.
+ */
+export type UnitKind = 'auto' | 'px' | 'percent';
+
+/**
  * Single source of truth for `text` binding fields. Every other text-field
  * projection in this package (the `TextField` literal union, the
  * expected-type lookup, the inverse variable-type → field lookup, the
@@ -10,25 +17,39 @@ import type { VariableType } from '../types';
  *  - `inTypography`: whether composite `typography` binding fans out to this
  *    field. (`content` is excluded — string text content isn't part of a
  *    typography token.)
+ *  - `storage`: where the bound value is physically stored in the PM model.
+ *    - `'mark'`           — stamped as a run-level mark via `applyMarkToYFragment`
+ *    - `'paragraph-attr'` — written as a paragraph node attr via `applyParagraphAttrToYFragment`
+ *    - `'container'`      — written to the TextComponent bag via `graph.updateComponent`
+ *    - `'content'`        — text content write-back (no-op on the typography path)
+ *  - `units` (optional): when the field's stored value is a tagged unit union
+ *    (e.g. `lineHeight`, `letterSpacing`), lists the unit tags the field
+ *    accepts. Plain numeric fields (`fontSize`, `paragraphSpacing`, ...) omit
+ *    `units` — they're implicit px.
  *
  * @example
  * TEXT_FIELD_SCHEMA = {
- *   fontSize: { variableType: 'fontSize', inTypography: true },
- *   content:  { variableType: 'string',   inTypography: false },
+ *   fontSize: { variableType: 'fontSize', inTypography: true, storage: 'mark' },
+ *   content:  { variableType: 'string',   inTypography: false, storage: 'content' },
  *   // ...
  * }
  */
 export const TEXT_FIELD_SCHEMA = {
-  fontSize:         { variableType: 'fontSize',         inTypography: true  },
-  fontFamily:       { variableType: 'fontFamily',       inTypography: true  },
-  fontWeight:       { variableType: 'fontWeight',       inTypography: true  },
-  lineHeight:       { variableType: 'lineHeight',       inTypography: true  },
-  letterSpacing:    { variableType: 'letterSpacing',    inTypography: true  },
-  paragraphSpacing: { variableType: 'paragraphSpacing', inTypography: true  },
-  textCase:         { variableType: 'textCase',         inTypography: true  },
-  textDecoration:   { variableType: 'textDecoration',   inTypography: true  },
-  content:          { variableType: 'string',           inTypography: false },
-} as const satisfies Record<string, { variableType: VariableType; inTypography: boolean }>;
+  fontSize:         { variableType: 'fontSize',         inTypography: true,  storage: 'mark'                                               },
+  fontFamily:       { variableType: 'fontFamily',       inTypography: true,  storage: 'mark'                                               },
+  fontWeight:       { variableType: 'fontWeight',       inTypography: true,  storage: 'mark'                                               },
+  lineHeight:       { variableType: 'lineHeight',       inTypography: true,  storage: 'mark',           units: ['auto', 'px', 'percent'] as const },
+  letterSpacing:    { variableType: 'letterSpacing',    inTypography: true,  storage: 'mark',           units: ['px', 'percent']         as const },
+  paragraphSpacing: { variableType: 'paragraphSpacing', inTypography: true,  storage: 'paragraph-attr'                                    },
+  textCase:         { variableType: 'textCase',         inTypography: true,  storage: 'mark'                                               },
+  textDecoration:   { variableType: 'textDecoration',   inTypography: true,  storage: 'mark'                                               },
+  content:          { variableType: 'string',           inTypography: false, storage: 'content'                                            },
+} as const satisfies Record<string, {
+  variableType: VariableType;
+  inTypography: boolean;
+  storage: 'mark' | 'paragraph-attr' | 'container' | 'content';
+  units?: readonly UnitKind[];
+}>;
 
 export type TextField = keyof typeof TEXT_FIELD_SCHEMA;
 

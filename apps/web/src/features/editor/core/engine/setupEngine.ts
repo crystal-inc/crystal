@@ -24,6 +24,7 @@ import {
   InstanceRenderer,
   ComponentSetResizer,
   AutoLayoutSystem,
+  TextAutoResizeSystem,
   ShapeFactory,
   RectShape,
   EllipseShape,
@@ -44,6 +45,7 @@ export function createEngine(): CanvasEngine {
   engine.systems.register(new ViewportManager());
   engine.systems.register(new CursorManager());
   engine.systems.register(new AutoLayoutSystem());
+  engine.systems.register(new TextAutoResizeSystem());
   engine.systems.register(new ComponentSetResizer());
 
   // Shape factory

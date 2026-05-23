@@ -8,8 +8,7 @@ import { SystemLayer } from './systems/SystemLayer';
 import { InteractionLayer } from './interactions/InteractionLayer';
 import { RenderingLayer } from './rendering/RenderingLayer';
 import { clearPatternCache } from './shapes/BaseShape';
-import type { EnginePlugin } from './core/EnginePlugin';
-import { TextEditingManager } from './interactions/TextEditingManager';
+import type { EnginePlugin, TextEditingShim } from './core/EnginePlugin';
 import { WorldTransformCache } from '@repo/engine/geometry';
 import { LocalScene } from '@repo/engine/scene';
 
@@ -22,7 +21,7 @@ export class CanvasEngine {
   private rafId: number | null = null;
   private dirtyTracker: DirtyTracker | null = null;
   private plugins = new Map<string, EnginePlugin>();
-  private textEditing: TextEditingManager | null = null;
+  private textEditing: TextEditingShim | null = null;
   private resizeObserver: ResizeObserver | null = null;
   private container: HTMLDivElement | null = null;
   private destroyed = false;
@@ -61,11 +60,17 @@ export class CanvasEngine {
 
     this.container = container;
 
-    // Manual resize observer — fires renderer.resize without triggering a render.
-    // Our tick loop will pick up the new screen size via DirtyTracker.
+    // Manual resize observer. Resizing the canvas backing store clears it
+    // (HTMLCanvasElement spec: setting width/height resets pixels), and the
+    // event-loop order is rAF → ResizeObserver → paint — so the current frame's
+    // tick has already run before this callback fires. Without a synchronous
+    // re-render here, the browser would paint a blank canvas for one frame and
+    // the next rAF wouldn't catch up until the following frame, producing a
+    // visible flicker on every resize event during a continuous drag.
     this.resizeObserver = new ResizeObserver(() => {
-      if (!this.app || !this.container) return;
+      if (!this.app || !this.container || this.destroyed) return;
       this.app.renderer.resize(this.container.clientWidth, this.container.clientHeight);
+      this.renderFrame();
     });
     this.resizeObserver.observe(container);
     container.appendChild(app.canvas);
@@ -103,7 +108,21 @@ export class CanvasEngine {
       localScene,
     };
 
-    this.textEditing = new TextEditingManager(this.context);
+    // Text editing is handled by the PM EditorView overlay mounted in apps/web.
+    // We install a thin shim here that forwards state-mutating calls to the
+    // CanvasStateProvider and stubs the pointer/metrics methods now owned by
+    // the PM overlay.
+    const ctx = this.context;
+    const shim: TextEditingShim = {
+      enterEditing: (nodeId: string) => {
+        ctx.state.enterEditing(nodeId);
+      },
+      exitEditing: () => {
+        ctx.state.exitEditing();
+      },
+      destroy: () => {},
+    };
+    this.textEditing = shim;
     this.context.textEditing = this.textEditing;
 
     this.systems.initAll(this.context);
@@ -160,6 +179,16 @@ export class CanvasEngine {
 
   private tick = (): void => {
     this.rafId = requestAnimationFrame(this.tick);
+    this.renderFrame();
+  };
+
+  /**
+   * One pass of the per-frame work — polling dirty state, updating systems,
+   * running renderers, and submitting the stage to the GPU. Extracted from
+   * tick() so the ResizeObserver can drive a synchronous render in the same
+   * event-loop iteration as the resize (avoids the blank-canvas flicker).
+   */
+  private renderFrame(): void {
     if (!this.app || !this.dirtyTracker || !this.context) return;
 
     this.dirtyTracker.poll();
@@ -167,7 +196,6 @@ export class CanvasEngine {
 
     if (!dirty.isEmpty) {
       try {
-        this.textEditing?.pollAutoResize(dirty.nodes);
         this.systems.update();
         this.rendering.render(dirty);
       } catch (err) {
@@ -184,12 +212,12 @@ export class CanvasEngine {
     if (this.needsStageRender) {
       this.needsStageRender = false;
       try {
-        this.app!.renderer.render(this.app!.stage);
+        this.app.renderer.render(this.app.stage);
       } catch {
         // Intentionally swallow: next frame retries with fresh state.
       }
     }
-  };
+  }
 
   public getLocalScene(): LocalScene | null {
     return this.context?.localScene ?? null;

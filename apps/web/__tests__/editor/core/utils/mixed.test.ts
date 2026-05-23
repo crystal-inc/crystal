@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { MIXED, commonOrMixed, isMixed, valueOrFallback } from '@/features/editor/core/utils/mixed';
+import { MIXED, commonOrMixed, isMixed, reduceToMixed, valueOrFallback } from '@/features/editor/core/utils/mixed';
 
 describe('commonOrMixed', () => {
   it('returns undefined for empty ids', () => {
@@ -35,6 +35,55 @@ describe('isMixed', () => {
     expect(isMixed(42)).toBe(false);
     expect(isMixed('hi')).toBe(false);
     expect(isMixed(undefined)).toBe(false);
+  });
+});
+
+describe('reduceToMixed', () => {
+  it('returns fallback for empty input', () => {
+    expect(reduceToMixed<number>([], 99)).toBe(99);
+  });
+
+  it('returns the lone value for a single-element input', () => {
+    expect(reduceToMixed<number>([42], 0)).toBe(42);
+  });
+
+  it('passes MIXED through when the only element is MIXED', () => {
+    expect(reduceToMixed<number>([MIXED], 0)).toBe(MIXED);
+  });
+
+  it('returns the common value when every element matches', () => {
+    expect(reduceToMixed<number>([16, 16, 16], 0)).toBe(16);
+  });
+
+  it('returns MIXED when values differ', () => {
+    expect(reduceToMixed<number>([16, 18], 0)).toBe(MIXED);
+  });
+
+  it('short-circuits to MIXED when any element is MIXED', () => {
+    expect(reduceToMixed<number>([16, MIXED, 16], 0)).toBe(MIXED);
+    expect(reduceToMixed<number>([MIXED, MIXED], 0)).toBe(MIXED);
+  });
+
+  it('uses the provided eq predicate for structural values', () => {
+    const eq = (a: { unit: string; value?: number }, b: { unit: string; value?: number }) =>
+      a.unit === b.unit && a.value === b.value;
+    expect(
+      reduceToMixed([{ unit: 'px', value: 16 }, { unit: 'px', value: 16 }], { unit: 'px' as const, value: 0 }, eq),
+    ).toEqual({ unit: 'px', value: 16 });
+    expect(
+      reduceToMixed([{ unit: 'px', value: 16 }, { unit: 'px', value: 18 }], { unit: 'px' as const, value: 0 }, eq),
+    ).toBe(MIXED);
+  });
+
+  it('composes — cross-list reduction of within-list MIXED inputs propagates', () => {
+    // Simulates the text panel: per-node within-doc reduction → cross-node reduction.
+    const nodeA = reduceToMixed<number>([16, 16], 0);              // → 16
+    const nodeB = reduceToMixed<number>([18, 20], 0);              // → MIXED (within-node)
+    const nodeC = reduceToMixed<number>([16], 0);                  // → 16
+    expect(reduceToMixed<number>([nodeA, nodeB, nodeC], 0)).toBe(MIXED);
+
+    const all16 = [reduceToMixed<number>([16, 16], 0), reduceToMixed<number>([16], 0)];
+    expect(reduceToMixed<number>(all16, 0)).toBe(16);
   });
 });
 

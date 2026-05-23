@@ -51,7 +51,7 @@ Each package has a dedicated architecture rule (auto-generated from READMEs via 
 
 ## Design for the target product, not today's code
 
-This repo is building a Figma-class design tool — most "single-use" helpers are actually the first user of a category that will grow. Structural decisions optimize for the 6-month shape. **This rule overrides the default "don't extract until you have two consumers" advice, but only for structure — behavior still follows YAGNI strictly.**
+This repo is building a professional design tool — most "single-use" helpers are actually the first user of a category that will grow. Structural decisions optimize for the 6-month shape. **This rule overrides the default "don't extract until you have two consumers" advice, but only for structure — behavior still follows YAGNI strictly.**
 
 - **Extraction test** — if the logic has a name a designer would recognize (`wrapInFrame`, `groupSelection`, `deepClone`, `findDropTarget`, `detachInstance`…), it's an operation, not a snippet. It gets its own file in the matching folder (`core/operations/`, `interactions/gestures/`, `core/hooks/`, …) on the **first** caller, not the second. Three-line helpers without a domain name stay inline.
 - **Placement test** — pick the folder where a new file of this kind *would belong*, not the folder where its current caller lives. Single-member category folders are fine; the next feature lands next door.

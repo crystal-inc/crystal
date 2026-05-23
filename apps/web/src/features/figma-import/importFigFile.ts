@@ -9,6 +9,7 @@
 
 import { WorkspaceDoc } from '@repo/workspace';
 import type { BaseNode } from '@repo/engine/nodes';
+import { maybeCleanupNode } from '@repo/engine/operations';
 import { parseFigFile } from './parseFigFile';
 import { buildTree } from './buildTree';
 import { convertFigmaTree } from './convertNode';
@@ -77,6 +78,14 @@ export async function importFigFile(file: File): Promise<FigmaImportResult> {
               queue.push(other.id);
             }
           }
+        }
+
+        // Drop any imported node that satisfies maybeCleanupNode (zero-size
+        // geometry, empty text frame, etc.). Upstream tools occasionally emit
+        // degenerate nodes; cleaning them up here keeps the workspace free of
+        // ghosts the user can't see or interact with.
+        for (const node of nodes) {
+          maybeCleanupNode(page.sceneGraph, node.id);
         }
       });
     }

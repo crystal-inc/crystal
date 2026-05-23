@@ -7,7 +7,9 @@ Document model for the design tool: nodes, the Yjs-backed `SceneGraph` and `Vari
 ## Entry points (subpath exports)
 
 ```
-@repo/engine/nodes       — BaseNode, components, factory, clone, presets, typeConfig (per-type behavior)
+@repo/engine/nodes       — BaseNode, components, factory, clone, presets, typeConfig (per-type behavior),
+                            text subsystem: `textSchema`, PM commands (toggleBold/Italic/Underline/Strike, setTextAlign),
+                            mark ops (applyMarkToYFragment, applyParagraphAttrToYFragment, findActiveMark)
 @repo/engine/scene       — SceneGraph + queries (hierarchy, traversal, componentHelpers)
 @repo/engine/geometry    — Point, Bounds, transforms, coordinates, resize/rotate/scale
 @repo/engine/operations  — higher-level atomic scene mutations (wrap, unwrap, absorb, move-preserving-world-pos)
@@ -282,7 +284,7 @@ Three paths, all land in `variables/resolution/`:
 
 ### DTCG import
 
-`variables/dtcg-import/` specializes the DTCG-generic `dimension` type into our concrete subtypes (`fontSize`, `borderRadius`, `sizing`, …) using Figma-style scope tags (`FONT_SIZE`, `BORDER_RADIUS`, `WIDTH_HEIGHT`, …). Called from `deserializeIntoVariableStore` — DTCG dimension tokens arrive tagged, internal storage always uses the specific types.
+`variables/dtcg-import/` specializes the DTCG-generic `dimension` type into our concrete subtypes (`fontSize`, `borderRadius`, `sizing`, …) using DTCG scope tags (`FONT_SIZE`, `BORDER_RADIUS`, `WIDTH_HEIGHT`, …). Called from `deserializeIntoVariableStore` — DTCG dimension tokens arrive tagged, internal storage always uses the specific types.
 
 Color modifiers ride on a vendor extension at `$extensions[COLOR_MODIFY_EXTENSION_KEY].modify` (key currently `'designer'`; consolidated in one constant in `serialization/valueCodec.ts`). Migration: `composition` tokens auto-detect to typography / border / boxShadow on import; `shadow` rewrites to `boxShadow`; tokens we don't carry (`transition`, `gradient`, `duration`, `cubicBezier`) get reported in the `ImportReport.skipped` list with a reason.
 
@@ -294,6 +296,18 @@ Color modifiers ride on a vendor extension at `$extensions[COLOR_MODIFY_EXTENSIO
 - `deserializeIntoVariableStore(store, data)` — mutating: caller provides the destination store. The production caller (`apps/web/.../importExport.ts`) wraps this in `await doc.atomic('Import variables', …)` so the whole import is one undo entry. Returns an `ImportReport` of skipped + migrated entries.
 - `valueCodec.ts` — per-value codec (`serializeVariableValue` / `parseVariableValue` / `dtcgToInternalType` / `internalToDtcgType` / `COLOR_MODIFY_EXTENSION_KEY`).
 - `storeCodec.ts` — `flattenDTCG`, `unflattenToJSON`, store-level helpers.
+
+### Variable binding writes
+
+`variables/binding/writeBack.ts` is the single write path from "resolved variable value" to "node component / mark / paragraph attr". `writeResolvedValue(graph, nodeId, target, literal, baseFontSize?, variablePath?)` dispatches on `target.kind`:
+
+- `transform` / `appearance` / `cornerRadius` / `cornerSmoothing` — `graph.updateComponent` with the narrowed scalar (`narrowNumber` / `narrowBoolean`).
+- `fill` / `stroke` / `effect` — `graph.findCollectionItemIndex` + `updateCollectionItem` so the write lands on the right item even mid-transaction (CRDT lookup, not POJO shadow).
+- `text` — dispatches further on `TEXT_FIELD_SCHEMA[target.field].storage` (`mark` / `paragraph-attr` / `container` / `content`).
+
+**Tagged-unit text fields.** `lineHeight` and `letterSpacing` marks store `{ unit, value? }` tagged unions (`LineHeightValue = { unit: 'auto' } | { unit: 'px', value } | { unit: 'percent', value }`, same shape for `LetterSpacingValue`). The text-mark write path checks `TEXT_FIELD_SCHEMA[field].units` — if present, the literal goes through `narrowToTaggedDimension(literal, baseFontSize, units)` which builds the union from the literal's unit tag and the field's supported units; otherwise the scalar narrowing path runs (`narrowNumber`, string/boolean pass-through). The schema is the single source of truth — letterSpacing's `units: ['px', 'percent']` means a bound variable can never produce `{ unit: 'auto' }` for it, even when the source string is the literal `'auto'`.
+
+Known value-fidelity gap: the apply path (`apps/web/.../variables/apply.ts`) roundtrips through `resolveFromContext → resolvedValueToParsedLiteral`, and `literalToResolvedValue` runs `narrowDimension` which collapses `'120%'` to a `1.2` px-normalized number BEFORE writeBack sees the literal. The mark therefore lands with the correct SHAPE (renderer reads `value.unit` and doesn't fall through to NaN math) but the unit tag is always `'px'` and the value is the px-normalized number. Full fidelity requires bypassing the roundtrip for tagged-unit fields — see the TODO on `ResolvedTypographyValue.lineHeight` in `variables/types.ts` for the fix sketch.
 
 ## Per-type behavior (`nodes/typeConfig/`)
 
@@ -317,7 +331,7 @@ Per-node-type and per-component behavior is declarative — two registries plus 
 | `editing`    | `textEditable`                | Double-click enters text editing. |
 | `componentSystem` | `componentable`          | Can this type be turned into a component via `createComponent`? Default: true. Section: false — the componentSet wrapper is always a frame, and section's `allowedParentTypes: ['section']` rejects frame parents, so the engine would fail mid-wrap anyway; this flag lets the surface op reject upfront with a clear error. |
 | `display`    | `containerLabelFontSizePx`    | Screen-pixel font size used by the renderer's container-label plugin (above frames/sections). Default: 11. Section: 12 (larger to emphasize sections as top-level grouping containers). |
-| `display`    | `hidesChildContainerLabels`   | When this type is a parent, its eligible children skip the container label. Matches Figma's nesting rule: a frame inside another frame doesn't get its own label (the outer frame's bounds already convey the container). Frame: true. Section: false (sections are organizational, like folders — their children still get labels). |
+| `display`    | `hidesChildContainerLabels`   | When this type is a parent, its eligible children skip the container label. Standard nesting convention: a frame inside another frame doesn't get its own label (the outer frame's bounds already convey the container). Frame: true. Section: false (sections are organizational, like folders — their children still get labels). |
 
 Defaults live in `defaults.ts` (`DEFAULT_NODE_TYPE_CONFIG`). Each entry uses `defineNodeType({ … })` which deep-merges overrides onto the default, so registry entries only spell out what differs:
 
@@ -519,6 +533,22 @@ Pre-computed snap targets (frame edges, guide lines, other nodes) and a matcher 
 getSnapTargets(graph, excludeIds)    // returns cached targets; skips inert containers
 computeSnap(movingBounds, targets, threshold, modifiers)
 ```
+
+## Text (`@repo/engine/nodes` — text subsystem)
+
+ProseMirror schema + headless commands shared by every editing surface — the in-canvas PM keymap, the property-panel buttons, and any future scripted call. Editing surfaces converge on these primitives so behavior stays in lockstep across keyboard shortcuts and panel UI.
+
+**Schema (`schema.ts`).** Block nodes — `doc`, `paragraph` (with `textAlign` / `paragraphSpacing` / `paragraphIndent` attrs), `text`, `bullet_list`, `ordered_list`, `list_item`. Typography marks — `fontSize`, `fontFamily`, `fontWeight` (`400` regular, `700` bold), `fontStyle` (`'normal' | 'italic'`), `color`, `lineHeight`, `letterSpacing`, `textDecoration` (`'none' | 'underline' | 'strike' | 'underline-strike'`), `textCase` (`'none' | 'upper' | 'lower' | 'title' | 'small-caps'`), plus decoration sub-marks and `hyperlink`. Every mark carries `{ value, variableRef }` so any run can bind to a variable.
+
+**Commands (`commands.ts`).** PM `Command`s that drive selection-scoped toggles + paragraph alignment:
+
+- `toggleBold` / `toggleItalic` / `toggleUnderline` / `toggleStrike` — all four read the active mark via `findActiveMark` and dispatch `toggleMark` with the next state. Underline / strike compose so each shortcut flips its own bit of `'none' | 'underline' | 'strike' | 'underline-strike'` independently.
+- `setTextAlign(fragmentResolver, align)` — closes over a `() => Y.XmlFragment` resolver and writes `textAlign` to every paragraph touched by the current PM selection via `applyParagraphAttrToYFragment`. The keymap binds it directly (`Mod-l/e/r/Shift-j`); the property-panel alignment button calls the same factory with a resolver that points at the active editor's fragment. One write path through the CRDT, no dual-source races.
+
+**`markOps.ts`.** Y-fragment write helpers shared by commands and binding code:
+
+- `findActiveMark(state, type)` — read the active mark of `type` at the current PM selection, preferring `storedMarks` over `$from.marks()` so the value the next-typed character will inherit wins over the surrounding mark. Returns `null` if not present.
+- `applyMarkToYFragment(fragment, markName, value, options?)` / `applyParagraphAttrToYFragment(fragment, attrName, value, options?)` — open a headless PM state from the Y fragment, dispatch an `addMark` / `setNodeMarkup`, write the resulting doc back. Idempotent. Runs inside whatever Yjs transaction the caller opened (no `transact()` of its own), so the caller wraps in `await doc.atomic(...)` when single-undo-step semantics are needed.
 
 ## Writes (CRDT plumbing)
 

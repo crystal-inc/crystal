@@ -21,7 +21,7 @@ export function Select({ value, onChange, options, className }: SelectProps): JS
         value={value}
         onChange={(e) => onChange(e.target.value)}
         className={cn(
-          'h-7 rounded-md px-2 text-[11px] text-foreground-secondary cursor-pointer',
+          'w-full h-7 rounded-md px-2 text-[11px] text-foreground-secondary cursor-pointer',
           'focus:outline-none focus:ring-1 focus:ring-primary',
           'appearance-none pr-6 transition-colors',
           className,

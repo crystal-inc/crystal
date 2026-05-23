@@ -1,0 +1,22 @@
+import { describe, it, expect } from 'vitest';
+import * as Y from 'yjs';
+import { yXmlFragmentToProsemirrorJSON } from 'y-prosemirror';
+import { createInitialTextDoc } from '../../../src/nodes/text/createInitialTextDoc';
+import { TEXT_PRESETS } from '../../../src/nodes/presets';
+
+describe('createInitialTextDoc', () => {
+  it('returns a Y.XmlFragment seeded with one paragraph carrying preset attrs', () => {
+    // Y.XmlFragments must be attached to a Y.Doc to be usable.
+    const ydoc = new Y.Doc();
+    const fragment = ydoc.get('text-doc', Y.XmlFragment);
+    const preset = TEXT_PRESETS[0]!;
+    createInitialTextDoc(preset, fragment);
+
+    const json = yXmlFragmentToProsemirrorJSON(fragment);
+    expect(json.type).toBe('doc');
+    expect(json.content).toHaveLength(1);
+    expect(json.content[0].type).toBe('paragraph');
+    expect(json.content[0].attrs.textAlign).toBe(preset.paragraph.textAlign);
+    expect(json.content[0].attrs.paragraphSpacing).toBe(preset.paragraph.paragraphSpacing);
+  });
+});
