@@ -12,6 +12,16 @@ export function loadGoogleFont(family: string, weights?: number[]): void {
   const link = document.createElement('link');
   link.rel = 'stylesheet';
   link.href = url;
+  // Injecting the @font-face CSS is not enough for canvas/PixiJS: unlike DOM
+  // text, canvas rendering does not trigger the font file download. Once the
+  // stylesheet is parsed, explicitly request each weight via the Font Loading
+  // API so the face actually downloads and a `document.fonts` `loadingdone`
+  // fires (the canvas re-renders off that — see useCanvasEngine).
+  link.addEventListener('load', () => {
+    for (const w of weights ?? [400]) {
+      document.fonts?.load?.(`${w} 1em "${family}"`).catch(() => {});
+    }
+  });
   document.head.appendChild(link);
 }
 

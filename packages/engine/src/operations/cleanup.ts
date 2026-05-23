@@ -12,7 +12,14 @@ import type { SceneGraphLike } from '../scene/SceneGraphLike';
  */
 export function shouldCleanupNode(node: BaseNode): boolean {
   const { width, height } = node.components.transform;
-  if (width <= 0 || height <= 0) return true;
+  if (width <= 0 || height <= 0) {
+    // A path with real geometry is a legitimate thin shape — a 1px rule or a
+    // stroke bar (e.g. the two arms of a Figma "+" icon, imported with a
+    // zero-thickness transform box). Its geometry still paints, so it isn't
+    // degenerate. Everything else with a zero-area box is.
+    if ((node.components.path?.subPaths.length ?? 0) > 0) return false;
+    return true;
+  }
   return getCleanupConfig(node).validate?.(node) ?? false;
 }
 

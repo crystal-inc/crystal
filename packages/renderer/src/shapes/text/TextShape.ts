@@ -4,6 +4,7 @@ import { hasComponent, type BaseNode } from '@repo/engine/nodes';
 import type { EngineContext } from '../../core/EnginePlugin';
 import { BaseShape } from '../BaseShape';
 import { layoutTextDoc, lineStartX } from './layout';
+import { fontFamilyWithFallback } from './fontString';
 import { logicalToPhysical } from './logicalToPhysical';
 import type { LayoutOptions, LayoutRun } from './types';
 
@@ -169,7 +170,7 @@ export class TextShape extends BaseShape {
     const t = new PIXI.Text({
       text: run.text,
       style: {
-        fontFamily: run.fontFamily,
+        fontFamily: fontFamilyWithFallback(run.fontFamily),
         fontSize: run.fontSize,
         fontWeight: String(run.fontWeight) as PIXI.TextStyleFontWeight,
         fontStyle: run.fontStyle === 'italic' ? 'italic' : 'normal',
