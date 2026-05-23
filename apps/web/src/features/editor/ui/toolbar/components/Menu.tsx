@@ -96,42 +96,52 @@ function ToolbarMenuRoot({ active = false, onPrimaryClick, children, className }
   }, [])
 
   const { trigger, items } = extractSlots(children)
+  const isCompact = state.variant === 'compact'
 
   return (
     <div className="relative flex items-center">
-      {/* Trigger */}
+      {/* Trigger — icon+chevron lift on active + dot indicator below the group. */}
       <div
         ref={triggerRef}
-        className={cn(
-          'relative flex items-center rounded-full transition-all duration-200',
-          active && 'primary-pill primary-pill-glow',
-        )}
+        className="relative flex items-center rounded-full"
       >
-        <button
-          type="button"
-          onMouseDown={handleMouseDown}
-          onMouseUp={handleMouseUp}
-          onClick={handleClick}
-          className={cn(
-            'flex items-center justify-center w-8 h-8 rounded-full transition-all duration-200 cursor-pointer',
-            active ? 'text-primary-foreground' : 'text-foreground-secondary hover:bg-surface-hover hover:text-foreground',
-            className,
-          )}
+        <div
+          className={`flex items-center transition-transform duration-200 ${active && !isCompact ? '-translate-y-0.5' : ''}`}
         >
-          {trigger}
-        </button>
+          <button
+            type="button"
+            onMouseDown={handleMouseDown}
+            onMouseUp={handleMouseUp}
+            onClick={handleClick}
+            className={cn(
+              'flex items-center justify-center rounded-full transition-[width,height,color,background-color] duration-300 cursor-pointer',
+              isCompact ? 'w-8 h-5 [&_svg]:!w-3.5 [&_svg]:!h-3.5' : 'w-8 h-8',
+              active ? 'text-primary [&_svg]:fill-current' : 'text-foreground-secondary hover:bg-surface-hover hover:text-foreground',
+              className,
+            )}
+          >
+            {trigger}
+          </button>
 
-        <button
-          type="button"
-          onClick={handleChevronClick}
-          className={`flex items-center justify-center w-4 h-8 -ml-1 mr-1 cursor-pointer transition-colors ${
-            active
-              ? 'text-primary-foreground/60'
-              : 'text-foreground-muted hover:text-foreground'
-          }`}
-        >
-          <ChevronDown size={10} />
-        </button>
+          <button
+            type="button"
+            onClick={handleChevronClick}
+            className={cn(
+              'flex items-center justify-center -ml-1 mr-1 cursor-pointer transition-[width,height,color] duration-300',
+              isCompact ? 'w-4 h-5' : 'w-4 h-8',
+              active ? 'text-primary/60' : 'text-foreground-muted hover:text-foreground',
+            )}
+          >
+            <ChevronDown size={isCompact ? 9 : 10} />
+          </button>
+        </div>
+        {!isCompact && (
+          <span
+            className={`absolute left-1/2 -translate-x-1/2 top-[calc(50%+10px)] w-1 h-1 rounded-full bg-primary pointer-events-none transition-all duration-150 ${
+              active ? 'opacity-100 scale-100' : 'opacity-0 scale-50'
+            }`}
+          />
+        )}
       </div>
 
       {/* Dropdown — portaled to body so Glass backdrop-filter works against the canvas */}

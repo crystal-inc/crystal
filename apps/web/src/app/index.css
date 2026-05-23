@@ -22,6 +22,9 @@
   --color-accent-hover: var(--accent-hover);
   --color-accent-foreground: var(--accent-foreground);
 
+  --color-ai: var(--ai);
+  --color-ai-hover: var(--ai-hover);
+
   --color-foreground: var(--foreground);
   --color-foreground-secondary: var(--foreground-secondary);
   --color-foreground-muted: var(--foreground-muted);
@@ -51,14 +54,18 @@
   --surface-elevated: rgba(255, 255, 255, 0.88);
 
   /* Primary */
-  --primary: #4f6ef7;
-  --primary-hover: #3d5ce5;
+  --primary: #3550E0;
+  --primary-hover: #2944C2;
   --primary-foreground: #ffffff;
 
   /* Accent */
   --accent: #7c5bf5;
   --accent-hover: #6a49e3;
   --accent-foreground: #ffffff;
+
+  /* AI accent — pink, dedicated to AI-only surfaces. */
+  --ai: #DC8FE8;
+  --ai-hover: #C870E0;
 
   /* Foreground (text) */
   --foreground: #111318;
@@ -141,6 +148,7 @@
   box-shadow: var(--primary-shadow);
 }
 
+
 /*
  * Themed thin scrollbar — used by ScrollArea. Track is transparent; thumb
  * picks up `--foreground` at three opacities (idle / hover / active). Lives
@@ -192,6 +200,10 @@
   --accent: #9b7fff;
   --accent-hover: #b199ff;
   --accent-foreground: #0f0f14;
+
+  /* AI accent — pink, slightly cooler for dark mode. */
+  --ai: #E29AED;
+  --ai-hover: #F1B0FF;
 
   /* Foreground (text) */
   --foreground: #eaedf3;
