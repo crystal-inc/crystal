@@ -185,9 +185,12 @@ export function applyOpToLocalScene(
     // ── Group B: reparent ─────────────────────────────────────────────────
 
     case 'moveNode': {
-      // moveNode to a ghost parent would use localScene.reparent; moving to a
-      // real parent is a real mutation — out of scope for the preview overlay.
-      console.warn('[applyOpToLocalScene] moveNode is out of scope', op.input);
+      // Reparent the node under the requested parent — ghost, committed real
+      // node, or the document root (null). `reparent` records a claim in the
+      // overlay; the real SceneGraph is never mutated. A numeric `index` is
+      // resolved to a fractional key against the destination's real children.
+      const fracIndex = resolveInsertIndex(mainScene, op.input.newParentId, op.input.index);
+      localScene.reparent(op.input.nodeId, op.input.newParentId, fracIndex);
       return;
     }
 

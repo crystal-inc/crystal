@@ -243,8 +243,7 @@ describe('applyOpToLocalScene', () => {
       expect(localScene.getEffectiveParentId(b.id)).toBe(containerId);
     });
 
-    it('moveNode is a no-op (real-node reparent is out of scope)', () => {
-      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    it('moveNode reparents a real node onto a real parent (ghost claim)', () => {
       const graph = createStandaloneSceneGraph();
       const a = createNode('rect');
       const b = createNode('frame');
@@ -254,9 +253,24 @@ describe('applyOpToLocalScene', () => {
 
       applyOpToLocalScene({ kind: 'moveNode', input: { nodeId: a.id, newParentId: b.id } }, localScene, graph);
 
-      expect(localScene.isEmpty()).toBe(true);
-      expect(warn).toHaveBeenCalled();
-      warn.mockRestore();
+      expect(localScene.isReparented(a.id)).toBe(true);
+      expect(localScene.getEffectiveParentId(a.id)).toBe(b.id);
+      // Real graph untouched.
+      expect(graph.getNode(a.id)!.parentId).toBe(null);
+    });
+
+    it('moveNode reparents a real node onto the root (null parent)', () => {
+      const graph = createStandaloneSceneGraph();
+      const parent = createNode('frame');
+      const child = createNode('rect');
+      graph.addNode(parent);
+      graph.addNode(child, parent.id);
+      const localScene = new LocalScene(graph);
+
+      applyOpToLocalScene({ kind: 'moveNode', input: { nodeId: child.id, newParentId: null } }, localScene, graph);
+
+      expect(localScene.getEffectiveParentId(child.id)).toBe(null);
+      expect(localScene.getEffectiveChildEntries(null).map((e) => e.id)).toContain(child.id);
     });
 
     it('detachInstance is a no-op (real-node override is out of scope)', () => {
