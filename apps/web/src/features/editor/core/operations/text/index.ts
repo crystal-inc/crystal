@@ -1,3 +1,4 @@
-export { applyTextMark, type ApplyTextMarkInput } from './applyTextMark';
-export { applyParagraphAttr, type ApplyParagraphAttrInput } from './applyParagraphAttr';
+export { applyTextMark } from './applyTextMark';
+export { applyParagraphAttr } from './applyParagraphAttr';
+export { applyListKind } from './applyListKind';
 export { setTextContent } from './setTextContent';

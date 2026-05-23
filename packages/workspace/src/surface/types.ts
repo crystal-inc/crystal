@@ -38,6 +38,15 @@ import type {
   UpdateCollectionItemInput,
   RemoveCollectionItemInput,
   SetTextContentInput,
+  MoveSelectionInput,
+  RenameSelectionInput,
+  AlignSelectionInput,
+  DistributeSelectionInput,
+  DuplicateNodesInput,
+  ApplyTextMarkInput,
+  ApplyParagraphAttrInput,
+  ApplyListKindInput,
+  WrapVariantInComponentSetInput,
   CreateVariableSetInput,
   SetVariableInput,
   RemoveVariableInput,
@@ -153,6 +162,15 @@ export interface WorkspaceActions {
   updateCollectionItem(input: UpdateCollectionItemInput): Promise<OperationResult>;
   removeCollectionItem(input: RemoveCollectionItemInput): Promise<OperationResult>;
   setTextContent(input: SetTextContentInput): Promise<OperationResult>;
+  moveSelection(input: MoveSelectionInput): Promise<OperationResult>;
+  renameSelection(input: RenameSelectionInput): Promise<OperationResult>;
+  alignSelection(input: AlignSelectionInput): Promise<OperationResult>;
+  distributeSelection(input: DistributeSelectionInput): Promise<OperationResult>;
+  duplicateNodes(input: DuplicateNodesInput): Promise<OperationResult<{ rootIds: string[] }>>;
+  applyTextMark(input: ApplyTextMarkInput): Promise<OperationResult>;
+  applyParagraphAttr(input: ApplyParagraphAttrInput): Promise<OperationResult>;
+  applyListKind(input: ApplyListKindInput): Promise<OperationResult>;
+  wrapVariantInComponentSet(input: WrapVariantInComponentSetInput): Promise<OperationResult<{ setId: NodeId }>>;
   createVariableSet(input: CreateVariableSetInput): Promise<OperationResult>;
   setVariable(input: SetVariableInput): Promise<OperationResult>;
   removeVariable(input: RemoveVariableInput): Promise<OperationResult>;

@@ -192,6 +192,8 @@ export function applyOpToLocalScene(
     }
 
     // ── Group C: real-node overrides — out of scope here ──────────────────
+    // duplicateNodes + wrapVariantInComponentSet are pure node-inserts whose
+    // ghost previews land in Task 9; warn-grouped here for now so they compile.
 
     case 'detachInstance':
     case 'applyAutoLayout':
@@ -206,6 +208,15 @@ export function applyOpToLocalScene(
     case 'updateCollectionItem':
     case 'removeCollectionItem':
     case 'setTextContent':
+    case 'moveSelection':
+    case 'renameSelection':
+    case 'alignSelection':
+    case 'distributeSelection':
+    case 'applyTextMark':
+    case 'applyParagraphAttr':
+    case 'applyListKind':
+    case 'duplicateNodes':
+    case 'wrapVariantInComponentSet':
       console.warn('[applyOpToLocalScene] skipped out-of-scope op kind', op.kind);
       return;
 

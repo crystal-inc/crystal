@@ -10,7 +10,8 @@
  * consumers. The interpreter that walks an `Operation` and applies it to a
  * `LocalScene` overlay lives here too (see `./applyOpToLocalScene`).
  */
-import type { BaseNode, NodeId } from '@repo/engine/nodes';
+import type { BaseNode, NodeId, ListKind } from '@repo/engine/nodes';
+import type { AlignAxis, AlignAnchor } from '@repo/engine/operations';
 import type { Variable, VariableSet, VariableMode, VariableCollection } from '@repo/engine/variables';
 
 /**
@@ -150,6 +151,71 @@ export interface NodeLockInput {
   parentId: NodeId;
 }
 
+// ── Anchored multi-selection ops ───────────────────────────────
+export interface MoveSelectionInput {
+  nodeIds: readonly NodeId[];
+  /**
+   * The grabbed row — the user's intended landing anchor. Items before it in
+   * DFS order land in front of it under the same parent; items after land
+   * behind. The chunk lands as a contiguous run starting at `dropIndex`.
+   */
+  anchorId: NodeId;
+  targetParentId: NodeId | null;
+  dropIndex: number;
+}
+
+export interface RenameSelectionInput {
+  nodeIds: readonly NodeId[];
+  /**
+   * Pattern applied to each selected node in DFS order:
+   *  - `"Card %n of 3"` → `%n` replaced with the 1-based DFS index
+   *  - `"Card"` (no `%n`) → auto-suffixed: `"Card 1"`, `"Card 2"`, …
+   */
+  pattern: string;
+}
+
+export interface AlignSelectionInput {
+  nodeIds: readonly NodeId[];
+  axis: AlignAxis;
+  anchor: AlignAnchor;
+}
+
+export interface DistributeSelectionInput {
+  nodeIds: readonly NodeId[];
+  axis: AlignAxis;
+}
+
+export interface DuplicateNodesInput {
+  nodeIds: readonly NodeId[];
+}
+
+// ── Text ops (write into a text node's Y.XmlFragment) ──────────
+export interface ApplyTextMarkInput {
+  readonly nodeIds: readonly NodeId[];
+  readonly markName: string;
+  readonly value: unknown;
+  readonly variableRef?: string | null;
+  readonly range?: { from: number; to: number };
+}
+
+export interface ApplyParagraphAttrInput {
+  readonly nodeIds: readonly NodeId[];
+  readonly attrName: string;
+  readonly value: unknown;
+  readonly range?: { from: number; to: number };
+}
+
+export interface ApplyListKindInput {
+  readonly nodeIds: readonly NodeId[];
+  readonly kind: ListKind;
+  readonly range?: { from: number; to: number };
+}
+
+// ── Component system ───────────────────────────────────────────
+export interface WrapVariantInComponentSetInput {
+  variantId: NodeId;
+}
+
 // ── Variable authoring inputs (mutate the VariableStore, not the scene) ──
 export interface CreateVariableSetInput {
   set: VariableSet;
@@ -213,6 +279,15 @@ export type Operation =
   | { kind: 'updateCollectionItem'; input: UpdateCollectionItemInput }
   | { kind: 'removeCollectionItem'; input: RemoveCollectionItemInput }
   | { kind: 'setTextContent'; input: SetTextContentInput }
+  | { kind: 'moveSelection'; input: MoveSelectionInput }
+  | { kind: 'renameSelection'; input: RenameSelectionInput }
+  | { kind: 'alignSelection'; input: AlignSelectionInput }
+  | { kind: 'distributeSelection'; input: DistributeSelectionInput }
+  | { kind: 'duplicateNodes'; input: DuplicateNodesInput }
+  | { kind: 'applyTextMark'; input: ApplyTextMarkInput }
+  | { kind: 'applyParagraphAttr'; input: ApplyParagraphAttrInput }
+  | { kind: 'applyListKind'; input: ApplyListKindInput }
+  | { kind: 'wrapVariantInComponentSet'; input: WrapVariantInComponentSetInput }
   | { kind: 'createVariableSet'; input: CreateVariableSetInput }
   | { kind: 'setVariable'; input: SetVariableInput }
   | { kind: 'removeVariable'; input: RemoveVariableInput }
