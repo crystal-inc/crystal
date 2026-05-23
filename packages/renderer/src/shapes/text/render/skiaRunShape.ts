@@ -28,6 +28,7 @@ import {
   getAllRegistered,
   onFontRegistryCleared,
   waitForFirstFont,
+  type RegisteredFont,
 } from '../canvaskit/fontRegistry';
 import type { LayoutRun } from '../types';
 
@@ -35,6 +36,25 @@ export interface ShapedRun {
   glyphIds: readonly number[];
   advancesX: readonly number[];
   advancesY: readonly number[];
+}
+
+/**
+ * Optional override: shape against a SPECIFIC registered typeface instead
+ * of looking up the run's `fontFamily` in the global registry. Used by the
+ * multi-subset codepoint segmenter — when the caller has already decided
+ * which subset's typeface covers a particular text segment, passing the
+ * typeface explicitly avoids re-running fallback logic and guarantees the
+ * returned glyph IDs are scoped to that typeface (which lets the atlas
+ * key by THIS typeface's hash, not the canonical slot's).
+ */
+export interface TypefaceOverride {
+  /** Raw bytes — what `TypefaceFontProvider.registerFont` actually consumes. */
+  buffer: ArrayBuffer;
+  /** Family alias to register the typeface under (and pass to TextStyle's
+   *  `fontFamilies`). When the caller picks an aliased name like
+   *  `'Inter::latin-ext'`, Skia has no other typeface registered under that
+   *  alias so this single binary is the only candidate. */
+  alias: string;
 }
 
 const LARGE_WIDTH = 1e7;
@@ -54,8 +74,21 @@ const LARGE_WIDTH = 1e7;
 const SHAPE_CACHE_MAX = 5000;
 const shapeCache = new Map<string, ShapedRun>();
 
-function makeCacheKey(run: LayoutRun): string {
-  return `${run.text}\u0000${run.fontFamily}\u0000${run.fontWeight}\u0000${run.fontStyle}\u0000${run.fontSize}\u0000${run.letterSpacing}`;
+function makeCacheKey(run: LayoutRun, alias?: string): string {
+  // `alias` enters the key so the same (text, fontSize, …) shaped against
+  // different subset typefaces (latin vs latin-ext) keys to distinct cache
+  // entries — different typefaces have different glyph IDs and advances.
+  return `${run.text}\u0000${alias ?? run.fontFamily}\u0000${run.fontWeight}\u0000${run.fontStyle}\u0000${run.fontSize}\u0000${run.letterSpacing}`;
+}
+
+/**
+ * Produces the Skia-provider alias for a registered font. Canonical entries
+ * keep the bare family name; subset entries get a `${family}::${tag}` alias
+ * so the shape pipeline can target a SPECIFIC typeface via `fontFamilies`
+ * (without competing with other subsets that share the family).
+ */
+export function providerAliasFor(entry: RegisteredFont): string {
+  return entry.subsetTag ? `${entry.family}::${entry.subsetTag}` : entry.family;
 }
 
 function getCachedShape(key: string): ShapedRun | null {
@@ -94,13 +127,23 @@ onFontRegistryCleared(clearShapeCache);
  * + advances. Empty text returns an empty result. The returned arrays share
  * the same length (one per glyph — may be fewer than `text.length` due to
  * ligatures / clustered marks).
+ *
+ * `override` lets the caller force shaping against a SPECIFIC subset
+ * typeface — when set, the font provider registers ONLY that typeface
+ * under the override's alias, and `fontFamilies` points at the alias.
+ * Used by the multi-subset codepoint segmenter to guarantee Polish glyphs
+ * shape against the latin-ext typeface (not the canonical latin face that
+ * would return notdef glyphs).
  */
-export async function shapeRunWithSkia(run: LayoutRun): Promise<ShapedRun> {
+export async function shapeRunWithSkia(
+  run: LayoutRun,
+  override?: TypefaceOverride,
+): Promise<ShapedRun> {
   if (!run.text) {
     return { glyphIds: [], advancesX: [], advancesY: [] };
   }
 
-  const cacheKey = makeCacheKey(run);
+  const cacheKey = makeCacheKey(run, override?.alias);
   const cached = getCachedShape(cacheKey);
   if (cached) return cached;
 
@@ -111,14 +154,18 @@ export async function shapeRunWithSkia(run: LayoutRun): Promise<ShapedRun> {
   // silently produces zero glyphs (the failure mode is invisible text).
   await waitForFirstFont();
 
-  // Build a per-call font provider sourced from the shared registry. Cheap
-  // to create — empty TypefaceFontProvider + N registerFont calls. We do
-  // NOT pre-cache the provider on the module: typefaces age out of the
-  // registry on font-binary swap, and a stale provider would render with
-  // an outdated outline.
+  // Build a per-call font provider. When an override is set, register
+  // ONLY that one typeface — Skia must then use it for everything (no
+  // accidental fallback to a wrong-subset face). When no override, register
+  // every entry from the global registry under its provider alias (subsets
+  // get `Family::tag` aliases so the canonical family lookup stays clean).
   const fontProvider = ck.TypefaceFontProvider.Make();
-  for (const entry of getAllRegistered()) {
-    fontProvider.registerFont(entry.buffer, entry.family);
+  if (override) {
+    fontProvider.registerFont(override.buffer, override.alias);
+  } else {
+    for (const entry of getAllRegistered()) {
+      fontProvider.registerFont(entry.buffer, providerAliasFor(entry));
+    }
   }
 
   const paragraphStyle = new ck.ParagraphStyle({
@@ -138,7 +185,10 @@ export async function shapeRunWithSkia(run: LayoutRun): Promise<ShapedRun> {
     // throws `TypeError: Missing field: "<name>"` for the first missing one.
     const textStyle = new ck.TextStyle({
       color: ck.parseColorString(run.color || '#000000'),
-      fontFamilies: [run.fontFamily],
+      // Pick the override's alias when set; otherwise fall back to the
+      // run's bare family (canonical entries are registered under the
+      // bare family above).
+      fontFamilies: [override?.alias ?? run.fontFamily],
       fontSize: run.fontSize,
       fontStyle: {
         weight: weightToSkia(ck.FontWeight, run.fontWeight),

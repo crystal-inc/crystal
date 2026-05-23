@@ -88,6 +88,7 @@ import type {
 } from '../types';
 import { getNearestRegistered } from '../canvaskit/fontRegistry';
 import { shapeRunWithSkia } from './skiaRunShape';
+import { segmentRunBySubset } from './runSegmenter';
 import type { TextAtlasService } from './TextAtlasService';
 import {
   sizeBucketFor,
@@ -395,28 +396,21 @@ export class TextShape extends BaseShape {
         const run = line.runs[runIdx]!;
         const italic = run.fontStyle === 'italic';
 
-        // Resolve the registered Skia face BEFORE we shape — shapeRunWithSkia
-        // is non-trivial CanvasKit work (ParagraphBuilder + layout + glyph
-        // walk). If the family isn't registered we skip the run entirely;
-        // doing the registry check first avoids wasting that shape work on
-        // a run we're going to paint blank anyway. Same entry then powers
-        // both the atlas-key fontHash and the rasterizer Typeface, keeping
-        // them in lockstep (atlas cache hit vs outline mismatch class of bug).
-        const entry = getNearestRegistered(run.fontFamily, run.fontWeight, italic);
-        if (!entry) {
-          // Family not registered yet. Two paths:
-          //   1) Family lives in the loader's manifest → kick off the
-          //      lazy fetch; the atlas service's onFontLoaded callback
-          //      marks the engine dirty + requests a render once the
-          //      binary lands, which retriggers this recompute and hits
-          //      the now-registered entry.
-          //   2) Family is unknown to the manifest (bundled-only setups
-          //      and old docs that referenced a custom font we no
-          //      longer ship) → `requestFont` is a no-op; the run stays
-          //      blank, matching the pre-lazy behavior. We deliberately
-          //      do NOT fall back to the first registered family
-          //      because that paints "Helvetica" content with Inter
-          //      outlines, and the atlas would cache the wrong key.
+        // Resolve the registered family BEFORE shaping — when the family
+        // isn't registered at all we skip the run entirely (no point doing
+        // CanvasKit work on a paragraph we're going to paint blank). The
+        // `getNearestRegistered` lookup picks the canonical (no subsetTag)
+        // entry of the slot, which is the "is this family registered?"
+        // sentinel; the per-codepoint typeface picking happens below via
+        // `segmentRunBySubset`.
+        const canonicalEntry = getNearestRegistered(
+          run.fontFamily,
+          run.fontWeight,
+          italic,
+        );
+        if (!canonicalEntry) {
+          // Family not registered yet — kick off lazy fetch, mark
+          // hasMissingFontRuns so onUpdate retries when the load lands.
           atlas.requestFont(run.fontFamily, run.fontWeight, italic);
           missingFontInThisPass = true;
           runStartX += run.inlineSize;
@@ -424,112 +418,91 @@ export class TextShape extends BaseShape {
           continue;
         }
 
-        const shape = await shapeRunWithSkia(run);
-        if (myToken !== this.recomputeToken || this.destroyed) {
-          for (const s of sprites) s.destroy();
-          return;
-        }
-        const atlasFontHash = entry.hash;
+        // Split the run's text into codepoint-aware segments — one per
+        // subset whose `unicodeRanges` cover the codepoint. Polish 'ą'
+        // (U+0105) segments against the latin-ext typeface, ASCII against
+        // canonical. Each segment shapes with its specific typeface and
+        // atlas-keys with that typeface's hash — no cross-subset glyph-ID
+        // collisions.
+        const segments = segmentRunBySubset(
+          run.text,
+          run.fontFamily,
+          run.fontWeight,
+          italic,
+        );
+
         // Rasterize at the EFFECTIVE screen pixel size (logical × viewport),
         // snapped to the exponential ladder so smooth zoom doesn't thrash
-        // the atlas. At zoom 2× a 16px font rasterizes at ~30px bucket so
-        // the on-screen 32-px-tall glyph samples from a 30-px texture =
-        // ~1:1 = SHARP. At zoom 0.5× the bucket lands at ~7px = subsampled
-        // = still sharp. The bucket cap (512) bounds atlas page pressure
-        // at extreme zooms.
+        // the atlas. `scaleFactor` then maps the bucket-sized texture back
+        // to logical world units so the Figma-model "scales-with-zoom-and-
+        // stays-sharp" math works (see commit history for the derivation).
         const sizeBucket = sizeBucketFor(run.fontSize, viewportScale);
-        // `scaleFactor` compensates the per-sprite display size so the
-        // texture (sized to the EFFECTIVE bucket in pixels) renders at
-        // LOGICAL world units. Math: sprite.scale = run.fontSize / bucket.
-        // After the viewport's ×viewportScale on the content layer, the
-        // glyph appears at `bucket × scaleFactor × viewportScale =
-        // fontSize × viewportScale` screen px — exactly the Figma-model
-        // "logical font size × zoom" visible size, with a texture pixel
-        // count matching the screen pixel count (no upsampling blur).
         const scaleFactor = run.fontSize / sizeBucket;
-        // Variable-font wght axis. The bundled Inter binaries expose a `wght`
-        // axis so a single TTF covers every numeric weight — the rasterizer
-        // applies `Font.setVariations({ wght })` to instance the requested
-        // weight at glyph rasterization time. We thread the same value into
-        // BOTH the atlas key (via `encodeAxes`) and `rasterize.axes` so the
-        // cache key and the rasterized outlines stay in lockstep — different
-        // weights land in distinct atlas tiles, identical weights share one.
+        // Variable-font wght axis. Threaded into BOTH the atlas key (via
+        // `encodeAxes`) and `rasterize.axes` so identical weights share an
+        // atlas tile and different weights land in distinct ones.
         const axes: Record<string, number> = { wght: run.fontWeight };
         const axesKey = encodeAxes(axes);
         const colorTint = parseColorToTint(run.color);
 
         let glyphPen = runStartX;
-        for (let g = 0; g < shape.glyphIds.length; g++) {
+        for (const segment of segments) {
+          // Per-segment shape uses the override path so Skia targets exactly
+          // this subset's typeface — the returned glyph IDs are scoped to
+          // it, and the atlas keys with `segment.entry.hash` so eviction
+          // recovery re-rasterizes from the right binary.
+          const shape = await shapeRunWithSkia(
+            { ...run, text: segment.text },
+            { buffer: segment.entry.buffer, alias: segment.alias },
+          );
           if (myToken !== this.recomputeToken || this.destroyed) {
             for (const s of sprites) s.destroy();
             return;
           }
-          const glyphId = shape.glyphIds[g]!;
-          const advanceX = shape.advancesX[g] ?? 0;
 
-          const alloc = await atlas.getOrAllocGlyph({
-            fontHash: atlasFontHash,
-            sizeBucket,
-            weight: run.fontWeight,
-            glyphId,
-            axes: axesKey,
-            // TODO(subpixel): atlas + rasterizer support 3 bins (0, 1/3, 2/3 px).
-            // Enabling produces subpixel-positioned glyphs (sharper kerning at
-            // small sizes) at the cost of 3x atlas tile count per glyph. Defer
-            // until atlas pressure is measured on real workloads or until
-            // quality complaints surface.
-            subpixelBin: 0,
-            rasterize: {
-              // Same `entry` powers both the atlas hash and the rasterizer
-              // typeface — guarantees the outlines on disk match the hash
-              // keying this atlas entry.
-              typeface: entry.typeface,
-              // Rasterize at the effective screen bucket so the resulting
-              // tile has the pixel count needed for crisp 1:1 sampling at
-              // the current zoom. Matches the `sizeBucket` we keyed above.
-              sizePx: sizeBucket,
-              italic,
-              weight: run.fontWeight,
-              axes,
-              color: run.color,
-              isColorGlyph: false,
-            },
-          });
-          if (myToken !== this.recomputeToken || this.destroyed) {
-            for (const s of sprites) s.destroy();
-            return;
-          }
-          if (alloc) {
-            // Pull the cached Texture wrapper. Reuses one `PIXI.Texture`
-            // instance per atlas key across the process — without this cache,
-            // 5000 glyphs per keystroke would allocate 5000 disposable
-            // wrappers. PixiJS still batches sprites sharing a TextureSource.
-            const texture = atlas.getTextureForGlyph(alloc.key, alloc.location);
-            if (texture) {
-              const sprite = new PIXI.Sprite(texture);
-              // Display the bucket-sized texture at logical world units so the
-              // viewport's ×viewportScale produces the correct Figma-model
-              // screen size (logical × viewport) with 1:1 texture-to-screen
-              // sampling. See `scaleFactor` comment above for the math.
-              sprite.scale.set(scaleFactor);
-              // Pen origin → tile top-left in LOGICAL world units. The
-              // rasterizer-reported `tileOriginX/Y` come back in bucket
-              // pixels, so we down-scale by `scaleFactor` (= logical/bucket)
-              // to land the glyph's pen origin exactly at the layout's
-              // logical-coord `glyphPen` / `baselineY`.
-              sprite.x = glyphPen - alloc.tileOriginX * scaleFactor;
-              sprite.y = baselineY - alloc.tileOriginY * scaleFactor;
-              // Atlas tiles carry alpha replicated into RGB (R8 source
-              // expanded at upload time). Tinting then multiplies the run
-              // color into the white-with-alpha-mask, producing a properly
-              // colored glyph. Sprite tint is RGB-only — alpha rides on
-              // `sprite.alpha` so rgba(..., 0.5) text renders semi-transparent.
-              sprite.tint = colorTint.tint;
-              sprite.alpha = colorTint.alpha;
-              sprites.push(sprite);
+          for (let g = 0; g < shape.glyphIds.length; g++) {
+            if (myToken !== this.recomputeToken || this.destroyed) {
+              for (const s of sprites) s.destroy();
+              return;
             }
+            const glyphId = shape.glyphIds[g]!;
+            const advanceX = shape.advancesX[g] ?? 0;
+
+            const alloc = await atlas.getOrAllocGlyph({
+              fontHash: segment.entry.hash,
+              sizeBucket,
+              weight: run.fontWeight,
+              glyphId,
+              axes: axesKey,
+              subpixelBin: 0,
+              rasterize: {
+                typeface: segment.entry.typeface,
+                sizePx: sizeBucket,
+                italic,
+                weight: run.fontWeight,
+                axes,
+                color: run.color,
+                isColorGlyph: false,
+              },
+            });
+            if (myToken !== this.recomputeToken || this.destroyed) {
+              for (const s of sprites) s.destroy();
+              return;
+            }
+            if (alloc) {
+              const texture = atlas.getTextureForGlyph(alloc.key, alloc.location);
+              if (texture) {
+                const sprite = new PIXI.Sprite(texture);
+                sprite.scale.set(scaleFactor);
+                sprite.x = glyphPen - alloc.tileOriginX * scaleFactor;
+                sprite.y = baselineY - alloc.tileOriginY * scaleFactor;
+                sprite.tint = colorTint.tint;
+                sprite.alpha = colorTint.alpha;
+                sprites.push(sprite);
+              }
+            }
+            glyphPen += advanceX;
           }
-          glyphPen += advanceX;
         }
 
         runStartX += run.inlineSize;
