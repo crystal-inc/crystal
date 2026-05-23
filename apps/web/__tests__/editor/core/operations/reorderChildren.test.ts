@@ -45,7 +45,8 @@ describe('reorderChildren (canonical)', () => {
     graph.addNode(b, parent.id)
     graph.addNode(c, parent.id)
 
-    // Foreign id + wrong count: not a permutation of [a, b, c].
+    // Foreign membership: correct length (3) but contains an id ('foreign')
+    // that isn't a child of the parent — so not a permutation of [a, b, c].
     const result = await reorderChildren({ parentId: parent.id, orderedChildIds: [c.id, a.id, 'foreign'] })
 
     expect(result.ok).toBe(false)

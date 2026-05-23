@@ -535,7 +535,7 @@ describe('LocalScene — queries (effective view)', () => {
   });
 });
 
-function midIndex(a: string, b: string): string {
+function midIndex(a: string, _b: string): string {
   return a + 'm';
 }
 function afterIndex(a: string): string {

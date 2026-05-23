@@ -9,12 +9,15 @@ import { getCurrentDoc } from '@/features/editor/core/engine/currentDoc';
 async function _reorderChildren(input: ReorderChildrenInput): Promise<OperationResult> {
   try {
     const graph = requireGraph();
-    // Root reordering (`parentId === null`) is not supported: the engine's
-    // `SceneGraph.reorderChildren(parentId: string, …)` requires a non-null
-    // parent and validates each child's `sys:parentId === parentId`, but root
-    // nodes carry `parentId: null` so none would ever match. Reject upfront so
-    // the op never silently no-ops. (`getChildIds` below DOES accept null, so
-    // the permutation check still works for the validation message.)
+    // Root reordering (`parentId === null`) is not yet supported here. The
+    // engine's `SceneGraph.reorderChildren(parentId: string, …)` requires a
+    // non-null parent and validates each child's `sys:parentId === parentId`,
+    // so passing null would never match a root node. Root reordering IS
+    // achievable via a `moveNode(id, null, i)` fallback that re-computes each
+    // node's sys:index (see `NodeDragInteraction` for that path) — this op
+    // just doesn't wire it up yet, so reject upfront rather than silently
+    // no-op. (`getChildIds` below DOES accept null, so the permutation check
+    // would still work for the validation message.)
     if (input.parentId === null) {
       return { ok: false, error: { code: 'reorder-failed', message: 'Root reordering is not supported' } };
     }
@@ -46,9 +49,10 @@ async function _reorderChildren(input: ReorderChildrenInput): Promise<OperationR
  * permutation. `orderedChildIds` must be a permutation of the parent's current
  * children (same set, same length); otherwise it fails without mutating.
  *
- * Root reordering (`parentId === null`) is rejected — the engine's
- * `reorderChildren` requires a non-null parent (root nodes carry
- * `parentId: null`, which the engine's per-child parent check never matches).
+ * Root reordering (`parentId === null`) is rejected for now: the engine's
+ * `reorderChildren` requires a non-null parent. It's not structurally
+ * impossible — root order can be set via a `moveNode(id, null, i)` fallback
+ * (see `NodeDragInteraction`) — this op just doesn't wire that path up yet.
  */
 export async function reorderChildren(input: ReorderChildrenInput): Promise<OperationResult> {
   const doc = getCurrentDoc();
