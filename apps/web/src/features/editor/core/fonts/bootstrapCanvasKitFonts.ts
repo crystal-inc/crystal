@@ -4,8 +4,14 @@ import { registerFont } from '@repo/renderer';
 // can `fetch().arrayBuffer()`. The TTFs ship under `apps/web/src/assets/
 // fonts/` so the binaries travel with the app and dev/prod both work without
 // touching `public/`.
-import interRegularUrl from '@/assets/fonts/Inter-Regular.ttf?url';
-import interBoldUrl from '@/assets/fonts/Inter-Bold.ttf?url';
+//
+// We bundle TWO variable-font binaries — the upright `InterVariable.ttf` and
+// the slanted `InterVariable-Italic.ttf`. Both expose a `wght` (weight) axis
+// so a single TTF covers every numeric weight (100-900); the rasterizer
+// applies `Font.setVariations({ wght })` per call to instance the requested
+// weight at rasterization time.
+import interVariableUrl from '@/assets/fonts/InterVariable.ttf?url';
+import interVariableItalicUrl from '@/assets/fonts/InterVariable-Italic.ttf?url';
 
 interface FontEntry {
   family: string;
@@ -14,12 +20,16 @@ interface FontEntry {
   url: string;
 }
 
-// The registry keys by `(family, weight, italic)` — each entry below registers
-// one face. Bold and Regular coexist; `getNearestRegistered` picks the right
-// face for each run's `(family, weight, italic)` triple at paint time.
+// One entry per slant. The registered `weight: 400` is the registry's "canonical
+// weight" for that slant — when a run requests `(Inter, 700, false)`,
+// `getNearestRegistered` walks the CSS Fonts L4 algorithm and lands on this
+// 400 entry as the only candidate. The atlas keys glyphs by `(fontHash,
+// weight, axes...)` so 400 and 700 still get distinct atlas tiles even though
+// they share one TTF — see textShape.ts where `axes: 'wght=<weight>'` plus
+// `weight` are passed to `getOrAllocGlyph`.
 const FONTS: readonly FontEntry[] = [
-  { family: 'Inter', weight: 400, italic: false, url: interRegularUrl },
-  { family: 'Inter', weight: 700, italic: false, url: interBoldUrl },
+  { family: 'Inter', weight: 400, italic: false, url: interVariableUrl },
+  { family: 'Inter', weight: 400, italic: true, url: interVariableItalicUrl },
 ];
 
 let bootstrapped: Promise<void> | null = null;
@@ -33,11 +43,10 @@ let bootstrapped: Promise<void> | null = null;
  * `TextShape.recompute()` calls `getNearestRegistered('Inter', weight, italic)`
  * which throws unless the registry has an entry for the family.
  *
- * Each entry in `FONTS` is registered under its own `(family, weight, italic)`
- * key — registering Bold no longer replaces Regular (and vice-versa). Runs
- * with a `fontWeight` that doesn't exactly match a registered face fall
- * through `getNearestRegistered`'s CSS Fonts L4 weight algorithm to the best
- * available face within the family.
+ * With variable fonts, one TTF per slant covers the full weight range. The
+ * rasterizer instantiates the requested weight via `Font.setVariations({
+ * wght })`, and the atlas keys distinct weights into distinct tiles so 400
+ * and 700 produce visually distinct glyphs from the same source TTF.
  */
 export function bootstrapCanvasKitFonts(): Promise<void> {
   if (bootstrapped) return bootstrapped;
