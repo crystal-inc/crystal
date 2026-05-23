@@ -40,12 +40,22 @@ export function useCanvasEngine(containerRef: RefObject<HTMLDivElement | null>):
 
     // Holds teardown for the preview consumer subscription; set after init resolves.
     let previewTeardown: (() => void) | null = null;
+    // Teardown for the webfont-ready re-render listener (see below).
+    let fontTeardown: (() => void) | null = null;
 
     engine.init(container, provider, presenceProvider).then(() => {
       if (cancelled) {
         engine.destroy();
         return;
       }
+
+      // Google fonts (e.g. from a .fig import) load asynchronously; PixiJS text
+      // measured before the face arrives renders in a fallback. Re-sync the
+      // whole scene whenever any font finishes loading so glyphs reflow into the
+      // real typeface.
+      const onFontsLoaded = (): void => engine.markDirty();
+      document.fonts?.addEventListener?.('loadingdone', onFontsLoaded);
+      fontTeardown = () => document.fonts?.removeEventListener?.('loadingdone', onFontsLoaded);
 
       // Wire the preview consumer for the active page; re-install on page switch.
       let previewCtrl: AbortController | null = null;
@@ -104,6 +114,8 @@ export function useCanvasEngine(containerRef: RefObject<HTMLDivElement | null>):
       resizeObserver.disconnect();
       previewTeardown?.();
       previewTeardown = null;
+      fontTeardown?.();
+      fontTeardown = null;
       engine.destroy();
     };
   });

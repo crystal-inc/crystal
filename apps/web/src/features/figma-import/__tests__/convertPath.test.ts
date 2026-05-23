@@ -1,8 +1,21 @@
 import { describe, it, expect } from 'vitest';
-import { convertPath } from '../convertPath';
+import { convertPath, convertVectorPath } from '../convertPath';
 import { convertFigmaTree } from '../convertNode';
-import type { FigmaVectorData } from '../parseFigFile';
+import type { FigmaBlob, FigmaNodeChange, FigmaVectorData } from '../parseFigFile';
 import { treeNode } from './_fixtures';
+
+/** Build a commandsBlob from [tag, ...floats] tuples (tag 1=MOVE 2=LINE 0=CLOSE). */
+function cmdBlob(...cmds: number[][]): Uint8Array {
+  const size = cmds.reduce((n, c) => n + 1 + (c.length - 1) * 4, 0);
+  const bytes = new Uint8Array(size);
+  const dv = new DataView(bytes.buffer);
+  let o = 0;
+  for (const [tag, ...fl] of cmds) {
+    bytes[o++] = tag!;
+    for (const f of fl) { dv.setFloat32(o, f, true); o += 4; }
+  }
+  return bytes;
+}
 
 describe('convertPath', () => {
   it('returns empty subPaths when vectorData is missing', () => {
@@ -122,5 +135,75 @@ describe('convertPath — node routing', () => {
     expect(pathNode, 'VECTOR must produce a path node').toBeDefined();
     expect(pathNode?.components.path?.subPaths).toHaveLength(1);
     expect(pathNode?.components.path?.subPaths[0].closed).toBe(true);
+  });
+});
+
+describe('convertVectorPath (blob-backed geometry)', () => {
+  const triangle = () => cmdBlob([1, 0, 0], [2, 10, 0], [2, 0, 10], [0]);
+
+  it('decodes fillGeometry commandsBlob and reports source "fill"', () => {
+    const nc: FigmaNodeChange = { fillGeometry: [{ commandsBlob: 0, windingRule: 'NONZERO' }] };
+    const blobs: FigmaBlob[] = [{ bytes: triangle() }];
+    const { path, geometrySource } = convertVectorPath(nc, blobs);
+    expect(geometrySource).toBe('fill');
+    expect(path.subPaths).toHaveLength(1);
+    expect(path.subPaths[0]!.closed).toBe(true);
+    expect(path.subPaths[0]!.vertices.map((v) => [v.x, v.y])).toEqual([[0, 0], [10, 0], [0, 10]]);
+  });
+
+  it('falls back to strokeGeometry when there is no fill, reporting source "stroke"', () => {
+    const nc = { strokeGeometry: [{ commandsBlob: 0 }] } as unknown as FigmaNodeChange;
+    const blobs: FigmaBlob[] = [{ bytes: triangle() }];
+    const { path, geometrySource } = convertVectorPath(nc, blobs);
+    expect(geometrySource).toBe('stroke');
+    expect(path.subPaths).toHaveLength(1);
+  });
+
+  it('prefers fillGeometry over strokeGeometry when both exist', () => {
+    const nc = {
+      fillGeometry: [{ commandsBlob: 0 }],
+      strokeGeometry: [{ commandsBlob: 1 }],
+    } as unknown as FigmaNodeChange;
+    const blobs: FigmaBlob[] = [{ bytes: triangle() }, { bytes: cmdBlob([1, 5, 5], [2, 6, 6]) }];
+    const { geometrySource } = convertVectorPath(nc, blobs);
+    expect(geometrySource).toBe('fill');
+  });
+
+  it('reports source "none" with empty geometry when neither is present', () => {
+    const { path, geometrySource } = convertVectorPath({}, []);
+    expect(geometrySource).toBe('none');
+    expect(path.subPaths).toEqual([]);
+  });
+});
+
+describe('arc ellipse → path', () => {
+  const triangleBlob = () => cmdBlob([1, 0, 0], [2, 10, 0], [2, 0, 10], [0]);
+  const FULL_DISC = { startingAngle: 0, endingAngle: Math.PI * 2, innerRadius: 0 };
+
+  it('routes a donut/arc ellipse (innerRadius>0) to a path using its fillGeometry', () => {
+    const ellipse = treeNode('ELLIPSE', 'Progress ring', {
+      arcData: { startingAngle: 0, endingAngle: Math.PI, innerRadius: 0.8 },
+      fillGeometry: [{ commandsBlob: 0, windingRule: 'NONZERO' }],
+    });
+    const { nodes } = convertFigmaTree([ellipse], [{ bytes: triangleBlob() }], new Map());
+    const node = nodes.find((n) => n.name === 'Progress ring');
+    expect(node?.type, 'arc ellipse must become a path').toBe('path');
+    expect(node?.components.path?.subPaths.length).toBeGreaterThan(0);
+  });
+
+  it('keeps a full-disc ellipse (full sweep, innerRadius 0) as an ellipse', () => {
+    const ellipse = treeNode('ELLIPSE', 'Full circle', {
+      arcData: FULL_DISC,
+      fillGeometry: [{ commandsBlob: 0 }],
+    });
+    const { nodes } = convertFigmaTree([ellipse], [{ bytes: triangleBlob() }], new Map());
+    const node = nodes.find((n) => n.name === 'Full circle');
+    expect(node?.type).toBe('ellipse');
+  });
+
+  it('keeps an ellipse with no arcData as an ellipse', () => {
+    const ellipse = treeNode('ELLIPSE', 'Plain', {});
+    const { nodes } = convertFigmaTree([ellipse], [], new Map());
+    expect(nodes.find((n) => n.name === 'Plain')?.type).toBe('ellipse');
   });
 });
