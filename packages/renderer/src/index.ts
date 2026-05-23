@@ -63,6 +63,14 @@ export { EllipseShape } from './shapes/EllipseShape';
 export { FrameShape } from './shapes/FrameShape';
 export { TextShape } from './shapes/text/TextShape';
 export { TextAtlasService } from './shapes/text/render/TextAtlasService';
+export {
+  registerFont,
+  getRegistered,
+  getAllRegistered,
+  getFontHash,
+  clearFontRegistry,
+  type RegisteredFont,
+} from './shapes/text/canvaskit/fontRegistry';
 export { LineShape } from './shapes/LineShape';
 export { ArrowShape } from './shapes/ArrowShape';
 export { ImageShape } from './shapes/ImageShape';
