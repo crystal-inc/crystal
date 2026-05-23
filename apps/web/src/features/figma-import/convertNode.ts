@@ -43,6 +43,38 @@ export function buildComponentLibrary(
   return lib;
 }
 
+/**
+ * Apply an instance's per-descendant overrides onto its freshly-flattened
+ * subtree. Today we carry the most common, most visible override — a fill
+ * recolor (e.g. an icon tinted white on a coloured button). Each override
+ * targets a source node by `guidPath` (deepest guid = the node); we map those
+ * to the cloned engine nodes via `ncMap` (engine id → source NodeChange).
+ */
+function applyInstanceOverrides(
+  instanceNc: NodeChange,
+  flattenedDescendants: BaseNode[],
+  ncMap: Map<string, NodeChange>,
+): void {
+  const overrides = instanceNc.symbolData?.symbolOverrides;
+  if (!overrides || overrides.length === 0) return;
+
+  const byGuid = new Map<string, BaseNode>();
+  for (const node of flattenedDescendants) {
+    const key = guidKey(ncMap.get(node.id)?.guid);
+    if (key) byGuid.set(key, node);
+  }
+
+  for (const ov of overrides) {
+    const guids = ov.guidPath?.guids;
+    const targetKey = guidKey(guids?.[guids.length - 1]);
+    const target = targetKey ? byGuid.get(targetKey) : undefined;
+    if (!target) continue;
+    if (ov.fillPaints && target.components.fills) {
+      target.components.fills = { fills: convertFills(ov.fillPaints) };
+    }
+  }
+}
+
 /** Component/symbol guids defined within a single canvas (its own page). */
 function collectComponentGuids(children: readonly FigmaTreeNode[]): Set<string> {
   const set = new Set<string>();
@@ -371,8 +403,12 @@ function processNode(
       x: parentWorldOffset.x + transform.x,
       y: parentWorldOffset.y + transform.y,
     };
+    const flattenStart = allNodes.length;
     for (const child of childrenTree) {
       processNode(child, node.id, childWorldOffset, treeNode.type, blobs, zipImages, allNodes, guidMap, ncMap, componentLibrary, currentCanvasGuids, childFlattenChain);
+    }
+    if (flattenedInstance) {
+      applyInstanceOverrides(nc, allNodes.slice(flattenStart), ncMap);
     }
     const layout = convertLayout(nc);
     node.components.children = {
