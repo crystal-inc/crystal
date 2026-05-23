@@ -389,6 +389,12 @@ export class TextShape extends BaseShape {
       return;
     }
 
+    // Flush page-dirty marks accumulated during glyph upload — one
+    // `source.update()` per touched page rather than per-tile. PixiJS still
+    // re-uploads the whole page once on next bind; the batching avoids the
+    // wasted bookkeeping on every mark.
+    atlas.flushDirtyPages();
+
     this.clearSprites();
     for (const sprite of sprites) {
       this.textContainer.addChild(sprite);

@@ -108,6 +108,19 @@ export class TextAtlasService implements EngineSystem {
    */
   private locationCache = new Map<string, AllocResult>();
 
+  /**
+   * Pages whose backing buffer was modified during the current recompute and
+   * still need `source.update()` to flag PixiJS for re-upload. Batched so a
+   * recompute that allocates 100 new glyphs into the same page marks the
+   * source dirty once at flush time instead of 100 times during upload — same
+   * GPU work, but no wasted bookkeeping in PixiJS's per-mark-dirty path.
+   *
+   * Contract: callers (`TextShape.buildSprites`) MUST invoke
+   * `flushDirtyPages()` once after the recompute finishes allocating glyphs
+   * and before the renderer draws. The atlas service itself never auto-flushes.
+   */
+  private dirtyPages = new Set<TextureSource>();
+
   // CanvasKit + rasterizer lazy-init state.
   private ck: CanvasKit | null = null;
   private ckPending: Promise<CanvasKit> | null = null;
@@ -267,6 +280,7 @@ export class TextAtlasService implements EngineSystem {
       this.gpuPages[format] = [];
     }
     this.locationCache.clear();
+    this.dirtyPages.clear();
     this.ck = null;
     this.ckPending = null;
     this.rasterizer = null;
@@ -370,7 +384,28 @@ export class TextAtlasService implements EngineSystem {
       }
     }
 
-    // Tell PixiJS the source data changed so it re-uploads on next bind.
-    page.source.update();
+    // Mark the page dirty — caller invokes `flushDirtyPages()` once per
+    // recompute to coalesce all the per-tile marks into a single
+    // `source.update()` per touched page.
+    this.dirtyPages.add(page.source);
+  }
+
+  /**
+   * Flush every pending per-page `source.update()` call. Called once per
+   * recompute by the consumer (`TextShape.buildSprites`) after the recompute
+   * has finished allocating all its glyphs. Coalesces the N-per-tile marks
+   * into one mark per touched page. Idempotent: a no-op flush after an
+   * empty recompute is fine.
+   */
+  flushDirtyPages(): void {
+    for (const source of this.dirtyPages) {
+      try {
+        source.update();
+      } catch {
+        // Source may have been destroyed mid-flight — ignore so a teardown
+        // race doesn't break the next paint.
+      }
+    }
+    this.dirtyPages.clear();
   }
 }
