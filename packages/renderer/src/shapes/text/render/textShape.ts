@@ -79,23 +79,30 @@ function encodeAxes(axes: Record<string, number>): string {
 }
 
 /**
- * Parse a CSS color string into the 24-bit integer PixiJS sprite `tint`
- * expects. Falls back to black for unparseable inputs (e.g. inherited
- * `'currentColor'` keywords that never get resolved into a real value).
+ * Parse a CSS color string into PixiJS sprite tint (24-bit RGB) plus alpha
+ * (0..1). Sprite tint is RGB-only — it gets multiplied against the texture's
+ * RGB channels — and alpha rides on `sprite.alpha`. Without this split,
+ * `rgba(..., 0.5)` text would render fully opaque because the 24-bit tint
+ * has no room for the alpha channel.
  *
- * Sprite tint is multiplied per-channel against the texture color, and our
- * atlas tiles carry the glyph alpha replicated into RGB (R8 source expanded
- * at upload time). The product is therefore `(tint.rgb / 255) × alphaMask`
- * — exactly what a tinted glyph should look like.
+ * Atlas tiles carry the glyph alpha replicated into RGB (R8 source expanded
+ * at upload time). The final on-screen color is
+ *   `(tint.rgb / 255) × alphaMask × sprite.alpha`
+ * — exactly what a tinted, partially-transparent glyph should look like.
+ *
+ * Falls back to opaque black for unparseable inputs (e.g. an inherited
+ * `'currentColor'` keyword that never got resolved into a real value).
  */
-function parseColorToTint(css: string): number {
+function parseColorToTint(css: string): { tint: number; alpha: number } {
   const rgba = cssToRgba(css);
-  if (!rgba) return 0x000000;
-  return (
-    ((Math.round(rgba.r * 255) & 0xff) << 16) |
-    ((Math.round(rgba.g * 255) & 0xff) << 8) |
-    (Math.round(rgba.b * 255) & 0xff)
-  );
+  if (!rgba) return { tint: 0x000000, alpha: 1 };
+  return {
+    tint:
+      ((Math.round(rgba.r * 255) & 0xff) << 16) |
+      ((Math.round(rgba.g * 255) & 0xff) << 8) |
+      (Math.round(rgba.b * 255) & 0xff),
+    alpha: rgba.a,
+  };
 }
 
 export class TextShape extends BaseShape {
@@ -360,7 +367,7 @@ export class TextShape extends BaseShape {
         // weights land in distinct atlas tiles, identical weights share one.
         const axes: Record<string, number> = { wght: run.fontWeight };
         const axesKey = encodeAxes(axes);
-        const tint = parseColorToTint(run.color);
+        const colorTint = parseColorToTint(run.color);
 
         let glyphPen = runStartX;
         for (let g = 0; g < shape.glyphIds.length; g++) {
@@ -412,8 +419,10 @@ export class TextShape extends BaseShape {
               // Atlas tiles carry alpha replicated into RGB (R8 source
               // expanded at upload time). Tinting then multiplies the run
               // color into the white-with-alpha-mask, producing a properly
-              // colored glyph.
-              sprite.tint = tint;
+              // colored glyph. Sprite tint is RGB-only — alpha rides on
+              // `sprite.alpha` so rgba(..., 0.5) text renders semi-transparent.
+              sprite.tint = colorTint.tint;
+              sprite.alpha = colorTint.alpha;
               sprites.push(sprite);
             }
           }
