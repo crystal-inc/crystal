@@ -63,15 +63,12 @@ export { EllipseShape } from './shapes/EllipseShape';
 export { FrameShape } from './shapes/FrameShape';
 export { TextShape } from './shapes/text/render/textShape';
 export { TextAtlasService } from './shapes/text/render/TextAtlasService';
+// Narrowed export surface — only the font-registry symbols apps/web actually
+// uses are part of the public renderer API. Internal callers
+// (`skiaRunShape.ts`, `textShape.ts`) import from the deep path directly, so
+// nothing inside the package depends on the barrel for these.
 export {
   registerFont,
-  getRegistered,
-  getNearestRegistered,
-  getAllRegistered,
-  getFontHash,
-  clearFontRegistry,
-  waitForFirstFont,
-  type RegisteredFont,
   type RegisterFontOptions,
 } from './shapes/text/canvaskit/fontRegistry';
 export { LineShape } from './shapes/LineShape';
