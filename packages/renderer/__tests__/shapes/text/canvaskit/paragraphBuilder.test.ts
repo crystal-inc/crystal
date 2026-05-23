@@ -117,6 +117,8 @@ function setupFakeCanvasKit(): {
       ExtraBold: 800, Black: 900, ExtraBlack: 1000,
     },
     FontSlant: { Upright: 0, Italic: 1, Oblique: 2 },
+    NoDecoration: 0,
+    DecorationStyle: { Solid: 0, Double: 1, Dotted: 2, Dashed: 3, Wavy: 4 },
   };
 
   vi.doMock('canvaskit-wasm', () => ({ default: vi.fn(async () => fakeCanvasKit) }));

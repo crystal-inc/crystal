@@ -110,8 +110,16 @@ export async function buildSkiaParagraph(
 
     let localCursor = 0;
     for (const run of runs) {
+      // `decoration*` fields are REQUIRED by CanvasKit's Embind wrapper — omitting
+      // them throws `TypeError: Missing field: "decoration"`. Decorations
+      // (underline/strike) are rendered via a separate PIXI.Graphics overlay,
+      // so the shape pass uses `decoration: 0` (NoDecoration).
       const textStyle: TextStyle = {
         color: ck.parseColorString(normalizeColor(run.color)),
+        decoration: ck.NoDecoration,
+        decorationColor: ck.BLACK,
+        decorationStyle: ck.DecorationStyle.Solid,
+        decorationThickness: 1,
         fontFamilies: [run.fontFamily],
         fontSize: run.fontSize,
         fontStyle: {

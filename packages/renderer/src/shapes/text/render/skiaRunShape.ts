@@ -69,8 +69,16 @@ export async function shapeRunWithSkia(run: LayoutRun): Promise<ShapedRun> {
 
   let paragraph: Paragraph | null = null;
   try {
+    // `decoration*` fields are REQUIRED by CanvasKit's Embind wrapper — omitting
+    // them throws `TypeError: Missing field: "decoration"`. We render decorations
+    // (underline/strike) via a separate PIXI.Graphics overlay, so the shape pass
+    // uses `decoration: 0` (NoDecoration).
     builder.pushStyle({
       color: ck.parseColorString(run.color || '#000000'),
+      decoration: ck.NoDecoration,
+      decorationColor: ck.BLACK,
+      decorationStyle: ck.DecorationStyle.Solid,
+      decorationThickness: 1,
       fontFamilies: [run.fontFamily],
       fontSize: run.fontSize,
       fontStyle: {
