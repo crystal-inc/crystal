@@ -64,8 +64,6 @@
  *   - Lazy italic font loading — bootstrap currently fetches both Regular
  *     and Italic upfront; the italic binary is only needed when an italic
  *     run actually paints.
- *   - Zoom-aware re-rasterization at higher pixel buckets — zoomed-in text
- *     currently samples the base-size atlas tile, which looks soft past 2×.
  *   - Loading-state UX during CanvasKit boot — initial paragraph shows up
  *     a frame after the WASM resolves; consider a skeleton or fade-in.
  *   - C1 / I1 follow-on test refinements — TextShape recompute preemption
@@ -132,6 +130,15 @@ export class TextShape extends BaseShape {
   private currentSprites: PIXI.Container[] = [];
   private recomputeToken = 0;
   private destroyed = false;
+  /**
+   * True after a `buildSprites` pass that skipped at least one run because
+   * its font wasn't registered. The next `onUpdate` (triggered by the atlas
+   * service's `markAll()` on font load, or any other engine dirty signal)
+   * forces a re-recompute regardless of `TextState` equality — without this
+   * the just-loaded font has no path to repaint the previously-blank runs.
+   * Cleared by the next `buildSprites` that finishes without skips.
+   */
+  private hasMissingFontRuns = false;
 
   constructor(node: BaseNode, context: EngineContext) {
     super(node, context);
@@ -165,6 +172,11 @@ export class TextShape extends BaseShape {
 
   protected onUpdate(): void {
     this.syncText();
+    // If the previous build skipped any runs because their fonts weren't
+    // registered yet, force a retry — the engine's markAll-on-font-load
+    // brought us here so the font may have arrived since. Cleared by a
+    // clean build that doesn't skip anything.
+    if (this.hasMissingFontRuns) this.dirty = true;
     if (this.dirty) {
       // Guard against unhandled rejection so a single bad node doesn't crash
       // the engine's rAF loop. `recompute()` itself catches and logs internal
@@ -344,6 +356,11 @@ export class TextShape extends BaseShape {
     // floor as syncText — transient zero-scale must not poison the bucket.
     const rawScale = this.context.state.getViewport().scale;
     const viewportScale = rawScale > 0 ? rawScale : 1;
+    // Cleared to false at the start of each pass; set to true when we skip
+    // a run for missing fonts. The post-loop assignment to
+    // `this.hasMissingFontRuns` controls whether `onUpdate` keeps forcing
+    // recompute until the font load resolves.
+    let missingFontInThisPass = false;
 
     for (let lineIdx = 0; lineIdx < layout.lines.length; lineIdx++) {
       if (myToken !== this.recomputeToken || this.destroyed) {
@@ -376,25 +393,23 @@ export class TextShape extends BaseShape {
 
       for (let runIdx = 0; runIdx < line.runs.length; runIdx++) {
         const run = line.runs[runIdx]!;
-        const shape = await shapeRunWithSkia(run);
-        if (myToken !== this.recomputeToken || this.destroyed) {
-          for (const s of sprites) s.destroy();
-          return;
-        }
-
         const italic = run.fontStyle === 'italic';
-        // Look up the nearest registered face for this run's (family, weight,
-        // italic) triple. Same entry powers both the atlas-key fontHash and
-        // the Skia Typeface passed to the rasterizer — keeping them in
-        // lockstep avoids a class of bug where the hash and outlines
-        // disagree (atlas cache hit, wrong glyphs drawn).
+
+        // Resolve the registered Skia face BEFORE we shape — shapeRunWithSkia
+        // is non-trivial CanvasKit work (ParagraphBuilder + layout + glyph
+        // walk). If the family isn't registered we skip the run entirely;
+        // doing the registry check first avoids wasting that shape work on
+        // a run we're going to paint blank anyway. Same entry then powers
+        // both the atlas-key fontHash and the rasterizer Typeface, keeping
+        // them in lockstep (atlas cache hit vs outline mismatch class of bug).
         const entry = getNearestRegistered(run.fontFamily, run.fontWeight, italic);
         if (!entry) {
           // Family not registered yet. Two paths:
           //   1) Family lives in the loader's manifest → kick off the
           //      lazy fetch; the atlas service's onFontLoaded callback
-          //      re-renders us once the binary lands and the next
-          //      recompute hits the entry.
+          //      marks the engine dirty + requests a render once the
+          //      binary lands, which retriggers this recompute and hits
+          //      the now-registered entry.
           //   2) Family is unknown to the manifest (bundled-only setups
           //      and old docs that referenced a custom font we no
           //      longer ship) → `requestFont` is a no-op; the run stays
@@ -403,9 +418,16 @@ export class TextShape extends BaseShape {
           //      because that paints "Helvetica" content with Inter
           //      outlines, and the atlas would cache the wrong key.
           atlas.requestFont(run.fontFamily, run.fontWeight, italic);
+          missingFontInThisPass = true;
           runStartX += run.inlineSize;
           if (runIdx < line.runs.length - 1) runStartX += slackPerGap;
           continue;
+        }
+
+        const shape = await shapeRunWithSkia(run);
+        if (myToken !== this.recomputeToken || this.destroyed) {
+          for (const s of sprites) s.destroy();
+          return;
         }
         const atlasFontHash = entry.hash;
         // Rasterize at the EFFECTIVE screen pixel size (logical × viewport),
@@ -535,6 +557,11 @@ export class TextShape extends BaseShape {
     const overlay = this.buildOverlay(layout, this.currentState.boxWidth);
     this.textContainer.addChild(overlay);
     this.currentSprites.push(overlay);
+
+    // Latch the missing-font state for the next `onUpdate`. If a font lazy-
+    // loaded since the previous pass, this pass finishes without skips and
+    // the flag clears — onUpdate stops force-dirtying.
+    this.hasMissingFontRuns = missingFontInThisPass;
 
     // recompute is async — by the time sprites are added, the rAF tick that
     // triggered recompute may have already finished its render pass. Without
