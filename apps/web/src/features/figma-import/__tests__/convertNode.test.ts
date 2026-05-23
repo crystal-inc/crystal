@@ -146,3 +146,35 @@ describe('convertFigmaTree — orphaned children on non-frame shapes', () => {
     expect(extractText(text!.components.text!.doc)).toBe('overlay');
   });
 });
+
+describe('convertFigmaTree — image-filled ellipse rounding', () => {
+  const imageFill = [{ type: 'IMAGE', image: { hash: new Uint8Array([1, 2, 3]) } } as never];
+
+  it('rounds an image-filled ELLIPSE into a circle (avatar photos)', () => {
+    // An ELLIPSE with an image fill imports as a rectangular `image` node (the
+    // engine has no elliptical image clip), so it must carry a full corner
+    // radius to read as a circle instead of a square.
+    const avatar = treeNode('ELLIPSE', 'Ellipse 15', { size: { x: 46, y: 46 }, fillPaints: imageFill });
+    const { nodes } = convertFigmaTree([avatar], [], new Map());
+
+    const img = nodes.find((n) => n.type === 'image')!;
+    expect(img, 'ellipse with image fill imports as an image node').toBeDefined();
+    expect(img.components.cornerRadius?.cornerRadius).toBe(23); // 46 / 2 → circle
+  });
+
+  it('uses half the SHORTER side for a non-square image-filled ellipse', () => {
+    const oval = treeNode('ELLIPSE', 'Oval', { size: { x: 60, y: 40 }, fillPaints: imageFill });
+    const { nodes } = convertFigmaTree([oval], [], new Map());
+    const img = nodes.find((n) => n.type === 'image')!;
+    expect(img.components.cornerRadius?.cornerRadius).toBe(20); // min(60,40) / 2
+  });
+
+  it('keeps a rectangle image\'s authored corner radius (not forced to a circle)', () => {
+    const rect = treeNode('ROUNDED_RECTANGLE', 'Figma - png', {
+      size: { x: 70, y: 70 }, cornerRadius: 13, fillPaints: imageFill,
+    });
+    const { nodes } = convertFigmaTree([rect], [], new Map());
+    const img = nodes.find((n) => n.type === 'image')!;
+    expect(img.components.cornerRadius?.cornerRadius).toBe(13);
+  });
+});

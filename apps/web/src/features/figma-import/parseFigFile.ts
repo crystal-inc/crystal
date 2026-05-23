@@ -168,6 +168,18 @@ export interface FigmaNodeChange {
     // path of source guids to the overridden node; we match the deepest.
     symbolOverrides?: Array<{ guidPath?: { guids?: FigmaGUID[] }; fillPaints?: FigmaPaint[] }>;
   };
+  // Figma's RESOLVED per-descendant instance content (flattened through nesting):
+  // each entry shares the override `guidPath` space AND carries the same LOCAL
+  // `transform` + `size` as the matching component-definition node. That makes it
+  // the bridge that maps an override (derived guid space) to the flattened engine
+  // node (matched by local transform + size) — see `applyInstanceOverrides`.
+  derivedSymbolData?: Array<{
+    guidPath?: { guids?: FigmaGUID[] };
+    size?: FigmaVector;
+    transform?: FigmaMatrix;
+    fillGeometry?: Array<{ commandsBlob?: number; windingRule?: string }>;
+    strokeGeometry?: Array<{ commandsBlob?: number; windingRule?: string }>;
+  }>;
   // Flattened render geometry — Figma stores the resolved fill path (incl.
   // boolean-op results) as a command stream in a blob. `commandsBlob` indexes
   // into the parsed `blobs` array.
