@@ -20,6 +20,7 @@
     "lint": "eslint . --max-warnings 0"
   },
   "dependencies": {
+    "@mapbox/shelf-pack": "^3.2.0",
     "@repo/engine": "workspace:*",
     "@repo/paint": "workspace:*",
     "@repo/shared": "workspace:*",
