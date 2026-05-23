@@ -60,6 +60,14 @@ export interface ConvertNodeTypeInput {
   readonly targetType: BaseNode['type'];
 }
 
+export interface UpdateComponentInput {
+  nodeId: NodeId;
+  /** Component key, e.g. 'transform' | 'appearance' | 'cornerRadius' | 'layoutChild'. */
+  key: keyof BaseNode['components'];
+  /** Partial of that component; merged onto current values. */
+  patch: Record<string, unknown>;
+}
+
 export interface ApplyAutoLayoutInput {
   nodeIds: readonly NodeId[];
   config?: Record<string, unknown>;
@@ -123,4 +131,5 @@ export type Operation =
   | { kind: 'detachInstance'; input: { instanceId: NodeId } }
   | { kind: 'applyVariable'; input: ApplyVariableInput }
   | { kind: 'clearVariableBinding'; input: ClearBindingInput }
-  | { kind: 'convertNodeType'; input: ConvertNodeTypeInput };
+  | { kind: 'convertNodeType'; input: ConvertNodeTypeInput }
+  | { kind: 'updateComponent'; input: UpdateComponentInput };

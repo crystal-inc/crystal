@@ -16,5 +16,6 @@ export type {
   ClearBindingInput,
   NodeLockInput,
   ConvertNodeTypeInput,
+  UpdateComponentInput,
 } from './types';
 export { applyOpToLocalScene } from './applyOpToLocalScene';

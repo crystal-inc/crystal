@@ -31,6 +31,7 @@ import type {
   ApplyVariableInput,
   ClearBindingInput,
   ConvertNodeTypeInput,
+  UpdateComponentInput,
 } from '../operations';
 import type { UserId } from '@repo/workspace';
 
@@ -132,6 +133,7 @@ export interface WorkspaceActions {
   clearVariableBinding(input: ClearBindingInput): Promise<OperationResult>;
   unwrapContainer(input: UnwrapContainerInput): Promise<OperationResult<{ childIds: NodeId[] }>>;
   convertNodeType(input: ConvertNodeTypeInput): Promise<OperationResult>;
+  updateComponent(input: UpdateComponentInput): Promise<OperationResult>;
   dispatch(op: Operation): Promise<OperationResult>;
 }
 
