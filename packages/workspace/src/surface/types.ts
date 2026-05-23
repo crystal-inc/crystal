@@ -31,6 +31,7 @@ import type {
   ApplyVariableInput,
   ClearBindingInput,
   ConvertNodeTypeInput,
+  RemoveNodeInput,
   UpdateComponentInput,
   InsertCollectionItemInput,
   UpdateCollectionItemInput,
@@ -136,6 +137,7 @@ export interface WorkspaceActions {
   clearVariableBinding(input: ClearBindingInput): Promise<OperationResult>;
   unwrapContainer(input: UnwrapContainerInput): Promise<OperationResult<{ childIds: NodeId[] }>>;
   convertNodeType(input: ConvertNodeTypeInput): Promise<OperationResult>;
+  removeNode(input: RemoveNodeInput): Promise<OperationResult>;
   updateComponent(input: UpdateComponentInput): Promise<OperationResult>;
   insertCollectionItem(input: InsertCollectionItemInput): Promise<OperationResult>;
   updateCollectionItem(input: UpdateCollectionItemInput): Promise<OperationResult>;

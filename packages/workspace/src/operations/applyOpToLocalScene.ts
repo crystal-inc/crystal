@@ -199,6 +199,7 @@ export function applyOpToLocalScene(
     case 'toggleAutoLayout':
     case 'applyVariable':
     case 'clearVariableBinding':
+    case 'removeNode':
     case 'updateComponent':
     case 'insertCollectionItem':
     case 'updateCollectionItem':
