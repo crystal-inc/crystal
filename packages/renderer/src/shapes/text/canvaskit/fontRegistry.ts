@@ -13,61 +13,154 @@ import { loadCanvasKit } from './loader';
  * uses as its `fontHash` cache key — re-registering the same buffer is a
  * no-op, and replacing a family with a different buffer rotates the hash so
  * downstream caches naturally invalidate.
+ *
+ * Keying: entries are keyed by `(family, weight, italic)` — registering
+ * `('Inter', regular)` does NOT replace `('Inter', bold)`. Lookups can ask
+ * for a specific weight + italic combo, or use `getNearestRegistered` which
+ * applies the CSS Fonts Module Level 4 weight-selection algorithm to find
+ * the closest available match within the family.
  */
 
 export interface RegisteredFont {
   family: string;
+  weight: number; // 100–900
+  italic: boolean;
   hash: string;
   typeface: Typeface; // CanvasKit Typeface from MakeTypefaceFromData
   fontFace: FontFace; // browser FontFace via document.fonts.add
   buffer: ArrayBuffer; // kept for re-registration on CanvasKit reload
 }
 
+export interface RegisterFontOptions {
+  /** CSS numeric weight (100–900). Defaults to 400. */
+  weight?: number;
+  /** Whether this binary is the italic face. Defaults to false. */
+  italic?: boolean;
+}
+
 // Module-level singleton, mirrors the loader's pattern. Process-wide; tests
 // must `vi.resetModules()` (or call `clearFontRegistry`) between cases.
+//
+// Map key shape: `${family}|${weight}|${'italic' | 'normal'}` — see `keyOf`.
 const registry = new Map<string, RegisteredFont>();
 
+function keyOf(family: string, weight: number, italic: boolean): string {
+  return `${family}|${weight}|${italic ? 'italic' : 'normal'}`;
+}
+
+const DEFAULT_WEIGHT = 400;
+const DEFAULT_ITALIC = false;
+
 /**
- * Register a font binary under `family`.
+ * Register a font binary under `(family, weight, italic)`.
  *
  * - Returns the deterministic hash for this buffer.
- * - Same `(family, buffer)` already registered → returns the cached hash,
- *   no FontFace re-add and no Typeface re-build.
- * - Same `family`, different buffer → tears down the previous entry
- *   (`document.fonts.delete` + `typeface.delete()`) before registering
- *   the new one. The hash rotates so atlas entries keyed on the old hash
- *   age out of the LRU naturally.
+ * - Same `(family, weight, italic, buffer)` already registered → returns the
+ *   cached hash, no FontFace re-add and no Typeface re-build.
+ * - Same `(family, weight, italic)`, different buffer → tears down the
+ *   previous entry (`document.fonts.delete` + `typeface.delete()`) before
+ *   registering the new one. The hash rotates so atlas entries keyed on the
+ *   old hash age out of the LRU naturally.
+ * - Different `(family, weight, italic)` triplet → a new entry; existing
+ *   entries for the same family but other weights / italic remain intact.
  */
-export async function registerFont(family: string, buffer: ArrayBuffer): Promise<string> {
+export async function registerFont(
+  family: string,
+  buffer: ArrayBuffer,
+  options: RegisterFontOptions = {},
+): Promise<string> {
+  const weight = options.weight ?? DEFAULT_WEIGHT;
+  const italic = options.italic ?? DEFAULT_ITALIC;
   const hash = await sha256Hex(buffer);
 
-  const existing = registry.get(family);
+  const mapKey = keyOf(family, weight, italic);
+  const existing = registry.get(mapKey);
   if (existing && existing.hash === hash) {
     return existing.hash;
   }
   if (existing) {
     teardown(existing);
-    registry.delete(family);
+    registry.delete(mapKey);
   }
 
   const ck = await loadCanvasKit();
   const typeface = ck.Typeface.MakeTypefaceFromData(buffer);
   if (!typeface) {
-    throw new Error(`Failed to create Skia Typeface for font family "${family}" (MakeTypefaceFromData returned null)`);
+    throw new Error(
+      `Failed to create Skia Typeface for font family "${family}" weight=${weight} italic=${italic} (MakeTypefaceFromData returned null)`,
+    );
   }
 
-  const fontFace = await registerBrowserFontFace(family, buffer);
+  const fontFace = await registerBrowserFontFace(family, buffer, weight, italic);
 
-  registry.set(family, { family, hash, typeface, fontFace, buffer });
+  registry.set(mapKey, {
+    family,
+    weight,
+    italic,
+    hash,
+    typeface,
+    fontFace,
+    buffer,
+  });
   return hash;
 }
 
-export function getFontHash(family: string): string | null {
-  return registry.get(family)?.hash ?? null;
+export function getFontHash(
+  family: string,
+  weight: number = DEFAULT_WEIGHT,
+  italic: boolean = DEFAULT_ITALIC,
+): string | null {
+  return registry.get(keyOf(family, weight, italic))?.hash ?? null;
 }
 
-export function getRegistered(family: string): RegisteredFont | null {
-  return registry.get(family) ?? null;
+export function getRegistered(
+  family: string,
+  weight: number = DEFAULT_WEIGHT,
+  italic: boolean = DEFAULT_ITALIC,
+): RegisteredFont | null {
+  return registry.get(keyOf(family, weight, italic)) ?? null;
+}
+
+/**
+ * Find the closest registered entry for `(family, weight, italic)` using the
+ * CSS Fonts Module Level 4 font-matching algorithm:
+ *
+ *   - Exact `(family, weight, italic)` match wins.
+ *   - If `italic` was requested but no italic face exists at that weight,
+ *     fall back to the non-italic face at the same weight.
+ *   - For weight selection, use the CSS Fonts L4 directional walk:
+ *       • target weight ≤ 500 — try DOWN to 400, then UP from 401;
+ *       • target weight ≥ 600 — try UP, then DOWN.
+ *     (The 401–499 sub-range still falls back DOWN first per the spec.)
+ *   - If no italic face exists for any weight in the family, fall back to a
+ *     non-italic face of the same family.
+ *
+ * Returns null when no entry exists for the family at all.
+ */
+export function getNearestRegistered(
+  family: string,
+  weight: number = DEFAULT_WEIGHT,
+  italic: boolean = DEFAULT_ITALIC,
+): RegisteredFont | null {
+  // Exact match first.
+  const exact = registry.get(keyOf(family, weight, italic));
+  if (exact) return exact;
+
+  const sameSlant = getAllRegistered().filter((r) => r.family === family && r.italic === italic);
+  if (sameSlant.length > 0) {
+    return pickByCssWeightAlgorithm(sameSlant, weight);
+  }
+
+  // Italic was requested but none registered — fall back to non-italic of the
+  // same family per CSS Fonts L4 ("matching font face" step).
+  if (italic) {
+    const nonItalic = getAllRegistered().filter((r) => r.family === family && !r.italic);
+    if (nonItalic.length > 0) {
+      return pickByCssWeightAlgorithm(nonItalic, weight);
+    }
+  }
+
+  return null;
 }
 
 export function getAllRegistered(): readonly RegisteredFont[] {
@@ -88,6 +181,58 @@ export function clearFontRegistry(): void {
 
 // ---------- internals ----------
 
+/**
+ * CSS Fonts Module Level 4 weight selection within a single family + slant.
+ * The pool is assumed non-empty (callers guard).
+ *
+ *   - target 400 ↔ prefer 400 then 500; else search DOWN from 400 to 100,
+ *     then UP from 500 to 900.
+ *   - target 500 ↔ prefer 500 then 400; else search DOWN from 400 to 100,
+ *     then UP from 500 to 900.
+ *   - target ≤ 500 (general): search DOWN to 100, then UP from target+1.
+ *   - target ≥ 600: search UP to 900, then DOWN from target-1.
+ *
+ * We implement this as a sort over `(directionalDistance, fallbackDistance)`
+ * tuples — same outcome, simpler code:
+ *   - "preferred direction first" → bias the comparator so candidates in the
+ *     preferred direction sort before candidates in the wrong direction at
+ *     the same absolute distance.
+ */
+function pickByCssWeightAlgorithm(
+  pool: readonly RegisteredFont[],
+  target: number,
+): RegisteredFont {
+  // CSS Fonts L4 special cases for 400 and 500: search the OTHER one first
+  // before falling back to the directional walk.
+  if (target === DEFAULT_WEIGHT) {
+    const w400 = pool.find((r) => r.weight === DEFAULT_WEIGHT);
+    if (w400) return w400;
+    const w500 = pool.find((r) => r.weight === 500);
+    if (w500) return w500;
+  } else if (target === 500) {
+    const w500 = pool.find((r) => r.weight === 500);
+    if (w500) return w500;
+    const w400 = pool.find((r) => r.weight === DEFAULT_WEIGHT);
+    if (w400) return w400;
+  }
+
+  const preferLower = target <= 500;
+  // Sort copy so we never mutate the caller's array.
+  const sorted = [...pool].sort((a, b) => {
+    const aPreferred = preferLower ? a.weight <= target : a.weight >= target;
+    const bPreferred = preferLower ? b.weight <= target : b.weight >= target;
+    // Candidates in the preferred direction come first.
+    if (aPreferred !== bPreferred) return aPreferred ? -1 : 1;
+    // Within the same direction, the closest weight wins.
+    const da = Math.abs(a.weight - target);
+    const db = Math.abs(b.weight - target);
+    if (da !== db) return da - db;
+    // Final tie-break: lower weights for ≤500 targets, higher for ≥600.
+    return preferLower ? a.weight - b.weight : b.weight - a.weight;
+  });
+  return sorted[0]!;
+}
+
 function teardown(entry: RegisteredFont): void {
   try {
     const fonts = (globalThis as { document?: { fonts?: { delete?: (f: FontFace) => void } } }).document?.fonts;
@@ -102,7 +247,12 @@ function teardown(entry: RegisteredFont): void {
   }
 }
 
-async function registerBrowserFontFace(family: string, buffer: ArrayBuffer): Promise<FontFace> {
+async function registerBrowserFontFace(
+  family: string,
+  buffer: ArrayBuffer,
+  weight: number,
+  italic: boolean,
+): Promise<FontFace> {
   // The browser API isn't available in every test environment — jsdom doesn't
   // implement FontFace by default. Fall back to a stub FontFace so the Skia
   // side stays registered. Production code paths run in a real browser where
@@ -112,7 +262,14 @@ async function registerBrowserFontFace(family: string, buffer: ArrayBuffer): Pro
   if (!FontFaceCtor || !fonts || typeof fonts.add !== 'function') {
     return makeStubFontFace(family);
   }
-  const fontFace = new FontFaceCtor(family, buffer);
+  // The browser FontFace API supports per-(family, weight, style) descriptors
+  // so DOM measurement can resolve the right face when CSS asks for a given
+  // weight. This mirrors what Skia does on the Typeface side and keeps the
+  // two engines in lockstep.
+  const fontFace = new FontFaceCtor(family, buffer, {
+    weight: String(weight),
+    style: italic ? 'italic' : 'normal',
+  });
   await fontFace.load();
   fonts.add(fontFace);
   return fontFace;
