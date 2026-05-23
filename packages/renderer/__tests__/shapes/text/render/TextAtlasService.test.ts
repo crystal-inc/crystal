@@ -148,6 +148,38 @@ describe('TextAtlasService', () => {
     void internal;
   });
 
+  it('eviction listener clears BOTH textureCache and locationCache for the evicted (key, format)', async () => {
+    rasterizeMock.mockReturnValue(makeRasterizedR8(4, 4, 77));
+    const service = new TextAtlasService();
+    service.init({} as Parameters<TextAtlasService['init']>[0]);
+
+    const alloc = await service.getOrAllocGlyph(baseInput());
+    expect(alloc).not.toBeNull();
+    if (!alloc) return;
+    service.getTextureForGlyph(alloc.key, alloc.location); // populate textureCache
+
+    const textureCache = (service as unknown as { textureCache: Map<string, unknown> }).textureCache;
+    const locationCache = (service as unknown as { locationCache: Map<string, unknown> }).locationCache;
+    expect(textureCache.size).toBe(1);
+    expect(locationCache.size).toBe(1);
+
+    // Invoke the atlas's eviction listeners directly — driving a real sweep
+    // requires 600+ frames of inactivity plus a full atlas. Implementation-
+    // visible access into atlas.evictionListeners is acceptable for a unit
+    // test that's specifically validating the listener wiring.
+    const atlas = (service as unknown as {
+      atlas: { evictionListeners: Set<(id: string, format: 'R8' | 'RGBA8') => void> };
+    }).atlas;
+    for (const listener of atlas.evictionListeners) {
+      listener(alloc.key, alloc.location.format);
+    }
+
+    expect(textureCache.size).toBe(0);
+    expect(locationCache.size).toBe(0);
+
+    service.destroy();
+  });
+
   it('destroy() releases GPU pages + texture cache + rejects subsequent allocations', async () => {
     rasterizeMock.mockReturnValue(makeRasterizedR8(2, 2, 99));
     const service = new TextAtlasService();
