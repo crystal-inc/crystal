@@ -115,7 +115,7 @@ export class TextShape extends BaseShape {
   /**
    * Display objects currently attached to `textContainer` for the latest
    * paint — one Sprite per rendered glyph, plus the overlay container holding
-   * decorations and list prefixes. We hold them so `clearMesh()` can detach
+   * decorations and list prefixes. We hold them so `clearSprites()` can detach
    * and destroy them as a unit when the layout changes.
    */
   private currentSprites: PIXI.Container[] = [];
@@ -292,7 +292,7 @@ export class TextShape extends BaseShape {
     if (!atlas) {
       // Atlas service not wired — still paint decorations + list prefixes so
       // partial UI shows up. Glyphs themselves can't render without the atlas.
-      this.clearMesh();
+      this.clearSprites();
       const overlay = this.buildOverlay(layout, this.currentState.boxWidth);
       this.textContainer.addChild(overlay);
       this.currentSprites.push(overlay);
@@ -439,7 +439,7 @@ export class TextShape extends BaseShape {
       return;
     }
 
-    this.clearMesh();
+    this.clearSprites();
     for (const sprite of sprites) {
       this.textContainer.addChild(sprite);
       this.currentSprites.push(sprite);
@@ -523,12 +523,8 @@ export class TextShape extends BaseShape {
    * `currentSprites`, then empty the array. Also sweeps any defensive
    * leftover children that may have accumulated outside the tracked array
    * (e.g. from a previous destroy/recreate cycle).
-   *
-   * Kept named `clearMesh` for symmetry with the old custom-mesh pipeline —
-   * the call site semantics are identical (drop stale glyph display objects
-   * before drawing the next paint).
    */
-  private clearMesh(): void {
+  private clearSprites(): void {
     this.destroyAllSprites();
     // Defensive: also remove any other children that may have accumulated
     // (mostly relevant after a destroy/recreate cycle).
