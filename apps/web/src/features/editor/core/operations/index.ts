@@ -24,6 +24,7 @@ import { applyVariable } from './variables/applyVariable';
 import { clearVariableBinding } from './variables/clearVariableBinding';
 import { convertNodeType } from './convertNodeType';
 import { removeNode } from './removeNode';
+import { reorderChildren } from './reorderChildren';
 import { updateComponent } from './updateComponent';
 import { insertCollectionItem, updateCollectionItem, removeCollectionItem } from './collectionItems';
 import { duplicateNodes } from './duplicateNodes';
@@ -50,6 +51,7 @@ async function dispatch(op: Operation): Promise<OperationResult> {
     case 'clearVariableBinding': return clearVariableBinding(op.input);
     case 'convertNodeType': return convertNodeType(op.input);
     case 'removeNode': return removeNode(op.input);
+    case 'reorderChildren': return reorderChildren(op.input);
     case 'updateComponent': return updateComponent(op.input);
     case 'insertCollectionItem': return insertCollectionItem(op.input);
     case 'updateCollectionItem': return updateCollectionItem(op.input);
@@ -82,6 +84,7 @@ export {
   clearVariableBinding,
   convertNodeType,
   removeNode,
+  reorderChildren,
   updateComponent,
   insertCollectionItem,
   updateCollectionItem,

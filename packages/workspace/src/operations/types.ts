@@ -64,6 +64,11 @@ export interface RemoveNodeInput {
   readonly nodeIds: readonly NodeId[];
 }
 
+export interface ReorderChildrenInput {
+  parentId: NodeId | null;
+  orderedChildIds: readonly NodeId[];
+}
+
 export interface UpdateComponentInput {
   nodeId: NodeId;
   /** Component key, e.g. 'transform' | 'appearance' | 'cornerRadius' | 'layoutChild'. */
@@ -160,6 +165,7 @@ export type Operation =
   | { kind: 'clearVariableBinding'; input: ClearBindingInput }
   | { kind: 'convertNodeType'; input: ConvertNodeTypeInput }
   | { kind: 'removeNode'; input: RemoveNodeInput }
+  | { kind: 'reorderChildren'; input: ReorderChildrenInput }
   | { kind: 'updateComponent'; input: UpdateComponentInput }
   | { kind: 'insertCollectionItem'; input: InsertCollectionItemInput }
   | { kind: 'updateCollectionItem'; input: UpdateCollectionItemInput }
