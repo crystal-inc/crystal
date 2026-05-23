@@ -191,6 +191,13 @@ export class CanvasEngine {
   private renderFrame(): void {
     if (!this.app || !this.dirtyTracker || !this.context) return;
 
+    // Keep the overlay bound to the active page's scene. The active SceneGraph
+    // reference changes on page switch; without this the LocalScene would keep
+    // resolving structure (roots, effective nodes) against the previous page's
+    // graph — which the renderer reads through — so the canvas would show
+    // stale or merged page content. No-ops while the graph is unchanged.
+    this.context.localScene.rebind(this.context.state.getGraph());
+
     this.dirtyTracker.poll();
     const dirty = this.dirtyTracker.flush();
 
