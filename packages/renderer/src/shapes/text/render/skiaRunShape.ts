@@ -24,7 +24,11 @@ import type {
   ParagraphBuilder,
 } from 'canvaskit-wasm';
 import { loadCanvasKit } from '../canvaskit/loader';
-import { getAllRegistered, waitForFirstFont } from '../canvaskit/fontRegistry';
+import {
+  getAllRegistered,
+  onFontRegistryCleared,
+  waitForFirstFont,
+} from '../canvaskit/fontRegistry';
 import type { LayoutRun } from '../types';
 
 export interface ShapedRun {
@@ -79,6 +83,11 @@ function setCachedShape(key: string, shape: ShapedRun): void {
 export function clearShapeCache(): void {
   shapeCache.clear();
 }
+
+// Drop cached shapes when fonts are torn down — a re-registered font binary
+// can change glyph outlines (and advances), so cached results from before the
+// swap must be invalidated.
+onFontRegistryCleared(clearShapeCache);
 
 /**
  * Shape a single `LayoutRun.text` through CanvasKit and return per-glyph IDs
