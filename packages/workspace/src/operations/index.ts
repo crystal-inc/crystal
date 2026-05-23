@@ -24,5 +24,12 @@ export type {
   UpdateCollectionItemInput,
   RemoveCollectionItemInput,
   SetTextContentInput,
+  CreateVariableSetInput,
+  SetVariableInput,
+  RemoveVariableInput,
+  RenameVariableInput,
+  CreateVariableCollectionInput,
+  AddVariableModeInput,
+  SetActiveVariableModeInput,
 } from './types';
 export { applyOpToLocalScene } from './applyOpToLocalScene';

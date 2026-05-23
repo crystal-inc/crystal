@@ -29,6 +29,15 @@ import { updateComponent } from './updateComponent';
 import { insertCollectionItem, updateCollectionItem, removeCollectionItem } from './collectionItems';
 import { duplicateNodes } from './duplicateNodes';
 import { setTextContent } from './text/setTextContent';
+import {
+  createVariableSet,
+  setVariable,
+  removeVariable,
+  renameVariable,
+  createVariableCollection,
+  addVariableMode,
+  setActiveVariableMode,
+} from './variables/authoring';
 
 async function dispatch(op: Operation): Promise<OperationResult> {
   switch (op.kind) {
@@ -58,6 +67,13 @@ async function dispatch(op: Operation): Promise<OperationResult> {
     case 'updateCollectionItem': return updateCollectionItem(op.input);
     case 'removeCollectionItem': return removeCollectionItem(op.input);
     case 'setTextContent': return setTextContent(op.input);
+    case 'createVariableSet': return createVariableSet(op.input);
+    case 'setVariable': return setVariable(op.input);
+    case 'removeVariable': return removeVariable(op.input);
+    case 'renameVariable': return renameVariable(op.input);
+    case 'createVariableCollection': return createVariableCollection(op.input);
+    case 'addVariableMode': return addVariableMode(op.input);
+    case 'setActiveVariableMode': return setActiveVariableMode(op.input);
     default: {
       void (op as never);
       return { ok: false, error: { code: 'unknown-op', message: 'unknown op kind' } };
@@ -93,5 +109,12 @@ export {
   removeCollectionItem,
   duplicateNodes,
   setTextContent,
+  createVariableSet,
+  setVariable,
+  removeVariable,
+  renameVariable,
+  createVariableCollection,
+  addVariableMode,
+  setActiveVariableMode,
   dispatch,
 };
