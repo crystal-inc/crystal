@@ -314,11 +314,19 @@ export class TextShape extends BaseShape {
         // disagree (atlas cache hit, wrong glyphs drawn).
         const entry = getNearestRegistered(run.fontFamily, run.fontWeight, italic);
         if (!entry) {
-          // Family not registered yet. Skip this run's glyphs — the next
-          // dirty pass will retry once bootstrap completes. We deliberately
-          // do NOT fall back to the first registered family because that
-          // paints "Helvetica" content with Inter outlines, and the atlas
-          // would cache the wrong key.
+          // Family not registered yet. Two paths:
+          //   1) Family lives in the loader's manifest → kick off the
+          //      lazy fetch; the atlas service's onFontLoaded callback
+          //      re-renders us once the binary lands and the next
+          //      recompute hits the entry.
+          //   2) Family is unknown to the manifest (bundled-only setups
+          //      and old docs that referenced a custom font we no
+          //      longer ship) → `requestFont` is a no-op; the run stays
+          //      blank, matching the pre-lazy behavior. We deliberately
+          //      do NOT fall back to the first registered family
+          //      because that paints "Helvetica" content with Inter
+          //      outlines, and the atlas would cache the wrong key.
+          atlas.requestFont(run.fontFamily, run.fontWeight, italic);
           runStartX += run.inlineSize;
           if (runIdx < line.runs.length - 1) runStartX += slackPerGap;
           continue;
