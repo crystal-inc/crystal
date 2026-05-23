@@ -116,12 +116,50 @@ describe('LocalScene — mechanic #2 (reparent)', () => {
     expect(local.size().reparents).toBe(1);
   });
 
-  it('reparent under an unknown ghost id throws', () => {
+  it('reparent under a truly unknown id (neither ghost nor real) throws', () => {
     const graph = createStandaloneSceneGraph();
     const real = createNode('rect');
     graph.addNode(real);
     const local = new LocalScene(graph);
     expect(() => local.reparent(real.id, 'not-a-ghost')).toThrow();
+  });
+
+  it('reparent claims a real id under an existing REAL parent', () => {
+    const graph = createStandaloneSceneGraph();
+    const real = createNode('rect');
+    const realParent = createNode('frame');
+    graph.addNode(real);
+    graph.addNode(realParent);
+    const local = new LocalScene(graph);
+
+    local.reparent(real.id, realParent.id);
+
+    expect(local.isReparented(real.id)).toBe(true);
+    expect(local.getEffectiveParentId(real.id)).toBe(realParent.id);
+    // Real node sees the new parent in the merged child view.
+    const childIds = local.getEffectiveChildEntries(realParent.id).map((e) => e.id);
+    expect(childIds).toContain(real.id);
+    // SceneGraph itself is untouched.
+    expect(graph.getNode(real.id)!.parentId).toBe(null);
+  });
+
+  it('reparent claims a real id onto the root (null parent)', () => {
+    const graph = createStandaloneSceneGraph();
+    const parent = createNode('frame');
+    const child = createNode('rect');
+    graph.addNode(parent);
+    graph.addNode(child, parent.id);
+    const local = new LocalScene(graph);
+
+    local.reparent(child.id, null);
+
+    expect(local.isReparented(child.id)).toBe(true);
+    expect(local.getEffectiveParentId(child.id)).toBe(null);
+    // The child now appears at root and is gone from its old parent.
+    expect(local.getEffectiveChildEntries(null).map((e) => e.id)).toContain(child.id);
+    expect(local.getEffectiveChildEntries(parent.id).map((e) => e.id)).not.toContain(child.id);
+    // SceneGraph untouched.
+    expect(graph.getNode(child.id)!.parentId).toBe(parent.id);
   });
 
   it('reparent of an unknown real id is a no-op', () => {

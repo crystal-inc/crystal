@@ -967,12 +967,12 @@ describe('Scenario: edge cases — explicit semantics', () => {
     expect(local.getEffectiveNode(first.id)?.components.transform?.x).toBe(999);
   });
 
-  it('reparent with an unknown ghost parent THROWS — strict contract', () => {
+  it('reparent under a truly unknown parent (neither ghost nor real) THROWS — strict contract', () => {
     const graph = createStandaloneSceneGraph();
     const real = createNode('rect');
     graph.addNode(real);
     const local = new LocalScene(graph);
-    expect(() => local.reparent(real.id, 'not-a-ghost')).toThrowError(/unknown ghost parent/);
+    expect(() => local.reparent(real.id, 'not-a-ghost')).toThrowError(/unknown parent/);
   });
 
   it('reparent with an unknown real id is a silent no-op — different from the ghost-parent error case', () => {
