@@ -117,8 +117,9 @@ export class TextAtlasService implements EngineSystem {
   }
 
   /**
-   * Get the GPU `TextureSource` for an atlas page. Used by the mesh builder
-   * to bind `uAtlas`. Page may not exist yet — returns null in that case.
+   * Get the GPU `TextureSource` for an atlas page. Used by TextShape to frame
+   * Sprites against the shared atlas page. Page may not exist yet — returns
+   * null in that case.
    */
   getTextureSource(format: AtlasFormat, pageIndex: number): TextureSource | null {
     return this.gpuPages[format][pageIndex]?.source ?? null;
@@ -234,17 +235,23 @@ export class TextAtlasService implements EngineSystem {
   }
 
   private createGpuPage(format: AtlasFormat): AtlasPageGpu {
-    const channels = format === 'R8' ? 1 : 4;
-    const bytes = ATLAS_PAGE_WIDTH * ATLAS_PAGE_HEIGHT * channels;
+    // NOTE: we allocate every page as RGBA8 regardless of format. WebGL2's
+    // R8/RED format requires precise internal-format management that PixiJS
+    // v8's `'r8unorm'` format translation handles inconsistently across the
+    // WebGL backend (the texture is created but our `gl.RED` texSubImage2D
+    // upload silently lands on the wrong target). Using RGBA8 + expanding R8
+    // pixel buffers to RGBA on upload trades a 4× VRAM cost (atlas pages cap
+    // at ~134MB for 8×2048×2048×RGBA) for guaranteed correct sampling and a
+    // simpler bind-state contract. Format hint is kept on the location for
+    // shader-branching via `aFieldType`.
+    const bytes = ATLAS_PAGE_WIDTH * ATLAS_PAGE_HEIGHT * 4;
     const data = new Uint8Array(bytes);
-    // Initial source is a fully-zero buffer; sub-image uploads land into the
-    // underlying GL texture afterwards.
     const source = new BufferImageSource({
       resource: data,
       width: ATLAS_PAGE_WIDTH,
       height: ATLAS_PAGE_HEIGHT,
-      format: format === 'R8' ? 'r8unorm' : 'rgba8unorm',
-      alphaMode: 'premultiply-alpha-on-upload',
+      format: 'rgba8unorm',
+      alphaMode: 'no-premultiply-alpha',
       label: `text-atlas-${format}-${this.gpuPages[format].length}`,
     });
     const texture = new Texture({ source });
@@ -298,6 +305,23 @@ export class TextAtlasService implements EngineSystem {
     const previousAlignment = gl.getParameter(gl.UNPACK_ALIGNMENT) as number;
     gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
     try {
+      const before = gl.getError();
+      // R8 pixels (1 byte / pixel from the alpha extraction) need to be
+      // expanded to RGBA before upload, because every atlas page is RGBA8
+      // (see `createGpuPage` comment). We pack the alpha into the R channel
+      // so the shader's `tex.r` read still works.
+      let uploadPixels: Uint8Array = pixels;
+      if (location.format === 'R8') {
+        const rgba = new Uint8Array(location.w * location.h * 4);
+        for (let i = 0; i < pixels.length; i++) {
+          const a = pixels[i]!;
+          rgba[i * 4 + 0] = a;
+          rgba[i * 4 + 1] = a;
+          rgba[i * 4 + 2] = a;
+          rgba[i * 4 + 3] = a;
+        }
+        uploadPixels = rgba;
+      }
       gl.texSubImage2D(
         gl.TEXTURE_2D,
         0,
@@ -305,12 +329,21 @@ export class TextAtlasService implements EngineSystem {
         location.y,
         location.w,
         location.h,
-        location.format === 'R8' ? gl.RED : gl.RGBA,
+        gl.RGBA,
         gl.UNSIGNED_BYTE,
-        pixels,
+        uploadPixels,
       );
-    } catch {
-      // Best-effort — if upload fails the glyph just won't render this frame.
+      const err = gl.getError();
+      if (err !== gl.NO_ERROR || before !== gl.NO_ERROR) {
+        // eslint-disable-next-line no-console
+        console.warn('[TextAtlas] texSubImage2D error', {
+          before, err, format: location.format, w: location.w, h: location.h,
+          pixelsLen: pixels.length, pixelsNonZero: pixels.some((b) => b !== 0),
+        });
+      }
+    } catch (e) {
+      // eslint-disable-next-line no-console
+      console.warn('[TextAtlas] texSubImage2D throw', e);
     } finally {
       gl.pixelStorei(gl.UNPACK_ALIGNMENT, previousAlignment);
     }
