@@ -26,6 +26,7 @@ import type {
   AutoResizeMode,
   LayoutOptions,
   LayoutResult,
+  LayoutRun,
   TextTruncation,
   VerticalAlign,
 } from '../types';
@@ -182,11 +183,13 @@ export class TextShape extends BaseShape {
     this.dirty = false;
 
     // Step 2 — look up the atlas service. Without it (engine not yet wired)
-    // we paint nothing this frame; the snapshot is still available for the
-    // editor overlay and TextAutoResizeSystem.
+    // we paint no glyphs this frame, but decorations + list prefixes still
+    // render (they don't depend on the atlas). The snapshot is also still
+    // available for the editor overlay and TextAutoResizeSystem.
     const atlas = this.context.getPlugin<TextAtlasService>('text-atlas');
     if (!atlas) {
       this.clearMesh();
+      this.textContainer.addChild(this.buildOverlay(layout, this.currentState.boxWidth));
       return;
     }
 
@@ -392,8 +395,9 @@ export class TextShape extends BaseShape {
     const textureSource = atlas.getTextureSource('R8', 0);
     if (!textureSource) {
       // Nothing was uploaded yet — no glyphs landed in the atlas. Clear
-      // any stale mesh and bail.
+      // any stale mesh and bail. Decorations + list prefixes still paint.
       this.clearMesh();
+      this.textContainer.addChild(this.buildOverlay(layout, this.currentState.boxWidth));
       return;
     }
 
@@ -419,6 +423,71 @@ export class TextShape extends BaseShape {
     this.clearMesh();
     this.textContainer.addChild(built.mesh);
     this.currentMesh = built.mesh;
+    // Decorations + list prefixes draw on TOP of glyphs in the same container.
+    this.textContainer.addChild(this.buildOverlay(layout, this.currentState.boxWidth));
+  }
+
+  /**
+   * Build a container with non-glyph overlays — text decorations (underline,
+   * strike, underline-strike) and list-prefix glyphs (bullets, numbers).
+   * These render via legacy PIXI primitives (Graphics + Text) because they're
+   * fixed glyph counts per line and don't justify Skia/atlas/mesh complexity.
+   *
+   * Math mirrors the main mesh pipeline exactly: same `logicalToPhysical`
+   * line rect, same justify-slack distribution between runs. The original
+   * implementation lived in TextShape.emitRun + TextShape.drawDecoration
+   * (pre-cutover); we preserve its semantics one-for-one.
+   */
+  private buildOverlay(layout: LayoutResult, boxWidth: number): PIXI.Container {
+    const container = new PIXI.Container();
+
+    for (const line of layout.lines) {
+      const lineRect = logicalToPhysical({
+        inlineStart: lineStartX(line, boxWidth),
+        blockStart: line.blockStart,
+        inlineSize: line.inlineSize,
+        blockSize: line.blockSize,
+        writingMode: layout.writingMode,
+        containerInlineSize: boxWidth,
+      });
+      const lineY = lineRect.y;
+
+      // List prefix sits at the listIndent edge (x=0, left of any
+      // paragraphIndent / justify offset). It hangs from the left margin
+      // regardless of the line's textAlign.
+      if (line.listPrefix) {
+        const prefixText = new PIXI.Text({
+          text: line.listPrefix.glyph,
+          style: { fontSize: line.blockSize * 0.7, fill: 0x000000 },
+        });
+        prefixText.x = 0;
+        prefixText.y = lineY;
+        container.addChild(prefixText);
+      }
+
+      // Distribute justify slack between runs evenly: split the slack across
+      // (runs.length - 1) gaps so the first run starts flush and subsequent
+      // runs are nudged right. Single-run lines get no slack to distribute.
+      const slackPerGap =
+        line.justifySlack > 0 && line.runs.length > 1
+          ? line.justifySlack / (line.runs.length - 1)
+          : 0;
+
+      let runX = lineRect.x;
+      for (let i = 0; i < line.runs.length; i++) {
+        const run = line.runs[i]!;
+        if (run.textDecoration === 'underline' || run.textDecoration === 'underline-strike') {
+          drawDecoration(container, run, runX, lineY, 'underline');
+        }
+        if (run.textDecoration === 'strike' || run.textDecoration === 'underline-strike') {
+          drawDecoration(container, run, runX, lineY, 'strike');
+        }
+        runX += run.inlineSize;
+        if (i < line.runs.length - 1) runX += slackPerGap;
+      }
+    }
+
+    return container;
   }
 
   private clearMesh(): void {
@@ -446,6 +515,30 @@ export class TextShape extends BaseShape {
       }
     }
   }
+}
+
+/**
+ * Render a single decoration line (underline or strike-through). Sub-marks
+ * (offset/thickness/color/style) fall back to sensible defaults when null —
+ * v1 doesn't implement dashed / wavy / dotted patterns, just solid lines.
+ * Math copied verbatim from the pre-cutover TextShape.drawDecoration.
+ */
+function drawDecoration(
+  parent: PIXI.Container,
+  run: LayoutRun,
+  x: number,
+  y: number,
+  kind: 'underline' | 'strike',
+): void {
+  const thickness = run.textDecorationThickness ?? 1;
+  const color = run.textDecorationColor ?? run.color;
+  const offset = run.textDecorationOffset ?? run.fontSize * 0.1;
+  const lineY = kind === 'underline' ? y + run.blockSize - offset : y + run.blockSize * 0.5;
+  const g = new PIXI.Graphics();
+  g.moveTo(x, lineY)
+    .lineTo(x + run.inlineSize, lineY)
+    .stroke({ color, width: thickness });
+  parent.addChild(g);
 }
 
 /**
