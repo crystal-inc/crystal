@@ -11,11 +11,17 @@ export type { NodeId };
  * `{ transform: { x: 50 } }` to update a single field. The type mirrors that
  * behaviour by allowing `Partial<NodeComponents[K]>` per slot for object
  * components (every component is currently an object).
+ *
+ * `NonNullable` strips the `undefined` that OPTIONAL components carry in
+ * `NodeComponents` (e.g. `text?: TextComponent`). Without it the
+ * `extends object` check fails for `TextComponent | undefined` and the slot
+ * collapses to the full component, rejecting valid single-field patches like
+ * `{ text: { doc } }`.
  */
 export type LocalSceneComponentPatch = {
-  [K in keyof NodeComponents]?: NodeComponents[K] extends object
-    ? Partial<NodeComponents[K]>
-    : NodeComponents[K];
+  [K in keyof NodeComponents]?: NonNullable<NodeComponents[K]> extends object
+    ? Partial<NonNullable<NodeComponents[K]>>
+    : NonNullable<NodeComponents[K]>;
 };
 
 export interface LocalSceneChildEntry {
