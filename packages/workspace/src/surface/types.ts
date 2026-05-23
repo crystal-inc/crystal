@@ -37,6 +37,7 @@ import type {
   InsertCollectionItemInput,
   UpdateCollectionItemInput,
   RemoveCollectionItemInput,
+  SetTextContentInput,
 } from '../operations';
 import type { UserId } from '@repo/workspace';
 
@@ -144,6 +145,7 @@ export interface WorkspaceActions {
   insertCollectionItem(input: InsertCollectionItemInput): Promise<OperationResult>;
   updateCollectionItem(input: UpdateCollectionItemInput): Promise<OperationResult>;
   removeCollectionItem(input: RemoveCollectionItemInput): Promise<OperationResult>;
+  setTextContent(input: SetTextContentInput): Promise<OperationResult>;
   dispatch(op: Operation): Promise<OperationResult>;
 }
 

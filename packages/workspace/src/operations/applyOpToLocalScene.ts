@@ -205,6 +205,7 @@ export function applyOpToLocalScene(
     case 'insertCollectionItem':
     case 'updateCollectionItem':
     case 'removeCollectionItem':
+    case 'setTextContent':
       console.warn('[applyOpToLocalScene] skipped out-of-scope op kind', op.kind);
       return;
 

@@ -28,6 +28,7 @@ import { reorderChildren } from './reorderChildren';
 import { updateComponent } from './updateComponent';
 import { insertCollectionItem, updateCollectionItem, removeCollectionItem } from './collectionItems';
 import { duplicateNodes } from './duplicateNodes';
+import { setTextContent } from './text/setTextContent';
 
 async function dispatch(op: Operation): Promise<OperationResult> {
   switch (op.kind) {
@@ -56,6 +57,7 @@ async function dispatch(op: Operation): Promise<OperationResult> {
     case 'insertCollectionItem': return insertCollectionItem(op.input);
     case 'updateCollectionItem': return updateCollectionItem(op.input);
     case 'removeCollectionItem': return removeCollectionItem(op.input);
+    case 'setTextContent': return setTextContent(op.input);
     default: {
       void (op as never);
       return { ok: false, error: { code: 'unknown-op', message: 'unknown op kind' } };
@@ -90,5 +92,6 @@ export {
   updateCollectionItem,
   removeCollectionItem,
   duplicateNodes,
+  setTextContent,
   dispatch,
 };

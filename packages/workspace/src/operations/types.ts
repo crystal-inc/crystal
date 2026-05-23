@@ -100,6 +100,12 @@ export interface RemoveCollectionItemInput {
   index: number;
 }
 
+export interface SetTextContentInput {
+  nodeId: NodeId;
+  /** Replacement plain text — becomes a single paragraph; marks/lists dropped. */
+  text: string;
+}
+
 export interface ApplyAutoLayoutInput {
   nodeIds: readonly NodeId[];
   config?: Record<string, unknown>;
@@ -169,4 +175,5 @@ export type Operation =
   | { kind: 'updateComponent'; input: UpdateComponentInput }
   | { kind: 'insertCollectionItem'; input: InsertCollectionItemInput }
   | { kind: 'updateCollectionItem'; input: UpdateCollectionItemInput }
-  | { kind: 'removeCollectionItem'; input: RemoveCollectionItemInput };
+  | { kind: 'removeCollectionItem'; input: RemoveCollectionItemInput }
+  | { kind: 'setTextContent'; input: SetTextContentInput };
