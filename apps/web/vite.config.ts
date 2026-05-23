@@ -21,4 +21,17 @@ export default defineConfig({
   optimizeDeps: {
     include: ['kiwi-schema', 'pako', 'jszip'],
   },
+  build: {
+    rollupOptions: {
+      output: {
+        // WASM gets content-hashed filename so we can serve with
+        // `Cache-Control: public, max-age=31536000, immutable` from CDN — see
+        // Vite docs https://vitejs.dev/guide/build.html#asset-handling
+        assetFileNames: (assetInfo) => {
+          if (assetInfo.name?.endsWith('.wasm')) return 'assets/[name].[hash].wasm';
+          return 'assets/[name].[hash][extname]';
+        },
+      },
+    },
+  },
 })
