@@ -56,6 +56,19 @@ function sizeBucketFor(fontSizePx: number): number {
   return Math.max(1, Math.round(fontSizePx));
 }
 
+/**
+ * Serialize a variable-font axes map into a deterministic atlas-key fragment.
+ * Entries are sorted by axis name so `{ wght: 700, slnt: -10 }` and
+ * `{ slnt: -10, wght: 700 }` produce the same key, and the result joins to a
+ * compact `axis=value|axis=value` string — short enough to keep atlas keys
+ * cheap, deterministic enough to use as a cache key alongside `glyphId` and
+ * `fontHash`.
+ */
+function encodeAxes(axes: Record<string, number>): string {
+  const entries = Object.entries(axes).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
+  return entries.map(([k, v]) => `${k}=${v}`).join('|');
+}
+
 export class TextShape extends BaseShape {
   private textContainer: PIXI.Container;
   private currentDoc: Y.XmlFragment | null = null;
@@ -305,6 +318,15 @@ export class TextShape extends BaseShape {
         }
         const atlasFontHash = entry.hash;
         const sizeBucket = sizeBucketFor(run.fontSize);
+        // Variable-font wght axis. The bundled Inter binaries expose a `wght`
+        // axis so a single TTF covers every numeric weight — the rasterizer
+        // applies `Font.setVariations({ wght })` to instance the requested
+        // weight at glyph rasterization time. We thread the same value into
+        // BOTH the atlas key (via `encodeAxes`) and `rasterize.axes` so the
+        // cache key and the rasterized outlines stay in lockstep — different
+        // weights land in distinct atlas tiles, identical weights share one.
+        const axes: Record<string, number> = { wght: run.fontWeight };
+        const axesKey = encodeAxes(axes);
 
         const skRunPlacements: { placement: GlyphPlacement; advanceX: number; advanceY: number }[] =
           [];
@@ -316,7 +338,7 @@ export class TextShape extends BaseShape {
             sizeBucket,
             weight: run.fontWeight,
             glyphId,
-            axes: '',
+            axes: axesKey,
             subpixelBin: 0,
             rasterize: {
               // Same `entry` powers both the atlas hash and the rasterizer
@@ -326,7 +348,7 @@ export class TextShape extends BaseShape {
               sizePx: run.fontSize,
               italic,
               weight: run.fontWeight,
-              axes: {},
+              axes,
               color: run.color,
               isColorGlyph: false,
             },
