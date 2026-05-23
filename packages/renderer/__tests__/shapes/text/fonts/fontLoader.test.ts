@@ -385,10 +385,51 @@ describe('FontLoader', () => {
     const loader = createFontLoader({ manifest, fetcher, textFetcher });
 
     await expect(loader.ensureFontLoaded('BrokenFont', 400, false)).rejects.toThrow(
-      /contained no src: url\(\.\.\.\) declaration/,
+      /contained no @font-face blocks/,
     );
     expect(fetcher).not.toHaveBeenCalled();
     expect(loader.getLoadState('BrokenFont', 400, false)).toBe('failed');
+  });
+
+  it('css-then-binary urlType: registers both latin AND latin-ext for Polish coverage', async () => {
+    const { createFontLoader } = await importLoader();
+    const manifest = {
+      version: '1',
+      entries: [
+        {
+          family: 'Inter',
+          weights: [400],
+          hasItalic: false,
+          variable: true,
+          urlType: 'css-then-binary' as const,
+          urlTemplate: 'https://x/inter.css',
+          approxBytes: 200_000,
+        },
+      ],
+    };
+    const css = `
+      /* latin-ext */
+      @font-face {
+        src: url(https://cdn/inter-latin-ext.woff2) format('woff2');
+        unicode-range: U+0100-017F;
+      }
+      /* latin */
+      @font-face {
+        src: url(https://cdn/inter-latin.woff2) format('woff2');
+        unicode-range: U+0000-00FF;
+      }
+    `;
+    const fetcher = vi.fn(async () => new Uint8Array([1]).buffer as ArrayBuffer);
+    const textFetcher = vi.fn(async () => css);
+    const loader = createFontLoader({ manifest, fetcher, textFetcher });
+
+    await loader.ensureFontLoaded('Inter', 400, false);
+
+    // BOTH eager subsets fetched in parallel (latin canonical + latin-ext as subset).
+    const urls = fetcher.mock.calls.map((c) => c[0]);
+    expect(urls).toContain('https://cdn/inter-latin.woff2');
+    expect(urls).toContain('https://cdn/inter-latin-ext.woff2');
+    expect(textFetcher).toHaveBeenCalledTimes(1);
   });
 
   it('css-then-binary urlType: concurrent ensureFontLoaded calls coalesce onto one CSS fetch', async () => {
