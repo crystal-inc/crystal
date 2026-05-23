@@ -38,6 +38,13 @@ import type {
   UpdateCollectionItemInput,
   RemoveCollectionItemInput,
   SetTextContentInput,
+  CreateVariableSetInput,
+  SetVariableInput,
+  RemoveVariableInput,
+  RenameVariableInput,
+  CreateVariableCollectionInput,
+  AddVariableModeInput,
+  SetActiveVariableModeInput,
 } from '../operations';
 import type { UserId } from '@repo/workspace';
 
@@ -146,6 +153,13 @@ export interface WorkspaceActions {
   updateCollectionItem(input: UpdateCollectionItemInput): Promise<OperationResult>;
   removeCollectionItem(input: RemoveCollectionItemInput): Promise<OperationResult>;
   setTextContent(input: SetTextContentInput): Promise<OperationResult>;
+  createVariableSet(input: CreateVariableSetInput): Promise<OperationResult>;
+  setVariable(input: SetVariableInput): Promise<OperationResult>;
+  removeVariable(input: RemoveVariableInput): Promise<OperationResult>;
+  renameVariable(input: RenameVariableInput): Promise<OperationResult>;
+  createVariableCollection(input: CreateVariableCollectionInput): Promise<OperationResult>;
+  addVariableMode(input: AddVariableModeInput): Promise<OperationResult>;
+  setActiveVariableMode(input: SetActiveVariableModeInput): Promise<OperationResult>;
   dispatch(op: Operation): Promise<OperationResult>;
 }
 

@@ -216,6 +216,18 @@ export function applyOpToLocalScene(
     case 'clearLocks':
       return;
 
+    // ── Group F: variable authoring — VariableStore mutations, no node visual ──
+    // These never change a node's appearance, so the preview overlay has nothing
+    // to draw. Intentional no-op (not a warn).
+    case 'createVariableSet':
+    case 'setVariable':
+    case 'removeVariable':
+    case 'renameVariable':
+    case 'createVariableCollection':
+    case 'addVariableMode':
+    case 'setActiveVariableMode':
+      return;
+
     // ── Group E: web-orchestration kinds — preview not implemented in v1 ───
     // These ops are part of the surface contract but their preview semantics
     // (resolving a world point to a parent / preset to a frame / unwrap /

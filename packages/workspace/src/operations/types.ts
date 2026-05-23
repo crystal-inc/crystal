@@ -11,6 +11,7 @@
  * `LocalScene` overlay lives here too (see `./applyOpToLocalScene`).
  */
 import type { BaseNode, NodeId } from '@repo/engine/nodes';
+import type { Variable, VariableSet, VariableMode, VariableCollection } from '@repo/engine/variables';
 
 /**
  * Standard envelope returned from every operation invocation. Pairs the
@@ -149,6 +150,41 @@ export interface NodeLockInput {
   parentId: NodeId;
 }
 
+// ── Variable authoring inputs (mutate the VariableStore, not the scene) ──
+export interface CreateVariableSetInput {
+  set: VariableSet;
+}
+
+export interface SetVariableInput {
+  setId: string;
+  path: string;
+  variable: Variable;
+}
+
+export interface RemoveVariableInput {
+  setId: string;
+  path: string;
+}
+
+export interface RenameVariableInput {
+  setId: string;
+  oldPath: string;
+  newPath: string;
+}
+
+export interface CreateVariableCollectionInput {
+  collection: VariableCollection;
+}
+
+export interface AddVariableModeInput {
+  mode: VariableMode;
+}
+
+export interface SetActiveVariableModeInput {
+  collectionId: string;
+  modeId: string;
+}
+
 // ── Generic op envelope (for dispatch / agent mode) ────────────
 export type Operation =
   | { kind: 'insertNode'; input: InsertNodeInput }
@@ -176,4 +212,11 @@ export type Operation =
   | { kind: 'insertCollectionItem'; input: InsertCollectionItemInput }
   | { kind: 'updateCollectionItem'; input: UpdateCollectionItemInput }
   | { kind: 'removeCollectionItem'; input: RemoveCollectionItemInput }
-  | { kind: 'setTextContent'; input: SetTextContentInput };
+  | { kind: 'setTextContent'; input: SetTextContentInput }
+  | { kind: 'createVariableSet'; input: CreateVariableSetInput }
+  | { kind: 'setVariable'; input: SetVariableInput }
+  | { kind: 'removeVariable'; input: RemoveVariableInput }
+  | { kind: 'renameVariable'; input: RenameVariableInput }
+  | { kind: 'createVariableCollection'; input: CreateVariableCollectionInput }
+  | { kind: 'addVariableMode'; input: AddVariableModeInput }
+  | { kind: 'setActiveVariableMode'; input: SetActiveVariableModeInput };
