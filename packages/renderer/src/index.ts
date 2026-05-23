@@ -70,6 +70,7 @@ export {
   getAllRegistered,
   getFontHash,
   clearFontRegistry,
+  waitForFirstFont,
   type RegisteredFont,
   type RegisterFontOptions,
 } from './shapes/text/canvaskit/fontRegistry';

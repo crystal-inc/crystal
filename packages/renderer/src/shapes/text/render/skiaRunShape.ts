@@ -24,7 +24,7 @@ import type {
   ParagraphBuilder,
 } from 'canvaskit-wasm';
 import { loadCanvasKit } from '../canvaskit/loader';
-import { getAllRegistered } from '../canvaskit/fontRegistry';
+import { getAllRegistered, waitForFirstFont } from '../canvaskit/fontRegistry';
 import type { LayoutRun } from '../types';
 
 export interface ShapedRun {
@@ -47,6 +47,11 @@ export async function shapeRunWithSkia(run: LayoutRun): Promise<ShapedRun> {
   }
 
   const ck = await loadCanvasKit();
+  // Block until the host app has registered at least one font. Without this
+  // gate, the first paragraph-shaping call after engine init may race the
+  // app's bootstrap fetch and feed Skia an empty font provider — which
+  // silently produces zero glyphs (the failure mode is invisible text).
+  await waitForFirstFont();
 
   // Build a per-call font provider sourced from the shared registry. Cheap
   // to create — empty TypefaceFontProvider + N registerFont calls. We do

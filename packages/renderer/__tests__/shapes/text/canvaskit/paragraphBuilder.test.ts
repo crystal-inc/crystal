@@ -120,6 +120,9 @@ function setupFakeCanvasKit(): {
     TextStyle: vi.fn(function (this: object, ts: unknown) {
       Object.assign(this, ts ?? {});
     }),
+    Typeface: {
+      MakeTypefaceFromData: vi.fn(() => ({ delete: vi.fn() })),
+    },
   };
 
   vi.doMock('canvaskit-wasm', () => ({ default: vi.fn(async () => fakeCanvasKit) }));
@@ -171,6 +174,15 @@ function makeFragmentFromPMJson(json: {
   return fragment;
 }
 
+// Pre-populate the font registry so `waitForFirstFont()` resolves
+// immediately. The production gate exists to prevent the first text recompute
+// from racing the host app's font fetch; tests own their lifecycle so we
+// install a fake font synchronously in setup.
+async function preloadFakeFont(): Promise<void> {
+  const { registerFont } = await import('../../../../src/shapes/text/canvaskit/fontRegistry');
+  await registerFont('Inter', new Uint8Array([1, 2, 3, 4]).buffer);
+}
+
 describe('buildSkiaParagraph', () => {
   beforeEach(() => {
     vi.resetModules();
@@ -181,7 +193,7 @@ describe('buildSkiaParagraph', () => {
   });
 
   it('builds a paragraph from a YXmlFragment with a single text run', async () => {
-    const handles = setupFakeCanvasKit();
+    const handles = setupFakeCanvasKit(); await preloadFakeFont();
     nextShapedLines = [makeShapedLine(0, 5, 5)]; // "hello" — 5 glyphs at offsets 0..5
     nextLineMetrics = [{ height: 16, baseline: 12 }];
 
@@ -218,7 +230,7 @@ describe('buildSkiaParagraph', () => {
     //   run 1 'foo' → pmStart 1, pmEnd 4
     //   run 2 'BAR' → pmStart 4, pmEnd 7
     //   run 3 'baz' → pmStart 7, pmEnd 10
-    setupFakeCanvasKit();
+    setupFakeCanvasKit(); await preloadFakeFont();
     // Skia returns one shaped run per fontStyle-block typically; here we
     // simulate that by producing three Skia runs in one line. Each has 3
     // glyphs at consecutive offsets.
@@ -295,7 +307,7 @@ describe('buildSkiaParagraph', () => {
   });
 
   it('returns multiple lines when Skia reports wrapped shaped lines', async () => {
-    setupFakeCanvasKit();
+    setupFakeCanvasKit(); await preloadFakeFont();
     // Long text broken across two shaped lines: "hello" then "world".
     nextShapedLines = [
       makeShapedLine(0, 5, 5),
@@ -323,7 +335,7 @@ describe('buildSkiaParagraph', () => {
   });
 
   it('caller owns the returned paragraph handle', async () => {
-    const { paragraphDelete } = setupFakeCanvasKit();
+    const { paragraphDelete } = setupFakeCanvasKit(); await preloadFakeFont();
     nextShapedLines = [makeShapedLine(0, 3, 3)];
     nextLineMetrics = [{ height: 16, baseline: 12 }];
 

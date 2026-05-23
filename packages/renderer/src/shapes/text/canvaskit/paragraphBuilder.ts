@@ -10,7 +10,7 @@ import type { LayoutOptions } from '../types';
 import { collectParagraphs, type Block } from '../layoutInternals/collectParagraphs';
 import { extractRuns } from '../layoutInternals/extractRuns';
 import { loadCanvasKit } from './loader';
-import { getAllRegistered } from './fontRegistry';
+import { getAllRegistered, waitForFirstFont } from './fontRegistry';
 import type { SkiaGlyphRun, SkiaLine, SkiaParagraph } from './skiaParagraph';
 
 /**
@@ -65,6 +65,10 @@ export async function buildSkiaParagraph(
   options: LayoutOptions,
 ): Promise<SkiaParagraph> {
   const ck = await loadCanvasKit();
+  // See `skiaRunShape.ts` — block until the host app has registered a font
+  // so the font provider built below isn't empty (which would silently
+  // produce zero glyphs).
+  await waitForFirstFont();
   const json = yXmlFragmentToProsemirrorJSON(fragment) as Block;
 
   // Build a per-call font provider sourced from the shared registry. Cheap
