@@ -351,6 +351,11 @@ export class TextShape extends BaseShape {
             weight: run.fontWeight,
             glyphId,
             axes: axesKey,
+            // TODO(subpixel): atlas + rasterizer support 3 bins (0, 1/3, 2/3 px).
+            // Enabling produces subpixel-positioned glyphs (sharper kerning at
+            // small sizes) at the cost of 3x atlas tile count per glyph. Defer
+            // until atlas pressure is measured on real workloads or until
+            // quality complaints surface.
             subpixelBin: 0,
             rasterize: {
               // Same `entry` powers both the atlas hash and the rasterizer
