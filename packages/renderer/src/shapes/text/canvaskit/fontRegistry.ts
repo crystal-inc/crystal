@@ -29,6 +29,23 @@ export interface RegisteredFont {
   typeface: Typeface; // CanvasKit Typeface from MakeTypefaceFromData
   fontFace: FontFace; // browser FontFace via document.fonts.add
   buffer: ArrayBuffer; // kept for re-registration on CanvasKit reload
+  /**
+   * Stable identifier for the Unicode subset this binary covers (e.g.
+   * `'latin'`, `'latin-ext'`, `'cyrillic'`). When omitted the entry is
+   * treated as the family's CANONICAL (full-coverage / un-subsetted)
+   * binary — the kind of bundled TTF that ships with the app.
+   *
+   * Multiple subset entries can coexist under the same `(family, weight,
+   * italic)` slot; the shape pipeline picks the typeface whose subset
+   * covers each codepoint at shape time.
+   */
+  subsetTag?: string;
+  /**
+   * Parsed `unicode-range` from the CSS the binary came from. Used by the
+   * shape pipeline to decide which subset's typeface to use for each
+   * codepoint. Absent when the binary is canonical (full coverage assumed).
+   */
+  unicodeRanges?: readonly (readonly [number, number])[];
 }
 
 export interface RegisterFontOptions {
@@ -36,13 +53,35 @@ export interface RegisterFontOptions {
   weight?: number;
   /** Whether this binary is the italic face. Defaults to false. */
   italic?: boolean;
+  /**
+   * Subset identifier (see `RegisteredFont.subsetTag`). When provided,
+   * this binary is registered as an additional subset of the slot instead
+   * of REPLACING the canonical entry. Multiple subsets per slot coexist
+   * and the shape pipeline picks per codepoint.
+   */
+  subsetTag?: string;
+  /**
+   * Raw CSS `unicode-range` descriptor for this subset (e.g.
+   * `'U+0000-00FF, U+0131'`). Parsed and stored as `unicodeRanges`. Passed
+   * to the browser's `FontFace` constructor as `unicodeRange` so DOM-side
+   * font matching also routes correctly per codepoint.
+   */
+  unicodeRange?: string;
 }
 
 // Module-level singleton, mirrors the loader's pattern. Process-wide; tests
 // must `vi.resetModules()` (or call `clearFontRegistry`) between cases.
 //
+// Each slot holds an ARRAY of typefaces:
+//   - One CANONICAL entry (no `subsetTag`) registered by the bundled-font
+//     bootstrap path. This is the "fall back to this if no subset covers
+//     the codepoint" face. There may be at most one canonical per slot;
+//     re-registering with a different buffer tears the old one down.
+//   - Zero or more SUBSET entries (one per `subsetTag`), each carrying a
+//     parsed `unicodeRanges`. The shape pipeline picks per codepoint.
+//
 // Map key shape: `${family}|${weight}|${'italic' | 'normal'}` — see `keyOf`.
-const registry = new Map<string, RegisteredFont>();
+const registry = new Map<string, RegisteredFont[]>();
 
 // Idempotency cache for concurrent `registerFont` calls under the same key +
 // buffer. Without it, two parallel calls both pass the "exists?" check, both
@@ -119,63 +158,81 @@ export async function registerFont(
 ): Promise<string> {
   const weight = options.weight ?? DEFAULT_WEIGHT;
   const italic = options.italic ?? DEFAULT_ITALIC;
+  const subsetTag = options.subsetTag;
+  const unicodeRange = options.unicodeRange;
   const hash = await sha256Hex(buffer);
 
   const mapKey = keyOf(family, weight, italic);
-  const inflightKey = `${mapKey}|${hash}`;
+  // In-flight key distinguishes subset vs canonical so two concurrent
+  // ensureFontLoaded calls fetching different subsets don't share one promise.
+  const inflightKey = `${mapKey}|${subsetTag ?? 'canonical'}|${hash}`;
 
-  // Fast path: already registered with this exact buffer. Cheap to return
-  // before grabbing the in-flight slot.
-  const existing = registry.get(mapKey);
-  if (existing && existing.hash === hash) {
-    return existing.hash;
+  // Fast path: this exact (slot, subsetTag, buffer) already registered.
+  const slotEntries = registry.get(mapKey);
+  if (slotEntries) {
+    for (const entry of slotEntries) {
+      if (entry.hash === hash && entry.subsetTag === subsetTag) {
+        return entry.hash;
+      }
+    }
   }
 
-  // Coalesce concurrent same-key + same-buffer registrations onto a single
-  // promise. Without this, two callers would each build a Typeface and the
-  // second would orphan the first.
+  // Coalesce concurrent same-key + same-buffer + same-subset registrations.
   const pending = inFlight.get(inflightKey);
   if (pending) return pending;
 
   const work = (async (): Promise<string> => {
     try {
-      // Re-read existing inside the work fn — a different-buffer caller may
-      // have already torn down the previous entry between our outer read and
-      // this point. Always tear down what's currently in the map for `mapKey`
-      // if its hash doesn't match the buffer we're about to register.
       const current = registry.get(mapKey);
-      if (current && current.hash !== hash) {
-        teardown(current);
-        registry.delete(mapKey);
-      } else if (current && current.hash === hash) {
-        // Another in-flight call landed first.
-        return current.hash;
+      if (current) {
+        // Re-read inside the work fn. Two semantics depending on subsetTag:
+        //   - subsetTag UNSET (canonical): there can be only one canonical
+        //     per slot. Different-buffer canonical → tear down the old
+        //     canonical and re-register. Subset entries stay.
+        //   - subsetTag SET: append to the array as an additional subset.
+        //     If a subset with the same tag exists, replace it (different
+        //     buffer = font version bump).
+        if (subsetTag === undefined) {
+          const sameSubsetIdx = current.findIndex((e) => e.subsetTag === undefined);
+          if (sameSubsetIdx >= 0) {
+            const existing = current[sameSubsetIdx]!;
+            if (existing.hash === hash) return existing.hash;
+            teardown(existing);
+            current.splice(sameSubsetIdx, 1);
+          }
+        } else {
+          const sameSubsetIdx = current.findIndex((e) => e.subsetTag === subsetTag);
+          if (sameSubsetIdx >= 0) {
+            const existing = current[sameSubsetIdx]!;
+            if (existing.hash === hash) return existing.hash;
+            teardown(existing);
+            current.splice(sameSubsetIdx, 1);
+          }
+        }
       }
 
       const ck = await loadCanvasKit();
       const typeface = ck.Typeface.MakeTypefaceFromData(buffer);
       if (!typeface) {
         throw new Error(
-          `Failed to create Skia Typeface for font family "${family}" weight=${weight} italic=${italic} (MakeTypefaceFromData returned null)`,
+          `Failed to create Skia Typeface for font family "${family}" weight=${weight} italic=${italic}${subsetTag ? ` subset=${subsetTag}` : ''} (MakeTypefaceFromData returned null)`,
         );
       }
 
       let fontFace: FontFace;
       try {
-        fontFace = await registerBrowserFontFace(family, buffer, weight, italic);
+        fontFace = await registerBrowserFontFace(family, buffer, weight, italic, unicodeRange);
       } catch (e) {
-        // If the browser-side registration throws AFTER the Skia Typeface was
-        // created, the Typeface would otherwise leak (no registry entry ever
-        // owns it). Release the Skia handle before re-throwing.
         try {
           typeface.delete?.();
         } catch {
-          // Already deleted or stub without delete — non-fatal.
+          /* non-fatal */
         }
         throw e;
       }
 
-      registry.set(mapKey, {
+      const unicodeRanges = unicodeRange ? parseUnicodeRangeForRegistry(unicodeRange) : undefined;
+      const entry: RegisteredFont = {
         family,
         weight,
         italic,
@@ -183,7 +240,15 @@ export async function registerFont(
         typeface,
         fontFace,
         buffer,
-      });
+        subsetTag,
+        unicodeRanges,
+      };
+      const arr = registry.get(mapKey);
+      if (arr) {
+        arr.push(entry);
+      } else {
+        registry.set(mapKey, [entry]);
+      }
       markFirstFontReady();
       return hash;
     } finally {
@@ -200,15 +265,69 @@ export function getFontHash(
   weight: number = DEFAULT_WEIGHT,
   italic: boolean = DEFAULT_ITALIC,
 ): string | null {
-  return registry.get(keyOf(family, weight, italic))?.hash ?? null;
+  const entries = registry.get(keyOf(family, weight, italic));
+  if (!entries || entries.length === 0) return null;
+  // Prefer the canonical entry; fall back to the first subset.
+  return (entries.find((e) => e.subsetTag === undefined) ?? entries[0])?.hash ?? null;
 }
 
+/**
+ * Get every registered typeface for a slot (canonical + all subsets). Used
+ * by the shape pipeline to feed each subset's typeface into the Skia font
+ * provider so per-codepoint picking can pull from the right binary.
+ */
+export function getRegisteredAllSubsets(
+  family: string,
+  weight: number = DEFAULT_WEIGHT,
+  italic: boolean = DEFAULT_ITALIC,
+): readonly RegisteredFont[] {
+  return registry.get(keyOf(family, weight, italic)) ?? [];
+}
+
+/**
+ * Find the registered subset (within a slot) whose `unicodeRanges` cover
+ * `codepoint`. Canonical entries (no `unicodeRanges`) are considered to
+ * cover ALL codepoints and act as the final fallback. Returns null when
+ * the slot has no entries at all.
+ *
+ * Returned order of preference: subsets covering the codepoint first
+ * (lower-codepoint subsets like `latin` win when multiple match), then the
+ * canonical entry. Allows the shape pipeline to ALWAYS get a typeface back
+ * when the family is registered, even for uncovered codepoints.
+ */
+export function getCoveringFont(
+  family: string,
+  weight: number,
+  italic: boolean,
+  codepoint: number,
+): RegisteredFont | null {
+  const entries = registry.get(keyOf(family, weight, italic));
+  if (!entries || entries.length === 0) return null;
+  // Try subsets first — first match wins.
+  for (const entry of entries) {
+    if (!entry.unicodeRanges) continue;
+    for (const [start, end] of entry.unicodeRanges) {
+      if (codepoint >= start && codepoint <= end) return entry;
+    }
+  }
+  // No subset covers it → fall back to the canonical (full-coverage) entry.
+  return entries.find((e) => e.subsetTag === undefined) ?? entries[0] ?? null;
+}
+
+/**
+ * Returns the slot's CANONICAL entry — the bundled / unsubsetted typeface
+ * the bootstrap path registered. Subset entries are NOT returned here; use
+ * `getRegisteredAllSubsets` or `getCoveringFont` for the per-codepoint
+ * shape-pipeline use case.
+ */
 export function getRegistered(
   family: string,
   weight: number = DEFAULT_WEIGHT,
   italic: boolean = DEFAULT_ITALIC,
 ): RegisteredFont | null {
-  return registry.get(keyOf(family, weight, italic)) ?? null;
+  const entries = registry.get(keyOf(family, weight, italic));
+  if (!entries || entries.length === 0) return null;
+  return entries.find((e) => e.subsetTag === undefined) ?? entries[0] ?? null;
 }
 
 /**
@@ -232,8 +351,8 @@ export function getNearestRegistered(
   weight: number = DEFAULT_WEIGHT,
   italic: boolean = DEFAULT_ITALIC,
 ): RegisteredFont | null {
-  // Exact match first.
-  const exact = registry.get(keyOf(family, weight, italic));
+  // Exact match first (canonical entry of the slot, falling back to first subset).
+  const exact = getRegistered(family, weight, italic);
   if (exact) return exact;
 
   const sameSlant = getAllRegistered().filter((r) => r.family === family && r.italic === italic);
@@ -253,8 +372,18 @@ export function getNearestRegistered(
   return null;
 }
 
+/**
+ * Returns ALL registered entries across all slots — canonical and subset.
+ * Used by the shape pipeline to build the Skia font provider with every
+ * available typeface registered (so per-codepoint fallback resolves to
+ * the subset whose `unicodeRanges` cover the character).
+ */
 export function getAllRegistered(): readonly RegisteredFont[] {
-  return Array.from(registry.values());
+  const out: RegisteredFont[] = [];
+  for (const entries of registry.values()) {
+    for (const entry of entries) out.push(entry);
+  }
+  return out;
 }
 
 /**
@@ -263,8 +392,8 @@ export function getAllRegistered(): readonly RegisteredFont[] {
  * calls `typeface.delete()` to release the Skia handle, then clears the map.
  */
 export function clearFontRegistry(): void {
-  for (const entry of registry.values()) {
-    teardown(entry);
+  for (const entries of registry.values()) {
+    for (const entry of entries) teardown(entry);
   }
   registry.clear();
   // Drop any in-flight registration slots so a subsequent `registerFont` for
@@ -361,6 +490,7 @@ async function registerBrowserFontFace(
   buffer: ArrayBuffer,
   weight: number,
   italic: boolean,
+  unicodeRange?: string,
 ): Promise<FontFace> {
   // The browser API isn't available in every test environment — jsdom doesn't
   // implement FontFace by default. Fall back to a stub FontFace so the Skia
@@ -373,15 +503,46 @@ async function registerBrowserFontFace(
   }
   // The browser FontFace API supports per-(family, weight, style) descriptors
   // so DOM measurement can resolve the right face when CSS asks for a given
-  // weight. This mirrors what Skia does on the Typeface side and keeps the
-  // two engines in lockstep.
-  const fontFace = new FontFaceCtor(family, buffer, {
+  // weight. `unicodeRange` adds per-codepoint routing — when multiple
+  // subsets are registered under the same family, the browser picks the
+  // typeface whose declared range covers each rendered character. Without
+  // it, the browser uses the LAST registered face for everything, which
+  // means non-Latin chars would tofu after a Cyrillic subset arrives.
+  const descriptors: FontFaceDescriptors = {
     weight: String(weight),
     style: italic ? 'italic' : 'normal',
-  });
+  };
+  if (unicodeRange) descriptors.unicodeRange = unicodeRange;
+  const fontFace = new FontFaceCtor(family, buffer, descriptors);
   await fontFace.load();
   fonts.add(fontFace);
   return fontFace;
+}
+
+/**
+ * Parser local to the registry — returns the same shape `parseUnicodeRange`
+ * in `fonts/fontLoader.ts` produces, but lives here so the registry stays
+ * free of a circular import to the loader. (Both files share the same
+ * underlying CSS syntax; small duplication preferred over a dependency
+ * cycle.)
+ */
+function parseUnicodeRangeForRegistry(rangeText: string): readonly (readonly [number, number])[] {
+  const out: Array<readonly [number, number]> = [];
+  const pattern = /U\+([0-9A-Fa-f?]+)(?:-([0-9A-Fa-f?]+))?/g;
+  for (const m of rangeText.matchAll(pattern)) {
+    const startHex = m[1]!;
+    const endHex = m[2];
+    const start = parseInt(startHex.replace(/\?/g, '0'), 16);
+    const end = endHex
+      ? parseInt(endHex.replace(/\?/g, 'F'), 16)
+      : startHex.includes('?')
+        ? parseInt(startHex.replace(/\?/g, 'F'), 16)
+        : start;
+    if (Number.isFinite(start) && Number.isFinite(end) && end >= start) {
+      out.push([start, end] as const);
+    }
+  }
+  return out;
 }
 
 function makeStubFontFace(family: string): FontFace {
