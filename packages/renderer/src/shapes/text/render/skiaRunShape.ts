@@ -69,16 +69,12 @@ export async function shapeRunWithSkia(run: LayoutRun): Promise<ShapedRun> {
 
   let paragraph: Paragraph | null = null;
   try {
-    // `decoration*` fields are REQUIRED by CanvasKit's Embind wrapper — omitting
-    // them throws `TypeError: Missing field: "decoration"`. We render decorations
-    // (underline/strike) via a separate PIXI.Graphics overlay, so the shape pass
-    // uses `decoration: 0` (NoDecoration).
-    builder.pushStyle({
+    // `new ck.TextStyle({...})` fills out all optional fields with sensible
+    // defaults — required because the Embind wrapper complains about any
+    // undefined float/enum field at the wire boundary. A raw object literal
+    // throws `TypeError: Missing field: "<name>"` for the first missing one.
+    const textStyle = new ck.TextStyle({
       color: ck.parseColorString(run.color || '#000000'),
-      decoration: ck.NoDecoration,
-      decorationColor: ck.BLACK,
-      decorationStyle: ck.DecorationStyle.Solid,
-      decorationThickness: 1,
       fontFamilies: [run.fontFamily],
       fontSize: run.fontSize,
       fontStyle: {
@@ -87,6 +83,7 @@ export async function shapeRunWithSkia(run: LayoutRun): Promise<ShapedRun> {
       },
       letterSpacing: run.letterSpacing,
     });
+    builder.pushStyle(textStyle);
     builder.addText(run.text);
     builder.pop();
 
