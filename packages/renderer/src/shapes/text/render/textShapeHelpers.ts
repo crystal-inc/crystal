@@ -32,43 +32,47 @@ import { cssToRgba } from '@repo/paint';
  * few characters. Above the cap we accept some bilinear upscaling — the
  * alternative is rasterizing 1000+ px glyph tiles that fragment the atlas.
  */
+// Exponential-ladder snap shared by atlas bucketing + viewport-scale bucketing.
+// `LADDER_STEP = 1.25` keeps each bucket within sqrt(1.25) ≈ 11.8% of the
+// effective screen size — under the threshold where bilinear sampling
+// becomes visibly blurry. A coarser step would orphan more tiles per zoom
+// change; a finer step would re-rasterize more often.
 const LADDER_STEP = 1.25;
 const LADDER_LOG = Math.log(LADDER_STEP);
 const MAX_BUCKET_PX = 512;
-/**
- * Minimum rasterization size. Below ~8 px the CPU rasterizer has too few
- * pixels per glyph to produce clean anti-aliased outlines — stems thin out
- * and AA looks washed-out at extreme zoom-out. We always rasterize at
- * ≥ MIN_BUCKET_PX and let bilinear downsampling cover the gap when the
- * effective screen size falls below it. The downsample is ≤ 2× in the
- * common case (effective near 4 px → 8-px tile downsampled to 4 px), well
- * within bilinear's clean range — slight softening, no aliasing.
- */
+// Below ~8 px the CPU rasterizer has too few pixels per glyph for clean AA
+// — stems thin out and the result looks washed-out at extreme zoom-out.
+// Clamping at 8 keeps tile quality up; bilinear downsampling covers the
+// gap when effective screen size falls below it.
 const MIN_BUCKET_PX = 8;
+
+function snapToLadder(value: number): number {
+  return Math.pow(LADDER_STEP, Math.round(Math.log(value) / LADDER_LOG));
+}
 
 export function sizeBucketFor(fontSizePx: number, viewportScale = 1): number {
   const effective = Math.max(1, fontSizePx * viewportScale);
   if (effective >= MAX_BUCKET_PX) return MAX_BUCKET_PX;
-  // Round to the nearest ladder rung in LOG space (= geometric-mean snapping
-  // in linear space). Then round the rung's value to whole pixels because
-  // the rasterizer measures in integer pixels.
-  const exp = Math.round(Math.log(effective) / LADDER_LOG);
-  return Math.max(MIN_BUCKET_PX, Math.round(Math.pow(LADDER_STEP, exp)));
+  // Snap to ladder, round to whole pixels (rasterizer takes integers), then
+  // clamp on BOTH ends — the snap can land slightly above 512 near the cap
+  // (e.g. 1.25^28 = 652 rounds to 652) and would otherwise silently exceed
+  // the documented atlas pressure budget.
+  const snapped = Math.round(snapToLadder(effective));
+  return Math.min(MAX_BUCKET_PX, Math.max(MIN_BUCKET_PX, snapped));
 }
 
 /**
  * Snap a raw viewport scale to the same exponential ladder used for
- * glyph-size buckets. The result is a stable identifier for "what bucket
- * tier of zoom we're in" — used by TextShape to detect when the user has
- * crossed a ladder threshold and the atlas tiles need re-rasterization.
+ * glyph-size buckets. Used by TextShape to detect when the user has crossed
+ * a ladder threshold and atlas tiles need re-rasterization. Smooth pinch-
+ * zoom inside one bucket stays unchanged → no recompute, cache stays warm.
  *
- * Returns the snapped scale factor itself (not an integer index) so the
- * comparison in `syncText` is direct: `current === previous` means the
- * effective bucket for every glyph is unchanged → no recompute needed.
+ * Returns 0 only for non-positive input (defensive — the engine shouldn't
+ * ever feed us a zero scale, but resize-during-init can transiently).
  */
 export function viewportScaleBucketFor(viewportScale: number): number {
   if (viewportScale <= 0) return 0;
-  return Math.pow(LADDER_STEP, Math.round(Math.log(viewportScale) / LADDER_LOG));
+  return snapToLadder(viewportScale);
 }
 
 /**
