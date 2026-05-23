@@ -312,7 +312,12 @@ export class TextAtlasService implements EngineSystem {
     }
     try {
       this.ck = await this.ckPending;
-      this.rasterizer = new SkiaRasterizer(this.ck);
+      // Two concurrent `ensureCanvasKit` callers both await the same
+      // `ckPending` promise and both fall through here; guard so the second
+      // doesn't orphan the first rasterizer.
+      if (!this.rasterizer) {
+        this.rasterizer = new SkiaRasterizer(this.ck);
+      }
     } catch (err) {
       this.ckPending = null;
       throw err;
