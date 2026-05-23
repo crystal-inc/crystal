@@ -96,12 +96,23 @@ const DEFAULT_TEXT_FETCHER: (url: string) => Promise<string> = async (url) => {
   return res.text();
 };
 
-// Matches a `url(...)` declaration (quoted or unquoted) inside CSS.
-const CSS_URL_PATTERN = /url\(\s*['"]?([^'")]+)['"]?\s*\)/;
+// Matches a `url(...)` declaration. Three quote modes captured separately so
+// an asymmetric naive `['"]?([^'")]+)['"]?` regex doesn't accept mismatched
+// quotes (e.g. `url("foo'bar")` would truncate at the apostrophe). Empty
+// `url()` returns nothing matched.
+const CSS_URL_PATTERN = /url\(\s*(?:'([^']+)'|"([^"]+)"|([^)\s'"]+))\s*\)/;
 // Matches a unicode-range declaration; captures one or more `U+XXXX[-YYYY]`
 // fragments via the global flag in the caller's matchAll.
-const CSS_RANGE_PATTERN = /unicode-range:\s*([^;]+)/;
+const CSS_RANGE_PATTERN = /unicode-range\s*:\s*([^;]+)/;
 const CODEPOINT_PATTERN = /U\+([0-9A-Fa-f]+)/g;
+// Strip CSS comments before parsing so a commented-out `@font-face` block or
+// a comment containing `unicode-range:` doesn't confuse the block walker.
+const CSS_COMMENT_PATTERN = /\/\*[\s\S]*?\*\//g;
+
+function urlFromMatch(match: RegExpMatchArray | null): string | undefined {
+  if (!match) return undefined;
+  return match[1] ?? match[2] ?? match[3];
+}
 
 /**
  * Pick the `src: url(...)` from a Google Fonts CSS response that COVERS basic
@@ -126,23 +137,26 @@ const CODEPOINT_PATTERN = /U\+([0-9A-Fa-f]+)/g;
  * path covers ~95% of designer text.
  */
 function extractFirstUrl(css: string, sourceUrl: string): string {
+  // Strip comments first — a `/* @font-face { ... } */` block would otherwise
+  // fool the block walker. CSS comments don't nest, so the lazy match is safe.
+  const stripped = css.replace(CSS_COMMENT_PATTERN, '');
   // Split on `@font-face` to get one block per declaration. The leading
-  // section before the first `@font-face` (usually a comment) is discarded.
-  const blocks = css.split('@font-face').slice(1);
+  // section before the first `@font-face` is discarded.
+  const blocks = stripped.split('@font-face').slice(1);
   let bestUrl: string | null = null;
   let bestStart = Number.POSITIVE_INFINITY;
 
   for (const block of blocks) {
-    const urlMatch = block.match(CSS_URL_PATTERN);
-    if (!urlMatch || !urlMatch[1]) continue;
+    const url = urlFromMatch(block.match(CSS_URL_PATTERN));
+    if (!url) continue;
     const rangeMatch = block.match(CSS_RANGE_PATTERN);
     if (!rangeMatch) {
       // Unsubsetted face — claims full coverage. Treat as the winner.
-      return urlMatch[1];
+      return url;
     }
-    let blockMinStart = Number.POSITIVE_INFINITY;
     const rangeText = rangeMatch[1];
     if (!rangeText) continue;
+    let blockMinStart = Number.POSITIVE_INFINITY;
     const codepoints = rangeText.matchAll(CODEPOINT_PATTERN);
     for (const codepointMatch of codepoints) {
       const start = parseInt(codepointMatch[1]!, 16);
@@ -150,18 +164,18 @@ function extractFirstUrl(css: string, sourceUrl: string): string {
     }
     if (blockMinStart < bestStart) {
       bestStart = blockMinStart;
-      bestUrl = urlMatch[1];
+      bestUrl = url;
     }
   }
 
   if (bestUrl !== null) return bestUrl;
 
   // No @font-face blocks parsed cleanly — fall back to the first raw url().
-  const fallback = css.match(CSS_URL_PATTERN);
-  if (!fallback || !fallback[1]) {
+  const fallback = urlFromMatch(stripped.match(CSS_URL_PATTERN));
+  if (!fallback) {
     throw new Error(`CSS at ${sourceUrl} contained no src: url(...) declaration`);
   }
-  return fallback[1];
+  return fallback;
 }
 
 const DEFAULT_WEIGHT = 400;
