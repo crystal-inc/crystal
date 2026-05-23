@@ -61,7 +61,7 @@ export { BaseShape, clearPatternCache } from './shapes/BaseShape';
 export { RectShape } from './shapes/RectShape';
 export { EllipseShape } from './shapes/EllipseShape';
 export { FrameShape } from './shapes/FrameShape';
-export { TextShape } from './shapes/text/TextShape';
+export { TextShape } from './shapes/text/render/textShape';
 export { TextAtlasService } from './shapes/text/render/TextAtlasService';
 export {
   registerFont,
