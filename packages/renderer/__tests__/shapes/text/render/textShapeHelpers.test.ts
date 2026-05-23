@@ -16,10 +16,16 @@ describe('sizeBucketFor', () => {
     expect(sizeBucketFor(40)).toBe(44);
   });
 
-  it('clamps to 1 below the minimum', () => {
-    expect(sizeBucketFor(0)).toBe(1);
-    expect(sizeBucketFor(-3)).toBe(1);
-    expect(sizeBucketFor(0.4)).toBe(1);
+  it('clamps to MIN_BUCKET_PX (8) so the rasterizer always has enough pixels for clean AA', () => {
+    // At zoom-out where effective size drops below the rasterizer's clean-AA
+    // threshold, hold the tile at 8 px and let bilinear downsampling cover
+    // the gap. Without this clamp, glyphs at small effective sizes thin
+    // out and the AA washes the strokes.
+    expect(sizeBucketFor(0)).toBe(8);
+    expect(sizeBucketFor(-3)).toBe(8);
+    expect(sizeBucketFor(0.4)).toBe(8);
+    expect(sizeBucketFor(16, 0.3)).toBe(8);  // effective 4.8 → clamped
+    expect(sizeBucketFor(16, 0.5)).toBe(8);  // effective 8 → at clamp
   });
 
   it('caps at 512 above the maximum so extreme zooms cannot blow the atlas', () => {
@@ -37,16 +43,23 @@ describe('sizeBucketFor', () => {
     expect(bucket8x).toBeLessThanOrEqual(144);
   });
 
-  it('worst-case bucket-vs-effective ratio stays under 14% — quality guarantee', () => {
+  it('worst-case bucket-vs-effective ratio stays under 14% in the sharp-1:1 range', () => {
     // Theoretical bound is sqrt(1.25) ≈ 1.118 in pure log space; rounding
     // bucket to whole pixels adds a small extra error. 14% caps the
-    // visible blur from bilinear sampling.
+    // visible blur from bilinear sampling. Excludes the MIN_BUCKET clamp
+    // range (effective < 8 px) where we INTENTIONALLY oversample for
+    // small-text AA quality.
     for (let logical = 8; logical <= 200; logical += 7) {
       for (let scale = 0.5; scale <= 8; scale *= 1.3) {
         const effective = logical * scale;
         const bucket = sizeBucketFor(logical, scale);
         if (effective >= 512) {
           expect(bucket).toBe(512);
+          continue;
+        }
+        if (effective < 8) {
+          // Clamped to MIN_BUCKET — texture is oversized vs screen, OK.
+          expect(bucket).toBe(8);
           continue;
         }
         const ratio = Math.max(bucket / effective, effective / bucket);
