@@ -63,13 +63,19 @@ src/
 │   └── helpers/                — SizeLabel and draw helpers
 ├── shapes/                     — per-node-type display object builders
 │   ├── BaseShape.ts            — template-method base (applyTransform, drawFills, drawStrokes, effects)
-│   ├── RectShape.ts, EllipseShape.ts, FrameShape.ts, TextShape.ts,
+│   ├── RectShape.ts, EllipseShape.ts, FrameShape.ts,
 │   ├── LineShape.ts, ArrowShape.ts, ImageShape.ts, PathShape.ts, SliceShape.ts
 │   ├── SectionShape.ts         — plain rect + container label; no clip mask, honors stroke inset
 │   ├── ShapeFactory.ts         — nodeType → constructor registry
-│   ├── text/                   — layout pipeline (layout + layoutInternals/, wrap, truncate,
-│   │                             align, measure, caretPosition, selectionRects, fontString, …)
-│   ├── TextMeasurer.ts, textAlign.ts, applyEffects.ts, helpers.ts
+│   ├── applyEffects.ts, helpers.ts
+│   └── text/                   — text subsystem (layout + Skia shaping + atlas + mesh)
+│       ├── layout.ts, layoutInternals/, wrap.ts, truncate.ts, align.ts,
+│       │                         verticalAlign.ts, measure.ts, listRendering.ts
+│       ├── caretPosition.ts, selectionRects.ts, hitTest.ts, fontString.ts,
+│       │                         graphemeBoundaries.ts, logicalToPhysical.ts, types.ts
+│       ├── canvaskit/          — lazy CanvasKit (Skia) loader + paragraph builder + font registry
+│       ├── atlas/              — GlyphAtlas + AtlasPage (shelf-pack) + SkiaRasterizer
+│       └── render/             — TextShape, TextAtlasService, custom Mesh + GLSL ES 3.00 shader, skiaRunShape
 ├── traits/                     — reusable shape mixins
 │   ├── ClipRegion.ts           — child container + mask for clipContent frames
 │   ├── ImageLoader.ts          — async texture loading
@@ -264,21 +270,36 @@ Frame, section, and component-set nodes show a text label above their bounding b
 
 Hit-testing (`SelectionHandler` and `NodeDragInteraction` when picking the grabbed node) and marquee selection (`MarqueeInteraction`) use `getNodeVisualBounds` from `@repo/engine/geometry` instead of the raw transform bounds. `getNodeVisualBounds` extends world bounds by the node's stroke outset (`getNodeStrokeOutset`), so a node with a thick `outside` stroke is hittable across its full painted extent. Drop-target detection (`findDropTargetContainer`) still uses raw transform bounds — the dragged rectangle is the node's transform box, matching the snapping/alignment math.
 
-## Text layout (`shapes/text/`)
+## Text rendering (`shapes/text/`)
 
-The text layout pipeline turns a `Y.XmlFragment` into a sequence of laid-out lines + runs. Entry point is `layoutTextDoc(fragment, options)` in `shapes/text/layout.ts` — a thin orchestrator that delegates to the `layoutInternals/` modules: `collectParagraphs` (PM round-trip + block extraction), `computeListInfo` (bullet/number prefixes), and `extractRuns` (mark-derived `LayoutRun`s). The result then flows through `wrap.ts` → `align.ts` → `truncate.ts` → `verticalAlign.ts`.
+Text rendering is a five-stage pipeline. Layout stays as the authority for wrap/align/truncate/list-prefix decisions; everything below is responsible for turning those laid-out runs into GPU draws via a shared glyph atlas — `new PIXI.Text` is no longer used to render text-node glyphs.
 
-Each `LayoutRun` and `LayoutLine` carries `pmStart` / `pmEnd` — the ProseMirror document positions of the underlying text — so the editing overlay can translate between layout geometry and PM positions without re-walking the doc. `pmStart === pmEnd` on empty paragraph lines marks the caret slot inside the empty block.
+1. **Layout** — `layoutTextDoc(fragment, options)` in `shapes/text/layout.ts` is the unchanged entry point. It orchestrates the `layoutInternals/` modules (`collectParagraphs` → `computeListInfo` → `extractRuns`) and the result flows through `wrap.ts` → `align.ts` → `truncate.ts` → `verticalAlign.ts`. Output is a `LayoutResult` of lines + runs, each carrying `pmStart` / `pmEnd` so editor overlays can map PM positions to geometry without re-walking the doc.
+2. **Skia shaping** — `canvaskit/paragraphBuilder.ts` builds a `SkiaParagraph` per text node via CanvasKit; `render/skiaRunShape.ts` walks the paragraph and emits per-run glyph IDs + per-glyph advances. CanvasKit (~3MB WASM) is loaded lazily by `canvaskit/loader.ts` on first text-edit need and shared across the process. `canvaskit/fontRegistry.ts` keys typefaces by `(family, weight, italic)` with CSS-spec fallback so a missing weight/style resolves to the closest registered match instead of dropping to Skia's default.
+3. **CPU rasterization** — `atlas/rasterizer.ts` (`SkiaRasterizer`) renders one glyph at a time into a tightly packed pixel buffer. Variable-font axes are wired here: the `wght` axis (and any future `ital` / `slnt`) is applied per glyph via `typeface.setVariations(...)`, so Bold runs really render with the variable Bold instance rather than synthetic bolding.
+4. **Glyph atlas** — `atlas/atlas.ts` (`GlyphAtlas`) manages up to 8 pages of 2048×2048 R8 (with a parallel RGBA8 set reserved for COLRv1 emoji once colour-glyph rasterization is wired). Pages pack via shelf-pack and an LRU sweep evicts bins untouched for 600 frames before allocating a new page. `render/TextAtlasService.ts` is the engine system that owns the actual GPU `TextureSource`s and uploads new bins via raw WebGL2 `gl.texSubImage2D` — PixiJS v8 has no first-class subregion upload, so the service goes around it.
+5. **GPU draw** — `render/mesh.ts` builds one `PIXI.Mesh` per (text node, atlas page) pairing: a quad per glyph with `(x, y, u, v, color)` per vertex. The mesh uses a custom GLSL ES 3.00 program from `render/shader.ts` that samples the R8 atlas as alpha coverage and multiplies by the per-vertex sRGB colour. Multi-page text nodes (overflowing the active page) split into one mesh per page.
 
-`shapes/text/fontString.ts` exports `buildCanvasFontString(run)` — italic-aware CSS font shorthand (`style weight size family`) shared by `wrap.ts` (measurement during layout) and `truncate.ts` (ellipsis-fit measurement). Both must produce identical strings or the truncation position drifts from the laid-out glyphs.
+Non-glyph overlays still go through legacy PixiJS primitives because they're cheap and outside the atlas's responsibility: text decorations (`underline`, `strike`, `underline-strike`) draw via `PIXI.Graphics`, and list prefixes (bullets, numbers) draw via a small `PIXI.Text` per line. Both render in the same container as the glyph meshes so z-order and effects stay consistent.
 
-Two pure mappers in the same folder translate PM positions to node-local geometry. Both take an options object and return **logical-axis** coordinates (the caller composes writing-mode → physical rotation when emitting to the DOM/canvas):
+### Layout-snapshot contract
 
-- `caretPosition.ts` — `mapPMPosToLayout({ pmPos, layout, containerInlineSize, storedMarks }) → CaretPosition` where `CaretPosition = { line, inlineStart, blockStart, blockSize, fontSize, color }`. `containerInlineSize` is the **text node's box width** (e.g. `transform.width`) — used by the same `lineStartX(line, boxWidth)` the renderer uses, so alignment offsets (center / right / future RTL) line up with the painted glyphs. Caret height/color follow the editor convention "following char on the same line → preceding char → `storedMarks` → defaults". Leading-position rule: at a boundary `pmPos === lines[i+1].pmStart`, the caret lands on the NEXT line (`lines[i+1]`) so the leading edge of the next line owns the boundary position. Pinned by `caretPosition.test.ts`.
-- `selectionRects.ts` — `buildSelectionRects({ from, to, layout, containerInlineSize, flowExtension? }) → SelectionRect[]` returns one rectangle per visible line touched, clipped to glyph bounds. Each `SelectionRect` is `{ inlineStart, blockStart, inlineSize, blockSize, isEmptyMarker }`. `containerInlineSize` is the text node's box width (same semantics as `mapPMPosToLayout`); `flowExtension` (defaults to `true`) extends non-last lines to the container's inline-end so wrapped selections paint to the edge. Empty lines inside the selected range get a thin marker rect (`isEmptyMarker: true`) so the highlight is still visible.
-- `hitTest.ts` — `screenPosToPMPos({ screenX, screenY, layout, hostRect, scale, containerInlineSize }) → number` is the inverse: a click in screen-space to a PM position. `containerInlineSize` must be the same box width passed to the mappers above so the helpers agree on where each line starts on the inline axis.
+`TextShape.getLayoutSnapshot()` returns the raw `LayoutResult` (`{ layout, fragment, … }`) — same shape it returned before the cutover. Editor overlays (`TextEditOverlayRenderer`, `mapPMPosToLayout`, `screenPosToPMPos`) consume the snapshot unchanged, so caret / selection / hit-testing code never had to know the rendering pipeline changed.
 
-`TextShape.getLayoutSnapshot()` exposes the current `{ layout, fragment, … }` for plugins that need to read laid-out geometry without holding a reference to the `TextShape` class.
+### Helpers (unchanged across the cutover)
+
+Two pure mappers translate PM positions to node-local geometry. Both take an options object and return **logical-axis** coordinates (the caller composes writing-mode → physical rotation):
+
+- `caretPosition.ts` — `mapPMPosToLayout({ pmPos, layout, containerInlineSize, storedMarks }) → CaretPosition` where `CaretPosition = { line, inlineStart, blockStart, blockSize, fontSize, color }`. `containerInlineSize` is the **text node's box width** (e.g. `transform.width`) — used by the same `lineStartX(line, boxWidth)` the renderer uses, so alignment offsets (center / right / future RTL) line up with the painted glyphs. Caret height/color follow the editor convention "following char on the same line → preceding char → `storedMarks` → defaults". Leading-position rule: at a boundary `pmPos === lines[i+1].pmStart`, the caret lands on the NEXT line (`lines[i+1]`) so the leading edge of the next line owns the boundary position.
+- `selectionRects.ts` — `buildSelectionRects({ from, to, layout, containerInlineSize, flowExtension? }) → SelectionRect[]` returns one rectangle per visible line touched, clipped to glyph bounds. `flowExtension` (defaults to `true`) extends non-last lines to the container's inline-end so wrapped selections paint to the edge. Empty lines inside the selected range get a thin marker rect (`isEmptyMarker: true`).
+- `hitTest.ts` — `screenPosToPMPos({ screenX, screenY, layout, hostRect, scale, containerInlineSize }) → number` is the inverse: a click in screen-space to a PM position. `containerInlineSize` must be the same box width passed to the mappers above.
+
+`shapes/text/fontString.ts` exports `buildCanvasFontString(run)` — italic-aware CSS font shorthand (`style weight size family`) used by `wrap.ts` (layout measurement) and `truncate.ts` (ellipsis-fit measurement). Both must produce identical strings or truncation drifts from the laid-out glyphs.
+
+### Known v1 limitations
+
+- **COLRv1 color emoji** — the atlas has an `RGBA8` page set reserved for color glyphs and the rasterizer detects them, but the runtime fall-through to the colour path is not yet wired; today such glyphs render with alpha coverage only.
+- **Decoration sub-marks** — only the four `textDecoration` states (`none`/`underline`/`strike`/`underline-strike`) are drawn. The richer dashed/wavy sub-marks from the engine schema are not yet rendered.
 
 ## Text-edit overlay
 
