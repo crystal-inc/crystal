@@ -71,6 +71,15 @@ export {
   registerFont,
   type RegisterFontOptions,
 } from './shapes/text/canvaskit/fontRegistry';
+
+/**
+ * Eagerly start fetching the CanvasKit WASM. Apps that know they'll render
+ * text should call this at workspace mount to overlap the ~500ms-2s WASM
+ * fetch with font fetches + initial render — without it, CanvasKit only
+ * starts loading inside the first `registerFont`, serializing the two
+ * downloads.
+ */
+export { loadCanvasKit as preloadCanvasKit } from './shapes/text/canvaskit/loader';
 export { LineShape } from './shapes/LineShape';
 export { ArrowShape } from './shapes/ArrowShape';
 export { ImageShape } from './shapes/ImageShape';

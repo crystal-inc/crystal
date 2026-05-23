@@ -1,4 +1,4 @@
-import { registerFont } from '@repo/renderer';
+import { registerFont, preloadCanvasKit } from '@repo/renderer';
 
 // Vite `?url` imports turn the bundled binary into a fetchable URL the browser
 // can `fetch().arrayBuffer()`. The TTFs ship under `apps/web/src/assets/
@@ -47,16 +47,32 @@ let bootstrapped: Promise<void> | null = null;
  * rasterizer instantiates the requested weight via `Font.setVariations({
  * wght })`, and the atlas keys distinct weights into distinct tiles so 400
  * and 700 produce visually distinct glyphs from the same source TTF.
+ *
+ * The first thing we do is kick off `preloadCanvasKit()` so the ~3MB WASM
+ * fetch runs in parallel with the font fetches. Without this kick, the WASM
+ * download only starts inside the first `registerFont` (which awaits
+ * `loadCanvasKit` internally) AFTER the first font arrives — serializing
+ * the two largest downloads on workspace open and stretching invisible-text
+ * time to font-fetch + WASM-fetch instead of max(font-fetch, WASM-fetch).
  */
 export function bootstrapCanvasKitFonts(): Promise<void> {
   if (bootstrapped) return bootstrapped;
   bootstrapped = (async () => {
+    // Kick off the ~3MB WASM fetch in parallel with the font fetches.
+    // `loadCanvasKit` is idempotent — the `registerFont` calls below share
+    // this same in-flight promise instead of starting a fresh fetch.
+    const ckPromise = preloadCanvasKit();
     await Promise.all(
       FONTS.map(async (f) => {
         const buf = await fetch(f.url).then((res) => res.arrayBuffer());
         await registerFont(f.family, buf, { weight: f.weight, italic: f.italic });
       }),
     );
+    // Belt-and-braces: ensure CanvasKit is fully ready before we resolve.
+    // `registerFont` already awaits it internally, but if FONTS is ever
+    // empty (or a future caller observes `bootstrapped` resolution to gate
+    // CK-dependent work), this guarantees the WASM is live.
+    await ckPromise;
   })();
   return bootstrapped;
 }
