@@ -512,6 +512,9 @@ export class TextShape extends BaseShape {
     // (mostly relevant after a destroy/recreate cycle).
     const remaining = this.textContainer.removeChildren();
     for (const child of remaining) {
+      // `destroyAllSprites` may have already destroyed any tracked sprites that
+      // were still attached; skip them to avoid PIXI v8's double-destroy throw.
+      if (child.destroyed) continue;
       try {
         child.destroy();
       } catch {
