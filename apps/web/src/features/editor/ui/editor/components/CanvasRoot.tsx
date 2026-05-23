@@ -15,10 +15,16 @@ export function EditorCanvasRoot({ children }: { children?: ReactNode }) {
     loadGoogleFont('Inter', [100, 200, 300, 400, 500, 600, 700, 800, 900]);
     // Register the bundled Inter TTF with CanvasKit + the browser FontFace
     // API. The engine's TextShape requires a registered Skia typeface before
-    // any glyph rasterizes — fire-and-forget here is safe because the first
-    // `recompute()` retries until the registry has an entry (see TextShape's
-    // recompute error handling).
-    void bootstrapCanvasKitFonts();
+    // any glyph rasterizes — TextShape skips runs whose family isn't yet
+    // registered and the next recompute picks up the now-registered face.
+    // `.catch()` so a transient bootstrap failure (e.g. network glitch on
+    // the bundled TTF) doesn't surface as an unhandled rejection. The
+    // bootstrap function itself resets its memoized promise on failure so
+    // a future caller can retry — for now we just log; UI-level retry is
+    // a follow-up if user reports come in.
+    bootstrapCanvasKitFonts().catch((err) => {
+      console.error('[EditorCanvasRoot] CanvasKit font bootstrap failed:', err);
+    });
   });
 
   // Engine lifecycle + preview consumer + viewport-size tracking. All

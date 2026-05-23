@@ -52,7 +52,9 @@ let bootstrapped: Promise<void> | null = null;
  * binaries are fetched and registered exactly once per page lifetime. Must
  * resolve before any text node tries to paint; the engine's first
  * `TextShape.recompute()` calls `getNearestRegistered('Inter', weight, italic)`
- * which throws unless the registry has an entry for the family.
+ * which RETURNS NULL when the registry has no entry for the family. Null
+ * triggers the skip-this-run path (the run renders blank); the next
+ * recompute after bootstrap completes picks up the now-registered face.
  *
  * With variable fonts, one TTF per slant covers the full weight range. The
  * rasterizer instantiates the requested weight via `Font.setVariations({
@@ -73,17 +75,26 @@ export function bootstrapCanvasKitFonts(): Promise<void> {
     // `loadCanvasKit` is idempotent — the `registerFont` calls below share
     // this same in-flight promise instead of starting a fresh fetch.
     const ckPromise = preloadCanvasKit();
-    await Promise.all(
-      FONTS.map(async (f) => {
-        const buf = await fetch(f.url).then((res) => res.arrayBuffer());
-        await registerFont(f.family, buf, { weight: f.weight, italic: f.italic });
-      }),
-    );
-    // Belt-and-braces: ensure CanvasKit is fully ready before we resolve.
-    // `registerFont` already awaits it internally, but if FONTS is ever
-    // empty (or a future caller observes `bootstrapped` resolution to gate
-    // CK-dependent work), this guarantees the WASM is live.
-    await ckPromise;
+    try {
+      await Promise.all(
+        FONTS.map(async (f) => {
+          const buf = await fetch(f.url).then((res) => res.arrayBuffer());
+          await registerFont(f.family, buf, { weight: f.weight, italic: f.italic });
+        }),
+      );
+      // Belt-and-braces: ensure CanvasKit is fully ready before we resolve.
+      // `registerFont` already awaits it internally, but if FONTS is ever
+      // empty (or a future caller observes `bootstrapped` resolution to gate
+      // CK-dependent work), this guarantees the WASM is live.
+      await ckPromise;
+    } catch (err) {
+      // Reset so a subsequent call can retry — without this, a transient
+      // network failure permanently breaks text rendering until reload.
+      // Re-throw so callers observing the promise see the failure.
+      bootstrapped = null;
+      console.error('[bootstrapCanvasKitFonts] bundled font registration failed:', err);
+      throw err;
+    }
   })();
   return bootstrapped;
 }
