@@ -477,6 +477,15 @@ export class TextShape extends BaseShape {
       let runX = lineRect.x;
       for (let i = 0; i < line.runs.length; i++) {
         const run = line.runs[i]!;
+        const italic = run.fontStyle === 'italic';
+        const entry = getNearestRegistered(run.fontFamily, run.fontWeight, italic);
+        if (!entry) {
+          // Font not registered yet — glyphs are skipped in `buildSprites`. Skip
+          // decoration too to avoid floating underlines with no text above them.
+          runX += run.inlineSize;
+          if (i < line.runs.length - 1) runX += slackPerGap;
+          continue;
+        }
         if (run.textDecoration === 'underline' || run.textDecoration === 'underline-strike') {
           drawDecoration(container, run, runX, lineY, 'underline');
         }
