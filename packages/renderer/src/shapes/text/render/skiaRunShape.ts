@@ -1,0 +1,132 @@
+/**
+ * Single-run text shaper using CanvasKit's ParagraphBuilder.
+ *
+ * The engine-side `layoutTextDoc` is the authority for line/run geometry
+ * (wrapping, alignment, truncation, list prefixes, paragraph attrs). Skia is
+ * used only as a glyph-resolver + per-glyph advance source:
+ *
+ *  - Walk each `LayoutRun` in the laid-out result.
+ *  - Re-shape that run's `text` through a single-line ParagraphBuilder
+ *    (effectively infinite width, no wrap).
+ *  - Extract `glyphIds[]` + `advancesX[]` + `advancesY[]` from the resulting
+ *    shaped run(s) and concatenate them.
+ *
+ * The cumulative `inlineSize` from these advances may diverge from
+ * `LayoutRun.inlineSize` (different measurement backend) — but only by
+ * sub-millipixel amounts at typical sizes. Position is computed from
+ * `LayoutRun.inlineSize` at line-emit time; the per-glyph advances are only
+ * used to step the cursor within a run.
+ */
+import type {
+  FontWeight,
+  FontWeightEnumValues,
+  Paragraph,
+  ParagraphBuilder,
+} from 'canvaskit-wasm';
+import { loadCanvasKit } from '../canvaskit/loader';
+import { getAllRegistered } from '../canvaskit/fontRegistry';
+import type { LayoutRun } from '../types';
+
+export interface ShapedRun {
+  glyphIds: readonly number[];
+  advancesX: readonly number[];
+  advancesY: readonly number[];
+}
+
+const LARGE_WIDTH = 1e7;
+
+/**
+ * Shape a single `LayoutRun.text` through CanvasKit and return per-glyph IDs
+ * + advances. Empty text returns an empty result. The returned arrays share
+ * the same length (one per glyph — may be fewer than `text.length` due to
+ * ligatures / clustered marks).
+ */
+export async function shapeRunWithSkia(run: LayoutRun): Promise<ShapedRun> {
+  if (!run.text) {
+    return { glyphIds: [], advancesX: [], advancesY: [] };
+  }
+
+  const ck = await loadCanvasKit();
+
+  // Build a per-call font provider sourced from the shared registry. Cheap
+  // to create — empty TypefaceFontProvider + N registerFont calls. We do
+  // NOT pre-cache the provider on the module: typefaces age out of the
+  // registry on font-binary swap, and a stale provider would render with
+  // an outdated outline.
+  const fontProvider = ck.TypefaceFontProvider.Make();
+  for (const entry of getAllRegistered()) {
+    fontProvider.registerFont(entry.buffer, entry.family);
+  }
+
+  const paragraphStyle = new ck.ParagraphStyle({
+    textStyle: { color: ck.BLACK, fontSize: run.fontSize },
+  });
+
+  const builder: ParagraphBuilder = ck.ParagraphBuilder.MakeFromFontProvider(
+    paragraphStyle,
+    fontProvider,
+  );
+
+  let paragraph: Paragraph | null = null;
+  try {
+    builder.pushStyle({
+      color: ck.parseColorString(run.color || '#000000'),
+      fontFamilies: [run.fontFamily],
+      fontSize: run.fontSize,
+      fontStyle: {
+        weight: weightToSkia(ck.FontWeight, run.fontWeight),
+        slant: run.fontStyle === 'italic' ? ck.FontSlant.Italic : ck.FontSlant.Upright,
+      },
+      letterSpacing: run.letterSpacing,
+    });
+    builder.addText(run.text);
+    builder.pop();
+
+    paragraph = builder.build();
+    paragraph.layout(LARGE_WIDTH);
+
+    const shaped = paragraph.getShapedLines();
+    const glyphIds: number[] = [];
+    const advancesX: number[] = [];
+    const advancesY: number[] = [];
+
+    for (const line of shaped) {
+      for (const skRun of line.runs) {
+        const glyphs = Array.from(skRun.glyphs);
+        const positions = skRun.positions;
+        for (let g = 0; g < glyphs.length; g++) {
+          const x0 = positions[g * 2] ?? 0;
+          const y0 = positions[g * 2 + 1] ?? 0;
+          const x1 = positions[(g + 1) * 2] ?? x0;
+          const y1 = positions[(g + 1) * 2 + 1] ?? y0;
+          glyphIds.push(glyphs[g]!);
+          advancesX.push(x1 - x0);
+          advancesY.push(y1 - y0);
+        }
+      }
+    }
+
+    return { glyphIds, advancesX, advancesY };
+  } finally {
+    paragraph?.delete?.();
+    builder.delete?.();
+    fontProvider.delete?.();
+  }
+}
+
+/**
+ * Numeric CSS weight (100..900) → Skia `FontWeight` enum slot. Same mapping
+ * the paragraph builder uses.
+ */
+function weightToSkia(fw: FontWeightEnumValues, weight: number): FontWeight {
+  if (weight <= 100) return fw.Thin;
+  if (weight <= 200) return fw.ExtraLight;
+  if (weight <= 300) return fw.Light;
+  if (weight <= 400) return fw.Normal;
+  if (weight <= 500) return fw.Medium;
+  if (weight <= 600) return fw.SemiBold;
+  if (weight <= 700) return fw.Bold;
+  if (weight <= 800) return fw.ExtraBold;
+  if (weight <= 900) return fw.Black;
+  return fw.ExtraBlack;
+}

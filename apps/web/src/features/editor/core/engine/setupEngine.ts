@@ -2,6 +2,7 @@ import {
   CanvasEngine,
   ViewportManager,
   CursorManager,
+  TextAtlasService,
   NavigationHandler,
   CreationHandler,
   ClipboardHandler,
@@ -47,6 +48,10 @@ export function createEngine(): CanvasEngine {
   engine.systems.register(new AutoLayoutSystem());
   engine.systems.register(new TextAutoResizeSystem());
   engine.systems.register(new ComponentSetResizer());
+  // Glyph atlas service — owns the shared GPU atlas + CanvasKit
+  // rasterizer. CanvasKit WASM lazy-loads on the first text node's mount,
+  // so engines that never render text never pay the load cost.
+  engine.systems.register(new TextAtlasService());
 
   // Shape factory
   const shapeFactory = new ShapeFactory();

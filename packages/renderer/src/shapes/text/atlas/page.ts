@@ -1,3 +1,9 @@
+// eslint-disable-next-line @typescript-eslint/triple-slash-reference
+/// <reference path="./shelf-pack.d.ts" />
+// `@mapbox/shelf-pack` ships no TypeScript declarations. The co-located
+// ambient `.d.ts` is scoped to the renderer's own tsconfig; apps that walk
+// our source files via project references (apps/web) need the reference
+// directive to pull the module declaration in explicitly.
 import ShelfPack from '@mapbox/shelf-pack';
 
 export type AtlasFormat = 'R8' | 'RGBA8';

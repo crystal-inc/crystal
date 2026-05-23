@@ -1,4 +1,4 @@
-import { AtlasPage, AtlasFormat, AtlasBin } from './page';
+import { AtlasPage, type AtlasFormat, type AtlasBin } from './page';
 
 export interface AtlasKeyInput {
   fontHash: string;
