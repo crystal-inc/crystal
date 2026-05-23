@@ -60,6 +60,10 @@ export interface ConvertNodeTypeInput {
   readonly targetType: BaseNode['type'];
 }
 
+export interface RemoveNodeInput {
+  readonly nodeIds: readonly NodeId[];
+}
+
 export interface UpdateComponentInput {
   nodeId: NodeId;
   /** Component key, e.g. 'transform' | 'appearance' | 'cornerRadius' | 'layoutChild'. */
@@ -155,6 +159,7 @@ export type Operation =
   | { kind: 'applyVariable'; input: ApplyVariableInput }
   | { kind: 'clearVariableBinding'; input: ClearBindingInput }
   | { kind: 'convertNodeType'; input: ConvertNodeTypeInput }
+  | { kind: 'removeNode'; input: RemoveNodeInput }
   | { kind: 'updateComponent'; input: UpdateComponentInput }
   | { kind: 'insertCollectionItem'; input: InsertCollectionItemInput }
   | { kind: 'updateCollectionItem'; input: UpdateCollectionItemInput }

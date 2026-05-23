@@ -23,6 +23,7 @@ import { detachInstance } from './component-nodes/detachInstance';
 import { applyVariable } from './variables/applyVariable';
 import { clearVariableBinding } from './variables/clearVariableBinding';
 import { convertNodeType } from './convertNodeType';
+import { removeNode } from './removeNode';
 import { updateComponent } from './updateComponent';
 import { insertCollectionItem, updateCollectionItem, removeCollectionItem } from './collectionItems';
 import { duplicateNodes } from './duplicateNodes';
@@ -48,6 +49,7 @@ async function dispatch(op: Operation): Promise<OperationResult> {
     case 'applyVariable': return applyVariable(op.input);
     case 'clearVariableBinding': return clearVariableBinding(op.input);
     case 'convertNodeType': return convertNodeType(op.input);
+    case 'removeNode': return removeNode(op.input);
     case 'updateComponent': return updateComponent(op.input);
     case 'insertCollectionItem': return insertCollectionItem(op.input);
     case 'updateCollectionItem': return updateCollectionItem(op.input);
@@ -79,6 +81,7 @@ export {
   applyVariable,
   clearVariableBinding,
   convertNodeType,
+  removeNode,
   updateComponent,
   insertCollectionItem,
   updateCollectionItem,

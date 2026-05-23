@@ -16,6 +16,7 @@ export type {
   ClearBindingInput,
   NodeLockInput,
   ConvertNodeTypeInput,
+  RemoveNodeInput,
   UpdateComponentInput,
   CollectionKind,
   InsertCollectionItemInput,
