@@ -1,22 +1,8 @@
-import type { OperationResult } from '@repo/workspace/operations';
-import type { NodeId } from '@repo/engine/nodes';
+import type { MoveSelectionInput, OperationResult } from '@repo/workspace/operations';
 import { moveNodePreservingWorldPosition, maybeAbsorbAfterPlace } from '@repo/engine/operations';
 import { requireGraph } from '@/features/editor/core/stores/scene';
 import { getCurrentDoc } from '@/features/editor/core/engine/currentDoc';
 import { getLayerTreeOrder } from '@/features/editor/core/utils/getLayerTreeOrder';
-
-export interface MoveSelectionInput {
-  nodeIds: readonly NodeId[];
-  /**
-   * The grabbed row — the user's intended landing anchor. Items before it in
-   * DFS order are placed in front of it under the same parent; items after
-   * are placed behind. The chunk lands as a contiguous run starting at
-   * `dropIndex`.
-   */
-  anchorId: NodeId;
-  targetParentId: NodeId | null;
-  dropIndex: number;
-}
 
 /**
  * Internal logic for moveSelection — pure work, no atomic boundary.

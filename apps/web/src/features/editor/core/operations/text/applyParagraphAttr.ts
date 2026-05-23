@@ -1,15 +1,8 @@
-import type { OperationResult } from '@repo/workspace/operations';
-import { applyParagraphAttrToYFragment, type NodeId } from '@repo/engine/nodes';
+import type { ApplyParagraphAttrInput, OperationResult } from '@repo/workspace/operations';
+import { applyParagraphAttrToYFragment } from '@repo/engine/nodes';
 import { requireGraph } from '@/features/editor/core/stores/scene';
 import { getCurrentDoc } from '@/features/editor/core/engine/currentDoc';
 import { editLabelFor } from '@/features/editor/core/constants/editLabels';
-
-export interface ApplyParagraphAttrInput {
-  readonly nodeIds: readonly NodeId[];
-  readonly attrName: string;
-  readonly value: unknown;
-  readonly range?: { from: number; to: number };
-}
 
 /**
  * Internal logic for applyParagraphAttr — pure work, no atomic boundary.

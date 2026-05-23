@@ -1,14 +1,8 @@
-import type { OperationResult } from '@repo/workspace/operations';
-import { applyListKindToYFragment, type ListKind, type NodeId } from '@repo/engine/nodes';
+import type { ApplyListKindInput, OperationResult } from '@repo/workspace/operations';
+import { applyListKindToYFragment } from '@repo/engine/nodes';
 import { requireGraph } from '@/features/editor/core/stores/scene';
 import { getCurrentDoc } from '@/features/editor/core/engine/currentDoc';
 import { editLabelFor } from '@/features/editor/core/constants/editLabels';
-
-export interface ApplyListKindInput {
-  readonly nodeIds: readonly NodeId[];
-  readonly kind: ListKind;
-  readonly range?: { from: number; to: number };
-}
 
 export function _applyListKind(input: ApplyListKindInput): OperationResult {
   try {

@@ -1,18 +1,7 @@
-import type { OperationResult } from '@repo/workspace/operations';
-import type { NodeId } from '@repo/engine/nodes';
+import type { RenameSelectionInput, OperationResult } from '@repo/workspace/operations';
 import { requireGraph, useSceneStore } from '@/features/editor/core/stores/scene';
 import { getCurrentDoc } from '@/features/editor/core/engine/currentDoc';
 import { getLayerTreeOrder } from '@/features/editor/core/utils/getLayerTreeOrder';
-
-export interface RenameSelectionInput {
-  nodeIds: readonly NodeId[];
-  /**
-   * Pattern applied to each selected node in DFS order:
-   *  - `"Card %n of 3"` → `%n` replaced with the 1-based DFS index
-   *  - `"Card"` (no `%n`) → auto-suffixed: `"Card 1"`, `"Card 2"`, …
-   */
-  pattern: string;
-}
 
 /**
  * Internal logic for renameSelection — pure work, no atomic boundary.

@@ -1,16 +1,8 @@
-import type { OperationResult } from '@repo/workspace/operations';
-import { applyMarkToYFragment, type NodeId } from '@repo/engine/nodes';
+import type { ApplyTextMarkInput, OperationResult } from '@repo/workspace/operations';
+import { applyMarkToYFragment } from '@repo/engine/nodes';
 import { requireGraph } from '@/features/editor/core/stores/scene';
 import { getCurrentDoc } from '@/features/editor/core/engine/currentDoc';
 import { editLabelFor } from '@/features/editor/core/constants/editLabels';
-
-export interface ApplyTextMarkInput {
-  readonly nodeIds: readonly NodeId[];
-  readonly markName: string;
-  readonly value: unknown;
-  readonly variableRef?: string | null;
-  readonly range?: { from: number; to: number };
-}
 
 /**
  * Internal logic for applyTextMark — pure work, no atomic boundary.

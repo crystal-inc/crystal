@@ -28,6 +28,14 @@ import { reorderChildren } from './reorderChildren';
 import { updateComponent } from './updateComponent';
 import { insertCollectionItem, updateCollectionItem, removeCollectionItem } from './collectionItems';
 import { duplicateNodes } from './duplicateNodes';
+import { moveSelection } from './moveSelection';
+import { renameSelection } from './renameSelection';
+import { alignSelection } from './alignSelection';
+import { distributeSelection } from './distributeSelection';
+import { applyTextMark } from './text/applyTextMark';
+import { applyParagraphAttr } from './text/applyParagraphAttr';
+import { applyListKind } from './text/applyListKind';
+import { wrapVariantInComponentSet } from './component-nodes/wrapVariantInComponentSetOp';
 import { setTextContent } from './text/setTextContent';
 import {
   createVariableSet,
@@ -67,6 +75,15 @@ async function dispatch(op: Operation): Promise<OperationResult> {
     case 'updateCollectionItem': return updateCollectionItem(op.input);
     case 'removeCollectionItem': return removeCollectionItem(op.input);
     case 'setTextContent': return setTextContent(op.input);
+    case 'moveSelection': return moveSelection(op.input);
+    case 'renameSelection': return renameSelection(op.input);
+    case 'alignSelection': return alignSelection(op.input);
+    case 'distributeSelection': return distributeSelection(op.input);
+    case 'duplicateNodes': return duplicateNodes(op.input);
+    case 'applyTextMark': return applyTextMark(op.input);
+    case 'applyParagraphAttr': return applyParagraphAttr(op.input);
+    case 'applyListKind': return applyListKind(op.input);
+    case 'wrapVariantInComponentSet': return wrapVariantInComponentSet(op.input);
     case 'createVariableSet': return createVariableSet(op.input);
     case 'setVariable': return setVariable(op.input);
     case 'removeVariable': return removeVariable(op.input);
@@ -108,6 +125,14 @@ export {
   updateCollectionItem,
   removeCollectionItem,
   duplicateNodes,
+  moveSelection,
+  renameSelection,
+  alignSelection,
+  distributeSelection,
+  applyTextMark,
+  applyParagraphAttr,
+  applyListKind,
+  wrapVariantInComponentSet,
   setTextContent,
   createVariableSet,
   setVariable,
