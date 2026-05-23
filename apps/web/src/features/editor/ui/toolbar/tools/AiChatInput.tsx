@@ -1,14 +1,18 @@
 import { useState } from 'react'
 import { ArrowUp } from 'lucide-react'
 import { Pill } from '@repo/ui-kit/containers/Pill'
+import { useAiAgent } from '@/features/editor/core/hooks'
 
 /** AI chat input — single glass pill matching the rest of the toolbar. */
 export function AiChatInput() {
   const [value, setValue] = useState('')
+  const { start, available, status } = useAiAgent()
   const isEmpty = value.trim().length === 0
+  const disabled = isEmpty || !available || status === 'running'
 
   const send = () => {
-    if (isEmpty) return
+    if (disabled) return
+    void start(value)
     setValue('')
   }
 
@@ -24,13 +28,13 @@ export function AiChatInput() {
             send()
           }
         }}
-        placeholder="Ask anything…"
+        placeholder={available ? 'Ask anything…' : 'AI unavailable'}
         className="bg-transparent outline-none flex-1 min-w-0 text-sm text-foreground placeholder:text-foreground/40"
       />
       <button
         type="button"
         onClick={send}
-        disabled={isEmpty}
+        disabled={disabled}
         title="Send"
         className="flex items-center justify-center w-8 h-8 rounded-full text-foreground-secondary hover:bg-surface-hover hover:text-ai transition-colors duration-200 cursor-pointer shrink-0 disabled:opacity-40 disabled:pointer-events-none"
       >
