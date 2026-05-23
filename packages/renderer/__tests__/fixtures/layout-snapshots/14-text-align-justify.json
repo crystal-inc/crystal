@@ -1,0 +1,188 @@
+{
+  "id": "14-text-align-justify",
+  "description": "Justified paragraph forced to wrap — checks justifySlack on the non-last lines.",
+  "fragmentJson": {
+    "type": "doc",
+    "content": [
+      {
+        "type": "paragraph",
+        "attrs": {
+          "textAlign": "justify",
+          "paragraphSpacing": 0,
+          "paragraphIndent": 0
+        },
+        "content": [
+          {
+            "type": "text",
+            "marks": [],
+            "text": "Lorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor incididunt"
+          }
+        ]
+      }
+    ]
+  },
+  "options": {
+    "boxWidth": 240,
+    "boxHeight": 400,
+    "autoResize": "fixed",
+    "verticalAlign": "top",
+    "textTruncation": "none",
+    "maxLines": null
+  },
+  "baseline": {
+    "inlineSize": 240,
+    "blockSize": 76.8,
+    "truncated": false,
+    "writingMode": "horizontal-tb",
+    "lines": [
+      {
+        "blockStart": 0,
+        "inlineSize": 211.2,
+        "blockSize": 19.2,
+        "pmStart": 1,
+        "pmEnd": 23,
+        "textAlign": "justify",
+        "paragraphIndex": 0,
+        "isFirstLineOfParagraph": true,
+        "isLastLineOfParagraph": false,
+        "listPrefix": null,
+        "paragraphIndent": 0,
+        "listIndent": 0,
+        "justifySlack": 28.8,
+        "spacingAbove": 0,
+        "isTruncated": false,
+        "direction": "ltr",
+        "runs": [
+          {
+            "text": "Lorem ipsum dolor sit ",
+            "sourceText": "Lorem ipsum dolor sit ",
+            "fontSize": 16,
+            "fontFamily": "Inter",
+            "fontWeight": 400,
+            "fontStyle": "normal",
+            "color": "#000000",
+            "letterSpacing": 0,
+            "textDecoration": "none",
+            "textCase": "none",
+            "pmStart": 1,
+            "pmEnd": 23,
+            "inlineSize": 211.2,
+            "blockSize": 19.2,
+            "direction": "ltr"
+          }
+        ]
+      },
+      {
+        "blockStart": 19.2,
+        "inlineSize": 163.2,
+        "blockSize": 19.2,
+        "pmStart": 23,
+        "pmEnd": 40,
+        "textAlign": "justify",
+        "paragraphIndex": 0,
+        "isFirstLineOfParagraph": false,
+        "isLastLineOfParagraph": false,
+        "listPrefix": null,
+        "paragraphIndent": 0,
+        "listIndent": 0,
+        "justifySlack": 76.8,
+        "spacingAbove": 0,
+        "isTruncated": false,
+        "direction": "ltr",
+        "runs": [
+          {
+            "text": "amet consectetur ",
+            "sourceText": "amet consectetur ",
+            "fontSize": 16,
+            "fontFamily": "Inter",
+            "fontWeight": 400,
+            "fontStyle": "normal",
+            "color": "#000000",
+            "letterSpacing": 0,
+            "textDecoration": "none",
+            "textCase": "none",
+            "pmStart": 23,
+            "pmEnd": 40,
+            "inlineSize": 163.2,
+            "blockSize": 19.2,
+            "direction": "ltr"
+          }
+        ]
+      },
+      {
+        "blockStart": 38.4,
+        "inlineSize": 220.8,
+        "blockSize": 19.2,
+        "pmStart": 40,
+        "pmEnd": 63,
+        "textAlign": "justify",
+        "paragraphIndex": 0,
+        "isFirstLineOfParagraph": false,
+        "isLastLineOfParagraph": false,
+        "listPrefix": null,
+        "paragraphIndent": 0,
+        "listIndent": 0,
+        "justifySlack": 19.2,
+        "spacingAbove": 0,
+        "isTruncated": false,
+        "direction": "ltr",
+        "runs": [
+          {
+            "text": "adipiscing elit sed do ",
+            "sourceText": "adipiscing elit sed do ",
+            "fontSize": 16,
+            "fontFamily": "Inter",
+            "fontWeight": 400,
+            "fontStyle": "normal",
+            "color": "#000000",
+            "letterSpacing": 0,
+            "textDecoration": "none",
+            "textCase": "none",
+            "pmStart": 40,
+            "pmEnd": 63,
+            "inlineSize": 220.8,
+            "blockSize": 19.2,
+            "direction": "ltr"
+          }
+        ]
+      },
+      {
+        "blockStart": 57.6,
+        "inlineSize": 240,
+        "blockSize": 19.2,
+        "pmStart": 63,
+        "pmEnd": 88,
+        "textAlign": "justify",
+        "paragraphIndex": 0,
+        "isFirstLineOfParagraph": false,
+        "isLastLineOfParagraph": true,
+        "listPrefix": null,
+        "paragraphIndent": 0,
+        "listIndent": 0,
+        "justifySlack": 0,
+        "spacingAbove": 0,
+        "isTruncated": false,
+        "direction": "ltr",
+        "runs": [
+          {
+            "text": "eiusmod tempor incididunt",
+            "sourceText": "eiusmod tempor incididunt",
+            "fontSize": 16,
+            "fontFamily": "Inter",
+            "fontWeight": 400,
+            "fontStyle": "normal",
+            "color": "#000000",
+            "letterSpacing": 0,
+            "textDecoration": "none",
+            "textCase": "none",
+            "pmStart": 63,
+            "pmEnd": 88,
+            "inlineSize": 240,
+            "blockSize": 19.2,
+            "direction": "ltr"
+          }
+        ]
+      }
+    ]
+  }
+}

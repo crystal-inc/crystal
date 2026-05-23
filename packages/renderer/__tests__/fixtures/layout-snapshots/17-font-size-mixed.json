@@ -1,0 +1,145 @@
+{
+  "id": "17-font-size-mixed",
+  "description": "Three runs at different fontSize — line.blockSize takes the max run blockSize.",
+  "fragmentJson": {
+    "type": "doc",
+    "content": [
+      {
+        "type": "paragraph",
+        "attrs": {
+          "textAlign": "left",
+          "paragraphSpacing": 0,
+          "paragraphIndent": 0
+        },
+        "content": [
+          {
+            "type": "text",
+            "marks": [
+              {
+                "type": "fontSize",
+                "attrs": {
+                  "value": 12,
+                  "variableRef": null
+                }
+              }
+            ],
+            "text": "small "
+          },
+          {
+            "type": "text",
+            "marks": [
+              {
+                "type": "fontSize",
+                "attrs": {
+                  "value": 18,
+                  "variableRef": null
+                }
+              }
+            ],
+            "text": "medium "
+          },
+          {
+            "type": "text",
+            "marks": [
+              {
+                "type": "fontSize",
+                "attrs": {
+                  "value": 28,
+                  "variableRef": null
+                }
+              }
+            ],
+            "text": "large"
+          }
+        ]
+      }
+    ]
+  },
+  "options": {
+    "boxWidth": 400,
+    "boxHeight": 400,
+    "autoResize": "fixed",
+    "verticalAlign": "top",
+    "textTruncation": "none",
+    "maxLines": null
+  },
+  "baseline": {
+    "inlineSize": 202.8,
+    "blockSize": 33.6,
+    "truncated": false,
+    "writingMode": "horizontal-tb",
+    "lines": [
+      {
+        "blockStart": 0,
+        "inlineSize": 202.8,
+        "blockSize": 33.6,
+        "pmStart": 1,
+        "pmEnd": 19,
+        "textAlign": "left",
+        "paragraphIndex": 0,
+        "isFirstLineOfParagraph": true,
+        "isLastLineOfParagraph": true,
+        "listPrefix": null,
+        "paragraphIndent": 0,
+        "listIndent": 0,
+        "justifySlack": 0,
+        "spacingAbove": 0,
+        "isTruncated": false,
+        "direction": "ltr",
+        "runs": [
+          {
+            "text": "small ",
+            "sourceText": "small ",
+            "fontSize": 12,
+            "fontFamily": "Inter",
+            "fontWeight": 400,
+            "fontStyle": "normal",
+            "color": "#000000",
+            "letterSpacing": 0,
+            "textDecoration": "none",
+            "textCase": "none",
+            "pmStart": 1,
+            "pmEnd": 7,
+            "inlineSize": 43.2,
+            "blockSize": 14.4,
+            "direction": "ltr"
+          },
+          {
+            "text": "medium ",
+            "sourceText": "medium ",
+            "fontSize": 18,
+            "fontFamily": "Inter",
+            "fontWeight": 400,
+            "fontStyle": "normal",
+            "color": "#000000",
+            "letterSpacing": 0,
+            "textDecoration": "none",
+            "textCase": "none",
+            "pmStart": 7,
+            "pmEnd": 14,
+            "inlineSize": 75.6,
+            "blockSize": 21.6,
+            "direction": "ltr"
+          },
+          {
+            "text": "large",
+            "sourceText": "large",
+            "fontSize": 28,
+            "fontFamily": "Inter",
+            "fontWeight": 400,
+            "fontStyle": "normal",
+            "color": "#000000",
+            "letterSpacing": 0,
+            "textDecoration": "none",
+            "textCase": "none",
+            "pmStart": 14,
+            "pmEnd": 19,
+            "inlineSize": 84,
+            "blockSize": 33.6,
+            "direction": "ltr"
+          }
+        ]
+      }
+    ]
+  }
+}
