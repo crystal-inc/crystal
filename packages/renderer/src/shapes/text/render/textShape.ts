@@ -91,7 +91,12 @@ import type {
 import { getNearestRegistered } from '../canvaskit/fontRegistry';
 import { shapeRunWithSkia } from './skiaRunShape';
 import type { TextAtlasService } from './TextAtlasService';
-import { sizeBucketFor, encodeAxes, parseColorToTint } from './textShapeHelpers';
+import {
+  sizeBucketFor,
+  viewportScaleBucketFor,
+  encodeAxes,
+  parseColorToTint,
+} from './textShapeHelpers';
 
 interface TextState {
   doc: Y.XmlFragment;
@@ -101,6 +106,14 @@ interface TextState {
   boxWidth: number;
   boxHeight: number;
   maxLines: number | null;
+  /**
+   * Snapped viewport scale (`viewportScaleBucketFor`). When this changes, the
+   * effective bucket for every glyph in the paragraph has shifted at least
+   * one ladder rung and the atlas tiles need re-rasterization at the new
+   * effective size. Smooth pinch-zoom that stays inside one bucket leaves
+   * this unchanged → recompute is skipped → cache stays warm.
+   */
+  scaleBucket: number;
 }
 
 export class TextShape extends BaseShape {
@@ -131,28 +144,26 @@ export class TextShape extends BaseShape {
   }
 
   /**
-   * Text paints at LOGICAL pixel size on screen — viewport zoom does not
-   * scale text glyphs. The text container counter-scales by `1/viewportScale`
-   * so a glyph rasterized at `fontSize` pixels lands on screen at exactly
-   * `fontSize` pixels regardless of zoom. Sampling is therefore always 1:1
-   * between atlas tile and screen pixels — no upsampling blur, ever, at any
-   * zoom, with zero re-rasterization cost.
+   * Text paints under the Figma model: glyphs scale visually with the canvas
+   * zoom (a 16px font at zoom 2× appears 32 screen px tall — same as
+   * rectangles and every other primitive) AND stay crisp because we
+   * re-rasterize each glyph at its EFFECTIVE screen pixel size whenever the
+   * viewport scale crosses an exponential ladder rung.
    *
-   * Reporting `true` here makes `NodeSyncRenderer` re-invoke `onUpdate` when
-   * the viewport scale changes (via `DirtyFlags.viewport`), so the
-   * counter-scale stays in sync as the user pinch-zooms.
+   * Reporting `true` here makes `NodeSyncRenderer` re-invoke `onUpdate` on
+   * `DirtyFlags.viewport`, so `syncText` sees the new viewport scale and can
+   * compare its bucket to the previous one — bucket-change → recompute,
+   * bucket-stable smooth zoom → cache hit, no work.
    */
   override isViewportScaleDependent(): boolean {
     return true;
   }
 
   protected onCreate(): void {
-    this.applyCounterScale();
     this.syncText();
   }
 
   protected onUpdate(): void {
-    this.applyCounterScale();
     this.syncText();
     if (this.dirty) {
       // Guard against unhandled rejection so a single bad node doesn't crash
@@ -195,33 +206,11 @@ export class TextShape extends BaseShape {
     this.context.requestRender();
   }
 
-  /**
-   * Apply the inverse-viewport-scale to `textContainer` so glyphs end up at
-   * logical pixel size on screen regardless of zoom. Called on `onCreate`
-   * and every `onUpdate` (which fires on viewport changes via
-   * `isViewportScaleDependent → true`).
-   *
-   * Math: parent `content` layer scales by `viewportScale`. Counter-scaling
-   * `textContainer` by `1/viewportScale` exactly cancels that — every local
-   * unit inside `textContainer` is `1 / viewportScale × viewportScale = 1`
-   * screen pixel. A glyph rasterized at fontSize pixels into the atlas
-   * therefore paints at fontSize screen pixels, at any zoom.
-   *
-   * Layout positions (which are in logical pixels) likewise land on
-   * logical-pixel grid on screen — multi-line text spacing stays at its
-   * logical lineHeight regardless of viewport zoom.
-   */
-  private applyCounterScale(): void {
-    const scale = this.context.state.getViewport().scale;
-    if (scale <= 0) return;
-    const inverse = 1 / scale;
-    this.textContainer.scale.set(inverse, inverse);
-  }
-
   private syncText(): void {
     if (!hasComponent(this.node, 'text')) return;
     const text = this.node.components.text;
 
+    const viewportScale = this.context.state.getViewport().scale;
     const newState: TextState = {
       doc: text.doc,
       autoResize: text.autoResize,
@@ -230,6 +219,7 @@ export class TextShape extends BaseShape {
       boxWidth: this.node.components.transform.width,
       boxHeight: this.node.components.transform.height,
       maxLines: text.maxLines,
+      scaleBucket: viewportScaleBucketFor(viewportScale),
     };
 
     if (text.doc !== this.currentDoc) {
@@ -244,7 +234,8 @@ export class TextShape extends BaseShape {
       newState.textTruncation !== this.currentState.textTruncation ||
       newState.boxWidth !== this.currentState.boxWidth ||
       newState.boxHeight !== this.currentState.boxHeight ||
-      newState.maxLines !== this.currentState.maxLines
+      newState.maxLines !== this.currentState.maxLines ||
+      newState.scaleBucket !== this.currentState.scaleBucket
     ) {
       this.dirty = true;
     }
@@ -340,6 +331,12 @@ export class TextShape extends BaseShape {
 
     const boxWidth = this.currentState.boxWidth;
     const sprites: PIXI.Sprite[] = [];
+    // Snapshot the viewport scale once at the top of buildSprites so every
+    // glyph in this paragraph uses the same effective size — otherwise a
+    // viewport change mid-build could mix tiles from two different buckets
+    // in the same paragraph. The caller's `scaleBucket` dirty check
+    // guarantees we get re-invoked on the next bucket cross.
+    const viewportScale = this.context.state.getViewport().scale;
 
     for (let lineIdx = 0; lineIdx < layout.lines.length; lineIdx++) {
       if (myToken !== this.recomputeToken || this.destroyed) {
@@ -404,7 +401,23 @@ export class TextShape extends BaseShape {
           continue;
         }
         const atlasFontHash = entry.hash;
-        const sizeBucket = sizeBucketFor(run.fontSize);
+        // Rasterize at the EFFECTIVE screen pixel size (logical × viewport),
+        // snapped to the exponential ladder so smooth zoom doesn't thrash
+        // the atlas. At zoom 2× a 16px font rasterizes at ~30px bucket so
+        // the on-screen 32-px-tall glyph samples from a 30-px texture =
+        // ~1:1 = SHARP. At zoom 0.5× the bucket lands at ~7px = subsampled
+        // = still sharp. The bucket cap (512) bounds atlas page pressure
+        // at extreme zooms.
+        const sizeBucket = sizeBucketFor(run.fontSize, viewportScale);
+        // `scaleFactor` compensates the per-sprite display size so the
+        // texture (sized to the EFFECTIVE bucket in pixels) renders at
+        // LOGICAL world units. Math: sprite.scale = run.fontSize / bucket.
+        // After the viewport's ×viewportScale on the content layer, the
+        // glyph appears at `bucket × scaleFactor × viewportScale =
+        // fontSize × viewportScale` screen px — exactly the Figma-model
+        // "logical font size × zoom" visible size, with a texture pixel
+        // count matching the screen pixel count (no upsampling blur).
+        const scaleFactor = run.fontSize / sizeBucket;
         // Variable-font wght axis. The bundled Inter binaries expose a `wght`
         // axis so a single TTF covers every numeric weight — the rasterizer
         // applies `Font.setVariations({ wght })` to instance the requested
@@ -442,7 +455,10 @@ export class TextShape extends BaseShape {
               // typeface — guarantees the outlines on disk match the hash
               // keying this atlas entry.
               typeface: entry.typeface,
-              sizePx: run.fontSize,
+              // Rasterize at the effective screen bucket so the resulting
+              // tile has the pixel count needed for crisp 1:1 sampling at
+              // the current zoom. Matches the `sizeBucket` we keyed above.
+              sizePx: sizeBucket,
               italic,
               weight: run.fontWeight,
               axes,
@@ -462,12 +478,18 @@ export class TextShape extends BaseShape {
             const texture = atlas.getTextureForGlyph(alloc.key, alloc.location);
             if (texture) {
               const sprite = new PIXI.Sprite(texture);
-              // Pen origin → tile top-left: subtract the rasterizer-reported
-              // tile origin (offset from tile top-left to the glyph's pen
-              // origin) from the pen position. Mirrors the geometry path
-              // `tileX = penX - tileOriginX`.
-              sprite.x = glyphPen - alloc.tileOriginX;
-              sprite.y = baselineY - alloc.tileOriginY;
+              // Display the bucket-sized texture at logical world units so the
+              // viewport's ×viewportScale produces the correct Figma-model
+              // screen size (logical × viewport) with 1:1 texture-to-screen
+              // sampling. See `scaleFactor` comment above for the math.
+              sprite.scale.set(scaleFactor);
+              // Pen origin → tile top-left in LOGICAL world units. The
+              // rasterizer-reported `tileOriginX/Y` come back in bucket
+              // pixels, so we down-scale by `scaleFactor` (= logical/bucket)
+              // to land the glyph's pen origin exactly at the layout's
+              // logical-coord `glyphPen` / `baselineY`.
+              sprite.x = glyphPen - alloc.tileOriginX * scaleFactor;
+              sprite.y = baselineY - alloc.tileOriginY * scaleFactor;
               // Atlas tiles carry alpha replicated into RGB (R8 source
               // expanded at upload time). Tinting then multiplies the run
               // color into the white-with-alpha-mask, producing a properly
