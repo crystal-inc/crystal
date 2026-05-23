@@ -210,7 +210,12 @@ export class TextShape extends BaseShape {
     if (!hasComponent(this.node, 'text')) return;
     const text = this.node.components.text;
 
-    const viewportScale = this.context.state.getViewport().scale;
+    // Floor viewportScale at a tiny positive number so transient `scale=0`
+    // states during init / resize don't poison the bucket. Without this,
+    // the first frame could rasterize every glyph at MIN_BUCKET and paint
+    // a blurry pass before the real scale arrives one frame later.
+    const rawScale = this.context.state.getViewport().scale;
+    const viewportScale = rawScale > 0 ? rawScale : 1;
     const newState: TextState = {
       doc: text.doc,
       autoResize: text.autoResize,
@@ -335,8 +340,10 @@ export class TextShape extends BaseShape {
     // glyph in this paragraph uses the same effective size — otherwise a
     // viewport change mid-build could mix tiles from two different buckets
     // in the same paragraph. The caller's `scaleBucket` dirty check
-    // guarantees we get re-invoked on the next bucket cross.
-    const viewportScale = this.context.state.getViewport().scale;
+    // guarantees we get re-invoked on the next bucket cross. Same defensive
+    // floor as syncText — transient zero-scale must not poison the bucket.
+    const rawScale = this.context.state.getViewport().scale;
+    const viewportScale = rawScale > 0 ? rawScale : 1;
 
     for (let lineIdx = 0; lineIdx < layout.lines.length; lineIdx++) {
       if (myToken !== this.recomputeToken || this.destroyed) {
