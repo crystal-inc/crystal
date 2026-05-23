@@ -1,0 +1,281 @@
+{
+  "id": "11-nested-list",
+  "description": "Bullet list with a nested sub-list — checks two-deep listIndent + parent/child prefix glyphs.",
+  "fragmentJson": {
+    "type": "doc",
+    "content": [
+      {
+        "type": "bullet_list",
+        "attrs": {
+          "bulletStyle": "dot"
+        },
+        "content": [
+          {
+            "type": "list_item",
+            "content": [
+              {
+                "type": "paragraph",
+                "attrs": {
+                  "textAlign": "left",
+                  "paragraphSpacing": 0,
+                  "paragraphIndent": 0
+                },
+                "content": [
+                  {
+                    "type": "text",
+                    "marks": [],
+                    "text": "Outer A"
+                  }
+                ]
+              },
+              {
+                "type": "bullet_list",
+                "attrs": {
+                  "bulletStyle": "dot"
+                },
+                "content": [
+                  {
+                    "type": "list_item",
+                    "content": [
+                      {
+                        "type": "paragraph",
+                        "attrs": {
+                          "textAlign": "left",
+                          "paragraphSpacing": 0,
+                          "paragraphIndent": 0
+                        },
+                        "content": [
+                          {
+                            "type": "text",
+                            "marks": [],
+                            "text": "Inner A.1"
+                          }
+                        ]
+                      }
+                    ]
+                  },
+                  {
+                    "type": "list_item",
+                    "content": [
+                      {
+                        "type": "paragraph",
+                        "attrs": {
+                          "textAlign": "left",
+                          "paragraphSpacing": 0,
+                          "paragraphIndent": 0
+                        },
+                        "content": [
+                          {
+                            "type": "text",
+                            "marks": [],
+                            "text": "Inner A.2"
+                          }
+                        ]
+                      }
+                    ]
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "type": "list_item",
+            "content": [
+              {
+                "type": "paragraph",
+                "attrs": {
+                  "textAlign": "left",
+                  "paragraphSpacing": 0,
+                  "paragraphIndent": 0
+                },
+                "content": [
+                  {
+                    "type": "text",
+                    "marks": [],
+                    "text": "Outer B"
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "options": {
+    "boxWidth": 400,
+    "boxHeight": 400,
+    "autoResize": "fixed",
+    "verticalAlign": "top",
+    "textTruncation": "none",
+    "maxLines": null
+  },
+  "baseline": {
+    "inlineSize": 110.4,
+    "blockSize": 76.8,
+    "truncated": false,
+    "writingMode": "horizontal-tb",
+    "lines": [
+      {
+        "blockStart": 0,
+        "inlineSize": 67.2,
+        "blockSize": 19.2,
+        "pmStart": 3,
+        "pmEnd": 10,
+        "textAlign": "left",
+        "paragraphIndex": 0,
+        "isFirstLineOfParagraph": true,
+        "isLastLineOfParagraph": true,
+        "listPrefix": {
+          "glyph": "•",
+          "indent": 0
+        },
+        "paragraphIndent": 0,
+        "listIndent": 0,
+        "justifySlack": 0,
+        "spacingAbove": 0,
+        "isTruncated": false,
+        "direction": "ltr",
+        "runs": [
+          {
+            "text": "Outer A",
+            "sourceText": "Outer A",
+            "fontSize": 16,
+            "fontFamily": "Inter",
+            "fontWeight": 400,
+            "fontStyle": "normal",
+            "color": "#000000",
+            "letterSpacing": 0,
+            "textDecoration": "none",
+            "textCase": "none",
+            "pmStart": 3,
+            "pmEnd": 10,
+            "inlineSize": 67.2,
+            "blockSize": 19.2,
+            "direction": "ltr"
+          }
+        ]
+      },
+      {
+        "blockStart": 19.2,
+        "inlineSize": 86.4,
+        "blockSize": 19.2,
+        "pmStart": 14,
+        "pmEnd": 23,
+        "textAlign": "left",
+        "paragraphIndex": 1,
+        "isFirstLineOfParagraph": true,
+        "isLastLineOfParagraph": true,
+        "listPrefix": {
+          "glyph": "•",
+          "indent": 24
+        },
+        "paragraphIndent": 0,
+        "listIndent": 24,
+        "justifySlack": 0,
+        "spacingAbove": 0,
+        "isTruncated": false,
+        "direction": "ltr",
+        "runs": [
+          {
+            "text": "Inner A.1",
+            "sourceText": "Inner A.1",
+            "fontSize": 16,
+            "fontFamily": "Inter",
+            "fontWeight": 400,
+            "fontStyle": "normal",
+            "color": "#000000",
+            "letterSpacing": 0,
+            "textDecoration": "none",
+            "textCase": "none",
+            "pmStart": 14,
+            "pmEnd": 23,
+            "inlineSize": 86.4,
+            "blockSize": 19.2,
+            "direction": "ltr"
+          }
+        ]
+      },
+      {
+        "blockStart": 38.4,
+        "inlineSize": 86.4,
+        "blockSize": 19.2,
+        "pmStart": 27,
+        "pmEnd": 36,
+        "textAlign": "left",
+        "paragraphIndex": 2,
+        "isFirstLineOfParagraph": true,
+        "isLastLineOfParagraph": true,
+        "listPrefix": {
+          "glyph": "•",
+          "indent": 24
+        },
+        "paragraphIndent": 0,
+        "listIndent": 24,
+        "justifySlack": 0,
+        "spacingAbove": 0,
+        "isTruncated": false,
+        "direction": "ltr",
+        "runs": [
+          {
+            "text": "Inner A.2",
+            "sourceText": "Inner A.2",
+            "fontSize": 16,
+            "fontFamily": "Inter",
+            "fontWeight": 400,
+            "fontStyle": "normal",
+            "color": "#000000",
+            "letterSpacing": 0,
+            "textDecoration": "none",
+            "textCase": "none",
+            "pmStart": 27,
+            "pmEnd": 36,
+            "inlineSize": 86.4,
+            "blockSize": 19.2,
+            "direction": "ltr"
+          }
+        ]
+      },
+      {
+        "blockStart": 57.6,
+        "inlineSize": 67.2,
+        "blockSize": 19.2,
+        "pmStart": 42,
+        "pmEnd": 49,
+        "textAlign": "left",
+        "paragraphIndex": 3,
+        "isFirstLineOfParagraph": true,
+        "isLastLineOfParagraph": true,
+        "listPrefix": {
+          "glyph": "•",
+          "indent": 0
+        },
+        "paragraphIndent": 0,
+        "listIndent": 0,
+        "justifySlack": 0,
+        "spacingAbove": 0,
+        "isTruncated": false,
+        "direction": "ltr",
+        "runs": [
+          {
+            "text": "Outer B",
+            "sourceText": "Outer B",
+            "fontSize": 16,
+            "fontFamily": "Inter",
+            "fontWeight": 400,
+            "fontStyle": "normal",
+            "color": "#000000",
+            "letterSpacing": 0,
+            "textDecoration": "none",
+            "textCase": "none",
+            "pmStart": 42,
+            "pmEnd": 49,
+            "inlineSize": 67.2,
+            "blockSize": 19.2,
+            "direction": "ltr"
+          }
+        ]
+      }
+    ]
+  }
+}

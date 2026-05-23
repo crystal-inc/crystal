@@ -1,0 +1,225 @@
+{
+  "id": "03-wrap-narrow",
+  "description": "Long line forced to wrap by a narrow boxWidth — checks the wrap pass + per-line pm ranges.",
+  "fragmentJson": {
+    "type": "doc",
+    "content": [
+      {
+        "type": "paragraph",
+        "attrs": {
+          "textAlign": "left",
+          "paragraphSpacing": 0,
+          "paragraphIndent": 0
+        },
+        "content": [
+          {
+            "type": "text",
+            "marks": [],
+            "text": "The quick brown fox jumps over the lazy dog and then some additional words to ensure wrapping"
+          }
+        ]
+      }
+    ]
+  },
+  "options": {
+    "boxWidth": 200,
+    "boxHeight": 400,
+    "autoResize": "fixed",
+    "verticalAlign": "top",
+    "textTruncation": "none",
+    "maxLines": null
+  },
+  "baseline": {
+    "inlineSize": 192,
+    "blockSize": 96,
+    "truncated": false,
+    "writingMode": "horizontal-tb",
+    "lines": [
+      {
+        "blockStart": 0,
+        "inlineSize": 192,
+        "blockSize": 19.2,
+        "pmStart": 1,
+        "pmEnd": 21,
+        "textAlign": "left",
+        "paragraphIndex": 0,
+        "isFirstLineOfParagraph": true,
+        "isLastLineOfParagraph": false,
+        "listPrefix": null,
+        "paragraphIndent": 0,
+        "listIndent": 0,
+        "justifySlack": 0,
+        "spacingAbove": 0,
+        "isTruncated": false,
+        "direction": "ltr",
+        "runs": [
+          {
+            "text": "The quick brown fox ",
+            "sourceText": "The quick brown fox ",
+            "fontSize": 16,
+            "fontFamily": "Inter",
+            "fontWeight": 400,
+            "fontStyle": "normal",
+            "color": "#000000",
+            "letterSpacing": 0,
+            "textDecoration": "none",
+            "textCase": "none",
+            "pmStart": 1,
+            "pmEnd": 21,
+            "inlineSize": 192,
+            "blockSize": 19.2,
+            "direction": "ltr"
+          }
+        ]
+      },
+      {
+        "blockStart": 19.2,
+        "inlineSize": 192,
+        "blockSize": 19.2,
+        "pmStart": 21,
+        "pmEnd": 41,
+        "textAlign": "left",
+        "paragraphIndex": 0,
+        "isFirstLineOfParagraph": false,
+        "isLastLineOfParagraph": false,
+        "listPrefix": null,
+        "paragraphIndent": 0,
+        "listIndent": 0,
+        "justifySlack": 0,
+        "spacingAbove": 0,
+        "isTruncated": false,
+        "direction": "ltr",
+        "runs": [
+          {
+            "text": "jumps over the lazy ",
+            "sourceText": "jumps over the lazy ",
+            "fontSize": 16,
+            "fontFamily": "Inter",
+            "fontWeight": 400,
+            "fontStyle": "normal",
+            "color": "#000000",
+            "letterSpacing": 0,
+            "textDecoration": "none",
+            "textCase": "none",
+            "pmStart": 21,
+            "pmEnd": 41,
+            "inlineSize": 192,
+            "blockSize": 19.2,
+            "direction": "ltr"
+          }
+        ]
+      },
+      {
+        "blockStart": 38.4,
+        "inlineSize": 172.8,
+        "blockSize": 19.2,
+        "pmStart": 41,
+        "pmEnd": 59,
+        "textAlign": "left",
+        "paragraphIndex": 0,
+        "isFirstLineOfParagraph": false,
+        "isLastLineOfParagraph": false,
+        "listPrefix": null,
+        "paragraphIndent": 0,
+        "listIndent": 0,
+        "justifySlack": 0,
+        "spacingAbove": 0,
+        "isTruncated": false,
+        "direction": "ltr",
+        "runs": [
+          {
+            "text": "dog and then some ",
+            "sourceText": "dog and then some ",
+            "fontSize": 16,
+            "fontFamily": "Inter",
+            "fontWeight": 400,
+            "fontStyle": "normal",
+            "color": "#000000",
+            "letterSpacing": 0,
+            "textDecoration": "none",
+            "textCase": "none",
+            "pmStart": 41,
+            "pmEnd": 59,
+            "inlineSize": 172.8,
+            "blockSize": 19.2,
+            "direction": "ltr"
+          }
+        ]
+      },
+      {
+        "blockStart": 57.6,
+        "inlineSize": 192,
+        "blockSize": 19.2,
+        "pmStart": 59,
+        "pmEnd": 79,
+        "textAlign": "left",
+        "paragraphIndex": 0,
+        "isFirstLineOfParagraph": false,
+        "isLastLineOfParagraph": false,
+        "listPrefix": null,
+        "paragraphIndent": 0,
+        "listIndent": 0,
+        "justifySlack": 0,
+        "spacingAbove": 0,
+        "isTruncated": false,
+        "direction": "ltr",
+        "runs": [
+          {
+            "text": "additional words to ",
+            "sourceText": "additional words to ",
+            "fontSize": 16,
+            "fontFamily": "Inter",
+            "fontWeight": 400,
+            "fontStyle": "normal",
+            "color": "#000000",
+            "letterSpacing": 0,
+            "textDecoration": "none",
+            "textCase": "none",
+            "pmStart": 59,
+            "pmEnd": 79,
+            "inlineSize": 192,
+            "blockSize": 19.2,
+            "direction": "ltr"
+          }
+        ]
+      },
+      {
+        "blockStart": 76.8,
+        "inlineSize": 144,
+        "blockSize": 19.2,
+        "pmStart": 79,
+        "pmEnd": 94,
+        "textAlign": "left",
+        "paragraphIndex": 0,
+        "isFirstLineOfParagraph": false,
+        "isLastLineOfParagraph": true,
+        "listPrefix": null,
+        "paragraphIndent": 0,
+        "listIndent": 0,
+        "justifySlack": 0,
+        "spacingAbove": 0,
+        "isTruncated": false,
+        "direction": "ltr",
+        "runs": [
+          {
+            "text": "ensure wrapping",
+            "sourceText": "ensure wrapping",
+            "fontSize": 16,
+            "fontFamily": "Inter",
+            "fontWeight": 400,
+            "fontStyle": "normal",
+            "color": "#000000",
+            "letterSpacing": 0,
+            "textDecoration": "none",
+            "textCase": "none",
+            "pmStart": 79,
+            "pmEnd": 94,
+            "inlineSize": 144,
+            "blockSize": 19.2,
+            "direction": "ltr"
+          }
+        ]
+      }
+    ]
+  }
+}
