@@ -23,6 +23,7 @@
  */
 import {
   BufferImageSource,
+  Rectangle,
   Texture,
   type TextureSource,
 } from 'pixi.js';
@@ -51,6 +52,8 @@ export interface AllocResult {
   tileOriginX: number;
   /** Tile-space offset to the glyph's pen origin (baseline y). */
   tileOriginY: number;
+  /** Atlas key — pass to `getTextureForGlyph` to fetch the cached wrapper. */
+  key: string;
 }
 
 /**
@@ -73,8 +76,8 @@ export interface AllocInput extends AtlasKeyInput {
 export class TextAtlasService implements EngineSystem {
   readonly name = 'text-atlas';
 
-  private context: EngineContext | null = null;
   private currentFrame = 0;
+  private unsubscribeEviction: (() => void) | null = null;
 
   private atlas = new GlyphAtlas({
     pageWidth: ATLAS_PAGE_WIDTH,
@@ -82,6 +85,17 @@ export class TextAtlasService implements EngineSystem {
     maxPages: ATLAS_MAX_PAGES,
     sweepThreshold: ATLAS_SWEEP_THRESHOLD_FRAMES,
   });
+
+  /**
+   * Per-key cache of `PIXI.Texture` wrappers framed against the shared atlas
+   * page sources. Without this, every `TextShape` recomputation would
+   * `new PIXI.Texture(...)` per glyph — a 5000-glyph doc allocates 5000
+   * disposable wrapper objects per keystroke. Atlas bin coords are immutable
+   * for the bin's lifetime, so the wrapper is safe to share. Invalidated via
+   * `atlas.onEvict(...)`: when a bin gets swept, the wrapper is destroyed
+   * (texture only — the source belongs to the atlas page).
+   */
+  private textureCache = new Map<string, Texture>();
 
   /**
    * Per-key cache of the `AllocResult` we returned. The atlas tracks bin
@@ -104,8 +118,22 @@ export class TextAtlasService implements EngineSystem {
   // `pageIndex` for that format.
   private gpuPages: Record<AtlasFormat, AtlasPageGpu[]> = { R8: [], RGBA8: [] };
 
-  init(context: EngineContext): void {
-    this.context = context;
+  init(_context: EngineContext): void {
+    // Drop cached Texture wrappers when their atlas bin gets evicted. The
+    // bin coords can be reused by a future glyph, so a stale wrapper would
+    // sample the wrong tile. Source is owned by the atlas page — we only
+    // destroy the wrapper.
+    this.unsubscribeEviction = this.atlas.onEvict((id) => {
+      const texture = this.textureCache.get(id);
+      if (texture) {
+        this.textureCache.delete(id);
+        try {
+          texture.destroy(false);
+        } catch {
+          // Already destroyed — non-fatal.
+        }
+      }
+    });
   }
 
   /**
@@ -184,12 +212,45 @@ export class TextAtlasService implements EngineSystem {
       location,
       tileOriginX: tile.baselineX,
       tileOriginY: tile.baselineY,
+      key,
     };
     this.locationCache.set(key, result);
     return result;
   }
 
+  /**
+   * Get the framed `PIXI.Texture` for an allocated glyph. The wrapper is
+   * cached per key so re-rendering 5000 glyphs/frame doesn't allocate 5000
+   * disposable `Texture` objects per frame. The cache is invalidated by the
+   * atlas's eviction listener so a swept-then-re-allocated bin always gets a
+   * fresh wrapper framed at the current coords.
+   */
+  getTextureForGlyph(key: string, location: AtlasLocation): Texture | null {
+    const cached = this.textureCache.get(key);
+    if (cached) return cached;
+    const source = this.gpuPages[location.format][location.pageIndex]?.source;
+    if (!source) return null;
+    const texture = new Texture({
+      source,
+      frame: new Rectangle(location.x, location.y, location.w, location.h),
+    });
+    this.textureCache.set(key, texture);
+    return texture;
+  }
+
   destroy(): void {
+    if (this.unsubscribeEviction) {
+      this.unsubscribeEviction();
+      this.unsubscribeEviction = null;
+    }
+    for (const texture of this.textureCache.values()) {
+      try {
+        texture.destroy(false);
+      } catch {
+        // Already destroyed — non-fatal.
+      }
+    }
+    this.textureCache.clear();
     for (const format of Object.keys(this.gpuPages) as AtlasFormat[]) {
       for (const page of this.gpuPages[format]) {
         try {
@@ -206,7 +267,6 @@ export class TextAtlasService implements EngineSystem {
       this.gpuPages[format] = [];
     }
     this.locationCache.clear();
-    this.context = null;
     this.ck = null;
     this.ckPending = null;
     this.rasterizer = null;
