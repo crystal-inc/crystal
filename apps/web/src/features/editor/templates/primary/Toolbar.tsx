@@ -1,4 +1,3 @@
-import { useEffect, useRef, useState } from 'react'
 import { Glass } from '@repo/ui-kit/containers/Glass'
 import { cn } from '@repo/ui-kit/utils/cn'
 import { useToolShortcuts, useActiveTool } from '@/features/editor/core/hooks'
@@ -12,14 +11,33 @@ import {
 import {
   MoveMenuTrigger, FrameMenuTrigger, ShapeMenuTrigger, PenMenuTrigger,
 } from '@/features/editor/ui/toolbar/triggers'
+import { useAiToolbarState } from '@/features/editor/ui/toolbar/hooks/useAiToolbarState'
 
-// Layout dimensions (logical px). Computed from the inactive toolbar's natural
-// pill widths — if pills are added/removed these need a re-measure.
-const COL_WIDTH = 384       // total toolbar width (active AND inactive)
-const CHAT_WIDTH = 331      // chat input width in default state (= COL_WIDTH − AI pill − gap)
-const ROW1_HEIGHT = 40      // chat row fixed height when expanded
-const ROW_GAP = 8           // gap between row 1 and row 2 when expanded
-const AI_TRANSLATE_Y = ROW1_HEIGHT + ROW_GAP // 48 — AI slide distance on hover
+// Layout dimensions (logical px) — derived from Tailwind class sizes and the
+// shape of each pill. Adding/removing a tool means editing the corresponding
+// pill-width formula below; COL_WIDTH and CHAT_WIDTH stay in sync automatically.
+const W_4 = 16              // Tailwind w-4
+const W_8 = 32              // Tailwind w-8
+const W_10 = 40             // Tailwind w-10
+const PILL_P_1 = 8          // non-solo Pill padding (4px each side)
+const PILL_GAP = 8          // gap-2 between pills
+
+// One Menu trigger = icon button + chevron. Chevron's -ml-1 (-4) overlap and
+// mr-1 (+4) trailing margin net to its w-4 (16) width contribution.
+const MENU_TRIGGER_W = W_8 + W_4              // 48
+
+// Per-pill natural widths.
+const MOVE_PILL_W      = W_10 + W_4            // 56  — Move menu (w-10 trigger) + chevron, solo (!p-0)
+const TOOLS_PILL_W     = 3 * MENU_TRIGGER_W + W_8 + PILL_P_1 // 184 — 3 menus + TextTool + padding
+const COMMENTS_PILL_W  = 2 * W_8 + PILL_P_1    // 72  — Comment + Components + padding
+const AI_PILL_W        = W_10                  // 40  — AiTool, solo (!p-0)
+
+// Active-toolbar dimensions.
+const COL_WIDTH = MOVE_PILL_W + PILL_GAP + TOOLS_PILL_W + PILL_GAP + COMMENTS_PILL_W + PILL_GAP + AI_PILL_W // 376
+const CHAT_WIDTH = COL_WIDTH - AI_PILL_W - PILL_GAP // 328 — chat in default state leaves room for AI on the right
+const ROW1_HEIGHT = W_10                            // 40 — chat row height = chat input height
+const ROW_GAP = PILL_GAP                            // 8 — vertical gap between row 1 and row 2
+const AI_TRANSLATE_Y = ROW1_HEIGHT + ROW_GAP        // 48 — AI slide distance on hover
 
 /** Thin glass pill shown in place of the chat input while the tool row is
  *  hovered — same height as the compact tool row. Purely decorative. */
@@ -39,49 +57,8 @@ function CollapsedChatStrip() {
 export function PrimaryToolbar() {
   useToolShortcuts()
   const { activeTool, setTool } = useActiveTool()
-  const [aiActive, setAiActive] = useState(false)
-  const [hovering, setHovering] = useState(false)
-  // When AI is freshly activated, the user's cursor is sitting where the AI
-  // button used to be — which is now row 2's right edge. Without a guard the
-  // row-2 mouseenter would auto-fire and snap us into hover state, hiding the
-  // chat the user just opened. `hasInteracted` flips true only after the mouse
-  // genuinely leaves the row-2/AI area, re-enabling auto-hover.
-  const [hasInteracted, setHasInteracted] = useState(false)
-  // `overflow-hidden` is needed on row 1 during the expand animation (to clip
-  // the 40px-tall chat input while the row grows from 0) and in the collapsed
-  // state — but it also clips the chat input's glass drop shadow. Drop the
-  // clip once the expand transition finishes so the shadow is visible.
-  const [chatExpanded, setChatExpanded] = useState(false)
-  const row2Ref = useRef<HTMLDivElement>(null)
-  const aiRef = useRef<HTMLDivElement>(null)
-
-  useEffect(() => {
-    if (aiActive) {
-      setHasInteracted(false)
-      setHovering(false)
-      const t = setTimeout(() => setChatExpanded(true), 300)
-      return () => clearTimeout(t)
-    } else {
-      // Reset hover/interaction state on deactivate too — otherwise the AI
-      // pill would keep its translateY(48) (from the hovered row-2 position)
-      // and slide below the now-collapsed toolbar instead of staying inline.
-      setChatExpanded(false)
-      setHovering(false)
-      setHasInteracted(false)
-    }
-  }, [aiActive])
-
-  // Treat row 2 + the AI pill as a single hover area: leaving one but moving
-  // to the other shouldn't toggle hover off → otherwise the AI bounces back.
-  const handleAreaEnter = () => {
-    if (!hasInteracted) return
-    setHovering(true)
-  }
-  const handleAreaLeave = (e: React.MouseEvent, otherRef: React.RefObject<HTMLDivElement | null>) => {
-    if (otherRef.current?.contains(e.relatedTarget as Node | null)) return
-    setHasInteracted(true)
-    setHovering(false)
-  }
+  const { aiActive, toggleAi, hovering, chatExpanded, row2Ref, aiRef, onAreaEnter, onRow2Leave, onAiLeave } =
+    useAiToolbarState()
 
   // Compact toolbar only when AI is active AND user is NOT hovering the tool row.
   const isCompact = aiActive && !hovering
@@ -195,8 +172,8 @@ export function PrimaryToolbar() {
             ref={row2Ref}
             className="flex items-center gap-2"
             style={{ width: COL_WIDTH }}
-            onMouseEnter={aiActive ? handleAreaEnter : undefined}
-            onMouseLeave={aiActive ? (e) => handleAreaLeave(e, aiRef) : undefined}
+            onMouseEnter={aiActive ? onAreaEnter : undefined}
+            onMouseLeave={aiActive ? onRow2Leave : undefined}
           >
             {toolPills}
           </div>
@@ -211,10 +188,10 @@ export function PrimaryToolbar() {
           ref={aiRef}
           className="absolute top-0 right-0 z-10 transition-transform duration-300 ease-out"
           style={{ transform: hovering ? `translateY(${AI_TRANSLATE_Y}px)` : 'translateY(0)' }}
-          onMouseLeave={aiActive ? (e) => handleAreaLeave(e, row2Ref) : undefined}
+          onMouseLeave={aiActive ? onAiLeave : undefined}
         >
           <Toolbar.Bar>
-            <AiTool active={aiActive} onClick={() => setAiActive((v) => !v)} />
+            <AiTool active={aiActive} onClick={toggleAi} />
           </Toolbar.Bar>
         </div>
       </div>
