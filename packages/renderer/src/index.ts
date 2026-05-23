@@ -63,6 +63,13 @@ export { EllipseShape } from './shapes/EllipseShape';
 export { FrameShape } from './shapes/FrameShape';
 export { TextShape } from './shapes/text/render/textShape';
 export { TextAtlasService } from './shapes/text/render/TextAtlasService';
+// CSS font-family string helper — quotes the family + appends the same
+// Inter / sans-serif fallback chain `buildCanvasFontString` uses. Surface
+// from the barrel so apps that set fontFamily on DOM elements (PM
+// contenteditable, font-picker preview rows) stay in lockstep with the
+// renderer's canvas-side measurement and avoid metric drift when a font
+// hasn't loaded yet.
+export { fontFamilyWithFallback } from './shapes/text/fontString';
 // Narrowed export surface — only the font-registry symbols apps/web actually
 // uses are part of the public renderer API. Internal callers
 // (`skiaRunShape.ts`, `textShape.ts`) import from the deep path directly, so
