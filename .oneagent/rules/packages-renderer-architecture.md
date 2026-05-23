@@ -75,14 +75,14 @@ src/
 │   ├── SectionShape.ts         — plain rect + container label; no clip mask, honors stroke inset
 │   ├── ShapeFactory.ts         — nodeType → constructor registry
 │   ├── applyEffects.ts, helpers.ts
-│   └── text/                   — text subsystem (layout + Skia shaping + atlas + mesh)
+│   └── text/                   — text subsystem (layout + Skia shaping + atlas + Sprite-per-glyph)
 │       ├── layout.ts, layoutInternals/, wrap.ts, truncate.ts, align.ts,
 │       │                         verticalAlign.ts, measure.ts, listRendering.ts
 │       ├── caretPosition.ts, selectionRects.ts, hitTest.ts, fontString.ts,
 │       │                         graphemeBoundaries.ts, logicalToPhysical.ts, types.ts
-│       ├── canvaskit/          — lazy CanvasKit (Skia) loader + paragraph builder + font registry
+│       ├── canvaskit/          — lazy CanvasKit (Skia WASM) loader + font registry
 │       ├── atlas/              — GlyphAtlas + AtlasPage (shelf-pack) + SkiaRasterizer
-│       └── render/             — TextShape, TextAtlasService, custom Mesh + GLSL ES 3.00 shader, skiaRunShape
+│       └── render/             — TextShape, TextAtlasService (BufferImageSource pages), skiaRunShape (per-run shaping + Sprite-per-glyph)
 ├── traits/                     — reusable shape mixins
 │   ├── ClipRegion.ts           — child container + mask for clipContent frames
 │   ├── ImageLoader.ts          — async texture loading
@@ -279,15 +279,15 @@ Hit-testing (`SelectionHandler` and `NodeDragInteraction` when picking the grabb
 
 ## Text rendering (`shapes/text/`)
 
-Text rendering is a five-stage pipeline. Layout stays as the authority for wrap/align/truncate/list-prefix decisions; everything below is responsible for turning those laid-out runs into GPU draws via a shared glyph atlas — `new PIXI.Text` is no longer used to render text-node glyphs.
+Text rendering is a five-stage pipeline. Layout stays as the authority for wrap/align/truncate/list-prefix decisions; everything below shapes those laid-out runs with Skia, rasterizes each unique glyph once into a shared atlas, and draws each on-screen glyph as a `PIXI.Sprite` keyed into the atlas — `new PIXI.Text` is no longer used to render text-node glyphs.
 
 1. **Layout** — `layoutTextDoc(fragment, options)` in `shapes/text/layout.ts` is the unchanged entry point. It orchestrates the `layoutInternals/` modules (`collectParagraphs` → `computeListInfo` → `extractRuns`) and the result flows through `wrap.ts` → `align.ts` → `truncate.ts` → `verticalAlign.ts`. Output is a `LayoutResult` of lines + runs, each carrying `pmStart` / `pmEnd` so editor overlays can map PM positions to geometry without re-walking the doc.
-2. **Skia shaping** — `canvaskit/paragraphBuilder.ts` builds a `SkiaParagraph` per text node via CanvasKit; `render/skiaRunShape.ts` walks the paragraph and emits per-run glyph IDs + per-glyph advances. CanvasKit (~3MB WASM) is loaded lazily by `canvaskit/loader.ts` on first text-edit need and shared across the process. `canvaskit/fontRegistry.ts` keys typefaces by `(family, weight, italic)` with CSS-spec fallback so a missing weight/style resolves to the closest registered match instead of dropping to Skia's default.
-3. **CPU rasterization** — `atlas/rasterizer.ts` (`SkiaRasterizer`) renders one glyph at a time into a tightly packed pixel buffer. Variable-font axes are wired here: the `wght` axis (and any future `ital` / `slnt`) is applied per glyph via `typeface.setVariations(...)`, so Bold runs really render with the variable Bold instance rather than synthetic bolding.
-4. **Glyph atlas** — `atlas/atlas.ts` (`GlyphAtlas`) manages up to 8 pages of 2048×2048 R8 (with a parallel RGBA8 set reserved for COLRv1 emoji once colour-glyph rasterization is wired). Pages pack via shelf-pack and an LRU sweep evicts bins untouched for 600 frames before allocating a new page. `render/TextAtlasService.ts` is the engine system that owns the actual GPU `TextureSource`s and uploads new bins via raw WebGL2 `gl.texSubImage2D` — PixiJS v8 has no first-class subregion upload, so the service goes around it.
-5. **GPU draw** — `render/mesh.ts` builds one `PIXI.Mesh` per (text node, atlas page) pairing: a quad per glyph with `(x, y, u, v, color)` per vertex. The mesh uses a custom GLSL ES 3.00 program from `render/shader.ts` that samples the R8 atlas as alpha coverage and multiplies by the per-vertex sRGB colour. Multi-page text nodes (overflowing the active page) split into one mesh per page.
+2. **Skia per-run shaping** — `render/skiaRunShape.ts` shapes one `LayoutRun` at a time via CanvasKit, emitting per-glyph IDs + advances + subpixel bins. CanvasKit (~3MB WASM) is loaded lazily by `canvaskit/loader.ts` via a Vite `?url` import (content-hashed) on first text-edit need and shared across the process. `canvaskit/fontRegistry.ts` keys typefaces by `(family, weight, italic)` with CSS-spec fallback so a missing weight/style resolves to the closest registered match instead of dropping to Skia's default.
+3. **CPU rasterization** — `atlas/rasterizer.ts` (`SkiaRasterizer`) renders one glyph at a time into a tightly packed pixel buffer using Skia's CPU surface with grayscale anti-aliasing + TrueType hinting. Variable-font axes are wired here: the `wght` axis (and any future `ital` / `slnt`) is applied per glyph via `typeface.setVariations(...)`, so Bold runs really render with the variable Bold instance rather than synthetic bolding.
+4. **Glyph atlas** — `atlas/atlas.ts` (`GlyphAtlas`) manages up to 8 pages of 2048×2048 packed via shelf-pack. An LRU sweep evicts bins untouched for 600 frames before allocating a new page. `render/TextAtlasService.ts` owns the GPU `BufferImageSource` per page (all allocated as RGBA8; R8 monochrome glyphs are expanded to RGBA on upload — alpha replicated to RGB — to sidestep PixiJS v8 `'r8unorm'` format inconsistencies). A parallel RGBA8 set is reserved for COLRv1 emoji once colour-glyph rasterization is wired. Subregion upload writes new glyph pixels into the source's underlying buffer at the bin's `(x, y, w, h)` offset and calls `source.update()` — PixiJS re-uploads the dirty buffer on next draw. Writing directly to the `WebGLTexture` via `gl.texSubImage2D` doesn't work in PixiJS v8: any re-upload from the source buffer (context loss, bind-group rebuild, initial alloc) clobbers raw GL writes.
+5. **GPU draw (Sprite per glyph)** — `render/textShape.ts` creates one `PIXI.Sprite` per on-screen glyph, with `texture = new PIXI.Texture({ source: atlasPage.source, frame: glyphRect })` and positioned at the glyph's pen origin. This is the canonical PixiJS pattern — same as `PIXI.BitmapText` — so v8's batcher coalesces sprites that share the same atlas page into one draw call. No custom Mesh, no bespoke shader: alpha coverage comes from the atlas texture, tint comes from `sprite.tint`. Multi-page text nodes simply produce sprites referencing different atlas pages; the batcher splits draws at page boundaries automatically.
 
-Non-glyph overlays still go through legacy PixiJS primitives because they're cheap and outside the atlas's responsibility: text decorations (`underline`, `strike`, `underline-strike`) draw via `PIXI.Graphics`, and list prefixes (bullets, numbers) draw via a small `PIXI.Text` per line. Both render in the same container as the glyph meshes so z-order and effects stay consistent.
+Non-glyph overlays still go through legacy PixiJS primitives because they're cheap and outside the atlas's responsibility: text decorations (`underline`, `strike`, `underline-strike`) draw via `PIXI.Graphics`, and list prefixes (bullets, numbers) draw via a small `PIXI.Text` per line. Both render in the same container as the glyph sprites so z-order and effects stay consistent.
 
 ### Layout-snapshot contract
 
@@ -305,7 +305,7 @@ Two pure mappers translate PM positions to node-local geometry. Both take an opt
 
 ### Known v1 limitations
 
-- **COLRv1 color emoji** — the atlas has an `RGBA8` page set reserved for color glyphs and the rasterizer detects them, but the runtime fall-through to the colour path is not yet wired; today such glyphs render with alpha coverage only.
+- **COLRv1 color emoji** — the atlas reserves a separate page format for color glyphs and the rasterizer detects them, but the runtime fall-through to the colour path is not yet wired; today such glyphs render with alpha coverage only.
 - **Decoration sub-marks** — only the four `textDecoration` states (`none`/`underline`/`strike`/`underline-strike`) are drawn. The richer dashed/wavy sub-marks from the engine schema are not yet rendered.
 
 ## Text-edit overlay
