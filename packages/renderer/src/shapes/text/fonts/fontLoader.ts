@@ -141,7 +141,9 @@ function extractFirstUrl(css: string, sourceUrl: string): string {
       return urlMatch[1];
     }
     let blockMinStart = Number.POSITIVE_INFINITY;
-    const codepoints = rangeMatch[1].matchAll(CODEPOINT_PATTERN);
+    const rangeText = rangeMatch[1];
+    if (!rangeText) continue;
+    const codepoints = rangeText.matchAll(CODEPOINT_PATTERN);
     for (const codepointMatch of codepoints) {
       const start = parseInt(codepointMatch[1]!, 16);
       if (start < blockMinStart) blockMinStart = start;

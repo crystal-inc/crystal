@@ -6,10 +6,18 @@
 import { cssToRgba } from '@repo/paint';
 
 /**
- * Round a font size to a power-of-2 atlas bucket so neighboring sizes share
- * tiles. `16` and `16.5` both round to `16` and key the same atlas entry.
- * Step is 1px — sufficient at typical UI sizes; revisit if very small / very
- * large headings stress the cache.
+ * Atlas size bucket.
+ *
+ * Text in this engine paints at LOGICAL pixel size on screen — independent
+ * of the canvas viewport zoom. The text container counter-scales by
+ * `1/viewportScale` so a glyph rasterized at `fontSize` pixels lands on
+ * screen at exactly `fontSize` pixels regardless of zoom level. Sampling
+ * is always 1:1 between atlas tile and screen pixels, so glyphs stay
+ * crisp at any zoom without ever re-rasterizing.
+ *
+ * `sizeBucketFor` therefore only needs to round neighboring sizes
+ * together — `16` and `16.5` share a tile to keep the atlas compact.
+ * Step is 1px, sufficient at typical UI sizes.
  */
 export function sizeBucketFor(fontSizePx: number): number {
   return Math.max(1, Math.round(fontSizePx));
