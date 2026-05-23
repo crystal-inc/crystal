@@ -199,6 +199,7 @@ export function applyOpToLocalScene(
     case 'toggleAutoLayout':
     case 'applyVariable':
     case 'clearVariableBinding':
+    case 'updateComponent':
       console.warn('[applyOpToLocalScene] skipped out-of-scope op kind', op.kind);
       return;
 
