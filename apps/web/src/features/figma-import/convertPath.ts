@@ -1,5 +1,6 @@
-import type { FigmaVectorData } from './parseFigFile';
+import type { FigmaBlob, FigmaNodeChange, FigmaVectorData } from './parseFigFile';
 import type { PathComponent, PathVertex, SubPath } from '@repo/engine/nodes';
+import { decodeVectorCommands } from './decodeVectorCommands';
 
 type Segment = NonNullable<FigmaVectorData['segments']>[number];
 type Vertex = NonNullable<FigmaVectorData['vertices']>[number];
@@ -12,6 +13,58 @@ export function convertPath(vd: FigmaVectorData | undefined): PathComponent {
     subPaths: buildSubPaths(vd.vertices, vd.segments),
     fillRule: inferFillRule(vd.regions),
   };
+}
+
+type GeometryEntry = { commandsBlob?: number; windingRule?: string };
+
+/**
+ * Which paint should fill the decoded geometry. `fillGeometry` is filled with
+ * the node's `fillPaints`; a stroke-only vector (outline icon) has only
+ * `strokeGeometry` — an already-outlined region — which we fill with the
+ * `strokePaints` instead. `'none'` means no blob geometry was found.
+ */
+export type VectorGeometrySource = 'fill' | 'stroke' | 'none';
+
+/**
+ * Resolve a node's vector geometry. Modern `.fig` files don't store the vector
+ * network inline — they reference flattened render paths whose `commandsBlob`
+ * indexes into the parsed `blobs` array. Resolution order:
+ *   1. inline `vectorData` (legacy / synthetic nodes),
+ *   2. `fillGeometry` (filled shapes, incl. pre-flattened boolean-op results),
+ *   3. `strokeGeometry` (stroke-only outline icons).
+ * Each geometry array may hold several entries (a compound path); their
+ * subpaths are concatenated. The returned `geometrySource` tells the caller
+ * which paint to apply as the fill.
+ */
+export function convertVectorPath(
+  nc: FigmaNodeChange,
+  blobs: FigmaBlob[],
+): { path: PathComponent; geometrySource: VectorGeometrySource } {
+  const inline = convertPath(nc.vectorData);
+  if (inline.subPaths.length > 0) return { path: inline, geometrySource: 'fill' };
+
+  const fromFill = decodeGeometry(nc.fillGeometry, blobs);
+  if (fromFill.subPaths.length > 0) return { path: fromFill, geometrySource: 'fill' };
+
+  const fromStroke = decodeGeometry(nc.strokeGeometry, blobs);
+  if (fromStroke.subPaths.length > 0) return { path: fromStroke, geometrySource: 'stroke' };
+
+  return { path: { subPaths: [], fillRule: 'nonzero' }, geometrySource: 'none' };
+}
+
+function decodeGeometry(geometry: GeometryEntry[] | undefined, blobs: FigmaBlob[]): PathComponent {
+  if (!geometry || geometry.length === 0) return { subPaths: [], fillRule: 'nonzero' };
+  const subPaths: SubPath[] = [];
+  let evenodd = false;
+  for (const g of geometry) {
+    if (g.windingRule === 'EVENODD') evenodd = true;
+    const idx = g.commandsBlob;
+    if (idx == null) continue;
+    const bytes = blobs[idx]?.bytes;
+    if (!bytes) continue;
+    subPaths.push(...decodeVectorCommands(bytes));
+  }
+  return { subPaths, fillRule: evenodd ? 'evenodd' : 'nonzero' };
 }
 
 // v1 walker assumption: segments are authored in chain order, each subpath
