@@ -310,6 +310,96 @@ describe('applyOpToLocalScene', () => {
     });
   });
 
+  describe('9b — collection-item ghosts (override)', () => {
+    const solidFill = (r: number) => ({
+      paint: { type: 'solid' as const, color: { r, g: 0, b: 0, a: 1 } },
+      opacity: 1,
+      visible: true,
+    });
+
+    it('insertCollectionItem appends to the effective fills array without touching the real node', () => {
+      const graph = createStandaloneSceneGraph();
+      const rect = createNode('rect', { fills: { fills: [solidFill(1)] } });
+      graph.addNode(rect);
+      const localScene = new LocalScene(graph);
+
+      applyOpToLocalScene(
+        { kind: 'insertCollectionItem', input: { nodeId: rect.id, collection: 'fills', item: solidFill(0.5) } },
+        localScene,
+        graph,
+      );
+
+      const eff = localScene.getEffectiveNode(rect.id)!;
+      expect(eff.components.fills?.fills).toHaveLength(2);
+      // Real node untouched.
+      expect(graph.getNode(rect.id)!.components.fills?.fills).toHaveLength(1);
+    });
+
+    it('insertCollectionItem honors the explicit index', () => {
+      const graph = createStandaloneSceneGraph();
+      const rect = createNode('rect', { fills: { fills: [solidFill(1), solidFill(0)] } });
+      graph.addNode(rect);
+      const localScene = new LocalScene(graph);
+
+      applyOpToLocalScene(
+        { kind: 'insertCollectionItem', input: { nodeId: rect.id, collection: 'fills', item: solidFill(0.25), index: 1 } },
+        localScene,
+        graph,
+      );
+
+      const fills = localScene.getEffectiveNode(rect.id)!.components.fills!.fills;
+      expect(fills).toHaveLength(3);
+      expect((fills[1]!.paint as { color: { r: number } }).color.r).toBe(0.25);
+    });
+
+    it('updateCollectionItem patches a single item by index', () => {
+      const graph = createStandaloneSceneGraph();
+      const rect = createNode('rect', { fills: { fills: [solidFill(1), solidFill(0)] } });
+      graph.addNode(rect);
+      const localScene = new LocalScene(graph);
+
+      applyOpToLocalScene(
+        { kind: 'updateCollectionItem', input: { nodeId: rect.id, collection: 'fills', index: 0, patch: { opacity: 0.2 } } },
+        localScene,
+        graph,
+      );
+
+      const fills = localScene.getEffectiveNode(rect.id)!.components.fills!.fills;
+      expect(fills[0]!.opacity).toBe(0.2);
+      expect(fills[1]!.opacity).toBe(1);
+    });
+
+    it('removeCollectionItem drops the item at the index', () => {
+      const graph = createStandaloneSceneGraph();
+      const rect = createNode('rect', { fills: { fills: [solidFill(1), solidFill(0)] } });
+      graph.addNode(rect);
+      const localScene = new LocalScene(graph);
+
+      applyOpToLocalScene(
+        { kind: 'removeCollectionItem', input: { nodeId: rect.id, collection: 'fills', index: 0 } },
+        localScene,
+        graph,
+      );
+
+      const fills = localScene.getEffectiveNode(rect.id)!.components.fills!.fills;
+      expect(fills).toHaveLength(1);
+      expect((fills[0]!.paint as { color: { r: number } }).color.r).toBe(0);
+    });
+
+    it('collection-item ops no-op on a missing node', () => {
+      const graph = createStandaloneSceneGraph();
+      const localScene = new LocalScene(graph);
+
+      applyOpToLocalScene(
+        { kind: 'insertCollectionItem', input: { nodeId: 'missing', collection: 'fills', item: solidFill(1) } },
+        localScene,
+        graph,
+      );
+
+      expect(localScene.isEmpty()).toBe(true);
+    });
+  });
+
   describe('Group D — invisible lock ops', () => {
     it.each(['setEscapeLock', 'setEnterLock', 'clearLocks'] as const)('%s does not mutate LocalScene', (kind) => {
       const graph = createStandaloneSceneGraph();

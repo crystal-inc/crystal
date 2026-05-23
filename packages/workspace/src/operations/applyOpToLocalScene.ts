@@ -206,7 +206,38 @@ export function applyOpToLocalScene(
       return;
     }
 
-    // ── TEMP: remaining ops land in later 9b..9h groups ───────────────────
+    case 'insertCollectionItem':
+    case 'updateCollectionItem':
+    case 'removeCollectionItem': {
+      // Collection components (fills/strokes/effects) are array-backed and the
+      // override merge replaces the slot wholesale, so compute the resulting
+      // array from the effective node's current items + the edit, then override
+      // with the full array. `getEffectiveNode` resolves ghosts-then-real so a
+      // ghost staged earlier in the same batch is edited in place.
+      const node = getEffectiveNode(localScene, mainScene, op.input.nodeId);
+      if (!node) return;
+      const collection = op.input.collection;
+      const component = node.components[collection];
+      const current = (component?.[collection] ?? []) as Record<string, unknown>[];
+      const next = [...current];
+      if (op.kind === 'insertCollectionItem') {
+        const at = op.input.index ?? next.length;
+        next.splice(Math.max(0, Math.min(at, next.length)), 0, op.input.item);
+      } else if (op.kind === 'updateCollectionItem') {
+        const existing = next[op.input.index];
+        if (!existing) return;
+        next[op.input.index] = { ...existing, ...op.input.patch };
+      } else {
+        if (op.input.index < 0 || op.input.index >= next.length) return;
+        next.splice(op.input.index, 1);
+      }
+      localScene.override(op.input.nodeId, {
+        [collection]: { [collection]: next },
+      } as LocalSceneComponentPatch);
+      return;
+    }
+
+    // ── TEMP: remaining ops land in later 9c..9h groups ───────────────────
     case 'detachInstance':
     case 'applyAutoLayout':
     case 'removeAutoLayout':
@@ -215,9 +246,6 @@ export function applyOpToLocalScene(
     case 'clearVariableBinding':
     case 'removeNode':
     case 'reorderChildren':
-    case 'insertCollectionItem':
-    case 'updateCollectionItem':
-    case 'removeCollectionItem':
     case 'setTextContent':
     case 'moveSelection':
     case 'renameSelection':
