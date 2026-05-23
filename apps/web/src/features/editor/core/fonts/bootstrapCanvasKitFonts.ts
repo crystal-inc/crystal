@@ -48,13 +48,15 @@ let bootstrapped: Promise<void> | null = null;
 /**
  * Fetch + register the bundled CanvasKit-rasterized fonts.
  *
- * Idempotent — subsequent calls share the same in-flight promise so the
- * binaries are fetched and registered exactly once per page lifetime. Must
- * resolve before any text node tries to paint; the engine's first
- * `TextShape.recompute()` calls `getNearestRegistered('Inter', weight, italic)`
- * which RETURNS NULL when the registry has no entry for the family. Null
- * triggers the skip-this-run path (the run renders blank); the next
- * recompute after bootstrap completes picks up the now-registered face.
+ * Idempotent while pending — concurrent callers share the same in-flight
+ * promise so the binaries are fetched and registered exactly once per
+ * attempt. On failure the memo is reset (see catch block) so a later call
+ * can retry from a clean state rather than re-handing-out a permanently
+ * rejected promise. Must resolve before any text node tries to paint; the
+ * engine's first `TextShape.recompute()` calls `getNearestRegistered(...)`
+ * which RETURNS NULL when the registry has no entry — the run renders
+ * blank, the atlas service's onFontLoaded callback marks the engine dirty
+ * once the binary lands, and the next recompute picks up the face.
  *
  * With variable fonts, one TTF per slant covers the full weight range. The
  * rasterizer instantiates the requested weight via `Font.setVariations({

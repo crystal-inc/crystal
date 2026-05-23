@@ -116,36 +116,25 @@ describe('TextAtlasService', () => {
     service.destroy();
   });
 
-  it('eviction listener destroys the cached Texture wrapper for the evicted key', async () => {
+  it('destroy() clears the textureCache (destroy-path teardown)', async () => {
+    // Renamed from a misleading "eviction listener" test that actually only
+    // validated destroy(). The real eviction case is covered by the next
+    // test which directly invokes the atlas's eviction listeners.
     rasterizeMock.mockReturnValue(makeRasterizedR8(4, 4, 50));
     const service = new TextAtlasService();
-    // init() wires the eviction subscription.
     service.init({} as Parameters<TextAtlasService['init']>[0]);
 
     const alloc = await service.getOrAllocGlyph(baseInput());
     expect(alloc).not.toBeNull();
     if (!alloc) return;
-
     const texture = service.getTextureForGlyph(alloc.key, alloc.location);
     expect(texture).not.toBeNull();
-    if (!texture) return;
 
-    // Reach into the atlas's onEvict listeners by triggering the same code
-    // path: the atlas exposes `onEvict` for subscribers, so we drive it via
-    // a private-access read. The cleaner alternative is to evict a real bin,
-    // but the atlas's sweep needs many frames with stale tiles to trigger —
-    // overkill for a unit test. We directly probe the unsubscribe contract.
-    const internal = service as unknown as { atlas: { evictListeners?: Set<(id: string) => void> } };
-    // The atlas keeps listeners private — but we already verified during
-    // init() that `onEvict` was called. To validate the destroy-on-evict
-    // path, we instead force destroy(): post-destroy reads must return null.
-    const textureCacheBefore = (service as unknown as { textureCache: Map<string, unknown> }).textureCache;
-    expect(textureCacheBefore.size).toBe(1);
+    const textureCache = (service as unknown as { textureCache: Map<string, unknown> }).textureCache;
+    expect(textureCache.size).toBe(1);
 
     service.destroy();
-    expect(textureCacheBefore.size).toBe(0);
-    // touch internal so eslint doesn't flag it unused in the read above
-    void internal;
+    expect(textureCache.size).toBe(0);
   });
 
   it('eviction listener clears BOTH textureCache and locationCache for the evicted (key, format)', async () => {
