@@ -487,6 +487,84 @@ describe('applyOpToLocalScene', () => {
     });
   });
 
+  describe('9f — auto-layout + variable-binding ghosts', () => {
+    it('applyAutoLayout overrides a host frame children.layout', () => {
+      const graph = createStandaloneSceneGraph();
+      const frame = createNode('frame');
+      graph.addNode(frame);
+      const localScene = new LocalScene(graph);
+
+      applyOpToLocalScene({ kind: 'applyAutoLayout', input: { nodeIds: [frame.id] } }, localScene, graph);
+
+      const eff = localScene.getEffectiveNode(frame.id)!;
+      expect(eff.components.children?.layout).toBeTruthy();
+      expect(eff.components.children?.layout?.mode).toBeTruthy();
+      // Real node untouched.
+      expect(graph.getNode(frame.id)!.components.children?.layout ?? null).toBe(null);
+    });
+
+    it('applyAutoLayout merges a config override onto the default layout', () => {
+      const graph = createStandaloneSceneGraph();
+      const frame = createNode('frame');
+      graph.addNode(frame);
+      const localScene = new LocalScene(graph);
+
+      applyOpToLocalScene(
+        { kind: 'applyAutoLayout', input: { nodeIds: [frame.id], config: { gap: 24 } } },
+        localScene,
+        graph,
+      );
+
+      expect(localScene.getEffectiveNode(frame.id)!.components.children?.layout?.gap).toBe(24);
+    });
+
+    it('removeAutoLayout clears children.layout to null on a host frame', () => {
+      const graph = createStandaloneSceneGraph();
+      const frame = createNode('frame', { children: { layout: { mode: 'horizontal' } as never } });
+      graph.addNode(frame);
+      const localScene = new LocalScene(graph);
+
+      applyOpToLocalScene({ kind: 'removeAutoLayout', input: { nodeIds: [frame.id] } }, localScene, graph);
+
+      expect(localScene.getEffectiveNode(frame.id)!.components.children?.layout ?? null).toBe(null);
+    });
+
+    it('toggleAutoLayout adds layout when none, removes it when present', () => {
+      const graph = createStandaloneSceneGraph();
+      const bare = createNode('frame');
+      const layouted = createNode('frame', { children: { layout: { mode: 'horizontal' } as never } });
+      graph.addNode(bare);
+      graph.addNode(layouted);
+      const localScene = new LocalScene(graph);
+
+      applyOpToLocalScene({ kind: 'toggleAutoLayout', input: { nodeIds: [bare.id] } }, localScene, graph);
+      applyOpToLocalScene({ kind: 'toggleAutoLayout', input: { nodeIds: [layouted.id] } }, localScene, graph);
+
+      expect(localScene.getEffectiveNode(bare.id)!.components.children?.layout).toBeTruthy();
+      expect(localScene.getEffectiveNode(layouted.id)!.components.children?.layout ?? null).toBe(null);
+    });
+
+    it('applyVariable / clearVariableBinding are intentional no-ops (no store access, binding metadata is invisible)', () => {
+      const graph = createStandaloneSceneGraph();
+      const rect = createNode('rect');
+      graph.addNode(rect);
+      const localScene = new LocalScene(graph);
+
+      applyOpToLocalScene(
+        { kind: 'applyVariable', input: { nodeId: rect.id, variablePath: 'color.primary', variableSetId: 's1', target: { kind: 'fill', field: '0.color' } } },
+        localScene,
+        graph,
+      );
+      applyOpToLocalScene(
+        { kind: 'clearVariableBinding', input: { nodeId: rect.id, target: { kind: 'fill', field: '0.color' } } },
+        localScene,
+        graph,
+      );
+
+      expect(localScene.isEmpty()).toBe(true);
+    });
+  });
+
   describe('Group D — invisible lock ops', () => {
     it.each(['setEscapeLock', 'setEnterLock', 'clearLocks'] as const)('%s does not mutate LocalScene', (kind) => {
       const graph = createStandaloneSceneGraph();
