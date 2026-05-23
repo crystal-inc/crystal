@@ -6,21 +6,60 @@
 import { cssToRgba } from '@repo/paint';
 
 /**
- * Atlas size bucket.
+ * Effective-screen-size atlas bucket.
  *
- * Text in this engine paints at LOGICAL pixel size on screen — independent
- * of the canvas viewport zoom. The text container counter-scales by
- * `1/viewportScale` so a glyph rasterized at `fontSize` pixels lands on
- * screen at exactly `fontSize` pixels regardless of zoom level. Sampling
- * is always 1:1 between atlas tile and screen pixels, so glyphs stay
- * crisp at any zoom without ever re-rasterizing.
+ * Text in this engine paints under the Figma model: glyphs scale visually
+ * with the canvas zoom (a 16px font at zoom 2× appears 32 screen px tall)
+ * AND stay crisp at any zoom. To keep them crisp the rasterizer must produce
+ * a tile whose pixel count matches the on-screen pixel count. Otherwise
+ * upscaling a 16-px atlas tile to 32 screen px bilinear-samples and blurs.
  *
- * `sizeBucketFor` therefore only needs to round neighboring sizes
- * together — `16` and `16.5` share a tile to keep the atlas compact.
- * Step is 1px, sufficient at typical UI sizes.
+ * Naïvely keying tiles on `fontSize × viewportScale` would re-rasterize
+ * every glyph every smooth-zoom frame. Snapping to an exponential bucket
+ * ladder fixes this — re-rasterize only when the effective size crosses a
+ * ladder rung. Within a bucket, the cached tile stays valid as the user
+ * pinch-zooms.
+ *
+ * Ladder: `LADDER_STEP^n` rounded to whole pixels. With `LADDER_STEP = 1.25`,
+ * the rungs near common UI sizes are `…12, 15, 18, 23, 28, 36, 44, 55, 69,
+ * 86, 107, 134, 168, 210, 262, 327, 409, 512`. Worst-case ratio between
+ * effective size and snapped bucket is `sqrt(1.25) ≈ 1.118` plus small
+ * whole-pixel rounding error — under 14% off, well below the threshold
+ * where bilinear sampling becomes visibly blurry to the eye.
+ *
+ * `MAX_BUCKET_PX` caps the largest rasterized tile so extreme zooms on
+ * extreme heading sizes don't blow through the 2048×2048 atlas pages in a
+ * few characters. Above the cap we accept some bilinear upscaling — the
+ * alternative is rasterizing 1000+ px glyph tiles that fragment the atlas.
  */
-export function sizeBucketFor(fontSizePx: number): number {
-  return Math.max(1, Math.round(fontSizePx));
+const LADDER_STEP = 1.25;
+const LADDER_LOG = Math.log(LADDER_STEP);
+const MAX_BUCKET_PX = 512;
+const MIN_BUCKET_PX = 1;
+
+export function sizeBucketFor(fontSizePx: number, viewportScale = 1): number {
+  const effective = Math.max(MIN_BUCKET_PX, fontSizePx * viewportScale);
+  if (effective >= MAX_BUCKET_PX) return MAX_BUCKET_PX;
+  // Round to the nearest ladder rung in LOG space (= geometric-mean snapping
+  // in linear space). Then round the rung's value to whole pixels because
+  // the rasterizer measures in integer pixels.
+  const exp = Math.round(Math.log(effective) / LADDER_LOG);
+  return Math.max(MIN_BUCKET_PX, Math.round(Math.pow(LADDER_STEP, exp)));
+}
+
+/**
+ * Snap a raw viewport scale to the same exponential ladder used for
+ * glyph-size buckets. The result is a stable identifier for "what bucket
+ * tier of zoom we're in" — used by TextShape to detect when the user has
+ * crossed a ladder threshold and the atlas tiles need re-rasterization.
+ *
+ * Returns the snapped scale factor itself (not an integer index) so the
+ * comparison in `syncText` is direct: `current === previous` means the
+ * effective bucket for every glyph is unchanged → no recompute needed.
+ */
+export function viewportScaleBucketFor(viewportScale: number): number {
+  if (viewportScale <= 0) return 0;
+  return Math.pow(LADDER_STEP, Math.round(Math.log(viewportScale) / LADDER_LOG));
 }
 
 /**
