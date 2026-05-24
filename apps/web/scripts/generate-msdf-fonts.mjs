@@ -7,7 +7,12 @@ import { dirname, resolve } from 'node:path';
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const webRoot = resolve(__dirname, '..');
 
-const SRC = resolve(webRoot, 'src/assets/fonts/msdf-sources');
+// `{msdf}` in the folder name is AssetPack v1.x's tag convention: it
+// injects `msdf` into every child asset's metaData, which is what the
+// `msdfFont` pipe's `test()` gate checks (`asset.allMetaData.msdf`)
+// before transforming. Without the tag, AssetPack passes TTFs through
+// unchanged. Tagging the folder keeps the TTF filenames clean.
+const SRC = resolve(webRoot, 'src/assets/fonts/msdf-sources{msdf}');
 const OUT = resolve(webRoot, 'src/assets/fonts/msdf');
 
 if (!existsSync(SRC)) {
