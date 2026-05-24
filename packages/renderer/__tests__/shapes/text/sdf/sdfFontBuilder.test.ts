@@ -15,7 +15,11 @@ import { buildDynamicBitmapFont } from '../../../../src/shapes/text/sdf/sdfFontB
 import { Cache } from 'pixi.js';
 
 describe('buildDynamicBitmapFont', () => {
-  it('packs SDF tiles into a single page texture and registers BitmapFont under `${fontFamily}-bitmap`', () => {
+  // 16MB pageBytes alloc + nested RGB→RGBA copy runs ~2.3s in isolation but
+  // can blow past vitest's 5s default under full-suite load (env + setup +
+  // other suites compete for CPU). Raise the per-test timeout so the failure
+  // mode is "real failure" rather than "system busy".
+  it('packs SDF tiles into a single page texture and registers BitmapFont under `${fontFamily}-bitmap`', { timeout: 15000 }, () => {
     const sdfBitmaps = new ArrayBuffer(64 * 64 * 3 * 2); // 2 glyphs at 64×64 RGB
     const result = buildDynamicBitmapFont({
       fontFamily: 'Roboto-MSDF-Regular',
