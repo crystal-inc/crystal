@@ -11,6 +11,7 @@ import type { WorkspacePage } from '@repo/workspace';
 import { FONT_LIST } from './fontList';
 import { buildGoogleFontsManifest } from './googleFontsManifest';
 import { BUILTIN_CJK_FALLBACK_MANIFEST } from './cjkFallbackManifest';
+import { bootstrapMsdfFonts } from './bootstrapMsdfFonts';
 
 // Vite `?url` imports turn the bundled binary into a fetchable URL the browser
 // can `fetch().arrayBuffer()`. The TTFs ship under `apps/web/src/assets/
@@ -78,6 +79,12 @@ export function bootstrapCanvasKitFonts(): Promise<void> {
     // `loadCanvasKit` is idempotent — the `registerFont` calls below share
     // this same in-flight promise instead of starting a fresh fetch.
     const ckPromise = preloadCanvasKit();
+    // Fire MSDF font load in parallel with the bundled CanvasKit fonts.
+    // Failure is non-fatal — text renders via the bitmap pipeline if MSDF
+    // assets fail to load.
+    bootstrapMsdfFonts().catch((err) => {
+      console.warn('[bootstrap] MSDF font load failed — text will use bitmap path:', err);
+    });
     try {
       await Promise.all(
         FONTS.map(async (f) => {
