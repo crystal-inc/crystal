@@ -13,6 +13,7 @@
 
 import type { RefObject } from 'react';
 import { useMountEffect } from '@repo/shared/react';
+import { onMsdfRegistered } from '@repo/renderer';
 import { createEngine } from '@/features/editor/core/engine/setupEngine';
 import { createStateProvider } from '@/features/editor/core/engine/stateProvider';
 import { presenceProvider } from '@/features/editor/core/engine/presenceProvider';
@@ -55,7 +56,18 @@ export function useCanvasEngine(containerRef: RefObject<HTMLDivElement | null>):
       // real typeface.
       const onFontsLoaded = (): void => engine.markDirty();
       document.fonts?.addEventListener?.('loadingdone', onFontsLoaded);
-      fontTeardown = () => document.fonts?.removeEventListener?.('loadingdone', onFontsLoaded);
+
+      // MSDF BitmapFonts (Stage A bundled + Stage B dynamic worker output)
+      // register OUTSIDE `document.fonts` — they live in PixiJS's Cache, not
+      // the CSS FontFaceSet. Without this kick the engine never knows to
+      // retry a text node whose first recompute happened before its MSDF
+      // landed, and the run renders blank until something else dirties it.
+      const offMsdf = onMsdfRegistered(() => engine.markDirty());
+
+      fontTeardown = () => {
+        document.fonts?.removeEventListener?.('loadingdone', onFontsLoaded);
+        offMsdf();
+      };
 
       // Wire the preview consumer for the active page; re-install on page switch.
       let previewCtrl: AbortController | null = null;

@@ -73,6 +73,7 @@ export {
   clearMsdfRegistry,
   hasMsdfFont,
   getMsdfFontFamily,
+  onMsdfRegistered,
   loadMsdfFontFromUrl,
   MSDF_GLYPH_SIZE,
   SDF_PXRANGE,
