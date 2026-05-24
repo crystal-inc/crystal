@@ -128,6 +128,12 @@ export {
   type FontLoadState,
 } from './shapes/text/fonts/fontLoader';
 export { scanDocFonts, type UsedFont } from './shapes/text/fonts/scanDocFonts';
+export { scanDocCodepoints, fontTupleKey } from './shapes/text/fonts/scanDocCodepoints';
+export {
+  shapeCodepointsToGlyphs,
+  type ShapeCodepointsOptions,
+} from './shapes/text/canvaskit/shapeCodepointsToGlyphs';
+export { createDocSdfExtractor } from './shapes/text/sdf/createDocSdfExtractor';
 
 /**
  * Eagerly start fetching the CanvasKit WASM. Apps that know they'll render
