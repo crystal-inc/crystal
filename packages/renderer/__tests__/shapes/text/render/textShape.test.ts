@@ -5,18 +5,15 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
  *
  * The orchestration we want to pin (concurrent-recompute preemption and
  * onDestroy-after-recompute cleanup) crosses TextShape → engine context →
- * TextAtlasService → CanvasKit → BaseShape, plus real Y.XmlFragment input
- * for `layoutTextDoc`. Mocking the full chain runs well past the ~200-line
- * threshold past which the unit-test boundary is the wrong tool — at that
- * size the test becomes a fixture-maintenance liability without catching
- * regressions a real engine integration would also catch.
+ * BaseShape, plus real Y.XmlFragment input for `layoutTextDoc`. Mocking the
+ * full chain runs well past the ~200-line threshold past which the unit-test
+ * boundary is the wrong tool — at that size the test becomes a fixture-
+ * maintenance liability without catching regressions a real engine
+ * integration would also catch.
  *
  * Coverage source of truth for these flows is the Playwright suite
  * (`apps/web/e2e/text-*`), which exercises the same code paths with a real
  * CanvasEngine + real CanvasKit + real Yjs doc.
- *
- * Tracked as a deferred follow-up in `textShape.ts` alongside the other
- * "could land in a follow-on PR" items.
  */
 describe('TextShape', () => {
   it.skip('recompute preemption: stale build does not commit sprites — needs full engine mock', () => {
@@ -28,37 +25,38 @@ describe('TextShape', () => {
 
   it.skip('onDestroy cleanup: in-flight recompute leaves nothing behind — needs full engine mock', () => {
     // Intended assertion: trigger recompute(), call destroy() while the
-    // recompute is still awaiting Skia, then verify `currentSprites` is
-    // empty and `textContainer.children.length` is 0.
+    // recompute is in-flight, then verify `currentSprites` is empty and
+    // `textContainer.children.length` is 0.
   });
 });
 
 /**
- * Stage C cutover assertion — Inter routes through the MSDF pipeline.
+ * Per-run MSDF dispatch contract.
  *
- * The per-run dispatch in `TextShape.buildSprites` (see
- * `src/shapes/text/render/textShape.ts` lines 459-474) is:
+ * The dispatch in `TextShape.buildSprites` is:
  *
  *     if (hasMsdfFont(run.fontFamily, run.fontWeight, italic)) {
  *       const bt = buildBitmapTextForRun(run, { x, y });
- *       if (bt) { sprites.push(bt); ...continue; }
+ *       if (bt) sprites.push(bt);
+ *       else missingFontInThisPass = true;
+ *     } else {
+ *       missingFontInThisPass = true;
  *     }
- *     // else: fall through to per-glyph Sprite + Skia atlas
  *
  * Both helpers come from `../msdf`. The full `buildSprites()` integration
- * test isn't reachable here (atlas/CanvasKit/EngineContext mock chain too
- * large — see the skipped tests above), so we pin the contract at the
- * helper boundary instead: with Inter registered the way
- * `bootstrapMsdfFonts` does, the same predicate the dispatch reads MUST
- * be `true`, and the helper the dispatch then calls MUST return a real
- * `BitmapText`. Conversely, with the registry empty the predicate is
- * `false` and the helper returns `null` (signaling the fall-through).
+ * test isn't reachable here (CanvasKit + EngineContext mock chain too large
+ * — see the skipped tests above), so we pin the contract at the helper
+ * boundary instead: with Inter registered the way `bootstrapMsdfFonts` does,
+ * the predicate MUST be `true` and the helper MUST return a real
+ * `BitmapText`. With the registry empty the predicate is `false` and the
+ * helper returns `null` — TextShape produces no sprite for the run that
+ * frame; the next recompute (fired when the SDF worker bakes and the
+ * BitmapFont registers) repaints it.
  *
  * If any of these contracts shift — `hasMsdfFont` renamed, the registry
- * lookup key changes, `buildBitmapTextForRun` returns a plain Container
- * — the dispatch in `textShape.ts` silently falls through to the bitmap
- * path for Inter and Stage C is broken without a test failing. This
- * suite catches that regression at the unit-test boundary.
+ * lookup key changes, `buildBitmapTextForRun` returns a plain Container —
+ * the dispatch in `textShape.ts` silently breaks without a test failing.
+ * This suite catches that regression at the unit-test boundary.
  */
 vi.mock('pixi.js', () => {
   class FakeBitmapText {
@@ -95,7 +93,7 @@ const interRun: LayoutRun = {
   pmEnd: 5,
 } as unknown as LayoutRun;
 
-describe('TextShape Stage C — Inter routes to MSDF', () => {
+describe('TextShape — Inter routes to MSDF', () => {
   beforeEach(() => clearMsdfRegistry());
 
   it('with Inter registered, the dispatch predicate matches AND the helper returns a BitmapText', () => {
@@ -107,27 +105,27 @@ describe('TextShape Stage C — Inter routes to MSDF', () => {
       bitmapFontFamily: 'Inter-Regular',
     });
 
-    // The dispatch's `if` condition in textShape.ts line 464.
+    // The dispatch's `if` condition.
     expect(hasMsdfFont(interRun.fontFamily, interRun.fontWeight, false)).toBe(true);
 
-    // The dispatch's body in textShape.ts line 465 — returns a BitmapText that
-    // gets pushed onto `sprites[]` and short-circuits the per-glyph path.
+    // The dispatch's body — returns a BitmapText that gets pushed onto
+    // `sprites[]`.
     const bt = buildBitmapTextForRun(interRun, { x: 10, y: 20 });
     expect(bt).toBeInstanceOf(BitmapText);
     expect(bt!.x).toBe(10);
     expect(bt!.y).toBe(20);
   });
 
-  it('with the registry empty, the dispatch predicate is false (Inter falls through to bitmap path)', () => {
-    // Without registerMsdfFont, the `if (hasMsdfFont(...))` branch in
-    // textShape.ts never enters and runs flow into the Skia/atlas path
-    // unchanged. Pinning this guarantees no other module silently
-    // populates the registry behind the test's back.
+  it('with the registry empty, the dispatch produces no sprite (run paints next frame after SDF worker bakes)', () => {
+    // Without registerMsdfFont, the predicate is false → TextShape produces
+    // no sprite for this run AND flags `missingFontInThisPass`. The next
+    // onUpdate (fired when the SDF worker finishes and registers the
+    // BitmapFont) forces a recompute that repaints the run.
     expect(hasMsdfFont(interRun.fontFamily, interRun.fontWeight, false)).toBe(false);
 
     // And the helper itself returns null — the defensive `if (bt)` check
-    // in textShape.ts line 466 then falls through to the bitmap path even
-    // if a stale `hasMsdfFont === true` slipped past (race-condition guard).
+    // catches a stale `hasMsdfFont === true` that slipped past (race-
+    // condition guard between predicate read and registry mutation).
     const bt = buildBitmapTextForRun(interRun, { x: 0, y: 0 });
     expect(bt).toBeNull();
   });
