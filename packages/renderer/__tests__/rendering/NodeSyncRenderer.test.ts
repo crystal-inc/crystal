@@ -171,3 +171,161 @@ describe('NodeSyncRenderer + LocalScene integration', () => {
     expect(shape.lastNode.components.transform.x).toBe(100);
   });
 });
+
+// ---------------------------------------------------------------------------
+// Viewport-scale-dependent work is gated on SCALE change (pan stays O(1))
+// ---------------------------------------------------------------------------
+//
+// Regression guard for commit 260c742b: `DirtyTracker` collapses pan + zoom
+// into one `dirty.viewport` boolean, so the renderer must discriminate the two
+// by comparing `getViewport().scale`. A pure PAN (scale unchanged) must do ZERO
+// per-leaf work for `viewportScaleDependentIds` — no slice redraw targeting and
+// no cached-shadow `refreshCacheForViewport`. Only an actual ZOOM runs them.
+
+/**
+ * A viewport-scale-dependent fake shape. `cacheBacked` toggles which of the
+ * two per-leaf paths this shape exercises:
+ *   - `false` → SliceShape-style: full `update()` redraw on zoom.
+ *   - `true`  → cached-shadow leaf: `refreshCacheForViewport()` re-bake on zoom.
+ */
+class ViewportDepFakeShape {
+  readonly container: { children: never[]; parent: null; addChild(): void; destroy(): void };
+  readonly type: string;
+  readonly nodeId: string;
+  lastNode: ReturnType<typeof createNode>;
+  updateCount = 0;
+  refreshCacheCount = 0;
+
+  constructor(
+    node: ReturnType<typeof createNode>,
+    private readonly cacheBacked: boolean,
+  ) {
+    this.type = node.type;
+    this.nodeId = node.id;
+    this.lastNode = node;
+    this.container = {
+      children: [],
+      parent: null,
+      addChild: () => {},
+      destroy: () => {},
+    };
+  }
+  init(): void {}
+  update(node: ReturnType<typeof createNode>): void {
+    this.lastNode = node;
+    this.updateCount++;
+  }
+  destroy(): void {}
+  isViewportScaleDependent(): boolean {
+    return true;
+  }
+  refreshesCacheOnViewport(): boolean {
+    return this.cacheBacked;
+  }
+  refreshCacheForViewport(): void {
+    this.refreshCacheCount++;
+  }
+}
+
+function viewportDirty(): DirtyFlags {
+  return { ...emptyDirty(), isEmpty: false, viewport: true };
+}
+
+/**
+ * Mount a renderer whose single node is served by a `ViewportDepFakeShape`,
+ * with a MUTABLE viewport scale the test can drive. Returns the shape plus a
+ * `setScale` knob so we can simulate pan (no scale change) vs zoom.
+ */
+function mountWithViewportDepShape(cacheBacked: boolean) {
+  const harness = freshRendererHarness();
+  let scale = 1;
+  // Override the provider's getViewport so the test controls the scale the
+  // renderer reads each frame.
+  (harness.provider as unknown as { getViewport: () => { x: number; y: number; scale: number } }).getViewport =
+    () => ({ x: 0, y: 0, scale });
+
+  const node = createNode('rect', {
+    transform: { x: 0, y: 0, width: 50, height: 50, rotation: 0 },
+  });
+
+  const factory = {
+    has: () => true,
+    create: (n: ReturnType<typeof createNode>) => {
+      const s = new ViewportDepFakeShape(n, cacheBacked);
+      s.init();
+      return s;
+    },
+  };
+
+  const renderer = new NodeSyncRenderer(factory as never);
+  renderer.init(harness.context);
+  harness.graph.addNode(node);
+  // Full sync so the shape is created + tracked in viewportScaleDependentIds.
+  renderer.update({ ...emptyDirty(), nodes: new Set(['__all__']) });
+
+  const shape = renderer.getShape(node.id) as unknown as ViewportDepFakeShape;
+  return {
+    renderer,
+    shape,
+    setScale: (next: number) => {
+      scale = next;
+    },
+  };
+}
+
+describe('NodeSyncRenderer viewport-scale gating', () => {
+  it('PAN (scale unchanged) does NO per-leaf slice-redraw work', () => {
+    const { renderer, shape, setScale } = mountWithViewportDepShape(false);
+    const before = shape.updateCount;
+
+    // Pan: viewport dirty, scale stays at 1.
+    setScale(1);
+    renderer.update(viewportDirty());
+
+    expect(shape.updateCount).toBe(before);
+  });
+
+  it('ZOOM (scale changed) DOES the per-leaf slice-redraw', () => {
+    const { renderer, shape, setScale } = mountWithViewportDepShape(false);
+    const before = shape.updateCount;
+
+    // Zoom: viewport dirty, scale changes.
+    setScale(2);
+    renderer.update(viewportDirty());
+
+    expect(shape.updateCount).toBeGreaterThan(before);
+  });
+
+  it('PAN (scale unchanged) does NOT re-bake cached-shadow textures', () => {
+    const { renderer, shape, setScale } = mountWithViewportDepShape(true);
+
+    setScale(1);
+    renderer.update(viewportDirty());
+
+    expect(shape.refreshCacheCount).toBe(0);
+  });
+
+  it('ZOOM (scale changed) re-bakes cached-shadow textures', () => {
+    const { renderer, shape, setScale } = mountWithViewportDepShape(true);
+
+    setScale(2);
+    renderer.update(viewportDirty());
+
+    expect(shape.refreshCacheCount).toBeGreaterThan(0);
+  });
+
+  it('repeated PANs at the same scale stay no-op even after a prior zoom', () => {
+    const { renderer, shape, setScale } = mountWithViewportDepShape(false);
+
+    // First zoom 1 → 1.5 redraws.
+    setScale(1.5);
+    renderer.update(viewportDirty());
+    const afterZoom = shape.updateCount;
+    expect(afterZoom).toBeGreaterThan(0);
+
+    // Subsequent pans at scale 1.5 do nothing more.
+    renderer.update(viewportDirty());
+    renderer.update(viewportDirty());
+    expect(shape.updateCount).toBe(afterZoom);
+  });
+});

@@ -65,6 +65,16 @@ export class NodeSyncRenderer extends BaseRenderer {
    */
   private prevLocalPresenceIds: readonly string[] = [];
 
+  /**
+   * Viewport scale observed on the previous frame. Viewport-scale-dependent
+   * work (slice dash recompute, cached-shadow texture re-bake) is gated on the
+   * scale ACTUALLY changing — a pure pan (x/y move, scale unchanged) does zero
+   * per-leaf work. `DirtyTracker` collapses pan + zoom into one `viewport`
+   * boolean, so the scale compare is what distinguishes them here. Initialised
+   * to `NaN` so the first frame after `init` is always treated as a change.
+   */
+  private lastViewportScale = Number.NaN;
+
   constructor(shapeFactory: ShapeFactory) {
     super();
     this.shapeFactory = shapeFactory;
@@ -72,6 +82,7 @@ export class NodeSyncRenderer extends BaseRenderer {
 
   init(context: EngineContext): void {
     super.init(context);
+    this.lastViewportScale = context.state.getViewport().scale;
     this.syncAll();
   }
 
@@ -100,16 +111,24 @@ export class NodeSyncRenderer extends BaseRenderer {
     for (const id of currentIds) targeted.add(id);
     for (const id of this.prevLocalPresenceIds) targeted.add(id);
 
-    // Viewport changes (pan/zoom/screen resize) re-trigger redraw on shapes
-    // whose rendering depends on viewport.scale (e.g. SliceShape uses screen-
-    // px dash/gap/thickness). Skips work entirely when no such shapes exist.
-    // Cached-shadow leaves (BaseShape.isViewportScaleDependent() === true when
-    // their texture is cached) are handled by the lighter cache-only refresh
-    // below, NOT a full redraw — they only need the texture re-baked on a
-    // zoom-step change. So they only join the heavy `targeted` set if they're
-    // ALSO graph-dirty / presence-overridden this frame.
+    // Viewport-scale-dependent work re-triggers redraw on shapes whose
+    // rendering depends on viewport.scale (e.g. SliceShape uses screen-px
+    // dash/gap/thickness) and re-bakes cached-shadow textures. `DirtyTracker`
+    // collapses pan + zoom into one `dirty.viewport` boolean, so we discriminate
+    // here: a pure PAN (scale unchanged) must do ZERO per-leaf work — containers
+    // pan for free via the content-layer transform (ViewportManager), so slices
+    // and cached shadows move correctly without any per-node iteration. Only an
+    // actual ZOOM (scale change) runs the per-leaf loops. Without this gate, a
+    // shadow-heavy page allocates an `effects.filter(visible)` array per cached
+    // leaf on EVERY pan frame (the band-compare early-returns, but the alloc
+    // already happened) — the regression this fixes. Cached-shadow leaves only
+    // need the lighter cache-only refresh below (texture re-bake on a zoom-step
+    // change), NOT a full redraw — so they only join the heavy `targeted` set
+    // if they're ALSO graph-dirty / presence-overridden this frame.
+    const currentScale = this.context.state.getViewport().scale;
+    const scaleChanged = currentScale !== this.lastViewportScale;
     const viewportScaleIds =
-      dirty.viewport && this.activePageId
+      dirty.viewport && scaleChanged && this.activePageId
         ? this.pageGroups.get(this.activePageId)?.viewportScaleDependentIds
         : undefined;
     if (viewportScaleIds) {
@@ -163,6 +182,12 @@ export class NodeSyncRenderer extends BaseRenderer {
         if (shape?.refreshesCacheOnViewport()) shape.refreshCacheForViewport();
       }
     }
+
+    // Record the scale we processed against so the next frame's compare is
+    // accurate. Only meaningful when the viewport was dirty this frame; a
+    // non-viewport frame leaves the scale unchanged anyway, so the assignment
+    // is harmless (and avoids a stale value if scale somehow drifts off-frame).
+    if (dirty.viewport) this.lastViewportScale = currentScale;
 
     this.prevLocalPresenceIds = currentIds;
   }
