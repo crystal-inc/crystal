@@ -5,14 +5,8 @@
  * changed (touched ids ⊆ changed ids). Structural ops are exempt from
  * touched-population, so the relationship can never invert.
  */
-// NOTE: vanilla `fc.assert(fc.property(...))` rather than `@fast-check/vitest`'s
-// `test.prop` — the installed `@fast-check/vitest` declares vitest ^4.1.0 as a
-// peer dep and imports internals absent from the 3.x line this workspace pins.
-// Vanilla fast-check gives identical property semantics (shrinking + seeded
-// repro) without the version clash; matches the sibling
-// `scene-graph.invariants.test.ts`.
-import { describe, expect, it } from 'vitest';
-import fc from 'fast-check';
+import { describe, expect } from 'vitest';
+import { it, fc } from '@fast-check/vitest';
 import { createStandaloneSceneGraph } from '@repo/engine/testing';
 import { createNode } from '@repo/engine/nodes';
 
@@ -32,54 +26,55 @@ const arbEdit: fc.Arbitrary<Edit> = fc.oneof(
 );
 
 describe('getRecentTouchedComponents invariants', () => {
-  it('I-T1: touched ids ⊆ changed ids after any batch of random edits', () => {
-    fc.assert(
-      fc.property(fc.array(arbEdit, { minLength: 1, maxLength: 30 }), (edits) => {
-        const graph = createStandaloneSceneGraph();
-        const seed = createNode('rect');
-        graph.addNode(seed);
-        const live: string[] = [seed.id];
+  it.prop([fc.array(arbEdit, { minLength: 1, maxLength: 30 })])(
+    'I-T1: touched ids ⊆ changed ids after any batch of random edits',
+    (edits) => {
+      const graph = createStandaloneSceneGraph();
+      const seed = createNode('rect');
+      graph.addNode(seed);
+      const live: string[] = [seed.id];
 
-        // Drain the initial add so the assertion only sees the random batch.
-        graph.getRecentChangedNodeIds();
-        graph.getRecentTouchedComponents();
+      // Drain the initial add so the assertion only sees the random batch.
+      // Touched must be drained BEFORE changed-ids (the latter clears it).
+      graph.getRecentTouchedComponents();
+      graph.getRecentChangedNodeIds();
 
-        let counter = 0;
-        for (const edit of edits) {
-          switch (edit.kind) {
-            case 'transform':
-              graph.updateComponent(seed.id, 'transform', { x: ++counter });
-              break;
-            case 'appearance':
-              graph.updateComponent(seed.id, 'appearance', { opacity: (counter++ % 10) / 10 });
-              break;
-            case 'fills':
-              graph.updateCollectionItem(seed.id, 'fills', 0, { opacity: (counter++ % 10) / 10 });
-              break;
-            case 'add': {
-              const n = createNode('rect');
-              graph.addNode(n);
-              live.push(n.id);
-              break;
+      let counter = 0;
+      for (const edit of edits) {
+        switch (edit.kind) {
+          case 'transform':
+            graph.updateComponent(seed.id, 'transform', { x: ++counter });
+            break;
+          case 'appearance':
+            graph.updateComponent(seed.id, 'appearance', { opacity: (counter++ % 10) / 10 });
+            break;
+          case 'fills':
+            graph.updateCollectionItem(seed.id, 'fills', 0, { opacity: (counter++ % 10) / 10 });
+            break;
+          case 'add': {
+            const n = createNode('rect');
+            graph.addNode(n);
+            live.push(n.id);
+            break;
+          }
+          case 'remove': {
+            if (live.length > 1) {
+              const victim = live.pop()!;
+              graph.removeNode(victim);
             }
-            case 'remove': {
-              if (live.length > 1) {
-                const victim = live.pop()!;
-                graph.removeNode(victim);
-              }
-              break;
-            }
+            break;
           }
         }
+      }
 
-        const changed = new Set(graph.getRecentChangedNodeIds());
-        const touched = graph.getRecentTouchedComponents();
+      // Drain touched BEFORE changed-ids — the latter clears the accumulator.
+      const touched = graph.getRecentTouchedComponents();
+      const changed = new Set(graph.getRecentChangedNodeIds());
 
-        // Subset relation: every id with touched keys is also a changed id.
-        for (const id of touched.keys()) {
-          expect(changed.has(id)).toBe(true);
-        }
-      }),
-    );
-  });
+      // Subset relation: every id with touched keys is also a changed id.
+      for (const id of touched.keys()) {
+        expect(changed.has(id)).toBe(true);
+      }
+    },
+  );
 });

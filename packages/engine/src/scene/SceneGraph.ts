@@ -286,6 +286,9 @@ export class SceneGraph {
    * observer batches so a polling consumer (e.g. the renderer's
    * `DirtyTracker`, which runs on the next rAF tick) sees every mutation
    * even if several batches fired between polls.
+   *
+   * Side effect: also clears the touched-components accumulator (see
+   * `getRecentTouchedComponents`).
    */
   getRecentChangedNodeIds(): ReadonlySet<string> {
     const out = this.pendingChangedNodeIds;
@@ -307,6 +310,11 @@ export class SceneGraph {
    * changed-ids but absent here" as a full update). Accumulates (unions)
    * across observer batches, then swap-and-clears so the next call starts
    * fresh — mirrors `getRecentChangedNodeIds()`.
+   *
+   * NOTE: `getRecentChangedNodeIds()` clears this accumulator as a side effect
+   * (so the page-switch stale-discard path can't leak). Consumers draining
+   * BOTH in the same poll MUST call `getRecentTouchedComponents()` BEFORE
+   * `getRecentChangedNodeIds()`, or this returns empty.
    */
   getRecentTouchedComponents(): ReadonlyMap<string, ReadonlySet<keyof NodeComponents>> {
     const out = this.pendingTouchedComponents;
