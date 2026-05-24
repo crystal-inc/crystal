@@ -11,7 +11,7 @@
     "test": "vitest run",
     "test:watch": "vitest --watch",
     "check-types": "tsc -b --noEmit",
-    "msdf:generate": "node ../../scripts/generate-msdf-fonts.mjs",
+    "msdf:generate": "node scripts/generate-msdf-fonts.mjs",
     "prebuild": "pnpm run msdf:generate"
   },
   "dependencies": {
@@ -67,6 +67,7 @@
     "globals": "^17.4.0",
     "jsdom": "catalog:testing",
     "tailwindcss": "catalog:tailwind-4",
+    "tslib": "^2.8.1",
     "typescript": "catalog:typescript-5",
     "typescript-eslint": "catalog:eslint-9",
     "vite": "catalog:vite-8",
