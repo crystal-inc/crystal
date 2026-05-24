@@ -18,6 +18,7 @@ import { createStateProvider } from '@/features/editor/core/engine/stateProvider
 import { presenceProvider } from '@/features/editor/core/engine/presenceProvider';
 import { useSceneStore } from '@/features/editor/core/stores/scene';
 import { useCanvasViewportSizeStore } from '@/features/editor/core/stores/canvasViewportSize';
+import { useAiPreviewStore } from '@/features/editor/core/stores/aiPreview';
 import { installPreviewConsumer } from '@/features/editor/core/preview/installPreviewConsumer';
 
 export function useCanvasEngine(containerRef: RefObject<HTMLDivElement | null>): void {
@@ -87,6 +88,10 @@ export function useCanvasEngine(containerRef: RefObject<HTMLDivElement | null>):
           // consumer. Currently the only producer is @repo/ai/bridge, which
           // writes payloads under 'ai/preview/<runId>'.
           keyPattern: 'ai/preview/*',
+          // Mirror preview-active state into a session-local store so the
+          // host UI (e.g. AutocompleteExperiment's key-hint chip) can show /
+          // hide in lockstep with the overlay.
+          onPreviewActiveChange: useAiPreviewStore.getState().setGhostVisible,
         });
 
         // LocalScene mutations are visible to the renderer only via dirty pull.

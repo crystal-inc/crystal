@@ -7,6 +7,7 @@ import { AiDevPanel } from '@repo/ai/devPanel';
 import { AutocompleteExperiment } from '@repo/ai/experiments/autocomplete/AutocompleteExperiment';
 import { WorkspacePrefsSchema } from '@repo/ai/experiments/autocomplete/schemas';
 import { commandRegistry } from '@repo/ai/runtime';
+import { useAiPreviewStore } from '@/features/editor/core/stores/aiPreview';
 import { env } from '@/env';
 
 const defaultAutocompletePrefs = WorkspacePrefsSchema.parse({});
@@ -26,6 +27,23 @@ function AppRoutes() {
   }
 }
 
+function AutocompleteMount() {
+  // ghostVisible mirrors the AI preview consumer's overlay state — true while
+  // a non-null payload is applied to LocalScene, false on dismiss / teardown.
+  const ghostVisible = useAiPreviewStore((s) => s.ghostVisible);
+  return (
+    <AutocompleteExperiment
+      prefs={defaultAutocompletePrefs}
+      onPrefsChange={() => {}}
+      workspaceId="demo"
+      ghostVisible={ghostVisible}
+      canvasFocused
+      onAccept={() => commandRegistry.emit('accept', undefined, { experimentName: 'autocomplete' })}
+      onDismiss={() => commandRegistry.emit('dismiss', undefined, { experimentName: 'autocomplete' })}
+    />
+  );
+}
+
 export default function App() {
   return (
     <RouterProvider>
@@ -37,17 +55,11 @@ export default function App() {
             * v0.1 demo wiring: prefs is a no-op. Accept / dismiss route Tab
             * and Esc into the autocomplete flow via the runtime command
             * registry; the flow's accept handler commits the pending
-            * suggestion through `bridge.transact`.
+            * suggestion through `bridge.transact`. `ghostVisible` is sourced
+            * from the AI preview store so the key-hint chip only appears
+            * while a ghost suggestion is on screen.
             */}
-          <AutocompleteExperiment
-            prefs={defaultAutocompletePrefs}
-            onPrefsChange={() => {}}
-            workspaceId="demo"
-            ghostVisible
-            canvasFocused
-            onAccept={() => commandRegistry.emit('accept', undefined, { experimentName: 'autocomplete' })}
-            onDismiss={() => commandRegistry.emit('dismiss', undefined, { experimentName: 'autocomplete' })}
-          />
+          <AutocompleteMount />
         </>
       )}
     </RouterProvider>
