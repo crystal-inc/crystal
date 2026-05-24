@@ -303,15 +303,53 @@ export function getCoveringFont(
 ): RegisteredFont | null {
   const entries = registry.get(keyOf(family, weight, italic));
   if (!entries || entries.length === 0) return null;
-  // Try subsets first — first match wins.
+  // Try entries with explicit unicodeRanges first — first match wins.
+  // Canonical entries that were registered with a unicodeRange (e.g. the
+  // `latin` subset of a Google Fonts family) ARE checked here so non-ASCII
+  // Latin chars covered by latin's range route correctly to the canonical
+  // entry instead of falling through.
   for (const entry of entries) {
     if (!entry.unicodeRanges) continue;
     for (const [start, end] of entry.unicodeRanges) {
       if (codepoint >= start && codepoint <= end) return entry;
     }
   }
-  // No subset covers it → fall back to the canonical (full-coverage) entry.
-  return entries.find((e) => e.subsetTag === undefined) ?? entries[0] ?? null;
+  // No declared range matched → fall back to the canonical entry (the
+  // bundled face with no unicodeRanges, e.g. Inter Variable TTF which
+  // covers everything natively). If no such entry exists, return the
+  // first entry — caller's glyph will render as notdef but the
+  // bookkeeping doesn't break.
+  return entries.find((e) => e.subsetTag === undefined && !e.unicodeRanges) ?? entries[0] ?? null;
+}
+
+/**
+ * True when ANY registered entry in the slot has `unicodeRanges` covering
+ * `codepoint`. Used by the renderer's run segmenter to distinguish "this
+ * codepoint is genuinely covered by a loaded subset" from "we fell back
+ * to the canonical because nothing matched". A `false` return is the
+ * trigger to lazy-fetch the covering subset.
+ *
+ * Note: a true canonical entry (no `unicodeRanges` — the bundled Inter
+ * Variable TTF) is NOT considered covering here, because we can't tell
+ * what it actually has glyphs for without probing the typeface. Treat it
+ * as "unknown coverage" and let the renderer fall through to system
+ * fallbacks for ambiguous cases (CJK on Inter, etc.).
+ */
+export function isCodepointCovered(
+  family: string,
+  weight: number,
+  italic: boolean,
+  codepoint: number,
+): boolean {
+  const entries = registry.get(keyOf(family, weight, italic));
+  if (!entries) return false;
+  for (const entry of entries) {
+    if (!entry.unicodeRanges) continue;
+    for (const [start, end] of entry.unicodeRanges) {
+      if (codepoint >= start && codepoint <= end) return true;
+    }
+  }
+  return false;
 }
 
 /**

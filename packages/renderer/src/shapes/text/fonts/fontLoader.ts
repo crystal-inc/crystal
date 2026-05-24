@@ -41,6 +41,21 @@ export interface FontLoader {
    */
   ensureFontLoaded(family: string, weight: number, italic: boolean): Promise<void>;
   /**
+   * Lazy-load the subset whose `unicode-range` covers `codepoint`. Called
+   * by the renderer's run segmenter when a non-Latin character appears in
+   * a run whose font has cached subset descriptors but hasn't fetched the
+   * matching binary yet. Resolves as a no-op when the CSS hasn't been
+   * fetched (eager-load runs first via `ensureFontLoaded`) or when no
+   * cached subset covers the codepoint (caller falls through to the
+   * system fallback chain).
+   */
+  ensureSubsetForCodepoint(
+    family: string,
+    weight: number,
+    italic: boolean,
+    codepoint: number,
+  ): Promise<void>;
+  /**
    * Pre-warm every (weight, italic) combination known for `family`. Used by
    * the document pre-scan to fan out parallel fetches for everything the
    * doc references before first render.
@@ -300,6 +315,26 @@ export function createFontLoader(opts: FontLoaderOptions): FontLoader {
   // concurrent callers for the same fetch.
   const inFlight = new Map<string, Promise<void>>();
 
+  /**
+   * Per-(family, weight, italic) cache of subset descriptors parsed from
+   * the family's CSS. Populated by `registerEagerSubsetsFromCss` on first
+   * fetch. `ensureSubsetForCodepoint` consults this map to find the URL +
+   * unicode-range for a non-eager subset (Cyrillic, Greek, Vietnamese,
+   * Thai, CJK chunks, …) and lazy-fetches the matching binary on demand.
+   *
+   * `loadedLabels` tracks which subsets we've already fetched + registered
+   * so re-encountering a codepoint already covered by a loaded subset is
+   * a no-op. `inFlightLabels` coalesces concurrent fetches for the same
+   * subset URL so two simultaneous Cyrillic characters don't fire two
+   * fetches.
+   */
+  interface DeferredSubsetCache {
+    subsets: ParsedSubset[];
+    loadedLabels: Set<string>;
+    inFlightLabels: Map<string, Promise<void>>;
+  }
+  const deferredSubsets = new Map<string, DeferredSubsetCache>();
+
   const listeners = new Set<(family: string, weight: number, italic: boolean) => void>();
   let destroyed = false;
 
@@ -407,6 +442,19 @@ export function createFontLoader(opts: FontLoaderOptions): FontLoader {
       throw new Error(`CSS at ${cssUrl} contained no @font-face blocks`);
     }
 
+    // Cache the full parsed subset list for this slot so
+    // `ensureSubsetForCodepoint` can lazy-fetch non-eager subsets later
+    // (Cyrillic, Greek, Vietnamese, Thai, CJK chunks, …) without
+    // re-fetching the CSS.
+    const slotKey = keyOf(entry.family, canonicalWeight, canonicalItalic);
+    const cache: DeferredSubsetCache = deferredSubsets.get(slotKey) ?? {
+      subsets,
+      loadedLabels: new Set<string>(),
+      inFlightLabels: new Map<string, Promise<void>>(),
+    };
+    cache.subsets = subsets; // refresh on re-fetch (rare)
+    deferredSubsets.set(slotKey, cache);
+
     const eager = subsets.filter((s) => EAGER_SUBSETS.includes(s.subsetLabel));
     const toRegister = eager.length > 0 ? eager : [subsets[0]!];
 
@@ -421,11 +469,86 @@ export function createFontLoader(opts: FontLoaderOptions): FontLoader {
         await registerFont(entry.family, buffer, {
           weight: canonicalWeight,
           italic: canonicalItalic,
+          // Canonical entries keep no `subsetTag` for back-compat with
+          // `getRegistered`, but they DO retain their `unicodeRange` —
+          // `getCoveringFont` + `isCodepointCovered` walk that range to
+          // tell whether an incoming codepoint is actually covered by
+          // the canonical's binary or has fallen through. Without this,
+          // every non-ASCII Latin char (è, ñ, …) would trigger spurious
+          // uncovered-callback fires from the segmenter.
           subsetTag: isCanonical ? undefined : subset.subsetLabel,
-          unicodeRange: isCanonical ? undefined : subset.unicodeRange,
+          unicodeRange: subset.unicodeRange,
         });
+        cache.loadedLabels.add(subset.subsetLabel);
       }),
     );
+  }
+
+  /**
+   * Lazy-fetch the subset whose `unicode-range` covers `codepoint` for the
+   * given slot. Called from the renderer's run segmenter when an
+   * uncovered codepoint shows up (e.g. user types Cyrillic 'Я' into a font
+   * whose Cyrillic subset hasn't been fetched yet).
+   *
+   * No-op when:
+   *   - The slot has no cached subsets (ensureFontLoaded hasn't run yet —
+   *     it WILL run shortly via the engine's missing-font retry path, at
+   *     which point the eager subsets land and codepoint coverage may be
+   *     resolved without ever hitting this path).
+   *   - No cached subset covers the codepoint (the family genuinely
+   *     doesn't have this codepoint — caller falls through to the
+   *     system fallback chain).
+   *   - The covering subset is already loaded.
+   *
+   * Concurrent calls for the same subset coalesce on `inFlightLabels`. On
+   * resolve, listeners registered via `onFontLoaded` fire so the renderer
+   * marks the engine dirty and re-shapes the affected runs.
+   */
+  async function ensureSubsetForCodepoint(
+    family: string,
+    weight: number,
+    italic: boolean,
+    codepoint: number,
+  ): Promise<void> {
+    if (destroyed) return;
+    const slotKey = keyOf(family, weight, italic);
+    const cache = deferredSubsets.get(slotKey);
+    if (!cache) return; // CSS not fetched yet — nothing to lazy-load against
+
+    // Find a subset whose unicode-range covers the codepoint.
+    let covering: ParsedSubset | null = null;
+    for (const subset of cache.subsets) {
+      if (cache.loadedLabels.has(subset.subsetLabel)) continue;
+      const ranges = parseUnicodeRange(subset.unicodeRange);
+      if (rangesCover(ranges, codepoint)) {
+        covering = subset;
+        break;
+      }
+    }
+    if (!covering) return;
+
+    const subset = covering;
+    const inFlightPromise = cache.inFlightLabels.get(subset.subsetLabel);
+    if (inFlightPromise) return inFlightPromise;
+
+    const work = (async () => {
+      try {
+        const buffer = await fetcher(subset.url);
+        if (destroyed) return;
+        await registerFont(family, buffer, {
+          weight,
+          italic,
+          subsetTag: subset.subsetLabel,
+          unicodeRange: subset.unicodeRange,
+        });
+        cache.loadedLabels.add(subset.subsetLabel);
+        notify(family, weight, italic);
+      } finally {
+        cache.inFlightLabels.delete(subset.subsetLabel);
+      }
+    })();
+    cache.inFlightLabels.set(subset.subsetLabel, work);
+    return work;
   }
 
   async function ensureFontLoaded(
@@ -531,6 +654,7 @@ export function createFontLoader(opts: FontLoaderOptions): FontLoader {
 
   return {
     ensureFontLoaded,
+    ensureSubsetForCodepoint,
     preloadFamily,
     getLoadState: getState,
     onFontLoaded,

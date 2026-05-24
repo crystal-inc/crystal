@@ -423,12 +423,21 @@ export class TextShape extends BaseShape {
         // (U+0105) segments against the latin-ext typeface, ASCII against
         // canonical. Each segment shapes with its specific typeface and
         // atlas-keys with that typeface's hash — no cross-subset glyph-ID
-        // collisions.
+        // collisions. The `onUncovered` callback fires for any codepoint
+        // no loaded subset covers (Cyrillic / Greek / Vietnamese / Thai /
+        // CJK / RTL) so the atlas service can lazy-fetch the matching
+        // subset and retry on the next paint via onFontLoaded → markAll.
         const segments = segmentRunBySubset(
           run.text,
           run.fontFamily,
           run.fontWeight,
           italic,
+          (family, weight, isItalic, codepoint) => {
+            atlas.requestSubsetForCodepoint(family, weight, isItalic, codepoint);
+            // The lazy-fetch won't satisfy this paint — flag for retry on
+            // the next onUpdate that fires when the binary lands.
+            missingFontInThisPass = true;
+          },
         );
 
         // Rasterize at the EFFECTIVE screen pixel size (logical × viewport),
