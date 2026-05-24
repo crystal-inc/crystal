@@ -49,6 +49,22 @@
  * fallback users.
  *
  * For real next-gen GPU text, that's a post-Vello concern.
+ *
+ * STAGE C CUTOVER NOTE (2026-05-24):
+ * SDF/MSDF is now the canonical path for all loaded fonts. The bitmap path
+ * below is preserved as a FIRST-PAINT STAND-IN: when a font is requested but
+ * its dynamic SDF hasn't generated yet, the bitmap path renders immediately
+ * (typically ~100-500ms before the SDF replaces it on the next recompute).
+ *
+ * Removal of the bitmap path entirely is deferred to a later cleanup pass
+ * (estimated 2-3 days). At that time:
+ *   - TextAtlasService + SkiaRasterizer can be deleted (~1500 lines).
+ *   - sizeBucketFor, MAX_BUCKET_PX, FALLBACK_BUCKET_PX, INTEGER_SNAP_BELOW_PX
+ *     become unused.
+ *   - CanvasKit dependency stays for shaping (ParagraphBuilder).
+ *
+ * Until cleanup, the per-run dispatch in buildSprites checks `hasMsdfFont`
+ * first; everything else flows through the legacy bitmap loop unchanged.
  */
 
 /**
