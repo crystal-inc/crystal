@@ -3,6 +3,7 @@ import { workspaceDbName } from '@repo/workspace';
 import { useWorkspaceIndex } from '@/features/editor/core/hooks';
 import { useNavigation } from '@/app/router';
 import { importFigFile } from '@/features/figma-import';
+import { WindowDragRegion } from '@/shared/components/WindowDragRegion';
 
 export function WorkspacePicker() {
   const { entries, createWorkspace, removeWorkspace } = useWorkspaceIndex();
@@ -65,6 +66,7 @@ export function WorkspacePicker() {
 
   return (
     <div className='min-h-screen bg-background flex flex-col items-center pt-20 px-4'>
+      <WindowDragRegion />
       <div className='w-full max-w-xl'>
         <div className='flex items-center justify-between mb-8'>
           <h1 className='text-2xl font-semibold text-foreground'>Workspaces</h1>
