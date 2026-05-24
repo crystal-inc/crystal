@@ -65,6 +65,40 @@ describe('DirtyTracker', () => {
     expect(flags.nodes.size).toBe(0);
   });
 
+  describe('hasPending', () => {
+    it('is false on a fresh tracker', () => {
+      const dt = new DirtyTracker(mockProvider());
+      expect(dt.hasPending()).toBe(false);
+    });
+
+    it('is true after markAll and false again after flush', () => {
+      const dt = new DirtyTracker(mockProvider());
+      dt.markAll();
+      expect(dt.hasPending()).toBe(true);
+      dt.flush();
+      expect(dt.hasPending()).toBe(false);
+    });
+
+    it('is true after markNode and false again after flush', () => {
+      const dt = new DirtyTracker(mockProvider());
+      dt.markNode('n1');
+      expect(dt.hasPending()).toBe(true);
+      dt.flush();
+      expect(dt.hasPending()).toBe(false);
+    });
+
+    it('reflects a markAll fired AFTER a flush (LOD/error-recovery path)', () => {
+      const dt = new DirtyTracker(mockProvider());
+      dt.markAll();
+      dt.flush();
+      expect(dt.hasPending()).toBe(false);
+      // Simulate LodSystem.update / error-recovery markAll happening after the
+      // frame's flush — the tracker must report pending so the loop re-arms.
+      dt.markAll();
+      expect(dt.hasPending()).toBe(true);
+    });
+  });
+
   it('detects scene version change via poll', () => {
     let version = 0;
     const changedIds = new Set<string>();
