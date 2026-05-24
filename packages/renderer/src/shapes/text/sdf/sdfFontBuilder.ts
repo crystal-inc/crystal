@@ -1,4 +1,4 @@
-import { BitmapFont, BitmapFontManager, BufferImageSource, Texture } from 'pixi.js';
+import { BitmapFont, BufferImageSource, Cache, Texture } from 'pixi.js';
 import type { SdfGlyphMetrics } from './workerMessages';
 
 export interface BuildDynamicBitmapFontInput {
@@ -25,9 +25,16 @@ export interface BuildDynamicBitmapFontResult {
 
 /**
  * Pack the worker's SDF tiles into a single GPU page texture and assemble
- * a PixiJS BitmapFont data object that `BitmapFontManager.installFont`
- * accepts. After install, `new BitmapText({ style: { fontFamily } })`
- * resolves to this font and PixiJS routes it through SdfShader.
+ * a PixiJS BitmapFont, then register it under PixiJS's `Cache` so
+ * `new BitmapText({ style: { fontFamily } })` resolves to it (and PixiJS
+ * routes the draw through SdfShader because `distanceField.type === 'msdf'`).
+ *
+ * Registration shape: `Cache.set(`${fontFamily}-bitmap`, font)` — same key
+ * shape PixiJS's own `bitmapFontCachePlugin` writes after `Assets.load(...)`
+ * resolves an `.fnt`, so the dynamic SDF path lands in the same cache slot
+ * as the Stage-A static MSDF path. `BitmapFontManager` has no public
+ * "register a pre-built font" API in v8 (its `install(options)` always
+ * generates from style); the cache is the documented surface.
  *
  * Page layout: simple grid (sdfSize × sdfSize cells), enough for ~ (pageW/sdfSize) ²
  * glyphs per page. Caller is responsible for splitting across pages if glyph
@@ -107,13 +114,6 @@ export function buildDynamicBitmapFont(input: BuildDynamicBitmapFontInput): Buil
     textures: [texture],
   } as any);
 
-  // PixiJS v8's BitmapFontManager does not type an `installFont(font)` entry
-  // point — its public surface is `install(options)` (generates from style)
-  // and `Cache.set(`${name}-bitmap`, font)` (registers a pre-built font).
-  // The Stage B contract here is "hand the manager a pre-built font" —
-  // routed through an `installFont(font)` shim the manager exposes at runtime
-  // (or a tiny wrapper we own). The cast keeps the call site honest at the
-  // boundary; replace with a typed helper once Stage B lands.
-  (BitmapFontManager as unknown as { installFont(font: BitmapFont): void }).installFont(font);
+  Cache.set(`${input.fontFamily}-bitmap`, font);
   return { font, texture };
 }
