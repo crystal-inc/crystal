@@ -8,7 +8,7 @@ import { cssToRgba } from '@repo/paint';
 /**
  * Effective-screen-size atlas bucket.
  *
- * Text in this engine paints under the Figma model: glyphs scale visually
+ * Text in this engine scales visually with the canvas like every primitive:
  * with the canvas zoom (a 16px font at zoom 2× appears 32 screen px tall)
  * AND stay crisp at any zoom. To keep them crisp the rasterizer must produce
  * a tile whose pixel count matches the on-screen pixel count. Otherwise
@@ -56,9 +56,9 @@ const LADDER_LOG = Math.log(LADDER_STEP);
 //
 // A higher cap (e.g. 2048) would give one tile per entire atlas page,
 // blocking other glyphs at that zoom level. Architectural alternative for
-// truly unlimited zoom sharpness is SDF rasterization (Figma's WebGPU
-// approach) — out of scope here; the 1024 cap covers the realistic UX
-// range without a renderer rewrite.
+// truly unlimited zoom sharpness is vector / SDF rendering on GPU — out
+// of scope here; the 1024 cap covers the realistic UX range without a
+// renderer rewrite.
 const MAX_BUCKET_PX = 1024;
 // Below ~8 px the CPU rasterizer has too few pixels per glyph for clean AA
 // — stems thin out and the result looks washed-out at extreme zoom-out.

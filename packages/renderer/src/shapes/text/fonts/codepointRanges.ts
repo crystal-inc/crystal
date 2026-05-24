@@ -3,7 +3,7 @@
  * renderer's run segmenter to decide which system-fallback font family to
  * fetch when the user's picked font doesn't cover a codepoint.
  *
- * Matches Figma's "invisible fallback" strategy: the user keeps picking
+ * Invisible-fallback strategy: the user keeps picking
  * `Inter`, but Japanese characters get rendered with Noto Sans JP under
  * the hood. The picker doesn't show the fallback families — they live
  * outside `FONT_LIST` and only get fetched when a covering codepoint
