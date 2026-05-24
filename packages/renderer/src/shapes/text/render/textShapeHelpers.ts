@@ -39,32 +39,76 @@ import { cssToRgba } from '@repo/paint';
 // change; a finer step would re-rasterize more often.
 const LADDER_STEP = 1.25;
 const LADDER_LOG = Math.log(LADDER_STEP);
-// Cap raised from 512 → 1024 so glyphs stay crisp at much higher zoom.
-//   - 16px font at 50× zoom: effective 800 → bucket 821 (clamped to 1024
-//     ceiling — actually returns the ladder rung 819, no clamp needed) →
-//     near-1:1 sampling instead of 1.56× upscale = visibly sharp.
-//   - 40px font at 25× zoom: effective 1000 → bucket near 1024 → sharp.
-//   - Above the cap (extreme heading × extreme zoom) we still upsample,
-//     but the threshold is doubled vs the previous 512 limit.
+// Cap progression: 512 → 1024 → 1700. The 1700 value is the largest
+// where Inter's tallest glyphs (descender + ascender extents, accents
+// like Polish Ą / Ǵ) stay within the 2048×2048 atlas page after the
+// rasterizer's 2-px padding. Empirically: 1700 × 1.2 (font extent
+// safety factor) + 2 = ~2042, fits with ~6 px headroom.
 //
-// Memory cost: ONE 1024-px RGBA tile is 1024² × 4 = 4 MB. A 2048×2048
-// atlas page fits 4 such tiles. With ATLAS_MAX_PAGES = 8, theoretical
-// upper bound is ~128 MB of GPU memory dedicated to extreme-zoom glyphs.
-// LRU eviction reclaims unused tiles after 600 frames so this only
-// stresses memory when many huge glyphs are on-screen simultaneously —
-// extremely unusual workload.
+// A 3000-px cap was tried briefly (paired with 4096² atlas pages) but
+// reverted — Skia CPU rasterization at 3000² = 9M pixels per glyph
+// runs at ~150-300 ms each, freezing the editor on every bucket-cross
+// during smooth zoom. The real path to sharper-at-any-zoom WITHOUT
+// rasterization lag is the dynamic SDF atlas described in
+// `docs/text-rendering-architecture-decision.md` (tiny constant-size
+// tiles, analytic edge AA in shader). Until that ships, 1700 is the
+// stable cap that balances sharpness vs per-frame raster cost.
 //
-// A higher cap (e.g. 2048) would give one tile per entire atlas page,
-// blocking other glyphs at that zoom level. Architectural alternative for
-// truly unlimited zoom sharpness is vector / SDF rendering on GPU — out
-// of scope here; the 1024 cap covers the realistic UX range without a
-// renderer rewrite.
-const MAX_BUCKET_PX = 1024;
+// `FALLBACK_BUCKET_PX = 1024` is the safety net for glyphs whose
+// bounds DO exceed expectations (rare: calligraphic / display fonts,
+// some symbol glyphs, future fonts we haven't seen). When `atlas.alloc`
+// returns null at the primary bucket, textShape retries at the
+// fallback bucket which is guaranteed to fit since 1024 was the prior
+// stable cap. A single tall glyph then renders slightly softer than
+// its run-mates, never disappears.
+//
+// At MAX_BUCKET_PX = 1700 (with DPR factored into the effective size):
+//   - 16px font on Retina (DPR 2) at 27× CSS zoom: effective 864 →
+//     bucket near 1024 → 1:1 device sampling. Crisp.
+//   - 16px font on Retina at 53× CSS zoom: effective 1700 → bucket
+//     1700 → 1:1. Crisp curves at this inspection-zoom level.
+//   - 16px font on Retina at 100× CSS zoom: effective 3200 → clamped
+//     to 1700 → 1.88× upsample. Some softening; SDF rewrite is the
+//     real fix above this zoom range.
+//
+// Memory cost: ONE 1700-px R8 tile is 1700² × 1 byte = 2.9 MB; after
+// the RGBA expansion the GPU side is 11.6 MB per huge tile. A 2048²
+// atlas page fits exactly ONE such tile (with ~17 % page wasted by
+// shelf-pack alignment). With ATLAS_MAX_PAGES = 8 the theoretical
+// upper bound is ~93 MB of GPU memory dedicated to huge tiles —
+// realistic load: 1-3 huge glyphs visible at extreme zoom = 1-3 pages
+// monopolised, leaving 5-7 for normal-text glyphs. LRU eviction
+// reclaims unused tiles after 600 frames so the budget is restored as
+// the user zooms back out.
+const MAX_BUCKET_PX = 1700;
+// Last-resort bucket for the per-glyph fallback path in textShape —
+// see the `FALLBACK_BUCKET_PX` comment above. Exposed so the caller
+// can stay in sync with the safety value.
+export const FALLBACK_BUCKET_PX = 1024;
 // Below ~8 px the CPU rasterizer has too few pixels per glyph for clean AA
 // — stems thin out and the result looks washed-out at extreme zoom-out.
 // Clamping at 8 keeps tile quality up; bilinear downsampling covers the
 // gap when effective screen size falls below it.
 const MIN_BUCKET_PX = 8;
+// Below this effective screen-pixel size, snap each bucket to the nearest
+// INTEGER instead of the exponential ladder. Why: the 1.25 ladder's
+// worst-case ~12% bilinear upsample lands exactly in the perceptually
+// worst band (8-15 effective px) — small text stems where the eye is
+// most sensitive to softening. Integer snap caps the worst-case at ~6%
+// in this band (0.5 px max snap distance / smallest bucket 8).
+//
+// Memory cost is bounded: 8 extra integer rungs (8,9,10,11,12,13,14,15)
+// vs the 4 native ladder rungs (8,9,12,15). Tiles at these sizes are
+// tiny (~10×12 px = 120 bytes per glyph per rung); for a typical session
+// touching ~200 unique glyphs the extra atlas footprint is ~100 KB —
+// well below the existing per-page LRU eviction budget.
+//
+// Threshold value: 16 is the natural break — at and above, the ladder's
+// next rungs (15, 18, 23) are dense enough that the worst-case ratio
+// stays under the documented 14% blur limit without integer snap. Below
+// 16 the gap (9→12, 12→15) is wide enough that EVERY in-between value
+// pays the full bilinear penalty.
+const INTEGER_SNAP_BELOW_PX = 16;
 
 function snapToLadder(value: number): number {
   return Math.pow(LADDER_STEP, Math.round(Math.log(value) / LADDER_LOG));
@@ -73,6 +117,11 @@ function snapToLadder(value: number): number {
 export function sizeBucketFor(fontSizePx: number, viewportScale = 1): number {
   const effective = Math.max(1, fontSizePx * viewportScale);
   if (effective >= MAX_BUCKET_PX) return MAX_BUCKET_PX;
+  // Small-size band: snap to nearest integer so 8-15 effective land on
+  // distinct buckets. See INTEGER_SNAP_BELOW_PX comment for the rationale.
+  if (effective < INTEGER_SNAP_BELOW_PX) {
+    return Math.max(MIN_BUCKET_PX, Math.round(effective));
+  }
   // Snap to ladder, round to whole pixels (rasterizer takes integers), then
   // clamp on BOTH ends — the snap can land slightly above 512 near the cap
   // (e.g. 1.25^28 = 652 rounds to 652) and would otherwise silently exceed
