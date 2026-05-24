@@ -193,6 +193,14 @@ export function createStateProvider(): CanvasStateProvider {
     toggleAutoLayoutOnSelection: () => toggleAutoLayoutFromSelection(),
 
     // Observation — re-run whenever any contributing store mutates.
+    //
+    // Coverage note (render-on-demand wake sources): this aggregate covers the
+    // 8 Zustand stores + canvas background + scene (scene reaches it via
+    // useSceneStore, bumped by attachSceneGraph's subscribeAll). It deliberately
+    // does NOT cover the VariableStore or the PresenceProvider — CanvasEngine
+    // subscribes to those two SEPARATELY (via getVariableStore().subscribe and
+    // presence.subscribe) so the wake wiring stays in the renderer and we avoid
+    // double-firing the same notification through two channels.
     subscribe: (listener) => {
       const doc = getCurrentDoc();
       const unsubs = [

@@ -3,6 +3,7 @@ import type { CanvasStateProvider } from './types';
 import type { EngineContext } from './core/EnginePlugin';
 import type { PresenceProvider } from './core/PresenceProvider';
 import { DirtyTracker } from './core/DirtyTracker';
+import { RenderScheduler } from './core/RenderScheduler';
 import { KeyboardEmitter } from './core/KeyboardEmitter';
 import { SystemLayer } from './systems/SystemLayer';
 import { InteractionLayer } from './interactions/InteractionLayer';
@@ -21,12 +22,15 @@ export class CanvasEngine {
   private context: EngineContext | null = null;
   private rafId: number | null = null;
   private dirtyTracker: DirtyTracker | null = null;
+  private scheduler = new RenderScheduler();
   private plugins = new Map<string, EnginePlugin>();
   private textEditing: TextEditingShim | null = null;
   private resizeObserver: ResizeObserver | null = null;
   private container: HTMLDivElement | null = null;
   private destroyed = false;
   private needsStageRender = false;
+  /** Teardown callbacks for the wake-source subscriptions wired in init(). */
+  private wakeUnsubs: Array<() => void> = [];
 
   readonly systems = new SystemLayer();
   readonly interactions = new InteractionLayer();
@@ -71,7 +75,16 @@ export class CanvasEngine {
     this.resizeObserver = new ResizeObserver(() => {
       if (!this.app || !this.container || this.destroyed) return;
       this.app.renderer.resize(this.container.clientWidth, this.container.clientHeight);
+      // Resizing clears the backing store — paint synchronously THIS iteration
+      // to avoid a one-frame blank flicker. poll() inside renderFrame picks up
+      // the new screen size (DirtyTracker compares app.screen w/h) and re-syncs
+      // viewport-dependent work.
+      this.scheduler.invalidate();
       this.renderFrame();
+      // The sync render above handled the immediate paint; wake() guards any
+      // follow-up work the resize queued (e.g. a markAll fired during render)
+      // so the loop doesn't stay asleep with pending state.
+      this.wake();
     });
     this.resizeObserver.observe(container);
     container.appendChild(app.canvas);
@@ -111,7 +124,14 @@ export class CanvasEngine {
       keyboard,
       dirtyTracker: this.dirtyTracker,
       getPlugin: <T>(name: string) => this.plugins.get(name) as T | undefined,
-      requestRender: () => { this.needsStageRender = true; },
+      // Preview renderers (marquee, snap, pen, pencil) + the text-doc Yjs
+      // observer call this to paint while the loop may be asleep. Flag a stage
+      // render, mark the scheduler dirty, and wake the rAF loop.
+      requestRender: () => {
+        this.needsStageRender = true;
+        this.scheduler.invalidate();
+        this.wake();
+      },
       textEditing: null,
       worldTransformCache,
       spatialIndex,
@@ -159,9 +179,44 @@ export class CanvasEngine {
     canvas.addEventListener('pointercancel', this.onPointerUp);
     canvas.addEventListener('pointerleave', this.onPointerLeave);
 
-    // Initial full render
+    // ── Wake sources ─────────────────────────────────────────────────────────
+    // The rAF loop sleeps when idle (see tick/renderFrame). EVERY change path
+    // must wake it or the canvas silently goes stale. Three subscriptions cover
+    // the gaps the DirtyTracker polls but can't push from:
+    //
+    //   1. state.subscribe — the 8 Zustand stores + canvas background + scene
+    //      (scene reaches it via the scene store, bumped by attachSceneGraph's
+    //      subscribeAll). This is the bulk of the dirty sources.
+    //   2. presence.subscribe — gesture presence. Each pointermove writes a
+    //      fresh presence object; this fires the wake so a drag re-renders
+    //      every frame and sleeps on release.
+    //   3. variableStore.subscribe — variable edits (mode switch, token value
+    //      change). The store reference is stable for the doc's lifetime; the
+    //      engine is recreated on doc remount, so a one-time subscribe is safe.
+    //
+    // requestRender() (preview renderers + text observer) and markAll/markNode
+    // are the remaining push paths — they wake directly. A markAll fired DURING
+    // a frame (LOD step, error recovery) is caught by hasPending() keeping the
+    // loop alive into the next frame.
+    const wake = () => {
+      this.scheduler.invalidate();
+      this.wake();
+    };
+    this.wakeUnsubs.push(stateProvider.subscribe(wake));
+    this.wakeUnsubs.push(presence.subscribe(wake));
+    const varStore = stateProvider.getVariableStore?.();
+    if (varStore?.subscribe) {
+      this.wakeUnsubs.push(varStore.subscribe(wake));
+    }
+
+    // Initial full render. markAll() queues a full resync; wake() arms the loop
+    // for one frame, which then re-arms or sleeps based on the scheduler's
+    // decision so the engine settles into the correct awake/asleep state.
+    // Using wake() (not tick() directly) keeps the start idempotent if a wake
+    // source fired synchronously while wiring the subscriptions above.
     this.dirtyTracker.markAll();
-    this.tick();
+    this.scheduler.invalidate();
+    this.wake();
   }
 
   private onPointerDown = (e: PointerEvent): void => {
@@ -190,10 +245,32 @@ export class CanvasEngine {
     }
   };
 
+  /**
+   * Render-on-demand rAF loop: run one frame, then re-arm ONLY if more work is
+   * queued — otherwise sleep (rafId = null). The loop wakes again via `wake()`
+   * from any wake source (store/presence/variable subscriptions, requestRender,
+   * markAll/markNode). When idle, no rAF is scheduled and zero frames run.
+   */
   private tick = (): void => {
-    this.rafId = requestAnimationFrame(this.tick);
     this.renderFrame();
+    if (!this.dirtyTracker) {
+      this.rafId = null;
+      return;
+    }
+    if (this.scheduler.shouldKeepLooping(this.dirtyTracker.hasPending())) {
+      this.rafId = requestAnimationFrame(this.tick);
+    } else {
+      this.rafId = null; // sleep
+    }
   };
+
+  /** Restart the rAF loop if it's currently asleep. No-op while running. */
+  private wake(): void {
+    if (this.destroyed) return;
+    if (this.rafId === null) {
+      this.rafId = requestAnimationFrame(this.tick);
+    }
+  }
 
   /**
    * One pass of the per-frame work — polling dirty state, updating systems,
@@ -211,8 +288,16 @@ export class CanvasEngine {
     // stale or merged page content. No-ops while the graph is unchanged.
     this.context.localScene.rebind(this.context.state.getGraph());
 
+    // poll() is the precise diff against the last snapshot — always run it on a
+    // woken frame so a change that woke us (or arrived since) is captured.
     this.dirtyTracker.poll();
     const dirty = this.dirtyTracker.flush();
+
+    // Consume the one-shot render flag BEFORE the render work so an invalidate()
+    // arriving mid-frame (a subscription firing synchronously during render)
+    // re-arms the loop for the next frame instead of being cleared by us.
+    const wantedRender = this.scheduler.needsRender;
+    this.scheduler.consumeRender();
 
     if (!dirty.isEmpty) {
       try {
@@ -222,10 +307,15 @@ export class CanvasEngine {
         // If sync/render pipeline threw (e.g. PixiJS TexturePool crash during
         // shape destroy), re-mark everything dirty so the next frame retries
         // from a consistent state. Otherwise the canvas would freeze with
-        // stale display objects until the next external change.
+        // stale display objects until the next external change. hasPending()
+        // now reports true, so tick() re-arms the loop to run that retry.
         console.warn('Render pipeline error, re-marking dirty:', err);
         this.dirtyTracker.markAll();
       }
+      this.needsStageRender = true;
+    } else if (wantedRender) {
+      // An explicit invalidate (requestRender / external markDirty) asked for a
+      // paint even though the diff came up empty — honor it with a stage render.
       this.needsStageRender = true;
     }
 
@@ -245,6 +335,8 @@ export class CanvasEngine {
 
   public markDirty(): void {
     this.dirtyTracker?.markAll();
+    this.scheduler.invalidate();
+    this.wake();
   }
 
   destroy(): void {
@@ -254,6 +346,11 @@ export class CanvasEngine {
       cancelAnimationFrame(this.rafId);
       this.rafId = null;
     }
+
+    // Detach all wake-source subscriptions so a late store/presence/variable
+    // notification can't call wake() on a torn-down engine.
+    for (const unsub of this.wakeUnsubs) unsub();
+    this.wakeUnsubs = [];
 
     const canvas = this.app?.canvas;
     if (canvas) {

@@ -141,7 +141,17 @@ export interface CanvasStateProvider {
   subscribe(listener: () => void): () => void;
 
   // Variables
-  getVariableStore?(): { getVersion(): number } | null;
+  getVariableStore?(): {
+    getVersion(): number;
+    /**
+     * Subscribe to any variable-store mutation. Used by the render-on-demand
+     * loop to wake on variable edits (mode switch, token value change) — the
+     * DirtyTracker only POLLS the store version, so without a push the canvas
+     * would stay asleep through a variable change. Optional so test mocks can
+     * omit it; CanvasEngine guards on its presence.
+     */
+    subscribe?(cb: () => void): () => void;
+  } | null;
 }
 
 export interface DirtyFlags {
