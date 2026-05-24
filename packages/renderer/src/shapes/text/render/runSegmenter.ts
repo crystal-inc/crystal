@@ -18,7 +18,11 @@
  * — the registry's per-codepoint lookup that prefers the most-specific
  * subset and falls back to the canonical entry when none cover.
  */
-import { getCoveringFont, type RegisteredFont } from '../canvaskit/fontRegistry';
+import {
+  getCoveringFont,
+  isCodepointCovered,
+  type RegisteredFont,
+} from '../canvaskit/fontRegistry';
 import { providerAliasFor } from './skiaRunShape';
 
 export interface RunSegment {
@@ -29,6 +33,22 @@ export interface RunSegment {
   /** Provider alias the shape pipeline should pass to `TypefaceOverride.alias`. */
   alias: string;
 }
+
+/**
+ * Callback the segmenter fires for each codepoint that no registered
+ * subset covers. The caller should kick off `ensureSubsetForCodepoint`
+ * (or whatever lazy-fetch path is wired up) so the next recompute can
+ * cover the codepoint with the right typeface.
+ *
+ * Deduplication is the caller's responsibility — the segmenter walks
+ * every codepoint in the run text and fires once per uncovered position.
+ */
+export type OnUncoveredCodepoint = (
+  family: string,
+  weight: number,
+  italic: boolean,
+  codepoint: number,
+) => void;
 
 /**
  * Walk codepoints of `text`, look up the covering typeface per codepoint,
@@ -50,6 +70,7 @@ export function segmentRunBySubset(
   family: string,
   weight: number,
   italic: boolean,
+  onUncovered?: OnUncoveredCodepoint,
 ): RunSegment[] {
   if (text.length === 0) return [];
 
@@ -68,6 +89,17 @@ export function segmentRunBySubset(
       // built so far so the caller's missing-font path still triggers.
       return segments;
     }
+    // Trigger lazy-fetch callback when no registered subset's unicodeRanges
+    // cover the codepoint. `isCodepointCovered` only returns true when a
+    // subset has explicitly claimed coverage — a true canonical entry
+    // (no unicodeRanges, e.g. the bundled Inter Variable TTF) doesn't
+    // count, because we can't tell what it actually has glyphs for
+    // without probing. False positives in that case are tolerable: the
+    // atlas service dedupes per (family, weight, italic, codepoint) and
+    // the loader's lazy fetch is a no-op when no cached subset covers.
+    if (onUncovered && !isCodepointCovered(family, weight, italic, codepoint)) {
+      onUncovered(family, weight, italic, codepoint);
+    }
     if (current && current.entry === entry) {
       // Same typeface as previous codepoint — extend the current segment.
       current.text += char;
@@ -80,3 +112,4 @@ export function segmentRunBySubset(
 
   return segments;
 }
+

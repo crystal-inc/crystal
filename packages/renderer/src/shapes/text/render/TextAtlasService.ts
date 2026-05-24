@@ -254,6 +254,39 @@ export class TextAtlasService implements EngineSystem {
   }
 
   /**
+   * Lazy-load the subset whose `unicode-range` covers `codepoint` for the
+   * slot. Called by the renderer's run segmenter when a codepoint isn't
+   * covered by any currently-registered subset (e.g. Cyrillic / Greek /
+   * Vietnamese / Thai characters appearing in a font whose CSS we've
+   * already parsed but whose covering binary we haven't fetched yet).
+   *
+   * Deduped per (family, weight, italic, codepoint) so a paragraph full of
+   * the same Cyrillic codepoints doesn't spam the network on every
+   * recompute. The loader itself coalesces concurrent fetches at the URL
+   * layer, but this dedup at the service layer avoids even the dedup
+   * lookup for hot repeated chars.
+   */
+  requestSubsetForCodepoint(
+    family: string,
+    weight: number,
+    italic: boolean,
+    codepoint: number,
+  ): void {
+    if (!this.fontLoader || this.destroyed) return;
+    const key = `${family}|${weight}|${italic ? 'italic' : 'normal'}|cp:${codepoint}`;
+    if (this.requestedFonts.has(key)) return;
+    this.requestedFonts.add(key);
+    void this.fontLoader
+      .ensureSubsetForCodepoint(family, weight, italic, codepoint)
+      .catch((err) => {
+        console.warn(
+          `[TextAtlasService] subset fetch failed for ${family} ${weight}${italic ? ' italic' : ''} codepoint U+${codepoint.toString(16).toUpperCase()}`,
+          err,
+        );
+      });
+  }
+
+  /**
    * Per-frame tick. Advances the atlas's LRU sweep counter so stale tiles
    * eventually age out. Called by `SystemLayer.update()` every render frame.
    */
