@@ -3,7 +3,7 @@ import type { Application, Container } from 'pixi.js';
 import type { CanvasStateProvider, DirtyFlags } from '../types';
 import type { KeyboardEmitter } from './KeyboardEmitter';
 import type { PresenceProvider } from './PresenceProvider';
-import type { WorldTransformCache } from '@repo/engine/geometry';
+import type { WorldTransformCache, SpatialIndex } from '@repo/engine/geometry';
 import type { LocalScene } from '@repo/engine/scene';
 
 export interface Disposable {
@@ -43,6 +43,13 @@ export interface EngineContext {
   requestRender: () => void;
   textEditing: TextEditingShim | null;
   worldTransformCache: WorldTransformCache;
+  /**
+   * R-tree of node visual AABBs in world space, kept in step with the scene by
+   * `SpatialIndexSystem`. Plugins query it for viewport culling, marquee
+   * selection, and hit-test candidate filtering — O(log n + k) instead of an
+   * O(n) brute-force scan over every node.
+   */
+  spatialIndex: SpatialIndex;
   /**
    * Ephemeral overlay scene. Always present — CanvasEngine constructs it on init().
    * NodeSyncRenderer reads the effective view through LocalScene's resolvers;

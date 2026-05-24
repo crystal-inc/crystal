@@ -9,7 +9,7 @@ import { InteractionLayer } from './interactions/InteractionLayer';
 import { RenderingLayer } from './rendering/RenderingLayer';
 import { clearPatternCache } from './shapes/BaseShape';
 import type { EnginePlugin, TextEditingShim } from './core/EnginePlugin';
-import { WorldTransformCache } from '@repo/engine/geometry';
+import { WorldTransformCache, SpatialIndex } from '@repo/engine/geometry';
 import { LocalScene } from '@repo/engine/scene';
 
 // Maximize bezier curve tessellation quality for smooth squircle corners.
@@ -98,6 +98,7 @@ export class CanvasEngine {
     keyboard.start();
 
     const worldTransformCache = new WorldTransformCache();
+    const spatialIndex = new SpatialIndex();
     const localScene = new LocalScene(stateProvider.getGraph());
 
     this.context = {
@@ -112,6 +113,7 @@ export class CanvasEngine {
       requestRender: () => { this.needsStageRender = true; },
       textEditing: null,
       worldTransformCache,
+      spatialIndex,
       localScene,
     };
 
