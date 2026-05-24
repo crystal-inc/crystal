@@ -5,7 +5,7 @@ import type { EngineContext } from '../../core/EnginePlugin';
 import { BaseShape } from '../BaseShape';
 import { layoutTextDoc, lineStartX } from './layout';
 import { logicalToPhysical } from './logicalToPhysical';
-import type { LayoutOptions, LayoutRun } from './types';
+import type { LayoutOptions, LayoutResult, LayoutRun } from './types';
 
 interface TextState {
   doc: Y.XmlFragment;
@@ -26,6 +26,9 @@ export class TextShape extends BaseShape {
   private observer = () => this.markDirty();
   private dirty = true;
   private currentState: TextState | null = null;
+  /** Last laid-out result — kept so `getMeasuredSize` can report the measured
+   *  content extent without re-running the layout pipeline. */
+  private lastLayout: LayoutResult | null = null;
 
   constructor(node: BaseNode, context: EngineContext) {
     super(node, context);
@@ -99,7 +102,10 @@ export class TextShape extends BaseShape {
     for (const child of removed) {
       child.destroy();
     }
-    if (!this.currentDoc || !this.currentState) return;
+    if (!this.currentDoc || !this.currentState) {
+      this.lastLayout = null;
+      return;
+    }
 
     const options: LayoutOptions = {
       boxWidth: this.currentState.boxWidth,
@@ -111,6 +117,7 @@ export class TextShape extends BaseShape {
     };
 
     const layout = layoutTextDoc(this.currentDoc, options);
+    this.lastLayout = layout;
 
     for (const line of layout.lines) {
       // Cross logical → physical at the line boundary. For horizontal-tb + ltr
@@ -163,6 +170,35 @@ export class TextShape extends BaseShape {
       }
     }
     this.dirty = false;
+  }
+
+  /**
+   * The measured extent of the laid-out text CONTENT (physical width/height),
+   * independent of the node's transform box. For `autoResize !== 'fixed'` this
+   * matches the transform after `TextAutoResizeSystem` writes the measured size
+   * back; for `autoResize: 'fixed'` the transform stays at the fixed box while
+   * this reports the true content size — so a content overflow (measured size >
+   * box) becomes detectable without polluting the graph/undo with a writeback.
+   *
+   * Recomputes the layout on demand if the shape is dirty so the accessor never
+   * returns stale geometry. Returns `{ width: 0, height: 0 }` before the first
+   * layout (no doc/state yet).
+   */
+  getMeasuredSize(): { width: number; height: number } {
+    if (this.dirty) this.recompute();
+    if (!this.lastLayout) return { width: 0, height: 0 };
+    // Map logical inline/block sizes to physical width/height through the same
+    // translator the rest of the pipeline uses (identity for horizontal-tb +
+    // ltr; future vertical / RTL modes branch inside it).
+    const rect = logicalToPhysical({
+      inlineStart: 0,
+      blockStart: 0,
+      inlineSize: this.lastLayout.inlineSize,
+      blockSize: this.lastLayout.blockSize,
+      writingMode: this.lastLayout.writingMode,
+      containerInlineSize: this.lastLayout.inlineSize,
+    });
+    return { width: rect.width, height: rect.height };
   }
 
   private emitRun(run: LayoutRun, x: number, y: number): void {

@@ -96,6 +96,25 @@ export class NodeSyncRenderer extends BaseRenderer {
     return this.pageGroups.get(this.activePageId)?.shapes.get(id);
   }
 
+  /**
+   * Measured CONTENT size of a node's shape, when the shape reports one.
+   *
+   * Only text shapes expose `getMeasuredSize()` today (duck-typed, same pattern
+   * as `getChildContainer` reaching into FrameShape). For `autoResize: 'fixed'`
+   * text the transform stays pinned to the fixed box, so this is the only way to
+   * see the true laid-out extent — and thus whether the content overflows its
+   * box. Returns `undefined` for shapes without a measured size (every non-text
+   * shape, or an unknown/inactive node). Read-only — nothing is written back.
+   */
+  getMeasuredSize(id: string): { width: number; height: number } | undefined {
+    const shape = this.getShape(id);
+    if (!shape) return undefined;
+    const asMeasurable = shape as unknown as {
+      getMeasuredSize?: () => { width: number; height: number };
+    };
+    return asMeasurable.getMeasuredSize?.();
+  }
+
   /** Returns the Pixi Container hosting a page's display tree, or undefined if the page is unknown. */
   getPageContainer(pageId: string): Container | undefined {
     return this.pageGroups.get(pageId)?.container;
