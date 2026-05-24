@@ -75,9 +75,26 @@ export {
   hasMsdfFont,
   getMsdfFontFamily,
   loadMsdfFontFromUrl,
+  MSDF_GLYPH_SIZE,
+  SDF_PXRANGE,
   type MsdfFontEntry,
   type LoadMsdfFontOptions,
 } from './shapes/text/msdf';
+
+// Stage B SDF runtime — worker host + prewarm bridge + font builder +
+// used-glyph scanner + parity-check primitives. Apps/web wires these
+// together at boot in sdfPrewarmHost.ts. The worker entry itself is
+// exposed under the `./sdfWorker` subpath (see package.json#exports) so
+// Vite can pick it up via `new Worker(new URL('@repo/renderer/sdfWorker',
+// import.meta.url), { type: 'module' })`.
+export { createSdfWorkerHost } from './shapes/text/sdf/sdfWorkerHost';
+export { createSdfPrewarm } from './shapes/text/sdf/sdfPrewarm';
+export { buildDynamicBitmapFont } from './shapes/text/sdf/sdfFontBuilder';
+export { scanUsedGlyphs } from './shapes/text/sdf/usedGlyphScanner';
+export { glyphIdsMatch, AUDIT_STRING } from './shapes/text/sdf/glyphIdParityCheck';
+export { onFontRegistered } from './shapes/text/canvaskit/fontRegistry';
+export type { RegisteredFont } from './shapes/text/canvaskit/fontRegistry';
+export type { SdfGenRequest, SdfGenResponse } from './shapes/text/sdf/workerMessages';
 // CSS font-family string helper — quotes the family + appends the same
 // Inter / sans-serif fallback chain `buildCanvasFontString` uses. Surface
 // from the barrel so apps that set fontFamily on DOM elements (PM

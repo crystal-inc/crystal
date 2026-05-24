@@ -34,4 +34,12 @@ export default defineConfig({
       },
     },
   },
+  // The SDF prewarm worker (packages/renderer/src/shapes/text/sdf/sdfWorker.ts)
+  // is loaded via `new Worker(new URL('@repo/renderer/sdfWorker', import.meta.url),
+  // { type: 'module' })`. Its harfbuzzjs dependency uses top-level `await`, which
+  // requires the worker bundle to be emitted as an ES module — Vite's default
+  // `iife` worker format rejects TLA at build time.
+  worker: {
+    format: 'es',
+  },
 })
