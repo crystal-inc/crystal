@@ -70,6 +70,21 @@ export const GENERATING_PULSE_MAX_ALPHA = 1;
 /** Shimmer scroll wraps once per this period. */
 export const GENERATING_SHIMMER_PERIOD_MS = 1600;
 
+// AI cursor — a roving pointer drawn over `ai/cursor/*` keyed presence by
+// `AiCursorRenderer` (UI layer). Eases toward the SCREEN center of the node the
+// agent is currently placing; idle (no target) → hidden.
+export const AI_CURSOR_TWEEN_HALF_LIFE_MS = 120; // remaining distance halves every ~120ms
+export const AI_CURSOR_SNAP_DISTANCE_PX = 0.5; // close enough → snap exactly, stop tweening
+export const AI_CURSOR_COLOR = 0x6366f1; // indigo-500 — matches the generating overlay
+export const AI_CURSOR_SIZE_PX = 14; // arrow pointer length in screen px
+export const AI_CURSOR_BUBBLE_OFFSET_PX = 6; // gap between the pointer tip and the "…" bubble
+export const AI_CURSOR_BUBBLE_RADIUS_PX = 9; // pulsing "…" bubble radius
+export const AI_CURSOR_BUBBLE_ALPHA = 0.9;
+/** "…" bubble pulse period — the dots breathe to read as "working". */
+export const AI_CURSOR_PULSE_PERIOD_MS = 900;
+export const AI_CURSOR_PULSE_MIN_SCALE = 0.82;
+export const AI_CURSOR_PULSE_MAX_SCALE = 1;
+
 // Components
 export const COMPONENT_SET_PADDING = 20;
 
