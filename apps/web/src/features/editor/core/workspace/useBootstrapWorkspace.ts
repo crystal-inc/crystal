@@ -38,6 +38,7 @@ import { installAi, type AiProviders, type InstallHandle } from '@repo/ai';
 import { env } from '@/env';
 import { createWorkspaceSurface } from '@/features/workspace-surface';
 import { useAiAgentStore } from '../stores/aiAgent';
+import { seedManyNodes } from './devSeed';
 
 type BootState =
   | { state: 'loading'; doc: null }
@@ -121,6 +122,13 @@ async function bootstrapWorkspace(workspaceId: string): Promise<BootContext> {
     const pruningSync = attachPagesPruning(doc);
     const activePageGuard = attachActivePageGuard(doc);
 
+    // Dev-only perf harness: `window.__seed(n)` drops n rects into the active
+    // page so the renderer can be stress-tested from the console. Not a
+    // product feature — tree-shaken out of production builds.
+    if (import.meta.env.DEV) {
+      installDevSeed(doc);
+    }
+
     // Note: `setCurrentDoc` is intentionally NOT called here. Publication of
     // the doc to the global singleton is the hook caller's responsibility —
     // gated by its `cancelled` flag — so a StrictMode-double-mount race
@@ -181,6 +189,30 @@ async function stampWorkspaceIndex(workspaceId: string): Promise<void> {
   } catch (err) {
     console.warn('[useBootstrapWorkspace] index update failed', err);
   }
+}
+
+declare global {
+  interface Window {
+    /** Dev-only: seed `n` rect nodes into the active page (perf testing). */
+    __seed?: (n: number) => void;
+  }
+}
+
+/**
+ * Dev-only: expose `window.__seed(n)` that seeds rects into whatever page is
+ * currently active (resolved lazily from the store at call time, so it follows
+ * page switches). Guarded by `import.meta.env.DEV` at the call site.
+ */
+function installDevSeed(doc: WorkspaceDoc): void {
+  window.__seed = (n: number) => {
+    const activePageId = useActivePageStore.getState().activePageId;
+    const page = activePageId ? doc.getPage(activePageId) : doc.getPages()[0];
+    if (!page) {
+      console.warn('[devSeed] no active page to seed into');
+      return;
+    }
+    seedManyNodes(page.sceneGraph, n);
+  };
 }
 
 /**
