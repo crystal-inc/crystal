@@ -38,6 +38,7 @@ export class DirtyTracker {
   private lastBackground = 0;
   private lastBackgroundPattern = '';
   private lastCanvasColor = '';
+  private lastSelectionColor = 0;
   private lastScreenWidth = 0;
   private lastScreenHeight = 0;
   private lastEditingNodeId: string | null = null;
@@ -102,13 +103,18 @@ export class DirtyTracker {
         theme.dotColor !== this.lastDotColor ||
         theme.background !== this.lastBackground ||
         theme.backgroundPattern !== this.lastBackgroundPattern ||
-        theme.canvasColor !== this.lastCanvasColor) {
+        theme.canvasColor !== this.lastCanvasColor ||
+        theme.selectionColor !== this.lastSelectionColor) {
+      // `selectionColor` changes (e.g. AI mode flipping it to purple) flip the
+      // background flag, which SelectionRenderer.shouldUpdate consumes so the
+      // selection redraws in the new color without a selection-set change.
       this._background = true;
       this.lastTheme = theme.theme;
       this.lastDotColor = theme.dotColor;
       this.lastBackground = theme.background;
       this.lastBackgroundPattern = theme.backgroundPattern;
       this.lastCanvasColor = theme.canvasColor;
+      this.lastSelectionColor = theme.selectionColor;
     }
 
     const tool = this.state.getActiveTool();
@@ -230,6 +236,7 @@ export class DirtyTracker {
     this.lastTheme = theme.theme;
     this.lastDotColor = theme.dotColor;
     this.lastBackground = theme.background;
+    this.lastSelectionColor = theme.selectionColor;
     const tool = this.state.getActiveTool();
     this.lastTool = tool.activeTool;
     this.lastSubTool = tool.activeSubTool;

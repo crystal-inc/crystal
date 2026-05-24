@@ -7,6 +7,7 @@ import { useAppThemeStore } from '@/shared/stores/theme';
 import { useFrameLockStore } from '@/features/editor/core/stores/frameLock';
 import { useActivePageStore } from '@/features/editor/core/stores/activePage';
 import { useEditingStore } from '@/features/editor/core/stores/editing';
+import { useAiAgentStore } from '@/features/editor/core/stores/aiAgent';
 import { tryReleaseFrameLock } from '@/features/editor/core/operations/locks';
 import { createComponentFromSelection } from '@/features/editor/core/operations/interactive/createComponentFromSelection';
 import { createInstanceSync } from '@/features/editor/core/operations/component-nodes/createInstance';
@@ -14,6 +15,13 @@ import { getCurrentDoc } from './currentDoc';
 import { toggleAutoLayoutFromSelection } from '@/features/editor/core/operations/interactive/toggleAutoLayoutFromSelection';
 
 import { cssToPixi } from '@repo/paint';
+
+/**
+ * Selection highlight color while AI mode is on — indigo (#6366f1), matching
+ * the AI "generating frame" accent. Signals to the user that the current
+ * selection is what they're talking to the AI about.
+ */
+export const AI_SELECTION_COLOR = cssToPixi('#6366f1');
 
 let cachedTheme: string | null = null;
 let cachedThemeResult: ReturnType<CanvasStateProvider['getTheme']> | null = null;
@@ -54,9 +62,12 @@ export function createStateProvider(): CanvasStateProvider {
 
     getTheme: () => {
       const { theme } = useAppThemeStore.getState();
+      const { aiMode } = useAiAgentStore.getState();
       const doc = getCurrentDoc();
       const canvasBg = doc?.getCanvasBackground() ?? { pattern: 'dots' as const, color: '#f6f7f8' };
-      const cacheKey = `${theme}|${canvasBg.pattern}|${canvasBg.color}`;
+      // `aiMode` participates in the cache key so toggling it busts the cache —
+      // otherwise the renderer keeps painting the old selection color.
+      const cacheKey = `${theme}|${canvasBg.pattern}|${canvasBg.color}|${aiMode}`;
       if (cachedTheme === cacheKey && cachedThemeResult) return cachedThemeResult;
 
       const style = getComputedStyle(document.documentElement);
@@ -66,7 +77,8 @@ export function createStateProvider(): CanvasStateProvider {
       const selectionRaw = style.getPropertyValue('--selection').trim() || '#2196F3';
       const background = cssToPixi(canvasBg.color);
       const primaryColor = cssToPixi(primaryRaw);
-      const selectionColor = cssToPixi(selectionRaw);
+      // In AI mode the selection turns purple to signal the agent context.
+      const selectionColor = aiMode ? AI_SELECTION_COLOR : cssToPixi(selectionRaw);
 
       cachedTheme = cacheKey;
       cachedThemeResult = {
@@ -204,6 +216,7 @@ export function createStateProvider(): CanvasStateProvider {
         useFrameLockStore.subscribe(listener),
         useActivePageStore.subscribe(listener),
         useEditingStore.subscribe(listener),
+        useAiAgentStore.subscribe(listener),
         doc ? doc.subscribeCanvasBackground(listener) : () => {},
       ];
       return () => unsubs.forEach((u) => u());

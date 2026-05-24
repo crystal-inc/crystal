@@ -6,6 +6,14 @@ type RunAgentFn = InstallHandle['runAgent'];
 export type AgentStatus = 'idle' | 'running' | 'done' | 'error';
 
 interface AiAgentState {
+  /**
+   * AI mode — single source of truth for "the user is talking to the AI".
+   * When on, the canvas selection highlight turns purple (see
+   * `stateProvider.getTheme`) and the agent reads the live selection as context.
+   * Lives here (not in component-local state) so non-React consumers like the
+   * renderer's state provider can read it.
+   */
+  aiMode: boolean;
   /** The `runAgent` from the installed AI handle; null when AI isn't available. */
   runAgentFn: RunAgentFn | null;
   status: AgentStatus;
@@ -13,6 +21,8 @@ interface AiAgentState {
   prompt: string;
   controller: AbortController | null;
 
+  setAiMode: (on: boolean) => void;
+  toggleAiMode: () => void;
   setRunAgent: (fn: RunAgentFn | null) => void;
   start: (prompt: string) => Promise<void>;
   stop: () => void;
@@ -25,11 +35,15 @@ interface AiAgentState {
  * so both the chat input and the response panel render off one source.
  */
 export const useAiAgentStore = create<AiAgentState>((set, get) => ({
+  aiMode: false,
   runAgentFn: null,
   status: 'idle',
   events: [],
   prompt: '',
   controller: null,
+
+  setAiMode: (on) => set({ aiMode: on }),
+  toggleAiMode: () => set((s) => ({ aiMode: !s.aiMode })),
 
   setRunAgent: (fn) => set({ runAgentFn: fn }),
 
