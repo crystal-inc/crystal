@@ -11,6 +11,7 @@ catalogMode: strict
 # Bumping these doesn't ripple through the rest of the toolchain.
 catalog:
   lucide-react: ^0.577.0
+  tsx: ^4.22.3
 
 # Named catalogs — strategic version islands. Each group bumps as a unit
 # (e.g. moving to React 20 = renaming `react-19` and updating every

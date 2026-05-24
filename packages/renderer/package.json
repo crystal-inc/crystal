@@ -37,6 +37,7 @@
     "@repo/typescript-config": "workspace:*",
     "fast-check": "catalog:testing",
     "jsdom": "catalog:testing",
+    "tsx": "catalog:",
     "typescript": "catalog:typescript-5",
     "vitest": "catalog:testing"
   }
