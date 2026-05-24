@@ -2,7 +2,7 @@ import { Container, Graphics } from 'pixi.js';
 import type { BaseNode, NodeComponents } from '@repo/engine/nodes';
 import type { EngineContext } from '../core/EnginePlugin';
 import { applyTransform, drawFills, drawStrokes, type PatternFillOptions } from './helpers';
-import { applyEffects } from './applyEffects';
+import { applyEffects, refreshEffectCacheTexture, isEffectCacheActive } from './applyEffects';
 import { GradientPatternCache } from '../rendering/GradientPatternCache';
 
 const sharedPatternCache = new GradientPatternCache();
@@ -129,9 +129,45 @@ export abstract class BaseShape {
     const next = this.node.components.transform;
     const decision = decideShapeUpdate(touched, prevWH, { width: next.width, height: next.height });
 
+    const wasCached = isEffectCacheActive(this.container);
+
     if (decision.transform) applyTransform(this.container, this.node);
     if (decision.geometry) this.onUpdate(decision);
     if (decision.effects) this.applyNodeEffects();
+
+    // Refresh the cached shadow/blur texture when the CONTENT changed but the
+    // effects phase didn't already rebuild it. A `{fills}`-only edit sets
+    // `geometry=true`, `effects=false` — `applyNodeEffects` never ran, yet the
+    // baked texture now shows stale fills. Gate on `geometry || effects` (not
+    // just effects) so any content change refreshes. Skip when `effects` ran
+    // and re-cached/rebuilt already (that path bakes fresh), and skip a pure
+    // move (geometry=false, effects=false → texture translates for free).
+    if (decision.geometry && !decision.effects && wasCached) {
+      refreshEffectCacheTexture(this.container);
+    }
+  }
+
+  /**
+   * `true` when this shape's viewport-scale dependence is served by a cheap
+   * cache-texture re-bake (cached shadow/blur leaf) rather than a full geometry
+   * redraw. `NodeSyncRenderer` uses this to route the shape to the lightweight
+   * `refreshCacheForViewport()` path on zoom instead of a full `update`.
+   * Shapes that genuinely redraw on zoom (e.g. `SliceShape`) return `false`.
+   */
+  refreshesCacheOnViewport(): boolean {
+    return isEffectCacheActive(this.container);
+  }
+
+  /**
+   * Lightweight viewport-zoom hook for a leaf shape whose shadow/blur is cached
+   * as a texture. Re-bakes the texture at the new zoom-stepped resolution ONLY
+   * when the step changed — no geometry redraw, no filter pass otherwise. Called
+   * by `NodeSyncRenderer` on viewport changes for shapes that report
+   * `refreshesCacheOnViewport()`. No-op when the shape isn't cached.
+   */
+  refreshCacheForViewport(): void {
+    if (!isEffectCacheActive(this.container)) return;
+    this.applyNodeEffects();
   }
 
   destroy(): void {
@@ -149,11 +185,16 @@ export abstract class BaseShape {
 
   /**
    * Subclasses return `true` if their rendering depends on `viewport.scale` —
-   * e.g. screen-stable outlines that must redraw when the user zooms. Default
-   * `false` lets pure world-space shapes skip the extra work.
+   * e.g. screen-stable outlines that must redraw when the user zooms. The base
+   * returns `true` whenever this shape's shadow/blur is currently cached as a
+   * texture: `cacheAsTexture` bakes at the bake-time size, so the texture must
+   * be re-baked at a higher resolution when the user zooms in, else the shadow
+   * looks blurry. The re-bake itself only fires on a zoom-STEP change (see
+   * `applyEffects`' stepped resolution) — a pan or in-band zoom is a no-op.
+   * Subclasses that override should `|| super.isViewportScaleDependent()`.
    */
   isViewportScaleDependent(): boolean {
-    return false;
+    return isEffectCacheActive(this.container);
   }
 
   protected onCreate(): void { this.redraw(); }
@@ -191,6 +232,7 @@ export abstract class BaseShape {
 
   private applyNodeEffects(): void {
     const effects = this.node.components.effects?.effects ?? [];
-    applyEffects(this.container, effects, this.node);
+    const scale = this.context.state.getViewport().scale;
+    applyEffects(this.container, effects, this.node, scale);
   }
 }

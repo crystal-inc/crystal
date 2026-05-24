@@ -1,0 +1,181 @@
+// packages/renderer/__tests__/shapes/effectsCache.test.ts
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
+import { createNode } from '@repo/engine/nodes';
+import type { Effect } from '@repo/paint';
+import {
+  computeCacheKey,
+  steppedCacheResolution,
+  shouldCacheShape,
+  cacheBoundsWithinCap,
+} from '../../src/shapes/applyEffects';
+
+// `steppedCacheResolution` and `cacheBoundsWithinCap` multiply by the device
+// pixel ratio. Pin it to 1 so the maths is deterministic in jsdom/node.
+const originalDPR = (globalThis as { devicePixelRatio?: number }).devicePixelRatio;
+beforeEach(() => {
+  vi.stubGlobal('window', { devicePixelRatio: 1 });
+});
+afterEach(() => {
+  vi.unstubAllGlobals();
+  if (originalDPR !== undefined) {
+    (globalThis as { devicePixelRatio?: number }).devicePixelRatio = originalDPR;
+  }
+});
+
+const dropShadow = (over: Partial<Effect> = {}): Effect => ({
+  type: 'dropShadow',
+  visible: true,
+  radius: 10,
+  color: { r: 0, g: 0, b: 0, a: 0.5 },
+  offset: { x: 0, y: 4 },
+  spread: 0,
+  ...over,
+});
+
+describe('computeCacheKey', () => {
+  it('same visible effects + same size → identical key', () => {
+    const a = computeCacheKey([dropShadow()], 100, 50);
+    const b = computeCacheKey([dropShadow()], 100, 50);
+    expect(a).toBe(b);
+  });
+
+  it('size change → different key', () => {
+    const a = computeCacheKey([dropShadow()], 100, 50);
+    const b = computeCacheKey([dropShadow()], 120, 50);
+    expect(a).not.toBe(b);
+  });
+
+  it('radius / color / offset / spread change → different key', () => {
+    const base = computeCacheKey([dropShadow()], 100, 50);
+    expect(computeCacheKey([dropShadow({ radius: 20 })], 100, 50)).not.toBe(base);
+    expect(computeCacheKey([dropShadow({ color: { r: 1, g: 0, b: 0, a: 1 } })], 100, 50)).not.toBe(base);
+    expect(computeCacheKey([dropShadow({ offset: { x: 8, y: 4 } })], 100, 50)).not.toBe(base);
+    expect(computeCacheKey([dropShadow({ spread: 5 })], 100, 50)).not.toBe(base);
+  });
+
+  it('invisible effects are excluded from the key', () => {
+    const withInvisible = computeCacheKey(
+      [dropShadow(), dropShadow({ visible: false, radius: 999 })],
+      100,
+      50,
+    );
+    const withoutInvisible = computeCacheKey([dropShadow()], 100, 50);
+    expect(withInvisible).toBe(withoutInvisible);
+  });
+});
+
+describe('steppedCacheResolution', () => {
+  it('scale ≤ 1 bakes at 1× (dpr=1)', () => {
+    expect(steppedCacheResolution(1)).toBe(1);
+    expect(steppedCacheResolution(0.5)).toBe(1);
+    expect(steppedCacheResolution(0.1)).toBe(1);
+  });
+
+  it('steps to the next power of two', () => {
+    expect(steppedCacheResolution(1.4)).toBe(2); // 2^ceil(log2(1.4)) = 2
+    expect(steppedCacheResolution(2)).toBe(2);
+    expect(steppedCacheResolution(2.1)).toBe(4);
+    expect(steppedCacheResolution(3)).toBe(4);
+    expect(steppedCacheResolution(4)).toBe(4);
+  });
+
+  it('clamps to a sane max (4)', () => {
+    expect(steppedCacheResolution(8)).toBe(4);
+    expect(steppedCacheResolution(50)).toBe(4);
+    expect(steppedCacheResolution(1000)).toBe(4);
+  });
+
+  it('is idempotent within a power-of-two band (no re-cache thrash)', () => {
+    // Everything in (1, 2] maps to the same value → no step change → no re-bake.
+    const band = [1.01, 1.2, 1.5, 1.9, 2].map(steppedCacheResolution);
+    expect(new Set(band)).toEqual(new Set([2]));
+    // (2, 4] all map to 4.
+    const band2 = [2.01, 2.5, 3, 4].map(steppedCacheResolution);
+    expect(new Set(band2)).toEqual(new Set([4]));
+  });
+
+  it('multiplies by device pixel ratio', () => {
+    vi.stubGlobal('window', { devicePixelRatio: 2 });
+    expect(steppedCacheResolution(1)).toBe(2); // 1 step * dpr 2
+    expect(steppedCacheResolution(3)).toBe(8); // step 4 * dpr 2
+  });
+
+  it('handles invalid scale (0 / NaN / Infinity) by treating it as 1×', () => {
+    expect(steppedCacheResolution(0)).toBe(1);
+    expect(steppedCacheResolution(NaN)).toBe(1);
+    expect(steppedCacheResolution(Infinity)).toBe(1);
+  });
+});
+
+describe('shouldCacheShape', () => {
+  const visibleShadow = [dropShadow()];
+
+  it('leaf (rect) with a visible effect → cache', () => {
+    const rect = createNode('rect', { transform: { width: 100, height: 100 } });
+    expect(shouldCacheShape(rect, visibleShadow)).toBe(true);
+  });
+
+  it('leaf (ellipse) with a visible effect → cache', () => {
+    const ellipse = createNode('ellipse', { transform: { width: 100, height: 100 } });
+    expect(shouldCacheShape(ellipse, visibleShadow)).toBe(true);
+  });
+
+  it('frame (accepts children) → never cache (would freeze live children)', () => {
+    const frame = createNode('frame', { transform: { width: 100, height: 100 } });
+    expect(shouldCacheShape(frame, visibleShadow)).toBe(false);
+  });
+
+  it('section (accepts children) → never cache', () => {
+    const section = createNode('section', { transform: { width: 100, height: 100 } });
+    expect(shouldCacheShape(section, visibleShadow)).toBe(false);
+  });
+
+  it('leaf with no visible effect → no cache', () => {
+    const rect = createNode('rect', { transform: { width: 100, height: 100 } });
+    expect(shouldCacheShape(rect, [])).toBe(false);
+    expect(shouldCacheShape(rect, [dropShadow({ visible: false })])).toBe(false);
+  });
+});
+
+describe('cacheBoundsWithinCap', () => {
+  it('small shape at 1× → within cap', () => {
+    const rect = createNode('rect', {
+      transform: { width: 200, height: 200 },
+      effects: { effects: [dropShadow({ radius: 10 })] },
+    });
+    expect(cacheBoundsWithinCap(rect, 1)).toBe(true);
+  });
+
+  it('shape whose padded box exceeds 4096 at the chosen resolution → over cap', () => {
+    // 3000 + padding, at resolution 2 → > 4096 px.
+    const rect = createNode('rect', {
+      transform: { width: 3000, height: 200 },
+      effects: { effects: [dropShadow({ radius: 10 })] },
+    });
+    expect(cacheBoundsWithinCap(rect, 2)).toBe(false);
+  });
+
+  it('borderline shape: same node passes at 1× but fails at higher resolution', () => {
+    const rect = createNode('rect', {
+      transform: { width: 3000, height: 200 },
+      effects: { effects: [dropShadow({ radius: 10 })] },
+    });
+    expect(cacheBoundsWithinCap(rect, 1)).toBe(true);
+    expect(cacheBoundsWithinCap(rect, 2)).toBe(false);
+  });
+
+  it('effect padding (radius + spread + offset) counts toward the cap', () => {
+    // A 4000-wide node with no effect padding is right at the boundary at 1×.
+    const tight = createNode('rect', {
+      transform: { width: 4096, height: 100 },
+      effects: { effects: [{ ...dropShadow(), radius: 0, spread: 0, offset: { x: 0, y: 0 } }] },
+    });
+    expect(cacheBoundsWithinCap(tight, 1)).toBe(true);
+    // Same node but a big blur radius pushes the padded box over the cap.
+    const padded = createNode('rect', {
+      transform: { width: 4096, height: 100 },
+      effects: { effects: [dropShadow({ radius: 100 })] },
+    });
+    expect(cacheBoundsWithinCap(padded, 1)).toBe(false);
+  });
+});

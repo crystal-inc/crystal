@@ -103,10 +103,21 @@ export class NodeSyncRenderer extends BaseRenderer {
     // Viewport changes (pan/zoom/screen resize) re-trigger redraw on shapes
     // whose rendering depends on viewport.scale (e.g. SliceShape uses screen-
     // px dash/gap/thickness). Skips work entirely when no such shapes exist.
-    if (dirty.viewport && this.activePageId) {
-      const group = this.pageGroups.get(this.activePageId);
-      if (group) {
-        for (const id of group.viewportScaleDependentIds) targeted.add(id);
+    // Cached-shadow leaves (BaseShape.isViewportScaleDependent() === true when
+    // their texture is cached) are handled by the lighter cache-only refresh
+    // below, NOT a full redraw — they only need the texture re-baked on a
+    // zoom-step change. So they only join the heavy `targeted` set if they're
+    // ALSO graph-dirty / presence-overridden this frame.
+    const viewportScaleIds =
+      dirty.viewport && this.activePageId
+        ? this.pageGroups.get(this.activePageId)?.viewportScaleDependentIds
+        : undefined;
+    if (viewportScaleIds) {
+      for (const id of viewportScaleIds) {
+        const shape = this.pageGroups.get(this.activePageId!)?.shapes.get(id);
+        // Shapes that redraw on zoom (e.g. slices) need a full update; cached-
+        // shadow leaves do their work in `refreshViewportCaches`.
+        if (shape && !shape.refreshesCacheOnViewport()) targeted.add(id);
       }
     }
 
@@ -138,6 +149,19 @@ export class NodeSyncRenderer extends BaseRenderer {
         return undefined;
       };
       this.syncTargeted(targeted, resolveTouched);
+    }
+
+    // Cheap viewport-zoom path for cached-shadow leaves: re-bake the texture
+    // only when the zoom step changed. No geometry redraw. Ids that were ALSO
+    // in `targeted` (graph-dirty / presence) already refreshed via `update`,
+    // and `refreshCacheForViewport` is idempotent within a zoom band, so a
+    // double call is harmless.
+    if (viewportScaleIds) {
+      const group = this.pageGroups.get(this.activePageId!);
+      for (const id of viewportScaleIds) {
+        const shape = group?.shapes.get(id);
+        if (shape?.refreshesCacheOnViewport()) shape.refreshCacheForViewport();
+      }
     }
 
     this.prevLocalPresenceIds = currentIds;
@@ -281,6 +305,7 @@ export class NodeSyncRenderer extends BaseRenderer {
           expectedContainer.addChild(shape.container);
         }
         shape.update(this.getEffectiveNodeForRender(node), resolveTouched(id));
+        this.reconcileViewportDependence(group, id, shape);
         continue;
       }
 
@@ -338,6 +363,7 @@ export class NodeSyncRenderer extends BaseRenderer {
         parentContainer.addChild(shape.container);
       }
       shape.update(this.getEffectiveNodeForRender(node));
+      this.reconcileViewportDependence(group, id, shape);
     }
 
     if (hasComponent(node, 'children')) {
@@ -368,6 +394,20 @@ export class NodeSyncRenderer extends BaseRenderer {
     group.shapes.set(node.id, shape);
     if (shape.isViewportScaleDependent()) {
       group.viewportScaleDependentIds.add(node.id);
+    }
+  }
+
+  /**
+   * Keep `viewportScaleDependentIds` in step with a shape's CURRENT viewport
+   * dependence — a node can gain a shadow (→ becomes a cached leaf →
+   * scale-dependent) or lose its last visible effect (→ live render →
+   * independent) at any update. Re-reads the shape's flag and adjusts the set.
+   */
+  private reconcileViewportDependence(group: PageGroup, id: string, shape: BaseShape): void {
+    if (shape.isViewportScaleDependent()) {
+      group.viewportScaleDependentIds.add(id);
+    } else {
+      group.viewportScaleDependentIds.delete(id);
     }
   }
 

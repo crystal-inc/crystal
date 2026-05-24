@@ -1,10 +1,73 @@
 import { BlurFilter, Container, Graphics, type Filter } from 'pixi.js';
-import { getGeometryConfig, type BaseNode } from '@repo/engine/nodes';
+import { getGeometryConfig, getParentingConfig, type BaseNode } from '@repo/engine/nodes';
+import { getEffectPadding } from '@repo/engine/geometry';
 import { rgbaToPixi, BLACK, WHITE, type RGBA, type Effect } from '@repo/paint';
 import { drawRoundedRect } from './helpers';
 
 function getResolution(): number {
   return window.devicePixelRatio ?? 1;
+}
+
+/** Hard cap on a cached texture's pixel dimension (PixiJS clamps/fails above ~4096²). */
+const MAX_CACHE_TEXTURE_PX = 4096;
+/** Clamp on the stepped cache resolution so a deep zoom never demands an enormous texture. */
+const MAX_CACHE_RESOLUTION = 4;
+
+/**
+ * Coarse, power-of-two-stepped texture resolution for a cached shadow leaf.
+ *
+ * `cacheAsTexture` bakes at the container's CURRENT size ignoring later scale,
+ * so a 1×-baked shadow looks blurry once the user zooms in. We bake at a higher
+ * resolution when zoomed in — but stepping the resolution to powers of two (and
+ * returning the SAME value across a whole zoom band) means we only re-cache when
+ * the step actually changes, never continuously during a zoom gesture.
+ *
+ * Multiplies by the device pixel ratio so the bake matches the physical pixel
+ * grid, and clamps to {@link MAX_CACHE_RESOLUTION} so a deep zoom can't blow up
+ * texture memory.
+ *
+ * TODO(phase-6-lod): replace with the shared quantizeZoom from core/lod.ts
+ */
+export function steppedCacheResolution(scale: number): number {
+  const dpr = getResolution();
+  // Below 1× zoom the baked texture is already oversampled — bake at 1 step.
+  const safeScale = scale > 0 && Number.isFinite(scale) ? scale : 1;
+  // Next power of two ≥ scale, floored at 1. (scale 1.4 → 2, 3 → 4, 0.5 → 1.)
+  const step = safeScale <= 1 ? 1 : 2 ** Math.ceil(Math.log2(safeScale));
+  return Math.min(MAX_CACHE_RESOLUTION, step) * dpr;
+}
+
+/**
+ * Does this node's shape qualify for `cacheAsTexture` shadow/blur caching?
+ *
+ * Two conditions, both required:
+ *   1. LEAF shape — the node must NOT accept children. Frames and sections host
+ *      live child NODES inside a child container; caching their container would
+ *      bake those live children into a frozen texture. Read through the engine's
+ *      `getParentingConfig` accessor (single source of truth) rather than
+ *      sniffing renderer-shape internals.
+ *   2. ≥1 VISIBLE effect — nothing to cache otherwise; a no-effect node renders
+ *      live and frees any prior texture.
+ */
+export function shouldCacheShape(node: BaseNode, effects: Effect[]): boolean {
+  if (getParentingConfig(node).acceptsChildren) return false;
+  return effects.some((e) => e.visible);
+}
+
+/**
+ * Would the padded, resolution-scaled cache texture stay within the GPU cap?
+ *
+ * The cached container spans the node's geometry box PLUS the effect padding on
+ * every side (shadows reach outside the box). Multiplied by the bake resolution
+ * this is the actual texture dimension PixiJS would allocate; above ~4096² the
+ * allocation clamps or fails, so the caller falls back to the live filter.
+ */
+export function cacheBoundsWithinCap(node: BaseNode, resolution: number): boolean {
+  const { width, height } = node.components.transform;
+  const pad = getEffectPadding(node);
+  const paddedW = (width + pad * 2) * resolution;
+  const paddedH = (height + pad * 2) * resolution;
+  return paddedW <= MAX_CACHE_TEXTURE_PX && paddedH <= MAX_CACHE_TEXTURE_PX;
 }
 
 function drawShadowShape(g: Graphics, node: BaseNode, color: RGBA): void {
@@ -37,7 +100,7 @@ function drawShadowShape(g: Graphics, node: BaseNode, color: RGBA): void {
 }
 
 /** Cache key from visible effects + dimensions. */
-function computeCacheKey(effects: Effect[], w: number, h: number): string {
+export function computeCacheKey(effects: Effect[], w: number, h: number): string {
   let key = `${w},${h}`;
   for (const e of effects) {
     if (!e.visible) continue;
@@ -48,44 +111,67 @@ function computeCacheKey(effects: Effect[], w: number, h: number): string {
   return key;
 }
 
+interface CacheEntry {
+  key: string;
+  shadowContainers: Container[];
+  blurFilters: Filter[];
+  /** Whether `cacheAsTexture(true)` is currently active on this container. */
+  cached: boolean;
+  /** The resolution the texture was last baked at (matches a `steppedCacheResolution`). */
+  cacheResolution: number;
+}
+
 // Per-container cache — WeakMap so entries are GC'd when container is destroyed.
-const cache = new WeakMap<
-  Container,
-  { key: string; shadowContainers: Container[]; blurFilters: Filter[] }
->();
+const cache = new WeakMap<Container, CacheEntry>();
 
 /**
  * Apply effects (drop shadow, inner shadow, blur) to a Pixi container.
  *
  * Shadows are solid-color silhouettes of the node's shape, blurred with
  * Pixi's Gaussian BlurFilter. Cached — only rebuilds when effects change.
+ *
+ * For LEAF shapes (no child container) with visible effects, the whole
+ * container is additionally cached as a GPU texture via `cacheAsTexture` so the
+ * expensive filter pass runs once instead of on every stage render. `scale` is
+ * the current viewport zoom — it picks the bake resolution. Frames/sections are
+ * NEVER cached (they host live children that would freeze into the texture).
+ *
+ * Returns `true` if the container is currently cached as a texture, so the
+ * caller (`BaseShape`) knows whether a later content change must refresh it.
  */
 export function applyEffects(
   container: Container,
   effects: Effect[],
   node: BaseNode,
-): void {
+  scale = 1,
+): boolean {
   // Fast path: no effects at all
   if (effects.length === 0) {
     const prev = cache.get(container);
-    if (prev && prev.key === '') return; // already clean
+    if (prev && prev.key === '') return false; // already clean
     if (prev) teardown(container, prev);
-    cache.set(container, { key: '', shadowContainers: [], blurFilters: [] });
-    return;
+    cache.set(container, emptyEntry());
+    return false;
   }
 
   const { width, height } = node.components.transform;
   const key = computeCacheKey(effects, width, height);
   const prev = cache.get(container);
-  if (prev && prev.key === key) return;
+  if (prev && prev.key === key) {
+    // Structure unchanged — but the viewport may have zoomed since the last
+    // bake. Refresh the cache resolution if (and only if) the stepped value
+    // changed; otherwise this is a no-op.
+    refreshCacheResolution(container, node, effects, scale);
+    return cache.get(container)?.cached ?? false;
+  }
 
   // Teardown previous
   if (prev) teardown(container, prev);
 
   const visible = effects.filter((e) => e.visible);
   if (visible.length === 0) {
-    cache.set(container, { key, shadowContainers: [], blurFilters: [] });
-    return;
+    cache.set(container, { ...emptyEntry(), key });
+    return false;
   }
 
   const shadowContainers: Container[] = [];
@@ -145,7 +231,103 @@ export function applyEffects(
   }
 
   container.filters = blurFilters.length > 0 ? blurFilters : null;
-  cache.set(container, { key, shadowContainers, blurFilters });
+
+  const entry: CacheEntry = {
+    key,
+    shadowContainers,
+    blurFilters,
+    cached: false,
+    cacheResolution: 0,
+  };
+  cache.set(container, entry);
+
+  // Texture-cache the whole shadowed leaf so the filter pass runs once.
+  enableTextureCacheIfEligible(container, node, visible, scale, entry);
+
+  return entry.cached;
+}
+
+/**
+ * Refresh the cached texture's CONTENT after the leaf's geometry/effects were
+ * rebuilt by `BaseShape.update`. Must be called AFTER the new graphics +
+ * shadow structure are in place, else the displayed texture is stale.
+ * No-op when the container isn't currently cached.
+ */
+export function refreshEffectCacheTexture(container: Container): void {
+  const entry = cache.get(container);
+  if (!entry?.cached) return;
+  container.updateCacheTexture();
+}
+
+/** Is this container currently rendered through a cached texture? */
+export function isEffectCacheActive(container: Container): boolean {
+  return cache.get(container)?.cached ?? false;
+}
+
+function emptyEntry(): CacheEntry {
+  return { key: '', shadowContainers: [], blurFilters: [], cached: false, cacheResolution: 0 };
+}
+
+/**
+ * Enable `cacheAsTexture` on a leaf shape with visible effects, when within the
+ * texture cap. Updates `entry.cached` / `entry.cacheResolution` in place.
+ */
+function enableTextureCacheIfEligible(
+  container: Container,
+  node: BaseNode,
+  visibleEffects: Effect[],
+  scale: number,
+  entry: CacheEntry,
+): void {
+  if (!shouldCacheShape(node, visibleEffects)) return;
+
+  const resolution = steppedCacheResolution(scale);
+  if (!cacheBoundsWithinCap(node, resolution)) {
+    // Oversized at this resolution → fall back to the live filter.
+    if (entry.cached) {
+      container.cacheAsTexture(false);
+      entry.cached = false;
+      entry.cacheResolution = 0;
+    }
+    return;
+  }
+
+  container.cacheAsTexture({ resolution, antialias: true });
+  entry.cached = true;
+  entry.cacheResolution = resolution;
+}
+
+/**
+ * On a viewport zoom (structure unchanged) re-bake the texture at the new
+ * stepped resolution ONLY when the step actually changed. A pan (same scale)
+ * or a zoom within the same power-of-two band is a no-op. Also handles a node
+ * crossing the texture-size cap as zoom changes (re-evaluates eligibility).
+ */
+function refreshCacheResolution(
+  container: Container,
+  node: BaseNode,
+  effects: Effect[],
+  scale: number,
+): void {
+  const entry = cache.get(container);
+  if (!entry) return;
+
+  const visible = effects.filter((e) => e.visible);
+  if (!shouldCacheShape(node, visible)) {
+    // No longer cache-eligible (e.g. lost all visible effects via key path) —
+    // teardown handled elsewhere; nothing to refresh.
+    if (entry.cached) {
+      container.cacheAsTexture(false);
+      entry.cached = false;
+      entry.cacheResolution = 0;
+    }
+    return;
+  }
+
+  const resolution = steppedCacheResolution(scale);
+  if (entry.cached && resolution === entry.cacheResolution) return; // same band → no-op
+
+  enableTextureCacheIfEligible(container, node, visible, scale, entry);
 }
 
 function createShadowContainer(effect: Effect, node: BaseNode): Container {
@@ -210,10 +392,12 @@ function findGraphicsIndex(container: Container): number {
   return -1;
 }
 
-function teardown(
-  container: Container,
-  prev: { shadowContainers: Container[]; blurFilters: Filter[] },
-): void {
+function teardown(container: Container, prev: CacheEntry): void {
+  // Disable the texture cache FIRST so the container returns to live rendering
+  // and the baked texture is freed before we mutate its children.
+  if (prev.cached) {
+    container.cacheAsTexture(false);
+  }
   for (const sc of prev.shadowContainers) {
     container.removeChild(sc);
     sc.destroy({ children: true });
