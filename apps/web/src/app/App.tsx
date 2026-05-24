@@ -4,7 +4,11 @@ import { RouterProvider, useNavigation } from './router';
 import { PrimaryLayout } from '@/features/editor/templates/primary';
 import { WorkspacePicker } from '@/features/workspace-picker';
 import { AiDevPanel } from '@repo/ai/devPanel';
+import { AutocompleteExperiment } from '@repo/ai/experiments/autocomplete/AutocompleteExperiment';
+import { WorkspacePrefsSchema } from '@repo/ai/experiments/autocomplete/schemas';
 import { env } from '@/env';
+
+const defaultAutocompletePrefs = WorkspacePrefsSchema.parse({});
 
 function AppRoutes() {
   const { route } = useNavigation();
@@ -25,7 +29,26 @@ export default function App() {
   return (
     <RouterProvider>
       <AppRoutes />
-      {env.MODE !== 'production' && <AiDevPanel />}
+      {env.MODE !== 'production' && (
+        <>
+          <AiDevPanel />
+          {/*
+            * v0.1 demo wiring: prefs / accept / dismiss are no-ops. The
+            * single goal is to surface the keyboard contract + a11y mount
+            * so the autocomplete flow can publish ghosts. Real prefs and
+            * accept-commits-the-suggestion are follow-ups.
+            */}
+          <AutocompleteExperiment
+            prefs={defaultAutocompletePrefs}
+            onPrefsChange={() => {}}
+            workspaceId="demo"
+            ghostVisible
+            canvasFocused
+            onAccept={() => {}}
+            onDismiss={() => {}}
+          />
+        </>
+      )}
     </RouterProvider>
   );
 }

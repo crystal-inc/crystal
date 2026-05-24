@@ -35,6 +35,10 @@ import { attachSceneGraph } from '../stores/scene';
 import { useActivePageStore } from '../stores/activePage';
 import { attachSelectionPruning } from './selectionPruning';
 import { installAi, type AiProviders } from '@repo/ai';
+import { runExperiment } from '@repo/ai/runtime';
+// Side-effect import is handled by App.tsx, which mounts the dev panel and
+// loads `@repo/ai/experiments` once at module load. Calling `runExperiment`
+// here finds the already-registered 'autocomplete' entry.
 import { env } from '@/env';
 import { createWorkspaceSurface } from '@/features/workspace-surface';
 
@@ -150,9 +154,13 @@ async function bootstrapWorkspace(workspaceId: string): Promise<BootContext> {
 /**
  * Wire AI providers from apps/web's env. Library doesn't know what env vars
  * exist or how they're sourced — apps/web maps `VITE_*_API_KEY` to the
- * library's `AiProviders` shape and installs only when at least one key is
- * present. In production builds Vite collapses `env.MODE` to `'production'`
- * so the entire block tree-shakes out.
+ * library's `AiProviders` shape. In production builds Vite collapses
+ * `env.MODE` to `'production'` so the entire block tree-shakes out.
+ *
+ * The bridge surface is installed UNCONDITIONALLY (in dev) so local-only
+ * experiments (e.g. the autocomplete numeric detector) can connect and read
+ * the workspace without requiring any LLM provider keys. The numeric path
+ * is the pattern-recognition detector and runs entirely client-side.
  */
 function installAiFromEnv(surface: Parameters<typeof installAi>[0]): void {
   if (env.MODE === 'production') return;
@@ -161,8 +169,14 @@ function installAiFromEnv(surface: Parameters<typeof installAi>[0]): void {
   if (env.VITE_ANTHROPIC_API_KEY) providers.anthropic = { apiKey: env.VITE_ANTHROPIC_API_KEY };
   if (env.VITE_OPENAI_API_KEY)    providers.openai    = { apiKey: env.VITE_OPENAI_API_KEY };
   if (env.VITE_GOOGLE_API_KEY)    providers.google    = { apiKey: env.VITE_GOOGLE_API_KEY };
-  if (Object.keys(providers).length === 0) return;
   installAi(surface, { providers });
+
+  // Auto-start the autocomplete experiment. Local-only by design — relies on
+  // the numeric detector (pure pattern recognition over scene snapshots).
+  // The experiment runs until the workspace surface signal fires.
+  runExperiment('autocomplete').catch((err) => {
+    console.error('[autocomplete] failed to start:', err);
+  });
 }
 
 /** Stamp the workspace index entry (created if missing). Best-effort. */
