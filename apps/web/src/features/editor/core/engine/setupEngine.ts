@@ -13,6 +13,7 @@ import {
   BackgroundRenderer,
   HoverRenderer,
   NodeSyncRenderer,
+  CullingRenderer,
   SelectionRenderer,
   ContainerLabelRenderer,
   MarqueeRenderer,
@@ -26,7 +27,6 @@ import {
   AutoLayoutSystem,
   TextAutoResizeSystem,
   SpatialIndexSystem,
-  CullingSystem,
   ShapeFactory,
   RectShape,
   EllipseShape,
@@ -45,11 +45,10 @@ export function createEngine(): CanvasEngine {
 
   // Systems
   // SpatialIndexSystem must run first so the index is current when any
-  // downstream culling / hit-test consumer queries it this frame.
+  // downstream culling / hit-test consumer queries it this frame. Culling
+  // itself runs in the rendering layer (CullingRenderer, registered after
+  // NodeSyncRenderer) so the shape containers it toggles already exist.
   engine.systems.register(new SpatialIndexSystem());
-  // CullingSystem runs immediately after so it queries the freshly-updated
-  // index (toggles `renderable` on off-screen subtrees).
-  engine.systems.register(new CullingSystem());
   engine.systems.register(new ViewportManager());
   engine.systems.register(new CursorManager());
   engine.systems.register(new AutoLayoutSystem());
@@ -72,6 +71,11 @@ export function createEngine(): CanvasEngine {
   // Renderers
   engine.rendering.register(new BackgroundRenderer());
   engine.rendering.register(new NodeSyncRenderer(shapeFactory));
+  // CullingRenderer runs immediately after NodeSyncRenderer so the shape
+  // containers it toggles `renderable` on already exist this frame, and before
+  // the stage submit so the flags take effect same-frame. SpatialIndexSystem
+  // (a System) has already refreshed the index earlier in systems.update.
+  engine.rendering.register(new CullingRenderer());
   engine.rendering.register(new HoverRenderer());
   engine.rendering.register(new SelectionRenderer());
   engine.rendering.register(new ContainerLabelRenderer());

@@ -109,7 +109,7 @@ export class NodeSyncRenderer extends BaseRenderer {
 
   /**
    * The Pixi Container hosting a node's shape in the active page, or undefined
-   * if the node isn't tracked. Used by `CullingSystem` to toggle `renderable`
+   * if the node isn't tracked. Used by `CullingRenderer` to toggle `renderable`
    * on off-screen subtrees. Returns the shape's own container (not the clipped
    * child container) — toggling `renderable=false` on it hides the whole
    * subtree while leaving world transforms intact for selection/label overlays.

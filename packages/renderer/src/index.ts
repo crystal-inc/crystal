@@ -31,7 +31,6 @@ export { ComponentSetResizer } from './systems/ComponentSetResizer';
 export { AutoLayoutSystem } from './systems/AutoLayoutSystem';
 export { TextAutoResizeSystem } from './systems/TextAutoResizeSystem';
 export { SpatialIndexSystem, reconcileSpatialIndex } from './systems/SpatialIndexSystem';
-export { CullingSystem, computeRenderableChanges } from './systems/CullingSystem';
 
 // Renderers
 export { BackgroundRenderer } from './rendering/BackgroundRenderer';
@@ -46,6 +45,7 @@ export { PenPreviewRenderer } from './rendering/PenPreviewRenderer';
 export { PencilPreviewRenderer } from './rendering/PencilPreviewRenderer';
 export { SnapRenderer } from './rendering/SnapRenderer';
 export { InstanceRenderer } from './rendering/InstanceRenderer';
+export { CullingRenderer, diffSets } from './rendering/CullingRenderer';
 
 // Handlers
 export { NavigationHandler } from './interactions/handlers/NavigationHandler';
