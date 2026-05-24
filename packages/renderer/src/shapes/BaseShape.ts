@@ -215,7 +215,12 @@ export abstract class BaseShape {
 
   protected getPatternOpts(): PatternFillOptions {
     const { width, height } = this.node.components.transform;
-    return { patternCache: sharedPatternCache, width, height };
+    return {
+      patternCache: sharedPatternCache,
+      width,
+      height,
+      flattenToSolid: this.context.lodFlags.solidFills,
+    };
   }
 
   protected drawFills(): void {
@@ -231,7 +236,15 @@ export abstract class BaseShape {
   protected abstract drawShape(g: Graphics, inset?: number): void;
 
   private applyNodeEffects(): void {
-    const effects = this.node.components.effects?.effects ?? [];
+    const all = this.node.components.effects?.effects ?? [];
+    // LOD: when zoomed far out, shadow silhouettes contribute almost nothing
+    // visually but cost a Gaussian-blur filter pass each. Drop the shadow-type
+    // effects (dropShadow / innerShadow) below the threshold; keep blur effects
+    // (they change the shape's own appearance materially). When shadows are on
+    // (normal zoom) this is the full list, so appearance is unchanged.
+    const effects = this.context.lodFlags.showShadows
+      ? all
+      : all.filter((e) => e.type !== 'dropShadow' && e.type !== 'innerShadow');
     const scale = this.context.state.getViewport().scale;
     applyEffects(this.container, effects, this.node, scale);
   }

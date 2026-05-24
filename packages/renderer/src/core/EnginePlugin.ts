@@ -5,6 +5,7 @@ import type { KeyboardEmitter } from './KeyboardEmitter';
 import type { PresenceProvider } from './PresenceProvider';
 import type { WorldTransformCache, SpatialIndex } from '@repo/engine/geometry';
 import type { LocalScene } from '@repo/engine/scene';
+import type { LodFlags } from './lod';
 
 export interface Disposable {
   destroy(): void;
@@ -58,4 +59,13 @@ export interface EngineContext {
    * special-case its presence.
    */
   localScene: LocalScene;
+  /**
+   * Current level-of-detail flags, derived from a quantized viewport zoom by
+   * `LodSystem` (with hysteresis). Mutated IN PLACE by `LodSystem` on a zoom
+   * step change — shapes + renderers read it at redraw time, so they always see
+   * the live flags. Constructed all-on (`FULL_DETAIL`) at scale 1. A step
+   * change triggers `dirtyTracker.markAll()` so dependent work re-runs (Phase 2
+   * culling bounds that to visible nodes).
+   */
+  lodFlags: LodFlags;
 }

@@ -1,6 +1,6 @@
 import { Container, FillGradient, Graphics, type BLEND_MODES } from 'pixi.js';
 import type { BaseNode } from '@repo/engine/nodes';
-import { rgbaToPixi, type Fill, type Stroke, type LinearGradientPaint, type RadialGradientPaint, type ColorStop } from '@repo/paint';
+import { rgbaToPixi, type Fill, type Stroke, type Paint, type LinearGradientPaint, type RadialGradientPaint, type ColorStop, type RGBA } from '@repo/paint';
 import type { GradientPatternCache } from '../rendering/GradientPatternCache';
 
 /**
@@ -65,6 +65,18 @@ function buildRadialGradient(paint: RadialGradientPaint): FillGradient {
 }
 
 /**
+ * A representative solid color for a gradient/pattern paint — the first color
+ * stop (the conventional "primary" color of the gradient). Used by the LOD
+ * solid-fills path so a far-zoom-out fill renders as one flat color instead of
+ * building a gradient/pattern texture. Returns `null` for solid paints (nothing
+ * to flatten) and for empty/degenerate gradients (caller skips).
+ */
+export function representativeSolidColor(paint: Paint): RGBA | null {
+  if (paint.type === 'solid') return null;
+  return paint.stops[0]?.color ?? null;
+}
+
+/**
  * Draw all visible fills onto a Graphics object using the given shape callback.
  * The shape callback should call graphics path commands (roundRect, ellipse, etc.)
  * WITHOUT calling fill/stroke — this function handles that.
@@ -73,6 +85,13 @@ export interface PatternFillOptions {
   patternCache: GradientPatternCache;
   width: number;
   height: number;
+  /**
+   * LOD: when `true`, gradient/pattern paints render as their representative
+   * solid color (the first stop) instead of building a gradient/pattern
+   * texture. Set by the shape from `ctx.lodFlags.solidFills` (true only when
+   * zoomed far out). Solid paints are unaffected.
+   */
+  flattenToSolid?: boolean;
 }
 
 export function drawFills(
@@ -109,6 +128,15 @@ function drawFill(
   patternOpts?: PatternFillOptions,
 ): void {
   const { paint } = fill;
+  // LOD solid-fills: flatten a gradient/pattern to its representative color.
+  if (patternOpts?.flattenToSolid && paint.type !== 'solid') {
+    const solid = representativeSolidColor(paint);
+    if (solid) {
+      drawShape(g);
+      g.fill({ color: rgbaToPixi(solid), alpha: solid.a * fill.opacity });
+    }
+    return;
+  }
   if (paint.type === 'solid') {
     drawShape(g);
     g.fill({
@@ -183,6 +211,15 @@ function drawStroke(
     stroke.position === 'outside' ? -halfW :
     0;
 
+  // LOD solid-fills: flatten a gradient/pattern stroke to its representative color.
+  if (patternOpts?.flattenToSolid && paint.type !== 'solid') {
+    const solid = representativeSolidColor(paint);
+    if (solid) {
+      drawShape(g, inset);
+      g.stroke({ color: rgbaToPixi(solid), width: stroke.width, alpha: solid.a * stroke.opacity });
+    }
+    return;
+  }
   if (paint.type === 'solid') {
     drawShape(g, inset);
     g.stroke({

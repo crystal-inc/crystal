@@ -6,7 +6,11 @@ import { BaseShape } from '../BaseShape';
 import { layoutTextDoc, lineStartX } from './layout';
 import { fontFamilyWithFallback } from './fontString';
 import { logicalToPhysical } from './logicalToPhysical';
-import type { LayoutOptions, LayoutRun } from './types';
+import type { LayoutOptions, LayoutLine, LayoutRun } from './types';
+
+/** Gray used for the far-zoom-out text placeholder bars. */
+const LOD_TEXT_PLACEHOLDER_COLOR = 0x9e9e9e;
+const LOD_TEXT_PLACEHOLDER_ALPHA = 0.6;
 
 interface TextState {
   doc: Y.XmlFragment;
@@ -27,6 +31,8 @@ export class TextShape extends BaseShape {
   private observer = () => this.markDirty();
   private dirty = true;
   private currentState: TextState | null = null;
+  /** The `lodFlags.showText` value the current layout was rendered against. */
+  private lastShowText: boolean | null = null;
 
   constructor(node: BaseNode, context: EngineContext) {
     super(node, context);
@@ -74,12 +80,19 @@ export class TextShape extends BaseShape {
       maxLines: text.maxLines,
     };
 
+    // LOD: a change in the showText flag (zoom crossed the text threshold)
+    // forces a recompute so the layout swaps to/from the placeholder bars even
+    // though the TextState itself is unchanged.
+    const showText = this.context.lodFlags.showText;
+    const lodChanged = this.lastShowText !== null && this.lastShowText !== showText;
+
     if (text.doc !== this.currentDoc) {
       if (this.currentDoc) this.currentDoc.unobserveDeep(this.observer);
       this.currentDoc = text.doc;
       this.currentDoc.observeDeep(this.observer);
       this.dirty = true;
     } else if (
+      lodChanged ||
       !this.currentState ||
       newState.autoResize !== this.currentState.autoResize ||
       newState.verticalAlign !== this.currentState.verticalAlign ||
@@ -112,6 +125,27 @@ export class TextShape extends BaseShape {
     };
 
     const layout = layoutTextDoc(this.currentDoc, options);
+
+    // LOD: zoomed far out, render cheap gray placeholder bars per line instead
+    // of rasterizing glyphs into PIXI.Text. We reuse the computed line geometry
+    // so the bars sit exactly where the text would. Restores crisply on
+    // zoom-in: the flag flip marks dirty → recompute runs the glyph path.
+    this.lastShowText = this.context.lodFlags.showText;
+    if (!this.lastShowText) {
+      for (const line of layout.lines) {
+        const lineRect = logicalToPhysical({
+          inlineStart: lineStartX(line, this.currentState.boxWidth),
+          blockStart: line.blockStart,
+          inlineSize: line.inlineSize,
+          blockSize: line.blockSize,
+          writingMode: layout.writingMode,
+          containerInlineSize: this.currentState.boxWidth,
+        });
+        this.emitPlaceholderBar(lineRect.x, lineRect.y, line);
+      }
+      this.dirty = false;
+      return;
+    }
 
     for (const line of layout.lines) {
       // Cross logical → physical at the line boundary. For horizontal-tb + ltr
@@ -164,6 +198,22 @@ export class TextShape extends BaseShape {
       }
     }
     this.dirty = false;
+  }
+
+  /**
+   * LOD placeholder for one laid-out line: a thin gray bar spanning the line's
+   * inline extent, vertically centered in the line box. Costs one Graphics
+   * rect instead of rasterizing every glyph in the line. Empty lines (no inline
+   * size) draw nothing.
+   */
+  private emitPlaceholderBar(x: number, y: number, line: LayoutLine): void {
+    if (line.inlineSize <= 0) return;
+    const barHeight = Math.max(1, line.blockSize * 0.5);
+    const barY = y + (line.blockSize - barHeight) / 2;
+    const g = new PIXI.Graphics();
+    g.rect(x, barY, line.inlineSize, barHeight);
+    g.fill({ color: LOD_TEXT_PLACEHOLDER_COLOR, alpha: LOD_TEXT_PLACEHOLDER_ALPHA });
+    this.textContainer.addChild(g);
   }
 
   private emitRun(run: LayoutRun, x: number, y: number): void {

@@ -3,6 +3,7 @@ import { getGeometryConfig, getParentingConfig, type BaseNode } from '@repo/engi
 import { getEffectPadding } from '@repo/engine/geometry';
 import { rgbaToPixi, BLACK, WHITE, type RGBA, type Effect } from '@repo/paint';
 import { drawRoundedRect } from './helpers';
+import { quantizeZoom } from '../core/lod';
 
 function getResolution(): number {
   return window.devicePixelRatio ?? 1;
@@ -14,26 +15,32 @@ const MAX_CACHE_TEXTURE_PX = 4096;
 const MAX_CACHE_RESOLUTION = 4;
 
 /**
- * Coarse, power-of-two-stepped texture resolution for a cached shadow leaf.
+ * Coarse, zoom-stepped texture resolution for a cached shadow leaf.
  *
  * `cacheAsTexture` bakes at the container's CURRENT size ignoring later scale,
  * so a 1×-baked shadow looks blurry once the user zooms in. We bake at a higher
- * resolution when zoomed in — but stepping the resolution to powers of two (and
- * returning the SAME value across a whole zoom band) means we only re-cache when
- * the step actually changes, never continuously during a zoom gesture.
+ * resolution when zoomed in — but stepping the resolution to a coarse ladder
+ * (and returning the SAME value across a whole zoom band) means we only
+ * re-cache when the step actually changes, never continuously during a zoom
+ * gesture.
  *
- * Multiplies by the device pixel ratio so the bake matches the physical pixel
- * grid, and clamps to {@link MAX_CACHE_RESOLUTION} so a deep zoom can't blow up
- * texture memory.
- *
- * TODO(phase-6-lod): replace with the shared quantizeZoom from core/lod.ts
+ * The stepping is the SHARED {@link quantizeZoom} from `core/lod.ts` (the single
+ * zoom-quantization source of truth): a scale below 1× is already oversampled
+ * by the texture so we floor at 1 step, and at-or-above 1× we use the ladder
+ * band the scale falls into (1.4 → 1, 2.5 → 2, 5 → 4, …). Multiplies by the
+ * device pixel ratio so the bake matches the physical pixel grid, and clamps to
+ * {@link MAX_CACHE_RESOLUTION} so a deep zoom can't blow up texture memory.
  */
 export function steppedCacheResolution(scale: number): number {
   const dpr = getResolution();
+  // Invalid scale (0 / NaN / Infinity) bakes at the 1× step — a degenerate
+  // viewport should never demand a giant or zero-resolution texture.
+  if (!Number.isFinite(scale) || scale <= 0) return 1 * dpr;
   // Below 1× zoom the baked texture is already oversampled — bake at 1 step.
-  const safeScale = scale > 0 && Number.isFinite(scale) ? scale : 1;
-  // Next power of two ≥ scale, floored at 1. (scale 1.4 → 2, 3 → 4, 0.5 → 1.)
-  const step = safeScale <= 1 ? 1 : 2 ** Math.ceil(Math.log2(safeScale));
+  // At-or-above 1×, the quantized band IS the step (constant within the band,
+  // so no re-bake mid-zoom). Clamp to the cache-resolution cap.
+  const band = quantizeZoom(scale);
+  const step = band < 1 ? 1 : band;
   return Math.min(MAX_CACHE_RESOLUTION, step) * dpr;
 }
 

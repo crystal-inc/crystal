@@ -11,6 +11,7 @@ import { clearPatternCache } from './shapes/BaseShape';
 import type { EnginePlugin, TextEditingShim } from './core/EnginePlugin';
 import { WorldTransformCache, SpatialIndex } from '@repo/engine/geometry';
 import { LocalScene } from '@repo/engine/scene';
+import { FULL_DETAIL } from './core/lod';
 
 // Maximize bezier curve tessellation quality for smooth squircle corners.
 GraphicsContextSystem.defaultOptions.bezierSmoothness = 0.99;
@@ -115,6 +116,9 @@ export class CanvasEngine {
       worldTransformCache,
       spatialIndex,
       localScene,
+      // All-on by default (scale 1). LodSystem mutates this in place when the
+      // quantized zoom step changes.
+      lodFlags: { ...FULL_DETAIL },
     };
 
     // Text editing is handled by the PM EditorView overlay mounted in apps/web.

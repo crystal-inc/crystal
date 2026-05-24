@@ -28,6 +28,27 @@ export const MIN_SCALE = 0.1;
 export const MAX_SCALE = 100;
 export const ZOOM_SENSITIVITY = 1.05;
 
+// Level-of-detail (LOD) — far-zoom-out savings. Each threshold is a viewport
+// `scale` boundary; flags are computed off a QUANTIZED zoom with hysteresis
+// (see `core/lod.ts`) so they never thrash at the boundary. Defaults are
+// deliberately CONSERVATIVE: normal-zoom appearance (scale ~0.5–2) is unchanged
+// — LOD only kicks in when zoomed well out.
+//
+// At/above the threshold the expensive work is kept; below it, it's skipped.
+/** Shadows/blur render at >= this scale; below, effects are skipped. */
+export const LOD_SHADOWS = 0.25;
+/**
+ * Text renders at >= this scale; below (VERY far out) glyphs are replaced by a
+ * placeholder bar. Set just above the ladder floor (0.1, which equals
+ * `MIN_SCALE`) so text hides ONLY in the deepest zoom band — at any practical
+ * zoom text is always rendered.
+ */
+export const LOD_HIDE_TEXT = 0.12;
+/** Below this scale, gradient/pattern fills flatten to a representative solid. */
+export const LOD_SOLID_FILLS = 0.35;
+/** Container labels show at >= this scale; below, they're hidden. */
+export const LOD_MIN_LABEL = 0.2;
+
 // Culling — the viewport world rect is inflated by this factor on each axis to
 // form an "interest area" so off-screen nodes near the edge stay rendered and
 // don't pop in when the user pans. 1.0 = one extra viewport-width of margin on

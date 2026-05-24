@@ -71,33 +71,34 @@ describe('steppedCacheResolution', () => {
     expect(steppedCacheResolution(0.1)).toBe(1);
   });
 
-  it('steps to the next power of two', () => {
-    expect(steppedCacheResolution(1.4)).toBe(2); // 2^ceil(log2(1.4)) = 2
-    expect(steppedCacheResolution(2)).toBe(2);
-    expect(steppedCacheResolution(2.1)).toBe(4);
-    expect(steppedCacheResolution(3)).toBe(4);
-    expect(steppedCacheResolution(4)).toBe(4);
+  it('steps to the quantized zoom band (shared quantizeZoom ladder)', () => {
+    // The ladder [..., 1, 2, 4, 8]: a scale snaps DOWN to its band floor.
+    expect(steppedCacheResolution(1.4)).toBe(1); // [1, 2) → 1
+    expect(steppedCacheResolution(2)).toBe(2); // [2, 4) → 2
+    expect(steppedCacheResolution(2.1)).toBe(2);
+    expect(steppedCacheResolution(3)).toBe(2);
+    expect(steppedCacheResolution(4)).toBe(4); // [4, 8) → 4
   });
 
   it('clamps to a sane max (4)', () => {
-    expect(steppedCacheResolution(8)).toBe(4);
+    expect(steppedCacheResolution(8)).toBe(4); // band 8 clamped to MAX 4
     expect(steppedCacheResolution(50)).toBe(4);
     expect(steppedCacheResolution(1000)).toBe(4);
   });
 
-  it('is idempotent within a power-of-two band (no re-cache thrash)', () => {
-    // Everything in (1, 2] maps to the same value → no step change → no re-bake.
-    const band = [1.01, 1.2, 1.5, 1.9, 2].map(steppedCacheResolution);
-    expect(new Set(band)).toEqual(new Set([2]));
-    // (2, 4] all map to 4.
-    const band2 = [2.01, 2.5, 3, 4].map(steppedCacheResolution);
-    expect(new Set(band2)).toEqual(new Set([4]));
+  it('is idempotent within a quantized band (no re-cache thrash)', () => {
+    // Everything in [1, 2) maps to the same value → no step change → no re-bake.
+    const band = [1, 1.2, 1.5, 1.9].map(steppedCacheResolution);
+    expect(new Set(band)).toEqual(new Set([1]));
+    // [2, 4) all map to 2.
+    const band2 = [2, 2.5, 3, 3.9].map(steppedCacheResolution);
+    expect(new Set(band2)).toEqual(new Set([2]));
   });
 
   it('multiplies by device pixel ratio', () => {
     vi.stubGlobal('window', { devicePixelRatio: 2 });
     expect(steppedCacheResolution(1)).toBe(2); // 1 step * dpr 2
-    expect(steppedCacheResolution(3)).toBe(8); // step 4 * dpr 2
+    expect(steppedCacheResolution(5)).toBe(8); // band 4 * dpr 2
   });
 
   it('handles invalid scale (0 / NaN / Infinity) by treating it as 1×', () => {
