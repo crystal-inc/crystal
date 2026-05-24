@@ -109,6 +109,7 @@ import type {
   VerticalAlign,
 } from '../types';
 import { getNearestRegistered } from '../canvaskit/fontRegistry';
+import { hasMsdfFont, buildBitmapTextForRun } from '../msdf';
 import { shapeRunWithSkia } from './skiaRunShape';
 import { segmentRunBySubset } from './runSegmenter';
 import type { TextAtlasService } from './TextAtlasService';
@@ -390,7 +391,7 @@ export class TextShape extends BaseShape {
     }
 
     const boxWidth = this.currentState.boxWidth;
-    const sprites: PIXI.Sprite[] = [];
+    const sprites: PIXI.Container[] = [];
     // Snapshot the viewport scale once at the top of buildSprites so every
     // glyph in this paragraph uses the same effective size — otherwise a
     // viewport change mid-build could mix tiles from two different buckets
@@ -438,6 +439,23 @@ export class TextShape extends BaseShape {
       for (let runIdx = 0; runIdx < line.runs.length; runIdx++) {
         const run = line.runs[runIdx]!;
         const italic = run.fontStyle === 'italic';
+
+        // Per-run MSDF dispatch. If a static MSDF font is registered for this
+        // (family, weight, italic) triple, render the run as a single
+        // BitmapText via PixiJS's native SDF text pipeline — sharp at any
+        // zoom, zero rasterization lag, no atlas page pressure. Other runs
+        // continue through the per-glyph Sprite pipeline below (unchanged).
+        if (hasMsdfFont(run.fontFamily, run.fontWeight, italic)) {
+          const bt = buildBitmapTextForRun(run, { x: runStartX, y: baselineY });
+          if (bt) {
+            sprites.push(bt);
+            runStartX += run.inlineSize;
+            if (runIdx < line.runs.length - 1) runStartX += slackPerGap;
+            continue;
+          }
+          // bt === null means race condition between MSDF registration and
+          // this dispatch — defensively fall through to bitmap path.
+        }
 
         // Resolve the registered family BEFORE shaping — when the family
         // isn't registered at all we skip the run entirely (no point doing
