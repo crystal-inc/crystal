@@ -149,3 +149,72 @@ describe('hitTest — slice outline', () => {
   });
 });
 
+describe('hitTest — candidateIds filtering', () => {
+  function bounds(g: ReturnType<typeof createStandaloneSceneGraph>) {
+    return (id: string): Bounds => {
+      const n = g.getNode(id)!;
+      const parent = g.getParent(id);
+      const px = parent ? parent.components.transform.x : 0;
+      const py = parent ? parent.components.transform.y : 0;
+      return {
+        x: px + n.components.transform.x,
+        y: py + n.components.transform.y,
+        width: n.components.transform.width,
+        height: n.components.transform.height,
+      };
+    };
+  }
+
+  it('omitting candidateIds behaves identically to before', () => {
+    const g = createStandaloneSceneGraph();
+    const frame = createNode('frame', { transform: { x: 0, y: 0, width: 500, height: 500 } });
+    g.addNode(frame);
+    const rect = createNode('rect', { transform: { x: 10, y: 10, width: 50, height: 50 } });
+    g.addNode(rect, frame.id);
+
+    // Same expectations as the canonical "deepest node" test, no candidate arg.
+    expect(hitTest(g, { x: 15, y: 15 }, bounds(g))).toBe(rect.id);
+    expect(hitTest(g, { x: 200, y: 200 }, bounds(g))).toBe(frame.id);
+    expect(hitTest(g, { x: 600, y: 600 }, bounds(g))).toBeNull();
+
+    // Explicit undefined is the same as omitting it.
+    expect(hitTest(g, { x: 15, y: 15 }, bounds(g), 0, undefined, undefined)).toBe(rect.id);
+  });
+
+  it('excluding the true topmost hit from candidates skips it', () => {
+    const g = createStandaloneSceneGraph();
+    const back = createNode('rect', { transform: { x: 0, y: 0, width: 100, height: 100 } });
+    g.addNode(back);
+    const front = createNode('rect', { transform: { x: 0, y: 0, width: 100, height: 100 } });
+    g.addNode(front);
+
+    // Both cover (50,50); `front` is on top → topmost hit without filtering.
+    expect(hitTest(g, { x: 50, y: 50 }, bounds(g))).toBe(front.id);
+
+    // Candidate set excludes `front`. Its bounds check is skipped, so the hit
+    // falls through to `back` (which IS a candidate).
+    expect(hitTest(g, { x: 50, y: 50 }, bounds(g), 0, undefined, new Set([back.id]))).toBe(back.id);
+  });
+
+  it('with the correct candidate set the topmost is returned', () => {
+    const g = createStandaloneSceneGraph();
+    const back = createNode('rect', { transform: { x: 0, y: 0, width: 100, height: 100 } });
+    g.addNode(back);
+    const front = createNode('rect', { transform: { x: 0, y: 0, width: 100, height: 100 } });
+    g.addNode(front);
+
+    // The spatial index at the point would return both — pass both.
+    expect(
+      hitTest(g, { x: 50, y: 50 }, bounds(g), 0, undefined, new Set([back.id, front.id])),
+    ).toBe(front.id);
+  });
+
+  it('empty candidate set → no node passes the bounds check → null', () => {
+    const g = createStandaloneSceneGraph();
+    const rect = createNode('rect', { transform: { x: 0, y: 0, width: 100, height: 100 } });
+    g.addNode(rect);
+
+    expect(hitTest(g, { x: 50, y: 50 }, bounds(g), 0, undefined, new Set())).toBeNull();
+  });
+});
+

@@ -14,6 +14,15 @@ import { getHitTestConfig, isInertContainer } from '../nodes/typeConfig';
  * for this call — the full bounds are hittable. Pass the current selection set
  * so an already-selected slice stays the hit target when the user clicks or
  * starts a drag inside its interior (lets them move it from anywhere).
+ *
+ * `candidateIds` (optional): when provided, the expensive per-node
+ * bounds-containment check (`getWorldBounds(id)` + the contains test) is only
+ * performed for nodes in this set. Recursion is NOT pruned — a child can lie
+ * outside its parent's AABB, so we still walk every node in z-order — but a
+ * non-candidate can never be the hit (its AABB doesn't contain the point by
+ * construction of the candidate set), so its bounds work is skipped. Feed the
+ * spatial index's hit at the point to make the per-node cost O(candidates)
+ * while preserving exact behavior. Omitting it checks every node (legacy).
  */
 export function hitTest(
   graph: SceneGraphLike,
@@ -21,11 +30,12 @@ export function hitTest(
   getWorldBounds: (id: string) => Bounds,
   sliceOutlineTolerance = 0,
   fullHitIds?: ReadonlySet<string>,
+  candidateIds?: ReadonlySet<string>,
 ): string | null {
   const rootIds = graph.getRootIds();
 
   for (let i = rootIds.length - 1; i >= 0; i--) {
-    const hit = hitTestNode(graph, rootIds[i]!, worldPoint, getWorldBounds, sliceOutlineTolerance, fullHitIds);
+    const hit = hitTestNode(graph, rootIds[i]!, worldPoint, getWorldBounds, sliceOutlineTolerance, fullHitIds, candidateIds);
     if (hit) return hit;
   }
   return null;
@@ -38,6 +48,7 @@ function hitTestNode(
   getWorldBounds: (id: string) => Bounds,
   sliceOutlineTolerance: number,
   fullHitIds?: ReadonlySet<string>,
+  candidateIds?: ReadonlySet<string>,
 ): string | null {
   const node = graph.getNode(id);
   if (!node || !node.components.appearance.visible) return null;
@@ -45,12 +56,18 @@ function hitTestNode(
   if (hasComponent(node, 'children')) {
     const children = graph.getChildIds(id);
     for (let i = children.length - 1; i >= 0; i--) {
-      const hit = hitTestNode(graph, children[i]!, worldPoint, getWorldBounds, sliceOutlineTolerance, fullHitIds);
+      const hit = hitTestNode(graph, children[i]!, worldPoint, getWorldBounds, sliceOutlineTolerance, fullHitIds, candidateIds);
       if (hit) return hit;
     }
   }
 
   if (isInertContainer(node)) return null;
+
+  // Skip the expensive bounds work for non-candidates: a node outside the
+  // candidate set can't contain the point, so it can't be the hit. Recursion
+  // into children already happened above, so this only short-circuits THIS
+  // node's own bounds test.
+  if (candidateIds !== undefined && !candidateIds.has(id)) return null;
 
   const bounds = getWorldBounds(id);
   const { x, y } = worldPoint;
