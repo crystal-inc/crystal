@@ -2,6 +2,7 @@ import {
   registerFont,
   preloadCanvasKit,
   createFontLoader,
+  createDocSdfExtractor,
   scanDocFonts,
   type FontLoader,
   type FontManifest,
@@ -12,7 +13,7 @@ import { FONT_LIST } from './fontList';
 import { buildGoogleFontsManifest } from './googleFontsManifest';
 import { BUILTIN_CJK_FALLBACK_MANIFEST } from './cjkFallbackManifest';
 import { bootstrapMsdfFonts } from './bootstrapMsdfFonts';
-import { initSdfPrewarmHost } from './sdfPrewarmHost';
+import { initSdfPrewarmHost, setSdfDocExtractor } from './sdfPrewarmHost';
 
 // Vite `?url` imports turn the bundled binary into a fetchable URL the browser
 // can `fetch().arrayBuffer()`. The TTFs ship under `apps/web/src/assets/
@@ -86,11 +87,11 @@ export function bootstrapCanvasKitFonts(): Promise<void> {
     bootstrapMsdfFonts().catch((err) => {
       console.warn('[bootstrap] MSDF font load failed — text will use bitmap path:', err);
     });
-    // Spin up SDF prewarm. Used-glyph extraction is wired through the existing
-    // scanDocFonts pipeline — for Stage B we extend scanDocFonts to per-glyph
-    // (currently per-font). Until that lands, return an empty set so prewarm
-    // no-ops; doc-open path triggers prewarm explicitly with the doc's glyphs.
-    initSdfPrewarmHost(async () => new Set<number>());
+    // Spin up SDF prewarm. The per-doc glyph extractor is installed
+    // separately by `bootstrapDocumentFonts` (via `setSdfDocExtractor`) so
+    // the host can be initialised before any doc has opened — the prewarm
+    // bridge no-ops until an extractor lands.
+    initSdfPrewarmHost();
     try {
       await Promise.all(
         FONTS.map(async (f) => {
@@ -194,6 +195,13 @@ export async function bootstrapDocumentFonts(
   page: Pick<WorkspacePage, 'sceneGraph'>,
   loader: FontLoader = getSharedFontLoader(),
 ): Promise<DocumentFontBootstrapResult> {
+  // Install the per-doc glyph extractor BEFORE any font binary can land —
+  // dynamic font loads (FontPicker hover, ensureFontLoaded) fire
+  // `onFontRegistered` whenever they finish, and the SDF prewarm bridge
+  // consults whatever extractor is currently installed. Without this set,
+  // dynamic fonts would fall through to the bitmap pipeline forever.
+  setSdfDocExtractor(createDocSdfExtractor(page.sceneGraph));
+
   const scanned = scanDocFonts(page.sceneGraph);
   if (scanned.length === 0) return { scanned, failed: [] };
 
