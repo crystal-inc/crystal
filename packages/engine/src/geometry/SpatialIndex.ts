@@ -1,0 +1,117 @@
+import RBush from 'rbush';
+import type { Bounds } from './types';
+
+/**
+ * One stored entry. The four box fields are what RBush reads (it expects
+ * `{ minX, minY, maxX, maxY }` by default), and `id` carries the payload back
+ * out of `search`. We keep a `Map<id, SpatialItem>` alongside the tree so
+ * `update` / `remove` can hand RBush the EXACT object reference it stored —
+ * its default `remove` compares by reference, no per-entry equals scan needed.
+ */
+interface SpatialItem {
+  minX: number;
+  minY: number;
+  maxX: number;
+  maxY: number;
+  id: string;
+}
+
+function toItem(id: string, bounds: Bounds): SpatialItem {
+  return {
+    minX: bounds.x,
+    minY: bounds.y,
+    maxX: bounds.x + bounds.width,
+    maxY: bounds.y + bounds.height,
+    id,
+  };
+}
+
+/**
+ * A spatial index over node AABBs, backed by an R-tree (`rbush`). Maps string
+ * ids to axis-aligned bounding boxes and answers "which ids intersect this
+ * rect?" in roughly O(log n + k) instead of the O(n) brute-force scan.
+ *
+ * The renderer keeps one of these in step with the scene's visual bounds and
+ * queries it for viewport culling, marquee selection, and hit-testing.
+ */
+export class SpatialIndex {
+  private tree = new RBush<SpatialItem>();
+  private items = new Map<string, SpatialItem>();
+
+  /** Insert a new id with its AABB. If the id already exists it is replaced. */
+  insert(id: string, bounds: Bounds): void {
+    const existing = this.items.get(id);
+    if (existing) this.tree.remove(existing);
+    const item = toItem(id, bounds);
+    this.items.set(id, item);
+    this.tree.insert(item);
+  }
+
+  /**
+   * Move an existing entry to a new AABB. Removes the stored item by reference,
+   * mutates its four box fields in place, and re-inserts it — no equals scan.
+   * If the id isn't tracked yet, behaves like `insert`.
+   */
+  update(id: string, bounds: Bounds): void {
+    const existing = this.items.get(id);
+    if (!existing) {
+      this.insert(id, bounds);
+      return;
+    }
+    this.tree.remove(existing);
+    existing.minX = bounds.x;
+    existing.minY = bounds.y;
+    existing.maxX = bounds.x + bounds.width;
+    existing.maxY = bounds.y + bounds.height;
+    this.tree.insert(existing);
+  }
+
+  /** Remove an id. No-op if it isn't tracked. */
+  remove(id: string): void {
+    const existing = this.items.get(id);
+    if (!existing) return;
+    this.tree.remove(existing);
+    this.items.delete(id);
+  }
+
+  /**
+   * Replace the entire contents with `entries`. Uses RBush's bulk `load` after
+   * a `clear`, which is faster and produces a better-balanced tree than
+   * inserting each entry individually.
+   */
+  bulkLoad(entries: Iterable<[string, Bounds]>): void {
+    this.tree.clear();
+    this.items.clear();
+    const items: SpatialItem[] = [];
+    for (const [id, bounds] of entries) {
+      const item = toItem(id, bounds);
+      this.items.set(id, item);
+      items.push(item);
+    }
+    this.tree.load(items);
+  }
+
+  /** Ids whose AABB intersects `rect`. */
+  search(rect: Bounds): string[] {
+    const box = {
+      minX: rect.x,
+      minY: rect.y,
+      maxX: rect.x + rect.width,
+      maxY: rect.y + rect.height,
+    };
+    return this.tree.search(box).map((item) => item.id);
+  }
+
+  has(id: string): boolean {
+    return this.items.has(id);
+  }
+
+  clear(): void {
+    this.tree.clear();
+    this.items.clear();
+  }
+
+  get size(): number {
+    return this.items.size;
+  }
+}
