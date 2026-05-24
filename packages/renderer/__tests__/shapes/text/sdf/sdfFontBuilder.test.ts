@@ -1,4 +1,4 @@
-import { describe, it, expect, vi } from 'vitest';
+import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 vi.mock('pixi.js', () => {
   class FakeTexture { constructor(public source: any) {} }
@@ -44,5 +44,24 @@ describe('buildDynamicBitmapFont', () => {
     // chars keyed by glyphId; verify 65 and 66 are present with the metrics we passed.
     expect((result.font as any).opts.data.chars['65']).toMatchObject({ id: 65, xAdvance: 32 });
     expect((result.font as any).opts.data.chars['66']).toMatchObject({ id: 66, xAdvance: 34 });
+  });
+});
+
+import { registerMsdfFont, hasMsdfFont, clearMsdfRegistry, getMsdfFontFamily } from '../../../../src/shapes/text/msdf/msdfFontRegistry';
+
+describe('buildDynamicBitmapFont registry integration', () => {
+  beforeEach(() => clearMsdfRegistry());
+  it('registers the built font in the MSDF registry so TextShape can dispatch it', () => {
+    buildDynamicBitmapFont({
+      fontFamily: 'Roboto-700-italic-MSDF',
+      glyphIds: [65], metrics: [{ glyphId: 65, width: 64, height: 64, xOffset: 0, yOffset: 0, xAdvance: 32 }],
+      offsets: new Uint32Array([0]),
+      sdfBitmaps: new ArrayBuffer(64 * 64 * 3),
+      sdfSize: 64, pxRange: 4,
+      lineHeight: 70, fontSize: 64, baseLineOffset: 50,
+      pageWidth: 2048, pageHeight: 2048,
+    });
+    expect(hasMsdfFont('Roboto', 700, true)).toBe(true);
+    expect(getMsdfFontFamily('Roboto', 700, true)).toBe('Roboto-700-italic-MSDF');
   });
 });
