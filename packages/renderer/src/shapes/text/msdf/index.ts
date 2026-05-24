@@ -1,0 +1,32 @@
+/**
+ * Static MSDF rendering path for shipped fonts (Inter primarily).
+ *
+ * The build script `apps/web/scripts/generate-msdf-fonts.mjs` generates
+ * AssetPack MSDF atlases at `apps/web/src/assets/fonts/msdf/`. Runtime
+ * is in `apps/web/src/features/editor/core/fonts/bootstrapMsdfFonts.ts`
+ * (added in a later task).
+ *
+ * Constants here are the single source of truth — the build script reads
+ * them via duplication (it's a Node script, can't import from the
+ * renderer); if they ever drift, the SDF distance-to-alpha math in
+ * PixiJS's built-in SdfShader produces edge softness mismatches between
+ * Inter glyphs (static MSDF) and other fonts (dynamic SDF — Stage B).
+ * Pin and never diverge.
+ */
+
+/** MSDF glyph tile size (px per side). Matches the build script. */
+export const MSDF_GLYPH_SIZE = 64;
+
+/**
+ * Distance-field range in pixels. Production MSDF typically uses 4-8.
+ * PixiJS's SdfShader reads this as `uDistance` and uses it for the
+ * smoothstep edge softness calculation. Must match across static
+ * (Stage A) and dynamic (Stage B) atlases or edge widths drift between
+ * fonts.
+ */
+export const SDF_PXRANGE = 4;
+
+// TODO Task 4: uncomment after creating msdfFontRegistry.ts
+// export { hasMsdfFont, getMsdfFontFamily } from './msdfFontRegistry';
+// TODO Task 5: uncomment after creating msdfRunRenderer.ts
+// export { buildBitmapTextForRun } from './msdfRunRenderer';
