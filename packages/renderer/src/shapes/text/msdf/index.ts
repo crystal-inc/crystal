@@ -26,7 +26,6 @@ export const MSDF_GLYPH_SIZE = 64;
  */
 export const SDF_PXRANGE = 4;
 
-// TODO Task 4: uncomment after creating msdfFontRegistry.ts
-// export { hasMsdfFont, getMsdfFontFamily } from './msdfFontRegistry';
+export { hasMsdfFont, getMsdfFontFamily, registerMsdfFont, clearMsdfRegistry, type MsdfFontEntry } from './msdfFontRegistry';
 // TODO Task 5: uncomment after creating msdfRunRenderer.ts
 // export { buildBitmapTextForRun } from './msdfRunRenderer';
