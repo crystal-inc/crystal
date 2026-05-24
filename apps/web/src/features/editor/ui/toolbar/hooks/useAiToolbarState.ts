@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { useAiAgentStore } from '@/features/editor/core/stores/aiAgent'
 
 const CHAT_EXPAND_MS = 300
 
@@ -19,7 +20,12 @@ const CHAT_EXPAND_MS = 300
  *  cursor doesn't immediately bounce back.
  */
 export function useAiToolbarState() {
-  const [aiActive, setAiActive] = useState(false)
+  // `aiActive` is the toolbar's view of the single AI-mode source of truth in
+  // the aiAgent store — `stateProvider.getTheme` reads the same flag to turn
+  // the selection highlight purple, and the agent reads selection as context
+  // only while it's on.
+  const aiActive = useAiAgentStore((s) => s.aiMode)
+  const toggleAiMode = useAiAgentStore((s) => s.toggleAiMode)
   const [hovering, setHovering] = useState(false)
   const [hasInteracted, setHasInteracted] = useState(false)
   const [chatExpanded, setChatExpanded] = useState(false)
@@ -40,7 +46,7 @@ export function useAiToolbarState() {
     setHasInteracted(false)
   }, [aiActive])
 
-  const toggleAi = useCallback(() => setAiActive((v) => !v), [])
+  const toggleAi = useCallback(() => toggleAiMode(), [toggleAiMode])
 
   const onAreaEnter = useCallback(() => {
     if (!hasInteracted) return

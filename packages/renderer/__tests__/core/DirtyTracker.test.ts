@@ -130,6 +130,29 @@ describe('DirtyTracker', () => {
     expect(flags.viewport).toBe(false);
   });
 
+  it('detects selectionColor change via poll (drives AI-mode purple selection redraw)', () => {
+    let selectionColor = 0x4f6ef7;
+    const provider = mockProvider({
+      getTheme: () => ({
+        theme: 'light' as const,
+        dotColor: 0xcccccc,
+        background: 0xf5f5f5,
+        primaryColor: 0x4f6ef7,
+        selectionColor,
+        backgroundPattern: 'dots' as const,
+        canvasColor: '#f5f5f5',
+      }),
+    });
+    const dt = new DirtyTracker(provider);
+    dt.flush();
+    // Same selection set, only the selection color flips (AI mode → purple).
+    selectionColor = 0x6366f1;
+    dt.poll();
+    const flags = dt.flush();
+    // SelectionRenderer.shouldUpdate keys on `background`, so it must be set.
+    expect(flags.background).toBe(true);
+  });
+
   it('detects editing cursor change via poll', () => {
     let editing = { nodeId: 'node_1' as string | null, cursorPos: 0, selectionStart: null as number | null, selectionEnd: null as number | null };
     const provider = mockProvider({
