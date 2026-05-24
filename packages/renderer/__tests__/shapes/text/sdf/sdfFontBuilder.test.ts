@@ -36,7 +36,7 @@ describe('buildDynamicBitmapFont', () => {
       pageHeight: 2048,
     });
     expect(result.font).toBeDefined();
-    expect(BitmapFontManager.installFont).toHaveBeenCalledWith(result.font);
+    expect((BitmapFontManager as any).installFont).toHaveBeenCalledWith(result.font);
     expect((result.font as any).opts.data.fontFamily).toBe('Roboto-MSDF-Regular');
     expect((result.font as any).opts.data.distanceField).toEqual({ type: 'msdf', range: 4 });
     // chars keyed by glyphId; verify 65 and 66 are present with the metrics we passed.
