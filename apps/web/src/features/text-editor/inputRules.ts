@@ -5,9 +5,9 @@
  * is a single transaction so undo reverts the whole substitution (cmd+z after
  * a `"` swap restores the straight quote).
  *
- * Set of rules — matches what Pages / Word / Notion do by default; Figma
- * notably does NOT do any of these (long-standing forum request), so this is
- * one of the easiest competitive wedges to ship.
+ * Set of rules — matches what Pages / Word / Notion do by default; many
+ * design tools notably do NOT do any of these (long-standing user
+ * request), so this is one of the easiest competitive wedges to ship.
  *
  *   `"` → `"` or `"` based on context (curly quote, locale-neutral)
  *   `'` → `'` or `'` (single curly quote)

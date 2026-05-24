@@ -77,7 +77,7 @@ export interface FontLoader {
    *
    * Separate from the picker manifest because fallback families MUST NOT
    * appear in the user-facing font picker — they're invisible
-   * always-available fallbacks (Figma's model).
+   * always-available fallbacks.
    */
   setFallbackManifest(manifest: FontManifest): void;
   /**

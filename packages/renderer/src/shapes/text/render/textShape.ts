@@ -26,15 +26,27 @@
  * rewrites (Sep 2025) — strong signal that vector-on-GPU isn't the right
  * answer yet.
  *
- * MSDF / vector path text rendering — INVESTIGATED 2026-05-24 and DEFERRED.
- * PIXI.Graphics tessellates at scale=1 only (PR #4658) so naive vector path
- * via Graphics produces polygonal silhouettes at extreme zoom — won't deliver
- * Figma quality. MSDF via custom GLSL shader WOULD work but the GLSL would
- * need full rewrite to WGSL during the WebGPU migration. Decision: stay on
- * bitmap atlas + 1024 cap (covers ~6400% zoom sharp for 16px text, ~2500%
- * for 40px headings — beyond that slight bilinear softness). Revisit
- * during the WebGPU migration when GPU compute shaders + WGSL primitives
- * make MSDF generation + rendering substantially easier to author.
+ * Resolution-independent text rendering — INVESTIGATED 2026-05-24, DEFERRED
+ * until the future WebGPU migration. The target end-state on WebGPU is
+ * GPU vector triangulation (the approach comparable design tools use for
+ * sharp-at-any-zoom text), which only becomes practical with WebGPU's
+ * compute shaders + WGSL primitives. Trying to deliver the same quality
+ * on WebGL2 today means picking among compromised options:
+ *   - PIXI.Graphics from glyph outlines: PR #4658 confirms PixiJS
+ *     tessellates at scale=1 only, so paths upscale as faceted polygons
+ *     at extreme zoom — fails the quality goal.
+ *   - Bespoke MSDF + custom GLSL shader: ~1-2 weeks, fixes a slight
+ *     bilinear softness invisible in 99% of normal-zoom workflows.
+ *   - Loop-Blinn-style coverage shader on WebGL2: feasible but bespoke
+ *     and the GLSL gets thrown out during the WebGPU migration.
+ * Decision: stay on bitmap atlas + 1024-px bucket cap (covers ~6400%
+ * zoom sharp for 16px text, ~2500% for 40px headings — beyond that
+ * slight bilinear softness). Tools that ship WebGPU rendering keep
+ * WebGL as a runtime fallback (dual-renderer day-1, devices auto-
+ * blocklisted by fallback frequency), so this bitmap-atlas stack stays
+ * load-bearing even after the WebGPU migration — the migration unlocks
+ * vector text on the WebGPU path, while this code keeps serving WebGL
+ * fallback users.
  *
  * For real next-gen GPU text, that's a post-Vello concern.
  */
@@ -162,7 +174,7 @@ export class TextShape extends BaseShape {
   }
 
   /**
-   * Text paints under the Figma model: glyphs scale visually with the canvas
+   * Text scales visually with the canvas like every other primitive:
    * zoom (a 16px font at zoom 2× appears 32 screen px tall — same as
    * rectangles and every other primitive) AND stay crisp because we
    * re-rasterize each glyph at its EFFECTIVE screen pixel size whenever the
@@ -453,7 +465,7 @@ export class TextShape extends BaseShape {
         // Rasterize at the EFFECTIVE screen pixel size (logical × viewport),
         // snapped to the exponential ladder so smooth zoom doesn't thrash
         // the atlas. `scaleFactor` then maps the bucket-sized texture back
-        // to logical world units so the Figma-model "scales-with-zoom-and-
+        // to logical world units so the "scales-with-zoom-and-
         // stays-sharp" math works (see commit history for the derivation).
         const sizeBucket = sizeBucketFor(run.fontSize, viewportScale);
         const scaleFactor = run.fontSize / sizeBucket;
