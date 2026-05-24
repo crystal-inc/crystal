@@ -26,6 +26,16 @@
  * rewrites (Sep 2025) — strong signal that vector-on-GPU isn't the right
  * answer yet.
  *
+ * MSDF / vector path text rendering — INVESTIGATED 2026-05-24 and DEFERRED.
+ * PIXI.Graphics tessellates at scale=1 only (PR #4658) so naive vector path
+ * via Graphics produces polygonal silhouettes at extreme zoom — won't deliver
+ * Figma quality. MSDF via custom GLSL shader WOULD work but the GLSL would
+ * need full rewrite to WGSL during the WebGPU migration. Decision: stay on
+ * bitmap atlas + 1024 cap (covers ~6400% zoom sharp for 16px text, ~2500%
+ * for 40px headings — beyond that slight bilinear softness). Revisit
+ * during the WebGPU migration when GPU compute shaders + WGSL primitives
+ * make MSDF generation + rendering substantially easier to author.
+ *
  * For real next-gen GPU text, that's a post-Vello concern.
  */
 
