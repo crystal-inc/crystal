@@ -117,6 +117,7 @@ import {
   viewportScaleBucketFor,
   encodeAxes,
   parseColorToTint,
+  FALLBACK_BUCKET_PX,
 } from './textShapeHelpers';
 
 interface TextState {
@@ -241,16 +242,35 @@ export class TextShape extends BaseShape {
     this.context.requestRender();
   }
 
+  /**
+   * Returns the viewport scale to feed into bucket math.
+   *
+   * Multiplies the user-visible CSS-pixel viewport scale by the PixiJS
+   * renderer's device-pixel resolution (typically `window.devicePixelRatio`
+   * — 2 on Retina). The atlas tile is sampled in the renderer's TARGET
+   * pixel space, not CSS pixel space — without the DPR factor, a 16px
+   * font at 100% zoom on a Retina display rasterizes a ~15-px tile that
+   * GPU then BILINEAR-UPSAMPLES to 32 device pixels (2× magnify → blur).
+   * Folding DPR into the effective scale upfront makes the bucket land
+   * at ~32 device px → 1:1 device sampling → crisp.
+   *
+   * Also floors at a tiny positive number so transient `scale=0` states
+   * during init / resize don't poison the bucket — the first frame would
+   * otherwise rasterize every glyph at MIN_BUCKET and paint a blurry
+   * pass before the real scale arrives one frame later.
+   */
+  private effectiveViewportScale(): number {
+    const rawScale = this.context.state.getViewport().scale;
+    const cssScale = rawScale > 0 ? rawScale : 1;
+    const dpr = this.context.app.renderer.resolution || 1;
+    return cssScale * dpr;
+  }
+
   private syncText(): void {
     if (!hasComponent(this.node, 'text')) return;
     const text = this.node.components.text;
 
-    // Floor viewportScale at a tiny positive number so transient `scale=0`
-    // states during init / resize don't poison the bucket. Without this,
-    // the first frame could rasterize every glyph at MIN_BUCKET and paint
-    // a blurry pass before the real scale arrives one frame later.
-    const rawScale = this.context.state.getViewport().scale;
-    const viewportScale = rawScale > 0 ? rawScale : 1;
+    const viewportScale = this.effectiveViewportScale();
     const newState: TextState = {
       doc: text.doc,
       autoResize: text.autoResize,
@@ -375,10 +395,11 @@ export class TextShape extends BaseShape {
     // glyph in this paragraph uses the same effective size — otherwise a
     // viewport change mid-build could mix tiles from two different buckets
     // in the same paragraph. The caller's `scaleBucket` dirty check
-    // guarantees we get re-invoked on the next bucket cross. Same defensive
-    // floor as syncText — transient zero-scale must not poison the bucket.
-    const rawScale = this.context.state.getViewport().scale;
-    const viewportScale = rawScale > 0 ? rawScale : 1;
+    // guarantees we get re-invoked on the next bucket cross.
+    //
+    // `effectiveViewportScale()` folds DPR into the scale so buckets land
+    // in the renderer's device-pixel space — see the helper's docstring.
+    const viewportScale = this.effectiveViewportScale();
     // Cleared to false at the start of each pass; set to true when we skip
     // a run for missing fonts. The post-loop assignment to
     // `this.hasMissingFontRuns` controls whether `onUpdate` keeps forcing
@@ -514,7 +535,12 @@ export class TextShape extends BaseShape {
             const glyphId = shape.glyphIds[g]!;
             const advanceX = shape.advancesX[g] ?? 0;
 
-            const alloc = await atlas.getOrAllocGlyph({
+            // Primary allocation at the run's selected bucket. May return
+            // null when the rasterized tile (bucket + 2 px padding) exceeds
+            // a single atlas page — happens at extreme zoom for tall /
+            // accented glyphs whose bounds reach beyond the em-box. We
+            // never let that drop the glyph silently.
+            let alloc = await atlas.getOrAllocGlyph({
               fontHash: segment.entry.hash,
               sizeBucket,
               weight: run.fontWeight,
@@ -535,15 +561,63 @@ export class TextShape extends BaseShape {
               for (const s of sprites) s.destroy();
               return;
             }
+            // Per-glyph scaleFactor — usually equals the run's scaleFactor,
+            // overridden only when the fallback path below kicks in.
+            let glyphScaleFactor = scaleFactor;
+            if (!alloc && sizeBucket > FALLBACK_BUCKET_PX) {
+              // Fallback: retry at FALLBACK_BUCKET_PX (= the previous stable
+              // cap; known safe for every Inter glyph and any reasonable
+              // future font). The single fallback glyph renders slightly
+              // softer than its run-mates rather than disappearing.
+              alloc = await atlas.getOrAllocGlyph({
+                fontHash: segment.entry.hash,
+                sizeBucket: FALLBACK_BUCKET_PX,
+                weight: run.fontWeight,
+                glyphId,
+                axes: axesKey,
+                subpixelBin: 0,
+                rasterize: {
+                  typeface: segment.entry.typeface,
+                  sizePx: FALLBACK_BUCKET_PX,
+                  italic,
+                  weight: run.fontWeight,
+                  axes,
+                  color: run.color,
+                  isColorGlyph: false,
+                },
+              });
+              if (myToken !== this.recomputeToken || this.destroyed) {
+                for (const s of sprites) s.destroy();
+                return;
+              }
+              glyphScaleFactor = run.fontSize / FALLBACK_BUCKET_PX;
+            }
             if (alloc) {
               const texture = atlas.getTextureForGlyph(alloc.key, alloc.location);
               if (texture) {
                 const sprite = new PIXI.Sprite(texture);
-                sprite.scale.set(scaleFactor);
-                sprite.x = glyphPen - alloc.tileOriginX * scaleFactor;
-                sprite.y = baselineY - alloc.tileOriginY * scaleFactor;
+                sprite.scale.set(glyphScaleFactor);
+                sprite.x = glyphPen - alloc.tileOriginX * glyphScaleFactor;
+                sprite.y = baselineY - alloc.tileOriginY * glyphScaleFactor;
                 sprite.tint = colorTint.tint;
                 sprite.alpha = colorTint.alpha;
+                // Snap glyph origin to nearest target-canvas pixel inside the
+                // batcher vertex shader (PixiJS v8 `roundPixelsBit`). Without
+                // this, `sprite.x` / `sprite.y` carry sub-texel offsets that
+                // make WebGL's bilinear filter blur 1:1-sampled glyph atlas
+                // tiles — the dominant "washed-out at small sizes" cause for
+                // any Sprite-per-glyph pipeline. Snap happens post-projection
+                // in target-pixel space so viewport scale lands cleanly: a
+                // 0.5× zoom-out still snaps to whole screen pixels.
+                //
+                // Trade-off: glyph advances no longer accumulate sub-pixel
+                // precision — kerning can shift by ±1 screen px between zoom
+                // levels. The atlas's 3-bin subpixel-positioning machinery
+                // (rasterizer offset `bin/3` keyed into atlas) was built for
+                // the same fix; wiring up dynamic bin selection per glyph
+                // would smooth the kerning further. Left at bin 0 for now —
+                // the snap alone closes the bulk of the perceptual gap.
+                sprite.roundPixels = true;
                 sprites.push(sprite);
               }
             }

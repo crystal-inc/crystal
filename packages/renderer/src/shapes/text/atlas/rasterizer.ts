@@ -68,12 +68,29 @@ export class SkiaRasterizer {
     let surface: ReturnType<CanvasKit['MakeSurface']> | null = null;
     let image: ReturnType<NonNullable<ReturnType<CanvasKit['MakeSurface']>>['makeImageSnapshot']> | null = null;
     try {
-      // Step 2-4 of the V3 spec: enable subpixel positioning, normal hinting,
-      // grayscale AA. NOT `SubpixelAntiAlias` — LCD edging bakes pixel-grid
-      // assumptions that break atlas resampling at arbitrary scale + rotation.
+      // Subpixel positioning + slight hinting + grayscale AA. NOT
+      // `SubpixelAntiAlias` — LCD edging bakes pixel-grid assumptions that
+      // break atlas resampling at arbitrary scale + rotation.
+      //
+      // `Slight` hinting (vs `Normal` previously): only snaps vertical
+      // stems to whole pixels, leaves horizontal metrics alone. At small
+      // sizes (effective 8-16 px) this preserves stem clarity without
+      // distorting glyph advances — the Skia shaping example
+      // (canvaskit-wasm 0.19+) pairs Slight with setLinearMetrics for the
+      // same reason. `Normal` was over-snapping subpixel-positioned
+      // glyphs, producing washed-out edges in the band where the eye
+      // notices it most.
+      //
+      // `setLinearMetrics(true)`: returns advances as fractional values
+      // matching the design (not pixel-snapped). The shaper already
+      // operates in fractional pixel space (see `skiaRunShape.ts`); this
+      // keeps advances stable across bucket transitions so kerning
+      // doesn't visibly shift when smooth-zooming through a bucket
+      // boundary.
       font.setSubpixel(true);
-      font.setHinting(ck.FontHinting.Normal);
+      font.setHinting(ck.FontHinting.Slight);
       font.setEdging(ck.FontEdging.AntiAlias);
+      font.setLinearMetrics(true);
 
       // Variable-font axes — `setVariations` is optional in the embind API,
       // call only when present. Passing `[]` is harmless.

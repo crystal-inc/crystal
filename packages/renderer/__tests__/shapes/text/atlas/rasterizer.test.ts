@@ -22,6 +22,7 @@ function makeFakeCk(opts: {
   const setSubpixel = vi.fn();
   const setHinting = vi.fn();
   const setEdging = vi.fn();
+  const setLinearMetrics = vi.fn();
   const setColor = vi.fn();
   const setAntiAlias = vi.fn();
   const getGlyphBounds = vi.fn(
@@ -45,6 +46,7 @@ function makeFakeCk(opts: {
     setSubpixel = setSubpixel;
     setHinting = setHinting;
     setEdging = setEdging;
+    setLinearMetrics = setLinearMetrics;
     delete = fontDelete;
     getGlyphBounds = getGlyphBounds;
   }
@@ -70,7 +72,7 @@ function makeFakeCk(opts: {
     ck,
     spies: {
       MakeSurface, makeImageSnapshot, readPixels, drawGlyphs, getGlyphBounds,
-      setSubpixel, setHinting, setEdging, setColor, setAntiAlias,
+      setSubpixel, setHinting, setEdging, setLinearMetrics, setColor, setAntiAlias,
       fontDelete, paintDelete, surfaceDelete, imageDelete,
     },
   };
@@ -112,10 +114,11 @@ describe('SkiaRasterizer', () => {
     expect(out.width).toBe(10);
     expect(out.height).toBe(10);
 
-    // Verify the V3-spec rendering knobs were configured on the Font:
+    // Verify the rendering knobs were configured on the Font:
     expect(spies.setSubpixel).toHaveBeenCalledWith(true);
-    expect(spies.setHinting).toHaveBeenCalledWith((ck as { FontHinting: { Normal: number } }).FontHinting.Normal);
+    expect(spies.setHinting).toHaveBeenCalledWith((ck as { FontHinting: { Slight: number } }).FontHinting.Slight);
     expect(spies.setEdging).toHaveBeenCalledWith((ck as { FontEdging: { AntiAlias: number } }).FontEdging.AntiAlias);
+    expect(spies.setLinearMetrics).toHaveBeenCalledWith(true);
   });
 
   it('rasterizes a color glyph to RGBA8 format with full pixel buffer', () => {
