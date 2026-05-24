@@ -26,6 +26,7 @@ vi.mock('../../../../src/shapes/text/canvaskit/shapeCodepointsToGlyphs', () => (
 
 import { createDocSdfExtractor } from '../../../../src/shapes/text/sdf/createDocSdfExtractor';
 import { fontTupleKey } from '../../../../src/shapes/text/fonts/scanDocCodepoints';
+import { registerMsdfFont, clearMsdfRegistry } from '../../../../src/shapes/text/msdf/msdfFontRegistry';
 
 function fakeEntry(family: string, weight: number, italic: boolean): RegisteredFont {
   return {
@@ -42,6 +43,7 @@ function fakeEntry(family: string, weight: number, italic: boolean): RegisteredF
 beforeEach(() => {
   scanMock.mockReset();
   shapeMock.mockReset();
+  clearMsdfRegistry();
 });
 
 describe('createDocSdfExtractor', () => {
@@ -111,5 +113,37 @@ describe('createDocSdfExtractor', () => {
     const result = await extract(fakeEntry('Inter', 400, false));
     expect(result).toEqual(new Set());
     expect(shapeMock).not.toHaveBeenCalled();
+  });
+
+  it('skips scan + shape entirely when static MSDF already covers the tuple', async () => {
+    // Stage A bundled MSDF (e.g. Inter Regular) is registered at boot. When
+    // the Inter TTF subsequently lands in CanvasKit and onFontRegistered fires
+    // for it, we must NOT also dynamic-bake Inter — the static atlas is
+    // higher quality and the dynamic run would overwrite the registry entry.
+    registerMsdfFont({ family: 'Inter', weight: 400, italic: false, bitmapFontFamily: 'Inter-Regular' });
+
+    const extract = createDocSdfExtractor({ getAllNodes: () => new Map() });
+    const result = await extract(fakeEntry('Inter', 400, false));
+
+    expect(result).toEqual(new Set());
+    expect(scanMock).not.toHaveBeenCalled();
+    expect(shapeMock).not.toHaveBeenCalled();
+  });
+
+  it('still bakes dynamically for variants NOT covered by static MSDF', async () => {
+    // Inter Regular is bundled, but Inter ExtraBold (800) is not — its picker
+    // selection must still trigger the dynamic SDF path.
+    registerMsdfFont({ family: 'Inter', weight: 400, italic: false, bitmapFontFamily: 'Inter-Regular' });
+    const map = new Map<string, Set<number>>();
+    map.set(fontTupleKey('Inter', 800, false), new Set([0x41]));
+    scanMock.mockReturnValueOnce(map);
+    shapeMock.mockResolvedValueOnce(new Set([42]));
+
+    const extract = createDocSdfExtractor({ getAllNodes: () => new Map() });
+    const result = await extract(fakeEntry('Inter', 800, false));
+
+    expect(scanMock).toHaveBeenCalledTimes(1);
+    expect(shapeMock).toHaveBeenCalledTimes(1);
+    expect(result).toEqual(new Set([42]));
   });
 });
