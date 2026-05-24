@@ -16,9 +16,11 @@ import { useMountEffect } from '@repo/shared/react';
 import { createEngine } from '@/features/editor/core/engine/setupEngine';
 import { createStateProvider } from '@/features/editor/core/engine/stateProvider';
 import { presenceProvider } from '@/features/editor/core/engine/presenceProvider';
+import type { NodeSyncRenderer } from '@repo/renderer';
 import { useSceneStore } from '@/features/editor/core/stores/scene';
 import { useCanvasViewportSizeStore } from '@/features/editor/core/stores/canvasViewportSize';
 import { installPreviewConsumer } from '@/features/editor/core/preview/installPreviewConsumer';
+import { setMeasuredSizeProvider } from '@/features/editor/core/engine/renderedSize';
 
 export function useCanvasEngine(containerRef: RefObject<HTMLDivElement | null>): void {
   useMountEffect(() => {
@@ -45,6 +47,17 @@ export function useCanvasEngine(containerRef: RefObject<HTMLDivElement | null>):
       if (cancelled) {
         engine.destroy();
         return;
+      }
+
+      // Publish the NodeSyncRenderer's measured-text-size accessor so the
+      // workspace surface read `getRenderedBounds` can see fixed-box text
+      // overflow. Looked up by name to avoid threading the instance through
+      // setupEngine's return value.
+      const nodeSync = engine.rendering
+        .getPlugins()
+        .find((p) => p.name === 'nodeSync') as NodeSyncRenderer | undefined;
+      if (nodeSync) {
+        setMeasuredSizeProvider((id) => nodeSync.getMeasuredSize(id));
       }
 
       // Wire the preview consumer for the active page; re-install on page switch.
@@ -104,6 +117,7 @@ export function useCanvasEngine(containerRef: RefObject<HTMLDivElement | null>):
       resizeObserver.disconnect();
       previewTeardown?.();
       previewTeardown = null;
+      setMeasuredSizeProvider(null);
       engine.destroy();
     };
   });
