@@ -46,21 +46,34 @@ beforeEach(() => {
 
 describe('createDocSdfExtractor', () => {
   it('returns an async callable shaped for initSdfPrewarmHost', () => {
-    scanMock.mockReturnValueOnce(new Map());
     const extract = createDocSdfExtractor({ getAllNodes: () => new Map() });
     expect(typeof extract).toBe('function');
+    // No scan happens at factory time — scan is per-call.
+    expect(scanMock).not.toHaveBeenCalled();
   });
 
-  it('scans the doc exactly once even across many onFontRegistered fires', async () => {
-    scanMock.mockReturnValueOnce(new Map<string, Set<number>>());
-    shapeMock.mockResolvedValue(new Set<number>());
+  it('rescans the doc on every onFontRegistered fire so picker-added fonts find their codepoints', async () => {
+    // Simulate: doc-open scan sees only Inter; later, after the user picks
+    // Roboto and the typeface registers, a fresh scan picks up the Roboto
+    // tuple that was just added by the mark change.
+    const initialMap = new Map<string, Set<number>>();
+    initialMap.set(fontTupleKey('Inter', 400, false), new Set([0x41]));
+    const afterPickerMap = new Map<string, Set<number>>();
+    afterPickerMap.set(fontTupleKey('Inter', 400, false), new Set([0x41]));
+    afterPickerMap.set(fontTupleKey('Roboto', 400, false), new Set([0x42]));
+    scanMock.mockReturnValueOnce(initialMap).mockReturnValueOnce(afterPickerMap);
+    shapeMock.mockResolvedValue(new Set([99]));
 
     const extract = createDocSdfExtractor({ getAllNodes: () => new Map() });
+    // First fire: Inter — present in both scans, works.
     await extract(fakeEntry('Inter', 400, false));
-    await extract(fakeEntry('Roboto', 700, true));
-    await extract(fakeEntry('Inter', 400, false));
+    // Second fire: Roboto — present only in the SECOND scan; without
+    // per-call rescan this would resolve to empty and prewarm would skip.
+    const result = await extract(fakeEntry('Roboto', 400, false));
 
-    expect(scanMock).toHaveBeenCalledTimes(1);
+    expect(scanMock).toHaveBeenCalledTimes(2);
+    expect(shapeMock).toHaveBeenCalledTimes(2);
+    expect(result).toEqual(new Set([99]));
   });
 
   it('returns an empty set for a tuple absent from the codepoint map (no shape call)', async () => {
