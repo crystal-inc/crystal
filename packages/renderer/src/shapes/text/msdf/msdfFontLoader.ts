@@ -1,0 +1,42 @@
+/**
+ * App-facing loader for a single MSDF .fnt asset.
+ *
+ * Lives in the renderer (not apps/web) so the consumer never has to import
+ * pixi.js directly — Assets.load + BitmapFont registration are renderer
+ * concerns. Apps call this with the bundled .fnt URL (Vite `?url`) plus the
+ * CSS triple, and the renderer routes the loaded BitmapFont into the local
+ * msdfFontRegistry so TextShape.buildSprites can dispatch per run.
+ */
+import { Assets } from 'pixi.js';
+import { registerMsdfFont } from './msdfFontRegistry';
+
+export interface LoadMsdfFontOptions {
+  /** Fetchable URL (typically a Vite `?url` import of the bundled .fnt). */
+  url: string;
+  /** CSS font-family the MSDF variant maps onto, e.g. 'Inter'. */
+  family: string;
+  /** CSS numeric weight, 100-900. */
+  weight: number;
+  /** CSS italic flag. */
+  italic: boolean;
+}
+
+/**
+ * Fetch + parse the .fnt via PixiJS's Assets pipeline (which auto-registers
+ * it as a BitmapFont because the .fnt declares `distanceField=msdf`), then
+ * index the loaded font's actual `fontFamily` (as declared by the .fnt
+ * header — AssetPack uses the file stem) under the supplied CSS triple in
+ * the renderer's MSDF registry.
+ */
+export async function loadMsdfFontFromUrl(opts: LoadMsdfFontOptions): Promise<void> {
+  const font = await Assets.load(opts.url);
+  registerMsdfFont({
+    family: opts.family,
+    weight: opts.weight,
+    italic: opts.italic,
+    // AssetPack-emitted .fnt sets `fontFamily` from the file stem. PixiJS's
+    // BitmapFont parser surfaces that as the loaded object's `fontFamily`
+    // property — use it directly.
+    bitmapFontFamily: font.fontFamily,
+  });
+}

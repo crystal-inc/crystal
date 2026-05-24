@@ -27,4 +27,5 @@ export const MSDF_GLYPH_SIZE = 64;
 export const SDF_PXRANGE = 4;
 
 export { hasMsdfFont, getMsdfFontFamily, registerMsdfFont, clearMsdfRegistry, type MsdfFontEntry } from './msdfFontRegistry';
+export { loadMsdfFontFromUrl, type LoadMsdfFontOptions } from './msdfFontLoader';
 export { buildBitmapTextForRun, type RunPlacement } from './msdfRunRenderer';
