@@ -1,5 +1,19 @@
 import { BitmapFont, BufferImageSource, Cache, Texture } from 'pixi.js';
+import { registerMsdfFont } from '../msdf/msdfFontRegistry';
 import type { SdfGlyphMetrics } from './workerMessages';
+
+// Convention from sdfPrewarm: `${family}-${weight}-${normal|italic}-MSDF`.
+// E.g. 'Roboto-700-italic-MSDF' → family='Roboto', weight=700, italic=true.
+function deriveCssFamily(bitmapFontFamily: string): string {
+  return bitmapFontFamily.replace(/-\d+-(normal|italic)-MSDF$/, '');
+}
+function deriveCssWeight(bitmapFontFamily: string): number {
+  const m = bitmapFontFamily.match(/-(\d+)-(normal|italic)-MSDF$/);
+  return m ? parseInt(m[1]!, 10) : 400;
+}
+function deriveItalic(bitmapFontFamily: string): boolean {
+  return /-italic-MSDF$/.test(bitmapFontFamily);
+}
 
 export interface BuildDynamicBitmapFontInput {
   /** PixiJS BitmapFont fontFamily — caller-controlled, used for BitmapText lookup. */
@@ -115,5 +129,11 @@ export function buildDynamicBitmapFont(input: BuildDynamicBitmapFontInput): Buil
   } as any);
 
   Cache.set(`${input.fontFamily}-bitmap`, font);
+  registerMsdfFont({
+    family: deriveCssFamily(input.fontFamily),
+    weight: deriveCssWeight(input.fontFamily),
+    italic: deriveItalic(input.fontFamily),
+    bitmapFontFamily: input.fontFamily,
+  });
   return { font, texture };
 }
