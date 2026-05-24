@@ -1,5 +1,5 @@
 import { Container, Graphics } from 'pixi.js';
-import type { BaseNode } from '@repo/engine/nodes';
+import type { BaseNode, NodeComponents } from '@repo/engine/nodes';
 import type { EngineContext } from '../core/EnginePlugin';
 import { applyTransform, drawFills, drawStrokes, type PatternFillOptions } from './helpers';
 import { applyEffects } from './applyEffects';
@@ -10,6 +10,88 @@ const sharedPatternCache = new GradientPatternCache();
 /** Clear the shared gradient pattern texture cache. Call on engine destroy. */
 export function clearPatternCache(): void {
   sharedPatternCache.clear();
+}
+
+/**
+ * Component keys that do NOT, on their own, require a geometry
+ * re-tessellation:
+ *   - `transform` is handled specially (pure move/rotate skips geometry; a
+ *     resize is detected via the width/height comparison),
+ *   - `appearance` is opacity / visibility / blend mode — re-applied by
+ *     `applyTransform`, not a redraw,
+ *   - `effects` has its own dedicated rebuild phase.
+ * EVERY OTHER component key (fills, strokes, cornerRadius, cornerSmoothing,
+ * points, path, text, image, arrowheads, children/clip, …) forces a redraw.
+ * Using a deny-list rather than an allow-list keeps the skip safe-by-default:
+ * a newly-added visual component can never silently skip its rebuild.
+ */
+const NON_GEOMETRY_KEYS: ReadonlySet<keyof NodeComponents> = new Set([
+  'transform',
+  'appearance',
+  'effects',
+]);
+
+interface SizeWH {
+  readonly width: number;
+  readonly height: number;
+}
+
+export interface ShapeUpdateDecision {
+  /** Re-apply the container transform (position / rotation / opacity / visibility). */
+  readonly transform: boolean;
+  /** Re-tessellate the vector body (`redraw` → drawFills/drawStrokes). */
+  readonly geometry: boolean;
+  /** Rebuild filter-backed effects (drop/inner shadow silhouette, blur). */
+  readonly effects: boolean;
+}
+
+/**
+ * Pure decision: given the precise set of component keys that changed
+ * (`undefined` = full update — the node was structurally added/recreated or
+ * the caller has no precise info), plus the node's previous and next
+ * transform width/height, decide which of the three update phases must run.
+ *
+ * The headline optimization: a pure move/rotate touches only `'transform'`
+ * with UNCHANGED width/height → `geometry: false`, `effects: false`. The
+ * container is translated/rotated but the tessellated body and the effect
+ * filters are reused as-is. A resize touches `'transform'` AND changes w/h →
+ * geometry + effects rebuild (the silhouette depends on size). This works
+ * identically for committed graph changes and for presence overrides, because
+ * during a drag the effective node's w/h is constant and during a resize it
+ * changes every frame.
+ */
+export function decideShapeUpdate(
+  touched: ReadonlySet<keyof NodeComponents> | undefined,
+  prevWH: SizeWH,
+  nextWH: SizeWH,
+): ShapeUpdateDecision {
+  if (touched === undefined) {
+    return { transform: true, geometry: true, effects: true };
+  }
+
+  const sizeChanged = prevWH.width !== nextWH.width || prevWH.height !== nextWH.height;
+  const transformTouched = touched.has('transform');
+
+  const transform = transformTouched || touched.has('appearance');
+
+  // Any touched key outside the non-geometry set forces a redraw (fills,
+  // strokes, corner radius/smoothing, points, path, text, image, arrowheads,
+  // children/clip, …). A resize (transform touched AND size actually changed)
+  // also re-tessellates; a pure move/rotate (transform touched, size
+  // unchanged) does not.
+  let geometry = transformTouched && sizeChanged;
+  if (!geometry) {
+    for (const key of touched) {
+      if (!NON_GEOMETRY_KEYS.has(key)) {
+        geometry = true;
+        break;
+      }
+    }
+  }
+
+  const effects = touched.has('effects') || (transformTouched && sizeChanged);
+
+  return { transform, geometry, effects };
 }
 
 export abstract class BaseShape {
@@ -32,11 +114,24 @@ export abstract class BaseShape {
     this.applyNodeEffects();
   }
 
-  update(node: BaseNode): void {
+  /**
+   * Reconcile this shape to `node`. `touched` is the precise set of component
+   * keys that changed since the last update (from the engine's
+   * `getRecentTouchedComponents()` for committed changes, or a kind-derived set
+   * for presence overrides). When `undefined`, a full update runs (structural
+   * add / recreate). The decision of which phases run is delegated to the pure
+   * `decideShapeUpdate` so the skip logic is unit-testable without GL.
+   */
+  update(node: BaseNode, touched?: ReadonlySet<keyof NodeComponents>): void {
+    const prev = this.node.components.transform;
+    const prevWH = { width: prev.width, height: prev.height };
     this.node = node;
-    applyTransform(this.container, this.node);
-    this.onUpdate();
-    this.applyNodeEffects();
+    const next = this.node.components.transform;
+    const decision = decideShapeUpdate(touched, prevWH, { width: next.width, height: next.height });
+
+    if (decision.transform) applyTransform(this.container, this.node);
+    if (decision.geometry) this.onUpdate(decision);
+    if (decision.effects) this.applyNodeEffects();
   }
 
   destroy(): void {
@@ -62,7 +157,13 @@ export abstract class BaseShape {
   }
 
   protected onCreate(): void { this.redraw(); }
-  protected onUpdate(): void { this.redraw(); }
+  /**
+   * Geometry rebuild hook. Only invoked when `decideShapeUpdate` flags
+   * `geometry` (or on `init` via `onCreate`). `_decision` is forwarded for
+   * subclasses (e.g. FrameShape) that want to gate their auxiliary work; the
+   * base shape only needs to redraw.
+   */
+  protected onUpdate(_decision?: ShapeUpdateDecision): void { this.redraw(); }
   protected onDestroy(): void {}
 
   protected redraw(): void {

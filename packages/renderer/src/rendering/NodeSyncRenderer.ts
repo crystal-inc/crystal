@@ -1,13 +1,29 @@
 // packages/renderer/src/rendering/NodeSyncRenderer.ts
 import { Container, type Application } from 'pixi.js';
-import { hasComponent, type BaseNode } from '@repo/engine/nodes';
+import { hasComponent, type BaseNode, type NodeComponents } from '@repo/engine/nodes';
 import type { EngineContext } from '../core/EnginePlugin';
-import type { NodeTransformOverride } from '../core/PresenceProvider';
+import type { GestureKind, NodeTransformOverride } from '../core/PresenceProvider';
 import { BaseRenderer } from './RenderingLayer';
 import type { DirtyFlags } from '../types';
 import type { BaseShape } from '../shapes/BaseShape';
 import type { ShapeFactory } from '../shapes/ShapeFactory';
 import { getMergedChildEntries } from './helpers/mergedChildren';
+
+/**
+ * Build the precise `touched` component set for a node whose render view is
+ * driven by a presence override (a gesture in flight). Presence bypasses the
+ * SceneGraph, so these ids are absent from `DirtyFlags.nodeTouches` — we
+ * reconstruct what the gesture is mutating from its `kind`. Combined with the
+ * width/height comparison inside `BaseShape.update`, a `drag`/`rotate`
+ * (w/h unchanged frame-to-frame) becomes a transform-only update with no
+ * geometry re-tessellation, while `resize`/`scale` (w/h changes per frame)
+ * re-tessellate, and `corner-radius` always re-tessellates (its key is in the
+ * geometry set).
+ */
+function touchedForPresenceKind(kind: GestureKind): Set<keyof NodeComponents> {
+  if (kind === 'corner-radius') return new Set(['transform', 'cornerRadius']);
+  return new Set(['transform']);
+}
 
 /**
  * Shape containers take NO part in PixiJS's federated event system — all
@@ -95,7 +111,33 @@ export class NodeSyncRenderer extends BaseRenderer {
     }
 
     if (targeted.size > 0) {
-      this.syncTargeted(targeted);
+      // Resolve the precise `touched` set per id for `shape.update`:
+      //   - presence-overridden ids (active gesture): derived from the gesture
+      //     `kind` (presence bypasses the graph so they're absent from
+      //     `nodeTouches`). For an id that's BOTH presence-overridden AND
+      //     graph-dirty we prefer the presence kind — during a gesture the
+      //     graph generally isn't written (drag is the exception; it writes
+      //     ephemerally, but the resulting touch is also `{transform}` so the
+      //     two agree).
+      //   - prev-presence ids that just released (no longer in current
+      //     presence, no graph touch): transform-only revert to committed
+      //     state. w/h is unchanged so no re-tessellation.
+      //   - all other graph-dirty ids: `dirty.nodeTouches.get(id)` (undefined
+      //     for a structural add → full update).
+      const presenceTouched = localPresence ? touchedForPresenceKind(localPresence.kind) : undefined;
+      const presenceIds = new Set(currentIds);
+      const revertTouched: Set<keyof NodeComponents> = new Set(['transform']);
+      const resolveTouched = (id: string): ReadonlySet<keyof NodeComponents> | undefined => {
+        if (presenceTouched && presenceIds.has(id)) return presenceTouched;
+        const graphTouched = dirty.nodeTouches.get(id);
+        if (graphTouched) return graphTouched;
+        // Absent from the graph touch map. If this id was overridden last frame
+        // and just released, it's a transform-only revert; otherwise undefined
+        // (structural add / synthetic dirty → full update).
+        if (this.prevLocalPresenceIds.includes(id)) return revertTouched;
+        return undefined;
+      };
+      this.syncTargeted(targeted, resolveTouched);
     }
 
     this.prevLocalPresenceIds = currentIds;
@@ -211,7 +253,10 @@ export class NodeSyncRenderer extends BaseRenderer {
    *     correct parent/child nesting in one pass
    *   - node missing, shape exists → structural remove: destroy + unlink
    */
-  private syncTargeted(dirtyIds: Set<string>): void {
+  private syncTargeted(
+    dirtyIds: Set<string>,
+    resolveTouched: (id: string) => ReadonlySet<keyof NodeComponents> | undefined,
+  ): void {
     if (!this.activePageId) return;
     const group = this.pageGroups.get(this.activePageId);
     if (!group) return;
@@ -235,7 +280,7 @@ export class NodeSyncRenderer extends BaseRenderer {
         if (shape.container.parent !== expectedContainer) {
           expectedContainer.addChild(shape.container);
         }
-        shape.update(this.getEffectiveNodeForRender(node));
+        shape.update(this.getEffectiveNodeForRender(node), resolveTouched(id));
         continue;
       }
 
