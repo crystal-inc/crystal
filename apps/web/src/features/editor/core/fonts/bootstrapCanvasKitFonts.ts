@@ -81,7 +81,16 @@ export function bootstrapCanvasKitFonts(): Promise<void> {
     try {
       await Promise.all(
         FONTS.map(async (f) => {
-          const buf = await fetch(f.url).then((res) => res.arrayBuffer());
+          const res = await fetch(f.url);
+          // Mirror renderer DEFAULT_FETCHER — a 404/500 returns an HTML
+          // error page whose bytes Skia would otherwise hand to
+          // `MakeTypefaceFromData`, surfacing as a cryptic "returned null"
+          // error instead of the actual HTTP status. Throw with URL + status
+          // so the cause is visible in the console.
+          if (!res.ok) {
+            throw new Error(`Bundled font fetch failed: ${f.url} — HTTP ${res.status}`);
+          }
+          const buf = await res.arrayBuffer();
           await registerFont(f.family, buf, { weight: f.weight, italic: f.italic });
         }),
       );

@@ -482,9 +482,24 @@ export class TextShape extends BaseShape {
           // this subset's typeface — the returned glyph IDs are scoped to
           // it, and the atlas keys with `segment.entry.hash` so eviction
           // recovery re-rasterizes from the right binary.
+          //
+          // The override carries the EFFECTIVE `(weight, italic)` pair the
+          // rasterizer below will use — `run.fontWeight` for `wght` axis,
+          // `italic` derived from `run.fontStyle`. The shaper must see the
+          // SAME values or Skia's VF axis / synthetic-transform behavior
+          // would diverge between shape (glyph IDs + advances) and raster
+          // (atlas pixels), producing visible glyph-id/advance mismatches
+          // when a segment.entry resolved to a face whose registered
+          // (weight, italic) differs from what the run requested (CJK
+          // system fallback or CSS Fonts L4 weight-walk fallback).
           const shape = await shapeRunWithSkia(
             { ...run, text: segment.text },
-            { buffer: segment.entry.buffer, alias: segment.alias },
+            {
+              buffer: segment.entry.buffer,
+              alias: segment.alias,
+              weight: run.fontWeight,
+              italic,
+            },
           );
           if (myToken !== this.recomputeToken || this.destroyed) {
             for (const s of sprites) s.destroy();

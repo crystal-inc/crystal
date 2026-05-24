@@ -75,6 +75,11 @@ export interface FontManifest {
  *     range (no 900) — covers CSS Fonts L4 weight-walk fallback.
  *   - Georgia — STATIC, 400 + 700 + italic. Exercises the per-weight,
  *     per-style fetch path (4 binaries: 400, 400-italic, 700, 700-italic).
+ *     The URL points at the RFC 6761 `.invalid` TLD because no public CDN
+ *     serves Georgia (system font) — production hosts MUST swap the
+ *     template before relying on this family. Default fetcher attempts
+ *     against `.invalid` fail loudly at the DNS layer rather than silently
+ *     handing 404 HTML to Skia.
  *   - Source Sans 3 — variable, 200–900. Truncated weight range from the
  *     bottom (no 100).
  */
@@ -118,7 +123,7 @@ export const BUILTIN_SAMPLE_MANIFEST: FontManifest = {
       variable: false,
       // Static font — `{weight}` and `{style}` substituted at fetch time.
       // `style` resolves to either `'italic'` or `'normal'`.
-      urlTemplate: 'https://fonts.example.com/georgia/{weight}-{style}.woff2',
+      urlTemplate: 'https://fonts.example.invalid/georgia/{weight}-{style}.woff2',
       approxBytes: 90_000,
     },
     {
