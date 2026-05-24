@@ -39,7 +39,27 @@ import { cssToRgba } from '@repo/paint';
 // change; a finer step would re-rasterize more often.
 const LADDER_STEP = 1.25;
 const LADDER_LOG = Math.log(LADDER_STEP);
-const MAX_BUCKET_PX = 512;
+// Cap raised from 512 → 1024 so glyphs stay crisp at much higher zoom.
+//   - 16px font at 50× zoom: effective 800 → bucket 821 (clamped to 1024
+//     ceiling — actually returns the ladder rung 819, no clamp needed) →
+//     near-1:1 sampling instead of 1.56× upscale = visibly sharp.
+//   - 40px font at 25× zoom: effective 1000 → bucket near 1024 → sharp.
+//   - Above the cap (extreme heading × extreme zoom) we still upsample,
+//     but the threshold is doubled vs the previous 512 limit.
+//
+// Memory cost: ONE 1024-px RGBA tile is 1024² × 4 = 4 MB. A 2048×2048
+// atlas page fits 4 such tiles. With ATLAS_MAX_PAGES = 8, theoretical
+// upper bound is ~128 MB of GPU memory dedicated to extreme-zoom glyphs.
+// LRU eviction reclaims unused tiles after 600 frames so this only
+// stresses memory when many huge glyphs are on-screen simultaneously —
+// extremely unusual workload.
+//
+// A higher cap (e.g. 2048) would give one tile per entire atlas page,
+// blocking other glyphs at that zoom level. Architectural alternative for
+// truly unlimited zoom sharpness is SDF rasterization (Figma's WebGPU
+// approach) — out of scope here; the 1024 cap covers the realistic UX
+// range without a renderer rewrite.
+const MAX_BUCKET_PX = 1024;
 // Below ~8 px the CPU rasterizer has too few pixels per glyph for clean AA
 // — stems thin out and the result looks washed-out at extreme zoom-out.
 // Clamping at 8 keeps tile quality up; bilinear downsampling covers the
