@@ -9,6 +9,8 @@ export {
   getNodeWorldBounds,
   getNodeStrokeOutset,
   getNodeVisualBounds,
+  getEffectPadding,
+  getNodeRotatedVisualBounds,
   getUnionWorldBounds,
   marqueeOverlapsOutline,
 } from './bounds';

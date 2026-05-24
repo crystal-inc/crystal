@@ -1,6 +1,7 @@
 import type { Bounds } from './types';
 import type { SceneGraphLike } from "../scene/SceneGraphLike";
 import { getWorldTransform } from './worldTransform';
+import { getRotatedCornersWorld } from './transform';
 import { hasComponent, type BaseNode } from '../nodes';
 
 /**
@@ -107,6 +108,71 @@ export function getNodeVisualBounds(graph: SceneGraphLike, id: string): Bounds {
     y: y - outset,
     width: t.width + outset * 2,
     height: t.height + outset * 2,
+  };
+}
+
+/**
+ * Maximum number of world-units a node's visible effects extend OUTSIDE its
+ * geometry box. For each visible effect, the reach is
+ * `radius + (spread ?? 0) + max(|offset.x|, |offset.y|)` — the blur radius and
+ * spread grow the painted region symmetrically, and the offset shifts the
+ * shadow further in one direction. Returns the max across all visible effects,
+ * 0 if none. Padding is applied uniformly on all sides (a conservative AABB
+ * inflation), so a directional drop shadow still stays inside the box.
+ */
+export function getEffectPadding(node: BaseNode): number {
+  if (!hasComponent(node, 'effects')) return 0;
+  let max = 0;
+  for (const effect of node.components.effects.effects) {
+    if (!effect.visible) continue;
+    const offset = effect.offset;
+    const offsetReach = offset
+      ? Math.max(Math.abs(offset.x), Math.abs(offset.y))
+      : 0;
+    const reach = effect.radius + (effect.spread ?? 0) + offsetReach;
+    if (reach > max) max = reach;
+  }
+  return max;
+}
+
+/**
+ * Rotation-aware world-space AABB for a node, expanded by stroke outset and
+ * effect padding. Unlike `getNodeVisualBounds` (which returns the unrotated
+ * box), this rotates the node's own corners around its own center by the world
+ * rotation before taking the axis-aligned min/max — so a rotated node reports
+ * the box that actually encloses its painted extent.
+ *
+ * NOTE: world rotation here follows the existing `getWorldTransform` model,
+ * which sums ancestor rotations additively and does NOT rotate child positions
+ * by ancestor rotation (scaleX/scaleY are fixed at 1). A node under a rotated
+ * parent therefore has an AABB that diverges from true screen geometry — a
+ * pre-existing engine limitation. Matching it keeps this index in step with
+ * hit-testing and selection bounds.
+ */
+export function getNodeRotatedVisualBounds(
+  graph: SceneGraphLike,
+  id: string,
+): Bounds {
+  const node = graph.getNode(id);
+  if (!node) return { x: 0, y: 0, width: 0, height: 0 };
+  const t = node.components.transform;
+  const { x, y, rotation } = getWorldTransform(graph, id);
+
+  const corners = getRotatedCornersWorld(x, y, t.width, t.height, rotation);
+  let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+  for (const c of corners) {
+    minX = Math.min(minX, c.x);
+    minY = Math.min(minY, c.y);
+    maxX = Math.max(maxX, c.x);
+    maxY = Math.max(maxY, c.y);
+  }
+
+  const pad = getNodeStrokeOutset(node) + getEffectPadding(node);
+  return {
+    x: minX - pad,
+    y: minY - pad,
+    width: maxX - minX + pad * 2,
+    height: maxY - minY + pad * 2,
   };
 }
 
