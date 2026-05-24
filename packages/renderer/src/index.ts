@@ -102,9 +102,9 @@ export type { SdfGenRequest, SdfGenResponse } from './shapes/text/sdf/workerMess
 // hasn't loaded yet.
 export { fontFamilyWithFallback } from './shapes/text/fontString';
 // Narrowed export surface — only the font-registry symbols apps/web actually
-// uses are part of the public renderer API. Internal callers
-// (`skiaRunShape.ts`, `textShape.ts`) import from the deep path directly, so
-// nothing inside the package depends on the barrel for these.
+// uses are part of the public renderer API. Internal callers import from the
+// deep path directly, so nothing inside the package depends on the barrel
+// for these.
 export {
   registerFont,
   type RegisterFontOptions,
