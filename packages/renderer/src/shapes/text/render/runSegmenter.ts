@@ -20,6 +20,7 @@
  */
 import {
   getCoveringFont,
+  getCoveringSystemFallback,
   isCodepointCovered,
   type RegisteredFont,
 } from '../canvaskit/fontRegistry';
@@ -83,22 +84,29 @@ export function segmentRunBySubset(
   for (const char of text) {
     const codepoint = char.codePointAt(0);
     if (codepoint === undefined) continue;
-    const entry = getCoveringFont(family, weight, italic, codepoint);
+    let entry = getCoveringFont(family, weight, italic, codepoint);
     if (!entry) {
       // No entry at all for the family. Bail with whatever segments we've
       // built so far so the caller's missing-font path still triggers.
       return segments;
     }
-    // Trigger lazy-fetch callback when no registered subset's unicodeRanges
-    // cover the codepoint. `isCodepointCovered` only returns true when a
-    // subset has explicitly claimed coverage — a true canonical entry
-    // (no unicodeRanges, e.g. the bundled Inter Variable TTF) doesn't
-    // count, because we can't tell what it actually has glyphs for
-    // without probing. False positives in that case are tolerable: the
-    // atlas service dedupes per (family, weight, italic, codepoint) and
-    // the loader's lazy fetch is a no-op when no cached subset covers.
-    if (onUncovered && !isCodepointCovered(family, weight, italic, codepoint)) {
-      onUncovered(family, weight, italic, codepoint);
+    // When the picked font doesn't cover the codepoint (segmenter returned
+    // its canonical fallback because no subset matched), check the global
+    // system-fallback chain — Noto Sans JP / SC / KR cover CJK; Noto Arabic
+    // / Hebrew cover RTL scripts. The fallback typeface gets its own atlas
+    // entries via its own buffer hash, so atlas-keying stays correct.
+    const inPickedFontCoverage = isCodepointCovered(family, weight, italic, codepoint);
+    if (!inPickedFontCoverage) {
+      const fallback = getCoveringSystemFallback(codepoint);
+      if (fallback) {
+        entry = fallback;
+      } else if (onUncovered) {
+        // Neither the picked font nor any registered system fallback covers
+        // this codepoint. Trigger lazy-fetch — atlas service decides
+        // whether to ask the loader for a per-font subset (Cyrillic-on-
+        // Inter style) or to kick off a system-fallback fetch (CJK fonts).
+        onUncovered(family, weight, italic, codepoint);
+      }
     }
     if (current && current.entry === entry) {
       // Same typeface as previous codepoint — extend the current segment.

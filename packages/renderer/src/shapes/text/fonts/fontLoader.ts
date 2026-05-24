@@ -26,6 +26,7 @@
  */
 import { registerFont } from '../canvaskit/fontRegistry';
 import type { FontManifest, FontManifestEntry } from './manifest';
+import { classifyCodepointForCjkFallback } from './codepointRanges';
 
 export type FontLoadState = 'idle' | 'loading' | 'loaded' | 'failed';
 
@@ -55,6 +56,30 @@ export interface FontLoader {
     italic: boolean,
     codepoint: number,
   ): Promise<void>;
+  /**
+   * Lazy-load a system fallback font whose CJK / RTL / etc. subset covers
+   * `codepoint`. Routes to a dedicated fallback-only manifest entry that
+   * the production app registers via `setFallbackManifest`. No-op when:
+   *   - No fallback manifest has been registered
+   *   - The codepoint isn't classified for fallback routing
+   *   - The covering fallback is already loaded for this codepoint
+   *
+   * On resolve, the matching subset is registered in the
+   * `systemFallbacks` chain so `getCoveringSystemFallback(codepoint)`
+   * returns it for subsequent shapes.
+   */
+  ensureSystemFallbackForCodepoint(codepoint: number): Promise<void>;
+  /**
+   * Register a host-provided manifest of system-fallback families (Noto
+   * Sans JP / SC / KR, etc.). Apps call this once at boot AFTER
+   * `createFontLoader` so the lazy-fetch path knows which families to
+   * pull from for CJK / RTL codepoints.
+   *
+   * Separate from the picker manifest because fallback families MUST NOT
+   * appear in the user-facing font picker — they're invisible
+   * always-available fallbacks (Figma's model).
+   */
+  setFallbackManifest(manifest: FontManifest): void;
   /**
    * Pre-warm every (weight, italic) combination known for `family`. Used by
    * the document pre-scan to fan out parallel fetches for everything the
@@ -335,6 +360,42 @@ export function createFontLoader(opts: FontLoaderOptions): FontLoader {
   }
   const deferredSubsets = new Map<string, DeferredSubsetCache>();
 
+  // ---------- system-fallback (CJK / RTL) state ----------
+
+  /**
+   * Host-installed fallback manifest. Lookups index family by CJK script
+   * (jp/sc/kr). Set via `setFallbackManifest`; unused (no-op fallback
+   * path) when never set.
+   */
+  let fallbackManifest: FontManifest | null = null;
+  /**
+   * Per-script CSS cache, mirroring `deferredSubsets`. Set on first CJK
+   * codepoint encountered for that script; subsequent codepoints for the
+   * same script reuse the parsed subset list.
+   */
+  interface FallbackCache {
+    subsets: ParsedSubset[];
+    loadedLabels: Set<string>;
+    inFlightLabels: Map<string, Promise<void>>;
+  }
+  const fallbackCaches = new Map<string, FallbackCache>();
+  const fallbackCssInFlight = new Map<string, Promise<void>>();
+
+  /** Map CJK script to the family we expect in `fallbackManifest`. */
+  function fallbackFamilyForScript(script: 'jp' | 'kr' | 'cjk'): string | null {
+    if (!fallbackManifest) return null;
+    // Convention: manifest entries are named `'Noto Sans JP' | 'Noto Sans SC' | 'Noto Sans KR'`.
+    // 'cjk' (generic Han ideographs without locale context) routes to SC by default —
+    // SC has the broadest Han coverage so it's the safe pick for ambiguous Han codepoints.
+    const target =
+      script === 'jp'
+        ? 'Noto Sans JP'
+        : script === 'kr'
+          ? 'Noto Sans KR'
+          : 'Noto Sans SC';
+    return fallbackManifest.entries.find((e) => e.family === target) ? target : null;
+  }
+
   const listeners = new Set<(family: string, weight: number, italic: boolean) => void>();
   let destroyed = false;
 
@@ -611,6 +672,114 @@ export function createFontLoader(opts: FontLoaderOptions): FontLoader {
     }
   }
 
+  /**
+   * Lazy-fetch the system-fallback subset whose `unicode-range` covers
+   * `codepoint`. Routes through `classifyCodepointForCjkFallback` to pick
+   * the right Noto family (Sans JP / SC / KR), fetches its CSS once,
+   * caches parsed subsets, then fetches + registers the matching subset
+   * binary as a system fallback.
+   *
+   * No-op when:
+   *   - No fallback manifest registered (host hasn't called
+   *     `setFallbackManifest`)
+   *   - Codepoint isn't classified for CJK fallback (Latin / Cyrillic /
+   *     Greek / Vietnamese etc. handled by the per-font subset path)
+   *   - Matching family isn't in the fallback manifest
+   *   - Covering subset already loaded
+   *
+   * Subsequent encounters of the same codepoint hit the loaded subset's
+   * `systemFallbacks` entry via `getCoveringSystemFallback` — no re-fetch.
+   */
+  async function ensureSystemFallbackForCodepoint(codepoint: number): Promise<void> {
+    if (destroyed || !fallbackManifest) return;
+    const script = classifyCodepointForCjkFallback(codepoint);
+    if (!script) return;
+    const targetFamily = fallbackFamilyForScript(script);
+    if (!targetFamily) return;
+    const entry = fallbackManifest.entries.find((e) => e.family === targetFamily);
+    if (!entry) return;
+
+    // Per-script CSS cache. Use the family name as the key — one shared
+    // parse across all weights/italics for now (fallback fonts ship as
+    // single-weight in this manifest; weight expansion is follow-up).
+    const cacheKey = targetFamily;
+    let cache = fallbackCaches.get(cacheKey);
+    if (!cache) {
+      // Fetch the CSS once for this family; coalesce concurrent calls.
+      let pendingCss = fallbackCssInFlight.get(cacheKey);
+      if (!pendingCss) {
+        pendingCss = (async () => {
+          try {
+            const cssUrl = urlFor(entry, DEFAULT_WEIGHT, false);
+            const css = await textFetcher(cssUrl);
+            const parsedSubsets = extractAllSubsets(css);
+            if (parsedSubsets.length === 0) {
+              throw new Error(`Fallback CSS at ${cssUrl} contained no @font-face blocks`);
+            }
+            fallbackCaches.set(cacheKey, {
+              subsets: parsedSubsets,
+              loadedLabels: new Set<string>(),
+              inFlightLabels: new Map<string, Promise<void>>(),
+            });
+          } finally {
+            fallbackCssInFlight.delete(cacheKey);
+          }
+        })();
+        fallbackCssInFlight.set(cacheKey, pendingCss);
+      }
+      await pendingCss;
+      cache = fallbackCaches.get(cacheKey);
+      if (!cache) return;
+    }
+
+    // Find a subset whose unicode-range covers the codepoint.
+    let covering: ParsedSubset | null = null;
+    for (const subset of cache.subsets) {
+      if (cache.loadedLabels.has(subset.subsetLabel)) continue;
+      const ranges = parseUnicodeRange(subset.unicodeRange);
+      if (rangesCover(ranges, codepoint)) {
+        covering = subset;
+        break;
+      }
+    }
+    if (!covering) return;
+    const subset = covering;
+
+    const inFlightPromise = cache.inFlightLabels.get(subset.subsetLabel);
+    if (inFlightPromise) return inFlightPromise;
+
+    const work = (async () => {
+      try {
+        const buffer = await fetcher(subset.url);
+        if (destroyed) return;
+        await registerFont(targetFamily, buffer, {
+          weight: DEFAULT_WEIGHT,
+          italic: false,
+          subsetTag: subset.subsetLabel,
+          unicodeRange: subset.unicodeRange,
+          isSystemFallback: true,
+        });
+        cache.loadedLabels.add(subset.subsetLabel);
+        // Notify with the fallback family name — the renderer's
+        // markAll-on-font-load triggers a re-recompute that will now find
+        // the fallback via `getCoveringSystemFallback`.
+        notify(targetFamily, DEFAULT_WEIGHT, false);
+      } finally {
+        cache.inFlightLabels.delete(subset.subsetLabel);
+      }
+    })();
+    cache.inFlightLabels.set(subset.subsetLabel, work);
+    return work;
+  }
+
+  function setFallbackManifest(manifest: FontManifest): void {
+    fallbackManifest = manifest;
+    // Drop any cached parses from a prior manifest so a re-set with
+    // different URLs doesn't serve stale subsets.
+    fallbackCaches.clear();
+    fallbackCssInFlight.clear();
+  }
+
   async function preloadFamily(family: string): Promise<void> {
     if (destroyed) return;
     const entry = manifestByFamily.get(family);
@@ -655,6 +824,8 @@ export function createFontLoader(opts: FontLoaderOptions): FontLoader {
   return {
     ensureFontLoaded,
     ensureSubsetForCodepoint,
+    ensureSystemFallbackForCodepoint,
+    setFallbackManifest,
     preloadFamily,
     getLoadState: getState,
     onFontLoaded,

@@ -276,6 +276,17 @@ export class TextAtlasService implements EngineSystem {
     const key = `${family}|${weight}|${italic ? 'italic' : 'normal'}|cp:${codepoint}`;
     if (this.requestedFonts.has(key)) return;
     this.requestedFonts.add(key);
+    // Two parallel paths. Both no-op fast when not applicable:
+    //   1) per-font subset fetch — covers Cyrillic / Greek / Vietnamese /
+    //      Thai et al. by extending the picked font's coverage (the loader
+    //      checks if the family's CSS declares a covering subset).
+    //   2) system fallback fetch — covers CJK by registering an invisible
+    //      Noto Sans JP / SC / KR typeface scoped to this codepoint. The
+    //      loader's `classifyCodepointForCjkFallback` decides script
+    //      routing; no-ops when no fallback manifest is installed or the
+    //      codepoint isn't CJK.
+    // Whichever resolves first triggers the engine markAll → recompute
+    // retry path; the other returns no-op if it didn't have work to do.
     void this.fontLoader
       .ensureSubsetForCodepoint(family, weight, italic, codepoint)
       .catch((err) => {
@@ -284,6 +295,12 @@ export class TextAtlasService implements EngineSystem {
           err,
         );
       });
+    void this.fontLoader.ensureSystemFallbackForCodepoint(codepoint).catch((err) => {
+      console.warn(
+        `[TextAtlasService] system-fallback fetch failed for codepoint U+${codepoint.toString(16).toUpperCase()}`,
+        err,
+      );
+    });
   }
 
   /**
