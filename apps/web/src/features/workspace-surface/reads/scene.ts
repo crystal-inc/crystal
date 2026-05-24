@@ -1,6 +1,8 @@
 import type { WorkspaceDoc } from '@repo/workspace';
-import type { BaseNode, NodeId } from '@repo/engine/nodes';
+import { hasComponent, type BaseNode, type NodeId } from '@repo/engine/nodes';
+import type { Bounds } from '@repo/engine/geometry';
 import type { SceneSnapshot } from '@repo/workspace/surface';
+import { getMeasuredSize } from '@/features/editor/core/engine/renderedSize';
 
 export function createSceneReads(doc: WorkspaceDoc) {
   const getPage = () => doc.getPages()[0]!;
@@ -35,6 +37,24 @@ export function createSceneReads(doc: WorkspaceDoc) {
 
     async getAncestors(nodeId: NodeId): Promise<BaseNode[]> {
       return getPage().sceneGraph.getAncestors(nodeId);
+    },
+
+    async getRenderedBounds(nodeId: NodeId): Promise<Bounds | null> {
+      const node = getPage().sceneGraph.getNode(nodeId);
+      if (!node) return null;
+      const { x, y, width, height } = node.components.transform;
+      // Only fixed-box text can hide overflow behind its pinned transform;
+      // every other node (and auto-resizing text, whose transform already
+      // tracks content) renders at its transform size. So only consult the
+      // renderer's measured size for fixed text, and fall back to the
+      // transform when no renderer is mounted (headless) or it reports none.
+      if (hasComponent(node, 'text') && node.components.text.autoResize === 'fixed') {
+        const measured = getMeasuredSize(nodeId);
+        if (measured) {
+          return { x, y, width: measured.width, height: measured.height };
+        }
+      }
+      return { x, y, width, height };
     },
   };
 }
