@@ -5,6 +5,7 @@ import { PrimaryPropertiesPanel } from './PropertiesPanel';
 import { PrimaryToolbar } from './Toolbar';
 import { useBootstrapWorkspace } from '@/features/editor/core/workspace/useBootstrapWorkspace';
 import { WorkspaceDocProvider } from '@/features/editor/core/workspace/WorkspaceDocContext';
+import { useDisableBrowserZoom } from '@/features/editor/core/hooks';
 import { useNavigation } from '@/app/router';
 import { ModeSwitcher } from '@/features/variables/mode-switcher/components/ModeSwitcher';
 import { VariableManager } from '@/features/variables/manager/components/VariableManager';
@@ -18,6 +19,7 @@ interface PrimaryLayoutProps {
 }
 
 export function PrimaryLayout({ workspaceId }: PrimaryLayoutProps) {
+  useDisableBrowserZoom();
   const boot = useBootstrapWorkspace(workspaceId);
   const { navigate } = useNavigation();
 
