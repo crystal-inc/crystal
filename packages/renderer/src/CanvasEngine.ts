@@ -26,6 +26,14 @@ export class CanvasEngine {
   private container: HTMLDivElement | null = null;
   private destroyed = false;
   private needsStageRender = false;
+  /** Timestamp of the previous frame; null until the first frame runs. */
+  private lastFrameTime: number | null = null;
+  /**
+   * Set when a plugin calls requestAnimation() during a frame; consumed (reset)
+   * by shouldKeepAnimating() once per frame. When no plugin re-requests, idle
+   * frames stay cheap — no continuous repaint.
+   */
+  private wantsAnimation = false;
 
   readonly systems = new SystemLayer();
   readonly interactions = new InteractionLayer();
@@ -103,6 +111,7 @@ export class CanvasEngine {
       dirtyTracker: this.dirtyTracker,
       getPlugin: <T>(name: string) => this.plugins.get(name) as T | undefined,
       requestRender: () => { this.needsStageRender = true; },
+      requestAnimation: () => { this.requestAnimation(); },
       textEditing: null,
       worldTransformCache,
       localScene,
@@ -179,17 +188,66 @@ export class CanvasEngine {
 
   private tick = (): void => {
     this.rafId = requestAnimationFrame(this.tick);
-    this.renderFrame();
+    this.renderFrame(performance.now());
   };
 
   /**
-   * One pass of the per-frame work — polling dirty state, updating systems,
-   * running renderers, and submitting the stage to the GPU. Extracted from
-   * tick() so the ResizeObserver can drive a synchronous render in the same
-   * event-loop iteration as the resize (avoids the blank-canvas flicker).
+   * Compute the milliseconds elapsed since the previous frame. Returns 0 on
+   * the very first frame (no prior timestamp), then the delta thereafter.
+   * Exposed for testing the deltaMs math without driving a full rAF loop.
    */
-  private renderFrame(): void {
+  computeFrameDelta(now: number): number {
+    const delta = this.lastFrameTime === null ? 0 : now - this.lastFrameTime;
+    this.lastFrameTime = now;
+    return delta;
+  }
+
+  /**
+   * Dispatch tick(deltaMs) to every registered plugin (across all three
+   * layers) that defines it. Plugins without a tick method are skipped.
+   * Exposed for testing the dispatch + keep-animating path without a real
+   * PixiJS Application.
+   */
+  tickPlugins(deltaMs: number): void {
+    for (const layer of [this.systems, this.interactions, this.rendering]) {
+      for (const plugin of layer.getPlugins()) {
+        plugin.tick?.(deltaMs);
+      }
+    }
+  }
+
+  /** Plugins call this from tick() to keep the loop rendering while animating. */
+  requestAnimation(): void {
+    this.wantsAnimation = true;
+  }
+
+  /**
+   * Returns whether the loop should render the next frame even on an idle
+   * scene, and CONSUMES the flag (resets it) so a single requestAnimation()
+   * keeps exactly one extra frame alive. Animating plugins re-request every
+   * frame; when none does, this returns false and idle frames stay cheap.
+   */
+  shouldKeepAnimating(): boolean {
+    const wants = this.wantsAnimation;
+    this.wantsAnimation = false;
+    return wants;
+  }
+
+  /**
+   * One pass of the per-frame work — polling dirty state, updating systems,
+   * running renderers, ticking plugins, and submitting the stage to the GPU.
+   * Extracted from tick() so the ResizeObserver can drive a synchronous render
+   * in the same event-loop iteration as the resize (avoids the blank-canvas
+   * flicker).
+   */
+  private renderFrame(now: number = performance.now()): void {
     if (!this.app || !this.dirtyTracker || !this.context) return;
+
+    const deltaMs = this.computeFrameDelta(now);
+
+    // An animating plugin asked us to render this frame on the previous tick;
+    // consume the request so the GPU submit below runs even on an idle scene.
+    const keepAnimating = this.shouldKeepAnimating();
 
     this.dirtyTracker.poll();
     const dirty = this.dirtyTracker.flush();
@@ -209,7 +267,12 @@ export class CanvasEngine {
       this.needsStageRender = true;
     }
 
-    if (this.needsStageRender) {
+    // Plugin per-frame timers run after the scene render. A plugin that wants
+    // continuous animation re-arms wantsAnimation here, which keeps the next
+    // frame's GPU submit alive even with an empty dirty set.
+    this.tickPlugins(deltaMs);
+
+    if (this.needsStageRender || keepAnimating) {
       this.needsStageRender = false;
       try {
         this.app.renderer.render(this.app.stage);

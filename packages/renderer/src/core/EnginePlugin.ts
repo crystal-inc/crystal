@@ -13,6 +13,14 @@ export interface Disposable {
 export interface EnginePlugin extends Disposable {
   readonly name: string;
   init(context: EngineContext): void;
+  /**
+   * Optional per-frame timer. Called once per rAF frame AFTER render(dirty),
+   * with the milliseconds elapsed since the previous frame (0 on the very
+   * first frame). Renders are state-driven and skip idle frames, so a plugin
+   * that needs continuous animation (e.g. caret blink, shimmer) must call
+   * `ctx.requestAnimation()` from here every frame to keep the loop warm.
+   */
+  tick?(deltaMs: number): void;
 }
 
 /**
@@ -41,6 +49,13 @@ export interface EngineContext {
   dirtyTracker: { flush(): DirtyFlags; markAll(): void; markNode(id: string): void };
   getPlugin<T>(name: string): T | undefined;
   requestRender: () => void;
+  /**
+   * Request the rAF loop run the next frame even when the scene is otherwise
+   * idle (dirty.isEmpty). Animating plugins call this from `tick(deltaMs)`
+   * every frame while active; the flag is consumed once per frame so when no
+   * plugin re-requests, idle frames stay as cheap as before (no busy-spin).
+   */
+  requestAnimation: () => void;
   textEditing: TextEditingShim | null;
   worldTransformCache: WorldTransformCache;
   /**
