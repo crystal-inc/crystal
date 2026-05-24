@@ -151,6 +151,7 @@ function setup(selectedIds: string[]): Setup {
 const DIRTY_SELECTION = {
   isEmpty: false,
   nodes: new Set<string>(),
+  nodeTouches: new Map(),
   viewport: false,
   selection: true,
   background: false,

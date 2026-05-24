@@ -1,5 +1,6 @@
 // packages/renderer/src/core/DirtyTracker.ts
 import type { Application } from 'pixi.js';
+import type { NodeComponents } from '@repo/engine/nodes';
 import type { CanvasStateProvider, DirtyFlags } from '../types';
 import type { GesturePresence, PresenceProvider } from './PresenceProvider';
 
@@ -15,6 +16,13 @@ function setsEqual<T>(a: Set<T>, b: Set<T>): boolean {
 
 export class DirtyTracker {
   private _nodes = new Set<string>();
+  /**
+   * Accumulates the engine's per-node touched component keys across polls,
+   * unioned until the next `flush()`. Mirrors `_nodes` but only carries
+   * precise incremental edits ('touched' op); structurally added/recreated
+   * nodes are absent (= full update). Drained into `DirtyFlags.nodeTouches`.
+   */
+  private _nodeTouches = new Map<string, Set<keyof NodeComponents>>();
   private _viewport = false;
   private _selection = false;
   private _background = false;
@@ -67,10 +75,28 @@ export class DirtyTracker {
       this._nodes.add(ALL_SENTINEL);
       this.lastGraph = graph;
       this.lastSceneVersion = graph.getVersion();
+      // Drain BOTH accumulators on the new graph so stale touched keys don't
+      // leak into the next poll. (Draining ids alone clears the engine's
+      // touched accumulator as a side effect, but call the touched getter too
+      // for symmetry / future-proofing, and crucially DON'T merge it into
+      // `_nodeTouches` — `__all__` is always a full resync.)
+      graph.getRecentTouchedComponents(); // discard stale touched (not merged)
       graph.getRecentChangedNodeIds(); // drain stale changes
     } else {
       const v = graph.getVersion();
       if (v !== this.lastSceneVersion) {
+        // ORDER MATTERS: `getRecentChangedNodeIds()` clears the engine's
+        // touched accumulator as a side effect, so the touched getter MUST be
+        // called FIRST or it returns empty (see SceneGraph JSDoc).
+        const touched = graph.getRecentTouchedComponents();
+        for (const [id, keys] of touched) {
+          let acc = this._nodeTouches.get(id);
+          if (!acc) {
+            acc = new Set<keyof NodeComponents>();
+            this._nodeTouches.set(id, acc);
+          }
+          for (const k of keys) acc.add(k);
+        }
         const changed = graph.getRecentChangedNodeIds();
         for (const id of changed) {
           this._nodes.add(id);
@@ -177,9 +203,16 @@ export class DirtyTracker {
 
   flush(): DirtyFlags {
     const nodes = new Set(this._nodes);
+    // `__all__` is always a full resync — never carry precise per-node touches
+    // alongside it (the consumer would otherwise narrow a node that needs a
+    // full rebuild). Copy the accumulator into a fresh map otherwise.
+    const nodeTouches = nodes.has(ALL_SENTINEL)
+      ? new Map<string, Set<keyof NodeComponents>>()
+      : new Map(Array.from(this._nodeTouches, ([id, keys]) => [id, new Set(keys)]));
     const flags: DirtyFlags = {
       isEmpty: nodes.size === 0 && !this._viewport && !this._selection && !this._background && !this._cursor && !this._editing && !this._variables && !this._presence,
       nodes,
+      nodeTouches,
       viewport: this._viewport,
       selection: this._selection,
       background: this._background,
@@ -189,6 +222,7 @@ export class DirtyTracker {
       presence: this._presence,
     };
     this._nodes.clear();
+    this._nodeTouches.clear();
     this._viewport = false;
     this._selection = false;
     this._background = false;

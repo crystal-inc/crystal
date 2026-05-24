@@ -6,7 +6,7 @@ import type { CanvasStateProvider } from '../../src/types';
 function mockProvider(overrides: Partial<CanvasStateProvider> = {}): CanvasStateProvider {
   return {
     getScene: () => ({ nodes: new Map(), rootIds: [] }),
-    getGraph: () => ({ getVersion: () => 0, getRecentChangedNodeIds: () => new Set<string>() }) as any,
+    getGraph: () => ({ getVersion: () => 0, getRecentChangedNodeIds: () => new Set<string>(), getRecentTouchedComponents: () => new Map() }) as any,
     getSelection: () => ({ selectedIds: new Set(), hoveredId: null, dropTargetFrameId: null }),
     getViewport: () => ({ x: 0, y: 0, scale: 1 }),
     getActiveTool: () => ({ activeTool: 'move', activeSubTool: 'move' } satisfies ReturnType<CanvasStateProvider['getActiveTool']>),
@@ -76,6 +76,7 @@ describe('DirtyTracker', () => {
           changedIds.clear();
           return result;
         },
+        getRecentTouchedComponents: () => new Map(),
       }) as any,
     });
     const dt = new DirtyTracker(provider);
@@ -167,6 +168,7 @@ describe('DirtyTracker', () => {
         changedIds.clear();
         return result;
       },
+      getRecentTouchedComponents: () => new Map(),
     };
 
     const provider = mockProvider({ getGraph: () => graph as any });
@@ -196,6 +198,7 @@ describe('DirtyTracker', () => {
           changedIds.clear();
           return result;
         },
+        getRecentTouchedComponents: () => new Map(),
       }) as any,
     });
 
@@ -207,5 +210,111 @@ describe('DirtyTracker', () => {
     const flags = dt.flush();
 
     expect(flags.nodes.has('__all__')).toBe(true);
+  });
+
+  it('populates nodeTouches from the engine, draining touched BEFORE ids', () => {
+    let version = 0;
+    const changedIds = new Set<string>();
+    const touched = new Map<string, Set<string>>();
+    const callOrder: string[] = [];
+
+    // Stable graph reference (avoid the page-switch __all__ path). The touched
+    // getter records its call order; the ids getter clears `touched` to mirror
+    // the engine's lockstep side effect. If DirtyTracker called ids first,
+    // the touched map would already be empty by the time it reads it.
+    const graph = {
+      getVersion: () => version,
+      getRecentTouchedComponents: () => {
+        callOrder.push('touched');
+        const out = new Map(touched);
+        touched.clear();
+        return out;
+      },
+      getRecentChangedNodeIds: () => {
+        callOrder.push('ids');
+        const out = new Set(changedIds);
+        changedIds.clear();
+        // Engine side effect: draining ids clears the touched accumulator.
+        touched.clear();
+        return out;
+      },
+    };
+    const provider = mockProvider({ getGraph: () => graph as any });
+
+    const dt = new DirtyTracker(provider);
+    dt.flush();
+
+    version = 1;
+    changedIds.add('node_1');
+    touched.set('node_1', new Set(['transform']));
+    dt.poll();
+    const flags = dt.flush();
+
+    expect(callOrder).toEqual(['touched', 'ids']);
+    expect(flags.nodes.has('node_1')).toBe(true);
+    expect(flags.nodeTouches.get('node_1')).toEqual(new Set(['transform']));
+  });
+
+  it('unions nodeTouches across multiple polls before a flush', () => {
+    let version = 0;
+    const changedIds = new Set<string>();
+    const touched = new Map<string, Set<string>>();
+    const graph = {
+      getVersion: () => version,
+      getRecentTouchedComponents: () => {
+        const out = new Map(touched);
+        touched.clear();
+        return out;
+      },
+      getRecentChangedNodeIds: () => {
+        const out = new Set(changedIds);
+        changedIds.clear();
+        touched.clear();
+        return out;
+      },
+    };
+    const provider = mockProvider({ getGraph: () => graph as any });
+
+    const dt = new DirtyTracker(provider);
+    dt.flush();
+
+    version = 1;
+    changedIds.add('node_1');
+    touched.set('node_1', new Set(['transform']));
+    dt.poll();
+
+    version = 2;
+    changedIds.add('node_1');
+    touched.set('node_1', new Set(['fills']));
+    dt.poll();
+
+    const flags = dt.flush();
+    expect(flags.nodeTouches.get('node_1')).toEqual(new Set(['transform', 'fills']));
+  });
+
+  it('does not populate nodeTouches for the __all__ sentinel (page switch)', () => {
+    // Page switch = fresh graph reference → __all__. Even if the new graph's
+    // touched getter would return entries, the page-switch path discards them
+    // and __all__ stays a full resync.
+    let graphRef = {
+      getVersion: () => 1,
+      getRecentTouchedComponents: () => new Map([['node_1', new Set(['transform'])]]),
+      getRecentChangedNodeIds: () => new Set<string>(),
+    };
+    const provider = mockProvider({ getGraph: () => graphRef as any });
+    const dt = new DirtyTracker(provider);
+    dt.flush();
+
+    // Swap the graph reference to trigger the page-switch branch.
+    graphRef = {
+      getVersion: () => 2,
+      getRecentTouchedComponents: () => new Map([['node_2', new Set(['fills'])]]),
+      getRecentChangedNodeIds: () => new Set<string>(),
+    };
+    dt.poll();
+    const flags = dt.flush();
+
+    expect(flags.nodes.has('__all__')).toBe(true);
+    expect(flags.nodeTouches.size).toBe(0);
   });
 });
