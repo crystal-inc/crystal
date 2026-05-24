@@ -26,6 +26,14 @@ vi.mock('@/features/editor/core/fonts/bootstrapMsdfFonts', () => ({
   bootstrapMsdfFonts: bootstrapMsdfFontsMock,
 }));
 
+// Stub the SDF prewarm host — its real implementation calls `new Worker(...)`
+// which is undefined in vitest's node environment for this unit project.
+// The wiring itself is exercised by sdfPrewarmHost's own tests; here we only
+// care that bootstrapCanvasKitFonts kicks off the MSDF chain correctly.
+vi.mock('@/features/editor/core/fonts/sdfPrewarmHost', () => ({
+  initSdfPrewarmHost: vi.fn(),
+}));
+
 // Stub `fetch` for the bundled font URLs — the bootstrap fetches each TTF
 // then hands the ArrayBuffer to the mocked `registerFont`.
 global.fetch = vi.fn(() =>
