@@ -212,7 +212,7 @@ export class CanvasEngine {
 
     if (!dirty.isEmpty) {
       try {
-        this.systems.update();
+        this.systems.update(dirty);
         this.rendering.render(dirty);
       } catch (err) {
         // If sync/render pipeline threw (e.g. PixiJS TexturePool crash during

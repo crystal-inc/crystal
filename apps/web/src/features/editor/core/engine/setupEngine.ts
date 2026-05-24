@@ -25,6 +25,7 @@ import {
   ComponentSetResizer,
   AutoLayoutSystem,
   TextAutoResizeSystem,
+  SpatialIndexSystem,
   ShapeFactory,
   RectShape,
   EllipseShape,
@@ -42,6 +43,9 @@ export function createEngine(): CanvasEngine {
   const engine = new CanvasEngine();
 
   // Systems
+  // SpatialIndexSystem must run first so the index is current when any
+  // downstream culling / hit-test consumer queries it this frame.
+  engine.systems.register(new SpatialIndexSystem());
   engine.systems.register(new ViewportManager());
   engine.systems.register(new CursorManager());
   engine.systems.register(new AutoLayoutSystem());
