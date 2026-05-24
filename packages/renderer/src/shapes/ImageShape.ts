@@ -2,6 +2,7 @@ import { Graphics } from 'pixi.js';
 import type { BaseNode } from '@repo/engine/nodes';
 import type { EngineContext } from '../core/EnginePlugin';
 import { BaseShape } from './BaseShape';
+import { refreshEffectCacheTexture } from './applyEffects';
 import { drawRoundedRect, insetRadii } from './helpers';
 import { ImageLoader } from '../traits/ImageLoader';
 
@@ -10,9 +11,17 @@ export class ImageShape extends BaseShape {
 
   constructor(node: BaseNode, context: EngineContext) {
     super(node, context);
-    this.imageLoader = new ImageLoader(this.container, this.graphics, () =>
-      this.context.requestRender(),
-    );
+    this.imageLoader = new ImageLoader(this.container, this.graphics, () => {
+      // The texture (or error state) resolved asynchronously, after onCreate.
+      // If this leaf is cached as a texture (it has effects, e.g. a drop
+      // shadow), the cache was baked from the PLACEHOLDER before the sprite
+      // existed — re-bake it so the loaded photo actually shows. This is the
+      // race behind "images sometimes render, sometimes not": whether the
+      // texture arrived before or after cacheAsTexture ran. No-op when the
+      // container isn't cached. Then wake the render-on-demand loop to paint.
+      refreshEffectCacheTexture(this.container);
+      this.context.requestRender();
+    });
   }
 
   protected onCreate(): void {
