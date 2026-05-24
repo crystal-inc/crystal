@@ -198,6 +198,12 @@ export class CanvasEngine {
     // are the remaining push paths — they wake directly. A markAll fired DURING
     // a frame (LOD step, error recovery) is caught by hasPending() keeping the
     // loop alive into the next frame.
+    //
+    // NOTE: the LocalScene preview overlay is NOT polled by the DirtyTracker —
+    // it must be waked externally. apps/web does this in useCanvasEngine via
+    // `localScene.subscribe(() => engine.markDirty())`; a renderer-only consumer
+    // that drives the LocalScene must replicate that wiring or overlay edits
+    // won't trigger a frame.
     const wake = () => {
       this.scheduler.invalidate();
       this.wake();

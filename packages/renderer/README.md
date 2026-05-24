@@ -25,15 +25,19 @@ The renderer reads both on every frame via the `DirtyTracker` poll loop.
 
 ```
 src/
-├── CanvasEngine.ts             — top-level orchestrator (PixiJS Application + layer registries + rAF loop)
+├── CanvasEngine.ts             — top-level orchestrator (PixiJS Application + layer registries + render-on-demand rAF loop)
 ├── core/                       — engine plugin contract + shared infrastructure
 │   ├── EnginePlugin.ts         — EngineContext + base EnginePlugin interface
-│   ├── DirtyTracker.ts         — per-frame state diffing → DirtyFlags
+│   ├── DirtyTracker.ts         — per-frame state diffing → DirtyFlags (+ hasPending)
+│   ├── RenderScheduler.ts      — pure render-on-demand state machine (invalidate / shouldRun / shouldKeepLooping)
+│   ├── lod.ts                  — level-of-detail (quantizeZoom, lodFlagsFor, nextLodFlags, LodFlags)
 │   ├── PresenceProvider.ts     — gesture presence interface + types
 │   ├── effectiveTransform.ts   — merge presence overrides with committed transforms
 │   └── KeyboardEmitter.ts      — shared keyboard event bus
 ├── systems/                    — per-frame derived-state maintenance
-│   ├── SystemLayer.ts          — registry of systems (register/init/update/destroy)
+│   ├── SystemLayer.ts          — registry of systems (register/init/update(dirty)/destroy)
+│   ├── LodSystem.ts            — computes ctx.lodFlags from viewport zoom (registered first)
+│   ├── SpatialIndexSystem.ts   — maintains EngineContext.spatialIndex from dirty node ids
 │   ├── ViewportManager.ts
 │   ├── CursorManager.ts
 │   ├── ComponentSetResizer.ts
@@ -48,6 +52,7 @@ src/
 ├── rendering/                  — renderers (produce PixiJS display objects)
 │   ├── RenderingLayer.ts
 │   ├── NodeSyncRenderer.ts     — mirrors scene graph → shapes
+│   ├── CullingRenderer.ts      — viewport culling via spatial index (toggles container.renderable; runs after NodeSync)
 │   ├── SelectionRenderer.ts
 │   ├── ContainerLabelRenderer.ts — screen-space horizontal labels above frame/section/component-set bounds (selection-aware color, hover dim, ellipsis truncation, collision avoidance)
 │   ├── BackgroundRenderer.ts
@@ -57,8 +62,6 @@ src/
 │   ├── SnapRenderer.ts
 │   ├── PathEditRenderer.ts
 │   ├── PenPreviewRenderer.ts, PencilPreviewRenderer.ts
-│   ├── TextEditOverlayRenderer.ts  — in-canvas caret + selection overlay during text editing
-│   ├── textOverlay/                — drawCaret, drawSelection, snapshotLookup (overlay helpers)
 │   ├── GradientPatternCache.ts
 │   └── helpers/                — SizeLabel and draw helpers
 ├── shapes/                     — per-node-type display object builders
@@ -84,12 +87,12 @@ src/
 `CanvasEngine` (in `src/CanvasEngine.ts`) is a thin orchestrator:
 
 1. Creates a PixiJS `Application` with three `Container` layers: **background** (dot grid, bg color), **content** (scene nodes, affected by viewport transform), **ui** (selection handles, labels, snap guides — screen-space).
-2. Builds an `EngineContext` with references to those layers, the state provider, the presence provider, and the `DirtyTracker`.
+2. Builds an `EngineContext` with references to those layers, the state provider, the presence provider, the `DirtyTracker`, the `SpatialIndex`, the `LocalScene`, and the LOD flags.
 3. Calls `initAll()` on `systems`, `interactions`, `rendering` layers in order.
-4. Runs a rAF loop: `dirtyTracker.poll()` → `flush()` → `systems.update(dirty)` → `rendering.render(dirty)` → `rendering.tick(deltaMs)`.
+4. Runs a render-on-demand rAF loop (see below). One frame is `dirtyTracker.poll()` → `flush()` → `systems.update(dirty)` → `rendering.render(dirty)` → stage submit.
 5. Routes pointer events to `InteractionLayer`.
 
-`EnginePlugin` carries an optional `tick(deltaMs)` hook for renderers that need a continuous timer independent of state changes (currently used by the caret blink animation in `TextEditOverlayRenderer`). The hook fires after `render(dirty)` from the rAF loop with milliseconds since the previous tick — `0` on the very first frame.
+`EnginePlugin` is `{ name, init(context), destroy() }` — there is **no** per-plugin `tick` hook. Continuous animation (if ever needed) is expressed by registering an animation token with the `RenderScheduler` to keep the loop awake; nothing does so today.
 
 ```ts
 const engine = new CanvasEngine();
@@ -119,9 +122,12 @@ interface EngineContext {
     markNode(id: string): void;
   };
   getPlugin<T>(name: string): T | undefined;       // cross-plugin lookup by name
-  requestRender: () => void;                       // ask CanvasEngine to schedule a stage render
+  requestRender: () => void;                       // ask CanvasEngine to schedule a stage render (invalidate + wake)
   textEditing: TextEditingShim | null;             // forwards enter/exitEditing to state layer; PM overlay handles the rest
   worldTransformCache: WorldTransformCache;        // shared per-frame transform cache
+  spatialIndex: SpatialIndex;                      // R-tree of node visual AABBs (engine); kept current by SpatialIndexSystem
+  localScene: LocalScene;                          // ephemeral overlay scene (engine); always present, empty = pass-through
+  lodFlags: LodFlags;                              // current level-of-detail flags; mutated in place by LodSystem on a zoom step
 }
 ```
 
@@ -133,6 +139,7 @@ Polls state + presence each frame, diffs against a snapshot, emits a compact `Di
 interface DirtyFlags {
   isEmpty: boolean;
   nodes: Set<string>;           // dirty node ids; '__all__' = full sync
+  nodeTouches: Map<string, Set<keyof NodeComponents>>;  // precise per-node component changes
   viewport: boolean;
   selection: boolean;
   background: boolean;
@@ -144,6 +151,71 @@ interface DirtyFlags {
 ```
 
 Page switch (new `SceneGraph` reference) triggers `__all__`. Per-node changes populate `nodes` precisely via `graph.getRecentChangedNodeIds()`. Renderers gate their work with `shouldUpdate(dirty)` and skip when their inputs are unchanged.
+
+`nodeTouches` carries the exact components that changed for each dirty id — `present + non-empty` means EXACTLY those components changed (incremental edit), so a consumer can skip work for untouched phases; an id ABSENT from the map is a FULL update (structurally added / recreated, or a synthetic dirty that bypasses the graph). It is never populated alongside `'__all__'` (always a full resync). The tracker drains `graph.getRecentTouchedComponents()` BEFORE `graph.getRecentChangedNodeIds()` each poll — the latter clears the touched accumulator as a side effect, so the order is load-bearing (see the engine README's dirty-pull pair).
+
+`DirtyTracker.hasPending()` reports whether any flag / node set is non-empty since the last `flush()`. The render-on-demand loop reads it to decide whether to stay awake one more frame — a `markAll()` fired DURING a frame (LOD step change in `systems.update`, the error-recovery catch) lands after that frame's `flush()`, so the loop re-arms to render it next frame instead of sleeping on marked-but-unflushed state.
+
+## Render-on-demand loop
+
+The rAF loop is **not** continuous — it sleeps when idle and produces zero frames. `core/RenderScheduler.ts` is a pure state machine (no Pixi, no rAF, no DOM) the loop consults each frame:
+
+- `invalidate()` sets a one-shot "paint once" flag; `consumeRender()` clears it (called BEFORE the frame's render work, so an `invalidate()` arriving mid-render re-arms for next frame instead of being cleared).
+- `addAnimation(token)` / `removeAnimation(token)` register continuous animators that keep the loop running every frame (nothing registers one today).
+- `shouldRun(dirtyEmpty, trackerHasPending)` — should this woken frame run the pipeline?
+- `shouldKeepLooping(trackerHasPending)` — after running a frame, re-arm rAF or sleep?
+
+`CanvasEngine.tick` runs one `renderFrame()`, then re-arms rAF only if `shouldKeepLooping(dirtyTracker.hasPending())`; otherwise it sleeps (`rafId = null`). `wake()` re-arms iff currently asleep. `requestRender` / `markDirty` both `invalidate()` + `wake()`.
+
+**Wake sources** subscribed in `init` (torn down in `destroy`): `state.subscribe` (the Zustand stores + canvas background + scene, the bulk of dirty sources), `presence.subscribe` (gesture frames), `getVariableStore().subscribe` (token/mode edits), and the `ResizeObserver`. Plus the push paths: `requestRender` callers (text-doc Yjs observer, marquee, snap, pen, pencil) and external `markDirty` (font load, LocalScene). `hasPending()` keeps the loop alive one extra frame when something marks dirty AFTER the per-frame flush (LOD step change, error-recovery `markAll`).
+
+> LocalScene preview overlays are NOT polled by the `DirtyTracker` — they are woken externally from `apps/web` (`useCanvasEngine` does `localScene.subscribe(() => engine.markDirty())`). A renderer-only consumer that drives a `LocalScene` must replicate that wiring or its overlay edits won't trigger a frame.
+
+## Spatial index + viewport culling
+
+`EngineContext.spatialIndex: SpatialIndex` (the engine's R-tree) holds every node's rotated visual AABB in world space.
+
+- **`systems/SpatialIndexSystem.ts`** (registered first, in the systems phase) keeps it current from the dirty node ids each frame. `'__all__'` → a full `bulkLoad`. Incremental → for each dirty id, remove it (gone from the graph) or `update` its AABB AND re-derive all its descendants' AABBs (an ancestor move shifts descendant world AABBs but the engine fires no per-descendant signal). A detected removal triggers a ghost sweep — a world-spanning `search` recovers every indexed id, dropping any the graph no longer knows about (recursive removal takes descendants that never surface as their own removed ids).
+- **`rendering/CullingRenderer.ts`** runs in the rendering phase immediately AFTER `NodeSyncRenderer` (so the shape containers it toggles already exist; a System running in `systems.update` would see no container for a node created that frame). It toggles `container.renderable` — NOT `visible`, so world transforms stay valid for the selection / label overlays that read off-screen bounds. The keep-on set is the ids whose AABB intersects `spatialIndex.search(viewportRect + CULL_INTEREST_MARGIN)`, unioned with all their ancestors (Pixi `renderable=false` on a parent hides the whole subtree, so a visible child inside an off-screen frame must keep its ancestors renderable). `'__all__'` → O(N) full pass; incremental → a cheap `diffSets(prevKeepOn, keepOn)` transition-diff touching only flipped containers PLUS a per-dirty-id reconcile (so a node created off-screen this frame is culled on the frame it appears, even though the transition diff never sees it).
+
+Hit-test handlers (`SelectionHandler`, `NodeDragInteraction`) pre-filter candidates with `spatialIndex.search(point)` and pass the result as `hitTest`'s `candidateIds` — the per-node bounds-containment work is then skipped for non-candidates (sub-linear hit-test).
+
+`SystemLayer.update(dirty)` now forwards the flushed `DirtyFlags` to each system; systems that recompute unconditionally (auto-layout, viewport) ignore the argument.
+
+## Transform-vs-geometry split
+
+`BaseShape.update(node, touched?)` delegates to the pure `decideShapeUpdate(touched, prevWH, nextWH)`, which decides which of three phases run:
+
+- **`applyTransform`** — position / rotation / opacity / visibility / blend mode. Runs on `transform` or `appearance` touches.
+- **`redraw`** (re-tessellate fills + strokes) — runs on ANY geometry component key, OR on a `transform` touch where width/height ACTUALLY changed vs the prior node. So a pure move / rotate does NOT re-tessellate; a resize does.
+- **`applyNodeEffects`** (rebuild shadow/blur structures) — runs on `effects`, or a size-changing `transform` (the silhouette depends on size).
+
+The geometry decision uses a safe-by-default DENY-list, `NON_GEOMETRY_KEYS = {transform, appearance, effects}` — any touched key outside that set forces a redraw, so a newly-added visual component can never silently skip its rebuild.
+
+`NodeSyncRenderer` supplies the `touched` set: graph-driven ids get theirs from `DirtyFlags.nodeTouches`; presence-overridden ids (an active gesture, which bypasses the graph) get a kind-derived set — `drag` / `rotate` / `resize` / `scale` → `{transform}`, `corner-radius` → `{transform, cornerRadius}`. A drag is therefore transform-only (no re-tessellation per frame). A presence id that's also graph-dirty prefers the presence kind.
+
+## Filter / shadow caching
+
+`shapes/applyEffects.ts` enables `container.cacheAsTexture()` for **leaf shapes with visible effects ONLY** — never frames/sections (read through `getParentingConfig(node).acceptsChildren`), because caching their container would freeze their live child nodes into a texture. The blur/shadow filter pass then runs once instead of every stage render:
+
+- Content change rebuilds it (`BaseShape.update` calls `updateCacheTexture()` when geometry changed but the effects phase didn't already re-bake); a pure move leaves the texture untouched (it translates for free).
+- Cache resolution is **zoom-stepped** via the shared `quantizeZoom` (from `core/lod.ts`) — `cacheAsTexture` bakes at the current size ignoring later scale, so we bake higher when zoomed in, but step the resolution to a coarse ladder and re-bake ONLY on a step crossing (never continuously during a zoom gesture).
+- Above the 4096² texture cap the leaf falls back to the live filter.
+
+`NodeSyncRenderer` gates viewport-scale-dependent work — slice redraw and shadow-cache re-bake — on an ACTUAL scale change (it compares against the previous frame's scale, since `DirtyTracker` collapses pan + zoom into one `viewport` boolean). A pure pan therefore stays O(changed): cached-shadow leaves route to a cheap `refreshCacheForViewport()` (re-bake only on a step change) instead of a full `update`.
+
+## Level of detail (LOD)
+
+`core/lod.ts` turns a continuous viewport `scale` into `LodFlags = { showText, showShadows, solidFills, showContainerLabels }`. `quantizeZoom` snaps a scale to a coarse ladder band (also reused by the effect-cache stepping above — single source of zoom quantization). `lodFlagsFor(scale)` derives flags from raw scale; `nextLodFlags(prev, scale)` applies per-threshold HYSTERESIS so a scale jittering at a boundary holds the prior flag instead of flipping every frame.
+
+`systems/LodSystem.ts` (registered FIRST so the flags are current when shapes redraw the same frame) computes `EngineContext.lodFlags` and calls `dirtyTracker.markAll()` ONLY when a flag actually changes. Shapes + renderers read the flags at redraw:
+
+- Below `LOD_SHADOWS` (0.25) shadow-type effects are dropped (blur effects kept — they change the shape's own appearance).
+- Below `LOD_SOLID_FILLS` (0.35) gradient/pattern fills flatten to a representative solid.
+- Below `LOD_HIDE_TEXT` (0.12) text renders a placeholder bar instead of laying out glyphs.
+- Below `LOD_MIN_LABEL` (0.2) `ContainerLabelRenderer` hides labels.
+
+LOD only affects far zoom-out — every threshold sits well below 0.5×, so normal working zoom (0.5–2×) is full detail. Constants live in `config.ts`.
 
 ## Presence (gesture preview)
 
@@ -207,8 +279,8 @@ When you need new per-type behavior, add a field to `NodeTypeConfig` in the engi
 abstract class BaseShape {
   container: Container;
 
-  init()        // applyTransform → onCreate → applyEffects
-  update(node)  // applyTransform → onUpdate → applyEffects
+  init()                   // applyTransform → onCreate → applyNodeEffects
+  update(node, touched?)   // selective phases (see Transform-vs-geometry split)
   destroy()
 
   protected redraw()         // graphics.clear → drawFills → drawStrokes
@@ -218,7 +290,7 @@ abstract class BaseShape {
 }
 ```
 
-Subclasses only implement geometry (`drawShape`). Transforms, fills, strokes, and effects are handled by the base. Registered in `ShapeFactory`:
+Subclasses only implement geometry (`drawShape`). Transforms, fills, strokes, and effects are handled by the base. `update(node, touched?)` runs phases selectively from the precise `touched` component set (see the **Transform-vs-geometry split** section below). Registered in `ShapeFactory`:
 
 ```ts
 const factory = new ShapeFactory();
@@ -268,29 +340,21 @@ Hit-testing (`SelectionHandler` and `NodeDragInteraction` when picking the grabb
 
 The text layout pipeline turns a `Y.XmlFragment` into a sequence of laid-out lines + runs. Entry point is `layoutTextDoc(fragment, options)` in `shapes/text/layout.ts` — a thin orchestrator that delegates to the `layoutInternals/` modules: `collectParagraphs` (PM round-trip + block extraction), `computeListInfo` (bullet/number prefixes), and `extractRuns` (mark-derived `LayoutRun`s). The result then flows through `wrap.ts` → `align.ts` → `truncate.ts` → `verticalAlign.ts`.
 
-Each `LayoutRun` and `LayoutLine` carries `pmStart` / `pmEnd` — the ProseMirror document positions of the underlying text — so the editing overlay can translate between layout geometry and PM positions without re-walking the doc. `pmStart === pmEnd` on empty paragraph lines marks the caret slot inside the empty block.
+Each `LayoutRun` and `LayoutLine` carries `pmStart` / `pmEnd` — the ProseMirror document positions of the underlying text — so the caret / selection mappers below can translate between layout geometry and PM positions without re-walking the doc. `pmStart === pmEnd` on empty paragraph lines marks the caret slot inside the empty block.
 
 `shapes/text/fontString.ts` exports `buildCanvasFontString(run)` — italic-aware CSS font shorthand (`style weight size family`) shared by `wrap.ts` (measurement during layout) and `truncate.ts` (ellipsis-fit measurement). Both must produce identical strings or the truncation position drifts from the laid-out glyphs.
 
-Two pure mappers in the same folder translate PM positions to node-local geometry. Both take an options object and return **logical-axis** coordinates (the caller composes writing-mode → physical rotation when emitting to the DOM/canvas):
+Three pure mappers in the same folder translate between PM positions and node-local geometry. Each takes an options object and returns **logical-axis** coordinates (the caller composes writing-mode → physical rotation when emitting to the DOM/canvas). They are stateless functions — no renderer holds the laid-out geometry; a caller passes in the `layout` it already has:
 
 - `caretPosition.ts` — `mapPMPosToLayout({ pmPos, layout, containerInlineSize, storedMarks }) → CaretPosition` where `CaretPosition = { line, inlineStart, blockStart, blockSize, fontSize, color }`. `containerInlineSize` is the **text node's box width** (e.g. `transform.width`) — used by the same `lineStartX(line, boxWidth)` the renderer uses, so alignment offsets (center / right / future RTL) line up with the painted glyphs. Caret height/color follow the editor convention "following char on the same line → preceding char → `storedMarks` → defaults". Leading-position rule: at a boundary `pmPos === lines[i+1].pmStart`, the caret lands on the NEXT line (`lines[i+1]`) so the leading edge of the next line owns the boundary position. Pinned by `caretPosition.test.ts`.
 - `selectionRects.ts` — `buildSelectionRects({ from, to, layout, containerInlineSize, flowExtension? }) → SelectionRect[]` returns one rectangle per visible line touched, clipped to glyph bounds. Each `SelectionRect` is `{ inlineStart, blockStart, inlineSize, blockSize, isEmptyMarker }`. `containerInlineSize` is the text node's box width (same semantics as `mapPMPosToLayout`); `flowExtension` (defaults to `true`) extends non-last lines to the container's inline-end so wrapped selections paint to the edge. Empty lines inside the selected range get a thin marker rect (`isEmptyMarker: true`) so the highlight is still visible.
 - `hitTest.ts` — `screenPosToPMPos({ screenX, screenY, layout, hostRect, scale, containerInlineSize }) → number` is the inverse: a click in screen-space to a PM position. `containerInlineSize` must be the same box width passed to the mappers above so the helpers agree on where each line starts on the inline axis.
 
-`TextShape.getLayoutSnapshot()` exposes the current `{ layout, fragment, … }` for plugins that need to read laid-out geometry without holding a reference to the `TextShape` class.
-
-## Text-edit overlay
-
-`TextEditOverlayRenderer` (`src/rendering/TextEditOverlayRenderer.ts`) draws the in-canvas caret + selection rectangles while a text node is being edited. It lives on the **ui** layer, activates from the editing state (`getEditingState().nodeId`), and reads the active node's layout via duck-typed `getLayoutSnapshot()` on the `NodeSyncRenderer` shape registry — no `instanceof TextShape` coupling. The renderer is split into orchestrator + `textOverlay/{drawCaret, drawSelection, snapshotLookup}.ts`; the orchestrator owns the container hierarchy (selection layer behind, caret in front) and the blink ticker, and the helpers do the geometry.
-
-Caret behavior: 1px screen-stable vertical line, height = `fontSize × lineHeight` at the cursor, color sampled from the active text-color mark, `CURSOR_BLINK_INTERVAL` (530ms) blink that resets to "solid" on every cursor / selection change. Hidden when the selection has a range.
-
-Selection behavior: per-line rectangles built via `buildSelectionRects`, painted with the theme's `selectionColor` at alpha 0.3, with a 4px marker rect drawn on empty lines inside the range. The caret is suppressed whenever the selection is non-collapsed.
+These mappers are the renderer's contribution to text editing. The in-canvas caret + selection are drawn by the ProseMirror `EditorView` overlay mounted in `apps/web` (`features/text-editor/`), not by a renderer plugin — there is no `TextEditOverlayRenderer` in this package. The renderer supplies only the pure geometry: `mapPMPosToLayout` (caret box), `buildSelectionRects` (per-line selection rects), and `screenPosToPMPos` (click → PM position).
 
 ## Config (`src/config.ts`)
 
-All canvas constants live here — `DOT_SPACING`, `SELECTION_HANDLE_SIZE`, `CORNER_RADIUS_*`, `MIN_SCALE`, `MAX_SCALE`, `ZOOM_SENSITIVITY`, `MIN_DRAG_THRESHOLD`, `DROP_OVERLAP_THRESHOLD`, `FRAME_ENTER_DELAY`, `SLICE_OUTLINE_HIT_PX`, `CURSOR_BLINK_INTERVAL`, `PANEL_WIDTH`, `CONTAINER_LABEL_*`, etc. Never hardcode these in individual plugins.
+All canvas constants live here — `DOT_SPACING`, `SELECTION_HANDLE_SIZE`, `CORNER_RADIUS_*`, `MIN_SCALE`, `MAX_SCALE`, `ZOOM_SENSITIVITY`, `MIN_DRAG_THRESHOLD`, `DROP_OVERLAP_THRESHOLD`, `FRAME_ENTER_DELAY`, `SLICE_OUTLINE_HIT_PX`, `CULL_INTEREST_MARGIN`, `LOD_*` (`LOD_SHADOWS`, `LOD_SOLID_FILLS`, `LOD_HIDE_TEXT`, `LOD_MIN_LABEL`), `PANEL_WIDTH`, `CONTAINER_LABEL_*`, etc. Never hardcode these in individual plugins.
 
 ## House rules
 
