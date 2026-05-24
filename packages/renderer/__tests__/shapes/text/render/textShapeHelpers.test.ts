@@ -28,15 +28,27 @@ describe('sizeBucketFor', () => {
     expect(sizeBucketFor(16, 0.5)).toBe(8);  // effective 8 → at clamp
   });
 
-  it('caps at 512 above the maximum so extreme zooms cannot blow the atlas', () => {
-    expect(sizeBucketFor(40, 20)).toBe(512);
-    expect(sizeBucketFor(100, 100)).toBe(512);
-    // Regression: snapped ladder rung near 500 can overshoot the cap
-    // (1.25^28 ≈ 652) — without an output clamp the documented atlas
-    // pressure budget is silently exceeded.
-    expect(sizeBucketFor(100, 4.8)).toBeLessThanOrEqual(512);
-    expect(sizeBucketFor(40, 12)).toBeLessThanOrEqual(512);
-    expect(sizeBucketFor(80, 6)).toBeLessThanOrEqual(512);
+  it('caps at MAX_BUCKET_PX (1024) above the maximum so extreme zooms cannot blow the atlas', () => {
+    expect(sizeBucketFor(40, 30)).toBe(1024);
+    expect(sizeBucketFor(100, 100)).toBe(1024);
+    // Regression: snapped ladder rung near the cap can overshoot.
+    // Without an output clamp the documented atlas pressure budget is
+    // silently exceeded.
+    expect(sizeBucketFor(100, 10)).toBeLessThanOrEqual(1024);
+    expect(sizeBucketFor(40, 25)).toBeLessThanOrEqual(1024);
+    expect(sizeBucketFor(200, 6)).toBeLessThanOrEqual(1024);
+  });
+
+  it('extreme-zoom range (>512 effective) stays sharp with raised cap — covers typical 5000% picker zoom', () => {
+    // 16px font at 50x zoom (5000% — common max in design tools): effective
+    // = 800. With 512 cap this would upscale 1.56x (visible blur). With
+    // 1024 cap the snapped rung is 819 → 800/819 = 0.97 → near-1:1.
+    const bucket16at50 = sizeBucketFor(16, 50);
+    expect(bucket16at50).toBeGreaterThanOrEqual(800);
+    expect(bucket16at50).toBeLessThanOrEqual(1024);
+    // 40px heading at 25x zoom: effective 1000 → near the cap.
+    const bucket40at25 = sizeBucketFor(40, 25);
+    expect(bucket40at25).toBeGreaterThanOrEqual(800);
   });
 
   it('factors viewport scale into the bucket — effective size drives quality', () => {
@@ -59,8 +71,8 @@ describe('sizeBucketFor', () => {
       for (let scale = 0.5; scale <= 8; scale *= 1.3) {
         const effective = logical * scale;
         const bucket = sizeBucketFor(logical, scale);
-        if (effective >= 512) {
-          expect(bucket).toBe(512);
+        if (effective >= 1024) {
+          expect(bucket).toBe(1024);
           continue;
         }
         if (effective < 8) {
