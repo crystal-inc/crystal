@@ -62,13 +62,12 @@ export { RectShape } from './shapes/RectShape';
 export { EllipseShape } from './shapes/EllipseShape';
 export { FrameShape } from './shapes/FrameShape';
 export { TextShape } from './shapes/text/render/textShape';
-export { TextAtlasService } from './shapes/text/render/TextAtlasService';
-// Static MSDF font registry — Stage A of SDF migration. Apps/web's
-// bootstrapMsdfFonts loads the bundled .fnt assets via Assets.load (which
-// auto-registers them as PixiJS BitmapFonts) and indexes each
-// (family, weight, italic) triple → bitmapFontFamily here so
-// TextShape.buildSprites can dispatch per-run between MSDF (registered) and
-// the dynamic Skia path (everything else).
+// MSDF font registry. Apps/web's bootstrapMsdfFonts loads bundled .fnt assets
+// via Assets.load (which auto-registers them as PixiJS BitmapFonts) and
+// indexes each (family, weight, italic) triple → bitmapFontFamily here so
+// `TextShape.buildSprites` can dispatch per-run to PixiJS's native SDF
+// pipeline. Dynamic fonts (everything else) are baked by the SDF worker
+// (see ./sdf/*) and land in the same registry.
 export {
   registerMsdfFont,
   clearMsdfRegistry,
