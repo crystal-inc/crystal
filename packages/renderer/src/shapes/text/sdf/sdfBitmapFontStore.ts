@@ -54,22 +54,14 @@ export function createSdfBitmapFontStore(opts: { maxEntries?: number } = {}): Sd
         if (oldestKey !== undefined) {
           const oldestFont = cache.get(oldestKey)!;
           cache.delete(oldestKey);
-          try {
-            (oldestFont as any).destroy?.();
-          } catch {
-            /* non-fatal */
-          }
+          oldestFont.destroy();
         }
       }
       cache.set(str, font);
     },
     destroy() {
       for (const font of cache.values()) {
-        try {
-          (font as any).destroy?.();
-        } catch {
-          /* non-fatal */
-        }
+        font.destroy();
       }
       cache.clear();
     },
