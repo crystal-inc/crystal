@@ -9,7 +9,7 @@ applyTo: "packages/engine/**"
 
 Document model for the design tool: nodes, the Yjs-backed `SceneGraph` and `VariableStore`, geometry, paths, layout, snapping, and the variable resolver. The consuming layers (`@repo/workspace`, `@repo/renderer`, `apps/web`) compose these pieces — nothing domain-specific lives above this package.
 
-**Dependencies:** `@repo/paint`, `@repo/shared`, `yjs`, `jittered-fractional-indexing`, `expr-eval`, `polyclip-ts`.
+**Dependencies:** `@repo/paint`, `@repo/shared`, `yjs`, `jittered-fractional-indexing`, `expr-eval`, `polyclip-ts`, `rbush`.
 
 ## Entry points (subpath exports)
 
@@ -191,6 +191,7 @@ graph.getRootIds()            // readonly string[] — equivalent to getChildIds
 graph.getAllNodes()           // ReadonlyMap<string, BaseNode>
 graph.getVersion()            // number (bumps on every batch)
 graph.getRecentChangedNodeIds()  // ids touched since last call — drives DirtyTracker
+graph.getRecentTouchedComponents()  // per-node CHANGED component keys — precise companion
 
 // Lifecycle / subscription
 graph.subscribeNode(id, cb)
@@ -201,7 +202,11 @@ graph.setHooks(hooks)              // NodeLifecycleHooks — index maintenance
 graph.destroy()
 ```
 
-`SceneGraphLike` in `scene/SceneGraphLike.ts` is a structural interface — geometry/snapping/hit-testing functions accept any object that satisfies it.
+`SceneGraphLike` in `scene/SceneGraphLike.ts` is a structural interface — geometry/snapping/hit-testing functions accept any object that satisfies it. Both `getRecentChangedNodeIds()` and `getRecentTouchedComponents()` are part of it.
+
+**Dirty-pull pair.** `getRecentChangedNodeIds()` returns the set of ids touched since the last call; `getRecentTouchedComponents()` is its precise companion — a `ReadonlyMap<id, ReadonlySet<keyof NodeComponents>>` of the per-node component keys that received incremental edits (`{'transform'}`, `{'fills'}`, …). A node that was structurally **added / recreated / removed** is ABSENT from the touched map (a polling consumer treats "in changed-ids but absent here" as a full update). Both accumulate (union) across observer batches between polls, then swap-and-clear.
+
+**Drain-order contract.** `getRecentChangedNodeIds()` clears the touched accumulator as a side effect — this keeps the page-switch stale-discard path (which drains only ids) leak-proof, but it means a consumer draining BOTH in the same poll MUST call `getRecentTouchedComponents()` FIRST, or the touched map comes back empty. The renderer's `DirtyTracker` relies on exactly this ordering.
 
 ### Observer pipeline
 
@@ -442,7 +447,10 @@ getWorldTransform(graph, nodeId)              // accumulated through frames
 getNodeWorldBounds(graph, nodeId)             // world-space AABB (geometry bounds only)
 getNodeStrokeOutset(node)                     // max world-units strokes extend outside transform box
                                               //   inside→0, center→width/2, outside→width
+getEffectPadding(node)                        // max world-units visible effects extend outside box
+                                              //   per effect: radius + spread + max(|offset.x|, |offset.y|)
 getNodeVisualBounds(graph, id)               // world bounds expanded by stroke outset; use for hit-test / selection
+getNodeRotatedVisualBounds(graph, id)        // rotation-aware world AABB + stroke outset + effect padding
 computeCombinedBounds(graph, ids)             // AABB of a selection
 
 computeResize(startNodes, startBounds, handle, delta, modifiers)
@@ -454,10 +462,35 @@ overlapsFrame(item, frame, threshold)         // drop-target helper
 
 `WorldTransformCache` memoizes world transforms per graph version — reset by the renderer between frames.
 
+`getNodeRotatedVisualBounds` rotates the node's own corners around its own center by the world rotation, then takes the axis-aligned min/max and inflates uniformly by `getNodeStrokeOutset(node) + getEffectPadding(node)`. It follows the existing `getWorldTransform` model — ancestor rotations sum additively, child positions are NOT rotated by ancestor rotation, scale is fixed at 1 — so a node under a rotated parent reports an AABB that diverges from true screen geometry (a pre-existing engine limitation). Matching it keeps the spatial index in step with hit-testing and selection bounds.
+
+### SpatialIndex (`@repo/engine/geometry`)
+
+`SpatialIndex` is a pure spatial structure over node AABBs, backed by an R-tree (`rbush`). It maps string ids → axis-aligned bounding boxes and answers "which ids intersect this rect?" in ~O(log n + k) instead of an O(n) brute-force scan. Consumers (the renderer) keep one in step with the scene's visual bounds and query it for viewport culling, marquee selection, and hit-test candidate pre-filtering.
+
+```ts
+const index = new SpatialIndex();
+index.insert(id, bounds)              // add (replaces if id exists)
+index.update(id, bounds)              // remove-by-ref + reinsert (no equals scan)
+index.remove(id)                      // no-op if untracked
+index.bulkLoad(entries)               // clear + RBush bulk-load (better-balanced tree)
+index.search(rect): string[]          // ids whose AABB intersects rect
+index.has(id): boolean
+index.clear()
+index.size                            // getter
+```
+
+`update` keeps a `Map<id, item>` alongside the tree so RBush gets the exact stored object reference back — its default `remove` compares by reference, so there's no per-entry equals scan. `bulkLoad` is preferred over per-id `insert` on a full rebuild.
+
 ## Traversal (`@repo/engine/scene`)
 
 ```ts
-hitTest(graph, worldPoint, getWorldBounds)    // depth-first; respects isInertContainer
+hitTest(graph, worldPoint, getWorldBounds, sliceOutlineTolerance?, fullHitIds?, candidateIds?)
+  // depth-first; respects isInertContainer. When candidateIds is supplied, the
+  // per-node bounds-containment work is skipped for non-candidates (sub-linear
+  // hit-test — feed the spatial index's hit at the point). Recursion is UNCHANGED:
+  // children of a non-candidate frame are still visited (a child can lie outside
+  // its parent's AABB). Behavior is identical when omitted.
 findFrameAtPoint(graph, worldX, worldY)
 findDropTargetContainer(graph, bounds, excludeIds, threshold)  // any acceptsChildren node (frame or section)
 resolveComponentHitTarget(graph, nodeId)      // bubble up hits to the nearest variant
