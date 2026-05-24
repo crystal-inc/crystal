@@ -129,21 +129,6 @@ function markFirstFontReady(): void {
   }
 }
 
-const teardownListeners = new Set<() => void>();
-
-/**
- * Subscribe to registry-wide teardown (e.g. `clearFontRegistry()`). The shape
- * cache in `skiaRunShape.ts` registers here so it drops cached glyph IDs when
- * a font binary is swapped (re-registered with different bytes) — the cached
- * advances would otherwise still reference outlines from before the swap.
- */
-export function onFontRegistryCleared(listener: () => void): () => void {
-  teardownListeners.add(listener);
-  return () => {
-    teardownListeners.delete(listener);
-  };
-}
-
 const registrationListeners = new Set<(entry: RegisteredFont) => void>();
 
 /**
@@ -521,15 +506,6 @@ export function clearFontRegistry(): void {
   firstFontPromise = new Promise((resolve) => {
     firstFontResolve = resolve;
   });
-  // Notify downstream caches (e.g. the per-run shape cache in
-  // `skiaRunShape.ts`) that they may now reference stale typeface handles.
-  for (const listener of teardownListeners) {
-    try {
-      listener();
-    } catch (e) {
-      console.warn('fontRegistry teardown listener threw', e);
-    }
-  }
 }
 
 // ---------- internals ----------

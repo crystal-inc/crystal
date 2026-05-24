@@ -2,7 +2,6 @@ import {
   CanvasEngine,
   ViewportManager,
   CursorManager,
-  TextAtlasService,
   NavigationHandler,
   CreationHandler,
   ClipboardHandler,
@@ -38,7 +37,6 @@ import {
   SliceShape,
   SectionShape,
 } from '@repo/renderer';
-import { getSharedFontLoader } from '@/features/editor/core/fonts/bootstrapCanvasKitFonts';
 
 export function createEngine(): CanvasEngine {
   const engine = new CanvasEngine();
@@ -49,14 +47,6 @@ export function createEngine(): CanvasEngine {
   engine.systems.register(new AutoLayoutSystem());
   engine.systems.register(new TextAutoResizeSystem());
   engine.systems.register(new ComponentSetResizer());
-  // Glyph atlas service — owns the shared GPU atlas + CanvasKit
-  // rasterizer. CanvasKit WASM lazy-loads on the first text node's mount,
-  // so engines that never render text never pay the load cost.
-  // We inject the apps/web-owned font loader singleton so the atlas can
-  // request a lazy fetch when a text run references a manifest family
-  // that isn't yet registered — the loader's onFontLoaded callback then
-  // re-renders so the next recompute paints the freshly-loaded glyphs.
-  engine.systems.register(new TextAtlasService(getSharedFontLoader()));
 
   // Shape factory
   const shapeFactory = new ShapeFactory();
