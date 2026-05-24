@@ -16,10 +16,12 @@ export class ImageLoader {
   private destroyed = false;
   private readonly container: Container;
   private readonly graphics: Graphics;
+  private readonly requestRender: () => void;
 
-  constructor(container: Container, graphics: Graphics) {
+  constructor(container: Container, graphics: Graphics, requestRender: () => void) {
     this.container = container;
     this.graphics = graphics;
+    this.requestRender = requestRender;
   }
 
   /**
@@ -92,6 +94,12 @@ export class ImageLoader {
 
         this.drawFillsAndStrokes(node);
         this.updateMask(node);
+
+        // The texture resolved asynchronously, outside the rAF loop — which is
+        // render-on-demand and may have gone to sleep since the placeholder was
+        // drawn. Wake it so the newly-added sprite actually paints (otherwise
+        // the image stays a blank placeholder until the next unrelated change).
+        this.requestRender();
       })
       .catch(() => {
         if (this.destroyed) return;
@@ -115,6 +123,9 @@ export class ImageLoader {
           this.graphics.stroke({ color: '#AAAAAA', width: 2 });
         }
         this.graphics.visible = true;
+        // Same as the success path: the error state was drawn from an async
+        // callback, so wake the render-on-demand loop to paint it.
+        this.requestRender();
       });
   }
 
