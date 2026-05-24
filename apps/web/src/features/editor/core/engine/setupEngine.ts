@@ -26,6 +26,7 @@ import {
   AutoLayoutSystem,
   TextAutoResizeSystem,
   SpatialIndexSystem,
+  CullingSystem,
   ShapeFactory,
   RectShape,
   EllipseShape,
@@ -46,6 +47,9 @@ export function createEngine(): CanvasEngine {
   // SpatialIndexSystem must run first so the index is current when any
   // downstream culling / hit-test consumer queries it this frame.
   engine.systems.register(new SpatialIndexSystem());
+  // CullingSystem runs immediately after so it queries the freshly-updated
+  // index (toggles `renderable` on off-screen subtrees).
+  engine.systems.register(new CullingSystem());
   engine.systems.register(new ViewportManager());
   engine.systems.register(new CursorManager());
   engine.systems.register(new AutoLayoutSystem());

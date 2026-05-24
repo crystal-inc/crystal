@@ -31,6 +31,7 @@ export { ComponentSetResizer } from './systems/ComponentSetResizer';
 export { AutoLayoutSystem } from './systems/AutoLayoutSystem';
 export { TextAutoResizeSystem } from './systems/TextAutoResizeSystem';
 export { SpatialIndexSystem, reconcileSpatialIndex } from './systems/SpatialIndexSystem';
+export { CullingSystem, computeRenderableChanges } from './systems/CullingSystem';
 
 // Renderers
 export { BackgroundRenderer } from './rendering/BackgroundRenderer';
