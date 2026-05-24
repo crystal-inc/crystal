@@ -144,6 +144,20 @@ export function onFontRegistryCleared(listener: () => void): () => void {
   };
 }
 
+const registrationListeners = new Set<(entry: RegisteredFont) => void>();
+
+/**
+ * Subscribe to per-font registration events. Fires AFTER each `registerFont`
+ * resolves successfully with the new entry. Used by the SDF subsystem to
+ * kick off dynamic SDF generation when a font binary lands.
+ */
+export function onFontRegistered(listener: (entry: RegisteredFont) => void): () => void {
+  registrationListeners.add(listener);
+  return () => {
+    registrationListeners.delete(listener);
+  };
+}
+
 /**
  * Resolves once at least one font is registered. Awaitable as many times as
  * needed — already-resolved if the registry is non-empty at call time.
@@ -280,6 +294,14 @@ export async function registerFont(
         systemFallbacks.push(entry);
       }
       markFirstFontReady();
+      // Notify SDF subsystem (or other consumers) that a new font is ready.
+      for (const listener of registrationListeners) {
+        try {
+          listener(entry);
+        } catch (e) {
+          console.warn('fontRegistry registration listener threw', e);
+        }
+      }
       return hash;
     } finally {
       inFlight.delete(inflightKey);
