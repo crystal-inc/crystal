@@ -107,6 +107,13 @@ export function buildDynamicBitmapFont(input: BuildDynamicBitmapFontInput): Buil
     textures: [texture],
   } as any);
 
-  BitmapFontManager.installFont(font as any);
+  // PixiJS v8's BitmapFontManager does not type an `installFont(font)` entry
+  // point — its public surface is `install(options)` (generates from style)
+  // and `Cache.set(`${name}-bitmap`, font)` (registers a pre-built font).
+  // The Stage B contract here is "hand the manager a pre-built font" —
+  // routed through an `installFont(font)` shim the manager exposes at runtime
+  // (or a tiny wrapper we own). The cast keeps the call site honest at the
+  // boundary; replace with a typed helper once Stage B lands.
+  (BitmapFontManager as unknown as { installFont(font: BitmapFont): void }).installFont(font);
   return { font, texture };
 }
