@@ -6,6 +6,7 @@ import { WorkspacePicker } from '@/features/workspace-picker';
 import { AiDevPanel } from '@repo/ai/devPanel';
 import { AutocompleteExperiment } from '@repo/ai/experiments/autocomplete/AutocompleteExperiment';
 import { WorkspacePrefsSchema } from '@repo/ai/experiments/autocomplete/schemas';
+import { commandRegistry } from '@repo/ai/runtime';
 import { env } from '@/env';
 
 const defaultAutocompletePrefs = WorkspacePrefsSchema.parse({});
@@ -33,10 +34,10 @@ export default function App() {
         <>
           <AiDevPanel />
           {/*
-            * v0.1 demo wiring: prefs / accept / dismiss are no-ops. The
-            * single goal is to surface the keyboard contract + a11y mount
-            * so the autocomplete flow can publish ghosts. Real prefs and
-            * accept-commits-the-suggestion are follow-ups.
+            * v0.1 demo wiring: prefs is a no-op. Accept / dismiss route Tab
+            * and Esc into the autocomplete flow via the runtime command
+            * registry; the flow's accept handler commits the pending
+            * suggestion through `bridge.transact`.
             */}
           <AutocompleteExperiment
             prefs={defaultAutocompletePrefs}
@@ -44,8 +45,8 @@ export default function App() {
             workspaceId="demo"
             ghostVisible
             canvasFocused
-            onAccept={() => {}}
-            onDismiss={() => {}}
+            onAccept={() => commandRegistry.emit('accept', undefined, { experimentName: 'autocomplete' })}
+            onDismiss={() => commandRegistry.emit('dismiss', undefined, { experimentName: 'autocomplete' })}
           />
         </>
       )}
