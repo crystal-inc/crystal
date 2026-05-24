@@ -1,5 +1,6 @@
 export { generateId, setIdGenerator } from './utils/id';
 export { createRefCountedPool, type RefCountedPool } from './utils/refCountedPool';
+export { hasMod } from './utils/modifiers';
 export {
   SVG_MIME,
   isSvgFile,

@@ -1,3 +1,5 @@
+import { hasMod } from '@repo/shared';
+
 interface Modifiers {
   mod: boolean;
   alt: boolean;
@@ -5,18 +7,6 @@ interface Modifiers {
 }
 
 export type ModifierKey = 'mod' | 'alt' | 'shift';
-
-/**
- * True if the "mod" modifier (Cmd on macOS, Ctrl on Windows/Linux) is currently held.
- * Use for inline modifier checks inside handlers instead of repeating
- * `e.metaKey || e.ctrlKey`.
- *
- * Accepts any event type that carries modifier state — KeyboardEvent,
- * MouseEvent, WheelEvent, PointerEvent — via a structural type.
- */
-export function hasMod(e: { metaKey: boolean; ctrlKey: boolean }): boolean {
-  return e.metaKey || e.ctrlKey;
-}
 
 export function matchesModifiers(e: KeyboardEvent, modifiers?: ModifierKey[]): boolean {
   const required: Modifiers = { mod: false, alt: false, shift: false };
