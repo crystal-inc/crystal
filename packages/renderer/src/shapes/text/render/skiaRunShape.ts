@@ -46,6 +46,18 @@ export interface ShapedRun {
  * typeface explicitly avoids re-running fallback logic and guarantees the
  * returned glyph IDs are scoped to that typeface (which lets the atlas
  * key by THIS typeface's hash, not the canonical slot's).
+ *
+ * `weight` + `italic` are REQUIRED with the override and are the values
+ * the shaper feeds Skia via `TextStyle.fontStyle`. The caller's contract:
+ * pass the EXACT same `(weight, italic)` pair you'll hand the rasterizer.
+ * That keeps the shape pipeline (which produces glyph IDs + advances) in
+ * lockstep with the raster pipeline (which produces atlas pixels) — any
+ * synthetic transform Skia applies (synthetic bold on a non-bold static
+ * face, synthetic italic on a non-italic face) runs identically on both
+ * sides, so the cached glyph IDs/advances always match the rasterized
+ * tile. The shape-side `run.fontWeight` / `run.fontStyle` are IGNORED in
+ * favour of these effective values to prevent silent drift if a future
+ * caller forgets to align them.
  */
 export interface TypefaceOverride {
   /** Raw bytes — what `TypefaceFontProvider.registerFont` actually consumes. */
@@ -55,6 +67,11 @@ export interface TypefaceOverride {
    *  `'Inter::latin-ext'`, Skia has no other typeface registered under that
    *  alias so this single binary is the only candidate. */
   alias: string;
+  /** Effective CSS numeric weight (100–900). Must match the rasterizer's
+   *  `wght` axis / weight argument for shape-raster lockstep. */
+  weight: number;
+  /** Effective italic flag. Must match the rasterizer's `italic` argument. */
+  italic: boolean;
 }
 
 const LARGE_WIDTH = 1e7;
@@ -74,11 +91,16 @@ const LARGE_WIDTH = 1e7;
 const SHAPE_CACHE_MAX = 5000;
 const shapeCache = new Map<string, ShapedRun>();
 
-function makeCacheKey(run: LayoutRun, alias?: string): string {
+function makeCacheKey(run: LayoutRun, override?: TypefaceOverride): string {
   // `alias` enters the key so the same (text, fontSize, …) shaped against
   // different subset typefaces (latin vs latin-ext) keys to distinct cache
   // entries — different typefaces have different glyph IDs and advances.
-  return `${run.text}\u0000${alias ?? run.fontFamily}\u0000${run.fontWeight}\u0000${run.fontStyle}\u0000${run.fontSize}\u0000${run.letterSpacing}`;
+  // When override is set, the effective weight/italic (NOT the run's
+  // requested ones) drive shaping → they're the cache discriminator too.
+  const alias = override?.alias ?? run.fontFamily;
+  const weight = override?.weight ?? run.fontWeight;
+  const italic = override?.italic ?? (run.fontStyle === 'italic');
+  return `${run.text}\u0000${alias}\u0000${weight}\u0000${italic ? 'italic' : 'normal'}\u0000${run.fontSize}\u0000${run.letterSpacing}`;
 }
 
 /**
@@ -143,7 +165,7 @@ export async function shapeRunWithSkia(
     return { glyphIds: [], advancesX: [], advancesY: [] };
   }
 
-  const cacheKey = makeCacheKey(run, override?.alias);
+  const cacheKey = makeCacheKey(run, override);
   const cached = getCachedShape(cacheKey);
   if (cached) return cached;
 
@@ -183,6 +205,16 @@ export async function shapeRunWithSkia(
     // defaults — required because the Embind wrapper complains about any
     // undefined float/enum field at the wire boundary. A raw object literal
     // throws `TypeError: Missing field: "<name>"` for the first missing one.
+    //
+    // When override is set, the effective weight/italic come from it — that
+    // pair is what the caller will hand the rasterizer too, so Skia's shape
+    // pipeline and the rasterizer apply the same VF axes / synthetic
+    // transforms. Reading from `run` here would let weight/italic drift
+    // silently the moment the caller's segment.entry resolves to a
+    // different face than the run requested (CJK system fallback, CSS
+    // Fonts L4 weight-walk fallback).
+    const effectiveWeight = override?.weight ?? run.fontWeight;
+    const effectiveItalic = override?.italic ?? (run.fontStyle === 'italic');
     const textStyle = new ck.TextStyle({
       color: ck.parseColorString(run.color || '#000000'),
       // Pick the override's alias when set; otherwise fall back to the
@@ -191,8 +223,8 @@ export async function shapeRunWithSkia(
       fontFamilies: [override?.alias ?? run.fontFamily],
       fontSize: run.fontSize,
       fontStyle: {
-        weight: weightToSkia(ck.FontWeight, run.fontWeight),
-        slant: run.fontStyle === 'italic' ? ck.FontSlant.Italic : ck.FontSlant.Upright,
+        weight: weightToSkia(ck.FontWeight, effectiveWeight),
+        slant: effectiveItalic ? ck.FontSlant.Italic : ck.FontSlant.Upright,
       },
       letterSpacing: run.letterSpacing,
     });

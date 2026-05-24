@@ -123,8 +123,8 @@ describe('FontLoader', () => {
     expect(fetcher).toHaveBeenCalledTimes(2);
     // URL substitution must have happened: one upright, one italic.
     const urls = fetcher.mock.calls.map((c) => c[0]);
-    expect(urls).toContain('https://fonts.example.com/georgia/400-normal.woff2');
-    expect(urls).toContain('https://fonts.example.com/georgia/700-italic.woff2');
+    expect(urls).toContain('https://fonts.example.invalid/georgia/400-normal.woff2');
+    expect(urls).toContain('https://fonts.example.invalid/georgia/700-italic.woff2');
   });
 
   it('unknown family → resolves as no-op (caller falls back to bundled)', async () => {
