@@ -56,6 +56,20 @@ export const CONTAINER_LABEL_COLOR_LIGHT = 0x555555;
 export const CONTAINER_LABEL_COLOR_DARK = 0xb3b3b3;
 export const CONTAINER_LABEL_HOVER_ALPHA = 0.7;
 
+// Generating overlay — indigo border + shimmer drawn over `ai/generating/*`
+// ghost frames by `GeneratingOverlayRenderer` (UI layer), animated via tick().
+export const GENERATING_BORDER_COLOR = 0x6366f1; // indigo-500
+export const GENERATING_BORDER_WIDTH = 2;
+export const GENERATING_BORDER_RADIUS = 8;
+export const GENERATING_SHIMMER_COLOR = 0x6366f1;
+export const GENERATING_SHIMMER_ALPHA = 0.1;
+/** Border-alpha pulse: ~1.2s period, oscillating between these bounds. */
+export const GENERATING_PULSE_PERIOD_MS = 1200;
+export const GENERATING_PULSE_MIN_ALPHA = 0.4;
+export const GENERATING_PULSE_MAX_ALPHA = 1;
+/** Shimmer scroll wraps once per this period. */
+export const GENERATING_SHIMMER_PERIOD_MS = 1600;
+
 // Components
 export const COMPONENT_SET_PADDING = 20;
 
