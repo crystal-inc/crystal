@@ -1,6 +1,5 @@
 import { describe, it, expect, vi } from 'vitest';
 
-// Mock pixi.js — we only need BitmapFont's constructor signature.
 vi.mock('pixi.js', () => {
   class FakeTexture { constructor(public source: any) {} }
   class FakeBufferImageSource { constructor(public opts: any) {} update = vi.fn(); }
@@ -8,15 +7,15 @@ vi.mock('pixi.js', () => {
     constructor(public opts: any) {}
     destroy = vi.fn();
   }
-  const BitmapFontManager = { installFont: vi.fn() };
-  return { Texture: FakeTexture, BufferImageSource: FakeBufferImageSource, BitmapFont: FakeBitmapFont, BitmapFontManager };
+  const Cache = { set: vi.fn() };
+  return { Texture: FakeTexture, BufferImageSource: FakeBufferImageSource, BitmapFont: FakeBitmapFont, Cache };
 });
 
 import { buildDynamicBitmapFont } from '../../../../src/shapes/text/sdf/sdfFontBuilder';
-import { BitmapFontManager } from 'pixi.js';
+import { Cache } from 'pixi.js';
 
 describe('buildDynamicBitmapFont', () => {
-  it('packs SDF tiles into a single page texture and emits BitmapFont with correct chars metadata', () => {
+  it('packs SDF tiles into a single page texture and registers BitmapFont under `${fontFamily}-bitmap`', () => {
     const sdfBitmaps = new ArrayBuffer(64 * 64 * 3 * 2); // 2 glyphs at 64×64 RGB
     const result = buildDynamicBitmapFont({
       fontFamily: 'Roboto-MSDF-Regular',
@@ -36,7 +35,10 @@ describe('buildDynamicBitmapFont', () => {
       pageHeight: 2048,
     });
     expect(result.font).toBeDefined();
-    expect((BitmapFontManager as any).installFont).toHaveBeenCalledWith(result.font);
+    // Registration matches what PixiJS's own `bitmapFontCachePlugin` writes
+    // after Assets.load resolves a .fnt — same cache key shape, same lookup
+    // path inside BitmapText. See loadBitmapFont.mjs.
+    expect((Cache as any).set).toHaveBeenCalledWith('Roboto-MSDF-Regular-bitmap', result.font);
     expect((result.font as any).opts.data.fontFamily).toBe('Roboto-MSDF-Regular');
     expect((result.font as any).opts.data.distanceField).toEqual({ type: 'msdf', range: 4 });
     // chars keyed by glyphId; verify 65 and 66 are present with the metrics we passed.
