@@ -80,15 +80,30 @@ const LADDER_LOG = Math.log(LADDER_STEP);
 // monopolised, leaving 5-7 for normal-text glyphs. LRU eviction
 // reclaims unused tiles after 600 frames so the budget is restored as
 // the user zooms back out.
+/**
+ * **DEPRECATED post-Stage C cutover.** Only used by the bitmap first-paint
+ * stand-in path; SDF rendering does NOT consult this. Scheduled for removal
+ * once bitmap pipeline cleanup ships.
+ */
 const MAX_BUCKET_PX = 1700;
 // Last-resort bucket for the per-glyph fallback path in textShape —
 // see the `FALLBACK_BUCKET_PX` comment above. Exposed so the caller
 // can stay in sync with the safety value.
+/**
+ * **DEPRECATED post-Stage C cutover.** Only used by the bitmap first-paint
+ * stand-in path; SDF rendering does NOT consult this. Scheduled for removal
+ * once bitmap pipeline cleanup ships.
+ */
 export const FALLBACK_BUCKET_PX = 1024;
 // Below ~8 px the CPU rasterizer has too few pixels per glyph for clean AA
 // — stems thin out and the result looks washed-out at extreme zoom-out.
 // Clamping at 8 keeps tile quality up; bilinear downsampling covers the
 // gap when effective screen size falls below it.
+/**
+ * **DEPRECATED post-Stage C cutover.** Only used by the bitmap first-paint
+ * stand-in path; SDF rendering does NOT consult this. Scheduled for removal
+ * once bitmap pipeline cleanup ships.
+ */
 const MIN_BUCKET_PX = 8;
 // Below this effective screen-pixel size, snap each bucket to the nearest
 // INTEGER instead of the exponential ladder. Why: the 1.25 ladder's
@@ -108,6 +123,11 @@ const MIN_BUCKET_PX = 8;
 // stays under the documented 14% blur limit without integer snap. Below
 // 16 the gap (9→12, 12→15) is wide enough that EVERY in-between value
 // pays the full bilinear penalty.
+/**
+ * **DEPRECATED post-Stage C cutover.** Only used by the bitmap first-paint
+ * stand-in path; SDF rendering does NOT consult this. Scheduled for removal
+ * once bitmap pipeline cleanup ships.
+ */
 const INTEGER_SNAP_BELOW_PX = 16;
 
 function snapToLadder(value: number): number {
