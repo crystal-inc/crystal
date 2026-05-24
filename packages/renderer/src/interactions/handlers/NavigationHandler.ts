@@ -2,7 +2,8 @@ import type { EngineContext } from '../../core/EnginePlugin';
 import type { InteractionMode } from '../../types';
 import { BaseInputHandler } from '../InteractionLayer';
 import { MIN_SCALE, MAX_SCALE, ZOOM_SENSITIVITY } from '../../config';
-import { isKey, hasMod } from '../../shortcuts/matching';
+import { hasMod } from '@repo/shared';
+import { isKey } from '../../shortcuts/matching';
 
 interface CursorManager {
   setTemporary(cursor: string): void;

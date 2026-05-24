@@ -25,6 +25,31 @@ describe('shouldCleanupNode', () => {
     expect(shouldCleanupNode(node)).toBe(false);
   });
 
+  it('false for a path with geometry even when height is 0 (thin stroke / 1px rule)', () => {
+    const node = createNode('path', {
+      transform: { x: 0, y: 0, width: 14, height: 0, rotation: 0 },
+      path: {
+        subPaths: [{
+          vertices: [
+            { x: 0, y: -1, handleIn: null, handleOut: null, vertexType: 'straight' },
+            { x: 14, y: 1, handleIn: null, handleOut: null, vertexType: 'straight' },
+          ],
+          closed: true,
+        }],
+        fillRule: 'nonzero',
+      },
+    });
+    expect(shouldCleanupNode(node)).toBe(false);
+  });
+
+  it('true for a zero-dimension path with no geometry (transparent bounds vector)', () => {
+    const node = createNode('path', {
+      transform: { x: 0, y: 0, width: 0, height: 0, rotation: 0 },
+      path: { subPaths: [], fillRule: 'nonzero' },
+    });
+    expect(shouldCleanupNode(node)).toBe(true);
+  });
+
   it('true when validate returns true even though dimensions are positive (text empty doc)', () => {
     // Factory seeds an empty PM doc by default; text.cleanup.validate
     // returns true for that case.
