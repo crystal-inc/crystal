@@ -85,6 +85,13 @@ export class CanvasEngine {
     const uiLayer = new Container();
     app.stage.addChild(backgroundLayer, contentLayer, uiLayer);
 
+    // All pointer input arrives as raw DOM events on the canvas and is
+    // hit-tested through the engine's own `hitTest` — the stage's federated
+    // event system is never read. Disable it so Pixi doesn't walk the display
+    // list on every pointermove.
+    this.app.stage.eventMode = 'none';
+    this.app.stage.interactiveChildren = false;
+
     this.dirtyTracker = new DirtyTracker(stateProvider, app, presence);
 
     const keyboard = new KeyboardEmitter();

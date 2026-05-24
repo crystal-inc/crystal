@@ -10,6 +10,17 @@ import type { ShapeFactory } from '../shapes/ShapeFactory';
 import { getMergedChildEntries } from './helpers/mergedChildren';
 
 /**
+ * Shape containers take NO part in PixiJS's federated event system — all
+ * pointer input arrives as raw DOM events on the canvas and is hit-tested
+ * through the engine's `hitTest`. Marking shapes interactive made Pixi's
+ * EventSystem walk the whole display list on every pointermove (~145ms in
+ * profiling) and discard the result. `eventMode='none'` skips that entirely.
+ */
+export function configureShapeContainerInteractivity(container: Container): void {
+  container.eventMode = 'none';
+}
+
+/**
  * Per-page group holding a container and its shapes. Inactive groups have
  * their container detached from the content layer (not destroyed), so
  * switching pages is O(1) visually — no destroy/create cascade.
@@ -295,8 +306,7 @@ export class NodeSyncRenderer extends BaseRenderer {
     if (!this.shapeFactory.has(node.type)) return;
 
     const shape = this.shapeFactory.create(this.getEffectiveNodeForRender(node), this.context);
-    shape.container.interactive = true;
-    shape.container.cursor = 'default';
+    configureShapeContainerInteractivity(shape.container);
     parentContainer.addChild(shape.container);
     group.shapes.set(node.id, shape);
     if (shape.isViewportScaleDependent()) {
