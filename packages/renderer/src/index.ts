@@ -63,6 +63,21 @@ export { EllipseShape } from './shapes/EllipseShape';
 export { FrameShape } from './shapes/FrameShape';
 export { TextShape } from './shapes/text/render/textShape';
 export { TextAtlasService } from './shapes/text/render/TextAtlasService';
+// Static MSDF font registry — Stage A of SDF migration. Apps/web's
+// bootstrapMsdfFonts loads the bundled .fnt assets via Assets.load (which
+// auto-registers them as PixiJS BitmapFonts) and indexes each
+// (family, weight, italic) triple → bitmapFontFamily here so
+// TextShape.buildSprites can dispatch per-run between MSDF (registered) and
+// the dynamic Skia path (everything else).
+export {
+  registerMsdfFont,
+  clearMsdfRegistry,
+  hasMsdfFont,
+  getMsdfFontFamily,
+  loadMsdfFontFromUrl,
+  type MsdfFontEntry,
+  type LoadMsdfFontOptions,
+} from './shapes/text/msdf';
 // CSS font-family string helper — quotes the family + appends the same
 // Inter / sans-serif fallback chain `buildCanvasFontString` uses. Surface
 // from the barrel so apps that set fontFamily on DOM elements (PM
