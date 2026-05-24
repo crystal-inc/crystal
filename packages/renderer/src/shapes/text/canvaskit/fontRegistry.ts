@@ -67,6 +67,15 @@ export interface RegisterFontOptions {
    * font matching also routes correctly per codepoint.
    */
   unicodeRange?: string;
+  /**
+   * When true, the registered entry is ALSO appended to the global
+   * `systemFallbacks` chain (queried by `getCoveringSystemFallback`).
+   * Used for invisible CJK / RTL fallback families that the shape
+   * pipeline picks when the user's font doesn't cover a codepoint.
+   * `unicodeRange` is REQUIRED in this mode — fallbacks without ranges
+   * can't be picked per-codepoint.
+   */
+  isSystemFallback?: boolean;
 }
 
 // Module-level singleton, mirrors the loader's pattern. Process-wide; tests
@@ -82,6 +91,19 @@ export interface RegisterFontOptions {
 //
 // Map key shape: `${family}|${weight}|${'italic' | 'normal'}` — see `keyOf`.
 const registry = new Map<string, RegisteredFont[]>();
+
+/**
+ * System fallback chain — typefaces registered globally rather than per
+ * `(family, weight, italic)` slot. Queried by `getCoveringSystemFallback`
+ * when a codepoint isn't covered by any subset of the user's picked font
+ * (e.g. CJK text on Inter → falls through to Noto Sans JP / SC / KR).
+ *
+ * Order in the array is the fallback priority — first one whose
+ * `unicodeRanges` cover the codepoint wins. Production registration
+ * pushes Noto fallbacks in JP → KR → SC priority so the most-specific
+ * script-tagged fonts get tried first.
+ */
+const systemFallbacks: RegisteredFont[] = [];
 
 // Idempotency cache for concurrent `registerFont` calls under the same key +
 // buffer. Without it, two parallel calls both pass the "exists?" check, both
@@ -249,6 +271,14 @@ export async function registerFont(
       } else {
         registry.set(mapKey, [entry]);
       }
+      if (options.isSystemFallback) {
+        if (!unicodeRanges || unicodeRanges.length === 0) {
+          throw new Error(
+            'System-fallback registration requires a unicodeRange so the shape pipeline can route per-codepoint.',
+          );
+        }
+        systemFallbacks.push(entry);
+      }
       markFirstFontReady();
       return hash;
     } finally {
@@ -350,6 +380,31 @@ export function isCodepointCovered(
     }
   }
   return false;
+}
+
+/**
+ * Find a system-fallback typeface that covers `codepoint`. Returned in
+ * registration order — caller iterates the fallback chain to handle
+ * mixed-script paragraphs (e.g. Japanese kana + Korean Hangul both fall
+ * back, but to different families).
+ *
+ * Returns null when no fallback has been registered for the codepoint's
+ * script — the caller's only remaining option is to render notdef (tofu),
+ * which is the same behavior as before fallbacks existed.
+ */
+export function getCoveringSystemFallback(codepoint: number): RegisteredFont | null {
+  for (const entry of systemFallbacks) {
+    if (!entry.unicodeRanges) continue;
+    for (const [start, end] of entry.unicodeRanges) {
+      if (codepoint >= start && codepoint <= end) return entry;
+    }
+  }
+  return null;
+}
+
+/** Test-only — clear the fallback chain (paired with `clearFontRegistry`). */
+export function clearSystemFallbacks(): void {
+  systemFallbacks.length = 0;
 }
 
 /**

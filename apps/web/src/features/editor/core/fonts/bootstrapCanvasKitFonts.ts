@@ -10,6 +10,7 @@ import {
 import type { WorkspacePage } from '@repo/workspace';
 import { FONT_LIST } from './fontList';
 import { buildGoogleFontsManifest } from './googleFontsManifest';
+import { BUILTIN_CJK_FALLBACK_MANIFEST } from './cjkFallbackManifest';
 
 // Vite `?url` imports turn the bundled binary into a fetchable URL the browser
 // can `fetch().arrayBuffer()`. The TTFs ship under `apps/web/src/assets/
@@ -123,6 +124,12 @@ let sharedLoader: FontLoader | null = null;
 export function getSharedFontLoader(): FontLoader {
   if (!sharedLoader) {
     sharedLoader = createFontLoader({ manifest: buildGoogleFontsManifest(FONT_LIST) });
+    // Install the CJK fallback manifest so Japanese / Simplified Chinese /
+    // Korean codepoints typed into any non-CJK font (Inter, Roboto, …)
+    // route through Noto Sans JP / SC / KR via the system-fallback chain.
+    // No-op cost when the user never types CJK — the lazy fetch only
+    // fires on a codepoint encounter.
+    sharedLoader.setFallbackManifest(BUILTIN_CJK_FALLBACK_MANIFEST);
   }
   return sharedLoader;
 }
