@@ -1,0 +1,155 @@
+/**
+ * sdfReBakeObserver — closes the "type new characters into already-baked
+ * font" gap in the dynamic SDF pipeline.
+ *
+ * Without this, the prewarm bridge fires exactly once per
+ * `(family, weight, italic)` tuple — at font-registration time — and the
+ * resulting BitmapFont's `chars` dict is frozen to the codepoints present in
+ * the doc at that instant. Any subsequent text edit that introduces a new
+ * codepoint (typing "World" into a node that contained "Hello") produces a
+ * BitmapText for those characters that PixiJS's char lookup misses,
+ * rendering as nothing (the chars dict has no entry to draw, no `.notdef`
+ * fallback exists at this layer). A page reload re-scans the doc and the
+ * fresh bake covers everything; the user sees the rendering "fix itself"
+ * after reload but it was never persistent.
+ *
+ * Wiring:
+ *   apps boot calls `attachSdfReBakeObserver(scene, prewarm)`. We subscribe
+ *   to `scene.subscribeAll(dirtyIds)` — fires once per CRDT batch with the
+ *   ids of every node that changed. When ANY dirty id corresponds to a
+ *   text node, we re-fire `prewarm.onFontRegistered(entry)` for every
+ *   currently-registered font binary that targets the SDF (non-static-MSDF)
+ *   bake path. The prewarm extractor rescans the doc fresh on each call,
+ *   sees the new codepoints, the worker re-bakes, and
+ *   `buildDynamicBitmapFont` replaces the BitmapFont in PixiJS's Cache
+ *   (it destroys the prior font + re-`Cache.set`s under the same key).
+ *
+ *   Cost model: a typing burst of N characters into ONE text node fires N
+ *   observer callbacks (CRDT batch per keystroke). The early-exit checks
+ *   (text-node-touched? any cached font tuple needing re-bake?) keep the
+ *   common case cheap; the actual re-bake fires once per batch only when
+ *   it's needed.
+ *
+ * Why not just listen on `onFontRegistered`? That covers Bug 1 trivially
+ * for the case where a NEW subset binary registers (e.g. Bug 2's lazy-subset
+ * fetch). It does NOT cover the typed-new-character case in an
+ * already-loaded subset — no new font binary registers, so onFontRegistered
+ * stays silent. This observer fills exactly that gap.
+ */
+import type { BitmapFont } from 'pixi.js';
+import { Cache } from 'pixi.js';
+import type { BaseNode } from '@repo/engine/nodes';
+import { hasComponent } from '@repo/engine/nodes';
+import { getAllRegistered } from '../canvaskit/fontRegistry';
+import { hasMsdfFont } from '../msdf';
+import { fontTupleKey, scanDocCodepoints } from '../fonts/scanDocCodepoints';
+import type { SdfPrewarm } from './sdfPrewarm';
+
+interface SceneLike {
+  getAllNodes(): ReadonlyMap<string, BaseNode>;
+  subscribeAll(cb: (dirtyIds: ReadonlySet<string>) => void): () => void;
+}
+
+export interface AttachSdfReBakeObserverOpts {
+  scene: SceneLike;
+  prewarm: SdfPrewarm;
+}
+
+/**
+ * Subscribe to scene mutations and trigger SDF re-bakes when text content
+ * gains codepoints not covered by the current BitmapFont. Returns an
+ * unsubscribe function the caller invokes on page-switch / doc-close.
+ */
+export function attachSdfReBakeObserver(
+  opts: AttachSdfReBakeObserverOpts,
+): () => void {
+  const { scene, prewarm } = opts;
+  // Track in-flight re-bakes per tuple so a burst of keystrokes inside one
+  // CRDT batch coalesces — the second call awaits the first instead of
+  // racing the worker. Cleared on resolution.
+  const inFlight = new Map<string, Promise<void>>();
+
+  return scene.subscribeAll((dirtyIds) => {
+    if (!hasTextNodeIn(scene, dirtyIds)) return;
+
+    // Static MSDF fonts (bundled Inter) bake at boot from a CSS atlas, not
+    // through the SDF worker — their BitmapFont chars dict already contains
+    // every glyph the typeface ships, so typing never produces a miss. Skip
+    // them here and only re-bake dynamic-SDF entries (everything else).
+    const registered = getAllRegistered();
+    // Per-call rescan of doc codepoints — cheap (PM JSON walk, no Yjs read
+    // amplification per the scanDocCodepoints contract) and exactly what
+    // `createDocSdfExtractor` does inside `prewarm.onFontRegistered` anyway.
+    // Doing it once here lets us early-exit per tuple BEFORE entering the
+    // prewarm path, saving worker spin-up for tuples whose codepoint set
+    // didn't actually grow.
+    const codepointsByTuple = scanDocCodepoints(scene);
+
+    for (const entry of registered) {
+      if (hasMsdfFont(entry.family, entry.weight, entry.italic)) continue;
+
+      const tupleKey = fontTupleKey(entry.family, entry.weight, entry.italic);
+      const docCps = codepointsByTuple.get(tupleKey);
+      if (!docCps || docCps.size === 0) continue;
+
+      // Compare doc codepoints against the BitmapFont's current chars dict
+      // — if every doc codepoint is already covered, the bake is up-to-date
+      // and we skip. The chars dict is keyed by character (String.fromCodePoint
+      // of the codepoint) per the convention in `sdfFontBuilder.ts`.
+      const cacheKey = `${entry.family}-${entry.weight}-${entry.italic ? 'italic' : 'normal'}-MSDF-bitmap`;
+      const font = Cache.has(cacheKey) ? (Cache.get(cacheKey) as BitmapFont | undefined) : undefined;
+      if (font && coversAll(font, docCps)) continue;
+
+      // Coalesce — never spin up a parallel re-bake for the same tuple.
+      if (inFlight.has(tupleKey)) continue;
+
+      const work = prewarm
+        .onFontRegistered(entry)
+        .catch((err) => {
+          console.warn(
+            `[sdfReBakeObserver] re-bake failed for ${entry.family} ${entry.weight}${entry.italic ? ' italic' : ''}`,
+            err,
+          );
+        })
+        .finally(() => {
+          inFlight.delete(tupleKey);
+        });
+      inFlight.set(tupleKey, work);
+    }
+  });
+}
+
+/**
+ * Quick predicate: do any of the dirty ids reference a node that currently
+ * carries a `text` component? Bulk of mutations on a typical edit session
+ * are non-text (selection, viewport, etc.) — this short-circuits cheaply
+ * before we do the full doc rescan.
+ */
+function hasTextNodeIn(scene: SceneLike, dirtyIds: ReadonlySet<string>): boolean {
+  const all = scene.getAllNodes();
+  for (const id of dirtyIds) {
+    const node = all.get(id);
+    if (node && hasComponent(node, 'text')) return true;
+  }
+  return false;
+}
+
+/**
+ * True when the BitmapFont's chars dict already has an entry for every
+ * codepoint in `cps`. The chars dict is keyed by character, so we compare
+ * via `String.fromCodePoint(cp)` lookups — same shape `sdfFontBuilder.ts`
+ * uses to populate it.
+ */
+function coversAll(font: BitmapFont, cps: ReadonlySet<number>): boolean {
+  // PixiJS exposes `font.chars` as a dictionary keyed by character.
+  const chars = font.chars as Record<string, unknown> | undefined;
+  if (!chars) return false;
+  for (const cp of cps) {
+    if (!(String.fromCodePoint(cp) in chars)) return false;
+  }
+  return true;
+}
+
+// Re-export for callers that want to drive their own observer behaviour but
+// share the same coverage predicate (e.g. tests, future telemetry).
+export const _internals = { coversAll, hasTextNodeIn };

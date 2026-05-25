@@ -6,6 +6,7 @@ import {
   scanDocFonts,
   loadCachedFonts,
   touchFont,
+  attachSdfReBakeObserver,
   type CachedFontEntry,
   type FontLoader,
   type FontManifest,
@@ -16,7 +17,7 @@ import { FONT_LIST } from './fontList';
 import { buildGoogleFontsManifest } from './googleFontsManifest';
 import { BUILTIN_CJK_FALLBACK_MANIFEST } from './cjkFallbackManifest';
 import { bootstrapMsdfFonts } from './bootstrapMsdfFonts';
-import { initSdfPrewarmHost, setSdfDocExtractor } from './sdfPrewarmHost';
+import { initSdfPrewarmHost, setSdfDocExtractor, getSdfPrewarm } from './sdfPrewarmHost';
 
 // Vite `?url` imports turn the bundled binary into a fetchable URL the browser
 // can `fetch().arrayBuffer()`. The TTFs ship under `apps/web/src/assets/
@@ -206,6 +207,11 @@ export interface DocumentFontBootstrapResult {
   failed: readonly UsedFont[];
 }
 
+// Per-doc tear-down for the SDF re-bake observer. Each `bootstrapDocumentFonts`
+// call detaches the prior subscription (if any) before attaching a fresh one,
+// so page switches don't accumulate listeners against stale SceneGraphs.
+let activeReBakeUnsub: (() => void) | null = null;
+
 export async function bootstrapDocumentFonts(
   page: Pick<WorkspacePage, 'sceneGraph'>,
   loader: FontLoader = getSharedFontLoader(),
@@ -216,6 +222,22 @@ export async function bootstrapDocumentFonts(
   // consults whatever extractor is currently installed. Without this set,
   // dynamic fonts would fall through to the bitmap pipeline forever.
   setSdfDocExtractor(createDocSdfExtractor(page.sceneGraph));
+
+  // Detach any prior observer, then attach a fresh one to the new scene.
+  // Without this, page switches leave the prior subscription wired to an
+  // orphaned SceneGraph — harmless functionally, but the leak compounds
+  // across many opens. The observer drives Bug 1's "type new chars into
+  // an already-baked font" rebake path; the prewarm host is installed
+  // once globally, so we only need to refresh the scene binding.
+  activeReBakeUnsub?.();
+  activeReBakeUnsub = null;
+  const prewarm = getSdfPrewarm();
+  if (prewarm) {
+    activeReBakeUnsub = attachSdfReBakeObserver({
+      scene: page.sceneGraph,
+      prewarm,
+    });
+  }
 
   const scanned = scanDocFonts(page.sceneGraph);
   if (scanned.length === 0) return { scanned, failed: [] };
