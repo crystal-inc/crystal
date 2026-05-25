@@ -1,5 +1,6 @@
 import { describe, it, expectTypeOf } from 'vitest';
 import type {
+  SdfFontMetrics,
   SdfGenRequest,
   SdfGenResponse,
   SdfGenError,
@@ -32,6 +33,14 @@ describe('SDF worker message types', () => {
     }>();
   });
 
+  it('SdfFontMetrics carries the BMFont-equivalent font-level metrics', () => {
+    expectTypeOf<SdfFontMetrics>().toMatchTypeOf<{
+      fontSize: number;
+      lineHeight: number;
+      baseLineOffset: number;
+    }>();
+  });
+
   it('SdfGenResponse carries batched output with Transferable buffer', () => {
     expectTypeOf<SdfGenResponse>().toMatchTypeOf<{
       type: 'generated';
@@ -40,6 +49,7 @@ describe('SDF worker message types', () => {
       offsets: Uint32Array;
       sdfBitmaps: ArrayBuffer;
       metrics: readonly SdfGlyphMetrics[];
+      fontMetrics: SdfFontMetrics;
     }>();
   });
 

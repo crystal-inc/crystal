@@ -60,9 +60,13 @@ export function createSdfPrewarm(opts: CreateSdfPrewarmOpts): SdfPrewarm {
         sdfBitmaps: response.sdfBitmaps,
         sdfSize: opts.sdfSize,
         pxRange: opts.pxRange,
-        lineHeight: 70, // TODO derive from harfbuzz fontMetrics
-        fontSize: opts.sdfSize,
-        baseLineOffset: 50,
+        // Font-level metrics arrive from the worker (derived from HarfBuzz's
+        // hExtents — ascender/descender/lineGap). Used by PixiJS BitmapText
+        // for line-to-line cadence and baseline positioning; placeholder
+        // values cause text to render below the frame.
+        lineHeight: response.fontMetrics.lineHeight,
+        fontSize: response.fontMetrics.fontSize,
+        baseLineOffset: response.fontMetrics.baseLineOffset,
         pageWidth: 2048,
         pageHeight: 2048,
       });

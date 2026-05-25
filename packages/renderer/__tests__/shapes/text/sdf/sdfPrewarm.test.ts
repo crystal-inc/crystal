@@ -11,6 +11,7 @@ describe('createSdfPrewarm', () => {
         { glyphId: 44, width: 64, height: 64, xOffset: 0, yOffset: 0, xAdvance: 32 },
         { glyphId: 73, width: 64, height: 64, xOffset: 0, yOffset: 0, xAdvance: 32 },
       ],
+      fontMetrics: { fontSize: 64, lineHeight: 75, baseLineOffset: 14 },
     })), destroy: vi.fn() };
     const fontBuilder = vi.fn();
     // 'H' (codepoint 72) → glyph 44 in Roboto; 'e' (101) → glyph 73.
