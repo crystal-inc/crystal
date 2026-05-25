@@ -4,6 +4,9 @@ import {
   createFontLoader,
   createDocSdfExtractor,
   scanDocFonts,
+  loadCachedFonts,
+  touchFont,
+  type CachedFontEntry,
   type FontLoader,
   type FontManifest,
   type UsedFont,
@@ -205,9 +208,41 @@ export async function bootstrapDocumentFonts(
   const scanned = scanDocFonts(page.sceneGraph);
   if (scanned.length === 0) return { scanned, failed: [] };
 
+  // Hybrid lazy load: pull every font the IndexedDB cache already has
+  // (across BOTH stores) and eagerly register the ones the open doc
+  // references. Non-doc cached fonts wait for the picker to ask for them.
+  // The big win: a session that re-opens an existing doc with non-bundled
+  // fonts hits zero Google CDN fetches for the doc-scanned tuples.
+  const cached = await loadCachedFonts();
+  const cachedByTuple = new Map<string, CachedFontEntry>();
+  for (const entry of cached) {
+    cachedByTuple.set(tupleKey(entry.family, entry.weight, entry.italic), entry);
+  }
+
   const failed: UsedFont[] = [];
   await Promise.all(
     scanned.map(async (font) => {
+      const hit = cachedByTuple.get(tupleKey(font.family, font.weight, font.italic));
+      if (hit) {
+        // Cache hit: register the cached TTF directly and bump LRU
+        // position. Skips both the manifest CSS fetch and the binary
+        // fetch entirely. Failures here drop through to the network path
+        // below — a corrupt cached binary shouldn't black-hole the font.
+        try {
+          await registerFont(font.family, hit.ttf, {
+            weight: font.weight,
+            italic: font.italic,
+          });
+          void touchFont(font.family, font.weight, font.italic, hit.source);
+          return;
+        } catch (err) {
+          console.warn(
+            `[bootstrapDocumentFonts] cached binary for ${font.family} ${font.weight}${font.italic ? ' italic' : ''} failed to register — refetching`,
+            err,
+          );
+          // Fall through to the loader path below.
+        }
+      }
       try {
         await loader.ensureFontLoaded(font.family, font.weight, font.italic);
       } catch (err) {
@@ -220,4 +255,8 @@ export async function bootstrapDocumentFonts(
     }),
   );
   return { scanned, failed };
+}
+
+function tupleKey(family: string, weight: number, italic: boolean): string {
+  return `${family}|${weight}|${italic ? 'italic' : 'normal'}`;
 }
