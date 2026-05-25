@@ -2,10 +2,28 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 // Hoisted mocks — `vi.mock` calls are lifted to the top of the file, so any
 // `vi.fn()` referenced inside the factory must be declared in `vi.hoisted`.
-const { registerFontMock, preloadCanvasKitMock, bootstrapMsdfFontsMock } = vi.hoisted(() => ({
+const {
+  registerFontMock,
+  preloadCanvasKitMock,
+  bootstrapMsdfFontsMock,
+  scanDocFontsMock,
+  loadCachedFontsMock,
+  touchFontMock,
+  createDocSdfExtractorMock,
+  createFontLoaderMock,
+} = vi.hoisted(() => ({
   registerFontMock: vi.fn().mockResolvedValue(undefined),
   preloadCanvasKitMock: vi.fn().mockResolvedValue(undefined),
   bootstrapMsdfFontsMock: vi.fn().mockResolvedValue(undefined),
+  scanDocFontsMock: vi.fn(() => [] as { family: string; weight: number; italic: boolean }[]),
+  loadCachedFontsMock: vi.fn(async () => [] as unknown[]),
+  touchFontMock: vi.fn().mockResolvedValue(undefined),
+  createDocSdfExtractorMock: vi.fn(() => ({})),
+  createFontLoaderMock: vi.fn(() => ({
+    ensureFontLoaded: vi.fn().mockResolvedValue(undefined),
+    setFallbackManifest: vi.fn(),
+    destroy: vi.fn(),
+  })),
 }));
 
 // The CanvasKit bootstrap delegates the actual binary fetch + Skia
@@ -17,6 +35,11 @@ vi.mock('@repo/renderer', async () => {
     ...actual,
     registerFont: registerFontMock,
     preloadCanvasKit: preloadCanvasKitMock,
+    scanDocFonts: scanDocFontsMock,
+    loadCachedFonts: loadCachedFontsMock,
+    touchFont: touchFontMock,
+    createDocSdfExtractor: createDocSdfExtractorMock,
+    createFontLoader: createFontLoaderMock,
   };
 });
 
@@ -59,6 +82,10 @@ beforeEach(() => {
   registerFontMock.mockReset().mockResolvedValue(undefined);
   preloadCanvasKitMock.mockReset().mockResolvedValue(undefined);
   bootstrapMsdfFontsMock.mockReset().mockResolvedValue(undefined);
+  scanDocFontsMock.mockReset().mockReturnValue([]);
+  loadCachedFontsMock.mockReset().mockResolvedValue([]);
+  touchFontMock.mockReset().mockResolvedValue(undefined);
+  createDocSdfExtractorMock.mockReset().mockReturnValue({});
   (global.fetch as ReturnType<typeof vi.fn>).mockClear();
 });
 
@@ -81,5 +108,84 @@ describe('bootstrapCanvasKitFonts integration with MSDF bootstrap', () => {
     expect(bootstrapMsdfFontsMock).toHaveBeenCalled();
     expect(warnSpy).toHaveBeenCalled();
     warnSpy.mockRestore();
+  });
+});
+
+describe('bootstrapDocumentFonts hybrid lazy load', () => {
+  function makePageWithScannedFonts(
+    fonts: { family: string; weight: number; italic: boolean }[],
+  ) {
+    scanDocFontsMock.mockReturnValue(fonts);
+    return {
+      sceneGraph: {
+        getAllNodes: () => new Map(),
+      } as unknown as Parameters<
+        typeof import('@/features/editor/core/fonts/bootstrapCanvasKitFonts').bootstrapDocumentFonts
+      >[0]['sceneGraph'],
+    };
+  }
+
+  it('doc-used font present in cache → registers eagerly with cached TTF, no loader fetch', async () => {
+    vi.resetModules();
+    const robotoBuffer = new Uint8Array([0xab, 0xcd]).buffer as ArrayBuffer;
+    loadCachedFontsMock.mockResolvedValueOnce([
+      {
+        family: 'Roboto',
+        weight: 400,
+        italic: false,
+        ttf: robotoBuffer,
+        lastUsed: 12_345,
+        source: 'google',
+      },
+    ]);
+    const ensureFontLoadedMock = vi.fn().mockResolvedValue(undefined);
+    createFontLoaderMock.mockReturnValueOnce({
+      ensureFontLoaded: ensureFontLoadedMock,
+      setFallbackManifest: vi.fn(),
+      destroy: vi.fn(),
+    });
+
+    const { bootstrapDocumentFonts } = await import(
+      '@/features/editor/core/fonts/bootstrapCanvasKitFonts'
+    );
+    const page = makePageWithScannedFonts([{ family: 'Roboto', weight: 400, italic: false }]);
+    const result = await bootstrapDocumentFonts(page);
+
+    expect(result.failed).toEqual([]);
+    // Cache hit → registerFont called with the cached buffer.
+    expect(registerFontMock).toHaveBeenCalledTimes(1);
+    expect(registerFontMock).toHaveBeenCalledWith('Roboto', robotoBuffer, {
+      weight: 400,
+      italic: false,
+    });
+    // Loader fetch skipped entirely for the cached tuple.
+    expect(ensureFontLoadedMock).not.toHaveBeenCalled();
+    // LRU touch fired so the cached font stays hot.
+    expect(touchFontMock).toHaveBeenCalledWith('Roboto', 400, false, 'google');
+  });
+
+  it('doc-used font NOT in cache → falls through to loader fetch path', async () => {
+    vi.resetModules();
+    loadCachedFontsMock.mockResolvedValueOnce([]); // empty cache
+    const ensureFontLoadedMock = vi.fn().mockResolvedValue(undefined);
+    createFontLoaderMock.mockReturnValueOnce({
+      ensureFontLoaded: ensureFontLoadedMock,
+      setFallbackManifest: vi.fn(),
+      destroy: vi.fn(),
+    });
+
+    const { bootstrapDocumentFonts } = await import(
+      '@/features/editor/core/fonts/bootstrapCanvasKitFonts'
+    );
+    const page = makePageWithScannedFonts([
+      { family: 'Montserrat', weight: 700, italic: false },
+    ]);
+    await bootstrapDocumentFonts(page);
+
+    // Loader was asked to fetch.
+    expect(ensureFontLoadedMock).toHaveBeenCalledWith('Montserrat', 700, false);
+    // No eager registerFont because cache had nothing for this tuple.
+    expect(registerFontMock).not.toHaveBeenCalled();
+    expect(touchFontMock).not.toHaveBeenCalled();
   });
 });
