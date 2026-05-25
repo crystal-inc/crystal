@@ -95,6 +95,14 @@ export interface SdfGenResponse {
   sdfBitmaps: ArrayBuffer;
   metrics: readonly SdfGlyphMetrics[];
   fontMetrics: SdfFontMetrics;
+  /**
+   * SVG path strings parallel to `glyphIds`. Each entry is the output of
+   * HarfBuzz's `font.glyphToPath(gid)` — uses M / L / Q / C / Z commands
+   * in font design units (y-UP). Empty string for `.notdef` / glyphs with
+   * no outline (whitespace). Consumed on the main thread by the SDF font
+   * store and rendered as PIXI.Graphics strokes.
+   */
+  glyphPathsSvg: readonly string[];
 }
 
 export interface SdfGenError {

@@ -53,6 +53,10 @@ describe('SDF worker message types', () => {
     }>();
   });
 
+  it('SdfGenResponse includes glyphPathsSvg parallel to glyphIds', () => {
+    expectTypeOf<SdfGenResponse>().toHaveProperty('glyphPathsSvg').toEqualTypeOf<readonly string[]>();
+  });
+
   it('SdfGenError carries the failure path with correlation id', () => {
     expectTypeOf<SdfGenError>().toMatchTypeOf<{
       type: 'error';
