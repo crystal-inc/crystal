@@ -28,4 +28,4 @@ export const SDF_PXRANGE = 4;
 
 export { hasMsdfFont, isStaticMsdfFont, getMsdfFontFamily, registerMsdfFont, onMsdfRegistered, clearMsdfRegistry, type MsdfFontEntry } from './msdfFontRegistry';
 export { loadMsdfFontFromUrl, type LoadMsdfFontOptions } from './msdfFontLoader';
-export { buildBitmapTextForRun, type RunPlacement } from './msdfRunRenderer';
+export { buildBitmapTextForRun, type RunPlacement, type BuildBitmapTextOptions } from './msdfRunRenderer';
