@@ -75,6 +75,27 @@ export class TextShape extends BaseShape {
    */
   private hasMissingFontRuns = false;
   /**
+   * Per-run snapshot of the last (family, weight, italic) tuple that
+   * SUCCESSFULLY rendered at this run position. Used as the FOUT-mitigation
+   * fallback in `buildSprites`: when the run's CURRENT font tuple isn't yet
+   * baked into MSDF (e.g. user just picked a new font, worker mid-bake), we
+   * substitute the last-good tuple so the text stays visible during the
+   * ~100-500 ms bake window. When the real font lands, the next pass
+   * promotes it to the new last-good and the visual swaps in.
+   *
+   * Indexed by absolute run index across the whole document (lines flattened
+   * in order). Stable across font-only swaps because the layout's run
+   * structure doesn't change when only the fontFamily mark flips; degrades
+   * gracefully across content edits (length mismatch → out-of-bounds entries
+   * skip the fallback, fall back to skip-render, which is the legacy behavior).
+   *
+   * On a cold start (first paint, no prior good state), entries are `null` →
+   * no fallback available → skip-render until the real font lands. This is
+   * acceptable because the very first paint after node creation defaults to
+   * Inter, which is always loaded as static MSDF (zero swap window).
+   */
+  private lastGoodFonts: Array<{ family: string; weight: number; italic: boolean } | null> = [];
+  /**
    * Last-seen references to the node's `fills` / `strokes` components.
    * Engine emits structural-sharing-friendly diffs, so a reference change
    * implies a content change. Comparing the references is enough to detect
@@ -313,6 +334,13 @@ export class TextShape extends BaseShape {
         : null;
     const strokeWidth = nodePaint.strokeWidth;
 
+    // Per-run last-good-font snapshot for THIS pass. Built up as we walk the
+    // layout so the next pass's FOUT-mitigation fallback has a fresh
+    // reference. Promoted to `this.lastGoodFonts` at the end of the pass —
+    // only if we got past the preempt + destroy short-circuit.
+    const nextLastGoodFonts: Array<{ family: string; weight: number; italic: boolean } | null> = [];
+    let absoluteRunIdx = 0;
+
     for (let lineIdx = 0; lineIdx < layout.lines.length; lineIdx++) {
       if (myToken !== this.recomputeToken || this.destroyed) {
         // Preempted — drop any sprites we built so far so we don't leak GPU
@@ -353,13 +381,38 @@ export class TextShape extends BaseShape {
       for (let runIdx = 0; runIdx < line.runs.length; runIdx++) {
         const run = line.runs[runIdx]!;
         const italic = run.fontStyle === 'italic';
+        const currentAbsRunIdx = absoluteRunIdx++;
 
-        // Per-run MSDF dispatch. If a static MSDF font is registered for this
-        // (family, weight, italic) triple, render the run as a single
-        // BitmapText via PixiJS's native SDF text pipeline. Runs whose MSDF
-        // isn't ready yet produce no sprite — the SDF worker is mid-bake
-        // and the next recompute fires when the BitmapFont registers.
-        if (hasMsdfFont(run.fontFamily, run.fontWeight, italic)) {
+        // Per-run MSDF dispatch with FOUT-mitigation fallback.
+        //
+        // The dispatch decides which (family, weight, italic) tuple to
+        // actually render with. Three cases:
+        //   1. Run's target font IS baked → render with it (preferred).
+        //   2. Target NOT baked but a `lastGoodFonts[i]` from a prior pass IS
+        //      baked → render with the previous tuple as a temporary
+        //      stand-in. User keeps seeing readable text during the SDF
+        //      worker's ~100-500 ms bake window. The flicker on swap-in is
+        //      the same as Figma's font-load behavior.
+        //   3. Neither available → skip-render this run. Cold-start only:
+        //      first paint after node creation defaults to Inter, which is
+        //      ALWAYS loaded as static MSDF, so case 3 essentially never
+        //      fires in practice. If it does (e.g. registry cleared mid-
+        //      session), the run is invisible until SDF lands.
+        //
+        // `missingFontInThisPass` is set in cases 2 AND 3 so the next
+        // `onUpdate` (fired by `onMsdfRegistered` → markDirty when the real
+        // font registers) repaints, promoting the fallback to the real font.
+        const realFontLoaded = hasMsdfFont(run.fontFamily, run.fontWeight, italic);
+        let fontOverride: { family: string; weight: number; italic: boolean } | null = null;
+        if (!realFontLoaded) {
+          const prev = this.lastGoodFonts[currentAbsRunIdx];
+          if (prev && hasMsdfFont(prev.family, prev.weight, prev.italic)) {
+            fontOverride = prev;
+          }
+          missingFontInThisPass = true;
+        }
+
+        if (realFontLoaded || fontOverride !== null) {
           // Ghost outline (v1): when a node has a visible solid stroke, paint
           // 4 cardinal-offset copies BEFORE the main glyph so they render
           // behind it (PixiJS array order = z-order). This is a cheap "good
@@ -377,7 +430,7 @@ export class TextShape extends BaseShape {
               const ghost = buildBitmapTextForRun(
                 run,
                 { x: runStartX + dx, y: lineTopY + dy },
-                { tintOverride: strokeOverride },
+                { tintOverride: strokeOverride, fontOverride },
               );
               if (ghost) sprites.push(ghost);
             }
@@ -385,21 +438,27 @@ export class TextShape extends BaseShape {
           const bt = buildBitmapTextForRun(
             run,
             { x: runStartX, y: lineTopY },
-            { tintOverride: fillOverride },
+            { tintOverride: fillOverride, fontOverride },
           );
           if (bt) {
             sprites.push(bt);
+            // Promote: if the REAL font landed this pass, the run's own tuple
+            // becomes the new last-good. If we rendered with the fallback,
+            // preserve the prior last-good (it's still what's on screen).
+            nextLastGoodFonts[currentAbsRunIdx] = realFontLoaded
+              ? { family: run.fontFamily, weight: run.fontWeight, italic }
+              : fontOverride;
           } else {
-            // hasMsdfFont returned true but the helper returned null —
-            // race between predicate read and registry mutation. Flag for
-            // retry on the next onUpdate.
+            // helper returned null despite the predicate — race between read
+            // and registry mutation, or a cold-start fallback that failed.
             missingFontInThisPass = true;
+            nextLastGoodFonts[currentAbsRunIdx] = this.lastGoodFonts[currentAbsRunIdx] ?? null;
           }
         } else {
-          // No MSDF font yet for this run's (family, weight, italic) — the
-          // SDF worker hasn't finished baking. Flag for retry so the next
-          // onUpdate (fired on registerFont → markAll) repaints this run.
-          missingFontInThisPass = true;
+          // Case 3: no real font, no fallback. Skip-render — text invisible
+          // for this run until SDF lands. See doc above for why this is
+          // exceptional in practice.
+          nextLastGoodFonts[currentAbsRunIdx] = this.lastGoodFonts[currentAbsRunIdx] ?? null;
         }
 
         runStartX += run.inlineSize;
@@ -411,6 +470,11 @@ export class TextShape extends BaseShape {
       for (const s of sprites) s.destroy();
       return;
     }
+
+    // Commit the per-run last-good-font snapshot — only after the preempt /
+    // destroy short-circuit clears, so a discarded mid-pass build doesn't
+    // overwrite the cache with partial data.
+    this.lastGoodFonts = nextLastGoodFonts;
 
     this.clearSprites();
     for (const sprite of sprites) {

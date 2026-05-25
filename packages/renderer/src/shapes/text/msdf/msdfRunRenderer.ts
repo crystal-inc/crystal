@@ -21,14 +21,25 @@ export interface RunPlacement {
 }
 
 /**
- * Optional tint override for `buildBitmapTextForRun`. When supplied, the
- * BitmapText's `tint` + `alpha` are taken from the override instead of being
- * parsed from `run.color`. Used by TextShape to apply node-level `fills`
- * (Figma semantics: node fills win over per-run text-mark color) and to paint
- * the ghost-outline copies that simulate a stroke.
+ * Optional overrides for `buildBitmapTextForRun`.
+ *
+ * `tintOverride` — when supplied, the BitmapText's `tint` + `alpha` are taken
+ * from the override instead of being parsed from `run.color`. Used by
+ * TextShape to apply node-level `fills` (Figma semantics: node fills win over
+ * per-run text-mark color) and to paint the ghost-outline copies that
+ * simulate a stroke.
+ *
+ * `fontOverride` — when supplied, the BitmapText's `fontFamily` is resolved
+ * from this tuple instead of `(run.fontFamily, run.fontWeight, run.fontStyle)`.
+ * Used by TextShape's FOUT-mitigation path: when the run's target font isn't
+ * yet baked into MSDF, render with the previously-used font so text stays
+ * visible during the swap (~100-500 ms worker bake window). All other
+ * run properties (fontSize, letterSpacing, color, text) are kept — only the
+ * typeface changes.
  */
 export interface BuildBitmapTextOptions {
   tintOverride?: { tint: number; alpha: number } | null;
+  fontOverride?: { family: string; weight: number; italic: boolean } | null;
 }
 
 /**
@@ -45,8 +56,11 @@ export function buildBitmapTextForRun(
   placement: RunPlacement,
   opts: BuildBitmapTextOptions = {},
 ): PIXI.BitmapText | null {
-  const italic = run.fontStyle === 'italic';
-  const bitmapFontFamily = getMsdfFontFamily(run.fontFamily, run.fontWeight, italic);
+  const resolvedFamily = opts.fontOverride?.family ?? run.fontFamily;
+  const resolvedWeight = opts.fontOverride?.weight ?? run.fontWeight;
+  const resolvedItalic =
+    opts.fontOverride?.italic ?? (run.fontStyle === 'italic');
+  const bitmapFontFamily = getMsdfFontFamily(resolvedFamily, resolvedWeight, resolvedItalic);
   if (!bitmapFontFamily) return null;
 
   // Node-level fill (when present) fully replaces the per-run mark color —

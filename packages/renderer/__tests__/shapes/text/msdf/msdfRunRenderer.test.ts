@@ -90,4 +90,37 @@ describe('buildBitmapTextForRun', () => {
     );
     expect(bt!.tint).toBe(0x0000ff);
   });
+
+  it('resolves bitmap font from fontOverride tuple, ignoring run.fontFamily/Weight/Style', () => {
+    // FOUT-mitigation path: when the run's target font isn't baked yet,
+    // TextShape passes the previously-rendered tuple via fontOverride so
+    // the user keeps seeing the old typeface during the SDF worker's bake
+    // window. The run's OWN font fields stay untouched (the layout pass
+    // already measured against them); only the typeface lookup uses the
+    // override.
+    registerMsdfFont({ family: 'Inter', weight: 400, italic: false, bitmapFontFamily: 'inter-regular' });
+    const bt = buildBitmapTextForRun(
+      { ...baseRun, fontFamily: 'Roboto', fontWeight: 700, fontStyle: 'italic' },
+      { x: 0, y: 0 },
+      { fontOverride: { family: 'Inter', weight: 400, italic: false } },
+    );
+    expect(bt).not.toBeNull();
+    expect((bt as any).opts.style.fontFamily).toBe('inter-regular');
+    // fontSize/letterSpacing/text/color from the run still apply — only the
+    // typeface swapped.
+    expect((bt as any).opts.style.fontSize).toBe(16);
+  });
+
+  it('returns null when fontOverride targets a tuple that ALSO has no MSDF (degraded skip-render)', () => {
+    // Cold-start corner case: both the run's target AND the proposed
+    // fallback are unbaked. The helper returns null and the caller
+    // (TextShape) leaves the run invisible until the SDF worker lands
+    // something. Documented as "case 3" in TextShape.buildSprites.
+    const bt = buildBitmapTextForRun(
+      { ...baseRun, fontFamily: 'Roboto', fontWeight: 700, fontStyle: 'italic' },
+      { x: 0, y: 0 },
+      { fontOverride: { family: 'Inter', weight: 400, italic: false } },
+    );
+    expect(bt).toBeNull();
+  });
 });
