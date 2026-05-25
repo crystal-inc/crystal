@@ -1,23 +1,27 @@
 /**
  * Pins the node-level fill + stroke dispatch contract in `TextShape.buildSprites`:
  *
- *   - node with no fills/strokes  → 1 BitmapText call per run, no override
+ *   - node with no fills/strokes  → 1 BitmapText call per run, no Graphics stroke
+ *     layer
  *   - node with a visible solid fill → 1 BitmapText call per run with
  *                                      `tintOverride = { tint: fill.color, alpha }`
- *   - node with a visible solid stroke (width > 0) → 5 calls per run:
- *                                                    4 ghosts then 1 main,
- *                                                    in that array order so PIXI
- *                                                    paints the main on top
- *   - hidden fills / gradient fills / zero-width strokes  → ignored
+ *   - node with N visible solid strokes (width > 0) → 1 BitmapText call per run
+ *     for the fill AND N `buildStrokeGraphics` calls (one per stroke layer,
+ *     capped at 3). Strokes are unshifted in outer→inner order so the outermost
+ *     ends up at sprites[0] (painted first, behind everything).
+ *   - hidden fills / gradient fills / gradient strokes / zero-width strokes /
+ *     invisible strokes are skipped at `resolveNodeTextPaint` time and never
+ *     reach `buildStrokeGraphics`.
  *
- * Strategy: mock `../msdf` so `buildBitmapTextForRun` becomes a vitest spy that
- * records its calls. Build a real `TextShape` with a real Y.XmlFragment, a real
- * minimal EngineContext, and invoke `init()`. Inspect the spy's call args to
- * verify the dispatch contract.
+ * Strategy: mock `../msdf` so both `buildBitmapTextForRun` and
+ * `buildStrokeGraphics` become vitest spies that record their calls. Build a
+ * real `TextShape` with a real Y.XmlFragment + minimal EngineContext, and
+ * invoke `init()` + `update()`. Inspect the spies' call args to verify the
+ * dispatch contract.
  *
  * The recompute pipeline itself (concurrent-build preemption, destroy cleanup)
  * is exercised by the broader Playwright suite — this test focuses solely on
- * the dispatch decisions the new code added.
+ * the dispatch decisions the vector-path stroke pipeline added.
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import type { BaseNode } from '@repo/engine/nodes';
@@ -78,21 +82,17 @@ vi.mock('pixi.js', async () => {
   };
 });
 
-// Track every buildBitmapTextForRun call. `hasMsdfFont` always returns true so
-// the dispatch always enters the BitmapText branch.
-const buildSpy = vi.fn();
-const ghostBitmapTextMarker = Symbol('ghost-bt');
-const mainBitmapTextMarker = Symbol('main-bt');
+// Track every buildBitmapTextForRun + buildStrokeGraphics call. `hasMsdfFont`
+// always returns true so the dispatch always enters the BitmapText branch.
+const buildBitmapTextSpy = vi.fn();
+const buildStrokeGraphicsSpy = vi.fn();
 
 vi.mock('../../../../src/shapes/text/msdf', () => ({
   hasMsdfFont: () => true,
   isStaticMsdfFont: () => true,
   buildBitmapTextForRun: (...args: unknown[]) => {
-    buildSpy(...args);
+    buildBitmapTextSpy(...args);
     return {
-      // marker keeps tests able to distinguish ghost vs main by inspecting
-      // sprites — we don't actually need to assert on these.
-      __marker: args[2] ? ghostBitmapTextMarker : mainBitmapTextMarker,
       x: 0,
       y: 0,
       tint: 0xffffff,
@@ -100,9 +100,30 @@ vi.mock('../../../../src/shapes/text/msdf', () => ({
       destroy: vi.fn(),
     };
   },
+  buildStrokeGraphics: (input: unknown) => {
+    buildStrokeGraphicsSpy(input);
+    return {
+      destroy: vi.fn(),
+    };
+  },
   onMsdfRegistered: () => () => {},
   SDF_PXRANGE: 4,
   MSDF_GLYPH_SIZE: 64,
+}));
+
+// Stroke pipeline needs a non-null codepoint→path map to actually call
+// `buildStrokeGraphics`. Wire the active SDF font store + the canvaskit
+// registry so `lookupGlyphPaths` resolves through the spy paths.
+vi.mock('../../../../src/shapes/text/sdf/activeFontStore', () => ({
+  getActiveFontStore: () => ({
+    // Return a deterministic non-empty map; the test doesn't assert on the
+    // map's contents, only that strokes were dispatched with it.
+    getPaths: () => new Map<number, string>([[72, 'M0 0 L10 10']]),
+  }),
+}));
+
+vi.mock('../../../../src/shapes/text/canvaskit/fontRegistry', () => ({
+  getRegistered: () => ({ hash: 'test-hash' }),
 }));
 
 // Mock the layout step so we don't need CanvasKit / measurement. Return a
@@ -256,15 +277,17 @@ function mount(node: BaseNode): TextShape {
 }
 
 beforeEach(() => {
-  buildSpy.mockClear();
+  buildBitmapTextSpy.mockClear();
+  buildStrokeGraphicsSpy.mockClear();
 });
 
 describe('TextShape — node-level fill + stroke dispatch', () => {
-  it('no fills/strokes → 1 BitmapText call per run with no override', () => {
+  it('no fills/strokes → 1 BitmapText call per run, no Graphics stroke layer', () => {
     mount(makeNode());
-    // 2 runs in our mock layout → 2 calls, each without tintOverride.
-    expect(buildSpy).toHaveBeenCalledTimes(2);
-    for (const call of buildSpy.mock.calls) {
+    // 2 runs in the mock layout → 2 BitmapText calls, each without tintOverride.
+    expect(buildBitmapTextSpy).toHaveBeenCalledTimes(2);
+    expect(buildStrokeGraphicsSpy).not.toHaveBeenCalled();
+    for (const call of buildBitmapTextSpy.mock.calls) {
       const opts = call[2] as { tintOverride?: unknown } | undefined;
       // Override may be `null` (no fill on node) or undefined. Either way it
       // does not carry tint+alpha → mark color path wins inside buildBitmapTextForRun.
@@ -278,57 +301,33 @@ describe('TextShape — node-level fill + stroke dispatch', () => {
       { paint: solid(1, 0, 0, 1), opacity: 1, visible: true },
     ];
     mount(makeNode({ fills: { fills } }));
-    expect(buildSpy).toHaveBeenCalledTimes(2);
-    for (const call of buildSpy.mock.calls) {
+    expect(buildBitmapTextSpy).toHaveBeenCalledTimes(2);
+    expect(buildStrokeGraphicsSpy).not.toHaveBeenCalled();
+    for (const call of buildBitmapTextSpy.mock.calls) {
       const opts = call[2] as { tintOverride: { tint: number; alpha: number } };
       expect(opts.tintOverride).toEqual({ tint: 0xff0000, alpha: 1 });
     }
   });
 
-  it('with a visible solid stroke → 5 dispatches per run (4 ghosts + 1 main)', () => {
+  it('node with 1 visible solid stroke → 1 BitmapText call per run + 1 Graphics stroke layer', () => {
     const strokes: Stroke[] = [
       { paint: solid(0, 0, 0, 1), opacity: 1, width: 2, visible: true, position: 'center' },
     ];
     mount(makeNode({ strokes: { strokes } }));
-    // 2 runs × (4 ghosts + 1 main) = 10 calls.
-    expect(buildSpy).toHaveBeenCalledTimes(10);
-
-    // First 4 calls for run 0 must carry the stroke override + offsets at
-    // ±strokeWidth on each axis. The 5th call for run 0 is the main BitmapText.
-    const run0Calls = buildSpy.mock.calls.slice(0, 5);
-    const ghostOpts = run0Calls.slice(0, 4).map((c) => c[2]) as Array<{
-      tintOverride: { tint: number; alpha: number };
-    }>;
-    for (const opts of ghostOpts) {
-      expect(opts.tintOverride).toEqual({ tint: 0x000000, alpha: 1 });
-    }
-    // The 4 ghost placements form a + cross around (runStart, lineTop).
-    const ghostPlacements = run0Calls.slice(0, 4).map((c) => c[1]) as Array<{
-      x: number;
-      y: number;
-    }>;
-    const offsets = ghostPlacements
-      .map((p) => `${p.x - ghostPlacements[0]!.x},${p.y - ghostPlacements[0]!.y}`)
-      .sort();
-    // 4 distinct offsets at cardinal directions, each at distance 2 (strokeWidth).
-    const dx = ghostPlacements.map((p) => p.x).sort((a, b) => a - b);
-    const dy = ghostPlacements.map((p) => p.y).sort((a, b) => a - b);
-    expect(dx[dx.length - 1]! - dx[0]!).toBe(4); // span = 2 * strokeWidth
-    expect(dy[dy.length - 1]! - dy[0]!).toBe(4);
-    // Ghosts must arrive BEFORE main so PIXI paints main on top
-    // (array-order = z-order).
-    const run0MainCallIdx = 4;
-    const mainOpts = run0Calls[run0MainCallIdx]?.[2] as
-      | { tintOverride: unknown }
-      | undefined;
-    // Main call's override is null (no fill on this node) — so it uses
-    // run.color via parseColorToTint inside the helper.
-    const t = mainOpts?.tintOverride;
-    expect(t === null || t === undefined).toBe(true);
-    expect(offsets.length).toBe(4); // shut up unused-var
+    // 2 runs → 2 BitmapText calls. 1 stroke entry → 1 buildStrokeGraphics call.
+    expect(buildBitmapTextSpy).toHaveBeenCalledTimes(2);
+    expect(buildStrokeGraphicsSpy).toHaveBeenCalledTimes(1);
+    const input = buildStrokeGraphicsSpy.mock.calls[0]![0] as {
+      stroke: { tint: number; width: number; position: string };
+    };
+    expect(input.stroke).toMatchObject({
+      tint: 0x000000,
+      width: 2,
+      position: 'center',
+    });
   });
 
-  it('fill + stroke combined → 5 calls per run; main carries fill override, ghosts carry stroke override', () => {
+  it('fill + stroke combined → 2 BitmapText calls carry fill override, 1 stroke graphics layer', () => {
     const fills: Fill[] = [
       { paint: solid(0, 1, 0, 1), opacity: 1, visible: true },
     ];
@@ -336,14 +335,95 @@ describe('TextShape — node-level fill + stroke dispatch', () => {
       { paint: solid(0, 0, 1, 1), opacity: 1, width: 1, visible: true, position: 'center' },
     ];
     mount(makeNode({ fills: { fills }, strokes: { strokes } }));
-    expect(buildSpy).toHaveBeenCalledTimes(10);
-    const run0Calls = buildSpy.mock.calls.slice(0, 5);
-    for (let i = 0; i < 4; i++) {
-      const opts = run0Calls[i]![2] as { tintOverride: { tint: number; alpha: number } };
-      expect(opts.tintOverride.tint).toBe(0x0000ff); // stroke blue
+    expect(buildBitmapTextSpy).toHaveBeenCalledTimes(2);
+    expect(buildStrokeGraphicsSpy).toHaveBeenCalledTimes(1);
+    for (const call of buildBitmapTextSpy.mock.calls) {
+      const opts = call[2] as { tintOverride: { tint: number; alpha: number } };
+      expect(opts.tintOverride.tint).toBe(0x00ff00); // fill green
     }
-    const main = run0Calls[4]![2] as { tintOverride: { tint: number; alpha: number } };
-    expect(main.tintOverride.tint).toBe(0x00ff00); // fill green
+    const strokeInput = buildStrokeGraphicsSpy.mock.calls[0]![0] as {
+      stroke: { tint: number };
+    };
+    expect(strokeInput.stroke.tint).toBe(0x0000ff); // stroke blue
+  });
+
+  it('node with 3 stacked strokes → 3 Graphics stroke layers in outer→inner unshift order', () => {
+    // Engine data-model order — index 0 is innermost (rendered first/topmost
+    // in the spec's z-order), index N-1 is outermost. TextShape iterates in
+    // REVERSE so the outermost call (width=5) fires first and unshifts last,
+    // landing at sprites[0] — painted behind everything.
+    const strokes: Stroke[] = [
+      { paint: solid(1, 0, 0, 1), opacity: 1, width: 1, visible: true, position: 'center' },
+      { paint: solid(0, 1, 0, 1), opacity: 1, width: 3, visible: true, position: 'center' },
+      { paint: solid(0, 0, 1, 1), opacity: 1, width: 5, visible: true, position: 'center' },
+    ];
+    mount(makeNode({ strokes: { strokes } }));
+    expect(buildStrokeGraphicsSpy).toHaveBeenCalledTimes(3);
+    // Call-order widths reflect the reverse iteration: outermost (5) first,
+    // then middle (3), then innermost (1).
+    const widths = buildStrokeGraphicsSpy.mock.calls.map(
+      (c) => (c[0] as { stroke: { width: number } }).stroke.width,
+    );
+    expect(widths).toEqual([5, 3, 1]);
+  });
+
+  it('drops the 4th stroke silently (per spec max=3)', () => {
+    const strokes: Stroke[] = [
+      { paint: solid(1, 0, 0, 1), opacity: 1, width: 1, visible: true, position: 'center' },
+      { paint: solid(0, 1, 0, 1), opacity: 1, width: 2, visible: true, position: 'center' },
+      { paint: solid(0, 0, 1, 1), opacity: 1, width: 3, visible: true, position: 'center' },
+      { paint: solid(1, 1, 0, 1), opacity: 1, width: 4, visible: true, position: 'center' },
+    ];
+    mount(makeNode({ strokes: { strokes } }));
+    expect(buildStrokeGraphicsSpy).toHaveBeenCalledTimes(3);
+  });
+
+  it('gradient stroke is skipped (matches existing v1 fill behaviour)', () => {
+    const strokes: Stroke[] = [
+      {
+        paint: {
+          type: 'linear-gradient',
+          angle: 0,
+          stops: [
+            { position: 0, color: { r: 1, g: 0, b: 0, a: 1 } },
+            { position: 1, color: { r: 0, g: 0, b: 1, a: 1 } },
+          ],
+        },
+        opacity: 1,
+        width: 2,
+        visible: true,
+        position: 'center',
+      },
+    ];
+    mount(makeNode({ strokes: { strokes } }));
+    expect(buildStrokeGraphicsSpy).not.toHaveBeenCalled();
+  });
+
+  it('zero-width stroke is skipped', () => {
+    const strokes: Stroke[] = [
+      { paint: solid(0, 0, 0, 1), opacity: 1, width: 0, visible: true, position: 'center' },
+    ];
+    mount(makeNode({ strokes: { strokes } }));
+    expect(buildStrokeGraphicsSpy).not.toHaveBeenCalled();
+  });
+
+  it('invisible stroke is skipped', () => {
+    const strokes: Stroke[] = [
+      { paint: solid(0, 0, 0, 1), opacity: 1, width: 2, visible: false, position: 'center' },
+    ];
+    mount(makeNode({ strokes: { strokes } }));
+    expect(buildStrokeGraphicsSpy).not.toHaveBeenCalled();
+  });
+
+  it('stroke positions pass through to buildStrokeGraphics', () => {
+    const strokes: Stroke[] = [
+      { paint: solid(0, 0, 0, 1), opacity: 1, width: 2, visible: true, position: 'outside' },
+    ];
+    mount(makeNode({ strokes: { strokes } }));
+    const input = buildStrokeGraphicsSpy.mock.calls[0]![0] as {
+      stroke: { position: string };
+    };
+    expect(input.stroke.position).toBe('outside');
   });
 
   it('hidden fill → ignored; mark color path wins', () => {
@@ -351,8 +431,8 @@ describe('TextShape — node-level fill + stroke dispatch', () => {
       { paint: solid(1, 0, 0, 1), opacity: 1, visible: false },
     ];
     mount(makeNode({ fills: { fills } }));
-    expect(buildSpy).toHaveBeenCalledTimes(2);
-    for (const call of buildSpy.mock.calls) {
+    expect(buildBitmapTextSpy).toHaveBeenCalledTimes(2);
+    for (const call of buildBitmapTextSpy.mock.calls) {
       const opts = call[2] as { tintOverride?: unknown } | undefined;
       const t = opts?.tintOverride;
       expect(t === null || t === undefined).toBe(true);
@@ -375,20 +455,11 @@ describe('TextShape — node-level fill + stroke dispatch', () => {
       },
     ];
     mount(makeNode({ fills: { fills } }));
-    expect(buildSpy).toHaveBeenCalledTimes(2);
-    for (const call of buildSpy.mock.calls) {
+    expect(buildBitmapTextSpy).toHaveBeenCalledTimes(2);
+    for (const call of buildBitmapTextSpy.mock.calls) {
       const opts = call[2] as { tintOverride?: unknown } | undefined;
       const t = opts?.tintOverride;
       expect(t === null || t === undefined).toBe(true);
     }
-  });
-
-  it('zero-width stroke → no ghosts (5 calls collapses back to 1 per run)', () => {
-    const strokes: Stroke[] = [
-      { paint: solid(0, 0, 0, 1), opacity: 1, width: 0, visible: true, position: 'center' },
-    ];
-    mount(makeNode({ strokes: { strokes } }));
-    // 2 runs × 1 main call (no ghosts) = 2 calls.
-    expect(buildSpy).toHaveBeenCalledTimes(2);
   });
 });
