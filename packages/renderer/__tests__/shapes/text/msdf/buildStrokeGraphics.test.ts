@@ -1,22 +1,46 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
-// Mock pixi.js — record GraphicsPath + Graphics calls for verification.
-const pathInstances: Array<{ source: string; transforms: unknown[] }> = [];
+// Mock pixi.js — record GraphicsPath instructions + Graphics calls for
+// verification. The new buildStrokeGraphics pre-transforms each glyph's
+// SVG path commands and emits moveTo / lineTo / quadraticCurveTo /
+// bezierCurveTo / closePath calls onto a single composite GraphicsPath
+// (no nested addPath + transform). Tests assert on those recorded calls.
+interface PathCall {
+  op: 'moveTo' | 'lineTo' | 'quadraticCurveTo' | 'bezierCurveTo' | 'closePath';
+  args: number[];
+}
+const pathInstances: Array<{ calls: PathCall[] }> = [];
 const graphicsInstances: Array<{
   pathArg: unknown;
   strokeOpts: unknown;
 }> = [];
 
 vi.mock('pixi.js', () => {
-  class FakeMatrix {
-    a = 1; b = 0; c = 0; d = 1; tx = 0; ty = 0;
-    translate(x: number, y: number) { this.tx += x; this.ty += y; return this; }
-    scale(sx: number, sy: number) { this.a *= sx; this.d *= sy; return this; }
-  }
   class FakeGraphicsPath {
-    transforms: unknown[] = [];
-    constructor(public source = '') { pathInstances.push(this as unknown as { source: string; transforms: unknown[] }); }
-    addPath(p: FakeGraphicsPath, t?: FakeMatrix) { this.transforms.push({ source: p.source, t }); return this; }
+    calls: PathCall[] = [];
+    constructor() {
+      pathInstances.push(this as unknown as { calls: PathCall[] });
+    }
+    moveTo(x: number, y: number) {
+      this.calls.push({ op: 'moveTo', args: [x, y] });
+      return this;
+    }
+    lineTo(x: number, y: number) {
+      this.calls.push({ op: 'lineTo', args: [x, y] });
+      return this;
+    }
+    quadraticCurveTo(cx: number, cy: number, ex: number, ey: number) {
+      this.calls.push({ op: 'quadraticCurveTo', args: [cx, cy, ex, ey] });
+      return this;
+    }
+    bezierCurveTo(c1x: number, c1y: number, c2x: number, c2y: number, ex: number, ey: number) {
+      this.calls.push({ op: 'bezierCurveTo', args: [c1x, c1y, c2x, c2y, ex, ey] });
+      return this;
+    }
+    closePath() {
+      this.calls.push({ op: 'closePath', args: [] });
+      return this;
+    }
   }
   class FakeGraphics {
     constructor() {}
@@ -30,7 +54,7 @@ vi.mock('pixi.js', () => {
       return this;
     }
   }
-  return { Graphics: FakeGraphics, GraphicsPath: FakeGraphicsPath, Matrix: FakeMatrix };
+  return { Graphics: FakeGraphics, GraphicsPath: FakeGraphicsPath };
 });
 
 import { buildStrokeGraphics } from '../../../../src/shapes/text/msdf/buildStrokeGraphics';
@@ -90,51 +114,89 @@ describe('buildStrokeGraphics', () => {
   it('skips glyphs whose path is missing from the cache (.notdef / whitespace)', () => {
     buildStrokeGraphics({
       runs: [{ run: makeRun('A B', [10, 15, 25]), baseX: 0, baseY: 0 }],
-      codepointToPath: new Map([[65, 'M A Z'], [66, 'M B Z']]),  // 32 (space) absent
+      codepointToPath: new Map([[65, 'M 0 0 Z'], [66, 'M 0 0 Z']]), // 32 (space) absent
       stroke: { tint: 0, alpha: 1, width: 1, position: 'center' },
       upem: 1000,
     });
     const composite = pathInstances[0]!;
-    expect(composite.transforms).toHaveLength(2);
+    // Two glyphs render → two M (moveTo) calls.
+    const moves = composite.calls.filter((c) => c.op === 'moveTo');
+    expect(moves).toHaveLength(2);
   });
 
   it('translates each glyph by baseX + glyphAdvances[i-1] (with 0 for i=0)', () => {
     buildStrokeGraphics({
       runs: [{ run: makeRun('AB', [10, 20]), baseX: 100, baseY: 50 }],
-      codepointToPath: new Map([[65, 'M A Z'], [66, 'M B Z']]),
+      codepointToPath: new Map([
+        [65, 'M 0 0 Z'],
+        [66, 'M 0 0 Z'],
+      ]),
       stroke: { tint: 0, alpha: 1, width: 1, position: 'center' },
       upem: 1000,
     });
     const composite = pathInstances[0]!;
-    expect((composite.transforms[0] as { t: { tx: number; ty: number } }).t.tx).toBe(100);
-    expect((composite.transforms[1] as { t: { tx: number; ty: number } }).t.tx).toBe(110);
+    const moves = composite.calls.filter((c) => c.op === 'moveTo');
+    // Glyph A is at baseX + 0 = 100.
+    // Glyph B is at baseX + advances[0] = 100 + 10 = 110.
+    // fontScale = 16/1000 = 0.016, glyph's (0,0) maps to (tx, ty).
+    expect(moves[0]!.args[0]).toBe(100);
+    expect(moves[1]!.args[0]).toBe(110);
   });
 
-  it('applies y-flip via scale(fontScale, -fontScale) where fontScale = fontSize/upem', () => {
+  it('applies y-flip and fontScale to glyph coordinates', () => {
+    // Glyph path: M 0 1000 (top of glyph in y-up DU, since baseline=0
+    // and ascender~=upem). After `scale(fontScale, -fontScale)` + `translate(0, 0)`:
+    //   x = 0 * 0.016 + 0 = 0
+    //   y = 1000 * -0.016 + 0 = -16
+    // The y-flip converts y-up DU to y-down pixels.
     buildStrokeGraphics({
       runs: [{ run: makeRun('A', [10]), baseX: 0, baseY: 0 }],
-      codepointToPath: new Map([[65, 'M A Z']]),
+      codepointToPath: new Map([[65, 'M 0 1000 L 100 0 Z']]),
       stroke: { tint: 0, alpha: 1, width: 1, position: 'center' },
       upem: 1000,
     });
     const composite = pathInstances[0]!;
-    const matrix = (composite.transforms[0] as { t: { a: number; d: number } }).t;
-    expect(matrix.a).toBeCloseTo(16 / 1000, 6);
-    expect(matrix.d).toBeCloseTo(-(16 / 1000), 6);
+    const moves = composite.calls.filter((c) => c.op === 'moveTo');
+    const lines = composite.calls.filter((c) => c.op === 'lineTo');
+    expect(moves[0]!.args[0]).toBeCloseTo(0, 6);
+    expect(moves[0]!.args[1]).toBeCloseTo(-16, 6); // y=1000 * -0.016
+    expect(lines[0]!.args[0]).toBeCloseTo(100 * 0.016, 6); // x=100 * 0.016 = 1.6
+    expect(lines[0]!.args[1]).toBeCloseTo(0, 6); // y=0 * -0.016 = 0
+  });
+
+  it('supports M, L, Q, C, Z commands (the subset HarfBuzz emits)', () => {
+    buildStrokeGraphics({
+      runs: [{ run: makeRun('A', [10]), baseX: 0, baseY: 0 }],
+      codepointToPath: new Map([
+        [65, 'M 0 0 L 100 0 Q 200 100 300 0 C 400 0 500 50 600 0 Z'],
+      ]),
+      stroke: { tint: 0, alpha: 1, width: 1, position: 'center' },
+      upem: 1000,
+    });
+    const composite = pathInstances[0]!;
+    const ops = composite.calls.map((c) => c.op);
+    expect(ops).toEqual([
+      'moveTo',
+      'lineTo',
+      'quadraticCurveTo',
+      'bezierCurveTo',
+      'closePath',
+    ]);
   });
 
   it('maps stroke.position to PIXI alignment exactly', () => {
     buildStrokeGraphics({
       runs: [{ run: makeRun('A', [10]), baseX: 0, baseY: 0 }],
-      codepointToPath: new Map([[65, 'M A Z']]),
+      codepointToPath: new Map([[65, 'M 0 0 Z']]),
       stroke: { tint: 0, alpha: 1, width: 1, position: 'outside' },
       upem: 1000,
     });
     expect((graphicsInstances[0]!.strokeOpts as { alignment: number }).alignment).toBe(0);
-    pathInstances.length = 0; graphicsInstances.length = 0;
+    pathInstances.length = 0;
+    graphicsInstances.length = 0;
     buildStrokeGraphics({
       runs: [{ run: makeRun('A', [10]), baseX: 0, baseY: 0 }],
-      codepointToPath: new Map([[65, 'M A Z']]),
+      codepointToPath: new Map([[65, 'M 0 0 Z']]),
       stroke: { tint: 0, alpha: 1, width: 1, position: 'inside' },
       upem: 1000,
     });
@@ -144,7 +206,7 @@ describe('buildStrokeGraphics', () => {
   it('passes through join / cap / miterLimit options', () => {
     buildStrokeGraphics({
       runs: [{ run: makeRun('A', [10]), baseX: 0, baseY: 0 }],
-      codepointToPath: new Map([[65, 'M A Z']]),
+      codepointToPath: new Map([[65, 'M 0 0 Z']]),
       stroke: { tint: 0, alpha: 1, width: 1, position: 'center', join: 'round', cap: 'round', miterLimit: 5 },
       upem: 1000,
     });
@@ -158,7 +220,7 @@ describe('buildStrokeGraphics', () => {
   it('defaults join to "miter", cap to "butt", miterLimit to 10 when omitted', () => {
     buildStrokeGraphics({
       runs: [{ run: makeRun('A', [10]), baseX: 0, baseY: 0 }],
-      codepointToPath: new Map([[65, 'M A Z']]),
+      codepointToPath: new Map([[65, 'M 0 0 Z']]),
       stroke: { tint: 0, alpha: 1, width: 1, position: 'center' },
       upem: 1000,
     });

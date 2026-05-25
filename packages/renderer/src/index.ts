@@ -95,6 +95,11 @@ export {
   type ExtractedGlyphsByTypeface,
 } from './shapes/text/sdf/sdfPrewarm';
 export { buildDynamicBitmapFont } from './shapes/text/sdf/sdfFontBuilder';
+export {
+  createSdfBitmapFontStore,
+  type SdfBitmapFontStore,
+  type SdfFontKey,
+} from './shapes/text/sdf/sdfBitmapFontStore';
 export { attachSdfReBakeObserver } from './shapes/text/sdf/sdfReBakeObserver';
 export { scanUsedGlyphs } from './shapes/text/sdf/usedGlyphScanner';
 export { glyphIdsMatch, AUDIT_STRING } from './shapes/text/sdf/glyphIdParityCheck';
