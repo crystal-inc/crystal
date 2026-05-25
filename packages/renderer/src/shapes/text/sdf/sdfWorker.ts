@@ -121,6 +121,7 @@ function generate(req: SdfGenRequest): SdfGenResponse {
   const sdfBitmaps = new ArrayBuffer(bytesPerTile * req.glyphIds.length);
   const offsets = new Uint32Array(req.glyphIds.length);
   const metrics: SdfGlyphMetrics[] = [];
+  const glyphPathsSvg: string[] = new Array(req.glyphIds.length);
 
   const upem = face.upem;
   // Uniform DU → tile-pixel scale, applied to every glyph in this font.
@@ -163,6 +164,7 @@ function generate(req: SdfGenRequest): SdfGenResponse {
     offsets[i] = i * bytesPerTile;
 
     const svgPath = font.glyphToPath(gid);
+    glyphPathsSvg[i] = svgPath;
     const ext = font.glyphExtents(gid);
 
     // HarfBuzz returns extents in font-design units with y-up. Empty / .notdef
@@ -263,8 +265,6 @@ function generate(req: SdfGenRequest): SdfGenResponse {
     sdfBitmaps,
     metrics,
     fontMetrics,
-    // Stub: actual path capture lands in the next task. Keeps the response
-    // shape compiling against the contract until the emit lands.
-    glyphPathsSvg: [],
+    glyphPathsSvg,
   };
 }
