@@ -36,6 +36,7 @@
     "@fast-check/vitest": "catalog:testing",
     "@repo/eslint-config": "workspace:*",
     "@repo/typescript-config": "workspace:*",
+    "fake-indexeddb": "^6.0.0",
     "fast-check": "catalog:testing",
     "jsdom": "catalog:testing",
     "tsx": "catalog:",
