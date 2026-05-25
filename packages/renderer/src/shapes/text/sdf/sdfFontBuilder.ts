@@ -1,6 +1,7 @@
 import { BitmapFont, BufferImageSource, Cache, Texture } from 'pixi.js';
 import { registerMsdfFont } from '../msdf';
 import type { SdfGlyphMetrics } from './workerMessages';
+import type { SdfBitmapFontStore, SdfFontKey } from './sdfBitmapFontStore';
 
 // Convention from sdfPrewarm: `${family}-${weight}-${normal|italic}-MSDF`.
 // E.g. 'Roboto-700-italic-MSDF' → family='Roboto', weight=700, italic=true.
@@ -36,6 +37,13 @@ export interface BakeSlice {
   /** Byte offsets into `sdfBitmaps` for each glyph (length === glyphIds.length). */
   offsets: Uint32Array;
   sdfBitmaps: ArrayBuffer;
+  /**
+   * SVG path string per glyph, parallel to `glyphIds`. Empty string for
+   * `.notdef` / whitespace glyphs (no outline to stroke). Threaded into
+   * `fontStore.setPaths` (when supplied) keyed by `fontStoreKey` + the
+   * slice's `codepoints[i]`.
+   */
+  glyphPathsSvg: readonly string[];
 }
 
 export interface BuildDynamicBitmapFontInput {
@@ -55,6 +63,16 @@ export interface BuildDynamicBitmapFontInput {
   baseLineOffset: number;
   pageWidth: number;
   pageHeight: number;
+  /**
+   * Optional store to populate with each slice's `glyphPathsSvg` via
+   * `setPaths()`. When present, every glyph's path is stored under
+   * `(fontStoreKey, codepoints[i])`. Used by the stroke render path to
+   * look up vector outlines without re-running the worker. Pass the same
+   * store instance the caller uses for `set(key, font)` so font + paths
+   * stay coupled (atomic eviction).
+   */
+  fontStore?: SdfBitmapFontStore;
+  fontStoreKey?: SdfFontKey;
 }
 
 export interface BuildDynamicBitmapFontResult {
@@ -211,5 +229,28 @@ export function buildDynamicBitmapFont(input: BuildDynamicBitmapFontInput): Buil
     // newly-arrived codepoints instead of leaving them as `.notdef`.
     source: 'dynamic',
   });
+
+  // Populate the font store's glyph-path map alongside the BitmapFont so
+  // the stroke renderer can look up vector outlines without re-running the
+  // worker. Paths are stored separately from the atlas because the stroke
+  // path is on a different render route (PIXI.Graphics) than the fill
+  // path (BitmapText) — sharing the same store key keeps font + paths
+  // evicting atomically.
+  if (input.fontStore && input.fontStoreKey) {
+    const pathMap = new Map<number, string>();
+    for (const slice of input.slices) {
+      for (let i = 0; i < slice.codepoints.length; i++) {
+        const cp = slice.codepoints[i]!;
+        const svg = slice.glyphPathsSvg[i] ?? '';
+        // Skip empty paths (whitespace / .notdef) — stroking them is a no-op.
+        if (svg.length === 0) continue;
+        // Earlier slice wins on overlap, matching the chars dict policy in
+        // the page-pack loop above.
+        if (!pathMap.has(cp)) pathMap.set(cp, svg);
+      }
+    }
+    input.fontStore.setPaths(input.fontStoreKey, pathMap);
+  }
+
   return { font, texture };
 }

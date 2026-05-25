@@ -24,6 +24,7 @@ vi.mock('pixi.js', () => {
 });
 
 import { buildDynamicBitmapFont } from '../../../../src/shapes/text/sdf/sdfFontBuilder';
+import { createSdfBitmapFontStore } from '../../../../src/shapes/text/sdf/sdfBitmapFontStore';
 import { Cache } from 'pixi.js';
 
 describe('buildDynamicBitmapFont', () => {
@@ -48,6 +49,7 @@ describe('buildDynamicBitmapFont', () => {
         ],
         offsets: new Uint32Array([0, 64 * 64 * 3]),
         sdfBitmaps,
+        glyphPathsSvg: ['', ''],
       }],
       sdfSize: 64,
       pxRange: 4,
@@ -87,6 +89,7 @@ describe('buildDynamicBitmapFont', () => {
           metrics: [{ glyphId: 65, width: 64, height: 64, xOffset: 0, yOffset: 0, xAdvance: 32 }],
           offsets: new Uint32Array([0]),
           sdfBitmaps: new ArrayBuffer(64 * 64 * 3),
+          glyphPathsSvg: [''],
         },
         {
           codepoints: [0x17c],
@@ -94,6 +97,7 @@ describe('buildDynamicBitmapFont', () => {
           metrics: [{ glyphId: 555, width: 64, height: 64, xOffset: 0, yOffset: 0, xAdvance: 40 }],
           offsets: new Uint32Array([0]),
           sdfBitmaps: new ArrayBuffer(64 * 64 * 3),
+          glyphPathsSvg: [''],
         },
       ],
       sdfSize: 64,
@@ -121,6 +125,7 @@ describe('buildDynamicBitmapFont', () => {
         metrics: [{ glyphId: 65, width: 64, height: 64, xOffset: 0, yOffset: 0, xAdvance: 32 }],
         offsets: new Uint32Array([0]),
         sdfBitmaps: new ArrayBuffer(64 * 64 * 3),
+        glyphPathsSvg: [''],
       }],
       sdfSize: 64,
       pxRange: 4,
@@ -142,6 +147,7 @@ describe('buildDynamicBitmapFont', () => {
         ],
         offsets: new Uint32Array([0, 64 * 64 * 3]),
         sdfBitmaps: new ArrayBuffer(64 * 64 * 3 * 2),
+        glyphPathsSvg: ['', ''],
       }],
     });
     // Deliberately NOT destroyed — see the doc comment on the re-bake
@@ -169,6 +175,7 @@ describe('buildDynamicBitmapFont', () => {
           ],
           offsets: new Uint32Array([0, 64 * 64 * 3]),
           sdfBitmaps: new ArrayBuffer(64 * 64 * 3 * 2),
+          glyphPathsSvg: ['', '', ''],
         }],
         sdfSize: 64,
         pxRange: 4,
@@ -214,6 +221,7 @@ describe('buildDynamicBitmapFont registry integration', () => {
         metrics: [{ glyphId: 65, width: 64, height: 64, xOffset: 0, yOffset: 0, xAdvance: 32 }],
         offsets: new Uint32Array([0]),
         sdfBitmaps: new ArrayBuffer(64 * 64 * 3),
+        glyphPathsSvg: [''],
       }],
       sdfSize: 64, pxRange: 4,
       lineHeight: 70, fontSize: 64, baseLineOffset: 50,
@@ -227,5 +235,86 @@ describe('buildDynamicBitmapFont registry integration', () => {
     // (latin-ext, cyrillic, …) would be silently dropped by the
     // extractor and their codepoints would render as `.notdef`.
     expect(isStaticMsdfFont('Roboto', 700, true)).toBe(false);
+  });
+});
+
+describe('buildDynamicBitmapFont — store path support', () => {
+  beforeEach(() => {
+    clearMsdfRegistry();
+    (Cache as any)._reset();
+  });
+
+  it('stores glyph paths in the supplied font store, keyed by codepoint', () => {
+    const store = createSdfBitmapFontStore();
+    const key = { fontHash: 'roboto', weight: 400, italic: false, axesKey: '' };
+    buildDynamicBitmapFont({
+      fontFamily: 'Roboto-MSDF',
+      slices: [{
+        codepoints: [65, 66],
+        glyphIds: [36, 37],
+        metrics: [
+          { glyphId: 36, width: 64, height: 64, xOffset: 0, yOffset: 0, xAdvance: 32 },
+          { glyphId: 37, width: 64, height: 64, xOffset: 0, yOffset: 0, xAdvance: 34 },
+        ],
+        offsets: new Uint32Array([0, 64 * 64 * 3]),
+        sdfBitmaps: new ArrayBuffer(64 * 64 * 3 * 2),
+        glyphPathsSvg: ['M 0 0 L 10 0 Z', 'M 5 0 L 15 5 Z'],
+      }],
+      sdfSize: 64, pxRange: 4,
+      lineHeight: 70, fontSize: 64, baseLineOffset: 50,
+      pageWidth: 2048, pageHeight: 2048,
+      fontStore: store,
+      fontStoreKey: key,
+    });
+    const paths = store.getPaths(key);
+    expect(paths).not.toBeNull();
+    expect(paths!.get(65)).toBe('M 0 0 L 10 0 Z');
+    expect(paths!.get(66)).toBe('M 5 0 L 15 5 Z');
+  });
+
+  it('skips empty path strings (whitespace / .notdef) when populating the store', () => {
+    const store = createSdfBitmapFontStore();
+    const key = { fontHash: 'roboto', weight: 400, italic: false, axesKey: '' };
+    buildDynamicBitmapFont({
+      fontFamily: 'Roboto-MSDF',
+      slices: [{
+        codepoints: [65, 32],
+        glyphIds: [36, 3],
+        metrics: [
+          { glyphId: 36, width: 64, height: 64, xOffset: 0, yOffset: 0, xAdvance: 32 },
+          { glyphId: 3, width: 0, height: 0, xOffset: 0, yOffset: 0, xAdvance: 16 },
+        ],
+        offsets: new Uint32Array([0, 64 * 64 * 3]),
+        sdfBitmaps: new ArrayBuffer(64 * 64 * 3 * 2),
+        glyphPathsSvg: ['M A Z', ''],
+      }],
+      sdfSize: 64, pxRange: 4,
+      lineHeight: 70, fontSize: 64, baseLineOffset: 50,
+      pageWidth: 2048, pageHeight: 2048,
+      fontStore: store,
+      fontStoreKey: key,
+    });
+    const paths = store.getPaths(key);
+    expect(paths!.has(65)).toBe(true);
+    expect(paths!.has(32)).toBe(false);
+  });
+
+  it('omits path storage when fontStore option is absent (backward-compatible)', () => {
+    expect(() =>
+      buildDynamicBitmapFont({
+        fontFamily: 'NoStoreFont',
+        slices: [{
+          codepoints: [65],
+          glyphIds: [36],
+          metrics: [{ glyphId: 36, width: 64, height: 64, xOffset: 0, yOffset: 0, xAdvance: 32 }],
+          offsets: new Uint32Array([0]),
+          sdfBitmaps: new ArrayBuffer(64 * 64 * 3),
+          glyphPathsSvg: ['M 0 0 Z'],
+        }],
+        sdfSize: 64, pxRange: 4,
+        lineHeight: 70, fontSize: 64, baseLineOffset: 50,
+        pageWidth: 2048, pageHeight: 2048,
+      }),
+    ).not.toThrow();
   });
 });
