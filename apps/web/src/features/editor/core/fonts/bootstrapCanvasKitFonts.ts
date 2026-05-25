@@ -229,6 +229,22 @@ export async function bootstrapDocumentFonts(
   // CanvasRoot mount path stays a safe no-op.
   initSdfPrewarmHost();
 
+  // Await static MSDF registration BEFORE installing the doc extractor.
+  // Without this serialization, a race occurs between `bootstrapCanvasKitFonts`
+  // (which loads static Inter MSDF) and `bootstrapDocumentFonts` (running on
+  // the workspace boot path in parallel): if the extractor is installed and
+  // `ensureFontLoaded('Inter')` fires `onFontRegistered` BEFORE static MSDF
+  // registers, the extractor sees `isStaticMsdfFont('Inter', 400, false)
+  // === false`, the dynamic SDF worker bakes Inter from the TTF, and
+  // `buildDynamicBitmapFont` OVERWRITES the static MSDF registry slot. End
+  // result: the high-quality bundled atlas is replaced by a runtime-baked
+  // one whose `chars` dict only covers the doc's current codepoints.
+  // `bootstrapMsdfFonts` is idempotent so this is a no-op once it has
+  // resolved on a prior call.
+  await bootstrapMsdfFonts().catch((err) => {
+    console.warn('[bootstrapDocumentFonts] MSDF font bootstrap failed (continuing):', err);
+  });
+
   // Install the per-doc glyph extractor BEFORE any font binary can land —
   // dynamic font loads (FontPicker hover, ensureFontLoaded) fire
   // `onFontRegistered` whenever they finish, and the SDF prewarm bridge

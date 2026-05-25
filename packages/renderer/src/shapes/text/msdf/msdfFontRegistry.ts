@@ -37,6 +37,25 @@ function keyOf(family: string, weight: number, italic: boolean): string {
 }
 
 export function registerMsdfFont(entry: MsdfFontEntry): void {
+  const prior = registry.get(keyOf(entry.family, entry.weight, entry.italic));
+  if (prior && prior.source === 'static' && entry.source === 'dynamic') {
+    // Refuse the overwrite. A dynamic worker-baked atlas should never replace
+    // a static pre-baked .fnt — the static binary is frozen, higher quality,
+    // and has full glyph coverage; the dynamic atlas would only contain the
+    // doc's current codepoints. The caller's `isStaticMsdfFont` guard should
+    // have caught this upstream — this is a defensive belt that prevents a
+    // race from corrupting the registry. Surface it loudly so the underlying
+    // race is investigated rather than silently swallowed.
+    console.warn(
+      '[msdfFontRegistry] refusing to overwrite STATIC entry with DYNAMIC for',
+      `${entry.family} ${entry.weight}${entry.italic ? ' italic' : ''}`,
+      '— upstream `isStaticMsdfFont` check missed a static entry. New:',
+      entry.bitmapFontFamily,
+      'Existing:',
+      prior.bitmapFontFamily,
+    );
+    return;
+  }
   registry.set(keyOf(entry.family, entry.weight, entry.italic), entry);
   // Notify subscribers (typically the engine) that an MSDF font landed —
   // text nodes that had no MSDF at their last recompute now do, and the
