@@ -30,3 +30,12 @@ export { hasMsdfFont, isStaticMsdfFont, getMsdfFontFamily, registerMsdfFont, onM
 export { loadMsdfFontFromUrl, type LoadMsdfFontOptions } from './msdfFontLoader';
 export { buildBitmapTextForRun, type RunPlacement, type BuildBitmapTextOptions } from './msdfRunRenderer';
 export { createStaticPathExtractor, type StaticPathExtractor } from './staticPathExtractor';
+export {
+  buildStrokeGraphics,
+  type BuildStrokeGraphicsInput,
+  type ResolvedTextStroke,
+  // Renamed at the barrel because msdfRunRenderer also exports a `RunPlacement` type
+  // with a different shape ({ x, y }: line-top position). Stroke pipeline uses
+  // `{ run, baseX, baseY }`. Both names retained at module level — distinct path.
+  type RunPlacement as StrokeRunPlacement,
+} from './buildStrokeGraphics';
