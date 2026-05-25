@@ -84,11 +84,11 @@ export function bootstrapCanvasKitFonts(): Promise<void> {
     // `loadCanvasKit` is idempotent — the `registerFont` calls below share
     // this same in-flight promise instead of starting a fresh fetch.
     const ckPromise = preloadCanvasKit();
-    // Fire MSDF font load in parallel with the bundled CanvasKit fonts.
-    // Failure is non-fatal — text renders via the bitmap pipeline if MSDF
-    // assets fail to load.
-    bootstrapMsdfFonts().catch((err) => {
-      console.warn('[bootstrap] MSDF font load failed — text will use bitmap path:', err);
+    // Fire MSDF font load in parallel with WASM + bundled CanvasKit fonts.
+    // Failure is non-fatal — surfaced via the warning below; dynamic SDF
+    // will still cover Inter via the worker bake path.
+    const msdfPromise = bootstrapMsdfFonts().catch((err) => {
+      console.warn('[bootstrap] MSDF font load failed:', err);
     });
     // Spin up SDF prewarm. The per-doc glyph extractor is installed
     // separately by `bootstrapDocumentFonts` (via `setSdfDocExtractor`) so
@@ -96,6 +96,18 @@ export function bootstrapCanvasKitFonts(): Promise<void> {
     // bridge no-ops until an extractor lands.
     initSdfPrewarmHost();
     try {
+      // Static MSDF must land BEFORE `registerFont` fires for the bundled
+      // Inter TTFs — `registerFont` triggers `onFontRegistered`, which runs
+      // the per-doc SDF prewarm extractor. The extractor's guard
+      // `if (hasMsdfFont(...)) return new Set()` only kicks if the static
+      // entry is already in the registry. Without this serialisation the
+      // dynamic SDF worker re-rasterises Inter from the TTF and overwrites
+      // the bundled atlas in the registry (visible as repeated PixiJS
+      // `[Cache] already has key: Inter-400-normal-MSDF-bitmap` warnings).
+      // MSDF fetches (4 small .fnt + .png pairs) parallel-fetch with the
+      // WASM and TTFs above, so this await typically adds zero wall-clock
+      // time — it just enforces the ordering at the registration step.
+      await msdfPromise;
       await Promise.all(
         FONTS.map(async (f) => {
           const res = await fetch(f.url);
