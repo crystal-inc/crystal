@@ -280,7 +280,15 @@ export class TextShape extends BaseShape {
           : 0;
 
       let runStartX = lineRect.x;
-      const baselineY = lineRect.y + line.baseline;
+      // `PIXI.BitmapText` positions glyphs relative to `bt.y` using the
+      // BitmapFont's internal `baseLineOffset + lineHeight * N` cadence
+      // (where N is the line index inside that single BitmapText). One run
+      // = one single-line BitmapText, so we pass the LINE TOP — PixiJS
+      // then places the baseline below it according to the font's own
+      // metrics. Passing the layout-computed baseline here would push
+      // every glyph down by ~`baseLineOffset * scale`; see
+      // `RunPlacement.y` doc for the full derivation.
+      const lineTopY = lineRect.y;
 
       for (let runIdx = 0; runIdx < line.runs.length; runIdx++) {
         const run = line.runs[runIdx]!;
@@ -292,7 +300,7 @@ export class TextShape extends BaseShape {
         // isn't ready yet produce no sprite — the SDF worker is mid-bake
         // and the next recompute fires when the BitmapFont registers.
         if (hasMsdfFont(run.fontFamily, run.fontWeight, italic)) {
-          const bt = buildBitmapTextForRun(run, { x: runStartX, y: baselineY });
+          const bt = buildBitmapTextForRun(run, { x: runStartX, y: lineTopY });
           if (bt) {
             sprites.push(bt);
           } else {
