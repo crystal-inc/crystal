@@ -38,7 +38,14 @@ export function installPreviewConsumer(opts: InstallPreviewConsumerOptions): voi
         console.warn('[preview] interpreter skipped op', op.kind, e);
       }
     }
-    opts.onPreviewActiveChange?.(true);
+    // Only signal "active" when at least one op actually produced overlay
+    // content. Empty payloads, or payloads whose every op silently no-ops
+    // (e.g. addVariant against a set that doesn't exist, partial-emit
+    // insertNode whose parent has since been deleted), leave LocalScene
+    // empty — surfacing the key-hint chip in that case would lie about a
+    // ghost the user can't see. Match the soft-dismiss path by emitting
+    // `false` so any previously-stuck "true" state clears.
+    opts.onPreviewActiveChange?.(!opts.localScene.isEmpty());
   });
 
   // Real-node cleanup cascade
