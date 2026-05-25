@@ -123,7 +123,7 @@ describe('buildStrokeGraphics', () => {
     expect(matrix.d).toBeCloseTo(-(16 / 1000), 6);
   });
 
-  it('maps Figma stroke.position to PIXI alignment exactly', () => {
+  it('maps stroke.position to PIXI alignment exactly', () => {
     buildStrokeGraphics({
       runs: [{ run: makeRun('A', [10]), baseX: 0, baseY: 0 }],
       codepointToPath: new Map([[65, 'M A Z']]),
