@@ -20,7 +20,7 @@
  *   - position `center`  → alignment 0.5
  *   - position `inside`  → alignment 1
  */
-import { Graphics, GraphicsPath, Matrix } from 'pixi.js';
+import { Graphics, GraphicsPath } from 'pixi.js';
 import type { LayoutRun } from '../types';
 
 export interface ResolvedTextStroke {
@@ -64,6 +64,16 @@ function strokePositionToAlignment(pos: 'inside' | 'center' | 'outside'): number
 }
 
 export function buildStrokeGraphics(input: BuildStrokeGraphicsInput): Graphics {
+  // Build the composite path with each glyph pre-transformed into
+  // node-local pixel coords. We previously relied on PIXI's
+  // `composite.addPath(path, transform)` which works for primitives
+  // (moveTo / lineTo / bezierCurveTo) but (a) emits a noisy
+  // "unknown transform action closePath" warning per closePath in the
+  // glyph and (b) produced visibly wrong placement on our pipeline —
+  // strokes rendered at HarfBuzz design-unit scale instead of pixels.
+  // Transforming SVG commands ourselves on the way in sidesteps both: the
+  // outer GraphicsPath holds one flat instruction list of already-pixel
+  // coords, no nested transform machinery runs.
   const composite = new GraphicsPath();
   for (const { run, baseX, baseY } of input.runs) {
     const fontScale = run.fontSize / input.upem;
@@ -73,17 +83,15 @@ export function buildStrokeGraphics(input: BuildStrokeGraphicsInput): Graphics {
       if (cp === undefined) continue;
       const svgPath = input.codepointToPath.get(cp);
       if (!svgPath) {
-        // Advance past surrogate pair trailing unit when we consumed a non-BMP cp.
         if (cp > 0xFFFF) i++;
         continue;
       }
       // glyphAdvances[i] = cumulative advance AFTER glyph i.
       // Glyph i's start x = glyphAdvances[i-1] (or 0 for i=0).
       const glyphX = i === 0 ? 0 : run.glyphAdvances[i - 1] ?? 0;
-      const transform = new Matrix()
-        .translate(baseX + glyphX, baseY)
-        .scale(fontScale, -fontScale);
-      composite.addPath(new GraphicsPath(svgPath), transform);
+      const tx = baseX + glyphX;
+      const ty = baseY;
+      appendTransformedSvgPath(composite, svgPath, fontScale, -fontScale, tx, ty);
       if (cp > 0xFFFF) i++;
     }
   }
@@ -99,4 +107,68 @@ export function buildStrokeGraphics(input: BuildStrokeGraphicsInput): Graphics {
       cap: input.stroke.cap ?? 'butt',
       miterLimit: input.stroke.miterLimit ?? 10,
     });
+}
+
+/**
+ * Walk an SVG path string and emit transformed commands directly onto
+ * `target`. Each (x, y) coord is mapped `(sx*x + tx, sy*y + ty)`. Supports
+ * the absolute-form commands HarfBuzz emits for glyph outlines: M (moveto),
+ * L (lineto), Q (quadratic bezier — TrueType-based fonts), C (cubic bezier
+ * — CFF/OpenType), Z (closepath). Anything else gets a one-shot console
+ * warning so a future HB upgrade surfaces loudly rather than silently
+ * dropping coordinates. Strict whitelist beats lenient "do nothing":
+ * silently dropping commands produces mysteriously-broken glyph outlines
+ * (which is exactly what was happening before Q was added — Roboto's
+ * curves all use Q, so letters rendered as vertical-stem-only skeletons).
+ */
+function appendTransformedSvgPath(
+  target: GraphicsPath,
+  svgPath: string,
+  sx: number,
+  sy: number,
+  tx: number,
+  ty: number,
+): void {
+  const commandRegex = /([MLQCZmlqcz])\s*([^MLQCZmlqcz]*)/g;
+  let match: RegExpExecArray | null;
+  while ((match = commandRegex.exec(svgPath)) !== null) {
+    const cmd = match[1]!;
+    const args = match[2]!;
+    const nums = args.length === 0 ? [] : args.split(/[\s,]+/).filter(Boolean).map(Number);
+    if (cmd === 'M' || cmd === 'L') {
+      for (let i = 0; i + 1 < nums.length; i += 2) {
+        const px = sx * nums[i]! + tx;
+        const py = sy * nums[i + 1]! + ty;
+        if (cmd === 'M' && i === 0) {
+          target.moveTo(px, py);
+        } else {
+          target.lineTo(px, py);
+        }
+      }
+    } else if (cmd === 'Q') {
+      for (let i = 0; i + 3 < nums.length; i += 4) {
+        const cx = sx * nums[i]! + tx;
+        const cy = sy * nums[i + 1]! + ty;
+        const ex = sx * nums[i + 2]! + tx;
+        const ey = sy * nums[i + 3]! + ty;
+        target.quadraticCurveTo(cx, cy, ex, ey);
+      }
+    } else if (cmd === 'C') {
+      for (let i = 0; i + 5 < nums.length; i += 6) {
+        const c1x = sx * nums[i]! + tx;
+        const c1y = sy * nums[i + 1]! + ty;
+        const c2x = sx * nums[i + 2]! + tx;
+        const c2y = sy * nums[i + 3]! + ty;
+        const ex = sx * nums[i + 4]! + tx;
+        const ey = sy * nums[i + 5]! + ty;
+        target.bezierCurveTo(c1x, c1y, c2x, c2y, ex, ey);
+      }
+    } else if (cmd === 'Z' || cmd === 'z') {
+      target.closePath();
+    } else if (typeof console !== 'undefined') {
+      console.warn(
+        `[buildStrokeGraphics] unsupported SVG path command '${cmd}' — glyph stroke will have gaps. HarfBuzz emits M/L/Q/C/Z for glyph outlines; add support here if a richer command appears.`,
+      );
+    }
+  }
 }

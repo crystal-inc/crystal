@@ -2,6 +2,7 @@ import {
   onFontRegistered,
   createSdfWorkerHost,
   createSdfPrewarm,
+  createSdfBitmapFontStore,
   buildDynamicBitmapFont,
   SDF_PXRANGE,
   MSDF_GLYPH_SIZE,
@@ -58,6 +59,21 @@ export function initSdfPrewarmHost(): void {
   const worker = new Worker(new URL('@repo/renderer/sdfWorker', import.meta.url), { type: 'module' });
   const workerHost = createSdfWorkerHost(worker);
 
+  // Shared bitmap font store — the prewarm threads it through
+  // `buildDynamicBitmapFont` so each slice's glyph paths land under the
+  // matching `(fontHash, weight, italic, axesKey)` slot, AND the prewarm
+  // factory registers it via `setActiveFontStore` so the stroke pipeline
+  // in `TextShape.lookupGlyphPaths` can read paths back without threading
+  // the store through `EngineContext` (text-specific state doesn't belong
+  // on the cross-plugin context).
+  const bitmapFontStore = createSdfBitmapFontStore();
+
+  // TEMP debug exposure for verification testing.
+  if (typeof window !== 'undefined') {
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    (window as any).__glazeFontStore = bitmapFontStore;
+  }
+
   const prewarm = createSdfPrewarm({
     workerHost,
     buildDynamicFont: buildDynamicBitmapFont,
@@ -67,6 +83,7 @@ export function initSdfPrewarmHost(): void {
     },
     sdfSize: MSDF_GLYPH_SIZE,
     pxRange: SDF_PXRANGE,
+    bitmapFontStore,
   });
   prewarmInstance = prewarm;
 

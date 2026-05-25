@@ -461,7 +461,9 @@ export class TextShape extends BaseShape {
     // therefore ends up at sprites[0] — painted first, deepest behind the
     // glyphs. Each inward stroke layers above the previous one.
     if (nodeStrokes.length > 0) {
+      if (typeof window !== 'undefined') console.log('[textShape stroke] nodeStrokes.length =', nodeStrokes.length);
       const codepointToPath = this.lookupGlyphPaths(layout);
+      if (typeof window !== 'undefined') console.log('[textShape stroke] codepointToPath:', codepointToPath ? `Map size=${codepointToPath.size}` : 'NULL');
       if (codepointToPath) {
         const placements = this.collectStrokeRunPlacements(layout);
         for (let i = nodeStrokes.length - 1; i >= 0; i--) {
@@ -618,13 +620,22 @@ export class TextShape extends BaseShape {
     // a fill concern.
     const italic = firstRun.fontStyle === 'italic';
     const registered = getRegistered(firstRun.fontFamily, firstRun.fontWeight, italic);
-    if (!registered) return null;
-    return store.getPaths({
+    if (!registered) {
+      if (typeof window !== 'undefined') {
+        console.log('[lookupGlyphPaths] no registered font for', firstRun.fontFamily, firstRun.fontWeight, italic);
+      }
+      return null;
+    }
+    const result = store.getPaths({
       fontHash: registered.hash,
       weight: firstRun.fontWeight,
       italic,
       axesKey: '',
     });
+    if (typeof window !== 'undefined' && !result) {
+      console.log('[lookupGlyphPaths] no paths in store for', firstRun.fontFamily, firstRun.fontWeight, italic, 'hash:', registered.hash);
+    }
+    return result;
   }
 
   /**
@@ -678,15 +689,20 @@ export class TextShape extends BaseShape {
    * Font's units-per-em — drives the design-units → pixels scale in
    * `buildStrokeGraphics`.
    *
-   * v1: hardcoded 1000 (correct for Inter, Roboto, Lobster, Pacifico,
-   * Bebas Neue, and most Google Fonts). Misalignment for fonts using
-   * upem=2048 (some Microsoft fonts, system Arial) produces strokes
-   * sized at ~2× the expected width; visible but not catastrophic.
-   * A follow-up will surface upem from the SDF worker response and
-   * cache it per registered font.
+   * v1: hardcoded 2048 (correct for Inter, Roboto, and most modern
+   * TrueType-based Google Fonts which inherit from a 2048 reference).
+   * Older or CFF-based fonts (Pacifico is 1000, some Microsoft fonts)
+   * will render strokes scaled wrong — produces visible but not
+   * catastrophic misalignment. A follow-up should surface upem from the
+   * SDF worker response and cache it per registered font.
+   *
+   * The previous comment claimed 1000 was correct — that was a regression.
+   * Roboto / Inter / Lobster / Bebas Neue are all upem=2048; using 1000
+   * produced strokes at ~2× the correct pixel scale (the giant H bug
+   * visible during the stroke-pipeline verification).
    */
   private fontUpem(): number {
-    return 1000;
+    return 2048;
   }
 
   /**
