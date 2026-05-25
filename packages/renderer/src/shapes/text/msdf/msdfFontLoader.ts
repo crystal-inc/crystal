@@ -38,5 +38,10 @@ export async function loadMsdfFontFromUrl(opts: LoadMsdfFontOptions): Promise<vo
     // BitmapFont parser surfaces that as the loaded object's `fontFamily`
     // property — use it directly.
     bitmapFontFamily: font.fontFamily,
+    // Static = pre-baked .fnt loaded from a Vite `?url` import. Tells the
+    // dynamic SDF extractor to skip worker bakes for this tuple — the
+    // bundled binary is frozen and re-baking from a different TTF would
+    // overwrite the higher-quality static atlas.
+    source: 'static',
   });
 }

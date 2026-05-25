@@ -14,6 +14,19 @@ export interface MsdfFontEntry {
   weight: number;       // 100..900
   italic: boolean;
   bitmapFontFamily: string;  // PixiJS BitmapFont fontFamily as declared in the .fnt
+  /**
+   * Provenance of this MSDF entry. `'static'` = pre-baked .fnt loaded at
+   * boot (e.g. bundled Inter); these never re-bake because the source
+   * binary is frozen. `'dynamic'` = worker-baked from a TTF; these CAN
+   * and SHOULD re-bake when a new subset entry arrives (latin-ext,
+   * cyrillic, …), because the BitmapFont's chars dict is the union of
+   * codepoints across whichever subsets had been registered at the time
+   * of the last bake — a later-arriving subset must extend the union or
+   * its codepoints render as `.notdef`. Defaults to `'dynamic'` when
+   * absent (legacy) since the dynamic path is the more common production
+   * path; static callers must pass `'static'` explicitly.
+   */
+  source?: 'static' | 'dynamic';
 }
 
 const registry = new Map<string, MsdfFontEntry>();
@@ -41,6 +54,18 @@ export function registerMsdfFont(entry: MsdfFontEntry): void {
 
 export function hasMsdfFont(family: string, weight: number, italic: boolean): boolean {
   return registry.has(keyOf(family, weight, italic));
+}
+
+/**
+ * Provenance check — true iff the (family, weight, italic) slot is filled
+ * by a STATIC pre-baked MSDF (bundled .fnt). Used by the dynamic SDF
+ * extractor to skip worker bakes for tuples already covered by a frozen
+ * static binary (e.g. Inter), while still allowing re-bakes for dynamic
+ * MSDF tuples when a new Unicode subset registers (so latin-ext glyphs
+ * can land in the BitmapFont's chars dict on a later subset-fetch tick).
+ */
+export function isStaticMsdfFont(family: string, weight: number, italic: boolean): boolean {
+  return registry.get(keyOf(family, weight, italic))?.source === 'static';
 }
 
 export function getMsdfFontFamily(family: string, weight: number, italic: boolean): string | null {
