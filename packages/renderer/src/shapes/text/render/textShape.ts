@@ -38,6 +38,7 @@ import type {
   VerticalAlign,
 } from '../types';
 import { hasMsdfFont, buildBitmapTextForRun, onMsdfRegistered } from '../msdf';
+import { resolveNodeTextPaint } from './resolveNodeTextPaint';
 
 interface TextState {
   doc: Y.XmlFragment;
@@ -73,6 +74,16 @@ export class TextShape extends BaseShape {
    * `buildSprites` that finishes without skips.
    */
   private hasMissingFontRuns = false;
+  /**
+   * Last-seen references to the node's `fills` / `strokes` components.
+   * Engine emits structural-sharing-friendly diffs, so a reference change
+   * implies a content change. Comparing the references is enough to detect
+   * a paint edit (color change, new fill added, stroke width tweaked, etc.)
+   * without needing to hash the arrays themselves.
+   */
+  private prevFills: unknown = null;
+  private prevStrokes: unknown = null;
+
   /**
    * Unsubscribe handle for the MSDF re-registration listener. Fires when
    * a BitmapFont is reinstalled under the same key — typically because a
@@ -189,6 +200,18 @@ export class TextShape extends BaseShape {
       this.dirty = true;
     }
 
+    // Detect fill/stroke edits via reference identity. The engine shadow
+    // rebuilder reuses unchanged component slots by reference (structural
+    // sharing), so a !== here is a reliable "something inside fills/strokes
+    // actually changed" signal — cheaper than hashing the arrays.
+    const nextFills = this.node.components.fills;
+    const nextStrokes = this.node.components.strokes;
+    if (nextFills !== this.prevFills || nextStrokes !== this.prevStrokes) {
+      this.dirty = true;
+      this.prevFills = nextFills;
+      this.prevStrokes = nextStrokes;
+    }
+
     this.currentState = newState;
   }
 
@@ -274,6 +297,22 @@ export class TextShape extends BaseShape {
     // recompute until the SDF worker's bake lands the BitmapFont.
     let missingFontInThisPass = false;
 
+    // Resolve the node-level fill + stroke ONCE per pass. The first visible
+    // solid fill (if any) overrides every run's mark color; the first visible
+    // solid stroke (if any, with width > 0) drives the 4-direction ghost
+    // outline. See resolveNodeTextPaint.ts for the v1 limitations (gradients
+    // skipped, position ignored, single-fill).
+    const nodePaint = resolveNodeTextPaint(this.node);
+    const fillOverride =
+      nodePaint.fillTint !== null
+        ? { tint: nodePaint.fillTint, alpha: nodePaint.fillAlpha }
+        : null;
+    const strokeOverride =
+      nodePaint.strokeTint !== null && nodePaint.strokeWidth > 0
+        ? { tint: nodePaint.strokeTint, alpha: nodePaint.strokeAlpha }
+        : null;
+    const strokeWidth = nodePaint.strokeWidth;
+
     for (let lineIdx = 0; lineIdx < layout.lines.length; lineIdx++) {
       if (myToken !== this.recomputeToken || this.destroyed) {
         // Preempted — drop any sprites we built so far so we don't leak GPU
@@ -321,7 +360,33 @@ export class TextShape extends BaseShape {
         // isn't ready yet produce no sprite — the SDF worker is mid-bake
         // and the next recompute fires when the BitmapFont registers.
         if (hasMsdfFont(run.fontFamily, run.fontWeight, italic)) {
-          const bt = buildBitmapTextForRun(run, { x: runStartX, y: lineTopY });
+          // Ghost outline (v1): when a node has a visible solid stroke, paint
+          // 4 cardinal-offset copies BEFORE the main glyph so they render
+          // behind it (PixiJS array order = z-order). This is a cheap "good
+          // enough" outline; a proper SDF-shader outline would extend the
+          // smoothstep in PixiJS's SdfShader against the `uDistance` uniform
+          // — see TODO at end of file.
+          if (strokeOverride && strokeWidth > 0) {
+            const dirs: ReadonlyArray<[number, number]> = [
+              [strokeWidth, 0],
+              [-strokeWidth, 0],
+              [0, strokeWidth],
+              [0, -strokeWidth],
+            ];
+            for (const [dx, dy] of dirs) {
+              const ghost = buildBitmapTextForRun(
+                run,
+                { x: runStartX + dx, y: lineTopY + dy },
+                { tintOverride: strokeOverride },
+              );
+              if (ghost) sprites.push(ghost);
+            }
+          }
+          const bt = buildBitmapTextForRun(
+            run,
+            { x: runStartX, y: lineTopY },
+            { tintOverride: fillOverride },
+          );
           if (bt) {
             sprites.push(bt);
           } else {
@@ -478,6 +543,18 @@ export class TextShape extends BaseShape {
     this.currentSprites = [];
   }
 }
+
+/**
+ * TODO(text-stroke): the 4-direction ghost-outline above is a v1 approximation
+ * — fast and correct for typical stroke widths but it can't honor
+ * `stroke.position` (inside/center/outside) or non-solid paints, and the corners
+ * are square (no miter / round join). Proper text stroking belongs in the SDF
+ * shader: extend `SdfShader`'s smoothstep against the `uDistance` uniform so
+ * pixels in `[-strokeWidth/2, +strokeWidth/2]` around the distance-field 0.5
+ * isoline render the stroke color and pixels strictly inside render the fill
+ * color. That gives true outside/center/inside positioning with arbitrary
+ * stroke widths at sub-pixel cost and zero ghost-copy overhead.
+ */
 
 /**
  * Render a single decoration line (underline or strike-through). Sub-marks
