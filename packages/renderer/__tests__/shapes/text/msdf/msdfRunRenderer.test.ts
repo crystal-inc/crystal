@@ -66,4 +66,28 @@ describe('buildBitmapTextForRun', () => {
     );
     expect((bt as any).opts.style.fontFamily).toBe('inter-bold-italic');
   });
+
+  it('uses tintOverride when provided, ignoring run.color', () => {
+    // Node-level fill semantics: a visible solid fill on the text node fully
+    // replaces the per-run mark color (alpha included). The override path is
+    // also what TextShape uses to paint stroke ghost copies.
+    registerMsdfFont({ family: 'Inter', weight: 400, italic: false, bitmapFontFamily: 'inter-regular' });
+    const bt = buildBitmapTextForRun(
+      { ...baseRun, color: 'rgba(255, 0, 0, 0.5)' },
+      { x: 0, y: 0 },
+      { tintOverride: { tint: 0x00ff00, alpha: 0.25 } },
+    );
+    expect(bt!.tint).toBe(0x00ff00);
+    expect(bt!.alpha).toBeCloseTo(0.25, 5);
+  });
+
+  it('falls back to run.color when tintOverride is null/undefined', () => {
+    registerMsdfFont({ family: 'Inter', weight: 400, italic: false, bitmapFontFamily: 'inter-regular' });
+    const bt = buildBitmapTextForRun(
+      { ...baseRun, color: 'rgba(0, 0, 255, 1)' },
+      { x: 0, y: 0 },
+      { tintOverride: null },
+    );
+    expect(bt!.tint).toBe(0x0000ff);
+  });
 });

@@ -21,6 +21,17 @@ export interface RunPlacement {
 }
 
 /**
+ * Optional tint override for `buildBitmapTextForRun`. When supplied, the
+ * BitmapText's `tint` + `alpha` are taken from the override instead of being
+ * parsed from `run.color`. Used by TextShape to apply node-level `fills`
+ * (Figma semantics: node fills win over per-run text-mark color) and to paint
+ * the ghost-outline copies that simulate a stroke.
+ */
+export interface BuildBitmapTextOptions {
+  tintOverride?: { tint: number; alpha: number } | null;
+}
+
+/**
  * Build a PixiJS BitmapText for a single LayoutRun. Returns null if no MSDF
  * font is registered for (run.fontFamily, run.fontWeight, italic) — the caller
  * (TextShape.buildSprites) skips the run in that case.
@@ -32,12 +43,19 @@ export interface RunPlacement {
 export function buildBitmapTextForRun(
   run: LayoutRun,
   placement: RunPlacement,
+  opts: BuildBitmapTextOptions = {},
 ): PIXI.BitmapText | null {
   const italic = run.fontStyle === 'italic';
   const bitmapFontFamily = getMsdfFontFamily(run.fontFamily, run.fontWeight, italic);
   if (!bitmapFontFamily) return null;
 
-  const { tint, alpha } = parseColorToTint(run.color);
+  // Node-level fill (when present) fully replaces the per-run mark color —
+  // alpha included. This matches the Figma model where node fills override
+  // any text-mark color the run carries. With no override, fall back to the
+  // mark's CSS color parse.
+  const { tint, alpha } = opts.tintOverride
+    ? opts.tintOverride
+    : parseColorToTint(run.color);
 
   const bt = new PIXI.BitmapText({
     text: run.text,
