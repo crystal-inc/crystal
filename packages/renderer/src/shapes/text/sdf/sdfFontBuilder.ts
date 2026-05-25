@@ -149,7 +149,25 @@ export function buildDynamicBitmapFont(input: BuildDynamicBitmapFontInput): Buil
     textures: [texture],
   } as any);
 
-  Cache.set(`${input.fontFamily}-bitmap`, font);
+  // Re-bake support: if a BitmapFont under this key was previously installed
+  // (initial bake landed, then new codepoints showed up via text edit or
+  // newly-fetched subset binary triggered a re-bake), destroy the old font +
+  // remove the cache entry BEFORE `Cache.set` so PixiJS's "already has key"
+  // warning doesn't fire and the old GPU atlas releases promptly. The old
+  // BitmapText sprites referencing the prior font will be discarded on the
+  // next TextShape.buildSprites pass — which is forced by the engine
+  // markDirty fired downstream from registerMsdfFont's listeners.
+  const cacheKey = `${input.fontFamily}-bitmap`;
+  if (Cache.has(cacheKey)) {
+    const prior = Cache.get(cacheKey) as BitmapFont | undefined;
+    Cache.remove(cacheKey);
+    try {
+      prior?.destroy();
+    } catch {
+      // Already destroyed (rare — defensive against re-entry).
+    }
+  }
+  Cache.set(cacheKey, font);
   registerMsdfFont({
     family: deriveCssFamily(input.fontFamily),
     weight: deriveCssWeight(input.fontFamily),

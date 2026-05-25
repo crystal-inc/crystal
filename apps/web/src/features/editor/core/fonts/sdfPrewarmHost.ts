@@ -6,9 +6,14 @@ import {
   SDF_PXRANGE,
   MSDF_GLYPH_SIZE,
   type RegisteredFont,
+  type SdfPrewarm,
 } from '@repo/renderer';
 
 let initialized = false;
+// Singleton prewarm instance — built in initSdfPrewarmHost, consumed by
+// `getSdfPrewarm()` so apps/web can pass it into `attachSdfReBakeObserver`
+// at per-doc bootstrap time. Null until init.
+let prewarmInstance: SdfPrewarm | null = null;
 
 // Mutable per-doc extractor. Installed by `bootstrapDocumentFonts` when a
 // new doc opens (via `setSdfDocExtractor(createDocSdfExtractor(scene))`).
@@ -60,10 +65,22 @@ export function initSdfPrewarmHost(): void {
     sdfSize: MSDF_GLYPH_SIZE,
     pxRange: SDF_PXRANGE,
   });
+  prewarmInstance = prewarm;
 
   onFontRegistered((entry) => {
     prewarm.onFontRegistered(entry).catch((err) => {
       console.warn('[SDF prewarm] generation failed for', entry.family, err);
     });
   });
+}
+
+/**
+ * Hand the singleton `SdfPrewarm` instance to callers that need to drive
+ * re-bakes from a non-font-registration trigger (e.g. the per-doc text-
+ * mutation observer that catches typed-new-character edits). Returns null
+ * if `initSdfPrewarmHost` hasn't been called yet — caller should not
+ * attach observers in that case (safe no-op).
+ */
+export function getSdfPrewarm(): SdfPrewarm | null {
+  return prewarmInstance;
 }
