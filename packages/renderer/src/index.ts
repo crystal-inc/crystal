@@ -128,6 +128,14 @@ export {
   type FontLoadState,
 } from './shapes/text/fonts/fontLoader';
 export { scanDocFonts, type UsedFont } from './shapes/text/fonts/scanDocFonts';
+export {
+  loadCachedFonts,
+  loadCachedFontBinary,
+  persistFont,
+  touchFont,
+  type CachedFontEntry,
+  type FontSource,
+} from './shapes/text/fonts/fontPersistence';
 export { scanDocCodepoints, fontTupleKey } from './shapes/text/fonts/scanDocCodepoints';
 export {
   shapeCodepointsToGlyphs,
