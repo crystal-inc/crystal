@@ -24,6 +24,7 @@
  * fetcher for paid CDNs, or a Service-Worker-backed cache without changing
  * the loader's call sites.
  */
+import axios from 'axios';
 import { registerFont } from '../canvaskit/fontRegistry';
 import type { FontManifest, FontManifestEntry } from './manifest';
 import { classifyCodepointForCjkFallback } from './codepointRanges';
@@ -101,40 +102,51 @@ export interface FontLoader {
 
 export interface FontLoaderOptions {
   manifest: FontManifest;
-  /** Override the binary-fetch impl (for tests / SSR). Defaults to global fetch → arrayBuffer. */
+  /**
+   * Override the binary-fetch impl (for tests / SSR). Defaults to axios with
+   * `responseType: 'arraybuffer'`. Swappable so tests inject mocks without
+   * monkey-patching the axios global.
+   */
   fetcher?: (url: string) => Promise<ArrayBuffer>;
   /**
    * Override the CSS-fetch impl for `urlType: 'css-then-binary'` entries
-   * (tests / SSR / mocks). Defaults to global fetch → text. The CSS-then-
-   * binary path uses this to resolve the Google Fonts CSS endpoint, then
-   * routes the extracted binary URL through `fetcher`.
+   * (tests / SSR / mocks). Defaults to axios with the default `text/plain`
+   * response decoding. The CSS-then-binary path uses this to resolve the
+   * fontsource/Google Fonts CSS endpoint, then routes the extracted binary
+   * URL through `fetcher`.
    */
   textFetcher?: (url: string) => Promise<string>;
 }
 
+// Centralised axios instance so future cross-cutting concerns (retry,
+// progress events, auth interceptors, telemetry) attach in one place
+// instead of every call site. Kept local to the loader for now — when a
+// second consumer (e.g. variable token files from a URL) needs the same
+// behavior, lift this to a shared `@repo/shared/http` module.
+const fontsHttp = axios.create({
+  // 30s ceiling — TTFs are ~150 KB on typical Latin; a 30s wait is a stuck
+  // network, not a slow one, and we want to surface that as `'failed'`
+  // sooner rather than hanging the SDF prewarm queue.
+  timeout: 30_000,
+});
+
 const DEFAULT_FETCHER: (url: string) => Promise<ArrayBuffer> = async (url) => {
-  const res = await fetch(url);
-  if (!res.ok) {
-    throw new Error(`Font fetch failed: ${url} — HTTP ${res.status}`);
-  }
-  return res.arrayBuffer();
+  const res = await fontsHttp.get<ArrayBuffer>(url, { responseType: 'arraybuffer' });
+  return res.data;
 };
 
 /**
- * Fetch a CSS file (typically a Google Fonts CSS API endpoint) and extract
- * the FIRST `src: url(...)` it declares. Used by the `'css-then-binary'`
- * urlType — Google rotates binary URLs across font versions, so the CSS
- * endpoint is the only stable URL we can hardcode.
+ * Fetch a CSS file (typically a fontsource / Google Fonts CSS endpoint) and
+ * extract the FIRST `src: url(...)` it declares. Used by the
+ * `'css-then-binary'` urlType — Google rotates binary URLs across font
+ * versions, so the CSS endpoint is the only stable URL we can hardcode.
  *
  * Returns the raw URL string; the caller fetches it through the same
  * `fetcher` so swap-in test fakes work for both legs.
  */
 const DEFAULT_TEXT_FETCHER: (url: string) => Promise<string> = async (url) => {
-  const res = await fetch(url);
-  if (!res.ok) {
-    throw new Error(`CSS fetch failed: ${url} — HTTP ${res.status}`);
-  }
-  return res.text();
+  const res = await fontsHttp.get<string>(url, { responseType: 'text' });
+  return res.data;
 };
 
 // Matches a `url(...)` declaration. Three quote modes captured separately so

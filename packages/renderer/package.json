@@ -25,6 +25,7 @@
     "@repo/engine": "workspace:*",
     "@repo/paint": "workspace:*",
     "@repo/shared": "workspace:*",
+    "axios": "catalog:",
     "canvaskit-wasm": "^0.41.1",
     "harfbuzzjs": "^1.2.0",
     "pixi.js": "^8.9.2",
