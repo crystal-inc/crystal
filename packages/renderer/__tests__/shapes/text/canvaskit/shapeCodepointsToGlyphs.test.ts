@@ -57,27 +57,29 @@ beforeEach(() => {
 });
 
 describe('shapeCodepointsToGlyphs', () => {
-  it('returns the deduped set of glyph IDs Skia assigns to the codepoints', async () => {
+  it('returns a Map<codepoint, glyphId> aligning each input codepoint with its glyph ID', async () => {
     // Codepoints 'a' (0x61), 'b' (0x62), 'c' (0x63) → glyph IDs 11, 22, 33.
     nextGlyphIds = new Uint16Array([11, 22, 33]);
     const out = await shapeCodepointsToGlyphs(fakeRegisteredFont(), [0x61, 0x62, 0x63]);
-    expect(out).toEqual(new Set([11, 22, 33]));
+    expect(out).toEqual(new Map([[0x61, 11], [0x62, 22], [0x63, 33]]));
   });
 
   it('preserves glyph id 0 (`.notdef`) in the output — the worker still bakes it', async () => {
     nextGlyphIds = new Uint16Array([0, 5]);
     const out = await shapeCodepointsToGlyphs(fakeRegisteredFont(), [0x61, 0x9999]);
-    expect(out.has(0)).toBe(true);
-    expect(out.has(5)).toBe(true);
+    expect(out.get(0x61)).toBe(0);
+    expect(out.get(0x9999)).toBe(5);
   });
 
-  it('dedupes repeated glyph IDs from the typed array', async () => {
-    nextGlyphIds = new Uint16Array([7, 7, 7, 7]);
-    const out = await shapeCodepointsToGlyphs(fakeRegisteredFont(), [0x61, 0x62, 0x63, 0x64]);
-    expect(out).toEqual(new Set([7]));
+  it('dedupes repeated codepoints in the input (Map semantics)', async () => {
+    // Three distinct codepoints; one duplicate. We only ever pass 3 to Skia,
+    // and the resulting Map has 3 entries.
+    nextGlyphIds = new Uint16Array([10, 20, 30]);
+    const out = await shapeCodepointsToGlyphs(fakeRegisteredFont(), [0x61, 0x62, 0x63, 0x61]);
+    expect(out).toEqual(new Map([[0x61, 10], [0x62, 20], [0x63, 30]]));
   });
 
-  it('returns an empty set when the input is empty (without calling Skia)', async () => {
+  it('returns an empty Map when the input is empty (without calling Skia)', async () => {
     const out = await shapeCodepointsToGlyphs(fakeRegisteredFont(), []);
     expect(out.size).toBe(0);
     // Should never have constructed a Font.
@@ -130,7 +132,7 @@ describe('shapeCodepointsToGlyphs', () => {
     nextGlyphIds = new Uint16Array([1]);
     await expect(
       shapeCodepointsToGlyphs(fakeRegisteredFont(), [0x61], { axes: { wght: 700 } }),
-    ).resolves.toBeInstanceOf(Set);
+    ).resolves.toBeInstanceOf(Map);
   });
 
   it('always deletes the Font instance to release the Skia handle', async () => {

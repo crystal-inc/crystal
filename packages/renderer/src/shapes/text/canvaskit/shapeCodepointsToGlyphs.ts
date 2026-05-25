@@ -33,20 +33,33 @@ export interface ShapeCodepointsOptions {
 
 /**
  * Look up the glyph IDs the typeface assigns to `codepoints`. Returns a
- * deduped `Set<number>` — glyph id 0 (`.notdef`) is INCLUDED if Skia
- * returned it for any codepoint, because the worker still needs to bake
- * the .notdef outline for accurate tofu rendering.
+ * `Map<codepoint, glyphId>` so callers preserve both the cmap-mapped glyph
+ * (for SDF generation) AND the originating codepoint (for keying the
+ * resulting BitmapFont's `chars` dict — PixiJS BitmapText shapes by
+ * codepoint, not glyph id, so the chars lookup MUST be keyed by codepoint).
+ *
+ * Glyph id 0 (`.notdef`) is INCLUDED if Skia returns it for any codepoint —
+ * the worker still bakes the .notdef outline for accurate tofu rendering.
+ *
+ * Duplicate codepoints in the input collapse (Map semantics) — the iteration
+ * order of the result mirrors first-seen order of distinct codepoints.
  */
 export async function shapeCodepointsToGlyphs(
   registeredFont: RegisteredFont,
   codepoints: Iterable<number>,
   options: ShapeCodepointsOptions = {},
-): Promise<Set<number>> {
-  // Materialize once so we can branch on emptiness AND build a string
-  // without iterating twice.
+): Promise<Map<number, number>> {
+  // Materialize the distinct codepoints in first-seen order. A Set used as
+  // the iterable would also work, but we need an indexed array to align
+  // with the Uint16Array result of `getGlyphIDs`.
+  const seen = new Set<number>();
   const cps: number[] = [];
-  for (const cp of codepoints) cps.push(cp);
-  if (cps.length === 0) return new Set();
+  for (const cp of codepoints) {
+    if (seen.has(cp)) continue;
+    seen.add(cp);
+    cps.push(cp);
+  }
+  if (cps.length === 0) return new Map();
 
   const ck = await loadCanvasKit();
   // Size is irrelevant for cmap lookup — pick a small but positive value
@@ -57,9 +70,10 @@ export async function shapeCodepointsToGlyphs(
     applyAxesIfSupported(font, options.axes);
     const str = String.fromCodePoint(...cps);
     const ids = font.getGlyphIDs(str, cps.length);
-    const out = new Set<number>();
-    // `ids` is a Uint16Array — iterate by index.
-    for (let i = 0; i < ids.length; i++) out.add(ids[i]!);
+    const out = new Map<number, number>();
+    // `ids` is a Uint16Array aligned 1:1 with `cps` (we explicitly passed
+    // numCodePoints=cps.length so surrogate pairs collapse correctly).
+    for (let i = 0; i < cps.length; i++) out.set(cps[i]!, ids[i]!);
     return out;
   } finally {
     // Release the embind handle so it doesn't leak. The interop layer

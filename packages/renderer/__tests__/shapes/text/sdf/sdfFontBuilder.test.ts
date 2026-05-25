@@ -21,8 +21,13 @@ describe('buildDynamicBitmapFont', () => {
   // mode is "real failure" rather than "system busy".
   it('packs SDF tiles into a single page texture and registers BitmapFont under `${fontFamily}-bitmap`', { timeout: 15000 }, () => {
     const sdfBitmaps = new ArrayBuffer(64 * 64 * 3 * 2); // 2 glyphs at 64×64 RGB
+    // Codepoints 65 ('A') and 66 ('B') happen to map to themselves as
+    // glyphIds in this synthetic fixture (no cmap involvement). Real fonts
+    // typically have different glyph ids — the input parallel arrays let
+    // the chars dict key by codepoint while metrics align with glyphId.
     const result = buildDynamicBitmapFont({
       fontFamily: 'Roboto-MSDF-Regular',
+      codepoints: [65, 66],
       glyphIds: [65, 66],
       metrics: [
         { glyphId: 65, width: 64, height: 64, xOffset: 0, yOffset: 0, xAdvance: 32 },
@@ -45,9 +50,35 @@ describe('buildDynamicBitmapFont', () => {
     expect((Cache as any).set).toHaveBeenCalledWith('Roboto-MSDF-Regular-bitmap', result.font);
     expect((result.font as any).opts.data.fontFamily).toBe('Roboto-MSDF-Regular');
     expect((result.font as any).opts.data.distanceField).toEqual({ type: 'msdf', range: 4 });
-    // chars keyed by glyphId; verify 65 and 66 are present with the metrics we passed.
-    expect((result.font as any).opts.data.chars['65']).toMatchObject({ id: 65, xAdvance: 32 });
-    expect((result.font as any).opts.data.chars['66']).toMatchObject({ id: 66, xAdvance: 34 });
+    // chars keyed by the ACTUAL CHARACTER. PixiJS BitmapFont's ctor re-derives
+    // `id` via `key.codePointAt(0)` and BitmapText shapes by `chars[char]`.
+    // Keying by `String(codepoint)` would resolve `id = '6'.codePointAt(0) = 54`,
+    // not 65 — BitmapText's 'A' lookup would miss.
+    expect((result.font as any).opts.data.chars['A']).toMatchObject({ id: 65, letter: 'A', xAdvance: 32 });
+    expect((result.font as any).opts.data.chars['B']).toMatchObject({ id: 66, letter: 'B', xAdvance: 34 });
+  });
+
+  it('throws when codepoints and glyphIds lengths disagree', () => {
+    expect(() =>
+      buildDynamicBitmapFont({
+        fontFamily: 'Mismatch',
+        codepoints: [65, 66, 67],
+        glyphIds: [65, 66],
+        metrics: [
+          { glyphId: 65, width: 64, height: 64, xOffset: 0, yOffset: 0, xAdvance: 32 },
+          { glyphId: 66, width: 64, height: 64, xOffset: 0, yOffset: 0, xAdvance: 34 },
+        ],
+        offsets: new Uint32Array([0, 64 * 64 * 3]),
+        sdfBitmaps: new ArrayBuffer(64 * 64 * 3 * 2),
+        sdfSize: 64,
+        pxRange: 4,
+        lineHeight: 70,
+        fontSize: 64,
+        baseLineOffset: 50,
+        pageWidth: 2048,
+        pageHeight: 2048,
+      }),
+    ).toThrow(/length mismatch/);
   });
 });
 
@@ -58,6 +89,7 @@ describe('buildDynamicBitmapFont registry integration', () => {
   it('registers the built font in the MSDF registry so TextShape can dispatch it', () => {
     buildDynamicBitmapFont({
       fontFamily: 'Roboto-700-italic-MSDF',
+      codepoints: [65],
       glyphIds: [65], metrics: [{ glyphId: 65, width: 64, height: 64, xOffset: 0, yOffset: 0, xAdvance: 32 }],
       offsets: new Uint32Array([0]),
       sdfBitmaps: new ArrayBuffer(64 * 64 * 3),

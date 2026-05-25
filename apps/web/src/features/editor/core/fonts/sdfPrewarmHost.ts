@@ -12,16 +12,17 @@ let initialized = false;
 
 // Mutable per-doc extractor. Installed by `bootstrapDocumentFonts` when a
 // new doc opens (via `setSdfDocExtractor(createDocSdfExtractor(scene))`).
-// Until set, prewarm short-circuits to an empty glyph set so no SDF
-// generation fires — safe default for app boot before any doc is open.
+// Until set, prewarm short-circuits to an empty map so no SDF generation
+// fires — safe default for app boot before any doc is open.
+//
+// Returns `Map<codepoint, glyphId>` because the downstream
+// `buildDynamicBitmapFont` needs BOTH halves: codepoints to key the
+// BitmapFont's `chars` dict (PixiJS BitmapText shapes by codepoint), and
+// glyph IDs for HarfBuzz outline extraction in the worker.
 //
 // Single-slot is sufficient for the single-open-doc-at-a-time UX shape
 // today; the next `setSdfDocExtractor` call overwrites the previous one.
-// If multi-open-doc lands later, keying per doc (instead of a singleton)
-// is the right shape — the prewarm host has no way to know which doc a
-// given onFontRegistered fire is for, so the host would need to take a
-// doc handle alongside the font entry.
-let docExtractor: ((entry: RegisteredFont) => Promise<Set<number>>) | null = null;
+let docExtractor: ((entry: RegisteredFont) => Promise<Map<number, number>>) | null = null;
 
 /**
  * Install the per-doc glyph extractor. Called from `bootstrapDocumentFonts`
@@ -30,7 +31,7 @@ let docExtractor: ((entry: RegisteredFont) => Promise<Set<number>>) | null = nul
  * extractor set, prewarm no-ops (no glyphs → no SDF gen).
  */
 export function setSdfDocExtractor(
-  extractor: ((entry: RegisteredFont) => Promise<Set<number>>) | null,
+  extractor: ((entry: RegisteredFont) => Promise<Map<number, number>>) | null,
 ): void {
   docExtractor = extractor;
 }
@@ -53,7 +54,7 @@ export function initSdfPrewarmHost(): void {
     workerHost,
     buildDynamicFont: buildDynamicBitmapFont,
     scanUsedGlyphsFor: async (entry) => {
-      if (!docExtractor) return new Set();
+      if (!docExtractor) return new Map();
       return docExtractor(entry);
     },
     sdfSize: MSDF_GLYPH_SIZE,
