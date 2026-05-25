@@ -72,6 +72,7 @@ export {
   registerMsdfFont,
   clearMsdfRegistry,
   hasMsdfFont,
+  isStaticMsdfFont,
   getMsdfFontFamily,
   onMsdfRegistered,
   loadMsdfFontFromUrl,

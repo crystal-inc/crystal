@@ -205,6 +205,11 @@ export function buildDynamicBitmapFont(input: BuildDynamicBitmapFontInput): Buil
     weight: deriveCssWeight(input.fontFamily),
     italic: deriveItalic(input.fontFamily),
     bitmapFontFamily: input.fontFamily,
+    // Dynamic = worker-baked from a TTF; signals the extractor that this
+    // tuple CAN re-bake when a new subset (latin-ext, cyrillic, …)
+    // registers, so the BitmapFont's chars dict extends to cover the
+    // newly-arrived codepoints instead of leaving them as `.notdef`.
+    source: 'dynamic',
   });
   return { font, texture };
 }

@@ -166,8 +166,8 @@ describe('createDocSdfExtractor', () => {
     expect(shapeMock).toHaveBeenCalledTimes(1);
   });
 
-  it('skips scan + shape entirely when static MSDF already covers the tuple', async () => {
-    registerMsdfFont({ family: 'Inter', weight: 400, italic: false, bitmapFontFamily: 'Inter-Regular' });
+  it('skips scan + shape entirely when STATIC MSDF already covers the tuple', async () => {
+    registerMsdfFont({ family: 'Inter', weight: 400, italic: false, bitmapFontFamily: 'Inter-Regular', source: 'static' });
 
     const extract = createDocSdfExtractor({ getAllNodes: () => new Map() });
     const result = await extract(fakeEntry('Inter', 400, false));
@@ -178,7 +178,7 @@ describe('createDocSdfExtractor', () => {
   });
 
   it('still bakes dynamically for variants NOT covered by static MSDF', async () => {
-    registerMsdfFont({ family: 'Inter', weight: 400, italic: false, bitmapFontFamily: 'Inter-Regular' });
+    registerMsdfFont({ family: 'Inter', weight: 400, italic: false, bitmapFontFamily: 'Inter-Regular', source: 'static' });
     const extraBold = fakeEntry('Inter', 800, false);
     const map = new Map<string, Set<number>>();
     map.set(fontTupleKey('Inter', 800, false), new Set([0x41]));
@@ -192,5 +192,35 @@ describe('createDocSdfExtractor', () => {
     expect(scanMock).toHaveBeenCalledTimes(1);
     expect(shapeMock).toHaveBeenCalledTimes(1);
     expect(result.get(extraBold)).toEqual(new Map([[0x41, 42]]));
+  });
+
+  it('RE-BAKES dynamic MSDF tuple when a new subset entry registers (ł/ś multi-line bug regression)', async () => {
+    // Simulates the production flow that previously broke:
+    //   1. Roboto canonical (latin) registers → prewarm bakes a Roboto MSDF
+    //      → registerMsdfFont('Roboto', 400, false, source: 'dynamic')
+    //   2. User types ł — subsetLoadObserver fetches latin-ext TTF and
+    //      registerFont fires for the latin-ext entry.
+    //   3. Prewarm's onFontRegistered fires the extractor with the latin-ext
+    //      RegisteredFont. Previously the extractor checked `hasMsdfFont`
+    //      and returned an empty map (because the canonical dynamic Roboto
+    //      MSDF was already registered), blocking the re-bake — ł silently
+    //      rendered as `.notdef`. Now the guard checks `source === 'static'`
+    //      only, so dynamic-MSDF tuples can re-bake when a subset arrives.
+    registerMsdfFont({ family: 'Roboto', weight: 400, italic: false, bitmapFontFamily: 'Roboto-Regular-MSDF', source: 'dynamic' });
+    const latinExt = fakeEntry('Roboto', 400, false, 'latin-ext');
+    const map = new Map<string, Set<number>>();
+    map.set(fontTupleKey('Roboto', 400, false), new Set([0x142])); // ł
+    scanMock.mockReturnValueOnce(map);
+    coveringMock.mockReturnValue(latinExt);
+    shapeMock.mockResolvedValueOnce(new Map([[0x142, 555]]));
+
+    const extract = createDocSdfExtractor({ getAllNodes: () => new Map() });
+    const result = await extract(latinExt);
+
+    // The extractor MUST scan + shape — previously this path silently
+    // returned an empty map and the latin-ext bake never happened.
+    expect(scanMock).toHaveBeenCalledTimes(1);
+    expect(shapeMock).toHaveBeenCalledTimes(1);
+    expect(result.get(latinExt)).toEqual(new Map([[0x142, 555]]));
   });
 });
