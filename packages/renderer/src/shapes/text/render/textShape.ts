@@ -461,9 +461,7 @@ export class TextShape extends BaseShape {
     // therefore ends up at sprites[0] — painted first, deepest behind the
     // glyphs. Each inward stroke layers above the previous one.
     if (nodeStrokes.length > 0) {
-      if (typeof window !== 'undefined') console.log('[textShape stroke] nodeStrokes.length =', nodeStrokes.length);
       const codepointToPath = this.lookupGlyphPaths(layout);
-      if (typeof window !== 'undefined') console.log('[textShape stroke] codepointToPath:', codepointToPath ? `Map size=${codepointToPath.size}` : 'NULL');
       if (codepointToPath) {
         const placements = this.collectStrokeRunPlacements(layout);
         for (let i = nodeStrokes.length - 1; i >= 0; i--) {
@@ -620,22 +618,13 @@ export class TextShape extends BaseShape {
     // a fill concern.
     const italic = firstRun.fontStyle === 'italic';
     const registered = getRegistered(firstRun.fontFamily, firstRun.fontWeight, italic);
-    if (!registered) {
-      if (typeof window !== 'undefined') {
-        console.log('[lookupGlyphPaths] no registered font for', firstRun.fontFamily, firstRun.fontWeight, italic);
-      }
-      return null;
-    }
-    const result = store.getPaths({
+    if (!registered) return null;
+    return store.getPaths({
       fontHash: registered.hash,
       weight: firstRun.fontWeight,
       italic,
       axesKey: '',
     });
-    if (typeof window !== 'undefined' && !result) {
-      console.log('[lookupGlyphPaths] no paths in store for', firstRun.fontFamily, firstRun.fontWeight, italic, 'hash:', registered.hash);
-    }
-    return result;
   }
 
   /**

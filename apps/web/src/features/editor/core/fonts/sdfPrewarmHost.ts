@@ -68,12 +68,6 @@ export function initSdfPrewarmHost(): void {
   // on the cross-plugin context).
   const bitmapFontStore = createSdfBitmapFontStore();
 
-  // TEMP debug exposure for verification testing.
-  if (typeof window !== 'undefined') {
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    (window as any).__glazeFontStore = bitmapFontStore;
-  }
-
   const prewarm = createSdfPrewarm({
     workerHost,
     buildDynamicFont: buildDynamicBitmapFont,
