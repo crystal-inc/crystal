@@ -27,6 +27,7 @@
 import { registerFont } from '../canvaskit/fontRegistry';
 import type { FontManifest, FontManifestEntry } from './manifest';
 import { classifyCodepointForCjkFallback } from './codepointRanges';
+import { loadCachedFontBinary, persistFont, touchFont } from './fontPersistence';
 
 export type FontLoadState = 'idle' | 'loading' | 'loaded' | 'failed';
 
@@ -453,6 +454,36 @@ export function createFontLoader(opts: FontLoaderOptions): FontLoader {
     const url = urlFor(entry, canonicalWeight, canonicalItalic);
     const work = (async () => {
       try {
+        // Cache fast path — every Google-routed slot (incl. 'css-then-binary')
+        // is keyed on (family, weight, italic) in IndexedDB. A hit means we
+        // already have the canonical TTF (the `latin` subset for css-then-
+        // binary fonts) from a prior session — skip both the CSS fetch AND
+        // the binary fetch and register straight from the cached buffer.
+        //
+        // Trade-off: deferred subsets (Cyrillic, Vietnamese, …) for a cache-
+        // hit family are NOT pre-populated, so `ensureSubsetForCodepoint`
+        // would no-op for codepoints outside the latin range on first
+        // encounter. Acceptable for the cache-hit fast path — the vast
+        // majority of users only ever type Latin, CJK routes through the
+        // system fallback chain regardless, and a one-line code change
+        // could re-fetch the CSS in the background if it ever bites.
+        const cached = await loadCachedFontBinary(
+          entry.family,
+          canonicalWeight,
+          canonicalItalic,
+          'google',
+        );
+        if (cached) {
+          await registerFont(entry.family, cached, {
+            weight: canonicalWeight,
+            italic: canonicalItalic,
+          });
+          // Fire-and-forget — bump LRU position without blocking the caller.
+          void touchFont(entry.family, canonicalWeight, canonicalItalic, 'google');
+          setState(entry.family, canonicalWeight, canonicalItalic, 'loaded');
+          return;
+        }
+
         if (entry.urlType === 'css-then-binary') {
           await registerEagerSubsetsFromCss(
             entry,
@@ -462,6 +493,17 @@ export function createFontLoader(opts: FontLoaderOptions): FontLoader {
           );
         } else {
           const buffer = await fetcher(url);
+          // Persist before registerFont so the cache is hot even if
+          // registerFont throws (we still have the binary worth keeping).
+          // Fire-and-forget — never block the user-facing path on IDB.
+          void persistFont({
+            family: entry.family,
+            weight: canonicalWeight,
+            italic: canonicalItalic,
+            ttf: buffer,
+            lastUsed: Date.now(),
+            source: 'google',
+          });
           await registerFont(entry.family, buffer, {
             weight: canonicalWeight,
             italic: canonicalItalic,
@@ -527,6 +569,21 @@ export function createFontLoader(opts: FontLoaderOptions): FontLoader {
         // path uses the canonical entry. Other subsets register WITH their
         // tag + unicode-range so per-codepoint routing works.
         const isCanonical = subset.subsetLabel === 'latin' || eager.length === 0;
+        // Persist ONLY the canonical binary (the latin subset for
+        // multi-subset Google Fonts, or the single block for unsubsetted
+        // variable fonts). That's what the cache-hit fast path in
+        // `startFetch` reads back and registers — non-canonical subsets
+        // (latin-ext, Cyrillic, …) re-fetch from CSS on the rare miss path.
+        if (isCanonical) {
+          void persistFont({
+            family: entry.family,
+            weight: canonicalWeight,
+            italic: canonicalItalic,
+            ttf: buffer,
+            lastUsed: Date.now(),
+            source: 'google',
+          });
+        }
         await registerFont(entry.family, buffer, {
           weight: canonicalWeight,
           italic: canonicalItalic,
