@@ -21,6 +21,7 @@ import { useSceneStore } from '@/features/editor/core/stores/scene';
 import { useCanvasViewportSizeStore } from '@/features/editor/core/stores/canvasViewportSize';
 import { installPreviewConsumer } from '@/features/editor/core/preview/installPreviewConsumer';
 import { setMeasuredSizeProvider } from '@/features/editor/core/engine/renderedSize';
+import { setSnapshotProvider } from '@/features/editor/core/engine/snapshot';
 
 export function useCanvasEngine(containerRef: RefObject<HTMLDivElement | null>): void {
   useMountEffect(() => {
@@ -59,6 +60,11 @@ export function useCanvasEngine(containerRef: RefObject<HTMLDivElement | null>):
       if (nodeSync) {
         setMeasuredSizeProvider((id) => nodeSync.getMeasuredSize(id));
       }
+
+      // Publish the node-snapshot accessor so the workspace surface control
+      // `snapshot` (used by the AI agent's vision self-correction) can capture
+      // a committed screen frame to an image data URL.
+      setSnapshotProvider((id, opts) => engine.captureNode(id, opts));
 
       // Wire the preview consumer for the active page; re-install on page switch.
       let previewCtrl: AbortController | null = null;
@@ -118,6 +124,7 @@ export function useCanvasEngine(containerRef: RefObject<HTMLDivElement | null>):
       previewTeardown?.();
       previewTeardown = null;
       setMeasuredSizeProvider(null);
+      setSnapshotProvider(null);
       engine.destroy();
     };
   });

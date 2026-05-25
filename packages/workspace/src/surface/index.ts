@@ -22,4 +22,5 @@ export type {
   WorkspaceMeta,
   WorkspaceControls,
   FocusBoundsOptions,
+  SnapshotOptions,
 } from './types';

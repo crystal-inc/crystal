@@ -197,6 +197,14 @@ export interface FocusBoundsOptions extends FitBoundsOptions {
   durationMs?: number;
 }
 
+export interface SnapshotOptions {
+  /** Extract resolution multiplier; default 1 (a critique needs no DPR). */
+  resolution?: number;
+  format?: 'png' | 'jpg' | 'webp';
+  /** 0–1 for lossy formats. */
+  quality?: number;
+}
+
 export interface WorkspaceControls {
   /**
    * Animate the local viewport to fit `bounds` (world space) inside the
@@ -205,6 +213,14 @@ export interface WorkspaceControls {
    * Session-state — not persisted, not collaborative.
    */
   focusBounds(bounds: Bounds, options?: FocusBoundsOptions): void;
+  /**
+   * Capture a node's rendered subtree (e.g. a screen frame) as an image data
+   * URL via the renderer. Resolves `null` when no renderer is mounted (headless)
+   * or the node isn't rendered on the active page. OPTIONAL — surfaces without a
+   * live renderer (test stubs) omit it; callers degrade gracefully. Used by AI
+   * vision features.
+   */
+  snapshot?(nodeId: string, options?: SnapshotOptions): Promise<string | null>;
 }
 
 // ── The full surface ─────────────────────────────────────────────

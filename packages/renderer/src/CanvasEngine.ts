@@ -286,6 +286,37 @@ export class CanvasEngine {
     return this.context?.localScene ?? null;
   }
 
+  /**
+   * Capture a node's rendered subtree (e.g. a screen frame) as an image data
+   * URL via the PixiJS extract system. Returns `null` when no app is mounted or
+   * the node has no live shape (not on the active page, or not yet synced).
+   * Used by the AI agent's vision self-correction — it screenshots a committed
+   * screen and feeds it to a multimodal model for a layout critique.
+   */
+  async captureNode(
+    nodeId: string,
+    opts: { resolution?: number; format?: 'png' | 'jpg' | 'webp'; quality?: number } = {},
+  ): Promise<string | null> {
+    if (!this.app) return null;
+    const nodeSync = this.plugins.get('nodeSync') as
+      | { getShape(id: string): { container: Container } | undefined }
+      | undefined;
+    const shape = nodeSync?.getShape(nodeId);
+    if (!shape) return null;
+    try {
+      return await this.app.renderer.extract.base64({
+        target: shape.container,
+        resolution: opts.resolution ?? 1,
+        format: opts.format ?? 'png',
+        quality: opts.quality ?? 0.9,
+      });
+    } catch {
+      // Extract can throw on a cross-origin-tainted texture or a torn-down
+      // target — degrade to "no snapshot" rather than crash the agent.
+      return null;
+    }
+  }
+
   public markDirty(): void {
     this.dirtyTracker?.markAll();
   }
