@@ -2,47 +2,68 @@
  * Convert the app's `FONT_LIST` (designer-visible catalog) into a
  * `FontManifest` the renderer's lazy `FontLoader` can consume.
  *
- * Every entry routes through the Google Fonts CSS2 API (`fonts.googleapis.com/css2?…`)
- * with `urlType: 'css-then-binary'` — the loader fetches the CSS, regex-extracts
- * the first `src: url(...)`, then fetches THAT binary URL and registers it with
- * Skia + the browser FontFace API. Two reasons we go through the CSS endpoint
- * rather than hardcoding gstatic URLs:
+ * Routes through **Fontsource** — a community-maintained npm mirror of
+ * Google Fonts that publishes every family as a pre-decompressed TTF on
+ * jsdelivr's CDN. Two reasons we go through fontsource instead of Google
+ * Fonts CSS2 directly:
  *
- *   1. Google rotates binary URLs across font versions (`/v25/`, `/v26/`, …).
- *      The CSS endpoint is the only URL that's safe to hardcode for years.
- *   2. The CSS response sees a real browser User-Agent and returns woff2
- *      automatically — no manual format negotiation needed.
+ *   1. **HarfBuzz can't read WOFF2.** Google Fonts CDN serves WOFF2 by
+ *      default and `harfbuzzjs@1.x` ships without the brotli decompressor
+ *      its `Face` parser would need. Skia accepts WOFF2 fine — so layout
+ *      sizing succeeds — but the SDF worker's `font.glyphToPath(gid)` then
+ *      returns the empty string for every glyph and the baked SDF tiles
+ *      paint as fully-transparent. The bug is silent end-to-end (no
+ *      exceptions, all the success-path logging fires) and rendered text
+ *      is invisible. Fontsource's TTFs sidestep this — bytes arrive in
+ *      the format HarfBuzz parses directly.
  *
- * URL shape: ALWAYS per-weight (`wght@{ital},{weight}`), never the variable
- * range syntax (`wght@…..…`). Two reasons:
+ *   2. **Stable URL pattern, predictable per (family, weight, style, subset).**
+ *      Google's CDN rotates binary URLs per font version (`/v25/`, `/v26/`,
+ *      …) — only their CSS endpoint is safe to hardcode. Fontsource pins
+ *      `@latest` and the path encodes the variant directly, so we can
+ *      synthesise the URL from the manifest entry without an intermediate
+ *      CSS roundtrip.
  *
- *   - Range syntax CORS-fails for static-only families (Lato, PT Serif,
- *     Ubuntu, …) — Google Fonts only honors range syntax on truly variable
- *     families, and the error response lacks CORS headers.
- *   - For variable families, requesting a single weight via CSS2 STILL
- *     returns the full variable-axis @font-face. So `wght@400` on Inter
- *     gives us the same variable binary the range syntax would; the browser
- *     can render any weight 100–900 from it.
+ * URL shape: `https://cdn.jsdelivr.net/fontsource/fonts/{id}@latest/{subset}-{weight}-{style}.ttf`
+ *   - `{id}` is the family slug: lowercased + spaces-to-hyphens
+ *     (e.g. "Roboto" → "roboto", "Open Sans" → "open-sans").
+ *   - `{subset}` is the Unicode subset label (`latin`, `latin-ext`,
+ *     `cyrillic`, `vietnamese`, …). We ship `latin` as canonical because
+ *     it covers the doc-glyph set for ~95 % of designer use; non-Latin
+ *     codepoints fall through to the runtime CJK system fallback chain.
+ *   - `{weight}` is the numeric weight (100..900).
+ *   - `{style}` is `'normal'` or `'italic'`.
  *
- * Variable flag: every entry is `variable: false`. The loader's variable
- * codepath assumed one binary covers all weights — true for variable Google
- * Fonts on a SINGLE fetch but the manifest can't safely distinguish variable
- * from static without a curated list (which goes stale). False is the safe
- * default: each (weight, italic) slot fetches independently. For variable
- * families this means the SAME variable binary URL gets re-requested per
- * weight, but the browser HTTP cache makes the second+ fetch a disk hit.
+ * Trade-off vs the prior Google CSS path: each TTF is ~3–5× larger on the
+ * wire than the equivalent WOFF2 (~150 KB vs ~30 KB for typical Latin).
+ * HTTP cache amortises the per-font cost to zero from the second visit
+ * onward, and we save the ~300 KB bundle delta a brotli/wawoff2 decoder
+ * would have cost. The IDB cache stores TTF directly so subsequent
+ * sessions skip both fetch AND decode.
  *
  * Italic: read from `FontEntry.italicCapable` (default true). Display /
  * handwriting families that ship upright-only set it false explicitly.
- * Misses cost one failed CSS fetch (loader marks the slot 'failed' so it
- * doesn't retry); the upright face still renders correctly via
- * `getNearestRegistered`'s slant fallback.
+ *
+ * LONG-TERM TODO — host font binaries on our own backend. Once that's in
+ * place we can drop the fontsource external dependency entirely (the
+ * URL-template builder here just points at our own bucket) and serve
+ * binaries from a CDN we control for faster cold loads. Migration is a
+ * single URL-template change once the backend is up.
  */
 import type { FontManifest, FontManifestEntry } from '@repo/renderer';
 import type { FontEntry } from './fontList';
 
-function googleFontEntry(font: FontEntry): FontManifestEntry {
-  const familyEncoded = font.family.replace(/ /g, '+');
+/**
+ * Convert a display family name into the fontsource package id. Fontsource
+ * follows the npm-package convention: lowercase, spaces → hyphens, no
+ * punctuation. Matches `@fontsource/{id}` and the jsdelivr `fontsource/fonts/{id}@latest/` path.
+ */
+function fontsourceId(family: string): string {
+  return family.toLowerCase().replace(/\s+/g, '-');
+}
+
+function fontsourceEntry(font: FontEntry): FontManifestEntry {
+  const id = fontsourceId(font.family);
   return {
     family: font.family,
     weights: font.weights,
@@ -51,12 +72,16 @@ function googleFontEntry(font: FontEntry): FontManifestEntry {
     // module-local Set so adding a new font is a one-place change.
     hasItalic: font.italicCapable !== false,
     variable: false,
-    urlType: 'css-then-binary',
-    urlTemplate: `https://fonts.googleapis.com/css2?family=${familyEncoded}:ital,wght@{ital},{weight}&display=swap`,
-    // Rough sizing for telemetry/UI — coarse upper-bound estimate; variable
-    // Google Fonts woff2s are typically 100–300KB and the same URL gets
-    // shared across weights via browser HTTP cache.
-    approxBytes: 150_000,
+    // Direct binary URL — no CSS roundtrip needed. The loader substitutes
+    // `{weight}` + `{style}` at fetch time. We pin the `latin` subset for
+    // canonical coverage; non-Latin codepoints fall through to the CJK
+    // system fallback chain at render time.
+    urlType: 'binary',
+    urlTemplate: `https://cdn.jsdelivr.net/fontsource/fonts/${id}@latest/latin-{weight}-{style}.ttf`,
+    // Coarse upper-bound estimate for telemetry/UI. TTFs are larger than
+    // their WOFF2 equivalents by ~3-5× — typical latin subset lands at
+    // 80–200 KB.
+    approxBytes: 180_000,
   };
 }
 
@@ -67,7 +92,7 @@ function googleFontEntry(font: FontEntry): FontManifestEntry {
  */
 export function buildGoogleFontsManifest(fontList: readonly FontEntry[]): FontManifest {
   return {
-    version: 'google-1',
-    entries: fontList.map(googleFontEntry),
+    version: 'fontsource-1',
+    entries: fontList.map(fontsourceEntry),
   };
 }
