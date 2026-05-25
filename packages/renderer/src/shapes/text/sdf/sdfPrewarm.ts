@@ -6,6 +6,7 @@ import type {
   BuildDynamicBitmapFontResult,
 } from './sdfFontBuilder';
 import type { SdfBitmapFontStore } from './sdfBitmapFontStore';
+import { setActiveFontStore } from './activeFontStore';
 
 /**
  * The extractor maps each covering subset typeface to the codepoints
@@ -63,6 +64,14 @@ export interface SdfPrewarm {
  * codepoint set).
  */
 export function createSdfPrewarm(opts: CreateSdfPrewarmOpts): SdfPrewarm {
+  // Register the bitmap font store as the module-level active store so the
+  // stroke pipeline in TextShape can look up glyph paths without us having
+  // to extend `EngineContext` with a text-specific field. Production wires
+  // a real store here; tests that omit it leave the active slot untouched
+  // (each test that needs stroke wiring sets its own store directly).
+  if (opts.bitmapFontStore) {
+    setActiveFontStore(opts.bitmapFontStore);
+  }
   return {
     async onFontRegistered(entry) {
       const byTypeface = await opts.scanUsedGlyphsFor(entry);

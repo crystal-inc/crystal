@@ -37,7 +37,15 @@ import type {
   TextTruncation,
   VerticalAlign,
 } from '../types';
-import { hasMsdfFont, buildBitmapTextForRun, onMsdfRegistered } from '../msdf';
+import {
+  hasMsdfFont,
+  buildBitmapTextForRun,
+  onMsdfRegistered,
+  buildStrokeGraphics,
+  type StrokeRunPlacement,
+} from '../msdf';
+import { getActiveFontStore } from '../sdf/activeFontStore';
+import { getRegistered } from '../canvaskit/fontRegistry';
 import { resolveNodeTextPaint } from './resolveNodeTextPaint';
 
 interface TextState {
@@ -318,21 +326,17 @@ export class TextShape extends BaseShape {
     // recompute until the SDF worker's bake lands the BitmapFont.
     let missingFontInThisPass = false;
 
-    // Resolve the node-level fill + stroke ONCE per pass. The first visible
-    // solid fill (if any) overrides every run's mark color; the first visible
-    // solid stroke (if any, with width > 0) drives the 4-direction ghost
-    // outline. See resolveNodeTextPaint.ts for the v1 limitations (gradients
-    // skipped, position ignored, single-fill).
+    // Resolve the node-level fill + stroke stack ONCE per pass. The first
+    // visible solid fill overrides every run's mark color; up to 3 visible
+    // solid strokes (width > 0) drive the per-glyph vector-path stroke
+    // pipeline. See resolveNodeTextPaint.ts for v1 limitations (gradients
+    // skipped, single fill, stroke cap of 3).
     const nodePaint = resolveNodeTextPaint(this.node);
     const fillOverride =
       nodePaint.fillTint !== null
         ? { tint: nodePaint.fillTint, alpha: nodePaint.fillAlpha }
         : null;
-    const strokeOverride =
-      nodePaint.strokeTint !== null && nodePaint.strokeWidth > 0
-        ? { tint: nodePaint.strokeTint, alpha: nodePaint.strokeAlpha }
-        : null;
-    const strokeWidth = nodePaint.strokeWidth;
+    const nodeStrokes = nodePaint.strokes;
 
     // Per-run last-good-font snapshot for THIS pass. Built up as we walk the
     // layout so the next pass's FOUT-mitigation fallback has a fresh
@@ -413,28 +417,10 @@ export class TextShape extends BaseShape {
         }
 
         if (realFontLoaded || fontOverride !== null) {
-          // Ghost outline (v1): when a node has a visible solid stroke, paint
-          // 4 cardinal-offset copies BEFORE the main glyph so they render
-          // behind it (PixiJS array order = z-order). This is a cheap "good
-          // enough" outline; a proper SDF-shader outline would extend the
-          // smoothstep in PixiJS's SdfShader against the `uDistance` uniform
-          // — see TODO at end of file.
-          if (strokeOverride && strokeWidth > 0) {
-            const dirs: ReadonlyArray<[number, number]> = [
-              [strokeWidth, 0],
-              [-strokeWidth, 0],
-              [0, strokeWidth],
-              [0, -strokeWidth],
-            ];
-            for (const [dx, dy] of dirs) {
-              const ghost = buildBitmapTextForRun(
-                run,
-                { x: runStartX + dx, y: lineTopY + dy },
-                { tintOverride: strokeOverride, fontOverride },
-              );
-              if (ghost) sprites.push(ghost);
-            }
-          }
+          // Strokes are built AFTER the fill loop as a single composite
+          // graphics-per-stroke-layer (see below) — the old 4-direction
+          // ghost-BitmapText technique is gone. The fill itself is the
+          // only thing we emit per-run from this branch.
           const bt = buildBitmapTextForRun(
             run,
             { x: runStartX, y: lineTopY },
@@ -463,6 +449,38 @@ export class TextShape extends BaseShape {
 
         runStartX += run.inlineSize;
         if (runIdx < line.runs.length - 1) runStartX += slackPerGap;
+      }
+    }
+
+    // Stroke layers — one PIXI.Graphics per resolved stroke, composed of
+    // every glyph's vector path. Built AFTER all fill BitmapTexts have been
+    // pushed and `unshift`-ed onto `sprites` so they land BEHIND the fills
+    // in the final container (PixiJS array order = paint order, child[0]
+    // paints first). Iterating `nodeStrokes` in REVERSE so the outermost
+    // stroke (last in the spec's stack order) is unshifted last and
+    // therefore ends up at sprites[0] — painted first, deepest behind the
+    // glyphs. Each inward stroke layers above the previous one.
+    if (nodeStrokes.length > 0) {
+      const codepointToPath = this.lookupGlyphPaths(layout);
+      if (codepointToPath) {
+        const placements = this.collectStrokeRunPlacements(layout);
+        for (let i = nodeStrokes.length - 1; i >= 0; i--) {
+          const g = buildStrokeGraphics({
+            runs: placements,
+            codepointToPath,
+            stroke: nodeStrokes[i]!,
+            upem: this.fontUpem(),
+          });
+          sprites.unshift(g);
+        }
+      } else {
+        // Paths not ready yet — either the SDF worker hasn't committed the
+        // first run's font, or this is a static-MSDF font whose paths come
+        // from the async main-thread HB extractor (wired in a later task).
+        // Same FOUT-mitigation pattern the fill path uses: latch the
+        // missing-font flag so the next `onUpdate` (fired when SDF lands)
+        // retries the stroke build.
+        missingFontInThisPass = true;
       }
     }
 
@@ -568,6 +586,110 @@ export class TextShape extends BaseShape {
   }
 
   /**
+   * Look up the codepoint→path map for the first run's font.
+   *
+   * v1 assumes uniform font across all runs of a text node — multi-font
+   * runs use the first run's font for stroke purposes. Mixed-font stroke
+   * is a v2 follow-up (one stroke graphics per font subset, then composed).
+   *
+   * Reads through the module-level active SDF font store (wired by the
+   * prewarm bootstrap). Returns null when:
+   *   - the layout has no runs (empty text node),
+   *   - no font store is active (test wiring missing, or stroke-disabled
+   *     legacy mode),
+   *   - the first run's font isn't registered (still loading),
+   *   - the font is static MSDF (e.g. bundled Inter) — paths come from the
+   *     async main-thread HB extractor instead, wired in a separate task.
+   *
+   * The caller treats `null` as a FOUT-style "not ready" signal: skip
+   * stroke this frame, mark the pass as missing-font, retry on the next
+   * `onUpdate`.
+   */
+  private lookupGlyphPaths(layout: LayoutResult): ReadonlyMap<number, string> | null {
+    if (layout.lines.length === 0) return null;
+    const firstRun = layout.lines[0]!.runs[0];
+    if (!firstRun) return null;
+    const store = getActiveFontStore();
+    if (!store) return null;
+    // Map (family, weight, italic) → registered font's hash via the same
+    // registry the prewarm uses for its store keys. Both sides ALWAYS
+    // route through the canonical entry (no subsetTag) — strokes only
+    // need the full-coverage typeface; per-codepoint subset routing is
+    // a fill concern.
+    const italic = firstRun.fontStyle === 'italic';
+    const registered = getRegistered(firstRun.fontFamily, firstRun.fontWeight, italic);
+    if (!registered) return null;
+    return store.getPaths({
+      fontHash: registered.hash,
+      weight: firstRun.fontWeight,
+      italic,
+      axesKey: '',
+    });
+  }
+
+  /**
+   * Flatten the layout into RunPlacements for stroke compositing.
+   *
+   * Each placement carries the run's pen origin: `baseX` is the leading
+   * edge of the run on the inline axis (matches the fill path's
+   * `runStartX`); `baseY` is the LINE BASELINE in node-local y-DOWN pixel
+   * coords — HarfBuzz's path origin y=0 lands here. The negative-Y scale
+   * in `buildStrokeGraphics` puts descenders BELOW this y.
+   *
+   * `line.baseline` semantics (verified in layout.ts:114): set to
+   * `lineBlockSize * 0.8` — the baseline's offset from `line.blockStart`
+   * along the block axis (i.e. y-down within the line in horizontal-tb).
+   * So `baseY = lineRect.y + line.baseline` lands on the typographic
+   * baseline. For non-horizontal writing modes (none currently shipped)
+   * this would need to swap axes; today's only mode is horizontal-tb.
+   */
+  private collectStrokeRunPlacements(layout: LayoutResult): StrokeRunPlacement[] {
+    if (!this.currentState) return [];
+    const boxWidth = this.currentState.boxWidth;
+    const out: StrokeRunPlacement[] = [];
+    for (const line of layout.lines) {
+      const lineRect = logicalToPhysical({
+        inlineStart: lineStartX(line, boxWidth),
+        blockStart: line.blockStart,
+        inlineSize: line.inlineSize,
+        blockSize: line.blockSize,
+        writingMode: layout.writingMode,
+        containerInlineSize: boxWidth,
+      });
+      // Same justify-slack distribution the fill path uses, so the stroke
+      // glyphs land precisely under their painted fills.
+      const slackPerGap =
+        line.justifySlack > 0 && line.runs.length > 1
+          ? line.justifySlack / (line.runs.length - 1)
+          : 0;
+      let runStartX = lineRect.x;
+      const baseY = lineRect.y + line.baseline;
+      for (let i = 0; i < line.runs.length; i++) {
+        const run = line.runs[i]!;
+        out.push({ run, baseX: runStartX, baseY });
+        runStartX += run.inlineSize;
+        if (i < line.runs.length - 1) runStartX += slackPerGap;
+      }
+    }
+    return out;
+  }
+
+  /**
+   * Font's units-per-em — drives the design-units → pixels scale in
+   * `buildStrokeGraphics`.
+   *
+   * v1: hardcoded 1000 (correct for Inter, Roboto, Lobster, Pacifico,
+   * Bebas Neue, and most Google Fonts). Misalignment for fonts using
+   * upem=2048 (some Microsoft fonts, system Arial) produces strokes
+   * sized at ~2× the expected width; visible but not catastrophic.
+   * A follow-up will surface upem from the SDF worker response and
+   * cache it per registered font.
+   */
+  private fontUpem(): number {
+    return 1000;
+  }
+
+  /**
    * Detach + destroy every Sprite / overlay container currently in
    * `currentSprites`, then empty the array. Also sweeps any defensive
    * leftover children that may have accumulated outside the tracked array
@@ -607,18 +729,6 @@ export class TextShape extends BaseShape {
     this.currentSprites = [];
   }
 }
-
-/**
- * TODO(text-stroke): the 4-direction ghost-outline above is a v1 approximation
- * — fast and correct for typical stroke widths but it can't honor
- * `stroke.position` (inside/center/outside) or non-solid paints, and the corners
- * are square (no miter / round join). Proper text stroking belongs in the SDF
- * shader: extend `SdfShader`'s smoothstep against the `uDistance` uniform so
- * pixels in `[-strokeWidth/2, +strokeWidth/2]` around the distance-field 0.5
- * isoline render the stroke color and pixels strictly inside render the fill
- * color. That gives true outside/center/inside positioning with arbitrary
- * stroke widths at sub-pixel cost and zero ghost-copy overhead.
- */
 
 /**
  * Render a single decoration line (underline or strike-through). Sub-marks

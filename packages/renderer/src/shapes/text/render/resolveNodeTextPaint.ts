@@ -1,21 +1,26 @@
 /**
- * Bridges a text node's `fills` / `strokes` components onto the single-tint
- * `PIXI.BitmapText` pipeline. PixiJS BitmapText only supports one solid tint
- * + one alpha per instance, so v1 collapses the node's paint stacks down to
- * the FIRST visible solid entry on each side — the standard Figma-style "node
- * fills win over text-mark color" semantics, simplified to a single fill.
+ * Bridges a text node's `fills` / `strokes` components onto the
+ * `PIXI.BitmapText` (fill) + vector-path stroke pipeline.
+ *
+ * Fill — PixiJS BitmapText only supports one solid tint + one alpha per
+ * instance, so v1 collapses the node's fill stack down to the FIRST visible
+ * solid entry (standard "node fills win over text-mark color" semantics).
+ *
+ * Strokes — text now strokes through vector paths in `buildStrokeGraphics`,
+ * which can honor `stroke.position` (inside/center/outside) and stack up to
+ * 3 strokes per node. We collect every visible, non-zero-width, solid-paint
+ * stroke (skipping gradients silently) in node order and cap the list at 3.
  *
  * Out of scope for v1 (intentional YAGNI):
  *
- *   - Gradient fills / strokes on text. Skipped silently; the per-run mark
- *     color wins instead. A proper SDF-shader fork could sample a gradient
- *     texture in the fragment shader; that's a follow-up.
+ *   - Gradient fills on text. Skipped silently; per-run mark color wins.
+ *   - Gradient strokes on text. Skipped silently — the vector-path pipeline
+ *     could in principle gradient-fill the stroke band by walking the path,
+ *     but PIXI Graphics' single-color stroke API doesn't model that today.
  *   - Stacking multiple solid fills. PIXI.BitmapText is single-tint; only the
- *     first visible solid is used.
- *   - `stroke.position` (inside/center/outside). The 4-direction ghost
- *     technique in TextShape.buildSprites always produces a centered outline.
- *     A proper SDF-shader outline (uDistance + smoothstep) is needed for
- *     accurate inside/outside positioning — see the TODO in textShape.ts.
+ *     first visible solid fill is used.
+ *   - More than 3 strokes per node — additional entries past index 2 are
+ *     dropped silently (matches the spec ceiling).
  */
 import type { BaseNode } from '@repo/engine/nodes';
 import { hasComponent } from '@repo/engine/nodes';
@@ -34,18 +39,17 @@ export interface NodeTextPaint {
    */
   fillAlpha: number;
   /**
-   * 24-bit RGB tint for the ghost-outline. `null` means no stroke should be
-   * drawn.
+   * Resolved strokes in node stack order (index 0 = first stroke entry in
+   * `node.components.strokes.strokes`). Up to 3 entries — additional strokes
+   * beyond the third are dropped silently. Each entry is already filtered:
+   * only visible, solid-paint, width > 0 strokes survive.
    */
-  strokeTint: number | null;
-  /** Composed alpha for the stroke. Meaningful only when `strokeTint !== null`. */
-  strokeAlpha: number;
-  /**
-   * Stroke width in logical pixels — used as the cardinal-direction offset
-   * for the 4 ghost BitmapTexts. `0` means no stroke; the caller skips ghost
-   * rendering entirely.
-   */
-  strokeWidth: number;
+  strokes: readonly {
+    tint: number;
+    alpha: number;
+    width: number;
+    position: 'inside' | 'center' | 'outside';
+  }[];
 }
 
 function clamp01(v: number): number {
@@ -67,20 +71,26 @@ export function resolveNodeTextPaint(node: BaseNode): NodeTextPaint {
     }
   }
 
-  let strokeTint: number | null = null;
-  let strokeAlpha = 1;
-  let strokeWidth = 0;
+  let strokes: NodeTextPaint['strokes'] = [];
   if (hasComponent(node, 'strokes')) {
+    const collected: Array<NodeTextPaint['strokes'][number]> = [];
     for (const stroke of node.components.strokes.strokes) {
+      // Spec ceiling: at most 3 strokes per text node. Additional entries
+      // past this point are dropped silently to keep tessellation cost
+      // bounded (each stroke is one full GraphicsPath build).
+      if (collected.length >= 3) break;
       if (!stroke.visible) continue;
       if (stroke.width <= 0) continue;
       if (stroke.paint.type !== 'solid') continue;
-      strokeTint = rgbaToPixi(stroke.paint.color);
-      strokeAlpha = clamp01(stroke.paint.color.a * stroke.opacity);
-      strokeWidth = stroke.width;
-      break;
+      collected.push({
+        tint: rgbaToPixi(stroke.paint.color),
+        alpha: clamp01(stroke.paint.color.a * stroke.opacity),
+        width: stroke.width,
+        position: stroke.position,
+      });
     }
+    strokes = collected;
   }
 
-  return { fillTint, fillAlpha, strokeTint, strokeAlpha, strokeWidth };
+  return { fillTint, fillAlpha, strokes };
 }
