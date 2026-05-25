@@ -69,8 +69,7 @@ describe('buildBitmapTextForRun', () => {
 
   it('uses tintOverride when provided, ignoring run.color', () => {
     // Node-level fill semantics: a visible solid fill on the text node fully
-    // replaces the per-run mark color (alpha included). The override path is
-    // also what TextShape uses to paint stroke ghost copies.
+    // replaces the per-run mark color (alpha included).
     registerMsdfFont({ family: 'Inter', weight: 400, italic: false, bitmapFontFamily: 'inter-regular' });
     const bt = buildBitmapTextForRun(
       { ...baseRun, color: 'rgba(255, 0, 0, 0.5)' },

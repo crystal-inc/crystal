@@ -25,9 +25,8 @@ export interface RunPlacement {
  *
  * `tintOverride` — when supplied, the BitmapText's `tint` + `alpha` are taken
  * from the override instead of being parsed from `run.color`. Used by
- * TextShape to apply node-level `fills` (Figma semantics: node fills win over
- * per-run text-mark color) and to paint the ghost-outline copies that
- * simulate a stroke.
+ * TextShape to apply node-level `fills` (node fills win over per-run text-mark
+ * color).
  *
  * `fontOverride` — when supplied, the BitmapText's `fontFamily` is resolved
  * from this tuple instead of `(run.fontFamily, run.fontWeight, run.fontStyle)`.
