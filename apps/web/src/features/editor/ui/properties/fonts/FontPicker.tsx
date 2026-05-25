@@ -89,6 +89,13 @@ export function FontPicker({ value, onChange, mixed }: FontPickerProps) {
                     family={font.family}
                     selected={font.family === value}
                     onClick={() => {
+                      // DOM @font-face — keeps the picker preview rows in
+                      // the right typeface. Canvas-side registration is
+                      // the caller's responsibility (TextInputs has the
+                      // current weight + italic in scope, so it fires
+                      // ensureFontLoaded for the right tuple from its
+                      // onChange handler — keyboard nav + fast clicks +
+                      // programmatic clicks all flow through onChange).
                       loadGoogleFont(font.family, font.weights);
                       onChange(font.family);
                       setOpen(false);
