@@ -5,6 +5,7 @@ import type {
   BuildDynamicBitmapFontInput,
   BuildDynamicBitmapFontResult,
 } from './sdfFontBuilder';
+import type { SdfBitmapFontStore } from './sdfBitmapFontStore';
 
 /**
  * The extractor maps each covering subset typeface to the codepoints
@@ -36,6 +37,14 @@ export interface CreateSdfPrewarmOpts {
   scanUsedGlyphsFor: (entry: RegisteredFont) => Promise<ExtractedGlyphsByTypeface>;
   sdfSize: number;
   pxRange: number;
+  /**
+   * Optional store threaded into `buildDynamicFont` so the builder can
+   * commit each slice's `glyphPathsSvg` alongside the BitmapFont under the
+   * same `(fontHash, weight, italic, axesKey)` slot. The stroke renderer
+   * reads paths back from this store without re-running the worker.
+   * Omitting it preserves the legacy fill-only pipeline.
+   */
+  bitmapFontStore?: SdfBitmapFontStore;
 }
 
 export interface SdfPrewarm {
@@ -103,6 +112,7 @@ export function createSdfPrewarm(opts: CreateSdfPrewarmOpts): SdfPrewarm {
         metrics: bake.response.metrics,
         offsets: bake.response.offsets,
         sdfBitmaps: bake.response.sdfBitmaps,
+        glyphPathsSvg: bake.response.glyphPathsSvg,
       }));
 
       opts.buildDynamicFont({
@@ -119,6 +129,21 @@ export function createSdfPrewarm(opts: CreateSdfPrewarmOpts): SdfPrewarm {
         baseLineOffset: first.response.fontMetrics.baseLineOffset,
         pageWidth: 2048,
         pageHeight: 2048,
+        // Thread the bitmap font store + key so the builder commits each
+        // slice's glyph paths alongside the BitmapFont under the same
+        // (fontHash, weight, italic, axesKey) entry. Both fields land
+        // atomically — eviction drops font + paths together. When the
+        // store isn't supplied (legacy fill-only callers), the builder
+        // simply skips the path-commit step.
+        fontStore: opts.bitmapFontStore,
+        fontStoreKey: opts.bitmapFontStore
+          ? {
+              fontHash: entry.hash,
+              weight: entry.weight,
+              italic: entry.italic,
+              axesKey: '',
+            }
+          : undefined,
       });
     },
   };
