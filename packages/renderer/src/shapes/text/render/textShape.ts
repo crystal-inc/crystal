@@ -37,7 +37,7 @@ import type {
   TextTruncation,
   VerticalAlign,
 } from '../types';
-import { hasMsdfFont, buildBitmapTextForRun } from '../msdf';
+import { hasMsdfFont, buildBitmapTextForRun, onMsdfRegistered } from '../msdf';
 
 interface TextState {
   doc: Y.XmlFragment;
@@ -73,11 +73,28 @@ export class TextShape extends BaseShape {
    * `buildSprites` that finishes without skips.
    */
   private hasMissingFontRuns = false;
+  /**
+   * Unsubscribe handle for the MSDF re-registration listener. Fires when
+   * a BitmapFont is reinstalled under the same key — typically because a
+   * lazy-loaded subset just arrived and the SDF prewarm rebuilt the font
+   * with proper glyph coverage. The engine's `markDirty()` from the same
+   * listener does NOT force this TextShape to recompute on its own (the
+   * normal `onUpdate` checks `currentState` equality + `hasMissingFontRuns`,
+   * and neither has changed when the re-bake just replaces tiles in an
+   * existing chars dict). So we flip `this.dirty` here to guarantee a
+   * fresh `buildSprites` pass that picks up the new BitmapFont reference.
+   * Without this, "ż" baked as `.notdef` in the first pass would forever
+   * paint as a tofu box even after latin-ext registered its real outline.
+   */
+  private offMsdfListener: (() => void) | null = null;
 
   constructor(node: BaseNode, context: EngineContext) {
     super(node, context);
     this.textContainer = new PIXI.Container();
     this.container.addChild(this.textContainer);
+    this.offMsdfListener = onMsdfRegistered(() => {
+      this.dirty = true;
+    });
   }
 
   protected drawShape(_g: PIXI.Graphics): void {
@@ -117,6 +134,10 @@ export class TextShape extends BaseShape {
     if (this.currentDoc) {
       this.currentDoc.unobserveDeep(this.observer);
       this.currentDoc = null;
+    }
+    if (this.offMsdfListener) {
+      this.offMsdfListener();
+      this.offMsdfListener = null;
     }
     this.destroyAllSprites();
   }

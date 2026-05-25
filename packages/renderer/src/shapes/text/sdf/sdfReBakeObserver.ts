@@ -85,10 +85,20 @@ export function attachSdfReBakeObserver(
     // didn't actually grow.
     const codepointsByTuple = scanDocCodepoints(scene);
 
+    // Coalesce sibling registry entries for the same (family, weight,
+    // italic) tuple — the rebake refreshes ALL subsets at once (the
+    // extractor buckets each codepoint into its covering subset), so
+    // firing the prewarm twice for the same tuple would do redundant
+    // work. Pick the FIRST entry per tuple as the representative.
+    const seenTuples = new Set<string>();
+
     for (const entry of registered) {
       if (hasMsdfFont(entry.family, entry.weight, entry.italic)) continue;
 
       const tupleKey = fontTupleKey(entry.family, entry.weight, entry.italic);
+      if (seenTuples.has(tupleKey)) continue;
+      seenTuples.add(tupleKey);
+
       const docCps = codepointsByTuple.get(tupleKey);
       if (!docCps || docCps.size === 0) continue;
 

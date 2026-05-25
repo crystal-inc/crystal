@@ -4,9 +4,9 @@ import { Cache } from 'pixi.js';
 // Mocks for the registry + scan modules so we can simulate registered fonts +
 // doc codepoints without standing up a real Skia typeface.
 const { registeredMock, scanMock, hasMsdfMock } = vi.hoisted(() => ({
-  registeredMock: vi.fn<() => any[]>(() => []),
-  scanMock: vi.fn<() => Map<string, Set<number>>>(() => new Map()),
-  hasMsdfMock: vi.fn<() => boolean>(() => false),
+  registeredMock: vi.fn(() => [] as any[]),
+  scanMock: vi.fn(() => new Map<string, Set<number>>()),
+  hasMsdfMock: vi.fn((_family: string, _weight: number, _italic: boolean) => false),
 }));
 
 vi.mock('../../../../src/shapes/text/canvaskit/fontRegistry', () => ({
@@ -83,7 +83,7 @@ beforeEach(() => {
   Cache.reset();
   registeredMock.mockReturnValue([]);
   scanMock.mockReturnValue(new Map());
-  hasMsdfMock.mockReturnValue(false);
+  hasMsdfMock.mockImplementation(() => false);
 });
 
 describe('attachSdfReBakeObserver', () => {

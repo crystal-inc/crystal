@@ -169,6 +169,55 @@ export interface ParsedSubset {
   subsetLabel: string;
 }
 
+/**
+ * Subset of the JSON shape returned by `https://api.fontsource.org/v1/fonts/{id}`.
+ * Only the fields we need to enumerate per-subset binary URLs — the API
+ * returns many more (version, license, npm metadata, …) we deliberately
+ * ignore.
+ *
+ *   - `subsets`: every Unicode subset the family ships (e.g.
+ *     `['latin', 'latin-ext', 'cyrillic', 'vietnamese', 'greek']`).
+ *   - `unicodeRange`: per-subset CSS `unicode-range` descriptor — the same
+ *     syntax Google Fonts emits in CSS, parseable by `parseUnicodeRange`.
+ *     Subsets without a declared range fall back to a full-Unicode default.
+ */
+export interface FontsourceMeta {
+  subsets: readonly string[];
+  unicodeRange?: Readonly<Record<string, string>>;
+}
+
+/**
+ * Convert fontsource API metadata into the same `ParsedSubset[]` shape the
+ * Google CSS path produces, so the downstream eager-register and lazy
+ * `ensureSubsetForCodepoint` flows treat both sources identically. The
+ * `subsetUrlTemplate` is the manifest entry's per-subset binary template
+ * — substituted with `{subset}` + `{weight}` + `{style}` here.
+ *
+ * `unicodeRange` may be missing for some subsets (e.g. fontsource's `math`
+ * /`symbols` blocks). Those get a defensive full-Unicode range so they
+ * don't get silently dropped by the eager filter — they just won't ever
+ * match `ensureSubsetForCodepoint` lookups for codepoints already covered
+ * by another subset.
+ */
+export function buildSubsetsFromFontsourceMeta(
+  meta: FontsourceMeta,
+  subsetUrlTemplate: string,
+  weight: number,
+  italic: boolean,
+): ParsedSubset[] {
+  const out: ParsedSubset[] = [];
+  for (const subsetLabel of meta.subsets) {
+    const url = subsetUrlTemplate
+      .replace('{subset}', subsetLabel)
+      .replace('{weight}', String(weight))
+      .replace('{style}', italic ? 'italic' : 'normal')
+      .replace('{ital}', italic ? '1' : '0');
+    const unicodeRange = meta.unicodeRange?.[subsetLabel] ?? 'U+0-10FFFF';
+    out.push({ url, unicodeRange, subsetLabel });
+  }
+  return out;
+}
+
 // Match `/* label */\n@font-face { ... }` pairs — Google Fonts puts the
 // subset name in a comment right before each block. Multi-line capture.
 const CSS_LABEL_BLOCK_PATTERN = /\/\*\s*([^*]+?)\s*\*\/\s*@font-face\s*\{([\s\S]*?)\}/g;
@@ -491,6 +540,13 @@ export function createFontLoader(opts: FontLoaderOptions): FontLoader {
             canonicalItalic,
             url,
           );
+        } else if (entry.urlType === 'fontsource-api') {
+          await registerEagerSubsetsFromFontsourceApi(
+            entry,
+            canonicalWeight,
+            canonicalItalic,
+            url,
+          );
         } else {
           const buffer = await fetcher(url);
           // Persist before registerFont so the cache is hot even if
@@ -544,11 +600,82 @@ export function createFontLoader(opts: FontLoaderOptions): FontLoader {
     if (subsets.length === 0) {
       throw new Error(`CSS at ${cssUrl} contained no @font-face blocks`);
     }
+    await registerEagerSubsets(entry, canonicalWeight, canonicalItalic, subsets);
+  }
 
+  /**
+   * Fontsource-api variant of the multi-subset path. Fetches the JSON
+   * metadata endpoint (`/v1/fonts/{id}`), enumerates every subset the
+   * family ships from `subsets[] + unicodeRange{}`, synthesises a
+   * `ParsedSubset[]` matching the css-then-binary shape, then hands off
+   * to the shared `registerEagerSubsets` helper.
+   *
+   * The fontsource CDN gives stable per-(family, subset, weight, style)
+   * binary URLs so the metadata round-trip is the ONLY remote work needed
+   * to enumerate coverage — no need to fetch every face's CSS like Google
+   * does. One JSON fetch per family, then per-subset binaries on demand.
+   *
+   * Requires `entry.subsetUrlTemplate` (with `{subset}`, `{weight}`,
+   * `{style}` tokens). Throws if absent so misconfigured manifests fail
+   * loudly at first-use instead of silently degrading to latin-only.
+   */
+  async function registerEagerSubsetsFromFontsourceApi(
+    entry: FontManifestEntry,
+    canonicalWeight: number,
+    canonicalItalic: boolean,
+    apiUrl: string,
+  ): Promise<void> {
+    if (!entry.subsetUrlTemplate) {
+      throw new Error(
+        `[fontLoader] family "${entry.family}" uses urlType 'fontsource-api' but is missing subsetUrlTemplate`,
+      );
+    }
+    const json = await textFetcher(apiUrl);
+    let meta: FontsourceMeta;
+    try {
+      meta = JSON.parse(json) as FontsourceMeta;
+    } catch (err) {
+      throw new Error(
+        `[fontLoader] failed to parse fontsource metadata for "${entry.family}" at ${apiUrl}: ${(err as Error).message}`,
+      );
+    }
+    if (!Array.isArray(meta.subsets) || meta.subsets.length === 0) {
+      throw new Error(
+        `[fontLoader] fontsource metadata for "${entry.family}" had no subsets`,
+      );
+    }
+    const subsets = buildSubsetsFromFontsourceMeta(
+      meta,
+      entry.subsetUrlTemplate,
+      canonicalWeight,
+      canonicalItalic,
+    );
+    if (subsets.length === 0) {
+      throw new Error(
+        `[fontLoader] fontsource metadata for "${entry.family}" produced no usable subset entries`,
+      );
+    }
+    await registerEagerSubsets(entry, canonicalWeight, canonicalItalic, subsets);
+  }
+
+  /**
+   * Shared register-subset routine consumed by BOTH the css-then-binary
+   * path and the fontsource-api path. Caches the full subset list for
+   * later `ensureSubsetForCodepoint` lookups, then fetches + registers
+   * the subset list filtered by `EAGER_SUBSETS` (latin + latin-ext).
+   * Non-eager subsets stay deferred until a codepoint encounter triggers
+   * `ensureSubsetForCodepoint`.
+   */
+  async function registerEagerSubsets(
+    entry: FontManifestEntry,
+    canonicalWeight: number,
+    canonicalItalic: boolean,
+    subsets: ParsedSubset[],
+  ): Promise<void> {
     // Cache the full parsed subset list for this slot so
     // `ensureSubsetForCodepoint` can lazy-fetch non-eager subsets later
     // (Cyrillic, Greek, Vietnamese, Thai, CJK chunks, …) without
-    // re-fetching the CSS.
+    // re-fetching the metadata.
     const slotKey = keyOf(entry.family, canonicalWeight, canonicalItalic);
     const cache: DeferredSubsetCache = deferredSubsets.get(slotKey) ?? {
       subsets,
@@ -622,6 +749,81 @@ export function createFontLoader(opts: FontLoaderOptions): FontLoader {
    * resolve, listeners registered via `onFontLoaded` fire so the renderer
    * marks the engine dirty and re-shapes the affected runs.
    */
+  // Per-slot dedup for the metadata-prime-on-demand path so a burst of
+  // uncovered codepoints (typing "żółć" — 4 latin-ext chars) collapses
+  // to ONE metadata fetch.
+  const primeInFlight = new Map<string, Promise<void>>();
+
+  /**
+   * Fetch the manifest entry's subset metadata (CSS or fontsource API)
+   * and populate `deferredSubsets[slot]` WITHOUT touching the
+   * already-registered canonical face. Used by
+   * `ensureSubsetForCodepoint` to recover from the "canonical loaded
+   * via IDB cache, deferredSubsets never primed" gap — see the comment
+   * inside `ensureSubsetForCodepoint` for the trigger path.
+   *
+   * No-op for manifest entries that don't carry subset metadata
+   * (`urlType: 'binary'`, or family absent from manifest); those slots
+   * have no way to enumerate additional subsets and tofu rendering
+   * remains the user-visible signal.
+   */
+  async function primeDeferredSubsetsForSlot(
+    family: string,
+    weight: number,
+    italic: boolean,
+  ): Promise<void> {
+    const slotKey = keyOf(family, weight, italic);
+    if (deferredSubsets.has(slotKey)) return;
+    const pending = primeInFlight.get(slotKey);
+    if (pending) return pending;
+    const entry = manifestByFamily.get(family);
+    if (!entry) return;
+    if (entry.urlType !== 'fontsource-api' && entry.urlType !== 'css-then-binary') return;
+
+    const work = (async () => {
+      try {
+        const url = urlFor(entry, weight, italic);
+        let subsets: ParsedSubset[];
+        if (entry.urlType === 'fontsource-api') {
+          if (!entry.subsetUrlTemplate) return;
+          const json = await textFetcher(url);
+          const meta = JSON.parse(json) as FontsourceMeta;
+          if (!Array.isArray(meta.subsets) || meta.subsets.length === 0) return;
+          subsets = buildSubsetsFromFontsourceMeta(meta, entry.subsetUrlTemplate, weight, italic);
+        } else {
+          const css = await textFetcher(url);
+          subsets = extractAllSubsets(css);
+        }
+        if (subsets.length === 0) return;
+        // Mark `latin` as already-loaded if the canonical TTF for this
+        // slot is already in the registry (which it is, by definition,
+        // when we reach this code path — the cache-hit fast path
+        // registered it). Otherwise `ensureSubsetForCodepoint` would
+        // happily re-fetch it for a basic-ASCII char.
+        const loadedLabels = new Set<string>();
+        for (const s of subsets) {
+          if (s.subsetLabel === 'latin') loadedLabels.add('latin');
+        }
+        deferredSubsets.set(slotKey, {
+          subsets,
+          loadedLabels,
+          inFlightLabels: new Map<string, Promise<void>>(),
+        });
+      } catch (err) {
+        // Surface but don't throw — failure here is non-fatal; tofu
+        // rendering is the user-visible signal.
+        console.warn(
+          `[fontLoader] failed to prime deferred subsets for ${family} ${weight}${italic ? ' italic' : ''}`,
+          err,
+        );
+      } finally {
+        primeInFlight.delete(slotKey);
+      }
+    })();
+    primeInFlight.set(slotKey, work);
+    return work;
+  }
+
   async function ensureSubsetForCodepoint(
     family: string,
     weight: number,
@@ -630,8 +832,30 @@ export function createFontLoader(opts: FontLoaderOptions): FontLoader {
   ): Promise<void> {
     if (destroyed) return;
     const slotKey = keyOf(family, weight, italic);
-    const cache = deferredSubsets.get(slotKey);
-    if (!cache) return; // CSS not fetched yet — nothing to lazy-load against
+    let cache = deferredSubsets.get(slotKey);
+    if (!cache) {
+      // Two reasons the cache might be empty:
+      //   1. `ensureFontLoaded` hasn't run for this slot yet — common pre-
+      //      first-paint, harmless: the engine's font-load retry will run
+      //      `ensureFontLoaded`, which populates the cache, and a future
+      //      call to this fn will succeed.
+      //   2. The slot's canonical TTF arrived from the IDB cache (hot path
+      //      in `bootstrapDocumentFonts.loadCachedFonts`) which skips the
+      //      manifest entirely — so deferredSubsets stays empty even
+      //      though the user can already SEE the latin TTF rendering.
+      //      This is the path the subset-load observer hits when a user
+      //      types Polish into a previously-cached Roboto: the canonical
+      //      latin TTF is registered but the latin-ext subset has never
+      //      been enumerated.
+      //
+      // Fix: try priming deferredSubsets from the manifest entry's
+      // urlType (fontsource-api / css-then-binary) on demand. One metadata
+      // fetch per slot, dedup'd via in-flight tracking; subsequent calls
+      // for sibling codepoints share the same load.
+      await primeDeferredSubsetsForSlot(family, weight, italic);
+      cache = deferredSubsets.get(slotKey);
+      if (!cache) return; // Manifest has no entry, or urlType is plain 'binary' — give up.
+    }
 
     // Find a subset whose unicode-range covers the codepoint.
     let covering: ParsedSubset | null = null;

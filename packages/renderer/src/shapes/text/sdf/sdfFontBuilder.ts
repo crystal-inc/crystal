@@ -15,21 +15,38 @@ function deriveItalic(bitmapFontFamily: string): boolean {
   return /-italic-MSDF$/.test(bitmapFontFamily);
 }
 
+/**
+ * One bake slice — the per-typeface output of ONE SDF worker call. Multi-
+ * subset families (e.g. Roboto's `latin` canonical plus `latin-ext` /
+ * `cyrillic` subsets each registered as a distinct typeface) produce one
+ * slice per subset; the builder concatenates their tiles into a single
+ * BitmapFont so PixiJS BitmapText resolves every doc codepoint via the
+ * same chars dict regardless of which subset's TTF the glyph came from.
+ *
+ * Per-glyph parallel arrays use the same shape the SDF worker returns
+ * (`codepoints[i]` ↔ `glyphIds[i]` ↔ `metrics[i]` ↔ `offsets[i]` index
+ * into `sdfBitmaps`). When two slices both contain the same codepoint
+ * (rare — only happens if subset unicode-ranges overlap), the EARLIER
+ * slice wins.
+ */
+export interface BakeSlice {
+  codepoints: readonly number[];
+  glyphIds: readonly number[];
+  metrics: readonly SdfGlyphMetrics[];
+  /** Byte offsets into `sdfBitmaps` for each glyph (length === glyphIds.length). */
+  offsets: Uint32Array;
+  sdfBitmaps: ArrayBuffer;
+}
+
 export interface BuildDynamicBitmapFontInput {
   /** PixiJS BitmapFont fontFamily — caller-controlled, used for BitmapText lookup. */
   fontFamily: string;
   /**
-   * Unicode codepoints aligned 1:1 with `glyphIds` (same index = same
-   * glyph). PixiJS BitmapText shapes input text character-by-character and
-   * looks up each via `chars[codepoint]` — so the chars dict MUST be keyed
-   * by codepoint, NOT by glyph id, or BitmapText reports zero-width glyphs
-   * and paints blank.
+   * One or more bake slices — combined into a single BitmapFont. Multi-
+   * subset families pass multiple slices (one per registered subset
+   * typeface); single-subset families pass exactly one.
    */
-  codepoints: readonly number[];
-  glyphIds: readonly number[];
-  metrics: readonly SdfGlyphMetrics[];
-  offsets: Uint32Array;
-  sdfBitmaps: ArrayBuffer;
+  slices: readonly BakeSlice[];
   sdfSize: number;
   pxRange: number;
   /** Font-level metrics from the source font's head/hhea tables. */
@@ -63,25 +80,25 @@ export interface BuildDynamicBitmapFontResult {
  * count exceeds capacity — Stage B's sdfBitmapFontStore handles that.
  */
 export function buildDynamicBitmapFont(input: BuildDynamicBitmapFontInput): BuildDynamicBitmapFontResult {
-  const { sdfSize, pageWidth, pageHeight, codepoints, glyphIds, metrics, offsets, sdfBitmaps } = input;
-  if (codepoints.length !== glyphIds.length) {
-    throw new Error(
-      `buildDynamicBitmapFont: codepoints/glyphIds length mismatch (${codepoints.length} vs ${glyphIds.length})`,
-    );
+  const { sdfSize, pageWidth, pageHeight, slices } = input;
+  if (slices.length === 0) {
+    throw new Error('buildDynamicBitmapFont: at least one bake slice is required');
+  }
+  for (const slice of slices) {
+    if (slice.codepoints.length !== slice.glyphIds.length) {
+      throw new Error(
+        `buildDynamicBitmapFont: slice codepoints/glyphIds length mismatch (${slice.codepoints.length} vs ${slice.glyphIds.length})`,
+      );
+    }
   }
   const cellsPerRow = Math.floor(pageWidth / sdfSize);
-  if (glyphIds.length > cellsPerRow * Math.floor(pageHeight / sdfSize)) {
-    throw new Error(`buildDynamicBitmapFont: ${glyphIds.length} glyphs exceed single-page capacity`);
+  const totalGlyphs = slices.reduce((n, s) => n + s.glyphIds.length, 0);
+  if (totalGlyphs > cellsPerRow * Math.floor(pageHeight / sdfSize)) {
+    throw new Error(`buildDynamicBitmapFont: ${totalGlyphs} glyphs exceed single-page capacity`);
   }
 
-  // RGBA8 page; copy the worker's RGB tiles row by row, expanding to RGBA with alpha=255.
+  // RGBA8 page; copy each slice's RGB tiles row by row, expanding to RGBA with alpha=255.
   const pageBytes = new Uint8Array(pageWidth * pageHeight * 4);
-
-  // PERF FIX (deviates from plan): hoist the typed-array view on `sdfBitmaps`
-  // out of the inner per-pixel loop. The spec wraps `new Uint8Array(sdfBitmaps)`
-  // inside the col loop, allocating a fresh view 12288× per glyph (64×64×3).
-  // One view per call is sufficient — the underlying ArrayBuffer is the same.
-  const src = new Uint8Array(sdfBitmaps);
 
   const chars: Record<string, {
     id: number; page: number; x: number; y: number;
@@ -89,43 +106,59 @@ export function buildDynamicBitmapFont(input: BuildDynamicBitmapFontInput): Buil
     xOffset: number; yOffset: number; xAdvance: number; letter: string;
   }> = {};
 
-  for (let i = 0; i < glyphIds.length; i++) {
-    const cp = codepoints[i]!;
-    const m = metrics[i]!;
-    const cellX = (i % cellsPerRow) * sdfSize;
-    const cellY = Math.floor(i / cellsPerRow) * sdfSize;
-    const sourceOffset = offsets[i]!;
-    // Copy RGB → RGBA into the page.
-    for (let row = 0; row < sdfSize; row++) {
-      const srcRowStart = sourceOffset + row * sdfSize * 3;
-      const dstRowStart = ((cellY + row) * pageWidth + cellX) * 4;
-      for (let col = 0; col < sdfSize; col++) {
-        pageBytes[dstRowStart + col * 4 + 0] = src[srcRowStart + col * 3 + 0]!;
-        pageBytes[dstRowStart + col * 4 + 1] = src[srcRowStart + col * 3 + 1]!;
-        pageBytes[dstRowStart + col * 4 + 2] = src[srcRowStart + col * 3 + 2]!;
-        pageBytes[dstRowStart + col * 4 + 3] = 255;
+  // Walking index across ALL slices — assigns each glyph (regardless of
+  // source subset) to a unique cell on the shared page so PixiJS's BitmapText
+  // can sample from one texture.
+  let cellIndex = 0;
+  for (const slice of slices) {
+    // PERF: hoist the typed-array view on `sdfBitmaps` out of the inner
+    // per-pixel loop. One view per slice is sufficient — the underlying
+    // ArrayBuffer is the same across the inner loops.
+    const src = new Uint8Array(slice.sdfBitmaps);
+    for (let i = 0; i < slice.glyphIds.length; i++) {
+      const cp = slice.codepoints[i]!;
+      // Earlier slice wins on overlap — skip if a previous slice already
+      // assigned a cell for this codepoint. Rare in practice (subset
+      // unicode-ranges are usually disjoint by design).
+      const key = String.fromCodePoint(cp);
+      if (key in chars) continue;
+      const m = slice.metrics[i]!;
+      const cellX = (cellIndex % cellsPerRow) * sdfSize;
+      const cellY = Math.floor(cellIndex / cellsPerRow) * sdfSize;
+      const sourceOffset = slice.offsets[i]!;
+      // Copy RGB → RGBA into the page.
+      for (let row = 0; row < sdfSize; row++) {
+        const srcRowStart = sourceOffset + row * sdfSize * 3;
+        const dstRowStart = ((cellY + row) * pageWidth + cellX) * 4;
+        for (let col = 0; col < sdfSize; col++) {
+          pageBytes[dstRowStart + col * 4 + 0] = src[srcRowStart + col * 3 + 0]!;
+          pageBytes[dstRowStart + col * 4 + 1] = src[srcRowStart + col * 3 + 1]!;
+          pageBytes[dstRowStart + col * 4 + 2] = src[srcRowStart + col * 3 + 2]!;
+          pageBytes[dstRowStart + col * 4 + 3] = 255;
+        }
       }
+      // Key by the ACTUAL CHARACTER (not the numeric codepoint as a string).
+      // PixiJS BitmapFont's ctor re-derives each entry's `id` via
+      // `key.codePointAt(0)` (see BitmapFont.js) and BitmapText shapes input
+      // text by looking up `chars[char]` per character. Keying by the numeric
+      // string '72' would give `id = '7'.codePointAt(0) = 55` and BitmapText's
+      // lookup for 'H' (codepoint 72) would miss → zero-width run, blank
+      // paint. Matches the AssetPack static `.fnt` convention where each
+      // `<char>` element's `char="H"` attribute becomes the dict key.
+      chars[key] = {
+        id: cp,
+        page: 0,
+        x: cellX,
+        y: cellY,
+        width: m.width,
+        height: m.height,
+        xOffset: m.xOffset,
+        yOffset: m.yOffset,
+        xAdvance: m.xAdvance,
+        letter: key,
+      };
+      cellIndex++;
     }
-    // Key by the ACTUAL CHARACTER (not the numeric codepoint as a string).
-    // PixiJS BitmapFont's ctor re-derives each entry's `id` via
-    // `key.codePointAt(0)` (see BitmapFont.js) and BitmapText shapes input
-    // text by looking up `chars[char]` per character. Keying by the numeric
-    // string '72' would give `id = '7'.codePointAt(0) = 55` and BitmapText's
-    // lookup for 'H' (codepoint 72) would miss → zero-width run, blank
-    // paint. Matches the AssetPack static `.fnt` convention where each
-    // `<char>` element's `char="H"` attribute becomes the dict key.
-    chars[String.fromCodePoint(cp)] = {
-      id: cp,
-      page: 0,
-      x: cellX,
-      y: cellY,
-      width: m.width,
-      height: m.height,
-      xOffset: m.xOffset,
-      yOffset: m.yOffset,
-      xAdvance: m.xAdvance,
-      letter: String.fromCodePoint(cp),
-    };
   }
 
   const source = new BufferImageSource({
@@ -149,23 +182,22 @@ export function buildDynamicBitmapFont(input: BuildDynamicBitmapFontInput): Buil
     textures: [texture],
   } as any);
 
-  // Re-bake support: if a BitmapFont under this key was previously installed
-  // (initial bake landed, then new codepoints showed up via text edit or
-  // newly-fetched subset binary triggered a re-bake), destroy the old font +
-  // remove the cache entry BEFORE `Cache.set` so PixiJS's "already has key"
-  // warning doesn't fire and the old GPU atlas releases promptly. The old
-  // BitmapText sprites referencing the prior font will be discarded on the
-  // next TextShape.buildSprites pass — which is forced by the engine
-  // markDirty fired downstream from registerMsdfFont's listeners.
+  // Re-bake support: if a BitmapFont under this key was previously
+  // installed (initial bake landed, then new codepoints showed up via
+  // text edit or newly-fetched subset binary triggered a re-bake), drop
+  // the cache entry BEFORE `Cache.set` so PixiJS's "already has key"
+  // warning doesn't fire. We deliberately DO NOT call `prior.destroy()`
+  // — `BitmapFont.destroy()` destroys the underlying page textures, and
+  // any BitmapText sprites still on the scene that reference those
+  // textures would paint as fully-transparent (zero-alpha sampling)
+  // until the next TextShape.buildSprites pass replaces them. Letting
+  // the old BitmapFont float means it lives until GC; the GPU pages
+  // (~16 MB RGBA8) stay resident briefly but consistent rendering is
+  // worth the leak. A proper teardown belongs in TextShape's
+  // `clearSprites` path once we add a per-font reference count.
   const cacheKey = `${input.fontFamily}-bitmap`;
   if (Cache.has(cacheKey)) {
-    const prior = Cache.get(cacheKey) as BitmapFont | undefined;
     Cache.remove(cacheKey);
-    try {
-      prior?.destroy();
-    } catch {
-      // Already destroyed (rare — defensive against re-entry).
-    }
   }
   Cache.set(cacheKey, font);
   registerMsdfFont({

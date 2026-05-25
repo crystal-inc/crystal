@@ -7,6 +7,7 @@ import {
   MSDF_GLYPH_SIZE,
   type RegisteredFont,
   type SdfPrewarm,
+  type ExtractedGlyphsByTypeface,
 } from '@repo/renderer';
 
 let initialized = false;
@@ -20,14 +21,16 @@ let prewarmInstance: SdfPrewarm | null = null;
 // Until set, prewarm short-circuits to an empty map so no SDF generation
 // fires — safe default for app boot before any doc is open.
 //
-// Returns `Map<codepoint, glyphId>` because the downstream
-// `buildDynamicBitmapFont` needs BOTH halves: codepoints to key the
-// BitmapFont's `chars` dict (PixiJS BitmapText shapes by codepoint), and
-// glyph IDs for HarfBuzz outline extraction in the worker.
+// Returns `ExtractedGlyphsByTypeface` — `Map<RegisteredFont, Map<codepoint,
+// glyphId>>` — because the downstream prewarm does one worker bake per
+// covering subset typeface and merges the slices into a single BitmapFont
+// per (family, weight, italic). The codepoints key the BitmapFont's
+// `chars` dict (PixiJS BitmapText shapes by codepoint); the glyph IDs
+// drive HarfBuzz outline extraction in the worker.
 //
 // Single-slot is sufficient for the single-open-doc-at-a-time UX shape
 // today; the next `setSdfDocExtractor` call overwrites the previous one.
-let docExtractor: ((entry: RegisteredFont) => Promise<Map<number, number>>) | null = null;
+let docExtractor: ((entry: RegisteredFont) => Promise<ExtractedGlyphsByTypeface>) | null = null;
 
 /**
  * Install the per-doc glyph extractor. Called from `bootstrapDocumentFonts`
@@ -36,7 +39,7 @@ let docExtractor: ((entry: RegisteredFont) => Promise<Map<number, number>>) | nu
  * extractor set, prewarm no-ops (no glyphs → no SDF gen).
  */
 export function setSdfDocExtractor(
-  extractor: ((entry: RegisteredFont) => Promise<Map<number, number>>) | null,
+  extractor: ((entry: RegisteredFont) => Promise<ExtractedGlyphsByTypeface>) | null,
 ): void {
   docExtractor = extractor;
 }

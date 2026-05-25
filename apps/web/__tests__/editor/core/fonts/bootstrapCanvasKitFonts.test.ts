@@ -58,6 +58,10 @@ vi.mock('@/features/editor/core/fonts/bootstrapMsdfFonts', () => ({
 vi.mock('@/features/editor/core/fonts/sdfPrewarmHost', () => ({
   initSdfPrewarmHost: vi.fn(),
   setSdfDocExtractor: vi.fn(),
+  // Returning null short-circuits the rebake-observer attach in
+  // bootstrapDocumentFonts — fine for this test which only exercises
+  // the bundled-font registration path, not the observer wiring.
+  getSdfPrewarm: vi.fn(() => null),
 }));
 
 // Stub `fetch` for the bundled font URLs — the bootstrap fetches each TTF
@@ -119,6 +123,10 @@ describe('bootstrapDocumentFonts hybrid lazy load', () => {
     return {
       sceneGraph: {
         getAllNodes: () => new Map(),
+        // `attachSubsetLoadObserver` subscribes here on doc bootstrap.
+        // Stub returns a no-op unsubscribe so the test runs without
+        // exercising the observer's mutation-driven probe loop.
+        subscribeAll: () => () => {},
       } as unknown as Parameters<
         typeof import('@/features/editor/core/fonts/bootstrapCanvasKitFonts').bootstrapDocumentFonts
       >[0]['sceneGraph'],

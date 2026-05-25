@@ -88,7 +88,11 @@ export {
 // Vite can pick it up via `new Worker(new URL('@repo/renderer/sdfWorker',
 // import.meta.url), { type: 'module' })`.
 export { createSdfWorkerHost } from './shapes/text/sdf/sdfWorkerHost';
-export { createSdfPrewarm, type SdfPrewarm } from './shapes/text/sdf/sdfPrewarm';
+export {
+  createSdfPrewarm,
+  type SdfPrewarm,
+  type ExtractedGlyphsByTypeface,
+} from './shapes/text/sdf/sdfPrewarm';
 export { buildDynamicBitmapFont } from './shapes/text/sdf/sdfFontBuilder';
 export { attachSdfReBakeObserver } from './shapes/text/sdf/sdfReBakeObserver';
 export { scanUsedGlyphs } from './shapes/text/sdf/usedGlyphScanner';
@@ -138,6 +142,7 @@ export {
   type FontSource,
 } from './shapes/text/fonts/fontPersistence';
 export { scanDocCodepoints, fontTupleKey } from './shapes/text/fonts/scanDocCodepoints';
+export { attachSubsetLoadObserver } from './shapes/text/fonts/subsetLoadObserver';
 export {
   shapeCodepointsToGlyphs,
   type ShapeCodepointsOptions,

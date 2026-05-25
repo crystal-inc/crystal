@@ -39,14 +39,16 @@ describe('buildDynamicBitmapFont', () => {
     // the chars dict key by codepoint while metrics align with glyphId.
     const result = buildDynamicBitmapFont({
       fontFamily: 'Roboto-MSDF-Regular',
-      codepoints: [65, 66],
-      glyphIds: [65, 66],
-      metrics: [
-        { glyphId: 65, width: 64, height: 64, xOffset: 0, yOffset: 0, xAdvance: 32 },
-        { glyphId: 66, width: 64, height: 64, xOffset: 0, yOffset: 0, xAdvance: 34 },
-      ],
-      offsets: new Uint32Array([0, 64 * 64 * 3]),
-      sdfBitmaps,
+      slices: [{
+        codepoints: [65, 66],
+        glyphIds: [65, 66],
+        metrics: [
+          { glyphId: 65, width: 64, height: 64, xOffset: 0, yOffset: 0, xAdvance: 32 },
+          { glyphId: 66, width: 64, height: 64, xOffset: 0, yOffset: 0, xAdvance: 34 },
+        ],
+        offsets: new Uint32Array([0, 64 * 64 * 3]),
+        sdfBitmaps,
+      }],
       sdfSize: 64,
       pxRange: 4,
       lineHeight: 70,
@@ -70,15 +72,56 @@ describe('buildDynamicBitmapFont', () => {
     expect((result.font as any).opts.data.chars['B']).toMatchObject({ id: 66, letter: 'B', xAdvance: 34 });
   });
 
-  it('destroys the prior BitmapFont + removes the cache entry on re-bake of the same key', () => {
+  it('merges multiple slices into one chars dict — Polish ż lands alongside Latin A on the same page', () => {
+    (Cache as any)._reset();
+    // Multi-subset bake: slice 0 is the `latin` subset (glyph for 'A');
+    // slice 1 is the `latin-ext` subset (glyph for 'ż' / 0x17C). The
+    // builder unions both into one BitmapFont so PixiJS BitmapText's
+    // chars lookup resolves either codepoint via the same font.
+    const result = buildDynamicBitmapFont({
+      fontFamily: 'Roboto-multi',
+      slices: [
+        {
+          codepoints: [65],
+          glyphIds: [65],
+          metrics: [{ glyphId: 65, width: 64, height: 64, xOffset: 0, yOffset: 0, xAdvance: 32 }],
+          offsets: new Uint32Array([0]),
+          sdfBitmaps: new ArrayBuffer(64 * 64 * 3),
+        },
+        {
+          codepoints: [0x17c],
+          glyphIds: [555],
+          metrics: [{ glyphId: 555, width: 64, height: 64, xOffset: 0, yOffset: 0, xAdvance: 40 }],
+          offsets: new Uint32Array([0]),
+          sdfBitmaps: new ArrayBuffer(64 * 64 * 3),
+        },
+      ],
+      sdfSize: 64,
+      pxRange: 4,
+      lineHeight: 70,
+      fontSize: 64,
+      baseLineOffset: 50,
+      pageWidth: 2048,
+      pageHeight: 2048,
+    });
+    const chars = (result.font as any).opts.data.chars;
+    expect(chars['A']).toMatchObject({ id: 65, xAdvance: 32 });
+    expect(chars['ż']).toMatchObject({ id: 0x17c, xAdvance: 40 });
+    // Different cells on the page so the atlas sampling doesn't collide.
+    expect(chars['A'].x).not.toBe(chars['ż'].x);
+  });
+
+  it('removes the cache entry on re-bake of the same key (does NOT destroy — sprites still reference the prior atlas)', () => {
     (Cache as any)._reset();
     const args = {
       fontFamily: 'Re-Bake',
-      codepoints: [65],
-      glyphIds: [65],
-      metrics: [{ glyphId: 65, width: 64, height: 64, xOffset: 0, yOffset: 0, xAdvance: 32 }],
-      offsets: new Uint32Array([0]),
-      sdfBitmaps: new ArrayBuffer(64 * 64 * 3),
+      slices: [{
+        codepoints: [65],
+        glyphIds: [65],
+        metrics: [{ glyphId: 65, width: 64, height: 64, xOffset: 0, yOffset: 0, xAdvance: 32 }],
+        offsets: new Uint32Array([0]),
+        sdfBitmaps: new ArrayBuffer(64 * 64 * 3),
+      }],
       sdfSize: 64,
       pxRange: 4,
       lineHeight: 70,
@@ -88,27 +131,10 @@ describe('buildDynamicBitmapFont', () => {
       pageHeight: 2048,
     };
     const first = buildDynamicBitmapFont(args);
-    const second = buildDynamicBitmapFont({ ...args, codepoints: [65, 66], glyphIds: [65, 66],
-      metrics: [
-        { glyphId: 65, width: 64, height: 64, xOffset: 0, yOffset: 0, xAdvance: 32 },
-        { glyphId: 66, width: 64, height: 64, xOffset: 0, yOffset: 0, xAdvance: 34 },
-      ],
-      offsets: new Uint32Array([0, 64 * 64 * 3]),
-      sdfBitmaps: new ArrayBuffer(64 * 64 * 3 * 2),
-    });
-    expect((first.font as any).destroy).toHaveBeenCalledTimes(1);
-    expect((second.font as any).destroy).not.toHaveBeenCalled();
-    // remove was called BEFORE the second set so PixiJS's "already has key"
-    // warning never fires; the final cache state holds the SECOND font.
-    expect((Cache as any).remove).toHaveBeenCalledWith('Re-Bake-bitmap');
-    expect((Cache as any).get('Re-Bake-bitmap')).toBe(second.font);
-  });
-
-  it('throws when codepoints and glyphIds lengths disagree', () => {
-    expect(() =>
-      buildDynamicBitmapFont({
-        fontFamily: 'Mismatch',
-        codepoints: [65, 66, 67],
+    const second = buildDynamicBitmapFont({
+      ...args,
+      slices: [{
+        codepoints: [65, 66],
         glyphIds: [65, 66],
         metrics: [
           { glyphId: 65, width: 64, height: 64, xOffset: 0, yOffset: 0, xAdvance: 32 },
@@ -116,6 +142,34 @@ describe('buildDynamicBitmapFont', () => {
         ],
         offsets: new Uint32Array([0, 64 * 64 * 3]),
         sdfBitmaps: new ArrayBuffer(64 * 64 * 3 * 2),
+      }],
+    });
+    // Deliberately NOT destroyed — see the doc comment on the re-bake
+    // teardown path. Existing BitmapText sprites would render transparent
+    // if their atlas textures vanished mid-frame; we let the GC handle
+    // the prior font's lifetime.
+    expect((first.font as any).destroy).not.toHaveBeenCalled();
+    expect((second.font as any).destroy).not.toHaveBeenCalled();
+    // remove was called BEFORE the second set so PixiJS's "already has key"
+    // warning never fires; the final cache state holds the SECOND font.
+    expect((Cache as any).remove).toHaveBeenCalledWith('Re-Bake-bitmap');
+    expect((Cache as any).get('Re-Bake-bitmap')).toBe(second.font);
+  });
+
+  it('throws when codepoints and glyphIds lengths disagree inside a slice', () => {
+    expect(() =>
+      buildDynamicBitmapFont({
+        fontFamily: 'Mismatch',
+        slices: [{
+          codepoints: [65, 66, 67],
+          glyphIds: [65, 66],
+          metrics: [
+            { glyphId: 65, width: 64, height: 64, xOffset: 0, yOffset: 0, xAdvance: 32 },
+            { glyphId: 66, width: 64, height: 64, xOffset: 0, yOffset: 0, xAdvance: 34 },
+          ],
+          offsets: new Uint32Array([0, 64 * 64 * 3]),
+          sdfBitmaps: new ArrayBuffer(64 * 64 * 3 * 2),
+        }],
         sdfSize: 64,
         pxRange: 4,
         lineHeight: 70,
@@ -125,6 +179,22 @@ describe('buildDynamicBitmapFont', () => {
         pageHeight: 2048,
       }),
     ).toThrow(/length mismatch/);
+  });
+
+  it('throws when called with zero slices', () => {
+    expect(() =>
+      buildDynamicBitmapFont({
+        fontFamily: 'Empty',
+        slices: [],
+        sdfSize: 64,
+        pxRange: 4,
+        lineHeight: 70,
+        fontSize: 64,
+        baseLineOffset: 50,
+        pageWidth: 2048,
+        pageHeight: 2048,
+      }),
+    ).toThrow(/at least one bake slice/);
   });
 });
 
@@ -138,10 +208,13 @@ describe('buildDynamicBitmapFont registry integration', () => {
   it('registers the built font in the MSDF registry so TextShape can dispatch it', () => {
     buildDynamicBitmapFont({
       fontFamily: 'Roboto-700-italic-MSDF',
-      codepoints: [65],
-      glyphIds: [65], metrics: [{ glyphId: 65, width: 64, height: 64, xOffset: 0, yOffset: 0, xAdvance: 32 }],
-      offsets: new Uint32Array([0]),
-      sdfBitmaps: new ArrayBuffer(64 * 64 * 3),
+      slices: [{
+        codepoints: [65],
+        glyphIds: [65],
+        metrics: [{ glyphId: 65, width: 64, height: 64, xOffset: 0, yOffset: 0, xAdvance: 32 }],
+        offsets: new Uint32Array([0]),
+        sdfBitmaps: new ArrayBuffer(64 * 64 * 3),
+      }],
       sdfSize: 64, pxRange: 4,
       lineHeight: 70, fontSize: 64, baseLineOffset: 50,
       pageWidth: 2048, pageHeight: 2048,

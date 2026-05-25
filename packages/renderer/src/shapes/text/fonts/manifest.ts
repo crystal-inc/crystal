@@ -49,8 +49,28 @@ export interface FontManifestEntry {
    *     match, then fetches THAT URL. This is what we use to lazy-fetch
    *     Google Fonts whose binary URLs include version hashes Google
    *     rotates — the CSS endpoint is the only stable URL.
+   *
+   *   - `'fontsource-api'` — the URL points at the fontsource metadata
+   *     endpoint (`https://api.fontsource.org/v1/fonts/{id}`). The loader
+   *     fetches JSON, reads `subsets` + `unicodeRange` to enumerate every
+   *     subset the family ships, and substitutes `{subset}` + `{weight}` +
+   *     `{style}` in `subsetUrlTemplate` to derive each subset's binary
+   *     URL. This unlocks Polish (latin-ext), Cyrillic, Vietnamese, etc.
+   *     for fonts hosted on the fontsource CDN — without it, only the
+   *     hardcoded canonical subset (latin) is fetched and any non-latin
+   *     codepoint renders as .notdef tofu. Requires `subsetUrlTemplate`.
    */
-  urlType?: 'binary' | 'css-then-binary';
+  urlType?: 'binary' | 'css-then-binary' | 'fontsource-api';
+  /**
+   * URL template for fontsource subset binaries. Required when
+   * `urlType === 'fontsource-api'`. Substitutes `{subset}` (e.g. `'latin'`,
+   * `'latin-ext'`), `{weight}` (numeric), `{style}` (`'normal'`/`'italic'`).
+   *
+   * Example: `https://cdn.jsdelivr.net/fontsource/fonts/{id}@latest/{subset}-{weight}-{style}.ttf`
+   * (with `{id}` pre-baked into the template by the manifest builder, so
+   * the loader only substitutes the per-fetch tokens).
+   */
+  subsetUrlTemplate?: string;
   /** Approx file size in bytes — used by the loader for telemetry/UI. */
   approxBytes: number;
 }
