@@ -4,18 +4,17 @@ import type { Fill, Stroke, RGBA } from '@repo/paint';
 import { resolveNodeTextPaint } from '../../../../src/shapes/text/render/resolveNodeTextPaint';
 
 /**
- * `resolveNodeTextPaint` is the v1 bridge from a text node's `fills` /
- * `strokes` components onto the single-tint `PIXI.BitmapText` per run. v1
- * intentionally honours only the FIRST visible solid entry on each side —
- * gradients, multi-fill stacking, and stroke positions (inside/center/outside)
- * are out of scope. The contract:
+ * `resolveNodeTextPaint` bridges a text node's `fills` / `strokes` components
+ * onto the renderer pipelines:
  *
- *   - First visible solid fill → override tint + composed alpha for the run.
- *   - First visible solid stroke with width > 0 → ghost-outline tint + alpha.
+ *   - First visible solid fill → override tint + composed alpha for the BitmapText.
+ *   - Each visible solid stroke (width > 0) → one entry in `strokes[]`, capped
+ *     at 3. Position carried through to drive PIXI alignment in
+ *     `buildStrokeGraphics`.
  *   - Composed alpha = rgba.a * component.opacity (clamped to [0, 1]).
- *   - Anything else (missing component, empty array, all hidden, gradient
- *     first, width=0) → null tint and width=0; the caller falls back to the
- *     per-run mark color and skips ghost outlines.
+ *   - Anything else (missing component, empty array, all hidden, gradient,
+ *     width=0) → fill null / strokes empty; caller falls back to per-run mark
+ *     color and skips stroke compositing.
  */
 
 function makeNode(components: Partial<BaseNode['components']>): BaseNode {
@@ -134,19 +133,17 @@ describe('resolveNodeTextPaint', () => {
   });
 
   describe('strokes', () => {
-    it('returns null strokeTint + zero width when the strokes component is missing', () => {
+    it('returns empty strokes when the strokes component is missing', () => {
       const result = resolveNodeTextPaint(makeNode({}));
-      expect(result.strokeTint).toBeNull();
-      expect(result.strokeWidth).toBe(0);
+      expect(result.strokes).toEqual([]);
     });
 
-    it('returns null strokeTint when the strokes array is empty', () => {
+    it('returns empty strokes when the strokes array is empty', () => {
       const result = resolveNodeTextPaint(makeNode({ strokes: { strokes: [] } }));
-      expect(result.strokeTint).toBeNull();
-      expect(result.strokeWidth).toBe(0);
+      expect(result.strokes).toEqual([]);
     });
 
-    it('uses the first visible solid stroke with width > 0', () => {
+    it('emits one entry per visible solid stroke (width > 0)', () => {
       const strokes: Stroke[] = [
         {
           paint: solid(0, 0, 0),
@@ -157,9 +154,13 @@ describe('resolveNodeTextPaint', () => {
         },
       ];
       const result = resolveNodeTextPaint(makeNode({ strokes: { strokes } }));
-      expect(result.strokeTint).toBe(0x000000);
-      expect(result.strokeAlpha).toBe(1);
-      expect(result.strokeWidth).toBe(2);
+      expect(result.strokes).toHaveLength(1);
+      expect(result.strokes[0]).toMatchObject({
+        tint: 0x000000,
+        alpha: 1,
+        width: 2,
+        position: 'center',
+      });
     });
 
     it('composes stroke alpha = rgba.a * stroke.opacity', () => {
@@ -173,7 +174,7 @@ describe('resolveNodeTextPaint', () => {
         },
       ];
       const result = resolveNodeTextPaint(makeNode({ strokes: { strokes } }));
-      expect(result.strokeAlpha).toBeCloseTo(0.3, 5);
+      expect(result.strokes[0]!.alpha).toBeCloseTo(0.3, 5);
     });
 
     it('skips visible:false strokes', () => {
@@ -182,8 +183,8 @@ describe('resolveNodeTextPaint', () => {
         { paint: solid(0, 1, 0), opacity: 1, width: 3, visible: true, position: 'center' },
       ];
       const result = resolveNodeTextPaint(makeNode({ strokes: { strokes } }));
-      expect(result.strokeTint).toBe(0x00ff00);
-      expect(result.strokeWidth).toBe(3);
+      expect(result.strokes).toHaveLength(1);
+      expect(result.strokes[0]).toMatchObject({ tint: 0x00ff00, width: 3 });
     });
 
     it('skips strokes with width <= 0', () => {
@@ -192,8 +193,8 @@ describe('resolveNodeTextPaint', () => {
         { paint: solid(0, 1, 0), opacity: 1, width: 4, visible: true, position: 'center' },
       ];
       const result = resolveNodeTextPaint(makeNode({ strokes: { strokes } }));
-      expect(result.strokeTint).toBe(0x00ff00);
-      expect(result.strokeWidth).toBe(4);
+      expect(result.strokes).toHaveLength(1);
+      expect(result.strokes[0]).toMatchObject({ tint: 0x00ff00, width: 4 });
     });
 
     it('skips gradient strokes silently', () => {
@@ -215,19 +216,61 @@ describe('resolveNodeTextPaint', () => {
         { paint: solid(0, 1, 0), opacity: 1, width: 3, visible: true, position: 'center' },
       ];
       const result = resolveNodeTextPaint(makeNode({ strokes: { strokes } }));
-      expect(result.strokeTint).toBe(0x00ff00);
-      expect(result.strokeWidth).toBe(3);
+      expect(result.strokes).toHaveLength(1);
+      expect(result.strokes[0]).toMatchObject({ tint: 0x00ff00, width: 3 });
     });
 
-    it('ignores stroke.position (inside/center/outside) in v1', () => {
-      // v1 always paints 4-direction ghost outline regardless of position.
-      // This test pins the behavior — when a future SDF-shader-based outline
-      // honors position, update this test.
+    it('returns up to 3 strokes in node order, preserving each position', () => {
+      const strokes: Stroke[] = [
+        { paint: solid(1, 0, 0), opacity: 1, width: 1, visible: true, position: 'center' },
+        { paint: solid(0, 1, 0), opacity: 1, width: 2, visible: true, position: 'outside' },
+        { paint: solid(0, 0, 1), opacity: 1, width: 3, visible: true, position: 'inside' },
+        { paint: solid(1, 1, 0), opacity: 1, width: 4, visible: true, position: 'center' },
+      ];
+      const result = resolveNodeTextPaint(makeNode({ strokes: { strokes } }));
+      // Cap at 3 — additional strokes past index 2 are dropped silently.
+      expect(result.strokes).toHaveLength(3);
+      expect(result.strokes[0]!.tint).toBe(0xff0000);
+      expect(result.strokes[0]!.position).toBe('center');
+      expect(result.strokes[1]!.tint).toBe(0x00ff00);
+      expect(result.strokes[1]!.position).toBe('outside');
+      expect(result.strokes[2]!.tint).toBe(0x0000ff);
+      expect(result.strokes[2]!.position).toBe('inside');
+    });
+
+    it('carries through inside/center/outside position to each entry', () => {
+      // Pins the position pass-through — the renderer's stroke pipeline now
+      // honors position via PIXI Graphics `alignment` (0 / 0.5 / 1).
       const strokes: Stroke[] = [
         { paint: solid(0, 0, 0), opacity: 1, width: 2, visible: true, position: 'inside' },
       ];
       const result = resolveNodeTextPaint(makeNode({ strokes: { strokes } }));
-      expect(result.strokeWidth).toBe(2);
+      expect(result.strokes[0]!.position).toBe('inside');
+    });
+
+    it('skips a mix of invisible / gradient / zero-width strokes', () => {
+      const strokes: Stroke[] = [
+        { paint: solid(1, 0, 0), opacity: 1, width: 1, visible: false, position: 'center' },
+        {
+          paint: {
+            type: 'linear-gradient',
+            angle: 0,
+            stops: [
+              { position: 0, color: { r: 0, g: 0, b: 0, a: 1 } },
+              { position: 1, color: { r: 1, g: 1, b: 1, a: 1 } },
+            ],
+          },
+          opacity: 1,
+          width: 2,
+          visible: true,
+          position: 'center',
+        },
+        { paint: solid(0, 1, 0), opacity: 1, width: 0, visible: true, position: 'center' },
+        { paint: solid(0, 0, 1), opacity: 1, width: 2, visible: true, position: 'center' },
+      ];
+      const result = resolveNodeTextPaint(makeNode({ strokes: { strokes } }));
+      expect(result.strokes).toHaveLength(1);
+      expect(result.strokes[0]!.tint).toBe(0x0000ff);
     });
   });
 });
