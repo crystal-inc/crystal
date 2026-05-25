@@ -263,5 +263,8 @@ function generate(req: SdfGenRequest): SdfGenResponse {
     sdfBitmaps,
     metrics,
     fontMetrics,
+    // Stub: actual path capture lands in the next task. Keeps the response
+    // shape compiling against the contract until the emit lands.
+    glyphPathsSvg: [],
   };
 }
