@@ -64,7 +64,9 @@ describe('createDocSdfExtractor', () => {
     afterPickerMap.set(fontTupleKey('Inter', 400, false), new Set([0x41]));
     afterPickerMap.set(fontTupleKey('Roboto', 400, false), new Set([0x42]));
     scanMock.mockReturnValueOnce(initialMap).mockReturnValueOnce(afterPickerMap);
-    shapeMock.mockResolvedValue(new Set([99]));
+    // shapeCodepointsToGlyphs now returns Map<codepoint, glyphId> — fixture
+    // pairs the codepoint with a fake glyph id.
+    shapeMock.mockResolvedValue(new Map([[0x42, 99]]));
 
     const extract = createDocSdfExtractor({ getAllNodes: () => new Map() });
     // First fire: Inter — present in both scans, works.
@@ -75,14 +77,14 @@ describe('createDocSdfExtractor', () => {
 
     expect(scanMock).toHaveBeenCalledTimes(2);
     expect(shapeMock).toHaveBeenCalledTimes(2);
-    expect(result).toEqual(new Set([99]));
+    expect(result).toEqual(new Map([[0x42, 99]]));
   });
 
   it('returns an empty set for a tuple absent from the codepoint map (no shape call)', async () => {
     scanMock.mockReturnValueOnce(new Map<string, Set<number>>());
     const extract = createDocSdfExtractor({ getAllNodes: () => new Map() });
     const result = await extract(fakeEntry('Inter', 400, false));
-    expect(result).toEqual(new Set());
+    expect(result).toEqual(new Map());
     expect(shapeMock).not.toHaveBeenCalled();
   });
 
@@ -91,7 +93,7 @@ describe('createDocSdfExtractor', () => {
     const robotoCps = new Set([0x61, 0x62, 0x63]);
     map.set(fontTupleKey('Roboto', 700, true), robotoCps);
     scanMock.mockReturnValueOnce(map);
-    shapeMock.mockResolvedValueOnce(new Set([11, 22, 33]));
+    shapeMock.mockResolvedValueOnce(new Map([[0x61, 11], [0x62, 22], [0x63, 33]]));
 
     const extract = createDocSdfExtractor({ getAllNodes: () => new Map() });
     const entry = fakeEntry('Roboto', 700, true);
@@ -101,7 +103,7 @@ describe('createDocSdfExtractor', () => {
     const [calledEntry, calledCps] = shapeMock.mock.calls[0]!;
     expect(calledEntry).toBe(entry);
     expect(calledCps).toBe(robotoCps);
-    expect(result).toEqual(new Set([11, 22, 33]));
+    expect(result).toEqual(new Map([[0x61, 11], [0x62, 22], [0x63, 33]]));
   });
 
   it('skips the shape call when the matching tuple has an empty codepoint set', async () => {
@@ -111,7 +113,7 @@ describe('createDocSdfExtractor', () => {
 
     const extract = createDocSdfExtractor({ getAllNodes: () => new Map() });
     const result = await extract(fakeEntry('Inter', 400, false));
-    expect(result).toEqual(new Set());
+    expect(result).toEqual(new Map());
     expect(shapeMock).not.toHaveBeenCalled();
   });
 
@@ -125,7 +127,7 @@ describe('createDocSdfExtractor', () => {
     const extract = createDocSdfExtractor({ getAllNodes: () => new Map() });
     const result = await extract(fakeEntry('Inter', 400, false));
 
-    expect(result).toEqual(new Set());
+    expect(result).toEqual(new Map());
     expect(scanMock).not.toHaveBeenCalled();
     expect(shapeMock).not.toHaveBeenCalled();
   });
@@ -137,13 +139,13 @@ describe('createDocSdfExtractor', () => {
     const map = new Map<string, Set<number>>();
     map.set(fontTupleKey('Inter', 800, false), new Set([0x41]));
     scanMock.mockReturnValueOnce(map);
-    shapeMock.mockResolvedValueOnce(new Set([42]));
+    shapeMock.mockResolvedValueOnce(new Map([[0x41, 42]]));
 
     const extract = createDocSdfExtractor({ getAllNodes: () => new Map() });
     const result = await extract(fakeEntry('Inter', 800, false));
 
     expect(scanMock).toHaveBeenCalledTimes(1);
     expect(shapeMock).toHaveBeenCalledTimes(1);
-    expect(result).toEqual(new Set([42]));
+    expect(result).toEqual(new Map([[0x41, 42]]));
   });
 });

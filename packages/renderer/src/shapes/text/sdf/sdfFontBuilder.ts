@@ -1,5 +1,5 @@
 import { BitmapFont, BufferImageSource, Cache, Texture } from 'pixi.js';
-import { registerMsdfFont } from '../msdf/msdfFontRegistry';
+import { registerMsdfFont } from '../msdf';
 import type { SdfGlyphMetrics } from './workerMessages';
 
 // Convention from sdfPrewarm: `${family}-${weight}-${normal|italic}-MSDF`.
@@ -18,6 +18,14 @@ function deriveItalic(bitmapFontFamily: string): boolean {
 export interface BuildDynamicBitmapFontInput {
   /** PixiJS BitmapFont fontFamily — caller-controlled, used for BitmapText lookup. */
   fontFamily: string;
+  /**
+   * Unicode codepoints aligned 1:1 with `glyphIds` (same index = same
+   * glyph). PixiJS BitmapText shapes input text character-by-character and
+   * looks up each via `chars[codepoint]` — so the chars dict MUST be keyed
+   * by codepoint, NOT by glyph id, or BitmapText reports zero-width glyphs
+   * and paints blank.
+   */
+  codepoints: readonly number[];
   glyphIds: readonly number[];
   metrics: readonly SdfGlyphMetrics[];
   offsets: Uint32Array;
@@ -55,7 +63,12 @@ export interface BuildDynamicBitmapFontResult {
  * count exceeds capacity — Stage B's sdfBitmapFontStore handles that.
  */
 export function buildDynamicBitmapFont(input: BuildDynamicBitmapFontInput): BuildDynamicBitmapFontResult {
-  const { sdfSize, pageWidth, pageHeight, glyphIds, metrics, offsets, sdfBitmaps } = input;
+  const { sdfSize, pageWidth, pageHeight, codepoints, glyphIds, metrics, offsets, sdfBitmaps } = input;
+  if (codepoints.length !== glyphIds.length) {
+    throw new Error(
+      `buildDynamicBitmapFont: codepoints/glyphIds length mismatch (${codepoints.length} vs ${glyphIds.length})`,
+    );
+  }
   const cellsPerRow = Math.floor(pageWidth / sdfSize);
   if (glyphIds.length > cellsPerRow * Math.floor(pageHeight / sdfSize)) {
     throw new Error(`buildDynamicBitmapFont: ${glyphIds.length} glyphs exceed single-page capacity`);
@@ -77,7 +90,7 @@ export function buildDynamicBitmapFont(input: BuildDynamicBitmapFontInput): Buil
   }> = {};
 
   for (let i = 0; i < glyphIds.length; i++) {
-    const gid = glyphIds[i]!;
+    const cp = codepoints[i]!;
     const m = metrics[i]!;
     const cellX = (i % cellsPerRow) * sdfSize;
     const cellY = Math.floor(i / cellsPerRow) * sdfSize;
@@ -93,8 +106,16 @@ export function buildDynamicBitmapFont(input: BuildDynamicBitmapFontInput): Buil
         pageBytes[dstRowStart + col * 4 + 3] = 255;
       }
     }
-    chars[String(gid)] = {
-      id: gid,
+    // Key by the ACTUAL CHARACTER (not the numeric codepoint as a string).
+    // PixiJS BitmapFont's ctor re-derives each entry's `id` via
+    // `key.codePointAt(0)` (see BitmapFont.js) and BitmapText shapes input
+    // text by looking up `chars[char]` per character. Keying by the numeric
+    // string '72' would give `id = '7'.codePointAt(0) = 55` and BitmapText's
+    // lookup for 'H' (codepoint 72) would miss → zero-width run, blank
+    // paint. Matches the AssetPack static `.fnt` convention where each
+    // `<char>` element's `char="H"` attribute becomes the dict key.
+    chars[String.fromCodePoint(cp)] = {
+      id: cp,
       page: 0,
       x: cellX,
       y: cellY,
@@ -103,7 +124,7 @@ export function buildDynamicBitmapFont(input: BuildDynamicBitmapFontInput): Buil
       xOffset: m.xOffset,
       yOffset: m.yOffset,
       xAdvance: m.xAdvance,
-      letter: '',
+      letter: String.fromCodePoint(cp),
     };
   }
 
