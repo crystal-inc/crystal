@@ -7,6 +7,9 @@ let makeTypeface: ReturnType<typeof vi.fn>;
 let fontFaceCtor: ReturnType<typeof vi.fn>;
 let documentFontsAdd: ReturnType<typeof vi.fn>;
 let documentFontsDelete: ReturnType<typeof vi.fn>;
+let loadCachedFontBinaryMock: ReturnType<typeof vi.fn>;
+let persistFontMock: ReturnType<typeof vi.fn>;
+let touchFontMock: ReturnType<typeof vi.fn>;
 
 async function importLoader() {
   return import('../../../../src/shapes/text/fonts/fontLoader');
@@ -21,11 +24,25 @@ describe('FontLoader', () => {
     vi.resetModules();
     vi.doUnmock('canvaskit-wasm');
     vi.doUnmock('canvaskit-wasm/bin/canvaskit.wasm?url');
+    vi.doUnmock('../../../../src/shapes/text/fonts/fontPersistence');
 
     makeTypeface = vi.fn((): FakeTypeface => ({ delete: vi.fn() }));
     const fakeCanvasKit = { Typeface: { MakeTypefaceFromData: makeTypeface } };
     vi.doMock('canvaskit-wasm', () => ({ default: vi.fn(async () => fakeCanvasKit) }));
     vi.doMock('canvaskit-wasm/bin/canvaskit.wasm?url', () => ({ default: '/mock/canvaskit.wasm' }));
+
+    // Stub the IDB persistence module — the fontLoader calls into it for
+    // every fetch (read-before, write-after). Default mocks make every
+    // call a cache miss + no-op write so existing tests behave as before.
+    // Individual tests override to assert cache-hit / cache-write paths.
+    loadCachedFontBinaryMock = vi.fn().mockResolvedValue(null);
+    persistFontMock = vi.fn().mockResolvedValue(undefined);
+    touchFontMock = vi.fn().mockResolvedValue(undefined);
+    vi.doMock('../../../../src/shapes/text/fonts/fontPersistence', () => ({
+      loadCachedFontBinary: loadCachedFontBinaryMock,
+      persistFont: persistFontMock,
+      touchFont: touchFontMock,
+    }));
 
     fontFaceCtor = vi.fn(
       (family: string): FakeFontFace => ({
@@ -642,5 +659,113 @@ describe('FontLoader', () => {
     await loader.ensureFontLoaded('Inter', 400, false);
 
     expect(onLoad).not.toHaveBeenCalled();
+  });
+
+  describe('IndexedDB cache integration', () => {
+    it('cache hit on canonical slot → skips network fetch, registers from cache + touches LRU', async () => {
+      const cachedBuffer = new Uint8Array([99, 99, 99]).buffer as ArrayBuffer;
+      loadCachedFontBinaryMock.mockResolvedValueOnce(cachedBuffer);
+
+      const { createFontLoader } = await importLoader();
+      const { BUILTIN_SAMPLE_MANIFEST } = await importManifest();
+      const fetcher = vi.fn(async () => new Uint8Array([1, 2, 3]).buffer as ArrayBuffer);
+      const textFetcher = vi.fn(async () => '@font-face { src: url(x); }');
+      const loader = createFontLoader({
+        manifest: BUILTIN_SAMPLE_MANIFEST,
+        fetcher,
+        textFetcher,
+      });
+
+      await loader.ensureFontLoaded('Inter', 400, false);
+
+      // Cache hit short-circuits the network path entirely.
+      expect(fetcher).not.toHaveBeenCalled();
+      expect(textFetcher).not.toHaveBeenCalled();
+      // The cached buffer landed in CanvasKit.
+      expect(makeTypeface).toHaveBeenCalledWith(cachedBuffer);
+      // LRU touched so the cached font stays hot.
+      expect(touchFontMock).toHaveBeenCalledWith('Inter', 400, false, 'google');
+      // No write — we already had it cached.
+      expect(persistFontMock).not.toHaveBeenCalled();
+      expect(loader.getLoadState('Inter', 400, false)).toBe('loaded');
+    });
+
+    it('cache miss → fetches binary AND persists the result for next session', async () => {
+      loadCachedFontBinaryMock.mockResolvedValue(null);
+      const freshBuffer = new Uint8Array([77, 77]).buffer as ArrayBuffer;
+
+      const { createFontLoader } = await importLoader();
+      const { BUILTIN_SAMPLE_MANIFEST } = await importManifest();
+      const fetcher = vi.fn(async () => freshBuffer);
+      const loader = createFontLoader({ manifest: BUILTIN_SAMPLE_MANIFEST, fetcher });
+
+      // Inter in the sample manifest is a direct binary URL (not
+      // css-then-binary), so we hit the simple persist-then-register branch.
+      await loader.ensureFontLoaded('Inter', 400, false);
+
+      expect(fetcher).toHaveBeenCalledTimes(1);
+      // Persist fired with the freshly-fetched buffer + source='google'.
+      expect(persistFontMock).toHaveBeenCalledTimes(1);
+      const persistedEntry = persistFontMock.mock.calls[0]![0] as {
+        family: string;
+        weight: number;
+        italic: boolean;
+        ttf: ArrayBuffer;
+        source: string;
+      };
+      expect(persistedEntry.family).toBe('Inter');
+      expect(persistedEntry.weight).toBe(400);
+      expect(persistedEntry.italic).toBe(false);
+      expect(persistedEntry.ttf).toBe(freshBuffer);
+      expect(persistedEntry.source).toBe('google');
+      // The same buffer reaches CanvasKit.
+      expect(makeTypeface).toHaveBeenCalledWith(freshBuffer);
+    });
+
+    it('cache miss for css-then-binary font persists ONLY the canonical (latin) subset', async () => {
+      loadCachedFontBinaryMock.mockResolvedValue(null);
+      const { createFontLoader } = await importLoader();
+
+      const manifest = {
+        version: '1',
+        entries: [
+          {
+            family: 'Lato',
+            weights: [400],
+            hasItalic: false,
+            variable: false,
+            urlType: 'css-then-binary' as const,
+            urlTemplate:
+              'https://fonts.googleapis.com/css2?family=Lato:wght@400&display=swap',
+            approxBytes: 50_000,
+          },
+        ],
+      };
+
+      // Two subsets: latin (canonical) + latin-ext (auxiliary). Both get
+      // registered + fetched, but only the canonical hits persistFont.
+      const css = `
+        /* latin-ext */
+        @font-face { font-family: 'Lato'; src: url(https://x/latin-ext.woff2) format('woff2'); unicode-range: U+0100-024F; }
+        /* latin */
+        @font-face { font-family: 'Lato'; src: url(https://x/latin.woff2) format('woff2'); unicode-range: U+0000-00FF; }
+      `;
+
+      let callIdx = 0;
+      const fetcher = vi.fn(async () => {
+        callIdx += 1;
+        return new Uint8Array([callIdx]).buffer as ArrayBuffer;
+      });
+      const textFetcher = vi.fn(async () => css);
+      const loader = createFontLoader({ manifest, fetcher, textFetcher });
+
+      await loader.ensureFontLoaded('Lato', 400, false);
+
+      // Both subset binaries fetched, but only the canonical was persisted.
+      expect(fetcher).toHaveBeenCalledTimes(2);
+      expect(persistFontMock).toHaveBeenCalledTimes(1);
+      const persisted = persistFontMock.mock.calls[0]![0] as { family: string };
+      expect(persisted.family).toBe('Lato');
+    });
   });
 });
