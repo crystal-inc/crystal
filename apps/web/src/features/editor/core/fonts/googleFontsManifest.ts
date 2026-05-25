@@ -24,15 +24,24 @@
  *      synthesise the URL from the manifest entry without an intermediate
  *      CSS roundtrip.
  *
- * URL shape: `https://cdn.jsdelivr.net/fontsource/fonts/{id}@latest/{subset}-{weight}-{style}.ttf`
- *   - `{id}` is the family slug: lowercased + spaces-to-hyphens
- *     (e.g. "Roboto" → "roboto", "Open Sans" → "open-sans").
- *   - `{subset}` is the Unicode subset label (`latin`, `latin-ext`,
- *     `cyrillic`, `vietnamese`, …). We ship `latin` as canonical because
- *     it covers the doc-glyph set for ~95 % of designer use; non-Latin
- *     codepoints fall through to the runtime CJK system fallback chain.
- *   - `{weight}` is the numeric weight (100..900).
- *   - `{style}` is `'normal'` or `'italic'`.
+ * Routing: we use `urlType: 'fontsource-api'` which fetches the family's
+ * metadata endpoint (`https://api.fontsource.org/v1/fonts/{id}`) once per
+ * (family, weight, italic) tuple at first load. The metadata enumerates
+ * every subset the family ships (`latin`, `latin-ext`, `cyrillic`,
+ * `vietnamese`, `greek`, …) with their CSS `unicode-range` descriptors,
+ * so the loader can register `latin` eagerly and lazy-fetch the others
+ * on codepoint encounter via `ensureSubsetForCodepoint`. Without this,
+ * Polish (`żółć`) / Vietnamese / Cyrillic would render as `.notdef` tofu
+ * because only the latin TTF would ever be fetched.
+ *
+ * URL shapes:
+ *   - Metadata: `https://api.fontsource.org/v1/fonts/{id}` (~2-5 KB JSON).
+ *   - Subset binary: `https://cdn.jsdelivr.net/fontsource/fonts/{id}@latest/{subset}-{weight}-{style}.ttf`
+ *     - `{id}` is the family slug: lowercased + spaces-to-hyphens
+ *       (e.g. "Roboto" → "roboto", "Open Sans" → "open-sans").
+ *     - `{subset}` is the Unicode subset label.
+ *     - `{weight}` is the numeric weight (100..900).
+ *     - `{style}` is `'normal'` or `'italic'`.
  *
  * Trade-off vs the prior Google CSS path: each TTF is ~3–5× larger on the
  * wire than the equivalent WOFF2 (~150 KB vs ~30 KB for typical Latin).
@@ -72,12 +81,16 @@ function fontsourceEntry(font: FontEntry): FontManifestEntry {
     // module-local Set so adding a new font is a one-place change.
     hasItalic: font.italicCapable !== false,
     variable: false,
-    // Direct binary URL — no CSS roundtrip needed. The loader substitutes
-    // `{weight}` + `{style}` at fetch time. We pin the `latin` subset for
-    // canonical coverage; non-Latin codepoints fall through to the CJK
-    // system fallback chain at render time.
-    urlType: 'binary',
-    urlTemplate: `https://cdn.jsdelivr.net/fontsource/fonts/${id}@latest/latin-{weight}-{style}.ttf`,
+    // Fontsource API metadata endpoint — the loader fetches this once per
+    // (family, weight, italic) tuple to enumerate every subset the family
+    // ships, then registers `latin` eagerly and primes the deferred
+    // subset cache for `ensureSubsetForCodepoint` to lazy-fetch
+    // `latin-ext` / `cyrillic` / `vietnamese` etc on codepoint encounter.
+    urlType: 'fontsource-api',
+    urlTemplate: `https://api.fontsource.org/v1/fonts/${id}`,
+    // Per-subset binary URL template — substituted with `{subset}` +
+    // `{weight}` + `{style}` at fetch time inside the loader.
+    subsetUrlTemplate: `https://cdn.jsdelivr.net/fontsource/fonts/${id}@latest/{subset}-{weight}-{style}.ttf`,
     // Coarse upper-bound estimate for telemetry/UI. TTFs are larger than
     // their WOFF2 equivalents by ~3-5× — typical latin subset lands at
     // 80–200 KB.

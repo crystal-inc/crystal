@@ -485,6 +485,252 @@ describe('FontLoader', () => {
     expect(fetcher).toHaveBeenCalledTimes(1);
   });
 
+  it('fontsource-api urlType: fetches metadata JSON, registers latin eagerly, primes deferred subsets', async () => {
+    const { createFontLoader } = await importLoader();
+    const manifest = {
+      version: '1',
+      entries: [
+        {
+          family: 'Roboto',
+          weights: [400],
+          hasItalic: false,
+          variable: false,
+          urlType: 'fontsource-api' as const,
+          urlTemplate: 'https://api.fontsource.org/v1/fonts/roboto',
+          subsetUrlTemplate:
+            'https://cdn.jsdelivr.net/fontsource/fonts/roboto@latest/{subset}-{weight}-{style}.ttf',
+          approxBytes: 180_000,
+        },
+      ],
+    };
+    const fetcher = vi.fn(async () => new Uint8Array([1, 2, 3]).buffer as ArrayBuffer);
+    const textFetcher = vi.fn(async () =>
+      JSON.stringify({
+        subsets: ['latin', 'latin-ext', 'cyrillic', 'vietnamese'],
+        unicodeRange: {
+          'latin': 'U+0000-00FF, U+0131',
+          'latin-ext': 'U+0100-024F, U+1E00-1EFF',
+          'cyrillic': 'U+0400-045F',
+          'vietnamese': 'U+0102-0103, U+0110-0111, U+1EA0-1EF9',
+        },
+      }),
+    );
+    const loader = createFontLoader({ manifest, fetcher, textFetcher });
+    await loader.ensureFontLoaded('Roboto', 400, false);
+
+    // Metadata fetched once.
+    expect(textFetcher).toHaveBeenCalledWith('https://api.fontsource.org/v1/fonts/roboto');
+    // Eager subsets fetched: latin (canonical) + latin-ext.
+    const urlsFetched = (fetcher.mock.calls as unknown as Array<[string]>).map((c) => c[0]);
+    expect(urlsFetched).toContain(
+      'https://cdn.jsdelivr.net/fontsource/fonts/roboto@latest/latin-400-normal.ttf',
+    );
+    expect(urlsFetched).toContain(
+      'https://cdn.jsdelivr.net/fontsource/fonts/roboto@latest/latin-ext-400-normal.ttf',
+    );
+    // Non-eager subsets (cyrillic, vietnamese) deferred — not fetched yet.
+    expect(urlsFetched).not.toContain(
+      'https://cdn.jsdelivr.net/fontsource/fonts/roboto@latest/cyrillic-400-normal.ttf',
+    );
+    expect(loader.getLoadState('Roboto', 400, false)).toBe('loaded');
+  });
+
+  it('fontsource-api urlType: lazy-fetches cyrillic subset on codepoint encounter via ensureSubsetForCodepoint', async () => {
+    const { createFontLoader } = await importLoader();
+    const manifest = {
+      version: '1',
+      entries: [
+        {
+          family: 'Roboto',
+          weights: [400],
+          hasItalic: false,
+          variable: false,
+          urlType: 'fontsource-api' as const,
+          urlTemplate: 'https://api.fontsource.org/v1/fonts/roboto',
+          subsetUrlTemplate:
+            'https://cdn.jsdelivr.net/fontsource/fonts/roboto@latest/{subset}-{weight}-{style}.ttf',
+          approxBytes: 180_000,
+        },
+      ],
+    };
+    const fetcher = vi.fn(async () => new Uint8Array([1]).buffer as ArrayBuffer);
+    const textFetcher = vi.fn(async () =>
+      JSON.stringify({
+        subsets: ['latin', 'cyrillic'],
+        unicodeRange: {
+          'latin': 'U+0000-00FF',
+          'cyrillic': 'U+0400-045F',
+        },
+      }),
+    );
+    const loader = createFontLoader({ manifest, fetcher, textFetcher });
+    await loader.ensureFontLoaded('Roboto', 400, false);
+    fetcher.mockClear();
+    // Encountering a cyrillic codepoint should lazy-fetch the cyrillic subset.
+    await loader.ensureSubsetForCodepoint('Roboto', 400, false, 0x0410); // Cyrillic 'А'
+    expect(fetcher).toHaveBeenCalledWith(
+      'https://cdn.jsdelivr.net/fontsource/fonts/roboto@latest/cyrillic-400-normal.ttf',
+    );
+  });
+
+  it('ensureSubsetForCodepoint primes deferredSubsets on demand when slot was loaded via IDB cache (no prior CSS/api fetch)', async () => {
+    // Simulates: previous session cached Roboto latin TTF in IDB; doc-open
+    // bootstrap registers it directly via `loadCachedFonts` without ever
+    // running ensureFontLoaded → deferredSubsets stays empty. User types
+    // Polish — observer calls ensureSubsetForCodepoint for 0x17C; the
+    // loader must fetch metadata on demand and lazy-load latin-ext.
+    const { createFontLoader } = await importLoader();
+    const manifest = {
+      version: '1',
+      entries: [
+        {
+          family: 'Roboto',
+          weights: [400],
+          hasItalic: false,
+          variable: false,
+          urlType: 'fontsource-api' as const,
+          urlTemplate: 'https://api.fontsource.org/v1/fonts/roboto',
+          subsetUrlTemplate:
+            'https://cdn.jsdelivr.net/fontsource/fonts/roboto@latest/{subset}-{weight}-{style}.ttf',
+          approxBytes: 180_000,
+        },
+      ],
+    };
+    const fetcher = vi.fn(async () => new Uint8Array([1]).buffer as ArrayBuffer);
+    const textFetcher = vi.fn(async () =>
+      JSON.stringify({
+        subsets: ['latin', 'latin-ext'],
+        unicodeRange: {
+          'latin': 'U+0000-00FF',
+          'latin-ext': 'U+0100-024F',
+        },
+      }),
+    );
+    const loader = createFontLoader({ manifest, fetcher, textFetcher });
+    // Skip ensureFontLoaded entirely — simulating IDB cache hot path
+    // having registered the canonical font behind our back.
+    await loader.ensureSubsetForCodepoint('Roboto', 400, false, 0x17c);
+    // Metadata fetched on demand.
+    expect(textFetcher).toHaveBeenCalledWith('https://api.fontsource.org/v1/fonts/roboto');
+    // latin-ext fetched + registered.
+    const urlsFetched = (fetcher.mock.calls as unknown as Array<[string]>).map((c) => c[0]);
+    expect(urlsFetched).toContain(
+      'https://cdn.jsdelivr.net/fontsource/fonts/roboto@latest/latin-ext-400-normal.ttf',
+    );
+    // latin NOT fetched — the cache-hit fast path already registered it,
+    // and the prime path marks 'latin' as already-loaded so a sibling
+    // ensureSubsetForCodepoint call for an ASCII char doesn't re-fetch it.
+    expect(urlsFetched).not.toContain(
+      'https://cdn.jsdelivr.net/fontsource/fonts/roboto@latest/latin-400-normal.ttf',
+    );
+  });
+
+  it('ensureSubsetForCodepoint dedups concurrent prime calls so a typing burst fires ONE metadata fetch', async () => {
+    const { createFontLoader } = await importLoader();
+    const manifest = {
+      version: '1',
+      entries: [
+        {
+          family: 'Roboto',
+          weights: [400],
+          hasItalic: false,
+          variable: false,
+          urlType: 'fontsource-api' as const,
+          urlTemplate: 'https://api.fontsource.org/v1/fonts/roboto',
+          subsetUrlTemplate:
+            'https://cdn.jsdelivr.net/fontsource/fonts/roboto@latest/{subset}-{weight}-{style}.ttf',
+          approxBytes: 180_000,
+        },
+      ],
+    };
+    const fetcher = vi.fn(async () => new Uint8Array([1]).buffer as ArrayBuffer);
+    const textFetcher = vi.fn(async () =>
+      JSON.stringify({
+        subsets: ['latin', 'latin-ext'],
+        unicodeRange: { 'latin': 'U+0000-00FF', 'latin-ext': 'U+0100-024F' },
+      }),
+    );
+    const loader = createFontLoader({ manifest, fetcher, textFetcher });
+    // 4-char Polish burst — all 4 codepoints kick off ensureSubsetForCodepoint
+    // before the first metadata fetch resolves.
+    await Promise.all([
+      loader.ensureSubsetForCodepoint('Roboto', 400, false, 0x17c), // ż
+      loader.ensureSubsetForCodepoint('Roboto', 400, false, 0xf3),  // ó (latin BMP — covered by canonical's range)
+      loader.ensureSubsetForCodepoint('Roboto', 400, false, 0x142), // ł
+      loader.ensureSubsetForCodepoint('Roboto', 400, false, 0x107), // ć
+    ]);
+    expect(textFetcher).toHaveBeenCalledTimes(1);
+  });
+
+  it('fontsource-api urlType: rejects when subsetUrlTemplate is missing', async () => {
+    const { createFontLoader } = await importLoader();
+    const manifest = {
+      version: '1',
+      entries: [
+        {
+          family: 'Roboto',
+          weights: [400],
+          hasItalic: false,
+          variable: false,
+          urlType: 'fontsource-api' as const,
+          urlTemplate: 'https://api.fontsource.org/v1/fonts/roboto',
+          // intentionally missing subsetUrlTemplate
+          approxBytes: 180_000,
+        },
+      ],
+    };
+    const textFetcher = vi.fn(async () => JSON.stringify({ subsets: ['latin'] }));
+    const loader = createFontLoader({ manifest, fetcher: vi.fn(), textFetcher });
+    await expect(loader.ensureFontLoaded('Roboto', 400, false)).rejects.toThrow(
+      /subsetUrlTemplate/,
+    );
+  });
+
+  it('buildSubsetsFromFontsourceMeta substitutes tokens for every subset in the metadata', async () => {
+    const { buildSubsetsFromFontsourceMeta } = await importLoader();
+    const out = buildSubsetsFromFontsourceMeta(
+      {
+        subsets: ['latin', 'latin-ext', 'cyrillic'],
+        unicodeRange: {
+          latin: 'U+0000-00FF',
+          'latin-ext': 'U+0100-024F',
+          cyrillic: 'U+0400-045F',
+        },
+      },
+      'https://cdn/{subset}-{weight}-{style}.ttf',
+      700,
+      true,
+    );
+    expect(out).toHaveLength(3);
+    expect(out[0]).toEqual({
+      url: 'https://cdn/latin-700-italic.ttf',
+      unicodeRange: 'U+0000-00FF',
+      subsetLabel: 'latin',
+    });
+    expect(out[2]).toEqual({
+      url: 'https://cdn/cyrillic-700-italic.ttf',
+      unicodeRange: 'U+0400-045F',
+      subsetLabel: 'cyrillic',
+    });
+  });
+
+  it('buildSubsetsFromFontsourceMeta defaults unicodeRange to full-Unicode when missing', async () => {
+    const { buildSubsetsFromFontsourceMeta } = await importLoader();
+    const out = buildSubsetsFromFontsourceMeta(
+      { subsets: ['math'] }, // no unicodeRange map provided
+      'https://cdn/{subset}-{weight}-{style}.ttf',
+      400,
+      false,
+    );
+    expect(out).toEqual([
+      {
+        url: 'https://cdn/math-400-normal.ttf',
+        unicodeRange: 'U+0-10FFFF',
+        subsetLabel: 'math',
+      },
+    ]);
+  });
+
   it('extractAllSubsets parses Google Fonts style CSS with labeled @font-face blocks', async () => {
     const { extractAllSubsets } = await importLoader();
     const css = `
