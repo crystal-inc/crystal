@@ -61,6 +61,12 @@ export interface BuildDynamicBitmapFontInput {
   lineHeight: number;
   fontSize: number;
   baseLineOffset: number;
+  /**
+   * Font's units-per-em (Inter/Roboto = 2048, Pacifico = 1000, …). Threaded
+   * into the optional `fontStore` so the stroke renderer can scale glyph
+   * outlines correctly per font. Inferred from the SDF worker response.
+   */
+  upem: number;
   pageWidth: number;
   pageHeight: number;
   /**
@@ -249,7 +255,15 @@ export function buildDynamicBitmapFont(input: BuildDynamicBitmapFontInput): Buil
         if (!pathMap.has(cp)) pathMap.set(cp, svg);
       }
     }
-    input.fontStore.setPaths(input.fontStoreKey, pathMap);
+    // Commit upem with the paths so the stroke renderer can scale glyph
+    // outlines correctly per font. Otherwise non-2048 fonts (Pacifico,
+    // CFF-based fonts) render strokes at the wrong physical size.
+    input.fontStore.setPaths(input.fontStoreKey, pathMap, input.upem);
+    // Also commit upem alongside the font itself so a getUpem() call right
+    // after a dynamic bake works whether the caller hits the font slot or
+    // the paths slot first.
+    const existing = input.fontStore.get(input.fontStoreKey);
+    if (existing) input.fontStore.set(input.fontStoreKey, existing, input.upem);
   }
 
   return { font, texture };

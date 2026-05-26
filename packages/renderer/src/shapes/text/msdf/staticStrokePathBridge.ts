@@ -145,7 +145,14 @@ export function createStaticStrokePathBridge(
             // string for the same cases and the builder filters them out).
             if (path !== null) merged.set(cp, path);
           }
-          opts.store.setPaths(storeKey, merged);
+          // Read upem from the same font binary — cached on the extractor
+          // after the first getPath call, so this is a no-op lookup.
+          // `null` means HB init failed; the store's null upem causes the
+          // stroke renderer to fall back to its hardcoded default. Skip the
+          // commit in that case so we don't overwrite a previously-cached
+          // upem with null.
+          const upem = await extractor.getUpem(font.buffer);
+          opts.store.setPaths(storeKey, merged, upem ?? undefined);
           for (const listener of listeners) {
             try {
               listener(font);

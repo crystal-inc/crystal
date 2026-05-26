@@ -80,6 +80,14 @@ export interface SdfFontMetrics {
    * Matches msdf-bmfont-xml's XML parser convention.
    */
   baseLineOffset: number;
+  /**
+   * Font's units-per-em (e.g. Inter/Roboto = 2048, Pacifico = 1000, some
+   * CFF fonts = 1000). Threaded back through `SdfBitmapFontStore` so the
+   * stroke renderer's design-units → pixels conversion uses the correct
+   * scale per font instead of a hardcoded 2048 — without this, fonts with
+   * non-2048 upem render strokes at the wrong physical size.
+   */
+  upem: number;
 }
 
 export interface SdfGenResponse {

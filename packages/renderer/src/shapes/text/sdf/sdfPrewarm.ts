@@ -136,6 +136,10 @@ export function createSdfPrewarm(opts: CreateSdfPrewarmOpts): SdfPrewarm {
         lineHeight: first.response.fontMetrics.lineHeight,
         fontSize: first.response.fontMetrics.fontSize,
         baseLineOffset: first.response.fontMetrics.baseLineOffset,
+        // Pass upem through so the builder can register it in the font
+        // store. Stroke renderer reads it back via `getUpem()` to scale
+        // glyph outlines correctly for fonts with non-2048 upem.
+        upem: first.response.fontMetrics.upem,
         pageWidth: 2048,
         pageHeight: 2048,
         // Thread the bitmap font store + key so the builder commits each

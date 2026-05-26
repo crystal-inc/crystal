@@ -18,11 +18,17 @@ function makeFont(overrides: Partial<RegisteredFont> = {}): RegisteredFont {
   };
 }
 
-function makeExtractor(paths: Record<number, string | null>): StaticPathExtractor {
+function makeExtractor(
+  paths: Record<number, string | null>,
+  upem = 2048,
+): StaticPathExtractor {
   return {
     async getPath(_buffer, cp) {
       // `?? null` to surface "key not in dict" as null too.
       return paths[cp] ?? null;
+    },
+    async getUpem(_buffer) {
+      return upem;
     },
     destroy() {},
   };
@@ -121,6 +127,9 @@ describe('staticStrokePathBridge', () => {
         extractCount++;
         await gate;
         return 'P';
+      },
+      async getUpem(_buffer) {
+        return 2048;
       },
       destroy() {},
     };
