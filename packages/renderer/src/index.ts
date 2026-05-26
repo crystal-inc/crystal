@@ -76,10 +76,14 @@ export {
   getMsdfFontFamily,
   onMsdfRegistered,
   loadMsdfFontFromUrl,
+  createStaticStrokePathBridge,
+  setStaticStrokePathBridge,
   MSDF_GLYPH_SIZE,
   SDF_PXRANGE,
   type MsdfFontEntry,
   type LoadMsdfFontOptions,
+  type StaticStrokePathBridge,
+  type CreateStaticStrokePathBridgeOpts,
 } from './shapes/text/msdf';
 
 // Stage B SDF runtime — worker host + prewarm bridge + font builder +
