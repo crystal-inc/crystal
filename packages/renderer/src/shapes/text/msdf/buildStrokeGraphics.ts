@@ -131,6 +131,9 @@ function appendTransformedSvgPath(
 ): void {
   const commandRegex = /([MLQCZmlqcz])\s*([^MLQCZmlqcz]*)/g;
   let match: RegExpExecArray | null;
+  // First lowercase/unsupported command per path. Surfaced once after the
+  // loop so a glyph with many bad commands doesn't flood the console.
+  let firstUnsupportedCmd: string | null = null;
   while ((match = commandRegex.exec(svgPath)) !== null) {
     const cmd = match[1]!;
     const args = match[2]!;
@@ -165,10 +168,20 @@ function appendTransformedSvgPath(
       }
     } else if (cmd === 'Z' || cmd === 'z') {
       target.closePath();
-    } else if (typeof console !== 'undefined') {
-      console.warn(
-        `[buildStrokeGraphics] unsupported SVG path command '${cmd}' — glyph stroke will have gaps. HarfBuzz emits M/L/Q/C/Z for glyph outlines; add support here if a richer command appears.`,
-      );
+    } else if (firstUnsupportedCmd === null) {
+      // Lowercase relative commands (`m`/`l`/`q`/`c`) land here. HarfBuzz
+      // v1.x always emits absolute uppercase (verified in sdfWorker.ts
+      // header), but the regex includes lowercase so we catch a future
+      // HB upgrade loudly rather than silently dropping coords. Capture
+      // the FIRST occurrence per path; the post-loop warn emits once so
+      // a font with many problematic glyphs doesn't spam the console at
+      // frame rate.
+      firstUnsupportedCmd = cmd;
     }
+  }
+  if (firstUnsupportedCmd !== null && typeof console !== 'undefined') {
+    console.warn(
+      `[buildStrokeGraphics] unsupported SVG path command '${firstUnsupportedCmd}' — glyph stroke will have gaps. HarfBuzz emits absolute-form M/L/Q/C/Z for glyph outlines; add support here if a richer command appears.`,
+    );
   }
 }

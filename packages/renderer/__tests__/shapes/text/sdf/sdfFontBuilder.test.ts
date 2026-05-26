@@ -58,6 +58,7 @@ describe('buildDynamicBitmapFont', () => {
       baseLineOffset: 50,
       pageWidth: 2048,
       pageHeight: 2048,
+      upem: 2048,
     });
     expect(result.font).toBeDefined();
     // Registration matches what PixiJS's own `bitmapFontCachePlugin` writes
@@ -107,6 +108,7 @@ describe('buildDynamicBitmapFont', () => {
       baseLineOffset: 50,
       pageWidth: 2048,
       pageHeight: 2048,
+      upem: 2048,
     });
     const chars = (result.font as any).opts.data.chars;
     expect(chars['A']).toMatchObject({ id: 65, xAdvance: 32 });
@@ -134,6 +136,7 @@ describe('buildDynamicBitmapFont', () => {
       baseLineOffset: 50,
       pageWidth: 2048,
       pageHeight: 2048,
+      upem: 2048,
     };
     const first = buildDynamicBitmapFont(args);
     const second = buildDynamicBitmapFont({
@@ -184,6 +187,7 @@ describe('buildDynamicBitmapFont', () => {
         baseLineOffset: 50,
         pageWidth: 2048,
         pageHeight: 2048,
+      upem: 2048,
       }),
     ).toThrow(/length mismatch/);
   });
@@ -200,6 +204,7 @@ describe('buildDynamicBitmapFont', () => {
         baseLineOffset: 50,
         pageWidth: 2048,
         pageHeight: 2048,
+      upem: 2048,
       }),
     ).toThrow(/at least one bake slice/);
   });
@@ -226,6 +231,7 @@ describe('buildDynamicBitmapFont registry integration', () => {
       sdfSize: 64, pxRange: 4,
       lineHeight: 70, fontSize: 64, baseLineOffset: 50,
       pageWidth: 2048, pageHeight: 2048,
+            upem: 2048,
     });
     expect(hasMsdfFont('Roboto', 700, true)).toBe(true);
     expect(getMsdfFontFamily('Roboto', 700, true)).toBe('Roboto-700-italic-MSDF');
@@ -263,6 +269,7 @@ describe('buildDynamicBitmapFont — store path support', () => {
       sdfSize: 64, pxRange: 4,
       lineHeight: 70, fontSize: 64, baseLineOffset: 50,
       pageWidth: 2048, pageHeight: 2048,
+            upem: 2048,
       fontStore: store,
       fontStoreKey: key,
     });
@@ -291,6 +298,7 @@ describe('buildDynamicBitmapFont — store path support', () => {
       sdfSize: 64, pxRange: 4,
       lineHeight: 70, fontSize: 64, baseLineOffset: 50,
       pageWidth: 2048, pageHeight: 2048,
+            upem: 2048,
       fontStore: store,
       fontStoreKey: key,
     });
@@ -314,6 +322,7 @@ describe('buildDynamicBitmapFont — store path support', () => {
         sdfSize: 64, pxRange: 4,
         lineHeight: 70, fontSize: 64, baseLineOffset: 50,
         pageWidth: 2048, pageHeight: 2048,
+            upem: 2048,
       }),
     ).not.toThrow();
   });

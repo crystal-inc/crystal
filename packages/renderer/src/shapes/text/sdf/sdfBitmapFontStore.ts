@@ -10,20 +10,34 @@ export interface SdfFontKey {
 interface SdfFontEntry {
   font: BitmapFont | null;
   paths: ReadonlyMap<number, string> | null;
+  /**
+   * Font's units-per-em (Inter/Roboto = 2048, Pacifico = 1000, …). Stored
+   * alongside the BitmapFont so the stroke renderer's design-units →
+   * pixels conversion uses the right scale per font. Null when no upem
+   * info has been committed yet (e.g. paths landed but `set()` for the
+   * font hasn't run).
+   */
+  upem: number | null;
 }
 
 export interface SdfBitmapFontStore {
   get(key: SdfFontKey): BitmapFont | null;
-  set(key: SdfFontKey, font: BitmapFont): void;
+  set(key: SdfFontKey, font: BitmapFont, upem?: number): void;
   /**
    * Per-font glyph paths (codepoint → SVG path string from HarfBuzz).
    * Populated by the dynamic SDF prewarm at bake time and consumed by the
    * stroke renderer. Returns `null` when the font key has no path data
-   * (e.g. static MSDF fonts where paths come from the lazy main-thread
-   * HB extractor instead — see `staticPathExtractor`).
+   * (e.g. before the bake completes).
    */
   getPaths(key: SdfFontKey): ReadonlyMap<number, string> | null;
-  setPaths(key: SdfFontKey, codepointToPath: ReadonlyMap<number, string>): void;
+  /**
+   * Per-font upem (e.g. 2048 for Inter/Roboto). Returns `null` when no
+   * `set` has yet committed the value — callers fall back to a default.
+   * Read by the stroke renderer alongside `getPaths` so paths render at
+   * the right pixel scale.
+   */
+  getUpem(key: SdfFontKey): number | null;
+  setPaths(key: SdfFontKey, codepointToPath: ReadonlyMap<number, string>, upem?: number): void;
   destroy(): void;
 }
 
@@ -69,7 +83,7 @@ export function createSdfBitmapFontStore(opts: { maxEntries?: number } = {}): Sd
           oldest.font?.destroy();
         }
       }
-      entry = { font: null, paths: null };
+      entry = { font: null, paths: null, upem: null };
       cache.set(str, entry);
     }
     return entry;
@@ -88,22 +102,27 @@ export function createSdfBitmapFontStore(opts: { maxEntries?: number } = {}): Sd
     get(key) {
       return promote(keyToStr(key))?.font ?? null;
     },
-    set(key, font) {
+    set(key, font, upem) {
       const str = keyToStr(key);
       const entry = getOrCreateEntry(str);
       if (entry.font && entry.font !== font) {
         entry.font.destroy();
       }
       entry.font = font;
+      if (upem !== undefined) entry.upem = upem;
       promote(str);
     },
     getPaths(key) {
       return promote(keyToStr(key))?.paths ?? null;
     },
-    setPaths(key, codepointToPath) {
+    getUpem(key) {
+      return promote(keyToStr(key))?.upem ?? null;
+    },
+    setPaths(key, codepointToPath, upem) {
       const str = keyToStr(key);
       const entry = getOrCreateEntry(str);
       entry.paths = new Map(codepointToPath);
+      if (upem !== undefined) entry.upem = upem;
       promote(str);
     },
     destroy() {

@@ -163,12 +163,6 @@ function urlFromMatch(match: RegExpMatchArray | null): string | undefined {
   return match[1] ?? match[2] ?? match[3];
 }
 
-// `extractFirstUrl` removed — superseded by the multi-subset registration
-// path in `registerEagerSubsetsFromCss` (which calls `extractAllSubsets`).
-// Kept here as a comment so a `git blame` from this site points at the
-// commit that introduced multi-subset rather than vanishing into rebase
-// history.
-
 /**
  * One `@font-face` block from a Google Fonts CSS response.
  * `subsetLabel` is the comment Google Fonts adds above each block (e.g.
@@ -956,13 +950,9 @@ export function createFontLoader(opts: FontLoaderOptions): FontLoader {
     const slotKey = keyOf(family, targetWeight, italic);
     const requestState = states.get(slotKey);
     if (requestState === 'loaded') return;
-    try {
-      await startFetch(entry, targetWeight, italic);
-      if (destroyed) return;
-      notify(family, targetWeight, italic);
-    } catch (err) {
-      throw err;
-    }
+    await startFetch(entry, targetWeight, italic);
+    if (destroyed) return;
+    notify(family, targetWeight, italic);
   }
 
   /**

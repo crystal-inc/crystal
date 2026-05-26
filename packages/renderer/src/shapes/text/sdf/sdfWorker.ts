@@ -157,6 +157,7 @@ function generate(req: SdfGenRequest): SdfGenResponse {
     fontSize: req.sdfSize,
     lineHeight: lineHeightPx,
     baseLineOffset: baseLineOffsetPx,
+    upem,
   };
 
   for (let i = 0; i < req.glyphIds.length; i++) {

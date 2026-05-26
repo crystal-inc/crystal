@@ -125,6 +125,10 @@ vi.mock('../../../../src/shapes/text/sdf/activeFontStore', () => ({
     // Return a deterministic non-empty map; the test doesn't assert on the
     // map's contents, only that strokes were dispatched with it.
     getPaths: () => new Map<number, string>([[72, 'M0 0 L10 10']]),
+    // Stroke dispatch reads upem from the store via getUpem. Return null
+    // so TextShape falls back to its hardcoded 2048 default — the tests
+    // assert on dispatch count, not on the scale value.
+    getUpem: () => null,
   }),
 }));
 

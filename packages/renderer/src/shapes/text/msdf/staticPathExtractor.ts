@@ -51,6 +51,13 @@ export interface StaticPathExtractor {
    */
   getPath(fontBuffer: ArrayBuffer, codepoint: number): Promise<string | null>;
   /**
+   * Read the font's units-per-em from the bundled binary. Returns `null`
+   * when HB init fails (matches the failure shape of `getPath`). Cached
+   * via the same per-buffer FontEntry, so first-call cost is shared with
+   * `getPath`.
+   */
+  getUpem(fontBuffer: ArrayBuffer): Promise<number | null>;
+  /**
    * Reset internal state. Mostly useful for tests that need to re-exercise
    * the lazy-init path; production callers create one extractor per app and
    * keep it alive.
@@ -61,6 +68,8 @@ export interface StaticPathExtractor {
 interface FontEntry {
   font: HBFont;
   paths: Map<number, string | null>;
+  /** Captured from `hb.Face.upem` at init time — used to drive stroke scale. */
+  upem: number;
 }
 
 export function createStaticPathExtractor(): StaticPathExtractor {
@@ -86,7 +95,7 @@ export function createStaticPathExtractor(): StaticPathExtractor {
         const blob = new hb.Blob(fontBuffer);
         const face = new hb.Face(blob, 0);
         const font = new hb.Font(face);
-        return { font, paths: new Map<number, string | null>() };
+        return { font, paths: new Map<number, string | null>(), upem: face.upem };
       } catch (err) {
         // First failure flips the sticky flag so subsequent callers fast-fail.
         if (!hbFailed) {
@@ -138,6 +147,10 @@ export function createStaticPathExtractor(): StaticPathExtractor {
         entry.paths.set(codepoint, null);
         return null;
       }
+    },
+    async getUpem(fontBuffer) {
+      const entry = await getFontEntry(fontBuffer);
+      return entry?.upem ?? null;
     },
     destroy() {
       hbPromise = null;

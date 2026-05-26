@@ -487,12 +487,13 @@ export class TextShape extends BaseShape {
       const codepointToPath = this.lookupGlyphPaths(layout);
       if (codepointToPath) {
         const placements = this.collectStrokeRunPlacements(layout);
+        const upem = this.lookupFontUpem(layout);
         for (let i = nodeStrokes.length - 1; i >= 0; i--) {
           const g = buildStrokeGraphics({
             runs: placements,
             codepointToPath,
             stroke: nodeStrokes[i]!,
-            upem: this.fontUpem(),
+            upem,
           });
           sprites.unshift(g);
         }
@@ -769,20 +770,35 @@ export class TextShape extends BaseShape {
    * Font's units-per-em — drives the design-units → pixels scale in
    * `buildStrokeGraphics`.
    *
-   * v1: hardcoded 2048 (correct for Inter, Roboto, and most modern
-   * TrueType-based Google Fonts which inherit from a 2048 reference).
-   * Older or CFF-based fonts (Pacifico is 1000, some Microsoft fonts)
-   * will render strokes scaled wrong — produces visible but not
-   * catastrophic misalignment. A follow-up should surface upem from the
-   * SDF worker response and cache it per registered font.
+   * Per-font lookup: read from the active `SdfBitmapFontStore`, which the
+   * dynamic SDF prewarm and the static stroke path bridge BOTH populate
+   * via `setPaths(..., upem)` / `set(..., upem)`. Fallback to 2048 (the
+   * most common modern TrueType value — Inter, Roboto, Lobster, Bebas
+   * Neue all inherit 2048) when the store has no upem yet — happens
+   * during the first frames after a font registers but before the bake
+   * has committed metrics. Wrong scale for ~one frame in that window is
+   * acceptable; the next pass picks up the real value.
    *
-   * The previous comment claimed 1000 was correct — that was a regression.
-   * Roboto / Inter / Lobster / Bebas Neue are all upem=2048; using 1000
-   * produced strokes at ~2× the correct pixel scale (the giant H bug
-   * visible during the stroke-pipeline verification).
+   * Looks up under the same store key the stroke pipeline already uses
+   * (first run's font), so multi-font text nodes share the same v1
+   * limitation that already exists in `lookupGlyphPaths`.
    */
-  private fontUpem(): number {
-    return 2048;
+  private lookupFontUpem(layout: LayoutResult): number {
+    const FALLBACK_UPEM = 2048;
+    if (layout.lines.length === 0) return FALLBACK_UPEM;
+    const firstRun = layout.lines[0]!.runs[0];
+    if (!firstRun) return FALLBACK_UPEM;
+    const store = getActiveFontStore();
+    if (!store) return FALLBACK_UPEM;
+    const italic = firstRun.fontStyle === 'italic';
+    const registered = getRegistered(firstRun.fontFamily, firstRun.fontWeight, italic);
+    if (!registered) return FALLBACK_UPEM;
+    return store.getUpem({
+      fontHash: registered.hash,
+      weight: firstRun.fontWeight,
+      italic,
+      axesKey: '',
+    }) ?? FALLBACK_UPEM;
   }
 
   /**
