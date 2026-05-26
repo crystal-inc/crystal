@@ -60,12 +60,6 @@ catalogs:
       specifier: ^1.3.7
       version: 1.3.7
   react-19:
-    '@tanstack/react-query':
-      specifier: ^5.100.14
-      version: 5.100.14
-    '@tanstack/react-query-devtools':
-      specifier: ^5.100.14
-      version: 5.100.14
     '@types/react':
       specifier: ^19.2.14
       version: 19.2.14
@@ -254,15 +248,6 @@ importers:
       '@t3-oss/env-core':
         specifier: ^0.13.0
         version: 0.13.11(typescript@5.9.3)(zod@3.25.76)
-      '@tanstack/react-query':
-        specifier: catalog:react-19
-        version: 5.100.14(react@19.2.4)
-      '@tanstack/react-query-devtools':
-        specifier: catalog:react-19
-        version: 5.100.14(@tanstack/react-query@5.100.14(react@19.2.4))(react@19.2.4)
-      axios:
-        specifier: 'catalog:'
-        version: 1.16.1
       fzstd:
         specifier: ^0.1.1
         version: 0.1.1
@@ -2408,23 +2393,6 @@ packages:
     resolution: {integrity: sha512-TBf2sJjYeb28jD2U/OhwdW0bbOsxkWPwQ7SrqGf9sVcoYwZj7rkXljroBO9wKBut9XnmQLXanuDUeqQK0lGg/w==}
     peerDependencies:
       vite: ^5.2.0 || ^6 || ^7
-
-  '@tanstack/query-core@5.100.14':
-    resolution: {integrity: sha512-5X41dGpxgeaHISCRW2oYwcSycZeULZzAunaudXT9ov1KOTj9xwt0CH6hbwqP1/z74ZWF7rYFnDpyYH07XFcZew==}
-
-  '@tanstack/query-devtools@5.100.14':
-    resolution: {integrity: sha512-g96SmSSQecYTYcyuAMRXr895GplJv01UGt7qttQWPOUyZ5EGz5tbRc589bMc2m5BsPFD6O0PCEAHdbDYNP6UBw==}
-
-  '@tanstack/react-query-devtools@5.100.14':
-    resolution: {integrity: sha512-JkP5VDgKOw3t/QSA1OABRHEqx8BuNs5MfvZRooNqdvN57SzTuGq3fKR1a2IH5rqa5HDLUm+FOXUEnB9ueHiLzg==}
-    peerDependencies:
-      '@tanstack/react-query': ^5.100.14
-      react: ^18 || ^19
-
-  '@tanstack/react-query@5.100.14':
-    resolution: {integrity: sha512-oOr6aRdSFEwWhzxEkD/9ZcItM3+LjBSkeVmadWKwUssAHTsqd/7bOjWrX4AbvEkoEhgAxzN0Xk6H/aYzXiYBAw==}
-    peerDependencies:
-      react: ^18 || ^19
 
   '@testing-library/dom@10.4.1':
     resolution: {integrity: sha512-o4PXJQidqJl82ckFaXUeoAW+XysPLauYI43Abki5hABd853iMhitooc6znOnczgbTYmEP6U6/y1ZyKAIsvMKGg==}
@@ -7268,21 +7236,6 @@ snapshots:
       '@tailwindcss/oxide': 4.2.1
       tailwindcss: 4.2.1
       vite: 8.0.0(@emnapi/core@1.10.0)(@emnapi/runtime@1.10.0)(@types/node@24.12.0)(esbuild@0.27.4)(jiti@2.6.1)(tsx@4.22.3)
-
-  '@tanstack/query-core@5.100.14': {}
-
-  '@tanstack/query-devtools@5.100.14': {}
-
-  '@tanstack/react-query-devtools@5.100.14(@tanstack/react-query@5.100.14(react@19.2.4))(react@19.2.4)':
-    dependencies:
-      '@tanstack/query-devtools': 5.100.14
-      '@tanstack/react-query': 5.100.14(react@19.2.4)
-      react: 19.2.4
-
-  '@tanstack/react-query@5.100.14(react@19.2.4)':
-    dependencies:
-      '@tanstack/query-core': 5.100.14
-      react: 19.2.4
 
   '@testing-library/dom@10.4.1':
     dependencies:
