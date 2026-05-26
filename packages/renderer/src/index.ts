@@ -105,11 +105,8 @@ export {
   type SdfFontKey,
 } from './shapes/text/sdf/sdfBitmapFontStore';
 export { attachSdfReBakeObserver } from './shapes/text/sdf/sdfReBakeObserver';
-export { scanUsedGlyphs } from './shapes/text/sdf/usedGlyphScanner';
-export { glyphIdsMatch, AUDIT_STRING } from './shapes/text/sdf/glyphIdParityCheck';
 export { onFontRegistered } from './shapes/text/canvaskit/fontRegistry';
 export type { RegisteredFont } from './shapes/text/canvaskit/fontRegistry';
-export type { SdfGenRequest, SdfGenResponse } from './shapes/text/sdf/workerMessages';
 // CSS font-family string helper — quotes the family + appends the same
 // Inter / sans-serif fallback chain `buildCanvasFontString` uses. Surface
 // from the barrel so apps that set fontFamily on DOM elements (PM
@@ -134,7 +131,6 @@ export {
 export {
   type FontManifest,
   type FontManifestEntry,
-  BUILTIN_SAMPLE_MANIFEST,
 } from './shapes/text/fonts/manifest';
 export {
   createFontLoader,
@@ -145,18 +141,10 @@ export {
 export { scanDocFonts, type UsedFont } from './shapes/text/fonts/scanDocFonts';
 export {
   loadCachedFonts,
-  loadCachedFontBinary,
-  persistFont,
   touchFont,
   type CachedFontEntry,
-  type FontSource,
 } from './shapes/text/fonts/fontPersistence';
-export { scanDocCodepoints, fontTupleKey } from './shapes/text/fonts/scanDocCodepoints';
 export { attachSubsetLoadObserver } from './shapes/text/fonts/subsetLoadObserver';
-export {
-  shapeCodepointsToGlyphs,
-  type ShapeCodepointsOptions,
-} from './shapes/text/canvaskit/shapeCodepointsToGlyphs';
 export { createDocSdfExtractor } from './shapes/text/sdf/createDocSdfExtractor';
 
 /**
