@@ -107,6 +107,12 @@ vi.mock('../../../../src/shapes/text/msdf', () => ({
     };
   },
   onMsdfRegistered: () => () => {},
+  // Static-MSDF stroke path bridge — TextShape reads this to lazy-extract
+  // glyph paths when a stroke is needed on a static font. The mock returns
+  // null (no bridge installed) so TextShape's lookupGlyphPaths falls back
+  // to the active font store mock below, which IS the path these tests
+  // exercise.
+  getStaticStrokePathBridge: () => null,
   SDF_PXRANGE: 4,
   MSDF_GLYPH_SIZE: 64,
 }));

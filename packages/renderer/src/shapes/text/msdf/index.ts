@@ -31,6 +31,13 @@ export { loadMsdfFontFromUrl, type LoadMsdfFontOptions } from './msdfFontLoader'
 export { buildBitmapTextForRun, type RunPlacement, type BuildBitmapTextOptions } from './msdfRunRenderer';
 export { createStaticPathExtractor, type StaticPathExtractor } from './staticPathExtractor';
 export {
+  createStaticStrokePathBridge,
+  getStaticStrokePathBridge,
+  setStaticStrokePathBridge,
+  type StaticStrokePathBridge,
+  type CreateStaticStrokePathBridgeOpts,
+} from './staticStrokePathBridge';
+export {
   buildStrokeGraphics,
   type BuildStrokeGraphicsInput,
   type ResolvedTextStroke,
