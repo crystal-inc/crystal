@@ -1,9 +1,8 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
-const { scanMock, isCoveredMock, hasMsdfMock } = vi.hoisted(() => ({
+const { scanMock, isCoveredMock } = vi.hoisted(() => ({
   scanMock: vi.fn(),
   isCoveredMock: vi.fn(),
-  hasMsdfMock: vi.fn(),
 }));
 
 vi.mock('../../../../src/shapes/text/fonts/scanDocCodepoints', async () => {
@@ -18,10 +17,6 @@ vi.mock('../../../../src/shapes/text/fonts/scanDocCodepoints', async () => {
 
 vi.mock('../../../../src/shapes/text/harfbuzzjs/fontRegistry', () => ({
   isCodepointCovered: isCoveredMock,
-}));
-
-vi.mock('../../../../src/shapes/text/msdf', () => ({
-  hasMsdfFont: hasMsdfMock,
 }));
 
 import { attachSubsetLoadObserver } from '../../../../src/shapes/text/fonts/subsetLoadObserver';
@@ -62,10 +57,8 @@ function makeScene(opts: {
 beforeEach(() => {
   scanMock.mockReset();
   isCoveredMock.mockReset();
-  hasMsdfMock.mockReset();
   scanMock.mockReturnValue(new Map());
   isCoveredMock.mockReturnValue(true);
-  hasMsdfMock.mockReturnValue(false);
 });
 
 describe('attachSubsetLoadObserver', () => {
@@ -85,18 +78,6 @@ describe('attachSubsetLoadObserver', () => {
       new Map([[fontTupleKey('Roboto', 400, false), new Set([0x41])]]),
     );
     isCoveredMock.mockReturnValue(true);
-    const loader = { ensureSubsetForCodepoint: vi.fn(async () => {}) };
-    attachSubsetLoadObserver({ scene: scene as any, loader });
-    expect(loader.ensureSubsetForCodepoint).not.toHaveBeenCalled();
-  });
-
-  it('skips tuples whose static MSDF already covers them (bundled Inter)', () => {
-    const scene = makeScene({ textNodeIds: ['n1'] });
-    scanMock.mockReturnValue(
-      new Map([[fontTupleKey('Inter', 400, false), new Set([0x17c])]]),
-    );
-    hasMsdfMock.mockImplementation((family: string) => family === 'Inter');
-    isCoveredMock.mockReturnValue(false);
     const loader = { ensureSubsetForCodepoint: vi.fn(async () => {}) };
     attachSubsetLoadObserver({ scene: scene as any, loader });
     expect(loader.ensureSubsetForCodepoint).not.toHaveBeenCalled();

@@ -155,14 +155,13 @@ describe('attachFontLoadObserver', () => {
     expect(loader.ensureFontLoaded).not.toHaveBeenCalled();
   });
 
-  it('skips static MSDF families (bundled Inter never needs a fetch)', () => {
+  it('skips MSDF-registered families (Inter has been baked, no fetch needed)', () => {
     const scene = makeScene();
     registerMsdfFont({
       family: 'Inter',
       weight: 400,
       italic: false,
       bitmapFontFamily: 'Inter-Regular',
-      source: 'static',
     });
     const loader = { ensureFontLoaded: vi.fn().mockResolvedValue(undefined) };
     attachFontLoadObserver({

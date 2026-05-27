@@ -3,18 +3,13 @@ import { Cache } from 'pixi.js';
 
 // Mocks for the registry + scan modules so we can simulate registered fonts +
 // doc codepoints without standing up a real Skia typeface.
-const { registeredMock, scanMock, hasMsdfMock } = vi.hoisted(() => ({
+const { registeredMock, scanMock } = vi.hoisted(() => ({
   registeredMock: vi.fn(() => [] as any[]),
   scanMock: vi.fn(() => new Map<string, Set<number>>()),
-  hasMsdfMock: vi.fn((_family: string, _weight: number, _italic: boolean) => false),
 }));
 
 vi.mock('../../../../src/shapes/text/harfbuzzjs/fontRegistry', () => ({
   getAllRegistered: registeredMock,
-}));
-
-vi.mock('../../../../src/shapes/text/msdf', () => ({
-  hasMsdfFont: hasMsdfMock,
 }));
 
 vi.mock('../../../../src/shapes/text/fonts/scanDocCodepoints', async () => {
@@ -78,13 +73,11 @@ function fakeFontEntry(family: string, weight: number, italic: boolean): any {
 beforeEach(() => {
   registeredMock.mockReset();
   scanMock.mockReset();
-  hasMsdfMock.mockReset();
   // Clear PixiJS cache between tests so a prior installed BitmapFont
   // doesn't leak into the next case's coverage check.
   Cache.reset();
   registeredMock.mockReturnValue([]);
   scanMock.mockReturnValue(new Map());
-  hasMsdfMock.mockImplementation(() => false);
 });
 
 // Helper: build a prewarm stub with BOTH paths mocked. Tests opt in to one
@@ -120,17 +113,6 @@ describe('attachSdfReBakeObserver', () => {
     expect(prewarm.tryAppendNewCodepoints).not.toHaveBeenCalled();
     // No scan needed when there's no text node touched.
     expect(scanMock).not.toHaveBeenCalled();
-  });
-
-  it('skips re-bake for tuples whose static MSDF already covers them (e.g. bundled Inter)', () => {
-    const scene = makeScene({ textNodeIds: ['n1'] });
-    registeredMock.mockReturnValue([fakeFontEntry('Inter', 400, false)]);
-    hasMsdfMock.mockImplementation((family) => family === 'Inter');
-    const prewarm = makePrewarmStub();
-    attachSdfReBakeObserver({ scene: scene as any, prewarm });
-    scene.fire(new Set(['n1']));
-    expect(prewarm.onFontRegistered).not.toHaveBeenCalled();
-    expect(prewarm.tryAppendNewCodepoints).not.toHaveBeenCalled();
   });
 
   it('skips re-bake when the BitmapFont already covers all doc codepoints for the tuple', () => {

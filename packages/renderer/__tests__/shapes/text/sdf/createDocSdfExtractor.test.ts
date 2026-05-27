@@ -167,47 +167,16 @@ describe('createDocSdfExtractor', () => {
     expect(shapeMock).toHaveBeenCalledTimes(1);
   });
 
-  it('skips scan + shape entirely when STATIC MSDF already covers the tuple', async () => {
-    registerMsdfFont({ family: 'Inter', weight: 400, italic: false, bitmapFontFamily: 'Inter-Regular', source: 'static' });
-
-    const extract = createDocSdfExtractor({ getAllNodes: () => new Map() });
-    const result = await extract(fakeEntry('Inter', 400, false));
-
-    expect(result).toEqual(new Map());
-    expect(scanMock).not.toHaveBeenCalled();
-    expect(shapeMock).not.toHaveBeenCalled();
-  });
-
-  it('still bakes dynamically for variants NOT covered by static MSDF', async () => {
-    registerMsdfFont({ family: 'Inter', weight: 400, italic: false, bitmapFontFamily: 'Inter-Regular', source: 'static' });
-    const extraBold = fakeEntry('Inter', 800, false);
-    const map = new Map<string, Set<number>>();
-    map.set(fontTupleKey('Inter', 800, false), new Set([0x41]));
-    scanMock.mockReturnValueOnce(map);
-    coveringMock.mockReturnValue(extraBold);
-    shapeMock.mockResolvedValueOnce(new Map([[0x41, 42]]));
-
-    const extract = createDocSdfExtractor({ getAllNodes: () => new Map() });
-    const result = await extract(extraBold);
-
-    expect(scanMock).toHaveBeenCalledTimes(1);
-    expect(shapeMock).toHaveBeenCalledTimes(1);
-    expect(result.get(extraBold)).toEqual(new Map([[0x41, 42]]));
-  });
-
-  it('RE-BAKES dynamic MSDF tuple when a new subset entry registers (ł/ś multi-line bug regression)', async () => {
-    // Simulates the production flow that previously broke:
+  it('RE-BAKES MSDF tuple when a new subset entry registers (ł/ś multi-line bug regression)', async () => {
+    // Simulates the production flow:
     //   1. Roboto canonical (latin) registers → prewarm bakes a Roboto MSDF
-    //      → registerMsdfFont('Roboto', 400, false, source: 'dynamic')
+    //      → registerMsdfFont('Roboto', 400, false)
     //   2. User types ł — subsetLoadObserver fetches latin-ext TTF and
     //      registerFont fires for the latin-ext entry.
     //   3. Prewarm's onFontRegistered fires the extractor with the latin-ext
-    //      RegisteredFont. Previously the extractor checked `hasMsdfFont`
-    //      and returned an empty map (because the canonical dynamic Roboto
-    //      MSDF was already registered), blocking the re-bake — ł silently
-    //      rendered as `.notdef`. Now the guard checks `source === 'static'`
-    //      only, so dynamic-MSDF tuples can re-bake when a subset arrives.
-    registerMsdfFont({ family: 'Roboto', weight: 400, italic: false, bitmapFontFamily: 'Roboto-Regular-MSDF', source: 'dynamic' });
+    //      RegisteredFont; the extractor rescans and shapes the new
+    //      codepoints so the next bake covers them.
+    registerMsdfFont({ family: 'Roboto', weight: 400, italic: false, bitmapFontFamily: 'Roboto-Regular-MSDF' });
     const latinExt = fakeEntry('Roboto', 400, false, 'latin-ext');
     const map = new Map<string, Set<number>>();
     map.set(fontTupleKey('Roboto', 400, false), new Set([0x142])); // ł

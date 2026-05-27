@@ -89,7 +89,6 @@ const buildStrokeGraphicsSpy = vi.fn();
 
 vi.mock('../../../../src/shapes/text/msdf', () => ({
   hasMsdfFont: () => true,
-  isStaticMsdfFont: () => true,
   buildBitmapTextForRun: (...args: unknown[]) => {
     buildBitmapTextSpy(...args);
     return {
@@ -107,12 +106,6 @@ vi.mock('../../../../src/shapes/text/msdf', () => ({
     };
   },
   onMsdfRegistered: () => () => {},
-  // Static-MSDF stroke path bridge — TextShape reads this to lazy-extract
-  // glyph paths when a stroke is needed on a static font. The mock returns
-  // null (no bridge installed) so TextShape's lookupGlyphPaths falls back
-  // to the active font store mock below, which IS the path these tests
-  // exercise.
-  getStaticStrokePathBridge: () => null,
   // Cross-family fallback resolution — returns null so dispatch uses the
   // run's own font without an override here. These tests assert dispatch
   // counts, not fallback chains.

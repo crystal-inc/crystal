@@ -86,16 +86,15 @@ export function attachFontLoadObserver(
   const probe = (): void => {
     const tuples = scanDocFonts(scene);
     for (const font of tuples) {
-      // Exact tuple already has an MSDF (static .fnt or dynamic bake
-      // committed) — nothing to load.
+      // Exact tuple already has an MSDF (worker bake committed) — nothing
+      // to load.
       if (hasMsdfFont(font.family, font.weight, font.italic)) continue;
       // ANY variant of this family already has MSDF — the family was
       // bootstrapped, the exact tuple just hasn't finished baking yet.
-      // Examples: bundled Inter Regular is static MSDF, so Inter italic +
-      // bold-italic queries see no exact tuple match but the family is
-      // recognised; the dynamic SDF prewarm is already in flight (kicked
-      // off by `bootstrapCanvasKitFonts` registering the italic variable
-      // TTFs). Firing `ensureFontLoaded` here would either no-op (the
+      // Example: Inter Regular has registered + baked but Inter italic
+      // bake is still in flight (kicked off by `bootstrapInterFromTtf`
+      // registering the italic TTF). Firing `ensureFontLoaded` here would
+      // either no-op (the
       // loader's in-flight coalesce) OR — worse — race against the
       // bundled bootstrap and double-register from fontsource. Skip.
       if (findNearestMsdfInFamily(font.family, font.weight, font.italic)) continue;

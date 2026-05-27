@@ -190,11 +190,10 @@ function makeZeroExtentChar(cp: number, m: SdfGlyphMetrics): RawCharEntry {
  * `distanceField.type === 'msdf'`).
  *
  * Registration shape: `Cache.set(`${fontFamily}-bitmap`, font)` — same key
- * shape PixiJS's own `bitmapFontCachePlugin` writes after `Assets.load(...)`
- * resolves an `.fnt`, so the dynamic SDF path lands in the same cache slot
- * as the Stage-A static MSDF path. `BitmapFontManager` has no public
- * "register a pre-built font" API in v8 (its `install(options)` always
- * generates from style); the cache is the documented surface.
+ * shape PixiJS's own `bitmapFontCachePlugin` writes after a successful
+ * BitmapFont parse. `BitmapFontManager` has no public "register a pre-built
+ * font" API in v8 (its `install(options)` always generates from style); the
+ * cache is the documented surface.
  *
  * Page layout: row-based variable-rect packing via `AtlasPageAllocator`,
  * matching the `msdf-bmfont-xml` convention. Glyphs flow left-to-right;
@@ -259,8 +258,7 @@ export function buildDynamicBitmapFont(input: BuildDynamicBitmapFontInput): Buil
       // text by looking up `chars[char]` per character. Keying by the numeric
       // string '72' would give `id = '7'.codePointAt(0) = 55` and BitmapText's
       // lookup for 'H' (codepoint 72) would miss → zero-width run, blank
-      // paint. Matches the AssetPack static `.fnt` convention where each
-      // `<char>` element's `char="H"` attribute becomes the dict key.
+      // paint. The chars dict key is always the actual character string.
       chars[key] = {
         id: cp,
         page: cell.pageIndex,
@@ -343,11 +341,6 @@ export function buildDynamicBitmapFont(input: BuildDynamicBitmapFontInput): Buil
     weight: deriveCssWeight(input.fontFamily),
     italic: deriveItalic(input.fontFamily),
     bitmapFontFamily: input.fontFamily,
-    // Dynamic = worker-baked from a TTF; signals the extractor that this
-    // tuple CAN re-bake when a new subset (latin-ext, cyrillic, …)
-    // registers, so the BitmapFont's chars dict extends to cover the
-    // newly-arrived codepoints instead of leaving them as `.notdef`.
-    source: 'dynamic',
   });
 
   // Populate the font store's glyph-path map alongside the BitmapFont so

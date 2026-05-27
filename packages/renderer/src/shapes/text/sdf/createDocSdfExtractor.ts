@@ -29,7 +29,6 @@ import type { RegisteredFont } from '../harfbuzzjs/fontRegistry';
 import { getCoveringFont } from '../harfbuzzjs/fontRegistry';
 import { shapeCodepointsToGlyphs } from '../harfbuzzjs/shapeCodepointsToGlyphs';
 import { fontTupleKey, scanDocCodepoints } from '../fonts/scanDocCodepoints';
-import { isStaticMsdfFont } from '../msdf';
 import type { ExtractedGlyphsByTypeface } from './sdfPrewarm';
 
 interface SceneLike {
@@ -52,22 +51,6 @@ export function createDocSdfExtractor(
   scene: SceneLike,
 ): (entry: RegisteredFont) => Promise<ExtractedGlyphsByTypeface> {
   return async (entry) => {
-    // Bundled STATIC MSDF (e.g. Inter) takes precedence over dynamic worker
-    // bake. Without this guard the worker would re-rasterize the same
-    // (family, weight, italic) tuple from the just-loaded TTF, register it
-    // under a competing fontFamily, and overwrite the higher-quality static
-    // entry in the registry — wasting ~100-500ms of worker time per variant
-    // and silently swapping crisp pre-baked atlases for runtime-baked ones.
-    //
-    // CRITICALLY this checks `source === 'static'`, NOT mere presence —
-    // a DYNAMIC MSDF tuple (worker-baked from TTF) MUST be allowed to
-    // re-enter this extractor when a new subset entry arrives (latin-ext,
-    // cyrillic, …). The dynamic BitmapFont's chars dict is the union of
-    // codepoints across whichever subsets had been registered at the time
-    // of the last bake; without re-baking, the freshly-fetched subset's
-    // glyphs would never make it into the dict and would render as
-    // `.notdef` boxes (the original ł/ś-don't-render-after-edit bug).
-    if (isStaticMsdfFont(entry.family, entry.weight, entry.italic)) return new Map();
     const codepointMap = scanDocCodepoints(scene);
     const key = fontTupleKey(entry.family, entry.weight, entry.italic);
     const codepoints = codepointMap.get(key);

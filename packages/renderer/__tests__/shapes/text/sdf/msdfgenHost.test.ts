@@ -14,7 +14,7 @@ const WASM_PATH = join(
 );
 const INTER_TTF_PATH = join(
   __dirname,
-  '../../../../../../apps/web/src/assets/fonts/msdf-sources{msdf}/Inter-Regular.ttf',
+  '../../../../../../apps/web/src/assets/fonts/InterVariable.ttf',
 );
 
 function loadWasm(): ArrayBufferLike {

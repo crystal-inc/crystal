@@ -39,11 +39,9 @@ import type {
 } from '../types';
 import {
   hasMsdfFont,
-  isStaticMsdfFont,
   buildBitmapTextForRun,
   onMsdfRegistered,
   buildStrokeGraphics,
-  getStaticStrokePathBridge,
   findNearestMsdfInFamily,
   getMsdfFontFamily,
   type StrokeRunPlacement,
@@ -131,16 +129,6 @@ export class TextShape extends BaseShape {
    * paint as a tofu box even after latin-ext registered its real outline.
    */
   private offMsdfListener: (() => void) | null = null;
-  /**
-   * Unsubscribe handle for the static-MSDF stroke-path bridge. Fires when
-   * the bridge finishes extracting HarfBuzz paths for a static font (e.g.
-   * Inter) on a stroke request — at which point `lookupGlyphPaths` will
-   * find paths in the active store and the next pass paints the stroke.
-   * Without this dirty flip, the bridge would populate the store but the
-   * TextShape would never recompute, leaving strokes invisible on static
-   * fonts.
-   */
-  private offPathsReadyListener: (() => void) | null = null;
 
   constructor(node: BaseNode, context: EngineContext) {
     super(node, context);
@@ -149,13 +137,6 @@ export class TextShape extends BaseShape {
     this.offMsdfListener = onMsdfRegistered(() => {
       this.dirty = true;
     });
-    const bridge = getStaticStrokePathBridge();
-    if (bridge) {
-      this.offPathsReadyListener = bridge.onPathsReady(() => {
-        this.dirty = true;
-        this.context.requestRender();
-      });
-    }
   }
 
   protected drawShape(_g: PIXI.Graphics): void {
@@ -199,10 +180,6 @@ export class TextShape extends BaseShape {
     if (this.offMsdfListener) {
       this.offMsdfListener();
       this.offMsdfListener = null;
-    }
-    if (this.offPathsReadyListener) {
-      this.offPathsReadyListener();
-      this.offPathsReadyListener = null;
     }
     this.destroyAllSprites();
   }
@@ -657,23 +634,16 @@ export class TextShape extends BaseShape {
    * is a v2 follow-up (one stroke graphics per font subset, then composed).
    *
    * Reads through the module-level active SDF font store (wired by the
-   * prewarm bootstrap). Path provenance:
-   *   - DYNAMIC MSDF: paths are emitted by the SDF worker alongside its
-   *     atlas tile and committed by `buildDynamicBitmapFont` via
-   *     `store.setPaths`. Available as soon as the bake completes.
-   *   - STATIC MSDF (e.g. bundled Inter): the worker is never invoked, so
-   *     the store starts empty for the slot. The first stroke request
-   *     pokes `staticStrokePathBridge.requestPaths`, which lazy-extracts
-   *     via main-thread HarfBuzz and writes back into the SAME store.
-   *     On completion the bridge fires `onPathsReady` → this TextShape
-   *     flips dirty → next pass finds paths in the store and paints.
+   * prewarm bootstrap). Every MSDF atlas is now baked by the SDF worker
+   * via msdfgen-wasm, and `buildDynamicBitmapFont` commits glyph paths
+   * alongside the atlas via `store.setPaths`. Available as soon as the
+   * bake completes.
    *
    * Returns null when:
    *   - the layout has no runs (empty text node),
    *   - no font store is active (test wiring missing),
-   *   - the first run's font isn't registered (still loading),
-   *   - the static-font extract is still in-flight (FOUT-style wait — the
-   *     bridge's `onPathsReady` will trigger a retry).
+   *   - the first run's font isn't registered (still loading or the
+   *     bake hasn't landed yet).
    */
   private lookupGlyphPaths(layout: LayoutResult): ReadonlyMap<number, string> | null {
     if (layout.lines.length === 0) return null;
@@ -696,65 +666,7 @@ export class TextShape extends BaseShape {
       italic,
       axesKey: '',
     };
-    const paths = store.getPaths(storeKey);
-
-    // If the slot is filled by a STATIC MSDF binary AND we don't yet have
-    // every codepoint the layout uses cached, kick off a main-thread HB
-    // extract. The bridge writes into the same store on completion and
-    // fires `onPathsReady`, which dirties this shape for a re-recompute.
-    // For dynamic fonts the worker already populated the store, so this
-    // branch is skipped (the store has paths from the bake response).
-    if (isStaticMsdfFont(firstRun.fontFamily, firstRun.fontWeight, italic)) {
-      const docCps = this.collectLayoutCodepoints(layout);
-      const missing = paths
-        ? this.codepointsNotIn(docCps, paths)
-        : docCps;
-      if (missing.length > 0) {
-        const bridge = getStaticStrokePathBridge();
-        bridge?.requestPaths(registered, missing);
-      }
-    }
-    return paths;
-  }
-
-  /**
-   * Flatten every codepoint the layout uses through the first run's font.
-   *
-   * v1 stroke pipeline uses the first run's font for the whole composite
-   * (see `lookupGlyphPaths` comment), so we collect codepoints across ALL
-   * runs regardless of their own font tuple — they'll all get strokes
-   * sourced from `registered`'s glyph outlines. Matches the visible
-   * behaviour the user sees today; the v2 follow-up will split per-font.
-   *
-   * Deduplicated via a Set — typical doc has 26 distinct lowercase chars,
-   * never grows past low thousands, so the iteration is cheap.
-   */
-  private collectLayoutCodepoints(layout: LayoutResult): number[] {
-    const set = new Set<number>();
-    for (const line of layout.lines) {
-      for (const run of line.runs) {
-        const text = run.text;
-        for (let i = 0; i < text.length; i++) {
-          const cp = text.codePointAt(i);
-          if (cp === undefined) continue;
-          set.add(cp);
-          if (cp > 0xffff) i++;
-        }
-      }
-    }
-    return [...set];
-  }
-
-  /** Codepoints in `all` that aren't keys of `paths`. */
-  private codepointsNotIn(
-    all: readonly number[],
-    paths: ReadonlyMap<number, string>,
-  ): number[] {
-    const out: number[] = [];
-    for (const cp of all) {
-      if (!paths.has(cp)) out.push(cp);
-    }
-    return out;
+    return store.getPaths(storeKey);
   }
 
   /**
