@@ -1,6 +1,4 @@
-import axios from 'axios';
 import {
-  registerFont,
   loadHarfBuzz,
   createFontLoader,
   createDocSdfExtractor,
@@ -10,6 +8,7 @@ import {
   attachSdfReBakeObserver,
   attachSubsetLoadObserver,
   attachFontLoadObserver,
+  registerFont,
   type CachedFontEntry,
   type FontLoader,
   type FontManifest,
@@ -19,73 +18,13 @@ import type { WorkspacePage } from '@repo/workspace';
 import { FONT_LIST } from './fontList';
 import { buildFontManifest } from './fontManifest';
 import { BUILTIN_CJK_FALLBACK_MANIFEST } from './cjkFallbackManifest';
-import { bootstrapMsdfFonts } from './bootstrapMsdfFonts';
+import { bootstrapInterFromTtf } from './bootstrapInterFromTtf';
 import { initSdfPrewarmHost, setSdfDocExtractor, getSdfPrewarm } from './sdfPrewarmHost';
-
-// Vite `?url` imports turn the bundled binary into a fetchable URL the browser
-// can `fetch().arrayBuffer()`. The TTFs ship under `apps/web/src/assets/
-// fonts/` so the binaries travel with the app and dev/prod both work without
-// touching `public/`.
-//
-// We bundle TWO variable-font binaries — the upright `InterVariable.ttf` and
-// the slanted `InterVariable-Italic.ttf`. Both expose a `wght` (weight) axis
-// so a single TTF covers every numeric weight (100-900); the rasterizer
-// applies `Font.setVariations({ wght })` per call to instance the requested
-// weight at rasterization time.
-import interVariableUrl from '@/assets/fonts/InterVariable.ttf?url';
-import interVariableItalicUrl from '@/assets/fonts/InterVariable-Italic.ttf?url';
-
-interface FontEntry {
-  family: string;
-  weight: number;
-  italic: boolean;
-  url: string;
-  /**
-   * Variation axes stamped on this registration. Static MSDF Regular + Bold
-   * skip the SDF worker (covered by bundled .fnt atlases), so their axes
-   * are unused at bake time — left empty.
-   *
-   * Italic + bold-italic register a SECOND tuple sharing the same TTF buffer
-   * but at a different `wght` axis so the SDF worker bakes the correct
-   * weight from the same variable-font binary. Without per-slot axes,
-   * `(Inter, 700, italic)` would bake at wght=400 (the TTF's default) and
-   * Bold-italic would visually render as Regular-italic.
-   */
-  axes?: Record<string, number>;
-}
-
-// Bundle strategy: Regular + Bold ship as STATIC MSDF (.fnt + .png atlases
-// pre-baked at build time, instant first paint). Italic + bold-italic are
-// LAZY — we register their Skia typefaces here (so layout measurement
-// works) but skip the static .fnt. The SDF prewarm fires on each
-// registration and bakes a dynamic MSDF atlas from the variable TTF; the
-// per-slot `axes` value drives the worker's `setVariations({ wght })` so
-// each weight bakes correctly from one shared buffer.
-//
-// First-paint cost of italic content: ~200-500ms FOUT until the dynamic
-// bake lands. Mitigated by TextShape's cold-start "any-MSDF-of-family"
-// fallback rule — italic text shows the upright atlas during the swap
-// window instead of going invisible. Cumulative GPU savings vs bundling
-// all 4 atlases statically: ~32MB (the two italic 2048×2048 RGBA8 pages).
-const FONTS: readonly FontEntry[] = [
-  // Regular — static MSDF in apps/web/src/assets/fonts/msdf/Inter-Regular.fnt
-  // covers fill rendering; Skia typeface here drives layout measurement.
-  { family: 'Inter', weight: 400, italic: false, url: interVariableUrl },
-  // Italic — NO static MSDF. SDF prewarm bakes dynamically from the same
-  // variable TTF at wght=400.
-  { family: 'Inter', weight: 400, italic: true, url: interVariableItalicUrl, axes: { wght: 400 } },
-  // Bold-italic — second registration of the SAME italic variable TTF
-  // buffer at the 700 slot, with `axes: { wght: 700 }` so the SDF worker
-  // bakes the Bold cut from it. Without this slot, Bold-italic text would
-  // fall back to the (400, italic) atlas via `getNearestRegistered`'s
-  // weight walk and visually render as Regular-italic.
-  { family: 'Inter', weight: 700, italic: true, url: interVariableItalicUrl, axes: { wght: 700 } },
-];
 
 let bootstrapped: Promise<void> | null = null;
 
 /**
- * Fetch + register the bundled CanvasKit-rasterized fonts.
+ * Fetch + register the bundled font binaries.
  *
  * Idempotent while pending — concurrent callers share the same in-flight
  * promise so the binaries are fetched and registered exactly once per
@@ -94,8 +33,7 @@ let bootstrapped: Promise<void> | null = null;
  * rejected promise. Must resolve before any text node tries to paint; the
  * engine's first `TextShape.recompute()` calls `getNearestRegistered(...)`
  * which RETURNS NULL when the registry has no entry — the run renders
- * blank, the atlas service's onFontLoaded callback marks the engine dirty
- * once the binary lands, and the next recompute picks up the face.
+ * blank, and the SDF prewarm marks the engine dirty once the bake lands.
  *
  * With variable fonts, one TTF per slant covers the full weight range. The
  * rasterizer instantiates the requested weight via `Font.setVariations({
@@ -107,6 +45,13 @@ let bootstrapped: Promise<void> | null = null;
  * harfbuzzjs only initialises inside the first `registerFont` (which awaits
  * `loadHarfBuzz` internally) AFTER the first font arrives — serializing
  * the two steps on workspace open.
+ *
+ * Inter is bootstrapped through `bootstrapInterFromTtf` — a single
+ * unified pipeline (same as every other dynamic font). The static MSDF
+ * `.fnt` path is gone; every font is baked at runtime by the SDF worker
+ * through `msdfgen-wasm`, and the existing `sdfPrewarm` /
+ * `sdfReBakeObserver` flow picks up Inter on `onFontRegistered` just like
+ * Roboto, Montserrat, etc.
  */
 export function bootstrapCanvasKitFonts(): Promise<void> {
   if (bootstrapped) return bootstrapped;
@@ -115,60 +60,21 @@ export function bootstrapCanvasKitFonts(): Promise<void> {
     // `loadHarfBuzz` is idempotent — the `registerFont` calls below share
     // this same in-flight promise instead of starting a fresh init.
     const ckPromise = loadHarfBuzz();
-    // Fire MSDF font load in parallel with WASM + bundled CanvasKit fonts.
-    // Failure is non-fatal — surfaced via the warning below; dynamic SDF
-    // will still cover Inter via the worker bake path.
-    const msdfPromise = bootstrapMsdfFonts().catch((err) => {
-      console.warn('[bootstrap] MSDF font load failed:', err);
-    });
     // Spin up SDF prewarm. The per-doc glyph extractor is installed
     // separately by `bootstrapDocumentFonts` (via `setSdfDocExtractor`) so
     // the host can be initialised before any doc has opened — the prewarm
     // bridge no-ops until an extractor lands.
     initSdfPrewarmHost();
     try {
-      // Static MSDF must land BEFORE `registerFont` fires for the bundled
-      // Inter TTFs — `registerFont` triggers `onFontRegistered`, which runs
-      // the per-doc SDF prewarm extractor. The extractor's guard
-      // `if (hasMsdfFont(...)) return new Set()` only kicks if the static
-      // entry is already in the registry. Without this serialisation the
-      // dynamic SDF worker re-rasterises Inter from the TTF and overwrites
-      // the bundled atlas in the registry (visible as repeated PixiJS
-      // `[Cache] already has key: Inter-400-normal-MSDF-bitmap` warnings).
-      // MSDF fetches (4 small .fnt + .png pairs) parallel-fetch with the
-      // WASM and TTFs above, so this await typically adds zero wall-clock
-      // time — it just enforces the ordering at the registration step.
-      await msdfPromise;
-      // Routes through axios (the project's standard HTTP client) so non-2xx
-      // responses throw automatically with a structured error — matches the
-      // renderer's `DEFAULT_FETCHER` shape. Without this, a 404/500 would
-      // return HTML error-page bytes that Skia hands to `MakeTypefaceFromData`,
-      // surfacing as a cryptic "returned null" error instead of the actual
-      // HTTP status. Axios's `arraybuffer` responseType bypasses JSON parsing
-      // so the TTF bytes round-trip cleanly.
-      await Promise.all(
-        FONTS.map(async (f) => {
-          try {
-            const res = await axios.get<ArrayBuffer>(f.url, { responseType: 'arraybuffer' });
-            await registerFont(f.family, res.data, {
-              weight: f.weight,
-              italic: f.italic,
-              axes: f.axes,
-            });
-          } catch (err) {
-            // Surface URL + status when present (axios attaches `response`
-            // on non-2xx); the message is what shows in the console + any
-            // future telemetry sink.
-            const status = (err as { response?: { status?: number } }).response?.status;
-            const detail = status !== undefined ? ` — HTTP ${status}` : '';
-            throw new Error(`Bundled font fetch failed: ${f.url}${detail}`, { cause: err });
-          }
-        }),
-      );
-      // Belt-and-braces: ensure CanvasKit is fully ready before we resolve.
-      // `registerFont` already awaits it internally, but if FONTS is ever
-      // empty (or a future caller observes `bootstrapped` resolution to gate
-      // CK-dependent work), this guarantees the WASM is live.
+      // Register Inter (all 4 weight/italic slots) from bundled TTFs.
+      // This fires `onFontRegistered` for each slot, which kicks the SDF
+      // prewarm bake pipeline — identical flow to every other dynamic
+      // font registration.
+      await bootstrapInterFromTtf();
+      // Belt-and-braces: ensure harfbuzzjs is fully ready before we
+      // resolve. `registerFont` already awaits it internally, but if a
+      // future caller observes `bootstrapped` resolution to gate
+      // HB-dependent work, this guarantees the WASM is live.
       await ckPromise;
     } catch (err) {
       // Reset so a subsequent call can retry — without this, a transient
@@ -269,22 +175,6 @@ export async function bootstrapDocumentFonts(
   // which path mounts first. `initSdfPrewarmHost` is idempotent, so the
   // CanvasRoot mount path stays a safe no-op.
   initSdfPrewarmHost();
-
-  // Await static MSDF registration BEFORE installing the doc extractor.
-  // Without this serialization, a race occurs between `bootstrapCanvasKitFonts`
-  // (which loads static Inter MSDF) and `bootstrapDocumentFonts` (running on
-  // the workspace boot path in parallel): if the extractor is installed and
-  // `ensureFontLoaded('Inter')` fires `onFontRegistered` BEFORE static MSDF
-  // registers, the extractor sees `isStaticMsdfFont('Inter', 400, false)
-  // === false`, the dynamic SDF worker bakes Inter from the TTF, and
-  // `buildDynamicBitmapFont` OVERWRITES the static MSDF registry slot. End
-  // result: the high-quality bundled atlas is replaced by a runtime-baked
-  // one whose `chars` dict only covers the doc's current codepoints.
-  // `bootstrapMsdfFonts` is idempotent so this is a no-op once it has
-  // resolved on a prior call.
-  await bootstrapMsdfFonts().catch((err) => {
-    console.warn('[bootstrapDocumentFonts] MSDF font bootstrap failed (continuing):', err);
-  });
 
   // Install the per-doc glyph extractor BEFORE any font binary can land —
   // dynamic font loads (FontPicker hover, ensureFontLoaded) fire
