@@ -30,6 +30,10 @@ vi.mock('../../../../src/shapes/text/canvaskit/fontRegistry', () => ({
   getRegistered: (family: string, _weight: number, _italic: boolean) => {
     return registeredFamilies.get(family) ?? null;
   },
+  getRegisteredAllSubsets: (family: string, _weight: number, _italic: boolean) => {
+    const entry = registeredFamilies.get(family);
+    return entry ? [entry] : [];
+  },
   getCoveringSystemFallback: (codepoint: number) => {
     // Simulate CJK fallback: codepoints 0x3000-0x9FFF route to Noto Sans JP.
     if (codepoint >= 0x3000 && codepoint <= 0x9fff) {
