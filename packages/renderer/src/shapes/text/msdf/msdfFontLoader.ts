@@ -7,8 +7,41 @@
  * CSS triple, and the renderer routes the loaded BitmapFont into the local
  * msdfFontRegistry so TextShape.buildSprites can dispatch per run.
  */
-import { Assets } from 'pixi.js';
+import { Assets, type BitmapFont } from 'pixi.js';
 import { registerMsdfFont } from './msdfFontRegistry';
+
+/**
+ * Normalize an msdf-bmfont-xml-baked BitmapFont to the dynamic SDF worker's
+ * yOffset convention. PixiJS BitmapTextPipe renders glyphs at
+ * `bt.y + (font.baseLineOffset + char.yOffset) * scale`. Two encodings exist:
+ *
+ *   - msdf-bmfont-xml (.fnt): `char.yOffset = cell_top_from_line_top` (raw)
+ *   - sdfWorker.ts (dynamic): `char.yOffset = cell_top_from_line_top - baseLineOffset`
+ *     (pre-compensated so PixiJS's +baseLineOffset cancels out)
+ *
+ * If we don't normalize, dynamic fonts render glyphs at `lineTop + intended`
+ * but static .fnt-loaded fonts render `baseLineOffset*scale` LOWER on screen
+ * (lineTop + baseLineOffset + intended). At 32px Inter that's ~7.5px — visibly
+ * shifts Inter text down, makes underlines appear to cut through glyph middles
+ * (because the underline math anchors to lineTopY, not to glyph cells).
+ *
+ * Normalize by mutating each char's yOffset in place. Idempotent guard via a
+ * symbol so accidental double-load doesn't double-shift.
+ */
+const NORMALIZED = Symbol.for('@repo/renderer/msdfFontLoader/normalized');
+function normalizeStaticFontYOffsets(font: BitmapFont): void {
+  const tagged = font as unknown as Record<symbol, boolean>;
+  if (tagged[NORMALIZED]) return;
+  const baseLineOffset = font.baseLineOffset;
+  if (baseLineOffset === 0) {
+    tagged[NORMALIZED] = true;
+    return;
+  }
+  for (const key in font.chars) {
+    font.chars[key]!.yOffset -= baseLineOffset;
+  }
+  tagged[NORMALIZED] = true;
+}
 
 export interface LoadMsdfFontOptions {
   /** Fetchable URL (typically a Vite `?url` import of the bundled .fnt). */
@@ -30,6 +63,7 @@ export interface LoadMsdfFontOptions {
  */
 export async function loadMsdfFontFromUrl(opts: LoadMsdfFontOptions): Promise<void> {
   const font = await Assets.load(opts.url);
+  normalizeStaticFontYOffsets(font);
   registerMsdfFont({
     family: opts.family,
     weight: opts.weight,
