@@ -107,8 +107,8 @@ export {
   type SdfFontKey,
 } from './shapes/text/sdf/sdfBitmapFontStore';
 export { attachSdfReBakeObserver } from './shapes/text/sdf/sdfReBakeObserver';
-export { onFontRegistered } from './shapes/text/canvaskit/fontRegistry';
-export type { RegisteredFont } from './shapes/text/canvaskit/fontRegistry';
+export { onFontRegistered } from './shapes/text/harfbuzzjs/fontRegistry';
+export type { RegisteredFont } from './shapes/text/harfbuzzjs/fontRegistry';
 // CSS font-family string helper — quotes the family + appends the same
 // Inter / sans-serif fallback chain `buildCanvasFontString` uses. Surface
 // from the barrel so apps that set fontFamily on DOM elements (PM
@@ -123,7 +123,7 @@ export { fontFamilyWithFallback } from './shapes/text/fontString';
 export {
   registerFont,
   type RegisterFontOptions,
-} from './shapes/text/canvaskit/fontRegistry';
+} from './shapes/text/harfbuzzjs/fontRegistry';
 
 // Lazy font catalog + loader + document pre-scan. Apps/web composes these
 // at workspace boot — the manifest is host-supplied (Google Fonts subset,
@@ -151,13 +151,12 @@ export { attachFontLoadObserver } from './shapes/text/fonts/fontLoadObserver';
 export { createDocSdfExtractor } from './shapes/text/sdf/createDocSdfExtractor';
 
 /**
- * Eagerly start fetching the CanvasKit WASM. Apps that know they'll render
- * text should call this at workspace mount to overlap the ~500ms-2s WASM
- * fetch with font fetches + initial render — without it, CanvasKit only
- * starts loading inside the first `registerFont`, serializing the two
- * downloads.
+ * Eagerly start loading harfbuzzjs. Apps that know they'll render text
+ * should call this at workspace mount to overlap module init with font
+ * fetches + initial render — without it, harfbuzzjs only initializes
+ * inside the first `registerFont`, serializing the two steps.
  */
-export { loadCanvasKit as preloadCanvasKit } from './shapes/text/canvaskit/loader';
+export { loadHarfBuzz, getHarfBuzz } from './shapes/text/harfbuzzjs/loader';
 export { LineShape } from './shapes/LineShape';
 export { ArrowShape } from './shapes/ArrowShape';
 export { ImageShape } from './shapes/ImageShape';
