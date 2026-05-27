@@ -1,8 +1,23 @@
-import { describe, it, expect, vi } from 'vitest';
-import { createSdfBitmapFontStore } from '../../../../src/shapes/text/sdf/sdfBitmapFontStore';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import {
+  createSdfBitmapFontStore,
+  DEFAULT_MAX_FONT_ENTRIES,
+  DESTROY_AFTER_REPLACE_MS,
+} from '../../../../src/shapes/text/sdf/sdfBitmapFontStore';
 import type { BitmapFont } from 'pixi.js';
 
 describe('sdfBitmapFontStore', () => {
+  // Eviction + replace destroys are deferred via setTimeout so live
+  // BitmapText sprites can swap their references before GPU pages get
+  // released. Fake timers let us assert both halves of the contract
+  // (NOT-yet-destroyed before the window, destroyed after).
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
   it('stores and retrieves a BitmapFont by (fontHash, weight, italic, axesKey) key', () => {
     const store = createSdfBitmapFontStore({ maxEntries: 4 });
     const fakeFont: any = { destroy: vi.fn() };
@@ -13,7 +28,7 @@ describe('sdfBitmapFontStore', () => {
     const store = createSdfBitmapFontStore({ maxEntries: 4 });
     expect(store.get({ fontHash: 'xxx', weight: 400, italic: false, axesKey: '' })).toBeNull();
   });
-  it('LRU evicts the oldest entry when maxEntries reached, calling destroy on it', () => {
+  it('LRU evicts the oldest entry when maxEntries reached, deferring destroy on it', () => {
     const store = createSdfBitmapFontStore({ maxEntries: 2 });
     const a: any = { destroy: vi.fn() };
     const b: any = { destroy: vi.fn() };
@@ -21,7 +36,11 @@ describe('sdfBitmapFontStore', () => {
     store.set({ fontHash: 'a', weight: 400, italic: false, axesKey: '' }, a);
     store.set({ fontHash: 'b', weight: 400, italic: false, axesKey: '' }, b);
     store.set({ fontHash: 'c', weight: 400, italic: false, axesKey: '' }, c);
-    expect(a.destroy).toHaveBeenCalled();
+    // Evicted but not destroyed yet — live sprites might still reference it.
+    expect(a.destroy).not.toHaveBeenCalled();
+    // After the swap window, the destroy fires.
+    vi.advanceTimersByTime(DESTROY_AFTER_REPLACE_MS);
+    expect(a.destroy).toHaveBeenCalledTimes(1);
     expect(b.destroy).not.toHaveBeenCalled();
     expect(c.destroy).not.toHaveBeenCalled();
   });
@@ -34,8 +53,26 @@ describe('sdfBitmapFontStore', () => {
     store.set({ fontHash: 'b', weight: 400, italic: false, axesKey: '' }, b);
     store.get({ fontHash: 'a', weight: 400, italic: false, axesKey: '' });  // promote a
     store.set({ fontHash: 'c', weight: 400, italic: false, axesKey: '' }, c);  // should evict b, not a
+    vi.advanceTimersByTime(DESTROY_AFTER_REPLACE_MS);
     expect(b.destroy).toHaveBeenCalled();
     expect(a.destroy).not.toHaveBeenCalled();
+  });
+  it('set replacing a font defers destroy of the old font (re-bake leak fix)', () => {
+    const store = createSdfBitmapFontStore();
+    const oldFont: any = { destroy: vi.fn() };
+    const newFont: any = { destroy: vi.fn() };
+    const key = { fontHash: 'roboto', weight: 400, italic: false, axesKey: '' };
+    store.set(key, oldFont);
+    store.set(key, newFont);
+    // Old font NOT destroyed yet — sprites may still reference it.
+    expect(oldFont.destroy).not.toHaveBeenCalled();
+    // After the window, the old font's GPU page is released.
+    vi.advanceTimersByTime(DESTROY_AFTER_REPLACE_MS);
+    expect(oldFont.destroy).toHaveBeenCalledTimes(1);
+    expect(newFont.destroy).not.toHaveBeenCalled();
+  });
+  it('default LRU cap matches the documented GPU budget (8 × 16MB = 128MB)', () => {
+    expect(DEFAULT_MAX_FONT_ENTRIES).toBe(8);
   });
 });
 
@@ -61,17 +98,24 @@ describe('sdfBitmapFontStore - path support', () => {
   });
 
   it('keeps font and paths coupled - eviction drops both atomically', () => {
-    const store = createSdfBitmapFontStore({ maxEntries: 1 });
-    const fontA = fakeFont();
-    const fontB = fakeFont();
-    store.set(key1, fontA);
-    store.setPaths(key1, new Map([[65, 'A']]));
-    // Insert a SECOND font - must evict key1 (font + paths).
-    store.set(key2, fontB);
-    expect(store.get(key1)).toBeNull();
-    expect(store.getPaths(key1)).toBeNull();
-    expect(store.get(key2)).toBe(fontB);
-    expect(fontA.destroy).toHaveBeenCalledTimes(1);
+    vi.useFakeTimers();
+    try {
+      const store = createSdfBitmapFontStore({ maxEntries: 1 });
+      const fontA = fakeFont();
+      const fontB = fakeFont();
+      store.set(key1, fontA);
+      store.setPaths(key1, new Map([[65, 'A']]));
+      // Insert a SECOND font - must evict key1 (font + paths).
+      store.set(key2, fontB);
+      expect(store.get(key1)).toBeNull();
+      expect(store.getPaths(key1)).toBeNull();
+      expect(store.get(key2)).toBe(fontB);
+      // Destroy is deferred via setTimeout — advance time to flush.
+      vi.advanceTimersByTime(DESTROY_AFTER_REPLACE_MS);
+      expect(fontA.destroy).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('setPaths can be called BEFORE set (paths land for a key that hasnt had its font registered yet)', () => {

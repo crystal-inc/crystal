@@ -1,7 +1,11 @@
 import { BitmapFont, BufferImageSource, Cache, Texture } from 'pixi.js';
 import { registerMsdfFont } from '../msdf';
 import type { SdfGlyphMetrics } from './workerMessages';
-import type { SdfBitmapFontStore, SdfFontKey } from './sdfBitmapFontStore';
+import {
+  DESTROY_AFTER_REPLACE_MS,
+  type SdfBitmapFontStore,
+  type SdfFontKey,
+} from './sdfBitmapFontStore';
 
 // Convention from sdfPrewarm: `${family}-${weight}-${normal|italic}-MSDF`.
 // E.g. 'Roboto-700-italic-MSDF' → family='Roboto', weight=700, italic=true.
@@ -211,24 +215,37 @@ export function buildDynamicBitmapFont(input: BuildDynamicBitmapFontInput): Buil
     textures: [texture],
   });
 
-  // Re-bake support: if a BitmapFont under this key was previously
-  // installed (initial bake landed, then new codepoints showed up via
-  // text edit or newly-fetched subset binary triggered a re-bake), drop
-  // the cache entry BEFORE `Cache.set` so PixiJS's "already has key"
-  // warning doesn't fire. We deliberately DO NOT call `prior.destroy()`
-  // — `BitmapFont.destroy()` destroys the underlying page textures, and
-  // any BitmapText sprites still on the scene that reference those
-  // textures would paint as fully-transparent (zero-alpha sampling)
-  // until the next TextShape.buildSprites pass replaces them. Letting
-  // the old BitmapFont float means it lives until GC; the GPU pages
-  // (~16 MB RGBA8) stay resident briefly but consistent rendering is
-  // worth the leak. A proper teardown belongs in TextShape's
-  // `clearSprites` path once we add a per-font reference count.
+  // Re-bake support: when a new codepoint shows up or a lazy subset lands,
+  // the worker bakes a fresh font and we install it under the SAME cache
+  // key. The OLD font is replaced atomically in PixiJS's Cache, but live
+  // BitmapText sprites still reference it for one or two frames (until
+  // TextShape's onMsdfRegistered → dirty → recompute swaps them). Calling
+  // `destroy()` immediately would yank the old font's page textures out
+  // from under those sprites, painting them transparent for a frame.
+  //
+  // Defer: schedule the old font's destroy after a short window
+  // (`DESTROY_AFTER_REPLACE_MS`), long enough for every TextShape that
+  // was using it to have run its recompute via the registry listener. By
+  // the time the timer fires, no live sprite references the old font and
+  // the destroy releases the 16MB GPU atlas. Without this, every re-bake
+  // leaked one atlas page until tab close.
   const cacheKey = `${input.fontFamily}-bitmap`;
-  if (Cache.has(cacheKey)) {
+  const oldFont = Cache.has(cacheKey) ? (Cache.get(cacheKey) as BitmapFont | undefined) : undefined;
+  if (oldFont) {
     Cache.remove(cacheKey);
   }
   Cache.set(cacheKey, font);
+  if (oldFont && oldFont !== font) {
+    setTimeout(() => {
+      try {
+        oldFont.destroy();
+      } catch {
+        // Already destroyed by another path (sdfBitmapFontStore.set's
+        // deferred destroy fires on the same font when the store is
+        // wired; whichever timer lands first wins, the loser swallows).
+      }
+    }, DESTROY_AFTER_REPLACE_MS);
+  }
   registerMsdfFont({
     family: deriveCssFamily(input.fontFamily),
     weight: deriveCssWeight(input.fontFamily),
