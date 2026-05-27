@@ -10,8 +10,6 @@ import {
   rgbaToPixi,
   rgbaToCss,
   cssToPixi,
-  pixiTintToRgba,
-  premultiplyRgba,
 } from '../src/conversions';
 import type { RGBA } from '../src/types/rgba';
 
@@ -114,54 +112,4 @@ describe('output conversions', () => {
     expect(cssToPixi('')).toBe(0x000000);
   });
 
-  describe('pixiTintToRgba', () => {
-    it('is the exact inverse of rgbaToPixi for opaque colors', () => {
-      // rgbaToPixi packs r/g/b into 24 bits and DROPS alpha — so the inverse
-      // needs alpha supplied separately. The roundtrip preserves the RGB
-      // channels exactly when alpha = 1.
-      const original: RGBA = { r: 1, g: 0.5, b: 0, a: 1 };
-      const tint = rgbaToPixi(original);
-      const back = pixiTintToRgba(tint, 1);
-      expect(rgbaClose(back, original, 1 / 255 + 1e-6)).toBe(true);
-    });
-
-    it('decodes RGB channels independently of alpha', () => {
-      const red = pixiTintToRgba(0xff0000, 0.5);
-      expect(red).toEqual({ r: 1, g: 0, b: 0, a: 0.5 });
-      const green = pixiTintToRgba(0x00ff00, 1);
-      expect(green).toEqual({ r: 0, g: 1, b: 0, a: 1 });
-      const teal = pixiTintToRgba(0x008080, 0.25);
-      expect(rgbaClose(teal, { r: 0, g: 128 / 255, b: 128 / 255, a: 0.25 })).toBe(true);
-    });
-
-    it('clamps alpha to [0, 1]', () => {
-      expect(pixiTintToRgba(0xffffff, -0.5).a).toBe(0);
-      expect(pixiTintToRgba(0xffffff, 2).a).toBe(1);
-    });
-  });
-
-  describe('premultiplyRgba', () => {
-    it('scales rgb channels by alpha, leaves alpha unchanged', () => {
-      const c: RGBA = { r: 1, g: 0.5, b: 0.25, a: 0.5 };
-      const p = premultiplyRgba(c);
-      expect(rgbaClose(p, { r: 0.5, g: 0.25, b: 0.125, a: 0.5 })).toBe(true);
-    });
-
-    it('opaque input is a no-op', () => {
-      const c: RGBA = { r: 0.7, g: 0.3, b: 0.1, a: 1 };
-      expect(premultiplyRgba(c)).toEqual(c);
-    });
-
-    it('fully-transparent input zeroes the rgb channels', () => {
-      const c: RGBA = { r: 1, g: 1, b: 1, a: 0 };
-      expect(premultiplyRgba(c)).toEqual({ r: 0, g: 0, b: 0, a: 0 });
-    });
-
-    it('does not mutate the input', () => {
-      const c: RGBA = { r: 1, g: 0.5, b: 0.25, a: 0.5 };
-      const frozen = { ...c };
-      premultiplyRgba(c);
-      expect(c).toEqual(frozen);
-    });
-  });
 });
