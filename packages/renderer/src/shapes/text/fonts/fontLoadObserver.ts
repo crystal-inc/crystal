@@ -43,7 +43,7 @@
 import type { BaseNode } from '@repo/engine/nodes';
 import { hasComponent } from '@repo/engine/nodes';
 import { getRegistered } from '../canvaskit/fontRegistry';
-import { hasMsdfFont } from '../msdf';
+import { hasMsdfFont, findNearestMsdfInFamily } from '../msdf';
 import { scanDocFonts, type UsedFont } from './scanDocFonts';
 import type { FontLoader } from './fontLoader';
 
@@ -86,11 +86,23 @@ export function attachFontLoadObserver(
   const probe = (): void => {
     const tuples = scanDocFonts(scene);
     for (const font of tuples) {
-      // Static MSDF families (bundled Inter) are always available — skip.
+      // Exact tuple already has an MSDF (static .fnt or dynamic bake
+      // committed) — nothing to load.
       if (hasMsdfFont(font.family, font.weight, font.italic)) continue;
-      // Already-registered families: the existing pipeline will catch
-      // whatever needs catching (subset load, re-bake). No new
-      // ensureFontLoaded needed.
+      // ANY variant of this family already has MSDF — the family was
+      // bootstrapped, the exact tuple just hasn't finished baking yet.
+      // Examples: bundled Inter Regular is static MSDF, so Inter italic +
+      // bold-italic queries see no exact tuple match but the family is
+      // recognised; the dynamic SDF prewarm is already in flight (kicked
+      // off by `bootstrapCanvasKitFonts` registering the italic variable
+      // TTFs). Firing `ensureFontLoaded` here would either no-op (the
+      // loader's in-flight coalesce) OR — worse — race against the
+      // bundled bootstrap and double-register from fontsource. Skip.
+      if (findNearestMsdfInFamily(font.family, font.weight, font.italic)) continue;
+      // No MSDF anywhere for the family, but the Skia typeface IS already
+      // registered (e.g. picker-loaded font whose bake hasn't completed).
+      // The SDF prewarm bridge is already wired against that registration —
+      // skip to avoid double-firing the loader.
       if (getRegistered(font.family, font.weight, font.italic)) continue;
       const key = tupleKey(font);
       if (attempted.has(key)) continue;
