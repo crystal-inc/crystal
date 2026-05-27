@@ -96,13 +96,18 @@ export function createSdfPrewarm(opts: CreateSdfPrewarmOpts): SdfPrewarm {
             const response = await opts.workerHost.generate({
               fontBuffer: typefaceEntry.buffer.slice(0), // copy — worker will transfer
               glyphIds,
+              // Codepoints parallel to glyphIds — Phase 4 worker bakes via
+              // msdfgen-wasm which takes Unicode codepoints (FreeType
+              // resolves the cmap internally), not font-specific glyph IDs.
+              codepoints,
               // Forward whatever axes the bootstrap stamped on this slot.
-              // Empty `{}` for static / single-weight binaries (worker bakes
-              // at the font's default wght); per-(family, weight, italic)
-              // pairs that share one variable-TTF buffer carry their own
-              // axis vector — e.g. (Inter, 700, italic) registered with the
-              // same bundled InterVariable-Italic.ttf as (Inter, 400, italic)
-              // but with `{ wght: 700 }` so the worker bakes the Bold cut.
+              // Empty `{}` for static / single-weight binaries; per-(family,
+              // weight, italic) pairs that share one variable-TTF buffer
+              // carry their own axis vector. msdfgen-wasm does NOT yet honor
+              // axes (it bakes at the font's default configuration); the
+              // field is preserved here so callers can still identify each
+              // tuple's source TTF and so axis-aware bakers can plug in
+              // later without re-threading the pipeline.
               axes: typefaceEntry.defaultAxes ?? {},
               sdfSize: opts.sdfSize,
               pxRange: opts.pxRange,

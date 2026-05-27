@@ -2,6 +2,7 @@ import { describe, it, expectTypeOf } from 'vitest';
 import type {
   SdfFontMetrics,
   SdfGenRequest,
+  SdfInitWasmRequest,
   SdfGenResponse,
   SdfGenError,
   SdfGlyphMetrics,
@@ -16,9 +17,17 @@ describe('SDF worker message types', () => {
       requestId: number;
       fontBuffer: ArrayBuffer;
       glyphIds: readonly number[];
+      codepoints: readonly number[];
       axes: Readonly<Record<string, number>>;
       sdfSize: number;
       pxRange: number;
+    }>();
+  });
+
+  it('SdfInitWasmRequest carries the one-shot WASM bytes', () => {
+    expectTypeOf<SdfInitWasmRequest>().toMatchTypeOf<{
+      type: 'init-wasm';
+      bytes: ArrayBuffer;
     }>();
   });
 
@@ -65,8 +74,8 @@ describe('SDF worker message types', () => {
     }>();
   });
 
-  it('HostToWorker is exactly SdfGenRequest', () => {
-    expectTypeOf<HostToWorker>().toEqualTypeOf<SdfGenRequest>();
+  it('HostToWorker discriminates generate vs init-wasm by type tag', () => {
+    expectTypeOf<HostToWorker>().toEqualTypeOf<SdfGenRequest | SdfInitWasmRequest>();
   });
 
   it('WorkerToHost discriminates response vs error by type tag', () => {
