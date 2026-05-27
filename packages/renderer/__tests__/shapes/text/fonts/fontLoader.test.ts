@@ -1,9 +1,7 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 
-type FakeTypeface = { delete: ReturnType<typeof vi.fn> };
 type FakeFontFace = { family: string; load: ReturnType<typeof vi.fn> };
 
-let makeTypeface: ReturnType<typeof vi.fn>;
 let fontFaceCtor: ReturnType<typeof vi.fn>;
 let documentFontsAdd: ReturnType<typeof vi.fn>;
 let documentFontsDelete: ReturnType<typeof vi.fn>;
@@ -22,14 +20,7 @@ async function importManifest() {
 describe('FontLoader', () => {
   beforeEach(() => {
     vi.resetModules();
-    vi.doUnmock('canvaskit-wasm');
-    vi.doUnmock('canvaskit-wasm/bin/canvaskit.wasm?url');
     vi.doUnmock('../../../../src/shapes/text/fonts/fontPersistence');
-
-    makeTypeface = vi.fn((): FakeTypeface => ({ delete: vi.fn() }));
-    const fakeCanvasKit = { Typeface: { MakeTypefaceFromData: makeTypeface } };
-    vi.doMock('canvaskit-wasm', () => ({ default: vi.fn(async () => fakeCanvasKit) }));
-    vi.doMock('canvaskit-wasm/bin/canvaskit.wasm?url', () => ({ default: '/mock/canvaskit.wasm' }));
 
     // Stub the IDB persistence module — the fontLoader calls into it for
     // every fetch (read-before, write-after). Default mocks make every
