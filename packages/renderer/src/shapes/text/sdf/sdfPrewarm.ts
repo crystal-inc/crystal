@@ -161,6 +161,7 @@ export function createSdfPrewarm(opts: CreateSdfPrewarmOpts): SdfPrewarm {
         fontStore: opts.bitmapFontStore,
         fontStoreKey: opts.bitmapFontStore
           ? {
+              family: entry.family,
               fontHash: entry.hash,
               weight: entry.weight,
               italic: entry.italic,

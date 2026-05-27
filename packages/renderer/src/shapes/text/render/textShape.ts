@@ -650,6 +650,7 @@ export class TextShape extends BaseShape {
     const registered = getRegistered(firstRun.fontFamily, firstRun.fontWeight, italic);
     if (!registered) return null;
     const storeKey = {
+      family: firstRun.fontFamily,
       fontHash: registered.hash,
       weight: firstRun.fontWeight,
       italic,
@@ -791,6 +792,7 @@ export class TextShape extends BaseShape {
     const registered = getRegistered(firstRun.fontFamily, firstRun.fontWeight, italic);
     if (!registered) return FALLBACK_UPEM;
     return store.getUpem({
+      family: firstRun.fontFamily,
       fontHash: registered.hash,
       weight: firstRun.fontWeight,
       italic,

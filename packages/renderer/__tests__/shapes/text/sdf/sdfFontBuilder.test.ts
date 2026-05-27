@@ -252,7 +252,7 @@ describe('buildDynamicBitmapFont — store path support', () => {
 
   it('stores glyph paths in the supplied font store, keyed by codepoint', () => {
     const store = createSdfBitmapFontStore();
-    const key = { fontHash: 'roboto', weight: 400, italic: false, axesKey: '' };
+    const key = { family: 'roboto', fontHash: 'roboto', weight: 400, italic: false, axesKey: '' };
     buildDynamicBitmapFont({
       fontFamily: 'Roboto-MSDF',
       slices: [{
@@ -281,7 +281,7 @@ describe('buildDynamicBitmapFont — store path support', () => {
 
   it('skips empty path strings (whitespace / .notdef) when populating the store', () => {
     const store = createSdfBitmapFontStore();
-    const key = { fontHash: 'roboto', weight: 400, italic: false, axesKey: '' };
+    const key = { family: 'roboto', fontHash: 'roboto', weight: 400, italic: false, axesKey: '' };
     buildDynamicBitmapFont({
       fontFamily: 'Roboto-MSDF',
       slices: [{

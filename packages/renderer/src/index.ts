@@ -70,6 +70,8 @@ export { TextShape } from './shapes/text/render/textShape';
 // (see ./sdf/*) and land in the same registry.
 export {
   registerMsdfFont,
+  unregisterMsdfFont,
+  clearMsdfFontEntry,
   clearMsdfRegistry,
   hasMsdfFont,
   isStaticMsdfFont,
@@ -145,6 +147,7 @@ export {
   type CachedFontEntry,
 } from './shapes/text/fonts/fontPersistence';
 export { attachSubsetLoadObserver } from './shapes/text/fonts/subsetLoadObserver';
+export { attachFontLoadObserver } from './shapes/text/fonts/fontLoadObserver';
 export { createDocSdfExtractor } from './shapes/text/sdf/createDocSdfExtractor';
 
 /**

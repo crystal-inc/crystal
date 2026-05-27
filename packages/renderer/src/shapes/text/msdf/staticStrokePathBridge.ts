@@ -90,6 +90,7 @@ function fontStoreKey(font: RegisteredFont): SdfFontKey {
   // paths — same store, same key shape so the same `getPaths` call resolves
   // both static and dynamic entries through one read path.
   return {
+    family: font.family,
     fontHash: font.hash,
     weight: font.weight,
     italic: font.italic,

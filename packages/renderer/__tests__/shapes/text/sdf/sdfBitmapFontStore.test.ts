@@ -21,21 +21,21 @@ describe('sdfBitmapFontStore', () => {
   it('stores and retrieves a BitmapFont by (fontHash, weight, italic, axesKey) key', () => {
     const store = createSdfBitmapFontStore({ maxEntries: 4 });
     const fakeFont: any = { destroy: vi.fn() };
-    store.set({ fontHash: 'abc', weight: 400, italic: false, axesKey: '' }, fakeFont);
-    expect(store.get({ fontHash: 'abc', weight: 400, italic: false, axesKey: '' })).toBe(fakeFont);
+    store.set({ family: 'roboto', fontHash: 'abc', weight: 400, italic: false, axesKey: '' }, fakeFont);
+    expect(store.get({ family: 'roboto', fontHash: 'abc', weight: 400, italic: false, axesKey: '' })).toBe(fakeFont);
   });
   it('returns null for missing key', () => {
     const store = createSdfBitmapFontStore({ maxEntries: 4 });
-    expect(store.get({ fontHash: 'xxx', weight: 400, italic: false, axesKey: '' })).toBeNull();
+    expect(store.get({ family: 'roboto', fontHash: 'xxx', weight: 400, italic: false, axesKey: '' })).toBeNull();
   });
   it('LRU evicts the oldest entry when maxEntries reached, deferring destroy on it', () => {
     const store = createSdfBitmapFontStore({ maxEntries: 2 });
     const a: any = { destroy: vi.fn() };
     const b: any = { destroy: vi.fn() };
     const c: any = { destroy: vi.fn() };
-    store.set({ fontHash: 'a', weight: 400, italic: false, axesKey: '' }, a);
-    store.set({ fontHash: 'b', weight: 400, italic: false, axesKey: '' }, b);
-    store.set({ fontHash: 'c', weight: 400, italic: false, axesKey: '' }, c);
+    store.set({ family: 'roboto', fontHash: 'a', weight: 400, italic: false, axesKey: '' }, a);
+    store.set({ family: 'roboto', fontHash: 'b', weight: 400, italic: false, axesKey: '' }, b);
+    store.set({ family: 'roboto', fontHash: 'c', weight: 400, italic: false, axesKey: '' }, c);
     // Evicted but not destroyed yet — live sprites might still reference it.
     expect(a.destroy).not.toHaveBeenCalled();
     // After the swap window, the destroy fires.
@@ -49,10 +49,10 @@ describe('sdfBitmapFontStore', () => {
     const a: any = { destroy: vi.fn() };
     const b: any = { destroy: vi.fn() };
     const c: any = { destroy: vi.fn() };
-    store.set({ fontHash: 'a', weight: 400, italic: false, axesKey: '' }, a);
-    store.set({ fontHash: 'b', weight: 400, italic: false, axesKey: '' }, b);
-    store.get({ fontHash: 'a', weight: 400, italic: false, axesKey: '' });  // promote a
-    store.set({ fontHash: 'c', weight: 400, italic: false, axesKey: '' }, c);  // should evict b, not a
+    store.set({ family: 'roboto', fontHash: 'a', weight: 400, italic: false, axesKey: '' }, a);
+    store.set({ family: 'roboto', fontHash: 'b', weight: 400, italic: false, axesKey: '' }, b);
+    store.get({ family: 'roboto', fontHash: 'a', weight: 400, italic: false, axesKey: '' });  // promote a
+    store.set({ family: 'roboto', fontHash: 'c', weight: 400, italic: false, axesKey: '' }, c);  // should evict b, not a
     vi.advanceTimersByTime(DESTROY_AFTER_REPLACE_MS);
     expect(b.destroy).toHaveBeenCalled();
     expect(a.destroy).not.toHaveBeenCalled();
@@ -61,7 +61,7 @@ describe('sdfBitmapFontStore', () => {
     const store = createSdfBitmapFontStore();
     const oldFont: any = { destroy: vi.fn() };
     const newFont: any = { destroy: vi.fn() };
-    const key = { fontHash: 'roboto', weight: 400, italic: false, axesKey: '' };
+    const key = { family: 'roboto', fontHash: 'roboto', weight: 400, italic: false, axesKey: '' };
     store.set(key, oldFont);
     store.set(key, newFont);
     // Old font NOT destroyed yet — sprites may still reference it.
@@ -71,16 +71,31 @@ describe('sdfBitmapFontStore', () => {
     expect(oldFont.destroy).toHaveBeenCalledTimes(1);
     expect(newFont.destroy).not.toHaveBeenCalled();
   });
-  it('default LRU cap matches the documented GPU budget (8 × 16MB = 128MB)', () => {
-    expect(DEFAULT_MAX_FONT_ENTRIES).toBe(8);
+  it('default LRU cap matches the documented GPU budget', () => {
+    // 16 entries × dynamic-page-sized atlases (~1-4MB typical) = ~16-64MB
+    // realistic; the 16MB worst-case-per-atlas yields 256MB ceiling.
+    expect(DEFAULT_MAX_FONT_ENTRIES).toBe(16);
+  });
+
+  it('LRU eviction fires onEvict callback with the evicted key', () => {
+    const evicted: Array<{ family: string; hash: string }> = [];
+    const store = createSdfBitmapFontStore({
+      maxEntries: 1,
+      onEvict: (k) => evicted.push({ family: k.family, hash: k.fontHash }),
+    });
+    const a: any = { destroy: vi.fn() };
+    const b: any = { destroy: vi.fn() };
+    store.set({ family: 'A', fontHash: 'a', weight: 400, italic: false, axesKey: '' }, a);
+    store.set({ family: 'B', fontHash: 'b', weight: 400, italic: false, axesKey: '' }, b);
+    expect(evicted).toEqual([{ family: 'A', hash: 'a' }]);
   });
 });
 
 function fakeFont(): BitmapFont {
   return { destroy: vi.fn() } as unknown as BitmapFont;
 }
-const key1 = { fontHash: 'roboto', weight: 400, italic: false, axesKey: '' };
-const key2 = { fontHash: 'inter', weight: 700, italic: true, axesKey: '' };
+const key1 = { family: 'roboto', fontHash: 'roboto', weight: 400, italic: false, axesKey: '' };
+const key2 = { family: 'roboto', fontHash: 'inter', weight: 700, italic: true, axesKey: '' };
 
 describe('sdfBitmapFontStore - path support', () => {
   it('getPaths returns null for keys without paths', () => {
