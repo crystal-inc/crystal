@@ -129,25 +129,71 @@ export function splitRunsByCoverage(runs: readonly UnwrappedRun[]): UnwrappedRun
       continue;
     }
 
-    // Collect first codepoint of each cluster for batched coverage check.
-    // Boundaries are code-unit offsets; clusters span boundary[i] to
-    // boundary[i+1] (or text.length for the last one).
-    const clusterFirstCps: number[] = [];
-    for (let i = 0; i < boundaries.length; i++) {
-      const cuOffset = boundaries[i]!;
-      const cp = run.text.codePointAt(cuOffset);
-      // codePointAt returns undefined only when offset is out of range,
-      // which can't happen given boundaries[] is derived from text.length.
-      clusterFirstCps.push(cp ?? 0);
+    // Collect codepoints per cluster — ALL of them, not just the first.
+    // A cluster like `n + combining-tilde` falls back to a different font
+    // only if BOTH the base AND the mark are missing from primary — or
+    // either way, CSS Fonts L4 § 5.3 says the cluster must fall back if
+    // primary fails to cover ANY codepoint in it (the mark wouldn't
+    // combine correctly with a base glyph from a different font).
+    interface ClusterCps {
+      startBoundaryIdx: number; // index into boundaries[]
+      codepoints: number[];     // every codepoint in this cluster
+      firstCp: number;          // for fallback resolution (CJK chain etc.)
     }
-    const coverage = checkCodepointsCovered(primary.typeface, clusterFirstCps);
+    const clusters: ClusterCps[] = [];
+    for (let i = 0; i < boundaries.length; i++) {
+      const startCU = boundaries[i]!;
+      const endCU = i + 1 < boundaries.length ? boundaries[i + 1]! : run.text.length;
+      const cps: number[] = [];
+      for (let cu = startCU; cu < endCU; ) {
+        const cp = run.text.codePointAt(cu);
+        if (cp === undefined) {
+          cu += 1;
+          continue;
+        }
+        cps.push(cp);
+        cu += cp > 0xffff ? 2 : 1;
+      }
+      clusters.push({
+        startBoundaryIdx: i,
+        codepoints: cps,
+        firstCp: cps[0] ?? 0,
+      });
+    }
 
-    // If CanvasKit isn't loaded yet — every entry is null — skip the
-    // split entirely. Cold-start path; next recompute after CK loads
-    // re-runs this and produces real splits.
-    if (coverage.every((c) => c === null)) {
+    // Batched coverage query — one call covers EVERY codepoint across
+    // every cluster. We flatten + lookup + un-flatten so the cache fills
+    // in one CK round-trip regardless of cluster count.
+    const flatCps: number[] = [];
+    for (const c of clusters) flatCps.push(...c.codepoints);
+    const flatCoverage = checkCodepointsCovered(primary.typeface, flatCps);
+
+    if (flatCoverage.every((c) => c === null)) {
+      // Cold-start path — CK isn't loaded yet. Pass through unchanged;
+      // next recompute after CK loads will produce real splits.
       out.push(run);
       continue;
+    }
+
+    // Reconstruct per-cluster coverage: cluster is "covered" iff every
+    // codepoint in it is covered (true). `null` (cache miss after the
+    // cold-start branch above — shouldn't happen with batched fill)
+    // treats as covered to avoid spurious splits.
+    const clusterCovered: boolean[] = new Array(clusters.length);
+    {
+      let idx = 0;
+      for (let ci = 0; ci < clusters.length; ci++) {
+        const len = clusters[ci]!.codepoints.length;
+        let allCovered = true;
+        for (let k = 0; k < len; k++) {
+          if (flatCoverage[idx + k] === false) {
+            allCovered = false;
+            break;
+          }
+        }
+        clusterCovered[ci] = allCovered;
+        idx += len;
+      }
     }
 
     // Group consecutive clusters by their resolved font. The font is
@@ -162,11 +208,11 @@ export function splitRunsByCoverage(runs: readonly UnwrappedRun[]): UnwrappedRun
     const groups: Group[] = [];
     let currentFallback: Group['fallback'] = null;
     let groupStart = 0;
-    for (let i = 0; i < boundaries.length; i++) {
-      const covered = coverage[i] !== false; // null or true -> stay on primary
+    for (let i = 0; i < clusters.length; i++) {
+      const covered = clusterCovered[i]!;
       let fallback: Group['fallback'] = null;
       if (!covered) {
-        fallback = resolveFallbackFont(clusterFirstCps[i]!, run.fontWeight, italicBool);
+        fallback = resolveFallbackFont(clusters[i]!.firstCp, run.fontWeight, italicBool);
       }
       // Compare fallback to currentFallback by structural equality. Same
       // family + weight + italic means same group; different (or one null
@@ -186,7 +232,7 @@ export function splitRunsByCoverage(runs: readonly UnwrappedRun[]): UnwrappedRun
     }
     groups.push({
       startBoundaryIdx: groupStart,
-      endBoundaryIdx: boundaries.length,
+      endBoundaryIdx: clusters.length,
       fallback: currentFallback,
     });
 
