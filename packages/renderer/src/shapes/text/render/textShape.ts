@@ -882,24 +882,26 @@ export class TextShape extends BaseShape {
 }
 
 /**
- * Compute the line's canonical baseline y. Uses the first run's font as
- * the anchor — when every run on a line uses the same font (typical
- * case before cross-family fallback), the result is identical to the
- * pre-fallback behavior of "every BitmapText anchored at lineTopY".
- * Only when a line ends up with mixed fonts (fallback in play) does this
- * matter — each run's `computePerFontTopY` will then offset relative to
- * THIS shared baseline so all fonts paint to the same y.
+ * Compute the line's canonical baseline y in absolute coordinates. Uses
+ * the first run's font as the anchor — for single-font lines the result
+ * is identical to the pre-fallback behavior of "every BitmapText anchored
+ * at lineTopY". For mixed-font lines (cross-family fallback), each run's
+ * `computePerFontTopY` shifts bt.y so ITS own baseline lands HERE.
  *
- * Falls back to `lineTopY + lineHeight * 0.8` (the layout's own baseline
- * approximation) when the first font isn't in PIXI's Cache yet. This
- * matches what the layout uses for `line.baseline` and keeps the cold-
- * start path stable.
+ * Distance from line top to baseline = `base` in BMFont terminology, which
+ * PixiJS stores as `font.lineHeight - font.baseLineOffset`. (`baseLineOffset`
+ * is `lineHeight - base`, i.e. descent + linegap; NOT the ascent. Using
+ * baseLineOffset alone here is wrong — that's the bug that pre-fix made
+ * Inter fallback runs sit far below surrounding Lobster glyphs.)
+ *
+ * Falls back to `lineTopY + blockSize * 0.8` when the first font isn't in
+ * PIXI's Cache yet. Matches the layout's own `line.baseline` approximation
+ * and keeps cold-start stable.
  */
 function computeLineBaselineY(
   line: { runs: readonly LayoutRun[]; blockSize: number },
   lineTopY: number,
 ): number {
-  // Duck-typed parameter — we only need `runs[]` and `blockSize`.
   const firstRun = line.runs[0];
   if (firstRun) {
     const italic = firstRun.fontStyle === 'italic';
@@ -907,24 +909,22 @@ function computeLineBaselineY(
     const font = familyName ? lookupBitmapFont(familyName) : null;
     if (font) {
       const scale = firstRun.fontSize / font.baseMeasurementFontSize;
-      return lineTopY + font.baseLineOffset * scale;
+      const baseFromTop = font.lineHeight - font.baseLineOffset;
+      return lineTopY + baseFromTop * scale;
     }
   }
-  // Fall back to the layout's `lineBlockSize * 0.8` baseline rule.
-  // Keeps cold-start sane until the BitmapFont lands in Cache.
   return lineTopY + line.blockSize * 0.8;
 }
 
 /**
- * Shift the run's `bt.y` so the BitmapFont's internal baseline lands at
- * the line's shared baseline (`lineBaselineRefY`). PixiJS will draw
- * glyphs at `bt.y + font.baseLineOffset * scale + glyph.yOffset * scale`,
- * so `bt.y = baseline - baseLineOffset * scale` guarantees the baseline
- * sits at `baseline` regardless of which font this run uses.
+ * Shift the run's `bt.y` so the BitmapFont's baseline lands at the line's
+ * shared baseline (`lineBaselineRefY`). PixiJS positions a font's baseline
+ * at `bt.y + base * scale` where `base = lineHeight - baseLineOffset`, so
+ * `bt.y = baseline - base * scale` guarantees baseline alignment across
+ * different fonts in the same line.
  *
  * Falls back to `defaultLineTopY` (the shared lineTopY value) when the
- * font hasn't landed in Cache yet — keeps the run renderable during
- * cold-start with minor visual misalignment until the bake completes.
+ * font hasn't landed in Cache yet.
  */
 function computePerFontTopY(
   run: LayoutRun,
@@ -940,7 +940,8 @@ function computePerFontTopY(
   const font = lookupBitmapFont(familyName);
   if (!font) return defaultLineTopY;
   const scale = run.fontSize / font.baseMeasurementFontSize;
-  return lineBaselineRefY - font.baseLineOffset * scale;
+  const baseFromTop = font.lineHeight - font.baseLineOffset;
+  return lineBaselineRefY - baseFromTop * scale;
 }
 
 /**
