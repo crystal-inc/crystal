@@ -124,10 +124,14 @@ export function buildDynamicBitmapFont(input: BuildDynamicBitmapFontInput): Buil
   // RGBA8 page; copy each slice's RGB tiles row by row, expanding to RGBA with alpha=255.
   const pageBytes = new Uint8Array(pageWidth * pageHeight * 4);
 
+  // Mirrors PixiJS's `RawCharData` shape — `kerning` is required by the
+  // BitmapFont ctor signature even when empty. We don't emit kerning pairs
+  // from the SDF worker, so every entry gets an empty record.
   const chars: Record<string, {
     id: number; page: number; x: number; y: number;
     width: number; height: number;
     xOffset: number; yOffset: number; xAdvance: number; letter: string;
+    kerning: Record<string, number>;
   }> = {};
 
   // Walking index across ALL slices — assigns each glyph (regardless of
@@ -180,6 +184,7 @@ export function buildDynamicBitmapFont(input: BuildDynamicBitmapFontInput): Buil
         yOffset: m.yOffset,
         xAdvance: m.xAdvance,
         letter: key,
+        kerning: {},
       };
       cellIndex++;
     }
@@ -191,7 +196,7 @@ export function buildDynamicBitmapFont(input: BuildDynamicBitmapFontInput): Buil
     height: pageHeight,
     format: 'rgba8unorm',
   });
-  const texture = new Texture({ source } as any);
+  const texture = new Texture({ source });
 
   const font = new BitmapFont({
     data: {
@@ -202,9 +207,9 @@ export function buildDynamicBitmapFont(input: BuildDynamicBitmapFontInput): Buil
       baseLineOffset: input.baseLineOffset,
       fontFamily: input.fontFamily,
       distanceField: { type: 'msdf', range: input.pxRange },
-    } as any,
+    },
     textures: [texture],
-  } as any);
+  });
 
   // Re-bake support: if a BitmapFont under this key was previously
   // installed (initial bake landed, then new codepoints showed up via

@@ -105,9 +105,15 @@ export function createSdfBitmapFontStore(opts: { maxEntries?: number } = {}): Sd
     set(key, font, upem) {
       const str = keyToStr(key);
       const entry = getOrCreateEntry(str);
-      if (entry.font && entry.font !== font) {
-        entry.font.destroy();
-      }
+      // Replace WITHOUT destroying the prior font. `sdfFontBuilder` does
+      // the same on re-bake — destroying a BitmapFont releases its GPU
+      // page textures, and any live BitmapText sprite still referencing
+      // those pages would paint as fully-transparent (zero-alpha sampling)
+      // until the next TextShape.buildSprites pass swaps the reference.
+      // The old BitmapFont floats until GC; eviction (LRU cap exceeded)
+      // is the ONLY path that calls destroy, and the budgeted cache
+      // (32 entries) caps the worst-case leak. A per-font ref count is
+      // the proper teardown — tracked as a follow-up.
       entry.font = font;
       if (upem !== undefined) entry.upem = upem;
       promote(str);
