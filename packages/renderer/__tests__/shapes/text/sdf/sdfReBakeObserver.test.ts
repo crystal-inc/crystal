@@ -87,24 +87,37 @@ beforeEach(() => {
   hasMsdfMock.mockImplementation(() => false);
 });
 
+// Helper: build a prewarm stub with BOTH paths mocked. Tests opt in to one
+// or the other via mockReturnValue / mockImplementation per case.
+function makePrewarmStub() {
+  return {
+    onFontRegistered: vi.fn(async (_entry: any) => {}),
+    // Default: append SUCCEEDS — tests that want the fallback case opt in
+    // by mocking this to return false.
+    tryAppendNewCodepoints: vi.fn(async (_entry: any, _font: any) => true),
+  };
+}
+
 describe('attachSdfReBakeObserver', () => {
   it('returns an unsubscribe fn that detaches from subscribeAll', () => {
     const scene = makeScene({ textNodeIds: ['n1'] });
-    const prewarm = { onFontRegistered: vi.fn(async () => {}) };
+    const prewarm = makePrewarmStub();
     const off = attachSdfReBakeObserver({ scene: scene as any, prewarm });
     off();
     // After unsubscribe, firing dirty ids must NOT invoke prewarm.
     scene.fire(new Set(['n1']));
     expect(prewarm.onFontRegistered).not.toHaveBeenCalled();
+    expect(prewarm.tryAppendNewCodepoints).not.toHaveBeenCalled();
   });
 
   it('skips when no dirty id corresponds to a text node', () => {
     const scene = makeScene({ textNodeIds: [], nonTextNodeIds: ['r1'] });
     registeredMock.mockReturnValue([fakeFontEntry('Roboto', 400, false)]);
-    const prewarm = { onFontRegistered: vi.fn(async () => {}) };
+    const prewarm = makePrewarmStub();
     attachSdfReBakeObserver({ scene: scene as any, prewarm });
     scene.fire(new Set(['r1']));
     expect(prewarm.onFontRegistered).not.toHaveBeenCalled();
+    expect(prewarm.tryAppendNewCodepoints).not.toHaveBeenCalled();
     // No scan needed when there's no text node touched.
     expect(scanMock).not.toHaveBeenCalled();
   });
@@ -113,10 +126,11 @@ describe('attachSdfReBakeObserver', () => {
     const scene = makeScene({ textNodeIds: ['n1'] });
     registeredMock.mockReturnValue([fakeFontEntry('Inter', 400, false)]);
     hasMsdfMock.mockImplementation((family) => family === 'Inter');
-    const prewarm = { onFontRegistered: vi.fn(async () => {}) };
+    const prewarm = makePrewarmStub();
     attachSdfReBakeObserver({ scene: scene as any, prewarm });
     scene.fire(new Set(['n1']));
     expect(prewarm.onFontRegistered).not.toHaveBeenCalled();
+    expect(prewarm.tryAppendNewCodepoints).not.toHaveBeenCalled();
   });
 
   it('skips re-bake when the BitmapFont already covers all doc codepoints for the tuple', () => {
@@ -128,40 +142,66 @@ describe('attachSdfReBakeObserver', () => {
     Cache.set('Roboto-400-normal-MSDF-bitmap', {
       chars: { H: {}, i: {} },
     } as any);
-    const prewarm = { onFontRegistered: vi.fn(async () => {}) };
+    const prewarm = makePrewarmStub();
     attachSdfReBakeObserver({ scene: scene as any, prewarm });
     scene.fire(new Set(['n1']));
     expect(prewarm.onFontRegistered).not.toHaveBeenCalled();
+    expect(prewarm.tryAppendNewCodepoints).not.toHaveBeenCalled();
   });
 
-  it('triggers re-bake for the missing tuple when a new codepoint appears in the doc', async () => {
+  it('uses incremental append when font exists and a new codepoint appears', async () => {
     const scene = makeScene({ textNodeIds: ['n1'] });
     const entry = fakeFontEntry('Roboto', 400, false);
     registeredMock.mockReturnValue([entry]);
     const tuple = fontTupleKey('Roboto', 400, false);
     // Doc now uses H, i, W (W is new) — chars dict only has H + i.
     scanMock.mockReturnValue(new Map([[tuple, new Set([0x48, 0x69, 0x57])]]));
-    Cache.set('Roboto-400-normal-MSDF-bitmap', {
-      chars: { H: {}, i: {} },
-    } as any);
-    const prewarm = { onFontRegistered: vi.fn(async () => {}) };
+    const existingFont = { chars: { H: {}, i: {} } };
+    Cache.set('Roboto-400-normal-MSDF-bitmap', existingFont as any);
+    const prewarm = makePrewarmStub();
     attachSdfReBakeObserver({ scene: scene as any, prewarm });
     scene.fire(new Set(['n1']));
+    await new Promise((r) => setTimeout(r, 0));
+    // Fast path: incremental append fired once, full rebake did NOT.
+    expect(prewarm.tryAppendNewCodepoints).toHaveBeenCalledTimes(1);
+    expect(prewarm.tryAppendNewCodepoints).toHaveBeenCalledWith(entry, existingFont);
+    expect(prewarm.onFontRegistered).not.toHaveBeenCalled();
+  });
+
+  it('falls back to full rebake when incremental append returns false (atlas overflow)', async () => {
+    const scene = makeScene({ textNodeIds: ['n1'] });
+    const entry = fakeFontEntry('Roboto', 400, false);
+    registeredMock.mockReturnValue([entry]);
+    scanMock.mockReturnValue(
+      new Map([[fontTupleKey('Roboto', 400, false), new Set([0x48, 0x57])]]),
+    );
+    Cache.set('Roboto-400-normal-MSDF-bitmap', { chars: { H: {} } } as any);
+    const prewarm = makePrewarmStub();
+    // Append fails — caller should fall through to full re-bake.
+    prewarm.tryAppendNewCodepoints.mockResolvedValueOnce(false);
+    attachSdfReBakeObserver({ scene: scene as any, prewarm });
+    scene.fire(new Set(['n1']));
+    // Wait for the .then chain to run.
+    await new Promise((r) => setTimeout(r, 0));
+    expect(prewarm.tryAppendNewCodepoints).toHaveBeenCalledTimes(1);
     expect(prewarm.onFontRegistered).toHaveBeenCalledTimes(1);
     expect(prewarm.onFontRegistered).toHaveBeenCalledWith(entry);
   });
 
-  it('triggers re-bake when no BitmapFont yet exists for a registered tuple (first paint after registration)', async () => {
+  it('triggers full re-bake when no BitmapFont yet exists for a registered tuple (first paint after registration)', async () => {
     const scene = makeScene({ textNodeIds: ['n1'] });
     const entry = fakeFontEntry('Roboto', 400, false);
     registeredMock.mockReturnValue([entry]);
     scanMock.mockReturnValue(
       new Map([[fontTupleKey('Roboto', 400, false), new Set([0x48])]]),
     );
-    // No Cache entry for this tuple yet — coversAll() returns false.
-    const prewarm = { onFontRegistered: vi.fn(async () => {}) };
+    // No Cache entry for this tuple yet — coversAll() returns false AND
+    // there's no font to append into, so the observer skips
+    // tryAppendNewCodepoints and goes straight to a full rebake.
+    const prewarm = makePrewarmStub();
     attachSdfReBakeObserver({ scene: scene as any, prewarm });
     scene.fire(new Set(['n1']));
+    expect(prewarm.tryAppendNewCodepoints).not.toHaveBeenCalled();
     expect(prewarm.onFontRegistered).toHaveBeenCalledTimes(1);
   });
 
@@ -176,7 +216,8 @@ describe('attachSdfReBakeObserver', () => {
     const work = new Promise<void>((r) => {
       resolveWork = r;
     });
-    const prewarm = { onFontRegistered: vi.fn(async () => work) };
+    const prewarm = makePrewarmStub();
+    prewarm.onFontRegistered.mockImplementation(async () => work);
     attachSdfReBakeObserver({ scene: scene as any, prewarm });
     // Fire twice without awaiting — second call must NOT trigger a parallel
     // prewarm invocation.
@@ -200,10 +241,11 @@ describe('attachSdfReBakeObserver', () => {
     scanMock.mockReturnValue(
       new Map([[fontTupleKey('Inter', 400, false), new Set([0x41])]]),
     );
-    const prewarm = { onFontRegistered: vi.fn(async () => {}) };
+    const prewarm = makePrewarmStub();
     attachSdfReBakeObserver({ scene: scene as any, prewarm });
     scene.fire(new Set(['n1']));
     expect(prewarm.onFontRegistered).not.toHaveBeenCalled();
+    expect(prewarm.tryAppendNewCodepoints).not.toHaveBeenCalled();
   });
 
   it('swallows prewarm rejections so a single failing tuple does not break sibling re-bakes', async () => {
@@ -218,14 +260,13 @@ describe('attachSdfReBakeObserver', () => {
       ]),
     );
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
-    const prewarm = {
-      onFontRegistered: vi.fn(async (entry: any) => {
-        if (entry.family === 'A') throw new Error('boom');
-      }),
-    };
+    const prewarm = makePrewarmStub();
+    prewarm.onFontRegistered.mockImplementation(async (entry: any) => {
+      if (entry.family === 'A') throw new Error('boom');
+    });
+    // No font in cache → both tuples go through onFontRegistered.
     attachSdfReBakeObserver({ scene: scene as any, prewarm });
     scene.fire(new Set(['n1']));
-    // Both tuples fired despite A throwing.
     expect(prewarm.onFontRegistered).toHaveBeenCalledTimes(2);
     // Wait one microtask for the async rejection to be handled.
     await new Promise((r) => setTimeout(r, 0));

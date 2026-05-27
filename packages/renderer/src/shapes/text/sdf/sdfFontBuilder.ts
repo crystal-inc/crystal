@@ -373,11 +373,16 @@ export function buildDynamicBitmapFont(input: BuildDynamicBitmapFontInput): Buil
     // outlines correctly per font. Otherwise non-2048 fonts (Pacifico,
     // CFF-based fonts) render strokes at the wrong physical size.
     input.fontStore.setPaths(input.fontStoreKey, pathMap, input.upem);
-    // Also commit upem alongside the font itself so a getUpem() call right
-    // after a dynamic bake works whether the caller hits the font slot or
-    // the paths slot first.
-    const existing = input.fontStore.get(input.fontStoreKey);
-    if (existing) input.fontStore.set(input.fontStoreKey, existing, input.upem);
+    // Commit the BitmapFont + allocator state under the same key so the
+    // observer-driven incremental append path can extend this atlas later
+    // without re-baking from scratch. Pass the allocator that produced this
+    // font's layout — feeding a fresh allocator to appendGlyphsToFont would
+    // clobber the existing cells.
+    input.fontStore.set(input.fontStoreKey, font, input.upem, {
+      allocator,
+      pageWidth,
+      pageHeight,
+    });
   }
 
   return { font, texture: textures[0]!, allocator };
@@ -409,7 +414,13 @@ export function appendGlyphsToFont(
   allocator: AtlasPageAllocator,
   slice: BakeSlice,
   pageWidth: number,
-  pageHeight: number,
+  // pageHeight isn't used by the blit math (only pageWidth is needed to
+  // compute row strides), but the allocator already enforces the height
+  // ceiling and callers consistently pass both — keep the symmetry so
+  // future blit changes (e.g. tighter sub-rect uploads) have the height
+  // at hand. Underscore prefix marks the intentional non-use per project
+  // convention.
+  _pageHeight: number,
 ): boolean {
   if (slice.codepoints.length !== slice.glyphIds.length) {
     throw new Error(

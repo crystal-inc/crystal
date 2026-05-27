@@ -1,4 +1,5 @@
 import type { BitmapFont } from 'pixi.js';
+import type { AtlasPageAllocator } from './atlasPageAllocator';
 
 export interface SdfFontKey {
   /**
@@ -15,6 +16,19 @@ export interface SdfFontKey {
   axesKey: string;
 }
 
+/**
+ * Atlas state carried alongside a BitmapFont entry. Lets the observer-driven
+ * incremental append path (`appendGlyphsToFont`) extend an existing font's
+ * atlas without re-baking from scratch. `allocator` holds the row cursor;
+ * `pageWidth` / `pageHeight` match the dimensions the original bake used so
+ * the append blit math lines up.
+ */
+export interface SdfFontAtlasState {
+  allocator: AtlasPageAllocator;
+  pageWidth: number;
+  pageHeight: number;
+}
+
 interface SdfFontEntry {
   font: BitmapFont | null;
   paths: ReadonlyMap<number, string> | null;
@@ -26,11 +40,18 @@ interface SdfFontEntry {
    * font hasn't run).
    */
   upem: number | null;
+  /**
+   * Atlas allocator + page dimensions for incremental append. Null when no
+   * font has been built yet (paths-only entries) or when the entry's
+   * allocator hasn't been committed (legacy callers that didn't pass one
+   * through `set()`).
+   */
+  atlasState: SdfFontAtlasState | null;
 }
 
 export interface SdfBitmapFontStore {
   get(key: SdfFontKey): BitmapFont | null;
-  set(key: SdfFontKey, font: BitmapFont, upem?: number): void;
+  set(key: SdfFontKey, font: BitmapFont, upem?: number, atlasState?: SdfFontAtlasState): void;
   /**
    * Per-font glyph paths (codepoint → SVG path string from HarfBuzz).
    * Populated by the dynamic SDF prewarm at bake time and consumed by the
@@ -45,6 +66,14 @@ export interface SdfBitmapFontStore {
    * the right pixel scale.
    */
   getUpem(key: SdfFontKey): number | null;
+  /**
+   * Atlas state (row-cursor allocator + page dimensions) so the
+   * sdfReBakeObserver can attempt an incremental `appendGlyphsToFont`
+   * instead of triggering a full rebake when a user types a new
+   * codepoint. Returns `null` when no font has been built for this key,
+   * or when the entry was committed without atlas state (legacy path).
+   */
+  getAtlasState(key: SdfFontKey): SdfFontAtlasState | null;
   setPaths(key: SdfFontKey, codepointToPath: ReadonlyMap<number, string>, upem?: number): void;
   destroy(): void;
 }
@@ -193,7 +222,7 @@ export function createSdfBitmapFontStore(opts: CreateSdfBitmapFontStoreOpts = {}
           if (oldest.entry.font) deferDestroy(oldest.entry.font);
         }
       }
-      wrapper = { entry: { font: null, paths: null, upem: null }, key };
+      wrapper = { entry: { font: null, paths: null, upem: null, atlasState: null }, key };
       cache.set(str, wrapper);
     }
     return wrapper.entry;
@@ -212,7 +241,7 @@ export function createSdfBitmapFontStore(opts: CreateSdfBitmapFontStoreOpts = {}
     get(key) {
       return promote(keyToStr(key))?.font ?? null;
     },
-    set(key, font, upem) {
+    set(key, font, upem, atlasState) {
       const str = keyToStr(key);
       const entry = getOrCreateEntry(str, key);
       // Replacement on the SAME key (typical: a re-bake landed). Schedule
@@ -227,6 +256,10 @@ export function createSdfBitmapFontStore(opts: CreateSdfBitmapFontStoreOpts = {}
       }
       entry.font = font;
       if (upem !== undefined) entry.upem = upem;
+      // Only overwrite atlasState when the caller passed one. A `set()` from
+      // the upem-touch-up path (sdfFontBuilder commits upem after setPaths)
+      // omits atlasState so it doesn't accidentally null it out.
+      if (atlasState !== undefined) entry.atlasState = atlasState;
       promote(str);
     },
     getPaths(key) {
@@ -234,6 +267,9 @@ export function createSdfBitmapFontStore(opts: CreateSdfBitmapFontStoreOpts = {}
     },
     getUpem(key) {
       return promote(keyToStr(key))?.upem ?? null;
+    },
+    getAtlasState(key) {
+      return promote(keyToStr(key))?.atlasState ?? null;
     },
     setPaths(key, codepointToPath, upem) {
       const str = keyToStr(key);
