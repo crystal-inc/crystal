@@ -37,6 +37,7 @@ import { checkCodepointsCovered } from '../canvaskit/coverageCheck';
 import {
   getCoveringSystemFallback,
   getRegistered,
+  getRegisteredAllSubsets,
 } from '../canvaskit/fontRegistry';
 import type { UnwrappedRun } from '../wrap';
 
@@ -161,12 +162,34 @@ export function splitRunsByCoverage(runs: readonly UnwrappedRun[]): UnwrappedRun
       });
     }
 
-    // Batched coverage query — one call covers EVERY codepoint across
-    // every cluster. We flatten + lookup + un-flatten so the cache fills
-    // in one CK round-trip regardless of cluster count.
+    // Batched coverage query across ALL registered subsets of the family.
+    // fontsource-fetched fonts register one entry per subset (latin,
+    // latin-ext, cyrillic, …) — Lobster's Polish chars (ż, ą, ć) live in
+    // the latin-ext subset's typeface, NOT in the latin subset's. Checking
+    // only the first/canonical entry would falsely report them as missing
+    // and trigger spurious cross-family fallback to Inter even though the
+    // family actually covers them. A codepoint is covered iff ANY subset's
+    // typeface has a real glyph for it.
+    const allFaces = getRegisteredAllSubsets(run.fontFamily, run.fontWeight, italicBool);
+    const facesToCheck = allFaces.length > 0 ? allFaces : [primary];
+
     const flatCps: number[] = [];
     for (const c of clusters) flatCps.push(...c.codepoints);
-    const flatCoverage = checkCodepointsCovered(primary.typeface, flatCps);
+
+    let flatCoverage: readonly (boolean | null)[] = facesToCheck[0]!
+      ? checkCodepointsCovered(facesToCheck[0].typeface, flatCps)
+      : flatCps.map(() => null);
+    for (let f = 1; f < facesToCheck.length; f++) {
+      const next = checkCodepointsCovered(facesToCheck[f]!.typeface, flatCps);
+      // Merge: union coverage. A codepoint is covered if ANY face has it.
+      // null (CK not loaded) preserves null only when EVERY face returns null.
+      flatCoverage = flatCoverage.map((cur, i) => {
+        const n = next[i]!;
+        if (cur === true || n === true) return true;
+        if (cur === null && n === null) return null;
+        return (cur ?? false) || (n ?? false);
+      });
+    }
 
     if (flatCoverage.every((c) => c === null)) {
       // Cold-start path — CK isn't loaded yet. Pass through unchanged;
