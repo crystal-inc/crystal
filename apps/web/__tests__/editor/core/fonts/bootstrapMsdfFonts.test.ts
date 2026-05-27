@@ -27,12 +27,15 @@ beforeEach(() => {
 });
 
 describe('bootstrapMsdfFonts', () => {
-  it('loads all 4 Inter MSDF variants with the correct (family, weight, italic) triple per variant', async () => {
+  it('loads ONLY the bundled Regular + Bold static MSDF variants — italic ships dynamic from variable TTF', async () => {
     loadMsdfMock.mockResolvedValue(undefined);
     const bootstrapMsdfFonts = await loadFresh();
     await bootstrapMsdfFonts();
 
-    expect(loadMsdfMock).toHaveBeenCalledTimes(4);
+    // 2 static atlases bundled; (400, italic) + (700, italic) are baked
+    // dynamically by the SDF worker from the variable Italic TTF —
+    // exercised in bootstrapCanvasKitFonts' integration test.
+    expect(loadMsdfMock).toHaveBeenCalledTimes(2);
 
     const calls = loadMsdfMock.mock.calls.map(([opts]: [LoadMsdfFontOptions]) => ({
       family: opts.family,
@@ -41,8 +44,10 @@ describe('bootstrapMsdfFonts', () => {
     }));
     expect(calls).toContainEqual({ family: 'Inter', weight: 400, italic: false });
     expect(calls).toContainEqual({ family: 'Inter', weight: 700, italic: false });
-    expect(calls).toContainEqual({ family: 'Inter', weight: 400, italic: true  });
-    expect(calls).toContainEqual({ family: 'Inter', weight: 700, italic: true  });
+    // Italic variants must NOT be static-loaded — they're registered as
+    // Skia typefaces in bootstrapCanvasKitFonts and baked on first use.
+    expect(calls).not.toContainEqual({ family: 'Inter', weight: 400, italic: true });
+    expect(calls).not.toContainEqual({ family: 'Inter', weight: 700, italic: true });
 
     // Every call must receive a non-empty url (the Vite `?url` import resolves
     // to the asset path at build time; here mocked, but the bootstrap must
@@ -58,6 +63,6 @@ describe('bootstrapMsdfFonts', () => {
     const bootstrapMsdfFonts = await loadFresh();
     await bootstrapMsdfFonts();
     await bootstrapMsdfFonts();
-    expect(loadMsdfMock).toHaveBeenCalledTimes(4); // Not 8.
+    expect(loadMsdfMock).toHaveBeenCalledTimes(2); // Not 4.
   });
 });

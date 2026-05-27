@@ -96,7 +96,14 @@ export function createSdfPrewarm(opts: CreateSdfPrewarmOpts): SdfPrewarm {
             const response = await opts.workerHost.generate({
               fontBuffer: typefaceEntry.buffer.slice(0), // copy — worker will transfer
               glyphIds,
-              axes: {}, // TODO wire actual run axes per (font, weight, italic) bucket
+              // Forward whatever axes the bootstrap stamped on this slot.
+              // Empty `{}` for static / single-weight binaries (worker bakes
+              // at the font's default wght); per-(family, weight, italic)
+              // pairs that share one variable-TTF buffer carry their own
+              // axis vector — e.g. (Inter, 700, italic) registered with the
+              // same bundled InterVariable-Italic.ttf as (Inter, 400, italic)
+              // but with `{ wght: 700 }` so the worker bakes the Bold cut.
+              axes: typefaceEntry.defaultAxes ?? {},
               sdfSize: opts.sdfSize,
               pxRange: opts.pxRange,
             });

@@ -93,6 +93,63 @@ export function getMsdfFontFamily(family: string, weight: number, italic: boolea
 }
 
 /**
+ * Cold-start fallback lookup. When `hasMsdfFont(target)` is false but the
+ * caller still needs something to render with, return ANY MSDF entry in
+ * the same family. Used by `TextShape`'s dispatch so e.g. italic content
+ * on a freshly-opened doc renders with the upright Regular atlas during
+ * the ~200-500 ms while the dynamic SDF worker bakes the italic from the
+ * bundled variable TTF — instead of going invisible for that window.
+ *
+ * Pick order:
+ *   1. Same italic, closest weight (Bold-italic → Regular-italic).
+ *   2. Same weight, opposite italic (Bold-italic → Bold-upright).
+ *   3. Any other entry in the family.
+ *
+ * Returns the entry's identifying tuple — caller looks up the
+ * bitmapFontFamily via `getMsdfFontFamily` and renders with that. Returns
+ * null when the family has no MSDF entries at all (e.g. first paint on
+ * a brand-new picker font before any bake completes).
+ */
+export function findNearestMsdfInFamily(
+  family: string,
+  weight: number,
+  italic: boolean,
+): { family: string; weight: number; italic: boolean } | null {
+  const familyEntries: MsdfFontEntry[] = [];
+  for (const entry of registry.values()) {
+    if (entry.family === family) familyEntries.push(entry);
+  }
+  if (familyEntries.length === 0) return null;
+
+  // Pass 1 — same italic, closest weight (linear scan since weights are
+  // 100-step buckets; full sort is overkill).
+  let bestSameItalic: MsdfFontEntry | null = null;
+  let bestSameItalicDelta = Infinity;
+  for (const e of familyEntries) {
+    if (e.italic !== italic) continue;
+    const delta = Math.abs(e.weight - weight);
+    if (delta < bestSameItalicDelta) {
+      bestSameItalic = e;
+      bestSameItalicDelta = delta;
+    }
+  }
+  if (bestSameItalic) {
+    return { family: bestSameItalic.family, weight: bestSameItalic.weight, italic: bestSameItalic.italic };
+  }
+
+  // Pass 2 — same weight, opposite italic.
+  for (const e of familyEntries) {
+    if (e.weight === weight) {
+      return { family: e.family, weight: e.weight, italic: e.italic };
+    }
+  }
+
+  // Pass 3 — any entry in the family.
+  const first = familyEntries[0]!;
+  return { family: first.family, weight: first.weight, italic: first.italic };
+}
+
+/**
  * Subscribe to MSDF font registrations. The listener fires AFTER each
  * `registerMsdfFont` populates the map. Used by the engine wiring layer to
  * trigger a full-scene re-render when a BitmapFont becomes available — text
