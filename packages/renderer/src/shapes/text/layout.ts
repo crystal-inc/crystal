@@ -15,6 +15,7 @@ import { applyVerticalAlign } from './verticalAlign';
 import { collectParagraphs, type Block } from './layoutInternals/collectParagraphs';
 import { computeListInfo } from './layoutInternals/computeListInfo';
 import { extractRuns } from './layoutInternals/extractRuns';
+import { splitRunsByCoverage } from './layoutInternals/coverageSplit';
 
 export type { LayoutOptions, LayoutResult, LayoutLine, LayoutRun } from './types';
 
@@ -40,7 +41,15 @@ export function layoutTextDoc(fragment: Y.XmlFragment, options: LayoutOptions): 
   for (let pIdx = 0; pIdx < paragraphs.length; pIdx++) {
     const { block, ancestors, paragraphIndex, isFirstParagraphInListItem, pmContentStart } =
       paragraphs[pIdx]!;
-    const unwrappedRuns = extractRuns(block, pmContentStart);
+    // Step 1 — extract a flat sequence of runs from PM content (one
+    // UnwrappedRun per text node, each carrying its resolved marks).
+    // Step 2 — split runs by font coverage. Where the primary font lacks
+    // a glyph for a grapheme cluster, the cluster swaps to a fallback
+    // font (Inter same weight+italic for most cases; Noto Sans JP/SC/KR
+    // for CJK). Cluster-aware (combining marks, ZWJ emoji, variation
+    // selectors stay together). Cold-start (CK not loaded yet) passes
+    // runs through unchanged; FOUT mitigation in TextShape handles render.
+    const unwrappedRuns = splitRunsByCoverage(extractRuns(block, pmContentStart));
 
     const listInfo = computeListInfo(ancestors);
     const paragraphSpacing = Number(block.attrs?.paragraphSpacing ?? 0);
