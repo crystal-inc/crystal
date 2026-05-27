@@ -6,6 +6,7 @@ import {
   type SdfBitmapFontStore,
   type SdfFontKey,
 } from './sdfBitmapFontStore';
+import { AtlasPageAllocator, type AtlasCellRect } from './atlasPageAllocator';
 
 // Convention from sdfPrewarm: `${family}-${weight}-${normal|italic}-MSDF`.
 // E.g. 'Roboto-700-italic-MSDF' → family='Roboto', weight=700, italic=true.
@@ -33,6 +34,11 @@ function deriveItalic(bitmapFontFamily: string): boolean {
  * into `sdfBitmaps`). When two slices both contain the same codepoint
  * (rare — only happens if subset unicode-ranges overlap), the EARLIER
  * slice wins.
+ *
+ * Phase 5 update: `metrics[i].width` and `metrics[i].height` are now the
+ * VARIABLE per-glyph bitmap dimensions returned by msdfgen-wasm (no longer
+ * fixed sdfSize²). Bytes at `offsets[i]` are RGBA8 (4 bytes/pixel), not
+ * RGB — msdfgen-wasm outputs alpha=255 directly.
  */
 export interface BakeSlice {
   codepoints: readonly number[];
@@ -87,14 +93,101 @@ export interface BuildDynamicBitmapFontInput {
 
 export interface BuildDynamicBitmapFontResult {
   font: BitmapFont;
+  /**
+   * First-page texture for convenience (back-compat with the single-page
+   * builder). Multi-page atlases also expose the full list via
+   * `font.pages[i].texture`; this slot mirrors `font.pages[0].texture`.
+   */
   texture: Texture;
+  /**
+   * The allocator instance that placed every glyph in this font. Caller can
+   * hold on to it and feed it back into `appendGlyphsToFont` to incrementally
+   * add new codepoints without rebuilding the atlas. Crucial for the typing-
+   * a-new-character path (~5ms incremental vs ~1s full rebake).
+   */
+  allocator: AtlasPageAllocator;
+}
+
+// Mirrors PixiJS's `RawCharData` shape — `kerning` is required by the
+// BitmapFont ctor signature even when empty. We don't emit kerning pairs
+// from the SDF worker, so every entry gets an empty record.
+type RawCharEntry = {
+  id: number;
+  page: number;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  xOffset: number;
+  yOffset: number;
+  xAdvance: number;
+  letter: string;
+  kerning: Record<string, number>;
+};
+
+/**
+ * Number of bytes per pixel in the worker's output. msdfgen-wasm emits
+ * RGBA (4 bytes) with alpha=255 already set, so we can `set()` rows
+ * straight into the atlas without an RGB→RGBA expansion loop.
+ */
+const BYTES_PER_PIXEL = 4;
+
+function newPageBuffer(pageWidth: number, pageHeight: number): Uint8Array {
+  return new Uint8Array(pageWidth * pageHeight * BYTES_PER_PIXEL);
 }
 
 /**
- * Pack the worker's SDF tiles into a single GPU page texture and assemble
- * a PixiJS BitmapFont, then register it under PixiJS's `Cache` so
- * `new BitmapText({ style: { fontFamily } })` resolves to it (and PixiJS
- * routes the draw through SdfShader because `distanceField.type === 'msdf'`).
+ * Blit the per-glyph RGBA bytes from the bake slice into the atlas page at
+ * the allocated rect. Shared between the initial build and the incremental
+ * append path so the row-copy logic only lives in one place.
+ */
+function blitGlyph(
+  pageBytes: Uint8Array,
+  pageWidth: number,
+  cell: AtlasCellRect,
+  sourceBytes: Uint8Array,
+  glyphWidth: number,
+  glyphHeight: number,
+): void {
+  for (let row = 0; row < glyphHeight; row++) {
+    const srcRowStart = row * glyphWidth * BYTES_PER_PIXEL;
+    const dstRowStart = ((cell.y + row) * pageWidth + cell.x) * BYTES_PER_PIXEL;
+    pageBytes.set(
+      sourceBytes.subarray(srcRowStart, srcRowStart + glyphWidth * BYTES_PER_PIXEL),
+      dstRowStart,
+    );
+  }
+}
+
+/**
+ * Build the chars-dict entry for a glyph that has NO outline (whitespace,
+ * `.notdef`, etc.). PixiJS BitmapText's renderer skips pages/UVs when both
+ * width and height are zero — the glyph just contributes `xAdvance` to the
+ * line cursor.
+ */
+function makeZeroExtentChar(cp: number, m: SdfGlyphMetrics): RawCharEntry {
+  const letter = String.fromCodePoint(cp);
+  return {
+    id: cp,
+    page: 0,
+    x: 0,
+    y: 0,
+    width: 0,
+    height: 0,
+    xOffset: m.xOffset,
+    yOffset: m.yOffset,
+    xAdvance: m.xAdvance,
+    letter,
+    kerning: {},
+  };
+}
+
+/**
+ * Pack the worker's variable-rect SDF bitmaps into one (or more) GPU page
+ * textures and assemble a PixiJS BitmapFont, then register it under PixiJS's
+ * `Cache` so `new BitmapText({ style: { fontFamily } })` resolves to it (and
+ * PixiJS routes the draw through SdfShader because
+ * `distanceField.type === 'msdf'`).
  *
  * Registration shape: `Cache.set(`${fontFamily}-bitmap`, font)` — same key
  * shape PixiJS's own `bitmapFontCachePlugin` writes after `Assets.load(...)`
@@ -103,12 +196,14 @@ export interface BuildDynamicBitmapFontResult {
  * "register a pre-built font" API in v8 (its `install(options)` always
  * generates from style); the cache is the documented surface.
  *
- * Page layout: simple grid (sdfSize × sdfSize cells), enough for ~ (pageW/sdfSize) ²
- * glyphs per page. Caller is responsible for splitting across pages if glyph
- * count exceeds capacity — Stage B's sdfBitmapFontStore handles that.
+ * Page layout: row-based variable-rect packing via `AtlasPageAllocator`,
+ * matching the `msdf-bmfont-xml` convention. Glyphs flow left-to-right;
+ * the row's height grows to fit the tallest member; when a row would
+ * overflow the page bottom, a new page opens. Multi-page atlases are
+ * carried as additional textures in `font.pages`.
  */
 export function buildDynamicBitmapFont(input: BuildDynamicBitmapFontInput): BuildDynamicBitmapFontResult {
-  const { sdfSize, pageWidth, pageHeight, slices } = input;
+  const { pageWidth, pageHeight, slices } = input;
   if (slices.length === 0) {
     throw new Error('buildDynamicBitmapFont: at least one bake slice is required');
   }
@@ -119,29 +214,12 @@ export function buildDynamicBitmapFont(input: BuildDynamicBitmapFontInput): Buil
       );
     }
   }
-  const cellsPerRow = Math.floor(pageWidth / sdfSize);
-  const totalGlyphs = slices.reduce((n, s) => n + s.glyphIds.length, 0);
-  if (totalGlyphs > cellsPerRow * Math.floor(pageHeight / sdfSize)) {
-    throw new Error(`buildDynamicBitmapFont: ${totalGlyphs} glyphs exceed single-page capacity`);
-  }
 
-  // RGBA8 page; copy each slice's RGB tiles row by row, expanding to RGBA with alpha=255.
-  const pageBytes = new Uint8Array(pageWidth * pageHeight * 4);
+  const allocator = new AtlasPageAllocator({ pageWidth, pageHeight });
+  // Page byte buffers, allocated lazily as the allocator opens new pages.
+  const pageBytes: Uint8Array[] = [];
+  const chars: Record<string, RawCharEntry> = {};
 
-  // Mirrors PixiJS's `RawCharData` shape — `kerning` is required by the
-  // BitmapFont ctor signature even when empty. We don't emit kerning pairs
-  // from the SDF worker, so every entry gets an empty record.
-  const chars: Record<string, {
-    id: number; page: number; x: number; y: number;
-    width: number; height: number;
-    xOffset: number; yOffset: number; xAdvance: number; letter: string;
-    kerning: Record<string, number>;
-  }> = {};
-
-  // Walking index across ALL slices — assigns each glyph (regardless of
-  // source subset) to a unique cell on the shared page so PixiJS's BitmapText
-  // can sample from one texture.
-  let cellIndex = 0;
   for (const slice of slices) {
     // PERF: hoist the typed-array view on `sdfBitmaps` out of the inner
     // per-pixel loop. One view per slice is sufficient — the underlying
@@ -150,25 +228,31 @@ export function buildDynamicBitmapFont(input: BuildDynamicBitmapFontInput): Buil
     for (let i = 0; i < slice.glyphIds.length; i++) {
       const cp = slice.codepoints[i]!;
       // Earlier slice wins on overlap — skip if a previous slice already
-      // assigned a cell for this codepoint. Rare in practice (subset
+      // assigned a slot for this codepoint. Rare in practice (subset
       // unicode-ranges are usually disjoint by design).
       const key = String.fromCodePoint(cp);
       if (key in chars) continue;
       const m = slice.metrics[i]!;
-      const cellX = (cellIndex % cellsPerRow) * sdfSize;
-      const cellY = Math.floor(cellIndex / cellsPerRow) * sdfSize;
-      const sourceOffset = slice.offsets[i]!;
-      // Copy RGB → RGBA into the page.
-      for (let row = 0; row < sdfSize; row++) {
-        const srcRowStart = sourceOffset + row * sdfSize * 3;
-        const dstRowStart = ((cellY + row) * pageWidth + cellX) * 4;
-        for (let col = 0; col < sdfSize; col++) {
-          pageBytes[dstRowStart + col * 4 + 0] = src[srcRowStart + col * 3 + 0]!;
-          pageBytes[dstRowStart + col * 4 + 1] = src[srcRowStart + col * 3 + 1]!;
-          pageBytes[dstRowStart + col * 4 + 2] = src[srcRowStart + col * 3 + 2]!;
-          pageBytes[dstRowStart + col * 4 + 3] = 255;
-        }
+
+      // Zero-extent glyph (whitespace, .notdef): no atlas slot, but the
+      // chars dict still needs an entry carrying xAdvance so line layout
+      // works for runs containing spaces.
+      if (m.width === 0 || m.height === 0) {
+        chars[key] = makeZeroExtentChar(cp, m);
+        continue;
       }
+
+      const cell = allocator.allocCell(m.width, m.height);
+      // Ensure the page buffer for the allocator's chosen page exists.
+      while (pageBytes.length <= cell.pageIndex) {
+        pageBytes.push(newPageBuffer(pageWidth, pageHeight));
+      }
+
+      const sourceOffset = slice.offsets[i]!;
+      const glyphByteLength = m.width * m.height * BYTES_PER_PIXEL;
+      const sourceBytes = src.subarray(sourceOffset, sourceOffset + glyphByteLength);
+      blitGlyph(pageBytes[cell.pageIndex]!, pageWidth, cell, sourceBytes, m.width, m.height);
+
       // Key by the ACTUAL CHARACTER (not the numeric codepoint as a string).
       // PixiJS BitmapFont's ctor re-derives each entry's `id` via
       // `key.codePointAt(0)` (see BitmapFont.js) and BitmapText shapes input
@@ -179,9 +263,9 @@ export function buildDynamicBitmapFont(input: BuildDynamicBitmapFontInput): Buil
       // `<char>` element's `char="H"` attribute becomes the dict key.
       chars[key] = {
         id: cp,
-        page: 0,
-        x: cellX,
-        y: cellY,
+        page: cell.pageIndex,
+        x: cell.x,
+        y: cell.y,
         width: m.width,
         height: m.height,
         xOffset: m.xOffset,
@@ -190,21 +274,29 @@ export function buildDynamicBitmapFont(input: BuildDynamicBitmapFontInput): Buil
         letter: key,
         kerning: {},
       };
-      cellIndex++;
     }
   }
 
-  const source = new BufferImageSource({
-    resource: pageBytes,
-    width: pageWidth,
-    height: pageHeight,
-    format: 'rgba8unorm',
+  // Force at least one page texture even if every glyph in the bake was
+  // zero-extent (a doc of only whitespace) — BitmapFont requires the
+  // textures array to be non-empty for its internal page registration.
+  if (pageBytes.length === 0) {
+    pageBytes.push(newPageBuffer(pageWidth, pageHeight));
+  }
+
+  const textures: Texture[] = pageBytes.map((bytes) => {
+    const source = new BufferImageSource({
+      resource: bytes,
+      width: pageWidth,
+      height: pageHeight,
+      format: 'rgba8unorm',
+    });
+    return new Texture({ source });
   });
-  const texture = new Texture({ source });
 
   const font = new BitmapFont({
     data: {
-      pages: [{ id: 0, file: 'sdf-page-0.png' }],
+      pages: pageBytes.map((_, i) => ({ id: i, file: `sdf-page-${i}.png` })),
       chars,
       fontSize: input.fontSize,
       lineHeight: input.lineHeight,
@@ -212,7 +304,7 @@ export function buildDynamicBitmapFont(input: BuildDynamicBitmapFontInput): Buil
       fontFamily: input.fontFamily,
       distanceField: { type: 'msdf', range: input.pxRange },
     },
-    textures: [texture],
+    textures,
   });
 
   // Re-bake support: when a new codepoint shows up or a lazy subset lands,
@@ -227,7 +319,7 @@ export function buildDynamicBitmapFont(input: BuildDynamicBitmapFontInput): Buil
   // (`DESTROY_AFTER_REPLACE_MS`), long enough for every TextShape that
   // was using it to have run its recompute via the registry listener. By
   // the time the timer fires, no live sprite references the old font and
-  // the destroy releases the 16MB GPU atlas. Without this, every re-bake
+  // the destroy releases the GPU atlas. Without this, every re-bake
   // leaked one atlas page until tab close.
   const cacheKey = `${input.fontFamily}-bitmap`;
   const oldFont = Cache.has(cacheKey) ? (Cache.get(cacheKey) as BitmapFont | undefined) : undefined;
@@ -288,5 +380,128 @@ export function buildDynamicBitmapFont(input: BuildDynamicBitmapFontInput): Buil
     if (existing) input.fontStore.set(input.fontStoreKey, existing, input.upem);
   }
 
-  return { font, texture };
+  return { font, texture: textures[0]!, allocator };
+}
+
+/**
+ * Append new glyphs to an existing BitmapFont's atlas without rebuilding
+ * it. Used by sdfReBakeObserver when a user types a new codepoint that's
+ * already covered by an existing (family, weight, italic) tuple.
+ *
+ * Constraint: caller MUST provide the same `AtlasPageAllocator` instance
+ * that was used to build the original font, so the cursor state (current
+ * row/page) persists across calls — appending into a fresh allocator
+ * would clobber the original packing layout.
+ *
+ * Cost: ~5ms per new codepoint (one allocCell + one row-by-row blit per
+ * glyph, then a single `source.update()` to mark the GPU texture dirty)
+ * vs ~1s for a full re-bake through the SDF worker.
+ *
+ * Pages: if the new glyphs spill into a new atlas page (allocator opens
+ * a fresh page mid-bake), the BitmapFont's `pages` array CANNOT be grown
+ * at runtime through the public API — fall back to a full rebuild in that
+ * case by returning `false`. Caller (sdfReBakeObserver) then routes
+ * through prewarm.onFontRegistered which constructs a new BitmapFont.
+ * Returns `true` on a successful incremental append.
+ */
+export function appendGlyphsToFont(
+  font: BitmapFont,
+  allocator: AtlasPageAllocator,
+  slice: BakeSlice,
+  pageWidth: number,
+  pageHeight: number,
+): boolean {
+  if (slice.codepoints.length !== slice.glyphIds.length) {
+    throw new Error(
+      `appendGlyphsToFont: slice codepoints/glyphIds length mismatch (${slice.codepoints.length} vs ${slice.glyphIds.length})`,
+    );
+  }
+
+  const chars = font.chars as Record<string, RawCharEntry>;
+  const src = new Uint8Array(slice.sdfBitmaps);
+
+  // Pre-scan: are we going to need a new atlas page for any of these
+  // glyphs? If yes, fall back to caller's full-rebuild path — we can't
+  // grow `font.pages` at runtime safely.
+  const preAllocPages = allocator.pageCount;
+  // We need to know which glyphs are NEW (not already in chars) and
+  // whether any non-zero-extent new glyph would push the allocator into
+  // a new page. We probe by saving / restoring allocator state — but the
+  // allocator doesn't expose state save/restore. Cheaper, equivalent
+  // approach: do the alloc speculatively, and if at the end pageCount
+  // exceeded preAllocPages we know we crossed a boundary. By that point
+  // we've already mutated allocator state and possibly cell layout —
+  // ergo we must NOT commit any blit before knowing the answer.
+  //
+  // Two-pass: pass 1 builds an in-memory plan (cell rects for each new
+  // glyph). If any plan entry's pageIndex >= preAllocPages, bail.
+  // Pass 2 applies the plan to the atlas + chars dict.
+  type PlanEntry = { cp: number; m: SdfGlyphMetrics; sourceOffset: number; cell: AtlasCellRect };
+  const plan: PlanEntry[] = [];
+  const zeroExtentNew: Array<{ cp: number; m: SdfGlyphMetrics }> = [];
+
+  for (let i = 0; i < slice.glyphIds.length; i++) {
+    const cp = slice.codepoints[i]!;
+    const key = String.fromCodePoint(cp);
+    if (key in chars) continue; // already baked — skip
+    const m = slice.metrics[i]!;
+    if (m.width === 0 || m.height === 0) {
+      zeroExtentNew.push({ cp, m });
+      continue;
+    }
+    const cell = allocator.allocCell(m.width, m.height);
+    plan.push({ cp, m, sourceOffset: slice.offsets[i]!, cell });
+  }
+
+  // If we crossed into a new page, we can't extend the font safely.
+  // Caller falls back to a full rebuild.
+  if (allocator.pageCount > preAllocPages) {
+    return false;
+  }
+
+  // Pass 2: blit + extend chars dict + mark each touched page texture dirty.
+  const dirtyPages = new Set<number>();
+  for (const entry of plan) {
+    const pageTexture = font.pages[entry.cell.pageIndex]?.texture;
+    if (!pageTexture) {
+      // Defensive — shouldn't fire given the page-count guard above, but
+      // if PixiJS internals ever shift we'd rather degrade than corrupt.
+      return false;
+    }
+    const source = pageTexture.source as BufferImageSource;
+    const resource = source.resource as Uint8Array;
+    const glyphByteLength = entry.m.width * entry.m.height * BYTES_PER_PIXEL;
+    const sourceBytes = src.subarray(entry.sourceOffset, entry.sourceOffset + glyphByteLength);
+    blitGlyph(resource, pageWidth, entry.cell, sourceBytes, entry.m.width, entry.m.height);
+
+    const key = String.fromCodePoint(entry.cp);
+    chars[key] = {
+      id: entry.cp,
+      page: entry.cell.pageIndex,
+      x: entry.cell.x,
+      y: entry.cell.y,
+      width: entry.m.width,
+      height: entry.m.height,
+      xOffset: entry.m.xOffset,
+      yOffset: entry.m.yOffset,
+      xAdvance: entry.m.xAdvance,
+      letter: key,
+      kerning: {},
+    };
+    dirtyPages.add(entry.cell.pageIndex);
+  }
+  // Zero-extent additions don't touch the GPU atlas but still need a
+  // chars entry so PixiJS BitmapText advances the line cursor.
+  for (const { cp, m } of zeroExtentNew) {
+    chars[String.fromCodePoint(cp)] = makeZeroExtentChar(cp, m);
+  }
+  // One update() per touched page — re-uploads only the affected
+  // textures (PixiJS's BufferImageSource doesn't currently support
+  // partial sub-rect uploads through the public API; this is the
+  // documented surface).
+  for (const pageIndex of dirtyPages) {
+    const source = font.pages[pageIndex]?.texture.source as BufferImageSource | undefined;
+    source?.update();
+  }
+  return true;
 }
