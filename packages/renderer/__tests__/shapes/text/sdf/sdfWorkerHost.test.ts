@@ -32,6 +32,7 @@ describe('createSdfWorkerHost', () => {
     const result = await host.generate({
       fontBuffer,
       glyphIds: [65, 66, 67],
+      codepoints: [65, 66, 67],
       axes: { wght: 400 },
       sdfSize: 64,
       pxRange: 4,
@@ -45,8 +46,8 @@ describe('createSdfWorkerHost', () => {
     const fakeWorker = new FakeWorker();
     const host = createSdfWorkerHost(fakeWorker as unknown as Worker);
     const [a, b] = await Promise.all([
-      host.generate({ fontBuffer: new ArrayBuffer(0), glyphIds: [1], axes: {}, sdfSize: 64, pxRange: 4 }),
-      host.generate({ fontBuffer: new ArrayBuffer(0), glyphIds: [2], axes: {}, sdfSize: 64, pxRange: 4 }),
+      host.generate({ fontBuffer: new ArrayBuffer(0), glyphIds: [1], codepoints: [1], axes: {}, sdfSize: 64, pxRange: 4 }),
+      host.generate({ fontBuffer: new ArrayBuffer(0), glyphIds: [2], codepoints: [2], axes: {}, sdfSize: 64, pxRange: 4 }),
     ]);
     expect(a.glyphIds).toEqual([1]);
     expect(b.glyphIds).toEqual([2]);
@@ -57,7 +58,7 @@ describe('createSdfWorkerHost', () => {
     // Override to never reply
     fakeWorker.postMessage = vi.fn();
     const host = createSdfWorkerHost(fakeWorker as unknown as Worker);
-    const pending = host.generate({ fontBuffer: new ArrayBuffer(0), glyphIds: [1], axes: {}, sdfSize: 64, pxRange: 4 });
+    const pending = host.generate({ fontBuffer: new ArrayBuffer(0), glyphIds: [1], codepoints: [1], axes: {}, sdfSize: 64, pxRange: 4 });
     host.destroy();
     await expect(pending).rejects.toThrow(/destroyed/i);
   });
@@ -91,6 +92,7 @@ describe('createSdfWorkerHost', () => {
     const result = await host.generate({
       fontBuffer: new ArrayBuffer(100),
       glyphIds: [65, 66],
+      codepoints: [65, 66],
       axes: { wght: 400 },
       sdfSize: 64,
       pxRange: 4,

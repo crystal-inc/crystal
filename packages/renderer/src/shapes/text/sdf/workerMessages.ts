@@ -5,6 +5,13 @@
  * ArrayBuffer to avoid per-glyph copy across the worker boundary. Offsets
  * index into the concatenated sdfBitmaps buffer so callers can slice
  * without a memcpy.
+ *
+ * Two outbound message types from host to worker:
+ *   - `init-wasm` — sent once at worker spin-up. Carries the msdfgen WASM
+ *     binary the worker needs to bake glyphs. Must arrive before the first
+ *     `generate` request, otherwise the worker rejects with an error.
+ *   - `generate` — per-bake request. The worker uses msdfgenHost to bake
+ *     one MSDF bitmap per codepoint and returns a batched response.
  */
 
 export interface SdfGenRequest {
@@ -13,44 +20,79 @@ export interface SdfGenRequest {
   requestId: number;
   /** Raw TTF/OTF binary. Transferred to worker — caller must not reuse. */
   fontBuffer: ArrayBuffer;
-  /** Glyph IDs to rasterize (deduped, in deterministic order). */
+  /**
+   * Glyph IDs to rasterize (deduped, in deterministic order). Echoed
+   * verbatim in the response so callers correlate per-glyph metrics back
+   * to their cmap entries. The worker itself bakes via `codepoints[i]`
+   * (msdfgen-wasm takes Unicode codepoints, not font-specific glyph IDs).
+   */
   glyphIds: readonly number[];
-  /** Variable-font axis values applied via HarfBuzz setVariations before extraction. */
+  /**
+   * Codepoints parallel to `glyphIds` — `codepoints[i]` is the Unicode
+   * codepoint for the glyph at index i. msdfgen-wasm's `bakeGlyph` API
+   * takes codepoints (it does its own cmap lookup internally via FreeType),
+   * so callers MUST provide them. For canonical glyph-id-only callers,
+   * use `shapeCodepointsToGlyphs` upstream to capture both arrays.
+   */
+  codepoints: readonly number[];
+  /**
+   * Variable-font axis values. msdfgen-wasm does NOT currently honor
+   * axes — it bakes at the font's default axis configuration. The field
+   * is preserved here for protocol compatibility with the rest of the
+   * pipeline (extractor / prewarm pass axes through to identify each
+   * (family, weight, italic) tuple's source TTF), and will become
+   * load-bearing once msdfgen-wasm or a successor exposes axis control.
+   */
   axes: Readonly<Record<string, number>>;
-  /** Tile size in pixels (square). 64 is the project default — see MSDF_GLYPH_SIZE. */
+  /** Target tile size in pixels. 64 is the project default — see MSDF_GLYPH_SIZE. */
   sdfSize: number;
   /** Distance-field range in pixels — see SDF_PXRANGE. */
   pxRange: number;
 }
 
 /**
+ * One-time worker initialization carrying the msdfgen-wasm binary. The
+ * main thread fetches the WASM via Vite's `?url` import + fetch, then
+ * transfers the resulting ArrayBuffer to the worker. The worker caches
+ * the bytes and lazily instantiates the msdfgen module on first
+ * `generate` request.
+ */
+export interface SdfInitWasmRequest {
+  type: 'init-wasm';
+  /** Raw msdfgen.wasm binary. Transferred to worker — caller must not reuse. */
+  bytes: ArrayBuffer;
+}
+
+/**
  * Per-glyph BMFont-style positioning metrics, expressed in the same target
  * pixel space as the SDF tile (`sdfSize` pixels per tile dimension).
  *
- * The worker bakes every glyph into a fixed-size square tile, rendering the
- * glyph's inked outline at a uniform per-font scale so all glyphs share the
- * same em-to-tile mapping. The metrics below describe how PixiJS BitmapText
- * should sample and position that tile within the line's coordinate space.
+ * Phase 4 update: `width` and `height` are now the VARIABLE per-glyph
+ * bitmap dimensions returned by msdfgen-wasm (NOT a fixed sdfSize×sdfSize
+ * tile). The downstream sdfFontBuilder (Phase 5) packs these variable
+ * rects into the atlas; until then the builder's fixed-cell page-pack
+ * mechanically loads but renders incorrectly.
  *
  * Matches the AssetPack static MSDF `.fnt` convention so dynamic SDF and
  * static MSDF render the same way through PixiJS's `AbstractBitmapTextPipe`.
  */
 export interface SdfGlyphMetrics {
   glyphId: number;
-  /** Texture-frame width to sample from the atlas (= full tile width incl. SDF padding). */
+  /** Variable per-glyph bitmap width in pixels (was: full sdfSize tile). */
   width: number;
-  /** Texture-frame height (= full tile height incl. SDF padding). */
+  /** Variable per-glyph bitmap height in pixels (was: full sdfSize tile). */
   height: number;
   /**
    * Horizontal offset from the glyph's pen position (line cursor x) to the
-   * tile's left edge. The pre-padding side carries the SDF falloff so the
-   * inked glyph's leftmost stem lands at `penX + xOffset + pxRange`.
+   * tile's left edge. msdfgen-wasm puts pxRange/2 of padding on each side,
+   * so the inked glyph's leftmost stem lands at `penX + xOffset + pxRange/2`.
    */
   xOffset: number;
   /**
-   * Vertical offset from the line's top to the tile's top edge. As with
-   * xOffset, the tile's top `pxRange` pixels are SDF padding above the
-   * inked glyph top.
+   * Vertical offset compensated for PixiJS's render-time math. PixiJS draws
+   * each glyph at `baseLineOffset + char.yOffset`, so the worker pre-cancels
+   * `baseLineOffset` here so the cell top lands at
+   * `lineTop + cellTopFromLineTop`.
    */
   yOffset: number;
   /** Horizontal advance to the next glyph's pen position, in target pixels. */
@@ -58,34 +100,28 @@ export interface SdfGlyphMetrics {
 }
 
 /**
- * Font-level metrics derived from HarfBuzz's hExtents (hhea/os2 tables) +
- * the per-em scale used to render glyphs. Drives PixiJS BitmapText's line
- * stepping and baseline math — must match the inked-glyph scale or
- * multi-line text rides over itself.
+ * Font-level metrics derived from msdfgen-wasm's FontMetrics + the per-em
+ * scale used to render glyphs. Drives PixiJS BitmapText's line stepping and
+ * baseline math — must match the inked-glyph scale or multi-line text
+ * rides over itself.
  */
 export interface SdfFontMetrics {
   /** Tile size used as the font's `fontSize` in BMFont coordinates (= sdfSize). */
   fontSize: number;
   /**
-   * Total line height in BMFont coordinates, computed from
-   * `(ascender - descender + lineGap) * scale_du_to_tile_px`. PixiJS uses
-   * this for line-to-line cadence inside multi-line BitmapText.
+   * Total line height in BMFont coordinates. PixiJS uses this for
+   * line-to-line cadence inside multi-line BitmapText.
    */
   lineHeight: number;
   /**
    * PixiJS's `baseLineOffset` semantic = `lineHeight - base` where `base` is
-   * the typographic baseline distance from line top. We compute
-   * `base = ascender * scale` directly, so `baseLineOffset = lineHeight - ascender*scale`
-   * = `(-descender + lineGap) * scale` (the leading + descender below baseline).
-   * Matches msdf-bmfont-xml's XML parser convention.
+   * the typographic baseline distance from line top.
    */
   baseLineOffset: number;
   /**
-   * Font's units-per-em (e.g. Inter/Roboto = 2048, Pacifico = 1000, some
-   * CFF fonts = 1000). Threaded back through `SdfBitmapFontStore` so the
-   * stroke renderer's design-units → pixels conversion uses the correct
-   * scale per font instead of a hardcoded 2048 — without this, fonts with
-   * non-2048 upem render strokes at the wrong physical size.
+   * Font's units-per-em. msdfgen-wasm reports normalized em fractions
+   * (upem=1), so this field is exposed for callers/tests but no longer
+   * load-bearing in the worker's own math.
    */
   upem: number;
 }
@@ -96,19 +132,21 @@ export interface SdfGenResponse {
   glyphIds: readonly number[];
   /**
    * Byte offsets into `sdfBitmaps`, one per glyph (length === glyphIds.length).
-   * Slice via `new Uint8Array(sdfBitmaps, offsets[i], 3 * sdfSize * sdfSize)`
-   * for the RGB SDF bytes of glyph i.
+   * Each glyph's bitmap occupies `metrics[i].width * metrics[i].height * 4`
+   * bytes (RGBA8) starting at `offsets[i]`. Glyphs that returned null from
+   * the baker (whitespace, .notdef, etc.) have a zero-byte slice and their
+   * metrics report width = height = 0.
    */
   offsets: Uint32Array;
   sdfBitmaps: ArrayBuffer;
   metrics: readonly SdfGlyphMetrics[];
   fontMetrics: SdfFontMetrics;
   /**
-   * SVG path strings parallel to `glyphIds`. Each entry is the output of
-   * HarfBuzz's `font.glyphToPath(gid)` — uses M / L / Q / C / Z commands
-   * in font design units (y-UP). Empty string for `.notdef` / glyphs with
-   * no outline (whitespace). Consumed on the main thread by the SDF font
-   * store and rendered as PIXI.Graphics strokes.
+   * SVG path strings parallel to `glyphIds`. Empty string for glyphs with
+   * no outline (whitespace / .notdef). Currently always empty — Phase 6
+   * will route msdfgen-wasm's path extraction here so the static stroke
+   * pipeline keeps working. Until then the bridge populates paths from
+   * harfbuzzjs on the main thread.
    */
   glyphPathsSvg: readonly string[];
 }
@@ -120,4 +158,4 @@ export interface SdfGenError {
 }
 
 export type WorkerToHost = SdfGenResponse | SdfGenError;
-export type HostToWorker = SdfGenRequest;
+export type HostToWorker = SdfGenRequest | SdfInitWasmRequest;
