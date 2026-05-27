@@ -2,7 +2,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { createStaticStrokePathBridge } from '../../../../src/shapes/text/msdf/staticStrokePathBridge';
 import { createSdfBitmapFontStore } from '../../../../src/shapes/text/sdf/sdfBitmapFontStore';
 import type { StaticPathExtractor } from '../../../../src/shapes/text/msdf/staticPathExtractor';
-import type { RegisteredFont } from '../../../../src/shapes/text/canvaskit/fontRegistry';
+import type { RegisteredFont } from '../../../../src/shapes/text/harfbuzzjs/fontRegistry';
 
 function makeFont(overrides: Partial<RegisteredFont> = {}): RegisteredFont {
   return {
@@ -12,7 +12,8 @@ function makeFont(overrides: Partial<RegisteredFont> = {}): RegisteredFont {
     hash: 'inter-hash',
     buffer: new ArrayBuffer(16),
     // Test-only stubs — the bridge never touches these.
-    typeface: {} as RegisteredFont['typeface'],
+    face: {} as RegisteredFont['face'],
+    font: {} as RegisteredFont['font'],
     fontFace: {} as RegisteredFont['fontFace'],
     ...overrides,
   };

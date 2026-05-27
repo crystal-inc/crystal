@@ -9,7 +9,7 @@ const { registeredMock, scanMock, hasMsdfMock } = vi.hoisted(() => ({
   hasMsdfMock: vi.fn((_family: string, _weight: number, _italic: boolean) => false),
 }));
 
-vi.mock('../../../../src/shapes/text/canvaskit/fontRegistry', () => ({
+vi.mock('../../../../src/shapes/text/harfbuzzjs/fontRegistry', () => ({
   getAllRegistered: registeredMock,
 }));
 
@@ -68,7 +68,8 @@ function fakeFontEntry(family: string, weight: number, italic: boolean): any {
     weight,
     italic,
     hash: 'h',
-    typeface: {},
+    face: {},
+    font: {},
     fontFace: {},
     buffer: new ArrayBuffer(0),
   };

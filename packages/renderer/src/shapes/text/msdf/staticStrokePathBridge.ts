@@ -38,7 +38,7 @@
  * font store. The SDF store itself stays in `sdf/` — it doesn't know
  * (or need to know) that paths came from the main thread vs. the worker.
  */
-import type { RegisteredFont } from '../canvaskit/fontRegistry';
+import type { RegisteredFont } from '../harfbuzzjs/fontRegistry';
 import type { SdfBitmapFontStore, SdfFontKey } from '../sdf/sdfBitmapFontStore';
 import { createStaticPathExtractor, type StaticPathExtractor } from './staticPathExtractor';
 

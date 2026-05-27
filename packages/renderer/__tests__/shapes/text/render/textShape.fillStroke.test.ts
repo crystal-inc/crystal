@@ -127,7 +127,7 @@ vi.mock('../../../../src/shapes/text/msdf', () => ({
 }));
 
 // Stroke pipeline needs a non-null codepoint→path map to actually call
-// `buildStrokeGraphics`. Wire the active SDF font store + the canvaskit
+// `buildStrokeGraphics`. Wire the active SDF font store + the harfbuzzjs
 // registry so `lookupGlyphPaths` resolves through the spy paths.
 vi.mock('../../../../src/shapes/text/sdf/activeFontStore', () => ({
   getActiveFontStore: () => ({
@@ -141,7 +141,7 @@ vi.mock('../../../../src/shapes/text/sdf/activeFontStore', () => ({
   }),
 }));
 
-vi.mock('../../../../src/shapes/text/canvaskit/fontRegistry', () => ({
+vi.mock('../../../../src/shapes/text/harfbuzzjs/fontRegistry', () => ({
   getRegistered: () => ({ hash: 'test-hash' }),
 }));
 

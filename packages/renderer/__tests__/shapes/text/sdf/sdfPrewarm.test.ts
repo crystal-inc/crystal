@@ -1,6 +1,6 @@
 import { describe, it, expect, vi } from 'vitest';
 import { createSdfPrewarm } from '../../../../src/shapes/text/sdf/sdfPrewarm';
-import type { RegisteredFont } from '../../../../src/shapes/text/canvaskit/fontRegistry';
+import type { RegisteredFont } from '../../../../src/shapes/text/harfbuzzjs/fontRegistry';
 
 function fakeEntry(family: string, weight: number, italic: boolean, subsetTag?: string): RegisteredFont {
   return {
@@ -8,7 +8,8 @@ function fakeEntry(family: string, weight: number, italic: boolean, subsetTag?: 
     weight,
     italic,
     hash: subsetTag ?? 'canonical',
-    typeface: {} as RegisteredFont['typeface'],
+    face: {} as RegisteredFont['face'],
+    font: {} as RegisteredFont['font'],
     fontFace: {} as RegisteredFont['fontFace'],
     buffer: new Uint8Array([1, 2, 3]).buffer as ArrayBuffer,
     subsetTag,

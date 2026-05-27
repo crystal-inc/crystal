@@ -927,8 +927,11 @@ describe('FontLoader', () => {
       // Cache hit short-circuits the network path entirely.
       expect(fetcher).not.toHaveBeenCalled();
       expect(textFetcher).not.toHaveBeenCalled();
-      // The cached buffer landed in CanvasKit.
-      expect(makeTypeface).toHaveBeenCalledWith(cachedBuffer);
+      // The cached buffer landed in the registry.
+      const { getRegistered } = await import('../../../../src/shapes/text/harfbuzzjs/fontRegistry');
+      const entry = getRegistered('Inter', 400, false);
+      expect(entry).not.toBeNull();
+      expect(entry!.buffer).toBe(cachedBuffer);
       // LRU touched so the cached font stays hot.
       expect(touchFontMock).toHaveBeenCalledWith('Inter', 400, false, 'google');
       // No write — we already had it cached.
@@ -964,8 +967,11 @@ describe('FontLoader', () => {
       expect(persistedEntry.italic).toBe(false);
       expect(persistedEntry.ttf).toBe(freshBuffer);
       expect(persistedEntry.source).toBe('google');
-      // The same buffer reaches CanvasKit.
-      expect(makeTypeface).toHaveBeenCalledWith(freshBuffer);
+      // The same buffer reaches the registry.
+      const { getRegistered } = await import('../../../../src/shapes/text/harfbuzzjs/fontRegistry');
+      const entry = getRegistered('Inter', 400, false);
+      expect(entry).not.toBeNull();
+      expect(entry!.buffer).toBe(freshBuffer);
     });
 
     it('cache miss for css-then-binary font persists ONLY the canonical (latin) subset', async () => {

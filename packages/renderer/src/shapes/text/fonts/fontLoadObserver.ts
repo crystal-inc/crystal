@@ -42,7 +42,7 @@
  */
 import type { BaseNode } from '@repo/engine/nodes';
 import { hasComponent } from '@repo/engine/nodes';
-import { getRegistered } from '../canvaskit/fontRegistry';
+import { getRegistered } from '../harfbuzzjs/fontRegistry';
 import { hasMsdfFont, findNearestMsdfInFamily } from '../msdf';
 import { scanDocFonts, type UsedFont } from './scanDocFonts';
 import type { FontLoader } from './fontLoader';

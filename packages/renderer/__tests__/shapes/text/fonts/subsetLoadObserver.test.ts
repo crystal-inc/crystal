@@ -16,7 +16,7 @@ vi.mock('../../../../src/shapes/text/fonts/scanDocCodepoints', async () => {
   };
 });
 
-vi.mock('../../../../src/shapes/text/canvaskit/fontRegistry', () => ({
+vi.mock('../../../../src/shapes/text/harfbuzzjs/fontRegistry', () => ({
   isCodepointCovered: isCoveredMock,
 }));
 

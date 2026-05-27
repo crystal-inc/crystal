@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import type { RegisteredFont } from '../../../../src/shapes/text/canvaskit/fontRegistry';
+import type { RegisteredFont } from '../../../../src/shapes/text/harfbuzzjs/fontRegistry';
 
 // Mock the inner modules so we can assert the composer wires them together
 // as advertised — codepoint scan once per fire, per-typeface shape, returns
@@ -20,14 +20,14 @@ vi.mock('../../../../src/shapes/text/fonts/scanDocCodepoints', async () => {
   };
 });
 
-vi.mock('../../../../src/shapes/text/canvaskit/shapeCodepointsToGlyphs', () => ({
+vi.mock('../../../../src/shapes/text/harfbuzzjs/shapeCodepointsToGlyphs', () => ({
   shapeCodepointsToGlyphs: shapeMock,
 }));
 
-vi.mock('../../../../src/shapes/text/canvaskit/fontRegistry', async () => {
+vi.mock('../../../../src/shapes/text/harfbuzzjs/fontRegistry', async () => {
   const actual = await vi.importActual<
-    typeof import('../../../../src/shapes/text/canvaskit/fontRegistry')
-  >('../../../../src/shapes/text/canvaskit/fontRegistry');
+    typeof import('../../../../src/shapes/text/harfbuzzjs/fontRegistry')
+  >('../../../../src/shapes/text/harfbuzzjs/fontRegistry');
   return {
     ...actual,
     getCoveringFont: coveringMock,
@@ -44,7 +44,8 @@ function fakeEntry(family: string, weight: number, italic: boolean, subsetTag?: 
     weight,
     italic,
     hash: subsetTag ?? 'canonical',
-    typeface: {} as RegisteredFont['typeface'],
+    face: {} as RegisteredFont['face'],
+    font: {} as RegisteredFont['font'],
     fontFace: {} as RegisteredFont['fontFace'],
     buffer: new Uint8Array().buffer as ArrayBuffer,
     subsetTag,

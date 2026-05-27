@@ -25,7 +25,7 @@
  * the loader's call sites.
  */
 import axios from 'axios';
-import { registerFont } from '../canvaskit/fontRegistry';
+import { registerFont } from '../harfbuzzjs/fontRegistry';
 import type { FontManifest, FontManifestEntry } from './manifest';
 import { classifyCodepointForCjkFallback } from './codepointRanges';
 import { loadCachedFontBinary, persistFont, touchFont } from './fontPersistence';
