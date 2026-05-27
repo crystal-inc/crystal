@@ -9,6 +9,7 @@ import {
   touchFont,
   attachSdfReBakeObserver,
   attachSubsetLoadObserver,
+  attachFontLoadObserver,
   type CachedFontEntry,
   type FontLoader,
   type FontManifest,
@@ -216,12 +217,13 @@ export interface DocumentFontBootstrapResult {
   failed: readonly UsedFont[];
 }
 
-// Per-doc tear-down for the SDF re-bake observer + subset-load observer.
-// Each `bootstrapDocumentFonts` call detaches prior subscriptions (if any)
-// before attaching fresh ones, so page switches don't accumulate listeners
-// against stale SceneGraphs.
+// Per-doc tear-down for the SDF re-bake observer + subset-load observer +
+// font-load observer. Each `bootstrapDocumentFonts` call detaches prior
+// subscriptions (if any) before attaching fresh ones, so page switches
+// don't accumulate listeners against stale SceneGraphs.
 let activeReBakeUnsub: (() => void) | null = null;
 let activeSubsetLoadUnsub: (() => void) | null = null;
+let activeFontLoadUnsub: (() => void) | null = null;
 
 export async function bootstrapDocumentFonts(
   page: Pick<WorkspacePage, 'sceneGraph'>,
@@ -263,18 +265,25 @@ export async function bootstrapDocumentFonts(
   // Detach any prior observers, then attach fresh ones to the new scene.
   // Without this, page switches leave prior subscriptions wired to an
   // orphaned SceneGraph — harmless functionally, but the leak compounds
-  // across many opens. Two observers:
-  //   - sdfReBake — closes Bug 1's "type new chars into an already-baked
+  // across many opens. Three observers:
+  //   - sdfReBake — closes the "type new chars into an already-baked
   //     font" gap by re-firing prewarm.onFontRegistered on text mutations
-  //   - subsetLoad — closes Bug 2's "non-latin char with subset not yet
+  //   - subsetLoad — closes the "non-latin char with subset not yet
   //     fetched" gap by calling loader.ensureSubsetForCodepoint on each
   //     uncovered codepoint that appears in the doc
+  //   - fontLoad — closes the "new (family, weight, italic) tuple
+  //     introduced post-bootstrap" gap (multiplayer peer / paste / AI /
+  //     undo restoring a node with previously-evicted font). Calls
+  //     loader.ensureFontLoaded for any unregistered tuple referenced
+  //     by a text node.
   // The prewarm host + loader are singletons created once at app boot, so
   // we only refresh the per-scene binding here.
   activeReBakeUnsub?.();
   activeReBakeUnsub = null;
   activeSubsetLoadUnsub?.();
   activeSubsetLoadUnsub = null;
+  activeFontLoadUnsub?.();
+  activeFontLoadUnsub = null;
   const prewarm = getSdfPrewarm();
   if (prewarm) {
     activeReBakeUnsub = attachSdfReBakeObserver({
@@ -283,6 +292,10 @@ export async function bootstrapDocumentFonts(
     });
   }
   activeSubsetLoadUnsub = attachSubsetLoadObserver({
+    scene: page.sceneGraph,
+    loader,
+  });
+  activeFontLoadUnsub = attachFontLoadObserver({
     scene: page.sceneGraph,
     loader,
   });

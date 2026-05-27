@@ -8,6 +8,7 @@
  * family + weight + italic triple so TextShape.buildSprites can dispatch
  * per-run without caring about MSDF naming.
  */
+import { Cache } from 'pixi.js';
 
 export interface MsdfFontEntry {
   family: string;       // CSS family, e.g. 'Inter'
@@ -110,4 +111,36 @@ export function onMsdfRegistered(listener: (entry: MsdfFontEntry) => void): () =
 export function clearMsdfRegistry(): void {
   registry.clear();
   registrationListeners.clear();
+}
+
+/**
+ * Remove a single `(family, weight, italic)` slot from the registry.
+ * No-op when the slot is absent (idempotent — eviction can fire for an
+ * already-cleared slot under some teardown orderings).
+ *
+ * Listeners are NOT notified — they fire on REGISTRATION only, so an
+ * evicted slot that later re-registers will trigger them again naturally.
+ */
+export function unregisterMsdfFont(family: string, weight: number, italic: boolean): void {
+  registry.delete(keyOf(family, weight, italic));
+}
+
+/**
+ * One-shot cleanup for an MSDF slot: drops the BitmapFont from PixiJS's
+ * global `Cache` AND removes the (family, weight, italic) entry from the
+ * MSDF registry. After this returns, `hasMsdfFont` reports false and
+ * `BitmapText` constructions referencing the slot's cache key fail their
+ * lookup — necessary on LRU eviction so live BitmapText sprites can't
+ * sample about-to-be-destroyed GPU pages.
+ *
+ * Lives in the renderer (not the host app) so the cache-key derivation
+ * convention `${family}-${weight}-${normal|italic}-MSDF-bitmap` stays
+ * co-located with `sdfFontBuilder`'s `Cache.set` call site that uses the
+ * exact same shape.
+ */
+export function clearMsdfFontEntry(family: string, weight: number, italic: boolean): void {
+  const slant = italic ? 'italic' : 'normal';
+  const cacheKey = `${family}-${weight}-${slant}-MSDF-bitmap`;
+  if (Cache.has(cacheKey)) Cache.remove(cacheKey);
+  unregisterMsdfFont(family, weight, italic);
 }

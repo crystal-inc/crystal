@@ -6,6 +6,7 @@ import {
   buildDynamicBitmapFont,
   createStaticStrokePathBridge,
   setStaticStrokePathBridge,
+  clearMsdfFontEntry,
   SDF_PXRANGE,
   MSDF_GLYPH_SIZE,
   type RegisteredFont,
@@ -68,7 +69,16 @@ export function initSdfPrewarmHost(): void {
   // in `TextShape.lookupGlyphPaths` can read paths back without threading
   // the store through `EngineContext` (text-specific state doesn't belong
   // on the cross-plugin context).
-  const bitmapFontStore = createSdfBitmapFontStore();
+  const bitmapFontStore = createSdfBitmapFontStore({
+    // When the LRU evicts an entry, drop the BitmapFont from PixiJS's
+    // global Cache AND unregister the (family, weight, italic) slot from
+    // the MSDF registry. Without this, subsequent BitmapText constructions
+    // would still find the about-to-be-destroyed font in Cache and sample
+    // its (soon-released) GPU pages, painting transparent. The store's
+    // deferred-destroy timer still fires for the BitmapFont after this
+    // callback returns — so live in-flight render passes finish gracefully.
+    onEvict: (key) => clearMsdfFontEntry(key.family, key.weight, key.italic),
+  });
 
   // Wire the static-MSDF stroke bridge against the SAME font store the
   // dynamic SDF path writes to. TextShape's `lookupGlyphPaths` reads from

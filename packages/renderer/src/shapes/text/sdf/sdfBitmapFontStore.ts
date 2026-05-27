@@ -1,6 +1,14 @@
 import type { BitmapFont } from 'pixi.js';
 
 export interface SdfFontKey {
+  /**
+   * CSS font-family name (e.g. `'Inter'`, `'Roboto'`). Kept on the key so
+   * the LRU's eviction callback can unregister the entry from PixiJS's
+   * Cache and the MSDF registry without an extra side-channel lookup —
+   * both downstream consumers index by family name, not by buffer hash.
+   */
+  family: string;
+  /** SHA-256 hash of the source TTF buffer — disambiguates concurrent registrations under the same family. */
   fontHash: string;
   weight: number;
   italic: boolean;
@@ -42,20 +50,29 @@ export interface SdfBitmapFontStore {
 }
 
 function keyToStr(k: SdfFontKey): string {
+  // `family` is excluded from the str key because it's redundant with
+  // `fontHash` (each TTF buffer has a unique hash regardless of which CSS
+  // family name it's registered under). Including it would split entries
+  // unnecessarily and miss cache hits when the same buffer is re-registered.
   return `${k.fontHash}|${k.weight}|${k.italic ? 'italic' : 'normal'}|${k.axesKey}`;
 }
 
 /**
- * Default LRU cap for the font store. See file header for the GPU budget
- * derivation — 8 entries × 16MB/atlas = 128MB worst case for fonts, leaving
- * the rest of the GPU budget for canvas framebuffers, user images, and
- * component instance snapshots.
+ * Default LRU cap for the font store. With dynamic atlas page sizing the
+ * actual per-entry GPU cost is typically 1-4MB (sized to the doc's used
+ * glyph count), not the 16MB worst-case of a maxed-out 2048×2048 page.
+ *
+ * 16 entries gives heavy designer sessions (3-5 fonts × 4 weight/italic
+ * combinations = 12-20 tuples) headroom without forcing eviction. Realistic
+ * total cost: ~16-64MB GPU. Worst case (every entry maxed at 16MB): 256MB,
+ * but the GPU budget headroom check in the renderer's ContextLost handler
+ * makes this a soft ceiling.
  *
  * Exported so the test suite can pin the budget and so apps that know they
  * need more (large enterprise design system catalogues) can lift the cap
  * explicitly via `createSdfBitmapFontStore({ maxEntries })`.
  */
-export const DEFAULT_MAX_FONT_ENTRIES = 8;
+export const DEFAULT_MAX_FONT_ENTRIES = 16;
 
 /**
  * Defer the GPU destroy of a replaced font by this many milliseconds. After
@@ -107,10 +124,30 @@ export const DESTROY_AFTER_REPLACE_MS = 500;
  *   - `destroy()`: synchronous destroy of every entry; called on
  *     workspace close.
  */
-export function createSdfBitmapFontStore(opts: { maxEntries?: number } = {}): SdfBitmapFontStore {
+export interface CreateSdfBitmapFontStoreOpts {
+  maxEntries?: number;
+  /**
+   * Fires when the LRU evicts an entry. Caller uses this to drop the
+   * BitmapFont from PixiJS's global Cache and remove the entry from the
+   * MSDF registry so subsequent renders find `hasMsdfFont === false` and
+   * either fall back via FOUT-mitigation or re-trigger a bake by going
+   * through `ensureFontLoaded` again. Without this hook, PixiJS's Cache
+   * keeps holding the (about-to-be-destroyed) BitmapFont reference and
+   * BitmapText lookups would silently sample destroyed textures.
+   *
+   * Fires BEFORE the deferred destroy timer starts, so the callback can
+   * synchronously drop external references before the GPU pages release.
+   */
+  onEvict?: (key: SdfFontKey) => void;
+}
+
+export function createSdfBitmapFontStore(opts: CreateSdfBitmapFontStoreOpts = {}): SdfBitmapFontStore {
   const max = opts.maxEntries ?? DEFAULT_MAX_FONT_ENTRIES;
+  const onEvict = opts.onEvict;
   // Map preserves insertion order — re-insert on touch to track recency.
-  const cache = new Map<string, SdfFontEntry>();
+  // The value carries the SdfFontKey alongside the font so the eviction
+  // callback can pass it back to the caller without re-parsing the str key.
+  const cache = new Map<string, { entry: SdfFontEntry; key: SdfFontKey }>();
 
   /**
    * Defer-destroy a BitmapFont once it's been removed from the cache.
@@ -131,34 +168,44 @@ export function createSdfBitmapFontStore(opts: { maxEntries?: number } = {}): Sd
     }, DESTROY_AFTER_REPLACE_MS);
   }
 
-  function getOrCreateEntry(str: string): SdfFontEntry {
-    let entry = cache.get(str);
-    if (!entry) {
+  function getOrCreateEntry(str: string, key: SdfFontKey): SdfFontEntry {
+    let wrapper = cache.get(str);
+    if (!wrapper) {
       // Eviction check applies whenever we add a NEW key, regardless of
       // whether the trigger was set() or setPaths().
       if (cache.size >= max) {
-        const oldestKey = cache.keys().next().value as string | undefined;
-        if (oldestKey !== undefined) {
-          const oldest = cache.get(oldestKey)!;
-          cache.delete(oldestKey);
+        const oldestStr = cache.keys().next().value as string | undefined;
+        if (oldestStr !== undefined) {
+          const oldest = cache.get(oldestStr)!;
+          cache.delete(oldestStr);
+          // External cleanup first — caller drops PixiJS Cache + MSDF
+          // registry references so future BitmapText lookups can't sample
+          // the about-to-be-destroyed atlas.
+          if (onEvict) {
+            try {
+              onEvict(oldest.key);
+            } catch (e) {
+              console.warn('[sdfBitmapFontStore] onEvict callback threw', e);
+            }
+          }
           // Deferred destroy — even on LRU eviction, sprites may still be
           // mid-frame referencing the evicted font's textures.
-          if (oldest.font) deferDestroy(oldest.font);
+          if (oldest.entry.font) deferDestroy(oldest.entry.font);
         }
       }
-      entry = { font: null, paths: null, upem: null };
-      cache.set(str, entry);
+      wrapper = { entry: { font: null, paths: null, upem: null }, key };
+      cache.set(str, wrapper);
     }
-    return entry;
+    return wrapper.entry;
   }
 
   function promote(str: string): SdfFontEntry | undefined {
-    const entry = cache.get(str);
-    if (!entry) return undefined;
+    const wrapper = cache.get(str);
+    if (!wrapper) return undefined;
     // delete + re-set = move to end (MRU).
     cache.delete(str);
-    cache.set(str, entry);
-    return entry;
+    cache.set(str, wrapper);
+    return wrapper.entry;
   }
 
   return {
@@ -167,7 +214,7 @@ export function createSdfBitmapFontStore(opts: { maxEntries?: number } = {}): Sd
     },
     set(key, font, upem) {
       const str = keyToStr(key);
-      const entry = getOrCreateEntry(str);
+      const entry = getOrCreateEntry(str, key);
       // Replacement on the SAME key (typical: a re-bake landed). Schedule
       // the old font's destroy after the swap window so sprites have time
       // to rebuild via the MSDF registry's onMsdfRegistered listener →
@@ -190,7 +237,7 @@ export function createSdfBitmapFontStore(opts: { maxEntries?: number } = {}): Sd
     },
     setPaths(key, codepointToPath, upem) {
       const str = keyToStr(key);
-      const entry = getOrCreateEntry(str);
+      const entry = getOrCreateEntry(str, key);
       entry.paths = new Map(codepointToPath);
       if (upem !== undefined) entry.upem = upem;
       promote(str);
@@ -200,8 +247,8 @@ export function createSdfBitmapFontStore(opts: { maxEntries?: number } = {}): Sd
       // KNOW no live sprite still references these fonts (the engine + all
       // TextShape instances have been torn down by the time the store's
       // destroy() runs).
-      for (const entry of cache.values()) {
-        entry.font?.destroy();
+      for (const wrapper of cache.values()) {
+        wrapper.entry.font?.destroy();
       }
       cache.clear();
     },

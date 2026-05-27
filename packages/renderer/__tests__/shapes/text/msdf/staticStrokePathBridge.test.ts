@@ -56,6 +56,7 @@ describe('staticStrokePathBridge', () => {
     await new Promise<void>((resolve) => queueMicrotask(resolve));
 
     const paths = store.getPaths({
+      family: font.family,
       fontHash: font.hash,
       weight: font.weight,
       italic: font.italic,
@@ -73,7 +74,7 @@ describe('staticStrokePathBridge', () => {
 
     // Pre-populate the store with cp 65.
     store.setPaths(
-      { fontHash: 'inter-hash', weight: 400, italic: false, axesKey: '' },
+      { family: 'roboto', fontHash: 'inter-hash', weight: 400, italic: false, axesKey: '' },
       new Map([[65, 'M-existing']]),
     );
 
@@ -82,6 +83,7 @@ describe('staticStrokePathBridge', () => {
 
     expect(getPath).not.toHaveBeenCalled();
     const paths = store.getPaths({
+      family: 'Inter',
       fontHash: 'inter-hash',
       weight: 400,
       italic: false,
@@ -104,6 +106,7 @@ describe('staticStrokePathBridge', () => {
     await new Promise<void>((resolve) => queueMicrotask(resolve));
 
     const paths = store.getPaths({
+      family: 'Inter',
       fontHash: 'inter-hash',
       weight: 400,
       italic: false,
@@ -147,6 +150,7 @@ describe('staticStrokePathBridge', () => {
 
     // Only the first batch's codepoint (65) made it into the store.
     const paths = store.getPaths({
+      family: 'Inter',
       fontHash: 'inter-hash',
       weight: 400,
       italic: false,
@@ -165,6 +169,7 @@ describe('staticStrokePathBridge', () => {
     await new Promise<void>((resolve) => queueMicrotask(resolve));
 
     const paths = store.getPaths({
+      family: 'Inter',
       fontHash: 'inter-hash',
       weight: 400,
       italic: false,
@@ -187,10 +192,10 @@ describe('staticStrokePathBridge', () => {
     await new Promise<void>((resolve) => queueMicrotask(resolve));
 
     expect(
-      store.getPaths({ fontHash: 'inter-regular', weight: 400, italic: false, axesKey: '' })?.get(65),
+      store.getPaths({ family: 'roboto', fontHash: 'inter-regular', weight: 400, italic: false, axesKey: '' })?.get(65),
     ).toBe('P');
     expect(
-      store.getPaths({ fontHash: 'inter-bold', weight: 700, italic: false, axesKey: '' })?.get(65),
+      store.getPaths({ family: 'roboto', fontHash: 'inter-bold', weight: 700, italic: false, axesKey: '' })?.get(65),
     ).toBe('P');
   });
 
@@ -214,13 +219,13 @@ describe('staticStrokePathBridge', () => {
     await new Promise<void>((resolve) => queueMicrotask(resolve));
     await new Promise<void>((resolve) => queueMicrotask(resolve));
 
-    const key = { fontHash: 'pacifico-hash', weight: 400, italic: false, axesKey: '' };
+    const key = { family: 'roboto', fontHash: 'pacifico-hash', weight: 400, italic: false, axesKey: '' };
     expect(store.getUpem(key)).toBe(1000);
   });
 
   it('does NOT clobber a previously-cached upem when extractor returns null (HB init failure)', async () => {
     // Pre-populate the store with a known upem.
-    const key = { fontHash: 'inter-hash', weight: 400, italic: false, axesKey: '' };
+    const key = { family: 'roboto', fontHash: 'inter-hash', weight: 400, italic: false, axesKey: '' };
     store.setPaths(key, new Map([[65, 'old']]), 2048);
     expect(store.getUpem(key)).toBe(2048);
 
@@ -272,7 +277,7 @@ describe('staticStrokePathBridge', () => {
 
     // While the bridge's getPath await is blocked, a concurrent writer
     // adds codepoint 67 to the same slot.
-    const key = { fontHash: 'inter-hash', weight: 400, italic: false, axesKey: '' };
+    const key = { family: 'roboto', fontHash: 'inter-hash', weight: 400, italic: false, axesKey: '' };
     store.setPaths(key, new Map([[67, 'pC-concurrent']]), 2048);
 
     release();
