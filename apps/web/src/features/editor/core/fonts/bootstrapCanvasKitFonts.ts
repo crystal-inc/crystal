@@ -1,7 +1,7 @@
 import axios from 'axios';
 import {
   registerFont,
-  preloadCanvasKit,
+  loadHarfBuzz,
   createFontLoader,
   createDocSdfExtractor,
   scanDocFonts,
@@ -102,20 +102,19 @@ let bootstrapped: Promise<void> | null = null;
  * wght })`, and the atlas keys distinct weights into distinct tiles so 400
  * and 700 produce visually distinct glyphs from the same source TTF.
  *
- * The first thing we do is kick off `preloadCanvasKit()` so the ~3MB WASM
- * fetch runs in parallel with the font fetches. Without this kick, the WASM
- * download only starts inside the first `registerFont` (which awaits
- * `loadCanvasKit` internally) AFTER the first font arrives — serializing
- * the two largest downloads on workspace open and stretching invisible-text
- * time to font-fetch + WASM-fetch instead of max(font-fetch, WASM-fetch).
+ * The first thing we do is kick off `loadHarfBuzz()` so the harfbuzzjs
+ * module init runs in parallel with the font fetches. Without this kick,
+ * harfbuzzjs only initialises inside the first `registerFont` (which awaits
+ * `loadHarfBuzz` internally) AFTER the first font arrives — serializing
+ * the two steps on workspace open.
  */
 export function bootstrapCanvasKitFonts(): Promise<void> {
   if (bootstrapped) return bootstrapped;
   bootstrapped = (async () => {
-    // Kick off the ~3MB WASM fetch in parallel with the font fetches.
-    // `loadCanvasKit` is idempotent — the `registerFont` calls below share
-    // this same in-flight promise instead of starting a fresh fetch.
-    const ckPromise = preloadCanvasKit();
+    // Kick off harfbuzzjs init in parallel with the font fetches.
+    // `loadHarfBuzz` is idempotent — the `registerFont` calls below share
+    // this same in-flight promise instead of starting a fresh init.
+    const ckPromise = loadHarfBuzz();
     // Fire MSDF font load in parallel with WASM + bundled CanvasKit fonts.
     // Failure is non-fatal — surfaced via the warning below; dynamic SDF
     // will still cover Inter via the worker bake path.
