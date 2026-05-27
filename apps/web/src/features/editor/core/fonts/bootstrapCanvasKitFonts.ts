@@ -15,7 +15,7 @@ import {
 } from '@repo/renderer';
 import type { WorkspacePage } from '@repo/workspace';
 import { FONT_LIST } from './fontList';
-import { buildFontsourceManifest } from './fontsourceManifest';
+import { buildFontManifest } from './fontManifest';
 import { BUILTIN_CJK_FALLBACK_MANIFEST } from './cjkFallbackManifest';
 import { bootstrapMsdfFonts } from './bootstrapMsdfFonts';
 import { initSdfPrewarmHost, setSdfDocExtractor, getSdfPrewarm } from './sdfPrewarmHost';
@@ -163,7 +163,7 @@ let sharedLoader: FontLoader | null = null;
  */
 export function getSharedFontLoader(): FontLoader {
   if (!sharedLoader) {
-    sharedLoader = createFontLoader({ manifest: buildFontsourceManifest(FONT_LIST) });
+    sharedLoader = createFontLoader({ manifest: buildFontManifest(FONT_LIST) });
     // Install the CJK fallback manifest so Japanese / Simplified Chinese /
     // Korean codepoints typed into any non-CJK font (Inter, Roboto, …)
     // route through Noto Sans JP / SC / KR via the system-fallback chain.

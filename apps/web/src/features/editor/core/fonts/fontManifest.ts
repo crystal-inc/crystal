@@ -71,7 +71,7 @@ function fontsourceId(family: string): string {
   return family.toLowerCase().replace(/\s+/g, '-');
 }
 
-function fontsourceEntry(font: FontEntry): FontManifestEntry {
+function toManifestEntry(font: FontEntry): FontManifestEntry {
   const id = fontsourceId(font.family);
   return {
     family: font.family,
@@ -102,10 +102,15 @@ function fontsourceEntry(font: FontEntry): FontManifestEntry {
  * Build a `FontManifest` covering every entry in the app's `FONT_LIST`. The
  * resulting manifest is passed to `createFontLoader` and powers the shared
  * loader the FontPicker / TextShape / bootstrap pre-scan all share.
+ *
+ * Generic name on purpose — the *implementation* currently emits URLs that
+ * point at the fontsource CDN (see file header for why), but the long-term
+ * TODO swaps that for our own backend. Callers shouldn't have to care
+ * which CDN we route through; they just want a manifest from the catalog.
  */
-export function buildFontsourceManifest(fontList: readonly FontEntry[]): FontManifest {
+export function buildFontManifest(fontList: readonly FontEntry[]): FontManifest {
   return {
     version: 'fontsource-1',
-    entries: fontList.map(fontsourceEntry),
+    entries: fontList.map(toManifestEntry),
   };
 }

@@ -81,9 +81,9 @@ function getGenerator(): SdfGenerator {
 // The worker assumes `req.fontBuffer` is already TTF/OTF. HarfBuzz can't
 // read WOFF/WOFF2 bytes — its `Face` parser expects raw SFNT tables, not
 // the brotli-compressed wrappers most public CDNs serve by default. The
-// production manifest (apps/web/.../fontsourceManifest.ts) sources fonts
-// from fontsource's TTF mirror so HarfBuzz, Skia, and the PixiJS Cache
-// all see the same byte representation end-to-end.
+// production manifest (apps/web/.../fontManifest.ts) sources fonts from
+// a TTF mirror so HarfBuzz, Skia, and the PixiJS Cache all see the same
+// byte representation end-to-end.
 self.onmessage = (ev: MessageEvent<HostToWorker>): void => {
   const req = ev.data;
   if (req.type !== 'generate') return;
