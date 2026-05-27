@@ -5,7 +5,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 const {
   registerFontMock,
   preloadCanvasKitMock,
-  bootstrapMsdfFontsMock,
+  bootstrapInterFromTtfMock,
   scanDocFontsMock,
   loadCachedFontsMock,
   touchFontMock,
@@ -15,7 +15,7 @@ const {
 } = vi.hoisted(() => ({
   registerFontMock: vi.fn().mockResolvedValue(undefined),
   preloadCanvasKitMock: vi.fn().mockResolvedValue(undefined),
-  bootstrapMsdfFontsMock: vi.fn().mockResolvedValue(undefined),
+  bootstrapInterFromTtfMock: vi.fn().mockResolvedValue(undefined),
   scanDocFontsMock: vi.fn(() => [] as { family: string; weight: number; italic: boolean }[]),
   loadCachedFontsMock: vi.fn(async () => [] as unknown[]),
   touchFontMock: vi.fn().mockResolvedValue(undefined),
@@ -25,9 +25,9 @@ const {
     setFallbackManifest: vi.fn(),
     destroy: vi.fn(),
   })),
-  // Bundled font fetch goes through axios — stub the default export's `get`
-  // method so the bootstrap registers an empty ArrayBuffer and hands it to
-  // the mocked `registerFont` above.
+  // bootstrapDocumentFonts uses axios for the cache-miss path indirectly
+  // through the font loader. Bootstrap of Inter goes through
+  // `bootstrapInterFromTtfMock` above, not axios directly in this test.
   axiosGetMock: vi.fn(() => Promise.resolve({ data: new ArrayBuffer(0) })),
 }));
 
@@ -48,10 +48,10 @@ vi.mock('@repo/renderer', async () => {
   };
 });
 
-// Stub the MSDF bootstrap module — assert that `bootstrapCanvasKitFonts`
+// Stub the Inter bootstrap module — assert that `bootstrapCanvasKitFonts`
 // fires it as part of the boot sequence.
-vi.mock('@/features/editor/core/fonts/bootstrapMsdfFonts', () => ({
-  bootstrapMsdfFonts: bootstrapMsdfFontsMock,
+vi.mock('@/features/editor/core/fonts/bootstrapInterFromTtf', () => ({
+  bootstrapInterFromTtf: bootstrapInterFromTtfMock,
 }));
 
 // Stub the SDF prewarm host — its real implementation calls `new Worker(...)`
@@ -93,7 +93,7 @@ async function loadFresh() {
 beforeEach(() => {
   registerFontMock.mockReset().mockResolvedValue(undefined);
   preloadCanvasKitMock.mockReset().mockResolvedValue(undefined);
-  bootstrapMsdfFontsMock.mockReset().mockResolvedValue(undefined);
+  bootstrapInterFromTtfMock.mockReset().mockResolvedValue(undefined);
   scanDocFontsMock.mockReset().mockReturnValue([]);
   loadCachedFontsMock.mockReset().mockResolvedValue([]);
   touchFontMock.mockReset().mockResolvedValue(undefined);
@@ -101,25 +101,22 @@ beforeEach(() => {
   axiosGetMock.mockClear();
 });
 
-describe('bootstrapCanvasKitFonts integration with MSDF bootstrap', () => {
-  it('triggers bootstrapMsdfFonts as part of bootstrap (fire-and-forget, non-blocking)', async () => {
+describe('bootstrapCanvasKitFonts integration with Inter TTF bootstrap', () => {
+  it('triggers bootstrapInterFromTtf as part of bootstrap', async () => {
     const bootstrapCanvasKitFonts = await loadFresh();
     await bootstrapCanvasKitFonts();
-    expect(bootstrapMsdfFontsMock).toHaveBeenCalled();
+    expect(bootstrapInterFromTtfMock).toHaveBeenCalled();
   });
 
-  it('does not let a rejected MSDF bootstrap block CanvasKit bootstrap resolution', async () => {
-    bootstrapMsdfFontsMock.mockRejectedValueOnce(new Error('msdf fetch failed'));
-    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+  it('rejects when Inter bootstrap fails — bundled font registration is required', async () => {
+    bootstrapInterFromTtfMock.mockRejectedValueOnce(new Error('ttf fetch failed'));
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
     const bootstrapCanvasKitFonts = await loadFresh();
 
-    // Must resolve (not reject) — MSDF failure is non-fatal.
-    await expect(bootstrapCanvasKitFonts()).resolves.toBeUndefined();
-    // Give the unhandled `.catch` handler a tick to fire.
-    await new Promise((r) => setTimeout(r, 0));
-    expect(bootstrapMsdfFontsMock).toHaveBeenCalled();
-    expect(warnSpy).toHaveBeenCalled();
-    warnSpy.mockRestore();
+    await expect(bootstrapCanvasKitFonts()).rejects.toThrow(/ttf fetch failed/);
+    expect(bootstrapInterFromTtfMock).toHaveBeenCalled();
+    expect(errorSpy).toHaveBeenCalled();
+    errorSpy.mockRestore();
   });
 });
 
