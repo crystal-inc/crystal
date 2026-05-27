@@ -38,9 +38,6 @@ catalogs:
     prosemirror-commands:
       specifier: ^1.7.1
       version: 1.7.1
-    prosemirror-inputrules:
-      specifier: ^1.5.0
-      version: 1.5.1
     prosemirror-keymap:
       specifier: ^1.2.3
       version: 1.2.3
@@ -248,6 +245,9 @@ importers:
       '@t3-oss/env-core':
         specifier: ^0.13.0
         version: 0.13.11(typescript@5.9.3)(zod@3.25.76)
+      axios:
+        specifier: 'catalog:'
+        version: 1.16.1
       fzstd:
         specifier: ^0.1.1
         version: 0.1.1
@@ -269,9 +269,6 @@ importers:
       prosemirror-commands:
         specifier: catalog:prosemirror
         version: 1.7.1
-      prosemirror-inputrules:
-        specifier: catalog:prosemirror
-        version: 1.5.1
       prosemirror-keymap:
         specifier: catalog:prosemirror
         version: 1.2.3
@@ -4747,9 +4744,6 @@ packages:
 
   prosemirror-commands@1.7.1:
     resolution: {integrity: sha512-rT7qZnQtx5c0/y/KlYaGvtG411S97UaL6gdp6RIZ23DLHanMYLyfGBV5DtSnZdthQql7W+lEVbpSfwtO8T+L2w==}
-
-  prosemirror-inputrules@1.5.1:
-    resolution: {integrity: sha512-7wj4uMjKaXWAQ1CDgxNzNtR9AlsuwzHfdFH1ygEHA2KHF2DOEaXl1CJfNPAKCg9qNEh4rum975QLaCiQPyY6Fw==}
 
   prosemirror-keymap@1.2.3:
     resolution: {integrity: sha512-4HucRlpiLd1IPQQXNqeo81BGtkY8Ai5smHhKW9jjPKRc2wQIxksg7Hl1tTI2IfT2B/LgX6bfYvXxEpJl7aKYKw==}
@@ -9980,11 +9974,6 @@ snapshots:
   prosemirror-commands@1.7.1:
     dependencies:
       prosemirror-model: 1.25.7
-      prosemirror-state: 1.4.4
-      prosemirror-transform: 1.12.0
-
-  prosemirror-inputrules@1.5.1:
-    dependencies:
       prosemirror-state: 1.4.4
       prosemirror-transform: 1.12.0
 

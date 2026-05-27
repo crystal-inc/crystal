@@ -1,3 +1,4 @@
+import axios from 'axios';
 import {
   registerFont,
   preloadCanvasKit,
@@ -110,19 +111,26 @@ export function bootstrapCanvasKitFonts(): Promise<void> {
       // WASM and TTFs above, so this await typically adds zero wall-clock
       // time — it just enforces the ordering at the registration step.
       await msdfPromise;
+      // Routes through axios (the project's standard HTTP client) so non-2xx
+      // responses throw automatically with a structured error — matches the
+      // renderer's `DEFAULT_FETCHER` shape. Without this, a 404/500 would
+      // return HTML error-page bytes that Skia hands to `MakeTypefaceFromData`,
+      // surfacing as a cryptic "returned null" error instead of the actual
+      // HTTP status. Axios's `arraybuffer` responseType bypasses JSON parsing
+      // so the TTF bytes round-trip cleanly.
       await Promise.all(
         FONTS.map(async (f) => {
-          const res = await fetch(f.url);
-          // Mirror renderer DEFAULT_FETCHER — a 404/500 returns an HTML
-          // error page whose bytes Skia would otherwise hand to
-          // `MakeTypefaceFromData`, surfacing as a cryptic "returned null"
-          // error instead of the actual HTTP status. Throw with URL + status
-          // so the cause is visible in the console.
-          if (!res.ok) {
-            throw new Error(`Bundled font fetch failed: ${f.url} — HTTP ${res.status}`);
+          try {
+            const res = await axios.get<ArrayBuffer>(f.url, { responseType: 'arraybuffer' });
+            await registerFont(f.family, res.data, { weight: f.weight, italic: f.italic });
+          } catch (err) {
+            // Surface URL + status when present (axios attaches `response`
+            // on non-2xx); the message is what shows in the console + any
+            // future telemetry sink.
+            const status = (err as { response?: { status?: number } }).response?.status;
+            const detail = status !== undefined ? ` — HTTP ${status}` : '';
+            throw new Error(`Bundled font fetch failed: ${f.url}${detail}`, { cause: err });
           }
-          const buf = await res.arrayBuffer();
-          await registerFont(f.family, buf, { weight: f.weight, italic: f.italic });
         }),
       );
       // Belt-and-braces: ensure CanvasKit is fully ready before we resolve.

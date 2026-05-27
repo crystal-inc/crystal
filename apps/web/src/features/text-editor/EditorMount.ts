@@ -6,7 +6,6 @@ import type * as Y from 'yjs';
 import { textSchema, type TextPreset } from '@repo/engine/nodes';
 import { fontFamilyWithFallback } from '@repo/renderer';
 import { buildNavigationKeymap, buildTextKeymap } from './keymap';
-import { typographicInputRules } from './inputRules';
 import { buildPresetStoredMarks } from './storedMarks';
 import {
   selectionDecorationPlugin,
@@ -144,11 +143,6 @@ export function mountTextEditor(options: MountTextEditorOptions): MountedEditor 
   const plugins: Plugin[] = [
     ySyncPlugin(fragment),
     ...(undoManager ? [yUndoBridge(undoManager)] : []),
-    // Smart quotes / dashes / ellipsis input rules. Listed BEFORE the
-    // keymaps so the rule's auto-replacement transaction goes through
-    // ySync + yUndoBridge cleanly (lands on the undo stack as part of the
-    // current typing burst, not as a separate stack item).
-    typographicInputRules(),
     selectionDecorationPlugin({
       getNode: getEditingNode,
       // `nodeId` is needed to build the rotation-aware `screenToLocal`
