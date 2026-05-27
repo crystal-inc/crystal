@@ -73,8 +73,7 @@ export interface SdfInitWasmRequest {
  * rects into the atlas; until then the builder's fixed-cell page-pack
  * mechanically loads but renders incorrectly.
  *
- * Matches the AssetPack static MSDF `.fnt` convention so dynamic SDF and
- * static MSDF render the same way through PixiJS's `AbstractBitmapTextPipe`.
+ * Per-glyph metrics consumed by PixiJS's `AbstractBitmapTextPipe`.
  */
 export interface SdfGlyphMetrics {
   glyphId: number;

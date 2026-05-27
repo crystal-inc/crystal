@@ -84,7 +84,6 @@ const buildSpy = vi.fn();
 vi.mock('../../../../src/shapes/text/msdf', () => ({
   hasMsdfFont: (family: string, weight: number, italic: boolean) =>
     loadedFonts.has(fontKey(family, weight, italic)),
-  isStaticMsdfFont: () => false,
   buildBitmapTextForRun: (...args: unknown[]) => {
     buildSpy(...args);
     // Helper returns null if neither the run's tuple nor the override is
@@ -98,7 +97,6 @@ vi.mock('../../../../src/shapes/text/msdf', () => ({
     return { x: 0, y: 0, tint: 0xffffff, alpha: 1, destroy: vi.fn() };
   },
   onMsdfRegistered: () => () => {},
-  getStaticStrokePathBridge: () => null,
   findNearestMsdfInFamily: () => null,
   getMsdfFontFamily: () => null,
   SDF_PXRANGE: 4,

@@ -21,7 +21,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
  * Both helpers come from `../msdf`. The full `buildSprites()` integration
  * test isn't reachable here (CanvasKit + EngineContext mock chain too large
  * — see the skipped tests above), so we pin the contract at the helper
- * boundary instead: with Inter registered the way `bootstrapMsdfFonts` does,
+ * boundary instead: with Inter registered after the SDF worker bakes,
  * the predicate MUST be `true` and the helper MUST return a real
  * `BitmapText`. With the registry empty the predicate is `false` and the
  * helper returns `null` — TextShape produces no sprite for the run that
@@ -72,7 +72,7 @@ describe('TextShape — Inter routes to MSDF', () => {
   beforeEach(() => clearMsdfRegistry());
 
   it('with Inter registered, the dispatch predicate matches AND the helper returns a BitmapText', () => {
-    // Mirror what bootstrapMsdfFonts does at app boot.
+    // Mirror what the SDF worker bake pipeline does after a successful bake.
     registerMsdfFont({
       family: 'Inter',
       weight: 400,

@@ -335,9 +335,7 @@ describe('buildDynamicBitmapFont', () => {
 });
 
 import {
-  registerMsdfFont,
   hasMsdfFont,
-  isStaticMsdfFont,
   clearMsdfRegistry,
   getMsdfFontFamily,
 } from '../../../../src/shapes/text/msdf/msdfFontRegistry';
@@ -374,12 +372,6 @@ describe('buildDynamicBitmapFont registry integration', () => {
     });
     expect(hasMsdfFont('Roboto', 700, true)).toBe(true);
     expect(getMsdfFontFamily('Roboto', 700, true)).toBe('Roboto-700-italic-MSDF');
-    // Source MUST be 'dynamic' — the createDocSdfExtractor guard skips
-    // STATIC entries only; if a dynamic bake landed without the source
-    // tag (or with source === 'static'), subsequent subset arrivals
-    // (latin-ext, cyrillic, …) would be silently dropped by the
-    // extractor and their codepoints would render as `.notdef`.
-    expect(isStaticMsdfFont('Roboto', 700, true)).toBe(false);
   });
 });
 

@@ -4,8 +4,6 @@ import {
   createSdfPrewarm,
   createSdfBitmapFontStore,
   buildDynamicBitmapFont,
-  createStaticStrokePathBridge,
-  setStaticStrokePathBridge,
   clearMsdfFontEntry,
   SDF_PXRANGE,
   MSDF_GLYPH_SIZE,
@@ -99,15 +97,6 @@ export function initSdfPrewarmHost(): void {
     // callback returns — so live in-flight render passes finish gracefully.
     onEvict: (key) => clearMsdfFontEntry(key.family, key.weight, key.italic),
   });
-
-  // Wire the static-MSDF stroke bridge against the SAME font store the
-  // dynamic SDF path writes to. TextShape's `lookupGlyphPaths` reads from
-  // one store regardless of provenance — the bridge populates the static
-  // half on first stroke request via main-thread HarfBuzz, the dynamic
-  // worker populates the rest at bake time. Without this wiring, strokes
-  // on bundled Inter silently fail (the worker is never invoked for static
-  // fonts, so the store stays empty for them).
-  setStaticStrokePathBridge(createStaticStrokePathBridge({ store: bitmapFontStore }));
 
   const prewarm = createSdfPrewarm({
     workerHost,

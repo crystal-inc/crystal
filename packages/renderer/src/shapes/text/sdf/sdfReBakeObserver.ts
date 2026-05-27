@@ -41,7 +41,6 @@ import { Cache } from 'pixi.js';
 import type { BaseNode } from '@repo/engine/nodes';
 import { hasComponent } from '@repo/engine/nodes';
 import { getAllRegistered } from '../harfbuzzjs/fontRegistry';
-import { hasMsdfFont } from '../msdf';
 import { fontTupleKey, scanDocCodepoints } from '../fonts/scanDocCodepoints';
 import type { SdfPrewarm } from './sdfPrewarm';
 
@@ -72,10 +71,6 @@ export function attachSdfReBakeObserver(
   return scene.subscribeAll((dirtyIds) => {
     if (!hasTextNodeIn(scene, dirtyIds)) return;
 
-    // Static MSDF fonts (bundled Inter) bake at boot from a CSS atlas, not
-    // through the SDF worker — their BitmapFont chars dict already contains
-    // every glyph the typeface ships, so typing never produces a miss. Skip
-    // them here and only re-bake dynamic-SDF entries (everything else).
     const registered = getAllRegistered();
     // Per-call rescan of doc codepoints — cheap (PM JSON walk, no Yjs read
     // amplification per the scanDocCodepoints contract) and exactly what
@@ -93,8 +88,6 @@ export function attachSdfReBakeObserver(
     const seenTuples = new Set<string>();
 
     for (const entry of registered) {
-      if (hasMsdfFont(entry.family, entry.weight, entry.italic)) continue;
-
       const tupleKey = fontTupleKey(entry.family, entry.weight, entry.italic);
       if (seenTuples.has(tupleKey)) continue;
       seenTuples.add(tupleKey);

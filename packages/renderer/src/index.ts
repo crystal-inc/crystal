@@ -62,30 +62,22 @@ export { RectShape } from './shapes/RectShape';
 export { EllipseShape } from './shapes/EllipseShape';
 export { FrameShape } from './shapes/FrameShape';
 export { TextShape } from './shapes/text/render/textShape';
-// MSDF font registry. Apps/web's bootstrapMsdfFonts loads bundled .fnt assets
-// via Assets.load (which auto-registers them as PixiJS BitmapFonts) and
-// indexes each (family, weight, italic) triple → bitmapFontFamily here so
-// `TextShape.buildSprites` can dispatch per-run to PixiJS's native SDF
-// pipeline. Dynamic fonts (everything else) are baked by the SDF worker
-// (see ./sdf/*) and land in the same registry.
+// MSDF font registry. The SDF worker bakes each (family, weight, italic)
+// tuple via msdfgen-wasm (see ./sdf/*) and registers the resulting
+// BitmapFont here so `TextShape.buildSprites` can dispatch per-run to
+// PixiJS's native SDF pipeline. Single unified pipeline — Inter and every
+// other font flow through the same worker bake path.
 export {
   registerMsdfFont,
   unregisterMsdfFont,
   clearMsdfFontEntry,
   clearMsdfRegistry,
   hasMsdfFont,
-  isStaticMsdfFont,
   getMsdfFontFamily,
   onMsdfRegistered,
-  loadMsdfFontFromUrl,
-  createStaticStrokePathBridge,
-  setStaticStrokePathBridge,
   MSDF_GLYPH_SIZE,
   SDF_PXRANGE,
   type MsdfFontEntry,
-  type LoadMsdfFontOptions,
-  type StaticStrokePathBridge,
-  type CreateStaticStrokePathBridgeOpts,
 } from './shapes/text/msdf';
 
 // Stage B SDF runtime — worker host + prewarm bridge + font builder +

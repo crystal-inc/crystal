@@ -6,8 +6,7 @@
  * Replaces the prior `harfbuzzjs + webgl-sdf-generator` path with a single
  * call into the `msdfgenHost` adapter. msdfgen-wasm wraps the upstream
  * Chlumsky msdfgen (true multi-channel MSDF via FreeType + the Skia overlap
- * fix) and bakes one glyph at a time at variable-rect dimensions matching
- * the static .fnt convention.
+ * fix) and bakes one glyph at a time at variable-rect dimensions.
  *
  * Message protocol:
  *   - `init-wasm` (one-shot at boot): main thread fetches the msdfgen WASM

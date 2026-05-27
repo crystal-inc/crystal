@@ -32,7 +32,6 @@
 import type { BaseNode } from '@repo/engine/nodes';
 import { hasComponent } from '@repo/engine/nodes';
 import { isCodepointCovered } from '../harfbuzzjs/fontRegistry';
-import { hasMsdfFont } from '../msdf';
 import { scanDocCodepoints } from './scanDocCodepoints';
 import type { FontLoader } from './fontLoader';
 
@@ -75,9 +74,6 @@ export function attachSubsetLoadObserver(
       if (!family || !weightStr || !italicStr) continue;
       const weight = parseInt(weightStr, 10);
       const italic = italicStr === 'italic';
-      // Static MSDF (bundled Inter) doesn't use the lazy-subset machinery
-      // — its glyph coverage is whatever ships in the bundled atlas.
-      if (hasMsdfFont(family, weight, italic)) continue;
       for (const cp of cps) {
         if (isCodepointCovered(family, weight, italic, cp)) continue;
         const key = `${tupleKey}|${cp}`;
