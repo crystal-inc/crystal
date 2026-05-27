@@ -47,9 +47,9 @@ let bootstrapped: Promise<void> | null = null;
  * the two steps on workspace open.
  *
  * Inter is bootstrapped through `bootstrapInterFromTtf` — a single
- * unified pipeline (same as every other dynamic font). The static MSDF
- * `.fnt` path is gone; every font is baked at runtime by the SDF worker
- * through `msdfgen-wasm`, and the existing `sdfPrewarm` /
+ * unified pipeline (same as every other dynamic font). The legacy
+ * pre-baked-atlas path is gone; every font is baked at runtime by the
+ * SDF worker through `msdfgen-wasm`, and the existing `sdfPrewarm` /
  * `sdfReBakeObserver` flow picks up Inter on `onFontRegistered` just like
  * Roboto, Montserrat, etc.
  */
