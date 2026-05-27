@@ -29,7 +29,6 @@
     "harfbuzzjs": "^1.2.0",
     "msdfgen-wasm": "^1.0.0",
     "pixi.js": "^8.18.1",
-    "webgl-sdf-generator": "^1",
     "y-prosemirror": "catalog:prosemirror",
     "yjs": "^13.6.30"
   },
