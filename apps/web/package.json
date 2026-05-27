@@ -26,6 +26,7 @@
     "jszip": "^3.10.1",
     "kiwi-schema": "^0.5.0",
     "lucide-react": "catalog:",
+    "msdfgen-wasm": "^1.0.0",
     "nanoid": "^5.1.7",
     "pako": "^2.1.0",
     "prosemirror-commands": "catalog:prosemirror",

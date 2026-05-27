@@ -16,7 +16,7 @@ import {
 // The bytes are then transferred to the worker via the one-shot `init-wasm`
 // message — keeps the worker environment-agnostic (no `import.meta.env`
 // inside the worker, just bytes-in-bytes-out).
-import msdfgenWasmUrl from 'msdfgen-wasm/wasm/msdfgen.wasm?url';
+import msdfgenWasmUrl from 'msdfgen-wasm/wasm?url';
 
 let initialized = false;
 // Singleton prewarm instance — built in initSdfPrewarmHost, consumed by
