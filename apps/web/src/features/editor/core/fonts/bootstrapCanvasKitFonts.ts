@@ -15,7 +15,7 @@ import {
 } from '@repo/renderer';
 import type { WorkspacePage } from '@repo/workspace';
 import { FONT_LIST } from './fontList';
-import { buildGoogleFontsManifest } from './googleFontsManifest';
+import { buildFontsourceManifest } from './fontsourceManifest';
 import { BUILTIN_CJK_FALLBACK_MANIFEST } from './cjkFallbackManifest';
 import { bootstrapMsdfFonts } from './bootstrapMsdfFonts';
 import { initSdfPrewarmHost, setSdfDocExtractor, getSdfPrewarm } from './sdfPrewarmHost';
@@ -163,7 +163,7 @@ let sharedLoader: FontLoader | null = null;
  */
 export function getSharedFontLoader(): FontLoader {
   if (!sharedLoader) {
-    sharedLoader = createFontLoader({ manifest: buildGoogleFontsManifest(FONT_LIST) });
+    sharedLoader = createFontLoader({ manifest: buildFontsourceManifest(FONT_LIST) });
     // Install the CJK fallback manifest so Japanese / Simplified Chinese /
     // Korean codepoints typed into any non-CJK font (Inter, Roboto, …)
     // route through Noto Sans JP / SC / KR via the system-fallback chain.
@@ -184,7 +184,7 @@ export function setSharedFontLoader(loader: FontLoader): void {
   sharedLoader = loader;
 }
 
-/** Build a loader against a custom manifest (e.g. a fetched Google Fonts subset). */
+/** Build a loader against a custom manifest (e.g. a brand-private mirror or on-prem catalog). */
 export function makeFontLoader(manifest: FontManifest): FontLoader {
   return createFontLoader({ manifest });
 }
@@ -286,7 +286,7 @@ export async function bootstrapDocumentFonts(
   // (across BOTH stores) and eagerly register the ones the open doc
   // references. Non-doc cached fonts wait for the picker to ask for them.
   // The big win: a session that re-opens an existing doc with non-bundled
-  // fonts hits zero Google CDN fetches for the doc-scanned tuples.
+  // fonts hits zero fontsource CDN fetches for the doc-scanned tuples.
   const cached = await loadCachedFonts();
   const cachedByTuple = new Map<string, CachedFontEntry>();
   for (const entry of cached) {

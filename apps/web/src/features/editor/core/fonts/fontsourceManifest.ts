@@ -103,7 +103,7 @@ function fontsourceEntry(font: FontEntry): FontManifestEntry {
  * resulting manifest is passed to `createFontLoader` and powers the shared
  * loader the FontPicker / TextShape / bootstrap pre-scan all share.
  */
-export function buildGoogleFontsManifest(fontList: readonly FontEntry[]): FontManifest {
+export function buildFontsourceManifest(fontList: readonly FontEntry[]): FontManifest {
   return {
     version: 'fontsource-1',
     entries: fontList.map(fontsourceEntry),
