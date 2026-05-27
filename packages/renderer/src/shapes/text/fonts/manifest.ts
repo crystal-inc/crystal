@@ -12,9 +12,10 @@
  *
  * The renderer doesn't own the catalog — production hosts compose their own
  * manifest (Google Fonts subset, host-specific brand library, on-prem
- * mirror, …) and inject it via the loader. `BUILTIN_SAMPLE_MANIFEST` exists
- * for the dev demo and as a default for ad-hoc tests; it covers five
- * families that exercise the variable-font + static-font code paths.
+ * mirror, …) and inject it via the loader. `BUILTIN_SAMPLE_MANIFEST` is a
+ * test-only fixture (`fontLoader.test.ts` exercises the lazy-fetch path
+ * against it); it's no longer re-exported from the renderer barrel so
+ * production code can't accidentally take a dependency on it.
  */
 
 /**

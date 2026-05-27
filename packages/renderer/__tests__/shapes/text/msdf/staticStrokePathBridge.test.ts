@@ -201,4 +201,86 @@ describe('staticStrokePathBridge', () => {
     bridge.requestPaths(makeFont(), []);
     expect(getPath).not.toHaveBeenCalled();
   });
+
+  it('writes the font upem alongside paths so stroke renderer can scale outlines', async () => {
+    // Pacifico is upem 1000 — non-default value the bridge must propagate
+    // so the stroke renderer doesn't fall back to its hardcoded 2048 and
+    // render outlines at the wrong physical size.
+    const extractor = makeExtractor({ 65: 'pA' }, 1000);
+    const bridge = createStaticStrokePathBridge({ store, extractor });
+    const font = makeFont({ family: 'Pacifico', hash: 'pacifico-hash' });
+
+    bridge.requestPaths(font, [65]);
+    await new Promise<void>((resolve) => queueMicrotask(resolve));
+    await new Promise<void>((resolve) => queueMicrotask(resolve));
+
+    const key = { fontHash: 'pacifico-hash', weight: 400, italic: false, axesKey: '' };
+    expect(store.getUpem(key)).toBe(1000);
+  });
+
+  it('does NOT clobber a previously-cached upem when extractor returns null (HB init failure)', async () => {
+    // Pre-populate the store with a known upem.
+    const key = { fontHash: 'inter-hash', weight: 400, italic: false, axesKey: '' };
+    store.setPaths(key, new Map([[65, 'old']]), 2048);
+    expect(store.getUpem(key)).toBe(2048);
+
+    // Bridge with an extractor whose getUpem returns null — mirrors the
+    // sticky failure mode after HB init throws.
+    const extractor: StaticPathExtractor = {
+      async getPath(_buffer, _cp) {
+        return 'new';
+      },
+      async getUpem(_buffer) {
+        return null;
+      },
+      destroy() {},
+    };
+    const bridge = createStaticStrokePathBridge({ store, extractor });
+    bridge.requestPaths(makeFont(), [66]);
+    await new Promise<void>((resolve) => queueMicrotask(resolve));
+    await new Promise<void>((resolve) => queueMicrotask(resolve));
+
+    // upem must still be 2048 — the bridge passed `upem ?? undefined` so
+    // sdfBitmapFontStore.setPaths skipped the overwrite.
+    expect(store.getUpem(key)).toBe(2048);
+  });
+
+  it('unions paths with concurrent writes that landed during the extract window', async () => {
+    // Block the extractor's getPath until we release. During the block,
+    // simulate a concurrent writer adding a different codepoint to the same
+    // store slot (could happen if the same fontHash were ever fed through
+    // both static and dynamic paths). The bridge must NOT clobber the
+    // concurrent write when it finally commits.
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const extractor: StaticPathExtractor = {
+      async getPath(_buffer, cp) {
+        await gate;
+        return cp === 65 ? 'pA' : 'pB';
+      },
+      async getUpem(_buffer) {
+        return 2048;
+      },
+      destroy() {},
+    };
+
+    const bridge = createStaticStrokePathBridge({ store, extractor });
+    const font = makeFont();
+    bridge.requestPaths(font, [65]);
+
+    // While the bridge's getPath await is blocked, a concurrent writer
+    // adds codepoint 67 to the same slot.
+    const key = { fontHash: 'inter-hash', weight: 400, italic: false, axesKey: '' };
+    store.setPaths(key, new Map([[67, 'pC-concurrent']]), 2048);
+
+    release();
+    await new Promise<void>((resolve) => queueMicrotask(resolve));
+    await new Promise<void>((resolve) => queueMicrotask(resolve));
+
+    const paths = store.getPaths(key);
+    expect(paths?.get(65)).toBe('pA');             // bridge's extracted entry
+    expect(paths?.get(67)).toBe('pC-concurrent');  // concurrent write preserved
+  });
 });

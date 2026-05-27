@@ -47,7 +47,7 @@ import {
   type StrokeRunPlacement,
 } from '../msdf';
 import { getActiveFontStore } from '../sdf/activeFontStore';
-import { getRegistered, type RegisteredFont } from '../canvaskit/fontRegistry';
+import { getRegistered } from '../canvaskit/fontRegistry';
 import { resolveNodeTextPaint } from './resolveNodeTextPaint';
 
 interface TextState {
@@ -664,7 +664,7 @@ export class TextShape extends BaseShape {
     // For dynamic fonts the worker already populated the store, so this
     // branch is skipped (the store has paths from the bake response).
     if (isStaticMsdfFont(firstRun.fontFamily, firstRun.fontWeight, italic)) {
-      const docCps = this.collectLayoutCodepoints(layout, registered);
+      const docCps = this.collectLayoutCodepoints(layout);
       const missing = paths
         ? this.codepointsNotIn(docCps, paths)
         : docCps;
@@ -688,10 +688,7 @@ export class TextShape extends BaseShape {
    * Deduplicated via a Set — typical doc has 26 distinct lowercase chars,
    * never grows past low thousands, so the iteration is cheap.
    */
-  private collectLayoutCodepoints(
-    layout: LayoutResult,
-    _registered: RegisteredFont,
-  ): number[] {
+  private collectLayoutCodepoints(layout: LayoutResult): number[] {
     const set = new Set<number>();
     for (const line of layout.lines) {
       for (const run of line.runs) {

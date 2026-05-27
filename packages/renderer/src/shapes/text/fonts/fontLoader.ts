@@ -509,11 +509,15 @@ export function createFontLoader(opts: FontLoaderOptions): FontLoader {
     const url = urlFor(entry, canonicalWeight, canonicalItalic);
     const work = (async () => {
       try {
-        // Cache fast path — every Google-routed slot (incl. 'css-then-binary')
-        // is keyed on (family, weight, italic) in IndexedDB. A hit means we
-        // already have the canonical TTF (the `latin` subset for css-then-
-        // binary fonts) from a prior session — skip both the CSS fetch AND
-        // the binary fetch and register straight from the cached buffer.
+        // Cache fast path — every remote-fetched slot (whether routed via
+        // 'fontsource-api', 'css-then-binary', or plain 'binary') is keyed
+        // on (family, weight, italic) in IndexedDB under the `'google'`
+        // source tag (the tag name is a historical label baked into existing
+        // user caches; semantically it means "from a remote font catalog"
+        // as opposed to `'upload'`). A hit means we already have the
+        // canonical TTF (the `latin` subset for multi-subset fonts) from a
+        // prior session — skip both metadata/CSS fetch AND the binary fetch
+        // and register straight from the cached buffer.
         //
         // Trade-off: deferred subsets (Cyrillic, Vietnamese, …) for a cache-
         // hit family are NOT pre-populated, so `ensureSubsetForCodepoint`

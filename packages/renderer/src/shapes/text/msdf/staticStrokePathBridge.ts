@@ -129,21 +129,23 @@ export function createStaticStrokePathBridge(
 
       const work = (async () => {
         try {
-          // Snapshot the existing paths so we union them with newly
-          // extracted entries. `setPaths` REPLACES the store's map for
-          // this slot (see sdfBitmapFontStore.setPaths: `new Map(...)`),
-          // so we MUST include the previously-cached paths or we'd lose
-          // them on the second pass. Each missing codepoint's path is
-          // extracted serially — the underlying HB Font handle is shared,
-          // so parallel awaits don't help.
-          const merged = new Map<number, string>(existing ?? []);
+          // Extract each missing codepoint's path serially — the underlying
+          // HB Font handle is shared, so parallel awaits don't help. We
+          // accumulate in a LOCAL map first; the union with the store's
+          // current state happens at the END (just before setPaths) so any
+          // writes that landed in the slot DURING our await window are not
+          // overwritten. The dynamic SDF worker writes to the same slot
+          // for dynamic fonts and we want to be tolerant of that even
+          // though static and dynamic fonts can't share a `fontHash` in
+          // practice today.
+          const fresh = new Map<number, string>();
           for (const cp of missing) {
             const path = await extractor.getPath(font.buffer, cp);
             // null = .notdef / whitespace / extract failure — skip so the
             // stroke renderer's "no path" branch fires for that codepoint
             // (matches the dynamic worker behavior, which emits an empty
             // string for the same cases and the builder filters them out).
-            if (path !== null) merged.set(cp, path);
+            if (path !== null) fresh.set(cp, path);
           }
           // Read upem from the same font binary — cached on the extractor
           // after the first getPath call, so this is a no-op lookup.
@@ -152,6 +154,17 @@ export function createStaticStrokePathBridge(
           // commit in that case so we don't overwrite a previously-cached
           // upem with null.
           const upem = await extractor.getUpem(font.buffer);
+          // Re-read the store IMMEDIATELY before committing. `setPaths`
+          // REPLACES the entry's map, and during our extraction window an
+          // interleaved writer (e.g. a hypothetical dynamic re-bake against
+          // the same fontHash, or a sibling bridge call that finished while
+          // we were awaiting) may have added codepoints we'd otherwise
+          // clobber. Union: latest-store-state + everything we extracted.
+          // Our `fresh` entries win on conflict because they're THIS call's
+          // intentional output for the codepoints the caller asked about.
+          const latest = opts.store.getPaths(storeKey);
+          const merged = new Map<number, string>(latest ?? []);
+          for (const [cp, path] of fresh) merged.set(cp, path);
           opts.store.setPaths(storeKey, merged, upem ?? undefined);
           for (const listener of listeners) {
             try {
