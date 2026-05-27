@@ -45,6 +45,7 @@ import {
   buildStrokeGraphics,
   getStaticStrokePathBridge,
   findNearestMsdfInFamily,
+  getMsdfFontFamily,
   type StrokeRunPlacement,
 } from '../msdf';
 import { getActiveFontStore } from '../sdf/activeFontStore';
@@ -404,7 +405,19 @@ export class TextShape extends BaseShape {
       // metrics. Passing the layout-computed baseline here would push
       // every glyph down by ~`baseLineOffset * scale`; see
       // `RunPlacement.y` doc for the full derivation.
+      //
+      // BUT: with cross-family fallback (Tier 2), a single line can now
+      // contain runs in DIFFERENT fonts, each with its own baseLineOffset.
+      // Passing `lineTopY` to every run would make each font's baseline
+      // land at `lineTopY + fontN.baseLineOffset * scale` — different per
+      // font → visually misaligned baselines (fallback glyphs sit lower
+      // or higher than primary). Fix: pick the LINE's reference baseline
+      // (using the first run's font as the canonical anchor for
+      // back-compat with single-font lines), then per-run shift `bt.y`
+      // so each font's own baseline lands at the SAME y. See the
+      // `computePerFontTopY` call below.
       const lineTopY = lineRect.y;
+      const lineBaselineRefY = computeLineBaselineY(line, lineTopY);
 
       for (let runIdx = 0; runIdx < line.runs.length; runIdx++) {
         const run = line.runs[runIdx]!;
@@ -456,9 +469,24 @@ export class TextShape extends BaseShape {
           // graphics-per-stroke-layer (see below) — the old 4-direction
           // ghost-BitmapText technique is gone. The fill itself is the
           // only thing we emit per-run from this branch.
+          //
+          // Per-font baseline alignment: pass the run's font-adjusted top
+          // y, not the shared lineTopY. With cross-family fallback in
+          // play, each run on a line may use a different font with a
+          // different `baseLineOffset`. Passing lineTopY uniformly would
+          // make every font's baseline land at a different absolute y
+          // (lineTopY + font.baseLineOffset * scale, each font's offset
+          // differing). The helper resolves the line's canonical baseline
+          // y once, then shifts each run's bt.y so ITS baseline matches.
+          const adjustedY = computePerFontTopY(
+            run,
+            fontOverride,
+            lineBaselineRefY,
+            lineTopY,
+          );
           const bt = buildBitmapTextForRun(
             run,
-            { x: runStartX, y: lineTopY },
+            { x: runStartX, y: adjustedY },
             { tintOverride: fillOverride, fontOverride },
           );
           if (bt) {
@@ -851,6 +879,79 @@ export class TextShape extends BaseShape {
     }
     this.currentSprites = [];
   }
+}
+
+/**
+ * Compute the line's canonical baseline y. Uses the first run's font as
+ * the anchor — when every run on a line uses the same font (typical
+ * case before cross-family fallback), the result is identical to the
+ * pre-fallback behavior of "every BitmapText anchored at lineTopY".
+ * Only when a line ends up with mixed fonts (fallback in play) does this
+ * matter — each run's `computePerFontTopY` will then offset relative to
+ * THIS shared baseline so all fonts paint to the same y.
+ *
+ * Falls back to `lineTopY + lineHeight * 0.8` (the layout's own baseline
+ * approximation) when the first font isn't in PIXI's Cache yet. This
+ * matches what the layout uses for `line.baseline` and keeps the cold-
+ * start path stable.
+ */
+function computeLineBaselineY(
+  line: { runs: readonly LayoutRun[]; blockSize: number },
+  lineTopY: number,
+): number {
+  // Duck-typed parameter — we only need `runs[]` and `blockSize`.
+  const firstRun = line.runs[0];
+  if (firstRun) {
+    const italic = firstRun.fontStyle === 'italic';
+    const familyName = getMsdfFontFamily(firstRun.fontFamily, firstRun.fontWeight, italic);
+    const font = familyName ? lookupBitmapFont(familyName) : null;
+    if (font) {
+      const scale = firstRun.fontSize / font.baseMeasurementFontSize;
+      return lineTopY + font.baseLineOffset * scale;
+    }
+  }
+  // Fall back to the layout's `lineBlockSize * 0.8` baseline rule.
+  // Keeps cold-start sane until the BitmapFont lands in Cache.
+  return lineTopY + line.blockSize * 0.8;
+}
+
+/**
+ * Shift the run's `bt.y` so the BitmapFont's internal baseline lands at
+ * the line's shared baseline (`lineBaselineRefY`). PixiJS will draw
+ * glyphs at `bt.y + font.baseLineOffset * scale + glyph.yOffset * scale`,
+ * so `bt.y = baseline - baseLineOffset * scale` guarantees the baseline
+ * sits at `baseline` regardless of which font this run uses.
+ *
+ * Falls back to `defaultLineTopY` (the shared lineTopY value) when the
+ * font hasn't landed in Cache yet — keeps the run renderable during
+ * cold-start with minor visual misalignment until the bake completes.
+ */
+function computePerFontTopY(
+  run: LayoutRun,
+  fontOverride: { family: string; weight: number; italic: boolean } | null,
+  lineBaselineRefY: number,
+  defaultLineTopY: number,
+): number {
+  const family = fontOverride?.family ?? run.fontFamily;
+  const weight = fontOverride?.weight ?? run.fontWeight;
+  const italic = fontOverride?.italic ?? (run.fontStyle === 'italic');
+  const familyName = getMsdfFontFamily(family, weight, italic);
+  if (!familyName) return defaultLineTopY;
+  const font = lookupBitmapFont(familyName);
+  if (!font) return defaultLineTopY;
+  const scale = run.fontSize / font.baseMeasurementFontSize;
+  return lineBaselineRefY - font.baseLineOffset * scale;
+}
+
+/**
+ * Resolve the BitmapFont registered under `${family}-${weight}-${slant}-MSDF-bitmap`
+ * via PixiJS's global `Cache`. Returns null when the bake hasn't completed
+ * yet (caller falls back to the lineTopY default).
+ */
+function lookupBitmapFont(bitmapFontFamily: string): PIXI.BitmapFont | null {
+  const key = `${bitmapFontFamily}-bitmap`;
+  if (!PIXI.Cache.has(key)) return null;
+  return (PIXI.Cache.get(key) as PIXI.BitmapFont | undefined) ?? null;
 }
 
 /**

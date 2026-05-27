@@ -99,6 +99,8 @@ vi.mock('../../../../src/shapes/text/msdf', () => ({
   },
   onMsdfRegistered: () => () => {},
   getStaticStrokePathBridge: () => null,
+  findNearestMsdfInFamily: () => null,
+  getMsdfFontFamily: () => null,
   SDF_PXRANGE: 4,
   MSDF_GLYPH_SIZE: 64,
 }));

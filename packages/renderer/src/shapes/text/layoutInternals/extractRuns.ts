@@ -26,7 +26,13 @@ export function extractRuns(paragraph: Block, pmContentStart: number): Unwrapped
     const fontWeight = (marks.fontWeight as number) ?? 400;
     const fontStyle = ((marks.fontStyle as UnwrappedRun['fontStyle'] | undefined) ?? 'normal');
     const color = (marks.color as string) ?? '#000000';
-    const lineHeightPx = resolveLineHeight(marks.lineHeight as LineHeightValue | undefined, fontSize);
+    const lineHeightPx = resolveLineHeight(
+      marks.lineHeight as LineHeightValue | undefined,
+      fontSize,
+      fontFamily,
+      fontWeight,
+      fontStyle === 'italic',
+    );
     const letterSpacing = resolveLetterSpacing(
       marks.letterSpacing as LetterSpacingValue | undefined,
       fontSize,
