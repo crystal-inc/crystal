@@ -40,18 +40,46 @@ interface FontEntry {
   weight: number;
   italic: boolean;
   url: string;
+  /**
+   * Variation axes stamped on this registration. Static MSDF Regular + Bold
+   * skip the SDF worker (covered by bundled .fnt atlases), so their axes
+   * are unused at bake time — left empty.
+   *
+   * Italic + bold-italic register a SECOND tuple sharing the same TTF buffer
+   * but at a different `wght` axis so the SDF worker bakes the correct
+   * weight from the same variable-font binary. Without per-slot axes,
+   * `(Inter, 700, italic)` would bake at wght=400 (the TTF's default) and
+   * Bold-italic would visually render as Regular-italic.
+   */
+  axes?: Record<string, number>;
 }
 
-// One entry per slant. The registered `weight: 400` is the registry's "canonical
-// weight" for that slant — when a run requests `(Inter, 700, false)`,
-// `getNearestRegistered` walks the CSS Fonts L4 algorithm and lands on this
-// 400 entry as the only candidate. The atlas keys glyphs by `(fontHash,
-// weight, axes...)` so 400 and 700 still get distinct atlas tiles even though
-// they share one TTF — see textShape.ts where `axes: 'wght=<weight>'` plus
-// `weight` are passed to `getOrAllocGlyph`.
+// Bundle strategy: Regular + Bold ship as STATIC MSDF (.fnt + .png atlases
+// pre-baked at build time, instant first paint). Italic + bold-italic are
+// LAZY — we register their Skia typefaces here (so layout measurement
+// works) but skip the static .fnt. The SDF prewarm fires on each
+// registration and bakes a dynamic MSDF atlas from the variable TTF; the
+// per-slot `axes` value drives the worker's `setVariations({ wght })` so
+// each weight bakes correctly from one shared buffer.
+//
+// First-paint cost of italic content: ~200-500ms FOUT until the dynamic
+// bake lands. Mitigated by TextShape's cold-start "any-MSDF-of-family"
+// fallback rule — italic text shows the upright atlas during the swap
+// window instead of going invisible. Cumulative GPU savings vs bundling
+// all 4 atlases statically: ~32MB (the two italic 2048×2048 RGBA8 pages).
 const FONTS: readonly FontEntry[] = [
+  // Regular — static MSDF in apps/web/src/assets/fonts/msdf/Inter-Regular.fnt
+  // covers fill rendering; Skia typeface here drives layout measurement.
   { family: 'Inter', weight: 400, italic: false, url: interVariableUrl },
-  { family: 'Inter', weight: 400, italic: true, url: interVariableItalicUrl },
+  // Italic — NO static MSDF. SDF prewarm bakes dynamically from the same
+  // variable TTF at wght=400.
+  { family: 'Inter', weight: 400, italic: true, url: interVariableItalicUrl, axes: { wght: 400 } },
+  // Bold-italic — second registration of the SAME italic variable TTF
+  // buffer at the 700 slot, with `axes: { wght: 700 }` so the SDF worker
+  // bakes the Bold cut from it. Without this slot, Bold-italic text would
+  // fall back to the (400, italic) atlas via `getNearestRegistered`'s
+  // weight walk and visually render as Regular-italic.
+  { family: 'Inter', weight: 700, italic: true, url: interVariableItalicUrl, axes: { wght: 700 } },
 ];
 
 let bootstrapped: Promise<void> | null = null;
@@ -123,7 +151,11 @@ export function bootstrapCanvasKitFonts(): Promise<void> {
         FONTS.map(async (f) => {
           try {
             const res = await axios.get<ArrayBuffer>(f.url, { responseType: 'arraybuffer' });
-            await registerFont(f.family, res.data, { weight: f.weight, italic: f.italic });
+            await registerFont(f.family, res.data, {
+              weight: f.weight,
+              italic: f.italic,
+              axes: f.axes,
+            });
           } catch (err) {
             // Surface URL + status when present (axios attaches `response`
             // on non-2xx); the message is what shows in the console + any

@@ -46,6 +46,18 @@ export interface RegisteredFont {
    * codepoint. Absent when the binary is canonical (full coverage assumed).
    */
   unicodeRanges?: readonly (readonly [number, number])[];
+  /**
+   * Default variation-axis values applied at SDF worker bake time. Used
+   * when ONE variable-font buffer is registered under MULTIPLE
+   * (weight, italic) slots — e.g. bundled `InterVariable-Italic.ttf`
+   * registered at both (Inter, 400, italic) AND (Inter, 700, italic) so
+   * we can lazy-bake italic + bold-italic from one binary without
+   * shipping a separate static MSDF atlas for each. Each slot stores its
+   * own axes so the worker knows what weight to bake at.
+   *
+   * Absent (= empty axes) for static / single-weight registrations.
+   */
+  defaultAxes?: Readonly<Record<string, number>>;
 }
 
 export interface RegisterFontOptions {
@@ -76,6 +88,13 @@ export interface RegisterFontOptions {
    * can't be picked per-codepoint.
    */
   isSystemFallback?: boolean;
+  /**
+   * Variation-axis values stamped on the registered entry. Threaded into
+   * the SDF worker so a single variable-font buffer can serve multiple
+   * (weight, italic) slots at the correct weights. See
+   * `RegisteredFont.defaultAxes`.
+   */
+  axes?: Readonly<Record<string, number>>;
 }
 
 // Module-level singleton, mirrors the loader's pattern. Process-wide; tests
@@ -263,6 +282,7 @@ export async function registerFont(
         buffer,
         subsetTag,
         unicodeRanges,
+        defaultAxes: options.axes,
       };
       const arr = registry.get(mapKey);
       if (arr) {

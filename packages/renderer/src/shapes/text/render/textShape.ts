@@ -44,6 +44,7 @@ import {
   onMsdfRegistered,
   buildStrokeGraphics,
   getStaticStrokePathBridge,
+  findNearestMsdfInFamily,
   type StrokeRunPlacement,
 } from '../msdf';
 import { getActiveFontStore } from '../sdf/activeFontStore';
@@ -413,20 +414,24 @@ export class TextShape extends BaseShape {
         // Per-run MSDF dispatch with FOUT-mitigation fallback.
         //
         // The dispatch decides which (family, weight, italic) tuple to
-        // actually render with. Three cases:
+        // actually render with. Four cases, tried in order:
         //   1. Run's target font IS baked → render with it (preferred).
         //   2. Target NOT baked but a `lastGoodFonts[i]` from a prior pass IS
         //      baked → render with the previous tuple as a temporary
         //      stand-in. User keeps seeing readable text during the SDF
         //      worker's ~100-500 ms bake window. The flicker on swap-in is
         //      the same as Figma's font-load behavior.
-        //   3. Neither available → skip-render this run. Cold-start only:
-        //      first paint after node creation defaults to Inter, which is
-        //      ALWAYS loaded as static MSDF, so case 3 essentially never
-        //      fires in practice. If it does (e.g. registry cleared mid-
-        //      session), the run is invisible until SDF lands.
+        //   3. No lastGood (cold start) but ANOTHER variant of the same
+        //      family IS baked → use it. Drives the "italic content shows
+        //      upright Regular until italic bake lands" UX for fonts whose
+        //      italic + bold-italic variants are lazy-baked (currently
+        //      bundled Inter italic variants; future picker fonts too).
+        //      Without this rule, cold-start italic content would go
+        //      invisible for ~500ms.
+        //   4. Neither — skip-render. Genuinely missing font; the next
+        //      onUpdate after `onMsdfRegistered` markDirty repaints.
         //
-        // `missingFontInThisPass` is set in cases 2 AND 3 so the next
+        // `missingFontInThisPass` is set in cases 2, 3, and 4 so the next
         // `onUpdate` (fired by `onMsdfRegistered` → markDirty when the real
         // font registers) repaints, promoting the fallback to the real font.
         const realFontLoaded = hasMsdfFont(run.fontFamily, run.fontWeight, italic);
@@ -435,6 +440,13 @@ export class TextShape extends BaseShape {
           const prev = this.lastGoodFonts[currentAbsRunIdx];
           if (prev && hasMsdfFont(prev.family, prev.weight, prev.italic)) {
             fontOverride = prev;
+          } else {
+            // Cold-start path — no per-run history. Probe the family for any
+            // already-baked variant and use it as a stand-in. Bold-italic
+            // text on a freshly-opened doc lands on Bold (upright); italic
+            // lands on Regular. Visual mismatch is brief and bounded; way
+            // better UX than going invisible until the SDF bake lands.
+            fontOverride = findNearestMsdfInFamily(run.fontFamily, run.fontWeight, italic);
           }
           missingFontInThisPass = true;
         }
