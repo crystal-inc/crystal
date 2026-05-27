@@ -2,31 +2,31 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { splitRunsByCoverage } from '../../../../src/shapes/text/layoutInternals/coverageSplit';
 import type { UnwrappedRun } from '../../../../src/shapes/text/wrap';
 
-// Mock the canvaskit layer — coverage check needs CK + a typeface.
-// `null` from `getCanvasKit` triggers the cold-start path (pass-through).
+// Mock the harfbuzzjs layer — coverage check needs hb + a font.
+// `null` from `getHarfBuzz` triggers the cold-start path (pass-through).
 const { getCanvasKitMock, registryMock, coveredCodepoints, registeredFamilies } = vi.hoisted(() => ({
   getCanvasKitMock: vi.fn(() => null as unknown),
   registryMock: vi.fn(),
   coveredCodepoints: new Map<string, Set<number>>(),
-  registeredFamilies: new Map<string, { typeface: { _id: string } }>(),
+  registeredFamilies: new Map<string, { font: { _id: string } }>(),
 }));
 
-vi.mock('../../../../src/shapes/text/canvaskit/loader', () => ({
-  getCanvasKit: getCanvasKitMock,
-  loadCanvasKit: () => Promise.resolve(null),
+vi.mock('../../../../src/shapes/text/harfbuzzjs/loader', () => ({
+  getHarfBuzz: getCanvasKitMock,
+  loadHarfBuzz: () => Promise.resolve(null),
 }));
 
-vi.mock('../../../../src/shapes/text/canvaskit/coverageCheck', () => ({
-  checkCodepointsCovered: (typeface: { _id: string }, codepoints: readonly number[]) => {
-    // If no CK / no coverage seed configured for this typeface, return all nulls
+vi.mock('../../../../src/shapes/text/harfbuzzjs/coverageCheck', () => ({
+  checkCodepointsCovered: (font: { _id: string }, codepoints: readonly number[]) => {
+    // If no hb / no coverage seed configured for this font, return all nulls
     // (simulates cold-start / fast-path-not-hit). Otherwise consult the seed.
-    const set = coveredCodepoints.get(typeface._id);
+    const set = coveredCodepoints.get(font._id);
     if (!set) return codepoints.map(() => null);
     return codepoints.map((cp) => set.has(cp));
   },
 }));
 
-vi.mock('../../../../src/shapes/text/canvaskit/fontRegistry', () => ({
+vi.mock('../../../../src/shapes/text/harfbuzzjs/fontRegistry', () => ({
   getRegistered: (family: string, _weight: number, _italic: boolean) => {
     return registeredFamilies.get(family) ?? null;
   },
@@ -68,8 +68,8 @@ function makeRun(overrides: Partial<UnwrappedRun> = {}): UnwrappedRun {
 }
 
 function seedCoverage(family: string, codepoints: readonly number[]): void {
-  const typeface = { _id: family };
-  registeredFamilies.set(family, { typeface });
+  const font = { _id: family };
+  registeredFamilies.set(family, { font });
   coveredCodepoints.set(family, new Set(codepoints));
 }
 
@@ -80,7 +80,7 @@ beforeEach(() => {
 });
 
 describe('splitRunsByCoverage', () => {
-  it('pass-through when CanvasKit not loaded (cold start)', () => {
+  it('pass-through when HarfBuzz not loaded (cold start)', () => {
     getCanvasKitMock.mockReturnValueOnce(null as unknown);
     seedCoverage('Lobster', []); // registered but no coverage seed → returns nulls
     coveredCodepoints.delete('Lobster'); // force coverage check to return nulls

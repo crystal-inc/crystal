@@ -1,4 +1,4 @@
-import type { RegisteredFont } from '../canvaskit/fontRegistry';
+import type { RegisteredFont } from '../harfbuzzjs/fontRegistry';
 import type { SdfWorkerHost } from './sdfWorkerHost';
 import type {
   BakeSlice,

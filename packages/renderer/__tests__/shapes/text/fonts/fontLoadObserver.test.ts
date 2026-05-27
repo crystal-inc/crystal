@@ -1,18 +1,11 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import * as Y from 'yjs';
 import { attachFontLoadObserver } from '../../../../src/shapes/text/fonts/fontLoadObserver';
-import { clearFontRegistry, registerFont } from '../../../../src/shapes/text/canvaskit/fontRegistry';
+import { clearFontRegistry, registerFont } from '../../../../src/shapes/text/harfbuzzjs/fontRegistry';
 import { clearMsdfRegistry, registerMsdfFont } from '../../../../src/shapes/text/msdf';
 
-// CanvasKit + browser FontFace are non-trivial in node; mock both so
-// `registerFont` can actually populate the registry without WebGPU/WebGL.
-vi.mock('../../../../src/shapes/text/canvaskit/loader', () => ({
-  loadCanvasKit: () => Promise.resolve({
-    Typeface: {
-      MakeTypefaceFromData: () => ({ delete: vi.fn() }),
-    },
-  }),
-}));
+// HarfBuzz runs in node; we only need to stub the browser FontFace API so
+// `registerFont` can populate the registry without a real DOM.
 
 // Stub the DOM FontFace API — registerFont's `addToBrowserFonts` is gated
 // on its presence at globalThis.

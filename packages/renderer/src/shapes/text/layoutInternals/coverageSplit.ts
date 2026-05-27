@@ -33,12 +33,12 @@
  * the next scene-dirty recompute splits properly.
  */
 import { graphemeBoundaries } from '../graphemeBoundaries';
-import { checkCodepointsCovered } from '../canvaskit/coverageCheck';
+import { checkCodepointsCovered } from '../harfbuzzjs/coverageCheck';
 import {
   getCoveringSystemFallback,
   getRegistered,
   getRegisteredAllSubsets,
-} from '../canvaskit/fontRegistry';
+} from '../harfbuzzjs/fontRegistry';
 import type { UnwrappedRun } from '../wrap';
 
 /**
@@ -177,10 +177,10 @@ export function splitRunsByCoverage(runs: readonly UnwrappedRun[]): UnwrappedRun
     for (const c of clusters) flatCps.push(...c.codepoints);
 
     let flatCoverage: readonly (boolean | null)[] = facesToCheck[0]!
-      ? checkCodepointsCovered(facesToCheck[0].typeface, flatCps)
+      ? checkCodepointsCovered(facesToCheck[0].font, flatCps)
       : flatCps.map(() => null);
     for (let f = 1; f < facesToCheck.length; f++) {
-      const next = checkCodepointsCovered(facesToCheck[f]!.typeface, flatCps);
+      const next = checkCodepointsCovered(facesToCheck[f]!.font, flatCps);
       // Merge: union coverage. A codepoint is covered if ANY face has it.
       // null (CK not loaded) preserves null only when EVERY face returns null.
       flatCoverage = flatCoverage.map((cur, i) => {

@@ -49,7 +49,7 @@ import {
   type StrokeRunPlacement,
 } from '../msdf';
 import { getActiveFontStore } from '../sdf/activeFontStore';
-import { getRegistered } from '../canvaskit/fontRegistry';
+import { getRegistered } from '../harfbuzzjs/fontRegistry';
 import { resolveNodeTextPaint } from './resolveNodeTextPaint';
 
 interface TextState {

@@ -31,7 +31,7 @@
  */
 import type { BaseNode } from '@repo/engine/nodes';
 import { hasComponent } from '@repo/engine/nodes';
-import { isCodepointCovered } from '../canvaskit/fontRegistry';
+import { isCodepointCovered } from '../harfbuzzjs/fontRegistry';
 import { hasMsdfFont } from '../msdf';
 import { scanDocCodepoints } from './scanDocCodepoints';
 import type { FontLoader } from './fontLoader';

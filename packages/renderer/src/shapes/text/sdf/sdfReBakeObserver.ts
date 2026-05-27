@@ -40,7 +40,7 @@ import type { BitmapFont } from 'pixi.js';
 import { Cache } from 'pixi.js';
 import type { BaseNode } from '@repo/engine/nodes';
 import { hasComponent } from '@repo/engine/nodes';
-import { getAllRegistered } from '../canvaskit/fontRegistry';
+import { getAllRegistered } from '../harfbuzzjs/fontRegistry';
 import { hasMsdfFont } from '../msdf';
 import { fontTupleKey, scanDocCodepoints } from '../fonts/scanDocCodepoints';
 import type { SdfPrewarm } from './sdfPrewarm';

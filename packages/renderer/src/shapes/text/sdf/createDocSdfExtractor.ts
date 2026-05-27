@@ -25,9 +25,9 @@
  * coverage on every new subset arrival.
  */
 import type { BaseNode } from '@repo/engine/nodes';
-import type { RegisteredFont } from '../canvaskit/fontRegistry';
-import { getCoveringFont } from '../canvaskit/fontRegistry';
-import { shapeCodepointsToGlyphs } from '../canvaskit/shapeCodepointsToGlyphs';
+import type { RegisteredFont } from '../harfbuzzjs/fontRegistry';
+import { getCoveringFont } from '../harfbuzzjs/fontRegistry';
+import { shapeCodepointsToGlyphs } from '../harfbuzzjs/shapeCodepointsToGlyphs';
 import { fontTupleKey, scanDocCodepoints } from '../fonts/scanDocCodepoints';
 import { isStaticMsdfFont } from '../msdf';
 import type { ExtractedGlyphsByTypeface } from './sdfPrewarm';
