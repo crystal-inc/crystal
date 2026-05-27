@@ -10,9 +10,7 @@
     "preview": "vite preview",
     "test": "vitest run",
     "test:watch": "vitest --watch",
-    "check-types": "tsc -b --noEmit",
-    "msdf:generate": "tsx scripts/generate-msdf-fonts.ts",
-    "prebuild": "pnpm run msdf:generate"
+    "check-types": "tsc -b --noEmit"
   },
   "dependencies": {
     "@repo/ai": "workspace:*",
@@ -44,7 +42,6 @@
     "zustand": "^5.0.12"
   },
   "devDependencies": {
-    "@assetpack/core": "^1.7.0",
     "@babel/core": "^7.29.0",
     "@eslint/js": "catalog:eslint-9",
     "@fast-check/vitest": "catalog:testing",
