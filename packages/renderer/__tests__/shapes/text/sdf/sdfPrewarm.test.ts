@@ -113,3 +113,78 @@ describe('createSdfPrewarm', () => {
     expect(fontBuilder).not.toHaveBeenCalled();
   });
 });
+
+describe('createSdfPrewarm.tryAppendNewCodepoints', () => {
+  it('returns false when no font store is configured (no atlas state to extend)', async () => {
+    const prewarm = createSdfPrewarm({
+      workerHost: { generate: vi.fn(), destroy: vi.fn() } as any,
+      buildDynamicFont: vi.fn(),
+      scanUsedGlyphsFor: vi.fn(async () => new Map()),
+      sdfSize: 64,
+      pxRange: 4,
+    });
+    const ok = await prewarm.tryAppendNewCodepoints(
+      fakeEntry('Roboto', 400, false),
+      { chars: {} } as any,
+    );
+    expect(ok).toBe(false);
+  });
+
+  it('returns false when the font store has no atlas state for this key', async () => {
+    const store = {
+      get: vi.fn(() => null),
+      set: vi.fn(),
+      getPaths: vi.fn(() => null),
+      getUpem: vi.fn(() => null),
+      getAtlasState: vi.fn(() => null),
+      setPaths: vi.fn(),
+      destroy: vi.fn(),
+    };
+    const prewarm = createSdfPrewarm({
+      workerHost: { generate: vi.fn(), destroy: vi.fn() } as any,
+      buildDynamicFont: vi.fn(),
+      scanUsedGlyphsFor: vi.fn(async () => new Map()),
+      sdfSize: 64,
+      pxRange: 4,
+      bitmapFontStore: store as any,
+    });
+    const ok = await prewarm.tryAppendNewCodepoints(
+      fakeEntry('Roboto', 400, false),
+      { chars: {} } as any,
+    );
+    expect(ok).toBe(false);
+    expect(store.getAtlasState).toHaveBeenCalled();
+  });
+
+  it('returns true (no-op success) when every doc codepoint is already in the font', async () => {
+    const store = {
+      get: vi.fn(() => null),
+      set: vi.fn(),
+      getPaths: vi.fn(() => null),
+      getUpem: vi.fn(() => null),
+      // Atlas state present so we go past the early-out.
+      getAtlasState: vi.fn(() => ({
+        allocator: {} as any,
+        pageWidth: 1024,
+        pageHeight: 1024,
+      })),
+      setPaths: vi.fn(),
+      destroy: vi.fn(),
+    };
+    const entry = fakeEntry('Roboto', 400, false);
+    const workerHost = { generate: vi.fn(), destroy: vi.fn() };
+    const prewarm = createSdfPrewarm({
+      workerHost: workerHost as any,
+      buildDynamicFont: vi.fn(),
+      // Extractor reports 'A' is in the doc — already in the font's chars.
+      scanUsedGlyphsFor: vi.fn(async () => new Map([[entry, new Map([[65, 100]])]])),
+      sdfSize: 64,
+      pxRange: 4,
+      bitmapFontStore: store as any,
+    });
+    const ok = await prewarm.tryAppendNewCodepoints(entry, { chars: { A: {} } } as any);
+    expect(ok).toBe(true);
+    // No worker call — there were no new codepoints to bake.
+    expect(workerHost.generate).not.toHaveBeenCalled();
+  });
+});

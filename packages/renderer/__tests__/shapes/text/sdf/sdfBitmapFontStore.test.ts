@@ -151,3 +151,34 @@ describe('sdfBitmapFontStore - path support', () => {
     expect(store.getPaths(key1)!.get(66)).toBe('B');
   });
 });
+
+describe('sdfBitmapFontStore - atlas state support', () => {
+  it('getAtlasState returns null for keys without atlas state', () => {
+    const store = createSdfBitmapFontStore();
+    expect(store.getAtlasState(key1)).toBeNull();
+  });
+
+  it('set stores an atlas state retrievable via getAtlasState', () => {
+    const store = createSdfBitmapFontStore();
+    const allocator = { allocCell: () => ({}), pageCount: 1 } as any;
+    const atlasState = { allocator, pageWidth: 1024, pageHeight: 1024 };
+    store.set(key1, fakeFont(), 2048, atlasState);
+    const retrieved = store.getAtlasState(key1);
+    expect(retrieved).not.toBeNull();
+    expect(retrieved!.allocator).toBe(allocator);
+    expect(retrieved!.pageWidth).toBe(1024);
+    expect(retrieved!.pageHeight).toBe(1024);
+  });
+
+  it('set without atlasState preserves the prior atlasState (upem-only touch-up does not null it)', () => {
+    const store = createSdfBitmapFontStore();
+    const allocator = { allocCell: () => ({}), pageCount: 1 } as any;
+    const atlasState = { allocator, pageWidth: 512, pageHeight: 512 };
+    const font = fakeFont();
+    store.set(key1, font, 2048, atlasState);
+    // Re-set the SAME font with no atlasState argument — should NOT clobber.
+    store.set(key1, font, 2048);
+    expect(store.getAtlasState(key1)).not.toBeNull();
+    expect(store.getAtlasState(key1)!.allocator).toBe(allocator);
+  });
+});

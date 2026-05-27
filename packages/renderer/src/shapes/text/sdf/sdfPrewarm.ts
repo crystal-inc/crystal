@@ -1,3 +1,4 @@
+import type { BitmapFont } from 'pixi.js';
 import type { RegisteredFont } from '../harfbuzzjs/fontRegistry';
 import type { SdfWorkerHost } from './sdfWorkerHost';
 import type {
@@ -5,6 +6,7 @@ import type {
   BuildDynamicBitmapFontInput,
   BuildDynamicBitmapFontResult,
 } from './sdfFontBuilder';
+import { appendGlyphsToFont } from './sdfFontBuilder';
 import type { SdfBitmapFontStore } from './sdfBitmapFontStore';
 import { setActiveFontStore } from './activeFontStore';
 
@@ -50,6 +52,18 @@ export interface CreateSdfPrewarmOpts {
 
 export interface SdfPrewarm {
   onFontRegistered(entry: RegisteredFont): Promise<void>;
+  /**
+   * Attempt to append doc codepoints that aren't yet covered by an existing
+   * BitmapFont to its atlas in place, without rebuilding. Returns `true`
+   * when the append succeeded; `false` when the caller should fall back to
+   * a full re-bake via `onFontRegistered` (no existing font, no atlas
+   * state, or the new glyphs would overflow into a new atlas page).
+   *
+   * Cost: ~5ms per new codepoint vs ~1s for the full re-bake path. Used by
+   * the doc-mutation observer to keep typing-a-new-character on the fast
+   * path.
+   */
+  tryAppendNewCodepoints(entry: RegisteredFont, font: BitmapFont): Promise<boolean>;
 }
 
 /**
@@ -147,7 +161,7 @@ export function createSdfPrewarm(opts: CreateSdfPrewarmOpts): SdfPrewarm {
       const pageSize = computeAtlasPageSize(totalGlyphs, opts.sdfSize);
 
       opts.buildDynamicFont({
-        fontFamily: `${entry.family}-${entry.weight}-${entry.italic ? 'italic' : 'normal'}-MSDF`,
+        fontFamily: bitmapFontFamilyFor(entry),
         slices,
         sdfSize: opts.sdfSize,
         pxRange: opts.pxRange,
@@ -172,16 +186,108 @@ export function createSdfPrewarm(opts: CreateSdfPrewarmOpts): SdfPrewarm {
         // simply skips the path-commit step.
         fontStore: opts.bitmapFontStore,
         fontStoreKey: opts.bitmapFontStore
-          ? {
-              family: entry.family,
-              fontHash: entry.hash,
-              weight: entry.weight,
-              italic: entry.italic,
-              axesKey: '',
-            }
+          ? fontStoreKeyFor(entry)
           : undefined,
       });
     },
+
+    async tryAppendNewCodepoints(entry, font) {
+      // Need the per-slot atlas state to know where to place new glyphs
+      // and which page dimensions to blit into. No state ↔ legacy
+      // build that predates Phase 5 (or paths-only entry that was never
+      // turned into a font) ↔ caller falls back to full rebake.
+      const store = opts.bitmapFontStore;
+      if (!store) return false;
+      const atlasState = store.getAtlasState(fontStoreKeyFor(entry));
+      if (!atlasState) return false;
+
+      // Re-run the doc scan to find every codepoint the entry currently
+      // needs. The extractor is the same callback `onFontRegistered`
+      // uses, so the per-typeface bucketing logic stays in one place.
+      const byTypeface = await opts.scanUsedGlyphsFor(entry);
+      if (byTypeface.size === 0) return true;
+
+      // Filter EACH bucket down to codepoints NOT already in the font's
+      // chars dict. Working at the per-typeface granularity preserves the
+      // subset → TTF → glyphId mapping; a flat diff would lose track of
+      // which typeface to shape each new codepoint against.
+      const chars = font.chars as Record<string, unknown>;
+      const newByTypeface: typeof byTypeface = new Map();
+      for (const [typefaceEntry, cpToGlyph] of byTypeface) {
+        const filtered = new Map<number, number>();
+        for (const [cp, gid] of cpToGlyph) {
+          if (!(String.fromCodePoint(cp) in chars)) filtered.set(cp, gid);
+        }
+        if (filtered.size > 0) newByTypeface.set(typefaceEntry, filtered);
+      }
+      if (newByTypeface.size === 0) {
+        // Everything's already covered — nothing to do, but it's a SUCCESS
+        // (the observer's gating already filtered for missing glyphs;
+        // a stale racing call could still arrive here as a no-op).
+        return true;
+      }
+
+      // One worker call per typeface for JUST the new codepoints. Cost
+      // scales with the new glyph count (typically 1-3 per keystroke),
+      // not the full doc coverage.
+      const bakes = await Promise.all(
+        [...newByTypeface.entries()].map(async ([typefaceEntry, cpToGlyph]) => {
+          const codepoints: number[] = [];
+          const glyphIds: number[] = [];
+          for (const [cp, gid] of cpToGlyph) {
+            codepoints.push(cp);
+            glyphIds.push(gid);
+          }
+          const response = await opts.workerHost.generate({
+            fontBuffer: typefaceEntry.buffer.slice(0),
+            glyphIds,
+            codepoints,
+            axes: typefaceEntry.defaultAxes ?? {},
+            sdfSize: opts.sdfSize,
+            pxRange: opts.pxRange,
+          });
+          return { codepoints, response };
+        }),
+      );
+
+      // Try to fit each bake's glyphs into the existing atlas via
+      // appendGlyphsToFont. If ANY slice reports overflow (return false),
+      // the caller falls back to a full rebuild — partial appends would
+      // leave the font in an inconsistent state where some new codepoints
+      // are in the chars dict and others aren't.
+      for (const bake of bakes) {
+        const ok = appendGlyphsToFont(
+          font,
+          atlasState.allocator,
+          {
+            codepoints: bake.codepoints,
+            glyphIds: bake.response.glyphIds,
+            metrics: bake.response.metrics,
+            offsets: bake.response.offsets,
+            sdfBitmaps: bake.response.sdfBitmaps,
+            glyphPathsSvg: bake.response.glyphPathsSvg,
+          },
+          atlasState.pageWidth,
+          atlasState.pageHeight,
+        );
+        if (!ok) return false;
+      }
+      return true;
+    },
+  };
+}
+
+function bitmapFontFamilyFor(entry: RegisteredFont): string {
+  return `${entry.family}-${entry.weight}-${entry.italic ? 'italic' : 'normal'}-MSDF`;
+}
+
+function fontStoreKeyFor(entry: RegisteredFont) {
+  return {
+    family: entry.family,
+    fontHash: entry.hash,
+    weight: entry.weight,
+    italic: entry.italic,
+    axesKey: '',
   };
 }
 

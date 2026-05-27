@@ -113,8 +113,20 @@ export function attachSdfReBakeObserver(
       // Coalesce — never spin up a parallel re-bake for the same tuple.
       if (inFlight.has(tupleKey)) continue;
 
-      const work = prewarm
-        .onFontRegistered(entry)
+      // If a BitmapFont already exists for this slot, attempt the FAST
+      // incremental-append path first. It re-uses the existing atlas page
+      // textures and only invokes the worker for the new codepoints
+      // (~5ms total for typing one new character). When it returns false,
+      // the atlas is out of space and we fall back to the full re-bake.
+      // Without an existing font (first paint after registration, or post-
+      // eviction), there's nothing to append into — go straight to the
+      // full bake.
+      const work = (font
+        ? prewarm
+            .tryAppendNewCodepoints(entry, font)
+            .then((appended) => (appended ? undefined : prewarm.onFontRegistered(entry)))
+        : prewarm.onFontRegistered(entry)
+      )
         .catch((err) => {
           console.warn(
             `[sdfReBakeObserver] re-bake failed for ${entry.family} ${entry.weight}${entry.italic ? ' italic' : ''}`,
