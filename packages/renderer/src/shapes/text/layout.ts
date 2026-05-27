@@ -202,7 +202,16 @@ function defaultEmptyLineHeight(paragraph: Block): number {
   if (first && first.type === 'text') {
     const marks = Object.fromEntries((first.marks ?? []).map((m) => [m.type, m.attrs?.value]));
     const fontSize = (marks.fontSize as number) ?? 16;
-    return resolveLineHeight(marks.lineHeight as LineHeightValue | undefined, fontSize);
+    const fontFamily = (marks.fontFamily as string) ?? 'Inter';
+    const fontWeight = (marks.fontWeight as number) ?? 400;
+    const fontItalic = (marks.fontStyle as string) === 'italic';
+    return resolveLineHeight(
+      marks.lineHeight as LineHeightValue | undefined,
+      fontSize,
+      fontFamily,
+      fontWeight,
+      fontItalic,
+    );
   }
   return 16 * 1.2;
 }

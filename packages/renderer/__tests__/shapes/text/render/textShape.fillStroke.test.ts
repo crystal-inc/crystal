@@ -113,6 +113,15 @@ vi.mock('../../../../src/shapes/text/msdf', () => ({
   // to the active font store mock below, which IS the path these tests
   // exercise.
   getStaticStrokePathBridge: () => null,
+  // Cross-family fallback resolution — returns null so dispatch uses the
+  // run's own font without an override here. These tests assert dispatch
+  // counts, not fallback chains.
+  findNearestMsdfInFamily: () => null,
+  // Per-font baseline alignment lookup. Returns null → TextShape's
+  // computePerFontTopY falls back to the shared lineTopY (pre-Tier-2
+  // behavior). These tests run with a uniform font per line so the
+  // alignment math is a no-op anyway.
+  getMsdfFontFamily: () => null,
   SDF_PXRANGE: 4,
   MSDF_GLYPH_SIZE: 64,
 }));
