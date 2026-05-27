@@ -11,6 +11,7 @@ const {
   touchFontMock,
   createDocSdfExtractorMock,
   createFontLoaderMock,
+  axiosGetMock,
 } = vi.hoisted(() => ({
   registerFontMock: vi.fn().mockResolvedValue(undefined),
   preloadCanvasKitMock: vi.fn().mockResolvedValue(undefined),
@@ -24,6 +25,10 @@ const {
     setFallbackManifest: vi.fn(),
     destroy: vi.fn(),
   })),
+  // Bundled font fetch goes through axios — stub the default export's `get`
+  // method so the bootstrap registers an empty ArrayBuffer and hands it to
+  // the mocked `registerFont` above.
+  axiosGetMock: vi.fn(() => Promise.resolve({ data: new ArrayBuffer(0) })),
 }));
 
 // The CanvasKit bootstrap delegates the actual binary fetch + Skia
@@ -64,15 +69,18 @@ vi.mock('@/features/editor/core/fonts/sdfPrewarmHost', () => ({
   getSdfPrewarm: vi.fn(() => null),
 }));
 
-// Stub `fetch` for the bundled font URLs — the bootstrap fetches each TTF
-// then hands the ArrayBuffer to the mocked `registerFont`.
-global.fetch = vi.fn(() =>
-  Promise.resolve({
-    ok: true,
-    status: 200,
-    arrayBuffer: () => Promise.resolve(new ArrayBuffer(0)),
-  } as unknown as Response),
-);
+// `import axios from 'axios'` resolves through the module's `default`
+// export. Two consumers in the bundle:
+//   - apps/web's bootstrapCanvasKitFonts calls `axios.get(...)`.
+//   - @repo/renderer/fontLoader calls `axios.create({ timeout })` to make
+//     its OWN per-instance client, then `.get(...)` on that.
+// Both flow through `axiosGetMock` here — `create` returns the same shape
+// the consumer sees. `axiosGetMock` is hoisted alongside the renderer mocks
+// above so it's resolved when this factory runs.
+vi.mock('axios', () => {
+  const instance = { get: axiosGetMock };
+  return { default: { ...instance, create: () => instance } };
+});
 
 // Dynamic import — `bootstrapCanvasKitFonts` memoises its in-flight promise
 // on module scope, so `vi.resetModules()` between tests is what makes each
@@ -90,7 +98,7 @@ beforeEach(() => {
   loadCachedFontsMock.mockReset().mockResolvedValue([]);
   touchFontMock.mockReset().mockResolvedValue(undefined);
   createDocSdfExtractorMock.mockReset().mockReturnValue({});
-  (global.fetch as ReturnType<typeof vi.fn>).mockClear();
+  axiosGetMock.mockClear();
 });
 
 describe('bootstrapCanvasKitFonts integration with MSDF bootstrap', () => {
