@@ -168,17 +168,25 @@ describe('splitRunsByCoverage', () => {
     expect(out[0]).toMatchObject({ text: 'Hż', fontFamily: 'Lobster' });
   });
 
-  it('combining marks: cluster stays together even when only base is covered', () => {
+  it('combining marks: WHOLE cluster falls back if any codepoint is missing', () => {
     // Lobster has 'n' (0x6E) but not combining tilde (0x303). Decomposed ñ.
+    // CSS Fonts L4 § 5.3: if font fails ANY codepoint in cluster, fall
+    // back the whole cluster. Otherwise the combining mark would render
+    // in Inter's coordinate space over Lobster's base — visually broken.
     seedCoverage('Lobster', [0x6e]);
     seedCoverage('Inter', [0x6e, 0x303]);
     const run = makeRun({ text: 'n\u0303', pmStart: 0, pmEnd: 2 });
     const out = splitRunsByCoverage([run]);
-    // Intl.Segmenter clusters 'n + combining tilde' as ONE grapheme.
-    // Coverage of cluster's FIRST codepoint ('n') is true in Lobster → no
-    // split. The cluster stays in Lobster even though the combining mark
-    // isn't there — render shows base only (acceptable v1 behavior,
-    // matches browsers when font lacks mark; user re-selects font to fix).
+    expect(out).toHaveLength(1);
+    expect(out[0]).toMatchObject({ text: 'n\u0303', fontFamily: 'Inter' });
+  });
+
+  it('combining marks: cluster stays on primary when ALL codepoints are covered', () => {
+    // Lobster has both base AND combining mark → no fallback needed.
+    seedCoverage('Lobster', [0x6e, 0x303]);
+    seedCoverage('Inter', [0x6e, 0x303]);
+    const run = makeRun({ text: 'n\u0303' });
+    const out = splitRunsByCoverage([run]);
     expect(out).toHaveLength(1);
     expect(out[0]!.fontFamily).toBe('Lobster');
   });
