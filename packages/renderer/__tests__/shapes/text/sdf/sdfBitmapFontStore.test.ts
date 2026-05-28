@@ -182,6 +182,35 @@ describe('sdfBitmapFontStore - atlas state support', () => {
     expect(store.getAtlasState(key1)!.allocator).toBe(allocator);
   });
 
+  it('findAtlasStateByFamily returns null when no entry matches', () => {
+    const store = createSdfBitmapFontStore();
+    expect(store.findAtlasStateByFamily('roboto', 400, false)).toBeNull();
+  });
+
+  it('findAtlasStateByFamily returns the atlasState for ANY entry matching (family, weight, italic), regardless of fontHash', () => {
+    const store = createSdfBitmapFontStore();
+    const allocator = { allocCell: () => ({}), pageCount: 1 } as any;
+    const atlasState = { allocator, pageWidth: 256, pageHeight: 256 };
+    // Seed under a fontHash that doesn't match the canonical lookup pattern —
+    // mirrors the static-atlas bootstrap path where atlasState is keyed by
+    // the canonical TTF's hash but the subset arrival path needs to find it
+    // without knowing that hash.
+    const canonicalKey = { family: 'inter', fontHash: 'canonical-hash', weight: 400, italic: false, axesKey: '' };
+    store.set(canonicalKey, fakeFont(), 2048, atlasState);
+
+    const found = store.findAtlasStateByFamily('inter', 400, false);
+    expect(found).not.toBeNull();
+    expect(found!.allocator).toBe(allocator);
+    expect(found!.pageWidth).toBe(256);
+  });
+
+  it('findAtlasStateByFamily ignores entries with no atlasState (paths-only entries)', () => {
+    const store = createSdfBitmapFontStore();
+    store.setPaths(key1, new Map([[65, 'A']]));
+    // key1 has paths but no atlasState yet — must not be returned.
+    expect(store.findAtlasStateByFamily(key1.family, key1.weight, key1.italic)).toBeNull();
+  });
+
   it('DEFAULT_MAX_FONT_ENTRIES falls in the dynamic cap range [8, 25]', () => {
     expect(DEFAULT_MAX_FONT_ENTRIES).toBeGreaterThanOrEqual(8);
     expect(DEFAULT_MAX_FONT_ENTRIES).toBeLessThanOrEqual(25);

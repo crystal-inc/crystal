@@ -401,25 +401,22 @@ export function buildDynamicBitmapFont(input: BuildDynamicBitmapFontInput): Buil
  * glyph, then a single `source.update()` to mark the GPU texture dirty)
  * vs ~1s for a full re-bake through the SDF worker.
  *
- * Pages: if the new glyphs spill into a new atlas page (allocator opens
- * a fresh page mid-bake), the BitmapFont's `pages` array CANNOT be grown
- * at runtime through the public API — fall back to a full rebuild in that
- * case by returning `false`. Caller (sdfReBakeObserver) then routes
- * through prewarm.onFontRegistered which constructs a new BitmapFont.
- * Returns `true` on a successful incremental append.
+ * Pages: when the allocator opens a fresh page mid-append (existing page
+ * full or the static-atlas seed started us past page 0), we grow the
+ * BitmapFont's `pages` array in place — allocate a new RGBA page buffer,
+ * wrap it in a BufferImageSource + Texture, and push it. The `pages`
+ * field is typed `readonly` in PixiJS but the array itself is a live
+ * Array<{texture}> so direct mutation works; PixiJS reads it per char to
+ * resolve glyph textures and never caches a snapshot. Returns `true` on
+ * successful append (with or without new pages); returns `false` only on
+ * unrecoverable defensive failures (missing page texture mid-pass).
  */
 export function appendGlyphsToFont(
   font: BitmapFont,
   allocator: AtlasPageAllocator,
   slice: BakeSlice,
   pageWidth: number,
-  // pageHeight isn't used by the blit math (only pageWidth is needed to
-  // compute row strides), but the allocator already enforces the height
-  // ceiling and callers consistently pass both — keep the symmetry so
-  // future blit changes (e.g. tighter sub-rect uploads) have the height
-  // at hand. Underscore prefix marks the intentional non-use per project
-  // convention.
-  _pageHeight: number,
+  pageHeight: number,
 ): boolean {
   if (slice.codepoints.length !== slice.glyphIds.length) {
     throw new Error(
@@ -436,25 +433,16 @@ export function appendGlyphsToFont(
   });
   const src = new Uint8Array(slice.sdfBitmaps);
 
-  // Pre-scan: are we going to need a new atlas page for any of these
-  // glyphs? If yes, fall back to caller's full-rebuild path — we can't
-  // grow `font.pages` at runtime safely.
-  const preAllocPages = allocator.pageCount;
-  // We need to know which glyphs are NEW (not already in chars) and
-  // whether any non-zero-extent new glyph would push the allocator into
-  // a new page. We probe by saving / restoring allocator state — but the
-  // allocator doesn't expose state save/restore. Cheaper, equivalent
-  // approach: do the alloc speculatively, and if at the end pageCount
-  // exceeded preAllocPages we know we crossed a boundary. By that point
-  // we've already mutated allocator state and possibly cell layout —
-  // ergo we must NOT commit any blit before knowing the answer.
-  //
   // Two-pass: pass 1 builds an in-memory plan (cell rects for each new
-  // glyph). If any plan entry's pageIndex >= preAllocPages, bail.
-  // Pass 2 applies the plan to the atlas + chars dict.
+  // glyph). If the allocator opens new pages during planning, pass 2
+  // grows `font.pages` to match before any blit. Speculative allocation
+  // (without state save/restore) keeps the inner loop simple — pageCount
+  // can only grow, and the planned cells already record the destination
+  // pageIndex so the blit pass uses the right target unambiguously.
   type PlanEntry = { cp: number; m: SdfGlyphMetrics; sourceOffset: number; cell: AtlasCellRect };
   const plan: PlanEntry[] = [];
   const zeroExtentNew: Array<{ cp: number; m: SdfGlyphMetrics }> = [];
+  const preAllocPages = allocator.pageCount;
 
   for (let i = 0; i < slice.glyphIds.length; i++) {
     const cp = slice.codepoints[i]!;
@@ -469,17 +457,35 @@ export function appendGlyphsToFont(
     plan.push({ cp, m, sourceOffset: slice.offsets[i]!, cell });
   }
 
-  // If we crossed into a new page, we can't extend the font safely.
-  // Caller falls back to a full rebuild.
-  if (allocator.pageCount > preAllocPages) {
-    // [sdf-debug] Probe #6a — append bailed out (page boundary).
-    console.log('[sdf-debug] appendGlyphsToFont.bail', {
-      reason: 'pageCount-grew',
+  // Grow `font.pages` in place if the allocator opened new pages while
+  // planning. Each new page gets its own buffer + BufferImageSource +
+  // Texture so the blit + per-glyph Texture construction below can index
+  // into `font.pages` uniformly regardless of which page the glyph
+  // landed on. PixiJS's `pages` field is typed readonly but the runtime
+  // array is mutable; the renderer reads it per-glyph via
+  // `charData.texture`, so a fresh push is picked up immediately.
+  const postAllocPages = allocator.pageCount;
+  if (postAllocPages > preAllocPages) {
+    // [sdf-debug] Probe #6c — append grew the atlas onto a new page(s).
+    console.log('[sdf-debug] appendGlyphsToFont.growPages', {
       preAllocPages,
-      postAllocPages: allocator.pageCount,
+      postAllocPages,
       plannedGlyphs: plan.length,
     });
-    return false;
+    // `font.pages` is declared readonly in the typings but the array
+    // itself is plain; cast for the mutating push.
+    const livePages = font.pages as Array<{ texture: Texture }>;
+    while (livePages.length < postAllocPages) {
+      const bytes = newPageBuffer(pageWidth, pageHeight);
+      const source = new BufferImageSource({
+        resource: bytes,
+        width: pageWidth,
+        height: pageHeight,
+        format: 'rgba8unorm',
+      });
+      const texture = new Texture({ source });
+      livePages.push({ texture });
+    }
   }
 
   // Pass 2: blit + extend chars dict + mark each touched page texture dirty.
@@ -500,8 +506,9 @@ export function appendGlyphsToFont(
   for (const entry of plan) {
     const pageTexture = font.pages[entry.cell.pageIndex]?.texture;
     if (!pageTexture) {
-      // Defensive — shouldn't fire given the page-count guard above, but
-      // if PixiJS internals ever shift we'd rather degrade than corrupt.
+      // Defensive — the page-growth loop above ensures `font.pages` covers
+      // every planned pageIndex. If we still miss, abort rather than blit
+      // into a wrong (or freshly-evicted) source.
       return false;
     }
     const source = pageTexture.source as BufferImageSource;

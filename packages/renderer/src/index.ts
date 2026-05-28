@@ -120,6 +120,7 @@ export {
   AVG_FONT_GPU_MB,
 } from './shapes/text/sdf/calculateActiveFontCap';
 export { attachSdfReBakeObserver } from './shapes/text/sdf/sdfReBakeObserver';
+export { seedStaticAtlasAtlasState } from './shapes/text/sdf/seedStaticAtlasAtlasState';
 export { onFontRegistered } from './shapes/text/harfbuzzjs/fontRegistry';
 export type { RegisteredFont } from './shapes/text/harfbuzzjs/fontRegistry';
 // CSS font-family string helper — quotes the family + appends the same

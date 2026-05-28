@@ -1,4 +1,4 @@
-import type { BitmapFont } from 'pixi.js';
+import { Cache, type BitmapFont } from 'pixi.js';
 import type { RegisteredFont } from '../harfbuzzjs/fontRegistry';
 import type { SdfWorkerHost } from './sdfWorkerHost';
 import type { SdfWorkerPool } from './sdfWorkerPool';
@@ -158,6 +158,57 @@ export function createSdfPrewarm(opts: CreateSdfPrewarmOpts): SdfPrewarm {
         glyphPathsSvg: bake.response.glyphPathsSvg,
       }));
 
+      // Existing-font fast path: when a BitmapFont is already in PIXI Cache
+      // for the slot (static atlas bootstrap, or a prior bake), extend it
+      // via `appendGlyphsToFont` instead of building a fresh one and
+      // clobbering the previous. Clobber-mode loses every glyph in the old
+      // atlas that isn't in `slices` — for the static-Inter case that's the
+      // entire bundled Basic-Latin coverage. We look up the atlasState by
+      // (family, weight, italic) rather than by entry hash because a subset
+      // arrival uses a different TTF buffer (and thus a different hash) but
+      // shares the same BitmapFont in PIXI Cache as the canonical entry.
+      const bitmapFontFamily = bitmapFontFamilyFor(entry);
+      const cacheKey = `${bitmapFontFamily}-bitmap`;
+      const existingFont = opts.bitmapFontStore && Cache.has(cacheKey)
+        ? (Cache.get(cacheKey) as BitmapFont | undefined)
+        : undefined;
+      const sharedAtlasState = opts.bitmapFontStore
+        ? opts.bitmapFontStore.findAtlasStateByFamily(entry.family, entry.weight, entry.italic)
+        : null;
+      if (existingFont && sharedAtlasState) {
+        // [sdf-debug] Probe — routing through append path on existing font.
+        console.log('[sdf-debug] sdfPrewarm.onFontRegistered.appendExisting', {
+          family: entry.family,
+          weight: entry.weight,
+          italic: entry.italic,
+          existingCharCount: Object.keys(existingFont.chars ?? {}).length,
+          incomingSlices: slices.length,
+        });
+        for (const slice of slices) {
+          const ok = appendGlyphsToFont(
+            existingFont,
+            sharedAtlasState.allocator,
+            slice,
+            sharedAtlasState.pageWidth,
+            sharedAtlasState.pageHeight,
+          );
+          if (!ok) {
+            // Defensive — `appendGlyphsToFont` now grows `font.pages` rather
+            // than bailing on page overflow. The remaining false return is
+            // a structural mismatch (missing page texture), so falling
+            // through to a full rebuild would clobber the existing glyphs.
+            // Better to log and skip than to lose state.
+            console.warn(
+              '[sdfPrewarm] appendGlyphsToFont returned false for existing font; skipping rebuild to preserve current atlas',
+              { family: entry.family, weight: entry.weight, italic: entry.italic },
+            );
+            return;
+          }
+        }
+        notifyMsdfUpdated(entry.family, entry.weight, entry.italic);
+        return;
+      }
+
       // Dynamic page sizing — fit the atlas to the actual glyph count
       // instead of always allocating a 2048×2048 (16MB) page. Typical
       // doc uses 100-300 unique codepoints; a hardcoded 2048 page would
@@ -216,7 +267,15 @@ export function createSdfPrewarm(opts: CreateSdfPrewarmOpts): SdfPrewarm {
         console.log('[sdf-debug] sdfPrewarm.tryAppendNewCodepoints.bail', { reason: 'no-store' });
         return false;
       }
-      const atlasState = store.getAtlasState(fontStoreKeyFor(entry));
+      // Look up atlasState by canonical (family, weight, italic) tuple — a
+      // subset arrival has a different fontHash than the canonical entry
+      // but both contribute to the SAME BitmapFont in PIXI Cache, so we
+      // want the same allocator for both. `findAtlasStateByFamily` falls
+      // through to the canonical entry's atlasState when this call comes
+      // from a subset re-bake trigger.
+      const atlasState =
+        store.getAtlasState(fontStoreKeyFor(entry))
+        ?? store.findAtlasStateByFamily(entry.family, entry.weight, entry.italic);
       if (!atlasState) {
         console.log('[sdf-debug] sdfPrewarm.tryAppendNewCodepoints.bail', { reason: 'no-atlasState' });
         return false;
