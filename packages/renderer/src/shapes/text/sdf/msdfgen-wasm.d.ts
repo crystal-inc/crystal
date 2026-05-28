@@ -68,10 +68,6 @@ declare module 'msdfgen-wasm' {
     // NOTE: upstream typo — method name is `computeGlpyhMsdfData` (not
     // `computeGlyphMsdfData`). Do not "fix".
     computeGlpyhMsdfData(glyph: Glyph, options: MsdfOptions): MsdfData;
-    loadGlyphs(
-      characters: number[],
-      options?: { preprocess: boolean },
-    ): void;
     generateBitmap(glyph: Glyph, config: MsdfData): Bitmap;
     getGlyph(unicode: number): Glyph;
     get metrics(): FontMetrics;

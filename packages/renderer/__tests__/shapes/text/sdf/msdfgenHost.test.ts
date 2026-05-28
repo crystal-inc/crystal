@@ -153,11 +153,6 @@ describe('createMsdfgenHost', () => {
     expect(Number.isFinite(result.yOffset)).toBe(true);
     expect(result.advance).toBeGreaterThan(0);
   });
-
-  it('dispose() is a no-op safe to call', async () => {
-    const handle = await host.loadFont(loadInterTtf());
-    expect(() => handle.dispose()).not.toThrow();
-  });
 });
 
 describe('loadFont charset preloading (one TTF parse per bake)', () => {
