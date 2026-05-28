@@ -94,23 +94,11 @@ export function checkCodepointsCovered(
     cache.set(font, map);
   }
 
-  // Fast path — all codepoints already in cache.
   const out: (boolean | null)[] = new Array(codepoints.length);
-  let needsLookup = false;
-  for (let i = 0; i < codepoints.length; i++) {
-    const cached = map.get(codepoints[i]!);
-    if (cached !== undefined) {
-      out[i] = cached;
-    } else {
-      needsLookup = true;
-      break; // fall through to per-codepoint lookup below
-    }
-  }
-  if (!needsLookup) return out;
 
   // Per-codepoint lookup. hb's `nominalGlyph` is a per-codepoint call —
-  // we iterate. The cost is small (cmap is hash-mapped internally) and
-  // requires no string materialization.
+  // we iterate, short-circuiting cache hits. The cost is small (cmap is
+  // hash-mapped internally) and requires no string materialization.
   try {
     for (let i = 0; i < codepoints.length; i++) {
       const cp = codepoints[i]!;
