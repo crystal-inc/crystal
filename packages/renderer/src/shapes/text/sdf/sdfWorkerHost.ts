@@ -75,10 +75,12 @@ export function createSdfWorkerHost(worker: Worker): SdfWorkerHost {
   worker.onmessage = (ev: MessageEvent<WorkerToHost>) => {
     const msg = ev.data;
     if (msg.type === 'worker-ready') {
+      console.log('[sdf-debug] sdfWorkerHost.recv.worker-ready');
       workerReadyResolve();
       return;
     }
     if (msg.type === 'init-wasm-ack') {
+      console.log('[sdf-debug] sdfWorkerHost.recv.init-wasm-ack');
       wasmReadyResolve();
       return;
     }
@@ -100,7 +102,9 @@ export function createSdfWorkerHost(worker: Worker): SdfWorkerHost {
         return wasmReady;
       }
       initWasmCalled = true;
+      console.log('[sdf-debug] sdfWorkerHost.initWasm.await-worker-ready');
       await workerReady;
+      console.log('[sdf-debug] sdfWorkerHost.initWasm.post', { byteLength: bytes.byteLength });
       worker.postMessage({ type: 'init-wasm', bytes }, [bytes]);
       return wasmReady;
     },
@@ -111,6 +115,12 @@ export function createSdfWorkerHost(worker: Worker): SdfWorkerHost {
       return new Promise<SdfGenResponse>((resolve, reject) => {
         const requestId = nextRequestId++;
         pending.set(requestId, { resolve, reject });
+        // [sdf-debug] Probe #14 — host posts generate to worker.
+        console.log('[sdf-debug] sdfWorkerHost.generate.post', {
+          requestId,
+          glyphCount: input.glyphIds.length,
+          codepoints: Array.from(input.codepoints),
+        });
         const req: SdfGenRequest = {
           type: 'generate',
           requestId,

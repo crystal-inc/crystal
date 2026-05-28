@@ -66,7 +66,14 @@ export function attachSdfReBakeObserver(
   const inFlight = new Map<string, Promise<void>>();
 
   return scene.subscribeAll((dirtyIds) => {
-    if (!hasTextNodeIn(scene, dirtyIds)) return;
+    const textTouched = hasTextNodeIn(scene, dirtyIds);
+    // [sdf-debug] Probe #1 — observer fired.
+    console.log('[sdf-debug] reBakeObserver.subscribeAll', {
+      dirtyCount: dirtyIds.size,
+      dirtyIds: Array.from(dirtyIds),
+      textNodeTouched: textTouched,
+    });
+    if (!textTouched) return;
 
     const registered = getAllRegistered();
     // Per-call rescan of doc codepoints — cheap (PM JSON walk, no Yjs read
@@ -98,7 +105,18 @@ export function attachSdfReBakeObserver(
       // of the codepoint) per the convention in `sdfFontBuilder.ts`.
       const cacheKey = `${entry.family}-${entry.weight}-${entry.italic ? 'italic' : 'normal'}-MSDF-bitmap`;
       const font = Cache.has(cacheKey) ? (Cache.get(cacheKey) as BitmapFont | undefined) : undefined;
-      if (font && coversAll(font, docCps)) continue;
+      const covers = font ? coversAll(font, docCps) : null;
+      // [sdf-debug] Probe #2 — per-tuple gating decision.
+      console.log('[sdf-debug] reBakeObserver.tupleCheck', {
+        tupleKey,
+        docCpCount: docCps.size,
+        docCps: Array.from(docCps),
+        fontInCache: Boolean(font),
+        existingCharCount: font ? Object.keys(font.chars ?? {}).length : 0,
+        coversAllDocCps: covers,
+        inFlight: inFlight.has(tupleKey),
+      });
+      if (font && covers) continue;
 
       // Coalesce — never spin up a parallel re-bake for the same tuple.
       if (inFlight.has(tupleKey)) continue;
@@ -111,10 +129,23 @@ export function attachSdfReBakeObserver(
       // Without an existing font (first paint after registration, or post-
       // eviction), there's nothing to append into — go straight to the
       // full bake.
+      // [sdf-debug] Probe #3 — choosing append-vs-full-rebake path.
+      console.log('[sdf-debug] reBakeObserver.dispatch', {
+        tupleKey,
+        path: font ? 'tryAppendNewCodepoints' : 'onFontRegistered (full)',
+      });
       const work = (font
         ? prewarm
             .tryAppendNewCodepoints(entry, font)
-            .then((appended) => (appended ? undefined : prewarm.onFontRegistered(entry)))
+            .then((appended) => {
+              // [sdf-debug] Probe #4 — append-path outcome.
+              console.log('[sdf-debug] reBakeObserver.appendResult', {
+                tupleKey,
+                appended,
+                charsAfter: Object.keys(font.chars ?? {}).length,
+              });
+              return appended ? undefined : prewarm.onFontRegistered(entry);
+            })
         : prewarm.onFontRegistered(entry)
       )
         .catch((err) => {

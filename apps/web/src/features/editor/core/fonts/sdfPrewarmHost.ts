@@ -173,9 +173,17 @@ export function initSdfPrewarmHost(): void {
   // queues behind the readiness gate. Without that gate the message could
   // race the worker's ESM module load and be silently dropped (the
   // original "msdfgen WASM not loaded" production bug).
+  const wasmFetchStart = performance.now();
+  console.log('[sdf-debug] sdfPrewarmHost.fetchWasm.start', { url: msdfgenWasmUrl });
   axios
     .get<ArrayBuffer>(msdfgenWasmUrl, { responseType: 'arraybuffer' })
-    .then((res) => workerHost.initWasm(res.data))
+    .then((res) => {
+      console.log('[sdf-debug] sdfPrewarmHost.fetchWasm.done', {
+        elapsedMs: Math.round(performance.now() - wasmFetchStart),
+        byteLength: res.data.byteLength,
+      });
+      return workerHost.initWasm(res.data);
+    })
     .catch((err: unknown) => {
       console.warn('[SDF prewarm] failed to load msdfgen WASM', err);
     });
