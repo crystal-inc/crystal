@@ -11,6 +11,7 @@ import { appendGlyphsToFont } from './sdfFontBuilder';
 import type { SdfBitmapFontStore } from './sdfBitmapFontStore';
 import { setActiveFontStore } from './activeFontStore';
 import { notifyMsdfUpdated } from '../msdf';
+import { seedStaticAtlasAtlasState } from './seedStaticAtlasAtlasState';
 
 /**
  * The extractor maps each covering subset typeface to the codepoints
@@ -172,9 +173,32 @@ export function createSdfPrewarm(opts: CreateSdfPrewarmOpts): SdfPrewarm {
       const existingFont = opts.bitmapFontStore && Cache.has(cacheKey)
         ? (Cache.get(cacheKey) as BitmapFont | undefined)
         : undefined;
-      const sharedAtlasState = opts.bitmapFontStore
+      let sharedAtlasState = opts.bitmapFontStore
         ? opts.bitmapFontStore.findAtlasStateByFamily(entry.family, entry.weight, entry.italic)
         : null;
+      // Defensive clobber-guard: if a BitmapFont is in PixiJS's Cache but no
+      // atlasState lives in the store (a static atlas registered before the
+      // store was wired, or a regression in the seed path), DO NOT fall
+      // through to buildDynamicFont — that would destroy + replace the
+      // existing font, losing every bundled glyph. Auto-seed an atlasState
+      // pointing past the existing page(s) and route through the append
+      // path instead.
+      if (opts.bitmapFontStore && existingFont && !sharedAtlasState) {
+        console.warn(
+          '[sdfPrewarm] existing BitmapFont found in Cache but no atlasState committed — auto-seeding to avoid clobbering bundled glyphs',
+          { family: entry.family, weight: entry.weight, italic: entry.italic, cacheKey },
+        );
+        seedStaticAtlasAtlasState({
+          store: opts.bitmapFontStore,
+          fontStoreKey: fontStoreKeyFor(entry),
+          bitmapFontFamily,
+        });
+        sharedAtlasState = opts.bitmapFontStore.findAtlasStateByFamily(
+          entry.family,
+          entry.weight,
+          entry.italic,
+        );
+      }
       if (existingFont && sharedAtlasState) {
         // [sdf-debug] Probe — routing through append path on existing font.
         console.log('[sdf-debug] sdfPrewarm.onFontRegistered.appendExisting', {
