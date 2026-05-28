@@ -691,7 +691,7 @@ describe('appendGlyphsToFont', () => {
     expect(pageSource.update).not.toHaveBeenCalled();
   });
 
-  it('returns false when appending would require a new atlas page (caller falls back to full rebuild)', () => {
+  it('grows `font.pages` in place when appending requires a new atlas page', () => {
     // Tiny page so a second glyph forces a new page.
     const initial = rgbaSliceBytes([{ w: 90, h: 90 }]);
     const result = buildDynamicBitmapFont({
@@ -717,6 +717,8 @@ describe('appendGlyphsToFont', () => {
       pageHeight: 100,
       upem: 2048,
     });
+    expect(result.font.pages.length).toBe(1);
+
     // Page is now nearly full at 100×100 with a 90×90 glyph. A second
     // 90×90 glyph forces a new row (height check) → new page.
     const extra = rgbaSliceBytes([{ w: 90, h: 90 }]);
@@ -736,9 +738,15 @@ describe('appendGlyphsToFont', () => {
       100,
       100,
     );
-    expect(appended).toBe(false);
-    // Caller sees no partial state — 'B' was NOT added to chars.
-    expect((result.font as any).chars['B']).toBeUndefined();
+    expect(appended).toBe(true);
+    // New page was pushed onto font.pages and 'B' landed in it.
+    expect(result.font.pages.length).toBe(2);
+    const charB = (result.font as any).chars['B'];
+    expect(charB).toBeDefined();
+    expect(charB.page).toBe(1);
+    // Per-glyph texture was constructed for the new page (PixiJS's BitmapText
+    // pipe silently skips painting when charData.texture is missing).
+    expect(charB.texture).toBeDefined();
   });
 
   it('throws when slice codepoints/glyphIds lengths disagree', () => {

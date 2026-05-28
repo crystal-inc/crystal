@@ -82,6 +82,18 @@ describe('AtlasPageAllocator', () => {
     expect(r.x).toBe(11); // 10 + 1 padding
   });
 
+  it('seekToNextPage closes the current page and forces the next alloc onto a fresh page', () => {
+    const a = new AtlasPageAllocator({ pageWidth: 256, pageHeight: 256, padding: 0 });
+    a.allocCell(50, 50); // page 0
+    expect(a.pageCount).toBe(1);
+    a.seekToNextPage();
+    expect(a.pageCount).toBe(2);
+    const r = a.allocCell(40, 30);
+    expect(r.pageIndex).toBe(1);
+    expect(r.x).toBe(0);
+    expect(r.y).toBe(0);
+  });
+
   it('pageCount starts at 1 and increments only after a new page is opened', () => {
     const a = new AtlasPageAllocator({ pageWidth: 100, pageHeight: 100, padding: 0 });
     expect(a.pageCount).toBe(1);

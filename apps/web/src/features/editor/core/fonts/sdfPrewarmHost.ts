@@ -7,7 +7,9 @@ import {
   buildDynamicBitmapFont,
   clearMsdfFontEntry,
   extractAllCodepointsFromFace,
+  getMsdfFontFamily,
   hasMsdfFont,
+  seedStaticAtlasAtlasState,
   SDF_PXRANGE,
   MSDF_GLYPH_SIZE,
   type RegisteredFont,
@@ -263,6 +265,25 @@ export function initSdfPrewarmHost(): void {
     // independently handles the typed-new-character path inside the
     // static-atlas coverage.
     if (entry.subsetTag === undefined && hasMsdfFont(entry.family, entry.weight, entry.italic)) {
+      // Seed an atlasState into the font store so the append-path in
+      // `tryAppendNewCodepoints` can extend this static atlas instead of
+      // bailing → full-rebuild → clobbering the static glyphs. Without
+      // this, typing one non-Latin character would replace the static
+      // atlas with a worker-baked font containing only the typed cp.
+      const bitmapFontFamily = getMsdfFontFamily(entry.family, entry.weight, entry.italic);
+      if (bitmapFontFamily) {
+        seedStaticAtlasAtlasState({
+          store: bitmapFontStore,
+          fontStoreKey: {
+            family: entry.family,
+            fontHash: entry.hash,
+            weight: entry.weight,
+            italic: entry.italic,
+            axesKey: '',
+          },
+          bitmapFontFamily,
+        });
+      }
       return;
     }
     // Fire-and-forget — the canvas mounts progressively; each completed

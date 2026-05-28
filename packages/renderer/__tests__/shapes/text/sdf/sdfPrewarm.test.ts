@@ -137,6 +137,7 @@ describe('createSdfPrewarm.tryAppendNewCodepoints', () => {
       getPaths: vi.fn(() => null),
       getUpem: vi.fn(() => null),
       getAtlasState: vi.fn(() => null),
+      findAtlasStateByFamily: vi.fn(() => null),
       setPaths: vi.fn(),
       destroy: vi.fn(),
     };
@@ -168,6 +169,7 @@ describe('createSdfPrewarm.tryAppendNewCodepoints', () => {
         pageWidth: 1024,
         pageHeight: 1024,
       })),
+      findAtlasStateByFamily: vi.fn(() => null),
       setPaths: vi.fn(),
       destroy: vi.fn(),
     };

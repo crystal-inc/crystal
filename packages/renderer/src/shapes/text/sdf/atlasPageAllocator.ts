@@ -106,4 +106,19 @@ export class AtlasPageAllocator {
   get pageCount(): number {
     return this.currentPage + 1;
   }
+
+  /**
+   * Close the current page and seek to a fresh page on the next `allocCell`.
+   * Used by the static-MSDF seeding path where page 0 is owned by an
+   * externally-built atlas (Cache.set'd BitmapFont) whose layout the
+   * allocator can't reproduce — after `seekToNextPage()` the allocator's
+   * first allocation lands on its own page 1, leaving the static page 0
+   * untouched.
+   */
+  seekToNextPage(): void {
+    this.currentPage++;
+    this.cursorX = 0;
+    this.cursorY = 0;
+    this.rowHeight = 0;
+  }
 }

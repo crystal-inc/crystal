@@ -75,6 +75,16 @@ export interface SdfBitmapFontStore {
    * or when the entry was committed without atlas state (legacy path).
    */
   getAtlasState(key: SdfFontKey): SdfFontAtlasState | null;
+  /**
+   * Find any atlasState whose entry matches the given (family, weight,
+   * italic) tuple — regardless of the entry's fontHash. Used when a new
+   * subset binary registers for a tuple that already has a BitmapFont in
+   * PixiJS's Cache (the subset's hash differs from the canonical's, but
+   * both contribute glyphs to the same shared BitmapFont). Without this
+   * fallback, a subset arrival would route through the full-rebuild path
+   * and clobber the existing BitmapFont (and its bundled glyphs).
+   */
+  findAtlasStateByFamily(family: string, weight: number, italic: boolean): SdfFontAtlasState | null;
   setPaths(key: SdfFontKey, codepointToPath: ReadonlyMap<number, string>, upem?: number): void;
   destroy(): void;
 }
@@ -255,6 +265,19 @@ export function createSdfBitmapFontStore(opts: CreateSdfBitmapFontStoreOpts = {}
     },
     getAtlasState(key) {
       return promote(keyToStr(key))?.atlasState ?? null;
+    },
+    findAtlasStateByFamily(family, weight, italic) {
+      for (const wrapper of cache.values()) {
+        if (
+          wrapper.key.family === family &&
+          wrapper.key.weight === weight &&
+          wrapper.key.italic === italic &&
+          wrapper.entry.atlasState
+        ) {
+          return wrapper.entry.atlasState;
+        }
+      }
+      return null;
     },
     setPaths(key, codepointToPath, upem) {
       const str = keyToStr(key);
