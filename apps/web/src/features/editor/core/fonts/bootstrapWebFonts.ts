@@ -9,6 +9,7 @@ import {
   attachSubsetLoadObserver,
   attachFontLoadObserver,
   registerFont,
+  calculateActiveFontCap,
   type CachedFontEntry,
   type FontLoader,
   type FontManifest,
@@ -22,6 +23,7 @@ import { bootstrapInterFromTtf } from './bootstrapInterFromTtf';
 import {
   initSdfPrewarmHost,
   setSdfDocExtractor,
+  setSdfDocStrategy,
   getSdfPrewarm,
   whenSdfIdle,
 } from './sdfPrewarmHost';
@@ -243,6 +245,37 @@ export async function bootstrapDocumentFonts(
   });
 
   const scanned = scanDocFonts(page.sceneGraph);
+
+  // Strategy gating: decide how `scanUsedGlyphsFor` should behave for the
+  // bakes about to fire. Three regimes based on doc font count vs the
+  // device-memory-derived cap:
+  //   count ≤ cap        → eager-all (every font cmap eagerly baked)
+  //   cap < count ≤ 2×   → eager-top-n (cap fonts eager, rest lazy)
+  //   count > 2×cap      → lazy-all (per-codepoint, ~50ms typing latency)
+  // Must be set BEFORE the per-tuple fan-out below — `ensureFontLoaded`
+  // triggers `onFontRegistered` → `scanUsedGlyphsFor`, which reads this slot.
+  const cap = calculateActiveFontCap();
+  const fontCount = new Set(
+    scanned.map((f) => `${f.family}|${f.weight}|${f.italic}`),
+  ).size;
+  let strategy: 'eager-all' | 'eager-top-n' | 'lazy-all';
+  if (fontCount <= cap) {
+    strategy = 'eager-all';
+  } else if (fontCount <= cap * 2) {
+    strategy = 'eager-top-n';
+  } else {
+    strategy = 'lazy-all';
+    console.warn(
+      `[bootstrapDocumentFonts] doc has ${fontCount} fonts (cap ${cap}). ` +
+        `Falling back to lazy bake — typing in new font will have ~50ms latency.`,
+    );
+  }
+  const topNFamilies =
+    strategy === 'eager-top-n'
+      ? new Set(rankFontsByGlyphCount(scanned).slice(0, cap).map((f) => f.family))
+      : undefined;
+  setSdfDocStrategy({ strategy, topNFamilies });
+
   if (scanned.length === 0) return { scanned, failed: [] };
 
   // Hybrid lazy load: pull every font the IndexedDB cache already has
@@ -307,4 +340,11 @@ export async function bootstrapDocumentFonts(
 
 function tupleKey(family: string, weight: number, italic: boolean): string {
   return `${family}|${weight}|${italic ? 'italic' : 'normal'}`;
+}
+
+function rankFontsByGlyphCount(fonts: readonly UsedFont[]): readonly UsedFont[] {
+  // v1: scan order — top fonts in scan order also typically have the most
+  // text in the doc. Frequency-weighted ranking is a refinement that doesn't
+  // change correctness; punted to a separate spec.
+  return fonts;
 }
