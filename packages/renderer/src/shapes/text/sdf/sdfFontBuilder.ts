@@ -319,26 +319,29 @@ export function buildDynamicBitmapFont(input: BuildDynamicBitmapFontInput): Buil
   // `destroy()` immediately would yank the old font's page textures out
   // from under those sprites, painting them transparent for a frame.
   //
-  // Defer: schedule the old font's destroy after a short window
-  // (`DESTROY_AFTER_REPLACE_MS`), long enough for every TextShape that
-  // was using it to have run its recompute via the registry listener. By
-  // the time the timer fires, no live sprite references the old font and
-  // the destroy releases the GPU atlas. Without this, every re-bake
-  // leaked one atlas page until tab close.
+  // Defer through the store's `scheduleDeferredDestroy` so the timer is
+  // tracked alongside the store's lifetime — without it, a workspace
+  // close mid-defer would let the timer fire against destroyed pages.
+  // The store dedups against the same font reference, so the matching
+  // `sdfBitmapFontStore.set(key, font)` deferred destroy (if any) is a
+  // no-op when this builder already scheduled the same font.
   const cacheKey = `${input.fontFamily}-bitmap`;
   const oldFont = Cache.has(cacheKey) ? (Cache.get(cacheKey) as BitmapFont | undefined) : undefined;
   if (oldFont) {
     Cache.remove(cacheKey);
   }
   Cache.set(cacheKey, font);
-  if (oldFont && oldFont !== font) {
+  if (oldFont && oldFont !== font && input.fontStore) {
+    input.fontStore.scheduleDeferredDestroy(oldFont);
+  } else if (oldFont && oldFont !== font) {
+    // No store wired — synchronous-with-defer fallback. Untracked timer:
+    // ok because callers that go through this path don't tear the engine
+    // down within the 500ms window (test fixtures + legacy callers).
     setTimeout(() => {
       try {
         oldFont.destroy();
       } catch {
-        // Already destroyed by another path (sdfBitmapFontStore.set's
-        // deferred destroy fires on the same font when the store is
-        // wired; whichever timer lands first wins, the loser swallows).
+        // Already destroyed by another path — swallow.
       }
     }, DESTROY_AFTER_REPLACE_MS);
   }

@@ -27,6 +27,7 @@ import {
 import axios from 'axios';
 import interVariable from '@/assets/fonts/InterVariable.ttf?url';
 import interVariableItalic from '@/assets/fonts/InterVariable-Italic.ttf?url';
+import { getSdfBitmapFontStore } from './sdfPrewarmHost';
 
 interface InterSlot {
   weight: number;
@@ -74,6 +75,12 @@ export function bootstrapInterFromMsdf(): Promise<void> {
       // PixiJS Cache + MSDF registry under the conventional keys. The
       // SDF prewarm bridge guards against re-baking these in step 2 by
       // checking `hasMsdfFont` before dispatching to msdfgen-wasm.
+      //
+      // Pass the shared bitmap-font store so the prior-font deferred-
+      // destroy (when an already-loaded atlas is replaced — rare but
+      // possible on hot reload) routes through the store's timer tracker
+      // instead of leaking an untracked setTimeout.
+      const fontStore = getSdfBitmapFontStore() ?? undefined;
       await Promise.all(
         SLOTS.map((slot) =>
           registerStaticMsdfAtlas({
@@ -82,6 +89,7 @@ export function bootstrapInterFromMsdf(): Promise<void> {
             italic: slot.italic,
             jsonUrl: slot.jsonUrl,
             pngUrl: slot.pngUrl,
+            fontStore,
           }),
         ),
       );

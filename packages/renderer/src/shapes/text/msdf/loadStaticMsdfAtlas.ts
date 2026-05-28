@@ -13,7 +13,7 @@
 import axios from 'axios';
 import { Assets, BitmapFont, Cache, type Texture } from 'pixi.js';
 import { registerMsdfFont } from './msdfFontRegistry';
-import { DESTROY_AFTER_REPLACE_MS } from '../sdf/sdfBitmapFontStore';
+import { DESTROY_AFTER_REPLACE_MS, type SdfBitmapFontStore } from '../sdf/sdfBitmapFontStore';
 
 /**
  * Raw shape of msdf-bmfont-xml's `.json` output (subset of fields we
@@ -155,6 +155,16 @@ export interface RegisterStaticMsdfAtlasInput {
   italic: boolean;
   jsonUrl: string;
   pngUrl: string;
+  /**
+   * Optional bitmap font store. When provided, the deferred-destroy of the
+   * prior BitmapFont (under the same cache key) is routed through
+   * `store.scheduleDeferredDestroy(oldFont)` so the timer is tracked and
+   * flushed on `store.destroy()`. Without it, the timer is set inline and
+   * outlives a torn-down store — fine for callers that don't tear down
+   * mid-session, but a small leak otherwise. Production callers should
+   * pass the shared store.
+   */
+  fontStore?: SdfBitmapFontStore;
 }
 
 /**
@@ -190,13 +200,17 @@ export async function registerStaticMsdfAtlas(
   if (oldFont) Cache.remove(cacheKey);
   Cache.set(cacheKey, bitmapFont);
   if (oldFont && oldFont !== bitmapFont) {
-    setTimeout(() => {
-      try {
-        oldFont.destroy();
-      } catch {
-        // Already destroyed via another path — swallow.
-      }
-    }, DESTROY_AFTER_REPLACE_MS);
+    if (input.fontStore) {
+      input.fontStore.scheduleDeferredDestroy(oldFont);
+    } else {
+      setTimeout(() => {
+        try {
+          oldFont.destroy();
+        } catch {
+          // Already destroyed via another path — swallow.
+        }
+      }, DESTROY_AFTER_REPLACE_MS);
+    }
   }
   registerMsdfFont({
     family: input.cssFamily,

@@ -89,6 +89,39 @@ describe('sdfBitmapFontStore', () => {
     store.set({ family: 'B', fontHash: 'b', weight: 400, italic: false, axesKey: '' }, b);
     expect(evicted).toEqual([{ family: 'A', hash: 'a' }]);
   });
+
+  it('scheduleDeferredDestroy fires destroy after the deferral window', () => {
+    const store = createSdfBitmapFontStore();
+    const font: any = { destroy: vi.fn() };
+    store.scheduleDeferredDestroy(font);
+    expect(font.destroy).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(DESTROY_AFTER_REPLACE_MS);
+    expect(font.destroy).toHaveBeenCalledTimes(1);
+  });
+
+  it('scheduleDeferredDestroy dedups against the same font reference', () => {
+    const store = createSdfBitmapFontStore();
+    const font: any = { destroy: vi.fn() };
+    store.scheduleDeferredDestroy(font);
+    store.scheduleDeferredDestroy(font);
+    store.scheduleDeferredDestroy(font);
+    vi.advanceTimersByTime(DESTROY_AFTER_REPLACE_MS);
+    // Even though the schedule was called three times, the font is
+    // destroyed once — the first schedule wins.
+    expect(font.destroy).toHaveBeenCalledTimes(1);
+  });
+
+  it('store.destroy cancels pending deferred-destroy timers', () => {
+    const store = createSdfBitmapFontStore();
+    const font: any = { destroy: vi.fn() };
+    store.scheduleDeferredDestroy(font);
+    store.destroy();
+    vi.advanceTimersByTime(DESTROY_AFTER_REPLACE_MS * 2);
+    // The timer was cancelled by store.destroy — destroy never fires from
+    // the scheduled path. (The synchronous teardown inside destroy() only
+    // runs against cached entries, not externally-scheduled fonts.)
+    expect(font.destroy).not.toHaveBeenCalled();
+  });
 });
 
 function fakeFont(): BitmapFont {
