@@ -199,4 +199,96 @@ describe('bootstrapDocumentFonts hybrid lazy load', () => {
     expect(registerFontMock).not.toHaveBeenCalled();
     expect(touchFontMock).not.toHaveBeenCalled();
   });
+
+  it('multi-subset cached font → registers ONCE with the canonical latin payload', async () => {
+    // Task 7 persists every fetched subset as its own IDB entry keyed by
+    // subsetTag. The warm-cache loop must pick the canonical (`'latin'`)
+    // payload deterministically — without filtering, last-write-wins on
+    // the tuple Map made which buffer reached `registerFont` depend on
+    // IDB getAll() iteration order.
+    vi.resetModules();
+    const latinBuffer = new Uint8Array([0x01, 0x02]).buffer as ArrayBuffer;
+    const cyrillicBuffer = new Uint8Array([0x03, 0x04]).buffer as ArrayBuffer;
+    // Order with cyrillic LAST so a naive Map.set would clobber the latin
+    // entry — this is the exact race the filter is preventing.
+    loadCachedFontsMock.mockResolvedValueOnce([
+      {
+        family: 'Roboto',
+        weight: 400,
+        italic: false,
+        ttf: latinBuffer,
+        lastUsed: 12_345,
+        source: 'google',
+        subsetTag: 'latin',
+      },
+      {
+        family: 'Roboto',
+        weight: 400,
+        italic: false,
+        ttf: cyrillicBuffer,
+        lastUsed: 12_346,
+        source: 'google',
+        subsetTag: 'cyrillic',
+      },
+    ]);
+    const ensureFontLoadedMock = vi.fn().mockResolvedValue(undefined);
+    createFontLoaderMock.mockReturnValueOnce({
+      ensureFontLoaded: ensureFontLoadedMock,
+      setFallbackManifest: vi.fn(),
+      destroy: vi.fn(),
+    });
+
+    const { bootstrapDocumentFonts } = await import(
+      '@/features/editor/core/fonts/bootstrapWebFonts'
+    );
+    const page = makePageWithScannedFonts([{ family: 'Roboto', weight: 400, italic: false }]);
+    await bootstrapDocumentFonts(page);
+
+    expect(registerFontMock).toHaveBeenCalledTimes(1);
+    expect(registerFontMock).toHaveBeenCalledWith('Roboto', latinBuffer, {
+      weight: 400,
+      italic: false,
+    });
+    // Strict identity check: with the warm-cache filter, the latin buffer
+    // is reached via deterministic lookup (not iteration order). Without
+    // the filter, last-write-wins in the tuple Map would land cyrillic
+    // here instead — so this assertion is what proves the fix.
+    expect(registerFontMock.mock.calls[0][1]).toBe(latinBuffer);
+    expect(ensureFontLoadedMock).not.toHaveBeenCalled();
+  });
+
+  it('only non-canonical subsets cached → falls through to loader (latin not yet fetched)', async () => {
+    // If only a non-latin subset is persisted (latin never landed), the
+    // warm-cache path must NOT register that binary as canonical. The
+    // loader handles fetching the latin subset; the deferred-subset path
+    // already covers the cyrillic-only buffer for later codepoints.
+    vi.resetModules();
+    const cyrillicBuffer = new Uint8Array([0x03, 0x04]).buffer as ArrayBuffer;
+    loadCachedFontsMock.mockResolvedValueOnce([
+      {
+        family: 'Roboto',
+        weight: 400,
+        italic: false,
+        ttf: cyrillicBuffer,
+        lastUsed: 12_346,
+        source: 'google',
+        subsetTag: 'cyrillic',
+      },
+    ]);
+    const ensureFontLoadedMock = vi.fn().mockResolvedValue(undefined);
+    createFontLoaderMock.mockReturnValueOnce({
+      ensureFontLoaded: ensureFontLoadedMock,
+      setFallbackManifest: vi.fn(),
+      destroy: vi.fn(),
+    });
+
+    const { bootstrapDocumentFonts } = await import(
+      '@/features/editor/core/fonts/bootstrapWebFonts'
+    );
+    const page = makePageWithScannedFonts([{ family: 'Roboto', weight: 400, italic: false }]);
+    await bootstrapDocumentFonts(page);
+
+    expect(registerFontMock).not.toHaveBeenCalled();
+    expect(ensureFontLoadedMock).toHaveBeenCalledWith('Roboto', 400, false);
+  });
 });

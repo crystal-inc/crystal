@@ -253,6 +253,17 @@ export async function bootstrapDocumentFonts(
   const cached = await loadCachedFonts();
   const cachedByTuple = new Map<string, CachedFontEntry>();
   for (const entry of cached) {
+    // Per-tuple deterministic pick: only the canonical subset is eligible
+    // for warm-cache eager registration. Multi-subset fonts persist one
+    // entry per fetched subset (`'latin'`, `'cyrillic'`, …) — without this
+    // filter, `Map.set` would last-write-win on whatever subset the IDB
+    // getAll() loop yields last, so the wrong binary could reach
+    // `registerFont` and lock in the wrong canonical metrics. Single-binary
+    // fonts (variable-axis bundles, uploads) have `subsetTag === undefined`
+    // and stay eligible. Non-canonical persisted entries (`'cyrillic'`,
+    // `'greek-ext'`, …) get handled by the deferred-subset lazy loader
+    // when a covered codepoint actually appears.
+    if (entry.subsetTag !== undefined && entry.subsetTag !== 'latin') continue;
     cachedByTuple.set(tupleKey(entry.family, entry.weight, entry.italic), entry);
   }
 
