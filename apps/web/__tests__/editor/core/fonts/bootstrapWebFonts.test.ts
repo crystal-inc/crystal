@@ -164,11 +164,14 @@ describe('bootstrapDocumentFonts hybrid lazy load', () => {
     const result = await bootstrapDocumentFonts(page);
 
     expect(result.failed).toEqual([]);
-    // Cache hit → registerFont called with the cached buffer.
+    // Cache hit → registerFont called with the cached buffer + axes (default
+    // `{ wght: 400 }` because the cached entry has no persisted axes —
+    // legacy entries pre-Issue 5 land here).
     expect(registerFontMock).toHaveBeenCalledTimes(1);
     expect(registerFontMock).toHaveBeenCalledWith('Roboto', robotoBuffer, {
       weight: 400,
       italic: false,
+      axes: { wght: 400 },
     });
     // Loader fetch skipped entirely for the cached tuple.
     expect(ensureFontLoadedMock).not.toHaveBeenCalled();
@@ -250,6 +253,7 @@ describe('bootstrapDocumentFonts hybrid lazy load', () => {
     expect(registerFontMock).toHaveBeenCalledWith('Roboto', latinBuffer, {
       weight: 400,
       italic: false,
+      axes: { wght: 400 },
     });
     // Strict identity check: with the warm-cache filter, the latin buffer
     // is reached via deterministic lookup (not iteration order). Without
@@ -298,6 +302,87 @@ describe('bootstrapDocumentFonts hybrid lazy load', () => {
 
     expect(registerFontMock).not.toHaveBeenCalled();
     expect(ensureFontLoadedMock).toHaveBeenCalledWith('Roboto', 400, false);
+  });
+
+  it('preserves persisted axes on cached-binary registration (variable font round-trip)', async () => {
+    // Issue 5: cached binary persisted with explicit axes (e.g. a variable
+    // font registered at wght=500) must replay those axes on register —
+    // otherwise the renderer falls back to the font's default weight.
+    vi.resetModules();
+    const buffer = new Uint8Array([0x10, 0x20]).buffer as ArrayBuffer;
+    loadCachedFontsMock.mockResolvedValueOnce([
+      {
+        family: 'Inter',
+        weight: 500,
+        italic: false,
+        ttf: buffer,
+        lastUsed: 1,
+        source: 'google',
+        axes: { wght: 500 },
+      },
+    ]);
+    const ensureFontLoadedMock = vi.fn().mockResolvedValue(undefined);
+    createFontLoaderMock.mockReturnValueOnce({
+      ensureFontLoaded: ensureFontLoadedMock,
+      setFallbackManifest: vi.fn(),
+      destroy: vi.fn(),
+    });
+    const { bootstrapDocumentFonts } = await import(
+      '@/features/editor/core/fonts/bootstrapWebFonts'
+    );
+    const page = makePageWithScannedFonts([{ family: 'Inter', weight: 500, italic: false }]);
+    await bootstrapDocumentFonts(page);
+    expect(registerFontMock).toHaveBeenCalledTimes(1);
+    expect(registerFontMock).toHaveBeenCalledWith('Inter', buffer, {
+      weight: 500,
+      italic: false,
+      axes: { wght: 500 },
+    });
+  });
+
+  it('canonical-latin entry wins deterministically over a legacy undefined entry on warm-cache pick', async () => {
+    // Issue 6: when IDB enumeration returns BOTH a `subsetTag: 'latin'` and
+    // a legacy `subsetTag: undefined` entry for the same tuple, the
+    // two-pass loader must prefer 'latin' regardless of which appears
+    // first in the iterator.
+    vi.resetModules();
+    const latinBuffer = new Uint8Array([0xa1]).buffer as ArrayBuffer;
+    const undefinedBuffer = new Uint8Array([0xa2]).buffer as ArrayBuffer;
+    // Order with UNDEFINED FIRST — the previous single-pass loop would have
+    // accepted the undefined entry, then accepted 'latin' (last-write
+    // overwriting), but if iteration ran the other way the wrong binary
+    // would land. The two-pass code is deterministic regardless of order.
+    loadCachedFontsMock.mockResolvedValueOnce([
+      {
+        family: 'Roboto',
+        weight: 400,
+        italic: false,
+        ttf: undefinedBuffer,
+        lastUsed: 1,
+        source: 'google',
+      },
+      {
+        family: 'Roboto',
+        weight: 400,
+        italic: false,
+        ttf: latinBuffer,
+        lastUsed: 2,
+        source: 'google',
+        subsetTag: 'latin',
+      },
+    ]);
+    const ensureFontLoadedMock = vi.fn().mockResolvedValue(undefined);
+    createFontLoaderMock.mockReturnValueOnce({
+      ensureFontLoaded: ensureFontLoadedMock,
+      setFallbackManifest: vi.fn(),
+      destroy: vi.fn(),
+    });
+    const { bootstrapDocumentFonts } = await import(
+      '@/features/editor/core/fonts/bootstrapWebFonts'
+    );
+    const page = makePageWithScannedFonts([{ family: 'Roboto', weight: 400, italic: false }]);
+    await bootstrapDocumentFonts(page);
+    expect(registerFontMock.mock.calls[0]?.[1]).toBe(latinBuffer);
   });
 });
 

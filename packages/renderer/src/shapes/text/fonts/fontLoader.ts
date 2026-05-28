@@ -566,9 +566,16 @@ export function createFontLoader(opts: FontLoaderOptions): FontLoader {
           canonicalSubsetTag,
         );
         if (cached) {
+          // Default to `{ wght: canonicalWeight }` so variable-axis binaries
+          // cached without explicit axes (legacy entries pre-issue 5)
+          // instantiate at the requested weight rather than the font's
+          // default. Static single-weight binaries silently ignore the
+          // hint (HarfBuzz's setVariations no-ops when the axis isn't
+          // declared on the font).
           await registerFont(entry.family, cached, {
             weight: canonicalWeight,
             italic: canonicalItalic,
+            axes: { wght: canonicalWeight },
           });
           // Fire-and-forget — bump LRU position without blocking the caller.
           touchFont(entry.family, canonicalWeight, canonicalItalic, 'google', canonicalSubsetTag);
@@ -599,6 +606,7 @@ export function createFontLoader(opts: FontLoaderOptions): FontLoader {
           // the in-flight persist still completes — we keep the binary
           // cached so the next session can retry register from local
           // bytes instead of refetching the network.
+          const axes = { wght: canonicalWeight };
           persistFont({
             family: entry.family,
             weight: canonicalWeight,
@@ -606,10 +614,12 @@ export function createFontLoader(opts: FontLoaderOptions): FontLoader {
             ttf: buffer,
             lastUsed: Date.now(),
             source: 'google',
+            axes,
           });
           await registerFont(entry.family, buffer, {
             weight: canonicalWeight,
             italic: canonicalItalic,
+            axes,
           });
         }
         setState(entry.family, canonicalWeight, canonicalItalic, 'loaded');
@@ -750,6 +760,7 @@ export function createFontLoader(opts: FontLoaderOptions): FontLoader {
         // entries so `getRegistered` can find them by `(family, weight, italic)`
         // alone; IDB always stores the subsetLabel so the cache-hit fast path
         // in `startFetch` can re-hydrate by label.
+        const axes = { wght: canonicalWeight };
         persistFont({
           family: entry.family,
           weight: canonicalWeight,
@@ -758,6 +769,7 @@ export function createFontLoader(opts: FontLoaderOptions): FontLoader {
           lastUsed: Date.now(),
           source: 'google',
           subsetTag: subset.subsetLabel,
+          axes,
         });
         await registerFont(entry.family, buffer, {
           weight: canonicalWeight,
@@ -772,6 +784,7 @@ export function createFontLoader(opts: FontLoaderOptions): FontLoader {
           // trigger spurious uncovered-callback fires from the segmenter.
           subsetTag: isCanonical ? undefined : subset.subsetLabel,
           unicodeRange: subset.unicodeRange,
+          axes,
         });
         cache.loadedLabels.add(subset.subsetLabel);
       }),
@@ -931,6 +944,7 @@ export function createFontLoader(opts: FontLoaderOptions): FontLoader {
           italic,
           subsetTag: subset.subsetLabel,
           unicodeRange: subset.unicodeRange,
+          axes: { wght: weight },
         });
         cache.loadedLabels.add(subset.subsetLabel);
         notify(family, weight, italic);
