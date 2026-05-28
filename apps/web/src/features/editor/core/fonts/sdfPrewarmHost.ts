@@ -162,7 +162,14 @@ const lazyWorkerHost: SdfWorkerPool = {
     // No-op when never lazily constructed — keeps the public destroy
     // semantics idempotent even if the host is torn down before first use.
     if (!poolPromise) return;
-    poolPromise.then((pool) => pool.destroy()).catch(() => { /* swallow */ });
+    // Capture + null first so a subsequent `ensureWorkerPool()` call
+    // constructs a fresh pool instead of resolving against the about-to-
+    // be-destroyed one. Without this, a destroy-then-reuse cycle (e.g.
+    // workspace close → open) would await a permanently-resolved promise
+    // whose pool has already been terminated.
+    const prior = poolPromise;
+    poolPromise = null;
+    prior.then((pool) => pool.destroy()).catch(() => { /* swallow */ });
   },
 };
 

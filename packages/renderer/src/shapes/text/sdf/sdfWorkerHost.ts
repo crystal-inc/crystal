@@ -1,5 +1,18 @@
 import type { SdfGenRequest, SdfGenResponse, WorkerToHost } from './workerMessages';
 
+/**
+ * Thrown when a caller awaits a worker host's promise (handshake or
+ * in-flight generate) and the host is destroyed before the promise
+ * settles. Identified by name so callers can branch on cleanup vs
+ * genuine worker failures.
+ */
+export class SdfWorkerHostDestroyedError extends Error {
+  override readonly name = 'SdfWorkerHostDestroyedError';
+  constructor(message = 'SDF worker host destroyed') {
+    super(message);
+  }
+}
+
 export interface GenerateInput {
   fontBuffer: ArrayBuffer;
   glyphIds: readonly number[];
@@ -57,19 +70,55 @@ interface PendingRequest {
 export function createSdfWorkerHost(worker: Worker): SdfWorkerHost {
   let nextRequestId = 1;
   const pending = new Map<number, PendingRequest>();
+  let destroyed = false;
 
   // Handshake gates. `workerReady` resolves on the `worker-ready` post
   // from the worker; `wasmReady` resolves on `init-wasm-ack`. `generate`
   // awaits `wasmReady` so callers can queue requests freely without
   // sequencing on the boot.
+  //
+  // The matching reject refs are stashed so `destroy()` can unblock any
+  // caller that's currently awaiting a handshake — without this, a
+  // destroy fired BEFORE `worker-ready` would leave `initWasm()`/`generate
+  // ()` hanging on a never-settling promise (the worker is gone, so no
+  // ack will ever land).
   let workerReadyResolve!: () => void;
-  const workerReady = new Promise<void>((r) => {
-    workerReadyResolve = r;
+  let workerReadyReject!: (err: Error) => void;
+  let workerReadySettled = false;
+  const workerReady = new Promise<void>((res, rej) => {
+    workerReadyResolve = () => {
+      workerReadySettled = true;
+      res();
+    };
+    workerReadyReject = (err) => {
+      if (workerReadySettled) return;
+      workerReadySettled = true;
+      rej(err);
+    };
   });
+  // Swallow the unhandled-rejection telemetry — `workerReady` is consumed
+  // internally by `initWasm`. Without this, jsdom/node logs a noisy
+  // UnhandledPromiseRejection when destroy() rejects the handshake before
+  // any caller awaits it (the typical "destroy before any work happens"
+  // teardown path).
+  workerReady.catch(() => {});
+
   let wasmReadyResolve!: () => void;
-  const wasmReady = new Promise<void>((r) => {
-    wasmReadyResolve = r;
+  let wasmReadyReject!: (err: Error) => void;
+  let wasmReadySettled = false;
+  const wasmReady = new Promise<void>((res, rej) => {
+    wasmReadyResolve = () => {
+      wasmReadySettled = true;
+      res();
+    };
+    wasmReadyReject = (err) => {
+      if (wasmReadySettled) return;
+      wasmReadySettled = true;
+      rej(err);
+    };
   });
+  wasmReady.catch(() => {});
+
   let initWasmCalled = false;
 
   worker.onmessage = (ev: MessageEvent<WorkerToHost>) => {
@@ -97,6 +146,7 @@ export function createSdfWorkerHost(worker: Worker): SdfWorkerHost {
 
   return {
     async initWasm(bytes: ArrayBuffer): Promise<void> {
+      if (destroyed) throw new SdfWorkerHostDestroyedError();
       if (initWasmCalled) {
         // Idempotent — subsequent callers share the same in-flight handshake.
         return wasmReady;
@@ -112,7 +162,12 @@ export function createSdfWorkerHost(worker: Worker): SdfWorkerHost {
       // Hold every generate until the WASM is provably loaded inside the
       // worker. Callers don't need to sequence on `initWasm()` themselves.
       await wasmReady;
+      if (destroyed) throw new SdfWorkerHostDestroyedError();
       return new Promise<SdfGenResponse>((resolve, reject) => {
+        if (destroyed) {
+          reject(new SdfWorkerHostDestroyedError());
+          return;
+        }
         const requestId = nextRequestId++;
         pending.set(requestId, { resolve, reject });
         // [sdf-debug] Probe #14 — host posts generate to worker.
@@ -136,8 +191,20 @@ export function createSdfWorkerHost(worker: Worker): SdfWorkerHost {
       });
     },
     destroy() {
+      if (destroyed) return;
+      destroyed = true;
+      // Detach the message handler BEFORE terminate so any in-flight
+      // reply that races the terminate doesn't fall through to the pending
+      // map (which we're about to clear) and resolve a request the caller
+      // has already been told failed.
+      worker.onmessage = null;
       worker.terminate();
-      for (const p of pending.values()) p.reject(new Error('SDF worker destroyed'));
+      // Unblock any handshake awaiters first — without this, a destroy
+      // fired before worker-ready lands leaves initWasm() / generate()
+      // hanging on a never-settling promise.
+      workerReadyReject(new SdfWorkerHostDestroyedError());
+      wasmReadyReject(new SdfWorkerHostDestroyedError());
+      for (const p of pending.values()) p.reject(new SdfWorkerHostDestroyedError());
       pending.clear();
     },
   };

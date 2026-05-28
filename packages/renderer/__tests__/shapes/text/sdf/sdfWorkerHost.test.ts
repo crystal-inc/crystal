@@ -49,7 +49,7 @@ class FakeWorker {
   terminate(): void {}
 }
 
-import { createSdfWorkerHost } from '../../../../src/shapes/text/sdf/sdfWorkerHost';
+import { createSdfWorkerHost, SdfWorkerHostDestroyedError } from '../../../../src/shapes/text/sdf/sdfWorkerHost';
 
 describe('createSdfWorkerHost', () => {
   it('roundtrips a request → response with the same requestId', async () => {
@@ -107,6 +107,65 @@ describe('createSdfWorkerHost', () => {
     await Promise.resolve();
     host.destroy();
     await expect(pending).rejects.toThrow(/destroyed/i);
+  });
+
+  it('rejects in-flight generate with SdfWorkerHostDestroyedError + clears onmessage on destroy', async () => {
+    // Strengthens the prior `rejects pending requests on destroy` test:
+    //   - error type is the named SdfWorkerHostDestroyedError (callers can
+    //     branch on cleanup vs genuine worker failures);
+    //   - worker.onmessage is nulled BEFORE terminate so any racing reply
+    //     can't slip into a freshly-cleared pending map.
+    class NoReplyFakeWorker extends FakeWorker {
+      postMessage(msg: any): void {
+        this.postedMessages.push({ msg });
+        if (msg.type === 'init-wasm') {
+          queueMicrotask(() =>
+            this.onmessage?.(new MessageEvent('message', { data: { type: 'init-wasm-ack' } })),
+          );
+        }
+      }
+    }
+    const fakeWorker = new NoReplyFakeWorker();
+    const host = createSdfWorkerHost(fakeWorker as unknown as Worker);
+    await host.initWasm(new ArrayBuffer(8));
+    const pending = host.generate({ fontBuffer: new ArrayBuffer(0), glyphIds: [1], codepoints: [1], axes: {}, sdfSize: 64, pxRange: 4 });
+    await Promise.resolve();
+    host.destroy();
+    await expect(pending).rejects.toBeInstanceOf(SdfWorkerHostDestroyedError);
+    expect(fakeWorker.onmessage).toBeNull();
+  });
+
+  it('rejects handshake promises when destroy fires BEFORE worker-ready', async () => {
+    // Regression guard: a destroy fired against a host whose worker has
+    // not yet posted `worker-ready` (e.g. workspace torn down during the
+    // boot handshake) must unblock `initWasm`/`generate` rather than
+    // leaving them hanging on never-settling handshake promises.
+    class NoReadyFakeWorker {
+      postedMessages: { msg: unknown }[] = [];
+      // Never auto-emit `worker-ready` so the handshake stays open.
+      onmessage: ((ev: MessageEvent) => void) | null = null;
+      postMessage(msg: any): void {
+        this.postedMessages.push({ msg });
+      }
+      terminate(): void {}
+    }
+    const fakeWorker = new NoReadyFakeWorker();
+    const host = createSdfWorkerHost(fakeWorker as unknown as Worker);
+    // Kick off initWasm — it parks on `workerReady` because the fake
+    // worker never emits the ready post.
+    const initPromise = host.initWasm(new ArrayBuffer(8));
+    // Also kick off a generate so we prove the wasmReady path rejects.
+    const generatePromise = host.generate({ fontBuffer: new ArrayBuffer(0), glyphIds: [1], codepoints: [1], axes: {}, sdfSize: 64, pxRange: 4 });
+    host.destroy();
+    await expect(initPromise).rejects.toBeInstanceOf(SdfWorkerHostDestroyedError);
+    await expect(generatePromise).rejects.toBeInstanceOf(SdfWorkerHostDestroyedError);
+  });
+
+  it('destroy is idempotent', () => {
+    const fakeWorker = new FakeWorker();
+    const host = createSdfWorkerHost(fakeWorker as unknown as Worker);
+    host.destroy();
+    expect(() => host.destroy()).not.toThrow();
   });
 
   it('forwards glyphPathsSvg from worker response to caller', async () => {

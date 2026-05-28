@@ -97,7 +97,7 @@ export {
 // `./sdfWorker` subpath (see package.json#exports) so Vite can pick it
 // up via `new Worker(new URL('@repo/renderer/sdfWorker', import.meta.url),
 // { type: 'module' })`.
-export { createSdfWorkerHost } from './shapes/text/sdf/sdfWorkerHost';
+export { createSdfWorkerHost, SdfWorkerHostDestroyedError } from './shapes/text/sdf/sdfWorkerHost';
 export { createSdfWorkerPool, type SdfWorkerPool } from './shapes/text/sdf/sdfWorkerPool';
 export {
   extractAllCodepointsFromFace,
