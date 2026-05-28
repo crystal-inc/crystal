@@ -12,6 +12,7 @@ import {
   MSDF_GLYPH_SIZE,
   type RegisteredFont,
   type SdfPrewarm,
+  type SdfWorkerPool,
   type ExtractedGlyphsByTypeface,
 } from '@repo/renderer';
 import axios from 'axios';
@@ -116,78 +117,107 @@ export function setSdfDocStrategy(opts: SdfDocExtractorOptions): void {
   currentStrategyOpts = opts;
 }
 
+// Lazy worker pool — constructed + msdfgen-wasm fetched on FIRST generate()
+// call instead of at app boot. With Inter Basic Latin paintable from the
+// static atlases (`bootstrapInterFromMsdf`), apps that never type a
+// non-Latin codepoint AND never load a Google Font pay zero cost for the
+// worker boot path. Concurrent first-generate calls coalesce via the
+// `poolPromise` memo.
+let poolPromise: Promise<SdfWorkerPool> | null = null;
+
+function ensureWorkerPool(): Promise<SdfWorkerPool> {
+  if (poolPromise) return poolPromise;
+  poolPromise = (async () => {
+    // Worker pool size: navigator.hardwareConcurrency / 2, capped 4, floor 2.
+    // Rationale: PixiJS rendering competes for main thread; atlas uploads
+    // serialize on the main GL context anyway. iOS Safari clamps
+    // `hardwareConcurrency: 2` regardless of physical cores (WebKit
+    // behavior we can't bypass) — iPhone + iPad both get 2.
+    const poolSize = Math.max(
+      2,
+      Math.min(4, Math.floor((navigator.hardwareConcurrency ?? 4) / 2)),
+    );
+
+    // Construct N workers, each with its own onerror/onmessageerror surface
+    // for diagnostic visibility. Each owns its WebAssembly.Memory — no
+    // SharedArrayBuffer (would require COOP/COEP headers that break
+    // third-party font CDNs, image loaders, OAuth, embedded iframes).
+    const workers = Array.from({ length: poolSize }, (_, i) => {
+      const worker = new Worker(
+        new URL('@repo/renderer/sdfWorker', import.meta.url),
+        { type: 'module' },
+      );
+      worker.onerror = (ev) => {
+        console.error('[sdfWorkerPool] worker error', {
+          workerIndex: i,
+          message: ev.message,
+          filename: ev.filename,
+          lineno: ev.lineno,
+        });
+      };
+      worker.onmessageerror = (ev) => {
+        console.error('[sdfWorkerPool] worker messageerror', {
+          workerIndex: i,
+          data: ev.data,
+        });
+      };
+      return createSdfWorkerHost(worker);
+    });
+
+    const pool = createSdfWorkerPool(workers);
+
+    // Fetch the msdfgen WASM and hand it to the workers. `pool.initWasm`
+    // internally awaits each worker's `worker-ready` handshake before
+    // posting, so this is safe to fire while workers are still loading;
+    // the post queues behind the readiness gate. Without that gate the
+    // message could race the worker's ESM module load and be silently
+    // dropped (the original "msdfgen WASM not loaded" production bug).
+    const wasmBytes = await axios
+      .get<ArrayBuffer>(msdfgenWasmUrl, { responseType: 'arraybuffer' })
+      .then((res) => res.data);
+    await pool.initWasm(wasmBytes);
+    return pool;
+  })().catch((err: unknown) => {
+    // Reset memo so a later trigger can retry instead of being stuck on
+    // a permanently-rejected promise.
+    poolPromise = null;
+    throw err;
+  });
+  return poolPromise;
+}
+
+// Adapter satisfying the renderer's `SdfWorkerPool` interface. Every method
+// awaits `ensureWorkerPool()` and delegates. The prewarm holds this object
+// in its closure; the heavy worker spin-up + WASM fetch only fire when a
+// subset registers OR a non-Inter font is registered OR the re-bake
+// observer finds new codepoints not covered by an existing BitmapFont.
+const lazyWorkerHost: SdfWorkerPool = {
+  async initWasm(bytes) {
+    const pool = await ensureWorkerPool();
+    return pool.initWasm(bytes);
+  },
+  async generate(input) {
+    const pool = await ensureWorkerPool();
+    return pool.generate(input);
+  },
+  destroy() {
+    // No-op when never lazily constructed — keeps the public destroy
+    // semantics idempotent even if the host is torn down before first use.
+    if (!poolPromise) return;
+    poolPromise.then((pool) => pool.destroy()).catch(() => { /* swallow */ });
+  },
+};
+
 /**
- * Single call at app boot: spin up the SDF worker, register the
- * onFontRegistered → prewarm bridge. Future font registrations trigger
- * background SDF generation against whatever extractor is installed via
- * `setSdfDocExtractor`.
+ * Single call at app boot: register the onFontRegistered → prewarm bridge.
+ * Worker pool + msdfgen-wasm fetch are DEFERRED until the first event that
+ * needs them (subset arrival, Google Font registration, type-new-codepoint
+ * re-bake). Apps where Inter Basic Latin satisfies every text run never
+ * pay the worker-boot cost.
  */
 export function initSdfPrewarmHost(): void {
   if (initialized) return;
   initialized = true;
-
-  // Worker pool size: navigator.hardwareConcurrency / 2, capped 4, floor 2.
-  // Rationale: PixiJS rendering competes for main thread; atlas uploads
-  // serialize on the main GL context anyway. iOS Safari clamps
-  // `hardwareConcurrency: 2` regardless of physical cores (WebKit
-  // behavior we can't bypass) — iPhone + iPad both get 2.
-  const poolSize = Math.max(
-    2,
-    Math.min(4, Math.floor((navigator.hardwareConcurrency ?? 4) / 2)),
-  );
-
-  // Construct N workers, each with its own onerror/onmessageerror surface
-  // for diagnostic visibility. Each owns its WebAssembly.Memory — no
-  // SharedArrayBuffer (would require COOP/COEP headers that break
-  // third-party font CDNs, image loaders, OAuth, embedded iframes).
-  const workers = Array.from({ length: poolSize }, (_, i) => {
-    const worker = new Worker(
-      new URL('@repo/renderer/sdfWorker', import.meta.url),
-      { type: 'module' },
-    );
-    worker.onerror = (ev) => {
-      console.error('[sdfWorkerPool] worker error', {
-        workerIndex: i,
-        message: ev.message,
-        filename: ev.filename,
-        lineno: ev.lineno,
-      });
-    };
-    worker.onmessageerror = (ev) => {
-      console.error('[sdfWorkerPool] worker messageerror', {
-        workerIndex: i,
-        data: ev.data,
-      });
-    };
-    return createSdfWorkerHost(worker);
-  });
-
-  const workerHost = createSdfWorkerPool(workers);
-
-  // Fetch the msdfgen WASM and hand it to the worker via the host's
-  // handshake-gated `initWasm`. Axios for symmetry with
-  // `bootstrapInterFromMsdf` — non-2xx responses throw with a structured
-  // error so we don't post an HTML error-page body as if it were WASM.
-  //
-  // `workerHost.initWasm` internally awaits `worker-ready` before posting,
-  // so this is safe to fire while the worker is still loading; the post
-  // queues behind the readiness gate. Without that gate the message could
-  // race the worker's ESM module load and be silently dropped (the
-  // original "msdfgen WASM not loaded" production bug).
-  const wasmFetchStart = performance.now();
-  console.log('[sdf-debug] sdfPrewarmHost.fetchWasm.start', { url: msdfgenWasmUrl });
-  axios
-    .get<ArrayBuffer>(msdfgenWasmUrl, { responseType: 'arraybuffer' })
-    .then((res) => {
-      console.log('[sdf-debug] sdfPrewarmHost.fetchWasm.done', {
-        elapsedMs: Math.round(performance.now() - wasmFetchStart),
-        byteLength: res.data.byteLength,
-      });
-      return workerHost.initWasm(res.data);
-    })
-    .catch((err: unknown) => {
-      console.warn('[SDF prewarm] failed to load msdfgen WASM', err);
-    });
 
   // Shared bitmap font store — the prewarm threads it through
   // `buildDynamicBitmapFont` so each slice's glyph paths land under the
@@ -208,7 +238,7 @@ export function initSdfPrewarmHost(): void {
   });
 
   const prewarm = createSdfPrewarm({
-    workerHost,
+    workerHost: lazyWorkerHost,
     buildDynamicFont: buildDynamicBitmapFont,
     scanUsedGlyphsFor: async (entry) => {
       // Strategy gate (set by `bootstrapDocumentFonts`):
