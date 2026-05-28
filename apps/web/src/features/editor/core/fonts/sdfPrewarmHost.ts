@@ -29,50 +29,6 @@ let initialized = false;
 // at per-doc bootstrap time. Null until init.
 let prewarmInstance: SdfPrewarm | null = null;
 
-// In-flight bake tracker. Every onFontRegistered firing increments;
-// `.finally` decrements. `whenSdfIdle` resolves once the count hits zero,
-// or immediately if it's already zero. Workspace bootstrap awaits this so
-// the canvas only mounts once the bundled-font bakes have landed — text
-// renders correctly on first paint instead of going invisible while bakes
-// trickle in.
-let inFlightBakes = 0;
-let idleResolvers: Array<() => void> = [];
-
-function trackBake<T>(promise: Promise<T>): Promise<T> {
-  inFlightBakes++;
-  return promise.finally(() => {
-    inFlightBakes--;
-    if (inFlightBakes === 0 && idleResolvers.length > 0) {
-      const resolvers = idleResolvers;
-      idleResolvers = [];
-      for (const r of resolvers) r();
-    }
-  });
-}
-
-/**
- * Resolves once every bake triggered so far has finished (success OR
- * failure). If no bakes are in flight, resolves immediately on the next
- * microtask.
- *
- * Consumers (workspace bootstrap) await this to keep the "Loading..."
- * screen up until the bundled fonts are paintable. The wait is naturally
- * adaptive: warm cache → bakes finish in <50ms (imperceptible); cold start
- * → ~100-300ms (briefly visible, but text renders correctly on first
- * paint with no FOUT flicker).
- *
- * To switch to progressive-load later, just stop awaiting this in
- * `bootstrapBundledFonts` — the canvas will mount immediately and the
- * existing `onMsdfRegistered → markDirty` chain repaints text as bakes
- * land.
- */
-export function whenSdfIdle(): Promise<void> {
-  if (inFlightBakes === 0) return Promise.resolve();
-  return new Promise<void>((resolve) => {
-    idleResolvers.push(resolve);
-  });
-}
-
 // Mutable per-doc extractor. Installed by `bootstrapDocumentFonts` when a
 // new doc opens (via `setSdfDocExtractor(createDocSdfExtractor(scene))`).
 // Until set, prewarm short-circuits to an empty map so no SDF generation
@@ -309,15 +265,14 @@ export function initSdfPrewarmHost(): void {
     if (entry.subsetTag === undefined && hasMsdfFont(entry.family, entry.weight, entry.italic)) {
       return;
     }
-    // Track via `trackBake` so `whenSdfIdle()` can await the full backlog.
-    // Workspace bootstrap awaits idle to gate the canvas mount on text-
-    // ready; the same hook is used per-doc to know when the doc's used
-    // fonts are renderable.
-    trackBake(
-      prewarm.onFontRegistered(entry).catch((err: unknown) => {
-        console.warn('[SDF prewarm] generation failed for', entry.family, err);
-      }),
-    );
+    // Fire-and-forget — the canvas mounts progressively; each completed
+    // bake fires `onMsdfRegistered → engine.markDirty()` which repaints
+    // affected text runs on the next frame. The old `whenSdfIdle` await
+    // is gone now that Inter Basic Latin paints from the static atlas
+    // (no FOUT window worth gating the canvas mount on).
+    prewarm.onFontRegistered(entry).catch((err: unknown) => {
+      console.warn('[SDF prewarm] generation failed for', entry.family, err);
+    });
   });
 }
 
