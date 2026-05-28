@@ -286,11 +286,11 @@ export function initSdfPrewarmHost(): void {
       }
       return;
     }
-    // Fire-and-forget — the canvas mounts progressively; each completed
-    // bake fires `onMsdfRegistered → engine.markDirty()` which repaints
-    // affected text runs on the next frame. The old `whenSdfIdle` await
-    // is gone now that Inter Basic Latin paints from the static atlas
-    // (no FOUT window worth gating the canvas mount on).
+    // Fire-and-forget — canvas mounts progressively; each completed bake
+    // fires `onMsdfRegistered → engine.markDirty()` which repaints affected
+    // runs on the next frame. Inter Basic Latin paints from the static
+    // atlas at first frame, so there's no FOUT window worth blocking the
+    // canvas mount on.
     prewarm.onFontRegistered(entry).catch((err: unknown) => {
       console.warn('[SDF prewarm] generation failed for', entry.family, err);
     });

@@ -566,12 +566,10 @@ export function createFontLoader(opts: FontLoaderOptions): FontLoader {
           canonicalSubsetTag,
         );
         if (cached) {
-          // Default to `{ wght: canonicalWeight }` so variable-axis binaries
-          // cached without explicit axes (legacy entries pre-issue 5)
-          // instantiate at the requested weight rather than the font's
-          // default. Static single-weight binaries silently ignore the
-          // hint (HarfBuzz's setVariations no-ops when the axis isn't
-          // declared on the font).
+          // Static single-weight binaries don't carry axes. Falling back to
+          // `{ wght: canonicalWeight }` is harmless: when the binary lacks a
+          // wght axis the hint is ignored; when it has one we instantiate
+          // the right weight rather than the font's default.
           await registerFont(entry.family, cached, {
             weight: canonicalWeight,
             italic: canonicalItalic,

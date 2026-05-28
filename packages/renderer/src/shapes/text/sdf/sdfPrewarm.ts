@@ -54,7 +54,7 @@ export interface CreateSdfPrewarmOpts {
    * commit each slice's `glyphPathsSvg` alongside the BitmapFont under the
    * same `(fontHash, weight, italic, axesKey)` slot. The stroke renderer
    * reads paths back from this store without re-running the worker.
-   * Omitting it preserves the legacy fill-only pipeline.
+   * Omitting it keeps the renderer in fill-only mode.
    */
   bitmapFontStore?: SdfBitmapFontStore;
 }
@@ -265,8 +265,8 @@ export function createSdfPrewarm(opts: CreateSdfPrewarmOpts): SdfPrewarm {
         // slice's glyph paths alongside the BitmapFont under the same
         // (fontHash, weight, italic, axesKey) entry. Both fields land
         // atomically — eviction drops font + paths together. When the
-        // store isn't supplied (legacy fill-only callers), the builder
-        // simply skips the path-commit step.
+        // store isn't supplied (fill-only mode), the builder simply skips
+        // the path-commit step.
         fontStore: opts.bitmapFontStore,
         fontStoreKey: opts.bitmapFontStore
           ? fontStoreKeyFor(entry)

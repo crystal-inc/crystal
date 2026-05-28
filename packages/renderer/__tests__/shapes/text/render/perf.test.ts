@@ -4,7 +4,7 @@
  * Benchmarks `layoutTextDoc` — the pure-compute layout pass that turns a
  * `Y.XmlFragment` into a laid-out tree of lines + runs. This is the hottest
  * synchronous path in the rendering pipeline and the only piece we can
- * realistically benchmark under vitest's node env (the Skia/atlas mesh-build
+ * realistically benchmark under vitest's node env (the SDF atlas mesh-build
  * downstream needs a WASM runtime that isn't worth wiring up just for a
  * synthetic micro-bench).
  *
