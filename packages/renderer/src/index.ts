@@ -90,6 +90,11 @@ export {
 export { createSdfWorkerHost } from './shapes/text/sdf/sdfWorkerHost';
 export { createSdfWorkerPool, type SdfWorkerPool } from './shapes/text/sdf/sdfWorkerPool';
 export {
+  extractAllCodepointsFromFace,
+  EAGER_CODEPOINT_LIMIT,
+  type EagerExtractResult,
+} from './shapes/text/sdf/eagerCodepointExtractor';
+export {
   createSdfPrewarm,
   type SdfPrewarm,
   type ExtractedGlyphsByTypeface,
