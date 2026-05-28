@@ -40,6 +40,13 @@ export {
 } from './msdfFontRegistry';
 export { buildBitmapTextForRun, type RunPlacement, type BuildBitmapTextOptions } from './msdfRunRenderer';
 export {
+  loadStaticMsdfAtlas,
+  registerStaticMsdfAtlas,
+  reshapeMsdfBmfontJson,
+  type StaticAtlasInput,
+  type RegisterStaticMsdfAtlasInput,
+} from './loadStaticMsdfAtlas';
+export {
   buildStrokeGraphics,
   type BuildStrokeGraphicsInput,
   type ResolvedTextStroke,

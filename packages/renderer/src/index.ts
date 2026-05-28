@@ -79,6 +79,16 @@ export {
   MSDF_GLYPH_SIZE,
   SDF_PXRANGE,
   type MsdfFontEntry,
+  // Static-atlas loader (used by apps that ship pre-baked MSDF atlases
+  // generated via msdf-bmfont-xml — see
+  // apps/web/scripts/build-bundled-msdf-atlases.mjs). Bundled atlases let
+  // the canvas paint on first frame instead of waiting for the runtime
+  // msdfgen-wasm bake of every cmap codepoint at cold start.
+  loadStaticMsdfAtlas,
+  registerStaticMsdfAtlas,
+  reshapeMsdfBmfontJson,
+  type StaticAtlasInput,
+  type RegisterStaticMsdfAtlasInput,
 } from './shapes/text/msdf';
 
 // Dynamic SDF runtime — worker host + prewarm bridge + font builder +

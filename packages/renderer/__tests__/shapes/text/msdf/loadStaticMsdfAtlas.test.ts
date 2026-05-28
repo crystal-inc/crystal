@@ -1,0 +1,99 @@
+import { describe, it, expect } from 'vitest';
+import { reshapeMsdfBmfontJson } from '../../../../src/shapes/text/msdf/loadStaticMsdfAtlas';
+
+// Sample shape mirrors a trimmed msdf-bmfont-xml v2.8.0 output: a couple
+// of glyphs + one kerning pair so the per-letter dict + kerning re-attach
+// can both be asserted with one tiny fixture.
+const SAMPLE_JSON = {
+  pages: ['inter-regular.png'],
+  chars: [
+    {
+      id: 72,
+      char: 'H',
+      width: 21,
+      height: 27,
+      xoffset: 1,
+      yoffset: 6,
+      xadvance: 23,
+      x: 0,
+      y: 0,
+      page: 0,
+    },
+    {
+      id: 105,
+      char: 'i',
+      width: 6,
+      height: 27,
+      xoffset: 2,
+      yoffset: 6,
+      xadvance: 9,
+      x: 22,
+      y: 0,
+      page: 0,
+    },
+  ],
+  info: { face: 'InterVariable', size: 32, padding: [2, 2, 2, 2] },
+  common: { lineHeight: 39, base: 31, scaleW: 256, scaleH: 256 },
+  distanceField: { fieldType: 'msdf', distanceRange: 4 },
+  kernings: [{ first: 72, second: 105, amount: -1 }],
+};
+
+describe('reshapeMsdfBmfontJson', () => {
+  it('reshapes pages array to PixiJS objects keyed by id + file', () => {
+    const out = reshapeMsdfBmfontJson(SAMPLE_JSON);
+    expect(out.pages).toEqual([{ id: 0, file: 'inter-regular.png' }]);
+  });
+
+  it('reshapes the chars array into a dict keyed by letter', () => {
+    const out = reshapeMsdfBmfontJson(SAMPLE_JSON);
+    expect(Object.keys(out.chars).sort()).toEqual(['H', 'i']);
+    expect(out.chars.H!.letter).toBe('H');
+    expect(out.chars.i!.letter).toBe('i');
+  });
+
+  it('renames xoffset/yoffset/xadvance to xOffset/yOffset/xAdvance', () => {
+    const out = reshapeMsdfBmfontJson(SAMPLE_JSON);
+    const H = out.chars.H!;
+    expect(H.xOffset).toBe(1);
+    expect(H.yOffset).toBe(6);
+    expect(H.xAdvance).toBe(23);
+    // Original lowercase fields must NOT survive — PixiJS reads only the
+    // camelCase shape and a stray xoffset would silently zero out
+    // positioning.
+    expect((H as unknown as Record<string, unknown>).xoffset).toBeUndefined();
+    expect((H as unknown as Record<string, unknown>).yoffset).toBeUndefined();
+    expect((H as unknown as Record<string, unknown>).xadvance).toBeUndefined();
+  });
+
+  it('preserves geometry fields (x/y/width/height/page)', () => {
+    const out = reshapeMsdfBmfontJson(SAMPLE_JSON);
+    const i = out.chars.i!;
+    expect(i).toMatchObject({ id: 105, page: 0, x: 22, y: 0, width: 6, height: 27 });
+  });
+
+  it('flattens info.size and common.lineHeight/base to top-level fields', () => {
+    const out = reshapeMsdfBmfontJson(SAMPLE_JSON);
+    expect(out.fontSize).toBe(32);
+    expect(out.lineHeight).toBe(39);
+    expect(out.baseLineOffset).toBe(31);
+  });
+
+  it('renames distanceField.fieldType/distanceRange to type/range', () => {
+    const out = reshapeMsdfBmfontJson(SAMPLE_JSON);
+    expect(out.distanceField).toEqual({ type: 'msdf', range: 4 });
+  });
+
+  it('attaches kernings to the LEFT char keyed by the RIGHT char string', () => {
+    const out = reshapeMsdfBmfontJson(SAMPLE_JSON);
+    // 'H' is the left, 'i' is the right; kerning lives on H keyed by 'i'.
+    expect(out.chars.H!.kerning).toEqual({ i: -1 });
+    expect(out.chars.i!.kerning).toEqual({});
+  });
+
+  it('emits an empty kerning dict on chars when the input has no kernings for them', () => {
+    const noKernings = { ...SAMPLE_JSON, kernings: [] };
+    const out = reshapeMsdfBmfontJson(noKernings);
+    expect(out.chars.H!.kerning).toEqual({});
+    expect(out.chars.i!.kerning).toEqual({});
+  });
+});
