@@ -120,7 +120,16 @@ export function reshapeMsdfBmfontJson(json: MsdfBmfontJson): {
     chars,
     fontSize: json.info.size,
     lineHeight: json.common.lineHeight,
-    baseLineOffset: json.common.base,
+    // PixiJS's own `.fnt` parsers define `baseLineOffset = lineHeight - base`
+    // (the gap BELOW the baseline: descent + line-gap), NOT `base` itself, and
+    // render each glyph at `baseLineOffset + char.yOffset` with a RAW
+    // cell-top-relative `yOffset`. We mirror that exactly so the static atlas
+    // shares one convention with (a) the runtime worker bake whose glyphs get
+    // appended into this same BitmapFont, and (b) `baselineAlignment.ts` which
+    // derives `base = lineHeight - baseLineOffset`. Using `common.base` here
+    // (the old value) made static glyphs sit ~(2·base - lineHeight) px below
+    // the worker-appended ones in the same font.
+    baseLineOffset: json.common.lineHeight - json.common.base,
     distanceField: {
       type: 'msdf',
       range: json.distanceField.distanceRange,
