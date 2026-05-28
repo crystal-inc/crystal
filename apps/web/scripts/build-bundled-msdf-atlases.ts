@@ -60,9 +60,21 @@ const VARIANTS: readonly Variant[] = [
   { slot: 'bold-italic', ttf: 'InterVariable-Italic.ttf' },
 ];
 
-const SDF_SIZE = '32';
-const ATLAS_SIZE = '512,512';
+// MUST match @repo/renderer MSDF_GLYPH_SIZE (packages/renderer/src/shapes/text/msdf/index.ts).
+// The runtime SDF worker bakes appended (non-Basic-Latin) glyphs at that size
+// and grows the static BitmapFont in place; if the static bake ships a
+// different `info.size`, PixiJS scales appended glyphs by
+// `style.fontSize / font.fontSize` → ~2x-size + wrong-baseline glyphs on the
+// first non-Latin keystroke. Can't import the constant directly without
+// pulling pixi.js into this Node build script, so it's mirrored here.
+const SDF_SIZE = '64';
+// 64px Basic-Latin glyphs need more atlas room than 32px did. `--smart-size`
+// + `--pot` shrink to the smallest power-of-two that fits, so this is a
+// ceiling, not a fixed size.
+const ATLAS_SIZE = '1024,1024';
 const PADDING = '2';
+// MUST match @repo/renderer SDF_PXRANGE (same module as MSDF_GLYPH_SIZE) so
+// static + runtime-appended glyphs share one distance-field range.
 const DISTANCE_RANGE = '4';
 
 // Basic Latin 0x20–0x7E (95 codepoints, excludes control chars).
