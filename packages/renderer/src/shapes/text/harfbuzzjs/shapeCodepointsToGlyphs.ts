@@ -41,10 +41,12 @@ export interface ShapeCodepointsOptions {
  * resulting BitmapFont's `chars` dict — PixiJS BitmapText shapes by
  * codepoint, not glyph id, so the chars lookup MUST be keyed by codepoint).
  *
- * Glyph id 0 (`.notdef`) is INCLUDED if hb returns it for any codepoint —
- * the worker still bakes the .notdef outline for accurate tofu rendering.
- * `nominalGlyph` returns `undefined` for a complete cmap miss; we treat
- * those as glyph id 0 (.notdef) so the Map shape stays uniform.
+ * Cmap-miss codepoints (`nominalGlyph` returns `undefined`) AND codepoints
+ * that resolve to `gid === 0` (`.notdef`) are filtered out — mirrors
+ * `extractAllCodepointsFromFace`, which walks `face.collectUnicodes()` and
+ * therefore only ever yields codepoints with valid glyph mappings. Without
+ * this filter, the downstream SDF prewarm would route uncovered codepoints
+ * into the bake pipeline only to draw blank `.notdef` boxes.
  *
  * Duplicate codepoints in the input collapse (Map semantics) — the iteration
  * order of the result mirrors first-seen order of distinct codepoints.
@@ -70,11 +72,12 @@ export async function shapeCodepointsToGlyphs(
 
   const out = new Map<number, number>();
   for (const cp of cps) {
-    // Undefined → cmap miss → treat as glyph id 0 (.notdef). hb does not
-    // return 0 on its own for misses; we normalize to glyph id 0 so the
-    // Map shape stays uniform.
     const gid = font.nominalGlyph(cp);
-    out.set(cp, gid ?? 0);
+    // Skip cmap misses and .notdef resolutions — symmetric with
+    // extractAllCodepointsFromFace, which only yields codepoints with
+    // valid cmap entries.
+    if (gid === undefined || gid === 0) continue;
+    out.set(cp, gid);
   }
   return out;
 }

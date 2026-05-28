@@ -76,16 +76,33 @@ describe('harfbuzzjs shapeCodepointsToGlyphs', () => {
     }
   });
 
-  it('returns 0 for codepoints Inter does not cover', async () => {
+  it('filters codepoints Inter does not cover (cmap miss / notdef) out of the output Map', async () => {
     const { registerFont, getRegistered } = await importRegistry();
     const { shapeCodepointsToGlyphs } = await importShape();
     await registerFont('Inter', loadInterTtf(), { weight: 400 });
     const entry = getRegistered('Inter', 400, false);
     expect(entry).not.toBeNull();
 
-    // '中' (CJK) is not in Inter's cmap → undefined nominalGlyph → 0 in output.
+    // '中' (CJK) is not in Inter's cmap → omitted from the output entirely
+    // (matches `extractAllCodepointsFromFace`'s behaviour — it walks the
+    // cmap, so uncovered codepoints by definition can't appear).
     const out = await shapeCodepointsToGlyphs(entry!, [0x4e2d]);
-    expect(out.get(0x4e2d)).toBe(0);
+    expect(out.has(0x4e2d)).toBe(false);
+    expect(out.size).toBe(0);
+  });
+
+  it('mixed-coverage input: keeps covered codepoints, drops uncovered ones', async () => {
+    const { registerFont, getRegistered } = await importRegistry();
+    const { shapeCodepointsToGlyphs } = await importShape();
+    await registerFont('Inter', loadInterTtf(), { weight: 400 });
+    const entry = getRegistered('Inter', 400, false);
+    expect(entry).not.toBeNull();
+
+    // 'A' (covered) + CJK '中' (uncovered) — only 'A' must survive.
+    const out = await shapeCodepointsToGlyphs(entry!, [0x41, 0x4e2d]);
+    expect(out.size).toBe(1);
+    expect(out.has(0x41)).toBe(true);
+    expect(out.has(0x4e2d)).toBe(false);
   });
 
   it('returns an empty Map for empty input', async () => {
